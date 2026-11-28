@@ -11446,8 +11446,8 @@
     },
     {
       "path": "internal/store/cell_descriptor_extreme_test.go",
-      "sha256": "9f20afd19fb0993785ed95a9c64b7dd1150aa264db5ee32ccf0d4d00181a6ce3",
-      "bytes": 7787
+      "sha256": "cefef0961e11055112a9b0f11698695a2297c1e466cb5e40dbf5830d59234ee5",
+      "bytes": 7957
     },
     {
       "path": "internal/store/cell_migration_extreme.go",

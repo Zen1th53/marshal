@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -20,6 +21,11 @@ import (
 func privateCellFixture(t *testing.T) (*Store, string, cell.ApprovedCheckDescriptor, CommandRecord) {
 	t.Helper()
 	s, path, _, _ := memorySnapshotFixture(t)
+	// Match SQLite's canonical file identity when TMPDIR traverses a symlink.
+	path, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		t.Fatal(err)
+	}
 	goal := model.GoalContract{ID: "GOAL-cell", SessionID: "SESSION-cell", ProjectID: "project", Revision: 1, DesiredOutcome: "check", ExpectedArtifact: "result", SuccessCriteria: []string{"check passes"}, Risk: model.R1, AuthoritySource: "operator", Confirmation: model.ConfirmationApproved}
 	if err := s.SaveGoalContract(t.Context(), goal, 0); err != nil {
 		t.Fatal(err)
