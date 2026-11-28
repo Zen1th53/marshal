@@ -1,0 +1,68 @@
+//go:build unix
+
+package workerlaunch
+
+import (
+	"context"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+func TestSocketExclusionProbe(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	err := probeSocketExclusion(t.Context())
+	if runtime.GOOS == "darwin" {
+		if err != nil {
+			t.Fatal(err)
+		}
+	} else if runtime.GOOS == "linux" {
+		// The current directory denylist cannot establish general exclusion.
+		if err == nil || !strings.Contains(err.Error(), "worker reached non-allowlisted socket") {
+			t.Fatalf("expected a reachable host broker, got %v", err)
+		}
+	}
+	credential, err := EnsureOperator(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if credential.socketExclusionPassed != (runtime.GOOS == "darwin") {
+		t.Fatal("operator startup did not record the socket exclusion result")
+	}
+	if credential.ExclusionProven() {
+		t.Fatal("incomplete allowlist enabled mutations")
+	}
+}
+
+func TestSocketProbeCannotRun(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := probeSocketExclusion(ctx); err == nil {
+		t.Fatal("cancelled probe passed")
+	}
+	credential := &Credential{secret: "test", socketExclusionPassed: true}
+	if credential.ExclusionProven() || credential.Authorizes("Bearer test") {
+		t.Fatal("a probe alone enabled mutations without a complete allowlist")
+	}
+}
+
+func TestSocketProbeRejectsAccessibleSocket(t *testing.T) {
+	// The helper must fail against a real unconfined socket, rather than merely
+	// reporting success because it started or failed to execute its dial.
+	directory := t.TempDir()
+	socket := filepath.Join(directory, "broker.sock")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	cmd := exec.CommandContext(t.Context(), os.Args[0], socketProbeArg, socket)
+	if output, err := cmd.CombinedOutput(); err == nil {
+		t.Fatalf("reachable broker passed exclusion: %s", output)
+	}
+}
