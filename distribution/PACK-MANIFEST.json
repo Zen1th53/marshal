@@ -1011,8 +1011,8 @@
     },
     {
       "path": "internal/api/operator_client.go",
-      "sha256": "9cddfefcbb1d19dee8988ddc311872b523d29d0d1df0d42b4ce8bdc13f49cbb9",
-      "bytes": 2473
+      "sha256": "88684dcfd90ebc8b2c0366433de795945a662b99ec396c38e418994424988677",
+      "bytes": 2804
     },
     {
       "path": "internal/api/operator_client_test.go",
@@ -4476,13 +4476,18 @@
     },
     {
       "path": "internal/app/runtime.go",
-      "sha256": "5c7863e63d06c211b35080a39f063cb9dd1c98f126d3417057eb486d3cf0a21b",
-      "bytes": 94027
+      "sha256": "31c87c43ce2c572229748f9b5dbd585acd665bebcee7e8ff2460b2463d8ec360",
+      "bytes": 94342
     },
     {
       "path": "internal/app/runtime_base_test.go",
       "sha256": "271097c3fb2aa3056514237e4941bab847afea35a6ed03bd0f3b1587ba247b2a",
       "bytes": 2589
+    },
+    {
+      "path": "internal/app/runtime_client_test.go",
+      "sha256": "7ac2d2c99ee66792861ea07bc60a55b3056a25ef117a71b87efc0940dae89a8c",
+      "bytes": 1166
     },
     {
       "path": "internal/app/runtime_macos_regression_extreme_test.go",
@@ -6003,6 +6008,16 @@
       "path": "internal/cli/serve_board_test.go",
       "sha256": "4e541584fb7136968de5afc8bc23fed2accd5ee0211e3d0ca7592d189c86c5a5",
       "bytes": 1870
+    },
+    {
+      "path": "internal/cli/serve_start.go",
+      "sha256": "c35a97ce1ea3797cc774cd8a94a7cd3f25964ac02f19a035d37b733f8ca745cc",
+      "bytes": 3067
+    },
+    {
+      "path": "internal/cli/serve_start_test.go",
+      "sha256": "91caa8104180597ea828268f2464f84bc0bf323465122e7cf415023020dc2fed",
+      "bytes": 4610
     },
     {
       "path": "internal/cli/setup.go",
@@ -18551,8 +18566,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "47e95c776d7fd9b8d011fd4b7f02fe842e91112e27c247ca7f61ff75331c4989",
-      "bytes": 501218
+      "sha256": "a8b0ab169ee59ff766598e68201c5ecc5d5778e41c8ac5caa5a545aa1813fed7",
+      "bytes": 502904
     },
     {
       "path": "tools/extreme/prq/main_default.go",
