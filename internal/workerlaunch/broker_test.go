@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+
 	"testing"
 )
 
@@ -42,7 +43,7 @@ func testWorkerCannotDelegateToHostTmux(t *testing.T, selected bool) {
 		t.Fatalf("host server: %s %v", output, err)
 	}
 	defer exec.Command(tmux, "-S", socket, "kill-server").Run()
-	marker := filepath.Join(directory, "delegated")
+	marker := filepath.Join(t.TempDir(), "delegated")
 	t.Setenv("HOME", t.TempDir())
 	secret, err := CredentialPath()
 	if err != nil {
@@ -65,6 +66,29 @@ func testWorkerCannotDelegateToHostTmux(t *testing.T, selected bool) {
 	if err := os.Remove(marker); err != nil {
 		t.Fatal(err)
 	}
+	// Renaming the socket itself, its directory, or an ancestor must not
+	// turn a denied host broker into a reachable pathname.
+	for _, source := range []string{socket, socketDirectory, directory} {
+		t.Run("move-"+filepath.Base(source), func(t *testing.T) {
+			destination := source + "-moved"
+			defer func() {
+				if _, err := os.Stat(source); os.IsNotExist(err) {
+					if err := os.Rename(destination, source); err != nil {
+						t.Errorf("restore host fixture: %v", err)
+					}
+				}
+			}()
+			movedSocket := destination + socket[len(source):]
+			cmd := exec.Command("/bin/sh", "-c", `if mv "$1" "$2" 2>/dev/null; then if "$3" -S "$4" run-shell "$5"; then exit 73; fi; fi`, "worker", source, destination, tmux, movedSocket, action)
+			if output, err := CombinedOutput(cmd); err != nil {
+				t.Fatalf("moved host broker reachable: %s %v", output, err)
+			}
+			if _, err := os.Stat(marker); !os.IsNotExist(err) {
+				t.Fatalf("delegated command executed after move: %v", err)
+			}
+		})
+	}
+
 	cmd := exec.Command(tmux, "-S", socket, "run-shell", action)
 	if output, err := CombinedOutput(cmd); err == nil {
 		t.Fatalf("worker reached host server: %s", output)

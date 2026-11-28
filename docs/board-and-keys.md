@@ -191,7 +191,9 @@ Read-only operator observations remain available to the account owner.
 
 The worker boundary denies direct credential access. On macOS it also denies
 Unix socket traffic under the operator directory, standard per-user tmux
-socket directories, and the launching owner's selected tmux directory. On Linux
+socket directories, and the launching owner's selected tmux directory. Workers
+cannot write within those directories or unlink their ancestors on macOS, so
+renaming a socket or its directory cannot bypass the pathname filter. On Linux
 those directories are reserved before launch, including locations with no server
 yet, and covered with private tmpfs mounts. Failure to reserve a directory
 refuses worker launch. A host server started later in a covered directory stays
@@ -200,7 +202,8 @@ host abstract Unix sockets and host loopback services; it also means direct
 host networking requires a separately confined relay.
 
 These exclusions cover known tmux directories, not arbitrary broker sockets
-elsewhere in the filesystem or sockets moved after launch. The launch boundary
+elsewhere in the filesystem or sockets moved by processes outside the worker
+boundary after launch. The launch boundary
 rejects directory and socket descriptors explicitly supplied through standard
 streams or extra files, including sockets already connected to host brokers.
 Provider protocol streams must use pipes. A trusted launcher must apply the

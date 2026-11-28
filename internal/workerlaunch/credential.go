@@ -114,6 +114,15 @@ func prepare(cmd *exec.Cmd, path string) error {
 		profile := `(version 1)(allow default)(deny file-read* file-write* (subpath ` + strconv.Quote(directory) + `))(deny file-write-unlink` + ancestors.String() + `)(deny network-outbound network-inbound (subpath ` + strconv.Quote(directory) + `))(deny process-info* (target others))`
 		for _, socketDirectory := range socketDirectories {
 			profile += "(deny network-outbound network-inbound (subpath " + strconv.Quote(socketDirectory) + "))"
+			// Socket filters follow pathnames. Prevent a worker from moving a
+			// host socket or an ancestor outside the denied pathname subtree.
+			profile += "(deny file-write* (subpath " + strconv.Quote(socketDirectory) + "))"
+			for ancestor := filepath.Dir(socketDirectory); ; ancestor = filepath.Dir(ancestor) {
+				profile += "(deny file-write-unlink (literal " + strconv.Quote(ancestor) + "))"
+				if ancestor == filepath.Dir(ancestor) {
+					break
+				}
+			}
 		}
 		cmd.Path = "/usr/bin/sandbox-exec"
 		cmd.Args = append([]string{cmd.Path, "-p", profile}, args...)
