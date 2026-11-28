@@ -6231,8 +6231,8 @@
     },
     {
       "path": "internal/cli/serve_start_test.go",
-      "sha256": "b637df5aace65b1e7371b48c5e01496298ea8a21d35261f223368146a9f48045",
-      "bytes": 6897
+      "sha256": "d1729ca83c88a0231b6ee93c7b8a3f71187a6b41114a30250c959402002c83bb",
+      "bytes": 7252
     },
     {
       "path": "internal/cli/setup.go",
@@ -6341,13 +6341,13 @@
     },
     {
       "path": "internal/cli/tui_cli.go",
-      "sha256": "7f8d0930431d2fa384c4f3f9e8f6dee2d0f8a25970d5cd42c8a016dd9d5b3af9",
-      "bytes": 9498
+      "sha256": "1bcededdd3f9adc068855d64ff93087f9cb137727f2ca4258868f0f82403866b",
+      "bytes": 9416
     },
     {
       "path": "internal/cli/tui_cli_test.go",
-      "sha256": "8c4e0e07d948e0d504b6f0f0ceb959f411731dbcbd89b856418a20fc4a88c4ab",
-      "bytes": 7895
+      "sha256": "493f20794326601e1b27b95cef316506cad97f449cf6902be17b4f63783a8a96",
+      "bytes": 7812
     },
     {
       "path": "internal/cli/tui_relaunch_test.go",

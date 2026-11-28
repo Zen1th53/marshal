@@ -133,7 +133,6 @@ func (c *command) runWorkspace(ctx context.Context, runtime *app.Runtime, args [
 }
 
 type workspaceOptions struct {
-	legacyInTUI    bool
 	serveHost      bool
 	executionHost  bool
 	sessionID      string
@@ -164,11 +163,9 @@ func parseWorkspaceArgs(args []string) workspaceOptions {
 		arg := args[i]
 		switch {
 		case arg == "--legacy-in-tui":
-			options.legacyInTUI = true
 			options.serveHost = false
 		case arg == "--serve-host":
 			options.serveHost = true
-			options.legacyInTUI = false
 		case arg == "--execution-host":
 			options.executionHost = true
 		case arg == "--claude":

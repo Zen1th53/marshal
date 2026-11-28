@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -82,6 +83,13 @@ func TestServeAutoStartAndClientDetach(t *testing.T) {
 	}
 	if runtime.IsLifecycleOwner() {
 		t.Fatal("terminal owns the lifecycle")
+	}
+	terminal := &command{root: root, stdin: strings.NewReader("/quit\n"), stdout: io.Discard, stderr: io.Discard}
+	if err := terminal.runWorkspace(ctx, runtime, []string{"--execution-host"}); err != nil {
+		t.Fatalf("attached terminal: %v", err)
+	}
+	if runtime.IsLifecycleOwner() {
+		t.Fatal("terminal acquired lifecycle ownership while detaching")
 	}
 	// Persist the state left by an interrupted hand-in while the real serve
 	// process owns the runtime. The client must not reconcile it on attachment.

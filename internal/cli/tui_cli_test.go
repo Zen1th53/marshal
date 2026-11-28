@@ -193,10 +193,7 @@ func TestExecutionHostStartupOption(t *testing.T) {
 	}
 }
 
-func TestLegacyWorkspaceRuntimeRequiresFlag(t *testing.T) {
-	if parseWorkspaceArgs(nil).legacyInTUI {
-		t.Fatal("legacy flag must be explicit")
-	}
+func TestLegacyWorkspaceRuntimeRetainsOwnership(t *testing.T) {
 	root := initProject(t)
 	runtime, err := openWorkspaceRuntime(t.Context(), root, []string{"--legacy-in-tui"})
 	if err != nil {
