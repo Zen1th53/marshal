@@ -210,8 +210,12 @@ streams or extra files, including sockets already connected to host brokers.
 Provider protocol streams must use pipes. A trusted launcher must apply the
 boundary after assembling these descriptors; descriptors added afterward are
 outside this check. These checks are not a general same-account isolation guarantee.
-A worker API/MCP-only socket allowlist and a runtime proof of that policy are
-still required before operator mutations can be enabled. Event streams admit
+At operator startup, a bounded probe creates a real socket outside the excluded
+directories, verifies host connectivity, and attempts a connection inside the
+worker boundary. The child must attest refusal; failure to run the probe leaves
+mutations disabled. The current Linux boundary fails this probe because arbitrary
+host sockets remain reachable. Even a passing probe on macOS cannot enable
+mutations until a worker API/MCP-only allowlist is implemented on both platforms. Event streams admit
 at most 16 concurrent subscribers per operator server and expire after five
 minutes; clients must reconnect. HTTP header, request, idle, and blocked-write
 timeouts also apply. An event write's deadline is the earlier of five seconds

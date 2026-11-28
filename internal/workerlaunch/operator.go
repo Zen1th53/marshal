@@ -15,7 +15,10 @@ import (
 // Credential holds the account secret after a direct-read confinement probe.
 // Authorization additionally requires proven broker exclusion. Its secret is
 // never placed in the worker envelope.
-type Credential struct{ secret string }
+type Credential struct {
+	secret                string
+	socketExclusionPassed bool
+}
 
 func (c *Credential) Authorizes(bearer string) bool {
 	return c != nil && c.ExclusionProven() && subtle.ConstantTimeCompare([]byte(bearer), []byte("Bearer "+c.secret)) == 1
@@ -27,8 +30,9 @@ func (c *Credential) ExclusionProven() bool { return false }
 
 const ExclusionUnavailable = "operator mutations disabled: worker socket allowlist exclusion has not been proven"
 
-// EnsureOperator creates or validates the account's private credential and
-// probes direct file exclusion. This alone does not enable operator mutations.
+// EnsureOperator creates or validates the account's private credential, requires
+// direct file exclusion, and records the socket exclusion probe result. These
+// probes alone do not enable operator mutations without a complete allowlist.
 func EnsureOperator(ctx context.Context) (*Credential, error) {
 	path, err := CredentialPath()
 	if err != nil {
@@ -79,7 +83,11 @@ func EnsureOperator(ctx context.Context) (*Credential, error) {
 	if output, err := CombinedOutput(probe); err != nil {
 		return nil, fmt.Errorf("operator credential confinement probe: %w: %s", err, output)
 	}
-	return &Credential{secret: secret}, nil
+	// Socket probe failure leaves observation available but never grants mutation
+	// authority. Even a passing probe is insufficient until the API/MCP-only
+	// allowlist is implemented on every supported worker launch path.
+	socketExclusionPassed := probeSocketExclusion(ctx) == nil
+	return &Credential{secret: secret, socketExclusionPassed: socketExclusionPassed}, nil
 }
 
 // ReadOperator is used only by operator clients, never by provider launches.
