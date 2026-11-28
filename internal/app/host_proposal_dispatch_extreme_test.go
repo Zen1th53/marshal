@@ -9,11 +9,156 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/statepath"
 )
+
+func TestHostSerializesWorkspaceFallbackByLaunch(t *testing.T) {
+	r := architectureServerRuntime(t)
+	if err := r.store.InitMCPProposals(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	h, err := NewExecutionHost(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Shutdown(context.Background())
+	launch := MCPLaunch{ID: "launch", Owner: "chat", Provider: "codex", Session: "session"}
+	raw := json.RawMessage(`{"submission_id":"fallback","proposal":{"action":"architecture","reason":"Review architecture"}}`)
+	entered, release := make(chan struct{}), make(chan struct{})
+	var applications atomic.Int32
+	results := make(chan error, 2)
+	fallback := func(input MCPProposalInput) (func(string) error, error) {
+		return func(id string) error {
+			if applications.Add(1) == 1 {
+				close(entered)
+			}
+			select {
+			case <-release:
+			case <-input.Context.Done():
+				return input.Context.Err()
+			}
+			return r.MCPService(nil).RecordProposalState(input.Context, id, "applied", "completed")
+		}, nil
+	}
+	submit := func(ctx context.Context, l MCPLaunch) {
+		out, err := h.SubmitProposal(ctx, l, raw, fallback)
+		if err == nil {
+			var receipt MCPProposalReceipt
+			err = json.Unmarshal(out, &receipt)
+			if err == nil && receipt.State != "applied" {
+				err = errors.New("submission returned before the fallback settled")
+			}
+		}
+		results <- err
+	}
+	go submit(t.Context(), launch)
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("fallback did not start")
+	}
+	go submit(t.Context(), launch)
+	waitForUsers := func(want int) {
+		t.Helper()
+		deadline := time.Now().Add(time.Second)
+		for {
+			h.mu.Lock()
+			waiting := h.proposalDispatches[launch.ID].users == want
+			h.mu.Unlock()
+			if waiting {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("submission did not enter host")
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+	waitForUsers(2)
+	// A separate launch can dispatch while the original launch is occupied.
+	other := launch
+	other.ID = "other-launch"
+	if _, err := h.SubmitProposal(t.Context(), other, json.RawMessage(`{"submission_id":"other","proposal":{"action":"intake","language":"English"}}`), nil); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	cancelled := make(chan error, 1)
+	go func() {
+		_, err := h.SubmitProposal(ctx, launch, raw, fallback)
+		cancelled <- err
+	}()
+	waitForUsers(3)
+	cancel()
+	select {
+	case err := <-cancelled:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancelled submission: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("queued submission ignored cancellation")
+	}
+	close(release)
+	for range 2 {
+		if err := <-results; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := applications.Load(); got != 1 {
+		t.Fatalf("fallback applied %d times", got)
+	}
+	h.mu.Lock()
+	remaining := len(h.proposalDispatches)
+	h.mu.Unlock()
+	if remaining != 0 {
+		t.Fatalf("retained %d idle launch dispatches", remaining)
+	}
+}
+
+func TestHostShutdownCancelsWorkspaceFallback(t *testing.T) {
+	r := architectureServerRuntime(t)
+	if err := r.store.InitMCPProposals(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	h, err := NewExecutionHost(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Shutdown(context.Background())
+	started := make(chan struct{})
+	finished := make(chan error, 1)
+	launch := MCPLaunch{ID: "launch", Owner: "chat", Provider: "codex", Session: "session"}
+	go func() {
+		_, err := h.SubmitProposal(t.Context(), launch, json.RawMessage(`{"submission_id":"fallback","proposal":{"action":"requirements","card":"[]"}}`), func(input MCPProposalInput) (func(string) error, error) {
+			return func(string) error {
+				close(started)
+				<-input.Context.Done()
+				return input.Context.Err()
+			}, nil
+		})
+		finished <- err
+	}()
+	select {
+	case <-started:
+	case err := <-finished:
+		t.Fatalf("fallback failed before dispatch: %v", err)
+	case <-time.After(time.Second):
+		t.Fatal("fallback did not start")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if err := h.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-finished; !errors.Is(err, context.Canceled) {
+		t.Fatalf("fallback survived shutdown: %v", err)
+	}
+}
 
 func TestHostIntakeProposalWithoutTerminal(t *testing.T) {
 	r := architectureServerRuntime(t)

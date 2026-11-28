@@ -16,6 +16,25 @@ import (
 	"github.com/Zen1th53/marshal/internal/proposalmcp"
 )
 
+func TestHostGoalProposalRefreshesBoardProjection(t *testing.T) {
+	w, _ := realControlWorkspace(t, "SESSION-host-goal", false)
+	host, err := app.NewExecutionHost(w.runtime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Shutdown(context.Background())
+	w.AttachExecutionHost(host)
+	cfg := bindWorkspaceMCP(t, w)
+	receipt := submitMCP(t, cfg, `{"submission_id":"goal","proposal":{"action":"goal","value":"Fix the calculator and document its tests","criteria":"[\"Calculator tests pass\"]"}}`)
+	if receipt.State != "applied" {
+		t.Fatalf("Goal was not applied: %+v", receipt)
+	}
+	chatWaitFor(t, "host Goal projection", func() bool {
+		goal := w.GetUIState().Goal
+		return goal.DesiredOutcome == "Fix the calculator and document its tests" && goal.Confirmation.Settled()
+	})
+}
+
 func TestHostProposalLeaseSurvivesTUIDetach(t *testing.T) {
 	w, _ := realControlWorkspace(t, "SESSION-host-lease", false)
 	host, err := app.NewExecutionHost(w.runtime)
@@ -79,6 +98,14 @@ func TestHostProposalLeaseSurvivesTUIDetach(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("detached submission lost its launch-bound permission: %+v", pending)
+	}
+	goalReceipt := submitMCP(t, cfg, `{"submission_id":"detached-goal","proposal":{"action":"goal","value":"Fix the calculator and document its tests","criteria":"[\"Calculator tests pass\"]"}}`)
+	if goalReceipt.State != "applied" {
+		t.Fatalf("detached Goal was not applied: %+v", goalReceipt)
+	}
+	goal, err := w.runtime.Store().GetActiveGoalContract(t.Context(), w.sessionID)
+	if err != nil || !goal.Confirmation.Settled() || goal.DesiredOutcome != "Fix the calculator and document its tests" {
+		t.Fatalf("detached Goal: %+v %v", goal, err)
 	}
 	w.proposalMCP.mu.Lock()
 	liveErr := w.validateProposalLease(lease)

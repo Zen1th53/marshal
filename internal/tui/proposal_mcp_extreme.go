@@ -442,7 +442,7 @@ func (w *Workspace) serveLiveProposalMCP(ctx context.Context, l *proposalMCPLeas
 	}
 	if w.executionHost != nil {
 		out, err := w.executionHost.SubmitProposal(ctx, brokerLaunch(l), raw, func(input app.MCPProposalInput) (func(string) error, error) {
-			return w.prepareHostMCPProposal(ctx, l, input)
+			return w.prepareHostMCPProposal(input.Context, l, input)
 		})
 		// Terminal state is a projection of host-owned pending authority.
 		if err == nil {

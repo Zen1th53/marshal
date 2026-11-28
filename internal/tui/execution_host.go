@@ -33,6 +33,13 @@ func (w *Workspace) AttachExecutionHost(host *app.ExecutionHost) {
 	if err := host.StartRecovery(w.sessionID); err != nil {
 		panic(err)
 	}
+	if source := w.controlSource(); source != nil {
+		if authority, ok := source.Authority.(*runtimeControlAuthority); ok && authority.localControl != nil {
+			if err := host.BindProposalControl(authority.localControl); err != nil {
+				panic(err)
+			}
+		}
+	}
 	w.executionHost = host
 	w.runtime.SetPermissionSink(func(req permission.Request) { _ = host.QueuePermission(req) })
 	w.executionClient = host
@@ -64,6 +71,17 @@ func (w *Workspace) watchExecutionClient(client control.Client) {
 			}
 			for event := range sub.Events() {
 				cursor = event.Cursor
+				if event.TargetID == "goal" || event.Kind == control.ResyncRequired {
+					if snapshot, err := host.Snapshot(ctx, control.ActiveGoal{SessionID: w.sessionID}); err == nil {
+						w.mu.Lock()
+						w.state.Goal = snapshot.ActiveGoal
+						w.mu.Unlock()
+						if snapshot.ActiveGoal.Confirmation.Settled() {
+							w.offerDeferredArchitecture()
+						}
+						w.requestRepaint()
+					}
+				}
 				if event.TargetID == "gates" || event.Kind == control.ResyncRequired {
 					w.refreshGatesSoon()
 				}

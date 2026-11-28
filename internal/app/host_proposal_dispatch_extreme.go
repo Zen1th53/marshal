@@ -148,22 +148,64 @@ func (h *ExecutionHost) preparePermissionProposal(ctx context.Context, payload j
 	}, true, nil
 }
 
-// SubmitProposal dispatches supported permission and intake actions in the host.
+// SubmitProposal dispatches supported permission, intake, question and Goal actions in the host.
 // Composition supplies a fallback only for interactive actions not yet hosted.
 func (h *ExecutionHost) SubmitProposal(ctx context.Context, launch MCPLaunch, raw json.RawMessage, fallback func(MCPProposalInput) (func(string) error, error)) (json.RawMessage, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	h.mu.Lock()
-	closed := h.closed
-	h.mu.Unlock()
-	if closed {
+	if h.closed {
+		h.mu.Unlock()
 		return nil, os.ErrClosed
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	submission := &hostProposalSubmission{cancel: cancel}
+	if h.proposalSubmissions == nil {
+		h.proposalSubmissions = make(map[*hostProposalSubmission]struct{})
+	}
+	h.proposalSubmissions[submission] = struct{}{}
+	if h.proposalDispatches == nil {
+		h.proposalDispatches = make(map[string]*hostProposalDispatch)
+	}
+	dispatch := h.proposalDispatches[launch.ID]
+	if dispatch == nil {
+		dispatch = &hostProposalDispatch{slot: make(chan struct{}, 1)}
+		h.proposalDispatches[launch.ID] = dispatch
+	}
+	dispatch.users++
+	h.wg.Add(1)
+	h.mu.Unlock()
+	defer func() {
+		cancel()
+		h.mu.Lock()
+		delete(h.proposalSubmissions, submission)
+		dispatch.users--
+		if dispatch.users == 0 {
+			delete(h.proposalDispatches, launch.ID)
+		}
+		h.mu.Unlock()
+		h.wg.Done()
+	}()
+	// A detached broker need not have a Workspace lease mutex. Keep receipt
+	// inspection, admission and application serialized for each launch here,
+	// including composition fallbacks. Waiting submissions remain cancellable.
+	select {
+	case dispatch.slot <- struct{}{}:
+		defer func() { <-dispatch.slot }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	return h.runtime.MCPService(h.QueuePermission).SubmitProposal(ctx, launch, raw, func(input MCPProposalInput) (func(string) error, error) {
 		apply, handled, err := h.preparePermissionProposal(ctx, input.Payload)
 		if handled {
 			return apply, err
+		}
+		if input.Action == "goal" {
+			return h.prepareGoalProposal(ctx, launch, input.Payload)
 		}
 		if input.Action == "ask" {
 			var p struct{ Question, Choices string }
