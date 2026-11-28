@@ -81,7 +81,7 @@ func TestProductionLaunchPathsExcludeOperatorCredential(t *testing.T) {
 	})
 	t.Run("final-verifier", func(t *testing.T) {
 		result, err := worker.RunVerification(t.Context(), dir, append([]string{"/bin/sh"}, args...), 10*time.Second, 4096)
-		if !sandbox.HostExecutionPreferred() && (runtime.GOOS != "linux" || runtime.GOARCH != "amd64") {
+		if !sandbox.HostExecutionPreferred() && (runtime.GOOS != "linux" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64")) {
 			if err == nil || len(result.Stdout) != 0 {
 				t.Fatalf("unsupported governed verifier must refuse launch: %+v %v", result, err)
 			}

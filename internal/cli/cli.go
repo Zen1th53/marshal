@@ -313,7 +313,7 @@ func (c command) daemon(ctx context.Context) error {
 		},
 		ServeOperator: func(ctx context.Context, runtime *app.Runtime, host *app.ExecutionHost, credential *workerlaunch.Credential, board app.HostBoard, socket string) error {
 			if !credential.ExclusionProven() {
-				fmt.Fprintln(c.stderr, workerlaunch.ExclusionUnavailable)
+				fmt.Fprintln(c.stderr, credential.ExclusionReason())
 			}
 			return api.NewConfinedOperatorServer(runtime, host, credential).WithBoardLinks(board.Link).Serve(ctx, socket)
 		},

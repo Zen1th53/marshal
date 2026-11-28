@@ -1,10 +1,13 @@
 package workerlaunch
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
+	"time"
 
 	"testing"
 )
@@ -105,5 +108,52 @@ func testWorkerCannotDelegateToHostTmux(t *testing.T, selected, unselected bool)
 	// Failure must be socket exclusion, rather than a broken sandbox launcher.
 	if output, err := CombinedOutput(exec.Command("/bin/echo", "confined")); err != nil || string(output) != "confined\n" {
 		t.Fatalf("boundary unavailable: %s %v", output, err)
+	}
+}
+
+// Exercise the gate against a real server whose socket was not selected in the
+// launching environment. Observation must never grant authority when a worker
+// can delegate execution through an unrelated owner broker.
+func TestOwnerSocketGateWithExternalTmux(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("TMUX", "")
+	t.Setenv("TMUX_TMPDIR", "")
+	tmux, err := exec.LookPath("tmux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	socket := filepath.Join(t.TempDir(), "external.sock")
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	if output, err := exec.CommandContext(ctx, tmux, "-S", socket, "-f", "/dev/null", "new-session", "-d", "sleep 30").CombinedOutput(); err != nil {
+		t.Fatalf("external server: %s %v", output, err)
+	}
+	defer exec.Command(tmux, "-S", socket, "kill-server").Run()
+	marker := filepath.Join(t.TempDir(), "delegated")
+	action := "touch " + strconv.Quote(marker)
+	if output, err := exec.CommandContext(ctx, tmux, "-S", socket, "run-shell", action).CombinedOutput(); err != nil {
+		t.Fatalf("host control: %s %v", output, err)
+	}
+	if err := os.Remove(marker); err != nil {
+		t.Fatalf("host control did not execute: %v", err)
+	}
+	credential, err := EnsureOperator(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, launchErr := CombinedOutput(exec.CommandContext(ctx, tmux, "-S", socket, "run-shell", action))
+	_, markerErr := os.Stat(marker)
+	if launchErr == nil || markerErr == nil {
+		if credential.ExclusionProven() || credential.Authorizes("Bearer "+credential.secret) {
+			t.Fatalf("reachable external tmux enabled operator authority: %s", output)
+		}
+		if credential.socketExclusionPassed || !strings.Contains(credential.ExclusionReason(), "worker reached non-allowlisted socket") {
+			t.Fatalf("reachable owner broker did not explain failed proof: %s", credential.ExclusionReason())
+		}
+	} else if !os.IsNotExist(markerErr) {
+		t.Fatal(markerErr)
+	}
+	if output, err := CombinedOutput(exec.CommandContext(ctx, "/bin/echo", "confined")); err != nil || string(output) != "confined\n" {
+		t.Fatalf("worker launch control: %s %v", output, err)
 	}
 }

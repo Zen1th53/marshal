@@ -264,7 +264,22 @@ client leaves the host and Board running. This migration mode currently exposes
 observations only: operator mutations and Board link issuance remain disabled
 until worker socket exclusion is proven. Host command bindings for execution,
 chat, decisions, amendments, and standing delivery are implemented behind that
-gate. The default remains the in-terminal runtime;
+gate. On Linux, worker launches use a private PID and network namespace and
+hide the operator directory and known tmux socket directories with private
+mounts. The runtime checks a live host abstract socket, including host-side
+connectivity before and after the probe and a different worker network namespace.
+It also checks unrelated pathname sockets and sockets beside each registered
+worker API or MCP relay endpoint, with positive connectivity controls for those
+registered endpoints. Linux still permits connections to arbitrary host pathname
+sockets outside the hidden directories, so its exclusion proof fails and detached
+operator decisions remain unavailable. The service reports the failed proof.
+On macOS, the existing sandbox profile denies outbound Unix sockets except exact
+registered worker API and MCP relay paths; its runtime proof remains in place.
+A passing individual probe does not bypass the complete-enforcement gate.
+These boundaries apply to worker launches made through the service, not other
+programs the account starts independently; they do not isolate a compromised host
+or protect against the account owner or administrator.
+The default remains the in-terminal runtime;
 `--legacy-in-tui` selects it explicitly. `--execution-host` enables the shared
 execution host within that legacy mode.
 

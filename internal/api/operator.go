@@ -34,7 +34,7 @@ func NewConfinedOperatorServer(runtime *app.Runtime, host control.Client, creden
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/operator/board/link", s.handle(func(ctx context.Context, r *http.Request) (any, error) {
 		if !credential.Authorizes(r.Header.Get("Authorization")) {
-			return nil, fmt.Errorf("%w: %s", model.ErrPolicyDenied, workerlaunch.ExclusionUnavailable)
+			return nil, fmt.Errorf("%w: %s", model.ErrPolicyDenied, credential.ExclusionReason())
 		}
 		if s.boardLink == nil {
 			return nil, model.ErrUnavailable
@@ -57,7 +57,7 @@ func NewConfinedOperatorServer(runtime *app.Runtime, host control.Client, creden
 	mux.HandleFunc("GET /v1/operator/receipt/{id}", s.handle(func(ctx context.Context, r *http.Request) (any, error) { return host.Receipt(ctx, r.PathValue("id")) }))
 	mux.HandleFunc("POST /v1/operator/submit", s.handle(func(ctx context.Context, r *http.Request) (any, error) {
 		if !credential.Authorizes(r.Header.Get("Authorization")) {
-			return nil, fmt.Errorf("%w: %s", model.ErrPolicyDenied, workerlaunch.ExclusionUnavailable)
+			return nil, fmt.Errorf("%w: %s", model.ErrPolicyDenied, credential.ExclusionReason())
 		}
 		var wire OperatorCommand
 		if err := decode(r, &wire); err != nil {

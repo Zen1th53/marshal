@@ -16,8 +16,9 @@ import (
 // Authorization additionally requires proven broker exclusion. Its secret is
 // never placed in the worker envelope.
 type Credential struct {
-	secret                string
-	socketExclusionPassed bool
+	secret                 string
+	socketExclusionPassed  bool
+	socketExclusionFailure error
 }
 
 func (c *Credential) Authorizes(bearer string) bool {
@@ -27,6 +28,15 @@ func (c *Credential) Authorizes(bearer string) bool {
 // ExclusionProven remains false until a socket allowlist is enforced and
 // verified inside the actual worker boundary. File readability is insufficient.
 func (c *Credential) ExclusionProven() bool { return false }
+
+// ExclusionReason reports the failed runtime proof without granting authority.
+// A passing probe still requires complete enforcement on every launch path.
+func (c *Credential) ExclusionReason() string {
+	if c != nil && c.socketExclusionFailure != nil {
+		return fmt.Sprintf("%s: %v", ExclusionUnavailable, c.socketExclusionFailure)
+	}
+	return ExclusionUnavailable
+}
 
 const ExclusionUnavailable = "operator mutations disabled: worker socket allowlist exclusion has not been proven"
 
@@ -86,8 +96,8 @@ func EnsureOperator(ctx context.Context) (*Credential, error) {
 	// Socket probe failure leaves observation available but never grants mutation
 	// authority. Even a passing probe is insufficient until the API/MCP-only
 	// allowlist is implemented on every supported worker launch path.
-	socketExclusionPassed := probeSocketExclusion(ctx) == nil
-	return &Credential{secret: secret, socketExclusionPassed: socketExclusionPassed}, nil
+	socketError := probeSocketExclusion(ctx)
+	return &Credential{secret: secret, socketExclusionPassed: socketError == nil, socketExclusionFailure: socketError}, nil
 }
 
 // ReadOperator is used only by operator clients, never by provider launches.

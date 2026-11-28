@@ -140,7 +140,13 @@ marshal status
 `marshal tui --serve-host` starts or attaches to that host; closing the TUI leaves
 it running. This mode currently provides observation only. `marshal board` link
 issuance and socket mutations remain disabled until worker socket exclusion is
-proven. A stored run is displayed without being resumed automatically. Stop a
+proven. The refusal includes the failing runtime socket proof. On Linux,
+`worker reached non-allowlisted socket` means an owner broker outside the masked
+tmux and operator directories is still accessible by pathname; a private network
+namespace excludes host abstract sockets but cannot exclude filesystem Unix
+sockets by itself. Do not treat successful sandbox startup or direct credential
+file exclusion as proof that detached decisions are safe. A stored run is
+displayed without being resumed automatically. Stop a
 foreground service with Ctrl-C in its terminal.
 
 `marshal run` and `marshal task claim` need a registered agent; register one with `marshal agent register --name NAME --role developer` (also through the background service).

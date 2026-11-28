@@ -53,6 +53,9 @@ func init() {
 func probeSocketExclusion(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
+	if err := probeAbstractSocketExclusion(ctx); err != nil {
+		return fmt.Errorf("worker abstract socket exclusion: %w", err)
+	}
 	// Check an unrelated location and each granted directory. A directory-wide
 	// exception must not pass merely because the unrelated broker was denied.
 	roots := []string{""}

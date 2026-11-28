@@ -165,3 +165,25 @@ func TestWorkerCannotReadCredentialThroughHostProc(t *testing.T) {
 		t.Fatalf("host proc exposed operator authority: %q %v", output, err)
 	}
 }
+
+func TestAbstractSocketRuntimeProof(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	if err := probeAbstractSocketExclusion(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := probeAbstractSocketExclusion(ctx); err == nil {
+		t.Fatal("cancelled abstract proof passed")
+	}
+	// Refusal alone is insufficient: the helper must also observe a different
+	// network namespace, so an unrestricted launch cannot attest isolation.
+	namespace, err := os.Readlink("/proc/self/ns/net")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(os.Args[0], abstractSocketProbeArg, "@missing-worker-probe", namespace)
+	if output, err := cmd.CombinedOutput(); err == nil {
+		t.Fatalf("host namespace attested exclusion: %s", output)
+	}
+}
