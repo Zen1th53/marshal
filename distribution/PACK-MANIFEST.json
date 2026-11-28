@@ -2431,8 +2431,8 @@
     },
     {
       "path": "internal/app/host_contract_extreme.go",
-      "sha256": "d42ea18aaa4c9f0941a5cd13e25526008ad834839dc1c59c8216a4c2f086e263",
-      "bytes": 16769
+      "sha256": "807a2094c9923078ef07f2d3cce305138ad8725f2e20065528d0bf8bb0361123",
+      "bytes": 16781
     },
     {
       "path": "internal/app/host_contract_hint_extreme.go",
