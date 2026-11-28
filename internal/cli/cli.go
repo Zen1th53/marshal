@@ -312,9 +312,13 @@ func (c command) daemon(ctx context.Context) error {
 			return api.NewServer(runtime).Serve(ctx, socket)
 		},
 		ServeOperator: func(ctx context.Context, runtime *app.Runtime, host *app.ExecutionHost, credential *workerlaunch.Credential, board app.HostBoard, socket string) error {
+			if !credential.ExclusionProven() {
+				fmt.Fprintln(c.stderr, workerlaunch.ExclusionUnavailable)
+			}
 			return api.NewConfinedOperatorServer(runtime, host, credential).WithBoardLinks(board.Link).Serve(ctx, socket)
 		},
 	})
+
 }
 
 func (c command) client() (*api.Client, error) {

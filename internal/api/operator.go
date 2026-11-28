@@ -30,10 +30,11 @@ func (s *Server) WithBoardLinks(link func() (string, error)) *Server {
 // before operator mutations can be authenticated. A nil credential is read-only.
 func NewConfinedOperatorServer(runtime *app.Runtime, host control.Client, credential *workerlaunch.Credential) *Server {
 	s := NewServer(runtime)
+	s.operatorStreamLifetime = 5 * time.Minute
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/operator/board/link", s.handle(func(ctx context.Context, r *http.Request) (any, error) {
 		if !credential.Authorizes(r.Header.Get("Authorization")) {
-			return nil, fmt.Errorf("%w: operator credential required", model.ErrPolicyDenied)
+			return nil, fmt.Errorf("%w: %s", model.ErrPolicyDenied, workerlaunch.ExclusionUnavailable)
 		}
 		if s.boardLink == nil {
 			return nil, model.ErrUnavailable
@@ -53,7 +54,7 @@ func NewConfinedOperatorServer(runtime *app.Runtime, host control.Client, creden
 	mux.HandleFunc("GET /v1/operator/receipt/{id}", s.handle(func(ctx context.Context, r *http.Request) (any, error) { return host.Receipt(ctx, r.PathValue("id")) }))
 	mux.HandleFunc("POST /v1/operator/submit", s.handle(func(ctx context.Context, r *http.Request) (any, error) {
 		if !credential.Authorizes(r.Header.Get("Authorization")) {
-			return nil, fmt.Errorf("%w: operator credential required", model.ErrPolicyDenied)
+			return nil, fmt.Errorf("%w: %s", model.ErrPolicyDenied, workerlaunch.ExclusionUnavailable)
 		}
 		var wire OperatorCommand
 		if err := decode(r, &wire); err != nil {
@@ -69,8 +70,18 @@ func NewConfinedOperatorServer(runtime *app.Runtime, host control.Client, creden
 		}
 		return host.Submit(ctx, command)
 	}))
+	streams := make(chan struct{}, 16)
 	mux.HandleFunc("GET /v1/operator/events", func(w http.ResponseWriter, r *http.Request) {
-		sub, err := host.Subscribe(r.Context(), control.Cursor{HostEpoch: r.URL.Query().Get("epoch")})
+		select {
+		case streams <- struct{}{}:
+			defer func() { <-streams }()
+		default:
+			http.Error(w, "operator event stream capacity reached", http.StatusServiceUnavailable)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), s.operatorStreamLifetime)
+		defer cancel()
+		sub, err := host.Subscribe(ctx, control.Cursor{HostEpoch: r.URL.Query().Get("epoch")})
 		if err != nil {
 			writeError(w, "", err)
 			return
@@ -84,7 +95,7 @@ func NewConfinedOperatorServer(runtime *app.Runtime, host control.Client, creden
 		for {
 			var payload []byte
 			select {
-			case <-r.Context().Done():
+			case <-ctx.Done():
 				return
 			case event, ok := <-sub.Events():
 				if !ok {

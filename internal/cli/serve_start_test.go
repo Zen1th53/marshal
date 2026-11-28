@@ -2,9 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
-	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -116,49 +113,11 @@ func TestServeAutoStartAndClientDetach(t *testing.T) {
 	}
 	assertBoard := func() {
 		t.Helper()
-		link, err := client.OperatorBoardLink(t.Context())
-		if err != nil {
+		if _, err := client.OperatorVersion(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		parsed, err := url.Parse(link)
-		if err != nil {
-			t.Fatal(err)
-		}
-		origin := parsed.Scheme + "://" + parsed.Host
-		httpClient := &http.Client{Timeout: 5 * time.Second}
-		defer httpClient.CloseIdleConnections()
-		request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, origin+"/api/session", nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		request.Header.Set("Origin", origin)
-		request.Header.Set("Authorization", "Bearer "+parsed.Query().Get("t"))
-		response, err := httpClient.Do(request)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var session struct {
-			Session string `json:"session"`
-		}
-		err = json.NewDecoder(response.Body).Decode(&session)
-		response.Body.Close()
-		if err != nil || response.StatusCode != http.StatusOK || session.Session == "" {
-			t.Fatalf("Board session: status=%d error=%v", response.StatusCode, err)
-		}
-		request, err = http.NewRequestWithContext(t.Context(), http.MethodGet, origin+"/api/board", nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		request.Header.Set("Authorization", "Bearer "+session.Session)
-		response, err = httpClient.Do(request)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var frame json.RawMessage
-		err = json.NewDecoder(response.Body).Decode(&frame)
-		response.Body.Close()
-		if err != nil || response.StatusCode != http.StatusOK || len(frame) == 0 {
-			t.Fatalf("Board frame: status=%d error=%v", response.StatusCode, err)
+		if _, err := client.OperatorBoardLink(t.Context()); err == nil || !strings.Contains(err.Error(), workerlaunch.ExclusionUnavailable) {
+			t.Fatalf("unproven exclusion admitted Board link: %v", err)
 		}
 	}
 	assertBoard()

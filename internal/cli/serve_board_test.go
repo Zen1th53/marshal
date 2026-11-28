@@ -10,6 +10,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/api"
 	"github.com/Zen1th53/marshal/internal/project"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 func TestServeHostsBoardWithoutTUI(t *testing.T) {
@@ -50,11 +51,8 @@ func TestServeHostsBoardWithoutTUI(t *testing.T) {
 	ready, stop := context.WithTimeout(ctx, 15*time.Second)
 	defer stop()
 	for {
-		link, err := client.OperatorBoardLink(ready)
+		_, err := client.OperatorVersion(ready)
 		if err == nil {
-			if !strings.HasPrefix(link, "http://127.0.0.1:") || !strings.Contains(link, "/?t=") {
-				t.Fatalf("invalid Board link: %q", link)
-			}
 			break
 		}
 		select {
@@ -67,8 +65,8 @@ func TestServeHostsBoardWithoutTUI(t *testing.T) {
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
-	stdout, stderr, code := runCLI(t, root, "board")
-	if code != 0 || !strings.HasPrefix(stdout, "http://127.0.0.1:") {
+	_, stderr, code = runCLI(t, root, "board")
+	if code == 0 || !strings.Contains(stderr, workerlaunch.ExclusionUnavailable) {
 		t.Fatalf("Board command: code=%d stderr=%s", code, stderr)
 	}
 }

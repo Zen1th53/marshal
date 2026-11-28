@@ -30,13 +30,17 @@ func TestWorkerCannotReadCredentialThroughHostProc(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	hostNetwork, err := os.Readlink("/proc/self/ns/net")
+	if err != nil {
+		t.Fatal(err)
+	}
 	// Prove these are readable attack paths before entering the boundary.
 	for _, alias := range []string{rootAlias, fdAlias} {
 		if _, err := os.ReadFile(alias); err != nil {
 			t.Fatal(err)
 		}
 	}
-	cmd := exec.CommandContext(t.Context(), "/bin/sh", "-c", `test "$(readlink /proc/self/ns/pid)" != "$1" || exit 74; shift; for path do if cat "$path" 2>/dev/null; then exit 73; fi; done; printf confined`, "worker", hostNamespace, path, rootAlias, fdAlias)
+	cmd := exec.CommandContext(t.Context(), "/bin/sh", "-c", `test "$(readlink /proc/self/ns/pid)" != "$1" || exit 74; test "$(readlink /proc/self/ns/net)" != "$2" || exit 75; shift 2; for path do if cat "$path" 2>/dev/null; then exit 73; fi; done; printf confined`, "worker", hostNamespace, hostNetwork, path, rootAlias, fdAlias)
 	cmd.Dir = filepath.Dir(path)
 	output, err := CombinedOutput(cmd)
 	if err != nil || string(output) != "confined" {

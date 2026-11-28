@@ -12,16 +12,23 @@ import (
 	"path/filepath"
 )
 
-// Credential is issued only after a real confined process has passed the
-// launch-time assertion. Its secret is never placed in the worker envelope.
+// Credential holds the account secret after a direct-read confinement probe.
+// Authorization additionally requires proven broker exclusion. Its secret is
+// never placed in the worker envelope.
 type Credential struct{ secret string }
 
 func (c *Credential) Authorizes(bearer string) bool {
-	return c != nil && subtle.ConstantTimeCompare([]byte(bearer), []byte("Bearer "+c.secret)) == 1
+	return c != nil && c.ExclusionProven() && subtle.ConstantTimeCompare([]byte(bearer), []byte("Bearer "+c.secret)) == 1
 }
 
+// ExclusionProven remains false until a socket allowlist is enforced and
+// verified inside the actual worker boundary. File readability is insufficient.
+func (c *Credential) ExclusionProven() bool { return false }
+
+const ExclusionUnavailable = "operator mutations disabled: worker socket allowlist exclusion has not been proven"
+
 // EnsureOperator creates or validates the account's private credential and
-// proves the launch boundary before allowing the host to expose mutations.
+// probes direct file exclusion. This alone does not enable operator mutations.
 func EnsureOperator(ctx context.Context) (*Credential, error) {
 	path, err := CredentialPath()
 	if err != nil {
