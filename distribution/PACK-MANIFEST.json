@@ -2491,13 +2491,13 @@
     },
     {
       "path": "internal/app/host_proposal_dispatch_extreme.go",
-      "sha256": "59153827a6e691175a14a362d57858069c0c74c928f1fe96768f2fbc21a77cf3",
-      "bytes": 5653
+      "sha256": "f44ea1e78e09a22e00052d9ff7bd55a48a2121c5a9d811b1f5f930019b2aa90a",
+      "bytes": 6026
     },
     {
       "path": "internal/app/host_proposal_dispatch_extreme_test.go",
-      "sha256": "824bf6be41ba3221304d9e8f082f51912e5165e459999db78864588782abcb0a",
-      "bytes": 4265
+      "sha256": "41b3894d14bb04706c335b7995b146a162bd81b62451e19957c2454f3660754d",
+      "bytes": 6094
     },
     {
       "path": "internal/app/host_proposal_extreme.go",
@@ -3113,6 +3113,16 @@
       "path": "internal/app/marshal_infra_retry_extreme_test.go",
       "sha256": "8e326b90b6cf1d5f9ba69a289dca3f3f06a2ad40825541fd731bbe25548669ae",
       "bytes": 15429
+    },
+    {
+      "path": "internal/app/marshal_intake.go",
+      "sha256": "33b9593641e1e76a4ea995a4273291db25a462d17f0d1ec4314419b462bf5f2a",
+      "bytes": 1132
+    },
+    {
+      "path": "internal/app/marshal_intake_test.go",
+      "sha256": "0dd7aea918af69d6a8b18b349112704b4a09719ac68779075c46223c7512a0ad",
+      "bytes": 776
     },
     {
       "path": "internal/app/marshal_integration_order.go",
@@ -15311,8 +15321,8 @@
     },
     {
       "path": "internal/tui/marshal_intake.go",
-      "sha256": "9337c393b22aa8b8ed0442494468511e79eb6f93a140cc2874c962a1cdd6ff0a",
-      "bytes": 2178
+      "sha256": "b675d15d6c12f677fd3632d2e1f87736dcb7ca5736b9c25e27196a8d8271764c",
+      "bytes": 1614
     },
     {
       "path": "internal/tui/marshal_intake_test.go",
@@ -19066,8 +19076,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "c8e8f2d5f1f152c6ad5fd32a9c5b902ae6b5579fbe75751f431b53c20345644d",
-      "bytes": 526907
+      "sha256": "decb75eb3278356820d0f40046fed93dae8751409cfb1cb373a71ef6e2e4f51a",
+      "bytes": 526742
     },
     {
       "path": "tools/extreme/prq/main_default.go",

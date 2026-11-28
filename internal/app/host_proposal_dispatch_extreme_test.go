@@ -7,11 +7,57 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/permission"
+	"github.com/Zen1th53/marshal/internal/statepath"
 )
+
+func TestHostIntakeProposalWithoutTerminal(t *testing.T) {
+	r := architectureServerRuntime(t)
+	if err := r.store.InitMCPProposals(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	host, err := NewExecutionHost(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Shutdown(context.Background())
+	launch := MCPLaunch{ID: "launch", Owner: "chat", Provider: "codex", Session: "session"}
+	raw := json.RawMessage(`{"submission_id":"intake","proposal":{"action":"intake","language":"English"}}`)
+	out, err := host.SubmitProposal(t.Context(), launch, raw, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var receipt struct {
+		State string `json:"state"`
+	}
+	if err := json.Unmarshal(out, &receipt); err != nil || receipt.State != "applied" {
+		t.Fatalf("intake receipt: %s %v", out, err)
+	}
+	path := filepath.Join(statepath.Path(r.ProjectRoot()), "marshal-intake.json")
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != `{"language":"English"}` {
+		t.Fatalf("saved intake: %s %v", data, err)
+	}
+	// A settled occurrence cannot overwrite a preference subsequently updated
+	// by another admitted proposal.
+	if err := r.SaveMarshalIntake("French"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := host.SubmitProposal(t.Context(), launch, raw, nil); err != nil {
+		t.Fatal(err)
+	}
+	data, err = os.ReadFile(path)
+	if err != nil || string(data) != `{"language":"French"}` {
+		t.Fatalf("replay rewrote intake: %s %v", data, err)
+	}
+	if len(host.PendingPermissions()) != 0 {
+		t.Fatal("language preference conferred permission authority")
+	}
+}
 
 func TestHostPermissionProposalDispatchWithoutTerminal(t *testing.T) {
 	r := architectureServerRuntime(t)
@@ -85,6 +131,10 @@ func TestHostPermissionProposalValidationBeforeAdmission(t *testing.T) {
 	}
 	defer host.Shutdown(context.Background())
 	for _, payload := range []string{
+		`{"action":"intake","language":" "}`,
+		`{"action":"intake","language":"English\n"}`,
+		`{"action":"intake","language":"` + strings.Repeat("a", 101) + `"}`,
+		`{"action":"intake","language":"English","earlier_work":"untrusted"}`,
 		`{"action":"read","path":"relative"}`,
 		`{"action":"read","path":"/line\nbreak"}`,
 		`{"action":"read","path":"/` + strings.Repeat("x", 4096) + `"}`,

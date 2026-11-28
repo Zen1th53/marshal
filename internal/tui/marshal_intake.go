@@ -18,30 +18,7 @@ func (w *Workspace) saveMarshalIntake(intake marshalIntake) error {
 	if w.runtime == nil {
 		return errNoRuntime
 	}
-	data, _ := json.Marshal(intake)
-	root := w.runtime.ProjectRoot()
-	dir := statepath.Path(root)
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		w.RecordActivity("Intake persistence failed: " + err.Error())
-		return err
-	}
-	file, err := os.CreateTemp(dir, ".intake-")
-	if err != nil {
-		w.RecordActivity("Intake persistence failed: " + err.Error())
-		return err
-	}
-	_, err = file.Write(data)
-	if err == nil {
-		err = file.Sync()
-	}
-	closeErr := file.Close()
-	if err == nil {
-		err = closeErr
-	}
-	if err == nil {
-		err = os.Rename(file.Name(), filepath.Join(dir, "marshal-intake.json"))
-	}
-	_ = os.Remove(file.Name())
+	err := w.runtime.SaveMarshalIntake(intake.Language)
 	if err != nil {
 		w.RecordActivity("Intake persistence failed: " + err.Error())
 	}
