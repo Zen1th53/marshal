@@ -972,6 +972,7 @@
 
   // ---- Accepted architecture workspace ----------------------------------------
   var awRequested = false;
+  var awMode = "technical", awLogicView = "";
   var awSnapshot = null, awPopup = null, awReturnFocus = null, awSeverity = "", awOnly = false, awKind = "", awStatus = "", awSearch = "";
   function awSVG(tag, attrs, text) {
     var n = document.createElementNS("http://www.w3.org/2000/svg", tag);
@@ -1007,6 +1008,12 @@
     var element = awSnapshot.records && (awSnapshot.records.elements || {})[id];
     if (element && element.tombstone) return;
     var key = element ? element.key.replace(/^area:/, "") : id;
+    var logic = awSnapshot.logic;
+    if (logic && logic.kinds[key]) {
+      awMode = "logic"; $("aw-mode").value = awMode;
+      awLogicView = Object.keys(logic.layouts).find(function (view) { var l=logic.layouts[view]; return (l.nodes || []).concat(l.edges || []).some(function (e) {return e.id === key;}); }) || "";
+      awDraw();
+    }
     var target = Array.from($("aw-views").querySelectorAll("[data-arch-key]")).find(function (n) {return n.getAttribute("data-arch-key") === key;});
     if (target) { target.scrollIntoView({block:"nearest",inline:"nearest"}); target.onclick({stopPropagation:function(){}}); }
   }
@@ -1029,6 +1036,9 @@
     var box = document.createElement("div"); box.className = "aw-popover"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", id || awSnapshot.title);
     var close = document.createElement("button"); close.textContent = "×"; close.setAttribute("aria-label", "Close findings"); close.onclick = awClose; box.appendChild(close);
     var heading = document.createElement("h3"); heading.textContent = id || awSnapshot.title; box.appendChild(heading);
+    if (awMode === "hybrid" && !(((awSnapshot.logic || {}).links || {})[id] || []).length && !isArea) {
+      var unknown=document.createElement("p"); unknown.textContent="Lifecycle coverage unknown for this component."; box.appendChild(unknown);
+    }
     var records = awSnapshot.records;
     var element = records && Object.values(records.elements || {}).find(function (e) { return !e.tombstone && (isArea ? (e.key === "area:" + id || (e.kind === "area" && e.key === id)) : e.key === id); });
     if (awSnapshot.members && Object.prototype.hasOwnProperty.call(awSnapshot.members, id)) {
@@ -1087,14 +1097,22 @@
   function awTarget(svg, id, x, y, width, height, label, edge, header, zone) {
     var items = awItems(id), group = awSVG("g", {tabindex:0,role:"button","aria-label":label + ": " + items.length + " findings",class:"aw-target" + (edge ? " aw-pill" : zone ? " aw-zone" : "")});
     group.setAttribute("data-arch-key", id);
+    group.setAttribute("pointer-events", "bounding-box");
     if (zone) group.setAttribute("data-zone", zone);
     group.appendChild(awSVG("rect", {x:x,y:y,width:width,height:height,rx:edge ? 6 : zone ? 14 : 9,class:edge ? "aw-edge-pill" : zone ? "aw-plane" : "aw-block"}));
     if (zone) group.appendChild(awSVG("rect", {x:x+1,y:y+1,width:Math.min(width-2,label.length*8+20),height:30,rx:6,class:"aw-tag"}));
+    var isLogic = !!(((awSnapshot.logic || {}).kinds || {})[id]);
+    if (isLogic && !edge) {
+      var words=label.split(" "), line="", lines=[];
+      words.forEach(function (word) { if ((line+" "+word).length>24 && line) {lines.push(line);line=word;} else line+=(line ? " " : "")+word; }); if(line)lines.push(line);
+      lines.forEach(function (text,i) {group.appendChild(awSVG("text",{x:x+38,y:y+22+i*18,class:"aw-label"},text));});
+    } else {
     group.appendChild(awSVG("text", {x:x+(edge || header || zone ? 10 : 38),y:y+(edge ? 18 : 22),class:"aw-label"}, label));
+    }
     if (!edge && !header && !zone) {
       group.appendChild(awSVG("rect", {x:x+12,y:y+10,width:16,height:16,rx:3,class:"aw-icon"}));
       group.appendChild(awSVG("path", {d:"M"+(x+16)+","+(y+15)+"h8m-8,5h5",class:"aw-icon"}));
-      group.appendChild(awSVG("text", {x:x+38,y:y+40,class:"aw-subtitle"}, "component · " + id));
+      group.appendChild(awSVG("text", {x:x+38,y:y+(isLogic ? height-10 : 40),class:"aw-subtitle"}, ((awSnapshot.logic || {}).kinds || {})[id] || "component · " + id));
     }
     if (items.length) {
       var severity = items.some(function (f) {return f.severity === "error";}) ? "error" : items.some(function (f) {return f.severity === "warning";}) ? "warning" : "info";
@@ -1117,6 +1135,11 @@
     }
     group.onclick = function (event) {
       event.stopPropagation();
+      var links = ((awSnapshot.logic || {}).links || {})[id];
+      var markerClick = event.target && event.target.getAttribute && /aw-marker|aw-badge|aw-count/.test(event.target.getAttribute("class") || "");
+      if (awMode === "hybrid" && !edge && !header && !markerClick) {
+        if (links && links.length) { awLogicView=links[0]; awMode="logic"; $("aw-mode").value="logic"; awDraw(); return; }
+      }
       var position = (header || zone) && items.length ? group.children[group.children.length-1] : group;
       if (event.target && event.target.getAttribute && /aw-marker|aw-badge|aw-count/.test(event.target.getAttribute("class") || "")) position = event.target;
       awOpen(svg.ownerSVGElement || svg, group, id, items, position, header || !!zone);
@@ -1133,10 +1156,19 @@
     if (awSnapshot.baseline) { var baseline = document.createElement("p"); baseline.textContent = "Baseline: " + awSnapshot.baseline.commit + " · dirty digest " + awSnapshot.baseline.dirty_digest + " · build tags " + (awSnapshot.baseline.build_tags || []).join(", "); evidencePanel.appendChild(baseline); }
     (awSnapshot.coverage || []).forEach(function (c) { var p = document.createElement("p"); p.textContent = "Coverage: " + c.scope + " · " + c.status; evidencePanel.appendChild(p); });
     (awSnapshot.evidence_refs || []).forEach(function (e) { var p = document.createElement("p"); p.textContent = "Evidence: " + e.source + " · " + e.digest; evidencePanel.appendChild(p); });
-    Object.keys(awSnapshot.layouts || {}).sort().forEach(function (view) {
+    var logic = awSnapshot.logic || {layouts:{}};
+    var logicNames = Object.keys(logic.layouts || {}).sort();
+    var chooser = $("aw-logic-view"); chooser.replaceChildren();
+    logicNames.forEach(function (name) {var option=document.createElement("option");option.value=name;option.textContent=name;chooser.appendChild(option);});
+    if (logicNames.indexOf(awLogicView)<0) awLogicView=logicNames[0] || "";
+    chooser.value=awLogicView; chooser.disabled=awMode !== "logic";
+    if (awMode === "logic") $("aw-notice").textContent = logic.source || "Behavior coverage unknown.";
+    if (awMode === "hybrid") $("aw-notice").textContent = (awSnapshot.notice || "") + " · Select a block to open its lifecycle; select a marker for findings.";
+    var layouts = awMode === "logic" ? logic.layouts : awSnapshot.layouts;
+    Object.keys(layouts || {}).sort().filter(function (view) {return awMode !== "logic" || view === awLogicView;}).forEach(function (view) {
       var zoneNames = ["owner", "ctrl", "exec", "rev", "state", "ext"];
       var areaIDs = Object.keys(awSnapshot.members || {}).filter(function (id) {return id;}).sort();
-      var layout = awSnapshot.layouts[view], scroll = document.createElement("div"); scroll.className = "aw-scroll";
+      var layout = layouts[view], scroll = document.createElement("div"); scroll.className = "aw-scroll";
       var svg = awSVG("svg", {width:Math.max(420,layout.width),height:layout.height+60, "aria-label":view});
       var defs = awSVG("defs");
       [false,true].forEach(function (problem) {
@@ -1162,10 +1194,21 @@
         if (segment) {
           var label = e.caption || e.id, width = label.length * 8 + 20;
           var x = (segment[0][0]+segment[1][0])/2, y = (segment[0][1]+segment[1][1])/2;
+          if (awMode === "logic" && e.label_at) { x=e.label_at[0]; y=e.label_at[1]; }
           labels.push(function () { awTarget(drawing,e.id,x-width/2,y-13,width,26,label,true); });
         }
       });
-      (layout.nodes || []).forEach(function (n) {awTarget(drawing,n.id,n.x,n.y,n.width,n.height,n.title || n.id,false,false, areaIDs.indexOf(n.id) >= 0 ? zoneNames[areaIDs.indexOf(n.id)%6] : null);});
+      if (awMode === "logic" && logic.actors) {
+        var actors={}; (layout.nodes || []).forEach(function(n) {var actor=logic.actors[n.id];if(actor)actors[actor]=Math.min(actors[actor]===undefined ? n.y : actors[actor],n.y);});
+        Object.keys(actors).sort().forEach(function(actor,i) {
+          var y=actors[actor]-35;
+          var lane=awSVG("g",{class:"aw-zone",style:"--zone:var(--aw-z-"+zoneNames[i%6]+");--zone-bg:var(--aw-z-"+zoneNames[i%6]+"-bg)"});
+          lane.appendChild(awSVG("rect",{x:16,y:y,width:layout.width-32,height:180,rx:14,class:"aw-plane"}));
+          lane.appendChild(awSVG("text",{x:30,y:y+22,class:"aw-label"},actor));
+          drawing.appendChild(lane);
+        });
+      }
+      (layout.nodes || []).forEach(function (n) {awTarget(drawing,n.id,n.x,n.y,n.width,n.height,n.title || ((awSnapshot.logic || {}).labels || {})[n.id] || n.id,false,false, areaIDs.indexOf(n.id) >= 0 ? zoneNames[areaIDs.indexOf(n.id)%6] : null);});
       // Keep captions above blocks even when a narrow gap cannot contain the pill.
       labels.forEach(function (draw) { draw(); });
       svg.appendChild(defs);
@@ -1204,6 +1247,8 @@
   });
   $("aw-search").oninput = function () { awSearch = this.value.toLowerCase().trim(); awDraw(); };
   window.addEventListener("hashchange", function () { setTimeout(awDeepLink, 0); });
+  $("aw-mode").onchange = function () { awMode=this.value; awDraw(); };
+  $("aw-logic-view").onchange = function () { awLogicView=this.value; awDraw(); };
   $("aw-load").onclick = awLoad;
   $("aw-revision").onchange = awLoad;
   ["", "error", "warning", "info"].forEach(function (severity) {

@@ -193,9 +193,11 @@
   <!-- Architecture -->
   <section id="s-architecture" class="sect" aria-labelledby="h-arch" hidden>
     <div class="sect-head"><h1 id="h-arch">Architecture</h1></div>
-    <section class="panel" aria-label="NOW technical diagram">
-      <h2>NOW technical diagram</h2>
+    <section class="panel" aria-label="NOW architecture diagram">
+      <h2>NOW architecture diagram</h2>
       <div class="aw-toolbar">
+        <label>Mode <select id="aw-mode"><option value="technical">Technical</option><option value="logic">Logic</option><option value="hybrid">Hybrid</option></select></label>
+        <label>Lifecycle <select id="aw-logic-view"></select></label>
         <label>Revision <select id="aw-revision"><option value="">Current workspace</option></select></label>
         <button id="aw-load" class="primary" type="button">Refresh diagram</button>
         <div class="filters" role="group" aria-label="Finding severity">

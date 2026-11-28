@@ -28,6 +28,7 @@ type Finding struct {
 	Area     string   `json:"area,omitempty"`
 }
 type Snapshot struct {
+	Logic         *LogicView                          `json:"logic,omitempty"`
 	Baseline      *Baseline                           `json:"baseline,omitempty"`
 	Evidence      []EvidenceRef                       `json:"evidence_refs,omitempty"`
 	Coverage      []Coverage                          `json:"coverage,omitempty"`
@@ -49,6 +50,7 @@ type Snapshot struct {
 // Every finding belongs to an element or a containing area, including the root.
 func Project(c projectcontext.Contract, observations []Finding) (Snapshot, error) {
 	out := Snapshot{Title: c.ID, Findings: map[string][]Finding{}, Areas: map[string][]Finding{}, Members: map[string][]string{}}
+	out.Logic = projectLogic(c)
 	parents := map[string]string{}
 	areaIDs := map[string]bool{}
 	edges := map[string]projectcontext.Connection{}
