@@ -50,7 +50,7 @@ You can override default settings using environment variables:
 | Variable | Description | Default |
 |---|---|---|
 | `MARSHAL_INSTALL_DIR` | Destination folder for the `marshal` binary | `$HOME/.local/bin` |
-| `MARSHAL_VERSION` | Specific release tag to install (e.g. `v0.4.0`) | Latest release |
+| `MARSHAL_VERSION` | Specific release tag to install (e.g. `v0.4.4`) | Latest release |
 | `MARSHAL_NO_MODIFY_PATH` | `1` leaves shell startup files alone | unset |
 | `MARSHAL_INSTALL_DEPS` | `0` only reports a missing Git or tmux, never installs it | `1` |
 | `MARSHAL_INSTALL_YES` | `1` answers yes to the installer's questions | unset |
@@ -59,7 +59,7 @@ Example:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | \
-  MARSHAL_INSTALL_DIR="/usr/local/bin" MARSHAL_VERSION="v0.4.0" sh
+  MARSHAL_INSTALL_DIR="/usr/local/bin" MARSHAL_VERSION="v0.4.4" sh
 ```
 
 The installer puts the installation directory on your `PATH` for new terminals; for the terminal you installed from it prints the one line to run:
@@ -115,8 +115,14 @@ To check for or install updates from within the terminal:
 # Check update status
 marshal update
 
-# Install latest available update
+# Show the update and its confirmation command
 marshal update install
 ```
 
-You can also re-run the `install.sh` script at any time to upgrade to the latest release.
+`marshal update install` shows the current and target versions and asks for
+confirmation. Unsafe or incompatible releases are refused; if installation
+fails, the existing binary stays in place. Use the confirmation command shown
+by Marshal for unattended installation. Running sessions keep their current
+version until restarted.
+
+You can also re-run the `install.sh` script to install the latest release.

@@ -516,8 +516,8 @@
     },
     {
       "path": "docs/SETUP-PROMPT.md",
-      "sha256": "0a09c4b5dd3484aff463d3e2b897135c89edebb8bf5b673962096a922182a2d7",
-      "bytes": 4959
+      "sha256": "23b8ffe658ad68cd81b9ee4fa96bf2eb87f2b9ae54062cf8d47f68d2e7ef3764",
+      "bytes": 5045
     },
     {
       "path": "docs/assets/marshal-tui.png",
@@ -526,8 +526,8 @@
     },
     {
       "path": "docs/board-and-keys.md",
-      "sha256": "8433bf64d5ea38404f6c17ff3bfae9d91a73f0e10d6e61c4ca2952ae1c69d939",
-      "bytes": 18602
+      "sha256": "cff75b5021f142bff9321f41e216a820e4a191ecee7341c5827aba791cae010e",
+      "bytes": 18924
     },
     {
       "path": "docs/configuration.md",
@@ -536,8 +536,8 @@
     },
     {
       "path": "docs/faq.md",
-      "sha256": "af3fe4200cd3589fff234ac03058ebace003758b3493ba12f251b6e4de199598",
-      "bytes": 1866
+      "sha256": "fc19e7ab426e17d36b02ca74128ed64721e957fdf5ed40edc83e192645787353",
+      "bytes": 1888
     },
     {
       "path": "docs/features.yaml",
@@ -556,13 +556,13 @@
     },
     {
       "path": "docs/index.md",
-      "sha256": "21562882acf50ebfe0a646dda37dc2ac1b2c3e5f4524f33ddc1c5979a4966232",
-      "bytes": 4498
+      "sha256": "54b3193d1b2eaad1649017da965d0787d9bac93bb9f7b0f4ba6eb9c18659c638",
+      "bytes": 2985
     },
     {
       "path": "docs/installation.md",
-      "sha256": "41d640138478016732fa1e257f5f32bf6378c0f82db4555bf1225951722af5f2",
-      "bytes": 5225
+      "sha256": "ea4f70de62c4eb5b23e45a5f04d849f3be43c76f4b0e61641b7ff2e3e309009f",
+      "bytes": 5554
     },
     {
       "path": "docs/legal/AI-CONTRIBUTION-POLICY.md",
@@ -611,8 +611,8 @@
     },
     {
       "path": "docs/providers.md",
-      "sha256": "cab6c76af9a12642b1708639316a22b34692c35ab6949f9a1dc0fec5a54dafe6",
-      "bytes": 7646
+      "sha256": "359d5775f4a39ec9308ffe8935eb95722627a70cbe5f2d943bf1608575be07b0",
+      "bytes": 8435
     },
     {
       "path": "docs/requirements.txt",

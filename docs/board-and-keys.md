@@ -4,6 +4,9 @@ The Board is Marshal's control centre. In the terminal it is one short **home sc
 
 `marshal` opens it in a tmux workspace. The Marshal chat docks on the left when you open it; the Board stays on the right. Qualified providers use structured delivery by default. The header identifies structured chat or tmux paste fallback; `/view chat native|tmux` selects the mode. The Web Board starts with the Board and opens in your browser when the computer has a display.
 
+Across the Web Board, navigation, cards, tables and controls use a consistent
+visual style, including on narrow screens.
+
 ---
 
 ## The home screen
@@ -186,6 +189,9 @@ These filters change the view, not the accepted architecture.
 
 The separate architecture review opens with a roomy layout for nested parts,
 connections and labels. Acceptance and change requests stay in that review.
+When recorded delivery and conformance results are available, component badges
+there show **built** or **differs from the architecture**. Code merely being
+present does not prove that a run built it.
 
 ## Architecture lifecycle
 
