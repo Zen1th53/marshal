@@ -23,11 +23,8 @@ func (w *Workspace) contractBroker(l *proposalMCPLease) *app.MCPService {
 		confirmed = append(confirmed, w.req.confirmed[:]...)
 	}
 	w.req.mu.Unlock()
-	runtime, sessionID := w.runtime, w.sessionID
-	s.ContractRequirements = func(ctx context.Context) ([]string, error) {
-		return runtime.ActiveContractRequirements(ctx, sessionID, confirmed)
-	}
-
+	sessionID := w.sessionID
+	s.ConfigurePlanningRequirements(sessionID, confirmed)
 	s.ConfigurePlanning(brokerLaunch(l), sessionID, &l.planning)
 	s.ClearRecoveryRefusal = func(id string) { delete(l.recoveryRefusals, id) }
 	s.RefreshGates = w.refreshGatesSoon

@@ -103,3 +103,29 @@ func TestHostPlanningPaginationRequiresEveryPage(t *testing.T) {
 		t.Fatal("completed read accepted a repeated page")
 	}
 }
+
+func TestHostPlanningRequirementsRetainIntakeAndReadCurrentGoal(t *testing.T) {
+	r, binding, _, _ := requiredContextFixture(t, true)
+	service := r.MCPService(nil)
+	confirmed := []string{"Reviewed intake requirement"}
+	service.ConfigurePlanningRequirements(binding.Session, confirmed)
+	// The client may discard or reuse its intake storage after configuring the
+	// host adapter. It cannot rewrite the snapshot used for contract validation.
+	confirmed[0] = "Changed client projection"
+	goal, err := r.store.GetActiveGoalContract(t.Context(), binding.Session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	goal.SuccessCriteria = []string{"Updated canonical success criterion"}
+	if err := r.store.SaveGoalContract(t.Context(), goal, goal.Revision); err != nil {
+		t.Fatal(err)
+	}
+	requirements, err := service.ContractRequirements(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(requirements, "\n")
+	if !strings.Contains(joined, "Updated canonical success criterion") || !strings.Contains(joined, "Reviewed intake requirement") || strings.Contains(joined, "Changed client projection") {
+		t.Fatalf("requirements: %v", requirements)
+	}
+}

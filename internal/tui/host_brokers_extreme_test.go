@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/proposalmcp"
@@ -334,5 +335,47 @@ func TestHostAskAnswerAfterTUIDetach(t *testing.T) {
 	binding.Key = "b"
 	if changed := w.answerAskBound(t.Context(), binding); changed.Err == nil {
 		t.Fatal("answered card accepted a different choice")
+	}
+}
+
+func TestHostPermissionPromptAfterTUIDetach(t *testing.T) {
+	w, root, dir, tr := nativeChatLaunchFixture(t)
+	host, err := app.NewExecutionHost(w.runtime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Shutdown(context.Background())
+	w.AttachExecutionHost(host)
+	_, _, dir, err = w.prepareProposalMCP("claude", root, nil, nil, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr.session.SessionID = "retained-permission-session"
+	w.attachNativeChat(tr, root, dir, nil, nil, nil, "", false, "claude")
+	w.activateNativeProposalMCP(dir)
+	w.Close()
+	// The terminal projection need not retain the transport. The host owns it.
+	w.chat.mu.Lock()
+	w.chat.tr = nil
+	w.chat.mu.Unlock()
+	tr.mu.Lock()
+	tr.decided["detached-call"] = chattransport.Decision{Allow: true}
+	tr.mu.Unlock()
+	raw := json.RawMessage(`{"tool_name":"Read","input":{"path":"/reviewed"},"tool_use_id":"detached-call"}`)
+	out, err := w.answerChatPermission(t.Context(), raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result struct {
+		Behavior string `json:"behavior"`
+	}
+	if err := json.Unmarshal(out, &result); err != nil || result.Behavior != "allow" {
+		t.Fatalf("detached permission answer: %s %v", out, err)
+	}
+	if err := host.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.answerChatPermission(t.Context(), raw); err == nil {
+		t.Fatal("shutdown retained prompt authority")
 	}
 }
