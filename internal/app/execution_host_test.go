@@ -463,3 +463,83 @@ func TestExecutionHostCloseRequiresOwnerAndRevisionAndSurvivesDetach(t *testing.
 		t.Fatalf("duplicate close: %v", err)
 	}
 }
+
+func TestExecutionHostStandingDeliverySurvivesDetach(t *testing.T) {
+	h, s := executionHostFixture(t)
+	run, rev, err := s.load(t.Context(), "run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run.Settings.AcceptanceMode = marshal.AcceptMarshal
+	run.CloseAuthorization = nil
+	if err := s.save(t.Context(), "run", run, rev); err != nil {
+		t.Fatal(err)
+	}
+	_, rev, err = s.load(t.Context(), "run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stateDir := t.TempDir()
+	if err := os.Chmod(stateDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	principal, err := auth.LocalOwner(stateDir, h.runtime.ProjectIdentity())
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := &LocalControl{runtime: h.runtime, principal: principal}
+	command := control.Command{RequestID: "standing-delivery", IdempotencyKey: "standing-delivery", ProjectID: h.runtime.ProjectIdentity(), TargetID: "run", ExpectedRevision: rev, Operation: control.MarshalAuthorizeDelivery{Digest: run.ApprovalScopeDigest}}
+	if _, err := h.Submit(t.Context(), command); !errors.Is(err, authz.ErrDenied) {
+		t.Fatalf("anonymous authorization: %v", err)
+	}
+	stale := command
+	stale.ExpectedRevision--
+	if _, err := h.Submit(local.Context(t.Context()), stale); !errors.Is(err, model.ErrConflict) {
+		t.Fatalf("stale authorization: %v", err)
+	}
+	started, release := make(chan struct{}), make(chan struct{})
+	s.Drivers["worker"] = driver.Governed{Provider: "test", Run: func(ctx context.Context, req driver.Request) ([]marshal.CommandRecord, error) {
+		close(started)
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		return nil, os.WriteFile(filepath.Join(req.Worktree, "a.txt"), []byte("done\n"), 0600)
+	}}
+	clientCtx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	sub, err := h.Subscribe(clientCtx, control.Cursor{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	marshalGit(t, s.Repository, "checkout", "--detach")
+	before := marshalGit(t, s.Repository, "rev-parse", "refs/heads/main")
+	receipt, err := h.Submit(local.Context(clientCtx), command)
+	if err != nil || receipt.State != control.Accepted {
+		t.Fatalf("authorization admission: %+v %v", receipt, err)
+	}
+	select {
+	case <-started:
+	case <-time.After(15 * time.Second):
+		t.Fatal("authorized execution did not start")
+	}
+	cancel()
+	sub.Close()
+	close(release)
+	final := awaitHostExecution(t, h, false)
+	if final.Error != "" || final.Run.State != marshal.Closed || !final.Run.ValidCloseAuthorization() {
+		t.Fatalf("detached delivery: %+v", final)
+	}
+	if got := marshalGit(t, s.Repository, "rev-parse", "refs/heads/main"); got == before || got != deliveredCommit(t, s, "run") {
+		t.Fatal("standing delivery did not advance the target")
+	}
+	changed := command
+	changed.Operation = control.MarshalAuthorizeDelivery{Digest: "changed-scope"}
+	if _, err := h.Submit(local.Context(t.Context()), changed); !errors.Is(err, model.ErrConflict) {
+		t.Fatalf("changed replay: %v", err)
+	}
+	if _, err := h.Submit(t.Context(), command); !errors.Is(err, authz.ErrDenied) {
+		t.Fatalf("anonymous replay: %v", err)
+	}
+}

@@ -21,6 +21,17 @@ type brokerTransport struct {
 	owner, provider string
 }
 
+// HasProposalReceiver selects host delivery for a retained launch even when
+// the deciding client did not create it. This is a routing hint; decision
+// admission still validates the complete canonical request and local authority.
+func (h *ExecutionHost) HasProposalReceiver(launch string) bool {
+	b := h.Brokers()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	_, ok := b.transports[launch]
+	return !b.closed && ok
+}
+
 // BindBrokerTransport installs the authenticated launch transport. Composition
 // must revoke the previous lease before binding a replacement launch.
 func (b *HostBrokers) BindBrokerTransport(launch, owner, provider string, transport BrokerTransport) error {

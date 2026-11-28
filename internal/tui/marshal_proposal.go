@@ -17,7 +17,10 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/google/uuid"
+
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/memory/importer"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -748,7 +751,18 @@ func (w *Workspace) applyMarshalProposal(ctx context.Context, req permission.Req
 		}
 		if p.action == "deliver" {
 			if w.executionClient != nil {
-				return w.finishProposalRefusal(ctx, automatic, runID, target, p.action, binding, req.ProposalID, proposalAuthRefusal(errors.New("host automatic delivery authorization is unavailable; nothing changed")))
+				if w.executionHost != nil {
+					if err := w.executionHost.BindMarshal(runID, service); err != nil {
+						return err
+					}
+				}
+				a, ok := w.controlSource().Authority.(*runtimeControlAuthority)
+				if !ok || a == nil || a.localControl == nil {
+					return proposalAuthRefusal(errors.New("delivery approval authority is unavailable"))
+				}
+				id := uuid.NewString()
+				_, err := w.executionClient.Submit(a.localControl.Context(ctx), control.Command{RequestID: id, IdempotencyKey: id, ProjectID: w.runtime.ProjectIdentity(), SessionID: w.sessionID, TargetID: runID, ExpectedRevision: record.Revision, Operation: control.MarshalAuthorizeDelivery{Digest: req.ApprovalBinding}})
+				return w.finishProposalRefusal(ctx, automatic, runID, target, p.action, binding, req.ProposalID, err)
 			}
 			_, holderID, cancel, err := m.reserveWithHolder(ctx, marshal.OperationHolder{
 				RunID: runID,

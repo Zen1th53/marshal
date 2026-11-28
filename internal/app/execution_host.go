@@ -52,6 +52,7 @@ type ExecutionHost struct {
 type hostExecution struct {
 	approval      *control.MarshalApprove
 	approvalActor string
+	delivery      *control.MarshalAuthorizeDelivery
 	closeRun      bool
 	usePlan       bool
 	planGoal      string
@@ -101,7 +102,7 @@ func (h *ExecutionHost) BindMarshal(runID string, service *MarshalService) error
 }
 func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.Receipt, error) {
 	switch c.Operation.(type) {
-	case control.MarshalClose, control.MarshalUsePlan, control.MarshalApprove, control.MarshalPlan, control.MarshalExecute, control.MarshalResume, control.MarshalStop:
+	case control.MarshalAuthorizeDelivery, control.MarshalClose, control.MarshalUsePlan, control.MarshalApprove, control.MarshalPlan, control.MarshalExecute, control.MarshalResume, control.MarshalStop:
 	default:
 		h.mu.Lock()
 		if h.closed {
@@ -126,6 +127,16 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 		return h.ControlAdapter.Submit(ctx, c)
 	}
 	actor := ""
+	if op, ok := c.Operation.(control.MarshalAuthorizeDelivery); ok {
+		p, trusted := auth.LocalFromContext(ctx)
+		if !trusted || ctx.Value(localControlKey{}) != h.runtime || p.ProjectID() != c.ProjectID || c.ProjectID != h.runtime.ProjectIdentity() {
+			return control.Receipt{}, authz.ErrDenied
+		}
+		if op.Digest == "" || c.ExpectedRevision <= 0 {
+			return control.Receipt{}, model.ErrInvalid
+		}
+		actor = p.ID()
+	}
 	if op, ok := c.Operation.(control.MarshalApprove); ok {
 		p, trusted := auth.LocalFromContext(ctx)
 		if !trusted || ctx.Value(localControlKey{}) != h.runtime || p.ProjectID() != c.ProjectID || c.ProjectID != h.runtime.ProjectIdentity() {
@@ -177,12 +188,17 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 	if op, ok := c.Operation.(control.MarshalPlan); ok {
 		planPayload = &op
 	}
+	var deliveryPayload *control.MarshalAuthorizeDelivery
+	if op, ok := c.Operation.(control.MarshalAuthorizeDelivery); ok {
+		deliveryPayload = &op
+	}
 	payload, _ := json.Marshal(struct {
 		Target, Key, Session, Operation string
 		Expected                        int64
-		Plan                            *control.MarshalPlan    `json:",omitempty"`
-		Approval                        *control.MarshalApprove `json:",omitempty"`
-	}{c.TargetID, c.IdempotencyKey, c.SessionID, c.Operation.Name(), c.ExpectedRevision, planPayload, approvalPayload})
+		Plan                            *control.MarshalPlan              `json:",omitempty"`
+		Approval                        *control.MarshalApprove           `json:",omitempty"`
+		Delivery                        *control.MarshalAuthorizeDelivery `json:",omitempty"`
+	}{c.TargetID, c.IdempotencyKey, c.SessionID, c.Operation.Name(), c.ExpectedRevision, planPayload, approvalPayload, deliveryPayload})
 	digest := fmt.Sprintf("%x", sha256.Sum256(payload))
 	saved, readErr := h.runtime.Store().HostCommandReceipt(ctx, h.runtime.ProjectID(), c.RequestID, c.IdempotencyKey)
 	if readErr == nil {
@@ -213,6 +229,9 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 		delete(h.nativeCancels, c.TargetID)
 	} else {
 		if e := h.executions[c.TargetID]; e != nil && e.state.Running {
+			if deliveryPayload != nil {
+				return control.Receipt{}, model.ErrConflict
+			}
 			return h.receipts[e.state.RequestID], nil
 		}
 		// One execution reservation per host. Never hold this lock in Execute.
@@ -246,6 +265,9 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 		}
 		if op, ok := c.Operation.(control.MarshalApprove); ok {
 			e.approval, e.approvalActor = &op, actor
+		}
+		if op, ok := c.Operation.(control.MarshalAuthorizeDelivery); ok {
+			e.delivery, e.approvalActor = &op, actor
 		}
 		_, e.closeRun = c.Operation.(control.MarshalClose)
 		if e.closeRun {
@@ -283,6 +305,19 @@ func (h *ExecutionHost) execute(ctx context.Context, id string, s *MarshalServic
 	}
 	var run marshal.Run
 	var err error
+	if e.delivery != nil {
+		authorized := *s
+		authorized.ApprovalActor = func(_ context.Context, runID, purpose string) (string, error) {
+			if runID == id && purpose == "standing-close:"+e.delivery.Digest {
+				return e.approvalActor, nil
+			}
+			return "", authz.ErrDenied
+		}
+		err = authorized.AuthorizeDelivery(ctx, id, e.delivery.Digest)
+		if err == nil {
+			run, err = s.Resume(ctx, id)
+		}
+	}
 	if e.closeRun {
 		authorized := *s
 		authorized.ApprovalActor = func(_ context.Context, runID, purpose string) (string, error) {
@@ -316,7 +351,7 @@ func (h *ExecutionHost) execute(ctx context.Context, id string, s *MarshalServic
 		run, err = s.Resume(ctx, id)
 	}
 	shouldExecute := !e.closeRun && e.planGoal == "" && err == nil
-	if e.resume || e.approval != nil {
+	if e.resume || e.approval != nil || e.delivery != nil {
 		shouldExecute = shouldExecute && run.State != marshal.Closed && run.State != marshal.Drafting && run.State != marshal.AwaitingUser
 	}
 	if e.approval != nil && run.Settings.AcceptanceMode == marshal.AcceptMarshal && !run.ValidCloseAuthorization() {

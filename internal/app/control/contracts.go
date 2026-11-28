@@ -101,6 +101,13 @@ type MarshalClose struct{}
 func (MarshalClose) operation()   {}
 func (MarshalClose) Name() string { return "marshal/close" }
 
+// MarshalAuthorizeDelivery grants standing delivery for the reviewed scope and
+// resumes the run under host lifetime.
+type MarshalAuthorizeDelivery struct{ Digest string }
+
+func (MarshalAuthorizeDelivery) operation()   {}
+func (MarshalAuthorizeDelivery) Name() string { return "marshal/authorize-delivery" }
+
 type MarshalExecute struct{}
 
 func (MarshalExecute) operation()   {}

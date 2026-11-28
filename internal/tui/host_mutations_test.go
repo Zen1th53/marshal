@@ -280,7 +280,7 @@ func TestHostAmendmentRefusesBeforeLocalComposition(t *testing.T) {
 	}
 }
 
-func TestHostStandingDeliveryRefusesWithoutLocalAuthorization(t *testing.T) {
+func TestHostStandingDeliverySubmitsWithoutLocalFallback(t *testing.T) {
 	w, rt := receiptTestWorkspace(t, "delivery-refusal")
 	m := w.marshalSession()
 	m.service, m.runID = rt.Marshal(), "delivery-run"
@@ -288,7 +288,8 @@ func TestHostStandingDeliveryRefusesWithoutLocalAuthorization(t *testing.T) {
 	if _, err := m.service.Store.SetMarshalRun(t.Context(), rt.ProjectID(), m.runID, run, 0); err != nil {
 		t.Fatal(err)
 	}
-	w.executionClient = &mutationClient{}
+	client := &mutationClient{err: errors.New("host unavailable")}
+	w.executionClient = client
 	if err := w.queueMarshalRunProposal(marshalProposal{action: "deliver"}); err != nil {
 		t.Fatal(err)
 	}
@@ -297,7 +298,11 @@ func TestHostStandingDeliveryRefusesWithoutLocalAuthorization(t *testing.T) {
 		t.Fatalf("delivery confirmation: %v", batch)
 	}
 	if err := w.applyMarshalProposal(t.Context(), batch[0]); err == nil {
-		t.Fatal("unsupported delivery authorization was admitted")
+		t.Fatal("refused delivery authorization was admitted")
+	}
+	op, ok := client.command.Operation.(control.MarshalAuthorizeDelivery)
+	if !ok || op.Digest != run.ApprovalScopeDigest || client.command.ExpectedRevision <= 0 || client.command.TargetID != m.runID {
+		t.Fatalf("lost delivery binding: %+v", client.command)
 	}
 	after, err := m.service.Snapshot(t.Context(), m.runID)
 	if err != nil || after.CloseAuthorization != nil || after.State != marshal.Approved {

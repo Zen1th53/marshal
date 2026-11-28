@@ -301,10 +301,34 @@ func (w *Workspace) boardVisible() bool {
 	return w.screen != nil && (w.state.Marshal != nil || w.homeBoard) && !w.boardClassic
 }
 
-func (w *Workspace) boardInbox() []boardmodel.InboxItem {
+// pendingInboxRequests includes host requests without depending on a terminal
+// permission pump. Host copies take precedence over cached client projections.
+func (w *Workspace) pendingInboxRequests() []permission.Request {
 	w.permissions.mu.Lock()
-	requests := append([]permission.Request(nil), w.permissions.inbox...)
+	local := append([]permission.Request(nil), w.permissions.inbox...)
 	w.permissions.mu.Unlock()
+	var requests []permission.Request
+	if w.executionHost != nil {
+		requests = w.executionHost.PendingPermissions()
+	}
+	seen := make(map[string]bool, len(requests)+len(local))
+	for _, req := range requests {
+		seen[req.Key()] = true
+	}
+	for _, req := range local {
+		if w.executionHost != nil && w.executionHost.ProposalDecisionDelivered(req) {
+			continue
+		}
+		if !seen[req.Key()] {
+			requests = append(requests, req)
+			seen[req.Key()] = true
+		}
+	}
+	return requests
+}
+
+func (w *Workspace) boardInbox() []boardmodel.InboxItem {
+	requests := w.pendingInboxRequests()
 	items := make([]boardmodel.InboxItem, 0, len(requests))
 	for _, req := range requests {
 		if w.approvalRequestExpiredOrSettled(context.Background(), req) {
@@ -335,16 +359,14 @@ func inboxBlastRank(scope string) int {
 }
 
 func (w *Workspace) decideInbox(ctx context.Context, d inbox.Decision) error {
-	w.permissions.mu.Lock()
 	var req permission.Request
 	found := false
-	for _, pending := range w.permissions.inbox {
+	for _, pending := range w.pendingInboxRequests() {
 		if pending.Key() == d.RequestKey {
 			req, found = pending, true
 			break
 		}
 	}
-	w.permissions.mu.Unlock()
 	if !found {
 		return fmt.Errorf("permission request is no longer pending")
 	}

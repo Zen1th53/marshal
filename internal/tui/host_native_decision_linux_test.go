@@ -281,3 +281,87 @@ func TestHostNativeDecisionSubmitsWithoutLocalFallback(t *testing.T) {
 		t.Fatal("host refusal fell back to local transport")
 	}
 }
+
+func TestHostProposalDecisionFromReplacementBoard(t *testing.T) {
+	for _, allow := range []bool{false, true} {
+		t.Run(fmt.Sprint(allow), func(t *testing.T) {
+			w, root, dir, tr := nativeChatLaunchFixture(t)
+			host, err := app.NewExecutionHost(w.runtime)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer host.Shutdown(context.Background())
+			w.AttachExecutionHost(host)
+			_, _, dir, err = w.prepareProposalMCP("claude", root, nil, nil, dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tr.session.SessionID = "retained-session"
+			w.attachNativeChat(tr, root, dir, nil, nil, nil, "", false, "claude")
+			w.activateNativeProposalMCP(dir)
+			lease := w.proposalMCP.active
+			w.Close()
+
+			// The retained broker admits a new request after the launching
+			// terminal has closed. The new Board has no local launch lease.
+			raw := json.RawMessage(`{"submission_id":"replacement-setting","proposal":{"action":"setting","key":"control","value":"strict"}}`)
+			if _, err := w.handleProposalMCP(t.Context(), lease, "submit", raw); err != nil {
+				t.Fatal(err)
+			}
+			board, err := StartHostBoard(t.Context(), w.runtime, host)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer board.Close()
+			replacement := board.workspace
+			if replacement.proposalMCP.active != nil {
+				t.Fatal("replacement unexpectedly owns a launch")
+			}
+			items := replacement.boardInbox()
+			if len(items) != 1 {
+				t.Fatalf("headless inbox lost host request: %+v", items)
+			}
+			w.permissions.mu.Lock()
+			w.permissions.inbox = append(w.permissions.inbox, items[0].Request)
+			w.permissions.mu.Unlock()
+			replacement.inboxView.Update(items)
+			action := 'd'
+			if allow {
+				action = 'a'
+			}
+			if !replacement.inboxView.Begin(action) {
+				t.Fatal("Board did not begin decision")
+			}
+			replacement.inboxView.Input(items[0].Canonical)
+			decision, ok := replacement.inboxView.Confirm()
+			if !ok {
+				t.Fatal("Board did not confirm decision")
+			}
+			if err := replacement.decideInbox(t.Context(), decision); err != nil {
+				t.Fatal(err)
+			}
+			if len(host.PendingPermissions()) != 0 || len(replacement.boardInbox()) != 0 {
+				t.Fatal("settled request remained pending")
+			}
+			if len(w.boardInbox()) != 0 {
+				t.Fatal("another client's cached request survived host settlement")
+			}
+			settings, err := w.runtime.Store().GetMarshalSettings(t.Context(), w.runtime.ProjectID())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (settings.Value.Control == "strict") != allow {
+				t.Fatalf("decision application: %+v", settings.Value)
+			}
+			outcome := "declined"
+			if allow {
+				outcome = "applied"
+			}
+			tr.mu.Lock()
+			defer tr.mu.Unlock()
+			if len(tr.sent) != 1 || !strings.Contains(tr.sent[0], outcome+": /marshal settings control strict") {
+				t.Fatalf("retained provider lost outcome: %+v", tr.sent)
+			}
+		})
+	}
+}
