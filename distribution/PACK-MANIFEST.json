@@ -10021,8 +10021,8 @@
     },
     {
       "path": "internal/optimization/bwrap_replay_test.go",
-      "sha256": "788046ec67a815930cdeb3d612f8d51c4e71feb0942b6f6115e70b9b78cb1335",
-      "bytes": 3436
+      "sha256": "176eefcaad0434dac8ce00736c87c903c3ab92e779e6ef378ac16e179d854251",
+      "bytes": 3551
     },
     {
       "path": "internal/optimization/chaos_test.go",
@@ -10896,8 +10896,8 @@
     },
     {
       "path": "internal/sandbox/broker_test.go",
-      "sha256": "66057e9e7cb4212fc9b6c11cdc7da2105453129b793f4b0101d52c3534a3bcbe",
-      "bytes": 1573
+      "sha256": "ec52b5c71a65fc681483769865ecf54548b998be6a1a1a865680e16d5c402f21",
+      "bytes": 1688
     },
     {
       "path": "internal/sandbox/bwrap.go",

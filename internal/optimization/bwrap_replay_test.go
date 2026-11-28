@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -12,6 +13,9 @@ import (
 )
 
 func TestBwrapReplayRunnerUsesOfflineSandboxAndIndependentVerifier(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("bwrap envelopes require the Linux worker socket supervisor")
+	}
 	root := t.TempDir()
 	tree := filepath.Join(root, "tree")
 	if err := os.Mkdir(tree, 0o700); err != nil {
