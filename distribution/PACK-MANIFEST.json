@@ -11316,12 +11316,12 @@
     },
     {
       "path": "internal/store/architecture_workspace.go",
-      "sha256": "d34b191497dfda9c4540695f04fb65f8f95907b17120d7fd20852dfe8ea427af",
-      "bytes": 7599
+      "sha256": "f656fe3be20a58891e3fc5caf8232cdda35e14982009ff26b55e7bf11443a092",
+      "bytes": 7676
     },
     {
       "path": "internal/store/architecture_workspace_test.go",
-      "sha256": "b1ba074f3d2405962bb4d4879ae7d712343edfca2ab8b26b395e2698ee6e4386",
+      "sha256": "fbb7b7f87e7154cb93afbc923c7f940d81575dcf2f8fc6b8165468b6670d76ba",
       "bytes": 8956
     },
     {
@@ -11543,6 +11543,11 @@
       "path": "internal/store/constitution_migration_test.go",
       "sha256": "7fe2e6383c595e959eb3e05c619bb5a6978a0cbb214d4ca087078a1b7ef33447",
       "bytes": 6768
+    },
+    {
+      "path": "internal/store/coordinator_migration_test.go",
+      "sha256": "ad2c547e247a8eadd7b7650086d55ab3bec8d329929329363b251732d62625ec",
+      "bytes": 1765
     },
     {
       "path": "internal/store/dag.go",
@@ -11841,8 +11846,8 @@
     },
     {
       "path": "internal/store/host_receipts.go",
-      "sha256": "eb10c8516af6889fc6c444fe1ee0b8ff346edef04ac328b7b2f6c95b3e816bbd",
-      "bytes": 1860
+      "sha256": "e8712b220285043e5ea884f115826323e791932a17ffae0b8047a8d914a580d6",
+      "bytes": 1937
     },
     {
       "path": "internal/store/identity.go",
@@ -19006,8 +19011,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "4831b61b35014dc117cb69bee74419742add4009047f279e064afb7199b932ee",
-      "bytes": 523864
+      "sha256": "a6b9b16ce3a72dd4499e150bcc26551b0af435a21c09f0d77062a0208e725663",
+      "bytes": 524065
     },
     {
       "path": "tools/extreme/prq/main_default.go",

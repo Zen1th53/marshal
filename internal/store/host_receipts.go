@@ -8,8 +8,9 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 )
 
+// Reapply at a fresh ID because version 115 has two historical allocations.
 func init() {
-	registerCanonicalMigration(115, ddlMigration(`CREATE TABLE IF NOT EXISTS host_command_receipts (
+	registerCanonicalMigration(118, ddlMigration(`CREATE TABLE IF NOT EXISTS host_command_receipts (
  project_id TEXT NOT NULL, request_id TEXT NOT NULL, idempotency_key TEXT NOT NULL,
  digest TEXT NOT NULL, target_id TEXT NOT NULL, state INTEGER NOT NULL,
  PRIMARY KEY(project_id,request_id), UNIQUE(project_id,idempotency_key))`))

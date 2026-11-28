@@ -13,8 +13,9 @@ import (
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
 
+// Reapply at a fresh ID because version 115 has two historical allocations.
 func init() {
-	registerCanonicalMigration(115, ddlMigration(`CREATE TABLE IF NOT EXISTS architecture_workspace_records (
+	registerCanonicalMigration(117, ddlMigration(`CREATE TABLE IF NOT EXISTS architecture_workspace_records (
  project_id TEXT PRIMARY KEY,
  revision INTEGER NOT NULL,
  payload TEXT NOT NULL
