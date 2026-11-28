@@ -34,7 +34,13 @@ func realTmuxWorkspace(t *testing.T, projectRoot ...string) *Workspace {
 		t.Fatal(err)
 	}
 	tmux.SetBinaryPath(wrapper)
-	t.Cleanup(func() { exec.Command(bin, "-S", sock, "kill-server").Run(); tmux.ResetBinaryPath() })
+	// Keep every tmux artifact (socket, lock files, server working state) in
+	// the test's private directory so no test shares a server with another.
+	t.Setenv("TMUX_TMPDIR", sockDir)
+	t.Cleanup(func() {
+		exec.Command(bin, "-S", sock, "kill-server").Run()
+		tmux.ResetBinaryPath()
+	})
 	ctx := context.Background()
 	w := NewWorkspace(nil, "project", "session")
 	w.workDir = t.TempDir()
@@ -93,6 +99,29 @@ func waitForTmuxOutput(t *testing.T, pane, want string) {
 		select {
 		case <-ctx.Done():
 			t.Fatalf("pane %s missing %q: %q", pane, want, out)
+		case <-ticker.C:
+		}
+	}
+}
+
+// waitForTmuxOutputAbsent polls until the pane no longer contains want.
+func waitForTmuxOutputAbsent(t *testing.T, pane, want string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), ptyWait(3*time.Second))
+	defer cancel()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		out, err := tmux.CapturePane(ctx, pane)
+		if err != nil {
+			t.Fatalf("capture %s waiting for %q to disappear: %v", pane, want, err)
+		}
+		if !strings.Contains(out, want) {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("pane %s still contains %q: %q", pane, want, out)
 		case <-ticker.C:
 		}
 	}
