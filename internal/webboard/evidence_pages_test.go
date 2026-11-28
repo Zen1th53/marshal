@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -260,8 +261,25 @@ func TestLargeDiffPageIsNotCut(t *testing.T) {
 	s.ConfigureDetails(src)
 	var d DetailsReply
 	read(t, s, "/api/details", &d)
+	// Redacting a megabyte page can exceed the small-request client budget
+	// when the full test suite is running concurrently.
+	client := *noRedirect
+	client.Timeout = 30 * time.Second
+	request, err := http.NewRequest("GET", "http://"+s.Addr()+page(d.Tasks[0].DiffID), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Authorization", "Bearer "+s.token)
+	response, err := client.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
 	var out DiffReply
-	if read(t, s, page(d.Tasks[0].DiffID), &out) != 200 || out.Text != strings.TrimSpace(big) {
+	if err := json.NewDecoder(response.Body).Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+	if response.StatusCode != 200 || out.Text != strings.TrimSpace(big) {
 		t.Errorf("a %d byte page came back as %d", len(big), len(out.Text))
 	}
 }

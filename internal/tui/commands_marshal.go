@@ -33,7 +33,7 @@ import (
 const marshalUsage = `Marshal mode — one model plans with you, then marshals the work to other agents.
   /marshal                         Show status and usage
   /marshal chat                    Open a conversation with the Marshal
-  /marshal architecture [goal]     Open the view-only architecture diagram in your browser
+  /marshal architecture [goal|list]     Open the view-only architecture diagram in your browser
   /marshal web                     Open this Board in your browser (this computer only; keys and chat messages work as in the terminal)
   /marshal web copy                Copy a new one-use Web Board link to the clipboard (pbcopy on macOS)
   /marshal draft discard           Discard an unimported draft and reopen chat
@@ -374,6 +374,9 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 
 	switch sub {
 	case "architecture":
+		if len(args) == 2 && args[1] == "list" {
+			return w.architectureFindingList(ctx)
+		}
 		return w.marshalArchitecture(ctx, strings.Join(args[1:], " "), "")
 	case "web":
 		// Only the bare word, or "web copy": "/marshal web app for X" is a goal.

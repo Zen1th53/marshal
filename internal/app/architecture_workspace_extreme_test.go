@@ -3,6 +3,7 @@
 package app
 
 import (
+	"encoding/json"
 	"reflect"
 	"slices"
 	"testing"
@@ -34,7 +35,7 @@ func TestArchitectureWorkspaceRetainsAdvisoryAndReviewerFindings(t *testing.T) {
 			break
 		}
 	}
-	if child == nil || !slices.Contains(snapshot.Members["web"], "login") || !slices.Contains(snapshot.Areas["web"], *child) {
+	if child == nil || !slices.Contains(snapshot.Members["web"], "block: login") || !slices.ContainsFunc(snapshot.Areas["web"], func(f architectureworkspace.Finding) bool { return reflect.DeepEqual(f, *child) }) {
 		t.Fatalf("unimplemented child not rolled up: %#v", snapshot.Areas)
 	}
 }
@@ -60,8 +61,68 @@ func TestArchitectureWorkspaceIgnoresMarshalState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, finding := range after.Records.Findings {
+		if finding.Source == "conformance" && !slices.ContainsFunc(finding.Provenance, func(p architectureworkspace.Provenance) bool { return p.Commit == reportAfter.Commit }) {
+			t.Fatalf("new HEAD provenance missing: %+v", finding)
+		}
+	}
+	// A new HEAD records a new producer delivery even when only private state
+	// changed. Compare workspace content separately from observation metadata.
+	normalize := func(snapshot *architectureworkspace.Snapshot) {
+		finding := func(f architectureworkspace.Finding) architectureworkspace.Finding {
+			f.Provenance = nil
+			f.EvidenceRevision = 0
+			f.EvidenceAt = ""
+			f.Updated = ""
+			return f
+		}
+		for _, groups := range []map[string][]architectureworkspace.Finding{snapshot.Findings, snapshot.Areas} {
+			for key, values := range groups {
+				for i := range values {
+					values[i] = finding(values[i])
+				}
+				groups[key] = values
+			}
+		}
+		if snapshot.Records != nil {
+			snapshot.Records.Revision = 0
+			for key, value := range snapshot.Records.Findings {
+				snapshot.Records.Findings[key] = finding(value)
+			}
+		}
+	}
+	normalize(&before)
+	normalize(&after)
 	reportAfter.Commit = reportBefore.Commit
 	if !reflect.DeepEqual(reportBefore, reportAfter) || !reflect.DeepEqual(before, after) {
-		t.Fatalf("runtime state changed conformance or workspace: before=%+v after=%+v", reportBefore, reportAfter)
+		t.Fatalf("runtime state changed conformance or workspace: before=%+v after=%+v workspace before=%+v after=%+v", reportBefore, reportAfter, before, after)
+	}
+}
+
+func TestArchitectureRevisionStaysFrozenWhenHeadMoves(t *testing.T) {
+	r, dir := conformanceRuntime(t, false)
+	if _, err := r.ArchitectureWorkspace(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	before, err := r.ArchitectureSetHistory(t.Context(), "NOW", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !before.ReadOnly || before.StaleBaseline || before.Selected == nil {
+		t.Fatal("invalid initial historical view")
+	}
+	frozen, _ := json.Marshal(before.Layouts)
+	writeRepoFile(t, dir, "internal/api/h.go", "package api\n")
+	gitTest(t, dir, "commit", "-am", "Update service")
+	after, err := r.ArchitectureSetHistory(t.Context(), "NOW", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	actual, _ := json.Marshal(after.Layouts)
+	if !after.StaleBaseline || string(actual) != string(frozen) {
+		t.Fatal("history changed or moved HEAD not disclosed")
+	}
+	if len(after.History) != 1 || after.Baseline.Commit != before.Baseline.Commit {
+		t.Fatal("historical baseline changed")
 	}
 }

@@ -53,3 +53,48 @@ func TestArchitecturePageInteractions(t *testing.T) {
 		t.Fatalf("%v: %s", err, out)
 	}
 }
+
+func TestFindingStatusPayload(t *testing.T) {
+	for _, status := range []string{"open", "planned", "fixing", "fixed", "verified"} {
+		p := SettingPayload{Value: status, Text: "checks/api.log"}
+		if !validFindingStatusPayload(p) {
+			t.Fatalf("refused %s", status)
+		}
+	}
+	for _, p := range []SettingPayload{{Value: "verified"}, {Value: "fixed"}, {Value: "works"}, {Value: "planned", Key: "unexpected"}} {
+		if validFindingStatusPayload(p) {
+			t.Fatalf("accepted %+v", p)
+		}
+	}
+}
+
+func TestArchitectureHistoricalEndpoint(t *testing.T) {
+	s := &Server{addr: "127.0.0.1:12345", port: "12345", token: "secret"}
+	liveCalls, historyCalls := 0, 0
+	s.ConfigureArchitecture(func(context.Context) (architectureworkspace.Snapshot, error) {
+		liveCalls++
+		return architectureworkspace.Snapshot{}, nil
+	}, func(_ context.Context, kind string, revision int64) (architectureworkspace.Snapshot, error) {
+		historyCalls++
+		if kind != "THEN" || revision != 2 {
+			t.Fatal("wrong revision")
+		}
+		return architectureworkspace.Snapshot{ReadOnly: true, Selected: &architectureworkspace.SetRef{Kind: kind, Revision: revision}}, nil
+	})
+	for _, query := range []string{"?kind=THEN&revision=2", "?kind=bad&revision=2", "?kind=NOW&revision=0", "?kind=NOW&revision=broken"} {
+		req := httptest.NewRequest("GET", "http://127.0.0.1:12345/api/architecture"+query, nil)
+		req.Header.Set("Authorization", "Bearer secret")
+		res := httptest.NewRecorder()
+		s.Handler().ServeHTTP(res, req)
+		want := 400
+		if query == "?kind=THEN&revision=2" {
+			want = 200
+		}
+		if res.Code != want {
+			t.Fatalf("%s: %d", query, res.Code)
+		}
+	}
+	if liveCalls != 0 || historyCalls != 1 {
+		t.Fatal("history ran live producers")
+	}
+}

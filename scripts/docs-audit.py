@@ -76,7 +76,8 @@ for source in (root / 'internal').rglob('*.go'):
         except ValueError:
             continue
         if host and host not in {'127.0.0.1', '0.0.0.0', 'localhost', 'unix',
-                                'github.com', 'api.github.com', 'marshal.blackhat.uz'}:
+                                'github.com', 'api.github.com', 'marshal.blackhat.uz',
+                                'www.w3.org'}:
             endpoint_hosts.add(host.lower())
     # Cover bare host/domain literals in Cloud/backend code as well.
     # Classify by the path inside the repository, not where it is checked out.

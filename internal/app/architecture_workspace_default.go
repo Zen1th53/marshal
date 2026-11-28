@@ -8,6 +8,17 @@ import (
 	"github.com/Zen1th53/marshal/internal/architectureworkspace"
 )
 
-func (r *Runtime) ArchitectureWorkspace(context.Context, ...architectureworkspace.Finding) (architectureworkspace.Snapshot, error) {
-	return architectureworkspace.Snapshot{Notice: "Accepted project contracts are unavailable in this edition."}, nil
+func (r *Runtime) ArchitectureWorkspace(ctx context.Context, _ ...architectureworkspace.Finding) (architectureworkspace.Snapshot, error) {
+	v := architectureworkspace.Snapshot{Notice: "Accepted project contracts are unavailable in this edition."}
+	if r != nil && r.store != nil {
+		var err error
+		records, readErr := r.store.ReadArchitectureWorkspace(ctx, r.ProjectID())
+		if readErr != nil {
+			return v, readErr
+		}
+		v = records.Overlay(v)
+		v.History, err = r.store.ArchitectureSetHistory(ctx, r.ProjectID())
+		return v, err
+	}
+	return v, nil
 }

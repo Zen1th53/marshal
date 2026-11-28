@@ -47,10 +47,10 @@ $('aw-only').onclick();assert.equal(vm.runInContext('awOnly',context),true);
 
 context.snapshot=require('./architecture-fixture.cjs');
 vm.runInContext('awOnly=false;awSeverity="";awSnapshot=snapshot;awDraw()',context);
-assert.equal($('aw-views').children.length,3);
+assert.equal($('aw-views').children.length,6);
 const root=$('aw-views').children[0].children[0].children[0];
 assert.equal(root.attrs['aria-label'],'Commerce platform: 1 findings');
-assert.ok(!JSON.stringify($('aw-views').children.map(c=>c.children[0].attrs)).includes('Unplaced'));
+assert.ok(!JSON.stringify($('aw-views').children.filter(c=>c.children.length).map(c=>c.children[0].attrs)).includes('Unplaced'));
 
 // Geometry is measured at the clicked block, with left flip and viewport clamp.
 const testSVG=new Element('svg'), viewport=new Element('div'), anchor=new Element('g');
@@ -113,3 +113,83 @@ assert.ok(card.children[4].textContent.includes('web/checkout/cart.ts:42'));
 const serviceEdge=$('aw-views').children[2].children[0].children[1].children.find(c=>c.tag==='polyline');
 assert.ok(serviceEdge.attrs.class.includes('aw-problem'));
 assert.equal(serviceEdge.attrs['marker-end'],'url(#aw-arrow-sub:services-problem)');
+// Stored area membership and owner assertions render without HTML interpretation.
+context.snapshot.records={elements:{a:{id:'a',kind:'area',key:'area:experience',tombstone:false}},notes:{n:{id:'n',anchor:'a',text:'<b>Review scope</b>'}}};
+vm.runInContext('awOpen(testSVG,anchor,"experience",[],null,true)',context);
+const durableBox=testSVG.children.at(-1).children[0];
+assert.ok(durableBox.children.some(n=>String(n.textContent).includes('Explicit members: web, checkout, account')));
+assert.ok(durableBox.children.some(n=>n.textContent==='Owner note: <b>Review scope</b>'));
+assert.ok(durableBox.children.some(n=>n.tag==='textarea'));
+
+// Functions are independent of problem severity and lifecycle, with worst-status rollup.
+context.snapshot.functions={api:[{id:'read',title:'Read data',status:'works'},{id:'write',title:'Write data',status:'stub'}]};
+vm.runInContext('awSnapshot=snapshot;awOnly=false;awSeverity="";awStatus="";awKind="functions";awSearch="";awDraw()',context);
+assert.equal(vm.runInContext('awItems("api").length',context),0);
+assert.equal(vm.runInContext('awFunctions("api").length',context),2);
+function walk(n) { return [n,...n.children.flatMap(walk)]; }
+let functionGroup=walk($('aw-views')).find(n=>n.attrs['data-arch-key']==='api');
+let dot=functionGroup.children.find(n=>String(n.attrs.class).includes('aw-function-dot'));
+assert.ok(dot.attrs.class.includes('stub'));
+assert.equal(dot.children[0].textContent,'2 functions · stub');
+vm.runInContext('awStatus="works"',context);
+assert.equal(vm.runInContext('awFunctions("api").length',context),1);
+vm.runInContext('awStatus="";awSearch="write"',context);
+assert.equal(vm.runInContext('awFunctions("api").length',context),1);
+context.snapshot.findings.api=[{title:'Needs migration',status:'planned',severity:'warning'}];
+vm.runInContext('awKind="problems";awSearch="";awStatus="verified"',context);
+assert.equal(vm.runInContext('awItems("api").length',context),0,'planned must never match verified');
+vm.runInContext('awStatus="planned"',context);
+assert.equal(vm.runInContext('awItems("api").length',context),1);
+vm.runInContext('awSearch="migration"',context);
+assert.equal(vm.runInContext('awItems("api").length',context),1);
+
+// Durable deep links resolve a renamed key and open that element.
+context.location={hash:'#arch-durable-api'};
+context.snapshot.records={elements:{'durable-api':{id:'durable-api',key:'api',kind:'block'}},notes:{}};
+let opened=false;
+$('aw-views').querySelectorAll=()=>[{getAttribute:()=> 'api',scrollIntoView(){},onclick(){opened=true;}}];
+vm.runInContext('awDeepLink()',context);
+assert.equal(opened,true);
+
+$("aw-kind-functions").onclick();assert.equal(vm.runInContext("awKind",context),"functions");assert.equal($("aw-kind-functions").attrs["aria-pressed"],"true");
+$("aw-kind-all").onclick();
+$("aw-status-verified").onclick();assert.equal(vm.runInContext("awStatus",context),"verified");assert.equal($("aw-status-open").attrs["aria-pressed"],"false");
+$("aw-status-all").onclick();
+// Frozen revisions expose evidence and suppress all owner mutation controls.
+context.snapshot.read_only=true;
+context.snapshot.baseline={commit:'abc123',dirty_digest:'clean',build_tags:[]};
+context.snapshot.evidence_refs=[{id:'receipt',source:'src/api.go:3',digest:'sha256:receipt'}];
+context.snapshot.coverage=[{scope:'project',status:'unknown'}];
+vm.runInContext('awSnapshot=snapshot;awDraw()',context);
+assert.ok($('aw-evidence').children.some(n=>n.textContent.includes('src/api.go:3')));
+vm.runInContext('awOpen(testSVG,anchor,"checkout",snapshot.findings.checkout)',context);
+assert.ok(!testSVG.children.at(-1).children[0].children.some(n=>n.textContent==='Preview owner note'));
+assert.equal(typeof $('aw-revision').onchange,'function');
+
+// Logic steps, states and guarded transitions share exact overlay anchors.
+context.snapshot={notice:'logic',layouts:{architecture:{width:900,height:300,nodes:[{id:'tasks',x:40,y:40,width:240,height:90}],edges:[]}},findings:{state:[{title:'State finding',severity:'warning',status:'open'}],step:[{title:'Step finding',severity:'error',status:'open'}],transition:[{title:'Guard finding',severity:'error',status:'planned'}]},areas:{},logic:{source:'Known transition table',links:{tasks:['lanes','machine']},kinds:{state:'state',step:'lane step',transition:'transition'},labels:{state:'Ready',step:'Worker: claim'},layouts:{lanes:{width:1400,height:600,nodes:[{id:'step',x:100,y:100,width:240,height:76}],edges:[]},machine:{width:1800,height:900,nodes:[{id:'state',x:80,y:80,width:240,height:76}],edges:[{id:'transition',points:[[200,156],[200,300],[600,300]],label_at:[400,300],caption:'matching commit'}]}}}};
+vm.runInContext('awSnapshot=snapshot;awMode="hybrid";awOnly=false;awSeverity="";awSearch="";awStatus="";awDraw()',context);
+$('aw-views').children[0].children[0].children[1].children[0].onclick({stopPropagation(){}});
+assert.equal(vm.runInContext('awMode',context),'logic');
+assert.equal($('aw-views').children[0].children[0].attrs.width,1400);
+for (const [view,key] of [['lanes','step'],['machine','state'],['machine','transition']]) {
+ context.view=view;vm.runInContext('awLogicView=view;awDraw()',context);
+ const svg=$('aw-views').children[0].children[0];
+ const target=svg.children[1].children.find(n=>n.attrs['data-arch-key']===key);
+ assert.ok(target,`missing logic target ${key}`);
+ target.getBoundingClientRect=()=>({left:90,top:140,right:290,bottom:216,height:76});
+ target.onclick({stopPropagation(){}});
+ const pop=svg.children.at(-1);assert.equal(pop.tag,'foreignObject');
+ assert.equal(pop.children[0].children[1].textContent,key);
+ assert.ok(pop.attrs.x>=0 && pop.attrs.x+pop.attrs.width<=320,'logic popup left visible viewport');
+}
+vm.runInContext('awStatus="verified";awOnly=true;awDraw()',context);
+assert.equal(walk($('aw-views')).filter(n=>n.attrs['data-arch-key']==='state' || n.attrs['data-arch-key']==='transition').length,0,'logic filters retained findings');
+// Stale verification must visibly lose its green lifecycle presentation.
+const staleFinding={title:'Retained verification',status:'verified',severity:'warning',source:'reviewer',evidence:'checks.log',stale:true,stale_reason:'Anchor removed or unresolved'};
+context.staleFinding=staleFinding;
+vm.runInContext('awOpen(testSVG,anchor,"checkout",[staleFinding])',context);
+function descendants(node) {return [node,...node.children.flatMap(descendants)];}
+const staleNodes=descendants(testSVG.children.at(-1));
+assert.ok(staleNodes.some(n=>n.textContent==='stale · verified' && n.attrs['data-status']==='stale'));
+assert.ok(staleNodes.some(n=>(n.textContent||'').includes('Anchor removed or unresolved')));
