@@ -113,3 +113,54 @@ func TestSocketProbeRejectsDeadListener(t *testing.T) {
 		t.Fatalf("dead listener attested confinement: %s %v", output, err)
 	}
 }
+
+func TestSocketProbeRequiresReachableGrant(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	socket := filepath.Join(t.TempDir(), "api.sock")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	revoke, err := RegisterWorkerSocket(socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer revoke()
+	if err := probeAllowedSocket(t.Context(), socket); err != nil {
+		t.Fatalf("live registered transport failed positive control: %v", err)
+	}
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := probeSocketExclusion(t.Context()); err == nil || !strings.Contains(err.Error(), "allowlist control") {
+		t.Fatalf("dead registered transport passed startup proof: %v", err)
+	}
+}
+
+func TestSocketPositiveControlRequiresGrant(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("general pathname socket exclusion is not implemented on this platform")
+	}
+	t.Setenv("HOME", t.TempDir())
+	socket := filepath.Join(t.TempDir(), "broker.sock")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	if err := probeAllowedSocket(t.Context(), socket); err == nil {
+		t.Fatal("positive control reached unregistered broker")
+	}
+	revoke, err := RegisterWorkerSocket(socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := probeAllowedSocket(t.Context(), socket); err != nil {
+		t.Fatal(err)
+	}
+	revoke()
+	if err := probeAllowedSocket(t.Context(), socket); err == nil {
+		t.Fatal("positive control reached revoked transport")
+	}
+}
