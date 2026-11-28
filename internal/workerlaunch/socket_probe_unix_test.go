@@ -66,3 +66,19 @@ func TestSocketProbeRejectsAccessibleSocket(t *testing.T) {
 		t.Fatalf("reachable broker passed exclusion: %s", output)
 	}
 }
+
+func TestSocketProbeRejectsDeadListener(t *testing.T) {
+	socket := filepath.Join(t.TempDir(), "broker.sock")
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: socket, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener.SetUnlinkOnClose(false)
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), os.Args[0], socketProbeArg, socket)
+	if output, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(output), "probe inconclusive") {
+		t.Fatalf("dead listener attested confinement: %s %v", output, err)
+	}
+}

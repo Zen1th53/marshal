@@ -114,9 +114,22 @@ func prepare(cmd *exec.Cmd, path string) error {
 		profile := `(version 1)(allow default)(deny file-read* file-write* (subpath ` + strconv.Quote(directory) + `))(deny file-write-unlink` + ancestors.String() + `)(deny network-outbound network-inbound (subpath ` + strconv.Quote(directory) + `))(deny process-info* (target others))`
 		// Deny every outbound Unix connection, including brokers outside the
 		// known tmux directories and sockets moved to a different pathname.
-		// Keep operator mutations disabled until worker API/MCP exceptions and
-		// the launch-time socket exclusion proof are implemented on both OSes.
-		profile += `(deny network-outbound (remote unix-socket))`
+		// Only host-registered worker protocol endpoints are exceptions. Keep
+		// mutations disabled until Linux enforces the same complete boundary.
+		unixDeny := `(deny network-outbound (require-all (remote unix-socket)`
+		for _, socket := range allowedWorkerSockets() {
+			unixDeny += `(require-not (literal ` + strconv.Quote(socket) + `))`
+			profile += `(allow network-outbound (literal ` + strconv.Quote(socket) + `))`
+			// A granted name must not be replaced or moved by a worker.
+			profile += `(deny file-write* (literal ` + strconv.Quote(socket) + `))`
+			for ancestor := filepath.Dir(socket); ; ancestor = filepath.Dir(ancestor) {
+				profile += `(deny file-write-unlink (literal ` + strconv.Quote(ancestor) + `))`
+				if ancestor == filepath.Dir(ancestor) {
+					break
+				}
+			}
+		}
+		profile += unixDeny + `))`
 		for _, socketDirectory := range socketDirectories {
 			profile += "(deny network-outbound network-inbound (subpath " + strconv.Quote(socketDirectory) + "))"
 			// Socket filters follow pathnames. Prevent a worker from moving a
