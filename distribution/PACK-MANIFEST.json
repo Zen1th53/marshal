@@ -2370,6 +2370,16 @@
       "bytes": 1241
     },
     {
+      "path": "internal/app/host_proposal_extreme.go",
+      "sha256": "feb7753eca1f6ec7c1e6b86af94fc3ccee8742e6b0256e69778060c747eb017b",
+      "bytes": 3922
+    },
+    {
+      "path": "internal/app/host_proposal_extreme_test.go",
+      "sha256": "0750ddc49f5d64e91c123addbdab422c826c5b1229453027d3f4a879321ed7bc",
+      "bytes": 3663
+    },
+    {
       "path": "internal/app/host_proposal_journal.go",
       "sha256": "880d08f3b2bddf7dc4c46c5ebd8043fcbfa592fcfe5397d069d71379b76bd122",
       "bytes": 2729
@@ -2383,6 +2393,11 @@
       "path": "internal/app/host_recovery.go",
       "sha256": "3aadb4a18c51fb9203eeb893fc2759d2b7747568a851a92ab0782d74e96db818",
       "bytes": 8280
+    },
+    {
+      "path": "internal/app/host_recovery_test.go",
+      "sha256": "7eaeb105664c3bcbfe316c38408eba78ccbdf5c3353c89d8d1a625b727aaac3a",
+      "bytes": 1883
     },
     {
       "path": "internal/app/host_transport.go",
@@ -14546,8 +14561,8 @@
     },
     {
       "path": "internal/tui/host_brokers_extreme_test.go",
-      "sha256": "570db23fb9aedca968a876df7476e69ba636b322539f371f01495d142e29e931",
-      "bytes": 4463
+      "sha256": "67d0f3931f1a5dff120192170ba4c369b3db4c8c9258157a8a4ae9682b432d9b",
+      "bytes": 5969
     },
     {
       "path": "internal/tui/host_facts.go",
@@ -15821,8 +15836,8 @@
     },
     {
       "path": "internal/tui/proposal_mcp_extreme.go",
-      "sha256": "af30453937213166c3fdc145018600e4dd3599a3e48d68e2d99f841c7c0f5b32",
-      "bytes": 27224
+      "sha256": "ec51a2f808034b8941a3223de7091d16f7705ba69cc9bd4f0a56276aa4ecd908",
+      "bytes": 27373
     },
     {
       "path": "internal/tui/proposal_mcp_extreme_test.go",

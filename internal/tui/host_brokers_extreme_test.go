@@ -126,3 +126,45 @@ func TestHostNativeLeaseSurvivesTUIDetach(t *testing.T) {
 		t.Fatal("host shutdown retained native launch")
 	}
 }
+
+func TestHostMCPApplicationSerializesRevocation(t *testing.T) {
+	w, _ := realControlWorkspace(t, "SESSION-host-application", false)
+	host, err := app.NewExecutionHost(w.runtime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Shutdown(context.Background())
+	w.AttachExecutionHost(host)
+	cfg := bindWorkspaceMCP(t, w)
+	lease := w.proposalMCP.active
+	submitMCP(t, cfg, `{"submission_id":"host-serial","proposal":{"action":"setting","key":"acceptance-mode","value":"marshal"}}`)
+	pending := w.permissions.queue.Take(false)
+	if len(pending) != 1 {
+		t.Fatalf("pending requests: %+v", pending)
+	}
+	req := pending[0]
+	finish, err := w.beginProposalMCPApply(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	started, done := make(chan struct{}), make(chan struct{})
+	go func() { close(started); w.revokeProposalLease(lease); close(done) }()
+	<-started
+	select {
+	case <-done:
+		t.Fatal("revocation crossed canonical application")
+	default:
+	}
+	refusal := marshal.NewRefusalError(marshal.RefusalReceipt{Code: marshal.RefusalCodeStaleBinding, Message: "reviewed state changed", Effects: marshal.EffectsNone}, errors.New("changed"))
+	if err = finish(true, refusal); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	if _, err = w.beginProposalMCPApply(req); err == nil {
+		t.Fatal("application admitted after revocation")
+	}
+	receipt, ok := w.runtime.LoadProposalRefusalReceipt(t.Context(), req.SourceOccurrence)
+	if !ok || receipt.Code != marshal.RefusalCodeStaleBinding {
+		t.Fatalf("lost refusal journal: %+v %v", receipt, ok)
+	}
+}

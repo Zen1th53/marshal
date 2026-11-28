@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/proposalmcp"
@@ -62,19 +63,12 @@ type proposalMCPSubmission struct {
 	SubmissionID string          `json:"submission_id"`
 	Proposal     json.RawMessage `json:"proposal"`
 }
-type proposalMCPReceipt struct {
-	OccurrenceID string                   `json:"occurrence_id"`
-	State        string                   `json:"state"`
-	Reason       string                   `json:"reason,omitempty"`
-	Code         string                   `json:"code,omitempty"`
-	Blocker      *marshal.OperationHolder `json:"blocker,omitempty"`
-	Effects      marshal.RefusalEffects   `json:"effects,omitempty"`
-	NextCommands []string                 `json:"nextCommands,omitempty"`
-	EscalationID string                   `json:"escalationId,omitempty"`
-	Attempt      int                      `json:"attempt,omitempty"`
-}
+type proposalMCPReceipt = app.MCPProposalReceipt
 
 func (w *Workspace) marshalProposalMCPReceipt(ctx context.Context, p store.MCPProposal) (json.RawMessage, error) {
+	if w.executionHost != nil {
+		return w.memoryBroker().ProposalReceipt(ctx, p)
+	}
 	rec := proposalMCPReceipt{
 		OccurrenceID: p.ID,
 		State:        p.State,
@@ -617,7 +611,7 @@ func (w *Workspace) settledProposalMCP(req permission.Request) bool {
 // errProposalSettled refuses a second decision on a live MCP proposal whose
 // application already started or ended: a duplicate delivery of the same
 // proposal. The first decision owns the outcome and its Activity line.
-var errProposalSettled = errors.New("proposal receipt is not pending")
+var errProposalSettled = app.ErrMCPProposalSettled
 
 func (w *Workspace) beginProposalMCPApply(req permission.Request) (func(bool, error) error, error) {
 	if req.SourceLaunch == "" {
@@ -628,6 +622,22 @@ func (w *Workspace) beginProposalMCPApply(req permission.Request) (func(bool, er
 	if err := w.validateProposalLease(l); err != nil || l.id != req.SourceLaunch {
 		w.proposalMCP.mu.Unlock()
 		return nil, proposalAuthRefusal(errors.New("proposal permission belongs to inactive launch"), "/marshal chat")
+	}
+	if w.executionHost != nil {
+		service := w.memoryBroker()
+		p, err := service.BeginProposalApplication(context.Background(), brokerLaunch(l), req)
+		if err != nil {
+			w.proposalMCP.mu.Unlock()
+			return nil, err
+		}
+		return func(allow bool, applyErr error) error {
+			defer w.proposalMCP.mu.Unlock()
+			reason := "canonical application completed"
+			if allow && applyErr == nil && req.Kind == "marshal-command" && req.Object == "/marshal deliver" {
+				reason = w.deliverOutcomeText(req.RunID)
+			}
+			return service.FinishProposalApplication(context.Background(), req, p, allow, applyErr, reason)
+		}, nil
 	}
 	p, err := w.store.MCPProposal(context.Background(), w.projectID, req.SourceOccurrence)
 	if err == nil && p.Launch == l.id && p.State != "admitted" && p.State != "answer_accepted" {
