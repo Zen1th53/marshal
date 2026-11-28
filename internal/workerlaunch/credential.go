@@ -113,7 +113,9 @@ func prepare(cmd *exec.Cmd, path string) error {
 			return fmt.Errorf("operator credential confinement requires bubblewrap: %w", err)
 		}
 		cmd.Path = binary
-		cmd.Args = append([]string{binary, "--die-with-parent", "--unshare-user", "--bind", "/", "/", "--dev-bind", "/dev", "/dev", "--proc", "/proc", "--tmpfs", directory, "--"}, args...)
+		// Keep host process roots and descriptors out of the worker's proc
+		// filesystem as well as hiding the credential's ordinary pathname.
+		cmd.Args = append([]string{binary, "--die-with-parent", "--unshare-user", "--unshare-pid", "--bind", "/", "/", "--dev-bind", "/dev", "/dev", "--proc", "/proc", "--tmpfs", directory, "--"}, args...)
 	default:
 		return fmt.Errorf("operator credential confinement is unavailable on %s", runtime.GOOS)
 	}
