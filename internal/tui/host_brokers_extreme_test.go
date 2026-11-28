@@ -5,9 +5,11 @@ package tui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/proposalmcp"
 )
 
@@ -26,12 +28,18 @@ func TestHostProposalLeaseSurvivesTUIDetach(t *testing.T) {
 	if receipt.OccurrenceID == "" {
 		t.Fatal("submission has no durable receipt")
 	}
+	w.saveProposalRefusalReceipt(t.Context(), receipt.OccurrenceID, marshal.NewRefusalError(marshal.RefusalReceipt{
+		Code: marshal.RefusalCodeParseInvalid, Message: "invalid proposal", Effects: marshal.EffectsNone,
+	}, errors.New("invalid proposal")))
 	w.Close()
 	replacement := NewWorkspace(w.store, w.projectID, "SESSION-host-lease-replacement")
 	replacement.workDir = w.runtime.ProjectRoot()
 	replacement.AttachRuntime(w.runtime, w.projectIdentity)
 	replacement.AttachExecutionHost(host)
 	defer replacement.Close()
+	if saved, ok := replacement.loadProposalRefusalReceipt(t.Context(), receipt.OccurrenceID); !ok || saved.Code != marshal.RefusalCodeParseInvalid {
+		t.Fatalf("replacement client lost refusal receipt: %+v, found=%v", saved, ok)
+	}
 	if lease.revoked || w.proposalLaunchID() != before {
 		t.Fatal("detach revoked the launch")
 	}

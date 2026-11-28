@@ -1992,6 +1992,13 @@ func (w *Workspace) saveProposalRefusalReceipt(ctx context.Context, occurrenceID
 	}
 	sanitized := receipt.Sanitized()
 	sanitized.Message = RedactContent(sanitized.Message, nil)
+	if w.executionHost != nil {
+		if saveErr := w.runtime.SaveProposalRefusalReceipt(ctx, occurrenceID, sanitized); saveErr != nil {
+			w.RecordActivity("Marshal refusal receipt persistence failed: " + saveErr.Error())
+		}
+		return
+	}
+
 	raw, encErr := json.Marshal(sanitized)
 	if encErr != nil {
 		return
@@ -2054,6 +2061,10 @@ func (w *Workspace) loadProposalRefusalReceipt(ctx context.Context, occurrenceID
 	if occurrenceID == "" || w.store == nil || w.projectID == "" {
 		return marshal.RefusalReceipt{}, false
 	}
+	if w.executionHost != nil {
+		return w.runtime.LoadProposalRefusalReceipt(ctx, occurrenceID)
+	}
+
 	raw, ok, err := w.store.MarshalProposalMarker(ctx, w.projectID, markerRefusalReceiptPrefix+occurrenceID)
 	if err != nil || !ok || raw == "" {
 		return marshal.RefusalReceipt{}, false

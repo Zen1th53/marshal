@@ -2325,6 +2325,11 @@
       "bytes": 1294
     },
     {
+      "path": "internal/app/host_brokers_test.go",
+      "sha256": "d42e6cc3a12d17ee7f7c62990a0c63e669248b5019232ee6c9bf306b2648f6bf",
+      "bytes": 943
+    },
+    {
       "path": "internal/app/host_chat_permission_extreme.go",
       "sha256": "599e8106d287f3f79cc4e45adc443698f0e3c8c925bbe72ec76bfbcc28f68f36",
       "bytes": 1672
@@ -2363,6 +2368,16 @@
       "path": "internal/app/host_permissions_test.go",
       "sha256": "d782324ed43f35105e5b8eca75d5b0fed78cfb13cea52f298c3067b4565afb1e",
       "bytes": 1241
+    },
+    {
+      "path": "internal/app/host_proposal_journal.go",
+      "sha256": "880d08f3b2bddf7dc4c46c5ebd8043fcbfa592fcfe5397d069d71379b76bd122",
+      "bytes": 2729
+    },
+    {
+      "path": "internal/app/host_proposal_journal_test.go",
+      "sha256": "adcfceb0adefab976899e207c3828fd3ff2d6bbacc16adc20d4adfc475a2c8e1",
+      "bytes": 2060
     },
     {
       "path": "internal/app/host_recovery.go",
@@ -4521,8 +4536,8 @@
     },
     {
       "path": "internal/app/runtime.go",
-      "sha256": "7305b646193def7359f4c3aa1ff2416b41bc66bc495aabdb3b88685ca1f0ef1b",
-      "bytes": 93879
+      "sha256": "e3ca7de5c901e4d39e6344a335a4700bd3bacc29ebc35e70cf0b804832d5d8a6",
+      "bytes": 93910
     },
     {
       "path": "internal/app/runtime_base_test.go",
@@ -14531,8 +14546,8 @@
     },
     {
       "path": "internal/tui/host_brokers_extreme_test.go",
-      "sha256": "fb0c68f62fba69008999e7847124b3f74089b0c8c2da7373dc22a71ce60abbf7",
-      "bytes": 3925
+      "sha256": "570db23fb9aedca968a876df7476e69ba636b322539f371f01495d142e29e931",
+      "bytes": 4463
     },
     {
       "path": "internal/tui/host_facts.go",
@@ -14996,8 +15011,8 @@
     },
     {
       "path": "internal/tui/marshal_proposal.go",
-      "sha256": "b92e5078f42a60e60c8eb02e08d03e234bcbf6b865e24b09117bc6f2fc1f8123",
-      "bytes": 76430
+      "sha256": "d8c69a8d64e302176f3d1fc3ebf36469f8b964a7ae73a68848bae21226b32609",
+      "bytes": 76761
     },
     {
       "path": "internal/tui/marshal_proposal_default_test.go",
