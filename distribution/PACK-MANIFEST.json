@@ -526,8 +526,8 @@
     },
     {
       "path": "docs/board-and-keys.md",
-      "sha256": "a41610ad8691b78b0df997b46751af76e5aca26b3f1d7a954965db6c98a46673",
-      "bytes": 20287
+      "sha256": "fd76f1bfc3c53497a9a6bd2c056ca908d799486cd142a9fbdaabfb462b1fb540",
+      "bytes": 20483
     },
     {
       "path": "docs/configuration.md",
@@ -17796,13 +17796,13 @@
     },
     {
       "path": "internal/workerlaunch/broker_test.go",
-      "sha256": "aaad334297d026f1ba6ea40679b525aad681dc38b95b4b5414510d3f15b5b986",
-      "bytes": 2612
+      "sha256": "2e92c3afdf200bb648a6b65d9556f0d6256d59d4290c0b6c3c2dccab0ee0a040",
+      "bytes": 3608
     },
     {
       "path": "internal/workerlaunch/credential.go",
-      "sha256": "e3118a4500b4a6f834e50f2e8bb53e64920a58308148685da9eb72899c4bec90",
-      "bytes": 7310
+      "sha256": "c6ee0d13efbc7767b4a10ee0ef9d07bf93e073dd5dd8641f98f15ad82affe244",
+      "bytes": 7772
     },
     {
       "path": "internal/workerlaunch/credential_linux_test.go",
@@ -18586,8 +18586,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "0ad2cfdfd419feb27b204478b50e302ff93dc71ce95e23b51b6dad3fb992c7ad",
-      "bytes": 505874
+      "sha256": "c01a86815bac826c8fdbae948e9684b8400a8f4b1905286d94f1df72cffb1b0d",
+      "bytes": 506133
     },
     {
       "path": "tools/extreme/prq/main_default.go",
