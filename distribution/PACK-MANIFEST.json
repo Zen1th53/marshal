@@ -2316,8 +2316,8 @@
     },
     {
       "path": "internal/app/host_brokers.go",
-      "sha256": "60a0d4e85b6167e7306fdd772f3f957a84c907ad08701ea7753a2f20434f81d7",
-      "bytes": 2980
+      "sha256": "6e360e4bf86bef010e4fa28e89ff66603927b47b81563ac2452083f7037d1b67",
+      "bytes": 3015
     },
     {
       "path": "internal/app/host_brokers_extreme.go",

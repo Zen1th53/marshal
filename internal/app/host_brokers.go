@@ -35,11 +35,13 @@ func (b *HostBrokers) shutdown() {
 	transports := b.transports
 	b.transports = nil
 	b.mu.Unlock()
+	for _, lease := range leases {
+		lease.revoke()
+	}
 	for _, t := range transports {
 		_ = t.transport.Close()
 	}
 	for _, lease := range leases {
-		lease.revoke()
 		lease.once.Do(lease.close)
 	}
 }
