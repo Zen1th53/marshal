@@ -773,9 +773,10 @@ func NewWindow(ctx context.Context, targetSession, windowName, workDir string, e
 	return newWindow(ctx, targetSession, windowName, workDir, env, command, false, paneID...)
 }
 
-// NewOperatorWindow starts the trusted terminal client without worker confinement.
-func NewOperatorWindow(ctx context.Context, targetSession, windowName, workDir string, command []string) error {
-	return newWindow(ctx, targetSession, windowName, workDir, nil, command, true)
+// NewOperatorWindow starts a trusted terminal client or presentation relay.
+// Provider commands must use NewWindow and retain their worker boundary.
+func NewOperatorWindow(ctx context.Context, targetSession, windowName, workDir string, command []string, paneID ...*string) error {
+	return newWindow(ctx, targetSession, windowName, workDir, nil, command, true, paneID...)
 }
 
 func newWindow(ctx context.Context, targetSession, windowName, workDir string, env []string, command []string, operator bool, paneID ...*string) error {

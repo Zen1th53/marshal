@@ -770,7 +770,7 @@ func providerFKey(provider string) string {
 // hostRelayCommand is the command a hosting pane runs to show the terminal
 // behind socket.
 func hostRelayCommand(ctx context.Context, socket string) ([]string, error) {
-	relay, err := exec.LookPath("socat")
+	relay, err := app.TrustedTerminalRelayBinary()
 	if err != nil {
 		return nil, err
 	}
@@ -801,7 +801,7 @@ func (w *Workspace) hostNativeTmuxWindow(ctx context.Context, name, root, socket
 		return err
 	}
 	var target string
-	err = tmux.NewWindow(ctx, w.tmuxSession, name, root, nil, argv, &target)
+	err = tmux.NewOperatorWindow(ctx, w.tmuxSession, name, root, argv, &target)
 	if err != nil {
 		return err
 	}

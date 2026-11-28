@@ -39,7 +39,7 @@ func validWorkPayload(c Command) bool {
 		return strings.TrimSpace(p.Reason) != "" && p.Provider == "" && p.Model == "" && p.ApprovalID == ""
 	case "task/approve-task":
 		return p.ApprovalID != "" && p.Provider == "" && p.Model == ""
-	case "task/retry", "task/retry.debug", "task/skip", "task/accept", "lane/nudge", "lane/restart", "run/pause", "run/stop", "run/resume", "run/stop-workers", "run/amend.deny":
+	case "task/retry", "task/retry.debug", "task/skip", "task/accept", "lane/nudge", "lane/restart", "run/pause", "run/stop", "run/resume", "run/close", "run/stop-workers", "run/amend.deny":
 		return p.Provider == "" && p.Model == "" && p.ApprovalID == ""
 	}
 	return false

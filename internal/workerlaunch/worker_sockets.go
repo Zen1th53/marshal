@@ -11,8 +11,9 @@ import (
 
 var workerSockets = struct {
 	sync.Mutex
-	paths map[string]int
-}{paths: make(map[string]int)}
+	paths      map[string]int
+	identities map[string]os.FileInfo
+}{paths: make(map[string]int), identities: make(map[string]os.FileInfo)}
 
 // RegisterWorkerSocket grants subsequently prepared workers access to a trusted
 // worker-protocol listener. Call only from the host after creating the listener;
@@ -52,6 +53,11 @@ func RegisterWorkerSocket(path string) (func(), error) {
 		return nil, fmt.Errorf("operator transport cannot be a worker socket")
 	}
 	workerSockets.Lock()
+	if original, ok := workerSockets.identities[canonical]; ok && !os.SameFile(original, info) {
+		workerSockets.Unlock()
+		return nil, fmt.Errorf("worker endpoint changed while registered")
+	}
+	workerSockets.identities[canonical] = info
 	workerSockets.paths[canonical]++
 	workerSockets.Unlock()
 	var once sync.Once
@@ -62,6 +68,7 @@ func RegisterWorkerSocket(path string) (func(), error) {
 			workerSockets.paths[canonical]--
 			if workerSockets.paths[canonical] == 0 {
 				delete(workerSockets.paths, canonical)
+				delete(workerSockets.identities, canonical)
 			}
 		})
 	}, nil

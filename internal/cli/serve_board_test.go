@@ -10,7 +10,6 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/api"
 	"github.com/Zen1th53/marshal/internal/project"
-	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 func TestServeHostsBoardWithoutTUI(t *testing.T) {
@@ -65,8 +64,8 @@ func TestServeHostsBoardWithoutTUI(t *testing.T) {
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
-	_, stderr, code = runCLI(t, root, "board")
-	if code == 0 || !strings.Contains(stderr, workerlaunch.ExclusionUnavailable) {
+	stdout, stderr, code := runCLI(t, root, "board")
+	if code != 0 || !strings.Contains(stdout, "http://127.0.0.1:") {
 		t.Fatalf("Board command: code=%d stderr=%s", code, stderr)
 	}
 }

@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
@@ -13,17 +13,34 @@ import (
 	"github.com/Zen1th53/marshal/internal/workerterminal"
 )
 
-// HostNativeWindow installs input policy before publishing a terminal pane.
+// TrustedTerminalRelayBinary resolves the host presentation tool independently
+// of provider PATH. Project executables must never become trusted relay code.
+func TrustedTerminalRelayBinary() (string, error) {
+	for _, path := range []string{"/usr/bin/socat", "/bin/socat", "/opt/homebrew/bin/socat", "/usr/local/bin/socat"} {
+		resolved, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			continue
+		}
+		info, err := os.Stat(resolved)
+		if err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0022 == 0 && info.Mode().Perm()&0111 != 0 {
+			return resolved, nil
+		}
+	}
+	return "", fmt.Errorf("trusted terminal relay unavailable")
+}
+
+// HostNativeWindow publishes a trusted presentation relay, never a provider.
+// The provider is separately supervised and confined before its terminal opens.
 func HostNativeWindow(ctx context.Context, session, name, root, socket string, origin NativeLaunchOrigin, argv []string) (string, error) {
 	if argv == nil {
-		relay, err := exec.LookPath("socat")
+		relay, err := TrustedTerminalRelayBinary()
 		if err != nil {
 			return "", err
 		}
 		argv = []string{relay, "STDIO,raw,echo=0", "UNIX-CONNECT:" + socket}
 	}
 	var target string
-	if err := tmux.NewWindow(ctx, session, name, root, nil, argv, &target); err != nil {
+	if err := tmux.NewOperatorWindow(ctx, session, name, root, argv, &target); err != nil {
 		return "", err
 	}
 	if err := tmux.SetWindowOption(ctx, target, "remain-on-exit", "on"); err != nil {

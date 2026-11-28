@@ -43,7 +43,7 @@ func NewConfinedOperatorServer(runtime *app.Runtime, host control.Client, creden
 		return struct{ URL string }{link}, err
 	}))
 	mux.HandleFunc("GET /v1/operator/version", s.handle(func(ctx context.Context, _ *http.Request) (any, error) {
-		return struct{ Version, ProjectID string }{"v1", runtime.ProjectID()}, nil
+		return struct{ Version, ProjectID string }{"v1", runtime.ProjectIdentity()}, nil
 	}))
 	mux.HandleFunc("GET /v1/operator/snapshot", s.handle(func(ctx context.Context, r *http.Request) (any, error) {
 		if r.URL.Query().Has("execution") {
@@ -63,15 +63,19 @@ func NewConfinedOperatorServer(runtime *app.Runtime, host control.Client, creden
 		if err := decode(r, &wire); err != nil {
 			return nil, err
 		}
-		if wire.ProjectID != "" && wire.ProjectID != runtime.ProjectID() {
+		if wire.ProjectID != "" && wire.ProjectID != runtime.ProjectIdentity() {
 			return nil, model.ErrPolicyDenied
 		}
-		wire.ProjectID = runtime.ProjectID()
+		wire.ProjectID = runtime.ProjectIdentity()
 		command, err := wire.Command()
 		if err != nil {
 			return nil, err
 		}
-		return host.Submit(ctx, command)
+		local, err := runtime.OpenLocalControl(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return host.Submit(local.Context(ctx), command)
 	}))
 	streams := make(chan struct{}, 16)
 	mux.HandleFunc("GET /v1/operator/events", func(w http.ResponseWriter, r *http.Request) {

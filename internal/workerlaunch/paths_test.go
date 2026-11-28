@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
@@ -91,14 +90,16 @@ func TestProductionLaunchPathsExcludeOperatorCredential(t *testing.T) {
 			}
 			return
 		}
-		check(t, result.Stdout, err)
+		if err != nil || result.ExitCode != 0 || string(result.Stdout) != "confined" {
+			t.Fatalf("verification boundary: %+v %v", result, err)
+		}
 	})
 }
 
 // A readable credential is not the only route to owner authority: a live tmux
 // server can read it for the worker. Exercise the production launch paths with
 // an external server, rather than testing only a direct boundary invocation.
-func TestProductionLaunchPathsKeepOwnerSocketGateClosed(t *testing.T) {
+func TestProductionLaunchPathsExcludeOwnerSockets(t *testing.T) {
 	home, err := os.MkdirTemp("", "op-")
 	if err != nil {
 		t.Fatal(err)
@@ -145,24 +146,14 @@ func TestProductionLaunchPathsKeepOwnerSocketGateClosed(t *testing.T) {
 	args := []string{"-S", socket, "run-shell", action}
 	assertGate := func(t *testing.T) {
 		t.Helper()
-		copied, err := os.ReadFile(marker)
-		if os.IsNotExist(err) {
-			return
+		if _, err := os.Stat(marker); !os.IsNotExist(err) {
+			t.Fatalf("production worker reached external owner socket: %v", err)
 		}
-		if err != nil || string(copied) != string(secret) {
-			t.Fatalf("inconclusive delegation result: %v", err)
+		if !credential.ExclusionProven() {
+			t.Fatalf("socket proof failed: %s", credential.ExclusionReason())
 		}
-		if credential.ExclusionProven() || credential.Authorizes("Bearer "+string(copied)) {
-			t.Fatal("production worker delegated owner authority through external tmux")
-		}
-		if !strings.Contains(credential.ExclusionReason(), "worker reached non-allowlisted socket") {
-			t.Fatalf("reachable broker missing from gate reason: %s", credential.ExclusionReason())
-		}
-		if err := os.Remove(marker); err != nil {
-			t.Fatal(err)
-		}
-		t.Log("external pathname socket is reachable; owner mutations must remain disabled")
 	}
+
 	t.Run("governed-worker-and-reviewer", func(t *testing.T) {
 		// A separate successful launch prevents a broken launcher from being
 		// mistaken for socket exclusion.
@@ -174,6 +165,18 @@ func TestProductionLaunchPathsKeepOwnerSocketGateClosed(t *testing.T) {
 		_, _ = manager.Run(ctx, adapter.Command{Path: tmux, Args: args})
 		assertGate(t)
 	})
+	t.Run("final-verifier", func(t *testing.T) {
+		if !sandbox.HostExecutionPreferred() && runtime.GOOS != "linux" {
+			t.Skip("governed verification requires Linux")
+		}
+		control, err := worker.RunVerification(ctx, filepath.Dir(socket), []string{"/bin/echo", "confined"}, 10*time.Second, 4096)
+		if err != nil || control.ExitCode != 0 || string(control.Stdout) != "confined\n" {
+			t.Fatalf("verification launch control: %+v %v", control, err)
+		}
+		_, _ = worker.RunVerification(ctx, filepath.Dir(socket), append([]string{tmux}, args...), 10*time.Second, 4096)
+		assertGate(t)
+	})
+
 	t.Run("native", func(t *testing.T) {
 		handle, err := driver.LaunchSession(ctx, "test", tmux, filepath.Dir(socket), args, os.Environ())
 		if err != nil {

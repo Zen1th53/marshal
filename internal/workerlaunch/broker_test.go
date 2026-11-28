@@ -6,7 +6,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"time"
 
 	"testing"
@@ -143,16 +142,13 @@ func TestOwnerSocketGateWithExternalTmux(t *testing.T) {
 	}
 	output, launchErr := CombinedOutput(exec.CommandContext(ctx, tmux, "-S", socket, "run-shell", action))
 	_, markerErr := os.Stat(marker)
-	if launchErr == nil || markerErr == nil {
-		if credential.ExclusionProven() || credential.Authorizes("Bearer "+credential.secret) {
-			t.Fatalf("reachable external tmux enabled operator authority: %s", output)
-		}
-		if credential.socketExclusionPassed || !strings.Contains(credential.ExclusionReason(), "worker reached non-allowlisted socket") {
-			t.Fatalf("reachable owner broker did not explain failed proof: %s", credential.ExclusionReason())
-		}
-	} else if !os.IsNotExist(markerErr) {
-		t.Fatal(markerErr)
+	if launchErr == nil || !os.IsNotExist(markerErr) {
+		t.Fatalf("worker reached external owner socket: %s %v %v", output, launchErr, markerErr)
 	}
+	if !credential.ExclusionProven() || !credential.Authorizes("Bearer "+credential.secret) {
+		t.Fatalf("successful exclusion did not enable authority: %s", credential.ExclusionReason())
+	}
+
 	if output, err := CombinedOutput(exec.CommandContext(ctx, "/bin/echo", "confined")); err != nil || string(output) != "confined\n" {
 		t.Fatalf("worker launch control: %s %v", output, err)
 	}

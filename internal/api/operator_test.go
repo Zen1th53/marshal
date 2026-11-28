@@ -1,7 +1,9 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -15,6 +17,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/auth"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
@@ -57,8 +60,12 @@ func TestOperatorBoardLinkRequiresCredential(t *testing.T) {
 		req.Header.Set("Authorization", token)
 		response := httptest.NewRecorder()
 		s.operator.ServeHTTP(response, req)
-		if response.Code != http.StatusForbidden || calls != 0 {
-			t.Fatalf("unproven exclusion admitted link: %d calls=%d", response.Code, calls)
+		if token == "Bearer "+secret {
+			if response.Code != http.StatusOK || calls != 1 {
+				t.Fatalf("proven operator link: %d calls=%d", response.Code, calls)
+			}
+		} else if response.Code != http.StatusForbidden || calls != 0 {
+			t.Fatalf("unauthenticated link: %d calls=%d", response.Code, calls)
 		}
 	}
 }
@@ -93,10 +100,13 @@ type operatorSubmitSpy struct {
 	control.Client
 	called  bool
 	command control.Command
+	trusted bool
 }
 
-func (s *operatorSubmitSpy) Submit(_ context.Context, command control.Command) (control.Receipt, error) {
+func (s *operatorSubmitSpy) Submit(ctx context.Context, command control.Command) (control.Receipt, error) {
 	s.called = true
+	principal, ok := auth.LocalFromContext(ctx)
+	s.trusted = ok && principal.ProjectID() == command.ProjectID
 	s.command = command
 	return control.Receipt{RequestID: command.RequestID, State: control.Completed}, nil
 }
@@ -113,7 +123,9 @@ func TestConfinedOperatorRefusesUnprovenExclusion(t *testing.T) {
 		t.Fatal(err)
 	}
 	host := &operatorSubmitSpy{}
-	server := NewConfinedOperatorServer(runtime, host, credential)
+	// An absent proof must fail closed even with the account secret.
+	_ = credential
+	server := NewConfinedOperatorServer(runtime, host, &workerlaunch.Credential{})
 	body := `{"RequestID":"request","IdempotencyKey":"key","TargetID":"run:run","Operation":"run/pause"}`
 	for _, bearer := range []string{"", "Bearer wrong", "Bearer " + secret} {
 		host.called = false
@@ -246,5 +258,44 @@ func TestOperatorBlockedEventWriteHonorsStreamLifetime(t *testing.T) {
 	}
 	if w.deadline.After(started.Add(500 * time.Millisecond)) {
 		t.Fatalf("write deadline exceeds stream lifetime: %s", w.deadline.Sub(started))
+	}
+}
+
+func TestProvenOperatorBindsHostAuthority(t *testing.T) {
+	runtime, _ := apiRuntime(t)
+	home, err := os.MkdirTemp("", "op-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(home)
+	t.Setenv("HOME", home)
+	credential, err := workerlaunch.EnsureOperator(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !credential.ExclusionProven() {
+		t.Fatalf("exclusion: %s", credential.ExclusionReason())
+	}
+	secret, err := workerlaunch.ReadOperator()
+	if err != nil {
+		t.Fatal(err)
+	}
+	spy := &operatorSubmitSpy{}
+	server := NewConfinedOperatorServer(runtime, spy, credential)
+	for _, identity := range []string{"forged-project", runtime.ProjectIdentity()} {
+		spy.called = false
+		spy.trusted = false
+		raw, _ := json.Marshal(OperatorCommand{RequestID: "request", IdempotencyKey: "request", ProjectID: identity, TargetID: "run", Operation: "marshal/close", ExpectedRevision: 1})
+		request := httptest.NewRequest("POST", "/v1/operator/submit", bytes.NewReader(raw))
+		request.Header.Set("Authorization", "Bearer "+secret)
+		response := httptest.NewRecorder()
+		server.operator.ServeHTTP(response, request)
+		if identity == runtime.ProjectIdentity() {
+			if response.Code != http.StatusOK || !spy.called || !spy.trusted || spy.command.ProjectID != identity {
+				t.Fatalf("host authority not bound: %d %+v", response.Code, spy)
+			}
+		} else if response.Code != http.StatusForbidden || spy.called {
+			t.Fatalf("forged project admitted: %d", response.Code)
+		}
 	}
 }

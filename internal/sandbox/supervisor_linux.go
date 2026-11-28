@@ -12,9 +12,11 @@ import (
 	"os/exec"
 	"runtime"
 	"strconv"
+	"syscall"
 	"time"
 	"unsafe"
 
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 	"golang.org/x/sys/unix"
 )
 
@@ -118,6 +120,9 @@ func enterSupervisor(socketPath string, argv []string) error {
 	}
 	unix.Close(int(fd))
 	unix.Close(3)
+	if err := workerlaunch.RestrictSocketDestinations(); err != nil {
+		return err
+	}
 	// No inherited supervisor descriptor or authority reaches worker code.
 	return unix.Exec(argv[0], argv, os.Environ())
 }
@@ -161,16 +166,23 @@ func AttachSupervisor(ctx context.Context, cmd *exec.Cmd, socketPath string, obs
 	if observe == nil {
 		return nil, errors.New("socket refusal observer required")
 	}
+	connector, err := workerlaunch.NewSocketConnector()
+	if err != nil {
+		return nil, err
+	}
 	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: socketPath, Net: "unix"})
 	if err != nil {
+		connector.Close()
 		return nil, err
 	}
 	if err := os.Chmod(socketPath, 0600); err != nil {
 		listener.Close()
+		connector.Close()
 		return nil, err
 	}
 	return func() error {
 		defer listener.Close()
+		defer connector.Close()
 		var conn *net.UnixConn
 		for {
 			if ctx.Err() != nil {
@@ -241,8 +253,24 @@ func AttachSupervisor(ctx context.Context, cmd *exec.Cmd, socketPath string, obs
 				// it reach its own loopback (a dev server the task started) and
 				// local Unix sockets. Community refuses them.
 				if !allow && readErr == nil {
-					allow = buildSupervisorAllowsConnect(addr[:n])
+					allow = buildSupervisorAllowsConnect(addr[:n]) || connector.AllowsUnix(addr[:n])
 				}
+				if allow && readErr == nil && n == int(req.Args[2]) {
+					connectErr := connector.Connect(int(req.PID), int(req.Args[0]), addr[:n], func() error { return ioctl(fd, unix.SECCOMP_IOCTL_NOTIF_ID_VALID, unsafe.Pointer(&req.ID)) })
+					resp := response{ID: req.ID}
+					if connectErr != nil {
+						errno, ok := connectErr.(syscall.Errno)
+						if !ok {
+							errno = unix.EACCES
+						}
+						resp.Error = -int32(errno)
+					}
+					if err := ioctl(fd, unix.SECCOMP_IOCTL_NOTIF_SEND, unsafe.Pointer(&resp)); err != nil && err != unix.ENOENT {
+						return err
+					}
+					continue
+				}
+				allow = false
 			} else if req.Arch == nativeAuditArch() && req.Nr == unix.SYS_SENDTO && !allow && req.Args[4] != 0 {
 				// A datagram (or Fast Open) send names its destination.
 				var addr [128]byte

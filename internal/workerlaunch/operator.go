@@ -25,13 +25,18 @@ func (c *Credential) Authorizes(bearer string) bool {
 	return c != nil && c.ExclusionProven() && subtle.ConstantTimeCompare([]byte(bearer), []byte("Bearer "+c.secret)) == 1
 }
 
-// ExclusionProven remains false until a socket allowlist is enforced and
-// verified inside the actual worker boundary. File readability is insufficient.
-func (c *Credential) ExclusionProven() bool { return false }
+// ExclusionProven requires both the enforced launch boundary and its runtime proof.
+// A credential or a successful process launch alone grants no authority.
+func (c *Credential) ExclusionProven() bool {
+	return c != nil && c.socketExclusionPassed && c.socketExclusionFailure == nil
+}
 
 // ExclusionReason reports the failed runtime proof without granting authority.
-// A passing probe still requires complete enforcement on every launch path.
+// Proof failure keeps observation available without mutation authority.
 func (c *Credential) ExclusionReason() string {
+	if c.ExclusionProven() {
+		return ""
+	}
 	if c != nil && c.socketExclusionFailure != nil {
 		return fmt.Sprintf("%s: %v", ExclusionUnavailable, c.socketExclusionFailure)
 	}
@@ -42,7 +47,7 @@ const ExclusionUnavailable = "operator mutations disabled: worker socket allowli
 
 // EnsureOperator creates or validates the account's private credential, requires
 // direct file exclusion, and records the socket exclusion probe result. These
-// probes alone do not enable operator mutations without a complete allowlist.
+// probes enable operator mutations only after the complete allowlist passes.
 func EnsureOperator(ctx context.Context) (*Credential, error) {
 	path, err := CredentialPath()
 	if err != nil {
@@ -93,9 +98,7 @@ func EnsureOperator(ctx context.Context) (*Credential, error) {
 	if output, err := CombinedOutput(probe); err != nil {
 		return nil, fmt.Errorf("operator credential confinement probe: %w: %s", err, output)
 	}
-	// Socket probe failure leaves observation available but never grants mutation
-	// authority. Even a passing probe is insufficient until the API/MCP-only
-	// allowlist is implemented on every supported worker launch path.
+	// Socket proof failure preserves observation without mutation authority.
 	socketError := probeSocketExclusion(ctx)
 	return &Credential{secret: secret, socketExclusionPassed: socketError == nil, socketExclusionFailure: socketError}, nil
 }

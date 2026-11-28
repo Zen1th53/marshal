@@ -54,6 +54,12 @@ func init() {
 func probeSocketExclusion(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
+	// Validate grants first so a dead endpoint reports the positive control failure.
+	for _, socket := range allowedWorkerSockets() {
+		if err := probeAllowedSocket(ctx, socket); err != nil {
+			return err
+		}
+	}
 	if err := probeAbstractSocketExclusion(ctx); err != nil {
 		return fmt.Errorf("worker abstract socket exclusion: %w", err)
 	}
@@ -77,9 +83,6 @@ func probeSocketExclusion(ctx context.Context) error {
 		seen[root] = true
 	}
 	for _, socket := range allowedWorkerSockets() {
-		if err := probeAllowedSocket(ctx, socket); err != nil {
-			return err
-		}
 		root := filepath.Dir(socket)
 		if !seen[root] {
 			seen[root] = true

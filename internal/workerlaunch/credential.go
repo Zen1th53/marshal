@@ -36,7 +36,28 @@ func Prepare(cmd *exec.Cmd) error {
 	return prepare(cmd, path)
 }
 
+// PrepareSupervised protects a trusted sandbox bootstrap whose final executable
+// installs the inherited socket filter after its namespaces are established.
+func PrepareSupervised(cmd *exec.Cmd) error {
+	path, err := CredentialPath()
+	if err != nil {
+		return err
+	}
+	binary, err := bubblewrapBinary()
+	if err != nil {
+		return err
+	}
+	if cmd.Path != binary {
+		return fmt.Errorf("untrusted worker sandbox bootstrap")
+	}
+	return prepareCommand(cmd, path, true)
+}
+
 func prepare(cmd *exec.Cmd, path string) error {
+	return prepareCommand(cmd, path, socketSandboxCommand(append([]string{cmd.Path}, cmd.Args[1:]...)))
+}
+
+func prepareCommand(cmd *exec.Cmd, path string, bootstrap bool) error {
 	env := cmd.Env
 	if env == nil {
 		env = os.Environ()
@@ -114,8 +135,7 @@ func prepare(cmd *exec.Cmd, path string) error {
 		profile := `(version 1)(allow default)(deny file-read* file-write* (subpath ` + strconv.Quote(directory) + `))(deny file-write-unlink` + ancestors.String() + `)(deny network-outbound network-inbound (subpath ` + strconv.Quote(directory) + `))(deny process-info* (target others))`
 		// Deny every outbound Unix connection, including brokers outside the
 		// known tmux directories and sockets moved to a different pathname.
-		// Only host-registered worker protocol endpoints are exceptions. Keep
-		// mutations disabled until Linux enforces the same complete boundary.
+		// Only host-registered worker protocol endpoints are exceptions.
 		unixDeny := `(deny network-outbound (require-all (remote unix-socket)`
 		for _, socket := range allowedWorkerSockets() {
 			unixDeny += `(require-not (literal ` + strconv.Quote(socket) + `))`
@@ -160,6 +180,16 @@ func prepare(cmd *exec.Cmd, path string) error {
 				return fmt.Errorf("worker tmux socket exclusion: %w", err)
 			}
 			cmd.Args = append(cmd.Args, "--tmpfs", socketDirectory)
+		}
+		grants := allowedWorkerSockets()
+		for _, socket := range grants {
+			cmd.Args = append(cmd.Args, "--ro-bind", socket, socket)
+		}
+		if !bootstrap {
+			args, err = supervisedWorkerArgs(args, grants)
+			if err != nil {
+				return err
+			}
 		}
 		cmd.Args = append(cmd.Args, "--")
 		cmd.Args = append(cmd.Args, args...)
@@ -210,7 +240,8 @@ func Command(command []string) ([]string, error) {
 		return nil, err
 	}
 	cmd := exec.Command(executable, append([]string{environmentArg, path}, command...)...)
-	if err := Prepare(cmd); err != nil {
+	bootstrap := socketSandboxCommand(command)
+	if err := prepareCommand(cmd, path, bootstrap); err != nil {
 		return nil, err
 	}
 	return cmd.Args, nil

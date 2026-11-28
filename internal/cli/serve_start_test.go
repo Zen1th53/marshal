@@ -124,22 +124,10 @@ func TestServeAutoStartAndClientDetach(t *testing.T) {
 		if _, err := client.OperatorVersion(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := client.OperatorBoardLink(t.Context()); err == nil || !strings.Contains(err.Error(), workerlaunch.ExclusionUnavailable) {
-			t.Fatalf("unproven exclusion admitted Board link: %v", err)
+		if link, err := client.OperatorBoardLink(t.Context()); err != nil || link == "" {
+			t.Fatalf("proven exclusion did not admit Board link: %v", err)
 		}
-		// Exercise every mutation needed by detached acceptance against the real
-		// serve process. A valid wire command must still fail at confinement,
-		// before any host admission or provider launch can occur.
-		for _, operation := range []string{"marshal/plan", "marshal/execute", "marshal/amend", "marshal/amend-decide", "marshal/approve", "marshal/authorize-delivery", "marshal/close", "approval/decide", "chat/send", "chat/decide"} {
-			_, err := client.OperatorSubmit(t.Context(), api.OperatorCommand{
-				RequestID: "unproven-" + operation, IdempotencyKey: "unproven-" + operation,
-				ProjectID: runtime.ProjectIdentity(), TargetID: "interrupted-run", ExpectedRevision: beforeKill.Revision,
-				Operation: operation,
-			})
-			if err == nil || !strings.Contains(err.Error(), workerlaunch.ExclusionUnavailable) {
-				t.Fatalf("unproven exclusion admitted %s: %v", operation, err)
-			}
-		}
+
 	}
 	assertBoard()
 	// Reattach a terminal after the detached Board/mutation attempts. It must

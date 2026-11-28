@@ -69,7 +69,7 @@ for family,typ in [(socket.AF_UNIX,socket.SOCK_STREAM),(socket.AF_INET,socket.SO
 server=socket.socket();server.bind(('127.0.0.1',0));server.listen(1)
 client=socket.socket();client.connect(server.getsockname());server.accept()[0].close();client.close()
 udp=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);udp.bind(('127.0.0.1',0))
-socket.socket(socket.AF_INET,socket.SOCK_DGRAM).sendto(b'x',udp.getsockname())
+sender=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);sender.connect(udp.getsockname());sender.send(b'x')
 try: socket.socket().connect(('192.0.2.1',9));raise RuntimeError('not denied')
 except PermissionError: pass
 print('local-ok')`)

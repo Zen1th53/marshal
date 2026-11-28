@@ -16,25 +16,21 @@ import (
 func TestSocketExclusionProbe(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	err := probeSocketExclusion(t.Context())
-	if runtime.GOOS == "darwin" {
+	if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
 		if err != nil {
 			t.Fatal(err)
 		}
-	} else if runtime.GOOS == "linux" {
-		// The current directory denylist cannot establish general exclusion.
-		if err == nil || !strings.Contains(err.Error(), "worker reached non-allowlisted socket") {
-			t.Fatalf("expected a reachable host broker, got %v", err)
-		}
 	}
+
 	credential, err := EnsureOperator(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if credential.socketExclusionPassed != (runtime.GOOS == "darwin") {
+	if !credential.socketExclusionPassed {
 		t.Fatal("operator startup did not record the socket exclusion result")
 	}
-	if credential.ExclusionProven() {
-		t.Fatal("incomplete allowlist enabled mutations")
+	if !credential.ExclusionProven() {
+		t.Fatal("proven allowlist did not enable mutations")
 	}
 }
 
@@ -45,7 +41,7 @@ func TestSocketProbeCannotRun(t *testing.T) {
 	if err := probeSocketExclusion(ctx); err == nil {
 		t.Fatal("cancelled probe passed")
 	}
-	credential := &Credential{secret: "test", socketExclusionPassed: true}
+	credential := &Credential{secret: "test", socketExclusionPassed: true, socketExclusionFailure: context.Canceled}
 	if credential.ExclusionProven() || credential.Authorizes("Bearer test") {
 		t.Fatal("a probe alone enabled mutations without a complete allowlist")
 	}
@@ -66,7 +62,7 @@ func TestSocketProbeBesideWorkerGrant(t *testing.T) {
 	}
 	defer revoke()
 	err = probeSocketDirectory(t.Context(), directory)
-	if runtime.GOOS == "darwin" {
+	if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -139,7 +135,7 @@ func TestSocketProbeRequiresReachableGrant(t *testing.T) {
 }
 
 func TestSocketPositiveControlRequiresGrant(t *testing.T) {
-	if runtime.GOOS != "darwin" {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
 		t.Skip("general pathname socket exclusion is not implemented on this platform")
 	}
 	t.Setenv("HOME", t.TempDir())

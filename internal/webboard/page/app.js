@@ -1606,7 +1606,7 @@
   // Run-wide controls sit above every route, so they stay reachable with a
   // card or a drawer open; each one previews and confirms its bound request.
   function renderRunControls(f) {
-    var labels = {"run/pause": "Pause the run", "run/stop": "Stop the run", "run/resume": "Resume the run", "run/stop-workers": "Stop the run's workers", "run/amend.deny": "Deny the amendment"};
+    var labels = {"run/pause": "Pause the run", "run/stop": "Stop the run", "run/resume": "Resume the run", "run/close": "Approve delivery", "run/stop-workers": "Stop the run's workers", "run/amend.deny": "Deny the amendment"};
     renderComposerScopes(f);
     var caps = runCapabilities(f), box = $("run-controls");
     if (!changed("run-controls", caps.map(function (c) { return [c.op, c.revision, c.attemptId]; }))) return;

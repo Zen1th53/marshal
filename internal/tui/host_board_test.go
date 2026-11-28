@@ -264,3 +264,58 @@ func TestHostBoardRefreshPreservesDurableAmendmentReview(t *testing.T) {
 		t.Fatalf("denial left stale preview: %+v", panel)
 	}
 }
+
+func TestHostBoardDeliveryRejectsChangedRun(t *testing.T) {
+	repo := testgit.New(t)
+	if _, err := app.Bootstrap(t.Context(), repo.Path()); err != nil {
+		t.Fatal(err)
+	}
+	runtime, err := app.OpenWithOptions(t.Context(), repo.Path(), app.Options{RequireLifecycleOwner: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runtime.Close()
+	host, err := app.NewExecutionHost(runtime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Shutdown(context.Background())
+	service := runtime.Marshal()
+	const id = "delivery-review"
+	run := marshal.Run{PlanID: "delivery-plan", PlanVersion: 1, Settings: marshal.DefaultSettings(), State: marshal.Verifying, Tasks: []marshal.Task{{PlanTaskID: "write", State: marshal.Merged}}}
+	revision, err := service.Store.SetMarshalRun(t.Context(), service.ProjectID, id, run, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := host.BindMarshal(id, service); err != nil {
+		t.Fatal(err)
+	}
+	w := NewWorkspace(runtime.Store(), runtime.ProjectID(), "delivery-observer")
+	w.workDir = repo.Path()
+	w.AttachRuntime(runtime, runtime.AdmittedProjectIdentity())
+	w.executionClient = host
+	defer w.Close()
+	var closeCapability webboard.SettingCapability
+	for _, capability := range w.webRunCapabilities(service, run, id, revision) {
+		if capability.Op == "run/close" {
+			closeCapability = capability
+		}
+	}
+	if closeCapability.Op == "" || closeCapability.Revision != revision {
+		t.Fatal("idle merged run did not offer bound delivery approval")
+	}
+	// A queued decision must retain the exact state the owner previewed.
+	run.CommandFence = "owner-stop"
+	if _, err := service.Store.SetMarshalRun(t.Context(), service.ProjectID, id, run, revision); err != nil {
+		t.Fatal(err)
+	}
+	effect, result := w.webRunCommand(store.WebIntent{RunID: id, Op: closeCapability.Op, Revision: closeCapability.Revision, AttemptID: closeCapability.AttemptID}, webboard.SettingPayload{}, service, nil)
+	if effect != nil || result.Status != "refused" {
+		t.Fatalf("changed run admitted delivery: %+v", result)
+	}
+	for _, capability := range w.webRunCapabilities(service, run, id, revision+1) {
+		if capability.Op == "run/close" {
+			t.Fatal("fenced run offered delivery")
+		}
+	}
+}

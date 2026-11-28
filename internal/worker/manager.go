@@ -47,7 +47,11 @@ func (m *Manager) Run(ctx context.Context, command adapter.Command) (adapter.Pro
 	if len(command.Stdin) > 0 {
 		cmd.Stdin = bytes.NewReader(command.Stdin)
 	}
-	if err := workerlaunch.Prepare(cmd); err != nil {
+	prepare := workerlaunch.Prepare
+	if command.Supervised {
+		prepare = workerlaunch.PrepareSupervised
+	}
+	if err := prepare(cmd); err != nil {
 		return adapter.ProcessResult{}, err
 	}
 	live := newLivenessTracker(command.Liveness)
