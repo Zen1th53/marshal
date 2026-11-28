@@ -63,6 +63,62 @@ func TestHostReadProposalBoardUsesHostDelivery(t *testing.T) {
 	}
 }
 
+func TestHostSettingProposalBoardUsesHostDelivery(t *testing.T) {
+	w, root, dir, tr := nativeChatLaunchFixture(t)
+	host, err := app.NewExecutionHost(w.runtime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Shutdown(context.Background())
+	w.AttachExecutionHost(host)
+	_, _, dir, err = w.prepareProposalMCP("claude", root, nil, nil, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr.session.SessionID = "native-session"
+	w.attachNativeChat(tr, root, dir, nil, nil, nil, "", false, "claude")
+	w.activateNativeProposalMCP(dir)
+	lease := w.proposalMCP.active
+	object := "/marshal settings control strict"
+	raw, _ := json.Marshal(map[string]any{"submission_id": "board-setting", "proposal": map[string]string{"action": "setting", "key": "control", "value": "strict"}})
+	if _, err := w.handleProposalMCP(t.Context(), lease, "submit", raw); err != nil {
+		t.Fatal(err)
+	}
+	pending := host.PendingPermissions()
+	if len(pending) != 1 {
+		t.Fatalf("pending requests: %+v", pending)
+	}
+	w.permissions.mu.Lock()
+	w.permissions.inbox = append(w.permissions.inbox, pending[0])
+	w.permissions.mu.Unlock()
+	w.inboxView.Update(w.boardInbox())
+	if !w.inboxView.Begin('a') {
+		t.Fatal("Board did not accept decision")
+	}
+	item, ok := w.inboxView.Current()
+	if !ok {
+		t.Fatal("missing Board item")
+	}
+	w.inboxView.Input(item.Canonical)
+	decision, ok := w.inboxView.Confirm()
+	if !ok {
+		t.Fatal("Board did not confirm decision")
+	}
+	if err := w.decideInbox(t.Context(), decision); err != nil {
+		t.Fatal(err)
+	}
+	tr.mu.Lock()
+	sent := append([]string(nil), tr.sent...)
+	tr.mu.Unlock()
+	found := false
+	for _, text := range sent {
+		found = found || strings.Contains(text, "applied: "+object)
+	}
+	if !found || len(host.PendingPermissions()) != 0 {
+		t.Fatalf("Board did not use host delivery: %+v", sent)
+	}
+}
+
 func TestHostNativeInboxDecisionUsesRetainedReceiver(t *testing.T) {
 	w, runtime, tr := boardWithNativeChat(t)
 	host, err := app.NewExecutionHost(runtime)
