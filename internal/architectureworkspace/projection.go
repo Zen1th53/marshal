@@ -28,14 +28,21 @@ type Finding struct {
 	Area     string   `json:"area,omitempty"`
 }
 type Snapshot struct {
-	Functions map[string][]Capability             `json:"functions,omitempty"`
-	Records   *Records                            `json:"records,omitempty"`
-	Title     string                              `json:"title"`
-	Notice    string                              `json:"notice"`
-	Layouts   map[string]architecturecodec.Layout `json:"layouts"`
-	Findings  map[string][]Finding                `json:"findings"`
-	Members   map[string][]string                 `json:"members"`
-	Areas     map[string][]Finding                `json:"areas"`
+	Baseline      *Baseline                           `json:"baseline,omitempty"`
+	Evidence      []EvidenceRef                       `json:"evidence_refs,omitempty"`
+	Coverage      []Coverage                          `json:"coverage,omitempty"`
+	History       []SetRef                            `json:"history,omitempty"`
+	Selected      *SetRef                             `json:"selected,omitempty"`
+	ReadOnly      bool                                `json:"read_only,omitempty"`
+	StaleBaseline bool                                `json:"stale_baseline,omitempty"`
+	Functions     map[string][]Capability             `json:"functions,omitempty"`
+	Records       *Records                            `json:"records,omitempty"`
+	Title         string                              `json:"title"`
+	Notice        string                              `json:"notice"`
+	Layouts       map[string]architecturecodec.Layout `json:"layouts"`
+	Findings      map[string][]Finding                `json:"findings"`
+	Members       map[string][]string                 `json:"members"`
+	Areas         map[string][]Finding                `json:"areas"`
 }
 
 // Project uses contract parents as areas because contracts have no area type.

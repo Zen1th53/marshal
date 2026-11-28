@@ -1,5 +1,32 @@
 version: 1
 features:
+  - id: architecture-set-history
+    name: Immutable local architecture revisions and Board history selector
+    status: partial
+    editions: [default, governed]
+    sources:
+      - internal/architectureworkspace/sets.go
+      - internal/store/architecture_sets.go
+      - internal/app/architecture_sets.go
+      - internal/webboard/architecture.go
+      - internal/tui/webboard.go
+      - internal/webboard/page/app.js
+    tests:
+      - internal/architectureworkspace.TestSetLegacyRoundTripAndReferences
+      - internal/architectureworkspace.TestSetIdentityAcrossRevisions
+      - internal/store.TestArchitectureSetCASAndHistoricalStability
+      - internal/webboard.TestArchitectureHistoricalEndpoint
+    docs:
+      - docs/architecture-workspace.md
+    web:
+      - routeOrCommand: "#architecture"
+        anchor: '$("aw-revision").onchange = awLoad;'
+        kind: control
+    tui:
+      - routeOrCommand: w → Architecture
+        anchor: 'srv.ConfigureArchitecture('
+        kind: view
+
   - id: architecture-function-status
     name: Architecture function status, finding lifecycle and read-only terminal list
     status: partial

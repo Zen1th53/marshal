@@ -1041,6 +1041,7 @@
       Object.values(records.notes || {}).filter(function (n) {return n.anchor === element.id;}).forEach(function (n) {
         var note = document.createElement("p"); note.textContent = "Owner note: " + n.text; box.appendChild(note);
       });
+      if (!awSnapshot.read_only) {
       var input = document.createElement("textarea"); input.setAttribute("aria-label", "Owner note"); input.maxLength = 8000; box.appendChild(input);
       var save = document.createElement("button"); save.textContent = "Preview owner note"; box.appendChild(save);
       save.onclick = function () {
@@ -1048,6 +1049,7 @@
         if (!cap || cap.revision !== records.revision) {feedback("bad", "Refresh architecture before adding a note."); return;}
         var body = newSettingRequest(cap, ""); body.payload = {text: input.value}; previewSetting(body);
       };
+      }
     }
     if (!items.length) { var empty = document.createElement("p"); empty.textContent = "No findings for this filter."; box.appendChild(empty); }
     var list = document.createElement("div"); list.className = "aw-finding-list"; box.appendChild(list);
@@ -1057,7 +1059,7 @@
       var severity = document.createElement("span"), status = document.createElement("span");
       severity.className = "aw-severity aw-" + (f.severity === "error" ? "error" : f.severity === "warning" ? "warning" : "info"); severity.textContent = f.severity;
       status.className = "aw-status"; status.textContent = f.status; status.setAttribute("data-status", f.status);
-      if (f.id && typeof frame !== "undefined") {
+      if (!awSnapshot.read_only && f.id && typeof frame !== "undefined") {
         var statusCap = ((frame.settingsActions || {}).capabilities || []).find(function (c) { return c.op === "architecture/finding.status" && c.target.id === f.id; });
         if (statusCap) {
           var choose = document.createElement("select"); choose.setAttribute("aria-label", "Finding lifecycle");
@@ -1127,6 +1129,10 @@
     awClose(); var into = $("aw-views"); into.replaceChildren();
     if (!awSnapshot) return;
     $("aw-notice").textContent = awSnapshot.notice;
+    var evidencePanel = $("aw-evidence"); evidencePanel.replaceChildren();
+    if (awSnapshot.baseline) { var baseline = document.createElement("p"); baseline.textContent = "Baseline: " + awSnapshot.baseline.commit + " · dirty digest " + awSnapshot.baseline.dirty_digest + " · build tags " + (awSnapshot.baseline.build_tags || []).join(", "); evidencePanel.appendChild(baseline); }
+    (awSnapshot.coverage || []).forEach(function (c) { var p = document.createElement("p"); p.textContent = "Coverage: " + c.scope + " · " + c.status; evidencePanel.appendChild(p); });
+    (awSnapshot.evidence_refs || []).forEach(function (e) { var p = document.createElement("p"); p.textContent = "Evidence: " + e.source + " · " + e.digest; evidencePanel.appendChild(p); });
     Object.keys(awSnapshot.layouts || {}).sort().forEach(function (view) {
       var zoneNames = ["owner", "ctrl", "exec", "rev", "state", "ext"];
       var areaIDs = Object.keys(awSnapshot.members || {}).filter(function (id) {return id;}).sort();
@@ -1174,9 +1180,15 @@
   }
   function awLoad() {
     $("aw-notice").textContent = "Reading accepted architecture…";
-    evGet("/api/architecture").then(function (r) {
+    var selected = $("aw-revision").value;
+    var query = selected ? "?kind=" + encodeURIComponent(selected.split(":")[0]) + "&revision=" + encodeURIComponent(selected.split(":")[1]) : "";
+    evGet("/api/architecture" + query).then(function (r) {
       if (!r.ok) {$("aw-notice").textContent = "No accepted architecture is available, or this Board session has expired.";return;}
-      awSnapshot = r.d; awDraw(); awDeepLink();
+      awSnapshot = r.d;
+      var selector = $("aw-revision"); selector.replaceChildren();
+      var current = document.createElement("option"); current.value = ""; current.textContent = "Current workspace"; selector.appendChild(current);
+      (r.d.history || []).forEach(function (rev) { var option = document.createElement("option"); option.value = rev.kind + ":" + rev.revision; option.textContent = rev.kind + ", rev " + rev.revision; selector.appendChild(option); });
+      selector.value = selected; awDraw(); awDeepLink();
     }).catch(function () {$("aw-notice").textContent = "Architecture could not be loaded.";});
   }
   [["kind", ["", "problems", "functions"]], ["status", ["", "open", "planned", "fixing", "fixed", "verified", "works", "partial", "stub", "dead", "unknown"]]].forEach(function (group) {
@@ -1193,6 +1205,7 @@
   $("aw-search").oninput = function () { awSearch = this.value.toLowerCase().trim(); awDraw(); };
   window.addEventListener("hashchange", function () { setTimeout(awDeepLink, 0); });
   $("aw-load").onclick = awLoad;
+  $("aw-revision").onchange = awLoad;
   ["", "error", "warning", "info"].forEach(function (severity) {
     var chip = $("aw-severity-" + (severity || "all"));
     chip.onclick = function () {

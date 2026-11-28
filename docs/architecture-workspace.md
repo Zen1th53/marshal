@@ -25,3 +25,18 @@ Updates use the Board's authenticated preview/apply flow and workspace revision.
 durable ID, so it survives element renames. Natural-size maps scroll horizontally
 on phones; popovers fit the visible map width. Accepted-contract availability
 continues to follow the edition's existing support and is labelled when unavailable.
+
+Architecture revisions are stored locally as immutable NOW or THEN sets, separate
+from accepted contract authority. The initial accepted contract is projected as
+NOW revision 1 without changing its canonical bytes or digest; coverage starts
+unknown. Each set freezes its source commit, dirty-content digest, build tags,
+explicit connection IDs, element aliases/tombstones, area membership, evidence
+references and view. THEN revisions name their exact NOW baseline and describe
+intent, not verified implementation.
+
+The Board revision selector browses saved revisions read-only. The authenticated
+`GET /api/architecture?kind=NOW&revision=1` endpoint returns the frozen view and
+history; omitted parameters return the current workspace. Historical reads do not
+run observation producers. A warning discloses when HEAD moved. Evidence remains
+private/local unless explicitly exported. Append operations compare the exact
+parent digest and revision transactionally; this does not add acceptance commands.
