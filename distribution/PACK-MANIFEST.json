@@ -5956,8 +5956,8 @@
     },
     {
       "path": "internal/cli/cli.go",
-      "sha256": "9bb31f51abce0255a9c854cb653e55bc9c4df2d3550fc02e4025f048ec957246",
-      "bytes": 37567
+      "sha256": "a55e293375e046260595dc3ad772e3f167e9cba3fee12a2294dd47b6a2062430",
+      "bytes": 36669
     },
     {
       "path": "internal/cli/cli_mcp_default.go",
@@ -18786,8 +18786,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "71733a936a1dfe5034fc9da475e94b6a017528674c8e590ed0eedf60c50d1938",
-      "bytes": 513181
+      "sha256": "d2559f79094d043e608207904af7280631f43122ceb342dec3658fd267aa4cc2",
+      "bytes": 511325
     },
     {
       "path": "tools/extreme/prq/main_default.go",

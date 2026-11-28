@@ -304,62 +304,17 @@ func (c command) doctor(ctx context.Context, args []string) int {
 }
 
 func (c command) daemon(ctx context.Context) error {
-	layout, err := app.Bootstrap(ctx, c.root)
-	if err != nil {
-		return err
-	}
-	runtime, err := app.OpenWithOptions(ctx, c.root, app.Options{RequireLifecycleOwner: true})
-	if err != nil {
-		return err
-	}
-	defer runtime.Close()
-	host, err := app.NewExecutionHost(runtime)
-	if err != nil {
-		return err
-	}
-	defer host.Shutdown(context.Background())
-	credential, err := workerlaunch.EnsureOperator(ctx)
-	if err != nil {
-		return err
-	}
-	operatorSocket, err := workerlaunch.OperatorSocket(layout.RuntimeDir)
-	if err != nil {
-		return err
-	}
-	serveCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	runtime.StartPollingService(serveCtx)
-	board, err := tui.StartHostBoard(serveCtx, runtime, host)
-	if err != nil {
-		return err
-	}
-	defer board.Close()
-	// PID metadata is diagnostic only. Ownership is established before any
-	// endpoint can be cleaned up or published.
-	if err := os.WriteFile(layout.PID, []byte(fmt.Sprintf("%d\n", os.Getpid())), 0600); err != nil {
-		return err
-	}
-	defer os.Remove(layout.PID)
-	results := make(chan error, 3)
-	go func() { results <- api.NewServer(runtime).Serve(serveCtx, layout.Socket) }()
-	go func() {
-		results <- api.NewConfinedOperatorServer(runtime, host, credential).WithBoardLinks(board.Link).Serve(serveCtx, operatorSocket)
-	}()
-	go func() {
-		select {
-		case <-board.Done():
-			if serveCtx.Err() == nil {
-				results <- errors.New("Board server stopped")
-				return
-			}
-		case <-serveCtx.Done():
-		}
-		results <- nil
-	}()
-	err = <-results
-	cancel()
-	other := <-results
-	return errors.Join(err, other, <-results)
+	return app.ServeHost(ctx, c.root, app.HostAdapters{
+		StartBoard: func(ctx context.Context, runtime *app.Runtime, host *app.ExecutionHost) (app.HostBoard, error) {
+			return tui.StartHostBoard(ctx, runtime, host)
+		},
+		ServeRuntime: func(ctx context.Context, runtime *app.Runtime, socket string) error {
+			return api.NewServer(runtime).Serve(ctx, socket)
+		},
+		ServeOperator: func(ctx context.Context, runtime *app.Runtime, host *app.ExecutionHost, credential *workerlaunch.Credential, board app.HostBoard, socket string) error {
+			return api.NewConfinedOperatorServer(runtime, host, credential).WithBoardLinks(board.Link).Serve(ctx, socket)
+		},
+	})
 }
 
 func (c command) client() (*api.Client, error) {
