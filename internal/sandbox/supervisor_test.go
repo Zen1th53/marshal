@@ -1,4 +1,4 @@
-//go:build linux && amd64
+//go:build linux && (amd64 || arm64)
 
 package sandbox
 
@@ -31,7 +31,7 @@ func TestSocketFilterDeniesHostSocketsAndAlternateAPIs(t *testing.T) {
 func filterAction(nr int, args [6]uint64) uint32 {
 	var data [64]byte
 	binary.LittleEndian.PutUint32(data[:4], uint32(nr))
-	binary.LittleEndian.PutUint32(data[4:8], unix.AUDIT_ARCH_X86_64)
+	binary.LittleEndian.PutUint32(data[4:8], nativeAuditArch())
 	for i, arg := range args {
 		binary.LittleEndian.PutUint64(data[16+i*8:], arg)
 	}
@@ -74,15 +74,15 @@ func TestSocketFilterFastOpenAndCompatCannotBypass(t *testing.T) {
 }
 
 func TestConnectedSendPreservesDestinationBoundary(t *testing.T) {
-	if !connectedSend(notification{Arch: unix.AUDIT_ARCH_X86_64, Nr: unix.SYS_SENDTO}) {
+	if !connectedSend(notification{Arch: nativeAuditArch(), Nr: unix.SYS_SENDTO}) {
 		t.Fatal("connected proxy send refused")
 	}
 	for _, req := range []notification{
-		{Arch: unix.AUDIT_ARCH_X86_64, Nr: unix.SYS_SENDTO, Args: [6]uint64{0, 0, 0, 0, 1}},
-		{Arch: unix.AUDIT_ARCH_X86_64, Nr: unix.SYS_SENDTO, Args: [6]uint64{0, 0, 0, 0, 1 << 32}},
-		{Arch: unix.AUDIT_ARCH_X86_64, Nr: unix.SYS_SENDTO, Args: [6]uint64{0, 0, 0, unix.MSG_FASTOPEN}},
-		{Arch: unix.AUDIT_ARCH_I386, Nr: unix.SYS_SENDTO},
-		{Arch: unix.AUDIT_ARCH_X86_64, Nr: unix.SYS_SENDMSG},
+		{Arch: nativeAuditArch(), Nr: unix.SYS_SENDTO, Args: [6]uint64{0, 0, 0, 0, 1}},
+		{Arch: nativeAuditArch(), Nr: unix.SYS_SENDTO, Args: [6]uint64{0, 0, 0, 0, 1 << 32}},
+		{Arch: nativeAuditArch(), Nr: unix.SYS_SENDTO, Args: [6]uint64{0, 0, 0, unix.MSG_FASTOPEN}},
+		{Arch: foreignAuditArch(), Nr: unix.SYS_SENDTO},
+		{Arch: nativeAuditArch(), Nr: unix.SYS_SENDMSG},
 	} {
 		if connectedSend(req) {
 			t.Fatalf("destination boundary bypass: %+v", req)
@@ -146,7 +146,7 @@ func TestMsgSendFollowsTheEditionDestinationBoundary(t *testing.T) {
 }
 
 func TestDeniedNetlinkDiscoveryIsExactAndStillTrapped(t *testing.T) {
-	allowed := notification{Arch: unix.AUDIT_ARCH_X86_64, Nr: unix.SYS_SOCKET, Args: [6]uint64{unix.AF_NETLINK, unix.SOCK_RAW | unix.SOCK_CLOEXEC, unix.NETLINK_ROUTE}}
+	allowed := notification{Arch: nativeAuditArch(), Nr: unix.SYS_SOCKET, Args: [6]uint64{unix.AF_NETLINK, unix.SOCK_RAW | unix.SOCK_CLOEXEC, unix.NETLINK_ROUTE}}
 	if !deniedNetlinkDiscovery(allowed) {
 		t.Fatal("exact route discovery not identified")
 	}
@@ -154,15 +154,23 @@ func TestDeniedNetlinkDiscoveryIsExactAndStillTrapped(t *testing.T) {
 		t.Fatal("netlink socket bypasses kernel refusal")
 	}
 	for _, req := range []notification{
-		{Arch: unix.AUDIT_ARCH_I386, Nr: unix.SYS_SOCKET, Args: allowed.Args},
-		{Arch: unix.AUDIT_ARCH_X86_64, Nr: unix.SYS_CONNECT, Args: allowed.Args},
-		{Arch: unix.AUDIT_ARCH_X86_64, Nr: unix.SYS_SOCKET, Args: [6]uint64{unix.AF_NETLINK, unix.SOCK_DGRAM, unix.NETLINK_ROUTE}},
-		{Arch: unix.AUDIT_ARCH_X86_64, Nr: unix.SYS_SOCKET, Args: [6]uint64{unix.AF_NETLINK, unix.SOCK_RAW, unix.NETLINK_GENERIC}},
-		{Arch: unix.AUDIT_ARCH_X86_64, Nr: unix.SYS_SOCKET, Args: [6]uint64{unix.AF_NETLINK, unix.SOCK_RAW | 0x10000, unix.NETLINK_ROUTE}},
-		{Arch: unix.AUDIT_ARCH_X86_64, Nr: unix.SYS_SOCKET, Args: [6]uint64{unix.AF_UNIX, unix.SOCK_RAW, unix.NETLINK_ROUTE}},
+		{Arch: foreignAuditArch(), Nr: unix.SYS_SOCKET, Args: allowed.Args},
+		{Arch: nativeAuditArch(), Nr: unix.SYS_CONNECT, Args: allowed.Args},
+		{Arch: nativeAuditArch(), Nr: unix.SYS_SOCKET, Args: [6]uint64{unix.AF_NETLINK, unix.SOCK_DGRAM, unix.NETLINK_ROUTE}},
+		{Arch: nativeAuditArch(), Nr: unix.SYS_SOCKET, Args: [6]uint64{unix.AF_NETLINK, unix.SOCK_RAW, unix.NETLINK_GENERIC}},
+		{Arch: nativeAuditArch(), Nr: unix.SYS_SOCKET, Args: [6]uint64{unix.AF_NETLINK, unix.SOCK_RAW | 0x10000, unix.NETLINK_ROUTE}},
+		{Arch: nativeAuditArch(), Nr: unix.SYS_SOCKET, Args: [6]uint64{unix.AF_UNIX, unix.SOCK_RAW, unix.NETLINK_ROUTE}},
 	} {
 		if deniedNetlinkDiscovery(req) {
 			t.Fatalf("unexpected discovery exemption: %+v", req)
 		}
 	}
+}
+
+// foreignAuditArch is a compat ABI the native filter must still trap.
+func foreignAuditArch() uint32 {
+	if nativeAuditArch() == unix.AUDIT_ARCH_AARCH64 {
+		return unix.AUDIT_ARCH_ARM
+	}
+	return unix.AUDIT_ARCH_I386
 }

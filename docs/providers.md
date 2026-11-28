@@ -11,14 +11,32 @@ Marshal orchestrates multiple AI coding agents across your project. Instead of r
 
 Marshal supports four runtime providers out of the box:
 
-| Provider | Binary | Integration Role | Authentication / Setup |
+| Provider | Binary | Roles | Authentication / Setup |
 |---|---|---|---|
-| **Claude Code** | `claude` | Marshal, Worker, Reviewer, Verifier | Authenticate via native Anthropic CLI (`claude login`) |
-| **OpenAI Codex** | `codex` | Marshal, Worker, Reviewer | Authenticate via native OpenAI CLI (`codex`) |
-| **OpenCode** | `opencode` | Marshal, Worker, Reviewer | Configure provider keys in OpenCode configuration |
-| **Antigravity** | `agy` | Marshal, Worker (Linux only), Reviewer | Run `agy` once in a terminal (or open the Antigravity app) and sign in |
+| **Claude Code** | `claude` | Marshal, Worker, Reviewer, or final checker | Run `claude` and sign in |
+| **OpenAI Codex** | `codex` | Marshal, Worker, Reviewer, or final checker | Run `codex login` |
+| **OpenCode** | `opencode` | Marshal, Worker, Reviewer, or final checker | Sign in with `opencode auth login` |
+| **Antigravity** | `agy` | Marshal, Worker (Linux only), Reviewer, or final checker | Run `agy` and sign in |
 
 Marshal uses the CLIs already installed on your system. It does not bundle agent binaries, proxy credentials, or manage API billing.
+
+## Final check
+
+The final check is not tied to one provider. Any enabled provider that is
+installed, has tool access and capacity, and passes its identity checks can
+perform it in a fresh session, distinct from worker and review sessions. Marshal
+prefers a family that did not implement the work. Set
+`/marshal settings final-provider <any|codex|claude|opencode|agy>` to pin a
+family for the next run. The check records the observed model and exact commit;
+if no provider qualifies, the run pauses with the reason.
+
+## Marshal chat
+
+Qualified providers use structured messages and correlated replies by default.
+If a provider cannot use that mode, or it fails to start, the chat falls back
+to terminal paste when available. The chat status shows which mode is active.
+Pending messages survive a restart without automatically resending an
+uncertain delivery.
 
 ---
 

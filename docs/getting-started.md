@@ -53,7 +53,8 @@ Who plans?  ⬡ codex 11% left · ✳ claude limit unknown · ◆ agy out of lim
 
 Press `Enter` to keep the suggestion, or choose another with the arrows or its number. You can change it later with `m`.
 
-The Board then shows its home screen, with `READY` on the top line:
+The Board shows `CHECKING` until the first probe finishes. It shows `READY` only
+when readiness checks pass; otherwise it names the blocker. A ready home screen looks like this:
 
 ```text
  MARSHAL · my-project · READY · 0 workers · 18:22
@@ -72,7 +73,9 @@ The readiness checklist (the Marshal's provider, the workers, the platform, the 
 
 On a first open, *From you* says that anonymous usage counts are on (install and version counts to marshal.blackhat.uz, never code, prompts or file names). Press `y` to keep them on or `t` to turn them off; `marshal telemetry disable` turns them off later. [Exactly what is sent →](telemetry.md)
 
-At least one provider has to be ready. With two or more, a different provider reviews each task; with one, it reviews in a fresh session of its own.
+At least one provider has to be ready. Reviews prefer another available provider;
+otherwise they use a fresh session of the same provider. Unknown capacity or tool
+access does not count as ready.
 
 ---
 
@@ -81,7 +84,8 @@ At least one provider has to be ready. With two or more, a different provider re
 To start work, describe what you want built:
 
 - **From the Board**: press `s`. The composer opens at the bottom of the Board (`to the Marshal › …`). Type your goal and press `Enter`.
-- **In the chat**: press `Enter` (or `F11`) to open the Marshal chat beside the Board. Type your goal there. `F11` or `Alt+→` brings the keyboard back to the Board.
+- **In the chat**: press `Enter` (or `F11`) to open the Marshal chat beside the Board. Type your goal there. Qualified providers use structured chat; terminal paste is
+  the fallback, shown in the chat header. `F11` or `Alt+→` brings the keyboard back to the Board.
 
 Example goal:
 > "Add a health check HTTP endpoint at /healthz that returns JSON with status ok and current server uptime. Include unit tests."
@@ -155,3 +159,11 @@ When all tasks pass review and verification:
 - Press `q`, `Ctrl+C` twice, or type `/exit` in the command line to leave the Board. While work still runs, or another terminal shows the Board, `q` asks first: `Enter` detaches this terminal and everything keeps running (run `marshal` to return), `s` stops everything. Closing the terminal window also leaves Marshal running in the background.
 
 All keys and screens: [The Board and keys](board-and-keys.md).
+
+## Updating
+
+`marshal update check` checks without installing. `marshal update install` shows
+the current and target versions and asks for confirmation; unattended installation
+requires `--yes`. In the Board, `F10` or `/update install` gives the exact
+confirmation command to type. A failed installation leaves the existing binary
+in place. Restart to use the installed version.

@@ -53,13 +53,16 @@ and you follow and steer it all from a local Web Board.**
   new source outside every part, or undeclared Go imports when the architecture declares dependencies.
   Edits to existing unowned files are flagged, not returned.
 - **Checked before it merges.** Every hand-in is reviewed by the Marshal and its task's checks run
-  before it merges. On every plan, Standard and ULTRA, each hand-in also gets an independent
-  review, and a final independent check reruns the checks on the integrated result: by another
-  provider when one is free, otherwise by a fresh session of the same one.
+  before it merges. By default, each hand-in also gets independent review. A final independent
+  check reruns the checks on the integrated result, using any qualified provider in a fresh
+  session with observed model identity and evidence bound to the checked commit.
 - **A Web Board as the cockpit.** A local page (127.0.0.1, opened with a one-use link) shows Home,
-  Work, Architecture, Team, Activity and Settings, and asks you only when a decision is yours.
+  Work, Architecture, Team, Activity and Settings. Inspect architecture findings on the
+  diagram, filter them and open details in place. Decision buttons are bound to the card shown.
 - **Limits you can see.** Each provider's limits per model group and window, with reset times;
   when one group is spent, the others keep working.
+- **Honest readiness and explicit consent.** Setup asks before changing the repository;
+  readiness shows missing checks and blockers. Updates show both versions and ask before installing.
 - **A short terminal home.** One screen in the terminal (state, what is happening, what is needed
   from you), with the Marshal chat one key away.
 
@@ -99,7 +102,7 @@ Rules for this job:
 
 4. Readiness. Run `marshal setup status`. It only reports and changes nothing. In this empty folder "No project is open" and "This directory is not part of a Git repository" are expected; ignore them. Tell me about any other line whose status is not READY or OPTIONAL.
 
-5. Coding agents. For each of claude, codex, opencode and agy: run `command -v <name>` and, if found, `<name> --version`. Marshal needs at least one; with two or more, a different model reviews each result. Do not install any of them unless I ask.
+5. Coding agents. For each of claude, codex, opencode and agy: run `command -v <name>` and, if found, `<name> --version`. Marshal needs at least one. Reviews and final checks use fresh sessions; another provider is preferred when available, but the same provider can be used in a new session. Do not install any of them unless I ask.
    Sign-in, read-only only:
    - codex: run `codex login status`.
    - claude, opencode, agy: there is no read-only check. Report "installed, sign-in not checked" and tell me how to sign in: Claude Code: run `claude` and use /login. OpenCode: run `opencode auth login`. Antigravity: sign in inside the Antigravity app.
@@ -170,18 +173,14 @@ OS/architecture, mode and timestamps; never code, prompts, paths or commands).
 2. **Build in isolation.** The plan is split into small tasks. Each task names
    its files, acceptance criteria and a check command, and runs in its own Git
    worktree and branch, so parallel workers never overwrite each other.
-3. **Checked before it merges.** By default, plans get independent review
-   and a final check. In the free build, review can be Off. An approved
-   checks-only policy runs executable checks without an independent final
-   model check; its delivery is labelled checks-only, not independently verified.
-   The final model check accepts any qualified configured provider with runtime-observed model identity in a fresh session.
-   With review enabled, another agent with a fresh context
-   reviews every hand-in against its criteria: a different provider when one
-   is available, otherwise a new session of the same one. When final model
-   checking is enabled, an independent verifier in a session of its own runs the checks on the
-   integrated result.
-4. **Delivery records the effective guarantee.** Accepted tasks merge, and the
-   run closes to `main` with a record of who did what and which checks passed.
+3. **Checked before it merges.** Hand-ins run their task checks and, by default,
+   receive independent review in a fresh session. The final model check is required
+   for canonical completion. Any qualified configured provider can perform it;
+   the checker needs a fresh session, observed model identity and evidence tied to
+   the exact integrated commit. If none qualifies, work pauses with the reason.
+4. **Delivery records the evidence.** Accepted tasks merge and the run closes to
+   the target branch with durable completion records. Recovery checks those records
+   after an interruption; invalid task transitions are refused.
 
 [Full lifecycle →](docs/how-it-works.md)
 
@@ -264,8 +263,8 @@ runs on. The final model check uses a qualified configured provider in a fresh s
 independent of workers and reviewers. A different family from the implementer is preferred;
 the selected provider and observed model are recorded and bound to the checked commit.
 Use `/marshal settings final-provider <any|codex|claude|opencode|agy>` to pin a family
-for upcoming runs. Missing or conflicting native model evidence blocks attestation. An approved
-checks-only policy skips this model check and labels the delivery checks-only. [All screens and keys →](docs/board-and-keys.md)
+for upcoming runs. Missing or conflicting native model evidence blocks attestation. The
+final check remains required for canonical completion. [All screens and keys →](docs/board-and-keys.md)
 
 ---
 
