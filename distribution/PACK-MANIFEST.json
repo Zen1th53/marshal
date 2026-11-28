@@ -3636,8 +3636,13 @@
     },
     {
       "path": "internal/app/native_task_transport.go",
-      "sha256": "283d13ea3c1ab36759e93f7f2150287e3e4075bc5c6886f2e94e8ec2169a0c3d",
-      "bytes": 11998
+      "sha256": "a2dcd2753f2511dbf950180c2e68c147290916d0687ed19016e008fa5971077f",
+      "bytes": 12569
+    },
+    {
+      "path": "internal/app/native_task_transport_test.go",
+      "sha256": "5d559da9171633dc9a69f6e6814668928cc181a3f6de1734e2e7ceea18f13341",
+      "bytes": 2357
     },
     {
       "path": "internal/app/native_transport.go",
@@ -18506,8 +18511,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "d013710060d03dda22fcff57a4a92d0dffe450e530de0d89d8502311fe2637fe",
-      "bytes": 497933
+      "sha256": "0776f67d6f48746fbd4bdf17664665ccba1c8ee4ccce680862ea367cecf5288a",
+      "bytes": 498459
     },
     {
       "path": "tools/extreme/prq/main_default.go",

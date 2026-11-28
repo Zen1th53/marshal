@@ -46,6 +46,7 @@ type nativeTask struct {
 	launchDone  chan struct{}
 	cleanupMu   sync.Mutex
 	cleaned     bool
+	resumable   bool
 	cancel      context.CancelFunc
 }
 
@@ -77,6 +78,9 @@ func (n *NativeTransport) Tasks() []NativeTaskView {
 	return views
 }
 func (t *NativeTaskDriver) Launch(ctx context.Context, req driver.Request) (*driver.Handle, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if req.Task.ImportedResult == nil && t.options.Preflight != nil {
 		binary := ""
 		if d, ok := t.inner.(driver.Native); ok {
@@ -94,7 +98,8 @@ func (t *NativeTaskDriver) Launch(ctx context.Context, req driver.Request) (*dri
 		n.mu.Unlock()
 		return nil, os.ErrClosed
 	}
-	if _, exists := n.tasks[id]; exists {
+	previous := n.tasks[id]
+	if previous != nil && !previous.resumable {
 		n.mu.Unlock()
 		return nil, fmt.Errorf("%w: task transport %s already exists", model.ErrConflict, id)
 	}
@@ -103,6 +108,14 @@ func (t *NativeTaskDriver) Launch(ctx context.Context, req driver.Request) (*dri
 	launchCtx, cancel := context.WithCancel(ctx)
 	stopHost := context.AfterFunc(n.ctx, cancel)
 	task := &nativeTask{view: NativeTaskView{Record: NativeAgentRecord{Namespace: statepath.DirName, ID: id, Role: "task", LaunchOrigin: NativeLaunchAutomated, TaskID: req.Task.PlanTaskID, Provider: req.Task.Worker, RunID: req.RunID, Label: "Task " + req.Task.PlanTaskID + " (" + req.Task.Worker + ")", Outcome: "working", Project: tmux.ProjectHash(opts.Root), Session: opts.Session}, Driver: t.inner}, options: opts, monitorDone: make(chan struct{}), launchDone: make(chan struct{}), cancel: cancel}
+	if previous != nil {
+		// Only an explicit continuation after Wait may reuse a retained pane.
+		previous.cancel()
+		task.view.Record.Pane = previous.view.Record.Pane
+		task.view.Record.Window = previous.view.Record.Window
+		task.view.Record.PanePID = previous.view.Record.PanePID
+		task.view.WindowID = previous.view.WindowID
+	}
 	n.tasks[id] = task
 	defer close(task.launchDone)
 	n.mu.Unlock()
@@ -256,6 +269,7 @@ func (t *NativeTaskDriver) Wait(ctx context.Context, h *driver.Handle) (marshal.
 	if waiting {
 		n.mu.Lock()
 		task.view.Record.Outcome = "waiting"
+		task.resumable = true
 		n.mu.Unlock()
 		return handin, err
 	}
@@ -270,7 +284,14 @@ func (n *NativeTransport) finishTask(task *nativeTask, outcome string) error {
 	}
 	n.mu.Lock()
 	record := task.view.Record
+	current := n.tasks[record.ID] == task
+	if current {
+		task.resumable = false
+	}
 	n.mu.Unlock()
+	if !current {
+		return nil
+	}
 
 	task.cancel()
 	record.Outcome = outcome
