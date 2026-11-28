@@ -160,10 +160,10 @@ func TestGuardUndoClosesTheMarshalsQuestion(t *testing.T) {
 
 // A question about something else is not tied to the changed files.
 func TestAskAboutOtherThingsLeavesChangedFiles(t *testing.T) {
-	if askAboutGuard(exampleAskQuestion, []askChoice{{"enter", "build on it"}, {"l", "leave it"}}) {
+	if askAboutGuard(exampleAskQuestion, []askChoice{{Key: "enter", Label: "build on it"}, {Key: "l", Label: "leave it"}}) {
 		t.Fatal("a branch question was tied to the changed files")
 	}
-	if !askAboutGuard("Keep the changes to calc.py?", []askChoice{{"enter", "Keep them"}, {"u", "Undo them"}}) {
+	if !askAboutGuard("Keep the changes to calc.py?", []askChoice{{Key: "enter", Label: "Keep them"}, {Key: "u", Label: "Undo them"}}) {
 		t.Fatal("a keep/undo question about changes was not tied")
 	}
 }

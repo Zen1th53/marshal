@@ -17,6 +17,7 @@ func TestMarshalResumeRecoversStoredRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := NewWorkspace(store, projectID, "fresh-session")
+	defer second.Close()
 	second.AttachRuntime(first.runtime, first.projectIdentity)
 	out, err := second.ExecuteCommand(ctx, "/marshal resume")
 	if err != nil || !strings.Contains(out, "RUN-recover") {

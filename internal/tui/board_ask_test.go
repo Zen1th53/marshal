@@ -37,7 +37,7 @@ func TestAskProposalParses(t *testing.T) {
 	if err != nil {
 		t.Fatalf("choices did not parse: %v", err)
 	}
-	want := []askChoice{{"enter", "build on it"}, {"l", "leave it"}, {"w", "wait for it"}}
+	want := []askChoice{{Key: "enter", Label: "build on it"}, {Key: "l", Label: "leave it"}, {Key: "w", Label: "wait for it"}}
 	if len(choices) != len(want) {
 		t.Fatalf("choices %+v", choices)
 	}
