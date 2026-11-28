@@ -27,7 +27,6 @@ func TestHostNativeInboxDecisionUsesRetainedReceiver(t *testing.T) {
 		return brokers.DeliverBrokerDecision(ctx, "launch", "owner", "claude", "", ask, decision)
 	}
 	w.chat.mu.Unlock()
-	w.closeNativeChat(true)
 	ask := chattransport.PermissionAsk{ID: "host-call", Provider: "claude", ToolName: "Read", Summary: "reviewed file"}
 	w.routeChatAsk(ask)
 	w.inboxView.Update(w.boardInbox())
@@ -43,6 +42,14 @@ func TestHostNativeInboxDecisionUsesRetainedReceiver(t *testing.T) {
 	}
 	if got, ok := tr.decision(ask.ID); !ok || !got.Allow {
 		t.Fatalf("provider did not receive Board decision: %+v %v", got, ok)
+	}
+	w.closeNativeChat(true)
+	ask.ID = "detached-call"
+	if err := w.sendNativeDecision(t.Context(), tr, ask, chattransport.Decision{Allow: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := tr.decision(ask.ID); !ok || !got.Allow {
+		t.Fatal("detached receiver lost decision")
 	}
 	brokers.ReleaseBrokerTransport("launch")
 	ask.ID = "revoked-call"
