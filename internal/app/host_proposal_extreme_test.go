@@ -86,3 +86,55 @@ func TestMCPProposalApplicationKeepsTypedCommitReceipt(t *testing.T) {
 		t.Fatalf("typed commit replaced: %+v %v", saved, err)
 	}
 }
+
+func TestMCPDecisionJournalKeepsReviewedBindingAcrossServiceReplacement(t *testing.T) {
+	r := architectureServerRuntime(t)
+	ctx := t.Context()
+	if err := r.store.InitMCPProposals(ctx); err != nil {
+		t.Fatal(err)
+	}
+	launch := MCPLaunch{ID: "launch", Owner: "owner", Provider: "provider"}
+	service := r.MCPService(nil)
+	payload := json.RawMessage(`{"action":"decide","id":"question","allow":true,"reason":"reviewed"}`)
+	p, fresh, err := service.AdmitProposal(ctx, launch, "answer", payload)
+	if err != nil || !fresh {
+		t.Fatalf("admission: fresh=%v err=%v", fresh, err)
+	}
+	req := permission.Request{Kind: "marshal-command", Object: "/marshal deliver", RunID: "run", ApprovalBinding: "exact-reviewed-binding"}
+	foreign := launch
+	foreign.Owner = "other-owner"
+	if err := service.AcceptProposalDecision(ctx, foreign, p.ID, req); err == nil {
+		t.Fatal("foreign owner accepted a decision")
+	}
+	if err := service.AcceptProposalDecision(ctx, launch, p.ID, req); err != nil {
+		t.Fatal(err)
+	}
+	replayed, fresh, err := r.MCPService(nil).AdmitProposal(ctx, launch, "answer", payload)
+	if err != nil || fresh || replayed.ID != p.ID || replayed.State != "answer_accepted" {
+		t.Fatalf("replaced service changed receipt: %+v fresh=%v err=%v", replayed, fresh, err)
+	}
+	pending, err := r.store.PendingMarshalProposals(ctx, r.ProjectID())
+	if err != nil || len(pending) != 1 {
+		t.Fatalf("pending journal: %+v %v", pending, err)
+	}
+	receiptJSON, err := r.MCPService(nil).ReadProposalReceipt(ctx, launch, json.RawMessage(`{"submission_id":"answer"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var receipt MCPProposalReceipt
+	if err := json.Unmarshal(receiptJSON, &receipt); err != nil || receipt.OccurrenceID != p.ID || receipt.State != "answer_accepted" {
+		t.Fatalf("receipt: %+v %v", receipt, err)
+	}
+	var bound permission.Request
+	if err := json.Unmarshal([]byte(pending[0].RequestJSON), &bound); err != nil {
+		t.Fatal(err)
+	}
+	req.SourceLaunch, req.SourceOccurrence = launch.ID, p.ID
+	if bound != req {
+		t.Fatalf("reviewed binding changed: %+v", bound)
+	}
+	changed := json.RawMessage(`{"action":"decide","id":"question","allow":false,"reason":"changed"}`)
+	if _, _, err := service.AdmitProposal(ctx, launch, "answer", changed); err == nil {
+		t.Fatal("submission accepted a changed payload")
+	}
+}

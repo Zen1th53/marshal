@@ -8,7 +8,9 @@ import (
 	"errors"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/permission"
+	"github.com/Zen1th53/marshal/internal/proposalmcp"
 	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/store"
 )
@@ -80,4 +82,76 @@ func (s *MCPService) FinishProposalApplication(ctx context.Context, req permissi
 	}
 	err := s.store.SetMCPProposalState(ctx, s.runtime.ProjectID(), p.ID, state, reason)
 	return errors.Join(err, s.store.ResolveMarshalProposal(ctx, s.runtime.ProjectID(), p.ID, state))
+}
+
+// AdmitProposal journals an already parsed submission under the authenticated
+// launch. The caller holds the lease lock through validation and admission.
+func (s *MCPService) AdmitProposal(ctx context.Context, launch MCPLaunch, submission string, payload json.RawMessage) (store.MCPProposal, bool, error) {
+	return s.store.AdmitMCPProposal(ctx, s.runtime.ProjectID(), store.MCPProposal{
+		ID: s.Occurrence(ctx, launch, submission), Launch: launch.ID,
+		Owner: launch.Owner, Provider: launch.Provider, Submission: submission,
+		Payload: string(payload),
+	})
+}
+
+// AcceptProposalDecision preserves the exact reviewed permission and its key.
+// The caller serializes the pending question and lease against replacement.
+func (s *MCPService) AcceptProposalDecision(ctx context.Context, launch MCPLaunch, occurrence string, req permission.Request) error {
+	p, err := s.store.MCPProposal(ctx, s.runtime.ProjectID(), occurrence)
+	if err != nil {
+		return err
+	}
+	if p.Launch != launch.ID || p.Owner != launch.Owner || p.Provider != launch.Provider {
+		return model.ErrConflict
+	}
+	req.SourceLaunch, req.SourceOccurrence = launch.ID, occurrence
+	raw, err := json.Marshal(req)
+	if err != nil {
+		return err
+	}
+	return s.store.AcceptMCPDecision(ctx, s.runtime.ProjectID(), occurrence, string(raw), req.Key())
+}
+
+// RecordProposalState keeps canonical proposal transitions in the host service.
+func (s *MCPService) RecordProposalState(ctx context.Context, occurrence, state, reason string) error {
+	return s.store.SetMCPProposalState(ctx, s.runtime.ProjectID(), occurrence, state, reason)
+}
+
+// ReconcileProposalOutcome projects the application journal into the MCP receipt.
+func (s *MCPService) ReconcileProposalOutcome(ctx context.Context, occurrence string) error {
+	outcome, err := s.store.MCPProposalLegacyOutcome(ctx, s.runtime.ProjectID(), occurrence)
+	if err != nil || outcome == "" {
+		return err
+	}
+	state := "rejected"
+	if outcome == "applied" {
+		state = "applied"
+	}
+	reason := "canonical proposal outcome: " + outcome
+	if state == "rejected" {
+		if receipt, ok := s.runtime.LoadProposalRefusalReceipt(ctx, occurrence); ok {
+			reason = redaction.RedactContent(receipt.Summary(), nil)
+		}
+	}
+	return s.RecordProposalState(ctx, occurrence, state, reason)
+}
+
+// ReadProposalReceipt resolves the durable submission identity, including a
+// submission carried to this launch by the existing restart reconciliation.
+func (s *MCPService) ReadProposalReceipt(ctx context.Context, launch MCPLaunch, raw json.RawMessage) (json.RawMessage, error) {
+	var args struct {
+		SubmissionID string `json:"submission_id"`
+	}
+	if err := proposalmcp.DecodeStrict(raw, &args); err != nil {
+		return nil, err
+	}
+	if !validProposalID(args.SubmissionID) {
+		err := errors.New("invalid submission id")
+		return nil, marshal.NewRefusalError(marshal.RefusalReceipt{Code: marshal.RefusalCodeParseInvalid, Effects: marshal.EffectsNone, NextCommands: []string{"/marshal help"}, Message: err.Error()}, err)
+	}
+	p, err := s.store.MCPProposal(ctx, s.runtime.ProjectID(), s.Occurrence(ctx, launch, args.SubmissionID))
+	if err != nil {
+		return nil, err
+	}
+	return s.ProposalReceipt(ctx, p)
 }

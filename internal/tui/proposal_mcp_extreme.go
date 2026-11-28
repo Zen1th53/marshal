@@ -413,6 +413,9 @@ func (w *Workspace) serveLiveProposalMCP(ctx context.Context, l *proposalMCPLeas
 		return w.memoryReceiptMCP(ctx, l, raw)
 	}
 	if method == "receipt" {
+		if w.executionHost != nil {
+			return w.memoryBroker().ReadProposalReceipt(ctx, brokerLaunch(l), raw)
+		}
 		var args struct {
 			SubmissionID string `json:"submission_id"`
 		}
@@ -512,7 +515,14 @@ func (w *Workspace) serveLiveProposalMCP(ctx context.Context, l *proposalMCPLeas
 			}
 		}
 	}
-	p, fresh, err := w.store.AdmitMCPProposal(ctx, w.projectID, store.MCPProposal{ID: id, Launch: l.id, Owner: l.owner, Provider: l.provider, Submission: args.SubmissionID, Payload: string(args.Proposal)})
+	var p store.MCPProposal
+	var fresh bool
+	var err error
+	if w.executionHost != nil {
+		p, fresh, err = w.memoryBroker().AdmitProposal(ctx, brokerLaunch(l), args.SubmissionID, args.Proposal)
+	} else {
+		p, fresh, err = w.store.AdmitMCPProposal(ctx, w.projectID, store.MCPProposal{ID: id, Launch: l.id, Owner: l.owner, Provider: l.provider, Submission: args.SubmissionID, Payload: string(args.Proposal)})
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -531,12 +541,17 @@ func (w *Workspace) serveLiveProposalMCP(ctx context.Context, l *proposalMCPLeas
 				w.permissions.mu.Unlock()
 				staleErr := proposalStaleBindingRefusal(errors.New("decision no longer pending"))
 				w.saveProposalRefusalReceipt(ctx, id, staleErr)
-				if err := w.store.SetMCPProposalState(ctx, w.projectID, id, "rejected", staleErr.Error()); err != nil {
+				if err := w.recordMCPProposalState(ctx, id, "rejected", staleErr.Error()); err != nil {
 					return nil, err
 				}
 				return nil, staleErr
 			}
-			if err = w.store.AcceptMCPDecision(ctx, w.projectID, id, string(requestJSON), bound.Key()); err != nil {
+			if w.executionHost != nil {
+				err = w.runtime.MCPService(nil).AcceptProposalDecision(ctx, brokerLaunch(l), id, pending.request)
+			} else {
+				err = w.store.AcceptMCPDecision(ctx, w.projectID, id, string(requestJSON), bound.Key())
+			}
+			if err != nil {
 				w.permissions.mu.Unlock()
 				return nil, err
 			}
@@ -550,12 +565,16 @@ func (w *Workspace) serveLiveProposalMCP(ctx context.Context, l *proposalMCPLeas
 			parsed.who = "Marshal"
 			parsed.sourceSession = l.session
 			if parsed.action == "intake" || parsed.action == "ask" || parsed.action == "requirements" {
-				if err = w.store.SetMCPProposalState(ctx, w.projectID, id, "applying", parsed.action+" application admitted"); err != nil {
+				if err = w.recordMCPProposalState(ctx, id, "applying", parsed.action+" application admitted"); err != nil {
 					return nil, err
 				}
 			}
 			w.enqueueValidatedMarshalProposal(parsed)
-			if outcome, err := w.store.MCPProposalLegacyOutcome(ctx, w.projectID, id); err != nil {
+			if w.executionHost != nil {
+				if err := w.memoryBroker().ReconcileProposalOutcome(ctx, id); err != nil {
+					return nil, err
+				}
+			} else if outcome, err := w.store.MCPProposalLegacyOutcome(ctx, w.projectID, id); err != nil {
 				return nil, err
 			} else {
 				if outcome != "" {
@@ -785,4 +804,11 @@ func (w *Workspace) keepNativeChatForHost() bool {
 	defer w.proposalMCP.mu.Unlock()
 	l := w.proposalMCP.active
 	return l != nil && l.native && w.validateProposalLease(l) == nil
+}
+
+func (w *Workspace) recordMCPProposalState(ctx context.Context, occurrence, state, reason string) error {
+	if w.executionHost != nil {
+		return w.memoryBroker().RecordProposalState(ctx, occurrence, state, reason)
+	}
+	return w.store.SetMCPProposalState(ctx, w.projectID, occurrence, state, reason)
 }
