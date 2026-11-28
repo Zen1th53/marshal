@@ -1748,7 +1748,14 @@ func (w *Workspace) loadRefusalSuppressionLocked(ctx context.Context, m *marshal
 	if w.store == nil || w.projectID == "" {
 		return refusalSuppressionRecord{}, false, nil
 	}
-	raw, ok, err := w.store.MarshalProposalMarker(ctx, w.projectID, markerID)
+	var raw string
+	var ok bool
+	var err error
+	if w.executionHost != nil {
+		raw, ok, err = w.runtime.LoadProposalSuppression(ctx, markerID)
+	} else {
+		raw, ok, err = w.store.MarshalProposalMarker(ctx, w.projectID, markerID)
+	}
 	if err != nil {
 		return refusalSuppressionRecord{}, false, err
 	}
@@ -1803,6 +1810,9 @@ func (w *Workspace) saveRefusalSuppressionLocked(ctx context.Context, m *marshal
 	}
 	if rec.EscalationID != "" {
 		auditData["escalation_id"] = rec.EscalationID
+	}
+	if w.executionHost != nil {
+		return w.runtime.SaveProposalSuppression(ctx, markerID, rec.Key.RunID, rec.Key.Target, encoded, outcome, auditData)
 	}
 	indexErr := w.updateRefusalSuppressionIndexLocked(ctx, markerID, rec.Key.RunID, rec.Key.Target)
 	journalErr := w.store.RecordMarshalRefusalJournal(ctx, w.projectID, markerID, string(encoded), outcome, auditData)
@@ -1915,7 +1925,11 @@ func (w *Workspace) resetAutomaticRefusalSuppression(runID, target string) error
 
 	var resetErr error
 	if w.store != nil && w.projectID != "" {
-		resetErr = w.deleteRefusalSuppressionMarkersLocked(context.Background(), matches, deleteOrder, deleteSet)
+		if w.executionHost != nil {
+			resetErr = w.runtime.ResetProposalSuppression(context.Background(), runID, target, deleteOrder)
+		} else {
+			resetErr = w.deleteRefusalSuppressionMarkersLocked(context.Background(), matches, deleteOrder, deleteSet)
+		}
 	}
 	m.refusalMu.Unlock()
 	if resetErr != nil {
@@ -1987,6 +2001,13 @@ func (w *Workspace) saveProposalRefusalReceipt(ctx context.Context, occurrenceID
 	}
 	sanitized := receipt.Sanitized()
 	sanitized.Message = RedactContent(sanitized.Message, nil)
+	if w.executionHost != nil {
+		if saveErr := w.runtime.SaveProposalRefusalReceipt(ctx, occurrenceID, sanitized); saveErr != nil {
+			w.RecordActivity("Marshal refusal receipt persistence failed: " + saveErr.Error())
+		}
+		return
+	}
+
 	raw, encErr := json.Marshal(sanitized)
 	if encErr != nil {
 		return
@@ -2049,6 +2070,10 @@ func (w *Workspace) loadProposalRefusalReceipt(ctx context.Context, occurrenceID
 	if occurrenceID == "" || w.store == nil || w.projectID == "" {
 		return marshal.RefusalReceipt{}, false
 	}
+	if w.executionHost != nil {
+		return w.runtime.LoadProposalRefusalReceipt(ctx, occurrenceID)
+	}
+
 	raw, ok, err := w.store.MarshalProposalMarker(ctx, w.projectID, markerRefusalReceiptPrefix+occurrenceID)
 	if err != nil || !ok || raw == "" {
 		return marshal.RefusalReceipt{}, false

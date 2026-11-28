@@ -6,6 +6,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/permission"
 )
 
 // AttachExecutionHost selects host composition before workspace work starts.
@@ -28,7 +29,11 @@ func (w *Workspace) AttachExecutionHost(host *app.ExecutionHost) {
 		}
 		return view.writeNotice(id, text)
 	})
+	if err := host.StartRecovery(w.sessionID); err != nil {
+		panic(err)
+	}
 	w.executionHost = host
+	w.runtime.SetPermissionSink(func(req permission.Request) { _ = host.QueuePermission(req) })
 	w.executionClient = host
 	w.startBackground(w.workers.context(), func(ctx context.Context) {
 		cursor := control.Cursor{}
@@ -40,6 +45,9 @@ func (w *Workspace) AttachExecutionHost(host *app.ExecutionHost) {
 			}
 			for event := range sub.Events() {
 				cursor = event.Cursor
+				for _, req := range host.PendingPermissions() {
+					_ = w.queuePermissionChecked(req)
+				}
 				m := w.marshalSession()
 				m.mu.Lock()
 				id, provider := m.runID, m.provider

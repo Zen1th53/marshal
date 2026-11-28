@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/proposalmcp"
@@ -62,19 +63,12 @@ type proposalMCPSubmission struct {
 	SubmissionID string          `json:"submission_id"`
 	Proposal     json.RawMessage `json:"proposal"`
 }
-type proposalMCPReceipt struct {
-	OccurrenceID string                   `json:"occurrence_id"`
-	State        string                   `json:"state"`
-	Reason       string                   `json:"reason,omitempty"`
-	Code         string                   `json:"code,omitempty"`
-	Blocker      *marshal.OperationHolder `json:"blocker,omitempty"`
-	Effects      marshal.RefusalEffects   `json:"effects,omitempty"`
-	NextCommands []string                 `json:"nextCommands,omitempty"`
-	EscalationID string                   `json:"escalationId,omitempty"`
-	Attempt      int                      `json:"attempt,omitempty"`
-}
+type proposalMCPReceipt = app.MCPProposalReceipt
 
 func (w *Workspace) marshalProposalMCPReceipt(ctx context.Context, p store.MCPProposal) (json.RawMessage, error) {
+	if w.executionHost != nil {
+		return w.memoryBroker().ProposalReceipt(ctx, p)
+	}
 	rec := proposalMCPReceipt{
 		OccurrenceID: p.ID,
 		State:        p.State,
@@ -166,9 +160,18 @@ func (w *Workspace) prepareProposalMCP(provider, root string, args, env []string
 	if err != nil {
 		return nil, nil, dir, err
 	}
-	cfg, closeServer, err := proposalmcp.ListenWith(func(ctx context.Context, method string, raw json.RawMessage) (json.RawMessage, error) {
+	ready := make(chan struct{})
+	defer close(ready)
+	handler := func(ctx context.Context, method string, raw json.RawMessage) (json.RawMessage, error) {
 		return w.handleProposalMCP(ctx, lease, method, raw)
-	}, proposalMCPListenOptions(provider, expected))
+	}
+	listen := proposalmcp.ListenWith
+	if w.executionHost != nil {
+		listen = func(handler proposalmcp.Handler, options proposalmcp.Options) (proposalmcp.Config, func(), error) {
+			return w.executionHost.Brokers().Listen(handler, options, func() { <-ready; w.shutdownProposalMCP() })
+		}
+	}
+	cfg, closeServer, err := listen(handler, proposalMCPListenOptions(provider, expected))
 	if err != nil {
 		return nil, nil, dir, err
 	}
@@ -273,6 +276,9 @@ func (w *Workspace) revokeProposalLease(l *proposalMCPLease) {
 	for _, job := range l.designReviews {
 		job.cancel()
 	}
+	if w.executionHost != nil {
+		w.executionHost.Brokers().ReleaseBrokerTransport(l.id)
+	}
 	l.revoked = true
 	l.active = false
 	if w.proposalMCP.active == l {
@@ -297,6 +303,13 @@ func (w *Workspace) revokeProposalMCP(a *activeTmuxAgent) {
 	}
 }
 func (w *Workspace) closeProposalMCP() {
+	if w.executionHost != nil {
+		return
+	}
+	w.shutdownProposalMCP()
+}
+
+func (w *Workspace) shutdownProposalMCP() {
 	w.proposalMCP.mu.Lock()
 	w.proposalMCP.closed = true
 	if pred := w.proposalMCP.predecessor; pred != nil && w.store != nil {
@@ -321,6 +334,9 @@ func (w *Workspace) validateProposalLease(l *proposalMCPLease) error {
 	if l.native {
 		// The native chat holds no tmux agent; its transport is the launch.
 		session, ok := w.nativeChatBound(l.dir, l.provider)
+		if w.executionHost != nil {
+			session, ok = w.executionHost.Brokers().BrokerTransportSession(l.id, l.owner, l.provider)
+		}
 		if ok && l.session != "" && session != "" && session != l.session {
 			ok = false
 		}
@@ -397,6 +413,9 @@ func (w *Workspace) serveLiveProposalMCP(ctx context.Context, l *proposalMCPLeas
 		return w.memoryReceiptMCP(ctx, l, raw)
 	}
 	if method == "receipt" {
+		if w.executionHost != nil {
+			return w.memoryBroker().ReadProposalReceipt(ctx, brokerLaunch(l), raw)
+		}
 		var args struct {
 			SubmissionID string `json:"submission_id"`
 		}
@@ -414,6 +433,11 @@ func (w *Workspace) serveLiveProposalMCP(ctx context.Context, l *proposalMCPLeas
 	}
 	if method != "submit" {
 		return nil, proposalParseRefusal(errors.New("unknown proposal method"))
+	}
+	if w.executionHost != nil {
+		return w.memoryBroker().SubmitProposal(ctx, brokerLaunch(l), raw, func(input app.MCPProposalInput) (func(string) error, error) {
+			return w.prepareHostMCPProposal(ctx, l, input)
+		})
 	}
 	var args proposalMCPSubmission
 	if err := proposalmcp.DecodeStrict(raw, &args); err != nil {
@@ -595,7 +619,7 @@ func (w *Workspace) settledProposalMCP(req permission.Request) bool {
 // errProposalSettled refuses a second decision on a live MCP proposal whose
 // application already started or ended: a duplicate delivery of the same
 // proposal. The first decision owns the outcome and its Activity line.
-var errProposalSettled = errors.New("proposal receipt is not pending")
+var errProposalSettled = app.ErrMCPProposalSettled
 
 func (w *Workspace) beginProposalMCPApply(req permission.Request) (func(bool, error) error, error) {
 	if req.SourceLaunch == "" {
@@ -606,6 +630,22 @@ func (w *Workspace) beginProposalMCPApply(req permission.Request) (func(bool, er
 	if err := w.validateProposalLease(l); err != nil || l.id != req.SourceLaunch {
 		w.proposalMCP.mu.Unlock()
 		return nil, proposalAuthRefusal(errors.New("proposal permission belongs to inactive launch"), "/marshal chat")
+	}
+	if w.executionHost != nil {
+		service := w.memoryBroker()
+		p, err := service.BeginProposalApplication(context.Background(), brokerLaunch(l), req)
+		if err != nil {
+			w.proposalMCP.mu.Unlock()
+			return nil, err
+		}
+		return func(allow bool, applyErr error) error {
+			defer w.proposalMCP.mu.Unlock()
+			reason := "canonical application completed"
+			if allow && applyErr == nil && req.Kind == "marshal-command" && req.Object == "/marshal deliver" {
+				reason = w.deliverOutcomeText(req.RunID)
+			}
+			return service.FinishProposalApplication(context.Background(), req, p, allow, applyErr, reason)
+		}, nil
 	}
 	p, err := w.store.MCPProposal(context.Background(), w.projectID, req.SourceOccurrence)
 	if err == nil && p.Launch == l.id && p.State != "admitted" && p.State != "answer_accepted" {
@@ -702,6 +742,15 @@ func (w *Workspace) activateNativeProposalMCP(dir *briefingDir) {
 	if _, ok := w.nativeChatBound(dir, l.provider); !ok {
 		return
 	}
+	if w.executionHost != nil {
+		w.chat.mu.Lock()
+		tr := w.chat.tr
+		w.chat.mu.Unlock()
+		if err := w.executionHost.Brokers().BindBrokerTransport(l.id, l.owner, l.provider, tr); err != nil {
+			return
+		}
+	}
+
 	superseded, rebound = w.takeRebindSourceLocked(l)
 	l.native = true
 	l.active = true
@@ -733,4 +782,65 @@ func (w *Workspace) revokeNativeProposalMCP(dir *briefingDir) {
 // server attached through the workspace file it created.
 func antigravityWorkspaceMCPReady(dir *briefingDir) bool {
 	return dir != nil && dir.workspaceMCPAttached
+}
+
+// keepNativeChatForHost detaches observers only for a launch the host owns.
+func (w *Workspace) keepNativeChatForHost() bool {
+	if w.executionHost == nil {
+		return false
+	}
+	w.proposalMCP.mu.Lock()
+	defer w.proposalMCP.mu.Unlock()
+	l := w.proposalMCP.active
+	return l != nil && l.native && w.validateProposalLease(l) == nil
+}
+
+// prepareHostMCPProposal adapts existing typed actions and pending questions to
+// the host broker. Lease validation and the launch lock remain at the caller.
+func (w *Workspace) prepareHostMCPProposal(ctx context.Context, l *proposalMCPLease, input app.MCPProposalInput) (func(string) error, error) {
+	if decision := input.Decision; decision != nil {
+		w.permissions.mu.Lock()
+		pending := w.permissions.build.pending[decision.ID]
+		valid := pending != nil && pending.launchID == l.id && pending.answer == nil && time.Now().Before(pending.deadline)
+		w.permissions.mu.Unlock()
+		if !valid {
+			return nil, proposalStaleBindingRefusal(errors.New("that question is no longer open: it was already answered, it expired, or it belongs to an earlier chat; read the inbox for the current question"))
+		}
+		service := w.runtime.MCPService(nil)
+		return func(id string) error {
+			w.permissions.mu.Lock()
+			current := w.permissions.build.pending[decision.ID]
+			if current != pending || current.answer != nil || !time.Now().Before(current.deadline) {
+				w.permissions.mu.Unlock()
+				staleErr := proposalStaleBindingRefusal(errors.New("decision no longer pending"))
+				w.saveProposalRefusalReceipt(ctx, id, staleErr)
+				if err := service.RecordProposalState(ctx, id, "rejected", staleErr.Error()); err != nil {
+					return err
+				}
+				return staleErr
+			}
+			if err := service.AcceptProposalDecision(ctx, brokerLaunch(l), id, pending.request); err != nil {
+				w.permissions.mu.Unlock()
+				return err
+			}
+			pending.answer, pending.reason, pending.occurrence = &decision.Allow, decision.Reason, id
+			w.permissions.mu.Unlock()
+			w.chatRequestAnswered(decision.ID, decision.Allow, time.Now())
+			return nil
+		}, nil
+	}
+	parsed, err := parseMarshalProposal(marshalProposalPrefix + string(input.Payload))
+	if err != nil {
+		return nil, err
+	}
+	if parsed.action == "memory" {
+		if err := w.memoryBroker().ValidateProposalMemory(ctx, parsed.id); err != nil {
+			return nil, err
+		}
+	}
+	return func(id string) error {
+		parsed.occurrence, parsed.who, parsed.sourceSession = id, "Marshal", l.session
+		w.enqueueValidatedMarshalProposal(parsed)
+		return nil
+	}, nil
 }

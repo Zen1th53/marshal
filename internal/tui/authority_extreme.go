@@ -274,7 +274,7 @@ func (w *Workspace) routeBuildPermission(ctx context.Context, req permission.Req
 		audit["deadline_utc"] = deadline.UTC().Format(time.RFC3339Nano)
 		audit["review_seconds"] = deadline.Sub(registered).Seconds()
 	}
-	if err := w.store.AppendEvent(ctx, nil, model.Event{ID: id + "-request", Type: "PERMISSION_REQUESTED", ProjectID: w.projectID, Timestamp: registered, Data: audit}); err != nil {
+	if err := w.recordPermissionRequest(ctx, model.Event{ID: id + "-request", Type: "PERMISSION_REQUESTED", ProjectID: w.projectID, Timestamp: registered, Data: audit}); err != nil {
 		w.finishBuildDecision(ctx, req, id, false, "request audit failed", provider)
 		return true
 	}
@@ -407,22 +407,10 @@ const (
 // from the journaled broker candidate and launch receipt, never from labels:
 // a Marshal proposal naming another author's candidate is not covered.
 func (w *Workspace) marshalAuthoredMemory(ctx context.Context, req permission.Request) (string, bool) {
-	if req.Kind != "memory" || req.Who != "Marshal" || req.SourceLaunch == "" || req.SourceOccurrence != req.ProposalID || !strings.HasPrefix(req.ProposalID, "mcp:") || w.store == nil {
+	if w.runtime == nil {
 		return "", false
 	}
-	c, err := w.store.MCPMemory(ctx, w.projectID, req.ProposalID)
-	if err != nil || c.Occurrence != req.ProposalID || c.Record.ID != req.Object || c.Record.ProjectID != w.projectID || c.Record.Source.Kind != "live_mcp" {
-		return "", false
-	}
-	if launch, _ := c.Record.ExtMeta["launch_id"].(string); launch != req.SourceLaunch {
-		return "", false
-	}
-	p, err := w.store.MCPProposal(ctx, w.projectID, req.ProposalID)
-	if err != nil || p.Launch != req.SourceLaunch || p.Owner != c.Record.Source.Reference {
-		return "", false
-	}
-	provider, _ := c.Record.ExtMeta["provider"].(string)
-	return provider, true
+	return w.runtime.MCPMemoryAuthor(ctx, req)
 }
 
 func (w *Workspace) finishBuildDecision(ctx context.Context, req permission.Request, id string, allow bool, reason, provider string) {
@@ -551,7 +539,13 @@ func marshalDecisionActivity(object string, allow bool, err error) string {
 func (w *Workspace) collectRecentMarshalDecisions(ctx context.Context) []marshalDecisionRecord {
 	var records []marshalDecisionRecord
 	if w.store != nil {
-		events, err := w.store.ListEvents(ctx)
+		var events []model.Event
+		var err error
+		if w.executionHost != nil {
+			events, err = w.runtime.PermissionDecisionEvents(ctx)
+		} else {
+			events, err = w.store.ListEvents(ctx)
+		}
 		if err == nil {
 			for _, e := range events {
 				if e.Type != "PERMISSION_DECIDED" {
@@ -668,19 +662,7 @@ func (w *Workspace) expiredRunProposal(ctx context.Context, req permission.Reque
 	if req.Kind != "marshal-command" || req.RunID == "" || req.ProposalID == "" || req.Object == "/marshal deliver" || w.runtime == nil || w.store == nil {
 		return false
 	}
-	planVersion, revision, ok := parseRunProposalBinding(req.TaskID)
-	if !ok {
-		return false
-	}
-	service := w.runtime.Marshal()
-	if service == nil {
-		return false
-	}
-	record, err := service.Store.GetMarshalRun(ctx, service.ProjectID, req.RunID)
-	if err != nil || (record.Value.PlanVersion == planVersion && record.Revision == revision) {
-		return false
-	}
-	if err := w.store.ResolveMarshalProposalRequest(context.WithoutCancel(ctx), w.projectID, req.Key(), req.ProposalID, "expired"); err != nil {
+	if !w.runtime.ExpireRunProposal(ctx, req) {
 		return false
 	}
 	w.permissions.mu.Lock()
@@ -750,3 +732,10 @@ func (w *Workspace) marshalChatWorking(ctx context.Context) bool {
 
 // marshalChatWorkingOverride replaces the pane check in tests.
 var marshalChatWorkingOverride func() bool
+
+func (w *Workspace) recordPermissionRequest(ctx context.Context, event model.Event) error {
+	if w.executionHost != nil {
+		return w.runtime.RecordPermissionRequest(ctx, event)
+	}
+	return w.store.AppendEvent(ctx, nil, event)
+}
