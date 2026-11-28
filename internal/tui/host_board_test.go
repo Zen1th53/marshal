@@ -124,3 +124,40 @@ func TestHostBoardWorksWithoutTerminalAndSurvivesClientDetach(t *testing.T) {
 		t.Fatal("closed host minted a link")
 	}
 }
+
+func TestHostBoardObservationFollowsNextStoredRun(t *testing.T) {
+	repo := testgit.New(t)
+	if _, err := app.Bootstrap(t.Context(), repo.Path()); err != nil {
+		t.Fatal(err)
+	}
+	runtime, err := app.OpenWithOptions(t.Context(), repo.Path(), app.Options{RequireLifecycleOwner: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runtime.Close()
+	w := NewWorkspace(runtime.Store(), runtime.ProjectID(), "board-observer")
+	w.workDir = repo.Path()
+	w.AttachRuntime(runtime, runtime.AdmittedProjectIdentity())
+	defer w.Close()
+	for _, next := range []struct {
+		id    string
+		state marshal.RunState
+	}{{"delivered-run", marshal.Closed}, {"next-run", marshal.AwaitingUser}} {
+		if _, err := runtime.Store().SetMarshalRun(t.Context(), runtime.Marshal().ProjectID, next.id,
+			marshal.Run{PlanID: next.id, PlanVersion: 1, Settings: marshal.DefaultSettings(), State: next.state}, 0); err != nil {
+			t.Fatal(err)
+		}
+		w.refreshHostBoardRun(t.Context())
+		panel := w.marshalPanel()
+		if panel == nil || panel.RunID != next.id || panel.State != next.state {
+			t.Fatalf("Board did not follow current stored run: %+v", panel)
+		}
+		m := w.marshalSession()
+		m.mu.Lock()
+		id, service := m.runID, m.service
+		m.mu.Unlock()
+		if id != next.id || service != nil {
+			t.Fatal("observation retained an old run or bound an execution service")
+		}
+	}
+}

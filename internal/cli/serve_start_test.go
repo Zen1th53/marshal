@@ -127,8 +127,41 @@ func TestServeAutoStartAndClientDetach(t *testing.T) {
 		if _, err := client.OperatorBoardLink(t.Context()); err == nil || !strings.Contains(err.Error(), workerlaunch.ExclusionUnavailable) {
 			t.Fatalf("unproven exclusion admitted Board link: %v", err)
 		}
+		// Exercise every mutation needed by detached acceptance against the real
+		// serve process. A valid wire command must still fail at confinement,
+		// before any host admission or provider launch can occur.
+		for _, operation := range []string{"marshal/plan", "marshal/execute", "marshal/amend", "marshal/approve", "marshal/authorize-delivery", "marshal/close", "approval/decide", "chat/send", "chat/decide"} {
+			_, err := client.OperatorSubmit(t.Context(), api.OperatorCommand{
+				RequestID: "unproven-" + operation, IdempotencyKey: "unproven-" + operation,
+				ProjectID: runtime.ProjectIdentity(), TargetID: "interrupted-run", ExpectedRevision: beforeKill.Revision,
+				Operation: operation,
+			})
+			if err == nil || !strings.Contains(err.Error(), workerlaunch.ExclusionUnavailable) {
+				t.Fatalf("unproven exclusion admitted %s: %v", operation, err)
+			}
+		}
 	}
 	assertBoard()
+	// Reattach a terminal after the detached Board/mutation attempts. It must
+	// observe the same host and leave the persisted run awaiting host recovery.
+	reattached, err := openWorkspaceRuntime(t.Context(), root, []string{"--serve-host"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	terminal.stdin = strings.NewReader("/quit\n")
+	if err := terminal.runWorkspace(t.Context(), reattached, []string{"--execution-host"}); err != nil {
+		reattached.Close()
+		t.Fatal(err)
+	}
+	unchanged, err := reattached.Store().GetMarshalRun(t.Context(), projectID, "interrupted-run")
+	reattached.Close()
+	if err != nil || unchanged.Revision != beforeKill.Revision || unchanged.Value.Operation == nil {
+		t.Fatalf("refused mutations or reattachment changed the run: %+v %v", unchanged, err)
+	}
+	after, err = os.ReadFile(layout.PID)
+	if err != nil || string(before) != string(after) {
+		t.Fatalf("reattachment replaced serve: %s %s %v", before, after, err)
+	}
 	client.HTTP().CloseIdleConnections()
 	// Kill the entire composition without running any shutdown defer. A later
 	// client must recover stale sockets and metadata through normal startup.

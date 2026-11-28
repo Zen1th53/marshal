@@ -74,6 +74,9 @@ func (w *Workspace) refreshHostBoardRun(ctx context.Context) {
 	m.mu.Unlock()
 	if service == nil {
 		service = w.runtime.Marshal()
+		// An observation-only Board follows the current stored run. Remembering
+		// its first run would hide subsequent runs for the lifetime of serve.
+		id = ""
 	}
 	if service == nil {
 		return
@@ -90,7 +93,7 @@ func (w *Workspace) refreshHostBoardRun(ctx context.Context) {
 		return
 	}
 	m.mu.Lock()
-	if m.runID == "" {
+	if m.service == nil {
 		// Observation must not install the bare read service as an execution
 		// service. An explicit resume resolves and wires the persisted provider.
 		m.runID = id
