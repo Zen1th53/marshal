@@ -186,3 +186,32 @@ func TestHostUsePlanDoesNotBindLocallyOnRefusal(t *testing.T) {
 		t.Fatal("refused host start persisted a local run")
 	}
 }
+
+func TestHostCloseRefusalDoesNotDeliverLocally(t *testing.T) {
+	w, _ := receiptTestWorkspace(t, "host-close-refusal")
+	service, _ := seedMarshalRunForReceiptTest(t, w, "close-run", marshal.Run{State: marshal.Verifying})
+	before, err := service.Store.GetMarshalRun(t.Context(), service.ProjectID, "close-run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused := errors.New("host unavailable")
+	client := &mutationClient{err: refused}
+	w.executionClient = client
+	if _, err := w.marshalClose(t.Context()); !errors.Is(err, refused) {
+		t.Fatal(err)
+	}
+	if _, ok := client.command.Operation.(control.MarshalClose); !ok || client.command.ExpectedRevision != before.Revision || client.command.TargetID != "close-run" {
+		t.Fatalf("lost close binding: %+v", client.command)
+	}
+	after, err := service.Store.GetMarshalRun(t.Context(), service.ProjectID, "close-run")
+	if err != nil || after.Revision != before.Revision {
+		t.Fatalf("refused close mutated run: %+v %v", after, err)
+	}
+}
+
+func TestHostAmendmentRefusesBeforeLocalComposition(t *testing.T) {
+	w := &Workspace{executionClient: &mutationClient{}}
+	if _, err := w.marshalAmend(t.Context(), "change scope"); err == nil {
+		t.Fatal("unsupported host amendment was admitted")
+	}
+}

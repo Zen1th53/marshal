@@ -747,6 +747,9 @@ func (w *Workspace) applyMarshalProposal(ctx context.Context, req permission.Req
 			return w.finishProposalRefusal(ctx, automatic, runID, target, p.action, binding, req.ProposalID, err)
 		}
 		if p.action == "deliver" {
+			if w.executionClient != nil {
+				return w.finishProposalRefusal(ctx, automatic, runID, target, p.action, binding, req.ProposalID, proposalAuthRefusal(errors.New("host automatic delivery authorization is unavailable; nothing changed")))
+			}
 			_, holderID, cancel, err := m.reserveWithHolder(ctx, marshal.OperationHolder{
 				RunID: runID,
 				Kind:  "deliver",

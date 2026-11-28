@@ -95,6 +95,12 @@ type MarshalUsePlan struct{}
 func (MarshalUsePlan) operation()   {}
 func (MarshalUsePlan) Name() string { return "marshal/use-plan" }
 
+// MarshalClose authorizes delivery of the run at ExpectedRevision.
+type MarshalClose struct{}
+
+func (MarshalClose) operation()   {}
+func (MarshalClose) Name() string { return "marshal/close" }
+
 type MarshalExecute struct{}
 
 func (MarshalExecute) operation()   {}

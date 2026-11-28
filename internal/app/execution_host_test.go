@@ -401,3 +401,54 @@ func TestExecutionHostUsePlanReportsBindingFailure(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+func TestExecutionHostCloseRequiresOwnerAndRevisionAndSurvivesDetach(t *testing.T) {
+	h, s := executionHostFixture(t)
+	run, err := s.Execute(t.Context(), "run", marshalBrief, nil)
+	if err != nil || run.State != marshal.Verifying {
+		t.Fatalf("execute: %s %v", run.State, err)
+	}
+	record, err := s.Store.GetMarshalRun(t.Context(), s.ProjectID, "run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stateDir := t.TempDir()
+	if err := os.Chmod(stateDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	principal, err := auth.LocalOwner(stateDir, h.runtime.ProjectIdentity())
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := &LocalControl{runtime: h.runtime, principal: principal}
+	command := control.Command{RequestID: "close-host", IdempotencyKey: "close-host", ProjectID: h.runtime.ProjectIdentity(), TargetID: "run", ExpectedRevision: record.Revision, Operation: control.MarshalClose{}}
+	if _, err := h.Submit(t.Context(), command); !errors.Is(err, authz.ErrDenied) {
+		t.Fatalf("anonymous close: %v", err)
+	}
+	stale := command
+	stale.ExpectedRevision++
+	if _, err := h.Submit(local.Context(t.Context()), stale); !errors.Is(err, model.ErrConflict) {
+		t.Fatalf("stale close: %v", err)
+	}
+	unbound := command
+	unbound.ExpectedRevision = 0
+	if _, err := h.Submit(local.Context(t.Context()), unbound); !errors.Is(err, model.ErrInvalid) {
+		t.Fatalf("unbound close: %v", err)
+	}
+	ctx, cancel := context.WithCancel(local.Context(t.Context()))
+	defer cancel()
+	if _, err := h.Submit(ctx, command); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	state := awaitHostExecution(t, h, false)
+	if state.Error != "" || state.Run.State != marshal.Closed {
+		t.Fatalf("close after detach: %+v", state)
+	}
+	if receipt, err := h.Receipt(t.Context(), command.RequestID); err != nil || receipt.State != control.Completed {
+		t.Fatalf("close receipt: %+v %v", receipt, err)
+	}
+	if _, err := h.Submit(local.Context(t.Context()), command); err != nil {
+		t.Fatalf("duplicate close: %v", err)
+	}
+}

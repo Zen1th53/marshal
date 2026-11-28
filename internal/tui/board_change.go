@@ -850,6 +850,9 @@ func (w *Workspace) marshalBusy() bool {
 // uses, once the run operation is free. It reports whether the amendment was
 // major.
 func (w *Workspace) defaultChangeAmend(ctx context.Context, reason string) (bool, error) {
+	if w.executionClient != nil {
+		return false, errors.New("host plan amendment is unavailable; nothing changed")
+	}
 	m, service, runID, provider, err := w.marshalActive(ctx)
 	if err != nil {
 		return false, err

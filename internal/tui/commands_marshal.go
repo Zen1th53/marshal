@@ -2134,6 +2134,27 @@ func (w *Workspace) marshalClose(ctx context.Context) (string, error) {
 	if pending {
 		return "", errors.New("decide the proposed amendment before closing")
 	}
+	if w.executionClient != nil {
+		if w.executionHost != nil {
+			if err := w.executionHost.BindMarshal(runID, service); err != nil {
+				return "", err
+			}
+		}
+		a, ok := w.controlSource().Authority.(*runtimeControlAuthority)
+		if !ok || a == nil || a.localControl == nil {
+			return "", errors.New("close authority is unavailable")
+		}
+		record, err := service.Store.GetMarshalRun(ctx, service.ProjectID, runID)
+		if err != nil {
+			return "", err
+		}
+		id := uuid.NewString()
+		_, err = w.executionClient.Submit(a.localControl.Context(ctx), control.Command{RequestID: id, IdempotencyKey: id, ProjectID: w.runtime.ProjectIdentity(), SessionID: w.sessionID, TargetID: runID, ExpectedRevision: record.Revision, Operation: control.MarshalClose{}})
+		if err != nil {
+			return "", err
+		}
+		return "Close submitted; the panel will show the result.", nil
+	}
 	if !isAutomaticProposalContext(ctx) {
 		w.resetAutomaticRefusalSuppression(runID, "")
 	}
@@ -2285,6 +2306,9 @@ func (w *Workspace) marshalAmend(ctx context.Context, reason string) (string, er
 	if strings.TrimSpace(reason) == "" {
 		return "", errors.New("usage: /marshal amend <reason>")
 	}
+	if w.executionClient != nil {
+		return "", errors.New("host plan amendment is unavailable; nothing changed")
+	}
 	m, service, runID, provider, err := w.marshalActive(ctx)
 	if err != nil {
 		return "", err
@@ -2318,6 +2342,9 @@ func (w *Workspace) marshalAmend(ctx context.Context, reason string) (string, er
 // not to resume the run until a major amendment is approved. The caller owns
 // the reservation.
 func (w *Workspace) runAmend(runCtx context.Context, m *marshalSession, service *app.MarshalService, runID, provider, reason string) (bool, error) {
+	if w.executionClient != nil {
+		return false, errors.New("host plan amendment is unavailable; nothing changed")
+	}
 	draft, major, err := service.ProposeAmend(runCtx, runID, reason)
 	if err != nil {
 		w.marshalPublish(m, runID, w.marshalPanelWithNote(runID, provider, "amendment failed: "+err.Error()))

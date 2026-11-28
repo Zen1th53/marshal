@@ -44,6 +44,8 @@ func (w OperatorCommand) Command() (control.Command, error) {
 		op = w.Plan
 	case "marshal/use-plan":
 		op = control.MarshalUsePlan{}
+	case "marshal/close":
+		op = control.MarshalClose{}
 	case "marshal/execute":
 		op = control.MarshalExecute{}
 	case "marshal/resume":
