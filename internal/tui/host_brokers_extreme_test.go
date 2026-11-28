@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/proposalmcp"
 )
 
@@ -188,5 +190,44 @@ func TestHostMCPApplicationSerializesRevocation(t *testing.T) {
 	receipt, ok := w.runtime.LoadProposalRefusalReceipt(t.Context(), req.SourceOccurrence)
 	if !ok || receipt.Code != marshal.RefusalCodeStaleBinding {
 		t.Fatalf("lost refusal journal: %+v %v", receipt, ok)
+	}
+}
+
+func TestHostMCPDecisionBindingSurvivesDetach(t *testing.T) {
+	w, _ := realControlWorkspace(t, "SESSION-host-decision", false)
+	host, err := app.NewExecutionHost(w.runtime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Shutdown(context.Background())
+	w.AttachExecutionHost(host)
+	cfg := bindWorkspaceMCP(t, w)
+	lease := w.proposalMCP.active
+	req := permission.Request{Kind: "read", Object: t.TempDir(), Scope: "session", Reason: "inspect", ApprovalBinding: "reviewed-binding"}
+	w.permissions.build.pending = map[string]*buildPendingDecision{"question": {request: req, provider: lease.provider, launchID: lease.id, deadline: time.Now().Add(time.Minute)}}
+	raw := `{"submission_id":"answer","proposal":{"action":"decide","id":"question","allow":false,"reason":"scope denied"}}`
+	receipt := submitMCP(t, cfg, raw)
+	if receipt.State != "answer_accepted" {
+		t.Fatalf("answer lost its receipt: %+v", receipt)
+	}
+	pending, err := w.store.PendingMarshalProposals(t.Context(), w.projectID)
+	if err != nil || len(pending) != 1 {
+		t.Fatalf("pending journal: %+v %v", pending, err)
+	}
+	var bound permission.Request
+	if err := json.Unmarshal([]byte(pending[0].RequestJSON), &bound); err != nil {
+		t.Fatal(err)
+	}
+	req.SourceLaunch, req.SourceOccurrence = lease.id, receipt.OccurrenceID
+	if bound != req {
+		t.Fatalf("reviewed binding changed: %+v", bound)
+	}
+	w.Close()
+	replay := submitMCP(t, cfg, raw)
+	if replay.OccurrenceID != receipt.OccurrenceID || replay.State != receipt.State {
+		t.Fatalf("detached answer replay changed: %+v", replay)
+	}
+	if lease.revoked {
+		t.Fatal("detach revoked the decision lease")
 	}
 }

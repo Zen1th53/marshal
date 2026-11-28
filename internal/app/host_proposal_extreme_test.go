@@ -138,3 +138,49 @@ func TestMCPDecisionJournalKeepsReviewedBindingAcrossServiceReplacement(t *testi
 		t.Fatal("submission accepted a changed payload")
 	}
 }
+
+func TestMCPProposalSubmitReplaysWithoutTerminal(t *testing.T) {
+	r := architectureServerRuntime(t)
+	ctx := t.Context()
+	if err := r.store.InitMCPProposals(ctx); err != nil {
+		t.Fatal(err)
+	}
+	launch := MCPLaunch{ID: "launch", Owner: "owner", Provider: "provider"}
+	service := r.MCPService(nil)
+	raw := json.RawMessage(`{"submission_id":"setting","proposal":{"action":"setting","key":"acceptance-mode","value":"marshal"}}`)
+	applications := 0
+	prepare := func(input MCPProposalInput) (func(string) error, error) {
+		if input.Action != "setting" || input.Decision != nil {
+			t.Fatalf("unexpected input: %+v", input)
+		}
+		return func(id string) error {
+			applications++
+			return service.RecordProposalState(ctx, id, "applying", "canonical application admitted")
+		}, nil
+	}
+	out, err := service.SubmitProposal(ctx, launch, raw, prepare)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var receipt MCPProposalReceipt
+	if err := json.Unmarshal(out, &receipt); err != nil || receipt.State != "applying" {
+		t.Fatalf("receipt: %+v %v", receipt, err)
+	}
+	replayed, err := r.MCPService(nil).SubmitProposal(ctx, launch, raw, func(MCPProposalInput) (func(string) error, error) {
+		t.Fatal("settled replay reached the application adapter")
+		return nil, nil
+	})
+	if err != nil || string(out) != string(replayed) || applications != 1 {
+		t.Fatalf("replay changed receipt or application: %s %v count=%d", replayed, err, applications)
+	}
+	changed := json.RawMessage(`{"submission_id":"setting","proposal":{"action":"setting","key":"acceptance-mode","value":"user"}}`)
+	_, err = service.SubmitProposal(ctx, launch, changed, prepare)
+	if refusal, ok := marshal.RefusalOf(err); !ok || refusal.Code != marshal.RefusalCodeStaleBinding {
+		t.Fatalf("changed submission: %v", err)
+	}
+	invalid := json.RawMessage(`{"submission_id":"bad","proposal":{"action":"decide","id":"question","allow":null,"reason":"reviewed"}}`)
+	_, err = service.SubmitProposal(ctx, launch, invalid, prepare)
+	if refusal, ok := marshal.RefusalOf(err); !ok || refusal.Code != marshal.RefusalCodeParseInvalid {
+		t.Fatalf("invalid answer: %v", err)
+	}
+}

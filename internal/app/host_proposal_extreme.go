@@ -4,8 +4,13 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strings"
+	"unicode"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -154,4 +159,128 @@ func (s *MCPService) ReadProposalReceipt(ctx context.Context, launch MCPLaunch, 
 		return nil, err
 	}
 	return s.ProposalReceipt(ctx, p)
+}
+
+// MCPDecision is the strictly decoded answer to a launch-bound question.
+type MCPDecision struct {
+	Action string `json:"action"`
+	ID     string `json:"id"`
+	Allow  bool   `json:"allow"`
+	Reason string `json:"reason"`
+}
+
+// MCPProposalInput carries checked protocol data to the typed launch adapter.
+type MCPProposalInput struct {
+	Payload  json.RawMessage
+	Action   string
+	Decision *MCPDecision
+}
+
+// SubmitProposal owns protocol admission, replay and receipt reconciliation.
+// Prepare validates the typed action before any journal write and returns its
+// existing application path. The launch adapter holds its lease lock throughout.
+func (s *MCPService) SubmitProposal(ctx context.Context, launch MCPLaunch, raw json.RawMessage, prepare func(MCPProposalInput) (func(string) error, error)) (json.RawMessage, error) {
+	var args struct {
+		SubmissionID string          `json:"submission_id"`
+		Proposal     json.RawMessage `json:"proposal"`
+	}
+	if err := proposalmcp.DecodeStrict(raw, &args); err != nil {
+		return nil, mcpProposalRefusal(marshal.RefusalCodeParseInvalid, err)
+	}
+	if !validProposalID(args.SubmissionID) {
+		return nil, mcpProposalRefusal(marshal.RefusalCodeParseInvalid, errors.New("invalid proposal submission"))
+	}
+	if len(args.Proposal) > proposalmcp.MaxProposalBytes {
+		return nil, innerLimit(proposalmcp.LimitKindProposal, len(args.Proposal), mcpProposalRefusal(marshal.RefusalCodeParseInvalid, errors.New("invalid proposal submission")))
+	}
+	id := s.Occurrence(ctx, launch, args.SubmissionID)
+	if existing, err := s.store.MCPProposal(ctx, s.runtime.ProjectID(), id); err == nil {
+		sum := sha256.Sum256(args.Proposal)
+		if existing.Digest != hex.EncodeToString(sum[:]) {
+			return nil, mcpProposalRefusal(marshal.RefusalCodeStaleBinding, errors.New("submission id binds another payload"))
+		}
+		if existing.State != "admitted" {
+			return s.ProposalReceipt(ctx, existing)
+		}
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	if err := proposalmcp.ValidateProposal(args.Proposal); err != nil {
+		return nil, mcpProposalRefusal(marshal.RefusalCodeParseInvalid, err)
+	}
+	var probe struct {
+		Action string `json:"action"`
+	}
+	if err := json.Unmarshal(args.Proposal, &probe); err != nil {
+		return nil, mcpProposalRefusal(marshal.RefusalCodeParseInvalid, err)
+	}
+	input := MCPProposalInput{Payload: args.Proposal, Action: probe.Action}
+	if probe.Action == "decide" {
+		var decision MCPDecision
+		if err := proposalmcp.DecodeStrict(args.Proposal, &decision); err != nil {
+			return nil, mcpProposalRefusal(marshal.RefusalCodeParseInvalid, err)
+		}
+		var fields map[string]json.RawMessage
+		_ = json.Unmarshal(args.Proposal, &fields)
+		if len(fields) != 4 || string(fields["allow"]) == "null" || fields["allow"] == nil || decision.ID == "" || strings.TrimSpace(decision.Reason) == "" || len(decision.Reason) > 500 || strings.ContainsFunc(decision.Reason, unicode.IsControl) {
+			return nil, mcpProposalRefusal(marshal.RefusalCodeParseInvalid, errors.New("invalid decision: require exactly action=decide, nonempty id, boolean allow, and nonblank reason of at most 500 UTF-8 bytes with no control characters"))
+		}
+		input.Decision = &decision
+	}
+	apply, err := prepare(input)
+	if err != nil {
+		return nil, err
+	}
+	p, fresh, err := s.AdmitProposal(ctx, launch, args.SubmissionID, args.Proposal)
+	if err != nil {
+		return nil, err
+	}
+	if fresh || p.State == "admitted" {
+		if probe.Action == "intake" || probe.Action == "ask" || probe.Action == "requirements" {
+			if err := s.RecordProposalState(ctx, id, "applying", probe.Action+" application admitted"); err != nil {
+				return nil, err
+			}
+		}
+		if err := apply(id); err != nil {
+			return nil, err
+		}
+		if input.Decision == nil {
+			if err := s.ReconcileProposalOutcome(ctx, id); err != nil {
+				return nil, err
+			}
+		}
+	}
+	p, err = s.store.MCPProposal(ctx, s.runtime.ProjectID(), id)
+	if err != nil {
+		return nil, err
+	}
+	return s.ProposalReceipt(ctx, p)
+}
+
+// ValidateProposalMemory refuses a generic proposal that would bypass the
+// checked memory submission and its separate decision.
+func (s *MCPService) ValidateProposalMemory(ctx context.Context, id string) error {
+	for _, rec := range s.runtime.ContinuationCandidates() {
+		if rec.ID != id {
+			continue
+		}
+		if _, err := s.store.MCPMemoryByRecordID(ctx, s.runtime.ProjectID(), rec.ID); err == nil {
+			return mcpProposalRefusal(marshal.RefusalCodeUnauthorized, errors.New("broker memory requires its original checked submission and separate decision"))
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return errors.New("memory source journal unavailable")
+		}
+		return nil
+	}
+	return mcpProposalRefusal(marshal.RefusalCodeStaleBinding, errors.New("memory candidate does not exist in the live runtime"))
+}
+
+func mcpProposalRefusal(code string, err error) error {
+	if _, ok := marshal.RefusalOf(err); ok {
+		return err
+	}
+	next := "/marshal status"
+	if code == marshal.RefusalCodeParseInvalid {
+		next = "/marshal help"
+	}
+	return marshal.NewRefusalError(marshal.RefusalReceipt{Code: code, Effects: marshal.EffectsNone, NextCommands: []string{next}, Message: err.Error()}, err)
 }
