@@ -2340,7 +2340,28 @@ func (w *Workspace) marshalAmend(ctx context.Context, reason string) (string, er
 		return "", errors.New("usage: /marshal amend <reason>")
 	}
 	if w.executionClient != nil {
-		return "", errors.New("host plan amendment is unavailable; nothing changed")
+		m := w.marshalSession()
+		m.mu.Lock()
+		runID, service := m.runID, m.service
+		m.mu.Unlock()
+		if w.runtime == nil || runID == "" {
+			return "", errors.New("No Marshal run yet; start one with /marshal chat")
+		}
+		if w.executionHost != nil && service != nil {
+			if err := w.executionHost.BindMarshal(runID, service); err != nil {
+				return "", err
+			}
+		}
+		saved, err := w.runtime.Store().GetMarshalRun(ctx, w.runtime.ProjectID(), runID)
+		if err != nil {
+			return "", err
+		}
+		id := uuid.NewString()
+		_, err = w.executionClient.Submit(ctx, control.Command{RequestID: id, IdempotencyKey: id, ProjectID: w.runtime.ProjectIdentity(), SessionID: w.sessionID, TargetID: runID, ExpectedRevision: saved.Revision, Operation: control.MarshalAmend{Reason: reason}})
+		if err != nil {
+			return "", err
+		}
+		return "Amendment admitted by the host; the panel will show the result.", nil
 	}
 	m, service, runID, provider, err := w.marshalActive(ctx)
 	if err != nil {

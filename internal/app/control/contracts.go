@@ -72,6 +72,13 @@ type MarshalPlan struct{ Goal string }
 func (MarshalPlan) operation()   {}
 func (MarshalPlan) Name() string { return "marshal/plan" }
 
+// MarshalAmend proposes and applies an amendment within the approved scope.
+// Changes requiring new approval fail without modifying the current plan.
+type MarshalAmend struct{ Reason string }
+
+func (MarshalAmend) operation()   {}
+func (MarshalAmend) Name() string { return "marshal/amend" }
+
 type PlanApprovalSnapshot struct {
 	PackDigest, Repository, BaseCommit, TargetRef                    string
 	PlanVersion, Revision                                            int64

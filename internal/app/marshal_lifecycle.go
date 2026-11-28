@@ -2378,10 +2378,18 @@ func (s *MarshalService) ApplyAmendDraft(ctx context.Context, runID, reason stri
 	return s.ApplyAmendDraftBound(ctx, runID, reason, d, 0)
 }
 
-func (s *MarshalService) ApplyAmendDraftBound(ctx context.Context, runID, reason string, d MarshalDraft, expectedPlanVersion int64) (marshal.Run, error) {
+// ApplyAmendDraftBound optionally binds the run revision as well as the plan
+// version, so host proposals cannot overwrite changes made during model work.
+func (s *MarshalService) ApplyAmendDraftBound(ctx context.Context, runID, reason string, d MarshalDraft, expectedPlanVersion int64, expectedRevision ...int64) (marshal.Run, error) {
 	run, rev, err := s.load(ctx, runID)
 	if err != nil {
 		return run, err
+	}
+	if len(expectedRevision) > 1 {
+		return run, model.ErrInvalid
+	}
+	if len(expectedRevision) == 1 && rev != expectedRevision[0] {
+		return run, model.ErrConflict
 	}
 	if err := run.ValidateReviewPolicy(); err != nil {
 		return run, err

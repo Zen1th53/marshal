@@ -309,3 +309,26 @@ func TestHostStandingDeliverySubmitsWithoutLocalFallback(t *testing.T) {
 		t.Fatalf("local delivery authorization changed: %+v %v", after, err)
 	}
 }
+
+func TestHostAmendmentRefusalPreservesBinding(t *testing.T) {
+	w, rt := receiptTestWorkspace(t, "amend-refusal")
+	service, _ := seedMarshalRunForReceiptTest(t, w, "amend-run", marshal.Run{State: marshal.Approved})
+	before, err := service.Store.GetMarshalRun(t.Context(), service.ProjectID, "amend-run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused := errors.New("host unavailable")
+	client := &mutationClient{err: refused}
+	w.executionClient = client
+	if _, err := w.marshalAmend(t.Context(), "a clarify scope"); !errors.Is(err, refused) {
+		t.Fatalf("amend refusal: %v", err)
+	}
+	op, ok := client.command.Operation.(control.MarshalAmend)
+	if !ok || op.Reason != "a clarify scope" || client.command.TargetID != "amend-run" || client.command.ExpectedRevision != before.Revision || client.command.ProjectID != rt.ProjectIdentity() {
+		t.Fatalf("lost amendment binding: %+v", client.command)
+	}
+	after, err := service.Store.GetMarshalRun(t.Context(), service.ProjectID, "amend-run")
+	if err != nil || after.Revision != before.Revision {
+		t.Fatalf("refused amendment changed state: %+v %v", after, err)
+	}
+}
