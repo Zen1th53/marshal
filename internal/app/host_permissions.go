@@ -59,8 +59,30 @@ func (h *ExecutionHost) ResolvePermission(key string) {
 // ProposalDecisionDelivered reports whether this exact request's outcome reached
 // its retained receiver. A failed application can still have completed delivery.
 func (h *ExecutionHost) ProposalDecisionDelivered(req permission.Request) bool {
-	h.permissionDecisionMu.Lock()
-	defer h.permissionDecisionMu.Unlock()
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	decision, ok := h.proposalDecisions[req.ProposalID]
 	return ok && decision.request == req && decision.delivered
 }
+
+// lockPermissionDecision keeps application and delivery serialized while a
+// disconnected caller can stop waiting for an earlier provider delivery.
+func (h *ExecutionHost) lockPermissionDecision(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	select {
+	case h.permissionDecisionSlot <- struct{}{}:
+		if err := ctx.Err(); err != nil {
+			<-h.permissionDecisionSlot
+			return err
+		}
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-h.done:
+		return os.ErrClosed
+	}
+}
+
+func (h *ExecutionHost) unlockPermissionDecision() { <-h.permissionDecisionSlot }
