@@ -74,7 +74,7 @@ func (w *Workspace) settleUnansweredDecision(ctx context.Context, req permission
 		w.RecordActivity("Stopped retrying expired or settled approval request: " + req.Object)
 		if w.store != nil {
 			if eventID, err := model.NewID("EVENT-PERMISSION-EXPIRED-STOP-"); err == nil {
-				_ = w.store.AppendEvent(context.WithoutCancel(ctx), nil, model.Event{ID: eventID, Type: "PERMISSION_RETRY_STOPPED_EXPIRED", ProjectID: w.projectID, Timestamp: now, Data: map[string]any{
+				_ = w.recordPermissionRequest(context.WithoutCancel(ctx), model.Event{ID: eventID, Type: "PERMISSION_RETRY_STOPPED_EXPIRED", ProjectID: w.projectID, Timestamp: now, Data: map[string]any{
 					"request_id": id, "kind": req.Kind, "object": req.Object, "cause": cause,
 					"provider": provider, "decided_by": marshalRuntimeDecider, "source": "marshal",
 				}})
@@ -103,7 +103,7 @@ func (w *Workspace) settleUnansweredDecision(ctx context.Context, req permission
 	if w.store != nil {
 		eventID, err := model.NewID("EVENT-PERMISSION-REDELIVERY-")
 		if err == nil {
-			_ = w.store.AppendEvent(context.WithoutCancel(ctx), nil, model.Event{ID: eventID, Type: "PERMISSION_REDELIVERY_SCHEDULED", ProjectID: w.projectID, Timestamp: now.UTC(), Data: map[string]any{
+			_ = w.recordPermissionRequest(context.WithoutCancel(ctx), model.Event{ID: eventID, Type: "PERMISSION_REDELIVERY_SCHEDULED", ProjectID: w.projectID, Timestamp: now.UTC(), Data: map[string]any{
 				"request_id": id, "kind": req.Kind, "object": req.Object, "cause": cause, "attempt": attempt,
 				"max_redeliveries": extremeDecisionRedeliveries, "next_utc": r.next.UTC().Format(time.RFC3339Nano),
 				"await_without_deadline": attempt > extremeDecisionRedeliveries, "provider": provider,
@@ -140,7 +140,7 @@ func (w *Workspace) keepUnansweredImportCandidate(ctx context.Context, req permi
 	if err != nil {
 		return
 	}
-	_ = w.store.AppendEvent(context.WithoutCancel(ctx), nil, model.Event{ID: eventID, Type: "PERMISSION_UNANSWERED_KEPT_CANDIDATE", ProjectID: w.projectID, Timestamp: time.Now().UTC(), Data: map[string]any{
+	_ = w.recordPermissionRequest(context.WithoutCancel(ctx), model.Event{ID: eventID, Type: "PERMISSION_UNANSWERED_KEPT_CANDIDATE", ProjectID: w.projectID, Timestamp: time.Now().UTC(), Data: map[string]any{
 		"request_id": id, "kind": req.Kind, "object": req.Object, "cause": cause, "provider": provider,
 		"lifecycle": "candidate", "source": "marshal",
 	}})

@@ -13196,13 +13196,13 @@
     },
     {
       "path": "internal/tui/authority_timeout_extreme.go",
-      "sha256": "0e7bddde559f2d0420ef49e3da971186eb3f2f84d3b7cc43b7eb3ed787b90df5",
-      "bytes": 6781
+      "sha256": "c02e1074be69c235aa4531e1046192eca810eed2d9b93b0fbe62af6792903c73",
+      "bytes": 6784
     },
     {
       "path": "internal/tui/authority_timeout_extreme_test.go",
-      "sha256": "7531010a50727de9326dfa7f731770f45db8e289e908790b9bd7a3413a948728",
-      "bytes": 7450
+      "sha256": "c9bed35252df8c1f920942c6759f518eea6a47e67af905d5c0831caec32b91a8",
+      "bytes": 9096
     },
     {
       "path": "internal/tui/autocomplete.go",
