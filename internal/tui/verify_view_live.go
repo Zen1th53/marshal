@@ -9,9 +9,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/marshal"
-	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
+	"github.com/Zen1th53/marshal/internal/viewdata"
 )
 
 // verifyRefreshEvery is how often the open Verify view reads the store
@@ -21,7 +22,7 @@ var verifyRefreshEvery = 10 * time.Second
 // verifyViewSource is everything the Verify view reads and acts through.
 type verifyViewSource interface {
 	// VerifyOverview reads one run's claims, reviews and verifier.
-	VerifyOverview(ctx context.Context, runID string) (store.VerifyOverview, error)
+	VerifyOverview(ctx context.Context, runID string) (viewdata.VerifyOverview, error)
 	// ReturnTask sends a task awaiting the owner's decision back to its
 	// worker with the reason, and returns the answer.
 	ReturnTask(ctx context.Context, task, reason string) (string, error)
@@ -31,8 +32,8 @@ type verifyViewSource interface {
 // /marshal return, the path the owner types.
 type workspaceVerify struct{ w *Workspace }
 
-func (v workspaceVerify) VerifyOverview(ctx context.Context, runID string) (store.VerifyOverview, error) {
-	return v.w.store.VerifyOverview(ctx, runID)
+func (v workspaceVerify) VerifyOverview(ctx context.Context, runID string) (viewdata.VerifyOverview, error) {
+	return v.w.queryReads().VerifyOverview(ctx, control.VerifyOverview{RunID: runID})
 }
 
 func (v workspaceVerify) ReturnTask(ctx context.Context, task, reason string) (string, error) {
@@ -57,7 +58,7 @@ type verifyViewState struct {
 // clampLocked keeps the selection on a task the overview still has.
 func (s *verifyViewState) clampLocked() {
 	ts := s.snap.Overview.Tasks
-	if slices.ContainsFunc(ts, func(t store.VerifyTask) bool { return t.ID == s.selected }) {
+	if slices.ContainsFunc(ts, func(t viewdata.VerifyTask) bool { return t.ID == s.selected }) {
 		return
 	}
 	s.selected, s.pending = "", ""
@@ -216,7 +217,7 @@ func (w *Workspace) handleVerifyKey(event KeyEvent) bool {
 	s.mu.Unlock()
 	move := func(delta int) {
 		s.mu.Lock()
-		s.selected = step(ts, func(t store.VerifyTask) string { return t.ID }, s.selected, delta)
+		s.selected = step(ts, func(t viewdata.VerifyTask) string { return t.ID }, s.selected, delta)
 		s.pending = ""
 		s.mu.Unlock()
 	}
@@ -274,7 +275,7 @@ func (w *Workspace) handleVerifyKey(event KeyEvent) bool {
 
 // verifyReturnReason is the reason /marshal return carries: the claims
 // that are not SUPPORTED, quoted, within a line.
-func verifyReturnReason(bad []store.VerifyClaim) string {
+func verifyReturnReason(bad []viewdata.VerifyClaim) string {
 	parts := make([]string, len(bad))
 	for i, c := range bad {
 		parts[i] = fmt.Sprintf("%q (%s)", cleanBoard(c.Text), strings.ToLower(c.Status))
@@ -299,7 +300,7 @@ func (w *Workspace) returnUnsupported(confirmed bool) {
 	}
 	w.ver.mu.Lock()
 	w.ver.clampLocked()
-	var sel store.VerifyTask
+	var sel viewdata.VerifyTask
 	found := false
 	for _, t := range w.ver.snap.Overview.Tasks {
 		if t.ID == w.ver.selected {

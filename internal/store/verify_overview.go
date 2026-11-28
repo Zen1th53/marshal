@@ -13,6 +13,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/viewdata"
 )
 
 // Claim statuses the Verify view shows.
@@ -25,92 +26,24 @@ const (
 // VerifyOverview is one Marshal run's verification state for the TUI
 // Verify view: each task's claims with their evidence, and the run's
 // independent verifier and architecture review.
-type VerifyOverview struct {
-	RunID string
-	Tasks []VerifyTask
-	// Verifier is the newest independent verifier record; nil before one.
-	Verifier *VerifyVerifier
-	// Session is the run's newest verification session; nil before one.
-	Session *VerifySession
-	// Architecture is the newest architecture compatibility review bound
-	// to this run; nil before one, and always nil in the default edition.
-	Architecture *VerifyArchitecture
-}
+type VerifyOverview = viewdata.VerifyOverview
 
 // VerifyTask is one task of the run and the claims of its newest hand-in.
-type VerifyTask struct {
-	ID, Title string
-	State     marshal.TaskState
-	// Worker is the task's worker; WorkerProvider is the provider its
-	// newest hand-in names, or the worker when it names none.
-	Worker, WorkerProvider string
-	// Attempt is the newest hand-in attempt; 0 before the first hand-in,
-	// and then Claims is empty.
-	Attempt int
-	// Reviewer is who checked the hand-in: the cross-reviewer when there is
-	// one, else the Marshal's reviewer. ReviewerProvider is the
-	// cross-reviewer's provider, empty without a cross-review.
-	Reviewer, ReviewerProvider string
-	// OtherProvider is set when a cross-reviewer from a provider other
-	// than the worker's checked the hand-in.
-	OtherProvider bool
-	// Verdict is the review's verdict; empty before a review.
-	Verdict marshal.Verdict
-	Claims  []VerifyClaim
-}
+type VerifyTask = viewdata.VerifyTask
 
 // Supported counts the task's SUPPORTED claims.
-func (t VerifyTask) Supported() int {
-	n := 0
-	for _, c := range t.Claims {
-		if c.Status == ClaimSupported {
-			n++
-		}
-	}
-	return n
-}
 
 // VerifyClaim is one claim of a hand-in and what supports it.
-type VerifyClaim struct {
-	// Status is ClaimSupported, ClaimUnsupported or ClaimUnknown.
-	Status string
-	Text   string
-	// Evidence is the evidence reference: a check id, a file or the
-	// review's reason.
-	Evidence string
-	// CheckedBy is who checked the claim: "runtime" for re-run checks, else
-	// the reviewer.
-	CheckedBy string
-	// Criterion marks an approved acceptance criterion, as against a claim
-	// the worker reported.
-	Criterion bool
-}
+type VerifyClaim = viewdata.VerifyClaim
 
 // VerifyVerifier is the independent verifier's recorded result.
-type VerifyVerifier struct {
-	Reviewer, Provider, Verdict, Commit string
-	Findings                            []string
-	// Error is why the record was refused, if it was.
-	Error string
-	// SameProvider is set when no provider other than a worker's was free.
-	SameProvider bool
-	At           time.Time
-}
+type VerifyVerifier = viewdata.VerifyVerifier
 
 // VerifySession is the run's newest verification session.
-type VerifySession struct {
-	ID    string
-	State string
-	At    time.Time
-}
+type VerifySession = viewdata.VerifySession
 
 // VerifyArchitecture is an architecture compatibility review of the run.
-type VerifyArchitecture struct {
-	ReceiptID, Outcome, ReasonCode, Provider string
-	// Pass, Fail and Unknown count the review's obligation assessments.
-	Pass, Fail, Unknown int
-	At                  time.Time
-}
+type VerifyArchitecture = viewdata.VerifyArchitecture
 
 // VerifyOverview reads one run's verification state. Every read goes
 // through a key or an index: the run and its tasks by run id, each task's

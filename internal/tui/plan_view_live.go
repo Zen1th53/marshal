@@ -6,9 +6,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/store"
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
+	"github.com/Zen1th53/marshal/internal/viewdata"
 )
 
 // planRefreshEvery is how often the open Plan view reads the store again.
@@ -19,7 +20,7 @@ var planRefreshEvery = 10 * time.Second
 type planViewSource interface {
 	// PlanOverview reads one run's tasks, their dependencies and the
 	// plan's versions.
-	PlanOverview(ctx context.Context, runID string) (store.PlanOverview, error)
+	PlanOverview(ctx context.Context, runID string) (viewdata.PlanOverview, error)
 }
 
 // planViewState is the Plan view's data and selection. The follower
@@ -31,7 +32,7 @@ type planViewState struct {
 }
 
 // orderLocked is the tasks in the order j and k move through them.
-func (s *planViewState) orderLocked() []store.PlanTask {
+func (s *planViewState) orderLocked() []viewdata.PlanTask {
 	return newPlanGraph(s.snap.Overview.Tasks).Order
 }
 
@@ -58,7 +59,7 @@ func (w *Workspace) planSrc() planViewSource {
 	if w.store == nil {
 		return nil
 	}
-	return w.store
+	return workspacePlan{w}
 }
 
 func (w *Workspace) paintPlanState() planPaint {
@@ -280,7 +281,7 @@ func (w *Workspace) handlePlanKey(event KeyEvent) bool {
 	move := func(delta int) {
 		s.mu.Lock()
 		s.clampLocked()
-		s.selected = step(s.orderLocked(), func(t store.PlanTask) string { return t.ID }, s.selected, delta)
+		s.selected = step(s.orderLocked(), func(t viewdata.PlanTask) string { return t.ID }, s.selected, delta)
 		s.mu.Unlock()
 	}
 	is := func(r rune) bool { return event.Type == KeyRune && event.Rune == r }
@@ -350,4 +351,10 @@ func paintBodyView(l layout.Layout, th *Theme, v boardVisual, id layout.PaneID, 
 		}
 		return v.render(p)
 	})
+}
+
+type workspacePlan struct{ w *Workspace }
+
+func (p workspacePlan) PlanOverview(ctx context.Context, runID string) (viewdata.PlanOverview, error) {
+	return p.w.queryReads().PlanOverview(ctx, control.PlanOverview{RunID: runID})
 }

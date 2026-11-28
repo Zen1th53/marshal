@@ -29,6 +29,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/optimization"
 	"github.com/Zen1th53/marshal/internal/resources"
 	"github.com/Zen1th53/marshal/internal/verification"
+	"github.com/Zen1th53/marshal/internal/viewdata"
 )
 
 // ControlAuthority is the canonical surface Control mutates through.
@@ -258,20 +259,7 @@ type ControlAuthority interface {
 
 // CodexHealthReport carries truthful diagnostics from the bounded native Codex
 // probe. Native doctor runs only through the explicit CodexDoctor action.
-type CodexHealthReport struct {
-	Available  bool   `json:"available"`
-	BinaryPath string `json:"binary_path"`
-	Version    string `json:"version"`
-	// AppServerStatus is a narrow observation of whether the Codex home is
-	// free of a user config.toml, not a claim that a provider turn has
-	// executed: CONFIG_FREE, BLOCKED, or UNKNOWN. The JSON name is historical.
-	AppServerStatus string            `json:"app_server_status"`
-	AppServerReason string            `json:"app_server_reason,omitempty"`
-	DefaultModel    string            `json:"default_model"`
-	Checks          map[string]string `json:"checks"`
-	Verdict         string            `json:"verdict"`
-	CheckedAt       time.Time         `json:"checked_at"`
-}
+type CodexHealthReport = viewdata.CodexHealthReport
 
 // CodexTaskDispatchRequest carries typed inputs for non-interactive governed task execution.
 type CodexTaskDispatchRequest struct {
@@ -282,31 +270,10 @@ type CodexTaskDispatchRequest struct {
 }
 
 // CodexSessionSummary carries real thread/session ID and run status from native JSONL events.
-type CodexSessionSummary struct {
-	SessionID string    `json:"session_id"`
-	TaskID    string    `json:"task_id"`
-	RunID     string    `json:"run_id"`
-	Model     string    `json:"model"`
-	Status    string    `json:"status"`
-	StartedAt time.Time `json:"started_at"`
-	EndedAt   time.Time `json:"ended_at"`
-}
+type CodexSessionSummary = viewdata.CodexSessionSummary
 
 // ClaudeHealthReport mirrors CodexHealthReport for the Claude control plane.
-type ClaudeHealthReport struct {
-	Available  bool   `json:"available"`
-	BinaryPath string `json:"binary_path"`
-	Version    string `json:"version"`
-	// StreamStatus is a narrow configuration-boundary observation, not a claim
-	// that a provider turn has executed. Its values remain operator truthful:
-	// CONFIG_FREE, BLOCKED, or UNKNOWN.
-	StreamStatus string            `json:"stream_status"`
-	StreamReason string            `json:"stream_reason,omitempty"`
-	DefaultModel string            `json:"default_model"`
-	Checks       map[string]string `json:"checks"`
-	Verdict      string            `json:"verdict"`
-	CheckedAt    time.Time         `json:"checked_at"`
-}
+type ClaudeHealthReport = viewdata.ClaudeHealthReport
 
 // ClaudeTaskDispatchRequest binds a governed dispatch to one exact task.
 type ClaudeTaskDispatchRequest struct {
@@ -318,26 +285,10 @@ type ClaudeTaskDispatchRequest struct {
 
 // ClaudeSessionSummary carries the real session ID and run status recorded for
 // a governed Claude execution.
-type ClaudeSessionSummary struct {
-	SessionID string    `json:"session_id"`
-	TaskID    string    `json:"task_id"`
-	RunID     string    `json:"run_id"`
-	Model     string    `json:"model"`
-	Status    string    `json:"status"`
-	StartedAt time.Time `json:"started_at"`
-	EndedAt   time.Time `json:"ended_at"`
-}
+type ClaudeSessionSummary = viewdata.ClaudeSessionSummary
 
 // BackupProof is what a completed backup demonstrates about itself.
-type BackupProof struct {
-	// Digest is the backed-up database's SHA-256. It is the evidence the
-	// backup happened: a path alone proves only that a name was chosen.
-	Digest string
-	// SchemaVersion records what the backup can be restored into.
-	SchemaVersion int
-	// CreatedAt is when it was written.
-	CreatedAt time.Time
-}
+type BackupProof = viewdata.BackupProof
 
 // PlanHandoff is the Process 04 handoff a plan produces.
 type PlanHandoff struct {
@@ -349,12 +300,7 @@ type PlanHandoff struct {
 }
 
 // PlanState is the canonical plan position an approval binds to.
-type PlanState struct {
-	PlanID  string
-	Version int64
-	Status  string
-	Digest  string
-}
+type PlanState = viewdata.PlanState
 
 // ControlSource bundles what Control needs to prepare and submit mutations.
 type ControlSource struct {

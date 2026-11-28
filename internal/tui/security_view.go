@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
+	"github.com/Zen1th53/marshal/internal/viewdata"
 )
 
 // securityPane is the Security view's one pane: the Board's body, between
@@ -17,7 +17,7 @@ const securityPane layout.PaneID = "security"
 // securitySnapshot is the Security view's data: the last overview read and
 // when it was read.
 type securitySnapshot struct {
-	Overview store.SecurityOverview
+	Overview viewdata.SecurityOverview
 	// Loaded is set once a read has succeeded; At is when the last read
 	// finished and Err why it failed, if it did.
 	Loaded bool
@@ -55,10 +55,10 @@ type securityEdition struct {
 }
 
 // securityDecisionColour colours an egress decision.
-var securityDecisionColour = map[string]string{store.EgressAllowed: "merged", store.EgressWaiting: "waiting", store.EgressDenied: "failed"}
+var securityDecisionColour = map[string]string{viewdata.EgressAllowed: "merged", viewdata.EgressWaiting: "waiting", viewdata.EgressDenied: "failed"}
 
 // securityRowID is an egress row's selection id.
-func securityRowID(e store.SecurityEgress) string { return fmt.Sprint(e.Sequence) }
+func securityRowID(e viewdata.SecurityEgress) string { return fmt.Sprint(e.Sequence) }
 
 // securityRender paints the Security view into a w×h body, keeping the
 // selected egress row in view.
@@ -137,7 +137,7 @@ func (v boardVisual) securityLines(m securityPaint, w int) ([]string, int) {
 	}
 	out = append(out, v.fg("dim", PadCell(row("", "decision", "worker", "task", "host", "reason"), w)))
 	sel := -1
-	var selected *store.SecurityEgress
+	var selected *viewdata.SecurityEgress
 	if len(o.Egress) == 0 {
 		out = append(out, v.fg("dim", PadCell("  no network calls recorded for this run yet", w)))
 	}
@@ -157,7 +157,7 @@ func (v boardVisual) securityLines(m securityPaint, w int) ([]string, int) {
 		}
 		out = append(out, line)
 	}
-	if selected != nil && selected.Decision == store.EgressWaiting {
+	if selected != nil && selected.Decision == viewdata.EgressWaiting {
 		keys := v.bg("rule", "[a]") + " allow for run  " + v.bg("rule", "[d]") + " deny"
 		switch {
 		case m.Busy != "":

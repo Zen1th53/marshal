@@ -1,0 +1,6 @@
+{
+  "run": {"PlanID":"plan-queries","PlanVersion":2,"State":"reviewing","Tier":"ultra","Tasks":[{"PlanTaskID":"task-a","Title":"Read saved evidence","Worker":"codex","State":"handed_in","Files":["a.go"],"Criteria":["saved evidence is visible"]},{"PlanTaskID":"task-b","Title":"Render results","Worker":"claude","State":"queued","DependsOn":["task-a"]}]},
+  "profile": {"harness":"codex","installed_version":"1.0","binary_path":"codex","default_model":"saved-model","supported_models":["saved-model"],"probe_evidence_id":"probe-queries","probed_at":"2026-11-01T12:00:00Z","expires_at":"2026-12-01T12:00:00Z"},
+  "memory": {"id":"memory-queries","project_id":"queries","kind":"semantic","lifecycle":"candidate","confidence":"observed","authority":"agent","title":"Saved convention","body":"Keep the original projection","scope":"project","scope_id":"queries","observed_at":"2026-11-01T12:00:00Z","ingested_at":"2026-11-01T12:00:00Z","valid_from":"2026-11-01T12:00:00Z","created_at":"2026-11-01T12:00:00Z"},
+  "goal": {"id":"goal-queries","session_id":"session-queries","project_id":"queries","revision":1,"original_request":"Read saved state","desired_outcome":"Identical view output","confirmation":"APPROVED","risk":"R1","authority_source":"owner"}
+}

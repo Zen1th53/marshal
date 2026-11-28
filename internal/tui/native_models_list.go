@@ -5,54 +5,17 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/adapter"
 	"github.com/Zen1th53/marshal/internal/adapter/providers"
 	"github.com/Zen1th53/marshal/internal/app"
-	"github.com/Zen1th53/marshal/internal/worker"
+	"github.com/Zen1th53/marshal/internal/app/control"
 )
 
 const (
 	nativeModelListTimeout = 20 * time.Second
 	nativeModelListLines   = 200
-	// providerModelsTTL is how long a provider's answer is reused.
-	providerModelsTTL = 10 * time.Minute
 )
-
-var providerModelsCache = struct {
-	sync.Mutex
-	rows map[string]providerModelsRow
-}{rows: map[string]providerModelsRow{}}
-
-type providerModelsRow struct {
-	at      time.Time
-	catalog providers.Catalog
-}
-
-// cachedProviderModels is p.Models for the installed CLI at binary, reused
-// for providerModelsTTL per provider and binary.
-func cachedProviderModels(ctx context.Context, p providers.Provider, binary string, runner adapter.ProcessRunner) (providers.Catalog, error) {
-	key := p.Spec().ID + "\x00" + binary
-	providerModelsCache.Lock()
-	row, ok := providerModelsCache.rows[key]
-	providerModelsCache.Unlock()
-	if ok && time.Since(row.at) < providerModelsTTL {
-		return row.catalog, nil
-	}
-	catalog, err := p.Models(ctx, binary, runner)
-	if err != nil {
-		return providers.Catalog{}, err
-	}
-	providerModelsCache.Lock()
-	if len(providerModelsCache.rows) >= 64 {
-		providerModelsCache.rows = map[string]providerModelsRow{}
-	}
-	providerModelsCache.rows[key] = providerModelsRow{at: time.Now(), catalog: catalog}
-	providerModelsCache.Unlock()
-	return catalog, nil
-}
 
 // listNativeModels lists the models the provider's installed CLI offers, as
 // its registered Provider.Models reads them, without opening a terminal.
@@ -61,13 +24,14 @@ func listNativeModels(ctx context.Context, provider, title string) string {
 	if d.Binary == "" {
 		return fmt.Sprintf("%s MODELS: %s is not installed, so there are no models to list. Install it, then run /models %s again.", title, provider, provider)
 	}
-	p, ok := providers.Get(provider)
+	_, ok := providers.Get(provider)
 	if !ok {
 		return fmt.Sprintf("%s MODELS: %s is not a registered provider.", title, provider)
 	}
 	ctx, cancel := context.WithTimeout(ctx, nativeModelListTimeout)
 	defer cancel()
-	catalog, err := cachedProviderModels(ctx, p, d.Binary, worker.New(nativeModelListTimeout, 2*time.Second, 8<<20))
+	snapshot, err := app.NewControlAdapter(nil).Snapshot(ctx, control.NativeProviderModels{Name: provider, Binary: d.Binary})
+	catalog := snapshot.NativeProviderModels
 	if ctx.Err() != nil {
 		return fmt.Sprintf("%s MODELS: %s did not answer within %s. Run /%s in its own session to browse models.", title, provider, nativeModelListTimeout, provider)
 	}

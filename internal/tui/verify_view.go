@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
-	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
+	"github.com/Zen1th53/marshal/internal/viewdata"
 )
 
 // verifyPane is the Verify view's one pane: the Board's body, between its
@@ -18,7 +18,7 @@ const verifyPane layout.PaneID = "verify"
 // verifySnapshot is the Verify view's data: the last overview read and
 // when it was read.
 type verifySnapshot struct {
-	Overview store.VerifyOverview
+	Overview viewdata.VerifyOverview
 	// Loaded is set once a read has succeeded; At is when the last read
 	// finished and Err why it failed, if it did.
 	Loaded bool
@@ -48,10 +48,10 @@ var verifyStateColour = map[marshal.TaskState]string{
 
 // verifyUnsupported is the selected task's claims that are not SUPPORTED:
 // what the return key sends back.
-func verifyUnsupported(t store.VerifyTask) []store.VerifyClaim {
-	var bad []store.VerifyClaim
+func verifyUnsupported(t viewdata.VerifyTask) []viewdata.VerifyClaim {
+	var bad []viewdata.VerifyClaim
 	for _, c := range t.Claims {
-		if c.Status != store.ClaimSupported {
+		if c.Status != viewdata.ClaimSupported {
 			bad = append(bad, c)
 		}
 	}
@@ -129,7 +129,7 @@ func (v boardVisual) verifyLines(m verifyPaint, w int) ([]string, int) {
 		return append(out, v.verifyRun(o, w)...), -1
 	}
 	sel := -1
-	var selected *store.VerifyTask
+	var selected *viewdata.VerifyTask
 	for i, t := range o.Tasks {
 		col := verifyStateColour[t.State]
 		if col == "" {
@@ -174,7 +174,7 @@ func (v boardVisual) verifyLines(m verifyPaint, w int) ([]string, int) {
 
 // verifyClaims is the selected task's claims, each with its status,
 // evidence and checker, and the return key.
-func (v boardVisual) verifyClaims(t store.VerifyTask, m verifyPaint, w int) []string {
+func (v boardVisual) verifyClaims(t viewdata.VerifyTask, m verifyPaint, w int) []string {
 	summary := cleanBoard(t.Title)
 	if t.Attempt > 0 {
 		summary = joinNonEmpty(" · ", summary, fmt.Sprintf("hand-in %d", t.Attempt))
@@ -188,7 +188,7 @@ func (v boardVisual) verifyClaims(t store.VerifyTask, m verifyPaint, w int) []st
 	}
 	for _, c := range t.Claims {
 		status := v.fg("merged", PadCell(c.Status, 11))
-		if c.Status != store.ClaimSupported {
+		if c.Status != viewdata.ClaimSupported {
 			status = v.fg("failed", PadCell(c.Status, 11))
 		}
 		text := cleanBoard(c.Text)
@@ -216,7 +216,7 @@ func (v boardVisual) verifyClaims(t store.VerifyTask, m verifyPaint, w int) []st
 
 // verifyRun is the run-level verification: the independent verifier's
 // result, the verification session and the architecture review.
-func (v boardVisual) verifyRun(o store.VerifyOverview, w int) []string {
+func (v boardVisual) verifyRun(o viewdata.VerifyOverview, w int) []string {
 	out := []string{"", v.title("RUN", "independent verifier and architecture review", false, w)}
 	verifier := v.fg("dim", "not recorded yet")
 	if f := o.Verifier; f != nil {

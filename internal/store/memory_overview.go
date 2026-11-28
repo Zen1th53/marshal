@@ -8,69 +8,32 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/viewdata"
 )
 
 // MemoryOverviewLimits configures the maximum items returned in bounded slices.
-type MemoryOverviewLimits struct {
-	Queue   int
-	Recalls int
-}
+type MemoryOverviewLimits = viewdata.MemoryOverviewLimits
 
 // MemoryOverview represents the aggregated state for the MARSHAL TUI Memory view.
-type MemoryOverview struct {
-	Counts        MemoryOverviewCounts
-	ReviewQueue   []MemoryReviewQueueItem
-	RecentRecalls MemoryRecentRecalls
-	MCPTools      MemoryMCPTools
-	Snapshots     MemorySnapshots
-}
+type MemoryOverview = viewdata.MemoryOverview
 
 // MemoryOverviewCounts contains total record count and breakdown by (kind, lifecycle).
-type MemoryOverviewCounts struct {
-	Total      int
-	ByKindLife map[string]map[string]int
-}
+type MemoryOverviewCounts = viewdata.MemoryOverviewCounts
 
 // MemoryReviewQueueItem represents a candidate record awaiting review.
-type MemoryReviewQueueItem struct {
-	ID         string
-	Kind       model.MemoryKind
-	Title      string
-	Confidence model.MemoryConfidence
-	Authority  model.MemoryAuthority
-	CreatedAt  *time.Time
-}
+type MemoryReviewQueueItem = viewdata.MemoryReviewQueueItem
 
 // MemoryRecentRecalls contains the newest retrieval receipts and total count.
-type MemoryRecentRecalls struct {
-	TotalReceipts int
-	Recent        []MemoryReceiptSummary
-}
+type MemoryRecentRecalls = viewdata.MemoryRecentRecalls
 
 // MemoryReceiptSummary summarizes a single memory retrieval receipt.
-type MemoryReceiptSummary struct {
-	ReceiptID     string
-	CallerID      string
-	QueryDigest   string
-	TaskID        string
-	RunID         string
-	Provider      string
-	DeniedCount   int
-	OutcomeStatus string
-	CreatedAt     time.Time
-}
+type MemoryReceiptSummary = viewdata.MemoryReceiptSummary
 
 // MemoryMCPTools contains extreme MCP memory stats.
-type MemoryMCPTools struct {
-	CandidatesCount int
-	ProposalsCount  int
-}
+type MemoryMCPTools = viewdata.MemoryMCPTools
 
 // MemorySnapshots contains snapshot count and the timestamp of the newest snapshot.
-type MemorySnapshots struct {
-	TotalSnapshots int
-	NewestSnapshot *time.Time
-}
+type MemorySnapshots = viewdata.MemorySnapshots
 
 // MemoryOverview returns an aggregated overview of the project's memory state.
 func (s *Store) MemoryOverview(ctx context.Context, projectID string, limits MemoryOverviewLimits) (MemoryOverview, error) {

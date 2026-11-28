@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
-	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
 	"github.com/Zen1th53/marshal/internal/usage"
+	"github.com/Zen1th53/marshal/internal/viewdata"
 )
 
 // The Marshal picker is protocol v2 step 1: once the launch check is ready and
@@ -133,7 +133,7 @@ func (w *Workspace) candidatesForDrivers(ctx context.Context, providers []string
 	now := time.Now()
 	// The overview carries busy (active lanes) and a running cooldown; a read
 	// that fails or is slow leaves every candidate not busy and not limited.
-	overview := map[string]store.ProviderStatus{}
+	overview := map[string]viewdata.ProviderStatus{}
 	if src := w.providerSrc(); src != nil {
 		octx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		if ps, err := src.ProviderOverview(octx); err == nil {

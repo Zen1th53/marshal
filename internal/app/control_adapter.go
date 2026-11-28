@@ -10,6 +10,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/store"
 )
 
 // ControlAdapter is an optional in-process facade. It neither owns Runtime nor
@@ -17,17 +18,29 @@ import (
 // Receipt lookup is limited to this adapter's lifetime; durable deduplication
 // remains in the existing command paths. It is not a host or IPC endpoint.
 type ControlAdapter struct {
-	runtime  *Runtime
-	hub      *control.Hub
-	mu       sync.Mutex
-	receipts map[string]control.Receipt
-	commands map[string]control.Command
+	runtime    *Runtime
+	queryStore *store.Store
+	hub        *control.Hub
+	mu         sync.Mutex
+	receipts   map[string]control.Receipt
+	commands   map[string]control.Command
 }
 
 var _ control.Client = (*ControlAdapter)(nil)
 
 func NewControlAdapter(r *Runtime) *ControlAdapter {
-	return &ControlAdapter{runtime: r, hub: control.NewHub(fmt.Sprintf("%x", randomEpoch()), 32), receipts: make(map[string]control.Receipt), commands: make(map[string]control.Command)}
+	var st *store.Store
+	if r != nil {
+		st = r.Store()
+	}
+	return &ControlAdapter{runtime: r, queryStore: st, hub: control.NewHub(fmt.Sprintf("%x", randomEpoch()), 32), receipts: make(map[string]control.Receipt), commands: make(map[string]control.Command)}
+}
+
+// NewStoreControlAdapter supports read-only store-backed workspaces as well as runtimes.
+func NewStoreControlAdapter(r *Runtime, st *store.Store) *ControlAdapter {
+	a := NewControlAdapter(r)
+	a.queryStore = st
+	return a
 }
 func randomEpoch() [16]byte {
 	var b [16]byte
@@ -63,7 +76,7 @@ func (a *ControlAdapter) Snapshot(ctx context.Context, q control.Query) (control
 		}
 		out.Runs = []control.RunDTO{copyControlRun(r)}
 	default:
-		return out, model.ErrInvalid
+		return a.querySnapshot(ctx, q, out)
 	}
 	return out, nil
 }

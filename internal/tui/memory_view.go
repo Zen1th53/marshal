@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/statepath"
-	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
+	"github.com/Zen1th53/marshal/internal/viewdata"
 )
 
 // memoryPane is the Memory view's one pane: the Board's body, between its
@@ -18,7 +18,7 @@ const memoryPane layout.PaneID = "memory"
 // memorySnapshot is the Memory view's data: the last overview read and
 // what the view knows around it.
 type memorySnapshot struct {
-	Overview store.MemoryOverview
+	Overview viewdata.MemoryOverview
 	// Loaded is set once a read has succeeded; At is when the last read
 	// finished and Err why it failed, if it did.
 	Loaded bool
@@ -45,7 +45,7 @@ type memoryPaint struct {
 func memoryStorePath() string { return statepath.DirName + "/state.db" }
 
 // lifeCount sums one lifecycle over every kind.
-func lifeCount(c store.MemoryOverviewCounts, life string) int {
+func lifeCount(c viewdata.MemoryOverviewCounts, life string) int {
 	n := 0
 	for _, byLife := range c.ByKindLife {
 		n += byLife[life]

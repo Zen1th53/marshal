@@ -8,10 +8,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/marshal"
-	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
 	"github.com/Zen1th53/marshal/internal/usage"
+	"github.com/Zen1th53/marshal/internal/viewdata"
 )
 
 // providerRefreshEvery is how often the open Providers view reads the
@@ -21,7 +22,7 @@ var providerRefreshEvery = 10 * time.Second
 // providerViewSource is everything the Providers view reads and acts through.
 type providerViewSource interface {
 	// ProviderOverview reads each provider's profile, lanes and limit.
-	ProviderOverview(context.Context) ([]store.ProviderStatus, error)
+	ProviderOverview(context.Context) ([]viewdata.ProviderStatus, error)
 	// VerifyHarness verifies a provider's harness and returns the answer.
 	VerifyHarness(ctx context.Context, provider, model string) (string, error)
 	// RouteTask moves a run task to another worker and returns the answer.
@@ -32,8 +33,8 @@ type providerViewSource interface {
 // /harness verify, the path the owner types.
 type workspaceProviders struct{ w *Workspace }
 
-func (p workspaceProviders) ProviderOverview(ctx context.Context) ([]store.ProviderStatus, error) {
-	return p.w.store.ProviderOverview(ctx, workspaceMemory(p).projectID(), time.Now())
+func (p workspaceProviders) ProviderOverview(ctx context.Context) ([]viewdata.ProviderStatus, error) {
+	return p.w.queryReads().ProviderOverview(ctx, control.ProviderOverview{ProjectID: workspaceMemory(p).projectID(), At: time.Now()})
 }
 
 func (p workspaceProviders) VerifyHarness(ctx context.Context, provider, model string) (string, error) {
@@ -110,7 +111,7 @@ type providerViewState struct {
 // clampLocked keeps the selection on a provider the overview still has.
 func (s *providerViewState) clampLocked() {
 	ps := s.snap.rows()
-	if slices.ContainsFunc(ps, func(p store.ProviderStatus) bool { return p.Provider == s.selected }) {
+	if slices.ContainsFunc(ps, func(p viewdata.ProviderStatus) bool { return p.Provider == s.selected }) {
 		return
 	}
 	s.selected, s.route, s.verify = "", nil, ""
@@ -254,7 +255,7 @@ func (w *Workspace) handleProviderKey(event KeyEvent) bool {
 	p.mu.Unlock()
 	move := func(delta int) {
 		p.mu.Lock()
-		p.selected = step(ps, func(s store.ProviderStatus) string { return s.Provider }, p.selected, delta)
+		p.selected = step(ps, func(s viewdata.ProviderStatus) string { return s.Provider }, p.selected, delta)
 		p.route, p.verify = nil, ""
 		p.mu.Unlock()
 	}
@@ -340,7 +341,7 @@ func (w *Workspace) verifyProvider() {
 	}
 	w.prov.mu.Lock()
 	w.prov.clampLocked()
-	var sel store.ProviderStatus
+	var sel viewdata.ProviderStatus
 	found := false
 	for _, p := range w.prov.snap.rows() {
 		if p.Provider == w.prov.selected {

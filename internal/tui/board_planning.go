@@ -8,7 +8,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
-	"github.com/Zen1th53/marshal/internal/store"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
 
@@ -93,14 +92,18 @@ func goalStartedAt(g model.GoalContract) time.Time {
 
 // goalStore returns the store to read goal and closed-run state from, preferring
 // w.store and falling back to the attached runtime's store.
-func (w *Workspace) goalStore() *store.Store {
+func (w *Workspace) goalStore() *queryReader {
 	w.mu.RLock()
 	st, rt := w.store, w.runtime
 	w.mu.RUnlock()
 	if st == nil && rt != nil {
 		st = rt.Store()
 	}
-	return st
+	if st == nil {
+		return nil
+	}
+	r := queryReader{app.NewStoreControlAdapter(rt, st)}
+	return &r
 }
 
 // refreshActiveGoal reads the session's active goal (goal_active) and latest
@@ -167,7 +170,8 @@ func (w *Workspace) readClosedGoal(ctx context.Context) bool {
 			return false
 		}
 		if service := w.runtime.Marshal(); service != nil {
-			st, project = service.Store, service.ProjectID
+			reader := queryReader{app.NewStoreControlAdapter(w.runtime, service.Store)}
+			st, project = &reader, service.ProjectID
 		}
 	}
 	id, record, err := st.LatestMarshalRun(ctx, project)

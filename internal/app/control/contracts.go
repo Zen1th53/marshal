@@ -2,7 +2,25 @@
 // persistence or terminal dependencies. The initial adapter is in-process only.
 package control
 
-import "context"
+import (
+	"context"
+
+	"github.com/Zen1th53/marshal/internal/adapter/claude"
+	"github.com/Zen1th53/marshal/internal/adapter/codex"
+	"github.com/Zen1th53/marshal/internal/adapter/providers"
+	"github.com/Zen1th53/marshal/internal/auth"
+	"github.com/Zen1th53/marshal/internal/authz"
+	"github.com/Zen1th53/marshal/internal/events"
+	"github.com/Zen1th53/marshal/internal/execution"
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/optimization"
+	"github.com/Zen1th53/marshal/internal/plan"
+	"github.com/Zen1th53/marshal/internal/resources"
+	"github.com/Zen1th53/marshal/internal/settingscatalog"
+	"github.com/Zen1th53/marshal/internal/verification"
+	"github.com/Zen1th53/marshal/internal/viewdata"
+)
 
 type Client interface {
 	Snapshot(context.Context, Query) (Snapshot, error)
@@ -61,6 +79,80 @@ type RunDTO struct {
 	Tasks                []TaskDTO
 }
 type Snapshot struct {
+	CodexBoundary struct{ Status, Reason string }
+
+	AuthorityVerifyStateBackup viewdata.BackupProof
+
+	NativeProviderModels providers.Catalog
+	LocalCodexSkills     []codex.SkillInfo
+	PreviewCodexSkill    string
+	CodexPlugins         struct {
+		Plugins []codex.PluginInfo
+		Skills  []codex.SkillInfo
+	}
+
+	LatestMarshalRunID string
+	LatestMarshalRun   viewdata.MarshalRecord[marshal.Run]
+	MarshalDecisions   []events.Event
+
+	AuthorityGetRun                     execution.ExecutionRun
+	AuthorityCurrentRunID               string
+	AuthorityTask                       model.Task
+	AuthorityPendingApprovals           []*execution.RuntimeApproval
+	AuthorityResolvedApprovals          []*execution.RuntimeApproval
+	AuthorityApproval                   *execution.RuntimeApproval
+	AuthorityCurrentPlan                viewdata.PlanState
+	AuthorityCheckpoint                 execution.CheckpointRecord
+	AuthorityCheckpoints                []execution.CheckpointRecord
+	AuthorityActiveCanaries             []optimization.Canary
+	AuthorityCanary                     optimization.Canary
+	AuthorityExecutionPlan              plan.ExecutionPlan
+	AuthorityVerification               verification.Session
+	AuthorityCurrentVerification        verification.Session
+	AuthorityAttestation                verification.CompletionAttestation
+	AuthorityPlanTasks                  []model.Task
+	AuthorityMemoryRecord               model.MemoryRecordV2
+	AuthorityRecallRecent               []model.MemoryRecordV2
+	AuthorityRuntimeStatus              viewdata.RuntimeStatus
+	AuthorityCollectResources           resources.Snapshot
+	AuthorityTokenMetadata              []auth.TokenRecord
+	AuthorityCodexHealth                viewdata.CodexHealthReport
+	AuthorityCodexDoctor                codex.DoctorReport
+	AuthorityClaudeHealth               viewdata.ClaudeHealthReport
+	AuthorityClaudeDoctor               claude.DoctorReport
+	AuthorityCodexSessions              []viewdata.CodexSessionSummary
+	AuthorityClaudeSessions             []viewdata.ClaudeSessionSummary
+	AuthorityGoalProgress               viewdata.GoalProgress
+	AuthorityDefaultCodexDispatchAgent  string
+	AuthorityDefaultClaudeDispatchAgent string
+	AuthoritySelectedCodexModel         string
+	AuthoritySelectedClaudeModel        string
+
+	MemoryOverview        viewdata.MemoryOverview
+	MemoryRecord          model.MemoryRecordV2
+	ProviderOverview      []viewdata.ProviderStatus
+	PlanOverview          viewdata.PlanOverview
+	VerifyOverview        viewdata.VerifyOverview
+	SecurityOverview      viewdata.SecurityOverview
+	ActiveGoal            model.GoalContract
+	GoalRevision          model.GoalContract
+	Budget                *model.ConsumedBudget
+	GoalTermination       *model.GoalTermination
+	ActiveLease           model.ActiveLease
+	Grant                 authz.RoleBinding
+	SchemaVersion         int
+	ObjectCount           int
+	Settings              settingscatalog.Snapshot
+	ExecutionPlan         plan.ExecutionPlan
+	Tasks                 []model.Task
+	Agents                []model.Agent
+	Artifacts             []model.Artifact
+	Events                []model.Event
+	ExecutionRuns         []execution.ExecutionRun
+	CodexModelPreference  model.ExecutionModelPreference
+	ClaudeModelPreference model.ExecutionModelPreference
+	ProviderModels        providers.Catalog
+
 	Runs   []RunDTO
 	Cursor Cursor
 }
