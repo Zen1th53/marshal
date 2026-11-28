@@ -196,6 +196,7 @@
     <section class="panel" aria-label="NOW technical diagram">
       <h2>NOW technical diagram</h2>
       <div class="aw-toolbar">
+        <label>Revision <select id="aw-revision"><option value="">Current workspace</option></select></label>
         <button id="aw-load" class="primary" type="button">Refresh diagram</button>
         <div class="filters" role="group" aria-label="Finding severity">
           <button id="aw-severity-all" type="button" aria-pressed="true">All</button>
@@ -212,7 +213,8 @@
       </div>
       <p id="aw-notice" role="status"></p>
       <div id="architecture-confirm" role="status"></div>
-      <div id="aw-views"></div>
+      <details><summary>Revision baseline, coverage and evidence</summary><div id="aw-evidence"></div></details>
+        <div id="aw-views"></div>
     </section>
     <dl id="ar-facts" class="kv big"></dl>
     <div id="ar-acts" class="acts"></div>

@@ -18,6 +18,7 @@ func (r *Runtime) ArchitectureWorkspace(ctx context.Context, reviewer ...archite
 	if err != nil {
 		return architectureworkspace.Snapshot{}, err
 	}
+	baseline := architectureBaseline(r.ProjectRoot())
 	report, checkErr := r.ArchitectureConformance(ctx, "HEAD")
 	observations := architectureworkspace.Conformance(report.Findings)
 	for _, file := range report.UnownedSample {
@@ -44,5 +45,29 @@ func (r *Runtime) ArchitectureWorkspace(ctx context.Context, reviewer ...archite
 	} else if report.Truncated || report.MoreFindings > 0 || report.UnownedFiles > len(report.UnownedSample) {
 		snapshot.Notice += " Conformance results are partial."
 	}
+
+	project := r.ProjectContractBinding().StorageID
+	history, historyErr := r.store.ArchitectureSetHistory(ctx, project)
+	if historyErr != nil {
+		return snapshot, historyErr
+	}
+	if len(history) == 0 {
+		after := architectureBaseline(r.ProjectRoot())
+		if baseline.Commit != after.Commit || baseline.DirtyDigest != after.DirtyDigest {
+			return snapshot, errors.New("source baseline changed; refresh architecture")
+		}
+		set, setErr := architectureworkspace.NewLegacySet(accepted.Contract, records, snapshot, baseline)
+		if setErr != nil {
+			return snapshot, setErr
+		}
+		if setErr = r.store.AppendArchitectureSet(ctx, project, set); setErr != nil {
+			// Another reader may have imported the same legacy contract first.
+			if _, readErr := r.store.ReadArchitectureSet(ctx, project, "NOW", 1); readErr != nil {
+				return snapshot, setErr
+			}
+		}
+		history, err = r.store.ArchitectureSetHistory(ctx, project)
+	}
+	snapshot.History = history
 	return snapshot, err
 }

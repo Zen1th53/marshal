@@ -150,3 +150,14 @@ let opened=false;
 $('aw-views').querySelectorAll=()=>[{getAttribute:()=> 'api',scrollIntoView(){},onclick(){opened=true;}}];
 vm.runInContext('awDeepLink()',context);
 assert.equal(opened,true);
+
+// Frozen revisions expose evidence and suppress all owner mutation controls.
+context.snapshot.read_only=true;
+context.snapshot.baseline={commit:'abc123',dirty_digest:'clean',build_tags:[]};
+context.snapshot.evidence_refs=[{id:'receipt',source:'src/api.go:3',digest:'sha256:receipt'}];
+context.snapshot.coverage=[{scope:'project',status:'unknown'}];
+vm.runInContext('awSnapshot=snapshot;awDraw()',context);
+assert.ok($('aw-evidence').children.some(n=>n.textContent.includes('src/api.go:3')));
+vm.runInContext('awOpen(testSVG,anchor,"checkout",snapshot.findings.checkout)',context);
+assert.ok(!testSVG.children.at(-1).children[0].children.some(n=>n.textContent==='Preview owner note'));
+assert.equal(typeof $('aw-revision').onchange,'function');

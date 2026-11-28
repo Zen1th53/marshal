@@ -521,8 +521,8 @@
     },
     {
       "path": "docs/architecture-workspace.md",
-      "sha256": "640961a24d4892920c830b01cef0a41aa333d51ad9b7ce838084b325047ed4d5",
-      "bytes": 1691
+      "sha256": "3286c887ba9ad32e9253e92eaca6a020d417f230cf129cc68302ca6710b19d6a",
+      "bytes": 2694
     },
     {
       "path": "docs/assets/marshal-tui.png",
@@ -591,8 +591,8 @@
     },
     {
       "path": "docs/features.yaml",
-      "sha256": "d38a8e72f348295d78d091d01cb94894f471c2bd051516d789ad154be37ff233",
-      "bytes": 127838
+      "sha256": "1622d42326270cfddb7f12a1c04368be5ff18e9a7ce2e3cd35aef750a5a0d677",
+      "bytes": 128836
     },
     {
       "path": "docs/getting-started.md",
@@ -1450,6 +1450,21 @@
       "bytes": 23543
     },
     {
+      "path": "internal/app/architecture_sets.go",
+      "sha256": "d052c6fe08c0223a2b9d9d0840031ddc5f8ce1ef36ada09e49ba3f705679de74",
+      "bytes": 2100
+    },
+    {
+      "path": "internal/app/architecture_sets_default.go",
+      "sha256": "ba4ee1ff269223192f1e2bbbe548f3a17c9d08eef211be3dc3ace934be283808",
+      "bytes": 104
+    },
+    {
+      "path": "internal/app/architecture_sets_extreme.go",
+      "sha256": "e3a7fb25729450e61e558d620392e414ef1193405ac4017063a1e84600b0b0a0",
+      "bytes": 95
+    },
+    {
       "path": "internal/app/architecture_status.go",
       "sha256": "479a1c7eb3c046369582fcb733a1cd31d45439bef72d02ac2ca2ba15d0399fc4",
       "bytes": 2896
@@ -1471,8 +1486,8 @@
     },
     {
       "path": "internal/app/architecture_workspace_default.go",
-      "sha256": "212f6f598bb0a14bc21123c18a5634b120783c9efb87856f373df1ada186ef66",
-      "bytes": 370
+      "sha256": "5e3c1bb420b559781c6437bed1354e3ac902ed9701f21c2cddf22d026960bd2f",
+      "bytes": 522
     },
     {
       "path": "internal/app/architecture_workspace_default_test.go",
@@ -1481,13 +1496,13 @@
     },
     {
       "path": "internal/app/architecture_workspace_extreme.go",
-      "sha256": "07f5e33e76fc715ca8c6dd72dca1e117d07e8ab466dec5147da5186d0b5f9d52",
-      "bytes": 2247
+      "sha256": "ac2a14b1972e763cc3191a1a46306cf7d12c92a04f0b0ed1bc139a4caab160b1",
+      "bytes": 3238
     },
     {
       "path": "internal/app/architecture_workspace_extreme_test.go",
-      "sha256": "4c22d9b4a13d89653c1491dbe4070bd69c862909bc45b9e6232eba77f4474fd2",
-      "bytes": 898
+      "sha256": "3a4bab3f32d5b8539e308d1a22bf6c4b7a02cc57d881fe5184a947554721f694",
+      "bytes": 1875
     },
     {
       "path": "internal/app/board_readiness.go",
@@ -5251,13 +5266,23 @@
     },
     {
       "path": "internal/architectureworkspace/projection.go",
-      "sha256": "51ca5410ce87c11ede4d049a8d23da2a74268a3696c416799dd17aaa3e362894",
-      "bytes": 5529
+      "sha256": "1cca65567b8e341b9bfc34679235cd174d2083d52bfb1fe06d1de6700eabba5f",
+      "bytes": 6125
     },
     {
       "path": "internal/architectureworkspace/projection_test.go",
       "sha256": "cefc09238a45bd0ca9ed03686490a8bdbbec5acb6efb4d3fa16896f3c0b3381a",
       "bytes": 4724
+    },
+    {
+      "path": "internal/architectureworkspace/sets.go",
+      "sha256": "09d60d90d13e47d7aa4f94926822584b3690c11cb95a19fa7bbb8a86935ad7b5",
+      "bytes": 7570
+    },
+    {
+      "path": "internal/architectureworkspace/sets_test.go",
+      "sha256": "652867e510a621dd3754a8010574113a38f5ec62e063da89dabd22b5835aaa2b",
+      "bytes": 4173
     },
     {
       "path": "internal/artifact/gc_test.go",
@@ -10768,6 +10793,16 @@
       "path": "internal/store/architecture_migration.go",
       "sha256": "f2a04626373fb5bc7305c1e6ef514cddccc1d0b4c38b56ed6699b2359d13c75c",
       "bytes": 1692
+    },
+    {
+      "path": "internal/store/architecture_sets.go",
+      "sha256": "f2b5785611814464afb1b681d1d49bced1543df11da230be3ae788f1d1fb2ce5",
+      "bytes": 4145
+    },
+    {
+      "path": "internal/store/architecture_sets_test.go",
+      "sha256": "1a859db7742654e118f4addff1d0d5de1e5e0abf1c25cb608d0017d4479ed488",
+      "bytes": 2256
     },
     {
       "path": "internal/store/architecture_store_identity_linux.go",
@@ -16776,8 +16811,8 @@
     },
     {
       "path": "internal/tui/webboard.go",
-      "sha256": "6f5e0bf13abfb96a9086073041707e76e52db9dea307a50bc0fa8481180b9ea4",
-      "bytes": 10478
+      "sha256": "b7b1a746ac786a0b4fce5d0ba0e42f83a4bce6ce59eb1f7218326ad866fdca4d",
+      "bytes": 10512
     },
     {
       "path": "internal/tui/webboard_act.go",
@@ -17251,13 +17286,13 @@
     },
     {
       "path": "internal/webboard/architecture.go",
-      "sha256": "a14c0b5c5c31414acbe80401dbcb612585200fb42d25da71ed9ffb0635bd8261",
-      "bytes": 1107
+      "sha256": "f0ca8d4e8f6f505ae39f25929070179048a4e20fcc5c412a58e3c3ba9a19950e",
+      "bytes": 1802
     },
     {
       "path": "internal/webboard/architecture_test.go",
-      "sha256": "9d300d504e05424d9027f282f0991156f031582f48864deed71f90b0473b9a40",
-      "bytes": 2041
+      "sha256": "fecf5e3ccc1790ffdf66ed2b3334c73c96315acebe6c5b2a35bd7145630747d5",
+      "bytes": 3250
     },
     {
       "path": "internal/webboard/commands.go",
@@ -17311,13 +17346,13 @@
     },
     {
       "path": "internal/webboard/page/app.js",
-      "sha256": "d520c8d061ab53d95d5a4075b4ddac9385838b099a60b57bfbe426acfac1feea",
-      "bytes": 112084
+      "sha256": "275715730362e25c4d696715ff73ccb6fcd2822e3f6142b534940accf36b97d3",
+      "bytes": 113633
     },
     {
       "path": "internal/webboard/page/index.html",
-      "sha256": "e1c25feb6d21bee883e86988aaa6b2349087300c2329469b92bb3d40c77bcc75",
-      "bytes": 16275
+      "sha256": "f99c84dc587ae73fd3c8ac97cb06f28c491484b683a9a032c046f0867543c9ff",
+      "bytes": 16500
     },
     {
       "path": "internal/webboard/page_visibility_test.go",
@@ -17351,8 +17386,8 @@
     },
     {
       "path": "internal/webboard/testdata/architecture.cjs",
-      "sha256": "52c3baa7d4423b41177bd261d87c56da27b7c0d350e50f7489466f9b0822529a",
-      "bytes": 11704
+      "sha256": "15fe80106b209e64ce7b6d16ecb4f1918fdf9b4f9e3fe14e4429c27be84bfd1c",
+      "bytes": 12450
     },
     {
       "path": "internal/webboard/testdata/card.cjs",
@@ -18281,8 +18316,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "cc8fef79f165f818f5fa2a7d73e290dadd2999f64360dc138135152108354a97",
-      "bytes": 481064
+      "sha256": "bed55f9bb9c1565326c44cb40aa037a63fc335025df592defb74c5b12a50833d",
+      "bytes": 481700
     },
     {
       "path": "tools/extreme/prq/main_default.go",

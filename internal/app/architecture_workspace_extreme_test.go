@@ -3,6 +3,7 @@
 package app
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/architectureworkspace"
@@ -27,5 +28,33 @@ func TestArchitectureWorkspaceRetainsAdvisoryAndReviewerFindings(t *testing.T) {
 	}
 	if len(snapshot.Areas["web"]) != 1 {
 		t.Fatalf("unimplemented child not rolled up: %#v", snapshot.Areas)
+	}
+}
+
+func TestArchitectureRevisionStaysFrozenWhenHeadMoves(t *testing.T) {
+	r, dir := conformanceRuntime(t, false)
+	if _, err := r.ArchitectureWorkspace(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	before, err := r.ArchitectureSetHistory(t.Context(), "NOW", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !before.ReadOnly || before.StaleBaseline || before.Selected == nil {
+		t.Fatal("invalid initial historical view")
+	}
+	frozen, _ := json.Marshal(before.Layouts)
+	writeRepoFile(t, dir, "internal/api/h.go", "package api\n")
+	gitTest(t, dir, "commit", "-am", "Update service")
+	after, err := r.ArchitectureSetHistory(t.Context(), "NOW", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	actual, _ := json.Marshal(after.Layouts)
+	if !after.StaleBaseline || string(actual) != string(frozen) {
+		t.Fatal("history changed or moved HEAD not disclosed")
+	}
+	if len(after.History) != 1 || after.Baseline.Commit != before.Baseline.Commit {
+		t.Fatal("historical baseline changed")
 	}
 }
