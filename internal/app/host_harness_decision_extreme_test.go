@@ -112,7 +112,7 @@ printf '%s\n' '{"type":"text","part":{"text":"MARSHAL_PROBE_OK"}}'
 			if err := host.DecideProposalPermission(ctx, req, allow, source); !errors.Is(err, transport.err) {
 				t.Fatalf("delivery error lost: %v", err)
 			}
-			if len(host.PendingPermissions()) != 1 {
+			if len(host.PendingPermissions()) != 1 || host.ProposalDecisionDelivered(req) {
 				t.Fatal("failed delivery dropped the decision")
 			}
 			transport.err = nil
@@ -131,7 +131,7 @@ printf '%s\n' '{"type":"text","part":{"text":"MARSHAL_PROBE_OK"}}'
 			if len(transport.turns) != 1 || transport.turns[0].ID != "decision:"+req.ProposalID || !strings.Contains(transport.turns[0].Text, outcome+": "+object) {
 				t.Fatalf("Marshal delivery: %+v", transport.turns)
 			}
-			if len(host.PendingPermissions()) != 0 {
+			if len(host.PendingPermissions()) != 0 || !host.ProposalDecisionDelivered(req) {
 				t.Fatal("delivered decision remained pending")
 			}
 			profile, profileErr := r.store.GetHarnessProfile(ctx, "opencode")

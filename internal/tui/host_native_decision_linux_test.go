@@ -5,6 +5,7 @@ package tui
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -120,58 +121,80 @@ func TestHostSettingProposalBoardUsesHostDelivery(t *testing.T) {
 }
 
 func TestHostHarnessProposalBoardUsesHostDelivery(t *testing.T) {
-	w, root, dir, tr := nativeChatLaunchFixture(t)
-	host, err := app.NewExecutionHost(w.runtime)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer host.Shutdown(context.Background())
-	w.AttachExecutionHost(host)
-	_, _, dir, err = w.prepareProposalMCP("claude", root, nil, nil, dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tr.session.SessionID = "native-session"
-	w.attachNativeChat(tr, root, dir, nil, nil, nil, "", false, "claude")
-	w.activateNativeProposalMCP(dir)
-	lease := w.proposalMCP.active
-	object := "/harness verify opencode opencode/test"
-	raw, _ := json.Marshal(map[string]any{"submission_id": "board-harness", "proposal": map[string]string{"action": "harness-verify", "provider": "opencode", "model": "opencode/test"}})
-	if _, err := w.handleProposalMCP(t.Context(), lease, "submit", raw); err != nil {
-		t.Fatal(err)
-	}
-	pending := host.PendingPermissions()
-	if len(pending) != 1 {
-		t.Fatalf("pending requests: %+v", pending)
-	}
-	w.permissions.mu.Lock()
-	w.permissions.inbox = append(w.permissions.inbox, pending[0])
-	w.permissions.mu.Unlock()
-	w.inboxView.Update(w.boardInbox())
-	if !w.inboxView.Begin('d') {
-		t.Fatal("Board did not accept decision")
-	}
-	item, ok := w.inboxView.Current()
-	if !ok {
-		t.Fatal("missing Board item")
-	}
-	w.inboxView.Input(item.Canonical)
-	decision, ok := w.inboxView.Confirm()
-	if !ok {
-		t.Fatal("Board did not confirm decision")
-	}
-	if err := w.decideInbox(t.Context(), decision); err != nil {
-		t.Fatal(err)
-	}
-	tr.mu.Lock()
-	sent := append([]string(nil), tr.sent...)
-	tr.mu.Unlock()
-	found := false
-	for _, text := range sent {
-		found = found || strings.Contains(text, "declined: "+object)
-	}
-	if !found || len(host.PendingPermissions()) != 0 {
-		t.Fatalf("Board did not use host delivery: %+v", sent)
+	for _, allow := range []bool{false, true} {
+		t.Run(fmt.Sprint(allow), func(t *testing.T) {
+			w, root, dir, tr := nativeChatLaunchFixture(t)
+			host, err := app.NewExecutionHost(w.runtime)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer host.Shutdown(context.Background())
+			w.AttachExecutionHost(host)
+			_, _, dir, err = w.prepareProposalMCP("claude", root, nil, nil, dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tr.session.SessionID = "native-session"
+			w.attachNativeChat(tr, root, dir, nil, nil, nil, "", false, "claude")
+			w.activateNativeProposalMCP(dir)
+			lease := w.proposalMCP.active
+			provider := "opencode"
+			if allow {
+				provider = "unavailable"
+			}
+			object := "/harness verify " + provider + " opencode/test"
+			raw, _ := json.Marshal(map[string]any{"submission_id": "board-harness", "proposal": map[string]string{"action": "harness-verify", "provider": provider, "model": "opencode/test"}})
+			if _, err := w.handleProposalMCP(t.Context(), lease, "submit", raw); err != nil {
+				t.Fatal(err)
+			}
+			pending := host.PendingPermissions()
+			if len(pending) != 1 {
+				t.Fatalf("pending requests: %+v", pending)
+			}
+			w.permissions.mu.Lock()
+			w.permissions.inbox = append(w.permissions.inbox, pending[0])
+			w.permissions.mu.Unlock()
+			w.inboxView.Update(w.boardInbox())
+			action := 'd'
+			if allow {
+				action = 'a'
+			}
+			if !w.inboxView.Begin(action) {
+				t.Fatal("Board did not accept decision")
+			}
+			item, ok := w.inboxView.Current()
+			if !ok {
+				t.Fatal("missing Board item")
+			}
+			w.inboxView.Input(item.Canonical)
+			decision, ok := w.inboxView.Confirm()
+			if !ok {
+				t.Fatal("Board did not confirm decision")
+			}
+			if err := w.decideInbox(t.Context(), decision); (err != nil) != allow {
+				t.Fatalf("unexpected application result: %v", err)
+			}
+			tr.mu.Lock()
+			sent := append([]string(nil), tr.sent...)
+			tr.mu.Unlock()
+			outcome := "declined"
+			if allow {
+				outcome = "failed"
+			}
+			found := false
+			for _, text := range sent {
+				found = found || strings.Contains(text, outcome+": "+object)
+			}
+			if !found || len(host.PendingPermissions()) != 0 {
+				t.Fatalf("Board did not use host delivery: %+v", sent)
+			}
+			w.permissions.mu.Lock()
+			remaining := len(w.permissions.inbox)
+			w.permissions.mu.Unlock()
+			if remaining != 0 {
+				t.Fatal("delivered outcome remained in the Board inbox")
+			}
+		})
 	}
 }
 
