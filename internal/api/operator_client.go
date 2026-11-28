@@ -33,6 +33,10 @@ func (w OperatorCommand) Command() (control.Command, error) {
 		op = control.RunStop{}
 	case "task/retry":
 		op = control.TaskRetry{}
+	case "marshal/execute":
+		op = control.MarshalExecute{}
+	case "marshal/stop":
+		op = control.MarshalStop{}
 	default:
 		return control.Command{}, fmt.Errorf("%w: unknown operator operation %q", model.ErrInvalid, w.Operation)
 	}
@@ -46,6 +50,14 @@ func (c *Client) OperatorSnapshot(ctx context.Context, runID string) (control.Sn
 	var value control.Snapshot
 	_, err := c.do(ctx, http.MethodGet, "/v1/operator/snapshot?run="+url.QueryEscape(runID), nil, &value)
 	return value, err
+}
+
+// OperatorMarshalExecution reads the host's admitted execution. An empty ID
+// selects the latest admission without creating or resuming any work.
+func (c *Client) OperatorMarshalExecution(ctx context.Context, runID string) (control.MarshalExecutionState, error) {
+	var value control.Snapshot
+	_, err := c.do(ctx, http.MethodGet, "/v1/operator/snapshot?execution="+url.QueryEscape(runID), nil, &value)
+	return value.MarshalExecution, err
 }
 
 func (c *Client) OperatorSubmit(ctx context.Context, command OperatorCommand) (control.Receipt, error) {

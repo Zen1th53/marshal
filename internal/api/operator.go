@@ -46,6 +46,9 @@ func NewConfinedOperatorServer(runtime *app.Runtime, host control.Client, creden
 		return struct{ Version, ProjectID string }{"v1", runtime.ProjectID()}, nil
 	}))
 	mux.HandleFunc("GET /v1/operator/snapshot", s.handle(func(ctx context.Context, r *http.Request) (any, error) {
+		if r.URL.Query().Has("execution") {
+			return host.Snapshot(ctx, control.MarshalExecution{ID: r.URL.Query().Get("execution")})
+		}
 		if id := r.URL.Query().Get("run"); id != "" {
 			return host.Snapshot(ctx, control.Run{ID: id})
 		}
