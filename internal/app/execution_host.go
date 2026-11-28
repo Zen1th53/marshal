@@ -18,9 +18,11 @@ import (
 
 // ExecutionHost owns admitted execution until completion or explicit shutdown.
 // Clients may discard their subscriptions without changing an admitted run.
-// Transport composition remains with the caller during the staged extraction.
+// Native transports share the host lifetime.
 type ExecutionHost struct {
-	latest string
+	latest          string
+	nativeTransport *NativeTransport
+	shutdownErr     error
 
 	*ControlAdapter
 	mu            sync.Mutex
@@ -58,7 +60,7 @@ func NewExecutionHost(r *Runtime) (*ExecutionHost, error) {
 	}
 	r.executionHostActive = true
 	r.ownerMu.Unlock()
-	return &ExecutionHost{ControlAdapter: NewControlAdapter(r), services: map[string]*MarshalService{}, executions: map[string]*hostExecution{}, nativeCancels: map[string][]context.CancelFunc{}, commands: map[string]control.Command{}, receipts: map[string]control.Receipt{}, done: make(chan struct{})}, nil
+	return &ExecutionHost{nativeTransport: newHostNativeTransport(r), ControlAdapter: NewControlAdapter(r), services: map[string]*MarshalService{}, executions: map[string]*hostExecution{}, nativeCancels: map[string][]context.CancelFunc{}, commands: map[string]control.Command{}, receipts: map[string]control.Receipt{}, done: make(chan struct{})}, nil
 }
 
 // BindMarshal installs composition for future admissions, never replacing the
@@ -296,6 +298,7 @@ func (h *ExecutionHost) Shutdown(ctx context.Context) error {
 		}
 		go func() {
 			h.wg.Wait()
+			h.shutdownErr = h.nativeTransport.Close()
 			h.runtime.ownerMu.Lock()
 			h.runtime.executionHostActive = false
 			h.runtime.ownerMu.Unlock()
@@ -306,7 +309,7 @@ func (h *ExecutionHost) Shutdown(ctx context.Context) error {
 	h.mu.Unlock()
 	select {
 	case <-h.done:
-		return nil
+		return h.shutdownErr
 	case <-ctx.Done():
 		return ctx.Err()
 	}
@@ -354,3 +357,6 @@ func (r *Runtime) MarshalNativeApprovalWaiting(s *MarshalService, run marshal.Ru
 	}
 	return false
 }
+
+// NativeTransport is the app-owned launch service selected at composition.
+func (h *ExecutionHost) NativeTransport() *NativeTransport { return h.nativeTransport }

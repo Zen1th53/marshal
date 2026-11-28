@@ -2,112 +2,43 @@ package tui
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
-	"github.com/Zen1th53/marshal/internal/processgroup"
 	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
-type agentRecord struct {
-	Namespace       string                 `json:"state_namespace,omitempty"`
-	LaunchOrigin    nativeLaunchOrigin     `json:"launch_origin,omitempty"`
-	ExecutionRunID  string                 `json:"execution_run_id"`
-	CanonicalTaskID string                 `json:"canonical_task_id"`
-	RunID           string                 `json:"run_id"`
-	Project         string                 `json:"project"`
-	Session         string                 `json:"session"`
-	ID              string                 `json:"id"`
-	Role            string                 `json:"role"`
-	TaskID          string                 `json:"task_id"`
-	Provider        string                 `json:"provider"`
-	Label           string                 `json:"label"`
-	Window          string                 `json:"window"`
-	Pane            string                 `json:"pane"`
-	PanePID         int                    `json:"pane_pid,omitempty"`
-	Supervisor      processgroup.Reference `json:"supervisor"`
-	Outcome         string                 `json:"outcome,omitempty"`
-}
+type agentRecord = app.NativeAgentRecord
 
-func agentRecordPath(root, pane string) string {
-	return filepath.Join(root, statepath.DirName, "tmux-panes", strings.ReplaceAll(pane, "%", "pane-")+".json")
-}
+func agentRecordPath(root, pane string) string { return app.NativeAgentRecordPath(root, pane) }
 func loadAgentRecord(root, pane string) (agentRecord, error) {
-	var record agentRecord
-	if err := statepath.CheckPath(root, agentRecordPath(root, pane)); err != nil {
-		return record, err
-	}
-	data, err := os.ReadFile(agentRecordPath(root, pane))
-	if err != nil {
-		return record, err
-	}
-	err = json.Unmarshal(data, &record)
-	if err == nil && (record.Pane != pane || !tmux.SessionBelongs(record.Session, root) || (record.Namespace != statepath.DirName && (statepath.PublicEngine || record.Namespace != ""))) {
-		err = fmt.Errorf("pane identity mismatch")
-	}
-	return record, err
+	return app.LoadNativeAgentRecord(root, pane)
 }
 
 // tmux reuses pane IDs after its server restarts, so a pane ID alone does
 // not identify the pane a record was written for. The pane's process pins it;
 // records written before that was stored fall back to the hosting window.
 func (w *Workspace) agentRecordHostedBy(record agentRecord, p tmux.PaneInfo) bool {
-	if record.PanePID > 0 {
-		return record.PanePID == p.PID
-	}
-	if record.Window != "" && record.Window == p.WindowName {
-		return true
-	}
-	// A joined agent pane lives in the MARSHAL window under that window's name.
-	return w.tmuxMarshalWinID != "" && p.WindowID == w.tmuxMarshalWinID && p.PaneID != w.tmuxMarshalPaneID
+	return app.NativeAgentHostedBy(record, p, w.tmuxMarshalWinID, w.tmuxMarshalPaneID)
 }
+
 func saveAgentRecord(root, session string, a *activeTmuxAgent) error {
-	if err := statepath.CheckPath(root, agentRecordPath(root, a.paneID)); err != nil {
-		return err
-	}
-	if !tmux.SessionBelongs(session, root) {
-		return fmt.Errorf("agent session belongs to a different namespace")
-	}
-	if a.paneID == "" {
-		return nil
-	}
 	record := agentRecord{Namespace: statepath.DirName, LaunchOrigin: a.launchOrigin, ExecutionRunID: a.executionRunID, CanonicalTaskID: a.canonicalTaskID, RunID: a.runID, Project: tmux.ProjectHash(root), Session: session, ID: a.id, Role: a.role, TaskID: a.taskID, Provider: a.provider, Label: a.label, Window: a.window, Pane: a.paneID, PanePID: a.pid, Supervisor: a.supervisor, Outcome: a.state}
-	data, err := json.Marshal(record)
-	if err != nil {
-		return err
-	}
-	path := agentRecordPath(root, a.paneID)
-	dir := filepath.Dir(path)
-	if err = os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
-	file, err := os.CreateTemp(dir, ".pane-")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	_, err = file.Write(data)
-	if err == nil {
-		err = file.Sync()
-	}
-	closeErr := file.Close()
-	if err != nil {
-		return err
-	}
-	if closeErr != nil {
-		return closeErr
-	}
-	return os.Rename(file.Name(), path)
+	return app.SaveNativeAgentRecord(root, session, record)
 }
 func (w *Workspace) stopAgent(a *activeTmuxAgent) error {
 	w.tmuxMu.Lock()
 	a = copyAgentLocked(a)
 	w.tmuxMu.Unlock()
+	if a.hostOwned && w.executionHost != nil {
+		_, err := w.executionHost.NativeTransport().StopTask(context.Background(), a.id)
+		return err
+	}
 	if a.role == "marshal-chat" {
 		return fmt.Errorf("Marshal chat cannot be stopped as a worker")
 	}
@@ -117,6 +48,9 @@ func (w *Workspace) stopAgent(a *activeTmuxAgent) error {
 	return driver.StopRecovered(a.supervisor)
 }
 func (w *Workspace) retainAndCloseAgent(ctx context.Context, a *activeTmuxAgent, root, outcome string) error {
+	if a.hostOwned && w.executionHost != nil {
+		return nil
+	}
 	w.revokeProposalMCP(a)
 	a.cleanupMu.Lock()
 	if a.cleaned {
@@ -231,43 +165,6 @@ func (w *Workspace) retainAndCloseAgent(ctx context.Context, a *activeTmuxAgent,
 
 // The relay exit status is not the worker result. Keep the driver result durable
 // so a replacement workspace can finish observing a hosted worker.
-func agentOutcomePath(root, id string) string {
-	return filepath.Join(root, statepath.DirName, "tmux-outcomes", id+".json")
-}
-func agentCompletion(root, id string) func(int) error {
-	return func(code int) error {
-		path := agentOutcomePath(root, id)
-		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-			return err
-		}
-		f, err := os.CreateTemp(filepath.Dir(path), ".outcome-")
-		if err != nil {
-			return err
-		}
-		defer os.Remove(f.Name())
-		data, _ := json.Marshal(code)
-		_, err = f.Write(data)
-		if err == nil {
-			err = f.Sync()
-		}
-		closeErr := f.Close()
-		if err != nil {
-			return err
-		}
-		if closeErr != nil {
-			return closeErr
-		}
-		return os.Rename(f.Name(), path)
-	}
-}
-
-func resetAgentOutcome(root, id string) error {
-	if id == "" || strings.ContainsAny(id, "/\\") {
-		return fmt.Errorf("invalid outcome identity")
-	}
-	err := os.Remove(agentOutcomePath(root, id))
-	if os.IsNotExist(err) {
-		return nil
-	}
-	return err
-}
+func agentOutcomePath(root, id string) string         { return app.NativeAgentOutcomePath(root, id) }
+func agentCompletion(root, id string) func(int) error { return app.NativeAgentCompletion(root, id) }
+func resetAgentOutcome(root, id string) error         { return app.ResetNativeAgentOutcome(root, id) }

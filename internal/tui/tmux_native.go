@@ -48,18 +48,15 @@ func inferStateFromTitle(title string) string {
 
 // Launch origin is supplied by the command or dispatch boundary, never inferred
 // from the provider or whether a launch changes focus.
-type nativeLaunchOrigin string
+type nativeLaunchOrigin = app.NativeLaunchOrigin
 
 const (
-	nativeLaunchOperator  nativeLaunchOrigin = "operator"
-	nativeLaunchAutomated nativeLaunchOrigin = "automated"
+	nativeLaunchOperator  = app.NativeLaunchOperator
+	nativeLaunchAutomated = app.NativeLaunchAutomated
 )
 
-func (origin nativeLaunchOrigin) readOnly(isChat bool) bool {
-	return !isChat && origin != nativeLaunchOperator
-}
-
 type activeTmuxAgent struct {
+	hostOwned       bool
 	launchOrigin    nativeLaunchOrigin
 	canonicalTaskID string
 	executionRunID  string
@@ -149,6 +146,9 @@ func (w *Workspace) InitTmux(root ...string) {
 	if tmux.IsInsideTmux() {
 		_ = w.bindWorkspaceKeys(context.Background(), pane, projectRoot)
 	}
+	if w.executionHost != nil {
+		w.observeHostTasks()
+	}
 	w.recoverSurvivingWorkers(projectRoot)
 	if tmux.IsInsideTmux() {
 		_ = tmux.SelectWindow(context.Background(), target)
@@ -209,24 +209,27 @@ func (w *Workspace) recoverSurvivingWorkers(projectRoot string) {
 		if exists {
 			continue
 		}
-		agent := &activeTmuxAgent{id: record.ID, role: record.Role, taskID: record.TaskID, runID: record.RunID, executionRunID: record.ExecutionRunID, canonicalTaskID: record.CanonicalTaskID, provider: record.Provider, label: record.Label, window: record.Window, windowID: p.WindowID, paneID: p.PaneID, pid: p.PID, state: "working", launchOrigin: record.LaunchOrigin, readOnly: record.LaunchOrigin.readOnly(record.Role == "marshal-chat"), supervisor: record.Supervisor, isJoined: p.WindowID == w.tmuxMarshalWinID}
+		agent := &activeTmuxAgent{id: record.ID, role: record.Role, taskID: record.TaskID, runID: record.RunID, executionRunID: record.ExecutionRunID, canonicalTaskID: record.CanonicalTaskID, provider: record.Provider, label: record.Label, window: record.Window, windowID: p.WindowID, paneID: p.PaneID, pid: p.PID, state: "working", launchOrigin: record.LaunchOrigin, readOnly: record.LaunchOrigin.ReadOnly(record.Role == "marshal-chat"), supervisor: record.Supervisor, isJoined: p.WindowID == w.tmuxMarshalWinID}
 		agentCtx, cancel := context.WithCancel(context.Background())
 		agent.cancel = cancel
 		agent.doneChan = make(chan struct{})
 		var watch *nativeHistoryWatch
 		var saved chatBinding
 		var chatRecoveryErr error
+		hostOwnedChat := record.Role == "marshal-chat" && w.executionHost != nil && w.executionHost.NativeTransport().OwnsNativeWindow(p.PaneID, p.PID)
 		if record.Role == "marshal-chat" {
 			rights := w.marshalExecutionRights(agentCtx)
 			w.noteMarshalWrites(agent.provider, rights)
-			decision := w.enforceMarshalLaunchConfinement(agentCtx, surfaceWorkspaceNativeReattach, agent.provider, projectRoot, rights)
-			// A surviving process has no fresh isolation proof. Retire it and rebuild
-			// its command through the normal confined launch path.
-			if !decision.Allowed || decision.ToolOnlyFallback || decision.Mechanism == confinementOSBwrap {
-				_ = tmux.KillPane(agentCtx, agent.paneID)
-				cancel()
-				w.RecordActivity("Previous chat retired; a confined launch is required.")
-				continue
+			// A previous host has no current isolation proof. A launch owned by
+			// this host retains its proof when only the terminal is replaced.
+			if !hostOwnedChat {
+				decision := w.enforceMarshalLaunchConfinement(agentCtx, surfaceWorkspaceNativeReattach, agent.provider, projectRoot, rights)
+				if !decision.Allowed || decision.ToolOnlyFallback || decision.Mechanism == confinementOSBwrap {
+					_ = tmux.KillPane(agentCtx, agent.paneID)
+					cancel()
+					w.RecordActivity("Previous chat retired; a confined launch is required.")
+					continue
+				}
 			}
 			saved = loadChatBinding(projectRoot)
 			checked, checkErr := confineMarshalChat(agent.provider, projectRoot, slices.Clone(saved.Args), rights)
@@ -257,7 +260,7 @@ func (w *Workspace) recoverSurvivingWorkers(projectRoot string) {
 		w.tmuxActiveWins[record.ID] = agent
 		w.tmuxMu.Unlock()
 		if record.Role == "marshal-chat" {
-			if chatRecoveryErr == nil {
+			if chatRecoveryErr == nil && !hostOwnedChat {
 				chatRecoveryErr = w.restoreRecoveredChatMCP(agentCtx, projectRoot, agent, saved)
 			}
 			if chatRecoveryErr == nil {
@@ -390,7 +393,12 @@ func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) er
 		return marshalNotStarted(provider, err)
 	}
 
-	if err := tmux.NewWindow(ctx, w.tmuxSession, winName, projectRoot, env, cmd); err != nil {
+	if w.executionHost != nil {
+		_, err = w.executionHost.NativeTransport().LaunchNativeWindow(ctx, app.NativeWindowRequest{Root: projectRoot, Session: w.tmuxSession, ID: "marshal-chat", Name: winName, Provider: provider, Env: env, Command: cmd, Origin: nativeLaunchOperator})
+	} else {
+		err = tmux.NewWindow(ctx, w.tmuxSession, winName, projectRoot, env, cmd)
+	}
+	if err != nil {
 		return marshalNotStarted(provider, fmt.Errorf("tmux window not opened: %w", redactedCause{err}))
 	}
 	launched = true
@@ -591,9 +599,16 @@ func (w *Workspace) respawnMarshalChat(ctx context.Context, agent *activeTmuxAge
 	// minted above takes over its open requests and submissions.
 	w.retireProposalMCPForResume(original)
 	w.chatRestarted()
-	err = tmux.RespawnPaneIn(ctx, agent.paneID, root, cmd)
-	if err != nil && allowNewWindow {
-		err = tmux.NewWindow(ctx, w.tmuxSession, agent.window, root, env, cmd)
+	if w.executionHost != nil {
+		err = w.executionHost.NativeTransport().RespawnNativeWindow(ctx, w.tmuxSession, agent.paneID, root, cmd)
+		if err != nil && allowNewWindow {
+			_, err = w.executionHost.NativeTransport().LaunchNativeWindow(ctx, app.NativeWindowRequest{Root: root, Session: w.tmuxSession, ID: "marshal-chat", Name: agent.window, Provider: provider, Env: env, Command: cmd, Origin: nativeLaunchOperator})
+		}
+	} else {
+		err = tmux.RespawnPaneIn(ctx, agent.paneID, root, cmd)
+		if err != nil && allowNewWindow {
+			err = tmux.NewWindow(ctx, w.tmuxSession, agent.window, root, env, cmd)
+		}
 	}
 	if err != nil {
 		dir.remove()
@@ -794,7 +809,7 @@ func (w *Workspace) hostNativeTmuxWindow(ctx context.Context, name, root, socket
 		_ = tmux.KillPane(context.Background(), target)
 		return err
 	}
-	if err := tmux.SetPaneReadOnly(ctx, target, origin.readOnly(false)); err != nil {
+	if err := tmux.SetPaneReadOnly(ctx, target, origin.ReadOnly(false)); err != nil {
 		_ = tmux.KillPane(context.Background(), target)
 		return err
 	}
@@ -820,7 +835,7 @@ func (w *Workspace) runNativeAgentInTmux(
 	isMarshalChat ...bool,
 ) (string, error) {
 	isChat := len(isMarshalChat) > 0 && isMarshalChat[0]
-	readOnly := origin.readOnly(isChat)
+	readOnly := origin.ReadOnly(isChat)
 
 	agentID := provider
 	role := "worker"
@@ -923,7 +938,21 @@ func (w *Workspace) runNativeAgentInTmux(
 	var workerHandle *driver.Handle
 	var sessionReference processgroup.Reference
 	var hostedPane string
-	if isChat {
+	if w.executionHost != nil {
+		request := app.NativeWindowRequest{Root: root, Session: w.tmuxSession, ID: agentID, Name: winName, Provider: provider, Binary: binary, Args: args, Env: briefingEnv, Origin: origin}
+		if isChat {
+			command, err := confineMarshalCommand(ctx, provider, root, w.marshalExecutionRights(ctx), marshalChatCommand(binary, args))
+			if err != nil {
+				return "", marshalNotStarted(provider, err)
+			}
+			request.Command = command
+		}
+		hosted, err := w.executionHost.NativeTransport().LaunchNativeWindow(ctx, request)
+		if err != nil {
+			return "", err
+		}
+		hostedPane, workerHandle, sessionReference = hosted.Pane, hosted.Handle, hosted.Supervisor
+	} else if isChat {
 		command := marshalChatCommand(binary, args)
 		var err error
 		command, err = confineMarshalCommand(ctx, provider, root, w.marshalExecutionRights(ctx), command)
@@ -2158,6 +2187,10 @@ func (w *Workspace) importWatchedMarshalDraft(ctx context.Context, m *marshalSes
 
 // wrapServiceDriversForTmux wraps the drivers in MarshalService to integrate dispatched task workers with tmux.
 func (w *Workspace) wrapServiceDriversForTmux(service *app.MarshalService) {
+	if w.executionHost != nil && service != nil {
+		w.wrapHostTaskDrivers(service)
+		return
+	}
 	if service == nil {
 		return
 	}

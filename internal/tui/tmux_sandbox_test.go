@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/adapter"
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -23,7 +24,27 @@ import (
 )
 
 func TestGovernedTmuxRetainsSandboxProxyAndHoneypot(t *testing.T) {
-	w := realTmuxWorkspace(t)
+	for _, composition := range []string{"legacy", "host"} {
+		t.Run(composition, func(t *testing.T) { testTmuxSandboxTransport(t, composition == "host") })
+	}
+}
+
+func testTmuxSandboxTransport(t *testing.T, useHost bool) {
+	var w *Workspace
+	if useHost {
+		_, runtime := realControlWorkspace(t, "sandbox-transport-session")
+		host, err := app.NewExecutionHost(runtime)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer host.Shutdown(context.Background())
+		w = realTmuxWorkspace(t, runtime.ProjectRoot())
+		w.AttachRuntime(runtime, runtime.AdmittedProjectIdentity())
+		w.AttachExecutionHost(host)
+		defer w.Close()
+	} else {
+		w = realTmuxWorkspace(t)
+	}
 	binary, err := exec.LookPath("bwrap")
 	if err != nil {
 		t.Skip("bwrap unavailable")
@@ -56,7 +77,7 @@ func TestGovernedTmuxRetainsSandboxProxyAndHoneypot(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer trap.Close()
-	runner := worker.NewGuardedSandboxed(worker.New(5*time.Second, 100*time.Millisecond, 64), backend, model.SandboxRequest{Worktree: w.workDir, ScratchHome: trap.Home, ExtraEnv: trap.Env, NetworkAllowed: true, EgressSocket: socket, BridgeBinary: bridge}, trap.Observe, func(ctx context.Context, result *adapter.ProcessResult) error {
+	runner := worker.NewGuardedSandboxed(worker.New(ptyWait(5*time.Second), 100*time.Millisecond, 64), backend, model.SandboxRequest{Worktree: w.workDir, ScratchHome: trap.Home, ExtraEnv: trap.Env, NetworkAllowed: true, EgressSocket: socket, BridgeBinary: bridge}, trap.Observe, func(ctx context.Context, result *adapter.ProcessResult) error {
 		return trap.Check(ctx, result.Stdout, result.Stderr)
 	}, func(context.Context, sandbox.Refusal) error { return errors.New("unexpected direct socket") })
 	private := filepath.Join(t.TempDir(), "host-private-sentinel")
@@ -64,7 +85,7 @@ func TestGovernedTmuxRetainsSandboxProxyAndHoneypot(t *testing.T) {
 		t.Fatal(err)
 	}
 	invoked := false
-	d := &tmuxTaskDriver{w: w, inner: driver.Governed{Run: func(ctx context.Context, req driver.Request) ([]marshal.CommandRecord, error) {
+	var d driver.Driver = &tmuxTaskDriver{w: w, inner: driver.Governed{Run: func(ctx context.Context, req driver.Request) ([]marshal.CommandRecord, error) {
 		invoked = true
 		result, err := runner.Run(ctx, adapter.Command{Path: "/bin/sh", Args: []string{"-c", `set -eu
  test "$HOME" = /home/marshal
@@ -80,7 +101,13 @@ func TestGovernedTmuxRetainsSandboxProxyAndHoneypot(t *testing.T) {
 		return nil, err
 	}}}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	if useHost {
+		service := &app.MarshalService{Drivers: map[string]driver.Driver{"test": d.(*tmuxTaskDriver).inner}}
+		w.wrapServiceDriversForTmux(service)
+		d = service.Drivers["test"]
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), ptyWait(8*time.Second))
 	defer cancel()
 	h, err := d.Launch(ctx, realTaskRequest(t, w, "sandbox"))
 	if err != nil {

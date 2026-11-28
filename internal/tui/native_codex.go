@@ -128,6 +128,14 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 		// One Marshal: the native chat already holds the conversation.
 		return "Marshal chat is open in the Board (native). m talks to it.", nil
 	}
+	if len(marshalBrief) > 0 && w.executionHost != nil {
+		if _, err := w.executionHost.NativeTransport().NativeChat(provider); err == nil {
+			return w.launchNativeChat(ctx, provider, w.providerRoot(), "", nil, nil, nil, nil)
+		} else if !errors.Is(err, model.ErrNotFound) {
+			return "", err
+		}
+	}
+
 	binaryName := provider
 	if provider == "antigravity" {
 		binaryName = antigravityBinary

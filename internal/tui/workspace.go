@@ -34,8 +34,10 @@ import (
 
 // Workspace encapsulates the live Terminal TUI Control Plane over canonical runtime state.
 type Workspace struct {
-	executionHost   *app.ExecutionHost
-	executionClient control.Client
+	executionHost    *app.ExecutionHost
+	hostTaskObserver sync.Once
+	hostTaskIDs      map[string]bool
+	executionClient  control.Client
 
 	settingNotices map[string]bool
 	// marshalLive is marshal once it exists, for lock-free readers.

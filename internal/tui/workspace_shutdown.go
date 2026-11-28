@@ -101,7 +101,7 @@ func (w *Workspace) startMarshalBackground(ctx context.Context, fn func(context.
 // Close is safe to call repeatedly. A closed workspace cannot start new work.
 func (w *Workspace) Close() {
 	w.cmd.closeOperatorMemoryReads()
-	w.stopNativeChat()
+	w.closeNativeChat(true)
 	w.closeProposalMCP()
 	w.closeWebBoard()
 	w.closeWebTeamReview()

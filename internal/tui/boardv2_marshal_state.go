@@ -10,13 +10,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/adapter/providers"
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
-	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/usage"
-	"github.com/Zen1th53/marshal/internal/worker"
 )
 
 // The Board v2 Marshal collector runs every frame, so it only ever reads
@@ -209,6 +206,9 @@ func (w *Workspace) v2ProbeInput(chat v2Chat) v2ProbeInput {
 // refreshV2Marshal runs one probe and stores it. Tests call it directly.
 func (w *Workspace) refreshV2Marshal(ctx context.Context, in v2ProbeInput) {
 	parts := v2ProbeParts
+	if w.executionHost != nil {
+		parts.current = w.executionHost.NativeTransport().CurrentModel
+	}
 	var p v2Probe
 	if in.SettingsView != nil {
 		var err error
@@ -379,22 +379,5 @@ func defaultV2Browser() (bool, string) {
 // installed CLI would use now; a provider whose CLI does not report one
 // answers false.
 func defaultV2CurrentModel(ctx context.Context, provider string) (string, bool) {
-	p, ok := providers.Get(provider)
-	if !ok {
-		return "", false
-	}
-	if _, reports := p.(providers.CurrentModelReporter); !reports {
-		return "", false
-	}
-	binary, err := project.FindBinary(p.Spec().Binary)
-	if err != nil {
-		return "", false
-	}
-	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
-	defer cancel()
-	current, ok, err := providers.CurrentModel(ctx, provider, binary, worker.New(60*time.Second, 2*time.Second, 8<<20))
-	if err != nil {
-		return "", false
-	}
-	return current, ok && current != ""
+	return app.NativeCurrentModel(ctx, provider)
 }

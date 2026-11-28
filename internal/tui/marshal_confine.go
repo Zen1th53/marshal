@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/Zen1th53/marshal/internal/app"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -15,7 +15,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/permission"
-	"github.com/Zen1th53/marshal/internal/sandbox"
 	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
@@ -351,35 +350,9 @@ func currentMarshalEdition() string {
 
 // probeMarshalOSSandbox checks whether supported Linux OS isolation (bwrap)
 // is available on this host.
-func probeMarshalOSSandbox(ctx context.Context) (string, bool) {
-	if runtime.GOOS != "linux" {
-		return "", false
-	}
-	bin, err := exec.LookPath("bwrap")
-	if err != nil || bin == "" {
-		return "", false
-	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	cap := sandbox.NewBwrap(bin).Probe(ctx)
-	if !cap.Available {
-		return "", false
-	}
-	return bin, true
-}
-
-// wrapMarshalReadOnlySandbox wraps command in Linux bubblewrap with the
-// project worktree and its Git metadata mounted read-only.
+func probeMarshalOSSandbox(ctx context.Context) (string, bool) { return app.ProbeNativeSandbox(ctx) }
 func wrapMarshalReadOnlySandbox(ctx context.Context, root string, command []string) (model.CommandSpec, error) {
-	bin, ok := probeMarshalOSSandbox(ctx)
-	if !ok {
-		return model.CommandSpec{}, errors.New("Linux bubblewrap isolation is unavailable")
-	}
-	return sandbox.NewBwrap(bin).Wrap(model.SandboxRequest{
-		Worktree:         root,
-		ReadOnlyWorktree: true,
-	}, command)
+	return app.WrapNativeReadOnlySandbox(ctx, root, command)
 }
 
 func providerHasVerifiedReadOnlyConfinement(edition, provider string) bool {
