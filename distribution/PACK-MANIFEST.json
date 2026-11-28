@@ -1026,13 +1026,23 @@
     },
     {
       "path": "internal/api/operator_client.go",
-      "sha256": "66cae2198b608de2f3d15bb1037055471519a2a4b429807b79773be61b5f2fc6",
-      "bytes": 3354
+      "sha256": "3b83589424fc8158cebe874c0f08216d6822fd4a2d8b4b69c64d43695a52ba99",
+      "bytes": 3651
     },
     {
       "path": "internal/api/operator_client_test.go",
       "sha256": "d2b5c4ccd756f845d61b1ed1c02c8be8e8abf456b741c1ff0338fecade1ebafc",
       "bytes": 4683
+    },
+    {
+      "path": "internal/api/operator_control.go",
+      "sha256": "d75d0295d34b2a0c32308cf4f692dd5a176d1e7220e5ee81d28e0f391ac2392a",
+      "bytes": 3242
+    },
+    {
+      "path": "internal/api/operator_control_test.go",
+      "sha256": "57de603a538a3e09c4614137bf547b9d15053610db0209e88e824c7b16b1d1ac",
+      "bytes": 3509
     },
     {
       "path": "internal/api/operator_test.go",
@@ -6481,8 +6491,8 @@
     },
     {
       "path": "internal/cli/tui_cli.go",
-      "sha256": "1bcededdd3f9adc068855d64ff93087f9cb137727f2ca4258868f0f82403866b",
-      "bytes": 9416
+      "sha256": "1caf2c08655e85ece547b503d002b394e676494da5d7c59b6f39090bdfa72223",
+      "bytes": 9527
     },
     {
       "path": "internal/cli/tui_cli_test.go",
@@ -14566,8 +14576,8 @@
     },
     {
       "path": "internal/tui/commands_marshal.go",
-      "sha256": "05e2ddd4d7140235f3f5ff4d2a42a7f932974e8472fe0adf0b5539eaf1d94295",
-      "bytes": 101316
+      "sha256": "a89bc1b1cec0be704de4309ae18ede00ee8ae4e1b03f8f56a3ee051ced55de8f",
+      "bytes": 101414
     },
     {
       "path": "internal/tui/commands_memory_inject_test.go",
@@ -14831,8 +14841,8 @@
     },
     {
       "path": "internal/tui/execution_host.go",
-      "sha256": "a43d73fc16a84d021c6398edb9b4672b7cfbcd5065aa5547f16dc22ac582156d",
-      "bytes": 2869
+      "sha256": "a1c2c2a921ce697ffeb5097a8920948f3da2b451e43003ee5e1b12b104dc2c7e",
+      "bytes": 3540
     },
     {
       "path": "internal/tui/execution_host_test.go",
@@ -14986,8 +14996,8 @@
     },
     {
       "path": "internal/tui/host_mutations_test.go",
-      "sha256": "212c09bdf0414749036746997eb8e5c18aca88cd1de8a74b5d026d6bf9adb46f",
-      "bytes": 3168
+      "sha256": "276f96c99a6b71f3d45e3c69dac7d80f742b082503efe2a3fb26066a298cdae6",
+      "bytes": 4288
     },
     {
       "path": "internal/tui/host_native_decision_linux_test.go",

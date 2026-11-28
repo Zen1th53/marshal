@@ -73,3 +73,29 @@ func TestHostRetryAppliesThroughDurableWriter(t *testing.T) {
 		t.Fatalf("host receipt: %+v %v", receipt, err)
 	}
 }
+
+func TestHostStopRefusalDoesNotCancelLocalOperation(t *testing.T) {
+	w, _ := receiptTestWorkspace(t, "host-stop-refusal")
+	client := &mutationClient{err: errors.New("host unavailable")}
+	w.executionClient = client
+	m := w.marshalSession()
+	cancelled := false
+	m.runID = "host-run"
+	m.cancel = func() { cancelled = true }
+	message := w.marshalStop()
+	if cancelled || client.command.TargetID != "host-run" || message != "Marshal stop was NOT performed: host unavailable" {
+		t.Fatalf("host refusal reached local cancellation: cancelled=%v command=%+v message=%q", cancelled, client.command, message)
+	}
+	m.cancel = nil
+}
+
+func TestDetachedExecutionUsesHostClient(t *testing.T) {
+	w, _ := receiptTestWorkspace(t, "detached-execution")
+	client := &mutationClient{}
+	w.executionClient = client
+	// A nil service would panic if execution fell back to the local writer.
+	w.marshalExecute(t.Context(), w.marshalSession(), "", nil, "host-run", "codex")
+	if _, ok := client.command.Operation.(control.MarshalExecute); !ok || client.command.TargetID != "host-run" {
+		t.Fatalf("execution bypassed host: %+v", client.command)
+	}
+}

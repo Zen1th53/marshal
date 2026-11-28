@@ -1757,10 +1757,12 @@ func (w *Workspace) marshalApproveReviewed(ctx context.Context, reviewed *app.Pl
 
 // marshalExecute runs while the caller owns the reserved operation.
 func (w *Workspace) marshalExecute(ctx context.Context, m *marshalSession, holderID string, service *app.MarshalService, runID, provider string) bool {
-	if w.executionHost != nil {
-		if err := w.executionHost.BindMarshal(runID, service); err != nil {
-			w.marshalPublish(m, runID, w.marshalPanelWithNote(runID, provider, err.Error()))
-			return false
+	if w.executionClient != nil {
+		if w.executionHost != nil {
+			if err := w.executionHost.BindMarshal(runID, service); err != nil {
+				w.marshalPublish(m, runID, w.marshalPanelWithNote(runID, provider, err.Error()))
+				return false
+			}
 		}
 		m.hostRunning.Store(true)
 		_, err := w.executionClient.Submit(ctx, control.Command{RequestID: uuid.NewString(), IdempotencyKey: uuid.NewString(), TargetID: runID, Operation: control.MarshalExecute{}})
@@ -2119,9 +2121,10 @@ func (w *Workspace) marshalStopFor(cause string) string {
 			}
 		}
 		_, err := w.executionClient.Submit(context.Background(), control.Command{RequestID: uuid.NewString(), IdempotencyKey: uuid.NewString(), TargetID: id, Operation: control.MarshalStop{}})
-		if err == nil {
-			return "Stopping the Marshal operation. Its state is kept."
+		if err != nil {
+			return "Marshal stop was NOT performed: " + err.Error()
 		}
+		return "Stopping the Marshal operation. Its state is kept."
 	}
 	m := w.marshalSession()
 	m.mu.Lock()

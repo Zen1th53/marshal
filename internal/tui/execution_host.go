@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
@@ -35,28 +36,48 @@ func (w *Workspace) AttachExecutionHost(host *app.ExecutionHost) {
 	w.executionHost = host
 	w.runtime.SetPermissionSink(func(req permission.Request) { _ = host.QueuePermission(req) })
 	w.executionClient = host
+	w.watchExecutionClient(host)
+}
+
+// AttachExecutionClient selects a detached host without acquiring its lifecycle.
+func (w *Workspace) AttachExecutionClient(client control.Client) {
+	if client == nil || w.executionClient != nil {
+		panic("execution client must be selected once at startup")
+	}
+	w.executionClient = client
+	w.watchExecutionClient(client)
+}
+
+func (w *Workspace) watchExecutionClient(client control.Client) {
 	w.startBackground(w.workers.context(), func(ctx context.Context) {
 		cursor := control.Cursor{}
 		completed := ""
 		for ctx.Err() == nil {
-			sub, err := host.Subscribe(ctx, cursor)
+			sub, err := client.Subscribe(ctx, cursor)
 			if err != nil {
-				return
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(250 * time.Millisecond):
+					continue
+				}
 			}
 			for event := range sub.Events() {
 				cursor = event.Cursor
 				if event.TargetID == "gates" || event.Kind == control.ResyncRequired {
 					w.refreshGatesSoon()
 				}
-				for _, req := range host.PendingPermissions() {
-					_ = w.queuePermissionChecked(req)
+				if w.executionHost != nil {
+					for _, req := range w.executionHost.PendingPermissions() {
+						_ = w.queuePermissionChecked(req)
+					}
 				}
 				m := w.marshalSession()
 				m.mu.Lock()
 				id, provider := m.runID, m.provider
 				m.mu.Unlock()
 
-				snapshot, err := host.Snapshot(ctx, control.MarshalExecution{ID: id})
+				snapshot, err := client.Snapshot(ctx, control.MarshalExecution{ID: id})
 				if err != nil {
 					continue
 				}
@@ -83,7 +104,9 @@ func (w *Workspace) AttachExecutionHost(host *app.ExecutionHost) {
 				panel := newMarshalPanel(id, provider, state.Run, note)
 				panel.Stopped = state.Error != ""
 				w.marshalPublish(m, id, panel)
-				w.presentHostContinuations(ctx, state)
+				if w.executionHost != nil {
+					w.presentHostContinuations(ctx, state)
+				}
 				if !state.Running && completed != state.RequestID {
 					completed = state.RequestID
 					m.mu.Lock()
@@ -93,7 +116,9 @@ func (w *Workspace) AttachExecutionHost(host *app.ExecutionHost) {
 					if queued && drain != nil {
 						drain()
 					}
-					w.ensureMarshalDraftWatch(w.workDir, provider, id)
+					if w.executionHost != nil {
+						w.ensureMarshalDraftWatch(w.workDir, provider, id)
+					}
 				}
 
 			}

@@ -20,6 +20,9 @@ type OperatorCommand struct {
 	IdempotencyKey   string
 	ExpectedRevision int64
 	Operation        string
+	RunAction        control.MarshalRunAction
+	Decision         control.ApprovalDecide
+	Chat             control.ChatSend
 }
 
 func (w OperatorCommand) Command() (control.Command, error) {
@@ -35,6 +38,14 @@ func (w OperatorCommand) Command() (control.Command, error) {
 		op = control.TaskRetry{}
 	case "marshal/execute":
 		op = control.MarshalExecute{}
+	case "marshal/resume":
+		op = control.MarshalResume{}
+	case "marshal/run-action":
+		op = w.RunAction
+	case "approval/decide":
+		op = w.Decision
+	case "chat/send":
+		op = w.Chat
 	case "marshal/stop":
 		op = control.MarshalStop{}
 	default:

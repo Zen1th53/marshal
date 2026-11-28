@@ -29,6 +29,7 @@ func (c *command) tui(ctx context.Context, args []string) error {
 func (c *command) runWorkspace(ctx context.Context, runtime *app.Runtime, args []string) error {
 	options := parseWorkspaceArgs(args)
 	var host *app.ExecutionHost
+	var remote *api.Client
 	if options.executionHost && runtime.IsLifecycleOwner() {
 		var err error
 		host, err = app.NewExecutionHost(runtime)
@@ -48,6 +49,7 @@ func (c *command) runWorkspace(ctx context.Context, runtime *app.Runtime, args [
 			return err
 		}
 		workspace.UseHostBoard(client.OperatorBoardLink)
+		remote = client
 	}
 	if host != nil {
 		// Runtime owns this service; a workspace can detach without stopping
@@ -93,6 +95,8 @@ func (c *command) runWorkspace(ctx context.Context, runtime *app.Runtime, args [
 
 	if host != nil {
 		workspace.AttachExecutionHost(host)
+	} else if remote != nil {
+		workspace.AttachExecutionClient(remote)
 	}
 
 	// Bring up the Community Cloud for this session, if one is configured.
