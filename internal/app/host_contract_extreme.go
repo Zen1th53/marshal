@@ -397,7 +397,7 @@ func innerLimit(kind string, actual int, base error) error {
 // line of the confirmed requirements card. Read failures must not skip coverage.
 func (w *Runtime) ActiveContractRequirements(ctx context.Context, sessionID string, confirmed []string) ([]string, error) {
 	var reqs []string
-	if w.store != nil && sessionID != "" {
+	if w != nil && w.store != nil && sessionID != "" {
 		goal, err := w.store.GetActiveGoalContract(ctx, sessionID)
 		if err != nil && !errors.Is(err, model.ErrGoalNotFound) {
 			return nil, err
