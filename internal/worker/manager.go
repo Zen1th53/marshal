@@ -14,6 +14,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/processgroup"
 	"github.com/Zen1th53/marshal/internal/sandbox"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 	"github.com/Zen1th53/marshal/internal/workerterminal"
 )
 
@@ -45,6 +46,9 @@ func (m *Manager) Run(ctx context.Context, command adapter.Command) (adapter.Pro
 	}
 	if len(command.Stdin) > 0 {
 		cmd.Stdin = bytes.NewReader(command.Stdin)
+	}
+	if err := workerlaunch.Prepare(cmd); err != nil {
+		return adapter.ProcessResult{}, err
 	}
 	live := newLivenessTracker(command.Liveness)
 	stall := newWorkerStallWatch(command)

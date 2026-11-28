@@ -10,12 +10,19 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 // NewOperatorServer exposes copied observations on a separate endpoint. No
 // operator authority is granted until worker exclusion is enforceable by the
 // host composition. Same-account filesystem permissions alone are insufficient.
 func NewOperatorServer(runtime *app.Runtime, host control.Client) *Server {
+	return NewConfinedOperatorServer(runtime, host, nil)
+}
+
+// NewConfinedOperatorServer requires a successful real worker confinement probe
+// before operator mutations can be authenticated. A nil credential is read-only.
+func NewConfinedOperatorServer(runtime *app.Runtime, host control.Client, credential *workerlaunch.Credential) *Server {
 	s := NewServer(runtime)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/operator/version", s.handle(func(ctx context.Context, _ *http.Request) (any, error) {
@@ -28,8 +35,23 @@ func NewOperatorServer(runtime *app.Runtime, host control.Client) *Server {
 		return host.Snapshot(ctx, control.Runs{})
 	}))
 	mux.HandleFunc("GET /v1/operator/receipt/{id}", s.handle(func(ctx context.Context, r *http.Request) (any, error) { return host.Receipt(ctx, r.PathValue("id")) }))
-	mux.HandleFunc("POST /v1/operator/submit", s.handle(func(context.Context, *http.Request) (any, error) {
-		return nil, fmt.Errorf("%w: operator mutations disabled: worker credential exclusion is not proven", model.ErrPolicyDenied)
+	mux.HandleFunc("POST /v1/operator/submit", s.handle(func(ctx context.Context, r *http.Request) (any, error) {
+		if !credential.Authorizes(r.Header.Get("Authorization")) {
+			return nil, fmt.Errorf("%w: operator credential required", model.ErrPolicyDenied)
+		}
+		var wire OperatorCommand
+		if err := decode(r, &wire); err != nil {
+			return nil, err
+		}
+		if wire.ProjectID != "" && wire.ProjectID != runtime.ProjectID() {
+			return nil, model.ErrPolicyDenied
+		}
+		wire.ProjectID = runtime.ProjectID()
+		command, err := wire.Command()
+		if err != nil {
+			return nil, err
+		}
+		return host.Submit(ctx, command)
 	}))
 	mux.HandleFunc("GET /v1/operator/events", func(w http.ResponseWriter, r *http.Request) {
 		sub, err := host.Subscribe(r.Context(), control.Cursor{HostEpoch: r.URL.Query().Get("epoch")})

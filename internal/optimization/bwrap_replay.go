@@ -9,6 +9,7 @@ import (
 
 	marshalmodel "github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/sandbox"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 // BwrapReplayRunner is the concrete local replay runner. It resolves a pinned
@@ -60,6 +61,9 @@ func (r BwrapReplayRunner) Replay(ctx context.Context, request ReplayRequest) (R
 	}
 	cmd := exec.CommandContext(ctx, wrapped.Path, wrapped.Args...)
 	cmd.Dir, cmd.Env = wrapped.Dir, wrapped.Env
+	if err := workerlaunch.Prepare(cmd); err != nil {
+		return ReplayObservation{}, err
+	}
 	output, runErr := cmd.CombinedOutput()
 	return r.Verify(ctx, request, output, runErr)
 }

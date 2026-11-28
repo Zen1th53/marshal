@@ -12,6 +12,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 // ErrRuntimeNotRunning marks the case where no background service is listening
@@ -19,7 +20,8 @@ import (
 var ErrRuntimeNotRunning = errors.New("marshal runtime is not running")
 
 type Client struct {
-	http *http.Client
+	http     *http.Client
+	operator bool
 }
 
 func NewClient(socket string) *Client {
@@ -27,6 +29,17 @@ func NewClient(socket string) *Client {
 		return (&net.Dialer{Timeout: 2 * time.Second}).DialContext(ctx, "unix", socket)
 	}}
 	return &Client{http: &http.Client{Transport: transport, Timeout: 15 * time.Minute}}
+}
+
+// NewOperatorClient connects only through the account's worker-denied directory.
+func NewOperatorClient(runtimeDir string) (*Client, error) {
+	socket, err := workerlaunch.OperatorSocket(runtimeDir)
+	if err != nil {
+		return nil, err
+	}
+	client := NewClient(socket)
+	client.operator = true
+	return client, nil
 }
 
 func (c *Client) HTTP() *http.Client { return c.http }
@@ -130,6 +143,13 @@ func (c *Client) do(ctx context.Context, method, path string, input, output any)
 	}
 	if input != nil {
 		request.Header.Set("Content-Type", "application/json")
+	}
+	if c.operator && method == http.MethodPost {
+		token, err := workerlaunch.ReadOperator()
+		if err != nil {
+			return "", fmt.Errorf("%w: operator credential unavailable", model.ErrPolicyDenied)
+		}
+		request.Header.Set("Authorization", "Bearer "+token)
 	}
 	response, err := c.http.Do(request)
 	if err != nil {

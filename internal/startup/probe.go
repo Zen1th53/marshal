@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/hostgit"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 // This file observes the environment. Every probe here is read-only: it looks,
@@ -74,7 +75,10 @@ func (systemProber) Run(ctx context.Context, dir, name string, args ...string) (
 	// Probes never inherit stdin: a tool that decides to prompt would
 	// otherwise hang startup waiting for input the user cannot see.
 	cmd.Stdin = nil
-	return cmd.CombinedOutput()
+	if name == "git" {
+		return cmd.CombinedOutput()
+	}
+	return workerlaunch.CombinedOutput(cmd)
 }
 
 func (systemProber) Writable(path string) bool {

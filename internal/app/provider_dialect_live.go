@@ -10,6 +10,7 @@ import (
 	"time"
 
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 // dialectNeed says where an operation MARSHAL uses shows up in a provider
@@ -250,7 +251,7 @@ func providerHelp(ctx context.Context, path string, args ...string) string {
 	cmd.Env = append(cmd.Environ(), "NO_COLOR=1", "TERM=dumb", "CI=1")
 	output := &providerProbeOutput{}
 	cmd.Stdout, cmd.Stderr = output, output
-	_ = cmd.Run() // some CLIs exit non-zero after printing help
+	_ = workerlaunch.Run(cmd) // some CLIs exit non-zero after printing help
 	if helpCtx.Err() != nil {
 		return ""
 	}

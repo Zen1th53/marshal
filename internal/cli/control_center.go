@@ -154,7 +154,7 @@ func (c *command) launchOrAttachTmux(ctx context.Context, root string, args []st
 		if err != nil {
 			return err
 		}
-		if err := tmux.NewSession(ctx, sessionName, root, statepath.Name, cmd); err != nil {
+		if err := tmux.NewOperatorSession(ctx, sessionName, root, statepath.Name, cmd); err != nil {
 			return tuiChildResult(root, fmt.Errorf("start tmux session: %w", err))
 		}
 		recordControlCentreBinary(root, exe)
@@ -167,7 +167,7 @@ func (c *command) launchOrAttachTmux(ctx context.Context, root string, args []st
 		if exists, _ := tmux.WindowExists(ctx, sessionName, statepath.Name); !exists {
 			cmd, err = prepareTUIChild(root, cmd)
 			if err == nil {
-				err = tmux.NewWindow(ctx, sessionName, statepath.Name, root, nil, cmd)
+				err = tmux.NewOperatorWindow(ctx, sessionName, statepath.Name, root, cmd)
 			}
 			if err != nil {
 				return tuiChildResult(root, err)

@@ -14,6 +14,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/project"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 // runGovernedCodexCmd executes a native Codex CLI command within MARSHAL's isolated,
@@ -52,6 +53,9 @@ func runGovernedCodexCmd(ctx context.Context, args []string) (result string, res
 	cmd := exec.CommandContext(cmdCtx, binary, args...)
 	cmd.WaitDelay = 100 * time.Millisecond
 	cmd.Env = append(os.Environ(), "CODEX_HOME="+govHome)
+	if err := workerlaunch.Prepare(cmd); err != nil {
+		return "", err
+	}
 	out, err := cmd.CombinedOutput()
 	outStr := strings.TrimSpace(string(out))
 	if err != nil {

@@ -7,10 +7,13 @@ import (
 	"github.com/Zen1th53/marshal/internal/project"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 
 	"strings"
 	"testing"
+
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 func TestOperatorCLIRequiresRunningHost(t *testing.T) {
@@ -28,11 +31,31 @@ func TestOperatorCLIRequiresRunningHost(t *testing.T) {
 
 func TestOperatorCLIRoutesTypedCommands(t *testing.T) {
 	root := initProject(t)
+	home, err := os.MkdirTemp("", "op-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(home) })
+	t.Setenv("HOME", home)
+	path, err := workerlaunch.CredentialPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(strings.Repeat("a", 64)), 0600); err != nil {
+		t.Fatal(err)
+	}
 	layout, err := project.Discover(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener, err := net.Listen("unix", filepath.Join(layout.RuntimeDir, "operator.sock"))
+	socket, err := workerlaunch.OperatorSocket(layout.RuntimeDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,6 +66,11 @@ func TestOperatorCLIRoutesTypedCommands(t *testing.T) {
 		case "/v1/operator/snapshot":
 			data = control.Snapshot{Runs: []control.RunDTO{{ID: "run", SessionID: "session", Revision: 7, Tasks: []control.TaskDTO{{ID: "plan-task", CanonicalID: "canonical-task"}}}}}
 		case "/v1/operator/submit":
+			if r.Header.Get("Authorization") != "Bearer "+strings.Repeat("a", 64) {
+				t.Error("operator credential missing")
+				w.WriteHeader(403)
+				return
+			}
 			var command api.OperatorCommand
 			if err := json.NewDecoder(r.Body).Decode(&command); err != nil {
 				t.Error(err)

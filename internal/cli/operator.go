@@ -6,7 +6,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/api"
@@ -38,7 +37,10 @@ func (c command) operatorMutation(ctx context.Context, operation string, args []
 	if err != nil {
 		return err
 	}
-	client := api.NewClient(filepath.Join(layout.RuntimeDir, "operator.sock"))
+	client, err := api.NewOperatorClient(layout.RuntimeDir)
+	if err != nil {
+		return err
+	}
 	if operation != "task/retry" {
 		*runID = args[0]
 	}

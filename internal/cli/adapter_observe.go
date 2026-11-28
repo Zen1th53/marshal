@@ -10,6 +10,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/opencodecli"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 // adapterObservation is what `marshal adapter probe` reports for one provider
@@ -74,7 +75,7 @@ func adapterVersionOutput(ctx context.Context, binary string) (string, error) {
 	cmd := exec.CommandContext(cctx, binary, "--version")
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
-	if err := cmd.Run(); err != nil {
+	if err := workerlaunch.Run(cmd); err != nil {
 		return "", err
 	}
 	return out.String(), nil

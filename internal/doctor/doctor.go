@@ -9,6 +9,9 @@ import (
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"os"
 	"os/exec"
+	"runtime"
+
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 	"path/filepath"
 	"strings"
 	"time"
@@ -442,8 +445,8 @@ func probeClaude(ctx context.Context, lookup func(string) (string, error), run f
 }
 
 func probeBwrap(ctx context.Context, lookup func(string) (string, error), run func(context.Context, string, ...string) (string, error), add func(Result)) {
-	if statepath.PublicEngine {
-		// The public engine runs workers on the host; bubblewrap is not used.
+	if statepath.PublicEngine && runtime.GOOS != "linux" {
+		// Native credential confinement on this platform does not use bubblewrap.
 		add(Result{Name: "bwrap", Verdict: Pass, Method: "edition", Capability: "not used", Detail: "workers run on the host as you; bubblewrap is not required"})
 		return
 	}
@@ -463,7 +466,7 @@ func commandOutput(ctx context.Context, path string, args ...string) (string, er
 	command := exec.CommandContext(ctx, path, args...)
 	var stderr bytes.Buffer
 	command.Stderr = &stderr
-	output, err := command.Output()
+	output, err := workerlaunch.Output(command)
 	if err != nil {
 		return "", fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
 	}

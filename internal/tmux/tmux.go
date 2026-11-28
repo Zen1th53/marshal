@@ -19,6 +19,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 var (
@@ -527,6 +529,15 @@ func HasSession(ctx context.Context, session string) bool {
 
 // NewSession creates a new detached tmux session.
 func NewSession(ctx context.Context, session, workDir, windowName string, command []string) error {
+	guarded, err := workerlaunch.Command(command)
+	if err != nil {
+		return err
+	}
+	return NewOperatorSession(ctx, session, workDir, windowName, guarded)
+}
+
+// NewOperatorSession starts the trusted terminal client. Worker callers use NewSession.
+func NewOperatorSession(ctx context.Context, session, workDir, windowName string, command []string) error {
 	ctx, cancel := context.WithTimeout(ctx, spawnTimeout)
 	defer cancel()
 	bin, err := FindBinary()
@@ -746,6 +757,15 @@ func SelectPane(ctx context.Context, target string) error {
 // Command arguments remain literal, including in the launcher for large commands.
 // An optional paneID receives the immutable ID from the creation response.
 func NewWindow(ctx context.Context, targetSession, windowName, workDir string, env []string, command []string, paneID ...*string) error {
+	return newWindow(ctx, targetSession, windowName, workDir, env, command, false, paneID...)
+}
+
+// NewOperatorWindow starts the trusted terminal client without worker confinement.
+func NewOperatorWindow(ctx context.Context, targetSession, windowName, workDir string, command []string) error {
+	return newWindow(ctx, targetSession, windowName, workDir, nil, command, true)
+}
+
+func newWindow(ctx context.Context, targetSession, windowName, workDir string, env []string, command []string, operator bool, paneID ...*string) error {
 	args := []string{"new-window", "-d"}
 	if targetSession != "" {
 		args = append(args, "-t", targetSession)
@@ -764,12 +784,23 @@ func NewWindow(ctx context.Context, targetSession, windowName, workDir string, e
 	if len(paneID) > 0 {
 		args = append(args, "-P", "-F", "#{pane_id}")
 	}
+	if operator {
+		return runPreparedWindowCommand(ctx, args, InDir(workDir, command), paneID...)
+	}
 	return runWindowCommand(ctx, args, InDir(workDir, command), paneID...)
 }
 
 // tmux 3.2a bounds command messages at 16 KiB. Keep large prompts out of
 // that transport without changing the provider's argv or interpreting it.
 func runWindowCommand(ctx context.Context, args, command []string, paneID ...*string) error {
+	guarded, err := workerlaunch.Command(command)
+	if err != nil {
+		return err
+	}
+	return runPreparedWindowCommand(ctx, args, guarded, paneID...)
+}
+
+func runPreparedWindowCommand(ctx context.Context, args, command []string, paneID ...*string) error {
 	size := 0
 	for _, arg := range append(append([]string(nil), args...), command...) {
 		size += len(arg) + 1

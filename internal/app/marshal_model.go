@@ -23,6 +23,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/verification"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 // MarshalCLI runs one structured, noninteractive model turn at a time.
@@ -224,6 +225,9 @@ func (m *MarshalCLI) turn(ctx context.Context, prompt, schema string, out any) e
 	startedAt := time.Now().UTC()
 	if launchEnv != nil {
 		cmd.Env = append(os.Environ(), launchEnv...)
+	}
+	if err := workerlaunch.Prepare(cmd); err != nil {
+		return err
 	}
 	data, err := cmd.Output()
 	timedOut := err != nil && errors.Is(context.Cause(cmdCtx), errMarshalTurnDeadline)

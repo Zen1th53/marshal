@@ -29,6 +29,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/tui"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 var (
@@ -314,6 +315,14 @@ func (c command) daemon(ctx context.Context) error {
 		return err
 	}
 	defer host.Shutdown(context.Background())
+	credential, err := workerlaunch.EnsureOperator(ctx)
+	if err != nil {
+		return err
+	}
+	operatorSocket, err := workerlaunch.OperatorSocket(layout.RuntimeDir)
+	if err != nil {
+		return err
+	}
 	serveCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	runtime.StartPollingService(serveCtx)
@@ -326,7 +335,7 @@ func (c command) daemon(ctx context.Context) error {
 	results := make(chan error, 2)
 	go func() { results <- api.NewServer(runtime).Serve(serveCtx, layout.Socket) }()
 	go func() {
-		results <- api.NewOperatorServer(runtime, host).Serve(serveCtx, filepath.Join(layout.RuntimeDir, "operator.sock"))
+		results <- api.NewConfinedOperatorServer(runtime, host, credential).Serve(serveCtx, operatorSocket)
 	}()
 	err = <-results
 	cancel()

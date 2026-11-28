@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 func TestOperatorRefusesSameAccountMutation(t *testing.T) {
@@ -55,5 +57,47 @@ func TestCompetingHostCannotCleanSocket(t *testing.T) {
 	}
 	if info, err := os.Lstat(socket); err != nil || info.Mode()&os.ModeSocket == 0 {
 		t.Fatalf("stale socket modified: %v", err)
+	}
+}
+
+type operatorSubmitSpy struct {
+	control.Client
+	called  bool
+	command control.Command
+}
+
+func (s *operatorSubmitSpy) Submit(_ context.Context, command control.Command) (control.Receipt, error) {
+	s.called = true
+	s.command = command
+	return control.Receipt{RequestID: command.RequestID, State: control.Completed}, nil
+}
+
+func TestConfinedOperatorAuthenticatesTypedMutation(t *testing.T) {
+	runtime, _ := apiRuntime(t)
+	t.Setenv("HOME", t.TempDir())
+	credential, err := workerlaunch.EnsureOperator(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret, err := workerlaunch.ReadOperator()
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := &operatorSubmitSpy{}
+	server := NewConfinedOperatorServer(runtime, host, credential)
+	body := `{"RequestID":"request","IdempotencyKey":"key","TargetID":"run:run","Operation":"run/pause"}`
+	for _, bearer := range []string{"", "Bearer wrong", "Bearer " + secret} {
+		host.called = false
+		request := httptest.NewRequest("POST", "/v1/operator/submit", strings.NewReader(body))
+		request.Header.Set("Authorization", bearer)
+		response := httptest.NewRecorder()
+		server.operator.ServeHTTP(response, request)
+		if bearer == "Bearer "+secret {
+			if response.Code != 200 || !host.called || host.command.ProjectID != runtime.ProjectID() || host.command.Operation.Name() != "run/pause" {
+				t.Fatalf("authenticated command: %d %s", response.Code, response.Body)
+			}
+		} else if response.Code != 403 || host.called {
+			t.Fatalf("unauthenticated command admitted: %d", response.Code)
+		}
 	}
 }

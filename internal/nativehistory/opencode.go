@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/memory/importer"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 type openCodeSession struct {
@@ -45,6 +46,9 @@ func (w *Capture) configureOpenCodeRunner(binary string) {
 		cmd := exec.CommandContext(ctx, binary, args...)
 		cmd.WaitDelay = 100 * time.Millisecond
 		cmd.Dir = w.root
+		if err := workerlaunch.Prepare(cmd); err != nil {
+			return nil, err
+		}
 		out, err := cmd.Output()
 		if err != nil {
 			var exitErr *exec.ExitError

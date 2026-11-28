@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 // Contract is the part of an installed OpenCode CLI that MARSHAL depends on,
@@ -182,7 +184,7 @@ func ProbeContract(ctx context.Context, binary string) (Contract, error) {
 		var out bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &out
 		cmd.Stdin = nil
-		err := cmd.Run()
+		err := workerlaunch.Run(cmd)
 		return out.String(), err
 	}
 	rawVersion, err := run("--version")

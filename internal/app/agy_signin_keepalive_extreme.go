@@ -17,6 +17,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/project"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 const (
@@ -144,7 +145,10 @@ func (r *Runtime) refreshAgySignin(ctx context.Context, now time.Time) {
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	runErr := cmd.Run()
+	runErr := workerlaunch.Prepare(cmd)
+	if runErr == nil {
+		runErr = cmd.Run()
+	}
 	exitCode := 0
 	if runErr != nil {
 		var exitErr *exec.ExitError
