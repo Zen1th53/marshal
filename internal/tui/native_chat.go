@@ -49,6 +49,7 @@ type nativeChatState struct {
 	mu               sync.Mutex
 	view             chat.View
 	tr               chattransport.Transport
+	hostSend         func(context.Context, chattransport.Turn) error
 	provider         string
 	root             string
 	model            string
@@ -348,6 +349,7 @@ func (w *Workspace) attachNativeChat(tr chattransport.Transport, root string, di
 	w.chat.launchGeneration++
 	w.chat.launch = fmt.Sprintf("%s:%d", instance, w.chat.launchGeneration)
 	w.chat.tr, w.chat.provider, w.chat.root, w.chat.dir = tr, provider, root, dir
+	w.chat.hostSend = nil
 	w.chat.cleanup, w.chat.cancel, w.chat.watch = cleanup, cancel, watch
 	w.chat.asks = map[string]chattransport.PermissionAsk{}
 	w.chat.model, w.chat.status = "", "starting"
@@ -599,7 +601,7 @@ func (w *Workspace) deliverNativeChatTurn(ctx context.Context, text string) erro
 		return errors.New("the native Marshal chat is not running")
 	}
 	w.requestRepaint()
-	return tr.Send(ctx, chattransport.NewTurn(text))
+	return w.sendNativeTurn(ctx, tr, chattransport.NewTurn(text))
 }
 
 func runGrantKey(runID, tool string) string { return runID + "\x00" + tool }
@@ -700,6 +702,7 @@ func (w *Workspace) closeNativeChat(detach bool) {
 		keys[k] = true
 	}
 	w.chat.tr, w.chat.cancel, w.chat.cleanup, w.chat.dir, w.chat.watch, w.chat.asks = nil, nil, nil, nil, nil, nil
+	w.chat.hostSend = nil
 	w.chat.view.SetFocused(false)
 	w.chat.mu.Unlock()
 	if tr == nil {

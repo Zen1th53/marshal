@@ -1,9 +1,12 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"io"
 	"os"
+
+	"github.com/Zen1th53/marshal/internal/chattransport"
 )
 
 // BrokerTransport is a launch transport retained independently of terminal clients.
@@ -56,4 +59,28 @@ func (b *HostBrokers) ReleaseBrokerTransport(launch string) {
 	b.mu.Lock()
 	delete(b.transports, launch)
 	b.mu.Unlock()
+}
+
+// DeliverBrokerTurn sends to the retained launch, including when no terminal
+// observes it. Admission is serialized with revocation. Transport I/O runs
+// outside the lifecycle lock so shutdown can close a backpressured receiver.
+func (b *HostBrokers) DeliverBrokerTurn(ctx context.Context, launch, owner, provider, session string, turn chattransport.Turn) error {
+	b.mu.Lock()
+	if err := ctx.Err(); err != nil {
+		b.mu.Unlock()
+		return err
+	}
+	t, ok := b.transports[launch]
+	if b.closed || !ok || t.owner != owner || t.provider != provider || (session != "" && t.transport.SessionID() != session) {
+		b.mu.Unlock()
+		return errors.New("broker delivery belongs to an inactive launch")
+	}
+	sender, ok := t.transport.(interface {
+		Send(context.Context, chattransport.Turn) error
+	})
+	b.mu.Unlock()
+	if !ok {
+		return errors.New("broker transport cannot receive turns")
+	}
+	return sender.Send(ctx, turn)
 }

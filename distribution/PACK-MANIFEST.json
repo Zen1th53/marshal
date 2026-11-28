@@ -2471,13 +2471,13 @@
     },
     {
       "path": "internal/app/host_transport.go",
-      "sha256": "34e215313b776963ef9d587993b60f267a72a077d2376e3bf31f688cf64576c1",
-      "bytes": 1746
+      "sha256": "0a1381b6699fdd6b0f634b19f0ea387884cd752d75ba7f4fb267ba756b47acf2",
+      "bytes": 2720
     },
     {
       "path": "internal/app/host_transport_test.go",
-      "sha256": "d67dbddb70e982ebb313e14027733f54b7c3452ba2baea61210ee4c3dde84817",
-      "bytes": 1405
+      "sha256": "32943d3d35d29473d4bd7d8a0fe32b62d888433d08c471f211d1547809df584f",
+      "bytes": 5121
     },
     {
       "path": "internal/app/infra_failure.go",
@@ -13376,8 +13376,8 @@
     },
     {
       "path": "internal/tui/board_ask.go",
-      "sha256": "985f66eea55e985bcc8cf391a150bd6ba528fb7ff9539a9f2b6abbafaeb3c51a",
-      "bytes": 34282
+      "sha256": "9a3e8ff23374f88c047e77305f7f5393b356d6d88c087df451d0dcac962a433a",
+      "bytes": 34295
     },
     {
       "path": "internal/tui/board_ask_test.go",
@@ -14771,8 +14771,18 @@
     },
     {
       "path": "internal/tui/host_brokers_extreme_test.go",
-      "sha256": "641463a15ae3690ac47dfafebfdde6c83611aa0897bc2e81dd8d8af9cdca0494",
-      "bytes": 10714
+      "sha256": "00232626d65b255cbfd34e4ea87fada01563c91e674b5e40d2f5a1f76e9ccd82",
+      "bytes": 12681
+    },
+    {
+      "path": "internal/tui/host_delivery_default.go",
+      "sha256": "258dcd7bacb5008a118941a20ec6890d2ceae15e78d62006dd18d2ee8a45b680",
+      "bytes": 258
+    },
+    {
+      "path": "internal/tui/host_delivery_extreme.go",
+      "sha256": "1db6ecad4102f91ac6ee6b40da8e73231d29a2c8db8362cd0bcbfafd9b10a868",
+      "bytes": 667
     },
     {
       "path": "internal/tui/host_facts.go",
@@ -15531,8 +15541,8 @@
     },
     {
       "path": "internal/tui/native_chat.go",
-      "sha256": "f43bac982e78680fc5d8899fdd898d5aea6fd34c17570b6abce1f07899363c38",
-      "bytes": 36717
+      "sha256": "1e5c5bb72b058ace80eb99b776900e8f6a7e5be3657f79b022e4f91a71de86da",
+      "bytes": 36842
     },
     {
       "path": "internal/tui/native_chat_broker_default.go",
@@ -16056,8 +16066,8 @@
     },
     {
       "path": "internal/tui/proposal_mcp_extreme.go",
-      "sha256": "9ca1cce80a9c143e641b69503b68a03d6220f115c84cea848c5592f504325cd0",
-      "bytes": 29862
+      "sha256": "baf5e749d4133c492dc743e417bf78606da5335461b06d2d73bba6a6313b6d0b",
+      "bytes": 30242
     },
     {
       "path": "internal/tui/proposal_mcp_extreme_test.go",
