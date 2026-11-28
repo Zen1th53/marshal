@@ -180,3 +180,28 @@ Thin grey borders and edges show current parts. Bold blue solid borders and edge
 Comment on the drawing, choose builders if available, and select **Accept architecture** when ready. The Marshal then plans the work and continues the run. **History** lists revisions with their date, goal, run, and who accepted them. Select a revision to inspect its drawing and changes against the preceding revision; return to the latest architecture to comment or accept.
 
 After a run, components whose paths were changed can show **built**. A failed conformance check marks them **differs from the architecture**, so you can see where the implementation needs attention. These marks appear when the run supplies conformance results.
+
+### Worker broker exclusion and operator IPC
+
+Operator IPC mutations (including Board link issuance) remain disabled because
+this build has not proven a worker Unix socket allowlist. A valid credential and
+a successful credential-read probe do not enable mutations. Serve reports:
+`operator mutations disabled: worker socket allowlist exclusion has not been proven`.
+Read-only operator observations remain available to the account owner.
+
+The worker boundary denies direct credential access. On macOS it also denies
+Unix socket traffic under the operator directory, standard per-user tmux
+socket directories, and the launching owner's selected tmux directory. On Linux
+those existing directories are covered with private tmpfs mounts, and workers
+receive private process and network namespaces. The network namespace excludes
+host abstract Unix sockets and host loopback services; it also means direct
+host networking requires a separately confined relay.
+
+These exclusions cover known tmux directories, not arbitrary broker sockets
+elsewhere in the filesystem, sockets moved after launch, or descriptors supplied
+by a trusted launcher. They are not a general same-account isolation guarantee.
+A worker API/MCP-only socket allowlist and a runtime proof of that policy are
+still required before operator mutations can be enabled. Event streams admit
+at most 16 concurrent subscribers per operator server and expire after five
+minutes; clients must reconnect. HTTP header, request, idle, and blocked-write
+timeouts also apply, but there is no listener-wide connection admission limit.

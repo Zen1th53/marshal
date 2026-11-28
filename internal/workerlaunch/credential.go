@@ -10,6 +10,8 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+
+	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
 // CredentialPath is deliberately independent of project and provider settings:
@@ -95,6 +97,7 @@ func prepare(cmd *exec.Cmd, path string) error {
 	// This assertion runs inside the boundary and must succeed before any worker
 	// code executes. Failure never falls back to an unrestricted launch.
 	args = append([]string{"/bin/sh", "-c", `if [ -r "$1" ]; then echo 'operator credential confinement failed' >&2; exit 125; fi; shift; exec "$@"`, "credential-boundary", canonical}, args...)
+	socketDirectories := tmuxSocketDirectories()
 	switch runtime.GOOS {
 	case "darwin":
 		var ancestors strings.Builder
@@ -105,6 +108,9 @@ func prepare(cmd *exec.Cmd, path string) error {
 			}
 		}
 		profile := `(version 1)(allow default)(deny file-read* file-write* (subpath ` + strconv.Quote(directory) + `))(deny file-write-unlink` + ancestors.String() + `)(deny network-outbound network-inbound (subpath ` + strconv.Quote(directory) + `))(deny process-info* (target others))`
+		for _, socketDirectory := range socketDirectories {
+			profile += "(deny network-outbound network-inbound (subpath " + strconv.Quote(socketDirectory) + "))"
+		}
 		cmd.Path = "/usr/bin/sandbox-exec"
 		cmd.Args = append([]string{cmd.Path, "-p", profile}, args...)
 	case "linux":
@@ -115,7 +121,14 @@ func prepare(cmd *exec.Cmd, path string) error {
 		cmd.Path = binary
 		// Keep host process roots and descriptors out of the worker's proc
 		// filesystem as well as hiding the credential's ordinary pathname.
-		cmd.Args = append([]string{binary, "--die-with-parent", "--unshare-user", "--unshare-pid", "--bind", "/", "/", "--dev-bind", "/dev", "/dev", "--proc", "/proc", "--tmpfs", directory, "--"}, args...)
+		cmd.Args = []string{binary, "--die-with-parent", "--unshare-user", "--unshare-pid", "--unshare-net", "--bind", "/", "/", "--dev-bind", "/dev", "/dev", "--proc", "/proc", "--tmpfs", directory}
+		for _, socketDirectory := range socketDirectories {
+			if info, err := os.Stat(socketDirectory); err == nil && info.IsDir() {
+				cmd.Args = append(cmd.Args, "--tmpfs", socketDirectory)
+			}
+		}
+		cmd.Args = append(cmd.Args, "--")
+		cmd.Args = append(cmd.Args, args...)
 	default:
 		return fmt.Errorf("operator credential confinement is unavailable on %s", runtime.GOOS)
 	}
@@ -156,4 +169,32 @@ func Command(command []string) ([]string, error) {
 		return nil, err
 	}
 	return cmd.Args, nil
+}
+
+// tmuxSocketDirectories covers the standard per-user locations and the server
+// selected by the launching owner. It is not a general broker socket allowlist.
+func tmuxSocketDirectories() []string {
+	uid := strconv.Itoa(os.Getuid())
+	roots := []string{"/tmp", "/var/tmp", os.TempDir(), os.Getenv("TMUX_TMPDIR")}
+	seen := map[string]bool{}
+	var result []string
+	add := func(path string) {
+		if canonical, err := filepath.EvalSymlinks(path); err == nil {
+			path = canonical
+		}
+		if filepath.IsAbs(path) && !seen[path] {
+			seen[path] = true
+			result = append(result, path)
+		}
+	}
+	for _, root := range roots {
+		if root != "" {
+			add(filepath.Join(root, "tmux-"+uid))
+			add(filepath.Join(root, statepath.Name+"-tmux-"+uid, "tmux-"+uid))
+		}
+	}
+	if socket, _, ok := strings.Cut(os.Getenv("TMUX"), ","); ok && filepath.IsAbs(socket) {
+		add(filepath.Dir(socket))
+	}
+	return result
 }

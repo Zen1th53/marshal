@@ -93,7 +93,7 @@ func TestWorkerCannotReadCredential(t *testing.T) {
 	}
 }
 
-func TestOperatorCredentialRequiresRealConfinement(t *testing.T) {
+func TestOperatorCredentialDoesNotProveBrokerExclusion(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	credential, err := EnsureOperator(t.Context())
 	if err != nil {
@@ -103,11 +103,11 @@ func TestOperatorCredentialRequiresRealConfinement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !credential.Authorizes("Bearer "+secret) || credential.Authorizes("") || credential.Authorizes("Bearer wrong") {
+	if credential.Authorizes("Bearer "+secret) || credential.Authorizes("") || credential.Authorizes("Bearer wrong") {
 		t.Fatal("operator authentication failed")
 	}
 	again, err := EnsureOperator(t.Context())
-	if err != nil || !again.Authorizes("Bearer "+secret) {
+	if err != nil || again.Authorizes("Bearer "+secret) {
 		t.Fatalf("credential changed on restart: %v", err)
 	}
 }

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
@@ -55,12 +57,8 @@ func TestOperatorBoardLinkRequiresCredential(t *testing.T) {
 		req.Header.Set("Authorization", token)
 		response := httptest.NewRecorder()
 		s.operator.ServeHTTP(response, req)
-		if token != "Bearer "+secret {
-			if response.Code != http.StatusForbidden || calls != 0 {
-				t.Fatalf("unauthenticated link issuance: %d calls=%d", response.Code, calls)
-			}
-		} else if response.Code != http.StatusOK || calls != 1 || !strings.Contains(response.Body.String(), "one-use") {
-			t.Fatalf("authenticated link: %d calls=%d body=%s", response.Code, calls, response.Body)
+		if response.Code != http.StatusForbidden || calls != 0 {
+			t.Fatalf("unproven exclusion admitted link: %d calls=%d", response.Code, calls)
 		}
 	}
 }
@@ -103,7 +101,7 @@ func (s *operatorSubmitSpy) Submit(_ context.Context, command control.Command) (
 	return control.Receipt{RequestID: command.RequestID, State: control.Completed}, nil
 }
 
-func TestConfinedOperatorAuthenticatesTypedMutation(t *testing.T) {
+func TestConfinedOperatorRefusesUnprovenExclusion(t *testing.T) {
 	runtime, _ := apiRuntime(t)
 	t.Setenv("HOME", t.TempDir())
 	credential, err := workerlaunch.EnsureOperator(t.Context())
@@ -123,12 +121,83 @@ func TestConfinedOperatorAuthenticatesTypedMutation(t *testing.T) {
 		request.Header.Set("Authorization", bearer)
 		response := httptest.NewRecorder()
 		server.operator.ServeHTTP(response, request)
-		if bearer == "Bearer "+secret {
-			if response.Code != 200 || !host.called || host.command.ProjectID != runtime.ProjectID() || host.command.Operation.Name() != "run/pause" {
-				t.Fatalf("authenticated command: %d %s", response.Code, response.Body)
-			}
-		} else if response.Code != 403 || host.called {
-			t.Fatalf("unauthenticated command admitted: %d", response.Code)
+		if response.Code != http.StatusForbidden || host.called {
+			t.Fatalf("unproven exclusion admitted mutation: %d", response.Code)
 		}
+	}
+}
+
+func TestOperatorEventAdmissionReleasesCapacity(t *testing.T) {
+	runtime, _ := apiRuntime(t)
+	host, err := app.NewExecutionHost(runtime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Shutdown(context.Background())
+	server := httptest.NewServer(NewOperatorServer(runtime, host).operator)
+	defer server.Close()
+	client := server.Client()
+	var responses []*http.Response
+	defer func() {
+		for _, response := range responses {
+			response.Body.Close()
+		}
+	}()
+	for i := 0; i < 16; i++ {
+		response, err := client.Get(server.URL + "/v1/operator/events")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if response.StatusCode != http.StatusOK {
+			t.Fatalf("stream %d: %d", i, response.StatusCode)
+		}
+		responses = append(responses, response)
+	}
+	response, err := client.Get(server.URL + "/v1/operator/events")
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("excess stream: %d", response.StatusCode)
+	}
+	responses[0].Body.Close()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		response, err = client.Get(server.URL + "/v1/operator/events")
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode == http.StatusOK {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("disconnect did not release stream capacity")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func TestOperatorEventStreamExpires(t *testing.T) {
+	runtime, _ := apiRuntime(t)
+	host, err := app.NewExecutionHost(runtime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Shutdown(context.Background())
+	s := NewOperatorServer(runtime, host)
+	s.operatorStreamLifetime = 30 * time.Millisecond
+	server := httptest.NewServer(s.operator)
+	defer server.Close()
+	client := server.Client()
+	client.Timeout = 3 * time.Second
+	response, err := client.Get(server.URL + "/v1/operator/events")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if _, err := io.ReadAll(response.Body); err != nil {
+		t.Fatalf("stream did not expire cleanly: %v", err)
 	}
 }

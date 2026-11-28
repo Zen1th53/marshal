@@ -322,6 +322,9 @@ func (c command) daemon(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if !credential.ExclusionProven() {
+		fmt.Fprintln(c.stderr, workerlaunch.ExclusionUnavailable)
+	}
 	operatorSocket, err := workerlaunch.OperatorSocket(layout.RuntimeDir)
 	if err != nil {
 		return err
