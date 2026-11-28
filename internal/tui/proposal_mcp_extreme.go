@@ -769,6 +769,9 @@ func (w *Workspace) activateNativeProposalMCP(dir *briefingDir) {
 		w.chat.hostSend = func(ctx context.Context, turn chattransport.Turn) error {
 			return brokers.DeliverBrokerTurn(ctx, launch, owner, provider, session, turn)
 		}
+		w.chat.hostDecide = func(ctx context.Context, ask chattransport.PermissionAsk, decision chattransport.Decision) error {
+			return brokers.DeliverBrokerDecision(ctx, launch, owner, provider, session, ask, decision)
+		}
 		w.chat.mu.Unlock()
 	}
 

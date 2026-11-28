@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/execution"
@@ -59,6 +61,11 @@ func TestQueryAuthoritySavedFixtureParity(t *testing.T) {
 	equal("execution", oldRun, newRun, oe, ne)
 	oldRuns, oe := r.Execution().ListRuns(ctx)
 	newRuns, ne := a.Runs(ctx)
+	// The canonical run store enumerates a map; compare values independent
+	// of the iteration order of these two read-only snapshots.
+	byID := func(a, b execution.ExecutionRun) int { return strings.Compare(a.RunID, b.RunID) }
+	slices.SortFunc(oldRuns, byID)
+	slices.SortFunc(newRuns, byID)
 	equal("runs", oldRuns, newRuns, oe, ne)
 	oldTasks, oe := r.Tasks(ctx)
 	newTasks, ne := a.Tasks(ctx)
