@@ -8,6 +8,14 @@ import (
 	"github.com/Zen1th53/marshal/internal/permission"
 )
 
+type hostReadDecision struct {
+	request                  permission.Request
+	allow                    bool
+	source                   string
+	owner, provider, session string
+	delivered                bool
+}
+
 // QueuePermission retains admitted requests independently of terminal clients.
 // The canonical journal is bound before publishing a pending decision.
 func (h *ExecutionHost) QueuePermission(req permission.Request) error {

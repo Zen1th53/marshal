@@ -21,11 +21,13 @@ import (
 // Clients may discard their subscriptions without changing an admitted run.
 // Transport composition remains with the caller during the staged extraction.
 type ExecutionHost struct {
-	brokers        HostBrokers
-	permissions    map[string]permission.Request
-	latest         string
-	recovery       *hostRecovery
-	recoveryCancel context.CancelFunc
+	permissionDecisionMu sync.Mutex
+	readDecisions        map[string]hostReadDecision
+	brokers              HostBrokers
+	permissions          map[string]permission.Request
+	latest               string
+	recovery             *hostRecovery
+	recoveryCancel       context.CancelFunc
 
 	*ControlAdapter
 	mu            sync.Mutex
