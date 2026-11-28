@@ -150,6 +150,9 @@ func (r *Runtime) ReviewDesign(ctx context.Context, drafter string, req DesignRe
 			return DesignReviewResult{}, err
 		}
 	}
+	if err := r.persistArchitectureFindings(ctx, designReviewObservations(result.Receipt())); err != nil {
+		return DesignReviewResult{}, err
+	}
 	return result, nil
 }
 

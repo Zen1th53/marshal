@@ -52,6 +52,7 @@ func (s *Store) updateWorkspace(ctx context.Context, project string, apply func(
 	if err = apply(&r); err != nil {
 		return r, err
 	}
+	r.RefreshFindings()
 	after, _ := json.Marshal(r)
 	if string(before) != string(after) {
 		r.Revision++
@@ -74,6 +75,8 @@ func (s *Store) UpsertArchitectureFinding(ctx context.Context, project string, f
 		old, ok := r.Findings[f.ID]
 		if ok {
 			f.Created = old.Created
+			f.Stale = old.Stale
+			f.StaleReason = old.StaleReason
 			f.Updated = old.Updated
 			a, _ := json.Marshal(old)
 			b, _ := json.Marshal(f)
@@ -102,6 +105,16 @@ func (s *Store) EditArchitectureArea(ctx context.Context, project, id string, re
 		}
 		if err := r.ValidateMembers(members); err != nil {
 			return err
+		}
+		oldMembers, _ := json.Marshal(a.Members)
+		newMembers, _ := json.Marshal(members)
+		if string(oldMembers) != string(newMembers) {
+			e := r.Elements[id]
+			e.ChangedRevision = r.Revision + 1
+			e.ChangedAt = utcNow()
+			raw, _ := json.Marshal([]any{e.Key, e.Tombstone, members})
+			e.Fingerprint = aw.StableID("content", string(raw))
+			r.Elements[id] = e
 		}
 		a.Members = members
 		a.Edited = true
@@ -143,11 +156,26 @@ func (s *Store) AddArchitectureNote(ctx context.Context, project, request, ancho
 }
 
 func (s *Store) ObserveArchitectureWorkspace(ctx context.Context, project string, c projectcontext.Contract, observations []aw.Finding) (aw.Records, error) {
+	return s.observeArchitectureFindings(ctx, project, &c, observations)
+}
+
+// ObserveArchitectureFindings ingests a partial delivery without replacing the map.
+func (s *Store) ObserveArchitectureFindings(ctx context.Context, project string, observations []aw.Finding) (aw.Records, error) {
+	return s.observeArchitectureFindings(ctx, project, nil, observations)
+}
+
+func (s *Store) observeArchitectureFindings(ctx context.Context, project string, c *projectcontext.Contract, observations []aw.Finding) (aw.Records, error) {
 	return s.updateWorkspace(ctx, project, func(r *aw.Records) error {
-		r.Seed(c)
-		ownership := archconform.NewMap(c)
+		contract := projectcontext.Contract{}
+		if c != nil {
+			contract = *c
+			r.Seed(contract)
+		} else if len(r.Elements) == 0 {
+			r.Seed(contract)
+		}
+		ownership := archconform.NewMap(contract)
 		for _, f := range observations {
-			if f.Edge == "" && f.Area == "" {
+			if _, known := r.Resolve(f.Part); !known && f.Edge == "" && f.Area == "" {
 				file, _, _ := strings.Cut(f.Evidence, ":")
 				if owner := ownership.Owner(file); owner != "" {
 					f.Part = owner
@@ -157,14 +185,17 @@ func (s *Store) ObserveArchitectureWorkspace(ctx context.Context, project string
 			if err != nil {
 				return err
 			}
+			resolved.EvidenceRevision = r.Revision + 1
 			if old, ok := r.Findings[resolved.ID]; ok {
-				// Repeated observations cannot replace an owner's lifecycle disposition.
-				resolved.Status = old.Status
-				if old.Status == "fixed" || old.Status == "verified" {
-					resolved.Evidence = old.Evidence
+				resolved = aw.MergeObservation(old, resolved)
+				if len(f.Provenance) == 0 {
+					resolved.EvidenceRevision = old.EvidenceRevision
+					resolved.EvidenceAt = old.EvidenceAt
 				}
 				resolved.Created = old.Created
 				resolved.Updated = old.Updated
+				resolved.Stale = old.Stale
+				resolved.StaleReason = old.StaleReason
 				a, _ := json.Marshal(old)
 				b, _ := json.Marshal(resolved)
 				if string(a) == string(b) {
@@ -173,6 +204,7 @@ func (s *Store) ObserveArchitectureWorkspace(ctx context.Context, project string
 			} else {
 				resolved.Created = utcNow()
 			}
+
 			resolved.Updated = utcNow()
 			r.Findings[resolved.ID] = resolved
 		}
@@ -201,6 +233,8 @@ func (s *Store) SetArchitectureFindingStatus(ctx context.Context, project, id, s
 			return err
 		}
 		f.Updated = utcNow()
+		f.EvidenceRevision = r.Revision + 1
+		f.EvidenceAt = f.Updated
 		r.Findings[id] = f
 		return nil
 	})

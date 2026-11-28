@@ -1,5 +1,32 @@
 version: 1
 features:
+  - id: architecture-finding-producers
+    name: Durable architecture producer findings and anchor freshness
+    status: partial
+    editions: [default, governed]
+    sources:
+      - internal/architectureworkspace/producers.go
+      - internal/store/architecture_workspace.go
+      - internal/app/architecture_producers.go
+      - internal/app/architecture_conformance_extreme.go
+      - internal/webboard/page/app.js
+      - internal/tui/webboard_architecture.go
+    tests:
+      - internal/store.TestArchitectureProducerDeliveryRegressionAndPartialReruns
+      - internal/store.TestArchitectureAnchorRenameMoveDeleteAndStaleEvidence
+      - internal/store.TestArchitectureDesignReviewReplayAndExplicitAlias
+      - internal/app.TestArchitectureProducersPersistBeforeWorkspaceRead
+    docs:
+      - docs/architecture-workspace.md
+    web:
+      - routeOrCommand: "#architecture"
+        anchor: 'if (f.stale) detail.textContent'
+        kind: view
+    tui:
+      - routeOrCommand: /marshal architecture list
+        anchor: 'architectureworkspace.FindingList(s)'
+        kind: view
+
   - id: architecture-set-history
     name: Immutable local architecture revisions and Board history selector
     status: partial

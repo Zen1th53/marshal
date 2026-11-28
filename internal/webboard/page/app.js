@@ -1065,7 +1065,8 @@
       title.textContent = f.title; detail.textContent = [f.evidence || "No file evidence", f.source].join(" · ");
       var severity = document.createElement("span"), status = document.createElement("span");
       severity.className = "aw-severity aw-" + (f.severity === "error" ? "error" : f.severity === "warning" ? "warning" : "info"); severity.textContent = f.severity;
-      status.className = "aw-status"; status.textContent = f.status; status.setAttribute("data-status", f.status);
+      status.className = "aw-status"; status.textContent = f.stale ? "stale · " + f.status : f.status; status.setAttribute("data-status", f.stale ? "stale" : f.status);
+      if (f.stale) detail.textContent += " · " + f.stale_reason;
       if (!awSnapshot.read_only && f.id && typeof frame !== "undefined") {
         var statusCap = ((frame.settingsActions || {}).capabilities || []).find(function (c) { return c.op === "architecture/finding.status" && c.target.id === f.id; });
         if (statusCap) {

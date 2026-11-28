@@ -27,6 +27,7 @@ func (r *Runtime) ArchitectureWorkspace(ctx context.Context, reviewer ...archite
 	for _, part := range report.UnimplementedParts {
 		observations = append(observations, architectureworkspace.Finding{Title: "No tracked implementation files for this component", Part: part, Source: "conformance", Severity: "warning", Status: "open"})
 	}
+	observations = architectureworkspace.WithProvenance(observations, architectureworkspace.Provenance{Delivery: architectureworkspace.StableID("head", baseline.Commit+"\x00"+baseline.DirtyDigest), Commit: baseline.Commit})
 	snapshot, err := architectureworkspace.Project(accepted.Contract, nil)
 	if err != nil {
 		return snapshot, err

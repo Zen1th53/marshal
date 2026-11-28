@@ -3,19 +3,24 @@ package architectureworkspace
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
 
 type Element struct {
-	ID        string   `json:"id"`
-	Kind      string   `json:"kind"`
-	Key       string   `json:"key"`
-	Aliases   []string `json:"aliases"`
-	Tombstone bool     `json:"tombstone"`
+	ChangedRevision int64    `json:"changed_revision,omitempty"`
+	ChangedAt       string   `json:"changed_at,omitempty"`
+	Fingerprint     string   `json:"fingerprint,omitempty"`
+	ID              string   `json:"id"`
+	Kind            string   `json:"kind"`
+	Key             string   `json:"key"`
+	Aliases         []string `json:"aliases"`
+	Tombstone       bool     `json:"tombstone"`
 }
 type Member struct {
 	Kind string `json:"kind"`
@@ -87,6 +92,43 @@ func (r *Records) ensure(kind, key string) Element {
 // Contract bytes and contract identities are never changed.
 func (r *Records) Seed(c projectcontext.Contract) {
 	r.Init()
+	before := map[string]Element{}
+	for id, e := range r.Elements {
+		before[id] = e
+	}
+	defer func() {
+		for id, e := range r.Elements {
+			var content any = []any{e.Kind, e.Key, e.Tombstone}
+			if e.Kind == "block" {
+				for _, c := range c.Components {
+					if c.ID == e.Key {
+						content = []any{e.Key, e.Tombstone, c}
+						break
+					}
+				}
+			}
+			if e.Kind == "edge" {
+				for _, edge := range projectcontext.ContractConnections(c) {
+					if edge.ID() == e.Key {
+						content = []any{e.Key, e.Tombstone, edge}
+						break
+					}
+				}
+			}
+			if e.Kind == "area" {
+				content = []any{e.Key, e.Tombstone, r.Areas[id].Members}
+			}
+			raw, _ := json.Marshal(content)
+			e.Fingerprint = StableID("content", string(raw))
+			old, ok := before[id]
+			if !ok || old.Fingerprint != e.Fingerprint || old.Tombstone != e.Tombstone {
+				e.ChangedRevision = r.Revision + 1
+				e.ChangedAt = time.Now().UTC().Format(time.RFC3339Nano)
+			}
+			r.Elements[id] = e
+		}
+		r.RefreshFindings()
+	}()
 	for id, e := range r.Elements {
 		if e.Kind == "area" && strings.HasPrefix(e.Key, "path:") {
 			continue
@@ -213,6 +255,8 @@ func (r *Records) Rename(id, key string) error {
 	e := r.Elements[id]
 	e.Aliases = append(e.Aliases, e.Key)
 	e.Key = key
+	e.ChangedRevision = r.Revision + 1
+	e.ChangedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	r.Elements[id] = e
 	return nil
 }
@@ -235,7 +279,9 @@ func (r Records) ValidateFinding(f Finding) error {
 	}
 	for _, a := range f.Anchors {
 		if err := r.ValidateAnchor(a); err != nil {
-			return err
+			if e, ok := r.Elements[a]; !ok || !e.Tombstone || !f.Stale {
+				return err
+			}
 		}
 	}
 	return nil
@@ -264,7 +310,8 @@ func (r *Records) Observe(f Finding) (Finding, error) {
 		key = "area:" + f.Area
 	}
 	if len(f.Anchors) == 0 {
-		if e, ok := r.Resolve(key); ok && !e.Tombstone {
+		if e, ok := r.Resolve(key); ok {
+			f.Stale = e.Tombstone
 			f.Anchors = []string{e.ID}
 		} else {
 			file, _, _ := strings.Cut(f.Evidence, ":")
@@ -276,10 +323,26 @@ func (r *Records) Observe(f Finding) (Finding, error) {
 			}
 			e := r.ensure("area", "path:"+file)
 			r.Areas[e.ID] = Area{ID: e.ID, Key: e.Key, Members: []Member{{"path", file}}, Edited: true}
+			if e.Fingerprint == "" {
+				raw, _ := json.Marshal([]any{e.Key, e.Tombstone, r.Areas[e.ID].Members})
+				e.Fingerprint = StableID("content", string(raw))
+				e.ChangedRevision = r.Revision + 1
+				e.ChangedAt = time.Now().UTC().Format(time.RFC3339Nano)
+				r.Elements[e.ID] = e
+			}
 			f.Area = e.Key
 			f.Anchors = []string{e.ID}
 		}
 	}
+	for i, anchor := range f.Anchors {
+		if e, ok := r.Resolve(anchor); ok {
+			f.Stale = f.Stale || e.Tombstone
+			f.Anchors[i] = e.ID
+		}
+	}
+	sort.Strings(f.Anchors)
+	f.Anchors = compactAnchors(f.Anchors)
+	f.Title = strings.TrimSpace(f.Title)
 	if f.ID == "" {
 		f.ID = StableID("finding", f.Source+"\x00"+f.Kind+"\x00"+f.Title+"\x00"+f.Evidence+"\x00"+strings.Join(f.Anchors, ","))
 	}
@@ -287,6 +350,7 @@ func (r *Records) Observe(f Finding) (Finding, error) {
 }
 
 func (r Records) Overlay(s Snapshot) Snapshot {
+	r.RefreshFindings()
 	s.Records = &r
 	s.Findings = map[string][]Finding{}
 	s.Areas = map[string][]Finding{}
@@ -305,7 +369,11 @@ func (r Records) Overlay(s Snapshot) Snapshot {
 	}
 	for _, f := range r.Findings {
 		for _, anchor := range f.Anchors {
-			e := r.Elements[anchor]
+			e, exists := r.Elements[anchor]
+			if !exists || e.Tombstone {
+				s.Areas[""] = append(s.Areas[""], f)
+				continue
+			}
 			if e.Kind == "area" {
 				s.Areas[r.Areas[anchor].Key] = append(s.Areas[r.Areas[anchor].Key], f)
 			} else {

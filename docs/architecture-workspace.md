@@ -18,7 +18,9 @@ and member labels. Severity and “Only problem places” select problems. Popov
 include individual function statuses and the available finding status actions.
 Finding lifecycle is open, planned, fixing, fixed, verified. Planned remains
 planned; fixed and verified updates require explicit closure evidence. Repeated
-producer observations preserve lifecycle disposition and closure evidence.
+producer deliveries preserve lifecycle disposition and closure evidence. A new
+failing delivery reopens a fixed or verified finding. Partial reruns never close
+findings merely because they were absent from the results.
 Updates use the Board's authenticated preview/apply flow and workspace revision.
 
 `#arch-<elementId>` opens an element's popover; the link in its popover uses the
@@ -40,3 +42,16 @@ history; omitted parameters return the current workspace. Historical reads do no
 run observation producers. A warning discloses when HEAD moved. Evidence remains
 private/local unless explicitly exported. Append operations compare the exact
 parent digest and revision transactionally; this does not add acceptance commands.
+
+Hand-in conformance, architecture reviewer mismatches, and design critiques are
+stored as local findings when produced. Stable delivery identities deduplicate
+retries and retain provenance, including candidate commits and review delivery
+identities. Free-form design critique remains advisory on the whole-map scope;
+it is never interpreted as a passing verdict.
+
+Element aliases preserve anchors across renames. Changes to element declarations,
+paths, or area membership invalidate older evidence. Removed or unresolved anchors
+remain visible in the whole-map findings, marked stale. Evidence with unknown
+freshness is also marked stale. The Board displays stale status alongside the
+retained lifecycle disposition without verified styling; stale evidence does not
+become current merely because a producer was rerun or a result was omitted.

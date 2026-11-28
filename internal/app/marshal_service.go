@@ -790,6 +790,9 @@ func (s *MarshalService) RecordDesignReview(ctx context.Context, runID string, r
 	if err := receipt.ValidateForDraft(runDesignDraftDigest(run)); err != nil {
 		return run, err
 	}
+	if err := s.runtime.persistArchitectureFindings(ctx, designReviewObservations(receipt)); err != nil {
+		return run, err
+	}
 	copyReceipt := receipt
 	run.DesignReview = &copyReceipt
 	return run, s.save(ctx, runID, run, rev)
