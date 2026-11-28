@@ -11,8 +11,20 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/cloud"
 	"github.com/Zen1th53/marshal/internal/projectid"
+	"github.com/Zen1th53/marshal/internal/sandbox"
 	"github.com/Zen1th53/marshal/internal/statepath"
 )
+
+func TestExecutionHostPollingIsOptIn(t *testing.T) {
+	t.Setenv(executionHostPollingFlag, "")
+	if executionHostPollingEnabled() {
+		t.Fatal("polling extraction must leave the legacy path as default")
+	}
+	t.Setenv(executionHostPollingFlag, "1")
+	if got, want := executionHostPollingEnabled(), sandbox.HostExecutionPreferred(); got != want {
+		t.Fatalf("polling enabled = %v, want host-execution selection %v", got, want)
+	}
+}
 
 func TestNativeCodexArgumentsPassThrough(t *testing.T) {
 	want := []string{"resume", "--last", "-i", "picture with spaces.png", "--model", "chosen-model"}
