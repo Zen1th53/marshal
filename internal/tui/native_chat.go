@@ -702,7 +702,13 @@ func (w *Workspace) closeNativeChat(detach bool) {
 		keys[k] = true
 	}
 	w.chat.tr, w.chat.cancel, w.chat.cleanup, w.chat.dir, w.chat.watch, w.chat.asks = nil, nil, nil, nil, nil, nil
-	w.chat.hostSend = nil
+	if detach && w.executionHost != nil {
+		// Keep the non-owning receiver projection for Board answers. The host
+		// retains transport ownership; only this terminal's observers stop.
+		w.chat.tr, w.chat.dir = tr, dir
+	} else {
+		w.chat.hostSend = nil
+	}
 	w.chat.view.SetFocused(false)
 	w.chat.mu.Unlock()
 	if tr == nil {

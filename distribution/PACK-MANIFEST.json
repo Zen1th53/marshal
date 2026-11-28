@@ -15551,8 +15551,8 @@
     },
     {
       "path": "internal/tui/native_chat.go",
-      "sha256": "1e5c5bb72b058ace80eb99b776900e8f6a7e5be3657f79b022e4f91a71de86da",
-      "bytes": 36842
+      "sha256": "5cd4c48ca386b23908f4d706590a45b355bf56eb6a0b0b33b89c2862497e8494",
+      "bytes": 37073
     },
     {
       "path": "internal/tui/native_chat_broker_default.go",
