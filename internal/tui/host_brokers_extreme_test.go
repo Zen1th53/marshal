@@ -305,6 +305,14 @@ func TestHostAskAnswerAfterTUIDetach(t *testing.T) {
 	w.activateNativeProposalMCP(dir)
 	lease := w.proposalMCP.active
 	w.Close()
+	// Drop the terminal receiver and ledger. The retained launch and the
+	// bound owner action must use host state exclusively.
+	w.chat.mu.Lock()
+	w.chat.tr, w.chat.hostSend = nil, nil
+	w.chat.mu.Unlock()
+	w.permissions.mu.Lock()
+	w.permissions.askLedger = nil
+	w.permissions.mu.Unlock()
 	out, err := w.handleProposalMCP(t.Context(), lease, "submit", json.RawMessage(`{"submission_id":"detached-question","proposal":{"action":"ask","question":"Which option?","choices":"[{\"key\":\"enter\",\"label\":\"Reviewed option\"},{\"key\":\"b\",\"label\":\"Other option\"}]"}}`))
 	if err != nil {
 		t.Fatal(err)

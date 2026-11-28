@@ -199,7 +199,12 @@ func (s *MCPService) SubmitProposal(ctx context.Context, launch MCPLaunch, raw j
 		if existing.Digest != hex.EncodeToString(sum[:]) {
 			return nil, mcpProposalRefusal(marshal.RefusalCodeStaleBinding, errors.New("submission id binds another payload"))
 		}
-		if existing.State != "admitted" {
+		// Opening a hosted question is idempotent by occurrence. Resume only
+		// that local effect after an interrupted write; provider deliveries
+		// and other applications remain uncertain and are never replayed.
+		var action struct{ Action string }
+		_ = json.Unmarshal(args.Proposal, &action)
+		if existing.State != "admitted" && !(existing.State == "applying" && action.Action == "ask") {
 			return s.ProposalReceipt(ctx, existing)
 		}
 	} else if !errors.Is(err, sql.ErrNoRows) {
@@ -235,7 +240,7 @@ func (s *MCPService) SubmitProposal(ctx context.Context, launch MCPLaunch, raw j
 	if err != nil {
 		return nil, err
 	}
-	if fresh || p.State == "admitted" {
+	if fresh || p.State == "admitted" || (p.State == "applying" && probe.Action == "ask") {
 		if probe.Action == "intake" || probe.Action == "ask" || probe.Action == "requirements" {
 			if err := s.RecordProposalState(ctx, id, "applying", probe.Action+" application admitted"); err != nil {
 				return nil, err
