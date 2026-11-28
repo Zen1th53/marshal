@@ -26,6 +26,8 @@ type ExecutionHost struct {
 	permissionDecisionMu   sync.Mutex
 	proposalDecisions      map[string]hostProposalDecision
 	proposalDecisionCancel context.CancelFunc
+	proposalSubmissions    map[*hostProposalSubmission]struct{}
+	proposalControl        *LocalControl
 	brokers                HostBrokers
 	permissions            map[string]permission.Request
 	latest                 string
@@ -47,6 +49,27 @@ type ExecutionHost struct {
 type hostExecution struct {
 	state  control.MarshalExecutionState
 	cancel context.CancelFunc
+}
+
+type hostProposalSubmission struct {
+	cancel context.CancelFunc
+}
+
+// BindProposalControl retains trusted composition authority for hosted proposal
+// effects. Broker requests cannot mint or replace this authority.
+func (h *ExecutionHost) BindProposalControl(local *LocalControl) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed {
+		return os.ErrClosed
+	}
+	if local == nil || local.runtime != h.runtime {
+		return model.ErrInvalid
+	}
+	if h.proposalControl == nil {
+		h.proposalControl = local
+	}
+	return nil
 }
 
 var _ control.Host = (*ExecutionHost)(nil)
@@ -298,6 +321,9 @@ func (h *ExecutionHost) Shutdown(ctx context.Context) error {
 		}
 		if h.proposalDecisionCancel != nil {
 			h.proposalDecisionCancel()
+		}
+		for submission := range h.proposalSubmissions {
+			submission.cancel()
 		}
 		if h.recoveryCancel != nil {
 			h.recoveryCancel()

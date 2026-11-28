@@ -10,10 +10,51 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/statepath"
 )
+
+func TestHostShutdownCancelsWorkspaceFallback(t *testing.T) {
+	r := architectureServerRuntime(t)
+	if err := r.store.InitMCPProposals(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	h, err := NewExecutionHost(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Shutdown(context.Background())
+	started := make(chan struct{})
+	finished := make(chan error, 1)
+	launch := MCPLaunch{ID: "launch", Owner: "chat", Provider: "codex", Session: "session"}
+	go func() {
+		_, err := h.SubmitProposal(t.Context(), launch, json.RawMessage(`{"submission_id":"fallback","proposal":{"action":"requirements","card":"[]"}}`), func(input MCPProposalInput) (func(string) error, error) {
+			return func(string) error {
+				close(started)
+				<-input.Context.Done()
+				return input.Context.Err()
+			}, nil
+		})
+		finished <- err
+	}()
+	select {
+	case <-started:
+	case err := <-finished:
+		t.Fatalf("fallback failed before dispatch: %v", err)
+	case <-time.After(time.Second):
+		t.Fatal("fallback did not start")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if err := h.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-finished; !errors.Is(err, context.Canceled) {
+		t.Fatalf("fallback survived shutdown: %v", err)
+	}
+}
 
 func TestHostIntakeProposalWithoutTerminal(t *testing.T) {
 	r := architectureServerRuntime(t)

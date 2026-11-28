@@ -171,6 +171,8 @@ type MCPDecision struct {
 
 // MCPProposalInput carries checked protocol data to the typed launch adapter.
 type MCPProposalInput struct {
+	// Context ends on caller cancellation or execution host shutdown.
+	Context  context.Context
 	Payload  json.RawMessage
 	Action   string
 	Decision *MCPDecision
@@ -219,7 +221,7 @@ func (s *MCPService) SubmitProposal(ctx context.Context, launch MCPLaunch, raw j
 	if err := json.Unmarshal(args.Proposal, &probe); err != nil {
 		return nil, mcpProposalRefusal(marshal.RefusalCodeParseInvalid, err)
 	}
-	input := MCPProposalInput{Payload: args.Proposal, Action: probe.Action}
+	input := MCPProposalInput{Context: ctx, Payload: args.Proposal, Action: probe.Action}
 	if probe.Action == "decide" {
 		var decision MCPDecision
 		if err := proposalmcp.DecodeStrict(args.Proposal, &decision); err != nil {
@@ -241,7 +243,7 @@ func (s *MCPService) SubmitProposal(ctx context.Context, launch MCPLaunch, raw j
 		return nil, err
 	}
 	if fresh || p.State == "admitted" || (p.State == "applying" && probe.Action == "ask") {
-		if probe.Action == "intake" || probe.Action == "ask" || probe.Action == "requirements" {
+		if probe.Action == "intake" || probe.Action == "ask" || probe.Action == "requirements" || probe.Action == "goal" {
 			if err := s.RecordProposalState(ctx, id, "applying", probe.Action+" application admitted"); err != nil {
 				return nil, err
 			}

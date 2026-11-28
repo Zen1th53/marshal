@@ -148,22 +148,39 @@ func (h *ExecutionHost) preparePermissionProposal(ctx context.Context, payload j
 	}, true, nil
 }
 
-// SubmitProposal dispatches supported permission and intake actions in the host.
+// SubmitProposal dispatches supported permission, intake, question and Goal actions in the host.
 // Composition supplies a fallback only for interactive actions not yet hosted.
 func (h *ExecutionHost) SubmitProposal(ctx context.Context, launch MCPLaunch, raw json.RawMessage, fallback func(MCPProposalInput) (func(string) error, error)) (json.RawMessage, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	h.mu.Lock()
-	closed := h.closed
-	h.mu.Unlock()
-	if closed {
+	if h.closed {
+		h.mu.Unlock()
 		return nil, os.ErrClosed
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	submission := &hostProposalSubmission{cancel: cancel}
+	if h.proposalSubmissions == nil {
+		h.proposalSubmissions = make(map[*hostProposalSubmission]struct{})
+	}
+	h.proposalSubmissions[submission] = struct{}{}
+	h.wg.Add(1)
+	h.mu.Unlock()
+	defer func() {
+		cancel()
+		h.mu.Lock()
+		delete(h.proposalSubmissions, submission)
+		h.mu.Unlock()
+		h.wg.Done()
+	}()
 	return h.runtime.MCPService(h.QueuePermission).SubmitProposal(ctx, launch, raw, func(input MCPProposalInput) (func(string) error, error) {
 		apply, handled, err := h.preparePermissionProposal(ctx, input.Payload)
 		if handled {
 			return apply, err
+		}
+		if input.Action == "goal" {
+			return h.prepareGoalProposal(ctx, launch, input.Payload)
 		}
 		if input.Action == "ask" {
 			var p struct{ Question, Choices string }
