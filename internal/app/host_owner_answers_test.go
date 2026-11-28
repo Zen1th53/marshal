@@ -61,9 +61,39 @@ func TestHostOwnerAnswerWithoutTerminal(t *testing.T) {
 			t.Fatalf("changed binding accepted: %+v", changed)
 		}
 	}
-	result := h.AnswerOwnerQuestion(ctx, req)
-	if result.Err != nil || result.Status != "answered" || len(tr.turns) != 1 || tr.turns[0].Text != choices[0].Label || tr.turns[0].ID != result.Receipt.ReceiptID {
-		t.Fatalf("answer: %+v, turns: %+v", result, tr.turns)
+	results := make(chan OwnerAnswerResult, 4)
+	start := make(chan struct{})
+	for range 4 {
+		go func(binding OwnerAnswerBinding) {
+			<-start
+			results <- h.AnswerOwnerQuestion(ctx, binding)
+		}(req)
+	}
+	close(start)
+	answered, replayed := 0, 0
+	receiptID := ""
+	for range 4 {
+		result := <-results
+		if result.Err != nil || result.Receipt == nil {
+			t.Fatalf("answer: %+v", result)
+		}
+		switch result.Status {
+		case "answered":
+			answered++
+		case "replayed":
+			replayed++
+		default:
+			t.Fatalf("answer status: %+v", result)
+		}
+		if receiptID == "" {
+			receiptID = result.Receipt.ReceiptID
+		}
+		if result.Receipt.ReceiptID != receiptID || result.Receipt.Label != choices[0].Label {
+			t.Fatalf("changed answer receipt: %+v", result)
+		}
+	}
+	if answered != 1 || replayed != 3 || len(tr.turns) != 1 || tr.turns[0].Text != choices[0].Label || tr.turns[0].ID != receiptID {
+		t.Fatalf("concurrent answers: answered=%d replayed=%d turns=%+v", answered, replayed, tr.turns)
 	}
 	if _, err := h.CurrentOwnerQuestion(t.Context()); !errors.Is(err, model.ErrNotFound) {
 		t.Fatalf("answered question stayed open: %v", err)
@@ -210,6 +240,35 @@ func TestHostShutdownCancelsOwnerAnswer(t *testing.T) {
 	case <-tr.entered:
 	case <-time.After(2 * time.Second):
 		t.Fatal("answer did not reach receiver")
+	}
+	// Provider delivery owns the card until its acknowledgement is known.
+	// Other callers must still honor cancellation while waiting for it.
+	binding := OwnerAnswerBinding{Project: rec.Project, ID: rec.ID, Launch: rec.Launch, Revision: rec.Revision, Actor: "owner:web", Key: "enter"}
+	for _, operation := range []string{"answer", "supersede", "open"} {
+		t.Run(operation, func(t *testing.T) {
+			waiting, cancel := context.WithCancel(local.Context(t.Context()))
+			defer cancel()
+			finished := make(chan error, 1)
+			go func() {
+				switch operation {
+				case "answer":
+					finished <- h.AnswerOwnerQuestion(waiting, binding).Err
+				case "supersede":
+					finished <- h.SupersedeOwnerQuestion(waiting, binding)
+				case "open":
+					finished <- h.openOwnerQuestion(waiting, source, "replacement", "Which?", rec.Choices)
+				}
+			}()
+			cancel()
+			select {
+			case err := <-finished:
+				if !errors.Is(err, context.Canceled) {
+					t.Fatalf("waiting operation: %v", err)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("waiting operation ignored cancellation")
+			}
+		})
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()

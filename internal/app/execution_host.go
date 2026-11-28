@@ -24,7 +24,7 @@ import (
 // Clients may discard their subscriptions without changing an admitted run.
 // Native transports share the host lifetime.
 type ExecutionHost struct {
-	ownerQuestionMu        sync.Mutex
+	ownerQuestionSlot      chan struct{}
 	ownerQuestionCancel    context.CancelFunc
 	permissionDecisionMu   sync.Mutex
 	proposalDecisions      map[string]hostProposalDecision
@@ -111,7 +111,8 @@ func NewExecutionHost(r *Runtime) (*ExecutionHost, error) {
 	}
 	r.executionHostActive = true
 	r.ownerMu.Unlock()
-	return &ExecutionHost{nativeTransport: newHostNativeTransport(r), ControlAdapter: NewControlAdapter(r), services: map[string]*MarshalService{}, executions: map[string]*hostExecution{}, nativeCancels: map[string][]context.CancelFunc{}, commands: map[string]control.Command{}, receipts: map[string]control.Receipt{}, done: make(chan struct{})}, nil
+	return &ExecutionHost{ownerQuestionSlot: make(chan struct{}, 1), nativeTransport: newHostNativeTransport(r), ControlAdapter: NewControlAdapter(r), services: map[string]*MarshalService{}, executions: map[string]*hostExecution{}, nativeCancels: map[string][]context.CancelFunc{}, commands: map[string]control.Command{}, receipts: map[string]control.Receipt{}, done: make(chan struct{})}, nil
+
 }
 
 // BindMarshal installs composition for future admissions, never replacing the

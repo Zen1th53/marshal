@@ -2046,8 +2046,8 @@
     },
     {
       "path": "internal/app/execution_host.go",
-      "sha256": "a556bbb2398978a9e51cbab6762b7edc050ee97daee6f443eb319b0aa042c736",
-      "bytes": 19117
+      "sha256": "d88d7f20b1083a197a77afda3c49bfaa04d8799c8151ee9c284283aa32e36e3d",
+      "bytes": 19164
     },
     {
       "path": "internal/app/execution_host_process_test.go",
@@ -2511,13 +2511,13 @@
     },
     {
       "path": "internal/app/host_owner_answers.go",
-      "sha256": "12d0437c4beab3d95adea3730e8dfc34568adbd4431bd760b0e420b14cc55fd4",
-      "bytes": 15862
+      "sha256": "7897ae6a4875badead4a62ca434db07f2903a4ab23de7841838aad8d651037eb",
+      "bytes": 16549
     },
     {
       "path": "internal/app/host_owner_answers_test.go",
-      "sha256": "98d4b5dc8c0808484b2633f1ec6bc51123643501ee766c903e4e7a4f9d78fe67",
-      "bytes": 8241
+      "sha256": "3c5dbbdbb8d9bb05773f2dd951ae0e6b828830db7c39d0f805340c39d004118f",
+      "bytes": 10040
     },
     {
       "path": "internal/app/host_owner_proposal_extreme_test.go",
