@@ -16,12 +16,23 @@ import (
 
 const socketProbeArg = "__marshal_worker_socket_probe"
 const socketProbeResult = "worker-socket-excluded\n"
+const allowedSocketProbeArg = "__marshal_worker_allowed_socket_probe"
+const allowedSocketProbeResult = "worker-socket-reachable\n"
 
 func init() {
-	if len(os.Args) != 3 || os.Args[1] != socketProbeArg {
+	if len(os.Args) != 3 || (os.Args[1] != socketProbeArg && os.Args[1] != allowedSocketProbeArg) {
 		return
 	}
 	connection, err := net.DialTimeout("unix", os.Args[2], time.Second)
+	if os.Args[1] == allowedSocketProbeArg {
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "worker cannot reach allowlisted socket:", err)
+			os.Exit(125)
+		}
+		connection.Close()
+		fmt.Print(allowedSocketProbeResult)
+		os.Exit(0)
+	}
 	if err == nil {
 		connection.Close()
 		fmt.Fprintln(os.Stderr, "worker reached non-allowlisted socket")
@@ -47,6 +58,9 @@ func probeSocketExclusion(ctx context.Context) error {
 	roots := []string{""}
 	seen := map[string]bool{}
 	for _, socket := range allowedWorkerSockets() {
+		if err := probeAllowedSocket(ctx, socket); err != nil {
+			return err
+		}
 		root := filepath.Dir(socket)
 		if !seen[root] {
 			seen[root] = true
@@ -57,6 +71,24 @@ func probeSocketExclusion(ctx context.Context) error {
 		if err := probeSocketDirectory(ctx, root); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// Positive controls prevent an unusable deny-everything profile from being
+// mistaken for a working API/MCP allowlist. No protocol request is sent.
+func probeAllowedSocket(ctx context.Context, socket string) error {
+	executable, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, executable, allowedSocketProbeArg, socket)
+	output, err := CombinedOutput(cmd)
+	if err != nil {
+		return fmt.Errorf("worker socket allowlist control: %w: %s", err, output)
+	}
+	if string(output) != allowedSocketProbeResult {
+		return fmt.Errorf("worker socket allowlist control did not attest connectivity")
 	}
 	return nil
 }
