@@ -165,6 +165,26 @@ func (h *ExecutionHost) SubmitProposal(ctx context.Context, launch MCPLaunch, ra
 		if handled {
 			return apply, err
 		}
+		if input.Action == "ask" {
+			var p struct{ Question, Choices string }
+			if err := json.Unmarshal(input.Payload, &p); err != nil {
+				return nil, err
+			}
+			choices, err := ParseOwnerQuestionChoices(p.Choices)
+			if err != nil || len(input.Payload)+len("MARSHAL_PROPOSAL ") > proposalmcp.MaxProposalBytes || strings.TrimSpace(p.Question) == "" || len(p.Question) > 300 || strings.ContainsFunc(p.Question+p.Choices, unicode.IsControl) {
+				return nil, mcpProposalRefusal(marshal.RefusalCodeParseInvalid, errors.New("invalid owner question"))
+			}
+			source := OwnerQuestionSource{Launch: launch.ID, Owner: launch.Owner, Provider: launch.Provider, Session: launch.Session}
+			return func(id string) error {
+				if err := h.openOwnerQuestion(ctx, source, id, p.Question, choices); err != nil {
+					return err
+				}
+				if err := h.runtime.store.ResolveMarshalProposal(ctx, h.runtime.ProjectID(), id, "applied"); err != nil {
+					return err
+				}
+				return h.runtime.MCPService(nil).RecordProposalState(ctx, id, "applied", "owner question opened")
+			}, nil
+		}
 		if fallback == nil {
 			return nil, model.ErrUnavailable
 		}
