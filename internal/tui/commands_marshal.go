@@ -2161,6 +2161,9 @@ func (w *Workspace) marshalResume(ctx context.Context) (string, error) {
 	if pending {
 		return "", errors.New("decide the proposed amendment before resuming")
 	}
+	if !isAutomaticProposalContext(ctx) {
+		w.resetAutomaticRefusalSuppression(runID, "")
+	}
 	if w.executionClient != nil {
 		if w.executionHost != nil {
 			if err := w.executionHost.BindMarshal(runID, service); err != nil {
@@ -2173,9 +2176,6 @@ func (w *Workspace) marshalResume(ctx context.Context) (string, error) {
 			return "", err
 		}
 		return "Checking recovery for Marshal run " + runID + "; the panel will show whether it can resume.", nil
-	}
-	if !isAutomaticProposalContext(ctx) {
-		w.resetAutomaticRefusalSuppression(runID, "")
 	}
 	runCtx, holderID, cancel, err := w.reserveMarshalOperationAs(ctx, marshal.OperationHolder{
 		RunID: runID,
