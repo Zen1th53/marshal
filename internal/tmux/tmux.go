@@ -653,12 +653,25 @@ func RespawnPaneIn(ctx context.Context, target, workDir string, command []string
 
 // RespawnWindowIn is RespawnWindow starting in workDir.
 func RespawnWindowIn(ctx context.Context, target, workDir string, command []string) error {
+	return respawnWindowIn(ctx, target, workDir, command, false)
+}
+
+// RespawnOperatorWindowIn restarts the trusted terminal client. Worker respawns
+// must use RespawnWindowIn so the credential boundary is installed again.
+func RespawnOperatorWindowIn(ctx context.Context, target, workDir string, command []string) error {
+	return respawnWindowIn(ctx, target, workDir, command, true)
+}
+
+func respawnWindowIn(ctx context.Context, target, workDir string, command []string, operator bool) error {
 	if err := requireTarget(target); err != nil {
 		return err
 	}
 	args := []string{"respawn-window", "-k", "-t", target}
 	if workDir != "" {
 		args = append(args, "-c", workDir)
+	}
+	if operator {
+		return runPreparedWindowCommand(ctx, args, InDir(workDir, command))
 	}
 	return runWindowCommand(ctx, args, InDir(workDir, command))
 }

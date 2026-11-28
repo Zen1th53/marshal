@@ -20,11 +20,27 @@ func NewOperatorServer(runtime *app.Runtime, host control.Client) *Server {
 	return NewConfinedOperatorServer(runtime, host, nil)
 }
 
+// WithBoardLinks installs the serve-owned Board before starting the listener.
+func (s *Server) WithBoardLinks(link func() (string, error)) *Server {
+	s.boardLink = link
+	return s
+}
+
 // NewConfinedOperatorServer requires a successful real worker confinement probe
 // before operator mutations can be authenticated. A nil credential is read-only.
 func NewConfinedOperatorServer(runtime *app.Runtime, host control.Client, credential *workerlaunch.Credential) *Server {
 	s := NewServer(runtime)
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/operator/board/link", s.handle(func(ctx context.Context, r *http.Request) (any, error) {
+		if !credential.Authorizes(r.Header.Get("Authorization")) {
+			return nil, fmt.Errorf("%w: operator credential required", model.ErrPolicyDenied)
+		}
+		if s.boardLink == nil {
+			return nil, model.ErrUnavailable
+		}
+		link, err := s.boardLink()
+		return struct{ URL string }{link}, err
+	}))
 	mux.HandleFunc("GET /v1/operator/version", s.handle(func(ctx context.Context, _ *http.Request) (any, error) {
 		return struct{ Version, ProjectID string }{"v1", runtime.ProjectID()}, nil
 	}))

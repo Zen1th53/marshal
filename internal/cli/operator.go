@@ -13,6 +13,25 @@ import (
 	"github.com/Zen1th53/marshal/internal/project"
 )
 
+func (c command) board(ctx context.Context) error {
+	layout, err := project.Discover(c.root)
+	if err != nil {
+		return err
+	}
+	client, err := api.NewOperatorClient(layout.RuntimeDir)
+	if err != nil {
+		return err
+	}
+	link, err := client.OperatorBoardLink(ctx)
+	if errors.Is(err, api.ErrRuntimeNotRunning) {
+		return fmt.Errorf("%w: start `marshal serve` before opening the Board", model.ErrUnavailable)
+	}
+	if err != nil {
+		return err
+	}
+	return c.print(struct{ URL string }{link}, link)
+}
+
 // operatorMutation never opens a local runtime or falls back to a database
 // write. A missing host and a host refusing authority are distinct failures.
 func (c command) operatorMutation(ctx context.Context, operation string, args []string) error {

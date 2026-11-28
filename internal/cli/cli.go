@@ -57,6 +57,7 @@ Commands:
   telemetry status | disable | enable | register
   init
   doctor [--probe-providers] [--deep]
+  board
   egm status [--provider X] | install --provider X | record --stage X --provider X --egm-version X --file PATH
   status
   agent register --name NAME --role ROLE [--provider PROVIDER] [--model MODEL]
@@ -179,6 +180,8 @@ func Execute(ctx context.Context, root string, args []string, stdin io.Reader, s
 		return c.doctor(ctx, args[1:])
 	case "serve", "daemon":
 		err = c.daemon(ctx)
+	case "board":
+		err = c.board(ctx)
 	case "status":
 		err = c.status(ctx)
 	case "agent":
@@ -326,21 +329,37 @@ func (c command) daemon(ctx context.Context) error {
 	serveCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	runtime.StartPollingService(serveCtx)
+	board, err := tui.StartHostBoard(serveCtx, runtime, host)
+	if err != nil {
+		return err
+	}
+	defer board.Close()
 	// PID metadata is diagnostic only. Ownership is established before any
 	// endpoint can be cleaned up or published.
 	if err := os.WriteFile(layout.PID, []byte(fmt.Sprintf("%d\n", os.Getpid())), 0600); err != nil {
 		return err
 	}
 	defer os.Remove(layout.PID)
-	results := make(chan error, 2)
+	results := make(chan error, 3)
 	go func() { results <- api.NewServer(runtime).Serve(serveCtx, layout.Socket) }()
 	go func() {
-		results <- api.NewConfinedOperatorServer(runtime, host, credential).Serve(serveCtx, operatorSocket)
+		results <- api.NewConfinedOperatorServer(runtime, host, credential).WithBoardLinks(board.Link).Serve(serveCtx, operatorSocket)
+	}()
+	go func() {
+		select {
+		case <-board.Done():
+			if serveCtx.Err() == nil {
+				results <- errors.New("Board server stopped")
+				return
+			}
+		case <-serveCtx.Done():
+		}
+		results <- nil
 	}()
 	err = <-results
 	cancel()
 	other := <-results
-	return errors.Join(err, other)
+	return errors.Join(err, other, <-results)
 }
 
 func (c command) client() (*api.Client, error) {

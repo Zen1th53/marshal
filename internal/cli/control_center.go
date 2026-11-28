@@ -176,7 +176,7 @@ func (c *command) launchOrAttachTmux(ctx context.Context, root string, args []st
 		} else if dead, _ := tmux.IsPaneDead(ctx, controlCentreTarget(sessionName)); dead {
 			cmd, err = prepareTUIChild(root, cmd)
 			if err == nil {
-				err = tmux.RespawnWindowIn(ctx, controlCentreTarget(sessionName), root, cmd)
+				err = tmux.RespawnOperatorWindowIn(ctx, controlCentreTarget(sessionName), root, cmd)
 			}
 			if err != nil {
 				return tuiChildResult(root, err)
@@ -188,7 +188,7 @@ func (c *command) launchOrAttachTmux(ctx context.Context, root string, args []st
 			// to the old one.
 			if c.isInteractiveTerminal() && c.confirmRestartUpdated() {
 				if cmd, err = prepareTUIChild(root, cmd); err == nil {
-					err = tmux.RespawnWindowIn(ctx, controlCentreTarget(sessionName), root, cmd)
+					err = tmux.RespawnOperatorWindowIn(ctx, controlCentreTarget(sessionName), root, cmd)
 				}
 				if err != nil {
 					return tuiChildResult(root, err)

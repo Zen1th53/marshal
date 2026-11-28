@@ -136,6 +136,8 @@ marshal status
 
 `marshal status` and `marshal tasks` read the project directly. `marshal logs`, `marshal events`, `marshal artifacts`, `marshal agents`, `marshal run`, `marshal verify`, `marshal reconcile`, `marshal cancel` and `marshal task show|claim|release|import` work only through Marshal's background service: start it with `marshal daemon` in another terminal in the project first. If Marshal is already open for the project in another window, use that window instead.
 
+For a browser Board without a terminal workspace, run `marshal serve` in the project, then run `marshal board` in another terminal. Open the printed link on this computer. Each link works once and grants operator access; keep it private. Closing the browser leaves the service running. Stop the service with Ctrl-C in its terminal. A stored run is displayed without being resumed automatically. A terminal opened while serve runs retrieves browser links from that host. Terminal auto-start and full execution attachment to this service are not yet available.
+
 `marshal run` and `marshal task claim` need a registered agent; register one with `marshal agent register --name NAME --role developer` (also through the background service).
 
 `marshal state backup --output PATH` copies the project's state database, `marshal state verify-backup PATH` checks a copy, and `marshal state restore PATH` restores one while Marshal is stopped.

@@ -10,8 +10,10 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/Zen1th53/marshal/internal/api"
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/cloud"
+	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/tmux"
@@ -36,6 +38,17 @@ func (c *command) runWorkspace(ctx context.Context, runtime *app.Runtime, args [
 		defer host.Shutdown(context.Background())
 	}
 	workspace := tui.NewWorkspace(runtime.Store(), runtime.ProjectID(), options.sessionID)
+	if !runtime.IsLifecycleOwner() {
+		layout, err := project.Discover(runtime.ProjectRoot())
+		if err != nil {
+			return err
+		}
+		client, err := api.NewOperatorClient(layout.RuntimeDir)
+		if err != nil {
+			return err
+		}
+		workspace.UseHostBoard(client.OperatorBoardLink)
+	}
 	if host != nil {
 		// Runtime owns this service; a workspace can detach without stopping
 		// polling or the observation hub.

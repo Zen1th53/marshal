@@ -62,3 +62,12 @@ func (c *Client) OperatorReceipt(ctx context.Context, requestID string) (control
 	_, err := c.do(ctx, http.MethodGet, "/v1/operator/receipt/"+url.PathEscape(requestID), nil, &value)
 	return value, err
 }
+
+func (c *Client) OperatorBoardLink(ctx context.Context) (string, error) {
+	if _, err := c.do(ctx, http.MethodGet, "/v1/operator/version", nil, nil); err != nil {
+		return "", err
+	}
+	var value struct{ URL string }
+	_, err := c.do(ctx, http.MethodPost, "/v1/operator/board/link", nil, &value)
+	return value.URL, err
+}

@@ -23,8 +23,9 @@ const maxRequestBody = 1 << 20
 const responseWriteTimeout = 30 * time.Second
 
 type Server struct {
-	runtime  *app.Runtime
-	operator http.Handler
+	runtime   *app.Runtime
+	operator  http.Handler
+	boardLink func() (string, error)
 	// peerUID is an internal test seam, never configurable by a request.
 	peerUID func(net.Conn) (uint32, error)
 }

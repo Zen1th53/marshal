@@ -34,6 +34,37 @@ func TestOperatorRefusesSameAccountMutation(t *testing.T) {
 	}
 }
 
+func TestOperatorBoardLinkRequiresCredential(t *testing.T) {
+	runtime, _ := apiRuntime(t)
+	t.Setenv("HOME", t.TempDir())
+	credential, err := workerlaunch.EnsureOperator(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret, err := workerlaunch.ReadOperator()
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	s := NewConfinedOperatorServer(runtime, nil, credential).WithBoardLinks(func() (string, error) {
+		calls++
+		return "http://127.0.0.1:1234/?t=one-use", nil
+	})
+	for _, token := range []string{"", "Bearer invalid", "Bearer " + secret} {
+		req := httptest.NewRequest("POST", "/v1/operator/board/link", nil)
+		req.Header.Set("Authorization", token)
+		response := httptest.NewRecorder()
+		s.operator.ServeHTTP(response, req)
+		if token != "Bearer "+secret {
+			if response.Code != http.StatusForbidden || calls != 0 {
+				t.Fatalf("unauthenticated link issuance: %d calls=%d", response.Code, calls)
+			}
+		} else if response.Code != http.StatusOK || calls != 1 || !strings.Contains(response.Body.String(), "one-use") {
+			t.Fatalf("authenticated link: %d calls=%d body=%s", response.Code, calls, response.Body)
+		}
+	}
+}
+
 func TestCompetingHostCannotCleanSocket(t *testing.T) {
 	runtime, _ := apiRuntime(t)
 	socket := filepath.Join(t.TempDir(), "stale.sock")

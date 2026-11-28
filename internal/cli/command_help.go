@@ -18,6 +18,7 @@ telemetry enable
 telemetry register
 init
 doctor [--probe-providers] [--deep]
+board
 status
 agent register --name NAME --role ROLE [--provider PROVIDER] [--model MODEL]
 agents

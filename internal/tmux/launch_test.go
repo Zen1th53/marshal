@@ -6,7 +6,35 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
+
+func TestRespawnSeparatesOperatorAndWorkerAuthority(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	if _, err := workerlaunch.EnsureOperator(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	credential, _ := workerlaunch.CredentialPath()
+	dir := t.TempDir()
+	fake := filepath.Join(dir, "tmux")
+	// Execute the respawn argv after removing tmux's options.
+	script := "#!/bin/sh\nshift\nwhile [ \"$#\" -gt 0 ]; do\ncase \"$1\" in\n-t|-c) shift 2 ;;\n-k) shift ;;\n*) break ;;\nesac\ndone\nexec \"$@\"\n"
+	if err := os.WriteFile(fake, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	SetBinaryPath(fake)
+	defer ResetBinaryPath()
+	t.Setenv("MARSHAL_OPERATOR_TOKEN", "server-canary")
+	operator := []string{"/bin/sh", "-c", `test -r "$1" && test "$MARSHAL_OPERATOR_TOKEN" = server-canary`, "operator", credential}
+	if err := RespawnOperatorWindowIn(t.Context(), "%1", dir, operator); err != nil {
+		t.Fatalf("trusted client lost operator authority: %v", err)
+	}
+	worker := []string{"/bin/sh", "-c", `test ! -r "$1" && test -z "$MARSHAL_OPERATOR_TOKEN"`, "worker", credential}
+	if err := RespawnWindowIn(t.Context(), "%1", dir, worker); err != nil {
+		t.Fatalf("worker respawn did not confine authority: %v", err)
+	}
+}
 
 func TestLargeWindowCommandPreservesLiteralArguments(t *testing.T) {
 	for _, respawn := range []bool{false, true} {

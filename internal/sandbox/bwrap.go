@@ -337,6 +337,7 @@ func bounded(value []byte, limit int) string {
 }
 
 var forbiddenCredentialPatterns = []string{
+	".marshal-operator",
 	".ssh", ".aws", ".netrc", ".gnupg", ".kube", "id_rsa", "id_ed25519",
 	".docker/config.json", ".vault-token", ".git-credentials", "auth.json",
 	"config.toml", "config.json", "claude.md", "agents.md",
