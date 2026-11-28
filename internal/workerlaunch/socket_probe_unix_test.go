@@ -51,6 +51,37 @@ func TestSocketProbeCannotRun(t *testing.T) {
 	}
 }
 
+func TestSocketProbeBesideWorkerGrant(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	directory := t.TempDir()
+	socket := filepath.Join(directory, "api.sock")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	revoke, err := RegisterWorkerSocket(socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer revoke()
+	err = probeSocketDirectory(t.Context(), directory)
+	if runtime.GOOS == "darwin" {
+		if err != nil {
+			t.Fatal(err)
+		}
+	} else if err == nil || !strings.Contains(err.Error(), "worker reached non-allowlisted socket") {
+		t.Fatalf("expected reachable neighboring broker on incomplete boundary, got %v", err)
+	}
+	entries, err := os.ReadDir(directory)
+	if err != nil || len(entries) != 1 || entries[0].Name() != "api.sock" {
+		t.Fatalf("probe did not clean up neighboring listener: %v %v", entries, err)
+	}
+	if err := probeSocketDirectory(t.Context(), filepath.Join(directory, "missing")); err == nil {
+		t.Fatal("unavailable neighboring probe attested exclusion")
+	}
+}
+
 func TestSocketProbeRejectsAccessibleSocket(t *testing.T) {
 	// The helper must fail against a real unconfined socket, rather than merely
 	// reporting success because it started or failed to execute its dial.
