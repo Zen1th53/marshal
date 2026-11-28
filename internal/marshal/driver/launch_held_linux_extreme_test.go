@@ -32,6 +32,41 @@ func waitDone(t *testing.T, h *Handle) {
 	}
 }
 
+// waitDiscoverable polls until a held worker registering key is visible in
+// /proc. The kernel populates environ after fork, so a supervisor that starts
+// a launch immediately may otherwise miss it.
+func waitDiscoverable(t *testing.T, key string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		found, err := HostProcesses().Find(key)
+		if err == nil && len(found) > 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("held worker %q not discoverable: %+v %v", key, found, err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// waitProcessExit polls until the pinned process is proven gone, so assertions
+// about its absence do not race with asynchronous reaping.
+func waitProcessExit(t *testing.T, p ProcessIdentity) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		alive, err := HostProcesses().Alive(p)
+		if err != nil || !alive {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("process %+v did not exit", p)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func TestNativeHeldLaunchDoesNoWorkBeforeRelease(t *testing.T) {
 	req := heldRequest(t)
 	marker := filepath.Join(t.TempDir(), "marker")
@@ -117,12 +152,19 @@ func TestNativeSupervisedLaunchReusesKeyAfterUnreceiptedCrash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Prove the orphan is observable before the supervisor inspects, otherwise
+	// a fast relaunch can outrun /proc environ publication and reuse the key
+	// while the held worker is still alive at its barrier.
+	waitDiscoverable(t, "held-key-4")
 	sup := &LaunchSupervisor{Journal: journal, Processes: HostProcesses()}
 	h, err := sup.Launch(context.Background(), "held-key-4", heldNative(marker), req, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	waitDone(t, h)
+	// StopReference waits for the supervisor to exit, but the test process is
+	// the one that must reap it; wait until it is truly gone before asserting.
+	waitProcessExit(t, orphan.Process)
 	if alive, _ := HostProcesses().Alive(orphan.Process); alive {
 		t.Fatal("unreceipted held worker survived relaunch")
 	}
