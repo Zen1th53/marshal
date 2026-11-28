@@ -2316,8 +2316,10 @@ func (w *Workspace) AttachRuntime(runtime *app.Runtime, identity projectid.ID) {
 	if runtime != nil {
 		runtime.SetEgressAlertSink(w.deliverEgressAlert)
 		runtime.SetPermissionSink(w.queuePermission)
-		runtime.SetWorkspaceRecoveryHooks(w.recoveryHooks())
-		w.startRecoveryCoordinator(runtime)
+		if !runtime.ExecutionHostActive() {
+			runtime.SetWorkspaceRecoveryHooks(w.recoveryHooks())
+			w.startRecoveryCoordinator(runtime)
+		}
 	}
 }
 

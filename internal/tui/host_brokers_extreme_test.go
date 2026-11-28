@@ -1,0 +1,120 @@
+//go:build linux && !governed
+
+package tui
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/proposalmcp"
+)
+
+func TestHostProposalLeaseSurvivesTUIDetach(t *testing.T) {
+	w, _ := realControlWorkspace(t, "SESSION-host-lease", false)
+	host, err := app.NewExecutionHost(w.runtime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Shutdown(context.Background())
+	w.AttachExecutionHost(host)
+	cfg := bindWorkspaceMCP(t, w)
+	lease := w.proposalMCP.active
+	before := lease.id
+	receipt := submitMCP(t, cfg, `{"submission_id":"detach-setting","proposal":{"action":"setting","key":"acceptance-mode","value":"marshal"}}`)
+	if receipt.OccurrenceID == "" {
+		t.Fatal("submission has no durable receipt")
+	}
+	w.Close()
+	replacement := NewWorkspace(w.store, w.projectID, "SESSION-host-lease-replacement")
+	replacement.workDir = w.runtime.ProjectRoot()
+	replacement.AttachRuntime(w.runtime, w.projectIdentity)
+	replacement.AttachExecutionHost(host)
+	defer replacement.Close()
+	if lease.revoked || w.proposalLaunchID() != before {
+		t.Fatal("detach revoked the launch")
+	}
+	// The same durable receipt remains readable through the live broker after detach.
+	out, err := proposalmcp.Call(context.Background(), cfg, "receipt", json.RawMessage(`{"submission_id":"detach-setting"}`))
+	if err != nil {
+		t.Fatalf("detached broker did not answer: %v", err)
+	}
+	var detached proposalMCPReceipt
+	if err := json.Unmarshal(out, &detached); err != nil {
+		t.Fatal(err)
+	}
+	if detached.OccurrenceID != receipt.OccurrenceID || detached.State != receipt.State {
+		t.Fatalf("receipt changed: %+v", detached)
+	}
+	w.proposalMCP.mu.Lock()
+	liveErr := w.validateProposalLease(lease)
+	w.proposalMCP.mu.Unlock()
+	if liveErr != nil {
+		t.Fatalf("detached lease is inactive: %v", liveErr)
+	}
+	if err := host.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !lease.revoked {
+		t.Fatal("shutdown did not revoke the launch")
+	}
+	if _, err := proposalmcp.Call(context.Background(), cfg, "receipt", json.RawMessage(`{"submission_id":"absent"}`)); err == nil {
+		t.Fatal("shutdown broker answered")
+	}
+}
+
+func TestHostNativeLeaseSurvivesTUIDetach(t *testing.T) {
+	w, root, dir, tr := nativeChatLaunchFixture(t)
+	host, err := app.NewExecutionHost(w.runtime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Shutdown(context.Background())
+	w.AttachExecutionHost(host)
+	_, _, dir, err = w.prepareProposalMCP("claude", root, nil, nil, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr.session.SessionID = "native-host-session"
+	w.attachNativeChat(tr, root, dir, nil, nil, nil, "", false, "claude")
+	w.activateNativeProposalMCP(dir)
+	lease := w.proposalMCP.active
+	if lease == nil || !lease.native {
+		t.Fatal("native lease not activated")
+	}
+	w.Close()
+	tr.mu.Lock()
+	closed := tr.closed
+	tr.mu.Unlock()
+	if closed || lease.revoked {
+		t.Fatal("terminal detach stopped native launch")
+	}
+	w.proposalMCP.mu.Lock()
+	err = w.validateProposalLease(lease)
+	w.proposalMCP.mu.Unlock()
+	if err != nil {
+		t.Fatalf("detached native lease refused: %v", err)
+	}
+	out, submitErr := w.handleProposalMCP(context.Background(), lease, "memory_submit", json.RawMessage(`{"submission_id":"after-detach","title":"Project convention","body":"Keep the canonical journal."}`))
+	if submitErr != nil {
+		t.Fatalf("detached memory submission: %v", submitErr)
+	}
+	var receipt memoryMCPReceipt
+	if err = json.Unmarshal(out, &receipt); err != nil {
+		t.Fatal(err)
+	}
+	pending := host.PendingPermissions()
+	if receipt.State != "pending_permission" || len(pending) != 1 || pending[0].Object != receipt.MemoryID {
+		t.Fatalf("detached submission lost pending authority: %+v %+v", receipt, pending)
+	}
+	if err = host.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	tr.mu.Lock()
+	closed = tr.closed
+	tr.mu.Unlock()
+	if !closed || !lease.revoked {
+		t.Fatal("host shutdown retained native launch")
+	}
+}

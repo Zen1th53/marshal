@@ -1805,7 +1805,12 @@ func (w *Workspace) saveRefusalSuppressionLocked(ctx context.Context, m *marshal
 		auditData["escalation_id"] = rec.EscalationID
 	}
 	indexErr := w.updateRefusalSuppressionIndexLocked(ctx, markerID, rec.Key.RunID, rec.Key.Target)
-	journalErr := w.store.RecordMarshalRefusalJournal(ctx, w.projectID, markerID, string(encoded), outcome, auditData)
+	var journalErr error
+	if w.executionHost != nil {
+		journalErr = w.runtime.RecordProposalRefusal(ctx, markerID, encoded, outcome, auditData)
+	} else {
+		journalErr = w.store.RecordMarshalRefusalJournal(ctx, w.projectID, markerID, string(encoded), outcome, auditData)
+	}
 	return errors.Join(indexErr, journalErr)
 }
 

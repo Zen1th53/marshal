@@ -1,0 +1,48 @@
+package app
+
+import (
+	"context"
+	"os"
+	"sort"
+
+	"github.com/Zen1th53/marshal/internal/permission"
+)
+
+// QueuePermission retains admitted requests independently of terminal clients.
+// The canonical journal is bound before publishing a pending decision.
+func (h *ExecutionHost) QueuePermission(req permission.Request) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed {
+		return os.ErrClosed
+	}
+	bound, settled, err := h.runtime.AdmitPermissionRequest(context.Background(), req)
+	if err != nil || settled {
+		return err
+	}
+	if h.permissions == nil {
+		h.permissions = make(map[string]permission.Request)
+	}
+	h.permissions[bound.Key()] = bound
+	h.hub.Publish("permissions", 0)
+	return nil
+}
+
+// PendingPermissions returns value copies for a replacement decision surface.
+func (h *ExecutionHost) PendingPermissions() []permission.Request {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make([]permission.Request, 0, len(h.permissions))
+	for _, req := range h.permissions {
+		out = append(out, req)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Key() < out[j].Key() })
+	return out
+}
+
+// ResolvePermission removes a request only after the decision path finishes.
+func (h *ExecutionHost) ResolvePermission(key string) {
+	h.mu.Lock()
+	delete(h.permissions, key)
+	h.mu.Unlock()
+}

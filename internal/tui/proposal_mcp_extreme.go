@@ -166,9 +166,18 @@ func (w *Workspace) prepareProposalMCP(provider, root string, args, env []string
 	if err != nil {
 		return nil, nil, dir, err
 	}
-	cfg, closeServer, err := proposalmcp.ListenWith(func(ctx context.Context, method string, raw json.RawMessage) (json.RawMessage, error) {
+	ready := make(chan struct{})
+	defer close(ready)
+	handler := func(ctx context.Context, method string, raw json.RawMessage) (json.RawMessage, error) {
 		return w.handleProposalMCP(ctx, lease, method, raw)
-	}, proposalMCPListenOptions(provider, expected))
+	}
+	listen := proposalmcp.ListenWith
+	if w.executionHost != nil {
+		listen = func(handler proposalmcp.Handler, options proposalmcp.Options) (proposalmcp.Config, func(), error) {
+			return w.executionHost.Brokers().Listen(handler, options, func() { <-ready; w.shutdownProposalMCP() })
+		}
+	}
+	cfg, closeServer, err := listen(handler, proposalMCPListenOptions(provider, expected))
 	if err != nil {
 		return nil, nil, dir, err
 	}
@@ -273,6 +282,9 @@ func (w *Workspace) revokeProposalLease(l *proposalMCPLease) {
 	for _, job := range l.designReviews {
 		job.cancel()
 	}
+	if w.executionHost != nil {
+		w.executionHost.Brokers().ReleaseBrokerTransport(l.id)
+	}
 	l.revoked = true
 	l.active = false
 	if w.proposalMCP.active == l {
@@ -297,6 +309,13 @@ func (w *Workspace) revokeProposalMCP(a *activeTmuxAgent) {
 	}
 }
 func (w *Workspace) closeProposalMCP() {
+	if w.executionHost != nil {
+		return
+	}
+	w.shutdownProposalMCP()
+}
+
+func (w *Workspace) shutdownProposalMCP() {
 	w.proposalMCP.mu.Lock()
 	w.proposalMCP.closed = true
 	if pred := w.proposalMCP.predecessor; pred != nil && w.store != nil {
@@ -321,6 +340,9 @@ func (w *Workspace) validateProposalLease(l *proposalMCPLease) error {
 	if l.native {
 		// The native chat holds no tmux agent; its transport is the launch.
 		session, ok := w.nativeChatBound(l.dir, l.provider)
+		if w.executionHost != nil {
+			session, ok = w.executionHost.Brokers().BrokerTransportSession(l.id, l.owner, l.provider)
+		}
 		if ok && l.session != "" && session != "" && session != l.session {
 			ok = false
 		}
@@ -702,6 +724,15 @@ func (w *Workspace) activateNativeProposalMCP(dir *briefingDir) {
 	if _, ok := w.nativeChatBound(dir, l.provider); !ok {
 		return
 	}
+	if w.executionHost != nil {
+		w.chat.mu.Lock()
+		tr := w.chat.tr
+		w.chat.mu.Unlock()
+		if err := w.executionHost.Brokers().BindBrokerTransport(l.id, l.owner, l.provider, tr); err != nil {
+			return
+		}
+	}
+
 	superseded, rebound = w.takeRebindSourceLocked(l)
 	l.native = true
 	l.active = true
@@ -733,4 +764,15 @@ func (w *Workspace) revokeNativeProposalMCP(dir *briefingDir) {
 // server attached through the workspace file it created.
 func antigravityWorkspaceMCPReady(dir *briefingDir) bool {
 	return dir != nil && dir.workspaceMCPAttached
+}
+
+// keepNativeChatForHost detaches observers only for a launch the host owns.
+func (w *Workspace) keepNativeChatForHost() bool {
+	if w.executionHost == nil {
+		return false
+	}
+	w.proposalMCP.mu.Lock()
+	defer w.proposalMCP.mu.Unlock()
+	l := w.proposalMCP.active
+	return l != nil && l.native && w.validateProposalLease(l) == nil
 }

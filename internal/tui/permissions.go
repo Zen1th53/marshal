@@ -52,25 +52,39 @@ func (w *Workspace) queuePermission(req permission.Request) {
 }
 
 func (w *Workspace) queuePermissionChecked(req permission.Request) error {
-	var sourceErr error
-	req, sourceErr = w.bindProposalMCPRequest(req)
-	if sourceErr != nil {
-		w.RecordActivity("Proposal source binding failed: " + sourceErr.Error())
-		return sourceErr
-	}
-	if w.settledProposalMCP(req) {
-		// Already applied (or being applied) once: nothing left to decide.
-		return nil
-	}
-	if req.ProposalID != "" && w.store != nil {
-		data, err := json.Marshal(req)
-		if err == nil {
-			err = w.store.BindMarshalProposal(context.Background(), w.projectID, req.ProposalID, string(data), req.Key())
-		}
+	if w.executionHost != nil {
+		var settled bool
+		var err error
+		req, settled, err = w.runtime.AdmitPermissionRequest(context.Background(), req)
 		if err != nil {
 			w.RecordActivity("Proposal admission failed: " + err.Error())
 			return err
 		}
+		if settled {
+			return nil
+		}
+	} else {
+		var sourceErr error
+		req, sourceErr = w.bindProposalMCPRequest(req)
+		if sourceErr != nil {
+			w.RecordActivity("Proposal source binding failed: " + sourceErr.Error())
+			return sourceErr
+		}
+		if w.settledProposalMCP(req) {
+			// Already applied (or being applied) once: nothing left to decide.
+			return nil
+		}
+		if req.ProposalID != "" && w.store != nil {
+			data, err := json.Marshal(req)
+			if err == nil {
+				err = w.store.BindMarshalProposal(context.Background(), w.projectID, req.ProposalID, string(data), req.Key())
+			}
+			if err != nil {
+				w.RecordActivity("Proposal admission failed: " + err.Error())
+				return err
+			}
+		}
+
 	}
 
 	w.permissions.mu.Lock()
@@ -373,6 +387,9 @@ func partitionPermissionBatch(batch []permission.Request) (popup, review []permi
 }
 
 func (w *Workspace) decidePermission(ctx context.Context, req permission.Request, allow bool, source string) (err error) {
+	if w.executionHost != nil {
+		defer w.executionHost.ResolvePermission(req.Key())
+	}
 	finish, guardErr := w.beginProposalMCPApply(req)
 	if guardErr != nil {
 		return guardErr
@@ -723,7 +740,7 @@ func (h *CommandHandler) handleMemoryReview(ctx context.Context, args []string) 
 }
 
 func memoryPermission(rec model.MemoryRecordV2) permission.Request {
-	return permission.Request{Kind: "memory", Object: rec.ID, Scope: "project memory, persistent", Who: "Local request (unverified)", Reason: fmt.Sprintf("Retain candidate from %v, session %s, date %s: %s", rec.ExtMeta["provider"], rec.SessionID, rec.ObservedAt.Format(time.RFC3339), hideMarshalProtocol(rec.Body))}
+	return app.MemoryPermissionRequest(rec)
 }
 
 func (w *Workspace) guardHistoryWatch(watch *nativeHistoryWatch, provider string) {

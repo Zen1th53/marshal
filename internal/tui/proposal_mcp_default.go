@@ -37,3 +37,5 @@ func (w *Workspace) revokeNativeProposalMCP(*briefingDir)   {}
 // chatAuthorityBound: this edition binds no live lease; a running chat is
 // the binding.
 func (w *Workspace) chatAuthorityBound() bool { return true }
+
+func (w *Workspace) keepNativeChatForHost() bool { return false }

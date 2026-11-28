@@ -13,6 +13,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/store"
 )
 
@@ -20,7 +21,11 @@ import (
 // Clients may discard their subscriptions without changing an admitted run.
 // Transport composition remains with the caller during the staged extraction.
 type ExecutionHost struct {
-	latest string
+	brokers        HostBrokers
+	permissions    map[string]permission.Request
+	latest         string
+	recovery       *hostRecovery
+	recoveryCancel context.CancelFunc
 
 	*ControlAdapter
 	mu            sync.Mutex
@@ -283,6 +288,9 @@ func (h *ExecutionHost) Shutdown(ctx context.Context) error {
 	h.mu.Lock()
 	if !h.closed {
 		h.closed = true
+		if h.recoveryCancel != nil {
+			h.recoveryCancel()
+		}
 		for _, cancels := range h.nativeCancels {
 			for _, cancel := range cancels {
 				cancel()
@@ -295,6 +303,7 @@ func (h *ExecutionHost) Shutdown(ctx context.Context) error {
 			}
 		}
 		go func() {
+			h.brokers.shutdown()
 			h.wg.Wait()
 			h.runtime.ownerMu.Lock()
 			h.runtime.executionHostActive = false
