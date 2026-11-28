@@ -214,4 +214,35 @@ func TestHostAmendmentRefusesBeforeLocalComposition(t *testing.T) {
 	if _, err := w.marshalAmend(t.Context(), "change scope"); err == nil {
 		t.Fatal("unsupported host amendment was admitted")
 	}
+	if _, err := w.defaultChangeAmend(t.Context(), "change scope"); err == nil {
+		t.Fatal("unsupported Board amendment was admitted")
+	}
+	if _, err := w.runAmend(t.Context(), nil, nil, "run", "provider", "change scope"); err == nil {
+		t.Fatal("unsupported internal amendment was admitted")
+	}
+}
+
+func TestHostStandingDeliveryRefusesWithoutLocalAuthorization(t *testing.T) {
+	w, rt := receiptTestWorkspace(t, "delivery-refusal")
+	m := w.marshalSession()
+	m.service, m.runID = rt.Marshal(), "delivery-run"
+	run := marshal.Run{PlanID: "plan", PlanVersion: 2, State: marshal.Approved, ApprovalScopeDigest: "displayed-scope", Repository: "repository", BaseCommit: "base", TargetRef: "refs/heads/main", Settings: marshal.DefaultSettings()}
+	if _, err := m.service.Store.SetMarshalRun(t.Context(), rt.ProjectID(), m.runID, run, 0); err != nil {
+		t.Fatal(err)
+	}
+	w.executionClient = &mutationClient{}
+	if err := w.queueMarshalRunProposal(marshalProposal{action: "deliver"}); err != nil {
+		t.Fatal(err)
+	}
+	batch := w.permissions.queue.Take(false)
+	if len(batch) != 1 {
+		t.Fatalf("delivery confirmation: %v", batch)
+	}
+	if err := w.applyMarshalProposal(t.Context(), batch[0]); err == nil {
+		t.Fatal("unsupported delivery authorization was admitted")
+	}
+	after, err := m.service.Snapshot(t.Context(), m.runID)
+	if err != nil || after.CloseAuthorization != nil || after.State != marshal.Approved {
+		t.Fatalf("local delivery authorization changed: %+v %v", after, err)
+	}
 }

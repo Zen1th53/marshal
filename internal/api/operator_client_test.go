@@ -44,14 +44,20 @@ func TestOperatorExecutionObservationSurvivesClientReplacement(t *testing.T) {
 	if _, err := host.Submit(t.Context(), command); err != nil {
 		t.Fatal(err)
 	}
-	socket := filepath.Join(filepath.Dir(workerSocket), "execution-observer.sock")
+	socket := filepath.Join(filepath.Dir(workerSocket), "observe.sock")
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- NewOperatorServer(runtime, host).Serve(ctx, socket) }()
+	stopped := make(chan struct{})
+	go func() { defer close(stopped); done <- NewOperatorServer(runtime, host).Serve(ctx, socket) }()
 	defer func() {
 		cancel()
-		if err := <-done; err != nil {
-			t.Error(err)
+		<-stopped
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Error(err)
+			}
+		default:
 		}
 	}()
 	waitForSocket(t, socket, done)

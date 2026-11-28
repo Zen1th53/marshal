@@ -445,8 +445,19 @@ func TestExecutionHostCloseRequiresOwnerAndRevisionAndSurvivesDetach(t *testing.
 	if state.Error != "" || state.Run.State != marshal.Closed {
 		t.Fatalf("close after detach: %+v", state)
 	}
-	if receipt, err := h.Receipt(t.Context(), command.RequestID); err != nil || receipt.State != control.Completed {
-		t.Fatalf("close receipt: %+v %v", receipt, err)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		receipt, err := h.Receipt(t.Context(), command.RequestID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if receipt.State == control.Completed {
+			break
+		}
+		if receipt.State == control.Failed || time.Now().After(deadline) {
+			t.Fatalf("close receipt: %+v", receipt)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 	if _, err := h.Submit(local.Context(t.Context()), command); err != nil {
 		t.Fatalf("duplicate close: %v", err)
