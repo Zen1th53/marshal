@@ -1025,6 +1025,15 @@ func (w *Workspace) marshalService(ctx context.Context, runID string) (*app.Mars
 	m.mu.Lock()
 	provider := m.provider
 	m.mu.Unlock()
+	if w.executionClient != nil && w.executionHost == nil {
+		// Detached views use the bare service for persisted snapshots. Wiring
+		// drivers here would select and persist a terminal-local provider.
+		service := w.runtime.Marshal()
+		if service == nil {
+			return nil, "", "", errors.New("no project is open")
+		}
+		return service, provider, "Execution is owned by the host.", nil
+	}
 	note := ""
 	if provider == "" {
 		if w.runtime.Marshal() == nil {
@@ -1233,6 +1242,11 @@ func (w *Workspace) reserveMarshalOperationAs(ctx context.Context, meta marshal.
 		if snapshot, err := w.executionClient.Snapshot(ctx, control.MarshalExecution{}); err == nil && snapshot.MarshalExecution.Running {
 			return nil, "", nil, errMarshalBusy
 		}
+		if w.executionHost == nil {
+			// The remote host authenticates admission. Reserving a terminal
+			// projection must not provision local capability grants.
+			return w.marshalSession().reserveWithHolder(context.WithoutCancel(ctx), meta)
+		}
 	}
 	// Bind only through the workspace's existing trusted owner composition.
 	// Caller context values and labels never create local operator authority.
@@ -1377,6 +1391,14 @@ func (w *Workspace) marshalStart(ctx context.Context, goal string) (string, erro
 	w.marshalPublish(m, runID, &MarshalPanel{RunID: runID, Provider: provider, State: marshal.Drafting, Note: "preparing and drafting a plan…"})
 	w.startMarshalBackground(runCtx, func(runCtx context.Context) {
 		defer m.finishHolder(holderID, cancel, false)
+		if w.executionClient != nil && w.executionHost == nil {
+			id := uuid.NewString()
+			_, err := w.executionClient.Submit(runCtx, control.Command{RequestID: id, IdempotencyKey: id, ProjectID: w.runtime.ProjectIdentity(), SessionID: w.sessionID, TargetID: runID, Operation: control.MarshalPlan{Goal: goal}})
+			if err != nil {
+				w.marshalPublish(m, runID, &MarshalPanel{RunID: runID, State: marshal.Drafting, Note: "planning failed: " + err.Error()})
+			}
+			return
+		}
 		service, selected, note, err := w.marshalService(runCtx, runID)
 		if err != nil {
 			w.marshalPublish(m, runID, &MarshalPanel{RunID: runID, State: marshal.Drafting, Note: "planning failed: " + err.Error()})
@@ -1498,6 +1520,17 @@ func (w *Workspace) marshalUsePlan(ctx context.Context) (string, error) {
 	}()
 	runID := fmt.Sprintf("RUN-%d", time.Now().UTC().UnixNano())
 	m.updateHolder(holderID, runID, "", "", "")
+	if w.executionClient != nil && w.executionHost == nil {
+		id := uuid.NewString()
+		if _, err := w.executionClient.Submit(ctx, control.Command{RequestID: id, IdempotencyKey: id, ProjectID: w.runtime.ProjectIdentity(), SessionID: w.sessionID, TargetID: runID, Operation: control.MarshalUsePlan{}}); err != nil {
+			return "", err
+		}
+		m.mu.Lock()
+		m.runID, m.service, m.amended, m.pending = runID, nil, false, nil
+		m.approvals = nil
+		m.mu.Unlock()
+		return "Approved plan submitted to the host; the panel will show the result.", nil
+	}
 	service, provider, _, err := w.marshalService(ctx, runID)
 	if err != nil {
 		return "", err

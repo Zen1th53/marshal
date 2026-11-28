@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
@@ -14,9 +15,10 @@ import (
 
 type mutationClient struct {
 	control.Client
-	command control.Command
-	receipt control.Receipt
-	err     error
+	command   control.Command
+	receipt   control.Receipt
+	err       error
+	submitted chan control.Command
 }
 
 func (c *mutationClient) Snapshot(context.Context, control.Query) (control.Snapshot, error) {
@@ -25,7 +27,63 @@ func (c *mutationClient) Snapshot(context.Context, control.Query) (control.Snaps
 
 func (c *mutationClient) Submit(_ context.Context, command control.Command) (control.Receipt, error) {
 	c.command = command
+	if c.submitted != nil {
+		c.submitted <- command
+	}
 	return c.receipt, c.err
+}
+
+func TestDetachedStartsDoNotComposeLocalProviders(t *testing.T) {
+	for _, planning := range []bool{true, false} {
+		t.Run(map[bool]string{true: "plan", false: "use-plan"}[planning], func(t *testing.T) {
+			w, runtime := receiptTestWorkspace(t, "detached-start")
+			w.AttachControlSource(&ControlSource{})
+			// This provider cannot be wired locally. A detached client must let
+			// the host choose its provider rather than consulting terminal state.
+			w.marshalSession().provider = "unavailable-provider"
+			refused := errors.New("host unavailable")
+			client := &mutationClient{err: refused, submitted: make(chan control.Command, 1)}
+			w.executionClient = client
+			if planning {
+				if _, err := w.marshalStart(t.Context(), "build the tool"); err != nil {
+					t.Fatal(err)
+				}
+			} else if _, err := w.marshalUsePlan(t.Context()); !errors.Is(err, refused) {
+				t.Fatalf("host refusal lost: %v", err)
+			}
+			select {
+			case command := <-client.submitted:
+				if command.ProjectID != runtime.ProjectIdentity() || command.SessionID != w.sessionID || command.TargetID == "" || command.RequestID == "" || command.RequestID != command.IdempotencyKey {
+					t.Fatalf("start binding lost: %+v", command)
+				}
+				if planning {
+					if op, ok := command.Operation.(control.MarshalPlan); !ok || op.Goal != "build the tool" {
+						t.Fatalf("planning command lost: %+v", command)
+					}
+				} else if _, ok := command.Operation.(control.MarshalUsePlan); !ok {
+					t.Fatalf("start command lost: %+v", command)
+				}
+				if _, err := w.store.GetMarshalRun(t.Context(), w.projectID, command.TargetID); !errors.Is(err, model.ErrNotFound) {
+					t.Fatalf("refused start created local run: %v", err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("detached start never reached host")
+			}
+		})
+	}
+}
+
+func TestDetachedServiceReadsDoNotSelectProvider(t *testing.T) {
+	w, runtime := receiptTestWorkspace(t, "detached-service")
+	w.executionClient = &mutationClient{}
+	before := loadDefaultProvider(w.providerRoot())
+	service, provider, _, err := w.marshalService(t.Context(), "stored-run")
+	if err != nil || service == nil || service.Store != runtime.Store() || service.Model != nil || len(service.Drivers) != 0 || provider != "" {
+		t.Fatalf("detached view composed an execution service: %p %q %v", service, provider, err)
+	}
+	if after := loadDefaultProvider(w.providerRoot()); after != before {
+		t.Fatalf("detached read saved provider: %q -> %q", before, after)
+	}
 }
 
 func TestHostMutationsDoNotFallBackToLocalServices(t *testing.T) {
