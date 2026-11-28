@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/processgroup"
 	"github.com/Zen1th53/marshal/internal/store"
@@ -89,6 +90,19 @@ func (w *Workspace) webRunCapabilities(service *app.MarshalService, run marshal.
 		return append(caps, webboard.SettingCapability{Op: op, Target: target, RunID: runID, Revision: rev, AttemptID: binding})
 	}
 	var caps []webboard.SettingCapability
+	if w.executionClient != nil {
+		snapshot, err := w.executionClient.Snapshot(w.workers.context(), control.MarshalExecution{ID: runID})
+		if err != nil {
+			return nil
+		}
+		if review := snapshot.MarshalExecution.PendingAmendment; review != nil {
+			if snapshot.MarshalExecution.Running {
+				return nil
+			}
+			// Durable reviews do not depend on terminal-local amendment flags.
+			return add(nil, "run/amend.deny", review.CurrentRevision, "host-amend:"+review.Digest)
+		}
+	}
 	if run.State == marshal.Closed || run.State == marshal.Drafting {
 		return nil
 	}
@@ -166,7 +180,18 @@ func (w *Workspace) webRunCommand(i store.WebIntent, p webboard.SettingPayload, 
 			}
 			return finish("applied", "resume_started", []string{"run-resume"}, webboard.Result{Status: "done", Text: text})
 		case "run/amend.deny":
-			text, err := w.marshalAmendDeny()
+			var text string
+			var err error
+			if w.executionClient != nil {
+				_, err = w.executionClient.Submit(authority.localControl.Context(ctx), control.Command{
+					RequestID: i.RequestID, IdempotencyKey: i.RequestID, ProjectID: authority.runtime.ProjectIdentity(),
+					SessionID: w.sessionID, TargetID: i.RunID, ExpectedRevision: i.Revision,
+					Operation: control.MarshalAmendDecide{Digest: strings.TrimPrefix(i.AttemptID, "host-amend:"), Approve: false},
+				})
+				text = "Amendment denial submitted to the host."
+			} else {
+				text, err = w.marshalAmendDeny()
+			}
 			if err != nil {
 				return finish("refused", "refused", []string{}, refusedErr(err))
 			}

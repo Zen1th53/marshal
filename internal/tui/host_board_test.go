@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/testutil/testgit"
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
@@ -212,18 +214,32 @@ func TestHostBoardRefreshPreservesDurableAmendmentReview(t *testing.T) {
 			t.Fatalf("refresh lost durable review: %+v", panel)
 		}
 	}
-	if w.marshalSession().service != nil || w.marshalSession().runID != id {
-		t.Fatal("review observation lost its run or bound an execution service")
-	}
-	local, err := runtime.OpenLocalControl(t.Context())
+	record, err := service.Store.GetMarshalRun(t.Context(), service.ProjectID, id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := host.Submit(local.Context(t.Context()), control.Command{
-		RequestID: "deny-review", IdempotencyKey: "deny-review", ProjectID: runtime.ProjectIdentity(), TargetID: id,
-		ExpectedRevision: revision, Operation: control.MarshalAmendDecide{Digest: "bound-review", Approve: false},
-	}); err != nil {
+	capabilities := w.webRunCapabilities(service, record.Value, id, record.Revision)
+	if len(capabilities) != 1 || capabilities[0].Op != "run/amend.deny" || capabilities[0].AttemptID != "host-amend:bound-review" || capabilities[0].Revision != revision {
+		t.Fatalf("durable review controls: %+v", capabilities)
+	}
+	// A queued denial must not be rebound to a replacement review.
+	replacement := strings.Replace(string(pending), "bound-review", "replacement-review", 1)
+	if err := service.Store.RecordMarshalProposalMarker(t.Context(), service.ProjectID, "host:amend:"+id, replacement, "pending"); err != nil {
 		t.Fatal(err)
+	}
+	effect, result := w.webRunCommand(store.WebIntent{RunID: id, Op: capabilities[0].Op, Revision: revision, AttemptID: capabilities[0].AttemptID}, webboard.SettingPayload{}, service, nil)
+	if effect != nil || result.Status != "refused" {
+		t.Fatalf("replaced review accepted stale denial: %+v", result)
+	}
+	if err := service.Store.RecordMarshalProposalMarker(t.Context(), service.ProjectID, "host:amend:"+id, string(pending), "pending"); err != nil {
+		t.Fatal(err)
+	}
+	if w.marshalSession().service != nil || w.marshalSession().runID != id {
+		t.Fatal("review observation lost its run or bound an execution service")
+	}
+	action := runTestAction(t, w, capabilities[0], "90112233445566778899aabbccddeeff", webboard.SettingPayload{})
+	if result := w.webWorkCommand(action); result.Status != "done" {
+		t.Fatalf("host review denial from Board: %+v", result)
 	}
 	deadline := time.Now().Add(10 * time.Second)
 	for {
