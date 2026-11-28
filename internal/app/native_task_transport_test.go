@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -12,6 +13,44 @@ import (
 )
 
 type continuationDriver struct{ launches atomic.Int32 }
+
+func TestNativeTaskConcurrentAttachmentsShareAdmission(t *testing.T) {
+	n := NewNativeTransport()
+	defer n.Close()
+	inner := &continuationDriver{}
+	options := NativeTaskOptions{Root: t.TempDir()}
+	req := driver.Request{RunID: "run", Task: marshal.Task{PlanTaskID: "task"}}
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	var admitted atomic.Int32
+	var winner driver.Driver
+	var handle *driver.Handle
+	for range 8 {
+		// Each attachment composes its own wrapper around the same host.
+		wrapped := n.TaskDriver(inner, options)
+		wg.Go(func() {
+			<-start
+			h, err := wrapped.Launch(t.Context(), req)
+			if err != nil {
+				if !errors.Is(err, model.ErrConflict) {
+					t.Errorf("launch: %v", err)
+				}
+				return
+			}
+			if admitted.Add(1) == 1 {
+				winner, handle = wrapped, h
+			}
+		})
+	}
+	close(start)
+	wg.Wait()
+	if admitted.Load() != 1 || inner.launches.Load() != 1 {
+		t.Fatalf("admissions=%d process launches=%d", admitted.Load(), inner.launches.Load())
+	}
+	if _, err := winner.Wait(t.Context(), handle); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func (d *continuationDriver) Mode() marshal.WorkerMode { return marshal.Native }
 func (d *continuationDriver) Launch(_ context.Context, req driver.Request) (*driver.Handle, error) {

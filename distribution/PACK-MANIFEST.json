@@ -3641,8 +3641,8 @@
     },
     {
       "path": "internal/app/native_task_transport_test.go",
-      "sha256": "5d559da9171633dc9a69f6e6814668928cc181a3f6de1734e2e7ceea18f13341",
-      "bytes": 2357
+      "sha256": "153aad31869719e3649441f899f983a4a9f0c006ed44d2fecdda602a625597fb",
+      "bytes": 3417
     },
     {
       "path": "internal/app/native_transport.go",
