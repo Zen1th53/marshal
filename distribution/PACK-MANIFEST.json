@@ -8071,8 +8071,8 @@
     },
     {
       "path": "internal/marshal/driver/launch_held_linux_extreme_test.go",
-      "sha256": "eb65f800c15633bc0f2ea2e9b8584caf217be9b744c9a04252d158a313ffb855",
-      "bytes": 4295
+      "sha256": "56b2a3ecb0fe2a9ab34a98180f84cd50dff47b4c68f25b2b50dabcea2dffb3ff",
+      "bytes": 5754
     },
     {
       "path": "internal/marshal/driver/launch_held_other.go",
@@ -16686,8 +16686,8 @@
     },
     {
       "path": "internal/tui/tmux_return_key_pty_test.go",
-      "sha256": "becbf32736608814d2fccfd9b45a55f21051d8623e925603a7a9445e220d8b39",
-      "bytes": 4276
+      "sha256": "aa50043124ab592e29fdea2b58ce2565554f15561aba231c74f182f1bcb51b3c",
+      "bytes": 4672
     },
     {
       "path": "internal/tui/tmux_return_key_test.go",
@@ -16716,8 +16716,8 @@
     },
     {
       "path": "internal/tui/tmux_transport_test.go",
-      "sha256": "c81b025f6282c850a5c3553e6ef756c20cefe6d47017f4f612b8ca19b9b48709",
-      "bytes": 9330
+      "sha256": "405fde5e696a31930d8f598fe6e37f4ffe1eaeff980ef7d8a7147cb0dcea1a33",
+      "bytes": 10153
     },
     {
       "path": "internal/tui/tokens.go",

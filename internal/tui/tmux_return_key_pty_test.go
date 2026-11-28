@@ -25,6 +25,11 @@ func TestRealClientF11ClosesControlCentreOverlays(t *testing.T) {
 	w := realTmuxWorkspace(t)
 	bin := buildMarshalBinary(t)
 	project := initProject(t, bin)
+	// A saved default provider keeps the launch picker closed so the test
+	// waits on the real Board state instead of racing the picker close.
+	if err := saveDefaultProvider(project, "codex"); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("PATH", filepath.Dir(w.tmuxPath)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	ctx := context.Background()
 	panes, err := tmux.ListPanes(ctx, w.tmuxSession)
@@ -48,9 +53,13 @@ func TestRealClientF11ClosesControlCentreOverlays(t *testing.T) {
 	defer func() { _ = client.Process.Kill(); _ = client.Wait() }()
 	go io.Copy(io.Discard, master)
 	waitForTmuxOutput(t, pane, "Marshal")
-	// The header paints before the Board body. Wait for the first-use
-	// readiness pane so the initial Board frame is complete before attaching input.
+	// Wait for the home Board frame (not just the header, which the launch
+	// picker also paints). The picker is kept closed by the saved provider,
+	// but still assert it is gone before attaching input.
 	waitForTmuxOutput(t, pane, "From you:")
+	waitForTmuxOutput(t, pane, "Now:")
+	waitForTmuxOutput(t, pane, "Web:")
+	waitForTmuxOutputAbsent(t, pane, "Who plans?")
 	if err := tmux.NewWindow(ctx, w.tmuxSession, "worker", project, nil, []string{"sleep", "600"}); err != nil {
 		t.Fatal(err)
 	}
