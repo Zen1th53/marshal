@@ -1476,8 +1476,8 @@
     },
     {
       "path": "internal/app/architecture_workspace_extreme_test.go",
-      "sha256": "ef8361ee4053e08de5fc04bc9d0b04ed9acdf9842abae877cf01a5ad1e534e9b",
-      "bytes": 3224
+      "sha256": "7ec7935bd000f9946b39139107afe510cee2470e538d0ab08eb7cdde1ee6bcae",
+      "bytes": 4428
     },
     {
       "path": "internal/app/board_readiness.go",

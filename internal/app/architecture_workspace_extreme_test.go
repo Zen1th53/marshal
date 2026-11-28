@@ -61,9 +61,41 @@ func TestArchitectureWorkspaceIgnoresMarshalState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, finding := range after.Records.Findings {
+		if finding.Source == "conformance" && !slices.ContainsFunc(finding.Provenance, func(p architectureworkspace.Provenance) bool { return p.Commit == reportAfter.Commit }) {
+			t.Fatalf("new HEAD provenance missing: %+v", finding)
+		}
+	}
+	// A new HEAD records a new producer delivery even when only private state
+	// changed. Compare workspace content separately from observation metadata.
+	normalize := func(snapshot *architectureworkspace.Snapshot) {
+		finding := func(f architectureworkspace.Finding) architectureworkspace.Finding {
+			f.Provenance = nil
+			f.EvidenceRevision = 0
+			f.EvidenceAt = ""
+			f.Updated = ""
+			return f
+		}
+		for _, groups := range []map[string][]architectureworkspace.Finding{snapshot.Findings, snapshot.Areas} {
+			for key, values := range groups {
+				for i := range values {
+					values[i] = finding(values[i])
+				}
+				groups[key] = values
+			}
+		}
+		if snapshot.Records != nil {
+			snapshot.Records.Revision = 0
+			for key, value := range snapshot.Records.Findings {
+				snapshot.Records.Findings[key] = finding(value)
+			}
+		}
+	}
+	normalize(&before)
+	normalize(&after)
 	reportAfter.Commit = reportBefore.Commit
 	if !reflect.DeepEqual(reportBefore, reportAfter) || !reflect.DeepEqual(before, after) {
-		t.Fatalf("runtime state changed conformance or workspace: before=%+v after=%+v", reportBefore, reportAfter)
+		t.Fatalf("runtime state changed conformance or workspace: before=%+v after=%+v workspace before=%+v after=%+v", reportBefore, reportAfter, before, after)
 	}
 }
 
