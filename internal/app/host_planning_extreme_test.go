@@ -129,3 +129,46 @@ func TestHostPlanningRequirementsRetainIntakeAndReadCurrentGoal(t *testing.T) {
 		t.Fatalf("requirements: %v", requirements)
 	}
 }
+
+func TestHostPlanningLaunchInspectionWithoutTerminal(t *testing.T) {
+	r, binding, record, _ := requiredContextFixture(t, true)
+	service := r.MCPService(nil)
+	if _, err := service.PlanningLaunchContext(t.Context(), binding.Principal, binding.Session, true); !errors.Is(err, model.ErrUnavailable) {
+		t.Fatalf("unbound inspection: %v", err)
+	}
+	local, err := r.OpenLocalControl(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.LocalControl = local
+	for _, tools := range []bool{true, false} {
+		owner := binding.Principal
+		if !tools {
+			owner = ""
+		}
+		text, err := service.PlanningLaunchContext(t.Context(), owner, binding.Session, tools)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(text, binding.GoalID) || !strings.Contains(text, "mandatory memories apply") || strings.Contains(text, record.Body) {
+			t.Fatalf("launch context did not preserve the bounded pointer: %s", text)
+		}
+		if tools != strings.Contains(text, "Read the complete current context with marshal_project_contract_context") {
+			t.Fatalf("incorrect context reader instruction: %s", text)
+		}
+	}
+	// Launch inspection cannot replace the explicit authenticated context read.
+	launch := MCPLaunch{ID: "inspection", Owner: binding.Principal, Provider: "codex", Session: "native-session"}
+	var read *NativePlanningLeaseRead
+	if err := service.WithPlanningDraftRead(t.Context(), launch, &read, binding.GoalID, binding.GoalRevision, func(context.Context) error {
+		t.Fatal("inspection admitted a draft")
+		return nil
+	}); err == nil {
+		t.Fatal("launch inspection supplied a draft proof")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := service.PlanningLaunchContext(ctx, binding.Principal, binding.Session, true); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled inspection: %v", err)
+	}
+}

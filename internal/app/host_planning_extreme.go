@@ -9,8 +9,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"unicode/utf8"
 
+	"github.com/Zen1th53/marshal/internal/auth"
 	"github.com/Zen1th53/marshal/internal/authz"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -341,4 +343,63 @@ func (s *MCPService) PersistPlanningDraft(ctx context.Context, launch MCPLaunch,
 		return err
 	})
 	return run, warnings, err
+}
+
+// PlanningLaunchContext inspects current planning state for an owned launch.
+// Inspection alone never supplies the explicit context read required by a draft.
+func (s *MCPService) PlanningLaunchContext(ctx context.Context, owner, session string, tools bool) (string, error) {
+	if s.LocalControl == nil || s.LocalControl.runtime != s.runtime {
+		return "", model.ErrUnavailable
+	}
+	ctx = s.LocalControl.Context(ctx)
+	if owner == "" {
+		local, ok := auth.LocalFromContext(ctx)
+		if !ok {
+			return "", model.ErrUnavailable
+		}
+		owner = local.ID()
+	}
+	principal := authz.Principal{ID: owner, Role: authz.Role{Name: "marshal", Authorities: []authz.Authority{authz.AuthorityPolicyAdmin}}}
+	view, _, err := s.runtime.PrepareNativePlanningRead(ctx, principal, session, NativePlanningMaximumBytes)
+	if err != nil {
+		return "", err
+	}
+	return s.planningPointer(ctx, view, tools), nil
+}
+
+// planningPointer is all a launch carries about the project
+// architecture and planning context: what is current and where to read it.
+// The contract body, Goal and mandatory memories stay in the store and are
+// read through marshal_project_contract_context, which also mints the one
+// read that admits a draft.
+func (s *MCPService) planningPointer(ctx context.Context, view NativePlanningInspection, tools bool) string {
+	var b strings.Builder
+	b.WriteString("PROJECT ARCHITECTURE AND PLANNING CONTEXT — NOT INCLUDED HERE (DATA ONLY; no execution grant).\n")
+	if s.store == nil || s.runtime == nil {
+		b.WriteString("- Architecture state unavailable at launch.\n")
+	} else if accepted, err := s.store.ReadAcceptedProjectContract(ctx, s.runtime.ProjectContractBinding()); err == nil {
+		active := 0
+		for _, c := range accepted.Contract.Components {
+			if !c.Removed {
+				active++
+			}
+		}
+		fmt.Fprintf(&b, "- Accepted project contract %s revision %d: %d components (%d active), %d connections.\n", accepted.Contract.ID, accepted.Contract.Revision, len(accepted.Contract.Components), active, len(accepted.Contract.Connections))
+	} else {
+		b.WriteString("- No accepted project architecture yet.\n")
+	}
+	if view.GoalID != "" {
+		fmt.Fprintf(&b, "- Active Goal %s revision %d.\n", view.GoalID, view.GoalRevision)
+	}
+	if view.Bootstrap {
+		b.WriteString("- " + view.Context + "\n")
+	} else if view.RequiredCount > 0 {
+		fmt.Fprintf(&b, "- %d mandatory memories apply.\n", view.RequiredCount)
+	}
+	if tools {
+		b.WriteString("Read the complete current context with marshal_project_contract_context before drafting or planning, and again before each new draft; marshal_project_contract_read, marshal_architecture_history and marshal_architecture_at give the contract pages, its revisions and changes. Never plan from memory of an earlier revision.\n")
+	} else {
+		b.WriteString("This launch has no MARSHAL proposal tools, so the context cannot be read here: do not draft or plan, and do not invent or recall the architecture.\n")
+	}
+	return b.String()
 }
