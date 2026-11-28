@@ -161,3 +161,90 @@ func TestHostBoardObservationFollowsNextStoredRun(t *testing.T) {
 		}
 	}
 }
+
+func TestHostBoardRefreshPreservesDurableAmendmentReview(t *testing.T) {
+	repo := testgit.New(t)
+	if _, err := app.Bootstrap(t.Context(), repo.Path()); err != nil {
+		t.Fatal(err)
+	}
+	runtime, err := app.OpenWithOptions(t.Context(), repo.Path(), app.Options{RequireLifecycleOwner: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runtime.Close()
+	host, err := app.NewExecutionHost(runtime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Shutdown(context.Background())
+	service := runtime.Marshal()
+	const id = "amendment-review"
+	revision, err := service.Store.SetMarshalRun(t.Context(), service.ProjectID, id,
+		marshal.Run{PlanID: "original-plan", PlanVersion: 1, Settings: marshal.DefaultSettings(), State: marshal.AwaitingUser,
+			Tasks: []marshal.Task{{PlanTaskID: "original-task"}}}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := host.BindMarshal(id, service); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := json.Marshal(struct {
+		Digest, Reason string
+		Revision       int64
+		Draft          app.MarshalDraft
+	}{"bound-review", "review changed scope", revision, app.MarshalDraft{Tasks: []marshal.Task{{PlanTaskID: "proposed-task"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Store.RecordMarshalProposalMarker(t.Context(), service.ProjectID, "host:amend:"+id, string(pending), "pending"); err != nil {
+		t.Fatal(err)
+	}
+	// A fresh observer has no terminal session or local pending amendment.
+	w := NewWorkspace(runtime.Store(), runtime.ProjectID(), "review-observer")
+	w.workDir = repo.Path()
+	w.AttachRuntime(runtime, runtime.AdmittedProjectIdentity())
+	w.executionClient = host
+	defer w.Close()
+	for range 3 {
+		w.refreshHostBoardRun(t.Context())
+		panel := w.marshalPanel()
+		if panel == nil || panel.RunID != id || panel.State != marshal.Drafting || len(panel.Tasks) != 1 || panel.Tasks[0].ID != "proposed-task" {
+			t.Fatalf("refresh lost durable review: %+v", panel)
+		}
+	}
+	if w.marshalSession().service != nil || w.marshalSession().runID != id {
+		t.Fatal("review observation lost its run or bound an execution service")
+	}
+	local, err := runtime.OpenLocalControl(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := host.Submit(local.Context(t.Context()), control.Command{
+		RequestID: "deny-review", IdempotencyKey: "deny-review", ProjectID: runtime.ProjectIdentity(), TargetID: id,
+		ExpectedRevision: revision, Operation: control.MarshalAmendDecide{Digest: "bound-review", Approve: false},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		snapshot, err := host.Snapshot(t.Context(), control.MarshalExecution{ID: id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !snapshot.MarshalExecution.Running {
+			if snapshot.MarshalExecution.Error != "" || snapshot.MarshalExecution.PendingAmendment != nil {
+				t.Fatalf("denial failed: %+v", snapshot.MarshalExecution)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("denial did not finish")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	w.refreshHostBoardRun(t.Context())
+	panel := w.marshalPanel()
+	if panel.State != marshal.AwaitingUser || len(panel.Tasks) != 1 || panel.Tasks[0].ID != "original-task" {
+		t.Fatalf("denial left stale preview: %+v", panel)
+	}
+}

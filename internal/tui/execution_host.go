@@ -113,22 +113,7 @@ func (w *Workspace) watchExecutionClient(client control.Client) {
 				}
 				m.mu.Unlock()
 				m.hostRunning.Store(state.Running)
-				note := "running"
-				if !state.Running {
-					var cause error
-					if state.Error != "" {
-						cause = errors.New(state.Error)
-					}
-					note, _ = marshalExecuteOutcome(state.Run, cause, state.StopCause != "", state.StopCause)
-				}
-				preview := state.Run
-				if pending := state.PendingAmendment; pending != nil {
-					preview.Tasks = pending.Tasks
-					preview.State = marshal.Drafting
-					note = "major amendment proposed · /marshal amend approve or deny"
-				}
-				panel := newMarshalPanel(id, provider, preview, note)
-				panel.Stopped = state.Error != ""
+				panel := hostMarshalPanel(state, provider)
 				w.marshalPublish(m, id, panel)
 				if w.executionHost != nil {
 					w.presentHostContinuations(ctx, state)
@@ -187,4 +172,29 @@ func (w *Workspace) marshalHostAmendDecision(ctx context.Context, approve bool) 
 		return "Amendment accepted for application by the host; review and approve the revised plan before execution.", nil
 	}
 	return "Amendment denial submitted to the host.", nil
+}
+
+// hostMarshalPanel keeps polling and event observations consistent, including
+// durable amendment reviews that have not changed the stored run yet.
+func hostMarshalPanel(state control.MarshalExecutionState, provider string) *MarshalPanel {
+	if provider == "" {
+		provider = state.Provider
+	}
+	note := "running"
+	if !state.Running {
+		var cause error
+		if state.Error != "" {
+			cause = errors.New(state.Error)
+		}
+		note, _ = marshalExecuteOutcome(state.Run, cause, state.StopCause != "", state.StopCause)
+	}
+	preview := state.Run
+	if pending := state.PendingAmendment; pending != nil {
+		preview.Tasks = pending.Tasks
+		preview.State = marshal.Drafting
+		note = "major amendment proposed · /marshal amend approve or deny"
+	}
+	panel := newMarshalPanel(state.RunID, provider, preview, note)
+	panel.Stopped = state.Error != ""
+	return panel
 }

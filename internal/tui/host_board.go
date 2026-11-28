@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/webboard"
@@ -87,6 +88,19 @@ func (w *Workspace) refreshHostBoardRun(ctx context.Context) {
 			return
 		}
 		id = latest
+	}
+	// Prefer the host's durable review and execution observation. The stored
+	// run alone does not include an amendment awaiting the owner's decision.
+	if w.executionClient != nil {
+		if snapshot, err := w.executionClient.Snapshot(ctx, control.MarshalExecution{ID: id}); err == nil {
+			m.mu.Lock()
+			if m.service == nil {
+				m.runID = snapshot.MarshalExecution.RunID
+			}
+			m.mu.Unlock()
+			w.setMarshalPanel(hostMarshalPanel(snapshot.MarshalExecution, provider))
+			return
+		}
 	}
 	record, err := service.Store.GetMarshalRun(ctx, service.ProjectID, id)
 	if err != nil {

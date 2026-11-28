@@ -14906,8 +14906,8 @@
     },
     {
       "path": "internal/tui/execution_host.go",
-      "sha256": "5df839f050c26b5fc9ec9fe47a656c4884340c613903bff9b0b3b1c3f176db6e",
-      "bytes": 5802
+      "sha256": "e325ce6ccb6e64a4c238cd5dea8364d91c5147f4afc2711d9f9bc6541256d9ca",
+      "bytes": 6121
     },
     {
       "path": "internal/tui/execution_host_test.go",
@@ -15016,13 +15016,13 @@
     },
     {
       "path": "internal/tui/host_board.go",
-      "sha256": "af41fa94a338da0bf179da45e7a1a2b23894725e0fd722994b5f00ba13b17c0b",
-      "bytes": 3341
+      "sha256": "e91d53b6a6136a44c5a00855c6b80c5b568f36835d08402c92c1112decf971c1",
+      "bytes": 3877
     },
     {
       "path": "internal/tui/host_board_test.go",
-      "sha256": "d305c61cfe99d26c97bc3e53d0540723a9da44461e84a26eb858b039d4c41350",
-      "bytes": 5543
+      "sha256": "c0b5db045e9b065b9ead2444114a3eefe83f7330103b4ef931be106b291b7b51",
+      "bytes": 8749
     },
     {
       "path": "internal/tui/host_brokers_extreme_test.go",
