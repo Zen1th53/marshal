@@ -8,7 +8,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/permission"
 )
 
-type hostReadDecision struct {
+type hostProposalDecision struct {
 	request                  permission.Request
 	allow                    bool
 	source                   string

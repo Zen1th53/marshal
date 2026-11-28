@@ -22,7 +22,7 @@ import (
 // Transport composition remains with the caller during the staged extraction.
 type ExecutionHost struct {
 	permissionDecisionMu sync.Mutex
-	readDecisions        map[string]hostReadDecision
+	proposalDecisions    map[string]hostProposalDecision
 	brokers              HostBrokers
 	permissions          map[string]permission.Request
 	latest               string

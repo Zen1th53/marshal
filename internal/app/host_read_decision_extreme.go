@@ -15,11 +15,19 @@ import (
 	"github.com/Zen1th53/marshal/internal/permission"
 )
 
-// DecideReadProposal applies a reviewed read request and delivers its outcome
-// through the host's retained native receiver. Continuations need their own
-// composition and are deliberately refused here. The caller supplies the same
-// authenticated local context used by CommandPermission.
+// DecideReadProposal applies a reviewed read request through the host.
 func (h *ExecutionHost) DecideReadProposal(ctx context.Context, req permission.Request, allow bool, source string) error {
+	if req.Kind != "read" {
+		return model.ErrInvalid
+	}
+	return h.DecideProposalPermission(ctx, req, allow, source)
+}
+
+// DecideProposalPermission applies read and memory decisions and delivers their
+// outcomes through the retained native receiver, independently of terminal clients.
+// Continuations require separate composition. The context must carry the same
+// authenticated local authority used by CommandPermission.
+func (h *ExecutionHost) DecideProposalPermission(ctx context.Context, req permission.Request, allow bool, source string) error {
 	principal, ok := auth.LocalFromContext(ctx)
 	if !ok || ctx.Value(localControlKey{}) != h.runtime || principal.ProjectID() != h.runtime.ProjectIdentity() {
 		return authz.ErrDenied
@@ -27,7 +35,7 @@ func (h *ExecutionHost) DecideReadProposal(ctx context.Context, req permission.R
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if req.Kind != "read" || req.ContinuationProvider != "" || req.SourceLaunch == "" || req.ProposalID == "" || req.SourceOccurrence != req.ProposalID {
+	if (req.Kind != "read" && req.Kind != "memory") || req.ContinuationProvider != "" || req.SourceLaunch == "" || req.ProposalID == "" || req.SourceOccurrence != req.ProposalID {
 		return model.ErrInvalid
 	}
 	h.permissionDecisionMu.Lock()
@@ -39,7 +47,7 @@ func (h *ExecutionHost) DecideReadProposal(ctx context.Context, req permission.R
 	if closed {
 		return os.ErrClosed
 	}
-	decision, decided := h.readDecisions[req.ProposalID]
+	decision, decided := h.proposalDecisions[req.ProposalID]
 	if decided {
 		if decision.request != req || decision.allow != allow || decision.source != source {
 			return model.ErrConflict
@@ -78,11 +86,11 @@ func (h *ExecutionHost) DecideReadProposal(ctx context.Context, req permission.R
 			if err = errors.Join(err, finishErr); err != nil {
 				return err
 			}
-			decision = hostReadDecision{request: req, allow: allow, source: source, owner: launch.Owner, provider: launch.Provider, session: launch.Session}
-			if h.readDecisions == nil {
-				h.readDecisions = make(map[string]hostReadDecision)
+			decision = hostProposalDecision{request: req, allow: allow, source: source, owner: launch.Owner, provider: launch.Provider, session: launch.Session}
+			if h.proposalDecisions == nil {
+				h.proposalDecisions = make(map[string]hostProposalDecision)
 			}
-			h.readDecisions[req.ProposalID] = decision
+			h.proposalDecisions[req.ProposalID] = decision
 			return nil
 		}()
 		b.mu.Unlock()
@@ -99,7 +107,7 @@ func (h *ExecutionHost) DecideReadProposal(ctx context.Context, req permission.R
 		return err
 	}
 	decision.delivered = true
-	h.readDecisions[req.ProposalID] = decision
+	h.proposalDecisions[req.ProposalID] = decision
 	h.ResolvePermission(req.Key())
 	return nil
 }

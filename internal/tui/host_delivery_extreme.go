@@ -11,7 +11,7 @@ import (
 )
 
 func (w *Workspace) decideHostReadProposal(ctx context.Context, req permission.Request, allow bool, source string) (bool, error) {
-	if w.executionHost == nil || req.Kind != "read" || req.ContinuationProvider != "" || req.SourceLaunch == "" || req.SourceOccurrence != req.ProposalID {
+	if w.executionHost == nil || (req.Kind != "read" && req.Kind != "memory") || req.ContinuationProvider != "" || req.SourceLaunch == "" || req.SourceOccurrence != req.ProposalID {
 		return false, nil
 	}
 	w.proposalMCP.mu.Lock()
@@ -29,7 +29,7 @@ func (w *Workspace) decideHostReadProposal(ctx context.Context, req permission.R
 	if a == nil || a.localControl == nil {
 		return true, errNoRuntime
 	}
-	return true, w.executionHost.DecideReadProposal(a.localControl.Context(ctx), req, allow, source)
+	return true, w.executionHost.DecideProposalPermission(a.localControl.Context(ctx), req, allow, source)
 }
 
 func (w *Workspace) sendNativeDecision(ctx context.Context, tr chattransport.Transport, ask chattransport.PermissionAsk, decision chattransport.Decision) error {
