@@ -192,8 +192,10 @@ Read-only operator observations remain available to the account owner.
 The worker boundary denies direct credential access. On macOS it also denies
 Unix socket traffic under the operator directory, standard per-user tmux
 socket directories, and the launching owner's selected tmux directory. On Linux
-those existing directories are covered with private tmpfs mounts, and workers
-receive private process and network namespaces. The network namespace excludes
+those directories are reserved before launch, including locations with no server
+yet, and covered with private tmpfs mounts. Failure to reserve a directory
+refuses worker launch. A host server started later in a covered directory stays
+hidden. Workers receive private process and network namespaces. The network namespace excludes
 host abstract Unix sockets and host loopback services; it also means direct
 host networking requires a separately confined relay.
 
