@@ -14,6 +14,7 @@ type hostProposalDecision struct {
 	source                   string
 	owner, provider, session string
 	delivered                bool
+	applicationErr           error
 }
 
 // QueuePermission retains admitted requests independently of terminal clients.

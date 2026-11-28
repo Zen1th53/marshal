@@ -1620,6 +1620,11 @@
       "bytes": 2226
     },
     {
+      "path": "internal/app/chat_transport_qualification.go",
+      "sha256": "c8eeb4e8f0447afc1f462b9daae6446d981b9eb840837ecaa3a551cf5eb72bb6",
+      "bytes": 2211
+    },
+    {
       "path": "internal/app/checkpoint_commands.go",
       "sha256": "3b237ba0aef54c25ab559a3f5282b1a571a3ad42bd6062a0d0f8f1436ef2bd7f",
       "bytes": 4004
@@ -2041,8 +2046,8 @@
     },
     {
       "path": "internal/app/execution_host.go",
-      "sha256": "772c6de0b6f7cd466fd985cc868371ef0aa452db9269dcd4204cb4afade786a9",
-      "bytes": 15530
+      "sha256": "c72600e07020fa1bb176010f52b98a6676ad17e7e9190eaef0149af10b1829d3",
+      "bytes": 15664
     },
     {
       "path": "internal/app/execution_host_process_test.go",
@@ -2465,6 +2470,11 @@
       "bytes": 265
     },
     {
+      "path": "internal/app/host_harness_decision_extreme_test.go",
+      "sha256": "8fbf6fcdde3686b66baafd62b6d1f8f0959fbecdf5a06c027c12ccbdbe7b9222",
+      "bytes": 10240
+    },
+    {
       "path": "internal/app/host_memory_decision_extreme_test.go",
       "sha256": "8a58dd50194fe4a1e1768dec6a522106cac82893dde69a036a04b3a1b65c5c65",
       "bytes": 6073
@@ -2486,8 +2496,8 @@
     },
     {
       "path": "internal/app/host_permissions.go",
-      "sha256": "c2c433260a3cc6ce75f94194e2ef6fa42a2113802fd506acc323cc752434a35d",
-      "bytes": 1495
+      "sha256": "61784c53332d5e469c975c62e1eb96a1dbfd9f9e289449e7b5c53156c6d99500",
+      "bytes": 1527
     },
     {
       "path": "internal/app/host_permissions_test.go",
@@ -2546,8 +2556,8 @@
     },
     {
       "path": "internal/app/host_read_decision_extreme.go",
-      "sha256": "bed55dc866fd17bd4148e74610b5a1419d28f614ec2d63991f89f6c53412e8a7",
-      "bytes": 5667
+      "sha256": "21b0cb242f0e85904e2dc3557b2afea2108f569927dfc3968ec46786c4348c4b",
+      "bytes": 7463
     },
     {
       "path": "internal/app/host_read_decision_extreme_test.go",
@@ -15021,8 +15031,8 @@
     },
     {
       "path": "internal/tui/host_native_decision_linux_test.go",
-      "sha256": "55a03270aa8007accf7864380c05b1c089f9ee7001324f7cfaf2e4fc4c938080",
-      "bytes": 5416
+      "sha256": "df747c68299d44cf013621cce0dafd71c497d96687c6b0a037464102dbd56e00",
+      "bytes": 7228
     },
     {
       "path": "internal/tui/host_run_actions.go",
@@ -15771,8 +15781,8 @@
     },
     {
       "path": "internal/tui/native_chat.go",
-      "sha256": "591fe291ba2375d56cab3ab1cc339649d78d08993a95ffebcd308d160ea2e9ec",
-      "bytes": 37248
+      "sha256": "113deb8e4c6df302967fc041c09852865a44f19db0329b39fe0bdbd2e6cbec34",
+      "bytes": 35677
     },
     {
       "path": "internal/tui/native_chat_broker_default.go",
