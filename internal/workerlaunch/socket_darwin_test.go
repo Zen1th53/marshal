@@ -1,0 +1,46 @@
+package workerlaunch
+
+import (
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+)
+
+func TestWorkerCannotConnectToArbitraryHostSocket(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	// No tmux environment variable identifies this directory to the launcher.
+	t.Setenv("TMUX", "")
+	t.Setenv("TMUX_TMPDIR", "")
+	socket := filepath.Join(t.TempDir(), "broker.sock")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	connection, err := net.Dial("unix", socket)
+	if err != nil {
+		t.Fatalf("host control: %v", err)
+	}
+	connection.Close()
+	// Establish a working sandbox separately, so a broken launcher cannot
+	// masquerade as a successful connection refusal.
+	if output, err := CombinedOutput(exec.Command("/bin/echo", "confined")); err != nil || string(output) != "confined\n" {
+		t.Fatalf("boundary unavailable: %s %v", output, err)
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestOperatorSocketWorkerHelper$", "--", socket)
+	if output, err := CombinedOutput(cmd); err != nil {
+		t.Fatalf("worker reached arbitrary host socket: %s %v", output, err)
+	}
+	// A host rename must not turn a forbidden socket into an allowed one.
+	moved := filepath.Join(t.TempDir(), "moved.sock")
+	if err := os.Rename(socket, moved); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(moved)
+	cmd = exec.Command(os.Args[0], "-test.run=^TestOperatorSocketWorkerHelper$", "--", moved)
+	if output, err := CombinedOutput(cmd); err != nil {
+		t.Fatalf("worker reached moved host socket: %s %v", output, err)
+	}
+}
