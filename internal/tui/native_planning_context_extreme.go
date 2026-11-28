@@ -11,8 +11,6 @@ import (
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/app"
-	"github.com/Zen1th53/marshal/internal/auth"
-	"github.com/Zen1th53/marshal/internal/authz"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
@@ -46,57 +44,15 @@ func (w *Workspace) nativePlanningOwnerContext(ctx context.Context) (context.Con
 // is delivered through the same hidden channel as the protocol, as data only.
 // A draft proof is minted solely by an explicit current MCP context read.
 func (w *Workspace) prepareNativePlanningLaunch(ctx context.Context, l *proposalMCPLease, root string, args []string, dir *briefingDir) ([]string, error) {
-	ownerCtx, err := w.nativePlanningOwnerContext(ctx)
+	text, err := w.memoryBroker().PlanningLaunchContext(ctx, l.owner, w.sessionID, true)
 	if err != nil {
 		return nil, err
 	}
-	principal := authz.Principal{ID: l.owner, Role: authz.Role{Name: "marshal", Authorities: []authz.Authority{authz.AuthorityPolicyAdmin}}}
-	view, _, err := w.runtime.PrepareNativePlanningRead(ownerCtx, principal, w.sessionID, app.NativePlanningMaximumBytes)
-	if err != nil {
-		return nil, err
-	}
-	out, err := appendNativePlanningHiddenExact(l.provider, root, args, dir, w.nativePlanningPointer(ownerCtx, view, true))
+	out, err := appendNativePlanningHiddenExact(l.provider, root, args, dir, text)
 	if err != nil {
 		w.recordAdapterLimitError(ctx, "", "native_planning_launch", err)
 	}
 	return out, err
-}
-
-// nativePlanningPointer is all a launch carries about the project
-// architecture and planning context: what is current and where to read it.
-// The contract body, Goal and mandatory memories stay in the store and are
-// read through marshal_project_contract_context, which also mints the one
-// read that admits a draft.
-func (w *Workspace) nativePlanningPointer(ctx context.Context, view app.NativePlanningInspection, tools bool) string {
-	var b strings.Builder
-	b.WriteString("PROJECT ARCHITECTURE AND PLANNING CONTEXT — NOT INCLUDED HERE (DATA ONLY; no execution grant).\n")
-	if w.store == nil || w.runtime == nil {
-		b.WriteString("- Architecture state unavailable at launch.\n")
-	} else if accepted, err := w.store.ReadAcceptedProjectContract(ctx, w.runtime.ProjectContractBinding()); err == nil {
-		active := 0
-		for _, c := range accepted.Contract.Components {
-			if !c.Removed {
-				active++
-			}
-		}
-		fmt.Fprintf(&b, "- Accepted project contract %s revision %d: %d components (%d active), %d connections.\n", accepted.Contract.ID, accepted.Contract.Revision, len(accepted.Contract.Components), active, len(accepted.Contract.Connections))
-	} else {
-		b.WriteString("- No accepted project architecture yet.\n")
-	}
-	if view.GoalID != "" {
-		fmt.Fprintf(&b, "- Active Goal %s revision %d.\n", view.GoalID, view.GoalRevision)
-	}
-	if view.Bootstrap {
-		b.WriteString("- " + view.Context + "\n")
-	} else if view.RequiredCount > 0 {
-		fmt.Fprintf(&b, "- %d mandatory memories apply.\n", view.RequiredCount)
-	}
-	if tools {
-		b.WriteString("Read the complete current context with marshal_project_contract_context before drafting or planning, and again before each new draft; marshal_project_contract_read, marshal_architecture_history and marshal_architecture_at give the contract pages, its revisions and changes. Never plan from memory of an earlier revision.\n")
-	} else {
-		b.WriteString("This launch has no MARSHAL proposal tools, so the context cannot be read here: do not draft or plan, and do not invent or recall the architecture.\n")
-	}
-	return b.String()
 }
 
 func (w *Workspace) nativePlanningContinue(l *proposalMCPLease, readID string, page int) (json.RawMessage, error) {
@@ -231,20 +187,11 @@ func appendNativePlanningHiddenExact(provider, root string, args []string, dir *
 func (w *Workspace) prepareUnleasedNativePlanningLaunch(ctx context.Context, provider, root string, args []string, dir *briefingDir) ([]string, error) {
 	text := "INTAKE ONLY: no authenticated native planning lease. Draft admission and execution are blocked."
 	if w.runtime != nil {
-		ownerCtx, err := w.nativePlanningOwnerContext(ctx)
+		pointer, err := w.memoryBroker().PlanningLaunchContext(ctx, "", w.sessionID, false)
 		if err != nil {
 			return nil, err
 		}
-		owner, ok := auth.LocalFromContext(ownerCtx)
-		if !ok {
-			return nil, projectcontext.Changed("native_planning_context_extreme.go:274")
-		}
-		principal := authz.Principal{ID: owner.ID(), Role: authz.Role{Name: "marshal", Authorities: []authz.Authority{authz.AuthorityPolicyAdmin}}}
-		view, _, err := w.runtime.PrepareNativePlanningRead(ownerCtx, principal, w.sessionID, app.NativePlanningMaximumBytes)
-		if err != nil {
-			return nil, err
-		}
-		text += "\n" + w.nativePlanningPointer(ownerCtx, view, false)
+		text += "\n" + pointer
 	}
 	out, err := appendNativePlanningHiddenExact(provider, root, args, dir, text)
 	if err != nil {
