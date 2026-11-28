@@ -70,5 +70,12 @@ func probeSocketExclusion(ctx context.Context) error {
 	if string(output) != socketProbeResult {
 		return fmt.Errorf("worker socket exclusion probe did not attest refusal")
 	}
+	// ENOENT is evidence only while the host endpoint still exists. A listener
+	// removed during launch must not turn a failed connection into proof.
+	control, err = net.DialTimeout("unix", socket, time.Second)
+	if err != nil {
+		return fmt.Errorf("host socket post-control: %w", err)
+	}
+	control.Close()
 	return nil
 }

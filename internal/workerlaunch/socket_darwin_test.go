@@ -8,6 +8,10 @@ import (
 	"testing"
 )
 
+func TestWorkerCannotDelegateToUnselectedHostTmux(t *testing.T) {
+	testWorkerCannotDelegateToHostTmux(t, true, true)
+}
+
 func TestWorkerCannotConnectToArbitraryHostSocket(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	// No tmux environment variable identifies this directory to the launcher.
@@ -61,6 +65,24 @@ func TestWorkerSocketAllowlist(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer revoke()
+	// A grant is for one pathname, not the directory or its name prefix.
+	for _, name := range []string{"broker.sock", "worker.sock-other"} {
+		other := filepath.Join(filepath.Dir(socket), name)
+		broker, err := net.Listen("unix", other)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer broker.Close()
+		connection, err := net.Dial("unix", other)
+		if err != nil {
+			t.Fatalf("host control: %v", err)
+		}
+		connection.Close()
+		cmd := exec.Command(os.Args[0], "-test.run=^TestOperatorSocketWorkerHelper$", "--", other)
+		if output, err := CombinedOutput(cmd); err != nil {
+			t.Fatalf("worker reached neighboring broker: %s %v", output, err)
+		}
+	}
 	cmd := exec.Command(os.Args[0], "-test.run=^TestAllowedWorkerSocketHelper$", "--", socket)
 	if output, err := CombinedOutput(cmd); err != nil {
 		t.Fatalf("registered worker transport refused: %s %v", output, err)

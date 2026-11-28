@@ -191,9 +191,9 @@ Read-only operator observations remain available to the account owner.
 
 The worker boundary denies direct credential access. On macOS it also denies
 all outbound Unix socket connections, including sockets outside known broker
-directories and sockets renamed by host processes. There are currently no
-worker API/MCP socket exceptions. Workers
-cannot write within those directories or unlink their ancestors on macOS, so
+directories and sockets renamed by host processes, with explicit exceptions for
+host-registered worker API sockets. Workers cannot write within the denied
+directories or unlink their ancestors on macOS, so
 renaming a socket or its directory cannot bypass the pathname filter. On Linux
 those directories are reserved before launch, including locations with no server
 yet, and covered with private tmpfs mounts. Failure to reserve a directory
@@ -212,8 +212,9 @@ boundary after assembling these descriptors; descriptors added afterward are
 outside this check. These checks are not a general same-account isolation guarantee.
 At operator startup, a bounded probe creates a real socket outside the excluded
 directories, verifies host connectivity, and attempts a connection inside the
-worker boundary. The child must attest refusal; failure to run the probe leaves
-mutations disabled. The current Linux boundary fails this probe because arbitrary
+worker boundary. Host connectivity is checked again after refusal, so a removed
+listener cannot attest exclusion. The child must attest refusal; failure to run
+the probe leaves mutations disabled. The current Linux boundary fails this probe because arbitrary
 host sockets remain reachable. On macOS, newly prepared workers may connect only
 to Unix sockets registered by the host worker API server; operator listeners are
 never registered. The profile protects granted socket names and their ancestors

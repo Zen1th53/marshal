@@ -15,11 +15,11 @@ func TestWorkerCannotDelegateToHostTmux(t *testing.T) {
 		if selected {
 			name = "selected-directory"
 		}
-		t.Run(name, func(t *testing.T) { testWorkerCannotDelegateToHostTmux(t, selected) })
+		t.Run(name, func(t *testing.T) { testWorkerCannotDelegateToHostTmux(t, selected, false) })
 	}
 }
 
-func testWorkerCannotDelegateToHostTmux(t *testing.T, selected bool) {
+func testWorkerCannotDelegateToHostTmux(t *testing.T, selected, unselected bool) {
 	tmux, err := exec.LookPath("tmux")
 	if err != nil {
 		t.Fatal(err)
@@ -37,6 +37,12 @@ func testWorkerCannotDelegateToHostTmux(t *testing.T, selected bool) {
 	t.Setenv("TMUX", "")
 	if selected {
 		t.Setenv("TMUX", socket+",1,0")
+	}
+	if unselected {
+		// Neither a conventional directory nor the launch environment identifies
+		// this broker. Only the general socket policy can exclude it.
+		t.Setenv("TMUX", "")
+		t.Setenv("TMUX_TMPDIR", "")
 	}
 	start := exec.Command(tmux, "-S", socket, "-f", "/dev/null", "new-session", "-d", "-s", "boundary", "sleep 60")
 	if output, err := start.CombinedOutput(); err != nil {
