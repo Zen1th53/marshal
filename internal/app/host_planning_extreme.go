@@ -289,6 +289,16 @@ func (s *MCPService) ConfigurePlanningRequirements(sessionID string, confirmed [
 	}
 }
 
+// ConfigurePlanningService binds planning adapters to host state. The launch
+// broker serializes access to the read and recovery journal against revocation.
+// Gate changes wake subscribed clients without retaining a terminal callback.
+func (h *ExecutionHost) ConfigurePlanningService(s *MCPService, launch MCPLaunch, sessionID string, confirmed []string, read **NativePlanningLeaseRead, refusals map[string]bool) {
+	s.ConfigurePlanningRequirements(sessionID, confirmed)
+	s.ConfigurePlanning(launch, sessionID, read)
+	s.ClearRecoveryRefusal = func(id string) { delete(refusals, id) }
+	s.RefreshGates = func() { h.hub.Publish("gates", 0) }
+}
+
 // ErrNoNativePlanningRead refuses drafting before delivery of the full current context.
 var ErrNoNativePlanningRead = fmt.Errorf("%w: this draft has no current project context read; call marshal_project_contract_context (its reply carries a read_id), then publish the draft again; one read admits one draft", projectcontext.ErrReviewPending)
 
