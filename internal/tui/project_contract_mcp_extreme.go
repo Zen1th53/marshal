@@ -28,13 +28,7 @@ func (w *Workspace) contractBroker(l *proposalMCPLease) *app.MCPService {
 		return runtime.ActiveContractRequirements(ctx, sessionID, confirmed)
 	}
 
-	s.PlanningContinue = func(id string, page int) (json.RawMessage, error) { return w.nativePlanningContinue(l, id, page) }
-	s.PlanningRead = func(ctx context.Context) (json.RawMessage, error) { return w.readNativePlanningMCP(ctx, l) }
-	s.PlanningAbort = func(id string) {
-		if l.planning != nil && l.planning.readID == id {
-			l.planning = nil
-		}
-	}
+	s.ConfigurePlanning(brokerLaunch(l), sessionID, &l.planning)
 	s.ClearRecoveryRefusal = func(id string) { delete(l.recoveryRefusals, id) }
 	s.RefreshGates = w.refreshGatesSoon
 	return s

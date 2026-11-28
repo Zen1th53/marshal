@@ -2370,6 +2370,16 @@
       "bytes": 1241
     },
     {
+      "path": "internal/app/host_planning_extreme.go",
+      "sha256": "581f0886506be828332d9ee6789a674ba1698ee1f68ce1d14188418186ab9613",
+      "bytes": 15278
+    },
+    {
+      "path": "internal/app/host_planning_extreme_test.go",
+      "sha256": "9e4536a6fd896ad334a45646e8db4c4f965b41a3da17868071b1efcbde96bfb3",
+      "bytes": 4099
+    },
+    {
       "path": "internal/app/host_proposal_extreme.go",
       "sha256": "5f7050e2e856cb60a0a4457f8175222ad0e3e20c47d2e4d47d2d60cf6fd5e8dc",
       "bytes": 12390
@@ -14866,8 +14876,8 @@
     },
     {
       "path": "internal/tui/marshal_goal_proposal_extreme.go",
-      "sha256": "4092b5815ebc09b2d1ce930906fe1e5f5ed38480ec4be0d6e333300ed2571767",
-      "bytes": 6610
+      "sha256": "6f09f5e2ea61d9c424bc07d64b115b25b9039c298312977a88fbd22e32789bfe",
+      "bytes": 6190
     },
     {
       "path": "internal/tui/marshal_goal_proposal_extreme_test.go",
@@ -15476,13 +15486,13 @@
     },
     {
       "path": "internal/tui/native_planning_context_extreme.go",
-      "sha256": "186c31690f1d1637a8092425169c7d4a42e4b7b0451ffd9ff81a159dc778759b",
-      "bytes": 22681
+      "sha256": "df0ee7e6eaf1bcc47a2e43d13cf9b7e4f39f3561f59be1d8d82417f384e644fa",
+      "bytes": 11134
     },
     {
       "path": "internal/tui/native_planning_context_extreme_test.go",
-      "sha256": "a72e91d403808411b3639f2e76527fb013f4ff2222a04f5676f1d15952499dbb",
-      "bytes": 41613
+      "sha256": "4fbed4e95c1b0f7de53a00b1d58c8f0e1f7960d0192afaeff566578ac4e960b9",
+      "bytes": 41607
     },
     {
       "path": "internal/tui/native_planning_limit_extreme_test.go",
@@ -15781,8 +15791,8 @@
     },
     {
       "path": "internal/tui/project_contract_mcp_extreme.go",
-      "sha256": "ac05b290a8487429e23a36a46bef92853daedd8ec36a76e16571f7592f46cbd1",
-      "bytes": 3799
+      "sha256": "c53dda3bffdab18450fe4f6fcda38726a952b1c211c74cd5bf15d8601e14c2d9",
+      "bytes": 3511
     },
     {
       "path": "internal/tui/project_contract_mcp_extreme_test.go",

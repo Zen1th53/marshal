@@ -567,11 +567,11 @@ func TestNativePlanningAbortClearsExactReadBeforeActualDraftWrite(t *testing.T) 
 	child := memoryChild(t, w.runtime.ProjectRoot(), &cfg)
 	child.call(t, "marshal_project_contract_context", map[string]any{}, true)
 	w.proposalMCP.mu.Lock()
-	old := lease.planning.readID
+	old := lease.planning.ID()
 	w.proposalMCP.mu.Unlock()
 	child.call(t, "marshal_project_contract_context", map[string]any{}, true)
 	w.proposalMCP.mu.Lock()
-	current := lease.planning.readID
+	current := lease.planning.ID()
 	w.proposalMCP.mu.Unlock()
 	if current == old || current == "" {
 		t.Fatal("read selector reused")
@@ -582,7 +582,7 @@ func TestNativePlanningAbortClearsExactReadBeforeActualDraftWrite(t *testing.T) 
 		t.Fatal(err)
 	}
 	w.proposalMCP.mu.Lock()
-	stillCurrent := lease.planning != nil && lease.planning.readID == current
+	stillCurrent := lease.planning != nil && lease.planning.ID() == current
 	w.proposalMCP.mu.Unlock()
 	if !stillCurrent {
 		t.Fatal("late old response erased current read")
@@ -799,12 +799,12 @@ func readWholeNativePlanningContext(t *testing.T, w *Workspace, lease *proposalM
 		}
 		whole.WriteString(page.Context)
 		if page.Page >= page.Pages {
-			if !lease.planning.complete() {
+			if !lease.planning.Complete() {
 				t.Fatal("last page did not complete the read")
 			}
 			return whole.String()
 		}
-		if lease.planning.complete() {
+		if lease.planning.Complete() {
 			t.Fatalf("read complete after page %d of %d", page.Page, page.Pages)
 		}
 		raw, err = w.projectContractMCP(t.Context(), lease, "project_contract_context", json.RawMessage(fmt.Sprintf(`{"read_id":%q,"page":%d}`, page.ReadID, page.Page+1)))
@@ -867,7 +867,7 @@ func TestNativePlanningContextPagesThroughRealTransport(t *testing.T) {
 		t.Fatal("paged context incomplete")
 	}
 	w.proposalMCP.mu.Lock()
-	complete := lease.planning.complete()
+	complete := lease.planning.Complete()
 	w.proposalMCP.mu.Unlock()
 	if !complete {
 		t.Fatal("whole paged read did not complete the read proof")
