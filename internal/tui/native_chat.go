@@ -50,6 +50,7 @@ type nativeChatState struct {
 	view             chat.View
 	tr               chattransport.Transport
 	hostSend         func(context.Context, chattransport.Turn) error
+	hostDecide       func(context.Context, chattransport.PermissionAsk, chattransport.Decision) error
 	provider         string
 	root             string
 	model            string
@@ -334,6 +335,7 @@ func (w *Workspace) attachNativeChat(tr chattransport.Transport, root string, di
 	w.chat.launch = fmt.Sprintf("%s:%d", instance, w.chat.launchGeneration)
 	w.chat.tr, w.chat.provider, w.chat.root, w.chat.dir = tr, provider, root, dir
 	w.chat.hostSend = nil
+	w.chat.hostDecide = nil
 	w.chat.cleanup, w.chat.cancel, w.chat.watch = cleanup, cancel, watch
 	w.chat.asks = map[string]chattransport.PermissionAsk{}
 	w.chat.model, w.chat.status = "", "starting"
@@ -672,7 +674,7 @@ func (w *Workspace) answerNativeChatAsk(ctx context.Context, req permission.Requ
 			msg += " Reason: " + chattransport.OneLine(source[i+len("; reason="):], 300)
 		}
 	}
-	return tr.Decide(ctx, ask, chattransport.Decision{Allow: allow, Message: msg})
+	return w.sendNativeDecision(ctx, tr, ask, chattransport.Decision{Allow: allow, Message: msg})
 }
 
 // stopNativeChat ends the native chat and withdraws its open inbox asks.
@@ -685,6 +687,7 @@ func (w *Workspace) stopNativeChat() {
 	}
 	w.chat.tr, w.chat.cancel, w.chat.cleanup, w.chat.dir, w.chat.watch, w.chat.asks = nil, nil, nil, nil, nil, nil
 	w.chat.hostSend = nil
+	w.chat.hostDecide = nil
 	w.chat.view.SetFocused(false)
 	w.chat.mu.Unlock()
 	if tr == nil {

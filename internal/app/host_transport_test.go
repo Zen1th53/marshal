@@ -150,3 +150,69 @@ func TestBrokerShutdownClosesBlockedDelivery(t *testing.T) {
 		t.Fatal("shutdown admitted a delivery")
 	}
 }
+
+type decidingBrokerTransport struct {
+	testBrokerTransport
+	ask      chattransport.PermissionAsk
+	decision chattransport.Decision
+	err      error
+	calls    int
+}
+
+func (t *decidingBrokerTransport) Decide(_ context.Context, ask chattransport.PermissionAsk, decision chattransport.Decision) error {
+	t.calls++
+	t.ask, t.decision = ask, decision
+	return t.err
+}
+
+func TestBrokerDecisionDeliveryWithoutTerminal(t *testing.T) {
+	var brokers HostBrokers
+	transport := &decidingBrokerTransport{testBrokerTransport: testBrokerTransport{session: "session"}}
+	if err := brokers.BindBrokerTransport("launch", "owner", "provider", transport); err != nil {
+		t.Fatal(err)
+	}
+	ask := chattransport.PermissionAsk{ID: "call", ToolName: "Read", Input: []byte(`{"path":"/reviewed"}`)}
+	decision := chattransport.Decision{Allow: false, Message: "Owner declined this read."}
+	for _, binding := range [][4]string{
+		{"other", "owner", "provider", "session"},
+		{"launch", "other", "provider", "session"},
+		{"launch", "owner", "other", "session"},
+		{"launch", "owner", "provider", "other"},
+	} {
+		if err := brokers.DeliverBrokerDecision(t.Context(), binding[0], binding[1], binding[2], binding[3], ask, decision); err == nil {
+			t.Fatalf("accepted foreign binding: %v", binding)
+		}
+	}
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := brokers.DeliverBrokerDecision(cancelled, "launch", "owner", "provider", "session", ask, decision); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled delivery: %v", err)
+	}
+	if transport.calls != 0 {
+		t.Fatal("invalid delivery reached receiver")
+	}
+	if err := brokers.DeliverBrokerDecision(t.Context(), "launch", "owner", "provider", "session", ask, decision); err != nil {
+		t.Fatal(err)
+	}
+	if transport.calls != 1 || transport.ask.ID != ask.ID || transport.ask.ToolName != ask.ToolName || string(transport.ask.Input) != string(ask.Input) || transport.decision != decision {
+		t.Fatal("decision lost its reviewed binding or rationale")
+	}
+	transport.err = errors.New("delivery failed")
+	if err := brokers.DeliverBrokerDecision(t.Context(), "launch", "owner", "provider", "session", ask, decision); !errors.Is(err, transport.err) {
+		t.Fatalf("lost receiver error: %v", err)
+	}
+	brokers.ReleaseBrokerTransport("launch")
+	if err := brokers.DeliverBrokerDecision(t.Context(), "launch", "owner", "provider", "session", ask, decision); err == nil {
+		t.Fatal("revoked launch received decision")
+	}
+	if err := brokers.BindBrokerTransport("launch", "owner", "provider", transport); err != nil {
+		t.Fatal(err)
+	}
+	brokers.shutdown()
+	if err := brokers.DeliverBrokerDecision(t.Context(), "launch", "owner", "provider", "session", ask, decision); err == nil {
+		t.Fatal("shutdown received decision")
+	}
+	if transport.calls != 2 {
+		t.Fatalf("invalid delivery reached receiver: %d", transport.calls)
+	}
+}

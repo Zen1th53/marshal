@@ -84,3 +84,27 @@ func (b *HostBrokers) DeliverBrokerTurn(ctx context.Context, launch, owner, prov
 	}
 	return sender.Send(ctx, turn)
 }
+
+// DeliverBrokerDecision returns an audited owner decision to the retained
+// provider receiver. Revocation and shutdown use the same admission boundary
+// as text delivery; transport I/O cannot hold up lifecycle shutdown.
+func (b *HostBrokers) DeliverBrokerDecision(ctx context.Context, launch, owner, provider, session string, ask chattransport.PermissionAsk, decision chattransport.Decision) error {
+	b.mu.Lock()
+	if err := ctx.Err(); err != nil {
+		b.mu.Unlock()
+		return err
+	}
+	t, ok := b.transports[launch]
+	if b.closed || !ok || t.owner != owner || t.provider != provider || (session != "" && t.transport.SessionID() != session) {
+		b.mu.Unlock()
+		return errors.New("broker decision belongs to an inactive launch")
+	}
+	receiver, ok := t.transport.(interface {
+		Decide(context.Context, chattransport.PermissionAsk, chattransport.Decision) error
+	})
+	b.mu.Unlock()
+	if !ok {
+		return errors.New("broker transport cannot receive decisions")
+	}
+	return receiver.Decide(ctx, ask, decision)
+}
