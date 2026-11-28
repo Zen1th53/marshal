@@ -18,6 +18,9 @@ type HostBrokers struct {
 	closed     bool
 	leases     map[*hostBrokerLease]struct{}
 	transports map[string]brokerTransport
+	// hostedLaunches also retains revoked receivers so clients cannot route a
+	// stale host decision into their local application path.
+	hostedLaunches map[string]struct{}
 }
 type hostBrokerLease struct {
 	once   sync.Once

@@ -15,7 +15,7 @@ func (w *Workspace) decideHostReadProposal(ctx context.Context, req permission.R
 	if w.executionHost == nil || !app.HostsProposalPermission(req) || req.SourceLaunch == "" || req.SourceOccurrence != req.ProposalID {
 		return false, nil
 	}
-	if !w.executionHost.HasProposalReceiver(req.SourceLaunch) {
+	if !w.executionHost.Brokers().OwnsBrokerLaunch(req.SourceLaunch) {
 		return false, nil
 	}
 	control := w.controlSource()

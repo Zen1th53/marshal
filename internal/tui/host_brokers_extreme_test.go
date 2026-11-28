@@ -179,6 +179,66 @@ func TestHostNativeLeaseSurvivesTUIDetach(t *testing.T) {
 	}
 }
 
+func TestHostOwnerAnswerFromReplacementBoard(t *testing.T) {
+	w, root, dir, tr := nativeChatLaunchFixture(t)
+	host, err := app.NewExecutionHost(w.runtime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Shutdown(context.Background())
+	w.AttachExecutionHost(host)
+	_, _, dir, err = w.prepareProposalMCP("claude", root, nil, nil, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr.session.SessionID = "native-answer-session"
+	w.attachNativeChat(tr, root, dir, nil, nil, nil, "", false, "claude")
+	w.activateNativeProposalMCP(dir)
+	lease := w.proposalMCP.active
+	w.Close()
+	// Submit after the original client has closed, then answer using a new
+	// Board projection with no chat transport or proposal lease of its own.
+	raw := json.RawMessage(`{"submission_id":"detached-question","proposal":{"action":"ask","question":"Which option?","choices":"[{\"key\":\"enter\",\"label\":\"Reviewed option\"},{\"key\":\"b\",\"label\":\"Other option\"}]"}}`)
+	if _, err := w.handleProposalMCP(t.Context(), lease, "submit", raw); err != nil {
+		t.Fatal(err)
+	}
+	replacement := NewWorkspace(w.store, w.projectID, w.sessionID)
+	replacement.workDir = root
+	replacement.AttachRuntime(w.runtime, w.projectIdentity)
+	replacement.AttachExecutionHost(host)
+	defer replacement.Close()
+	card := replacement.currentAsk()
+	if card == nil || card.Question != "Which option?" {
+		t.Fatalf("replacement Board lost hosted question: %+v", card)
+	}
+	answer := askAnswerBinding{Project: card.Project, ID: card.ID, Launch: card.Launch, Revision: card.Revision, Actor: "owner:web", Key: "enter"}
+	for i := range 2 {
+		result := replacement.answerAskBound(t.Context(), answer)
+		want := "answered"
+		if i == 1 {
+			want = "replayed"
+		}
+		if result.Err != nil || result.Status != want {
+			t.Fatalf("Board answer: %+v", result)
+		}
+	}
+	tr.mu.Lock()
+	sent := append([]string(nil), tr.sent...)
+	tr.mu.Unlock()
+	if len(sent) != 1 || sent[0] != "Reviewed option" {
+		t.Fatalf("answer delivery: %+v", sent)
+	}
+	if replacement.currentAsk() != nil {
+		t.Fatal("answered question remained on the Board")
+	}
+	if _, err := w.handleProposalMCP(t.Context(), lease, "submit", raw); err != nil {
+		t.Fatal(err)
+	}
+	if replacement.currentAsk() != nil {
+		t.Fatal("broker replay reopened the answered question")
+	}
+}
+
 func TestHostMCPApplicationSerializesRevocation(t *testing.T) {
 	w, _ := realControlWorkspace(t, "SESSION-host-application", false)
 	host, err := app.NewExecutionHost(w.runtime)
