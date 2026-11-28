@@ -334,9 +334,12 @@ func (w *Workspace) validateProposalLease(l *proposalMCPLease) error {
 	}
 	if l.native {
 		// The native chat holds no tmux agent; its transport is the launch.
-		session, ok := w.nativeChatBound(l.dir, l.provider)
+		var session string
+		var ok bool
 		if w.executionHost != nil {
 			session, ok = w.executionHost.Brokers().BrokerTransportSession(l.id, l.owner, l.provider)
+		} else {
+			session, ok = w.nativeChatBound(l.dir, l.provider)
 		}
 		if ok && l.session != "" && session != "" && session != l.session {
 			ok = false

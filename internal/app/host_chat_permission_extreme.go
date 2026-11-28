@@ -17,6 +17,24 @@ type ChatPermissionAsker interface {
 	Ask(context.Context, chattransport.PermissionAsk) (chattransport.Decision, error)
 }
 
+// AnswerBrokerPermission polls the authenticated transport retained by the host.
+// Lookup is serialized with revocation; transport I/O remains outside the lock
+// so shutdown can close a receiver that is waiting for an owner decision.
+func (b *HostBrokers) AnswerBrokerPermission(ctx context.Context, launch MCPLaunch, raw json.RawMessage, pollTimeout time.Duration) (json.RawMessage, error) {
+	b.mu.Lock()
+	t, ok := b.transports[launch.ID]
+	if b.closed || !ok || t.owner != launch.Owner || t.provider != launch.Provider || (launch.Session != "" && t.transport.SessionID() != launch.Session) {
+		b.mu.Unlock()
+		return nil, errors.New("permission prompt belongs to an inactive launch")
+	}
+	asker, ok := t.transport.(ChatPermissionAsker)
+	b.mu.Unlock()
+	if !ok {
+		return nil, errors.New("broker transport cannot receive permission prompts")
+	}
+	return AnswerChatPermission(ctx, asker, raw, pollTimeout)
+}
+
 func AnswerChatPermission(ctx context.Context, asker ChatPermissionAsker, raw json.RawMessage, pollTimeout time.Duration) (json.RawMessage, error) {
 	var args struct {
 		ToolName  string          `json:"tool_name"`

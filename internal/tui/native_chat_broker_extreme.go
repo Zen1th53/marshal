@@ -50,5 +50,16 @@ func (w *Workspace) startChatPermissionBroker(root string) (string, func(), erro
 // answerChatPermission turns one permission tool call into an ask on the
 // live transport and waits, at most one poll, for its decision.
 func (w *Workspace) answerChatPermission(ctx context.Context, raw json.RawMessage) (json.RawMessage, error) {
+	if w.executionHost != nil {
+		w.proposalMCP.mu.Lock()
+		lease := w.proposalMCP.active
+		if lease == nil || !lease.native || w.validateProposalLease(lease) != nil {
+			w.proposalMCP.mu.Unlock()
+			return nil, errors.New("permission prompt has no active native launch")
+		}
+		launch := brokerLaunch(lease)
+		w.proposalMCP.mu.Unlock()
+		return w.executionHost.Brokers().AnswerBrokerPermission(ctx, launch, raw, chatPermissionPoll)
+	}
 	return app.AnswerChatPermission(ctx, w.nativeChatAsker(), raw, chatPermissionPoll)
 }

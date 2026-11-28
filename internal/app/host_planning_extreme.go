@@ -277,6 +277,16 @@ func (s *MCPService) ConfigurePlanning(launch MCPLaunch, sessionID string, read 
 	}
 }
 
+// ConfigurePlanningRequirements retains the confirmed intake snapshot while
+// reading the current Goal from the runtime on every contract submission.
+func (s *MCPService) ConfigurePlanningRequirements(sessionID string, confirmed []string) {
+	runtime := s.runtime
+	snapshot := append([]string(nil), confirmed...)
+	s.ContractRequirements = func(ctx context.Context) ([]string, error) {
+		return runtime.ActiveContractRequirements(ctx, sessionID, snapshot)
+	}
+}
+
 // ErrNoNativePlanningRead refuses drafting before delivery of the full current context.
 var ErrNoNativePlanningRead = fmt.Errorf("%w: this draft has no current project context read; call marshal_project_contract_context (its reply carries a read_id), then publish the draft again; one read admits one draft", projectcontext.ErrReviewPending)
 
