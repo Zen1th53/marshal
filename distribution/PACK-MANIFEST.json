@@ -1026,23 +1026,23 @@
     },
     {
       "path": "internal/api/operator_client.go",
-      "sha256": "3b83589424fc8158cebe874c0f08216d6822fd4a2d8b4b69c64d43695a52ba99",
-      "bytes": 3651
+      "sha256": "c227989cea4ffefa29431e66433459910f081ab27b65a35f2c527050fd6bf310",
+      "bytes": 3725
     },
     {
       "path": "internal/api/operator_client_test.go",
-      "sha256": "3e3176a0537671f9cf5e4a17bc0d7a78b38157a6c106422a6e2dd82a6316cb26",
-      "bytes": 4827
+      "sha256": "2d336e61c56bcd4c0bdb077a8589872c2ea80bfc288143940241502be0388dc5",
+      "bytes": 4859
     },
     {
       "path": "internal/api/operator_control.go",
-      "sha256": "d75d0295d34b2a0c32308cf4f692dd5a176d1e7220e5ee81d28e0f391ac2392a",
-      "bytes": 3242
+      "sha256": "33ebb8294778f76bdd1161212ddc14e7611908ddf358c5d15190a0521c536020",
+      "bytes": 3286
     },
     {
       "path": "internal/api/operator_control_test.go",
-      "sha256": "57de603a538a3e09c4614137bf547b9d15053610db0209e88e824c7b16b1d1ac",
-      "bytes": 3509
+      "sha256": "7e4102ed4c19db22dc24fe42349fb461ca3afda16e671cefac1898ba379d9e4e",
+      "bytes": 3552
     },
     {
       "path": "internal/api/operator_test.go",
@@ -1706,8 +1706,8 @@
     },
     {
       "path": "internal/app/control/contracts.go",
-      "sha256": "863cf32baf5dadc891a986d2dce2a7d65c51661a5612b88f5034d1577f0da4d0",
-      "bytes": 9858
+      "sha256": "22b38376bb8dd6952ed32055be97eca40a731ffeb862602dddc394b0d3197fa9",
+      "bytes": 10077
     },
     {
       "path": "internal/app/control/contracts_test.go",
@@ -2041,8 +2041,8 @@
     },
     {
       "path": "internal/app/execution_host.go",
-      "sha256": "3fd6e9bffed42b75834ee02af4d800ba811d4974c250e8bcc47bdb4030561b04",
-      "bytes": 12338
+      "sha256": "d9d2adca3161fc9e1c805e41b86d812ad5fff04186817d57b1de336f966c67eb",
+      "bytes": 13047
     },
     {
       "path": "internal/app/execution_host_process_test.go",
@@ -2051,8 +2051,8 @@
     },
     {
       "path": "internal/app/execution_host_test.go",
-      "sha256": "2338e0bf96263fcaabb9b3b5f8a7f3df8550b8a920786ec3aadbbb6c23f59830",
-      "bytes": 6441
+      "sha256": "1fa89c467c3d11afa44c42c159689ebd534a0833fa712f24a274a412bb42e581",
+      "bytes": 8744
     },
     {
       "path": "internal/app/execution_isolation_test.go",
@@ -14586,8 +14586,8 @@
     },
     {
       "path": "internal/tui/commands_marshal.go",
-      "sha256": "7e445a582b0adfb76a80742831547956921488dfb733456e4373a6b09f6c81b7",
-      "bytes": 101560
+      "sha256": "eec04df45e2a66827a0a567b2b32d7844594120d7bf21b0eafcb052ef50ea712",
+      "bytes": 102194
     },
     {
       "path": "internal/tui/commands_memory_inject_test.go",

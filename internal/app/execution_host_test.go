@@ -200,3 +200,83 @@ func TestExecutionHostRequiresLifecycleOwnership(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+type blockingHostPlanner struct {
+	MarshalModel
+	started chan struct{}
+	release chan struct{}
+}
+
+func (p blockingHostPlanner) Draft(ctx context.Context, goal string) (MarshalDraft, error) {
+	close(p.started)
+	select {
+	case <-ctx.Done():
+		return MarshalDraft{}, ctx.Err()
+	case <-p.release:
+		return p.MarshalModel.Draft(ctx, goal)
+	}
+}
+
+func TestExecutionHostPlanningSurvivesDetach(t *testing.T) {
+	h, s := executionHostFixture(t)
+	fake := s.Model.(marshalFakeModel)
+	fake.draft.Plan.ID = "PLAN-detached"
+	planner := blockingHostPlanner{MarshalModel: fake, started: make(chan struct{}), release: make(chan struct{})}
+	s.Model = planner
+	t.Cleanup(func() {
+		select {
+		case <-planner.release:
+		default:
+			close(planner.release)
+		}
+	})
+	if err := h.BindMarshal("new-plan", s); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	command := control.Command{RequestID: "planning", IdempotencyKey: "planning", TargetID: "new-plan", Operation: control.MarshalPlan{Goal: "write file"}}
+	receipt, err := h.Submit(ctx, command)
+	if err != nil || receipt.State != control.Accepted {
+		t.Fatalf("admission: %+v %v", receipt, err)
+	}
+	select {
+	case <-planner.started:
+	case <-time.After(10 * time.Second):
+		t.Fatal("planner did not start")
+	}
+	cancel()
+	if duplicate, err := h.Submit(t.Context(), command); err != nil || duplicate != receipt {
+		t.Fatalf("duplicate: %+v %v", duplicate, err)
+	}
+	changed := command
+	changed.Operation = control.MarshalPlan{Goal: "different goal"}
+	if _, err := h.Submit(t.Context(), changed); !errors.Is(err, model.ErrConflict) {
+		t.Fatalf("changed goal accepted: %v", err)
+	}
+	close(planner.release)
+	sub, err := h.Subscribe(t.Context(), control.Cursor{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sub.Close()
+	deadline := time.After(15 * time.Second)
+	for {
+		snapshot, err := h.Snapshot(t.Context(), control.MarshalExecution{ID: "new-plan"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !snapshot.MarshalExecution.Running {
+			state := snapshot.MarshalExecution
+			if state.Error != "" || state.Run.State != marshal.Drafting || len(state.Run.Tasks) != 1 {
+				t.Fatalf("planning after detach: %+v", state)
+			}
+			return
+		}
+		select {
+		case <-sub.Events():
+		case <-deadline:
+			t.Fatal("planning did not complete")
+		}
+	}
+}

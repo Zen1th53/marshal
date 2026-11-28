@@ -13,7 +13,7 @@ import (
 )
 
 func TestOperatorWireRejectsUnknownOperations(t *testing.T) {
-	for _, operation := range []string{"run/pause", "run/resume", "run/stop", "task/retry", "marshal/execute", "marshal/resume", "marshal/stop", "marshal/run-action", "approval/decide", "chat/send"} {
+	for _, operation := range []string{"run/pause", "run/resume", "run/stop", "task/retry", "marshal/plan", "marshal/execute", "marshal/resume", "marshal/stop", "marshal/run-action", "approval/decide", "chat/send"} {
 		wire := OperatorCommand{RequestID: "request", IdempotencyKey: "key", TargetID: "target", Operation: operation}
 		command, err := wire.Command()
 		if err != nil || command.Operation.Name() != operation {
@@ -128,7 +128,7 @@ func TestOperatorClientCannotTurnPeerUIDIntoAuthority(t *testing.T) {
 	if _, err := client.OperatorSnapshot(t.Context(), ""); err != nil {
 		t.Fatal(err)
 	}
-	for _, operation := range []string{"run/pause", "run/resume", "run/stop", "task/retry", "marshal/execute", "marshal/resume", "marshal/stop", "marshal/run-action", "approval/decide", "chat/send"} {
+	for _, operation := range []string{"run/pause", "run/resume", "run/stop", "task/retry", "marshal/plan", "marshal/execute", "marshal/resume", "marshal/stop", "marshal/run-action", "approval/decide", "chat/send"} {
 		_, err := client.OperatorSubmit(t.Context(), OperatorCommand{RequestID: "request", IdempotencyKey: "key", TargetID: "target", Operation: operation})
 		if !errors.Is(err, model.ErrPolicyDenied) {
 			t.Fatalf("%s: %v", operation, err)

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 
 	"github.com/Zen1th53/marshal/internal/app/control"
@@ -44,9 +45,10 @@ type ExecutionHost struct {
 	noticeSink    func(string, string) error
 }
 type hostExecution struct {
-	resume bool
-	state  control.MarshalExecutionState
-	cancel context.CancelFunc
+	planGoal string
+	resume   bool
+	state    control.MarshalExecutionState
+	cancel   context.CancelFunc
 }
 
 var _ control.Host = (*ExecutionHost)(nil)
@@ -90,7 +92,7 @@ func (h *ExecutionHost) BindMarshal(runID string, service *MarshalService) error
 }
 func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.Receipt, error) {
 	switch c.Operation.(type) {
-	case control.MarshalExecute, control.MarshalResume, control.MarshalStop:
+	case control.MarshalPlan, control.MarshalExecute, control.MarshalResume, control.MarshalStop:
 	default:
 		h.mu.Lock()
 		if h.closed {
@@ -114,6 +116,9 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 	if err := ctx.Err(); err != nil {
 		return control.Receipt{}, err
 	}
+	if op, ok := c.Operation.(control.MarshalPlan); ok && strings.TrimSpace(op.Goal) == "" {
+		return control.Receipt{}, model.ErrInvalid
+	}
 	if c.RequestID == "" || c.IdempotencyKey == "" || c.TargetID == "" {
 		return control.Receipt{}, model.ErrInvalid
 	}
@@ -131,10 +136,15 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 		}
 		return h.receipts[c.RequestID], nil
 	}
+	var planPayload *control.MarshalPlan
+	if op, ok := c.Operation.(control.MarshalPlan); ok {
+		planPayload = &op
+	}
 	payload, _ := json.Marshal(struct {
 		Target, Key, Session, Operation string
 		Expected                        int64
-	}{c.TargetID, c.IdempotencyKey, c.SessionID, c.Operation.Name(), c.ExpectedRevision})
+		Plan                            *control.MarshalPlan `json:",omitempty"`
+	}{c.TargetID, c.IdempotencyKey, c.SessionID, c.Operation.Name(), c.ExpectedRevision, planPayload})
 	digest := fmt.Sprintf("%x", sha256.Sum256(payload))
 	saved, readErr := h.runtime.Store().HostCommandReceipt(ctx, h.runtime.ProjectID(), c.RequestID, c.IdempotencyKey)
 	if readErr == nil {
@@ -193,6 +203,9 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 		runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		e := &hostExecution{state: control.MarshalExecutionState{RunID: c.TargetID, Provider: service.ModelProvider, Running: true, RequestID: c.RequestID}, cancel: cancel}
 		_, e.resume = c.Operation.(control.MarshalResume)
+		if op, ok := c.Operation.(control.MarshalPlan); ok {
+			e.planGoal = op.Goal
+		}
 		h.executions[c.TargetID] = e
 		h.latest = c.TargetID
 		receipt.State = control.Accepted
@@ -224,10 +237,16 @@ func (h *ExecutionHost) execute(ctx context.Context, id string, s *MarshalServic
 	}
 	var run marshal.Run
 	var err error
-	if e.resume {
+	if e.planGoal != "" {
+		settings, readErr := s.Store.GetMarshalSettings(ctx, s.ProjectID)
+		err = readErr
+		if err == nil {
+			run, err = s.StartPlanning(ctx, id, e.planGoal, settings.Value.Budget)
+		}
+	} else if e.resume {
 		run, err = s.Resume(ctx, id)
 	}
-	if err == nil && (!e.resume || (run.State != marshal.Closed && run.State != marshal.Drafting && run.State != marshal.AwaitingUser)) {
+	if e.planGoal == "" && err == nil && (!e.resume || (run.State != marshal.Closed && run.State != marshal.Drafting && run.State != marshal.AwaitingUser)) {
 		run, err = s.Execute(ctx, id, MarshalTaskBrief, observe)
 	}
 	if saved, readErr := s.Snapshot(context.WithoutCancel(ctx), id); readErr == nil {

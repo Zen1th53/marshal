@@ -1396,6 +1396,20 @@ func (w *Workspace) marshalStart(ctx context.Context, goal string) (string, erro
 				return
 			}
 		}
+		if w.executionClient != nil {
+			if w.executionHost != nil {
+				if err := w.executionHost.BindMarshal(runID, service); err != nil {
+					w.marshalPublish(m, runID, &MarshalPanel{RunID: runID, State: marshal.Drafting, Note: "planning failed: " + err.Error()})
+					return
+				}
+			}
+			id := uuid.NewString()
+			_, err := w.executionClient.Submit(runCtx, control.Command{RequestID: id, IdempotencyKey: id, TargetID: runID, Operation: control.MarshalPlan{Goal: goal}})
+			if err != nil {
+				w.marshalPublish(m, runID, &MarshalPanel{RunID: runID, State: marshal.Drafting, Note: "planning failed: " + err.Error()})
+			}
+			return
+		}
 		settings, settingsErr := service.Store.GetMarshalSettings(runCtx, service.ProjectID)
 		if settingsErr != nil {
 			w.marshalPublish(m, runID, &MarshalPanel{RunID: runID, Provider: selected, State: marshal.Drafting, Note: "planning failed: " + settingsErr.Error()})

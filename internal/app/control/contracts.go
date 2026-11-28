@@ -66,6 +66,12 @@ type RunStop struct{}
 func (RunStop) operation()   {}
 func (RunStop) Name() string { return "run/stop" }
 
+// MarshalPlan starts planning under host lifetime using the current saved budget.
+type MarshalPlan struct{ Goal string }
+
+func (MarshalPlan) operation()   {}
+func (MarshalPlan) Name() string { return "marshal/plan" }
+
 type MarshalExecute struct{}
 
 func (MarshalExecute) operation()   {}
