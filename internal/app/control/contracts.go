@@ -12,12 +12,14 @@ import (
 	"github.com/Zen1th53/marshal/internal/authz"
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/execution"
+	"github.com/Zen1th53/marshal/internal/hostwatch"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/optimization"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/resources"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
+	"github.com/Zen1th53/marshal/internal/usage"
 	"github.com/Zen1th53/marshal/internal/verification"
 	"github.com/Zen1th53/marshal/internal/viewdata"
 )
@@ -203,6 +205,7 @@ type EventKind uint8
 const (
 	Invalidated EventKind = iota + 1
 	ResyncRequired
+	ObservationPublished
 )
 
 type Event struct {
@@ -210,7 +213,67 @@ type Event struct {
 	Kind     EventKind
 	TargetID string
 	Revision int64
+	// Observation is a copied, transient host reading. Subscribers may mutate
+	// their copy without affecting the host or another subscriber.
+	Observation *Observation
 }
+
+type Observation struct {
+	Quotas []usage.Quota
+	Host   *HostObservation
+}
+
+type HostObservation struct {
+	Sample        hostwatch.Sample
+	State         hostwatch.State
+	Actions       []hostwatch.Action
+	ThermalNotice string
+}
+
+func (o Observation) Clone() Observation {
+	out := Observation{Quotas: cloneQuotas(o.Quotas)}
+	if o.Host != nil {
+		host := *o.Host
+		host.Sample = cloneHostSample(o.Host.Sample)
+		host.State.ActiveRules = cloneBoolMap(o.Host.State.ActiveRules)
+		host.Actions = append([]hostwatch.Action(nil), o.Host.Actions...)
+		out.Host = &host
+	}
+	return out
+}
+
+func cloneQuotas(in []usage.Quota) []usage.Quota {
+	out := append([]usage.Quota(nil), in...)
+	for i := range out {
+		out[i].Windows = append([]usage.Window(nil), in[i].Windows...)
+		out[i].Offer = append([]usage.ModelGroup(nil), in[i].Offer...)
+	}
+	return out
+}
+
+func cloneHostSample(in hostwatch.Sample) hostwatch.Sample {
+	out := in
+	out.CPUCoreTempC = make(map[string]float64, len(in.CPUCoreTempC))
+	for k, v := range in.CPUCoreTempC {
+		out.CPUCoreTempC[k] = v
+	}
+	out.NVMeTempC = make(map[string]float64, len(in.NVMeTempC))
+	for k, v := range in.NVMeTempC {
+		out.NVMeTempC[k] = v
+	}
+	out.DiskMounts = append([]hostwatch.DiskMountUsage(nil), in.DiskMounts...)
+	out.GPUs = append([]hostwatch.GPUSample(nil), in.GPUs...)
+	return out
+}
+
+func cloneBoolMap(in map[string]bool) map[string]bool {
+	out := make(map[string]bool, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+
 type Subscription interface {
 	Events() <-chan Event
 	Close()

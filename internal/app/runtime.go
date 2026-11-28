@@ -62,6 +62,7 @@ type Runtime struct {
 
 	executionHostActive        bool
 	ownerLock                  *os.File
+	pollingService             *PollingService
 	ownerMu                    sync.Mutex
 	closed                     bool
 	closeErr                   error
@@ -895,6 +896,10 @@ func (r *Runtime) Close() error {
 		defer r.ownerMu.Unlock()
 		if r.closed {
 			return r.closeErr
+		}
+		if r.pollingService != nil {
+			r.pollingService.Stop()
+			r.pollingService = nil
 		}
 		// Admission shares ownerMu with Close. Join owned checks while their
 		// store and egress scopes remain available for durable settlement.

@@ -13,6 +13,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/cloud"
 	"github.com/Zen1th53/marshal/internal/projectid"
+	"github.com/Zen1th53/marshal/internal/sandbox"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/Zen1th53/marshal/internal/tui"
@@ -36,6 +37,11 @@ func (c *command) runWorkspace(ctx context.Context, runtime *app.Runtime, args [
 		defer host.Shutdown(context.Background())
 	}
 	workspace := tui.NewWorkspace(runtime.Store(), runtime.ProjectID(), options.sessionID)
+	if executionHostPollingEnabled() {
+		// Runtime owns this service; a workspace can detach without stopping
+		// polling or the observation hub.
+		workspace.SetPollingService(runtime.StartPollingService(ctx))
+	}
 	workspace.SetTheme(options.theme, options.animation)
 	// The terminal line about a repository Marshal just started is covered by
 	// the TUI at once; its first Activity line says it again.
@@ -112,6 +118,15 @@ func (c *command) runWorkspace(ctx context.Context, runtime *app.Runtime, args [
 	workspace.InitTmux(tmuxRoot)
 
 	return workspace.Run(ctx, c.stdin, c.stdout)
+}
+
+const executionHostPollingFlag = "MARSHAL_EXECUTION_HOST_POLLING"
+
+// Polling extraction is an opt-in composition during rollout. The legacy
+// workspace pollers remain the default; the app service is available only in
+// builds that prefer host execution.
+func executionHostPollingEnabled() bool {
+	return sandbox.HostExecutionPreferred() && os.Getenv(executionHostPollingFlag) == "1"
 }
 
 type workspaceOptions struct {

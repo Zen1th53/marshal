@@ -1,0 +1,294 @@
+package app
+
+import (
+	"bufio"
+	"context"
+	"encoding/hex"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/adapter/providers"
+	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/hostwatch"
+	"github.com/Zen1th53/marshal/internal/settingscatalog"
+	"github.com/Zen1th53/marshal/internal/usage"
+)
+
+const (
+	ProviderQuotaPollEvery = 30 * time.Second
+	HostHealthPollEvery    = time.Second
+	hostHealthRingSize     = 120
+)
+
+type HostPoller interface {
+	Read(context.Context) (hostwatch.Sample, error)
+}
+
+// PollingOptions are injectable so polling and event publication can be
+// verified without provider CLIs, host hardware, or attached clients.
+type PollingOptions struct {
+	ReadQuotas func(time.Time) []usage.Quota
+	Host       HostPoller
+	QuotaEvery time.Duration
+	HostEvery  time.Duration
+	Hub        *control.Hub
+}
+
+// PollingService owns provider quota and host-health polling for a project.
+// It publishes copied observations through the same bounded event hub used by
+// control clients; polling never depends on a subscriber being present.
+type PollingService struct {
+	readQuotas func(time.Time) []usage.Quota
+	host       HostPoller
+	runtime    *Runtime
+	quotaEvery time.Duration
+	hostEvery  time.Duration
+	hub        *control.Hub
+
+	mu      sync.Mutex
+	cancel  context.CancelFunc
+	started bool
+	wg      sync.WaitGroup
+
+	hostMu        sync.Mutex
+	ring          *hostwatch.Ring
+	policy        hostwatch.Policy
+	state         hostwatch.State
+	thermalNotice string
+
+	projectionMu sync.Mutex
+	warned       map[string]LimitWarned
+	planNoted    map[string]bool
+}
+
+// StartPollingService starts the single polling service owned by this runtime.
+// It is deliberately independent of workspace/client subscriptions.
+func (r *Runtime) StartPollingService(ctx context.Context) *PollingService {
+	if r == nil {
+		return nil
+	}
+	r.ownerMu.Lock()
+	defer r.ownerMu.Unlock()
+	if r.closed {
+		return nil
+	}
+	if r.pollingService == nil {
+		r.pollingService = NewPollingService(r)
+		r.pollingService.Start(ctx)
+	}
+	return r.pollingService
+}
+
+func NewPollingService(runtime *Runtime) *PollingService {
+	root := ""
+	if runtime != nil {
+		root = runtime.ProjectRoot()
+	}
+	sampler := hostwatch.NewSampler()
+	sampler.GPUEvery = 5 * time.Second
+	sampler.NetInterface = hostDefaultRouteInterface("/proc/net/route")
+	service := NewPollingServiceWithOptions(PollingOptions{
+		ReadQuotas: func(now time.Time) []usage.Quota {
+			return providers.ReadQuotas(now, providers.QuotaInput{Root: root, MarshalRecords: true})
+		},
+		Host: sampler,
+	})
+	service.runtime = runtime
+	return service
+}
+
+func hostDefaultRouteInterface(path string) string {
+	file, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer file.Close()
+	scanner := bufio.NewScanner(file)
+	for scanner.Scan() {
+		fields := strings.Fields(scanner.Text())
+		if len(fields) >= 8 && fields[1] == "00000000" && fields[7] == "00000000" {
+			return fields[0]
+		}
+	}
+	return ""
+}
+
+func NewPollingServiceWithOptions(options PollingOptions) *PollingService {
+	if options.ReadQuotas == nil {
+		options.ReadQuotas = func(time.Time) []usage.Quota { return nil }
+	}
+	if options.QuotaEvery <= 0 {
+		options.QuotaEvery = ProviderQuotaPollEvery
+	}
+	if options.HostEvery <= 0 {
+		options.HostEvery = HostHealthPollEvery
+	}
+	if options.Hub == nil {
+		options.Hub = control.NewHub(randomHostEpoch(), 32)
+	}
+	policy := hostwatch.DefaultPolicy()
+	policy.PackageTempTriggerC, _ = strconv.ParseFloat(settingscatalog.UserPreference("thermal-trigger"), 64)
+	policy.PackageTempReleaseC, _ = strconv.ParseFloat(settingscatalog.UserPreference("thermal-release"), 64)
+	policy.PackageTempWindowSeconds, _ = strconv.Atoi(settingscatalog.UserPreference("thermal-window"))
+	policy.ThermalDisabled = settingscatalog.UserPreference("thermal-enabled") == "off"
+	defaults := hostwatch.DefaultPolicy()
+	if policy.PackageTempTriggerC <= 0 || policy.PackageTempReleaseC <= 0 || policy.PackageTempReleaseC >= policy.PackageTempTriggerC {
+		policy.PackageTempTriggerC, policy.PackageTempReleaseC = defaults.PackageTempTriggerC, defaults.PackageTempReleaseC
+	}
+	if policy.PackageTempWindowSeconds <= 0 || policy.PackageTempWindowSeconds > 60 {
+		policy.PackageTempWindowSeconds = defaults.PackageTempWindowSeconds
+	}
+	return &PollingService{
+		readQuotas: options.ReadQuotas,
+		host:       options.Host,
+		quotaEvery: options.QuotaEvery,
+		hostEvery:  options.HostEvery,
+		hub:        options.Hub,
+		ring:       hostwatch.NewRing(hostHealthRingSize),
+		policy:     policy,
+	}
+}
+
+func randomHostEpoch() string {
+	b := randomEpoch()
+	return hex.EncodeToString(b[:])
+}
+
+// Start is idempotent. The service lifetime belongs to the application host,
+// not to an individual subscription or TUI workspace.
+func (s *PollingService) Start(parent context.Context) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.started {
+		return
+	}
+	ctx, cancel := context.WithCancel(parent)
+	s.cancel, s.started = cancel, true
+	if s.runtime != nil {
+		s.thermalNotice = s.runtime.RepairThermalCap(ctx)
+		if s.thermalNotice != "" {
+			s.hub.PublishObservation(control.Observation{Host: &control.HostObservation{ThermalNotice: s.thermalNotice}})
+		}
+	}
+	s.wg.Add(1)
+	go s.runQuotaPoller(ctx)
+	if s.host != nil {
+		s.wg.Add(1)
+		go s.runHostPoller(ctx)
+	}
+}
+
+func (s *PollingService) Stop() {
+	s.mu.Lock()
+	cancel := s.cancel
+	s.cancel = nil
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	s.wg.Wait()
+}
+
+func (s *PollingService) runQuotaPoller(ctx context.Context) {
+	defer s.wg.Done()
+	ticker := time.NewTicker(s.quotaEvery)
+	defer ticker.Stop()
+	for {
+		if ctx.Err() != nil {
+			return
+		}
+		quotas := s.readQuotas(time.Now())
+		s.hub.PublishObservation(control.Observation{Quotas: quotas})
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func (s *PollingService) runHostPoller(ctx context.Context) {
+	defer s.wg.Done()
+	ticker := time.NewTicker(s.hostEvery)
+	defer ticker.Stop()
+	for {
+		if ctx.Err() != nil {
+			return
+		}
+		s.pollHost(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func (s *PollingService) pollHost(ctx context.Context) {
+	sample, err := s.host.Read(ctx)
+	if err != nil || ctx.Err() != nil {
+		return
+	}
+	if sample.At.IsZero() {
+		sample.At = time.Now()
+	}
+	s.hostMu.Lock()
+	s.ring.Push(sample)
+	all := s.ring.Samples()
+	cut := all[len(all)-1].At.Add(-time.Minute)
+	first := 0
+	for first < len(all)-1 && all[first].At.Before(cut) {
+		first++
+	}
+	next, actions := s.policy.Evaluate(all[first:], s.state)
+	s.state = next
+	observation := control.Observation{Host: &control.HostObservation{
+		Sample:        sample,
+		State:         next,
+		Actions:       append([]hostwatch.Action(nil), actions...),
+		ThermalNotice: s.thermalNotice,
+	}}
+	s.hostMu.Unlock()
+	s.hub.PublishObservation(observation)
+}
+
+func (s *PollingService) Cursor() control.Cursor { return s.hub.Cursor() }
+
+func (s *PollingService) Subscribe(ctx context.Context, cursor control.Cursor) (control.Subscription, error) {
+	return s.hub.Subscribe(ctx, cursor)
+}
+
+func (s *PollingService) Latest() (control.Observation, bool) {
+	return s.hub.LatestObservation()
+}
+
+func (s *PollingService) LowQuotaNotes(qs []usage.Quota, waiting map[string]int, now time.Time) []string {
+	s.projectionMu.Lock()
+	defer s.projectionMu.Unlock()
+	if s.warned == nil {
+		s.warned = make(map[string]LimitWarned)
+	}
+	return LowQuotaNotes(qs, waiting, s.warned, now)
+}
+
+func (s *PollingService) PlanNoted(key string) bool {
+	s.projectionMu.Lock()
+	defer s.projectionMu.Unlock()
+	return s.planNoted[key]
+}
+
+func (s *PollingService) MarkPlanNoted(key string) bool {
+	s.projectionMu.Lock()
+	defer s.projectionMu.Unlock()
+	if s.planNoted == nil {
+		s.planNoted = make(map[string]bool)
+	}
+	if s.planNoted[key] {
+		return false
+	}
+	s.planNoted[key] = true
+	return true
+}

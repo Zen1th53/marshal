@@ -84,9 +84,11 @@ type hostWatcher struct {
 		since    time.Time
 		baseline bool
 	}
-	key  string
-	wg   sync.WaitGroup
-	done chan struct{}
+	key                 string
+	wg                  sync.WaitGroup
+	done                chan struct{}
+	observedAt          time.Time
+	thermalRepairNotice string
 }
 
 func newHostWatcher(s hostSampler) *hostWatcher {
@@ -149,6 +151,39 @@ func (h *hostWatcher) step(ctx context.Context) {
 	h.mu.Unlock()
 	for _, a := range actions {
 		h.act(a, window)
+	}
+	key := h.snapshot().vitalsKey()
+	h.mu.Lock()
+	changed := key != h.key
+	h.key = key
+	h.mu.Unlock()
+	if h.changed != nil {
+		h.changed(changed)
+	}
+}
+
+// observe applies an app-owned host sample and its already-evaluated policy
+// edges to the TUI projection. It does not sample hardware or evaluate policy.
+func (h *hostWatcher) observe(ctx context.Context, observation hostwatch.Sample, state hostwatch.State, actions []hostwatch.Action) {
+	h.mu.Lock()
+	if !h.observedAt.IsZero() && !observation.At.After(h.observedAt) {
+		h.mu.Unlock()
+		return
+	}
+	h.observedAt = observation.At
+	h.mu.Unlock()
+	h.ring.Push(observation)
+	h.refreshSlow(ctx, observation.At)
+	h.noteNet(observation)
+	h.mu.Lock()
+	h.state = hostwatch.State{ActiveRules: make(map[string]bool, len(state.ActiveRules))}
+	for key, active := range state.ActiveRules {
+		h.state.ActiveRules[key] = active
+	}
+	h.mu.Unlock()
+	window := h.window()
+	for _, action := range actions {
+		h.act(action, window)
 	}
 	key := h.snapshot().vitalsKey()
 	h.mu.Lock()
@@ -229,6 +264,13 @@ func (h *hostWatcher) noteThermalRepair(msg string) {
 	if msg == "" {
 		return
 	}
+	h.mu.Lock()
+	if h.thermalRepairNotice == msg {
+		h.mu.Unlock()
+		return
+	}
+	h.thermalRepairNotice = msg
+	h.mu.Unlock()
 	h.addLog("thermal", msg)
 	if strings.HasPrefix(msg, "global-cap ") {
 		h.setNotice(thermalRepairRule, "host: "+msg)
@@ -516,6 +558,20 @@ func shortDur(d time.Duration) string {
 
 // startHostWatch starts the screen's host watcher on the live host.
 func (w *Workspace) startHostWatch(ctx context.Context) {
+	if w.polling != nil {
+		h := newHostWatcher(nil)
+		h.facts = func() hostFacts { return readHostFacts(liveHostRoots, time.Now()) }
+		h.cacheSize = goBuildCacheSize
+		w.configureHostWatcher(h)
+		w.hostWatch.Store(h)
+		if latest, ok := w.polling.Latest(); ok && latest.Host != nil {
+			h.noteThermalRepair(latest.Host.ThermalNotice)
+			if !latest.Host.Sample.At.IsZero() {
+				h.observe(ctx, latest.Host.Sample, latest.Host.State, latest.Host.Actions)
+			}
+		}
+		return
+	}
 	s := hostwatch.NewSampler()
 	s.GPUEvery = hostGPUEvery
 	s.NetInterface = defaultRouteIface(liveHostRoots.Proc + "/net/route")
@@ -528,6 +584,15 @@ func (w *Workspace) startHostWatch(ctx context.Context) {
 // startHostWatchWith runs h as workspace background work, so Close stops
 // it with the rest. The lane guard acts through this workspace's inbox.
 func (w *Workspace) startHostWatchWith(ctx context.Context, h *hostWatcher) bool {
+	w.configureHostWatcher(h)
+	w.hostWatch.Store(h)
+	return w.startBackground(ctx, func(ctx context.Context) {
+		h.noteThermalRepair(w.repairThermalCap(ctx))
+		h.run(ctx)
+	})
+}
+
+func (w *Workspace) configureHostWatcher(h *hostWatcher) {
 	if h.guard == nil {
 		h.guard = &hostLaneGuard{sink: workspaceLaneCapSink{w}}
 	}
@@ -538,11 +603,6 @@ func (w *Workspace) startHostWatchWith(ctx context.Context, h *hostWatcher) bool
 			w.requestRepaint()
 		}
 	}
-	w.hostWatch.Store(h)
-	return w.startBackground(ctx, func(ctx context.Context) {
-		h.noteThermalRepair(w.repairThermalCap(ctx))
-		h.run(ctx)
-	})
 }
 
 func userHostPolicy() hostwatch.Policy {

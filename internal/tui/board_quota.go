@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
@@ -65,7 +66,7 @@ func (w *Workspace) collapseReroute(msg string) (collapsed, prev string, ok bool
 // or stops here with s. It is the inbox's first entry while the run waits.
 
 // quotaResumeCheck is how often an armed quota card polls for a freed limit.
-const quotaResumeCheck = 60 * time.Second
+const quotaResumeCheck = app.QuotaResumeCheckEvery
 
 // quotaCard arms auto-resume for the all-providers-at-limit pause. While
 // armed a background loop resumes the run the moment a provider frees up or
@@ -112,7 +113,7 @@ func (w *Workspace) armQuotaResume(parent context.Context, until time.Time) {
 		now = time.Now
 	}
 	if wait == nil {
-		wait = defaultQuotaWait
+		wait = app.DefaultQuotaResumeWait
 	}
 	if resume == nil {
 		resume = func(c context.Context) { _, _ = w.marshalResume(c) }
@@ -124,15 +125,7 @@ func (w *Workspace) armQuotaResume(parent context.Context, until time.Time) {
 	w.requestRepaint()
 	go func() {
 		defer w.disarmQuotaResume()
-		for {
-			if free() || (!until.IsZero() && !now().Before(until)) {
-				resume(ctx)
-				return
-			}
-			if !wait(ctx, until) {
-				return
-			}
-		}
+		app.AwaitQuotaResume(ctx, until, now, wait, free, resume)
 	}()
 }
 
@@ -150,25 +143,6 @@ func (w *Workspace) disarmQuotaResume() {
 	qc.mu.Unlock()
 	if changed {
 		w.requestRepaint()
-	}
-}
-
-// defaultQuotaWait blocks until the next poll (at most quotaResumeCheck, and
-// never past the reset time) or ctx is done; it reports false on ctx done.
-func defaultQuotaWait(ctx context.Context, until time.Time) bool {
-	d := quotaResumeCheck
-	if !until.IsZero() {
-		if u := time.Until(until); u > 0 && u < d {
-			d = u
-		}
-	}
-	t := time.NewTimer(d)
-	defer t.Stop()
-	select {
-	case <-ctx.Done():
-		return false
-	case <-t.C:
-		return true
 	}
 }
 
