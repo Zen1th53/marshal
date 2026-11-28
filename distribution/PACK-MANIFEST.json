@@ -2381,13 +2381,13 @@
     },
     {
       "path": "internal/app/host_proposal_journal.go",
-      "sha256": "880d08f3b2bddf7dc4c46c5ebd8043fcbfa592fcfe5397d069d71379b76bd122",
-      "bytes": 2729
+      "sha256": "32388ea6daf8d60998f8f6e6e7829d44bbe3f65842ebb1a25dfc0cf2903eb9e1",
+      "bytes": 3343
     },
     {
       "path": "internal/app/host_proposal_journal_test.go",
-      "sha256": "adcfceb0adefab976899e207c3828fd3ff2d6bbacc16adc20d4adfc475a2c8e1",
-      "bytes": 2060
+      "sha256": "389771b0bcb88ed483a95509b81581e1e581eaff9f7b534ee1a5c2689d1a059b",
+      "bytes": 2885
     },
     {
       "path": "internal/app/host_proposal_suppression.go",
@@ -15036,8 +15036,8 @@
     },
     {
       "path": "internal/tui/marshal_proposal.go",
-      "sha256": "7cfc8d904cc73b7c7466d405159bef27f7d9025c14f2c4c6c35c785883176581",
-      "bytes": 77053
+      "sha256": "361813df8eb099370476783c15538c718ad89f331051d1f667cbb352a79ff0b8",
+      "bytes": 77445
     },
     {
       "path": "internal/tui/marshal_proposal_default_test.go",

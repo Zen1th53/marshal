@@ -62,3 +62,25 @@ func TestHostProposalReceiptJournalSharesWriterAndBoundsHistory(t *testing.T) {
 		t.Fatal("oldest receipt retained after refresh")
 	}
 }
+
+func TestHostProposalCardJournalPreservesStoredMarkers(t *testing.T) {
+	r := architectureServerRuntime(t)
+	ctx := t.Context()
+	const id = "card:latest:ask"
+	const value = "previous-client\t123456789"
+	if err := r.store.RecordMarshalProposalMarker(ctx, r.ProjectID(), id, value, "recorded"); err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := r.ProposalCardMarker(ctx, id)
+	if err != nil || !ok || got != value {
+		t.Fatalf("legacy marker changed: %q, %v, %v", got, ok, err)
+	}
+	const answered = "card:ask-answered:digest"
+	if err := r.RecordProposalCardMarker(ctx, answered, "", "answered"); err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err = r.store.MarshalProposalMarker(ctx, r.ProjectID(), answered)
+	if err != nil || !ok || got != "" {
+		t.Fatalf("host marker unavailable to replacement client: %q, %v, %v", got, ok, err)
+	}
+}
