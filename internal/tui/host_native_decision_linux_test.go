@@ -120,6 +120,81 @@ func TestHostSettingProposalBoardUsesHostDelivery(t *testing.T) {
 	}
 }
 
+func TestHostSettingDecisionFromReplacementBoard(t *testing.T) {
+	w, root, dir, tr := nativeChatLaunchFixture(t)
+	host, err := app.NewExecutionHost(w.runtime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Shutdown(context.Background())
+	w.AttachExecutionHost(host)
+	_, _, dir, err = w.prepareProposalMCP("claude", root, nil, nil, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr.session.SessionID = "native-settings-session"
+	w.attachNativeChat(tr, root, dir, nil, nil, nil, "", false, "claude")
+	w.activateNativeProposalMCP(dir)
+	lease := w.proposalMCP.active
+	w.Close()
+	if _, err := w.handleProposalMCP(t.Context(), lease, "submit", json.RawMessage(`{"submission_id":"replacement-setting","proposal":{"action":"setting","key":"control","value":"strict"}}`)); err != nil {
+		t.Fatal(err)
+	}
+	replacement := NewWorkspace(w.store, w.projectID, w.sessionID)
+	replacement.workDir = root
+	replacement.AttachRuntime(w.runtime, w.projectIdentity)
+	replacement.AttachExecutionHost(host)
+	defer replacement.Close()
+	pending := host.PendingPermissions()
+	if len(pending) != 1 {
+		t.Fatalf("pending permissions: %+v", pending)
+	}
+	replacement.permissions.mu.Lock()
+	replacement.permissions.inbox = append(replacement.permissions.inbox, pending[0])
+	replacement.permissions.mu.Unlock()
+	replacement.inboxView.Update(replacement.boardInbox())
+	if !replacement.inboxView.Begin('a') {
+		t.Fatal("Board did not begin decision")
+	}
+	item, ok := replacement.inboxView.Current()
+	if !ok {
+		t.Fatal("Board lost request")
+	}
+	replacement.inboxView.Input(item.Canonical)
+	decision, ok := replacement.inboxView.Confirm()
+	if !ok {
+		t.Fatal("Board did not confirm decision")
+	}
+	if err := replacement.decideInbox(t.Context(), decision); err != nil {
+		t.Fatal(err)
+	}
+	tr.mu.Lock()
+	sent := append([]string(nil), tr.sent...)
+	tr.mu.Unlock()
+	if len(sent) != 1 || !strings.Contains(sent[0], "applied: /marshal settings control strict") || len(host.PendingPermissions()) != 0 {
+		t.Fatalf("replacement Board did not deliver through host: %+v", sent)
+	}
+	if _, err := w.handleProposalMCP(t.Context(), lease, "submit", json.RawMessage(`{"submission_id":"revoked-setting","proposal":{"action":"setting","key":"control","value":"free"}}`)); err != nil {
+		t.Fatal(err)
+	}
+	pending = host.PendingPermissions()
+	if len(pending) != 1 {
+		t.Fatalf("pending before revocation: %+v", pending)
+	}
+	w.revokeProposalLease(lease)
+	if err := replacement.decidePermission(t.Context(), pending[0], true, "operator inbox"); err == nil {
+		t.Fatal("revoked receiver accepted decision")
+	}
+	if len(host.PendingPermissions()) != 1 {
+		t.Fatal("revoked host decision fell through to local application")
+	}
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	if len(tr.sent) != 1 {
+		t.Fatalf("revoked receiver got another decision: %+v", tr.sent)
+	}
+}
+
 func TestHostHarnessProposalBoardUsesHostDelivery(t *testing.T) {
 	for _, allow := range []bool{false, true} {
 		t.Run(fmt.Sprint(allow), func(t *testing.T) {

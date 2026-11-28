@@ -15,11 +15,7 @@ func (w *Workspace) decideHostReadProposal(ctx context.Context, req permission.R
 	if w.executionHost == nil || !app.HostsProposalPermission(req) || req.SourceLaunch == "" || req.SourceOccurrence != req.ProposalID {
 		return false, nil
 	}
-	w.proposalMCP.mu.Lock()
-	l := w.proposalMCP.active
-	native := l != nil && l.id == req.SourceLaunch && l.native
-	w.proposalMCP.mu.Unlock()
-	if !native {
+	if !w.executionHost.Brokers().OwnsBrokerLaunch(req.SourceLaunch) {
 		return false, nil
 	}
 	control := w.controlSource()

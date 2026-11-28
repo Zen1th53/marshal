@@ -39,7 +39,21 @@ func (b *HostBrokers) BindBrokerTransport(launch, owner, provider string, transp
 		return errors.New("broker transport already bound")
 	}
 	b.transports[launch] = brokerTransport{transport, owner, provider}
+	if b.hostedLaunches == nil {
+		b.hostedLaunches = make(map[string]struct{})
+	}
+	b.hostedLaunches[launch] = struct{}{}
 	return nil
+}
+
+// OwnsBrokerLaunch reports whether this host bound the launch receiver, even
+// after revocation. It selects the decision service; that service still checks
+// the exact request, local authority and live receiver before applying effects.
+func (b *HostBrokers) OwnsBrokerLaunch(launch string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	_, ok := b.hostedLaunches[launch]
+	return ok
 }
 
 // BrokerTransportSession checks the retained transport identity after a client detaches.
