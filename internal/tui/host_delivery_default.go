@@ -1,0 +1,13 @@
+//go:build governed
+
+package tui
+
+import (
+	"context"
+
+	"github.com/Zen1th53/marshal/internal/chattransport"
+)
+
+func (w *Workspace) sendNativeTurn(ctx context.Context, tr chattransport.Transport, turn chattransport.Turn) error {
+	return tr.Send(ctx, turn)
+}

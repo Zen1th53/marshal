@@ -18,6 +18,7 @@ import (
 	"unicode"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/proposalmcp"
@@ -749,6 +750,14 @@ func (w *Workspace) activateNativeProposalMCP(dir *briefingDir) {
 		if err := w.executionHost.Brokers().BindBrokerTransport(l.id, l.owner, l.provider, tr); err != nil {
 			return
 		}
+		brokers := w.executionHost.Brokers()
+		launch, owner, provider := l.id, l.owner, l.provider
+		session := tr.SessionID()
+		w.chat.mu.Lock()
+		w.chat.hostSend = func(ctx context.Context, turn chattransport.Turn) error {
+			return brokers.DeliverBrokerTurn(ctx, launch, owner, provider, session, turn)
+		}
+		w.chat.mu.Unlock()
 	}
 
 	superseded, rebound = w.takeRebindSourceLocked(l)

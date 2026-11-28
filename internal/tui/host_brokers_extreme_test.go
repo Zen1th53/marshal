@@ -286,3 +286,53 @@ func TestHostProposalSuppressionSurvivesTUIDetach(t *testing.T) {
 		t.Fatal("detached journal lost refusal audit")
 	}
 }
+
+func TestHostAskAnswerAfterTUIDetach(t *testing.T) {
+	w, root, dir, tr := nativeChatLaunchFixture(t)
+	host, err := app.NewExecutionHost(w.runtime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Shutdown(context.Background())
+	w.AttachExecutionHost(host)
+	_, _, dir, err = w.prepareProposalMCP("claude", root, nil, nil, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr.session.SessionID = "retained-session"
+	w.attachNativeChat(tr, root, dir, nil, nil, nil, "", false, "claude")
+	w.activateNativeProposalMCP(dir)
+	lease := w.proposalMCP.active
+	w.Close()
+	out, err := w.handleProposalMCP(t.Context(), lease, "submit", json.RawMessage(`{"submission_id":"detached-question","proposal":{"action":"ask","question":"Which option?","choices":"[{\"key\":\"enter\",\"label\":\"Reviewed option\"},{\"key\":\"b\",\"label\":\"Other option\"}]"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var receipt proposalMCPReceipt
+	if err := json.Unmarshal(out, &receipt); err != nil {
+		t.Fatal(err)
+	}
+	card := w.currentAsk()
+	if receipt.OccurrenceID == "" || card == nil {
+		t.Fatalf("detached question lost: %s", out)
+	}
+	// Use the same bound owner action as the browser Board, with no terminal
+	// subscriptions or workers alive to deliver the answer.
+	binding := askAnswerBinding{Project: card.Project, ID: card.ID, Launch: card.Launch, Revision: card.Revision, Actor: "owner:web", Key: "enter"}
+	result := w.answerAskBound(t.Context(), binding)
+	if result.Err != nil || result.Status != "answered" {
+		t.Fatalf("answer: %+v", result)
+	}
+	turns := tr.sentTurns()
+	if len(turns) != 1 || turns[0] != "Reviewed option" {
+		t.Fatalf("receiver got: %v", turns)
+	}
+	replay := w.answerAskBound(t.Context(), binding)
+	if replay.Err != nil || replay.Status != "replayed" || len(tr.sentTurns()) != 1 {
+		t.Fatalf("answer replay: %+v", replay)
+	}
+	binding.Key = "b"
+	if changed := w.answerAskBound(t.Context(), binding); changed.Err == nil {
+		t.Fatal("answered card accepted a different choice")
+	}
+}
