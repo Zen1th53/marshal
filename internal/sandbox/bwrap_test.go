@@ -181,6 +181,9 @@ func TestWrapRejectsForbiddenCredentialBinds(t *testing.T) {
 		"/home/user/.docker/config.json",
 		"/home/user/.vault-token",
 		"/home/user/.git-credentials",
+		"/home/user/.marshal-operator",
+		"/home/user/.marshal-operator/credential",
+		"/home/user/.marshal-operator/operator.sock",
 	} {
 		_, err := backend.Wrap(model.SandboxRequest{
 			Worktree: worktree,

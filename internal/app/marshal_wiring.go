@@ -21,6 +21,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/sandbox"
 	"github.com/Zen1th53/marshal/internal/sessionmcp"
 	"github.com/Zen1th53/marshal/internal/verification"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 // MarshalWiring is what a surface supplies to run a real Marshal plan.
@@ -225,7 +226,7 @@ func installedCLIVersion(ctx context.Context, worker string) string {
 	}
 	versionCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(versionCtx, worker, "--version").Output()
+	out, err := workerlaunch.Output(exec.CommandContext(versionCtx, worker, "--version"))
 	if err != nil {
 		return ""
 	}

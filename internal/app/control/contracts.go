@@ -61,6 +61,11 @@ type RunResume struct{}
 func (RunResume) operation()   {}
 func (RunResume) Name() string { return "run/resume" }
 
+type RunStop struct{}
+
+func (RunStop) operation()   {}
+func (RunStop) Name() string { return "run/stop" }
+
 type MarshalExecute struct{}
 
 func (MarshalExecute) operation()   {}

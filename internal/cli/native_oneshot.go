@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/project"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 // oneShotCaptureTimeout bounds the post-command history scan. The capture
@@ -191,7 +192,10 @@ func (c *command) runNativeOneShot(ctx context.Context, provider string, args []
 	cmd.Dir = root
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = c.stdin, c.stdout, c.stderr
 	cmd.Env = os.Environ()
-	runErr := cmd.Run()
+	runErr := workerlaunch.Prepare(cmd)
+	if runErr == nil {
+		runErr = cmd.Run()
+	}
 	code := 0
 	if runErr != nil {
 		var exitErr *exec.ExitError

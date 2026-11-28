@@ -19,6 +19,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/Zen1th53/marshal/internal/workerenv"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 // StartWithNativeCodex opens the native session after terminal ownership has
@@ -91,6 +92,9 @@ func (w *Workspace) runOneShotHelp(ctx context.Context, provider, binary string,
 		if home := os.Getenv("CLAUDE_CONFIG_DIR"); home != "" {
 			cmd.Env = append(cmd.Env, "CLAUDE_CONFIG_DIR="+home)
 		}
+	}
+	if err := workerlaunch.Prepare(cmd); err != nil {
+		return "", err
 	}
 	out, err := cmd.CombinedOutput()
 	outStr := strings.TrimSpace(string(out))
@@ -630,6 +634,9 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 	cmd.Dir = root
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	cmd.Env = append(workerenv.Host(os.Environ()), briefingEnv...)
+	if err := workerlaunch.Prepare(cmd); err != nil {
+		return "", err
+	}
 	if err := cmd.Start(); err != nil {
 		return "", fmt.Errorf("start native %s: %w", label, err)
 	}

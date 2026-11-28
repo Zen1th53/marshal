@@ -1,0 +1,159 @@
+// Package workerlaunch applies the operator credential boundary before provider
+// processes start, including providers launched through a persistent tmux server.
+package workerlaunch
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+)
+
+// CredentialPath is deliberately independent of project and provider settings:
+// workers in another project must not inherit access to the operator credential.
+func CredentialPath() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".marshal-operator", "credential"), nil
+}
+
+// Prepare scrubs authority from the environment and installs a filesystem deny
+// boundary even before an operator credential is created. exec.Cmd closes inherited file
+// descriptors; explicit protocol descriptors are checked separately below.
+// Call this after assembling argv and env, before attaching protocol pipes.
+func Prepare(cmd *exec.Cmd) error {
+	path, err := CredentialPath()
+	if err != nil {
+		return err
+	}
+	return prepare(cmd, path)
+}
+
+func prepare(cmd *exec.Cmd, path string) error {
+	env := cmd.Env
+	if env == nil {
+		env = os.Environ()
+	}
+	cmd.Env = scrub(env, path)
+	directory := filepath.Dir(path)
+	if err := os.Mkdir(directory, 0700); err != nil && !os.IsExist(err) {
+		return fmt.Errorf("operator credential directory: %w", err)
+	}
+	dirInfo, err := os.Lstat(directory)
+	if err != nil {
+		return err
+	}
+	if err := validateDirectory(dirInfo); err != nil {
+		return err
+	}
+	directory, err = filepath.EvalSymlinks(directory)
+	if err != nil {
+		return err
+	}
+	canonical := filepath.Join(directory, filepath.Base(path))
+	cmd.Env = scrub(cmd.Env, canonical)
+	info, err := os.Lstat(path)
+	if err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("operator credential boundary: %w", err)
+	}
+	if err == nil {
+		if err := validateCredential(info); err != nil {
+			return err
+		}
+	}
+	files := append([]*os.File(nil), cmd.ExtraFiles...)
+	for _, stream := range []any{cmd.Stdin, cmd.Stdout, cmd.Stderr} {
+		if file, ok := stream.(*os.File); ok {
+			files = append(files, file)
+		}
+	}
+	for _, f := range files {
+		if f == nil {
+			continue
+		}
+		fdInfo, err := f.Stat()
+		if err != nil {
+			return err
+		}
+		// A directory descriptor can retain access to the original filesystem
+		// across a mount boundary, including a credential created after launch.
+		// Provider protocols use pipes or sockets, never directory descriptors.
+		if fdInfo.IsDir() {
+			return fmt.Errorf("operator credential boundary: directory descriptor refused")
+		}
+		if info != nil && os.SameFile(info, fdInfo) {
+			return fmt.Errorf("operator credential boundary: credential descriptor refused")
+		}
+	}
+
+	args := append([]string{cmd.Path}, cmd.Args[1:]...)
+	// This assertion runs inside the boundary and must succeed before any worker
+	// code executes. Failure never falls back to an unrestricted launch.
+	args = append([]string{"/bin/sh", "-c", `if [ -r "$1" ]; then echo 'operator credential confinement failed' >&2; exit 125; fi; shift; exec "$@"`, "credential-boundary", canonical}, args...)
+	switch runtime.GOOS {
+	case "darwin":
+		var ancestors strings.Builder
+		for ancestor := filepath.Dir(directory); ; ancestor = filepath.Dir(ancestor) {
+			ancestors.WriteString(" (literal " + strconv.Quote(ancestor) + ")")
+			if ancestor == filepath.Dir(ancestor) {
+				break
+			}
+		}
+		profile := `(version 1)(allow default)(deny file-read* file-write* (subpath ` + strconv.Quote(directory) + `))(deny file-write-unlink` + ancestors.String() + `)(deny network-outbound network-inbound (subpath ` + strconv.Quote(directory) + `))(deny process-info* (target others))`
+		cmd.Path = "/usr/bin/sandbox-exec"
+		cmd.Args = append([]string{cmd.Path, "-p", profile}, args...)
+	case "linux":
+		binary, err := exec.LookPath("bwrap")
+		if err != nil {
+			return fmt.Errorf("operator credential confinement requires bubblewrap: %w", err)
+		}
+		cmd.Path = binary
+		// Keep host process roots and descriptors out of the worker's proc
+		// filesystem as well as hiding the credential's ordinary pathname.
+		cmd.Args = append([]string{binary, "--die-with-parent", "--unshare-user", "--unshare-pid", "--bind", "/", "/", "--dev-bind", "/dev", "/dev", "--proc", "/proc", "--tmpfs", directory, "--"}, args...)
+	default:
+		return fmt.Errorf("operator credential confinement is unavailable on %s", runtime.GOOS)
+	}
+	return nil
+}
+
+func scrub(env []string, path string) []string {
+	result := make([]string, 0, len(env))
+	for _, entry := range env {
+		key, value, ok := strings.Cut(entry, "=")
+		if !ok || strings.HasPrefix(strings.ToUpper(key), "MARSHAL_OPERATOR_") || strings.Contains(value, path) || strings.Contains(value, filepath.Dir(path)) {
+			continue
+		}
+		result = append(result, entry)
+	}
+	return result
+}
+
+// Command constructs the same boundary for a command submitted to tmux. The
+// environment helper scrubs the server's live environment, including stale keys
+// that did not exist in the attaching client's environment.
+func Command(command []string) ([]string, error) {
+	path, err := CredentialPath()
+	if err != nil {
+		return nil, err
+	}
+	if len(command) == 0 {
+		command = []string{"/bin/sh"}
+	} else if len(command) == 1 {
+		command = []string{"/bin/sh", "-c", command[0]}
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.Command(executable, append([]string{environmentArg, path}, command...)...)
+	if err := Prepare(cmd); err != nil {
+		return nil, err
+	}
+	return cmd.Args, nil
+}

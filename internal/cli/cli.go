@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/api"
@@ -30,6 +29,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/tui"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 var (
@@ -57,6 +57,7 @@ Commands:
   telemetry status | disable | enable | register
   init
   doctor [--probe-providers] [--deep]
+  board
   egm status [--provider X] | install --provider X | record --stage X --provider X --egm-version X --file PATH
   status
   agent register --name NAME --role ROLE [--provider PROVIDER] [--model MODEL]
@@ -90,7 +91,7 @@ Commands:
   agy [NATIVE-AGY-ARGUMENTS...]
   auth token <create|list|revoke>
   state backup | verify-backup | restore
-  daemon
+  serve (daemon is an alias)
   version
 `
 
@@ -177,8 +178,10 @@ func Execute(ctx context.Context, root string, args []string, stdin io.Reader, s
 		err = c.init(ctx)
 	case "doctor":
 		return c.doctor(ctx, args[1:])
-	case "daemon":
+	case "serve", "daemon":
 		err = c.daemon(ctx)
+	case "board":
+		err = c.board(ctx)
 	case "status":
 		err = c.status(ctx)
 	case "agent":
@@ -305,35 +308,58 @@ func (c command) daemon(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if data, readErr := os.ReadFile(layout.PID); readErr == nil {
-		var oldPID int
-		if _, scanErr := fmt.Sscanf(strings.TrimSpace(string(data)), "%d", &oldPID); scanErr == nil && oldPID > 0 {
-			if killErr := syscall.Kill(oldPID, 0); killErr == syscall.ESRCH {
-				_ = os.Remove(layout.PID)
-				_ = os.Remove(layout.Socket)
-			}
-		}
-	}
-	pid, err := os.OpenFile(layout.PID, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return fmt.Errorf("%w: create daemon PID file: %v", model.ErrConflict, err)
-	}
-	if _, err := fmt.Fprintln(pid, os.Getpid()); err != nil {
-		pid.Close()
-		os.Remove(layout.PID)
-		return err
-	}
-	if err := pid.Close(); err != nil {
-		os.Remove(layout.PID)
-		return err
-	}
-	defer os.Remove(layout.PID)
-	runtime, err := app.Open(ctx, c.root)
+	runtime, err := app.OpenWithOptions(ctx, c.root, app.Options{RequireLifecycleOwner: true})
 	if err != nil {
 		return err
 	}
 	defer runtime.Close()
-	return api.NewServer(runtime).Serve(ctx, layout.Socket)
+	host, err := app.NewExecutionHost(runtime)
+	if err != nil {
+		return err
+	}
+	defer host.Shutdown(context.Background())
+	credential, err := workerlaunch.EnsureOperator(ctx)
+	if err != nil {
+		return err
+	}
+	operatorSocket, err := workerlaunch.OperatorSocket(layout.RuntimeDir)
+	if err != nil {
+		return err
+	}
+	serveCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	runtime.StartPollingService(serveCtx)
+	board, err := tui.StartHostBoard(serveCtx, runtime, host)
+	if err != nil {
+		return err
+	}
+	defer board.Close()
+	// PID metadata is diagnostic only. Ownership is established before any
+	// endpoint can be cleaned up or published.
+	if err := os.WriteFile(layout.PID, []byte(fmt.Sprintf("%d\n", os.Getpid())), 0600); err != nil {
+		return err
+	}
+	defer os.Remove(layout.PID)
+	results := make(chan error, 3)
+	go func() { results <- api.NewServer(runtime).Serve(serveCtx, layout.Socket) }()
+	go func() {
+		results <- api.NewConfinedOperatorServer(runtime, host, credential).WithBoardLinks(board.Link).Serve(serveCtx, operatorSocket)
+	}()
+	go func() {
+		select {
+		case <-board.Done():
+			if serveCtx.Err() == nil {
+				results <- errors.New("Board server stopped")
+				return
+			}
+		case <-serveCtx.Done():
+		}
+		results <- nil
+	}()
+	err = <-results
+	cancel()
+	other := <-results
+	return errors.Join(err, other, <-results)
 }
 
 func (c command) client() (*api.Client, error) {
@@ -424,6 +450,8 @@ func (c command) task(ctx context.Context, args []string) error {
 		return fmt.Errorf("%w: task subcommand required", model.ErrInvalid)
 	}
 	switch args[0] {
+	case "retry":
+		return c.operatorMutation(ctx, "task/retry", args[1:])
 	case "import":
 		return c.taskImport(ctx, args[1:])
 	case "show":
@@ -522,6 +550,9 @@ func (c command) taskClaim(ctx context.Context, args []string) error {
 }
 
 func (c command) run(ctx context.Context, args []string) error {
+	if len(args) > 0 && (args[0] == "pause" || args[0] == "resume" || args[0] == "stop") {
+		return c.operatorMutation(ctx, "run/"+args[0], args[1:])
+	}
 	if len(args) == 0 {
 		return fmt.Errorf("%w: run requires a task ID", model.ErrInvalid)
 	}

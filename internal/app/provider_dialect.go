@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/project"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 type ProviderSupport string
@@ -328,7 +329,7 @@ func ObserveProviderDialect(ctx context.Context, provider string) ProviderDialec
 	cmd.WaitDelay = 100 * time.Millisecond
 	output := &providerProbeOutput{}
 	cmd.Stdout, cmd.Stderr = output, output
-	if err := cmd.Run(); err != nil || output.truncated {
+	if err := workerlaunch.Run(cmd); err != nil || output.truncated {
 		d.Binary = path
 		return d // a CLI that does not answer --version would not answer --help
 	}

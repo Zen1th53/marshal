@@ -16,6 +16,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/opencodecli"
 	"github.com/Zen1th53/marshal/internal/processgroup"
 	"github.com/Zen1th53/marshal/internal/workerenv"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 	"github.com/Zen1th53/marshal/internal/workerterminal"
 )
 
@@ -205,6 +206,10 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 	cmd := exec.CommandContext(runCtx, n.Binary, argv...)
 	cmd.Dir = req.Worktree
 	cmd.Env = env
+	if err := workerlaunch.Prepare(cmd); err != nil {
+		cancel()
+		return nil, nil, err
+	}
 	// A nil Stdin reads from the null device: never a terminal.
 	cmd.Stdin = nil
 	stdout := newStreamBuffer(maxStream)

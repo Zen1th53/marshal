@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 // StartWithNativeOpenCode opens OpenCode after MARSHAL owns the terminal.
@@ -45,6 +47,9 @@ func newOpenCodeHistoryWatch(binary, root string) *nativeHistoryWatch {
 		cmd := exec.CommandContext(ctx, binary, args...)
 		cmd.WaitDelay = 100 * time.Millisecond
 		cmd.Dir = root
+		if err := workerlaunch.Prepare(cmd); err != nil {
+			return nil, err
+		}
 		out, err := cmd.Output()
 		if err != nil {
 			var exitErr *exec.ExitError
