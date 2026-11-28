@@ -6071,13 +6071,13 @@
     },
     {
       "path": "internal/cli/tui_cli.go",
-      "sha256": "ed7e3c7edcf00ecefbcb3014d71f46bb4097ec28f420e31b68c6aaa5830ce905",
-      "bytes": 9333
+      "sha256": "230392e94a68d17935077105a53bf244475d9a5b910fc62eb08508ff1780ae1a",
+      "bytes": 8878
     },
     {
       "path": "internal/cli/tui_cli_test.go",
-      "sha256": "28e58d95ec64956ff818487f498e6b656c7cc4ae091dff186e465b55a0f5cd80",
-      "bytes": 6694
+      "sha256": "fbb6bc1a76840619ec17cc1fabff4f6dd25aac43db052164d10ee5fe73526027",
+      "bytes": 6531
     },
     {
       "path": "internal/cli/tui_relaunch_test.go",
