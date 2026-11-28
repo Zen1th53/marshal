@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="dark light">
 <meta name="referrer" content="no-referrer">
 <title>Marshal Board</title>
 <link rel="stylesheet" href="/app.css">
@@ -204,8 +204,8 @@
           <button id="aw-severity-info" type="button" aria-pressed="false">Info</button>
         </div>
         <div class="filters">
-          <label>Kind <select id="aw-kind"><option value="">All</option><option value="problems">Problems</option><option value="functions">Functions</option></select></label>
-          <label>Status <select id="aw-status"><option value="">All</option><option>open</option><option>planned</option><option>fixing</option><option>fixed</option><option>verified</option><option>works</option><option>partial</option><option>stub</option><option>dead</option><option>unknown</option></select></label>
+          <div class="aw-filter-group" role="group" aria-label="Kind"><span class="aw-filter-label">Kind</span><button id="aw-kind-all" type="button" aria-pressed="true">All</button><button id="aw-kind-problems" type="button" aria-pressed="false">Problems</button><button id="aw-kind-functions" type="button" aria-pressed="false">Functions</button></div>
+          <div class="aw-filter-group" role="group" aria-label="Status"><span class="aw-filter-label">Status</span><button id="aw-status-all" type="button" aria-pressed="true">All</button><button id="aw-status-open" type="button" aria-pressed="false">Open</button><button id="aw-status-planned" type="button" aria-pressed="false">Planned</button><button id="aw-status-fixing" type="button" aria-pressed="false">Fixing</button><button id="aw-status-fixed" type="button" aria-pressed="false">Fixed</button><button id="aw-status-verified" type="button" aria-pressed="false">Verified</button><button id="aw-status-works" type="button" aria-pressed="false">Works</button><button id="aw-status-partial" type="button" aria-pressed="false">Partial</button><button id="aw-status-stub" type="button" aria-pressed="false">Stub</button><button id="aw-status-dead" type="button" aria-pressed="false">Dead</button><button id="aw-status-unknown" type="button" aria-pressed="false">Unknown</button></div>
           <label>Search <input id="aw-search" type="search" placeholder="Findings, functions, members"></label>
         </div>
         <div class="filters"><button id="aw-only" type="button" aria-pressed="false">Only problem places</button></div>

@@ -150,3 +150,8 @@ let opened=false;
 $('aw-views').querySelectorAll=()=>[{getAttribute:()=> 'api',scrollIntoView(){},onclick(){opened=true;}}];
 vm.runInContext('awDeepLink()',context);
 assert.equal(opened,true);
+
+$("aw-kind-functions").onclick();assert.equal(vm.runInContext("awKind",context),"functions");assert.equal($("aw-kind-functions").attrs["aria-pressed"],"true");
+$("aw-kind-all").onclick();
+$("aw-status-verified").onclick();assert.equal(vm.runInContext("awStatus",context),"verified");assert.equal($("aw-status-open").attrs["aria-pressed"],"false");
+$("aw-status-all").onclick();
