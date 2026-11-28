@@ -94,6 +94,10 @@ func (r *Records) Seed(c projectcontext.Contract) {
 		e.Tombstone = true
 		r.Elements[id] = e
 	}
+	logic := projectLogic(c)
+	for key, kind := range logic.Kinds {
+		r.ensure(kind, key)
+	}
 	members := map[string][]Member{"": {}}
 	parents := map[string]string{}
 	for _, p := range c.Components {

@@ -161,3 +161,23 @@ assert.ok($('aw-evidence').children.some(n=>n.textContent.includes('src/api.go:3
 vm.runInContext('awOpen(testSVG,anchor,"checkout",snapshot.findings.checkout)',context);
 assert.ok(!testSVG.children.at(-1).children[0].children.some(n=>n.textContent==='Preview owner note'));
 assert.equal(typeof $('aw-revision').onchange,'function');
+
+// Logic steps, states and guarded transitions share exact overlay anchors.
+context.snapshot={notice:'logic',layouts:{architecture:{width:900,height:300,nodes:[{id:'tasks',x:40,y:40,width:240,height:90}],edges:[]}},findings:{state:[{title:'State finding',severity:'warning',status:'open'}],step:[{title:'Step finding',severity:'error',status:'open'}],transition:[{title:'Guard finding',severity:'error',status:'planned'}]},areas:{},logic:{source:'Known transition table',links:{tasks:['lanes','machine']},kinds:{state:'state',step:'lane step',transition:'transition'},labels:{state:'Ready',step:'Worker: claim'},layouts:{lanes:{width:1400,height:600,nodes:[{id:'step',x:100,y:100,width:240,height:76}],edges:[]},machine:{width:1800,height:900,nodes:[{id:'state',x:80,y:80,width:240,height:76}],edges:[{id:'transition',points:[[200,156],[200,300],[600,300]],label_at:[400,300],caption:'matching commit'}]}}}};
+vm.runInContext('awSnapshot=snapshot;awMode="hybrid";awOnly=false;awSeverity="";awSearch="";awStatus="";awDraw()',context);
+$('aw-views').children[0].children[0].children[1].children[0].onclick({stopPropagation(){}});
+assert.equal(vm.runInContext('awMode',context),'logic');
+assert.equal($('aw-views').children[0].children[0].attrs.width,1400);
+for (const [view,key] of [['lanes','step'],['machine','state'],['machine','transition']]) {
+ context.view=view;vm.runInContext('awLogicView=view;awDraw()',context);
+ const svg=$('aw-views').children[0].children[0];
+ const target=svg.children[1].children.find(n=>n.attrs['data-arch-key']===key);
+ assert.ok(target,`missing logic target ${key}`);
+ target.getBoundingClientRect=()=>({left:90,top:140,right:290,bottom:216,height:76});
+ target.onclick({stopPropagation(){}});
+ const pop=svg.children.at(-1);assert.equal(pop.tag,'foreignObject');
+ assert.equal(pop.children[0].children[1].textContent,key);
+ assert.ok(pop.attrs.x>=0 && pop.attrs.x+pop.attrs.width<=320,'logic popup left visible viewport');
+}
+vm.runInContext('awStatus="verified";awOnly=true;awDraw()',context);
+assert.equal(walk($('aw-views')).filter(n=>n.attrs['data-arch-key']==='state' || n.attrs['data-arch-key']==='transition').length,0,'logic filters retained findings');

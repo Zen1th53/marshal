@@ -5110,6 +5110,16 @@
       "bytes": 13193
     },
     {
+      "path": "internal/architecturecodec/logic_layout.go",
+      "sha256": "85ae81fff0a7aaa550c9aff65ee39a87fa4c136f7b97dc4f59850df0ce3da44b",
+      "bytes": 2855
+    },
+    {
+      "path": "internal/architecturecodec/logic_layout_test.go",
+      "sha256": "a5a64050f6b7216bef32d4164c343df04b3503489578bc3de8f0a5d5ee56b68d",
+      "bytes": 916
+    },
+    {
       "path": "internal/architecturecodec/review_approval.go",
       "sha256": "c4838cbfafc8547b84047b70105db544e5bb6571a72c34f60a6e03818fdc9c07",
       "bytes": 427
@@ -5251,8 +5261,8 @@
     },
     {
       "path": "internal/architectureworkspace/durable.go",
-      "sha256": "b57771141477e167b5ce9d5702f101f6a9d812411c503ea96ac3dbb40156cdca",
-      "bytes": 8843
+      "sha256": "42c879be4c528d000b4fa5dd5710f23bb4bd2dca4620bc7ba4c30499339611c7",
+      "bytes": 8932
     },
     {
       "path": "internal/architectureworkspace/functions.go",
@@ -5265,9 +5275,19 @@
       "bytes": 1521
     },
     {
+      "path": "internal/architectureworkspace/logic.go",
+      "sha256": "6811c1b4a87ed889a24567abcf25617fb6c0ffef204b5dabfdb1ecf5c576e90e",
+      "bytes": 3945
+    },
+    {
+      "path": "internal/architectureworkspace/logic_test.go",
+      "sha256": "aeb69d2d5961b77a51a70223f4b46b607642b730a3a29a756c4346012e46d497",
+      "bytes": 1287
+    },
+    {
       "path": "internal/architectureworkspace/projection.go",
-      "sha256": "1cca65567b8e341b9bfc34679235cd174d2083d52bfb1fe06d1de6700eabba5f",
-      "bytes": 6125
+      "sha256": "b7e3be39621639967c6bb851db4deff6df707719962d28187d5bd6fd9422c3c2",
+      "bytes": 6230
     },
     {
       "path": "internal/architectureworkspace/projection_test.go",
@@ -17346,13 +17366,13 @@
     },
     {
       "path": "internal/webboard/page/app.js",
-      "sha256": "275715730362e25c4d696715ff73ccb6fcd2822e3f6142b534940accf36b97d3",
-      "bytes": 113633
+      "sha256": "ee29642de536c913c57b9570f78723ebf9b9855515142ab02f1d6d1172d6f03a",
+      "bytes": 117144
     },
     {
       "path": "internal/webboard/page/index.html",
-      "sha256": "f99c84dc587ae73fd3c8ac97cb06f28c491484b683a9a032c046f0867543c9ff",
-      "bytes": 16500
+      "sha256": "e15133d2eecddaf08dd8b952e6e8fa85213406b7e95243a24921f0c2bfaf1929",
+      "bytes": 16753
     },
     {
       "path": "internal/webboard/page_visibility_test.go",
@@ -17386,8 +17406,8 @@
     },
     {
       "path": "internal/webboard/testdata/architecture.cjs",
-      "sha256": "15fe80106b209e64ce7b6d16ecb4f1918fdf9b4f9e3fe14e4429c27be84bfd1c",
-      "bytes": 12450
+      "sha256": "f3de0f42822a690ca3fe0087909788cdaaf1364a25920580a7f1cbd13d86c142",
+      "bytes": 14644
     },
     {
       "path": "internal/webboard/testdata/card.cjs",
