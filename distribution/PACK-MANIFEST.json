@@ -536,8 +536,8 @@
     },
     {
       "path": "docs/configuration.md",
-      "sha256": "3921a860121b60834563648bf93b1fb355cbe05a2097361774846f03f3cd2add",
-      "bytes": 24878
+      "sha256": "da09626fd60da10fdd583ad40f6504234eb168aef6f00af809d9a186280eaad9",
+      "bytes": 25482
     },
     {
       "path": "docs/faq.md",
@@ -18371,8 +18371,8 @@
     },
     {
       "path": "internal/workerlaunch/paths_test.go",
-      "sha256": "d63e3df402d27ecb17c23d3d8158498101bb9362adb2395a11b6079825f34e25",
-      "bytes": 3084
+      "sha256": "4abc5942caab53b73dcf60f2fe9f0d36f8e60d0f64c80c8eec631e3b19f7f18c",
+      "bytes": 6858
     },
     {
       "path": "internal/workerlaunch/run.go",
@@ -18396,8 +18396,8 @@
     },
     {
       "path": "internal/workerlaunch/socket_probe_unix.go",
-      "sha256": "3b63b019c5b77401124c92ac101d5942bcb71f8b2ab77bcce50ae25340b6bffb",
-      "bytes": 4697
+      "sha256": "d88b41e2fb6da26b0802692b4d1d2b109773735c4f3fac0eb5f37520cd865b65",
+      "bytes": 5212
     },
     {
       "path": "internal/workerlaunch/socket_probe_unix_test.go",

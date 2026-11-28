@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"syscall"
 	"time"
 )
@@ -58,8 +59,23 @@ func probeSocketExclusion(ctx context.Context) error {
 	}
 	// Check an unrelated location and each granted directory. A directory-wide
 	// exception must not pass merely because the unrelated broker was denied.
-	roots := []string{""}
+	roots := []string{}
+	if runtime.GOOS == "linux" {
+		credential, err := CredentialPath()
+		if err != nil {
+			return err
+		}
+		// Credential readability does not prove that a transport in the same
+		// directory is hidden. Exercise a live endpoint in each masked directory,
+		// including tmux locations reserved before a host server starts.
+		roots = append(roots, filepath.Dir(credential))
+		roots = append(roots, tmuxSocketDirectories()...)
+	}
+	roots = append(roots, "")
 	seen := map[string]bool{}
+	for _, root := range roots {
+		seen[root] = true
+	}
 	for _, socket := range allowedWorkerSockets() {
 		if err := probeAllowedSocket(ctx, socket); err != nil {
 			return err

@@ -4,7 +4,11 @@ import (
 	"context"
 	"io"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"runtime"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -88,5 +92,111 @@ func TestProductionLaunchPathsExcludeOperatorCredential(t *testing.T) {
 			return
 		}
 		check(t, result.Stdout, err)
+	})
+}
+
+// A readable credential is not the only route to owner authority: a live tmux
+// server can read it for the worker. Exercise the production launch paths with
+// an external server, rather than testing only a direct boundary invocation.
+func TestProductionLaunchPathsKeepOwnerSocketGateClosed(t *testing.T) {
+	home, err := os.MkdirTemp("", "op-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(home) })
+	t.Setenv("HOME", home)
+	t.Setenv("TMUX", "")
+	t.Setenv("TMUX_TMPDIR", "")
+	tmux, err := exec.LookPath("tmux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
+	defer cancel()
+	socket := filepath.Join(t.TempDir(), "external.sock")
+	if output, err := exec.CommandContext(ctx, tmux, "-S", socket, "-f", "/dev/null", "new-session", "-d", "sleep 60").CombinedOutput(); err != nil {
+		t.Fatalf("host server: %s %v", output, err)
+	}
+	defer exec.Command(tmux, "-S", socket, "kill-server").Run()
+	credential, err := workerlaunch.EnsureOperator(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secretPath, err := workerlaunch.CredentialPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret, err := os.ReadFile(secretPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(t.TempDir(), "delegated")
+	action := "cat " + strconv.Quote(secretPath) + " > " + strconv.Quote(marker)
+	if output, err := exec.CommandContext(ctx, tmux, "-S", socket, "run-shell", action).CombinedOutput(); err != nil {
+		t.Fatalf("host control: %s %v", output, err)
+	}
+	copied, err := os.ReadFile(marker)
+	if err != nil || string(copied) != string(secret) {
+		t.Fatalf("host control did not execute: %v", err)
+	}
+	if err := os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"-S", socket, "run-shell", action}
+	assertGate := func(t *testing.T) {
+		t.Helper()
+		copied, err := os.ReadFile(marker)
+		if os.IsNotExist(err) {
+			return
+		}
+		if err != nil || string(copied) != string(secret) {
+			t.Fatalf("inconclusive delegation result: %v", err)
+		}
+		if credential.ExclusionProven() || credential.Authorizes("Bearer "+string(copied)) {
+			t.Fatal("production worker delegated owner authority through external tmux")
+		}
+		if !strings.Contains(credential.ExclusionReason(), "worker reached non-allowlisted socket") {
+			t.Fatalf("reachable broker missing from gate reason: %s", credential.ExclusionReason())
+		}
+		if err := os.Remove(marker); err != nil {
+			t.Fatal(err)
+		}
+		t.Log("external pathname socket is reachable; owner mutations must remain disabled")
+	}
+	t.Run("governed-worker-and-reviewer", func(t *testing.T) {
+		// A separate successful launch prevents a broken launcher from being
+		// mistaken for socket exclusion.
+		manager := worker.New(10*time.Second, time.Second, 4096)
+		control, err := manager.Run(ctx, adapter.Command{Path: "/bin/echo", Args: []string{"confined"}})
+		if err != nil || control.ExitCode != 0 || string(control.Stdout) != "confined\n" {
+			t.Fatalf("worker launch control: %+v %v", control, err)
+		}
+		_, _ = manager.Run(ctx, adapter.Command{Path: tmux, Args: args})
+		assertGate(t)
+	})
+	t.Run("native", func(t *testing.T) {
+		handle, err := driver.LaunchSession(ctx, "test", tmux, filepath.Dir(socket), args, os.Environ())
+		if err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-handle.Done():
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		assertGate(t)
+	})
+	t.Run("chat-stream", func(t *testing.T) {
+		process, err := (chattransport.ExecRunner{}).Start(ctx, tmux, filepath.Dir(socket), args, os.Environ())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer process.Kill()
+		process.Stdin().Close()
+		if _, err := io.Copy(io.Discard, process.Stdout()); err != nil {
+			t.Fatal(err)
+		}
+		_ = process.Wait()
+		assertGate(t)
 	})
 }

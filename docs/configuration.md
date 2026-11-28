@@ -268,7 +268,8 @@ gate. On Linux, worker launches use a private PID and network namespace and
 hide the operator directory and known tmux socket directories with private
 mounts. The runtime checks a live host abstract socket, including host-side
 connectivity before and after the probe and a different worker network namespace.
-It also checks unrelated pathname sockets and sockets beside each registered
+It also checks live pathname sockets inside the operator directory and every
+hidden tmux directory, unrelated pathname sockets, and sockets beside each registered
 worker API or MCP relay endpoint, with positive connectivity controls for those
 registered endpoints. Linux still permits connections to arbitrary host pathname
 sockets outside the hidden directories, so its exclusion proof fails and detached
@@ -276,6 +277,13 @@ operator decisions remain unavailable. The service reports the failed proof.
 On macOS, the existing sandbox profile denies outbound Unix sockets except exact
 registered worker API and MCP relay paths; its runtime proof remains in place.
 A passing individual probe does not bypass the complete-enforcement gate.
+A network namespace isolates abstract Unix sockets, but does not isolate
+pathname Unix sockets exposed by a shared filesystem mount. Hiding known socket
+directories therefore cannot establish a general pathname allowlist. Any
+supervisor used to enable owner authority must also prevent the worker from
+changing a checked connection address before the kernel consumes it; checking
+worker memory and then continuing that syscall alone does not establish that
+guarantee. The current gate remains closed in both editions.
 These boundaries apply to worker launches made through the service, not other
 programs the account starts independently; they do not isolate a compromised host
 or protect against the account owner or administrator.
