@@ -39,7 +39,7 @@ var sweepTree = map[string]string{
 	"setup": "status", "update": "check status install apply",
 	"architecture": "serve draft feedback",
 	"help":         "", "auth": "token", "auth token": "create list revoke",
-	"state": "backup verify-backup restore", "daemon": "", "version": "", "tui": "",
+	"state": "backup verify-backup restore", "serve": "", "daemon": "", "version": "", "tui": "",
 }
 
 // Native provider commands pass --help to the provider's own CLI; the

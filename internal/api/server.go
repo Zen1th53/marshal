@@ -23,7 +23,8 @@ const maxRequestBody = 1 << 20
 const responseWriteTimeout = 30 * time.Second
 
 type Server struct {
-	runtime *app.Runtime
+	runtime  *app.Runtime
+	operator http.Handler
 	// peerUID is an internal test seam, never configurable by a request.
 	peerUID func(net.Conn) (uint32, error)
 }
@@ -33,6 +34,9 @@ func NewServer(runtime *app.Runtime) *Server { return &Server{runtime: runtime} 
 func (s *Server) Serve(ctx context.Context, socketPath string) error {
 	if s.runtime == nil || socketPath == "" {
 		return fmt.Errorf("%w: runtime and socket path are required", model.ErrInvalid)
+	}
+	if s.operator != nil && !s.runtime.IsLifecycleOwner() {
+		return app.ErrRuntimeOwned
 	}
 	if err := prepareSocket(socketPath); err != nil {
 		return err
@@ -61,8 +65,12 @@ func (s *Server) Serve(ctx context.Context, socketPath string) error {
 	if peerUID == nil {
 		peerUID = kernelPeerUID
 	}
+	routes := s.routes()
+	if s.operator != nil {
+		routes = s.operator
+	}
 	server := &http.Server{
-		Handler: s.localTransport(owner, s.routes()),
+		Handler: s.localTransport(owner, routes),
 		ConnContext: func(ctx context.Context, conn net.Conn) context.Context {
 			uid, err := peerUID(conn)
 			return context.WithValue(ctx, peerKey{}, peerIdentity{uid: uid, valid: err == nil})

@@ -74,6 +74,7 @@ codex [NATIVE-CODEX-ARGUMENTS...]
 claude [NATIVE-CLAUDE-ARGUMENTS...]
 opencode [NATIVE-OPENCODE-ARGUMENTS...]
 agy [NATIVE-AGY-ARGUMENTS...]
+serve
 daemon
 version`
 

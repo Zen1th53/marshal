@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/api"
@@ -90,7 +89,7 @@ Commands:
   agy [NATIVE-AGY-ARGUMENTS...]
   auth token <create|list|revoke>
   state backup | verify-backup | restore
-  daemon
+  serve (daemon is an alias)
   version
 `
 
@@ -177,7 +176,7 @@ func Execute(ctx context.Context, root string, args []string, stdin io.Reader, s
 		err = c.init(ctx)
 	case "doctor":
 		return c.doctor(ctx, args[1:])
-	case "daemon":
+	case "serve", "daemon":
 		err = c.daemon(ctx)
 	case "status":
 		err = c.status(ctx)
@@ -305,35 +304,34 @@ func (c command) daemon(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if data, readErr := os.ReadFile(layout.PID); readErr == nil {
-		var oldPID int
-		if _, scanErr := fmt.Sscanf(strings.TrimSpace(string(data)), "%d", &oldPID); scanErr == nil && oldPID > 0 {
-			if killErr := syscall.Kill(oldPID, 0); killErr == syscall.ESRCH {
-				_ = os.Remove(layout.PID)
-				_ = os.Remove(layout.Socket)
-			}
-		}
-	}
-	pid, err := os.OpenFile(layout.PID, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return fmt.Errorf("%w: create daemon PID file: %v", model.ErrConflict, err)
-	}
-	if _, err := fmt.Fprintln(pid, os.Getpid()); err != nil {
-		pid.Close()
-		os.Remove(layout.PID)
-		return err
-	}
-	if err := pid.Close(); err != nil {
-		os.Remove(layout.PID)
-		return err
-	}
-	defer os.Remove(layout.PID)
-	runtime, err := app.Open(ctx, c.root)
+	runtime, err := app.OpenWithOptions(ctx, c.root, app.Options{RequireLifecycleOwner: true})
 	if err != nil {
 		return err
 	}
 	defer runtime.Close()
-	return api.NewServer(runtime).Serve(ctx, layout.Socket)
+	host, err := app.NewExecutionHost(runtime)
+	if err != nil {
+		return err
+	}
+	defer host.Shutdown(context.Background())
+	serveCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	runtime.StartPollingService(serveCtx)
+	// PID metadata is diagnostic only. Ownership is established before any
+	// endpoint can be cleaned up or published.
+	if err := os.WriteFile(layout.PID, []byte(fmt.Sprintf("%d\n", os.Getpid())), 0600); err != nil {
+		return err
+	}
+	defer os.Remove(layout.PID)
+	results := make(chan error, 2)
+	go func() { results <- api.NewServer(runtime).Serve(serveCtx, layout.Socket) }()
+	go func() {
+		results <- api.NewOperatorServer(runtime, host).Serve(serveCtx, filepath.Join(layout.RuntimeDir, "operator.sock"))
+	}()
+	err = <-results
+	cancel()
+	other := <-results
+	return errors.Join(err, other)
 }
 
 func (c command) client() (*api.Client, error) {

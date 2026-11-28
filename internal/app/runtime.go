@@ -189,6 +189,8 @@ func (r *Runtime) WorkspaceEntitlementRequests() *ULTRARequestService {
 }
 
 type Options struct {
+	// RequireLifecycleOwner refuses a competing host before opening state or recovery.
+	RequireLifecycleOwner bool
 	// KnowledgeReadOnly is used by bound query children; their owner prepares indexes.
 	KnowledgeReadOnly bool
 	// DeferKnowledgeIndex skips synchronous project knowledge indexing during
@@ -356,7 +358,7 @@ func OpenWithOptions(ctx context.Context, root string, options Options) (*Runtim
 		return nil, err
 	}
 	ownerLock, err := acquireRuntimeOwner(layout.RuntimeDir)
-	if err != nil && !errors.Is(err, ErrRuntimeOwned) {
+	if err != nil && (options.RequireLifecycleOwner || !errors.Is(err, ErrRuntimeOwned)) {
 		return nil, err
 	}
 	opened := false
