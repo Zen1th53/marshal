@@ -9,18 +9,34 @@ import (
 )
 
 func TestWorkerCannotDelegateToHostTmux(t *testing.T) {
+	for _, selected := range []bool{false, true} {
+		name := "discovered-directory"
+		if selected {
+			name = "selected-directory"
+		}
+		t.Run(name, func(t *testing.T) { testWorkerCannotDelegateToHostTmux(t, selected) })
+	}
+}
+
+func testWorkerCannotDelegateToHostTmux(t *testing.T, selected bool) {
 	tmux, err := exec.LookPath("tmux")
 	if err != nil {
 		t.Fatal(err)
 	}
 	directory := t.TempDir()
 	t.Setenv("TMUX_TMPDIR", directory)
-	socketDirectory := filepath.Join(directory, "tmux-host")
+	socketDirectory := filepath.Join(directory, "tmux-"+strconv.Itoa(os.Getuid()))
+	if selected {
+		socketDirectory = filepath.Join(directory, "tmux-host")
+	}
 	if err := os.Mkdir(socketDirectory, 0700); err != nil {
 		t.Fatal(err)
 	}
 	socket := filepath.Join(socketDirectory, "server")
-	t.Setenv("TMUX", socket+",1,0")
+	t.Setenv("TMUX", "")
+	if selected {
+		t.Setenv("TMUX", socket+",1,0")
+	}
 	start := exec.Command(tmux, "-S", socket, "-f", "/dev/null", "new-session", "-d", "-s", "boundary", "sleep 60")
 	if output, err := start.CombinedOutput(); err != nil {
 		t.Fatalf("host server: %s %v", output, err)

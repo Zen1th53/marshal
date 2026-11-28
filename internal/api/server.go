@@ -74,6 +74,10 @@ func (s *Server) Serve(ctx context.Context, socketPath string) error {
 	server := &http.Server{
 		Handler: s.localTransport(owner, routes),
 		ConnContext: func(ctx context.Context, conn net.Conn) context.Context {
+			// Admission wraps the transport; authenticate the original Unix socket.
+			if limited, ok := conn.(*limitedConnection); ok {
+				conn = limited.Conn
+			}
 			uid, err := peerUID(conn)
 			return context.WithValue(ctx, peerKey{}, peerIdentity{uid: uid, valid: err == nil})
 		},
@@ -92,6 +96,9 @@ func (s *Server) Serve(ctx context.Context, socketPath string) error {
 		case <-stopped:
 		}
 	}()
+	if s.operator != nil {
+		listener = &connectionLimitListener{Listener: listener, slots: make(chan struct{}, 64)}
+	}
 	err = server.Serve(listener)
 	close(stopped)
 	_ = listener.Close()

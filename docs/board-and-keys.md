@@ -204,4 +204,8 @@ A worker API/MCP-only socket allowlist and a runtime proof of that policy are
 still required before operator mutations can be enabled. Event streams admit
 at most 16 concurrent subscribers per operator server and expire after five
 minutes; clients must reconnect. HTTP header, request, idle, and blocked-write
-timeouts also apply, but there is no listener-wide connection admission limit.
+timeouts also apply. The operator listener admits at most 64 live connections,
+including idle and incomplete HTTP requests. Excess connections are closed before
+HTTP handler allocation; disconnecting releases capacity. These account-wide
+resource bounds do not reserve capacity for a particular client or prevent a
+same-account process from repeatedly occupying all available slots.
