@@ -10475,14 +10475,14 @@
       "bytes": 3309
     },
     {
-      "path": "internal/sandbox/supervisor_linux_amd64.go",
-      "sha256": "a78db23994e99896c918678cd7df8c47290f3d33df77aac0be84d0898d186018",
-      "bytes": 12016
+      "path": "internal/sandbox/supervisor_linux.go",
+      "sha256": "969a612a972bcade0bdb1a9734e802930d9cab6c640d847af076abd7f3fcccd8",
+      "bytes": 12247
     },
     {
       "path": "internal/sandbox/supervisor_other.go",
-      "sha256": "e6ca503d597b56bf9594f9bf693702ca032f8a7200e2897d1756f40ef0869d7d",
-      "bytes": 637
+      "sha256": "ed74558816ae08c623a26621cb223a565f8acd06b434499c9d9367208e594d5d",
+      "bytes": 611
     },
     {
       "path": "internal/sandbox/supervisor_policy_default.go",
@@ -12651,8 +12651,8 @@
     },
     {
       "path": "internal/testutil/testgit/git.go",
-      "sha256": "31ec267b765405f11120dbc6ec3c65d66b323afb86e641ed0ec879909793184b",
-      "bytes": 2824
+      "sha256": "25708399e1eeca24e676809ee729ad7b370dc0183d20b8ca9a07864455b6f523",
+      "bytes": 3379
     },
     {
       "path": "internal/testutil/testgit/host_boundary.go",
@@ -18486,8 +18486,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "11bfeca9d0633d5f7276f3c7c100dcbff6e01930a45f11d9c25da47d81beed5b",
-      "bytes": 488993
+      "sha256": "39542f8c580980a2068ffca286d479c811be50b9a508e8280a495207b40931b6",
+      "bytes": 489456
     },
     {
       "path": "tools/extreme/prq/main_default.go",

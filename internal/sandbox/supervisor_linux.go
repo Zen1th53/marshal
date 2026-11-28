@@ -1,4 +1,4 @@
-//go:build linux && amd64
+//go:build linux
 
 package sandbox
 
@@ -43,6 +43,16 @@ func init() {
 	}
 }
 
+func nativeAuditArch() uint32 {
+	switch runtime.GOARCH {
+	case "amd64":
+		return unix.AUDIT_ARCH_X86_64
+	case "arm64":
+		return unix.AUDIT_ARCH_AARCH64
+	}
+	return 0
+}
+
 func socketFilter() []unix.SockFilter {
 	var f []unix.SockFilter
 	stmt := func(code uint16, k uint32) { f = append(f, unix.SockFilter{Code: code, K: k}) }
@@ -50,11 +60,14 @@ func socketFilter() []unix.SockFilter {
 		f = append(f, unix.SockFilter{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, K: k, Jt: yes, Jf: no})
 	}
 	stmt(unix.BPF_LD|unix.BPF_W|unix.BPF_ABS, 4)
-	jump(unix.AUDIT_ARCH_X86_64, 1, 0)
+	jump(nativeAuditArch(), 1, 0)
 	stmt(unix.BPF_RET|unix.BPF_K, unix.SECCOMP_RET_USER_NOTIF)
 	stmt(unix.BPF_LD|unix.BPF_W|unix.BPF_ABS, 0)
-	f = append(f, unix.SockFilter{Code: unix.BPF_JMP | unix.BPF_JSET | unix.BPF_K, K: 0x40000000, Jf: 1})
-	stmt(unix.BPF_RET|unix.BPF_K, unix.SECCOMP_RET_USER_NOTIF)
+	if runtime.GOARCH == "amd64" {
+		// The x32 ABI uses the upper 0x40000000 bit in the syscall number.
+		f = append(f, unix.SockFilter{Code: unix.BPF_JMP | unix.BPF_JSET | unix.BPF_K, K: 0x40000000, Jf: 1})
+		stmt(unix.BPF_RET|unix.BPF_K, unix.SECCOMP_RET_USER_NOTIF)
+	}
 	jump(unix.SYS_SOCKET, 0, 7)
 	stmt(unix.BPF_LD|unix.BPF_W|unix.BPF_ABS, 16)
 	jump(unix.AF_INET, 0, 4)
@@ -211,7 +224,7 @@ func AttachSupervisor(ctx context.Context, cmd *exec.Cmd, socketPath string, obs
 			}
 			refusal := Refusal{Host: "socket-operation", Operation: strconv.Itoa(int(req.Nr))}
 			allow := connectedSend(req)
-			if req.Arch == unix.AUDIT_ARCH_X86_64 && req.Nr == unix.SYS_CONNECT {
+			if req.Arch == nativeAuditArch() && req.Nr == unix.SYS_CONNECT {
 				var addr [128]byte
 				size := req.Args[2]
 				if size > uint64(len(addr)) {
@@ -231,7 +244,7 @@ func AttachSupervisor(ctx context.Context, cmd *exec.Cmd, socketPath string, obs
 				if !allow && readErr == nil {
 					allow = buildSupervisorAllowsConnect(addr[:n])
 				}
-			} else if req.Arch == unix.AUDIT_ARCH_X86_64 && req.Nr == unix.SYS_SENDTO && !allow && req.Args[4] != 0 {
+			} else if req.Arch == nativeAuditArch() && req.Nr == unix.SYS_SENDTO && !allow && req.Args[4] != 0 {
 				// A datagram (or Fast Open) send names its destination.
 				var addr [128]byte
 				size := req.Args[5]
@@ -243,7 +256,7 @@ func AttachSupervisor(ctx context.Context, cmd *exec.Cmd, socketPath string, obs
 				if n, readErr := unix.ProcessVMReadv(int(req.PID), local, remote, 0); readErr == nil {
 					allow = buildSupervisorAllowsConnect(addr[:n])
 				}
-			} else if req.Arch == unix.AUDIT_ARCH_X86_64 && req.Nr == unix.SYS_SENDMSG && buildSupervisorAllowsMsgSend() {
+			} else if req.Arch == nativeAuditArch() && req.Nr == unix.SYS_SENDMSG && buildSupervisorAllowsMsgSend() {
 				// Extreme only: Community never reads worker memory to allow a
 				// sendmsg. The msghdr and the name it points to are read the
 				// same way as a connect or sendto destination.
@@ -257,7 +270,7 @@ func AttachSupervisor(ctx context.Context, cmd *exec.Cmd, socketPath string, obs
 						return addr
 					})
 				}
-			} else if req.Arch == unix.AUDIT_ARCH_X86_64 && req.Nr == unix.SYS_SOCKET {
+			} else if req.Arch == nativeAuditArch() && req.Nr == unix.SYS_SOCKET {
 				refusal.Host = fmt.Sprintf("socket-family-%d-type-%d", req.Args[0], req.Args[1]&15)
 				refusal.LocalKernelDiscovery = deniedNetlinkDiscovery(req)
 				allow = buildSupervisorAllowsSocket(req.Args[0])
@@ -283,7 +296,7 @@ func AttachSupervisor(ctx context.Context, cmd *exec.Cmd, socketPath string, obs
 // denied local query from an actionable network egress attempt.
 func deniedNetlinkDiscovery(req notification) bool {
 	const permittedFlags = uint64(unix.SOCK_CLOEXEC | unix.SOCK_NONBLOCK)
-	return req.Arch == unix.AUDIT_ARCH_X86_64 && req.Nr == unix.SYS_SOCKET &&
+	return req.Arch == nativeAuditArch() && req.Nr == unix.SYS_SOCKET &&
 		req.Args[0] == unix.AF_NETLINK && req.Args[1]&^permittedFlags == unix.SOCK_RAW &&
 		req.Args[2] == unix.NETLINK_ROUTE
 }
@@ -292,7 +305,7 @@ func deniedNetlinkDiscovery(req notification) bool {
 // descriptors and can create only TCP streams; connect confines those streams
 // to the proxy. Explicit destinations and Fast Open still require refusal.
 func connectedSend(req notification) bool {
-	return req.Arch == unix.AUDIT_ARCH_X86_64 && req.Nr == unix.SYS_SENDTO && req.Args[4] == 0 && req.Args[3]&unix.MSG_FASTOPEN == 0
+	return req.Arch == nativeAuditArch() && req.Nr == unix.SYS_SENDTO && req.Args[4] == 0 && req.Args[3]&unix.MSG_FASTOPEN == 0
 }
 
 // msghdrNameSize covers msg_name (offset 0) and msg_namelen (offset 8) of the
