@@ -13,6 +13,8 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/api"
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/events"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
@@ -81,6 +83,20 @@ func TestServeAutoStartAndClientDetach(t *testing.T) {
 	if runtime.IsLifecycleOwner() {
 		t.Fatal("terminal owns the lifecycle")
 	}
+	// Persist the state left by an interrupted hand-in while the real serve
+	// process owns the runtime. The client must not reconcile it on attachment.
+	projectID := runtime.Marshal().ProjectID
+	interrupted := marshal.Run{PlanID: "interrupted-plan", PlanVersion: 1, Settings: marshal.DefaultSettings(), State: marshal.Dispatching,
+		Tasks: []marshal.Task{{PlanTaskID: "task", State: marshal.Dispatched}},
+		Operation: &marshal.LifecycleOperation{ID: "interrupted-hand-in", Kind: "hand-in", TaskID: "task", Dir: root,
+			Event: events.Event{ID: "interrupted-hand-in", At: time.Now(), Subject: projectID, RunID: "interrupted-run", TaskID: "task", Type: events.EventTypeMarshalEscalated, Data: map[string]any{"operation_kind": "hand-in"}}}}
+	if _, err := runtime.Store().SetMarshalRun(t.Context(), projectID, "interrupted-run", interrupted, 0); err != nil {
+		t.Fatal(err)
+	}
+	beforeKill, err := runtime.Store().GetMarshalRun(t.Context(), projectID, "interrupted-run")
+	if err != nil || beforeKill.Value.Operation == nil || beforeKill.Value.Tasks[0].State != marshal.Dispatched || beforeKill.Value.Pause != nil {
+		t.Fatalf("live host state changed before kill: %+v %v", beforeKill, err)
+	}
 	runtime.Close()
 	// Closing every client and cancelling its launch context leaves serve alive.
 	cancel()
@@ -119,6 +135,26 @@ func TestServeAutoStartAndClientDetach(t *testing.T) {
 		t.Fatalf("restarted Board unavailable: %v", err)
 	}
 	client.HTTP().CloseIdleConnections()
+	reader, err := app.OpenWithOptions(t.Context(), root, app.Options{ClientOnly: true, DeferKnowledgeIndex: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	recovered, err := reader.Store().GetMarshalRun(t.Context(), projectID, "interrupted-run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recovered.Value.Operation != nil || recovered.Value.Pause == nil || len(recovered.Value.Tasks) != 1 || recovered.Value.Tasks[0].State != marshal.Escalated {
+		t.Fatalf("interrupted run not recoverable: %+v", recovered)
+	}
+	// Reattaching again must leave recovery waiting for an operator decision.
+	if err := ensureServe(t.Context(), root); err != nil {
+		t.Fatal(err)
+	}
+	again, err := reader.Store().GetMarshalRun(t.Context(), projectID, "interrupted-run")
+	if err != nil || again.Revision != recovered.Revision || again.Value.Pause == nil {
+		t.Fatalf("attachment resumed interrupted work: %+v %v", again, err)
+	}
 }
 
 func TestServeAutoStartReportsConfinementFailure(t *testing.T) {

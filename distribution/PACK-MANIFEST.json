@@ -6016,8 +6016,8 @@
     },
     {
       "path": "internal/cli/serve_start_test.go",
-      "sha256": "91caa8104180597ea828268f2464f84bc0bf323465122e7cf415023020dc2fed",
-      "bytes": 4610
+      "sha256": "7002d6ee1d4a571bfe38332475c814772ca90bb0c553b47620a75505b8f9aff7",
+      "bytes": 6810
     },
     {
       "path": "internal/cli/setup.go",
