@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/model"
 )
 
@@ -170,5 +172,57 @@ func TestHostPlanningLaunchInspectionWithoutTerminal(t *testing.T) {
 	cancel()
 	if _, err := service.PlanningLaunchContext(ctx, binding.Principal, binding.Session, true); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled inspection: %v", err)
+	}
+}
+
+func TestHostPlanningAdaptersWithoutTerminal(t *testing.T) {
+	r, binding, record, _ := requiredContextFixture(t, true)
+	host, err := NewExecutionHost(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Shutdown(context.Background())
+	local, err := r.OpenLocalControl(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	launch := MCPLaunch{ID: "planning", Owner: binding.Principal, Provider: "codex", Session: "native"}
+	var read *NativePlanningLeaseRead
+	refusals := map[string]bool{"proposal": true, "other": true}
+	service := r.MCPService(host.QueuePermission)
+	service.LocalControl = local
+	host.ConfigurePlanningService(service, launch, binding.Session, nil, &read, refusals)
+	raw, err := service.ProjectContract(t.Context(), launch, "project_contract_context", json.RawMessage(`{}`))
+	if err != nil || !read.Complete() || !strings.Contains(string(raw), record.Body) {
+		t.Fatalf("planning context: %s %v", raw, err)
+	}
+	// No client is subscribed when the contract changes.
+	service.ClearRecoveryRefusal("proposal")
+	service.RefreshGates()
+	if refusals["proposal"] || !refusals["other"] {
+		t.Fatalf("recovery journal: %v", refusals)
+	}
+	// Reattachment requests a fresh snapshot even though it missed the notification.
+	sub, err := host.Subscribe(t.Context(), control.Cursor{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sub.Close()
+	select {
+	case event := <-sub.Events():
+		if event.Kind != control.ResyncRequired {
+			t.Fatalf("reattach event: %+v", event)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("reattachment did not request resync")
+	}
+	service.RefreshGates()
+	select {
+	case event := <-sub.Events():
+		if event.TargetID != "gates" {
+			t.Fatalf("gate notification: %+v", event)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("missing gate notification")
 	}
 }

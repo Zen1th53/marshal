@@ -24,6 +24,10 @@ func (w *Workspace) contractBroker(l *proposalMCPLease) *app.MCPService {
 	}
 	w.req.mu.Unlock()
 	sessionID := w.sessionID
+	if w.executionHost != nil {
+		w.executionHost.ConfigurePlanningService(s, brokerLaunch(l), sessionID, confirmed, &l.planning, l.recoveryRefusals)
+		return s
+	}
 	s.ConfigurePlanningRequirements(sessionID, confirmed)
 	s.ConfigurePlanning(brokerLaunch(l), sessionID, &l.planning)
 	s.ClearRecoveryRefusal = func(id string) { delete(l.recoveryRefusals, id) }

@@ -45,6 +45,9 @@ func (w *Workspace) AttachExecutionHost(host *app.ExecutionHost) {
 			}
 			for event := range sub.Events() {
 				cursor = event.Cursor
+				if event.TargetID == "gates" || event.Kind == control.ResyncRequired {
+					w.refreshGatesSoon()
+				}
 				for _, req := range host.PendingPermissions() {
 					_ = w.queuePermissionChecked(req)
 				}
