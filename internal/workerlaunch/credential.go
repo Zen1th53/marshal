@@ -145,7 +145,7 @@ func prepare(cmd *exec.Cmd, path string) error {
 		cmd.Path = "/usr/bin/sandbox-exec"
 		cmd.Args = append([]string{cmd.Path, "-p", profile}, args...)
 	case "linux":
-		binary, err := exec.LookPath("bwrap")
+		binary, err := bubblewrapBinary()
 		if err != nil {
 			return fmt.Errorf("operator credential confinement requires bubblewrap: %w", err)
 		}
@@ -167,6 +167,17 @@ func prepare(cmd *exec.Cmd, path string) error {
 		return fmt.Errorf("operator credential confinement is unavailable on %s", runtime.GOOS)
 	}
 	return nil
+}
+
+// Resolve the confinement tool independently of a provider's restricted PATH.
+// Prefer the system installation over a similarly named provider executable.
+func bubblewrapBinary() (string, error) {
+	for _, path := range []string{"/usr/bin/bwrap", "/bin/bwrap"} {
+		if binary, err := exec.LookPath(path); err == nil {
+			return binary, nil
+		}
+	}
+	return exec.LookPath("bwrap")
 }
 
 func scrub(env []string, path string) []string {

@@ -18216,13 +18216,13 @@
     },
     {
       "path": "internal/workerlaunch/credential.go",
-      "sha256": "aedf638f36186683dc7aabd92e54e0a84168cbe6ec92ebc108c76fa4e9e228d3",
-      "bytes": 8737
+      "sha256": "18ac538f7f00b7e4dbbeb51372a9f9fe6e244b0dca81e25cb27b2e4efe933c15",
+      "bytes": 9114
     },
     {
       "path": "internal/workerlaunch/credential_linux_test.go",
-      "sha256": "fec05d90f1ca8e23d3c7333d3764ec2b56fb305475e7798ced6996f70fb6f010",
-      "bytes": 4785
+      "sha256": "3529c56c7035815ea19db45308fe0f2e81362d2d6761bab01fa520a37751ccc1",
+      "bytes": 5608
     },
     {
       "path": "internal/workerlaunch/credential_test.go",
@@ -19026,8 +19026,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "8bdb9b51423702a480e1b67d94bac9df59db3e537568ec55799187efbcc7315a",
-      "bytes": 526129
+      "sha256": "ba630c3ef056659a4896db009d1d26b04faa824eecc1307ff629f6bfe2f3f762",
+      "bytes": 526427
     },
     {
       "path": "tools/extreme/prq/main_default.go",

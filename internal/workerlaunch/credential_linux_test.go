@@ -13,6 +13,27 @@ import (
 	"time"
 )
 
+func TestWorkerConfinementUsesSystemToolWithProviderPath(t *testing.T) {
+	if _, err := exec.LookPath("/usr/bin/bwrap"); err != nil {
+		if _, err := exec.LookPath("/bin/bwrap"); err != nil {
+			t.Skip("system bubblewrap unavailable")
+		}
+	}
+	directory := t.TempDir()
+	// A provider installation may replace PATH. Its programs must not replace
+	// the confinement tool or prevent use of the system installation.
+	if err := os.WriteFile(filepath.Join(directory, "bwrap"), []byte("#!/bin/sh\nexit 99\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", directory)
+	t.Setenv("HOME", t.TempDir())
+	cmd := exec.Command("/bin/sh", "-c", "printf confined")
+	output, err := CombinedOutput(cmd)
+	if err != nil || string(output) != "confined" {
+		t.Fatalf("provider PATH replaced system confinement: %q %v", output, err)
+	}
+}
+
 func TestWorkerCannotDelegateToLateHostTmux(t *testing.T) {
 	tmux, err := exec.LookPath("tmux")
 	if err != nil {
