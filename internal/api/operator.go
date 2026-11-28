@@ -88,6 +88,9 @@ func NewConfinedOperatorServer(runtime *app.Runtime, host control.Client, creden
 		}
 		defer sub.Close()
 		controller := http.NewResponseController(w)
+		// Leave normal HTTP response finalization a usable connection when the
+		// stream expires while waiting for the next event.
+		defer controller.SetWriteDeadline(time.Time{})
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.Header().Set("Cache-Control", "no-cache")
 		heartbeat := time.NewTicker(15 * time.Second)
@@ -109,7 +112,12 @@ func NewConfinedOperatorServer(runtime *app.Runtime, host control.Client, creden
 			case <-heartbeat.C:
 				payload = []byte(": heartbeat\n\n")
 			}
-			if controller.SetWriteDeadline(time.Now().Add(5*time.Second)) != nil {
+			deadline := time.Now().Add(5 * time.Second)
+			// A blocked write must not extend the stream's total lifetime.
+			if expires, ok := ctx.Deadline(); ok && expires.Before(deadline) {
+				deadline = expires
+			}
+			if controller.SetWriteDeadline(deadline) != nil {
 				return
 			}
 			if _, err := w.Write(payload); err != nil {

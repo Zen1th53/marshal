@@ -201,3 +201,50 @@ func TestOperatorEventStreamExpires(t *testing.T) {
 		t.Fatalf("stream did not expire cleanly: %v", err)
 	}
 }
+
+// Simulate a peer that stops draining an event after the handler starts writing.
+type blockedEventWriter struct {
+	*httptest.ResponseRecorder
+	deadline time.Time
+	wrote    bool
+}
+
+func (w *blockedEventWriter) SetWriteDeadline(deadline time.Time) error {
+	if !deadline.IsZero() {
+		w.deadline = deadline
+	}
+	return nil
+}
+
+func (w *blockedEventWriter) Write([]byte) (int, error) {
+	w.wrote = true
+	// Bound the test itself even if a regression sets a much later deadline.
+	delay := time.Until(w.deadline)
+	if delay > time.Second {
+		delay = time.Second
+	}
+	if delay > 0 {
+		time.Sleep(delay)
+	}
+	return 0, os.ErrDeadlineExceeded
+}
+
+func TestOperatorBlockedEventWriteHonorsStreamLifetime(t *testing.T) {
+	runtime, _ := apiRuntime(t)
+	host, err := app.NewExecutionHost(runtime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Shutdown(context.Background())
+	s := NewOperatorServer(runtime, host)
+	s.operatorStreamLifetime = 40 * time.Millisecond
+	w := &blockedEventWriter{ResponseRecorder: httptest.NewRecorder()}
+	started := time.Now()
+	s.operator.ServeHTTP(w, httptest.NewRequest("GET", "/v1/operator/events", nil))
+	if !w.wrote {
+		t.Fatal("test did not exercise a blocked event write")
+	}
+	if w.deadline.After(started.Add(500 * time.Millisecond)) {
+		t.Fatalf("write deadline exceeds stream lifetime: %s", w.deadline.Sub(started))
+	}
+}
