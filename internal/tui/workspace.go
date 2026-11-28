@@ -17,6 +17,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/adapter/codex"
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/cloud"
 	"github.com/Zen1th53/marshal/internal/collaboration"
 	"github.com/Zen1th53/marshal/internal/constitution"
@@ -33,6 +34,9 @@ import (
 
 // Workspace encapsulates the live Terminal TUI Control Plane over canonical runtime state.
 type Workspace struct {
+	executionHost   *app.ExecutionHost
+	executionClient control.Client
+
 	settingNotices map[string]bool
 	// marshalLive is marshal once it exists, for lock-free readers.
 	marshalLive        atomic.Pointer[marshalSession]

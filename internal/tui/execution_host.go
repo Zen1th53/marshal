@@ -1,0 +1,92 @@
+package tui
+
+import (
+	"context"
+	"errors"
+
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/app/control"
+)
+
+// AttachExecutionHost selects host composition before workspace work starts.
+// The composition root owns Shutdown; Close only detaches this client.
+func (w *Workspace) AttachExecutionHost(host *app.ExecutionHost) {
+	if host == nil || w.executionHost != nil {
+		panic("execution host must be selected once at startup")
+	}
+	if m := w.marshalLive.Load(); m != nil && m.running.Load() {
+		panic("cannot change execution ownership during a run")
+	}
+	root := w.workDir
+	if w.runtime != nil {
+		root = w.runtime.ProjectRoot()
+	}
+	host.SetNoticeSink(func(id, text string) error {
+		view, err := openMarshalInbox(root)
+		if err != nil {
+			return err
+		}
+		return view.writeNotice(id, text)
+	})
+	w.executionHost = host
+	w.executionClient = host
+	w.startBackground(w.workers.context(), func(ctx context.Context) {
+		cursor := control.Cursor{}
+		completed := ""
+		for ctx.Err() == nil {
+			sub, err := host.Subscribe(ctx, cursor)
+			if err != nil {
+				return
+			}
+			for event := range sub.Events() {
+				cursor = event.Cursor
+				m := w.marshalSession()
+				m.mu.Lock()
+				id, provider := m.runID, m.provider
+				m.mu.Unlock()
+
+				snapshot, err := host.Snapshot(ctx, control.MarshalExecution{ID: id})
+				if err != nil {
+					continue
+				}
+				state := snapshot.MarshalExecution
+				id = state.RunID
+				if provider == "" {
+					provider = state.Provider
+				}
+				m.mu.Lock()
+				m.runID = id
+				if m.provider == "" {
+					m.provider = provider
+				}
+				m.mu.Unlock()
+				m.hostRunning.Store(state.Running)
+				note := "running"
+				if !state.Running {
+					var cause error
+					if state.Error != "" {
+						cause = errors.New(state.Error)
+					}
+					note, _ = marshalExecuteOutcome(state.Run, cause, state.StopCause != "", state.StopCause)
+				}
+				panel := newMarshalPanel(id, provider, state.Run, note)
+				panel.Stopped = state.Error != ""
+				w.marshalPublish(m, id, panel)
+				w.presentHostContinuations(ctx, state)
+				if !state.Running && completed != state.RequestID {
+					completed = state.RequestID
+					m.mu.Lock()
+					drain := m.onIdle
+					queued := m.nextProvider != "" || len(m.nextTaskMoves) > 0 || len(m.nextStop) > 0
+					m.mu.Unlock()
+					if queued && drain != nil {
+						drain()
+					}
+					w.ensureMarshalDraftWatch(w.workDir, provider, id)
+				}
+
+			}
+			sub.Close()
+		}
+	})
+}

@@ -59,6 +59,29 @@ type RunResume struct{}
 func (RunResume) operation()   {}
 func (RunResume) Name() string { return "run/resume" }
 
+type MarshalExecute struct{}
+
+func (MarshalExecute) operation()   {}
+func (MarshalExecute) Name() string { return "marshal/execute" }
+
+type MarshalStop struct{}
+
+func (MarshalStop) operation()   {}
+func (MarshalStop) Name() string { return "marshal/stop" }
+
+type MarshalExecution struct{ ID string }
+
+func (MarshalExecution) query() {}
+
+type MarshalExecutionState struct {
+	RunID, Provider, StopCause string
+	Continuations              []string
+	Run                        marshal.Run
+	Running                    bool
+	Error                      string
+	RequestID                  string
+}
+
 type TaskRetry struct{}
 
 func (TaskRetry) operation()   {}
@@ -79,6 +102,8 @@ type RunDTO struct {
 	Tasks                []TaskDTO
 }
 type Snapshot struct {
+	MarshalExecution MarshalExecutionState
+
 	CodexBoundary struct{ Status, Reason string }
 
 	AuthorityVerifyStateBackup viewdata.BackupProof
@@ -160,6 +185,8 @@ type ReceiptState uint8
 
 const (
 	Completed ReceiptState = iota + 1
+	Accepted
+	Failed
 )
 
 type Receipt struct {

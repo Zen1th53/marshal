@@ -60,6 +60,7 @@ type Runtime struct {
 	projectIdentityAt    time.Time
 	projectIdentityValue string
 
+	executionHostActive        bool
 	ownerLock                  *os.File
 	ownerMu                    sync.Mutex
 	closed                     bool

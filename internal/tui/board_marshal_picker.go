@@ -308,7 +308,7 @@ func (w *Workspace) pickMarshal(ctx context.Context, provider string) {
 	}
 	m := w.marshalSession()
 	m.mu.Lock()
-	busy := m.busy
+	busy := m.busy || m.hostRunning.Load()
 	if busy {
 		m.nextProvider = provider
 	}
@@ -330,7 +330,7 @@ func (w *Workspace) applyQueuedMarshal(ctx context.Context) {
 	m.mu.Lock()
 	p := m.nextProvider
 	m.nextProvider = ""
-	if (m.busy || w.commandBusy.Load()) && p != "" {
+	if (m.busy || m.hostRunning.Load() || w.commandBusy.Load()) && p != "" {
 		m.nextProvider = p
 		m.mu.Unlock()
 		return

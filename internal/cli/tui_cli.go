@@ -26,6 +26,15 @@ func (c *command) tui(ctx context.Context, args []string) error {
 // runWorkspace launches the full interactive workspace for a ready project.
 func (c *command) runWorkspace(ctx context.Context, runtime *app.Runtime, args []string) error {
 	options := parseWorkspaceArgs(args)
+	var host *app.ExecutionHost
+	if options.executionHost {
+		var err error
+		host, err = app.NewExecutionHost(runtime)
+		if err != nil {
+			return err
+		}
+		defer host.Shutdown(context.Background())
+	}
 	workspace := tui.NewWorkspace(runtime.Store(), runtime.ProjectID(), options.sessionID)
 	workspace.SetTheme(options.theme, options.animation)
 	// The terminal line about a repository Marshal just started is covered by
@@ -62,6 +71,10 @@ func (c *command) runWorkspace(ctx context.Context, runtime *app.Runtime, args [
 		// Without a binding the execution service cannot be addressed, so
 		// Control refuses rather than acting on a guessed identity.
 		workspace.AttachRuntime(nil, "")
+	}
+
+	if host != nil {
+		workspace.AttachExecutionHost(host)
 	}
 
 	// Bring up the Community Cloud for this session, if one is configured.
@@ -102,6 +115,7 @@ func (c *command) runWorkspace(ctx context.Context, runtime *app.Runtime, args [
 }
 
 type workspaceOptions struct {
+	executionHost  bool
 	sessionID      string
 	theme          tui.ThemeMode
 	animation      bool
@@ -129,6 +143,8 @@ func parseWorkspaceArgs(args []string) workspaceOptions {
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
+		case arg == "--execution-host":
+			options.executionHost = true
 		case arg == "--claude":
 			options.nativeClaude = append([]string{}, args[i+1:]...)
 			return options

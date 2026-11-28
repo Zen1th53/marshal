@@ -174,3 +174,12 @@ func TestRunWorkspaceRefusesBindingChangedAfterRuntimeAdmission(t *testing.T) {
 		t.Fatalf("workspace accepted a binding changed after admission:\n%s", stdout.String())
 	}
 }
+
+func TestExecutionHostStartupOption(t *testing.T) {
+	if parseWorkspaceArgs(nil).executionHost {
+		t.Fatal("legacy must remain the default")
+	}
+	if !parseWorkspaceArgs([]string{"--execution-host"}).executionHost {
+		t.Fatal("host option was ignored")
+	}
+}

@@ -843,7 +843,7 @@ func (w *Workspace) marshalBusy() bool {
 	m := w.marshalSession()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.busy
+	return m.busy || m.hostRunning.Load()
 }
 
 // defaultChangeAmend runs the amendment through the same code marshalAmend

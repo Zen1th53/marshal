@@ -2,12 +2,14 @@ package control
 
 import (
 	"context"
+	"os"
 	"sync"
 )
 
 // Hub distributes transient invalidations, never durable replay. A cursor from
 // another epoch or an older sequence requires a fresh snapshot.
 type Hub struct {
+	closed   bool
 	mu       sync.Mutex
 	cursor   Cursor
 	capacity int
@@ -29,6 +31,10 @@ func (h *Hub) Subscribe(ctx context.Context, cursor Cursor) (Subscription, error
 		return nil, err
 	}
 	h.mu.Lock()
+	if h.closed {
+		h.mu.Unlock()
+		return nil, os.ErrClosed
+	}
 	s := &subscription{hub: h, events: make(chan Event, h.capacity), done: make(chan struct{})}
 	h.subs[s] = struct{}{}
 	if cursor != h.cursor {
@@ -47,6 +53,9 @@ func (h *Hub) Subscribe(ctx context.Context, cursor Cursor) (Subscription, error
 func (h *Hub) Publish(target string, revision int64) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.closed {
+		return
+	}
 	h.cursor.Sequence++
 	e := Event{Cursor: h.cursor, Kind: Invalidated, TargetID: target, Revision: revision}
 	for s := range h.subs {
@@ -84,3 +93,13 @@ func (h *Hub) closeLocked(s *subscription) {
 	}
 }
 func (s *subscription) Close() { s.hub.mu.Lock(); defer s.hub.mu.Unlock(); s.hub.closeLocked(s) }
+
+// Close disconnects subscribers when the host has joined its operations.
+func (h *Hub) Close() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.closed = true
+	for s := range h.subs {
+		h.closeLocked(s)
+	}
+}
