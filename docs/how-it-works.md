@@ -36,9 +36,9 @@ Once approved, tasks are dispatched to assigned worker agents (such as Claude Co
 
 ---
 
-## 3. Cross-Provider Review (Reviewing Phase)
+## 3. Independent Review (Reviewing Phase)
 
-To prevent models from overlooking their own mistakes, every hand-in is reviewed by **another agent with a fresh context**:
+By default, every hand-in is reviewed by **another agent with a fresh context**:
 
 - **No Self-Grading**: The reviewer runs in a session of its own, started clean: it shares no conversation with the worker and never resumes the worker's session. A provider other than the worker's is preferred (if Codex implemented a task, Claude Code or Antigravity reviews it). When no other provider is available, the worker's own provider reviews in a new session, and the review records that fallback and its session.
 - **Criteria Verification**: The reviewer inspects the Git diff against the plan's acceptance criteria, checking code quality, missing edge cases, and adherence to project invariants.
@@ -64,6 +64,11 @@ When the independent verifier confirms that all tests and criteria pass:
 1. **Merge**: Marshal integrates the task branches cleanly into your repository's `main` branch.
 2. **State Finalization**: Run metrics, completion proofs, and task history are durably written to `.marshal/state.db`.
 3. **Closure**: The run closes to `main`; the chat receives `[Marshal] The run closed: …`.
+
+Task changes follow an enforced transition table: invalid moves are refused,
+including attempts to skip review or reopen terminal work without an authorized
+plan amendment. Interrupted merges and closes recover from durable evidence;
+a changed target or incomplete checkout is checked before recovery continues.
 
 ## Architecture lifecycle
 

@@ -106,7 +106,9 @@ The views open over the home screen and keep their own keys; `Esc` or `1` return
 
 ### Marshal chat
 
-The docked chat's pane title is the **MARSHAL CHAT** strip: the provider and model, whether the chat is bound to this run (`● live`), the stage, how many requests it answered and the input state (`input clear` or `input waiting`; nothing before the Board has looked at it), then `[m] switch`. Everything below the strip is drawn by the provider CLI itself.
+The docked chat's pane title is the **MARSHAL CHAT** strip: the provider and model, whether the chat is bound to this run (`● live`), the stage, how many requests it answered and the input state (`input clear` or `input waiting`; nothing before the Board has looked at it), then `[m] switch`. Structured mode displays correlated messages and replies; paste mode displays the
+provider terminal. `/view chat pending` shows uncertain delivery, and
+`/view chat resolve <message-ID>` acknowledges it after you check provider history.
 
 ---
 
@@ -128,7 +130,8 @@ The Web Board is the Board as a simple web page. It updates live (at most four t
 
 ### What you can do from the web
 
-Only what the Board offers right now. Each button presses the card's key through the Board's own handler for it; nothing on the page builds a command of its own.
+Only what the Board offers right now. Each button sends a typed action bound to
+the displayed card and its decision. A stale or repeated action is refused.
 
 | On the page | The same as in the terminal |
 |---|---|
@@ -168,6 +171,21 @@ A button works once and only for the card the page shows: if the card changed, o
 ```
 
 ---
+
+## Architecture view and findings
+
+Open **Architecture** on the Web Board and select **Refresh diagram** to load the
+current drawing and findings. Findings appear on parts, connections and areas.
+Click one, or focus it and press `Enter` or `Space`, to open its popover beside
+the diagram. It shows severity, status, source and file evidence; close it with
+its close button or `Esc`.
+
+Use **All**, **Error**, **Warning** or **Info** to filter findings.
+**Only problem places** focuses the drawing on places with matching findings.
+These filters change the view, not the accepted architecture.
+
+The separate architecture review opens with a roomy layout for nested parts,
+connections and labels. Acceptance and change requests stay in that review.
 
 ## Architecture lifecycle
 

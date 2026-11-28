@@ -227,6 +227,16 @@ marshal --json memory list
 | `MARSHAL_CODEX_TRUST_PROFILE` | Default edition: `off` stops Marshal from adding its trust profile to Codex launches. |
 | `BOARD_TRUECOLOR` | `1` draws the Board in 24-bit colour, as `COLORTERM=truecolor` or `24bit` does, for a terminal that takes 24-bit colour but does not set `COLORTERM`. |
 
+### Final-check provider
+
+`final-provider` defaults to `any`: choose any enabled, installed provider with
+tool access and capacity, preferring a family that did not implement the work.
+Pin a family with `/marshal settings final-provider <family>` for the next run.
+Every selection still needs a fresh session distinct from workers and reviewers,
+native model identity and evidence bound to the exact checked commit. If none
+qualifies, the run pauses with the reason. The final model check is required for
+canonical completion in both editions.
+
 ### Chat transport
 
 Board chat selects structured delivery by default for qualified providers. Claude
