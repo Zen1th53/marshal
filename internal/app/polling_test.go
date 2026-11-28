@@ -33,7 +33,7 @@ func TestPollingServicePollsWithoutSubscribers(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	service.Start(ctx)
 	deadline := time.Now().Add(time.Second)
-	for reads.Load() < 3 && time.Now().Before(deadline) {
+	for (reads.Load() < 3 || host.reads.Load() < 3) && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)
 	}
 	cancel()
