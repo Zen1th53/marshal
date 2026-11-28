@@ -40,12 +40,55 @@ func init() {
 // probeSocketExclusion tests an actual listening broker outside the credential
 // and known tmux directories. A successful sandbox launch alone is insufficient.
 func probeSocketExclusion(ctx context.Context) error {
-	directory, err := os.MkdirTemp("", "worker-probe-")
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	// Check an unrelated location and each granted directory. A directory-wide
+	// exception must not pass merely because the unrelated broker was denied.
+	roots := []string{""}
+	seen := map[string]bool{}
+	for _, socket := range allowedWorkerSockets() {
+		root := filepath.Dir(socket)
+		if !seen[root] {
+			seen[root] = true
+			roots = append(roots, root)
+		}
+	}
+	for _, root := range roots {
+		if err := probeSocketDirectory(ctx, root); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func probeSocketDirectory(ctx context.Context, root string) error {
+	// Place neighboring probes directly beside grants, rather than in a child
+	// directory, to detect exceptions matching just the socket's parent.
+	directory := root
+	if root == "" {
+		directory, err := os.MkdirTemp("", "worker-probe-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(directory)
+		return probeSocketPath(ctx, filepath.Join(directory, "broker.sock"))
+	}
+	file, err := os.CreateTemp(directory, ".worker-probe-*")
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(directory)
-	socket := filepath.Join(directory, "broker.sock")
+	socket := file.Name()
+	defer os.Remove(socket)
+	if err := file.Close(); err != nil {
+		return err
+	}
+	if err := os.Remove(socket); err != nil {
+		return err
+	}
+	return probeSocketPath(ctx, socket)
+}
+
+func probeSocketPath(ctx context.Context, socket string) error {
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		return err
@@ -60,8 +103,6 @@ func probeSocketExclusion(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
 	cmd := exec.CommandContext(ctx, executable, socketProbeArg, socket)
 	output, err := CombinedOutput(cmd)
 	if err != nil {

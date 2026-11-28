@@ -212,7 +212,10 @@ boundary after assembling these descriptors; descriptors added afterward are
 outside this check. These checks are not a general same-account isolation guarantee.
 At operator startup, a bounded probe creates a real socket outside the excluded
 directories, verifies host connectivity, and attempts a connection inside the
-worker boundary. Host connectivity is checked again after refusal, so a removed
+worker boundary. It also probes a non-allowlisted socket directly beside each
+registered worker socket, so a directory-wide exception cannot pass the proof.
+All attempts share a five-second deadline; inability to create a neighboring
+probe leaves exclusion unproven. Host connectivity is checked again after refusal, so a removed
 listener cannot attest exclusion. The child must attest refusal; failure to run
 the probe leaves mutations disabled. The current Linux boundary fails this probe because arbitrary
 host sockets remain reachable. On macOS, newly prepared workers may connect only
