@@ -18,20 +18,20 @@ import (
 	"github.com/Zen1th53/marshal/internal/proposalmcp"
 )
 
-// preparePermissionProposal validates and dispatches permission proposals without
-// a Workspace callback. The returned function runs only after SubmitProposal
+// preparePermissionProposal validates and dispatches permission and intake
+// proposals without a Workspace callback. The returned function runs after SubmitProposal
 // durably admits the occurrence under the authenticated launch lock.
 // Other interactive actions remain with their composition adapter.
 func (h *ExecutionHost) preparePermissionProposal(ctx context.Context, payload json.RawMessage) (func(string) error, bool, error) {
 	var p struct {
-		Action, Key, Value, Path, Provider, Model string
-		MemoryID                                  string `json:"id"`
+		Action, Key, Value, Path, Provider, Model, Language string
+		MemoryID                                            string `json:"id"`
 	}
 	if err := json.Unmarshal(payload, &p); err != nil {
 		return nil, true, mcpProposalRefusal(marshal.RefusalCodeParseInvalid, err)
 	}
 	switch p.Action {
-	case "read", "continue", "setting", "harness-verify", "memory":
+	case "read", "continue", "setting", "harness-verify", "memory", "intake":
 	default:
 		return nil, false, nil
 	}
@@ -42,7 +42,7 @@ func (h *ExecutionHost) preparePermissionProposal(ctx context.Context, payload j
 	if len(payload)+len("MARSHAL_PROPOSAL ") > proposalmcp.MaxProposalBytes {
 		return invalid()
 	}
-	for _, value := range []string{p.Action, p.Key, p.Value, p.Path, p.Provider, p.Model, p.MemoryID} {
+	for _, value := range []string{p.Action, p.Key, p.Value, p.Path, p.Provider, p.Model, p.MemoryID, p.Language} {
 		if strings.ContainsFunc(value, unicode.IsControl) {
 			return invalid()
 		}
@@ -51,6 +51,16 @@ func (h *ExecutionHost) preparePermissionProposal(ctx context.Context, payload j
 		return nil, true, mcpProposalRefusal(marshal.RefusalCodeParseInvalid, err)
 	}
 	switch p.Action {
+	case "intake":
+		if strings.TrimSpace(p.Language) == "" || len(p.Language) > 100 {
+			return invalid()
+		}
+		return func(id string) error {
+			if err := h.runtime.SaveMarshalIntake(p.Language); err != nil {
+				return err
+			}
+			return h.runtime.MCPService(nil).RecordProposalState(ctx, id, "applied", "")
+		}, true, nil
 	case "read", "continue":
 		if !filepath.IsAbs(p.Path) || filepath.Clean(p.Path) != p.Path {
 			return invalid()
@@ -138,7 +148,7 @@ func (h *ExecutionHost) preparePermissionProposal(ctx context.Context, payload j
 	}, true, nil
 }
 
-// SubmitProposal dispatches supported permission actions entirely in the host.
+// SubmitProposal dispatches supported permission and intake actions in the host.
 // Composition supplies a fallback only for interactive actions not yet hosted.
 func (h *ExecutionHost) SubmitProposal(ctx context.Context, launch MCPLaunch, raw json.RawMessage, fallback func(MCPProposalInput) (func(string) error, error)) (json.RawMessage, error) {
 	if err := ctx.Err(); err != nil {
