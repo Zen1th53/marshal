@@ -4,11 +4,13 @@ package workerlaunch
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"syscall"
 	"time"
 )
 
@@ -23,6 +25,12 @@ func init() {
 	if err == nil {
 		connection.Close()
 		fmt.Fprintln(os.Stderr, "worker reached non-allowlisted socket")
+		os.Exit(125)
+	}
+	// Resource exhaustion, deadlines, and a dead listener are not evidence of
+	// confinement. Only policy refusal or a hidden pathname can attest it.
+	if !errors.Is(err, syscall.EACCES) && !errors.Is(err, syscall.EPERM) && !errors.Is(err, syscall.ENOENT) {
+		fmt.Fprintln(os.Stderr, "worker socket probe inconclusive:", err)
 		os.Exit(125)
 	}
 	fmt.Print(socketProbeResult)

@@ -17,6 +17,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectid"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 const maxRequestBody = 1 << 20
@@ -62,6 +63,17 @@ func (s *Server) Serve(ctx context.Context, socketPath string) error {
 		listener.Close()
 		os.Remove(socketPath)
 		return fmt.Errorf("local socket directory does not match project state owner")
+	}
+	if s.operator == nil {
+		// This listener exposes only the worker protocol. Operator authority
+		// lives on a separate endpoint and must never enter the allowlist.
+		revoke, err := workerlaunch.RegisterWorkerSocket(socketPath)
+		if err != nil {
+			listener.Close()
+			os.Remove(socketPath)
+			return err
+		}
+		defer revoke()
 	}
 	peerUID := s.peerUID
 	if peerUID == nil {

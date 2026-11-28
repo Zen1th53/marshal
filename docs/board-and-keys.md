@@ -214,8 +214,15 @@ At operator startup, a bounded probe creates a real socket outside the excluded
 directories, verifies host connectivity, and attempts a connection inside the
 worker boundary. The child must attest refusal; failure to run the probe leaves
 mutations disabled. The current Linux boundary fails this probe because arbitrary
-host sockets remain reachable. Even a passing probe on macOS cannot enable
-mutations until a worker API/MCP-only allowlist is implemented on both platforms. Event streams admit
+host sockets remain reachable. On macOS, newly prepared workers may connect only
+to Unix sockets registered by the host worker API server; operator listeners are
+never registered. The profile protects granted socket names and their ancestors
+against worker replacement or renaming. Stopping the listener revokes its grant
+for subsequent launches. MCP uses its existing FIFO transport and needs no Unix
+socket exception. Resource exhaustion, connection refusal from a dead listener,
+and timeouts do not count as a successful exclusion probe. Even a passing probe
+on macOS cannot enable mutations until Linux enforces the complete allowlist.
+Event streams admit
 at most 16 concurrent subscribers per operator server and expire after five
 minutes; clients must reconnect. HTTP header, request, idle, and blocked-write
 timeouts also apply. An event write's deadline is the earlier of five seconds

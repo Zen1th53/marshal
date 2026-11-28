@@ -44,3 +44,51 @@ func TestWorkerCannotConnectToArbitraryHostSocket(t *testing.T) {
 		t.Fatalf("worker reached moved host socket: %s %v", output, err)
 	}
 }
+
+func TestWorkerSocketAllowlist(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	if _, err := EnsureOperator(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	socket := filepath.Join(t.TempDir(), "worker.sock")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	revoke, err := RegisterWorkerSocket(socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer revoke()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestAllowedWorkerSocketHelper$", "--", socket)
+	if output, err := CombinedOutput(cmd); err != nil {
+		t.Fatalf("registered worker transport refused: %s %v", output, err)
+	}
+	// Registering one protocol endpoint must not permit adjacent host brokers.
+	if err := probeSocketExclusion(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	cmd = exec.Command("/bin/mv", socket, socket+"-moved")
+	if output, err := CombinedOutput(cmd); err == nil {
+		t.Fatalf("worker moved granted socket: %s", output)
+	}
+	revoke()
+	cmd = exec.Command(os.Args[0], "-test.run=^TestOperatorSocketWorkerHelper$", "--", socket)
+	if output, err := CombinedOutput(cmd); err != nil {
+		t.Fatalf("revoked transport accessible: %s %v", output, err)
+	}
+}
+
+func TestAllowedWorkerSocketHelper(t *testing.T) {
+	for i, arg := range os.Args {
+		if arg == "--" && i+1 < len(os.Args) {
+			connection, err := net.Dial("unix", os.Args[i+1])
+			if err != nil {
+				t.Fatal(err)
+			}
+			connection.Close()
+			return
+		}
+	}
+}
