@@ -23,7 +23,7 @@ import (
 type ExecutionHost struct {
 	ownerQuestionSlot      chan struct{}
 	ownerQuestionCancel    context.CancelFunc
-	permissionDecisionMu   sync.Mutex
+	permissionDecisionSlot chan struct{}
 	proposalDecisions      map[string]hostProposalDecision
 	proposalDecisionCancel context.CancelFunc
 	proposalSubmissions    map[*hostProposalSubmission]struct{}
@@ -97,7 +97,7 @@ func NewExecutionHost(r *Runtime) (*ExecutionHost, error) {
 	}
 	r.executionHostActive = true
 	r.ownerMu.Unlock()
-	return &ExecutionHost{ownerQuestionSlot: make(chan struct{}, 1), ControlAdapter: NewControlAdapter(r), services: map[string]*MarshalService{}, executions: map[string]*hostExecution{}, nativeCancels: map[string][]context.CancelFunc{}, commands: map[string]control.Command{}, receipts: map[string]control.Receipt{}, done: make(chan struct{})}, nil
+	return &ExecutionHost{permissionDecisionSlot: make(chan struct{}, 1), ownerQuestionSlot: make(chan struct{}, 1), ControlAdapter: NewControlAdapter(r), services: map[string]*MarshalService{}, executions: map[string]*hostExecution{}, nativeCancels: map[string][]context.CancelFunc{}, commands: map[string]control.Command{}, receipts: map[string]control.Receipt{}, done: make(chan struct{})}, nil
 }
 
 // BindMarshal installs composition for future admissions, never replacing the

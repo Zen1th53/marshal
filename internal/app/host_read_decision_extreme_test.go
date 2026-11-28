@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/authz"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -17,6 +18,80 @@ import (
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/inbox"
 )
+
+func TestHostQueuedProposalDecisionHonorsCancellation(t *testing.T) {
+	r := architectureServerRuntime(t)
+	if err := r.store.InitMCPProposals(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	host, err := NewExecutionHost(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Shutdown(context.Background())
+	local, err := r.OpenLocalControl(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	launch := MCPLaunch{ID: "launch", Owner: "chat", Provider: "codex", Session: "session"}
+	tr := &blockedBrokerTransport{entered: make(chan struct{}), closed: make(chan struct{})}
+	if err := host.Brokers().BindBrokerTransport(launch.ID, launch.Owner, launch.Provider, tr); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"first", "second"} {
+		raw, _ := json.Marshal(map[string]any{"submission_id": id, "proposal": map[string]string{"action": "read", "path": t.TempDir()}})
+		if _, err := host.SubmitProposal(t.Context(), launch, raw, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pending := host.PendingPermissions()
+	if len(pending) != 2 {
+		t.Fatalf("pending: %+v", pending)
+	}
+	first := make(chan error, 1)
+	go func() { first <- host.DecideProposalPermission(local.Context(t.Context()), pending[0], false, "owner") }()
+	select {
+	case <-tr.entered:
+	case <-time.After(time.Second):
+		t.Fatal("first decision did not reach receiver")
+	}
+	observed := make(chan bool, 1)
+	go func() { observed <- host.ProposalDecisionDelivered(pending[0]) }()
+	select {
+	case delivered := <-observed:
+		if delivered {
+			t.Fatal("blocked delivery reported as delivered")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("delivery observation waited for the provider")
+	}
+	// The provider remains blocked throughout this call. Its timeout must
+	// cancel the waiting decision before either admission or delivery.
+	ctx, cancel := context.WithTimeout(local.Context(t.Context()), 20*time.Millisecond)
+	defer cancel()
+	second := make(chan error, 1)
+	go func() { second <- host.DecideProposalPermission(ctx, pending[1], false, "owner") }()
+	select {
+	case err := <-second:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("waiting decision: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("waiting decision ignored cancellation")
+	}
+	record, err := r.store.MCPProposal(t.Context(), r.ProjectID(), pending[1].ProposalID)
+	if err != nil || record.State != "admitted" || len(host.PendingPermissions()) != 2 {
+		t.Fatalf("cancelled decision changed authority: %+v %v", record, err)
+	}
+	shutdown, cancelShutdown := context.WithTimeout(t.Context(), time.Second)
+	defer cancelShutdown()
+	if err := host.Shutdown(shutdown); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-first; err == nil {
+		t.Fatal("shutdown delivery succeeded")
+	}
+}
 
 func TestHostReadProposalBoardDecisionWithoutTUI(t *testing.T) {
 	for _, allow := range []bool{true, false} {

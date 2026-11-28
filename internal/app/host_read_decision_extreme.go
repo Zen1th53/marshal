@@ -49,8 +49,10 @@ func (h *ExecutionHost) DecideProposalPermission(ctx context.Context, req permis
 	if !HostsProposalPermission(req) || req.SourceLaunch == "" || req.ProposalID == "" || req.SourceOccurrence != req.ProposalID {
 		return model.ErrInvalid
 	}
-	h.permissionDecisionMu.Lock()
-	defer h.permissionDecisionMu.Unlock()
+	if err := h.lockPermissionDecision(ctx); err != nil {
+		return err
+	}
+	defer h.unlockPermissionDecision()
 	h.mu.Lock()
 	if h.closed {
 		h.mu.Unlock()
@@ -60,6 +62,7 @@ func (h *ExecutionHost) DecideProposalPermission(ctx context.Context, req permis
 	h.proposalDecisionCancel = cancel
 	h.wg.Add(1)
 	pending, pendingOK := h.permissions[req.Key()]
+	decision, decided := h.proposalDecisions[req.ProposalID]
 	h.mu.Unlock()
 	defer func() {
 		cancel()
@@ -68,7 +71,6 @@ func (h *ExecutionHost) DecideProposalPermission(ctx context.Context, req permis
 		h.mu.Unlock()
 		h.wg.Done()
 	}()
-	decision, decided := h.proposalDecisions[req.ProposalID]
 	if decided {
 		if decision.request != req || decision.allow != allow || decision.source != source {
 			return model.ErrConflict
@@ -115,10 +117,12 @@ func (h *ExecutionHost) DecideProposalPermission(ctx context.Context, req permis
 				return errors.Join(err, finishErr)
 			}
 			decision = hostProposalDecision{request: req, allow: allow, source: source, owner: launch.Owner, provider: launch.Provider, session: launch.Session, applicationErr: err}
+			h.mu.Lock()
 			if h.proposalDecisions == nil {
 				h.proposalDecisions = make(map[string]hostProposalDecision)
 			}
 			h.proposalDecisions[req.ProposalID] = decision
+			h.mu.Unlock()
 			return nil
 		}()
 		b.mu.Unlock()
@@ -141,7 +145,9 @@ func (h *ExecutionHost) DecideProposalPermission(ctx context.Context, req permis
 		return err
 	}
 	decision.delivered = true
+	h.mu.Lock()
 	h.proposalDecisions[req.ProposalID] = decision
+	h.mu.Unlock()
 	h.ResolvePermission(req.Key())
 	return decision.applicationErr
 }
