@@ -2,11 +2,44 @@ package workerlaunch
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 )
+
+func TestWorkerCannotReachHostAbstractSocket(t *testing.T) {
+	address := fmt.Sprintf("@worker-boundary-%d-%d", os.Getpid(), time.Now().UnixNano())
+	listener, err := net.Listen("unix", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	control, err := net.DialTimeout("unix", address, time.Second)
+	if err != nil {
+		t.Fatalf("host socket unavailable: %v", err)
+	}
+	control.Close()
+	t.Setenv("HOME", t.TempDir())
+	cmd := exec.Command(os.Args[0], "-test.run=^TestWorkerSocketProbe$", "--", address)
+	output, err := CombinedOutput(cmd)
+	if err != nil {
+		t.Fatalf("host abstract broker exclusion: %s %v", output, err)
+	}
+}
+
+func TestWorkerSocketProbe(t *testing.T) {
+	if len(os.Args) < 3 || os.Args[len(os.Args)-2] != "--" {
+		return
+	}
+	conn, err := net.DialTimeout("unix", os.Args[len(os.Args)-1], time.Second)
+	if err == nil {
+		conn.Close()
+		t.Fatal("worker reached host broker socket")
+	}
+}
 
 func TestWorkerCannotReadCredentialThroughHostProc(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
