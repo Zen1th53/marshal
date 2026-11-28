@@ -185,3 +185,11 @@ for (const [view,key] of [['lanes','step'],['machine','state'],['machine','trans
 }
 vm.runInContext('awStatus="verified";awOnly=true;awDraw()',context);
 assert.equal(walk($('aw-views')).filter(n=>n.attrs['data-arch-key']==='state' || n.attrs['data-arch-key']==='transition').length,0,'logic filters retained findings');
+// Stale verification must visibly lose its green lifecycle presentation.
+const staleFinding={title:'Retained verification',status:'verified',severity:'warning',source:'reviewer',evidence:'checks.log',stale:true,stale_reason:'Anchor removed or unresolved'};
+context.staleFinding=staleFinding;
+vm.runInContext('awOpen(testSVG,anchor,"checkout",[staleFinding])',context);
+function descendants(node) {return [node,...node.children.flatMap(descendants)];}
+const staleNodes=descendants(testSVG.children.at(-1));
+assert.ok(staleNodes.some(n=>n.textContent==='stale · verified' && n.attrs['data-status']==='stale'));
+assert.ok(staleNodes.some(n=>(n.textContent||'').includes('Anchor removed or unresolved')));

@@ -14,6 +14,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 
 	"github.com/Zen1th53/marshal/internal/archconform"
+	aw "github.com/Zen1th53/marshal/internal/architectureworkspace"
 	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
@@ -112,7 +113,12 @@ func (s *MarshalService) architectureHandInFindings(ctx context.Context, t marsh
 		}
 	}
 
-	for _, f := range archconform.Check(m, h.FilesTouched, parts, archconform.GoModule(gomod), read) {
+	findings := archconform.Check(m, h.FilesTouched, parts, archconform.GoModule(gomod), read)
+	observations := aw.WithProvenance(aw.Conformance(findings), aw.Provenance{Delivery: aw.StableID("hand-in", t.PlanTaskID+"\x00"+h.ResultCommit), Commit: h.ResultCommit, Task: t.PlanTaskID})
+	if _, err := s.runtime.store.ObserveArchitectureWorkspace(ctx, s.runtime.ProjectID(), accepted.Contract, observations); err != nil {
+		return nil, err
+	}
+	for _, f := range findings {
 		if f.Kind == "unowned" && added[f.File] && architectureProductionSource(f.File) {
 			blocking = append(blocking, f.String()+"; place it inside a declared owning part, or ask the Marshal to revise the architecture")
 		}

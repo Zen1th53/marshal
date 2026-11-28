@@ -12,20 +12,35 @@ import (
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
 
+type Provenance struct {
+	Task        string `json:"task,omitempty"`
+	Reviewer    string `json:"reviewer,omitempty"`
+	Session     string `json:"session,omitempty"`
+	DraftDigest string `json:"draft_digest,omitempty"`
+	Delivery    string `json:"delivery"`
+	Commit      string `json:"commit,omitempty"`
+	ObservedAt  string `json:"observed_at,omitempty"`
+}
+
 type Finding struct {
-	ID       string   `json:"id"`
-	Kind     string   `json:"kind"`
-	Anchors  []string `json:"anchors"`
-	Created  string   `json:"created"`
-	Updated  string   `json:"updated"`
-	Title    string   `json:"title"`
-	Severity string   `json:"severity"`
-	Evidence string   `json:"evidence"`
-	Source   string   `json:"source"`
-	Status   string   `json:"status"`
-	Part     string   `json:"part,omitempty"`
-	Edge     string   `json:"edge,omitempty"`
-	Area     string   `json:"area,omitempty"`
+	Provenance       []Provenance `json:"provenance,omitempty"`
+	EvidenceRevision int64        `json:"evidence_revision,omitempty"`
+	EvidenceAt       string       `json:"evidence_at,omitempty"`
+	Stale            bool         `json:"stale,omitempty"`
+	StaleReason      string       `json:"stale_reason,omitempty"`
+	ID               string       `json:"id"`
+	Kind             string       `json:"kind"`
+	Anchors          []string     `json:"anchors"`
+	Created          string       `json:"created"`
+	Updated          string       `json:"updated"`
+	Title            string       `json:"title"`
+	Severity         string       `json:"severity"`
+	Evidence         string       `json:"evidence"`
+	Source           string       `json:"source"`
+	Status           string       `json:"status"`
+	Part             string       `json:"part,omitempty"`
+	Edge             string       `json:"edge,omitempty"`
+	Area             string       `json:"area,omitempty"`
 }
 type Snapshot struct {
 	Logic         *LogicView                          `json:"logic,omitempty"`

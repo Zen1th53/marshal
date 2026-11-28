@@ -94,7 +94,11 @@ func FindingList(s Snapshot) string {
 				continue
 			}
 			listed[f.ID] = true
-			fmt.Fprintf(&out, "  [%s / %s] %s — %s\n", f.Severity, f.Status, f.Title, f.Evidence)
+			status := f.Status
+			if f.Stale {
+				status = "stale · " + status
+			}
+			fmt.Fprintf(&out, "  [%s / %s] %s — %s\n", f.Severity, status, f.Title, f.Evidence)
 		}
 	}
 	if out.Len() == 0 {

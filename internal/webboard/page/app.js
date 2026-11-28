@@ -1068,7 +1068,8 @@
       title.textContent = f.title; detail.textContent = [f.evidence || "No file evidence", f.source].join(" · ");
       var severity = document.createElement("span"), status = document.createElement("span");
       severity.className = "aw-severity aw-" + (f.severity === "error" ? "error" : f.severity === "warning" ? "warning" : "info"); severity.textContent = f.severity;
-      status.className = "aw-status"; status.textContent = f.status; status.setAttribute("data-status", f.status);
+      status.className = "aw-status"; status.textContent = f.stale ? "stale · " + f.status : f.status; status.setAttribute("data-status", f.stale ? "stale" : f.status);
+      if (f.stale) detail.textContent += " · " + f.stale_reason;
       if (!awSnapshot.read_only && f.id && typeof frame !== "undefined") {
         var statusCap = ((frame.settingsActions || {}).capabilities || []).find(function (c) { return c.op === "architecture/finding.status" && c.target.id === f.id; });
         if (statusCap) {
@@ -1202,7 +1203,7 @@
         var actors={}; (layout.nodes || []).forEach(function(n) {var actor=logic.actors[n.id];if(actor)actors[actor]=Math.min(actors[actor]===undefined ? n.y : actors[actor],n.y);});
         Object.keys(actors).sort().forEach(function(actor,i) {
           var y=actors[actor]-35;
-          var lane=awSVG("g",{class:"aw-zone",style:"--zone:var(--aw-z-"+zoneNames[i%6]+");--zone-bg:var(--aw-z-"+zoneNames[i%6]+"-bg)"});
+          var lane=awSVG("g",{class:"aw-zone","data-zone":zoneNames[i%6]});
           lane.appendChild(awSVG("rect",{x:16,y:y,width:layout.width-32,height:180,rx:14,class:"aw-plane"}));
           lane.appendChild(awSVG("text",{x:30,y:y+22,class:"aw-label"},actor));
           drawing.appendChild(lane);
