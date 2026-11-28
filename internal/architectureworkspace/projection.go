@@ -1,4 +1,4 @@
-// Package architectureworkspace projects accepted contracts without persistence.
+// Package architectureworkspace projects accepted contracts and durable workspace records.
 package architectureworkspace
 
 import (
@@ -12,29 +12,60 @@ import (
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
 
+type Provenance struct {
+	Task        string `json:"task,omitempty"`
+	Reviewer    string `json:"reviewer,omitempty"`
+	Session     string `json:"session,omitempty"`
+	DraftDigest string `json:"draft_digest,omitempty"`
+	Delivery    string `json:"delivery"`
+	Commit      string `json:"commit,omitempty"`
+	ObservedAt  string `json:"observed_at,omitempty"`
+}
+
 type Finding struct {
-	Title    string `json:"title"`
-	Severity string `json:"severity"`
-	Evidence string `json:"evidence"`
-	Source   string `json:"source"`
-	Status   string `json:"status"`
-	Part     string `json:"part,omitempty"`
-	Edge     string `json:"edge,omitempty"`
-	Area     string `json:"area,omitempty"`
+	Provenance       []Provenance `json:"provenance,omitempty"`
+	EvidenceRevision int64        `json:"evidence_revision,omitempty"`
+	EvidenceAt       string       `json:"evidence_at,omitempty"`
+	Stale            bool         `json:"stale,omitempty"`
+	StaleReason      string       `json:"stale_reason,omitempty"`
+	ID               string       `json:"id"`
+	Kind             string       `json:"kind"`
+	Anchors          []string     `json:"anchors"`
+	Created          string       `json:"created"`
+	Updated          string       `json:"updated"`
+	Title            string       `json:"title"`
+	Severity         string       `json:"severity"`
+	Evidence         string       `json:"evidence"`
+	Source           string       `json:"source"`
+	Status           string       `json:"status"`
+	Part             string       `json:"part,omitempty"`
+	Edge             string       `json:"edge,omitempty"`
+	Area             string       `json:"area,omitempty"`
 }
 type Snapshot struct {
-	Title    string                              `json:"title"`
-	Notice   string                              `json:"notice"`
-	Layouts  map[string]architecturecodec.Layout `json:"layouts"`
-	Findings map[string][]Finding                `json:"findings"`
-	Members  map[string][]string                 `json:"members"`
-	Areas    map[string][]Finding                `json:"areas"`
+	Logic         *LogicView                          `json:"logic,omitempty"`
+	Baseline      *Baseline                           `json:"baseline,omitempty"`
+	Evidence      []EvidenceRef                       `json:"evidence_refs,omitempty"`
+	Coverage      []Coverage                          `json:"coverage,omitempty"`
+	History       []SetRef                            `json:"history,omitempty"`
+	Selected      *SetRef                             `json:"selected,omitempty"`
+	ReadOnly      bool                                `json:"read_only,omitempty"`
+	StaleBaseline bool                                `json:"stale_baseline,omitempty"`
+	Functions     map[string][]Capability             `json:"functions,omitempty"`
+	Records       *Records                            `json:"records,omitempty"`
+	Title         string                              `json:"title"`
+	Notice        string                              `json:"notice"`
+	Layouts       map[string]architecturecodec.Layout `json:"layouts"`
+	Findings      map[string][]Finding                `json:"findings"`
+	Members       map[string][]string                 `json:"members"`
+	Areas         map[string][]Finding                `json:"areas"`
 }
 
 // Project uses contract parents as areas because contracts have no area type.
 // Every finding belongs to an element or a containing area, including the root.
 func Project(c projectcontext.Contract, observations []Finding) (Snapshot, error) {
 	out := Snapshot{Title: c.ID, Findings: map[string][]Finding{}, Areas: map[string][]Finding{}, Members: map[string][]string{}}
+	out.Logic = projectLogic(c)
 	parents := map[string]string{}
 	areaIDs := map[string]bool{}
 	edges := map[string]projectcontext.Connection{}
@@ -138,7 +169,7 @@ func rollup(parents map[string]string, id string, seen map[string]bool) {
 func Conformance(findings []archconform.Finding) []Finding {
 	out := []Finding{}
 	for _, f := range findings {
-		out = append(out, Finding{Title: f.String(), Evidence: f.File, Part: f.Part, Source: "conformance", Severity: "error", Status: "open"})
+		out = append(out, Finding{Kind: f.Kind, Title: f.String(), Evidence: f.File, Part: f.Part, Source: "conformance", Severity: "error", Status: "open"})
 	}
 	return out
 }
@@ -148,7 +179,7 @@ func Reviewer(mismatches []string) []Finding {
 	out := []Finding{}
 	for _, text := range mismatches {
 		fields := strings.SplitN(text, ":", 4)
-		f := Finding{Title: text, Source: "reviewer", Severity: "warning", Status: "open"}
+		f := Finding{Kind: "mismatch", Title: text, Source: "reviewer", Severity: "warning", Status: "open"}
 		if len(fields) > 1 {
 			f.Evidence = strings.TrimSpace(fields[0])
 			f.Part = strings.TrimSpace(fields[1])

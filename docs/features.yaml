@@ -1,6 +1,87 @@
 version: 1
 features:
+  - id: architecture-finding-producers
+    name: Durable architecture producer findings and anchor freshness
+    status: partial
+    editions: [default, governed]
+    sources:
+      - internal/architectureworkspace/producers.go
+      - internal/store/architecture_workspace.go
+      - internal/app/architecture_producers.go
+      - internal/app/architecture_conformance_extreme.go
+      - internal/webboard/page/app.js
+      - internal/tui/webboard_architecture.go
+    tests:
+      - internal/store.TestArchitectureProducerDeliveryRegressionAndPartialReruns
+      - internal/store.TestArchitectureAnchorRenameMoveDeleteAndStaleEvidence
+      - internal/store.TestArchitectureDesignReviewReplayAndExplicitAlias
+      - internal/app.TestArchitectureProducersPersistBeforeWorkspaceRead
+    docs:
+      - docs/architecture-workspace.md
+    web:
+      - routeOrCommand: "#architecture"
+        anchor: 'if (f.stale) detail.textContent'
+        kind: view
+    tui:
+      - routeOrCommand: /marshal architecture list
+        anchor: 'architectureworkspace.FindingList(s)'
+        kind: view
+
+  - id: architecture-set-history
+    name: Immutable local architecture revisions and Board history selector
+    status: partial
+    editions: [default, governed]
+    sources:
+      - internal/architectureworkspace/sets.go
+      - internal/store/architecture_sets.go
+      - internal/app/architecture_sets.go
+      - internal/webboard/architecture.go
+      - internal/tui/webboard.go
+      - internal/webboard/page/app.js
+    tests:
+      - internal/architectureworkspace.TestSetLegacyRoundTripAndReferences
+      - internal/architectureworkspace.TestSetIdentityAcrossRevisions
+      - internal/store.TestArchitectureSetCASAndHistoricalStability
+      - internal/webboard.TestArchitectureHistoricalEndpoint
+    docs:
+      - docs/architecture-workspace.md
+    web:
+      - routeOrCommand: "#architecture"
+        anchor: '$("aw-revision").onchange = awLoad;'
+        kind: control
+    tui:
+      - routeOrCommand: w → Architecture
+        anchor: 'srv.ConfigureArchitecture('
+        kind: view
+
+  - id: architecture-function-status
+    name: Architecture function status, finding lifecycle and read-only terminal list
+    status: partial
+    editions: [default, governed]
+    sources:
+      - internal/architectureworkspace/functions.go
+      - internal/webboard/page/app.js
+      - internal/tui/webboard_architecture.go
+      - internal/store/architecture_workspace.go
+    tests:
+      - internal/architectureworkspace.TestFunctionsExplicitOwnershipAndUnknownStatus
+      - internal/architectureworkspace.TestFindingListKeepsPlannedAndGroupsAreas
+      - internal/store.TestWorkspaceFindingLifecycleCASAndReobservation
+      - internal/tui.TestWebArchitectureFindingStatusReceipt
+      - internal/webboard.TestFindingStatusPayload
+    docs:
+      - docs/architecture-workspace.md
+    web:
+      - routeOrCommand: "#architecture"
+        anchor: 'function awFunctions('
+        kind: control
+    tui:
+      - routeOrCommand: /marshal architecture list
+        anchor: 'func (w *Workspace) architectureFindingList('
+        kind: control
+
   - id: attributable-question-answers
+    status: unknown
     name: Question answers bound to the current question and durable delivery receipt
     editions: [default, governed]
     sources:
@@ -25,6 +106,7 @@ features:
         kind: control
 
   - id: authenticated-settings-actions
+    status: unknown
     name: Authenticated browser project settings and ULTRA execution changes with durable receipts
     editions: [default, governed]
     sources:
@@ -51,6 +133,7 @@ features:
         kind: control
 
   - id: browser-entitlement-request
+    status: unknown
     name: Browser entitlement requests with tracked outcomes and interrupted request reconciliation
     editions: [governed]
     sources:
@@ -73,6 +156,7 @@ features:
 
   # ---- Web Board features ---------------------------------------------------
   - id: F01
+    status: unknown
     name: ULTRA supervision mode, entitlement and execution switch
     editions: [default, governed]
     sources:
@@ -93,6 +177,7 @@ features:
         kind: control
 
   - id: execution-mode-display
+    status: unknown
     name: Effective execution mode and serial work explanations on home screens
     editions: [default, governed]
     sources:
@@ -120,6 +205,7 @@ features:
         kind: view
 
   - id: F02
+    status: unknown
     name: Effective worker concurrency and per-provider lane limits
     editions: [default, governed]
     sources:
@@ -142,6 +228,7 @@ features:
         kind: control
 
   - id: F03
+    status: unknown
     name: Final model verifier and verification proof status
     editions: [default, governed]
     sources:
@@ -165,6 +252,7 @@ features:
         kind: view
 
   - id: F04
+    status: unknown
     name: Independent cross-review per task hand-in
     editions: [default, governed]
     sources:
@@ -185,6 +273,7 @@ features:
         kind: view
 
   - id: F05
+    status: unknown
     name: Independent design review of a draft before plan approval
     editions: [default]
     sources:
@@ -198,6 +287,7 @@ features:
     tui: []
 
   - id: F06
+    status: unknown
     name: Architecture conformance check on task hand-in
     editions: [default]
     sources:
@@ -210,6 +300,7 @@ features:
     tui: []
 
   - id: F07
+    status: unknown
     name: Task instruction control mode (free or strict)
     editions: [default, governed]
     sources:
@@ -227,6 +318,7 @@ features:
         kind: control
 
   - id: F08
+    status: unknown
     name: Task and close acceptance mode (marshal, marshal-then-user, user)
     editions: [default, governed]
     sources:
@@ -248,6 +340,7 @@ features:
         kind: control
 
   - id: F09
+    status: unknown
     name: Marshal chat execution rights (none, read-only, small-tasks)
     editions: [default, governed]
     sources:
@@ -267,6 +360,7 @@ features:
         kind: control
 
   - id: F10
+    status: unknown
     name: Task rework limit before reassignment or escalation
     editions: [default, governed]
     sources:
@@ -284,6 +378,7 @@ features:
         kind: control
 
   - id: F11
+    status: unknown
     name: Provider quota windows and dispatch eligibility
     editions: [default, governed]
     sources:
@@ -305,6 +400,7 @@ features:
         kind: view
 
   - id: F12
+    status: unknown
     name: Global worker concurrency cap across providers
     editions: [default]
     sources:
@@ -327,6 +423,7 @@ features:
         kind: control
 
   - id: F13
+    status: unknown
     name: Provider failover order on quota exhaustion
     editions: [default]
     sources:
@@ -348,6 +445,7 @@ features:
         kind: control
 
   - id: F14
+    status: unknown
     name: Task and plan budget ceilings (tokens, money, wall time)
     editions: [default, governed]
     sources:
@@ -369,6 +467,7 @@ features:
         kind: control
 
   - id: F15
+    status: unknown
     name: Host thermal guard and lane cap reduction request
     editions: [default, governed]
     sources:
@@ -391,6 +490,7 @@ features:
         kind: view
 
   - id: F16
+    status: unknown
     name: Worker liveness heartbeat and stale lane signal
     editions: [default, governed]
     sources:
@@ -412,6 +512,7 @@ features:
         kind: view
 
   - id: F17
+    status: unknown
     name: Task and run waiting reason diagnosis
     editions: [default, governed]
     sources:
@@ -433,6 +534,7 @@ features:
         kind: view
 
   - id: F18
+    status: unknown
     name: Pending approvals inbox, age and decision controls
     editions: [default, governed]
     sources:
@@ -460,6 +562,7 @@ features:
         kind: control
 
   - id: F19
+    status: unknown
     name: Paused and stopped run cause, raw error and recovery action
     editions: [default, governed]
     sources:
@@ -480,6 +583,7 @@ features:
         kind: control
 
   - id: F20
+    status: unknown
     name: Memory review queue, candidate decisions and retention view
     editions: [default, governed]
     sources:
@@ -501,6 +605,7 @@ features:
         kind: control
 
   - id: F21
+    status: unknown
     name: Security view, enforcement claims and permission decisions
     editions: [default, governed]
     sources:
@@ -520,6 +625,7 @@ features:
         kind: control
 
   - id: F22
+    status: unknown
     name: Verify view for claims, evidence and claim return
     editions: [default, governed]
     sources:
@@ -538,6 +644,7 @@ features:
         kind: control
 
   - id: F23
+    status: unknown
     name: Task diff viewer and reviewer verdict details
     editions: [default, governed]
     sources:
@@ -557,6 +664,7 @@ features:
         kind: view
 
   - id: F24
+    status: unknown
     name: Earlier-session discovery and granted continuation import
     editions: [default, governed]
     sources:
@@ -575,6 +683,7 @@ features:
         kind: control
 
   - id: F25
+    status: unknown
     name: Requirements card review, line editing and confirmation
     editions: [default, governed]
     sources:
@@ -595,6 +704,7 @@ features:
         kind: control
 
   - id: F26
+    status: unknown
     name: Plan summary inspection and plan approval gate
     editions: [default, governed]
     sources:
@@ -615,6 +725,7 @@ features:
         kind: control
 
   - id: F27
+    status: unknown
     name: Settings presets (Fast, Balanced, Strict) with diff preview
     editions: [default, governed]
     sources:
@@ -626,6 +737,7 @@ features:
     tui: []
 
   - id: F28
+    status: unknown
     name: Run-end and owner-attention notifications
     editions: [default, governed]
     sources:
@@ -642,6 +754,7 @@ features:
 
   # ---- /marshal subcommands and top-level commands ---------------------------
   - id: TUI-CMD-marshal
+    status: unknown
     name: Start goal planning or display Marshal run status and usage
     editions: [default, governed]
     sources:
@@ -661,6 +774,7 @@ features:
         kind: control
 
   - id: TUI-CMD-marshal-chat
+    status: unknown
     name: Open or focus capability-qualified structured chat with durable turns and visible paste fallback
     editions: [default, governed]
     sources:
@@ -697,6 +811,7 @@ features:
         kind: control
 
   - id: TUI-CMD-marshal-architecture
+    status: unknown
     name: Open the accepted or proposed project architecture in the browser
     editions: [default, governed]
     sources:
@@ -712,6 +827,7 @@ features:
         kind: control
 
   - id: TUI-CMD-marshal-web
+    status: unknown
     name: Open the Web Board on a fresh one-use loopback link
     editions: [default, governed]
     sources:
@@ -733,6 +849,7 @@ features:
         kind: control
 
   - id: TUI-CMD-marshal-draft-discard
+    status: unknown
     name: Discard an unimported plan draft and reopen chat
     editions: [default, governed]
     sources:
@@ -746,6 +863,7 @@ features:
         kind: control
 
   - id: TUI-CMD-marshal-help
+    status: unknown
     name: Display Marshal subcommand usage text
     editions: [default, governed]
     sources:
@@ -764,6 +882,7 @@ features:
         kind: view
 
   - id: TUI-CMD-marshal-status
+    status: unknown
     name: Print Marshal run state, tasks, criteria, budget and completion report
     editions: [default, governed]
     sources:
@@ -785,6 +904,7 @@ features:
         kind: view
 
   - id: TUI-CMD-marshal-model
+    status: unknown
     name: Switch the Marshal chat provider and persist for the project
     editions: [default, governed]
     sources:
@@ -800,6 +920,7 @@ features:
         kind: control
 
   - id: TUI-CMD-marshal-approve
+    status: unknown
     name: Review exact plan scope and approve eligible work
     editions: [default, governed]
     sources:
@@ -819,6 +940,7 @@ features:
         kind: control
 
   - id: TUI-CMD-marshal-use-plan
+    status: unknown
     name: Run the current approved Process 04 plan through Process 05
     editions: [default, governed]
     sources:
@@ -832,6 +954,7 @@ features:
         kind: control
 
   - id: TUI-CMD-marshal-approve-task
+    status: unknown
     name: Approve a Process 05 task paused for the owner
     editions: [default, governed]
     sources:
@@ -845,6 +968,7 @@ features:
         kind: control
 
   - id: TUI-CMD-marshal-import
+    status: unknown
     name: Import a finished CLI task through approval and merge
     editions: [default, governed]
     sources:
@@ -858,6 +982,7 @@ features:
         kind: control
 
   - id: TUI-CMD-marshal-accept
+    status: unknown
     name: Apply result acceptance through the run writer when idle or during execution
     editions: [default, governed]
     sources:
@@ -874,6 +999,7 @@ features:
         kind: control
 
   - id: TUI-CMD-marshal-return
+    status: unknown
     name: Return a handed-in task through the run writer when idle or during execution
     editions: [default, governed]
     sources:
@@ -890,6 +1016,7 @@ features:
         kind: control
 
   - id: TUI-CMD-marshal-retry
+    status: unknown
     name: Retry a bound returned or escalated attempt through the run writer
     editions: [default, governed]
     sources:
@@ -910,6 +1037,7 @@ features:
         kind: control
 
   - id: TUI-CMD-marshal-reassign
+    status: unknown
     name: Reassign an escalated or queued task to another worker provider
     editions: [default, governed]
     sources:
@@ -927,6 +1055,7 @@ features:
         kind: control
 
   - id: TUI-CMD-marshal-cancel
+    status: unknown
     name: Cancel an escalated task and hold the run for plan review
     editions: [default, governed]
     sources:
@@ -943,6 +1072,7 @@ features:
         kind: control
 
   - id: TUI-CMD-marshal-close
+    status: unknown
     name: Close a verified run and deliver changes to the target branch
     editions: [default, governed]
     sources:
@@ -957,6 +1087,7 @@ features:
         kind: control
 
   - id: TUI-CMD-marshal-stop
+    status: unknown
     name: Cancel the running Marshal operation while preserving run state
     editions: [default, governed]
     sources:
@@ -973,6 +1104,7 @@ features:
         kind: control
 
   - id: TUI-CMD-marshal-resume
+    status: unknown
     name: Continue a stopped or interrupted Marshal run
     editions: [default, governed]
     sources:
@@ -987,6 +1119,7 @@ features:
         kind: control
 
   - id: TUI-CMD-marshal-amend
+    status: unknown
     name: Propose, approve or deny a Marshal plan amendment
     editions: [default, governed]
     sources:
@@ -1000,6 +1133,7 @@ features:
         kind: control
 
   - id: TUI-CMD-marshal-settings
+    status: unknown
     name: List effective settings or modify a value with usage errors and project recovery hints
     editions: [default, governed]
     sources:
@@ -1021,6 +1155,7 @@ features:
         kind: control
 
   - id: TUI-CMD-mode
+    status: unknown
     name: View or switch session supervision mode label (/mode)
     editions: [default, governed]
     sources:
@@ -1035,6 +1170,7 @@ features:
         kind: control
 
   - id: TUI-CMD-ultra
+    status: unknown
     name: View ULTRA status, switch ULTRA execution or request entitlement (/ultra)
     editions: [default, governed]
     sources:
@@ -1050,6 +1186,7 @@ features:
         kind: control
 
   - id: TUI-CMD-task-model
+    status: unknown
     name: Open model picker for an individual task (/task-model)
     editions: [default, governed]
     sources:
@@ -1065,6 +1202,7 @@ features:
         kind: control
 
   - id: TUI-CMD-pause
+    status: unknown
     name: Pause active execution runs and hold Marshal dispatch (/pause)
     editions: [default, governed]
     sources:
@@ -1080,6 +1218,7 @@ features:
         kind: control
 
   - id: TUI-CMD-resume
+    status: unknown
     name: Resume paused execution runs and release dispatch hold (/resume)
     editions: [default, governed]
     sources:
@@ -1095,6 +1234,7 @@ features:
         kind: control
 
   - id: TUI-CMD-cancel
+    status: unknown
     name: Cancel an execution run and its provider turns (/cancel)
     editions: [default, governed]
     sources:
@@ -1109,6 +1249,7 @@ features:
         kind: control
 
   - id: TUI-CMD-stop-all
+    status: unknown
     name: Stop all background worker sessions while keeping Marshal active (/stop all)
     editions: [default, governed]
     sources:
@@ -1129,6 +1270,7 @@ features:
         kind: control
 
   - id: TUI-CMD-models
+    status: unknown
     name: List available models for the active or specified provider (/models)
     editions: [default, governed]
     sources:
@@ -1143,6 +1285,7 @@ features:
         kind: view
 
   - id: TUI-CMD-model
+    status: unknown
     name: View or select execution model preferences per provider (/model)
     editions: [default, governed]
     sources:
@@ -1158,6 +1301,7 @@ features:
         kind: control
 
   - id: TUI-CMD-effort
+    status: unknown
     name: Configure reasoning effort for future runs (/effort)
     editions: [default, governed]
     sources:
@@ -1172,6 +1316,7 @@ features:
         kind: control
 
   - id: TUI-CMD-budget
+    status: unknown
     name: Display budget consumption or propose goal budget limits (/budget)
     editions: [default, governed]
     sources:
@@ -1186,6 +1331,7 @@ features:
         kind: control
 
   - id: TUI-CMD-notify
+    status: unknown
     name: Configure bell and desktop notifications per project (/notify)
     editions: [default, governed]
     sources:
@@ -1200,6 +1346,7 @@ features:
         kind: control
 
   - id: TUI-CMD-view
+    status: unknown
     name: Switch Board/classic views and control tmux worker panes (/view, /focus, /takeover)
     editions: [default, governed]
     sources:
@@ -1217,6 +1364,7 @@ features:
         kind: control
 
   - id: TUI-CMD-help
+    status: unknown
     name: Display command overview and full reference (/help, /?)
     editions: [default, governed]
     sources:
@@ -1234,6 +1382,7 @@ features:
         kind: view
 
   - id: TUI-CMD-quit
+    status: unknown
     name: Exit the terminal workspace (/quit, /exit)
     editions: [default, governed]
     sources:
@@ -1248,6 +1397,7 @@ features:
         kind: control
 
   - id: TUI-CMD-goal
+    status: unknown
     name: Create, edit, inspect or cancel project goals and constraints (/goal)
     editions: [default, governed]
     sources:
@@ -1262,6 +1412,7 @@ features:
         kind: control
 
   - id: TUI-CMD-status
+    status: unknown
     name: Display canonical session status (/status)
     editions: [default, governed]
     sources:
@@ -1280,6 +1431,7 @@ features:
         kind: view
 
   - id: TUI-CMD-verification-review
+    status: unknown
     name: Inspect verification sessions and run native review (/verification, /review)
     editions: [default, governed]
     sources:
@@ -1297,6 +1449,7 @@ features:
         kind: view
 
   - id: TUI-CMD-learning-reports
+    status: unknown
     name: Inspect learning, optimization, provenance, trust, fingerprints, playbooks and replay index
     editions: [default, governed]
     sources:
@@ -1321,6 +1474,7 @@ features:
         kind: view
 
   - id: TUI-CMD-inspect
+    status: unknown
     name: Inspect claim, evidence, checkpoint, task, handoff or approval records (/inspect)
     editions: [default, governed]
     sources:
@@ -1335,6 +1489,7 @@ features:
         kind: view
 
   - id: TUI-CMD-approvals
+    status: unknown
     name: List, inspect and decide pending authenticated approvals (/approvals, /approval, /approve, /reject)
     editions: [default, governed]
     sources:
@@ -1359,6 +1514,7 @@ features:
         kind: control
 
   - id: TUI-CMD-claims-evidence
+    status: unknown
     name: View advisory routing, agent roster, claims and evidence records (/route, /agents, /claims, /evidence)
     editions: [default, governed]
     sources:
@@ -1383,6 +1539,7 @@ features:
         kind: view
 
   - id: TUI-CMD-collaboration
+    status: unknown
     name: Send team session messages and handoffs (/msg, /say, /handoff)
     editions: [default, governed]
     sources:
@@ -1405,6 +1562,7 @@ features:
         kind: control
 
   - id: TUI-CMD-checkpoint-rollback
+    status: unknown
     name: Create, inspect and restore checkpoints and backups (/checkpoint, /rollback, /backup)
     editions: [default, governed]
     sources:
@@ -1426,6 +1584,7 @@ features:
         kind: control
 
   - id: TUI-CMD-doctor
+    status: unknown
     name: Run workspace and provider setup diagnostics (/doctor)
     editions: [default, governed]
     sources:
@@ -1440,6 +1599,7 @@ features:
         kind: control
 
   - id: TUI-CMD-tasks
+    status: unknown
     name: List, inspect and control runtime tasks (/tasks, /task)
     editions: [default, governed]
     sources:
@@ -1455,6 +1615,7 @@ features:
         kind: control
 
   - id: TUI-CMD-low-level-reports
+    status: unknown
     name: Inspect policy, sandbox, runtime, fingerprint, reinjection, termination, context and blind status
     editions: [default, governed]
     sources:
@@ -1480,6 +1641,7 @@ features:
         kind: view
 
   - id: TUI-CMD-memory
+    status: unknown
     name: List, search, review, promote and configure project memory (/memory)
     editions: [default, governed]
     sources:
@@ -1497,6 +1659,7 @@ features:
         kind: control
 
   - id: TUI-CMD-providers-harness
+    status: unknown
     name: Probe and select provider harnesses (/provider, /providers, /harness)
     editions: [default, governed]
     sources:
@@ -1516,6 +1679,7 @@ features:
         kind: control
 
   - id: TUI-CMD-permissions-egress
+    status: unknown
     name: Manage read grants, credentials, continuation and per-run egress (/permission, /continue, /egress)
     editions: [default, governed]
     sources:
@@ -1537,6 +1701,7 @@ features:
         kind: control
 
   - id: TUI-CMD-store-export-alignment
+    status: unknown
     name: Check store integrity, export evidence bundles and inspect alignment (/store, /export, /alignment)
     editions: [default, governed]
     sources:
@@ -1558,6 +1723,7 @@ features:
         kind: view
 
   - id: TUI-CMD-diff
+    status: unknown
     name: Inspect bounded git diff inventory (/diff)
     editions: [default, governed]
     sources:
@@ -1572,6 +1738,7 @@ features:
         kind: view
 
   - id: TUI-CMD-update
+    status: unknown
     name: Check for or install Marshal software updates (/update)
     editions: [default, governed]
     sources:
@@ -1587,6 +1754,7 @@ features:
         kind: control
 
   - id: TUI-CMD-provider-native
+    status: unknown
     name: Invoke native provider control planes and neutral operations (/codex, /claude, /opencode, /agy, /mcp, /skills, /login, /logout)
     editions: [default, governed]
     sources:
@@ -1614,6 +1782,7 @@ features:
         kind: control
 
   - id: TUI-CMD-sessions
+    status: unknown
     name: List native provider conversations and governed runs (/sessions)
     editions: [default, governed]
     sources:
@@ -1629,6 +1798,7 @@ features:
 
   # ---- TUI key bindings and action palette -----------------------------------
   - id: TUI-KEY-home-core
+    status: unknown
     name: Board home primary keys (Enter chat, y safe action, w Web Board, s say, q quit, a architecture)
     editions: [default, governed]
     sources:
@@ -1658,6 +1828,7 @@ features:
         kind: control
 
   - id: TUI-KEY-first-run-prompts
+    status: unknown
     name: First-run From-you prompt keys (t telemetry disable, g agy sign-in, y provider check)
     editions: [default, governed]
     sources:
@@ -1676,6 +1847,7 @@ features:
         kind: control
 
   - id: TUI-KEY-body-views
+    status: unknown
     name: Board views (1–8, h, b) and in-view provider verify (v) and route-around (r) keys
     editions: [default, governed]
     sources:
@@ -1707,6 +1879,7 @@ features:
         kind: view
 
   - id: TUI-KEY-shortcuts-and-fkeys
+    status: unknown
     name: Action palette (Space/Ctrl+K), help overlay (?), Marshal picker (m), stop workers (Ctrl+X) and F1–F12
     editions: [default, governed]
     sources:
@@ -1742,6 +1915,7 @@ features:
         kind: control
 
   - id: TUI-KEY-task-diff-D
+    status: unknown
     name: Task diff against base overlay key (D) and mouse hit regions
     editions: [default, governed]
     sources:
@@ -1756,6 +1930,7 @@ features:
 
   # ---- TUI home screen rendering ---------------------------------------------
   - id: TUI-HOME-minimal-screen
+    status: unknown
     name: Terminal Board home header, Now, From you, Web status, key bar, footer and dock strip
     editions: [default, governed]
     sources:
@@ -1777,6 +1952,7 @@ features:
         kind: view
 
   - id: TUI-HOME-operational-projection
+    status: unknown
     name: Terminal Home and Run view projection of tasks, lanes, quota, Activity, steps, chat health and readiness
     editions: [default, governed]
     sources:
@@ -1816,6 +1992,7 @@ features:
 
   # ---- TUI cards and overlays ------------------------------------------------
   - id: TUI-CARD-paused
+    status: unknown
     name: Paused run cards (quota, auth, orphan, timeout, lease, interrupted, stalled, stopped, new_plan)
     editions: [default, governed]
     sources:
@@ -1836,6 +2013,7 @@ features:
         kind: control
 
   - id: TUI-CARD-decision-architecture
+    status: unknown
     name: Architecture decision card and owner-only browser review link
     editions: [default]
     sources:
@@ -1861,6 +2039,7 @@ features:
         reason: "Only you can accept the architecture, in the browser: a opens it, c copies its link."
 
   - id: TUI-CARD-decision-web-only
+    status: unknown
     name: Bound terminal rendering and actions for plan, inbox, guard, what-next, ask and goal-change cards
     editions: [default, governed]
     sources:
@@ -1878,6 +2057,7 @@ features:
     tui: []
 
   - id: TUI-CARD-unreachable-inspector
+    status: unknown
     name: Terminal task inspector and lane Enter worker-pane jump
     editions: [default, governed]
     sources:
@@ -1893,6 +2073,7 @@ features:
     tui: []
 
   - id: TUI-CARD-overlays
+    status: unknown
     name: Terminal KEYS help overlay, Marshal provider picker, task-model picker and classic transcript screen
     editions: [default, governed]
     sources:
@@ -1915,6 +2096,7 @@ features:
 
   # ---- TUI popups and prompts ------------------------------------------------
   - id: TUI-POPUP-permissions
+    status: unknown
     name: Permission request popup and inbox routing for read, credential, network, memory and marshal-command
     editions: [default, governed]
     sources:
@@ -1934,6 +2116,7 @@ features:
         kind: control
 
   - id: TUI-POPUP-onboarding-and-auth
+    status: unknown
     name: Provider auth preflight, launch Marshal picker, opening animation and Blocked screen
     editions: [default, governed]
     sources:
@@ -1953,6 +2136,7 @@ features:
         kind: view
 
   - id: TUI-POPUP-composer-and-views
+    status: unknown
     name: Multi-line answer overlay, command completion menu, diff viewer and MCP failure report
     editions: [default, governed]
     sources:
@@ -1971,6 +2155,7 @@ features:
 
   # ---- Notices sent into the Marshal chat ------------------------------------
   - id: TUI-NOTICE-runtime-chat
+    status: unknown
     name: Runtime notices to the Marshal chat on run close, recovered review, plan draft, guard and architecture events
     editions: [default, governed]
     sources:
@@ -1992,6 +2177,7 @@ features:
         kind: view
 
   - id: TUI-NOTICE-pause-and-offline-replay
+    status: unknown
     name: Durable chat and Board notices for pauses, approval outcomes, resume failures and offline replay
     editions: [default, governed]
     sources:
@@ -2011,6 +2197,7 @@ features:
 
   # ---- Settings and policy ---------------------------------------------------
   - id: session-mode
+    status: unknown
     name: Per-session supervision mode label (manual, auto, ultra)
     editions: [default, governed]
     sources:
@@ -2027,6 +2214,7 @@ features:
         kind: control
 
   - id: ultra-entitlement-gate
+    status: unknown
     name: ULTRA entitlement authorization gate (capability ultra.marshal)
     editions: [default, governed]
     sources:
@@ -2045,6 +2233,7 @@ features:
         reason: "ULTRA is unavailable: no cryptographically verified entitlement is active."
 
   - id: ultra-execution
+    status: unknown
     name: Independent project ULTRA execution preference (parallel vs standard execution)
     editions: [default, governed]
     sources:
@@ -2073,6 +2262,7 @@ features:
         kind: control
 
   - id: ultra-request
+    status: unknown
     name: Community cloud ULTRA entitlement request (/ultra request)
     editions: [governed]
     sources:
@@ -2088,6 +2278,7 @@ features:
         kind: control
 
   - id: ultra-delegation
+    status: unknown
     name: ULTRA goal-confirmation delegation capability (ultra.delegate)
     editions: [default, governed]
     sources:
@@ -2105,6 +2296,7 @@ features:
         reason: "ULTRA status: ACTIVE — delegation is unavailable; confirmations are still required."
 
   - id: tier-policy
+    status: unknown
     name: Dispatch tier policy (Standard vs Ultra concurrency evaluation)
     editions: [default, governed]
     sources:
@@ -2122,6 +2314,7 @@ features:
         kind: view
 
   - id: cross-review-required
+    status: unknown
     name: Independent cross-review requirement policy
     editions: [default, governed]
     sources:
@@ -2145,6 +2338,7 @@ features:
         kind: control
 
   - id: verifier-required
+    status: unknown
     name: Final model verifier policy switch and checks-only proof selection
     editions: [default, governed]
     sources:
@@ -2157,6 +2351,7 @@ features:
     tui: []
 
   - id: setting-control
+    status: unknown
     name: Project setting control (free or strict task instructions)
     editions: [default, governed]
     sources:
@@ -2181,6 +2376,7 @@ features:
         kind: control
 
   - id: setting-acceptance-mode
+    status: unknown
     name: Project setting acceptance-mode (marshal, marshal-then-user, user)
     editions: [default, governed]
     sources:
@@ -2205,6 +2401,7 @@ features:
         kind: control
 
   - id: setting-execution-rights
+    status: unknown
     name: Project setting execution-rights (none, read-only, small-tasks)
     editions: [default, governed]
     sources:
@@ -2229,6 +2426,7 @@ features:
         kind: control
 
   - id: setting-rework-limit
+    status: unknown
     name: Project setting rework-limit
     editions: [default, governed]
     sources:
@@ -2253,6 +2451,7 @@ features:
         kind: control
 
   - id: setting-ultra-concurrency
+    status: unknown
     name: Project setting ultra-concurrency
     editions: [default, governed]
     sources:
@@ -2277,6 +2476,7 @@ features:
         kind: control
 
   - id: setting-provider-limits
+    status: unknown
     name: Project settings codex-limit, claude-limit, agy-limit and opencode-limit
     editions: [default]
     sources:
@@ -2302,6 +2502,7 @@ features:
         kind: control
 
   - id: setting-global-cap
+    status: unknown
     name: Project setting global-cap
     editions: [default]
     sources:
@@ -2325,6 +2526,7 @@ features:
         kind: control
 
   - id: setting-failover-order
+    status: unknown
     name: Project setting failover-order
     editions: [default]
     sources:
@@ -2348,6 +2550,7 @@ features:
         kind: control
 
   - id: setting-provider-enablement
+    status: unknown
     name: Project settings codex-enabled, claude-enabled, agy-enabled and opencode-enabled
     editions: [default, governed]
     sources:
@@ -2376,6 +2579,7 @@ features:
         kind: control
 
   - id: setting-worker-stall-minutes
+    status: unknown
     name: Project setting worker stall window (WorkerStallMinutes)
     editions: [default]
     sources:
@@ -2400,6 +2604,7 @@ features:
         kind: control
 
   - id: setting-budget-tokens
+    status: unknown
     name: Project settings task-tokens and plan-tokens
     editions: [default, governed]
     sources:
@@ -2425,6 +2630,7 @@ features:
         kind: control
 
   - id: setting-budget-money
+    status: unknown
     name: Project settings task-money and plan-money
     editions: [default, governed]
     sources:
@@ -2450,6 +2656,7 @@ features:
         kind: control
 
   - id: setting-budget-wall-time
+    status: unknown
     name: Project settings task-wall-seconds and plan-wall-seconds
     editions: [default, governed]
     sources:
@@ -2475,6 +2682,7 @@ features:
         kind: control
 
   - id: goal-budget-limits
+    status: unknown
     name: Goal revision budget limits (/budget set calls, duration, tokens, cost, handoffs, reserve)
     editions: [default, governed]
     sources:
@@ -2494,6 +2702,7 @@ features:
         kind: control
 
   - id: thermal-guard
+    status: unknown
     name: Host CPU thermal guard and temporary lane-cap overlay
     editions: [default, governed]
     sources:
@@ -2517,6 +2726,7 @@ features:
         kind: view
 
   - id: host-watch-rules
+    status: unknown
     name: Host advisory health rules (disk, memory, CPU throttle, GPU and NVMe temperature)
     editions: [default, governed]
     sources:
@@ -2537,6 +2747,7 @@ features:
         kind: view
 
   - id: owner-plan-gate
+    status: unknown
     name: Owner plan approval gate (governed edition)
     editions: [governed]
     sources:
@@ -2552,6 +2763,7 @@ features:
         kind: control
 
   - id: marshal-self-approves-plan
+    status: unknown
     name: The Marshal approves the plan itself (default edition)
     editions: [default]
     sources:
@@ -2567,6 +2779,7 @@ features:
         kind: view
 
   - id: architecture-owner-accept
+    status: unknown
     name: Owner-only architecture acceptance in the private browser review
     editions: [default]
     sources:
@@ -2588,6 +2801,7 @@ features:
         reason: "Only you can accept the architecture, in the browser: a opens it, c copies its link."
 
   - id: permission-decision-authority
+    status: unknown
     name: Permission decision authority shown in /marshal status (default edition)
     editions: [default]
     sources:
@@ -2605,6 +2819,7 @@ features:
         kind: view
 
   - id: permission-operator-popup
+    status: unknown
     name: Operator permission popup decides (governed edition)
     editions: [governed]
     sources:
@@ -2619,6 +2834,7 @@ features:
         kind: control
 
   - id: session-import-continuation
+    status: unknown
     name: Automatic launch scan and consent for earlier-session import ("granted continuation")
     editions: [default, governed]
     sources:
@@ -2639,6 +2855,7 @@ features:
         kind: control
 
   - id: design-review
+    status: unknown
     name: On-demand and policy-configured independent design review
     editions: [default]
     sources:
@@ -2663,6 +2880,7 @@ features:
         kind: control
 
   - id: architecture-conformance
+    status: unknown
     name: Hand-in architecture conformance enforcement policy
     editions: [default]
     sources:
@@ -2688,6 +2906,7 @@ features:
         kind: control
 
   - id: memory-candidate-review
+    status: unknown
     name: Edition memory candidate complete-read review and promotion rules
     editions: [default, governed]
     sources:
@@ -2711,6 +2930,7 @@ features:
         kind: control
 
   - id: memory-inject-channel
+    status: unknown
     name: Native session memory briefing injection channel (/memory inject)
     editions: [default, governed]
     sources:
@@ -2730,6 +2950,7 @@ features:
         kind: control
 
   - id: flexible-worker-models
+    status: unknown
     name: Edition policy for flexible verified worker models on a plan provider
     editions: [default, governed]
     sources:
@@ -2742,6 +2963,7 @@ features:
     tui: []
 
   - id: provider-limit-fallback
+    status: unknown
     name: Edition policy for reviewer and verifier fallback off quota-limited providers
     editions: [default, governed]
     sources:
@@ -2753,6 +2975,7 @@ features:
     tui: []
 
   - id: governed-provider-switch
+    status: unknown
     name: Edition policy for moving a queued governed task to another provider
     editions: [default, governed]
     sources:
@@ -2768,6 +2991,7 @@ features:
         kind: control
 
   - id: marshal-knowledge-via-recall
+    status: unknown
     name: Edition policy for Marshal knowledge fallback to scoped MCP recall
     editions: [default, governed]
     sources:
@@ -2779,6 +3003,7 @@ features:
     tui: []
 
   - id: automatic-credential-decision
+    status: unknown
     name: Edition policy for automatic runtime provider credential grants
     editions: [default, governed]
     sources:
@@ -2791,6 +3016,7 @@ features:
     tui: []
 
   - id: automatic-outside-reads
+    status: unknown
     name: Edition policy for automatic reads outside the project root
     editions: [default, governed]
     sources:
@@ -2802,6 +3028,7 @@ features:
     tui: []
 
   - id: verification-timeout
+    status: unknown
     name: Repository final verification wall-clock timeout policy
     editions: [default, governed]
     sources:
@@ -2827,6 +3054,7 @@ features:
         kind: control
 
   - id: infra-retry-bounds
+    status: unknown
     name: Infrastructure retry limit and provider cooldown policy before hand-in
     editions: [default, governed]
     sources:
@@ -2853,6 +3081,7 @@ features:
         kind: control
 
   - id: worker-candidate-writes
+    status: unknown
     name: Edition policy for worker candidate memory and design writes
     editions: [default, governed]
     sources:
@@ -2864,6 +3093,7 @@ features:
     tui: []
 
   - id: memory-redacts-secrets
+    status: unknown
     name: Edition policy for secret redaction vs stop in memory content
     editions: [default, governed]
     sources:
@@ -2875,6 +3105,7 @@ features:
     tui: []
 
   - id: worker-host-and-egress-claims
+    status: unknown
     name: Edition worker host environment filtering and network isolation claims
     editions: [default, governed]
     sources:
@@ -2895,6 +3126,7 @@ features:
         kind: view
 
   - id: egress-enforcement-refusal
+    status: unknown
     name: Network work refused without isolation (governed edition)
     editions: [governed]
     sources:
@@ -2911,6 +3143,7 @@ features:
         reason: "Network work is refused here: bubblewrap network isolation or the trusted socat bridge is unavailable."
 
   - id: edition-constants-misc
+    status: unknown
     name: Compiled edition identity and launch confinement constants (About this build)
     editions: [default, governed]
     sources:
@@ -2924,6 +3157,7 @@ features:
     tui: []
 
   - id: marshal-model
+    status: unknown
     name: Marshal chat provider and model selection (/marshal model, m picker)
     editions: [default, governed]
     sources:
@@ -2943,6 +3177,7 @@ features:
         kind: control
 
   - id: notify
+    status: unknown
     name: Project attention notification preference (.marshal/notify, /notify)
     editions: [default, governed]
     sources:
@@ -2962,6 +3197,7 @@ features:
         kind: control
 
   - id: telemetry
+    status: unknown
     name: Anonymous operational telemetry preference and CLI control
     editions: [default, governed]
     sources:
@@ -2983,6 +3219,7 @@ features:
         kind: control
 
   - id: update-check
+    status: unknown
     name: Background release update check and install (MARSHAL_NO_UPDATE_CHECK, /update, F10)
     editions: [default, governed]
     sources:
@@ -3002,6 +3239,7 @@ features:
         kind: control
 
   - id: web-auto-open
+    status: unknown
     name: Web Board browser auto-open at Board startup (MARSHAL_WEB_OPEN)
     editions: [default, governed]
     sources:
@@ -3023,6 +3261,7 @@ features:
         kind: control
 
   - id: env-switches
+    status: unknown
     name: Display and diagnostic environment overrides (MARSHAL_PROVIDER_PATH_ONLY, MARSHAL_NO_USAGE_PROBES, MARSHAL_REDUCED_MOTION, BOARD_TRUECOLOR, NO_COLOR)
     editions: [default, governed]
     sources:
@@ -3036,6 +3275,7 @@ features:
     tui: []
 
   - id: board-defaults-rows
+    status: unknown
     name: Readiness project defaults summary rows (workers, fallback, review, approval)
     editions: [default, governed]
     sources:
@@ -3054,6 +3294,7 @@ features:
         kind: view
 
   - id: protocol-and-inventory-dependencies
+    status: unknown
     name: Compiled protocol digests and side-effect inventory verification
     editions: [default, governed]
     sources:
@@ -3067,6 +3308,7 @@ features:
     tui: []
 
   - id: docs-configuration-disagreements
+    status: unknown
     name: Configuration and workflow documentation generated from settings catalogue
     editions: [default, governed]
     sources:
@@ -3086,6 +3328,7 @@ features:
 
   # ---- Size caps and recovery paths ------------------------------------------
   - id: CAP-required-context-packet
+    status: unknown
     name: Required project context packet byte cap (112 KiB MaximumPacketBytes)
     editions: [default]
     sources:
@@ -3097,6 +3340,7 @@ features:
     tui: []
 
   - id: CAP-provider-envelope
+    status: unknown
     name: Provider JSON envelope byte cap for Marshal role turns (112 KiB)
     editions: [default]
     sources:
@@ -3108,6 +3352,7 @@ features:
     tui: []
 
   - id: CAP-review-prompt
+    status: unknown
     name: Review prompt budget compaction and limited notice delivery
     editions: [default, governed]
     sources:
@@ -3119,6 +3364,7 @@ features:
     tui: []
 
   - id: CAP-worker-brief
+    status: unknown
     name: Worker brief byte cap compaction with return reasons
     editions: [default]
     sources:
@@ -3130,6 +3376,7 @@ features:
     tui: []
 
   - id: CAP-marshal-knowledge-reserve
+    status: unknown
     name: Marshal inline knowledge reserve (16 KiB) with recall fallback
     editions: [default]
     sources:
@@ -3141,6 +3388,7 @@ features:
     tui: []
 
   - id: CAP-verifier-prompt
+    status: unknown
     name: Final check verifier prompt budget (40 KiB) and proof paging
     editions: [default]
     sources:
@@ -3151,6 +3399,7 @@ features:
     tui: []
 
   - id: CAP-amendment-packet
+    status: unknown
     name: Plan amendment packet byte cap (12 KiB) and summary trimming
     editions: [default, governed]
     sources:
@@ -3161,6 +3410,7 @@ features:
     tui: []
 
   - id: CAP-driver-output-stream
+    status: unknown
     name: Worker and check captured output (64 KiB) and JSON stream (8 MiB) bounds
     editions: [default, governed]
     sources:
@@ -3171,6 +3421,7 @@ features:
     tui: []
 
   - id: CAP-git-diff-output
+    status: unknown
     name: Git command and hand-in diff output cap (16 MiB ErrHandInTooLarge)
     editions: [default, governed]
     sources:
@@ -3181,6 +3432,7 @@ features:
     tui: []
 
   - id: CAP-plan-pack-file
+    status: unknown
     name: Plan pack file size limit (64 KiB marshalPackFileLimit)
     editions: [default, governed]
     sources:
@@ -3191,6 +3443,7 @@ features:
     tui: []
 
   - id: CAP-native-planning-context
+    status: unknown
     name: Native planning context caps (96 KiB total, 12 KiB page, 32 KiB RPC)
     editions: [default]
     sources:
@@ -3202,6 +3455,7 @@ features:
     tui: []
 
   - id: CAP-contract-submission
+    status: unknown
     name: Project contract submission (64 KiB) and live MCP proposal frame (4 KiB / 16 KiB) limits
     editions: [default]
     sources:
@@ -3213,6 +3467,7 @@ features:
     tui: []
 
   - id: CAP-process05-question-batch
+    status: unknown
     name: Batched Process 05 transport question packet cap (16 KiB, 8 items)
     editions: [default]
     sources:
@@ -3223,6 +3478,7 @@ features:
     tui: []
 
   - id: CAP-marshal-inbox-view
+    status: unknown
     name: Marshal live inbox view byte cap (64 KiB viewMaxBytes)
     editions: [default, governed]
     sources:
@@ -3233,6 +3489,7 @@ features:
     tui: []
 
   - id: CAP-board-task-diff
+    status: unknown
     name: Board task diff display byte cap (4 MiB taskDiffLimit)
     editions: [default, governed]
     sources:
@@ -3243,6 +3500,7 @@ features:
     tui: []
 
   - id: CAP-mcp-paging-and-wire
+    status: unknown
     name: MCP tool wire and paging caps (events_list, knowledge max_bytes, memory_recall, code_evidence, design_record)
     editions: [default, governed]
     sources:
@@ -3258,6 +3516,7 @@ features:
 
   # ---- MCP tools (internal/mcp) ----------------------------------------------
   - id: MCP-marshal-status-and-digest
+    status: unknown
     name: Marshal run status, digest, approvals and event stream MCP tools (marshal_status, run_digest, marshal_approvals, events_list)
     editions: [default, governed]
     sources:
@@ -3279,6 +3538,7 @@ features:
     tui: []
 
   - id: MCP-runtime-tasks-and-verification
+    status: unknown
     name: Runtime task, agent, artifact and verification MCP tools (tasks_list, task_get, task_claim, task_release, task_run, agents_list, artifacts_list, verification_status, process06_status)
     editions: [default, governed]
     sources:
@@ -3299,6 +3559,7 @@ features:
         kind: view
 
   - id: MCP-proposal-submit
+    status: unknown
     name: Live Marshal proposal submission and receipt MCP tools (marshal_proposal_submit, marshal_proposal_receipt)
     editions: [default]
     sources:
@@ -3312,6 +3573,7 @@ features:
     tui: []
 
   - id: MCP-permission-prompt
+    status: unknown
     name: Marshal chat permission prompt callback MCP tool (marshal_permission_prompt)
     editions: [default, governed]
     sources:
@@ -3327,6 +3589,7 @@ features:
     tui: []
 
   - id: MCP-project-contract-and-architecture
+    status: unknown
     name: Project contract and architecture MCP tools (marshal_project_contract_*, marshal_architecture_*)
     editions: [default]
     sources:
@@ -3345,6 +3608,7 @@ features:
         kind: view
 
   - id: MCP-design-and-memory
+    status: unknown
     name: Design and memory MCP tools (marshal_design_review, design_record, marshal_memory_*, memory_*, task_memory_*, memory_handoff_*, process07_*, process08_*)
     editions: [default, governed]
     sources:
@@ -3362,6 +3626,7 @@ features:
         kind: view
 
   - id: MCP-knowledge-and-code-evidence
+    status: unknown
     name: Project knowledge and worker code-evidence MCP tools (project_*, find_symbol, references, related_files, code_context, code_expand, code_validate)
     editions: [default, governed]
     sources:
@@ -3379,6 +3644,7 @@ features:
     tui: []
 
   - id: MCP-tool-error-diagnostics
+    status: unknown
     name: Structured MCP tool error codes and limit/change detail reporting (toolError)
     editions: [default, governed]
     sources:
@@ -3390,6 +3656,7 @@ features:
 
   # ---- Proposed rows (stay in pending until approved) ------------------------
   - id: L07
+    status: unknown
     name: Headless Web Board hosting without an open terminal Board (WEB-G18)
     editions: [default, governed]
     sources:
@@ -3403,6 +3670,7 @@ features:
         kind: control
 
   - id: L08
+    status: unknown
     name: Enforce declared task state transition table across all runtime moves (RUN-G15)
     editions: [default, governed]
     sources:
@@ -3415,6 +3683,7 @@ features:
     tui: []
 
   - id: L09
+    status: unknown
     name: Unify goal revision budget and run settings budget units and authorities (SET-G9)
     editions: [default, governed]
     sources:
@@ -3426,6 +3695,7 @@ features:
     tui: []
 
   - id: L10
+    status: unknown
     name: Browser-native provider terminal operations (quit, pane attach, provider CLI trust/TTY prompts)
     editions: [default, governed]
     sources:
@@ -3441,6 +3711,7 @@ features:
         kind: control
 
   - id: L11
+    status: unknown
     name: Browser equivalents for shell-level diagnostics and maintenance (checkpoint, rollback, store, export, update install)
     editions: [default, governed]
     sources:
@@ -3455,6 +3726,7 @@ features:
         kind: control
 
   - id: L12
+    status: unknown
     name: Expand low-level runtime and verification reports (/blind, /sandbox, /context)
     editions: [default, governed]
     sources:
@@ -3466,6 +3738,7 @@ features:
     tui: []
 
   - id: L13
+    status: unknown
     name: Optional per-project supervision behavior for manual and auto modes beyond session label (SET-G16)
     editions: [default, governed]
     sources:
@@ -3476,6 +3749,7 @@ features:
     tui: []
 
   - id: L14
+    status: unknown
     name: True no-read execution-rights none mode with required evidence compatibility (SET-G10)
     editions: [default, governed]
     sources:
@@ -3486,6 +3760,7 @@ features:
     tui: []
 
   - id: settings-catalogue-and-history
+    status: unknown
     name: Scoped settings, effective sources, edition policies and committed actor history
     editions: [default, governed]
     sources:
@@ -3550,6 +3825,7 @@ features:
         kind: control
 
   - id: bound-browser-run-controls
+    status: unknown
     name: Browser run pause, stop, resume, worker stop and amendment denial with plan bindings and durable receipts
     editions: [default, governed]
     sources:
@@ -3575,6 +3851,7 @@ features:
         kind: control
 
   - id: bound-browser-work-actions
+    status: unknown
     name: Browser task and worker actions with attempt bindings and durable receipts
     editions: [default, governed]
     sources:
@@ -3602,6 +3879,7 @@ features:
         kind: control
 
   - id: typed-web-decisions
+    status: unknown
     name: Browser decision cards with typed choices bound to the card revision, plan digest approval and requirement line edits
     editions: [default, governed]
     sources:

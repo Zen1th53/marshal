@@ -247,6 +247,9 @@ func (s *MarshalService) revalidateMergeCandidate(ctx context.Context, runID str
 	if err := checkArchitectureReview(&review, architectureRequired); err != nil {
 		return "", err
 	}
+	if err := s.observeArchitectureReview(ctx, t, h, review); err != nil {
+		return "", err
+	}
 	if review.Verdict != marshal.VerdictAccept || review.Reviewer == "" || review.Reviewer == h.Worker || review.Reviewer == s.Reviewer || len(review.EvidenceRefs) == 0 {
 		return "merge refused: the fresh review of the restaged candidate did not accept it", nil
 	}

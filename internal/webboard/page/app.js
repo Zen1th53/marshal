@@ -161,7 +161,7 @@
   function readRoute() {
     var h = decodeURIComponent((location.hash || "").replace(/^#/, ""));
     var parts = h.split("/");
-    var name = sections.indexOf(parts[0]) >= 0 ? parts[0] : "home";
+    var name = h.indexOf("arch-") === 0 ? "architecture" : sections.indexOf(parts[0]) >= 0 ? parts[0] : "home";
     return { name: name, task: name === "work" && parts[1] ? parts[1] : "" };
   }
   function applyRoute(focus) {
@@ -972,7 +972,8 @@
 
   // ---- Accepted architecture workspace ----------------------------------------
   var awRequested = false;
-  var awSnapshot = null, awPopup = null, awReturnFocus = null, awSeverity = "", awOnly = false;
+  var awMode = "technical", awLogicView = "";
+  var awSnapshot = null, awPopup = null, awReturnFocus = null, awSeverity = "", awOnly = false, awKind = "", awStatus = "", awSearch = "";
   function awSVG(tag, attrs, text) {
     var n = document.createElementNS("http://www.w3.org/2000/svg", tag);
     Object.keys(attrs || {}).forEach(function (k) { n.setAttribute(k, attrs[k]); });
@@ -987,15 +988,36 @@
   }
   function awFiltered(items) {
     var severity = awSeverity;
-    return (items || []).filter(function (f) { return !severity || f.severity === severity; });
+    return (items || []).filter(function (f) { return (!severity || f.severity === severity) && (!awStatus || f.status === awStatus) && (!awSearch || [f.title, f.evidence, f.source].join(" ").toLowerCase().includes(awSearch)); });
   }
   function awItems(id) {
     var seen = new Set();
-    return awFiltered((awSnapshot.findings[id] || []).concat(awSnapshot.areas[id] || [])).filter(function (f) {
+    return awKind === "functions" ? [] : awFiltered((awSnapshot.findings[id] || []).concat(awSnapshot.areas[id] || [])).filter(function (f) {
       var key = JSON.stringify(f); if (seen.has(key)) return false; seen.add(key); return true;
     });
   }
-  function awOpen(svg, anchor, id, items, position) {
+  function awFunctions(id) {
+    if (awKind === "problems" || awOnly || awSeverity) return [];
+    return ((awSnapshot.functions || {})[id] || []).filter(function (f) {
+      return (!awStatus || f.status === awStatus) && (!awSearch || [f.title, f.id, id].join(" ").toLowerCase().includes(awSearch));
+    });
+  }
+  function awDeepLink() {
+    if (!awSnapshot || typeof location === "undefined" || !location.hash.startsWith("#arch-")) return;
+    var id; try { id = decodeURIComponent(location.hash.slice(6)); } catch (_) { return; }
+    var element = awSnapshot.records && (awSnapshot.records.elements || {})[id];
+    if (element && element.tombstone) return;
+    var key = element ? element.key.replace(/^area:/, "") : id;
+    var logic = awSnapshot.logic;
+    if (logic && logic.kinds[key]) {
+      awMode = "logic"; $("aw-mode").value = awMode;
+      awLogicView = Object.keys(logic.layouts).find(function (view) { var l=logic.layouts[view]; return (l.nodes || []).concat(l.edges || []).some(function (e) {return e.id === key;}); }) || "";
+      awDraw();
+    }
+    var target = Array.from($("aw-views").querySelectorAll("[data-arch-key]")).find(function (n) {return n.getAttribute("data-arch-key") === key;});
+    if (target) { target.scrollIntoView({block:"nearest",inline:"nearest"}); target.onclick({stopPropagation:function(){}}); }
+  }
+  function awOpen(svg, anchor, id, items, position, isArea) {
     awClose(); awReturnFocus = anchor;
     var bounds = svg.getBoundingClientRect(), visible = svg.parentNode.getBoundingClientRect();
     var point = (position || anchor).getBoundingClientRect();
@@ -1005,13 +1027,40 @@
     var leftRoom = point.left - bounds.left - left - 12;
     var flip = rightRoom < 360 && leftRoom >= rightRoom;
     var width = Math.max(1, Math.min(360, right - left - 8, flip ? leftRoom : rightRoom));
+    if (window.innerWidth <= 600) { width = Math.max(1, Math.min(360, right - left - 8)); }
     var visibleHeight = Math.max(1, Math.min(window.innerHeight, visible.bottom) - Math.max(0, visible.top));
     var height = Math.min(260, Math.max(1, visibleHeight - 12));
     var x = Math.max(left + 4, Math.min((flip ? point.left - width - 8 : point.right + 8) - bounds.left, right - width - 4));
+    if (window.innerWidth <= 600) x = left + 4;
     awPopup = awSVG("foreignObject", {x:x,y:0,width:width,height:height,class:"aw-popup"});
     var box = document.createElement("div"); box.className = "aw-popover"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", id || awSnapshot.title);
     var close = document.createElement("button"); close.textContent = "×"; close.setAttribute("aria-label", "Close findings"); close.onclick = awClose; box.appendChild(close);
     var heading = document.createElement("h3"); heading.textContent = id || awSnapshot.title; box.appendChild(heading);
+    if (awMode === "hybrid" && !(((awSnapshot.logic || {}).links || {})[id] || []).length && !isArea) {
+      var unknown=document.createElement("p"); unknown.textContent="Lifecycle coverage unknown for this component."; box.appendChild(unknown);
+    }
+    var records = awSnapshot.records;
+    var element = records && Object.values(records.elements || {}).find(function (e) { return !e.tombstone && (isArea ? (e.key === "area:" + id || (e.kind === "area" && e.key === id)) : e.key === id); });
+    if (awSnapshot.members && Object.prototype.hasOwnProperty.call(awSnapshot.members, id)) {
+      var members = document.createElement("p"); members.textContent = "Explicit members: " + awSnapshot.members[id].join(", "); box.appendChild(members);
+    }
+    if (element && typeof location !== "undefined") {
+      var link = document.createElement("a"); link.textContent = "Link to this element"; link.href = "#arch-" + encodeURIComponent(element.id); box.appendChild(link);
+    }
+    if (element) {
+      Object.values(records.notes || {}).filter(function (n) {return n.anchor === element.id;}).forEach(function (n) {
+        var note = document.createElement("p"); note.textContent = "Owner note: " + n.text; box.appendChild(note);
+      });
+      if (!awSnapshot.read_only) {
+      var input = document.createElement("textarea"); input.setAttribute("aria-label", "Owner note"); input.maxLength = 8000; box.appendChild(input);
+      var save = document.createElement("button"); save.textContent = "Preview owner note"; box.appendChild(save);
+      save.onclick = function () {
+        var cap = ((frame.settingsActions || {}).capabilities || []).find(function (c) { return c.op === "architecture/note.add" && c.target.id === element.id; });
+        if (!cap || cap.revision !== records.revision) {feedback("bad", "Refresh architecture before adding a note."); return;}
+        var body = newSettingRequest(cap, ""); body.payload = {text: input.value}; previewSetting(body);
+      };
+      }
+    }
     if (!items.length) { var empty = document.createElement("p"); empty.textContent = "No findings for this filter."; box.appendChild(empty); }
     var list = document.createElement("div"); list.className = "aw-finding-list"; box.appendChild(list);
     items.forEach(function (f) {
@@ -1019,8 +1068,23 @@
       title.textContent = f.title; detail.textContent = [f.evidence || "No file evidence", f.source].join(" · ");
       var severity = document.createElement("span"), status = document.createElement("span");
       severity.className = "aw-severity aw-" + (f.severity === "error" ? "error" : f.severity === "warning" ? "warning" : "info"); severity.textContent = f.severity;
-      status.className = "aw-status"; status.textContent = f.status; status.setAttribute("data-status", f.status);
+      status.className = "aw-status"; status.textContent = f.stale ? "stale · " + f.status : f.status; status.setAttribute("data-status", f.stale ? "stale" : f.status);
+      if (f.stale) detail.textContent += " · " + f.stale_reason;
+      if (!awSnapshot.read_only && f.id && typeof frame !== "undefined") {
+        var statusCap = ((frame.settingsActions || {}).capabilities || []).find(function (c) { return c.op === "architecture/finding.status" && c.target.id === f.id; });
+        if (statusCap) {
+          var choose = document.createElement("select"); choose.setAttribute("aria-label", "Finding lifecycle");
+          ["open", "planned", "fixing", "fixed", "verified"].forEach(function (s) { var option = document.createElement("option"); option.value=s; option.textContent=s; choose.appendChild(option); }); choose.value=f.status;
+          var evidence = document.createElement("input"); evidence.placeholder="Closure evidence"; evidence.setAttribute("aria-label", "Closure evidence");
+          var update = document.createElement("button"); update.textContent="Preview status";
+          update.onclick=function () { var body=newSettingRequest(statusCap, ""); body.payload={value:choose.value,text:evidence.value}; previewSetting(body); };
+          article.appendChild(choose); article.appendChild(evidence); article.appendChild(update);
+        }
+      }
       article.appendChild(title); article.appendChild(document.createElement("br")); article.appendChild(severity); article.appendChild(status); article.appendChild(detail); list.appendChild(article);
+    });
+    awFunctions(id).forEach(function (f) {
+      var row = document.createElement("p"); row.textContent = f.title + " · " + f.status; row.className = "aw-function aw-function-" + f.status; box.appendChild(row);
     });
     awPopup.appendChild(box); svg.appendChild(awPopup);
     height = Math.min(height, box.scrollHeight + 4);
@@ -1033,14 +1097,23 @@
   }
   function awTarget(svg, id, x, y, width, height, label, edge, header, zone) {
     var items = awItems(id), group = awSVG("g", {tabindex:0,role:"button","aria-label":label + ": " + items.length + " findings",class:"aw-target" + (edge ? " aw-pill" : zone ? " aw-zone" : "")});
+    group.setAttribute("data-arch-key", id);
+    group.setAttribute("pointer-events", "bounding-box");
     if (zone) group.setAttribute("data-zone", zone);
     group.appendChild(awSVG("rect", {x:x,y:y,width:width,height:height,rx:edge ? 6 : zone ? 14 : 9,class:edge ? "aw-edge-pill" : zone ? "aw-plane" : "aw-block"}));
     if (zone) group.appendChild(awSVG("rect", {x:x+1,y:y+1,width:Math.min(width-2,label.length*8+20),height:30,rx:6,class:"aw-tag"}));
+    var isLogic = !!(((awSnapshot.logic || {}).kinds || {})[id]);
+    if (isLogic && !edge) {
+      var words=label.split(" "), line="", lines=[];
+      words.forEach(function (word) { if ((line+" "+word).length>24 && line) {lines.push(line);line=word;} else line+=(line ? " " : "")+word; }); if(line)lines.push(line);
+      lines.forEach(function (text,i) {group.appendChild(awSVG("text",{x:x+38,y:y+22+i*18,class:"aw-label"},text));});
+    } else {
     group.appendChild(awSVG("text", {x:x+(edge || header || zone ? 10 : 38),y:y+(edge ? 18 : 22),class:"aw-label"}, label));
+    }
     if (!edge && !header && !zone) {
       group.appendChild(awSVG("rect", {x:x+12,y:y+10,width:16,height:16,rx:3,class:"aw-icon"}));
       group.appendChild(awSVG("path", {d:"M"+(x+16)+","+(y+15)+"h8m-8,5h5",class:"aw-icon"}));
-      group.appendChild(awSVG("text", {x:x+38,y:y+40,class:"aw-subtitle"}, "component · " + id));
+      group.appendChild(awSVG("text", {x:x+38,y:y+(isLogic ? height-10 : 40),class:"aw-subtitle"}, ((awSnapshot.logic || {}).kinds || {})[id] || "component · " + id));
     }
     if (items.length) {
       var severity = items.some(function (f) {return f.severity === "error";}) ? "error" : items.some(function (f) {return f.severity === "warning";}) ? "warning" : "info";
@@ -1053,23 +1126,50 @@
       marker.appendChild(awSVG("text", {x:x+badgeX+10,y:badgeY-6,class:"aw-count-text"}, items.length));
       group.appendChild(marker);
     }
+    var functions = awFunctions(id);
+    if (functions.length && !edge) {
+      var rank = ["works", "unknown", "partial", "stub", "dead"];
+      var worst = functions.reduce(function (status, f) { return rank.indexOf(f.status) > rank.indexOf(status) ? f.status : status; }, "works");
+      var dot = awSVG("circle", {cx:x+width-18,cy:y+height-16,r:6,class:"aw-function-dot aw-function-"+worst});
+      dot.appendChild(awSVG("title", {}, functions.length + " functions · " + worst)); group.appendChild(dot);
+      group.setAttribute("aria-label", label + ": " + items.length + " findings, " + functions.length + " functions, " + worst);
+    }
     group.onclick = function (event) {
       event.stopPropagation();
+      var links = ((awSnapshot.logic || {}).links || {})[id];
+      var markerClick = event.target && event.target.getAttribute && /aw-marker|aw-badge|aw-count/.test(event.target.getAttribute("class") || "");
+      if (awMode === "hybrid" && !edge && !header && !markerClick) {
+        if (links && links.length) { awLogicView=links[0]; awMode="logic"; $("aw-mode").value="logic"; awDraw(); return; }
+      }
       var position = (header || zone) && items.length ? group.children[group.children.length-1] : group;
       if (event.target && event.target.getAttribute && /aw-marker|aw-badge|aw-count/.test(event.target.getAttribute("class") || "")) position = event.target;
-      awOpen(svg.ownerSVGElement || svg, group, id, items, position);
+      awOpen(svg.ownerSVGElement || svg, group, id, items, position, header || !!zone);
     };
     group.onkeydown = function (event) {if(event.key === "Enter" || event.key === " ") {event.preventDefault(); group.onclick(event);}};
-    if (!awOnly || items.length) svg.appendChild(group);
+    var memberMatch = awSearch && [label, id].concat((awSnapshot.members || {})[id] || []).join(" ").toLowerCase().includes(awSearch);
+    if ((!awOnly || items.length) && (!awSearch || items.length || functions.length || memberMatch)) svg.appendChild(group);
   }
   function awDraw() {
     awClose(); var into = $("aw-views"); into.replaceChildren();
     if (!awSnapshot) return;
     $("aw-notice").textContent = awSnapshot.notice;
-    Object.keys(awSnapshot.layouts || {}).sort().forEach(function (view) {
+    var evidencePanel = $("aw-evidence"); evidencePanel.replaceChildren();
+    if (awSnapshot.baseline) { var baseline = document.createElement("p"); baseline.textContent = "Baseline: " + awSnapshot.baseline.commit + " · dirty digest " + awSnapshot.baseline.dirty_digest + " · build tags " + (awSnapshot.baseline.build_tags || []).join(", "); evidencePanel.appendChild(baseline); }
+    (awSnapshot.coverage || []).forEach(function (c) { var p = document.createElement("p"); p.textContent = "Coverage: " + c.scope + " · " + c.status; evidencePanel.appendChild(p); });
+    (awSnapshot.evidence_refs || []).forEach(function (e) { var p = document.createElement("p"); p.textContent = "Evidence: " + e.source + " · " + e.digest; evidencePanel.appendChild(p); });
+    var logic = awSnapshot.logic || {layouts:{}};
+    var logicNames = Object.keys(logic.layouts || {}).sort();
+    var chooser = $("aw-logic-view"); chooser.replaceChildren();
+    logicNames.forEach(function (name) {var option=document.createElement("option");option.value=name;option.textContent=name;chooser.appendChild(option);});
+    if (logicNames.indexOf(awLogicView)<0) awLogicView=logicNames[0] || "";
+    chooser.value=awLogicView; chooser.disabled=awMode !== "logic";
+    if (awMode === "logic") $("aw-notice").textContent = logic.source || "Behavior coverage unknown.";
+    if (awMode === "hybrid") $("aw-notice").textContent = (awSnapshot.notice || "") + " · Select a block to open its lifecycle; select a marker for findings.";
+    var layouts = awMode === "logic" ? logic.layouts : awSnapshot.layouts;
+    Object.keys(layouts || {}).sort().filter(function (view) {return awMode !== "logic" || view === awLogicView;}).forEach(function (view) {
       var zoneNames = ["owner", "ctrl", "exec", "rev", "state", "ext"];
       var areaIDs = Object.keys(awSnapshot.members || {}).filter(function (id) {return id;}).sort();
-      var layout = awSnapshot.layouts[view], scroll = document.createElement("div"); scroll.className = "aw-scroll";
+      var layout = layouts[view], scroll = document.createElement("div"); scroll.className = "aw-scroll";
       var svg = awSVG("svg", {width:Math.max(420,layout.width),height:layout.height+60, "aria-label":view});
       var defs = awSVG("defs");
       [false,true].forEach(function (problem) {
@@ -1095,24 +1195,63 @@
         if (segment) {
           var label = e.caption || e.id, width = label.length * 8 + 20;
           var x = (segment[0][0]+segment[1][0])/2, y = (segment[0][1]+segment[1][1])/2;
+          if (awMode === "logic" && e.label_at) { x=e.label_at[0]; y=e.label_at[1]; }
           labels.push(function () { awTarget(drawing,e.id,x-width/2,y-13,width,26,label,true); });
         }
       });
-      (layout.nodes || []).forEach(function (n) {awTarget(drawing,n.id,n.x,n.y,n.width,n.height,n.title || n.id,false,false, areaIDs.indexOf(n.id) >= 0 ? zoneNames[areaIDs.indexOf(n.id)%6] : null);});
+      if (awMode === "logic" && logic.actors) {
+        var actors={}; (layout.nodes || []).forEach(function(n) {var actor=logic.actors[n.id];if(actor)actors[actor]=Math.min(actors[actor]===undefined ? n.y : actors[actor],n.y);});
+        Object.keys(actors).sort().forEach(function(actor,i) {
+          var y=actors[actor]-35;
+          var lane=awSVG("g",{class:"aw-zone","data-zone":zoneNames[i%6]});
+          lane.appendChild(awSVG("rect",{x:16,y:y,width:layout.width-32,height:180,rx:14,class:"aw-plane"}));
+          lane.appendChild(awSVG("text",{x:30,y:y+22,class:"aw-label"},actor));
+          drawing.appendChild(lane);
+        });
+      }
+      (layout.nodes || []).forEach(function (n) {awTarget(drawing,n.id,n.x,n.y,n.width,n.height,n.title || ((awSnapshot.logic || {}).labels || {})[n.id] || n.id,false,false, areaIDs.indexOf(n.id) >= 0 ? zoneNames[areaIDs.indexOf(n.id)%6] : null);});
       // Keep captions above blocks even when a narrow gap cannot contain the pill.
       labels.forEach(function (draw) { draw(); });
       svg.appendChild(defs);
       scroll.appendChild(svg); into.appendChild(scroll);
     });
+    Object.keys(awSnapshot.members || {}).sort().forEach(function (id) {
+      var area = document.createElement("button"); area.setAttribute("data-arch-key", id); area.textContent = "Area: " + (id || "Whole contract");
+      area.onclick = function () {
+        var svg = into.querySelector("svg"); if (svg) awOpen(svg, area, id, awItems(id), null, true);
+      }; into.appendChild(area);
+    });
   }
   function awLoad() {
     $("aw-notice").textContent = "Reading accepted architecture…";
-    evGet("/api/architecture").then(function (r) {
+    var selected = $("aw-revision").value;
+    var query = selected ? "?kind=" + encodeURIComponent(selected.split(":")[0]) + "&revision=" + encodeURIComponent(selected.split(":")[1]) : "";
+    evGet("/api/architecture" + query).then(function (r) {
       if (!r.ok) {$("aw-notice").textContent = "No accepted architecture is available, or this Board session has expired.";return;}
-      awSnapshot = r.d; awDraw();
+      awSnapshot = r.d;
+      var selector = $("aw-revision"); selector.replaceChildren();
+      var current = document.createElement("option"); current.value = ""; current.textContent = "Current workspace"; selector.appendChild(current);
+      (r.d.history || []).forEach(function (rev) { var option = document.createElement("option"); option.value = rev.kind + ":" + rev.revision; option.textContent = rev.kind + ", rev " + rev.revision; selector.appendChild(option); });
+      selector.value = selected; awDraw(); awDeepLink();
     }).catch(function () {$("aw-notice").textContent = "Architecture could not be loaded.";});
   }
+  [["kind", ["", "problems", "functions"]], ["status", ["", "open", "planned", "fixing", "fixed", "verified", "works", "partial", "stub", "dead", "unknown"]]].forEach(function (group) {
+    var name = group[0], values = group[1];
+    values.forEach(function (value) {
+      $("aw-" + name + "-" + (value || "all")).onclick = function () {
+        if (name === "kind") awKind = value;
+        else awStatus = value;
+        values.forEach(function (v) { $("aw-" + name + "-" + (v || "all")).setAttribute("aria-pressed", String(v === value)); });
+        awDraw();
+      };
+    });
+  });
+  $("aw-search").oninput = function () { awSearch = this.value.toLowerCase().trim(); awDraw(); };
+  window.addEventListener("hashchange", function () { setTimeout(awDeepLink, 0); });
+  $("aw-mode").onchange = function () { awMode=this.value; awDraw(); };
+  $("aw-logic-view").onchange = function () { awLogicView=this.value; awDraw(); };
   $("aw-load").onclick = awLoad;
+  $("aw-revision").onchange = awLoad;
   ["", "error", "warning", "info"].forEach(function (severity) {
     var chip = $("aw-severity-" + (severity || "all"));
     chip.onclick = function () {
@@ -1517,7 +1656,7 @@
     });
     show("tm-acts-box", !!box.firstChild);
   }
-  function commandPanel(body) { return $(body && body.target.kind === "team" ? "team-confirm" : body && body.target.kind === "run" ? "run-confirm" : body && (body.target.kind === "task" || body.target.kind === "lane") ? "work-confirm" : "settings-confirm"); }
+  function commandPanel(body) { return $(body && body.target.kind === "architecture-element" ? "architecture-confirm" : body && body.target.kind === "team" ? "team-confirm" : body && body.target.kind === "run" ? "run-confirm" : body && (body.target.kind === "task" || body.target.kind === "lane") ? "work-confirm" : "settings-confirm"); }
   function settingCapability(f, key) {
     return ((f.settingsActions || {}).capabilities || []).find(function (c) { return c.target.id === key && c.target.kind !== "task" && c.target.kind !== "lane" && c.target.kind !== "run" && c.target.kind !== "team"; });
   }
@@ -1570,7 +1709,7 @@
       return refresh().then(function () { return settingPost(Object.assign({}, body, {preview: true, confirmation: undefined})); }).then(function (r) {
         body.confirmation = r.confirmation; rememberSetting(body);
         var panel = clear(commandPanel(body));
-        var work = body.target.kind === "task" || body.target.kind === "lane" || body.target.kind === "run" || body.target.kind === "team";
+        var work = body.target.kind === "architecture-element" || body.target.kind === "task" || body.target.kind === "lane" || body.target.kind === "run" || body.target.kind === "team";
         var detail = work ? JSON.stringify(body.payload) : (body.payload.value === undefined ? (body.payload.enabled ? "on" : "off") : body.payload.value);
         panel.appendChild(el("p", "", "Confirm " + body.op + " for " + body.target.id + ": " + detail + ". This preview expires in one minute."));
         var button = el("button", "", "Confirm change"); button.type = "button"; panel.appendChild(button);

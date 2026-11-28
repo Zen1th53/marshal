@@ -319,7 +319,7 @@ body.is-down main { opacity: 1; }
 .aw-popover h3 {flex:none; margin:0 24px 10px 0; overflow-wrap:anywhere; font-size:15px;}
 .aw-popover article {background:var(--panel-2); border:1px solid var(--line); border-radius:8px; padding:10px; margin-top:8px;}
 .aw-popover p {margin:6px 0 0; font:11px/1.5 var(--mono); color:var(--muted);}
-.aw-popover button {position:absolute; right:10px; top:10px; cursor:pointer; font-size:18px; line-height:1; padding:3px 6px;}
+.aw-popover > button:first-child {position:absolute; right:10px; top:10px; cursor:pointer; font-size:18px; line-height:1; padding:3px 6px;}
 .aw-finding-list {flex:1; min-height:0; overflow:auto; max-height:180px;}
 .aw-severity, .aw-status {display:inline-block; font:500 10.5px var(--mono); border:1px solid var(--line-2); border-radius:999px; padding:1px 7px; margin:0 5px 6px 0;}
 .aw-severity {color:var(--severity); background:var(--severity-bg); border-color:var(--severity);}
@@ -416,3 +416,26 @@ code, pre, .ev-pre, #t-run, #says-meta { font-family:var(--mono); }
   #set-facts dd { margin-bottom:var(--space-3); }
   #run-controls:not([hidden]), #run-confirm:not(:empty), #team-confirm:not(:empty) { margin-inline:var(--space-4); }
 }
+
+/* Capability status is separate from finding lifecycle. */
+.aw-function-dot { stroke: var(--text); stroke-width: 1.5; }
+.aw-function-works { fill: var(--ok); color: var(--ok); }
+.aw-function-partial, .aw-function-stub { fill: var(--amber); color: var(--amber); }
+.aw-function-dead { fill: var(--red); color: var(--red); }
+.aw-function-unknown { fill: var(--muted); color: var(--muted); }
+#aw-search { max-width: 100%; }
+@media (max-width: 600px) { #s-architecture .filters { flex-wrap: wrap; } #s-architecture label { max-width: 100%; } }
+
+#s-architecture select, #s-architecture input, .aw-popover select, .aw-popover input, .aw-popover textarea { background:var(--panel-2); color:var(--text); border:1px solid var(--line-2); border-radius:6px; padding:6px; font:inherit; max-width:100%; box-sizing:border-box; }
+#s-architecture .filters label { display:flex; align-items:center; gap:6px; }
+.aw-popover textarea { width:100%; }
+
+.aw-status[data-status="planned"], .aw-status[data-status="fixing"] {color:var(--amber); border-color:var(--amber-line);}
+.aw-status[data-status="fixed"] {color:var(--blue);}
+.aw-status[data-status="verified"] {color:var(--ok); border-color:var(--ok-line);}
+
+.aw-popover { overflow-y:auto; overscroll-behavior:contain; }
+.aw-popover > * { flex-shrink:0; }
+.aw-popover .aw-finding-list { flex:none; max-height:none; overflow:visible; }
+.aw-filter-group { display:flex; flex-wrap:wrap; align-items:center; gap:5px; }
+.aw-filter-label { color:var(--muted); font:12px var(--mono); margin-right:4px; }

@@ -231,6 +231,15 @@ try {
         }
         if (r === "architecture" && args.includes("--demo")) {
           await until(`document.querySelectorAll(".aw-scroll svg").length === 3`, "the architecture fixture");
+          if (name === "running" && width === 1440) {
+            check(await evaluate(`document.querySelectorAll("#aw-kind select, #aw-status select").length === 0 && document.querySelectorAll(".aw-filter-group button").length === 14`), "architecture: Kind and Status chip groups");
+            await shot("ws3-desktop.png");
+            await evaluate(`document.querySelector(".aw-target").dispatchEvent(new MouseEvent("click", {bubbles:true}));`);
+            await until(`document.querySelector(".aw-popover")`, "architecture popover");
+            check(await evaluate(`(() => { const b=document.querySelector(".aw-popover"), r=b.getBoundingClientRect(), v=b.closest(".aw-scroll").getBoundingClientRect(); return r.left>=v.left && r.right<=v.right && r.top>=v.top && r.bottom<=v.bottom && getComputedStyle(b).overflowY==="auto"; })()`), "architecture: popover fits and content scrolls");
+            await shot("ws3-popover.png");
+            await evaluate(`document.querySelector(".aw-popover > button").click()`);
+          }
         }
         await look(label);
         await shot(`30-${name}-${r.replace("/", "-")}-${width}.png`);
