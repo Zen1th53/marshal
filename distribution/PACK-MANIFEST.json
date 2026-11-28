@@ -5245,6 +5245,11 @@
       "bytes": 7504
     },
     {
+      "path": "internal/architecturereview/server_security_test.go",
+      "sha256": "5ef4a792bd76c545e4b8a72644cd2103eabde66dbe698e0a3ef1032d452ccd66",
+      "bytes": 2557
+    },
+    {
       "path": "internal/architecturereview/testdata/lifecycle.cjs",
       "sha256": "30710e5a66f2142e510785f462d6a7dbf98cd81c28ba7bd062b341c218d47ad5",
       "bytes": 18867
