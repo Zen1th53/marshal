@@ -163,3 +163,42 @@ func TestNativeModelProbeSurvivesClientDetach(t *testing.T) {
 		t.Fatalf("client recreation launched %d model probes", calls.Load())
 	}
 }
+
+func TestNativeModelProbeShutdownJoinsProvider(t *testing.T) {
+	host := NewNativeTransport()
+	defer host.Close()
+	entered, stopped := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	host.modelProber = func(ctx context.Context, _ string) (string, bool) {
+		calls.Add(1)
+		close(entered)
+		<-ctx.Done()
+		close(stopped)
+		return "", false
+	}
+	result := make(chan bool, 1)
+	go func() {
+		_, found := host.CurrentModel(t.Context(), "provider")
+		result <- found
+	}()
+	<-entered
+	if err := host.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-stopped:
+	default:
+		t.Fatal("shutdown returned before the provider probe stopped")
+	}
+	select {
+	case found := <-result:
+		if found {
+			t.Fatal("canceled probe reported a model")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("shutdown left the attached client waiting")
+	}
+	if _, found := host.CurrentModel(t.Context(), "provider"); found || calls.Load() != 1 {
+		t.Fatal("closed host admitted another provider probe")
+	}
+}

@@ -3651,8 +3651,8 @@
     },
     {
       "path": "internal/app/native_transport_test.go",
-      "sha256": "b3c0bc5be0ff1a9090095067af5a6643577ae304eda797cfd43702e3e5b7ca7c",
-      "bytes": 5320
+      "sha256": "7aed4daffd255312050e30ee254627c353a86decac59563c223ab1561a7e4864",
+      "bytes": 6318
     },
     {
       "path": "internal/app/native_turn_refusal_test.go",
