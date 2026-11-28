@@ -18,6 +18,7 @@ func TestOperatorControlPreservesMutationBindings(t *testing.T) {
 		control.ChatDecide{Launch: "launch", Owner: "owner", Provider: "codex", Session: "native", AskID: "call", AskProvider: "codex", ToolName: "Read", Input: `{ "path": "file" }`, Summary: "read file", Allow: true, Message: "reviewed"},
 		control.RunPause{}, control.RunResume{}, control.RunStop{}, control.TaskRetry{},
 		control.MarshalPlan{Goal: "write file"},
+		control.MarshalAuthorizeDelivery{Digest: "reviewed-delivery"},
 		control.MarshalApprove{Reviewed: control.PlanApprovalSnapshot{PackDigest: "reviewed", Revision: 3}},
 		control.MarshalClose{}, control.MarshalUsePlan{}, control.MarshalExecute{}, control.MarshalResume{}, control.MarshalStop{},
 		control.MarshalRunAction{Action: "retry", TaskID: "task", Worker: "codex", Reason: "reviewed", TaskDigest: "attempt", FreshSession: true},

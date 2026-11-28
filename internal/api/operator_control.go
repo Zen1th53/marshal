@@ -42,6 +42,8 @@ func (c *Client) Submit(ctx context.Context, command control.Command) (control.R
 	switch op := command.Operation.(type) {
 	case control.MarshalApprove:
 		wire.PlanApproval = op
+	case control.MarshalAuthorizeDelivery:
+		wire.Delivery = op
 	case control.MarshalPlan:
 		wire.Plan = op
 	case control.MarshalRunAction:

@@ -72,7 +72,7 @@ func (w *Workspace) watchExecutionClient(client control.Client) {
 			for event := range sub.Events() {
 				cursor = event.Cursor
 				if event.TargetID == "goal" || event.Kind == control.ResyncRequired {
-					if snapshot, err := host.Snapshot(ctx, control.ActiveGoal{SessionID: w.sessionID}); err == nil {
+					if snapshot, err := client.Snapshot(ctx, control.ActiveGoal{SessionID: w.sessionID}); err == nil {
 						w.mu.Lock()
 						w.state.Goal = snapshot.ActiveGoal
 						w.mu.Unlock()
