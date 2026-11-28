@@ -1026,8 +1026,8 @@
     },
     {
       "path": "internal/api/operator_client.go",
-      "sha256": "44c98565b11a5e55c65c6719cd458f9c8f5299ba0e93e5894d14d4c2a51a437f",
-      "bytes": 3924
+      "sha256": "8c610e63e9af4b23b2a17be2a3be50b224316a8a3a048bd54bb088faff64ea82",
+      "bytes": 4004
     },
     {
       "path": "internal/api/operator_client_test.go",
@@ -1036,13 +1036,13 @@
     },
     {
       "path": "internal/api/operator_control.go",
-      "sha256": "2a9a979184c6d2ef292f1baab4b848d50c32a5405cbaa8a256346857aa3ca7e5",
-      "bytes": 3341
+      "sha256": "f59e50aac359f5f5d2b245baa12b81a4292d0db939345fb6ee9abca4276c864b",
+      "bytes": 3392
     },
     {
       "path": "internal/api/operator_control_test.go",
-      "sha256": "6cc0266c107a66321123c8de64558492588e678637928d02fac3a1a7b5ec77fa",
-      "bytes": 3705
+      "sha256": "53eb130476fb8f40c7479647c0c68d42209d3e810b55d792c71cb1f4a7690a2d",
+      "bytes": 3939
     },
     {
       "path": "internal/api/operator_test.go",
@@ -1711,8 +1711,8 @@
     },
     {
       "path": "internal/app/control/contracts.go",
-      "sha256": "0ee131cd83a06632293fa0f7e1008eca49956fa1499610ad80a6308da069107c",
-      "bytes": 11346
+      "sha256": "24987f87829939af1eac94b29205fb307e8f2c8790db73c82f2ab478c803d63f",
+      "bytes": 11830
     },
     {
       "path": "internal/app/control/contracts_test.go",
@@ -2046,8 +2046,8 @@
     },
     {
       "path": "internal/app/execution_host.go",
-      "sha256": "c72600e07020fa1bb176010f52b98a6676ad17e7e9190eaef0149af10b1829d3",
-      "bytes": 15664
+      "sha256": "b2dc7666d20d45d4392ab56c21996f9d07ce477bfe409e43c422e32af1cde429",
+      "bytes": 15765
     },
     {
       "path": "internal/app/execution_host_process_test.go",
@@ -2451,8 +2451,8 @@
     },
     {
       "path": "internal/app/host_chat_send.go",
-      "sha256": "092a9123bc0e982b9364356a1e01e5a1d6279778367fe08fd8e87e9bd869b470",
-      "bytes": 1639
+      "sha256": "4e95b3bfd712c4d77d678eb557d77b7689cd64c8caa3b25c8436f585f0dd41b3",
+      "bytes": 2572
     },
     {
       "path": "internal/app/host_contract_extreme.go",
@@ -2491,8 +2491,8 @@
     },
     {
       "path": "internal/app/host_mutations_test.go",
-      "sha256": "d7d5a74918c4632720cfca13bcb9f1c004fd4c09d7522a9e2a48600f9e3fb63d",
-      "bytes": 3502
+      "sha256": "e130ad6d57056980308cc7af4eac424f8264db98a12bf2052e08817dcd847524",
+      "bytes": 6164
     },
     {
       "path": "internal/app/host_permissions.go",
@@ -15031,8 +15031,8 @@
     },
     {
       "path": "internal/tui/host_native_decision_linux_test.go",
-      "sha256": "91827a59a0e2f9c29ad67d15b2bbf5e78cad5752cb71ee08d9b136bf5a598b62",
-      "bytes": 7880
+      "sha256": "c860ab1b04e7a5dc53e0d5709f95c1266c32fc40fc13cfa71e974e9ae9e4f113",
+      "bytes": 9402
     },
     {
       "path": "internal/tui/host_run_actions.go",
@@ -16306,8 +16306,8 @@
     },
     {
       "path": "internal/tui/proposal_mcp_extreme.go",
-      "sha256": "34696303838c335f30ebcf43f584cd85b3df75e399837289da618df591914521",
-      "bytes": 31265
+      "sha256": "302b10d7646ae52eea95764faf03133136de77ac921c91a48fc35a44d7ff6bff",
+      "bytes": 31782
     },
     {
       "path": "internal/tui/proposal_mcp_extreme_test.go",

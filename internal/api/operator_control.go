@@ -48,6 +48,8 @@ func (c *Client) Submit(ctx context.Context, command control.Command) (control.R
 		wire.RunAction = op
 	case control.ApprovalDecide:
 		wire.Decision = op
+	case control.ChatDecide:
+		wire.ChatDecision = op
 	case control.ChatSend:
 		wire.Chat = op
 	}

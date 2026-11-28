@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/auth"
@@ -11,6 +12,25 @@ import (
 )
 
 func (h *ExecutionHost) submitChatSend(ctx context.Context, c control.Command, op control.ChatSend) (control.Receipt, error) {
+	if op.TurnID == "" || c.TargetID != op.Launch {
+		return control.Receipt{}, model.ErrInvalid
+	}
+	return h.submitChatDelivery(ctx, c, func() error {
+		return h.brokers.DeliverBrokerTurn(ctx, op.Launch, op.Owner, op.Provider, op.Session, chattransport.Turn{ID: op.TurnID, Text: op.Text})
+	})
+}
+
+func (h *ExecutionHost) submitChatDecision(ctx context.Context, c control.Command, op control.ChatDecide) (control.Receipt, error) {
+	if op.AskID == "" || c.TargetID != op.Launch || (op.Input != "" && !json.Valid([]byte(op.Input))) {
+		return control.Receipt{}, model.ErrInvalid
+	}
+	return h.submitChatDelivery(ctx, c, func() error {
+		ask := chattransport.PermissionAsk{ID: op.AskID, Provider: op.AskProvider, ToolName: op.ToolName, Input: json.RawMessage(op.Input), Summary: op.Summary}
+		return h.brokers.DeliverBrokerDecision(ctx, op.Launch, op.Owner, op.Provider, op.Session, ask, chattransport.Decision{Allow: op.Allow, Message: op.Message})
+	})
+}
+
+func (h *ExecutionHost) submitChatDelivery(ctx context.Context, c control.Command, deliver func() error) (control.Receipt, error) {
 	p, ok := auth.LocalFromContext(ctx)
 	if !ok || ctx.Value(localControlKey{}) != h.runtime || p.ProjectID() != c.ProjectID || c.ProjectID != h.runtime.ProjectIdentity() {
 		return control.Receipt{}, authz.ErrDenied
@@ -18,7 +38,7 @@ func (h *ExecutionHost) submitChatSend(ctx context.Context, c control.Command, o
 	if err := ctx.Err(); err != nil {
 		return control.Receipt{}, err
 	}
-	if c.RequestID == "" || c.IdempotencyKey == "" || op.TurnID == "" || c.TargetID != op.Launch {
+	if c.RequestID == "" || c.IdempotencyKey == "" {
 		return control.Receipt{}, model.ErrInvalid
 	}
 	h.mu.Lock()
@@ -34,7 +54,7 @@ func (h *ExecutionHost) submitChatSend(ctx context.Context, c control.Command, o
 	receipt := control.Receipt{RequestID: c.RequestID, TargetID: c.TargetID, State: control.Accepted}
 	h.commands[c.RequestID], h.receipts[c.RequestID] = c, receipt
 	h.mu.Unlock()
-	err := h.brokers.DeliverBrokerTurn(ctx, op.Launch, op.Owner, op.Provider, op.Session, chattransport.Turn{ID: op.TurnID, Text: op.Text})
+	err := deliver()
 	receipt.State = control.Completed
 	if err != nil {
 		receipt.State = control.Failed

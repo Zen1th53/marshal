@@ -164,6 +164,18 @@ type ChatSend struct {
 func (ChatSend) operation()   {}
 func (ChatSend) Name() string { return "chat/send" }
 
+// ChatDecide binds an owner answer to the retained provider launch and prompt.
+// Input stays a string so commands remain comparable for replay checks.
+type ChatDecide struct {
+	Launch, Owner, Provider, Session             string
+	AskID, AskProvider, ToolName, Input, Summary string
+	Allow                                        bool
+	Message                                      string
+}
+
+func (ChatDecide) operation()   {}
+func (ChatDecide) Name() string { return "chat/decide" }
+
 type Command struct {
 	RequestID, ProjectID, SessionID, TargetID, IdempotencyKey string
 	ExpectedRevision                                          int64

@@ -5,11 +5,13 @@ package tui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 )
 
@@ -246,5 +248,36 @@ func TestHostNativeInboxDecisionUsesRetainedReceiver(t *testing.T) {
 	}
 	if _, ok := tr.decision(ask.ID); ok {
 		t.Fatal("revoked receiver got a decision")
+	}
+}
+
+func TestHostNativeDecisionSubmitsWithoutLocalFallback(t *testing.T) {
+	w, root, dir, tr := nativeChatLaunchFixture(t)
+	host, err := app.NewExecutionHost(w.runtime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Shutdown(context.Background())
+	w.AttachExecutionHost(host)
+	_, _, dir, err = w.prepareProposalMCP("claude", root, nil, nil, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr.session.SessionID = "native-session"
+	w.attachNativeChat(tr, root, dir, nil, nil, nil, "", false, "claude")
+	w.activateNativeProposalMCP(dir)
+	refused := errors.New("host unavailable")
+	client := &mutationClient{err: refused}
+	w.executionClient = client
+	ask := chattransport.PermissionAsk{ID: "reviewed-call", Provider: "claude", ToolName: "Read", Input: json.RawMessage(`{"path":"file"}`), Summary: "read file"}
+	if err := w.sendNativeDecision(t.Context(), tr, ask, chattransport.Decision{Allow: true, Message: "reviewed"}); !errors.Is(err, refused) {
+		t.Fatalf("host refusal: %v", err)
+	}
+	op, ok := client.command.Operation.(control.ChatDecide)
+	if !ok || op.AskID != ask.ID || op.Input != string(ask.Input) || op.ToolName != ask.ToolName || !op.Allow || op.Message != "reviewed" || op.Launch == "" || client.command.TargetID != op.Launch || client.command.ProjectID != w.runtime.ProjectIdentity() {
+		t.Fatalf("lost decision binding: %+v", client.command)
+	}
+	if _, delivered := tr.decision(ask.ID); delivered {
+		t.Fatal("host refusal fell back to local transport")
 	}
 }

@@ -24,6 +24,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/proposalmcp"
 	"github.com/Zen1th53/marshal/internal/store"
+	"github.com/google/uuid"
 )
 
 type proposalMCPState struct {
@@ -767,7 +768,6 @@ func (w *Workspace) activateNativeProposalMCP(dir *briefingDir) {
 		if err != nil {
 			return
 		}
-		brokers := w.executionHost.Brokers()
 		launch, owner, provider := l.id, l.owner, l.provider
 		session := tr.SessionID()
 		w.chat.mu.Lock()
@@ -782,7 +782,12 @@ func (w *Workspace) activateNativeProposalMCP(dir *briefingDir) {
 			return err
 		}
 		w.chat.hostDecide = func(ctx context.Context, ask chattransport.PermissionAsk, decision chattransport.Decision) error {
-			return brokers.DeliverBrokerDecision(ctx, launch, owner, provider, session, ask, decision)
+			id := uuid.NewString()
+			receipt, err := w.executionClient.Submit(local.Context(ctx), control.Command{RequestID: id, IdempotencyKey: id, ProjectID: w.runtime.ProjectIdentity(), TargetID: launch, Operation: control.ChatDecide{Launch: launch, Owner: owner, Provider: provider, Session: session, AskID: ask.ID, AskProvider: ask.Provider, ToolName: ask.ToolName, Input: string(ask.Input), Summary: ask.Summary, Allow: decision.Allow, Message: decision.Message}})
+			if err == nil && receipt.State == control.Failed {
+				return errors.New("chat decision failed; inspect provider history before retrying")
+			}
+			return err
 		}
 		w.chat.mu.Unlock()
 	}

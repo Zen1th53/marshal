@@ -109,6 +109,9 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 		h.wg.Add(1)
 		h.mu.Unlock()
 		defer h.wg.Done()
+		if op, ok := c.Operation.(control.ChatDecide); ok {
+			return h.submitChatDecision(ctx, c, op)
+		}
 		if op, ok := c.Operation.(control.ChatSend); ok {
 			return h.submitChatSend(ctx, c, op)
 		}

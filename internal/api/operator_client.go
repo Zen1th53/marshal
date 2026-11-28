@@ -23,6 +23,7 @@ type OperatorCommand struct {
 	RunAction        control.MarshalRunAction
 	Decision         control.ApprovalDecide
 	Chat             control.ChatSend
+	ChatDecision     control.ChatDecide
 	Plan             control.MarshalPlan
 	PlanApproval     control.MarshalApprove
 }
@@ -54,6 +55,8 @@ func (w OperatorCommand) Command() (control.Command, error) {
 		op = w.RunAction
 	case "approval/decide":
 		op = w.Decision
+	case "chat/decide":
+		op = w.ChatDecision
 	case "chat/send":
 		op = w.Chat
 	case "marshal/stop":
