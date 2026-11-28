@@ -23,7 +23,7 @@ import (
 // Native transports share the host lifetime.
 type ExecutionHost struct {
 	permissionDecisionMu sync.Mutex
-	readDecisions        map[string]hostReadDecision
+	proposalDecisions    map[string]hostProposalDecision
 	brokers              HostBrokers
 	permissions          map[string]permission.Request
 	latest               string
