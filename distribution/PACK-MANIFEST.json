@@ -10476,13 +10476,13 @@
     },
     {
       "path": "internal/sandbox/supervisor_linux.go",
-      "sha256": "969a612a972bcade0bdb1a9734e802930d9cab6c640d847af076abd7f3fcccd8",
-      "bytes": 12247
+      "sha256": "3483ed7c371ce96dc4792284e4667600772b62c7a1d37ac3081962b031f11e75",
+      "bytes": 12309
     },
     {
       "path": "internal/sandbox/supervisor_other.go",
-      "sha256": "ed74558816ae08c623a26621cb223a565f8acd06b434499c9d9367208e594d5d",
-      "bytes": 611
+      "sha256": "8a0905a7847487fe66c25344d774dfc02238c36c850df3ea05118205cbcbf43b",
+      "bytes": 657
     },
     {
       "path": "internal/sandbox/supervisor_policy_default.go",
@@ -10501,13 +10501,13 @@
     },
     {
       "path": "internal/sandbox/supervisor_test.go",
-      "sha256": "16cc1e4e5eb27573dc519735fcf058eaced2b54e2e9d6bce0647e8ffec70f71f",
-      "bytes": 6353
+      "sha256": "7d4faa74e09c5d864cadea434644319c4add5f368dddc8aa6113905f09545435",
+      "bytes": 6519
     },
     {
       "path": "internal/sandbox/supervisor_transport_test.go",
-      "sha256": "8ba4089b2879aa4f150e04fcdd3f59adb9447a934d7fdc7172d43ed1ec6ecbbc",
-      "bytes": 3713
+      "sha256": "bcabc797ecb8a9827baff02bd86a0863d99fda8ad406b6a087942b9612649f37",
+      "bytes": 3724
     },
     {
       "path": "internal/sandbox/unconfined_default.go",

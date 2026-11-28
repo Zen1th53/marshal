@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux && (amd64 || arm64)
 
 package sandbox
 
@@ -63,11 +63,10 @@ func socketFilter() []unix.SockFilter {
 	jump(nativeAuditArch(), 1, 0)
 	stmt(unix.BPF_RET|unix.BPF_K, unix.SECCOMP_RET_USER_NOTIF)
 	stmt(unix.BPF_LD|unix.BPF_W|unix.BPF_ABS, 0)
-	if runtime.GOARCH == "amd64" {
-		// The x32 ABI uses the upper 0x40000000 bit in the syscall number.
-		f = append(f, unix.SockFilter{Code: unix.BPF_JMP | unix.BPF_JSET | unix.BPF_K, K: 0x40000000, Jf: 1})
-		stmt(unix.BPF_RET|unix.BPF_K, unix.SECCOMP_RET_USER_NOTIF)
-	}
+	// The amd64 x32 ABI sets 0x40000000 in the syscall number. No native
+	// syscall uses that bit on any supported arch, so it is trapped everywhere.
+	f = append(f, unix.SockFilter{Code: unix.BPF_JMP | unix.BPF_JSET | unix.BPF_K, K: 0x40000000, Jf: 1})
+	stmt(unix.BPF_RET|unix.BPF_K, unix.SECCOMP_RET_USER_NOTIF)
 	jump(unix.SYS_SOCKET, 0, 7)
 	stmt(unix.BPF_LD|unix.BPF_W|unix.BPF_ABS, 16)
 	jump(unix.AF_INET, 0, 4)
