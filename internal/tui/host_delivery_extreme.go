@@ -6,12 +6,13 @@ import (
 	"context"
 	"errors"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/permission"
 )
 
 func (w *Workspace) decideHostReadProposal(ctx context.Context, req permission.Request, allow bool, source string) (bool, error) {
-	if w.executionHost == nil || (req.Kind != "read" && req.Kind != "memory") || req.ContinuationProvider != "" || req.SourceLaunch == "" || req.SourceOccurrence != req.ProposalID {
+	if w.executionHost == nil || !app.HostsProposalPermission(req) || req.SourceLaunch == "" || req.SourceOccurrence != req.ProposalID {
 		return false, nil
 	}
 	w.proposalMCP.mu.Lock()

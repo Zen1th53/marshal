@@ -4,15 +4,18 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/Zen1th53/marshal/internal/auth"
 	"github.com/Zen1th53/marshal/internal/authz"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/permission"
+	"github.com/Zen1th53/marshal/internal/settingscatalog"
 )
 
 // DecideReadProposal applies a reviewed read request through the host.
@@ -23,7 +26,14 @@ func (h *ExecutionHost) DecideReadProposal(ctx context.Context, req permission.R
 	return h.DecideProposalPermission(ctx, req, allow, source)
 }
 
-// DecideProposalPermission applies read and memory decisions and delivers their
+// HostsProposalPermission reports whether a proposal has a terminal-independent
+// canonical decision path. Launch and occurrence authority are checked on use.
+func HostsProposalPermission(req permission.Request) bool {
+	return req.ContinuationProvider == "" && (req.Kind == "read" || req.Kind == "memory" ||
+		(req.Kind == "marshal-command" && strings.HasPrefix(req.Object, "/marshal settings ")))
+}
+
+// DecideProposalPermission applies read, memory and setting decisions and delivers their
 // outcomes through the retained native receiver, independently of terminal clients.
 // Continuations require separate composition. The context must carry the same
 // authenticated local authority used by CommandPermission.
@@ -35,7 +45,7 @@ func (h *ExecutionHost) DecideProposalPermission(ctx context.Context, req permis
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if (req.Kind != "read" && req.Kind != "memory") || req.ContinuationProvider != "" || req.SourceLaunch == "" || req.ProposalID == "" || req.SourceOccurrence != req.ProposalID {
+	if !HostsProposalPermission(req) || req.SourceLaunch == "" || req.ProposalID == "" || req.SourceOccurrence != req.ProposalID {
 		return model.ErrInvalid
 	}
 	h.permissionDecisionMu.Lock()
@@ -82,6 +92,9 @@ func (h *ExecutionHost) DecideProposalPermission(ctx context.Context, req permis
 				return err
 			}
 			err = h.runtime.CommandPermission(ctx, req, allow, source)
+			if err == nil && allow && req.Kind == "marshal-command" {
+				err = h.applySettingProposal(ctx, req, p.Payload)
+			}
 			finishErr := service.FinishProposalApplication(context.WithoutCancel(ctx), req, p, allow, err, "canonical application completed")
 			if err = errors.Join(err, finishErr); err != nil {
 				return err
@@ -110,4 +123,30 @@ func (h *ExecutionHost) DecideProposalPermission(ctx context.Context, req permis
 	h.proposalDecisions[req.ProposalID] = decision
 	h.ResolvePermission(req.Key())
 	return nil
+}
+
+// applySettingProposal uses the admitted payload rather than parsing a command
+// supplied by the decision surface. Dispatch already enforces the proposal key
+// allowlist; revalidation prevents a changed durable binding from widening it.
+func (h *ExecutionHost) applySettingProposal(ctx context.Context, req permission.Request, payload string) error {
+	var p struct{ Action, Key, Value string }
+	if err := json.Unmarshal([]byte(payload), &p); err != nil {
+		return err
+	}
+	if p.Action != "setting" || req.Object != "/marshal settings "+p.Key+" "+p.Value {
+		return model.ErrConflict
+	}
+	if _, handled, err := h.preparePermissionProposal(ctx, json.RawMessage(payload)); !handled || err != nil {
+		return errors.Join(model.ErrInvalid, err)
+	}
+	record, err := h.runtime.store.GetMarshalSettings(ctx, h.runtime.ProjectID())
+	if err != nil {
+		return err
+	}
+	next, err := settingscatalog.Apply(record.Value, p.Key, p.Value)
+	if err != nil {
+		return err
+	}
+	_, _, err = h.runtime.store.CommitMarshalSettings(ctx, h.runtime.ProjectID(), next, record.Revision, req.Who)
+	return err
 }
