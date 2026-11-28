@@ -15,6 +15,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/permission"
+	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 )
 
@@ -30,10 +31,10 @@ func (h *ExecutionHost) DecideReadProposal(ctx context.Context, req permission.R
 // canonical decision path. Launch and occurrence authority are checked on use.
 func HostsProposalPermission(req permission.Request) bool {
 	return req.ContinuationProvider == "" && (req.Kind == "read" || req.Kind == "memory" ||
-		(req.Kind == "marshal-command" && strings.HasPrefix(req.Object, "/marshal settings ")))
+		(req.Kind == "marshal-command" && (strings.HasPrefix(req.Object, "/marshal settings ") || strings.HasPrefix(req.Object, "/harness verify "))))
 }
 
-// DecideProposalPermission applies read, memory and setting decisions and delivers their
+// DecideProposalPermission applies read, memory, setting and harness decisions and delivers their
 // outcomes through the retained native receiver, independently of terminal clients.
 // Continuations require separate composition. The context must carry the same
 // authenticated local authority used by CommandPermission.
@@ -51,26 +52,36 @@ func (h *ExecutionHost) DecideProposalPermission(ctx context.Context, req permis
 	h.permissionDecisionMu.Lock()
 	defer h.permissionDecisionMu.Unlock()
 	h.mu.Lock()
-	closed := h.closed
-	pending, pendingOK := h.permissions[req.Key()]
-	h.mu.Unlock()
-	if closed {
+	if h.closed {
+		h.mu.Unlock()
 		return os.ErrClosed
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	h.proposalDecisionCancel = cancel
+	h.wg.Add(1)
+	pending, pendingOK := h.permissions[req.Key()]
+	h.mu.Unlock()
+	defer func() {
+		cancel()
+		h.mu.Lock()
+		h.proposalDecisionCancel = nil
+		h.mu.Unlock()
+		h.wg.Done()
+	}()
 	decision, decided := h.proposalDecisions[req.ProposalID]
 	if decided {
 		if decision.request != req || decision.allow != allow || decision.source != source {
 			return model.ErrConflict
 		}
 		if decision.delivered {
-			return nil
+			return decision.applicationErr
 		}
 	} else {
 		if !pendingOK || pending != req {
 			return model.ErrNotFound
 		}
-		// Serialize canonical application with launch revocation. Transport I/O
-		// below runs outside this lock so shutdown can close a blocked receiver.
+		// Serialize canonical application with launch revocation. Shutdown cancels
+		// an in-flight probe; decision delivery below runs outside this lock.
 		b := h.Brokers()
 		b.mu.Lock()
 		applyErr := func() error {
@@ -93,13 +104,17 @@ func (h *ExecutionHost) DecideProposalPermission(ctx context.Context, req permis
 			}
 			err = h.runtime.CommandPermission(ctx, req, allow, source)
 			if err == nil && allow && req.Kind == "marshal-command" {
-				err = h.applySettingProposal(ctx, req, p.Payload)
+				if strings.HasPrefix(req.Object, "/harness verify ") {
+					err = h.applyHarnessProposal(ctx, req, p.Payload)
+				} else {
+					err = h.applySettingProposal(ctx, req, p.Payload)
+				}
 			}
 			finishErr := service.FinishProposalApplication(context.WithoutCancel(ctx), req, p, allow, err, "canonical application completed")
-			if err = errors.Join(err, finishErr); err != nil {
-				return err
+			if finishErr != nil {
+				return errors.Join(err, finishErr)
 			}
-			decision = hostProposalDecision{request: req, allow: allow, source: source, owner: launch.Owner, provider: launch.Provider, session: launch.Session}
+			decision = hostProposalDecision{request: req, allow: allow, source: source, owner: launch.Owner, provider: launch.Provider, session: launch.Session, applicationErr: err}
 			if h.proposalDecisions == nil {
 				h.proposalDecisions = make(map[string]hostProposalDecision)
 			}
@@ -115,14 +130,20 @@ func (h *ExecutionHost) DecideProposalPermission(ctx context.Context, req permis
 	if allow {
 		outcome = "applied"
 	}
+	if decision.applicationErr != nil {
+		outcome = "failed"
+	}
 	turn := chattransport.Turn{ID: "decision:" + req.ProposalID, Text: fmt.Sprintf("## MARSHAL operator popup decision\n\n%s: %s\n", outcome, req.Object)}
+	if decision.applicationErr != nil {
+		turn.Text += redaction.RedactContent(hideBriefProtocol(decision.applicationErr.Error()), nil) + "\n"
+	}
 	if err := h.Brokers().DeliverBrokerTurn(ctx, req.SourceLaunch, decision.owner, decision.provider, decision.session, turn); err != nil {
 		return err
 	}
 	decision.delivered = true
 	h.proposalDecisions[req.ProposalID] = decision
 	h.ResolvePermission(req.Key())
-	return nil
+	return decision.applicationErr
 }
 
 // applySettingProposal uses the admitted payload rather than parsing a command
@@ -148,5 +169,35 @@ func (h *ExecutionHost) applySettingProposal(ctx context.Context, req permission
 		return err
 	}
 	_, _, err = h.runtime.store.CommitMarshalSettings(ctx, h.runtime.ProjectID(), next, record.Revision, req.Who)
+	return err
+}
+
+// applyHarnessProposal executes only the exact admitted verification request.
+func (h *ExecutionHost) applyHarnessProposal(ctx context.Context, req permission.Request, payload string) error {
+	var p struct{ Action, Provider, Model string }
+	if err := json.Unmarshal([]byte(payload), &p); err != nil {
+		return err
+	}
+	object := "/harness verify " + p.Provider
+	if p.Model != "" {
+		object += " " + p.Model
+	}
+	if p.Action != "harness-verify" || req.Object != object {
+		return model.ErrConflict
+	}
+	if _, handled, err := h.preparePermissionProposal(ctx, json.RawMessage(payload)); !handled || err != nil {
+		return errors.Join(model.ErrInvalid, err)
+	}
+	var profile model.HarnessProfile
+	var err error
+	if privateAGYCanonical(p.Provider) == "agy" && AgyVerifiesNatively() {
+		profile, err = h.runtime.VerifyNativeAgyWorker(ctx, p.Model)
+	} else {
+		profile, err = h.runtime.VerifyMarshalWorker(ctx, p.Provider, p.Model)
+	}
+	if err != nil {
+		return err
+	}
+	_, err = h.runtime.RecordChatTransportQualification(ctx, p.Provider, profile.InstalledVersion, profile.ProbeEvidenceID)
 	return err
 }

@@ -21,13 +21,14 @@ import (
 // Clients may discard their subscriptions without changing an admitted run.
 // Transport composition remains with the caller during the staged extraction.
 type ExecutionHost struct {
-	permissionDecisionMu sync.Mutex
-	proposalDecisions    map[string]hostProposalDecision
-	brokers              HostBrokers
-	permissions          map[string]permission.Request
-	latest               string
-	recovery             *hostRecovery
-	recoveryCancel       context.CancelFunc
+	permissionDecisionMu   sync.Mutex
+	proposalDecisions      map[string]hostProposalDecision
+	proposalDecisionCancel context.CancelFunc
+	brokers                HostBrokers
+	permissions            map[string]permission.Request
+	latest                 string
+	recovery               *hostRecovery
+	recoveryCancel         context.CancelFunc
 
 	*ControlAdapter
 	mu            sync.Mutex
@@ -290,6 +291,9 @@ func (h *ExecutionHost) Shutdown(ctx context.Context) error {
 	h.mu.Lock()
 	if !h.closed {
 		h.closed = true
+		if h.proposalDecisionCancel != nil {
+			h.proposalDecisionCancel()
+		}
 		if h.recoveryCancel != nil {
 			h.recoveryCancel()
 		}

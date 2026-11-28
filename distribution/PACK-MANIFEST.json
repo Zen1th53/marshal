@@ -1540,6 +1540,11 @@
       "bytes": 2226
     },
     {
+      "path": "internal/app/chat_transport_qualification.go",
+      "sha256": "c8eeb4e8f0447afc1f462b9daae6446d981b9eb840837ecaa3a551cf5eb72bb6",
+      "bytes": 2211
+    },
+    {
       "path": "internal/app/checkpoint_commands.go",
       "sha256": "3b237ba0aef54c25ab559a3f5282b1a571a3ad42bd6062a0d0f8f1436ef2bd7f",
       "bytes": 4004
@@ -1961,8 +1966,8 @@
     },
     {
       "path": "internal/app/execution_host.go",
-      "sha256": "ae2438fc6385cbcd5a46bb1fa955bee0f01d3367d6deff1298e3cdc300069aae",
-      "bytes": 11425
+      "sha256": "3010395316ded93b819352c78e14a284c2481839657b37e8e7565438eedae4cc",
+      "bytes": 11555
     },
     {
       "path": "internal/app/execution_host_test.go",
@@ -2355,6 +2360,11 @@
       "bytes": 265
     },
     {
+      "path": "internal/app/host_harness_decision_extreme_test.go",
+      "sha256": "8fbf6fcdde3686b66baafd62b6d1f8f0959fbecdf5a06c027c12ccbdbe7b9222",
+      "bytes": 10240
+    },
+    {
       "path": "internal/app/host_memory_decision_extreme_test.go",
       "sha256": "8a58dd50194fe4a1e1768dec6a522106cac82893dde69a036a04b3a1b65c5c65",
       "bytes": 6073
@@ -2371,8 +2381,8 @@
     },
     {
       "path": "internal/app/host_permissions.go",
-      "sha256": "c2c433260a3cc6ce75f94194e2ef6fa42a2113802fd506acc323cc752434a35d",
-      "bytes": 1495
+      "sha256": "61784c53332d5e469c975c62e1eb96a1dbfd9f9e289449e7b5c53156c6d99500",
+      "bytes": 1527
     },
     {
       "path": "internal/app/host_permissions_test.go",
@@ -2431,8 +2441,8 @@
     },
     {
       "path": "internal/app/host_read_decision_extreme.go",
-      "sha256": "bed55dc866fd17bd4148e74610b5a1419d28f614ec2d63991f89f6c53412e8a7",
-      "bytes": 5667
+      "sha256": "21b0cb242f0e85904e2dc3557b2afea2108f569927dfc3968ec46786c4348c4b",
+      "bytes": 7463
     },
     {
       "path": "internal/app/host_read_decision_extreme_test.go",
@@ -14661,8 +14671,8 @@
     },
     {
       "path": "internal/tui/host_native_decision_linux_test.go",
-      "sha256": "8e6c6693536cc08d77a7b89da05511562e6b9f773cd7dc9f46cdf4961813baec",
-      "bytes": 5138
+      "sha256": "785ab05d5da526e1577f518e6d33a3ce7d1a98083bbc203e5afd05f24ac458a1",
+      "bytes": 6950
     },
     {
       "path": "internal/tui/host_thermal_repair.go",
@@ -15391,8 +15401,8 @@
     },
     {
       "path": "internal/tui/native_chat.go",
-      "sha256": "ae53f4b2d42aa99745313a6c951bc9fab3b7035d71cfce62e8044421628a3e1d",
-      "bytes": 35822
+      "sha256": "b35a0f1262945c782f5c600767b69e3131a67eaa1b44072e0042ddfad84f9550",
+      "bytes": 34205
     },
     {
       "path": "internal/tui/native_chat_broker_default.go",
