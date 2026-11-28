@@ -148,13 +148,35 @@ func (h *ExecutionHost) saveOwnerQuestion(ctx context.Context, rec OwnerQuestion
 	return h.runtime.store.RecordMarshalProposalMarker(ctx, h.runtime.ProjectID(), markerOwnerQuestionRecordPrefix+rec.ID, string(raw), string(rec.Status))
 }
 
+// lockOwnerQuestion serializes card changes and delivery admission while allowing
+// disconnected callers to stop waiting for an in-flight provider delivery.
+func (h *ExecutionHost) lockOwnerQuestion(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	select {
+	case h.ownerQuestionSlot <- struct{}{}:
+		if err := ctx.Err(); err != nil {
+			<-h.ownerQuestionSlot
+			return err
+		}
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (h *ExecutionHost) unlockOwnerQuestion() { <-h.ownerQuestionSlot }
+
 // openOwnerQuestion runs only after the authenticated proposal is admitted.
 func (h *ExecutionHost) openOwnerQuestion(ctx context.Context, source OwnerQuestionSource, id, question string, choices []OwnerQuestionChoice) error {
 	if source.Launch == "" || source.Owner == "" || source.Provider == "" || id == "" {
 		return model.ErrInvalid
 	}
-	h.ownerQuestionMu.Lock()
-	defer h.ownerQuestionMu.Unlock()
+	if err := h.lockOwnerQuestion(ctx); err != nil {
+		return err
+	}
+	defer h.unlockOwnerQuestion()
 	h.mu.Lock()
 	closed := h.closed
 	h.mu.Unlock()
@@ -234,8 +256,10 @@ func (h *ExecutionHost) AnswerOwnerQuestion(ctx context.Context, req OwnerAnswer
 	if !ok || ctx.Value(localControlKey{}) != h.runtime || principal.ProjectID() != h.runtime.ProjectIdentity() || !authorizedOwnerAnswerActor(req.Actor) {
 		return fail("refused", OwnerQuestion{}, authz.ErrDenied)
 	}
-	h.ownerQuestionMu.Lock()
-	defer h.ownerQuestionMu.Unlock()
+	if err := h.lockOwnerQuestion(ctx); err != nil {
+		return fail("refused", OwnerQuestion{}, err)
+	}
+	defer h.unlockOwnerQuestion()
 	h.mu.Lock()
 	if h.closed {
 		h.mu.Unlock()
@@ -413,8 +437,10 @@ func (h *ExecutionHost) SupersedeOwnerQuestion(ctx context.Context, req OwnerAns
 	if !ok || ctx.Value(localControlKey{}) != h.runtime || principal.ProjectID() != h.runtime.ProjectIdentity() {
 		return authz.ErrDenied
 	}
-	h.ownerQuestionMu.Lock()
-	defer h.ownerQuestionMu.Unlock()
+	if err := h.lockOwnerQuestion(ctx); err != nil {
+		return err
+	}
+	defer h.unlockOwnerQuestion()
 	h.mu.Lock()
 	closed := h.closed
 	h.mu.Unlock()
