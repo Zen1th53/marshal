@@ -2,6 +2,7 @@ package workerlaunch
 
 import (
 	"bufio"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -253,6 +254,41 @@ func TestWorkerCannotReadCredentialAfterAncestorMove(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(home, ".marshal-operator", "credential")); err != nil {
 		if _, err := os.Stat(filepath.Join(moved, ".marshal-operator", "credential")); err != nil {
 			t.Fatal("credential fixture disappeared")
+		}
+	}
+}
+
+func TestDirectoryDescriptorsRefusedBeforeCredentialCreation(t *testing.T) {
+	for _, present := range []bool{false, true} {
+		for _, stream := range []string{"extra", "stdin", "stdout", "stderr"} {
+			t.Run(fmt.Sprintf("present=%t/%s", present, stream), func(t *testing.T) {
+				directory := credentialDirectory(t)
+				path := filepath.Join(directory, "credential")
+				if present {
+					if err := os.WriteFile(path, []byte("canary"), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				held, err := os.Open(directory)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer held.Close()
+				cmd := exec.Command("/bin/true")
+				switch stream {
+				case "extra":
+					cmd.ExtraFiles = []*os.File{held}
+				case "stdin":
+					cmd.Stdin = held
+				case "stdout":
+					cmd.Stdout = held
+				case "stderr":
+					cmd.Stderr = held
+				}
+				if err := prepare(cmd, path); err == nil || !strings.Contains(err.Error(), "directory descriptor refused") {
+					t.Fatalf("directory descriptor accepted: %v", err)
+				}
+			})
 		}
 	}
 }

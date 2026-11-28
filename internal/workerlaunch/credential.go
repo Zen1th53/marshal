@@ -65,25 +65,32 @@ func prepare(cmd *exec.Cmd, path string) error {
 		if err := validateCredential(info); err != nil {
 			return err
 		}
-		files := append([]*os.File(nil), cmd.ExtraFiles...)
-		for _, stream := range []any{cmd.Stdin, cmd.Stdout, cmd.Stderr} {
-			if file, ok := stream.(*os.File); ok {
-				files = append(files, file)
-			}
-		}
-		for _, f := range files {
-			if f == nil {
-				continue
-			}
-			fdInfo, err := f.Stat()
-			if err != nil {
-				return err
-			}
-			if os.SameFile(info, fdInfo) {
-				return fmt.Errorf("operator credential boundary: credential descriptor refused")
-			}
+	}
+	files := append([]*os.File(nil), cmd.ExtraFiles...)
+	for _, stream := range []any{cmd.Stdin, cmd.Stdout, cmd.Stderr} {
+		if file, ok := stream.(*os.File); ok {
+			files = append(files, file)
 		}
 	}
+	for _, f := range files {
+		if f == nil {
+			continue
+		}
+		fdInfo, err := f.Stat()
+		if err != nil {
+			return err
+		}
+		// A directory descriptor can retain access to the original filesystem
+		// across a mount boundary, including a credential created after launch.
+		// Provider protocols use pipes or sockets, never directory descriptors.
+		if fdInfo.IsDir() {
+			return fmt.Errorf("operator credential boundary: directory descriptor refused")
+		}
+		if info != nil && os.SameFile(info, fdInfo) {
+			return fmt.Errorf("operator credential boundary: credential descriptor refused")
+		}
+	}
+
 	args := append([]string{cmd.Path}, cmd.Args[1:]...)
 	// This assertion runs inside the boundary and must succeed before any worker
 	// code executes. Failure never falls back to an unrestricted launch.

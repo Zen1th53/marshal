@@ -17786,13 +17786,13 @@
     },
     {
       "path": "internal/workerlaunch/credential.go",
-      "sha256": "c3fecc3951753262d1b2792c1cc6eb85bd336316e0d1f83b42601992f5d9b4e5",
-      "bytes": 5027
+      "sha256": "ce0865cd64c84d460863e9595cf09b068c79f7a8c7f5419025e59bfdd9ebf6bc",
+      "bytes": 5357
     },
     {
       "path": "internal/workerlaunch/credential_test.go",
-      "sha256": "75229d1a94e0c50a0b3e529bdff036922301e8218042af19bac75d0f8f1ad296",
-      "bytes": 7844
+      "sha256": "b3e64e1b0332287ed6317d45442ff4131548e68bacd5115bd604959c3e8dd65d",
+      "bytes": 8876
     },
     {
       "path": "internal/workerlaunch/credential_unix.go",
