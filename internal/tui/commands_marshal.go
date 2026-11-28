@@ -1502,6 +1502,22 @@ func (w *Workspace) marshalUsePlan(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if w.executionClient != nil {
+		if w.executionHost != nil {
+			if err := w.executionHost.BindMarshal(runID, service); err != nil {
+				return "", err
+			}
+		}
+		id := uuid.NewString()
+		if _, err := w.executionClient.Submit(ctx, control.Command{RequestID: id, IdempotencyKey: id, TargetID: runID, Operation: control.MarshalUsePlan{}}); err != nil {
+			return "", err
+		}
+		m.mu.Lock()
+		m.runID, m.service, m.provider, m.amended, m.pending = runID, service, provider, false, nil
+		m.approvals = nil
+		m.mu.Unlock()
+		return "Approved plan submitted to the host; the panel will show the result.", nil
+	}
 	run, err := service.BindApprovedPlan(ctx, runID)
 	if errors.Is(err, plan.ErrPlanNotFound) {
 		return "", plainSentence("There is no approved plan to run yet.", err)
@@ -1545,10 +1561,10 @@ func (w *Workspace) marshalApproveProcess05Task(ctx context.Context, args []stri
 	if len(args) != 1 || strings.TrimSpace(args[0]) == "" {
 		return "", errors.New("usage: /marshal approve-task <approval-id>")
 	}
-	return w.approveProcess05Task(ctx, args[0], uuid.NewString())
+	return w.approveProcess05Task(ctx, args[0], uuid.NewString(), false)
 }
 
-func (w *Workspace) approveProcess05Task(ctx context.Context, approvalID, requestID string) (string, error) {
+func (w *Workspace) approveProcess05Task(ctx context.Context, approvalID, requestID string, requireDecisionWriter bool) (string, error) {
 	_, service, runID, _, err := w.marshalActive(ctx)
 	if err != nil {
 		return "", err
@@ -1572,7 +1588,7 @@ func (w *Workspace) approveProcess05Task(ctx context.Context, approvalID, reques
 	if !bound {
 		return "", errors.New("approval does not belong to the active Marshal plan")
 	}
-	if editionExtreme || w.executionClient != nil {
+	if requireDecisionWriter || editionExtreme || w.executionClient != nil {
 		if control := w.controlSource(); control != nil {
 			if authority, ok := control.Authority.(*runtimeControlAuthority); ok && authority != nil && authority.runtime != nil && authority.localControl != nil && authority.localControlErr == nil {
 				record, resolveErr := authority.runtime.ResolveDecision(ctx, authority.sessionID, "execution:"+approvalID)
@@ -1598,8 +1614,8 @@ func (w *Workspace) approveProcess05Task(ctx context.Context, approvalID, reques
 			}
 		}
 	}
-	if w.executionClient != nil {
-		return "", errors.New("host approval authority is unavailable")
+	if requireDecisionWriter || w.executionClient != nil {
+		return "", errors.New("approval decision authority is unavailable")
 	}
 	if err := execService.Approve(ctx, approvalID, marshalOperator(), "approved in Marshal TUI"); err != nil {
 		return "", err
@@ -1656,6 +1672,36 @@ func (w *Workspace) marshalApproveReviewed(ctx context.Context, reviewed *app.Pl
 			}
 			return "Review the plan and what it will change, then approve or deny it in the popup.", nil
 		}
+	}
+	if w.executionClient != nil {
+		m.mu.Lock()
+		pending := m.pending != nil
+		m.mu.Unlock()
+		if pending {
+			return "", errors.New("host plan amendment approval is unavailable; nothing changed")
+		}
+		if reviewed == nil {
+			snapshot, err := service.PlanApprovalSnapshot(ctx, runID)
+			if err != nil {
+				return "", err
+			}
+			reviewed = &snapshot
+		}
+		if w.executionHost != nil {
+			if err := w.executionHost.BindMarshal(runID, service); err != nil {
+				return "", err
+			}
+		}
+		a, ok := w.controlSource().Authority.(*runtimeControlAuthority)
+		if !ok || a == nil || a.localControl == nil {
+			return "", errors.New("plan approval authority is unavailable")
+		}
+		id := uuid.NewString()
+		_, err := w.executionClient.Submit(a.localControl.Context(ctx), control.Command{RequestID: id, IdempotencyKey: id, ProjectID: w.runtime.ProjectIdentity(), SessionID: w.sessionID, TargetID: runID, Operation: control.MarshalApprove{Reviewed: *reviewed}})
+		if err != nil {
+			return "", err
+		}
+		return "Plan approval submitted; the panel will show the result.", nil
 	}
 	if !isAutomaticProposalContext(ctx) {
 		w.resetAutomaticRefusalSuppression(runID, "")

@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/auth"
+	"github.com/Zen1th53/marshal/internal/authz"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -278,5 +280,124 @@ func TestExecutionHostPlanningSurvivesDetach(t *testing.T) {
 		case <-deadline:
 			t.Fatal("planning did not complete")
 		}
+	}
+}
+
+func TestExecutionHostPlanApprovalRequiresReviewedOwnerAndSurvivesDetach(t *testing.T) {
+	h, s := executionHostFixture(t)
+	fake := s.Model.(marshalFakeModel)
+	fake.draft.Plan.ID = "PLAN-host-approval"
+	s.Model = fake
+	if _, err := s.StartPlanning(t.Context(), "approval-run", "write file", marshal.Budget{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.BindMarshal("approval-run", s); err != nil {
+		t.Fatal(err)
+	}
+	reviewed, err := s.PlanApprovalSnapshot(t.Context(), "approval-run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stateDir := t.TempDir()
+	if err := os.Chmod(stateDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	principal, err := auth.LocalOwner(stateDir, h.runtime.ProjectIdentity())
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := &LocalControl{runtime: h.runtime, principal: principal}
+	command := control.Command{RequestID: "approve-host", IdempotencyKey: "approve-host", ProjectID: h.runtime.ProjectIdentity(), TargetID: "approval-run", Operation: control.MarshalApprove{Reviewed: reviewed}}
+	if _, err := h.Submit(t.Context(), command); !errors.Is(err, authz.ErrDenied) {
+		t.Fatalf("anonymous approval: %v", err)
+	}
+	stale := command
+	stale.RequestID, stale.IdempotencyKey = "stale-approval", "stale-approval"
+	staleReview := reviewed
+	staleReview.TargetRef = "refs/heads/other"
+	stale.Operation = control.MarshalApprove{Reviewed: staleReview}
+	if _, err := h.Submit(local.Context(t.Context()), stale); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		snapshot, err := h.Snapshot(t.Context(), control.MarshalExecution{ID: "approval-run"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !snapshot.MarshalExecution.Running {
+			if snapshot.MarshalExecution.Error == "" || snapshot.MarshalExecution.Run.State != marshal.Drafting {
+				t.Fatalf("stale review changed the draft: %+v", snapshot.MarshalExecution)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("stale approval did not settle")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	started, release := make(chan struct{}), make(chan struct{})
+	defer close(release)
+	s.Drivers["worker"] = driver.Governed{Provider: "test", Run: func(ctx context.Context, req driver.Request) ([]marshal.CommandRecord, error) {
+		close(started)
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+		return nil, errors.New("fixture stops after proving dispatch")
+	}}
+	ctx, cancel := context.WithCancel(local.Context(t.Context()))
+	defer cancel()
+	receipt, err := h.Submit(ctx, command)
+	if err != nil || receipt.State != control.Accepted {
+		t.Fatalf("approval admission: %+v %v", receipt, err)
+	}
+	cancel()
+	select {
+	case <-started:
+	case <-time.After(15 * time.Second):
+		snapshot, _ := h.Snapshot(t.Context(), control.MarshalExecution{ID: "approval-run"})
+		t.Fatalf("approved execution did not survive detach: %+v", snapshot.MarshalExecution)
+	}
+	if again, err := h.Submit(local.Context(t.Context()), command); err != nil || again != receipt {
+		t.Fatalf("duplicate approval: %+v %v", again, err)
+	}
+	changed := command
+	reviewed.TargetRef = "changed"
+	changed.Operation = control.MarshalApprove{Reviewed: reviewed}
+	if _, err := h.Submit(local.Context(t.Context()), changed); !errors.Is(err, model.ErrConflict) {
+		t.Fatalf("changed approval replay: %v", err)
+	}
+}
+
+func TestExecutionHostUsePlanReportsBindingFailure(t *testing.T) {
+	h, s := executionHostFixture(t)
+	if err := h.BindMarshal("canonical-start", s); err != nil {
+		t.Fatal(err)
+	}
+	command := control.Command{RequestID: "use-plan", IdempotencyKey: "use-plan", TargetID: "canonical-start", Operation: control.MarshalUsePlan{}}
+	receipt, err := h.Submit(t.Context(), command)
+	if err != nil || receipt.State != control.Accepted {
+		t.Fatalf("start admission: %+v %v", receipt, err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		snapshot, err := h.Snapshot(t.Context(), control.MarshalExecution{ID: "canonical-start"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !snapshot.MarshalExecution.Running {
+			if snapshot.MarshalExecution.Error == "" {
+				t.Fatal("missing confirmed canonical plan was accepted")
+			}
+			if _, err := s.Snapshot(t.Context(), "canonical-start"); !errors.Is(err, model.ErrNotFound) {
+				t.Fatalf("failed binding created a run: %v", err)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("start did not settle")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

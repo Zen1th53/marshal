@@ -11,6 +11,8 @@ import (
 	"sync"
 
 	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/auth"
+	"github.com/Zen1th53/marshal/internal/authz"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -45,10 +47,13 @@ type ExecutionHost struct {
 	noticeSink    func(string, string) error
 }
 type hostExecution struct {
-	planGoal string
-	resume   bool
-	state    control.MarshalExecutionState
-	cancel   context.CancelFunc
+	approval      *control.MarshalApprove
+	approvalActor string
+	usePlan       bool
+	planGoal      string
+	resume        bool
+	state         control.MarshalExecutionState
+	cancel        context.CancelFunc
 }
 
 var _ control.Host = (*ExecutionHost)(nil)
@@ -92,7 +97,7 @@ func (h *ExecutionHost) BindMarshal(runID string, service *MarshalService) error
 }
 func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.Receipt, error) {
 	switch c.Operation.(type) {
-	case control.MarshalPlan, control.MarshalExecute, control.MarshalResume, control.MarshalStop:
+	case control.MarshalUsePlan, control.MarshalApprove, control.MarshalPlan, control.MarshalExecute, control.MarshalResume, control.MarshalStop:
 	default:
 		h.mu.Lock()
 		if h.closed {
@@ -112,6 +117,17 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 			return h.submitRunAction(ctx, c, op)
 		}
 		return h.ControlAdapter.Submit(ctx, c)
+	}
+	actor := ""
+	if op, ok := c.Operation.(control.MarshalApprove); ok {
+		p, trusted := auth.LocalFromContext(ctx)
+		if !trusted || ctx.Value(localControlKey{}) != h.runtime || p.ProjectID() != c.ProjectID || c.ProjectID != h.runtime.ProjectIdentity() {
+			return control.Receipt{}, authz.ErrDenied
+		}
+		if op.Reviewed == (control.PlanApprovalSnapshot{}) {
+			return control.Receipt{}, model.ErrInvalid
+		}
+		actor = p.ID()
 	}
 	if err := ctx.Err(); err != nil {
 		return control.Receipt{}, err
@@ -136,6 +152,10 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 		}
 		return h.receipts[c.RequestID], nil
 	}
+	var approvalPayload *control.MarshalApprove
+	if op, ok := c.Operation.(control.MarshalApprove); ok {
+		approvalPayload = &op
+	}
 	var planPayload *control.MarshalPlan
 	if op, ok := c.Operation.(control.MarshalPlan); ok {
 		planPayload = &op
@@ -143,8 +163,9 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 	payload, _ := json.Marshal(struct {
 		Target, Key, Session, Operation string
 		Expected                        int64
-		Plan                            *control.MarshalPlan `json:",omitempty"`
-	}{c.TargetID, c.IdempotencyKey, c.SessionID, c.Operation.Name(), c.ExpectedRevision, planPayload})
+		Plan                            *control.MarshalPlan    `json:",omitempty"`
+		Approval                        *control.MarshalApprove `json:",omitempty"`
+	}{c.TargetID, c.IdempotencyKey, c.SessionID, c.Operation.Name(), c.ExpectedRevision, planPayload, approvalPayload})
 	digest := fmt.Sprintf("%x", sha256.Sum256(payload))
 	saved, readErr := h.runtime.Store().HostCommandReceipt(ctx, h.runtime.ProjectID(), c.RequestID, c.IdempotencyKey)
 	if readErr == nil {
@@ -206,6 +227,10 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 		if op, ok := c.Operation.(control.MarshalPlan); ok {
 			e.planGoal = op.Goal
 		}
+		if op, ok := c.Operation.(control.MarshalApprove); ok {
+			e.approval, e.approvalActor = &op, actor
+		}
+		_, e.usePlan = c.Operation.(control.MarshalUsePlan)
 		h.executions[c.TargetID] = e
 		h.latest = c.TargetID
 		receipt.State = control.Accepted
@@ -237,6 +262,19 @@ func (h *ExecutionHost) execute(ctx context.Context, id string, s *MarshalServic
 	}
 	var run marshal.Run
 	var err error
+	if e.approval != nil {
+		authorized := *s
+		authorized.ApprovalActor = func(_ context.Context, runID, purpose string) (string, error) {
+			if runID == id && purpose == "plan" {
+				return e.approvalActor, nil
+			}
+			return "", authz.ErrDenied
+		}
+		run, err = authorized.Approve(ctx, id, e.approval.Reviewed)
+	}
+	if e.usePlan {
+		run, err = s.BindApprovedPlan(ctx, id)
+	}
 	if e.planGoal != "" {
 		settings, readErr := s.Store.GetMarshalSettings(ctx, s.ProjectID)
 		err = readErr
@@ -246,7 +284,14 @@ func (h *ExecutionHost) execute(ctx context.Context, id string, s *MarshalServic
 	} else if e.resume {
 		run, err = s.Resume(ctx, id)
 	}
-	if e.planGoal == "" && err == nil && (!e.resume || (run.State != marshal.Closed && run.State != marshal.Drafting && run.State != marshal.AwaitingUser)) {
+	shouldExecute := e.planGoal == "" && err == nil
+	if e.resume || e.approval != nil {
+		shouldExecute = shouldExecute && run.State != marshal.Closed && run.State != marshal.Drafting && run.State != marshal.AwaitingUser
+	}
+	if e.approval != nil && run.Settings.AcceptanceMode == marshal.AcceptMarshal && !run.ValidCloseAuthorization() {
+		shouldExecute = false
+	}
+	if shouldExecute {
 		run, err = s.Execute(ctx, id, MarshalTaskBrief, observe)
 	}
 	if saved, readErr := s.Snapshot(context.WithoutCancel(ctx), id); readErr == nil {

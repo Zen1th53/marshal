@@ -9,6 +9,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
 )
 
 type mutationClient struct {
@@ -16,6 +17,10 @@ type mutationClient struct {
 	command control.Command
 	receipt control.Receipt
 	err     error
+}
+
+func (c *mutationClient) Snapshot(context.Context, control.Query) (control.Snapshot, error) {
+	return control.Snapshot{}, model.ErrNotFound
 }
 
 func (c *mutationClient) Submit(_ context.Context, command control.Command) (control.Receipt, error) {
@@ -124,5 +129,60 @@ func TestDetachedChatDoesNotFallBackToLocalTransport(t *testing.T) {
 	}
 	if tr.sends != 0 || tr.decisions != 0 {
 		t.Fatalf("local transport used: sends=%d decisions=%d", tr.sends, tr.decisions)
+	}
+}
+
+func TestHostPlanApprovalNeverUsesLocalApprover(t *testing.T) {
+	w, _ := receiptTestWorkspace(t, "host-plan-approval")
+	_, _ = seedMarshalRunForReceiptTest(t, w, "host-plan", marshal.Run{State: marshal.Drafting})
+	refused := errors.New("host unavailable")
+	client := &mutationClient{err: refused}
+	w.executionClient = client
+	reviewed := app.PlanApprovalSnapshot{PackDigest: "reviewed-plan", TargetRef: "refs/heads/main", Revision: 3}
+	if _, err := w.marshalApproveReviewed(t.Context(), &reviewed); !errors.Is(err, refused) {
+		t.Fatal(err)
+	}
+	op, ok := client.command.Operation.(control.MarshalApprove)
+	if !ok || op.Reviewed != reviewed || client.command.TargetID != "host-plan" {
+		t.Fatalf("review binding lost: %+v", client.command)
+	}
+	m := w.marshalSession()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.approving || m.busy || len(m.approvals) != 0 {
+		t.Fatal("host refusal created terminal approval authority")
+	}
+}
+
+func TestHostPendingAmendmentApprovalFailsClosed(t *testing.T) {
+	w, _ := receiptTestWorkspace(t, "host-amendment")
+	_, _ = seedMarshalRunForReceiptTest(t, w, "host-amendment", marshal.Run{State: marshal.Drafting})
+	client := &mutationClient{}
+	w.executionClient = client
+	m := w.marshalSession()
+	m.pending = &marshalAmendment{reason: "pending review"}
+	if _, err := w.marshalApproveReviewed(t.Context(), &app.PlanApprovalSnapshot{PackDigest: "reviewed"}); err == nil {
+		t.Fatal("pending amendment reached terminal mutation path")
+	}
+	if client.command.Operation != nil || m.pending == nil {
+		t.Fatal("refused amendment was submitted or discarded")
+	}
+}
+
+func TestHostUsePlanDoesNotBindLocallyOnRefusal(t *testing.T) {
+	w, _ := receiptTestWorkspace(t, "host-use-plan")
+	_, _ = seedMarshalRunForReceiptTest(t, w, "existing-run", marshal.Run{State: marshal.Drafting})
+	refused := errors.New("host unavailable")
+	client := &mutationClient{err: refused}
+	w.executionClient = client
+	// No approved canonical plan exists. Local binding would fail before Submit.
+	if _, err := w.marshalUsePlan(t.Context()); !errors.Is(err, refused) {
+		t.Fatalf("start bypassed host: %v", err)
+	}
+	if _, ok := client.command.Operation.(control.MarshalUsePlan); !ok || client.command.TargetID == "" {
+		t.Fatalf("start command missing: %+v", client.command)
+	}
+	if _, err := w.store.GetMarshalRun(t.Context(), w.projectID, client.command.TargetID); err == nil {
+		t.Fatal("refused host start persisted a local run")
 	}
 }

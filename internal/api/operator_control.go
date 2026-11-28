@@ -40,6 +40,8 @@ func (c *Client) Submit(ctx context.Context, command control.Command) (control.R
 	}
 	wire := OperatorCommand{RequestID: command.RequestID, ProjectID: command.ProjectID, SessionID: command.SessionID, TargetID: command.TargetID, IdempotencyKey: command.IdempotencyKey, ExpectedRevision: command.ExpectedRevision, Operation: command.Operation.Name()}
 	switch op := command.Operation.(type) {
+	case control.MarshalApprove:
+		wire.PlanApproval = op
 	case control.MarshalPlan:
 		wire.Plan = op
 	case control.MarshalRunAction:

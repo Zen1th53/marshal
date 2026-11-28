@@ -270,7 +270,7 @@ func (w *Workspace) webApproveTask(i store.WebIntent, p webboard.SettingPayload,
 	if err = w.store.StartWebRequest(context.Background(), i, p.ApprovalID); err != nil {
 		return refused("The approval journal could not be recorded.")
 	}
-	text, err := w.approveProcess05Task(context.Background(), p.ApprovalID, i.RequestID)
+	text, err := w.approveProcess05Task(context.Background(), p.ApprovalID, i.RequestID, true)
 	status := "applied"
 	result := webboard.Result{Status: "done", Text: text}
 	if err != nil {

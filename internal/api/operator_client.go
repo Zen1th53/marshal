@@ -24,6 +24,7 @@ type OperatorCommand struct {
 	Decision         control.ApprovalDecide
 	Chat             control.ChatSend
 	Plan             control.MarshalPlan
+	PlanApproval     control.MarshalApprove
 }
 
 func (w OperatorCommand) Command() (control.Command, error) {
@@ -37,8 +38,12 @@ func (w OperatorCommand) Command() (control.Command, error) {
 		op = control.RunStop{}
 	case "task/retry":
 		op = control.TaskRetry{}
+	case "marshal/approve":
+		op = w.PlanApproval
 	case "marshal/plan":
 		op = w.Plan
+	case "marshal/use-plan":
+		op = control.MarshalUsePlan{}
 	case "marshal/execute":
 		op = control.MarshalExecute{}
 	case "marshal/resume":

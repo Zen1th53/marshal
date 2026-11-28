@@ -72,6 +72,29 @@ type MarshalPlan struct{ Goal string }
 func (MarshalPlan) operation()   {}
 func (MarshalPlan) Name() string { return "marshal/plan" }
 
+type PlanApprovalSnapshot struct {
+	PackDigest, Repository, BaseCommit, TargetRef                    string
+	PlanVersion, Revision                                            int64
+	PlanID, GoalID, ContractDigest, CanonicalScopeDigest             string
+	GoalRevision                                                     int64
+	RouteSummary, TeamSummary, VerificationSummary, TaskCheckSummary string
+	AssignmentSummary                                                string
+	MarshalBudgetSummary, PlanningMode                               string
+	ReviewPolicySummary                                              string
+}
+
+// MarshalApprove binds approval to the exact reviewed plan and destination.
+type MarshalApprove struct{ Reviewed PlanApprovalSnapshot }
+
+func (MarshalApprove) operation()   {}
+func (MarshalApprove) Name() string { return "marshal/approve" }
+
+// MarshalUsePlan binds the current approved canonical plan and starts it.
+type MarshalUsePlan struct{}
+
+func (MarshalUsePlan) operation()   {}
+func (MarshalUsePlan) Name() string { return "marshal/use-plan" }
+
 type MarshalExecute struct{}
 
 func (MarshalExecute) operation()   {}

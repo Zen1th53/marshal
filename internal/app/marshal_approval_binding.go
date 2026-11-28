@@ -10,22 +10,14 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
 )
 
 // PlanApprovalSnapshot identifies the bytes and destination shown for approval.
-type PlanApprovalSnapshot struct {
-	PackDigest, Repository, BaseCommit, TargetRef                    string
-	PlanVersion, Revision                                            int64
-	PlanID, GoalID, ContractDigest, CanonicalScopeDigest             string
-	GoalRevision                                                     int64
-	RouteSummary, TeamSummary, VerificationSummary, TaskCheckSummary string
-	AssignmentSummary                                                string
-	MarshalBudgetSummary, PlanningMode                               string
-	ReviewPolicySummary                                              string
-}
+type PlanApprovalSnapshot = control.PlanApprovalSnapshot
 
 func packDigest(pack *marshal.PlanPack) string {
 	if pack == nil {
