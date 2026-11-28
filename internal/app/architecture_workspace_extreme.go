@@ -26,8 +26,16 @@ func (r *Runtime) ArchitectureWorkspace(ctx context.Context, reviewer ...archite
 	for _, part := range report.UnimplementedParts {
 		observations = append(observations, architectureworkspace.Finding{Title: "No tracked implementation files for this component", Part: part, Source: "conformance", Severity: "warning", Status: "open"})
 	}
-	snapshot, err := architectureworkspace.Project(accepted.Contract, append(observations, reviewer...))
-	snapshot.Notice = "Accepted contract · HEAD conformance. Evidence without a line number is file-level. Areas follow contract parents. Reviewer observations are retained from the latest task attempts."
+	snapshot, err := architectureworkspace.Project(accepted.Contract, nil)
+	if err != nil {
+		return snapshot, err
+	}
+	records, err := r.store.ObserveArchitectureWorkspace(ctx, r.ProjectContractBinding().StorageID, accepted.Contract, append(observations, reviewer...))
+	if err != nil {
+		return snapshot, err
+	}
+	snapshot = records.Overlay(snapshot)
+	snapshot.Notice = "Accepted contract · HEAD conformance. Evidence without a line number is file-level. Areas list stored explicit membership. Notes and observations survive restart. Reviewer observations are retained from the latest task attempts."
 	if checkErr != nil {
 		snapshot.Notice += " Conformance unavailable."
 	} else if report.Truncated || report.MoreFindings > 0 || report.UnownedFiles > len(report.UnownedSample) {

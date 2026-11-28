@@ -1,4 +1,4 @@
-// Package architectureworkspace projects accepted contracts without persistence.
+// Package architectureworkspace projects accepted contracts and durable workspace records.
 package architectureworkspace
 
 import (
@@ -13,16 +13,22 @@ import (
 )
 
 type Finding struct {
-	Title    string `json:"title"`
-	Severity string `json:"severity"`
-	Evidence string `json:"evidence"`
-	Source   string `json:"source"`
-	Status   string `json:"status"`
-	Part     string `json:"part,omitempty"`
-	Edge     string `json:"edge,omitempty"`
-	Area     string `json:"area,omitempty"`
+	ID       string   `json:"id"`
+	Kind     string   `json:"kind"`
+	Anchors  []string `json:"anchors"`
+	Created  string   `json:"created"`
+	Updated  string   `json:"updated"`
+	Title    string   `json:"title"`
+	Severity string   `json:"severity"`
+	Evidence string   `json:"evidence"`
+	Source   string   `json:"source"`
+	Status   string   `json:"status"`
+	Part     string   `json:"part,omitempty"`
+	Edge     string   `json:"edge,omitempty"`
+	Area     string   `json:"area,omitempty"`
 }
 type Snapshot struct {
+	Records  *Records                            `json:"records,omitempty"`
 	Title    string                              `json:"title"`
 	Notice   string                              `json:"notice"`
 	Layouts  map[string]architecturecodec.Layout `json:"layouts"`
@@ -138,7 +144,7 @@ func rollup(parents map[string]string, id string, seen map[string]bool) {
 func Conformance(findings []archconform.Finding) []Finding {
 	out := []Finding{}
 	for _, f := range findings {
-		out = append(out, Finding{Title: f.String(), Evidence: f.File, Part: f.Part, Source: "conformance", Severity: "error", Status: "open"})
+		out = append(out, Finding{Kind: f.Kind, Title: f.String(), Evidence: f.File, Part: f.Part, Source: "conformance", Severity: "error", Status: "open"})
 	}
 	return out
 }
@@ -148,7 +154,7 @@ func Reviewer(mismatches []string) []Finding {
 	out := []Finding{}
 	for _, text := range mismatches {
 		fields := strings.SplitN(text, ":", 4)
-		f := Finding{Title: text, Source: "reviewer", Severity: "warning", Status: "open"}
+		f := Finding{Kind: "mismatch", Title: text, Source: "reviewer", Severity: "warning", Status: "open"}
 		if len(fields) > 1 {
 			f.Evidence = strings.TrimSpace(fields[0])
 			f.Part = strings.TrimSpace(fields[1])

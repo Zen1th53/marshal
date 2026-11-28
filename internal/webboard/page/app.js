@@ -1002,7 +1002,7 @@
       var key = JSON.stringify(f); if (seen.has(key)) return false; seen.add(key); return true;
     });
   }
-  function awOpen(svg, anchor, id, items, position) {
+  function awOpen(svg, anchor, id, items, position, isArea) {
     awClose(); awReturnFocus = anchor;
     var bounds = svg.getBoundingClientRect(), visible = svg.parentNode.getBoundingClientRect();
     var point = (position || anchor).getBoundingClientRect();
@@ -1019,6 +1019,23 @@
     var box = document.createElement("div"); box.className = "aw-popover"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", id || awSnapshot.title);
     var close = document.createElement("button"); close.textContent = "×"; close.setAttribute("aria-label", "Close findings"); close.onclick = awClose; box.appendChild(close);
     var heading = document.createElement("h3"); heading.textContent = id || awSnapshot.title; box.appendChild(heading);
+    var records = awSnapshot.records;
+    var element = records && Object.values(records.elements || {}).find(function (e) { return !e.tombstone && (isArea ? (e.key === "area:" + id || (e.kind === "area" && e.key === id)) : e.key === id); });
+    if (awSnapshot.members && Object.prototype.hasOwnProperty.call(awSnapshot.members, id)) {
+      var members = document.createElement("p"); members.textContent = "Explicit members: " + awSnapshot.members[id].join(", "); box.appendChild(members);
+    }
+    if (element) {
+      Object.values(records.notes || {}).filter(function (n) {return n.anchor === element.id;}).forEach(function (n) {
+        var note = document.createElement("p"); note.textContent = "Owner note: " + n.text; box.appendChild(note);
+      });
+      var input = document.createElement("textarea"); input.setAttribute("aria-label", "Owner note"); input.maxLength = 8000; box.appendChild(input);
+      var save = document.createElement("button"); save.textContent = "Preview owner note"; box.appendChild(save);
+      save.onclick = function () {
+        var cap = ((frame.settingsActions || {}).capabilities || []).find(function (c) { return c.op === "architecture/note.add" && c.target.id === element.id; });
+        if (!cap || cap.revision !== records.revision) {feedback("bad", "Refresh architecture before adding a note."); return;}
+        var body = newSettingRequest(cap, ""); body.payload = {text: input.value}; previewSetting(body);
+      };
+    }
     if (!items.length) { var empty = document.createElement("p"); empty.textContent = "No findings for this filter."; box.appendChild(empty); }
     var list = document.createElement("div"); list.className = "aw-finding-list"; box.appendChild(list);
     items.forEach(function (f) {
@@ -1064,7 +1081,7 @@
       event.stopPropagation();
       var position = (header || zone) && items.length ? group.children[group.children.length-1] : group;
       if (event.target && event.target.getAttribute && /aw-marker|aw-badge|aw-count/.test(event.target.getAttribute("class") || "")) position = event.target;
-      awOpen(svg.ownerSVGElement || svg, group, id, items, position);
+      awOpen(svg.ownerSVGElement || svg, group, id, items, position, header || !!zone);
     };
     group.onkeydown = function (event) {if(event.key === "Enter" || event.key === " ") {event.preventDefault(); group.onclick(event);}};
     if (!awOnly || items.length) svg.appendChild(group);
@@ -1110,6 +1127,12 @@
       labels.forEach(function (draw) { draw(); });
       svg.appendChild(defs);
       scroll.appendChild(svg); into.appendChild(scroll);
+    });
+    Object.keys(awSnapshot.members || {}).sort().forEach(function (id) {
+      var area = document.createElement("button"); area.textContent = "Area: " + (id || "Whole contract");
+      area.onclick = function () {
+        var svg = into.querySelector("svg"); if (svg) awOpen(svg, area, id, awItems(id), null, true);
+      }; into.appendChild(area);
     });
   }
   function awLoad() {
@@ -1524,7 +1547,7 @@
     });
     show("tm-acts-box", !!box.firstChild);
   }
-  function commandPanel(body) { return $(body && body.target.kind === "team" ? "team-confirm" : body && body.target.kind === "run" ? "run-confirm" : body && (body.target.kind === "task" || body.target.kind === "lane") ? "work-confirm" : "settings-confirm"); }
+  function commandPanel(body) { return $(body && body.target.kind === "architecture-element" ? "architecture-confirm" : body && body.target.kind === "team" ? "team-confirm" : body && body.target.kind === "run" ? "run-confirm" : body && (body.target.kind === "task" || body.target.kind === "lane") ? "work-confirm" : "settings-confirm"); }
   function settingCapability(f, key) {
     return ((f.settingsActions || {}).capabilities || []).find(function (c) { return c.target.id === key && c.target.kind !== "task" && c.target.kind !== "lane" && c.target.kind !== "run" && c.target.kind !== "team"; });
   }
@@ -1577,7 +1600,7 @@
       return refresh().then(function () { return settingPost(Object.assign({}, body, {preview: true, confirmation: undefined})); }).then(function (r) {
         body.confirmation = r.confirmation; rememberSetting(body);
         var panel = clear(commandPanel(body));
-        var work = body.target.kind === "task" || body.target.kind === "lane" || body.target.kind === "run" || body.target.kind === "team";
+        var work = body.target.kind === "architecture-element" || body.target.kind === "task" || body.target.kind === "lane" || body.target.kind === "run" || body.target.kind === "team";
         var detail = work ? JSON.stringify(body.payload) : (body.payload.value === undefined ? (body.payload.enabled ? "on" : "off") : body.payload.value);
         panel.appendChild(el("p", "", "Confirm " + body.op + " for " + body.target.id + ": " + detail + ". This preview expires in one minute."));
         var button = el("button", "", "Confirm change"); button.type = "button"; panel.appendChild(button);

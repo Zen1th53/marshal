@@ -47,10 +47,10 @@ $('aw-only').onclick();assert.equal(vm.runInContext('awOnly',context),true);
 
 context.snapshot=require('./architecture-fixture.cjs');
 vm.runInContext('awOnly=false;awSeverity="";awSnapshot=snapshot;awDraw()',context);
-assert.equal($('aw-views').children.length,3);
+assert.equal($('aw-views').children.length,6);
 const root=$('aw-views').children[0].children[0].children[0];
 assert.equal(root.attrs['aria-label'],'Commerce platform: 1 findings');
-assert.ok(!JSON.stringify($('aw-views').children.map(c=>c.children[0].attrs)).includes('Unplaced'));
+assert.ok(!JSON.stringify($('aw-views').children.filter(c=>c.children.length).map(c=>c.children[0].attrs)).includes('Unplaced'));
 
 // Geometry is measured at the clicked block, with left flip and viewport clamp.
 const testSVG=new Element('svg'), viewport=new Element('div'), anchor=new Element('g');
@@ -113,3 +113,10 @@ assert.ok(card.children[4].textContent.includes('web/checkout/cart.ts:42'));
 const serviceEdge=$('aw-views').children[2].children[0].children[1].children.find(c=>c.tag==='polyline');
 assert.ok(serviceEdge.attrs.class.includes('aw-problem'));
 assert.equal(serviceEdge.attrs['marker-end'],'url(#aw-arrow-sub:services-problem)');
+// Stored area membership and owner assertions render without HTML interpretation.
+context.snapshot.records={elements:{a:{id:'a',kind:'area',key:'area:experience',tombstone:false}},notes:{n:{id:'n',anchor:'a',text:'<b>Review scope</b>'}}};
+vm.runInContext('awOpen(testSVG,anchor,"experience",[],null,true)',context);
+const durableBox=testSVG.children.at(-1).children[0];
+assert.ok(durableBox.children.some(n=>String(n.textContent).includes('Explicit members: web, checkout, account')));
+assert.ok(durableBox.children.some(n=>n.textContent==='Owner note: <b>Review scope</b>'));
+assert.ok(durableBox.children.some(n=>n.tag==='textarea'));

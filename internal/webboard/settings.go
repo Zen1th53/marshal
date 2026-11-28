@@ -272,6 +272,14 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 	}
 	key, value := c.Payload.Key, c.Payload.Value
 	switch c.Op {
+	case "architecture/note.add":
+		if strings.TrimSpace(c.Payload.Text) == "" || len(c.Payload.Text) > 8000 || c.Payload.Key != "" || c.Payload.Value != "" || c.Payload.Enabled != nil || c.Payload.Reason != "" || c.Payload.Provider != "" || c.Payload.Model != "" || c.Payload.ApprovalID != "" {
+			refuse(w, 400, "Invalid note payload.")
+			return
+		}
+		key = c.Target.ID
+		raw, _ := json.Marshal(c.Payload)
+		value = string(raw)
 	case "task/retry", "task/retry.debug", "task/reassign", "task/skip", "task/accept", "task/return", "task/approve-task", "task/model.set", "lane/nudge", "lane/restart", "run/pause", "run/stop", "run/resume", "run/stop-workers", "run/amend.deny", "run/chat.send", "run/plan.comment", "run/architecture.comment", "run/goal.intake", "run/goal.amend.propose":
 		if !validWorkPayload(c) {
 			refuse(w, 400, "Invalid work payload.")
