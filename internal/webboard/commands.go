@@ -7,6 +7,8 @@ import (
 
 func validCommandTarget(c Command) bool {
 	switch c.Target.Kind {
+	case "architecture-element":
+		return c.Target.ID != "" && c.RunID == "" && c.AttemptID == "" && (c.Op == "architecture/note.add" || c.Op == "architecture/finding.status")
 	case "setting", "entitlement-request":
 		return c.RunID == "" && c.AttemptID == "" && strings.HasPrefix(c.Op, "settings/")
 	case "run":

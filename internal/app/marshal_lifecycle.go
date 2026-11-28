@@ -934,6 +934,9 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 	if err := checkArchitectureReview(&proposal, architectureRequired); err != nil {
 		return "", err
 	}
+	if err := s.observeArchitectureReview(ctx, *t, h, proposal); err != nil {
+		return "", err
+	}
 	// Only the runtime may attach an independent review. Model output is a claim.
 	proposal.Independent = nil
 	if note := s.codeEvidenceReviewNote(ctx, runID, taskID); note != "" {
@@ -980,6 +983,9 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 			return "", s.pauseUnavailableCrossReviewer(ctx, runID, run, rev, reviewErr)
 		}
 		if err := checkArchitectureReview(&crossReview, architectureRequired); err != nil {
+			return "", err
+		}
+		if err := s.observeArchitectureReview(ctx, *t, h, crossReview); err != nil {
 			return "", err
 		}
 		if (crossReview.Verdict != marshal.VerdictAccept && crossReview.Verdict != marshal.VerdictReturn && crossReview.Verdict != marshal.VerdictReassign && crossReview.Verdict != marshal.VerdictEscalate) || crossReview.Reviewer == "" || crossReview.Reviewer == h.Worker || crossReview.Reviewer == s.Reviewer || len(crossReview.EvidenceRefs) == 0 {

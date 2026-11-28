@@ -18,6 +18,7 @@ func (r *Runtime) ArchitectureWorkspace(ctx context.Context, reviewer ...archite
 	if err != nil {
 		return architectureworkspace.Snapshot{}, err
 	}
+	baseline := architectureBaseline(r.ProjectRoot())
 	report, checkErr := r.ArchitectureConformance(ctx, "HEAD")
 	observations := architectureworkspace.Conformance(report.Findings)
 	for _, file := range report.UnownedSample {
@@ -26,12 +27,48 @@ func (r *Runtime) ArchitectureWorkspace(ctx context.Context, reviewer ...archite
 	for _, part := range report.UnimplementedParts {
 		observations = append(observations, architectureworkspace.Finding{Title: "No tracked implementation files for this component", Part: part, Source: "conformance", Severity: "warning", Status: "open"})
 	}
-	snapshot, err := architectureworkspace.Project(accepted.Contract, append(observations, reviewer...))
-	snapshot.Notice = "Accepted contract · HEAD conformance. Evidence without a line number is file-level. Areas follow contract parents. Reviewer observations are retained from the latest task attempts."
+	observations = architectureworkspace.WithProvenance(observations, architectureworkspace.Provenance{Delivery: architectureworkspace.StableID("head", baseline.Commit+"\x00"+baseline.DirtyDigest), Commit: baseline.Commit})
+	snapshot, err := architectureworkspace.Project(accepted.Contract, nil)
+	if err != nil {
+		return snapshot, err
+	}
+	records, err := r.store.ObserveArchitectureWorkspace(ctx, r.ProjectContractBinding().StorageID, accepted.Contract, append(observations, reviewer...))
+	if err != nil {
+		return snapshot, err
+	}
+	snapshot = records.Overlay(snapshot)
+	if loadErr := architectureworkspace.LoadFunctions(r.ProjectRoot(), &snapshot); loadErr != nil {
+		snapshot.Notice = "Function inventory unavailable. "
+	}
+	snapshot.Notice += "Accepted contract · HEAD conformance. Evidence without a line number is file-level. Areas list stored explicit membership. Notes and observations survive restart. Reviewer observations are retained from the latest task attempts."
 	if checkErr != nil {
 		snapshot.Notice += " Conformance unavailable."
 	} else if report.Truncated || report.MoreFindings > 0 || report.UnownedFiles > len(report.UnownedSample) {
 		snapshot.Notice += " Conformance results are partial."
 	}
+
+	project := r.ProjectContractBinding().StorageID
+	history, historyErr := r.store.ArchitectureSetHistory(ctx, project)
+	if historyErr != nil {
+		return snapshot, historyErr
+	}
+	if len(history) == 0 {
+		after := architectureBaseline(r.ProjectRoot())
+		if baseline.Commit != after.Commit || baseline.DirtyDigest != after.DirtyDigest {
+			return snapshot, errors.New("source baseline changed; refresh architecture")
+		}
+		set, setErr := architectureworkspace.NewLegacySet(accepted.Contract, records, snapshot, baseline)
+		if setErr != nil {
+			return snapshot, setErr
+		}
+		if setErr = r.store.AppendArchitectureSet(ctx, project, set); setErr != nil {
+			// Another reader may have imported the same legacy contract first.
+			if _, readErr := r.store.ReadArchitectureSet(ctx, project, "NOW", 1); readErr != nil {
+				return snapshot, setErr
+			}
+		}
+		history, err = r.store.ArchitectureSetHistory(ctx, project)
+	}
+	snapshot.History = history
 	return snapshot, err
 }

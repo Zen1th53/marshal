@@ -4,16 +4,25 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"sync/atomic"
 
 	"github.com/Zen1th53/marshal/internal/architectureworkspace"
 )
 
 type ArchitectureSource func(context.Context) (architectureworkspace.Snapshot, error)
-type architectureSource struct{ read ArchitectureSource }
+type ArchitectureHistorySource func(context.Context, string, int64) (architectureworkspace.Snapshot, error)
+type architectureSource struct {
+	read    ArchitectureSource
+	history ArchitectureHistorySource
+}
 
-func (s *Server) ConfigureArchitecture(source ArchitectureSource) {
-	s.architecture.Store(&architectureSource{source})
+func (s *Server) ConfigureArchitecture(source ArchitectureSource, history ...ArchitectureHistorySource) {
+	var h ArchitectureHistorySource
+	if len(history) > 0 {
+		h = history[0]
+	}
+	s.architecture.Store(&architectureSource{source, h})
 }
 func (s *Server) serveArchitecture(w http.ResponseWriter, q *http.Request) {
 	if origin := q.Header.Get("Origin"); origin != "" && !s.originAllowed(origin) {
@@ -25,7 +34,18 @@ func (s *Server) serveArchitecture(w http.ResponseWriter, q *http.Request) {
 		deny(w, 503, "No accepted architecture is available.")
 		return
 	}
-	snapshot, err := source.read(q.Context())
+	var snapshot architectureworkspace.Snapshot
+	var err error
+	if kind := q.URL.Query().Get("kind"); kind != "" {
+		revision, parseErr := strconv.ParseInt(q.URL.Query().Get("revision"), 10, 64)
+		if parseErr != nil || revision < 1 || (kind != "NOW" && kind != "THEN") || source.history == nil {
+			deny(w, 400, "Invalid revision.")
+			return
+		}
+		snapshot, err = source.history(q.Context(), kind, revision)
+	} else {
+		snapshot, err = source.read(q.Context())
+	}
 	if err != nil {
 		deny(w, 503, "The accepted architecture could not be read.")
 		return
