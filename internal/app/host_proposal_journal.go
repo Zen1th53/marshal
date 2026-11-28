@@ -82,3 +82,16 @@ func (r *Runtime) LoadProposalRefusalReceipt(ctx context.Context, occurrenceID s
 	}
 	return receipt.Sanitized(), true
 }
+
+// RecordProposalCardMarker retains card decisions across client replacement.
+// Marker identity and values retain the existing durable format.
+func (r *Runtime) RecordProposalCardMarker(ctx context.Context, id, value, outcome string) error {
+	r.proposalJournalMu.Lock()
+	defer r.proposalJournalMu.Unlock()
+	return r.store.RecordMarshalProposalMarker(ctx, r.ProjectID(), id, value, outcome)
+}
+
+// ProposalCardMarker reads the shared card decision journal.
+func (r *Runtime) ProposalCardMarker(ctx context.Context, id string) (string, bool, error) {
+	return r.store.MarshalProposalMarker(ctx, r.ProjectID(), id)
+}

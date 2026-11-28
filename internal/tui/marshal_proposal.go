@@ -941,14 +941,14 @@ func (w *Workspace) recordAskAnswered(digest string) {
 	if digest == "" || w.store == nil || w.projectID == "" {
 		return
 	}
-	_ = w.store.RecordMarshalProposalMarker(context.Background(), w.projectID, markerAskAnsweredPrefix+digest, "", "answered")
+	_ = w.recordProposalCardMarker(context.Background(), markerAskAnsweredPrefix+digest, "", "answered")
 }
 
 func (w *Workspace) askAnsweredInStore(digest string) bool {
 	if digest == "" || w.store == nil || w.projectID == "" {
 		return false
 	}
-	_, ok, err := w.store.MarshalProposalMarker(context.Background(), w.projectID, markerAskAnsweredPrefix+digest)
+	_, ok, err := w.proposalCardMarker(context.Background(), markerAskAnsweredPrefix+digest)
 	return err == nil && ok
 }
 
@@ -956,14 +956,14 @@ func (w *Workspace) recordRequirementsConfirmed(texts [8]string) {
 	if w.store == nil || w.projectID == "" {
 		return
 	}
-	_ = w.store.RecordMarshalProposalMarker(context.Background(), w.projectID, markerReqConfirmedPrefix+reqTextsDigest(texts), "", "confirmed")
+	_ = w.recordProposalCardMarker(context.Background(), markerReqConfirmedPrefix+reqTextsDigest(texts), "", "confirmed")
 }
 
 func (w *Workspace) requirementsConfirmedInStore(texts [8]string) bool {
 	if w.store == nil || w.projectID == "" {
 		return false
 	}
-	_, ok, err := w.store.MarshalProposalMarker(context.Background(), w.projectID, markerReqConfirmedPrefix+reqTextsDigest(texts))
+	_, ok, err := w.proposalCardMarker(context.Background(), markerReqConfirmedPrefix+reqTextsDigest(texts))
 	return err == nil && ok
 }
 
@@ -972,7 +972,7 @@ func (w *Workspace) recordProposalCardLatest(kind string) {
 		return
 	}
 	val := fmt.Sprintf("%s\t%d", w.workspaceInstanceID(), time.Now().UnixNano())
-	_ = w.store.RecordMarshalProposalMarker(context.Background(), w.projectID, markerCardLatestPrefix+kind, val, "recorded")
+	_ = w.recordProposalCardMarker(context.Background(), markerCardLatestPrefix+kind, val, "recorded")
 }
 
 // supersededByEarlierSessionCard reports whether a card proposal file from
@@ -982,7 +982,7 @@ func (w *Workspace) supersededByEarlierSessionCard(kind string, modTime time.Tim
 	if modTime.IsZero() || w.store == nil || w.projectID == "" {
 		return false
 	}
-	raw, ok, err := w.store.MarshalProposalMarker(context.Background(), w.projectID, markerCardLatestPrefix+kind)
+	raw, ok, err := w.proposalCardMarker(context.Background(), markerCardLatestPrefix+kind)
 	if err != nil || !ok {
 		return false
 	}
@@ -2158,4 +2158,18 @@ func (w *Workspace) writeMarshalInboxRefusal(subject string, err error) {
 func approvalGuaranteeText(scope, reason string, r marshal.Readiness) (string, string) {
 	return scope + " Effective guarantee (" + Edition() + "): " + r.Guarantee,
 		reason + " Confirm this guarantee or deny and fix the policy or provider first."
+}
+
+func (w *Workspace) recordProposalCardMarker(ctx context.Context, id, value, outcome string) error {
+	if w.executionHost != nil {
+		return w.runtime.RecordProposalCardMarker(ctx, id, value, outcome)
+	}
+	return w.store.RecordMarshalProposalMarker(ctx, w.projectID, id, value, outcome)
+}
+
+func (w *Workspace) proposalCardMarker(ctx context.Context, id string) (string, bool, error) {
+	if w.executionHost != nil {
+		return w.runtime.ProposalCardMarker(ctx, id)
+	}
+	return w.store.MarshalProposalMarker(ctx, w.projectID, id)
 }
