@@ -29,7 +29,7 @@ func (c *command) tui(ctx context.Context, args []string) error {
 func (c *command) runWorkspace(ctx context.Context, runtime *app.Runtime, args []string) error {
 	options := parseWorkspaceArgs(args)
 	var host *app.ExecutionHost
-	if options.executionHost {
+	if options.executionHost && runtime.IsLifecycleOwner() {
 		var err error
 		host, err = app.NewExecutionHost(runtime)
 		if err != nil {
@@ -133,6 +133,8 @@ func (c *command) runWorkspace(ctx context.Context, runtime *app.Runtime, args [
 }
 
 type workspaceOptions struct {
+	legacyInTUI    bool
+	serveHost      bool
 	executionHost  bool
 	sessionID      string
 	theme          tui.ThemeMode
@@ -161,6 +163,12 @@ func parseWorkspaceArgs(args []string) workspaceOptions {
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
+		case arg == "--legacy-in-tui":
+			options.legacyInTUI = true
+			options.serveHost = false
+		case arg == "--serve-host":
+			options.serveHost = true
+			options.legacyInTUI = false
 		case arg == "--execution-host":
 			options.executionHost = true
 		case arg == "--claude":

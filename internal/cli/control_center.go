@@ -108,7 +108,7 @@ func (c *command) controlCenter(ctx context.Context, args []string) error {
 		return c.launchOrAttachTmux(ctx, canonicalRoot, args)
 	}
 
-	runtime, err := app.OpenWithOptions(ctx, canonicalRoot, app.Options{DeferKnowledgeIndex: true})
+	runtime, err := openWorkspaceRuntime(ctx, canonicalRoot, args)
 	if err != nil {
 		return fmt.Errorf("open MARSHAL project %q: %w; run `marshal doctor` for details", canonicalRoot, err)
 	}
@@ -117,6 +117,21 @@ func (c *command) controlCenter(ctx context.Context, args []string) error {
 	// Close before a session relaunch execs over this process.
 	runtime.Close()
 	return werr
+}
+
+// openWorkspaceRuntime keeps detached clients from acquiring lifecycle ownership
+// even if the host exits between its readiness probe and opening the runtime.
+func openWorkspaceRuntime(ctx context.Context, root string, args []string) (*app.Runtime, error) {
+	options := parseWorkspaceArgs(args)
+	if options.serveHost {
+		if err := ensureServe(ctx, root); err != nil {
+			return nil, err
+		}
+	}
+	return app.OpenWithOptions(ctx, root, app.Options{
+		DeferKnowledgeIndex: true,
+		ClientOnly:          options.serveHost || app.ProjectHeldElsewhere(root),
+	})
 }
 
 // tuiChildArgv is the in-tmux control centre's command line. A repository

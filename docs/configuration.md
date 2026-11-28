@@ -247,3 +247,12 @@ it without sending again. A new structured send while a turn is pending returns 
 the composer. Queued pastes also persist across restart; network errors never
 re-paste an uncertain message. Paste fallback uses terminal observation rather than provider reply
 IDs; its delivery status reflects that limitation.
+
+`marshal tui --serve-host` starts or attaches to a detached `marshal serve` host
+and opens a client runtime that cannot take lifecycle ownership. Closing that
+client leaves the host and Board running. This migration mode currently exposes
+observations only: remote Execute and broker operations are unfinished, and
+operator mutations and Board link issuance remain disabled until worker socket
+exclusion is proven. The default remains the in-terminal runtime;
+`--legacy-in-tui` selects it explicitly. `--execution-host` enables the shared
+execution host within that legacy mode.

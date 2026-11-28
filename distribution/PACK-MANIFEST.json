@@ -531,8 +531,8 @@
     },
     {
       "path": "docs/configuration.md",
-      "sha256": "763df383125aec459ff3f663f9d70499efab2d0301124a140632e3f6e6e028b1",
-      "bytes": 22067
+      "sha256": "46659d46d4b888074abe213f239429832db05e882eb545f976a05b7db957fa73",
+      "bytes": 22647
     },
     {
       "path": "docs/faq.md",
@@ -6041,8 +6041,8 @@
     },
     {
       "path": "internal/cli/control_center.go",
-      "sha256": "0ac98fa006b69b61603fe4f37ca03c525a9f973ef2d9438ae149b709808dc6a1",
-      "bytes": 11439
+      "sha256": "2e00e9064767b821908015d840fdda40892fe24c17064ae382ab65187b3164c5",
+      "bytes": 11966
     },
     {
       "path": "internal/cli/control_center_test.go",
@@ -6231,8 +6231,8 @@
     },
     {
       "path": "internal/cli/serve_start_test.go",
-      "sha256": "d9fddb23f144ebdeaa37426745a6483de21ca998b9c2f9f4c514328656122c22",
-      "bytes": 6928
+      "sha256": "b637df5aace65b1e7371b48c5e01496298ea8a21d35261f223368146a9f48045",
+      "bytes": 6897
     },
     {
       "path": "internal/cli/setup.go",
@@ -6341,13 +6341,13 @@
     },
     {
       "path": "internal/cli/tui_cli.go",
-      "sha256": "41b6f7fb8aa0156e4720e7a27eb88da8f8f334f069fbbafc97676acfcbef97ab",
-      "bytes": 9245
+      "sha256": "7f8d0930431d2fa384c4f3f9e8f6dee2d0f8a25970d5cd42c8a016dd9d5b3af9",
+      "bytes": 9498
     },
     {
       "path": "internal/cli/tui_cli_test.go",
-      "sha256": "fbb6bc1a76840619ec17cc1fabff4f6dd25aac43db052164d10ee5fe73526027",
-      "bytes": 6531
+      "sha256": "8c4e0e07d948e0d504b6f0f0ceb959f411731dbcbd89b856418a20fc4a88c4ab",
+      "bytes": 7895
     },
     {
       "path": "internal/cli/tui_relaunch_test.go",
@@ -18836,8 +18836,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "16d49cc76a9b4386d5ef78c7c5ad611c4fd1eeb23ad426c503edd9cc47a66e84",
-      "bytes": 514362
+      "sha256": "2d4f66afb8bce7aa120e1681042914498efb67f59c99322b7e444faa908482c7",
+      "bytes": 515034
     },
     {
       "path": "tools/extreme/prq/main_default.go",

@@ -76,7 +76,7 @@ func TestServeAutoStartAndClientDetach(t *testing.T) {
 	if err != nil || group != pid {
 		t.Fatalf("serve shares the terminal process group: %d %d %v", pid, group, err)
 	}
-	runtime, err := app.OpenWithOptions(ctx, root, app.Options{ClientOnly: true, DeferKnowledgeIndex: true})
+	runtime, err := openWorkspaceRuntime(ctx, root, []string{"--serve-host"})
 	if err != nil {
 		t.Fatal(err)
 	}
