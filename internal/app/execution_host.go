@@ -27,6 +27,7 @@ type ExecutionHost struct {
 	proposalDecisions      map[string]hostProposalDecision
 	proposalDecisionCancel context.CancelFunc
 	proposalSubmissions    map[*hostProposalSubmission]struct{}
+	proposalDispatches     map[string]*hostProposalDispatch
 	proposalControl        *LocalControl
 	brokers                HostBrokers
 	permissions            map[string]permission.Request
@@ -53,6 +54,11 @@ type hostExecution struct {
 
 type hostProposalSubmission struct {
 	cancel context.CancelFunc
+}
+
+type hostProposalDispatch struct {
+	slot  chan struct{}
+	users int
 }
 
 // BindProposalControl retains trusted composition authority for hosted proposal
