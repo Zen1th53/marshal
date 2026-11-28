@@ -1558,7 +1558,7 @@ func (w *Workspace) approveProcess05Task(ctx context.Context, approvalID, reques
 	if !bound {
 		return "", errors.New("approval does not belong to the active Marshal plan")
 	}
-	{
+	if editionExtreme || w.executionClient != nil {
 		if control := w.controlSource(); control != nil {
 			if authority, ok := control.Authority.(*runtimeControlAuthority); ok && authority != nil && authority.runtime != nil && authority.localControl != nil && authority.localControlErr == nil {
 				record, resolveErr := authority.runtime.ResolveDecision(ctx, authority.sessionID, "execution:"+approvalID)
@@ -1583,6 +1583,9 @@ func (w *Workspace) approveProcess05Task(ctx context.Context, approvalID, reques
 				return "Task approved. The run continues when you run /marshal resume.", nil
 			}
 		}
+	}
+	if w.executionClient != nil {
+		return "", errors.New("host approval authority is unavailable")
 	}
 	if err := execService.Approve(ctx, approvalID, marshalOperator(), "approved in Marshal TUI"); err != nil {
 		return "", err

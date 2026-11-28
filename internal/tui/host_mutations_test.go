@@ -7,6 +7,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
@@ -97,5 +98,31 @@ func TestDetachedExecutionUsesHostClient(t *testing.T) {
 	w.marshalExecute(t.Context(), w.marshalSession(), "", nil, "host-run", "codex")
 	if _, ok := client.command.Operation.(control.MarshalExecute); !ok || client.command.TargetID != "host-run" {
 		t.Fatalf("execution bypassed host: %+v", client.command)
+	}
+}
+
+type mutationTransport struct {
+	chattransport.Transport
+	sends, decisions int
+}
+
+func (tr *mutationTransport) Send(context.Context, chattransport.Turn) error { tr.sends++; return nil }
+func (tr *mutationTransport) Decide(context.Context, chattransport.PermissionAsk, chattransport.Decision) error {
+	tr.decisions++
+	return nil
+}
+
+func TestDetachedChatDoesNotFallBackToLocalTransport(t *testing.T) {
+	w := &Workspace{executionClient: &mutationClient{}}
+	tr := &mutationTransport{}
+	w.chat.tr = tr
+	if err := w.sendNativeTurn(t.Context(), tr, chattransport.Turn{ID: "turn", Text: "continue"}); err == nil {
+		t.Fatal("unbound host send succeeded")
+	}
+	if err := w.sendNativeDecision(t.Context(), tr, chattransport.PermissionAsk{}, chattransport.Decision{}); err == nil {
+		t.Fatal("unbound host decision succeeded")
+	}
+	if tr.sends != 0 || tr.decisions != 0 {
+		t.Fatalf("local transport used: sends=%d decisions=%d", tr.sends, tr.decisions)
 	}
 }

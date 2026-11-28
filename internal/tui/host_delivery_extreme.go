@@ -10,7 +10,7 @@ import (
 )
 
 func (w *Workspace) sendNativeDecision(ctx context.Context, tr chattransport.Transport, ask chattransport.PermissionAsk, decision chattransport.Decision) error {
-	if w.executionHost == nil {
+	if w.executionClient == nil {
 		return tr.Decide(ctx, ask, decision)
 	}
 	w.chat.mu.Lock()
@@ -26,7 +26,7 @@ func (w *Workspace) sendNativeDecision(ctx context.Context, tr chattransport.Tra
 // sendNativeTurn uses the host's retained receiver once launch composition
 // has selected host ownership. The broker serializes admission with revocation.
 func (w *Workspace) sendNativeTurn(ctx context.Context, tr chattransport.Transport, turn chattransport.Turn) error {
-	if w.executionHost == nil {
+	if w.executionClient == nil {
 		return tr.Send(ctx, turn)
 	}
 	w.chat.mu.Lock()
