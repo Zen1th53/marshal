@@ -25,6 +25,10 @@ tasks
 task import tasks.json [--dry-run]
 task show TASK-ID
 task claim TASK-ID --agent AGENT-ID [--revision N]
+task retry TASK-ID --run RUN-ID --revision N [--request-id ID]
+run pause RUN-ID [--revision N] [--request-id ID]
+run resume RUN-ID [--revision N] [--request-id ID]
+run stop RUN-ID [--revision N] [--request-id ID]
 task release TASK-ID
 run TASK-ID [--adapter ADAPTER] [--model MODEL] [--agent AGENT-ID] [--revision N]
 logs TASK-ID

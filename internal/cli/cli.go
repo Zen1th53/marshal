@@ -422,6 +422,8 @@ func (c command) task(ctx context.Context, args []string) error {
 		return fmt.Errorf("%w: task subcommand required", model.ErrInvalid)
 	}
 	switch args[0] {
+	case "retry":
+		return c.operatorMutation(ctx, "task/retry", args[1:])
 	case "import":
 		return c.taskImport(ctx, args[1:])
 	case "show":
@@ -520,6 +522,9 @@ func (c command) taskClaim(ctx context.Context, args []string) error {
 }
 
 func (c command) run(ctx context.Context, args []string) error {
+	if len(args) > 0 && (args[0] == "pause" || args[0] == "resume" || args[0] == "stop") {
+		return c.operatorMutation(ctx, "run/"+args[0], args[1:])
+	}
 	if len(args) == 0 {
 		return fmt.Errorf("%w: run requires a task ID", model.ErrInvalid)
 	}

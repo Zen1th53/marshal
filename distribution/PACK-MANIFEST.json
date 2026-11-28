@@ -1005,6 +1005,26 @@
       "bytes": 4562
     },
     {
+      "path": "internal/api/operator.go",
+      "sha256": "fc3ea9b9198be120b807a2161ee4e04eb449f0c5908cd8d1f63ab4fa86cf9bf8",
+      "bytes": 2529
+    },
+    {
+      "path": "internal/api/operator_client.go",
+      "sha256": "0b1d7758435982c7ecab22bb71d949bac00dd387d5a2fc5390ffc0341b46e76b",
+      "bytes": 2155
+    },
+    {
+      "path": "internal/api/operator_client_test.go",
+      "sha256": "d70ff6f26c73a29274fa006dce06032d1f4d626e4e8f533ac667734f3da878f0",
+      "bytes": 1941
+    },
+    {
+      "path": "internal/api/operator_test.go",
+      "sha256": "aebdca7946be851a8f9dd615c16d0c27162ec92508430e6b1d800ca5dbf26d08",
+      "bytes": 1847
+    },
+    {
       "path": "internal/api/peer_bsd.go",
       "sha256": "0ec5520d90d92baddcf07234a54d5001c259062137a3a9b6dabfbc51d8c0c62a",
       "bytes": 806
@@ -1626,8 +1646,8 @@
     },
     {
       "path": "internal/app/control/contracts.go",
-      "sha256": "92901462c96333844cd5d02699045bdc385ebd6a709f19a6c11e977bdb35f48b",
-      "bytes": 8698
+      "sha256": "8de21de506e52238b4e115497a84b17dfc4fe64f5925821387a4fd957a11d260",
+      "bytes": 8805
     },
     {
       "path": "internal/app/control/contracts_test.go",
@@ -1646,8 +1666,8 @@
     },
     {
       "path": "internal/app/control_adapter.go",
-      "sha256": "4b1cb84287881a793329dd81cdebc89f992f0a02ef489f3435c95bea93e01e49",
-      "bytes": 4795
+      "sha256": "2c66f84ac25dd9fb7c57c05f1018f21874de74b71f1cc53a83b76ad68defa40a",
+      "bytes": 4900
     },
     {
       "path": "internal/app/control_adapter_test.go",
@@ -1963,6 +1983,11 @@
       "path": "internal/app/execution_host.go",
       "sha256": "61623162f788d32cb008a07993ae26ff93df8b5a44dd165ae86939c3f8abfa76",
       "bytes": 11029
+    },
+    {
+      "path": "internal/app/execution_host_process_test.go",
+      "sha256": "8b397443bf98895255a6fdc9efc14c2811f974ebd8c72d21fafce99a815c6420",
+      "bytes": 4507
     },
     {
       "path": "internal/app/execution_host_test.go",
@@ -5736,8 +5761,8 @@
     },
     {
       "path": "internal/cli/cli.go",
-      "sha256": "c9fe854852de18b6e386b2069d1b99e87f287994ae0a2b064c53209b77874dac",
-      "bytes": 36727
+      "sha256": "122258447dfba3de458c5073d901a168585a4c9e86bf4276e7e3f88e7f4898a1",
+      "bytes": 36949
     },
     {
       "path": "internal/cli/cli_mcp_default.go",
@@ -5781,8 +5806,8 @@
     },
     {
       "path": "internal/cli/command_help.go",
-      "sha256": "a5f63596b61895fc297689287a8b83229d4d4917b7623c4ed366f37a160fd3bc",
-      "bytes": 5065
+      "sha256": "f4ef7b448010f16ee19269b848a28f0d8dbd8fa5df9183b66de02afc0aaad1dc",
+      "bytes": 5278
     },
     {
       "path": "internal/cli/command_help_default.go",
@@ -5821,8 +5846,8 @@
     },
     {
       "path": "internal/cli/dispatcher_test.go",
-      "sha256": "2b710c304587e27039b79c668b1af7687c07ad1769ce201f5cb5832ea5fee532",
-      "bytes": 11271
+      "sha256": "acbabbad71b3bc4bb12110abcc1bd318562b2669b1ff5dfa7dccfa5e93ae4708",
+      "bytes": 11294
     },
     {
       "path": "internal/cli/egm.go",
@@ -5913,6 +5938,16 @@
       "path": "internal/cli/oneshot_memory.go",
       "sha256": "18f0451c6db0f28150f1ee5638a7bf878586863f39d9f39807a08f7830e96841",
       "bytes": 1010
+    },
+    {
+      "path": "internal/cli/operator.go",
+      "sha256": "8da671d3cf141db868b728c253e96fc1d68909a7369769856bcf819da7c3514c",
+      "bytes": 3151
+    },
+    {
+      "path": "internal/cli/operator_test.go",
+      "sha256": "9f5db8fd20f0cc3d8e6b4c05b0fea996e3570c3b74f6e863b86bf3c0774a82c6",
+      "bytes": 2769
     },
     {
       "path": "internal/cli/process05_fixture_default_test.go",
@@ -10433,6 +10468,11 @@
       "path": "internal/sandbox/host_execution_test.go",
       "sha256": "c12fba6cede0d61c60b8b14951e3ffeb3b18f31b1210611791cfbf06e9b056f2",
       "bytes": 359
+    },
+    {
+      "path": "internal/sandbox/operator_credential_test.go",
+      "sha256": "4cc6737ec076918b6e75507b2bc77388e0b0ed96d4306d5795d9f128cb2c1b7f",
+      "bytes": 2597
     },
     {
       "path": "internal/sandbox/outside_reads_test.go",

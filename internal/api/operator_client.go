@@ -1,0 +1,64 @@
+package api
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/url"
+
+	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/model"
+)
+
+// OperatorCommand is the versioned wire union. It accepts only named domain
+// operations; arbitrary commands and caller-supplied principals are excluded.
+type OperatorCommand struct {
+	RequestID        string
+	ProjectID        string
+	SessionID        string
+	TargetID         string
+	IdempotencyKey   string
+	ExpectedRevision int64
+	Operation        string
+}
+
+func (w OperatorCommand) Command() (control.Command, error) {
+	var op control.Operation
+	switch w.Operation {
+	case "run/pause":
+		op = control.RunPause{}
+	case "run/resume":
+		op = control.RunResume{}
+	case "run/stop":
+		op = control.RunStop{}
+	case "task/retry":
+		op = control.TaskRetry{}
+	default:
+		return control.Command{}, fmt.Errorf("%w: unknown operator operation %q", model.ErrInvalid, w.Operation)
+	}
+	if w.RequestID == "" || w.IdempotencyKey == "" || w.TargetID == "" || w.ExpectedRevision < 0 {
+		return control.Command{}, fmt.Errorf("%w: incomplete operator command", model.ErrInvalid)
+	}
+	return control.Command{RequestID: w.RequestID, ProjectID: w.ProjectID, SessionID: w.SessionID, TargetID: w.TargetID, IdempotencyKey: w.IdempotencyKey, ExpectedRevision: w.ExpectedRevision, Operation: op}, nil
+}
+
+func (c *Client) OperatorSnapshot(ctx context.Context, runID string) (control.Snapshot, error) {
+	var value control.Snapshot
+	_, err := c.do(ctx, http.MethodGet, "/v1/operator/snapshot?run="+url.QueryEscape(runID), nil, &value)
+	return value, err
+}
+
+func (c *Client) OperatorSubmit(ctx context.Context, command OperatorCommand) (control.Receipt, error) {
+	if _, err := command.Command(); err != nil {
+		return control.Receipt{}, err
+	}
+	var value control.Receipt
+	_, err := c.do(ctx, http.MethodPost, "/v1/operator/submit", command, &value)
+	return value, err
+}
+
+func (c *Client) OperatorReceipt(ctx context.Context, requestID string) (control.Receipt, error) {
+	var value control.Receipt
+	_, err := c.do(ctx, http.MethodGet, "/v1/operator/receipt/"+url.PathEscape(requestID), nil, &value)
+	return value, err
+}
