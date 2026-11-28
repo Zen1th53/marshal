@@ -436,9 +436,18 @@ func (w *Workspace) serveLiveProposalMCP(ctx context.Context, l *proposalMCPLeas
 		return nil, proposalParseRefusal(errors.New("unknown proposal method"))
 	}
 	if w.executionHost != nil {
-		return w.memoryBroker().SubmitProposal(ctx, brokerLaunch(l), raw, func(input app.MCPProposalInput) (func(string) error, error) {
+		out, err := w.executionHost.SubmitProposal(ctx, brokerLaunch(l), raw, func(input app.MCPProposalInput) (func(string) error, error) {
 			return w.prepareHostMCPProposal(ctx, l, input)
 		})
+		// Terminal state is a projection of host-owned pending authority.
+		if err == nil {
+			for _, req := range w.executionHost.PendingPermissions() {
+				if projectErr := w.queuePermissionChecked(req); projectErr != nil {
+					return nil, projectErr
+				}
+			}
+		}
+		return out, err
 	}
 	var args proposalMCPSubmission
 	if err := proposalmcp.DecodeStrict(raw, &args); err != nil {
@@ -841,11 +850,6 @@ func (w *Workspace) prepareHostMCPProposal(ctx context.Context, l *proposalMCPLe
 	parsed, err := parseMarshalProposal(marshalProposalPrefix + string(input.Payload))
 	if err != nil {
 		return nil, err
-	}
-	if parsed.action == "memory" {
-		if err := w.memoryBroker().ValidateProposalMemory(ctx, parsed.id); err != nil {
-			return nil, err
-		}
 	}
 	return func(id string) error {
 		parsed.occurrence, parsed.who, parsed.sourceSession = id, "Marshal", l.session
