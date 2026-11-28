@@ -120,3 +120,33 @@ const durableBox=testSVG.children.at(-1).children[0];
 assert.ok(durableBox.children.some(n=>String(n.textContent).includes('Explicit members: web, checkout, account')));
 assert.ok(durableBox.children.some(n=>n.textContent==='Owner note: <b>Review scope</b>'));
 assert.ok(durableBox.children.some(n=>n.tag==='textarea'));
+
+// Functions are independent of problem severity and lifecycle, with worst-status rollup.
+context.snapshot.functions={api:[{id:'read',title:'Read data',status:'works'},{id:'write',title:'Write data',status:'stub'}]};
+vm.runInContext('awSnapshot=snapshot;awOnly=false;awSeverity="";awStatus="";awKind="functions";awSearch="";awDraw()',context);
+assert.equal(vm.runInContext('awItems("api").length',context),0);
+assert.equal(vm.runInContext('awFunctions("api").length',context),2);
+function walk(n) { return [n,...n.children.flatMap(walk)]; }
+let functionGroup=walk($('aw-views')).find(n=>n.attrs['data-arch-key']==='api');
+let dot=functionGroup.children.find(n=>String(n.attrs.class).includes('aw-function-dot'));
+assert.ok(dot.attrs.class.includes('stub'));
+assert.equal(dot.children[0].textContent,'2 functions · stub');
+vm.runInContext('awStatus="works"',context);
+assert.equal(vm.runInContext('awFunctions("api").length',context),1);
+vm.runInContext('awStatus="";awSearch="write"',context);
+assert.equal(vm.runInContext('awFunctions("api").length',context),1);
+context.snapshot.findings.api=[{title:'Needs migration',status:'planned',severity:'warning'}];
+vm.runInContext('awKind="problems";awSearch="";awStatus="verified"',context);
+assert.equal(vm.runInContext('awItems("api").length',context),0,'planned must never match verified');
+vm.runInContext('awStatus="planned"',context);
+assert.equal(vm.runInContext('awItems("api").length',context),1);
+vm.runInContext('awSearch="migration"',context);
+assert.equal(vm.runInContext('awItems("api").length',context),1);
+
+// Durable deep links resolve a renamed key and open that element.
+context.location={hash:'#arch-durable-api'};
+context.snapshot.records={elements:{'durable-api':{id:'durable-api',key:'api',kind:'block'}},notes:{}};
+let opened=false;
+$('aw-views').querySelectorAll=()=>[{getAttribute:()=> 'api',scrollIntoView(){},onclick(){opened=true;}}];
+vm.runInContext('awDeepLink()',context);
+assert.equal(opened,true);

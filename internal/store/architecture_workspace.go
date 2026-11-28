@@ -160,6 +160,9 @@ func (s *Store) ObserveArchitectureWorkspace(ctx context.Context, project string
 			if old, ok := r.Findings[resolved.ID]; ok {
 				// Repeated observations cannot replace an owner's lifecycle disposition.
 				resolved.Status = old.Status
+				if old.Status == "fixed" || old.Status == "verified" {
+					resolved.Evidence = old.Evidence
+				}
 				resolved.Created = old.Created
 				resolved.Updated = old.Updated
 				a, _ := json.Marshal(old)
@@ -173,6 +176,32 @@ func (s *Store) ObserveArchitectureWorkspace(ctx context.Context, project string
 			resolved.Updated = utcNow()
 			r.Findings[resolved.ID] = resolved
 		}
+		return nil
+	})
+}
+
+// SetArchitectureFindingStatus checks the workspace revision in the same transaction.
+func (s *Store) SetArchitectureFindingStatus(ctx context.Context, project, id, status, evidence string, revision int64) (aw.Records, error) {
+	return s.updateWorkspace(ctx, project, func(r *aw.Records) error {
+		if r.Revision != revision {
+			return fmt.Errorf("workspace changed")
+		}
+		f, ok := r.Findings[id]
+		if !ok {
+			return fmt.Errorf("unknown finding")
+		}
+		f.Status = status
+		if evidence != "" {
+			f.Evidence = evidence
+		}
+		if (status == "fixed" || status == "verified") && strings.TrimSpace(evidence) == "" {
+			return fmt.Errorf("closure requires evidence")
+		}
+		if err := r.ValidateFinding(f); err != nil {
+			return err
+		}
+		f.Updated = utcNow()
+		r.Findings[id] = f
 		return nil
 	})
 }

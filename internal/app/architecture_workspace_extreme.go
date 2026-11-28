@@ -35,7 +35,10 @@ func (r *Runtime) ArchitectureWorkspace(ctx context.Context, reviewer ...archite
 		return snapshot, err
 	}
 	snapshot = records.Overlay(snapshot)
-	snapshot.Notice = "Accepted contract · HEAD conformance. Evidence without a line number is file-level. Areas list stored explicit membership. Notes and observations survive restart. Reviewer observations are retained from the latest task attempts."
+	if loadErr := architectureworkspace.LoadFunctions(r.ProjectRoot(), &snapshot); loadErr != nil {
+		snapshot.Notice = "Function inventory unavailable. "
+	}
+	snapshot.Notice += "Accepted contract · HEAD conformance. Evidence without a line number is file-level. Areas list stored explicit membership. Notes and observations survive restart. Reviewer observations are retained from the latest task attempts."
 	if checkErr != nil {
 		snapshot.Notice += " Conformance unavailable."
 	} else if report.Truncated || report.MoreFindings > 0 || report.UnownedFiles > len(report.UnownedSample) {

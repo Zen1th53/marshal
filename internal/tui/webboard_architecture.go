@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"encoding/json"
+	"github.com/Zen1th53/marshal/internal/architectureworkspace"
 
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/webboard"
@@ -24,6 +25,9 @@ func (w *Workspace) webArchitectureCapabilities(ctx context.Context) []webboard.
 			out = append(out, webboard.SettingCapability{Op: "architecture/note.add", Target: webboard.Target{Kind: "architecture-element", ID: id}, Revision: r.Revision})
 		}
 	}
+	for id := range r.Findings {
+		out = append(out, webboard.SettingCapability{Op: "architecture/finding.status", Target: webboard.Target{Kind: "architecture-element", ID: id}, Revision: r.Revision})
+	}
 	return out
 }
 func (w *Workspace) webArchitectureNote(a webboard.Action) webboard.Result {
@@ -44,8 +48,13 @@ func (w *Workspace) webArchitectureNote(a webboard.Action) webboard.Result {
 		if err := w.store.StartWebRequest(context.Background(), i, i.Key); err != nil {
 			return refused("Note journal unavailable.")
 		}
-		_, err := w.store.AddArchitectureNote(context.Background(), i.ProjectID, i.RequestID, i.Key, p.Text, i.Revision)
-		status, text := "applied", "Owner note saved. Refresh architecture to read it."
+		var err error
+		if i.Op == "architecture/finding.status" {
+			_, err = w.store.SetArchitectureFindingStatus(context.Background(), i.ProjectID, i.Key, p.Value, p.Text, i.Revision)
+		} else {
+			_, err = w.store.AddArchitectureNote(context.Background(), i.ProjectID, i.RequestID, i.Key, p.Text, i.Revision)
+		}
+		status, text := "applied", "Architecture update saved. Refresh architecture to read it."
 		if err != nil {
 			status = "refused"
 			text = "The anchor or workspace changed; refresh architecture."
@@ -58,4 +67,12 @@ func (w *Workspace) webArchitectureNote(a webboard.Action) webboard.Result {
 		}
 		return webboard.Result{Status: "done", Text: text}
 	})
+}
+
+func (w *Workspace) architectureFindingList(ctx context.Context) (string, error) {
+	s, err := w.runtime.ArchitectureWorkspace(ctx)
+	if err != nil {
+		return "", err
+	}
+	return architectureworkspace.FindingList(s), nil
 }

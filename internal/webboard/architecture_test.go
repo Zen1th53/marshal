@@ -53,3 +53,17 @@ func TestArchitecturePageInteractions(t *testing.T) {
 		t.Fatalf("%v: %s", err, out)
 	}
 }
+
+func TestFindingStatusPayload(t *testing.T) {
+	for _, status := range []string{"open", "planned", "fixing", "fixed", "verified"} {
+		p := SettingPayload{Value: status, Text: "checks/api.log"}
+		if !validFindingStatusPayload(p) {
+			t.Fatalf("refused %s", status)
+		}
+	}
+	for _, p := range []SettingPayload{{Value: "verified"}, {Value: "fixed"}, {Value: "works"}, {Value: "planned", Key: "unexpected"}} {
+		if validFindingStatusPayload(p) {
+			t.Fatalf("accepted %+v", p)
+		}
+	}
+}

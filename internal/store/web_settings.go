@@ -116,7 +116,7 @@ func (s *Store) AdmitWebSetting(ctx context.Context, i WebIntent) (WebReceipt, e
 	}
 	var revision int64
 	switch i.Op {
-	case "architecture/note.add":
+	case "architecture/note.add", "architecture/finding.status":
 		err = tx.QueryRowContext(ctx, `SELECT revision FROM architecture_workspace_records WHERE project_id=?`, i.ProjectID).Scan(&revision)
 	case "settings/set":
 		err = tx.QueryRowContext(ctx, `SELECT revision FROM marshal_settings WHERE project_id=?`, i.ProjectID).Scan(&revision)

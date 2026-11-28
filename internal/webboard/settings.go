@@ -272,6 +272,14 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 	}
 	key, value := c.Payload.Key, c.Payload.Value
 	switch c.Op {
+	case "architecture/finding.status":
+		if !validFindingStatusPayload(c.Payload) {
+			refuse(w, 400, "Invalid finding status payload.")
+			return
+		}
+		key = c.Target.ID
+		raw, _ := json.Marshal(c.Payload)
+		value = string(raw)
 	case "architecture/note.add":
 		if strings.TrimSpace(c.Payload.Text) == "" || len(c.Payload.Text) > 8000 || c.Payload.Key != "" || c.Payload.Value != "" || c.Payload.Enabled != nil || c.Payload.Reason != "" || c.Payload.Provider != "" || c.Payload.Model != "" || c.Payload.ApprovalID != "" {
 			refuse(w, 400, "Invalid note payload.")
@@ -497,4 +505,13 @@ func (s *Server) serveReceipt(w http.ResponseWriter, q *http.Request) {
 		return
 	}
 	writeJSON(w, 200, r)
+}
+
+func validFindingStatusPayload(p SettingPayload) bool {
+	switch p.Value {
+	case "open", "planned", "fixing", "fixed", "verified":
+	default:
+		return false
+	}
+	return len(p.Text) <= 8000 && p.Key == "" && p.Enabled == nil && p.Reason == "" && p.Provider == "" && p.Model == "" && p.ApprovalID == "" && ((p.Value != "fixed" && p.Value != "verified") || strings.TrimSpace(p.Text) != "")
 }

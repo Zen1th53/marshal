@@ -326,7 +326,7 @@ body.is-down main { opacity: .6; }
 .aw-popover h3 {flex:none; margin:0 24px 10px 0; overflow-wrap:anywhere; font-size:15px;}
 .aw-popover article {background:var(--aw-panel-2); border:1px solid var(--aw-line); border-radius:8px; padding:10px; margin-top:8px;}
 .aw-popover p {margin:6px 0 0; font:11px/1.5 var(--aw-mono); color:var(--aw-muted);}
-.aw-popover button {position:absolute; right:10px; top:10px; cursor:pointer; font-size:18px; line-height:1; padding:3px 6px;}
+.aw-popover > button:first-child {position:absolute; right:10px; top:10px; cursor:pointer; font-size:18px; line-height:1; padding:3px 6px;}
 .aw-finding-list {flex:1; min-height:0; overflow:auto; max-height:180px;}
 .aw-severity, .aw-status {display:inline-block; font:500 10.5px var(--aw-mono); border:1px solid var(--aw-line-2); border-radius:999px; padding:1px 7px; margin:0 5px 6px 0;}
 .aw-severity {color:var(--severity); background:var(--severity-bg); border-color:var(--severity);}
@@ -338,3 +338,20 @@ body.is-down main { opacity: .6; }
   [data-theme="light"] #s-architecture {--aw-bg:#f4f5f8; --aw-panel:#fff; --aw-panel-2:#eef0f5; --aw-line:#d5d9e2; --aw-line-2:#b7bfce; --aw-text:#252b37; --aw-muted:#586276; --aw-amber:#956012;}
   [data-theme="light"] #s-architecture .aw-scroll {--aw-bg:#0d0f13; --aw-panel:#14171d; --aw-panel-2:#1a1e26; --aw-line:#2a303c; --aw-line-2:#363d4b; --aw-text:#e7e9ee; --aw-muted:#a1a9b8; --aw-amber:#f2a93b; color-scheme:dark;}
 }
+
+/* Capability status is separate from finding lifecycle. */
+.aw-function-dot { stroke: var(--aw-text); stroke-width: 1.5; }
+.aw-function-works { fill: var(--aw-ok); color: var(--aw-ok); }
+.aw-function-partial, .aw-function-stub { fill: var(--aw-amber); color: var(--aw-amber); }
+.aw-function-dead { fill: var(--aw-red); color: var(--aw-red); }
+.aw-function-unknown { fill: var(--aw-muted); color: var(--aw-muted); }
+#aw-search { max-width: 100%; }
+@media (max-width: 600px) { #s-architecture .filters { flex-wrap: wrap; } #s-architecture label { max-width: 100%; } }
+
+#s-architecture select, #s-architecture input, .aw-popover select, .aw-popover input, .aw-popover textarea { background:var(--aw-panel-2); color:var(--aw-text); border:1px solid var(--aw-line-2); border-radius:6px; padding:6px; font:inherit; max-width:100%; box-sizing:border-box; }
+#s-architecture .filters label { display:flex; align-items:center; gap:6px; }
+.aw-popover textarea { width:100%; }
+
+.aw-status[data-status="planned"], .aw-status[data-status="fixing"] {color:var(--aw-amber); border-color:var(--aw-amber-line);}
+.aw-status[data-status="fixed"] {color:var(--aw-blue);}
+.aw-status[data-status="verified"] {color:var(--aw-ok); border-color:var(--aw-ok-line);}

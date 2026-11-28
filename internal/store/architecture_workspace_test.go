@@ -220,3 +220,51 @@ func TestWorkspaceNestedMembershipIsMaterialized(t *testing.T) {
 		t.Fatal("descendant membership was not materialized", r.Areas[scope.ID])
 	}
 }
+
+func TestWorkspaceFindingLifecycleCASAndReobservation(t *testing.T) {
+	ctx := t.Context()
+	st, err := Open(ctx, filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err = st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	c := workspaceContract()
+	observation := aw.Finding{Kind: "mismatch", Title: "Boundary", Source: "reviewer", Part: "api", Severity: "warning", Status: "open"}
+	r, err := st.ObserveArchitectureWorkspace(ctx, "p", c, []aw.Finding{observation})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var id string
+	for key := range r.Findings {
+		id = key
+	}
+	stale := r.Revision
+	for _, status := range []string{"planned", "fixing", "fixed", "verified", "open"} {
+		evidence := ""
+		if status == "fixed" || status == "verified" {
+			evidence = "checks/api.log"
+		}
+		r, err = st.SetArchitectureFindingStatus(ctx, "p", id, status, evidence, r.Revision)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err = st.ObserveArchitectureWorkspace(ctx, "p", c, []aw.Finding{observation})
+		if err != nil || r.Findings[id].Status != status {
+			t.Fatalf("lost %s: %+v %v", status, r, err)
+		}
+		if evidence != "" && r.Findings[id].Evidence != evidence {
+			t.Fatal("closure evidence overwritten")
+		}
+	}
+	if _, err = st.SetArchitectureFindingStatus(ctx, "p", id, "planned", "", stale); err == nil {
+		t.Fatal("stale revision accepted")
+	}
+	for _, status := range []string{"verified", "fixed", "invalid"} {
+		if _, err = st.SetArchitectureFindingStatus(ctx, "p", id, status, "", r.Revision); err == nil {
+			t.Fatalf("accepted %s without evidence", status)
+		}
+	}
+}

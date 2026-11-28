@@ -30,14 +30,16 @@ type Inventory struct {
 	Later    []Later   `yaml:"later"`
 }
 type Feature struct {
-	ID       string    `yaml:"id"`
-	Name     string    `yaml:"name"`
-	Editions []string  `yaml:"editions"`
-	Sources  []string  `yaml:"sources"`
-	Tests    []string  `yaml:"tests"`
-	Docs     []string  `yaml:"docs"`
-	Web      []Surface `yaml:"web"`
-	TUI      []Surface `yaml:"tui"`
+	Status    string    `yaml:"status,omitempty"`
+	Component string    `yaml:"component,omitempty"`
+	ID        string    `yaml:"id"`
+	Name      string    `yaml:"name"`
+	Editions  []string  `yaml:"editions"`
+	Sources   []string  `yaml:"sources"`
+	Tests     []string  `yaml:"tests"`
+	Docs      []string  `yaml:"docs"`
+	Web       []Surface `yaml:"web"`
+	TUI       []Surface `yaml:"tui"`
 }
 type Surface struct {
 	RouteOrCommand string `yaml:"routeOrCommand"`
@@ -105,6 +107,13 @@ func Load(r io.Reader) (Inventory, error) {
 					return inv, fmt.Errorf("feature %s must be a list", row.Content[j].Value)
 				}
 			}
+		}
+	}
+	for _, f := range inv.Features {
+		switch f.Status {
+		case "", "works", "partial", "stub", "dead", "unknown":
+		default:
+			return inv, fmt.Errorf("feature %s has invalid status %q", f.ID, f.Status)
 		}
 	}
 	return inv, nil

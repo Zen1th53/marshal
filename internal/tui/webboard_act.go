@@ -55,7 +55,7 @@ func (w *Workspace) webBoardAct(ctx context.Context, a webboard.Action) webboard
 		if !claimed.CompareAndSwap(false, true) {
 			return
 		}
-		if a.Kind == "cmd" && a.Command != nil && a.Command.Op == "architecture/note.add" {
+		if a.Kind == "cmd" && a.Command != nil && (a.Command.Op == "architecture/note.add" || a.Command.Op == "architecture/finding.status") {
 			go func() { done <- webActed{res: w.webArchitectureNote(a)} }()
 			return
 		}
@@ -138,7 +138,7 @@ func (w *Workspace) webCommandResult(ctx context.Context, r webActed) webboard.R
 // card the Board shows now.
 func (w *Workspace) webAct(a webboard.Action) webActed {
 	if a.Kind == "cmd" {
-		if a.Command != nil && a.Command.Op == "architecture/note.add" {
+		if a.Command != nil && (a.Command.Op == "architecture/note.add" || a.Command.Op == "architecture/finding.status") {
 			return webActed{res: w.webArchitectureNote(a)}
 		}
 		if a.Command != nil && webWorkOp(a.Command.Op) {
