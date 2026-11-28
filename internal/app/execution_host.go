@@ -42,6 +42,7 @@ type ExecutionHost struct {
 	noticeSink    func(string, string) error
 }
 type hostExecution struct {
+	resume bool
 	state  control.MarshalExecutionState
 	cancel context.CancelFunc
 }
@@ -87,7 +88,7 @@ func (h *ExecutionHost) BindMarshal(runID string, service *MarshalService) error
 }
 func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.Receipt, error) {
 	switch c.Operation.(type) {
-	case control.MarshalExecute, control.MarshalStop:
+	case control.MarshalExecute, control.MarshalResume, control.MarshalStop:
 	default:
 		h.mu.Lock()
 		if h.closed {
@@ -97,6 +98,15 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 		h.wg.Add(1)
 		h.mu.Unlock()
 		defer h.wg.Done()
+		if op, ok := c.Operation.(control.ChatSend); ok {
+			return h.submitChatSend(ctx, c, op)
+		}
+		if op, ok := c.Operation.(control.ApprovalDecide); ok {
+			return h.submitApprovalDecision(ctx, c, op)
+		}
+		if op, ok := c.Operation.(control.MarshalRunAction); ok {
+			return h.submitRunAction(ctx, c, op)
+		}
 		return h.ControlAdapter.Submit(ctx, c)
 	}
 	if err := ctx.Err(); err != nil {
@@ -180,6 +190,7 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 		}
 		runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		e := &hostExecution{state: control.MarshalExecutionState{RunID: c.TargetID, Provider: service.ModelProvider, Running: true, RequestID: c.RequestID}, cancel: cancel}
+		_, e.resume = c.Operation.(control.MarshalResume)
 		h.executions[c.TargetID] = e
 		h.latest = c.TargetID
 		receipt.State = control.Accepted
@@ -209,7 +220,14 @@ func (h *ExecutionHost) execute(ctx context.Context, id string, s *MarshalServic
 		h.deliverNotices(context.WithoutCancel(ctx), id)
 		h.hub.Publish(id, 0)
 	}
-	run, err := s.Execute(ctx, id, MarshalTaskBrief, observe)
+	var run marshal.Run
+	var err error
+	if e.resume {
+		run, err = s.Resume(ctx, id)
+	}
+	if err == nil && (!e.resume || (run.State != marshal.Closed && run.State != marshal.Drafting && run.State != marshal.AwaitingUser)) {
+		run, err = s.Execute(ctx, id, MarshalTaskBrief, observe)
+	}
 	if saved, readErr := s.Snapshot(context.WithoutCancel(ctx), id); readErr == nil {
 		run = saved
 	}

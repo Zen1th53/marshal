@@ -1565,7 +1565,7 @@ func (w *Workspace) approveProcess05Task(ctx context.Context, approvalID, reques
 				if resolveErr != nil {
 					return "", resolveErr
 				}
-				if _, decErr := authority.runtime.CommandDecideApproval(authority.localControl.Context(ctx), app.ApprovalDecision{
+				if _, decErr := authority.submitApprovalDecision(authority.localControl.Context(ctx), app.ApprovalDecision{
 					Envelope: app.CommandEnvelope{
 						ProjectID:       authority.runtime.ProjectIdentity(),
 						SessionID:       authority.sessionID,
@@ -2161,6 +2161,19 @@ func (w *Workspace) marshalResume(ctx context.Context) (string, error) {
 	if pending {
 		return "", errors.New("decide the proposed amendment before resuming")
 	}
+	if w.executionClient != nil {
+		if w.executionHost != nil {
+			if err := w.executionHost.BindMarshal(runID, service); err != nil {
+				return "", err
+			}
+		}
+		id := uuid.NewString()
+		_, err := w.executionClient.Submit(ctx, control.Command{RequestID: id, IdempotencyKey: id, TargetID: runID, Operation: control.MarshalResume{}})
+		if err != nil {
+			return "", err
+		}
+		return "Checking recovery for Marshal run " + runID + "; the panel will show whether it can resume.", nil
+	}
 	if !isAutomaticProposalContext(ctx) {
 		w.resetAutomaticRefusalSuppression(runID, "")
 	}
@@ -2686,7 +2699,7 @@ func (w *Workspace) marshalRunCommand(ctx context.Context, service *app.MarshalS
 		record.Revision = request.Revision
 		input.TaskDigest = request.TaskDigest
 	}
-	receipt, err := service.CommandRun(a.localControl.Context(ctx), app.CommandEnvelope{ProjectID: a.runtime.ProjectIdentity(), SessionID: runID, TargetID: input.TaskID, ExpectedVersion: record.Revision, IdempotencyKey: id}, input)
+	receipt, err := w.submitMarshalRunAction(service, a.localControl.Context(ctx), app.CommandEnvelope{ProjectID: a.runtime.ProjectIdentity(), SessionID: runID, TargetID: input.TaskID, ExpectedVersion: record.Revision, IdempotencyKey: id}, input)
 	if err != nil {
 		return "", err
 	}

@@ -484,7 +484,7 @@ func (w *Workspace) decidePermission(ctx context.Context, req permission.Request
 	if req.Kind == "marshal-command" && !allow && !editionExtreme {
 		if approvalID, ok := strings.CutPrefix(req.Object, "/marshal approve-task "); ok && approvalID != "" {
 			if record, resolveErr := a.runtime.ResolveDecision(ctx, a.sessionID, "execution:"+approvalID); resolveErr == nil && record.Pending {
-				_, _ = a.runtime.CommandDecideApproval(ctx, app.ApprovalDecision{
+				_, _ = a.submitApprovalDecision(ctx, app.ApprovalDecision{
 					Envelope: app.CommandEnvelope{
 						ProjectID:       a.runtime.ProjectIdentity(),
 						SessionID:       a.sessionID,

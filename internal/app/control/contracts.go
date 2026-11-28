@@ -71,6 +71,11 @@ type MarshalExecute struct{}
 func (MarshalExecute) operation()   {}
 func (MarshalExecute) Name() string { return "marshal/execute" }
 
+type MarshalResume struct{}
+
+func (MarshalResume) operation()   {}
+func (MarshalResume) Name() string { return "marshal/resume" }
+
 type MarshalStop struct{}
 
 func (MarshalStop) operation()   {}
@@ -93,6 +98,36 @@ type TaskRetry struct{}
 
 func (TaskRetry) operation()   {}
 func (TaskRetry) Name() string { return "task/retry" }
+
+// MarshalRunAction submits a bound request to the durable run writer.
+// Authority comes from the trusted caller context, never this payload.
+type MarshalRunAction struct {
+	Action, TaskID, Worker, Reason, TaskDigest string
+	FreshSession                               bool
+}
+
+func (MarshalRunAction) operation()   {}
+func (MarshalRunAction) Name() string { return "marshal/run-action" }
+
+type ApprovalDecide struct {
+	Digest, Reason string
+	Approve        bool
+}
+
+func (ApprovalDecide) operation()   {}
+func (ApprovalDecide) Name() string { return "approval/decide" }
+
+type DecisionResult struct {
+	ID, Kind, Status string
+	Version          int64
+}
+
+type ChatSend struct {
+	Launch, Owner, Provider, Session, TurnID, Text string
+}
+
+func (ChatSend) operation()   {}
+func (ChatSend) Name() string { return "chat/send" }
 
 type Command struct {
 	RequestID, ProjectID, SessionID, TargetID, IdempotencyKey string
@@ -197,6 +232,11 @@ const (
 )
 
 type Receipt struct {
+	RunState     string
+	RunExecuting bool
+	RunCommand   marshal.RunCommand
+	Decision     DecisionResult
+
 	RequestID, TargetID string
 	Revision            int64
 	State               ReceiptState

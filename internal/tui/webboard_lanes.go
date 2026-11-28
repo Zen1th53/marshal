@@ -168,7 +168,7 @@ func (w *Workspace) webLaneCommand(i store.WebIntent, _ webboard.SettingPayload,
 				if err == nil && (task == nil || task.Worker != a.provider && a.provider != "" || (task.State != marshal.Escalated && task.State != marshal.Returned)) {
 					err = fmt.Errorf("Worker stopped; retry awaits task reconciliation.")
 				} else if err == nil {
-					receipt, applyErr := service.CommandRun(authority.localControl.Context(ctx), app.CommandEnvelope{ProjectID: authority.runtime.ProjectIdentity(), SessionID: i.RunID, TargetID: taskID, ExpectedVersion: i.Revision, IdempotencyKey: i.RequestID}, app.RunCommandInput{Operation: "retry", TaskID: taskID, TaskDigest: app.TaskCommandDigest(*task), FreshSession: true})
+					receipt, applyErr := w.submitMarshalRunAction(service, authority.localControl.Context(ctx), app.CommandEnvelope{ProjectID: authority.runtime.ProjectIdentity(), SessionID: i.RunID, TargetID: taskID, ExpectedVersion: i.Revision, IdempotencyKey: i.RequestID}, app.RunCommandInput{Operation: "retry", TaskID: taskID, TaskDigest: app.TaskCommandDigest(*task), FreshSession: true})
 					err = applyErr
 					if err == nil && receipt.State != "applied" && receipt.State != "queued" {
 						err = fmt.Errorf("Retry %s: %s", receipt.State, receipt.Detail)

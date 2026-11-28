@@ -140,7 +140,7 @@ func (w *Workspace) webRunCommand(i store.WebIntent, p webboard.SettingPayload, 
 		case "run/pause", "run/stop":
 			op := strings.TrimPrefix(i.Op, "run/")
 			active := service.ActiveExecution(i.RunID) != ""
-			receipt, err := service.CommandRun(authority.localControl.Context(ctx), app.CommandEnvelope{ProjectID: authority.runtime.ProjectIdentity(), SessionID: i.RunID, ExpectedVersion: i.Revision, IdempotencyKey: i.RequestID}, app.RunCommandInput{Operation: op, Reason: p.Reason})
+			receipt, err := w.submitMarshalRunAction(service, authority.localControl.Context(ctx), app.CommandEnvelope{ProjectID: authority.runtime.ProjectIdentity(), SessionID: i.RunID, ExpectedVersion: i.Revision, IdempotencyKey: i.RequestID}, app.RunCommandInput{Operation: op, Reason: p.Reason})
 			if err != nil {
 				return finish("refused", "refused", []string{}, refusedErr(err))
 			}

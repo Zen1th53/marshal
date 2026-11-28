@@ -146,7 +146,7 @@ func (w *Workspace) webWorkCommand(a webboard.Action) webboard.Result {
 		}
 		st := w.store
 		execute = func() webboard.Result {
-			receipt, err := service.CommandRun(a.localControl.Context(context.Background()), app.CommandEnvelope{ProjectID: a.runtime.ProjectIdentity(), SessionID: i.RunID, TargetID: i.Key, ExpectedVersion: i.Revision, IdempotencyKey: i.RequestID}, input)
+			receipt, err := w.submitMarshalRunAction(service, a.localControl.Context(context.Background()), app.CommandEnvelope{ProjectID: a.runtime.ProjectIdentity(), SessionID: i.RunID, TargetID: i.Key, ExpectedVersion: i.Revision, IdempotencyKey: i.RequestID}, input)
 			r := webboard.Result{Status: "done", Text: "Run action " + receipt.Operation + ": " + receipt.State + "."}
 			status := "applied"
 			if err != nil {

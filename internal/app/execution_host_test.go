@@ -62,6 +62,15 @@ func awaitHostExecution(t *testing.T, h control.Client, running bool) control.Ma
 	}
 }
 func TestExecutionHostDetachAndDuplicateAdmission(t *testing.T) {
+	testExecutionHostDetachAndDuplicateAdmission(t, control.MarshalExecute{})
+}
+
+func TestExecutionHostResumeSurvivesDetach(t *testing.T) {
+	testExecutionHostDetachAndDuplicateAdmission(t, control.MarshalResume{})
+}
+
+func testExecutionHostDetachAndDuplicateAdmission(t *testing.T, operation control.Operation) {
+	t.Helper()
 	h, s := executionHostFixture(t)
 	started, release := make(chan struct{}), make(chan struct{})
 	var calls atomic.Int32
@@ -80,7 +89,7 @@ func TestExecutionHostDetachAndDuplicateAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	command := control.Command{RequestID: "start", IdempotencyKey: "start", TargetID: "run", Operation: control.MarshalExecute{}}
+	command := control.Command{RequestID: "start", IdempotencyKey: "start", TargetID: "run", Operation: operation}
 	receipt, err := h.Submit(clientCtx, command)
 	if err != nil {
 		t.Fatal(err)

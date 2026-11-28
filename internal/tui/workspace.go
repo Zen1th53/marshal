@@ -2575,6 +2575,7 @@ func (w *Workspace) controlSource() *ControlSource {
 	return &ControlSource{
 		Authority: &runtimeControlAuthority{
 			runtime:         runtime,
+			mutationClient:  w.executionClient,
 			store:           store,
 			localControl:    localControl,
 			localControlErr: localControlErr,

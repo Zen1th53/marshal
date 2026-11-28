@@ -37,6 +37,7 @@ import (
 
 // runtimeControlAuthority binds Control to the canonical runtime.
 type runtimeControlAuthority struct {
+	mutationClient  control.Client
 	runtime         *app.Runtime
 	store           *store.Store
 	localControl    *app.LocalControl
@@ -239,7 +240,7 @@ func (a *runtimeControlAuthority) DecideApprovalTarget(ctx context.Context, targ
 	if err != nil {
 		return err
 	}
-	_, err = a.runtime.CommandDecideApproval(a.localControl.Context(ctx), app.ApprovalDecision{Envelope: app.CommandEnvelope{ProjectID: a.runtime.ProjectIdentity(), SessionID: a.sessionID, TargetID: record.ID, ExpectedVersion: record.Version, IdempotencyKey: uuid.NewString()}, Digest: record.Digest, Approve: approve, Reason: rationale})
+	_, err = a.submitApprovalDecision(a.localControl.Context(ctx), app.ApprovalDecision{Envelope: app.CommandEnvelope{ProjectID: a.runtime.ProjectIdentity(), SessionID: a.sessionID, TargetID: record.ID, ExpectedVersion: record.Version, IdempotencyKey: uuid.NewString()}, Digest: record.Digest, Approve: approve, Reason: rationale})
 	return err
 }
 

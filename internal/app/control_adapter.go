@@ -105,6 +105,8 @@ func (a *ControlAdapter) Submit(ctx context.Context, c control.Command) (control
 	a.mu.Unlock()
 	e := CommandEnvelope{ProjectID: c.ProjectID, SessionID: c.SessionID, TargetID: c.TargetID, ExpectedVersion: c.ExpectedRevision, IdempotencyKey: c.IdempotencyKey}
 	var revision int64
+	var runState string
+	var runExecuting bool
 	switch c.Operation.(type) {
 	case control.RunPause, control.RunResume, control.RunStop:
 		op := "pause"
@@ -119,6 +121,7 @@ func (a *ControlAdapter) Submit(ctx context.Context, c control.Command) (control
 			return control.Receipt{}, err
 		}
 		revision = result.Run.Version
+		runState, runExecuting = string(result.Run.State), result.Executing
 	case control.TaskRetry:
 		result, err := a.runtime.CommandTask(ctx, e, TaskCommand{Operation: "retry"})
 		if err != nil {
@@ -126,7 +129,7 @@ func (a *ControlAdapter) Submit(ctx context.Context, c control.Command) (control
 		}
 		revision = result.Revision
 	}
-	receipt := control.Receipt{RequestID: c.RequestID, TargetID: c.TargetID, Revision: revision, State: control.Completed}
+	receipt := control.Receipt{RequestID: c.RequestID, TargetID: c.TargetID, Revision: revision, State: control.Completed, RunState: runState, RunExecuting: runExecuting}
 	a.mu.Lock()
 	a.receipts[c.RequestID] = receipt
 	a.mu.Unlock()
