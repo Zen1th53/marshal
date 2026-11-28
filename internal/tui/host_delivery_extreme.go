@@ -7,7 +7,30 @@ import (
 	"errors"
 
 	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/permission"
 )
+
+func (w *Workspace) decideHostReadProposal(ctx context.Context, req permission.Request, allow bool, source string) (bool, error) {
+	if w.executionHost == nil || req.Kind != "read" || req.ContinuationProvider != "" || req.SourceLaunch == "" || req.SourceOccurrence != req.ProposalID {
+		return false, nil
+	}
+	w.proposalMCP.mu.Lock()
+	l := w.proposalMCP.active
+	native := l != nil && l.id == req.SourceLaunch && l.native
+	w.proposalMCP.mu.Unlock()
+	if !native {
+		return false, nil
+	}
+	control := w.controlSource()
+	if control == nil {
+		return true, errNoRuntime
+	}
+	a, _ := control.Authority.(*runtimeControlAuthority)
+	if a == nil || a.localControl == nil {
+		return true, errNoRuntime
+	}
+	return true, w.executionHost.DecideReadProposal(a.localControl.Context(ctx), req, allow, source)
+}
 
 func (w *Workspace) sendNativeDecision(ctx context.Context, tr chattransport.Transport, ask chattransport.PermissionAsk, decision chattransport.Decision) error {
 	if w.executionClient == nil {

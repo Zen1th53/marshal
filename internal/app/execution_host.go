@@ -21,13 +21,15 @@ import (
 // Clients may discard their subscriptions without changing an admitted run.
 // Native transports share the host lifetime.
 type ExecutionHost struct {
-	brokers         HostBrokers
-	permissions     map[string]permission.Request
-	latest          string
-	recovery        *hostRecovery
-	recoveryCancel  context.CancelFunc
-	nativeTransport *NativeTransport
-	shutdownErr     error
+	permissionDecisionMu sync.Mutex
+	readDecisions        map[string]hostReadDecision
+	brokers              HostBrokers
+	permissions          map[string]permission.Request
+	latest               string
+	recovery             *hostRecovery
+	recoveryCancel       context.CancelFunc
+	nativeTransport      *NativeTransport
+	shutdownErr          error
 
 	*ControlAdapter
 	mu            sync.Mutex

@@ -393,6 +393,14 @@ func partitionPermissionBatch(batch []permission.Request) (popup, review []permi
 }
 
 func (w *Workspace) decidePermission(ctx context.Context, req permission.Request, allow bool, source string) (err error) {
+	if handled, hostErr := w.decideHostReadProposal(ctx, req, allow, source); handled {
+		if hostErr == nil {
+			w.permissions.mu.Lock()
+			delete(w.permissions.outstanding, req.Key())
+			w.permissions.mu.Unlock()
+		}
+		return hostErr
+	}
 	if w.executionHost != nil {
 		defer w.executionHost.ResolvePermission(req.Key())
 	}

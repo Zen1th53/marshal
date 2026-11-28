@@ -7,7 +7,12 @@ import (
 	"errors"
 
 	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/permission"
 )
+
+func (w *Workspace) decideHostReadProposal(context.Context, permission.Request, bool, string) (bool, error) {
+	return false, nil
+}
 
 func (w *Workspace) sendNativeDecision(ctx context.Context, tr chattransport.Transport, ask chattransport.PermissionAsk, decision chattransport.Decision) error {
 	if w.executionClient == nil {
