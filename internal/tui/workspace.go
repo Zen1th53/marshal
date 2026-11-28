@@ -2318,7 +2318,7 @@ func (w *Workspace) AttachRuntime(runtime *app.Runtime, identity projectid.ID) {
 	if runtime != nil {
 		runtime.SetEgressAlertSink(w.deliverEgressAlert)
 		runtime.SetPermissionSink(w.queuePermission)
-		if !runtime.ExecutionHostActive() {
+		if runtime.IsLifecycleOwner() && !runtime.ExecutionHostActive() {
 			runtime.SetWorkspaceRecoveryHooks(w.recoveryHooks())
 			w.startRecoveryCoordinator(runtime)
 		}

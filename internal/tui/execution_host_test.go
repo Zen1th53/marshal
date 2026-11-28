@@ -16,6 +16,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/projectid"
+	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/testutil/testgit"
 )
 
@@ -132,4 +133,36 @@ func TestWorkspaceRecreationKeepsHostExecution(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("execution did not finish after recreation")
+}
+
+func TestClientAttachmentPreservesHostRecoveryIdentity(t *testing.T) {
+	repo := testgit.New(t)
+	if _, err := app.Bootstrap(t.Context(), repo.Path()); err != nil {
+		t.Fatal(err)
+	}
+	owner, err := app.OpenWithOptions(t.Context(), repo.Path(), app.Options{RequireLifecycleOwner: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Close()
+	client, err := app.OpenWithOptions(t.Context(), repo.Path(), app.Options{ClientOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	const session = "host-recovery-session"
+	app.RecordSessionLiveness(repo.Path(), session)
+	defer app.ClearSessionLiveness(repo.Path(), session)
+	marker := statepath.Path(repo.Path(), "recovery", session+".pid")
+	before, err := os.ReadFile(marker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspace := NewWorkspace(client.Store(), client.ProjectID(), session)
+	workspace.AttachRuntime(client, client.AdmittedProjectIdentity())
+	workspace.Close()
+	after, err := os.ReadFile(marker)
+	if err != nil || string(after) != string(before) {
+		t.Fatalf("client detach changed host recovery identity: %q %v", after, err)
+	}
 }

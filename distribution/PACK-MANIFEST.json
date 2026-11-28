@@ -2340,6 +2340,11 @@
       "bytes": 6350
     },
     {
+      "path": "internal/app/host.go",
+      "sha256": "ac9098ff42ca32f1b634f14cce59c030ee6519cdc8270d302ce8e0e4e4e520f0",
+      "bytes": 2716
+    },
+    {
       "path": "internal/app/host_authority_default.go",
       "sha256": "4917724c385ff0fc223ba5b9336609fb6435bbb9dd2f91e91d1cb638e8275395",
       "bytes": 260
@@ -12845,6 +12850,21 @@
       "bytes": 233
     },
     {
+      "path": "internal/testutil/processcheck/identity_linux.go",
+      "sha256": "4ef88ebe02a0b47750c08850ec01ffd4f41d89e9b3b46a45173269b60b385730",
+      "bytes": 768
+    },
+    {
+      "path": "internal/testutil/processcheck/identity_linux_test.go",
+      "sha256": "9fed744d4b5535ab85e0e45010d0a2c8b06f86c57815a190f3db1c2a9bd2368e",
+      "bytes": 939
+    },
+    {
+      "path": "internal/testutil/processcheck/identity_other.go",
+      "sha256": "8f6eb860fc91d5b19179de4c570d405636d70b5f333051ef93c32b4cca058aa3",
+      "bytes": 198
+    },
+    {
       "path": "internal/testutil/processcheck/process.go",
       "sha256": "58a4d3afec8ee806a99c971ca192ee50706a47765b3316075a33837c16602dcb",
       "bytes": 2441
@@ -14621,8 +14641,8 @@
     },
     {
       "path": "internal/tui/execution_host_test.go",
-      "sha256": "388a674d20c526e559f2f22ff59a6825650f0df097688fb88c4bf7d0e8e0c73c",
-      "bytes": 5433
+      "sha256": "8b2374e7a247c36f946057dd8634de346055e880fbd26100adc82b0d1b821e31",
+      "bytes": 6584
     },
     {
       "path": "internal/tui/failover_command_extreme_test.go",
@@ -17366,8 +17386,8 @@
     },
     {
       "path": "internal/tui/workspace.go",
-      "sha256": "a7eec18b2442ed54c6a19b7f5a3a7a7c254641e1d9e1e5b4766d0190634807c2",
-      "bytes": 101166
+      "sha256": "1b389e56cfeb6146a23411b00d3727f6db27f8a3777eea40966e12804faea258",
+      "bytes": 101196
     },
     {
       "path": "internal/tui/workspace_keys_test.go",
