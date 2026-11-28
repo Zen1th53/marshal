@@ -394,10 +394,12 @@ func partitionPermissionBatch(batch []permission.Request) (popup, review []permi
 
 func (w *Workspace) decidePermission(ctx context.Context, req permission.Request, allow bool, source string) (err error) {
 	if handled, hostErr := w.decideHostReadProposal(ctx, req, allow, source); handled {
-		if hostErr == nil {
+		if hostErr == nil || w.executionHost.ProposalDecisionDelivered(req) {
 			w.permissions.mu.Lock()
 			delete(w.permissions.outstanding, req.Key())
+			w.permissions.inbox = slices.DeleteFunc(w.permissions.inbox, func(p permission.Request) bool { return p.Key() == req.Key() })
 			w.permissions.mu.Unlock()
+			w.requestRepaint()
 		}
 		return hostErr
 	}

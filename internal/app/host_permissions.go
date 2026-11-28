@@ -55,3 +55,12 @@ func (h *ExecutionHost) ResolvePermission(key string) {
 	delete(h.permissions, key)
 	h.mu.Unlock()
 }
+
+// ProposalDecisionDelivered reports whether this exact request's outcome reached
+// its retained receiver. A failed application can still have completed delivery.
+func (h *ExecutionHost) ProposalDecisionDelivered(req permission.Request) bool {
+	h.permissionDecisionMu.Lock()
+	defer h.permissionDecisionMu.Unlock()
+	decision, ok := h.proposalDecisions[req.ProposalID]
+	return ok && decision.request == req && decision.delivered
+}

@@ -2361,8 +2361,8 @@
     },
     {
       "path": "internal/app/host_harness_decision_extreme_test.go",
-      "sha256": "8fbf6fcdde3686b66baafd62b6d1f8f0959fbecdf5a06c027c12ccbdbe7b9222",
-      "bytes": 10240
+      "sha256": "5ad5ae7beb3b24e15116a736c7b40763ca93223dba200f7413392c2423426998",
+      "bytes": 10319
     },
     {
       "path": "internal/app/host_memory_decision_extreme_test.go",
@@ -2381,8 +2381,8 @@
     },
     {
       "path": "internal/app/host_permissions.go",
-      "sha256": "61784c53332d5e469c975c62e1eb96a1dbfd9f9e289449e7b5c53156c6d99500",
-      "bytes": 1527
+      "sha256": "3292986f30d0a331a4518b6fe918c650f24f8dbf4bc3b7eae4f61ea67bf1f9ad",
+      "bytes": 1958
     },
     {
       "path": "internal/app/host_permissions_test.go",
@@ -14671,8 +14671,8 @@
     },
     {
       "path": "internal/tui/host_native_decision_linux_test.go",
-      "sha256": "785ab05d5da526e1577f518e6d33a3ce7d1a98083bbc203e5afd05f24ac458a1",
-      "bytes": 6950
+      "sha256": "54bc2676ce00f3c871962a91b73c611bdd061c494730de6c38b9c0242d9fd0f9",
+      "bytes": 7602
     },
     {
       "path": "internal/tui/host_thermal_repair.go",
@@ -15676,8 +15676,8 @@
     },
     {
       "path": "internal/tui/permissions.go",
-      "sha256": "52774333a24171097c07574dd1cddcc3d50939f960e4584470fe6067204bf4e0",
-      "bytes": 29034
+      "sha256": "43c4a1eac74fd032f94a8855ceb5f3d3dce41f4f12e1c0ab2a1d6c223465e8d8",
+      "bytes": 29235
     },
     {
       "path": "internal/tui/permissions_popup_test.go",
