@@ -6441,8 +6441,8 @@
     },
     {
       "path": "internal/cli/serve_start_test.go",
-      "sha256": "d1729ca83c88a0231b6ee93c7b8a3f71187a6b41114a30250c959402002c83bb",
-      "bytes": 7252
+      "sha256": "443c96ec618dab700ee6741b07c26ee85f03cd77885baac7b6009baad35b83ac",
+      "bytes": 9054
     },
     {
       "path": "internal/cli/setup.go",
@@ -15011,13 +15011,13 @@
     },
     {
       "path": "internal/tui/host_board.go",
-      "sha256": "4323d54611b96a871b880bfd6320a99875445cb89bedd0e6e803bcdc100f32f9",
-      "bytes": 3180
+      "sha256": "af41fa94a338da0bf179da45e7a1a2b23894725e0fd722994b5f00ba13b17c0b",
+      "bytes": 3341
     },
     {
       "path": "internal/tui/host_board_test.go",
-      "sha256": "72b427d788a87e58d1a248afac1d3aeff6c0fbbeb396c94f8650928c8177550e",
-      "bytes": 4211
+      "sha256": "d305c61cfe99d26c97bc3e53d0540723a9da44461e84a26eb858b039d4c41350",
+      "bytes": 5543
     },
     {
       "path": "internal/tui/host_brokers_extreme_test.go",
