@@ -1,14 +1,78 @@
 package workerlaunch
 
 import (
+	"bufio"
+	"context"
 	"fmt"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 )
+
+func TestWorkerCannotDelegateToLateHostTmux(t *testing.T) {
+	tmux, err := exec.LookPath("tmux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("TMUX", "")
+	t.Setenv("TMUX_TMPDIR", directory)
+	socket := filepath.Join(directory, "tmux-"+strconv.Itoa(os.Getuid()), "late")
+	marker := filepath.Join(directory, "delegated")
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	// The worker announces that the mount boundary is installed, then waits
+	// while the owner starts an external server in the previously absent path.
+	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", `echo ready; read signal; if "$1" -S "$2" run-shell "$3"; then exit 73; fi; echo confined`, "worker", tmux, socket, "touch "+strconv.Quote(marker))
+	input, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer input.Close()
+	output, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Start(cmd); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { cancel(); cmd.Wait() }()
+	lines := bufio.NewScanner(output)
+	if !lines.Scan() || lines.Text() != "ready" {
+		t.Fatalf("worker did not enter boundary: %s %v", lines.Text(), lines.Err())
+	}
+	if err := os.MkdirAll(filepath.Dir(socket), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if output, err := exec.CommandContext(ctx, tmux, "-S", socket, "-f", "/dev/null", "new-session", "-d", "sleep 60").CombinedOutput(); err != nil {
+		t.Fatalf("late host server: %s %v", output, err)
+	}
+	defer exec.Command(tmux, "-S", socket, "kill-server").Run()
+	if output, err := exec.CommandContext(ctx, tmux, "-S", socket, "run-shell", "touch "+strconv.Quote(marker)).CombinedOutput(); err != nil {
+		t.Fatalf("host control: %s %v", output, err)
+	}
+	if err := os.Remove(marker); err != nil {
+		t.Fatalf("host control did not execute: %v", err)
+	}
+	if _, err := input.Write([]byte("continue\n")); err != nil {
+		t.Fatal(err)
+	}
+	input.Close()
+	if !lines.Scan() || lines.Text() != "confined" {
+		t.Fatalf("worker reached late host server: %s %v", lines.Text(), lines.Err())
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("delegated command executed: %v", err)
+	}
+}
 
 func TestWorkerCannotReachHostAbstractSocket(t *testing.T) {
 	address := fmt.Sprintf("@worker-boundary-%d-%d", os.Getpid(), time.Now().UnixNano())

@@ -127,9 +127,12 @@ func prepare(cmd *exec.Cmd, path string) error {
 		// filesystem as well as hiding the credential's ordinary pathname.
 		cmd.Args = []string{binary, "--die-with-parent", "--unshare-user", "--unshare-pid", "--unshare-net", "--bind", "/", "/", "--dev-bind", "/dev", "/dev", "--proc", "/proc", "--tmpfs", directory}
 		for _, socketDirectory := range socketDirectories {
-			if info, err := os.Stat(socketDirectory); err == nil && info.IsDir() {
-				cmd.Args = append(cmd.Args, "--tmpfs", socketDirectory)
+			// Reserve missing locations too: a host server started after this
+			// worker must not become visible through the shared root mount.
+			if err := os.MkdirAll(socketDirectory, 0700); err != nil {
+				return fmt.Errorf("worker tmux socket exclusion: %w", err)
 			}
+			cmd.Args = append(cmd.Args, "--tmpfs", socketDirectory)
 		}
 		cmd.Args = append(cmd.Args, "--")
 		cmd.Args = append(cmd.Args, args...)
