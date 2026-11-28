@@ -2316,8 +2316,8 @@
     },
     {
       "path": "internal/app/host_brokers.go",
-      "sha256": "6e360e4bf86bef010e4fa28e89ff66603927b47b81563ac2452083f7037d1b67",
-      "bytes": 3015
+      "sha256": "bc66cc4b5311061779a65de714816b4d7212fd9f29896a95100a0b89fdf4304e",
+      "bytes": 3549
     },
     {
       "path": "internal/app/host_brokers_extreme.go",
@@ -2326,8 +2326,8 @@
     },
     {
       "path": "internal/app/host_brokers_test.go",
-      "sha256": "d42e6cc3a12d17ee7f7c62990a0c63e669248b5019232ee6c9bf306b2648f6bf",
-      "bytes": 943
+      "sha256": "6f1ef67cc719b66459885e5cfc1f2b32d86a7316c2b946b2c144b2d18d98bdd8",
+      "bytes": 1995
     },
     {
       "path": "internal/app/host_chat_permission_extreme.go",
@@ -13001,8 +13001,8 @@
     },
     {
       "path": "internal/tui/authority_extreme.go",
-      "sha256": "46ae0f4bb034a42c3e92e403b356d333e00149d0b0339385767bfea960f11ad7",
-      "bytes": 28941
+      "sha256": "0872642f241d475be1d516f741d635fead23428995352770749afee7cec350d3",
+      "bytes": 29086
     },
     {
       "path": "internal/tui/authority_extreme_test.go",
@@ -14561,8 +14561,8 @@
     },
     {
       "path": "internal/tui/host_brokers_extreme_test.go",
-      "sha256": "67d0f3931f1a5dff120192170ba4c369b3db4c8c9258157a8a4ae9682b432d9b",
-      "bytes": 5969
+      "sha256": "712b5b09794865baf0835549c8e7f47b51a6046e46b78a041fc6304df9015c85",
+      "bytes": 7036
     },
     {
       "path": "internal/tui/host_facts.go",
@@ -15586,8 +15586,8 @@
     },
     {
       "path": "internal/tui/permissions.go",
-      "sha256": "7fb68762553b51d1051b5ee462dc380ecb114765f5194ffa793045511575c62f",
-      "bytes": 28625
+      "sha256": "5f8b6f20cdddc54ef4a85f02050846adf15b51e9eb039fa74b0572d4cc5e879b",
+      "bytes": 28799
     },
     {
       "path": "internal/tui/permissions_popup_test.go",

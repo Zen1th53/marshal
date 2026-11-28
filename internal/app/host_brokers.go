@@ -55,6 +55,22 @@ func (r *Runtime) RecordPermissionRequest(ctx context.Context, event model.Event
 	return r.store.AppendEvent(ctx, nil, event)
 }
 
+// PermissionDecisionEvents reads the canonical decision audit for clients that
+// reconnect after a permission was settled without an attached terminal.
+func (r *Runtime) PermissionDecisionEvents(ctx context.Context) ([]model.Event, error) {
+	events, err := r.store.ListEvents(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var decisions []model.Event
+	for _, event := range events {
+		if event.Type == "PERMISSION_DECIDED" && event.Data["source"] == "marshal" {
+			decisions = append(decisions, event)
+		}
+	}
+	return decisions, nil
+}
+
 // RecordProposalRefusal retains the durable refusal journal and audit together.
 func (r *Runtime) RecordProposalRefusal(ctx context.Context, markerID string, receipt json.RawMessage, outcome string, audit map[string]any) error {
 	return r.store.RecordMarshalRefusalJournal(ctx, r.ProjectID(), markerID, string(receipt), outcome, audit)

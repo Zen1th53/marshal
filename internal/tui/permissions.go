@@ -48,6 +48,12 @@ type permissionState struct {
 }
 
 func (w *Workspace) queuePermission(req permission.Request) {
+	if w.executionHost != nil {
+		if err := w.executionHost.QueuePermission(req); err != nil {
+			w.RecordActivity("Proposal admission failed: " + err.Error())
+			return
+		}
+	}
 	_ = w.queuePermissionChecked(req)
 }
 

@@ -55,6 +55,28 @@ func TestHostProposalLeaseSurvivesTUIDetach(t *testing.T) {
 	if detached.OccurrenceID != receipt.OccurrenceID || detached.State != receipt.State {
 		t.Fatalf("receipt changed: %+v", detached)
 	}
+	raw := `{"submission_id":"detached-new-setting","proposal":{"action":"setting","key":"acceptance-mode","value":"marshal"}}`
+	admitted := submitMCP(t, cfg, raw)
+	if admitted.State != "admitted" || admitted.OccurrenceID == "" {
+		t.Fatalf("detached submission was not admitted: %+v", admitted)
+	}
+	replayed := submitMCP(t, cfg, raw)
+	if replayed.OccurrenceID != admitted.OccurrenceID || replayed.State != admitted.State {
+		t.Fatalf("detached replay changed the journal: %+v", replayed)
+	}
+	if _, err := proposalmcp.Call(t.Context(), cfg, "submit", json.RawMessage(`{"submission_id":"detached-new-setting","proposal":{"action":"setting","key":"acceptance-mode","value":"manual"}}`)); err == nil {
+		t.Fatal("detached broker accepted a changed payload for the same submission")
+	}
+	pending := host.PendingPermissions()
+	found := false
+	for _, req := range pending {
+		if req.SourceOccurrence == admitted.OccurrenceID && req.SourceLaunch == before {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("detached submission lost its launch-bound permission: %+v", pending)
+	}
 	w.proposalMCP.mu.Lock()
 	liveErr := w.validateProposalLease(lease)
 	w.proposalMCP.mu.Unlock()

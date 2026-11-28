@@ -539,7 +539,13 @@ func marshalDecisionActivity(object string, allow bool, err error) string {
 func (w *Workspace) collectRecentMarshalDecisions(ctx context.Context) []marshalDecisionRecord {
 	var records []marshalDecisionRecord
 	if w.store != nil {
-		events, err := w.store.ListEvents(ctx)
+		var events []model.Event
+		var err error
+		if w.executionHost != nil {
+			events, err = w.runtime.PermissionDecisionEvents(ctx)
+		} else {
+			events, err = w.store.ListEvents(ctx)
+		}
 		if err == nil {
 			for _, e := range events {
 				if e.Type != "PERMISSION_DECIDED" {
