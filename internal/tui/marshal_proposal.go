@@ -1748,7 +1748,14 @@ func (w *Workspace) loadRefusalSuppressionLocked(ctx context.Context, m *marshal
 	if w.store == nil || w.projectID == "" {
 		return refusalSuppressionRecord{}, false, nil
 	}
-	raw, ok, err := w.store.MarshalProposalMarker(ctx, w.projectID, markerID)
+	var raw string
+	var ok bool
+	var err error
+	if w.executionHost != nil {
+		raw, ok, err = w.runtime.LoadProposalSuppression(ctx, markerID)
+	} else {
+		raw, ok, err = w.store.MarshalProposalMarker(ctx, w.projectID, markerID)
+	}
 	if err != nil {
 		return refusalSuppressionRecord{}, false, err
 	}
@@ -1804,13 +1811,11 @@ func (w *Workspace) saveRefusalSuppressionLocked(ctx context.Context, m *marshal
 	if rec.EscalationID != "" {
 		auditData["escalation_id"] = rec.EscalationID
 	}
-	indexErr := w.updateRefusalSuppressionIndexLocked(ctx, markerID, rec.Key.RunID, rec.Key.Target)
-	var journalErr error
 	if w.executionHost != nil {
-		journalErr = w.runtime.RecordProposalRefusal(ctx, markerID, encoded, outcome, auditData)
-	} else {
-		journalErr = w.store.RecordMarshalRefusalJournal(ctx, w.projectID, markerID, string(encoded), outcome, auditData)
+		return w.runtime.SaveProposalSuppression(ctx, markerID, rec.Key.RunID, rec.Key.Target, encoded, outcome, auditData)
 	}
+	indexErr := w.updateRefusalSuppressionIndexLocked(ctx, markerID, rec.Key.RunID, rec.Key.Target)
+	journalErr := w.store.RecordMarshalRefusalJournal(ctx, w.projectID, markerID, string(encoded), outcome, auditData)
 	return errors.Join(indexErr, journalErr)
 }
 
@@ -1920,7 +1925,11 @@ func (w *Workspace) resetAutomaticRefusalSuppression(runID, target string) error
 
 	var resetErr error
 	if w.store != nil && w.projectID != "" {
-		resetErr = w.deleteRefusalSuppressionMarkersLocked(context.Background(), matches, deleteOrder, deleteSet)
+		if w.executionHost != nil {
+			resetErr = w.runtime.ResetProposalSuppression(context.Background(), runID, target, deleteOrder)
+		} else {
+			resetErr = w.deleteRefusalSuppressionMarkersLocked(context.Background(), matches, deleteOrder, deleteSet)
+		}
 	}
 	m.refusalMu.Unlock()
 	if resetErr != nil {

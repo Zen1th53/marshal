@@ -2390,6 +2390,16 @@
       "bytes": 2060
     },
     {
+      "path": "internal/app/host_proposal_suppression.go",
+      "sha256": "280a85324ee71de3353ea5761651e4b43b949ff9b7ff4ff5f23ac6bb2e281b8c",
+      "bytes": 4932
+    },
+    {
+      "path": "internal/app/host_proposal_suppression_test.go",
+      "sha256": "60d838290c5cb82bcc66f74b5e0743e0243aa3ecf6e116c7a63f08074bdd280b",
+      "bytes": 2941
+    },
+    {
       "path": "internal/app/host_recovery.go",
       "sha256": "3aadb4a18c51fb9203eeb893fc2759d2b7747568a851a92ab0782d74e96db818",
       "bytes": 8280
@@ -14561,8 +14571,8 @@
     },
     {
       "path": "internal/tui/host_brokers_extreme_test.go",
-      "sha256": "b0a4413174e962af6493eeb2d951607713677450773f7c00ff6067624ba80ccb",
-      "bytes": 8707
+      "sha256": "641463a15ae3690ac47dfafebfdde6c83611aa0897bc2e81dd8d8af9cdca0494",
+      "bytes": 10714
     },
     {
       "path": "internal/tui/host_facts.go",
@@ -15026,8 +15036,8 @@
     },
     {
       "path": "internal/tui/marshal_proposal.go",
-      "sha256": "d8c69a8d64e302176f3d1fc3ebf36469f8b964a7ae73a68848bae21226b32609",
-      "bytes": 76761
+      "sha256": "7cfc8d904cc73b7c7466d405159bef27f7d9025c14f2c4c6c35c785883176581",
+      "bytes": 77053
     },
     {
       "path": "internal/tui/marshal_proposal_default_test.go",

@@ -231,3 +231,58 @@ func TestHostMCPDecisionBindingSurvivesDetach(t *testing.T) {
 		t.Fatal("detach revoked the decision lease")
 	}
 }
+
+func TestHostProposalSuppressionSurvivesTUIDetach(t *testing.T) {
+	w, _ := realControlWorkspace(t, "SESSION-host-suppression", false)
+	host, err := app.NewExecutionHost(w.runtime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Shutdown(context.Background())
+	w.AttachExecutionHost(host)
+	rec := refusalSuppressionRecord{
+		Key:   refusalSuppressionKey{RunID: "run", Target: "task", Op: "resume", BindingRevision: "1"},
+		Count: 2, UpdatedAt: time.Now().UTC(),
+	}
+	marker := suppressionMarkerID(rec.Key)
+	receipt := marshal.RefusalReceipt{Code: marshal.RefusalCodeStaleBinding, Message: "reviewed state changed", Effects: marshal.EffectsNone}
+	m := w.marshalSession()
+	m.refusalMu.Lock()
+	err = w.saveRefusalSuppressionLocked(t.Context(), m, marker, rec, receipt, "refused")
+	m.refusalMu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Close()
+	replacement := NewWorkspace(w.store, w.projectID, "SESSION-host-suppression-replacement")
+	replacement.workDir = w.runtime.ProjectRoot()
+	replacement.AttachRuntime(w.runtime, w.projectIdentity)
+	replacement.AttachExecutionHost(host)
+	defer replacement.Close()
+	m = replacement.marshalSession()
+	m.refusalMu.Lock()
+	saved, ok, err := replacement.loadRefusalSuppressionLocked(t.Context(), m, marker)
+	m.refusalMu.Unlock()
+	if err != nil || !ok || saved.Count != 2 || saved.Key != rec.Key {
+		t.Fatalf("detached journal changed: %+v, found=%v: %v", saved, ok, err)
+	}
+	if err := replacement.resetAutomaticRefusalSuppression("run", "task"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := w.runtime.LoadProposalSuppression(t.Context(), marker); err != nil || ok {
+		t.Fatalf("replacement reset left durable marker: found=%v: %v", ok, err)
+	}
+	events, err := w.store.ListEvents(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, event := range events {
+		if event.Data["run_id"] == "run" && event.Data["target"] == "task" && event.Data["op"] == "resume" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("detached journal lost refusal audit")
+	}
+}
