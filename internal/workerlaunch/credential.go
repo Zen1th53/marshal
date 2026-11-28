@@ -84,9 +84,13 @@ func prepare(cmd *exec.Cmd, path string) error {
 		}
 		// A directory descriptor can retain access to the original filesystem
 		// across a mount boundary, including a credential created after launch.
-		// Provider protocols use pipes or sockets, never directory descriptors.
+		// Provider protocols use pipes. An inherited socket could already be
+		// connected to a host broker, bypassing pathname and network isolation.
 		if fdInfo.IsDir() {
 			return fmt.Errorf("operator credential boundary: directory descriptor refused")
+		}
+		if fdInfo.Mode()&os.ModeSocket != 0 {
+			return fmt.Errorf("operator credential boundary: socket descriptor refused")
 		}
 		if info != nil && os.SameFile(info, fdInfo) {
 			return fmt.Errorf("operator credential boundary: credential descriptor refused")

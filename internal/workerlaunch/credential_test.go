@@ -61,6 +61,43 @@ func TestUnsafeCredentialRefused(t *testing.T) {
 	}
 }
 
+func TestConnectedBrokerDescriptorsRefused(t *testing.T) {
+	directory := credentialDirectory(t)
+	listener, err := net.Listen("unix", filepath.Join(directory, "broker.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	connection, err := net.Dial("unix", listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connection.Close()
+	held, err := connection.(*net.UnixConn).File()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	for _, stream := range []string{"extra", "stdin", "stdout", "stderr"} {
+		t.Run(stream, func(t *testing.T) {
+			cmd := exec.Command("/bin/true")
+			switch stream {
+			case "extra":
+				cmd.ExtraFiles = []*os.File{held}
+			case "stdin":
+				cmd.Stdin = held
+			case "stdout":
+				cmd.Stdout = held
+			case "stderr":
+				cmd.Stderr = held
+			}
+			if err := prepare(cmd, filepath.Join(directory, "credential")); err == nil || !strings.Contains(err.Error(), "socket descriptor refused") {
+				t.Fatalf("connected host broker descriptor accepted: %v", err)
+			}
+		})
+	}
+}
+
 func TestWorkerCannotReadCredential(t *testing.T) {
 	path := filepath.Join(credentialDirectory(t), "credential")
 	const secret = "credential-canary-529bcaaa"

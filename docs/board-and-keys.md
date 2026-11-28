@@ -198,8 +198,12 @@ host abstract Unix sockets and host loopback services; it also means direct
 host networking requires a separately confined relay.
 
 These exclusions cover known tmux directories, not arbitrary broker sockets
-elsewhere in the filesystem, sockets moved after launch, or descriptors supplied
-by a trusted launcher. They are not a general same-account isolation guarantee.
+elsewhere in the filesystem or sockets moved after launch. The launch boundary
+rejects directory and socket descriptors explicitly supplied through standard
+streams or extra files, including sockets already connected to host brokers.
+Provider protocol streams must use pipes. A trusted launcher must apply the
+boundary after assembling these descriptors; descriptors added afterward are
+outside this check. These checks are not a general same-account isolation guarantee.
 A worker API/MCP-only socket allowlist and a runtime proof of that policy are
 still required before operator mutations can be enabled. Event streams admit
 at most 16 concurrent subscribers per operator server and expire after five
