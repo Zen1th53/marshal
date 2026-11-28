@@ -73,11 +73,30 @@ func (MarshalPlan) operation()   {}
 func (MarshalPlan) Name() string { return "marshal/plan" }
 
 // MarshalAmend proposes and applies an amendment within the approved scope.
-// Changes requiring new approval fail without modifying the current plan.
+// Changes requiring new approval remain pending without modifying the current plan.
 type MarshalAmend struct{ Reason string }
 
 func (MarshalAmend) operation()   {}
 func (MarshalAmend) Name() string { return "marshal/amend" }
+
+// MarshalAmendDecide binds a decision to the exact pending amendment.
+// Applying it leaves the revised plan awaiting ordinary plan approval.
+type MarshalAmendDecide struct {
+	Digest  string
+	Approve bool
+}
+
+func (MarshalAmendDecide) operation()   {}
+func (MarshalAmendDecide) Name() string { return "marshal/amend-decide" }
+
+// PendingAmendment is a copied preview; it grants no execution authority.
+type PendingAmendment struct {
+	Digest, Reason  string
+	Revision        int64
+	CurrentRevision int64
+	Plan            plan.ExecutionPlan
+	Tasks           []marshal.Task
+}
 
 type PlanApprovalSnapshot struct {
 	PackDigest, Repository, BaseCommit, TargetRef                    string
@@ -135,6 +154,7 @@ type MarshalExecution struct{ ID string }
 func (MarshalExecution) query() {}
 
 type MarshalExecutionState struct {
+	PendingAmendment           *PendingAmendment
 	RunID, Provider, StopCause string
 	Continuations              []string
 	Run                        marshal.Run

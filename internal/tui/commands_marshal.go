@@ -2436,6 +2436,9 @@ func (w *Workspace) runAmend(runCtx context.Context, m *marshalSession, service 
 }
 
 func (w *Workspace) marshalAmendApprove(ctx context.Context) (string, error) {
+	if w.executionClient != nil {
+		return w.marshalHostAmendDecision(ctx, true)
+	}
 	m := w.marshalSession()
 	m.mu.Lock()
 	amended := m.amended
@@ -2447,6 +2450,9 @@ func (w *Workspace) marshalAmendApprove(ctx context.Context) (string, error) {
 }
 
 func (w *Workspace) marshalAmendDeny() (string, error) {
+	if w.executionClient != nil {
+		return w.marshalHostAmendDecision(context.Background(), false)
+	}
 	m := w.marshalSession()
 	m.mu.Lock()
 	if !m.amended {

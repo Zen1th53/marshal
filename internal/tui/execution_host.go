@@ -7,6 +7,8 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/permission"
 )
 
@@ -119,7 +121,13 @@ func (w *Workspace) watchExecutionClient(client control.Client) {
 					}
 					note, _ = marshalExecuteOutcome(state.Run, cause, state.StopCause != "", state.StopCause)
 				}
-				panel := newMarshalPanel(id, provider, state.Run, note)
+				preview := state.Run
+				if pending := state.PendingAmendment; pending != nil {
+					preview.Tasks = pending.Tasks
+					preview.State = marshal.Drafting
+					note = "major amendment proposed · /marshal amend approve or deny"
+				}
+				panel := newMarshalPanel(id, provider, preview, note)
 				panel.Stopped = state.Error != ""
 				w.marshalPublish(m, id, panel)
 				if w.executionHost != nil {
@@ -143,4 +151,40 @@ func (w *Workspace) watchExecutionClient(client control.Client) {
 			sub.Close()
 		}
 	})
+}
+
+// marshalHostAmendDecision uses the host's current preview even after reattachment.
+func (w *Workspace) marshalHostAmendDecision(ctx context.Context, approve bool) (string, error) {
+	m := w.marshalSession()
+	m.mu.Lock()
+	id := m.runID
+	m.mu.Unlock()
+	snapshot, err := w.executionClient.Snapshot(ctx, control.MarshalExecution{ID: id})
+	if err != nil {
+		return "", err
+	}
+	state := snapshot.MarshalExecution
+	if state.Running {
+		return "", model.ErrConflict
+	}
+	pending := state.PendingAmendment
+	if pending == nil {
+		return "", errors.New("no major amendment awaits a decision")
+	}
+	revision := pending.Revision
+	if !approve {
+		revision = pending.CurrentRevision
+	}
+	request, err := model.NewID("amend-decision-")
+	if err != nil {
+		return "", err
+	}
+	_, err = w.executionClient.Submit(ctx, control.Command{RequestID: request, IdempotencyKey: request, ProjectID: w.runtime.ProjectIdentity(), SessionID: w.sessionID, TargetID: state.RunID, ExpectedRevision: revision, Operation: control.MarshalAmendDecide{Digest: pending.Digest, Approve: approve}})
+	if err != nil {
+		return "", err
+	}
+	if approve {
+		return "Amendment accepted for application by the host; review and approve the revised plan before execution.", nil
+	}
+	return "Amendment denial submitted to the host.", nil
 }

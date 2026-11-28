@@ -130,7 +130,7 @@ func TestServeAutoStartAndClientDetach(t *testing.T) {
 		// Exercise every mutation needed by detached acceptance against the real
 		// serve process. A valid wire command must still fail at confinement,
 		// before any host admission or provider launch can occur.
-		for _, operation := range []string{"marshal/plan", "marshal/execute", "marshal/amend", "marshal/approve", "marshal/authorize-delivery", "marshal/close", "approval/decide", "chat/send", "chat/decide"} {
+		for _, operation := range []string{"marshal/plan", "marshal/execute", "marshal/amend", "marshal/amend-decide", "marshal/approve", "marshal/authorize-delivery", "marshal/close", "approval/decide", "chat/send", "chat/decide"} {
 			_, err := client.OperatorSubmit(t.Context(), api.OperatorCommand{
 				RequestID: "unproven-" + operation, IdempotencyKey: "unproven-" + operation,
 				ProjectID: runtime.ProjectIdentity(), TargetID: "interrupted-run", ExpectedRevision: beforeKill.Revision,

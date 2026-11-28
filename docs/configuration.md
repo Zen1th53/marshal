@@ -251,8 +251,16 @@ IDs; its delivery status reflects that limitation.
 `marshal tui --serve-host` starts or attaches to a detached `marshal serve` host
 and opens a client runtime that cannot take lifecycle ownership. Closing that
 client leaves the host and Board running. This migration mode currently exposes
-observations only: remote Execute and broker operations are unfinished, and
-operator mutations and Board link issuance remain disabled until worker socket
-exclusion is proven. The default remains the in-terminal runtime;
+observations only: operator mutations and Board link issuance remain disabled
+until worker socket exclusion is proven. Host command bindings for execution,
+chat, decisions, amendments, and standing delivery are implemented behind that
+gate. The default remains the in-terminal runtime;
 `--legacy-in-tui` selects it explicitly. `--execution-host` enables the shared
 execution host within that legacy mode.
+
+With `--execution-host`, a major amendment is stored by the host as a pending
+preview. It survives terminal detach and host restart. `/marshal amend approve`
+applies that exact proposal and leaves the revised plan awaiting ordinary plan
+approval; `/marshal amend deny` discards it and preserves the active plan.
+Execution stays blocked while a proposal awaits a decision. If the run changes
+before acceptance, deny the stale proposal before requesting a fresh amendment.

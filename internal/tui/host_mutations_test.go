@@ -332,3 +332,45 @@ func TestHostAmendmentRefusalPreservesBinding(t *testing.T) {
 		t.Fatalf("refused amendment changed state: %+v %v", after, err)
 	}
 }
+
+type amendmentPreviewClient struct {
+	mutationClient
+	snapshot control.Snapshot
+}
+
+func (c *amendmentPreviewClient) Snapshot(context.Context, control.Query) (control.Snapshot, error) {
+	return c.snapshot, nil
+}
+
+func TestReattachedAmendmentDecisionsUseHostPreview(t *testing.T) {
+	for _, approve := range []bool{true, false} {
+		t.Run(map[bool]string{true: "approve", false: "deny"}[approve], func(t *testing.T) {
+			w, runtime := receiptTestWorkspace(t, "amend-review")
+			client := &amendmentPreviewClient{snapshot: control.Snapshot{MarshalExecution: control.MarshalExecutionState{RunID: "stored-run", PendingAmendment: &control.PendingAmendment{Digest: "reviewed", Revision: 7, CurrentRevision: 7}}}}
+			w.executionClient = client
+			// Reattachment has no terminal-owned pending draft or service.
+			if approve {
+				if _, err := w.marshalAmendApprove(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			} else if _, err := w.marshalAmendDeny(); err != nil {
+				t.Fatal(err)
+			}
+			got := client.command
+			if got.ProjectID != runtime.ProjectIdentity() || got.TargetID != "stored-run" || got.ExpectedRevision != 7 || got.RequestID == "" || got.RequestID != got.IdempotencyKey || got.Operation != (control.MarshalAmendDecide{Digest: "reviewed", Approve: approve}) {
+				t.Fatalf("decision binding: %+v", got)
+			}
+			refused := errors.New("host unavailable")
+			client.err = refused
+			if _, err := w.marshalHostAmendDecision(t.Context(), approve); !errors.Is(err, refused) {
+				t.Fatalf("host refusal lost: %v", err)
+			}
+			client.err = nil
+			client.snapshot.MarshalExecution.PendingAmendment = nil
+			client.command = control.Command{}
+			if _, err := w.marshalHostAmendDecision(t.Context(), approve); err == nil || client.command.RequestID != "" {
+				t.Fatal("decision submitted without a host preview")
+			}
+		})
+	}
+}

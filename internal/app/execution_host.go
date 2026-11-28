@@ -59,6 +59,7 @@ type hostExecution struct {
 	closeRun      bool
 	usePlan       bool
 	planGoal      string
+	amendDecision *control.MarshalAmendDecide
 	amendReason   string
 	amendRevision int64
 	resume        bool
@@ -130,11 +131,14 @@ func (h *ExecutionHost) BindMarshal(runID string, service *MarshalService) error
 		return model.ErrInvalid
 	}
 	h.services[runID] = service
+	if h.latest == "" {
+		h.latest = runID
+	}
 	return nil
 }
 func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.Receipt, error) {
 	switch c.Operation.(type) {
-	case control.MarshalAmend, control.MarshalAuthorizeDelivery, control.MarshalClose, control.MarshalUsePlan, control.MarshalApprove, control.MarshalPlan, control.MarshalExecute, control.MarshalResume, control.MarshalStop:
+	case control.MarshalAmendDecide, control.MarshalAmend, control.MarshalAuthorizeDelivery, control.MarshalClose, control.MarshalUsePlan, control.MarshalApprove, control.MarshalPlan, control.MarshalExecute, control.MarshalResume, control.MarshalStop:
 	default:
 		h.mu.Lock()
 		if h.closed {
@@ -159,6 +163,15 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 		return h.ControlAdapter.Submit(ctx, c)
 	}
 	actor := ""
+	if op, ok := c.Operation.(control.MarshalAmendDecide); ok {
+		p, trusted := auth.LocalFromContext(ctx)
+		if !trusted || ctx.Value(localControlKey{}) != h.runtime || p.ProjectID() != c.ProjectID || c.ProjectID != h.runtime.ProjectIdentity() {
+			return control.Receipt{}, authz.ErrDenied
+		}
+		if op.Digest == "" || c.ExpectedRevision <= 0 {
+			return control.Receipt{}, model.ErrInvalid
+		}
+	}
 	if op, ok := c.Operation.(control.MarshalAuthorizeDelivery); ok {
 		p, trusted := auth.LocalFromContext(ctx)
 		if !trusted || ctx.Value(localControlKey{}) != h.runtime || p.ProjectID() != c.ProjectID || c.ProjectID != h.runtime.ProjectIdentity() {
@@ -215,6 +228,10 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 		}
 		return h.receipts[c.RequestID], nil
 	}
+	var amendDecisionPayload *control.MarshalAmendDecide
+	if op, ok := c.Operation.(control.MarshalAmendDecide); ok {
+		amendDecisionPayload = &op
+	}
 	var approvalPayload *control.MarshalApprove
 	if op, ok := c.Operation.(control.MarshalApprove); ok {
 		approvalPayload = &op
@@ -234,11 +251,12 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 	payload, _ := json.Marshal(struct {
 		Target, Key, Session, Operation string
 		Expected                        int64
+		AmendDecision                   *control.MarshalAmendDecide       `json:",omitempty"`
 		Amend                           *control.MarshalAmend             `json:",omitempty"`
 		Plan                            *control.MarshalPlan              `json:",omitempty"`
 		Approval                        *control.MarshalApprove           `json:",omitempty"`
 		Delivery                        *control.MarshalAuthorizeDelivery `json:",omitempty"`
-	}{c.TargetID, c.IdempotencyKey, c.SessionID, c.Operation.Name(), c.ExpectedRevision, amendPayload, planPayload, approvalPayload, deliveryPayload})
+	}{c.TargetID, c.IdempotencyKey, c.SessionID, c.Operation.Name(), c.ExpectedRevision, amendDecisionPayload, amendPayload, planPayload, approvalPayload, deliveryPayload})
 	digest := fmt.Sprintf("%x", sha256.Sum256(payload))
 	saved, readErr := h.runtime.Store().HostCommandReceipt(ctx, h.runtime.ProjectID(), c.RequestID, c.IdempotencyKey)
 	if readErr == nil {
@@ -269,7 +287,7 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 		delete(h.nativeCancels, c.TargetID)
 	} else {
 		if e := h.executions[c.TargetID]; e != nil && e.state.Running {
-			if deliveryPayload != nil || amendPayload != nil {
+			if deliveryPayload != nil || amendPayload != nil || amendDecisionPayload != nil {
 				return control.Receipt{}, model.ErrConflict
 			}
 			return h.receipts[e.state.RequestID], nil
@@ -283,6 +301,13 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 		service := h.services[c.TargetID]
 		if service == nil {
 			return control.Receipt{}, model.ErrUnavailable
+		}
+		if amendDecisionPayload == nil {
+			if _, err := loadPendingAmendment(ctx, service, c.TargetID); err == nil {
+				return control.Receipt{}, model.ErrConflict
+			} else if !errors.Is(err, model.ErrNotFound) {
+				return control.Receipt{}, err
+			}
 		}
 		if c.ExpectedRevision != 0 {
 			current, err := service.Store.GetMarshalRun(ctx, service.ProjectID, c.TargetID)
@@ -300,6 +325,10 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 		runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		e := &hostExecution{state: control.MarshalExecutionState{RunID: c.TargetID, Provider: service.ModelProvider, Running: true, RequestID: c.RequestID}, cancel: cancel}
 		_, e.resume = c.Operation.(control.MarshalResume)
+		if op, ok := c.Operation.(control.MarshalAmendDecide); ok {
+			e.amendDecision = &op
+			e.amendRevision = c.ExpectedRevision
+		}
 		if op, ok := c.Operation.(control.MarshalAmend); ok {
 			e.amendReason, e.amendRevision = op.Reason, c.ExpectedRevision
 		}
@@ -353,11 +382,14 @@ func (h *ExecutionHost) execute(ctx context.Context, id string, s *MarshalServic
 		var major bool
 		draft, major, err = s.ProposeAmend(ctx, id, e.amendReason)
 		if err == nil && major {
-			err = errors.New("major amendment requires host-owned review; current plan unchanged")
+			err = h.savePendingAmendment(ctx, s, id, e.amendReason, draft, e.amendRevision)
 		}
-		if err == nil {
+		if err == nil && !major {
 			run, err = s.ApplyAmendDraftBound(ctx, id, e.amendReason, draft, 0, e.amendRevision)
 		}
+	}
+	if e.amendDecision != nil {
+		run, err = h.decidePendingAmendment(ctx, s, id, *e.amendDecision, e.amendRevision)
 	}
 	if e.delivery != nil {
 		authorized := *s
@@ -404,7 +436,7 @@ func (h *ExecutionHost) execute(ctx context.Context, id string, s *MarshalServic
 	} else if e.resume {
 		run, err = s.Resume(ctx, id)
 	}
-	shouldExecute := e.amendReason == "" && !e.closeRun && e.planGoal == "" && err == nil
+	shouldExecute := e.amendDecision == nil && e.amendReason == "" && !e.closeRun && e.planGoal == "" && err == nil
 	if e.resume || e.approval != nil || e.delivery != nil {
 		shouldExecute = shouldExecute && run.State != marshal.Closed && run.State != marshal.Drafting && run.State != marshal.AwaitingUser
 	}
@@ -458,7 +490,15 @@ func (h *ExecutionHost) Snapshot(ctx context.Context, q control.Query) (control.
 	}
 	e := h.executions[query.ID]
 	if e == nil {
-		return control.Snapshot{}, model.ErrNotFound
+		s := h.services[query.ID]
+		if s == nil {
+			return control.Snapshot{}, model.ErrNotFound
+		}
+		run, err := s.Snapshot(ctx, query.ID)
+		if err != nil {
+			return control.Snapshot{}, err
+		}
+		e = &hostExecution{state: control.MarshalExecutionState{RunID: query.ID, Provider: s.ModelProvider, Run: run}}
 	}
 	// Copy the complete observation, including nested task slices and maps.
 	data, err := json.Marshal(e.state)
@@ -468,6 +508,19 @@ func (h *ExecutionHost) Snapshot(ctx context.Context, q control.Query) (control.
 	var state control.MarshalExecutionState
 	if err = json.Unmarshal(data, &state); err != nil {
 		return control.Snapshot{}, err
+	}
+	if s := h.services[query.ID]; s != nil {
+		pending, err := loadPendingAmendment(ctx, s, query.ID)
+		if err != nil && !errors.Is(err, model.ErrNotFound) {
+			return control.Snapshot{}, err
+		}
+		if err == nil {
+			_, currentRevision, err := s.load(ctx, query.ID)
+			if err != nil {
+				return control.Snapshot{}, err
+			}
+			state.PendingAmendment = &control.PendingAmendment{CurrentRevision: currentRevision, Digest: pending.Digest, Reason: pending.Reason, Revision: pending.Revision, Plan: pending.Draft.Plan, Tasks: pending.Draft.Tasks}
+		}
 	}
 	return control.Snapshot{MarshalExecution: state, Cursor: h.hub.Cursor()}, nil
 }
