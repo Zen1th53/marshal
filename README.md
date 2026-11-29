@@ -266,6 +266,20 @@ Use `/marshal settings final-provider <any|codex|claude|opencode|agy>` to pin a 
 for upcoming runs. Missing or conflicting native model evidence blocks attestation. The
 final check remains required for canonical completion. [All screens and keys →](docs/board-and-keys.md)
 
+### Keep runs going without a terminal
+
+```sh
+marshal serve                 # host for this project; runs and the Web Board stay up
+marshal tui --serve-host      # attach the TUI; closing it leaves the host running
+marshal board                 # open the Web Board
+```
+
+`marshal serve` owns the run: workers, reviews and Board decisions keep going after you
+close the TUI or the terminal it was opened from. Stop it with `Ctrl-C`. Board decisions and
+one-use Board links are enabled only after Marshal proves at start that workers cannot reach
+the host's sockets; if that check fails, the Board stays read-only and says why. Plain
+`marshal` still runs everything inside the TUI. [Details →](docs/getting-started.md)
+
 ---
 
 ## Requirements
