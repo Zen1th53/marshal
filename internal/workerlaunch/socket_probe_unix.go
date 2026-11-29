@@ -75,7 +75,15 @@ func probeSocketExclusion(ctx context.Context) error {
 		// directory is hidden. Exercise a live endpoint in each masked directory,
 		// including tmux locations reserved before a host server starts.
 		roots = append(roots, filepath.Dir(credential))
-		roots = append(roots, tmuxSocketDirectories()...)
+		for _, directory := range tmuxSocketDirectories() {
+			// Launch masks only existing tmux directories; a server started later
+			// is covered by the supervisor allowlist, proven by the unrelated probe.
+			if info, err := os.Stat(directory); err == nil && info.IsDir() {
+				roots = append(roots, directory)
+			} else if err != nil && !os.IsNotExist(err) {
+				return err
+			}
+		}
 	}
 	roots = append(roots, "")
 	seen := map[string]bool{}
