@@ -41,6 +41,30 @@ func TestPrepareSupervisedAcceptsOnlySystemBwrapAliases(t *testing.T) {
 	}
 }
 
+func TestPreparePinsRecognizedSandboxAlias(t *testing.T) {
+	binary, err := bubblewrapBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", t.TempDir())
+	alias := filepath.Join(t.TempDir(), "bwrap")
+	if err := os.Symlink(binary, alias); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(alias, "--", sandboxWorkerExecutable, workerSupervisorArg, "0", "/bin/true")
+	if err := Prepare(cmd); err != nil {
+		t.Fatal(err)
+	}
+	for _, arg := range cmd.Args {
+		if arg == alias {
+			t.Fatalf("recognized bootstrap retained mutable alias: %v", cmd.Args)
+		}
+	}
+	if cmd.Args[len(cmd.Args)-6] != binary {
+		t.Fatalf("recognized bootstrap lost trusted executable: %v", cmd.Args)
+	}
+}
+
 func TestPrepareDoesNotCreateInheritedTmuxDirectories(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	missing := filepath.Join(t.TempDir(), "unowned", "tmux")

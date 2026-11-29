@@ -63,7 +63,17 @@ func PrepareSupervised(cmd *exec.Cmd) error {
 }
 
 func prepare(cmd *exec.Cmd, path string) error {
-	return prepareCommand(cmd, path, socketSandboxCommand(append([]string{cmd.Path}, cmd.Args[1:]...)))
+	bootstrap := socketSandboxCommand(append([]string{cmd.Path}, cmd.Args[1:]...))
+	if bootstrap {
+		binary, err := bubblewrapBinary()
+		if err != nil {
+			return err
+		}
+		// Pin automatically recognized envelopes just like PrepareSupervised:
+		// a mutable PATH alias must not replace the trusted bootstrap later.
+		cmd.Path, cmd.Args[0] = binary, binary
+	}
+	return prepareCommand(cmd, path, bootstrap)
 }
 
 func prepareCommand(cmd *exec.Cmd, path string, bootstrap bool) error {
