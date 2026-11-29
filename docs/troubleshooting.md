@@ -138,9 +138,9 @@ marshal status
 
 `marshal serve` owns the project lifecycle independently of a terminal.
 `marshal tui --serve-host` starts or attaches to that host; closing the TUI leaves
-it running. This mode currently provides observation only. `marshal board` link
-issuance and socket mutations remain disabled until worker socket exclusion is
-proven. The refusal includes the failing runtime socket proof. On Linux,
+it running. Board decisions, `marshal board` link issuance and socket mutations
+are enabled only after worker socket exclusion is proven at start; otherwise the
+host stays observation-only. The refusal includes the failing runtime socket proof. On Linux,
 `worker reached non-allowlisted socket` means an owner broker outside the masked
 tmux and operator directories is still accessible by pathname; a private network
 namespace excludes host abstract sockets but cannot exclude filesystem Unix

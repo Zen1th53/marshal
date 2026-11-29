@@ -166,8 +166,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "4ea9294f0df72898b2ddd61a896da30d88c370864b8b52a0eb8e145027d99704",
-      "bytes": 20437
+      "sha256": "bb3d1b36d481a4428f807dbb30398d8410589e2c86501b532fbff40e20af5f22",
+      "bytes": 21157
     },
     {
       "path": "RUNTIME-VERSION.yaml",
@@ -636,8 +636,8 @@
     },
     {
       "path": "docs/troubleshooting.md",
-      "sha256": "5e0d8cc12745ceeaae61108d401a6c73a3796cda034d478427d8d5624ff333b4",
-      "bytes": 13492
+      "sha256": "b614063b5281801c35a6f06eb66c8f656762411e9596ee0accb14e021c716058",
+      "bytes": 13515
     },
     {
       "path": "docs/upgrading.md",
