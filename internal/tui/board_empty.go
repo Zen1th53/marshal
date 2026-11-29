@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/store"
+	"github.com/Zen1th53/marshal/internal/viewdata"
 )
 
 // The first-use Board is what a project with no run shows: the Board's own
@@ -91,7 +91,7 @@ func (w *Workspace) firstUseChips(now time.Time) []providerChip {
 	w.firstUse.mu.Lock()
 	installed, busy := w.firstUse.installed, w.firstUse.busy
 	w.firstUse.mu.Unlock()
-	known := map[string]store.ProviderStatus{}
+	known := map[string]viewdata.ProviderStatus{}
 	var extra []string
 	for _, p := range m.Snap.Providers {
 		name := providerWorker(p.Provider)

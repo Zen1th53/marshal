@@ -3,10 +3,12 @@
 package tui
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/permission"
 )
 
@@ -164,5 +166,46 @@ func TestExtremeDecisionWaitsWhileTheMarshalWorks(t *testing.T) {
 	}
 	if _, still := w.permissions.build.pending["waiting"]; still {
 		t.Fatal("an idle Marshal's overdue decision was kept forever")
+	}
+}
+
+func TestHostUnansweredPermissionAuditSurvivesDetach(t *testing.T) {
+	w, rt := realControlWorkspace(t, "SESSION-host-timeout-audit", false)
+	host, err := app.NewExecutionHost(rt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Shutdown(context.Background())
+	w.AttachExecutionHost(host)
+	req := permission.Request{Kind: "project-contract", Object: "review", ApprovalBinding: "reviewed-contract"}
+	if err := host.QueuePermission(req); err != nil {
+		t.Fatal(err)
+	}
+	w.settleUnansweredDecision(t.Context(), req, "expired", &buildPendingDecision{provider: "claude"}, "deadline passed")
+	imported := permission.Request{Kind: "memory", Object: importedHistoryPrefix + "audit"}
+	w.keepUnansweredImportCandidate(t.Context(), imported, "imported", "claude", "deadline passed")
+	w.Close()
+	events, err := rt.Store().ListEvents(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundRetry, foundCandidate := false, false
+	for _, event := range events {
+		if event.Type == "PERMISSION_REDELIVERY_SCHEDULED" && event.Data["request_id"] == "expired" {
+			foundRetry = true
+		}
+		if event.Type == "PERMISSION_UNANSWERED_KEPT_CANDIDATE" && event.Data["request_id"] == "imported" {
+			foundCandidate = true
+		}
+		if event.Type == "PERMISSION_DECIDED" {
+			t.Fatalf("timeout changed approval authority: %+v", event)
+		}
+	}
+	if !foundRetry || !foundCandidate {
+		t.Fatalf("lost timeout audit after detach: retry=%v candidate=%v", foundRetry, foundCandidate)
+	}
+	pending := host.PendingPermissions()
+	if len(pending) != 1 || pending[0] != req {
+		t.Fatalf("detach changed reviewed request: %+v", pending)
 	}
 }

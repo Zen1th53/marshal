@@ -1,6 +1,7 @@
 package testgit
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -17,7 +18,20 @@ func New(t testing.TB) *Repository {
 	// Production opens a project at its resolved root (project.Discover), so
 	// the fixture does too: on macOS the default TMPDIR is under /var, a
 	// symlink to /private/var.
-	path := Canonical(t, t.TempDir())
+	//
+	// Go's t.TempDir creates a group-writable "001" subdirectory under an
+	// otherwise private base directory. Tests that enforce strict filesystem
+	// ownership (for example Marshal event-artifact storage) need an owner-only
+	// directory, so create one directly under the system temporary directory.
+	base, err := os.MkdirTemp("", "testgit-")
+	if err != nil {
+		t.Fatalf("create testgit directory: %v", err)
+	}
+	t.Cleanup(func() { os.RemoveAll(base) })
+	if err := os.Chmod(base, 0o700); err != nil {
+		t.Fatalf("secure testgit directory: %v", err)
+	}
+	path := Canonical(t, base)
 	run(t, path, "git", "init", "-b", "main")
 	// Keep automatic maintenance from changing fixture metadata after Git exits.
 	run(t, path, "git", "config", "gc.auto", "0")

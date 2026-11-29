@@ -3,6 +3,7 @@ package sandbox
 import (
 	"context"
 	"fmt"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -170,6 +171,20 @@ func (b *Bwrap) Wrap(request model.SandboxRequest, command []string) (model.Comm
 	if projectEvidence != "" {
 		isolationReason += "; " + projectEvidence
 	}
+	var socketMounts []string
+	if !request.Supervised {
+		var guarded []string
+		socketMounts, guarded, err = workerlaunch.SandboxSocketBoundary(command)
+		if err != nil {
+			return model.CommandSpec{}, err
+		}
+		command = guarded
+		if request.NetworkAllowed {
+			// Keep the unfiltered egress bridge outside the worker's proc namespace.
+			command = append([]string{"/run/marshal-nested-bwrap", "--die-with-parent", "--unshare-pid", "--bind", "/", "/", "--dev-bind", "/dev", "/dev", "--proc", "/proc", "--"}, command...)
+			socketMounts = append(socketMounts, "--ro-bind", b.binary, "/run/marshal-nested-bwrap")
+		}
+	}
 	if request.NetworkAllowed {
 		isolationReason += "; isolated network with per-run Unix egress proxy"
 		bridgeArgs, argv, err := egressEnvelope(request.EgressSocket, request.BridgeBinary, command)
@@ -184,6 +199,8 @@ func (b *Bwrap) Wrap(request model.SandboxRequest, command []string) (model.Comm
 		// Apply reserved executable/observer mounts after caller-supplied mounts.
 		args = append(args, "--ro-bind", b.binary, "/run/marshal-nested-bwrap", "--ro-bind", request.SupervisorBinary, supervisorPath, "--ro-bind", request.SupervisorSocket, "/run/marshal-observer.sock")
 	}
+
+	args = append(args, socketMounts...)
 	args = append(args, "--chdir", worktree, "--")
 	args = append(args, command...)
 	baseEnv := []string{"HOME=/home/marshal", "PATH=/usr/bin:/bin"}
@@ -337,6 +354,7 @@ func bounded(value []byte, limit int) string {
 }
 
 var forbiddenCredentialPatterns = []string{
+	".marshal-operator",
 	".ssh", ".aws", ".netrc", ".gnupg", ".kube", "id_rsa", "id_ed25519",
 	".docker/config.json", ".vault-token", ".git-credentials", "auth.json",
 	"config.toml", "config.json", "claude.md", "agents.md",

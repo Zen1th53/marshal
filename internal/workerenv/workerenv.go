@@ -53,7 +53,7 @@ var deniedPrefixes = []string{
 	// Board through the tmux socket.
 	"TMUX",
 	// Long-lived credentials that no worker needs.
-	"MARSHAL_MASTER_", "AWS_SECRET", "GITHUB_TOKEN", "SSH_PRIVATE", "DOCKER_AUTH",
+	"MARSHAL_MASTER_", "MARSHAL_OPERATOR_", "AWS_SECRET", "GITHUB_TOKEN", "SSH_PRIVATE", "DOCKER_AUTH",
 }
 
 // Safe returns the entries of inherited that a host worker may keep, in

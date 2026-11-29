@@ -153,7 +153,7 @@ esac
 	}
 
 	// 2. NewSession
-	if err := NewSession(ctx, "my-session", "/tmp", "marshal", []string{"marshal", "tui"}); err != nil {
+	if err := NewOperatorSession(ctx, "my-session", "/tmp", "marshal", []string{"marshal", "tui"}); err != nil {
 		t.Fatalf("NewSession failed: %v", err)
 	}
 
@@ -244,7 +244,8 @@ esac
 		"display-message -p #{session_name}\t#{window_name}\t#{window_id}",
 		"list-windows -t test-session -F #{window_name}",
 		"select-window -t marshal-codex-12345678",
-		"new-window -d -t test-session -n marshal-claude -c /tmp -e FOO=bar /bin/sh -c ",
+		"new-window -d -t test-session -n marshal-claude -c /tmp -e FOO=bar ",
+		"__marshal_worker_environment",
 		" /tmp /bin/sh -c claude",
 		"kill-window -t marshal-claude",
 		"display-message -p -t marshal-codex-12345678 #{pane_id}",

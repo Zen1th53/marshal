@@ -17,7 +17,10 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/google/uuid"
+
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/memory/importer"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -747,6 +750,20 @@ func (w *Workspace) applyMarshalProposal(ctx context.Context, req permission.Req
 			return w.finishProposalRefusal(ctx, automatic, runID, target, p.action, binding, req.ProposalID, err)
 		}
 		if p.action == "deliver" {
+			if w.executionClient != nil {
+				if w.executionHost != nil {
+					if err := w.executionHost.BindMarshal(runID, service); err != nil {
+						return err
+					}
+				}
+				a, ok := w.controlSource().Authority.(*runtimeControlAuthority)
+				if !ok || a == nil || a.localControl == nil {
+					return proposalAuthRefusal(errors.New("delivery approval authority is unavailable"))
+				}
+				id := uuid.NewString()
+				_, err := w.executionClient.Submit(a.localControl.Context(ctx), control.Command{RequestID: id, IdempotencyKey: id, ProjectID: w.runtime.ProjectIdentity(), SessionID: w.sessionID, TargetID: runID, ExpectedRevision: record.Revision, Operation: control.MarshalAuthorizeDelivery{Digest: req.ApprovalBinding}})
+				return w.finishProposalRefusal(ctx, automatic, runID, target, p.action, binding, req.ProposalID, err)
+			}
 			_, holderID, cancel, err := m.reserveWithHolder(ctx, marshal.OperationHolder{
 				RunID: runID,
 				Kind:  "deliver",
@@ -941,14 +958,14 @@ func (w *Workspace) recordAskAnswered(digest string) {
 	if digest == "" || w.store == nil || w.projectID == "" {
 		return
 	}
-	_ = w.store.RecordMarshalProposalMarker(context.Background(), w.projectID, markerAskAnsweredPrefix+digest, "", "answered")
+	_ = w.recordProposalCardMarker(context.Background(), markerAskAnsweredPrefix+digest, "", "answered")
 }
 
 func (w *Workspace) askAnsweredInStore(digest string) bool {
 	if digest == "" || w.store == nil || w.projectID == "" {
 		return false
 	}
-	_, ok, err := w.store.MarshalProposalMarker(context.Background(), w.projectID, markerAskAnsweredPrefix+digest)
+	_, ok, err := w.proposalCardMarker(context.Background(), markerAskAnsweredPrefix+digest)
 	return err == nil && ok
 }
 
@@ -956,14 +973,14 @@ func (w *Workspace) recordRequirementsConfirmed(texts [8]string) {
 	if w.store == nil || w.projectID == "" {
 		return
 	}
-	_ = w.store.RecordMarshalProposalMarker(context.Background(), w.projectID, markerReqConfirmedPrefix+reqTextsDigest(texts), "", "confirmed")
+	_ = w.recordProposalCardMarker(context.Background(), markerReqConfirmedPrefix+reqTextsDigest(texts), "", "confirmed")
 }
 
 func (w *Workspace) requirementsConfirmedInStore(texts [8]string) bool {
 	if w.store == nil || w.projectID == "" {
 		return false
 	}
-	_, ok, err := w.store.MarshalProposalMarker(context.Background(), w.projectID, markerReqConfirmedPrefix+reqTextsDigest(texts))
+	_, ok, err := w.proposalCardMarker(context.Background(), markerReqConfirmedPrefix+reqTextsDigest(texts))
 	return err == nil && ok
 }
 
@@ -972,7 +989,7 @@ func (w *Workspace) recordProposalCardLatest(kind string) {
 		return
 	}
 	val := fmt.Sprintf("%s\t%d", w.workspaceInstanceID(), time.Now().UnixNano())
-	_ = w.store.RecordMarshalProposalMarker(context.Background(), w.projectID, markerCardLatestPrefix+kind, val, "recorded")
+	_ = w.recordProposalCardMarker(context.Background(), markerCardLatestPrefix+kind, val, "recorded")
 }
 
 // supersededByEarlierSessionCard reports whether a card proposal file from
@@ -982,7 +999,7 @@ func (w *Workspace) supersededByEarlierSessionCard(kind string, modTime time.Tim
 	if modTime.IsZero() || w.store == nil || w.projectID == "" {
 		return false
 	}
-	raw, ok, err := w.store.MarshalProposalMarker(context.Background(), w.projectID, markerCardLatestPrefix+kind)
+	raw, ok, err := w.proposalCardMarker(context.Background(), markerCardLatestPrefix+kind)
 	if err != nil || !ok {
 		return false
 	}
@@ -1748,7 +1765,14 @@ func (w *Workspace) loadRefusalSuppressionLocked(ctx context.Context, m *marshal
 	if w.store == nil || w.projectID == "" {
 		return refusalSuppressionRecord{}, false, nil
 	}
-	raw, ok, err := w.store.MarshalProposalMarker(ctx, w.projectID, markerID)
+	var raw string
+	var ok bool
+	var err error
+	if w.executionHost != nil {
+		raw, ok, err = w.runtime.LoadProposalSuppression(ctx, markerID)
+	} else {
+		raw, ok, err = w.store.MarshalProposalMarker(ctx, w.projectID, markerID)
+	}
 	if err != nil {
 		return refusalSuppressionRecord{}, false, err
 	}
@@ -1803,6 +1827,9 @@ func (w *Workspace) saveRefusalSuppressionLocked(ctx context.Context, m *marshal
 	}
 	if rec.EscalationID != "" {
 		auditData["escalation_id"] = rec.EscalationID
+	}
+	if w.executionHost != nil {
+		return w.runtime.SaveProposalSuppression(ctx, markerID, rec.Key.RunID, rec.Key.Target, encoded, outcome, auditData)
 	}
 	indexErr := w.updateRefusalSuppressionIndexLocked(ctx, markerID, rec.Key.RunID, rec.Key.Target)
 	journalErr := w.store.RecordMarshalRefusalJournal(ctx, w.projectID, markerID, string(encoded), outcome, auditData)
@@ -1915,7 +1942,11 @@ func (w *Workspace) resetAutomaticRefusalSuppression(runID, target string) error
 
 	var resetErr error
 	if w.store != nil && w.projectID != "" {
-		resetErr = w.deleteRefusalSuppressionMarkersLocked(context.Background(), matches, deleteOrder, deleteSet)
+		if w.executionHost != nil {
+			resetErr = w.runtime.ResetProposalSuppression(context.Background(), runID, target, deleteOrder)
+		} else {
+			resetErr = w.deleteRefusalSuppressionMarkersLocked(context.Background(), matches, deleteOrder, deleteSet)
+		}
 	}
 	m.refusalMu.Unlock()
 	if resetErr != nil {
@@ -1987,6 +2018,13 @@ func (w *Workspace) saveProposalRefusalReceipt(ctx context.Context, occurrenceID
 	}
 	sanitized := receipt.Sanitized()
 	sanitized.Message = RedactContent(sanitized.Message, nil)
+	if w.executionHost != nil {
+		if saveErr := w.runtime.SaveProposalRefusalReceipt(ctx, occurrenceID, sanitized); saveErr != nil {
+			w.RecordActivity("Marshal refusal receipt persistence failed: " + saveErr.Error())
+		}
+		return
+	}
+
 	raw, encErr := json.Marshal(sanitized)
 	if encErr != nil {
 		return
@@ -2049,6 +2087,10 @@ func (w *Workspace) loadProposalRefusalReceipt(ctx context.Context, occurrenceID
 	if occurrenceID == "" || w.store == nil || w.projectID == "" {
 		return marshal.RefusalReceipt{}, false
 	}
+	if w.executionHost != nil {
+		return w.runtime.LoadProposalRefusalReceipt(ctx, occurrenceID)
+	}
+
 	raw, ok, err := w.store.MarshalProposalMarker(ctx, w.projectID, markerRefusalReceiptPrefix+occurrenceID)
 	if err != nil || !ok || raw == "" {
 		return marshal.RefusalReceipt{}, false
@@ -2133,4 +2175,18 @@ func (w *Workspace) writeMarshalInboxRefusal(subject string, err error) {
 func approvalGuaranteeText(scope, reason string, r marshal.Readiness) (string, string) {
 	return scope + " Effective guarantee (" + Edition() + "): " + r.Guarantee,
 		reason + " Confirm this guarantee or deny and fix the policy or provider first."
+}
+
+func (w *Workspace) recordProposalCardMarker(ctx context.Context, id, value, outcome string) error {
+	if w.executionHost != nil {
+		return w.runtime.RecordProposalCardMarker(ctx, id, value, outcome)
+	}
+	return w.store.RecordMarshalProposalMarker(ctx, w.projectID, id, value, outcome)
+}
+
+func (w *Workspace) proposalCardMarker(ctx context.Context, id string) (string, bool, error) {
+	if w.executionHost != nil {
+		return w.runtime.ProposalCardMarker(ctx, id)
+	}
+	return w.store.MarshalProposalMarker(ctx, w.projectID, id)
 }

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 // agy writes no quota figures locally and its CLI reports none, but it drops
@@ -47,7 +49,7 @@ var agyUsageLister = func(ctx context.Context) ([]byte, error) {
 	cmd.Env = append(os.Environ(), "NO_COLOR=1", "TERM=dumb", "CI=1")
 	// Both streams: a signed-out agy asks for authentication on either and
 	// then waits until the bound; what it printed is still returned.
-	return cmd.CombinedOutput()
+	return workerlaunch.CombinedOutput(cmd)
 }
 
 // parseAgyUsage reads agy's /usage records into windows labelled by group
@@ -90,7 +92,7 @@ var agyModelsLister = func(ctx context.Context) ([]byte, error) {
 	}
 	cmd := exec.CommandContext(ctx, path, "models")
 	cmd.Env = append(os.Environ(), "NO_COLOR=1", "TERM=dumb", "CI=1")
-	return cmd.Output()
+	return workerlaunch.Output(cmd)
 }
 
 // agyGroup names the family of a model ID.

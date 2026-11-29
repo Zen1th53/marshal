@@ -48,29 +48,49 @@ type permissionState struct {
 }
 
 func (w *Workspace) queuePermission(req permission.Request) {
+	if w.executionHost != nil {
+		if err := w.executionHost.QueuePermission(req); err != nil {
+			w.RecordActivity("Proposal admission failed: " + err.Error())
+			return
+		}
+	}
 	_ = w.queuePermissionChecked(req)
 }
 
 func (w *Workspace) queuePermissionChecked(req permission.Request) error {
-	var sourceErr error
-	req, sourceErr = w.bindProposalMCPRequest(req)
-	if sourceErr != nil {
-		w.RecordActivity("Proposal source binding failed: " + sourceErr.Error())
-		return sourceErr
-	}
-	if w.settledProposalMCP(req) {
-		// Already applied (or being applied) once: nothing left to decide.
-		return nil
-	}
-	if req.ProposalID != "" && w.store != nil {
-		data, err := json.Marshal(req)
-		if err == nil {
-			err = w.store.BindMarshalProposal(context.Background(), w.projectID, req.ProposalID, string(data), req.Key())
-		}
+	if w.executionHost != nil {
+		var settled bool
+		var err error
+		req, settled, err = w.runtime.AdmitPermissionRequest(context.Background(), req)
 		if err != nil {
 			w.RecordActivity("Proposal admission failed: " + err.Error())
 			return err
 		}
+		if settled {
+			return nil
+		}
+	} else {
+		var sourceErr error
+		req, sourceErr = w.bindProposalMCPRequest(req)
+		if sourceErr != nil {
+			w.RecordActivity("Proposal source binding failed: " + sourceErr.Error())
+			return sourceErr
+		}
+		if w.settledProposalMCP(req) {
+			// Already applied (or being applied) once: nothing left to decide.
+			return nil
+		}
+		if req.ProposalID != "" && w.store != nil {
+			data, err := json.Marshal(req)
+			if err == nil {
+				err = w.store.BindMarshalProposal(context.Background(), w.projectID, req.ProposalID, string(data), req.Key())
+			}
+			if err != nil {
+				w.RecordActivity("Proposal admission failed: " + err.Error())
+				return err
+			}
+		}
+
 	}
 
 	w.permissions.mu.Lock()
@@ -281,10 +301,34 @@ func (w *Workspace) boardVisible() bool {
 	return w.screen != nil && (w.state.Marshal != nil || w.homeBoard) && !w.boardClassic
 }
 
-func (w *Workspace) boardInbox() []boardmodel.InboxItem {
+// pendingInboxRequests includes host requests without depending on a terminal
+// permission pump. Host copies take precedence over cached client projections.
+func (w *Workspace) pendingInboxRequests() []permission.Request {
 	w.permissions.mu.Lock()
-	requests := append([]permission.Request(nil), w.permissions.inbox...)
+	local := append([]permission.Request(nil), w.permissions.inbox...)
 	w.permissions.mu.Unlock()
+	var requests []permission.Request
+	if w.executionHost != nil {
+		requests = w.executionHost.PendingPermissions()
+	}
+	seen := make(map[string]bool, len(requests)+len(local))
+	for _, req := range requests {
+		seen[req.Key()] = true
+	}
+	for _, req := range local {
+		if w.executionHost != nil && w.executionHost.ProposalDecisionDelivered(req) {
+			continue
+		}
+		if !seen[req.Key()] {
+			requests = append(requests, req)
+			seen[req.Key()] = true
+		}
+	}
+	return requests
+}
+
+func (w *Workspace) boardInbox() []boardmodel.InboxItem {
+	requests := w.pendingInboxRequests()
 	items := make([]boardmodel.InboxItem, 0, len(requests))
 	for _, req := range requests {
 		if w.approvalRequestExpiredOrSettled(context.Background(), req) {
@@ -315,16 +359,14 @@ func inboxBlastRank(scope string) int {
 }
 
 func (w *Workspace) decideInbox(ctx context.Context, d inbox.Decision) error {
-	w.permissions.mu.Lock()
 	var req permission.Request
 	found := false
-	for _, pending := range w.permissions.inbox {
+	for _, pending := range w.pendingInboxRequests() {
 		if pending.Key() == d.RequestKey {
 			req, found = pending, true
 			break
 		}
 	}
-	w.permissions.mu.Unlock()
 	if !found {
 		return fmt.Errorf("permission request is no longer pending")
 	}
@@ -373,6 +415,19 @@ func partitionPermissionBatch(batch []permission.Request) (popup, review []permi
 }
 
 func (w *Workspace) decidePermission(ctx context.Context, req permission.Request, allow bool, source string) (err error) {
+	if handled, hostErr := w.decideHostReadProposal(ctx, req, allow, source); handled {
+		if hostErr == nil || w.executionHost.ProposalDecisionDelivered(req) {
+			w.permissions.mu.Lock()
+			delete(w.permissions.outstanding, req.Key())
+			w.permissions.inbox = slices.DeleteFunc(w.permissions.inbox, func(p permission.Request) bool { return p.Key() == req.Key() })
+			w.permissions.mu.Unlock()
+			w.requestRepaint()
+		}
+		return hostErr
+	}
+	if w.executionHost != nil {
+		defer w.executionHost.ResolvePermission(req.Key())
+	}
 	finish, guardErr := w.beginProposalMCPApply(req)
 	if guardErr != nil {
 		return guardErr
@@ -461,7 +516,7 @@ func (w *Workspace) decidePermission(ctx context.Context, req permission.Request
 	if req.Kind == "marshal-command" && !allow && !editionExtreme {
 		if approvalID, ok := strings.CutPrefix(req.Object, "/marshal approve-task "); ok && approvalID != "" {
 			if record, resolveErr := a.runtime.ResolveDecision(ctx, a.sessionID, "execution:"+approvalID); resolveErr == nil && record.Pending {
-				_, _ = a.runtime.CommandDecideApproval(ctx, app.ApprovalDecision{
+				_, _ = a.submitApprovalDecision(ctx, app.ApprovalDecision{
 					Envelope: app.CommandEnvelope{
 						ProjectID:       a.runtime.ProjectIdentity(),
 						SessionID:       a.sessionID,
@@ -723,7 +778,7 @@ func (h *CommandHandler) handleMemoryReview(ctx context.Context, args []string) 
 }
 
 func memoryPermission(rec model.MemoryRecordV2) permission.Request {
-	return permission.Request{Kind: "memory", Object: rec.ID, Scope: "project memory, persistent", Who: "Local request (unverified)", Reason: fmt.Sprintf("Retain candidate from %v, session %s, date %s: %s", rec.ExtMeta["provider"], rec.SessionID, rec.ObservedAt.Format(time.RFC3339), hideMarshalProtocol(rec.Body))}
+	return app.MemoryPermissionRequest(rec)
 }
 
 func (w *Workspace) guardHistoryWatch(watch *nativeHistoryWatch, provider string) {

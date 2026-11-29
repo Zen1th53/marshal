@@ -33,13 +33,14 @@ func fullSweepTree() map[string]string {
 var sweepTree = map[string]string{
 	"telemetry": "status disable enable register",
 	"init":      "", "doctor": "", "status": "", "agent": "register", "agents": "", "tasks": "",
-	"task": "import show claim release", "run": "", "logs": "", "cancel": "", "adapter": "probe",
+	"task": "import show claim release retry", "run": "pause resume stop", "logs": "", "cancel": "", "adapter": "probe",
 	"mcp": "serve status stdio", "egm": "status install record", "events": "", "artifacts": "", "verify": "", "reconcile": "",
 	"memory": "status recall show list candidates promote tombstone audit remember write", "legal": "audit export",
 	"setup": "status", "update": "check status install apply",
 	"architecture": "serve draft feedback",
 	"help":         "", "auth": "token", "auth token": "create list revoke",
-	"state": "backup verify-backup restore", "daemon": "", "version": "", "tui": "",
+	"state": "backup verify-backup restore", "serve": "", "daemon": "", "version": "", "tui": "",
+	"board": "",
 }
 
 // Native provider commands pass --help to the provider's own CLI; the

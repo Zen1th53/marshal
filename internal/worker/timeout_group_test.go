@@ -54,11 +54,41 @@ while :; do sleep 1; done
 	// wait for the pid file rather than assuming the timeout already elapsed.
 	waitFor(t, pidFile, time.Second)
 
-	data, err := os.ReadFile(pidFile)
+	// Provider PIDs are private to its namespace. Locate its host PID using
+	// the unique executable path, then inspect the host process group.
+	entries, err := os.ReadDir("/proc")
 	if err != nil {
 		t.Fatal(err)
 	}
-	supervisor, child, pgid := parsePids(t, data)
+	child := 0
+	for _, entry := range entries {
+		pid, err := strconv.Atoi(entry.Name())
+		if err != nil {
+			continue
+		}
+		data, _ := os.ReadFile(filepath.Join("/proc", entry.Name(), "cmdline"))
+		parts := strings.Split(string(data), "\x00")
+		if len(parts) > 1 && (parts[0] == script || parts[1] == script) {
+			child = pid
+			break
+		}
+	}
+	if child == 0 {
+		t.Fatal("confined provider host PID not found")
+	}
+	stat, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(child), "stat"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields := strings.Fields(string(stat)[strings.LastIndex(string(stat), ")")+1:])
+	supervisor, err := strconv.Atoi(fields[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	pgid, err := syscall.Getpgid(child)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	select {
 	case <-done:
@@ -72,30 +102,6 @@ while :; do sleep 1; done
 	assertGone(t, "supervisor", supervisor, false)
 	assertGone(t, "child", child, false)
 	assertGone(t, "process-group", pgid, true)
-}
-
-func parsePids(t *testing.T, data []byte) (supervisor, child, pgid int) {
-	t.Helper()
-	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if !strings.HasPrefix(line, "pid=") {
-			continue
-		}
-		for _, field := range strings.Fields(line) {
-			switch {
-			case strings.HasPrefix(field, "pid="):
-				child, _ = strconv.Atoi(strings.TrimPrefix(field, "pid="))
-			case strings.HasPrefix(field, "pgid="):
-				pgid, _ = strconv.Atoi(strings.TrimPrefix(field, "pgid="))
-			case strings.HasPrefix(field, "ppid="):
-				supervisor, _ = strconv.Atoi(strings.TrimPrefix(field, "ppid="))
-			}
-		}
-	}
-	if supervisor <= 0 || child <= 0 || pgid <= 0 {
-		t.Fatalf("could not parse supervisor/child/pgid from %q", data)
-	}
-	return supervisor, child, pgid
 }
 
 func waitFor(t *testing.T, path string, timeout time.Duration) {

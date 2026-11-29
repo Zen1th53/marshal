@@ -136,6 +136,19 @@ marshal status
 
 `marshal status` and `marshal tasks` read the project directly. `marshal logs`, `marshal events`, `marshal artifacts`, `marshal agents`, `marshal run`, `marshal verify`, `marshal reconcile`, `marshal cancel` and `marshal task show|claim|release|import` work only through Marshal's background service: start it with `marshal daemon` in another terminal in the project first. If Marshal is already open for the project in another window, use that window instead.
 
+`marshal serve` owns the project lifecycle independently of a terminal.
+`marshal tui --serve-host` starts or attaches to that host; closing the TUI leaves
+it running. This mode currently provides observation only. `marshal board` link
+issuance and socket mutations remain disabled until worker socket exclusion is
+proven. The refusal includes the failing runtime socket proof. On Linux,
+`worker reached non-allowlisted socket` means an owner broker outside the masked
+tmux and operator directories is still accessible by pathname; a private network
+namespace excludes host abstract sockets but cannot exclude filesystem Unix
+sockets by itself. Do not treat successful sandbox startup or direct credential
+file exclusion as proof that detached decisions are safe. A stored run is
+displayed without being resumed automatically. Stop a
+foreground service with Ctrl-C in its terminal.
+
 `marshal run` and `marshal task claim` need a registered agent; register one with `marshal agent register --name NAME --role developer` (also through the background service).
 
 `marshal state backup --output PATH` copies the project's state database, `marshal state verify-backup PATH` checks a copy, and `marshal state restore PATH` restores one while Marshal is stopped.

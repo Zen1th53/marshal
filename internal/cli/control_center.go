@@ -108,7 +108,7 @@ func (c *command) controlCenter(ctx context.Context, args []string) error {
 		return c.launchOrAttachTmux(ctx, canonicalRoot, args)
 	}
 
-	runtime, err := app.OpenWithOptions(ctx, canonicalRoot, app.Options{DeferKnowledgeIndex: true})
+	runtime, err := openWorkspaceRuntime(ctx, canonicalRoot, args)
 	if err != nil {
 		return fmt.Errorf("open MARSHAL project %q: %w; run `marshal doctor` for details", canonicalRoot, err)
 	}
@@ -117,6 +117,21 @@ func (c *command) controlCenter(ctx context.Context, args []string) error {
 	// Close before a session relaunch execs over this process.
 	runtime.Close()
 	return werr
+}
+
+// openWorkspaceRuntime keeps detached clients from acquiring lifecycle ownership
+// even if the host exits between its readiness probe and opening the runtime.
+func openWorkspaceRuntime(ctx context.Context, root string, args []string) (*app.Runtime, error) {
+	options := parseWorkspaceArgs(args)
+	if options.serveHost {
+		if err := ensureServe(ctx, root); err != nil {
+			return nil, err
+		}
+	}
+	return app.OpenWithOptions(ctx, root, app.Options{
+		DeferKnowledgeIndex: true,
+		ClientOnly:          options.serveHost || app.ProjectHeldElsewhere(root),
+	})
 }
 
 // tuiChildArgv is the in-tmux control centre's command line. A repository
@@ -154,7 +169,7 @@ func (c *command) launchOrAttachTmux(ctx context.Context, root string, args []st
 		if err != nil {
 			return err
 		}
-		if err := tmux.NewSession(ctx, sessionName, root, statepath.Name, cmd); err != nil {
+		if err := tmux.NewOperatorSession(ctx, sessionName, root, statepath.Name, cmd); err != nil {
 			return tuiChildResult(root, fmt.Errorf("start tmux session: %w", err))
 		}
 		recordControlCentreBinary(root, exe)
@@ -167,7 +182,7 @@ func (c *command) launchOrAttachTmux(ctx context.Context, root string, args []st
 		if exists, _ := tmux.WindowExists(ctx, sessionName, statepath.Name); !exists {
 			cmd, err = prepareTUIChild(root, cmd)
 			if err == nil {
-				err = tmux.NewWindow(ctx, sessionName, statepath.Name, root, nil, cmd)
+				err = tmux.NewOperatorWindow(ctx, sessionName, statepath.Name, root, cmd)
 			}
 			if err != nil {
 				return tuiChildResult(root, err)
@@ -176,7 +191,7 @@ func (c *command) launchOrAttachTmux(ctx context.Context, root string, args []st
 		} else if dead, _ := tmux.IsPaneDead(ctx, controlCentreTarget(sessionName)); dead {
 			cmd, err = prepareTUIChild(root, cmd)
 			if err == nil {
-				err = tmux.RespawnWindowIn(ctx, controlCentreTarget(sessionName), root, cmd)
+				err = tmux.RespawnOperatorWindowIn(ctx, controlCentreTarget(sessionName), root, cmd)
 			}
 			if err != nil {
 				return tuiChildResult(root, err)
@@ -188,7 +203,7 @@ func (c *command) launchOrAttachTmux(ctx context.Context, root string, args []st
 			// to the old one.
 			if c.isInteractiveTerminal() && c.confirmRestartUpdated() {
 				if cmd, err = prepareTUIChild(root, cmd); err == nil {
-					err = tmux.RespawnWindowIn(ctx, controlCentreTarget(sessionName), root, cmd)
+					err = tmux.RespawnOperatorWindowIn(ctx, controlCentreTarget(sessionName), root, cmd)
 				}
 				if err != nil {
 					return tuiChildResult(root, err)

@@ -8,11 +8,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/netpolicy"
-	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/inbox"
+	"github.com/Zen1th53/marshal/internal/viewdata"
 )
 
 // securityRefreshEvery is how often the open Security view reads the
@@ -23,7 +24,7 @@ var securityRefreshEvery = 10 * time.Second
 // through.
 type securityViewSource interface {
 	// SecurityOverview reads one run's egress, leases and audit records.
-	SecurityOverview(ctx context.Context, projectID, runID string) (store.SecurityOverview, error)
+	SecurityOverview(ctx context.Context, projectID, runID string) (viewdata.SecurityOverview, error)
 	// Decide applies the owner's decision on a pending inbox request
 	// through the Board inbox's decision path.
 	Decide(ctx context.Context, d inbox.Decision) error
@@ -33,8 +34,8 @@ type securityViewSource interface {
 // decideInbox, the path the Board's inbox keys take.
 type workspaceSecurity struct{ w *Workspace }
 
-func (s workspaceSecurity) SecurityOverview(ctx context.Context, projectID, runID string) (store.SecurityOverview, error) {
-	return s.w.store.SecurityOverview(ctx, projectID, runID)
+func (s workspaceSecurity) SecurityOverview(ctx context.Context, projectID, runID string) (viewdata.SecurityOverview, error) {
+	return s.w.queryReads().SecurityOverview(ctx, control.SecurityOverview{ProjectID: projectID, RunID: runID})
 }
 
 func (s workspaceSecurity) Decide(ctx context.Context, d inbox.Decision) error {
@@ -56,7 +57,7 @@ type securityViewState struct {
 // clampLocked keeps the selection on a row the overview still has.
 func (s *securityViewState) clampLocked() {
 	es := s.snap.Overview.Egress
-	if slices.ContainsFunc(es, func(e store.SecurityEgress) bool { return securityRowID(e) == s.selected }) {
+	if slices.ContainsFunc(es, func(e viewdata.SecurityEgress) bool { return securityRowID(e) == s.selected }) {
 		return
 	}
 	s.selected = ""
@@ -66,13 +67,13 @@ func (s *securityViewState) clampLocked() {
 }
 
 // selectedLocked is the selected egress row.
-func (s *securityViewState) selectedLocked() (store.SecurityEgress, bool) {
+func (s *securityViewState) selectedLocked() (viewdata.SecurityEgress, bool) {
 	for _, e := range s.snap.Overview.Egress {
 		if securityRowID(e) == s.selected {
 			return e, true
 		}
 	}
-	return store.SecurityEgress{}, false
+	return viewdata.SecurityEgress{}, false
 }
 
 // securitySrc is the view's source: a test's fake, else the workspace
@@ -89,7 +90,7 @@ func (w *Workspace) securitySrc() securityViewSource {
 
 // securityInboxItem is the pending inbox request for a waiting egress row:
 // the network request for the same worker run and endpoint.
-func (w *Workspace) securityInboxItem(e store.SecurityEgress) (boardmodel.InboxItem, bool) {
+func (w *Workspace) securityInboxItem(e viewdata.SecurityEgress) (boardmodel.InboxItem, bool) {
 	want, err := netpolicy.Endpoint(e.Endpoint)
 	if err != nil {
 		want = e.Endpoint
@@ -117,7 +118,7 @@ func (w *Workspace) paintSecurityState() securityPaint {
 	m := securityPaint{Snap: s.snap, Selected: s.selected, Busy: s.busy, Armed: s.armed, Edition: securityEditionInfo()}
 	sel, ok := s.selectedLocked()
 	s.mu.Unlock()
-	if ok && sel.Decision == store.EgressWaiting {
+	if ok && sel.Decision == viewdata.EgressWaiting {
 		_, m.InInbox = w.securityInboxItem(sel)
 	}
 	return m
@@ -314,7 +315,7 @@ func (w *Workspace) handleSecurityKey(event KeyEvent) bool {
 		s.mu.Lock()
 		sel, ok := s.selectedLocked()
 		s.mu.Unlock()
-		if ok && sel.Decision != store.EgressWaiting {
+		if ok && sel.Decision != viewdata.EgressWaiting {
 			arm(0)
 			w.memoryAnswer(cleanBoard(sel.Endpoint)+" is "+sel.Decision+"; only a waiting call is decided here", false)
 			break
@@ -361,7 +362,7 @@ func (w *Workspace) decideEgress(action rune) {
 	case busy != "":
 		w.memoryAnswer("A decision is in progress.", false)
 		return
-	case sel.Decision != store.EgressWaiting:
+	case sel.Decision != viewdata.EgressWaiting:
 		w.memoryAnswer(cleanBoard(sel.Endpoint)+" is "+sel.Decision+"; only a waiting call is decided here", false)
 		return
 	}

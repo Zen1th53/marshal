@@ -182,7 +182,7 @@ func (w *Workspace) sayAs(ctx context.Context, text string, runtime bool) int {
 	// being sent.
 	bg := w.workers.context()
 	if tr != nil {
-		if durable, ok := tr.(*chattransport.Durable); ok {
+		if durable, ok := tr.(*chattransport.Durable); ok && w.executionHost == nil {
 			if err := durable.Prepare(turn); err != nil {
 				echo.State, echo.Why = sayFailed, err.Error()
 				w.sayNote(echo)
@@ -197,7 +197,7 @@ func (w *Workspace) sayAs(ctx context.Context, text string, runtime bool) int {
 		echo.State = saySent
 		w.sayNote(echo)
 		w.startBackground(bg, func(ctx context.Context) {
-			if err := tr.Send(ctx, turn); err != nil {
+			if err := w.sendNativeTurn(ctx, tr, turn); err != nil {
 				w.sayNote(sayEcho{id: id, At: now, Text: text, State: sayFailed, Why: err.Error(), Runtime: runtime})
 				w.memoryAnswer(sayWhose(runtime, "The Marshal chat did not take your message: ", "The Marshal chat did not take Marshal's notice: ")+err.Error(), true)
 			}

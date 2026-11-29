@@ -4,14 +4,12 @@ package tui
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"path/filepath"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/proposalmcp"
 	"github.com/Zen1th53/marshal/internal/statepath"
 )
@@ -52,33 +50,16 @@ func (w *Workspace) startChatPermissionBroker(root string) (string, func(), erro
 // answerChatPermission turns one permission tool call into an ask on the
 // live transport and waits, at most one poll, for its decision.
 func (w *Workspace) answerChatPermission(ctx context.Context, raw json.RawMessage) (json.RawMessage, error) {
-	var args struct {
-		ToolName  string          `json:"tool_name"`
-		Input     json.RawMessage `json:"input"`
-		ToolUseID string          `json:"tool_use_id"`
-	}
-	// Lenient on unknown fields: the CLI may add some between versions;
-	// only the three read here decide anything.
-	if err := json.Unmarshal(raw, &args); err != nil || args.ToolName == "" {
-		return nil, errors.New("invalid permission prompt arguments")
-	}
-	id := args.ToolUseID
-	if id == "" {
-		sum := sha256.Sum256(append([]byte(args.ToolName+"\x00"), args.Input...))
-		id = "input:" + hex.EncodeToString(sum[:8])
-	}
-	asker := w.nativeChatAsker()
-	if asker == nil {
-		return chattransport.ClaudePermissionResult(nil, chattransport.Decision{Message: "The Board's native Marshal chat is not running."}), nil
-	}
-	poll, cancel := context.WithTimeout(ctx, chatPermissionPoll)
-	defer cancel()
-	d, err := asker.Ask(poll, chattransport.PermissionAsk{ID: id, ToolName: args.ToolName, Input: args.Input})
-	if err != nil {
-		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
-			return json.RawMessage(`{"pending":true}`), nil
+	if w.executionHost != nil {
+		w.proposalMCP.mu.Lock()
+		lease := w.proposalMCP.active
+		if lease == nil || !lease.native || w.validateProposalLease(lease) != nil {
+			w.proposalMCP.mu.Unlock()
+			return nil, errors.New("permission prompt has no active native launch")
 		}
-		return nil, err
+		launch := brokerLaunch(lease)
+		w.proposalMCP.mu.Unlock()
+		return w.executionHost.Brokers().AnswerBrokerPermission(ctx, launch, raw, chatPermissionPoll)
 	}
-	return chattransport.ClaudePermissionResult(args.Input, d), nil
+	return app.AnswerChatPermission(ctx, w.nativeChatAsker(), raw, chatPermissionPoll)
 }

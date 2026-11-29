@@ -19,6 +19,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/Zen1th53/marshal/internal/workerenv"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 // StartWithNativeCodex opens the native session after terminal ownership has
@@ -92,6 +93,9 @@ func (w *Workspace) runOneShotHelp(ctx context.Context, provider, binary string,
 			cmd.Env = append(cmd.Env, "CLAUDE_CONFIG_DIR="+home)
 		}
 	}
+	if err := workerlaunch.Prepare(cmd); err != nil {
+		return "", err
+	}
 	out, err := cmd.CombinedOutput()
 	outStr := strings.TrimSpace(string(out))
 	if outStr == "" && err != nil {
@@ -128,6 +132,14 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 		// One Marshal: the native chat already holds the conversation.
 		return "Marshal chat is open in the Board (native). m talks to it.", nil
 	}
+	if len(marshalBrief) > 0 && w.executionHost != nil {
+		if _, err := w.executionHost.NativeTransport().NativeChat(provider); err == nil {
+			return w.launchNativeChat(ctx, provider, w.providerRoot(), "", nil, nil, nil, nil)
+		} else if !errors.Is(err, model.ErrNotFound) {
+			return "", err
+		}
+	}
+
 	binaryName := provider
 	if provider == "antigravity" {
 		binaryName = antigravityBinary
@@ -622,6 +634,9 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 	cmd.Dir = root
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	cmd.Env = append(workerenv.Host(os.Environ()), briefingEnv...)
+	if err := workerlaunch.Prepare(cmd); err != nil {
+		return "", err
+	}
 	if err := cmd.Start(); err != nil {
 		return "", fmt.Errorf("start native %s: %w", label, err)
 	}

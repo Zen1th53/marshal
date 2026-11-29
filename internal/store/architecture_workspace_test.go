@@ -28,7 +28,7 @@ func TestWorkspaceUpgradeReopenAndAliases(t *testing.T) {
 	if _, err = st.db.Exec("DROP TABLE architecture_workspace_records"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = st.db.Exec("DELETE FROM schema_migrations WHERE version=115"); err != nil {
+	if _, err = st.db.Exec("DELETE FROM schema_migrations WHERE version=117"); err != nil {
 		t.Fatal(err)
 	}
 	if err = st.Migrate(ctx); err != nil {

@@ -49,6 +49,8 @@ type nativeChatState struct {
 	mu               sync.Mutex
 	view             chat.View
 	tr               chattransport.Transport
+	hostSend         func(context.Context, chattransport.Turn) error
+	hostDecide       func(context.Context, chattransport.PermissionAsk, chattransport.Decision) error
 	provider         string
 	root             string
 	model            string
@@ -72,12 +74,8 @@ type nativeChatState struct {
 // Seams: tests replace the probe and the transport with fakes so no real
 // provider session ever starts.
 var (
-	nativeChatProbe = func(ctx context.Context, provider, binary string) error {
-		return chattransport.Probe(ctx, provider, binary, nil)
-	}
-	nativeChatTransport = func(provider string) (chattransport.Transport, error) {
-		return chattransport.New(provider, nil)
-	}
+	nativeChatProbe      = app.ProbeNativeChat
+	nativeChatTransport  = app.NewNativeChatTransport
 	nativeChatHistoryDir = func(root string) (string, error) {
 		return nativehistory.HistoryDir(nativehistory.Claude, root)
 	}
@@ -208,22 +206,25 @@ func setClaudeMCPServerEnv(dir *briefingDir, key, value string) error {
 // chatProcessEnv is the provider's environment: the TUI's own without the
 // tmux client variables (the Marshal must never reach MARSHAL's tmux), plus
 // the launch's briefing variables.
-func chatProcessEnv(extra []string) []string {
-	var env []string
-	for _, e := range os.Environ() {
-		if strings.HasPrefix(e, "TMUX=") || strings.HasPrefix(e, "TMUX_PANE=") {
-			continue
-		}
-		env = append(env, e)
-	}
-	return append(env, extra...)
-}
+func chatProcessEnv(extra []string) []string { return app.NativeChatProcessEnv(extra) }
 
 // launchNativeChat starts the native chat with the launch runNativeAgent
 // prepared. An ErrUnqualified error means nothing was changed and the
 // caller keeps the tmux chat.
 func (w *Workspace) launchNativeChat(ctx context.Context, provider, root, binary string, args, env []string, dir *briefingDir, watch *nativeHistoryWatch) (string, error) {
 	provider = canonicalNeutralProvider(provider)
+	if w.executionHost != nil {
+		if existing, err := w.executionHost.NativeTransport().NativeChat(provider); err == nil {
+			sessionID := existing.SessionID()
+			w.attachNativeChat(existing, root, dir, watch, nil, loadNativeChatHistory(root, sessionID, 200), "Session "+shortID(sessionID)+" resumed.", false, provider)
+			w.notePendingNativeChat(existing)
+			w.kickDock()
+			w.requestRepaint()
+			return "Marshal chat: native, docked on the left of the Board. m talks to it; Esc returns to the Board.", nil
+		} else if !errors.Is(err, model.ErrNotFound) {
+			return "", err
+		}
+	}
 	if err := nativeChatProbe(ctx, provider, binary); err != nil {
 		return "", err
 	}
@@ -262,23 +263,36 @@ func (w *Workspace) launchNativeChat(ctx context.Context, provider, root, binary
 			w.RecordActivity("Marshal chat history: " + err.Error())
 		}
 	}
-	if err := tr.Start(ctx, chattransport.Session{Binary: binary, Dir: root, Args: args, Env: chatProcessEnv(env), SessionID: resume}); err != nil {
-		_ = setClaudeMCPServerEnv(dir, key, "")
-		closeBroker()
-		if errors.Is(err, chattransport.ErrUnqualified) {
+	var durable *chattransport.Durable
+	fresh := true
+	if w.executionHost != nil {
+		cleanup := func() { closeBroker(); dir.remove() }
+		durable, fresh, err = w.executionHost.NativeTransport().LaunchNativeChat(ctx, provider, tr, chattransport.Session{Binary: binary, Dir: root, Args: args, Env: chatProcessEnv(env), SessionID: resume}, cleanup)
+	} else {
+		if err := tr.Start(ctx, chattransport.Session{Binary: binary, Dir: root, Args: args, Env: chatProcessEnv(env), SessionID: resume}); err != nil {
+			_ = setClaudeMCPServerEnv(dir, key, "")
+			closeBroker()
+			if errors.Is(err, chattransport.ErrUnqualified) {
+				return "", err
+			}
+			return "", marshalNotStarted(provider, fmt.Errorf("%w", err))
+		}
+		outboxPath := statepath.Path(root, "chat-outbox.json")
+		if err := statepath.CheckPath(root, outboxPath); err != nil {
+			_ = tr.Close()
+			closeBroker()
 			return "", err
 		}
-		return "", marshalNotStarted(provider, fmt.Errorf("%w", err))
+		durable, err = chattransport.Persisted(tr, outboxPath)
+		if err != nil {
+			_ = tr.Close()
+			closeBroker()
+			return "", err
+		}
+
 	}
-	outboxPath := statepath.Path(root, "chat-outbox.json")
-	if err := statepath.CheckPath(root, outboxPath); err != nil {
-		_ = tr.Close()
-		closeBroker()
-		return "", err
-	}
-	durable, err := chattransport.Persisted(tr, outboxPath)
 	if err != nil {
-		_ = tr.Close()
+		_ = setClaudeMCPServerEnv(dir, key, "")
 		closeBroker()
 		return "", err
 	}
@@ -293,10 +307,8 @@ func (w *Workspace) launchNativeChat(ctx context.Context, provider, root, binary
 		note = "Session opened."
 	}
 	w.attachNativeChat(tr, root, dir, watch, closeBroker, history, note, resume == "" && opening != "", provider)
-	if pending := durable.Pending(); pending != nil {
-		w.chatNote(chat.Error, "Saved pending message "+pending.ID+": "+pending.Text+". Check provider history; /view chat resolve "+pending.ID+" acknowledges it without resending.")
-	}
-	if resume == "" && opening != "" && durable.Pending() == nil {
+	w.notePendingNativeChat(durable)
+	if fresh && resume == "" && opening != "" && durable.Pending() == nil {
 		if err := tr.Send(ctx, chattransport.NewTurn(opening)); err != nil {
 			w.chatNote(chat.Error, err.Error())
 		}
@@ -320,6 +332,12 @@ func (w *Workspace) launchNativeChat(ctx context.Context, provider, root, binary
 	return "Marshal chat: native, docked on the left of the Board. m talks to it; Esc returns to the Board.", nil
 }
 
+func (w *Workspace) notePendingNativeChat(durable *chattransport.Durable) {
+	if pending := durable.Pending(); pending != nil {
+		w.chatNote(chat.Error, "Saved pending message "+pending.ID+": "+pending.Text+". Check provider history; /view chat resolve "+pending.ID+" acknowledges it without resending.")
+	}
+}
+
 // attachNativeChat makes tr the docked chat and starts its pumps.
 func (w *Workspace) attachNativeChat(tr chattransport.Transport, root string, dir *briefingDir, watch *nativeHistoryWatch, cleanup func(), history []chat.Entry, note string, thinking bool, providers ...string) {
 	provider := "claude"
@@ -332,6 +350,8 @@ func (w *Workspace) attachNativeChat(tr chattransport.Transport, root string, di
 	w.chat.launchGeneration++
 	w.chat.launch = fmt.Sprintf("%s:%d", instance, w.chat.launchGeneration)
 	w.chat.tr, w.chat.provider, w.chat.root, w.chat.dir = tr, provider, root, dir
+	w.chat.hostSend = nil
+	w.chat.hostDecide = nil
 	w.chat.cleanup, w.chat.cancel, w.chat.watch = cleanup, cancel, watch
 	w.chat.asks = map[string]chattransport.PermissionAsk{}
 	w.chat.model, w.chat.status = "", "starting"
@@ -583,7 +603,7 @@ func (w *Workspace) deliverNativeChatTurn(ctx context.Context, text string) erro
 		return errors.New("the native Marshal chat is not running")
 	}
 	w.requestRepaint()
-	return tr.Send(ctx, chattransport.NewTurn(text))
+	return w.sendNativeTurn(ctx, tr, chattransport.NewTurn(text))
 }
 
 func runGrantKey(runID, tool string) string { return runID + "\x00" + tool }
@@ -670,11 +690,13 @@ func (w *Workspace) answerNativeChatAsk(ctx context.Context, req permission.Requ
 			msg += " Reason: " + chattransport.OneLine(source[i+len("; reason="):], 300)
 		}
 	}
-	return tr.Decide(ctx, ask, chattransport.Decision{Allow: allow, Message: msg})
+	return w.sendNativeDecision(ctx, tr, ask, chattransport.Decision{Allow: allow, Message: msg})
 }
 
 // stopNativeChat ends the native chat and withdraws its open inbox asks.
-func (w *Workspace) stopNativeChat() {
+func (w *Workspace) stopNativeChat() { w.closeNativeChat(false) }
+
+func (w *Workspace) closeNativeChat(detach bool) {
 	w.chat.mu.Lock()
 	tr, cancel, cleanup, dir, watch := w.chat.tr, w.chat.cancel, w.chat.cleanup, w.chat.dir, w.chat.watch
 	keys := make(map[string]bool, len(w.chat.asks))
@@ -682,20 +704,38 @@ func (w *Workspace) stopNativeChat() {
 		keys[k] = true
 	}
 	w.chat.tr, w.chat.cancel, w.chat.cleanup, w.chat.dir, w.chat.watch, w.chat.asks = nil, nil, nil, nil, nil, nil
+	if detach && w.executionHost != nil {
+		// Keep the non-owning receiver projection for Board answers. The host
+		// retains transport ownership; only this terminal's observers stop.
+		w.chat.tr, w.chat.dir = tr, dir
+	} else {
+		w.chat.hostSend = nil
+		w.chat.hostDecide = nil
+	}
 	w.chat.view.SetFocused(false)
 	w.chat.mu.Unlock()
 	if tr == nil {
+		if w.executionHost != nil && !detach {
+			_ = w.executionHost.NativeTransport().StopNativeChat()
+		}
 		return
 	}
 	if cancel != nil {
 		cancel()
 	}
-	_ = tr.Close()
-	if cleanup != nil {
-		cleanup()
+	if w.executionHost != nil {
+		if !detach {
+			_ = w.executionHost.NativeTransport().StopNativeChat()
+			w.revokeNativeProposalMCP(dir)
+		}
+	} else {
+		_ = tr.Close()
+		if cleanup != nil {
+			cleanup()
+		}
+		w.revokeNativeProposalMCP(dir)
+		dir.remove()
 	}
-	w.revokeNativeProposalMCP(dir)
-	dir.remove()
 	w.permissions.mu.Lock()
 	w.permissions.inbox = slices.DeleteFunc(w.permissions.inbox, func(r permission.Request) bool { return keys[r.Key()] })
 	for k := range keys {
@@ -1036,7 +1076,7 @@ func (w *Workspace) handleNativeChatKey(ctx context.Context, event KeyEvent) boo
 	w.chat.mu.Unlock()
 	if send != "" && tr != nil {
 		w.startBackground(ctx, func(ctx context.Context) {
-			if err := tr.Send(ctx, chattransport.Turn{Text: send}); err != nil {
+			if err := w.sendNativeTurn(ctx, tr, chattransport.NewTurn(send)); err != nil {
 				w.chatNote(chat.Error, err.Error())
 			}
 		})
@@ -1076,37 +1116,8 @@ const chatTransportQualifiedEvent = "CHAT_TRANSPORT_QUALIFIED"
 // recordChatTransportQualification appends the native chat transport
 // contract for a verified provider and returns a one-line summary.
 func (w *Workspace) recordChatTransportQualification(ctx context.Context, provider, version, evidence string) (string, error) {
-	provider = canonicalNeutralProvider(provider)
-	data := map[string]any{"provider": provider, "installed_version": version, "probe_evidence_id": evidence, "source": "harness verify"}
-	var line string
-	if provider == "claude" {
-		r := chattransport.ClaudeRange
-		data["transport"] = "claude -p stream-json in/out, --include-partial-messages, --permission-prompt-tool " + chattransport.ClaudePermissionTool
-		data["range_min"], data["range_below"] = r.Min, r.Below
-		if err := r.Qualify(version); err != nil {
-			data["result"], data["reason"] = "refused", err.Error()
-			line = fmt.Sprintf("Chat: %s %s is older than %s, so its chat stays in its own pane.", provider, version, r.Min)
-		} else {
-			data["result"] = "qualified"
-			line = fmt.Sprintf("Chat: %s %s can also chat inside the Board.", provider, version)
-		}
-	} else if provider == "codex" {
-		data["result"] = "capability-check-required"
-		data["transport"] = "exec JSON events v1; exec and resume help checked at launch"
-		line = "Chat: codex uses structured chat when the installed CLI advertises exec and resume JSON support."
-	} else {
-		data["result"], data["reason"] = "unsupported", "no structured chat transport is qualified for this provider"
-		line = "Chat: " + provider + " chats in its own pane beside the Board."
+	if w.runtime == nil {
+		return "", errNoRuntime
 	}
-	if w.store == nil {
-		return line, errors.New("store unavailable: native chat transport contract not recorded")
-	}
-	id, err := model.NewID("EVENT-CHAT-TRANSPORT-")
-	if err != nil {
-		return line, err
-	}
-	if err := w.store.AppendEvent(ctx, nil, model.Event{ID: id, Type: chatTransportQualifiedEvent, ProjectID: w.projectID, Timestamp: time.Now().UTC(), Data: data}); err != nil {
-		return line, err
-	}
-	return line, nil
+	return w.runtime.RecordChatTransportQualification(ctx, provider, version, evidence)
 }

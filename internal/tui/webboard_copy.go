@@ -22,11 +22,7 @@ import (
 var webLinkCopy func(w *Workspace, text string) (sure bool, err error)
 
 func (w *Workspace) marshalWebCopy() (string, error) {
-	srv, err := w.webBoardServer()
-	if err != nil {
-		return "", err
-	}
-	url, err := srv.Link()
+	url, err := w.webBoardLink()
 	if err != nil {
 		return "", err
 	}

@@ -23,3 +23,7 @@ const nativeMarshalAuthority = false
 func (w *Workspace) recordProjectContractInstruction(context.Context, string, string, string, time.Time) (app.OperatorInstructionBinding, bool, error) {
 	return app.OperatorInstructionBinding{}, false, model.ErrPolicyDenied
 }
+
+func configureHostedWorkerDriver(d driver.Driver, _ string, _ func() app.NativeAgentRecord) driver.Driver {
+	return d
+}

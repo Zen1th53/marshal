@@ -17,6 +17,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/tmux"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 const (
@@ -281,7 +282,7 @@ func defaultAuthPreflight(ctx context.Context, provider, binary string, env []st
 	cmd.WaitDelay = 50 * time.Millisecond
 	cmd.Env = mergeAuthProbeEnv(os.Environ(), env)
 
-	out, err := cmd.CombinedOutput()
+	out, err := workerlaunch.CombinedOutput(cmd)
 	if err == nil {
 		RecordAuthPreflightObservation(AuthObservation{
 			Provider:   "codex",

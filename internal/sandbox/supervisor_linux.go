@@ -1,4 +1,4 @@
-//go:build linux && amd64
+//go:build linux && (amd64 || arm64)
 
 package sandbox
 
@@ -12,9 +12,11 @@ import (
 	"os/exec"
 	"runtime"
 	"strconv"
+	"syscall"
 	"time"
 	"unsafe"
 
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 	"golang.org/x/sys/unix"
 )
 
@@ -43,6 +45,16 @@ func init() {
 	}
 }
 
+func nativeAuditArch() uint32 {
+	switch runtime.GOARCH {
+	case "amd64":
+		return unix.AUDIT_ARCH_X86_64
+	case "arm64":
+		return unix.AUDIT_ARCH_AARCH64
+	}
+	return 0
+}
+
 func socketFilter() []unix.SockFilter {
 	var f []unix.SockFilter
 	stmt := func(code uint16, k uint32) { f = append(f, unix.SockFilter{Code: code, K: k}) }
@@ -50,9 +62,11 @@ func socketFilter() []unix.SockFilter {
 		f = append(f, unix.SockFilter{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, K: k, Jt: yes, Jf: no})
 	}
 	stmt(unix.BPF_LD|unix.BPF_W|unix.BPF_ABS, 4)
-	jump(unix.AUDIT_ARCH_X86_64, 1, 0)
+	jump(nativeAuditArch(), 1, 0)
 	stmt(unix.BPF_RET|unix.BPF_K, unix.SECCOMP_RET_USER_NOTIF)
 	stmt(unix.BPF_LD|unix.BPF_W|unix.BPF_ABS, 0)
+	// The amd64 x32 ABI sets 0x40000000 in the syscall number. No native
+	// syscall uses that bit on any supported arch, so it is trapped everywhere.
 	f = append(f, unix.SockFilter{Code: unix.BPF_JMP | unix.BPF_JSET | unix.BPF_K, K: 0x40000000, Jf: 1})
 	stmt(unix.BPF_RET|unix.BPF_K, unix.SECCOMP_RET_USER_NOTIF)
 	jump(unix.SYS_SOCKET, 0, 7)
@@ -106,6 +120,9 @@ func enterSupervisor(socketPath string, argv []string) error {
 	}
 	unix.Close(int(fd))
 	unix.Close(3)
+	if err := workerlaunch.RestrictSocketDestinations(); err != nil {
+		return err
+	}
 	// No inherited supervisor descriptor or authority reaches worker code.
 	return unix.Exec(argv[0], argv, os.Environ())
 }
@@ -149,16 +166,23 @@ func AttachSupervisor(ctx context.Context, cmd *exec.Cmd, socketPath string, obs
 	if observe == nil {
 		return nil, errors.New("socket refusal observer required")
 	}
+	connector, err := workerlaunch.NewSocketConnector()
+	if err != nil {
+		return nil, err
+	}
 	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: socketPath, Net: "unix"})
 	if err != nil {
+		connector.Close()
 		return nil, err
 	}
 	if err := os.Chmod(socketPath, 0600); err != nil {
 		listener.Close()
+		connector.Close()
 		return nil, err
 	}
 	return func() error {
 		defer listener.Close()
+		defer connector.Close()
 		var conn *net.UnixConn
 		for {
 			if ctx.Err() != nil {
@@ -211,7 +235,7 @@ func AttachSupervisor(ctx context.Context, cmd *exec.Cmd, socketPath string, obs
 			}
 			refusal := Refusal{Host: "socket-operation", Operation: strconv.Itoa(int(req.Nr))}
 			allow := connectedSend(req)
-			if req.Arch == unix.AUDIT_ARCH_X86_64 && req.Nr == unix.SYS_CONNECT {
+			if req.Arch == nativeAuditArch() && req.Nr == unix.SYS_CONNECT {
 				var addr [128]byte
 				size := req.Args[2]
 				if size > uint64(len(addr)) {
@@ -229,9 +253,25 @@ func AttachSupervisor(ctx context.Context, cmd *exec.Cmd, socketPath string, obs
 				// it reach its own loopback (a dev server the task started) and
 				// local Unix sockets. Community refuses them.
 				if !allow && readErr == nil {
-					allow = buildSupervisorAllowsConnect(addr[:n])
+					allow = buildSupervisorAllowsConnect(addr[:n]) || connector.AllowsUnix(addr[:n])
 				}
-			} else if req.Arch == unix.AUDIT_ARCH_X86_64 && req.Nr == unix.SYS_SENDTO && !allow && req.Args[4] != 0 {
+				if allow && readErr == nil && n == int(req.Args[2]) {
+					connectErr := connector.Connect(int(req.PID), int(req.Args[0]), addr[:n], func() error { return ioctl(fd, unix.SECCOMP_IOCTL_NOTIF_ID_VALID, unsafe.Pointer(&req.ID)) })
+					resp := response{ID: req.ID}
+					if connectErr != nil {
+						errno, ok := connectErr.(syscall.Errno)
+						if !ok {
+							errno = unix.EACCES
+						}
+						resp.Error = -int32(errno)
+					}
+					if err := ioctl(fd, unix.SECCOMP_IOCTL_NOTIF_SEND, unsafe.Pointer(&resp)); err != nil && err != unix.ENOENT {
+						return err
+					}
+					continue
+				}
+				allow = false
+			} else if req.Arch == nativeAuditArch() && req.Nr == unix.SYS_SENDTO && !allow && req.Args[4] != 0 {
 				// A datagram (or Fast Open) send names its destination.
 				var addr [128]byte
 				size := req.Args[5]
@@ -243,7 +283,7 @@ func AttachSupervisor(ctx context.Context, cmd *exec.Cmd, socketPath string, obs
 				if n, readErr := unix.ProcessVMReadv(int(req.PID), local, remote, 0); readErr == nil {
 					allow = buildSupervisorAllowsConnect(addr[:n])
 				}
-			} else if req.Arch == unix.AUDIT_ARCH_X86_64 && req.Nr == unix.SYS_SENDMSG && buildSupervisorAllowsMsgSend() {
+			} else if req.Arch == nativeAuditArch() && req.Nr == unix.SYS_SENDMSG && buildSupervisorAllowsMsgSend() {
 				// Extreme only: Community never reads worker memory to allow a
 				// sendmsg. The msghdr and the name it points to are read the
 				// same way as a connect or sendto destination.
@@ -257,7 +297,7 @@ func AttachSupervisor(ctx context.Context, cmd *exec.Cmd, socketPath string, obs
 						return addr
 					})
 				}
-			} else if req.Arch == unix.AUDIT_ARCH_X86_64 && req.Nr == unix.SYS_SOCKET {
+			} else if req.Arch == nativeAuditArch() && req.Nr == unix.SYS_SOCKET {
 				refusal.Host = fmt.Sprintf("socket-family-%d-type-%d", req.Args[0], req.Args[1]&15)
 				refusal.LocalKernelDiscovery = deniedNetlinkDiscovery(req)
 				allow = buildSupervisorAllowsSocket(req.Args[0])
@@ -283,7 +323,7 @@ func AttachSupervisor(ctx context.Context, cmd *exec.Cmd, socketPath string, obs
 // denied local query from an actionable network egress attempt.
 func deniedNetlinkDiscovery(req notification) bool {
 	const permittedFlags = uint64(unix.SOCK_CLOEXEC | unix.SOCK_NONBLOCK)
-	return req.Arch == unix.AUDIT_ARCH_X86_64 && req.Nr == unix.SYS_SOCKET &&
+	return req.Arch == nativeAuditArch() && req.Nr == unix.SYS_SOCKET &&
 		req.Args[0] == unix.AF_NETLINK && req.Args[1]&^permittedFlags == unix.SOCK_RAW &&
 		req.Args[2] == unix.NETLINK_ROUTE
 }
@@ -292,7 +332,7 @@ func deniedNetlinkDiscovery(req notification) bool {
 // descriptors and can create only TCP streams; connect confines those streams
 // to the proxy. Explicit destinations and Fast Open still require refusal.
 func connectedSend(req notification) bool {
-	return req.Arch == unix.AUDIT_ARCH_X86_64 && req.Nr == unix.SYS_SENDTO && req.Args[4] == 0 && req.Args[3]&unix.MSG_FASTOPEN == 0
+	return req.Arch == nativeAuditArch() && req.Nr == unix.SYS_SENDTO && req.Args[4] == 0 && req.Args[3]&unix.MSG_FASTOPEN == 0
 }
 
 // msghdrNameSize covers msg_name (offset 0) and msg_namelen (offset 8) of the

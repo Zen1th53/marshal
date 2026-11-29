@@ -19,6 +19,8 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 // EventKind names one structured event of a conversation.
@@ -168,6 +170,9 @@ func (ExecRunner) Start(ctx context.Context, binary, dir string, args, env []str
 	cmd := exec.CommandContext(ctx, binary, args...)
 	cmd.Dir = dir
 	cmd.Env = env
+	if err := workerlaunch.Prepare(cmd); err != nil {
+		return nil, err
+	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -187,7 +192,11 @@ func (ExecRunner) Start(ctx context.Context, binary, dir string, args, env []str
 }
 
 func (ExecRunner) Output(ctx context.Context, binary string, args ...string) ([]byte, error) {
-	return exec.CommandContext(ctx, binary, args...).Output()
+	cmd := exec.CommandContext(ctx, binary, args...)
+	if err := workerlaunch.Prepare(cmd); err != nil {
+		return nil, err
+	}
+	return cmd.Output()
 }
 
 // New returns the structured transport for a Marshal provider, or

@@ -63,13 +63,6 @@ func TestMissingCodexAndBwrapAreDegraded(t *testing.T) {
 		}
 		return availableTools(name)
 	}})
-	if statepath.PublicEngine {
-		// The public engine runs workers on the host and never needs bwrap.
-		if report.Verdict != Degraded || report.Check("codex").Verdict != Degraded || report.Check("bwrap").Verdict != Pass {
-			t.Fatalf("report = %#v", report)
-		}
-		return
-	}
 	if report.Verdict != Degraded || report.Check("codex").Verdict != Degraded || report.Check("bwrap").Verdict != Degraded {
 		t.Fatalf("report = %#v", report)
 	}

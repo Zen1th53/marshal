@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/google/uuid"
 	"strings"
@@ -42,7 +43,16 @@ func (h *CommandHandler) handleTaskMutation(ctx context.Context, args []string) 
 			input.AgentID = args[2]
 		}
 	}
-	task, err := a.runtime.CommandTask(a.localControl.Context(ctx), e, input)
+	var task model.Task
+	var err error
+	if input.Operation == "retry" && a.mutationClient != nil {
+		_, err = a.mutationClient.Submit(a.localControl.Context(ctx), control.Command{RequestID: e.IdempotencyKey, IdempotencyKey: e.IdempotencyKey, ProjectID: e.ProjectID, SessionID: e.SessionID, TargetID: e.TargetID, ExpectedRevision: e.ExpectedVersion, Operation: control.TaskRetry{}})
+		if err == nil {
+			task, err = a.runtime.Task(ctx, e.TargetID)
+		}
+	} else {
+		task, err = a.runtime.CommandTask(a.localControl.Context(ctx), e, input)
+	}
 	if err != nil {
 		return "", err
 	}

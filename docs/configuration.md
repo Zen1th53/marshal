@@ -257,3 +257,58 @@ it without sending again. A new structured send while a turn is pending returns 
 the composer. Queued pastes also persist across restart; network errors never
 re-paste an uncertain message. Paste fallback uses terminal observation rather than provider reply
 IDs; its delivery status reflects that limitation.
+
+`marshal tui --serve-host` starts or attaches to a detached `marshal serve` host
+and opens a client runtime that cannot take lifecycle ownership. Closing that
+client leaves the host and Board running. Operator mutations and Board links are
+enabled only after the service's real worker confinement proof passes. A failed
+or unavailable proof keeps observation available and reports why mutations are
+disabled. The Board's **Approve delivery** control previews and confirms the exact
+run revision; the host rechecks verification and delivery bindings before moving
+the target branch. Reattaching a terminal observes the same host and final run.
+
+On Linux amd64 and arm64, workers use private PID and network namespaces, with
+private tmpfs mounts over the operator directory and known tmux socket
+directories. A seccomp supervisor excludes every other host Unix socket pathname;
+only exact host-registered worker API and MCP relay endpoints are exceptions.
+The supervisor pins those endpoint inodes, copies connection addresses, duplicates
+the worker's socket descriptor and performs the connection itself. It never
+approves an address in worker memory and then resumes that connection syscall.
+Replacing a granted pathname or racing an address cannot redirect it to another
+owner socket. The governed sandbox establishes its namespaces before installing
+the same destination restrictions; its trusted bootstrap never runs worker code
+before the filter is active. Abstract host sockets are excluded by the private
+network namespace. Mount changes, namespace entry, descriptor theft, io_uring,
+named sendto, sendmsg and sendmmsg are refused, including the observer's descriptor
+handoff exception after bootstrap. Ordinary reads, writes and destination-free
+sendto on established sockets remain available. Programs requiring the refused
+interfaces can fail under this boundary; there is no unrestricted fallback.
+
+The runtime proof tests live host abstract and pathname sockets, including the
+operator directory, every hidden tmux directory, an unrelated directory and
+neighbors of registered worker API/MCP sockets. Host connections before and after
+each negative probe rule out a dead listener; registered endpoints also require
+successful worker connections. Failure to establish namespaces, seccomp
+notifications, process inspection or descriptor duplication refuses launch or
+leaves the proof unproven. On macOS, the existing sandbox profile and runtime
+proof continue to deny outbound Unix sockets except protected, exact registered
+worker API and MCP relay paths. Socket and directory descriptors supplied before
+launch are refused on both platforms. Trusted launchers remain responsible for
+protocol descriptors attached afterward. Revoking a worker endpoint affects new
+launches; it does not recall existing connections.
+Trusted terminal presentation relays and the egress bootstrap stay outside the
+worker boundary; they run fixed host code, never provider commands. They do not
+add terminal or egress sockets to the worker allowlist.
+These boundaries apply to worker launches made through the service, not other
+programs the account starts independently; they do not isolate a compromised host
+or protect against the account owner or administrator.
+The default remains the in-terminal runtime;
+`--legacy-in-tui` selects it explicitly. `--execution-host` enables the shared
+execution host within that legacy mode.
+
+With `--execution-host`, a major amendment is stored by the host as a pending
+preview. It survives terminal detach and host restart. `/marshal amend approve`
+applies that exact proposal and leaves the revised plan awaiting ordinary plan
+approval; `/marshal amend deny` discards it and preserves the active plan.
+Execution stays blocked while a proposal awaits a decision. If the run changes
+before acceptance, deny the stale proposal before requesting a fresh amendment.

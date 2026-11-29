@@ -3,15 +3,15 @@ package tui
 import (
 	"context"
 	"fmt"
-	"github.com/Zen1th53/marshal/internal/app"
-	"github.com/Zen1th53/marshal/internal/marshal"
-	"github.com/Zen1th53/marshal/internal/statepath"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
+	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/store"
 )
 
@@ -80,62 +80,7 @@ func (w *Workspace) publishSettingChange(c store.SettingChange) {
 }
 
 func readSettingsView(ctx context.Context, st *store.Store, projectID, root string) (settingscatalog.Snapshot, error) {
-	rec, err := st.GetMarshalSettings(ctx, projectID)
-	if err != nil {
-		return settingscatalog.Snapshot{}, err
-	}
-	changes, err := st.MarshalSettingsChanges(ctx, projectID)
-	if err != nil {
-		return settingscatalog.Snapshot{}, err
-	}
-	rows := settingscatalog.Rows(rec.Value, rec.Revision)
-	telemetry, _ := app.TelemetryChoice(root)
-	telemetryValue := fmt.Sprint(telemetry)
-	rows = append(rows, settingscatalog.Row{Key: "telemetry", Value: telemetryValue, Effective: telemetryValue, Next: telemetryValue, Scope: "machine", Source: "cloud telemetry state and environment", Applies: "this launch", Help: "marshal telemetry enable|disable; cloud endpoint off keeps telemetry off."})
-
-	rows = append(rows, app.SettingsPolicies()...)
-	preference, err := st.GetUltraExecutionPreference(ctx, projectID)
-	if err != nil {
-		return settingscatalog.Snapshot{}, err
-	}
-	raw := "default"
-	if preference != nil {
-		raw = fmt.Sprint(*preference)
-	}
-	rows = append(rows, settingscatalog.Row{Key: "ultra-execution", Value: raw, Next: raw, Scope: "project execution preference", Source: "saved project preference", Applies: "next admission", Help: "Entitlement is checked independently; running workers drain under their admitted policy."})
-	path, err := settingscatalog.PreferencesPath()
-	if err != nil {
-		return settingscatalog.Snapshot{}, err
-	}
-	prefs, err := settingscatalog.ReadPreferences(path)
-	if err != nil {
-		return settingscatalog.Snapshot{}, err
-	}
-	rows = append(rows, settingscatalog.UserRows(prefs, os.Getenv)...)
-	for _, c := range prefs.Changes {
-		changes = append(changes, store.SettingChange{ID: c.ID, Revision: c.Revision, Key: c.Key, Old: c.Old, New: c.New, Actor: c.Actor, At: c.At})
-	}
-	for _, key := range []string{"notifications", "memory-channel", "session-import"} {
-		path, _ := projectFileSetting(root, key)
-		p, err := settingscatalog.ReadScopedPreference(path, key)
-		if err != nil {
-			return settingscatalog.Snapshot{}, err
-		}
-		value := settingscatalog.Preference(p, key)
-		help := ""
-		if key == "session-import" {
-			help = "Launch preference only; provider history still requires its read grant."
-		}
-		rows = append(rows, settingscatalog.Row{Key: key, Value: value, Effective: value, Next: value, Scope: "project file", Source: "project file or default", Applies: "next chat or launch", Help: help})
-		for _, c := range p.Changes {
-			changes = append(changes, store.SettingChange{ID: c.ID, Revision: c.Revision, Key: key, Old: c.Old, New: c.New, Actor: c.Actor, At: c.At})
-		}
-	}
-	sort.SliceStable(changes, func(i, j int) bool { return changes[i].At.After(changes[j].At) })
-	if len(changes) > 100 {
-		changes = changes[:100]
-	}
-	return settingscatalog.Snapshot{Revision: rec.Revision, Preset: settingscatalog.PresetFor(rec.Value), Rows: rows, Changes: changes}, nil
+	return (queryReader{app.NewStoreControlAdapter(nil, st)}).Settings(ctx, control.Settings{ProjectID: projectID, Root: root})
 }
 
 func userSettingUsage(key string) (string, bool) {

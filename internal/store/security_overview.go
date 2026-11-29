@@ -13,6 +13,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/viewdata"
 )
 
 // Egress decisions the Security view shows.
@@ -42,58 +43,19 @@ const (
 // SecurityOverview is one Marshal run's security state for the TUI
 // Security view: the run's newest egress decisions, the active credential
 // leases and the newest audit records.
-type SecurityOverview struct {
-	RunID string
-	// Egress is the run's newest egress decisions, newest first.
-	Egress []SecurityEgress
-	// Leases is the active bounded credential leases, soonest to end first.
-	Leases []SecurityLease
-	// Audit is the newest audit records, newest first.
-	Audit []SecurityAudit
-	// HoneypotTrips counts HONEYPOT_HIT records among the newest audit
-	// records; HoneypotPartial is set when there are more records than
-	// were read, so older trips may not be counted.
-	HoneypotTrips   int
-	HoneypotPartial bool
-	// Unconfined is the newest lane that ran unconfined on the host; nil
-	// before one, and always nil in the default edition, which refuses to.
-	Unconfined *SecurityUnconfined
-}
+type SecurityOverview = viewdata.SecurityOverview
 
 // SecurityEgress is one egress decision of a worker in the run.
-type SecurityEgress struct {
-	Sequence int64
-	// Decision is EgressAllowed, EgressWaiting or EgressDenied.
-	Decision string
-	// Worker is the worker or agent; Task its store task; RunID the worker
-	// run whose broker decided, which a pending inbox request names.
-	Worker, Task, RunID string
-	// Endpoint is host:port.
-	Endpoint string
-	Reason   string
-	At       time.Time
-}
+type SecurityEgress = viewdata.SecurityEgress
 
 // SecurityLease is one active bounded credential lease.
-type SecurityLease struct {
-	ID, Worker, Task, Purpose string
-	// Secret is provider/name of the leased secret.
-	Secret  string
-	State   string
-	Expires time.Time
-}
+type SecurityLease = viewdata.SecurityLease
 
 // SecurityAudit is one audit record: its time, type and a short subject.
-type SecurityAudit struct {
-	At            time.Time
-	Type, Subject string
-}
+type SecurityAudit = viewdata.SecurityAudit
 
 // SecurityUnconfined is a lane that ran without the sandbox.
-type SecurityUnconfined struct {
-	Worker, Task, Cause string
-	At                  time.Time
-}
+type SecurityUnconfined = viewdata.SecurityUnconfined
 
 // securityEgressTypes are the egress events a decision is read from: the
 // broker's attempts, the requests it raised for the operator, and the

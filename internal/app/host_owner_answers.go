@@ -1,0 +1,467 @@
+package app
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/auth"
+	"github.com/Zen1th53/marshal/internal/authz"
+	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/model"
+)
+
+// OwnerQuestionSource binds a question to the host's authenticated receiver.
+type OwnerQuestionSource struct{ Launch, Owner, Provider, Session string }
+
+type OwnerQuestionStatus string
+
+const (
+	OwnerQuestionStatusOpen       OwnerQuestionStatus = "open"
+	OwnerQuestionStatusAnswered   OwnerQuestionStatus = "answered"
+	OwnerQuestionStatusSuperseded OwnerQuestionStatus = "superseded"
+)
+
+const (
+	markerOwnerQuestionRecordPrefix    = "card:ask:record:"
+	markerOwnerQuestionCurrentKey      = "card:ask:current"
+	markerOwnerQuestionLegacyPrefix    = "card:ask:legacy:"
+	markerOwnerQuestionAdmissionPrefix = "card:ask:admission:"
+)
+
+// OwnerQuestionChoice is one answer the owner can pick: Key is "enter" for the first
+// (recommended) choice, otherwise one lowercase ASCII letter.
+type OwnerQuestionChoice struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+}
+
+// OwnerAnswerReceipt records the journaled and admitted answer delivery for an
+// ask so replays by ID return the original receipt without re-delivering.
+type OwnerAnswerReceipt struct {
+	ReceiptID     string     `json:"receiptId"`
+	Action        string     `json:"action"`
+	ChoiceIndex   int        `json:"choiceIndex"`
+	Label         string     `json:"label"`
+	Actor         string     `json:"actor"`
+	Receiver      string     `json:"receiver"`
+	JournaledAt   time.Time  `json:"journaledAt"`
+	AdmittedAt    *time.Time `json:"admittedAt,omitempty"`
+	DeliveryState string     `json:"deliveryState"` // "journaled", "admitted", "failed"
+}
+
+// OwnerQuestion is the durable representation of one ask question and its answer
+// receipt.
+type OwnerQuestion struct {
+	Source         OwnerQuestionSource   `json:"source,omitzero"`
+	Project        string                `json:"project"`
+	ID             string                `json:"id"`
+	Launch         string                `json:"launch"`
+	Revision       int64                 `json:"revision"`
+	Status         OwnerQuestionStatus   `json:"status"`
+	Question       string                `json:"question"`
+	Choices        []OwnerQuestionChoice `json:"choices"`
+	Digest         string                `json:"digest"`
+	OpenedAt       time.Time             `json:"openedAt"`
+	AnsweredAt     *time.Time            `json:"answeredAt,omitempty"`
+	RequestReceipt *OwnerAnswerReceipt   `json:"requestReceipt,omitempty"`
+}
+
+type ownerQuestionPointer struct {
+	Project  string `json:"project"`
+	ID       string `json:"id"`
+	Launch   string `json:"launch"`
+	Revision int64  `json:"revision"`
+}
+
+// OwnerAnswerBinding carries the exact identity, launch, revision and actor
+// required to answer an ask card.
+type OwnerAnswerBinding struct {
+	Project  string
+	ID       string
+	Launch   string
+	Revision int64
+	Actor    string
+	Choice   int
+	Key      string
+}
+
+// OwnerAnswerResult describes the bound owner action and its durable receipt.
+type OwnerAnswerResult struct {
+	Status  string // "answered", "replayed", "refused", "stale"
+	Record  OwnerQuestion
+	Receipt *OwnerAnswerReceipt
+	Err     error
+}
+
+// OwnerQuestion reads a value copy from the canonical journal. A question with
+// no source is a legacy card and remains with its original composition.
+func (h *ExecutionHost) OwnerQuestion(ctx context.Context, id string) (OwnerQuestion, error) {
+	raw, found, err := h.runtime.store.MarshalProposalMarker(ctx, h.runtime.ProjectID(), markerOwnerQuestionRecordPrefix+id)
+	if err != nil {
+		return OwnerQuestion{}, err
+	}
+	if !found {
+		return OwnerQuestion{}, model.ErrNotFound
+	}
+	var rec OwnerQuestion
+	if err := json.Unmarshal([]byte(raw), &rec); err != nil {
+		return rec, err
+	}
+	if rec.Project != h.runtime.ProjectID() || rec.ID != id {
+		return rec, model.ErrConflict
+	}
+	return rec, nil
+}
+
+func (h *ExecutionHost) CurrentOwnerQuestion(ctx context.Context) (OwnerQuestion, error) {
+	raw, found, err := h.runtime.store.MarshalProposalMarker(ctx, h.runtime.ProjectID(), markerOwnerQuestionCurrentKey)
+	if err != nil {
+		return OwnerQuestion{}, err
+	}
+	if !found {
+		return OwnerQuestion{}, model.ErrNotFound
+	}
+	var ptr ownerQuestionPointer
+	if err := json.Unmarshal([]byte(raw), &ptr); err != nil {
+		return OwnerQuestion{}, err
+	}
+	rec, err := h.OwnerQuestion(ctx, ptr.ID)
+	if err == nil && (rec.Source.Launch == "" || rec.Status != OwnerQuestionStatusOpen || rec.Launch != ptr.Launch || rec.Revision != ptr.Revision) {
+		err = model.ErrNotFound
+	}
+	return rec, err
+}
+
+func (h *ExecutionHost) saveOwnerQuestion(ctx context.Context, rec OwnerQuestion) error {
+	raw, err := json.Marshal(rec)
+	if err != nil {
+		return err
+	}
+	return h.runtime.store.RecordMarshalProposalMarker(ctx, h.runtime.ProjectID(), markerOwnerQuestionRecordPrefix+rec.ID, string(raw), string(rec.Status))
+}
+
+// lockOwnerQuestion serializes card changes and delivery admission while allowing
+// disconnected callers to stop waiting for an in-flight provider delivery.
+func (h *ExecutionHost) lockOwnerQuestion(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	select {
+	case h.ownerQuestionSlot <- struct{}{}:
+		if err := ctx.Err(); err != nil {
+			<-h.ownerQuestionSlot
+			return err
+		}
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (h *ExecutionHost) unlockOwnerQuestion() { <-h.ownerQuestionSlot }
+
+// openOwnerQuestion runs only after the authenticated proposal is admitted.
+func (h *ExecutionHost) openOwnerQuestion(ctx context.Context, source OwnerQuestionSource, id, question string, choices []OwnerQuestionChoice) error {
+	if source.Launch == "" || source.Owner == "" || source.Provider == "" || id == "" {
+		return model.ErrInvalid
+	}
+	if err := h.lockOwnerQuestion(ctx); err != nil {
+		return err
+	}
+	defer h.unlockOwnerQuestion()
+	h.mu.Lock()
+	closed := h.closed
+	h.mu.Unlock()
+	if closed {
+		return os.ErrClosed
+	}
+	existing, loadErr := h.OwnerQuestion(ctx, id)
+	if loadErr == nil {
+		if existing.Source != source {
+			return model.ErrConflict
+		}
+		if existing.Status != OwnerQuestionStatusOpen {
+			return nil
+		}
+	} else if !errors.Is(loadErr, model.ErrNotFound) {
+		return loadErr
+	}
+	raw, found, err := h.runtime.store.MarshalProposalMarker(ctx, h.runtime.ProjectID(), markerOwnerQuestionCurrentKey)
+	if err != nil {
+		return err
+	}
+	var ptr ownerQuestionPointer
+	if found {
+		if err := json.Unmarshal([]byte(raw), &ptr); err != nil {
+			return err
+		}
+	}
+	if loadErr == nil && ptr.Revision > existing.Revision {
+		return model.ErrConflict
+	}
+	if ptr.ID != "" && ptr.ID != id {
+		previous, err := h.OwnerQuestion(ctx, ptr.ID)
+		if err != nil {
+			return err
+		}
+		if previous.Status == OwnerQuestionStatusOpen {
+			previous.Status = OwnerQuestionStatusSuperseded
+			if err := h.saveOwnerQuestion(ctx, previous); err != nil {
+				return err
+			}
+		}
+	}
+	var digest strings.Builder
+	digest.WriteString(strings.Join(strings.Fields(question), " "))
+	for _, c := range choices {
+		digest.WriteByte(0)
+		digest.WriteString(c.Key + "=" + strings.TrimSpace(c.Label))
+	}
+	sum := sha256.Sum256([]byte(digest.String()))
+	rec := OwnerQuestion{Source: source, Project: h.runtime.ProjectID(), ID: id, Launch: source.Launch, Revision: ptr.Revision + 1, Status: OwnerQuestionStatusOpen, Question: strings.TrimSpace(question), Choices: choices, Digest: hex.EncodeToString(sum[:]), OpenedAt: time.Now().UTC()}
+	if loadErr == nil {
+		rec = existing
+	}
+	if err := h.saveOwnerQuestion(ctx, rec); err != nil {
+		return err
+	}
+	ptr = ownerQuestionPointer{Project: rec.Project, ID: rec.ID, Launch: rec.Launch, Revision: rec.Revision}
+	data, err := json.Marshal(ptr)
+	if err != nil {
+		return err
+	}
+	if err := h.runtime.store.RecordMarshalProposalMarker(ctx, rec.Project, markerOwnerQuestionCurrentKey, string(data), "current"); err != nil {
+		return err
+	}
+	h.hub.Publish("owner-question", rec.Revision)
+	return nil
+}
+
+// AnswerOwnerQuestion validates the exact card and owner authority, journals
+// before sending, and never resends an uncertain delivery. The host receiver
+// remains available when all terminal clients have detached.
+func (h *ExecutionHost) AnswerOwnerQuestion(ctx context.Context, req OwnerAnswerBinding) OwnerAnswerResult {
+	fail := func(status string, rec OwnerQuestion, err error) OwnerAnswerResult {
+		return OwnerAnswerResult{Status: status, Record: rec, Receipt: rec.RequestReceipt, Err: err}
+	}
+	principal, ok := auth.LocalFromContext(ctx)
+	if !ok || ctx.Value(localControlKey{}) != h.runtime || principal.ProjectID() != h.runtime.ProjectIdentity() || !authorizedOwnerAnswerActor(req.Actor) {
+		return fail("refused", OwnerQuestion{}, authz.ErrDenied)
+	}
+	if err := h.lockOwnerQuestion(ctx); err != nil {
+		return fail("refused", OwnerQuestion{}, err)
+	}
+	defer h.unlockOwnerQuestion()
+	h.mu.Lock()
+	if h.closed {
+		h.mu.Unlock()
+		return fail("refused", OwnerQuestion{}, os.ErrClosed)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	h.ownerQuestionCancel = cancel
+	h.wg.Add(1)
+	h.mu.Unlock()
+	defer func() { cancel(); h.mu.Lock(); h.ownerQuestionCancel = nil; h.mu.Unlock(); h.wg.Done() }()
+	if err := ctx.Err(); err != nil {
+		return fail("refused", OwnerQuestion{}, err)
+	}
+	rec, err := h.OwnerQuestion(ctx, req.ID)
+	if err != nil {
+		return fail("stale", rec, err)
+	}
+	if req.Project != rec.Project || req.Launch != rec.Launch || req.Revision != rec.Revision || req.Revision <= 0 || rec.Source.Launch == "" {
+		return fail("stale", rec, model.ErrConflict)
+	}
+	choice := req.Choice
+	if req.Key != "" {
+		choice = -1
+		for i, c := range rec.Choices {
+			if c.Key == req.Key {
+				choice = i
+				break
+			}
+		}
+	}
+	if choice < 0 || choice >= len(rec.Choices) {
+		return fail("refused", rec, model.ErrInvalid)
+	}
+	if rec.Status == OwnerQuestionStatusSuperseded {
+		return fail("stale", rec, model.ErrConflict)
+	}
+	if receipt := rec.RequestReceipt; receipt != nil {
+		if receipt.ChoiceIndex != choice || receipt.Actor != req.Actor {
+			return fail("stale", rec, model.ErrConflict)
+		}
+		if rec.Status == OwnerQuestionStatusAnswered {
+			if err := h.recordOwnerAnswerDigest(ctx, rec); err != nil {
+				return fail("refused", rec, err)
+			}
+			return OwnerAnswerResult{Status: "replayed", Record: rec, Receipt: receipt}
+		}
+		if receipt.DeliveryState == "journaled" {
+			raw, found, err := h.runtime.store.MarshalProposalMarker(ctx, rec.Project, markerOwnerQuestionAdmissionPrefix+receipt.ReceiptID)
+			if err != nil {
+				return fail("refused", rec, err)
+			}
+			var admitted OwnerAnswerReceipt
+			if found && json.Unmarshal([]byte(raw), &admitted) == nil && admitted.ReceiptID == receipt.ReceiptID && admitted.Actor == receipt.Actor && admitted.ChoiceIndex == choice && admitted.DeliveryState == "admitted" {
+				rec.RequestReceipt = &admitted
+				rec.AnsweredAt = admitted.AdmittedAt
+				rec.Status = OwnerQuestionStatusAnswered
+				if err := h.saveOwnerQuestion(ctx, rec); err != nil {
+					return fail("refused", rec, err)
+				}
+				if err := h.recordOwnerAnswerDigest(ctx, rec); err != nil {
+					return fail("refused", rec, err)
+				}
+				return OwnerAnswerResult{Status: "replayed", Record: rec, Receipt: rec.RequestReceipt}
+			}
+			return fail("refused", rec, errors.New("answer delivery awaits acknowledgement; it will not be sent twice"))
+		}
+	}
+	current, err := h.CurrentOwnerQuestion(ctx)
+	if err != nil || current.ID != rec.ID {
+		return fail("stale", rec, errors.Join(model.ErrConflict, err))
+	}
+	source := rec.Source
+	if session, live := h.Brokers().BrokerTransportSession(source.Launch, source.Owner, source.Provider); !live || (source.Session != "" && session != source.Session) {
+		return fail("stale", rec, model.ErrNotFound)
+	}
+	c := rec.Choices[choice]
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%s\x00%d\x00%d\x00%s", rec.ID, rec.Launch, rec.Revision, choice, req.Actor)))
+	receipt := &OwnerAnswerReceipt{ReceiptID: "ask-rcpt-" + hex.EncodeToString(sum[:12]), Action: c.Key, ChoiceIndex: choice, Label: c.Label, Actor: req.Actor, Receiver: "native-chat:" + source.Provider, JournaledAt: time.Now().UTC(), DeliveryState: "journaled"}
+	rec.RequestReceipt = receipt
+	if err := h.saveOwnerQuestion(ctx, rec); err != nil {
+		return fail("refused", rec, err)
+	}
+	if err := h.Brokers().DeliverBrokerTurn(ctx, source.Launch, source.Owner, source.Provider, source.Session, chattransport.Turn{ID: receipt.ReceiptID, Text: c.Label}); err != nil {
+		return fail("refused", rec, err)
+	}
+	now := time.Now().UTC()
+	receipt.AdmittedAt, receipt.DeliveryState = &now, "admitted"
+	raw, err := json.Marshal(receipt)
+	if err != nil {
+		return fail("refused", rec, err)
+	}
+	// Retain acknowledgement separately so an interrupted final record write
+	// can be reconciled without sending the answer a second time.
+	durable := context.WithoutCancel(ctx)
+	if err := h.runtime.store.RecordMarshalProposalMarker(durable, rec.Project, markerOwnerQuestionAdmissionPrefix+receipt.ReceiptID, string(raw), "admitted"); err != nil {
+		return fail("refused", rec, err)
+	}
+	rec.Status, rec.AnsweredAt = OwnerQuestionStatusAnswered, &now
+	if err := h.saveOwnerQuestion(durable, rec); err != nil {
+		return fail("refused", rec, err)
+	}
+	if err := h.recordOwnerAnswerDigest(durable, rec); err != nil {
+		return fail("refused", rec, err)
+	}
+	h.hub.Publish("owner-question", rec.Revision)
+	return OwnerAnswerResult{Status: "answered", Record: rec, Receipt: receipt}
+}
+
+func authorizedOwnerAnswerActor(actor string) bool {
+	a := strings.ToLower(strings.TrimSpace(actor))
+	if a == "owner" || a == "operator" {
+		return true
+	}
+	if strings.HasPrefix(a, "owner:") || strings.HasPrefix(a, "operator:") {
+		return strings.TrimSpace(a[strings.IndexByte(a, ':')+1:]) != ""
+	}
+	return false
+}
+
+var errAskChoices = errors.New("invalid ask choices")
+
+// ParseOwnerQuestionChoices reads the proposal's choices array: 2 to 4 objects with
+// exactly the string keys "key" and "label". The first key is "enter"; every
+// other key is one lowercase ASCII letter, unique and not "q". Each label is
+// trimmed non-empty, at most 40 bytes, and unique across the choices.
+func ParseOwnerQuestionChoices(s string) ([]OwnerQuestionChoice, error) {
+	dec := json.NewDecoder(strings.NewReader(s))
+	dec.DisallowUnknownFields()
+	var raw []struct {
+		Key   string `json:"key"`
+		Label string `json:"label"`
+	}
+	if err := dec.Decode(&raw); err != nil {
+		return nil, errAskChoices
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, errAskChoices
+	}
+	if len(raw) < 2 || len(raw) > 4 {
+		return nil, errAskChoices
+	}
+	keys := map[string]bool{}
+	labels := map[string]bool{}
+	out := make([]OwnerQuestionChoice, 0, len(raw))
+	for i, c := range raw {
+		if i == 0 {
+			if c.Key != "enter" {
+				return nil, errAskChoices
+			}
+		} else {
+			if len(c.Key) != 1 || c.Key[0] < 'a' || c.Key[0] > 'z' || c.Key == "q" {
+				return nil, errAskChoices
+			}
+		}
+		if keys[c.Key] {
+			return nil, errAskChoices
+		}
+		keys[c.Key] = true
+		if strings.TrimSpace(c.Label) == "" || len(c.Label) > 40 {
+			return nil, errAskChoices
+		}
+		if labels[c.Label] {
+			return nil, errAskChoices
+		}
+		labels[c.Label] = true
+		out = append(out, OwnerQuestionChoice{Key: c.Key, Label: c.Label})
+	}
+	return out, nil
+}
+
+// SupersedeOwnerQuestion closes only the exact current hosted card. Replacing a
+// card cannot retract an answer already admitted by its receiver.
+func (h *ExecutionHost) SupersedeOwnerQuestion(ctx context.Context, req OwnerAnswerBinding) error {
+	principal, ok := auth.LocalFromContext(ctx)
+	if !ok || ctx.Value(localControlKey{}) != h.runtime || principal.ProjectID() != h.runtime.ProjectIdentity() {
+		return authz.ErrDenied
+	}
+	if err := h.lockOwnerQuestion(ctx); err != nil {
+		return err
+	}
+	defer h.unlockOwnerQuestion()
+	h.mu.Lock()
+	closed := h.closed
+	h.mu.Unlock()
+	if closed {
+		return os.ErrClosed
+	}
+	rec, err := h.CurrentOwnerQuestion(ctx)
+	if err != nil {
+		return err
+	}
+	if req.Project != rec.Project || req.ID != rec.ID || req.Launch != rec.Launch || req.Revision != rec.Revision {
+		return model.ErrConflict
+	}
+	rec.Status = OwnerQuestionStatusSuperseded
+	if err := h.saveOwnerQuestion(ctx, rec); err != nil {
+		return err
+	}
+	h.hub.Publish("owner-question", rec.Revision)
+	return nil
+}
+
+func (h *ExecutionHost) recordOwnerAnswerDigest(ctx context.Context, rec OwnerQuestion) error {
+	return h.runtime.store.RecordMarshalProposalMarker(ctx, rec.Project, "card:ask-answered:"+rec.Digest, "", "answered")
+}

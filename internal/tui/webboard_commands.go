@@ -146,7 +146,7 @@ func (w *Workspace) webWorkCommand(a webboard.Action) webboard.Result {
 		}
 		st := w.store
 		execute = func() webboard.Result {
-			receipt, err := service.CommandRun(a.localControl.Context(context.Background()), app.CommandEnvelope{ProjectID: a.runtime.ProjectIdentity(), SessionID: i.RunID, TargetID: i.Key, ExpectedVersion: i.Revision, IdempotencyKey: i.RequestID}, input)
+			receipt, err := w.submitMarshalRunAction(service, a.localControl.Context(context.Background()), app.CommandEnvelope{ProjectID: a.runtime.ProjectIdentity(), SessionID: i.RunID, TargetID: i.Key, ExpectedVersion: i.Revision, IdempotencyKey: i.RequestID}, input)
 			r := webboard.Result{Status: "done", Text: "Run action " + receipt.Operation + ": " + receipt.State + "."}
 			status := "applied"
 			if err != nil {
@@ -270,7 +270,7 @@ func (w *Workspace) webApproveTask(i store.WebIntent, p webboard.SettingPayload,
 	if err = w.store.StartWebRequest(context.Background(), i, p.ApprovalID); err != nil {
 		return refused("The approval journal could not be recorded.")
 	}
-	text, err := w.approveProcess05Task(context.Background(), p.ApprovalID, i.RequestID)
+	text, err := w.approveProcess05Task(context.Background(), p.ApprovalID, i.RequestID, true)
 	status := "applied"
 	result := webboard.Result{Status: "done", Text: text}
 	if err != nil {

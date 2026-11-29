@@ -26,22 +26,23 @@ func CompletionWithin(t *testing.T, limit time.Duration, run func(string) error)
 	for _, kind := range []string{"closed-output", "inherited-output", "new-session", "double-fork"} {
 		t.Run(kind, func(t *testing.T) {
 			pidFile := filepath.Join(t.TempDir(), "pid")
-			child := "sleep 30"
+			token := "MARSHAL_PROCESSCHECK_TOKEN=" + pidFile
+			child := "env '" + token + "' sleep 30"
 			if kind == "new-session" {
-				child = "setsid sleep 30"
+				child = "setsid " + child
 			}
 			if kind != "inherited-output" {
 				child += " >/dev/null 2>&1"
 			}
 			script := fmt.Sprintf("%s &\necho $! > '%s'\nexit 0\n", child, pidFile)
 			if kind == "double-fork" {
-				script = fmt.Sprintf("setsid /bin/sh -c 'sleep 30 >/dev/null 2>&1 & echo $! > \"%s\"' >/dev/null 2>&1 &\nwhile [ ! -s '%s' ]; do sleep 0.01; done\nexit 0\n", pidFile, pidFile)
+				script = fmt.Sprintf("setsid /bin/sh -c 'env \"%s\" sleep 30 >/dev/null 2>&1 & echo $! > \"%s\"' >/dev/null 2>&1 &\nwhile [ ! -s '%s' ]; do sleep 0.01; done\nexit 0\n", token, pidFile, pidFile)
 			}
 			defer func() {
 				data, _ := os.ReadFile(pidFile)
 				pid, _ := strconv.Atoi(strings.TrimSpace(string(data)))
-				if pid > 0 {
-					_ = syscall.Kill(pid, syscall.SIGKILL)
+				for _, hostPID := range descendantPIDs(pid, token) {
+					_ = syscall.Kill(hostPID, syscall.SIGKILL)
 				}
 			}()
 			start := time.Now()
@@ -63,14 +64,14 @@ func CompletionWithin(t *testing.T, limit time.Duration, run func(string) error)
 			dead := false
 			deadline := time.Now().Add(2 * time.Second)
 			for time.Now().Before(deadline) {
-				if err := syscall.Kill(pid, 0); err == syscall.ESRCH {
+				if len(descendantPIDs(pid, token)) == 0 {
 					dead = true
 					break
 				}
 				time.Sleep(10 * time.Millisecond)
 			}
 			if !dead {
-				t.Fatalf("descendant %d survived completion: %v", pid, syscall.Kill(pid, 0))
+				t.Fatalf("descendants survived completion: %v (worker PID %d)", descendantPIDs(pid, token), pid)
 			}
 		})
 	}

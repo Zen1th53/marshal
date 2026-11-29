@@ -10,6 +10,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/adapter/providers"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/usage"
 )
 
@@ -36,6 +37,9 @@ type usageState struct {
 // startUsage reads the providers' quota every usageRefreshEvery while a TUI
 // screen is up, until ctx is done. A read never runs on the render path.
 func (w *Workspace) startUsage(ctx context.Context) {
+	if w.polling != nil {
+		return
+	}
 	w.usage.mu.Lock()
 	read, every := w.usage.readFn, w.usage.every
 	w.usage.mu.Unlock()
@@ -126,5 +130,5 @@ func usageKey(qs []usage.Quota, now time.Time) string {
 // figure shows (picker, quota card, launch scan, vitals row, chat title,
 // Providers view), labelled "left".
 func usageLeft(win usage.Window) int {
-	return 100 - win.UsedShown()
+	return app.QuotaLeft(win)
 }

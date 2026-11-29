@@ -14,6 +14,15 @@ import (
 	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
+func TestExecutionHostPollingIsOptIn(t *testing.T) {
+	if parseWorkspaceArgs(nil).executionHost {
+		t.Fatal("in-process execution host must be explicitly enabled")
+	}
+	if !parseWorkspaceArgs([]string{"--execution-host"}).executionHost {
+		t.Fatal("host composition must be enabled by the startup flag")
+	}
+}
+
 func TestNativeCodexArgumentsPassThrough(t *testing.T) {
 	want := []string{"resume", "--last", "-i", "picture with spaces.png", "--model", "chosen-model"}
 	options := parseWorkspaceArgs(append([]string{"--codex"}, want...))
@@ -172,5 +181,61 @@ func TestRunWorkspaceRefusesBindingChangedAfterRuntimeAdmission(t *testing.T) {
 	}
 	if !strings.Contains(stdout.String(), "/permission didn't work: your project data isn't loaded.") {
 		t.Fatalf("workspace accepted a binding changed after admission:\n%s", stdout.String())
+	}
+}
+
+func TestExecutionHostStartupOption(t *testing.T) {
+	if parseWorkspaceArgs(nil).executionHost {
+		t.Fatal("in-process execution host must be explicitly enabled")
+	}
+	if !parseWorkspaceArgs([]string{"--execution-host"}).executionHost {
+		t.Fatal("host option was ignored")
+	}
+}
+
+func TestLegacyWorkspaceRuntimeRetainsOwnership(t *testing.T) {
+	root := initProject(t)
+	runtime, err := openWorkspaceRuntime(t.Context(), root, []string{"--legacy-in-tui"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runtime.Close()
+	if !runtime.IsLifecycleOwner() {
+		t.Fatal("legacy workspace must own its runtime")
+	}
+}
+
+func TestServeHostWorkspaceOption(t *testing.T) {
+	if !parseWorkspaceArgs([]string{"--serve-host"}).serveHost {
+		t.Fatal("detached host option ignored")
+	}
+	if parseWorkspaceArgs([]string{"--serve-host", "--legacy-in-tui"}).serveHost {
+		t.Fatal("legacy override ignored")
+	}
+	if !parseWorkspaceArgs([]string{"--legacy-in-tui", "--serve-host"}).serveHost {
+		t.Fatal("host override ignored")
+	}
+}
+
+func TestWorkspaceAttachesToExistingLifecycleOwner(t *testing.T) {
+	root := initProject(t)
+	owner, err := app.Open(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Close()
+	client, err := openWorkspaceRuntime(t.Context(), root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	if client.IsLifecycleOwner() {
+		t.Fatal("terminal acquired host lifecycle")
+	}
+	if err := client.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !owner.IsLifecycleOwner() {
+		t.Fatal("closing terminal released host ownership")
 	}
 }

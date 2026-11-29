@@ -28,7 +28,7 @@ func (h *CommandHandler) handleApprovalDecision(ctx context.Context, args []stri
 	if len(args) > 1 {
 		reason = strings.Join(args[1:], " ")
 	}
-	result, err := authority.runtime.CommandDecideApproval(authority.localControl.Context(ctx), app.ApprovalDecision{Envelope: app.CommandEnvelope{ProjectID: authority.runtime.ProjectIdentity(), SessionID: authority.sessionID, TargetID: record.ID, ExpectedVersion: record.Version, IdempotencyKey: uuid.NewString()}, Digest: record.Digest, Approve: approve, Reason: reason})
+	result, err := authority.submitApprovalDecision(authority.localControl.Context(ctx), app.ApprovalDecision{Envelope: app.CommandEnvelope{ProjectID: authority.runtime.ProjectIdentity(), SessionID: authority.sessionID, TargetID: record.ID, ExpectedVersion: record.Version, IdempotencyKey: uuid.NewString()}, Digest: record.Digest, Approve: approve, Reason: reason})
 	if err != nil {
 		return "", err
 	}

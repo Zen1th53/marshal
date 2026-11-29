@@ -16,6 +16,8 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/model"
 	"golang.org/x/sys/unix"
+
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 type bridge struct {
@@ -113,7 +115,7 @@ func startBridge(ctx context.Context, root, task, binary, lease string, servers 
 			}
 			cmd.Stdout = response
 			cmd.Stderr = io.Discard
-			if err := cmd.Start(); err != nil {
+			if err := workerlaunch.Start(cmd); err != nil {
 				stdin.Close()
 				return
 			}

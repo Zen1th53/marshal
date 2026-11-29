@@ -23,6 +23,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/memory/security"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/project"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 type NativeConversation struct {
@@ -246,7 +247,7 @@ func readNativeHistory(ctx context.Context, provider, root string, add func(stri
 		defer cancel()
 		cmd := exec.CommandContext(childCtx, binary, "session", "list", "--format", "json", "--max-count", "100")
 		cmd.Dir = root
-		data, err := cmd.Output()
+		data, err := workerlaunch.Output(cmd)
 		if err != nil {
 			return errors.Join(indexErr, err)
 		}

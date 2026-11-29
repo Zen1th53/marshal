@@ -17,6 +17,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/adapter/codex"
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/cloud"
 	"github.com/Zen1th53/marshal/internal/collaboration"
 	"github.com/Zen1th53/marshal/internal/constitution"
@@ -33,6 +34,11 @@ import (
 
 // Workspace encapsulates the live Terminal TUI Control Plane over canonical runtime state.
 type Workspace struct {
+	executionHost    *app.ExecutionHost
+	hostTaskObserver sync.Once
+	hostTaskIDs      map[string]bool
+	executionClient  control.Client
+
 	settingNotices map[string]bool
 	// marshalLive is marshal once it exists, for lock-free readers.
 	marshalLive        atomic.Pointer[marshalSession]
@@ -80,6 +86,9 @@ type Workspace struct {
 	// It is nil in a store-only workspace, in which case every Control action
 	// refuses with that reason rather than writing anything locally.
 	runtime *app.Runtime
+	// polling is the app-owned observation source used in host-execution
+	// compositions. Nil keeps the legacy workspace-owned pollers.
+	polling *app.PollingService
 	// projectIdentity is the canonical project id the plan and execution
 	// services are keyed by.
 	projectIdentity projectid.ID
@@ -1009,6 +1018,12 @@ func (w *Workspace) GetUIState() UIState {
 	return state
 }
 
+// SetPollingService attaches the in-process app observation source. Ownership
+// and shutdown remain with the composition root.
+func (w *Workspace) SetPollingService(service *app.PollingService) {
+	w.polling = service
+}
+
 // ExecuteCommand executes an interactive slash command.
 func (w *Workspace) ExecuteCommand(ctx context.Context, line string) (string, error) {
 	res, err := w.cmd.Handle(ctx, line)
@@ -1027,7 +1042,11 @@ func (w *Workspace) Run(ctx context.Context, in io.Reader, out io.Writer) error 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	w.startAttention(ctx)
-	w.startUsage(ctx)
+	if w.polling == nil {
+		w.startUsage(ctx)
+	} else {
+		w.startBackground(ctx, w.observePolling)
+	}
 	defer w.Close()
 	w.out = out
 	if w.terminal != nil && w.terminal.IsTerminal() && in == os.Stdin && out == os.Stdout {
@@ -2299,8 +2318,10 @@ func (w *Workspace) AttachRuntime(runtime *app.Runtime, identity projectid.ID) {
 	if runtime != nil {
 		runtime.SetEgressAlertSink(w.deliverEgressAlert)
 		runtime.SetPermissionSink(w.queuePermission)
-		runtime.SetWorkspaceRecoveryHooks(w.recoveryHooks())
-		w.startRecoveryCoordinator(runtime)
+		if runtime.IsLifecycleOwner() && !runtime.ExecutionHostActive() {
+			runtime.SetWorkspaceRecoveryHooks(w.recoveryHooks())
+			w.startRecoveryCoordinator(runtime)
+		}
 	}
 }
 
@@ -2554,6 +2575,7 @@ func (w *Workspace) controlSource() *ControlSource {
 	return &ControlSource{
 		Authority: &runtimeControlAuthority{
 			runtime:         runtime,
+			mutationClient:  w.executionClient,
 			store:           store,
 			localControl:    localControl,
 			localControlErr: localControlErr,

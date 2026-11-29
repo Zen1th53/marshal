@@ -3,14 +3,14 @@ package tui
 import (
 	"context"
 	"errors"
-	"github.com/Zen1th53/marshal/internal/architectureworkspace"
-	"github.com/Zen1th53/marshal/internal/settingscatalog"
-	"github.com/Zen1th53/marshal/internal/store"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/architectureworkspace"
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/settingscatalog"
+	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
@@ -18,25 +18,64 @@ import (
 // a private link (internal/webboard): it shows the Board and lets the owner
 // press the buttons of the card on screen and write to the Marshal
 // (webboard_act.go). The open Board process
-// hosts it, because it has the data. It is the full interface: the
+// hosts it when no serve host is attached. With serve, the terminal retrieves
+// links as a client and never starts or stops the host's server. It is the full interface: the
 // terminal home shows only what is happening, the one thing needed from the
 // owner and where the Web Board is (board_home.go). It starts with the Board
 // (autoStartWebBoard), and opens in the browser where there is a display;
 // w, the palette and /marshal web reach it again. It stops when the Board
-// closes.
+// closes when hosted locally; a serve-owned Board follows serve's lifetime.
 
 // webBoards holds each workspace's running Web Board.
 var webBoards sync.Map // *Workspace -> *webBoardState
 
 type webBoardState struct {
-	mu     sync.Mutex
-	server *webboard.Server
-	closed bool
+	mu            sync.Mutex
+	server        *webboard.Server
+	closed        bool
+	remote        func(context.Context) (string, error)
+	remoteRunning bool
 	// retry is the task r would retry, noted on the input loop at each
 	// paint (noteWebRetry), "" for none.
 	retry string
 	// opened is set once the browser was opened on it.
 	opened bool
+}
+
+// UseHostBoard selects link retrieval from serve before the terminal starts.
+// Closing this workspace detaches the client and leaves the host Board running.
+func (w *Workspace) UseHostBoard(link func(context.Context) (string, error)) {
+	s := w.webBoard()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if link == nil || s.server != nil || s.remote != nil || s.closed {
+		panic("host Board must be selected once before startup")
+	}
+	s.remote = link
+}
+
+func (w *Workspace) webBoardLink() (string, error) {
+	s := w.webBoard()
+	s.mu.Lock()
+	remote, closed := s.remote, s.closed
+	s.mu.Unlock()
+	if closed {
+		return "", errWorkspaceClosing
+	}
+	if remote != nil {
+		ctx, cancel := context.WithTimeout(w.workers.context(), 5*time.Second)
+		defer cancel()
+		link, err := remote(ctx)
+		s.mu.Lock()
+		s.remoteRunning = err == nil
+		s.mu.Unlock()
+		return link, err
+	}
+	server, err := w.webBoardServer()
+	if err != nil {
+		return "", err
+	}
+	return server.Link()
 }
 
 // webBoardStart and webBoardOpen are the server and the browser opener;
@@ -59,7 +98,7 @@ func webOpenAtStart() bool {
 // off the input loop (Run starts it in the background); the link is never
 // written anywhere.
 func (w *Workspace) autoStartWebBoard(ctx context.Context) {
-	srv, err := w.webBoardServer()
+	url, err := w.webBoardLink()
 	if err != nil {
 		return
 	}
@@ -69,10 +108,6 @@ func (w *Workspace) autoStartWebBoard(ctx context.Context) {
 	}
 	// A fresh one-use link: the page spends it as it opens, so the copy in
 	// the opener's argv or the browser's history is worthless after.
-	url, err := srv.Link()
-	if err != nil {
-		return
-	}
 	if err := webBoardOpen(ctx, url); err != nil {
 		return
 	}
@@ -94,7 +129,7 @@ func (w *Workspace) webState() vm.Web {
 	s := w.webBoard()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	running := false
+	running := s.remoteRunning && !s.closed
 	if s.server != nil {
 		select {
 		case <-s.server.Done():
@@ -154,6 +189,9 @@ func (w *Workspace) webBoardServer() (*webboard.Server, error) {
 	defer s.mu.Unlock()
 	if s.closed {
 		return nil, errWorkspaceClosing
+	}
+	if s.remote != nil {
+		return nil, errors.New("Board is hosted by serve")
 	}
 	if s.server != nil {
 		select {
@@ -217,11 +255,7 @@ func (w *Workspace) closeWebBoard() {
 // browser opener's argv or the browser's history is worthless once the
 // owner's page opened; each /marshal web brings a fresh one.
 func (w *Workspace) marshalWeb() (string, error) {
-	srv, err := w.webBoardServer()
-	if err != nil {
-		return "", err
-	}
-	url, err := srv.Link()
+	url, err := w.webBoardLink()
 	if err != nil {
 		return "", err
 	}
@@ -245,7 +279,8 @@ func (w *Workspace) marshalWeb() (string, error) {
 		}
 	case <-time.After(webOpenGrace):
 	}
-	return "Web Board: opening in your browser (http://" + srv.Addr() + "/, this computer only). Each /marshal web opens a new link.", nil
+	address, _, _ := strings.Cut(url, "?")
+	return "Web Board: opening in your browser (" + address + ", this computer only). Each /marshal web opens a new link.", nil
 }
 
 // openWebBrowser opens the one-use link url in the browser off the input
@@ -287,11 +322,7 @@ func (w *Workspace) openWebBoardKey() {
 		w.recordCommandResult("/marshal web", resp, err)
 		return
 	}
-	srv, err := w.webBoardServer()
-	var url string
-	if err == nil {
-		url, err = srv.Link()
-	}
+	url, err := w.webBoardLink()
 	if err != nil {
 		w.recordCommandResult("/marshal web", "", err)
 		return

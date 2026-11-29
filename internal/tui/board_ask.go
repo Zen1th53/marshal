@@ -7,11 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
 )
@@ -26,84 +26,29 @@ import (
 // cards.
 
 // askStatus is the persisted lifecycle status of an ask record.
-type askStatus string
+type askStatus = app.OwnerQuestionStatus
 
 const (
-	askStatusOpen       askStatus = "open"
-	askStatusAnswered   askStatus = "answered"
-	askStatusSuperseded askStatus = "superseded"
+	askStatusOpen            askStatus = "open"
+	askStatusAnswered        askStatus = "answered"
+	askStatusSuperseded      askStatus = "superseded"
+	markerAskRecordPrefix              = "card:ask:record:"
+	markerAskCurrentKey                = "card:ask:current"
+	markerAskLegacyPrefix              = "card:ask:legacy:"
+	markerAskAdmissionPrefix           = "card:ask:admission:"
 )
 
-const (
-	markerAskRecordPrefix    = "card:ask:record:"
-	markerAskCurrentKey      = "card:ask:current"
-	markerAskLegacyPrefix    = "card:ask:legacy:"
-	markerAskAdmissionPrefix = "card:ask:admission:"
-)
-
-// askChoice is one answer the owner can pick: Key is "enter" for the first
-// (recommended) choice, otherwise one lowercase ASCII letter.
-type askChoice struct {
-	Key   string `json:"key"`
-	Label string `json:"label"`
-}
-
-// askRequestReceipt records the journaled and admitted answer delivery for an
-// ask so replays by ID return the original receipt without re-delivering.
-type askRequestReceipt struct {
-	ReceiptID     string     `json:"receiptId"`
-	Action        string     `json:"action"`
-	ChoiceIndex   int        `json:"choiceIndex"`
-	Label         string     `json:"label"`
-	Actor         string     `json:"actor"`
-	Receiver      string     `json:"receiver"`
-	JournaledAt   time.Time  `json:"journaledAt"`
-	AdmittedAt    *time.Time `json:"admittedAt,omitempty"`
-	DeliveryState string     `json:"deliveryState"` // "journaled", "admitted", "failed"
-}
-
-// askRecord is the durable representation of one ask question and its answer
-// receipt.
-type askRecord struct {
-	Project        string             `json:"project"`
-	ID             string             `json:"id"`
-	Launch         string             `json:"launch"`
-	Revision       int64              `json:"revision"`
-	Status         askStatus          `json:"status"`
-	Question       string             `json:"question"`
-	Choices        []askChoice        `json:"choices"`
-	Digest         string             `json:"digest"`
-	OpenedAt       time.Time          `json:"openedAt"`
-	AnsweredAt     *time.Time         `json:"answeredAt,omitempty"`
-	RequestReceipt *askRequestReceipt `json:"requestReceipt,omitempty"`
-}
-
+type askChoice = app.OwnerQuestionChoice
+type askRequestReceipt = app.OwnerAnswerReceipt
+type askRecord = app.OwnerQuestion
 type askCurrentPointer struct {
 	Project  string `json:"project"`
 	ID       string `json:"id"`
 	Launch   string `json:"launch"`
 	Revision int64  `json:"revision"`
 }
-
-// askAnswerBinding carries the exact identity, launch, revision and actor
-// required to answer an ask card.
-type askAnswerBinding struct {
-	Project  string
-	ID       string
-	Launch   string
-	Revision int64
-	Actor    string
-	Choice   int
-	Key      string
-}
-
-// askAnswerResult describes the outcome of answerAskBound.
-type askAnswerResult struct {
-	Status  string // "answered", "replayed", "refused", "stale"
-	Record  askRecord
-	Receipt *askRequestReceipt
-	Err     error
-}
+type askAnswerBinding = app.OwnerAnswerBinding
+type askAnswerResult = app.OwnerAnswerResult
 
 // askLedgerState holds per-workspace durable ask state and delivery seams.
 type askLedgerState struct {
@@ -413,53 +358,12 @@ func askCardDigest(question string, choices []askChoice) string {
 // refused as invalid, like any other malformed Marshal proposal.
 var errAskChoices = errors.New("invalid ask choices")
 
-// parseAskChoices reads the proposal's choices array: 2 to 4 objects with
-// exactly the string keys "key" and "label". The first key is "enter"; every
-// other key is one lowercase ASCII letter, unique and not "q". Each label is
-// trimmed non-empty, at most 40 bytes, and unique across the choices.
 func parseAskChoices(s string) ([]askChoice, error) {
-	dec := json.NewDecoder(strings.NewReader(s))
-	dec.DisallowUnknownFields()
-	var raw []struct {
-		Key   string `json:"key"`
-		Label string `json:"label"`
-	}
-	if err := dec.Decode(&raw); err != nil {
+	choices, err := app.ParseOwnerQuestionChoices(s)
+	if err != nil {
 		return nil, errAskChoices
 	}
-	if _, err := dec.Token(); err != io.EOF {
-		return nil, errAskChoices
-	}
-	if len(raw) < 2 || len(raw) > 4 {
-		return nil, errAskChoices
-	}
-	keys := map[string]bool{}
-	labels := map[string]bool{}
-	out := make([]askChoice, 0, len(raw))
-	for i, c := range raw {
-		if i == 0 {
-			if c.Key != "enter" {
-				return nil, errAskChoices
-			}
-		} else {
-			if len(c.Key) != 1 || c.Key[0] < 'a' || c.Key[0] > 'z' || c.Key == "q" {
-				return nil, errAskChoices
-			}
-		}
-		if keys[c.Key] {
-			return nil, errAskChoices
-		}
-		keys[c.Key] = true
-		if strings.TrimSpace(c.Label) == "" || len(c.Label) > 40 {
-			return nil, errAskChoices
-		}
-		if labels[c.Label] {
-			return nil, errAskChoices
-		}
-		labels[c.Label] = true
-		out = append(out, askChoice{Key: c.Key, Label: c.Label})
-	}
-	return out, nil
+	return choices, nil
 }
 
 // openAsk shows the ask card, superseding any earlier open card: one open
@@ -577,6 +481,20 @@ func (w *Workspace) openAsk(p marshalProposal) {
 
 // currentAsk is the open card, nil for none.
 func (w *Workspace) currentAsk() *askCard {
+	if w.executionHost != nil {
+		rec, err := w.executionHost.CurrentOwnerQuestion(context.Background())
+		if rec.Source.Launch != "" {
+			if err == nil {
+				var guard *guardAlert
+				if a := w.guardAlertNow(); a != nil && askAboutGuard(rec.Question, rec.Choices) {
+					guard = a
+				}
+				return askCardFromRecord(rec, guard)
+			}
+			return nil
+		}
+	}
+
 	w.ask.mu.Lock()
 	defer w.ask.mu.Unlock()
 	return w.ask.card
@@ -585,6 +503,16 @@ func (w *Workspace) currentAsk() *askCard {
 // clearAsk closes the open card and marks its persisted record superseded if
 // it was still open.
 func (w *Workspace) clearAsk() {
+	if w.executionHost != nil {
+		if rec, err := w.executionHost.CurrentOwnerQuestion(context.Background()); err == nil {
+			if control := w.controlSource(); control != nil {
+				if a, _ := control.Authority.(*runtimeControlAuthority); a != nil && a.localControl != nil {
+					_ = w.executionHost.SupersedeOwnerQuestion(a.localControl.Context(context.Background()), askAnswerBinding{Project: rec.Project, ID: rec.ID, Launch: rec.Launch, Revision: rec.Revision})
+				}
+			}
+		}
+	}
+
 	serial := w.askLedger()
 	serial.answerMu.Lock()
 	defer serial.answerMu.Unlock()
@@ -748,7 +676,7 @@ func (w *Workspace) deliverAskAnswer(ctx context.Context, rec askRecord, label s
 		w.say.next++
 		echoID := w.say.next
 		w.say.mu.Unlock()
-		if err := tr.Send(ctx, chattransport.NewTurn(label)); err != nil {
+		if err := w.sendNativeTurn(ctx, tr, chattransport.NewTurn(label)); err != nil {
 			w.sayNote(sayEcho{id: echoID, At: now, Text: label, State: sayFailed, Why: err.Error()})
 			w.memoryAnswer("The Marshal chat did not take your message: "+err.Error(), true)
 			return fmt.Errorf("%w: %v", errAskAdmissionUncertain, err)
@@ -789,6 +717,40 @@ func (w *Workspace) deliverAskAnswer(ctx context.Context, rec askRecord, label s
 // replays idempotently by ID for the exact same action, and refuses different
 // actions on stale or superseded cards.
 func (w *Workspace) answerAskBound(ctx context.Context, req askAnswerBinding) askAnswerResult {
+	if w.executionHost != nil {
+		if rec, err := w.executionHost.OwnerQuestion(ctx, req.ID); err == nil && rec.Source.Launch != "" {
+			control := w.controlSource()
+			if control == nil {
+				return askAnswerResult{Status: "refused", Err: errNoRuntime}
+			}
+			a, _ := control.Authority.(*runtimeControlAuthority)
+			if a == nil || a.localControl == nil {
+				return askAnswerResult{Status: "refused", Err: errNoRuntime}
+			}
+			result := w.executionHost.AnswerOwnerQuestion(a.localControl.Context(ctx), req)
+			if result.Err == nil {
+				if result.Status == "answered" && result.Receipt != nil {
+					label := result.Receipt.Label
+					w.chat.mu.Lock()
+					w.chat.view.Append(chat.Entry{Role: chat.You, At: time.Now(), Text: label})
+					w.chat.view.SetThinking(true)
+					w.chat.mu.Unlock()
+					w.markMarshalAnswered()
+					w.RecordActivity("You answered: " + label)
+					if a := w.guardAlertNow(); a != nil && askAboutGuard(rec.Question, rec.Choices) {
+						if askChoiceKeeps(label) {
+							w.guardKeepAlert(a)
+						} else if askChoiceUndoes(label) {
+							w.guardAnswered(a, label)
+						}
+					}
+				}
+				w.requestRepaint()
+			}
+			return result
+		}
+	}
+
 	serial := w.askLedger()
 	serial.answerMu.Lock()
 	defer serial.answerMu.Unlock()

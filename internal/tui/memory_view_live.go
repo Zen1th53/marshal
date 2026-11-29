@@ -9,9 +9,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/model"
-	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
+	"github.com/Zen1th53/marshal/internal/viewdata"
 )
 
 // memoryRefreshEvery is how often the open Memory view reads the store
@@ -19,12 +20,12 @@ import (
 var memoryRefreshEvery = 10 * time.Second
 
 // memoryOverviewLimits bounds the queue and the recalls one read returns.
-var memoryOverviewLimits = store.MemoryOverviewLimits{Queue: 20, Recalls: 8}
+var memoryOverviewLimits = viewdata.MemoryOverviewLimits{Queue: 20, Recalls: 8}
 
 // memorySource is everything the Memory view reads and decides through.
 type memorySource interface {
 	// MemoryOverview reads the counts, queue, recalls and tools.
-	MemoryOverview(context.Context) (store.MemoryOverview, error)
+	MemoryOverview(context.Context) (viewdata.MemoryOverview, error)
 	// MemoryRecord reads one record for its evidence.
 	MemoryRecord(context.Context, string) (model.MemoryRecordV2, error)
 	// ReviewMemory keeps a candidate as durable or rejects it and returns
@@ -47,12 +48,12 @@ func (m workspaceMemory) projectID() string {
 	return m.w.projectID
 }
 
-func (m workspaceMemory) MemoryOverview(ctx context.Context) (store.MemoryOverview, error) {
-	return m.w.store.MemoryOverview(ctx, m.projectID(), memoryOverviewLimits)
+func (m workspaceMemory) MemoryOverview(ctx context.Context) (viewdata.MemoryOverview, error) {
+	return m.w.queryReads().MemoryOverview(ctx, control.MemoryOverview{ProjectID: m.projectID(), Limits: memoryOverviewLimits})
 }
 
 func (m workspaceMemory) MemoryRecord(ctx context.Context, id string) (model.MemoryRecordV2, error) {
-	return m.w.store.GetMemoryV2(ctx, m.projectID(), id)
+	return m.w.queryReads().MemoryRecord(ctx, control.MemoryRecord{ProjectID: m.projectID(), ID: id})
 }
 
 func (m workspaceMemory) ReviewMemory(ctx context.Context, id string, keep bool) (string, error) {
@@ -90,7 +91,7 @@ type memoryViewState struct {
 // clampLocked keeps the selection on a candidate the queue still has.
 func (s *memoryViewState) clampLocked() {
 	q := s.snap.Overview.ReviewQueue
-	if slices.ContainsFunc(q, func(it store.MemoryReviewQueueItem) bool { return it.ID == s.selected }) {
+	if slices.ContainsFunc(q, func(it viewdata.MemoryReviewQueueItem) bool { return it.ID == s.selected }) {
 		return
 	}
 	s.selected, s.pending, s.evidence = "", 0, nil
@@ -239,7 +240,7 @@ func (w *Workspace) handleMemoryKey(event KeyEvent) bool {
 	m.mu.Unlock()
 	move := func(delta int) {
 		m.mu.Lock()
-		m.selected = step(q, func(it store.MemoryReviewQueueItem) string { return it.ID }, m.selected, delta)
+		m.selected = step(q, func(it viewdata.MemoryReviewQueueItem) string { return it.ID }, m.selected, delta)
 		m.pending, m.evidence, m.follow = 0, nil, true
 		if len(q) == 0 {
 			m.scroll = min(m.max, max(0, m.scroll+delta))

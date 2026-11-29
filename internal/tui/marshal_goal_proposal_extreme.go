@@ -17,9 +17,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// marshalGoalNextStep tells the Marshal how to establish a missing Goal.
-const marshalGoalNextStep = `No Goal exists yet. Formalize the owner's request: call marshal_proposal_submit with proposal {"action":"goal","value":"<desired outcome, one line>","criteria":"<JSON array of success criteria strings>"}; the runtime creates the Goal and records your confirmation. Then call marshal_project_contract_context again.`
-
 // marshalGoalCriteria decodes the optional criteria field of a goal
 // proposal: a JSON array of 1..12 non-empty single-line strings.
 func marshalGoalCriteria(raw string) ([]string, error) {

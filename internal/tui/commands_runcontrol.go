@@ -63,7 +63,7 @@ func (h *CommandHandler) handleRunControl(ctx context.Context, operation string,
 	}
 	e := app.CommandEnvelope{ProjectID: a.runtime.ProjectIdentity(), SessionID: a.sessionID, TargetID: "run:" + target.RunID,
 		ExpectedVersion: target.Version, IdempotencyKey: uuid.NewString()}
-	result, err := a.runtime.CommandRunControl(a.localControl.Context(ctx), e, operation)
+	result, err := a.submitRunControl(a.localControl.Context(ctx), e, operation)
 	if err != nil {
 		return fmt.Sprintf("%s was NOT performed: %v", verb, err), nil
 	}
@@ -258,7 +258,13 @@ func (h *CommandHandler) handleRunControlAll(ctx context.Context, operation stri
 		}
 		e := app.CommandEnvelope{ProjectID: a.runtime.ProjectIdentity(), SessionID: a.sessionID, TargetID: "run:" + current.RunID,
 			ExpectedVersion: current.Version, IdempotencyKey: uuid.NewString()}
-		if _, err := runControlEach(a.localControl.Context(ctx), a.runtime, e, operation); err != nil {
+		var applyErr error
+		if a.mutationClient != nil {
+			_, applyErr = a.submitRunControl(a.localControl.Context(ctx), e, operation)
+		} else {
+			_, applyErr = runControlEach(a.localControl.Context(ctx), a.runtime, e, operation)
+		}
+		if err := applyErr; err != nil {
 			failed[t.RunID] = err
 		}
 	}

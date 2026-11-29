@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
 	"github.com/Zen1th53/marshal/internal/tui/board/model"
+	"github.com/Zen1th53/marshal/internal/viewdata"
 )
 
 // planPane is the Plan view's one pane: the Board's body, between its
@@ -26,7 +26,7 @@ const viewLoadFailed = "Couldn't load this view. It tries again every 10 seconds
 // planSnapshot is the Plan view's data: the last overview read and when
 // it was read.
 type planSnapshot struct {
-	Overview store.PlanOverview
+	Overview viewdata.PlanOverview
 	// Loaded is set once a read has succeeded; At is when the last read
 	// finished and Err why it failed, if it did.
 	Loaded bool
@@ -49,7 +49,7 @@ type planPaint struct {
 type planGraph struct {
 	// Order is the tasks level by level, each level in plan order: the
 	// order j and k move in.
-	Order []store.PlanTask
+	Order []viewdata.PlanTask
 	Level map[string]int
 	// Levels is how many levels there are.
 	Levels int
@@ -57,9 +57,9 @@ type planGraph struct {
 	Down map[string][]string
 }
 
-func newPlanGraph(tasks []store.PlanTask) planGraph {
+func newPlanGraph(tasks []viewdata.PlanTask) planGraph {
 	g := planGraph{Level: map[string]int{}, Down: map[string][]string{}}
-	byID := map[string]store.PlanTask{}
+	byID := map[string]viewdata.PlanTask{}
 	for _, t := range tasks {
 		byID[t.ID] = t
 	}
@@ -105,7 +105,7 @@ func newPlanGraph(tasks []store.PlanTask) planGraph {
 // planTaskState is the operator's word for a task's state: the Board's
 // when the Board has the task, which also knows a task in verification,
 // else the run's.
-func (v boardVisual) planTaskState(t store.PlanTask) model.TaskState {
+func (v boardVisual) planTaskState(t viewdata.PlanTask) model.TaskState {
 	for _, r := range v.board.Tasks {
 		if r.ID == t.ID {
 			return r.State
@@ -175,7 +175,7 @@ func (v boardVisual) planLines(m planPaint, w, h int) []string {
 		return append(out, "", v.fg("dim", "  the run has no tasks yet"))
 	}
 	g := newPlanGraph(o.Tasks)
-	var sel store.PlanTask
+	var sel viewdata.PlanTask
 	for _, t := range o.Tasks {
 		if t.ID == m.Selected {
 			sel = t
@@ -234,7 +234,7 @@ func (v boardVisual) planLines(m planPaint, w, h int) []string {
 }
 
 // planVersionHead names the run's plan version and when it was approved.
-func planVersionHead(o store.PlanOverview, now time.Time) string {
+func planVersionHead(o viewdata.PlanOverview, now time.Time) string {
 	if o.PlanVersion == 0 {
 		return ""
 	}
@@ -266,7 +266,7 @@ func planClock(at, now time.Time) string {
 // glyph and id. The selected task is highlighted and what it needs and
 // unblocks is in the accent colour. Columns that do not fit scroll to keep
 // the selected task's level in view, and rows to keep it in the rows.
-func (v boardVisual) planGraphLines(g planGraph, sel store.PlanTask, w, rows int) []string {
+func (v boardVisual) planGraphLines(g planGraph, sel viewdata.PlanTask, w, rows int) []string {
 	cw := min(16, max(10, (w-2)/max(1, g.Levels)))
 	fit := max(1, (w-2)/cw)
 	first := 0
@@ -274,7 +274,7 @@ func (v boardVisual) planGraphLines(g planGraph, sel store.PlanTask, w, rows int
 		first = l - fit + 1
 	}
 	last := min(g.Levels, first+fit)
-	cols := make([][]store.PlanTask, g.Levels)
+	cols := make([][]viewdata.PlanTask, g.Levels)
 	for _, t := range g.Order {
 		cols[g.Level[t.ID]] = append(cols[g.Level[t.ID]], t)
 	}

@@ -1,0 +1,140 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
+)
+
+// NewOperatorServer exposes copied observations on a separate endpoint. No
+// operator authority is granted until worker exclusion is enforceable by the
+// host composition. Same-account filesystem permissions alone are insufficient.
+func NewOperatorServer(runtime *app.Runtime, host control.Client) *Server {
+	return NewConfinedOperatorServer(runtime, host, nil)
+}
+
+// WithBoardLinks installs the serve-owned Board before starting the listener.
+func (s *Server) WithBoardLinks(link func() (string, error)) *Server {
+	s.boardLink = link
+	return s
+}
+
+// NewConfinedOperatorServer requires a successful real worker confinement probe
+// before operator mutations can be authenticated. A nil credential is read-only.
+func NewConfinedOperatorServer(runtime *app.Runtime, host control.Client, credential *workerlaunch.Credential) *Server {
+	s := NewServer(runtime)
+	s.operatorStreamLifetime = 5 * time.Minute
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/operator/board/link", s.handle(func(ctx context.Context, r *http.Request) (any, error) {
+		if !credential.Authorizes(r.Header.Get("Authorization")) {
+			return nil, fmt.Errorf("%w: %s", model.ErrPolicyDenied, credential.ExclusionReason())
+		}
+		if s.boardLink == nil {
+			return nil, model.ErrUnavailable
+		}
+		link, err := s.boardLink()
+		return struct{ URL string }{link}, err
+	}))
+	mux.HandleFunc("GET /v1/operator/version", s.handle(func(ctx context.Context, _ *http.Request) (any, error) {
+		return struct{ Version, ProjectID string }{"v1", runtime.ProjectIdentity()}, nil
+	}))
+	mux.HandleFunc("GET /v1/operator/snapshot", s.handle(func(ctx context.Context, r *http.Request) (any, error) {
+		if r.URL.Query().Has("execution") {
+			return host.Snapshot(ctx, control.MarshalExecution{ID: r.URL.Query().Get("execution")})
+		}
+		if id := r.URL.Query().Get("run"); id != "" {
+			return host.Snapshot(ctx, control.Run{ID: id})
+		}
+		return host.Snapshot(ctx, control.Runs{})
+	}))
+	mux.HandleFunc("GET /v1/operator/receipt/{id}", s.handle(func(ctx context.Context, r *http.Request) (any, error) { return host.Receipt(ctx, r.PathValue("id")) }))
+	mux.HandleFunc("POST /v1/operator/submit", s.handle(func(ctx context.Context, r *http.Request) (any, error) {
+		if !credential.Authorizes(r.Header.Get("Authorization")) {
+			return nil, fmt.Errorf("%w: %s", model.ErrPolicyDenied, credential.ExclusionReason())
+		}
+		var wire OperatorCommand
+		if err := decode(r, &wire); err != nil {
+			return nil, err
+		}
+		if wire.ProjectID != "" && wire.ProjectID != runtime.ProjectIdentity() {
+			return nil, model.ErrPolicyDenied
+		}
+		wire.ProjectID = runtime.ProjectIdentity()
+		command, err := wire.Command()
+		if err != nil {
+			return nil, err
+		}
+		local, err := runtime.OpenLocalControl(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return host.Submit(local.Context(ctx), command)
+	}))
+	streams := make(chan struct{}, 16)
+	mux.HandleFunc("GET /v1/operator/events", func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case streams <- struct{}{}:
+			defer func() { <-streams }()
+		default:
+			http.Error(w, "operator event stream capacity reached", http.StatusServiceUnavailable)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), s.operatorStreamLifetime)
+		defer cancel()
+		sub, err := host.Subscribe(ctx, control.Cursor{HostEpoch: r.URL.Query().Get("epoch")})
+		if err != nil {
+			writeError(w, "", err)
+			return
+		}
+		defer sub.Close()
+		controller := http.NewResponseController(w)
+		// Leave normal HTTP response finalization a usable connection when the
+		// stream expires while waiting for the next event.
+		defer controller.SetWriteDeadline(time.Time{})
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("Cache-Control", "no-cache")
+		heartbeat := time.NewTicker(15 * time.Second)
+		defer heartbeat.Stop()
+		for {
+			var payload []byte
+			select {
+			case <-ctx.Done():
+				return
+			case event, ok := <-sub.Events():
+				if !ok {
+					return
+				}
+				data, err := json.Marshal(event)
+				if err != nil {
+					return
+				}
+				payload = append(append([]byte("data: "), data...), '\n', '\n')
+			case <-heartbeat.C:
+				payload = []byte(": heartbeat\n\n")
+			}
+			deadline := time.Now().Add(5 * time.Second)
+			// A blocked write must not extend the stream's total lifetime.
+			if expires, ok := ctx.Deadline(); ok && expires.Before(deadline) {
+				deadline = expires
+			}
+			if controller.SetWriteDeadline(deadline) != nil {
+				return
+			}
+			if _, err := w.Write(payload); err != nil {
+				return
+			}
+			if controller.Flush() != nil {
+				return
+			}
+		}
+	})
+	s.operator = mux
+	return s
+}

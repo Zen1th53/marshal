@@ -4,6 +4,7 @@ package tui
 
 import (
 	"context"
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 )
 
@@ -42,3 +43,18 @@ func configureWorkerDriverExtreme(d driver.Driver, root string, agent *activeTmu
 // nativeMarshalAuthority is true in Extreme: the Marshal keeps the full local
 // MCP authority.
 const nativeMarshalAuthority = true
+
+func configureHostedWorkerDriver(d driver.Driver, root string, identity func() app.NativeAgentRecord) driver.Driver {
+	nativeDrv, ok := d.(driver.Native)
+	if !ok || nativeDrv.ConfigureLaunch != nil {
+		return d
+	}
+	nativeDrv.ConfigureLaunch = func(_ context.Context, r driver.Request, args, env []string) ([]string, []string, func(), error) {
+		taskID := identity().CanonicalTaskID
+		if taskID == "" {
+			taskID = r.Task.PlanTaskID
+		}
+		return ConfigureWorkerMCP(r.Task.Worker, root, taskID, args, env)
+	}
+	return nativeDrv
+}

@@ -12,22 +12,11 @@ import (
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/viewdata"
 )
 
 // ProviderStatus represents the status of a model provider for the MARSHAL TUI Providers view.
-type ProviderStatus struct {
-	Provider        string
-	Model           string
-	VerifiedAt      time.Time
-	ExpiresAt       time.Time
-	Expired         bool
-	LastLimitAt     time.Time
-	LastLimitReason string
-	// LimitUntil is when the newest cooldown says the provider takes work
-	// again; zero when the newest limit did not say.
-	LimitUntil  time.Time
-	ActiveLanes int
-}
+type ProviderStatus = viewdata.ProviderStatus
 
 // providerLimitEventTypes names the structured event types indicating provider limits/quota/cooldown.
 // If the runtime records additional structured limit events in structured_events, include them here.

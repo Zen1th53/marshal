@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/proposalmcp"
@@ -254,5 +255,42 @@ func TestNativeChatTakesOverAwaitedDecisions(t *testing.T) {
 	turns := tr.sentTurns()
 	if len(turns) != 1 || !strings.Contains(turns[0], "/marshal settings control strict") {
 		t.Fatalf("awaited decision not delivered to the native chat: %q", turns)
+	}
+}
+
+func TestNativeChatHostReattachDoesNotLaunchOrSendAgain(t *testing.T) {
+	w, root, dir, tr := nativeChatLaunchFixture(t)
+	host, err := app.NewExecutionHost(w.runtime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Shutdown(context.Background())
+	w.AttachExecutionHost(host)
+	calls := 0
+	nativeChatTransport = func(string) (chattransport.Transport, error) { calls++; return tr, nil }
+	args := []string{"--mcp-config", filepath.Join(dir.path, "claude_mcp.json"), "--", marshalKickoffArgs("claude", root)[0]}
+	if _, err := w.launchNativeChat(t.Context(), "claude", root, "/provider", args, []string{"EXTRA=value"}, dir, nil); err != nil {
+		t.Fatal(err)
+	}
+	w.Close()
+	tr.mu.Lock()
+	closed, sent := tr.closed, len(tr.sent)
+	tr.mu.Unlock()
+	if closed || sent != 1 {
+		t.Fatalf("detach closed transport=%v, sends=%d", closed, sent)
+	}
+	replacement := NewWorkspace(w.runtime.Store(), w.runtime.ProjectID(), "replacement-session")
+	replacement.workDir = root
+	replacement.AttachRuntime(w.runtime, w.runtime.AdmittedProjectIdentity())
+	replacement.AttachExecutionHost(host)
+	defer replacement.Close()
+	if _, err := replacement.runNativeAgent(t.Context(), "claude", nil, "retained briefing"); err != nil {
+		t.Fatal(err)
+	}
+	tr.mu.Lock()
+	closed, sent = tr.closed, len(tr.sent)
+	tr.mu.Unlock()
+	if calls != 1 || closed || sent != 1 {
+		t.Fatalf("reattach: launches=%d, closed=%v, sends=%d", calls, closed, sent)
 	}
 }

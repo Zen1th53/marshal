@@ -1,0 +1,200 @@
+package tui
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/permission"
+)
+
+// AttachExecutionHost selects host composition before workspace work starts.
+// The composition root owns Shutdown; Close only detaches this client.
+func (w *Workspace) AttachExecutionHost(host *app.ExecutionHost) {
+	if host == nil || w.executionHost != nil {
+		panic("execution host must be selected once at startup")
+	}
+	if m := w.marshalLive.Load(); m != nil && m.running.Load() {
+		panic("cannot change execution ownership during a run")
+	}
+	root := w.workDir
+	if w.runtime != nil {
+		root = w.runtime.ProjectRoot()
+	}
+	host.SetNoticeSink(func(id, text string) error {
+		view, err := openMarshalInbox(root)
+		if err != nil {
+			return err
+		}
+		return view.writeNotice(id, text)
+	})
+	if err := host.StartRecovery(w.sessionID); err != nil {
+		panic(err)
+	}
+	if source := w.controlSource(); source != nil {
+		if authority, ok := source.Authority.(*runtimeControlAuthority); ok && authority.localControl != nil {
+			if err := host.BindProposalControl(authority.localControl); err != nil {
+				panic(err)
+			}
+		}
+	}
+	w.executionHost = host
+	w.runtime.SetPermissionSink(func(req permission.Request) { _ = host.QueuePermission(req) })
+	w.executionClient = host
+	w.watchExecutionClient(host)
+}
+
+// AttachExecutionClient selects a detached host without acquiring its lifecycle.
+func (w *Workspace) AttachExecutionClient(client control.Client) {
+	if client == nil || w.executionClient != nil {
+		panic("execution client must be selected once at startup")
+	}
+	w.executionClient = client
+	w.watchExecutionClient(client)
+}
+
+func (w *Workspace) watchExecutionClient(client control.Client) {
+	w.startBackground(w.workers.context(), func(ctx context.Context) {
+		cursor := control.Cursor{}
+		completed := ""
+		for ctx.Err() == nil {
+			sub, err := client.Subscribe(ctx, cursor)
+			if err != nil {
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(250 * time.Millisecond):
+					continue
+				}
+			}
+			for event := range sub.Events() {
+				cursor = event.Cursor
+				if event.TargetID == "goal" || event.Kind == control.ResyncRequired {
+					if snapshot, err := client.Snapshot(ctx, control.ActiveGoal{SessionID: w.sessionID}); err == nil {
+						w.mu.Lock()
+						w.state.Goal = snapshot.ActiveGoal
+						w.mu.Unlock()
+						if snapshot.ActiveGoal.Confirmation.Settled() {
+							w.offerDeferredArchitecture()
+						}
+						w.requestRepaint()
+					}
+				}
+				if event.TargetID == "gates" || event.Kind == control.ResyncRequired {
+					w.refreshGatesSoon()
+				}
+				if w.executionHost != nil {
+					for _, req := range w.executionHost.PendingPermissions() {
+						_ = w.queuePermissionChecked(req)
+					}
+				}
+				m := w.marshalSession()
+				m.mu.Lock()
+				id, provider := m.runID, m.provider
+				m.mu.Unlock()
+
+				snapshot, err := client.Snapshot(ctx, control.MarshalExecution{ID: id})
+				if err != nil {
+					continue
+				}
+				state := snapshot.MarshalExecution
+				id = state.RunID
+				if provider == "" {
+					provider = state.Provider
+				}
+				m.mu.Lock()
+				m.runID = id
+				if m.provider == "" {
+					m.provider = provider
+				}
+				m.mu.Unlock()
+				m.hostRunning.Store(state.Running)
+				panel := hostMarshalPanel(state, provider)
+				w.marshalPublish(m, id, panel)
+				if w.executionHost != nil {
+					w.presentHostContinuations(ctx, state)
+				}
+				if !state.Running && completed != state.RequestID {
+					completed = state.RequestID
+					m.mu.Lock()
+					drain := m.onIdle
+					queued := m.nextProvider != "" || len(m.nextTaskMoves) > 0 || len(m.nextStop) > 0
+					m.mu.Unlock()
+					if queued && drain != nil {
+						drain()
+					}
+					if w.executionHost != nil {
+						w.ensureMarshalDraftWatch(w.workDir, provider, id)
+					}
+				}
+
+			}
+			sub.Close()
+		}
+	})
+}
+
+// marshalHostAmendDecision uses the host's current preview even after reattachment.
+func (w *Workspace) marshalHostAmendDecision(ctx context.Context, approve bool) (string, error) {
+	m := w.marshalSession()
+	m.mu.Lock()
+	id := m.runID
+	m.mu.Unlock()
+	snapshot, err := w.executionClient.Snapshot(ctx, control.MarshalExecution{ID: id})
+	if err != nil {
+		return "", err
+	}
+	state := snapshot.MarshalExecution
+	if state.Running {
+		return "", model.ErrConflict
+	}
+	pending := state.PendingAmendment
+	if pending == nil {
+		return "", errors.New("no major amendment awaits a decision")
+	}
+	revision := pending.Revision
+	if !approve {
+		revision = pending.CurrentRevision
+	}
+	request, err := model.NewID("amend-decision-")
+	if err != nil {
+		return "", err
+	}
+	_, err = w.executionClient.Submit(ctx, control.Command{RequestID: request, IdempotencyKey: request, ProjectID: w.runtime.ProjectIdentity(), SessionID: w.sessionID, TargetID: state.RunID, ExpectedRevision: revision, Operation: control.MarshalAmendDecide{Digest: pending.Digest, Approve: approve}})
+	if err != nil {
+		return "", err
+	}
+	if approve {
+		return "Amendment accepted for application by the host; review and approve the revised plan before execution.", nil
+	}
+	return "Amendment denial submitted to the host.", nil
+}
+
+// hostMarshalPanel keeps polling and event observations consistent, including
+// durable amendment reviews that have not changed the stored run yet.
+func hostMarshalPanel(state control.MarshalExecutionState, provider string) *MarshalPanel {
+	if provider == "" {
+		provider = state.Provider
+	}
+	note := "running"
+	if !state.Running {
+		var cause error
+		if state.Error != "" {
+			cause = errors.New(state.Error)
+		}
+		note, _ = marshalExecuteOutcome(state.Run, cause, state.StopCause != "", state.StopCause)
+	}
+	preview := state.Run
+	if pending := state.PendingAmendment; pending != nil {
+		preview.Tasks = pending.Tasks
+		preview.State = marshal.Drafting
+		note = "major amendment proposed · /marshal amend approve or deny"
+	}
+	panel := newMarshalPanel(state.RunID, provider, preview, note)
+	panel.Stopped = state.Error != ""
+	return panel
+}

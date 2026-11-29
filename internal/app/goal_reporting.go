@@ -5,14 +5,11 @@ import (
 	"errors"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/verification"
+	"github.com/Zen1th53/marshal/internal/viewdata"
 )
 
-type GoalProgress struct {
-	Goal     model.GoalContract
-	Criteria []verification.CriterionProgress
-}
+type GoalProgress = viewdata.GoalProgress
 
 // GoalProgress projects canonical records without updating a verification session.
 func (r *Runtime) GoalProgress(ctx context.Context, sessionID string) (GoalProgress, error) {

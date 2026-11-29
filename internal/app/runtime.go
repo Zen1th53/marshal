@@ -54,13 +54,16 @@ import (
 const localProjectID = "PROJECT-local"
 
 type Runtime struct {
-	noticeDeliveryMu sync.Mutex
+	noticeDeliveryMu  sync.Mutex
+	proposalJournalMu sync.Mutex
 	// projectIdentity* cache ProjectIdentity for projectIdentityTTL.
 	projectIdentityMu    sync.Mutex
 	projectIdentityAt    time.Time
 	projectIdentityValue string
 
+	executionHostActive        bool
 	ownerLock                  *os.File
+	pollingService             *PollingService
 	ownerMu                    sync.Mutex
 	closed                     bool
 	closeErr                   error
@@ -187,6 +190,10 @@ func (r *Runtime) WorkspaceEntitlementRequests() *ULTRARequestService {
 }
 
 type Options struct {
+	// ClientOnly never acquires lifecycle ownership, even if the host exits while opening.
+	ClientOnly bool
+	// RequireLifecycleOwner refuses a competing host before opening state or recovery.
+	RequireLifecycleOwner bool
 	// KnowledgeReadOnly is used by bound query children; their owner prepares indexes.
 	KnowledgeReadOnly bool
 	// DeferKnowledgeIndex skips synchronous project knowledge indexing during
@@ -353,9 +360,15 @@ func OpenWithOptions(ctx context.Context, root string, options Options) (*Runtim
 	if err != nil {
 		return nil, err
 	}
-	ownerLock, err := acquireRuntimeOwner(layout.RuntimeDir)
-	if err != nil && !errors.Is(err, ErrRuntimeOwned) {
-		return nil, err
+	if options.ClientOnly && options.RequireLifecycleOwner {
+		return nil, fmt.Errorf("%w: client cannot require lifecycle ownership", model.ErrInvalid)
+	}
+	var ownerLock *os.File
+	if !options.ClientOnly {
+		ownerLock, err = acquireRuntimeOwner(layout.RuntimeDir)
+		if err != nil && (options.RequireLifecycleOwner || !errors.Is(err, ErrRuntimeOwned)) {
+			return nil, err
+		}
 	}
 	opened := false
 	defer func() {
@@ -894,6 +907,10 @@ func (r *Runtime) Close() error {
 		defer r.ownerMu.Unlock()
 		if r.closed {
 			return r.closeErr
+		}
+		if r.pollingService != nil {
+			r.pollingService.Stop()
+			r.pollingService = nil
 		}
 		// Admission shares ownerMu with Close. Join owned checks while their
 		// store and egress scopes remain available for durable settlement.

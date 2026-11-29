@@ -17,6 +17,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/project"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 // ProviderAuthStatus represents the evidenced authentication state of a provider.
@@ -392,7 +393,7 @@ func probeCodexAuthReadOnly(ctx context.Context, binary string, now time.Time) P
 	cmd.WaitDelay = 50 * time.Millisecond
 	cmd.Env = append(os.Environ(), "NO_COLOR=1")
 
-	out, err := cmd.CombinedOutput()
+	out, err := workerlaunch.CombinedOutput(cmd)
 	text := string(out)
 
 	if err == nil {

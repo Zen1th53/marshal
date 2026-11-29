@@ -10,13 +10,11 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/viewdata"
 )
 
 // MarshalRecord carries a stored value and its revision for guarded updates.
-type MarshalRecord[T any] struct {
-	Value    T
-	Revision int64
-}
+type MarshalRecord[T any] = viewdata.MarshalRecord[T]
 
 func marshalWrite[T any](ctx context.Context, s *Store, table string, keys []string, values []any, value T, expected int64) (int64, error) {
 	tx, err := s.db.BeginTx(ctx, nil)

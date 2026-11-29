@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
 	"github.com/Zen1th53/marshal/internal/usage"
+	"github.com/Zen1th53/marshal/internal/viewdata"
 )
 
 // providerPane is the Providers view's one pane: the Board's body, between
@@ -18,10 +18,10 @@ const providerPane layout.PaneID = "providers"
 // providerSnapshot is the Providers view's data: the last overview read
 // and when it was read.
 type providerSnapshot struct {
-	Providers []store.ProviderStatus
+	Providers []viewdata.ProviderStatus
 	// Installed is a row for each installed provider Providers does not
 	// list: never verified, so it has no harness profile yet.
-	Installed []store.ProviderStatus
+	Installed []viewdata.ProviderStatus
 	// Loaded is set once a read has succeeded; At is when the last read
 	// finished and Err why it failed, if it did.
 	Loaded bool
@@ -48,7 +48,7 @@ type providerPaint struct {
 // providerState is a provider's routing state: "limit" while a cooldown
 // runs, "unverified" when it was never verified, "re-verify" when its harness
 // profile expired, else "ready".
-func providerState(p store.ProviderStatus, now time.Time) string {
+func providerState(p viewdata.ProviderStatus, now time.Time) string {
 	switch {
 	case providerInLimit(p, now):
 		return "limit"
@@ -62,7 +62,7 @@ func providerState(p store.ProviderStatus, now time.Time) string {
 
 // rows is what the view lists and selects: the overview, then the
 // installed providers it does not list.
-func (s providerSnapshot) rows() []store.ProviderStatus {
+func (s providerSnapshot) rows() []viewdata.ProviderStatus {
 	return append(slices.Clone(s.Providers), s.Installed...)
 }
 
@@ -70,19 +70,19 @@ func (s providerSnapshot) rows() []store.ProviderStatus {
 // not list, in the first-use card's order: a provider never verified has no
 // harness profile, but the owner still sees it, its limit and that [v]
 // verifies it. installed is nil before the lookup ran.
-func installedRows(ps []store.ProviderStatus, installed map[string]bool) []store.ProviderStatus {
-	var out []store.ProviderStatus
+func installedRows(ps []viewdata.ProviderStatus, installed map[string]bool) []viewdata.ProviderStatus {
+	var out []viewdata.ProviderStatus
 	for _, f := range firstUseProviders {
-		if !installed[f.name] || slices.ContainsFunc(ps, func(p store.ProviderStatus) bool { return providerWorker(p.Provider) == f.name }) {
+		if !installed[f.name] || slices.ContainsFunc(ps, func(p viewdata.ProviderStatus) bool { return providerWorker(p.Provider) == f.name }) {
 			continue
 		}
-		out = append(out, store.ProviderStatus{Provider: f.name})
+		out = append(out, viewdata.ProviderStatus{Provider: f.name})
 	}
 	return out
 }
 
 // providerInLimit is whether the provider's newest cooldown still runs.
-func providerInLimit(p store.ProviderStatus, now time.Time) bool {
+func providerInLimit(p viewdata.ProviderStatus, now time.Time) bool {
 	return !p.LimitUntil.IsZero() && p.LimitUntil.After(now)
 }
 
@@ -158,7 +158,7 @@ func (v boardVisual) providerLines(m providerPaint, w int) ([]string, int) {
 		return append(out, v.fg("dim", PadCell("  no provider is installed on this machine yet", w))), -1
 	}
 	sel := -1
-	var selected *store.ProviderStatus
+	var selected *viewdata.ProviderStatus
 	for i, p := range rows {
 		st := providerState(p, v.now)
 		col := providerStateColour[st]

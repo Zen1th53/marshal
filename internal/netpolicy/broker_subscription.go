@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 // Shared across runs: only the native CLI writes auth.json. MARSHAL's lock
@@ -158,7 +160,7 @@ func (s *subscriptionSource) runRefresh(ctx context.Context) error {
 	if err != nil {
 		return ErrCredentialBroker
 	}
-	if cmd.Start() != nil {
+	if workerlaunch.Start(cmd) != nil {
 		return ErrCredentialBroker
 	}
 	defer func() { _ = input.Close(); _ = cmd.Process.Kill(); _ = cmd.Wait() }()

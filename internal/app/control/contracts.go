@@ -2,7 +2,27 @@
 // persistence or terminal dependencies. The initial adapter is in-process only.
 package control
 
-import "context"
+import (
+	"context"
+
+	"github.com/Zen1th53/marshal/internal/adapter/claude"
+	"github.com/Zen1th53/marshal/internal/adapter/codex"
+	"github.com/Zen1th53/marshal/internal/adapter/providers"
+	"github.com/Zen1th53/marshal/internal/auth"
+	"github.com/Zen1th53/marshal/internal/authz"
+	"github.com/Zen1th53/marshal/internal/events"
+	"github.com/Zen1th53/marshal/internal/execution"
+	"github.com/Zen1th53/marshal/internal/hostwatch"
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/optimization"
+	"github.com/Zen1th53/marshal/internal/plan"
+	"github.com/Zen1th53/marshal/internal/resources"
+	"github.com/Zen1th53/marshal/internal/settingscatalog"
+	"github.com/Zen1th53/marshal/internal/usage"
+	"github.com/Zen1th53/marshal/internal/verification"
+	"github.com/Zen1th53/marshal/internal/viewdata"
+)
 
 type Client interface {
 	Snapshot(context.Context, Query) (Snapshot, error)
@@ -41,10 +61,154 @@ type RunResume struct{}
 func (RunResume) operation()   {}
 func (RunResume) Name() string { return "run/resume" }
 
+type RunStop struct{}
+
+func (RunStop) operation()   {}
+func (RunStop) Name() string { return "run/stop" }
+
+// MarshalPlan starts planning under host lifetime using the current saved budget.
+type MarshalPlan struct{ Goal string }
+
+func (MarshalPlan) operation()   {}
+func (MarshalPlan) Name() string { return "marshal/plan" }
+
+// MarshalAmend proposes and applies an amendment within the approved scope.
+// Changes requiring new approval remain pending without modifying the current plan.
+type MarshalAmend struct{ Reason string }
+
+func (MarshalAmend) operation()   {}
+func (MarshalAmend) Name() string { return "marshal/amend" }
+
+// MarshalAmendDecide binds a decision to the exact pending amendment.
+// Applying it leaves the revised plan awaiting ordinary plan approval.
+type MarshalAmendDecide struct {
+	Digest  string
+	Approve bool
+}
+
+func (MarshalAmendDecide) operation()   {}
+func (MarshalAmendDecide) Name() string { return "marshal/amend-decide" }
+
+// PendingAmendment is a copied preview; it grants no execution authority.
+type PendingAmendment struct {
+	Digest, Reason  string
+	Revision        int64
+	CurrentRevision int64
+	Plan            plan.ExecutionPlan
+	Tasks           []marshal.Task
+}
+
+type PlanApprovalSnapshot struct {
+	PackDigest, Repository, BaseCommit, TargetRef                    string
+	PlanVersion, Revision                                            int64
+	PlanID, GoalID, ContractDigest, CanonicalScopeDigest             string
+	GoalRevision                                                     int64
+	RouteSummary, TeamSummary, VerificationSummary, TaskCheckSummary string
+	AssignmentSummary                                                string
+	MarshalBudgetSummary, PlanningMode                               string
+	ReviewPolicySummary                                              string
+}
+
+// MarshalApprove binds approval to the exact reviewed plan and destination.
+type MarshalApprove struct{ Reviewed PlanApprovalSnapshot }
+
+func (MarshalApprove) operation()   {}
+func (MarshalApprove) Name() string { return "marshal/approve" }
+
+// MarshalUsePlan binds the current approved canonical plan and starts it.
+type MarshalUsePlan struct{}
+
+func (MarshalUsePlan) operation()   {}
+func (MarshalUsePlan) Name() string { return "marshal/use-plan" }
+
+// MarshalClose authorizes delivery of the run at ExpectedRevision.
+type MarshalClose struct{}
+
+func (MarshalClose) operation()   {}
+func (MarshalClose) Name() string { return "marshal/close" }
+
+// MarshalAuthorizeDelivery grants standing delivery for the reviewed scope and
+// resumes the run under host lifetime.
+type MarshalAuthorizeDelivery struct{ Digest string }
+
+func (MarshalAuthorizeDelivery) operation()   {}
+func (MarshalAuthorizeDelivery) Name() string { return "marshal/authorize-delivery" }
+
+type MarshalExecute struct{}
+
+func (MarshalExecute) operation()   {}
+func (MarshalExecute) Name() string { return "marshal/execute" }
+
+type MarshalResume struct{}
+
+func (MarshalResume) operation()   {}
+func (MarshalResume) Name() string { return "marshal/resume" }
+
+type MarshalStop struct{}
+
+func (MarshalStop) operation()   {}
+func (MarshalStop) Name() string { return "marshal/stop" }
+
+type MarshalExecution struct{ ID string }
+
+func (MarshalExecution) query() {}
+
+type MarshalExecutionState struct {
+	PendingAmendment           *PendingAmendment
+	RunID, Provider, StopCause string
+	Continuations              []string
+	Run                        marshal.Run
+	Running                    bool
+	Error                      string
+	RequestID                  string
+}
+
 type TaskRetry struct{}
 
 func (TaskRetry) operation()   {}
 func (TaskRetry) Name() string { return "task/retry" }
+
+// MarshalRunAction submits a bound request to the durable run writer.
+// Authority comes from the trusted caller context, never this payload.
+type MarshalRunAction struct {
+	Action, TaskID, Worker, Reason, TaskDigest string
+	FreshSession                               bool
+}
+
+func (MarshalRunAction) operation()   {}
+func (MarshalRunAction) Name() string { return "marshal/run-action" }
+
+type ApprovalDecide struct {
+	Digest, Reason string
+	Approve        bool
+}
+
+func (ApprovalDecide) operation()   {}
+func (ApprovalDecide) Name() string { return "approval/decide" }
+
+type DecisionResult struct {
+	ID, Kind, Status string
+	Version          int64
+}
+
+type ChatSend struct {
+	Launch, Owner, Provider, Session, TurnID, Text string
+}
+
+func (ChatSend) operation()   {}
+func (ChatSend) Name() string { return "chat/send" }
+
+// ChatDecide binds an owner answer to the retained provider launch and prompt.
+// Input stays a string so commands remain comparable for replay checks.
+type ChatDecide struct {
+	Launch, Owner, Provider, Session             string
+	AskID, AskProvider, ToolName, Input, Summary string
+	Allow                                        bool
+	Message                                      string
+}
+
+func (ChatDecide) operation()   {}
+func (ChatDecide) Name() string { return "chat/decide" }
 
 type Command struct {
 	RequestID, ProjectID, SessionID, TargetID, IdempotencyKey string
@@ -61,6 +225,82 @@ type RunDTO struct {
 	Tasks                []TaskDTO
 }
 type Snapshot struct {
+	MarshalExecution MarshalExecutionState
+
+	CodexBoundary struct{ Status, Reason string }
+
+	AuthorityVerifyStateBackup viewdata.BackupProof
+
+	NativeProviderModels providers.Catalog
+	LocalCodexSkills     []codex.SkillInfo
+	PreviewCodexSkill    string
+	CodexPlugins         struct {
+		Plugins []codex.PluginInfo
+		Skills  []codex.SkillInfo
+	}
+
+	LatestMarshalRunID string
+	LatestMarshalRun   viewdata.MarshalRecord[marshal.Run]
+	MarshalDecisions   []events.Event
+
+	AuthorityGetRun                     execution.ExecutionRun
+	AuthorityCurrentRunID               string
+	AuthorityTask                       model.Task
+	AuthorityPendingApprovals           []*execution.RuntimeApproval
+	AuthorityResolvedApprovals          []*execution.RuntimeApproval
+	AuthorityApproval                   *execution.RuntimeApproval
+	AuthorityCurrentPlan                viewdata.PlanState
+	AuthorityCheckpoint                 execution.CheckpointRecord
+	AuthorityCheckpoints                []execution.CheckpointRecord
+	AuthorityActiveCanaries             []optimization.Canary
+	AuthorityCanary                     optimization.Canary
+	AuthorityExecutionPlan              plan.ExecutionPlan
+	AuthorityVerification               verification.Session
+	AuthorityCurrentVerification        verification.Session
+	AuthorityAttestation                verification.CompletionAttestation
+	AuthorityPlanTasks                  []model.Task
+	AuthorityMemoryRecord               model.MemoryRecordV2
+	AuthorityRecallRecent               []model.MemoryRecordV2
+	AuthorityRuntimeStatus              viewdata.RuntimeStatus
+	AuthorityCollectResources           resources.Snapshot
+	AuthorityTokenMetadata              []auth.TokenRecord
+	AuthorityCodexHealth                viewdata.CodexHealthReport
+	AuthorityCodexDoctor                codex.DoctorReport
+	AuthorityClaudeHealth               viewdata.ClaudeHealthReport
+	AuthorityClaudeDoctor               claude.DoctorReport
+	AuthorityCodexSessions              []viewdata.CodexSessionSummary
+	AuthorityClaudeSessions             []viewdata.ClaudeSessionSummary
+	AuthorityGoalProgress               viewdata.GoalProgress
+	AuthorityDefaultCodexDispatchAgent  string
+	AuthorityDefaultClaudeDispatchAgent string
+	AuthoritySelectedCodexModel         string
+	AuthoritySelectedClaudeModel        string
+
+	MemoryOverview        viewdata.MemoryOverview
+	MemoryRecord          model.MemoryRecordV2
+	ProviderOverview      []viewdata.ProviderStatus
+	PlanOverview          viewdata.PlanOverview
+	VerifyOverview        viewdata.VerifyOverview
+	SecurityOverview      viewdata.SecurityOverview
+	ActiveGoal            model.GoalContract
+	GoalRevision          model.GoalContract
+	Budget                *model.ConsumedBudget
+	GoalTermination       *model.GoalTermination
+	ActiveLease           model.ActiveLease
+	Grant                 authz.RoleBinding
+	SchemaVersion         int
+	ObjectCount           int
+	Settings              settingscatalog.Snapshot
+	ExecutionPlan         plan.ExecutionPlan
+	Tasks                 []model.Task
+	Agents                []model.Agent
+	Artifacts             []model.Artifact
+	Events                []model.Event
+	ExecutionRuns         []execution.ExecutionRun
+	CodexModelPreference  model.ExecutionModelPreference
+	ClaudeModelPreference model.ExecutionModelPreference
+	ProviderModels        providers.Catalog
+
 	Runs   []RunDTO
 	Cursor Cursor
 }
@@ -68,9 +308,16 @@ type ReceiptState uint8
 
 const (
 	Completed ReceiptState = iota + 1
+	Accepted
+	Failed
 )
 
 type Receipt struct {
+	RunState     string
+	RunExecuting bool
+	RunCommand   marshal.RunCommand
+	Decision     DecisionResult
+
 	RequestID, TargetID string
 	Revision            int64
 	State               ReceiptState
@@ -84,6 +331,7 @@ type EventKind uint8
 const (
 	Invalidated EventKind = iota + 1
 	ResyncRequired
+	ObservationPublished
 )
 
 type Event struct {
@@ -91,7 +339,67 @@ type Event struct {
 	Kind     EventKind
 	TargetID string
 	Revision int64
+	// Observation is a copied, transient host reading. Subscribers may mutate
+	// their copy without affecting the host or another subscriber.
+	Observation *Observation
 }
+
+type Observation struct {
+	Quotas []usage.Quota
+	Host   *HostObservation
+}
+
+type HostObservation struct {
+	Sample        hostwatch.Sample
+	State         hostwatch.State
+	Actions       []hostwatch.Action
+	ThermalNotice string
+}
+
+func (o Observation) Clone() Observation {
+	out := Observation{Quotas: cloneQuotas(o.Quotas)}
+	if o.Host != nil {
+		host := *o.Host
+		host.Sample = cloneHostSample(o.Host.Sample)
+		host.State.ActiveRules = cloneBoolMap(o.Host.State.ActiveRules)
+		host.Actions = append([]hostwatch.Action(nil), o.Host.Actions...)
+		out.Host = &host
+	}
+	return out
+}
+
+func cloneQuotas(in []usage.Quota) []usage.Quota {
+	out := append([]usage.Quota(nil), in...)
+	for i := range out {
+		out[i].Windows = append([]usage.Window(nil), in[i].Windows...)
+		out[i].Offer = append([]usage.ModelGroup(nil), in[i].Offer...)
+	}
+	return out
+}
+
+func cloneHostSample(in hostwatch.Sample) hostwatch.Sample {
+	out := in
+	out.CPUCoreTempC = make(map[string]float64, len(in.CPUCoreTempC))
+	for k, v := range in.CPUCoreTempC {
+		out.CPUCoreTempC[k] = v
+	}
+	out.NVMeTempC = make(map[string]float64, len(in.NVMeTempC))
+	for k, v := range in.NVMeTempC {
+		out.NVMeTempC[k] = v
+	}
+	out.DiskMounts = append([]hostwatch.DiskMountUsage(nil), in.DiskMounts...)
+	out.GPUs = append([]hostwatch.GPUSample(nil), in.GPUs...)
+	return out
+}
+
+func cloneBoolMap(in map[string]bool) map[string]bool {
+	out := make(map[string]bool, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+
 type Subscription interface {
 	Events() <-chan Event
 	Close()

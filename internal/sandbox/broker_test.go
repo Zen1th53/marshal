@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -12,6 +13,9 @@ import (
 )
 
 func TestBrokerWorkerEnvelopeContainsOnlyPublicMaterial(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("bwrap envelopes require the Linux worker socket supervisor")
+	}
 	const secret = "sk-live-host-only-credential-0123456789"
 	broker, err := netpolicy.NewCredentialBroker("codex", "", secret)
 	if err != nil {

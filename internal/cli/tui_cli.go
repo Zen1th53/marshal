@@ -10,8 +10,10 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/Zen1th53/marshal/internal/api"
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/cloud"
+	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/tmux"
@@ -26,7 +28,34 @@ func (c *command) tui(ctx context.Context, args []string) error {
 // runWorkspace launches the full interactive workspace for a ready project.
 func (c *command) runWorkspace(ctx context.Context, runtime *app.Runtime, args []string) error {
 	options := parseWorkspaceArgs(args)
+	var host *app.ExecutionHost
+	var remote *api.Client
+	if options.executionHost && runtime.IsLifecycleOwner() {
+		var err error
+		host, err = app.NewExecutionHost(runtime)
+		if err != nil {
+			return err
+		}
+		defer host.Shutdown(context.Background())
+	}
 	workspace := tui.NewWorkspace(runtime.Store(), runtime.ProjectID(), options.sessionID)
+	if !runtime.IsLifecycleOwner() {
+		layout, err := project.Discover(runtime.ProjectRoot())
+		if err != nil {
+			return err
+		}
+		client, err := api.NewOperatorClient(layout.RuntimeDir)
+		if err != nil {
+			return err
+		}
+		workspace.UseHostBoard(client.OperatorBoardLink)
+		remote = client
+	}
+	if host != nil {
+		// Runtime owns this service; a workspace can detach without stopping
+		// polling or the observation hub.
+		workspace.SetPollingService(runtime.StartPollingService(ctx))
+	}
 	workspace.SetTheme(options.theme, options.animation)
 	// The terminal line about a repository Marshal just started is covered by
 	// the TUI at once; its first Activity line says it again.
@@ -62,6 +91,12 @@ func (c *command) runWorkspace(ctx context.Context, runtime *app.Runtime, args [
 		// Without a binding the execution service cannot be addressed, so
 		// Control refuses rather than acting on a guessed identity.
 		workspace.AttachRuntime(nil, "")
+	}
+
+	if host != nil {
+		workspace.AttachExecutionHost(host)
+	} else if remote != nil {
+		workspace.AttachExecutionClient(remote)
 	}
 
 	// Bring up the Community Cloud for this session, if one is configured.
@@ -102,6 +137,8 @@ func (c *command) runWorkspace(ctx context.Context, runtime *app.Runtime, args [
 }
 
 type workspaceOptions struct {
+	serveHost      bool
+	executionHost  bool
 	sessionID      string
 	theme          tui.ThemeMode
 	animation      bool
@@ -129,6 +166,12 @@ func parseWorkspaceArgs(args []string) workspaceOptions {
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
+		case arg == "--legacy-in-tui":
+			options.serveHost = false
+		case arg == "--serve-host":
+			options.serveHost = true
+		case arg == "--execution-host":
+			options.executionHost = true
 		case arg == "--claude":
 			options.nativeClaude = append([]string{}, args[i+1:]...)
 			return options

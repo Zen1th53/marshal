@@ -14,6 +14,7 @@ import (
 // eventual client boundary while the extraction is incremental.
 func TestTUIImportBoundaryReport(t *testing.T) {
 	root := filepath.Join("..", "..", "tui")
+	storeImports := 0
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -29,6 +30,9 @@ func TestTUIImportBoundaryReport(t *testing.T) {
 			p, _ := strconv.Unquote(im.Path.Value)
 			for _, name := range []string{"store", "worker", "processgroup", "sandbox", "netpolicy"} {
 				if strings.HasSuffix(p, "/internal/"+name) {
+					if name == "store" {
+						storeImports++
+					}
 					t.Logf("WARN: %s imports %s", filepath.ToSlash(path), p)
 				}
 			}
@@ -38,4 +42,5 @@ func TestTUIImportBoundaryReport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Logf("WARN: TUI production store imports: before=37 after=%d", storeImports)
 }

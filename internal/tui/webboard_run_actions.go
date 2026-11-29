@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/processgroup"
 	"github.com/Zen1th53/marshal/internal/store"
@@ -24,13 +25,14 @@ import (
 //	run/stop-workers      the bound run's workers, each process fenced by
 //	                      its own pane, PID and supervisor identity
 //	run/amend.deny        marshalAmendDeny, the terminal's denial
+//	run/close             the host's revision-bound delivery approval
 //
 // Pause, stop and stop-workers bind the approved plan identity (the run
 // revision keeps moving while workers run); resume and the amendment denial
 // also bind the run revision. A changed plan, a pending amendment, a hold or
 // an unfinished operation stops the op from being advertised, and the same
 // check runs again when the admitted op leaves the queue.
-var webRunOps = []string{"run/pause", "run/stop", "run/resume", "run/stop-workers", "run/amend.deny"}
+var webRunOps = []string{"run/pause", "run/stop", "run/resume", "run/close", "run/stop-workers", "run/amend.deny"}
 
 func webRunOp(op string) bool { return slices.Contains(webRunOps, op) }
 
@@ -89,6 +91,21 @@ func (w *Workspace) webRunCapabilities(service *app.MarshalService, run marshal.
 		return append(caps, webboard.SettingCapability{Op: op, Target: target, RunID: runID, Revision: rev, AttemptID: binding})
 	}
 	var caps []webboard.SettingCapability
+	hostIdle := false
+	if w.executionClient != nil {
+		snapshot, err := w.executionClient.Snapshot(w.workers.context(), control.MarshalExecution{ID: runID})
+		if err != nil {
+			return nil
+		}
+		hostIdle = !snapshot.MarshalExecution.Running
+		if review := snapshot.MarshalExecution.PendingAmendment; review != nil {
+			if snapshot.MarshalExecution.Running {
+				return nil
+			}
+			// Durable reviews do not depend on terminal-local amendment flags.
+			return add(nil, "run/amend.deny", review.CurrentRevision, "host-amend:"+review.Digest)
+		}
+	}
 	if run.State == marshal.Closed || run.State == marshal.Drafting {
 		return nil
 	}
@@ -103,6 +120,15 @@ func (w *Workspace) webRunCapabilities(service *app.MarshalService, run marshal.
 	// no Board hold, no writer already driving the run.
 	if run.State == marshal.AwaitingUser && run.Pause != nil && run.Pause.Action == marshal.PauseResume && run.Operation == nil && !pending && !m.dispatchHeld() && service.ActiveExecution(runID) == "" {
 		caps = add(caps, "run/resume", revision, webRunBinding(run, "resume"))
+	}
+	if w.executionClient != nil && hostIdle && run.State == marshal.Verifying && run.CommandFence == "" && run.Operation == nil && run.Pause == nil && !pending && !amended {
+		merged := len(run.Tasks) > 0
+		for _, task := range run.Tasks {
+			merged = merged && task.State == marshal.Merged
+		}
+		if merged {
+			caps = add(caps, "run/close", revision, webRunBinding(run, "close"))
+		}
 	}
 	if amended {
 		caps = add(caps, "run/amend.deny", revision, webRunBinding(run, "amend"))
@@ -140,7 +166,7 @@ func (w *Workspace) webRunCommand(i store.WebIntent, p webboard.SettingPayload, 
 		case "run/pause", "run/stop":
 			op := strings.TrimPrefix(i.Op, "run/")
 			active := service.ActiveExecution(i.RunID) != ""
-			receipt, err := service.CommandRun(authority.localControl.Context(ctx), app.CommandEnvelope{ProjectID: authority.runtime.ProjectIdentity(), SessionID: i.RunID, ExpectedVersion: i.Revision, IdempotencyKey: i.RequestID}, app.RunCommandInput{Operation: op, Reason: p.Reason})
+			receipt, err := w.submitMarshalRunAction(service, authority.localControl.Context(ctx), app.CommandEnvelope{ProjectID: authority.runtime.ProjectIdentity(), SessionID: i.RunID, ExpectedVersion: i.Revision, IdempotencyKey: i.RequestID}, app.RunCommandInput{Operation: op, Reason: p.Reason})
 			if err != nil {
 				return finish("refused", "refused", []string{}, refusedErr(err))
 			}
@@ -165,8 +191,28 @@ func (w *Workspace) webRunCommand(i store.WebIntent, p webboard.SettingPayload, 
 				return finish("refused", "refused", []string{}, refusedErr(err))
 			}
 			return finish("applied", "resume_started", []string{"run-resume"}, webboard.Result{Status: "done", Text: text})
+		case "run/close":
+			_, err := w.executionClient.Submit(authority.localControl.Context(ctx), control.Command{
+				RequestID: i.RequestID, IdempotencyKey: i.RequestID, ProjectID: authority.runtime.ProjectIdentity(), SessionID: w.sessionID,
+				TargetID: i.RunID, ExpectedRevision: i.Revision, Operation: control.MarshalClose{},
+			})
+			if err != nil {
+				return finish("refused", "refused", nil, refusedErr(err))
+			}
+			return finish("applied", "close_submitted", []string{"run-close"}, webboard.Result{Status: "done", Text: "Delivery approved; the host will verify the result and move the target branch."})
 		case "run/amend.deny":
-			text, err := w.marshalAmendDeny()
+			var text string
+			var err error
+			if w.executionClient != nil {
+				_, err = w.executionClient.Submit(authority.localControl.Context(ctx), control.Command{
+					RequestID: i.RequestID, IdempotencyKey: i.RequestID, ProjectID: authority.runtime.ProjectIdentity(),
+					SessionID: w.sessionID, TargetID: i.RunID, ExpectedRevision: i.Revision,
+					Operation: control.MarshalAmendDecide{Digest: strings.TrimPrefix(i.AttemptID, "host-amend:"), Approve: false},
+				})
+				text = "Amendment denial submitted to the host."
+			} else {
+				text, err = w.marshalAmendDeny()
+			}
 			if err != nil {
 				return finish("refused", "refused", []string{}, refusedErr(err))
 			}

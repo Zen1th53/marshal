@@ -1,0 +1,312 @@
+// Package workerlaunch applies the operator credential boundary before provider
+// processes start, including providers launched through a persistent tmux server.
+package workerlaunch
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+
+	"github.com/Zen1th53/marshal/internal/statepath"
+)
+
+// CredentialPath is deliberately independent of project and provider settings:
+// workers in another project must not inherit access to the operator credential.
+func CredentialPath() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".marshal-operator", "credential"), nil
+}
+
+// Prepare scrubs authority from the environment and installs a filesystem deny
+// boundary even before an operator credential is created. exec.Cmd closes inherited file
+// descriptors; explicit protocol descriptors are checked separately below.
+// Call this after assembling argv and env, before attaching protocol pipes.
+func Prepare(cmd *exec.Cmd) error {
+	path, err := CredentialPath()
+	if err != nil {
+		return err
+	}
+	return prepare(cmd, path)
+}
+
+// PrepareSupervised protects a trusted sandbox bootstrap whose final executable
+// installs the inherited socket filter after its namespaces are established.
+func PrepareSupervised(cmd *exec.Cmd) error {
+	path, err := CredentialPath()
+	if err != nil {
+		return err
+	}
+	binary, err := bubblewrapBinary()
+	if err != nil {
+		return err
+	}
+	canonical, err := filepath.EvalSymlinks(cmd.Path)
+	if err != nil {
+		return fmt.Errorf("untrusted worker sandbox bootstrap: %w", err)
+	}
+	trusted, err := filepath.EvalSymlinks(binary)
+	if err != nil || canonical != trusted {
+		return fmt.Errorf("untrusted worker sandbox bootstrap")
+	}
+	// A caller may discover the system tool through a PATH symlink. Execute
+	// through our trusted path so later replacement of that alias has no effect.
+	cmd.Path = binary
+	cmd.Args[0] = binary
+	return prepareCommand(cmd, path, true)
+}
+
+func prepare(cmd *exec.Cmd, path string) error {
+	bootstrap := socketSandboxCommand(append([]string{cmd.Path}, cmd.Args[1:]...))
+	if bootstrap {
+		binary, err := bubblewrapBinary()
+		if err != nil {
+			return err
+		}
+		// Pin automatically recognized envelopes just like PrepareSupervised:
+		// a mutable PATH alias must not replace the trusted bootstrap later.
+		cmd.Path, cmd.Args[0] = binary, binary
+	}
+	return prepareCommand(cmd, path, bootstrap)
+}
+
+func prepareCommand(cmd *exec.Cmd, path string, bootstrap bool) error {
+	env := cmd.Env
+	if env == nil {
+		env = os.Environ()
+	}
+	cmd.Env = scrub(env, path)
+	directory := filepath.Dir(path)
+	if err := os.Mkdir(directory, 0700); err != nil && !os.IsExist(err) {
+		return fmt.Errorf("operator credential directory: %w", err)
+	}
+	dirInfo, err := os.Lstat(directory)
+	if err != nil {
+		return err
+	}
+	if err := validateDirectory(dirInfo); err != nil {
+		return err
+	}
+	directory, err = filepath.EvalSymlinks(directory)
+	if err != nil {
+		return err
+	}
+	canonical := filepath.Join(directory, filepath.Base(path))
+	cmd.Env = scrub(cmd.Env, canonical)
+	info, err := os.Lstat(path)
+	if err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("operator credential boundary: %w", err)
+	}
+	if err == nil {
+		if err := validateCredential(info); err != nil {
+			return err
+		}
+	}
+	files := append([]*os.File(nil), cmd.ExtraFiles...)
+	for _, stream := range []any{cmd.Stdin, cmd.Stdout, cmd.Stderr} {
+		if file, ok := stream.(*os.File); ok {
+			files = append(files, file)
+		}
+	}
+	for _, f := range files {
+		if f == nil {
+			continue
+		}
+		fdInfo, err := f.Stat()
+		if err != nil {
+			return err
+		}
+		// A directory descriptor can retain access to the original filesystem
+		// across a mount boundary, including a credential created after launch.
+		// Provider protocols use pipes. An inherited socket could already be
+		// connected to a host broker, bypassing pathname and network isolation.
+		if fdInfo.IsDir() {
+			return fmt.Errorf("operator credential boundary: directory descriptor refused")
+		}
+		if fdInfo.Mode()&os.ModeSocket != 0 {
+			return fmt.Errorf("operator credential boundary: socket descriptor refused")
+		}
+		if info != nil && os.SameFile(info, fdInfo) {
+			return fmt.Errorf("operator credential boundary: credential descriptor refused")
+		}
+	}
+
+	args := append([]string{cmd.Path}, cmd.Args[1:]...)
+	// This assertion runs inside the boundary and must succeed before any worker
+	// code executes. Failure never falls back to an unrestricted launch.
+	args = append([]string{"/bin/sh", "-c", `if [ -r "$1" ]; then echo 'operator credential confinement failed' >&2; exit 125; fi; shift; exec "$@"`, "credential-boundary", canonical}, args...)
+	socketDirectories := tmuxSocketDirectories()
+	switch runtime.GOOS {
+	case "darwin":
+		var ancestors strings.Builder
+		for ancestor := filepath.Dir(directory); ; ancestor = filepath.Dir(ancestor) {
+			ancestors.WriteString(" (literal " + strconv.Quote(ancestor) + ")")
+			if ancestor == filepath.Dir(ancestor) {
+				break
+			}
+		}
+		profile := `(version 1)(allow default)(deny file-read* file-write* (subpath ` + strconv.Quote(directory) + `))(deny file-write-unlink` + ancestors.String() + `)(deny network-outbound network-inbound (subpath ` + strconv.Quote(directory) + `))(deny process-info* (target others))`
+		// Deny every outbound Unix connection, including brokers outside the
+		// known tmux directories and sockets moved to a different pathname.
+		// Only host-registered worker protocol endpoints are exceptions.
+		unixDeny := `(deny network-outbound (require-all (remote unix-socket)`
+		for _, socket := range allowedWorkerSockets() {
+			unixDeny += `(require-not (literal ` + strconv.Quote(socket) + `))`
+			profile += `(allow network-outbound (literal ` + strconv.Quote(socket) + `))`
+			// A granted name must not be replaced or moved by a worker.
+			profile += `(deny file-write* (literal ` + strconv.Quote(socket) + `))`
+			for ancestor := filepath.Dir(socket); ; ancestor = filepath.Dir(ancestor) {
+				profile += `(deny file-write-unlink (literal ` + strconv.Quote(ancestor) + `))`
+				if ancestor == filepath.Dir(ancestor) {
+					break
+				}
+			}
+		}
+		profile += unixDeny + `))`
+		for _, socketDirectory := range socketDirectories {
+			profile += "(deny network-outbound network-inbound (subpath " + strconv.Quote(socketDirectory) + "))"
+			// Socket filters follow pathnames. Prevent a worker from moving a
+			// host socket or an ancestor outside the denied pathname subtree.
+			profile += "(deny file-write* (subpath " + strconv.Quote(socketDirectory) + "))"
+			for ancestor := filepath.Dir(socketDirectory); ; ancestor = filepath.Dir(ancestor) {
+				profile += "(deny file-write-unlink (literal " + strconv.Quote(ancestor) + "))"
+				if ancestor == filepath.Dir(ancestor) {
+					break
+				}
+			}
+		}
+		cmd.Path = "/usr/bin/sandbox-exec"
+		cmd.Args = append([]string{cmd.Path, "-p", profile}, args...)
+	case "linux":
+		binary, err := bubblewrapBinary()
+		if err != nil {
+			return fmt.Errorf("operator credential confinement requires bubblewrap: %w", err)
+		}
+		cmd.Path = binary
+		// Keep host process roots and descriptors out of the worker's proc
+		// filesystem as well as hiding the credential's ordinary pathname.
+		cmd.Args = []string{binary, "--die-with-parent", "--unshare-user", "--unshare-pid", "--unshare-net", "--bind", "/", "/", "--dev-bind", "/dev", "/dev", "--proc", "/proc", "--tmpfs", directory}
+		for _, socketDirectory := range socketDirectories {
+			// Mask existing socket directories without mutating the host. Inherited
+			// tmux paths may belong to another platform or an arbitrary owner.
+			// The socket supervisor also denies sockets created after launch.
+			info, err := os.Stat(socketDirectory)
+			if os.IsNotExist(err) {
+				continue
+			}
+			if err != nil {
+				return fmt.Errorf("worker tmux socket exclusion: %w", err)
+			}
+			if !info.IsDir() {
+				return fmt.Errorf("worker tmux socket exclusion: not a directory: %s", socketDirectory)
+			}
+			cmd.Args = append(cmd.Args, "--tmpfs", socketDirectory)
+		}
+		grants := allowedWorkerSockets()
+		for _, socket := range grants {
+			cmd.Args = append(cmd.Args, "--ro-bind", socket, socket)
+		}
+		if !bootstrap {
+			args, err = supervisedWorkerArgs(args, grants)
+			if err != nil {
+				return err
+			}
+		}
+		cmd.Args = append(cmd.Args, "--")
+		cmd.Args = append(cmd.Args, args...)
+	default:
+		return fmt.Errorf("operator credential confinement is unavailable on %s", runtime.GOOS)
+	}
+	return nil
+}
+
+// Resolve the confinement tool independently of a provider's restricted PATH.
+// Prefer the system installation over a similarly named provider executable.
+func bubblewrapBinary() (string, error) {
+	for _, path := range []string{"/usr/bin/bwrap", "/bin/bwrap"} {
+		if binary, err := exec.LookPath(path); err == nil {
+			return binary, nil
+		}
+	}
+	return exec.LookPath("bwrap")
+}
+
+func scrub(env []string, path string) []string {
+	result := make([]string, 0, len(env))
+	for _, entry := range env {
+		key, value, ok := strings.Cut(entry, "=")
+		if !ok || strings.HasPrefix(strings.ToUpper(key), "MARSHAL_OPERATOR_") || strings.Contains(value, path) || strings.Contains(value, filepath.Dir(path)) {
+			continue
+		}
+		result = append(result, entry)
+	}
+	return result
+}
+
+// Command constructs the same boundary for a command submitted to tmux. The
+// environment helper scrubs the server's live environment, including stale keys
+// that did not exist in the attaching client's environment.
+func Command(command []string) ([]string, error) {
+	path, err := CredentialPath()
+	if err != nil {
+		return nil, err
+	}
+	if len(command) == 0 {
+		command = []string{"/bin/sh"}
+	} else if len(command) == 1 {
+		command = []string{"/bin/sh", "-c", command[0]}
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	bootstrap := socketSandboxCommand(command)
+	if bootstrap {
+		binary, err := bubblewrapBinary()
+		if err != nil {
+			return nil, err
+		}
+		// The tmux environment helper must execute the same trusted bootstrap
+		// that was recognized above, even if its PATH alias is later replaced.
+		command = append([]string{binary}, command[1:]...)
+	}
+	cmd := exec.Command(executable, append([]string{environmentArg, path}, command...)...)
+	if err := prepareCommand(cmd, path, bootstrap); err != nil {
+		return nil, err
+	}
+	return cmd.Args, nil
+}
+
+// tmuxSocketDirectories covers the standard per-user locations and the server
+// selected by the launching owner. It is not a general broker socket allowlist.
+func tmuxSocketDirectories() []string {
+	uid := strconv.Itoa(os.Getuid())
+	roots := []string{"/tmp", "/var/tmp", os.TempDir(), os.Getenv("TMUX_TMPDIR")}
+	seen := map[string]bool{}
+	var result []string
+	add := func(path string) {
+		if canonical, err := filepath.EvalSymlinks(path); err == nil {
+			path = canonical
+		}
+		if filepath.IsAbs(path) && !seen[path] {
+			seen[path] = true
+			result = append(result, path)
+		}
+	}
+	for _, root := range roots {
+		if root != "" {
+			add(filepath.Join(root, "tmux-"+uid))
+			add(filepath.Join(root, statepath.Name+"-tmux-"+uid, "tmux-"+uid))
+		}
+	}
+	if socket, _, ok := strings.Cut(os.Getenv("TMUX"), ","); ok && filepath.IsAbs(socket) {
+		add(filepath.Dir(socket))
+	}
+	return result
+}

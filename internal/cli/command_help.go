@@ -18,6 +18,7 @@ telemetry enable
 telemetry register
 init
 doctor [--probe-providers] [--deep]
+board
 status
 agent register --name NAME --role ROLE [--provider PROVIDER] [--model MODEL]
 agents
@@ -25,6 +26,10 @@ tasks
 task import tasks.json [--dry-run]
 task show TASK-ID
 task claim TASK-ID --agent AGENT-ID [--revision N]
+task retry TASK-ID --run RUN-ID --revision N [--request-id ID]
+run pause RUN-ID [--revision N] [--request-id ID]
+run resume RUN-ID [--revision N] [--request-id ID]
+run stop RUN-ID [--revision N] [--request-id ID]
 task release TASK-ID
 run TASK-ID [--adapter ADAPTER] [--model MODEL] [--agent AGENT-ID] [--revision N]
 logs TASK-ID
@@ -74,6 +79,7 @@ codex [NATIVE-CODEX-ARGUMENTS...]
 claude [NATIVE-CLAUDE-ARGUMENTS...]
 opencode [NATIVE-OPENCODE-ARGUMENTS...]
 agy [NATIVE-AGY-ARGUMENTS...]
+serve
 daemon
 version`
 
