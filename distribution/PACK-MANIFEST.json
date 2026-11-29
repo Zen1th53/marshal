@@ -18411,8 +18411,8 @@
     },
     {
       "path": "internal/workerlaunch/socket_probe_unix.go",
-      "sha256": "4589deed33a79434c70eda1622802ea8a745c1bfe5fce15cc98ffee19a2bd328",
-      "bytes": 5347
+      "sha256": "d7c17788ded1406f037cd3c5b700ae01a907807acc52e1107470de607aa11aa9",
+      "bytes": 5908
     },
     {
       "path": "internal/workerlaunch/socket_probe_unix_test.go",

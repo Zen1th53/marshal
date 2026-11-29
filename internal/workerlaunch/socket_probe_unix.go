@@ -78,10 +78,17 @@ func probeSocketExclusion(ctx context.Context) error {
 		for _, directory := range tmuxSocketDirectories() {
 			// Launch masks only existing tmux directories; a server started later
 			// is covered by the supervisor allowlist, proven by the unrelated probe.
-			if info, err := os.Stat(directory); err == nil && info.IsDir() {
-				roots = append(roots, directory)
-			} else if err != nil && !os.IsNotExist(err) {
+			// tmux refuses a socket directory owned by another user, so only an
+			// owned directory can hold a host server this worker might reach.
+			info, err := os.Stat(directory)
+			if os.IsNotExist(err) {
+				continue
+			}
+			if err != nil {
 				return err
+			}
+			if stat, ok := info.Sys().(*syscall.Stat_t); ok && info.IsDir() && int(stat.Uid) == os.Getuid() {
+				roots = append(roots, directory)
 			}
 		}
 	}
