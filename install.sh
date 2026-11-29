@@ -67,9 +67,16 @@ fetch() {
 tag="${MARSHAL_VERSION:-}"
 if [ -z "$tag" ]; then
     info "Resolving the latest Marshal release..."
-    tag=$(fetch --max-time 30 "https://api.github.com/repos/$REPO/releases/latest" |
+    tag=$(fetch --max-time 30 "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null |
         sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' |
-        head -n 1)
+        head -n 1) || true
+    if [ -z "$tag" ]; then
+        # The API allows few anonymous requests per address; shared networks
+        # run out. The release page redirect names the latest tag as well.
+        tag=$(curl -fsSIL --connect-timeout 15 --max-time 30 -o /dev/null -w '%{url_effective}' \
+            "https://github.com/$REPO/releases/latest" 2>/dev/null |
+            sed -n 's#.*/releases/tag/\([^/?]*\).*#\1#p') || true
+    fi
     [ -n "$tag" ] || die "could not resolve the latest release; set MARSHAL_VERSION to a tag"
 fi
 version="${tag#v}"
