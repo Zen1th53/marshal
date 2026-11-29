@@ -266,8 +266,17 @@ func Command(command []string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.Command(executable, append([]string{environmentArg, path}, command...)...)
 	bootstrap := socketSandboxCommand(command)
+	if bootstrap {
+		binary, err := bubblewrapBinary()
+		if err != nil {
+			return nil, err
+		}
+		// The tmux environment helper must execute the same trusted bootstrap
+		// that was recognized above, even if its PATH alias is later replaced.
+		command = append([]string{binary}, command[1:]...)
+	}
+	cmd := exec.Command(executable, append([]string{environmentArg, path}, command...)...)
 	if err := prepareCommand(cmd, path, bootstrap); err != nil {
 		return nil, err
 	}

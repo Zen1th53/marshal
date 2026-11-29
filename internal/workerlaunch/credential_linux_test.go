@@ -65,6 +65,40 @@ func TestPreparePinsRecognizedSandboxAlias(t *testing.T) {
 	}
 }
 
+func TestCommandPinsRecognizedSandboxAlias(t *testing.T) {
+	binary, err := bubblewrapBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", t.TempDir())
+	alias := filepath.Join(t.TempDir(), "bwrap")
+	if err := os.Symlink(binary, alias); err != nil {
+		t.Fatal(err)
+	}
+	command := []string{alias, "--", sandboxWorkerExecutable, workerSupervisorArg, "0", "/bin/true"}
+	args, err := Command(command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(alias); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(alias, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, arg := range args {
+		if arg == alias {
+			t.Fatalf("tmux bootstrap retained mutable alias: %v", args)
+		}
+	}
+	if args[len(args)-6] != binary {
+		t.Fatalf("tmux bootstrap lost trusted executable: %v", args)
+	}
+	if command[0] != alias {
+		t.Fatal("Command mutated the caller's argv")
+	}
+}
+
 func TestPrepareDoesNotCreateInheritedTmuxDirectories(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	missing := filepath.Join(t.TempDir(), "unowned", "tmux")
