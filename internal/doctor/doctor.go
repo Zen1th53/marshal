@@ -335,7 +335,13 @@ func Check(ctx context.Context, root string, options Options) Report {
 			})
 		}
 	}
-	probeBwrap(ctx, lookup, run, add)
+	sandboxRun := options.Run
+	if sandboxRun == nil {
+		// The probe launches bubblewrap itself; wrapping it in the worker
+		// boundary would nest namespaces and misreport a working sandbox.
+		sandboxRun = sandboxProbeOutput
+	}
+	probeBwrap(ctx, lookup, sandboxRun, add)
 	if secureDirectory(layout.Artifacts) {
 		add(success("artifacts", "stat artifacts", "artifact directory is writable and mode 0700"))
 	} else {
@@ -461,6 +467,22 @@ func commandOutput(ctx context.Context, path string, args ...string) (string, er
 	var stderr bytes.Buffer
 	command.Stderr = &stderr
 	output, err := workerlaunch.Output(command)
+	if err != nil {
+		return "", fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	return string(output), nil
+}
+
+// sandboxProbeOutput runs the trusted bubblewrap bootstrap the way worker
+// launches do, so the probe exercises the same entry point without nesting.
+func sandboxProbeOutput(ctx context.Context, path string, args ...string) (string, error) {
+	command := exec.CommandContext(ctx, path, args...)
+	var stderr bytes.Buffer
+	command.Stderr = &stderr
+	if err := workerlaunch.PrepareSupervised(command); err != nil {
+		return "", err
+	}
+	output, err := command.Output()
 	if err != nil {
 		return "", fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
 	}

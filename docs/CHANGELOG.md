@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.5
+
+### Fixed
+
+- **The installer no longer depends on the GitHub API.** When the anonymous API
+  limit is used up, the installer reads the latest release from the release page.
+- **`marshal doctor` reports bubblewrap correctly.** The namespace probe no longer
+  runs nested inside the worker boundary.
+
+### Changed
+
+- **`marshal serve` says it is running** and how to open the Board, attach and stop.
+
 ## 0.4.4
 
 ### Changed
