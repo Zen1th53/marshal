@@ -9,7 +9,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"os"
 	"os/exec"
-	"runtime"
 
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 	"path/filepath"
@@ -445,11 +444,6 @@ func probeClaude(ctx context.Context, lookup func(string) (string, error), run f
 }
 
 func probeBwrap(ctx context.Context, lookup func(string) (string, error), run func(context.Context, string, ...string) (string, error), add func(Result)) {
-	if statepath.PublicEngine && runtime.GOOS != "linux" {
-		// Native credential confinement on this platform does not use bubblewrap.
-		add(Result{Name: "bwrap", Verdict: Pass, Method: "edition", Capability: "not used", Detail: "workers run on the host as you; bubblewrap is not required"})
-		return
-	}
 	binary, err := lookup("bwrap")
 	if err != nil {
 		add(Result{Name: "bwrap", Verdict: Degraded, Method: "PATH lookup", Capability: "R2/R3 execution blocked", Detail: "bubblewrap is missing; isolation is process_only"})
