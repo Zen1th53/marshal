@@ -47,9 +47,18 @@ func PrepareSupervised(cmd *exec.Cmd) error {
 	if err != nil {
 		return err
 	}
-	if cmd.Path != binary {
+	canonical, err := filepath.EvalSymlinks(cmd.Path)
+	if err != nil {
+		return fmt.Errorf("untrusted worker sandbox bootstrap: %w", err)
+	}
+	trusted, err := filepath.EvalSymlinks(binary)
+	if err != nil || canonical != trusted {
 		return fmt.Errorf("untrusted worker sandbox bootstrap")
 	}
+	// A caller may discover the system tool through a PATH symlink. Execute
+	// through our trusted path so later replacement of that alias has no effect.
+	cmd.Path = binary
+	cmd.Args[0] = binary
 	return prepareCommand(cmd, path, true)
 }
 
@@ -174,10 +183,18 @@ func prepareCommand(cmd *exec.Cmd, path string, bootstrap bool) error {
 		// filesystem as well as hiding the credential's ordinary pathname.
 		cmd.Args = []string{binary, "--die-with-parent", "--unshare-user", "--unshare-pid", "--unshare-net", "--bind", "/", "/", "--dev-bind", "/dev", "/dev", "--proc", "/proc", "--tmpfs", directory}
 		for _, socketDirectory := range socketDirectories {
-			// Reserve missing locations too: a host server started after this
-			// worker must not become visible through the shared root mount.
-			if err := os.MkdirAll(socketDirectory, 0700); err != nil {
+			// Mask existing socket directories without mutating the host. Inherited
+			// tmux paths may belong to another platform or an arbitrary owner.
+			// The socket supervisor also denies sockets created after launch.
+			info, err := os.Stat(socketDirectory)
+			if os.IsNotExist(err) {
+				continue
+			}
+			if err != nil {
 				return fmt.Errorf("worker tmux socket exclusion: %w", err)
+			}
+			if !info.IsDir() {
+				return fmt.Errorf("worker tmux socket exclusion: not a directory: %s", socketDirectory)
 			}
 			cmd.Args = append(cmd.Args, "--tmpfs", socketDirectory)
 		}

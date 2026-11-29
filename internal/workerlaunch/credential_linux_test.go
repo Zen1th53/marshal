@@ -13,6 +13,48 @@ import (
 	"time"
 )
 
+func TestPrepareSupervisedAcceptsOnlySystemBwrapAliases(t *testing.T) {
+	binary, err := bubblewrapBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", t.TempDir())
+	alias := filepath.Join(t.TempDir(), "bwrap")
+	if err := os.Symlink(binary, alias); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(alias, "--", "/bin/true")
+	if err := PrepareSupervised(cmd); err != nil {
+		t.Fatalf("system bwrap alias rejected: %v", err)
+	}
+	if err := os.Remove(alias); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(alias, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if cmd.Args[len(cmd.Args)-3] != binary {
+		t.Fatalf("bootstrap retained mutable alias: %v", cmd.Args)
+	}
+	if err := PrepareSupervised(exec.Command(alias)); err == nil {
+		t.Fatal("accepted a replacement bootstrap")
+	}
+}
+
+func TestPrepareDoesNotCreateInheritedTmuxDirectories(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	missing := filepath.Join(t.TempDir(), "unowned", "tmux")
+	t.Setenv("TMUX", filepath.Join(missing, "default")+",1,0")
+	t.Setenv("TMUX_TMPDIR", missing)
+	cmd := exec.Command("/bin/true")
+	if err := Prepare(cmd); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Dir(missing)); !os.IsNotExist(err) {
+		t.Fatalf("preparing a worker mutated an inherited tmux path: %v", err)
+	}
+}
+
 func TestWorkerConfinementUsesSystemToolWithProviderPath(t *testing.T) {
 	if _, err := exec.LookPath("/usr/bin/bwrap"); err != nil {
 		if _, err := exec.LookPath("/bin/bwrap"); err != nil {

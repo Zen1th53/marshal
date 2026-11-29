@@ -7086,13 +7086,13 @@
     },
     {
       "path": "internal/doctor/doctor.go",
-      "sha256": "3261bc2e3b6377c38f28697701fd801224552b1345c262757e6f799ac1eacfd2",
-      "bytes": 24161
+      "sha256": "aaf038f36ee08547c252728d4f93fe6e1ce307adbe8e26063b40c05ac23d8fc1",
+      "bytes": 23848
     },
     {
       "path": "internal/doctor/doctor_test.go",
-      "sha256": "5caeaa436c5ecc141bb5524acc4e90fbf78f26843216f50aa7c56bce91cdb2f4",
-      "bytes": 12723
+      "sha256": "c6af69ce97cbddd6b9d520942f0f4941b52ab4f3a963c7578b05cb4928e7f4b3",
+      "bytes": 12451
     },
     {
       "path": "internal/doctor/egm_test.go",
@@ -18351,13 +18351,13 @@
     },
     {
       "path": "internal/workerlaunch/credential.go",
-      "sha256": "021d888b6fcf3c4ab111e827d5c49098cacd6d537ac3efe5cc8e744cf17bc456",
-      "bytes": 9990
+      "sha256": "1c5573d2449a1cf9a2e0b69b27a32dfff44e5be476d5bd9b9543542eb6b4a0b0",
+      "bytes": 10626
     },
     {
       "path": "internal/workerlaunch/credential_linux_test.go",
-      "sha256": "e332ab9681151ebabc53a81750e59dc3a82d19605d4852e0caf68e67e8f1602d",
-      "bytes": 6391
+      "sha256": "fa67222dbe4a3b4c26fbfc5ada2d9474160ea575171398dd0a680c099e9baae6",
+      "bytes": 7700
     },
     {
       "path": "internal/workerlaunch/credential_test.go",
@@ -19196,8 +19196,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "d578c9742e70b14e77f2738d71f09b60fbdff019bc14e49238d534e273f70fcf",
-      "bytes": 554779
+      "sha256": "b6f02e7ed7d0fb9b13ba79e0a9104b7c4969c68c04508a9959a4fd25ddea6473",
+      "bytes": 555091
     },
     {
       "path": "tools/extreme/prq/main_default.go",
