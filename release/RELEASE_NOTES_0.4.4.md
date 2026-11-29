@@ -4,6 +4,7 @@ Safer recovery, clearer readiness, and an architecture you can inspect where you
 
 ## Changed
 
+- **Detached execution host.** `marshal serve` owns the project lifecycle independently of any terminal: it admits runs, keeps recovery polling, and serves the Web Board while detached. `marshal tui --serve-host` attaches to that host as a client; closing the TUI leaves the host and Board running, and Board decisions continue. Operator socket mutations and one-use Board links are enabled only after the runtime worker-socket exclusion proof passes; until then observation stays available but mutations and links are refused. The legacy in-TUI runtime remains the default; `--execution-host` selects a shared execution host inside that legacy mode.
 - **Readiness reflects the checks.** Before the first probe the Board says checking;
   missing access, unavailable tools and unknown capacity show a reason instead of ready.
 - **Updates ask first.** Installation shows the current and target versions and needs

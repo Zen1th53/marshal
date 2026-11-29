@@ -11,6 +11,12 @@ Marshal coordinates multiple AI coding agents to complete software engineering g
 
 ---
 
+## Host mode
+
+By default the runtime lives inside the TUI process: closing the terminal or quitting the TUI stops the run. `marshal serve` starts a detached host that owns the project lifecycle independently of any terminal. `marshal tui --serve-host` attaches to that host as a client; closing the client leaves the host, runs and Web Board running, and Board decisions continue. Operator mutations and one-use Board links are enabled only after the runtime worker-socket exclusion proof passes; if the proof fails, observation still works but mutations and links are refused. The legacy in-TUI mode remains the default; `--execution-host` selects a shared execution host inside that legacy mode.
+
+---
+
 ## 1. Plan (Drafting Phase)
 
 A run begins when you provide a goal—either by pressing `s` on the Board or typing into the docked chat pane. The Marshal fills a requirements card; confirm all on the Web Board or with `y` on the Board, or press `e` and a line's letter to edit an answer.

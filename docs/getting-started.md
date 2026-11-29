@@ -160,6 +160,10 @@ When all tasks pass review and verification:
 
 All keys and screens: [The Board and keys](board-and-keys.md).
 
+## Running without a terminal attached
+
+`marshal serve` starts a detached host that owns the project lifecycle, so runs and the Web Board keep going when no terminal is open. `marshal tui --serve-host` attaches to that host; closing the TUI leaves the host running and Board decisions continue. Operator mutations and one-use Board links are enabled only after the runtime worker-socket exclusion proof passes; if the proof fails, observation still works but mutations and links are refused. The default `marshal` still runs everything inside the TUI process; `--execution-host` enables a shared execution host inside that legacy mode.
+
 ## Updating
 
 `marshal update check` checks without installing. `marshal update install` shows
