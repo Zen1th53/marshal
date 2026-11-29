@@ -315,6 +315,7 @@ func (c command) daemon(ctx context.Context) error {
 			if !credential.ExclusionProven() {
 				fmt.Fprintln(c.stderr, credential.ExclusionReason())
 			}
+			fmt.Fprintln(c.stderr, "Marshal host is running for this project. Open the Board with `marshal board`, attach with `marshal tui --serve-host`, stop with Ctrl-C.")
 			return api.NewConfinedOperatorServer(runtime, host, credential).WithBoardLinks(board.Link).Serve(ctx, socket)
 		},
 	})

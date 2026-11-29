@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "860c49997f45f69140d4cf2fa07c39345c778395167151be1be6c107cf844f72",
-      "bytes": 40789
+      "sha256": "d93d494d5af9dae80d92d9ab741f465809e187ae7ea17480ecf4d725c5c46b50",
+      "bytes": 41197
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -6201,8 +6201,8 @@
     },
     {
       "path": "internal/cli/cli.go",
-      "sha256": "77e99cedbfbe2fec197a5a35060cd4c9a95927b8c57c8acb007167c0ceb4bcc8",
-      "bytes": 36770
+      "sha256": "cfd424dafa0b78a63153e620b841a026789532d4d4ac57a07c5b30fcf39f579d",
+      "bytes": 36936
     },
     {
       "path": "internal/cli/cli_mcp_default.go",
