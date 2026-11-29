@@ -18740,6 +18740,11 @@
       "bytes": 3434
     },
     {
+      "path": "release/RELEASE_NOTES_0.4.5.md",
+      "sha256": "b823b24c563d291eaa17009ab6e72162306786ed042472845684592cb61c5e2e",
+      "bytes": 646
+    },
+    {
       "path": "release/archive/RELEASE_NOTES_0.0.2.md",
       "sha256": "60da76751a5ad983b797e0ecae6816bdd0b60286c8d6ab508211c0a754d3bbf0",
       "bytes": 2823
