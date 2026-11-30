@@ -117,12 +117,17 @@ func (s *SessionImporter) importTranscript(ctx context.Context, projectID string
 		return ImportResult{}, errors.New("provider is required")
 	}
 
+	skipped := 0
 	var sb strings.Builder
 	var latest time.Time
 	for _, m := range tr.Messages {
 		role := strings.ToLower(strings.TrimSpace(m.Role))
 		content := strings.TrimSpace(m.Content)
 		if (role != "user" && role != "assistant") || content == "" {
+			continue
+		}
+		if role == "user" && !meaningfulUserContent(content) {
+			skipped++
 			continue
 		}
 		// Only kinds this package defines may label a record. An arbitrary
@@ -141,6 +146,9 @@ func (s *SessionImporter) importTranscript(ctx context.Context, projectID string
 	}
 	body := strings.TrimSpace(sb.String())
 	if body == "" {
+		if skipped > 0 {
+			return ImportResult{SkippedCount: skipped}, nil
+		}
 		return ImportResult{}, errors.New("session contains no importable messages")
 	}
 
@@ -208,6 +216,19 @@ func (s *SessionImporter) importTranscript(ctx context.Context, projectID string
 	rec.ContentDigest = digest
 	return ImportResult{
 		ImportedRecords: []model.MemoryRecordV2{rec},
-		SkippedCount:    0,
+		SkippedCount:    skipped,
 	}, nil
+}
+
+// meaningfulUserContent excludes greetings, acknowledgements and one- or
+// two-letter fragments. Any other text, however short, may carry a project fact
+// (a name, a value, a credential that redaction must see) and is kept.
+func meaningfulUserContent(content string) bool {
+	text := strings.ToLower(strings.Trim(strings.TrimSpace(content), ".!?, "))
+	switch text {
+	case "hello", "hi", "hey", "hello there", "hi there", "good morning", "good afternoon", "good evening",
+		"thanks", "thank you", "ok", "okay", "yes", "no", "salom", "rahmat", "xa", "ha", "yo'q", "do it", "go", "continue":
+		return false
+	}
+	return len([]rune(text)) > 2
 }

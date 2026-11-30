@@ -287,3 +287,44 @@ func TestClaudeExitDuringPendingTurnIsFailure(t *testing.T) {
 		t.Fatalf("incomplete turn did not fail: %+v", event)
 	}
 }
+
+func TestDurableNewMessageRetiresUncertainWithoutReplay(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "outbox.json")
+	old := NewTurn("Hello.")
+	d := durableFixture(t, newRecorded(), path)
+	if err := d.Prepare(old); err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	r := newRecorded()
+	recovered := durableFixture(t, r, path)
+	var abandoned Turn
+	recovered.OnAbandon = func(turn Turn) { abandoned = turn }
+	fresh := NewTurn("hu")
+	if err := recovered.Send(t.Context(), fresh); err != nil {
+		t.Fatal(err)
+	}
+	if abandoned != old || len(r.sends) != 1 || r.sends[0] != fresh {
+		t.Fatal("new turn did not retire old turn safely")
+	}
+	if err := recovered.Send(t.Context(), old); err != nil {
+		t.Fatal(err)
+	}
+	if err := recovered.Send(t.Context(), fresh); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.sends) != 1 {
+		t.Fatal("duplicate send")
+	}
+	if err := recovered.Send(t.Context(), NewTurn("another")); err == nil {
+		t.Fatal("active fence lost")
+	}
+	recovered.Close()
+	again := durableFixture(t, newRecorded(), path)
+	if len(again.state.Abandoned) != 1 || again.state.Abandoned[0] != old {
+		t.Fatal("abandonment not persisted")
+	}
+	if err := again.Send(t.Context(), old); err != nil {
+		t.Fatal(err)
+	}
+}

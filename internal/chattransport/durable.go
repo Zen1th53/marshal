@@ -17,19 +17,22 @@ import (
 // that offers no idempotency contract.
 type Durable struct {
 	Transport
-	mu       sync.Mutex
-	path     string
-	state    outbox
-	active   string
-	prepared string
-	events   chan Event
-	done     chan struct{}
-	once     sync.Once
+	// OnAbandon reports a persisted retirement; it must not call back into Durable.
+	OnAbandon func(Turn)
+	mu        sync.Mutex
+	path      string
+	state     outbox
+	active    string
+	prepared  string
+	events    chan Event
+	done      chan struct{}
+	once      sync.Once
 }
 type outbox struct {
 	Version   int
 	Pending   *Turn
 	Completed []string
+	Abandoned []Turn
 }
 
 func NewTurn(text string) Turn {
@@ -145,7 +148,19 @@ func (d *Durable) prepare(t Turn) error {
 			}
 			return nil
 		}
-		return fmt.Errorf("message %s has uncertain or pending delivery; /view chat pending shows its saved text; check provider history before /view chat resolve %s", d.state.Pending.ID, d.state.Pending.ID)
+		if d.state.Pending.ID == t.ID || d.active != "" || d.prepared != "" {
+			return fmt.Errorf("message %s has uncertain or pending delivery; /view chat pending shows its saved text; check provider history before /view chat resolve %s", d.state.Pending.ID, d.state.Pending.ID)
+		}
+		old := d.state
+		abandoned := *d.state.Pending
+		d.state.Abandoned = append(append([]Turn(nil), d.state.Abandoned...), abandoned)
+		if err := d.complete(abandoned.ID); err != nil {
+			d.state = old
+			return err
+		}
+		if d.OnAbandon != nil {
+			d.OnAbandon(abandoned)
+		}
 	}
 	d.state.Pending = &t
 	if err := d.save(); err != nil {
@@ -237,4 +252,11 @@ func (d *Durable) Close() error {
 		return d.Transport.Close()
 	}
 	return nil
+}
+
+// InFlight reports whether this process is preparing or sending a turn.
+func (d *Durable) InFlight() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.active != "" || d.prepared != ""
 }

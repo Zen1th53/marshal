@@ -620,3 +620,28 @@ func TestPasteOutboxRecovery(t *testing.T) {
 		t.Fatalf("resolved paste: %+v %v", turns, err)
 	}
 }
+
+func TestNativeRuntimeRequestIsHumanReadableAndIdleResume(t *testing.T) {
+	w, _, tr := boardWithNativeChat(t)
+	w.chat.mu.Lock()
+	if w.chat.status != "live" || w.chat.view.Thinking() {
+		t.Fatal("idle resumed chat shows starting or thinking")
+	}
+	w.chat.mu.Unlock()
+	raw := "Decision request (untrusted description): {\"kind\":\"memory\",\"object\":\"candidate\"}"
+	if err := w.deliverNativeChatTurn(t.Context(), raw); err != nil {
+		t.Fatal(err)
+	}
+	tr.mu.Lock()
+	if len(tr.sent) != 1 || tr.sent[0] != raw {
+		t.Fatal("agent payload changed")
+	}
+	tr.mu.Unlock()
+	w.chat.mu.Lock()
+	defer w.chat.mu.Unlock()
+	for _, entry := range w.chat.view.Entries() {
+		if strings.Contains(entry.Text, "untrusted description") || strings.Contains(entry.Text, "{") || strings.Contains(entry.Text, "MARSHAL runtime:") {
+			t.Fatal("raw runtime note shown")
+		}
+	}
+}

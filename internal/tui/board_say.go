@@ -123,6 +123,9 @@ func (w *Workspace) sayEchoList() []sayEcho {
 
 // sayNote adds or replaces the echo of message e.id and repaints.
 func (w *Workspace) sayNote(e sayEcho) {
+	if e.Runtime {
+		e.Text = nativeChatVisibleText(e.Text)
+	}
 	w.say.mu.Lock()
 	i := slices.IndexFunc(w.say.echo, func(have sayEcho) bool { return have.id == e.id })
 	if i >= 0 {
@@ -169,7 +172,11 @@ func (w *Workspace) sayAs(ctx context.Context, text string, runtime bool) int {
 	tr := w.chat.tr
 	if tr != nil {
 		w.chat.view.ScrollEnd()
-		w.chat.view.Append(chat.Entry{Role: role, At: now, Text: text})
+		visible := text
+		if runtime {
+			visible = nativeChatVisibleText(text)
+		}
+		w.chat.view.Append(chat.Entry{Role: role, At: now, Text: visible})
 		w.chat.view.SetThinking(true)
 	}
 	w.chat.mu.Unlock()
@@ -185,6 +192,7 @@ func (w *Workspace) sayAs(ctx context.Context, text string, runtime bool) int {
 		if durable, ok := tr.(*chattransport.Durable); ok && w.executionHost == nil {
 			if err := durable.Prepare(turn); err != nil {
 				echo.State, echo.Why = sayFailed, err.Error()
+				w.nativeChatSendFailed(tr)
 				w.sayNote(echo)
 				if !runtime {
 					w.composer.SetText(text)
@@ -198,6 +206,7 @@ func (w *Workspace) sayAs(ctx context.Context, text string, runtime bool) int {
 		w.sayNote(echo)
 		w.startBackground(bg, func(ctx context.Context) {
 			if err := w.sendNativeTurn(ctx, tr, turn); err != nil {
+				w.nativeChatSendFailed(tr)
 				w.sayNote(sayEcho{id: id, At: now, Text: text, State: sayFailed, Why: err.Error(), Runtime: runtime})
 				w.memoryAnswer(sayWhose(runtime, "The Marshal chat did not take your message: ", "The Marshal chat did not take Marshal's notice: ")+err.Error(), true)
 			}

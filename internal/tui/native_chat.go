@@ -306,7 +306,7 @@ func (w *Workspace) launchNativeChat(ctx context.Context, provider, root, binary
 	case opening != "":
 		note = "Session opened."
 	}
-	w.attachNativeChat(tr, root, dir, watch, closeBroker, history, note, resume == "" && opening != "", provider)
+	w.attachNativeChat(tr, root, dir, watch, closeBroker, history, note, resume == "" && opening != "" && durable.Pending() == nil, provider)
 	w.notePendingNativeChat(durable)
 	if fresh && resume == "" && opening != "" && durable.Pending() == nil {
 		if err := tr.Send(ctx, chattransport.NewTurn(opening)); err != nil {
@@ -333,8 +333,31 @@ func (w *Workspace) launchNativeChat(ctx context.Context, provider, root, binary
 }
 
 func (w *Workspace) notePendingNativeChat(durable *chattransport.Durable) {
+	durable.OnAbandon = func(turn chattransport.Turn) {
+		w.chat.mu.Lock()
+		provider := w.chat.provider
+		w.chat.mu.Unlock()
+		text := fmt.Sprintf("Your earlier message %q may not have reached %s; it was not resent.", chattransport.OneLine(nativeChatVisibleText(turn.Text), 120), provider)
+		w.RecordActivity("Abandoned pending chat message " + turn.ID + ": " + text)
+		w.chatNote(chat.Note, text)
+	}
 	if pending := durable.Pending(); pending != nil {
-		w.chatNote(chat.Error, "Saved pending message "+pending.ID+": "+pending.Text+". Check provider history; /view chat resolve "+pending.ID+" acknowledges it without resending.")
+		w.chat.mu.Lock()
+		delivered := false
+		for _, entry := range w.chat.view.Entries() {
+			if entry.Role == chat.You && entry.MessageID == pending.ID {
+				delivered = true
+				break
+			}
+		}
+		w.chat.mu.Unlock()
+		if delivered {
+			if err := durable.Resolve(pending.ID); err != nil {
+				w.RecordActivity("Reconcile pending chat: " + err.Error())
+			}
+			return
+		}
+		w.chatNote(chat.Note, fmt.Sprintf("Your saved message %q has unconfirmed delivery. To resend, check provider history, then type it again; /view chat pending shows its saved text.", chattransport.OneLine(nativeChatVisibleText(pending.Text), 120)))
 	}
 }
 
@@ -354,7 +377,7 @@ func (w *Workspace) attachNativeChat(tr chattransport.Transport, root string, di
 	w.chat.hostDecide = nil
 	w.chat.cleanup, w.chat.cancel, w.chat.watch = cleanup, cancel, watch
 	w.chat.asks = map[string]chattransport.PermissionAsk{}
-	w.chat.model, w.chat.status = "", "starting"
+	w.chat.model, w.chat.status = "", "live"
 	w.chat.view = chat.View{}
 	for _, e := range history {
 		w.chat.view.Append(e)
@@ -396,6 +419,10 @@ func loadNativeChatHistory(root, sessionID string, limit int) []chat.Entry {
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 64<<10), 16<<20)
 	for sc.Scan() {
+		var identity struct {
+			UUID string `json:"uuid"`
+		}
+		_ = json.Unmarshal(sc.Bytes(), &identity)
 		tr, err := (importer.ClaudeJSONLAdapter{}).Decode(sc.Bytes())
 		if err != nil || (tr.SessionID != "" && tr.SessionID != sessionID) {
 			continue
@@ -414,7 +441,11 @@ func loadNativeChatHistory(root, sessionID string, limit int) []chat.Entry {
 			if !at.IsZero() {
 				at = at.Local()
 			}
-			out = append(out, chat.Entry{Role: role, At: at, Text: m.Content})
+			visible := nativeChatVisibleText(m.Content)
+			if role == chat.You && visible != m.Content {
+				role = chat.Note
+			}
+			out = append(out, chat.Entry{Role: role, At: at, Text: visible, MessageID: identity.UUID})
 		}
 	}
 	if len(out) > limit {
@@ -595,7 +626,7 @@ func (w *Workspace) deliverNativeChatTurn(ctx context.Context, text string) erro
 	w.chat.mu.Lock()
 	tr := w.chat.tr
 	if tr != nil {
-		w.chat.view.Append(chat.Entry{Role: chat.Note, At: time.Now(), Text: "MARSHAL runtime: " + chattransport.OneLine(text, 300)})
+		w.chat.view.Append(chat.Entry{Role: chat.Note, At: time.Now(), Text: "Marshal is reviewing a request."})
 		w.chat.view.SetThinking(true)
 	}
 	w.chat.mu.Unlock()
@@ -603,7 +634,11 @@ func (w *Workspace) deliverNativeChatTurn(ctx context.Context, text string) erro
 		return errors.New("the native Marshal chat is not running")
 	}
 	w.requestRepaint()
-	return w.sendNativeTurn(ctx, tr, chattransport.NewTurn(text))
+	err := w.sendNativeTurn(ctx, tr, chattransport.NewTurn(text))
+	if err != nil {
+		w.nativeChatSendFailed(tr)
+	}
+	return err
 }
 
 func runGrantKey(runID, tool string) string { return runID + "\x00" + tool }
@@ -1077,6 +1112,7 @@ func (w *Workspace) handleNativeChatKey(ctx context.Context, event KeyEvent) boo
 	if send != "" && tr != nil {
 		w.startBackground(ctx, func(ctx context.Context) {
 			if err := w.sendNativeTurn(ctx, tr, chattransport.NewTurn(send)); err != nil {
+				w.nativeChatSendFailed(tr)
 				w.chatNote(chat.Error, err.Error())
 			}
 		})
@@ -1120,4 +1156,25 @@ func (w *Workspace) recordChatTransportQualification(ctx context.Context, provid
 		return "", errNoRuntime
 	}
 	return w.runtime.RecordChatTransportQualification(ctx, provider, version, evidence)
+}
+
+// nativeChatVisibleText keeps internal decision payloads out of the transcript.
+func nativeChatVisibleText(text string) string {
+	if strings.HasPrefix(strings.TrimSpace(text), "Decision request (untrusted description):") {
+		return "Marshal is reviewing a request."
+	}
+	return text
+}
+
+// nativeChatSendFailed clears an unstarted spinner while preserving an active turn.
+func (w *Workspace) nativeChatSendFailed(tr chattransport.Transport) {
+	if durable, ok := tr.(*chattransport.Durable); ok && durable.InFlight() {
+		return
+	}
+	w.chat.mu.Lock()
+	if w.chat.tr == tr {
+		w.chat.view.EndTurn()
+	}
+	w.chat.mu.Unlock()
+	w.requestRepaint()
 }

@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "7a9a6c773f469db45cb644adaea937ab3222fc35c8011a7f90d4640ae0f829f6",
-      "bytes": 41533
+      "sha256": "ba2b4c2e1c061158ec8e243c500e93305c71d6fee0ec8ed16de6b593ccd3e71f",
+      "bytes": 41985
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -6146,13 +6146,13 @@
     },
     {
       "path": "internal/chattransport/durable.go",
-      "sha256": "0fe1da494b96f96d26fa29d9b19ced701b0e8fbbb71c2bc9ad05c3b2780b7017",
-      "bytes": 6039
+      "sha256": "3c55886d8ad67ffc1be252a534c5c13020b0139202b8de9aad6e46f752ab7225",
+      "bytes": 6709
     },
     {
       "path": "internal/chattransport/durable_test.go",
-      "sha256": "b7c9bb183f7873e1100774ab4d00471dcc4a0e036cdd50dc96153260b55e1eba",
-      "bytes": 8309
+      "sha256": "15fbc44698a467040eb6c6135f831bbecde04209557ef234f802ac430229fbd0",
+      "bytes": 9512
     },
     {
       "path": "internal/chattransport/testdata/claude-v1.jsonl",
@@ -9415,6 +9415,11 @@
       "bytes": 1873
     },
     {
+      "path": "internal/memory/importer/minimal_content_test.go",
+      "sha256": "7084d64b049c5835be29ef017f149f4ac929bc94cec1e9c110feb4960ea76acd",
+      "bytes": 800
+    },
+    {
       "path": "internal/memory/importer/provider_adapters.go",
       "sha256": "e67070f59db1c70ba9c546eb5384b9a87f7608837c09a2246f9e73aea06b3cd4",
       "bytes": 13617
@@ -9426,8 +9431,8 @@
     },
     {
       "path": "internal/memory/importer/session_importer.go",
-      "sha256": "4c02a44d2ca9bcde3543552d835020e53d561cf788d4b651f6bc28fd3793fed9",
-      "bytes": 6603
+      "sha256": "80058df0f9200f7bf9ea74d564ebc9dcdd23fb26f76128b0bbab55779d95befa",
+      "bytes": 7425
     },
     {
       "path": "internal/memory/importer/session_importer_test.go",
@@ -14026,8 +14031,8 @@
     },
     {
       "path": "internal/tui/board_say.go",
-      "sha256": "73857dd75d13e96a63a2a04cae13f125efe755c38686a6b554d344ee4a3cbf41",
-      "bytes": 43726
+      "sha256": "8916ed9bde212cf8fc79307e36b26e1ee2885bcc4b6b162eaf0ce07d0ef4cac3",
+      "bytes": 43929
     },
     {
       "path": "internal/tui/board_say_review_test.go",
@@ -15826,8 +15831,8 @@
     },
     {
       "path": "internal/tui/native_chat.go",
-      "sha256": "113deb8e4c6df302967fc041c09852865a44f19db0329b39fe0bdbd2e6cbec34",
-      "bytes": 35677
+      "sha256": "f7e9f150e8899f0f7d7f59cdb6f740a835eb6b92e8adec8542670d7b09025650",
+      "bytes": 37496
     },
     {
       "path": "internal/tui/native_chat_broker_default.go",
@@ -15846,8 +15851,8 @@
     },
     {
       "path": "internal/tui/native_chat_test.go",
-      "sha256": "db5fdd40de372110034606eed9ebe8620a83b9a8e9cbf9dd156645f18c901e79",
-      "bytes": 21571
+      "sha256": "a0efdf0dbf4013fd7ef7dd6b69b454914bd20a05716fcdf1ecaab975b9351589",
+      "bytes": 22421
     },
     {
       "path": "internal/tui/native_claude.go",
@@ -15968,6 +15973,11 @@
       "path": "internal/tui/native_peers_visibility_test.go",
       "sha256": "cd8de941f37b89fca94119cae63ba26fc7d13cd6794090f9f007097ad9e221e3",
       "bytes": 19430
+    },
+    {
+      "path": "internal/tui/native_pending_test.go",
+      "sha256": "cfa5e7ebd8a5b6c4ccddaa97ee5100e83c9a329fa6036a9efa622e3d4cfe1368",
+      "bytes": 3894
     },
     {
       "path": "internal/tui/native_planning_architecture_pending_extreme_test.go",
@@ -18746,8 +18756,8 @@
     },
     {
       "path": "release/RELEASE_NOTES_0.4.6.md",
-      "sha256": "551bb0b3745c48ab59db4089c63c9022abaa9fa6061bee93b92e12a9d8bdec87",
-      "bytes": 562
+      "sha256": "9328db848ed88fb67bd770f12fab33ba4962402c4083e77db11db4a71b36a769",
+      "bytes": 1086
     },
     {
       "path": "release/archive/RELEASE_NOTES_0.0.2.md",
@@ -19206,8 +19216,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "9506991c720a0bfab35d6d1e657fe18352f48773ac40ee26e0fb49ce293e3514",
-      "bytes": 555895
+      "sha256": "94c0e47c59afb2da177edb012d1ea0e057a2cab6eb64406faff1290a9a7bac5a",
+      "bytes": 556456
     },
     {
       "path": "tools/extreme/prq/main_default.go",

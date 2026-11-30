@@ -7,6 +7,13 @@
   providers failed with a DNS or connection error. Workers now share the host
   network. Host Unix sockets, including tmux servers and the operator directory,
   stay out of reach, and name resolution works inside the worker boundary.
+- **The Marshal chat no longer gets stuck behind an unconfirmed message.** If a
+  message was saved but never confirmed, for example because the terminal closed,
+  Marshal now checks the provider's history on resume and closes it when it was
+  delivered. A new message always goes through; an uncertain earlier one is not
+  resent, and the chat says so in one line.
+- **Runtime requests to the Marshal are shown as a short line,** not raw JSON.
+- **Greetings and one-word replies are no longer saved as memory candidates.**
 
 ## Upgrade
 
