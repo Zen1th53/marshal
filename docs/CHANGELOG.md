@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.6
+
+### Fixed
+
+- **Coding agents reach their APIs again on Linux.** Since 0.4.4, workers and the
+  Marshal chat ran without network access, so every provider failed with a DNS or
+  connection error. Workers now share the host network while host Unix sockets stay
+  confined, and name resolution works inside the worker boundary.
+
 ## 0.4.5
 
 ### Fixed

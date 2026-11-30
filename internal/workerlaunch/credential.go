@@ -191,7 +191,7 @@ func prepareCommand(cmd *exec.Cmd, path string, bootstrap bool) error {
 		cmd.Path = binary
 		// Keep host process roots and descriptors out of the worker's proc
 		// filesystem as well as hiding the credential's ordinary pathname.
-		cmd.Args = []string{binary, "--die-with-parent", "--unshare-user", "--unshare-pid", "--unshare-net", "--bind", "/", "/", "--dev-bind", "/dev", "/dev", "--proc", "/proc", "--tmpfs", directory}
+		cmd.Args = []string{binary, "--die-with-parent", "--unshare-user", "--unshare-pid", "--bind", "/", "/", "--dev-bind", "/dev", "/dev", "--proc", "/proc", "--tmpfs", directory}
 		for _, socketDirectory := range socketDirectories {
 			// Mask existing socket directories without mutating the host. Inherited
 			// tmux paths may belong to another platform or an arbitrary owner.
