@@ -267,7 +267,7 @@ disabled. The Board's **Approve delivery** control previews and confirms the exa
 run revision; the host rechecks verification and delivery bindings before moving
 the target branch. Reattaching a terminal observes the same host and final run.
 
-On Linux amd64 and arm64, workers use private PID and network namespaces, with
+On Linux amd64 and arm64, workers use a private PID namespace and the host network, with
 private tmpfs mounts over the operator directory and known tmux socket
 directories. A seccomp supervisor excludes every other host Unix socket pathname;
 only exact host-registered worker API and MCP relay endpoints are exceptions.
@@ -277,11 +277,13 @@ approves an address in worker memory and then resumes that connection syscall.
 Replacing a granted pathname or racing an address cannot redirect it to another
 owner socket. The governed sandbox establishes its namespaces before installing
 the same destination restrictions; its trusted bootstrap never runs worker code
-before the filter is active. Abstract host sockets are excluded by the private
-network namespace. Mount changes, namespace entry, descriptor theft, io_uring,
-named sendto, sendmsg and sendmmsg are refused, including the observer's descriptor
-handoff exception after bootstrap. Ordinary reads, writes and destination-free
-sendto on established sockets remain available. Programs requiring the refused
+before the filter is active. Abstract host sockets are refused by the same
+supervisor. Mount changes, namespace entry, descriptor theft and io_uring are
+refused, including the observer's descriptor handoff exception after bootstrap.
+sendto, sendmsg and sendmmsg run in the supervisor from copied bytes: sends to the
+connected peer without ancillary data, and requests to the kernel over netlink, are
+performed; any other destination or descriptor passing is refused. Ordinary reads
+and writes on established sockets remain available. Programs requiring the refused
 interfaces can fail under this boundary; there is no unrestricted fallback.
 
 The runtime proof tests live host abstract and pathname sockets, including the

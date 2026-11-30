@@ -1,10 +1,19 @@
 # Changelog
 
-## Unreleased
+## 0.4.6
 
 ### Fixed
 
-- Reconcile saved chat messages on resume and allow new messages without replaying uncertain deliveries. Keep runtime requests readable and skip trivial user turns during memory import. Clear idle chat startup state.
+- **Coding agents reach their APIs again on Linux.** Since 0.4.4, workers and the
+  Marshal chat ran without network access, so every provider failed with a DNS or
+  connection error. Workers now share the host network while host Unix sockets stay
+  confined, and name resolution works inside the worker boundary.
+- **The Marshal chat no longer gets stuck behind an unconfirmed message.** On resume,
+  a saved message the provider already received is closed automatically. A new
+  message goes through even when an earlier one is uncertain; the earlier one is
+  not resent, and the chat says so in one line.
+- **Runtime requests to the Marshal are shown as a short line,** not raw JSON.
+- **Greetings and one-word replies are no longer saved as memory candidates.**
 
 ## 0.4.5
 

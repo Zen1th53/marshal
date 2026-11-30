@@ -511,8 +511,16 @@
     },
     {
       "path": "docs/CHANGELOG.md",
+<<<<<<< HEAD
       "sha256": "4b8af21c1362a9e533cf5672551409d94c119c9d33eced6781a67e56bd77a248",
       "bytes": 41441
+||||||| aab83ffc
+      "sha256": "d93d494d5af9dae80d92d9ab741f465809e187ae7ea17480ecf4d725c5c46b50",
+      "bytes": 41197
+=======
+      "sha256": "7a9a6c773f469db45cb644adaea937ab3222fc35c8011a7f90d4640ae0f829f6",
+      "bytes": 41533
+>>>>>>> origin/main
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -531,13 +539,13 @@
     },
     {
       "path": "docs/board-and-keys.md",
-      "sha256": "90f41f14e19cbc024f6ef99309b44341d1bf9418af7097fb635973577e765a25",
-      "bytes": 22959
+      "sha256": "eec528e107717600e27381fd06c689b3e86df541b99dd6cb5ab6a2f1ffa83b06",
+      "bytes": 22976
     },
     {
       "path": "docs/configuration.md",
-      "sha256": "5abfc3a140b8a6440b9f6612100748889f0aca989e271c9c8c87b40469f55fd7",
-      "bytes": 26504
+      "sha256": "621257ba4e9104297bc227bbdc3a2f6922fb0df775ec94fd5a9549d99b215e4b",
+      "bytes": 26679
     },
     {
       "path": "docs/faq.md",
@@ -18361,13 +18369,13 @@
     },
     {
       "path": "internal/workerlaunch/credential.go",
-      "sha256": "276d1f8c6ed9451bea02e7da46558056b7bcd77747a86c3223f36f1828e9d2cb",
-      "bytes": 11223
+      "sha256": "888a3adc94ec93ef63d2e23a85ae6227a0043c38618ebeff5bbbdac6b7b98341",
+      "bytes": 11206
     },
     {
       "path": "internal/workerlaunch/credential_linux_test.go",
-      "sha256": "1baee80f072993e782b4d2aa3a49860f79c182563a5b83ed6d19710475586cfd",
-      "bytes": 9278
+      "sha256": "88aa97c535e58b47c445de93a1fb877f090f3874cb16eb90bde11a9252730be1",
+      "bytes": 9136
     },
     {
       "path": "internal/workerlaunch/credential_test.go",
@@ -18411,8 +18419,8 @@
     },
     {
       "path": "internal/workerlaunch/socket_probe_linux.go",
-      "sha256": "f115488ab33519e04696a94520bad23a68609af735c0f5b9e7bdbef7f4f64a78",
-      "bytes": 2157
+      "sha256": "ccd5599f13e0c6a4b53cfbaa2eb1e3af77af93edbc9568b6d9a7b8d21cc0aafe",
+      "bytes": 1979
     },
     {
       "path": "internal/workerlaunch/socket_probe_other.go",
@@ -18431,8 +18439,8 @@
     },
     {
       "path": "internal/workerlaunch/socket_supervisor_linux.go",
-      "sha256": "d576011979c93283e29fd9b491d8992d964b17ce0c67e5eb3938335b1d202ede",
-      "bytes": 14681
+      "sha256": "b1510b50abd99698d57003386e6d7f8f569d13725adcf836f06769c52a06f8ff",
+      "bytes": 20894
     },
     {
       "path": "internal/workerlaunch/socket_supervisor_linux_test.go",
@@ -18753,6 +18761,11 @@
       "path": "release/RELEASE_NOTES_0.4.5.md",
       "sha256": "b823b24c563d291eaa17009ab6e72162306786ed042472845684592cb61c5e2e",
       "bytes": 646
+    },
+    {
+      "path": "release/RELEASE_NOTES_0.4.6.md",
+      "sha256": "551bb0b3745c48ab59db4089c63c9022abaa9fa6061bee93b92e12a9d8bdec87",
+      "bytes": 562
     },
     {
       "path": "release/archive/RELEASE_NOTES_0.0.2.md",
@@ -19211,8 +19224,16 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
+<<<<<<< HEAD
       "sha256": "4e0b9424628f1289e879da9a56b9b485273c7d75cf12e42b02b2417fb6eb9d74",
       "bytes": 556303
+||||||| aab83ffc
+      "sha256": "969dd099c32c32a09a1b0faf80c1af59de947dfd86ffc1e7eb5c35ac116849ca",
+      "bytes": 555742
+=======
+      "sha256": "9506991c720a0bfab35d6d1e657fe18352f48773ac40ee26e0fb49ce293e3514",
+      "bytes": 555895
+>>>>>>> origin/main
     },
     {
       "path": "tools/extreme/prq/main_default.go",

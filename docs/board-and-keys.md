@@ -222,9 +222,9 @@ renaming a socket or its directory cannot bypass the pathname filter. On Linux
 those directories are reserved before launch, including locations with no server
 yet, and covered with private tmpfs mounts. Failure to reserve a directory
 refuses worker launch. A host server started later in a covered directory stays
-hidden. Workers receive private process and network namespaces. The network namespace excludes
-host abstract Unix sockets and host loopback services; it also means direct
-host networking requires a separately confined relay.
+hidden. Workers receive a private process namespace and share the host network, so
+providers reach their APIs. The socket supervisor refuses every host Unix socket,
+pathname or abstract, except the granted worker API and MCP relay endpoints.
 
 The Linux filesystem exclusions cover known tmux directories, not arbitrary broker sockets
 elsewhere in the filesystem or sockets moved by processes outside the worker
