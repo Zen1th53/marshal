@@ -107,8 +107,51 @@ func Disabled() bool {
 	return value != "" && value != "0" && !strings.EqualFold(value, "false")
 }
 
-// Latest returns the most recent published release.
+// Latest returns the most recent published release. When the API cannot
+// answer, for example because its anonymous limit is used up on a shared
+// network, the release page's redirect names the latest tag instead.
 func (c *Checker) Latest(ctx context.Context) (Release, error) {
+	release, err := c.latestFromAPI(ctx)
+	if err == nil {
+		return release, nil
+	}
+	if fallback, ferr := c.latestFromPage(ctx); ferr == nil {
+		return fallback, nil
+	}
+	return Release{}, err
+}
+
+func (c *Checker) latestFromPage(ctx context.Context) (Release, error) {
+	page := fmt.Sprintf("%s/%s/releases/latest", strings.TrimSuffix(c.BaseDownload, "/"), Repository)
+	request, err := http.NewRequestWithContext(ctx, http.MethodHead, page, nil)
+	if err != nil {
+		return Release{}, err
+	}
+	client := *c.HTTP
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	response, err := client.Do(request)
+	if err != nil {
+		return Release{}, err
+	}
+	response.Body.Close()
+	location, err := response.Location()
+	if err != nil {
+		return Release{}, fmt.Errorf("the release page named no release")
+	}
+	const marker = "/releases/tag/"
+	index := strings.Index(location.Path, marker)
+	if index < 0 {
+		return Release{}, fmt.Errorf("the release page named no release")
+	}
+	tag := strings.Trim(location.Path[index+len(marker):], "/")
+	if _, ok := parseVersion(tag); !ok {
+		return Release{}, fmt.Errorf("the release page named no release")
+	}
+	location.RawQuery, location.Fragment = "", ""
+	return Release{Tag: tag, URL: location.String()}, nil
+}
+
+func (c *Checker) latestFromAPI(ctx context.Context) (Release, error) {
 	url := fmt.Sprintf("%s/repos/%s/releases/latest", strings.TrimSuffix(c.BaseAPI, "/"), Repository)
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
