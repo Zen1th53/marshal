@@ -59,6 +59,9 @@ and you follow and steer it all from a local Web Board.**
 - **A Web Board as the cockpit.** A local page (127.0.0.1, opened with a one-use link) shows Home,
   Work, Architecture, Team, Activity and Settings. Inspect architecture findings on the
   diagram, filter them and open details in place. Decision buttons are bound to the card shown.
+- **Runs that outlive the terminal.** `marshal serve` hosts the project in the background: close
+  the TUI or the terminal and workers, reviews and Board decisions keep going. Reattach with
+  `marshal tui --serve-host`. [How →](#keep-runs-going-without-a-terminal)
 - **Limits you can see.** Each provider's limits per model group and window, with reset times;
   when one group is spent, the others keep working.
 - **Honest readiness and explicit consent.** Setup asks before changing the repository;
