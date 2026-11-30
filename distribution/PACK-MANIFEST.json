@@ -10705,6 +10705,11 @@
       "bytes": 10630
     },
     {
+      "path": "internal/proposalmcp/worker_grant_linux_test.go",
+      "sha256": "a64c8470d1f4a0fecdc4215691306ca913307aefb5ac041454b8056f9150e2c5",
+      "bytes": 1235
+    },
+    {
       "path": "internal/protocol/adversarial_test.go",
       "sha256": "7da4ac1bd41e7a72d097321876bc1e3f1c8efc2f9341020abb11e68a98a5c770",
       "bytes": 3855
@@ -18758,6 +18763,11 @@
       "path": "release/RELEASE_NOTES_0.4.6.md",
       "sha256": "98e5ef1faab0762130e0348d9d596b14e7f56fa6e747fabcd368c0770296c0a6",
       "bytes": 1246
+    },
+    {
+      "path": "release/RELEASE_NOTES_0.4.7.md",
+      "sha256": "e85c5f0fbfbf34071e568e23958522d38f66e46f3a46dab4e770797278dcbf14",
+      "bytes": 550
     },
     {
       "path": "release/archive/RELEASE_NOTES_0.0.2.md",
