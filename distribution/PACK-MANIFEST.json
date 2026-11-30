@@ -511,16 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-<<<<<<< HEAD
-      "sha256": "4b8af21c1362a9e533cf5672551409d94c119c9d33eced6781a67e56bd77a248",
-      "bytes": 41441
-||||||| aab83ffc
-      "sha256": "d93d494d5af9dae80d92d9ab741f465809e187ae7ea17480ecf4d725c5c46b50",
-      "bytes": 41197
-=======
-      "sha256": "7a9a6c773f469db45cb644adaea937ab3222fc35c8011a7f90d4640ae0f829f6",
-      "bytes": 41533
->>>>>>> origin/main
+      "sha256": "ba2b4c2e1c061158ec8e243c500e93305c71d6fee0ec8ed16de6b593ccd3e71f",
+      "bytes": 41985
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -18764,8 +18756,8 @@
     },
     {
       "path": "release/RELEASE_NOTES_0.4.6.md",
-      "sha256": "551bb0b3745c48ab59db4089c63c9022abaa9fa6061bee93b92e12a9d8bdec87",
-      "bytes": 562
+      "sha256": "9328db848ed88fb67bd770f12fab33ba4962402c4083e77db11db4a71b36a769",
+      "bytes": 1086
     },
     {
       "path": "release/archive/RELEASE_NOTES_0.0.2.md",
@@ -19224,16 +19216,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-<<<<<<< HEAD
-      "sha256": "4e0b9424628f1289e879da9a56b9b485273c7d75cf12e42b02b2417fb6eb9d74",
-      "bytes": 556303
-||||||| aab83ffc
-      "sha256": "969dd099c32c32a09a1b0faf80c1af59de947dfd86ffc1e7eb5c35ac116849ca",
-      "bytes": 555742
-=======
-      "sha256": "9506991c720a0bfab35d6d1e657fe18352f48773ac40ee26e0fb49ce293e3514",
-      "bytes": 555895
->>>>>>> origin/main
+      "sha256": "94c0e47c59afb2da177edb012d1ea0e057a2cab6eb64406faff1290a9a7bac5a",
+      "bytes": 556456
     },
     {
       "path": "tools/extreme/prq/main_default.go",
