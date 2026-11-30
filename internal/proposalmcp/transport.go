@@ -20,6 +20,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 	"github.com/Zen1th53/marshal/internal/statepath"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 	"io"
 	"net"
 	"os"
@@ -103,6 +104,7 @@ type server struct {
 	socketPath string
 	namespace  string
 	capability string
+	revoke     func()
 	handler    Handler
 	ctx        context.Context
 	cancel     context.CancelFunc
@@ -152,8 +154,18 @@ func ListenWith(handler Handler, opts Options) (Config, func(), error) {
 		_ = os.RemoveAll(dir)
 		return Config{}, nil, fmt.Errorf("proposalmcp: restrict socket: %w", err)
 	}
+	// The broker is the MCP relay of the provider this listener serves, which
+	// runs inside the worker socket boundary. Grant exactly this socket; every
+	// request still needs the capability below.
+	revokeGrant, err := workerlaunch.RegisterWorkerSocket(socketPath)
+	if err != nil {
+		_ = ln.Close()
+		_ = os.RemoveAll(dir)
+		return Config{}, nil, fmt.Errorf("proposalmcp: grant worker access: %w", err)
+	}
 	capability, err := randomCapability()
 	if err != nil {
+		revokeGrant()
 		_ = ln.Close()
 		_ = os.RemoveAll(dir)
 		return Config{}, nil, err
@@ -166,6 +178,7 @@ func ListenWith(handler Handler, opts Options) (Config, func(), error) {
 		socketPath: socketPath,
 		namespace:  statepath.DirName,
 		capability: capability,
+		revoke:     revokeGrant,
 		handler:    handler,
 		ctx:        ctx,
 		cancel:     cancel,
@@ -177,6 +190,7 @@ func ListenWith(handler Handler, opts Options) (Config, func(), error) {
 		spool, err := newSpoolDir(opts.SpoolParent)
 		if err != nil {
 			cancel()
+			revokeGrant()
 			_ = ln.Close()
 			_ = os.RemoveAll(dir)
 			return Config{}, nil, err
@@ -217,6 +231,9 @@ func (s *server) acceptLoop() {
 func (s *server) close() {
 	s.closeOnce.Do(func() {
 		s.cancel()
+		if s.revoke != nil {
+			s.revoke()
+		}
 		_ = s.ln.Close()
 		<-s.acceptDone
 		if s.spoolDone != nil {
