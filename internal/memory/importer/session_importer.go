@@ -117,12 +117,17 @@ func (s *SessionImporter) importTranscript(ctx context.Context, projectID string
 		return ImportResult{}, errors.New("provider is required")
 	}
 
+	skipped := 0
 	var sb strings.Builder
 	var latest time.Time
 	for _, m := range tr.Messages {
 		role := strings.ToLower(strings.TrimSpace(m.Role))
 		content := strings.TrimSpace(m.Content)
 		if (role != "user" && role != "assistant") || content == "" {
+			continue
+		}
+		if role == "user" && !meaningfulUserContent(content) {
+			skipped++
 			continue
 		}
 		// Only kinds this package defines may label a record. An arbitrary
@@ -141,6 +146,9 @@ func (s *SessionImporter) importTranscript(ctx context.Context, projectID string
 	}
 	body := strings.TrimSpace(sb.String())
 	if body == "" {
+		if skipped > 0 {
+			return ImportResult{SkippedCount: skipped}, nil
+		}
 		return ImportResult{}, errors.New("session contains no importable messages")
 	}
 
@@ -208,6 +216,17 @@ func (s *SessionImporter) importTranscript(ctx context.Context, projectID string
 	rec.ContentDigest = digest
 	return ImportResult{
 		ImportedRecords: []model.MemoryRecordV2{rec},
-		SkippedCount:    0,
+		SkippedCount:    skipped,
 	}, nil
+}
+
+// meaningfulUserContent excludes conversational acknowledgements and tiny
+// fragments while keeping compact project facts such as configuration values.
+func meaningfulUserContent(content string) bool {
+	text := strings.ToLower(strings.Trim(strings.TrimSpace(content), ".!?"))
+	switch text {
+	case "hello", "hi", "hey", "hello there", "hi there", "good morning", "good afternoon", "good evening", "thanks", "thank you", "ok", "okay", "yes", "no", "hu":
+		return false
+	}
+	return len(strings.Fields(text)) >= 3 || (len(text) >= 8 && strings.ContainsAny(text, "=/"))
 }

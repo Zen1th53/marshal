@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Reconcile saved chat messages on resume and allow new messages without replaying uncertain deliveries. Keep runtime requests readable and skip trivial user turns during memory import. Clear idle chat startup state.
+
 ## 0.4.5
 
 ### Fixed
