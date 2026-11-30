@@ -13,7 +13,7 @@ func TestTrivialUserTurnsDoNotCreateCandidates(t *testing.T) {
 			t.Fatalf("%q: %+v %v", text, result, err)
 		}
 	}
-	for _, text := range []string{"Fix cursor placement", "port=8080", "The project uses SQLite"} {
+	for _, text := range []string{"Fix cursor placement", "port=8080", "The project uses SQLite", "first", "AKIAIOSFODNN7EXAMPLE"} {
 		if !meaningfulUserContent(text) {
 			t.Fatalf("lost project content: %s", text)
 		}

@@ -9416,8 +9416,8 @@
     },
     {
       "path": "internal/memory/importer/minimal_content_test.go",
-      "sha256": "bca13fb0ad7d565c049d3c781018b2977fe7917932e89bf0a044807df08d21df",
-      "bytes": 767
+      "sha256": "7084d64b049c5835be29ef017f149f4ac929bc94cec1e9c110feb4960ea76acd",
+      "bytes": 800
     },
     {
       "path": "internal/memory/importer/provider_adapters.go",
@@ -9431,8 +9431,8 @@
     },
     {
       "path": "internal/memory/importer/session_importer.go",
-      "sha256": "dc426e814212f834ee0874dc8e7211cc1129150121cc82693543865b58142378",
-      "bytes": 7352
+      "sha256": "80058df0f9200f7bf9ea74d564ebc9dcdd23fb26f76128b0bbab55779d95befa",
+      "bytes": 7425
     },
     {
       "path": "internal/memory/importer/session_importer_test.go",

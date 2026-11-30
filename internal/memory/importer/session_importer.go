@@ -220,13 +220,15 @@ func (s *SessionImporter) importTranscript(ctx context.Context, projectID string
 	}, nil
 }
 
-// meaningfulUserContent excludes conversational acknowledgements and tiny
-// fragments while keeping compact project facts such as configuration values.
+// meaningfulUserContent excludes greetings, acknowledgements and one- or
+// two-letter fragments. Any other text, however short, may carry a project fact
+// (a name, a value, a credential that redaction must see) and is kept.
 func meaningfulUserContent(content string) bool {
-	text := strings.ToLower(strings.Trim(strings.TrimSpace(content), ".!?"))
+	text := strings.ToLower(strings.Trim(strings.TrimSpace(content), ".!?, "))
 	switch text {
-	case "hello", "hi", "hey", "hello there", "hi there", "good morning", "good afternoon", "good evening", "thanks", "thank you", "ok", "okay", "yes", "no", "hu":
+	case "hello", "hi", "hey", "hello there", "hi there", "good morning", "good afternoon", "good evening",
+		"thanks", "thank you", "ok", "okay", "yes", "no", "salom", "rahmat", "xa", "ha", "yo'q", "do it", "go", "continue":
 		return false
 	}
-	return len(strings.Fields(text)) >= 3 || (len(text) >= 8 && strings.ContainsAny(text, "=/"))
+	return len([]rune(text)) > 2
 }
