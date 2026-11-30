@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.7
+
+### Fixed
+
+- **The Marshal can submit its decisions again.** The Marshal's own MCP relay was
+  missing from the worker socket allowlist, so a decision such as denying a memory
+  request failed with `connect: permission denied`. Each relay socket is now granted
+  to the confined provider it serves while it is open; requests still need the
+  relay's private capability.
+
 ## 0.4.6
 
 ### Fixed

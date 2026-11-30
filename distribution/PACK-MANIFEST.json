@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "d0f25b4964e721a4aa1dbc2ee0b23316d6c1a1315613f8065a400ee7db923f00",
-      "bytes": 42125
+      "sha256": "43f89f1cb2667e5615fc8e1a2e1160301c911f9391e5670a2bdb1abe1e083a9f",
+      "bytes": 42506
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -10696,8 +10696,8 @@
     },
     {
       "path": "internal/proposalmcp/transport.go",
-      "sha256": "ea41b2b90cd109c0c2f8e39f8bb52bdb7b8858cadc17cb732f8bffcee0803020",
-      "bytes": 17082
+      "sha256": "778554f82cd323c1dc2d1e81d39694d95b8a1885b2e0207f7c69c689fd3f781d",
+      "bytes": 17662
     },
     {
       "path": "internal/proposalmcp/transport_extreme_test.go",
@@ -19216,8 +19216,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "94c0e47c59afb2da177edb012d1ea0e057a2cab6eb64406faff1290a9a7bac5a",
-      "bytes": 556456
+      "sha256": "79516ea043b6fdc236deee23d465098a732e6de5d2d40b102c734f80d99f210f",
+      "bytes": 558438
     },
     {
       "path": "tools/extreme/prq/main_default.go",
