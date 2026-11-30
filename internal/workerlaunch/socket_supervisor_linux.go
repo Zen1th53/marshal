@@ -78,12 +78,13 @@ func workerSocketFilter() []unix.SockFilter {
 	stmt(unix.BPF_RET|unix.BPF_K, unix.SECCOMP_RET_USER_NOTIF)
 	// A destination-free sendto cannot choose a new peer. All other destination
 	// APIs are refused, including io_uring and ancillary descriptor delivery.
+	// A sendto with a destination is emulated: only the kernel over netlink.
 	jump(unix.SYS_SENDTO, 0, 5)
 	stmt(unix.BPF_LD|unix.BPF_W|unix.BPF_ABS, 48)
 	jump(0, 0, 2)
 	stmt(unix.BPF_LD|unix.BPF_W|unix.BPF_ABS, 52)
 	jump(0, 1, 0)
-	stmt(unix.BPF_RET|unix.BPF_K, unix.SECCOMP_RET_ERRNO|uint32(unix.EACCES))
+	stmt(unix.BPF_RET|unix.BPF_K, unix.SECCOMP_RET_USER_NOTIF)
 	stmt(unix.BPF_LD|unix.BPF_W|unix.BPF_ABS, 0)
 	// sendmsg and sendmmsg are emulated: only destination-free sends without
 	// ancillary data are performed, from copied bytes (resolvers need them).
@@ -266,7 +267,7 @@ func runWorkerSupervisor(args []string) error {
 		var result error
 		var value int64
 		switch req.Nr {
-		case unix.SYS_SENDMSG, unix.SYS_SENDMMSG:
+		case unix.SYS_SENDMSG, unix.SYS_SENDMMSG, unix.SYS_SENDTO:
 			value, result = emulateWorkerSend(req, valid)
 		default:
 			result = emulateWorkerConnect(req, grants, valid)
@@ -500,38 +501,61 @@ func readWorkerMemory(pid int, address uint64, size int) ([]byte, error) {
 	return buf, nil
 }
 
-// workerSendPayload copies one msghdr's bytes. A destination or ancillary data
-// is refused: the send must go to the peer that connect already confined.
-func workerSendPayload(pid int, header uint64) ([]byte, error) {
-	hdr, err := readWorkerMemory(pid, header, workerMsghdrSize)
+// workerKernelNetlink accepts only a netlink address of the kernel (port 0).
+func workerKernelNetlink(pid int, name, size uint64) (unix.Sockaddr, error) {
+	if size < unix.SizeofSockaddrNetlink || size > 128 {
+		return nil, unix.EACCES
+	}
+	addr, err := readWorkerMemory(pid, name, unix.SizeofSockaddrNetlink)
 	if err != nil {
 		return nil, err
 	}
-	if binary.NativeEndian.Uint64(hdr[0:8]) != 0 || binary.NativeEndian.Uint64(hdr[40:48]) != 0 {
+	if binary.NativeEndian.Uint16(addr[0:2]) != unix.AF_NETLINK || binary.NativeEndian.Uint32(addr[4:8]) != 0 {
 		return nil, unix.EACCES
+	}
+	return &unix.SockaddrNetlink{Family: unix.AF_NETLINK, Groups: binary.NativeEndian.Uint32(addr[8:12])}, nil
+}
+
+// workerSendPayload copies one msghdr's bytes. Ancillary data is refused. The
+// only destination allowed is the kernel over netlink (nested sandboxes set up
+// their own loopback); every other send must go to the peer that connect
+// already confined.
+func workerSendPayload(pid int, header uint64) ([]byte, unix.Sockaddr, error) {
+	hdr, err := readWorkerMemory(pid, header, workerMsghdrSize)
+	if err != nil {
+		return nil, nil, err
+	}
+	if binary.NativeEndian.Uint64(hdr[40:48]) != 0 {
+		return nil, nil, unix.EACCES
+	}
+	var to unix.Sockaddr
+	if name := binary.NativeEndian.Uint64(hdr[0:8]); name != 0 {
+		if to, err = workerKernelNetlink(pid, name, uint64(binary.NativeEndian.Uint32(hdr[8:12]))); err != nil {
+			return nil, nil, err
+		}
 	}
 	count := binary.NativeEndian.Uint64(hdr[24:32])
 	if count > workerMaxIovecs {
-		return nil, unix.EMSGSIZE
+		return nil, nil, unix.EMSGSIZE
 	}
 	vectors, err := readWorkerMemory(pid, binary.NativeEndian.Uint64(hdr[16:24]), int(count)*16)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var payload []byte
 	for i := 0; i < int(count); i++ {
 		base := binary.NativeEndian.Uint64(vectors[i*16:])
 		size := binary.NativeEndian.Uint64(vectors[i*16+8:])
 		if size > workerMaxSendBytes || uint64(len(payload))+size > workerMaxSendBytes {
-			return nil, unix.EMSGSIZE
+			return nil, nil, unix.EMSGSIZE
 		}
 		part, err := readWorkerMemory(pid, base, int(size))
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		payload = append(payload, part...)
 	}
-	return payload, nil
+	return payload, to, nil
 }
 
 // emulateWorkerSend performs a destination-free sendmsg or sendmmsg on a
@@ -543,6 +567,9 @@ func emulateWorkerSend(req workerNotification, valid func() error) (int64, error
 	}
 	pid := int(req.PID)
 	flags := int(req.Args[2])
+	if req.Nr == unix.SYS_SENDTO {
+		flags = int(req.Args[3])
+	}
 	vectors := uint64(1)
 	if req.Nr == unix.SYS_SENDMMSG {
 		flags = int(req.Args[3])
@@ -571,9 +598,14 @@ func emulateWorkerSend(req workerNotification, valid func() error) (int64, error
 	if fileFlags, err := unix.FcntlInt(uintptr(fd), unix.F_GETFL, 0); err == nil {
 		blocking = fileFlags&unix.O_NONBLOCK == 0 && flags&unix.MSG_DONTWAIT == 0
 	}
-	send := func(payload []byte) (int, error) {
+	send := func(payload []byte, to unix.Sockaddr) (int, error) {
+		if to != nil {
+			if domain, err := unix.GetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_DOMAIN); err != nil || domain != unix.AF_NETLINK {
+				return 0, unix.EACCES
+			}
+		}
 		for {
-			n, err := unix.SendmsgN(fd, payload, nil, nil, flags|unix.MSG_DONTWAIT|unix.MSG_NOSIGNAL)
+			n, err := unix.SendmsgN(fd, payload, nil, to, flags|unix.MSG_DONTWAIT|unix.MSG_NOSIGNAL)
 			if err != unix.EAGAIN || !blocking {
 				return n, err
 			}
@@ -585,21 +617,36 @@ func emulateWorkerSend(req workerNotification, valid func() error) (int64, error
 			}
 		}
 	}
-	if req.Nr == unix.SYS_SENDMSG {
-		payload, err := workerSendPayload(pid, req.Args[1])
+	if req.Nr == unix.SYS_SENDTO {
+		if req.Args[2] > workerMaxSendBytes {
+			return 0, unix.EMSGSIZE
+		}
+		to, err := workerKernelNetlink(pid, req.Args[4], req.Args[5])
 		if err != nil {
 			return 0, err
 		}
-		n, err := send(payload)
+		payload, err := readWorkerMemory(pid, req.Args[1], int(req.Args[2]))
+		if err != nil {
+			return 0, err
+		}
+		n, err := send(payload, to)
+		return int64(n), err
+	}
+	if req.Nr == unix.SYS_SENDMSG {
+		payload, to, err := workerSendPayload(pid, req.Args[1])
+		if err != nil {
+			return 0, err
+		}
+		n, err := send(payload, to)
 		return int64(n), err
 	}
 	sent := int64(0)
 	for i := uint64(0); i < vectors; i++ {
 		header := req.Args[1] + i*workerMmsghdrSize
-		payload, err := workerSendPayload(pid, header)
+		payload, to, err := workerSendPayload(pid, header)
 		if err == nil {
 			var n int
-			n, err = send(payload)
+			n, err = send(payload, to)
 			if err == nil {
 				var length [4]byte
 				binary.NativeEndian.PutUint32(length[:], uint32(n))
