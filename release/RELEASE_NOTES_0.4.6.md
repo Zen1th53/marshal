@@ -14,6 +14,8 @@
   resent, and the chat says so in one line.
 - **Runtime requests to the Marshal are shown as a short line,** not raw JSON.
 - **Greetings and one-word replies are no longer saved as memory candidates.**
+- **`marshal update` works when the GitHub API limit is used up.** It reads the
+  latest release from the release page instead of stopping, like the installer.
 
 ## Upgrade
 

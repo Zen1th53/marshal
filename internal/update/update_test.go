@@ -338,3 +338,34 @@ func incompressible(t *testing.T, n int) []byte {
 	}
 	return data
 }
+
+func TestLatestFallsBackToReleasePageWhenAPILimited(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/repos/"+update.Repository+"/releases/latest", func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "rate limit exceeded", http.StatusForbidden)
+	})
+	mux.HandleFunc("/"+update.Repository+"/releases/latest", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/"+update.Repository+"/releases/tag/v9.8.7", http.StatusFound)
+	})
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	release, err := checker(t, server).Latest(t.Context())
+	if err != nil || release.Tag != "v9.8.7" || !strings.HasSuffix(release.URL, "/releases/tag/v9.8.7") {
+		t.Fatalf("fallback: %+v %v", release, err)
+	}
+}
+
+func TestLatestKeepsAPIErrorWhenPageNamesNoRelease(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/repos/"+update.Repository+"/releases/latest", func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "rate limit exceeded", http.StatusForbidden)
+	})
+	mux.HandleFunc("/"+update.Repository+"/releases/latest", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/"+update.Repository+"/releases/tag/not-a-version", http.StatusFound)
+	})
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	if _, err := checker(t, server).Latest(t.Context()); err == nil || !strings.Contains(err.Error(), "403") {
+		t.Fatalf("want API error, got %v", err)
+	}
+}

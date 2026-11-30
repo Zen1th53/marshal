@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "ba2b4c2e1c061158ec8e243c500e93305c71d6fee0ec8ed16de6b593ccd3e71f",
-      "bytes": 41985
+      "sha256": "d0f25b4964e721a4aa1dbc2ee0b23316d6c1a1315613f8065a400ee7db923f00",
+      "bytes": 42125
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -17761,13 +17761,13 @@
     },
     {
       "path": "internal/update/update.go",
-      "sha256": "a6148b1af1be3261fe4252abe88723bdb3de98000c4260bca14c6d6ce6105768",
-      "bytes": 14162
+      "sha256": "03787d4c9e1de91f87cec73fd6792c4e46b404ea8c0621c6370dc8d41bc81c95",
+      "bytes": 15675
     },
     {
       "path": "internal/update/update_test.go",
-      "sha256": "f25f6568e1d6bf818e702555484dc0f940e3e3a3e0206d488f9285f8de015e7e",
-      "bytes": 10743
+      "sha256": "221211730ad16da3195eca67876e870b0f729fa5e26204353a703d1330c0a7fc",
+      "bytes": 12167
     },
     {
       "path": "internal/usage/agy.go",
@@ -18756,8 +18756,8 @@
     },
     {
       "path": "release/RELEASE_NOTES_0.4.6.md",
-      "sha256": "9328db848ed88fb67bd770f12fab33ba4962402c4083e77db11db4a71b36a769",
-      "bytes": 1086
+      "sha256": "98e5ef1faab0762130e0348d9d596b14e7f56fa6e747fabcd368c0770296c0a6",
+      "bytes": 1246
     },
     {
       "path": "release/archive/RELEASE_NOTES_0.0.2.md",
