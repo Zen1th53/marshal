@@ -10706,8 +10706,8 @@
     },
     {
       "path": "internal/proposalmcp/worker_grant_linux_test.go",
-      "sha256": "a64c8470d1f4a0fecdc4215691306ca913307aefb5ac041454b8056f9150e2c5",
-      "bytes": 1235
+      "sha256": "bfd951f639fa65ddb09e584f9d1779b32453a916befb0af1638b234142a28b97",
+      "bytes": 1248
     },
     {
       "path": "internal/protocol/adversarial_test.go",
