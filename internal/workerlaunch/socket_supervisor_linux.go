@@ -85,7 +85,13 @@ func workerSocketFilter() []unix.SockFilter {
 	jump(0, 1, 0)
 	stmt(unix.BPF_RET|unix.BPF_K, unix.SECCOMP_RET_ERRNO|uint32(unix.EACCES))
 	stmt(unix.BPF_LD|unix.BPF_W|unix.BPF_ABS, 0)
-	for _, nr := range []int{unix.SYS_SENDMSG, unix.SYS_SENDMMSG, unix.SYS_IO_URING_SETUP, unix.SYS_PTRACE, unix.SYS_PROCESS_VM_WRITEV, unix.SYS_PIDFD_GETFD, unix.SYS_SETNS, unix.SYS_UNSHARE, unix.SYS_MOUNT, unix.SYS_UMOUNT2, unix.SYS_OPEN_TREE, unix.SYS_MOVE_MOUNT, unix.SYS_FSOPEN, unix.SYS_FSMOUNT, unix.SYS_MOUNT_SETATTR, unix.SYS_OPEN_BY_HANDLE_AT} {
+	// sendmsg and sendmmsg are emulated: only destination-free sends without
+	// ancillary data are performed, from copied bytes (resolvers need them).
+	jump(unix.SYS_SENDMSG, 0, 1)
+	stmt(unix.BPF_RET|unix.BPF_K, unix.SECCOMP_RET_USER_NOTIF)
+	jump(unix.SYS_SENDMMSG, 0, 1)
+	stmt(unix.BPF_RET|unix.BPF_K, unix.SECCOMP_RET_USER_NOTIF)
+	for _, nr := range []int{unix.SYS_IO_URING_SETUP, unix.SYS_PTRACE, unix.SYS_PROCESS_VM_WRITEV, unix.SYS_PIDFD_GETFD, unix.SYS_SETNS, unix.SYS_UNSHARE, unix.SYS_MOUNT, unix.SYS_UMOUNT2, unix.SYS_OPEN_TREE, unix.SYS_MOVE_MOUNT, unix.SYS_FSOPEN, unix.SYS_FSMOUNT, unix.SYS_MOUNT_SETATTR, unix.SYS_OPEN_BY_HANDLE_AT} {
 		jump(uint32(nr), 0, 1)
 		stmt(unix.BPF_RET|unix.BPF_K, unix.SECCOMP_RET_ERRNO|uint32(unix.EACCES))
 	}
@@ -256,9 +262,18 @@ func runWorkerSupervisor(args []string) error {
 			}
 			return err
 		}
-		result := emulateWorkerConnect(req, grants, func() error { return workerIoctl(listener, unix.SECCOMP_IOCTL_NOTIF_ID_VALID, unsafe.Pointer(&req.ID)) })
-		resp := workerResponse{ID: req.ID}
+		valid := func() error { return workerIoctl(listener, unix.SECCOMP_IOCTL_NOTIF_ID_VALID, unsafe.Pointer(&req.ID)) }
+		var result error
+		var value int64
+		switch req.Nr {
+		case unix.SYS_SENDMSG, unix.SYS_SENDMMSG:
+			value, result = emulateWorkerSend(req, valid)
+		default:
+			result = emulateWorkerConnect(req, grants, valid)
+		}
+		resp := workerResponse{ID: req.ID, Val: value}
 		if result != nil {
+			resp.Val = 0
 			errno, ok := result.(syscall.Errno)
 			if !ok {
 				errno = unix.EACCES
@@ -461,4 +476,148 @@ func supervisedWorkerArgs(args []string, grants []string) ([]string, error) {
 	}
 
 	return append(out, args...), nil
+}
+
+const (
+	workerMsghdrSize   = 56
+	workerMmsghdrSize  = 64
+	workerMaxIovecs    = 1024
+	workerMaxSendBytes = 1 << 20
+)
+
+func readWorkerMemory(pid int, address uint64, size int) ([]byte, error) {
+	buf := make([]byte, size)
+	if size == 0 {
+		return buf, nil
+	}
+	local := []unix.Iovec{{Base: &buf[0]}}
+	local[0].SetLen(size)
+	remote := []unix.RemoteIovec{{Base: uintptr(address), Len: size}}
+	n, err := unix.ProcessVMReadv(pid, local, remote, 0)
+	if err != nil || n != size {
+		return nil, unix.EFAULT
+	}
+	return buf, nil
+}
+
+// workerSendPayload copies one msghdr's bytes. A destination or ancillary data
+// is refused: the send must go to the peer that connect already confined.
+func workerSendPayload(pid int, header uint64) ([]byte, error) {
+	hdr, err := readWorkerMemory(pid, header, workerMsghdrSize)
+	if err != nil {
+		return nil, err
+	}
+	if binary.NativeEndian.Uint64(hdr[0:8]) != 0 || binary.NativeEndian.Uint64(hdr[40:48]) != 0 {
+		return nil, unix.EACCES
+	}
+	count := binary.NativeEndian.Uint64(hdr[24:32])
+	if count > workerMaxIovecs {
+		return nil, unix.EMSGSIZE
+	}
+	vectors, err := readWorkerMemory(pid, binary.NativeEndian.Uint64(hdr[16:24]), int(count)*16)
+	if err != nil {
+		return nil, err
+	}
+	var payload []byte
+	for i := 0; i < int(count); i++ {
+		base := binary.NativeEndian.Uint64(vectors[i*16:])
+		size := binary.NativeEndian.Uint64(vectors[i*16+8:])
+		if size > workerMaxSendBytes || uint64(len(payload))+size > workerMaxSendBytes {
+			return nil, unix.EMSGSIZE
+		}
+		part, err := readWorkerMemory(pid, base, int(size))
+		if err != nil {
+			return nil, err
+		}
+		payload = append(payload, part...)
+	}
+	return payload, nil
+}
+
+// emulateWorkerSend performs a destination-free sendmsg or sendmmsg on a
+// duplicate of the worker's socket from bytes the supervisor copied first, so
+// later changes to worker memory cannot choose a destination.
+func emulateWorkerSend(req workerNotification, valid func() error) (int64, error) {
+	if req.Arch != workerAuditArch() {
+		return 0, unix.EACCES
+	}
+	pid := int(req.PID)
+	flags := int(req.Args[2])
+	vectors := uint64(1)
+	if req.Nr == unix.SYS_SENDMMSG {
+		flags = int(req.Args[3])
+		vectors = req.Args[2]
+		if vectors > workerMaxIovecs {
+			vectors = workerMaxIovecs
+		}
+	}
+	if flags&unix.MSG_FASTOPEN != 0 {
+		return 0, unix.EACCES
+	}
+	pidfd, err := openWorkerPidfd(pid)
+	if err != nil {
+		return 0, unix.EACCES
+	}
+	defer unix.Close(pidfd)
+	fd, err := unix.PidfdGetfd(pidfd, int(req.Args[0]), 0)
+	if err != nil {
+		return 0, unix.EBADF
+	}
+	defer unix.Close(fd)
+	if valid == nil || valid() != nil {
+		return 0, unix.EACCES
+	}
+	blocking := false
+	if fileFlags, err := unix.FcntlInt(uintptr(fd), unix.F_GETFL, 0); err == nil {
+		blocking = fileFlags&unix.O_NONBLOCK == 0 && flags&unix.MSG_DONTWAIT == 0
+	}
+	send := func(payload []byte) (int, error) {
+		for {
+			n, err := unix.SendmsgN(fd, payload, nil, nil, flags|unix.MSG_DONTWAIT|unix.MSG_NOSIGNAL)
+			if err != unix.EAGAIN || !blocking {
+				return n, err
+			}
+			poll := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLOUT}}
+			if ready, err := unix.Poll(poll, 5000); err != nil && err != unix.EINTR {
+				return 0, err
+			} else if ready == 0 {
+				return 0, unix.EAGAIN
+			}
+		}
+	}
+	if req.Nr == unix.SYS_SENDMSG {
+		payload, err := workerSendPayload(pid, req.Args[1])
+		if err != nil {
+			return 0, err
+		}
+		n, err := send(payload)
+		return int64(n), err
+	}
+	sent := int64(0)
+	for i := uint64(0); i < vectors; i++ {
+		header := req.Args[1] + i*workerMmsghdrSize
+		payload, err := workerSendPayload(pid, header)
+		if err == nil {
+			var n int
+			n, err = send(payload)
+			if err == nil {
+				var length [4]byte
+				binary.NativeEndian.PutUint32(length[:], uint32(n))
+				local := []unix.Iovec{{Base: &length[0]}}
+				local[0].SetLen(4)
+				remote := []unix.RemoteIovec{{Base: uintptr(header + workerMsghdrSize), Len: 4}}
+				if written, werr := unix.ProcessVMWritev(pid, local, remote, 0); werr != nil || written != 4 {
+					err = unix.EFAULT
+				}
+			}
+		}
+		if err != nil {
+			if sent == 0 {
+				return 0, err
+			}
+			break
+		}
+		sent++
+	}
+	return sent, nil
 }
