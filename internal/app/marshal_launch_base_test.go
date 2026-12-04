@@ -899,6 +899,15 @@ func TestRecoveredLaunchRejectsChangedDependencyOrBase(t *testing.T) {
 		// Advance main so the already-started process is now on a stale base.
 		commitFileOnBranch(t, repo, "main", "disjoint-started.txt", "moved\n", "main advanced while worker ran")
 
+		saved, savedRev, err := s.load(ctx, "run")
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved.Operation.Dir = s.Worktrees
+		if _, _, err := s.recoverOperation(ctx, "run", saved, savedRev); !errors.Is(err, ErrUnfinishedLifecycleOperation) || !strings.Contains(err.Error(), "different task worktree") {
+			t.Fatalf("recovery with a mismatched worktree = %v", err)
+		}
+
 		// While the started process has NOT exited yet, capacity MUST be held.
 		processExited := false
 		s.VerifyProcessExit = func(context.Context, string, string) (bool, error) {

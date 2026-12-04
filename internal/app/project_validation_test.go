@@ -13,6 +13,63 @@ import (
 	"github.com/Zen1th53/marshal/internal/testutil/testgit"
 )
 
+func TestOpenRefusesTrackedRuntimeState(t *testing.T) {
+	repo := runtimeRepo(t)
+	if _, err := Bootstrap(t.Context(), repo.Path()); err != nil {
+		t.Fatal(err)
+	}
+	marshalGit(t, repo.Path(), "add", "-f", "--", "CAPABILITIES.yaml", "PACK-VERSION.yaml", "RUNTIME-VERSION.yaml", statepath.DirName+"/state.db")
+	marshalGit(t, repo.Path(), "commit", "-m", "Record project fixture")
+	base := testgit.New(t).Path()
+	clone := filepath.Join(base, "clone")
+	marshalGit(t, base, "clone", "--local", "--", repo.Path(), clone)
+	t.Run("validation", func(t *testing.T) {
+		if _, err := ValidateProject(t.Context(), clone); err == nil || !strings.Contains(err.Error(), "Remove the tracked runtime files from Git") {
+			t.Fatalf("ValidateProject error = %v", err)
+		}
+	})
+	t.Run("open", func(t *testing.T) {
+		if rt, err := Open(t.Context(), clone); err == nil {
+			rt.Close()
+			t.Fatal("Open accepted a clone with a tracked state database")
+		} else if !strings.Contains(err.Error(), "Remove the tracked runtime files from Git") {
+			t.Fatalf("Open error = %v", err)
+		}
+	})
+	if _, err := os.Stat(statepath.Path(clone, "runtime-owner.lock")); !os.IsNotExist(err) {
+		t.Fatalf("refused Open acquired the runtime owner lock: %v", err)
+	}
+	marshalGit(t, clone, "rm", "--cached", "--", statepath.DirName+"/state.db")
+	if _, err := Bootstrap(t.Context(), clone); err == nil || !strings.Contains(err.Error(), "Remove the tracked runtime files from Git") {
+		t.Fatalf("Bootstrap with runtime state still in HEAD = %v", err)
+	}
+}
+
+func TestOpenAcceptsUntrackedRuntimeState(t *testing.T) {
+	repo := runtimeRepo(t)
+	if _, err := Bootstrap(t.Context(), repo.Path()); err != nil {
+		t.Fatal(err)
+	}
+	rt, err := Open(t.Context(), repo.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt.Close()
+
+	legacy := strings.ToUpper(statepath.OtherDirName)
+	if err := os.Mkdir(filepath.Join(repo.Path(), legacy), 0700); err != nil {
+		t.Fatal(err)
+	}
+	name := filepath.Join(legacy, "fixture.txt")
+	if err := os.WriteFile(filepath.Join(repo.Path(), name), []byte("test\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	marshalGit(t, repo.Path(), "add", "-f", "--", name)
+	if _, err := ValidateProject(t.Context(), repo.Path()); err == nil || !strings.Contains(err.Error(), "Remove the tracked runtime files from Git") {
+		t.Fatalf("ValidateProject with staged legacy runtime file = %v", err)
+	}
+}
+
 // TestValidateProjectMessages: the three validation failures each read as a
 // plain sentence, and the two project-file failures stay invalid-input errors.
 func TestValidateProjectMessages(t *testing.T) {

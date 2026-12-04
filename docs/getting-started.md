@@ -38,6 +38,8 @@ On first open, Marshal asks before it sets up the project (see above). You can a
 - Configures Git to ignore the `.marshal/` runtime state using `.git/info/exclude`, leaving your personal `.gitignore` clean and untouched.
 - Commits initial configuration defaults to Git.
 
+Keep `.marshal/` and the former `.marshal-extreme/` directory local. Marshal refuses to open or initialize a project if Git tracks any files in either runtime directory in the index or the current commit. If runtime files were committed, remove them from Git and open a clean checkout of the corrected commit. Marshal also requires a real `.git` directory or a regular Git metadata pointer file, as used by linked worktrees.
+
 ---
 
 Marshal opens inside a managed tmux environment displaying **the Board**, and the **Web Board** (the full interface) opens in your browser. On a computer with no display, `/marshal web` shows its private link to open. To open the Board in another browser, `/marshal web copy` copies a fresh one-use link to the clipboard (with `pbcopy` on macOS).

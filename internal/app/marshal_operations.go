@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/hostgit"
@@ -162,7 +163,11 @@ func (s *MarshalService) recoverOperation(ctx context.Context, runID string, run
 				return run, rev, model.ErrNotFound
 			}
 			if _, baseErr := s.admitLaunchBase(ctx, runID, checkRun, checkRun.Tasks[i], op.LaunchBase); baseErr != nil {
-				return s.reconcileStartedStaleLaunch(ctx, runID, checkRun, rev, i, op.Dir, baseErr)
+				dir := filepath.Join(s.Worktrees, taskArtifactID(runID, checkRun.Tasks[i]))
+				if op.Dir != "" && op.Dir != dir {
+					return run, rev, interruptedOperationRefusal(runID, op, marshal.EffectsUnknown, "unfinished launch names a different task worktree", []string{"/marshal status"})
+				}
+				return s.reconcileStartedStaleLaunch(ctx, runID, checkRun, rev, i, dir, baseErr)
 			}
 		}
 		// A launch may have reached the driver even without a receipt. Treat it
