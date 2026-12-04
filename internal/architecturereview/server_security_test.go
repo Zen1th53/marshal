@@ -25,6 +25,7 @@ func TestHandlerRejectsHostileLayoutAndPath(t *testing.T) {
 		{"/?token=" + token + "&layout=roomy&layout=" + url.QueryEscape(payload), http.StatusBadRequest, "application/json; charset=utf-8"},
 		{"/" + url.PathEscape(payload), http.StatusForbidden, "application/json; charset=utf-8"},
 		{"/?token=" + token, http.StatusOK, "text/html; charset=utf-8"},
+		{"/?token=" + token + "&layout=classic", http.StatusOK, "text/html; charset=utf-8"},
 		{"/?token=" + token + "&layout=roomy", http.StatusOK, "text/html; charset=utf-8"},
 	} {
 		t.Run(tc.path, func(t *testing.T) {

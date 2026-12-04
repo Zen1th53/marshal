@@ -30,6 +30,12 @@ A run begins when you provide a goal—either by pressing `s` on the Board or ty
    - Executable verification checks (e.g., unit test commands, linter runs).
 4. **Plan Approval**: The Marshal checks and approves its own plan; there is no plan approval popup. You can read the plan on view `7` after a run starts and stop workers at any time with `Ctrl+X`.
 
+Marshal reserves the task IDs `integration` and `r<number>-integration` (for
+example `r2-integration`) for its integration worktrees, regardless of
+capitalization. Names such as `payment-integration` are allowed. If plan validation
+or binding reports a reserved ID, rename the task and update any dependencies
+that refer to it.
+
 ---
 
 ## 2. Workers (Dispatching Phase)

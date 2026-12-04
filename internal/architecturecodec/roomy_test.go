@@ -72,6 +72,47 @@ func roomyLargeFixture() json.RawMessage {
 	return raw
 }
 
+func TestRoomyRoutesHiddenEndpointsToDrawnAncestor(t *testing.T) {
+	a, err := decodeObject(architectureJSON([]string{"a", "b", "c", "d", "service"}, [][3]string{
+		{"d", "service", "request"},
+		{"service", "d", "response"},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	parents := map[string]string{"b": "a", "c": "b", "d": "c"}
+	for _, v := range a["components"].([]any) {
+		c := v.(map[string]any)
+		if parent := parents[c["id"].(string)]; parent != "" {
+			c["parent"] = parent
+		}
+	}
+	raw, err := json.Marshal(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := RoomyLayout(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	boxes := map[string]Node{}
+	for _, n := range l.Nodes {
+		boxes[n.ID] = n.Node
+	}
+	if boxes["d"].ID != "" || boxes["c"].ID == "" {
+		t.Fatalf("expected c to be drawn and d to be hidden, got %v", l.Nodes)
+	}
+	if len(l.Edges) != 2 {
+		t.Fatalf("got %d edges, want 2", len(l.Edges))
+	}
+	for i, want := range [][2]string{{"c", "service"}, {"service", "c"}} {
+		edge := l.Edges[i]
+		if edge.ID != fmt.Sprintf("c%d", i) || !onBoundary(edge.Points[0], boxes[want[0]]) || !onBoundary(edge.Points[len(edge.Points)-1], boxes[want[1]]) {
+			t.Fatalf("edge %d must retain its ID and connect %s to %s: %+v", i, want[0], want[1], edge)
+		}
+	}
+}
+
 func TestRoomyGeometry(t *testing.T) {
 	cases := map[string]json.RawMessage{"compound": roomyFixture(), "large": roomyLargeFixture()}
 	for name, raw := range layoutCases {

@@ -945,8 +945,13 @@ features:
     editions: [default, governed]
     sources:
       - internal/tui/commands_marshal.go
-    tests: []
-    docs: []
+      - internal/app/marshal_bind_plan.go
+      - internal/plan/dag.go
+    tests:
+      - internal/app.TestBindApprovedPlanRefusesIntegrationWorktreeName
+      - internal/plan.TestTaskIdentifiersReserveIntegrationWorktreeNames
+    docs:
+      - docs/how-it-works.md
     web: []
     tui:
       - routeOrCommand: /marshal use-plan
@@ -2793,8 +2798,15 @@ features:
       - internal/tui/boardv2_cards_decision.go
       - internal/webboard/page/index.html
       - internal/architecturereview/server.go
-    tests: []
-    docs: []
+      - internal/architecturereview/review.html
+      - internal/architecturecodec/roomy.go
+    tests:
+      - internal/architecturereview.TestPageArchitectureLifecycle
+      - internal/architecturereview.TestRoomyReviewInHeadlessChromium
+      - internal/architecturecodec.TestRoomyRoutesHiddenEndpointsToDrawnAncestor
+      - internal/tui.TestOpenArchitectureBrowserPreservesLink
+    docs:
+      - docs/board-and-keys.md
     web:
       - routeOrCommand: "#architecture"
         anchor: 'Accept happens only there'
