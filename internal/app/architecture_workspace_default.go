@@ -6,6 +6,7 @@ import (
 	"context"
 
 	"github.com/Zen1th53/marshal/internal/architectureworkspace"
+	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
 
 func (r *Runtime) ArchitectureWorkspace(ctx context.Context, _ ...architectureworkspace.Finding) (architectureworkspace.Snapshot, error) {
@@ -21,4 +22,8 @@ func (r *Runtime) ArchitectureWorkspace(ctx context.Context, _ ...architecturewo
 		return v, err
 	}
 	return v, nil
+}
+
+func (*Runtime) architectureReviewConformance(context.Context, projectcontext.Contract) ([]architectureworkspace.Finding, string) {
+	return nil, ""
 }

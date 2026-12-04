@@ -187,17 +187,35 @@ Use **All**, **Error**, **Warning** or **Info** to filter findings.
 **Only problem places** focuses the drawing on places with matching findings.
 These filters change the view, not the accepted architecture.
 
-The separate architecture review opens in the roomy layout from any review
-link. Click a part or connection, or focus it and press **Enter** or **Space**,
+The separate architecture review opens in **Technical** mode with the roomy
+diagram. **Logic** shows the available actor lanes and state machines and
+identifies their source. **Hybrid** keeps the Technical diagram and adds a
+lifecycle shortcut to each block with linked logic. Accept is available once
+the live proposal’s **Technical** drawing has loaded. Logic and Hybrid show
+a hint to return to Technical. Click a part or
+connection, or focus it and press **Enter** or **Space**,
 to open its details and send a comment or change request. Use **Open
 sub-architecture** in a part’s details to see its nested parts. Select a port
 on either side of the diagram to jump to the connected part outside that level.
 The roomy diagram uses the approved display language for part names and
 connection captions. When a connection reaches a part deeper than the diagram
-shows, its line attaches to the nearest visible container. Scroll to explore
-the roomy diagram. For zoom, the minimap, or area selection, choose
-**Classic layout**. **Roomy layout** switches back. If the roomy drawing fails
-to load, the page reports the error and displays the classic drawing.
+shows, its line attaches to the nearest visible container. Scroll to explore,
+use the zoom buttons or **Ctrl/Cmd + wheel** to zoom, and click or drag on the
+minimap to move around the diagram. **Classic layout** provides area selection.
+**Roomy layout** switches back. If the roomy drawing fails to load, the page
+reports the error and displays the classic drawing.
+
+In Technical and Hybrid modes, **!** marks findings on the relevant block,
+connection, or area. The badge colour shows the highest severity, and area
+headers count findings using the proposal’s current hierarchy. A finding that
+recurs in the live check is shown as open. Select a badge to see findings,
+file evidence (with line numbers where available), source, and status in a
+popup. Finding titles and evidence use the Web Board’s redaction. Use **Up**
+and **Down** to scroll the popup when its close button has focus. Block
+dots show the function inventory status. Select a dot to see the functions
+and their statuses. **Esc** closes the popup. Findings and function status
+describe the live review. In History, the selected
+revision’s component paths determine which logic views are available.
 Acceptance and change requests stay in the review. When recorded delivery and
 conformance results are available, component badges show **built** or
 **differs from the architecture**. Code merely being

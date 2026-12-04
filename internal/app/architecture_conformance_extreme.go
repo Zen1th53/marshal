@@ -174,14 +174,18 @@ var conformanceCode = map[string]bool{".go": true, ".js": true, ".jsx": true, ".
 // no file at all, files that belong to no part, and code that uses another
 // part without a declared dependency. It reads Git objects only.
 func (r *Runtime) ArchitectureConformance(ctx context.Context, commit string) (ArchitectureConformance, error) {
-	var out ArchitectureConformance
 	if r == nil || r.store == nil {
-		return out, errors.New("no project runtime")
+		return ArchitectureConformance{}, errors.New("no project runtime")
 	}
 	accepted, err := r.store.ReadAcceptedProjectContract(ctx, r.ProjectContractBinding())
 	if err != nil {
-		return out, errors.New("no accepted architecture to check against")
+		return ArchitectureConformance{}, errors.New("no accepted architecture to check against")
 	}
+	return r.checkArchitectureConformance(ctx, accepted.Contract, commit)
+}
+
+func (r *Runtime) checkArchitectureConformance(ctx context.Context, contract projectcontext.Contract, commit string) (ArchitectureConformance, error) {
+	var out ArchitectureConformance
 	if commit == "" {
 		commit = "HEAD"
 	}
@@ -198,8 +202,8 @@ func (r *Runtime) ArchitectureConformance(ctx context.Context, commit string) (A
 		return out, err
 	}
 	files := strings.Split(strings.TrimRight(listing, "\x00"), "\x00")
-	m := archconform.NewMap(accepted.Contract)
-	out.Commit, out.Contract, out.DeclaresDependencies = sha, fmt.Sprintf("%s rev %d", accepted.Contract.ID, accepted.Contract.Revision), m.DeclaresDependencies()
+	m := archconform.NewMap(contract)
+	out.Commit, out.Contract, out.DeclaresDependencies = sha, fmt.Sprintf("%s rev %d", contract.ID, contract.Revision), m.DeclaresDependencies()
 	used := map[string]bool{}
 	var code []string
 	for _, f := range files {
@@ -214,14 +218,14 @@ func (r *Runtime) ArchitectureConformance(ctx context.Context, commit string) (A
 			}
 			continue
 		}
-		for _, x := range ancestorsOf(accepted.Contract, owner) {
+		for _, x := range ancestorsOf(contract, owner) {
 			used[x] = true
 		}
 		if conformanceCode[pathExt(f)] {
 			code = append(code, f)
 		}
 	}
-	for _, v := range accepted.Contract.Components {
+	for _, v := range contract.Components {
 		if v.Removed {
 			continue
 		}

@@ -7,13 +7,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/Zen1th53/marshal/internal/architecturecodec"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/Zen1th53/marshal/internal/architecturecodec"
+	"github.com/Zen1th53/marshal/internal/architectureworkspace"
+	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
 
 type Config struct {
@@ -40,6 +43,10 @@ type Config struct {
 	ReadOnly    bool
 	History     func(context.Context, int64) (json.RawMessage, error)
 	Conformance func(context.Context) (json.RawMessage, error)
+	// WorkspaceEvidence reads current observations for the diagram's topology.
+	WorkspaceEvidence func(context.Context, projectcontext.Contract) ([]architectureworkspace.Finding, architectureworkspace.Records, string)
+	// KnownSecrets supplies the host workspace secrets for display redaction.
+	KnownSecrets func() []string
 	// CodeRoot, when set, is the absolute project root the browser's
 	// Advanced view reads to derive a read-only code level for a part that
 	// declares no sub-parts. Derived levels are never stored or accepted.

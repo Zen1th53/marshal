@@ -18,7 +18,9 @@ import (
 	"unicode"
 
 	"github.com/Zen1th53/marshal/internal/architecturereview"
+	"github.com/Zen1th53/marshal/internal/architectureworkspace"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
 
 // ArchitectureReviewSession owns a local view and its read-only model turns.
@@ -39,6 +41,7 @@ type ArchitectureReviewHooks struct {
 	BeforeAccept  func(context.Context, json.RawMessage) error
 	AcceptBlocked func() string
 	Accepted      func(json.RawMessage)
+	KnownSecrets  func() []string
 	// Forward hands an owner's request on a contract-built page to the live
 	// Marshal chat and waits for its answer. Without it such requests stay
 	// closed.
@@ -173,6 +176,8 @@ func (r *Runtime) startArchitectureReview(ctx context.Context, cli *MarshalCLI, 
 	config := architecturereview.Config{Project: r.ProjectIdentity(), ArchitectureID: "architecture-" + r.ProjectIdentity(), StateDir: directory}
 	config.ReadOnly = hooks.currentContract
 	r.configureArchitectureHistory(&config)
+	config.WorkspaceEvidence = r.architectureReviewEvidence
+	config.KnownSecrets = hooks.KnownSecrets
 	config.Builders = r.architectureBuilders()
 	config.CodeRoot = r.ProjectRoot()
 	language, err := r.ApprovedMarshalLanguage()
@@ -404,6 +409,15 @@ func (r *Runtime) startArchitectureReview(ctx context.Context, cli *MarshalCLI, 
 	go func() { <-serverCtx.Done(); _ = session.Close() }()
 	leased = true
 	return session, nil
+}
+
+func (r *Runtime) architectureReviewEvidence(ctx context.Context, contract projectcontext.Contract) ([]architectureworkspace.Finding, architectureworkspace.Records, string) {
+	records, err := r.store.ReadArchitectureWorkspace(ctx, r.ProjectID())
+	observations, notice := r.architectureReviewConformance(ctx, contract)
+	if err != nil {
+		notice = "Stored architecture findings unavailable. " + notice
+	}
+	return observations, records, notice
 }
 
 // AcquireArchitectureReviewLease prevents two browser servers from replacing
