@@ -304,19 +304,35 @@ func (c command) doctor(ctx context.Context, args []string) int {
 }
 
 func (c command) daemon(ctx context.Context) error {
+	var readyMu sync.Mutex
+	var bound int
+	var exclusionWarning string
+	announceIfReady := func() {
+		readyMu.Lock()
+		defer readyMu.Unlock()
+		bound++
+		if bound < 2 {
+			return
+		}
+		if exclusionWarning != "" {
+			fmt.Fprintln(c.stderr, exclusionWarning)
+		}
+		fmt.Fprintln(c.stderr, "Marshal host is running for this project. Open the Board with `marshal board`, attach with `marshal tui --serve-host`, stop with Ctrl-C.")
+	}
 	return app.ServeHost(ctx, c.root, app.HostAdapters{
 		StartBoard: func(ctx context.Context, runtime *app.Runtime, host *app.ExecutionHost) (app.HostBoard, error) {
 			return tui.StartHostBoard(ctx, runtime, host)
 		},
 		ServeRuntime: func(ctx context.Context, runtime *app.Runtime, socket string) error {
-			return api.NewServer(runtime).Serve(ctx, socket)
+			return api.NewServer(runtime).WithOnListening(announceIfReady).Serve(ctx, socket)
 		},
 		ServeOperator: func(ctx context.Context, runtime *app.Runtime, host *app.ExecutionHost, credential *workerlaunch.Credential, board app.HostBoard, socket string) error {
 			if !credential.ExclusionProven() {
-				fmt.Fprintln(c.stderr, credential.ExclusionReason())
+				readyMu.Lock()
+				exclusionWarning = credential.ExclusionReason()
+				readyMu.Unlock()
 			}
-			fmt.Fprintln(c.stderr, "Marshal host is running for this project. Open the Board with `marshal board`, attach with `marshal tui --serve-host`, stop with Ctrl-C.")
-			return api.NewConfinedOperatorServer(runtime, host, credential).WithBoardLinks(board.Link).Serve(ctx, socket)
+			return api.NewConfinedOperatorServer(runtime, host, credential).WithBoardLinks(board.Link).WithOnListening(announceIfReady).Serve(ctx, socket)
 		},
 	})
 

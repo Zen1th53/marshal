@@ -1,15 +1,19 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/api"
 	"github.com/Zen1th53/marshal/internal/project"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 func TestServeHostsBoardWithoutTUI(t *testing.T) {
@@ -67,5 +71,113 @@ func TestServeHostsBoardWithoutTUI(t *testing.T) {
 	stdout, stderr, code := runCLI(t, root, "board")
 	if code != 0 || !strings.Contains(stdout, "http://127.0.0.1:") {
 		t.Fatalf("Board command: code=%d stderr=%s", code, stderr)
+	}
+}
+
+func TestServeDoesNotPrintRunningWhenOperatorSocketBindFails(t *testing.T) {
+	root := initProject(t)
+	home, err := os.MkdirTemp("/tmp", "mh-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(home) })
+	t.Setenv("HOME", home)
+
+	layout, err := project.Discover(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	operatorSocket, err := workerlaunch.OperatorSocket(layout.RuntimeDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Occupy the operator socket path with a regular file so ServeOperator
+	// fails before binding.
+	if err := os.WriteFile(operatorSocket, []byte("blocker"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Remove(operatorSocket) })
+
+	var stderr bytes.Buffer
+	err = (command{root: root, stdout: io.Discard, stderr: &stderr}).daemon(t.Context())
+	if err == nil {
+		t.Fatal("expected daemon to fail when operator socket path is blocked")
+	}
+	if strings.Contains(stderr.String(), "Marshal host is running") {
+		t.Fatalf("daemon printed running banner despite bind failure:\nstderr=%s\nerr=%v", stderr.String(), err)
+	}
+}
+
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func TestServeBindsWithLongHomeAndPrintsRunningAfterBind(t *testing.T) {
+	root := initProject(t)
+	longHome := filepath.Join(t.TempDir(), strings.Repeat("long-home-segment-", 5), "home")
+	if err := os.MkdirAll(longHome, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", longHome)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var stderr lockedBuffer
+	done := make(chan error, 1)
+	go func() { done <- (command{root: root, stdout: io.Discard, stderr: &stderr}).daemon(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Error(err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Error("serve did not shut down")
+		}
+	})
+
+	layout, err := project.Discover(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := api.NewOperatorClient(layout.RuntimeDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready, stop := context.WithTimeout(ctx, 15*time.Second)
+	defer stop()
+	for {
+		if _, err := client.OperatorVersion(ready); err == nil {
+			break
+		}
+		select {
+		case err := <-done:
+			done <- err
+			t.Fatalf("serve exited before readiness with long HOME: %v (stderr=%s)", err, stderr.String())
+		case <-ready.Done():
+			t.Fatalf("operator endpoint unavailable with long HOME: %v", ready.Err())
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for !strings.Contains(stderr.String(), "Marshal host is running") {
+		if time.Now().After(deadline) {
+			t.Fatalf("expected running banner after bind, got stderr=%q", stderr.String())
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

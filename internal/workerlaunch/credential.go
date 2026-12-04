@@ -142,6 +142,7 @@ func prepareCommand(cmd *exec.Cmd, path string, bootstrap bool) error {
 	// code executes. Failure never falls back to an unrestricted launch.
 	args = append([]string{"/bin/sh", "-c", `if [ -r "$1" ]; then echo 'operator credential confinement failed' >&2; exit 125; fi; shift; exec "$@"`, "credential-boundary", canonical}, args...)
 	socketDirectories := tmuxSocketDirectories()
+	operatorFallbackDirs := operatorSocketFallbackDirectories()
 	switch runtime.GOOS {
 	case "darwin":
 		var ancestors strings.Builder
@@ -152,6 +153,18 @@ func prepareCommand(cmd *exec.Cmd, path string, bootstrap bool) error {
 			}
 		}
 		profile := `(version 1)(allow default)(deny file-read* file-write* (subpath ` + strconv.Quote(directory) + `))(deny file-write-unlink` + ancestors.String() + `)(deny network-outbound network-inbound (subpath ` + strconv.Quote(directory) + `))(deny process-info* (target others))`
+		for _, fallbackDir := range operatorFallbackDirs {
+			if fallbackDir == directory {
+				continue
+			}
+			profile += `(deny file-read* file-write* (subpath ` + strconv.Quote(fallbackDir) + `))(deny network-outbound network-inbound (subpath ` + strconv.Quote(fallbackDir) + `))`
+			for ancestor := filepath.Dir(fallbackDir); ; ancestor = filepath.Dir(ancestor) {
+				profile += `(deny file-write-unlink (literal ` + strconv.Quote(ancestor) + `))`
+				if ancestor == filepath.Dir(ancestor) {
+					break
+				}
+			}
+		}
 		// Deny every outbound Unix connection, including brokers outside the
 		// known tmux directories and sockets moved to a different pathname.
 		// Only host-registered worker protocol endpoints are exceptions.
@@ -188,10 +201,31 @@ func prepareCommand(cmd *exec.Cmd, path string, bootstrap bool) error {
 		if err != nil {
 			return fmt.Errorf("operator credential confinement requires bubblewrap: %w", err)
 		}
+		if operatorSocketNeedsFallback(filepath.Dir(path)) || operatorSocketNeedsFallback(directory) {
+			if _, err := ensureOperatorSocketFallbackDir(); err != nil {
+				return err
+			}
+		}
 		cmd.Path = binary
 		// Keep host process roots and descriptors out of the worker's proc
 		// filesystem as well as hiding the credential's ordinary pathname.
 		cmd.Args = []string{binary, "--die-with-parent", "--unshare-user", "--unshare-pid", "--bind", "/", "/", "--dev-bind", "/dev", "/dev", "--proc", "/proc", "--tmpfs", directory}
+		for _, fallbackDir := range operatorFallbackDirs {
+			if fallbackDir == directory {
+				continue
+			}
+			info, err := os.Lstat(fallbackDir)
+			if os.IsNotExist(err) {
+				continue
+			}
+			if err != nil {
+				return fmt.Errorf("operator socket directory exclusion: %w", err)
+			}
+			if !info.IsDir() {
+				return fmt.Errorf("operator socket directory exclusion: not a directory: %s", fallbackDir)
+			}
+			cmd.Args = append(cmd.Args, "--tmpfs", fallbackDir)
+		}
 		for _, socketDirectory := range socketDirectories {
 			// Mask existing socket directories without mutating the host. Inherited
 			// tmux paths may belong to another platform or an arbitrary owner.

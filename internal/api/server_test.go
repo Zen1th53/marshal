@@ -137,6 +137,69 @@ func TestPrepareSocketRefusesUnknownLiveSocket(t *testing.T) {
 	}
 }
 
+func TestServerSocketErrorLabelsAndOnListeningCallback(t *testing.T) {
+	runtime, _ := apiRuntime(t)
+	tooLongDir := filepath.Join(t.TempDir(), strings.Repeat("very-long-socket-path-", 6))
+	tooLongSocket := filepath.Join(tooLongDir, "operator.sock")
+
+	operatorCalled := false
+	err := NewOperatorServer(runtime, nil).WithOnListening(func() { operatorCalled = true }).Serve(t.Context(), tooLongSocket)
+	if err == nil {
+		t.Fatal("expected operator socket bind to fail on overly long path")
+	}
+	if !strings.Contains(err.Error(), "operator socket") || strings.Contains(err.Error(), "runtime socket") {
+		t.Fatalf("operator bind error mislabeled: %v", err)
+	}
+	if operatorCalled {
+		t.Fatal("onListening ran even though operator socket bind failed")
+	}
+
+	runtimeCalled := false
+	err = NewServer(runtime).WithOnListening(func() { runtimeCalled = true }).Serve(t.Context(), tooLongSocket)
+	if err == nil {
+		t.Fatal("expected runtime socket bind to fail on overly long path")
+	}
+	if !strings.Contains(err.Error(), "runtime socket") {
+		t.Fatalf("runtime bind error mislabeled: %v", err)
+	}
+	if runtimeCalled {
+		t.Fatal("onListening ran even though runtime socket bind failed")
+	}
+
+	shortDir, err := os.MkdirTemp("/tmp", "api-op-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(shortDir) })
+	if err := os.Chmod(shortDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	validSocket := filepath.Join(shortDir, "op.sock")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	boundBeforeCallback := false
+	done := make(chan error, 1)
+	go func() {
+		done <- NewOperatorServer(runtime, nil).WithOnListening(func() {
+			if info, statErr := os.Lstat(validSocket); statErr == nil && info.Mode()&os.ModeSocket != 0 {
+				boundBeforeCallback = true
+			}
+			cancel()
+		}).Serve(ctx, validSocket)
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("operator serve failed: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("operator serve did not stop after onListening")
+	}
+	if !boundBeforeCallback {
+		t.Fatal("onListening did not observe a bound operator socket")
+	}
+}
+
 func apiRuntime(t *testing.T) (*app.Runtime, string) {
 	runtime, socket, _ := apiRuntimeWithRoot(t)
 	return runtime, socket

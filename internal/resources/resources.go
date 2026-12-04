@@ -148,12 +148,25 @@ func (c *Collector) Collect(ctx context.Context, statePath string) Snapshot {
 	if cpu, err := readCPU(filepath.Join(c.ProcRoot, "cpuinfo")); err == nil {
 		s.CPU.Model = cpu
 		s.CPU.Source = "/proc/cpuinfo"
+	} else if c.ProcRoot == "/proc" {
+		if cpu, source, err := readPlatformCPU(); err == nil {
+			s.CPU.Model = cpu
+			s.CPU.Source = source
+		} else {
+			s.Failures = append(s.Failures, "cpu inventory unavailable")
+		}
 	} else {
 		s.Failures = append(s.Failures, "cpu inventory unavailable")
 	}
 	if mem, err := readMemInfo(filepath.Join(c.ProcRoot, "meminfo")); err == nil {
 		s.Memory = mem
 		s.Memory.Source = "/proc/meminfo"
+	} else if c.ProcRoot == "/proc" {
+		if mem, err := readPlatformMemory(); err == nil {
+			s.Memory = mem
+		} else {
+			s.Failures = append(s.Failures, "memory inventory unavailable")
+		}
 	} else {
 		s.Failures = append(s.Failures, "memory inventory unavailable")
 	}

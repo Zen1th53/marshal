@@ -27,12 +27,27 @@ type Server struct {
 	runtime                *app.Runtime
 	operator               http.Handler
 	boardLink              func() (string, error)
+	onListening            func()
 	operatorStreamLifetime time.Duration
 	// peerUID is an internal test seam, never configurable by a request.
 	peerUID func(net.Conn) (uint32, error)
 }
 
 func NewServer(runtime *app.Runtime) *Server { return &Server{runtime: runtime} }
+
+// WithOnListening registers a callback invoked once the Unix socket is bound,
+// secured, and ready to accept connections.
+func (s *Server) WithOnListening(fn func()) *Server {
+	s.onListening = fn
+	return s
+}
+
+func (s *Server) socketKind() string {
+	if s.operator != nil {
+		return "operator"
+	}
+	return "runtime"
+}
 
 func (s *Server) Serve(ctx context.Context, socketPath string) error {
 	if s.runtime == nil || socketPath == "" {
@@ -41,17 +56,18 @@ func (s *Server) Serve(ctx context.Context, socketPath string) error {
 	if s.operator != nil && !s.runtime.IsLifecycleOwner() {
 		return app.ErrRuntimeOwned
 	}
-	if err := prepareSocket(socketPath); err != nil {
+	kind := s.socketKind()
+	if err := prepareSocketKind(socketPath, kind); err != nil {
 		return err
 	}
 	listener, err := net.Listen("unix", socketPath)
 	if err != nil {
-		return fmt.Errorf("listen on runtime socket: %w", err)
+		return fmt.Errorf("listen on %s socket: %w", kind, err)
 	}
 	if err := os.Chmod(socketPath, 0o600); err != nil {
 		listener.Close()
 		os.Remove(socketPath)
-		return fmt.Errorf("secure runtime socket: %w", err)
+		return fmt.Errorf("secure %s socket: %w", kind, err)
 	}
 	owner, err := socketOwner(filepath.Join(s.runtime.ProjectRoot(), projectid.StateDirName))
 	if err != nil {
@@ -110,6 +126,9 @@ func (s *Server) Serve(ctx context.Context, socketPath string) error {
 	}()
 	if s.operator != nil {
 		listener = &connectionLimitListener{Listener: listener, slots: make(chan struct{}, 64)}
+	}
+	if s.onListening != nil {
+		s.onListening()
 	}
 	err = server.Serve(listener)
 	close(stopped)
@@ -311,15 +330,19 @@ func errorStatus(err error) (int, string) {
 }
 
 func prepareSocket(path string) error {
+	return prepareSocketKind(path, "runtime")
+}
+
+func prepareSocketKind(path, kind string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return fmt.Errorf("create socket directory: %w", err)
+		return fmt.Errorf("create %s socket directory: %w", kind, err)
 	}
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("inspect runtime socket: %w", err)
+		return fmt.Errorf("inspect %s socket: %w", kind, err)
 	}
 	if info.Mode()&os.ModeSocket == 0 {
 		return fmt.Errorf("%w: refusing to replace non-socket path", model.ErrConflict)
@@ -327,13 +350,13 @@ func prepareSocket(path string) error {
 	connection, dialErr := net.DialTimeout("unix", path, 200*time.Millisecond)
 	if dialErr == nil {
 		connection.Close()
-		return fmt.Errorf("%w: runtime socket is live", model.ErrConflict)
+		return fmt.Errorf("%w: %s socket is live", model.ErrConflict, kind)
 	}
 	if !errors.Is(dialErr, syscall.ECONNREFUSED) && !errors.Is(dialErr, os.ErrNotExist) {
-		return fmt.Errorf("%w: runtime socket state is not positively stale: %v", model.ErrConflict, dialErr)
+		return fmt.Errorf("%w: %s socket state is not positively stale: %v", model.ErrConflict, kind, dialErr)
 	}
 	if err := os.Remove(path); err != nil {
-		return fmt.Errorf("remove stale runtime socket: %w", err)
+		return fmt.Errorf("remove stale %s socket: %w", kind, err)
 	}
 	return nil
 }

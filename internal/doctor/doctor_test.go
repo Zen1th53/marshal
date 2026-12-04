@@ -6,6 +6,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -63,12 +64,107 @@ func TestMissingCodexAndBwrapAreDegraded(t *testing.T) {
 		}
 		return availableTools(name)
 	}})
-	if report.Verdict != Degraded || report.Check("codex").Verdict != Degraded || report.Check("bwrap").Verdict != Degraded {
+	if report.Verdict != Degraded || report.Check("codex").Verdict != Degraded {
 		t.Fatalf("report = %#v", report)
 	}
-	if report.Check("bwrap").Capability != "R2/R3 execution blocked" {
-		t.Fatalf("bwrap = %#v", report.Check("bwrap"))
+	if runtime.GOOS == "darwin" {
+		if report.Check("bwrap").Verdict != Optional {
+			t.Fatalf("bwrap on darwin should be optional, got %#v", report.Check("bwrap"))
+		}
+	} else {
+		if report.Check("bwrap").Verdict != Degraded || report.Check("bwrap").Capability != "R2/R3 execution blocked" {
+			t.Fatalf("bwrap = %#v", report.Check("bwrap"))
+		}
 	}
+}
+
+func TestBwrapPlatformBehaviour(t *testing.T) {
+	missingLookup := func(string) (string, error) { return "", os.ErrNotExist }
+	t.Run("darwin_missing_bwrap_is_optional_and_does_not_degrade", func(t *testing.T) {
+		report := Report{Verdict: Pass}
+		probeBwrapForOS(context.Background(), "darwin", missingLookup, successfulProbe, reportAdder(&report))
+		check := report.Check("bwrap")
+		if check == nil || check.Verdict != Optional {
+			t.Fatalf("bwrap = %#v", check)
+		}
+		if !strings.Contains(strings.ToLower(check.Detail), "bubblewrap") {
+			t.Fatalf("expected bubblewrap mention in detail, got %q", check.Detail)
+		}
+		if report.Verdict != Pass {
+			t.Fatalf("missing bwrap on darwin degraded verdict to %s", report.Verdict)
+		}
+	})
+	t.Run("linux_missing_bwrap_is_degraded", func(t *testing.T) {
+		report := Report{Verdict: Pass}
+		probeBwrapForOS(context.Background(), "linux", missingLookup, successfulProbe, reportAdder(&report))
+		check := report.Check("bwrap")
+		if check == nil || check.Verdict != Degraded || check.Capability != "R2/R3 execution blocked" {
+			t.Fatalf("bwrap = %#v", check)
+		}
+		if report.Verdict != Degraded {
+			t.Fatalf("missing bwrap on linux verdict = %s, want DEGRADED", report.Verdict)
+		}
+	})
+	t.Run("linux_failing_bwrap_probe_shows_real_error", func(t *testing.T) {
+		report := Report{Verdict: Pass}
+		failRun := func(context.Context, string, ...string) (string, error) {
+			return "", os.ErrPermission
+		}
+		probeBwrapForOS(context.Background(), "linux", availableTools, failRun, reportAdder(&report))
+		check := report.Check("bwrap")
+		if check == nil || check.Verdict != Degraded || !strings.Contains(check.Detail, os.ErrPermission.Error()) {
+			t.Fatalf("bwrap detail missing real error: %#v", check)
+		}
+	})
+}
+
+func TestDoctorHostGitAndWorktreeProbesAndErrorDetails(t *testing.T) {
+	t.Run("host_probes_succeed_without_worker_confinement", func(t *testing.T) {
+		repo := doctorRepo(t)
+		if _, err := app.Bootstrap(context.Background(), repo.Path()); err != nil {
+			t.Fatal(err)
+		}
+		// Leave Options.Run nil so doctor exercises the real host git/worktree
+		// probes directly (not wrapped in sandbox-exec/bwrap).
+		report := Check(context.Background(), repo.Path(), Options{Readiness: healthyReadiness()})
+		if check := report.Check("git"); check == nil || check.Verdict != Pass {
+			t.Fatalf("git check = %#v", check)
+		}
+		if check := report.Check("worktree"); check == nil || check.Verdict != Pass {
+			t.Fatalf("worktree check = %#v", check)
+		}
+		if runtime.GOOS == "darwin" {
+			if report.Verdict != Pass {
+				t.Fatalf("healthy darwin doctor verdict = %s:\n%s", report.Verdict, report.FormattedText())
+			}
+			if res := report.Check("resources"); res == nil || strings.Contains(res.Detail, "0 MiB RAM available") {
+				t.Fatalf("darwin resources check still reports 0 MiB RAM: %#v", res)
+			}
+		}
+	})
+
+	t.Run("probe_failures_include_real_error_text", func(t *testing.T) {
+		repo := doctorRepo(t)
+		if _, err := app.Bootstrap(context.Background(), repo.Path()); err != nil {
+			t.Fatal(err)
+		}
+		report := Check(context.Background(), repo.Path(), Options{
+			Readiness: healthyReadiness(),
+			Lookup:    availableTools,
+			Run: func(_ context.Context, _ string, args ...string) (string, error) {
+				if len(args) > 0 && args[0] == "--version" {
+					return "", &os.PathError{Op: "exec", Path: "git", Err: os.ErrPermission}
+				}
+				return "", &os.PathError{Op: "worktree", Path: "git", Err: os.ErrNotExist}
+			},
+		})
+		if check := report.Check("git"); check == nil || check.Verdict != Fail || !strings.Contains(check.Detail, os.ErrPermission.Error()) {
+			t.Fatalf("git failure detail omitted real error: %#v", check)
+		}
+		if check := report.Check("worktree"); check == nil || check.Verdict != Fail || !strings.Contains(check.Detail, os.ErrNotExist.Error()) {
+			t.Fatalf("worktree failure detail omitted real error: %#v", check)
+		}
+	})
 }
 
 func TestCorruptSQLiteIsFail(t *testing.T) {

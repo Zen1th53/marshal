@@ -12,6 +12,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -188,6 +189,10 @@ func Check(ctx context.Context, root string, options Options) Report {
 	if run == nil {
 		run = commandOutput
 	}
+	hostRun := options.Run
+	if hostRun == nil {
+		hostRun = hostCommandOutput
+	}
 	report := Report{Verdict: Pass}
 	// Optional EGM failures select the built-in flow, leaving runtime health intact.
 	for _, status := range egm.All() {
@@ -203,9 +208,9 @@ func Check(ctx context.Context, root string, options Options) Report {
 
 	git, err := lookup("git")
 	if err != nil {
-		add(failure("git", "PATH lookup", "Git is unavailable"))
-	} else if _, err := runBounded(ctx, run, git, "--version"); err != nil {
-		add(failure("git", "git --version", "Git probe failed"))
+		add(failure("git", "PATH lookup", "Git is unavailable: "+err.Error()))
+	} else if _, err := runBounded(ctx, hostRun, git, "--version"); err != nil {
+		add(failure("git", "git --version", "Git probe failed: "+err.Error()))
 	} else {
 		add(success("git", "git --version", "Git is available"))
 	}
@@ -305,8 +310,8 @@ func Check(ctx context.Context, root string, options Options) Report {
 	} else {
 		add(failure("socket", "lstat runtime.sock", "socket state or permissions are unsafe"))
 	}
-	if _, err := runBounded(ctx, run, git, "-C", layout.Root, "worktree", "list", "--porcelain"); err != nil {
-		add(failure("worktree", "git worktree list --porcelain", "Git worktrees are unavailable"))
+	if _, err := runBounded(ctx, hostRun, git, "-C", layout.Root, "worktree", "list", "--porcelain"); err != nil {
+		add(failure("worktree", "git worktree list --porcelain", "Git worktrees are unavailable: "+err.Error()))
 	} else {
 		add(success("worktree", "git worktree list --porcelain", "Git worktrees are supported"))
 	}
@@ -377,7 +382,11 @@ func probeCodex(ctx context.Context, lookup func(string) (string, error), run fu
 	version, versionErr := runBounded(ctx, run, binary, "--version")
 	help, helpErr := runBounded(ctx, run, binary, "exec", "--help")
 	if versionErr != nil || helpErr != nil {
-		add(Result{Name: "codex", Verdict: Degraded, Method: "codex --version; codex exec --help", Capability: "Codex execution unavailable", Detail: "Codex probe failed"})
+		probeErr := versionErr
+		if probeErr == nil {
+			probeErr = helpErr
+		}
+		add(Result{Name: "codex", Verdict: Degraded, Method: "codex --version; codex exec --help", Capability: "Codex execution unavailable", Detail: "Codex probe failed: " + probeErr.Error()})
 		return
 	}
 	for _, flag := range []string{"--json", "--sandbox", "--ephemeral", "--ignore-user-config", "--cd"} {
@@ -397,7 +406,7 @@ func probeOpenCode(ctx context.Context, lookup func(string) (string, error), run
 	}
 	version, versionErr := runBounded(ctx, run, binary, "--version")
 	if versionErr != nil {
-		add(Result{Name: "opencode", Verdict: Degraded, Method: "opencode --version", Capability: "OpenCode execution unavailable", Detail: "OpenCode probe failed"})
+		add(Result{Name: "opencode", Verdict: Degraded, Method: "opencode --version", Capability: "OpenCode execution unavailable", Detail: "OpenCode probe failed: " + versionErr.Error()})
 		return
 	}
 	add(success("opencode", "opencode --version", strings.TrimSpace(version)))
@@ -411,7 +420,7 @@ func probeOllama(ctx context.Context, lookup func(string) (string, error), run f
 	}
 	version, versionErr := runBounded(ctx, run, binary, "--version")
 	if versionErr != nil {
-		add(Result{Name: "ollama", Verdict: Pass, Method: "ollama --version", Capability: "Local Ollama optional", Detail: "Ollama version probe failed (optional)"})
+		add(Result{Name: "ollama", Verdict: Pass, Method: "ollama --version", Capability: "Local Ollama optional", Detail: "Ollama version probe failed (optional): " + versionErr.Error()})
 		return
 	}
 	host := os.Getenv("OLLAMA_HOST")
@@ -429,7 +438,7 @@ func probeAgy(ctx context.Context, lookup func(string) (string, error), run func
 	}
 	version, versionErr := runBounded(ctx, run, binary, "--version")
 	if versionErr != nil {
-		add(Result{Name: "agy", Verdict: Pass, Method: "agy --version", Capability: "Antigravity execution optional", Detail: "Antigravity probe failed (optional provider)"})
+		add(Result{Name: "agy", Verdict: Pass, Method: "agy --version", Capability: "Antigravity execution optional", Detail: "Antigravity probe failed (optional provider): " + versionErr.Error()})
 		return
 	}
 	add(success("agy", "agy --version", strings.TrimSpace(version)))
@@ -443,23 +452,48 @@ func probeClaude(ctx context.Context, lookup func(string) (string, error), run f
 	}
 	version, versionErr := runBounded(ctx, run, binary, "--version")
 	if versionErr != nil {
-		add(Result{Name: "claude", Verdict: Pass, Method: "claude --version", Capability: "Claude execution optional", Detail: "Claude probe failed (optional provider)"})
+		add(Result{Name: "claude", Verdict: Pass, Method: "claude --version", Capability: "Claude execution optional", Detail: "Claude probe failed (optional provider): " + versionErr.Error()})
 		return
 	}
 	add(success("claude", "claude --version", strings.TrimSpace(version)))
 }
 
 func probeBwrap(ctx context.Context, lookup func(string) (string, error), run func(context.Context, string, ...string) (string, error), add func(Result)) {
+	probeBwrapForOS(ctx, runtime.GOOS, lookup, run, add)
+}
+
+func probeBwrapForOS(ctx context.Context, goos string, lookup func(string) (string, error), run func(context.Context, string, ...string) (string, error), add func(Result)) {
+	if goos == "darwin" {
+		add(Result{Name: "bwrap", Verdict: Optional, Method: "platform check", Capability: "Linux namespace isolation only", Detail: "bubblewrap is Linux-only; not required on macOS"})
+		return
+	}
 	binary, err := lookup("bwrap")
 	if err != nil {
 		add(Result{Name: "bwrap", Verdict: Degraded, Method: "PATH lookup", Capability: "R2/R3 execution blocked", Detail: "bubblewrap is missing; isolation is process_only"})
 		return
 	}
 	if _, err := runBounded(ctx, run, binary, "--ro-bind", "/", "/", "--proc", "/proc", "--dev", "/dev", "--unshare-pid", "--", "true"); err != nil {
-		add(Result{Name: "bwrap", Verdict: Degraded, Method: "bwrap namespace probe", Capability: "R2/R3 execution blocked", Detail: "bubblewrap cannot create the required namespace"})
+		add(Result{Name: "bwrap", Verdict: Degraded, Method: "bwrap namespace probe", Capability: "R2/R3 execution blocked", Detail: "bubblewrap cannot create the required namespace: " + err.Error()})
 		return
 	}
 	add(success("bwrap", "bwrap namespace probe", "strong local isolation is available"))
+}
+
+// hostCommandOutput runs local read-only host diagnostic probes (such as git
+// version and worktree support) directly on the host rather than inside worker
+// confinement, so an outer sandbox or absent bwrap does not misreport host tools.
+func hostCommandOutput(ctx context.Context, path string, args ...string) (string, error) {
+	command := exec.CommandContext(ctx, path, args...)
+	var stderr bytes.Buffer
+	command.Stderr = &stderr
+	output, err := command.Output()
+	if err != nil {
+		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			return "", fmt.Errorf("%w: %s", err, msg)
+		}
+		return "", err
+	}
+	return string(output), nil
 }
 
 func commandOutput(ctx context.Context, path string, args ...string) (string, error) {
@@ -468,7 +502,10 @@ func commandOutput(ctx context.Context, path string, args ...string) (string, er
 	command.Stderr = &stderr
 	output, err := workerlaunch.Output(command)
 	if err != nil {
-		return "", fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
+		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			return "", fmt.Errorf("%w: %s", err, msg)
+		}
+		return "", err
 	}
 	return string(output), nil
 }
@@ -484,7 +521,10 @@ func sandboxProbeOutput(ctx context.Context, path string, args ...string) (strin
 	}
 	output, err := command.Output()
 	if err != nil {
-		return "", fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
+		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			return "", fmt.Errorf("%w: %s", err, msg)
+		}
+		return "", err
 	}
 	return string(output), nil
 }
