@@ -142,7 +142,10 @@ current Goal, architecture and all applicable essentials in a fresh independent
 session. Only a current runtime-bound PASS for every obligation can qualify
 completion; FAIL, UNKNOWN, N/A, self-reported success and old source reviews cannot.
 `
-const ExtremeProtocolDigest = "sha256:a0721f116ef36773bc80b3e22430238ebed665d51cc34c9fbdfda975f80e8b2f"
+
+// MarshalProtocolDigest pins the default edition's base protocol.
+const MarshalProtocolDigest = "sha256:7991cb16a8fb6bfca93cd749f340f25148343f60c86079f37136fa1cabe455c0"
+const ExtremeProtocolDigest = "sha256:8142098bdfd574d5ead682844bfc07845cd60b5c3bbd3205337a1f2fa2afbc0e"
 
 // shippedProtocolStripper rewrites the base protocol's operator-popup and
 // press-A instructions out of the shipped (untagged) edition. This edition's

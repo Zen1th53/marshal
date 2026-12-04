@@ -4,9 +4,13 @@ package app
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"os/exec"
 	"strings"
 	"testing"
+
+	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
 
 func gitTest(t *testing.T, dir string, args ...string) string {
@@ -18,6 +22,70 @@ func gitTest(t *testing.T, dir string, args ...string) string {
 		t.Fatalf("git %v: %v %s", args, err, out)
 	}
 	return strings.TrimSpace(string(out))
+}
+
+func TestArchitectureHistoryMarksLifecycleGuardChanges(t *testing.T) {
+	r := architectureServerRuntime(t)
+	c, _ := requiredAcceptedContextFixture(t, r)
+	c.Logic = []projectcontext.Lifecycle{{
+		ID: "approval", Component: "core", Source: "docs/flow.md",
+		Steps:       []projectcontext.LifecycleStep{{ID: "pending", Label: "Pending", Lane: "Review", Kind: "state"}},
+		Transitions: []projectcontext.LifecycleEdge{{ID: "retry", From: "pending", To: "pending", Guard: "Owner approves"}},
+	}}
+	c = acceptWatchContract(t, r, c, "initial-lifecycle")
+	r.recordArchitectureCommit(t.Context(), r.ProjectRoot(), "", "accepted", "")
+
+	c.Logic[0].Transitions[0].Guard = "Owner approves the current request"
+	acceptWatchContract(t, r, c, "revised-guard")
+	gitTest(t, r.ProjectRoot(), "commit", "--allow-empty", "-m", "Revise guard")
+	r.recordArchitectureCommit(t.Context(), r.ProjectRoot(), "", "accepted", "")
+	gitTest(t, r.ProjectRoot(), "commit", "--allow-empty", "-m", "Keep architecture")
+	r.recordArchitectureCommit(t.Context(), r.ProjectRoot(), "", "merged", "")
+
+	history, err := r.ArchitectureHistory(t.Context(), "core", 10)
+	if err != nil || len(history) != 3 || history[0].Changed || !history[1].Changed || history[2].Changed {
+		t.Fatalf("expected only the guard revision to mark the component changed: %+v, %v", history, err)
+	}
+}
+
+func TestArchitectureAtCommitScopesLifecyclesBeforeSizeLimit(t *testing.T) {
+	r := architectureServerRuntime(t)
+	c, _ := requiredAcceptedContextFixture(t, r)
+	c.Components = append(c.Components,
+		projectcontext.Component{ID: "api", Responsibility: "Receive requests", Paths: []string{"api"}},
+		projectcontext.Component{ID: "handler", Parent: "api", Responsibility: "Handle requests", Paths: []string{"api/handler"}},
+		projectcontext.Component{ID: "billing", Responsibility: "Record charges", Paths: []string{"billing"}},
+	)
+	for _, component := range []string{"api", "handler", "billing"} {
+		lifecycle := projectcontext.Lifecycle{
+			ID: component, Component: component, Source: "docs/flow.md",
+			Steps: []projectcontext.LifecycleStep{{ID: "ready", Label: "Ready", Lane: "Work", Kind: "state"}},
+		}
+		if component == "billing" {
+			lifecycle.Transitions = []projectcontext.LifecycleEdge{{
+				ID: "retry", From: "ready", To: "ready", Guard: strings.Repeat("Confirm the prior attempt failed. ", 330),
+			}}
+		}
+		c.Logic = append(c.Logic, lifecycle)
+	}
+	acceptWatchContract(t, r, c, "scoped-lifecycles")
+	r.recordArchitectureCommit(t.Context(), r.ProjectRoot(), "", "accepted", "")
+
+	service := &MCPService{runtime: r}
+	if _, err := service.ProjectContract(t.Context(), MCPLaunch{}, "project_contract_at_commit", json.RawMessage(`{}`)); !errors.Is(err, projectcontext.ErrBudget) {
+		t.Fatalf("unfiltered historical read should exceed the size limit: %v", err)
+	}
+	raw, err := service.ProjectContract(t.Context(), MCPLaunch{}, "project_contract_at_commit", json.RawMessage(`{"component":"api"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var at ArchitectureAt
+	if err := json.Unmarshal(raw, &at); err != nil {
+		t.Fatal(err)
+	}
+	if at.Contract == nil || len(at.Contract.Logic) != 2 || at.Contract.Logic[0].Component != "api" || at.Contract.Logic[1].Component != "handler" {
+		t.Fatalf("expected lifecycles for api and its child: %s", raw)
+	}
 }
 
 func TestArchitectureIsBoundToCommitsExactly(t *testing.T) {

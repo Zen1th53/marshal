@@ -812,14 +812,27 @@ features:
 
   - id: TUI-CMD-marshal-architecture
     status: unknown
-    name: Open the accepted or proposed project architecture in the browser
+    name: Draft sourced lifecycles and review compound architecture with revision styling and navigation to nested parts
     editions: [default, governed]
     sources:
       - internal/tui/commands_marshal.go
       - internal/tui/marshal_architecture.go
-    tests: []
+      - internal/app/marshal_architecture.go
+      - internal/architecturecodec/roomy.go
+      - internal/architecturereview/review.html
+      - internal/architecturereview/server.go
+    tests:
+      - internal/app.TestMarshalArchitectureProposalPreservesStableTargets
+      - internal/app.TestMarshalArchitectureProposalIncludesSourcedLifecycle
+      - internal/projectcontext.TestContractChangesMarksLifecycleOwnerForGuardEdit
+      - internal/architecturecodec.TestRoomyCountsCollapsedBlocksAndRoutesTheirConnections
+      - internal/architecturereview.TestPageArchitectureLifecycle
+      - internal/architecturereview.TestReviewWorkspaceProjectsDeclaredLifecycle
+      - internal/architecturereview.TestHandlerRejectsHostileLayoutAndPath
     docs:
       - docs/board-and-keys.md
+      - docs/how-it-works.md
+      - docs/architecture-workspace.md
     web: []
     tui:
       - routeOrCommand: /marshal architecture
@@ -3652,14 +3665,29 @@ features:
 
   - id: MCP-project-contract-and-architecture
     status: unknown
-    name: Project contract and architecture MCP tools (marshal_project_contract_*, marshal_architecture_*)
+    name: Project contract and architecture MCP tools with paged and scoped historical reads, lifecycle change history and readable Board guards
     editions: [default]
     sources:
       - internal/tui/project_contract_mcp_extreme.go
       - internal/webboard/page/index.html
       - internal/mcp/proposal_extreme.go
-    tests: []
-    docs: []
+      - internal/proposalmcp/schema.go
+      - internal/app/host_contract_extreme.go
+      - internal/app/architecture_commits_extreme.go
+      - internal/constitution/project_architecture.go
+      - internal/architectureworkspace/logic.go
+      - internal/webboard/page/app.js
+    tests:
+      - internal/proposalmcp.TestContractSubmissionSchemaNamesFields
+      - internal/app.TestProjectContractReadPagesRichArchitecture
+      - internal/app.TestArchitectureHistoryMarksLifecycleGuardChanges
+      - internal/app.TestArchitectureAtCommitScopesLifecyclesBeforeSizeLimit
+      - internal/constitution.TestMarshalProtocolKeepsOneProjectArchitecture
+      - internal/architectureworkspace.TestProjectCompoundContractWithLifecycle
+      - internal/webboard.TestArchitecturePageInteractions
+    docs:
+      - docs/how-it-works.md
+      - docs/architecture-workspace.md
     web:
       - routeOrCommand: "#architecture"
         anchor: 'id="s-architecture"'

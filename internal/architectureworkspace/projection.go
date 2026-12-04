@@ -84,7 +84,11 @@ func Project(c projectcontext.Contract, observations []Finding) (Snapshot, error
 		if _, ok := parents[e.To]; !ok {
 			continue
 		}
-		connections = append(connections, map[string]any{"id": e.ID(), "source": e.From, "target": e.To, "label": e.Carries, "protocol": ""})
+		connection := map[string]any{"id": e.ID(), "source": e.From, "target": e.To, "label": e.Carries, "protocol": e.Protocol}
+		if e.Access != "" {
+			connection["access"] = e.Access
+		}
+		connections = append(connections, connection)
 	}
 	raw, err := json.Marshal(map[string]any{"title": c.ID, "purpose": c.Purpose, "components": components, "connections": connections, "constraints": []string{}})
 	if err != nil {

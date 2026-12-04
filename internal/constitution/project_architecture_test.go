@@ -1,6 +1,9 @@
+//go:build !governed
+
 package constitution
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -14,5 +17,15 @@ func TestMarshalProtocolKeepsOneProjectArchitecture(t *testing.T) {
 		if !strings.Contains(protocol, rule) {
 			t.Errorf("protocol lacks %q", rule)
 		}
+	}
+	for _, rule := range []string{"top-level areas or planes", "components[].parent", "carries, protocol and", "contract.logic", "owner's exact browser Accept", "Function status comes from docs/features.yaml", "Pass next_cursor as cursor", "contract_json strings in order"} {
+		if !strings.Contains(protocol, rule) {
+			t.Errorf("protocol lacks compound drafting instruction %q", rule)
+		}
+	}
+	_, example, ok := strings.Cut(protocol, "Example contract fragment:\n")
+	example, _, _ = strings.Cut(example, "\nIf refused")
+	if !ok || !json.Valid([]byte(example)) {
+		t.Fatalf("invalid contract example: %s", example)
 	}
 }

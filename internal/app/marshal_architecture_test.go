@@ -64,6 +64,13 @@ func architectureAssertNoModelTurn(t *testing.T, marker string) {
 
 func TestMarshalArchitectureProposalPreservesStableTargets(t *testing.T) {
 	want := architectureTestProposal()
+	components := want["components"].([]any)
+	components[0].(map[string]any)["parent"] = "ingest"
+	want["components"] = append(components, map[string]any{
+		"id": "ingest", "name": "Ingest", "responsibility": "Collect counters",
+		"technology": "Go", "files": []string{"collector"}, "evidence": []string{},
+	})
+	want["connections"].([]any)[0].(map[string]any)["access"] = "W"
 	cli, marker := architectureTestCLI(t, string(architectureTestJSON(t, want)))
 	result, err := cli.DraftArchitecture(requiredMarshalTestContext(t, cli), "Account host traffic")
 	if err != nil {
@@ -85,6 +92,59 @@ func TestMarshalArchitectureProposalPreservesStableTargets(t *testing.T) {
 	}
 }
 
+func TestMarshalArchitectureProposalIncludesSourcedLifecycle(t *testing.T) {
+	var schema struct {
+		Properties struct {
+			Components struct {
+				Items struct {
+					AnyOf []struct {
+						Properties map[string]json.RawMessage
+					}
+				}
+			}
+		}
+	}
+	if err := json.Unmarshal([]byte(marshalArchitectureSchema), &schema); err != nil {
+		t.Fatal(err)
+	}
+	var nestedLogic bool
+	for _, branch := range schema.Properties.Components.Items.AnyOf {
+		if branch.Properties["logic"] != nil && branch.Properties["parent"] != nil {
+			nestedLogic = true
+			break
+		}
+	}
+	if !nestedLogic {
+		t.Fatal("structured output cannot draft a lifecycle for a nested component")
+	}
+
+	proposal := architectureTestProposal()
+	component := proposal["components"].([]any)[0].(map[string]any)
+	component["parent"] = "store"
+	proposal["connections"] = []any{}
+	logic := `[{
+		"id":"request","component":"collector","source":"docs/requests.md",
+		"steps":[
+			{"id":"queued","label":"Queued","kind":"state","lane":"Requests","order":0},
+			{"id":"done","label":"Done","kind":"state","lane":"Requests","order":1}
+		],
+		"transitions":[{"id":"complete","from":"queued","to":"done","guard":"Request validated"}]
+	}]`
+	component["logic"] = json.RawMessage(logic)
+	want := architectureTestJSON(t, proposal)
+	cli, _ := architectureTestCLI(t, string(want))
+	ctx := requiredMarshalTestContext(t, cli)
+	draft, err := cli.DraftArchitecture(ctx, "Describe the request lifecycle")
+	if err != nil || !jsonEquivalent(draft, want) {
+		t.Fatalf("draft lost the sourced lifecycle: %s, %v", draft, err)
+	}
+	component["logic"] = json.RawMessage(strings.Replace(logic, `"to":"done"`, `"to":"unknown"`, 1))
+	cli, _ = architectureTestCLI(t, string(architectureTestJSON(t, proposal)))
+	if _, err := cli.DraftArchitecture(requiredMarshalTestContext(t, cli), "Describe the request lifecycle"); err == nil || !strings.Contains(err.Error(), "transition") {
+		t.Fatalf("draft with unknown transition target returned %v", err)
+	}
+}
+
 func TestMarshalArchitectureProposalRejectsInvalidStructure(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -95,6 +155,7 @@ func TestMarshalArchitectureProposalRejectsInvalidStructure(t *testing.T) {
 		{"blank purpose", func(p map[string]any) { p["purpose"] = "  \n" }},
 		{"no components", func(p map[string]any) { p["components"] = []any{} }},
 		{"invalid component ID", func(p map[string]any) { p["components"].([]any)[0].(map[string]any)["id"] = "collector name" }},
+		{"unknown parent", func(p map[string]any) { p["components"].([]any)[0].(map[string]any)["parent"] = "missing" }},
 		{"missing source", func(p map[string]any) { p["connections"].([]any)[0].(map[string]any)["source"] = "missing" }},
 		{"missing target", func(p map[string]any) { p["connections"].([]any)[0].(map[string]any)["target"] = "missing" }},
 		{"invalid edge ID", func(p map[string]any) { p["connections"].([]any)[0].(map[string]any)["id"] = "traffic arrow" }},

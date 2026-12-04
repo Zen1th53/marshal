@@ -140,11 +140,18 @@ func componentSubtree(c projectcontext.Contract, id string) (projectcontext.Cont
 		return c, errors.New("this architecture revision has no component " + id)
 	}
 	c.Components = kept
+	var logic []projectcontext.Lifecycle
+	for _, lifecycle := range c.Logic {
+		if inside[lifecycle.Component] {
+			logic = append(logic, lifecycle)
+		}
+	}
+	c.Logic = logic
 	return c, nil
 }
 
 // ArchitectureHistoryEntry is one recorded binding; for a component, its
-// entry in that revision and whether it differs from the previous entry.
+// entry in that revision and whether it or its lifecycles changed.
 type ArchitectureHistoryEntry struct {
 	store.ArchitectureCommit
 	Component *projectcontext.Component `json:"component,omitempty"`
@@ -161,29 +168,36 @@ func (r *Runtime) ArchitectureHistory(ctx context.Context, component string, lim
 		return nil, err
 	}
 	entries := make([]ArchitectureHistoryEntry, len(list))
-	contracts := map[projectcontext.ContractRef]projectcontext.Contract{}
+	type componentRevision struct {
+		Component *projectcontext.Component
+		Logic     []projectcontext.Lifecycle
+	}
+	revisions := map[projectcontext.ContractRef]componentRevision{}
 	for i, b := range list {
 		entries[i].ArchitectureCommit = b
 		if component == "" {
 			continue
 		}
-		c, ok := contracts[b.Contract]
+		revision, ok := revisions[b.Contract]
 		if !ok {
-			if c, err = r.store.ReadProjectContractRevision(ctx, r.ProjectContractBinding(), b.Contract); err != nil {
+			c, err := r.store.ReadProjectContractRevision(ctx, r.ProjectContractBinding(), b.Contract)
+			if err != nil {
 				return nil, err
 			}
-			contracts[b.Contract] = c
-		}
-		for _, v := range c.Components {
-			if v.ID == component {
-				v := v
-				entries[i].Component = &v
+			for _, v := range c.Components {
+				if v.ID == component {
+					revision.Component = &v
+					break
+				}
 			}
+			revision.Logic = c.LifecyclesByComponent()[component]
+			revisions[b.Contract] = revision
 		}
+		entries[i].Component = revision.Component
 	}
 	// Oldest to newest, mark where the component's entry changed.
 	for i := len(entries) - 2; i >= 0 && component != ""; i-- {
-		before, after := entries[i+1].Component, entries[i].Component
+		before, after := revisions[entries[i+1].Contract], revisions[entries[i].Contract]
 		b, _ := json.Marshal(before)
 		a, _ := json.Marshal(after)
 		entries[i].Changed = string(a) != string(b)

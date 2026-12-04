@@ -16,10 +16,19 @@ type LogicView struct {
 	Kinds   map[string]string                   `json:"kinds"`
 	Links   map[string][]string                 `json:"links"`
 	Source  string                              `json:"source"`
+	Sources map[string]string                   `json:"sources,omitempty"`
 }
 
 func projectLogic(c projectcontext.Contract) *LogicView {
 	v := &LogicView{Layouts: map[string]architecturecodec.Layout{}, Actors: map[string]string{}, Labels: map[string]string{}, Kinds: map[string]string{}, Links: map[string][]string{}, Source: "No known lifecycle source in this contract; behavior coverage unknown."}
+	if len(c.Logic) != 0 {
+		v.Source = "Lifecycle declarations from the project contract."
+		v.Sources = map[string]string{}
+		for _, lifecycle := range c.Logic {
+			v.addLifecycle(lifecycle)
+		}
+		return v
+	}
 	owners := []string{}
 	for _, p := range c.Components {
 		if p.Removed {
@@ -90,4 +99,39 @@ func projectLogic(c projectcontext.Contract) *LogicView {
 		v.Links[id] = []string{"Task actor lanes", "Task state machine · developer"}
 	}
 	return v
+}
+
+func (v *LogicView) addLifecycle(lifecycle projectcontext.Lifecycle) {
+	prefix := "logic:" + lifecycle.ID + ":"
+	steps := make([]architecturecodec.LogicStep, 0, len(lifecycle.Steps))
+	edges := make([]architecturecodec.LogicTransition, 0, len(lifecycle.Transitions))
+	for _, s := range lifecycle.Steps {
+		steps = append(steps, architecturecodec.LogicStep{ID: prefix + "step:" + s.ID, Lane: s.Lane, Order: s.Order})
+	}
+	for _, e := range lifecycle.Transitions {
+		edges = append(edges, architecturecodec.LogicTransition{ID: prefix + "transition:" + e.ID, From: prefix + "step:" + e.From, To: prefix + "step:" + e.To, Guard: e.Guard})
+	}
+	layout, err := architecturecodec.LogicLayout(steps, edges)
+	if err != nil {
+		return
+	}
+	for i, s := range lifecycle.Steps {
+		id := steps[i].ID
+		v.Labels[id], v.Kinds[id], v.Actors[id] = s.Label, s.Kind, s.Lane
+	}
+	for _, e := range edges {
+		label := v.Labels[e.From] + " → " + v.Labels[e.To]
+		if e.Guard != "" {
+			label += " · " + e.Guard
+		}
+		v.Labels[e.ID], v.Kinds[e.ID] = label, "transition"
+	}
+	for i := range layout.Edges {
+		if layout.Edges[i].Caption == "" {
+			layout.Edges[i].Caption = v.Labels[layout.Edges[i].ID]
+		}
+	}
+	v.Layouts[lifecycle.ID] = layout
+	v.Sources[lifecycle.ID] = lifecycle.Source
+	v.Links[lifecycle.Component] = append(v.Links[lifecycle.Component], lifecycle.ID)
 }
