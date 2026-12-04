@@ -148,12 +148,25 @@ func (c *Collector) Collect(ctx context.Context, statePath string) Snapshot {
 	if cpu, err := readCPU(filepath.Join(c.ProcRoot, "cpuinfo")); err == nil {
 		s.CPU.Model = cpu
 		s.CPU.Source = "/proc/cpuinfo"
+	} else if c.ProcRoot == "/proc" {
+		if cpu, source, err := readPlatformCPU(); err == nil {
+			s.CPU.Model = cpu
+			s.CPU.Source = source
+		} else {
+			s.Failures = append(s.Failures, "cpu inventory unavailable")
+		}
 	} else {
 		s.Failures = append(s.Failures, "cpu inventory unavailable")
 	}
 	if mem, err := readMemInfo(filepath.Join(c.ProcRoot, "meminfo")); err == nil {
 		s.Memory = mem
 		s.Memory.Source = "/proc/meminfo"
+	} else if c.ProcRoot == "/proc" {
+		if mem, err := readPlatformMemory(); err == nil {
+			s.Memory = mem
+		} else {
+			s.Failures = append(s.Failures, "memory inventory unavailable")
+		}
 	} else {
 		s.Failures = append(s.Failures, "memory inventory unavailable")
 	}
@@ -388,9 +401,13 @@ func (c *Collector) drmTemperature(deviceDir string) (float64, bool) {
 	// Some drivers expose hwmon only through the generic class directory. A
 	// direct device link keeps this association bounded to the DRM card.
 	hwmons, _ := filepath.Glob(filepath.Join(c.SysRoot, "class", "hwmon", "hwmon*"))
+	expectedDevice, resolveErr := filepath.EvalSymlinks(deviceDir)
+	if resolveErr != nil {
+		expectedDevice = deviceDir
+	}
 	for _, hwmon := range hwmons {
 		linkedDevice, err := filepath.EvalSymlinks(filepath.Join(hwmon, "device"))
-		if err != nil || linkedDevice != deviceDir {
+		if err != nil || linkedDevice != expectedDevice {
 			continue
 		}
 		paths, _ := filepath.Glob(filepath.Join(hwmon, "temp*_input"))

@@ -316,10 +316,12 @@ boundary to avoid a second Seatbelt application, which can fail at startup with
 `sandbox_apply: Operation not permitted`. The enclosing profile still protects
 operator credentials and sockets. The planner can write to its plan and
 proposal directories, with read-only access to the rest of the project and direct
-access to private state denied. Codex checks have read-only project access.
-Workspace-write launches can edit their assigned checkout and use their
-provider runtime paths. The planner's scoped MCP service accesses state through
-its own launch-specific Unix relay. Codex
+access to private state denied. Each planner launch gets a private temporary
+directory under its plan directory. Codex checks have read-only project access,
+and workspace-write launches can edit their assigned checkout. Confined Codex
+launches can write only the runtime session, log and state paths under the
+provider home. Configuration and credentials there are read-only. The planner's
+scoped MCP service accesses state through its own launch-specific Unix relay. Codex
 launches outside Marshal's macOS boundary retain their provider sandbox settings.
 
 Trusted terminal presentation relays and the egress bootstrap stay outside the

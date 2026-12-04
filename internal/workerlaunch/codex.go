@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -89,10 +90,17 @@ func codexOuterSandbox(goos string, command, env []string, dir string) ([]string
 		}
 	}
 	if !planner && !readOnly && !workspaceWrite {
-		return adjusted, "", nil
+		return command, "", nil
 	}
-	profile, err := codexFilesystemProfile(env, dir, planner, readOnly || planner)
-	return adjusted, profile, err
+	profile, temp, err := codexFilesystemProfile(env, dir, planner, readOnly || planner)
+	if err != nil {
+		return nil, "", err
+	}
+	prefix := adjusted[:binary]
+	if binary == 0 {
+		prefix = []string{"/usr/bin/env"}
+	}
+	return append(append(prefix[:len(prefix):len(prefix)], "TMPDIR="+temp), adjusted[binary:]...), profile, nil
 }
 
 // codexMCPRelay returns only the registered, launch-specific endpoint.
@@ -126,22 +134,22 @@ func codexMCPRelay(argv []string) string {
 	return ""
 }
 
-func codexFilesystemProfile(env []string, dir string, planner, readOnly bool) (string, error) {
+func codexFilesystemProfile(env []string, dir string, planner, readOnly bool) (string, string, error) {
 	if dir == "" {
 		var err error
 		if dir, err = os.Getwd(); err != nil {
-			return "", err
+			return "", "", err
 		}
 	}
 	dir, err := filepath.Abs(dir)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	root, err := filepath.EvalSymlinks(dir)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	home, codexHome, temp := "", "", ""
+	home, codexHome := "", ""
 	for _, entry := range env {
 		key, value, _ := strings.Cut(entry, "=")
 		switch key {
@@ -149,31 +157,36 @@ func codexFilesystemProfile(env []string, dir string, planner, readOnly bool) (s
 			home = value
 		case "CODEX_HOME":
 			codexHome = value
-		case "TMPDIR":
-			temp = value
 		}
 	}
 	if codexHome == "" && home != "" {
 		codexHome = filepath.Join(home, ".codex")
 	}
-	if temp == "" {
-		temp = os.TempDir()
-	}
 	profile := "(deny file-write*)(allow file-write-data (literal \"/dev/null\")(literal \"/dev/tty\"))"
-	for _, path := range []string{codexHome, temp} {
-		if path == "" {
-			continue
+	if codexHome != "" {
+		// Codex stores its rollouts, TUI logs, shell snapshots and arg0 helpers
+		// in dedicated directories. Match only its known top-level state files.
+		codexHome = filepath.Clean(codexHome)
+		if !filepath.IsAbs(codexHome) || codexHome == "/" {
+			return "", "", fmt.Errorf("invalid Codex home directory %q", codexHome)
 		}
-		if canonical, err := filepath.EvalSymlinks(path); err == nil {
-			path = canonical
+		if canonical, err := filepath.EvalSymlinks(codexHome); err == nil {
+			codexHome = canonical
 		}
-		if !filepath.IsAbs(path) || filepath.Clean(path) == "/" {
-			return "", fmt.Errorf("invalid Codex writable directory %q", path)
+		if codexHome == "/" {
+			return "", "", fmt.Errorf("invalid Codex home directory %q", codexHome)
 		}
-		profile += darwinFileRule("allow file-write*", path)
+		for _, name := range []string{"sessions", "archived_sessions", "log", "shell_snapshots", "tmp"} {
+			profile += darwinFileRule("allow file-write*", filepath.Join(codexHome, name))
+		}
+		for _, name := range []string{"history.jsonl", "session_index.jsonl", "session_index.jsonl.lock", "rollout-maintenance.lock"} {
+			profile += "(allow file-write* (literal " + strconv.Quote(filepath.Join(codexHome, name)) + "))"
+		}
+		sqlite := "^" + regexp.QuoteMeta(codexHome) + `/(state|logs|goals|memories|queue)_[0-9]+[.]sqlite(-wal|-shm|-journal)?$`
+		profile += "(allow file-write* (regex " + strconv.Quote(sqlite) + "))"
 	}
 	// Apply the project denial after the runtime directories, which may
-	// contain the checkout (for example a checkout under TMPDIR).
+	// contain the checkout.
 	if readOnly {
 		profile += darwinFileRule("deny file-write*", root)
 	} else {
@@ -186,7 +199,7 @@ func codexFilesystemProfile(env []string, dir string, planner, readOnly bool) (s
 		for _, name := range []string{"marshal", "proposals"} {
 			path := statepath.Path(root, name)
 			if err := statepath.CheckPath(root, path); err != nil {
-				return "", err
+				return "", "", err
 			}
 			profile += darwinFileRule("allow file-write*", path)
 			profile += "(deny file-write-unlink (literal " + strconv.Quote(path) + "))"
@@ -195,13 +208,37 @@ func codexFilesystemProfile(env []string, dir string, planner, readOnly bool) (s
 			profile += darwinFileRule("deny file-read* file-write*", statepath.Path(root, path))
 		}
 	}
+	// A project-local Codex home can also fall under a project write grant.
+	if codexHome != "" {
+		for _, name := range []string{"config.toml", "auth.json", "gateway_oauth.json", "secrets"} {
+			profile += darwinFileRule("deny file-write*", filepath.Join(codexHome, name))
+		}
+	}
 	for path := root; ; path = filepath.Dir(path) {
 		profile += "(deny file-write-unlink (literal " + strconv.Quote(path) + "))"
 		if path == filepath.Dir(path) {
 			break
 		}
 	}
-	return profile, nil
+	tempParent := os.TempDir()
+	if planner {
+		tempParent = statepath.Path(root, "marshal")
+		if err := os.MkdirAll(tempParent, 0700); err != nil {
+			return "", "", err
+		}
+	}
+	canonicalParent, err := filepath.EvalSymlinks(tempParent)
+	if err != nil {
+		return "", "", err
+	}
+	if planner && canonicalParent != tempParent {
+		return "", "", fmt.Errorf("aliased planner temporary directory parent %q", tempParent)
+	}
+	temp, err := os.MkdirTemp(canonicalParent, "codex-tmp-")
+	if err != nil {
+		return "", "", fmt.Errorf("create private Codex TMPDIR: %w", err)
+	}
+	return profile + darwinFileRule("allow file-write*", temp), temp, nil
 }
 
 func darwinFileRule(operation, path string) string {

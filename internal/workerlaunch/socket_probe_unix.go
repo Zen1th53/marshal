@@ -74,7 +74,17 @@ func probeSocketExclusion(ctx context.Context) error {
 		// Credential readability does not prove that a transport in the same
 		// directory is hidden. Exercise a live endpoint in each masked directory,
 		// including tmux locations reserved before a host server starts.
-		roots = append(roots, filepath.Dir(credential))
+		credDir := filepath.Dir(credential)
+		if len(filepath.Join(credDir, ".worker-probe-0000000000")) <= maxOperatorSocketPath {
+			roots = append(roots, credDir)
+		}
+		if operatorSocketNeedsFallback(credDir) {
+			fallbackDir, err := ensureOperatorSocketFallbackDir()
+			if err != nil {
+				return err
+			}
+			roots = append(roots, fallbackDir)
+		}
 		for _, directory := range tmuxSocketDirectories() {
 			// Launch masks only existing tmux directories; a server started later
 			// is covered by the supervisor allowlist, proven by the unrelated probe.
@@ -135,7 +145,11 @@ func probeSocketDirectory(ctx context.Context, root string) error {
 	// directory, to detect exceptions matching just the socket's parent.
 	directory := root
 	if root == "" {
-		directory, err := os.MkdirTemp("", "worker-probe-")
+		tempBase := ""
+		if len(filepath.Join(os.TempDir(), "worker-probe-0000000000", "broker.sock")) > maxOperatorSocketPath {
+			tempBase = "/tmp"
+		}
+		directory, err := os.MkdirTemp(tempBase, "worker-probe-")
 		if err != nil {
 			return err
 		}

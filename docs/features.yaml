@@ -805,6 +805,7 @@ features:
       - internal/tui.TestMarshalChatCrashLoop
       - internal/tui.TestFailedMarshalChatHeader
       - internal/workerlaunch.TestCodexOuterSandboxArgv
+      - internal/workerlaunch.TestCodexRuntimeWriteRules
       - internal/workerlaunch.TestDarwinCodexUsesMarshalProfile
       - internal/tui.TestPasteOutboxRecovery
       - internal/tui.TestBoardSayDoesNotReplayNetworkErrorAndKeepsQueued

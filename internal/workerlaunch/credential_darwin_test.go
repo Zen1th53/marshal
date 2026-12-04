@@ -57,6 +57,12 @@ func TestDarwinCodexUsesMarshalProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	root, bin := t.TempDir(), t.TempDir()
+	codexHome, sharedTemp := t.TempDir(), t.TempDir()
+	for _, name := range []string{"config.toml", "auth.json", "unrelated"} {
+		if err := os.WriteFile(filepath.Join(codexHome, name), []byte("original"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	state := filepath.Join(root, statepath.DirName)
 	for _, name := range []string{"marshal", "proposals"} {
 		if err := os.MkdirAll(filepath.Join(state, name), 0700); err != nil {
@@ -74,6 +80,19 @@ test "$1" = "-c"
 test "$2" = 'sandbox_mode="danger-full-access"'
 test ! -r "$STATE/state.db"
 touch "$STATE/marshal/plan"
+touch "$STATE/proposals/proposal"
+mkdir "$CODEX_HOME/sessions"
+touch "$CODEX_HOME/sessions/rollout.jsonl" "$CODEX_HOME/state_5.sqlite-wal"
+case "$TMPDIR" in
+	"$STATE"/marshal/codex-tmp-*) ;;
+	*) exit 4 ;;
+esac
+touch "$TMPDIR/scratch"
+for file in "$CODEX_HOME/config.toml" "$CODEX_HOME/auth.json" "$CODEX_HOME/unrelated"; do
+	test "$(cat "$file")" = "original"
+	if (printf 'modified' > "$file") 2>/dev/null; then exit 5; fi
+done
+if touch "$SHARED_TMPDIR/scratch" 2>/dev/null; then exit 6; fi
 if touch "$PWD/source" 2>/dev/null; then exit 3; fi
 `
 	if err := os.WriteFile(codex, []byte(script), 0700); err != nil {
@@ -88,7 +107,11 @@ if touch "$PWD/source" 2>/dev/null; then exit 3; fi
 	}
 	cmd := exec.Command(codex, "-c", `default_permissions="marshal_planner"`, "exec")
 	cmd.Dir = root
-	cmd.Env = append(os.Environ(), "STATE="+state)
+	state, err := filepath.EvalSymlinks(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.Env = append(os.Environ(), "STATE="+state, "CODEX_HOME="+codexHome, "TMPDIR="+sharedTemp, "SHARED_TMPDIR="+sharedTemp)
 	// The launch scrubs variables that point at the operator credential.
 	if err := prepare(cmd, path); err != nil {
 		t.Fatal(err)
