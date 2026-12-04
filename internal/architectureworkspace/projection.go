@@ -61,14 +61,9 @@ type Snapshot struct {
 	Areas         map[string][]Finding                `json:"areas"`
 }
 
-// Project uses contract parents as areas because contracts have no area type.
-// Every finding belongs to an element or a containing area, including the root.
 func Project(c projectcontext.Contract, observations []Finding) (Snapshot, error) {
-	out := Snapshot{Title: c.ID, Findings: map[string][]Finding{}, Areas: map[string][]Finding{}, Members: map[string][]string{}}
-	out.Logic = projectLogic(c)
+	out := ProjectDiagram(c, observations)
 	parents := map[string]string{}
-	areaIDs := map[string]bool{}
-	edges := map[string]projectcontext.Connection{}
 	components := []any{}
 	connections := []any{}
 	for _, v := range c.Components {
@@ -76,9 +71,6 @@ func Project(c projectcontext.Contract, observations []Finding) (Snapshot, error
 			continue
 		}
 		parents[v.ID] = v.Parent
-		if v.Parent != "" {
-			areaIDs[v.Parent] = true
-		}
 		component := map[string]any{"id": v.ID, "name": v.ID, "responsibility": v.Responsibility, "technology": "", "files": v.Paths, "parent": v.Parent}
 		if v.Parent == "" {
 			delete(component, "parent")
@@ -92,7 +84,6 @@ func Project(c projectcontext.Contract, observations []Finding) (Snapshot, error
 		if _, ok := parents[e.To]; !ok {
 			continue
 		}
-		edges[e.ID()] = projectcontext.Connection{From: e.From, To: e.To, Carries: e.Carries}
 		connections = append(connections, map[string]any{"id": e.ID(), "source": e.From, "target": e.To, "label": e.Carries, "protocol": ""})
 	}
 	raw, err := json.Marshal(map[string]any{"title": c.ID, "purpose": c.Purpose, "components": components, "connections": connections, "constraints": []string{}})
@@ -100,8 +91,30 @@ func Project(c projectcontext.Contract, observations []Finding) (Snapshot, error
 		return out, err
 	}
 	out.Layouts, err = architecturecodec.GenericLayouts(raw)
-	if err != nil {
-		return out, err
+	return out, err
+}
+
+// ProjectDiagram uses contract parents as areas and projects annotations and
+// logic independently of the technical layout used by the caller.
+func ProjectDiagram(c projectcontext.Contract, observations []Finding) Snapshot {
+	out := Snapshot{Title: c.ID, Findings: map[string][]Finding{}, Areas: map[string][]Finding{}, Members: map[string][]string{}, Logic: projectLogic(c)}
+	parents := map[string]string{}
+	areaIDs := map[string]bool{}
+	edges := map[string]projectcontext.Connection{}
+	for _, part := range c.Components {
+		if !part.Removed {
+			parents[part.ID] = part.Parent
+			if part.Parent != "" {
+				areaIDs[part.Parent] = true
+			}
+		}
+	}
+	for _, edge := range projectcontext.ContractConnections(c) {
+		_, from := parents[edge.From]
+		_, to := parents[edge.To]
+		if from && to {
+			edges[edge.ID()] = edge
+		}
 	}
 	for id, parent := range parents {
 		out.Members[parent] = append(out.Members[parent], id)
@@ -158,7 +171,7 @@ func Project(c projectcontext.Contract, observations []Finding) (Snapshot, error
 			out.Areas[area] = append(out.Areas[area], f)
 		}
 	}
-	return out, nil
+	return out
 }
 func rollup(parents map[string]string, id string, seen map[string]bool) {
 	for id != "" && !seen[id] {

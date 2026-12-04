@@ -7,6 +7,7 @@ import (
 	"errors"
 
 	"github.com/Zen1th53/marshal/internal/architectureworkspace"
+	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
 
 // ArchitectureWorkspace reads the accepted contract and the existing HEAD check.
@@ -20,13 +21,7 @@ func (r *Runtime) ArchitectureWorkspace(ctx context.Context, reviewer ...archite
 	}
 	baseline := architectureBaseline(r.ProjectRoot())
 	report, checkErr := r.ArchitectureConformance(ctx, "HEAD")
-	observations := architectureworkspace.Conformance(report.Findings)
-	for _, file := range report.UnownedSample {
-		observations = append(observations, architectureworkspace.Finding{Title: "File has no contract owner", Evidence: file, Source: "conformance", Severity: "warning", Status: "open"})
-	}
-	for _, part := range report.UnimplementedParts {
-		observations = append(observations, architectureworkspace.Finding{Title: "No tracked implementation files for this component", Part: part, Source: "conformance", Severity: "warning", Status: "open"})
-	}
+	observations := architectureObservations(report)
 	observations = architectureworkspace.WithProvenance(observations, architectureworkspace.Provenance{Delivery: architectureworkspace.StableID("head", baseline.Commit+"\x00"+baseline.DirtyDigest), Commit: baseline.Commit})
 	snapshot, err := architectureworkspace.Project(accepted.Contract, nil)
 	if err != nil {
@@ -71,4 +66,33 @@ func (r *Runtime) ArchitectureWorkspace(ctx context.Context, reviewer ...archite
 	}
 	snapshot.History = history
 	return snapshot, err
+}
+
+func architectureObservations(report ArchitectureConformance) []architectureworkspace.Finding {
+	observations := architectureworkspace.Conformance(report.Findings)
+	for _, file := range report.UnownedSample {
+		observations = append(observations, architectureworkspace.Finding{Title: "File has no contract owner", Evidence: file, Source: "conformance", Severity: "warning", Status: "open"})
+	}
+	for _, part := range report.UnimplementedParts {
+		observations = append(observations, architectureworkspace.Finding{Title: "No tracked implementation files for this component", Part: part, Source: "conformance", Severity: "warning", Status: "open"})
+	}
+	return observations
+}
+
+func (r *Runtime) architectureReviewConformance(ctx context.Context, contract projectcontext.Contract) ([]architectureworkspace.Finding, string) {
+	for _, part := range contract.Components {
+		if part.Removed || len(part.Paths) == 0 {
+			continue
+		}
+		report, err := r.checkArchitectureConformance(ctx, contract, "HEAD")
+		if err != nil {
+			return nil, "HEAD conformance unavailable."
+		}
+		notice := ""
+		if report.Truncated || report.MoreFindings > 0 || report.UnownedFiles > len(report.UnownedSample) {
+			notice = "HEAD conformance results are partial."
+		}
+		return architectureObservations(report), notice
+	}
+	return nil, ""
 }

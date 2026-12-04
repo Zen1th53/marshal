@@ -103,6 +103,13 @@ func TestLegacyTranslationStaysValid(t *testing.T) {
 	if err := validateNormalizedUI(legacyNormalizedUI(a, uiStringKeys()), "English", a); err != nil {
 		t.Fatalf("current full translation rejected: %v", err)
 	}
+	cached := legacyNormalizedUI(a, uiStringKeys())
+	labels := cached["strings"].(map[string]any)
+	delete(labels, "accept_technical")
+	delete(labels, "accept_loading")
+	if err := validateNormalizedUI(cached, "English", a); err != nil {
+		t.Fatalf("cached translation without the new acceptance hints rejected: %v", err)
+	}
 	if err := validateNormalizedUI(legacyNormalizedUI(a, legacyUIStringKeys[:10]), "English", a); err == nil {
 		t.Fatal("a translation covering neither key set was accepted")
 	}

@@ -126,7 +126,7 @@ func init() {
 		if old != nil {
 			_ = old.Close()
 		}
-		session, err := w.runtime.StartAcceptedArchitectureReview(ctx, "", w.sessionID, digest, app.ArchitectureReviewHooks{})
+		session, err := w.runtime.StartAcceptedArchitectureReview(ctx, "", w.sessionID, digest, app.ArchitectureReviewHooks{KnownSecrets: func() []string { return w.GetUIState().KnownSecrets }})
 		if err != nil {
 			return err
 		}

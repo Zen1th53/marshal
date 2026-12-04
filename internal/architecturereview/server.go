@@ -57,7 +57,7 @@ func (r *Review) Handler(token string) http.Handler {
 			_, _ = io.WriteString(w, page)
 			return
 		}
-		if (q.URL.Path != "/api/roomy" && q.URL.Path != "/api/review" && q.URL.Path != "/api/builders" && q.URL.Path != "/api/design" && q.URL.Path != "/api/history" && q.URL.Path != "/api/conformance" && q.URL.Path != "/api/codeview") || !matches(strings.TrimPrefix(q.Header.Get("Authorization"), "Bearer ")) || !strings.HasPrefix(q.Header.Get("Authorization"), "Bearer ") {
+		if (q.URL.Path != "/api/roomy" && q.URL.Path != "/api/review" && q.URL.Path != "/api/builders" && q.URL.Path != "/api/design" && q.URL.Path != "/api/history" && q.URL.Path != "/api/conformance" && q.URL.Path != "/api/codeview" && q.URL.Path != "/api/workspace") || !matches(strings.TrimPrefix(q.Header.Get("Authorization"), "Bearer ")) || !strings.HasPrefix(q.Header.Get("Authorization"), "Bearer ") {
 			reply(http.StatusForbidden, map[string]any{"error": "Review access denied"})
 			return
 		}
@@ -109,7 +109,7 @@ func (r *Review) Handler(token string) http.Handler {
 			reply(http.StatusOK, value)
 			return
 		}
-		if q.URL.Path == "/api/history" {
+		if q.URL.Path == "/api/history" || q.URL.Path == "/api/workspace" {
 			if q.Method != http.MethodGet {
 				reply(http.StatusMethodNotAllowed, map[string]any{"error": "Unsupported review method"})
 				return
@@ -122,6 +122,15 @@ func (r *Review) Handler(token string) http.Handler {
 					reply(http.StatusBadRequest, map[string]any{"error": "Revision must be a positive number"})
 					return
 				}
+			}
+			if q.URL.Path == "/api/workspace" {
+				view, err := r.workspace(q.Context(), revision)
+				if err != nil {
+					reply(http.StatusNotFound, map[string]any{"error": "Architecture workspace unavailable"})
+					return
+				}
+				reply(http.StatusOK, view)
+				return
 			}
 			if r.config.History == nil {
 				reply(http.StatusOK, map[string]any{"revisions": []any{}})

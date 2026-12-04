@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/architecturereview"
+	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
 
 func TestAcceptedArchitectureOpensWithoutGoalOrModel(t *testing.T) {
@@ -156,5 +157,26 @@ func TestStartAcceptedArchitectureReviewIsReadOnlyAndBound(t *testing.T) {
 	// While it is open no second review is started over it.
 	if _, err := r.StartAcceptedArchitectureReview(t.Context(), "", "", digest, ArchitectureReviewHooks{}); err == nil {
 		t.Fatal("a second review started over the open one")
+	}
+}
+
+func TestReviewWorkspaceEvidenceChecksProposalWithoutPersisting(t *testing.T) {
+	r := architectureServerRuntime(t)
+	c := projectcontext.Contract{ID: "draft", Revision: 1, Components: []projectcontext.Component{
+		{ID: "planned", Paths: []string{"planned"}},
+	}}
+	findings, records, _ := r.architectureReviewEvidence(t.Context(), c)
+	found := false
+	for _, f := range findings {
+		if f.Part == "planned" && f.Source == "conformance" {
+			found = true
+		}
+	}
+	if !found || len(records.Findings) != 0 {
+		t.Fatalf("proposal findings: %+v, stored: %+v", findings, records.Findings)
+	}
+	stored, err := r.store.ReadArchitectureWorkspace(t.Context(), r.ProjectContractBinding().StorageID)
+	if err != nil || stored.Revision != records.Revision || len(stored.Findings) != 0 {
+		t.Fatalf("review evidence modified the workspace: %+v %v", stored, err)
 	}
 }

@@ -2826,7 +2826,7 @@ features:
 
   - id: architecture-owner-accept
     status: unknown
-    name: Owner-only architecture acceptance in the private browser review
+    name: Owner-only acceptance in the Technical view with Logic and Hybrid inspection
     editions: [default]
     sources:
       - internal/tui/boardv2_cards_keys.go
@@ -2834,9 +2834,16 @@ features:
       - internal/webboard/page/index.html
       - internal/architecturereview/server.go
       - internal/architecturereview/review.html
+      - internal/architecturereview/workspace.go
       - internal/architecturecodec/roomy.go
+      - internal/architectureworkspace/logic.go
     tests:
       - internal/architecturereview.TestPageArchitectureLifecycle
+      - internal/architecturereview.TestReviewWorkspaceReadOnlyProjection
+      - internal/architecturereview.TestReviewWorkspaceRedactsFindingEvidence
+      - internal/architecturereview.TestReviewWorkspaceKeepsReopenedFindingOpen
+      - internal/architecturereview.TestReviewWorkspaceRollsUpFindingsByProposalMembership
+      - internal/app.TestReviewWorkspaceEvidenceChecksProposalWithoutPersisting
       - internal/architecturereview.TestRoomyReviewInHeadlessChromium
       - internal/architecturecodec.TestRoomyRoutesHiddenEndpointsToDrawnAncestor
       - internal/tui.TestOpenArchitectureBrowserPreservesLink

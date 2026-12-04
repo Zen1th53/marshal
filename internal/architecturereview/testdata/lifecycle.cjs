@@ -2,13 +2,14 @@
 // Keep this independent of browser downloads so local Go tests can run it.
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 class Element {
-  constructor(tag='div'){this.tagName=tag;this.children=[];this.attributes={};this.dataset={};this.style={};this.hidden=false;this.value='';this.textContent='';this.className='';this.options=[{},{}];this.classList={remove:name=>{this.className=this.className.split(' ').filter(n=>n!==name).join(' ');},toggle:(name,on)=>{const names=new Set(this.className.split(' '));if(on)names.add(name);else names.delete(name);this.className=[...names].join(' ');}};}
+  constructor(tag='div'){this.tagName=tag;this.localName=tag;this.children=[];this.attributes={};this.dataset={};this.style={};this.hidden=false;this.value='';this.textContent='';this.className='';this.options=[{},{}];this.classList={remove:name=>{this.className=this.className.split(' ').filter(n=>n!==name).join(' ');},toggle:(name,on)=>{const names=new Set(this.className.split(' '));if(on)names.add(name);else names.delete(name);this.className=[...names].join(' ');}};}
+  contains(item){return this===item||this.children.some(child=>child.contains?.(item));}
   get firstChild(){return this.children[0];}
   get firstElementChild(){return this.firstChild;}
   getAttribute(k){return this.attributes[k];}
   toggleAttribute(k,on){if(on)this.attributes[k]='';else delete this.attributes[k];}
   setAttribute(k,v){this.attributes[k]=String(v);if(k==='class')this.className=v;if(k.startsWith('data-'))this.dataset[k.slice(5)]=v;}
-  append(...items){this.children.push(...items);} replaceChildren(...items){this.children=items;} focus(){} remove(){} querySelector(){return null;} getComputedTextLength(){return 0;}
+  append(...items){for(const item of items)Object.defineProperty(item,'parentNode',{value:this,writable:true,configurable:true});this.children.push(...items);} replaceChildren(...items){this.children=[];this.append(...items);} focus(){} remove(){if(this.parentNode)this.parentNode.children=this.parentNode.children.filter(n=>n!==this);} querySelector(){return null;} getComputedTextLength(){return 0;}
 }
 const elements=new Map(),get=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);};
 const document={getElementById:get,createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag),createTextNode:text=>({textContent:text}),documentElement:{},body:new Element(),querySelector:selector=>get(selector),querySelectorAll:()=>[]};
@@ -225,7 +226,8 @@ assert.ok(areaNames.every(n=>n.trim()),`unlabelled architecture area: ${JSON.str
 // double supplies the same element IDs and attributes as the renderer endpoint.
 async function checkRoomy(fail){
  const elements=new Map(),get=id=>{
-  if(id==='roomy-svg')return get('roomy-canvas').firstChild||null;
+  if(id==='roomy-svg'||id==='logic-svg'){const svg=get('roomy-canvas').firstChild;return (svg?.id||svg?.getAttribute('id'))===id?svg:null;}
+  if(id==='minimap-view')return get('minimap').children.find(n=>n.getAttribute('id')===id);
   if(id.startsWith('roomy-node-'))return get('roomy-svg')?.children.find(n=>n.id===id)||null;
   if(!elements.has(id))elements.set(id,new Element());
   return elements.get(id);
@@ -235,6 +237,15 @@ async function checkRoomy(fail){
  const architecture=JSON.parse(fs.readFileSync(process.argv[3],'utf8'));
  const child={id:'inside',name:'Nested part',parent:'edited'};
  architecture.architecture.components.push(child);
+ architecture.digest='live-digest';
+ const lane={id:'step',x:40,y:60,width:240,height:112};
+ const logic={source:'Task lifecycle fixture',actors:{step:'developer'},labels:{step:'ready → working',next:'review'},kinds:{step:'lane step',next:'state'},links:{current:['Task actor lanes']},layouts:{
+  'Task actor lanes':{version:'logic-1',width:600,height:240,nodes:[lane],edges:[]},
+  'Task state machine':{version:'logic-1',width:750,height:280,nodes:[lane,{...lane,id:'next',x:380}],edges:[{id:'transition',caption:'developer guard',label_at:[300,220],points:[[160,172],[160,220],[480,220],[480,172]]}]}
+ }};
+ const firstFinding={id:'f1',title:'Unexpected dependency',evidence:'pkg/api.go:21',source:'reviewer',severity:'error',status:'fixing'};
+ const secondFinding={id:'f2',title:'Check traffic',evidence:'pkg/api.go',source:'conformance',severity:'warning',status:'open'};
+ const evidence={logic,findings:{current:[firstFinding,secondFinding],'existing-edge':[secondFinding]},areas:{edited:[firstFinding,secondFinding]},functions:{current:[{title:'Serve',status:'works'},{title:'Publish',status:'partial'}]}};
  architecture.architecture.connections.push({id:'external',source:'inside',target:'current',label:'Send results'});
  architecture.ui={
   components:{current:{name:'Service distant',responsibility:'Reçoit les résultats'}},
@@ -243,7 +254,7 @@ async function checkRoomy(fail){
  architecture.layouts['sub:edited']={version:'nested-layout',width:400,height:200,nodes:[{id:child.id,x:20,y:20,width:200,height:80}],edges:[]};
  context.fixture=architecture;
  const posts=[],drawings=[];
- let finish;
+ let holdDrawing=false,finish;
  const makeSVG=body=>{
   const svg=new Element('svg');svg.id='roomy-svg';svg.localName='svg';
   svg.setAttribute('width',500);svg.setAttribute('height',400);
@@ -253,21 +264,38 @@ async function checkRoomy(fail){
     const shape=new Element(kind==='component'?'rect':'path');
     for(const [key,value] of Object.entries({x:48,y:64,width:180,height:80}))shape.setAttribute(key,value);
     group.append(shape);
+    if(body.components.some(c=>c.parent===item.id)){
+     group.dataset.role='area';
+     const header=new Element('rect');
+     for(const [key,value] of Object.entries({x:62,y:77,width:98,height:30}))header.setAttribute(key,value);
+     group.append(header);
+    }
     group.querySelector=selector=>group.children.find(n=>selector==='.'+n.attributes.class||selector===n.tagName)||null;
     svg.append(group);
    }
   }
+  for(const edge of body.connections){
+   const caption=new Element('g'),rect=new Element('rect');caption.dataset.edge=edge.id;
+   for(const [key,value] of Object.entries({x:240,y:100,width:120,height:26}))rect.setAttribute(key,value);
+   caption.append(rect);svg.append(caption);
+  }
   svg.querySelectorAll=selector=>svg.children.filter(n=>selector==='[data-id]'?n.dataset.id:n.dataset.kind==='component');
+  svg.querySelector=selector=>svg.children.find(n=>selector==='.'+n.getAttribute('class')||n.dataset.edge&&selector==='[data-edge="'+n.dataset.edge+'"]')||null;
   return svg;
  };
  context.DOMParser=class {parseFromString(svg){return {documentElement:svg};}};
  context.fetch=(url,opt)=>{
   if(url==='/api/builders')return Promise.resolve({ok:true,json:async()=>({})});
+  if(url.startsWith('/api/workspace')){
+   assert.equal(opt.headers.Authorization,'Bearer fixture-token');
+   const data=url.includes('?')?{revision:Number(url.split('=').at(-1)),logic,findings:{},areas:{}}:{digest:run('state.digest'),...evidence};
+   return Promise.resolve({ok:true,json:async()=>data});
+  }
   const body=JSON.parse(opt.body);
   if(url==='/api/roomy'){
    drawings.push(body);
    const reply=()=>({ok:!fail,status:503,json:async()=>({svg:makeSVG(body)})});
-   if(drawings.length===1)return new Promise(resolve=>{finish=()=>resolve(reply());});
+   if(drawings.length===1||holdDrawing)return new Promise(resolve=>{finish=()=>resolve(reply());});
    return Promise.resolve(reply());
   }
   assert.equal(url,'/api/review');posts.push(body);
@@ -304,8 +332,95 @@ async function checkRoomy(fail){
  assert.equal(get('editor').hidden,true,'a live search must not reopen the editor in history');
  assert.equal(run('target'),null);
  get('history-live').onclick();
+ await run('roomyPending');await settle();
  run('delete state.history');
  assert.ok(get('roomy-svg'));
+ assert.equal(get('mode-technical').getAttribute('aria-pressed'),'true');
+ assert.equal(get('zoom').hidden,false);assert.equal(get('minimap-box').hidden,false);
+ // A replacement proposal must be drawn before it can be accepted.
+ holdDrawing=true;
+ run("state={...state,revision:5,digest:'replacement-digest'};draw()");
+ assert.equal(get('approve').disabled,true);
+ assert.match(get('accept-summary').textContent,/Wait for the Technical drawing/);
+ await get('approve').onclick();
+ assert.equal(posts.length,0);
+ // Start a jump during that draw, then change modes before it completes.
+ get('search').value='Service distant';get('search').oninput();
+ get('search-results').children[0].children[0].onclick();
+ get('mode-logic').onclick();
+ finish();await settle();
+ assert.equal(get('mode-logic').getAttribute('aria-pressed'),'true');
+ assert.equal(get('editor').hidden,true,'a pending Technical jump must not open an editor in Logic');
+ assert.equal(run('target'),null);
+ holdDrawing=false;
+ get('mode-technical').onclick();await run('roomyPending');
+ assert.equal(get('approve').disabled,false);
+
+ const svg=get('roomy-svg'),host=get('roomy-canvas');
+ get('zoom-in').onclick();assert.equal(svg.getAttribute('width'),'650');
+ assert.equal(get('zoom-level').textContent,'130%');
+ get('zoom-out').onclick();assert.equal(get('zoom-level').textContent,'100%');
+ host.clientWidth=250;host.clientHeight=200;
+ run('roomyWheel({ctrlKey:true,deltaY:-30,clientX:80,clientY:100,preventDefault(){globalThis.prevented=true}})');
+ assert.equal(context.prevented,true);assert.ok(Number(svg.getAttribute('width'))>500);
+ run('roomyWheel({metaKey:true,deltaY:30,clientX:80,clientY:100,preventDefault(){}})');
+ assert.equal(get('zoom-level').textContent,'100%');
+ run('roomyWheel({deltaY:-30,preventDefault(){throw Error("ordinary wheel must scroll")}})');
+ get('fit').onclick();assert.equal(get('zoom-level').textContent,'50%');
+ get('zoom-actual').onclick();assert.equal(get('zoom-level').textContent,'100%');
+ const mini=get('minimap');mini.createSVGPoint=()=>({matrixTransform(){return{x:this.x,y:this.y};}});
+ mini.getScreenCTM=()=>({inverse(){}});
+ mini.onpointerdown({pointerId:7,clientX:280,clientY:240});mini.onpointerup();
+ assert.equal(host.scrollLeft,155);assert.equal(host.scrollTop,140);
+ assert.equal(get('minimap-view').getAttribute('x'),'155');
+ host.scrollLeft=20;host.onscroll();assert.equal(get('minimap-view').getAttribute('x'),'20');
+ const markers=()=>get('roomy-svg').querySelector('.workspace-markers').children;
+ const findMarker=label=>markers().find(n=>n.getAttribute('aria-label').includes(label));
+ const block=findMarker('Service distant · 2 findings'),edge=findMarker('Trafic en cours · 1 finding');
+ assert.match(block.className,/workspace-error/);assert.equal(block.children[1].textContent,'! 2');
+ assert.match(edge.className,/workspace-warning/);assert.equal(edge.children[1].textContent,'!');
+ assert.ok(markers().some(n=>n!==block&&n.getAttribute('aria-label').includes('2 findings')),'area header shows a count');
+ block.getBoundingClientRect=()=>({left:150,right:170,top:100,bottom:120});
+ const popup=get('finding-popup'),close=get('finding-close');
+ popup.append(close);
+ let focused;close.focus=()=>{focused=close;};
+ block.onkeydown({key:' ',preventDefault(){},stopPropagation(){}});
+ assert.equal(get('finding-popup').hidden,false);
+ assert.equal(get('finding-popup').style.left,'178px');
+ assert.equal(get('finding-popup').style.top,'100px');
+ assert.equal(get('finding-details').children[0].children[0].textContent,firstFinding.title);
+ assert.match(get('finding-details').children[0].children[1].textContent,/pkg\/api.go:21\nreviewer · error · fixing/);
+ popup.scrollTop=0;
+ const originalScroll=host.scrollTop;
+ assert.equal(focused,close);
+ let prevented=false;
+ doc.onkeydown({key:'ArrowDown',target:focused,preventDefault(){prevented=true;}});
+ assert.equal(prevented,true);
+ assert.ok(popup.scrollTop>0,'Down from the focused close button scrolls the finding evidence');
+ assert.equal(host.scrollTop,originalScroll,'popup navigation must leave the diagram in place');
+ assert.equal(popup.hidden,false);
+ doc.onkeydown({key:'Escape'});assert.equal(get('finding-popup').hidden,true);
+ edge.onclick({stopPropagation(){}});assert.equal(get('finding-details').children[0].children[0].textContent,secondFinding.title);
+ get('finding-close').onclick();
+ const functions=findMarker('Service distant · 2 functions · partial');
+ assert.match(functions.className,/workspace-partial/);
+ functions.onclick({stopPropagation(){}});assert.equal(get('finding-details').children[1].textContent,'Publish · partial');
+ assert.equal(run('target'),null,'inspection must not select a comment target');
+ get('mode-hybrid').onclick();assert.equal(get('mode-hybrid').getAttribute('aria-pressed'),'true');
+ assert.equal(get('approve').disabled,true);
+ assert.match(get('accept-summary').textContent,/Return to Technical/);
+ await get('approve').onclick();assert.equal(posts.length,0);
+ findMarker('Open lifecycle for Service distant').onclick({stopPropagation(){}});
+ assert.equal(get('mode-logic').getAttribute('aria-pressed'),'true');
+ assert.equal(get('logic-view').value,'Task actor lanes');assert.equal(get('logic-source').textContent,logic.source);
+ assert.ok(get('logic-svg').children.some(n=>n.className==='band'&&n.children[1].textContent==='developer'));
+ assert.equal(get('approve').disabled,true);
+ assert.match(get('accept-summary').textContent,/Return to Technical/);
+ await get('approve').onclick();assert.equal(posts.length,0);
+ get('logic-view').value='Task state machine';get('logic-view').onchange();
+ assert.ok(get('logic-svg').children.some(n=>n.textContent==='developer guard'));
+ get('mode-technical').onclick();await run('roomyPending');
+ assert.equal(get('logic-controls').hidden,true);assert.ok(get('roomy-svg'));
  assert.equal(drawings[0].components.find(c=>c.id==='current').name,'Service distant');
  assert.equal(drawings[0].components.find(c=>c.id==='current').responsibility,'Reçoit les résultats');
  assert.equal(drawings[0].connections.find(c=>c.id==='existing-edge').label,'Trafic');
@@ -354,13 +469,18 @@ async function checkRoomy(fail){
  assert.equal(get('history-panel').hidden,false);
  get('history-list').children[0].children[0].onclick();
  assert.equal(get('approve').disabled,true);
- await run('roomyPending');assert.ok(get('roomy-svg'));
+ await run('roomyPending');await settle();assert.ok(get('roomy-svg'));
+ assert.equal(get('roomy-svg').querySelector('.workspace-markers').children.length,0,'history must not receive live annotations');
+ get('mode-logic').onclick();assert.ok(get('logic-svg'));assert.equal(get('approve').disabled,true);
+ get('mode-technical').onclick();await run('roomyPending');
  get('history-live').onclick();await run('roomyPending');
  assert.equal(get('approve').disabled,false);
  run('delete state.history');
  await checkLateHistory(run,get,context);
  await get('approve').onclick();
  assert.equal(posts.at(-1).action,'approve');
+ assert.equal(posts.at(-1).revision,5);
+ assert.equal(posts.at(-1).digest,'replacement-digest');
  assert.equal(get('accepted-banner').hidden,false);
 }
 checkRoomy(false).then(()=>checkRoomy(true)).catch(e=>{console.error(e);process.exit(1);});

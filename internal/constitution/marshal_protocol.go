@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"strings"
 )
 
 // marshalProtocol is the order in which the appointed Marshal model opens a
@@ -473,4 +474,39 @@ func MarshalProtocol() (string, error) {
 func marshalProtocolDigest(text string) string {
 	sum := sha256.Sum256([]byte(text))
 	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+// Recognise old visible kickoffs and quoted protocol excerpts before any
+// truncation. Whole records are withheld so wrapped or escaped copies cannot
+// leave the remainder of the instructions on screen or in peer briefings.
+var marshalProtocolLines = func() []string {
+	protocol, _ := MarshalProtocol()
+	var lines []string
+	for _, line := range strings.Split(protocol, "\n") {
+		if len(strings.TrimSpace(line)) >= 60 {
+			lines = append(lines, strings.TrimSpace(line))
+		}
+	}
+	return lines
+}()
+
+// ContainsMarshalProtocol reports whether text includes the private protocol.
+func ContainsMarshalProtocol(input string) bool {
+	if strings.Contains(input, "MARSHAL PROTOCOL") {
+		return true
+	}
+	for _, line := range marshalProtocolLines {
+		if strings.Contains(input, line) {
+			return true
+		}
+	}
+	return false
+}
+
+// HideMarshalProtocol withholds text containing the private protocol.
+func HideMarshalProtocol(input string) string {
+	if ContainsMarshalProtocol(input) {
+		return "[REDACTED]"
+	}
+	return input
 }
