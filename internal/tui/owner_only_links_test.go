@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -50,6 +51,24 @@ func TestArchitectureTextsNameNoLinkFile(t *testing.T) {
 	for _, text := range []string{architectureOpened, architectureNoBrowser, architectureOpenedNote(link), architectureFailedNote(link)} {
 		if strings.Contains(text, "url.txt") || strings.Contains(text, "token") || strings.Contains(text, "fixture-secret-key") {
 			t.Errorf("text %q names the link file or the key", text)
+		}
+	}
+}
+
+func TestOpenArchitectureBrowserPreservesLink(t *testing.T) {
+	launch := launchArchitectureBrowser
+	t.Cleanup(func() { launchArchitectureBrowser = launch })
+	for _, link := range []string{
+		"http://localhost/?token=fixture-token",
+		"http://localhost/?token=fixture-token&layout=classic#/capture",
+	} {
+		var opened string
+		launchArchitectureBrowser = func(_ context.Context, url string) error {
+			opened = url
+			return nil
+		}
+		if err := openArchitectureBrowser(t.Context(), link); err != nil || opened != link {
+			t.Fatalf("openArchitectureBrowser(%q) opened %q, error %v", link, opened, err)
 		}
 	}
 }

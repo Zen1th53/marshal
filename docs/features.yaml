@@ -2792,8 +2792,15 @@ features:
       - internal/tui/boardv2_cards_decision.go
       - internal/webboard/page/index.html
       - internal/architecturereview/server.go
-    tests: []
-    docs: []
+      - internal/architecturereview/review.html
+      - internal/architecturecodec/roomy.go
+    tests:
+      - internal/architecturereview.TestPageArchitectureLifecycle
+      - internal/architecturereview.TestRoomyReviewInHeadlessChromium
+      - internal/architecturecodec.TestRoomyRoutesHiddenEndpointsToDrawnAncestor
+      - internal/tui.TestOpenArchitectureBrowserPreservesLink
+    docs:
+      - docs/board-and-keys.md
     web:
       - routeOrCommand: "#architecture"
         anchor: 'Accept happens only there'

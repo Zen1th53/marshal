@@ -2,14 +2,42 @@
 // Keep this independent of browser downloads so local Go tests can run it.
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 class Element {
-  constructor(tag='div'){this.tagName=tag;this.children=[];this.attributes={};this.dataset={};this.hidden=false;this.value='';this.textContent='';this.className='';this.options=[{},{}];this.classList={remove:name=>{this.className=this.className.split(' ').filter(n=>n!==name).join(' ');},toggle:(name,on)=>{const names=new Set(this.className.split(' '));if(on)names.add(name);else names.delete(name);this.className=[...names].join(' ');}};}
+  constructor(tag='div'){this.tagName=tag;this.children=[];this.attributes={};this.dataset={};this.style={};this.hidden=false;this.value='';this.textContent='';this.className='';this.options=[{},{}];this.classList={remove:name=>{this.className=this.className.split(' ').filter(n=>n!==name).join(' ');},toggle:(name,on)=>{const names=new Set(this.className.split(' '));if(on)names.add(name);else names.delete(name);this.className=[...names].join(' ');}};}
+  get firstChild(){return this.children[0];}
+  get firstElementChild(){return this.firstChild;}
+  getAttribute(k){return this.attributes[k];}
+  toggleAttribute(k,on){if(on)this.attributes[k]='';else delete this.attributes[k];}
   setAttribute(k,v){this.attributes[k]=String(v);if(k==='class')this.className=v;if(k.startsWith('data-'))this.dataset[k.slice(5)]=v;}
   append(...items){this.children.push(...items);} replaceChildren(...items){this.children=items;} focus(){} remove(){} querySelector(){return null;} getComputedTextLength(){return 0;}
 }
 const elements=new Map(),get=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);};
 const document={getElementById:get,createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag),createTextNode:text=>({textContent:text}),documentElement:{},body:new Element(),querySelector:selector=>get(selector),querySelectorAll:()=>[]};
 const page=fs.readFileSync(process.argv[2],'utf8'),fixture=JSON.parse(fs.readFileSync(process.argv[3],'utf8'));
-const context=vm.createContext({document,history:{replaceState(){}},CSS:{escape:x=>x},confirm:()=>true,fetch:()=>{throw Error('Unexpected network call');}});
+const pageContext=(document,search)=>vm.createContext({document,URLSearchParams,location:{search},history:{replaceState(){}},CSS:{escape:x=>x},confirm:()=>true,fetch:()=>{throw Error('Unexpected network call');}});
+const settle=()=>new Promise(resolve=>setImmediate(resolve));
+async function checkLateHistory(run,get,context){
+ const previousFetch=context.fetch;
+ const snapshot=JSON.parse(JSON.stringify(run('state')));
+ Object.assign(snapshot,{revision:2,read_only:true});
+ delete snapshot.history;
+ run("fetchedHistory.push({revision:2});draw()");
+ let finish;
+ context.fetch=(url,opt)=>{
+  if(url!=='/api/history?revision=2')return previousFetch(url,opt);
+  return new Promise(resolve=>{finish=()=>resolve({ok:true,json:async()=>snapshot});});
+ };
+ const button=get('history-list').children.find(li=>li.children[0].textContent==='rev 2').children[0];
+ assert.equal(button.disabled,false);
+ button.onclick();
+ get('history-live').onclick();
+ finish();
+ await settle();
+ assert.equal(run('selectedHistory'),null);
+ assert.equal(get('revision-bar').textContent,'rev 3 → 4 · proposed');
+ assert.equal(get('approve').disabled,false,'a late history response must leave Accept enabled');
+ context.fetch=previousFetch;
+}
+const context=pageContext(document,'?layout=classic');
 let script=page.split('<script>')[1].split('</script>')[0].replace('__REVIEW_TOKEN__',"'fixture-token'");
 script=script.slice(0,script.indexOf('Promise.allSettled([loadBuilders()'));
 vm.runInContext(script,context);context.fixture=fixture;
@@ -182,6 +210,7 @@ entry.onclick();await new Promise(r=>setTimeout(r,0));await new Promise(r=>setTi
 assert.ok(asked.includes('/api/history?revision=3'));
 assert.equal(get('revision-bar').textContent,'rev 3 · current');assert.equal(run('state.revision'),17);
 get('history-live').onclick();assert.equal(get('revision-bar').textContent,'rev 3 → 4 · proposed');
+await checkLateHistory(run,get,context);
 run('state.current=true;state.read_only=true;state.base_revision=3;draw()');assert.equal(get('revision-bar').textContent,'rev 4 · current');
 console.log('Lifecycle rendering and interactions passed');
 })().catch(e=>{console.error(e);process.exit(1);});
@@ -191,3 +220,147 @@ context.areaColumns=[['entry'],['cli','tui'],['config','api','browser-html'],['s
 const areaNames=run('bandNames(areaColumns)');
 assert.equal(areaNames.length,5);
 assert.ok(areaNames.every(n=>n.trim()),`unlabelled architecture area: ${JSON.stringify(areaNames)}`);
+
+// Exercise the default and its failure path independently of Chromium. The SVG
+// double supplies the same element IDs and attributes as the renderer endpoint.
+async function checkRoomy(fail){
+ const elements=new Map(),get=id=>{
+  if(id==='roomy-svg')return get('roomy-canvas').firstChild||null;
+  if(id.startsWith('roomy-node-'))return get('roomy-svg')?.children.find(n=>n.id===id)||null;
+  if(!elements.has(id))elements.set(id,new Element());
+  return elements.get(id);
+ };
+ const doc={...document,getElementById:get,querySelector:get,body:new Element(),documentElement:{},importNode:svg=>svg};
+ const context=pageContext(doc,'?token=fixture-token'),run=code=>vm.runInContext(code,context);
+ const architecture=JSON.parse(fs.readFileSync(process.argv[3],'utf8'));
+ const child={id:'inside',name:'Nested part',parent:'edited'};
+ architecture.architecture.components.push(child);
+ architecture.architecture.connections.push({id:'external',source:'inside',target:'current',label:'Send results'});
+ architecture.ui={
+  components:{current:{name:'Service distant',responsibility:'Reçoit les résultats'}},
+  connections:{'existing-edge':{label:'Trafic en cours',caption:'Trafic'},external:{label:'Envoyer les résultats',caption:'Résultats'}}
+ };
+ architecture.layouts['sub:edited']={version:'nested-layout',width:400,height:200,nodes:[{id:child.id,x:20,y:20,width:200,height:80}],edges:[]};
+ context.fixture=architecture;
+ const posts=[],drawings=[];
+ let finish;
+ const makeSVG=body=>{
+  const svg=new Element('svg');svg.id='roomy-svg';svg.localName='svg';
+  svg.setAttribute('width',500);svg.setAttribute('height',400);
+  for(const [list,kind,prefix] of [[body.components,'component','node'],[body.connections,'connection','edge']]){
+   for(const item of list){
+    const group=new Element('g');group.id='roomy-'+prefix+'-'+item.id;group.dataset={id:item.id,kind};group.scrollIntoView=()=>{};
+    const shape=new Element(kind==='component'?'rect':'path');
+    for(const [key,value] of Object.entries({x:48,y:64,width:180,height:80}))shape.setAttribute(key,value);
+    group.append(shape);
+    group.querySelector=selector=>group.children.find(n=>selector==='.'+n.attributes.class||selector===n.tagName)||null;
+    svg.append(group);
+   }
+  }
+  svg.querySelectorAll=selector=>svg.children.filter(n=>selector==='[data-id]'?n.dataset.id:n.dataset.kind==='component');
+  return svg;
+ };
+ context.DOMParser=class {parseFromString(svg){return {documentElement:svg};}};
+ context.fetch=(url,opt)=>{
+  if(url==='/api/builders')return Promise.resolve({ok:true,json:async()=>({})});
+  const body=JSON.parse(opt.body);
+  if(url==='/api/roomy'){
+   drawings.push(body);
+   const reply=()=>({ok:!fail,status:503,json:async()=>({svg:makeSVG(body)})});
+   if(drawings.length===1)return new Promise(resolve=>{finish=()=>resolve(reply());});
+   return Promise.resolve(reply());
+  }
+  assert.equal(url,'/api/review');posts.push(body);
+  const next=JSON.parse(JSON.stringify(run('state')));
+  if(body.action==='submit')next.comments.push({id:'request',...body,status:'answered',resolved:true,reply:'Done'});
+  if(body.action==='approve')next.approved=true;
+  return Promise.resolve({ok:true,json:async()=>next});
+ };
+ run(script);
+ run('state=fixture;draw()');
+ assert.equal(drawings.length,1);
+ assert.ok('hidden' in get('diagram').attributes);
+ assert.equal(get('diagram').children.length,0,'classic must not be drawn while roomy loads');
+ const pending=run('roomyPending');
+ if(!fail){
+  get('search').value='Service distant';get('search').oninput();
+  get('search-results').children[0].children[0].onclick();
+  run('state.history=[{revision:3,architecture:state.architecture,layouts:state.layouts,ui:state.ui}];renderHistory()');
+  get('history-list').children[0].children[0].onclick();
+ }
+ finish();await pending;await settle();
+ if(fail){
+  assert.ok(!('hidden' in get('diagram').attributes));
+  assert.ok(get('diagram').children.some(n=>n.dataset.id==='edited'));
+  assert.equal(get('roomy-canvas').hidden,true);
+  assert.match(get('message').textContent,/Could not load the roomy layout/);
+  assert.equal(get('message').className,'error');
+  run("notice('');draw()");
+  assert.match(get('message').textContent,/Showing the classic layout/);
+  assert.equal(drawings.length,1,'redrawing the fallback must not retry a failed renderer');
+  return;
+ }
+ assert.equal(run('selectedHistory'),3);
+ assert.equal(get('editor').hidden,true,'a live search must not reopen the editor in history');
+ assert.equal(run('target'),null);
+ get('history-live').onclick();
+ run('delete state.history');
+ assert.ok(get('roomy-svg'));
+ assert.equal(drawings[0].components.find(c=>c.id==='current').name,'Service distant');
+ assert.equal(drawings[0].components.find(c=>c.id==='current').responsibility,'Reçoit les résultats');
+ assert.equal(drawings[0].connections.find(c=>c.id==='existing-edge').label,'Trafic');
+ assert.equal(architecture.architecture.connections[0].label,'Current traffic');
+ assert.equal(get('change-legend').hidden,false);
+ get('only-changes').checked=true;get('only-changes').onchange();
+ assert.equal(get('roomy-node-untouched').style.display,'none');
+ assert.match(get('roomy-node-edited').className,/roomy-changed/);
+ get('only-changes').checked=false;get('only-changes').onchange();
+ assert.equal(get('roomy-node-untouched').style.display,'');
+ get('roomy-node-edited').onkeydown({key:'Enter',preventDefault(){}});
+ assert.equal(run('target.id'),'edited');
+ assert.equal(get('change-detail').hidden,false);
+ assert.equal(get('open-sub').hidden,false);
+ await get('open-sub').onclick();await run('roomyPending');
+ assert.equal(run('view'),'sub:edited');
+ assert.deepEqual(drawings.at(-1).components.map(c=>c.id),['edited','inside']);
+ const ports=get('roomy-svg').children.filter(n=>n.dataset.port==='current');
+ const outgoing=ports.find(n=>n.getAttribute('aria-label')==='→ Service distant: Résultats');
+ const incoming=ports.find(n=>n.getAttribute('aria-label')==='Service distant: Trafic →');
+ assert.ok(outgoing&&incoming,'both directions of external traffic must have labelled ports');
+ for(const port of [outgoing,incoming]){
+  assert.equal(port.getAttribute('tabindex'),'0');
+  const [x,y,w,h]=get('roomy-svg').getAttribute('viewBox').split(' ').map(Number),rect=port.children[1].attributes;
+  assert.ok(+rect.x>=x&&+rect.x+ +rect.width<=x+w&&+rect.y>=y&&+rect.y+ +rect.height<=y+h,'the port must fit inside the diagram');
+ }
+ assert.match(outgoing.children[0].getAttribute('d'),/^M228 104 /,'the outgoing stub starts on the child box');
+ get('roomy-node-inside').onclick();
+ assert.equal(run('target.layout_version'),'nested-layout');
+ get('request-type').value='change';
+ get('request-text').value='Clarify this part';
+ await get('submit').onclick();
+ assert.equal(posts.at(-1).action,'submit');
+ assert.equal(posts.at(-1).request_type,'change');
+ assert.equal(posts.at(-1).target.diagram_id,'sub:edited');
+ assert.equal(posts.at(-1).target.id,'inside');
+ await outgoing.onclick();
+ assert.equal(run('path.length'),0);
+ assert.equal(run('target.id'),'current');
+ await run("navigate(['edited']);roomyPending");
+ const keyboardPort=get('roomy-svg').children.find(n=>n.getAttribute('aria-label')==='Service distant: Trafic →');
+ await keyboardPort.onkeydown({key:'Enter',preventDefault(){}});
+ assert.equal(run('path.length'),0);
+ assert.equal(run('target.id'),'current');
+ run("state.history=[{revision:3,architecture:state.architecture,layouts:state.layouts}];renderHistory();$('history-panel').hidden=true;$('history-open').onclick()");
+ assert.equal(get('history-panel').hidden,false);
+ get('history-list').children[0].children[0].onclick();
+ assert.equal(get('approve').disabled,true);
+ await run('roomyPending');assert.ok(get('roomy-svg'));
+ get('history-live').onclick();await run('roomyPending');
+ assert.equal(get('approve').disabled,false);
+ run('delete state.history');
+ await checkLateHistory(run,get,context);
+ await get('approve').onclick();
+ assert.equal(posts.at(-1).action,'approve');
+ assert.equal(get('accepted-banner').hidden,false);
+}
+checkRoomy(false).then(()=>checkRoomy(true)).catch(e=>{console.error(e);process.exit(1);});
