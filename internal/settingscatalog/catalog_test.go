@@ -1,6 +1,7 @@
 package settingscatalog
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -15,6 +16,9 @@ func TestEditionDefaultsAndApplyBoundaries(t *testing.T) {
 		raw, err := Get(s, d.Key)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if d.Key == "work-mode" {
+			continue // The unset storage value is not an operator choice.
 		}
 		if d.LockReason != "" {
 			if _, err = Apply(s, d.Key, raw); err == nil {
@@ -128,5 +132,28 @@ func TestProviderAndRuntimeLimitRowsExposeEffectiveValues(t *testing.T) {
 	}
 	if rows["codex-enabled"].Applies != "next admission" {
 		t.Fatalf("codex-enabled applies = %q, want next admission", rows["codex-enabled"].Applies)
+	}
+}
+
+func TestWorkModeCatalogueOperatorValues(t *testing.T) {
+	settings := marshal.DefaultSettings()
+	d, err := Find("work_mode")
+	if err != nil || d.Key != "work-mode" || !reflect.DeepEqual(d.Values, []string{"auto"}) || Effective(settings, d.Key) != "auto" {
+		t.Fatalf("work-mode catalogue = %+v, %v", d, err)
+	}
+	for _, row := range Rows(settings, 0) {
+		if row.Key == "work-mode" && (row.Value != "auto" || row.Source != "runtime default") {
+			t.Fatalf("work-mode row = %+v", row)
+		}
+	}
+	next, err := Apply(settings, "work_mode", "auto")
+	if err != nil || next.WorkMode != marshal.WorkModeAuto {
+		t.Fatalf("could not configure auto: %+v, %v", next, err)
+	}
+	if _, err := Apply(next, d.Key, "manual"); !errors.Is(err, marshal.ErrManualWorkModeUnavailable) {
+		t.Fatalf("manual error = %v", err)
+	}
+	if _, err := Apply(next, d.Key, ""); err == nil {
+		t.Fatal("operator can clear the mode")
 	}
 }

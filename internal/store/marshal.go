@@ -173,10 +173,12 @@ func (s *Store) GetMarshalRun(ctx context.Context, projectID, runID string) (Mar
 	return out, nil
 }
 
-// LatestMarshalRun returns the newest non-closed run for a project, falling
-// back to the newest stored run when all runs are closed.
+// LatestMarshalRun returns the newest resumable run for a project, falling
+// back to the newest closed run. Superseded drafts remain readable by ID.
 func (s *Store) LatestMarshalRun(ctx context.Context, projectID string) (string, MarshalRecord[marshal.Run], error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT run_id, revision, data_json FROM marshal_runs WHERE project_id = ? ORDER BY rowid DESC", projectID)
+	rows, err := s.db.QueryContext(ctx, `SELECT r.run_id, r.revision, r.data_json FROM marshal_runs r
+		WHERE r.project_id = ? AND (json_extract(r.data_json, '$.State') IS NOT ? OR `+currentMarshalDraft+`)
+		ORDER BY r.rowid DESC`, projectID, marshal.Drafting)
 	if err != nil {
 		return "", MarshalRecord[marshal.Run]{}, err
 	}
