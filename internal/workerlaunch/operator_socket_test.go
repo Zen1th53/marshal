@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -150,6 +151,53 @@ func TestPrepareConfinesFallbackOperatorSocketDirectory(t *testing.T) {
 	profile := cmd.Args[2]
 	if !strings.Contains(profile, fallbackDir) {
 		t.Fatalf("darwin sandbox profile did not confine fallback operator directory %q: %s", fallbackDir, profile)
+	}
+}
+
+func TestBwrapArgsMaskFallbackOperatorSocketDirectoryReadOnly(t *testing.T) {
+	shortBase, err := os.MkdirTemp("/tmp", "mx-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(shortBase) })
+	alias := filepath.Join(shortBase, "runtime")
+	if err := os.Symlink(shortBase, alias); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_RUNTIME_DIR", alias)
+
+	home := filepath.Join(t.TempDir(), strings.Repeat("long-home-segment-", 5), "home")
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	credential, err := CredentialPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	credentialDir := filepath.Dir(credential)
+	parent := canonicalPath(shortBase)
+	fallbackDir := filepath.Join(parent, "marshal-operator")
+
+	args, err := bwrapFilesystemArgs("bwrap", credentialDir, canonicalPath(credentialDir), []string{parent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"--tmpfs", parent, "--tmpfs", fallbackDir, "--remount-ro", fallbackDir}
+	parentIndex := slices.Index(args, parent)
+	if parentIndex < 1 || len(args) < parentIndex-1+len(want) ||
+		!slices.Equal(args[parentIndex-1:parentIndex-1+len(want)], want) {
+		t.Fatalf("expected bubblewrap arguments to include %v, got %v", want, args)
+	}
+	if _, err := os.Stat(fallbackDir); err != nil {
+		t.Fatalf("fallback directory was not prepared: %v", err)
+	}
+	socket, err := OperatorSocket(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dir := canonicalPath(filepath.Dir(socket)); dir != fallbackDir {
+		t.Fatalf("operator socket directory %q does not match mask %q", dir, fallbackDir)
 	}
 }
 

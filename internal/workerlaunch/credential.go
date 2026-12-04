@@ -142,12 +142,6 @@ func prepareCommand(cmd *exec.Cmd, path string, bootstrap bool) error {
 	// code executes. Failure never falls back to an unrestricted launch.
 	args = append([]string{"/bin/sh", "-c", `if [ -r "$1" ]; then echo 'operator credential confinement failed' >&2; exit 125; fi; shift; exec "$@"`, "credential-boundary", canonical}, args...)
 	socketDirectories := tmuxSocketDirectories()
-	if runtime.GOOS == "linux" && operatorSocketNeedsFallback(directory) {
-		if _, err := ensureOperatorSocketFallbackDir(); err != nil {
-			return err
-		}
-	}
-	operatorFallbackDirs := operatorSocketFallbackDirectories()
 	switch runtime.GOOS {
 	case "darwin":
 		var ancestors strings.Builder
@@ -158,7 +152,7 @@ func prepareCommand(cmd *exec.Cmd, path string, bootstrap bool) error {
 			}
 		}
 		profile := `(version 1)(allow default)(deny file-read* file-write* (subpath ` + strconv.Quote(directory) + `))(deny file-write-unlink` + ancestors.String() + `)(deny network-outbound network-inbound (subpath ` + strconv.Quote(directory) + `))(deny process-info* (target others))`
-		for _, fallbackDir := range operatorFallbackDirs {
+		for _, fallbackDir := range operatorSocketFallbackDirectories() {
 			if fallbackDir == directory {
 				continue
 			}
@@ -206,46 +200,10 @@ func prepareCommand(cmd *exec.Cmd, path string, bootstrap bool) error {
 		if err != nil {
 			return fmt.Errorf("operator credential confinement requires bubblewrap: %w", err)
 		}
-		if operatorSocketNeedsFallback(filepath.Dir(path)) || operatorSocketNeedsFallback(directory) {
-			if _, err := ensureOperatorSocketFallbackDir(); err != nil {
-				return err
-			}
-		}
 		cmd.Path = binary
-		// Keep host process roots and descriptors out of the worker's proc
-		// filesystem as well as hiding the credential's ordinary pathname.
-		cmd.Args = []string{binary, "--die-with-parent", "--unshare-user", "--unshare-pid", "--bind", "/", "/", "--dev-bind", "/dev", "/dev", "--proc", "/proc", "--tmpfs", directory}
-		for _, fallbackDir := range operatorFallbackDirs {
-			if fallbackDir == directory {
-				continue
-			}
-			info, err := os.Lstat(fallbackDir)
-			if os.IsNotExist(err) {
-				continue
-			}
-			if err != nil {
-				return fmt.Errorf("operator socket directory exclusion: %w", err)
-			}
-			if !info.IsDir() {
-				return fmt.Errorf("operator socket directory exclusion: not a directory: %s", fallbackDir)
-			}
-			cmd.Args = append(cmd.Args, "--tmpfs", fallbackDir)
-		}
-		for _, socketDirectory := range socketDirectories {
-			// Mask existing socket directories without mutating the host. Inherited
-			// tmux paths may belong to another platform or an arbitrary owner.
-			// The socket supervisor also denies sockets created after launch.
-			info, err := os.Stat(socketDirectory)
-			if os.IsNotExist(err) {
-				continue
-			}
-			if err != nil {
-				return fmt.Errorf("worker tmux socket exclusion: %w", err)
-			}
-			if !info.IsDir() {
-				return fmt.Errorf("worker tmux socket exclusion: not a directory: %s", socketDirectory)
-			}
-			cmd.Args = append(cmd.Args, "--tmpfs", socketDirectory)
+		cmd.Args, err = bwrapFilesystemArgs(binary, filepath.Dir(path), directory, socketDirectories)
+		if err != nil {
+			return err
 		}
 		grants := allowedWorkerSockets()
 		for _, socket := range grants {
@@ -263,6 +221,53 @@ func prepareCommand(cmd *exec.Cmd, path string, bootstrap bool) error {
 		return fmt.Errorf("operator credential confinement is unavailable on %s", runtime.GOOS)
 	}
 	return nil
+}
+
+func bwrapFilesystemArgs(binary, credentialDir, canonicalDir string, socketDirectories []string) ([]string, error) {
+	// Keep host process roots and descriptors out of the worker's proc
+	// filesystem as well as hiding the credential's ordinary pathname.
+	args := []string{binary, "--die-with-parent", "--unshare-user", "--unshare-pid", "--bind", "/", "/", "--dev-bind", "/dev", "/dev", "--proc", "/proc", "--tmpfs", canonicalDir}
+	for _, socketDirectory := range socketDirectories {
+		// Mask existing socket directories without mutating the host. Inherited
+		// tmux paths may belong to another platform or an arbitrary owner.
+		// The socket supervisor also denies sockets created after launch.
+		info, err := os.Stat(socketDirectory)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("worker tmux socket exclusion: %w", err)
+		}
+		if !info.IsDir() {
+			return nil, fmt.Errorf("worker tmux socket exclusion: not a directory: %s", socketDirectory)
+		}
+		args = append(args, "--tmpfs", socketDirectory)
+	}
+
+	if operatorSocketNeedsFallback(credentialDir) || operatorSocketNeedsFallback(canonicalDir) {
+		if _, err := ensureOperatorSocketFallbackDir(); err != nil {
+			return nil, err
+		}
+	}
+	// Install these masks after tmux masks, which can cover a parent directory.
+	for _, fallbackDir := range operatorSocketFallbackDirectories() {
+		if fallbackDir == canonicalDir {
+			continue
+		}
+		info, err := os.Lstat(fallbackDir)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("operator socket directory exclusion: %w", err)
+		}
+		if !info.IsDir() {
+			return nil, fmt.Errorf("operator socket directory exclusion: not a directory: %s", fallbackDir)
+		}
+		// Hide the host socket and prevent the worker from creating its own.
+		args = append(args, "--tmpfs", fallbackDir, "--remount-ro", fallbackDir)
+	}
+	return args, nil
 }
 
 // Resolve the confinement tool independently of a provider's restricted PATH.

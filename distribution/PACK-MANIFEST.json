@@ -18426,8 +18426,8 @@
     },
     {
       "path": "internal/workerlaunch/credential.go",
-      "sha256": "49a37baab2c1fc6c220fe3e7a18ca8971b1af3aa7742073663e03a8efec8dc61",
-      "bytes": 12587
+      "sha256": "6d2fa749f2d238e4e73302523c28b0d5f086f4915243da04c3d7f6b25b0d1c73",
+      "bytes": 12820
     },
     {
       "path": "internal/workerlaunch/credential_linux_test.go",
@@ -18456,8 +18456,8 @@
     },
     {
       "path": "internal/workerlaunch/operator_socket_test.go",
-      "sha256": "42c842d2a416a323ff0f052c14cb1aacdcf0eb5292b667d7bdf89ddbfaee736d",
-      "bytes": 5888
+      "sha256": "075b84d6fed07b625266a8ad13746aa1ff8e79dc1a282b7d5c8b13ae08cd7a11",
+      "bytes": 7482
     },
     {
       "path": "internal/workerlaunch/paths_test.go",
