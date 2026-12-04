@@ -10,6 +10,20 @@ import (
 	"github.com/Zen1th53/marshal/internal/testutil/testgit"
 )
 
+func TestHostGitRefusesSymlinkedMetadataEntry(t *testing.T) {
+	repo := testgit.New(t)
+	dir := t.TempDir()
+	if err := os.Symlink(filepath.Join(repo.Path(), ".git"), filepath.Join(dir, ".git")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Root(dir); err == nil || !strings.Contains(err.Error(), ".git is a symlink") {
+		t.Fatalf("Root error = %v", err)
+	}
+	if _, err := Command(t.Context(), dir, "rev-parse", "HEAD"); err == nil || !strings.Contains(err.Error(), ".git is a symlink") {
+		t.Fatalf("Command error = %v", err)
+	}
+}
+
 func TestHostGitDisablesFiltersAndSigning(t *testing.T) {
 	for _, key := range []string{"filter.delivery.clean", "filter.delivery.process", "gpg.program"} {
 		t.Run(key, func(t *testing.T) {

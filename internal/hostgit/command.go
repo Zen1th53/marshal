@@ -124,6 +124,9 @@ func repositoryPaths(dir string, discover bool) (string, string, error) {
 		metadata := filepath.Join(root, ".git")
 		info, err := os.Lstat(metadata)
 		if err == nil {
+			if info.Mode()&os.ModeSymlink != 0 {
+				return "", "", fmt.Errorf("Git metadata entry .git is a symlink")
+			}
 			if info.Mode().IsRegular() {
 				data, err := os.ReadFile(metadata)
 				if err != nil {
