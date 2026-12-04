@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
@@ -55,9 +56,48 @@ func (w *Workspace) manualPlanningCommand(ctx context.Context, stage, text strin
 	if !manual {
 		return "", marshal.ErrManualWorkModeUnavailable
 	}
+	if w.executionClient != nil && w.executionHost == nil {
+		goal, err := w.manualGoal(ctx)
+		if err != nil && !errors.Is(err, model.ErrGoalNotFound) {
+			return "", err
+		}
+		key := uuid.NewString()
+		e := app.CommandEnvelope{ProjectID: w.runtime.ProjectIdentity(), SessionID: w.sessionID,
+			TargetID: goal.ID, ExpectedVersion: goal.Revision, IdempotencyKey: key}
+		if goal.ID == "" {
+			e.TargetID = "GOAL-" + key
+		}
+		result, err := w.submitManualPlanning(ctx, e, stage, text)
+		if err != nil {
+			return "", err
+		}
+		if result.ReviewURL != "" {
+			w.openManualReviewBrowser(ctx, w.marshalSession(), result.ReviewURL)
+		}
+		if result.RunID != "" {
+			m := w.marshalSession()
+			m.mu.Lock()
+			m.runID, m.service, m.amended, m.pending = result.RunID, nil, false, nil
+			m.approvals = nil
+			m.mu.Unlock()
+			if snapshot, err := w.executionClient.Snapshot(ctx, control.MarshalExecution{ID: result.RunID}); err == nil {
+				w.marshalPublish(m, result.RunID, hostMarshalPanel(snapshot.MarshalExecution, ""))
+			}
+		}
+		return result.Text, nil
+	}
 	ctx, err = w.manualOwner(ctx)
 	if err != nil {
 		return "", err
+	}
+	return w.runManualPlanning(ctx, stage, text, w.sessionID, "", expected, nil)
+}
+
+func (w *Workspace) runManualPlanning(ctx context.Context, stage, text, sessionID, goalID string, expected *model.GoalContract, hosted *control.ManualPlanningResult) (string, error) {
+	switch stage {
+	case "goal", "plan", "architecture", "tasks":
+	default:
+		return "", model.ErrInvalid
 	}
 	goal, err := w.manualGoal(ctx)
 	if err != nil && !errors.Is(err, model.ErrGoalNotFound) {
@@ -74,9 +114,12 @@ func (w *Workspace) manualPlanningCommand(ctx context.Context, stage, text strin
 		if text == "" || stage == "tasks" {
 			return "", errors.New("create a goal with /goal create <outcome> first")
 		}
+		if goalID == "" {
+			goalID = "GOAL-" + uuid.NewString()
+		}
 		goal, err = w.runtime.CommandCreateGoal(ctx, app.CommandEnvelope{
-			ProjectID: w.runtime.ProjectIdentity(), SessionID: w.sessionID,
-			TargetID: "GOAL-" + uuid.NewString(), IdempotencyKey: uuid.NewString(),
+			ProjectID: w.runtime.ProjectIdentity(), SessionID: sessionID,
+			TargetID: goalID, IdempotencyKey: goalID,
 		}, text)
 		if err != nil {
 			return "", err
@@ -96,6 +139,8 @@ func (w *Workspace) manualPlanningCommand(ctx context.Context, stage, text strin
 		return "", err
 	}
 	defer m.finishHolder(holderID, cancel, false)
+	stop := context.AfterFunc(ctx, cancel)
+	defer stop()
 	runID := fmt.Sprintf("RUN-%d", time.Now().UTC().UnixNano())
 	service, provider, _, err := w.marshalService(runCtx, runID)
 	if err != nil {
@@ -109,7 +154,16 @@ func (w *Workspace) manualPlanningCommand(ctx context.Context, stage, text strin
 		}
 		return "Requirements and design saved.\n\nRequirements\n" + notes.Requirements + "\n\nDesign\n" + notes.Design, nil
 	case "architecture":
-		return w.openManualArchitecture(ctx, runCtx, m, service, goal, expected == nil)
+		session, err := w.openManualArchitecture(runCtx, m, service, goal)
+		if err != nil {
+			return "", err
+		}
+		if hosted != nil {
+			hosted.ReviewURL = session.URL
+		} else if expected == nil {
+			w.openManualReviewBrowser(ctx, m, session.URL)
+		}
+		return "Architecture review is ready at " + architectureShownURL(session.URL) + ".", nil
 	case "tasks":
 		var data []byte
 		if text == "import" {
@@ -126,6 +180,12 @@ func (w *Workspace) manualPlanningCommand(ctx context.Context, stage, text strin
 		if err != nil {
 			return "", err
 		}
+		if hosted != nil {
+			if err := w.executionHost.BindMarshal(runID, service); err != nil {
+				return "", err
+			}
+			hosted.RunID = runID
+		}
 		m.mu.Lock()
 		m.runID, m.service, m.provider, m.amended, m.pending = runID, service, provider, false, nil
 		m.approvals = nil
@@ -134,6 +194,39 @@ func (w *Workspace) manualPlanningCommand(ctx context.Context, stage, text strin
 		return "Tasks saved for the active goal. Use /marshal approve to record approval.", nil
 	}
 	return "", model.ErrInvalid
+}
+
+func (w *Workspace) submitManualPlanning(ctx context.Context, e app.CommandEnvelope, stage, text string) (control.ManualPlanningResult, error) {
+	receipt, err := w.executionClient.Submit(ctx, control.Command{
+		RequestID: e.IdempotencyKey, IdempotencyKey: e.IdempotencyKey, ProjectID: e.ProjectID,
+		SessionID: e.SessionID, TargetID: e.TargetID, ExpectedRevision: e.ExpectedVersion,
+		Operation: control.ManualPlanning{Stage: stage, Text: text},
+	})
+	if err != nil {
+		return control.ManualPlanningResult{}, err
+	}
+	if receipt.State != control.Completed || receipt.ManualPlanning == nil {
+		return control.ManualPlanningResult{}, model.ErrUnavailable
+	}
+	return *receipt.ManualPlanning, nil
+}
+
+func (w *Workspace) hostManualPlanning(ctx context.Context, c control.Command, op control.ManualPlanning) (control.ManualPlanningResult, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	ctx = w.workers.bind(ctx)
+	expected := model.GoalContract{Revision: c.ExpectedRevision, SessionID: c.SessionID, ProjectID: c.ProjectID}
+	if c.ExpectedRevision > 0 {
+		expected.ID = c.TargetID
+	}
+	var result control.ManualPlanningResult
+	var err error
+	if op.Stage == "cancel" {
+		result.Text, err = w.executeManualCancellation(ctx, expected, c.IdempotencyKey, op.Text)
+	} else {
+		result.Text, err = w.runManualPlanning(ctx, op.Stage, op.Text, c.SessionID, c.TargetID, &expected, &result)
+	}
+	return result, err
 }
 
 func (w *Workspace) manualPlanningVisible() bool {

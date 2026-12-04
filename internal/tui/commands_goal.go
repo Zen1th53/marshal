@@ -139,6 +139,11 @@ func (h *CommandHandler) handleGoalCancel(ctx context.Context, reason string) (s
 	if reason == "" {
 		return "Usage: /goal cancel <reason>", nil
 	}
+	if manual, err := h.ws.manualMode(ctx); err != nil {
+		return "", err
+	} else if manual {
+		return h.handleManualGoalCancel(ctx, reason)
+	}
 	source := h.ws.controlSource()
 	if _, ok := source.Authority.(goalCancellationAuthority); !ok {
 		return msgNothingChanged, nil
@@ -157,7 +162,7 @@ func (h *CommandHandler) handleGoalCancel(ctx context.Context, reason string) (s
 
 	if strings.EqualFold(reason, "confirm") {
 		p := h.ws.takeGoalCancel()
-		if p == nil {
+		if p == nil || p.manualSession != "" {
 			return "Nothing to confirm. Type /goal cancel <reason> first.", nil
 		}
 		current, err := binding.Prepare(ctx)
@@ -189,6 +194,72 @@ func (h *CommandHandler) handleGoalCancel(ctx context.Context, reason string) (s
 	return fmt.Sprintf("This cancels the current goal: \"%s\".\n"+
 		"  Type /goal cancel confirm to cancel it. Any other command keeps the goal.",
 		goalCancelSummary(goal.DesiredOutcome)), nil
+}
+
+func (h *CommandHandler) handleManualGoalCancel(ctx context.Context, reason string) (string, error) {
+	w := h.ws
+	confirm := strings.EqualFold(reason, "confirm")
+	var pending *pendingGoalCancel
+	if confirm {
+		pending = w.takeGoalCancel()
+		if pending == nil || pending.manualSession == "" {
+			return "Nothing to confirm. Type /goal cancel <reason> first.", nil
+		}
+	}
+	goal, err := w.manualGoal(ctx)
+	if err != nil && !errors.Is(err, model.ErrGoalNotFound) {
+		return "", err
+	}
+	target := Target{Kind: "goal", ID: goal.ID, Revision: goal.Revision, Digest: goal.RequestDigest}
+	if confirm {
+		if moved, _ := targetMoved(pending.target, target); moved || goal.SessionID != pending.manualSession {
+			return "The goal changed since you asked, so nothing was cancelled. Type /goal cancel <reason> again.", nil
+		}
+		if w.executionClient != nil && w.executionHost == nil {
+			result, err := w.submitManualPlanning(ctx, app.CommandEnvelope{
+				ProjectID: goal.ProjectID, SessionID: pending.manualSession, TargetID: pending.target.ID,
+				ExpectedVersion: pending.target.Revision, IdempotencyKey: pending.key,
+			}, "cancel", pending.reason)
+			return result.Text, err
+		}
+		ctx, err = w.manualOwner(ctx)
+		if err != nil {
+			return "", err
+		}
+		return w.executeManualCancellation(ctx, goal, pending.key, pending.reason)
+	}
+	if goal.ID == "" {
+		return "No active goal to cancel.", nil
+	}
+	w.askGoalCancel(&pendingGoalCancel{manualSession: goal.SessionID, target: target, reason: reason, key: uuid.NewString()})
+	return fmt.Sprintf("This cancels the current goal: \"%s\".\n"+
+		"  Type /goal cancel confirm to cancel it. Any other command keeps the goal.",
+		goalCancelSummary(goal.DesiredOutcome)), nil
+}
+
+func (w *Workspace) executeManualCancellation(ctx context.Context, goal model.GoalContract, key, reason string) (string, error) {
+	current, err := w.manualGoal(ctx)
+	if errors.Is(err, model.ErrGoalNotFound) {
+		return "", model.ErrGoalConflict
+	}
+	if err != nil {
+		return "", err
+	}
+	if current.ID != goal.ID || current.Revision != goal.Revision || current.SessionID != goal.SessionID {
+		return "", model.ErrGoalConflict
+	}
+	result, err := w.runtime.CommandCancelGoal(ctx, app.CommandEnvelope{
+		ProjectID: goal.ProjectID, SessionID: goal.SessionID, TargetID: goal.ID,
+		ExpectedVersion: goal.Revision, IdempotencyKey: key,
+	}, reason)
+	if err != nil {
+		return "", err
+	}
+	w.mu.Lock()
+	w.state.Goal = result.Goal
+	w.mu.Unlock()
+	w.requestRepaint()
+	return "The goal was cancelled.", nil
 }
 
 // goalCancelSummary renders the goal statement for the confirmation prompt: its

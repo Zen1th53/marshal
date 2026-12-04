@@ -1282,7 +1282,7 @@ func (w *Workspace) monitorAgent(
 								w.RecordActivity(err.Error())
 								continue
 							}
-							w.RecordActivity(marshalChatClosedMessage(root))
+							w.RecordActivity(marshalChatClosedMessage(root, w.manualPlanningVisible()))
 							w.updateTmuxStatusLine(context.Background())
 							return
 						}

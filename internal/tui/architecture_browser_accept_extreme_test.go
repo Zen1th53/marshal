@@ -3,6 +3,7 @@
 package tui
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -75,6 +76,15 @@ func TestBrowserAcceptRefusedWithoutContract(t *testing.T) {
 // contract itself; its Accept records the owner's instruction bound to that
 // contract, and the Marshal's allow then accepts it.
 func TestBrowserAcceptOnContractBuiltReviewLetsMarshalAcceptContract(t *testing.T) {
+	testBrowserAcceptOnContractBuiltReview(t, false)
+}
+
+func TestManualArchitectureGateOpensBoundContract(t *testing.T) {
+	testBrowserAcceptOnContractBuiltReview(t, true)
+}
+
+func testBrowserAcceptOnContractBuiltReview(t *testing.T, manual bool) {
+	t.Helper()
 	w, _, cfg := liveMCPFixture(t)
 	child := memoryChild(t, w.runtime.ProjectRoot(), &cfg)
 	// Any provider turn would run this script and leave a marker.
@@ -94,15 +104,43 @@ func TestBrowserAcceptOnContractBuiltReviewLetsMarshalAcceptContract(t *testing.
 	child.call(t, "marshal_project_contract_submit", map[string]any{"submission_id": "contract-page", "proposal": draft}, true)
 	digest, _ := draft.Contract.CanonicalDigest()
 
-	session, err := w.startArchitectureReviewSession(t.Context(), w.runtime, "codex", "")
-	if err != nil {
-		t.Fatal(err)
+	var link string
+	if manual {
+		enableManualPlanningForTest(t, w)
+		if _, err := w.ExecuteCommand(t.Context(), "/goal create Describe the greeting"); err != nil {
+			t.Fatal(err)
+		}
+		opened := make(chan string, 1)
+		m := w.marshalSession()
+		m.mu.Lock()
+		m.architectureBrowser = func(_ context.Context, url string) error {
+			opened <- url
+			return nil
+		}
+		m.mu.Unlock()
+		w.refreshGates(t.Context())
+		gates := w.ownerGates(nil)
+		if len(gates) != 1 || gates[0].contractDigest != digest {
+			t.Fatalf("pending contract gate = %+v", gates)
+		}
+		w.clickGate(gates[0].key, 'y')
+		select {
+		case link = <-opened:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("contract review did not open: %s", lastOutput(w))
+		}
+	} else {
+		session, err := w.startArchitectureReviewSession(t.Context(), w.runtime, "codex", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = session.Close() })
+		link = session.URL
 	}
-	t.Cleanup(func() { _ = session.Close() })
 	if _, err := os.Stat(marker); err == nil {
 		t.Fatal("opening the contract-built review ran a model turn")
 	}
-	location, err := url.Parse(session.URL)
+	location, err := url.Parse(link)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,12 +181,19 @@ func TestBrowserAcceptOnContractBuiltReviewLetsMarshalAcceptContract(t *testing.
 		t.Fatalf("Accept on the contract-built page: %d %v", status, accepted["error"])
 	}
 	var inbox string
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline) && !strings.Contains(inbox, "Continue: plan and launch now."); time.Sleep(20 * time.Millisecond) {
+	waitFor := "Continue: plan and launch now."
+	if manual {
+		waitFor = "Answer the pending project-contract Decision"
+	}
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline) && !strings.Contains(inbox, waitFor); time.Sleep(20 * time.Millisecond) {
 		raw, _ := os.ReadFile(inboxPath(w.runtime.ProjectRoot(), "marshal"))
 		inbox = string(raw)
 	}
 	if !strings.Contains(inbox, "instruction_ref=browser:") || !strings.Contains(inbox, "contract_id=hello-uz; revision=1; digest="+digest) {
 		t.Fatalf("Accept did not bind the shown contract: %s", inbox)
+	}
+	if manual && (strings.Contains(inbox, "Continue:") || strings.Contains(inbox, "Builders:") || w.planning.Load()) {
+		t.Fatalf("Manual contract acceptance instructed the Marshal to continue: %s", inbox)
 	}
 	authorizeTestMemory(t, w, cfg, true) // the Marshal's own allow Decision
 	var receipt projectContractMCPReceipt

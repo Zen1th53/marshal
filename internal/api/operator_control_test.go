@@ -18,6 +18,7 @@ func TestOperatorControlPreservesMutationBindings(t *testing.T) {
 		control.ChatDecide{Launch: "launch", Owner: "owner", Provider: "codex", Session: "native", AskID: "call", AskProvider: "codex", ToolName: "Read", Input: `{ "path": "file" }`, Summary: "read file", Allow: true, Message: "reviewed"},
 		control.RunPause{}, control.RunResume{}, control.RunStop{}, control.TaskRetry{},
 		control.MarshalPlan{Goal: "write file"},
+		control.ManualPlanning{Stage: "architecture", Text: "write file"},
 		control.MarshalAmendDecide{Digest: "reviewed-amendment", Approve: true},
 		control.MarshalAmend{Reason: "a clarify scope"},
 		control.MarshalAuthorizeDelivery{Digest: "reviewed-delivery"},
@@ -35,6 +36,9 @@ func TestOperatorControlPreservesMutationBindings(t *testing.T) {
 		}
 		var err error
 		received, err = wire.Command()
+		if (wire.Operation == "marshal/manual") != (r.URL.Path == "/v1/operator/manual") {
+			t.Errorf("unexpected endpoint %s for %s", r.URL.Path, wire.Operation)
+		}
 		if err != nil {
 			t.Error(err)
 		}

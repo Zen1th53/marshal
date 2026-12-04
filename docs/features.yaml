@@ -2069,7 +2069,7 @@ features:
         kind: control
     tui:
       - routeOrCommand: a
-        anchor: 'w.openArchitectureReview()'
+        anchor: 'w.openArchitectureGate(d.gate)'
         kind: control
       - routeOrCommand: Enter
         anchor: 'if !boardAcceptsArchitecture {'
@@ -2432,10 +2432,15 @@ features:
       - internal/tui/marshal_manual.go
       - internal/tui/webboard_manual.go
       - internal/webboard/page/app.js
+      - internal/api/operator.go
+      - internal/tui/commands_goal.go
     tests:
       - internal/app.TestManualPlanningStagesStopAtTheirBoundaries
       - internal/tui.TestManualGoalIntakeStopsBeforePlanning
       - internal/tui.TestManualPlanningOnBothBoards
+      - internal/tui.TestDetachedManualPlanningUsesAuthenticatedHost
+      - internal/tui.TestManualGoalCancellationAcrossSessions
+      - internal/api.TestOperatorControlPreservesMutationBindings
     docs:
       - docs/how-it-works.md#manual-planning
       - docs/board-and-keys.md#manual-planning-controls
@@ -2457,10 +2462,16 @@ features:
       - internal/tui/marshal_manual.go
       - internal/tui/webboard_manual.go
       - internal/webboard/page/app.js
+      - internal/app/architecture_status.go
+      - internal/tui/architecture_browser_accept_extreme.go
+      - internal/tui/board_home.go
     tests:
       - internal/app.TestManualPlanningStagesStopAtTheirBoundaries
       - internal/tui.TestManualGoalIntakeStopsBeforePlanning
       - internal/tui.TestManualPlanningOnBothBoards
+      - internal/app.TestManualArchitectureStatusFollowsActiveGoalRevision
+      - internal/tui.TestManualArchitectureGateOpensBoundContract
+      - internal/tui.TestManualHomeArchitectureRunsInBackground
     docs:
       - docs/how-it-works.md#manual-planning
       - docs/board-and-keys.md#manual-planning-controls
@@ -2482,11 +2493,15 @@ features:
       - internal/tui/marshal_manual.go
       - internal/tui/webboard_manual.go
       - internal/webboard/page/app.js
+      - internal/tui/board_gates.go
+      - internal/tui/commands_marshal.go
     tests:
       - internal/app.TestManualPlanningStagesStopAtTheirBoundaries
       - internal/tui.TestManualGoalIntakeStopsBeforePlanning
       - internal/tui.TestManualPlanningOnBothBoards
       - internal/tui.TestManualWebTaskActionsFollowActivePlan
+      - internal/tui.TestManualChatReopeningPreservesPublishedDraft
+      - internal/tui.TestManualDraftHasNoChatApprovalGate
     docs:
       - docs/how-it-works.md#manual-planning
       - docs/board-and-keys.md#manual-planning-controls

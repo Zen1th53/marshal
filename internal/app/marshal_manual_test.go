@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Zen1th53/marshal/internal/architecturereview"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
@@ -157,6 +158,51 @@ func TestManualPlanningStagesStopAtTheirBoundaries(t *testing.T) {
 		t.Fatalf("cancelled Manual goal kept the mode locked: %t, %v", active, err)
 	}
 
+}
+
+func TestManualArchitectureStatusFollowsActiveGoalRevision(t *testing.T) {
+	r := browserContextRuntime(t)
+	ctx := t.Context()
+	if _, err := r.Store().SetMarshalSettings(ctx, r.ProjectID(), marshal.DefaultSettings(), 0); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", r.layout.Database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.ExecContext(ctx, `UPDATE marshal_settings SET data_json=json_set(data_json,'$.work_mode','manual')`); err != nil {
+		t.Fatal(err)
+	}
+	local, err := r.OpenLocalControl(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx = local.Context(ctx)
+	e := CommandEnvelope{ProjectID: r.ProjectIdentity(), SessionID: "original", TargetID: "GOAL-doc", IdempotencyKey: "intake"}
+	goal, err := r.CommandCreateGoal(ctx, e, "Document the interface")
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := architecturereview.GenericLayouts(browserArchitectureFixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory := filepath.Join(r.layout.RuntimeDir, "architecture", "review", manualArchitectureKey(manualGoalBinding(goal)))
+	if _, err := architecturereview.New(architecturereview.Config{Context: ctx, Project: r.ProjectIdentity(),
+		ArchitectureID: "manual-review", StateDir: directory, Proposal: browserArchitectureFixture, Layouts: view}); err != nil {
+		t.Fatal(err)
+	}
+	if status, err := r.ArchitectureReviewStatus(ctx); err != nil || !status.Exists || status.Revision != 1 || status.Accepted {
+		t.Fatalf("Manual review status = %+v, %v", status, err)
+	}
+	e.ExpectedVersion, e.IdempotencyKey = goal.Revision, "edit"
+	if _, err := r.CommandEditGoal(ctx, e, GoalEdit{DesiredOutcome: "Document usage", Reason: "clarify scope"}); err != nil {
+		t.Fatal(err)
+	}
+	if status, err := r.ArchitectureReviewStatus(ctx); err != nil || status.Exists {
+		t.Fatalf("previous goal revision's review still shown: %+v, %v", status, err)
+	}
 }
 
 func TestAutoPlanningAndApprovalStillAdvance(t *testing.T) {

@@ -636,7 +636,10 @@ func (w *Workspace) marshalDiscardStoredDraft(ctx context.Context) (string, erro
 	return "Stored Marshal draft discarded.", nil
 }
 
-func marshalChatClosedMessage(root string) string {
+func marshalChatClosedMessage(root string, manual bool) string {
+	if manual {
+		return "Marshal chat closed. Use /marshal chat to reopen it."
+	}
 	if err := refuseUnimportedMarshalDraft(root); err != nil {
 		return "Marshal chat closed. " + err.Error()
 	}
@@ -669,6 +672,10 @@ func consumeMarshalDraft(root string) ([]byte, bool, error) {
 }
 
 func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
+	manual, err := w.manualMode(ctx)
+	if err != nil {
+		return "", err
+	}
 	w.tmuxMu.Lock()
 	chat := w.tmuxActiveWins["marshal-chat"]
 	unavailable := chat != nil && chat.state == "mcp-unavailable"
@@ -734,7 +741,7 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 			recoveringRun = &run
 		}
 	}
-	if recoveringRun == nil && refuseUnimportedMarshalDraft(w.providerRoot()) == nil {
+	if recoveringRun == nil && (manual || refuseUnimportedMarshalDraft(w.providerRoot()) == nil) {
 		w.permissions.mu.Lock()
 		pendingApproval := w.permissions.planApprovalPending
 		w.permissions.mu.Unlock()
@@ -759,7 +766,7 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 		provider = selected
 	}
 	root := service.Repository
-	if saved.RunID != runID {
+	if !manual && saved.RunID != runID {
 		if err := refuseUnimportedMarshalDraft(root); err != nil {
 			return "", err
 		}
@@ -812,6 +819,9 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 		if launchActiveRun(root) {
 			w.showWelcome(root, p.Board)
 		}
+		return result, nil
+	}
+	if manual {
 		return result, nil
 	}
 	data, exists, err := consumeMarshalDraft(root)

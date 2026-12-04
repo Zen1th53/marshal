@@ -23,16 +23,24 @@ func (w *Workspace) marshalArchitectureProposal(ctx context.Context, occurrence,
 // marshalArchitecture keeps generation and the HTTP view in the workspace's
 // managed lifecycle. Command deadlines never cut off an owner-requested draft.
 func (w *Workspace) marshalArchitecture(ctx context.Context, goal, occurrence string) (string, error) {
+	return w.marshalArchitectureBound(ctx, goal, occurrence, "")
+}
+
+func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurrence, contractDigest string) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	if manual, err := w.manualMode(ctx); err != nil {
+	manual, err := w.manualMode(ctx)
+	if err != nil {
 		return "", err
-	} else if manual {
+	}
+	if manual {
 		if occurrence != "" {
 			return "", app.ErrManualStageRequiresOwner
 		}
-		return w.manualPlanningCommand(ctx, "architecture", goal, nil)
+		if contractDigest == "" {
+			return w.manualPlanningCommand(ctx, "architecture", goal, nil)
+		}
 	}
 	w.mu.RLock()
 	rt := w.runtime
@@ -54,13 +62,16 @@ func (w *Workspace) marshalArchitecture(ctx context.Context, goal, occurrence st
 			existing := m.architecture
 			m.mu.Unlock()
 			current, err := w.architectureSessionCurrent(ctx, existing)
+			if manual {
+				current = current && existing.SourceContractDigest == contractDigest
+			}
 			if err != nil {
 				return "", err
 			}
 			m.mu.Lock()
 			if m.architecture != existing {
 				m.mu.Unlock()
-				return w.marshalArchitecture(ctx, goal, occurrence)
+				return w.marshalArchitectureBound(ctx, goal, occurrence, contractDigest)
 			}
 			if !current {
 				stale := m.architecture
@@ -70,7 +81,7 @@ func (w *Workspace) marshalArchitecture(ctx context.Context, goal, occurrence st
 				if err := stale.Close(); err != nil {
 					return "", err
 				}
-				return w.marshalArchitecture(ctx, goal, occurrence)
+				return w.marshalArchitectureBound(ctx, goal, occurrence, contractDigest)
 			}
 			url := m.architecture.URL
 			m.mu.Unlock()
@@ -117,7 +128,9 @@ func (w *Workspace) marshalArchitecture(ctx context.Context, goal, occurrence st
 		var provider string
 		var session *app.ArchitectureReviewSession
 		var err error
-		if start == nil {
+		if manual {
+			session, err = w.startManualContractReview(workerCtx, rt, contractDigest)
+		} else if start == nil {
 			workerCtx, err = w.marshalOperationOwnerContext(workerCtx)
 			if err == nil {
 				session, err = w.startArchitectureReviewSession(workerCtx, rt, provider, goal)
@@ -281,22 +294,18 @@ func (w *Workspace) boundMarshalArchitectureBinding() (string, error) {
 	return "", errors.New("The Marshal chat is open, but MARSHAL has neither its conversation ID nor a live proposal connection for it, so the Accept cannot reach it. " + chatMCPRepairInstructions + " Then press Accept again.")
 }
 
-func (w *Workspace) openManualArchitecture(ctx, turn context.Context, m *marshalSession, service *app.MarshalService, goal model.GoalContract, openBrowser bool) (string, error) {
+func (w *Workspace) openManualArchitecture(turn context.Context, m *marshalSession, service *app.MarshalService, goal model.GoalContract) (*app.ArchitectureReviewSession, error) {
 	viewCtx, cancel := context.WithCancel(w.workers.context())
 	m.mu.Lock()
 	existing := m.architecture
 	m.architecture = nil
 	m.manualArchitectureRequest = ""
-	open := m.architectureBrowser
 	m.mu.Unlock()
 	if existing != nil {
 		if err := existing.Close(); err != nil {
 			cancel()
-			return "", err
+			return nil, err
 		}
-	}
-	if open == nil {
-		open = openArchitectureBrowser
 	}
 	// The review outlives the command. A stop during its initial turn still
 	// cancels the launch.
@@ -305,7 +314,7 @@ func (w *Workspace) openManualArchitecture(ctx, turn context.Context, m *marshal
 	if err != nil {
 		stop()
 		cancel()
-		return "", err
+		return nil, err
 	}
 	session, err := w.runtime.ManualArchitecture(owner, service, goal, app.ArchitectureReviewHooks{
 		Accepted:     w.manualBrowserAccepted,
@@ -314,7 +323,7 @@ func (w *Workspace) openManualArchitecture(ctx, turn context.Context, m *marshal
 	stop()
 	if err != nil {
 		cancel()
-		return "", err
+		return nil, err
 	}
 	m.mu.Lock()
 	m.architecture = session
@@ -335,12 +344,19 @@ func (w *Workspace) openManualArchitecture(ctx, turn context.Context, m *marshal
 	}) {
 		cancel()
 		_ = session.Close()
-		return "", errors.New("workspace is closing")
+		return nil, errors.New("workspace is closing")
 	}
-	if openBrowser {
-		if err := open(ctx, session.URL); err != nil {
-			w.RecordActivity(architectureFailedNote(session.URL))
-		}
+	return session, nil
+}
+
+func (w *Workspace) openManualReviewBrowser(ctx context.Context, m *marshalSession, url string) {
+	m.mu.Lock()
+	open := m.architectureBrowser
+	m.mu.Unlock()
+	if open == nil {
+		open = openArchitectureBrowser
 	}
-	return "Architecture review is ready at " + architectureShownURL(session.URL) + ".", nil
+	if err := open(ctx, url); err != nil {
+		w.RecordActivity(architectureFailedNote(url))
+	}
 }

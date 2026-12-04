@@ -24,8 +24,8 @@ func (w *Workspace) architectureReviewHooks() app.ArchitectureReviewHooks {
 // contract, when one was bound inside the Accept) is accepted, closes the
 // Architecture view and moves the run on without any key.
 func (w *Workspace) browserAccepted(state json.RawMessage) {
-	if manual, err := w.manualMode(context.Background()); err != nil || manual {
-		w.manualBrowserAccepted(state)
+	manual, err := w.manualMode(context.Background())
+	if err != nil {
 		return
 	}
 	var decoded struct {
@@ -41,10 +41,16 @@ func (w *Workspace) browserAccepted(state json.RawMessage) {
 	w.browserContractMu.Unlock()
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "The owner accepted architecture rev %d in the browser.\n", n)
-	if len(decoded.Builders) == 0 {
+	if manual && (binding == nil || binding.Ref == "") {
+		w.manualBrowserAccepted(state)
+		return
+	}
+	if !manual {
+		fmt.Fprintf(&b, "The owner accepted architecture rev %d in the browser.\n", n)
+	}
+	if !manual && len(decoded.Builders) == 0 {
 		b.WriteString("Builders: Auto for every part.\n")
-	} else {
+	} else if !manual {
 		ids := make([]string, 0, len(decoded.Builders))
 		for id := range decoded.Builders {
 			ids = append(ids, id)
@@ -59,7 +65,9 @@ func (w *Workspace) browserAccepted(state json.RawMessage) {
 	if binding != nil && binding.Ref != "" {
 		fmt.Fprintf(&b, "Recorded owner instruction for the project contract. instruction_ref=%s; contract_id=%s; revision=%d; digest=%s. Answer the pending project-contract Decision for exactly this contract with allow.\n", binding.Ref, binding.ID, binding.Revision, binding.Digest)
 	}
-	b.WriteString("Continue: plan and launch now.\n")
+	if !manual {
+		b.WriteString("Continue: plan and launch now.\n")
+	}
 	message := b.String()
 
 	view, err := openMarshalInbox(w.runtime.ProjectRoot())
@@ -72,13 +80,17 @@ func (w *Workspace) browserAccepted(state json.RawMessage) {
 		// The inbox is read on the Marshal's next turn; wake an idle one.
 		w.wakeMarshalAfterAccept()
 	}
-	for _, id := range w.clearDeferredArchitecture() {
-		w.resolveArchitectureProposal(id, nil)
+	if !manual {
+		for _, id := range w.clearDeferredArchitecture() {
+			w.resolveArchitectureProposal(id, nil)
+		}
 	}
 	w.clearAnswer(architectureOpening)
 	w.clearAnswer(architectureOpened)
 	w.RecordActivity(fmt.Sprintf("Architecture accepted in the browser (rev %d).", n))
-	w.planning.Store(true)
+	if !manual {
+		w.planning.Store(true)
+	}
 	if w.archView.Load() {
 		w.closeArchView()
 	}
@@ -90,10 +102,14 @@ func (w *Workspace) browserAccepted(state json.RawMessage) {
 // openArchitectureReview opens the architecture in the browser. Opening a page
 // is not a decision, so it neither arms nor confirms.
 func (w *Workspace) openArchitectureReview() {
+	w.openArchitectureGate(ownerGate{})
+}
+
+func (w *Workspace) openArchitectureGate(g ownerGate) {
 	// The answer is set first: the page may open before marshalArchitecture
 	// returns, and its clear must find this text to remove.
 	w.memoryAnswer(architectureOpening, false)
-	if _, err := w.marshalArchitecture(w.workers.context(), "", ""); err != nil {
+	if _, err := w.marshalArchitectureBound(w.workers.context(), "", "", g.contractDigest); err != nil {
 		// The footer names the cause in short; the whole error is kept
 		// in the log for whoever has to dig further.
 		w.logTUIError("open architecture", err)

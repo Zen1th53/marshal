@@ -615,9 +615,10 @@ func (w *Workspace) takeUltraStop() bool {
 }
 
 type pendingGoalCancel struct {
-	target Target
-	reason string
-	key    string
+	manualSession string
+	target        Target
+	reason        string
+	key           string
 }
 
 func (w *Workspace) askGoalCancel(p *pendingGoalCancel) {

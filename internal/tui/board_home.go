@@ -438,6 +438,12 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 		return true
 	case 'a':
 		// The project architecture in the browser; it never accepts one.
+		if w.manualPlanningVisible() {
+			w.runCommandFunc(ctx, "/marshal architecture", func(ctx context.Context) (string, error) {
+				return w.marshalArchitecture(ctx, "", "")
+			})
+			return true
+		}
 		response, err := w.marshalArchitecture(ctx, "", "")
 		w.recordCommandResult("/marshal architecture", response, err)
 		return true

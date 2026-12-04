@@ -40,6 +40,20 @@ func (r *Runtime) ArchitectureReviewStatus(ctx context.Context) (ArchitectureSta
 		return ArchitectureStatus{}, model.ErrPolicyDenied
 	}
 	directory := filepath.Join(r.layout.RuntimeDir, "architecture", "review")
+	manual, err := r.ManualWorkMode(ctx)
+	if err != nil {
+		return ArchitectureStatus{}, err
+	}
+	if manual {
+		goal, err := r.ManualGoal(ctx)
+		if errors.Is(err, model.ErrGoalNotFound) {
+			return ArchitectureStatus{}, nil
+		}
+		if err != nil {
+			return ArchitectureStatus{}, err
+		}
+		directory = filepath.Join(directory, manualArchitectureKey(manualGoalBinding(goal)))
+	}
 	data, err := readArchitecturePrivateFile(directory, "state.json", architectureContextLimit)
 	if errors.Is(err, fs.ErrNotExist) {
 		return ArchitectureStatus{}, nil

@@ -298,4 +298,8 @@ The project setting currently offers Auto. When Manual is enabled, both
 Boards expose the same owner actions for the active goal. See
 [Manual planning](how-it-works.md#manual-planning) for the command and button
 names. The Web Board offers goal intake before a run exists and links to the
-goal's separate browser review for architecture acceptance.
+goal's separate browser review for architecture acceptance. On Terminal
+Home, `a` prepares the goal review in the background. The Architecture view
+shows the saved review for the active goal revision, and **Open** reopens it.
+The pending project contract's approval card opens that contract's own
+review.

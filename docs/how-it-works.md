@@ -53,13 +53,19 @@ the remaining Manual run commands are pending.
 
 If you supply a goal to plan or architecture before saving one, the action
 saves the goal and stops. Run the planning action again to start that stage.
+A Terminal Board attached to `marshal serve` submits Manual goal intake,
+planning, architecture and task commands to the authenticated host.
+`/goal cancel <reason>` followed by `/goal cancel confirm` cancels the exact
+active goal revision, including a goal saved in a different terminal session.
 Task generation and import require a saved goal. When the active goal revision
 has a ready or approved plan, the Web Board hides generation and import and
 offers **Bind approved plan** when the approved plan has routes.
 
 Each action stops after its result is saved. Planning notes and architecture
 belong to the exact goal revision. Accepting that architecture records its
-revision, and reopening it shows the saved review in read-only mode. Task
+revision, and reopening it shows the saved review in read-only mode. Opening
+a pending project contract from its approval card reviews that contract.
+Accepting it sends the bound contract instruction to the Marshal. Task
 generation may proceed without acceptance when the execution path has no
 architecture artifact dependency. A path requiring a canonical Process 04
 plan still uses that plan and its required evidence. Approval and binding
@@ -68,7 +74,10 @@ leave tasks queued.
 An explicitly imported task draft uses the usual task JSON inside a
 `draft` field, with `goal_id` and `goal_revision` alongside it. The
 publication uses the existing plan draft file and ready marker under the
-project runtime directory. A draft for a prior revision is refused.
+project runtime directory. Reopening Marshal chat leaves the published draft
+and ready marker available for explicit import. A draft for a prior revision
+is refused. Manual drafts use the explicit approval command or the Web
+Board’s Manual approval control.
 
 ---
 

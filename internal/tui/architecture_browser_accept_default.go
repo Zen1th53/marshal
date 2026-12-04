@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/model"
 )
 
 // Community has no project-contract instruction, so the browser Accept needs
@@ -25,6 +26,10 @@ func (w *Workspace) startArchitectureReviewSession(ctx context.Context, rt *app.
 		}
 	}
 	return rt.StartArchitectureReviewForSession(ctx, provider, goal, w.sessionID, w.architectureReviewHooks())
+}
+
+func (*Workspace) startManualContractReview(context.Context, *app.Runtime, string) (*app.ArchitectureReviewSession, error) {
+	return nil, model.ErrUnavailable
 }
 
 func (*Workspace) architectureSessionCurrent(context.Context, *app.ArchitectureReviewSession) (bool, error) {
