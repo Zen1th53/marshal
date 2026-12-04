@@ -197,12 +197,22 @@ var contractSubmission = func() *node {
 		"id": str(), "responsibility": str(), "paths": strs(), "dependencies": strs(),
 		"parent": str(), "removed": boolean(), "covers": strs(),
 	}, "id", "responsibility", "paths")
+	step := obj(map[string]*node{
+		"id": str(), "label": str(), "kind": enum("step", "state"), "lane": str(), "order": integer(i64(0), nil),
+	}, "id", "label", "kind", "lane", "order")
+	transition := obj(map[string]*node{
+		"id": str(), "from": str(), "to": str(), "guard": str(),
+	}, "id", "from", "to")
+	lifecycle := obj(map[string]*node{
+		"id": str(), "component": str(), "source": str(), "steps": arr(step, 0), "transitions": arr(transition, 0),
+	}, "id", "component", "source", "steps")
 	contract := obj(map[string]*node{
 		"format_version": integer(i64(1), i64(1)),
 		"project":        obj(map[string]*node{"canonical_id": str(), "storage_id": str()}, "canonical_id", "storage_id"),
 		"id":             str(), "revision": integer(i64(1), nil), "purpose": str(),
 		"components":                arr(component, 0),
-		"connections":               arr(obj(map[string]*node{"from": str(), "to": str(), "carries": str()}, "from", "to", "carries"), 0),
+		"connections":               arr(obj(map[string]*node{"from": str(), "to": str(), "carries": str(), "protocol": str(), "access": enum("", "R", "W", "X", "RW", "RX", "WX", "RWX")}, "from", "to", "carries"), 0),
+		"logic":                     arr(lifecycle, 0),
 		"invariants":                strs(),
 		"prohibited_changes":        strs(),
 		"required":                  arr(memoryRef, 256),

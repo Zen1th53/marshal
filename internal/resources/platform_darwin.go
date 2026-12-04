@@ -3,10 +3,14 @@
 package resources
 
 import (
+	"context"
 	"encoding/binary"
 	"fmt"
 	"os"
+	"os/exec"
+	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -32,21 +36,43 @@ func readPlatformMemory() (Memory, error) {
 	if err != nil || pageSize == 0 {
 		pageSize = uint64(os.Getpagesize())
 	}
-	var free, speculative, external, purgeable uint64
-	if n, err := sysctlUint("vm.page_free_count"); err == nil {
-		free = n
-	}
-	if n, err := sysctlUint("vm.page_speculative_count"); err == nil {
-		speculative = n
-	}
-	if n, err := sysctlUint("vm.page_pageable_external_count"); err == nil {
-		external = n
-	}
-	if n, err := sysctlUint("vm.page_purgeable_count"); err == nil {
-		purgeable = n
+	free, speculative, purgeable, ok := readDarwinPageCounts(pageSize)
+	if !ok {
+		return Memory{}, fmt.Errorf("vm_stat: page counts unavailable")
 	}
 	swapTotal, swapUsed := readDarwinSwap()
-	return computeDarwinMemory(total, pageSize, free, speculative, external, purgeable, swapTotal, swapUsed), nil
+	return computeDarwinMemory(total, pageSize, free, speculative, 0, purgeable, swapTotal, swapUsed), nil
+}
+
+func readDarwinPageCounts(_ uint64) (free, speculative, purgeable uint64, ok bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	output, err := exec.CommandContext(ctx, "vm_stat").Output()
+	if err != nil {
+		return 0, 0, 0, false
+	}
+	for _, line := range strings.Split(string(output), "\n") {
+		line = strings.TrimSpace(line)
+		parts := strings.SplitN(line, ":", 2)
+		if len(parts) != 2 {
+			continue
+		}
+		value := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(parts[1]), "."))
+		value = strings.ReplaceAll(value, ".", "")
+		n, parseErr := strconv.ParseUint(value, 10, 64)
+		if parseErr != nil {
+			continue
+		}
+		switch parts[0] {
+		case "Pages free":
+			free = n
+		case "Pages speculative":
+			speculative = n
+		case "Pages purgeable":
+			purgeable = n
+		}
+	}
+	return free, speculative, purgeable, free+speculative+purgeable > 0
 }
 
 func computeDarwinMemory(total, pageSize, free, speculative, external, purgeable, swapTotal, swapUsed uint64) Memory {
@@ -59,7 +85,7 @@ func computeDarwinMemory(total, pageSize, free, speculative, external, purgeable
 		AvailableBytes: available,
 		SwapTotalBytes: swapTotal,
 		SwapUsedBytes:  swapUsed,
-		Source:         "sysctl",
+		Source:         "sysctl/vm_stat",
 	}
 }
 

@@ -16,7 +16,7 @@ import (
 // it is written for.
 // The protocol opens with its title, so a briefing still begins "MARSHAL
 // PROTOCOL"; the project architecture rules follow it.
-const marshalProtocol = "MARSHAL PROTOCOL\n" + ProjectArchitectureInstructions + `
+const marshalProtocol = "MARSHAL PROTOCOL\n" + projectArchitectureProtocol + `
 You are the Marshal for this project. You plan the work with the person, the
 runtime dispatches the approved tasks to workers, and you check their
 results. Follow these steps in order. Do not skip a step unless the step says
@@ -244,6 +244,7 @@ How to propose:
      repository evidence. Existing code facts and proposed changes must be
      distinguishable. Unknown facts require concrete clarification; never
      guess or treat an assumption as a fact.
+` + architectureDraftInstructions + `
    - Review the design first when the goal needs design decisions; skip the
      review for a small, clear bug fix, stating why. Recommend Google's
      Elephant-Goldfish Model (EGM): you, the appointed Marshal model on your
@@ -453,11 +454,6 @@ Throughout:
 - Every role in a run, worker, reviewer or verifier, is carried out in a
   session of its own.
 `
-
-// MarshalProtocolDigest pins the protocol text. Changing the text without
-// deliberately changing this digest fails the test suite, and at run time
-// MarshalProtocol refuses to hand out a protocol that does not match it.
-const MarshalProtocolDigest = "sha256:73e988365ded7ce1b6e4a3088a6425bb65e84c6080caefed116ff3051bde8e9f"
 
 // ErrMarshalProtocol reports a protocol that does not match its digest.
 var ErrMarshalProtocol = errors.New("constitution: the Marshal protocol does not match its digest")

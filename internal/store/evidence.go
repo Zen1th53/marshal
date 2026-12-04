@@ -316,6 +316,9 @@ func (s *Store) FinishRun(ctx context.Context, finish model.RunFinish) error {
 		return err
 	}
 	data := map[string]any{"run_id": finish.ID, "status": finish.Status}
+	if finish.Error != "" {
+		data["error"] = finish.Error
+	}
 	if finish.ExitStatus != nil {
 		data["exit_status"] = *finish.ExitStatus
 	}

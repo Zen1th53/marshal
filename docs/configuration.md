@@ -48,6 +48,8 @@ The owner can save the project’s workflow with `/marshal settings work-mode au
 
 Work mode stays locked while an active goal, current draft, unfinished approved run, or standalone worker can still make progress. A failed planning attempt releases its reservation. A draft whose plan has been replaced no longer holds the setting lock.
 
+If an admitted standalone worker fails during MCP setup in the governed edition, Marshal records the failed run and releases its task lease and work-mode reservation. The audit event reports that MCP setup failed.
+
 Use `/marshal draft discard stored` to abandon the current stored draft. Marshal keeps the draft and plan history and prevents approval of the discarded plan. A separate active goal still holds the lock until it ends. Use `/marshal draft discard` to remove draft files that have yet to be imported.
 
 The first-start prompt and Manual workflow are planned.

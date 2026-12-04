@@ -116,6 +116,7 @@ func workspaceContract(raw json.RawMessage) (projectcontext.Contract, map[string
 			projectcontext.Component
 			Files  []string
 			Change projectcontext.Change
+			Logic  []projectcontext.Lifecycle
 		}
 		Connections []struct {
 			ID, Source, Target, Label string
@@ -135,6 +136,9 @@ func workspaceContract(raw json.RawMessage) (projectcontext.Contract, map[string
 		// Use the drawn edges, which distinguish removed and live dependencies.
 		part.Dependencies = nil
 		contract.Components = append(contract.Components, part.Component)
+		if !part.Removed {
+			contract.Logic = append(contract.Logic, part.Logic...)
+		}
 	}
 	edges := map[string][]string{}
 	for _, connection := range graph.Connections {

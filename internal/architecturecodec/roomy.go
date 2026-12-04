@@ -110,13 +110,27 @@ func RoomyLayout(raw json.RawMessage) (CompoundLayout, error) {
 		}
 		return ""
 	}
+	var descendantCount func(string) int
+	descendantCount = func(id string) int {
+		count := len(children[id])
+		for _, child := range children[id] {
+			count += descendantCount(child)
+		}
+		return count
+	}
+	chipTitles := map[string]string{}
 	var measure func(string, int) [2]float64
 	measure = func(id string, depth int) [2]float64 {
 		c := objects[id]
 		w := math.Max(280, math.Max(textExtent(c["name"].(string))+76, textExtent(subtitle(c))+40))
 		h := 100.0
 		if depth > 1 {
-			w = math.Max(100, textExtent(c["name"].(string))+24)
+			title := c["name"].(string)
+			if count := descendantCount(id); count > 0 {
+				title += fmt.Sprintf(" (+%d hidden)", count)
+			}
+			chipTitles[id] = title
+			w = math.Max(100, textExtent(title)+24)
 			h = 30
 		}
 		if depth == 1 && len(children[id]) > 0 {
@@ -176,7 +190,11 @@ func RoomyLayout(raw json.RawMessage) (CompoundLayout, error) {
 		p, _ := c["parent"].(string)
 		n := Node{ID: id, X: x, Y: y, Width: z[0], Height: z[1]}
 		boxes[id] = n
-		l.Nodes = append(l.Nodes, CompoundNode{Node: n, Parent: p, Title: c["name"].(string), Subtitle: subtitle(c), Depth: depth, Area: depth == 0 && len(children[id]) > 0})
+		title := c["name"].(string)
+		if depth > 1 {
+			title = chipTitles[id]
+		}
+		l.Nodes = append(l.Nodes, CompoundNode{Node: n, Parent: p, Title: title, Subtitle: subtitle(c), Depth: depth, Area: depth == 0 && len(children[id]) > 0})
 		if depth > 1 {
 			return
 		}

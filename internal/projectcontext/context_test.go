@@ -329,8 +329,8 @@ func TestContractConnectionsAndCoversCanonicalizeAndValidate(t *testing.T) {
 		{ID: "store", Responsibility: "Persist state", Paths: []string{"internal/store"}},
 	}
 	base.Connections = []Connection{
-		{From: "api", To: "store", Carries: "reads and writes records"},
-		{From: "api", To: "auth", Carries: "verifies caller token"},
+		{From: "api", To: "store", Carries: "reads and writes records", Protocol: "in-process store interface", Access: "RW"},
+		{From: "api", To: "auth", Carries: "verifies caller token", Protocol: "in-process auth interface", Access: "X"},
 	}
 	d1, err := base.CanonicalDigest()
 	if err != nil {
@@ -349,8 +349,10 @@ func TestContractConnectionsAndCoversCanonicalizeAndValidate(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, mutate := range map[string]func(*Contract){
-		"carries": func(c *Contract) { c.Connections[0].Carries = "query results" },
-		"covers":  func(c *Contract) { c.Components[0].Covers = []string{"Criterion D"} },
+		"carries":  func(c *Contract) { c.Connections[0].Carries = "query results" },
+		"protocol": func(c *Contract) { c.Connections[0].Protocol = "HTTPS" },
+		"access":   func(c *Contract) { c.Connections[0].Access = "R" },
+		"covers":   func(c *Contract) { c.Components[0].Covers = []string{"Criterion D"} },
 	} {
 		t.Run(name+"_changes_digest", func(t *testing.T) {
 			changed := base
@@ -372,8 +374,8 @@ func TestContractConnectionsAndCoversCanonicalizeAndValidate(t *testing.T) {
 		Binding: Binding{Project: base.Project, Contract: ContractRef{ID: base.ID, Revision: base.Revision, Digest: d1}},
 		Records: []model.MemoryRecordV2{contextRecord()},
 	}, 16<<10)
-	if err != nil || !strings.Contains(packet.Text, `"carries":"reads and writes records"`) || !strings.Contains(packet.Text, `"covers":["Criterion A","Criterion B"]`) {
-		t.Fatalf("context packet lost connection labels or coverage: %s, %v", packet.Text, err)
+	if err != nil || !strings.Contains(packet.Text, `"carries":"reads and writes records"`) || !strings.Contains(packet.Text, `"protocol":"in-process store interface"`) || !strings.Contains(packet.Text, `"access":"RW"`) || !strings.Contains(packet.Text, `"covers":["Criterion A","Criterion B"]`) {
+		t.Fatalf("context packet lost connection detail or coverage: %s, %v", packet.Text, err)
 	}
 	for name, mutate := range map[string]func(*Contract){
 		"blank_cover":        func(c *Contract) { c.Components[0].Covers = []string{"   "} },
@@ -383,6 +385,8 @@ func TestContractConnectionsAndCoversCanonicalizeAndValidate(t *testing.T) {
 		},
 		"duplicate_conn":   func(c *Contract) { c.Connections = append(c.Connections, c.Connections[0]) },
 		"nul_conn_carries": func(c *Contract) { c.Connections[0].Carries = "http\x00bad" },
+		"blank_protocol":   func(c *Contract) { c.Connections[0].Protocol = " " },
+		"invalid_access":   func(c *Contract) { c.Connections[0].Access = "WR" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			bad := base
@@ -405,12 +409,77 @@ func TestContractLegacyDependenciesRemainReadable(t *testing.T) {
 	}
 	c.Connections = []Connection{}
 	c.Components[0].Covers = []string{}
+	c.Logic = []Lifecycle{}
 	after, err := c.CanonicalDigest()
 	if err != nil || before != after {
 		t.Fatalf("absent optional fields changed legacy digest: %v", err)
 	}
 	raw, err := json.Marshal(c)
-	if err != nil || strings.Contains(string(raw), `"connections"`) || strings.Contains(string(raw), `"covers"`) {
+	if err != nil || strings.Contains(string(raw), `"connections"`) || strings.Contains(string(raw), `"covers"`) || strings.Contains(string(raw), `"logic"`) {
 		t.Fatalf("empty optional fields changed legacy JSON: %s, %v", raw, err)
+	}
+}
+
+func TestContractCanonicalLifecycle(t *testing.T) {
+	c := contextContract()
+	c.Logic = []Lifecycle{{
+		ID: "write", Component: "store", Source: "docs/write.md",
+		Steps: []LifecycleStep{
+			{ID: "pending", Label: "Pending", Kind: "state", Lane: "Storage", Order: 0},
+			{ID: "done", Label: "Done", Kind: "state", Lane: "Storage", Order: 1},
+		},
+		Transitions: []LifecycleEdge{{ID: "commit", From: "pending", To: "done", Guard: "Commit succeeded"}},
+	}}
+	digest, err := c.CanonicalDigest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps := c.Logic[0].Steps
+	steps[0], steps[1] = steps[1], steps[0]
+	if reordered, err := c.CanonicalDigest(); err != nil || reordered != digest {
+		t.Fatalf("reordered lifecycle changed digest: %s, %v", reordered, err)
+	}
+	for name, mutate := range map[string]func(*Lifecycle){
+		"missing owner":    func(l *Lifecycle) { l.Component = "missing" },
+		"missing evidence": func(l *Lifecycle) { l.Source = "" },
+		"duplicate node":   func(l *Lifecycle) { l.Steps = append(l.Steps, l.Steps[0]) },
+		"invalid order":    func(l *Lifecycle) { l.Steps[0].Order = -1 },
+		"invalid target":   func(l *Lifecycle) { l.Transitions = []LifecycleEdge{{ID: "commit", From: "pending", To: "missing"}} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			view := c.Logic[0]
+			view.Steps = append([]LifecycleStep(nil), view.Steps...)
+			mutate(&view)
+			bad := c
+			bad.Logic = []Lifecycle{view}
+			if _, err := bad.Canonical(); !errors.Is(err, ErrInvalid) {
+				t.Fatalf("invalid lifecycle returned %v", err)
+			}
+		})
+	}
+}
+
+func TestContractChangesMarksLifecycleOwnerForGuardEdit(t *testing.T) {
+	accepted := Contract{
+		Components: []Component{{ID: "api"}, {ID: "store"}},
+		Logic: []Lifecycle{{
+			ID: "request", Component: "api", Source: "docs/requests.md",
+			Steps: []LifecycleStep{
+				{ID: "queued", Label: "Queued", Kind: "state", Lane: "Requests", Order: 0},
+				{ID: "done", Label: "Done", Kind: "state", Lane: "Requests", Order: 1},
+			},
+			Transitions: []LifecycleEdge{{ID: "complete", From: "queued", To: "done", Guard: "Request validated"}},
+		}},
+	}
+	proposed := accepted
+	proposed.Logic = append([]Lifecycle(nil), accepted.Logic...)
+	proposed.Logic[0].Transitions = append([]LifecycleEdge(nil), accepted.Logic[0].Transitions...)
+	proposed.Logic[0].Transitions[0].Guard = "Request validated and saved"
+	changes := ContractChanges(accepted, proposed)
+	if owner := changes.Components[0]; owner.ID != "api" || owner.Change != ChangeChanged || owner.Before == nil {
+		t.Fatalf("lifecycle owner = %+v, want changed with a before value", owner)
+	}
+	if other := changes.Components[1]; other.ID != "store" || other.Change != ChangeExisting {
+		t.Fatalf("unrelated component = %+v, want existing", other)
 	}
 }

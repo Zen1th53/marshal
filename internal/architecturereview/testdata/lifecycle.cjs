@@ -197,6 +197,35 @@ run(`closeEditor();state.comments=[];advanced=false;path=[];derivedView=null;dra
 run("target={kind:'component',id:'edited'};openEditor()");assert.equal(get('selection-meta').textContent,'Revision 4 · edited');run('closeEditor()');
 // The whole connection carries its full label as a tooltip; the caption may be cut.
 assert.ok(part('existing-edge').children.some(n=>n.tagName==='title'&&n.textContent==='Current traffic'));
+run(`Object.assign(object('connection','existing-edge'),{protocol:'HTTPS',access:'R'});
+object('component','current').logic=[{id:'request',component:'current',source:'docs/flow.md',steps:[
+  {id:'ready',label:'Ready',lane:'API',order:0},{id:'done',label:'Done',lane:'API',order:1}
+],transitions:[{id:'finish',from:'ready',to:'done',guard:'Valid request'}]}];draw()`);
+assert.ok(part('existing-edge').children.some(n=>n.tagName==='title'&&n.textContent==='Current traffic · HTTPS · R'));
+run("target={kind:'component',id:'current'};openEditor()");
+assert.ok(get('context').textContent.includes('request · docs/flow.md'));
+assert.ok(get('context').textContent.includes('API: Ready [ready] → API: Done [done] · Valid request'));
+run('closeEditor()');
+run(`const current=object('component','current'),logic=current.logic[0];
+logic.steps.push({id:'worker-retry',label:'Retry',kind:'state',lane:'Worker',order:0},
+                 {id:'api-retry',label:'Retry',kind:'state',lane:'API',order:2});
+current.before={...current,logic:[{...logic,transitions:[{id:'finish',from:'ready',to:'worker-retry'}]}]};
+logic.transitions=[{id:'finish',from:'ready',to:'api-retry'}];
+current.change='changed';openElement('component','current');`);
+const transitionRow=get('change-detail').children[0].children.find(row=>row.children[0].textContent==='logic');
+assert.ok(transitionRow.children[1].textContent.includes('→ Worker: Retry [worker-retry]'));
+assert.ok(transitionRow.children[2].textContent.includes('→ API: Retry [api-retry]'));
+run("closeEditor();const restored=object('component','current');delete restored.before;delete restored.change;");
+run(`const reordered=object('component','current');
+const retries=[{id:'first-retry',label:'Retry',kind:'state',lane:'API',order:0},
+               {id:'second-retry',label:'Retry',kind:'state',lane:'API',order:1}];
+reordered.before={...reordered,logic:[{...reordered.logic[0],steps:retries,transitions:[]}]};
+reordered.logic=[{...reordered.logic[0],steps:retries.map(step=>({...step,order:1-step.order})),transitions:[]}];
+reordered.change='changed';openElement('component','current');`);
+const orderRow=get('change-detail').children[0].children.find(row=>row.children[0].textContent==='logic');
+assert.ok(orderRow.children[1].textContent.includes('Retry [first-retry] · 0'));
+assert.ok(orderRow.children[2].textContent.includes('Retry [first-retry] · 1'));
+run("closeEditor();delete reordered.before;delete reordered.change;");
 const replies={'/api/history':{revisions:[{revision:3,date:'2026-11-18',goal:'Goal B',run:'Run B',accepted_by:'Owner B',digest:'sha256:x'}]},
  '/api/history?revision=3':{revision:3,base_revision:2,date:'2026-11-18',goal:'Goal B',run:'Run B',accepted_by:'Owner B',architecture:fixture.architecture,layouts:fixture.layouts,read_only:true},
  '/api/conformance':{present:true,revision:4,components:[{id:'current',status:'built'},{id:'untouched',status:'differs from the architecture'},{id:'removed',status:'not built'}]}};
@@ -213,7 +242,22 @@ assert.equal(get('revision-bar').textContent,'rev 3 · current');assert.equal(ru
 get('history-live').onclick();assert.equal(get('revision-bar').textContent,'rev 3 → 4 · proposed');
 await checkLateHistory(run,get,context);
 run('state.current=true;state.read_only=true;state.base_revision=3;draw()');assert.equal(get('revision-bar').textContent,'rev 4 · current');
-console.log('Lifecycle rendering and interactions passed');
+// Archived requests may finish in any order, including after returning to live.
+const pending=new Map();
+context.fetch=url=>new Promise(resolve=>pending.set(url,resolve));
+const archive=revision=>({ok:true,json:async()=>({...replies['/api/history?revision=3'],revision})});
+run('fetchedHistory=[{revision:1},{revision:2},{revision:3}];renderHistory()');
+const historyButton=revision=>get('history-list').children.map(li=>li.children[0]).find(b=>b?.textContent==='rev '+revision);
+historyButton(1).onclick();historyButton(2).onclick();
+run('fetchedHistory=fetchedHistory.map(entry=>({...entry}))'); // A list refresh replaces entries.
+pending.get('/api/history?revision=2')(archive(2));await tick();
+assert.equal(get('revision-bar').textContent,'rev 2 · current');
+pending.get('/api/history?revision=1')(archive(1));await tick();
+assert.equal(run('selectedHistory'),2);
+historyButton(3).onclick();get('history-live').onclick();
+pending.get('/api/history?revision=3')(archive(3));await tick();
+assert.equal(run('selectedHistory'),null);
+
 })().catch(e=>{console.error(e);process.exit(1);});
 
 // Every area has a label even when two columns share the Interfaces role.
@@ -246,6 +290,7 @@ async function checkRoomy(fail){
  const firstFinding={id:'f1',title:'Unexpected dependency',evidence:'pkg/api.go:21',source:'reviewer',severity:'error',status:'fixing'};
  const secondFinding={id:'f2',title:'Check traffic',evidence:'pkg/api.go',source:'conformance',severity:'warning',status:'open'};
  const evidence={logic,findings:{current:[firstFinding,secondFinding],'existing-edge':[secondFinding]},areas:{edited:[firstFinding,secondFinding]},functions:{current:[{title:'Serve',status:'works'},{title:'Publish',status:'partial'}]}};
+ Object.assign(architecture.architecture.connections[0],{protocol:'HTTPS',access:'R'});
  architecture.architecture.connections.push({id:'external',source:'inside',target:'current',label:'Send results'});
  architecture.ui={
   components:{current:{name:'Service distant',responsibility:'Reçoit les résultats'}},
@@ -425,6 +470,15 @@ async function checkRoomy(fail){
  assert.equal(drawings[0].components.find(c=>c.id==='current').responsibility,'Reçoit les résultats');
  assert.equal(drawings[0].connections.find(c=>c.id==='existing-edge').label,'Trafic');
  assert.equal(architecture.architecture.connections[0].label,'Current traffic');
+ const connection=get('roomy-svg').children.find(n=>n.dataset.id==='existing-edge');
+ assert.equal(connection.getAttribute('aria-label'),'Trafic en cours · HTTPS · R');
+ assert.equal(get('layout-mode').textContent,'Classic layout');
+ get('layout-mode').onclick();
+ assert.equal(get('roomy-canvas').hidden,true);
+ assert.equal(get('layout-mode').textContent,'Roomy layout');
+ get('layout-mode').onclick();
+ await run('roomyPending');
+ assert.equal(get('roomy-canvas').hidden,false);
  assert.equal(get('change-legend').hidden,false);
  get('only-changes').checked=true;get('only-changes').onchange();
  assert.equal(get('roomy-node-untouched').style.display,'none');

@@ -1663,26 +1663,36 @@ func (r *Runtime) Run(ctx context.Context, request RunRequest) (finalResult RunR
 		}
 	}()
 
-	workerCtx, closeKnowledge, err := r.workerMCPContext(ctx, task.ID, request.AgentID, request.Adapter, nil)
-	if err != nil {
-		_ = r.store.FinalizeExecution(context.Background(), task.ID, claim.Session.ID, false, executionRevision)
-		return RunResult{}, err
-	}
-	defer closeKnowledge()
-	trustedContext += r.workerKnowledgeContext(workerCtx, request.AgentID, task.ID, baseCommit)
-	releaseWorkMode, err := r.store.BeginWorkModeActivity(workerCtx, localProjectID)
+	releaseWorkMode, err := r.store.BeginWorkModeActivity(ctx, localProjectID)
 	if err != nil {
 		_ = r.store.FinalizeExecution(context.Background(), task.ID, claim.Session.ID, false, executionRevision)
 		return RunResult{}, err
 	}
 	defer releaseWorkMode()
-	if err := r.store.StartRun(workerCtx, model.WorkerRun{
+	if err := r.store.StartRun(ctx, model.WorkerRun{
 		ID: runID, TaskID: task.ID, SessionID: claim.Session.ID, Adapter: request.Adapter,
 		AdapterVersion: probe.Version, BaseCommit: baseCommit, StartedAt: time.Now().UTC(), Status: "running",
 	}); err != nil {
 		_ = r.store.FinalizeExecution(context.Background(), task.ID, claim.Session.ID, false, executionRevision)
 		return RunResult{}, err
 	}
+	workerCtx, closeKnowledge, err := r.workerMCPContext(ctx, task.ID, request.AgentID, request.Adapter, nil)
+	if err != nil {
+		cleanup := context.Background()
+		// Host setup errors can contain credentials outside the provider lease.
+		// Keep the audit diagnostic independent of the underlying error text.
+		var failure string
+		if safe, err := r.sanitizeProviderOutput(cleanup, auth.RedactSecrets([]byte("worker MCP setup failed"), leasedSecrets)); err == nil {
+			failure = string(safe)
+		}
+		finishErr := r.store.FinishRun(cleanup, model.RunFinish{
+			ID: runID, Status: "failed", EndedAt: time.Now().UTC(), Error: failure,
+		})
+		finalizeErr := r.store.FinalizeExecution(cleanup, task.ID, claim.Session.ID, false, executionRevision)
+		return RunResult{}, errors.Join(fmt.Errorf("set up worker MCP: %w", err), finishErr, finalizeErr)
+	}
+	defer closeKnowledge()
+	trustedContext += r.workerKnowledgeContext(workerCtx, request.AgentID, task.ID, baseCommit)
 	result, runErr := agentAdapter.Run(workerCtx, adapter.Request{
 		TaskID: task.ID, Title: "MARSHAL task details are supplied in marked context.", Worktree: worktreeState.Path,
 		Model:      request.Model,

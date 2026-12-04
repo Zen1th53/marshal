@@ -31,6 +31,28 @@ func TestCheckHealthyRuntime(t *testing.T) {
 	}
 }
 
+func TestGitProbesReportNativeStderr(t *testing.T) {
+	repo := doctorRepo(t)
+	if _, err := app.Bootstrap(t.Context(), repo.Path()); err != nil {
+		t.Fatal(err)
+	}
+	git := filepath.Join(t.TempDir(), "git")
+	if err := os.WriteFile(git, []byte("#!/bin/sh\nif [ \"$2\" = --version ]; then echo 'version command failed' >&2; else echo 'worktree metadata is unreadable' >&2; fi\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	report := Check(t.Context(), repo.Path(), Options{Readiness: healthyReadiness(), Lookup: func(name string) (string, error) {
+		if name == "git" {
+			return git, nil
+		}
+		return "", os.ErrNotExist
+	}})
+	for name, detail := range map[string]string{"git": "version command failed", "worktree": "worktree metadata is unreadable"} {
+		if check := report.Check(name); check == nil || check.Verdict != Fail || !strings.Contains(check.Detail, detail) {
+			t.Errorf("%s check = %#v, want %q", name, check, detail)
+		}
+	}
+}
+
 func TestDefaultCheckDoesNotProbeOptionalProviders(t *testing.T) {
 	repo := doctorRepo(t)
 	if _, err := app.Bootstrap(context.Background(), repo.Path()); err != nil {

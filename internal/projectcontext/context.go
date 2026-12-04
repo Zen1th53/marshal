@@ -73,11 +73,26 @@ type Component struct {
 }
 
 // Connection describes what flows over a declared component dependency.
+// Protocol and Access are optional so contracts accepted before these details
+// retain their original JSON and digest. Access uses R, W and X combinations.
 type Connection struct {
-	From    string `json:"from"`
-	To      string `json:"to"`
-	Carries string `json:"carries"`
+	From     string `json:"from"`
+	To       string `json:"to"`
+	Carries  string `json:"carries"`
+	Protocol string `json:"protocol,omitempty"`
+	Access   string `json:"access,omitempty"`
 }
+
+// validConnectionAccess reports whether access is absent for a legacy
+// connection or a canonical combination of read, write and execute operations.
+func validConnectionAccess(access string) bool {
+	switch access {
+	case "", "R", "W", "X", "RW", "RX", "WX", "RWX":
+		return true
+	}
+	return false
+}
+
 type Applicability struct {
 	ProjectWide bool     `json:"project_wide,omitempty"`
 	TaskIDs     []string `json:"task_ids,omitempty"`
@@ -145,6 +160,7 @@ type Contract struct {
 	Purpose                 string         `json:"purpose"`
 	Components              []Component    `json:"components"`
 	Connections             []Connection   `json:"connections,omitempty"`
+	Logic                   []Lifecycle    `json:"logic,omitempty"`
 	Invariants              []string       `json:"invariants"`
 	ProhibitedChanges       []string       `json:"prohibited_changes,omitempty"`
 	Required                []MemoryRef    `json:"required"`
@@ -330,12 +346,16 @@ func (c Contract) Canonical() (Contract, error) {
 	}
 	c.Components = append([]Component(nil), c.Components...)
 	componentIDs := map[string]bool{}
+	activeComponents := map[string]bool{}
 	for i := range c.Components {
 		v := &c.Components[i]
 		if !textOK(v.ID) || !textOK(v.Responsibility) || len(v.Paths) == 0 || componentIDs[v.ID] {
 			return c, ErrInvalid
 		}
 		componentIDs[v.ID] = true
+		if !v.Removed {
+			activeComponents[v.ID] = true
+		}
 		v.Paths = canonicalSet(v.Paths)
 		v.Dependencies = canonicalSet(v.Dependencies)
 		v.Covers = canonicalSet(v.Covers)
@@ -371,11 +391,22 @@ func (c Contract) Canonical() (Contract, error) {
 			if seenConn[key] || !depEdges[key] || !textOK(conn.Carries) {
 				return c, ErrInvalid
 			}
+			if conn.Protocol != "" && !textOK(conn.Protocol) {
+				return c, fmt.Errorf("%w: connection %q protocol must be non-blank text", ErrInvalid, conn.ID())
+			}
+			if !validConnectionAccess(conn.Access) {
+				return c, fmt.Errorf("%w: connection %q access must be R, W, X, RW, RX, WX or RWX", ErrInvalid, conn.ID())
+			}
 			seenConn[key] = true
 		}
 		sort.Slice(c.Connections, func(i, j int) bool {
 			return c.Connections[i].From+"\x00"+c.Connections[i].To < c.Connections[j].From+"\x00"+c.Connections[j].To
 		})
+	}
+	var err error
+	c.Logic, err = CanonicalLifecycles(c.Logic, activeComponents)
+	if err != nil {
+		return c, err
 	}
 	c.Invariants = canonicalSet(c.Invariants)
 	c.ProhibitedChanges = canonicalSet(c.ProhibitedChanges)
@@ -559,6 +590,7 @@ func RenderWithPrefix(m Manifest, prefix string, capBytes int) (Packet, error) {
 		Purpose     string       `json:"purpose"`
 		Components  []Component  `json:"components"`
 		Connections []Connection `json:"connections,omitempty"`
+		Logic       []Lifecycle  `json:"logic,omitempty"`
 		Invariants  []string     `json:"invariants"`
 		Prohibited  []string     `json:"prohibited,omitempty"`
 		// The source anchors and decision references are review obligations
@@ -569,7 +601,7 @@ func RenderWithPrefix(m Manifest, prefix string, capBytes int) (Packet, error) {
 		Goal          Goal     `json:"goal"`
 		Memories      []item   `json:"memories"`
 		Bytes         int      `json:"bytes"`
-	}{"accepted_required_project_context", binding, c.Purpose, c.Components, c.Connections, c.Invariants, c.ProhibitedChanges, c.SourceAnchors, c.DecisionRefs, m.Goal, items, 0}
+	}{"accepted_required_project_context", binding, c.Purpose, c.Components, c.Connections, c.Logic, c.Invariants, c.ProhibitedChanges, c.SourceAnchors, c.DecisionRefs, m.Goal, items, 0}
 	marshal := func() ([]byte, error) { return json.Marshal(envelope) }
 	if security.RedactsSecrets {
 		// Extreme never refuses a packet because it carries a secret: the
@@ -649,9 +681,10 @@ func ApplicableContractDigest(c Contract, selection Selection) (string, error) {
 		ID, Purpose                                         string
 		Components                                          []Component
 		Connections                                         []Connection `json:"Connections,omitempty"`
+		Logic                                               []Lifecycle  `json:"Logic,omitempty"`
 		Invariants, Prohibited, SourceAnchors, DecisionRefs []string
 		Required                                            []MemoryRef
-	}{n.Project, n.ID, n.Purpose, n.Components, n.Connections, n.Invariants, n.ProhibitedChanges, n.SourceAnchors, n.DecisionRefs, refs}), nil
+	}{n.Project, n.ID, n.Purpose, n.Components, n.Connections, n.Logic, n.Invariants, n.ProhibitedChanges, n.SourceAnchors, n.DecisionRefs, refs}), nil
 }
 
 // Changed is ErrChanged naming the check that refused, so an operator or

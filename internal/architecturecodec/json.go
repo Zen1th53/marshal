@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
 
 const Version = "architecture-review.v1"
@@ -175,6 +176,15 @@ func integer(value any) (int64, bool) {
 	return n, err == nil
 }
 
+// ValidateArchitecture checks a draft's descriptions, hierarchy and endpoints.
+func ValidateArchitecture(raw json.RawMessage) error {
+	a, err := decodeObject(raw)
+	if err != nil {
+		return err
+	}
+	return validateArchitecture(a)
+}
+
 func validateArchitecture(a map[string]any) error {
 	if !nonempty(a["title"]) || !nonempty(a["purpose"]) {
 		return errors.New("architecture title or purpose is missing")
@@ -184,6 +194,7 @@ func validateArchitecture(a map[string]any) error {
 		return errors.New("architecture components are missing")
 	}
 	ids := map[string]bool{}
+	var lifecycles []projectcontext.Lifecycle
 	for _, value := range components {
 		c, ok := value.(map[string]any)
 		if !ok {
@@ -203,7 +214,29 @@ func validateArchitecture(a map[string]any) error {
 				return errors.New("a component parent must be another component's id")
 			}
 		}
+		if logic, exists := c["logic"]; exists {
+			if _, ok := logic.([]any); !ok {
+				return fmt.Errorf("component %q logic must be an array", id)
+			}
+			raw, err := json.Marshal(logic)
+			if err != nil {
+				return err
+			}
+			var declared []projectcontext.Lifecycle
+			if err := json.Unmarshal(raw, &declared); err != nil {
+				return fmt.Errorf("component %q logic: %w", id, err)
+			}
+			for _, lifecycle := range declared {
+				if lifecycle.Component != id {
+					return fmt.Errorf("lifecycle %q must name its owning component %q", lifecycle.ID, id)
+				}
+			}
+			lifecycles = append(lifecycles, declared...)
+		}
 		ids[id] = true
+	}
+	if _, err := projectcontext.CanonicalLifecycles(lifecycles, ids); err != nil {
+		return err
 	}
 	parents := ParentsOf(a)
 	for id, parent := range parents {
@@ -237,6 +270,11 @@ func validateArchitecture(a map[string]any) error {
 		for _, key := range []string{"label", "protocol"} {
 			if _, ok := e[key].(string); !ok {
 				return errors.New("connection description must be a string")
+			}
+		}
+		if access, exists := e["access"]; exists {
+			if _, ok := access.(string); !ok {
+				return errors.New("connection access must be a string")
 			}
 		}
 		if source != target {

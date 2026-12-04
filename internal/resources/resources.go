@@ -401,9 +401,13 @@ func (c *Collector) drmTemperature(deviceDir string) (float64, bool) {
 	// Some drivers expose hwmon only through the generic class directory. A
 	// direct device link keeps this association bounded to the DRM card.
 	hwmons, _ := filepath.Glob(filepath.Join(c.SysRoot, "class", "hwmon", "hwmon*"))
+	expectedDevice, resolveErr := filepath.EvalSymlinks(deviceDir)
+	if resolveErr != nil {
+		expectedDevice = deviceDir
+	}
 	for _, hwmon := range hwmons {
 		linkedDevice, err := filepath.EvalSymlinks(filepath.Join(hwmon, "device"))
-		if err != nil || linkedDevice != deviceDir {
+		if err != nil || linkedDevice != expectedDevice {
 			continue
 		}
 		paths, _ := filepath.Glob(filepath.Join(hwmon, "temp*_input"))

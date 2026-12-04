@@ -10,10 +10,11 @@ import (
 // Before shortening: 24720 bytes (wire) / 24686 bytes (result). Shortened
 // prose reached 14586 bytes; the typed proposal and contract schemas of the
 // two submit tools then add about 6.1 KB, so the cap is that size plus a
-// small margin. Grow it only for schema, never for prose.
+// small margin. Connection details, lifecycle data and the contract-read
+// cursor add 883 schema bytes.
 const (
 	marshalToolsListBeforeBytes = 24720
-	marshalToolsListMaxBytes    = 20900
+	marshalToolsListMaxBytes    = 20900 + 883
 )
 
 func marshalToolsListServer() *Server {
