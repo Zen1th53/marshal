@@ -48,7 +48,7 @@ reconcile --file-state STATE.json
 memory status
 memory recall QUERY
 memory show MEM-ID
-memory list
+memory list [--include-tombstoned]
 memory candidates
 memory promote MEM-ID [--dry-run]
 memory tombstone MEM-ID [--dry-run]
@@ -74,7 +74,7 @@ auth token revoke --id ID
 state backup --output PATH
 state verify-backup PATH
 state restore PATH
-tui [SESSION-ID] [--theme THEME] [--no-color] [--no-animation]
+tui [SESSION-ID] [--theme THEME] [--no-color] [--no-animation] [--serve-host]
 codex [NATIVE-CODEX-ARGUMENTS...]
 claude [NATIVE-CLAUDE-ARGUMENTS...]
 opencode [NATIVE-OPENCODE-ARGUMENTS...]
@@ -84,6 +84,10 @@ daemon
 version`
 
 var commandHelp = buildCommandHelp()
+
+var commandDescriptions = map[string]string{
+	"serve": "Start a detached host for the current project.",
+}
 
 func buildCommandHelp() map[string]string {
 	help := map[string]string{}
@@ -117,6 +121,9 @@ func buildCommandHelp() map[string]string {
 		}
 		if len(children) > 0 {
 			help[parent] += "\nCommands:\n  " + strings.Join(children, "  ")
+		}
+		if description := commandDescriptions[parent]; description != "" {
+			help[parent] += "\n" + description + "\n"
 		}
 		help[parent] += "\nOptions: -h, --help (usage); --json (structured output)\n"
 	}
