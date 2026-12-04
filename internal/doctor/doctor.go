@@ -188,6 +188,10 @@ func Check(ctx context.Context, root string, options Options) Report {
 	if run == nil {
 		run = commandOutput
 	}
+	runGit := options.Run
+	if runGit == nil {
+		runGit = gitProbeOutput
+	}
 	report := Report{Verdict: Pass}
 	// Optional EGM failures select the built-in flow, leaving runtime health intact.
 	for _, status := range egm.All() {
@@ -201,11 +205,11 @@ func Check(ctx context.Context, root string, options Options) Report {
 		}
 	}
 
-	git, err := lookup("git")
-	if err != nil {
+	git, gitErr := lookup("git")
+	if gitErr != nil {
 		add(failure("git", "PATH lookup", "Git is unavailable"))
-	} else if _, err := runBounded(ctx, run, git, "--version"); err != nil {
-		add(failure("git", "git --version", "Git probe failed"))
+	} else if _, err := runBounded(ctx, runGit, git, "--version"); err != nil {
+		add(failure("git", "git --version", "Git probe failed: "+err.Error()))
 	} else {
 		add(success("git", "git --version", "Git is available"))
 	}
@@ -305,8 +309,10 @@ func Check(ctx context.Context, root string, options Options) Report {
 	} else {
 		add(failure("socket", "lstat runtime.sock", "socket state or permissions are unsafe"))
 	}
-	if _, err := runBounded(ctx, run, git, "-C", layout.Root, "worktree", "list", "--porcelain"); err != nil {
-		add(failure("worktree", "git worktree list --porcelain", "Git worktrees are unavailable"))
+	if gitErr != nil {
+		add(failure("worktree", "git worktree list --porcelain", "Install Git and run Marshal Doctor again to check Git worktrees."))
+	} else if _, err := runBounded(ctx, runGit, git, "-C", layout.Root, "worktree", "list", "--porcelain"); err != nil {
+		add(failure("worktree", "git worktree list --porcelain", "Git worktree probe failed: "+err.Error()))
 	} else {
 		add(success("worktree", "git worktree list --porcelain", "Git worktrees are supported"))
 	}
@@ -471,6 +477,20 @@ func commandOutput(ctx context.Context, path string, args ...string) (string, er
 		return "", fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	return string(output), nil
+}
+
+// gitProbeOutput runs the fixed version and worktree-list diagnostics as the owner.
+func gitProbeOutput(ctx context.Context, path string, args ...string) (string, error) {
+	command := exec.CommandContext(ctx, path, append([]string{"--no-pager"}, args...)...)
+	command.Env = append(command.Environ(), "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=")
+	output, err := command.Output()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		if detail := strings.TrimSpace(string(exit.Stderr)); detail != "" {
+			return "", fmt.Errorf("%w: %s", err, detail)
+		}
+	}
+	return string(output), err
 }
 
 // sandboxProbeOutput runs the trusted bubblewrap bootstrap the way worker

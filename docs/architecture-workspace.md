@@ -4,6 +4,12 @@ The Board Architecture page displays the accepted map, durable findings, areas,
 and owner notes. `/marshal architecture list` prints a read-only findings list
 grouped by area in the terminal.
 
+In both editions, run `marshal architecture serve --proposal proposal.json` to
+open a supplied architecture for review in a newly initialized project. The
+English review opens without a model provider. If Marshal cannot translate the
+review into your approved language, the page explains that it is showing
+English controls and the proposal's original text.
+
 Function capabilities come from `docs/features.yaml`. A feature can declare
 `component: <contract-component-id>` and `status: works|partial|stub|dead|unknown`.
 Missing status means unknown. Missing or absent component ownership attaches the

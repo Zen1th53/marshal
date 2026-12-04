@@ -103,7 +103,10 @@ marshal doctor
 marshal doctor --probe-providers
 ```
 
-`marshal doctor` checks system prerequisites, repository layout, and project state; add `--probe-providers` to check installed provider CLIs and versions.
+`marshal doctor` checks system prerequisites, repository layout, and project
+state. It runs Git version and worktree checks on the host and reports Git's
+diagnostic if either check fails. Add `--probe-providers` to check installed
+provider CLIs and versions.
 
 ---
 

@@ -202,8 +202,14 @@ func TestReviewRefreshesLocalizedLabelsAfterCanonicalChange(t *testing.T) {
 	r := newFixture(t, func(ctx context.Context, e json.RawMessage) (json.RawMessage, error) {
 		return resultFixture(e, "proposed_change", true), nil
 	})
-	r.config.Localize = func(ctx context.Context, language string, architecture json.RawMessage) (json.RawMessage, error) {
+	config := r.config
+	config.Language = "Spanish"
+	config.Localize = func(ctx context.Context, language string, architecture json.RawMessage) (json.RawMessage, error) {
 		return localizedFixture(t, language, architecture), nil
+	}
+	r, err := New(config)
+	if err != nil {
+		t.Fatal(err)
 	}
 	q := requestFixture(t, r, "submit")
 	q["request_type"] = "change"

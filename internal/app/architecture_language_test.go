@@ -2,10 +2,30 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
+	"os/exec"
+	"strings"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/architecturereview"
+	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
+
+func TestArchitectureModelErrorTellsOwnerHowToProceed(t *testing.T) {
+	for cause, action := range map[error]string{
+		projectcontext.ErrReviewPending: "marshal architecture serve --proposal FILE",
+		projectcontext.ErrChanged:       "Review the current project architecture",
+		projectcontext.ErrMissing:       "Review the current project architecture",
+		projectcontext.ErrInvalid:       "Review the current project architecture",
+		projectcontext.ErrBudget:        "oversized entries",
+		exec.ErrNotFound:                "choose an installed provider",
+	} {
+		err := architectureModelError(cause)
+		if !errors.Is(err, cause) || strings.Contains(err.Error(), cause.Error()) || !strings.Contains(err.Error(), action) {
+			t.Errorf("unexpected owner error for %v: %v", cause, err)
+		}
+	}
+}
 
 func architectureLanguageFixture(t *testing.T, language string) map[string]any {
 	t.Helper()
@@ -27,10 +47,21 @@ func architectureLanguageFixture(t *testing.T, language string) map[string]any {
 	return map[string]any{"language": language, "strings": strings, "components": components, "connections": connections}
 }
 
+func TestMarshalArchitectureUISkipsEnglishModelTurn(t *testing.T) {
+	cli, marker := architectureTestCLI(t, "{}")
+	for _, language := range []string{"English", ""} {
+		got, err := cli.GenerateArchitectureUI(t.Context(), language, architectureTestJSON(t, architectureTestProposal()))
+		if err != nil || len(got) != 0 {
+			t.Fatalf("English UI should use the built-in overlay: %s, %v", got, err)
+		}
+	}
+	architectureAssertNoModelTurn(t, marker)
+}
+
 func TestMarshalArchitectureUILanguageUsesOnlyExactApprovedLabels(t *testing.T) {
-	want := architectureLanguageFixture(t, "English")
+	want := architectureLanguageFixture(t, "Spanish")
 	cli, _ := architectureTestCLI(t, string(architectureTestJSON(t, want)))
-	got, err := cli.GenerateArchitectureUI(requiredMarshalTestContext(t, cli), "English", architectureTestJSON(t, architectureTestProposal()))
+	got, err := cli.GenerateArchitectureUI(requiredMarshalTestContext(t, cli), "Spanish", architectureTestJSON(t, architectureTestProposal()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +69,7 @@ func TestMarshalArchitectureUILanguageUsesOnlyExactApprovedLabels(t *testing.T) 
 	if err = json.Unmarshal(got, &ui); err != nil {
 		t.Fatal(err)
 	}
-	if ui["language"] != "English" {
+	if ui["language"] != "Spanish" {
 		t.Fatal("approved language changed")
 	}
 }
@@ -56,16 +87,16 @@ func TestMarshalArchitectureUILanguageRejectsScopeGuessing(t *testing.T) {
 		{"topology mutation", func(ui map[string]any) { ui["connections"].([]any)[0].(map[string]any)["target"] = "invented" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ui := architectureLanguageFixture(t, "English")
+			ui := architectureLanguageFixture(t, "Spanish")
 			tc.mutate(ui)
 			cli, _ := architectureTestCLI(t, string(architectureTestJSON(t, ui)))
-			if _, err := cli.GenerateArchitectureUI(requiredMarshalTestContext(t, cli), "English", architectureTestJSON(t, architectureTestProposal())); err == nil {
+			if _, err := cli.GenerateArchitectureUI(requiredMarshalTestContext(t, cli), "Spanish", architectureTestJSON(t, architectureTestProposal())); err == nil {
 				t.Fatal("ambiguous/unapproved translation accepted")
 			}
 		})
 	}
 	cli, marker := architectureTestCLI(t, "{}")
-	if _, err := cli.GenerateArchitectureUI(requiredMarshalTestContext(t, cli), "English", json.RawMessage("{}")); err == nil {
+	if _, err := cli.GenerateArchitectureUI(t.Context(), "English", json.RawMessage("{}")); err == nil {
 		t.Fatal("malformed canonical architecture accepted")
 	}
 	architectureAssertNoModelTurn(t, marker)

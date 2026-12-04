@@ -185,11 +185,10 @@ func (r *Runtime) startArchitectureReview(ctx context.Context, cli *MarshalCLI, 
 		return nil, err
 	}
 	config.Language = language
-	var architecture json.RawMessage
-	reuseUI := false
 	file := filepath.Join(directory, "state.json")
 	seed := hooks.fromContract
 	if seed != nil {
+		config.UI = seed.UI
 		if err := replaceSupersededContractReview(directory, seed); err != nil {
 			return nil, err
 		}
@@ -214,18 +213,15 @@ func (r *Runtime) startArchitectureReview(ctx context.Context, cli *MarshalCLI, 
 			return nil, err
 		}
 		var state struct {
-			ArchitectureID string          `json:"architecture_id"`
-			Architecture   json.RawMessage `json:"architecture"`
-			Language       string          `json:"language"`
-			UI             json.RawMessage `json:"ui"`
+			ArchitectureID string `json:"architecture_id"`
+			Language       string `json:"language"`
 		}
 		if err = json.Unmarshal(data, &state); err != nil {
 			return nil, err
 		}
 		config.ArchitectureID = state.ArchitectureID
-		architecture = state.Architecture
-		if state.Language == language && len(state.UI) > 0 {
-			reuseUI = true
+		if state.Language == language {
+			config.UI = nil
 		}
 	} else if !os.IsNotExist(err) {
 		return nil, err
@@ -235,7 +231,6 @@ func (r *Runtime) startArchitectureReview(ctx context.Context, cli *MarshalCLI, 
 		if err != nil {
 			return nil, err
 		}
-		architecture = config.Proposal
 	} else {
 		if goal == "" {
 			goal = "Derive the current imported project's architecture from its observed purpose, tracked code and interfaces. Cite evidence for every existing component and connection. Identify unknown facts explicitly; do not guess topology or implementation. Prepare the browser draft for the owner to review."
@@ -250,18 +245,8 @@ func (r *Runtime) startArchitectureReview(ctx context.Context, cli *MarshalCLI, 
 		if err != nil {
 			return nil, err
 		}
-		architecture = config.Proposal
 	}
-	if !reuseUI && seed != nil {
-		config.UI = seed.UI
-	} else if !reuseUI {
-		modelCtx, cancel := context.WithTimeout(ctx, 600*time.Second)
-		config.UI, err = cli.GenerateArchitectureUI(modelCtx, language, architecture)
-		cancel()
-		if err != nil {
-			return nil, err
-		}
-	}
+	config.AllowUntranslatedUI = seed == nil
 	serverCtx, cancel := context.WithCancel(ctx)
 	config.Context = serverCtx
 	if hooks.BeforeAccept != nil {
