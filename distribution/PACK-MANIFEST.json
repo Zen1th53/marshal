@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "aaa724369c748709ac1bc478a93a32a87bb858e00252610fe6a24046ffdd777e",
-      "bytes": 44879
+      "sha256": "f9bc20c1e06dcaea4bca40bb60fa3b45d34237809db7c819f59f76cfb557ff04",
+      "bytes": 45311
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -18426,8 +18426,13 @@
     },
     {
       "path": "internal/workerlaunch/credential.go",
-      "sha256": "6d2fa749f2d238e4e73302523c28b0d5f086f4915243da04c3d7f6b25b0d1c73",
-      "bytes": 12820
+      "sha256": "6997b36513894f4a80657bb8c94995bbaa5c2b74a539fe20513de0db58248c42",
+      "bytes": 13644
+    },
+    {
+      "path": "internal/workerlaunch/credential_darwin_test.go",
+      "sha256": "eacae8189c1c0459d647f20bab4d4d795dbbdd2f4c7124e7cc2fcde70a24b0ae",
+      "bytes": 1423
     },
     {
       "path": "internal/workerlaunch/credential_linux_test.go",
@@ -18838,6 +18843,11 @@
       "path": "release/RELEASE_NOTES_0.4.8.md",
       "sha256": "f9f84bb1681d3f0e6cc035aec79f93d51b298fcc5c296aa206e987c87330aae4",
       "bytes": 2530
+    },
+    {
+      "path": "release/RELEASE_NOTES_0.4.9.md",
+      "sha256": "6888b093133be07a8bd9cc245e3a770937de1b869cc6a4a7ebed598fb8c77805",
+      "bytes": 591
     },
     {
       "path": "release/archive/RELEASE_NOTES_0.0.2.md",
@@ -19296,8 +19306,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "4bc26a63cce0439606524a0f50fdd2f7a0c798546c1ff56c213b2efcf952da0f",
-      "bytes": 559562
+      "sha256": "ab20f075a43870b57f1f55ace6314a49bb4d69c54869645bfd2068983af6f200",
+      "bytes": 559803
     },
     {
       "path": "tools/extreme/prq/main_default.go",
