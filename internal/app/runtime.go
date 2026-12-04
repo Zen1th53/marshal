@@ -1589,13 +1589,6 @@ func (r *Runtime) Run(ctx context.Context, request RunRequest) (finalResult RunR
 		_ = r.store.FinalizeExecution(context.Background(), task.ID, claim.Session.ID, false, executionRevision)
 		return RunResult{}, err
 	}
-	if err := r.store.StartRun(ctx, model.WorkerRun{
-		ID: runID, TaskID: task.ID, SessionID: claim.Session.ID, Adapter: request.Adapter,
-		AdapterVersion: probe.Version, BaseCommit: baseCommit, StartedAt: time.Now().UTC(), Status: "running",
-	}); err != nil {
-		_ = r.store.FinalizeExecution(context.Background(), task.ID, claim.Session.ID, false, executionRevision)
-		return RunResult{}, err
-	}
 	heartbeatRevision := claim.Session.Revision
 	var heartbeatMu sync.Mutex
 	heartbeat := func() {
@@ -1672,10 +1665,24 @@ func (r *Runtime) Run(ctx context.Context, request RunRequest) (finalResult RunR
 
 	workerCtx, closeKnowledge, err := r.workerMCPContext(ctx, task.ID, request.AgentID, request.Adapter, nil)
 	if err != nil {
+		_ = r.store.FinalizeExecution(context.Background(), task.ID, claim.Session.ID, false, executionRevision)
 		return RunResult{}, err
 	}
 	defer closeKnowledge()
 	trustedContext += r.workerKnowledgeContext(workerCtx, request.AgentID, task.ID, baseCommit)
+	releaseWorkMode, err := r.store.BeginWorkModeActivity(workerCtx, localProjectID)
+	if err != nil {
+		_ = r.store.FinalizeExecution(context.Background(), task.ID, claim.Session.ID, false, executionRevision)
+		return RunResult{}, err
+	}
+	defer releaseWorkMode()
+	if err := r.store.StartRun(workerCtx, model.WorkerRun{
+		ID: runID, TaskID: task.ID, SessionID: claim.Session.ID, Adapter: request.Adapter,
+		AdapterVersion: probe.Version, BaseCommit: baseCommit, StartedAt: time.Now().UTC(), Status: "running",
+	}); err != nil {
+		_ = r.store.FinalizeExecution(context.Background(), task.ID, claim.Session.ID, false, executionRevision)
+		return RunResult{}, err
+	}
 	result, runErr := agentAdapter.Run(workerCtx, adapter.Request{
 		TaskID: task.ID, Title: "MARSHAL task details are supplied in marked context.", Worktree: worktreeState.Path,
 		Model:      request.Model,

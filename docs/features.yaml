@@ -850,12 +850,14 @@ features:
 
   - id: TUI-CMD-marshal-draft-discard
     status: unknown
-    name: Discard an unimported plan draft and reopen chat
+    name: Discard an unimported plan draft or abandon the current stored draft
     editions: [default, governed]
     sources:
       - internal/tui/commands_marshal.go
-    tests: []
-    docs: []
+    tests:
+      - internal/tui.TestDiscardStoredDraftUnlocksWorkMode
+    docs:
+      - docs/configuration.md#changing-settings
     web: []
     tui:
       - routeOrCommand: /marshal draft discard
@@ -2360,6 +2362,39 @@ features:
     docs: []
     web: []
     tui: []
+
+  - id: setting-work-mode
+    status: partial
+    name: Schema-compatible owner work mode setting locked by active planning, goals and runs, with first-start selection and Manual workflow pending
+    editions: [default, governed]
+    sources:
+      - internal/marshal/domain.go
+      - internal/settingscatalog/catalog.go
+      - internal/store/work_mode.go
+      - internal/store/web_settings.go
+      - internal/tui/commands_marshal.go
+      - internal/tui/webboard_settings.go
+    tests:
+      - internal/store.TestProjectNeedsWorkModeChoice
+      - internal/store.TestWorkModeWritersLockUntilGoalOrRunEnds
+      - internal/store.TestWorkModeAndGoalAdmissionSerializeAcrossStoreHandles
+      - internal/store.TestPlanningReservationReleasesWhileAnotherHandleIsWriting
+      - internal/app.TestOpeningProjectKeepsSchema118AndExistingAutoRun
+      - internal/app.TestWorkModeUnlocksAfterReplacementDraftIsDelivered
+      - internal/app.TestFailedPlanningReleasesWorkMode
+      - internal/app.TestStandaloneWorkerLocksWorkModeUntilFailure
+      - internal/tui.TestDiscardStoredDraftUnlocksWorkMode
+      - internal/tui.TestWorkModeSettingsOnBothBoards
+    docs:
+      - docs/configuration.md#changing-settings
+    web:
+      - routeOrCommand: "#settings"
+        anchor: 'var settings = f.settings'
+        kind: control
+    tui:
+      - routeOrCommand: /marshal settings work-mode
+        anchor: 'settingscatalog.Apply('
+        kind: control
 
   - id: setting-control
     status: unknown

@@ -119,6 +119,14 @@ func (s *Store) AdmitWebSetting(ctx context.Context, i WebIntent) (WebReceipt, e
 	case "architecture/note.add", "architecture/finding.status":
 		err = tx.QueryRowContext(ctx, `SELECT revision FROM architecture_workspace_records WHERE project_id=?`, i.ProjectID).Scan(&revision)
 	case "settings/set":
+		if settingscatalog.Canonical(i.Key) == "work-mode" {
+			if err := checkWorkModeUnlocked(ctx, tx, i.ProjectID); err != nil {
+				return WebReceipt{}, err
+			}
+			if err := settingscatalog.Validate(marshal.DefaultSettings(), i.Key, i.Value); err != nil {
+				return WebReceipt{}, err
+			}
+		}
 		err = tx.QueryRowContext(ctx, `SELECT revision FROM marshal_settings WHERE project_id=?`, i.ProjectID).Scan(&revision)
 	case "settings/ultra.set":
 		err = tx.QueryRowContext(ctx, `SELECT revision FROM ultra_preference_revisions WHERE project_id=?`, i.ProjectID).Scan(&revision)
@@ -198,6 +206,11 @@ func (s *Store) ApplyWebSetting(ctx context.Context, i WebIntent) (WebReceipt, e
 	var next int64
 	switch i.Op {
 	case "settings/set":
+		if settingscatalog.Canonical(i.Key) == "work-mode" {
+			if err := checkWorkModeUnlocked(ctx, tx, i.ProjectID); err != nil {
+				return WebReceipt{}, err
+			}
+		}
 		old := marshal.DefaultSettings()
 		var raw string
 		var rev int64

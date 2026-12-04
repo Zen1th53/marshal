@@ -60,10 +60,23 @@ const (
 	ControlStrict Control = "strict"
 )
 
+// WorkMode determines who drives the project workflow.
+type WorkMode string
+
+const (
+	WorkModeUnset  WorkMode = ""
+	WorkModeAuto   WorkMode = "auto"
+	WorkModeManual WorkMode = "manual"
+)
+
+var ErrWorkModeLocked = errors.New("work mode is locked while a goal or run is active")
+var ErrManualWorkModeUnavailable = errors.New("manual work mode is not available yet")
+
 // Settings captures the policy approved for a run.
 type Settings struct {
-	WorkerStallMinutes int  `json:",omitempty"`
-	WorkerStallOff     bool `json:"worker_stall_off,omitempty"`
+	WorkMode           WorkMode `json:"work_mode,omitempty"`
+	WorkerStallMinutes int      `json:",omitempty"`
+	WorkerStallOff     bool     `json:"worker_stall_off,omitempty"`
 	ExecutionRights    ExecutionRights
 	AcceptanceMode     AcceptanceMode
 	ReworkLimit        int
@@ -172,8 +185,19 @@ func (s Settings) EffectiveControl() Control {
 	return s.Control
 }
 
-// Validate rejects settings that the runtime cannot enforce.
+// EffectiveWorkMode gives legacy and unconfigured projects the Auto workflow.
+func (s Settings) EffectiveWorkMode() WorkMode {
+	if s.WorkMode == WorkModeUnset {
+		return WorkModeAuto
+	}
+	return s.WorkMode
+}
+
+// Validate rejects invalid settings.
 func (s Settings) Validate() error {
+	if mode := s.EffectiveWorkMode(); mode != WorkModeAuto && mode != WorkModeManual {
+		return errors.New("invalid work mode")
+	}
 	if s.ExecutionRights != RightsNone && s.ExecutionRights != RightsReadOnly && s.ExecutionRights != RightsSmallTasks {
 		return errors.New("invalid execution rights")
 	}

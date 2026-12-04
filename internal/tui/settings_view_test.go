@@ -87,6 +87,9 @@ func TestCatalogueEveryKeyResolvesStoreOverrideAndFailedWrite(t *testing.T) {
 		if d.Kind == "integer" {
 			value = "9"
 		}
+		if d.Key == "work-mode" {
+			value = d.Default
+		}
 		if d.Key == "control" {
 			value = "strict"
 		}
@@ -231,6 +234,17 @@ func TestSettingsReadbackShowsCanonicalValueAndUnits(t *testing.T) {
 		out, err := w.marshalSettings(t.Context(), nil)
 		if err != nil || !strings.Contains("\n"+out+"\n", "\n"+edit.want+"\n") {
 			t.Fatalf("readback: %s %v", out, err)
+		}
+	}
+}
+
+func TestMarshalProposalRefusesWorkMode(t *testing.T) {
+	for _, key := range []string{"work-mode", "work_mode"} {
+		for _, value := range []string{"auto", "manual"} {
+			proposal := fmt.Sprintf(`%s{"action":"setting","key":%q,"value":%q}`, marshalProposalPrefix, key, value)
+			if _, err := parseMarshalProposal(proposal); err == nil {
+				t.Fatalf("accepted work-mode proposal %s=%s", key, value)
+			}
 		}
 	}
 }
