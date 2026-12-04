@@ -52,6 +52,11 @@ func RegisterWorkerSocket(path string) (func(), error) {
 	if relative, err := filepath.Rel(directory, canonical); err != nil || (relative != ".." && !strings.HasPrefix(relative, "../")) {
 		return nil, fmt.Errorf("operator transport cannot be a worker socket")
 	}
+	for _, fallbackDir := range operatorSocketFallbackDirectories() {
+		if relative, err := filepath.Rel(fallbackDir, canonical); err != nil || (relative != ".." && !strings.HasPrefix(relative, "../")) {
+			return nil, fmt.Errorf("operator transport cannot be a worker socket")
+		}
+	}
 	workerSockets.Lock()
 	if original, ok := workerSockets.identities[canonical]; ok && !os.SameFile(original, info) {
 		workerSockets.Unlock()
