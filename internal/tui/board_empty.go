@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/Zen1th53/marshal/internal/viewdata"
 )
 
@@ -170,15 +171,45 @@ func (w *Workspace) firstUseArmed() string {
 	return w.firstUse.armed
 }
 
-// focusChatFromBoard is the card's call to action: the keyboard goes to the
-// Marshal chat beside the Board, native or tmux; with no chat yet it says
-// how to start one.
+type retryMarshalChatKey struct{}
+
+// ensureMarshalChat opens the planner through the same launch path as the
+// command while keeping the Board visible until the caller requests focus.
+func (w *Workspace) ensureMarshalChat(ctx context.Context) error {
+	if _, running := w.nativeChatDecisionTarget(); running {
+		return nil
+	}
+	w.tmuxMu.Lock()
+	agent := copyAgentLocked(w.tmuxActiveWins["marshal-chat"])
+	w.tmuxMu.Unlock()
+	if agent != nil {
+		if agent.state == "restarting" {
+			return fmt.Errorf("Marshal chat is restarting.")
+		}
+		if w.hasHealthyMarshalChatWindow(ctx, agent.provider) {
+			return nil
+		}
+	}
+	_, err := w.marshalChat(context.WithValue(context.WithValue(ctx, tmuxBackgroundLaunchKey{}, true), retryMarshalChatKey{}, true))
+	return err
+}
+
 func (w *Workspace) focusChatFromBoard(ctx context.Context) {
+	if err := w.ensureMarshalChat(ctx); err != nil {
+		w.setOutput(err.Error(), true)
+		return
+	}
 	if w.nativeChatShown() {
 		w.focusNativeChat(true)
 		return
 	}
 	if err := w.focusMarshalChat(ctx); err != nil {
+		// A surviving undocked chat can be opened in its own window.
+		if pane := w.sayPane(); pane != "" {
+			if selectErr := tmux.SelectWindow(ctx, pane); selectErr == nil {
+				return
+			}
+		}
 		w.setOutput(err.Error(), true)
 	}
 }

@@ -33,11 +33,12 @@ import (
 
 // sayEcho is one message as Activity shows it.
 type sayEcho struct {
-	id    int
-	At    time.Time
-	Text  string
-	State string // sending, queued, sent, not sent
-	Why   string // for not sent: the reason
+	id     int
+	turnID string
+	At     time.Time
+	Text   string
+	State  string // sending, queued, sent, not sent
+	Why    string // for not sent: the reason
 	// Runtime marks a message Marshal wrote itself (a notice or a nudge),
 	// never typed by the owner: Activity labels it as from the runtime.
 	Runtime bool
@@ -161,8 +162,9 @@ func (w *Workspace) sayAs(ctx context.Context, text string, runtime bool) int {
 	id := w.say.next
 	w.say.mu.Unlock()
 	turn := chattransport.NewTurn(text)
+	turn.Owner = !runtime
 	now := time.Now()
-	echo := sayEcho{id: id, At: now, Text: text, State: saySending, Runtime: runtime}
+	echo := sayEcho{id: id, turnID: turn.ID, At: now, Text: text, State: saySending, Runtime: runtime}
 	role := chat.You
 	if runtime {
 		role = chat.Note
@@ -207,7 +209,12 @@ func (w *Workspace) sayAs(ctx context.Context, text string, runtime bool) int {
 		w.startBackground(bg, func(ctx context.Context) {
 			if err := w.sendNativeTurn(ctx, tr, turn); err != nil {
 				w.nativeChatSendFailed(tr)
-				w.sayNote(sayEcho{id: id, At: now, Text: text, State: sayFailed, Why: err.Error(), Runtime: runtime})
+				if turn.Owner {
+					w.restoreStructuredTurn(turn, err.Error())
+				} else {
+					echo.State, echo.Why = sayFailed, err.Error()
+					w.sayNote(echo)
+				}
 				w.memoryAnswer(sayWhose(runtime, "The Marshal chat did not take your message: ", "The Marshal chat did not take Marshal's notice: ")+err.Error(), true)
 			}
 		})
@@ -257,7 +264,7 @@ func (w *Workspace) sayAs(ctx context.Context, text string, runtime bool) int {
 func (w *Workspace) sayPane() string {
 	w.tmuxMu.Lock()
 	defer w.tmuxMu.Unlock()
-	if a := w.tmuxActiveWins["marshal-chat"]; a != nil && isPaneID(a.paneID) {
+	if a := w.tmuxActiveWins["marshal-chat"]; a != nil && a.state != "failed" && a.state != "restarting" && isPaneID(a.paneID) {
 		return a.paneID
 	}
 	return ""

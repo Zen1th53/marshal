@@ -762,6 +762,7 @@ features:
       - internal/webboard/page/index.html
     tests:
       - internal/webboard.TestActSay
+      - internal/tui.TestBoardEnterAndWebSendOpenMarshalChat
     docs:
       - docs/board-and-keys.md
     web:
@@ -775,7 +776,7 @@ features:
 
   - id: TUI-CMD-marshal-chat
     status: unknown
-    name: Open or focus capability-qualified structured chat with durable turns and visible paste fallback
+    name: Open or retry structured and paste chat with retained owner input and bounded crash recovery
     editions: [default, governed]
     sources:
       - internal/tui/commands_marshal.go
@@ -785,6 +786,13 @@ features:
       - internal/chattransport/codex.go
       - internal/chattransport/durable.go
       - internal/tui/chat_paste_outbox.go
+      - internal/tui/chat_binding.go
+      - internal/tui/tmux_native.go
+      - internal/tui/boardv2_collect_chat.go
+      - internal/tui/webboard_composer.go
+      - internal/workerlaunch/codex.go
+      - internal/workerlaunch/credential.go
+      - internal/sessionmcp/codex_relay.go
       - internal/webboard/page/index.html
     tests:
       - internal/webboard.TestFrameMarshalSays
@@ -793,6 +801,11 @@ features:
       - internal/chattransport.TestDurableCompletionDeduplicatesAcrossRestart
       - internal/chattransport.TestCodexRuntimeQualificationAndResume
       - internal/tui.TestChatPendingSurvivesFallbackSwitch
+      - internal/tui.TestStructuredChatFailureRestoresOwnerInput
+      - internal/tui.TestMarshalChatCrashLoop
+      - internal/tui.TestFailedMarshalChatHeader
+      - internal/workerlaunch.TestCodexOuterSandboxArgv
+      - internal/workerlaunch.TestDarwinCodexUsesMarshalProfile
       - internal/tui.TestPasteOutboxRecovery
       - internal/tui.TestBoardSayDoesNotReplayNetworkErrorAndKeepsQueued
     docs:

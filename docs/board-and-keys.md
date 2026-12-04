@@ -53,7 +53,7 @@ Three pages show the rest of what the Web Board shows, in the terminal; `Esc` or
 
 | Key | Action |
 |---|---|
-| `Enter` | Open the Marshal chat. Always: `Enter` never decides anything on the Board. |
+| `Enter` | Open the Marshal chat, start it if closed, or retry it after a failure. On Board Home, `Enter` never decides anything. |
 | `F11` | Switch between the chat and the Board. In tmux, `Alt+←` moves to the chat and `Alt+→` to the Board. |
 | `y` | Do the safe step **From you** names. |
 | `w` | Open the Web Board in your browser. With no display, the answer shows its link (as `/marshal web` does). |
@@ -110,8 +110,9 @@ The views open over the home screen and keep their own keys; `Esc` or `1` return
 ### Marshal chat
 
 The docked chat's pane title is the **MARSHAL CHAT** strip: the provider and model, whether the chat is bound to this run (`● live`), the stage, how many requests it answered and the input state (`input clear` or `input waiting`; nothing before the Board has looked at it), then `[m] switch`. Structured mode displays correlated messages and replies; paste mode displays the
-provider terminal. `/view chat pending` shows uncertain delivery, and
-`/view chat resolve <message-ID>` acknowledges it after you check provider history.
+provider terminal. If a structured turn fails, the Board restores the owner's message to an empty input and keeps the saved text. Check provider history before sending it again. `/view chat pending` shows the saved text, and `/view chat resolve <message-ID>` acknowledges uncertain delivery.
+
+After three consecutive PTY exits within 30 seconds of their respective launches, Marshal stops restarting the chat. The failed chat header, **From you** and **Activity** carry the last diagnostic. Open the Activity entry to read the full line. Press **Enter** on Board Home or run `/marshal chat` to retry.
 
 ---
 
@@ -147,7 +148,7 @@ the displayed card and its decision. A stale or repeated action is refused.
 | **Comment** | moves you to the **Tell the Marshal…** box |
 | **Retry T03** with no card shown (two clicks), offered only while a task is stuck | `y` on the home screen: the task starts again in a fresh session and the run continues |
 | **Stop all workers** with no card shown, during a run (two clicks) | `Ctrl+X` (`/stop all`): every worker stops, never the Marshal |
-| **Tell the Marshal…** + **Send** (at most 2000 characters) | `s` on the Board: the message goes to the Marshal chat as yours, never as a command, even when it starts with `/` |
+| **Tell the Marshal…** + **Send** (at most 2000 characters) | `s` on the Board: opens or retries the chat as needed and sends the message as yours, even when it starts with `/` |
 | Every other card button (allow, deny, gates, the plan's reply, changed files, a change of goal, the question card, "what next?") | the card's own key; the terminal home only says `open the web to decide (w)` |
 
 Not offered on the page: quitting or detaching, copying a link to the terminal's clipboard, opening a terminal view, and editing one requirements line (`e` on the terminal home; the page confirms them all).

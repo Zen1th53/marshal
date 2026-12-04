@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 )
@@ -61,6 +62,41 @@ func insertBeforeKickoff(provider, _ string, args, flags []string) []string {
 	// Global options precede the user's own subcommand and arguments, so the
 	// provider never parses them as arguments of that subcommand.
 	return append(append([]string(nil), flags...), args...)
+}
+
+// prepareMarshalChatMCP keeps the existing role and proposal binding when
+// the macOS filesystem sandbox moves outside Codex and its MCP subprocesses.
+func (w *Workspace) prepareMarshalChatMCP(provider, root string, args, env []string, dir *briefingDir) ([]string, []string, *briefingDir, error) {
+	args, env, dir, err := w.prepareProposalMCP(provider, root, args, env, dir)
+	if err != nil {
+		return args, env, dir, err
+	}
+	return attachCodexMarshalRelay(provider, root, args, env, dir)
+}
+
+func attachCodexMarshalRelay(provider, root string, args, env []string, dir *briefingDir) ([]string, []string, *briefingDir, error) {
+	if runtime.GOOS != "darwin" || provider != "codex" || !codexConfigOverrides(args, "default_permissions") || dir != nil && dir.closeRelay != nil {
+		return args, env, dir, nil
+	}
+	if dir == nil {
+		var err error
+		dir, err = newBriefingDir(root, provider)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+	}
+	role := "marshal"
+	if !nativeMarshalAuthority {
+		role = "session"
+	}
+	path, cleanup, err := sessionmcp.StartCodexRelay(marshalMCPBinary(), marshalMCPServerArgs(root, role, ""), sessionmcp.CodexMCPRelayEnv(env))
+	if err != nil {
+		return nil, nil, dir, err
+	}
+	dir.closeRelay = cleanup
+	data, _ := json.Marshal([]string{"-U", path})
+	flags := []string{"-c", `mcp_servers.marshal.command="/usr/bin/nc"`, "-c", "mcp_servers.marshal.args=" + string(data)}
+	return insertBeforeKickoff(provider, root, args, flags), env, dir, nil
 }
 
 func configureCodexMCP(root string, args []string, role, taskID string) []string {

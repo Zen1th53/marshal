@@ -13,7 +13,9 @@ import (
 // answered, and the delivery notes it already logged. Its mutex is a leaf:
 // nothing else is locked while it is held.
 type chatBindingState struct {
+	launchMu  sync.Mutex
 	mu        sync.Mutex
+	failure   string
 	restarts  int
 	restartAt time.Time
 	reboundAt time.Time
@@ -23,6 +25,36 @@ type chatBindingState struct {
 	// blocked is the delivery note logged for the current blockage ("" when
 	// delivery is not blocked); repeats only update that note.
 	blocked string
+}
+
+// A long-lived chat earns a fresh restart budget. An immediate crash backs
+// off before respawn, and the third consecutive fast exit needs owner action.
+type chatCrashLoop struct{ fastExits int }
+
+func (c *chatCrashLoop) exited(uptime time.Duration) (time.Duration, bool) {
+	if uptime >= 30*time.Second {
+		c.fastExits = 0
+		return 0, true
+	}
+	c.fastExits++
+	if c.fastExits >= 3 {
+		return 0, false
+	}
+	return time.Second << (c.fastExits - 1), true
+}
+
+func (w *Workspace) setChatFailure(reason string) {
+	reason = hideMarshalProtocol(RedactContent(cleanBoard(reason), nil))
+	w.chatBinding.mu.Lock()
+	w.chatBinding.failure = reason
+	w.chatBinding.mu.Unlock()
+	w.RecordActivity(reason + " Press Enter on the Board or run /marshal chat to retry.")
+}
+
+func (w *Workspace) clearChatFailure() {
+	w.chatBinding.mu.Lock()
+	w.chatBinding.failure = ""
+	w.chatBinding.mu.Unlock()
 }
 
 // chatRequestRecord is one request the Board sent to the Marshal chat.

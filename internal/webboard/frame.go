@@ -358,6 +358,7 @@ type Chat struct {
 	InputKnown bool   `json:"inputKnown"`
 	Answered   int    `json:"answered"`
 	Stage      string `json:"stage"`
+	Error      string `json:"error,omitempty"`
 }
 
 type Check struct {
@@ -567,7 +568,7 @@ func FromBoard(b vm.Board) Frame {
 		Steps:     Steps{Items: []Step{}, Quiet: secs(b.Steps.Quiet), Model: b.Steps.Model},
 		Requests:  []Request{},
 		Chat: Chat{Bound: b.Chat.Bound, Restarts: b.Chat.Restarts, ReboundAt: stamp(b.Chat.ReboundAt), Resent: b.Chat.Resent,
-			InputClear: b.Chat.InputClear, InputKnown: b.Chat.InputKnown, Answered: b.Chat.Answered, Stage: b.Chat.Stage},
+			InputClear: b.Chat.InputClear, InputKnown: b.Chat.InputKnown, Answered: b.Chat.Answered, Stage: b.Chat.Stage, Error: b.Chat.Error},
 		Ready: Readiness{SessionLabel: b.Ready.SessionLabel, Checks: []Check{}, Ready: b.Ready.Ready, Total: b.Ready.Total, TelemetryOn: b.Ready.TelemetryOn,
 			TelemetryAsk: b.Ready.TelemetryAsk, Defaults: []Setting{}, Checked: stamp(b.Ready.Checked), Actions: keys(b.Ready.Actions)},
 		Keys: keys(b.Keys),

@@ -529,7 +529,7 @@ func HasSession(ctx context.Context, session string) bool {
 
 // NewSession creates a new detached tmux session.
 func NewSession(ctx context.Context, session, workDir, windowName string, command []string) error {
-	guarded, err := workerlaunch.Command(command)
+	guarded, err := workerlaunch.CommandInDir(command, workDir, nil, nil)
 	if err != nil {
 		return err
 	}
@@ -648,7 +648,7 @@ func RespawnPaneIn(ctx context.Context, target, workDir string, command []string
 	if workDir != "" {
 		args = append(args, "-c", workDir)
 	}
-	return runWindowCommand(ctx, args, InDir(workDir, command))
+	return runWindowCommand(ctx, args, workDir, command, nil)
 }
 
 // RespawnWindowIn is RespawnWindow starting in workDir.
@@ -673,7 +673,7 @@ func respawnWindowIn(ctx context.Context, target, workDir string, command []stri
 	if operator {
 		return runPreparedWindowCommand(ctx, args, InDir(workDir, command))
 	}
-	return runWindowCommand(ctx, args, InDir(workDir, command))
+	return runWindowCommand(ctx, args, workDir, command, nil)
 }
 
 // RespawnPane restarts the process in a pane without changing the
@@ -686,7 +686,7 @@ func RespawnPane(ctx context.Context, target string, command []string) error {
 	if len(command) > 0 {
 		command = append([]string{"env"}, command...)
 	}
-	return runWindowCommand(ctx, args, command)
+	return runWindowCommand(ctx, args, "", command, nil)
 }
 
 // RespawnWindow reactivates a window in which the command has exited.
@@ -698,7 +698,7 @@ func RespawnWindow(ctx context.Context, target string, command []string) error {
 	if len(command) > 0 {
 		command = append([]string{"env"}, command...)
 	}
-	return runWindowCommand(ctx, args, command)
+	return runWindowCommand(ctx, args, "", command, nil)
 }
 
 // ListWindows lists window names in the given session (or current session if empty).
@@ -801,13 +801,13 @@ func newWindow(ctx context.Context, targetSession, windowName, workDir string, e
 	if operator {
 		return runPreparedWindowCommand(ctx, args, InDir(workDir, command), paneID...)
 	}
-	return runWindowCommand(ctx, args, InDir(workDir, command), paneID...)
+	return runWindowCommand(ctx, args, workDir, command, env, paneID...)
 }
 
 // tmux 3.2a bounds command messages at 16 KiB. Keep large prompts out of
 // that transport without changing the provider's argv or interpreting it.
-func runWindowCommand(ctx context.Context, args, command []string, paneID ...*string) error {
-	guarded, err := workerlaunch.Command(command)
+func runWindowCommand(ctx context.Context, args []string, workDir string, command, env []string, paneID ...*string) error {
+	guarded, err := workerlaunch.CommandInDir(command, workDir, env, InDir)
 	if err != nil {
 		return err
 	}
@@ -887,6 +887,16 @@ func CapturePane(ctx context.Context, target string) (string, error) {
 		return "", err
 	}
 	return string(out), nil
+}
+
+// CapturePaneJoined includes scrollback and joins lines wrapped by tmux.
+func CapturePaneJoined(ctx context.Context, target string) (string, error) {
+	target, err := resolvePane(ctx, target)
+	if err != nil {
+		return "", err
+	}
+	out, err := RunCommand(ctx, "capture-pane", "-p", "-J", "-S", "-", "-t", target)
+	return string(out), err
 }
 
 // CaptureVisiblePane captures the currently visible plain-text screen of the pane without scrollback history.

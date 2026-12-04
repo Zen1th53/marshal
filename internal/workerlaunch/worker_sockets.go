@@ -13,13 +13,24 @@ var workerSockets = struct {
 	sync.Mutex
 	paths      map[string]int
 	identities map[string]os.FileInfo
-}{paths: make(map[string]int), identities: make(map[string]os.FileInfo)}
+	scoped     map[string]bool
+}{paths: make(map[string]int), identities: make(map[string]os.FileInfo), scoped: make(map[string]bool)}
 
 // RegisterWorkerSocket grants subsequently prepared workers access to a trusted
 // worker-protocol listener. Call only from the host after creating the listener;
 // never register operator endpoints or paths supplied by a worker. The returned
 // function removes the grant for subsequent launches when the listener stops.
 func RegisterWorkerSocket(path string) (func(), error) {
+	return registerWorkerSocket(path, false)
+}
+
+// RegisterCodexMCPSocket permits an exact, host-created relay only in the
+// Codex launch whose MCP argv selects it.
+func RegisterCodexMCPSocket(path string) (func(), error) {
+	return registerWorkerSocket(path, true)
+}
+
+func registerWorkerSocket(path string, scoped bool) (func(), error) {
 	canonical, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return nil, err
@@ -53,12 +64,13 @@ func RegisterWorkerSocket(path string) (func(), error) {
 		return nil, fmt.Errorf("operator transport cannot be a worker socket")
 	}
 	workerSockets.Lock()
-	if original, ok := workerSockets.identities[canonical]; ok && !os.SameFile(original, info) {
+	if original, ok := workerSockets.identities[canonical]; ok && (!os.SameFile(original, info) || workerSockets.scoped[canonical] != scoped) {
 		workerSockets.Unlock()
 		return nil, fmt.Errorf("worker endpoint changed while registered")
 	}
 	workerSockets.identities[canonical] = info
 	workerSockets.paths[canonical]++
+	workerSockets.scoped[canonical] = scoped
 	workerSockets.Unlock()
 	var once sync.Once
 	return func() {
@@ -69,6 +81,7 @@ func RegisterWorkerSocket(path string) (func(), error) {
 			if workerSockets.paths[canonical] == 0 {
 				delete(workerSockets.paths, canonical)
 				delete(workerSockets.identities, canonical)
+				delete(workerSockets.scoped, canonical)
 			}
 		})
 	}, nil
@@ -79,7 +92,9 @@ func allowedWorkerSockets() []string {
 	defer workerSockets.Unlock()
 	paths := make([]string, 0, len(workerSockets.paths))
 	for path := range workerSockets.paths {
-		paths = append(paths, path)
+		if !workerSockets.scoped[path] {
+			paths = append(paths, path)
+		}
 	}
 	sort.Strings(paths)
 	return paths

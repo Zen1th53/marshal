@@ -486,7 +486,7 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 	if len(marshalBrief) > 0 {
 		args, briefingEnv, dir, err = configureMarshalMCP(provider, root, args, briefingEnv, dir, "marshal", "")
 		if err == nil && w.isTmuxActive() {
-			args, briefingEnv, dir, err = w.prepareProposalMCP(provider, root, args, briefingEnv, dir)
+			args, briefingEnv, dir, err = w.prepareMarshalChatMCP(provider, root, args, briefingEnv, dir)
 		}
 		if err != nil {
 			if dir != nil {
@@ -508,7 +508,7 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 
 	if len(marshalBrief) > 0 && w.nativeChatWanted() {
 		if !w.isTmuxActive() {
-			args, briefingEnv, dir, err = w.prepareProposalMCP(provider, root, args, briefingEnv, dir)
+			args, briefingEnv, dir, err = w.prepareMarshalChatMCP(provider, root, args, briefingEnv, dir)
 			if err != nil {
 				w.noteMCPFailure("The Marshal could not start: its MCP connection failed (" + RedactContent(err.Error(), nil) + ").")
 				return "", marshalNotStarted(provider, fmt.Errorf("MCP delivery failed: %w", redactedCause{err}))
@@ -571,6 +571,10 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 		args, err = w.prepareUnleasedNativePlanningLaunch(ctx, provider, root, args, dir)
 		if err != nil {
 			return "", err
+		}
+		args, briefingEnv, dir, err = attachCodexMarshalRelay(provider, root, args, briefingEnv, dir)
+		if err != nil {
+			return "", marshalNotStarted(provider, err)
 		}
 	}
 	// Direct TTY takeover runs the same provider-auth preflight as the tmux

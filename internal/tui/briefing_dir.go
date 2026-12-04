@@ -18,6 +18,7 @@ type briefingDir struct {
 	mcpToken, mcpTokenID string
 	authMgr              *auth.Manager
 	revokeProposal       func()
+	closeRelay           func()
 	// workspaceMCP is the agy workspace MCP file this session created; it
 	// is removed with the session (a file the person owns is never touched).
 	workspaceMCP string
@@ -99,6 +100,9 @@ func (d *briefingDir) launch(args []string) ([]string, []string, error) {
 // remove deletes the directory once the session is over.
 func (d *briefingDir) remove() {
 	if d != nil {
+		if d.closeRelay != nil {
+			d.closeRelay()
+		}
 		if d.revokeProposal != nil {
 			d.revokeProposal()
 		}

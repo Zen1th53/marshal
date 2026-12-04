@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -37,6 +38,14 @@ func ConfigureMarshal(provider, root string, args, env []string) ([]string, []st
 	serverArgs := []string{"mcp", "serve", "--stdio", "--project", root, "--role", "marshal"}
 	switch provider {
 	case "codex":
+		cleanup := noop
+		if runtime.GOOS == "darwin" {
+			socket, closeRelay, err := StartCodexRelay(binary, serverArgs, nil)
+			if err != nil {
+				return nil, nil, noop, err
+			}
+			binary, serverArgs, cleanup = "/usr/bin/nc", []string{"-U", socket}, closeRelay
+		}
 		data, _ := json.Marshal(serverArgs)
 		flags := []string{"-c", fmt.Sprintf("mcp_servers.marshal.command=%q", binary), "-c", "mcp_servers.marshal.args=" + string(data)}
 		at := len(args)
@@ -46,7 +55,7 @@ func ConfigureMarshal(provider, root string, args, env []string) ([]string, []st
 		out := append([]string(nil), args[:at]...)
 		out = append(out, flags...)
 		out = append(out, args[at:]...)
-		return out, env, noop, nil
+		return out, env, cleanup, nil
 	case "claude":
 		dir, err := os.MkdirTemp("", "marshal-model-mcp-")
 		if err != nil {

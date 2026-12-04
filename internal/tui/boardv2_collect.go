@@ -23,6 +23,10 @@ func (w *Workspace) boardV2() vm.Board {
 	w.collectV2Mode(&b)
 	readiness, probed := w.executionReadiness()
 	applyReadiness(&b, readiness, probed)
+	if b.Chat.Stage == "failed" && (b.NowLine.FromYouOK || b.NowLine.FromYou == "") {
+		b.NowLine.FromYou = "Retry Marshal chat with Enter · " + b.Chat.Error
+		b.NowLine.FromYouOK = false
+	}
 	b.Web = w.webState()
 	return b
 }

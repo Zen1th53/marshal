@@ -92,8 +92,9 @@ type Session struct {
 
 // Turn is one operator message.
 type Turn struct {
-	ID   string
-	Text string
+	ID    string
+	Text  string
+	Owner bool `json:",omitempty"`
 }
 
 // Transport is one provider's structured conversation mode.
@@ -141,7 +142,7 @@ func (p *execProcess) Stdin() io.WriteCloser { return p.stdin }
 func (p *execProcess) Stdout() io.Reader     { return p.stdout }
 func (p *execProcess) Wait() error {
 	if err := p.cmd.Wait(); err != nil {
-		if detail := OneLine(p.diagnostics.String(), 512); detail != "" {
+		if detail := LastDiagnosticLine(p.diagnostics.String()); detail != "" {
 			return fmt.Errorf("%w: %s", err, detail)
 		}
 		return err
@@ -155,14 +156,32 @@ func (p *execProcess) Kill() error {
 	return p.cmd.Process.Kill()
 }
 
-// boundedDiagnostics consumes all stderr while retaining a small prefix.
+// LastDiagnosticLine returns the last substantive line of provider stderr
+// or a dead pane capture, with joined terminal wraps supplied by the caller.
+func LastDiagnosticLine(output string) string {
+	lines := strings.Split(strings.TrimSpace(output), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := strings.TrimSpace(lines[i])
+		if line != "" && !strings.HasPrefix(line, "Pane is dead (") {
+			return line
+		}
+	}
+	return ""
+}
+
+// Retain the diagnostic tail: startup errors often follow routine warnings.
 type boundedDiagnostics struct{ bytes.Buffer }
 
 func (b *boundedDiagnostics) Write(p []byte) (int, error) {
+	const limit = 64 << 10
 	n := len(p)
-	if left := 4096 - b.Len(); left > 0 {
-		_, _ = b.Buffer.Write(p[:min(left, len(p))])
+	if n >= limit {
+		b.Reset()
+		p = p[n-limit:]
+	} else if excess := b.Len() + n - limit; excess > 0 {
+		b.Next(excess)
 	}
+	_, _ = b.Buffer.Write(p)
 	return n, nil
 }
 

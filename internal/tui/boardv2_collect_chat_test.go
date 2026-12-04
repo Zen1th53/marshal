@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -107,5 +108,36 @@ func TestNoteChatOnceLogsOncePerBlockage(t *testing.T) {
 	w.noteChatOnce(chatQueuedOwnerInput)
 	if count() != 2 {
 		t.Fatalf("new blockage not logged: %d", count())
+	}
+}
+
+func TestMarshalChatCrashLoop(t *testing.T) {
+	var crash chatCrashLoop
+	for i, want := range []time.Duration{time.Second, 2 * time.Second, 0} {
+		delay, retry := crash.exited(time.Second)
+		if delay != want || retry != (i < 2) {
+			t.Fatalf("exit %d: delay=%v, retry=%v", i+1, delay, retry)
+		}
+	}
+	if _, retry := crash.exited(time.Minute); !retry {
+		t.Fatal("a long-lived chat should restart")
+	}
+	if delay, retry := crash.exited(time.Second); delay != time.Second || !retry {
+		t.Fatalf("restart budget did not reset: %v, %v", delay, retry)
+	}
+}
+
+func TestFailedMarshalChatHeader(t *testing.T) {
+	w := emptyBoardWorkspace(t)
+	reason := "thread/start failed: " + strings.Repeat("full error detail ", 40) + "exit 71"
+	w.tmuxActiveWins = map[string]*activeTmuxAgent{"marshal-chat": {paneID: "%1", state: "failed"}}
+	w.setChatFailure(reason)
+	var b vm.Board
+	w.collectV2Chat(&b)
+	title, _ := dockStripTitle(dockStripOf(b), true, 42, true)
+	run := chatText(b.Chat, time.Now())
+	if b.Chat.Bound || b.Chat.Stage != "failed" || strings.Contains(title+run, "live") ||
+		!strings.Contains(title, reason) || !strings.Contains(run, reason) {
+		t.Fatalf("failed chat projection: %+v, title=%q, run=%q", b.Chat, title, run)
 	}
 }

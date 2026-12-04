@@ -62,7 +62,7 @@ func PrepareSupervised(cmd *exec.Cmd) error {
 	// through our trusted path so later replacement of that alias has no effect.
 	cmd.Path = binary
 	cmd.Args[0] = binary
-	return prepareCommand(cmd, path, true)
+	return prepareCommand(cmd, path, true, "", "")
 }
 
 func prepare(cmd *exec.Cmd, path string) error {
@@ -76,10 +76,22 @@ func prepare(cmd *exec.Cmd, path string) error {
 		// a mutable PATH alias must not replace the trusted bootstrap later.
 		cmd.Path, cmd.Args[0] = binary, binary
 	}
-	return prepareCommand(cmd, path, bootstrap)
+	argv, rules, err := codexOuterSandbox(runtime.GOOS, append([]string{cmd.Path}, cmd.Args[1:]...), cmd.Environ(), cmd.Dir)
+	if err != nil {
+		return err
+	}
+	cmd.Args = append(cmd.Args[:1:1], argv[1:]...)
+	return prepareCommand(cmd, path, bootstrap, rules, relayForCodexRules(rules, argv))
 }
 
-func prepareCommand(cmd *exec.Cmd, path string, bootstrap bool) error {
+func relayForCodexRules(rules string, argv []string) string {
+	if rules == "" {
+		return ""
+	}
+	return codexMCPRelay(argv)
+}
+
+func prepareCommand(cmd *exec.Cmd, path string, bootstrap bool, additionalRules, codexRelay string) error {
 	env := cmd.Env
 	if env == nil {
 		env = os.Environ()
@@ -154,12 +166,16 @@ func prepareCommand(cmd *exec.Cmd, path string, bootstrap bool) error {
 				break
 			}
 		}
-		profile := `(version 1)(allow default)(deny file-read* file-write* (subpath ` + strconv.Quote(directory) + `))(deny file-write-unlink` + ancestors.String() + `)(deny network-outbound network-inbound (subpath ` + strconv.Quote(directory) + `))(deny process-info* (target others))`
+		profile := `(version 1)(allow default)` + additionalRules + `(deny file-read* file-write* (subpath ` + strconv.Quote(directory) + `))(deny file-write-unlink` + ancestors.String() + `)(deny network-outbound network-inbound (subpath ` + strconv.Quote(directory) + `))(deny process-info* (target others))`
 		// Deny every outbound Unix connection, including brokers outside the
 		// known tmux directories and sockets moved to a different pathname.
 		// Only host-registered worker protocol endpoints are exceptions.
 		unixDeny := `(deny network-outbound (require-all (remote unix-socket)`
-		for _, socket := range allowedWorkerSockets() {
+		grants := allowedWorkerSockets()
+		if codexRelay != "" {
+			grants = append(grants, codexRelay)
+		}
+		for _, socket := range grants {
 			unixDeny += `(require-not (literal ` + strconv.Quote(socket) + `))`
 			profile += `(allow network-outbound (literal ` + strconv.Quote(socket) + `))`
 			// A granted name must not be replaced or moved by a worker.
@@ -268,6 +284,11 @@ func scrub(env []string, path string) []string {
 // environment helper scrubs the server's live environment, including stale keys
 // that did not exist in the attaching client's environment.
 func Command(command []string) ([]string, error) {
+	return CommandInDir(command, "", nil, nil)
+}
+
+// CommandInDir prepares an argv whose working directory is set by tmux.
+func CommandInDir(command []string, dir string, env []string, wrapDir func(string, []string) []string) ([]string, error) {
 	path, err := CredentialPath()
 	if err != nil {
 		return nil, err
@@ -291,8 +312,16 @@ func Command(command []string) ([]string, error) {
 		// that was recognized above, even if its PATH alias is later replaced.
 		command = append([]string{binary}, command[1:]...)
 	}
+	command, rules, err := codexOuterSandbox(runtime.GOOS, command, append(os.Environ(), env...), dir)
+	if err != nil {
+		return nil, err
+	}
+	relay := relayForCodexRules(rules, command)
+	if wrapDir != nil {
+		command = wrapDir(dir, command)
+	}
 	cmd := exec.Command(executable, append([]string{environmentArg, path}, command...)...)
-	if err := prepareCommand(cmd, path, bootstrap); err != nil {
+	if err := prepareCommand(cmd, path, bootstrap, rules, relay); err != nil {
 		return nil, err
 	}
 	return cmd.Args, nil

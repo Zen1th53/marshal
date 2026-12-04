@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
 // A confined worker must reach the system DNS resolver, or every provider
@@ -43,5 +45,55 @@ s.close()`, darwinResolverSocket)
 	}
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("confined worker cannot reach the DNS resolver: %v: %s", err, output)
+	}
+}
+
+func TestDarwinCodexUsesMarshalProfile(t *testing.T) {
+	if err := exec.Command("/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)", "/usr/bin/true").Run(); err != nil {
+		t.Skipf("test runner is already sandboxed: %v", err)
+	}
+	path := filepath.Join(credentialDirectory(t), "credential")
+	if err := os.WriteFile(path, []byte("credential"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	root, bin := t.TempDir(), t.TempDir()
+	state := filepath.Join(root, statepath.DirName)
+	for _, name := range []string{"marshal", "proposals"} {
+		if err := os.MkdirAll(filepath.Join(state, name), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db := filepath.Join(state, "state.db")
+	if err := os.WriteFile(db, []byte("private"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	codex := filepath.Join(bin, "codex")
+	script := `#!/bin/sh
+set -eu
+test "$1" = "-c"
+test "$2" = 'sandbox_mode="danger-full-access"'
+test ! -r "$STATE/state.db"
+touch "$STATE/marshal/plan"
+if touch "$PWD/source" 2>/dev/null; then exit 3; fi
+`
+	if err := os.WriteFile(codex, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	nested := exec.Command("/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)", "/usr/bin/true")
+	if err := prepare(nested, path); err != nil {
+		t.Fatal(err)
+	}
+	if output, err := nested.CombinedOutput(); err == nil || !strings.Contains(string(output), "sandbox_apply: Operation not permitted") {
+		t.Fatalf("nested sandbox: %v: %s", err, output)
+	}
+	cmd := exec.Command(codex, "-c", `default_permissions="marshal_planner"`, "exec")
+	cmd.Dir = root
+	cmd.Env = append(os.Environ(), "STATE="+state)
+	// The launch scrubs variables that point at the operator credential.
+	if err := prepare(cmd, path); err != nil {
+		t.Fatal(err)
+	}
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("outer sandbox only: %v: %s", err, output)
 	}
 }
