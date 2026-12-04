@@ -13,8 +13,7 @@ import (
 // RendererOptions selects the compound renderer for callers that opt in.
 type RendererOptions struct{ Roomy bool }
 
-// CompoundNode includes the declared hierarchy rather than projecting endpoints
-// to their nearest visible ancestor. Containers are sized after their children.
+// CompoundNode includes the rendered hierarchy. Containers are sized after their children.
 type CompoundNode struct {
 	Node
 	Parent, Title, Subtitle string
@@ -152,7 +151,9 @@ func RoomyLayout(raw json.RawMessage) (CompoundLayout, error) {
 					rowH = 0
 				}
 			}
-			sizes[id] = [2]float64{float64(cols)*w + float64(cols-1)*gutter + 64, h}
+			width := float64(cols)*w + float64(cols-1)*gutter + 64
+			titleWidth := textExtent(strings.ToUpper(objects[id]["name"].(string))) + 60
+			sizes[id] = [2]float64{math.Max(width, titleWidth), h}
 		}
 		r := ranks[index[id]]
 		colWidths[r] = math.Max(colWidths[r], sizes[id][0])
@@ -223,7 +224,16 @@ func RoomyLayout(raw json.RawMessage) (CompoundLayout, error) {
 		colY[r] = y + sizes[id][1] + 64
 		l.Height = math.Max(l.Height, colY[r])
 	}
-	// Routes to chips use the chip's actual border, preserving selectable endpoints.
+	parents := ParentsOf(a)
+	drawnBox := func(id string) Node {
+		for {
+			if box, ok := boxes[id]; ok {
+				return box
+			}
+			id = parents[id]
+		}
+	}
+	// Ports use the deepest visible box's border, including for edges to hidden descendants.
 	used := map[string]int{}
 	occupiedY := map[float64]bool{}
 	port := func(n Node) float64 {
@@ -243,10 +253,9 @@ func RoomyLayout(raw json.RawMessage) (CompoundLayout, error) {
 	bottom := l.Height + 32
 	usedChannels := map[float64]bool{}
 	bottomLane := 0
-	parents := ParentsOf(a)
 	for i, v := range edges {
 		c := v.(map[string]any)
-		s, t := boxes[c["source"].(string)], boxes[c["target"].(string)]
+		s, t := drawnBox(c["source"].(string)), drawnBox(c["target"].(string))
 		sy, ty := port(s), port(t)
 		sx, tx := s.X+s.Width, t.X
 		caption := roomyCaption(c)
