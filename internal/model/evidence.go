@@ -77,6 +77,7 @@ type WorkerRun struct {
 type RunFinish struct {
 	ID               string
 	Status           string
+	Error            string
 	ResultCommit     string
 	EndedAt          time.Time
 	ExitStatus       *int

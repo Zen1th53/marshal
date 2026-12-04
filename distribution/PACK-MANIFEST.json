@@ -536,8 +536,8 @@
     },
     {
       "path": "docs/configuration.md",
-      "sha256": "02d28fe4fd2c64a940e49c53bc9f99c587a588774d0883ff8092dd0ea03f2931",
-      "bytes": 27827
+      "sha256": "c4ee4d1843b049b79763f4638cad0322696510e722dd7d30576815632e122227",
+      "bytes": 28042
     },
     {
       "path": "docs/faq.md",
@@ -546,8 +546,8 @@
     },
     {
       "path": "docs/features.yaml",
-      "sha256": "01975664bcda06e799ccba05db0e2988eaa1019284f6720eb0c1521febab6bb7",
-      "bytes": 133999
+      "sha256": "3b323dc823f8fda3a58b74b8f96493d91d5a849f5a4be06ff6a18d14e43372b4",
+      "bytes": 134096
     },
     {
       "path": "docs/getting-started.md",
@@ -4826,8 +4826,8 @@
     },
     {
       "path": "internal/app/runtime.go",
-      "sha256": "9ef0c5d4dd1c043d21b9d34aa545f7f64f36efcd3bc656da166933a27ac3a623",
-      "bytes": 94746
+      "sha256": "2a40828cfb7d700b60d4fafc0471249a735d8ded3c494bd15b0d84d3a0dade0a",
+      "bytes": 95314
     },
     {
       "path": "internal/app/runtime_base_test.go",
@@ -5351,8 +5351,8 @@
     },
     {
       "path": "internal/app/work_mode_governed_test.go",
-      "sha256": "eb8e37cf87f5b1c63a887b6fc05bf4543361adca0021a9b199055c571e48ab9c",
-      "bytes": 2529
+      "sha256": "60f337eb193b66198c1901b753111325e43b7f7c1a0775b5ecef99e79f84ac20",
+      "bytes": 5259
     },
     {
       "path": "internal/app/work_mode_test.go",
@@ -9671,8 +9671,8 @@
     },
     {
       "path": "internal/model/evidence.go",
-      "sha256": "b6db91760e3a8bfbfe601dfae621962b99c788c07626ea33fe8285070412ce1d",
-      "bytes": 2322
+      "sha256": "da2836932909e1aa578b25a97b694ce2e1c13454634234c080bd38aa78db8a3a",
+      "bytes": 2347
     },
     {
       "path": "internal/model/execution_profile.go",
@@ -11791,8 +11791,8 @@
     },
     {
       "path": "internal/store/evidence.go",
-      "sha256": "85ec6f2f508a763abd0733f57fd08c533c2651db136d44ad11b0ae44a0c49e8f",
-      "bytes": 16888
+      "sha256": "6a1ead3c4207cde39cebeb85ee7d7a2014d57a618816dc79f64d77f3c716041c",
+      "bytes": 16947
     },
     {
       "path": "internal/store/evidence_a07_secret_test.go",
@@ -19256,7 +19256,7 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "db5bbb950d251bafeb9982ff133adfaab136ede82fcb63993e5f286f95c7d039",
+      "sha256": "67d4b528181762b7e6277ae9ff40a81cfdd561099f33fbe5aca4ca75d3a9d47e",
       "bytes": 559075
     },
     {
