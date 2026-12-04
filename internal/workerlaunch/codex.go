@@ -196,13 +196,19 @@ func codexFilesystemProfile(env []string, dir string, planner, readOnly bool) (s
 		}
 	}
 	if planner {
-		for _, name := range []string{"marshal", "proposals"} {
-			path := statepath.Path(root, name)
+		// The interactive planner publishes a plan pack, draft and ready marker
+		// for Marshal's draft watcher. Proposal submissions use the MCP relay.
+		pack := statepath.Path(root, "marshal", "plan")
+		if err := statepath.CheckPath(root, pack); err != nil {
+			return "", "", err
+		}
+		profile += darwinFileRule("allow file-write*", pack)
+		for _, name := range []string{"plan-draft.json", "plan-draft.json.ready"} {
+			path := statepath.Path(root, "marshal", name)
 			if err := statepath.CheckPath(root, path); err != nil {
 				return "", "", err
 			}
-			profile += darwinFileRule("allow file-write*", path)
-			profile += "(deny file-write-unlink (literal " + strconv.Quote(path) + "))"
+			profile += "(allow file-write* (literal " + strconv.Quote(path) + "))"
 		}
 		for _, path := range []string{"state.db", "state.db-wal", "state.db-shm", "state.db-journal", "knowledge", "backups", "architecture"} {
 			profile += darwinFileRule("deny file-read* file-write*", statepath.Path(root, path))
@@ -223,6 +229,9 @@ func codexFilesystemProfile(env []string, dir string, planner, readOnly bool) (s
 	tempParent := os.TempDir()
 	if planner {
 		tempParent = statepath.Path(root, "marshal")
+		if err := statepath.CheckPath(root, tempParent); err != nil {
+			return "", "", err
+		}
 		if err := os.MkdirAll(tempParent, 0700); err != nil {
 			return "", "", err
 		}

@@ -93,7 +93,14 @@ func TestCodexRuntimeWriteRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{codexHome, filepath.Join(codexHome, "config.toml"), filepath.Join(codexHome, "auth.json")} {
+	root, err = filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{
+		codexHome, filepath.Join(codexHome, "config.toml"), filepath.Join(codexHome, "auth.json"),
+		statepath.Path(root, "marshal"), statepath.Path(root, "proposals"),
+	} {
 		if strings.Contains(profile, darwinFileRule("allow file-write*", path)) {
 			t.Errorf("unexpected write grant for %s", path)
 		}

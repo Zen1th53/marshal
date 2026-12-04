@@ -536,8 +536,8 @@
     },
     {
       "path": "docs/configuration.md",
-      "sha256": "a040f51628bc2f4476a8f9c63f97bc5a97ee324d6e0e7cbcc67cec7d7748fa0a",
-      "bytes": 29063
+      "sha256": "c55af38fc34ac8781a6e076a0a5e9b4bf0493b9e6fda42058d76024c50661c19",
+      "bytes": 29150
     },
     {
       "path": "docs/faq.md",
@@ -546,8 +546,8 @@
     },
     {
       "path": "docs/features.yaml",
-      "sha256": "c6720df5a4d86b1d21c8731cacce2e9078207c8e9b74cc94f877dc42b4c7f548",
-      "bytes": 137176
+      "sha256": "e0ef523e3040401423cc24c7d33e0ca28e587253d749aa31828c52bfe15d46ae",
+      "bytes": 137203
     },
     {
       "path": "docs/getting-started.md",
@@ -18431,13 +18431,13 @@
     },
     {
       "path": "internal/workerlaunch/codex.go",
-      "sha256": "860157320df50df283486a78932272eac49eb3ee004bc72ade2cec50364aa862",
-      "bytes": 8146
+      "sha256": "4e7dad97c9ea3eba3f09466ce52fba786e9e52a543796efbc8b0357bda98d265",
+      "bytes": 8544
     },
     {
       "path": "internal/workerlaunch/codex_test.go",
-      "sha256": "6c54144f6666053dd94f830922d47f6b2a5a555f9916ca4c909718f9105068e4",
-      "bytes": 4295
+      "sha256": "f11f229793306c5e5bf3b942f3ca599f383de8e75c627dfb914bef9c33ce472a",
+      "bytes": 4447
     },
     {
       "path": "internal/workerlaunch/credential.go",
@@ -18446,8 +18446,8 @@
     },
     {
       "path": "internal/workerlaunch/credential_darwin_test.go",
-      "sha256": "7228789463ad33690019eb477134afa4ea27f2e6c0a48f86117025b9e3c2ccca",
-      "bytes": 4194
+      "sha256": "db46983c050e642722c26f0a2b301084ffc3360e944a3e990a16b3da84168f5b",
+      "bytes": 4458
     },
     {
       "path": "internal/workerlaunch/credential_linux_test.go",

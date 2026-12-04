@@ -79,8 +79,11 @@ set -eu
 test "$1" = "-c"
 test "$2" = 'sandbox_mode="danger-full-access"'
 test ! -r "$STATE/state.db"
-touch "$STATE/marshal/plan"
-touch "$STATE/proposals/proposal"
+if touch "$STATE/marshal/unrelated" 2>/dev/null; then exit 7; fi
+if touch "$STATE/proposals/proposal" 2>/dev/null; then exit 8; fi
+mkdir -p "$STATE/marshal/plan/tasks"
+touch "$STATE/marshal/plan/REQUIREMENTS.md" "$STATE/marshal/plan/tasks/task.md"
+touch "$STATE/marshal/plan-draft.json" "$STATE/marshal/plan-draft.json.ready"
 mkdir "$CODEX_HOME/sessions"
 touch "$CODEX_HOME/sessions/rollout.jsonl" "$CODEX_HOME/state_5.sqlite-wal"
 case "$TMPDIR" in

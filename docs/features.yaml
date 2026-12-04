@@ -776,7 +776,7 @@ features:
 
   - id: TUI-CMD-marshal-chat
     status: unknown
-    name: Open or retry structured and paste chat with retained owner input and bounded crash recovery
+    name: Open or retry structured and paste chat with retained input, bounded recovery and restricted macOS Codex planner writes
     editions: [default, governed]
     sources:
       - internal/tui/commands_marshal.go

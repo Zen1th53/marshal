@@ -314,15 +314,17 @@ On macOS, Marshal's Seatbelt profile is the OS boundary for launched Codex
 chat, workers and model checks. Codex uses `danger-full-access` inside that
 boundary to avoid a second Seatbelt application, which can fail at startup with
 `sandbox_apply: Operation not permitted`. The enclosing profile still protects
-operator credentials and sockets. The planner can write to its plan and
-proposal directories, with read-only access to the rest of the project and direct
-access to private state denied. Each planner launch gets a private temporary
-directory under its plan directory. Codex checks have read-only project access,
+operator credentials and sockets. The planner has read-only project access,
+with write access to its private per-launch temporary directory, the interactive
+plan pack directory (`marshal/plan/` under the edition's state directory), and
+the adjacent `plan-draft.json` and `plan-draft.json.ready` files. Direct access
+to private state is denied. Codex checks have read-only project access,
 and workspace-write launches can edit their assigned checkout. Confined Codex
 launches can write only the runtime session, log and state paths under the
 provider home. Configuration and credentials there are read-only. The planner's
-scoped MCP service accesses state through its own launch-specific Unix relay. Codex
-launches outside Marshal's macOS boundary retain their provider sandbox settings.
+scoped MCP service handles proposal submissions through its launch-specific Unix
+relay. Codex launches outside Marshal's macOS boundary retain their provider
+sandbox settings.
 
 Trusted terminal presentation relays and the egress bootstrap stay outside the
 worker boundary; they run fixed host code, never provider commands. They do not
