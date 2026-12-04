@@ -51,40 +51,94 @@ func TestReviewPageRendersInHeadlessChromium(t *testing.T) {
 	}
 }
 
-// Exercise the shipped JavaScript with the renderer option still present when
-// the page consumes its token, and check the compound SVG arrives asynchronously.
+// The token is required for access. The layout query is optional.
 func TestRoomyReviewInHeadlessChromium(t *testing.T) {
 	browser := os.Getenv("MARSHAL_BROWSER_CHECK")
 	if browser == "" {
 		t.Skip("set MARSHAL_BROWSER_CHECK to run the browser check")
 	}
-	r := builderReview(t, filepath.Join(t.TempDir(), "state"), nil, nil)
-	token := "fixture-token-with-more-than-sixteen-characters"
-	handler := r.Handler(token)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
-		if q.URL.Path != "/" {
-			handler.ServeHTTP(w, q)
-			return
-		}
-		recorder := httptest.NewRecorder()
-		handler.ServeHTTP(recorder, q)
-		for k, values := range recorder.Header() {
-			for _, value := range values {
-				w.Header().Add(k, value)
+	for _, tc := range []struct {
+		name, query string
+		fail        bool
+	}{
+		{name: "default"},
+		{name: "renderer failure", fail: true},
+		{name: "explicit classic", query: "&layout=classic"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := builderReview(t, filepath.Join(t.TempDir(), "state"), nil, nil)
+			token := "fixture-token-with-more-than-sixteen-characters"
+			handler := r.Handler(token)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+				if tc.fail && q.URL.Path == "/api/roomy" {
+					http.Error(w, "renderer unavailable", http.StatusServiceUnavailable)
+					return
+				}
+				if q.URL.Path != "/" {
+					handler.ServeHTTP(w, q)
+					return
+				}
+				recorder := httptest.NewRecorder()
+				handler.ServeHTTP(recorder, q)
+				for k, values := range recorder.Header() {
+					for _, value := range values {
+						w.Header().Add(k, value)
+					}
+				}
+				io.WriteString(w, recorder.Body.String()+`<script>
+const realFetch=fetch;
+globalThis.fetch=async (...args)=>{
+ if(args[0]==='/api/roomy'){
+  document.body.dataset.roomyRequested='true';
+  document.body.dataset.waitedForRoomy=String($('diagram').hasAttribute('hidden')&&!$('diagram').childElementCount);
+ }
+ return realFetch(...args);
+};
+const probe=setInterval(()=>{
+ const n=$('roomy-node-capture'),svg=$('roomy-svg'),host=$('roomy-canvas'),diagram=$('diagram');
+ if(!n&&!diagram.querySelector('[data-id="capture"]'))return;
+ clearInterval(probe);
+ const result=document.body.dataset;
+ result.classicVisible=String(getComputedStyle(diagram).display!=='none');
+ result.roomyVisible=String(!host.hidden&&!!svg);
+ result.messageVisible=String(getComputedStyle($('message')).display!=='none'&&$('message').classList.contains('error'));
+ if(!n)return;
+ n.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+ result.roomySelected=String(!$('editor').hidden&&target.id==='capture');
+ $('close').click();
+ const edge=$('roomy-edge-counts');
+ edge.dispatchEvent(new KeyboardEvent('keydown',{key:' ',bubbles:true,cancelable:true}));
+ result.roomyKeyboard=String(target.kind==='connection'&&target.id==='counts'&&edge.tabIndex===0);
+ result.roomyLegend=String(!!$('legend-current').textContent&&getComputedStyle($('change-legend')).display!=='none');
+ result.roomyNatural=String(Math.abs(svg.getBoundingClientRect().width-Number(svg.getAttribute('width')))<1);
+ result.roomyScroll=String(host.scrollHeight>host.clientHeight&&host.scrollWidth>host.clientWidth);
+},50);
+</script>`)
+			}))
+			defer srv.Close()
+			cmd := exec.Command(browser, "--headless=new", "--disable-gpu", "--disable-background-networking", "--window-size=320,300", "--virtual-time-budget=4000", "--dump-dom", srv.URL+"/?token="+token+tc.query)
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("browser failed: %v\n%s", err, out)
 			}
-		}
-		io.WriteString(w, recorder.Body.String()+`<script>const probe=setInterval(()=>{const n=document.getElementById('roomy-node-capture'),svg=document.getElementById('roomy-svg'),host=document.getElementById('roomy-canvas');if(!n)return;clearInterval(probe);n.dispatchEvent(new MouseEvent('click',{bubbles:true}));document.body.dataset.roomySelected=String(!document.getElementById('editor').hidden);document.body.dataset.roomyNatural=String(Math.abs(svg.getBoundingClientRect().width-Number(svg.getAttribute('width')))<1);document.body.dataset.roomyScroll=String(host.scrollHeight>host.clientHeight&&host.scrollWidth>host.clientWidth);},50);</script>`)
-	}))
-	defer srv.Close()
-	cmd := exec.Command(browser, "--headless=new", "--disable-gpu", "--window-size=320,300", "--virtual-time-budget=4000", "--dump-dom", srv.URL+"/?token="+token+"&layout=roomy")
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("browser failed: %v\n%s", err, out)
-	}
-	dom := string(out)
-	for _, want := range []string{`id="roomy-canvas"`, `id="roomy-svg"`, `id="roomy-node-capture"`, `overflow: auto`, `max-width: none`, `data-roomy-selected="true"`, `data-roomy-natural="true"`, `data-roomy-scroll="true"`} {
-		if !strings.Contains(dom, want) {
-			t.Errorf("compound browser drawing missing %q", want)
-		}
+			dom := string(out)
+			want := []string{`data-classic-visible="true"`, `data-roomy-visible="false"`}
+			switch {
+			case tc.fail:
+				want = append(want, `data-roomy-requested="true"`, `data-waited-for-roomy="true"`, `data-message-visible="true"`, `id="message" role="status" class="error">Could not load the roomy layout. Showing the classic layout.</div>`)
+			case tc.query != "":
+				want = append(want, `data-message-visible="false"`)
+				if strings.Contains(dom, `data-roomy-requested="true"`) {
+					t.Error("explicit classic requested the roomy drawing")
+				}
+			default:
+				want = []string{`id="roomy-svg"`, `id="roomy-node-capture"`, `data-waited-for-roomy="true"`, `data-classic-visible="false"`, `data-roomy-visible="true"`, `data-message-visible="false"`, `data-roomy-selected="true"`, `data-roomy-keyboard="true"`, `data-roomy-legend="true"`, `data-roomy-natural="true"`, `data-roomy-scroll="true"`}
+			}
+			for _, value := range want {
+				if !strings.Contains(dom, value) {
+					t.Errorf("browser drawing missing %q", value)
+				}
+			}
+		})
 	}
 }

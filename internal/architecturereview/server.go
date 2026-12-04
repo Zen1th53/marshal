@@ -32,9 +32,9 @@ func (r *Review) Handler(token string) http.Handler {
 			w.WriteHeader(status)
 			_, _ = w.Write(body)
 		}
-		// Only the default view and the roomy renderer are supported.
+		// Only the roomy and classic layouts are supported.
 		for _, layout := range q.URL.Query()["layout"] {
-			if layout != "" && layout != "roomy" {
+			if layout != "" && layout != "roomy" && layout != "classic" {
 				reply(http.StatusBadRequest, map[string]any{"error": "Unsupported layout"})
 				return
 			}

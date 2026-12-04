@@ -531,8 +531,8 @@
     },
     {
       "path": "docs/board-and-keys.md",
-      "sha256": "eec528e107717600e27381fd06c689b3e86df541b99dd6cb5ab6a2f1ffa83b06",
-      "bytes": 22976
+      "sha256": "24717ecb0ee4b861ff9cc0510e4d2bb93b545e7f7293409faa32b953d3415795",
+      "bytes": 23696
     },
     {
       "path": "docs/configuration.md",
@@ -546,8 +546,8 @@
     },
     {
       "path": "docs/features.yaml",
-      "sha256": "0631d4f58836e9b61fe0124527127cdc3367be4fca3bc9263542841bea2b1d48",
-      "bytes": 130970
+      "sha256": "c605e2481115eb4fa6db7edc2f8b776da9ee35d9f577ad147e765a17c3c7d419",
+      "bytes": 131366
     },
     {
       "path": "docs/getting-started.md",
@@ -5591,13 +5591,13 @@
     },
     {
       "path": "internal/architecturecodec/roomy.go",
-      "sha256": "2243da0b1935f7e573c427fabd477a08372245833a86ecc9a8b820f64722d3ad",
-      "bytes": 19480
+      "sha256": "68bfe99a718775e6cb2604e40fdb71a9f7f7820937867fe18b761ca2c97e581c",
+      "bytes": 19668
     },
     {
       "path": "internal/architecturecodec/roomy_test.go",
-      "sha256": "7547f1e26a46ab069e8225daea27b3698dfd922a11d3ddcb6c9a4edc5be99fe2",
-      "bytes": 10098
+      "sha256": "bd8f2b1d7005d8e72ddd023d750dc087f69a31d13893f564b2d44a5cf3191904",
+      "bytes": 11342
     },
     {
       "path": "internal/architecturecodec/testdata/roomy-layout-large.svg",
@@ -5711,13 +5711,13 @@
     },
     {
       "path": "internal/architecturereview/review.html",
-      "sha256": "cca17173d407bce10e1474d4820dceb344c5f1053204f7b5af76b3ea21cc69d0",
-      "bytes": 93993
+      "sha256": "96f4e5cc5c51c07d922b75fe2ef84ce6f0ebbb84cdbec6825a06f087edec1276",
+      "bytes": 101396
     },
     {
       "path": "internal/architecturereview/review_browser_test.go",
-      "sha256": "a469ac8bfa1b841a3d76d3fc137319a8ad4610689f78f1d9196a07498fcf89d8",
-      "bytes": 3993
+      "sha256": "da8b3e312a776b9a56074c1c57cdaea3be80b9a28b5ce9ac88451283a8c31816",
+      "bytes": 5992
     },
     {
       "path": "internal/architecturereview/review_test.go",
@@ -5731,18 +5731,18 @@
     },
     {
       "path": "internal/architecturereview/server.go",
-      "sha256": "b77f182276de11d0429f908ee96f1f95cdb4fb950822715f51504e9282bef402",
-      "bytes": 7504
+      "sha256": "5cbce620e2212ef2c074221ddbe20f2eb2a628bbe4e5466022cd67b5c964e63a",
+      "bytes": 7517
     },
     {
       "path": "internal/architecturereview/server_security_test.go",
-      "sha256": "5ef4a792bd76c545e4b8a72644cd2103eabde66dbe698e0a3ef1032d452ccd66",
-      "bytes": 2557
+      "sha256": "49ac3f2876b0ede407efa13a7f2009d1f105efd62aaf702be001c5d8bd88d045",
+      "bytes": 2644
     },
     {
       "path": "internal/architecturereview/testdata/lifecycle.cjs",
-      "sha256": "30710e5a66f2142e510785f462d6a7dbf98cd81c28ba7bd062b341c218d47ad5",
-      "bytes": 18867
+      "sha256": "230b37186f663c09da014739cd68579865f2f2e5b87987f199c60084b1201af7",
+      "bytes": 28424
     },
     {
       "path": "internal/architecturereview/testdata/lifecycle.json",
@@ -15246,8 +15246,8 @@
     },
     {
       "path": "internal/tui/marshal_architecture.go",
-      "sha256": "51d88efb74ee8c3f4a3c2a55ead02c4104605803ebb365529d171ecdbbb928db",
-      "bytes": 9289
+      "sha256": "f938900fefd3e86c2cba35f74463f033a4afeee2cb99005414f4e7bed1cf5182",
+      "bytes": 9131
     },
     {
       "path": "internal/tui/marshal_architecture_test.go",
@@ -16051,8 +16051,8 @@
     },
     {
       "path": "internal/tui/owner_only_links_test.go",
-      "sha256": "fa90dce35be7a663bb194c9e14a46f02887ff15f466206930d97a07cfb67c833",
-      "bytes": 2333
+      "sha256": "c54f04f8742b898c1b0bc20ddd39aa75c482495b6dca307971014abb9e794b0a",
+      "bytes": 2955
     },
     {
       "path": "internal/tui/owner_sees_self_approval_extreme_test.go",
