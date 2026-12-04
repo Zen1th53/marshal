@@ -18415,6 +18415,11 @@
       "bytes": 12030
     },
     {
+      "path": "internal/workerlaunch/credential_darwin_test.go",
+      "sha256": "eacae8189c1c0459d647f20bab4d4d795dbbdd2f4c7124e7cc2fcde70a24b0ae",
+      "bytes": 1423
+    },
+    {
       "path": "internal/workerlaunch/credential_linux_test.go",
       "sha256": "88aa97c535e58b47c445de93a1fb877f090f3874cb16eb90bde11a9252730be1",
       "bytes": 9136
