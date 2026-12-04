@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -2066,6 +2067,13 @@ func (w *Workspace) refreshCompletion() {
 		w.completionCycled = false
 		w.completionText = text
 	}
+	w.completer.ctx.Subcommands["/marshal"] = marshalSubcommands
+	delete(w.completer.ctx.Subcommands, "/marshal tasks")
+	if strings.HasPrefix(w.composer.Text(), "/marshal") && w.manualPlanningVisible() {
+		w.completer.ctx.Subcommands["/marshal"] = append(slices.Clone(marshalSubcommands), "plan", "tasks")
+		w.completer.ctx.Subcommands["/marshal tasks"] = []string{"import"}
+	}
+
 	word, matches := w.completer.Suggest(w.composer.Text(), w.composer.CursorPos())
 	if len(matches) == 0 || !completionTrigger(w.composer.Text(), word) {
 		w.closeCompletion()

@@ -36,6 +36,40 @@ capitalization. Names such as `payment-integration` are allowed. If plan validat
 or binding reports a reserved ID, rename the task and update any dependencies
 that refer to it.
 
+### Manual planning
+
+Manual planning controls are implemented behind the project work-mode
+setting. The current release offers Auto only. The owner-facing choice and
+the remaining Manual run commands are pending.
+
+| Owner action | Terminal Board | Web Board |
+| --- | --- | --- |
+| Save the goal and wait | `/goal create <outcome>` or `/goal <outcome>` | **Save goal** |
+| Save requirements and design | `/marshal plan [<goal>]` | **Draft requirements and design** |
+| Open an architecture review | `/marshal architecture [<goal>]` | **Open architecture review** |
+| Create the task graph | `/marshal tasks` | **Generate tasks** |
+| Import a published task graph | `/marshal tasks import` | **Import published tasks** |
+| Record plan approval or bind an existing approved plan | `/marshal approve` or `/marshal use-plan` | **Approve plan** or **Bind approved plan** |
+
+If you supply a goal to plan or architecture before saving one, the action
+saves the goal and stops. Run the planning action again to start that stage.
+Task generation and import require a saved goal. When the active goal revision
+has a ready or approved plan, the Web Board hides generation and import and
+offers **Bind approved plan** when the approved plan has routes.
+
+Each action stops after its result is saved. Planning notes and architecture
+belong to the exact goal revision. Accepting that architecture records its
+revision, and reopening it shows the saved review in read-only mode. Task
+generation may proceed without acceptance when the execution path has no
+architecture artifact dependency. A path requiring a canonical Process 04
+plan still uses that plan and its required evidence. Approval and binding
+leave tasks queued.
+
+An explicitly imported task draft uses the usual task JSON inside a
+`draft` field, with `goal_id` and `goal_revision` alongside it. The
+publication uses the existing plan draft file and ready marker under the
+project runtime directory. A draft for a prior revision is refused.
+
 ---
 
 ## 2. Workers (Dispatching Phase)

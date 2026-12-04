@@ -24,6 +24,10 @@ func (w *Workspace) architectureReviewHooks() app.ArchitectureReviewHooks {
 // contract, when one was bound inside the Accept) is accepted, closes the
 // Architecture view and moves the run on without any key.
 func (w *Workspace) browserAccepted(state json.RawMessage) {
+	if manual, err := w.manualMode(context.Background()); err != nil || manual {
+		w.manualBrowserAccepted(state)
+		return
+	}
 	var decoded struct {
 		Revision json.Number       `json:"revision"`
 		Builders map[string]string `json:"builders"`
@@ -211,4 +215,10 @@ func architectureCause(err error) string {
 		cause += "."
 	}
 	return cause
+}
+
+func (w *Workspace) manualBrowserAccepted(_ json.RawMessage) {
+	w.RecordActivity("Architecture accepted. Use /marshal tasks to prepare tasks.")
+	w.wakeArch()
+	w.requestRepaint()
 }

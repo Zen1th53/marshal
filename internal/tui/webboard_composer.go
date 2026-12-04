@@ -62,6 +62,9 @@ func (w *Workspace) webComposerBinding(op string, run marshal.Run, revision int6
 	if run.State == marshal.Closed {
 		return 0, "", false
 	}
+	if run.Settings.EffectiveWorkMode() == marshal.WorkModeManual && (op == "run/goal.intake" || op == "run/goal.amend.propose") {
+		return 0, "", false
+	}
 	switch op {
 	case "run/chat.send":
 		if !w.webChatReachable() {

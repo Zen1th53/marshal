@@ -2423,6 +2423,82 @@ features:
         anchor: 'settingscatalog.Apply('
         kind: control
 
+  - id: manual-planning-plan
+    status: partial
+    name: Manual requirements and design notes (operator availability pending)
+    editions: [default, governed]
+    sources:
+      - internal/app/marshal_manual.go
+      - internal/tui/marshal_manual.go
+      - internal/tui/webboard_manual.go
+      - internal/webboard/page/app.js
+    tests:
+      - internal/app.TestManualPlanningStagesStopAtTheirBoundaries
+      - internal/tui.TestManualGoalIntakeStopsBeforePlanning
+      - internal/tui.TestManualPlanningOnBothBoards
+    docs:
+      - docs/how-it-works.md#manual-planning
+      - docs/board-and-keys.md#manual-planning-controls
+    web:
+      - routeOrCommand: "#home"
+        anchor: 'Draft requirements and design'
+        kind: control
+    tui:
+      - routeOrCommand: /marshal plan
+        anchor: 'case "plan":'
+        kind: control
+
+  - id: manual-planning-architecture
+    status: partial
+    name: Manual goal-revision architecture review and acceptance (operator availability pending)
+    editions: [default, governed]
+    sources:
+      - internal/app/marshal_manual.go
+      - internal/tui/marshal_manual.go
+      - internal/tui/webboard_manual.go
+      - internal/webboard/page/app.js
+    tests:
+      - internal/app.TestManualPlanningStagesStopAtTheirBoundaries
+      - internal/tui.TestManualGoalIntakeStopsBeforePlanning
+      - internal/tui.TestManualPlanningOnBothBoards
+    docs:
+      - docs/how-it-works.md#manual-planning
+      - docs/board-and-keys.md#manual-planning-controls
+    web:
+      - routeOrCommand: "#home"
+        anchor: 'Open architecture review'
+        kind: control
+    tui:
+      - routeOrCommand: /marshal architecture
+        anchor: 'case "architecture":'
+        kind: control
+
+  - id: manual-planning-tasks
+    status: partial
+    name: Manual task generation and import before an active task plan, with approval without dispatch (operator availability pending)
+    editions: [default, governed]
+    sources:
+      - internal/app/marshal_manual.go
+      - internal/tui/marshal_manual.go
+      - internal/tui/webboard_manual.go
+      - internal/webboard/page/app.js
+    tests:
+      - internal/app.TestManualPlanningStagesStopAtTheirBoundaries
+      - internal/tui.TestManualGoalIntakeStopsBeforePlanning
+      - internal/tui.TestManualPlanningOnBothBoards
+      - internal/tui.TestManualWebTaskActionsFollowActivePlan
+    docs:
+      - docs/how-it-works.md#manual-planning
+      - docs/board-and-keys.md#manual-planning-controls
+    web:
+      - routeOrCommand: "#home"
+        anchor: 'Generate tasks'
+        kind: control
+    tui:
+      - routeOrCommand: /marshal tasks
+        anchor: 'case "tasks":'
+        kind: control
+
   - id: setting-control
     status: unknown
     name: Project setting control (free or strict task instructions)

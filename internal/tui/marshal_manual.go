@@ -1,0 +1,216 @@
+package tui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/plan"
+	"github.com/google/uuid"
+)
+
+const manualPlanningUsage = `  /marshal plan [<goal>]           Save requirements and design for the goal
+  /marshal tasks [import]          Generate tasks or import the bound draft
+`
+
+func (w *Workspace) manualMode(ctx context.Context) (bool, error) {
+	w.mu.RLock()
+	rt := w.runtime
+	w.mu.RUnlock()
+	if rt == nil {
+		return false, nil
+	}
+	return rt.ManualWorkMode(ctx)
+}
+
+func (w *Workspace) manualGoal(ctx context.Context) (model.GoalContract, error) {
+	return w.runtime.ManualGoal(ctx)
+}
+
+func (w *Workspace) manualOwner(ctx context.Context) (context.Context, error) {
+	source := w.controlSource()
+	if source == nil {
+		return nil, model.ErrUnauthorized
+	}
+	a, _ := source.Authority.(*runtimeControlAuthority)
+	if a == nil || a.localControl == nil || a.runtime != w.runtime || !w.runtime.IsLifecycleOwner() {
+		return nil, model.ErrUnauthorized
+	}
+	return a.localControl.Context(ctx), nil
+}
+
+// manualPlanningCommand is used by the terminal and the Web Board. The
+// browser passes the exact goal it advertised, including an empty binding
+// when the command was offered before goal intake.
+func (w *Workspace) manualPlanningCommand(ctx context.Context, stage, text string, expected *model.GoalContract) (string, error) {
+	manual, err := w.manualMode(ctx)
+	if err != nil {
+		return "", err
+	}
+	if !manual {
+		return "", marshal.ErrManualWorkModeUnavailable
+	}
+	ctx, err = w.manualOwner(ctx)
+	if err != nil {
+		return "", err
+	}
+	goal, err := w.manualGoal(ctx)
+	if err != nil && !errors.Is(err, model.ErrGoalNotFound) {
+		return "", err
+	}
+	if expected != nil && (expected.ID != goal.ID || expected.Revision != goal.Revision) {
+		return "", model.ErrGoalConflict
+	}
+	text = strings.TrimSpace(text)
+	if stage == "goal" && goal.ID != "" {
+		return "", model.ErrGoalConflict
+	}
+	if goal.ID == "" {
+		if text == "" || stage == "tasks" {
+			return "", errors.New("create a goal with /goal create <outcome> first")
+		}
+		goal, err = w.runtime.CommandCreateGoal(ctx, app.CommandEnvelope{
+			ProjectID: w.runtime.ProjectIdentity(), SessionID: w.sessionID,
+			TargetID: "GOAL-" + uuid.NewString(), IdempotencyKey: uuid.NewString(),
+		}, text)
+		if err != nil {
+			return "", err
+		}
+		w.mu.Lock()
+		w.state.Goal = goal
+		w.mu.Unlock()
+		w.requestRepaint()
+		return "Goal saved. Use /marshal plan to draft requirements and design.", nil
+	} else if stage != "tasks" && text != "" && text != goal.DesiredOutcome && text != goal.OriginalRequest {
+		return "", errors.New("the command is bound to the active goal; use /goal edit to change it")
+	}
+
+	m := w.marshalSession()
+	runCtx, holderID, cancel, err := w.reserveMarshalOperationAs(ctx, marshal.OperationHolder{Kind: stage, Title: "Manual " + stage})
+	if err != nil {
+		return "", err
+	}
+	defer m.finishHolder(holderID, cancel, false)
+	runID := fmt.Sprintf("RUN-%d", time.Now().UTC().UnixNano())
+	service, provider, _, err := w.marshalService(runCtx, runID)
+	if err != nil {
+		return "", err
+	}
+	switch stage {
+	case "plan":
+		notes, err := w.runtime.ManualPlan(runCtx, service, goal)
+		if err != nil {
+			return "", err
+		}
+		return "Requirements and design saved.\n\nRequirements\n" + notes.Requirements + "\n\nDesign\n" + notes.Design, nil
+	case "architecture":
+		return w.openManualArchitecture(ctx, runCtx, m, service, goal, expected == nil)
+	case "tasks":
+		var data []byte
+		if text == "import" {
+			var found bool
+			data, found, err = consumeMarshalDraft(service.Repository)
+			if err != nil {
+				return "", err
+			}
+			if !found {
+				return "", errors.New("there is no published task draft to import")
+			}
+		}
+		run, err := w.runtime.ManualTasks(runCtx, service, runID, goal, data)
+		if err != nil {
+			return "", err
+		}
+		m.mu.Lock()
+		m.runID, m.service, m.provider, m.amended, m.pending = runID, service, provider, false, nil
+		m.approvals = nil
+		m.mu.Unlock()
+		w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "tasks saved · /marshal approve"))
+		return "Tasks saved for the active goal. Use /marshal approve to record approval.", nil
+	}
+	return "", model.ErrInvalid
+}
+
+func (w *Workspace) manualPlanningVisible() bool {
+	manual, _ := w.manualMode(context.Background())
+	return manual
+}
+
+func (w *Workspace) approveManualPlan(ctx context.Context, expectedRun string, expectedRevision int64, reviewed *app.PlanApprovalSnapshot) (string, error) {
+	ctx, err := w.manualOwner(ctx)
+	if err != nil {
+		return "", err
+	}
+	m, service, id, provider, err := w.marshalActive(ctx)
+	if err != nil {
+		return "", err
+	}
+	if expectedRun != "" && id != expectedRun {
+		return "", model.ErrConflict
+	}
+	runCtx, holder, cancel, err := w.reserveMarshalOperationAs(ctx, marshal.OperationHolder{RunID: id, Kind: "approve", Title: "Approving Manual plan"})
+	if err != nil {
+		return "", err
+	}
+	defer m.finishHolder(holder, cancel, false)
+	run, err := service.Snapshot(runCtx, id)
+	if err != nil {
+		return "", err
+	}
+	if run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
+		return "", app.ErrManualStageRequiresOwner
+	}
+	snapshot, err := service.PlanApprovalSnapshot(runCtx, id)
+	if err != nil {
+		return "", err
+	}
+	if expectedRevision != 0 && expectedRevision != snapshot.Revision || reviewed != nil && *reviewed != snapshot {
+		return "", model.ErrConflict
+	}
+	approved := *service
+	approved.ApprovalActor = func(_ context.Context, runID, purpose string) (string, error) {
+		if runID != id || purpose != "plan" {
+			return "", model.ErrUnauthorized
+		}
+		return marshalOperator(), nil
+	}
+	run, err = approved.Approve(runCtx, id, snapshot)
+	if err != nil {
+		return "", err
+	}
+	w.marshalPublish(m, id, newMarshalPanel(id, provider, run, "plan approved"))
+	return "Plan approval recorded.", nil
+}
+
+func (w *Workspace) useManualPlan(ctx context.Context, p plan.ExecutionPlan) (string, error) {
+	ctx, err := w.manualOwner(ctx)
+	if err != nil {
+		return "", err
+	}
+	runID := fmt.Sprintf("RUN-%d", time.Now().UTC().UnixNano())
+	m := w.marshalSession()
+	runCtx, holder, cancel, err := w.reserveMarshalOperationAs(ctx, marshal.OperationHolder{RunID: runID, Kind: "use_plan", Title: "Binding approved plan"})
+	if err != nil {
+		return "", err
+	}
+	defer m.finishHolder(holder, cancel, false)
+	service, provider, _, err := w.marshalService(runCtx, runID)
+	if err != nil {
+		return "", err
+	}
+	run, err := service.BindManualApprovedPlan(runCtx, runID, p.ID, p.Version)
+	if err != nil {
+		return "", err
+	}
+	m.mu.Lock()
+	m.runID, m.service, m.provider, m.amended, m.pending = runID, service, provider, false, nil
+	m.approvals = nil
+	m.mu.Unlock()
+	w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "approved plan bound"))
+	return "Approved plan bound to the goal.", nil
+}

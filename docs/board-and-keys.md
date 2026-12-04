@@ -290,3 +290,12 @@ including idle and incomplete HTTP requests. Excess connections are closed befor
 HTTP handler allocation; disconnecting releases capacity. These account-wide
 resource bounds do not reserve capacity for a particular client or prevent a
 same-account process from repeatedly occupying all available slots.
+
+
+### Manual planning controls
+
+The project setting currently offers Auto. When Manual is enabled, both
+Boards expose the same owner actions for the active goal. See
+[Manual planning](how-it-works.md#manual-planning) for the command and button
+names. The Web Board offers goal intake before a run exists and links to the
+goal's separate browser review for architecture acceptance.

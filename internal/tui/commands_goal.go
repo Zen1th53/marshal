@@ -57,6 +57,13 @@ func (h *CommandHandler) handleGoalMutation(ctx context.Context, verb, text stri
 	if strings.TrimSpace(text) == "" {
 		return goalUsage, nil
 	}
+	manual, err := h.ws.manualMode(ctx)
+	if err != nil {
+		return "", err
+	}
+	if manual && verb == "create" {
+		return h.ws.manualPlanningCommand(ctx, "goal", text, nil)
+	}
 	source := h.ws.controlSource()
 	authority, ok := source.Authority.(*runtimeControlAuthority)
 	if !ok || authority == nil || authority.runtime == nil {
@@ -66,11 +73,17 @@ func (h *CommandHandler) handleGoalMutation(ctx context.Context, verb, text stri
 		return "", authority.localControlErr
 	}
 	goal, err := authority.CurrentGoal(ctx)
+	if manual {
+		goal, err = h.ws.manualGoal(ctx)
+	}
 	if err != nil && !errors.Is(err, model.ErrGoalNotFound) {
 		return "", err
 	}
 	key := uuid.NewString()
 	envelope := app.CommandEnvelope{ProjectID: authority.runtime.ProjectIdentity(), SessionID: h.ws.sessionID, TargetID: goal.ID, ExpectedVersion: goal.Revision, IdempotencyKey: key}
+	if manual && goal.ID != "" {
+		envelope.SessionID = goal.SessionID
+	}
 	if verb == "create" {
 		envelope.TargetID = "GOAL-" + uuid.NewString()
 		envelope.ExpectedVersion = 0
@@ -93,6 +106,11 @@ func (h *CommandHandler) handleGoalMutation(ctx context.Context, verb, text stri
 func (h *CommandHandler) handleGoalShortForm(ctx context.Context, text string) (string, error) {
 	if strings.TrimSpace(text) == "" {
 		return goalUsage, nil
+	}
+	if manual, err := h.ws.manualMode(ctx); err != nil {
+		return "", err
+	} else if manual {
+		return h.handleGoalMutation(ctx, "create", text)
 	}
 	if source := h.ws.controlSource(); source != nil {
 		if authority, ok := source.Authority.(*runtimeControlAuthority); ok && authority != nil && authority.runtime != nil && authority.localControlErr == nil {

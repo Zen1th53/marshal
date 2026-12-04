@@ -24,6 +24,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/project"
+	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/tmux"
@@ -38,7 +39,7 @@ const marshalUsage = `Marshal mode — one model plans with you, then marshals t
   /marshal web copy                Copy a new one-use Web Board link to the clipboard (pbcopy on macOS)
   /marshal draft discard           Discard an unimported draft and reopen chat
   /marshal draft discard stored    Discard the current stored draft
-  /marshal <goal>                  Draft a plan for the goal; governed tasks need current Process 04 evidence
+  /marshal <goal>                  In Auto, draft a plan for the goal; governed tasks need current Process 04 evidence
   /marshal import <TASK-id> <check>  Review a finished CLI task through normal approval and merge
     Check is the raw shell text after TASK-id; quotes and spacing are preserved.
     Example: /marshal import TASK-123 test "$(cat hello.txt)" = "hello world"
@@ -111,18 +112,20 @@ type marshalSession struct {
 	nextStop []string
 	// onIdle runs after a reserved step finishes when a switch or a task move
 	// is queued.
-	onIdle                  func()
-	integrityAlertRunID     string
-	approving               bool
-	amended                 bool
-	pending                 *marshalAmendment
-	approvals               map[string]bool
-	architecture            *app.ArchitectureReviewSession
-	architectureStarting    bool
-	architectureOccurrences []string
-	architectureReason      string
-	architectureStart       func(context.Context, string, string) (*app.ArchitectureReviewSession, error)
-	architectureBrowser     func(context.Context, string) error
+	onIdle                    func()
+	integrityAlertRunID       string
+	approving                 bool
+	amended                   bool
+	pending                   *marshalAmendment
+	approvals                 map[string]bool
+	architecture              *app.ArchitectureReviewSession
+	manualArchitectureGoal    model.GoalContract
+	manualArchitectureRequest string
+	architectureStarting      bool
+	architectureOccurrences   []string
+	architectureReason        string
+	architectureStart         func(context.Context, string, string) (*app.ArchitectureReviewSession, error)
+	architectureBrowser       func(context.Context, string) error
 	// held is the set of plan task IDs the Marshal's holds cover, keyed by
 	// heldRunID so a hold never touches another run's tasks; pinned is the
 	// part of it the owner asked to hold until released (a hold with
@@ -357,14 +360,35 @@ func marshalEditDistance(a, b string) int {
 
 func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (string, error) {
 	w := h.ws
+	// Guidance has no runtime dependencies. Longer phrases remain goals.
+	if len(args) == 1 {
+		if guidance := marshalGuidance(strings.ToLower(args[0])); guidance != "" {
+			return guidance, nil
+		}
+	}
+	manual, err := w.manualMode(ctx)
+	if err != nil {
+		return "", err
+	}
+	usage := marshalUsage
+	if manual {
+		usage += "\n" + manualPlanningUsage
+	}
 	if len(args) == 0 {
 		status, err := w.marshalStatus(ctx)
-		return status + "\n\n" + marshalUsage, err
+		return status + "\n\n" + usage, err
 	}
 	sub := strings.ToLower(args[0])
-	// Only the bare word is guidance; a longer line starting with it is a goal.
-	if guidance := marshalGuidance(sub); guidance != "" && len(args) == 1 {
-		return guidance, nil
+	if manual {
+		switch sub {
+		case "plan":
+			return w.manualPlanningCommand(ctx, sub, strings.Join(args[1:], " "), nil)
+		case "tasks":
+			if len(args) > 2 || len(args) == 2 && args[1] != "import" {
+				return "", errors.New("usage: /marshal tasks [import]")
+			}
+			return w.manualPlanningCommand(ctx, sub, strings.Join(args[1:], " "), nil)
+		}
 	}
 	switch sub {
 	case "help", "status", "approve", "close", "stop", "resume":
@@ -402,7 +426,7 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 		}
 		return w.marshalDiscardDraft()
 	case "help":
-		return marshalUsage, nil
+		return usage, nil
 	case "status":
 		status, err := w.marshalStatus(ctx)
 		return w.decorateMarshalStatus(ctx, status), err
@@ -508,6 +532,9 @@ func marshalRoleBriefing(workers []string, settings marshal.Settings, tier marsh
 	// briefing repeats it last so it follows the run-specific instructions.
 	// Delivering it once, at the end, keeps that order and saves its ~9 KiB.
 	protocol = strings.TrimSuffix(protocol, buildRoleAuthority)
+	if settings.EffectiveWorkMode() == marshal.WorkModeManual {
+		return constitution.ManualPlanningProtocol()
+	}
 	runAuthority := marshalRunAuthorityInstructions(settings)
 	instructions := "Each task may add \"instructions\" (purpose, approach, steps, what to leave alone), \"expected_output\" and \"control\" (\"strict\" or \"free\"). A strict task must carry instructions and its worker is held to them exactly; a free task's worker chooses its own approach within the task's files."
 	if settings.EffectiveControl() == marshal.ControlStrict {
@@ -1414,6 +1441,11 @@ func (w *Workspace) marshalStart(ctx context.Context, goal string) (string, erro
 	if w.runtime == nil || w.runtime.Marshal() == nil {
 		return "", errors.New("Marshal planning requires an attached project runtime; reopen MARSHAL in an initialized project")
 	}
+	if manual, err := w.manualMode(ctx); err != nil {
+		return "", err
+	} else if manual {
+		return "", errors.New("use /marshal plan to draft requirements and design in Manual mode")
+	}
 	m := w.marshalSession()
 	runCtx, holderID, cancel, err := w.reserveMarshalOperationAs(ctx, marshal.OperationHolder{
 		Kind:  "plan",
@@ -1545,6 +1577,15 @@ func (w *Workspace) latestAdmittedMarshalRun(ctx context.Context) (string, marsh
 }
 
 func (w *Workspace) marshalUsePlan(ctx context.Context) (string, error) {
+	if manual, err := w.manualMode(ctx); err != nil {
+		return "", err
+	} else if manual && (w.executionClient == nil || w.executionHost != nil) {
+		p, err := w.store.GetActivePlan(ctx, projectid.ID(w.runtime.ProjectIdentity()))
+		if err != nil {
+			return "", err
+		}
+		return w.useManualPlan(ctx, p)
+	}
 	m := w.marshalSession()
 	runCtx, holderID, cancel, err := w.reserveMarshalOperationAs(ctx, marshal.OperationHolder{
 		Kind:  "use_plan",
@@ -1603,6 +1644,10 @@ func (w *Workspace) marshalUsePlan(ctx context.Context) (string, error) {
 	m.runID, m.service, m.provider, m.amended, m.pending = runID, service, provider, false, nil
 	m.approvals = nil
 	m.mu.Unlock()
+	if run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+		w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "approved plan bound"))
+		return "Approved plan bound to the goal.", nil
+	}
 	w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "running the approved plan"))
 	if err := w.bindCurrentMarshalChatRun(service.Repository, runID); err != nil {
 		w.RecordActivity("Marshal chat recovery binding could not be saved: " + err.Error())
@@ -1720,6 +1765,16 @@ func (w *Workspace) marshalApprove(ctx context.Context) (string, error) {
 }
 
 func (w *Workspace) marshalApproveReviewed(ctx context.Context, reviewed *app.PlanApprovalSnapshot) (string, error) {
+	manual, err := w.manualMode(ctx)
+	if err != nil {
+		return "", err
+	}
+	if manual && (w.executionClient == nil || w.executionHost != nil) {
+		if isAutomaticProposalContext(ctx) {
+			return "", app.ErrManualStageRequiresOwner
+		}
+		return w.approveManualPlan(ctx, "", 0, reviewed)
+	}
 	m, service, runID, provider, err := w.marshalActive(ctx)
 	if err != nil {
 		return "", err
@@ -1727,7 +1782,7 @@ func (w *Workspace) marshalApproveReviewed(ctx context.Context, reviewed *app.Pl
 	if err := refuseUnimportedMarshalDraft(service.Repository); err != nil {
 		return "", err
 	}
-	if reviewed == nil && editionExtreme {
+	if reviewed == nil && editionExtreme && !manual {
 		run, readErr := service.Snapshot(ctx, runID)
 		if readErr != nil {
 			return "", readErr
@@ -1875,6 +1930,10 @@ func (w *Workspace) marshalApproveReviewed(ctx context.Context, reviewed *app.Pl
 		m.mu.Lock()
 		m.amended = false
 		m.mu.Unlock()
+		if run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+			w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "plan approved"))
+			return
+		}
 		if run.Settings.AcceptanceMode == marshal.AcceptMarshal && !run.ValidCloseAuthorization() {
 			_ = w.queueMarshalRunProposal(marshalProposal{action: "deliver"})
 			w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "approved · confirm automatic delivery, or /marshal resume for manual close"))

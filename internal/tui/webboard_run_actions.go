@@ -38,7 +38,7 @@ func webRunOp(op string) bool { return slices.Contains(webRunOps, op) }
 
 // webWorkOp is any op entering a run writer rather than the settings writer.
 func webWorkOp(op string) bool {
-	return strings.HasPrefix(op, "task/") || strings.HasPrefix(op, "lane/") || strings.HasPrefix(op, "run/")
+	return webboard.IsManualOp(op) || strings.HasPrefix(op, "task/") || strings.HasPrefix(op, "lane/") || strings.HasPrefix(op, "run/")
 }
 
 func webRunBinding(run marshal.Run, extra string) string {

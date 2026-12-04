@@ -23,6 +23,7 @@ func (w *Workspace) webWorkCapabilities(ctx context.Context) []webboard.SettingC
 	if !ok || a == nil || a.localControl == nil {
 		return nil
 	}
+	manualCaps := w.webManualCapabilities(ctx)
 	m := w.marshalSession()
 	m.mu.Lock()
 	runID, service := m.runID, m.service
@@ -31,14 +32,17 @@ func (w *Workspace) webWorkCapabilities(ctx context.Context) []webboard.SettingC
 		service = w.runtime.Marshal()
 	}
 	if service == nil || runID == "" {
-		return nil
+		return manualCaps
 	}
 	record, err := service.Store.GetMarshalRun(ctx, service.ProjectID, runID)
 	if err != nil {
-		return nil
+		return manualCaps
+	}
+	if record.Value.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+		return append(manualCaps, w.webComposerCapabilities(record.Value, runID, record.Revision)...)
 	}
 	// Run-wide controls stay reachable while the run is fenced or paused.
-	caps := w.webRunCapabilities(service, record.Value, runID, record.Revision)
+	caps := append(manualCaps, w.webRunCapabilities(service, record.Value, runID, record.Revision)...)
 	caps = append(caps, w.webComposerCapabilities(record.Value, runID, record.Revision)...)
 	if record.Value.CommandFence != "" || record.Value.Operation != nil {
 		return caps
@@ -100,6 +104,11 @@ func (w *Workspace) webWorkCommand(a webboard.Action) webboard.Result {
 		w.mu.RUnlock()
 		if !current {
 			return refused("The project or session changed.")
+		}
+		if webboard.IsManualOp(i.Op) {
+			var result webboard.Result
+			execute, result = w.webManualCommand(i, payload)
+			return result
 		}
 		m := w.marshalSession()
 		m.mu.Lock()
@@ -214,6 +223,10 @@ func (w *Workspace) reconcileWebWork(ctx context.Context) {
 			if readErr == nil && approval.TaskID == i.Key && approval.DecisionCommandKey == key && (approval.Status == "APPROVED" || approval.Status == "CONSUMED") {
 				_ = w.store.FinishWebRequest(ctx, i, store.WebReceipt{RequestID: i.RequestID, Status: "applied", Code: "applied", Revision: i.Revision, Effects: []string{"task-approval"}, Result: "The bound task approval was committed."})
 			}
+			continue
+		}
+		if webboard.IsManualOp(i.Op) {
+			w.reconcileWebMessage(ctx, i)
 			continue
 		}
 		if webComposerOp(i.Op) {

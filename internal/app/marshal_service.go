@@ -441,6 +441,13 @@ func (s *MarshalService) startPlanning(ctx context.Context, runID, goal string, 
 	if s.Model == nil || runID == "" || goal == "" {
 		return marshal.Run{}, errors.New("missing planning input")
 	}
+	settings, err := s.Store.GetMarshalSettings(ctx, s.ProjectID)
+	if err != nil {
+		return marshal.Run{}, err
+	}
+	if settings.Value.EffectiveWorkMode() == marshal.WorkModeManual {
+		return marshal.Run{}, ErrManualStageRequiresOwner
+	}
 	d, err := s.Model.Draft(ctx, goal)
 	if err != nil {
 		return marshal.Run{}, err
@@ -458,6 +465,10 @@ func (s *MarshalService) startPlanning(ctx context.Context, runID, goal string, 
 
 // StartPlanningFromDraft treats an interactive CLI draft as model output.
 func (s *MarshalService) StartPlanningFromDraft(ctx context.Context, runID, goal string, d MarshalDraft, budget marshal.Budget) (marshal.Run, error) {
+	return s.startPlanningFromDraft(ctx, runID, goal, d, budget, nil)
+}
+
+func (s *MarshalService) startPlanningFromDraft(ctx context.Context, runID, goal string, d MarshalDraft, budget marshal.Budget, manual *store.ManualGoalBinding) (marshal.Run, error) {
 	if err := s.requireLifecycleOwner(); err != nil {
 		return marshal.Run{}, err
 	}
@@ -495,6 +506,9 @@ func (s *MarshalService) StartPlanningFromDraft(ctx context.Context, runID, goal
 	if err != nil {
 		return marshal.Run{}, err
 	}
+	if (settings.Value.EffectiveWorkMode() == marshal.WorkModeManual) != (manual != nil) {
+		return marshal.Run{}, ErrManualStageRequiresOwner
+	}
 	if err := settings.Value.Validate(); err != nil {
 		return marshal.Run{}, err
 	}
@@ -506,7 +520,7 @@ func (s *MarshalService) StartPlanningFromDraft(ctx context.Context, runID, goal
 		return marshal.Run{}, err
 	}
 	policySnap := marshal.NewReviewPolicySnapshot(settings.Value.ReviewPolicy, d.Plan.Graph.Digest, "", time.Time{})
-	run := marshal.Run{Compatibility: newMarshalCompatibility(), PlanID: d.Plan.ID, PlanVersion: d.Plan.Version, BaseCommit: strings.TrimSpace(base), Settings: settings.Value, GoalBinding: goal, Budget: budget, Tasks: d.Tasks, State: marshal.Drafting, Pack: d.Pack, ReviewPolicy: policySnap}
+	run := marshal.Run{Compatibility: newMarshalCompatibility(settings.Value.EffectiveWorkMode()), PlanID: d.Plan.ID, PlanVersion: d.Plan.Version, BaseCommit: strings.TrimSpace(base), Settings: settings.Value, GoalBinding: goal, Budget: budget, Tasks: d.Tasks, State: marshal.Drafting, Pack: d.Pack, ReviewPolicy: policySnap}
 	for i := range run.Tasks {
 		if err := marshal.SetTaskState(&run.Tasks[i], marshal.Queued); err != nil {
 			return run, err
@@ -531,7 +545,7 @@ func (s *MarshalService) StartPlanningFromDraft(ctx context.Context, runID, goal
 		}
 		selectionEvent = &event
 	}
-	if err = s.Store.SaveMarshalPlanState(ctx, s.ProjectID, runID, d.Plan, 0, run, 0, selectionEvent); err != nil {
+	if err = s.Store.SaveMarshalPlanState(ctx, s.ProjectID, runID, d.Plan, 0, run, 0, selectionEvent, manual); err != nil {
 		if s.requireOwner != nil && s.requiresCanonicalGovernedApproval() && d.Plan.RequiredProjectContract != nil && errors.Is(err, plan.ErrPlanConflict) {
 			return marshal.Run{}, fmt.Errorf("%w: a Process 04 plan already exists for this confirmed Goal; to change or add work in the existing Marshal run, propose /marshal amend <task-id> <change> with an existing task ID as the first word (added work extends that task's scope); otherwise use /goal edit, reconfirm the revised Goal, then start a new draft", err)
 		}
@@ -559,12 +573,22 @@ func (s *MarshalService) DiscardDraft(ctx context.Context, runID string) error {
 }
 
 func (s *MarshalService) Approve(ctx context.Context, runID string, reviewed ...PlanApprovalSnapshot) (marshal.Run, error) {
+	run, rev, err := s.load(ctx, runID)
 	if s.RequireArchitectureAcceptance != nil {
-		if err := s.RequireArchitectureAcceptance(ctx); err != nil {
-			return marshal.Run{}, err
+		required := err != nil || run.Settings.EffectiveWorkMode() != marshal.WorkModeManual
+		if !required {
+			p, err := s.Store.GetPlan(ctx, run.PlanID, run.PlanVersion)
+			if err != nil {
+				return run, err
+			}
+			required = p.RequiredProjectContract != nil
+		}
+		if required {
+			if err := s.RequireArchitectureAcceptance(ctx); err != nil {
+				return marshal.Run{}, err
+			}
 		}
 	}
-	run, rev, err := s.load(ctx, runID)
 	if err != nil {
 		return run, err
 	}

@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/Zen1th53/marshal/internal/statepath"
 	"io"
 	"net"
 	"net/http"
@@ -21,6 +20,8 @@ import (
 	"github.com/Zen1th53/marshal/internal/architectureworkspace"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
+	"github.com/Zen1th53/marshal/internal/statepath"
+	"github.com/Zen1th53/marshal/internal/store"
 )
 
 // ArchitectureReviewSession owns a local view and its read-only model turns.
@@ -53,6 +54,7 @@ type ArchitectureReviewHooks struct {
 	// the review on the pending project contract itself: no model turn.
 	fromContract    *contractReviewSeed
 	currentContract bool
+	manualGoal      *store.ManualGoalBinding
 	// design, set by StartArchitectureReviewForSession, reads the session's
 	// design review for the browser; nil when there is no session.
 	design func(context.Context) (json.RawMessage, error)
@@ -173,6 +175,12 @@ func (r *Runtime) startArchitectureReview(ctx context.Context, cli *MarshalCLI, 
 			return nil, err
 		}
 	}
+	if hooks.manualGoal != nil {
+		directory = filepath.Join(directory, manualArchitectureKey(*hooks.manualGoal))
+		if err := os.Mkdir(directory, 0700); err != nil && !os.IsExist(err) {
+			return nil, err
+		}
+	}
 	config := architecturereview.Config{Project: r.ProjectIdentity(), ArchitectureID: "architecture-" + r.ProjectIdentity(), StateDir: directory}
 	config.ReadOnly = hooks.currentContract
 	r.configureArchitectureHistory(&config)
@@ -199,7 +207,7 @@ func (r *Runtime) startArchitectureReview(ctx context.Context, cli *MarshalCLI, 
 	}
 	info, err := os.Lstat(file)
 	if err == nil {
-		if goal != "" {
+		if goal != "" && hooks.manualGoal == nil {
 			return nil, errors.New("architecture already exists; submit a selected change request in its browser view")
 		}
 		if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > 128<<10 {
@@ -209,8 +217,19 @@ func (r *Runtime) startArchitectureReview(ctx context.Context, cli *MarshalCLI, 
 		if err != nil {
 			return nil, err
 		}
-		if _, err = architecturereview.ValidateStoredState(data, config.Project); err != nil {
+		packet, err := architecturereview.ValidateStoredState(data, config.Project)
+		if err != nil {
 			return nil, err
+		}
+		if hooks.manualGoal != nil {
+			var saved struct {
+				Status string `json:"status"`
+			}
+			if err := json.Unmarshal(packet, &saved); err != nil {
+				return nil, err
+			}
+			config.ReadOnly = saved.Status == "accepted"
+			config.InspectSaved = config.ReadOnly
 		}
 		var state struct {
 			ArchitectureID string `json:"architecture_id"`
@@ -269,6 +288,11 @@ func (r *Runtime) startArchitectureReview(ctx context.Context, cli *MarshalCLI, 
 		defer turns.Done()
 		turnCtx, turnCancel := context.WithTimeout(serverCtx, 600*time.Second)
 		defer turnCancel()
+		if hooks.manualGoal != nil {
+			if err := r.store.CheckManualGoal(turnCtx, r.ProjectID(), *hooks.manualGoal); err != nil {
+				return nil, err
+			}
+		}
 		var input map[string]json.RawMessage
 		if err := json.Unmarshal(envelope, &input); err != nil {
 			return nil, err
@@ -331,6 +355,12 @@ func (r *Runtime) startArchitectureReview(ctx context.Context, cli *MarshalCLI, 
 		}
 		config.Localize = func(_ context.Context, language string, architecture json.RawMessage) (json.RawMessage, error) {
 			return contractUIFor(architecture, language)
+		}
+	}
+	if hooks.manualGoal != nil {
+		if err := r.store.CheckManualGoal(ctx, r.ProjectID(), *hooks.manualGoal); err != nil {
+			cancel()
+			return nil, err
 		}
 	}
 	review, err := architecturereview.New(config)

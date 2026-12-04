@@ -1,0 +1,169 @@
+package tui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/plan"
+	"github.com/Zen1th53/marshal/internal/projectid"
+	"github.com/Zen1th53/marshal/internal/store"
+	"github.com/Zen1th53/marshal/internal/webboard"
+)
+
+func (w *Workspace) webManualCapabilities(ctx context.Context) []webboard.SettingCapability {
+	if manual, err := w.manualMode(ctx); err != nil || !manual {
+		return nil
+	}
+	if _, err := w.manualOwner(ctx); err != nil {
+		return nil
+	}
+	goal, err := w.manualGoal(ctx)
+	if err != nil && !errors.Is(err, model.ErrGoalNotFound) {
+		return nil
+	}
+	target := webboard.Target{Kind: "goal", ID: goal.ID}
+	if goal.ID == "" {
+		target = webboard.Target{Kind: "project", ID: w.runtime.ProjectID()}
+	}
+	binding := webBindingHash(w.sessionID, goal.ID, fmt.Sprint(goal.Revision))
+	var caps []webboard.SettingCapability
+	add := func(op string) {
+		caps = append(caps, webboard.SettingCapability{Op: "manual/" + op, Target: target, Revision: goal.Revision, AttemptID: binding})
+	}
+	if goal.ID == "" {
+		add("goal")
+	}
+	add("plan")
+	add("architecture")
+	if goal.ID != "" {
+		p, err := w.store.GetActivePlan(ctx, projectid.ID(w.runtime.ProjectIdentity()))
+		hasTaskPlan := p.Goal.GoalID == goal.ID && p.Goal.Revision == goal.Revision &&
+			(p.State == plan.StateReady || p.State == plan.StateApproved)
+		switch {
+		case errors.Is(err, plan.ErrPlanNotFound) || err == nil && !hasTaskPlan:
+			add("tasks")
+			add("tasks.import")
+		case err == nil && p.State == plan.StateApproved && p.Goal.Matches(goal) && len(p.Routes) > 0:
+			add("use-plan")
+			caps[len(caps)-1].AttemptID = webBindingHash(binding, p.ID, fmt.Sprint(p.Version))
+		}
+		m := w.marshalSession()
+		m.mu.Lock()
+		runID := m.runID
+		m.mu.Unlock()
+		if run, err := w.store.GetMarshalRun(ctx, w.runtime.ProjectID(), runID); err == nil &&
+			run.Value.State == marshal.Drafting && run.Value.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+			if p, err := w.store.GetPlan(ctx, run.Value.PlanID, run.Value.PlanVersion); err == nil && p.Goal.Matches(goal) {
+				caps = append(caps, webboard.SettingCapability{Op: "manual/approve", Target: webboard.Target{Kind: "run", ID: runID},
+					Revision: run.Revision, RunID: runID, AttemptID: webBindingHash(binding, p.ID, fmt.Sprint(p.Version))})
+			}
+		}
+	}
+	return caps
+}
+
+func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.SettingPayload) (func() webboard.Result, webboard.Result) {
+	ctx := w.workers.context()
+	eligible := func() bool {
+		for _, c := range w.webManualCapabilities(ctx) {
+			if c.Op == i.Op && c.Target.Kind == i.TargetKind && c.Target.ID == i.Key &&
+				c.RunID == i.RunID && c.Revision == i.Revision && c.AttemptID == i.AttemptID {
+				return true
+			}
+		}
+		return false
+	}
+	if !eligible() {
+		return nil, refused("The goal, plan or selected run changed.")
+	}
+	goal, err := w.manualGoal(ctx)
+	if err != nil && !errors.Is(err, model.ErrGoalNotFound) {
+		return nil, refusedErr(err)
+	}
+	if goal.ID != "" && i.TargetKind != "run" && (goal.ID != i.Key || goal.Revision != i.Revision) ||
+		goal.ID == "" && i.TargetKind != "project" {
+		return nil, refused("The selected goal changed.")
+	}
+
+	st := w.store
+	webMessagesInFlight.Store(i.RequestID, true)
+	if err := st.StartWebRequest(ctx, i, i.AttemptID); err != nil {
+		webMessagesInFlight.Delete(i.RequestID)
+		return nil, refused("The Manual planning request could not be recorded.")
+	}
+	return func() webboard.Result {
+		if !w.startBackground(ctx, func(ctx context.Context) {
+			defer webMessagesInFlight.Delete(i.RequestID)
+			var text string
+			var err error
+			switch {
+			case !eligible():
+				err = model.ErrGoalConflict
+			case i.Op == "manual/use-plan":
+				p, readErr := w.store.GetActivePlan(ctx, projectid.ID(w.runtime.ProjectIdentity()))
+				binding := webBindingHash(webBindingHash(w.sessionID, goal.ID, fmt.Sprint(goal.Revision)), p.ID, fmt.Sprint(p.Version))
+				if readErr != nil || binding != i.AttemptID {
+					err = plan.ErrPlanConflict
+				} else {
+					text, err = w.useManualPlan(ctx, p)
+				}
+			case i.Op == "manual/approve":
+				text, err = w.approveManualPlan(ctx, i.RunID, i.Revision, nil)
+			default:
+				stage, input := strings.TrimPrefix(i.Op, "manual/"), payload.Text
+				if stage == "tasks.import" {
+					stage, input = "tasks", "import"
+				}
+				text, err = w.manualPlanningCommand(ctx, stage, input, &goal)
+			}
+			status := "applied"
+			if err != nil {
+				status, text = "refused", err.Error()
+			}
+			code := status
+			if i.Op == "manual/architecture" && goal.ID != "" && err == nil {
+				code = "manual-architecture-ready"
+				m := w.marshalSession()
+				m.mu.Lock()
+				if m.architecture != nil {
+					m.manualArchitectureRequest = i.RequestID
+				}
+				m.mu.Unlock()
+			}
+			_ = st.FinishWebRequest(context.WithoutCancel(ctx), i, store.WebReceipt{RequestID: i.RequestID, Status: status,
+				Code: code, Revision: i.Revision, Result: RedactContent(text, w.GetUIState().KnownSecrets)})
+			w.requestRepaint()
+		}) {
+			webMessagesInFlight.Delete(i.RequestID)
+			return refused("The Board is closing.")
+		}
+		return webboard.Result{Status: "started"}
+	}, webboard.Result{Status: "started"}
+}
+
+// The existing Web request journal never retains the private review URL.
+func (w *Workspace) webManualArchitectureLink(receipt store.WebReceipt) string {
+	if receipt.Code != "manual-architecture-ready" || !w.manualPlanningVisible() {
+		return ""
+	}
+	goal, err := w.manualGoal(context.Background())
+	if err != nil {
+		return ""
+	}
+	m := w.marshalSession()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.architecture != nil && m.manualArchitectureRequest == receipt.RequestID &&
+		m.manualArchitectureGoal.ID == goal.ID && m.manualArchitectureGoal.Revision == goal.Revision {
+		select {
+		case <-m.architecture.Done:
+		default:
+			return m.architecture.URL
+		}
+	}
+	return ""
+}

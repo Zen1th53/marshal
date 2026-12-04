@@ -190,3 +190,8 @@ func buildMarshalProtocol(base string) (string, error) {
 	}
 	return text, nil
 }
+
+const manualPlanningEditionProtocol = `A task path that requires a canonical project contract keeps that dependency.
+`
+
+const manualPlanningProtocolDigest = "sha256:081e19a761a2229d1e4a49039e1a2da6a26be6b1bec58daa8f86b48ccc4c7956"

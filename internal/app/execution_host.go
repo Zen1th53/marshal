@@ -456,7 +456,7 @@ func (h *ExecutionHost) execute(ctx context.Context, id string, s *MarshalServic
 	if e.approval != nil && run.Settings.AcceptanceMode == marshal.AcceptMarshal && !run.ValidCloseAuthorization() {
 		shouldExecute = false
 	}
-	if shouldExecute {
+	if shouldExecute && run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
 		run, err = s.Execute(ctx, id, MarshalTaskBrief, observe)
 	}
 	if saved, readErr := s.Snapshot(context.WithoutCancel(ctx), id); readErr == nil {

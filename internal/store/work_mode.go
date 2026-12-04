@@ -72,6 +72,12 @@ func hasActiveGoalOrRun(ctx context.Context, db workModeReader, projectID string
 			SELECT 1 FROM marshal_runs r WHERE r.project_id = $project
 			AND COALESCE(json_extract(r.data_json, '$.State'), '') <> $closed
 			AND (json_extract(r.data_json, '$.State') IS NOT $drafting OR `+currentMarshalDraft+`)
+			AND NOT (
+				COALESCE(json_extract(r.data_json, '$.Settings.work_mode'), '') = 'manual'
+				AND EXISTS (SELECT 1 FROM execution_plans p JOIN goal_terminations t ON t.goal_id=p.goal_id
+					WHERE p.plan_id=json_extract(r.data_json, '$.PlanID')
+					AND p.version=json_extract(r.data_json, '$.PlanVersion') AND t.state='CANCELLED')
+			)
 		)
 		OR EXISTS (
 			SELECT 1 FROM goal_active a JOIN goal_contracts g

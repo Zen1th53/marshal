@@ -455,6 +455,22 @@ Throughout:
   session of its own.
 `
 
+const manualPlanningProtocol = `MARSHAL PROTOCOL — MANUAL WORK MODE
+The owner records the goal and requests each stage in MARSHAL. Keep chat informational.
+Answer questions and discuss the goal without proposing to create, confirm or advance it.
+The owner uses /marshal plan for requirements and design, /marshal architecture for the architecture review, and /marshal tasks for the task graph.
+Architecture acceptance records that revision. Plan approval records approval. Each stage stops when its own result is saved.
+Do not publish a task draft from chat or propose approval, continuation, or execution.
+`
+
+func ManualPlanningProtocol() (string, error) {
+	text := manualPlanningProtocol + manualPlanningEditionProtocol
+	if marshalProtocolDigest(text) != manualPlanningProtocolDigest {
+		return "", ErrMarshalProtocol
+	}
+	return text, nil
+}
+
 // ErrMarshalProtocol reports a protocol that does not match its digest.
 var ErrMarshalProtocol = errors.New("constitution: the Marshal protocol does not match its digest")
 

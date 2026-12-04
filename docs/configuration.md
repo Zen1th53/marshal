@@ -45,6 +45,8 @@ Run money ceilings use minor currency units; goal money ceilings use USD. Goal c
 In the default edition the Marshal can also change the settings listed in its proposal schema (`acceptance-mode`, `execution-rights`, `control`, `rework-limit`, `ultra-concurrency` and the six budget ceilings) when you ask it to, without a separate confirmation step. In the governed edition the Marshal's proposal opens a popup and nothing changes until you press `A`. The audit and activity trail record every change.
 
 The owner can save the project’s workflow with `/marshal settings work-mode auto` or from the browser Settings page between goals. Existing projects use Auto automatically. Opening a schema 118 project with work mode available keeps it on schema 118.
+The separate [Manual planning controls](how-it-works.md#manual-planning) are
+wired on both Boards and will become available with the Manual selector.
 
 Work mode stays locked while an active goal, current draft, unfinished approved run, or standalone worker can still make progress. A failed planning attempt releases its reservation. A draft whose plan has been replaced no longer holds the setting lock.
 

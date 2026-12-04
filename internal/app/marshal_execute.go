@@ -144,6 +144,9 @@ func (s *MarshalService) Execute(ctx context.Context, runID string, brief Marsha
 	defer func() { w.endExecution(); w.mu.Unlock() }()
 	ctx = context.WithValue(ctx, runWriterContextKey{}, w)
 	if run, rev, err := s.load(ctx, runID); err == nil {
+		if run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+			return run, ErrManualStageRequiresOwner
+		}
 		run.ExecutionID = executionID
 		if err = s.save(ctx, runID, run, rev); err != nil {
 			return run, err

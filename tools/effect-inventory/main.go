@@ -258,10 +258,12 @@ func classify(call *ast.CallExpr, imports map[string]string, file string) string
 		return "record-write"
 	}
 	switch name {
-	case "ApplyLegacyMemoryMigration", "InitializeAndApplyLegacyMemoryMigration", "RollbackLegacyMemoryMigration", "recordProviderTransportConsumed":
+	case "ApplyLegacyMemoryMigration", "InitializeAndApplyLegacyMemoryMigration", "RollbackLegacyMemoryMigration", "recordProviderTransportConsumed", "SaveManualPlanNotes":
 		return "record-write-wrapper"
 	case "Launch":
 		return "agent-launch"
+	case "DraftManualPlan", "DraftManualTasks", "ManualArchitecture":
+		return "program-wrapper"
 	case "RestoreDatabase", "RestoreDatabaseExpected", "RestoreCheckpoint", "RestoreVerified", "RestoreBackup", "RestoreState", "RollbackToCheckpoint":
 		return "restore"
 	case "Rollback":
