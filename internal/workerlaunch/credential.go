@@ -24,6 +24,9 @@ func CredentialPath() (string, error) {
 	return filepath.Join(home, ".marshal-operator", "credential"), nil
 }
 
+// darwinResolverSocket is the system DNS resolver endpoint on macOS.
+const darwinResolverSocket = "/private/var/run/mDNSResponder"
+
 // Prepare scrubs authority from the environment and installs a filesystem deny
 // boundary even before an operator credential is created. exec.Cmd closes inherited file
 // descriptors; explicit protocol descriptors are checked separately below.
@@ -166,6 +169,18 @@ func prepareCommand(cmd *exec.Cmd, path string, bootstrap bool) error {
 				if ancestor == filepath.Dir(ancestor) {
 					break
 				}
+			}
+		}
+		// Name resolution on macOS goes through mDNSResponder's Unix socket.
+		// Without it every provider fails with ENOTFOUND, so it is the one
+		// system endpoint a worker may connect to.
+		unixDeny += `(require-not (literal ` + strconv.Quote(darwinResolverSocket) + `))`
+		profile += `(allow network-outbound (literal ` + strconv.Quote(darwinResolverSocket) + `))`
+		profile += `(deny file-write* (literal ` + strconv.Quote(darwinResolverSocket) + `))`
+		for ancestor := filepath.Dir(darwinResolverSocket); ; ancestor = filepath.Dir(ancestor) {
+			profile += `(deny file-write-unlink (literal ` + strconv.Quote(ancestor) + `))`
+			if ancestor == filepath.Dir(ancestor) {
+				break
 			}
 		}
 		profile += unixDeny + `))`
