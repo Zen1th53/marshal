@@ -945,8 +945,13 @@ features:
     editions: [default, governed]
     sources:
       - internal/tui/commands_marshal.go
-    tests: []
-    docs: []
+      - internal/app/marshal_bind_plan.go
+      - internal/plan/dag.go
+    tests:
+      - internal/app.TestBindApprovedPlanRefusesIntegrationWorktreeName
+      - internal/plan.TestTaskIdentifiersReserveIntegrationWorktreeNames
+    docs:
+      - docs/how-it-works.md
     web: []
     tui:
       - routeOrCommand: /marshal use-plan

@@ -245,6 +245,23 @@ func TestTaskIdentifiersAreSafeNames(t *testing.T) {
 	}
 }
 
+func TestTaskIdentifiersReserveIntegrationWorktreeNames(t *testing.T) {
+	for _, id := range []string{"integration", "Integration", "r1-INTEGRATION", "R12-integration"} {
+		_, err := plan.BuildGraph([]plan.Task{task(id)})
+		if err == nil || !strings.Contains(err.Error(), `task "`+id+`" uses a name reserved for integration worktrees`) {
+			t.Errorf("plan with task %q: %v", id, err)
+		}
+	}
+	for _, ok := range []string{"integration-tests", "docs-integration", "payment-integration", "r1-integration-tests"} {
+		if _, err := plan.BuildGraph([]plan.Task{task(ok)}); err != nil {
+			t.Fatalf("BuildGraph(%q) = %v, want accepted", ok, err)
+		}
+	}
+	if _, err := plan.BuildGraph([]plan.Task{task("integration-tests")}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestPlanDigestUnchangedWithoutControl pins the graph digest of a
 // control-less plan: adding the per-task "control" field must not change the
 // digest of a plan that does not use it, so existing approvals stay valid.

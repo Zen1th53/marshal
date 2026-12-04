@@ -113,6 +113,24 @@ func SafeTaskID(id string) bool {
 
 var safeTaskIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
+// reservedIntegrationTaskID matches task IDs whose worktree name would equal
+// an integration checkout name, case-insensitively (macOS folders ignore case).
+var reservedIntegrationTaskID = regexp.MustCompile(`(?i)^(r[0-9]+-)?integration$`)
+
+// ValidateTaskID checks that an identifier can name a task worktree.
+func ValidateTaskID(id string) error {
+	if !SafeTaskID(id) {
+		return fmt.Errorf("%w: task %q has an unsafe identifier", ErrPlanInvalid, id)
+	}
+	// A task worktree is TASK-<run>-<id> (or TASK-<run>-r<rev>-<id>), and the
+	// run's integration checkout is TASK-<run>-integration (or
+	// TASK-<run>-r<rev>-integration), so only these two shapes can collide.
+	if reservedIntegrationTaskID.MatchString(id) {
+		return fmt.Errorf("%w: task %q uses a name reserved for integration worktrees", ErrPlanInvalid, id)
+	}
+	return nil
+}
+
 // BuildGraph resolves tasks into an ordering, stages and a critical path.
 //
 // It refuses rather than repairs. A cycle, a dangling dependency or a
@@ -126,8 +144,8 @@ func BuildGraph(tasks []Task) (Graph, error) {
 	byID := make(map[string]Task, len(tasks))
 	var ids []string
 	for _, task := range tasks {
-		if !SafeTaskID(task.ID) {
-			return Graph{}, fmt.Errorf("%w: a task has an unsafe identifier", ErrPlanInvalid)
+		if err := ValidateTaskID(task.ID); err != nil {
+			return Graph{}, err
 		}
 		if _, duplicate := byID[task.ID]; duplicate {
 			return Graph{}, fmt.Errorf("%w: task %s is defined twice", ErrPlanInvalid, task.ID)
