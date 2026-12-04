@@ -432,11 +432,14 @@ features:
       - internal/tui/boardv2_collect_marshal.go
       - internal/marshal/failover_settings_extreme.go
       - internal/app/task_dispatch.go
+      - internal/app/failover_common.go
       - internal/marshal/driver/native.go
+      - internal/opencodecli/stream.go
     tests:
       - internal/marshal.TestExtremeFailoverSettingsRoundTrip
       - internal/app.TestProcess05OpenCodeExitZeroProviderFailure
       - internal/app.TestNativeOpenCodeExitZeroProviderFailure
+      - internal/app.TestOpenCodeStructuredAdapterCooldown
     docs:
       - docs/configuration.md
     web:
@@ -2319,6 +2322,7 @@ features:
       - internal/webboard/page/app.js
     tests:
       - internal/app.TestExtremeGovernedRuntimeSameOpenCodeModelOverlaps
+      - internal/opencodecli.TestWorkerEnvironmentSeedsSelectedCredentials
       - internal/app.TestExtremePerProviderCaps
       - internal/tui.TestBoardShowsSeparateSameModelWorkers
     docs:

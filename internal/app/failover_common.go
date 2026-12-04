@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"math"
 	"regexp"
 	"strconv"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
+	"github.com/Zen1th53/marshal/internal/opencodecli"
 )
 
 var (
@@ -42,15 +44,22 @@ func classifyProviderLimitAt(err error, handin marshal.HandIn, h *driver.Handle,
 	// Only real limit text counts: informational JSON events such as a
 	// rate_limit_event with status "allowed" are dropped first.
 	limitText := providerLimitText(fullText)
-	isLimit := lineNamesLimit(strings.ToLower(limitText))
+	var streamErr *opencodecli.StreamError
+	if !errors.As(err, &streamErr) && h != nil {
+		_, runErr, _ := h.Outcome()
+		errors.As(runErr, &streamErr)
+	}
+	isLimit := lineNamesLimit(strings.ToLower(limitText)) || streamErr != nil && streamErr.RateLimit
 
 	if !isLimit || !failed {
 		return false, "", 0
 	}
 
 	reason := extractLimitReason(limitText)
-	cooldown := parseCooldown(limitText, now)
-	return true, reason, cooldown
+	if streamErr != nil && streamErr.RetryAfter > 0 {
+		return true, reason, streamErr.RetryAfter
+	}
+	return true, reason, parseCooldown(limitText, now)
 }
 
 // limitMarkers name a provider rate or usage limit in lowercased output;

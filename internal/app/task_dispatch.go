@@ -13,6 +13,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/adapter"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
+	"github.com/Zen1th53/marshal/internal/opencodecli"
 	"github.com/Zen1th53/marshal/internal/store"
 )
 
@@ -60,7 +61,8 @@ type taskLaunchRunner struct {
 }
 
 func (r *taskLaunchRunner) Run(ctx context.Context, command adapter.Command) (adapter.ProcessResult, error) {
-	if active, _ := ctx.Value(providerTurnKey{}).(bool); !active {
+	// Credential transfer prepares the database before the task invocation.
+	if active, _ := ctx.Value(providerTurnKey{}).(bool); !active || isOpenCodeAuthTransfer(command.Args) {
 		return r.base.Run(ctx, command)
 	}
 	configureWorkerStall(ctx, &command)
@@ -105,6 +107,10 @@ func (r *taskLaunchRunner) Run(ctx context.Context, command adapter.Command) (ad
 	return r.base.Run(ctx, command)
 }
 
+func isOpenCodeAuthTransfer(args []string) bool {
+	return len(args) >= 3 && args[0] == "auth" && (args[1] == "export" || args[1] == "import") && args[2] == "--standalone"
+}
+
 type observedTaskProvider struct {
 	adapter.Adapter
 	runtime          *Runtime
@@ -138,10 +144,45 @@ func (p *observedTaskProvider) Run(ctx context.Context, request adapter.Request)
 	// Release before recording observations (which use the same SQLite store).
 	execution.AcknowledgeWorkerLaunch(ctx)
 	if p.provider == "opencode" && (err != nil || result.ExitCode != 0 || result.Status == adapter.StatusFailure) {
-		p.runtime.noteProviderLimit(p.provider, fmt.Sprint(err)+"\n"+string(result.Stdout)+"\n"+string(result.Stderr))
+		p.noteOpenCodeLimit(result, err)
 	}
 	if observationErr := p.runtime.observeProviderResult(p.provider, result, time.Since(started)); observationErr != nil {
 		err = errors.Join(err, observationErr)
 	}
 	return result, err
+}
+
+func (p *observedTaskProvider) noteOpenCodeLimit(result adapter.Result, err error) {
+	var streamErrors []*opencodecli.StreamError
+	for _, event := range result.Events {
+		if failure := opencodecli.ParseErrorEvent(event); failure != nil {
+			if isProviderAuthFailure(failure.Message) {
+				return
+			}
+			streamErrors = append(streamErrors, failure)
+		}
+	}
+	if len(streamErrors) == 0 {
+		p.runtime.noteProviderLimit(p.provider, fmt.Sprint(err)+"\n"+string(result.Stdout)+"\n"+string(result.Stderr))
+		return
+	}
+	now := time.Now()
+	for _, failure := range streamErrors {
+		reason := providerLimitReason([]byte(failure.Message))
+		if reason == "" {
+			if !failure.RateLimit {
+				continue
+			}
+			reason = extractLimitReason(failure.Message)
+		}
+		window := failure.RetryAfter
+		if window == 0 {
+			var parsed bool
+			window, parsed = parseCooldownFound(failure.Message, now)
+			if !parsed {
+				window = providerLimitWindow
+			}
+		}
+		providerHealth.Mark(p.provider, reason, now.Add(window))
+	}
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/opencodecli"
 	"github.com/Zen1th53/marshal/internal/sessionmcp"
 	"github.com/Zen1th53/marshal/internal/workerenv"
+	"github.com/Zen1th53/marshal/internal/workerterminal"
 )
 
 type Client struct {
@@ -25,6 +26,7 @@ type Client struct {
 	requiredVersion string
 	mu              sync.RWMutex
 	version         string
+	sandboxed       bool
 	// contract is what the installed CLI was observed to accept; nil until
 	// Probe has run, in which case Run passes the 1.x argv unchanged.
 	contract *opencodecli.Contract
@@ -86,6 +88,7 @@ func (c *Client) Probe(ctx context.Context) (adapter.Probe, error) {
 	}
 	c.mu.Lock()
 	c.version, c.contract = version, nil
+	c.sandboxed = versionRes.Isolation.Level == model.IsolationBwrap
 	if helpErr == nil {
 		c.contract = &contract
 	}
@@ -118,7 +121,7 @@ func (c *Client) Run(ctx context.Context, request adapter.Request) (adapter.Resu
 	}
 	args = append(args, string(prompt))
 	c.mu.RLock()
-	contract, version := c.contract, c.version
+	contract, version, sandboxed := c.contract, c.version, c.sandboxed
 	c.mu.RUnlock()
 	if contract != nil {
 		args = contract.RunArgs(args)
@@ -129,11 +132,14 @@ func (c *Client) Run(ctx context.Context, request adapter.Request) (adapter.Resu
 		return adapter.Result{}, err
 	}
 	defer cleanup()
-	env, removeState, err := opencodecli.WorkerEnvironment(env)
-	if err != nil {
-		return adapter.Result{}, fmt.Errorf("prepare OpenCode worker state: %w", err)
+	if !sandboxed {
+		var removeState func()
+		env, removeState, err = opencodecli.WorkerEnvironment(ctx, env, args, modelOpt, c.runAuth)
+		if err != nil {
+			return adapter.Result{}, fmt.Errorf("prepare OpenCode worker state: %w", err)
+		}
+		defer removeState()
 	}
-	defer removeState()
 	process, err := c.runner.Run(ctx, adapter.Command{
 		Path:              c.binary,
 		Args:              args,
@@ -150,17 +156,29 @@ func (c *Client) Run(ctx context.Context, request adapter.Request) (adapter.Resu
 		Isolation: process.Isolation,
 		Status:    adapter.StatusSuccess,
 	}
+	parseOpenCodeOutput(process.Stdout, &result)
 	if err != nil {
 		result.Status = adapter.StatusFailure
 		return result, fmt.Errorf("run OpenCode process: %w", err)
 	}
 	if process.ExitCode != 0 || process.TimedOut || process.Cancelled {
 		result.Status = adapter.StatusFailure
-	} else if process.OutputTruncated {
+	} else if process.OutputTruncated && result.Status != adapter.StatusFailure {
 		result.Status = adapter.StatusBlocked
 	}
-	parseOpenCodeOutput(process.Stdout, &result)
 	return result, nil
+}
+
+func (c *Client) runAuth(ctx context.Context, dir string, args, env []string, stdin []byte) ([]byte, []byte, error) {
+	// Keep credential I/O off the task terminal and its lifecycle record.
+	ctx = workerterminal.WithHost(ctx, nil)
+	ctx = workerterminal.WithLifecycle(ctx, nil)
+	ctx = workerterminal.WithCompletion(ctx, nil)
+	result, err := c.runner.Run(ctx, adapter.Command{Path: c.binary, Dir: dir, Args: args, Env: env, Stdin: stdin})
+	if err == nil && (result.ExitCode != 0 || result.TimedOut || result.Cancelled || result.OutputTruncated) {
+		err = fmt.Errorf("OpenCode auth command did not complete")
+	}
+	return result.Stdout, result.Stderr, err
 }
 
 func (c *Client) Status(context.Context, string) (adapter.Status, error) {
