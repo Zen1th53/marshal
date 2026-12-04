@@ -16,7 +16,7 @@ and you follow and steer it all from a local Web Board.**
 [![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows%20(WSL)-informational)](#requirements)
 [![Status: early release](https://img.shields.io/badge/status-early%20release-orange.svg)](https://marshal.blackhat.uz)
 
-**[Documentation → marshal.blackhat.uz/docs](https://marshal.blackhat.uz/docs)**
+**[Documentation → marshal.blackhat.uz/docs](https://marshal.blackhat.uz/docs/)**
 
 <p align="center">
   <img src=".github/assets/web-work.png" alt="The Marshal Web Board's Work section during a real run on a Mac: the stages goal, requirements, design, architecture and tasks are done and build is in progress; four tasks (color, done, due, export) are building in parallel on codex and claude workers, with a live table of workers, their model, step, running time and last signal." width="100%">
