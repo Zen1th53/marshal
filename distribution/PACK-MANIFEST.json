@@ -18411,8 +18411,8 @@
     },
     {
       "path": "internal/workerlaunch/credential.go",
-      "sha256": "6e85ffc2d87fcb6406411b57999fe328ca5c1ecc1703ee866fa32af72c62bd21",
-      "bytes": 12431
+      "sha256": "49a37baab2c1fc6c220fe3e7a18ca8971b1af3aa7742073663e03a8efec8dc61",
+      "bytes": 12587
     },
     {
       "path": "internal/workerlaunch/credential_linux_test.go",

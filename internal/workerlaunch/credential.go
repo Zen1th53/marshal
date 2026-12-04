@@ -142,6 +142,11 @@ func prepareCommand(cmd *exec.Cmd, path string, bootstrap bool) error {
 	// code executes. Failure never falls back to an unrestricted launch.
 	args = append([]string{"/bin/sh", "-c", `if [ -r "$1" ]; then echo 'operator credential confinement failed' >&2; exit 125; fi; shift; exec "$@"`, "credential-boundary", canonical}, args...)
 	socketDirectories := tmuxSocketDirectories()
+	if runtime.GOOS == "linux" && operatorSocketNeedsFallback(directory) {
+		if _, err := ensureOperatorSocketFallbackDir(); err != nil {
+			return err
+		}
+	}
 	operatorFallbackDirs := operatorSocketFallbackDirectories()
 	switch runtime.GOOS {
 	case "darwin":
