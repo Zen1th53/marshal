@@ -134,7 +134,18 @@ func TestMarshalProtocolWithheldFromHistoricalSurfaces(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, text := range []string{protocol, "[user] " + protocol, marshalProtocolLines[0]} {
+	var excerpt string
+	for _, line := range strings.Split(protocol, "\n") {
+		line = strings.TrimSpace(line)
+		if len(line) >= 60 {
+			excerpt = line
+			break
+		}
+	}
+	if excerpt == "" {
+		t.Fatal("protocol fixture has no excerpt")
+	}
+	for _, text := range []string{protocol, "[user] " + protocol, excerpt} {
 		if got := RedactContent(text, nil); got != "[REDACTED]" {
 			t.Fatal("protocol redaction failed")
 		}

@@ -15596,8 +15596,8 @@
     },
     {
       "path": "internal/tui/marshal_protocol_privacy_test.go",
-      "sha256": "c72affc2773132e5e3e5245a18d270e920b1795757219c99f941bc4c1b6cb4c3",
-      "bytes": 18547
+      "sha256": "8141fbbe62c617784285f49807aef4e40880bea1841885e25b684b66be750c87",
+      "bytes": 18763
     },
     {
       "path": "internal/tui/marshal_provider_default.go",
