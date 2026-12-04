@@ -270,6 +270,8 @@ type RunResult struct {
 	Isolation      model.IsolationCapability `json:"isolation"`
 	StdoutArtifact model.Artifact            `json:"stdout_artifact"`
 	StderrArtifact model.Artifact            `json:"stderr_artifact"`
+
+	providerFailure string
 }
 
 type VerifyRequest struct {
@@ -1845,6 +1847,10 @@ func (r *Runtime) Run(ctx context.Context, request RunRequest) (finalResult RunR
 	if sessionID == "" {
 		sessionID = claim.Session.ID
 	}
+	var providerFailure string
+	if request.Adapter == "opencode" && result.Status == adapter.StatusFailure {
+		providerFailure = workerFailureMessage("OpenCode execution did not complete successfully", stderr, stdout)
+	}
 	return RunResult{
 		RunID:          runID,
 		TaskID:         task.ID,
@@ -1858,6 +1864,8 @@ func (r *Runtime) Run(ctx context.Context, request RunRequest) (finalResult RunR
 		Isolation:      result.Isolation,
 		StdoutArtifact: stdoutArtifact,
 		StderrArtifact: stderrArtifact,
+
+		providerFailure: providerFailure,
 	}, nil
 }
 

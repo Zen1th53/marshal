@@ -132,11 +132,6 @@ func (r *Runtime) executeProcess05OpenCode(ctx context.Context, task execution.T
 	providerCtx, leaseDone := r.keepWorkerLeaseAlive(providerCtx, task, &request)
 	result, runErr := provider.Run(providerCtx, request)
 	runErr = withWorkerLeaseOutcome(runErr, leaseDone())
-	// A worker that hits its provider's own quota or rate limit marks the
-	// provider limited, so the next draft or review moves off it.
-	if runErr != nil || result.ExitCode != 0 {
-		r.noteProviderLimit("opencode", fmt.Sprint(runErr)+"\n"+string(result.Stdout)+"\n"+string(result.Stderr))
-	}
 	if contextErr := finishContext(); contextErr != nil {
 		return execution.TaskResult{TaskID: task.TaskID, ErrorMessage: "required project context changed; provider result quarantined"}, contextErr
 	}

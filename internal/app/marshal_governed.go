@@ -79,6 +79,9 @@ func (r *Runtime) marshalGovernedRun(s *MarshalService) driver.GovernedRunner {
 				return nil, err
 			}
 			if result.Status != "success" || result.ExitStatus != 0 || result.Isolation.Level != model.IsolationBwrap {
+				if result.providerFailure != "" {
+					return nil, errors.New(result.providerFailure)
+				}
 				return nil, errors.New("governed worker did not succeed in sandbox")
 			}
 			head = result.ResultCommit

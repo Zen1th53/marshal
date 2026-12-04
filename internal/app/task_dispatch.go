@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 	"sync"
@@ -136,6 +137,9 @@ func (p *observedTaskProvider) Run(ctx context.Context, request adapter.Request)
 	result, err := p.Adapter.Run(context.WithValue(ctx, providerTurnKey{}, true), request)
 	// Release before recording observations (which use the same SQLite store).
 	execution.AcknowledgeWorkerLaunch(ctx)
+	if p.provider == "opencode" && (err != nil || result.ExitCode != 0 || result.Status == adapter.StatusFailure) {
+		p.runtime.noteProviderLimit(p.provider, fmt.Sprint(err)+"\n"+string(result.Stdout)+"\n"+string(result.Stderr))
+	}
 	if observationErr := p.runtime.observeProviderResult(p.provider, result, time.Since(started)); observationErr != nil {
 		err = errors.Join(err, observationErr)
 	}

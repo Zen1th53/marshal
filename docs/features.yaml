@@ -431,8 +431,12 @@ features:
       - internal/webboard/page/app.js
       - internal/tui/boardv2_collect_marshal.go
       - internal/marshal/failover_settings_extreme.go
+      - internal/app/task_dispatch.go
+      - internal/marshal/driver/native.go
     tests:
       - internal/marshal.TestExtremeFailoverSettingsRoundTrip
+      - internal/app.TestProcess05OpenCodeExitZeroProviderFailure
+      - internal/app.TestNativeOpenCodeExitZeroProviderFailure
     docs:
       - docs/configuration.md
     web:
@@ -2298,6 +2302,36 @@ features:
       - routeOrCommand: /ultra
         anchor: 'func (h *CommandHandler) handleUltra('
         kind: control
+
+  - id: same-model-worker-lanes
+    status: unknown
+    name: Parallel tasks on one worker provider and model
+    editions: [default]
+    sources:
+      - internal/app/marshal_dispatch_extreme.go
+      - internal/app/plan_inputs_extreme.go
+      - internal/app/worker_liveness.go
+      - internal/marshal/settings_concurrency_extreme.go
+      - internal/adapter/opencode/opencode.go
+      - internal/opencodecli/worker_environment.go
+      - internal/tui/boardv2_flow.go
+      - internal/tui/board_run_view.go
+      - internal/webboard/page/app.js
+    tests:
+      - internal/app.TestExtremeGovernedRuntimeSameOpenCodeModelOverlaps
+      - internal/app.TestExtremePerProviderCaps
+      - internal/tui.TestBoardShowsSeparateSameModelWorkers
+    docs:
+      - docs/configuration.md
+      - docs/board-and-keys.md
+    web:
+      - routeOrCommand: "#work"
+        anchor: 'function renderLanes(f)'
+        kind: view
+    tui:
+      - routeOrCommand: r
+        anchor: 'func flowLanes('
+        kind: view
 
   - id: ultra-request
     status: unknown

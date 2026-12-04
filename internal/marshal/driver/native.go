@@ -192,6 +192,18 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 			cleanup = func() {}
 		}
 	}
+	openCodeWorker := n.Provider == "opencode" && req.Task.PlanTaskID != ""
+	if openCodeWorker {
+		var removeState func()
+		var err error
+		env, removeState, err = opencodecli.WorkerEnvironment(env)
+		if err != nil {
+			cleanup()
+			return nil, nil, fmt.Errorf("prepare OpenCode worker state: %w", err)
+		}
+		closeLaunch := cleanup
+		cleanup = func() { removeState(); closeLaunch() }
+	}
 	if held {
 		// Registered after launch configuration, which may rebuild env.
 		env = append(env, LaunchKeyEnv+"="+heldKey)
@@ -267,11 +279,23 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 		err = errors.Join(err, workerterminal.Completed(runCtx, code))
 		closeTerminal()
 		cancel()
-		h.runErr = err
 		stdoutText := stdout.String()
 		stderrText := stderr.String()
 		h.observed = marshal.CommandRecord{Command: command, ExitCode: code, Output: bound(stdoutText) + stderrText}
-		h.reported, h.limits = stdout.result(n.Parse)
+		parse := n.Parse
+		if openCodeWorker && code == 0 {
+			parse = func(stream []byte) []marshal.CommandRecord {
+				eachJSON(stream, func(event map[string]any) {
+					if !errors.Is(err, errOpenCodeStream) && opencodecli.IsErrorEvent(event) {
+						record, _ := json.Marshal(event)
+						err = errors.Join(err, fmt.Errorf("%w\n%s", errOpenCodeStream, bound(string(record))))
+					}
+				})
+				return n.Parse(stream)
+			}
+		}
+		h.reported, h.limits = stdout.result(parse)
+		h.runErr = err
 		if stderr.dropped > 0 {
 			kept, extra := trimIncompleteTrailingUTF8(stderr.Bytes())
 			h.limits = append(h.limits, model.Limit{
@@ -330,6 +354,8 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 	return h, start, nil
 }
 
+var errOpenCodeStream = errors.New("OpenCode reported a stream error")
+
 // Wait assembles the hand-in once the CLI exits. A worker that exits with an
 // error still hands in: what it left is judged like any other work.
 func (n Native) Wait(ctx context.Context, h *Handle) (marshal.HandIn, error) {
@@ -340,6 +366,9 @@ func (n Native) Wait(ctx context.Context, h *Handle) (marshal.HandIn, error) {
 	out, err := assemble(ctx, h.req, id, []marshal.CommandRecord{h.observed}, h.reported, n.CheckTimeout)
 	if err == nil {
 		out.Limits = append(out.Limits, h.limits...)
+	}
+	if errors.Is(h.runErr, errOpenCodeStream) {
+		err = errors.Join(err, h.runErr)
 	}
 	return out, err
 }

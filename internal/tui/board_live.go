@@ -212,6 +212,7 @@ func (w *Workspace) boardWorkers(runID string) []boardmodel.Worker {
 			x.Wait = providerWait(a.provider, relayLatestPath(w.workDir, a.id))
 		}
 		if a.beat != nil {
+			x.Model = a.beat.Model
 			x.Heartbeat, x.Started, x.Beat = true, a.beat.Started, a.beat.Beat
 			x.Liveness = liveness[a.task]
 		}
@@ -237,7 +238,7 @@ func providerName(worker string) string {
 func workersFingerprint(ws []boardmodel.Worker, now time.Time) string {
 	var b strings.Builder
 	for _, x := range ws {
-		fmt.Fprintf(&b, "%s|%s|%s|%s|%s|%s;", x.ID, x.TaskID, x.Pane, x.Status, x.Last, x.Wait)
+		fmt.Fprintf(&b, "%s|%s|%s|%s|%s|%s|%s;", x.ID, x.TaskID, x.Model, x.Pane, x.Status, x.Last, x.Wait)
 		if x.Heartbeat {
 			fmt.Fprintf(&b, "beat %d %t;", x.Beat.UnixNano(), now.Sub(x.Beat) > boardmodel.WorkerBeatGrace)
 			if l := x.Liveness; l.Process != "" {

@@ -4,11 +4,14 @@ package app
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -32,6 +35,271 @@ type lanePreparedProvider struct {
 	provider string
 	started  chan string
 	release  <-chan struct{}
+}
+
+type parallelOpenCodeRunner struct {
+	started chan adapter.Command
+	release <-chan struct{}
+}
+
+func TestProcess05OpenCodeExitZeroProviderFailure(t *testing.T) {
+	for _, tc := range openCodeErrorCases {
+		t.Run(tc.name, func(t *testing.T) {
+			providerHealth.Clear("opencode")
+			t.Cleanup(func() { providerHealth.Clear("opencode") })
+			r, binding, _, _ := requiredContextFixture(t)
+			ctx := sessionmcp.WithWorkerServerFactory(t.Context(), func(sessionmcp.WorkerHostSpec) (sessionmcp.WorkerServer, error) {
+				return func(context.Context, io.Reader, io.Writer) error { return nil }, nil
+			})
+			r.adapters = map[string]adapter.Adapter{"opencode": opencode.New("/prepared/opencode", openCodeErrorRunner(tc.message))}
+			req := planCreateRequest()
+			req.SessionID, req.ProjectID = binding.Session, projectid.ID(r.ProjectIdentity())
+			capacity := goalintake.UnknownCapacity("opencode", true)
+			req.Candidates[0].Provider, req.Candidates[0].Capacity = "opencode", capacity
+			harness := &req.HarnessCandidates[0]
+			harness.Provider, harness.Profile.Harness, harness.Capacity = "opencode", "opencode", capacity
+			if _, err := r.Plans().Create(ctx, req); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := r.Plans().Approve(ctx, req.ProjectID); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := r.RegisterAgent(ctx, RegisterAgentRequest{Name: "worker", Role: model.RoleDeveloper, ModelProvider: "opencode"}); err != nil {
+				t.Fatal(err)
+			}
+			service := r.Execution()
+			run, err := service.StartRun(ctx, req.SessionID, req.ProjectID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			executed, err := service.ExecuteRun(ctx, run.RunID)
+			if err == nil && executed.State == execution.RunNeedsApproval {
+				if err := service.Approve(ctx, executed.Tasks["fix"].ApprovalID, "operator", "reviewed"); err != nil {
+					t.Fatal(err)
+				}
+				executed, err = service.ExecuteRun(ctx, run.RunID)
+			}
+			if executed == nil || !strings.Contains(executed.Tasks["fix"].LastFailureReason, tc.message) {
+				t.Fatalf("expected a failed Process 05 task with provider detail, got %+v, %v", executed, err)
+			}
+			checkOpenCodeCooling(t, tc.quota)
+		})
+	}
+}
+
+func (r parallelOpenCodeRunner) Run(ctx context.Context, cmd adapter.Command) (adapter.ProcessResult, error) {
+	switch {
+	case slices.Equal(cmd.Args, []string{"--version"}):
+		return adapter.ProcessResult{Stdout: []byte("2.4.1")}, nil
+	case slices.Equal(cmd.Args, []string{"run", "--help"}):
+		return adapter.ProcessResult{Stdout: []byte("opencode run\n--format json\n--model\n--standalone\n")}, nil
+	}
+	start := time.Now()
+	execution.AcknowledgeWorkerLaunch(ctx)
+	cmd.Heartbeat()
+	r.started <- cmd
+	select {
+	case <-r.release:
+	case <-ctx.Done():
+		return adapter.ProcessResult{}, ctx.Err()
+	}
+	var task struct {
+		Title string `json:"title"`
+	}
+	if err := json.Unmarshal([]byte(strings.TrimPrefix(cmd.Args[len(cmd.Args)-1], "Execute this MARSHAL task envelope:\n")), &task); err != nil {
+		return adapter.ProcessResult{}, err
+	}
+	// Task IDs are unique, and the request includes exactly one target file.
+	for _, name := range []string{"first.txt", "second.txt", "third.txt"} {
+		if strings.Contains(task.Title, "write "+name) {
+			if err := os.WriteFile(filepath.Join(cmd.Dir, name), []byte("done\n"), 0600); err != nil {
+				return adapter.ProcessResult{}, err
+			}
+			event := fmt.Sprintf("{\"type\":\"text\",\"sessionID\":%q,\"part\":{\"text\":\"done\"}}\n", "session-"+name)
+			return adapter.ProcessResult{Stdout: []byte(event), StartedAt: start, EndedAt: time.Now()}, nil
+		}
+	}
+	return adapter.ProcessResult{}, fmt.Errorf("no fixture file in task title %q", task.Title)
+}
+
+func TestExtremeGovernedRuntimeSameOpenCodeModelOverlaps(t *testing.T) {
+	const selector = "opencode-go/test-model"
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	ctx = sessionmcp.WithWorkerServerFactory(ctx, func(sessionmcp.WorkerHostSpec) (sessionmcp.WorkerServer, error) {
+		return func(context.Context, io.Reader, io.Writer) error { return nil }, nil
+	})
+	repo := runtimeRepo(t)
+	if _, err := Bootstrap(ctx, repo.Path()); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("OPENCODE_DB", "operator.db")
+	t.Setenv("OPENCODE_PTY_SOCKET_DIR", "/operator/shared")
+	t.Setenv("OPENCODE_CONFIG_CONTENT", "{}")
+	started := make(chan adapter.Command, 3)
+	release := make(chan struct{})
+	runtime, err := OpenWithOptions(ctx, repo.Path(), Options{Adapters: map[string]adapter.Adapter{
+		"opencode": opencode.NewWithModel("/prepared/opencode", parallelOpenCodeRunner{started: started, release: release}, "other-model"),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runtime.Close()
+	requiredTestAcceptedProjectContract(t, runtime)
+	goal := planGoal()
+	goal.ProjectID = requiredProcess05TestProjectID(runtime, goal.ProjectID)
+	goal.Risk = model.R1
+	goal.SuccessCriteria = []string{"outputs exist"}
+	goal.BudgetLimits = &model.BudgetLimit{MaxModelCalls: 3}
+	if err := runtime.Store().SaveGoalContract(ctx, goal, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runtime.RegisterAgent(ctx, RegisterAgentRequest{Name: "OpenCode worker", Role: model.RoleDeveloper, ModelProvider: "opencode", ModelName: selector}); err != nil {
+		t.Fatal(err)
+	}
+	capacity := goalintake.UnknownCapacity("opencode", true)
+	profile := model.HarnessProfile{Harness: "opencode", InstalledVersion: "2.4.1", SupportedModels: []string{selector}, DefaultModel: selector,
+		ProbeEvidenceID: "EV-provider", ProbedAt: time.Now().UTC(), ExpiresAt: time.Now().Add(time.Hour)}
+	req := CreatePlanRequest{
+		SessionID: goal.SessionID, ProjectID: projectid.ID(goal.ProjectID), Mode: plan.ModeUltra,
+		Assessment: goalintake.Assessment{
+			Complexity: goalintake.LevelLow, Ambiguity: goalintake.LevelLow, BlastRadius: goalintake.LevelLow,
+			Privilege: goalintake.LevelLow, Reversibility: goalintake.LevelLow, ExternalEffects: goalintake.LevelLow,
+			DataSensitivity: goalintake.LevelLow, DependencyDepth: goalintake.LevelLow,
+			VerificationDifficulty: goalintake.LevelLow, OperationalCriticality: goalintake.LevelLow,
+		},
+		Checks:     map[string][]string{},
+		Candidates: []goalintake.Candidate{{Provider: "opencode", Model: selector, Capacity: capacity, Governance: constitution.GovernanceVerified}},
+		HarnessCandidates: []plan.HarnessCandidate{{
+			Profile:          profile,
+			InstalledVersion: "2.4.1", Provider: "opencode", Capacity: capacity,
+		}},
+	}
+	for _, id := range []string{"first", "second", "third"} {
+		req.Tasks = append(req.Tasks, plan.Task{ID: id, Title: "write " + id + ".txt", Mutating: true, Paths: []string{id + ".txt"}, Criteria: goal.SuccessCriteria})
+		req.Checks[id] = []string{"test -f " + id + ".txt"}
+	}
+	if _, err := runtime.Plans().Create(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runtime.Plans().Approve(ctx, req.ProjectID); err != nil {
+		t.Fatal(err)
+	}
+	service := runtime.Execution()
+	parent, err := service.StartRun(ctx, goal.SessionID, req.ProjectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := repo.HEAD(t)
+	if err := service.Engine().SetTaskLaneParent(ctx, parent.RunID, base); err != nil {
+		t.Fatal(err)
+	}
+	type completion struct {
+		run *execution.ExecutionRun
+		err error
+	}
+	done := make(chan completion, 3)
+	var running sync.WaitGroup
+	defer running.Wait()
+	defer cancel()
+	for _, pt := range req.Tasks {
+		lane, err := service.Engine().OpenTaskLane(ctx, parent.RunID, pt.ID, base)
+		if err != nil {
+			t.Fatal(err)
+		}
+		running.Go(func() {
+			run, err := service.ExecuteTaskBound(ctx, lane.RunID, pt.ID, base)
+			done <- completion{run, err}
+		})
+	}
+	trees, stateDirs, relays := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	for range 3 {
+		select {
+		case cmd := <-started:
+			if !slices.Equal(cmd.Args[:6], []string{"run", "--standalone", "--format", "json", "-m", selector}) || trees[cmd.Dir] {
+				t.Fatalf("worker did not get the approved model and its own worktree: %v %s", cmd.Args[:6], cmd.Dir)
+			}
+			trees[cmd.Dir] = true
+			env := map[string]string{}
+			for _, entry := range cmd.Env {
+				key, value, _ := strings.Cut(entry, "=")
+				env[key] = value
+			}
+			dir := env["OPENCODE_PTY_SOCKET_DIR"]
+			if env["OPENCODE_DB"] != ":memory:" || dir == "" || dir == "/operator/shared" || dir != env["XDG_STATE_HOME"] || stateDirs[dir] {
+				t.Fatal("OpenCode workers shared session or socket state")
+			}
+			stateDirs[dir] = true
+			var config struct {
+				MCP map[string]struct{ Command []string }
+			}
+			if err := json.Unmarshal([]byte(env["OPENCODE_CONFIG_CONTENT"]), &config); err != nil {
+				t.Fatal(err)
+			}
+			relay := config.MCP["marshal"].Command
+			if len(relay) != 7 || relay[2] != "relay" || relays[relay[4]] {
+				t.Fatalf("OpenCode workers shared a relay or lost its binding: %v", relay)
+			}
+			relays[relay[4]] = true
+		case result := <-done:
+			t.Fatalf("worker ended before all three started: %v %+v", result.err, result.run)
+		case <-ctx.Done():
+			t.Fatal("three same-model workers did not overlap")
+		}
+	}
+	active, err := service.Engine().GetRun(ctx, parent.RunID)
+	if err != nil || active.ParallelCallsReserved != 3 || active.ParallelRetriesReserved != 0 || len(active.TaskLanes) != 3 {
+		t.Fatalf("parent accounting differs from three initial attempts: %+v %v", active, err)
+	}
+	leases := map[string]bool{}
+	liveTasks := map[string]execution.TaskExecution{}
+	for taskID, runID := range active.TaskLanes {
+		lane, err := service.Engine().GetRun(ctx, runID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		task := lane.Tasks[taskID]
+		if task.LeaseID == "" || leases[task.LeaseID] || service.Engine().VerifyWorkerMutationLease(task) != nil {
+			t.Fatalf("missing, invalid or duplicate lease for %s: %q", taskID, task.LeaseID)
+		}
+		leases[task.LeaseID] = true
+		liveTasks[taskID] = task
+	}
+	close(release)
+	sessions := map[string]bool{}
+	for range 3 {
+		result := <-done
+		if result.err != nil {
+			t.Fatalf("OpenCode task failed: %v %+v", result.err, result.run)
+		}
+		task := result.run.Tasks[result.run.LaneTaskID]
+		if task.State != execution.TaskCompletedPendingVerify || task.Attempts != 1 || task.AssignedModel != selector || !trees[task.WorktreePath] {
+			t.Fatalf("wrong task outcome: %+v", task)
+		}
+		if err := service.Engine().VerifyWorkerMutationLease(liveTasks[task.TaskID]); !errors.Is(err, execution.ErrLeaseExpired) {
+			t.Fatalf("task %s did not release its lease: %v", task.TaskID, err)
+		}
+		for _, evidence := range result.run.Evidence {
+			if obs := evidence.ProviderObservation; obs != nil {
+				if obs.SessionID != "session-"+task.TaskID+".txt" || sessions[obs.SessionID] || obs.RunID != result.run.RunID || obs.CanonicalTaskID != task.CanonicalTaskID || obs.Attempt != 1 {
+					t.Fatalf("misattributed provider observation: %+v", obs)
+				}
+				sessions[obs.SessionID] = true
+			}
+		}
+	}
+	if len(sessions) != 3 {
+		t.Fatalf("got %d sessions, want three", len(sessions))
+	}
+	settled, err := service.Engine().GetRun(ctx, parent.RunID)
+	if err != nil || settled.BudgetConsumed.ModelCalls != 3 || settled.BudgetConsumed.Retries != 0 {
+		t.Fatalf("parent did not charge exactly three calls: %+v %v", settled, err)
+	}
+	for dir := range stateDirs {
+		if _, err := os.Stat(dir); !os.IsNotExist(err) {
+			t.Fatalf("worker state directory survived exit: %s: %v", dir, err)
+		}
+	}
 }
 
 func (r *lanePreparedProvider) Run(ctx context.Context, cmd adapter.Command) (adapter.ProcessResult, error) {
