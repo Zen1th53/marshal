@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/Zen1th53/marshal/internal/statepath"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/hostgit"
+	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
 var ErrStatePreparation = errors.New("project state is not ready")
@@ -146,6 +146,16 @@ func Discover(start string) (Layout, error) {
 	head, err := gitOutput(root, "rev-parse", "HEAD")
 	if err != nil {
 		return Layout{}, fmt.Errorf("discover HEAD: %w", err)
+	}
+	// Check both namespaces before Prepare can import legacy state. Include
+	// HEAD so a staged removal cannot make committed state look local.
+	tracked, err := gitOutput(root, "ls-files", "-z", "--with-tree="+head, "--",
+		":(icase,literal)"+statepath.DirName, ":(icase,literal)"+statepath.OtherDirName)
+	if err != nil {
+		return Layout{}, fmt.Errorf("%w: could not check for tracked runtime files: %w", ErrStatePreparation, err)
+	}
+	if tracked != "" {
+		return Layout{}, fmt.Errorf("%w: Git tracks files in a Marshal runtime directory. Remove the tracked runtime files from Git before opening or initializing this project", ErrStatePreparation)
 	}
 	if err := statepath.Prepare(root, repairWorktrees); err != nil {
 		return Layout{}, fmt.Errorf("%w: %w", ErrStatePreparation, err)

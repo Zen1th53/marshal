@@ -546,13 +546,13 @@
     },
     {
       "path": "docs/features.yaml",
-      "sha256": "0631d4f58836e9b61fe0124527127cdc3367be4fca3bc9263542841bea2b1d48",
-      "bytes": 130970
+      "sha256": "bf938117dcf5f20be3e08ac308df485fb92898b8b53c8ceacbbe0cc7712c934c",
+      "bytes": 131285
     },
     {
       "path": "docs/getting-started.md",
-      "sha256": "af865f7420c6f73183e8b7010dd4c0bbc62b4568ea3523fae2bfd8f4622b5007",
-      "bytes": 11710
+      "sha256": "036db6c018bf665a3e3ad71926d49a93c967bda7cd268451fe2f562b54a1edbb",
+      "bytes": 12136
     },
     {
       "path": "docs/how-it-works.md",
@@ -3241,8 +3241,8 @@
     },
     {
       "path": "internal/app/marshal_launch_base_test.go",
-      "sha256": "10c69b763a21dd84e86456a4f4f7ebd1301f9be7913aa4f8556f74c33dbf680a",
-      "bytes": 36644
+      "sha256": "09a512db913cac6fb935a15b3455dfa986af1515b4f47f305bb262234dbfb797",
+      "bytes": 37008
     },
     {
       "path": "internal/app/marshal_launch_supervision.go",
@@ -3371,8 +3371,8 @@
     },
     {
       "path": "internal/app/marshal_operations.go",
-      "sha256": "80e6b4b6e3d1232b6b703d8394767ba3ffca8cf58a55604c6e4c066d690f2995",
-      "bytes": 25262
+      "sha256": "83ecd0580d2d8760647607424d2fa4397ac46ca35f9d86c497f319bbc57b91dc",
+      "bytes": 25568
     },
     {
       "path": "internal/app/marshal_operations_test.go",
@@ -4576,8 +4576,8 @@
     },
     {
       "path": "internal/app/project_validation_test.go",
-      "sha256": "2ef504e393c89aee85506149b352b1274cbf1e39bbcf5404a00d97a715cc4d52",
-      "bytes": 4461
+      "sha256": "21308030bd94f49acdbf04757a646e01aa1ebf1d3db4252273e114b896dd3f41",
+      "bytes": 6808
     },
     {
       "path": "internal/app/prompt_budget.go",
@@ -8036,13 +8036,13 @@
     },
     {
       "path": "internal/hostgit/command.go",
-      "sha256": "57960794ac4a5e8a482ab8019a265c0d4d36f5770b53caecd9881a00128daf21",
-      "bytes": 7977
+      "sha256": "a071cc1b27502f3590a809b179c588c78ee2304cd2876961bd0cac489412e698",
+      "bytes": 8092
     },
     {
       "path": "internal/hostgit/command_test.go",
-      "sha256": "b2c4b9f7a47408322b2806d1c396bd1a0167c5ac990164130c1047c18bacd994",
-      "bytes": 3778
+      "sha256": "63844a9e3b0f8f6323d37ccabd78aabad5cf224c9843af4a82392d2a36d15d0e",
+      "bytes": 4307
     },
     {
       "path": "internal/hostgit/identity.go",
@@ -10466,8 +10466,8 @@
     },
     {
       "path": "internal/project/layout.go",
-      "sha256": "81a99536f685ed063858e7af2fcde73d3661d146c9e7228f9f014a1af63c7c71",
-      "bytes": 6666
+      "sha256": "45f07e5dd6502722d7efcf9829a6c2f222d3a4bf84714030107d9ba84cf4dd04",
+      "bytes": 7315
     },
     {
       "path": "internal/project/layout_test.go",
