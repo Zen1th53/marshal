@@ -171,32 +171,7 @@ func TestArchitectureServerReusesPrivateViewAndSubmitsExactModelFeedback(t *test
 func TestArchitectureServerFreshDraftBuildsActualTopologyAndDisplayBeforeOpening(t *testing.T) {
 	runtime := architectureServerRuntime(t)
 	proposal := architectureTestProposal()
-	stringsUI := []any{}
-	for key, text := range architecturereview.EnglishUIStrings() {
-		stringsUI = append(stringsUI, map[string]any{"key": key, "text": text})
-	}
-	components := []any{}
-	for _, value := range proposal["components"].([]any) {
-		c := value.(map[string]any)
-		components = append(components, map[string]any{"id": c["id"], "name": c["name"], "responsibility": c["responsibility"]})
-	}
-	connections := []any{}
-	for _, value := range proposal["connections"].([]any) {
-		e := value.(map[string]any)
-		connections = append(connections, map[string]any{"id": e["id"], "label": e["label"], "caption": e["label"]})
-	}
-	ui := architectureTestJSON(t, map[string]any{"language": "English", "strings": stringsUI, "components": components, "connections": connections})
-	responses := []json.RawMessage{architectureTestJSON(t, proposal), ui}
-	cli, marker := architectureServerFakeCLI(t, runtime, responses[0])
-	script := "#!/bin/sh\nprintf c >> \"$0.calls\"\ncount=$(wc -c < \"$0.calls\")\nprintf '%s\\n' '{\"type\":\"thread.started\",\"thread_id\":\"fixture-only-architecture-session\"}'\ncase \"$count\" in\n"
-	for index, response := range responses {
-		event := architectureTestJSON(t, map[string]any{"type": "item.completed", "item": map[string]any{"type": "agent_message", "text": string(response)}})
-		script += string(rune('1'+index)) + " ) cat <<'UNIT_TEST_EVENT'\n" + string(event) + "\nUNIT_TEST_EVENT\n;;\n"
-	}
-	script += "*) exit 88;;\nesac\n"
-	if err := os.WriteFile(cli.Binary, []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
+	cli, marker := architectureServerFakeCLI(t, runtime, architectureTestJSON(t, proposal))
 	session, err := runtime.startArchitectureReview(architectureServerContext(t, runtime, cli), cli, "Account for local host traffic", ArchitectureReviewHooks{})
 	if err != nil {
 		t.Fatal(err)
@@ -210,8 +185,8 @@ func TestArchitectureServerFreshDraftBuildsActualTopologyAndDisplayBeforeOpening
 	if len(layout["nodes"].([]any)) != 2 || len(layout["edges"].([]any)) != 1 {
 		t.Fatal("actual component and edge topology did not reach schematic")
 	}
-	if calls, err := os.ReadFile(marker); err != nil || string(calls) != "cc" {
-		t.Fatalf("draft and localized UI roles not called exactly once: %s %v", calls, err)
+	if calls, err := os.ReadFile(marker); err != nil || string(calls) != "called" {
+		t.Fatalf("expected only the draft model turn: %s %v", calls, err)
 	}
 }
 
@@ -284,8 +259,8 @@ func TestArchitectureServerPublicEntryReusesStateWithoutGrantingAuthority(t *tes
 
 func TestArchitectureServerRejectsCorruptViewAndReleasesFailedGenerationLease(t *testing.T) {
 	runtime := architectureServerRuntime(t)
-	proposal := architectureServerState(t, runtime)
-	cli, marker := architectureServerFakeCLI(t, runtime, proposal)
+	architectureServerState(t, runtime)
+	cli, marker := architectureServerFakeCLI(t, runtime, json.RawMessage(`{}`))
 	statePath := filepath.Join(runtime.layout.RuntimeDir, "architecture", "review", "state.json")
 	if err := os.WriteFile(statePath, []byte(`{"protocol_version":"architecture-review.v1","project":"foreign"}`), 0600); err != nil {
 		t.Fatal(err)
@@ -297,8 +272,8 @@ func TestArchitectureServerRejectsCorruptViewAndReleasesFailedGenerationLease(t 
 	if err := os.Remove(statePath); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := runtime.startArchitectureReview(t.Context(), cli, "Fresh architecture", ArchitectureReviewHooks{}); err == nil {
-		t.Fatal("architecture incorrectly accepted as a UI translation")
+	if _, err := runtime.startArchitectureReview(architectureServerContext(t, runtime, cli), cli, "Fresh architecture", ArchitectureReviewHooks{}); err == nil {
+		t.Fatal("malformed architecture draft opened a review")
 	}
 	if lease, err := runtime.AcquireArchitectureReviewLease(); err != nil {
 		t.Fatalf("failed generation leaked its kernel lease: %v", err)

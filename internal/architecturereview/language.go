@@ -324,20 +324,28 @@ func (r *Review) resolveUI(ctx context.Context, architecture map[string]any, pro
 	if cache != nil && validateNormalizedUI(cache, language, architecture) == nil {
 		return cloneObject(cache)
 	}
+	if language == "English" {
+		return englishOverlay(architecture), nil
+	}
 	if r.config.Localize != nil {
 		bounded, cancel := context.WithTimeout(ctx, 600*time.Second)
 		defer cancel()
 		result, err := r.config.Localize(bounded, language, proposal)
-		if err != nil {
+		if err == nil {
+			var normalized json.RawMessage
+			normalized, err = ValidateUI(result, language, proposal)
+			if err == nil {
+				return decodeObject(normalized)
+			}
+		}
+		if !r.config.AllowUntranslatedUI {
 			return nil, err
 		}
-		normalized, err := ValidateUI(result, language, proposal)
-		if err != nil {
+		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		return decodeObject(normalized)
 	}
-	if language != "English" {
+	if !r.config.AllowUntranslatedUI {
 		return nil, errors.New("the approved UI language requires an actual Marshal translation")
 	}
 	return englishOverlay(architecture), nil

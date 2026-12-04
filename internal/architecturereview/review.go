@@ -27,6 +27,7 @@ type Config struct {
 	Language                          string
 	UI                                json.RawMessage
 	Localize                          func(context.Context, string, json.RawMessage) (json.RawMessage, error)
+	AllowUntranslatedUI               bool
 	Feedback                          func(context.Context, json.RawMessage) (json.RawMessage, error)
 	OnApprove                         func(json.RawMessage) error
 	Builders                          func(context.Context) []BuilderOption
@@ -294,6 +295,9 @@ func (r *Review) publicState() (json.RawMessage, error) {
 		return nil, err
 	}
 	state["layouts"] = r.layouts
+	if r.config.AllowUntranslatedUI && state["language"] != approvedLanguage(r.config.Language) {
+		state["translation_notice"] = "Marshal could not translate this review. You can review it with English controls and the original architecture text."
+	}
 	if architecture, ok := state["architecture"].(map[string]any); ok {
 		if base, present := architecture["base_revision"]; present {
 			state["base_revision"] = base

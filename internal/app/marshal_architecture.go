@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os/exec"
 	"reflect"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/architecturecodec"
+	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
 
 // The alternatives keep each object strict while allowing older diagrams to
@@ -63,7 +65,7 @@ func (m *MarshalCLI) DraftArchitecture(ctx context.Context, goal string) (json.R
 	var proposal json.RawMessage
 	prompt := "Prepare a precise architecture DRAFT for operator browser review, not implementation. Use the owner request and current project observations. Include component responsibilities, exact proposed file ownership, interfaces/data flows, accounting semantics, operational boundaries, executable checks, and explicit assumptions. Cite observed repository facts where available; do not invent existing code. Use parentless components as top-level areas or planes. Give every known sub-block a parent naming its containing component ID. Draw dependencies between separate parts. Give each connection a label naming what flows and a protocol naming the transport or call mechanism. Point the arrow from the dependent source to its target and set access to R (read), W (write), X (execute or call), RW, RX, WX or RWX. For an unverified protocol or access, record the question in assumptions and leave the protocol empty or omit the access. Use unique stable short IDs for every component and connection; every connection endpoint must name a declared component. For a known workflow or state machine, add logic to its owning component. Give each lifecycle a stable ID, its owning component ID and a source from observed code or confirmed design. Describe states or steps with IDs, labels, lanes and order within each lane. Give transitions stable IDs, from/to step IDs and known guards. Omit logic for behavior without a source. Match the requested provider roles. Do not run commands, write files, start workers, or claim approval. Return only the JSON architecture proposal. Owner request: " + goal
 	if err := m.turn(ctx, prompt, marshalArchitectureSchema, &proposal); err != nil {
-		return nil, err
+		return nil, architectureModelError(err)
 	}
 	if err := architecturecodec.ValidateArchitecture(proposal); err != nil {
 		return nil, err
@@ -103,7 +105,7 @@ func (m *MarshalCLI) ArchitectureFeedback(ctx context.Context, envelope json.Raw
 	prompt += " Feedback envelope: " + string(envelope)
 	var result json.RawMessage
 	if err := m.turn(ctx, prompt, schema, &result); err != nil {
-		return nil, err
+		return nil, architectureModelError(err)
 	}
 	var response struct {
 		Status       string          `json:"status"`
@@ -135,6 +137,29 @@ func (m *MarshalCLI) ArchitectureFeedback(ctx context.Context, envelope json.Raw
 		return nil, errors.New("a request about derived code cannot change the architecture")
 	}
 	return result, nil
+}
+
+type architectureTurnError struct {
+	message string
+	cause   error
+}
+
+func (e architectureTurnError) Error() string { return e.message }
+func (e architectureTurnError) Unwrap() error { return e.cause }
+
+func architectureModelError(err error) error {
+	switch {
+	case errors.Is(err, projectcontext.ErrReviewPending):
+		return architectureTurnError{"Use marshal architecture serve --proposal FILE to open a proposal for review. Accept the project architecture and start a reviewed plan before requesting model assistance here.", err}
+	case errors.Is(err, projectcontext.ErrMissing), errors.Is(err, projectcontext.ErrChanged), errors.Is(err, projectcontext.ErrInvalid):
+		return architectureTurnError{"Review the current project architecture and required context before retrying the architecture request.", err}
+	case errors.Is(err, projectcontext.ErrBudget):
+		return architectureTurnError{"Review the project's required context for oversized entries before retrying the architecture request.", err}
+	case errors.Is(err, exec.ErrNotFound):
+		return architectureTurnError{"Install the selected model provider or choose an installed provider with --provider, then retry the architecture request.", err}
+	default:
+		return fmt.Errorf("Check the model provider and project setup before retrying the architecture request. %w", err)
+	}
 }
 
 type architectureSelection struct {
