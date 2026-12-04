@@ -127,8 +127,88 @@ func ReadOperator() (string, error) {
 	return string(value), nil
 }
 
+// maxOperatorSocketPath stays conservatively below the AF_UNIX sun_path limit
+// (104 bytes on macOS, 108 bytes on Linux, including the trailing NUL).
+const maxOperatorSocketPath = 100
+
+const (
+	operatorSocketPlaceholder         = "operator-000000000000000000000000.sock"
+	fallbackOperatorSocketPlaceholder = "op-0000000000000000.sock"
+)
+
+func operatorSocketNeedsFallback(credDir string) bool {
+	return len(filepath.Join(credDir, operatorSocketPlaceholder)) > maxOperatorSocketPath
+}
+
+func operatorSocketFallbackCandidates() []string {
+	uid := os.Geteuid()
+	var candidates []string
+	if x := os.Getenv("XDG_RUNTIME_DIR"); filepath.IsAbs(x) {
+		candidates = append(candidates, filepath.Join(x, "marshal-operator"))
+	}
+	if tmp := os.TempDir(); filepath.IsAbs(tmp) {
+		candidates = append(candidates, filepath.Join(tmp, fmt.Sprintf("marshal-operator-%d", uid)))
+	}
+	candidates = append(candidates, filepath.Join("/tmp", fmt.Sprintf("marshal-operator-%d", uid)))
+	seen := map[string]bool{}
+	result := make([]string, 0, len(candidates))
+	for _, dir := range candidates {
+		dir = filepath.Clean(dir)
+		if !seen[dir] {
+			seen[dir] = true
+			result = append(result, dir)
+		}
+	}
+	return result
+}
+
+func canonicalPath(path string) string {
+	if canonical, err := filepath.EvalSymlinks(path); err == nil {
+		return canonical
+	}
+	if parent, err := filepath.EvalSymlinks(filepath.Dir(path)); err == nil {
+		return filepath.Join(parent, filepath.Base(path))
+	}
+	return filepath.Clean(path)
+}
+
+func operatorSocketFallbackDirectories() []string {
+	seen := map[string]bool{}
+	var result []string
+	for _, dir := range operatorSocketFallbackCandidates() {
+		canonical := canonicalPath(dir)
+		if filepath.IsAbs(canonical) && !seen[canonical] {
+			seen[canonical] = true
+			result = append(result, canonical)
+		}
+	}
+	return result
+}
+
+func ensureOperatorSocketFallbackDir() (string, error) {
+	for _, dir := range operatorSocketFallbackCandidates() {
+		if len(filepath.Join(dir, fallbackOperatorSocketPlaceholder)) > maxOperatorSocketPath {
+			continue
+		}
+		if err := os.Mkdir(dir, 0700); err != nil && !os.IsExist(err) {
+			return "", fmt.Errorf("operator socket directory: %w", err)
+		}
+		info, err := os.Lstat(dir)
+		if err != nil {
+			return "", err
+		}
+		if err := validateDirectory(info); err != nil {
+			return "", err
+		}
+		return dir, nil
+	}
+	return "", fmt.Errorf("no short operator socket directory available within %d bytes", maxOperatorSocketPath)
+}
+
 // OperatorSocket keeps the authority-bearing transport inside the same denied
-// directory as the credential. A worker must not impersonate a server to collect
+// directory as the credential, or a short private per-user fallback directory
+// (with the same worker confinement) when $HOME makes the path exceed the
+// AF_UNIX sun_path limit. A worker must not impersonate a server to collect
 // a credential from a trusted client through a socket in its writable project.
 func OperatorSocket(runtimeDir string) (string, error) {
 	path, err := CredentialPath()
@@ -151,5 +231,18 @@ func OperatorSocket(runtimeDir string) (string, error) {
 		return "", err
 	}
 	digest := sha256.Sum256([]byte(canonical))
-	return filepath.Join(dir, fmt.Sprintf("operator-%x.sock", digest[:12])), nil
+	primary := filepath.Join(dir, fmt.Sprintf("operator-%x.sock", digest[:12]))
+	if len(primary) <= maxOperatorSocketPath {
+		return primary, nil
+	}
+	fallbackDir, err := ensureOperatorSocketFallbackDir()
+	if err != nil {
+		return "", err
+	}
+	canonicalDir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		canonicalDir = dir
+	}
+	fallbackDigest := sha256.Sum256([]byte(canonicalDir + "\x00" + canonical))
+	return filepath.Join(fallbackDir, fmt.Sprintf("op-%x.sock", fallbackDigest[:8])), nil
 }
