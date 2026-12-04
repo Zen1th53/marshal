@@ -1,4 +1,14 @@
+//go:build !governed
+
 package constitution
+
+const projectArchitectureProtocol = ProjectArchitectureInstructions
+
+const architectureDraftInstructions = `   - Draft the compound contract described under ONE LIVING PROJECT
+     ARCHITECTURE. Declare top-level areas or planes and use components[].parent
+     for known sub-blocks. Give every active connection carries, protocol and
+     access, and declare sourced lifecycles in contract.logic for Logic and
+     Hybrid. Keep the revision, coverage, removal and browser Accept rules.`
 
 // ProjectArchitectureInstructions is shared with the native briefing so a new
 // goal cannot quietly replace the accepted project with a small isolated plan.
@@ -11,6 +21,10 @@ Submit the next revision of the one project contract with
 marshal_project_contract_submit. A goal changes the project architecture;
 it never gets a fresh per-goal contract. Read the accepted contract first with
 marshal_project_contract_read and preserve its ID and every existing component.
+Follow next_after_id as after for reference pages. If the read returns
+contract_json, use that chunked read in place of any earlier reference pages.
+Pass next_cursor as cursor until it is absent, then join the decoded
+contract_json strings in order and parse them as one contract object.
 Keep unchanged parts in the submission. To remove a component, keep its entry
 with removed:true, and explain the removal in revision_reason. Set revision to
 the accepted revision plus one and supersedes_digest to its exact digest.
@@ -20,11 +34,17 @@ evidence. A baseline covering only the goal's part is refused.
 A submitted contract is refused unless it meets these rules:
 - Responsibility: every component's responsibility says what it is responsible
   for.
+- Structure: use components without a parent as top-level areas or planes.
+  Wherever a part has known internal structure, declare its sub-blocks with
+  that part's ID as their parent. Nesting is acyclic and each child's paths
+  lie inside its parent's paths. Preserve stable IDs, and connect separate
+  parts through dependencies, since a parent and its descendants cannot depend
+  on one another.
 - Describe every connection's carries: every dependency has a
   contract.connections entry
   {"from":"<component id>","to":"<dependency id>","carries":"<what flows>"}
-  whose carries is not empty and says what flows from its source to its
-  target, such as review comments or layout JSON. Keep dependencies as well;
+  whose carries is not empty and says what flows over the connection, such as
+  review comments or layout JSON. Keep dependencies as well;
   dependencies alone do not describe what flows. Do not invent a flow; inspect
   the code or ask a concrete question. A removed component's connections need
   no carries.
@@ -35,6 +55,34 @@ A submitted contract is refused unless it meets these rules:
   requirements card (without its caption). There is no minimum number of
   components: coverage decides. Record that mapping in REQUIREMENTS.md before
   planning tasks.
+In each new draft, also describe how every active connection works. Supply
+protocol with its transport or call mechanism (for example HTTP, a file read,
+or an in-process call). The arrow points from the dependent (from) to its
+dependency (to). Set access to R (read), W (write), X (execute/call), or a
+combination in that order: RW, RX, WX, RWX. Verify the mechanism and operations
+against evidence or ask a concrete question. Legacy revisions can omit these
+fields.
+For each known lifecycle, draft a contract.logic entry for the Logic and Hybrid
+views. Give it a stable id, its owning active component ID and a source naming
+the code or confirmed design behind it. Supply steps with id, label, kind
+(step or state), lane (actor or state group), and zero-based order within that
+lane. Include known transitions with id, from and to step IDs, and a guard
+where a transition has a condition. Preserve valid lifecycle declarations when
+revising. Omit unknown behavior. Function status comes from docs/features.yaml.
+Example contract fragment:
+{"components":[
+  {"id":"service","responsibility":"Own request handling","paths":["src/service"]},
+  {"id":"api","parent":"service","responsibility":"Validate requests","paths":["src/service/api"],"dependencies":["db"]},
+  {"id":"data","responsibility":"Own persistence","paths":["src/data"]},
+  {"id":"db","parent":"data","responsibility":"Store records","paths":["src/data/db"]}
+],"connections":[
+  {"from":"api","to":"db","carries":"validated records","protocol":"in-process call","access":"W"}
+],"logic":[
+  {"id":"submission","component":"api","source":"docs/request-flow.md",
+   "steps":[{"id":"validate","label":"Validate request","kind":"step","lane":"API","order":0},
+            {"id":"save","label":"Save record","kind":"step","lane":"API","order":1}],
+   "transitions":[{"id":"valid","from":"validate","to":"save","guard":"Valid request"}]}
+]}
 If refused, the error names what to fix; fix it and submit again.
 The browser compares the proposal with the accepted revision: existing parts
 remain solid; new parts and their connections are dashed; changed parts show

@@ -216,6 +216,7 @@ dots show the function inventory status. Select a dot to see the functions
 and their statuses. **Esc** closes the popup. Findings and function status
 describe the live review. In History, the selected
 revision’s component paths determine which logic views are available.
+Before and after lifecycle comparisons identify steps by ID and lane order.
 Acceptance and change requests stay in the review. When recorded delivery and
 conformance results are available, component badges show **built** or
 **differs from the architecture**. Code merely being

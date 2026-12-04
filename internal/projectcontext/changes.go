@@ -72,6 +72,7 @@ func ContractConnections(c Contract) []ContractConnection {
 func ContractChanges(accepted, proposed Contract) Changes {
 	result := Changes{BaseRevision: accepted.Revision, Components: []ComponentChange{}, Connections: []ConnectionChange{}}
 	oldParts, nextParts := map[string]Component{}, map[string]Component{}
+	oldLogic, nextLogic := accepted.LifecyclesByComponent(), proposed.LifecyclesByComponent()
 	for _, part := range accepted.Components {
 		oldParts[part.ID] = part
 	}
@@ -80,7 +81,8 @@ func ContractChanges(accepted, proposed Contract) Changes {
 		entry := ComponentChange{Component: part, Change: ChangeNew}
 		if before, found := oldParts[part.ID]; found && !before.Removed {
 			entry.Change = ChangeExisting
-			if part.Responsibility != before.Responsibility || part.Parent != before.Parent || !samePaths(part.Paths, before.Paths) {
+			if part.Responsibility != before.Responsibility || part.Parent != before.Parent || !samePaths(part.Paths, before.Paths) ||
+				!slices.EqualFunc(oldLogic[part.ID], nextLogic[part.ID], sameLifecycle) {
 				entry.Change, entry.Before = ChangeChanged, &before
 			}
 		}
@@ -110,7 +112,7 @@ func ContractChanges(accepted, proposed Contract) Changes {
 		entry := ConnectionChange{ContractConnection: edge, Change: ChangeNew}
 		if before, found := oldEdges[edge.ID()]; found {
 			entry.Change = ChangeExisting
-			if before.Carries != edge.Carries {
+			if before.Carries != edge.Carries || before.Protocol != edge.Protocol || before.Access != edge.Access {
 				entry.Change, entry.Before = ChangeChanged, &before
 			}
 		}
@@ -124,6 +126,11 @@ func ContractChanges(accepted, proposed Contract) Changes {
 	sort.Slice(result.Components, func(i, j int) bool { return result.Components[i].ID < result.Components[j].ID })
 	sort.Slice(result.Connections, func(i, j int) bool { return result.Connections[i].ID() < result.Connections[j].ID() })
 	return result
+}
+
+func sameLifecycle(a, b Lifecycle) bool {
+	return a.ID == b.ID && a.Source == b.Source &&
+		slices.Equal(a.Steps, b.Steps) && slices.Equal(a.Transitions, b.Transitions)
 }
 
 func samePaths(a, b []string) bool {

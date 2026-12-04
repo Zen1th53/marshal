@@ -50,14 +50,22 @@ func contractReviewSeedFor(c projectcontext.Contract, digest, language string, b
 		accepted = base[0]
 	}
 	changes := projectcontext.ContractChanges(accepted, c)
+	oldLogic, newLogic := accepted.LifecyclesByComponent(), c.LifecyclesByComponent()
 	components, connections := []any{}, []any{}
 	known := map[string]bool{}
 	for _, v := range changes.Components {
 		known[v.ID] = true
 		component := contractReviewComponent(v.Component)
+		if logic := newLogic[v.ID]; len(logic) > 0 {
+			component["logic"] = logic
+		}
 		component["change"] = v.Change
 		if v.Before != nil {
-			component["before"] = contractReviewComponent(*v.Before)
+			before := contractReviewComponent(*v.Before)
+			if logic := oldLogic[v.ID]; len(logic) > 0 {
+				before["logic"] = logic
+			}
+			component["before"] = before
 		}
 		components = append(components, component)
 	}
@@ -65,13 +73,14 @@ func contractReviewSeedFor(c projectcontext.Contract, digest, language string, b
 		if !known[edge.From] || !known[edge.To] || edge.From == edge.To {
 			continue
 		}
-		label := edge.Carries
-		if label == "" {
-			label = contractConnectionNotDescribed
-		}
-		connection := map[string]any{"id": edge.ID(), "source": edge.From, "target": edge.To, "label": label, "protocol": "", "change": edge.Change}
+		connection := contractReviewConnection(edge.ContractConnection)
+		connection["id"], connection["change"] = edge.ID(), edge.Change
 		if edge.Before != nil {
-			connection["before"] = edge.Before
+			if edge.Protocol == "" && edge.Access == "" && edge.Before.Protocol == "" && edge.Before.Access == "" {
+				connection["before"] = edge.Before
+			} else {
+				connection["before"] = contractReviewConnection(*edge.Before)
+			}
 		}
 		connections = append(connections, connection)
 	}
@@ -93,6 +102,18 @@ func contractReviewSeedFor(c projectcontext.Contract, digest, language string, b
 		return nil, err
 	}
 	return &contractReviewSeed{Architecture: architecture, UI: ui, Source: source}, nil
+}
+
+func contractReviewConnection(edge projectcontext.Connection) map[string]any {
+	label := edge.Carries
+	if label == "" {
+		label = contractConnectionNotDescribed
+	}
+	connection := map[string]any{"source": edge.From, "target": edge.To, "label": label, "protocol": edge.Protocol}
+	if edge.Access != "" {
+		connection["access"] = edge.Access
+	}
+	return connection
 }
 
 func contractReviewComponent(v projectcontext.Component) map[string]any {

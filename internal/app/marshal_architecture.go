@@ -7,9 +7,51 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+
+	"github.com/Zen1th53/marshal/internal/architecturecodec"
 )
 
-const marshalArchitectureSchema = `{"type": "object", "additionalProperties": false, "properties": {"title": {"type": "string"}, "purpose": {"type": "string"}, "summary": {"type": "string"}, "components": {"type": "array", "items": {"type": "object", "additionalProperties": false, "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "responsibility": {"type": "string"}, "technology": {"type": "string"}, "files": {"type": "array", "items": {"type": "string"}}, "evidence": {"type": "array", "items": {"type": "string"}}}, "required": ["id", "name", "responsibility", "technology", "files", "evidence"]}}, "connections": {"type": "array", "items": {"type": "object", "additionalProperties": false, "properties": {"id": {"type": "string"}, "source": {"type": "string"}, "target": {"type": "string"}, "label": {"type": "string"}, "protocol": {"type": "string"}}, "required": ["id", "source", "target", "label", "protocol"]}}, "constraints": {"type": "array", "items": {"type": "string"}}, "assumptions": {"type": "array", "items": {"type": "string"}}, "workers": {"type": "array", "items": {"type": "object", "additionalProperties": false, "properties": {"provider": {"type": "string", "enum": ["codex", "claude", "agy", "opencode"]}, "task": {"type": "string"}, "files": {"type": "array", "items": {"type": "string"}}, "checks": {"type": "array", "items": {"type": "string"}}}, "required": ["provider", "task", "files", "checks"]}}}, "required": ["title", "purpose", "summary", "components", "connections", "constraints", "assumptions", "workers"]}`
+// The alternatives keep each object strict while allowing older diagrams to
+// round-trip through feedback without inserting fields.
+const architectureComponentProperties = `"id":{"type":"string"},"name":{"type":"string"},"responsibility":{"type":"string"},"technology":{"type":"string"},"files":{"type":"array","items":{"type":"string"}},"evidence":{"type":"array","items":{"type":"string"}}`
+const architectureComponentRequired = `"id","name","responsibility","technology","files","evidence"`
+const architectureStepSchema = `{"type":"object","additionalProperties":false,
+  "properties":{"id":{"type":"string"},"label":{"type":"string"},"kind":{"type":"string","enum":["step","state"]},"lane":{"type":"string"},"order":{"type":"integer","minimum":0}},
+  "required":["id","label","kind","lane","order"]}`
+const architectureTransitionProperties = `"id":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"}`
+const architectureTransitionSchema = `{"anyOf":[
+  {"type":"object","additionalProperties":false,"properties":{` + architectureTransitionProperties + `},"required":["id","from","to"]},
+  {"type":"object","additionalProperties":false,"properties":{` + architectureTransitionProperties + `,"guard":{"type":"string"}},"required":["id","from","to","guard"]}
+]}`
+const architectureLifecycleProperties = `"id":{"type":"string"},"component":{"type":"string"},"source":{"type":"string"},"steps":{"type":"array","items":` + architectureStepSchema + `}`
+const architectureLogicSchema = `{"type":"array","items":{"anyOf":[
+  {"type":"object","additionalProperties":false,"properties":{` + architectureLifecycleProperties + `},"required":["id","component","source","steps"]},
+  {"type":"object","additionalProperties":false,"properties":{` + architectureLifecycleProperties + `,"transitions":{"type":"array","items":` + architectureTransitionSchema + `}},"required":["id","component","source","steps","transitions"]}
+]}}`
+const architectureConnectionProperties = `"id":{"type":"string"},"source":{"type":"string"},"target":{"type":"string"},"label":{"type":"string"},"protocol":{"type":"string"}`
+const architectureConnectionRequired = `"id","source","target","label","protocol"`
+const marshalArchitectureSchema = `{
+  "type":"object","additionalProperties":false,
+  "properties":{
+    "title":{"type":"string"},"purpose":{"type":"string"},"summary":{"type":"string"},
+    "components":{"type":"array","items":{"anyOf":[
+      {"type":"object","additionalProperties":false,"properties":{` + architectureComponentProperties + `},"required":[` + architectureComponentRequired + `]},
+      {"type":"object","additionalProperties":false,"properties":{` + architectureComponentProperties + `,"parent":{"type":"string"}},"required":[` + architectureComponentRequired + `,"parent"]},
+      {"type":"object","additionalProperties":false,"properties":{` + architectureComponentProperties + `,"logic":` + architectureLogicSchema + `},"required":[` + architectureComponentRequired + `,"logic"]},
+      {"type":"object","additionalProperties":false,"properties":{` + architectureComponentProperties + `,"parent":{"type":"string"},"logic":` + architectureLogicSchema + `},"required":[` + architectureComponentRequired + `,"parent","logic"]}
+    ]}},
+    "connections":{"type":"array","items":{"anyOf":[
+      {"type":"object","additionalProperties":false,"properties":{` + architectureConnectionProperties + `},"required":[` + architectureConnectionRequired + `]},
+      {"type":"object","additionalProperties":false,"properties":{` + architectureConnectionProperties + `,"access":{"type":"string","enum":["R","W","X","RW","RX","WX","RWX"]}},"required":[` + architectureConnectionRequired + `,"access"]}
+    ]}},
+    "constraints":{"type":"array","items":{"type":"string"}},
+    "assumptions":{"type":"array","items":{"type":"string"}},
+    "workers":{"type":"array","items":{"type":"object","additionalProperties":false,
+      "properties":{"provider":{"type":"string","enum":["codex","claude","agy","opencode"]},"task":{"type":"string"},"files":{"type":"array","items":{"type":"string"}},"checks":{"type":"array","items":{"type":"string"}}},
+      "required":["provider","task","files","checks"]}}
+  },
+  "required":["title","purpose","summary","components","connections","constraints","assumptions","workers"]
+}`
 
 // DraftArchitecture produces reviewable data. It does not approve a project,
 // change files, or grant execution authority. Stable component/edge IDs make
@@ -19,50 +61,14 @@ func (m *MarshalCLI) DraftArchitecture(ctx context.Context, goal string) (json.R
 		return nil, errors.New("architecture request is empty")
 	}
 	var proposal json.RawMessage
-	prompt := "Prepare a precise architecture DRAFT for operator browser review, not implementation. Use the owner request and current project observations. Include component responsibilities, exact proposed file ownership, interfaces/data flows, accounting semantics, operational boundaries, executable checks, and explicit assumptions. Cite observed repository facts where available; do not invent existing code. Use unique stable short IDs for every component and connection; every connection endpoint must name a declared component. Match the requested provider roles. Do not run commands, write files, start workers, or claim approval. Return only the JSON architecture proposal. Owner request: " + goal
+	prompt := "Prepare a precise architecture DRAFT for operator browser review, not implementation. Use the owner request and current project observations. Include component responsibilities, exact proposed file ownership, interfaces/data flows, accounting semantics, operational boundaries, executable checks, and explicit assumptions. Cite observed repository facts where available; do not invent existing code. Use parentless components as top-level areas or planes. Give every known sub-block a parent naming its containing component ID. Draw dependencies between separate parts. Give each connection a label naming what flows and a protocol naming the transport or call mechanism. Point the arrow from the dependent source to its target and set access to R (read), W (write), X (execute or call), RW, RX, WX or RWX. For an unverified protocol or access, record the question in assumptions and leave the protocol empty or omit the access. Use unique stable short IDs for every component and connection; every connection endpoint must name a declared component. For a known workflow or state machine, add logic to its owning component. Give each lifecycle a stable ID, its owning component ID and a source from observed code or confirmed design. Describe states or steps with IDs, labels, lanes and order within each lane. Give transitions stable IDs, from/to step IDs and known guards. Omit logic for behavior without a source. Match the requested provider roles. Do not run commands, write files, start workers, or claim approval. Return only the JSON architecture proposal. Owner request: " + goal
 	if err := m.turn(ctx, prompt, marshalArchitectureSchema, &proposal); err != nil {
 		return nil, err
 	}
-	if err := validateArchitectureProposal(proposal); err != nil {
+	if err := architecturecodec.ValidateArchitecture(proposal); err != nil {
 		return nil, err
 	}
 	return proposal, nil
-}
-
-func validateArchitectureProposal(proposal json.RawMessage) error {
-	var shape struct {
-		Title      string `json:"title"`
-		Purpose    string `json:"purpose"`
-		Components []struct {
-			ID string `json:"id"`
-		} `json:"components"`
-		Connections []struct {
-			ID     string `json:"id"`
-			Source string `json:"source"`
-			Target string `json:"target"`
-		} `json:"connections"`
-	}
-	if err := json.Unmarshal(proposal, &shape); err != nil {
-		return err
-	}
-	if strings.TrimSpace(shape.Title) == "" || strings.TrimSpace(shape.Purpose) == "" || len(shape.Components) == 0 {
-		return errors.New("architecture proposal lacks purpose or components")
-	}
-	ids := map[string]bool{}
-	for _, component := range shape.Components {
-		if !marshalIdentifier(component.ID) || ids[component.ID] {
-			return fmt.Errorf("architecture component target is invalid or duplicated: %q", component.ID)
-		}
-		ids[component.ID] = true
-	}
-	edges := map[string]bool{}
-	for _, edge := range shape.Connections {
-		if !marshalIdentifier(edge.ID) || edges[edge.ID] || !ids[edge.Source] || !ids[edge.Target] {
-			return errors.New("architecture connection target is invalid or ambiguous")
-		}
-		edges[edge.ID] = true
-	}
-	return nil
 }
 
 // ArchitectureFeedback returns a proposal or a clarification, never approval or
@@ -82,7 +88,7 @@ func (m *MarshalCLI) ArchitectureFeedback(ctx context.Context, envelope json.Raw
 	if strings.TrimSpace(input.Request) == "" || len(input.Selection) == 0 || string(input.Selection) == "null" || (input.RequestType != "comment" && input.RequestType != "change") {
 		return nil, errors.New("architecture feedback lacks an exact selection or request")
 	}
-	if err := validateArchitectureProposal(input.Architecture); err != nil {
+	if err := architecturecodec.ValidateArchitecture(input.Architecture); err != nil {
 		return nil, err
 	}
 	if err := validateArchitectureSelection(input.Architecture, input.Selection); err != nil {
@@ -119,7 +125,7 @@ func (m *MarshalCLI) ArchitectureFeedback(ctx context.Context, envelope json.Raw
 			return nil, errors.New("architecture clarification question is blank")
 		}
 	}
-	if err := validateArchitectureProposal(response.Architecture); err != nil {
+	if err := architecturecodec.ValidateArchitecture(response.Architecture); err != nil {
 		return nil, err
 	}
 	if err := validateArchitectureFeedbackScope(input.Architecture, input.Selection, response.Architecture, input.RequestType, response.Status); err != nil {

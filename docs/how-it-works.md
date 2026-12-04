@@ -84,7 +84,13 @@ a changed target or incomplete checkout is checked before recovery continues.
 
 ## Architecture lifecycle
 
-The project has one living architecture. For its baseline, the Marshal describes the whole project, with all parts marked new. Each later goal proposes the next revision: the Marshal keeps existing parts, describes what each connection carries, and ties the requirements to components.
+The project has one living architecture. For its baseline, the Marshal maps the whole project into top-level areas or planes, with nested sub-blocks for components that have internal structure. All baseline parts appear as new. Each later goal proposes the next revision, keeps existing component IDs, records removals, and ties requirements to components.
+
+The Marshal drafts each active dependency with what flows, the transport or call mechanism, and the source's read, write, or execute access to the target. When the code or confirmed design specifies a lifecycle, the Marshal drafts its steps or states and transitions. Select the owning component in the browser review to inspect the declaration and its source. After acceptance, those declarations populate the [Architecture workspace](architecture-workspace.md) Logic and Hybrid views.
+
+Standalone browser drafts also show nested parts, connection details, and sourced lifecycles. The governed edition uses these drafts and browser review without an accepted-project-contract store.
+
+Before drafting a contract revision, the default edition reads the accepted contract with `marshal_project_contract_read`. For reference pages, pass `next_after_id` as `after`. A large read returns a `contract_json` fragment instead. Pass `next_cursor` as `cursor` until it is absent, then concatenate the decoded fragments in order and parse the resulting contract JSON. Use the complete fragment read in place of any earlier reference pages. If the cursor becomes stale, restart the read.
 
 Press **`a`** on the Board, or use **`/marshal architecture`**, to open the current architecture at any time. **`y`** opens a proposal waiting for your acceptance. The browser header shows `rev N → N+1 · proposed` while waiting and `rev N · current` after acceptance.
 

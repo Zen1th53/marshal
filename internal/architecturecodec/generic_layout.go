@@ -84,7 +84,7 @@ func GenericLayouts(proposal json.RawMessage) (map[string]Layout, error) {
 	conns := map[string][]layoutConn{}
 	for _, value := range a["connections"].([]any) {
 		c := value.(map[string]any)
-		id, source, target, caption := c["id"].(string), c["source"].(string), c["target"].(string), c["label"].(string)
+		id, source, target, caption := c["id"].(string), c["source"].(string), c["target"].(string), roomyCaption(c)
 		if source == target {
 			view := ViewFor(parents[source])
 			conns[view] = append(conns[view], layoutConn{id, source, source, caption})

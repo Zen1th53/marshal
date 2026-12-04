@@ -33,6 +33,38 @@ func TestProjectionAnchorsAndRollups(t *testing.T) {
 		t.Fatalf("missing hierarchy views: %#v", got.Layouts)
 	}
 }
+
+func TestProjectCompoundContractWithLifecycle(t *testing.T) {
+	c := fixture()
+	c.Connections[0].Protocol, c.Connections[0].Access = "SQL", "R"
+	c.Logic = []projectcontext.Lifecycle{{
+		ID: "query", Component: "api", Source: "docs/query.md",
+		Steps: []projectcontext.LifecycleStep{
+			{ID: "ready", Label: "Ready", Kind: "state", Lane: "API", Order: 0},
+			{ID: "read", Label: "Run query", Kind: "step", Lane: "API", Order: 1},
+		},
+		Transitions: []projectcontext.LifecycleEdge{{ID: "run", From: "ready", To: "read", Guard: "Valid filter"}},
+	}}
+	c, err := c.Canonical()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := Project(c, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if edges := s.Layouts["sub:service"].Edges; len(edges) != 1 || edges[0].Caption != "queries · SQL · R" {
+		t.Fatalf("connection detail lost: %#v", edges)
+	}
+	v := s.Logic
+	if links := v.Links["api"]; len(links) != 1 || links[0] != "query" || v.Sources["query"] != "docs/query.md" {
+		t.Fatalf("missing Hybrid link or lifecycle source: %#v", v)
+	}
+	layout := v.Layouts["query"]
+	if len(layout.Nodes) != 2 || len(layout.Edges) != 1 || layout.Edges[0].Caption != "Valid filter" || v.Labels[layout.Nodes[1].ID] != "Run query" {
+		t.Fatalf("lifecycle detail lost: %#v", layout)
+	}
+}
 func TestConformanceAndReviewer(t *testing.T) {
 	findings := Conformance([]archconform.Finding{{Kind: "outside_task", Part: "data", File: "src/data/a.go"}})
 	findings = append(findings, Reviewer([]string{"src/api/a.go:api: wrong boundary"})...)

@@ -32,6 +32,51 @@ func roomyFixture() json.RawMessage {
 	return raw
 }
 
+func TestRoomyCountsCollapsedBlocksAndRoutesTheirConnections(t *testing.T) {
+	var graph map[string]any
+	raw := architectureJSON(
+		[]string{"platform", "payments", "checkout", "validation", "rules", "screen", "ledger"},
+		[][3]string{{"rules", "ledger", "results"}, {"ledger", "validation", "payment"}, {"rules", "screen", "errors"}},
+	)
+	if err := json.Unmarshal(raw, &graph); err != nil {
+		t.Fatal(err)
+	}
+	parents := map[string]string{"payments": "platform", "checkout": "payments", "validation": "checkout", "rules": "validation", "screen": "checkout"}
+	for _, value := range graph["components"].([]any) {
+		part := value.(map[string]any)
+		if parent := parents[part["id"].(string)]; parent != "" {
+			part["parent"] = parent
+		}
+	}
+	raw, err := json.Marshal(graph)
+	if err != nil {
+		t.Fatal(err)
+	}
+	layout, err := RoomyLayout(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	boxes := map[string]Node{}
+	for _, part := range layout.Nodes {
+		boxes[part.ID] = part.Node
+	}
+	if len(boxes) != 4 || boxes["checkout"].ID == "" || len(layout.Edges) != 3 {
+		t.Fatalf("unexpected collapsed layout: %+v", layout)
+	}
+	for i, route := range [][2]string{{"checkout", "ledger"}, {"ledger", "checkout"}, {"checkout", "checkout"}} {
+		points := layout.Edges[i].Points
+		if !onBoundary(points[0], boxes[route[0]]) || !onBoundary(points[len(points)-1], boxes[route[1]]) {
+			t.Fatalf("connection %d missed its visible endpoints: %v", i, points)
+		}
+	}
+	if svg := compoundSVG(layout); !strings.Contains(svg, "(+3 hidden)") ||
+		!strings.Contains(svg, `data-from="checkout" data-to="ledger"`) ||
+		!strings.Contains(svg, `data-from="ledger" data-to="checkout"`) ||
+		!strings.Contains(svg, `data-from="checkout" data-to="checkout"`) {
+		t.Fatal("Roomy SVG lost the collapse count or connection endpoints")
+	}
+}
+
 func roomyLargeFixture() json.RawMessage {
 	var ids []string
 	parents := map[string]string{}
@@ -249,6 +294,34 @@ func TestRoomyGoldenSVG(t *testing.T) {
 	}
 	if _, err := RenderSVG(roomyFixture(), RendererOptions{}); err == nil {
 		t.Fatal("roomy renderer must be gated")
+	}
+}
+
+func TestRoomyConnectionDetails(t *testing.T) {
+	raw := architectureJSON([]string{"api", "store"}, [][3]string{{"api", "store", "records"}})
+	for _, tc := range []struct {
+		name   string
+		fields string
+		label  string
+	}{
+		{"legacy", `"protocol":""`, "records"},
+		{"transport and access", `"protocol":"HTTPS","access":"RW"`, "records · HTTPS · RW"},
+		{"invalid protocol", `"protocol":42`, ""},
+		{"invalid access type", `"protocol":"HTTPS","access":["R","W"]`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			proposal := json.RawMessage(strings.Replace(string(raw), `"protocol":"p"`, tc.fields, 1))
+			svg, err := RenderSVG(proposal, RendererOptions{Roomy: true})
+			if tc.label == "" {
+				if err == nil {
+					t.Fatalf("invalid connection rendered: %s", svg)
+				}
+				return
+			}
+			if err != nil || !strings.Contains(svg, ">"+tc.label+"</text>") {
+				t.Fatalf("missing caption %q in %s: %v", tc.label, svg, err)
+			}
+		})
 	}
 }
 
