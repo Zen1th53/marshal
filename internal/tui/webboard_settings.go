@@ -23,8 +23,9 @@ func (w *Workspace) webSettingsState() webboard.SettingsState {
 		w.mu.RUnlock()
 		return state
 	}
+	active, activityErr := w.store.HasActiveGoalOrRun(context.Background(), project)
 	for _, d := range settingscatalog.Catalogue() {
-		if d.LockReason != "" {
+		if d.LockReason != "" || (d.Key == "work-mode" && (active || activityErr != nil)) {
 			continue
 		}
 		state.Capabilities = append(state.Capabilities, webboard.SettingCapability{Op: "settings/set", Target: webboard.Target{Kind: "setting", ID: d.Key}, Revision: rec.Revision, Values: d.Values})

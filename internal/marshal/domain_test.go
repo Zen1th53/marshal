@@ -1,6 +1,7 @@
 package marshal
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
 	"time"
@@ -190,5 +191,23 @@ func TestTaskControlUnknownFailsClosed(t *testing.T) {
 		if c.ValidTaskControl() {
 			t.Fatalf("%q accepted", c)
 		}
+	}
+}
+
+func TestSettingsWorkModeLegacyAndValidation(t *testing.T) {
+	var settings Settings
+	if err := json.Unmarshal([]byte(`{"ExecutionRights":"read-only","AcceptanceMode":"marshal","UltraConcurrency":1}`), &settings); err != nil {
+		t.Fatal(err)
+	}
+	if settings.WorkMode != WorkModeUnset || settings.EffectiveWorkMode() != WorkModeAuto || settings.Validate() != nil {
+		t.Fatalf("legacy settings did not resolve to auto: %+v", settings)
+	}
+	settings.WorkMode = WorkModeManual
+	if err := settings.Validate(); err != nil {
+		t.Fatalf("manual domain value: %v", err)
+	}
+	settings.WorkMode = "automatic"
+	if err := settings.Validate(); err == nil {
+		t.Fatal("accepted an invalid work mode")
 	}
 }

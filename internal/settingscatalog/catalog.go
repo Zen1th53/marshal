@@ -124,7 +124,12 @@ func workerStallField() Descriptor {
 }
 
 func Catalogue() []Descriptor {
+	workMode := field("work-mode", "enum", "", []string{string(marshal.WorkModeAuto)}, func(s *marshal.Settings) *marshal.WorkMode { return &s.WorkMode })
+	workMode.Default = string(marshal.WorkModeAuto)
+	workMode.Applies = "between goals"
+	workMode.Help = "Controls who drives the goal workflow. Auto is available now. Manual is not available yet."
 	rows := []Descriptor{
+		workMode,
 		field("final-provider", "enum", "", []string{"any", "codex", "claude", "opencode", "agy"}, func(s *marshal.Settings) *string { return &s.ReviewPolicy.FinalProvider }),
 		field("execution-rights", "enum", "", []string{"read-only", "small-tasks"}, func(s *marshal.Settings) *marshal.ExecutionRights { return &s.ExecutionRights }),
 		field("acceptance-mode", "enum", "", []string{"marshal", "marshal-then-user", "user"}, func(s *marshal.Settings) *marshal.AcceptanceMode { return &s.AcceptanceMode }),
@@ -190,6 +195,9 @@ func Canonical(key string) string {
 	if key == "global-limit" || key == "global-concurrency" {
 		return "global-cap"
 	}
+	if key == "work_mode" {
+		return "work-mode"
+	}
 	if key == "worker-stall" {
 		return "worker-stall-minutes"
 	}
@@ -239,6 +247,15 @@ func Apply(s marshal.Settings, key, value string) (marshal.Settings, error) {
 		}
 		return s, fmt.Errorf("%s=%s: %s", key, value, reason)
 	}
+	if key == "work-mode" {
+		switch marshal.WorkMode(value) {
+		case marshal.WorkModeManual:
+			return s, marshal.ErrManualWorkModeUnavailable
+		case marshal.WorkModeAuto:
+		default:
+			return s, fmt.Errorf("work-mode needs auto")
+		}
+	}
 	next := s
 	if key == "execution-rights" && value == "none" {
 		value = "read-only"
@@ -267,6 +284,8 @@ func Effective(s marshal.Settings, key string) string {
 		return string(s.EffectiveControl())
 	}
 	switch key {
+	case "work-mode":
+		return string(s.EffectiveWorkMode())
 	case "cross-review":
 		return string(s.ReviewPolicy.Effective().CrossReview)
 	case "design-review":
@@ -318,6 +337,9 @@ func Rows(s marshal.Settings, revision int64) []Row {
 		effective := Effective(s, d.Key)
 		if raw != effective {
 			source = "runtime default"
+			if d.Key == "work-mode" {
+				raw = effective
+			}
 		}
 		if d.LockReason != "" {
 			source = "edition policy"

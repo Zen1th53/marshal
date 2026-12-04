@@ -428,6 +428,16 @@ func (s *MarshalService) StartPlanning(ctx context.Context, runID, goal string, 
 	if err := s.ready(); err != nil {
 		return marshal.Run{}, err
 	}
+	release, err := s.Store.BeginWorkModeActivity(ctx, s.ProjectID)
+	if err != nil {
+		return marshal.Run{}, err
+	}
+	defer release()
+	return s.startPlanning(ctx, runID, goal, budget)
+}
+
+// The caller holds the planning reservation until the draft commits or fails.
+func (s *MarshalService) startPlanning(ctx context.Context, runID, goal string, budget marshal.Budget) (marshal.Run, error) {
 	if s.Model == nil || runID == "" || goal == "" {
 		return marshal.Run{}, errors.New("missing planning input")
 	}
@@ -528,6 +538,24 @@ func (s *MarshalService) StartPlanningFromDraft(ctx context.Context, runID, goal
 		return marshal.Run{}, err
 	}
 	return run, nil
+}
+
+// DiscardDraft cancels the current plan version while retaining the draft and
+// its pack for inspection. The active plan and run revision are checked
+// together, so discarding a draft cannot race with approving it.
+func (s *MarshalService) DiscardDraft(ctx context.Context, runID string) error {
+	run, rev, err := s.load(ctx, runID)
+	if err != nil {
+		return err
+	}
+	if run.State != marshal.Drafting {
+		return errors.New("run is not awaiting plan approval")
+	}
+	p, err := s.Store.GetPlan(ctx, run.PlanID, run.PlanVersion)
+	if err != nil {
+		return err
+	}
+	return s.Store.SaveMarshalPlanState(ctx, s.ProjectID, runID, p.Cancel(s.clock()), p.Version, run, rev, nil)
 }
 
 func (s *MarshalService) Approve(ctx context.Context, runID string, reviewed ...PlanApprovalSnapshot) (marshal.Run, error) {

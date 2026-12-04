@@ -37,6 +37,7 @@ const marshalUsage = `Marshal mode — one model plans with you, then marshals t
   /marshal web                     Open this Board in your browser (this computer only; keys and chat messages work as in the terminal)
   /marshal web copy                Copy a new one-use Web Board link to the clipboard (pbcopy on macOS)
   /marshal draft discard           Discard an unimported draft and reopen chat
+  /marshal draft discard stored    Discard the current stored draft
   /marshal <goal>                  Draft a plan for the goal; governed tasks need current Process 04 evidence
   /marshal import <TASK-id> <check>  Review a finished CLI task through normal approval and merge
     Check is the raw shell text after TASK-id; quotes and spacing are preserved.
@@ -393,8 +394,11 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 		}
 		return w.marshalChat(ctx)
 	case "draft":
+		if len(args) == 3 && args[1] == "discard" && args[2] == "stored" {
+			return w.marshalDiscardStoredDraft(ctx)
+		}
 		if len(args) != 2 || args[1] != "discard" {
-			return "", errors.New("usage: /marshal draft discard")
+			return "", errors.New("usage: /marshal draft discard [stored]")
 		}
 		return w.marshalDiscardDraft()
 	case "help":
@@ -578,6 +582,33 @@ func (w *Workspace) marshalDiscardDraft() (string, error) {
 	return "Unimported Marshal draft discarded. Use /marshal chat to continue.", nil
 }
 
+func (w *Workspace) marshalDiscardStoredDraft(ctx context.Context) (string, error) {
+	m, service, runID, _, err := w.marshalActive(ctx)
+	if err != nil {
+		return "", err
+	}
+	runCtx, holderID, cancel, err := w.reserveMarshalOperationAs(ctx, marshal.OperationHolder{
+		RunID: runID,
+		Kind:  "discard_draft",
+		Title: "Discarding stored Marshal draft",
+	})
+	if err != nil {
+		return "", err
+	}
+	defer m.finishHolder(holderID, cancel, false)
+	if err := service.DiscardDraft(runCtx, runID); err != nil {
+		return "", err
+	}
+	m.mu.Lock()
+	if m.runID == runID {
+		m.runID, m.service = "", nil
+		m.approvals = nil
+		w.setMarshalPanel(nil)
+	}
+	m.mu.Unlock()
+	return "Stored Marshal draft discarded.", nil
+}
+
 func marshalChatClosedMessage(root string) string {
 	if err := refuseUnimportedMarshalDraft(root); err != nil {
 		return "Marshal chat closed. " + err.Error()
@@ -662,6 +693,16 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 			return "", err
 		case run.State == marshal.Closed:
 			runID = ""
+		case run.State == marshal.Drafting:
+			p, err := s.Store.GetActivePlan(ctx, s.CanonicalPlanProjectID())
+			if err != nil && !errors.Is(err, plan.ErrPlanNotFound) {
+				return "", err
+			}
+			if err == nil && p.ID == run.PlanID && p.Version == run.PlanVersion && p.State == plan.StateReady {
+				recoveringRun = &run
+			} else {
+				runID = ""
+			}
 		default:
 			recoveringRun = &run
 		}
@@ -2695,9 +2736,9 @@ func (w *Workspace) marshalSettings(ctx context.Context, args []string) (string,
 		}
 		return "", fmt.Errorf("usage: /marshal settings %s <%s> · %s · %s", d.Key, values, d.Applies, d.Help)
 	}
-	actor := "owner"
-	if trusted, ok := ctx.Value(settingsActorKey{}).(string); ok {
-		actor = trusted
+	actor, proposed := ctx.Value(settingsActorKey{}).(string)
+	if !proposed {
+		actor = "owner"
 	}
 	if len(args) == 2 {
 		if _, ok := projectFileSetting("", args[0]); ok {
@@ -2723,9 +2764,23 @@ func (w *Workspace) marshalSettings(ctx context.Context, args []string) (string,
 		w.addSessionSettings(&view)
 		return formatSettingsView(view.Rows, view.Changes), nil
 	}
-	next, err := settingscatalog.Apply(record.Value, args[0], args[1])
+	key := settingscatalog.Canonical(args[0])
+	if key == "work-mode" && proposed {
+		return "", errors.New("only the owner can set work mode")
+	}
+	next, err := settingscatalog.Apply(record.Value, key, args[1])
 	if err != nil {
 		return "", err
+	}
+	if key == "work-mode" && record.Value.WorkMode == next.WorkMode {
+		active, err := service.Store.HasActiveGoalOrRun(ctx, service.ProjectID)
+		if err != nil {
+			return "", err
+		}
+		if active {
+			return "", marshal.ErrWorkModeLocked
+		}
+		return "Work mode is set to auto.", nil
 	}
 	revision, changes, err := service.Store.CommitMarshalSettings(ctx, service.ProjectID, next, record.Revision, actor)
 	if err != nil {
@@ -2735,6 +2790,9 @@ func (w *Workspace) marshalSettings(ctx context.Context, args []string) (string,
 		if change.Revision == revision {
 			w.publishSettingChange(change)
 		}
+	}
+	if key == "work-mode" {
+		return "Work mode set to auto.", nil
 	}
 	return fmt.Sprintf("%s set to %s. It applies to the next Marshal run.", args[0], args[1]), nil
 }
