@@ -2368,6 +2368,7 @@ features:
     name: Schema-compatible owner work mode setting locked by active planning, goals and runs, with first-start selection and Manual workflow pending
     editions: [default, governed]
     sources:
+      - internal/app/runtime.go
       - internal/marshal/domain.go
       - internal/settingscatalog/catalog.go
       - internal/store/work_mode.go
@@ -2383,6 +2384,7 @@ features:
       - internal/app.TestWorkModeUnlocksAfterReplacementDraftIsDelivered
       - internal/app.TestFailedPlanningReleasesWorkMode
       - internal/app.TestStandaloneWorkerLocksWorkModeUntilFailure
+      - internal/app.TestStandaloneWorkerSetupFailureFinishesRun
       - internal/tui.TestDiscardStoredDraftUnlocksWorkMode
       - internal/tui.TestWorkModeSettingsOnBothBoards
     docs:
