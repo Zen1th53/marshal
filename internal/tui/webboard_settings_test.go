@@ -2,9 +2,15 @@ package tui
 
 import (
 	"context"
+	"errors"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/cloud"
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/webboard"
@@ -146,5 +152,103 @@ func TestWebSettingRefusesChangedProjectEpoch(t *testing.T) {
 	rec, _ := st.GetMarshalSettings(t.Context(), "project")
 	if rec.Revision != 0 {
 		t.Fatal(rec)
+	}
+}
+
+func TestWorkModeSettingsOnBothBoards(t *testing.T) {
+	st, w := settingsWorkspace(t)
+	ctx := t.Context()
+	project := w.runtime.ProjectID()
+	capability := func() (webboard.SettingCapability, bool) {
+		for _, cap := range w.webSettingsState().Capabilities {
+			if cap.Op == "settings/set" && cap.Target.ID == "work-mode" {
+				return cap, true
+			}
+		}
+		return webboard.SettingCapability{}, false
+	}
+	cap, ok := capability()
+	if !ok || !slices.Equal(cap.Values, []string{"auto"}) {
+		t.Fatalf("work-mode capability = %+v, %v", cap, ok)
+	}
+	completion := CompletionContext{Subcommands: map[string][]string{}}
+	configureSettingsCompletion(&completion)
+	if values := completion.Subcommands["/marshal settings work-mode"]; !slices.Equal(values, []string{"auto"}) {
+		t.Fatalf("work-mode completion = %v", values)
+	}
+	if _, err := w.marshalSettings(ctx, []string{"work-mode", "manual"}); !errors.Is(err, marshal.ErrManualWorkModeUnavailable) {
+		t.Fatalf("manual TUI error = %v", err)
+	}
+	intent := store.WebIntent{ProjectID: project, ProjectEpoch: webboard.SettingsEpoch(w.webSettingsState().Fence),
+		Owner: "owner", Session: w.sessionID, RequestID: "00112233445566778899aabbccddeeff", Digest: "setting",
+		Op: "settings/set", Key: "work-mode", Value: "auto", Revision: cap.Revision}
+	if _, err := st.AdmitWebSetting(ctx, intent); err != nil {
+		t.Fatal(err)
+	}
+	g := model.GoalContract{ID: "goal", SessionID: w.sessionID, ProjectID: w.runtime.ProjectIdentity(),
+		DesiredOutcome: "Document the project", Risk: model.R1, AuthoritySource: "owner"}
+	if err := st.SaveGoalContract(ctx, g, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := capability(); ok {
+		t.Fatal("browser advertised an editable work mode during a goal")
+	}
+	if view, err := w.marshalSettings(ctx, nil); err != nil || !strings.Contains(view, marshal.ErrWorkModeLocked.Error()) {
+		t.Fatalf("missing work-mode lock reason: %v", err)
+	}
+	if _, err := w.marshalSettings(ctx, []string{"work-mode", "auto"}); !errors.Is(err, marshal.ErrWorkModeLocked) {
+		t.Fatalf("active goal TUI error = %v", err)
+	}
+	action := webboard.Action{Kind: "cmd", Command: &intent, Commit: func(f func() webboard.Result) webboard.Result { return f() }}
+	if result := w.webSetting(action); result.Status != "refused" {
+		t.Fatalf("stale browser write = %+v", result)
+	}
+	if receipt, err := st.WebReceipt(ctx, project, intent.Owner, intent.RequestID, intent.Digest); err != nil || receipt.Code != "stale_or_locked" {
+		t.Fatalf("stale browser receipt = %+v, %v", receipt, err)
+	}
+	if _, err := st.CancelGoalContract(ctx, g.SessionID, g.ID, 1, "Goal ended"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := capability(); !ok {
+		t.Fatal("work-mode capability did not return after cancellation")
+	}
+	if _, err := w.marshalSettings(ctx, []string{"work-mode", "auto"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDiscardStoredDraftUnlocksWorkMode(t *testing.T) {
+	st, w := settingsWorkspace(t)
+	ctx := t.Context()
+	s := w.runtime.Marshal()
+	p := plan.ExecutionPlan{
+		ID: "plan", ProjectID: s.CanonicalPlanProjectID(), Version: 1, State: plan.StateReady, Mode: plan.ModeStandard,
+		Goal: plan.GoalBinding{GoalID: "goal", Revision: 1},
+	}
+	run := marshal.Run{PlanID: p.ID, PlanVersion: p.Version, State: marshal.Drafting, Settings: marshal.DefaultSettings()}
+	if err := st.SaveMarshalPlanState(ctx, s.ProjectID, "draft", p, 0, run, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	m := w.marshalSession()
+	m.mu.Lock()
+	m.runID, m.service = "draft", s
+	m.mu.Unlock()
+	if _, err := w.ExecuteCommand(ctx, "/marshal settings work-mode auto"); !errors.Is(err, marshal.ErrWorkModeLocked) {
+		t.Fatalf("settings save before discard = %v", err)
+	}
+	if _, err := w.ExecuteCommand(ctx, "/marshal draft discard stored"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.ExecuteCommand(ctx, "/marshal settings work-mode auto"); err != nil {
+		t.Fatalf("settings save after discard = %v", err)
+	}
+	if current, err := st.GetActivePlan(ctx, p.ProjectID); err != nil || current.State != plan.StateCancelled || current.Version != 2 {
+		t.Fatalf("current plan after discard = %+v, %v", current, err)
+	}
+	if _, err := st.GetPlan(ctx, p.ID, p.Version); err != nil {
+		t.Fatalf("original draft was lost: %v", err)
+	}
+	if _, _, err := st.LatestMarshalRun(ctx, s.ProjectID); !errors.Is(err, model.ErrNotFound) {
+		t.Fatalf("discarded draft still recoverable as latest run: %v", err)
 	}
 }

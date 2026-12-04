@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/store"
@@ -22,6 +23,15 @@ func readControlSettings(ctx context.Context, st *store.Store, projectID, root s
 		return settingscatalog.Snapshot{}, err
 	}
 	rows := settingscatalog.Rows(rec.Value, rec.Revision)
+	active, err := st.HasActiveGoalOrRun(ctx, projectID)
+	if err != nil {
+		return settingscatalog.Snapshot{}, err
+	}
+	for i := range rows {
+		if active && rows[i].Key == "work-mode" {
+			rows[i].LockedReason = marshal.ErrWorkModeLocked.Error()
+		}
+	}
 	telemetry, _ := TelemetryChoice(root)
 	telemetryValue := fmt.Sprint(telemetry)
 	rows = append(rows, settingscatalog.Row{Key: "telemetry", Value: telemetryValue, Effective: telemetryValue, Next: telemetryValue, Scope: "machine", Source: "cloud telemetry state and environment", Applies: "this launch", Help: "marshal telemetry enable|disable; cloud endpoint off keeps telemetry off."})

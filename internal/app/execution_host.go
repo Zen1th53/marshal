@@ -318,7 +318,18 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 			}
 		}
 		record.State = int(control.Accepted)
+		var releasePlanning func()
+		if planPayload != nil {
+			var err error
+			releasePlanning, err = service.Store.BeginWorkModeActivity(ctx, service.ProjectID)
+			if err != nil {
+				return control.Receipt{}, err
+			}
+		}
 		if err := h.runtime.Store().AdmitHostCommand(ctx, record); err != nil {
+			if releasePlanning != nil {
+				releasePlanning()
+			}
 			return control.Receipt{}, err
 		}
 		runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
@@ -349,13 +360,13 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 		h.latest = c.TargetID
 		receipt.State = control.Accepted
 		h.wg.Add(1)
-		go h.execute(runCtx, c.TargetID, service, e)
+		go h.execute(runCtx, c.TargetID, service, e, releasePlanning)
 	}
 	h.commands[c.RequestID] = c
 	h.receipts[c.RequestID] = receipt
 	return receipt, nil
 }
-func (h *ExecutionHost) execute(ctx context.Context, id string, s *MarshalService, e *hostExecution) {
+func (h *ExecutionHost) execute(ctx context.Context, id string, s *MarshalService, e *hostExecution, releasePlanning func()) {
 	defer h.wg.Done()
 	keepNativeTurn := false
 	defer func() {
@@ -427,11 +438,14 @@ func (h *ExecutionHost) execute(ctx context.Context, id string, s *MarshalServic
 		run, err = s.BindApprovedPlan(ctx, id)
 	}
 	if e.planGoal != "" {
-		settings, readErr := s.Store.GetMarshalSettings(ctx, s.ProjectID)
-		err = readErr
-		if err == nil {
-			run, err = s.StartPlanning(ctx, id, e.planGoal, settings.Value.Budget)
-		}
+		run, err = func() (marshal.Run, error) {
+			defer releasePlanning()
+			settings, err := s.Store.GetMarshalSettings(ctx, s.ProjectID)
+			if err != nil {
+				return marshal.Run{}, err
+			}
+			return s.startPlanning(ctx, id, e.planGoal, settings.Value.Budget)
+		}()
 	} else if e.resume {
 		run, err = s.Resume(ctx, id)
 	}
