@@ -4,6 +4,52 @@ The Board Architecture page displays the accepted map, durable findings, areas,
 and owner notes. `/marshal architecture list` prints a read-only findings list
 grouped by area in the terminal.
 
+The project contract models top-level areas or planes as components with no
+`parent`. A child sets `components[].parent` to another component's ID, and
+each of its paths must be covered by one of its parent's paths. Nesting can
+span multiple levels. A component with children has its own sub-architecture
+view. The Board's Roomy browser view draws three levels. Its deepest drawn
+blocks show a count of any hidden descendants, and their connections end at
+the closest drawn ancestor. Select a block and open its sub-architecture to
+see its children, or search for any part to jump directly to its level. The
+review keeps translated labels, revision styling, and **Only this goal’s
+changes** available in the overview. Existing links with `layout=classic`
+open the classic drawing. Custom workspace areas use durable member records.
+
+Each active dependency uses `components[].dependencies` and a
+`connections[]` entry with `from`, `to`, and `carries`. The arrow points
+from the dependent component to its dependency. New drafts also give each
+connection a `protocol` (transport or call mechanism) and `access` (the
+source's operations on the target). Access values are `R` (read), `W`
+(write), `X` (execute or call), `RW`, `RX`, `WX`, and `RWX`. Connection
+labels display these details when present. Both fields are optional in stored
+contracts. The contract MCP accepts an empty access string as omitted.
+
+Optional `logic[]` entries describe known lifecycles. Each entry has an
+`id`, an owning `component` ID, a `source` from code or confirmed design,
+and `steps`. A step has an `id`, `label`, `kind` (`step` or `state`),
+`lane`, and non-negative `order` within that lane. Optional `transitions`
+have an `id`, `from` and `to` step IDs within the same lifecycle, and an
+optional `guard`. The browser comparison identifies transition endpoints by
+lane, label and step ID. Editing a lifecycle, including a transition guard,
+marks its owning component as changed in the terminal Accept architecture card,
+browser review, and component-filtered `marshal_architecture_history`.
+`marshal_architecture_at` with a component filter includes lifecycles owned by
+that component and its descendants. Standalone drafts place the same sourced lifecycle
+declarations under the owning component's `logic` field.
+Logic displays the selected lifecycle and its source in the Board and the
+browser review. On the Board, select a declared transition or its caption to
+read the full condition in the findings popover.
+Hybrid opens a declared lifecycle from its owning component. With no
+declarations, the existing task lifecycle still appears for contracts that
+identify its source. Other behavior remains unknown.
+
+In both editions, run `marshal architecture serve --proposal proposal.json` to
+open a supplied architecture for review in a newly initialized project. The
+English review opens without a model provider. If Marshal cannot translate the
+review into your approved language, the page explains that it is showing
+English controls and the proposal's original text.
+
 Function capabilities come from `docs/features.yaml`. A feature can declare
 `component: <contract-component-id>` and `status: works|partial|stub|dead|unknown`.
 Missing status means unknown. Missing or absent component ownership attaches the

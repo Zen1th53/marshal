@@ -112,6 +112,40 @@ func TestReviewWorkspaceReadOnlyProjection(t *testing.T) {
 	}
 }
 
+func TestReviewWorkspaceProjectsDeclaredLifecycle(t *testing.T) {
+	proposal := json.RawMessage(`{"title":"Workspace","purpose":"Inspect work","components":[
+		{"id":"api","name":"API","responsibility":"Receive requests","technology":"Go","files":["api"],"logic":[
+			{"id":"retry","component":"api","source":"docs/flow.md","steps":[
+				{"id":"pending","label":"Pending","kind":"state","lane":"API","order":0}],
+				"transitions":[{"id":"again","from":"pending","to":"pending","guard":"Original request failed"}]}]}],
+		"connections":[],"constraints":[]}`)
+	layouts, err := GenericLayouts(proposal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := New(Config{
+		Context: t.Context(), Project: "fixture", ArchitectureID: "architecture-fixture",
+		StateDir: filepath.Join(t.TempDir(), "state"), Proposal: proposal, Layouts: layouts,
+		History: func(context.Context, int64) (json.RawMessage, error) {
+			return json.Marshal(map[string]any{"architecture": proposal})
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, revision := range []int64{0, 1} {
+		view, err := r.workspace(t.Context(), revision)
+		if err != nil {
+			t.Fatal(err)
+		}
+		edges := view.Logic.Layouts["retry"].Edges
+		if view.Logic.Sources["retry"] != "docs/flow.md" || !slices.Equal(view.Logic.Links["api"], []string{"retry"}) ||
+			len(edges) != 1 || edges[0].Caption != "Original request failed" {
+			t.Fatalf("revision %d lost declared lifecycle: %+v", revision, view.Logic)
+		}
+	}
+}
+
 func TestReviewWorkspaceRedactsFindingEvidence(t *testing.T) {
 	const (
 		privatePath = "fixtures/restricted.go"

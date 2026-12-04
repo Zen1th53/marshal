@@ -185,6 +185,35 @@ for (const [view,key] of [['lanes','step'],['machine','state'],['machine','trans
 }
 vm.runInContext('awStatus="verified";awOnly=true;awDraw()',context);
 assert.equal(walk($('aw-views')).filter(n=>n.attrs['data-arch-key']==='state' || n.attrs['data-arch-key']==='transition').length,0,'logic filters retained findings');
+
+// A long guard on a first-column self-transition stays in the scrollable map
+// and can be read in full by selecting either the arrow or its caption.
+const retryGuard='Only retry after the payment provider confirms the original request has failed';
+const retryID='logic:payment:transition:retry';
+const taskSnapshot=context.snapshot;
+context.snapshot={findings:{},areas:{},logic:{
+ sources:{payment:'docs/flow.md'}, kinds:{[retryID]:'transition'}, labels:{[retryID]:'Pending → Pending · '+retryGuard},
+ layouts:{payment:{width:600,height:364,nodes:[],edges:[{
+  id:retryID,points:[[280,98],[310,98],[310,260],[120,260],[120,172]],label_at:[160,260],caption:retryGuard
+ }]}}
+}};
+vm.runInContext('awSnapshot=snapshot;awLogicView="payment";awOnly=false;awStatus="";awDraw()',context);
+const retrySVG=$('aw-views').children[0].children[0];
+const retryDrawing=retrySVG.children[1];
+const retryPill=retryDrawing.children.find(n=>n.attrs['data-arch-key']===retryID);
+assert.ok(retryPill.children[0].attrs.x>=0,'guard starts outside the scrollable map');
+assert.ok(retryPill.children[0].attrs.x+retryPill.children[0].attrs.width<=retrySVG.attrs.width,'guard extends beyond the canvas');
+context.window.innerWidth=1200;
+retryPill.getBoundingClientRect=()=>({left:8,top:310,right:652,bottom:336,height:26});
+for (const target of [retryPill,retryDrawing.children.find(n=>n.tag==='polyline')]) {
+ target.onclick({stopPropagation(){}});
+ const retryPopup=retrySVG.children.at(-1);
+ assert.equal(retryPopup.attrs.width,312,'transition popup should use the visible width when its anchor fills the viewport');
+ assert.ok(walk(retryPopup).some(n=>n.textContent==='Pending → Pending · '+retryGuard),'transition popup is missing the full guard');
+}
+context.window.innerWidth=390;
+context.snapshot=taskSnapshot;
+vm.runInContext('awSnapshot=snapshot;awDraw()',context);
 // Stale verification must visibly lose its green lifecycle presentation.
 const staleFinding={title:'Retained verification',status:'verified',severity:'warning',source:'reviewer',evidence:'checks.log',stale:true,stale_reason:'Anchor removed or unresolved'};
 context.staleFinding=staleFinding;

@@ -4,10 +4,13 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/Zen1th53/marshal/internal/authz"
 	"github.com/Zen1th53/marshal/internal/memory/security"
@@ -181,8 +184,9 @@ func (w *MCPService) ProjectContract(ctx context.Context, l MCPLaunch, method st
 		return BoundedArchitectureJSON(report, "fix the reported findings first")
 	case "project_contract_inventory", "project_contract_read":
 		var args struct {
-			After string `json:"after,omitempty"`
-			Limit int    `json:"limit,omitempty"`
+			After  string `json:"after,omitempty"`
+			Limit  int    `json:"limit,omitempty"`
+			Cursor string `json:"cursor,omitempty"`
 		}
 		if err := proposalmcp.DecodeStrict(raw, &args); err != nil {
 			return nil, err
@@ -197,6 +201,9 @@ func (w *MCPService) ProjectContract(ctx context.Context, l MCPLaunch, method st
 		args.Limit = min(args.Limit, 8)
 		if len(args.After) > 256 || strings.ContainsRune(args.After, 0) {
 			return nil, fmt.Errorf("%w: after must be empty or the next_after_id from the previous page", model.ErrInvalid)
+		}
+		if args.Cursor != "" && (method != "project_contract_read" || args.After != "") {
+			return nil, fmt.Errorf("%w: cursor is only for project contract reads without after", model.ErrInvalid)
 		}
 		if w.LocalControl == nil || w.LocalControl.runtime != w.runtime {
 			return nil, model.ErrUnavailable
@@ -226,25 +233,47 @@ func (w *MCPService) ProjectContract(ctx context.Context, l MCPLaunch, method st
 		// This is current accepted architecture inspection, not a qualified
 		// execution packet. Reference bodies are retrieved separately through
 		// authorized exact memory reads and ALL applicable refs enter admission.
-		for {
-			raw, err := w.ProjectContractReadPage(ownerContext, principal, accepted, args.After, args.Limit)
-			if !errors.Is(err, projectcontext.ErrBudget) || args.Limit == 1 {
-				return raw, err
-			}
-			args.Limit /= 2
+		if args.Cursor != "" {
+			return w.projectContractFragment(ownerContext, principal, accepted, args.Cursor)
 		}
+		return w.ProjectContractReadPage(ownerContext, principal, accepted, args.After, args.Limit)
 	default:
 		return nil, errors.New("unknown project contract method")
 	}
 }
 
-// projectContractReadPage reads up to limit required references after the
-// cursor from one accepted contract revision.
+// ProjectContractReadPage preserves reference paging when the architecture fits.
 func (w *MCPService) ProjectContractReadPage(ownerContext context.Context, principal authz.Principal, accepted store.AcceptedProjectContract, after string, limit int) (json.RawMessage, error) {
 	contract := accepted.Contract
-	all := contract.Required
-	contract.Required = []projectcontext.MemoryRef{}
-	next := ""
+	for limit = max(limit, 1); ; limit /= 2 {
+		refs, err := w.inspectContractReferences(ownerContext, principal, accepted.Contract.Required, after, limit+1)
+		if err != nil {
+			return nil, err
+		}
+		next := ""
+		if len(refs) > limit {
+			next = refs[limit-1].ID
+			refs = refs[:limit]
+		}
+		contract.Required = refs
+		raw, err := json.Marshal(struct {
+			Contract  projectcontext.Contract `json:"contract"`
+			Version   int64                   `json:"version"`
+			Digest    string                  `json:"digest"`
+			Next      string                  `json:"next_after_id,omitempty"`
+			Qualified bool                    `json:"qualified"`
+		}{contract, accepted.Version, accepted.Digest, next, false})
+		if err != nil || contractReadPageFits(raw) {
+			return raw, err
+		}
+		if limit == 1 {
+			return w.projectContractFragment(ownerContext, principal, accepted, "")
+		}
+	}
+}
+
+func (w *MCPService) inspectContractReferences(ownerContext context.Context, principal authz.Principal, all []projectcontext.MemoryRef, after string, limit int) ([]projectcontext.MemoryRef, error) {
+	refs := []projectcontext.MemoryRef{}
 	for _, ref := range all {
 		if ref.ID <= after {
 			continue
@@ -260,19 +289,69 @@ func (w *MCPService) ProjectContractReadPage(ownerContext context.Context, princ
 			}
 			return nil, readErr
 		}
-		if len(contract.Required) == limit {
-			next = contract.Required[len(contract.Required)-1].ID
+		refs = append(refs, ref)
+		if len(refs) == limit {
 			break
 		}
-		contract.Required = append(contract.Required, ref)
 	}
-	return BoundedProjectContractJSON(struct {
-		Contract  projectcontext.Contract `json:"contract"`
-		Version   int64                   `json:"version"`
-		Digest    string                  `json:"digest"`
-		Next      string                  `json:"next_after_id,omitempty"`
-		Qualified bool                    `json:"qualified"`
-	}{contract, accepted.Version, accepted.Digest, next, false})
+	return refs, nil
+}
+
+func contractReadPageFits(raw []byte) bool {
+	// The MCP result carries the page as JSON text. Reserve 256 bytes for
+	// framing (including a 128-byte encoded ID); MCP checks the actual ID.
+	escaped, _ := json.Marshal(string(raw))
+	return len(raw) <= projectContractPageBytes && len(escaped) <= 4096-256
+}
+
+// projectContractFragment pages the exact inspection JSON, including oversized
+// individual fields. The cursor binds the offset to the visible contract, so
+// a revision or reference access change cannot splice two different reads.
+func (w *MCPService) projectContractFragment(ctx context.Context, principal authz.Principal, accepted store.AcceptedProjectContract, cursor string) (json.RawMessage, error) {
+	contract := accepted.Contract
+	refs, err := w.inspectContractReferences(ctx, principal, contract.Required, "", 0)
+	if err != nil {
+		return nil, err
+	}
+	contract.Required = refs
+	data, err := json.Marshal(contract)
+	if err != nil {
+		return nil, err
+	}
+	key := fmt.Sprintf("%x", sha256.Sum256(data))
+	start := 0
+	if cursor != "" {
+		hash, offset, _ := strings.Cut(cursor, ":")
+		if hash != key {
+			return nil, fmt.Errorf("%w: contract inspection changed; restart without a cursor", projectcontext.ErrChanged)
+		}
+		start, err = strconv.Atoi(offset)
+		if err != nil || start <= 0 || start >= len(data) || !utf8.RuneStart(data[start]) {
+			return nil, fmt.Errorf("%w: use the next_cursor from the previous contract page", model.ErrInvalid)
+		}
+	}
+	page := struct {
+		ContractJSON string `json:"contract_json"`
+		Version      int64  `json:"version"`
+		Digest       string `json:"digest"`
+		Next         string `json:"next_cursor,omitempty"`
+		Qualified    bool   `json:"qualified"`
+	}{Version: accepted.Version, Digest: accepted.Digest}
+	for size := projectContractPageBytes; size >= utf8.UTFMax; size /= 2 {
+		end := min(start+size, len(data))
+		for end < len(data) && !utf8.RuneStart(data[end]) {
+			end--
+		}
+		page.ContractJSON, page.Next = string(data[start:end]), ""
+		if end < len(data) {
+			page.Next = key + ":" + strconv.Itoa(end)
+		}
+		raw, err := json.Marshal(page)
+		if err != nil || contractReadPageFits(raw) {
+			return raw, err
+		}
+	}
+	return nil, fmt.Errorf("%w: contract inspection metadata exceeds the page budget", projectcontext.ErrBudget)
 }
 
 // projectContractPageBytes bounds one local inspection page; the JSON-RPC

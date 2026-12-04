@@ -78,11 +78,17 @@ func (c command) memory(ctx context.Context, args []string) error {
 		return c.print(rec, fmt.Sprintf("%s %s %s", rec.ID, rec.Lifecycle, rec.Title))
 
 	case "list":
+		includeTombstoned := false
+		for _, arg := range subArgs {
+			if arg == "--include-tombstoned" {
+				includeTombstoned = true
+			}
+		}
 		records, err := st.ListMemoryV2(ctx, store.MemoryQueryFilter{ProjectID: projectID})
 		if err != nil {
 			return err
 		}
-		records = excludeMemoryCandidates(records)
+		records = filterMemoryList(records, includeTombstoned)
 		res := map[string]any{"items": records}
 		human := fmt.Sprintf("memory list count=%d", len(records))
 		for _, r := range records {
@@ -154,12 +160,13 @@ func (c command) memory(ctx context.Context, args []string) error {
 	}
 }
 
-func excludeMemoryCandidates(records []model.MemoryRecordV2) []model.MemoryRecordV2 {
+func filterMemoryList(records []model.MemoryRecordV2, includeTombstoned bool) []model.MemoryRecordV2 {
 	filtered := records[:0]
 	for _, rec := range records {
-		if rec.Lifecycle != model.MemoryCandidate {
-			filtered = append(filtered, rec)
+		if rec.Lifecycle == model.MemoryCandidate || (!includeTombstoned && rec.Lifecycle == model.MemoryTombstoned) {
+			continue
 		}
+		filtered = append(filtered, rec)
 	}
 	return filtered
 }
@@ -193,7 +200,7 @@ func (c command) memoryRemember(ctx context.Context, runtime *app.Runtime, proje
 	body = strings.Join(rest[1:], " ")
 	if !kind.IsValid() {
 		if seenKind {
-			return fmt.Errorf("%w: invalid memory kind %q", model.ErrInvalid, kind)
+			return fmt.Errorf("%w: invalid memory kind %q; valid kinds: working, semantic, episodic, decision, procedural, finding, handoff, checkpoint, failure", model.ErrInvalid, kind)
 		}
 		kind = model.MemoryKindSemantic
 	}

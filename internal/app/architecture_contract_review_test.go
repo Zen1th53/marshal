@@ -138,6 +138,46 @@ func TestContractReviewSeedCarriesWholeProjectChanges(t *testing.T) {
 	}
 }
 
+func TestContractReviewSeedDisplaysConnectionAndLifecycleDetails(t *testing.T) {
+	base := projectcontext.Contract{
+		ID: "project", Revision: 1, Purpose: "Serve requests",
+		Components: []projectcontext.Component{
+			{ID: "api", Responsibility: "Handle requests", Paths: []string{"api"}, Dependencies: []string{"store"}},
+			{ID: "store", Responsibility: "Persist records", Paths: []string{"store"}},
+		},
+		Connections: []projectcontext.Connection{{From: "api", To: "store", Carries: "records", Protocol: "SQL", Access: "R"}},
+	}
+	next := base
+	next.Revision++
+	next.Connections = []projectcontext.Connection{{From: "api", To: "store", Carries: "records", Protocol: "SQL", Access: "RW"}}
+	next.Logic = []projectcontext.Lifecycle{{
+		ID: "request", Component: "api", Source: "docs/flow.md",
+		Steps: []projectcontext.LifecycleStep{{ID: "ready", Label: "Ready", Kind: "state", Lane: "API"}},
+	}}
+	seed, err := contractReviewSeedFor(next, "digest", "en", base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var graph struct {
+		Components []struct {
+			ID, Change string
+			Logic      []projectcontext.Lifecycle
+		}
+		Connections []struct {
+			Protocol, Access, Change string
+			Before                   struct{ Access string }
+		}
+	}
+	if err := json.Unmarshal(seed.Architecture, &graph); err != nil {
+		t.Fatal(err)
+	}
+	edge := graph.Connections[0]
+	api := graph.Components[0]
+	if edge.Change != "changed" || edge.Protocol != "SQL" || edge.Access != "RW" || edge.Before.Access != "R" || api.ID != "api" || api.Change != "changed" || !reflect.DeepEqual(api.Logic, next.Logic) {
+		t.Fatalf("contract review lost details: %s", seed.Architecture)
+	}
+}
+
 func TestProjectContractReplacesLegacyGoalView(t *testing.T) {
 	directory := t.TempDir()
 	if err := os.Chmod(directory, 0700); err != nil {
@@ -171,6 +211,43 @@ func TestProjectContractReplacesLegacyGoalView(t *testing.T) {
 	}
 	if _, err := os.Stat(file); err != nil {
 		t.Fatal("an unchanged project review was discarded", err)
+	}
+}
+
+func TestContractReviewRetainsSavedLegacyConnectionChange(t *testing.T) {
+	base := projectcontext.Contract{ID: "project", Revision: 1, Purpose: "Store requests", Components: []projectcontext.Component{
+		{ID: "api", Responsibility: "Receive requests", Paths: []string{"api"}, Dependencies: []string{"db"}},
+		{ID: "db", Responsibility: "Store requests", Paths: []string{"db"}},
+	}, Connections: []projectcontext.Connection{{From: "api", To: "db", Carries: "requests"}}}
+	next := base
+	next.Revision++
+	next.Connections = []projectcontext.Connection{{From: "api", To: "db", Carries: "validated requests"}}
+	seed, err := contractReviewSeedFor(next, "digest", "en", base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var graph map[string]json.RawMessage
+	if err := json.Unmarshal(seed.Architecture, &graph); err != nil {
+		t.Fatal(err)
+	}
+	graph["connections"] = json.RawMessage(`[{"id":"api--db","source":"api","target":"db","label":"validated requests","protocol":"","change":"changed","before":{"from":"api","to":"db","carries":"requests"}}]`)
+	saved, err := json.Marshal(map[string]any{"architecture": graph, "revision": 3, "digest": "saved-browser-digest"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "state.json")
+	if err := os.WriteFile(file, saved, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := replaceSupersededContractReview(dir, seed); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(file); err != nil || string(got) != string(saved) {
+		t.Fatalf("same revision discarded its saved review: %v", err)
 	}
 }
 

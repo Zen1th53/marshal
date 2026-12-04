@@ -22,10 +22,12 @@ type SetRef struct {
 	Digest   string `json:"digest"`
 }
 type Connection struct {
-	ID    string `json:"id"`
-	From  string `json:"from"`
-	To    string `json:"to"`
-	Label string `json:"label"`
+	ID       string `json:"id"`
+	From     string `json:"from"`
+	To       string `json:"to"`
+	Label    string `json:"label"`
+	Protocol string `json:"protocol,omitempty"`
+	Access   string `json:"access,omitempty"`
 }
 type EvidenceRef struct {
 	ID     string `json:"id"`
@@ -226,7 +228,7 @@ func NewLegacySet(c projectcontext.Contract, records Records, view Snapshot, bas
 		from, ok2 := records.Resolve(e.From)
 		to, ok3 := records.Resolve(e.To)
 		if ok && ok2 && ok3 && !edge.Tombstone {
-			s.Connections = append(s.Connections, Connection{edge.ID, from.ID, to.ID, e.Carries})
+			s.Connections = append(s.Connections, Connection{ID: edge.ID, From: from.ID, To: to.ID, Label: e.Carries, Protocol: e.Protocol, Access: e.Access})
 		}
 	}
 	for _, f := range records.Findings {

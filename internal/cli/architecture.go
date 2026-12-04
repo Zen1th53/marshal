@@ -167,17 +167,9 @@ func (c *command) architecture(ctx context.Context, args []string) error {
 		defer cancel()
 		return marshalModel.GenerateArchitectureUI(turn, approved, architecture)
 	}
-	var display json.RawMessage
-	_, existingReview := os.Stat(filepath.Join(directory, "state.json"))
-	if len(proposal) > 0 && errors.Is(existingReview, os.ErrNotExist) {
-		display, err = localize(ctx, language, proposal)
-		if err != nil {
-			return err
-		}
-	}
 	review, err := architecturereview.New(architecturereview.Config{Context: ctx, Project: rt.ProjectIdentity(),
 		ArchitectureID: "architecture-" + rt.ProjectIdentity(), StateDir: directory, Proposal: proposal, Layouts: geometry,
-		Feedback: feedback, Language: language, UI: display, Localize: localize})
+		Feedback: feedback, Language: language, Localize: localize, AllowUntranslatedUI: true})
 	if err != nil {
 		return err
 	}

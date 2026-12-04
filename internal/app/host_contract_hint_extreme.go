@@ -3,7 +3,6 @@
 package app
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 
@@ -19,7 +18,7 @@ const projectContractSubmissionShape = `{"action":"project-contract","expected_v
 // inadmissible. A bare "required context invalid" left the Marshal guessing
 // the shape; nothing here relaxes a check, it only reports which one failed.
 func ExplainProjectContractSubmission(sub store.ProjectContractSubmission, err error) error {
-	if !errors.Is(err, projectcontext.ErrInvalid) {
+	if err != projectcontext.ErrInvalid {
 		return err
 	}
 	var problems []string
@@ -94,5 +93,5 @@ func ExplainProjectContractSubmission(sub store.ProjectContractSubmission, err e
 	if len(problems) == 0 {
 		problems = append(problems, "a component path, dependency or required reference is malformed")
 	}
-	return fmt.Errorf("%w: %s; expected %s", err, strings.Join(problems, "; "), projectContractSubmissionShape)
+	return fmt.Errorf("%w: %s; expected %s. For a compound draft use parent on sub-blocks, protocol and access on connections, and logic for sourced lifecycles", err, strings.Join(problems, "; "), projectContractSubmissionShape)
 }

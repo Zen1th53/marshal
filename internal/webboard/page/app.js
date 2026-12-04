@@ -1019,6 +1019,8 @@
   }
   function awOpen(svg, anchor, id, items, position, isArea) {
     awClose(); awReturnFocus = anchor;
+    var logic = awSnapshot.logic || {};
+    var transitionLabel = awMode === "logic" && logic.sources && logic.kinds[id] === "transition" && logic.labels[id];
     var bounds = svg.getBoundingClientRect(), visible = svg.parentNode.getBoundingClientRect();
     var point = (position || anchor).getBoundingClientRect();
     var left = Math.max(0, Math.max(0, visible.left) - bounds.left), top = Math.max(0, Math.max(0, visible.top) - bounds.top);
@@ -1026,16 +1028,20 @@
     var rightRoom = right - (point.right - bounds.left) - 12;
     var leftRoom = point.left - bounds.left - left - 12;
     var flip = rightRoom < 360 && leftRoom >= rightRoom;
+    var useVisibleWidth = window.innerWidth <= 600 || (transitionLabel && Math.max(leftRoom, rightRoom) < 360);
     var width = Math.max(1, Math.min(360, right - left - 8, flip ? leftRoom : rightRoom));
-    if (window.innerWidth <= 600) { width = Math.max(1, Math.min(360, right - left - 8)); }
+    if (useVisibleWidth) { width = Math.max(1, Math.min(360, right - left - 8)); }
     var visibleHeight = Math.max(1, Math.min(window.innerHeight, visible.bottom) - Math.max(0, visible.top));
     var height = Math.min(260, Math.max(1, visibleHeight - 12));
     var x = Math.max(left + 4, Math.min((flip ? point.left - width - 8 : point.right + 8) - bounds.left, right - width - 4));
-    if (window.innerWidth <= 600) x = left + 4;
+    if (useVisibleWidth) x = left + 4;
     awPopup = awSVG("foreignObject", {x:x,y:0,width:width,height:height,class:"aw-popup"});
     var box = document.createElement("div"); box.className = "aw-popover"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", id || awSnapshot.title);
     var close = document.createElement("button"); close.textContent = "×"; close.setAttribute("aria-label", "Close findings"); close.onclick = awClose; box.appendChild(close);
     var heading = document.createElement("h3"); heading.textContent = id || awSnapshot.title; box.appendChild(heading);
+    if (transitionLabel) {
+      var transition = document.createElement("p"); transition.textContent = transitionLabel; box.appendChild(transition);
+    }
     if (awMode === "hybrid" && !(((awSnapshot.logic || {}).links || {})[id] || []).length && !isArea) {
       var unknown=document.createElement("p"); unknown.textContent="Lifecycle coverage unknown for this component."; box.appendChild(unknown);
     }
@@ -1163,14 +1169,16 @@
     logicNames.forEach(function (name) {var option=document.createElement("option");option.value=name;option.textContent=name;chooser.appendChild(option);});
     if (logicNames.indexOf(awLogicView)<0) awLogicView=logicNames[0] || "";
     chooser.value=awLogicView; chooser.disabled=awMode !== "logic";
-    if (awMode === "logic") $("aw-notice").textContent = logic.source || "Behavior coverage unknown.";
+    if (awMode === "logic") $("aw-notice").textContent = (logic.sources || {})[awLogicView] || logic.source || "Behavior coverage unknown.";
     if (awMode === "hybrid") $("aw-notice").textContent = (awSnapshot.notice || "") + " · Select a block to open its lifecycle; select a marker for findings.";
     var layouts = awMode === "logic" ? logic.layouts : awSnapshot.layouts;
     Object.keys(layouts || {}).sort().filter(function (view) {return awMode !== "logic" || view === awLogicView;}).forEach(function (view) {
       var zoneNames = ["owner", "ctrl", "exec", "rev", "state", "ext"];
       var areaIDs = Object.keys(awSnapshot.members || {}).filter(function (id) {return id;}).sort();
       var layout = layouts[view], scroll = document.createElement("div"); scroll.className = "aw-scroll";
-      var svg = awSVG("svg", {width:Math.max(420,layout.width),height:layout.height+60, "aria-label":view});
+      var canvasWidth = Math.max(420,layout.width);
+      var declaredLogic = awMode === "logic" && logic.sources;
+      var svg = awSVG("svg", {width:canvasWidth,height:layout.height+60, "aria-label":view});
       var defs = awSVG("defs");
       [false,true].forEach(function (problem) {
         var marker = awSVG("marker", {id:"aw-arrow-"+view+(problem ? "-problem" : ""),viewBox:"0 0 10 10",refX:9,refY:5,markerWidth:7,markerHeight:7,orient:"auto-start-reverse"});
@@ -1196,7 +1204,12 @@
           var label = e.caption || e.id, width = label.length * 8 + 20;
           var x = (segment[0][0]+segment[1][0])/2, y = (segment[0][1]+segment[1][1])/2;
           if (awMode === "logic" && e.label_at) { x=e.label_at[0]; y=e.label_at[1]; }
-          labels.push(function () { awTarget(drawing,e.id,x-width/2,y-13,width,26,label,true); });
+          var left = x-width/2;
+          if (declaredLogic) {
+            left = Math.max(8,left);
+            canvasWidth = Math.max(canvasWidth,left+width+8);
+          }
+          labels.push(function () { awTarget(drawing,e.id,left,y-13,width,26,label,true); });
         }
       });
       if (awMode === "logic" && logic.actors) {
@@ -1212,6 +1225,7 @@
       (layout.nodes || []).forEach(function (n) {awTarget(drawing,n.id,n.x,n.y,n.width,n.height,n.title || ((awSnapshot.logic || {}).labels || {})[n.id] || n.id,false,false, areaIDs.indexOf(n.id) >= 0 ? zoneNames[areaIDs.indexOf(n.id)%6] : null);});
       // Keep captions above blocks even when a narrow gap cannot contain the pill.
       labels.forEach(function (draw) { draw(); });
+      svg.setAttribute("width",canvasWidth);
       svg.appendChild(defs);
       scroll.appendChild(svg); into.appendChild(scroll);
     });

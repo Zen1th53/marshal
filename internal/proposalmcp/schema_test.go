@@ -80,7 +80,17 @@ func TestProposalSchemaMatchesLiveAcceptedActions(t *testing.T) {
 func TestContractSubmissionSchemaNamesFields(t *testing.T) {
 	good := `{"action":"project-contract","expected_version":0,"contract":{"format_version":1,"id":"c","revision":1,"purpose":"p","components":[{"id":"a","responsibility":"r","paths":["a"]}],"invariants":["i"],"required":null,"reviewed_inventory_digest":"d"}}`
 	if err := ValidateContractSubmission([]byte(good)); err != nil {
-		t.Fatalf("well-shaped contract refused: %v", err)
+		t.Fatalf("well-shaped legacy contract refused: %v", err)
+	}
+	rich := `{"action":"project-contract","expected_version":0,"contract":{"format_version":1,"id":"c","revision":1,"purpose":"p","components":[{"id":"service","responsibility":"r","paths":["src"]},{"id":"api","parent":"service","responsibility":"r","paths":["src/api"],"dependencies":["store"]},{"id":"store","responsibility":"r","paths":["store"]}],"connections":[{"from":"api","to":"store","carries":"records","protocol":"in-process call","access":"RW"}],"logic":[{"id":"ingest","component":"api","source":"docs/flow.md","steps":[{"id":"ready","label":"Ready","kind":"state","lane":"API","order":0}],"transitions":[{"id":"wait","from":"ready","to":"ready"}]}],"invariants":["i"],"reviewed_inventory_digest":"d"}}`
+	if err := ValidateContractSubmission([]byte(rich)); err != nil {
+		t.Fatalf("compound contract with connection detail refused: %v", err)
+	}
+	for _, accessField := range []string{`,"access":""`, ""} {
+		raw := strings.Replace(rich, `,"access":"RW"`, accessField, 1)
+		if err := ValidateContractSubmission([]byte(raw)); err != nil {
+			t.Errorf("optional access field %q refused: %v", accessField, err)
+		}
 	}
 	for raw, field := range map[string]string{
 		strings.Replace(good, `"paths":["a"]`, `"paths":"a"`, 1):                                       "proposal.contract.components[0].paths: must be an array",
@@ -89,6 +99,10 @@ func TestContractSubmissionSchemaNamesFields(t *testing.T) {
 		strings.Replace(good, `"id":"c"`, `"id":"c","project":{"canonical_id":1,"storage_id":"s"}`, 1): "proposal.contract.project.canonical_id: must be a string",
 		strings.Replace(good, `"purpose":"p"`, `"purpose":"p","summary":"s"`, 1):                       "proposal.contract.summary: unknown field",
 		strings.Replace(good, `"format_version":1`, `"format_version":2`, 1):                           "proposal.contract.format_version: must be at most 1",
+		strings.Replace(rich, `"protocol":"in-process call"`, `"protocol":1`, 1):                       "proposal.contract.connections[0].protocol: must be a string",
+		strings.Replace(rich, `"access":"RW"`, `"access":"read/write"`, 1):                             "proposal.contract.connections[0].access: must be one of",
+		strings.Replace(rich, `"kind":"state"`, `"kind":"action"`, 1):                                  "proposal.contract.logic[0].steps[0].kind: must be one of",
+		strings.Replace(rich, `"order":0`, `"order":-1`, 1):                                            "proposal.contract.logic[0].steps[0].order: must be at least 0",
 	} {
 		err := ValidateContractSubmission([]byte(raw))
 		if err == nil || !strings.Contains(err.Error(), field) {
@@ -97,10 +111,23 @@ func TestContractSubmissionSchemaNamesFields(t *testing.T) {
 	}
 	// Every described key exists in the shape that is checked.
 	props := ContractSubmissionSchema()["properties"].(map[string]any)["contract"].(map[string]any)["properties"].(map[string]any)
-	for _, k := range []string{"project", "revision", "components", "connections", "required", "source_anchors"} {
+	for _, k := range []string{"project", "revision", "components", "connections", "logic", "required", "source_anchors"} {
 		if props[k] == nil {
 			t.Errorf("contract schema lacks %q", k)
 		}
+	}
+	connection := props["connections"].(map[string]any)["items"].(map[string]any)
+	for _, k := range []string{"protocol", "access"} {
+		if connection["properties"].(map[string]any)[k] == nil {
+			t.Errorf("connection schema lacks %q", k)
+		}
+	}
+	if got := connection["required"].([]string); !slices.Equal(got, []string{"from", "to", "carries"}) {
+		t.Errorf("new connection fields are mandatory: %v", got)
+	}
+	access := connection["properties"].(map[string]any)["access"].(map[string]any)
+	if got := access["enum"].([]string); !slices.Contains(got, "") {
+		t.Errorf("advertised access values exclude the empty string: %v", got)
 	}
 }
 
@@ -116,6 +143,7 @@ func TestContractSubmissionSchemaPinsDomainNames(t *testing.T) {
 		return out
 	}
 	contract := contractSubmission.props["contract"]
+	logic := contract.props["logic"].items
 	for _, tc := range []struct {
 		name string
 		v    any
@@ -125,6 +153,9 @@ func TestContractSubmissionSchemaPinsDomainNames(t *testing.T) {
 		{"project", projectcontext.ProjectBinding{}, contract.props["project"]},
 		{"component", projectcontext.Component{}, contract.props["components"].items},
 		{"connection", projectcontext.Connection{}, contract.props["connections"].items},
+		{"lifecycle", projectcontext.Lifecycle{}, logic},
+		{"lifecycle step", projectcontext.LifecycleStep{}, logic.props["steps"].items},
+		{"lifecycle transition", projectcontext.LifecycleEdge{}, logic.props["transitions"].items},
 		{"memory ref", projectcontext.MemoryRef{}, contract.props["required"].items},
 		{"applies", projectcontext.Applicability{}, contract.props["required"].items.props["applies"]},
 	} {

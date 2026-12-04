@@ -15,6 +15,23 @@ func TestMarshalProtocolMatchesItsDigest(t *testing.T) {
 	}
 }
 
+func TestGovernedArchitectureUsesStandaloneDraft(t *testing.T) {
+	text, err := MarshalProtocol()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rule := range []string{"Draft the standalone architecture for browser review", "components[].parent", "mechanism, and access"} {
+		if !strings.Contains(text, rule) {
+			t.Errorf("protocol lacks %q", rule)
+		}
+	}
+	for _, rule := range []string{"ONE LIVING PROJECT ARCHITECTURE", "marshal_project_contract_", "contract.logic"} {
+		if strings.Contains(text, rule) {
+			t.Errorf("governed protocol advertises %q", rule)
+		}
+	}
+}
+
 // Any change to the text, however small, no longer matches the pin, which is
 // what MarshalProtocol refuses.
 func TestAlteredMarshalProtocolIsRefused(t *testing.T) {

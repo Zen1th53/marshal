@@ -812,14 +812,30 @@ features:
 
   - id: TUI-CMD-marshal-architecture
     status: unknown
-    name: Open the accepted or proposed project architecture in the browser
+    name: Draft sourced lifecycles, review compound architecture with revision styling and navigation to nested parts, and open the first supplied CLI proposal without a model for English
     editions: [default, governed]
     sources:
       - internal/tui/commands_marshal.go
       - internal/tui/marshal_architecture.go
-    tests: []
+      - internal/app/marshal_architecture.go
+      - internal/architecturecodec/roomy.go
+      - internal/architecturereview/review.html
+      - internal/architecturereview/server.go
+      - internal/cli/architecture.go
+      - internal/architecturereview/language.go
+    tests:
+      - internal/app.TestMarshalArchitectureProposalPreservesStableTargets
+      - internal/app.TestMarshalArchitectureProposalIncludesSourcedLifecycle
+      - internal/projectcontext.TestContractChangesMarksLifecycleOwnerForGuardEdit
+      - internal/architecturecodec.TestRoomyCountsCollapsedBlocksAndRoutesTheirConnections
+      - internal/architecturereview.TestPageArchitectureLifecycle
+      - internal/architecturereview.TestReviewWorkspaceProjectsDeclaredLifecycle
+      - internal/architecturereview.TestHandlerRejectsHostileLayoutAndPath
+      - internal/cli.TestArchitectureServeFirstProposalWithoutProvider
     docs:
       - docs/board-and-keys.md
+      - docs/how-it-works.md
+      - docs/architecture-workspace.md
     web: []
     tui:
       - routeOrCommand: /marshal architecture
@@ -871,7 +887,9 @@ features:
     sources:
       - internal/tui/commands_marshal.go
       - internal/webboard/page/index.html
-    tests: []
+      - internal/cli/command_help.go
+    tests:
+      - internal/cli.TestServeAndTUIHelpDocumentAvailableOptions
     docs:
       - docs/board-and-keys.md
     web:
@@ -1592,19 +1610,22 @@ features:
 
   - id: TUI-CMD-doctor
     status: unknown
-    name: Run workspace and provider setup diagnostics, including local runtime state checks (/doctor)
+    name: Run workspace and provider setup diagnostics with host Git and worktree probes that report Git errors (/doctor)
     editions: [default, governed]
     sources:
       - internal/tui/commands.go
       - internal/tui/commands_expanded.go
       - internal/project/layout.go
       - internal/hostgit/command.go
+      - internal/doctor/doctor.go
     tests:
       - internal/app.TestOpenRefusesTrackedRuntimeState
       - internal/app.TestOpenAcceptsUntrackedRuntimeState
       - internal/hostgit.TestHostGitRefusesSymlinkedMetadataEntry
+      - internal/doctor.TestGitProbesReportNativeStderr
     docs:
       - docs/getting-started.md
+      - docs/installation.md
     web: []
     tui:
       - routeOrCommand: /doctor
@@ -1661,8 +1682,12 @@ features:
       - internal/tui/commands.go
       - internal/tui/commands_expanded.go
       - internal/tui/memory_review_extreme.go
+      - internal/cli/memory_cli.go
     tests:
       - internal/app.TestOperatorMemoryReadCannotBeForgedTransferredOrExpired
+      - internal/cli.TestMemoryListOmitsTombstonedUnlessRequested
+      - internal/cli.TestMemoryRememberInvalidKindListsValidKinds
+      - internal/cli.TestDocumentedMemoryRecallExample
     docs:
       - docs/memory-and-mcp.md
     web: []
@@ -3652,14 +3677,29 @@ features:
 
   - id: MCP-project-contract-and-architecture
     status: unknown
-    name: Project contract and architecture MCP tools (marshal_project_contract_*, marshal_architecture_*)
+    name: Project contract and architecture MCP tools with paged and scoped historical reads, lifecycle change history and readable Board guards
     editions: [default]
     sources:
       - internal/tui/project_contract_mcp_extreme.go
       - internal/webboard/page/index.html
       - internal/mcp/proposal_extreme.go
-    tests: []
-    docs: []
+      - internal/proposalmcp/schema.go
+      - internal/app/host_contract_extreme.go
+      - internal/app/architecture_commits_extreme.go
+      - internal/constitution/project_architecture.go
+      - internal/architectureworkspace/logic.go
+      - internal/webboard/page/app.js
+    tests:
+      - internal/proposalmcp.TestContractSubmissionSchemaNamesFields
+      - internal/app.TestProjectContractReadPagesRichArchitecture
+      - internal/app.TestArchitectureHistoryMarksLifecycleGuardChanges
+      - internal/app.TestArchitectureAtCommitScopesLifecyclesBeforeSizeLimit
+      - internal/constitution.TestMarshalProtocolKeepsOneProjectArchitecture
+      - internal/architectureworkspace.TestProjectCompoundContractWithLifecycle
+      - internal/webboard.TestArchitecturePageInteractions
+    docs:
+      - docs/how-it-works.md
+      - docs/architecture-workspace.md
     web:
       - routeOrCommand: "#architecture"
         anchor: 'id="s-architecture"'
