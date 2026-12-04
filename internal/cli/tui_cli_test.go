@@ -239,3 +239,26 @@ func TestWorkspaceAttachesToExistingLifecycleOwner(t *testing.T) {
 		t.Fatal("closing terminal released host ownership")
 	}
 }
+
+func TestServeAndTUIHelpDocumentAvailableOptions(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		want []string
+	}{
+		{name: "serve description", args: []string{"serve", "--help"}, want: []string{"Usage: marshal serve", "Start a detached host for the current project."}},
+		{name: "tui serve host flag", args: []string{"tui", "--help"}, want: []string{"Usage: marshal tui", "--serve-host"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stdout, stderr, code := runCLI(t, t.TempDir(), tc.args...)
+			if code != 0 {
+				t.Fatalf("help failed, code=%d stderr=%q", code, stderr)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(stdout, want) {
+					t.Fatalf("help %v does not contain %q: %q", tc.args, want, stdout)
+				}
+			}
+		})
+	}
+}

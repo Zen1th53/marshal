@@ -546,8 +546,8 @@
     },
     {
       "path": "docs/features.yaml",
-      "sha256": "01975664bcda06e799ccba05db0e2988eaa1019284f6720eb0c1521febab6bb7",
-      "bytes": 133999
+      "sha256": "113057366e1445e0c5259c28071b04dfeadde8c1dbee3a983e7821e58342174c",
+      "bytes": 134320
     },
     {
       "path": "docs/getting-started.md",
@@ -611,8 +611,8 @@
     },
     {
       "path": "docs/memory-and-mcp.md",
-      "sha256": "16f82bc64edd26cfa9978768469d7a064fd699659474e1cd0951a36a03bd8a6d",
-      "bytes": 4037
+      "sha256": "8b1557641db1c9e77a0260fdb0e483ca2ce34cb6ddaef21617a93e3bc7196c7b",
+      "bytes": 4161
     },
     {
       "path": "docs/providers.md",
@@ -6266,8 +6266,8 @@
     },
     {
       "path": "internal/cli/command_help.go",
-      "sha256": "d8940c7248e2238de2bf8b8b362fe2d774f58f4bf15e707532ea32073b2b629b",
-      "bytes": 5284
+      "sha256": "9b6897880f9f225a0bce97d2b1ca56c2bd7672a0ac99d133a662540c4f615255",
+      "bytes": 5548
     },
     {
       "path": "internal/cli/command_help_default.go",
@@ -6371,13 +6371,13 @@
     },
     {
       "path": "internal/cli/memory_cli.go",
-      "sha256": "fb0aec968e158603a5b05804deeee895b479717486d08dcac93c7fd12e55521b",
-      "bytes": 7854
+      "sha256": "28ddf894590d781f4f8a4714191c04ae1247c21c890963142b92126babaac969",
+      "bytes": 8201
     },
     {
       "path": "internal/cli/memory_cli_test.go",
-      "sha256": "acea895aebe465ba50c12d9533f40a0a7e96caf677dfadd0e35a014332c18846",
-      "bytes": 5312
+      "sha256": "aeed1f03b58dd28ebd0389ba936788b15079c152c6513f4bc45407df47c96b08",
+      "bytes": 9579
     },
     {
       "path": "internal/cli/native_oneshot.go",
@@ -6591,8 +6591,8 @@
     },
     {
       "path": "internal/cli/tui_cli_test.go",
-      "sha256": "493f20794326601e1b27b95cef316506cad97f449cf6902be17b4f63783a8a96",
-      "bytes": 7812
+      "sha256": "5b62ef30575c3e0f28ff128fcb5d83f0da0e86cb45aba014e2a3f9d7a0b2ea40",
+      "bytes": 8592
     },
     {
       "path": "internal/cli/tui_relaunch_test.go",

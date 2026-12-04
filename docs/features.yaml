@@ -871,7 +871,9 @@ features:
     sources:
       - internal/tui/commands_marshal.go
       - internal/webboard/page/index.html
-    tests: []
+      - internal/cli/command_help.go
+    tests:
+      - internal/cli.TestServeAndTUIHelpDocumentAvailableOptions
     docs:
       - docs/board-and-keys.md
     web:
@@ -1661,8 +1663,12 @@ features:
       - internal/tui/commands.go
       - internal/tui/commands_expanded.go
       - internal/tui/memory_review_extreme.go
+      - internal/cli/memory_cli.go
     tests:
       - internal/app.TestOperatorMemoryReadCannotBeForgedTransferredOrExpired
+      - internal/cli.TestMemoryListOmitsTombstonedUnlessRequested
+      - internal/cli.TestMemoryRememberInvalidKindListsValidKinds
+      - internal/cli.TestDocumentedMemoryRecallExample
     docs:
       - docs/memory-and-mcp.md
     web: []

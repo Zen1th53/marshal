@@ -81,20 +81,23 @@ You can also inspect and manage memory directly from your terminal:
 # Check memory system health and record count
 marshal memory status
 
-# List all active promoted memory records
+# List all active promoted memory records (tombstoned records are omitted)
 marshal memory list
+
+# Include tombstoned records in the listing
+marshal memory list --include-tombstoned
 
 # List pending unverified memory candidates
 marshal memory candidates
 
-# Search memory using a natural language query
-marshal memory recall "how is authentication handled"
+# Manually record an explicit project convention
+marshal memory remember "API Style" "All endpoints must return JSON with camelCase keys"
+
+# Recall using exact terms from that record's title or body
+marshal memory recall "endpoints return JSON"
 
 # Show details of a specific memory record
 marshal memory show MEM-12345
-
-# Manually record an explicit project convention
-marshal memory remember "API Style" "All endpoints must return JSON with camelCase keys"
 
 # Promote a candidate to active memory
 marshal memory promote MEM-12345
