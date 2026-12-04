@@ -546,8 +546,8 @@
     },
     {
       "path": "docs/features.yaml",
-      "sha256": "c605e2481115eb4fa6db7edc2f8b776da9ee35d9f577ad147e765a17c3c7d419",
-      "bytes": 131366
+      "sha256": "187672a9fd2e732e952702e2006f4b00a5815abebd2f89383c9d407e31735e2f",
+      "bytes": 131605
     },
     {
       "path": "docs/getting-started.md",
@@ -556,8 +556,8 @@
     },
     {
       "path": "docs/how-it-works.md",
-      "sha256": "18ac420f1fb3c4d2ca08c3ccd940db38256951fc6cd2225ffe2c95bfe5ca7200",
-      "bytes": 10443
+      "sha256": "d3b5cb3cc559cbdc90b70c7a81521d6df3f5cb7ff1b65408d326b5794f80881f",
+      "bytes": 10772
     },
     {
       "path": "docs/index.md",
@@ -3421,8 +3421,8 @@
     },
     {
       "path": "internal/app/marshal_pause.go",
-      "sha256": "4b573168de22afbc1d39ca261cb07d0cd5f04ab5ed0ff3288439189762342c6f",
-      "bytes": 20922
+      "sha256": "de746743b88b59a946cccf1015d5b440bec825971163a207470a52601ec7f092",
+      "bytes": 21006
     },
     {
       "path": "internal/app/marshal_pause_test.go",
@@ -3486,8 +3486,8 @@
     },
     {
       "path": "internal/app/marshal_process05_test.go",
-      "sha256": "bcc101523be480b85e30b7dfd446b3391575929cf6fea3423544fc6b28a81fb6",
-      "bytes": 19566
+      "sha256": "629cf8f42c4accd74dbc2c15289ca1c00d0b9115db3fd31d42e1694f79a7a1ad",
+      "bytes": 20479
     },
     {
       "path": "internal/app/marshal_proposal_permission_test.go",
@@ -10166,13 +10166,13 @@
     },
     {
       "path": "internal/plan/dag.go",
-      "sha256": "a64326d8a21ce0aacb524f659913ba4059f5c50ad78e23a64e10f45b850fa5c7",
-      "bytes": 13633
+      "sha256": "f71b8a825b419a843c5c564d80d704e882e856b84282b9993d90f54209c39722",
+      "bytes": 14429
     },
     {
       "path": "internal/plan/dag_test.go",
-      "sha256": "e3e52da4c7bd987d6304f2c0712beceadefbe817ba2136e0e848097e0782bf3f",
-      "bytes": 8896
+      "sha256": "381e2b138676db30c4decec8a297250c0a765aaad056ce3f540a6439668a196d",
+      "bytes": 9644
     },
     {
       "path": "internal/plan/decomposition.go",
