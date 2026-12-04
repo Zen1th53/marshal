@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/Zen1th53/marshal/internal/statepath"
 	"strings"
 	"time"
 
@@ -15,7 +14,9 @@ import (
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
+	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/store"
 )
 
@@ -136,8 +137,11 @@ func marshalTaskBranch(runID, taskID string, revision int64) string {
 
 func validateMarshalTaskIdentity(runID string, t marshal.Task) error {
 	parts := strings.Split(t.Branch, "/")
-	if !marshalIdentifier(runID) || !marshalIdentifier(t.PlanTaskID) {
+	if !marshalIdentifier(runID) {
 		return fmt.Errorf("invalid Marshal task identity")
+	}
+	if err := plan.ValidateTaskID(t.PlanTaskID); err != nil {
+		return err
 	}
 	branch := t.Branch
 	if statepath.LegacyRefName != "" && strings.HasPrefix(branch, statepath.LegacyRefName+"/") {

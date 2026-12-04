@@ -187,10 +187,20 @@ Use **All**, **Error**, **Warning** or **Info** to filter findings.
 **Only problem places** focuses the drawing on places with matching findings.
 These filters change the view, not the accepted architecture.
 
-The separate architecture review opens with a roomy layout for nested parts,
-connections and labels. Acceptance and change requests stay in that review.
-When recorded delivery and conformance results are available, component badges
-there show **built** or **differs from the architecture**. Code merely being
+The separate architecture review opens in the roomy layout from any review
+link. Click a part or connection, or focus it and press **Enter** or **Space**,
+to open its details and send a comment or change request. Use **Open
+sub-architecture** in a part’s details to see its nested parts. Select a port
+on either side of the diagram to jump to the connected part outside that level.
+The roomy diagram uses the approved display language for part names and
+connection captions. When a connection reaches a part deeper than the diagram
+shows, its line attaches to the nearest visible container. Scroll to explore
+the roomy diagram. For zoom, the minimap, or area selection, choose
+**Classic layout**. **Roomy layout** switches back. If the roomy drawing fails
+to load, the page reports the error and displays the classic drawing.
+Acceptance and change requests stay in the review. When recorded delivery and
+conformance results are available, component badges show **built** or
+**differs from the architecture**. Code merely being
 present does not prove that a run built it.
 
 ## Architecture lifecycle

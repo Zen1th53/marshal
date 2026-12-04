@@ -25,6 +25,27 @@ func TestMarshalGovernedTaskUsesProcess05AndImportsExactCommit(t *testing.T) {
 	testMarshalProcess05AndImportsExactCommit(t, "codex")
 }
 
+func TestBindApprovedPlanRefusesIntegrationWorktreeName(t *testing.T) {
+	// The fixture successfully approves and binds a plan with the task ID "fix".
+	ctx, _, s, _, _ := setupSerialApprovalFixture(t, "normal-task")
+	p, err := s.Store.GetActivePlan(ctx, s.CanonicalPlanProjectID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Simulate an approved plan stored before integration names were reserved.
+	p.Tasks[0].ID = "integration"
+	if err := s.Store.SavePlan(ctx, p, p.Version); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.BindApprovedPlan(ctx, "reserved-task"); !errors.Is(err, plan.ErrPlanInvalid) ||
+		!strings.Contains(err.Error(), `task "integration" uses a name reserved for integration worktrees`) {
+		t.Fatalf("bind with reserved task ID: %v", err)
+	}
+	if _, err := s.Snapshot(ctx, "reserved-task"); !errors.Is(err, model.ErrNotFound) {
+		t.Fatalf("expected no run after refused binding, got %v", err)
+	}
+}
+
 func TestBindApprovedPlanRefusesHistoricalRouteProducerDrift(t *testing.T) {
 	fixture, _ := marshalUserCloseFixture(t, 1)
 	runtime := requiredProcess05TestRuntime(t, fixture)
