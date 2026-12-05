@@ -1,6 +1,8 @@
 package architectureworkspace
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/archconform"
@@ -63,6 +65,62 @@ func TestProjectCompoundContractWithLifecycle(t *testing.T) {
 	layout := v.Layouts["query"]
 	if len(layout.Nodes) != 2 || len(layout.Edges) != 1 || layout.Edges[0].Caption != "Valid filter" || v.Labels[layout.Nodes[1].ID] != "Run query" {
 		t.Fatalf("lifecycle detail lost: %#v", layout)
+	}
+	if ends := v.Ends[layout.Edges[0].ID]; ends != [2]string{"logic:query:step:ready", "logic:query:step:read"} {
+		t.Fatalf("transition ends lost: %#v", v.Ends)
+	}
+}
+
+// Every details field goes through the redactor; element IDs stay keys.
+func TestRedactDetailsCoversEveryDetailField(t *testing.T) {
+	c := fixture()
+	c.Components[1].Responsibility = "calls with key SECRET-VALUE"
+	c.Components[1].Paths = []string{"src/api/SECRET-VALUE"}
+	c.Connections[0].Carries = "SECRET-VALUE rows"
+	c.Logic = []projectcontext.Lifecycle{{ID: "query", Component: "api", Source: "docs/query.md",
+		Steps:       []projectcontext.LifecycleStep{{ID: "a", Label: "A", Kind: "state", Lane: "API"}, {ID: "b", Label: "B", Kind: "state", Lane: "API", Order: 1}},
+		Transitions: []projectcontext.LifecycleEdge{{ID: "go", From: "a", To: "b"}}}}
+	c, err := c.Canonical()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := Project(c, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.RedactDetails(func(text string) string { return strings.ReplaceAll(text, "SECRET-VALUE", "[redacted]") })
+	raw, _ := json.Marshal(s)
+	if strings.Contains(string(raw), "SECRET-VALUE") {
+		t.Fatalf("secret left in the snapshot: %s", raw)
+	}
+	if got := s.Parts["api"]; got.Purpose != "calls with key [redacted]" || got.Files[0] != "src/api/[redacted]" {
+		t.Fatalf("part not redacted: %#v", got)
+	}
+	marked := 0
+	s.RedactDetails(func(text string) string { marked++; return text })
+	if marked == 0 || len(s.Logic.Ends) == 0 {
+		t.Fatalf("logic ends not passed through the redactor")
+	}
+}
+
+// The details panel of a selected element reads purpose, files, kind and the
+// ends of each connection from the snapshot.
+func TestProjectionCarriesElementDetails(t *testing.T) {
+	c := fixture()
+	s, err := Project(c, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := s.Parts["api"]
+	if api.Kind != "component" || api.Purpose != "requests" || len(api.Files) != 1 || api.Files[0] != "src/api" || api.Parent != "service" {
+		t.Fatalf("part details: %#v", api)
+	}
+	if s.Parts["service"].Kind != "area" {
+		t.Fatalf("parent part is not an area: %#v", s.Parts["service"])
+	}
+	edge := c.Connections[0].ID()
+	if got := s.Connections[edge]; got.From != "api" || got.To != "data" || got.Carries != "queries" {
+		t.Fatalf("connection details: %#v", s.Connections)
 	}
 }
 func TestConformanceAndReviewer(t *testing.T) {

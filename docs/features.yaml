@@ -874,6 +874,35 @@ features:
         anchor: 'case "architecture":'
         kind: control
 
+  - id: architecture-diagram-pointer-controls
+    status: partial
+    name: Mouse, keyboard and touch navigation and selection in the architecture diagrams
+    editions: [default, governed]
+    sources:
+      - internal/architecturereview/review.html
+      - internal/webboard/page/app.js
+      - internal/webboard/page/app.css
+      - internal/webboard/page/index.html
+      - internal/architectureworkspace/projection.go
+      - internal/architectureworkspace/logic.go
+      - internal/tui/webboard.go
+    tests:
+      - internal/architecturereview.TestPageArchitectureLifecycle
+      - internal/architecturereview.TestPageViewerContract
+      - internal/webboard.TestArchitecturePageInteractions
+      - internal/architectureworkspace.TestProjectionCarriesElementDetails
+    docs:
+      - docs/board-and-keys.md
+      - docs/how-it-works.md
+    web:
+      - routeOrCommand: "#architecture"
+        anchor: 'function awViewport(scroll, svg, key, width, height, label)'
+        kind: control
+    tui:
+      - routeOrCommand: w → Architecture
+        anchor: 'srv.ConfigureArchitecture('
+        kind: view
+
   - id: TUI-CMD-marshal-web
     status: unknown
     name: Open the Web Board on a fresh one-use loopback link

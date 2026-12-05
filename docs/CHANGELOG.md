@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Added
+
+- **Mouse, keyboard and touch work in every architecture diagram**, on the
+  review page (Technical, Logic and Hybrid, roomy and classic) and on the Web
+  Board's Architecture view. The wheel scrolls, Shift+wheel scrolls sideways,
+  and Ctrl or ⌘+wheel (or a trackpad or two-finger pinch) zooms about the
+  pointer, from 25% to 400%. Drag pans. Each drawing has −, +, **Fit** and
+  **100%** buttons. With the drawing focused, the arrow keys pan, `+` and `-`
+  zoom, `0` fits and `1` returns to 100%.
+- **Click an element to select it.** The element and its connections or
+  transitions stay lit while the rest dims, and its details open: name, kind,
+  purpose, files, and what it depends on and what uses it. Logic steps and
+  transition labels can now be selected too. A click on empty space or `Esc`
+  clears the selection. Logic transition labels step aside so they no longer
+  overlap each other or the steps.
 ### Fixed
 
 - The first architecture review ignores Git-ignored runtime folders, includes
