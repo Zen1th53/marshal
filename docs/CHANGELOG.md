@@ -20,6 +20,7 @@
   only its own task, so each task must say where the code lives, which
   contract it keeps, and use the project's own build, test and lint commands
   as its checks.
+- The Marshal chat opens in the provider's own interface by default; `/view chat native` selects structured chat.
 
 ## 0.4.10
 
