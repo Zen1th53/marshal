@@ -13211,8 +13211,8 @@
     },
     {
       "path": "internal/testutil/processcheck/identity_linux_test.go",
-      "sha256": "9fed744d4b5535ab85e0e45010d0a2c8b06f86c57815a190f3db1c2a9bd2368e",
-      "bytes": 939
+      "sha256": "0a7da9ef67d7ac00c1ec47f246454841dec43e8877421db525fbd6a744df0dc1",
+      "bytes": 1264
     },
     {
       "path": "internal/testutil/processcheck/identity_other.go",
