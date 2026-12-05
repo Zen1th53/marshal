@@ -413,10 +413,10 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 	if c := w.currentReq(); c != nil && c.editing {
 		return w.handleRequirementsKey(event)
 	}
-	if (event.Rune == 'a' || event.Rune == 'm') && w.workModeChoicePending(ctx) {
-		// A new project's first choice: a and m pick the work mode while
-		// the prompt is on screen; afterwards they keep their usual keys.
-		w.chooseWorkMode(ctx, map[rune]string{'a': "auto", 'm': "manual"}[event.Rune])
+	if (event.Rune == 'A' || event.Rune == 'M') && w.workModeChoicePending(ctx) {
+		// A new project's first choice: Shift+A and Shift+M pick the work mode while
+		// the prompt is on screen, so a (architecture) and m (Marshal) keep their keys.
+		w.chooseWorkMode(ctx, map[rune]string{'A': "auto", 'M': "manual"}[event.Rune])
 		return true
 	}
 	switch event.Rune {
@@ -587,7 +587,7 @@ func homeMode(m vm.Mode) string {
 }
 
 // workModePrompt is the focused first-start choice on Home.
-const workModePrompt = "[a] Auto · [m] Manual — choose how Marshal runs your goals (Auto runs every stage; Manual waits for you at each)"
+const workModePrompt = "[A] Auto · [M] Manual — choose how Marshal runs your goals (Auto runs every stage; Manual waits for you at each)"
 
 // workModeChoicePending reports whether this project still has to pick a
 // work mode: no saved settings and no goal or run history. Existing

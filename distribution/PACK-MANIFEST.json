@@ -531,13 +531,13 @@
     },
     {
       "path": "docs/board-and-keys.md",
-      "sha256": "de4cc66b0fd899db5b80a0804cbdd86a28f823065122a1a3ccc14f2756db8350",
-      "bytes": 26779
+      "sha256": "aed841c29d8c1869cf8ecc8b70c45d4f64bbeb4b6bcf08baeddbc60564555f7a",
+      "bytes": 26787
     },
     {
       "path": "docs/configuration.md",
-      "sha256": "0388578ab72d2788b6312fe9abd471fb6aba3cbfd6afb8985b91cd635c88c13b",
-      "bytes": 31814
+      "sha256": "e1851f285dbffe043fc7d2e5511a678738b4c8d1561c487d195400735c2528ee",
+      "bytes": 31822
     },
     {
       "path": "docs/faq.md",
@@ -13926,8 +13926,8 @@
     },
     {
       "path": "internal/tui/board_home.go",
-      "sha256": "1a5019af11d4296719bb9cd99a2990f317579cfba97a591d0d5eb6c7401ab7d0",
-      "bytes": 20014
+      "sha256": "ede4b9321941905dee5af2c3a56540f6e7baef520d550f9580ec5e8db1706446",
+      "bytes": 20040
     },
     {
       "path": "internal/tui/board_home_test.go",
@@ -14641,8 +14641,8 @@
     },
     {
       "path": "internal/tui/command_queue_test.go",
-      "sha256": "8a0906c6c17aeb93d24fc30fbb9075c7b11614156d0a8bfb0b90054a462a32e6",
-      "bytes": 7253
+      "sha256": "b0046c2f8254313e784ac19cb2cedc4144a4ff9557a8bd2f51b0fc1bdb750154",
+      "bytes": 8136
     },
     {
       "path": "internal/tui/command_sweep_agents_test.go",
@@ -15346,7 +15346,7 @@
     },
     {
       "path": "internal/tui/manual_ux_display_test.go",
-      "sha256": "f2232fceacbc1dff9bbd4762fa4d973b8b31b59ce0e1275da473f122a8032ce2",
+      "sha256": "ef67c8ebc89008a16b6f7aa61ee853b54e00cac67ec5dfadd5a15204ac225fb8",
       "bytes": 3280
     },
     {
@@ -17901,8 +17901,8 @@
     },
     {
       "path": "internal/tui/workspace.go",
-      "sha256": "022226ec1e8fc4a7d41672d76d61e74a9f76732dab5009d28bd68c69a127f4c4",
-      "bytes": 102858
+      "sha256": "dfb72f4fc7d09b587144687a8e9abbcf49e64ccc9695cc8b5638a7c15f2442ae",
+      "bytes": 103466
     },
     {
       "path": "internal/tui/workspace_keys_test.go",
@@ -18266,8 +18266,8 @@
     },
     {
       "path": "internal/webboard/commands_test.go",
-      "sha256": "994b13b504c5ca525be385d5a1a0f94950070c3d240e45d789d104d18450aea5",
-      "bytes": 10462
+      "sha256": "ceb9b83e5d45087dc7f7090f15230a88465aa76d73f13135d2e70c808bc96ca4",
+      "bytes": 12723
     },
     {
       "path": "internal/webboard/demo_test.go",
@@ -18336,8 +18336,8 @@
     },
     {
       "path": "internal/webboard/settings.go",
-      "sha256": "0d4b80a71e5b3722f4a8af746c57441111f5afa79f27b4425510704538184052",
-      "bytes": 17158
+      "sha256": "723a01cb1c9dc7a3cc1c4a17ba34149937b0840fa60c4f5ef3052489b564fd57",
+      "bytes": 17294
     },
     {
       "path": "internal/webboard/settings_test.go",

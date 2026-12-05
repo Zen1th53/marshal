@@ -54,7 +54,7 @@ Three pages show the rest of what the Web Board shows, in the terminal; `Esc` or
 | Key | Action |
 |---|---|
 | `Enter` | Open the Marshal chat, start it if closed, or retry it after a failure. On Board Home, `Enter` never decides anything. |
-| `a` / `m` | On a new project, before the first goal: choose the Auto or Manual work mode. Home shows `Work mode: [a] Auto · [m] Manual` and the header says "choose mode" until you pick. Afterwards the keys keep their usual meaning. |
+| `A` / `M` (Shift) | On a new project, before the first goal: choose the Auto or Manual work mode. Home shows `Work mode: [A] Auto · [M] Manual` and the header says "choose mode" until you pick. Afterwards the keys keep their usual meaning. |
 | `F11` | Switch between chat and the Board. From the Board, F11 opens chat or retries a failed chat. In tmux, `Alt+←` moves to the chat and `Alt+→` to the Board. |
 | `y` | Do the safe step **From you** names. |
 | `w` | Open the Web Board in your browser. With no display, the answer shows its link (as `/marshal web` does). |

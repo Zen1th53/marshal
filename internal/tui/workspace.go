@@ -1771,7 +1771,7 @@ func (w *Workspace) runCommand(ctx context.Context, cmd string) {
 		// Safety and navigation must remain available while ordinary work runs.
 		// They own neither the ordinary lane nor its cancellation token.
 		w.workers.start(ctx, &w.commandWG, func(ctx context.Context) {
-			commandCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+			commandCtx, cancel := context.WithTimeout(ctx, commandTimeout)
 			defer cancel()
 			resp, err := w.cmd.Handle(commandCtx, cmd)
 			w.postUI(ctx, func() { w.recordCommandResult(cmd, resp, err) })
@@ -1802,11 +1802,15 @@ func (w *Workspace) runCommandFunc(ctx context.Context, label string, do func(co
 	w.startCommand(ctx, label, do)
 }
 
+// commandTimeout bounds an ordinary command on the lane. A Manual stage
+// ignores it (ownerStop) and its result is still delivered after it.
+var commandTimeout = 2 * time.Minute
+
 // startCommand runs do on the lane the caller already holds (commandBusy is
 // true). When it ends, the next queued command takes the lane; only when the
 // queue is empty does the lane free and the Board's own queued work apply.
 func (w *Workspace) startCommand(parent context.Context, label string, do func(context.Context) (string, error)) {
-	commandCtx, cancel := context.WithTimeout(parent, 2*time.Minute)
+	commandCtx, cancel := context.WithTimeout(parent, commandTimeout)
 	w.commandCancelMu.Lock()
 	w.commandCancel = cancel
 	w.commandCancelMu.Unlock()
@@ -1814,8 +1818,17 @@ func (w *Workspace) startCommand(parent context.Context, label string, do func(c
 	started := w.workers.start(commandCtx, &w.commandWG, func(ctx context.Context) {
 		defer cancel()
 		resp, err := do(ctx)
-		_ = w.RefreshState(ctx)
-		if !w.postUI(ctx, func() {
+		// A Manual stage outlives the lane's deadline (ownerStop) and returns
+		// a real result after it: deliver that on parent, still ended by the
+		// owner's cancel or shutdown, so the reply is not dropped at random.
+		deliver := ctx
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) && parent.Err() == nil {
+			late, stopLate := context.WithCancel(parent)
+			defer stopLate()
+			deliver = w.workers.bind(late)
+		}
+		_ = w.RefreshState(deliver)
+		if !w.postUI(deliver, func() {
 			w.recordCommandResult(label, resp, err)
 			if next, ok := w.nextQueuedCommand(); ok {
 				w.startCommand(next.ctx, next.label, next.do)

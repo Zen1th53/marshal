@@ -16,7 +16,7 @@ func TestHomeFirstStartWorkModeChoice(t *testing.T) {
 	b := homeRunning()
 	b.Top.Run, b.Top.State, b.Top.WorkMode, b.Top.ChooseWorkMode = "", "", "auto", true
 	text := strings.Join(renderHome(v, b, homePrimaryOf(b, homeIn{}), 132, 24), "\n")
-	for _, want := range []string{"choose mode", "Work mode:", "[a] Auto · [m] Manual"} {
+	for _, want := range []string{"choose mode", "Work mode:", "[A] Auto · [M] Manual"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("home lacks %q:\n%s", want, text)
 		}
@@ -39,7 +39,7 @@ func TestHomeFirstStartKeyChoosesManual(t *testing.T) {
 	if !w.workModeChoicePending(ctx) {
 		t.Fatal("a new project does not ask for a work mode")
 	}
-	if !w.handleHomeKey(KeyEvent{Type: KeyRune, Rune: 'm'}) {
+	if !w.handleHomeKey(KeyEvent{Type: KeyRune, Rune: 'M'}) {
 		t.Fatal("m was not taken by the work-mode prompt")
 	}
 	deadline := time.Now().Add(10 * time.Second)

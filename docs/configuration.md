@@ -54,7 +54,7 @@ If an admitted standalone worker fails during MCP setup in the governed edition,
 
 Use `/marshal draft discard stored` to abandon the current stored draft. Marshal keeps the draft and plan history and prevents approval of the discarded plan. A separate active goal still holds the lock until it ends. Use `/marshal draft discard` to remove draft files that have yet to be imported.
 
-A new project (no saved settings and no goal or run history) asks for the work mode before the first goal. Until you choose, the header says "choose mode". In the terminal, Home shows `Work mode: [a] Auto · [m] Manual`: press `a` or `m`. The Web Board's Home shows Auto and Manual buttons. `/marshal settings work-mode <auto|manual>` sets it too. Existing projects keep Auto and are not asked. In Manual mode each stage waits for its command (`/marshal plan`, `/marshal tasks`, `/marshal build <task>`, `/marshal review <task>`, `/marshal merge <task>`, `/marshal check`, `/marshal close`).
+A new project (no saved settings and no goal or run history) asks for the work mode before the first goal. Until you choose, the header says "choose mode". In the terminal, Home shows `Work mode: [A] Auto · [M] Manual`: press Shift+A or Shift+M. The Web Board's Home shows Auto and Manual buttons. `/marshal settings work-mode <auto|manual>` sets it too. Existing projects keep Auto and are not asked. In Manual mode each stage waits for its command (`/marshal plan`, `/marshal tasks`, `/marshal build <task>`, `/marshal review <task>`, `/marshal merge <task>`, `/marshal check`, `/marshal close`).
 
 ### Settings Reference
 
