@@ -546,8 +546,8 @@
     },
     {
       "path": "docs/features.yaml",
-      "sha256": "091b580287d9dfecdabba29a81d5ad46903733147c5fab17043004bea62c35ae",
-      "bytes": 139289
+      "sha256": "63f9c9edcb7bd25ef167630052eb1837ad8320a38b074ffe8bbe1ac5db071d1a",
+      "bytes": 139453
     },
     {
       "path": "docs/getting-started.md",
@@ -636,8 +636,8 @@
     },
     {
       "path": "docs/troubleshooting.md",
-      "sha256": "5eceb490c790efe3392d388442a055875583520f38633b202a2e48f3c68449e2",
-      "bytes": 13950
+      "sha256": "cfad01eed1515af80f3a5c50f919b7995ccb5c13f6db6798bfe17eb4571e0d55",
+      "bytes": 13957
     },
     {
       "path": "docs/upgrading.md",
@@ -2706,8 +2706,8 @@
     },
     {
       "path": "internal/app/local_control.go",
-      "sha256": "4c6d4d96b83329b1e05208dff8fc6ac2520eb1727c99ad36fd954c5f22682c6d",
-      "bytes": 8200
+      "sha256": "fa166fb373c50466b7b1f224c1428ffb0976b628e2ee70761541dfd2d6b62655",
+      "bytes": 8492
     },
     {
       "path": "internal/app/local_control_actions_default.go",
@@ -5871,8 +5871,8 @@
     },
     {
       "path": "internal/auth/local.go",
-      "sha256": "46699759561fd59d13b5288105ab3baa38cb47be6374711488813a55c952409d",
-      "bytes": 1475
+      "sha256": "1485a9211d6420965b27dc64af7a7ca944d6851ece534d92a37dd32e14c138c3",
+      "bytes": 1741
     },
     {
       "path": "internal/auth/local_test.go",
@@ -13436,8 +13436,8 @@
     },
     {
       "path": "internal/tui/architecture_browser_accept.go",
-      "sha256": "f06c269f047910b4ad9eb361abc20cc8faff060d6d63802f4c14aed58fd3007d",
-      "bytes": 7887
+      "sha256": "702262c455f108945fce8127042559d43976449f19eddc5a5755ab6f97ba8362",
+      "bytes": 8031
     },
     {
       "path": "internal/tui/architecture_browser_accept_default.go",
@@ -13456,8 +13456,8 @@
     },
     {
       "path": "internal/tui/architecture_error_test.go",
-      "sha256": "243c1711f35ca63c47ba72f1c246a84e680db532ea595a4f6083f1c6288bbd9d",
-      "bytes": 1166
+      "sha256": "133e4d138fd0d9a260a5fe17fc95f309dc558fc6fd8fee915e9568461bd17d8e",
+      "bytes": 1458
     },
     {
       "path": "internal/tui/architecture_requests.go",
@@ -13471,8 +13471,8 @@
     },
     {
       "path": "internal/tui/architecture_requests_extreme_test.go",
-      "sha256": "0d8033b8c185b46b987e6f76b3ba55f1282b3ba88eae56a8e917603cea192a13",
-      "bytes": 1336
+      "sha256": "1682207a60e7f2852c694a78ab8bf3786e80e3ecef34642cef78f02f54d45219",
+      "bytes": 2757
     },
     {
       "path": "internal/tui/architecture_requests_test.go",
@@ -15921,8 +15921,8 @@
     },
     {
       "path": "internal/tui/native_chat_extreme_test.go",
-      "sha256": "18ba5887294c3ae36d33ccbb38421984a89a864663af604bdd952fbff10715f5",
-      "bytes": 15915
+      "sha256": "6348494bd9a343b86b7183aaef1ec9c3599edf71c393a5614d5821132276f3c7",
+      "bytes": 15143
     },
     {
       "path": "internal/tui/native_chat_test.go",

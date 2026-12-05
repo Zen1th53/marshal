@@ -836,7 +836,7 @@ features:
 
   - id: TUI-CMD-marshal-architecture
     status: unknown
-    name: Draft sourced lifecycles, review compound architecture with revision styling and navigation to nested parts, and open the first supplied CLI proposal without a model for English, with detailed opening errors
+    name: Draft sourced lifecycles, review compound architecture with revision styling and navigation to nested parts, and open the first supplied CLI proposal without a model for English, with detailed opening errors including state-folder mode and its repair command in the default edition
     editions: [default, governed]
     sources:
       - internal/tui/commands_marshal.go
@@ -848,6 +848,8 @@ features:
       - internal/cli/architecture.go
       - internal/architecturereview/language.go
       - internal/auth/local.go
+      - internal/app/local_control.go
+      - internal/tui/architecture_browser_accept.go
       - internal/tui/native_planning_context_extreme.go
     tests:
       - internal/auth.TestLocalPrincipalOwnerAndContext

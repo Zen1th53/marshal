@@ -380,22 +380,3 @@ func TestNativeChatTurnConsumesAskFile(t *testing.T) {
 		t.Fatalf("ask file was not consumed: %v", err)
 	}
 }
-
-func TestArchitectureReportsStateFolderMode(t *testing.T) {
-	w, rt := realControlWorkspace(t, "SESSION-architecture-state-mode")
-	path := rt.StateDirectory()
-	if err := os.Chmod(path, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := w.marshalArchitecture(t.Context(), "", ""); err != nil {
-		t.Fatal(err)
-	}
-	want := "Marshal's state folder " + path + " is mode 0755; it must be 0700. Run: chmod 700 " + path
-	chatWaitFor(t, "the state-folder error in the TUI log", func() bool {
-		data, _ := os.ReadFile(statepath.Path(rt.ProjectRoot(), tuiErrorLog...))
-		return strings.Contains(string(data), want)
-	})
-	if _, err := w.nativePlanningOwnerContext(t.Context()); err == nil || err.Error() != want {
-		t.Fatalf("planning authority error = %v, want %q", err, want)
-	}
-}

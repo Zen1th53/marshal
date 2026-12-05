@@ -33,6 +33,12 @@ type LocalControl struct {
 }
 type localControlKey struct{}
 
+type localOwnerModeError struct{ *auth.StateFolderModeError }
+
+func (e localOwnerModeError) Unwrap() []error {
+	return []error{e.StateFolderModeError, authz.ErrDenied}
+}
+
 func (c *LocalControl) Context(ctx context.Context) context.Context {
 	if c == nil {
 		return ctx
@@ -50,6 +56,10 @@ func (r *Runtime) OpenLocalControl(ctx context.Context) (*LocalControl, error) {
 	projectID := r.ProjectIdentity()
 	p, err := auth.LocalOwner(r.layout.RuntimeDir, projectID)
 	if err != nil {
+		var modeErr *auth.StateFolderModeError
+		if errors.As(err, &modeErr) {
+			return nil, localOwnerModeError{modeErr}
+		}
 		return nil, fmt.Errorf("%w: local owner unavailable", authz.ErrDenied)
 	}
 	actions := []string{"goal.revise", "goal.create", "goal.edit", "goal.add-constraint", "goal.rm-constraint", "goal.cancel", "approval.decide", "task.create", "task.assign", "task.control", "cell.exec", "cell.destroy", "collab.message", "collab.handoff", "profile.model", "profile.effort", "run.control", "alignment.decide", "checkpoint.create", "checkpoint.restore", "state.restore", "egress.decide", "session.recover", "memory.snapshot", "memory.restore", "memory.promote", "memory.slot-promote", "memory.import", "memory.export", "verification.challenge", "verification.close-finding", "verification.attest", "verification.build-bundle", "verification.export-bundle"}

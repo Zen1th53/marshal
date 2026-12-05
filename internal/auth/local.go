@@ -19,6 +19,16 @@ func (p LocalPrincipal) ProjectID() string { return p.project }
 
 type localKey struct{}
 
+// StateFolderModeError identifies an owned state directory with nonprivate permissions.
+type StateFolderModeError struct {
+	Path string
+	Mode os.FileMode
+}
+
+func (e *StateFolderModeError) Error() string {
+	return fmt.Sprintf("Marshal's state folder %s is mode %04o; it must be 0700. Run: chmod 700 %s", e.Path, e.Mode, e.Path)
+}
+
 // LocalOwner is a trusted in-process composition operation, never a protocol
 // handler. UID ownership authenticates the account, not a human subprocess.
 func LocalOwner(stateDir, project string) (LocalPrincipal, error) {
@@ -31,7 +41,7 @@ func LocalOwner(stateDir, project string) (LocalPrincipal, error) {
 		return LocalPrincipal{}, fmt.Errorf("local state owner authentication refused")
 	}
 	if mode := info.Mode().Perm(); mode&0o077 != 0 {
-		return LocalPrincipal{}, fmt.Errorf("Marshal's state folder %s is mode %04o; it must be 0700. Run: chmod 700 %s", stateDir, mode, stateDir)
+		return LocalPrincipal{}, &StateFolderModeError{Path: stateDir, Mode: mode}
 	}
 	return LocalPrincipal{uid: st.Uid, project: project}, nil
 }

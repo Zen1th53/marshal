@@ -213,10 +213,10 @@ Every Marshal chat is bound to the run it was started for. A restarted chat is a
 ## The Architecture Could Not Be Opened
 
 The Board shows why opening the review failed. The full error is in
-`.marshal/logs/tui-errors.log`. If Marshal's state folder is accessible to
-other accounts, the error reports its current mode and the required private
-mode. The planner reports the error without asking you to change permissions,
-ownership or ACLs, or to run `sudo` or `pkexec`.
+`.marshal/logs/tui-errors.log`. In the default edition, if Marshal's state
+folder grants group or other permissions, the Board reports the folder path,
+its current mode, and the `chmod 700` command the owner can run before opening
+the review again. The planner reports the same error.
 
 ## The Architecture Opened but No Browser Appeared
 
