@@ -106,11 +106,13 @@ func (w *Workspace) runManualOrder(ctx context.Context, text, sessionID, goalID 
 	added := fmt.Sprintf("Order task %s (%s) added to %s", result.TaskID, result.Title, where)
 	started, err := w.startManualBuild(ctx, result.RunID, result.TaskID, func(bg context.Context) (string, error) {
 		return w.runManualRunStage(bg, result.RunID, result.Revision, "build", result.TaskID)
-	}, manualBuildStartWait)
+	}, chatCallWait(ctx, manualBuildStartWait))
 	if err != nil {
-		// The task is saved: say why its build did not start and what lets
-		// it start, so the Marshal can tell the owner instead of "started".
-		return "", fmt.Errorf("%s, but its build did not start: %s Once that is fixed, build it: %s", added, strings.TrimSuffix(strings.TrimSpace(manualPlainError(err).Error()), ".")+".", manualStageCall("build", result.TaskID))
+		// The task is saved, so the order itself is done: answer with
+		// success, saying why its build did not start and what starts it.
+		// A refusal here would invite the Marshal to order it again under a
+		// new submission and add the same task twice.
+		return fmt.Sprintf("%s, but its build did not start: %s Do not order it again: once that is fixed, build this task: %s", added, strings.TrimSuffix(strings.TrimSpace(manualPlainError(err).Error()), ".")+".", manualStageCall("build", result.TaskID)), nil
 	}
 	next := "When the build finishes, review it (" + manualStageCall("review", result.TaskID) + ")"
 	if marshal.ManualSafeguardsOptional {
