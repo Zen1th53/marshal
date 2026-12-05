@@ -21,9 +21,14 @@ type MemoryOverview struct {
 	ConfirmQueue []MemoryReviewQueueItem
 	// AwaitingConfirmation is the total of the ConfirmQueue set.
 	AwaitingConfirmation int
-	RecentRecalls        MemoryRecentRecalls
-	MCPTools             MemoryMCPTools
-	Snapshots            MemorySnapshots
+	// Confirmed lists owner-confirmed (durable/verified operator or policy
+	// authority) records, newest updated first, at most Limits.Queue;
+	// ConfirmedCount is their total, as memory status counts them.
+	Confirmed      []MemoryReviewQueueItem
+	ConfirmedCount int
+	RecentRecalls  MemoryRecentRecalls
+	MCPTools       MemoryMCPTools
+	Snapshots      MemorySnapshots
 }
 
 type MemoryOverviewCounts struct {

@@ -50,7 +50,11 @@ func TestMarshalHandoffIncludesConfirmedLiveMemory(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("handoff: ok=%v err=%v", ok, err)
 	}
+	if h.ProjectMemoryMore {
+		t.Fatal("every eligible entry fits, yet the handoff says more exist")
+	}
 	want := []string{
+		"decision: RUNTIME-SOURCE-MEMORY (MEM-runtime)",
 		"architecture: Renderer is a pure function (MEM-live-arch)",
 		"requirement: JSON output is stable (MEM-edited-req)",
 		"decision: Reports stream to stdout (MEM-live-decision)",
@@ -68,7 +72,7 @@ func TestMarshalHandoffIncludesConfirmedLiveMemory(t *testing.T) {
 			t.Errorf("handoff lacks %q:\n%s", line, text)
 		}
 	}
-	for _, forbidden := range []string{"UNCONFIRMED-AGENT-MEMORY", "RUNTIME-SOURCE-MEMORY", "DONE-CATEGORY-MEMORY", "NOTE-CATEGORY-MEMORY", "SUPERSEDED-MEMORY", "ACL-SCOPED-MEMORY"} {
+	for _, forbidden := range []string{"UNCONFIRMED-AGENT-MEMORY", "DONE-CATEGORY-MEMORY", "NOTE-CATEGORY-MEMORY", "SUPERSEDED-MEMORY", "ACL-SCOPED-MEMORY"} {
 		if strings.Contains(text, forbidden) {
 			t.Errorf("handoff carries %s", forbidden)
 		}
@@ -85,7 +89,10 @@ func TestMarshalHandoffProjectMemoryStaysBounded(t *testing.T) {
 		rows = append(rows, model.MemoryRecordV2{ID: fmt.Sprintf("MEM-bounded-%02d", i), Title: strings.Repeat("長い題名 ", 40), Kind: model.MemoryKindDecision,
 			Lifecycle: model.MemoryDurable, Authority: model.AuthorityOperator, Scope: "project", Source: model.MemorySource{Kind: "live_mcp"}, UpdatedAt: now.Add(-time.Duration(i) * time.Minute)})
 	}
-	lines := handoffProjectMemoryLines(rows, now)
+	lines, more := handoffProjectMemoryLines(rows, now)
+	if !more {
+		t.Fatal("40 long entries fit in the section without saying more exist")
+	}
 	total := 0
 	for _, line := range lines {
 		if len(line) > handoffProjectMemoryLineBytes || !strings.HasSuffix(line, ")") || !strings.HasPrefix(line, "decision: ") {
@@ -96,9 +103,22 @@ func TestMarshalHandoffProjectMemoryStaysBounded(t *testing.T) {
 	if len(lines) == 0 || total > handoffProjectMemoryBytes || lines[0] != "decision: "+cleanHandoffLine(rows[0].Title, handoffProjectMemoryLineBytes-len("decision: ")-len(" (MEM-bounded-00)"))+" (MEM-bounded-00)" {
 		t.Fatalf("section not bounded or not newest first: %d lines, %d bytes", len(lines), total)
 	}
-	h := MarshalGoalHandoff{GoalID: "GOAL-x", GoalText: "x", ProjectMemory: lines, OpenDecisions: []string{"keep this decision"}}
-	if text := FormatMarshalHandoff(h); len(text) > marshalGoalHandoffMaxBytes || !strings.Contains(text, "keep this decision") {
+	h := MarshalGoalHandoff{GoalID: "GOAL-x", GoalText: "x", ProjectMemory: lines, ProjectMemoryMore: more, OpenDecisions: []string{"keep this decision"}}
+	text := FormatMarshalHandoff(h)
+	if len(text) > marshalGoalHandoffMaxBytes || !strings.Contains(text, "keep this decision") {
 		t.Fatalf("handoff over budget or lost open decisions: %d bytes", len(text))
+	}
+	// Left-out confirmed entries are announced, never dropped silently.
+	if !strings.Contains(text, "more owner-confirmed entries than fit here") {
+		t.Fatalf("capped confirmed memory not announced:\n%s", text)
+	}
+	// Everything fits: no notice.
+	few, fewMore := handoffProjectMemoryLines(rows[:2], now)
+	if fewMore || len(few) != 2 {
+		t.Fatalf("two entries: %d lines, more %v", len(few), fewMore)
+	}
+	if text := FormatMarshalHandoff(MarshalGoalHandoff{GoalID: "GOAL-x", GoalText: "x", ProjectMemory: few}); strings.Contains(text, "more owner-confirmed entries") {
+		t.Fatalf("notice without left-out entries:\n%s", text)
 	}
 }
 
@@ -128,5 +148,61 @@ func TestMarshalHandoffProjectMemoryYieldsToOpenDecisions(t *testing.T) {
 		if strings.Contains(line, "MEM-near-cap-") && !strings.HasSuffix(line, ")") {
 			t.Fatalf("memory line cut mid-way: %q", line)
 		}
+	}
+}
+
+// A confirmed entry from a source the handoff does not list is announced,
+// not dropped without a word; an ACL-restricted one stays unannounced.
+func TestMarshalHandoffProjectMemorySkippedSourceSaysMore(t *testing.T) {
+	now := time.Now().UTC()
+	row := func(id, source string) model.MemoryRecordV2 {
+		return model.MemoryRecordV2{ID: id, Title: "Title " + id, Kind: model.MemoryKindDecision, Lifecycle: model.MemoryDurable, Authority: model.AuthorityOperator,
+			Scope: "project", Source: model.MemorySource{Kind: source}, UpdatedAt: now}
+	}
+	lines, more := handoffProjectMemoryLines([]model.MemoryRecordV2{row("MEM-cli", "runtime_service")}, now)
+	if more || len(lines) != 1 || !strings.Contains(lines[0], "MEM-cli") {
+		t.Fatalf("confirmed runtime_service entry: %q more=%v", lines, more)
+	}
+	lines, more = handoffProjectMemoryLines([]model.MemoryRecordV2{row("MEM-other", "migration")}, now)
+	if !more || len(lines) != 0 {
+		t.Fatalf("skipped source: %q more=%v", lines, more)
+	}
+	acl := row("MEM-acl", "migration")
+	acl.ACLScope = "peer"
+	if lines, more = handoffProjectMemoryLines([]model.MemoryRecordV2{acl}, now); more || len(lines) != 0 {
+		t.Fatalf("ACL-restricted entry announced: %q more=%v", lines, more)
+	}
+	// Only skipped entries: the handoff still points at memory_recall.
+	text := FormatMarshalHandoff(MarshalGoalHandoff{GoalID: "GOAL-x", GoalText: "x", ProjectMemoryMore: true})
+	if !strings.Contains(text, strings.TrimSpace(handoffProjectMemoryPointer)) {
+		t.Fatalf("more with no lines dropped the pointer:\n%s", text)
+	}
+}
+
+// A goal that fills the handoff keeps a memory_recall pointer for the
+// confirmed memory that no longer fits, within the 4096-byte cap.
+func TestMarshalHandoffProjectMemoryPointerSurvivesFullHandoff(t *testing.T) {
+	h := MarshalGoalHandoff{GoalID: "GOAL-full", GoalText: strings.Repeat("goal ", 200), OriginalRequest: strings.Repeat("request ", 100),
+		ApprovedDesign: strings.Repeat("design ", 200), AcceptedArchitecture: strings.Repeat("architecture ", 100),
+		ProjectMemory: []string{"decision: Keep the store canonical (MEM-full-01)"}}
+	for i := 0; i < 12; i++ {
+		h.ConfirmedRequirements = append(h.ConfirmedRequirements, fmt.Sprintf("requirement %02d %s", i, strings.Repeat("r", 300)))
+	}
+	for i := 0; i < 8; i++ {
+		h.OpenDecisions = append(h.OpenDecisions, fmt.Sprintf("open decision %02d %s", i, strings.Repeat("o", 300)))
+	}
+	text := FormatMarshalHandoff(h)
+	if len(text) > marshalGoalHandoffMaxBytes {
+		t.Fatalf("handoff over budget: %d bytes", len(text))
+	}
+	if !strings.Contains(text, strings.TrimSpace(handoffProjectMemoryPointer)) {
+		t.Fatalf("full handoff dropped confirmed memory without a pointer:\n%s", text)
+	}
+	// Near the cap but not over it: the pointer goes in place.
+	h.ConfirmedRequirements, h.OpenDecisions = h.ConfirmedRequirements[:5], nil
+	h.ApprovedDesign, h.OriginalRequest = "", ""
+	text = FormatMarshalHandoff(h)
+	if len(text) > marshalGoalHandoffMaxBytes || (!strings.Contains(text, "MEM-full-01") && !strings.Contains(text, strings.TrimSpace(handoffProjectMemoryPointer))) {
+		t.Fatalf("confirmed memory lost (%d bytes):\n%s", len(text), text)
 	}
 }

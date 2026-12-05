@@ -481,7 +481,16 @@ func (s *MemoryService) Get(ctx context.Context, principal authz.Principal, proj
 	return record, nil
 }
 
+// Remember is every typed write surface (CLI remember/write, the Board,
+// MCP memory_remember): it holds the same title and body limits as owner
+// Edit, so a record is never saved that Edit would then refuse.
 func (s *MemoryService) Remember(ctx context.Context, principal authz.Principal, req RememberRequest) (model.MemoryRecordV2, error) {
+	if len(req.Title) > model.MemoryTitleMaxBytes {
+		return model.MemoryRecordV2{}, fmt.Errorf("%w: memory title is %d bytes; at most %d", model.ErrInvalid, len(req.Title), model.MemoryTitleMaxBytes)
+	}
+	if len(req.Body) > model.MemoryBodyMaxBytes {
+		return model.MemoryRecordV2{}, fmt.Errorf("%w: memory body is %d bytes; at most %d", model.ErrInvalid, len(req.Body), model.MemoryBodyMaxBytes)
+	}
 	return s.remember(ctx, principal, req, nil)
 }
 
@@ -1224,10 +1233,18 @@ func (s *MemoryService) Recall(ctx context.Context, principal authz.Principal, r
 	}
 	// Exact canonical IDs are admitted only after the store-level authorized
 	// ID set has been constructed. An unauthorized ID remains nonexistent.
-	if _, allowed := authorizedIDs[strings.ToUpper(query)]; allowed {
-		id := strings.ToUpper(query)
-		matchedTrackMap[id] = appendIfMissing(matchedTrackMap[id], "exact")
-		scoreMap[id] += 200
+	// Generated IDs are "MEM-" plus lowercase hex, so the ID is tried as
+	// given, with an upper-case MEM- prefix and lowercase rest, and upper-case.
+	exact := []string{strings.TrimSpace(req.Query), strings.ToUpper(query)}
+	if strings.HasPrefix(query, "mem-") {
+		exact = append(exact, "MEM-"+query[len("mem-"):])
+	}
+	for _, id := range exact {
+		if _, allowed := authorizedIDs[id]; allowed {
+			matchedTrackMap[id] = appendIfMissing(matchedTrackMap[id], "exact")
+			scoreMap[id] += 200
+			break
+		}
 	}
 
 	// 1. Lexical track candidates

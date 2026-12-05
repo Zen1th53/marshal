@@ -41,6 +41,17 @@ context.rec = rec;
   assert.equal(edit.payload.category, 'preference'); assert.equal(edit.payload.body, 'ééé');
   assert.equal(vm.runInContext('memBytes("ééé")', context), 6);
   assert.match(vm.runInContext('memSummary(e)', Object.assign(context, {e: edit})), /6 bytes of text/);
+  // Browser storage keeps the request's identity, never the owner's draft.
+  const stored = {};
+  context.settingStorage = 'marshal-setting';
+  context.sessionStorage = {setItem: (k, v) => { stored[k] = v; }, getItem: k => stored[k] || null, removeItem: k => { delete stored[k]; }};
+  vm.runInContext(cut('  // memDraft is the whole', '  function settingPost('), context);
+  context.edit = Object.assign(edit, {requestId: 'req-1', payload: Object.assign({}, edit.payload, {reason: 'secret plan'})});
+  vm.runInContext('rememberSetting(edit)', context);
+  const kept = JSON.parse(stored['marshal-setting']);
+  assert.equal(kept.requestId, 'req-1'); assert.equal(kept.payload.key, 'MEM-0a1b'); assert.equal(kept.payload.memoryRevision, 7);
+  assert.equal(kept.payload.body, undefined); assert.equal(kept.payload.title, undefined); assert.equal(kept.payload.reason, undefined);
+  assert.equal(vm.runInContext('memDraft.payload.body', context), 'ééé');
   assert.equal(vm.runInContext('memStatus({lifecycle: "durable", authority: "agent"}).text', context), 'Awaiting');
   assert.equal(vm.runInContext('memStatus({lifecycle: "verified", authority: "operator"}).text', context), 'Confirmed');
   assert.equal(vm.runInContext('memStatus({lifecycle: "candidate", authority: "agent"}).text', context), 'Candidate');

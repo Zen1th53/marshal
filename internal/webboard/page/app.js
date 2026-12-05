@@ -1755,7 +1755,7 @@
     if (!c) { setText("mem-counts", ""); show("mem-warn", false); return; }
     var m = c.mandatory || {};
     setText("mem-counts", plural(c.confirmed || 0, "confirmed record") + " · " + (c.awaiting_confirmation || 0) + " awaiting your confirmation · " +
-      plural(c.candidates || 0, "candidate") + " · owner-confirmed memory uses " + (m.percent || 0) + "% of what one plan can carry" + (c.healthy === false ? " · not healthy" : ""));
+      plural(c.candidates || 0, "saved candidate") + " (one still waiting for its decision card on the Board is not counted) · owner-confirmed memory uses about " + (m.percent || 0) + "% of what one plan can carry (estimate)" + (c.healthy === false ? " · not healthy" : ""));
     var warn = (c.warnings || []).concat(c.problems || []);
     setText("mem-warn", warn.join(" "));
     show("mem-warn", warn.length > 0);
@@ -1842,6 +1842,9 @@
     });
     if (!acts.firstChild && (rec.actions || []).length) acts.appendChild(el("p", "muted", "Changing memory needs the local owner's authority, which this Board session does not have."));
   }
+  // memBindingHint says which confirmed categories reach workers as binding
+  // memory, before the owner confirms or edits.
+  var memBindingHint = "Workers get decisions, requirements and preferences in their brief as binding owner memory. A confirmed note, done item or architecture record is not sent to them that way; choose decision, requirement or preference to bind workers.";
   function memCategorySelect(current, label) {
     var sel = el("select"); sel.setAttribute("aria-label", label);
     var keep = el("option", "", "Keep " + (current || "note")); keep.value = ""; sel.appendChild(keep);
@@ -1865,6 +1868,7 @@
     form.appendChild(el("h3", "lbl", memLabels[op] || op));
     if ((rec.mandatory || confirmed) && op !== "reject") form.appendChild(el("p", "tone-warn", memChurn));
     var go = el("button", "", "Preview"); go.type = "button";
+    if (op === "confirm" || op === "edit") form.appendChild(el("p", "muted", memBindingHint));
     if (op === "confirm") {
       var cat = memCategorySelect(rec.category, "Category"); form.appendChild(cat);
       var why = el("input"); why.placeholder = "Why (optional)"; why.maxLength = memReasonMax; why.setAttribute("aria-label", "Confirm rationale"); form.appendChild(why);
@@ -2147,8 +2151,17 @@
     return {action: "cmd", requestId: id, target: cap.target, op: cap.op, projectId: frame.settingsActions.projectId,
       revision: cap.revision, payload: cap.op === "settings/ultra.request" ? {} : cap.op === "settings/ultra.set" ? {enabled: value === "on"} : {key: cap.target.id, value: value}};
   }
+  // memDraft is the whole memory request (title, body, reason) of this page.
+  // Browser storage keeps only its identity, revision and digest: the
+  // owner's draft never leaves the page before the server sees it.
+  var memDraft = null;
   function rememberSetting(body) {
     var saved = Object.assign({}, body); delete saved.token; delete saved.preview;
+    if (saved.target && saved.target.kind === "memory") {
+      memDraft = saved;
+      var p = saved.payload || {};
+      saved = Object.assign({}, saved, {payload: {key: p.key, memoryRevision: p.memoryRevision, memoryDigest: p.memoryDigest}});
+    }
     sessionStorage.setItem(settingStorage, JSON.stringify(saved));
   }
   function settingPost(body) {
@@ -2215,8 +2228,15 @@
   function recoverSetting() {
     var body; try { body = JSON.parse(sessionStorage.getItem(settingStorage)); } catch (e) { return; }
     if (!body) return;
+    if (body.target && body.target.kind === "memory") body = memDraft && memDraft.requestId === body.requestId ? memDraft : Object.assign(body, {draftLost: true});
     settingReceipt(body).then(function (r) {
       if (r) { showSettingReceipt(r); return; }
+      if (body.draftLost) {
+        // The server never saw it and the draft stayed in the closed page.
+        sessionStorage.removeItem(settingStorage + "-submitted"); sessionStorage.removeItem(settingStorage);
+        feedback("bad", "A previous memory change was never applied; open the record and make it again.");
+        return;
+      }
       var panel = clear(commandPanel(body));
       panel.appendChild(el("p", "", "A previous settings change has no receipt. Preview it again to retry with the same request identity."));
       var button = el("button", "", "Preview previous change"); button.type = "button"; button.onclick = function () { previewSetting(body); }; panel.appendChild(button);

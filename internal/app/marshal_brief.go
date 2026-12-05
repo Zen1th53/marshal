@@ -85,9 +85,10 @@ func MarshalTaskBrief(t marshal.Task, bc BriefContext) string {
 			rec.IsSessionHistory() {
 			continue
 		}
-		if model.MemoryOwnerConfirmed(rec) {
-			// Owner-confirmed entries bind the worker and stay even when the
-			// optional recall was replaced by a notice.
+		if workerBindingMemory(rec) {
+			// Owner-confirmed decisions, requirements and preferences bind
+			// the worker and stay even when the optional recall was replaced
+			// by a notice. A confirmed note is context, not binding.
 			confirmedRecords = append(confirmedRecords, rec)
 			continue
 		}
@@ -102,7 +103,7 @@ func MarshalTaskBrief(t marshal.Task, bc BriefContext) string {
 		}
 		b.WriteString(header)
 		for _, rec := range records {
-			text := strings.TrimSpace(rec.DisplayTitle())
+			text := strings.TrimSpace(hideBriefProtocol(rec.DisplayTitle()))
 			if body := strings.TrimSpace(hideBriefProtocol(rec.Body)); body != "" {
 				if text != "" {
 					text += " — "
@@ -211,6 +212,16 @@ const (
 	workerMandatoryMemoryCompactBytes = 2 << 10
 )
 
+// workerBindingMemory reports a record a worker brief carries as binding:
+// owner-confirmed, of a category that binds workers.
+func workerBindingMemory(rec model.MemoryRecordV2) bool {
+	return model.MemoryOwnerConfirmed(rec) && workerMandatoryMemoryCategory(model.MemoryCategoryOf(rec))
+}
+
+// MemoryCategoryBindsWorkers reports whether confirmed memory of category c
+// reaches workers as binding owner memory.
+func MemoryCategoryBindsWorkers(c model.MemoryCategory) bool { return workerMandatoryMemoryCategory(c) }
+
 // workerMandatoryMemoryCategory reports the categories that bind a worker:
 // what the owner decided, requires and prefers.
 func workerMandatoryMemoryCategory(c model.MemoryCategory) bool {
@@ -234,8 +245,10 @@ func workerMandatoryMemoryRecords(records []model.MemoryRecordV2, now time.Time)
 			continue
 		}
 		// An ACL-restricted record is for its named reader only; workers see
-		// it, if at all, through principal-filtered recall.
-		if rec.ACLScope != "" || containsBriefProtocol(rec.Title) || containsBriefProtocol(rec.Body) {
+		// it, if at all, through principal-filtered recall. It is skipped
+		// without a count, which would tell that it exists. Protocol text is
+		// not skipped: the render redacts it, so the entry is still named.
+		if rec.ACLScope != "" {
 			continue
 		}
 		seen[rec.ID] = true
@@ -266,8 +279,8 @@ func renderWorkerMandatoryMemory(records []model.MemoryRecordV2, maxBytes int) (
 	var b strings.Builder
 	b.WriteString(workerMandatoryMemoryHeader)
 	for i, rec := range records {
-		title := briefOneLine(rec.DisplayTitle(), 200)
-		body := briefOneLine(rec.Body, workerMandatoryMemoryBodyBytes)
+		title := briefOneLine(hideBriefProtocol(rec.DisplayTitle()), 200)
+		body := briefOneLine(hideBriefProtocol(rec.Body), workerMandatoryMemoryBodyBytes)
 		text := title
 		if body != "" && body != title {
 			if text != "" {

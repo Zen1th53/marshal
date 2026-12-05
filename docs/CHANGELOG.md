@@ -7,10 +7,12 @@
 - **Owner confirm for memory.** Memory that the Marshal or a worker saved
   stays agent authority until you confirm it. Confirm it on the Web Board
   **Memory** tab, with `a` in the **AWAITING YOUR CONFIRMATION** list of the
-  Board's Memory view (`3`), or with `marshal memory confirm`. Only
-  owner-confirmed memory can be required by the project contract. On the
-  terminal Board, `a` first shows the whole record; `Enter` confirms only when
-  all of it fits on screen. Task memory and private memory are not offered for
+  Board's Memory view (`3`), or with `marshal memory confirm` at your own
+  terminal. Only owner-confirmed memory can be required by the project
+  contract. On the
+  terminal Board, `a` first shows the whole record, scrolling when it is
+  taller than the screen, and `Enter` confirms only after you have read it to
+  the end. Task memory and private memory are not offered for
   confirmation and do not count as awaiting it.
 - **A Memory tab on the Web Board.** It lists memory by category and state,
   searches it, and shows each record in full with where it came from. It
@@ -25,6 +27,13 @@
   and `--confirm` confirms it in one pass within the mandatory budget.
 - **Tombstone works on task memory**, as `marshal memory tombstone` did
   before, also when the task is gone.
+- **The Board's Memory view lists the memory you confirmed** under
+  **CONFIRMED BY YOU**, and its header counts it, so you can check it after a
+  restart.
+- **Confirm and edit say when a record will not bind workers.** Only
+  decisions, requirements and preferences reach workers as binding memory; a
+  confirmed note, done item or architecture record does not, and every
+  surface says so and offers those categories.
 
 ### Changed
 
@@ -44,8 +53,20 @@
   category, and the share of the mandatory budget in use. It warns at 80%,
   and is not healthy at 100% or when a read fails.
 - **The refusal for unconfirmed required memory says how to fix it:** ask
-  the owner to confirm the record, or move the rule into
-  `contract.invariants`.
+  the owner to confirm the record on the Web Board or the Board, or move the
+  rule into `contract.invariants`.
+- **`marshal memory confirm`, `edit`, `promote` and `review-legacy --confirm`
+  need you at an interactive terminal.** They show the whole text and ask you
+  to type part of the ID; without a terminal they refuse and change nothing.
+  The Marshal's protocol no longer names these commands. With no sandbox in
+  the default edition this is a safeguard, not a hard boundary.
+- **`marshal memory tombstone` needs `--reason`**, as the Web Board does, and
+  its `--dry-run` reads the record and makes the same checks.
+- **`memory status` says `saved_candidates` and `mandatory_estimate`.** The
+  share is an estimate from raw text bytes.
+- **The governed edition puts confirmed decisions, requirements and
+  preferences in the worker brief's binding section** instead of the
+  ten-record optional list, and leaves ACL-restricted memory out of briefs.
 
 ### Fixed
 
@@ -54,7 +75,26 @@
   owner can now confirm them.
 - **A Web memory edit no longer keeps its text in the settings journal.** The
   journal records the record binding and a digest of the text; the text goes
-  through the memory firewall only.
+  through the memory firewall only. The page no longer keeps the draft in
+  browser storage either.
+- **An agent could confirm its own memory** by running the CLI command the
+  protocol named. It cannot run it without a terminal now.
+- **A worker's first prompt could carry imported session history** in its
+  project knowledge. Workers no longer receive it there.
+- **A provider-switch handoff with a long goal dropped confirmed memory
+  without a word.** It now keeps a pointer to `memory_recall`, and lists
+  confirmed memory saved from the CLI too.
+- **Owner rationale and reasons are screened for secrets as typed**, so a
+  `key = value` split over two lines is no longer stored as is.
+- **Rejecting a pending candidate keeps your reason**, and a retry returns the
+  first answer.
+- **Confirm and edit refuse private and ACL-restricted memory**, which the
+  contract could not require.
+- **Remember holds the 256-byte title and 16 KiB body limits** on the CLI as
+  Edit does.
+- **`memory_recall` finds a generated memory ID exactly.**
+- **A Web memory change that applied just before the Board stopped** no
+  longer blocks the next change.
 
 ## 0.4.11
 

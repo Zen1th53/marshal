@@ -90,6 +90,13 @@ func TestDefaultWorkerBriefPutsOwnerConfirmedMemoryFirst(t *testing.T) {
 		}
 	}
 	write("MEM-old-confirmed", model.AuthorityOperator, base.Add(-time.Hour))
+	write("MEM-old-decision", model.AuthorityOperator, base.Add(-2*time.Hour))
+	if _, err := s.Store.UpdateMemory(ctx, s.ProjectID, "MEM-old-decision", 0, func(m *model.MemoryRecordV2) error {
+		m.ExtMeta = map[string]any{model.MemoryExtMetaCategory: string(model.MemoryCategoryDecision)}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	for i := 0; i < workerMemoryBriefMax+2; i++ {
 		write("MEM-new-agent-"+string(rune('a'+i)), model.AuthorityAgent, base.Add(time.Duration(i)*time.Second))
 	}
@@ -100,8 +107,13 @@ func TestDefaultWorkerBriefPutsOwnerConfirmedMemoryFirst(t *testing.T) {
 	if len(bc.Memory) != workerMemoryBriefMax || bc.Memory[0].ID != "MEM-old-confirmed" {
 		t.Fatalf("owner-confirmed memory not first: %d records, first %s", len(bc.Memory), bc.Memory[0].ID)
 	}
+	// A confirmed decision binds: it is in the binding section, not in the
+	// capped optional list. A confirmed note is first among the optional.
+	if len(bc.MandatoryMemoryIDs) != 1 || bc.MandatoryMemoryIDs[0] != "MEM-old-decision" {
+		t.Fatalf("binding section %v", bc.MandatoryMemoryIDs)
+	}
 	brief := MarshalTaskBrief(marshal.Task{PlanTaskID: "T1"}, bc)
-	if confirmed, recalled := strings.Index(brief, workerMandatoryMemoryHeader), strings.Index(brief, "Recalled project memory"); confirmed < 0 || recalled < confirmed || !strings.Contains(brief[confirmed:recalled], "MEM-old-confirmed") {
-		t.Fatalf("owner-confirmed memory must render under its own header first:\n%s", brief)
+	if confirmed, recalled := strings.Index(brief, workerMandatoryMemoryHeader), strings.Index(brief, "Recalled project memory"); confirmed < 0 || recalled < confirmed || !strings.Contains(brief[confirmed:recalled], "MEM-old-decision") || strings.Contains(brief[confirmed:recalled], "MEM-old-confirmed") {
+		t.Fatalf("only binding owner-confirmed memory renders under its own header first:\n%s", brief)
 	}
 }

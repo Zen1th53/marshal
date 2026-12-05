@@ -58,7 +58,7 @@ binding just because it exists. What a record can do depends on its state and on
 
 | State | Lifecycle and authority | What it can do |
 |---|---|---|
-| **Candidate** | `candidate`, agent authority | Nothing yet. Workers and imports propose candidates. You keep them (they become durable) or reject them: `3` on the Board, then `a` or `r`, or `marshal memory promote` and `marshal memory reject`. |
+| **Candidate** | `candidate`, agent authority | Nothing yet. Workers and imports propose candidates. You keep them (they become durable) or reject them: `3` on the Board, then `a` or `r`, or `marshal memory promote` (at your terminal) and `marshal memory reject`. In the default edition the Marshal may also answer the keep or decline request for an imported session itself. A record kept that way stays agent authority: it binds nothing, and only your confirm makes memory binding. |
 | **Durable, awaiting your confirmation** | `durable` or `verified`, agent authority | Workers can recall it. It cannot be listed in the project contract's `required`. |
 | **Confirmed** | `durable` or `verified`, operator or policy authority | Everything a durable record can do. It also enters the contract inventory, so the Marshal can make it required. |
 | Rejected, superseded or tombstoned | `rejected`, `superseded`, `tombstoned` | Kept for history only; never recalled. |
@@ -77,10 +77,21 @@ three places:
 
 - **Web Board**: the **Memory** tab. Choose **Awaiting confirmation**, open a record, then
   **Confirm as owner memory**, preview and **Confirm change**.
+  Search on the tab matches title and body text and ignores case for ASCII letters only.
 - **Terminal Board**: press `3`. In **AWAITING YOUR CONFIRMATION**, select the record, then press
-  `a`. The Board shows the whole record; `Enter` confirms it. A record too long to show whole on
-  your screen is not confirmed there: use the Web Board or the CLI.
-- **CLI**: `marshal memory confirm MEM-…`.
+  `a`. The Board shows the whole record and warns about the contract; `Enter` confirms it. A
+  record taller than your screen scrolls with `j`, `k`, `PgDn` and `PgUp`, and `Enter` confirms
+  it only after you have read it to the end.
+- **CLI**: `marshal memory confirm MEM-…`, at your own interactive terminal. It prints the whole
+  record and asks you to type the last six characters of its ID. `marshal memory edit`,
+  `marshal memory promote` and `marshal memory review-legacy --confirm` work the same way (the
+  batch asks you to type `confirm N`). Run without a terminal, as from an agent's shell, these
+  commands refuse and change nothing.
+
+The Marshal and workers never confirm memory. The protocol tells the Marshal to ask you to
+confirm on the Web Board Memory tab or the Board's Memory view, and never names a command for it.
+In the default edition there is no OS sandbox around agents, so this is a safeguard, not a hard
+boundary: an agent running as your user could still type into a real terminal pane it controls.
 
 A confirm can also set the category (`--category=` on the CLI). Each confirm is bound to the
 record's revision and content digest. If the record changed since you read it, the confirm is
@@ -95,6 +106,11 @@ marshal memory confirm MEM-12345 --category=decision --rationale="agreed in revi
 marshal memory review-legacy
 marshal memory review-legacy --category=requirement --confirm
 ```
+
+**Only decisions, requirements and preferences bind workers.** A confirmed `note`, `done` or
+`architecture` record is not sent to workers in the brief as binding owner memory. Confirm and
+edit say so on every surface (the Board's confirm overlay, the Web Board and the CLI) and offer the
+categories that do bind: choose `decision`, `requirement` or `preference` to bind workers.
 
 `marshal memory review-legacy` lists the durable agent records that are not session history,
 grouped by category with counts. Use it for memory saved before owner confirm existed. With
@@ -126,7 +142,11 @@ marshal memory remember --category=preference "Indentation" "Go code is indented
 - **Reject** (Web Board **Reject**, `r` in the terminal Memory view, or
   `marshal memory reject MEM-… --reason=TEXT`) applies to candidates only.
 - **Tombstone** (Web Board **Tombstone**, or `marshal memory tombstone MEM-… --reason=TEXT`)
-  retires a durable or verified record. It needs a reason.
+  retires a durable or verified record. It needs a reason on every surface. With `--dry-run` the
+  CLI reads the record and makes the same checks without retiring it.
+
+Confirm and edit apply only to project memory: task memory, private memory and memory restricted
+to one reader are refused, as they are left out of the awaiting list. You can still tombstone them.
 
 ### Changes to confirmed memory and the project contract
 
@@ -152,15 +172,22 @@ The governed edition has no project contract, so these changes never make a cont
 - **Workers** recall durable and verified records, within project, scope, access, freshness and
   context budgets. Owner-confirmed decisions, requirements and preferences come first. They are
   never dropped to make room for optional recall: if the brief is too long they are reduced to an
-  ID list that the worker reads with `memory_recall`. Worker context excludes raw session history.
+  ID list that the worker reads with `memory_recall`. Worker context excludes raw session history,
+  including the project knowledge in a worker's first prompt: imported session episodes stay with
+  the Marshal. In the governed edition, too, confirmed decisions, requirements and preferences go
+  to the binding section, past the ten-record cap of optional recall; other confirmed records are
+  optional context there.
 - **Native sessions** that start in the project get a briefing. It opens with a **Project memory
   (confirmed by the owner)** section listing the confirmed decisions, requirements and preferences.
   Then come the other agents' recent sessions: for a conversation episode, its start and its end.
-  `/memory inject` chooses how the briefing is delivered (`auto`, `system-prompt`, `project-doc`,
-  `prompt` or `off`). `/memory inject preview` shows the briefing, and `/memory peers` chooses which
+  `/memory inject` chooses how the briefing is delivered (`auto`, `system-prompt`, `prompt` or
+  `off`). `project-doc` is retired: a launch with it delivers the briefing through the private
+  channel instead and writes nothing into the project's documents. `/memory inject preview` shows the briefing, and `/memory peers` chooses which
   agents' work is shared.
 - **A provider switch** hands the new Marshal a goal handoff. It includes a **Confirmed project
-  memory** list (category, title and ID) before the open decisions.
+  memory** list (category, title and ID) before the open decisions. When the goal leaves no room
+  for that list, or some confirmed entries cannot be listed, one line still points to
+  `memory_recall`, so confirmed memory is never dropped without a word.
 - **MCP** `memory_recall` and `project_context` use the memory service. `project_context` searches
   with the current goal or project purpose and architecture when no query is given.
 
@@ -191,8 +218,13 @@ candidates, records awaiting your confirmation and confirmed records. It also gi
 the mandatory budget that confirmed memory uses:
 
 ```text
-status=healthy records=N candidates=N awaiting=N confirmed=N mandatory=N% schema=vN
+status=healthy records=N saved_candidates=N awaiting=N confirmed=N mandatory_estimate=N% schema=vN
 ```
+
+`saved_candidates` counts candidates saved in the store. In the default edition a live MCP memory
+submission that still waits for its decision card on the Board is not counted yet; answer it on
+that card. The mandatory share is an estimate from raw title and body bytes: dispatch measures the
+encoded contract, which is larger, so a project near the cap can be refused before 100%.
 
 From 80% the report carries a warning. At 100%, or when a read fails, it is not healthy and says
 why.
@@ -226,10 +258,11 @@ marshal memory recall "endpoints return JSON"
 # Show details of a specific memory record
 marshal memory show MEM-12345
 
-# Keep a candidate as durable memory
+# Keep a candidate as durable owner memory (at your terminal; type the
+# last six characters of the ID when asked)
 marshal memory promote MEM-12345
 
-# Confirm a durable agent record as owner memory
+# Confirm a durable agent record as owner memory (at your terminal)
 marshal memory confirm MEM-12345
 
 # Edit a record: saves a new owner-confirmed record that supersedes it

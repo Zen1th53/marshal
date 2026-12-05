@@ -46,7 +46,7 @@ func TestCommandEditMemoryReportsRebindForRequiredRecord(t *testing.T) {
 	// Confirming any other memory changes the inventory of the accepted
 	// contract: it is stale, though nothing needs rebinding.
 	other := ownerTestMemory(t, r, "MEM-after-contract", nil)
-	confirmed, err := r.CommandConfirmMemory(ctx, ownerEnvelope(r, other, "confirm-after-contract"), MemoryConfirmRequest{MemoryID: other.ID, ExpectedRevision: other.Revision, ExpectedDigest: other.ContentDigest})
+	confirmed, err := r.CommandConfirmMemory(ctx, ownerEnvelope(r, other, "confirm-after-contract"), MemoryConfirmRequest{MemoryID: other.ID, ExpectedRevision: other.Revision, ExpectedDigest: other.ContentDigest, Category: model.MemoryCategoryDecision})
 	if err != nil || !confirmed.ContractStale || confirmed.RebindRequired || confirmed.Notice != MemoryNoticeContractStale {
 		t.Fatalf("confirm after an accepted contract: %+v %v", confirmed, err)
 	}
@@ -166,5 +166,52 @@ func TestContractInventoryPageOf32(t *testing.T) {
 		if len(page.Entries) != projectcontext.InventoryPageMaximum || page.NextAfterID != "" || len(out) > projectcontext.InventoryPageBytes {
 			t.Fatalf("%s: one page of %d entries (%d bytes, next %q)", args, len(page.Entries), len(out), page.NextAfterID)
 		}
+	}
+}
+
+// A record the accepted contract requires keeps its rebind notice even when
+// it is agent memory (an additional fact needs no owner authority): confirm
+// and tombstone both report it.
+func TestOwnerMemoryRebindNoticeForRequiredAgentRecord(t *testing.T) {
+	r, ctx := memoryOperatorRuntime(t)
+	_, required := requiredAcceptedContextFixture(t, r)
+	demote := func() model.MemoryRecordV2 {
+		t.Helper()
+		current, err := r.store.GetMemoryV2(t.Context(), r.ProjectID(), required.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		updated, err := r.store.UpdateMemory(t.Context(), r.ProjectID(), required.ID, current.Revision, func(m *model.MemoryRecordV2) error {
+			m.Authority = model.AuthorityAgent
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return updated
+	}
+	agent := demote()
+	confirmed, err := r.CommandConfirmMemory(ctx, ownerEnvelope(r, agent, "confirm-required-agent"), MemoryConfirmRequest{MemoryID: agent.ID, ExpectedRevision: agent.Revision, ExpectedDigest: agent.ContentDigest, Category: model.MemoryCategoryDecision})
+	if err != nil || !confirmed.RebindRequired || !strings.Contains(confirmed.Notice, fmt.Sprintf(MemoryNoticeRebindFormat, agent.ID, agent.ID)) {
+		t.Fatalf("confirm of a required agent record: %+v %v", confirmed, err)
+	}
+	agent = demote()
+	tombstoned, err := r.CommandTombstoneMemory(ctx, ownerEnvelope(r, agent, "tombstone-required-agent"), MemoryDecisionRequest{MemoryID: agent.ID, ExpectedRevision: agent.Revision, ExpectedDigest: agent.ContentDigest, Reason: "retired"})
+	if err != nil || !tombstoned.RebindRequired || !tombstoned.ContractStale || !strings.Contains(tombstoned.Notice, "was required by the accepted project contract") {
+		t.Fatalf("tombstone of a required agent record: %+v %v", tombstoned, err)
+	}
+}
+
+// A bound worker's recall leaves out only the required records the packet
+// delivers to its task: a task-only ref of another task stays recallable.
+func TestBoundMandatoryMemoryIDsFollowApplicability(t *testing.T) {
+	r, _ := memoryOperatorRuntime(t)
+	_, required := requiredAcceptedContextFixture(t, r, true)
+	s := &MarshalService{runtime: r}
+	if ids := s.boundMandatoryMemoryIDs(t.Context(), "fix"); !ids[required.ID] {
+		t.Fatalf("the task the ref applies to still recalls it: %v", ids)
+	}
+	if ids := s.boundMandatoryMemoryIDs(t.Context(), "other-task"); ids[required.ID] {
+		t.Fatalf("another task loses a record its packet does not carry: %v", ids)
 	}
 }

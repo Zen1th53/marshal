@@ -3,11 +3,13 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/authz"
+	"github.com/Zen1th53/marshal/internal/memory/security"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
@@ -286,9 +288,27 @@ func TestOwnerMemoryActionsMatchCommandScopeChecks(t *testing.T) {
 			r.ID, r.Lifecycle, r.Authority, r.Scope, r.ScopeID = "MEM-RUN-1", model.MemoryCandidate, model.AuthorityPolicy, "task", "TASK-1"
 		}), "reject"},
 		{"task durable agent", with(func(r *model.MemoryRecordV2) { r.Lifecycle, r.Scope, r.ScopeID = model.MemoryDurable, "task", "TASK-1" }), "tombstone"},
-		{"own private durable agent", with(func(r *model.MemoryRecordV2) { r.Lifecycle, r.Scope, r.ScopeID = model.MemoryDurable, "operator_private", "owner" }), "confirm,edit,tombstone"},
-		{"foreign agent durable", with(func(r *model.MemoryRecordV2) { r.Lifecycle, r.Scope, r.ScopeID = model.MemoryDurable, "agent", "worker-1" }), ""},
-		{"foreign private candidate", with(func(r *model.MemoryRecordV2) { r.Lifecycle, r.Scope, r.ScopeID = model.MemoryCandidate, "operator_private", "someone" }), "reject"},
+		{"own private durable agent", with(func(r *model.MemoryRecordV2) {
+			r.Lifecycle, r.Scope, r.ScopeID = model.MemoryDurable, "operator_private", "owner"
+		}), "tombstone"},
+		{"own agent-scope durable", with(func(r *model.MemoryRecordV2) {
+			r.Lifecycle, r.Scope, r.ScopeID = model.MemoryDurable, "agent", "owner"
+		}), "tombstone"},
+		{"ACL-restricted project durable", with(func(r *model.MemoryRecordV2) {
+			r.Lifecycle, r.ACLScope = model.MemoryDurable, "owner"
+		}), "tombstone"},
+		{"another project's durable", with(func(r *model.MemoryRecordV2) {
+			r.Lifecycle, r.ScopeID = model.MemoryDurable, "PROJECT-2"
+		}), "tombstone"},
+		{"session candidate", with(func(r *model.MemoryRecordV2) {
+			r.Lifecycle, r.Scope, r.ScopeID = model.MemoryCandidate, "session", "SESSION-1"
+		}), "edit,reject"},
+		{"foreign agent durable", with(func(r *model.MemoryRecordV2) {
+			r.Lifecycle, r.Scope, r.ScopeID = model.MemoryDurable, "agent", "worker-1"
+		}), ""},
+		{"foreign private candidate", with(func(r *model.MemoryRecordV2) {
+			r.Lifecycle, r.Scope, r.ScopeID = model.MemoryCandidate, "operator_private", "someone"
+		}), "reject"},
 	}
 	for _, c := range cases {
 		got := ownerMemoryActions(c.rec, "owner")
@@ -306,6 +326,18 @@ func TestOwnerMemoryActionsMatchCommandScopeChecks(t *testing.T) {
 			if err != nil {
 				t.Errorf("%s: offers %s, which the command refuses: %v", c.name, a, err)
 			}
+		}
+	}
+	// Confirm and edit refuse every record the awaiting list leaves out, so
+	// a confirmed row can always be required by the Marshal's contract.
+	for _, refused := range []model.MemoryRecordV2{
+		with(func(r *model.MemoryRecordV2) {
+			r.Lifecycle, r.Scope, r.ScopeID = model.MemoryDurable, "operator_private", "owner"
+		}),
+		with(func(r *model.MemoryRecordV2) { r.Lifecycle, r.ACLScope = model.MemoryDurable, "owner" }),
+	} {
+		if checkOwnerMemoryScope(refused, "owner") == nil || model.MemoryAwaitingConfirmation(refused) {
+			t.Errorf("scope check and awaiting list disagree on %+v", refused)
 		}
 	}
 	// A task-scope agent record is neither awaiting nor counted as such.
@@ -348,5 +380,133 @@ func TestCommandTombstoneRetiresOrphanTaskMemory(t *testing.T) {
 	live := ownerTestMemory(t, r, "MEM-task-live", func(m *model.MemoryRecordV2) { m.Scope, m.ScopeID = "task", "TASK-gone" })
 	if _, err := r.CommandConfirmMemory(ctx, ownerEnvelope(r, live, "confirm-task"), MemoryConfirmRequest{MemoryID: live.ID, ExpectedRevision: live.Revision, ExpectedDigest: live.ContentDigest}); err == nil {
 		t.Fatal("confirm accepted task memory")
+	}
+}
+
+// A confirmed note, done item or architecture record does not reach workers
+// as binding memory: confirm and edit say so and offer the categories that
+// do; a decision, requirement or preference carries no such notice.
+func TestOwnerConfirmAndEditSayWhenWorkersAreNotBound(t *testing.T) {
+	r, ctx := memoryOperatorRuntime(t)
+	note := ownerTestMemory(t, r, "MEM-plain-note", nil)
+	res, err := r.CommandConfirmMemory(ctx, ownerEnvelope(r, note, "confirm-note"), MemoryConfirmRequest{MemoryID: note.ID, ExpectedRevision: note.Revision, ExpectedDigest: note.ContentDigest})
+	want := fmt.Sprintf(MemoryNoticeNotBindingFormat, note.ID, model.MemoryCategoryNote)
+	if err != nil || res.Category != model.MemoryCategoryNote || !strings.Contains(res.Notice, want) || !strings.Contains(res.Notice, "decision, requirement or preference") {
+		t.Fatalf("confirm of a note: %+v %v", res, err)
+	}
+	stored, _ := r.store.GetMemoryV2(t.Context(), r.ProjectID(), note.ID)
+	// Choosing a binding category as the owner relabels it: no notice.
+	relabelled, err := r.CommandConfirmMemory(ctx, ownerEnvelope(r, stored, "relabel-note"), MemoryConfirmRequest{MemoryID: note.ID, ExpectedRevision: stored.Revision, ExpectedDigest: stored.ContentDigest, Category: model.MemoryCategoryDecision})
+	if err != nil || relabelled.Category != model.MemoryCategoryDecision || strings.Contains(relabelled.Notice, "not sent to workers") {
+		t.Fatalf("relabel as decision: %+v %v", relabelled, err)
+	}
+	arch := ownerTestMemory(t, r, "MEM-arch-edit", nil)
+	edited, err := r.CommandEditMemory(ctx, ownerEnvelope(r, arch, "edit-arch"), MemoryEditRequest{MemoryID: arch.ID, ExpectedRevision: arch.Revision, ExpectedDigest: arch.ContentDigest, Title: "Layers", Body: "The store sits below the app.", Category: model.MemoryCategoryArchitecture})
+	if err != nil || !strings.Contains(edited.Notice, fmt.Sprintf(MemoryNoticeNotBindingFormat, edited.ID, model.MemoryCategoryArchitecture)) {
+		t.Fatalf("edit as architecture: %+v %v", edited, err)
+	}
+	pref := ownerTestMemory(t, r, "MEM-pref", nil)
+	bound, err := r.CommandConfirmMemory(ctx, ownerEnvelope(r, pref, "confirm-pref"), MemoryConfirmRequest{MemoryID: pref.ID, ExpectedRevision: pref.Revision, ExpectedDigest: pref.ContentDigest, Category: model.MemoryCategoryPreference})
+	if err != nil || strings.Contains(bound.Notice, "not sent to workers") {
+		t.Fatalf("confirm of a preference: %+v %v", bound, err)
+	}
+}
+
+// An owner's reason is screened as typed: a key=value secret split by a
+// newline never reaches the stored metadata. The default edition redacts
+// it; the governed edition refuses the command and changes nothing.
+func TestOwnerMemoryReasonIsScreenedForSecrets(t *testing.T) {
+	r, ctx := memoryOperatorRuntime(t)
+	rec := ownerTestMemory(t, r, "MEM-secret-reason", nil)
+	const secret = "Zq8vLm3RtW9xKp2N"
+	res, err := r.CommandTombstoneMemory(ctx, ownerEnvelope(r, rec, "tombstone-secret"), MemoryDecisionRequest{MemoryID: rec.ID, ExpectedRevision: rec.Revision, ExpectedDigest: rec.ContentDigest, Reason: "retired; the db password\n= " + secret})
+	stored, getErr := r.store.GetMemoryV2(t.Context(), r.ProjectID(), rec.ID)
+	if getErr != nil {
+		t.Fatal(getErr)
+	}
+	raw := fmt.Sprint(stored.ExtMeta)
+	if strings.Contains(raw, secret) {
+		t.Fatalf("secret stored in metadata: %s", raw)
+	}
+	if security.RedactsSecrets {
+		if err != nil || res.Lifecycle != string(model.MemoryTombstoned) {
+			t.Fatalf("default edition: %+v %v", res, err)
+		}
+	} else if !errors.Is(err, model.ErrInvalid) || stored.Lifecycle != model.MemoryDurable {
+		t.Fatalf("governed edition: %v, lifecycle %s", err, stored.Lifecycle)
+	}
+}
+
+// The rationale is screened before a pending candidate's approval is
+// applied: a refused rationale leaves the candidate pending, unapproved.
+func TestConfirmScreensRationaleBeforeApprovingAPendingCandidate(t *testing.T) {
+	r, ctx := memoryOperatorRuntime(t)
+	rec := ownerTestMemory(t, r, "MEM-pending-secret", func(m *model.MemoryRecordV2) { m.Lifecycle = model.MemoryCandidate })
+	r.permissionMu.Lock()
+	if r.continuationCandidates == nil {
+		r.continuationCandidates = map[string]model.MemoryRecordV2{}
+	}
+	r.continuationCandidates[rec.ID] = rec
+	r.permissionMu.Unlock()
+	const secret = "Zq8vLm3RtW9xKp2N"
+	res, err := r.CommandConfirmMemory(ctx, ownerEnvelope(r, rec, "confirm-pending-secret"), MemoryConfirmRequest{MemoryID: rec.ID, ExpectedRevision: rec.Revision, ExpectedDigest: rec.ContentDigest, Rationale: "token\n= " + secret})
+	stored, _ := r.store.GetMemoryV2(t.Context(), r.ProjectID(), rec.ID)
+	if strings.Contains(fmt.Sprint(stored.ExtMeta), secret) {
+		t.Fatalf("secret stored: %v", stored.ExtMeta)
+	}
+	if security.RedactsSecrets {
+		if err != nil || res.Authority != string(model.AuthorityOperator) {
+			t.Fatalf("default edition: %+v %v", res, err)
+		}
+		return
+	}
+	if !errors.Is(err, model.ErrInvalid) || stored.Lifecycle != model.MemoryCandidate || !r.pendingContinuationCandidate(rec.ID) {
+		t.Fatalf("governed edition approved before refusing: %v lifecycle=%s", err, stored.Lifecycle)
+	}
+}
+
+// Rejecting a pending candidate keeps the owner's reason and a receipt: a
+// retry with the same key replays the answer instead of conflicting.
+func TestRejectPendingCandidateKeepsReasonAndReplays(t *testing.T) {
+	r, ctx := memoryOperatorRuntime(t)
+	rec := ownerTestMemory(t, r, "MEM-pending-reject", func(m *model.MemoryRecordV2) { m.Lifecycle = model.MemoryCandidate })
+	r.permissionMu.Lock()
+	if r.continuationCandidates == nil {
+		r.continuationCandidates = map[string]model.MemoryRecordV2{}
+	}
+	r.continuationCandidates[rec.ID] = rec
+	r.permissionMu.Unlock()
+	e := ownerEnvelope(r, rec, "reject-pending")
+	req := MemoryDecisionRequest{MemoryID: rec.ID, ExpectedRevision: rec.Revision, ExpectedDigest: rec.ContentDigest, Reason: "not our convention"}
+	res, err := r.CommandRejectMemory(ctx, e, req)
+	if err != nil || res.Lifecycle != string(model.MemoryRejected) {
+		t.Fatalf("reject pending %+v %v", res, err)
+	}
+	stored, _ := r.store.GetMemoryV2(t.Context(), r.ProjectID(), rec.ID)
+	if stored.ExtMeta["rejected_reason"] != "not our convention" || stored.ExtMeta["rejected_by"] == nil {
+		t.Fatalf("reason dropped: %+v", stored.ExtMeta)
+	}
+	again, err := r.CommandRejectMemory(ctx, e, req)
+	if err != nil || again.ID != rec.ID || again.Revision != res.Revision {
+		t.Fatalf("replay %+v %v", again, err)
+	}
+}
+
+// The Board finishes a Web memory receipt only for a command that
+// committed; the check names no record and never replays it.
+func TestOwnerMemoryRequestCommitted(t *testing.T) {
+	r, ctx := memoryOperatorRuntime(t)
+	rec := ownerTestMemory(t, r, "MEM-web-receipt", nil)
+	if done, err := r.OwnerMemoryRequestCommitted(ctx, "web-request-1"); err != nil || done {
+		t.Fatalf("before the command: %v %v", done, err)
+	}
+	if _, err := r.CommandConfirmMemory(ctx, ownerEnvelope(r, rec, "web-request-1"), MemoryConfirmRequest{MemoryID: rec.ID, ExpectedRevision: rec.Revision, ExpectedDigest: rec.ContentDigest}); err != nil {
+		t.Fatal(err)
+	}
+	if done, err := r.OwnerMemoryRequestCommitted(ctx, "web-request-1"); err != nil || !done {
+		t.Fatalf("after the command: %v %v", done, err)
+	}
+	if done, _ := r.OwnerMemoryRequestCommitted(ctx, "web-request-2"); done {
+		t.Fatal("another key reported committed")
 	}
 }

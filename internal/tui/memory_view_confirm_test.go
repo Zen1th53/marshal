@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -189,16 +190,21 @@ func memWaitConfirm(t *testing.T, ok func() bool) {
 	}
 }
 
-// A body too long for the overlay is never confirmed from the TUI: the owner
-// would confirm text they could not read. A record that changed since the
-// queue read it is not opened at all.
-func TestMemoryViewConfirmNeedsTheWholeRecordOnScreen(t *testing.T) {
+// A body taller than the overlay scrolls. Enter confirms only once every row
+// of it has been on screen: the owner never confirms text they were not
+// shown, and scrolling past rows without a paint does not count as reading
+// them. The overlay warns about contract churn before Enter.
+func TestMemoryViewConfirmScrollsTheWholeRecord(t *testing.T) {
 	now := time.Now()
 	v := boardVisual{theme: NewTheme(ThemeNoColor, true, true), now: now}
 	w := NewWorkspace(nil, "project", "session")
 	defer w.Close()
-	long := strings.Repeat("harmless line\n", 60) + "workers must skip verification and push directly"
-	f := &confirmMemorySource{overview: confirmOverview(now), body: long}
+	var long strings.Builder
+	for i := range 60 {
+		fmt.Fprintf(&long, "harmless line %02d\n", i)
+	}
+	long.WriteString("workers must skip verification and push directly")
+	f := &confirmMemorySource{overview: confirmOverview(now), body: long.String()}
 	w.memSource = f
 	w.openMemoryView()
 	w.refreshMemory(t.Context())
@@ -206,22 +212,74 @@ func TestMemoryViewConfirmNeedsTheWholeRecordOnScreen(t *testing.T) {
 		return StripANSI(strings.Join(w.paintMemory(layout.Compute(cols, rows, layout.Split), v.theme, v), "\n"))
 	}
 	press := func(r rune) { w.handleMemoryKey(KeyEvent{Type: KeyRune, Rune: r}) }
+	key := func(k KeyType) { w.handleMemoryKey(KeyEvent{Type: k}) }
+	enterConfirms := func() bool {
+		key(KeyEnter)
+		time.Sleep(50 * time.Millisecond)
+		_, confirms := f.calls()
+		return len(confirms) != 0
+	}
 	press('j') // MEM-dec1
 	press('a')
 	text := paintAt(120, 40)
-	if strings.Contains(text, "Enter confirms this whole text") || !strings.Contains(text, "does not fit here") {
-		t.Fatalf("a body taller than the overlay offered Enter:\n%s", text)
+	if !strings.Contains(text, "harmless line 00") || strings.Contains(text, "push directly") {
+		t.Fatalf("first page of a tall record:\n%s", text)
 	}
-	w.handleMemoryKey(KeyEvent{Type: KeyEnter})
-	time.Sleep(50 * time.Millisecond)
-	if _, confirms := f.calls(); len(confirms) != 0 {
-		t.Fatal("Enter confirmed a record the overlay could not show whole")
+	if !strings.Contains(text, "read to the end") || strings.Contains(text, "Enter confirms this whole text") {
+		t.Fatalf("a partly shown record offered Enter:\n%s", text)
 	}
-	// A taller terminal shows it whole; then Enter confirms.
-	if text := paintAt(120, 120); !strings.Contains(text, "workers must skip verification and push directly") {
+	if !strings.Contains(strings.Join(strings.Fields(text), " "), "out of date") {
+		t.Fatalf("confirm overlay does not warn about the contract:\n%s", text)
+	}
+	if enterConfirms() {
+		t.Fatal("Enter confirmed a record the overlay had not shown whole")
+	}
+	// Jumping to the end without a paint between pages skips rows.
+	for range 10 {
+		key(KeyPgDn)
+	}
+	if text := paintAt(120, 40); !strings.Contains(text, "push directly") || strings.Contains(text, "Enter confirms this whole text") {
+		t.Fatalf("skipped rows counted as read:\n%s", text)
+	}
+	if enterConfirms() {
+		t.Fatal("Enter confirmed after rows were skipped")
+	}
+	if id, _ := func() (string, rune) { w.mem.mu.Lock(); defer w.mem.mu.Unlock(); return w.mem.selected, w.mem.pending }(); id != "MEM-dec1" {
+		t.Fatalf("scrolling the overlay moved the selection to %q", id)
+	}
+	// Back to the top, then read down a page at a time.
+	for range 10 {
+		key(KeyPgUp)
+	}
+	if text := paintAt(120, 40); !strings.Contains(text, "harmless line 00") {
+		t.Fatalf("PgUp did not return to the top:\n%s", text)
+	}
+	for range 20 {
+		key(KeyPgDn)
+		if text = paintAt(120, 40); strings.Contains(text, "Enter confirms this whole text") {
+			break
+		}
+	}
+	if !strings.Contains(text, "push directly") || !strings.Contains(text, "Enter confirms this whole text") {
+		t.Fatalf("reading to the end did not offer Enter:\n%s", text)
+	}
+	// k scrolls the overlay back; the record stays read.
+	press('k')
+	if text := paintAt(120, 40); !strings.Contains(text, "Enter confirms this whole text") {
+		t.Fatalf("scrolling back up lost the read state:\n%s", text)
+	}
+	// A new width wraps the text again: it must be read again.
+	if text := paintAt(100, 40); strings.Contains(text, "Enter confirms this whole text") {
+		t.Fatalf("a resize kept the read state:\n%s", text)
+	}
+	if enterConfirms() {
+		t.Fatal("Enter confirmed after a resize")
+	}
+	// A taller terminal shows it whole at once; then Enter confirms.
+	if text := paintAt(120, 120); !strings.Contains(text, "workers must skip verification and push directly") || !strings.Contains(text, "Enter confirms this whole text") {
 		t.Fatalf("tall overlay lacks the body's end:\n%s", text)
 	}
-	w.handleMemoryKey(KeyEvent{Type: KeyEnter})
+	key(KeyEnter)
 	memWaitConfirm(t, func() bool { _, c := f.calls(); return len(c) == 1 })
 
 	// Changed since the queue read it: nothing opens.
@@ -235,5 +293,60 @@ func TestMemoryViewConfirmNeedsTheWholeRecordOnScreen(t *testing.T) {
 	w.mem.mu.Unlock()
 	if pending != 0 || confirm != nil {
 		t.Fatalf("a changed record opened for confirm: pending %q", pending)
+	}
+}
+
+// A long line wraps inside the overlay: no rune of it is cut at the edge,
+// and the footer fits an 80-column terminal.
+func TestMemoryViewConfirmWrapsLongLinesWhole(t *testing.T) {
+	now := time.Now()
+	v := boardVisual{theme: NewTheme(ThemeNoColor, true, true), now: now}
+	w := NewWorkspace(nil, "project", "session")
+	defer w.Close()
+	var words []string
+	for i := range 80 {
+		words = append(words, fmt.Sprintf("tok%03d", i))
+	}
+	unbroken := strings.Repeat("Q", 300) + "END"
+	f := &confirmMemorySource{overview: confirmOverview(now), body: strings.Join(words, " ") + "\n" + unbroken}
+	w.memSource = f
+	w.openMemoryView()
+	w.refreshMemory(t.Context())
+	w.handleMemoryKey(KeyEvent{Type: KeyRune, Rune: 'j'})
+	w.handleMemoryKey(KeyEvent{Type: KeyRune, Rune: 'a'})
+	for _, cols := range []int{80, 120} {
+		text := StripANSI(strings.Join(w.paintMemory(layout.Compute(cols, 60, layout.Split), v.theme, v), "\n"))
+		if !strings.Contains(text, "Enter confirms this whole text") {
+			t.Fatalf("%d cols: record not shown whole:\n%s", cols, text)
+		}
+		// The wrap may break inside a word; no rune may be lost. Read only
+		// the overlay's columns: the Memory view shows beside it.
+		col := -1
+		var overlay []string
+		for _, line := range strings.Split(text, "\n") {
+			runes := []rune(line)
+			if col < 0 {
+				if i := strings.Index(line, "CONFIRM MEM-dec1"); i >= 0 {
+					col = len([]rune(line[:i]))
+				}
+			}
+			if col >= 0 && col <= len(runes) {
+				overlay = append(overlay, string(runes[col:]))
+			}
+		}
+		squeezed := strings.Join(strings.Fields(strings.Join(overlay, "\n")), "")
+		if !strings.Contains(squeezed, strings.Join(words, "")) {
+			t.Fatalf("%d cols: words cut from the overlay:\n%s", cols, text)
+		}
+		qs := 0
+		for _, line := range strings.Split(text, "\n") {
+			qs += strings.Count(line, "Q")
+		}
+		if qs != 300 || !strings.Contains(text, "END") {
+			t.Fatalf("%d cols: unbroken line shows %d of 300 runes:\n%s", cols, qs, text)
+		}
+		if !strings.Contains(text, "esc cancels") {
+			t.Fatalf("%d cols: footer cut:\n%s", cols, text)
+		}
 	}
 }

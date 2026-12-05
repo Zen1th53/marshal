@@ -76,7 +76,7 @@ Commands:
   artifacts
   verify [-- command args...]
   reconcile --file-state state.json
-  memory status | recall | show | list | candidates | promote | tombstone | audit | remember | write
+  memory status | recall | show | list | candidates | promote | confirm | edit | reject | tombstone | review-legacy | audit | remember | write
   legal audit [--json] | legal export --output PATH
   setup | setup status
   update [install]

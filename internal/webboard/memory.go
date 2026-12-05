@@ -252,6 +252,11 @@ func (s *Server) serveMemory(w http.ResponseWriter, q *http.Request) {
 		return
 	}
 	list, err := src.List(q.Context(), query)
+	if errors.Is(err, model.ErrInvalid) {
+		// A stale or malformed cursor, limit or filter is the request's fault.
+		deny(w, http.StatusBadRequest, "Invalid memory query.")
+		return
+	}
 	if err != nil {
 		deny(w, http.StatusServiceUnavailable, "Project memory could not be read.")
 		return

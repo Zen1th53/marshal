@@ -13,10 +13,10 @@ import (
 // small margin. Connection details, lifecycle data and the contract-read
 // cursor add 883 schema bytes. The Manual chat order and stage actions add
 // about 640 schema bytes. The memory kind enum and the stated memory size
-// limits on the two memory submit tools add 178 more, plus a small margin.
+// limits on the two memory submit tools add 329 more, plus a small margin.
 const (
 	marshalToolsListBeforeBytes = 24720
-	marshalToolsListMaxBytes    = 20900 + 883 + 700 + 178 + 64
+	marshalToolsListMaxBytes    = 20900 + 883 + 700 + 329 + 64
 )
 
 func marshalToolsListServer() *Server {

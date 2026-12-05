@@ -3,6 +3,7 @@ package webboard
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os/exec"
@@ -371,9 +372,31 @@ func TestMemoryCommandsAdmittedAndReceipted(t *testing.T) {
 	mu.Lock()
 	n := len(seen)
 	journaled, editAdmitted := seen[1].Value, admitted[1]
+	tombJournaled := ""
+	if n > 2 {
+		tombJournaled = seen[2].Value
+	}
 	mu.Unlock()
 	if n != 3 {
 		t.Fatalf("%d memory ops reached the sink, want 3", n)
+	}
+	// No field of any stored intent carries the owner's text.
+	mu.Lock()
+	for _, i := range seen {
+		raw, err := json.Marshal(i)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, text := range []string{"agreed", "obsolete", "sk-test-", "Use tabs"} {
+			if strings.Contains(string(raw)+i.Owner+i.Session+i.Digest, text) {
+				t.Errorf("%s intent carries %q", i.Op, text)
+			}
+		}
+	}
+	mu.Unlock()
+	// A tombstone's reason is owner text too: the journal keeps its digest.
+	if strings.Contains(tombJournaled, "obsolete") || tombJournaled != MemoryJournalValue(tomb) {
+		t.Fatalf("tombstone journal value %q", tombJournaled)
 	}
 	// The edited body, and the secret-like text in it, never reaches the
 	// settings journal row; the command still gets the whole body.
@@ -443,5 +466,19 @@ func TestMemoryPageBindsRecordRevisionAndDigest(t *testing.T) {
 	}
 	if out, err := exec.Command(node, "testdata/memory.cjs").CombinedOutput(); err != nil {
 		t.Fatalf("memory page: %v\n%s", err, out)
+	}
+}
+
+// A cursor the owner list refuses is a bad request, not an outage.
+func TestMemoryListRefusedCursorIsBadRequest(t *testing.T) {
+	s := startTest(t, nil)
+	s.ConfigureMemory(MemorySource{
+		List: func(context.Context, MemoryQuery) (MemoryList, error) {
+			return MemoryList{}, fmt.Errorf("%w: invalid list cursor", model.ErrInvalid)
+		},
+		Record: func(context.Context, string) (MemoryRecord, error) { return MemoryRecord{}, model.ErrNotFound },
+	})
+	if r := get(t, s, http.MethodGet, "/api/memory?after=stale-cursor", "", s.token); r.StatusCode != http.StatusBadRequest {
+		t.Fatalf("refused cursor: %d, want 400", r.StatusCode)
 	}
 }

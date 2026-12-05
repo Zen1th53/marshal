@@ -1,13 +1,16 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/authz"
@@ -105,7 +108,16 @@ func (c command) memory(ctx context.Context, args []string) error {
 		if dryRun {
 			return c.print(map[string]any{"action": "memory.promote", "memory_id": memID, "dry_run": true, "status": "DRY_RUN"}, fmt.Sprintf("promote dry-run memory_id=%s", memID))
 		}
-		promoted, err := memoryService.Promote(ctx, operator, app.PromoteRequest{ProjectID: projectID, MemoryID: memID})
+		// Promote makes operator authority, as confirm does: the same gate.
+		existing, err := st.GetMemoryV2(ctx, projectID, memID)
+		if err != nil {
+			return err
+		}
+		if err := c.memoryOwnerConsent("promote", memoryConsentToken(memID), []memoryOwnerShown{{memID, existing.Title, existing.Body}}); err != nil {
+			return err
+		}
+		rev, digest := existing.Revision, existing.ContentDigest
+		promoted, err := memoryService.Promote(ctx, operator, app.PromoteRequest{ProjectID: projectID, MemoryID: memID, ExpectedRevision: &rev, ExpectedDigest: digest})
 		if err != nil {
 			return err
 		}
@@ -327,6 +339,65 @@ func memoryEnvelope(runtime *app.Runtime, id string, revision int64) (app.Comman
 	return app.CommandEnvelope{ProjectID: runtime.ProjectIdentity(), SessionID: "cli", TargetID: id, ExpectedVersion: revision, IdempotencyKey: key}, nil
 }
 
+// memoryOwnerTerminal reports whether the command runs on an interactive
+// terminal. It is the test seam of the owner gate: only test code replaces it,
+// and no flag or environment variable can.
+var memoryOwnerTerminal = func(c command) bool { return c.isInteractiveTerminal() }
+
+// memoryOwnerShown is one record an owner gate prints whole.
+type memoryOwnerShown struct{ id, title, body string }
+
+// memoryTerminalText keeps agent-written text from steering the terminal:
+// control characters other than newline and tab are dropped.
+func memoryTerminalText(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\t' {
+			return r
+		}
+		if unicode.IsControl(r) || r == 0x7f {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+// memoryConsentToken is what the owner types to confirm one record: the
+// last six characters of its ID.
+func memoryConsentToken(id string) string {
+	if len(id) <= 6 {
+		return id
+	}
+	return id[len(id)-6:]
+}
+
+// memoryOwnerConsent is the gate of every CLI command that makes memory owner
+// memory (confirm, edit, promote, review-legacy --confirm). The owner must be
+// at an interactive terminal, see the whole text and type token. An agent's
+// shell has no terminal, so it cannot pass; a same-user agent that drives a
+// real terminal pane still can, which is why this is a mitigation and not a
+// boundary.
+func (c command) memoryOwnerConsent(action, token string, shown []memoryOwnerShown) error {
+	if !memoryOwnerTerminal(c) {
+		return fmt.Errorf("%w: marshal memory %s makes owner memory, so it runs only at the owner's interactive terminal, where it shows the whole text and asks you to type part of the ID. Confirm it on the Web Board Memory tab or in the Board's Memory view instead. Nothing was changed", model.ErrPolicyDenied, action)
+	}
+	out := c.stderr
+	if out == nil {
+		out = c.stdout
+	}
+	for _, s := range shown {
+		fmt.Fprintf(out, "\n%s\ntitle: %s\n%s\n", memoryTerminalText(s.id), memoryTerminalText(s.title), memoryTerminalText(s.body))
+	}
+	fmt.Fprintf(out, "\nThis becomes owner memory that the project contract can require. Type %s to %s it, anything else cancels: ", token, action)
+	line, err := bufio.NewReader(c.stdin).ReadString('\n')
+	if err != nil && line == "" {
+		return fmt.Errorf("%w: no confirmation was typed; nothing was changed", model.ErrPolicyDenied)
+	}
+	if strings.TrimSpace(line) != token {
+		return fmt.Errorf("%w: the typed text did not match %s; nothing was changed", model.ErrPolicyDenied, token)
+	}
+	return nil
+}
+
 func memoryResultLine(res app.MemoryOwnerResult, success string) string {
 	if res.Notice != "" {
 		return success + "\n" + res.Notice
@@ -350,8 +421,14 @@ func (c command) memoryConfirm(ctx context.Context, runtime *app.Runtime, args [
 	if err != nil {
 		return err
 	}
-	_, rev, digest, err := memoryReadBinding(octx, runtime, f)
+	current, rev, digest, err := memoryReadBinding(octx, runtime, f)
 	if err != nil {
+		return err
+	}
+	if current.Revision != rev || current.ContentDigest != digest {
+		return fmt.Errorf("%w: %s changed since it was read (revision %d, read %d); nothing was confirmed", model.ErrConflict, f.id, current.Revision, rev)
+	}
+	if err := c.memoryOwnerConsent("confirm", memoryConsentToken(f.id), []memoryOwnerShown{{f.id, current.Title, current.Body}}); err != nil {
 		return err
 	}
 	e, err := memoryEnvelope(runtime, f.id, rev)
@@ -403,6 +480,12 @@ func (c command) memoryEdit(ctx context.Context, runtime *app.Runtime, args []st
 	if !hasTitle {
 		title = current.Title
 	}
+	if current.Revision != rev || current.ContentDigest != digest {
+		return fmt.Errorf("%w: %s changed since it was read (revision %d, read %d); nothing was saved", model.ErrConflict, f.id, current.Revision, rev)
+	}
+	if err := c.memoryOwnerConsent("save", memoryConsentToken(f.id), []memoryOwnerShown{{f.id + " as you edited it", title, body}}); err != nil {
+		return err
+	}
 	e, err := memoryEnvelope(runtime, f.id, rev)
 	if err != nil {
 		return err
@@ -449,20 +532,28 @@ func (c command) memoryTombstone(ctx context.Context, runtime *app.Runtime, args
 	if f.id == "" {
 		return fmt.Errorf("%w: memory tombstone requires a memory ID", model.ErrInvalid)
 	}
-	if f.switches["dry-run"] {
-		return c.print(map[string]any{"action": "memory.tombstone", "memory_id": f.id, "dry_run": true, "status": "DRY_RUN"}, fmt.Sprintf("tombstone dry-run memory_id=%s", f.id))
-	}
-	reason, ok := f.values["reason"]
-	if !ok || strings.TrimSpace(reason) == "" {
-		reason = "operator tombstone via CLI"
+	// The reason is required, as on the Web Board: it is kept with the record.
+	reason := strings.TrimSpace(f.values["reason"])
+	if reason == "" {
+		return fmt.Errorf("%w: memory tombstone requires --reason=TEXT: say why %s is retired", model.ErrInvalid, f.id)
 	}
 	octx, err := memoryOwnerControl(ctx, runtime)
 	if err != nil {
 		return err
 	}
-	_, rev, digest, err := memoryReadBindingWith(octx, runtime.OwnerMemoryRecordToRetire, f)
+	current, rev, digest, err := memoryReadBindingWith(octx, runtime.OwnerMemoryRecordToRetire, f)
 	if err != nil {
 		return err
+	}
+	if f.switches["dry-run"] {
+		// The same checks the tombstone makes, without the change.
+		if current.Revision != rev || current.ContentDigest != digest {
+			return fmt.Errorf("%w: %s changed since it was read (revision %d, read %d)", model.ErrConflict, f.id, current.Revision, rev)
+		}
+		if !slices.Contains(current.Actions, "tombstone") {
+			return fmt.Errorf("%w: %s is %s; only a saved memory you may retire can be tombstoned", model.ErrInvalid, f.id, current.Lifecycle)
+		}
+		return c.print(map[string]any{"action": "memory.tombstone", "memory_id": f.id, "dry_run": true, "status": "DRY_RUN", "revision": current.Revision, "lifecycle": current.Lifecycle}, fmt.Sprintf("tombstone dry-run memory_id=%s revision=%d lifecycle=%s: would be tombstoned", f.id, current.Revision, current.Lifecycle))
 	}
 	e, err := memoryEnvelope(runtime, f.id, rev)
 	if err != nil {
@@ -593,18 +684,37 @@ func (c command) memoryReviewLegacy(ctx context.Context, runtime *app.Runtime, a
 	if projectedRecords > report.Mandatory.RecordCap || projectedBytes > report.Mandatory.ByteCap {
 		return fmt.Errorf("%w: %s One plan cannot carry that; confirm fewer (--category or --limit) or tombstone old entries first. Nothing was confirmed", model.ErrInvalid, projection)
 	}
+	// The list carries only snippets: each record is read whole, shown, and
+	// confirmed at the revision and digest shown.
+	shown := make([]memoryOwnerShown, 0, len(entries))
+	for i, e := range entries {
+		whole, err := runtime.OwnerMemoryRecord(octx, e.ID)
+		if err != nil {
+			return err
+		}
+		entries[i].Revision, entries[i].ContentDigest = whole.Revision, whole.ContentDigest
+		shown = append(shown, memoryOwnerShown{whole.ID, whole.Title, whole.Body})
+	}
+	if len(entries) > 0 {
+		if err := c.memoryOwnerConsent("confirm", fmt.Sprintf("confirm %d", len(entries)), shown); err != nil {
+			return err
+		}
+	}
 	b.WriteString("\n" + projection)
-	confirmed, skipped, stale := 0, 0, 0
+	confirmed, skipped, stale, notBinding := 0, 0, 0, 0
 	var stopped error
 	for _, e := range entries {
 		env, err := memoryEnvelope(runtime, e.ID, e.Revision)
 		if err != nil {
 			return err
 		}
-		_, err = runtime.CommandConfirmMemory(octx, env, app.MemoryConfirmRequest{MemoryID: e.ID, ExpectedRevision: e.Revision, ExpectedDigest: e.ContentDigest})
+		res, err := runtime.CommandConfirmMemory(octx, env, app.MemoryConfirmRequest{MemoryID: e.ID, ExpectedRevision: e.Revision, ExpectedDigest: e.ContentDigest})
 		switch {
 		case err == nil:
 			confirmed++
+			if !app.MemoryCategoryBindsWorkers(res.Category) {
+				notBinding++
+			}
 		case errors.Is(err, model.ErrConflict):
 			stale++
 		default:
@@ -626,6 +736,12 @@ func (c command) memoryReviewLegacy(ctx context.Context, runtime *app.Runtime, a
 	if confirmed > 0 {
 		b.WriteString("\n" + app.MemoryNoticeContractStale)
 		out["notice"] = app.MemoryNoticeContractStale
+	}
+	if notBinding > 0 {
+		// Said once for the batch, not once per record.
+		line := fmt.Sprintf(app.MemoryNoticeNotBindingBulkFormat, notBinding)
+		b.WriteString("\n" + line)
+		out["not_binding_notice"] = line
 	}
 	out["confirmed"], out["skipped"], out["stale"] = confirmed, skipped, stale
 	return c.print(out, b.String())

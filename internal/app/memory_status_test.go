@@ -32,7 +32,7 @@ func TestMemoryStatusReportCountsHonestly(t *testing.T) {
 	if report.Mandatory.Records != 1 || report.Mandatory.Bytes != len(confirmed.Title)+len(confirmed.Body) || !report.Healthy || len(report.Warnings) != 0 {
 		t.Fatalf("mandatory %+v", report)
 	}
-	if line := report.MemoryStatusLine(); !strings.HasPrefix(line, "status=healthy records=") || !strings.Contains(line, "awaiting=1 confirmed=1 mandatory=0%") {
+	if line := report.MemoryStatusLine(); !strings.HasPrefix(line, "status=healthy records=") || !strings.Contains(line, "awaiting=1 confirmed=1 mandatory_estimate=0%") || !strings.Contains(line, "saved_candidates=") {
 		t.Fatalf("status line %q", line)
 	}
 	// At 80% of what one plan carries the report warns; at 100% it is unhealthy.

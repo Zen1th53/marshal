@@ -122,6 +122,27 @@ func (s *Store) MemoryOverview(ctx context.Context, projectID string, limits Mem
 		return MemoryOverview{}, fmt.Errorf("scan memory confirm queue: %w", err)
 	}
 
+	// 2c. Confirmed: owner-confirmed records, counted as MemoryStatusCounts
+	// counts them, newest updated first, so a restart can be checked here.
+	confirmedWhere := `m.project_id = ? AND ` + memoryConfirmedSQL
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_records_v2 m WHERE `+confirmedWhere, projectID).Scan(&overview.ConfirmedCount); err != nil {
+		return MemoryOverview{}, fmt.Errorf("count confirmed memory: %w", err)
+	}
+	okRows, err := s.db.QueryContext(ctx, `
+		SELECT m.memory_id, m.kind, m.title, m.confidence, m.authority, m.created_at, m.lifecycle, m.revision, m.content_digest, `+memoryCategorySQL+`
+		FROM memory_records_v2 m
+		WHERE `+confirmedWhere+`
+		ORDER BY m.updated_at DESC, m.memory_id ASC
+		LIMIT ?
+	`, projectID, queueLimit)
+	if err != nil {
+		return MemoryOverview{}, fmt.Errorf("query confirmed memory: %w", err)
+	}
+	defer okRows.Close()
+	if overview.Confirmed, err = scanMemoryQueueItems(okRows); err != nil {
+		return MemoryOverview{}, fmt.Errorf("scan confirmed memory: %w", err)
+	}
+
 	// 3. RecentRecalls: total count and up to limits.Recalls newest rows
 	var totalReceipts int
 	if err := s.db.QueryRowContext(ctx, `

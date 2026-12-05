@@ -122,7 +122,34 @@ func (v boardVisual) memoryLines(m memoryPaint, w int) ([]string, int) {
 		confirm, sel := v.memConfirmQueue(m, w)
 		add(confirm, sel)
 	}
+	// Owner-confirmed memory is listed for reading only: the keys never
+	// select it, so the decisions above work as before.
+	if o := m.Snap.Overview; m.Snap.Loaded && (len(o.Confirmed) > 0 || o.ConfirmedCount > 0) {
+		add(v.memConfirmed(m, w), -1)
+	}
 	return out, selAt
+}
+
+// memConfirmed is the owner-confirmed memory, newest first: what binds the
+// project contract and, as decisions, requirements and preferences, workers.
+func (v boardVisual) memConfirmed(m memoryPaint, w int) []string {
+	o := m.Snap.Overview
+	total := max(o.ConfirmedCount, len(o.Confirmed))
+	summary := "owner memory; change it on the Web Board Memory tab"
+	if total > len(o.Confirmed) {
+		summary = fmt.Sprintf("newest %d of %d", len(o.Confirmed), total)
+	}
+	out := []string{v.title("CONFIRMED BY YOU", summary, false, w)}
+	for _, it := range o.Confirmed {
+		category := string(it.Category)
+		if category == "" {
+			category = "note"
+		}
+		meta := []string{category, "authority " + firstNonEmpty(string(it.Authority), "operator"), "revision " + fmt.Sprint(it.Revision)}
+		head := v.fg("merged", "✓") + " " + v.fg("accent", cleanBoard(it.ID)) + " " + v.fg("dim", strings.Join(meta, " · "))
+		out = append(out, PadCell(head, w), PadCell("  "+cleanBoard(it.Title), w))
+	}
+	return out
 }
 
 func (v boardVisual) memTop(m memoryPaint, w int) []string {
@@ -140,6 +167,7 @@ func (v boardVisual) memTop(m memoryPaint, w int) []string {
 	if awaiting := max(o.AwaitingConfirmation, len(o.ConfirmQueue)); awaiting > 0 {
 		summary += " · " + commas(int64(awaiting)) + " awaiting confirmation"
 	}
+	summary += " · " + commas(int64(max(o.ConfirmedCount, len(o.Confirmed)))) + " confirmed"
 	out := []string{v.title("MEMORY", summary, false, w)}
 	out = append(out, v.kv("store", firstNonEmpty(s.StorePath, memoryStorePath())+" · project memory shared by every window", w))
 	recalls := commas(int64(o.RecentRecalls.TotalReceipts)) + " served"

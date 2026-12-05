@@ -108,12 +108,14 @@ The views open over the home screen and keep their own keys; `Esc` or `1` return
 
 ### Memory view
 
-`3` opens the Memory view. It has two lists, and `j` / `k` move across both in order:
+`3` opens the Memory view. It has two lists you act on, and `j` / `k` move across both in order:
 
 - **REVIEW QUEUE**: candidates that workers proposed. `a` keeps the selected candidate as durable memory and `r` rejects it. Each asks for `Enter`, and `Esc` cancels.
-- **AWAITING YOUR CONFIRMATION**: durable records that the Marshal or a worker saved with agent authority. `a` shows the selected record whole, then `Enter` confirms it as owner memory. A record too long to fit on screen cannot be confirmed here; confirm it on the Web Board or with `marshal memory confirm`. Task memory and private memory are not listed: they cannot be confirmed. Only owner-confirmed memory can be required by the project contract. A confirm makes the accepted contract out of date until the Marshal submits it again and you accept it. The answer line says so.
+- **AWAITING YOUR CONFIRMATION**: durable records that the Marshal or a worker saved with agent authority. `a` shows the selected record in full with a warning about the contract, and `Enter` confirms it as owner memory. A record taller than the screen scrolls with `j`, `k`, `PgDn` and `PgUp`; `Enter` confirms only after you have read it to the end. Task memory and private memory are not listed: they cannot be confirmed. Only owner-confirmed memory can be required by the project contract. A confirm makes the accepted contract out of date until the Marshal submits it again and you accept it. The answer line says so.
 
-`i` shows the selected record's fields and evidence. The header counts the records awaiting your confirmation. Editing, rejecting and tombstoning durable memory happen on the Web Board **Memory** tab or with `marshal memory`. See [Memory and MCP](memory-and-mcp.md).
+Below them, **CONFIRMED BY YOU** lists the memory you confirmed, newest first, for reading only. The keys do not select it.
+
+`i` shows the selected record's fields and evidence. The header counts the records awaiting your confirmation and the records you confirmed. The footer offers `a` keep and `r` reject on a candidate, and `a` confirm on a record awaiting your confirmation. The confirm overlay says when the record's category does not bind workers. Editing, rejecting and tombstoning durable memory happen on the Web Board **Memory** tab or with `marshal memory`. See [Memory and MCP](memory-and-mcp.md).
 
 ### Function keys
 

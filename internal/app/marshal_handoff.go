@@ -46,7 +46,10 @@ type MarshalGoalHandoff struct {
 	// preferences and architecture notes the Marshal saved or the owner
 	// edited, newest first, one bounded line each.
 	ProjectMemory []string
-	OpenDecisions []string
+	// ProjectMemoryMore is set when more confirmed entries exist than
+	// ProjectMemory lists, so the handoff says so instead of dropping them.
+	ProjectMemoryMore bool
+	OpenDecisions     []string
 
 	HasActiveRun         bool
 	RunState             marshal.RunState
@@ -301,12 +304,25 @@ func handoffProjectMemoryCategory(c model.MemoryCategory) bool {
 	return false
 }
 
-// fillHandoffProjectMemory lists owner-confirmed memory saved over MCP by a
-// Marshal (live_mcp) or rewritten by the owner (operator_edit), newest first,
-// one "<category>: <title> (MEM-…)" line each within handoffProjectMemoryBytes.
+// handoffProjectMemorySource reports the sources whose owner-confirmed rows
+// the handoff lists: saved over MCP by a Marshal (live_mcp), rewritten by the
+// owner (operator_edit) or saved through the runtime's own memory service
+// (runtime_service: CLI remember, governed MCP memory_remember). Imports are
+// session history and are left out before this.
+func handoffProjectMemorySource(kind string) bool {
+	switch kind {
+	case "live_mcp", "operator_edit", "runtime_service":
+		return true
+	}
+	return false
+}
+
+// fillHandoffProjectMemory lists owner-confirmed project memory, newest
+// first, one "<category>: <title> (MEM-…)" line each within
+// handoffProjectMemoryBytes.
 func (r *Runtime) fillHandoffProjectMemory(ctx context.Context, h *MarshalGoalHandoff) {
 	rows, err := r.store.ListMemoryV2(ctx, store.MemoryQueryFilter{
-		ProjectID: r.ProjectID(),
+		ProjectID:      r.ProjectID(),
 		Scope:          model.ScopeProject,
 		OwnerConfirmed: true,
 		Limit:          handoffProjectMemoryScan,
@@ -314,19 +330,33 @@ func (r *Runtime) fillHandoffProjectMemory(ctx context.Context, h *MarshalGoalHa
 	if err != nil {
 		return
 	}
-	h.ProjectMemory = handoffProjectMemoryLines(rows, time.Now().UTC())
+	h.ProjectMemory, h.ProjectMemoryMore = handoffProjectMemoryLines(rows, time.Now().UTC())
+	if len(rows) >= handoffProjectMemoryScan {
+		h.ProjectMemoryMore = true
+	}
 }
 
-func handoffProjectMemoryLines(rows []model.MemoryRecordV2, now time.Time) []string {
+// handoffProjectMemoryLines returns the lines that fit, newest first, and
+// whether eligible entries were left out.
+func handoffProjectMemoryLines(rows []model.MemoryRecordV2, now time.Time) ([]string, bool) {
 	eligible := make([]model.MemoryRecordV2, 0, len(rows))
+	more := false
 	for _, row := range rows {
-		if !model.MemoryOwnerConfirmed(row) || (row.Source.Kind != "live_mcp" && row.Source.Kind != "operator_edit") {
+		if !model.MemoryOwnerConfirmed(row) {
 			continue
 		}
+		// An ACL-restricted row is skipped without a word: counting it would
+		// tell that it exists.
 		if !handoffProjectMemoryCategory(model.MemoryCategoryOf(row)) || row.IsSessionHistory() || len(row.SupersededBy) > 0 || len(row.ConflictIDs) > 0 || row.ACLScope != "" {
 			continue
 		}
 		if row.ValidTo != nil && !row.ValidTo.IsZero() && !row.ValidTo.After(now) {
+			continue
+		}
+		if !handoffProjectMemorySource(row.Source.Kind) {
+			// Eligible but from a source the handoff does not list: the
+			// pointer says more exists, so nothing is dropped silently.
+			more = true
 			continue
 		}
 		eligible = append(eligible, row)
@@ -347,15 +377,17 @@ func handoffProjectMemoryLines(rows []model.MemoryRecordV2, now time.Time) []str
 		if len(line) > handoffProjectMemoryLineBytes {
 			// An ID too long to keep the line bounded is skipped rather than
 			// cut, because a cut ID cannot be recalled.
+			more = true
 			continue
 		}
 		if used+len(line) > handoffProjectMemoryBytes {
+			more = true
 			break
 		}
 		lines = append(lines, line)
 		used += len(line)
 	}
-	return lines
+	return lines, more
 }
 
 func (r *Runtime) fillHandoffArchitecture(ctx context.Context, h *MarshalGoalHandoff) {
@@ -657,33 +689,53 @@ func FormatMarshalHandoff(h MarshalGoalHandoff) string {
 	}
 
 	tail := b.String()
-	if memory := formatHandoffProjectMemory(h.ProjectMemory, marshalGoalHandoffMaxBytes-len(strings.TrimRight(head+tail, "\n"))); memory != "" {
-		head += memory
+	memory := formatHandoffProjectMemory(h.ProjectMemory, h.ProjectMemoryMore, marshalGoalHandoffMaxBytes-len(strings.TrimRight(head+tail, "\n")))
+	if memory == "" && (len(h.ProjectMemory) > 0 || h.ProjectMemoryMore) {
+		// Owner-confirmed memory exists but none of it fit: a pointer always
+		// stays, so it is never dropped without a word.
+		memory = handoffProjectMemoryPointer
 	}
-	out := strings.TrimRight(head+tail, "\n")
+	out := strings.TrimRight(head+memory+tail, "\n")
 	if len(out) > marshalGoalHandoffMaxBytes {
-		out = truncateUTF8(out, marshalGoalHandoffMaxBytes-32) + "\n(handoff truncated to budget)"
+		const truncated = "\n(handoff truncated to budget)"
+		if memory == handoffProjectMemoryPointer {
+			// The pointer is kept after the cut rather than cut with it.
+			out = truncateUTF8(strings.TrimRight(head+tail, "\n"), marshalGoalHandoffMaxBytes-len(truncated)-len(memory)-1) + truncated + "\n" + strings.TrimRight(memory, "\n")
+		} else {
+			out = truncateUTF8(out, marshalGoalHandoffMaxBytes-32) + truncated
+		}
 	}
 	return out
 }
 
+// handoffProjectMemoryPointer replaces the confirmed project memory lines
+// when none of them fit in the handoff.
+const handoffProjectMemoryPointer = "- Confirmed project memory: entries did not fit; read them with memory_recall\n"
+
 // formatHandoffProjectMemory renders the confirmed project memory lines that
 // fit in budget bytes and in handoffProjectMemoryBytes, or "" when none fit.
-func formatHandoffProjectMemory(lines []string, budget int) string {
+// When entries are left out, here or before (more), it says so.
+func formatHandoffProjectMemory(lines []string, more bool, budget int) string {
 	const header = "- Confirmed project memory (the owner confirmed these; read one whole with memory_recall <ID>):\n"
-	if len(lines) == 0 || budget <= len(header) {
+	const moreNotice = "  - (more owner-confirmed entries than fit here: read them with memory_recall)\n"
+	if len(lines) == 0 || budget <= len(header)+len(moreNotice) {
 		return ""
 	}
 	var b strings.Builder
 	b.WriteString(header)
 	used, written := 0, 0
-	for _, line := range lines {
+	for i, line := range lines {
 		clean := cleanHandoffLine(line, handoffProjectMemoryLineBytes)
 		if clean == "" {
 			continue
 		}
 		entry := "  - " + clean + "\n"
-		if used+len(clean) > handoffProjectMemoryBytes || b.Len()+len(entry) > budget {
+		reserve := 0
+		if more || i+1 < len(lines) {
+			reserve = len(moreNotice)
+		}
+		if used+len(clean) > handoffProjectMemoryBytes || b.Len()+len(entry)+reserve > budget {
+			more = true
 			break
 		}
 		b.WriteString(entry)
@@ -692,6 +744,9 @@ func formatHandoffProjectMemory(lines []string, budget int) string {
 	}
 	if written == 0 {
 		return ""
+	}
+	if more {
+		b.WriteString(moreNotice)
 	}
 	return b.String()
 }

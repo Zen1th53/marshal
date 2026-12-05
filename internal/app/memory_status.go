@@ -15,7 +15,7 @@ type MemoryMandatoryBudget struct {
 	RecordCap int `json:"recordCap"` // projectcontext.MaximumRequiredMemoryRefs
 	Bytes     int `json:"bytes"`     // sum len(title)+len(body) of eligible records
 	ByteCap   int `json:"byteCap"`   // projectcontext.MaximumPacketBytes
-	Percent   int `json:"percent"`   // max of the two ratios, 0..100+
+	Percent   int `json:"percent"`   // max of the two ratios, 0..100+; an estimate: dispatch measures the encoded contract
 }
 
 // MemoryStatusReport is the honest memory status: counts read from the
@@ -72,9 +72,9 @@ func (r *Runtime) MemoryStatusReport(ctx context.Context, projectID string) (Mem
 	switch {
 	case report.Mandatory.Percent >= 100:
 		report.Healthy = false
-		report.Problems = append(report.Problems, fmt.Sprintf("Owner-confirmed memory uses %d%% of what one plan can carry; a contract naming all of it cannot be accepted. Tombstone or merge old entries", report.Mandatory.Percent))
+		report.Problems = append(report.Problems, fmt.Sprintf("Owner-confirmed memory uses about %d%% of what one plan can carry; a contract naming all of it cannot be accepted. Tombstone or merge old entries", report.Mandatory.Percent))
 	case report.Mandatory.Percent >= projectcontext.MandatoryWarnPercent:
-		report.Warnings = append(report.Warnings, fmt.Sprintf("Owner-confirmed memory uses %d%% of what one plan can carry; tombstone or merge old entries", report.Mandatory.Percent))
+		report.Warnings = append(report.Warnings, fmt.Sprintf("Owner-confirmed memory uses about %d%% of what one plan can carry; tombstone or merge old entries", report.Mandatory.Percent))
 	}
 	return report, nil
 }
@@ -85,5 +85,9 @@ func (s MemoryStatusReport) MemoryStatusLine() string {
 	if !s.Healthy {
 		state = "unhealthy"
 	}
-	return fmt.Sprintf("status=%s records=%d candidates=%d awaiting=%d confirmed=%d mandatory=%d%% schema=v%d", state, s.Total, s.Candidates, s.AwaitingConfirmation, s.Confirmed, s.Mandatory.Percent, s.SchemaVersion)
+	// saved_candidates counts candidate rows in the store; a live MCP
+	// submission still waiting for its decision card on the Board is not one
+	// yet. mandatory_estimate measures raw title and body bytes, while
+	// dispatch measures the encoded contract, which is larger.
+	return fmt.Sprintf("status=%s records=%d saved_candidates=%d awaiting=%d confirmed=%d mandatory_estimate=%d%% schema=v%d", state, s.Total, s.Candidates, s.AwaitingConfirmation, s.Confirmed, s.Mandatory.Percent, s.SchemaVersion)
 }

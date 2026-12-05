@@ -23,6 +23,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/auth"
 	"github.com/Zen1th53/marshal/internal/authz"
 	"github.com/Zen1th53/marshal/internal/capability"
+	"github.com/Zen1th53/marshal/internal/memory/security"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 	"github.com/Zen1th53/marshal/internal/store"
@@ -33,7 +34,21 @@ const (
 	MemoryNoticeContractStale = "The accepted project contract is now out of date: the Marshal must read marshal_project_contract_inventory again and submit the contract, and you accept it, before the next plan or task starts."
 	MemoryNoticeRebindFormat  = "%s was required by the accepted project contract; the Marshal must submit the contract again naming %s, and you accept it, before the next plan or task starts."
 	MemoryNoticeActiveRun     = "Work is running: it pauses at its next task until the contract is accepted again."
+	// MemoryNoticeNotBindingFormat names a confirmed record whose category
+	// does not bind workers; MemoryNoticeNotBindingBulkFormat counts them.
+	MemoryNoticeNotBindingFormat     = "%s has the category %s: notes, done items and architecture records are not sent to workers in the brief as binding owner memory. To bind workers, choose decision, requirement or preference as its category."
+	MemoryNoticeNotBindingBulkFormat = "%d of the confirmed records are notes, done items or architecture: they are not sent to workers in the brief as binding owner memory. To bind workers, choose decision, requirement or preference as their category."
 )
+
+// memoryNotBindingNotice tells the owner when the confirmed record will not
+// reach workers as binding memory, so a confirmed note is never silently left
+// out of their briefs.
+func memoryNotBindingNotice(res *MemoryOwnerResult) {
+	if res.Category == "" || workerMandatoryMemoryCategory(res.Category) {
+		return
+	}
+	res.Notice = appendNotice(res.Notice, fmt.Sprintf(MemoryNoticeNotBindingFormat, res.ID, res.Category))
+}
 
 const (
 	memoryNoticeIndexRepair = "The search index repairs at the next start."
@@ -434,6 +449,22 @@ func validMemoryReason(s string) bool {
 	return s == "" || validMemoryOwnerText(s, memoryReasonMaxBytes, true)
 }
 
+// admitOwnerMemoryReason applies the edition's secret policy to an owner's
+// rationale or reason as typed, before it is stored in ExtMeta. Scanned only
+// inside the JSON-encoded metadata, a newline becomes the two characters
+// backslash-n and "password<newline>= value" would slip past the assignment
+// patterns. The default edition redacts; the governed edition refuses.
+func admitOwnerMemoryReason(field, text string) (string, error) {
+	if text == "" {
+		return "", nil
+	}
+	out, _, err := security.NewFirewall(security.FirewallConfig{}).AdmitText(text)
+	if err != nil {
+		return "", fmt.Errorf("%w: the %s looks like it holds a secret; remove it and try again", model.ErrInvalid, field)
+	}
+	return out, nil
+}
+
 // checkOwnerMemoryEnvelope binds the envelope to the request exactly.
 func checkOwnerMemoryEnvelope(e CommandEnvelope, id string, revision int64, digest string) error {
 	if strings.TrimSpace(id) == "" || len(id) > 256 || id != e.TargetID || revision != e.ExpectedVersion || revision < 0 {
@@ -456,12 +487,29 @@ func checkOwnerMemoryCAS(rec model.MemoryRecordV2, revision int64, digest string
 }
 
 // checkOwnerMemoryScope refuses records the owner cannot turn into project
-// memory: task memory and another principal's private memory.
+// memory: task memory, private memory (another principal's or the owner's
+// own), ACL-restricted memory and memory of another project, the same set
+// memoryAwaitingSQL leaves out. Session history passes here: edit rewrites it
+// as project memory, and confirm refuses it on its own.
 func checkOwnerMemoryScope(rec model.MemoryRecordV2, actor string) error {
-	if model.MemoryScopeKind(rec.Scope) == model.ScopeTask {
+	switch model.MemoryScopeKind(rec.Scope) {
+	case model.ScopeTask:
 		return fmt.Errorf("%w: %s is task memory; save the decision as its own memory", model.ErrInvalid, rec.ID)
+	case model.ScopeProject:
+		if rec.ScopeID != rec.ProjectID {
+			return fmt.Errorf("%w: %s belongs to another project", model.ErrInvalid, rec.ID)
+		}
+	case model.ScopeSession:
+	default:
+		if err := checkOwnerMemoryOwnership(rec, actor); err != nil {
+			return err
+		}
+		return fmt.Errorf("%w: %s is %s memory, not project memory; save the decision as its own project memory", model.ErrInvalid, rec.ID, rec.Scope)
 	}
-	return checkOwnerMemoryOwnership(rec, actor)
+	if rec.ACLScope != "" {
+		return fmt.Errorf("%w: %s is restricted to one reader; save the decision as its own project memory", model.ErrInvalid, rec.ID)
+	}
+	return nil
 }
 
 // checkOwnerMemoryOwnership refuses another principal's private memory. A
@@ -567,6 +615,24 @@ func (r *Runtime) ownerMemoryReplay(ctx context.Context, command store.CommandRe
 	return res, true, nil
 }
 
+// OwnerMemoryRequestCommitted reports whether the owner memory command sent
+// with this idempotency key committed, directly or under the derived key a
+// confirm or reject uses after a pending approval. The Board uses it to
+// finish a Web receipt the command outlived; it never replays the command.
+func (r *Runtime) OwnerMemoryRequestCommitted(ctx context.Context, idempotencyKey string) (bool, error) {
+	if r == nil || r.store == nil || strings.TrimSpace(idempotencyKey) == "" {
+		return false, model.ErrInvalid
+	}
+	for _, k := range []string{idempotencyKey, idempotencyKey + ":confirm", idempotencyKey + ":reject"} {
+		sum := sha256.Sum256([]byte(k))
+		found, err := r.store.CommandKeyCommitted(ctx, r.ProjectIdentity(), hex.EncodeToString(sum[:]))
+		if err != nil || found {
+			return found, err
+		}
+	}
+	return false, nil
+}
+
 func (r *Runtime) pendingContinuationCandidate(id string) bool {
 	r.permissionMu.Lock()
 	defer r.permissionMu.Unlock()
@@ -587,6 +653,11 @@ func (r *Runtime) CommandConfirmMemory(ctx context.Context, e CommandEnvelope, r
 		if _, ok := model.ParseMemoryCategory(string(req.Category)); !ok {
 			return MemoryOwnerResult{}, fmt.Errorf("%w: category must be one of %s", model.ErrInvalid, memoryCategoryNames())
 		}
+	}
+	// Screened before anything is applied, the pending approval included.
+	var err error
+	if req.Rationale, err = admitOwnerMemoryReason("rationale", req.Rationale); err != nil {
+		return MemoryOwnerResult{}, err
 	}
 	cctx, p, command, err := r.memoryCommand(ctx, e, "memory.confirm", req)
 	if err != nil {
@@ -627,6 +698,7 @@ func (r *Runtime) CommandConfirmMemory(ctx context.Context, e CommandEnvelope, r
 		if req.Category == "" || req.Category == model.MemoryCategoryOf(rec) {
 			res := ownerMemoryResult(rec)
 			res.AlreadyDone = true
+			memoryNotBindingNotice(&res)
 			return res, nil
 		}
 		// Owner memory already: only its category label changes.
@@ -649,11 +721,18 @@ func (r *Runtime) CommandConfirmMemory(ctx context.Context, e CommandEnvelope, r
 		if err := r.memoryService.IndexRecord(ctx, updated); err != nil {
 			res.Notice = appendNotice(res.Notice, memoryNoticeIndexRepair)
 		}
+		memoryNotBindingNotice(&res)
 		r.noteOwnerMemoryEvent(ctx, "memory.owner_confirmed", p.ID, map[string]any{"memory_id": updated.ID, "revision": updated.Revision, "category": string(req.Category), "category_only": true, "rebind_required": res.RebindRequired})
 		return res, nil
 	}
 	if err = r.checkOwnerMemoryBudget(ctx, rec.ID, 1, memoryRecordBytes(rec)); err != nil {
 		return MemoryOwnerResult{}, err
+	}
+	// approved is set once the pending approval committed: a later failure
+	// then names the new revision so the surface reads it again.
+	approved := false
+	approvedFirst := func(err error, rec model.MemoryRecordV2) error {
+		return fmt.Errorf("%w; %s was approved first and is now revision %d: read it again and confirm that revision", err, rec.ID, rec.Revision)
 	}
 	if rec.Lifecycle == model.MemoryCandidate && r.pendingContinuationCandidate(rec.ID) {
 		// Apply the existing approval first, outside this command's receipt,
@@ -668,8 +747,9 @@ func (r *Runtime) CommandConfirmMemory(ctx context.Context, e CommandEnvelope, r
 			return MemoryOwnerResult{}, fmt.Errorf("%w: %s was not approved", model.ErrConflict, rec.ID)
 		}
 		inner.ExpectedVersion = rec.Revision
+		approved = true
 		if cctx, _, _, err = r.memoryCommand(ctx, inner, "memory.confirm", req); err != nil {
-			return MemoryOwnerResult{}, err
+			return MemoryOwnerResult{}, approvedFirst(err, rec)
 		}
 	}
 	now := time.Now().UTC()
@@ -701,13 +781,19 @@ func (r *Runtime) CommandConfirmMemory(ctx context.Context, e CommandEnvelope, r
 		return nil
 	})
 	if err != nil {
+		if approved {
+			return MemoryOwnerResult{}, approvedFirst(err, rec)
+		}
 		return MemoryOwnerResult{}, err
 	}
 	res := ownerMemoryResult(updated)
-	r.ownerMemoryNotice(ctx, &res, "", mandatory)
+	// An agent record can be required as an additional fact; its new
+	// revision no longer matches that binding.
+	r.ownerMemoryNotice(ctx, &res, rec.ID, mandatory)
 	if err := r.memoryService.IndexRecord(ctx, updated); err != nil {
 		res.Notice = appendNotice(res.Notice, memoryNoticeIndexRepair)
 	}
+	memoryNotBindingNotice(&res)
 	r.noteOwnerMemoryEvent(ctx, "memory.owner_confirmed", p.ID, map[string]any{"memory_id": updated.ID, "revision": updated.Revision, "category": string(res.Category), "contract_stale": res.ContractStale})
 	return res, nil
 }
@@ -739,6 +825,10 @@ func (r *Runtime) CommandEditMemory(ctx context.Context, e CommandEnvelope, req 
 		if _, ok := model.ParseMemoryCategory(string(req.Category)); !ok {
 			return MemoryOwnerResult{}, fmt.Errorf("%w: category must be one of %s", model.ErrInvalid, memoryCategoryNames())
 		}
+	}
+	var err error
+	if req.Rationale, err = admitOwnerMemoryReason("rationale", req.Rationale); err != nil {
+		return MemoryOwnerResult{}, err
 	}
 	cctx, p, command, err := r.memoryCommand(ctx, e, "memory.edit", req)
 	if err != nil {
@@ -817,6 +907,7 @@ func (r *Runtime) CommandEditMemory(ctx context.Context, e CommandEnvelope, req 
 	if err := r.memoryService.IndexRecord(ctx, stored); err != nil || indexErr != nil {
 		res.Notice = appendNotice(res.Notice, memoryNoticeIndexRepair)
 	}
+	memoryNotBindingNotice(&res)
 	r.noteOwnerMemoryEvent(ctx, "memory.owner_edited", p.ID, map[string]any{"memory_id": stored.ID, "previous_id": old.ID, "category": string(category), "rebind_required": res.RebindRequired})
 	return res, nil
 }
@@ -836,12 +927,24 @@ func (r *Runtime) CommandRejectMemory(ctx context.Context, e CommandEnvelope, re
 	if !validMemoryReason(req.Reason) {
 		return MemoryOwnerResult{}, fmt.Errorf("%w: reason must be text of at most %d bytes", model.ErrInvalid, memoryReasonMaxBytes)
 	}
+	var err error
+	if req.Reason, err = admitOwnerMemoryReason("reason", req.Reason); err != nil {
+		return MemoryOwnerResult{}, err
+	}
 	cctx, p, command, err := r.memoryCommand(ctx, e, "memory.reject", req)
 	if err != nil {
 		return MemoryOwnerResult{}, err
 	}
 	if res, done, err := r.ownerMemoryReplay(ctx, command, p.ID, req.MemoryID, ""); done {
 		return res, err
+	}
+	// A reject that first declined a pending candidate committed its reason
+	// under the derived key at the declined revision.
+	inner := CommandEnvelope{ProjectID: e.ProjectID, SessionID: e.SessionID, TargetID: e.TargetID, ExpectedVersion: req.ExpectedRevision + 1, IdempotencyKey: e.IdempotencyKey + ":reject"}
+	if _, _, innerCommand, innerErr := r.memoryCommand(ctx, inner, "memory.reject", req); innerErr == nil {
+		if res, done, err := r.ownerMemoryReplay(ctx, innerCommand, p.ID, req.MemoryID, ""); done {
+			return res, err
+		}
 	}
 	rec, err := r.store.ReadOwnerMemory(ctx, r.ProjectID(), p.ID, req.MemoryID)
 	if err != nil {
@@ -860,6 +963,25 @@ func (r *Runtime) CommandRejectMemory(ctx context.Context, e CommandEnvelope, re
 		current, err := r.store.ReadOwnerMemory(ctx, r.ProjectID(), p.ID, rec.ID)
 		if err != nil {
 			return MemoryOwnerResult{}, err
+		}
+		// The decline is applied; the owner's reason and the command receipt
+		// follow under the derived key, so a retry replays this answer.
+		inner.ExpectedVersion = current.Revision
+		ictx, _, _, err := r.memoryCommand(ctx, inner, "memory.reject", req)
+		if err == nil {
+			current, err = r.store.UpdateMemory(ictx, r.ProjectID(), current.ID, current.Revision, func(m *model.MemoryRecordV2) error {
+				if m.ExtMeta == nil {
+					m.ExtMeta = map[string]any{}
+				}
+				m.ExtMeta["rejected_by"] = p.ID
+				if req.Reason != "" {
+					m.ExtMeta["rejected_reason"] = req.Reason
+				}
+				return nil
+			})
+		}
+		if err != nil {
+			return MemoryOwnerResult{}, fmt.Errorf("%w; %s was rejected, but its reason was not saved", err, rec.ID)
 		}
 		r.noteOwnerMemoryEvent(ctx, "memory.owner_rejected", p.ID, map[string]any{"memory_id": current.ID, "revision": current.Revision})
 		return ownerMemoryResult(current), nil
@@ -898,6 +1020,10 @@ func (r *Runtime) CommandTombstoneMemory(ctx context.Context, e CommandEnvelope,
 	}
 	if req.Reason == "" || !validMemoryReason(req.Reason) {
 		return MemoryOwnerResult{}, fmt.Errorf("%w: a reason of at most %d bytes is required", model.ErrInvalid, memoryReasonMaxBytes)
+	}
+	var err error
+	if req.Reason, err = admitOwnerMemoryReason("reason", req.Reason); err != nil {
+		return MemoryOwnerResult{}, err
 	}
 	cctx, p, command, err := r.memoryCommand(ctx, e, "memory.tombstone", req)
 	if err != nil {
@@ -943,7 +1069,9 @@ func (r *Runtime) CommandTombstoneMemory(ctx context.Context, e CommandEnvelope,
 		return MemoryOwnerResult{}, err
 	}
 	res := ownerMemoryResult(updated)
-	if wasConfirmed {
+	// An agent record can be required too (as an additional fact): its
+	// retirement needs the same notice as a confirmed one.
+	if _, required := mandatory[rec.ID]; wasConfirmed || required {
 		r.ownerMemoryNotice(ctx, &res, rec.ID, mandatory)
 	}
 	if err := r.memoryService.IndexRecord(ctx, updated); err != nil {

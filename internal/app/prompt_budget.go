@@ -74,12 +74,12 @@ func fitWorkerBrief(t marshal.Task, bc BriefContext, builder MarshalBrief, capBy
 	}
 	trimmed := bc
 	// 1. Optional recalled project memory moves to MCP recall. Owner-confirmed
-	// memory is not optional: MandatoryMemory and confirmed Memory entries
-	// stay until the last step.
+	// memory is not optional: MandatoryMemory and binding confirmed Memory
+	// entries stay until the last step.
 	var confirmed []model.MemoryRecordV2
 	optional := 0
 	for _, rec := range trimmed.Memory {
-		if model.MemoryOwnerConfirmed(rec) {
+		if workerBindingMemory(rec) {
 			confirmed = append(confirmed, rec)
 		} else {
 			optional++

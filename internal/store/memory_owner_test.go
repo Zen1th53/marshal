@@ -262,6 +262,15 @@ func TestMemoryOverviewConfirmQueue(t *testing.T) {
 	if len(overview.ReviewQueue) != 1 || overview.ReviewQueue[0].ID != "MEM-q-candidate" || overview.ReviewQueue[0].Lifecycle != model.MemoryCandidate || overview.ReviewQueue[0].Category != model.MemoryCategoryNote || overview.ReviewQueue[0].ContentDigest == "" {
 		t.Fatalf("review queue %+v", overview.ReviewQueue)
 	}
+	// Owner-confirmed memory is counted as memory status counts it and
+	// listed newest first.
+	counts, err := s.MemoryStatusCounts(t.Context(), "PROJECT-local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if overview.ConfirmedCount != 1 || counts.Confirmed != overview.ConfirmedCount || len(overview.Confirmed) != 1 || overview.Confirmed[0].ID != "MEM-q-owner" || overview.Confirmed[0].Authority != model.AuthorityOperator {
+		t.Fatalf("confirmed %d (status %d) %+v", overview.ConfirmedCount, counts.Confirmed, overview.Confirmed)
+	}
 }
 
 // The awaiting predicate is one rule in Go and SQL: the counts, the TUI

@@ -410,11 +410,14 @@ func TestUnconfirmedRequiredRefusalNamesOwnerConfirm(t *testing.T) {
 	}
 	for _, want := range []string{
 		"is not confirmed by the owner", "Ask the owner to confirm MEM-marshal-saved",
-		"Web Board Memory tab", "Memory view key a", "marshal memory confirm MEM-marshal-saved",
+		"Web Board Memory tab", "Memory view (key a)",
 		"read marshal_project_contract_inventory again", "contract.invariants",
 	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("refusal lacks %q: %v", want, err)
 		}
+	}
+	if strings.Contains(err.Error(), "marshal memory") {
+		t.Fatalf("refusal hands the Marshal an owner command: %v", err)
 	}
 }

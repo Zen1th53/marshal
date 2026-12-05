@@ -572,7 +572,7 @@ func validateProjectContractReferences(ctx context.Context, tx *sql.Tx, c projec
 	// A memory the Marshal saved itself is never owner authority: it cannot
 	// bind as a rule. Naming it tells the Marshal how the draft can pass.
 	notOwnerConfirmed := func(ref projectcontext.MemoryRef) error {
-		return projectcontext.RequiredMemory(projectcontext.ErrReviewPending, ref.ID, "was saved by the Marshal and is not confirmed by the owner, so it cannot be required as "+ref.Class+". Ask the owner to confirm "+ref.ID+" (Web Board Memory tab, the Board's Memory view key a, or marshal memory confirm "+ref.ID+"), then read marshal_project_contract_inventory again; or remove it from required and state the rule in contract.invariants instead")
+		return projectcontext.RequiredMemory(projectcontext.ErrReviewPending, ref.ID, "was saved by the Marshal and is not confirmed by the owner, so it cannot be required as "+ref.Class+". Ask the owner to confirm "+ref.ID+" on the Web Board Memory tab or the Board's Memory view (key a), then read marshal_project_contract_inventory again; or remove it from required and state the rule in contract.invariants instead")
 	}
 	for _, ref := range c.Required {
 		if err := authorizeProjectMemoryID(ctx, tx, ref.ProjectID, ref.ID, audience); err != nil {

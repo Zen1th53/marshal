@@ -606,6 +606,11 @@ features:
     tests:
       - internal/app.TestOperatorMemoryReadCannotBeForgedTransferredOrExpired
       - internal/tui.TestMemoryViewConfirmQueue
+      - internal/tui.TestMemoryViewConfirmScrollsTheWholeRecord
+      - internal/tui.TestMemoryViewListsConfirmedMemory
+      - internal/tui.TestMemoryViewFooterOffersRejectOnlyForCandidates
+      - internal/tui.TestMemoryConfirmOverlaySaysNotesDoNotBindWorkers
+      - internal/store.TestMemoryOverviewConfirmQueue
     docs:
       - docs/board-and-keys.md
       - docs/memory-and-mcp.md
@@ -652,6 +657,17 @@ features:
       - internal/proposalmcp.TestMemoryFrameFitsSixteenKiBBody
       - internal/mcp.TestMemoryStatusReportsLifecycleAndAuthority
       - internal/cli.TestMemoryConfirmEditReviewLegacyCLI
+      - internal/cli.TestMemoryOwnerCommandsNeedTheOwnerAtATerminal
+      - internal/cli.TestMemoryTombstoneCLIReasonAndDryRun
+      - internal/cli.TestMemoryRememberCLIHoldsEditLimits
+      - internal/app.TestOwnerConfirmAndEditSayWhenWorkersAreNotBound
+      - internal/app.TestOwnerMemoryRebindNoticeForRequiredAgentRecord
+      - internal/app.TestOwnerMemoryReasonIsScreenedForSecrets
+      - internal/app.TestConfirmScreensRationaleBeforeApprovingAPendingCandidate
+      - internal/app.TestRejectPendingCandidateKeepsReasonAndReplays
+      - internal/app.TestOwnerMemoryRequestCommitted
+      - internal/app.TestOwnerMemoryActionsMatchCommandScopeChecks
+      - internal/constitution.TestProtocolNamesMemoryKindsAndOwnerConfirm
       - internal/tui.TestMemoryViewConfirmQueue
       - internal/tui.TestWebMemoryConfirmRunsOwnerCommand
     docs:
@@ -684,6 +700,7 @@ features:
       - internal/webboard.TestMemoryCommandsAdmittedAndReceipted
       - internal/webboard.TestPageHasMemoryRouteAndNoTerminalOnlyMemoryLine
       - internal/webboard.TestMemoryPageBindsRecordRevisionAndDigest
+      - internal/webboard.TestMemoryListRefusedCursorIsBadRequest
       - internal/tui.TestWebMemoryConfirmRunsOwnerCommand
       - internal/store.TestAdmitWebSettingAcceptsMemoryOps
     docs:

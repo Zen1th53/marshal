@@ -54,7 +54,7 @@ memory promote MEM-ID [--dry-run]
 memory confirm MEM-ID [--category=C] [--rationale=TEXT] [--revision=N --digest=D]
 memory edit MEM-ID (--body=TEXT | --body-file=PATH) [--title=T] [--category=C] [--rationale=TEXT] [--revision=N --digest=D]
 memory reject MEM-ID [--reason=TEXT]
-memory tombstone MEM-ID [--reason=TEXT] [--dry-run]
+memory tombstone MEM-ID --reason=TEXT [--dry-run]
 memory review-legacy [--category=C] [--limit=N] [--confirm]
 memory audit
 memory remember TITLE BODY [--kind=KIND] [--category=C]

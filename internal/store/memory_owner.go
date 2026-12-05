@@ -51,6 +51,9 @@ const ownerMemoryRetireVisibleSQL = `(m.acl_scope='' OR m.acl_scope=?)
 // access restriction. Task memory, private memory and ACL-restricted memory
 // are never listed or counted as awaiting: the owner cannot confirm them. A
 // test keeps the two in step.
+// memoryConfirmedSQL is the owner-confirmed set MemoryStatusCounts counts.
+const memoryConfirmedSQL = "(m.lifecycle IN ('durable','verified') AND m.authority IN ('operator','policy'))"
+
 var memoryAwaitingSQL = "(m.lifecycle IN ('durable','verified') AND m.authority='agent' AND m.scope='project' AND m.scope_id=m.project_id AND m.acl_scope='' AND NOT " + memorySessionSQL + ")"
 
 // OwnerMemoryFilter selects owner-visible memory rows newest updated first.
@@ -237,8 +240,8 @@ func (s *Store) MemoryStatusCounts(ctx context.Context, projectID string) (Memor
 		COALESCE(SUM(CASE WHEN `+memorySessionSQL+` AND m.lifecycle NOT IN ('rejected','tombstoned','superseded') THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN m.lifecycle='candidate' THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN `+memoryAwaitingSQL+` THEN 1 ELSE 0 END),0),
-		COALESCE(SUM(CASE WHEN m.lifecycle IN ('durable','verified') AND m.authority IN ('operator','policy') THEN 1 ELSE 0 END),0),
-		COALESCE(SUM(CASE WHEN m.lifecycle IN ('durable','verified') AND m.authority IN ('operator','policy') THEN length(CAST(m.title AS BLOB))+length(CAST(m.body AS BLOB)) ELSE 0 END),0)
+		COALESCE(SUM(CASE WHEN `+memoryConfirmedSQL+` THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN `+memoryConfirmedSQL+` THEN length(CAST(m.title AS BLOB))+length(CAST(m.body AS BLOB)) ELSE 0 END),0)
 		FROM memory_records_v2 m WHERE m.project_id=?`, projectID).Scan(&out.Total, &out.SessionHistory, &out.Candidates, &out.Awaiting, &out.Confirmed, &out.ConfirmedBytes)
 	if err != nil {
 		return out, fmt.Errorf("count memory status: %w", err)

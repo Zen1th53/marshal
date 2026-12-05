@@ -10,6 +10,7 @@ import (
 	"html"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -91,7 +92,7 @@ func (s *MarshalService) addWorkerMemory(ctx context.Context, runID string, run 
 	exclude := map[string]bool{}
 	bc.MandatoryMemory, bc.MandatoryMemoryIDs = "", nil
 	if run.Process05Bound && task.Mode == marshal.Governed {
-		exclude = s.boundMandatoryMemoryIDs(ctx)
+		exclude = s.boundMandatoryMemoryIDs(ctx, task.PlanTaskID)
 	} else {
 		bc.MandatoryMemory, bc.MandatoryMemoryIDs = s.workerMandatoryMemory(ctx)
 		for _, id := range bc.MandatoryMemoryIDs {
@@ -201,9 +202,12 @@ func (s *MarshalService) addWorkerMemory(ctx context.Context, runID string, run 
 }
 
 // boundMandatoryMemoryIDs names the mandatory records of the accepted project
-// contract. Without a runtime or an accepted contract it is empty: recall then
-// excludes nothing.
-func (s *MarshalService) boundMandatoryMemoryIDs(ctx context.Context) map[string]bool {
+// contract that the required packet delivers to this task. Without a runtime
+// or an accepted contract it is empty: recall then excludes nothing. Only
+// refs that surely apply (project-wide, or naming this task) are excluded;
+// a ref bound by component or path may stay in recall too, which repeats a
+// record but never withholds one the packet did not deliver.
+func (s *MarshalService) boundMandatoryMemoryIDs(ctx context.Context, taskID string) map[string]bool {
 	ids := map[string]bool{}
 	if s.runtime == nil || s.runtime.store == nil {
 		return ids
@@ -213,7 +217,7 @@ func (s *MarshalService) boundMandatoryMemoryIDs(ctx context.Context) map[string
 		return ids
 	}
 	for _, ref := range accepted.Contract.Required {
-		if ref.Mandatory() {
+		if ref.Mandatory() && (ref.Applies.ProjectWide || slices.Contains(ref.Applies.TaskIDs, taskID)) {
 			ids[ref.ID] = true
 		}
 	}
