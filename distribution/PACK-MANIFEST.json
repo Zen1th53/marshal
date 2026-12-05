@@ -511,16 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-<<<<<<< HEAD
-      "sha256": "8fd4ffb993c44f78017978938e5150d06520edae0695086034b57d79f1836c13",
-      "bytes": 49613
-||||||| 1dc13324
-      "sha256": "cc23b9ca9b1ed15e2edc4a64ac76799d37a0aa344e7011f2f649fd286b4e66ca",
-      "bytes": 47661
-=======
-      "sha256": "361bc544c06db793c29b3993c324a3adec591b519204e329e8b5ab286f67e26c",
-      "bytes": 48709
->>>>>>> origin/feat/worker-prompts
+      "sha256": "251ea24de038b69634f8d62b34a2e20f8efc58957d51eff46f63974f81a73980",
+      "bytes": 50675
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -879,16 +871,8 @@
     },
     {
       "path": "internal/adapter/opencode/opencode.go",
-<<<<<<< HEAD
-      "sha256": "32231a0e1a2c8fb728c7c8794b9fef5eb6cfcfb752312f397c8c2ba6631854c7",
-      "bytes": 10046
-||||||| 1dc13324
-      "sha256": "ae9fe6fdf106825ef82c67a0e70da4fd180f00912bdfe80ba68d397aba38e4d4",
-      "bytes": 9234
-=======
-      "sha256": "650242ce5bba1b0f6b0a3941c074d72947e7ae16f88c3e46aca3d43435c53da5",
-      "bytes": 9462
->>>>>>> origin/feat/worker-prompts
+      "sha256": "3d8170226c52432d9faad6c25a93c957cb81ce7db83d8226ba09b5551fd2c6fa",
+      "bytes": 10274
     },
     {
       "path": "internal/adapter/opencode/opencode_test.go",
@@ -3057,16 +3041,8 @@
     },
     {
       "path": "internal/app/marshal_execute.go",
-<<<<<<< HEAD
-      "sha256": "49281a0e70b735be5581fa0f68c969fbaedae8d2f59a5ce93e9ca592a3f3cb7b",
-      "bytes": 33136
-||||||| 1dc13324
-      "sha256": "296b23048221167e5abe6a3fe419fdb2fb139cd11c1a8a01304b9ca78a101154",
-      "bytes": 33023
-=======
-      "sha256": "1fb7f29023fbf0b22dc6a3b2fd1d8379b191c2e3a71992b90dbdc268d339371c",
-      "bytes": 36546
->>>>>>> origin/feat/worker-prompts
+      "sha256": "273585bf75c7190423c9d3ae2cf341f3f787f54ae4a2b641ca24f2926380ce46",
+      "bytes": 36659
     },
     {
       "path": "internal/app/marshal_execute_test.go",
@@ -3375,16 +3351,8 @@
     },
     {
       "path": "internal/app/marshal_model.go",
-<<<<<<< HEAD
-      "sha256": "7e37777353f42a78da784693b21b966df7de021612ed3c87930be5e72707a708",
-      "bytes": 42448
-||||||| 1dc13324
-      "sha256": "31d3ddb360aae8617fcbd5e576823ed72287476303bab94fde0b1a9c1fde46cd",
-      "bytes": 39700
-=======
-      "sha256": "e3188b2e1c39db057c4156cb826a4ac4be819d9c41585889927e8ca7113b9807",
-      "bytes": 39936
->>>>>>> origin/feat/worker-prompts
+      "sha256": "fc0f5bbf2ede4336348737a150fdcad7e439552757d930c1676267f18e2f318d",
+      "bytes": 42684
     },
     {
       "path": "internal/app/marshal_model_session_linux.go",
@@ -14843,16 +14811,8 @@
     },
     {
       "path": "internal/tui/commands_marshal.go",
-<<<<<<< HEAD
-      "sha256": "58bb0e4036f25e6130f198211f598fed850e8d4416ef61dd9d2066de2334dbfc",
-      "bytes": 113085
-||||||| 1dc13324
-      "sha256": "59133db2b2112772c6ba1541b3b162d458619c752279c5e23fcd3513991cc4a8",
-      "bytes": 110197
-=======
-      "sha256": "8760eda1ee1702ac27be067f01e85c4d15e8c71f7490c3f7bfdc27105dae6b57",
-      "bytes": 110465
->>>>>>> origin/feat/worker-prompts
+      "sha256": "fc7f9f552a9f269721eda1f9425dec807981297a7c4604d8b6379a09e267ff69",
+      "bytes": 113353
     },
     {
       "path": "internal/tui/commands_memory_inject_test.go",
