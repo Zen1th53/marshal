@@ -16556,8 +16556,8 @@
     },
     {
       "path": "internal/tui/proposal_order_extreme_test.go",
-      "sha256": "b1446095ffb9b61839fb81ca449ce7d1bcb7a560f9f4c8003a7b364becd542e4",
-      "bytes": 4917
+      "sha256": "87d67072aa04f73d46a4d20c4c41b6379b1ce8c93f633a82a8fc12dc3c14ffde",
+      "bytes": 4942
     },
     {
       "path": "internal/tui/proposal_rebind_extreme.go",

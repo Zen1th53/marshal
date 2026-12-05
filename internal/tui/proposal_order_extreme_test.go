@@ -47,13 +47,13 @@ func mustSubmitChat(t *testing.T, w *Workspace, l *proposalMCPLease, raw string)
 	return r
 }
 
-func lastOutput(w *Workspace) string {
+func orderLastOutput(w *Workspace) string {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
 	return w.state.LastOutput
 }
 
-func waitFor(t *testing.T, what string, ok func() bool) {
+func orderWaitFor(t *testing.T, what string, ok func() bool) {
 	t.Helper()
 	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		if ok() {
@@ -90,7 +90,7 @@ func TestManualChatProposalStagesAndOrders(t *testing.T) {
 	if r.State != "applied" || !strings.Contains(r.Reason, "architecture started") {
 		t.Fatalf("architecture stage receipt = %+v", r)
 	}
-	waitFor(t, "the architecture review", func() bool {
+	orderWaitFor(t, "the architecture review", func() bool {
 		m := w.marshalSession()
 		m.mu.Lock()
 		defer m.mu.Unlock()
@@ -123,8 +123,8 @@ func TestManualChatProposalStagesAndOrders(t *testing.T) {
 	if err != nil || len(run.Tasks) != 1 || run.Tasks[0].PlanTaskID != "order-1" || run.State == marshal.Drafting {
 		t.Fatalf("order run = %+v, %v", run, err)
 	}
-	waitFor(t, "the build to run", func() bool {
-		out := lastOutput(w)
+	orderWaitFor(t, "the build to run", func() bool {
+		out := orderLastOutput(w)
 		return strings.Contains(out, "Order build order-1") || strings.Contains(out, "Build finished")
 	})
 
