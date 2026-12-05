@@ -24,6 +24,23 @@ func skipManualChecks(ctx context.Context, run marshal.Run) bool {
 	return marshal.ManualSafeguardsOptional && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual && skip
 }
 
+// MarshalChatOrderVia names, in a stage's record, that the Marshal chat ran
+// it on the owner's chat order rather than the owner running it directly.
+const MarshalChatOrderVia = "marshal-chat on owner order"
+
+type marshalChatOrderKey struct{}
+
+// WithMarshalChatOrder marks ctx as a stage the Marshal chat runs on the
+// owner's chat order. It grants nothing; it only labels the record.
+func WithMarshalChatOrder(ctx context.Context) context.Context {
+	return context.WithValue(ctx, marshalChatOrderKey{}, true)
+}
+
+func isMarshalChatOrder(ctx context.Context) bool {
+	on, _ := ctx.Value(marshalChatOrderKey{}).(bool)
+	return on
+}
+
 // ManualRunStage runs one owner-selected operation against the advertised run
 // revision. Build includes collecting the worker's output as its result.
 func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID string, revision int64, stage, taskID string) (string, error) {
@@ -118,9 +135,11 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		if err := marshal.SetTaskState(task, marshal.Accepted); err != nil {
 			return "", err
 		}
-		event, err := s.decisionEvent(runID, taskID, events.EventTypeMarshalTaskAccepted, map[string]any{
-			"actor": actor, "review_omitted": true, "result_commit": task.ResultCommit,
-		})
+		data := map[string]any{"actor": actor, "review_omitted": true, "result_commit": task.ResultCommit}
+		if isMarshalChatOrder(ctx) {
+			data["via"] = MarshalChatOrderVia
+		}
+		event, err := s.decisionEvent(runID, taskID, events.EventTypeMarshalTaskAccepted, data)
 		if err != nil {
 			return "", err
 		}

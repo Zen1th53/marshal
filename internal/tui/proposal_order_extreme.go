@@ -22,7 +22,8 @@ import (
 // live Marshal turns the owner's chat order into one task and starts its
 // build. The caller already validated the live lease, so only the bound
 // Marshal of this workspace reaches here. In the default edition the
-// owner's chat message is the authorization; Auto mode refuses the order.
+// owner's chat message is the authorization, so the current Marshal turn
+// must be one the owner's own message started; Auto mode refuses the order.
 // handled is false for every other action.
 func (w *Workspace) manualOrderMCP(ctx context.Context, l *proposalMCPLease, raw json.RawMessage) (json.RawMessage, bool, error) {
 	var args proposalMCPSubmission
@@ -55,7 +56,7 @@ func (w *Workspace) manualOrderMCP(ctx context.Context, l *proposalMCPLease, raw
 		return nil, true, proposalParseRefusal(err)
 	}
 	order := payload.ManualOrder
-	apply := func() (string, error) { return w.manualOrderCommand(ctx, order) }
+	apply := func() (string, error) { return w.manualOrderCommand(app.WithMarshalChatOrder(ctx), order) }
 	if payload.Action == "order" {
 		if err := order.Validate(); err != nil {
 			return nil, true, proposalParseRefusal(err)
@@ -71,6 +72,17 @@ func (w *Workspace) manualOrderMCP(ctx context.Context, l *proposalMCPLease, raw
 		return nil, true, err
 	} else if !manual {
 		return nil, true, proposalAuthRefusal(marshal.ErrManualWorkModeUnavailable, "/marshal")
+	}
+	// Only a turn the owner's own message started carries their order: a
+	// decision request, task notice or wake the runtime delivered is not the
+	// owner asking, whatever text it quotes. Checked before admission, so a
+	// refused call leaves nothing a later turn could replay.
+	// In the provider's own terminal (tmux chat) the owner types straight
+	// into the pane, where the runtime cannot see each message; there the
+	// live bound chat is the owner's own session and its orders stand, as
+	// the default edition's Manual mode promises no forced safeguards.
+	if !w.marshalTurnFromOwner() && !w.ownerDrivesTmuxChat() {
+		return nil, true, proposalAuthRefusal(app.ErrManualStageRequiresOwner, "/marshal")
 	}
 	id := w.liveOccurrenceMCP(ctx, l, args.SubmissionID)
 	if existing, err := w.store.MCPProposal(ctx, w.projectID, id); err == nil {
@@ -146,7 +158,7 @@ func (w *Workspace) manualChatStage(stage, taskID, value string) (func(context.C
 	return func(ctx context.Context) (string, error) {
 		bound := context.WithoutCancel(ctx)
 		if !w.startBackground(bound, func(bg context.Context) {
-			reply, err := start(bg)
+			reply, err := start(app.WithMarshalChatOrder(bg))
 			if err != nil {
 				reply = "MARSHAL " + stage + " stopped: " + err.Error()
 			}
@@ -156,4 +168,16 @@ func (w *Workspace) manualChatStage(stage, taskID, value string) (func(context.C
 		}
 		return "MARSHAL " + stage + " started; its result appears in the Activity and on the Board.", nil
 	}, nil
+}
+
+// ownerDrivesTmuxChat reports whether the Marshal chat is the provider's own
+// terminal in tmux (no structured chat running) and is live.
+func (w *Workspace) ownerDrivesTmuxChat() bool {
+	if w.nativeChatActive() {
+		return false
+	}
+	w.tmuxMu.Lock()
+	defer w.tmuxMu.Unlock()
+	active := w.tmuxActiveWins["marshal-chat"]
+	return active != nil && active.role == "marshal-chat" && active.state != "done" && active.state != "failed"
 }

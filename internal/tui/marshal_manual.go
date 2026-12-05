@@ -220,7 +220,13 @@ func (w *Workspace) runManualPlanning(ctx context.Context, stage, text, sessionI
 }
 
 func (w *Workspace) submitManualPlanning(ctx context.Context, e app.CommandEnvelope, stage, text string) (control.ManualPlanningResult, error) {
-	receipt, err := w.executionClient.Submit(ctx, control.Command{
+	// The host runs the stage on this request's context: the command lane's
+	// deadline must not end it there either, only the owner's stop (ownerStop).
+	submitCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancel()
+	stop := context.AfterFunc(ctx, ownerStop(ctx, cancel))
+	defer stop()
+	receipt, err := w.executionClient.Submit(submitCtx, control.Command{
 		RequestID: e.IdempotencyKey, IdempotencyKey: e.IdempotencyKey, ProjectID: e.ProjectID,
 		SessionID: e.SessionID, TargetID: e.TargetID, ExpectedRevision: e.ExpectedVersion,
 		Operation: control.ManualPlanning{Stage: stage, Text: text},

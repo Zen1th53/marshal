@@ -1819,8 +1819,8 @@ func (w *Workspace) startCommand(parent context.Context, label string, do func(c
 		defer cancel()
 		resp, err := do(ctx)
 		// A Manual stage outlives the lane's deadline (ownerStop) and returns
-		// a real result after it: deliver that on parent, still ended by the
-		// owner's cancel or shutdown, so the reply is not dropped at random.
+		// a real result after it: deliver that on parent, still ended by
+		// shutdown, so the reply is not dropped at random.
 		deliver := ctx
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) && parent.Err() == nil {
 			late, stopLate := context.WithCancel(parent)

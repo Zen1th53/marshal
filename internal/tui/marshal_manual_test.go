@@ -501,3 +501,32 @@ func manualReviewRequest(t *testing.T, link string, accept bool, state map[strin
 	}
 	return packet
 }
+
+// A TUI attached to a separate host submits a Manual stage over a request
+// the host runs on: the command lane's deadline must not cancel that request
+// (the host would stop the stage), while the owner's stop still does.
+func TestDetachedManualSubmitOutlivesCommandDeadline(t *testing.T) {
+	client := blockedManualArchitectureClient{started: make(chan control.Command, 1), release: make(chan struct{})}
+	w := &Workspace{executionClient: client}
+	deadline, cancelDeadline := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancelDeadline()
+	go func() {
+		<-client.started
+		<-deadline.Done()
+		time.Sleep(20 * time.Millisecond)
+		close(client.release)
+	}()
+	result, err := w.submitManualPlanning(deadline, app.CommandEnvelope{IdempotencyKey: "k1"}, "build", "T1")
+	if err != nil || result.Text != "Review ready." {
+		t.Fatalf("stage cut by the command deadline: %+v, %v", result, err)
+	}
+
+	stopped := blockedManualArchitectureClient{started: make(chan control.Command, 1), release: make(chan struct{})}
+	defer close(stopped.release)
+	w.executionClient = stopped
+	owner, stop := context.WithCancel(context.Background())
+	go func() { <-stopped.started; stop() }()
+	if _, err := w.submitManualPlanning(owner, app.CommandEnvelope{IdempotencyKey: "k2"}, "build", "T1"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("owner stop did not end the stage: %v", err)
+	}
+}

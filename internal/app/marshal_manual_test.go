@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/architecturereview"
+	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -210,7 +211,28 @@ func TestManualPlanningStagesStopAtTheirBoundaries(t *testing.T) {
 			t.Fatalf("skipped checks ran: %+v, %v", handIn.Value.CheckResults, err)
 		}
 		assertState(marshal.HandedIn, marshal.Reviewing)
-		requireStage("accept-unreviewed", "a")
+		// Run on the owner's chat order, the record says the Marshal chat
+		// did it rather than naming the owner alone.
+		row, err := r.Store().GetMarshalRun(ctx, r.ProjectID(), "manual")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.ManualRunStage(WithMarshalChatOrder(ctx), service, "manual", row.Revision, "accept-unreviewed", "a"); err != nil {
+			t.Fatal(err)
+		}
+		history, err := r.Store().MarshalDecisions(ctx, "manual")
+		if err != nil {
+			t.Fatal(err)
+		}
+		labelled := false
+		for _, e := range history {
+			if e.Type == events.EventTypeMarshalTaskAccepted && e.TaskID == "a" && e.Data["review_omitted"] == true {
+				labelled = e.Data["via"] == MarshalChatOrderVia
+			}
+		}
+		if !labelled {
+			t.Fatal("a chat-ordered accept is recorded as the owner's own")
+		}
 	} else {
 		if err := stage("build.skip-tests", "a"); err == nil || !strings.Contains(err.Error(), "checks are required") {
 			t.Fatalf("governed build skipped checks: %v", err)

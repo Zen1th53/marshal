@@ -470,7 +470,11 @@ func (w *Workspace) deliverSaid(ctx context.Context) {
 			trustPending = false
 		}
 		if idle && watch == nil && pausedFrame == "" && !trustPending {
+			revert := w.noteMarshalTurn(item.messageID, !item.runtime)
 			before, err = w.typeIntoChat(ctx, pane, item.text)
+			if err != nil {
+				revert()
+			}
 		}
 		giveUpFrom := item.at
 		if held.After(giveUpFrom) {
@@ -704,7 +708,12 @@ func (w *Workspace) submitOwnLeftover(ctx context.Context, pane string, open boo
 		return
 	}
 	if !chatBusyNearPrompt(frame) {
-		if err := submitChatTurnAs(ctx, w.runChat(), d, pane, own.text, deliverEnterTries, deliverEnterWait, false); err == nil {
+		// Whose text the leftover was is not known here: it never counts
+		// as the owner's order.
+		revert := w.noteMarshalTurn("leftover:"+pane, false)
+		if err := submitChatTurnAs(ctx, w.runChat(), d, pane, own.text, deliverEnterTries, deliverEnterWait, false); err != nil {
+			revert()
+		} else {
 			w.settleUnsentPaste(pane, true, true)
 		}
 	}
