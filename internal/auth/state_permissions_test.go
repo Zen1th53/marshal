@@ -171,3 +171,37 @@ func TestRepairStatePermissionsSocket(t *testing.T) {
 		t.Fatalf("socket mode = %04o, want owner-only", got)
 	}
 }
+
+// A folder Marshal made with the usual 0755 inside a private state folder
+// was never open to anyone: the repair tightens it without the notice that
+// claims the state folder was readable by others, which showed on a fresh
+// project's first start.
+func TestRepairInsidePrivateFolderIsQuiet(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), ".marshal")
+	if err := os.MkdirAll(filepath.Join(dir, "execution", "runs"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{filepath.Join(dir, "execution"), filepath.Join(dir, "execution", "runs")} {
+		if err := os.Chmod(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	found, err := InspectStatePermissions(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if found.Exposed || !strings.Contains(found.Notice(".marshal"), "no other user can reach them") {
+		t.Fatalf("inspect: exposed=%v notice %q", found.Exposed, found.Notice(".marshal"))
+	}
+	report, err := RepairStatePermissions(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !report.Changed() || report.Exposed {
+		t.Fatalf("repair = %+v", report)
+	}
+	if note := report.Notice(".marshal"); note != "" {
+		t.Fatalf("a private folder's housekeeping produced a notice: %q", note)
+	}
+	assertStateMode(t, filepath.Join(dir, "execution", "runs"), 0o700)
+}

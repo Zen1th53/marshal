@@ -232,8 +232,11 @@ account or reached through a symbolic link.
 
 The Board's Activity says what was restored, for example `Marshal's state folder
 was readable by others; restored 46 entries to owner-only: …`. `marshal doctor`
-checks the whole folder too: its `permissions` row fails and names the entries
-that are open to others, and passes once they are private again. If the MCP
+checks the whole folder too: when the folder lets other users in, its
+`permissions` row fails and names the entries that are open to others, and it
+passes once they are private again. While the folder itself is `0700`, nobody
+else can reach what it holds, so the row passes and names any entry inside
+that is wider than owner-only; Marshal tightens those quietly when it opens. If the MCP
 server still can't start, its error appears in the provider's MCP log. After
 resolving the error, reopen the Marshal chat.
 

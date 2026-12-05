@@ -636,8 +636,8 @@
     },
     {
       "path": "docs/troubleshooting.md",
-      "sha256": "16f7181d2c3c1d28ce1f88c439ace7330c6b20b912963235b950baeed2e066fd",
-      "bytes": 15585
+      "sha256": "ca843f0436960e0348ec01cfbd10391146b2bf16972f34d594527c5c56825ecb",
+      "bytes": 15819
     },
     {
       "path": "docs/upgrading.md",
@@ -5931,13 +5931,13 @@
     },
     {
       "path": "internal/auth/state_permissions.go",
-      "sha256": "4f21efeec741aa89d3cf16731e950a841b800963e962adf43f86477aa88812ef",
-      "bytes": 12043
+      "sha256": "168ce287d02ea5add3f3465fc6540074e49901194a73ddd5a46fb2517c2f4a0a",
+      "bytes": 12767
     },
     {
       "path": "internal/auth/state_permissions_test.go",
-      "sha256": "d17dbccd78129f46eaa23feebd4daaa24ce73df0ca7ab303359489796b8b9be3",
-      "bytes": 6449
+      "sha256": "86c6fb175486a97c381f5321b214840f7d067120715116bbaf671d19ab2458b9",
+      "bytes": 7706
     },
     {
       "path": "internal/authz/adversarial_a07_test.go",
@@ -7191,13 +7191,13 @@
     },
     {
       "path": "internal/doctor/doctor.go",
-      "sha256": "3d0c666c166d3029c4f65d902c7203ab577dba32b788ad4975cb39f4be15adcf",
-      "bytes": 28120
+      "sha256": "04b09f74b79f9ac50db9fc20e92177e34b9b88c98b06d30b9e2ec576e1724e3f",
+      "bytes": 28383
     },
     {
       "path": "internal/doctor/doctor_test.go",
-      "sha256": "e49bfcc341cca320fc0114d7fab85a87931427e105253e72707498c1c6e479da",
-      "bytes": 20769
+      "sha256": "9ea3fcdd2a9290d8c371a53e5adf7387edb7094b7adf250e443a0caa2045ba09",
+      "bytes": 21387
     },
     {
       "path": "internal/doctor/egm_test.go",

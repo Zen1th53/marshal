@@ -28,6 +28,11 @@ type StatePermissions struct {
 	// Fixed reports that Loose was tightened to owner-only. A report-only
 	// walk (InspectStatePermissions) never sets it.
 	Fixed bool
+	// Exposed reports that the state folder itself let other users in. While
+	// it is private, nobody else can reach a loose entry inside it: Marshal
+	// creates some folders with the usual 0755, and tightening those is
+	// housekeeping for the readers, not a repair of an exposure.
+	Exposed bool
 }
 
 // Changed reports whether the walk tightened anything.
@@ -106,6 +111,7 @@ func walkStatePermissions(path string, fix bool) (StatePermissions, error) {
 			}
 		}
 		walk.report.Loose = append(walk.report.Loose, ".")
+		walk.report.Exposed = true
 	}
 	names, err := dir.Readdirnames(-1)
 	if err != nil {
@@ -318,10 +324,17 @@ func (p StatePermissions) Notice(dirName string) string {
 	var parts []string
 	if n := len(p.Loose); n > 0 {
 		names := statePermissionNames(dirName, p.Loose)
-		if p.Fixed {
+		switch {
+		case p.Fixed && p.Exposed:
 			parts = append(parts, fmt.Sprintf("Marshal's state folder was readable by others; restored %s to owner-only: %s.", countEntries(n), names))
-		} else {
+		case p.Fixed:
+			// The folder was private: nothing was open to anyone, so there
+			// is nothing to tell.
+		case p.Exposed:
 			parts = append(parts, fmt.Sprintf("%s in Marshal's state folder %s open to other users: %s.", capitalize(countEntries(n)), pick(n, "is", "are"), names))
+		default:
+			parts = append(parts, fmt.Sprintf("%s inside Marshal's state folder %s wider than owner-only, but the folder is private, so no other user can reach %s: %s.",
+				capitalize(countEntries(n)), pick(n, "is", "are"), pick(n, "it", "them"), names))
 		}
 	}
 	if n := len(p.Left); n > 0 {

@@ -305,8 +305,18 @@ func TestDoctorPermissionsCheckWholeStateTree(t *testing.T) {
 		}
 		return result
 	}
-	if got := check(); got.Verdict != Fail || !strings.Contains(got.Detail, "/knowledge") {
-		t.Fatalf("loose knowledge folder: %#v, want FAIL naming it", got)
+	// Inside a private folder a loose entry is out of everyone else's
+	// reach: the row passes, and still names it.
+	if got := check(); got.Verdict != Pass || !strings.Contains(got.Detail, "/knowledge") || !strings.Contains(got.Detail, "no other user can reach") {
+		t.Fatalf("loose knowledge folder in a private state folder: %#v, want PASS naming it", got)
+	}
+	// After a recursive chmod the folder itself lets others in: FAIL, naming
+	// the folder and what is open inside it.
+	if err := os.Chmod(layout.RuntimeDir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if got := check(); got.Verdict != Fail || !strings.Contains(got.Detail, "/knowledge") || !strings.Contains(got.Detail, "open to other users") {
+		t.Fatalf("state folder open to others: %#v, want FAIL naming it", got)
 	}
 	info, err := os.Lstat(knowledge)
 	if err != nil {
