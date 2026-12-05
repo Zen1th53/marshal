@@ -2,7 +2,33 @@
 
 ## Unreleased
 
+### Fixed
+
+- **Accept the architecture from the terminal.** The architecture card (`o` on
+  the Board) now accepts with `Enter` pressed twice. It is the browser's own
+  Accept, with the same checks and the same record, so an owner over SSH, in
+  tmux or without a browser is no longer stuck. The card always shows the
+  review link as text.
+- **The Marshal is no longer asked to decide the architecture.** Only you
+  accept it, so the request is no longer typed into the Marshal chat as a raw
+  "Decision request", is not sent again and again, and is never recorded as
+  "declined" when you declined nothing. Your Accept applies it directly.
+- **A decision is not pasted into the chat again and again.** When the
+  Marshal has not answered a request yet, it gets a one-line reminder under
+  the same id instead of a new copy of the whole request.
+- **`o` always acts on the Board.** It opens the card of the Inbox row you
+  selected, and with no card it says so; it no longer types "o" into the say
+  line. *From you* offers "o decides here" only when there is a card to decide.
+- **No more "That card is gone; Esc goes back."** When a card you were
+  looking at is settled elsewhere, the Board goes back to Home by itself.
+
 ### Changed
+
+- **No browser tab opens by itself.** The Board no longer opens the Web Board
+  in your browser at start (turn it on with `/marshal settings web-auto-open
+  on` or `MARSHAL_WEB_OPEN=1`), and when the Marshal prepares the
+  architecture it no longer opens it either: `a` opens it, `o` accepts it.
+  `w` opens the Web Board and also prints a fresh link for another screen.
 
 - **Workers get clearer task instructions.** Each worker is told to run the
   task's checks itself before it finishes and not to call the task done while

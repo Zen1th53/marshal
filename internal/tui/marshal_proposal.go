@@ -918,7 +918,7 @@ func (w *Workspace) deliverOutcomeText(runID string) string {
 	return deliverProposalOutcome(record.Value)
 }
 
-func (w *Workspace) marshalProposalDecisionNotice(req permission.Request, allow bool, err error) {
+func (w *Workspace) marshalProposalDecisionNotice(req permission.Request, allow bool, err error, source string) {
 	if req.Who != "Marshal" && req.ProposalID == "" && req.Kind != "memory" {
 		return
 	}
@@ -927,6 +927,11 @@ func (w *Workspace) marshalProposalDecisionNotice(req permission.Request, allow 
 		decision = "applied"
 	}
 	text := fmt.Sprintf("## MARSHAL operator popup decision\n\n%s: %s\n", decision, req.Object)
+	if source == "marshal" && !allow && err == nil {
+		// Not the owner's decision (the Marshal's own answer, or the
+		// runtime's): it is never recorded as the owner declining.
+		text = fmt.Sprintf("## MARSHAL decision\n\nnot applied: %s (not an owner decision)\n", req.Object)
+	}
 	if allow && err == nil && req.Kind == "marshal-command" && req.Object == "/marshal deliver" {
 		text = fmt.Sprintf("## MARSHAL operator popup decision\n\n%s: %s\n", req.Object, w.deliverOutcomeText(req.RunID))
 	}

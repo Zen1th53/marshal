@@ -19,7 +19,7 @@ func (w *Workspace) collectV2Cards(b *vm.Board) {
 	if now.IsZero() {
 		now = time.Now()
 	}
-	if d, ok := w.v2DecisionNow(now); ok && !(b.NowLine.ChatAsked && d.kind == decisionArchitecture) {
+	if d, ok := w.v2DecisionNow(now); ok && !(b.NowLine.ChatAsked && d.kind == decisionArchitecture && d.key != w.preferredDecision()) {
 		card := d.card
 		card.Revision, card.Choices = w.decisionRevision(d), decisionChoices(d)
 		b.Decision = &card

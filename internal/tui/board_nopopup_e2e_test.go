@@ -63,13 +63,16 @@ func popupOpened(verbs []string) []string {
 
 // boardPermissionRequests are the requests the test raises. Extreme applies
 // reads on its own and leaves a worker's command proposal waiting for the
-// Marshal; the project contract is owner-only in both editions.
+// Marshal; a request that asks the owner's confirmation is the owner's. The
+// project contract is the owner's too, but in extreme it waits for the
+// owner's Accept on the architecture card, not in the inbox.
 func boardPermissionRequests(t *testing.T) (inbox []permission.Request, other []permission.Request) {
 	contract := permission.Request{Kind: "project-contract", Object: "project contract revision 2", Scope: "this project", Who: "Marshal", Reason: "Adopt the reviewed contract"}
 	read := permission.Request{Kind: "read", Object: t.TempDir(), Scope: "one run", Who: "Marshal", Reason: "Continue earlier work"}
 	command := permission.Request{Kind: "marshal-command", Object: "/marshal settings control strict", Scope: "this project, next Marshal run", Who: "worker-1", Reason: "Apply the exact proposed setting"}
 	if Edition() == "Marshal" {
-		return []permission.Request{contract}, []permission.Request{read, command}
+		approve := permission.Request{Kind: "marshal-command", Object: "/marshal approve", Scope: "this project", Who: "Marshal", Reason: "Approve the drafted plan", ProposalID: "runtime:approve", OwnerConfirmation: true}
+		return []permission.Request{approve}, []permission.Request{read, command, contract}
 	}
 	return []permission.Request{contract, read, command}, nil
 }

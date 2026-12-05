@@ -304,3 +304,32 @@ func TestMarshalWebCopy(t *testing.T) {
 		t.Fatalf("with no clipboard: %q", resp)
 	}
 }
+
+// Trial: w opened a tab but the TUI never showed a link, so over SSH or in
+// tmux the owner had none. w prints a link either way: a fresh one-use link,
+// not the one the browser just spent.
+func TestWebBoardKeyPrintsAFreshLink(t *testing.T) {
+	opened := webBoardSeams(t)
+	origGOOS := v2GOOS
+	t.Cleanup(func() { v2GOOS = origGOOS })
+	v2GOOS = "darwin"
+	w := emptyBoardWorkspace(t)
+	defer w.Close()
+	w.endOpening()
+	w.openWebBoardKey()
+	deadline := time.Now().Add(3 * time.Second)
+	for len(opened()) == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	got := opened()
+	if len(got) != 1 {
+		t.Fatalf("opened %v", got)
+	}
+	w.mu.RLock()
+	answer := w.answer
+	w.mu.RUnlock()
+	shown := webLink.FindString(answer)
+	if shown == "" || shown == webLink.FindString(got[0]) {
+		t.Fatalf("footer %q: want a fresh link, not the opened %q", answer, got[0])
+	}
+}

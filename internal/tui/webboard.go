@@ -86,10 +86,18 @@ var (
 )
 
 // webOpenAtStart reports whether the Board opens the browser on the Web
-// Board when it starts: yes, unless MARSHAL_WEB_OPEN=0 (the Web Board still
-// starts; w opens it).
+// Board when it starts. It does not, unless the owner asked for it: the
+// web-auto-open preference set to on, or MARSHAL_WEB_OPEN=1. A launch never
+// opens a tab in the owner's browser uninvited; the Web Board still starts
+// and w opens it.
 func webOpenAtStart() bool {
-	return strings.TrimSpace(v2Getenv("MARSHAL_WEB_OPEN")) != "0" && settingscatalog.UserPreference("web-auto-open") != "off"
+	switch strings.TrimSpace(v2Getenv("MARSHAL_WEB_OPEN")) {
+	case "0":
+		return false
+	case "1":
+		return true
+	}
+	return settingscatalog.UserPreference("web-auto-open") == "on"
 }
 
 // autoStartWebBoard starts the Web Board as the Board opens and, where
@@ -333,10 +341,26 @@ func (w *Workspace) openWebBoardKey() {
 		w.recordCommandResult("/marshal web", "", err)
 		return
 	}
+	// The browser spends its link as the page opens, so the footer shows a
+	// second, fresh one-use link: the owner can open it on another screen
+	// (over SSH, or when no tab appears).
+	shown, err := w.webBoardLink()
+	if err != nil {
+		shown = ""
+	}
 	// Said before the opener runs: a failure it reports replaces this, and
 	// this never lands after the failure.
-	w.setOutput("Web Board: opening in your browser.", false)
-	if _, err := w.openWebBrowser(url, ""); err != nil {
+	w.setOutput(webOpeningText(shown), false)
+	if _, err := w.openWebBrowser(url, shown); err != nil {
 		w.recordCommandResult("/marshal web", "", err)
 	}
+}
+
+// webOpeningText is the footer while w opens the Web Board: the printed
+// link comes first, so a narrow footer still shows it whole.
+func webOpeningText(link string) string {
+	if link == "" {
+		return "Web Board: opening in your browser."
+	}
+	return link + " · Web Board: opening in your browser; this link is another one-use link for this computer, keep it private"
 }

@@ -467,7 +467,7 @@ func (w *Workspace) decidePermission(ctx context.Context, req permission.Request
 				err = errors.Join(err, saveErr)
 			}
 		}
-		w.marshalProposalDecisionNotice(req, allow, err)
+		w.marshalProposalDecisionNotice(req, allow, err, source)
 	}()
 	control := w.controlSource()
 	if control == nil {

@@ -74,7 +74,7 @@ func TestBrowserAcceptRefusedWithoutContract(t *testing.T) {
 // review yet, and no Marshal model turn may run before the contract is
 // accepted. Opening the architecture builds the page from the pending
 // contract itself; its Accept records the owner's instruction bound to that
-// contract, and the Marshal's allow then accepts it.
+// contract and applies it: no Decision is put to the Marshal.
 func TestBrowserAcceptOnContractBuiltReviewLetsMarshalAcceptContract(t *testing.T) {
 	testBrowserAcceptOnContractBuiltReview(t, false)
 }
@@ -183,7 +183,7 @@ func testBrowserAcceptOnContractBuiltReview(t *testing.T, manual bool) {
 	var inbox string
 	waitFor := "Continue: plan and launch now."
 	if manual {
-		waitFor = "Answer the pending project-contract Decision"
+		waitFor = "No decision is needed from you."
 	}
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline) && !strings.Contains(inbox, waitFor); time.Sleep(20 * time.Millisecond) {
 		raw, _ := os.ReadFile(inboxPath(w.runtime.ProjectRoot(), "marshal"))
@@ -195,14 +195,14 @@ func testBrowserAcceptOnContractBuiltReview(t *testing.T, manual bool) {
 	if manual && (strings.Contains(inbox, "Continue:") || strings.Contains(inbox, "Builders:") || w.planning.Load()) {
 		t.Fatalf("Manual contract acceptance instructed the Marshal to continue: %s", inbox)
 	}
-	authorizeTestMemory(t, w, cfg, true) // the Marshal's own allow Decision
+	authorizeTestMemory(t, w, cfg, true) // routed: no Decision is put to the Marshal
 	var receipt projectContractMCPReceipt
 	if err := json.Unmarshal([]byte(child.call(t, "marshal_project_contract_receipt", map[string]string{"submission_id": "contract-page"}, true)), &receipt); err != nil {
 		t.Fatal(err)
 	}
 	current, err := w.store.ReadAcceptedProjectContract(t.Context(), draft.Contract.Project)
 	if err != nil || !receipt.Accepted || !receipt.Current || current.Digest != digest {
-		t.Fatalf("Marshal allow after the browser Accept: %+v %+v %v", receipt, current, err)
+		t.Fatalf("the owner's browser Accept did not apply the contract: %+v %+v %v", receipt, current, err)
 	}
 	instruction, _, err := w.store.ProjectContractInstructionReceipt(t.Context(), w.projectID, "hello-uz", 1)
 	if err != nil || instruction.Instruction != store.BrowserAcceptanceInstruction || !strings.HasPrefix(instruction.Ref, "browser:") {
@@ -340,7 +340,7 @@ func TestBrowserAcceptNudgeAcceptsNothing(t *testing.T) {
 	if raw, _ := os.ReadFile(inboxPath(w.runtime.ProjectRoot(), "marshal")); strings.Contains(string(raw), "instruction_ref=") {
 		t.Fatalf("the nudge produced an instruction: %s", raw)
 	}
-	authorizeTestMemory(t, w, cfg, true) // the Marshal tries to allow
+	authorizeTestMemory(t, w, cfg, true) // routed: it waits for the owner
 	var receipt projectContractMCPReceipt
 	if err := json.Unmarshal([]byte(child.call(t, "marshal_project_contract_receipt", map[string]string{"submission_id": "nudge-contract"}, true)), &receipt); err != nil {
 		t.Fatal(err)

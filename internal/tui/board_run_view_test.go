@@ -16,6 +16,7 @@ func homeBusy() vm.Board {
 	b := homeRunning()
 	b.Now = at
 	b.NowLine.FromYou, b.NowLine.FromYouOK = "T05 allow network access to api.example.test", false
+	b.Decision = &vm.Decision{Kind: decisionInbox, Title: "Decide · network api.example.test"}
 	b.Mode = vm.Mode{Active: &active, EffectiveCap: &capN}
 	b.Plan = vm.Plan{
 		Title: "12 tasks · 18 requirements", Accepted: "accepted rev 1 · 13:02",

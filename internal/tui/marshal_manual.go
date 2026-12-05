@@ -106,6 +106,10 @@ func (w *Workspace) runManualPlanning(ctx context.Context, stage, text, sessionI
 	// A stage the owner asked for in the Marshal chat stands alone: with no
 	// goal yet, the request text becomes the goal and the stage still runs.
 	stage, fromChat := strings.CutPrefix(stage, manualChatStagePrefix)
+	if fromChat {
+		// A chat order prepares the review; only the owner's a opens a browser.
+		ctx = withoutBrowser(ctx)
+	}
 	switch stage {
 	case "goal", "plan", "architecture", "tasks", manualOrderStage:
 	default:

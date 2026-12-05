@@ -13,7 +13,7 @@ import (
 )
 
 func TestLiveChatQuestionWinsArchitecture(t *testing.T) {
-	in := flowIn{chatAsked: true, v: boardVisual{gates: []ownerGate{{kind: decisionArchitecture, title: "waits for you in the browser"}}}}
+	in := flowIn{chatAsked: true, v: boardVisual{gates: []ownerGate{{kind: decisionArchitecture, title: "waits for your Accept"}}}}
 	n := flowNowLine(in)
 	if !n.ChatAsked || n.FromYou != vm.ChatAskedLine {
 		t.Fatalf("question hidden by architecture: %+v", n)

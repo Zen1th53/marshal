@@ -129,7 +129,7 @@ func homeNow(b vm.Board) string {
 		doing = "waiting for a goal"
 	}
 	// Some states already read as a whole sentence ("the architecture is
-	// ready for you to accept in the browser"); do not prefix those.
+	// ready for you to accept"); do not prefix those.
 	if strings.HasPrefix(doing, "the ") || strings.Contains(doing, " is ") || strings.Contains(doing, " are ") {
 		return doing
 	}
@@ -164,8 +164,12 @@ func homeFromYou(b vm.Board, p homePrimary) (string, bool) {
 		return what + " — y " + p.label + " · e edits a line", true
 	case p.label != "":
 		return what + " — y " + p.label, true
-	case !n.FromYouOK:
+	case !n.FromYouOK && (b.Decision != nil || b.Paused != nil):
 		return what + " — open the web to decide (w) · o decides here", true
+	case !n.FromYouOK:
+		// Nothing on a card to decide: o has nothing to open, so the line
+		// does not promise it.
+		return what, true
 	}
 	return what, false
 }
@@ -285,6 +289,14 @@ func (w *Workspace) paintHome(v boardVisual, cols, rows int) []string {
 	w.noteWebRetry()
 	if b.Top.Clock.IsZero() {
 		b.Top.Clock = v.now
+	}
+	if ui := &w.boardUI; ui.decisionFocus != "" && focusedCardGone(ui.decisionFocus, b) {
+		// The focused card was settled or went away: the Board goes back
+		// to Home by itself and says so, never leaving the owner on an
+		// empty card.
+		w.closeDecisionFocus()
+		w.memoryAnswer(cardGoneNote, false)
+		v.status = cardGoneNote
 	}
 	if ui := &w.boardUI; ui.decisionFocus != "" {
 		return w.paintDecisionPane(v, b, cols, rows)
@@ -446,11 +458,11 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 		w.openWebBoardKey()
 		return true
 	case 'o':
-		// Explicit decision focus: the waiting card's own keys.
-		if !w.decisionFocusReady() {
-			return false
-		}
-		return w.openDecisionFocus("")
+		// Explicit decision focus: the waiting card's own keys, on the
+		// Inbox row the owner selected. o is always the Board's: it never
+		// types into the say line.
+		w.homeDecideKey()
+		return true
 	case 's':
 		w.openSay()
 		return true
@@ -531,8 +543,10 @@ func (w *Workspace) homeYes(ctx context.Context) {
 		switch {
 		case b.NowLine.ChatAsked:
 			w.setOutput("The Marshal asked you something in its chat: Enter opens it.", false)
-		case !b.NowLine.FromYouOK:
+		case !b.NowLine.FromYouOK && (b.Decision != nil || b.Paused != nil):
 			w.setOutput("Decide this here (o) or on the Web Board (w).", false)
+		case !b.NowLine.FromYouOK:
+			w.setOutput(noCardNote(b), false)
 		default:
 			w.setOutput("Nothing waits for you.", false)
 		}

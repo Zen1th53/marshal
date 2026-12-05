@@ -333,18 +333,20 @@ func TestNativeChatMCPArchitectureReviewAndBrowserAccept(t *testing.T) {
 	for _, emission := range []string{"first-review", "reopen-review"} {
 		raw := strings.ReplaceAll(`{"submission_id":"EMISSION","proposal":{"action":"architecture","reason":"Show the project architecture"}}`, "EMISSION", emission)
 		receipt := submitMCP(t, cfg, raw)
-		select {
-		case url := <-opened:
-			if url == "" {
-				t.Fatal("architecture review has no URL")
-			}
-		case <-time.After(5 * time.Second):
-			t.Fatalf("architecture review did not open: %+v", receipt)
-		}
 		chatWaitFor(t, "the applied architecture receipt", func() bool {
 			p, err := w.store.MCPProposal(t.Context(), w.projectID, receipt.OccurrenceID)
 			return err == nil && p.State == "applied"
 		})
+		// The review is ready for the owner, but only the owner's key opens
+		// a browser.
+		if w.architectureLink() == "" {
+			t.Fatalf("architecture review was not prepared: %+v", receipt)
+		}
+		select {
+		case url := <-opened:
+			t.Fatalf("the Marshal's request opened the owner's browser: %s", url)
+		default:
+		}
 	}
 	if err := w.beforeBrowserAccept()(t.Context(), browserAcceptState(1)); err != nil {
 		t.Fatalf("browser Accept in native chat: %v", err)

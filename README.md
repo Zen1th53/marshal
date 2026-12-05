@@ -45,7 +45,8 @@ and you follow and steer it all from a local Web Board.**
 ## What you get
 
 - **Agree before anything is built.** The Marshal turns your goal into a requirements card you
-  confirm, then proposes the project's architecture, which only you can accept in the browser.
+  confirm, then proposes the project's architecture, which only you can accept (on the Board or
+  in the browser).
 - **Parallel workers.** Codex, Claude Code and the others build separate tasks at the same time,
   each in its own Git worktree and branch.
 - **Architecture carried into the work.** In the default edition, workers receive their parts of
@@ -139,7 +140,8 @@ not see, and asks before it changes anything. Choose who plans, check the readin
 list (sign in to any provider it marks), and say what you want built with `s` or in the
 Marshal chat. Confirm the requirements card with `y` on the Board (or edit an answer with `e`
 then the line's letter); the *From you* line shows both keys. When the **Accept architecture**
-card opens, press `a` to open the architecture in your browser and accept it there. That is the
+card opens, press `a` to open the architecture in your browser and accept it there, or press `o`
+and then `Enter` twice to accept it on the Board. That is the
 owner gate, and accepting starts the work: the Marshal then writes the task plan, approves it
 itself (you are not asked again), starts the workers, and runs a final independent check. You
 need at least one coding agent CLI, installed and signed in ([requirements](#requirements)); Marshal has no model costs of its own.
@@ -243,8 +245,9 @@ full interface, and it opens in your browser as the Board starts:
   run) says `open the web to decide (w)`. When the Marshal asked you something in its chat,
   it says so: `Enter` opens the chat.
 - **Web**: where the Web Board is. Its private link is never on screen: `/marshal web` (or
-  `w` on a computer with no display) shows it. `MARSHAL_WEB_OPEN=0` keeps the browser closed
-  at start.
+  `w` on a computer with no display) shows it, and `w` also prints a fresh link when it opens the
+  browser. No browser tab opens at start unless you set `MARSHAL_WEB_OPEN=1` or
+  `/marshal settings web-auto-open on`.
 - The Web Board shows the plan, lanes, tasks, workers, activity, the Marshal's steps and
   requests, the readiness checklist and every card with its buttons.
 

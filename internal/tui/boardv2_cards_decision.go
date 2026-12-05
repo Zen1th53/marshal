@@ -26,13 +26,13 @@ const (
 	decisionInbox        = "inbox"
 )
 
-// boardAcceptsArchitecture reports whether the current authority rules let
-// the owner accept an architecture from the Board. They do not: the Accept
-// binds the owner's instruction to the contract digest inside the browser
-// review (browserAccepted), and an accept typed anywhere else is the
-// Marshal's own and refused (noteRefusedArchitecture). So the card offers
-// no Enter for it; when the rules change, this is the one switch.
-const boardAcceptsArchitecture = false
+// boardAcceptsArchitecture reports whether the owner can accept an
+// architecture from the Board. Enter, pressed twice on the card, runs the
+// review page's own Accept in process (acceptArchitectureHere): the same
+// checks, the same owner instruction bound to the contract digest and the
+// same saved approval as the browser's button. Text typed anywhere (the
+// chat, a proposal) is still never an acceptance.
+const boardAcceptsArchitecture = true
 
 // v2Decision is the decision card and what its keys act on.
 type v2Decision struct {
@@ -170,10 +170,13 @@ func (w *Workspace) v2DecisionNow(now time.Time) (v2Decision, bool) {
 	p := w.marshalPanel()
 	found := w.v2OwnerCards()
 	chatAsked := w.boardChatAsked()
+	preferred := w.preferredDecision()
 	for _, g := range w.ownerGates(p) {
 		switch g.kind {
 		case decisionArchitecture:
-			if chatAsked {
+			// While the chat asks, the chat comes first; the architecture
+			// the owner chose on its Inbox row is still its card.
+			if chatAsked && g.key != preferred {
 				continue
 			}
 			found = append(found, w.architectureDecision(g, now))
@@ -181,10 +184,16 @@ func (w *Workspace) v2DecisionNow(now time.Time) (v2Decision, bool) {
 			found = append(found, w.planDecision(g))
 		}
 	}
+	s := w.v2CardState()
 	if items := w.boardInbox(); len(items) > 0 {
 		found = append(found, inboxDecision(items[0]))
+		// The request the owner chose on its Inbox row is a card too.
+		for _, it := range items[1:] {
+			if d := inboxDecision(it); d.key == preferred {
+				found = append(found, d)
+			}
+		}
 	}
-	s := w.v2CardState()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// A put-off decision that no longer waits is forgotten, so the same
@@ -196,6 +205,14 @@ func (w *Workspace) v2DecisionNow(now time.Time) (v2Decision, bool) {
 	for k := range s.dismissed {
 		if !open[k] {
 			delete(s.dismissed, k)
+		}
+	}
+	// The decision the owner chose (o on its row) is the card while it waits.
+	if s.preferred != "" {
+		for _, d := range found {
+			if d.key == s.preferred && !s.dismissed[d.key] {
+				return d, true
+			}
 		}
 	}
 	for _, d := range found {
@@ -250,20 +267,27 @@ func (w *Workspace) architectureDecision(g ownerGate, now time.Time) v2Decision 
 	}
 	d.link = w.architectureLink()
 	c.NoDisplay = headlessDisplay() || w.browserOpenFailed()
-	if c.NoDisplay {
-		c.Link = d.link
-	}
+	// The link is always on the card, as text the owner can copy by hand
+	// (over SSH, in tmux, with no browser here): the clipboard is not
+	// reliable there. The card is the owner's screen only; the link never
+	// goes to Activity, a file or the Marshal.
+	c.Link = d.link
 	c.SelfApproval = w.selfApprovalLine(g, now)
 	if editionExtreme {
 		// What accepting authorises: there is no later plan approval.
 		c.Lines = append(c.Lines, vm.CardLine{Text: architectureAcceptStarts, Tone: vm.ToneMuted})
 	}
-	c.Actions = []vm.Key{{Key: "a", Label: "open in browser"}}
+	c.Actions = nil
+	if boardAcceptsArchitecture {
+		label := "accept here (press twice)"
+		if w.v2PlanArmed() == d.key {
+			label = "accept: press Enter again"
+		}
+		c.Actions = append(c.Actions, vm.Key{Key: "⏎", Label: label})
+	}
+	c.Actions = append(c.Actions, vm.Key{Key: "a", Label: "open in browser"})
 	if d.link != "" {
 		c.Actions = append(c.Actions, vm.Key{Key: "c", Label: "copy link"})
-	}
-	if boardAcceptsArchitecture {
-		c.Actions = append(c.Actions, vm.Key{Key: "⏎", Label: "accept here"})
 	}
 	c.Actions = append(c.Actions, vm.Key{Key: "k", Label: "comment"})
 	d.card = c
@@ -290,6 +314,15 @@ func (w *Workspace) planDecision(g ownerGate) v2Decision {
 		c.Plan = planPreviewOf(p.run)
 	}
 	return v2Decision{kind: decisionPlan, key: g.key, gate: g, card: c}
+}
+
+// preferredDecision is the decision the owner chose on its Inbox row ("" when
+// none).
+func (w *Workspace) preferredDecision() string {
+	s := w.v2CardState()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.preferred
 }
 
 // v2PlanArmed is the plan decision whose Enter waits for a second Enter.

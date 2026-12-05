@@ -21,7 +21,7 @@ Settings shows configured and effective values, units, scope, source, and when a
 
 User defaults use `/marshal settings <key> <value>` too:
 
-- `update-check`, `web-auto-open`, `thermal-enabled`, `display-animation`: `on|off`.
+- `update-check`, `web-auto-open`, `thermal-enabled`, `display-animation`: `on|off`. `web-auto-open` is `off` by default: the Board never opens a browser tab at start unless you turn it on.
 - `thermal-trigger` and `thermal-release`: degrees Celsius; release must be below trigger.
 - `thermal-window`: 1–60 seconds.
 - `display-theme`: `default|monochrome|high-contrast|no-color`.
@@ -240,7 +240,7 @@ marshal --json memory list
 | `MARSHAL_NO_MODIFY_PATH` | `1` stops `install.sh` from adding the install folder to a shell startup file. |
 | `MARSHAL_INSTALL_DEPS` | `0` stops `install.sh` from installing a missing Git or tmux; it only reports them. |
 | `MARSHAL_INSTALL_YES` | `1` answers yes to `install.sh`'s questions (sudo still needs a terminal). |
-| `MARSHAL_WEB_OPEN` | `0` keeps the browser closed when the Board starts: the Web Board still starts, and `w` or `/marshal web` opens it. Unset (the default) opens it in your browser where there is a display. |
+| `MARSHAL_WEB_OPEN` | `1` opens the Web Board in your browser when the Board starts; `0` keeps it closed whatever `web-auto-open` says. Unset (the default) follows `web-auto-open`, which is `off`: the Web Board still starts, and `w` or `/marshal web` opens it. |
 | `MARSHAL_NO_USAGE_PROBES` | Any non-empty value stops Marshal from probing provider usage; admission usage is then unknown, and unknown usage never bypasses quota. |
 | `MARSHAL_REDUCED_MOTION` | Any value other than empty or `0` turns Board animation off. |
 | `MARSHAL_OPENCODE_MODEL` | The model Marshal uses for OpenCode, including its harness verification. |

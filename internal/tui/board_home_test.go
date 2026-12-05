@@ -269,13 +269,42 @@ func TestFromYouChatAsked(t *testing.T) {
 	}
 }
 
-// The Web Board starts with the Board and opens in the browser where there
-// is a display; the home's Web line then says so, without the link.
+// The Web Board starts with the Board but opens no browser tab uninvited
+// (trial: every launch opened a tab in the owner's running browser); the
+// Web line says w opens it.
+func TestWebBoardAutostartsWithoutOpeningTheBrowser(t *testing.T) {
+	opened := webBoardSeams(t)
+	origGOOS, origEnv := v2GOOS, v2Getenv
+	t.Cleanup(func() { v2GOOS, v2Getenv = origGOOS, origEnv })
+	v2GOOS, v2Getenv = "darwin", func(string) string { return "" }
+	w := emptyBoardWorkspace(t)
+	defer w.Close()
+	w.endOpening()
+	w.autoStartWebBoard(context.Background())
+	if got := opened(); len(got) != 0 {
+		t.Fatalf("a launch opened the browser: %v", got)
+	}
+	if s := w.webState(); !s.Running || s.Opened {
+		t.Fatalf("web state %+v", s)
+	}
+	lines, _, _ := w.frameLinesFull(80, 24)
+	if text := StripANSI(strings.Join(lines, "\n")); !strings.Contains(text, "open with w") {
+		t.Fatalf("home:\n%s", text)
+	}
+}
+
+// The owner who asked for it (MARSHAL_WEB_OPEN=1) still gets the browser at
+// start; the home's Web line then says so, without the link.
 func TestWebBoardAutostarts(t *testing.T) {
 	opened := webBoardSeams(t)
-	origGOOS := v2GOOS
-	t.Cleanup(func() { v2GOOS = origGOOS })
-	v2GOOS = "darwin"
+	origGOOS, origEnv := v2GOOS, v2Getenv
+	t.Cleanup(func() { v2GOOS, v2Getenv = origGOOS, origEnv })
+	v2GOOS, v2Getenv = "darwin", func(k string) string {
+		if k == "MARSHAL_WEB_OPEN" {
+			return "1"
+		}
+		return ""
+	}
 	w := emptyBoardWorkspace(t)
 	defer w.Close()
 	w.endOpening()

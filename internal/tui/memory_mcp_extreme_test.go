@@ -155,6 +155,22 @@ func authorizeTestMemory(t *testing.T, w *Workspace, cfg proposalmcp.Config, all
 	}
 	tmux.SetBinaryPath(filepath.Join(bin, "tmux"))
 	t.Cleanup(tmux.ResetBinaryPath)
+	if req.Kind == "project-contract" {
+		// The project contract is never put to the Marshal: it waits for the
+		// owner's Accept, which applies it. Routing it asks nobody.
+		if !w.routeBuildPermission(t.Context(), req) {
+			t.Fatal("contract draft not routed")
+		}
+		w.permissions.mu.Lock()
+		defer w.permissions.mu.Unlock()
+		if len(w.permissions.build.pending) != 0 {
+			t.Fatalf("the contract was put to the Marshal: pending=%d", len(w.permissions.build.pending))
+		}
+		if p, err := w.store.MCPProposal(t.Context(), w.projectID, req.ProposalID); err == nil && p.State != "admitted" && w.permissions.outstanding[req.Key()] {
+			t.Fatalf("a settled contract draft (%s) still waits for the owner", p.State)
+		}
+		return
+	}
 	if _, own := w.marshalAuthoredMemory(t.Context(), req); own {
 		// The Marshal's own memory applies without a self-decision turn.
 		if !allow {
