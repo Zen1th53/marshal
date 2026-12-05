@@ -170,7 +170,7 @@ func (w *Workspace) manualChatStage(stage, taskID, value string) (func(context.C
 			}
 			started, err := w.startManualBuild(ctx, runID, taskID, func(bg context.Context) (string, error) {
 				return start(app.WithMarshalChatOrder(bg))
-			}, manualBuildStartWait)
+			}, chatCallWait(ctx, manualBuildStartWait))
 			if err != nil {
 				return "", fmt.Errorf("the build of %s did not start: %w", taskID, manualPlainError(err))
 			}
@@ -179,7 +179,7 @@ func (w *Workspace) manualChatStage(stage, taskID, value string) (func(context.C
 			}
 			return "A worker is building " + taskID + " now; its result appears in the Activity and on the Board. When it finishes, review it (" + manualStageCall("review", taskID) + ").", nil
 		}
-		reply, done, err := w.runManualChatStage(ctx, stage, start, manualChatStageWait)
+		reply, done, err := w.runManualChatStage(ctx, stage, start, chatCallWait(ctx, manualChatStageWait))
 		if err != nil {
 			return "", manualPlainError(err)
 		}

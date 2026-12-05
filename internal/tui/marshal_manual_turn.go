@@ -202,12 +202,36 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 // manualBuildStartWait is how long a chat order or chat build waits for its
 // worker to start, so the Marshal's tool result carries the outcome of
 // admission (and of a provider check MARSHAL runs first) rather than a
-// promise. It stays below the providers' tool-call timeouts.
+// promise. chatCallWait shortens it to fit the tool call it answers.
 var manualBuildStartWait = 45 * time.Second
 
 // manualChatStageWait is how long a chat stage other than a build waits for
-// its result before answering that it still runs.
+// its result before answering that it still runs. chatCallWait shortens it to
+// fit the tool call it answers.
 var manualChatStageWait = 40 * time.Second
+
+// chatCallMargin is the part of a chat tool call's deadline kept for writing
+// the answer: the "still runs" reply must reach the Marshal before the call
+// itself times out.
+var chatCallMargin = 5 * time.Second
+
+// chatCallNoDeadlineWait bounds the wait when the call carries no deadline of
+// its own (an order the execution host runs for this terminal): the tool call
+// that started it still has one.
+var chatCallNoDeadlineWait = 20 * time.Second
+
+// chatCallWait is how long a chat order or stage may wait for its outcome
+// inside the tool call ctx belongs to: configured, shortened to end
+// chatCallMargin before the call's own deadline, so the Marshal always gets
+// the "still starting" or "still runs" answer instead of a transport error
+// while the stage carries on.
+func chatCallWait(ctx context.Context, configured time.Duration) time.Duration {
+	wait := min(configured, chatCallNoDeadlineWait)
+	if deadline, ok := ctx.Deadline(); ok {
+		wait = min(configured, time.Until(deadline)-chatCallMargin)
+	}
+	return max(wait, 0)
+}
 
 // startManualBuild starts task's build (run) in the background and waits
 // until its worker starts, the build is refused or wait passes. started is

@@ -118,12 +118,14 @@ func TestManualChatProposalStagesAndOrders(t *testing.T) {
 	// A code change ordered in chat becomes an approved task. Its build
 	// needs a codex check, which MARSHAL runs itself; the fake codex cannot
 	// pass it, so the Marshal's tool result says the build did not start,
-	// why, and what starts it, instead of "build started".
+	// why, and what starts it, instead of "build started". The task is
+	// saved, so the order is applied: a "rejected" order would be ordered
+	// again under a new submission and add the same task twice.
 	r, err := submitChat(t, w, l, order)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.State != "rejected" || !strings.Contains(r.Reason, "added to") || !strings.Contains(r.Reason, "did not start") ||
+	if r.State != "applied" || !strings.Contains(r.Reason, "Do not order it again") || !strings.Contains(r.Reason, "added to") || !strings.Contains(r.Reason, "did not start") ||
 		!strings.Contains(r.Reason, "codex could not be checked") || strings.Contains(r.Reason, "RUN-") || strings.Contains(r.Reason, "exit_code") || !strings.Contains(r.Reason, `"stage":"build","task_id":"order-1"`) || strings.Contains(r.Reason, "build started") {
 		t.Fatalf("order receipt = %+v", r)
 	}
@@ -238,3 +240,69 @@ func (r *recordingTransport) Send(context.Context, chattransport.Turn) error {
 
 func (r *recordingTransport) Close() error      { return nil }
 func (r *recordingTransport) SessionID() string { return "" }
+
+// A chat stage that outlasts its tool call still answers in time: the wait
+// ends before the call's own deadline, so the Marshal gets the "still runs"
+// receipt (not a transport error) while the stage carries on, and a retry
+// is answered from that receipt instead of running the stage again.
+func TestManualChatStageAnswersBeforeTheCallDeadline(t *testing.T) {
+	w, l := manualChatLease(t)
+	enableManualPlanningForTest(t, w)
+	calls := manualTestModel(t, w)
+	// The planning turn takes longer than the tool call may last.
+	slow := strings.TrimSuffix(calls, ".calls")
+	script, err := os.ReadFile(slow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	script = []byte(strings.Replace(string(script), "prompt=$(cat)\n", "prompt=$(cat)\nsleep 4\n", 1))
+	if err := os.WriteFile(slow, script, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	margin := chatCallMargin
+	chatCallMargin = time.Second
+	t.Cleanup(func() { chatCallMargin = margin })
+	w.noteMarshalTurn("owner-turn", true)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 2500*time.Millisecond)
+	defer cancel()
+	raw := `{"submission_id":"plan-slow","proposal":{"action":"stage","stage":"plan","value":"Document the interface"}}`
+	out, err := w.handleProposalMCP(ctx, l, "submit", json.RawMessage(raw))
+	if err != nil {
+		t.Fatalf("the call failed instead of answering that the stage still runs: %v", err)
+	}
+	if ctx.Err() != nil {
+		t.Fatal("the answer came after the call's deadline")
+	}
+	var r proposalMCPReceipt
+	if err := json.Unmarshal(out, &r); err != nil {
+		t.Fatal(err)
+	}
+	if r.State != "applied" || !strings.Contains(r.Reason, "still runs") {
+		t.Fatalf("receipt = %+v", r)
+	}
+	// The stage carries on and finishes in the background.
+	orderWaitFor(t, "the planning turn", func() bool {
+		got, _ := os.ReadFile(calls)
+		return string(got) == "plan\n"
+	})
+}
+
+func TestChatCallWaitFitsTheCallDeadline(t *testing.T) {
+	if got := chatCallWait(context.Background(), 45*time.Second); got != chatCallNoDeadlineWait {
+		t.Fatalf("no deadline: %v", got)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if got := chatCallWait(ctx, 45*time.Second); got > 30*time.Second-chatCallMargin || got < 20*time.Second {
+		t.Fatalf("30s call: %v", got)
+	}
+	if got := chatCallWait(ctx, time.Second); got != time.Second {
+		t.Fatalf("a shorter wait is kept: %v", got)
+	}
+	short, cancelShort := context.WithTimeout(context.Background(), time.Second)
+	defer cancelShort()
+	if got := chatCallWait(short, 45*time.Second); got != 0 {
+		t.Fatalf("a call shorter than the margin: %v", got)
+	}
+}
