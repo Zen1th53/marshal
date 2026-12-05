@@ -16,7 +16,7 @@ import (
 func TestMarshalAmendOverCapRunUsesScopedPacket(t *testing.T) {
 	root := t.TempDir()
 	binary := filepath.Join(root, "codex")
-	capture := filepath.Join(root, "prompt")
+	capture := filepath.Join(codexFixtureLog(t), "prompt")
 	tasks := []marshal.Task{
 		{PlanTaskID: "fix", Title: "Fix scope", Worker: "codex", Mode: marshal.Governed, Type: marshal.TaskChange, Files: []string{"a.go"}, Criteria: []string{"a.go is updated"}, Checks: []marshal.Check{{Command: "go test ./...", Criteria: []string{"a.go is updated"}}}, Instructions: "Change a.go", ExpectedOutput: "updated a.go"},
 		{PlanTaskID: "other", Title: "Other work", Worker: "codex", Mode: marshal.Governed, Type: marshal.TaskChange, Files: []string{"b.go"}, Criteria: []string{"b.go is updated"}, Checks: []marshal.Check{{Command: "go test ./...", Criteria: []string{"b.go is updated"}}}, Instructions: "Change b.go", ExpectedOutput: "updated b.go"},

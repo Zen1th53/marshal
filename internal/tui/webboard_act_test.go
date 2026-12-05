@@ -3,6 +3,8 @@ package tui
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -11,6 +13,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/permission"
+	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
@@ -225,13 +228,20 @@ func TestWebActFailedCommandIsRefused(t *testing.T) {
 // fakeChat is a native Marshal chat that records the turns it is sent.
 type fakeChat struct {
 	chattransport.Transport
-	sent chan string
+	sent   chan string
+	events chan chattransport.Event
 }
 
 func (c *fakeChat) Send(_ context.Context, t chattransport.Turn) error {
 	c.sent <- t.Text
 	return nil
 }
+
+func (c *fakeChat) Start(context.Context, chattransport.Session) error { return nil }
+func (c *fakeChat) Events() <-chan chattransport.Event                 { return c.events }
+func (c *fakeChat) Permissions() <-chan chattransport.PermissionAsk    { return nil }
+func (c *fakeChat) SessionID() string                                  { return "" }
+func (c *fakeChat) Close() error                                       { return nil }
 
 // A message from the web goes the way the Board's s composer sends it: to
 // the Marshal chat as the owner's words, never run as a command, even when
@@ -323,4 +333,90 @@ func namedTestAction(w *Workspace, a webboard.Action) webboard.Action {
 		}
 	}
 	return a
+}
+
+func TestStructuredChatFailureRestoresOwnerInput(t *testing.T) {
+	w, runtime := receiptTestWorkspace(t, "SESSION-structured-failure")
+	fake := &fakeChat{sent: make(chan string, 4), events: make(chan chattransport.Event, 4)}
+	durable, err := chattransport.Persisted(fake, statepath.Path(runtime.ProjectRoot(), "chat-outbox.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.chat.mu.Lock()
+	w.chat.tr = durable
+	w.chat.mu.Unlock()
+	turn := chattransport.NewTurn("Keep my full message.\nIncluding its second line.")
+	turn.Owner = true
+	if err := durable.Send(t.Context(), turn); err != nil {
+		t.Fatal(err)
+	}
+	fake.events <- chattransport.Event{Kind: chattransport.EventExit, IsError: true, TurnID: turn.ID, Text: "startup failed"}
+	select {
+	case e := <-durable.Events():
+		w.applyChatEvent(e)
+	case <-time.After(time.Second):
+		t.Fatal("no structured exit event")
+	}
+	if got := w.composer.Text(); got != turn.Text || !w.say.open.Load() {
+		t.Fatalf("restored input = %q", got)
+	}
+	if pending := durable.Pending(); pending == nil || *pending != turn {
+		t.Fatalf("pending intent = %+v", pending)
+	}
+	if len(fake.sent) != 1 {
+		t.Fatal("uncertain message was replayed")
+	}
+}
+
+func TestBoardEnterAndWebSendOpenMarshalChat(t *testing.T) {
+	for _, action := range []string{"Enter", "Web Send"} {
+		t.Run(action, func(t *testing.T) {
+			w, runtime := receiptTestWorkspace(t, "SESSION-open-chat")
+			root := runtime.ProjectRoot()
+			bin := t.TempDir()
+			if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\nprintf 'codex-cli 0.171.0\\n'\n"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			t.Setenv("CODEX_HOME", t.TempDir())
+			t.Setenv("TMUX", "fixture,1,0")
+			t.Setenv("MARSHAL_MCP_BINARY", "/usr/bin/true")
+			w.tmuxPath = "/usr/bin/true"
+			if err := saveDefaultProvider(root, "codex"); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(SetAuthPreflightForTest(func(context.Context, string, string, []string) error { return nil }))
+			fake := &fakeChat{sent: make(chan string, 4), events: make(chan chattransport.Event, 4)}
+			probe, transport := nativeChatProbe, nativeChatTransport
+			nativeChatProbe = func(context.Context, string, string) error { return nil }
+			nativeChatTransport = func(string) (chattransport.Transport, error) { return fake, nil }
+			t.Cleanup(func() {
+				w.stopNativeChat()
+				nativeChatProbe, nativeChatTransport = probe, transport
+			})
+
+			switch action {
+			case "Enter":
+				if !w.handleHomeKey(KeyEvent{Type: KeyEnter}) || !w.nativeChatFocused() {
+					t.Fatalf("Enter did not open and focus the chat: %s", w.GetUIState().LastOutput)
+				}
+			case "Web Send":
+				result := w.webSay("Please review this.")
+				if result.Status != "sent" {
+					t.Fatalf("Web Send did not open chat: %+v", result)
+				}
+				deadline := time.After(5 * time.Second)
+				for {
+					select {
+					case text := <-fake.sent:
+						if text == "Please review this." {
+							return
+						}
+					case <-deadline:
+						t.Fatal("the chat did not receive the web message")
+					}
+				}
+			}
+		})
+	}
 }

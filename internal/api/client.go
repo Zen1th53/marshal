@@ -31,7 +31,7 @@ func NewClient(socket string) *Client {
 	return &Client{http: &http.Client{Transport: transport, Timeout: 15 * time.Minute}}
 }
 
-// NewOperatorClient connects only through the account's worker-denied directory.
+// NewOperatorClient connects only through the account's private operator directory.
 func NewOperatorClient(runtimeDir string) (*Client, error) {
 	socket, err := workerlaunch.OperatorSocket(runtimeDir)
 	if err != nil {

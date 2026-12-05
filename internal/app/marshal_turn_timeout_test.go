@@ -43,7 +43,7 @@ func TestMarshalRoleTurnTimeoutEnv(t *testing.T) {
 func stalledMarshalProvider(t *testing.T) (binary, helperPIDFile string) {
 	t.Helper()
 	dir := t.TempDir()
-	helperPIDFile = filepath.Join(dir, "helper.pid")
+	helperPIDFile = filepath.Join(codexFixtureLog(t), "helper.pid")
 	sleep, err := exec.LookPath("sleep")
 	if err != nil {
 		t.Skip("sleep is unavailable")

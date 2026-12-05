@@ -40,12 +40,13 @@ type Capture struct {
 	// captureTools records tool calls and their results alongside conversation,
 	// so a later session can see what the agent actually ran and changed rather
 	// than only what it said about it.
-	captureTools bool
-	dir, root    string
-	indexPath    string
-	indexDirty   bool
-	indexSaved   bool
-	seen         map[string]string
+	captureTools       bool
+	dir, root          string
+	codexAdditionalCWD string
+	indexPath          string
+	indexDirty         bool
+	indexSaved         bool
+	seen               map[string]string
 	// claudeResume remembers how far each Claude history file was consumed,
 	// so a file that only grew is read from there instead of from the start.
 	claudeResume   map[string]claudeResume
@@ -221,7 +222,8 @@ func (w *Capture) syncFile(ctx context.Context, path string) error {
 	if resolved, err := filepath.EvalSymlinks(cwd); err == nil {
 		cwd = resolved
 	}
-	if tr.SessionID == "" || filepath.Clean(cwd) != w.root {
+	cwd = filepath.Clean(cwd)
+	if tr.SessionID == "" || (cwd != w.root && cwd != w.codexAdditionalCWD) {
 		return nil
 	}
 	if w.observeSession != nil {

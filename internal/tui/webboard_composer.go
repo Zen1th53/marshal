@@ -50,9 +50,7 @@ func webBindingHash(parts ...string) string {
 
 // webChatReachable is whether a Marshal chat can take a message now.
 func (w *Workspace) webChatReachable() bool {
-	w.chat.mu.Lock()
-	native := w.chat.tr != nil
-	w.chat.mu.Unlock()
+	_, native := w.nativeChatDecisionTarget()
 	return native || w.sayPane() != ""
 }
 
@@ -156,9 +154,7 @@ func (w *Workspace) webComposerCommand(i store.WebIntent, p webboard.SettingPayl
 
 // webDeliverChat hands text to the Marshal chat as the owner's words.
 func (w *Workspace) webDeliverChat(text string) webboard.Result {
-	w.chat.mu.Lock()
-	native := w.chat.tr != nil
-	w.chat.mu.Unlock()
+	_, native := w.nativeChatDecisionTarget()
 	if !native && w.sayPane() == "" {
 		return refused("No Marshal chat is open, so nothing was sent. /marshal chat in the terminal starts one.")
 	}
@@ -226,8 +222,12 @@ func (w *Workspace) webSay(text string) webboard.Result {
 		return refused("The message is too long: at most " + fmt.Sprint(webboard.SayMax) + " characters.")
 	}
 	if !w.webChatReachable() {
-		// Nothing is sent and the page keeps the text.
-		return refused("No Marshal chat is open, so nothing was sent. /marshal chat in the terminal starts one.")
+		if w.runtime == nil {
+			return refused("No Marshal chat is open. Start Marshal in an initialized project to send this message.")
+		}
+		if err := w.ensureMarshalChat(context.WithValue(w.workers.context(), firstOwnerChatTurnKey{}, true)); err != nil {
+			return refused("Marshal chat could not open: " + w.webSecret(err.Error()))
+		}
 	}
 	i, ok, refusal := w.webLegacyIntent(text)
 	if refusal != nil {

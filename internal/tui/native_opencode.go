@@ -47,9 +47,11 @@ func newOpenCodeHistoryWatch(binary, root string) *nativeHistoryWatch {
 		cmd := exec.CommandContext(ctx, binary, args...)
 		cmd.WaitDelay = 100 * time.Millisecond
 		cmd.Dir = root
-		if err := workerlaunch.Prepare(cmd); err != nil {
+		cleanup, err := workerlaunch.Prepare(cmd)
+		if err != nil {
 			return nil, err
 		}
+		defer cleanup()
 		out, err := cmd.Output()
 		if err != nil {
 			var exitErr *exec.ExitError

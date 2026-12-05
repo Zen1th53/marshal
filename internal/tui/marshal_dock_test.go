@@ -173,9 +173,10 @@ func TestMarshalDockJoinsFollowsResizeAndUndocks(t *testing.T) {
 		// never reads a switch key, so it cannot bounce focus back.
 		"bind-key -T "+dock+" F11 if-shell -F #{==:#{@marshal_key_table},"+dock+"} select-pane -t %0 send-keys F11",
 		"bind-key -T "+dock+" M-Right if-shell -F #{==:#{@marshal_key_table},"+dock+"} select-pane -t %0 send-keys M-Right",
-		// The Board pane's own table while docked: F11 and Alt+Left select the chat.
+		// F11 selects a live chat or sends F11 to the Board to reopen a dead one.
+		// Alt+Left selects the chat pane.
 		"set-option -p -t %0 @marshal_key_table "+boardDockKeyTable(w.providerRoot()),
-		"bind-key -T "+boardDockKeyTable(w.providerRoot())+" F11 if-shell -F #{==:#{@marshal_key_table},"+boardDockKeyTable(w.providerRoot())+"} select-pane -t %7 send-keys F11",
+		"bind-key -T "+boardDockKeyTable(w.providerRoot())+" F11 if-shell -F #{==:#{@marshal_key_table},"+boardDockKeyTable(w.providerRoot())+"} if-shell -F -t %7 '#{pane_dead}' 'send-keys -t %0 F11' 'select-pane -t %7' send-keys F11",
 		"bind-key -T "+boardDockKeyTable(w.providerRoot())+" M-Left if-shell -F #{==:#{@marshal_key_table},"+boardDockKeyTable(w.providerRoot())+"} select-pane -t %7 send-keys M-Left",
 		// Both panes are titled on the border row, the selected one highlighted.
 		"set-option -w -t %0 pane-active-border-style",
@@ -417,6 +418,7 @@ func TestMarshalKeyFocusesDockedChat(t *testing.T) {
 	f := newDockFake(t, 200)
 	w, _ := dockWorkspace(t)
 	f.pane("%7", "@1", 200)
+	f.write("panes", "%7\t@1\tchat\t42\t0\t\tCodex\n")
 	ctx := context.Background()
 	// No Board on screen: F11 is left to tmux and focuses nothing here.
 	if w.handleTerminalKey(ctx, KeyEvent{Type: KeyF11}) {

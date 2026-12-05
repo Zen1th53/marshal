@@ -25,6 +25,7 @@ type dockStrip struct {
 	inputKnown bool
 	stage      string
 	answered   int
+	failure    string
 }
 
 // dockStripOf reads the strip's fields out of a v2 frame.
@@ -35,6 +36,7 @@ func dockStripOf(b vm.Board) dockStrip {
 		effort:   dockTitleText(b.Marshal.Effort),
 		stage:    dockStripText(b.Chat.Stage),
 		answered: b.Chat.Answered,
+		failure:  b.Chat.Error,
 	}
 	if s.stage == "live" || s.stage == "not bound" {
 		// The binding mark already says it.
@@ -122,6 +124,9 @@ const (
 // glyph and [m] are never dropped; tmux cuts what is still too wide, and the
 // title is always one row.
 func dockStripTitle(s dockStrip, unicode bool, width int, pad bool) (string, int) {
+	if s.stage == "failed" {
+		return " MARSHAL CHAT · Failed · Enter on Board to retry · " + s.failure, -1
+	}
 	sep, bar, live, unbound := " · ", "│", "●", "○"
 	if !unicode {
 		sep, bar, live, unbound = " . ", "|", "*", "o"

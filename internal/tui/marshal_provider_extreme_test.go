@@ -12,9 +12,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/memory/importer"
 	"github.com/Zen1th53/marshal/internal/permission"
-	"github.com/Zen1th53/marshal/internal/proposalmcp"
+	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
 func openCodeMarshalWorkspace(t *testing.T) *Workspace {
@@ -71,12 +72,19 @@ func TestExtremeOpenCodeMarshalSelectionProtocolKickoffAndResume(t *testing.T) {
 				}
 			}
 			t.Setenv("OPENCODE_CONFIG_CONTENT", `{"instructions":["existing.md"],"theme":"system"}`)
-			if err := w.startMarshalChat(t.Context(), root); err != nil {
+			if err := w.startMarshalChat(t.Context(), root); err == nil || marshalStartCause(err) == nil || !strings.Contains(marshalStartCause(err).Error(), "falling back to scoped tool-only read") {
+				t.Fatalf("OpenCode launch without OS confinement: %v (%v)", err, marshalStartCause(err))
+			}
+			brief, err := w.currentMarshalRoleBriefing(t.Context(), provider)
+			if err != nil {
 				t.Fatal(err)
 			}
-			w.tmuxMu.Lock()
-			a := copyAgentLocked(w.tmuxActiveWins["marshal-chat"])
-			w.tmuxMu.Unlock()
+			args, env, dir, err := prepareMarshalLaunch(provider, root, nil, brief, false, marshal.RightsReadOnly)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer dir.remove()
+			a := &activeTmuxAgent{args: args, env: env, briefingDir: dir}
 			if !reflect.DeepEqual(a.args, []string{"--prompt", opening}) {
 				t.Fatalf("kickoff: %q", a.args)
 			}
@@ -113,6 +121,8 @@ func TestExtremeOpenCodeMarshalSelectionProtocolKickoffAndResume(t *testing.T) {
 				}
 			}
 			checkHidden(a)
+			a.provider = provider
+			w.tmuxActiveWins["marshal-chat"] = a
 			if err := w.captureChatConversation(root, "ses-bound"); err != nil {
 				t.Fatal(err)
 			}
@@ -123,10 +133,12 @@ func TestExtremeOpenCodeMarshalSelectionProtocolKickoffAndResume(t *testing.T) {
 			if binding.Provider != "opencode" || binding.SessionID != "ses-bound" {
 				t.Fatalf("binding: %+v", binding)
 			}
-			w.restartMarshalChat(t.Context(), w.tmuxActiveWins["marshal-chat"], root)
-			w.tmuxMu.Lock()
-			resumed := copyAgentLocked(w.tmuxActiveWins["marshal-chat"])
-			w.tmuxMu.Unlock()
+			args, env, dir, err = prepareMarshalLaunch(provider, root, marshalResumeArgs(provider, binding.SessionID), brief, true, marshal.RightsReadOnly)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer dir.remove()
+			resumed := &activeTmuxAgent{args: args, env: env, briefingDir: dir}
 			// A resumed conversation already carries its history, so it takes no
 			// opening cue: it is just the session resume, with the rebuilt hidden
 			// briefing delivered out of band.
@@ -153,19 +165,18 @@ func TestExtremeOpenCodeMarshalProposalAndAuthenticatedDecisions(t *testing.T) {
 			w := openCodeMarshalWorkspace(t)
 			_, inputLog := setupFakeTmux(t)
 			root := w.providerRoot()
-			if err := w.startMarshalChat(t.Context(), root); err != nil {
+			pane := ""
+			if err := tmux.NewOperatorWindow(t.Context(), w.tmuxSession, "marshal-chat", root, []string{"/bin/true"}, &pane); err != nil {
 				t.Fatal(err)
 			}
+			w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{
+				id: "marshal-chat", provider: "opencode", paneID: pane, sessionID: "opencode-sess",
+			}
+			cfg := bindWorkspaceMCP(t, w)
 			dir := filepath.Join(root, ".marshal/proposals")
 			if err := os.MkdirAll(dir, 0700); err != nil {
 				t.Fatal(err)
 			}
-			w.tmuxMu.Lock()
-			chat := w.tmuxActiveWins["marshal-chat"]
-			if chat != nil {
-				chat.sessionID = "opencode-sess"
-			}
-			w.tmuxMu.Unlock()
 			w.observeAuthenticatedMarshalProposals(importer.SessionTranscript{
 				SessionID: "opencode-sess",
 				Messages: []importer.Message{{
@@ -212,16 +223,6 @@ func TestExtremeOpenCodeMarshalProposalAndAuthenticatedDecisions(t *testing.T) {
 			w.permissions.mu.Unlock()
 			if answered {
 				t.Fatal("unverified decision file answered request")
-			}
-			var cfgPath string
-			for _, e := range chat.env {
-				if strings.HasPrefix(e, "MARSHAL_PROPOSAL_MCP_CONFIG=") {
-					cfgPath = strings.TrimPrefix(e, "MARSHAL_PROPOSAL_MCP_CONFIG=")
-				}
-			}
-			cfg, err := proposalmcp.LoadConfig(cfgPath)
-			if err != nil {
-				t.Fatal(err)
 			}
 			submitMCP(t, cfg, `{"submission_id":"opencode-decision","proposal":`+string(payload)+`}`)
 			if !w.routeBuildPermission(t.Context(), req) || explicitReadGrant(w.runtime, req.Object) != allow {

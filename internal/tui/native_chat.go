@@ -208,6 +208,8 @@ func setClaudeMCPServerEnv(dir *briefingDir, key, value string) error {
 // the launch's briefing variables.
 func chatProcessEnv(extra []string) []string { return app.NativeChatProcessEnv(extra) }
 
+type firstOwnerChatTurnKey struct{}
+
 // launchNativeChat starts the native chat with the launch runNativeAgent
 // prepared. An ErrUnqualified error means nothing was changed and the
 // caller keeps the tmux chat.
@@ -253,6 +255,9 @@ func (w *Workspace) launchNativeChat(ctx context.Context, provider, root, binary
 		return "", marshalNotStarted(provider, fmt.Errorf("the tmux chat could not be closed: %w", err))
 	}
 	args, opening := stripMarshalKickoff(provider, root, args)
+	if ctx.Value(firstOwnerChatTurnKey{}) != nil {
+		opening = ""
+	}
 	saved := loadChatBinding(root)
 	resume := ""
 	if canonicalNeutralProvider(saved.Provider) == provider {
@@ -306,6 +311,7 @@ func (w *Workspace) launchNativeChat(ctx context.Context, provider, root, binary
 	case opening != "":
 		note = "Session opened."
 	}
+	w.clearChatFailure()
 	w.attachNativeChat(tr, root, dir, watch, closeBroker, history, note, resume == "" && opening != "" && durable.Pending() == nil, provider)
 	w.notePendingNativeChat(durable)
 	if fresh && resume == "" && opening != "" && durable.Pending() == nil {
@@ -505,25 +511,30 @@ func (w *Workspace) applyChatEvent(e chattransport.Event) {
 	case chattransport.EventExit:
 		v.EndTurn()
 		w.chat.status = "exited; /view chat tmux for paste fallback"
+		if e.IsError {
+			w.chat.status = "failed · " + e.Text
+		}
 		v.Append(chat.Entry{Role: chat.Note, At: now, Text: e.Text + "; the next message resumes the session."})
 		turnEnded = true
 	}
 	changed := v.Version() != before
-	root, watch, provider := w.chat.root, w.chat.watch, w.chat.provider
+	root, watch, provider, tr := w.chat.root, w.chat.watch, w.chat.provider, w.chat.tr
 	w.chat.mu.Unlock()
+	if e.IsError && (e.Kind == chattransport.EventExit || e.Kind == chattransport.EventResult) {
+		if durable, ok := tr.(*chattransport.Durable); ok {
+			if pending := durable.Pending(); pending != nil && pending.ID == e.TurnID && pending.Owner {
+				w.restoreStructuredTurn(*pending, e.Text)
+			}
+		}
+	}
 	if e.Kind == chattransport.EventExit && e.IsError {
-		// The failed turn stays in the durable outbox. Switching transports
-		// never resends it; only a new owner action may submit another turn.
+		w.setChatFailure("Structured chat failed: " + e.Text)
 		w.startBackground(w.workers.context(), func(ctx context.Context) {
-			if !w.isTmuxActive() {
-				return
+			if w.isTmuxActive() {
+				if _, err := w.fallbackNativeChat(ctx); err != nil {
+					w.setChatFailure("Structured chat failed: " + e.Text + ". Paste fallback could not start: " + err.Error())
+				}
 			}
-			out, err := w.fallbackNativeChat(ctx)
-			if err != nil {
-				w.memoryAnswer("Structured chat failed; paste fallback could not start: "+err.Error(), true)
-				return
-			}
-			w.memoryAnswer("Structured chat failed: "+e.Text+". "+out+" Pending text remains in the outbox; no message was resent.", true)
 		})
 	}
 	if e.Kind == chattransport.EventText {
@@ -553,6 +564,26 @@ func (w *Workspace) applyChatEvent(e chattransport.Event) {
 	}
 	if changed {
 		w.requestRepaint()
+	}
+}
+
+func (w *Workspace) restoreStructuredTurn(turn chattransport.Turn, reason string) {
+	w.postUI(w.workers.context(), func() {
+		notice := "Delivery is unconfirmed. Check chat history before resending. /view chat pending shows the saved text."
+		if w.composer != nil && w.composer.Text() == "" {
+			w.composer.SetText(turn.Text)
+			w.say.open.Store(true)
+			w.focusNativeChat(false)
+			notice = "Your message is back in the Board input. " + notice
+		}
+		w.RecordActivity(notice)
+	})
+	for _, echo := range w.sayEchoList() {
+		if echo.turnID == turn.ID {
+			echo.State, echo.Why = sayFailed, reason
+			w.sayNote(echo)
+			break
+		}
 	}
 }
 
@@ -614,7 +645,7 @@ const nativeChatPane = "native:marshal-chat"
 func (w *Workspace) nativeChatDecisionTarget() (string, bool) {
 	w.chat.mu.Lock()
 	defer w.chat.mu.Unlock()
-	if w.chat.tr == nil {
+	if w.chat.tr == nil || (strings.HasPrefix(w.chat.status, "exited") || strings.HasPrefix(w.chat.status, "failed")) {
 		return "", false
 	}
 	return w.chat.provider, true
@@ -808,7 +839,10 @@ func (w *Workspace) stopTmuxChat(ctx context.Context) error {
 	}
 	if isPaneID(chatAgent.paneID) {
 		if err := tmux.KillPane(ctx, chatAgent.paneID); err != nil {
-			return err
+			panes, listErr := tmux.ListPanes(ctx, w.tmuxSession)
+			if listErr != nil || slices.ContainsFunc(panes, func(p tmux.PaneInfo) bool { return p.PaneID == chatAgent.paneID }) {
+				return err
+			}
 		}
 	}
 	w.tmuxMu.Lock()
@@ -965,7 +999,7 @@ func (w *Workspace) nativeChatFrame(th *Theme, cols, rows int) ([]string, int, i
 	w.chat.mu.Lock()
 	defer w.chat.mu.Unlock()
 	state := w.chat.status
-	if w.chat.model != "" {
+	if state == "live" && w.chat.model != "" {
 		state = w.chat.model
 	}
 	w.chat.view.SetHeader(chat.Header{Provider: w.chat.provider, Role: "structured", State: state})
@@ -1111,8 +1145,11 @@ func (w *Workspace) handleNativeChatKey(ctx context.Context, event KeyEvent) boo
 	w.chat.mu.Unlock()
 	if send != "" && tr != nil {
 		w.startBackground(ctx, func(ctx context.Context) {
-			if err := w.sendNativeTurn(ctx, tr, chattransport.NewTurn(send)); err != nil {
+			turn := chattransport.NewTurn(send)
+			turn.Owner = true
+			if err := w.sendNativeTurn(ctx, tr, turn); err != nil {
 				w.nativeChatSendFailed(tr)
+				w.restoreStructuredTurn(turn, err.Error())
 				w.chatNote(chat.Error, err.Error())
 			}
 		})

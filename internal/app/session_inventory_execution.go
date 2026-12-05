@@ -36,9 +36,11 @@ func (r *Runtime) ExecuteNativeCodexConversation(ctx context.Context, operation,
 	cmd := exec.CommandContext(childCtx, binary, args...)
 	cmd.Dir = r.ProjectRoot()
 	cmd.Env = os.Environ()
-	if err := workerlaunch.Prepare(cmd); err != nil {
+	cleanup, err := workerlaunch.Prepare(cmd)
+	if err != nil {
 		return "", err
 	}
+	defer cleanup()
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("native codex %s failed: %w", operation, err)

@@ -92,8 +92,9 @@ type Session struct {
 
 // Turn is one operator message.
 type Turn struct {
-	ID   string
-	Text string
+	ID    string
+	Text  string
+	Owner bool `json:",omitempty"`
 }
 
 // Transport is one provider's structured conversation mode.
@@ -132,6 +133,7 @@ type ExecRunner struct{}
 
 type execProcess struct {
 	cmd         *exec.Cmd
+	cleanup     func()
 	stdin       io.WriteCloser
 	stdout      io.Reader
 	diagnostics boundedDiagnostics
@@ -140,8 +142,9 @@ type execProcess struct {
 func (p *execProcess) Stdin() io.WriteCloser { return p.stdin }
 func (p *execProcess) Stdout() io.Reader     { return p.stdout }
 func (p *execProcess) Wait() error {
+	defer p.cleanup()
 	if err := p.cmd.Wait(); err != nil {
-		if detail := OneLine(p.diagnostics.String(), 512); detail != "" {
+		if detail := LastDiagnosticLine(p.diagnostics.String()); detail != "" {
 			return fmt.Errorf("%w: %s", err, detail)
 		}
 		return err
@@ -155,14 +158,32 @@ func (p *execProcess) Kill() error {
 	return p.cmd.Process.Kill()
 }
 
-// boundedDiagnostics consumes all stderr while retaining a small prefix.
+// LastDiagnosticLine returns the last substantive line of provider stderr
+// or a dead pane capture, with joined terminal wraps supplied by the caller.
+func LastDiagnosticLine(output string) string {
+	lines := strings.Split(strings.TrimSpace(output), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := strings.TrimSpace(lines[i])
+		if line != "" && !strings.HasPrefix(line, "Pane is dead (") {
+			return line
+		}
+	}
+	return ""
+}
+
+// Retain the diagnostic tail: startup errors often follow routine warnings.
 type boundedDiagnostics struct{ bytes.Buffer }
 
 func (b *boundedDiagnostics) Write(p []byte) (int, error) {
+	const limit = 64 << 10
 	n := len(p)
-	if left := 4096 - b.Len(); left > 0 {
-		_, _ = b.Buffer.Write(p[:min(left, len(p))])
+	if n >= limit {
+		b.Reset()
+		p = p[n-limit:]
+	} else if excess := b.Len() + n - limit; excess > 0 {
+		b.Next(excess)
 	}
+	_, _ = b.Buffer.Write(p)
 	return n, nil
 }
 
@@ -170,9 +191,16 @@ func (ExecRunner) Start(ctx context.Context, binary, dir string, args, env []str
 	cmd := exec.CommandContext(ctx, binary, args...)
 	cmd.Dir = dir
 	cmd.Env = env
-	if err := workerlaunch.Prepare(cmd); err != nil {
+	cleanup, err := workerlaunch.Prepare(cmd)
+	if err != nil {
 		return nil, err
 	}
+	started := false
+	defer func() {
+		if !started {
+			cleanup()
+		}
+	}()
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -183,20 +211,18 @@ func (ExecRunner) Start(ctx context.Context, binary, dir string, args, env []str
 	}
 	// Bound diagnostics and surface rejection text through events, never directly
 	// through the Board's terminal.
-	process := &execProcess{cmd: cmd, stdin: stdin, stdout: stdout}
+	process := &execProcess{cmd: cmd, cleanup: cleanup, stdin: stdin, stdout: stdout}
 	cmd.Stderr = &process.diagnostics
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
+	started = true
 	return process, nil
 }
 
 func (ExecRunner) Output(ctx context.Context, binary string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, binary, args...)
-	if err := workerlaunch.Prepare(cmd); err != nil {
-		return nil, err
-	}
-	return cmd.Output()
+	return workerlaunch.Output(cmd)
 }
 
 // New returns the structured transport for a Marshal provider, or

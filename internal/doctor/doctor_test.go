@@ -13,6 +13,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/testutil/testgit"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 func TestCheckHealthyRuntime(t *testing.T) {
@@ -62,6 +63,9 @@ func TestDefaultCheckDoesNotProbeOptionalProviders(t *testing.T) {
 		if name == "git" || name == "bwrap" {
 			return availableTools(name)
 		}
+		if name == "/usr/bin/sandbox-exec" && workerlaunch.OSConfinement {
+			return name, nil
+		}
 		t.Fatalf("unexpected provider lookup for %s", name)
 		return "", os.ErrNotExist
 	}, Run: successfulProbe})
@@ -89,7 +93,7 @@ func TestMissingCodexAndBwrapAreDegraded(t *testing.T) {
 	if report.Verdict != Degraded || report.Check("codex").Verdict != Degraded {
 		t.Fatalf("report = %#v", report)
 	}
-	if runtime.GOOS == "darwin" {
+	if !workerlaunch.OSConfinement || runtime.GOOS == "darwin" {
 		if report.Check("bwrap").Verdict != Optional {
 			t.Fatalf("bwrap on darwin should be optional, got %#v", report.Check("bwrap"))
 		}
@@ -100,7 +104,56 @@ func TestMissingCodexAndBwrapAreDegraded(t *testing.T) {
 	}
 }
 
+func TestDefaultDoctorDoesNotProbeBubblewrap(t *testing.T) {
+	if workerlaunch.OSConfinement {
+		t.Skip("default edition uses provider sandboxes")
+	}
+	report := Report{Verdict: Pass}
+	lookup := func(string) (string, error) {
+		t.Fatal("default doctor tried to look up bubblewrap")
+		return "", os.ErrNotExist
+	}
+	run := func(context.Context, string, ...string) (string, error) {
+		t.Fatal("default doctor tried to run bubblewrap")
+		return "", os.ErrNotExist
+	}
+	probeBwrapForOS(t.Context(), "linux", lookup, run, reportAdder(&report))
+	if check := report.Check("bwrap"); check == nil || check.Verdict != Optional || report.Verdict != Pass {
+		t.Fatalf("default doctor reported missing bubblewrap as a problem: %+v", report)
+	}
+}
+
+func TestDoctorReportsMissingSeatbeltOnlyInGoverned(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("Seatbelt is macOS-only")
+	}
+	repo := doctorRepo(t)
+	if _, err := app.Bootstrap(t.Context(), repo.Path()); err != nil {
+		t.Fatal(err)
+	}
+	report := Check(t.Context(), repo.Path(), Options{Readiness: healthyReadiness(), Run: successfulProbe, Lookup: func(name string) (string, error) {
+		if name == "/usr/bin/sandbox-exec" {
+			if !workerlaunch.OSConfinement {
+				t.Fatal("default doctor looked up Seatbelt")
+			}
+			return "", os.ErrNotExist
+		}
+		return availableTools(name)
+	}})
+	check := report.Check("sandbox-exec")
+	if workerlaunch.OSConfinement {
+		if check == nil || check.Verdict != Degraded {
+			t.Fatalf("governed Seatbelt check = %#v", check)
+		}
+	} else if check != nil || report.Verdict != Pass {
+		t.Fatalf("default doctor reported Seatbelt as a problem: %+v", report)
+	}
+}
+
 func TestBwrapPlatformBehaviour(t *testing.T) {
+	if !workerlaunch.OSConfinement {
+		t.Skip("requires Marshal OS confinement in the governed edition")
+	}
 	missingLookup := func(string) (string, error) { return "", os.ErrNotExist }
 	t.Run("darwin_missing_bwrap_is_optional_and_does_not_degrade", func(t *testing.T) {
 		report := Report{Verdict: Pass}

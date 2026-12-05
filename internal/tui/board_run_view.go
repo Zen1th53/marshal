@@ -388,6 +388,9 @@ func pctLeft(window string, pct int) string {
 // chatText is the chat's health: bound, stage, answers, restarts and
 // rebinds.
 func chatText(c vm.Chat, now time.Time) string {
+	if c.Stage == "failed" {
+		return joinDot("chat failed", c.Error, "Enter on Board to retry")
+	}
 	bound := "chat not bound"
 	if c.Bound {
 		bound = "chat bound"

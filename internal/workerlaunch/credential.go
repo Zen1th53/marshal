@@ -27,14 +27,13 @@ func CredentialPath() (string, error) {
 // darwinResolverSocket is the system DNS resolver endpoint on macOS.
 const darwinResolverSocket = "/private/var/run/mDNSResponder"
 
-// Prepare scrubs authority from the environment and installs a filesystem deny
-// boundary even before an operator credential is created. exec.Cmd closes inherited file
-// descriptors; explicit protocol descriptors are checked separately below.
-// Call this after assembling argv and env, before attaching protocol pipes.
-func Prepare(cmd *exec.Cmd) error {
+// Prepare scrubs operator authority and checks explicit protocol descriptors.
+// Governed builds also install an OS boundary before the provider starts.
+// Call the returned cleanup after a startup failure or after waiting for exit.
+func Prepare(cmd *exec.Cmd) (func(), error) {
 	path, err := CredentialPath()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	return prepare(cmd, path)
 }
@@ -62,53 +61,75 @@ func PrepareSupervised(cmd *exec.Cmd) error {
 	// through our trusted path so later replacement of that alias has no effect.
 	cmd.Path = binary
 	cmd.Args[0] = binary
-	return prepareCommand(cmd, path, true)
+	return prepareCommand(cmd, path, true, "", "")
 }
 
-func prepare(cmd *exec.Cmd, path string) error {
+func prepare(cmd *exec.Cmd, path string) (func(), error) {
+	if !OSConfinement {
+		_, err := prepareLaunch(cmd, path, false)
+		return func() {}, err
+	}
 	bootstrap := socketSandboxCommand(append([]string{cmd.Path}, cmd.Args[1:]...))
 	if bootstrap {
 		binary, err := bubblewrapBinary()
 		if err != nil {
-			return err
+			return nil, err
 		}
 		// Pin automatically recognized envelopes just like PrepareSupervised:
 		// a mutable PATH alias must not replace the trusted bootstrap later.
 		cmd.Path, cmd.Args[0] = binary, binary
 	}
-	return prepareCommand(cmd, path, bootstrap)
+	argv, rules, temp, err := codexOuterSandbox(runtime.GOOS, append([]string{cmd.Path}, cmd.Args[1:]...), cmd.Environ(), cmd.Dir)
+	if err != nil {
+		return nil, err
+	}
+	if rules != "" {
+		cmd.Path, cmd.Args = argv[0], argv
+	}
+	cleanup := codexScratchCleanup(temp)
+	if err := prepareCommand(cmd, path, bootstrap, rules, relayForCodexRules(rules, argv)); err != nil {
+		cleanup()
+		return nil, err
+	}
+	return cleanup, nil
 }
 
-func prepareCommand(cmd *exec.Cmd, path string, bootstrap bool) error {
+func relayForCodexRules(rules string, argv []string) string {
+	if rules == "" {
+		return ""
+	}
+	return codexMCPRelay(argv)
+}
+
+func prepareLaunch(cmd *exec.Cmd, path string, requireDirectory bool) (string, error) {
 	env := cmd.Env
 	if env == nil {
 		env = os.Environ()
 	}
 	cmd.Env = scrub(env, path)
 	directory := filepath.Dir(path)
-	if err := os.Mkdir(directory, 0700); err != nil && !os.IsExist(err) {
-		return fmt.Errorf("operator credential directory: %w", err)
-	}
 	dirInfo, err := os.Lstat(directory)
-	if err != nil {
-		return err
+	if err != nil && (requireDirectory || !os.IsNotExist(err)) {
+		return "", err
 	}
-	if err := validateDirectory(dirInfo); err != nil {
-		return err
-	}
-	directory, err = filepath.EvalSymlinks(directory)
-	if err != nil {
-		return err
+	if err == nil {
+		if err := validateDirectory(dirInfo); err != nil {
+			return "", err
+		}
+		directory, err = filepath.EvalSymlinks(directory)
+		if err != nil {
+			return "", err
+		}
 	}
 	canonical := filepath.Join(directory, filepath.Base(path))
 	cmd.Env = scrub(cmd.Env, canonical)
 	info, err := os.Lstat(path)
 	if err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("operator credential boundary: %w", err)
+		return "", fmt.Errorf("operator credential boundary: %w", err)
 	}
 	if err == nil {
 		if err := validateCredential(info); err != nil {
-			return err
+			return "", err
 		}
 	}
 	files := append([]*os.File(nil), cmd.ExtraFiles...)
@@ -123,23 +144,37 @@ func prepareCommand(cmd *exec.Cmd, path string, bootstrap bool) error {
 		}
 		fdInfo, err := f.Stat()
 		if err != nil {
-			return err
+			return "", err
 		}
 		// A directory descriptor can retain access to the original filesystem
 		// across a mount boundary, including a credential created after launch.
 		// Provider protocols use pipes. An inherited socket could already be
 		// connected to a host broker, bypassing pathname and network isolation.
 		if fdInfo.IsDir() {
-			return fmt.Errorf("operator credential boundary: directory descriptor refused")
+			return "", fmt.Errorf("operator credential boundary: directory descriptor refused")
 		}
 		if fdInfo.Mode()&os.ModeSocket != 0 {
-			return fmt.Errorf("operator credential boundary: socket descriptor refused")
+			return "", fmt.Errorf("operator credential boundary: socket descriptor refused")
 		}
 		if info != nil && os.SameFile(info, fdInfo) {
-			return fmt.Errorf("operator credential boundary: credential descriptor refused")
+			return "", fmt.Errorf("operator credential boundary: credential descriptor refused")
 		}
 	}
 
+	return canonical, nil
+}
+
+func prepareCommand(cmd *exec.Cmd, path string, bootstrap bool, additionalRules, codexRelay string) error {
+	// Explicitly supervised launches also use this mount target in default
+	// builds. Create it before bubblewrap can make a world-readable mount point.
+	if err := os.Mkdir(filepath.Dir(path), 0700); err != nil && !os.IsExist(err) {
+		return fmt.Errorf("operator credential directory: %w", err)
+	}
+	canonical, err := prepareLaunch(cmd, path, true)
+	if err != nil {
+		return err
+	}
+	directory := filepath.Dir(canonical)
 	args := append([]string{cmd.Path}, cmd.Args[1:]...)
 	// This assertion runs inside the boundary and must succeed before any worker
 	// code executes. Failure never falls back to an unrestricted launch.
@@ -154,7 +189,7 @@ func prepareCommand(cmd *exec.Cmd, path string, bootstrap bool) error {
 				break
 			}
 		}
-		profile := `(version 1)(allow default)(deny file-read* file-write* (subpath ` + strconv.Quote(directory) + `))(deny file-write-unlink` + ancestors.String() + `)(deny network-outbound network-inbound (subpath ` + strconv.Quote(directory) + `))(deny process-info* (target others))`
+		profile := `(version 1)(allow default)` + additionalRules + `(deny file-read* file-write* (subpath ` + strconv.Quote(directory) + `))(deny file-write-unlink` + ancestors.String() + `)(deny network-outbound network-inbound (subpath ` + strconv.Quote(directory) + `))(deny process-info* (target others))`
 		for _, fallbackDir := range operatorSocketFallbackDirectories() {
 			if fallbackDir == directory {
 				continue
@@ -171,7 +206,11 @@ func prepareCommand(cmd *exec.Cmd, path string, bootstrap bool) error {
 		// known tmux directories and sockets moved to a different pathname.
 		// Only host-registered worker protocol endpoints are exceptions.
 		unixDeny := `(deny network-outbound (require-all (remote unix-socket)`
-		for _, socket := range allowedWorkerSockets() {
+		grants := allowedWorkerSockets()
+		if codexRelay != "" {
+			grants = append(grants, codexRelay)
+		}
+		for _, socket := range grants {
 			unixDeny += `(require-not (literal ` + strconv.Quote(socket) + `))`
 			profile += `(allow network-outbound (literal ` + strconv.Quote(socket) + `))`
 			// A granted name must not be replaced or moved by a worker.
@@ -311,10 +350,16 @@ func scrub(env []string, path string) []string {
 // Command constructs the same boundary for a command submitted to tmux. The
 // environment helper scrubs the server's live environment, including stale keys
 // that did not exist in the attaching client's environment.
-func Command(command []string) ([]string, error) {
+func Command(command []string) ([]string, func(), error) {
+	return CommandInDir(command, "", nil, nil)
+}
+
+// CommandInDir prepares an argv whose working directory is set by tmux.
+// Call cleanup if tmux fails to start the command. The pane cleans up on exit.
+func CommandInDir(command []string, dir string, env []string, wrapDir func(string, []string) []string) ([]string, func(), error) {
 	path, err := CredentialPath()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if len(command) == 0 {
 		command = []string{"/bin/sh"}
@@ -323,23 +368,51 @@ func Command(command []string) ([]string, error) {
 	}
 	executable, err := os.Executable()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	if !OSConfinement {
+		if wrapDir != nil {
+			command = wrapDir(dir, command)
+		}
+		return append([]string{executable, environmentArg, path}, command...), func() {}, nil
 	}
 	bootstrap := socketSandboxCommand(command)
 	if bootstrap {
 		binary, err := bubblewrapBinary()
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		// The tmux environment helper must execute the same trusted bootstrap
 		// that was recognized above, even if its PATH alias is later replaced.
 		command = append([]string{binary}, command[1:]...)
 	}
-	cmd := exec.Command(executable, append([]string{environmentArg, path}, command...)...)
-	if err := prepareCommand(cmd, path, bootstrap); err != nil {
-		return nil, err
+	command, rules, temp, err := codexOuterSandbox(runtime.GOOS, command, append(os.Environ(), env...), dir)
+	if err != nil {
+		return nil, nil, err
 	}
-	return cmd.Args, nil
+	relay := relayForCodexRules(rules, command)
+	if wrapDir != nil {
+		command = wrapDir(dir, command)
+	}
+	cmd := exec.Command(executable, append([]string{environmentArg, path}, command...)...)
+	cleanup := codexScratchCleanup(temp)
+	if err := prepareCommand(cmd, path, bootstrap, rules, relay); err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	if temp != "" {
+		// tmux owns the running pane and can outlive this caller. Use -p
+		// so the cleanup shell ignores functions from the pane environment.
+		cmd.Args = append([]string{"/bin/sh", "-pc", `
+scratch=$1
+shift
+trap '/bin/rm -rf -- "$scratch"' EXIT
+trap 'exit 129' HUP
+trap 'exit 143' TERM
+"$@"
+`, "codex-scratch", temp}, cmd.Args...)
+	}
+	return cmd.Args, cleanup, nil
 }
 
 // tmuxSocketDirectories covers the standard per-user locations and the server

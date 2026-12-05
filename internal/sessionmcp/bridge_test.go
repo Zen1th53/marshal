@@ -47,6 +47,7 @@ func TestGovernedSandboxMCPReadOnlyIPC(t *testing.T) {
 		t.Fatalf("build: %v %s", err, out)
 	}
 	t.Setenv("MARSHAL_MCP_BINARY", binary)
+	t.Setenv("HOME", t.TempDir())
 	repo := testgit.New(t)
 	if err := os.WriteFile(filepath.Join(repo.Path(), "source.go"), []byte("package fixture\nfunc BoundSource(){}\n"), 0600); err != nil {
 		t.Fatal(err)

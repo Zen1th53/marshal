@@ -22,7 +22,7 @@ func TestHostWorkerFirstRunNotice(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if strings.Count(errs.String(), "workers run on the host without a sandbox") != 1 {
+	if strings.Count(errs.String(), "workers run on the host using their provider's sandbox settings") != 1 {
 		t.Fatal(errs.String())
 	}
 }

@@ -3,7 +3,7 @@
 Marshal orchestrates multiple AI coding agents across your project. Instead of relying on a single provider for planning, execution, and verification, Marshal coordinates different CLIs to ensure balanced, independently verified work.
 
 > [!WARNING]
-> **Host Execution Notice**: Worker processes execute directly on your host machine with your user privileges and without a sandbox. Ensure you trust the goals and instructions given to each provider.
+> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. Ensure you trust the goals and instructions given to each provider.
 
 ---
 

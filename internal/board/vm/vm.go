@@ -376,6 +376,7 @@ type Chat struct {
 	InputKnown bool // InputClear means something only when set
 	Answered   int
 	Stage      string
+	Error      string
 }
 
 // Check is one readiness row.

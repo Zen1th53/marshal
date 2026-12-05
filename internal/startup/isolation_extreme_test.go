@@ -26,7 +26,7 @@ func TestMarshalStartupPermittedWithoutSandbox(t *testing.T) {
 		t.Fatalf("isolation flags removed capabilities: %+v", assessment.Capabilities)
 	}
 	for id, want := range map[string]string{
-		"env.sandbox": "Workers run on this computer without a sandbox, with your account's file and network access.",
+		"env.sandbox": "Workers run on this computer using their provider's sandbox settings.",
 		"env.network": "Workers use your normal network connection. Marshal does not limit where they connect.",
 	} {
 		check, ok := assessment.Check(id)

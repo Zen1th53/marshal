@@ -1,11 +1,16 @@
 package tui
 
 import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/permission"
+	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
 func TestCollectV2ChatRequestsAndState(t *testing.T) {
@@ -107,5 +112,88 @@ func TestNoteChatOnceLogsOncePerBlockage(t *testing.T) {
 	w.noteChatOnce(chatQueuedOwnerInput)
 	if count() != 2 {
 		t.Fatalf("new blockage not logged: %d", count())
+	}
+}
+
+func TestMarshalChatCrashLoop(t *testing.T) {
+	var crash chatCrashLoop
+	for i, want := range []time.Duration{time.Second, 2 * time.Second, 0} {
+		delay, retry := crash.exited(time.Second)
+		if delay != want || retry != (i < 2) {
+			t.Fatalf("exit %d: delay=%v, retry=%v", i+1, delay, retry)
+		}
+	}
+	if _, retry := crash.exited(time.Minute); !retry {
+		t.Fatal("a long-lived chat should restart")
+	}
+	if delay, retry := crash.exited(time.Second); delay != time.Second || !retry {
+		t.Fatalf("restart budget did not reset: %v, %v", delay, retry)
+	}
+}
+
+func TestFailedMarshalChatHeader(t *testing.T) {
+	w := emptyBoardWorkspace(t)
+	reason := "thread/start failed: " + strings.Repeat("full error detail ", 40) + "exit 71"
+	w.tmuxActiveWins = map[string]*activeTmuxAgent{"marshal-chat": {paneID: "%1", state: "failed"}}
+	w.setChatFailure(reason)
+	var b vm.Board
+	w.collectV2Chat(&b)
+	title, _ := dockStripTitle(dockStripOf(b), true, 42, true)
+	run := chatText(b.Chat, time.Now())
+	if b.Chat.Bound || b.Chat.Stage != "failed" || strings.Contains(title+run, "live") ||
+		!strings.Contains(title, reason) || !strings.Contains(run, reason) {
+		t.Fatalf("failed chat projection: %+v, title=%q, run=%q", b.Chat, title, run)
+	}
+}
+
+func TestResumedCodexChatReplacesMarshalMCPOverrides(t *testing.T) {
+	args := []string{"resume", "thread", "-c", `mcp_servers.marshal.command="marshal"`,
+		`--config=mcp_servers.marshal.args=["mcp","serve"]`, "-c", `mcp_servers.other.command="other"`,
+		"--", `-c`, `mcp_servers.marshal.command="literal prompt"`}
+	flags := []string{"-c", `mcp_servers.marshal.command="/usr/bin/nc"`, "-c", `mcp_servers.marshal.args=["-U","/tmp/chat.sock"]`}
+	want := append(append([]string(nil), flags...), "resume", "thread", "-c", `mcp_servers.other.command="other"`,
+		"--", "-c", `mcp_servers.marshal.command="literal prompt"`)
+	if got := replaceCodexMarshalMCP(t.TempDir(), args, flags); !slices.Equal(got, want) {
+		t.Fatalf("resumed argv = %q, want %q", got, want)
+	}
+}
+
+func TestBoardF11RetriesDeadDockedChat(t *testing.T) {
+	dir := t.TempDir()
+	binary, log := filepath.Join(dir, "tmux"), filepath.Join(dir, "calls")
+	t.Setenv("MARSHAL_TEST_TMUX_KEY_LOG", log)
+	script := `#!/bin/sh
+printf '%s\n' "$*" >> "$MARSHAL_TEST_TMUX_KEY_LOG"
+case "$1:$5" in
+	display-message:'#{session_id}') echo '$0';;
+	display-message:'#{pane_id}') echo '%7';;
+esac
+`
+	if err := os.WriteFile(binary, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	tmux.SetBinaryPath(binary)
+	t.Cleanup(tmux.ResetBinaryPath)
+	w := emptyBoardWorkspace(t)
+	defer w.Close()
+	w.tmuxSession = tmux.SessionName(w.providerRoot())
+	w.tmuxMarshalPaneID = "%0"
+	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{provider: "codex", paneID: "%7", state: "failed"}
+
+	if err := w.bindBoardDockKeys(t.Context(), "%0", "%7", w.providerRoot()); err != nil {
+		t.Fatal(err)
+	}
+	w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyF11})
+	calls, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"if-shell -F -t %7 '#{pane_dead}' 'send-keys -t %0 F11' 'select-pane -t %7'",
+		"kill-pane -t %7",
+	} {
+		if !strings.Contains(string(calls), want) {
+			t.Errorf("missing tmux call %q:\n%s", want, calls)
+		}
 	}
 }

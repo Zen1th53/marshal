@@ -1,4 +1,4 @@
-//go:build darwin || linux
+//go:build governed && (darwin || linux)
 
 package workerlaunch
 

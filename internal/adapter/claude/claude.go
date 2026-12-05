@@ -15,6 +15,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/sessionmcp"
 	"github.com/Zen1th53/marshal/internal/workerenv"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 type Client struct {
@@ -120,11 +121,13 @@ func (c *Client) Run(ctx context.Context, request adapter.Request) (adapter.Resu
 	if err != nil {
 		return adapter.Result{}, err
 	}
-	// Run is the governed worker path: MARSHAL supplies confinement and
-	// approval/merge review. Native sessions use a separate launcher.
+	permissionMode := "acceptEdits"
+	if workerlaunch.OSConfinement {
+		permissionMode = "bypassPermissions"
+	}
 	args := []string{
 		"-p", string(prompt), "--output-format", "json",
-		"--permission-mode", "bypassPermissions", "--permission-prompts", "none",
+		"--permission-mode", permissionMode, "--permission-prompts", "none",
 	}
 	if request.Model != "" {
 		if err := ValidateDangerousFlags([]string{request.Model}); err != nil {
