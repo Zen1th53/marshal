@@ -27,6 +27,10 @@ type BriefContext struct {
 	// Returned lists why earlier attempts at the task were sent back, oldest
 	// first, so rework starts from the reasons instead of repeating them.
 	Returned []string
+	// FailedChecks carries the runtime's own output of each check that failed
+	// on the newest returned attempt, bounded, so rework starts from the exact
+	// failure rather than a summary of it.
+	FailedChecks []string
 	// Requirements, Index and Note come from the approved plan pack: what
 	// the person asked for, how the tasks fit together, and this task's own
 	// note. They are empty for a run drafted without a pack.
@@ -66,7 +70,67 @@ func (s *MarshalService) briefContextFromTask(ctx context.Context, runID string,
 		return bc, err
 	}
 	bc.Returned = returned
+	failed, err := s.lastFailedChecks(ctx, runID, t)
+	if err != nil {
+		return bc, err
+	}
+	bc.FailedChecks = failed
 	return bc, nil
+}
+
+// Bounds for the failing check output carried into a rework brief.
+const (
+	failedCheckMax       = 4
+	failedCheckTailBytes = 2048
+)
+
+// lastFailedChecks reads the hand-in of the task's newest returned attempt
+// and renders each check that failed there with its exit code and the tail
+// of its runtime-observed output. A missing hand-in carries nothing.
+func (s *MarshalService) lastFailedChecks(ctx context.Context, runID string, t marshal.Task) ([]string, error) {
+	returns := taskReturns(t)
+	if returns == 0 || s.Store == nil {
+		return nil, nil
+	}
+	stored, err := s.Store.GetMarshalHandIn(ctx, runID, t.PlanTaskID, returns+t.EvidenceAttemptBase)
+	if errors.Is(err, model.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return failedCheckOutput(stored.Value), nil
+}
+
+// failedCheckOutput renders the failing checks of one hand-in: the command,
+// its exit code and the last failedCheckTailBytes of its output.
+func failedCheckOutput(h marshal.HandIn) []string {
+	var out []string
+	for _, check := range h.CheckResults {
+		if check.Passed {
+			continue
+		}
+		if len(out) == failedCheckMax {
+			out = append(out, "(more checks failed; inspect the stored hand-in for their output)")
+			break
+		}
+		record := marshal.CommandRecord{Command: check.Command, ExitCode: -1}
+		for i := len(h.RuntimeObserved) - 1; i >= 0; i-- {
+			if h.RuntimeObserved[i].Command == check.Command {
+				record = h.RuntimeObserved[i]
+				break
+			}
+		}
+		output := strings.TrimSpace(record.Output)
+		if len(output) > failedCheckTailBytes {
+			output = "..." + trimUTF8Suffix(output, failedCheckTailBytes)
+		}
+		if output == "" {
+			output = "(no output recorded)"
+		}
+		out = append(out, fmt.Sprintf("$ %s (exit %d)\n%s", check.Command, record.ExitCode, output))
+	}
+	return out
 }
 
 // taskReturnReasons lists why earlier attempts at the task were returned,

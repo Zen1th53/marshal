@@ -308,6 +308,12 @@ func buildPrompt(req adapter.Request) ([]byte, error) {
 		"allowed_operations": req.AllowedOperations,
 		"evidence_required":  req.EvidenceRequired,
 		"trusted_context":    req.TrustedContext,
+		"rules": []string{
+			"Work only inside the assigned worktree.",
+			"Do not push, rewrite history, deploy, upload externally, or access secrets.",
+			"Report each evidence_required command you ran and its result; never report work as done while one fails.",
+			"If the task cannot be done as given, stop and report exactly what blocks you instead of guessing.",
+		},
 	}
 	return json.Marshal(payload)
 }
