@@ -17,7 +17,7 @@ func looseStateTree(t *testing.T) (dir, outside string) {
 	root := t.TempDir()
 	dir = filepath.Join(root, ".marshal")
 	outside = filepath.Join(root, "outside")
-	for _, d := range []string{dir, outside, filepath.Join(dir, "knowledge"), filepath.Join(dir, "architecture", "review"), filepath.Join(dir, "briefing", "claude-1"), filepath.Join(dir, "runtime"), filepath.Join(dir, "worktrees", "task-1")} {
+	for _, d := range []string{dir, outside, filepath.Join(dir, "knowledge"), filepath.Join(dir, "architecture", "review"), filepath.Join(dir, "briefing", "claude-1"), filepath.Join(dir, "runtime"), filepath.Join(dir, "worktrees", "task-1"), filepath.Join(dir, "branches", "T1"), filepath.Join(dir, "checkpoints", "cp-1")} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -31,6 +31,8 @@ func looseStateTree(t *testing.T) (dir, outside string) {
 		"runtime/control-centre-binary":     0o777,
 		"artifact-read-only":                0o444,
 		"worktrees/task-1/main.go":          0o644,
+		"branches/T1/run.sh":                0o755,
+		"checkpoints/cp-1/notes.txt":        0o644,
 	}
 	for name, mode := range files {
 		path := filepath.Join(dir, name)
@@ -54,7 +56,7 @@ func looseStateTree(t *testing.T) (dir, outside string) {
 	if err := os.Link(target, filepath.Join(dir, "runtime", "hard")); err != nil {
 		t.Fatal(err)
 	}
-	for _, d := range []string{dir, filepath.Join(dir, "knowledge"), filepath.Join(dir, "architecture"), filepath.Join(dir, "architecture", "review"), filepath.Join(dir, "briefing"), filepath.Join(dir, "briefing", "claude-1"), filepath.Join(dir, "runtime"), filepath.Join(dir, "worktrees"), filepath.Join(dir, "worktrees", "task-1"), outside} {
+	for _, d := range []string{dir, filepath.Join(dir, "knowledge"), filepath.Join(dir, "architecture"), filepath.Join(dir, "architecture", "review"), filepath.Join(dir, "briefing"), filepath.Join(dir, "briefing", "claude-1"), filepath.Join(dir, "runtime"), filepath.Join(dir, "worktrees"), filepath.Join(dir, "worktrees", "task-1"), filepath.Join(dir, "branches"), filepath.Join(dir, "checkpoints"), outside} {
 		if err := os.Chmod(d, 0o777); err != nil {
 			t.Fatal(err)
 		}
@@ -110,6 +112,12 @@ func TestRepairStatePermissionsWholeTree(t *testing.T) {
 		// Worktree checkouts are the project's own files.
 		"worktrees/task-1":         0o777,
 		"worktrees/task-1/main.go": 0o644,
+		// Task checkouts reach the project at merge, and a checkpoint's
+		// digest covers its files' modes: the folders close, the files keep.
+		"branches":                   0o700,
+		"branches/T1/run.sh":         0o755,
+		"checkpoints":                0o700,
+		"checkpoints/cp-1/notes.txt": 0o644,
 	} {
 		assertStateMode(t, filepath.Join(dir, path), want)
 	}
@@ -120,7 +128,7 @@ func TestRepairStatePermissionsWholeTree(t *testing.T) {
 		t.Errorf("repair did not name the hard link it left: %v", report.Left)
 	}
 	note := report.Notice(".marshal")
-	if !strings.Contains(note, "restored") || !strings.Contains(note, "restored 15 entries") || !strings.Contains(note, ".marshal/runtime/hard") {
+	if !strings.Contains(note, "restored") || !strings.Contains(note, "restored 17 entries") || !strings.Contains(note, ".marshal/runtime/hard") {
 		t.Errorf("notice = %q", note)
 	}
 

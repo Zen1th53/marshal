@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -213,9 +214,16 @@ func (w *stateWalk) entry(dir int, name, rel string, depth int) {
 	w.report.Loose = append(w.report.Loose, rel)
 }
 
-// directory tightens one folder through its own descriptor, then walks it.
-// The folder Marshal checks Git worktrees out into is tightened but not
-// walked: the checkouts are the project's files, not Marshal's state.
+// keptModeFolders are the top-level state folders that are tightened but not
+// walked: what they hold keeps the modes it has on purpose. worktrees and
+// branches are Git checkouts of the project's own files, whose modes reach
+// the project when a task is merged; checkpoints are snapshots whose
+// integrity digest covers each file's mode, so a rollback restores it. The
+// folder itself becomes 0700, so nobody else can reach inside.
+var keptModeFolders = []string{"worktrees", "branches", "checkpoints"}
+
+// directory tightens one folder through its own descriptor, then walks it,
+// except a keptModeFolders folder, which is tightened only.
 func (w *stateWalk) directory(parent int, name, rel string, depth int, stat *unix.Stat_t, loose bool) {
 	fd, err := unix.Openat(parent, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
@@ -242,7 +250,7 @@ func (w *stateWalk) directory(parent int, name, rel string, depth int, stat *uni
 		}
 		w.report.Loose = append(w.report.Loose, rel)
 	}
-	if depth >= stateWalkMaxDepth || depth == 1 && name == "worktrees" {
+	if depth >= stateWalkMaxDepth || depth == 1 && slices.Contains(keptModeFolders, name) {
 		return
 	}
 	names, err := dir.Readdirnames(-1)

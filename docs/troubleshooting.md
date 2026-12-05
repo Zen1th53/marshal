@@ -221,8 +221,10 @@ When Marshal opens the project, opens local controls, or starts its MCP server,
 it restores owner-only permissions on everything in `.marshal` that it owns, not
 only the folder and the database: the knowledge index, the architecture review,
 the chat briefings and the rest. Folders are set to `0700`; files lose their
-group and other permissions (a read-only file stays read-only). Git worktree
-checkouts under `.marshal/worktrees` are left as they are. Marshal never follows
+group and other permissions (a read-only file stays read-only). The files in
+`.marshal/worktrees`, `.marshal/branches` (task checkouts of your project) and
+`.marshal/checkpoints` (snapshots that restore each file's mode) keep their
+modes; those folders themselves become `0700`, so nobody else can reach them. Marshal never follows
 a symbolic link, and never changes an entry owned by another account or a file
 with a second hard link; it names those so you can fix them yourself
 (`chmod go-rwx <path>`). It refuses a state folder or database owned by another
