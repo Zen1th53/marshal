@@ -158,9 +158,9 @@ func marshalFixture(t *testing.T, n int, databasePath ...string) (*MarshalServic
 // marshalUserCloseFixture makes the two-stage acceptance policy explicit for
 // tests that exercise verification and a later user close. Production defaults
 // remain independently tested and standing authorization fixtures opt in.
-func marshalUserCloseFixture(t *testing.T, n int) (*MarshalService, string) {
+func marshalUserCloseFixture(t *testing.T, n int, databasePath ...string) (*MarshalService, string) {
 	t.Helper()
-	s, repo := marshalFixture(t, n)
+	s, repo := marshalFixture(t, n, databasePath...)
 	settings, err := s.Store.GetMarshalSettings(t.Context(), s.ProjectID)
 	if err != nil {
 		t.Fatal(err)

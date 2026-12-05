@@ -767,6 +767,7 @@ func (h *CommandHandler) handleHarness(ctx context.Context, args []string) (stri
 		// command, or the Marshal), write the same Activity note and refresh
 		// every surface that shows the provider's state now.
 		h.ws.recordVerifyNote(provider, out, nil)
+		h.ws.providerChecked(args[1])
 		h.ws.refreshProviders(ctx)
 		h.ws.requestRepaint()
 		return out, nil

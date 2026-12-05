@@ -20,3 +20,6 @@ func effectiveEditionReviewPolicy(p ReviewPolicy) ReviewPolicy {
 	}
 	return eff
 }
+
+// ManualSafeguardsOptional indicates whether the owner may skip run checks and review.
+const ManualSafeguardsOptional = false

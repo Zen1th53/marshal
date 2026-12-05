@@ -33,7 +33,8 @@ func TestPlainCommandErrorTable(t *testing.T) {
 		{"deadline", fmt.Errorf("call: %w", context.DeadlineExceeded), "/approve took too long and was stopped. Try again."},
 		{"invalid", fmt.Errorf("%w: session ID is required", model.ErrInvalid), "/approve didn't work: session ID is required."},
 		{"invalid already punctuated", fmt.Errorf("%w: give a run id?", model.ErrInvalid), "/approve didn't work: give a run id?"},
-		{"other", errors.New("boom: open /home/x/state.db: no such file"), "/approve didn't work. The details are in .marshal/logs/tui-errors.log."},
+		{"other", errors.New("boom: open /home/x/state.db: no such file"), "/approve didn't work: no such file. The details are in .marshal/logs/tui-errors.log."},
+		{"other with a path last", errors.New("boom: open /home/x/state.db"), "/approve didn't work. The details are in .marshal/logs/tui-errors.log."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := plainCommandError("/approve apr", tc.err)
@@ -69,7 +70,8 @@ func TestPlainCommandErrorFallbackRule(t *testing.T) {
 		{"Install Codex to use this command.", "Install Codex to use this command."},
 		{"/codex is not installed here.", "/codex is not installed here."},
 		{strings.Repeat("a", 160), strings.Repeat("a", 160)},
-		{"read runs: open state failed", generic},
+		{"read runs: open state failed", "/doctor didn't work: open state failed. The details are in .marshal/logs/tui-errors.log."},
+		{"read runs: open RUN-abc failed", generic},
 		{"two\nlines", generic},
 		{"cannot open /home/me/project/state.db", generic},
 		{"look in /var/state", generic},

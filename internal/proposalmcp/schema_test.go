@@ -18,6 +18,8 @@ func proposalExample(action string) map[string]any {
 		"question": "Which?", "choices": `["a","b"]`, "card": `[]`, "ids": `["task-1"]`,
 		"key": "acceptance-mode", "value": "marshal", "path": "/abs/path", "provider": "codex",
 		"task_id": "task-1", "target_worker": "claude", "fresh_session": true,
+		"title": "Add mul", "instructions": "Add mul(a, b) to calc.py.", "acceptance": []string{"mul works"},
+		"files": []string{"calc.py"}, "check": "python3 -m pytest -q", "stage": "architecture",
 	}
 	out := map[string]any{"action": action}
 	required, _, _ := ProposalActionKeys(action)
@@ -28,7 +30,7 @@ func proposalExample(action string) map[string]any {
 }
 
 func TestProposalSchemaMatchesLiveAcceptedActions(t *testing.T) {
-	want := []string{"decide", "intake", "ask", "requirements", "hold", "release", "setting", "continue", "read", "memory", "accept", "return", "approve", "amend-approve", "amend-deny", "close", "resume", "deliver", "amend", "architecture", "retry", "reassign", "harness-verify", "goal", "approve-task"}
+	want := []string{"decide", "intake", "ask", "requirements", "hold", "release", "setting", "continue", "read", "memory", "accept", "return", "approve", "amend-approve", "amend-deny", "close", "resume", "deliver", "amend", "architecture", "retry", "reassign", "harness-verify", "goal", "approve-task", "order", "stage"}
 	if !slices.Equal(LiveProposalActions, want) {
 		t.Fatalf("live actions = %v, want %v", LiveProposalActions, want)
 	}

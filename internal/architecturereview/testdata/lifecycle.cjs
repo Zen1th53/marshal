@@ -5,16 +5,19 @@ class Element {
   constructor(tag='div'){this.tagName=tag;this.localName=tag;this.children=[];this.attributes={};this.dataset={};this.style={};this.hidden=false;this.value='';this.textContent='';this.className='';this.options=[{},{}];this.classList={remove:name=>{this.className=this.className.split(' ').filter(n=>n!==name).join(' ');},toggle:(name,on)=>{const names=new Set(this.className.split(' '));if(on)names.add(name);else names.delete(name);this.className=[...names].join(' ');}};}
   contains(item){return this===item||this.children.some(child=>child.contains?.(item));}
   get firstChild(){return this.children[0];}
+  querySelectorAll(selector){const out=[],walk=n=>{for(const c of n.children||[]){if(c&&typeof c==='object'&&matchesSelector(c,selector))out.push(c);walk(c);}};walk(this);return out;}
   get firstElementChild(){return this.firstChild;}
   getAttribute(k){return this.attributes[k];}
   toggleAttribute(k,on){if(on)this.attributes[k]='';else delete this.attributes[k];}
   setAttribute(k,v){this.attributes[k]=String(v);if(k==='class')this.className=v;if(k.startsWith('data-'))this.dataset[k.slice(5)]=v;}
   append(...items){for(const item of items)Object.defineProperty(item,'parentNode',{value:this,writable:true,configurable:true});this.children.push(...items);} replaceChildren(...items){this.children=[];this.append(...items);} focus(){} remove(){if(this.parentNode)this.parentNode.children=this.parentNode.children.filter(n=>n!==this);} querySelector(){return null;} getComputedTextLength(){return 0;}
 }
+// Enough of CSS selectors for the page: [attr], [attr=value], .class and tag, comma-separated.
+function matchesSelector(n,selector){return selector.split(',').some(one=>{one=one.trim();const m=/^\[([\w-]+)(?:=["']?([^"'\]]*)["']?)?\]$/.exec(one);if(m){const v=m[1].startsWith('data-')?n.dataset?.[m[1].slice(5)]:n.attributes?.[m[1]];return m[2]===undefined?v!==undefined&&v!=='':String(v)===m[2];}if(one.startsWith('.'))return String(n.className||'').split(' ').includes(one.slice(1));return n.tagName===one;});}
 const elements=new Map(),get=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);};
 const document={getElementById:get,createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag),createTextNode:text=>({textContent:text}),documentElement:{},body:new Element(),querySelector:selector=>get(selector),querySelectorAll:()=>[]};
 const page=fs.readFileSync(process.argv[2],'utf8'),fixture=JSON.parse(fs.readFileSync(process.argv[3],'utf8'));
-const pageContext=(document,search)=>vm.createContext({document,URLSearchParams,location:{search},history:{replaceState(){}},CSS:{escape:x=>x},confirm:()=>true,fetch:()=>{throw Error('Unexpected network call');}});
+const pageContext=(document,search)=>vm.createContext({document,URLSearchParams,setTimeout,location:{search},history:{replaceState(){}},CSS:{escape:x=>x},confirm:()=>true,fetch:()=>{throw Error('Unexpected network call');}});
 const settle=()=>new Promise(resolve=>setImmediate(resolve));
 async function checkLateHistory(run,get,context){
  const previousFetch=context.fetch;
@@ -283,7 +286,7 @@ async function checkRoomy(fail){
  architecture.architecture.components.push(child);
  architecture.digest='live-digest';
  const lane={id:'step',x:40,y:60,width:240,height:112};
- const logic={source:'Task lifecycle fixture',actors:{step:'developer'},labels:{step:'ready → working',next:'review'},kinds:{step:'lane step',next:'state'},links:{current:['Task actor lanes']},layouts:{
+ const logic={ends:{transition:['step','next']},source:'Task lifecycle fixture',actors:{step:'developer'},labels:{step:'ready → working',next:'review'},kinds:{step:'lane step',next:'state'},links:{current:['Task actor lanes']},layouts:{
   'Task actor lanes':{version:'logic-1',width:600,height:240,nodes:[lane],edges:[]},
   'Task state machine':{version:'logic-1',width:750,height:280,nodes:[lane,{...lane,id:'next',x:380}],edges:[{id:'transition',caption:'developer guard',label_at:[300,220],points:[[160,172],[160,220],[480,220],[480,172]]}]}
  }};
@@ -305,7 +308,7 @@ async function checkRoomy(fail){
   svg.setAttribute('width',500);svg.setAttribute('height',400);
   for(const [list,kind,prefix] of [[body.components,'component','node'],[body.connections,'connection','edge']]){
    for(const item of list){
-    const group=new Element('g');group.id='roomy-'+prefix+'-'+item.id;group.dataset={id:item.id,kind};group.scrollIntoView=()=>{};
+    const group=new Element('g');group.id='roomy-'+prefix+'-'+item.id;group.dataset={id:item.id,kind,...(kind==='connection'?{from:item.source,to:item.target}:{})};group.scrollIntoView=()=>{};
     const shape=new Element(kind==='component'?'rect':'path');
     for(const [key,value] of Object.entries({x:48,y:64,width:180,height:80}))shape.setAttribute(key,value);
     group.append(shape);
@@ -324,7 +327,6 @@ async function checkRoomy(fail){
    for(const [key,value] of Object.entries({x:240,y:100,width:120,height:26}))rect.setAttribute(key,value);
    caption.append(rect);svg.append(caption);
   }
-  svg.querySelectorAll=selector=>svg.children.filter(n=>selector==='[data-id]'?n.dataset.id:n.dataset.kind==='component');
   svg.querySelector=selector=>svg.children.find(n=>selector==='.'+n.getAttribute('class')||n.dataset.edge&&selector==='[data-edge="'+n.dataset.edge+'"]')||null;
   return svg;
  };
@@ -371,6 +373,13 @@ async function checkRoomy(fail){
   run("notice('');draw()");
   assert.match(get('message').textContent,/Showing the classic layout/);
   assert.equal(drawings.length,1,'redrawing the fallback must not retry a failed renderer');
+  // Classic drawing: the wheel scrolls, Shift+wheel scrolls sideways, Ctrl or Cmd+wheel zooms.
+  run("cam={s:1,x:0,y:0}");
+  run("$('diagram').onwheel({deltaY:50,deltaX:0,preventDefault(){}})");assert.equal(run('[cam.s,cam.x,cam.y].join()'),'1,0,50');
+  run("$('diagram').onwheel({shiftKey:true,deltaY:30,deltaX:0,preventDefault(){}})");assert.equal(run('[cam.s,cam.x,cam.y].join()'),'1,30,50');
+  run("$('diagram').onwheel({metaKey:true,deltaY:-100,deltaX:0,clientX:0,clientY:0,preventDefault(){}})");assert.ok(run('cam.s')>1.6&&run('cam.s')<1.7,'one notch zooms by at most about 1.6x');
+  for(let i=0;i<20;i++)run("$('diagram').onwheel({ctrlKey:true,deltaY:100,deltaX:0,clientX:0,clientY:0,preventDefault(){}})");
+  assert.equal(run('cam.s'),0.25,'zoom stops at 25%');
   return;
  }
  assert.equal(run('selectedHistory'),3);
@@ -411,6 +420,33 @@ async function checkRoomy(fail){
  run('roomyWheel({metaKey:true,deltaY:30,clientX:80,clientY:100,preventDefault(){}})');
  assert.equal(get('zoom-level').textContent,'100%');
  run('roomyWheel({deltaY:-30,preventDefault(){throw Error("ordinary wheel must scroll")}})');
+ // Shift+wheel scrolls sideways; zoom stays between 25% and 400%.
+ host.scrollLeft=0;context.prevented=false;
+ run('roomyWheel({shiftKey:true,deltaX:0,deltaY:40,preventDefault(){globalThis.prevented=true}})');
+ assert.equal(context.prevented,true);assert.equal(host.scrollLeft,40);
+ for(let i=0;i<12;i++)get('zoom-out').onclick();
+ assert.equal(get('zoom-level').textContent,'25%');
+ for(let i=0;i<12;i++)get('zoom-in').onclick();
+ assert.equal(get('zoom-level').textContent,'400%');
+ get('zoom-actual').onclick();assert.equal(get('zoom-level').textContent,'100%');
+ // Dragging pans the scroll container, and the click that ends a drag selects nothing.
+ host.scrollLeft=100;host.scrollTop=100;
+ run("roomyPointerDown({pointerId:1,pointerType:'mouse',button:0,clientX:100,clientY:100,target:{}})");
+ run("roomyPointerMove({pointerId:1,clientX:102,clientY:101})");
+ assert.equal(host.scrollLeft,100,'a small move is still a click');
+ run("roomyPointerMove({pointerId:1,clientX:60,clientY:70})");
+ assert.equal(host.scrollLeft,140);assert.equal(host.scrollTop,130);assert.match(host.className,/panning/);
+ run("roomyPointerUp({pointerId:1})");assert.doesNotMatch(host.className,/panning/);
+ let swallowed=false;run('roomySwallowClick')({stopPropagation(){swallowed=true;},preventDefault(){}});
+ assert.equal(swallowed,true,'the click after a drag must not select');
+ await new Promise(r=>setTimeout(r,1));
+ // Two fingers pinch-zoom.
+ run("roomyPointerDown({pointerId:2,pointerType:'touch',clientX:100,clientY:100,target:{}});roomyPointerDown({pointerId:3,pointerType:'touch',clientX:140,clientY:100,target:{}})");
+ run("roomyPointerMove({pointerId:3,clientX:180,clientY:100})");
+ assert.equal(get('zoom-level').textContent,'200%');
+ run("roomyPointerUp({pointerId:2});roomyPointerUp({pointerId:3})");
+ await new Promise(r=>setTimeout(r,1));
+ get('zoom-actual').onclick();
  get('fit').onclick();assert.equal(get('zoom-level').textContent,'50%');
  get('zoom-actual').onclick();assert.equal(get('zoom-level').textContent,'100%');
  const mini=get('minimap');mini.createSVGPoint=()=>({matrixTransform(){return{x:this.x,y:this.y};}});
@@ -464,6 +500,26 @@ async function checkRoomy(fail){
  await get('approve').onclick();assert.equal(posts.length,0);
  get('logic-view').value='Task state machine';get('logic-view').onchange();
  assert.ok(get('logic-svg').children.some(n=>n.textContent==='developer guard'));
+ // A logic step is selectable: it lights its transitions and shows its details.
+ const step=get('logic-svg').children.find(n=>n.dataset.id==='step'&&n.className==='node');
+ assert.equal(step.getAttribute('tabindex'),'0');assert.equal(step.getAttribute('role'),'button');
+ step.onkeydown({key:'Enter',preventDefault(){}});
+ assert.equal(run('logicSelected'),'step');assert.equal(get('finding-popup').hidden,false);
+ assert.equal(get('finding-title').textContent,'ready → working');
+ const rows=Object.fromEntries(get('finding-details').children.map(r=>[r.children[0].textContent,r.children[1].textContent]));
+ assert.equal(rows.Kind,'lane step');assert.equal(rows.Lane,'developer');assert.equal(rows.Outgoing,'review · developer guard');assert.equal(rows.Incoming,'None');
+ assert.match(get('logic-svg').className,/focusing/);
+ const lit=id=>/\blit\b/.test(get('logic-svg').children.find(n=>n.dataset.id===id).className);
+ assert.ok(lit('transition')&&lit('next'),'the step lights its transition and the next step');
+ doc.onkeydown({key:'Escape'});
+ assert.equal(get('finding-popup').hidden,true);assert.equal(run('logicSelected'),null);assert.doesNotMatch(get('logic-svg').className,/focusing/);
+ const caption=get('logic-svg').children.find(n=>n.dataset.edge==='transition');
+ caption.onclick({stopPropagation(){}});
+ assert.equal(run('logicSelected'),'transition');
+ const edgeRows=Object.fromEntries(get('finding-details').children.map(r=>[r.children[0].textContent,r.children[1].textContent]));
+ assert.equal(edgeRows.From,'ready → working');assert.equal(edgeRows.To,'review');
+ run('roomyEmptyClick({target:{closest:()=>null}})');
+ assert.equal(run('logicSelected'),null,'a click on empty space clears the selection');
  get('mode-technical').onclick();await run('roomyPending');
  assert.equal(get('logic-controls').hidden,true);assert.ok(get('roomy-svg'));
  assert.equal(drawings[0].components.find(c=>c.id==='current').name,'Service distant');
@@ -487,6 +543,12 @@ async function checkRoomy(fail){
  assert.equal(get('roomy-node-untouched').style.display,'');
  get('roomy-node-edited').onkeydown({key:'Enter',preventDefault(){}});
  assert.equal(run('target.id'),'edited');
+ // The chosen part and its connections stay lit; the rest of the drawing dims.
+ assert.match(get('roomy-svg').className,/focusing/);
+ assert.match(get('roomy-node-edited').className,/\blit\b/);
+ for(const g of get('roomy-svg').children.filter(n=>n.dataset.kind==='connection'))
+  assert.equal(/\blit\b/.test(g.className),g.dataset.from==='edited'||g.dataset.to==='edited',`connection ${g.dataset.id} lit state`);
+ assert.ok(get('roomy-svg').children.some(n=>n.dataset.kind==='component'&&n.dataset.id!=='edited'&&!/\blit\b/.test(n.className)),'unrelated parts must dim');
  assert.equal(get('change-detail').hidden,false);
  assert.equal(get('open-sub').hidden,false);
  await get('open-sub').onclick();await run('roomyPending');

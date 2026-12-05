@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -240,6 +241,15 @@ type Workspace struct {
 	homeBoard bool
 	// firstUse is the empty Board's own state.
 	firstUse firstUseState
+	// commandRunning is the label of the owner command on the lane now.
+	commandRunning atomic.Pointer[string]
+	// manualBuild is the Manual build this process runs now, nil for none.
+	manualBuild atomic.Pointer[manualBuildMark]
+	// manualStage is the Manual planning stage this process runs now, nil
+	// for none; a second press of the same command is refused meanwhile.
+	manualStage atomic.Pointer[manualStageMark]
+	// manualModeSeen is the work mode the last Board frame read: Manual.
+	manualModeSeen atomic.Bool
 	// v2m is the Board v2 Marshal collector's cache of off-paint probes.
 	v2m v2MarshalState
 	// say carries what the operator types to the Marshal from the Board's
@@ -614,9 +624,10 @@ func (w *Workspace) takeUltraStop() bool {
 }
 
 type pendingGoalCancel struct {
-	target Target
-	reason string
-	key    string
+	manualSession string
+	target        Target
+	reason        string
+	key           string
 }
 
 func (w *Workspace) askGoalCancel(p *pendingGoalCancel) {
@@ -1760,7 +1771,7 @@ func (w *Workspace) runCommand(ctx context.Context, cmd string) {
 		// Safety and navigation must remain available while ordinary work runs.
 		// They own neither the ordinary lane nor its cancellation token.
 		w.workers.start(ctx, &w.commandWG, func(ctx context.Context) {
-			commandCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+			commandCtx, cancel := context.WithTimeout(ctx, commandTimeout)
 			defer cancel()
 			resp, err := w.cmd.Handle(commandCtx, cmd)
 			w.postUI(ctx, func() { w.recordCommandResult(cmd, resp, err) })
@@ -1791,19 +1802,33 @@ func (w *Workspace) runCommandFunc(ctx context.Context, label string, do func(co
 	w.startCommand(ctx, label, do)
 }
 
+// commandTimeout bounds an ordinary command on the lane. A Manual stage
+// ignores it (ownerStop) and its result is still delivered after it.
+var commandTimeout = 2 * time.Minute
+
 // startCommand runs do on the lane the caller already holds (commandBusy is
 // true). When it ends, the next queued command takes the lane; only when the
 // queue is empty does the lane free and the Board's own queued work apply.
 func (w *Workspace) startCommand(parent context.Context, label string, do func(context.Context) (string, error)) {
-	commandCtx, cancel := context.WithTimeout(parent, 2*time.Minute)
+	commandCtx, cancel := context.WithTimeout(parent, commandTimeout)
 	w.commandCancelMu.Lock()
 	w.commandCancel = cancel
 	w.commandCancelMu.Unlock()
+	w.commandRunning.Store(&label)
 	started := w.workers.start(commandCtx, &w.commandWG, func(ctx context.Context) {
 		defer cancel()
 		resp, err := do(ctx)
-		_ = w.RefreshState(ctx)
-		if !w.postUI(ctx, func() {
+		// A Manual stage outlives the lane's deadline (ownerStop) and returns
+		// a real result after it: deliver that on parent, still ended by
+		// shutdown, so the reply is not dropped at random.
+		deliver := ctx
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) && parent.Err() == nil {
+			late, stopLate := context.WithCancel(parent)
+			defer stopLate()
+			deliver = w.workers.bind(late)
+		}
+		_ = w.RefreshState(deliver)
+		if !w.postUI(deliver, func() {
 			w.recordCommandResult(label, resp, err)
 			if next, ok := w.nextQueuedCommand(); ok {
 				w.startCommand(next.ctx, next.label, next.do)
@@ -1851,6 +1876,13 @@ func (w *Workspace) queueCommand(ctx context.Context, label string, do func(cont
 		// The lane freed between the caller's check and this lock.
 		w.commandQueueMu.Unlock()
 		w.startCommand(ctx, label, do)
+		return
+	}
+	if running := w.commandRunning.Load(); running != nil && *running == label && strings.HasPrefix(label, "/marshal ") {
+		// A Marshal stage pressed again while it runs (two /marshal tasks)
+		// would only race its own result; the first one's answer comes.
+		w.commandQueueMu.Unlock()
+		w.RecordActivity(fmt.Sprintf("%s is already running; its result will show here.", w.redactedLabel(label)))
 		return
 	}
 	if n := len(w.commandQueue); n > 0 && w.commandQueue[n-1].label == label {
@@ -1949,6 +1981,11 @@ func (w *Workspace) recordCommandResult(cmd, resp string, err error) {
 		w.lastRefusal = &cp
 	} else {
 		w.lastRefusal = nil
+	}
+	if provider := uncheckedProvider(err); provider != "" {
+		w.firstUse.mu.Lock()
+		w.firstUse.needCheck = provider
+		w.firstUse.mu.Unlock()
 	}
 	w.state.LastCommand = RedactContent(cmd, w.state.KnownSecrets)
 	w.lastCommandError = ""
@@ -2065,6 +2102,17 @@ func (w *Workspace) refreshCompletion() {
 		w.completionCycled = false
 		w.completionText = text
 	}
+	w.completer.ctx.Subcommands["/marshal"] = marshalSubcommands
+	delete(w.completer.ctx.Subcommands, "/marshal tasks")
+	if strings.HasPrefix(w.composer.Text(), "/marshal") && w.manualPlanningVisible() {
+		commands := append(slices.Clone(marshalSubcommands), "plan", "tasks", "build", "review", "merge", "check")
+		if marshal.ManualSafeguardsOptional {
+			commands = append(commands, "accept-unreviewed")
+		}
+		w.completer.ctx.Subcommands["/marshal"] = commands
+		w.completer.ctx.Subcommands["/marshal tasks"] = []string{"import"}
+	}
+
 	word, matches := w.completer.Suggest(w.composer.Text(), w.composer.CursorPos())
 	if len(matches) == 0 || !completionTrigger(w.composer.Text(), word) {
 		w.closeCompletion()

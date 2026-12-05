@@ -36,6 +36,10 @@ func StartHostBoard(ctx context.Context, runtime *app.Runtime, host *app.Executi
 	w.SetPollingService(runtime.StartPollingService(ctx))
 	w.AttachExecutionHost(host)
 	board := &HostBoard{workspace: w, cancel: cancel}
+	if err := host.BindManualPlanning(w.hostManualPlanning); err != nil {
+		board.Close()
+		return nil, err
+	}
 	_ = w.RefreshState(ctx)
 	w.refreshHostBoardRun(ctx)
 	// Web actions still pass through one serialized controller loop. It owns

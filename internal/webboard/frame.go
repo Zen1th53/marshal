@@ -112,14 +112,16 @@ type System struct {
 }
 
 type TopBar struct {
-	Version   string `json:"version"`
-	Project   string `json:"project"`
-	Run       string `json:"run"`
-	State     string `json:"state"`
-	StateTone string `json:"stateTone"`
-	Workers   int    `json:"workers"`
-	Inbox     int    `json:"inbox"`
-	Clock     string `json:"clock"`
+	WorkMode       string `json:"workMode,omitempty"`
+	ChooseWorkMode bool   `json:"chooseWorkMode,omitempty"`
+	Version        string `json:"version"`
+	Project        string `json:"project"`
+	Run            string `json:"run"`
+	State          string `json:"state"`
+	StateTone      string `json:"stateTone"`
+	Workers        int    `json:"workers"`
+	Inbox          int    `json:"inbox"`
+	Clock          string `json:"clock"`
 }
 
 type NowLine struct {
@@ -547,7 +549,7 @@ func FromBoard(b vm.Board) Frame {
 		Settings: b.Settings,
 		LastRun:  b.LastRun, V: Version, Screen: string(b.Screen), Now: stamp(b.Now),
 		Mode: mode(b.Mode),
-		Top: TopBar{Version: b.Top.Version, Project: b.Top.Project, Run: b.Top.Run, State: b.Top.State, StateTone: string(b.Top.StateTone),
+		Top: TopBar{WorkMode: b.Top.WorkMode, ChooseWorkMode: b.Top.ChooseWorkMode, Version: b.Top.Version, Project: b.Top.Project, Run: b.Top.Run, State: b.Top.State, StateTone: string(b.Top.StateTone),
 			Workers: b.Top.Workers, Inbox: b.Top.Inbox, Clock: stamp(b.Top.Clock)},
 		NowLine: NowLine{Marshal: b.NowLine.Marshal, Work: b.NowLine.Work, FromYou: b.NowLine.FromYou, FromYouOK: b.NowLine.FromYouOK, ChatAsked: b.NowLine.ChatAsked},
 		Marshal: Marshal{Provider: b.Marshal.Provider, Model: b.Marshal.Model, Effort: b.Marshal.Effort, InUse: b.Marshal.InUse, Doing: b.Marshal.Doing,

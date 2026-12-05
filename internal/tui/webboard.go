@@ -221,10 +221,16 @@ func (w *Workspace) webBoardServer() (*webboard.Server, error) {
 				}
 			}
 		}
-		return w.runtime.ArchitectureWorkspace(ctx, observations...)
-	}, w.runtime.ArchitectureSetHistory)
+		snapshot, err := w.runtime.ArchitectureWorkspace(ctx, observations...)
+		snapshot.RedactDetails(w.webSecret)
+		return snapshot, err
+	}, func(ctx context.Context, kind string, revision int64) (architectureworkspace.Snapshot, error) {
+		snapshot, err := w.runtime.ArchitectureSetHistory(ctx, kind, revision)
+		snapshot.RedactDetails(w.webSecret)
+		return snapshot, err
+	})
 	if w.store != nil {
-		if err := srv.ConfigureSettings(webboard.SettingsConfig{Source: w.webSettingsState, Store: w.store, CurrentStore: func() *store.Store { w.mu.RLock(); defer w.mu.RUnlock(); return w.store }, Reconcile: w.reconcileWebRequests}); err != nil {
+		if err := srv.ConfigureSettings(webboard.SettingsConfig{Source: w.webSettingsState, Store: w.store, CurrentStore: func() *store.Store { w.mu.RLock(); defer w.mu.RUnlock(); return w.store }, Reconcile: w.reconcileWebRequests, ManualArchitectureLink: w.webManualArchitectureLink}); err != nil {
 			srv.Close()
 			return nil, err
 		}

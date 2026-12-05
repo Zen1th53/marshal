@@ -124,10 +124,10 @@ func workerStallField() Descriptor {
 }
 
 func Catalogue() []Descriptor {
-	workMode := field("work-mode", "enum", "", []string{string(marshal.WorkModeAuto)}, func(s *marshal.Settings) *marshal.WorkMode { return &s.WorkMode })
+	workMode := field("work-mode", "enum", "", []string{string(marshal.WorkModeAuto), string(marshal.WorkModeManual)}, func(s *marshal.Settings) *marshal.WorkMode { return &s.WorkMode })
 	workMode.Default = string(marshal.WorkModeAuto)
 	workMode.Applies = "between goals"
-	workMode.Help = "Controls who drives the goal workflow. Auto is available now. Manual is not available yet."
+	workMode.Help = "Auto follows the pipeline. Manual waits for an owner command at each stage."
 	rows := []Descriptor{
 		workMode,
 		field("final-provider", "enum", "", []string{"any", "codex", "claude", "opencode", "agy"}, func(s *marshal.Settings) *string { return &s.ReviewPolicy.FinalProvider }),
@@ -247,14 +247,8 @@ func Apply(s marshal.Settings, key, value string) (marshal.Settings, error) {
 		}
 		return s, fmt.Errorf("%s=%s: %s", key, value, reason)
 	}
-	if key == "work-mode" {
-		switch marshal.WorkMode(value) {
-		case marshal.WorkModeManual:
-			return s, marshal.ErrManualWorkModeUnavailable
-		case marshal.WorkModeAuto:
-		default:
-			return s, fmt.Errorf("work-mode needs auto")
-		}
+	if key == "work-mode" && value == "" {
+		return s, fmt.Errorf("work-mode needs auto or manual")
 	}
 	next := s
 	if key == "execution-rights" && value == "none" {

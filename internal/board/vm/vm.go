@@ -98,14 +98,16 @@ type System struct {
 
 // TopBar is row 0 on every screen.
 type TopBar struct {
-	Version   string
-	Project   string
-	Run       string // empty: no run
-	State     string // RUNNING, PLANNING, READY, YOUR TURN, 2 PAUSED ...
-	StateTone Tone
-	Workers   int // running worker processes
-	Inbox     int
-	Clock     time.Time
+	WorkMode       string
+	ChooseWorkMode bool
+	Version        string
+	Project        string
+	Run            string // empty: no run
+	State          string // RUNNING, PLANNING, READY, YOUR TURN, 2 PAUSED ...
+	StateTone      Tone
+	Workers        int // running worker processes
+	Inbox          int
+	Clock          time.Time
 }
 
 // NowLine is row 1: what the Marshal does, what the work does, what is
@@ -153,7 +155,7 @@ type Marshal struct {
 // Stage is one step of the plan pipeline.
 type Stage struct {
 	Name  string
-	State string // done, current, todo
+	State string // done, skipped (Manual: not asked for), current, todo
 	Note  string // "5/12", "6m"
 }
 

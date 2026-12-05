@@ -200,6 +200,13 @@ func (h *ExecutionHost) SubmitProposal(ctx context.Context, launch MCPLaunch, ra
 		return nil, err
 	}
 	return h.runtime.MCPService(h.QueuePermission).SubmitProposal(ctx, launch, raw, func(input MCPProposalInput) (func(string) error, error) {
+		manual, err := h.runtime.ManualWorkMode(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if manual && !ManualProposalAllowed(input.Action) {
+			return nil, ErrManualChatProposal
+		}
 		apply, handled, err := h.preparePermissionProposal(ctx, input.Payload)
 		if handled {
 			return apply, err

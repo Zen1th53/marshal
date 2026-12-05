@@ -6,6 +6,21 @@ import (
 )
 
 func validCommandTarget(c Command) bool {
+	if IsManualOp(c.Op) {
+		if c.Target.ID == "" || c.AttemptID == "" {
+			return false
+		}
+		switch c.Op {
+		case "manual/approve", "manual/build", "manual/build.skip-tests", "manual/review", "manual/accept-unreviewed", "manual/merge", "manual/check", "manual/close":
+			return c.Target.Kind == "run" && c.Target.ID == c.RunID && c.Revision > 0
+		case "manual/goal":
+			return c.Target.Kind == "project" && c.RunID == "" && c.Revision == 0
+		case "manual/plan", "manual/architecture":
+			return c.RunID == "" && (c.Target.Kind == "project" && c.Revision == 0 || c.Target.Kind == "goal" && c.Revision > 0)
+		default:
+			return c.Target.Kind == "goal" && c.RunID == "" && c.Revision > 0
+		}
+	}
 	switch c.Target.Kind {
 	case "architecture-element":
 		return c.Target.ID != "" && c.RunID == "" && c.AttemptID == "" && (c.Op == "architecture/note.add" || c.Op == "architecture/finding.status")
@@ -23,6 +38,17 @@ func validCommandTarget(c Command) bool {
 
 func validWorkPayload(c Command) bool {
 	p := c.Payload
+	if IsManualOp(c.Op) {
+		if p.Key != "" || p.Value != "" || p.Enabled != nil || p.Reason != "" || p.Provider != "" || p.Model != "" || p.ApprovalID != "" {
+			return false
+		}
+		switch c.Op {
+		case "manual/goal", "manual/plan", "manual/architecture":
+			return utf8.RuneCountInString(p.Text) <= SayMax && (c.Target.Kind != "project" || strings.TrimSpace(p.Text) != "")
+		default:
+			return p.Text == ""
+		}
+	}
 	switch c.Op {
 	case "run/chat.send", "run/plan.comment", "run/architecture.comment", "run/goal.intake", "run/goal.amend.propose":
 		// An owner message: its words only, bounded like the Board's own say.
@@ -75,6 +101,14 @@ func validTeamPayload(c Command) bool {
 		return p.Provider == "" && p.Value == "" && p.Enabled == nil
 	case "team/telemetry.choose":
 		return p.Provider == "" && p.Enabled == nil && (p.Value == "keep" || p.Value == "off")
+	}
+	return false
+}
+
+func IsManualOp(op string) bool {
+	switch op {
+	case "manual/goal", "manual/plan", "manual/architecture", "manual/tasks", "manual/tasks.import", "manual/approve", "manual/use-plan", "manual/build", "manual/build.skip-tests", "manual/review", "manual/accept-unreviewed", "manual/merge", "manual/check", "manual/close":
+		return true
 	}
 	return false
 }

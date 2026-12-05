@@ -7,7 +7,27 @@ import (
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/adapter"
+	"github.com/Zen1th53/marshal/internal/opencodecli"
 )
+
+const openCodeFailureSummary = "OpenCode execution did not complete successfully"
+
+func openCodeFailure(events []map[string]any) *opencodecli.StreamError {
+	var selected *opencodecli.StreamError
+	for _, event := range events {
+		failure := opencodecli.ParseErrorEvent(event)
+		if failure == nil {
+			continue
+		}
+		if isProviderAuthFailure(failure.Message) {
+			return failure
+		}
+		if selected == nil || (!selected.RateLimit && failure.RateLimit) {
+			selected = failure
+		}
+	}
+	return selected
+}
 
 func (r *Runtime) workerProviderError(ctx context.Context, err error) error {
 	var process *adapter.ProcessError

@@ -5,12 +5,12 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"github.com/Zen1th53/marshal/internal/plan"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/plan"
 )
 
 // SaveMarshalState commits the run, its task projections, optional hand-in and
@@ -35,6 +35,11 @@ func (s *Store) SaveMarshalState(ctx context.Context, projectID, runID string, r
 func saveMarshalStateTx(ctx context.Context, tx *sql.Tx, projectID, runID string, run marshal.Run, expected int64, event *events.Event, handin *marshal.HandIn, attempt int) error {
 	if projectID == "" || runID == "" || run.PlanID == "" || run.PlanVersion < 1 || run.Settings.Validate() != nil {
 		return fmt.Errorf("%w: invalid marshal run", model.ErrInvalid)
+	}
+	if expected == 0 && run.Process05Bound && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+		if err := checkManualApprovedPlan(ctx, tx, projectID, run); err != nil {
+			return err
+		}
 	}
 	if command, ok := ctx.Value(marshalCommandAdmissionKey{}).(CommandRecord); ok {
 		if err := bindMarshalCommandTx(ctx, tx, command); err != nil {
@@ -103,12 +108,39 @@ func saveMarshalStateTx(ctx context.Context, tx *sql.Tx, projectID, runID string
 
 // SaveMarshalPlanState binds a new immutable plan version to its run and task
 // state atomically; failed run writes cannot leave the active plan ahead.
-func (s *Store) SaveMarshalPlanState(ctx context.Context, projectID, runID string, p plan.ExecutionPlan, expectedPlan int64, run marshal.Run, expectedRun int64, event *events.Event) error {
+func (s *Store) SaveMarshalPlanState(ctx context.Context, projectID, runID string, p plan.ExecutionPlan, expectedPlan int64, run marshal.Run, expectedRun int64, event *events.Event, manual ...*ManualGoalBinding) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+		var session string
+		if err = tx.QueryRowContext(ctx, `SELECT session_id FROM goal_contracts WHERE goal_id=? AND revision=? AND project_id=?`,
+			p.Goal.GoalID, p.Goal.Revision, string(p.ProjectID)).Scan(&session); err != nil {
+			return err
+		}
+		binding := ManualGoalBinding{ID: p.Goal.GoalID, Session: session, Revision: p.Goal.Revision, ProjectID: string(p.ProjectID)}
+		if err = checkManualGoal(ctx, tx, projectID, binding); err != nil {
+			return err
+		}
+		if expectedRun == 0 {
+			if len(manual) != 1 || manual[0] == nil || *manual[0] != binding {
+				return model.ErrUnauthorized
+			}
+			var exists bool
+			if err = tx.QueryRowContext(ctx, `SELECT EXISTS (
+				SELECT 1 FROM execution_plans p JOIN execution_plan_active a
+				ON p.project_id=a.project_id AND p.plan_id=a.plan_id AND p.version=a.version
+				WHERE p.project_id=? AND p.goal_id=? AND p.goal_revision=? AND p.state IN ('READY','APPROVED'))`,
+				binding.ProjectID, binding.ID, binding.Revision).Scan(&exists); err != nil {
+				return err
+			}
+			if exists {
+				return plan.ErrPlanConflict
+			}
+		}
+	}
 	if err = s.validateNativePlanningFence(ctx, tx, p); err != nil {
 		return err
 	}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 	"github.com/Zen1th53/marshal/internal/store"
 )
@@ -44,6 +45,28 @@ func (w *Workspace) startArchitectureReviewSession(ctx context.Context, rt *app.
 			}
 			return nil, fmt.Errorf("%w; open the Marshal chat so it can send it, then open the architecture again", errArchitectureAwaitsSummary)
 		}
+	}
+	return session, err
+}
+
+func (w *Workspace) startManualContractReview(ctx context.Context, rt *app.Runtime, digest string) (*app.ArchitectureReviewSession, error) {
+	ctx, err := w.marshalOperationOwnerContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	pending, err := w.readPendingContract(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if pending == nil || pending.Digest != digest {
+		return nil, model.ErrConflict
+	}
+	session, _, err := rt.StartArchitectureReviewFromContract(ctx, "", w.sessionID, w.proposalLaunchID(), w.architectureReviewHooks())
+	if err == nil && (session == nil || session.SourceContractDigest != digest) {
+		if session != nil {
+			_ = session.Close()
+		}
+		return nil, model.ErrConflict
 	}
 	return session, err
 }

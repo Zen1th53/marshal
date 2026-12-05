@@ -364,10 +364,12 @@ func (w *Workspace) deliverCodexDecision(ctx context.Context, id string, p *buil
 	if err == nil && (!valid() || !w.codexDecisionReady(ctx, p, payload)) {
 		err = fmt.Errorf("composer changed before submission")
 	}
+	revert := w.noteMarshalTurn("decision:"+id, false)
 	if err == nil {
 		_, err = tmux.RunCommand(ctx, "send-keys", "-t", p.paneID, "Enter")
 	}
 	if err != nil {
+		revert()
 		fail("decision delivery failed")
 		return
 	}

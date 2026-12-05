@@ -53,7 +53,8 @@ type Request struct {
 	// Brief is the instruction the worker receives.
 	Brief string
 	// Model selects the worker's model; empty leaves the CLI's default.
-	Model string
+	Model      string
+	SkipChecks bool
 }
 
 func (r Request) validate() error {
@@ -220,7 +221,11 @@ func assemble(ctx context.Context, req Request, id identity, observed, reported 
 		checkTimeout = DefaultCheckTimeout
 	}
 	var checks []marshal.CheckResult
-	for _, c := range req.Task.Checks {
+	approvedChecks := req.Task.Checks
+	if req.SkipChecks {
+		approvedChecks = nil
+	}
+	for _, c := range approvedChecks {
 		record := runCheck(ctx, wt, result, c.Command, checkTimeout)
 		observed = append(observed, record)
 		checks = append(checks, marshal.CheckResult{

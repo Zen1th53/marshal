@@ -81,7 +81,7 @@ func TestMarshalClosedRunLeftoverOffersWorkingNextStep(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeRecoveryChatDraft(t, root)
-	if message := marshalChatClosedMessage(root); !strings.Contains(message, "/marshal draft discard") || strings.Contains(message, "Use /marshal chat to reopen it") {
+	if message := marshalChatClosedMessage(root, false); !strings.Contains(message, "/marshal draft discard") || strings.Contains(message, "Use /marshal chat to reopen it") {
 		t.Fatalf("contradictory closure: %s", message)
 	}
 	if _, err := w.marshalChat(t.Context()); err == nil || !strings.Contains(err.Error(), "/marshal draft discard") {
@@ -92,6 +92,26 @@ func TestMarshalClosedRunLeftoverOffersWorkingNextStep(t *testing.T) {
 	}
 	if _, err := w.marshalChat(t.Context()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestManualChatReopeningPreservesPublishedDraft(t *testing.T) {
+	w := recoveryChatWorkspace(t)
+	enableManualPlanningForTest(t, w)
+	root := w.providerRoot()
+	writeRecoveryChatDraft(t, root)
+	if message := marshalChatClosedMessage(root, true); !strings.Contains(message, "Use /marshal chat to reopen it") {
+		t.Fatalf("Manual closure offers the wrong next step: %s", message)
+	}
+	for range 2 {
+		if _, err := w.marshalChat(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range []string{marshalDraftRelativePath, marshalDraftRelativePath + ".ready"} {
+			if _, err := os.Stat(filepath.Join(root, path)); err != nil {
+				t.Fatalf("chat reopening removed %s: %v", path, err)
+			}
+		}
 	}
 }
 
