@@ -87,8 +87,11 @@
   looking at is settled elsewhere, the Board goes back to Home by itself.
 - **OpenCode and Antigravity open as the Marshal in their own interface.** In
   the default edition their Marshal chat no longer fails with "read-only launch
-  settings failed"; it starts under the provider's own permission modes, like
-  Codex and Claude Code. The governed edition keeps its read-only requirement.
+  settings failed"; it starts under the provider's own permission modes.
+  Unlike Codex and Claude Code, Marshal does not make these two read-only:
+  their edits and shell commands follow the provider's own settings, and the
+  plan-only guard shows any project change afterwards as a decision to keep or
+  undo. The governed edition keeps its read-only requirement.
 - **Antigravity can lead while one model family is spent.** agy's limits are
   per family. The pickers now judge agy by Gemini, the family its Marshal runs
   (Gemini 4 Neon, high effort, medium when high is not offered), and label the
