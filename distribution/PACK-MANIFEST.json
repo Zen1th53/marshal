@@ -13986,13 +13986,13 @@
     },
     {
       "path": "internal/tui/board_key_routing_test.go",
-      "sha256": "e44f300ce44038c106f2b3836cdd5d5a333fdd5bd2aacb5a9fda8dc57a6915dd",
-      "bytes": 5573
+      "sha256": "e842f4fd76c502c0a7144f6ccf0c7601bc9961460c5c60a9c8c87d4ebfe5703b",
+      "bytes": 5713
     },
     {
       "path": "internal/tui/board_keymap.go",
-      "sha256": "d0e765588718037c92ea5eb831de141538c3293a1998f0be05176fd212b532b5",
-      "bytes": 32841
+      "sha256": "7a4b1b5959583559ec6f4a5d448718e7c6393301320384a46bc01954d7889ae2",
+      "bytes": 32326
     },
     {
       "path": "internal/tui/board_keymap_test.go",
