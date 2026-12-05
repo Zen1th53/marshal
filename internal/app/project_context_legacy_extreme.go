@@ -23,6 +23,9 @@ func (*Runtime) requiredLegacyRunAdmission(context.Context, RunRequest) error {
 // Standalone store-only services remain data/test compositions and obtain no
 // runtime ownership or required-context qualification from this callback.
 func (r *Runtime) requiredMarshalDispatchAdmission(ctx context.Context, run marshal.Run, task marshal.Task) error {
+	if run.Settings.EffectiveWorkMode() == marshal.WorkModeManual && !run.Process05Bound && task.Mode == marshal.Native {
+		return nil
+	}
 	if !run.Process05Bound || task.Mode != marshal.Governed {
 		return fmt.Errorf("%w: this worker route cannot retain mandatory project context; use the reviewed approved plan", projectcontext.ErrReviewPending)
 	}

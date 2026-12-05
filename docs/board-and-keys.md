@@ -47,6 +47,8 @@ Three pages show the rest of what the Web Board shows, in the terminal; `Esc` or
 - `i` **Inbox**: the From-you line, the decision and paused cards, every queued item, each approval with its age, expiry and actions, and what each waiting task waits for. Decisions are made on the Web Board (`w`).
 - `c` **Readiness**: the readiness checks with their hints, the defaults, the provider caps and limits (percent left, window, reset) and the host.
 
+The terminal Run page and the Web Board's Lanes table show one row per worker invocation. Three workers on the same OpenCode model have separate rows such as `opencode-1`, `opencode-2` and `opencode-3`, each with its task and assigned model. See [Concurrency](configuration.md#concurrency) to set the number of lanes.
+
 ---
 
 ## Keys
@@ -54,6 +56,7 @@ Three pages show the rest of what the Web Board shows, in the terminal; `Esc` or
 | Key | Action |
 |---|---|
 | `Enter` | Open the Marshal chat, start it if closed, or retry it after a failure. On Board Home, `Enter` never decides anything. |
+| `A` / `M` (Shift) | On a new project, before the first goal: choose the Auto or Manual work mode. Home shows `Work mode: [A] Auto · [M] Manual` and the header says "choose mode" until you pick. Afterwards the keys keep their usual meaning. |
 | `F11` | Switch between chat and the Board. From the Board, F11 opens chat or retries a failed chat. In tmux, `Alt+←` moves to the chat and `Alt+→` to the Board. |
 | `y` | Do the safe step **From you** names. |
 | `w` | Open the Web Board in your browser. With no display, the answer shows its link (as `/marshal web` does). |
@@ -185,9 +188,13 @@ cards at the end of the turn.
 
 Open **Architecture** on the Web Board and select **Refresh diagram** to load the
 current drawing and findings. Findings appear on parts, connections and areas.
-Click one, or focus it and press `Enter` or `Space`, to open its popover beside
-the diagram. It shows severity, status, source and file evidence; close it with
-its close button or `Esc`.
+Click one, or focus it and press `Enter` or `Space`, to select it and open its
+popover beside the diagram. The selected element and its connections stay lit
+and the rest dims. The popover shows the element's kind, purpose, files, what it
+depends on and what uses it (or, for a connection or transition, its two ends),
+then each finding's severity, status, source and file evidence. Close it with
+its close button or `Esc`; `Esc` or a click on empty space also clears the
+selection.
 
 Use **All**, **Error**, **Warning** or **Info** to filter findings.
 **Only problem places** focuses the drawing on places with matching findings.
@@ -205,9 +212,11 @@ sub-architecture** in a part’s details to see its nested parts. Select a port
 on either side of the diagram to jump to the connected part outside that level.
 The roomy diagram uses the approved display language for part names and
 connection captions. When a connection reaches a part deeper than the diagram
-shows, its line attaches to the nearest visible container. Scroll to explore,
-use the zoom buttons or **Ctrl/Cmd + wheel** to zoom, and click or drag on the
-minimap to move around the diagram. **Classic layout** provides area selection.
+shows, its line attaches to the nearest visible container. Move around with the
+controls in [Moving around a diagram](#moving-around-a-diagram), or click or
+drag on the minimap. In **Logic**, click a step or a transition label to light
+its transitions and see its kind, lane, incoming and outgoing transitions and
+source. **Classic layout** provides area selection.
 **Roomy layout** switches back. If the roomy drawing fails to load, the page
 reports the error and displays the classic drawing.
 
@@ -227,6 +236,30 @@ Acceptance and change requests stay in the review. When recorded delivery and
 conformance results are available, component badges show **built** or
 **differs from the architecture**. Code merely being
 present does not prove that a run built it.
+
+### Moving around a diagram
+
+These controls work the same in the Web Board's Architecture view and in the
+architecture review page (Technical, Logic and Hybrid):
+
+| Input | Action |
+|---|---|
+| Wheel | Scroll up and down |
+| Shift + wheel | Scroll sideways |
+| Ctrl or ⌘ + wheel, trackpad pinch | Zoom about the pointer, from 25% to 400% |
+| Drag (mouse, pen or one finger) | Pan; a drag never selects |
+| Two fingers | Pinch to zoom |
+| −, +, **Fit**, **100%** | Zoom out, zoom in, fit the drawing, actual size |
+| Arrow keys | Pan the focused drawing |
+| `+` / `-` | Zoom in / out |
+| `0` | Fit |
+| `1` | 100% |
+| Click, or `Enter` / `Space` on a focused element | Select it and open its details |
+| Click on empty space, `Esc` | Clear the selection |
+
+**Fit** may go below 25% so that a large drawing fits; zooming from there never
+jumps. Each Web Board drawing keeps its zoom when the view redraws. The page
+scrolls as usual outside the drawing.
 
 ## Architecture lifecycle
 
@@ -296,3 +329,19 @@ including idle and incomplete HTTP requests. Excess connections are closed befor
 HTTP handler allocation; disconnecting releases capacity. These account-wide
 resource bounds do not reserve capacity for a particular client or prevent a
 same-account process from repeatedly occupying all available slots.
+
+
+### Manual planning controls
+
+Choose Auto or Manual before your first goal. Both Boards show the current
+mode and expose the owner actions for the active Manual goal. See
+[Manual planning](how-it-works.md#manual-planning) for the command and button
+names. In the default edition you can also give orders in the Marshal chat
+(F11 or Enter on the Board): a code change starts a worker on a new task, and a
+named function such as architecture, review or merge runs on its own. Results
+appear in the Activity. The Web Board offers goal intake before a run exists and links to the
+goal's separate browser review for architecture acceptance. On Terminal
+Home, `a` prepares the goal review in the background. The Architecture view
+shows the saved review for the active goal revision, and **Open** reopens it.
+The pending project contract's approval card opens that contract's own
+review.

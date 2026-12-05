@@ -32,6 +32,7 @@ type ExecutionHost struct {
 	proposalSubmissions    map[*hostProposalSubmission]struct{}
 	proposalDispatches     map[string]*hostProposalDispatch
 	proposalControl        *LocalControl
+	manualPlanning         func(context.Context, control.Command, control.ManualPlanning) (control.ManualPlanningResult, error)
 	brokers                HostBrokers
 	permissions            map[string]permission.Request
 	latest                 string
@@ -135,6 +136,45 @@ func (h *ExecutionHost) BindMarshal(runID string, service *MarshalService) error
 	}
 	return nil
 }
+
+// BindManualPlanning installs the owner Board's planning controller.
+func (h *ExecutionHost) BindManualPlanning(run func(context.Context, control.Command, control.ManualPlanning) (control.ManualPlanningResult, error)) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed || h.manualPlanning != nil || run == nil {
+		return model.ErrUnavailable
+	}
+	h.manualPlanning = run
+	return nil
+}
+
+func (h *ExecutionHost) submitManualPlanning(ctx context.Context, c control.Command, op control.ManualPlanning) (control.Receipt, error) {
+	if _, err := h.runtime.requireManualPlanningOwner(ctx); err != nil {
+		return control.Receipt{}, err
+	}
+	if c.ProjectID != h.runtime.ProjectIdentity() || c.SessionID == "" || c.TargetID == "" ||
+		c.ExpectedRevision < 0 || c.RequestID == "" || c.IdempotencyKey == "" {
+		return control.Receipt{}, model.ErrInvalid
+	}
+	h.mu.Lock()
+	run := h.manualPlanning
+	h.mu.Unlock()
+	if run == nil {
+		return control.Receipt{}, model.ErrUnavailable
+	}
+	result, err := run(ctx, c, op)
+	if err != nil {
+		return control.Receipt{}, err
+	}
+	if op.Stage == "goal" || op.Stage == "cancel" || c.ExpectedRevision == 0 {
+		h.hub.Publish("goal", 0)
+	}
+	if result.RunID != "" {
+		h.hub.Publish(result.RunID, 0)
+	}
+	return control.Receipt{RequestID: c.RequestID, TargetID: c.TargetID, State: control.Completed, ManualPlanning: &result}, nil
+}
+
 func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.Receipt, error) {
 	switch c.Operation.(type) {
 	case control.MarshalAmendDecide, control.MarshalAmend, control.MarshalAuthorizeDelivery, control.MarshalClose, control.MarshalUsePlan, control.MarshalApprove, control.MarshalPlan, control.MarshalExecute, control.MarshalResume, control.MarshalStop:
@@ -158,6 +198,9 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 		}
 		if op, ok := c.Operation.(control.MarshalRunAction); ok {
 			return h.submitRunAction(ctx, c, op)
+		}
+		if op, ok := c.Operation.(control.ManualPlanning); ok {
+			return h.submitManualPlanning(ctx, c, op)
 		}
 		return h.ControlAdapter.Submit(ctx, c)
 	}
@@ -456,7 +499,7 @@ func (h *ExecutionHost) execute(ctx context.Context, id string, s *MarshalServic
 	if e.approval != nil && run.Settings.AcceptanceMode == marshal.AcceptMarshal && !run.ValidCloseAuthorization() {
 		shouldExecute = false
 	}
-	if shouldExecute {
+	if shouldExecute && run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
 		run, err = s.Execute(ctx, id, MarshalTaskBrief, observe)
 	}
 	if saved, readErr := s.Snapshot(context.WithoutCancel(ctx), id); readErr == nil {

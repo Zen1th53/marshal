@@ -148,12 +148,23 @@ func (in v2MarshalIn) liveSession() usage.Session {
 // before the chat runs the model its harness was verified on, then what the
 // usage reading or the provider CLI said.
 func (in v2MarshalIn) marshalModel(prov string) string {
-	id := firstNonEmpty(in.liveSession().Model, chatModelArg(in.Chat.Args), in.Chat.Model)
-	if id == "" && !in.Chat.Live {
-		id = in.Providers[prov].Model
+	// The configured model wins: the chat's own arguments or record, then
+	// the model its harness was verified on. The probed session is only a
+	// fallback, because the provider's newest session may be a worker's or
+	// the provider's internal reviewer ("codex-auto-review"), and reading it
+	// first made the label flip between models.
+	id := firstNonEmpty(chatModelArg(in.Chat.Args), in.Chat.Model, in.Providers[prov].Model)
+	if session := in.liveSession().Model; id == "" && !internalReviewModel(session) {
+		id = session
 	}
 	id = firstNonEmpty(id, in.Quotas[prov].Model, in.Current[prov])
 	return v2ModelName(prov, id)
+}
+
+// internalReviewModel reports a provider's own reviewer model, which never
+// runs the Marshal's conversation.
+func internalReviewModel(id string) bool {
+	return strings.Contains(strings.ToLower(id), "auto-review")
 }
 
 // v2MarshalModelIn gathers just what marshalProvider and marshalModel read:

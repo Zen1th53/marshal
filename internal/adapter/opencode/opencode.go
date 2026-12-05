@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/adapter"
@@ -20,9 +21,11 @@ import (
 type Client struct {
 	binary          string
 	runner          adapter.ProcessRunner
-	version         string
 	model           string
 	requiredVersion string
+	mu              sync.RWMutex
+	version         string
+	sandboxed       bool
 	// contract is what the installed CLI was observed to accept; nil until
 	// Probe has run, in which case Run passes the 1.x argv unchanged.
 	contract *opencodecli.Contract
@@ -55,9 +58,9 @@ func (c *Client) Probe(ctx context.Context) (adapter.Probe, error) {
 		return adapter.Probe{}, &adapter.ProcessError{Cause: fmt.Errorf("%w: probe OpenCode version failed: %v", model.ErrUnavailable, err), Stderr: versionRes.Stderr}
 	}
 	raw := strings.TrimSpace(string(versionRes.Stdout))
-	c.version = opencodecli.NormalizeVersion(raw)
-	if c.version == "" {
-		c.version = raw
+	version := opencodecli.NormalizeVersion(raw)
+	if version == "" {
+		version = raw
 	}
 	capabilities := c.Capabilities()
 	helpRes, helpErr := c.runner.Run(probeCtx, adapter.Command{Path: c.binary, Args: []string{"run", "--help"}})
@@ -66,7 +69,7 @@ func (c *Client) Probe(ctx context.Context) (adapter.Probe, error) {
 		contract = opencodecli.ParseRunHelp(string(helpRes.Stdout) + string(helpRes.Stderr))
 	}
 	contract.RawVersion, contract.Version = raw, opencodecli.NormalizeVersion(raw)
-	if c.requiredVersion != "" && c.version != c.requiredVersion {
+	if c.requiredVersion != "" && version != c.requiredVersion {
 		// The pinned bootstrap names the version the offline libraries were
 		// prepared for. A different CLI is accepted only when the flags and
 		// JSON event stream this adapter uses were observed on the binary.
@@ -77,13 +80,20 @@ func (c *Client) Probe(ctx context.Context) (adapter.Probe, error) {
 			return adapter.Probe{}, fmt.Errorf("%w: OpenCode CLI %s differs from pinned offline bootstrap %s and does not match the adapter contract: %v", model.ErrUnavailable, raw, c.requiredVersion, err)
 		}
 		capabilities["pinned_bootstrap_version"] = c.requiredVersion
-		capabilities["cli_contract"] = "verified " + c.version
+		capabilities["cli_contract"] = "verified " + version
 	}
+	if opencodecli.Major(contract.Version) >= 2 && !contract.Standalone {
+		return adapter.Probe{}, fmt.Errorf("%w: OpenCode CLI %s requires run --standalone for a worker session", model.ErrUnavailable, raw)
+	}
+	c.mu.Lock()
+	c.version, c.contract = version, nil
+	c.sandboxed = versionRes.Isolation.Level == model.IsolationBwrap
 	if helpErr == nil {
 		c.contract = &contract
 	}
+	c.mu.Unlock()
 	return adapter.Probe{
-		Name: "opencode", Available: true, Version: c.version, Capabilities: capabilities,
+		Name: "opencode", Available: true, Version: version, Capabilities: capabilities,
 	}, nil
 }
 
@@ -96,7 +106,10 @@ func (c *Client) Run(ctx context.Context, request adapter.Request) (adapter.Resu
 		return adapter.Result{}, err
 	}
 
-	modelOpt := c.model
+	modelOpt := request.Model
+	if modelOpt == "" {
+		modelOpt = c.model
+	}
 	if modelOpt == "" {
 		modelOpt = strings.TrimSpace(os.Getenv("MARSHAL_OPENCODE_MODEL"))
 	}
@@ -106,8 +119,11 @@ func (c *Client) Run(ctx context.Context, request adapter.Request) (adapter.Resu
 		args = append(args, "-m", modelOpt)
 	}
 	args = append(args, string(prompt))
-	if c.contract != nil {
-		args = c.contract.RunArgs(args)
+	c.mu.RLock()
+	contract, version, sandboxed := c.contract, c.version, c.sandboxed
+	c.mu.RUnlock()
+	if contract != nil {
+		args = contract.RunArgs(args)
 	}
 
 	args, env, cleanup, err := sessionmcp.Configure(ctx, "opencode", args, workerenv.Host(os.Environ()))
@@ -115,6 +131,14 @@ func (c *Client) Run(ctx context.Context, request adapter.Request) (adapter.Resu
 		return adapter.Result{}, err
 	}
 	defer cleanup()
+	if !sandboxed {
+		var removeState func()
+		env, removeState, err = opencodecli.WorkerEnvironment(env)
+		if err != nil {
+			return adapter.Result{}, fmt.Errorf("prepare OpenCode worker state: %w", err)
+		}
+		defer removeState()
+	}
 	process, err := c.runner.Run(ctx, adapter.Command{
 		Path:              c.binary,
 		Args:              args,
@@ -124,23 +148,23 @@ func (c *Client) Run(ctx context.Context, request adapter.Request) (adapter.Resu
 		HeartbeatInterval: request.HeartbeatInterval,
 	})
 	result := adapter.Result{
-		Adapter: "opencode", AdapterVersion: c.version, ExitCode: process.ExitCode,
+		Adapter: "opencode", AdapterVersion: version, ExitCode: process.ExitCode,
 		Stdout: process.Stdout, Stderr: process.Stderr, StartedAt: process.StartedAt,
 		EndedAt: process.EndedAt, TimedOut: process.TimedOut,
 		Cancelled: process.Cancelled, OutputTruncated: process.OutputTruncated,
 		Isolation: process.Isolation,
 		Status:    adapter.StatusSuccess,
 	}
+	parseOpenCodeOutput(process.Stdout, &result)
 	if err != nil {
 		result.Status = adapter.StatusFailure
 		return result, fmt.Errorf("run OpenCode process: %w", err)
 	}
 	if process.ExitCode != 0 || process.TimedOut || process.Cancelled {
 		result.Status = adapter.StatusFailure
-	} else if process.OutputTruncated {
+	} else if process.OutputTruncated && result.Status != adapter.StatusFailure {
 		result.Status = adapter.StatusBlocked
 	}
-	parseOpenCodeOutput(process.Stdout, &result)
 	return result, nil
 }
 
@@ -220,7 +244,7 @@ func parseOpenCodeOutput(output []byte, result *adapter.Result) {
 		result.Events = append(result.Events, event)
 		// The CLI can exit zero after emitting a provider/session error.
 		// Preserve that observed failure independently of its process status.
-		if event["type"] == "error" {
+		if opencodecli.IsErrorEvent(event) {
 			result.Status = adapter.StatusFailure
 		}
 		if sessID, ok := event["session_id"].(string); ok && sessID != "" {

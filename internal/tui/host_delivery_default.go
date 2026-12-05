@@ -30,7 +30,18 @@ func (w *Workspace) sendNativeDecision(ctx context.Context, tr chattransport.Tra
 
 // sendNativeTurn uses the host's retained receiver once launch composition
 // has selected host ownership. The broker serializes admission with revocation.
-func (w *Workspace) sendNativeTurn(ctx context.Context, tr chattransport.Transport, turn chattransport.Turn) error {
+func (w *Workspace) sendNativeTurn(ctx context.Context, tr chattransport.Transport, turn chattransport.Turn) (err error) {
+	// Whose message starts the turn is noted before it can start.
+	key := turn.ID
+	if key == "" {
+		key = chattransport.NewTurn("").ID
+	}
+	revert := w.noteMarshalTurn(key, turn.Owner)
+	defer func() {
+		if err != nil {
+			revert()
+		}
+	}()
 	if w.executionClient == nil {
 		return tr.Send(ctx, turn)
 	}

@@ -119,18 +119,31 @@ func (r *Runtime) prepareProcess05ProviderFailover(ctx context.Context, s *Marsh
 // elsewhere, or a provider that failed the task repeatedly). A refusal here
 // used to return the task as rework on every attempt (bug #23).
 func failedTaskFailoverJustified(canonical execution.ExecutionRun, current execution.TaskExecution, receipt events.Event) error {
-	failure := false
-	for _, entry := range canonical.Failures {
-		if entry.TaskID == current.TaskID && entry.Stage == "EXECUTE" && entry.Reason == current.LastFailureReason {
-			failure = true
-		}
-	}
-	if !failure {
+	failure := process05TaskFailure(canonical, current)
+	if failure == nil {
 		return errors.New("process 05: failed task has no provider execution failure")
 	}
-	limited, _, _ := classifyProviderLimit(errors.New(current.LastFailureReason), marshal.HandIn{}, nil)
+	limited, _, _ := classifyProviderLimit(failure, marshal.HandIn{}, nil)
 	if !limited && receipt.Data["admission"] != true {
 		return errors.New("process 05: failed task was not limited by its provider")
+	}
+	return nil
+}
+
+func process05TaskFailure(run execution.ExecutionRun, task execution.TaskExecution) error {
+	for i := len(run.Failures) - 1; i >= 0; i-- {
+		entry := run.Failures[i]
+		if entry.TaskID != task.TaskID {
+			continue
+		}
+		if entry.Stage != "EXECUTE" || entry.Reason != task.LastFailureReason {
+			return nil
+		}
+		failure := errors.New(entry.Reason)
+		if entry.ProviderLimit != nil {
+			return &providerLimitError{error: failure, resetAt: entry.ProviderLimit.ResetAt}
+		}
+		return failure
 	}
 	return nil
 }
@@ -143,16 +156,11 @@ func (r *Runtime) process05ProviderFailure(ctx context.Context, req driver.Reque
 	if !ok || task.State != execution.TaskFailed {
 		return err
 	}
-	providerFailure := false
-	for _, entry := range completed.Failures {
-		if entry.TaskID == task.TaskID && entry.Stage == "EXECUTE" && entry.Reason == task.LastFailureReason {
-			providerFailure = true
-		}
-	}
-	if !providerFailure {
+	failure := process05TaskFailure(*completed, task)
+	if failure == nil {
 		return err
 	}
-	limited, _, _ := classifyProviderLimit(errors.New(task.LastFailureReason), marshal.HandIn{}, nil)
+	limited, _, _ := classifyProviderLimit(failure, marshal.HandIn{}, nil)
 	if !limited {
 		// Carry the task's own failure, so the returned attempt names what
 		// failed instead of only "one or more tasks failed".
@@ -172,5 +180,5 @@ func (r *Runtime) process05ProviderFailure(ctx context.Context, req driver.Reque
 			return scanErr
 		}
 	}
-	return fmt.Errorf("process 05: provider execution failed: %s: %w", strings.TrimSpace(task.LastFailureReason), err)
+	return fmt.Errorf("process 05: provider execution failed: %w: %w", failure, err)
 }

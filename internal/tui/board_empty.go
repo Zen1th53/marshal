@@ -27,6 +27,9 @@ type firstUseState struct {
 	mu          sync.Mutex
 	installed   map[string]bool
 	armed, busy string
+	// needCheck is the provider whose unchecked harness last refused work
+	// (app.ProviderNotCheckedError); Home offers its check until it passes.
+	needCheck string
 }
 
 // firstUseProviders are the providers the card always lists, in the
@@ -365,6 +368,19 @@ func (w *Workspace) runFirstUseVerify() {
 	}) {
 		done()
 	}
+}
+
+// providerChecked ends Home's offer to check provider once any path (y on
+// Home, v in Providers, a typed /harness verify) verified it.
+func (w *Workspace) providerChecked(provider string) {
+	if provider == "claude-code" {
+		provider = "claude"
+	}
+	w.firstUse.mu.Lock()
+	if strings.EqualFold(w.firstUse.needCheck, provider) {
+		w.firstUse.needCheck = ""
+	}
+	w.firstUse.mu.Unlock()
 }
 
 // v2NextUnchecked is the first provider the v2 readiness checklist shows as

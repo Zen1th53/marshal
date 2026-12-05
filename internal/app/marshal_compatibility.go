@@ -13,7 +13,10 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
-const marshalRuntimeProtocol = 1
+const (
+	marshalRuntimeProtocol       = 1
+	marshalManualRuntimeProtocol = 2
+)
 
 // Hash the running image once. The Linux proc handle continues to name the
 // loaded image even after the executable on disk has been replaced.
@@ -37,9 +40,16 @@ var marshalRuntimeIdentity = sync.OnceValue(func() string {
 	return fmt.Sprintf("sha256:%x", h.Sum(nil))
 })
 
-func newMarshalCompatibility() *marshal.RuntimeCompatibility {
+func marshalProtocolForMode(mode marshal.WorkMode) int {
+	if mode == marshal.WorkModeManual {
+		return marshalManualRuntimeProtocol
+	}
+	return marshalRuntimeProtocol
+}
+
+func newMarshalCompatibility(mode marshal.WorkMode) *marshal.RuntimeCompatibility {
 	image := marshalRuntimeIdentity()
-	return &marshal.RuntimeCompatibility{ProtocolVersion: marshalRuntimeProtocol, CreatedRuntime: image, ObservedRuntime: image, Disposition: "current"}
+	return &marshal.RuntimeCompatibility{ProtocolVersion: marshalProtocolForMode(mode), CreatedRuntime: image, ObservedRuntime: image, Disposition: "current"}
 }
 
 // observeMarshalCompatibility records classification without manufacturing
@@ -55,14 +65,15 @@ func (s *MarshalService) observeMarshalCompatibility(ctx context.Context, runID 
 	if previous != nil {
 		compatibility = *previous
 	}
+	supported := marshalProtocolForMode(run.Settings.EffectiveWorkMode())
 	disposition := "resumable"
 	reason := "runtime image changed; protocol is compatible; current admission and fresh verification remain required"
 	if compatibility.ProtocolVersion == 0 {
 		disposition = "legacy-review-required"
 		reason = "unversioned historical runtime; retain artifacts and validate with current admission and fresh verification; missing historical Process05 proof requires a newly approved plan"
-	} else if compatibility.ProtocolVersion != marshalRuntimeProtocol {
+	} else if compatibility.ProtocolVersion != supported {
 		disposition = "incompatible"
-		reason = fmt.Sprintf("run runtime protocol %d is incompatible with supported protocol %d", compatibility.ProtocolVersion, marshalRuntimeProtocol)
+		reason = fmt.Sprintf("run runtime protocol %d is incompatible with supported protocol %d", compatibility.ProtocolVersion, supported)
 	}
 	if compatibility.ProtocolVersion == 0 && s.requireOwner != nil && s.requiresCanonicalGovernedApproval() && !run.Process05Bound && run.State != marshal.Drafting {
 		for _, task := range run.Tasks {

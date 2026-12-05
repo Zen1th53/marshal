@@ -41,9 +41,10 @@ type Config struct {
 	// InitialRevision preserves the browser draft sequence when replacing a contract view.
 	InitialRevision int64
 	// ReadOnly opens the accepted project without manufacturing a new approval.
-	ReadOnly    bool
-	History     func(context.Context, int64) (json.RawMessage, error)
-	Conformance func(context.Context) (json.RawMessage, error)
+	ReadOnly     bool
+	InspectSaved bool // use the exact persisted accepted state without writes
+	History      func(context.Context, int64) (json.RawMessage, error)
+	Conformance  func(context.Context) (json.RawMessage, error)
 	// WorkspaceEvidence reads current observations for the diagram's topology.
 	WorkspaceEvidence func(context.Context, projectcontext.Contract) ([]architectureworkspace.Finding, architectureworkspace.Records, string)
 	// KnownSecrets supplies the host workspace secrets for display redaction.
@@ -198,6 +199,30 @@ func New(config Config) (*Review, error) {
 	layoutFile := r.layoutDigest + ".json"
 	if previous, exists := r.state["layout_file"]; exists && storedLayouts != nil && previous != layoutFile {
 		return nil, errors.New("persisted drawing geometry differs from its content binding")
+	}
+	// A stored accepted review opened for inspection uses its saved language
+	// and geometry without rewriting either file.
+	if config.InspectSaved {
+		if !config.ReadOnly || storedLayouts == nil || r.state["approved"] != true {
+			return nil, errors.New("inspection requires a saved accepted architecture")
+		}
+		data, err := canonicalJSON(r.state)
+		if err != nil {
+			return nil, err
+		}
+		packet, err := ValidateStoredState(data, config.Project)
+		if err != nil {
+			return nil, err
+		}
+		var saved struct {
+			Status string `json:"status"`
+		}
+		if err := json.Unmarshal(packet, &saved); err != nil || saved.Status != "accepted" {
+			return nil, errors.New("stored read-only architecture has no valid acceptance")
+		}
+		r.config.Language, _ = r.state["language"].(string)
+		r.changes, _ = r.revisionChanges()
+		return r, nil
 	}
 	if err = r.writeFile(filepath.Join(config.StateDir, "layouts", layoutFile), config.Layouts); err != nil {
 		return nil, err

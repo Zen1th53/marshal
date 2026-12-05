@@ -667,6 +667,13 @@ func (w *Workspace) applyMarshalProposal(ctx context.Context, req permission.Req
 	if automatic {
 		ctx = withAutomaticProposalContext(ctx)
 	}
+	if manual, err := w.manualMode(ctx); err != nil {
+		return err
+	} else if manual && (automatic || req.ProposalID != "" || !isOwnerActionContext(ctx)) {
+		if req.RunID != "" || strings.HasPrefix(req.Object, "/goal ") || strings.HasPrefix(req.Object, "/marshal architecture") {
+			return proposalAuthRefusal(app.ErrManualChatProposal)
+		}
+	}
 	if strings.HasPrefix(req.TaskID, "reserved:") {
 		m := w.marshalSession()
 		m.mu.Lock()
@@ -1265,6 +1272,10 @@ func (w *Workspace) recoverMarshalProposals() {
 		}
 	}
 	for i, record := range pending {
+		if p, err := parseMarshalProposal(record.Line); err == nil && w.manualProposalRefused(context.Background(), p.action) {
+			_ = w.store.ResolveMarshalProposal(context.Background(), w.projectID, record.ID, "rejected")
+			continue
+		}
 		if w.staleProposalMCP(record.ID) {
 			continue
 		}
@@ -1358,6 +1369,12 @@ func (w *Workspace) monitorGoverningIntegrity() {
 
 // applyMarshalProposal reuses the validator-bound action pipeline for authenticated sources.
 func (w *Workspace) enqueueValidatedMarshalProposal(p marshalProposal) {
+	if w.manualProposalRefused(context.Background(), p.action) {
+		err := proposalAuthRefusal(app.ErrManualChatProposal)
+		w.saveProposalRefusalReceipt(context.Background(), p.occurrence, err)
+		w.resolveArchitectureProposal(p.occurrence, err)
+		return
+	}
 	switch p.action {
 	case "architecture":
 		var openErr error
@@ -2195,4 +2212,9 @@ func (w *Workspace) proposalCardMarker(ctx context.Context, id string) (string, 
 		return w.runtime.ProposalCardMarker(ctx, id)
 	}
 	return w.store.MarshalProposalMarker(ctx, w.projectID, id)
+}
+
+func (w *Workspace) manualProposalRefused(ctx context.Context, action string) bool {
+	manual, err := w.manualMode(ctx)
+	return err != nil || manual && !app.ManualProposalAllowed(action)
 }

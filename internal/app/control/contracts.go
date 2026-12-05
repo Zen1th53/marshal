@@ -72,6 +72,16 @@ type MarshalPlan struct{ Goal string }
 func (MarshalPlan) operation()   {}
 func (MarshalPlan) Name() string { return "marshal/plan" }
 
+// ManualPlanning invokes an explicit stage against the goal in the command envelope.
+type ManualPlanning struct{ Stage, Text string }
+
+func (ManualPlanning) operation()   {}
+func (ManualPlanning) Name() string { return "marshal/manual" }
+
+// ManualPlanningResult is returned only to the submitting operator. ReviewURL
+// is a private browser credential and is not stored in the host receipt journal.
+type ManualPlanningResult struct{ Text, ReviewURL, RunID string }
+
 // MarshalAmend proposes and applies an amendment within the approved scope.
 // Changes requiring new approval remain pending without modifying the current plan.
 type MarshalAmend struct{ Reason string }
@@ -313,10 +323,11 @@ const (
 )
 
 type Receipt struct {
-	RunState     string
-	RunExecuting bool
-	RunCommand   marshal.RunCommand
-	Decision     DecisionResult
+	ManualPlanning *ManualPlanningResult `json:",omitempty"`
+	RunState       string
+	RunExecuting   bool
+	RunCommand     marshal.RunCommand
+	Decision       DecisionResult
 
 	RequestID, TargetID string
 	Revision            int64

@@ -114,22 +114,18 @@ func TestWorkModeWritersLockUntilGoalOrRunEnds(t *testing.T) {
 				releasePlanning()
 			}
 			intent.Value = "manual"
-			if _, err := st.AdmitWebSetting(ctx, intent); !errors.Is(err, marshal.ErrManualWorkModeUnavailable) {
-				t.Fatalf("manual browser admission error = %v", err)
-			}
-			intent.Value = "auto"
+
 			if _, err := st.AdmitWebSetting(ctx, intent); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := st.ApplyWebSetting(ctx, intent); err != nil {
 				t.Fatal(err)
 			}
-			settings.WorkMode = marshal.WorkModeManual
-			if _, _, err := st.CommitMarshalSettings(ctx, "p", settings, 1, "owner"); !errors.Is(err, marshal.ErrManualWorkModeUnavailable) {
-				t.Fatalf("manual settings error = %v", err)
+			if _, _, err := st.CommitMarshalSettings(ctx, "p", settings, 1, "owner"); err != nil {
+				t.Fatalf("auto settings error = %v", err)
 			}
 			record, err := st.GetMarshalSettings(ctx, "p")
-			if err != nil || record.Value.WorkMode != marshal.WorkModeAuto || record.Revision != 1 {
+			if err != nil || record.Value.WorkMode != marshal.WorkModeAuto || record.Revision != 2 {
 				t.Fatalf("settings = %+v, %v", record, err)
 			}
 		})

@@ -323,7 +323,7 @@ func sameProviderAsWorker(provider string, workers ...string) bool {
 // approved checks there. A check that fails, cannot run, or changes the
 // tree fails verification.
 func (s *MarshalService) verifyMarshalIntegration(ctx context.Context, id string, run marshal.Run, head string) (verification.Session, verification.Binding, error) {
-	if s.requiredCanonicalVerification != nil {
+	if s.requiredCanonicalVerification != nil && !standaloneManualRun(run) {
 		return s.requiredCanonicalVerification(ctx, id, run, head)
 	}
 	return s.Verify(ctx, run, head)

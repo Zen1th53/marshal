@@ -433,8 +433,18 @@ features:
       - internal/webboard/page/app.js
       - internal/tui/boardv2_collect_marshal.go
       - internal/marshal/failover_settings_extreme.go
+      - internal/app/task_dispatch.go
+      - internal/app/failover_common.go
+      - internal/app/marshal_process05_failover_extreme.go
+      - internal/marshal/driver/native.go
+      - internal/opencodecli/stream.go
     tests:
       - internal/marshal.TestExtremeFailoverSettingsRoundTrip
+      - internal/app.TestProcess05OpenCodeExitZeroProviderFailure
+      - internal/app.TestProcess05OpenCodeStderrOnlyFailureKeepsClassification
+      - internal/app.TestNativeOpenCodeExitZeroProviderFailure
+      - internal/app.TestOpenCodeStructuredAdapterCooldown
+      - internal/opencodecli.TestLegacyStreamErrorRetryHeaders
     docs:
       - docs/configuration.md
     web:
@@ -874,6 +884,35 @@ features:
         anchor: 'case "architecture":'
         kind: control
 
+  - id: architecture-diagram-pointer-controls
+    status: partial
+    name: Mouse, keyboard and touch navigation and selection in the architecture diagrams
+    editions: [default, governed]
+    sources:
+      - internal/architecturereview/review.html
+      - internal/webboard/page/app.js
+      - internal/webboard/page/app.css
+      - internal/webboard/page/index.html
+      - internal/architectureworkspace/projection.go
+      - internal/architectureworkspace/logic.go
+      - internal/tui/webboard.go
+    tests:
+      - internal/architecturereview.TestPageArchitectureLifecycle
+      - internal/architecturereview.TestPageViewerContract
+      - internal/webboard.TestArchitecturePageInteractions
+      - internal/architectureworkspace.TestProjectionCarriesElementDetails
+    docs:
+      - docs/board-and-keys.md
+      - docs/how-it-works.md
+    web:
+      - routeOrCommand: "#architecture"
+        anchor: 'function awViewport(scroll, svg, key, width, height, label)'
+        kind: control
+    tui:
+      - routeOrCommand: w → Architecture
+        anchor: 'srv.ConfigureArchitecture('
+        kind: view
+
   - id: TUI-CMD-marshal-web
     status: unknown
     name: Open the Web Board on a fresh one-use loopback link
@@ -1080,13 +1119,17 @@ features:
       - internal/tui/commands_marshal.go
       - internal/tui/board_retry.go
       - internal/app/marshal_run_commands.go
+      - internal/app/marshal_lifecycle.go
+      - internal/app/marshal_execute.go
     tests:
       - internal/app.TestQueuedRetryRetainsFreshSession
+      - internal/app.TestNativeOpenCodeExitZeroProviderFailure
       - internal/tui.TestActiveRunQueuesRetryAndNamesExecution
       - internal/tui.TestLegacyTaskCommandUsesBoundWriter
       - internal/tui.TestTaskProposalReplaysWriterReceipt
     docs:
       - docs/board-and-keys.md
+      - docs/configuration.md
     web: []
     tui:
       - routeOrCommand: /marshal retry
@@ -2069,10 +2112,14 @@ features:
       - internal/tui/boardv2_cards_paused.go
       - internal/webboard/page/app.js
       - internal/tui/boardv2_cards_keys.go
+      - internal/app/runtime.go
+      - internal/app/worker_diagnostic.go
     tests:
       - internal/webboard.TestActRunsNamedPauseAction
+      - internal/app.TestRuntimeOpenCodeExitZeroProviderFailure
     docs:
       - docs/board-and-keys.md
+      - docs/configuration.md
     web:
       - routeOrCommand: "#home"
         anchor: 'setText("card-title", p.title);'
@@ -2101,7 +2148,7 @@ features:
         kind: control
     tui:
       - routeOrCommand: a
-        anchor: 'w.openArchitectureReview()'
+        anchor: 'w.openArchitectureGate(d.gate)'
         kind: control
       - routeOrCommand: Enter
         anchor: 'if !boardAcceptsArchitecture {'
@@ -2331,6 +2378,37 @@ features:
         anchor: 'func (h *CommandHandler) handleUltra('
         kind: control
 
+  - id: same-model-worker-lanes
+    status: unknown
+    name: Parallel tasks on one worker provider and model
+    editions: [default]
+    sources:
+      - internal/app/marshal_dispatch_extreme.go
+      - internal/app/plan_inputs_extreme.go
+      - internal/app/worker_liveness.go
+      - internal/marshal/settings_concurrency_extreme.go
+      - internal/adapter/opencode/opencode.go
+      - internal/opencodecli/worker_environment.go
+      - internal/tui/boardv2_flow.go
+      - internal/tui/board_run_view.go
+      - internal/webboard/page/app.js
+    tests:
+      - internal/app.TestExtremeGovernedRuntimeSameOpenCodeModelOverlaps
+      - internal/opencodecli.TestWorkerEnvironmentPreservesOwnerCredentials
+      - internal/app.TestExtremePerProviderCaps
+      - internal/tui.TestBoardShowsSeparateSameModelWorkers
+    docs:
+      - docs/configuration.md
+      - docs/board-and-keys.md
+    web:
+      - routeOrCommand: "#work"
+        anchor: 'function renderLanes(f)'
+        kind: view
+    tui:
+      - routeOrCommand: r
+        anchor: 'func flowLanes('
+        kind: view
+
   - id: ultra-request
     status: unknown
     name: Community cloud ULTRA entitlement request (/ultra request)
@@ -2422,7 +2500,7 @@ features:
 
   - id: setting-work-mode
     status: partial
-    name: Schema-compatible owner work mode setting locked by active planning, goals and runs, with first-start selection and Manual workflow pending
+    name: Owner-selectable Auto and Manual work modes with a first-start choice and an active-goal lock
     editions: [default, governed]
     sources:
       - internal/app/runtime.go
@@ -2432,6 +2510,8 @@ features:
       - internal/store/web_settings.go
       - internal/tui/commands_marshal.go
       - internal/tui/webboard_settings.go
+      - internal/tui/board_home.go
+      - internal/webboard/page/app.js
     tests:
       - internal/store.TestProjectNeedsWorkModeChoice
       - internal/store.TestWorkModeWritersLockUntilGoalOrRunEnds
@@ -2444,15 +2524,164 @@ features:
       - internal/app.TestStandaloneWorkerSetupFailureFinishesRun
       - internal/tui.TestDiscardStoredDraftUnlocksWorkMode
       - internal/tui.TestWorkModeSettingsOnBothBoards
+      - internal/tui.TestHomeFirstStartWorkModeChoice
+      - internal/tui.TestHomeFirstStartKeyChoosesManual
     docs:
       - docs/configuration.md#changing-settings
     web:
       - routeOrCommand: "#settings"
         anchor: 'var settings = f.settings'
         kind: control
+      - routeOrCommand: "#home"
+        anchor: 'Choose how to run your first goal'
+        kind: control
     tui:
       - routeOrCommand: /marshal settings work-mode
         anchor: 'settingscatalog.Apply('
+        kind: control
+      - routeOrCommand: Home a / m on a new project
+        anchor: 'func (w *Workspace) marshalSettings('
+        kind: control
+
+  - id: manual-planning-plan
+    status: partial
+    name: Manual requirements and design notes
+    editions: [default, governed]
+    sources:
+      - internal/app/marshal_manual.go
+      - internal/tui/marshal_manual.go
+      - internal/tui/webboard_manual.go
+      - internal/webboard/page/app.js
+      - internal/api/operator.go
+      - internal/tui/commands_goal.go
+    tests:
+      - internal/app.TestManualPlanningStagesStopAtTheirBoundaries
+      - internal/tui.TestManualGoalIntakeStopsBeforePlanning
+      - internal/tui.TestManualPlanningOnBothBoards
+      - internal/tui.TestDetachedManualPlanningUsesAuthenticatedHost
+      - internal/tui.TestManualGoalCancellationAcrossSessions
+      - internal/api.TestOperatorControlPreservesMutationBindings
+    docs:
+      - docs/how-it-works.md#manual-planning
+      - docs/board-and-keys.md#manual-planning-controls
+    web:
+      - routeOrCommand: "#home"
+        anchor: 'Draft requirements and design'
+        kind: control
+    tui:
+      - routeOrCommand: /marshal plan
+        anchor: 'case "plan":'
+        kind: control
+
+  - id: manual-chat-orders
+    status: partial
+    name: Manual chat orders and standalone MARSHAL functions from the Marshal chat
+    editions: [default]
+    sources:
+      - internal/app/marshal_manual_order.go
+      - internal/app/marshal_manual_run.go
+      - internal/tui/marshal_manual_order.go
+      - internal/tui/proposal_order_extreme.go
+      - internal/proposalmcp/schema.go
+      - internal/constitution/protocol_extreme.go
+    tests:
+      - internal/app.TestManualOrderStartsBuildAndFollowUpJoinsRun
+      - internal/tui.TestManualChatProposalStagesAndOrders
+    docs:
+      - docs/how-it-works.md#manual-planning
+      - docs/board-and-keys.md#manual-planning-controls
+    web:
+      - routeOrCommand: "#work"
+        anchor: '"run/chat.send": "Message the Marshal"'
+        kind: control
+    tui:
+      - routeOrCommand: F11
+        anchor: 'const manualOrderStage = "order"'
+        kind: control
+
+  - id: manual-planning-architecture
+    status: partial
+    name: Manual goal-revision architecture review and acceptance
+    editions: [default, governed]
+    sources:
+      - internal/app/marshal_manual.go
+      - internal/tui/marshal_manual.go
+      - internal/tui/webboard_manual.go
+      - internal/webboard/page/app.js
+      - internal/app/architecture_status.go
+      - internal/tui/architecture_browser_accept_extreme.go
+      - internal/tui/board_home.go
+    tests:
+      - internal/app.TestManualPlanningStagesStopAtTheirBoundaries
+      - internal/tui.TestManualGoalIntakeStopsBeforePlanning
+      - internal/tui.TestManualPlanningOnBothBoards
+      - internal/app.TestManualArchitectureStatusFollowsActiveGoalRevision
+      - internal/tui.TestManualArchitectureGateOpensBoundContract
+      - internal/tui.TestManualHomeArchitectureRunsInBackground
+    docs:
+      - docs/how-it-works.md#manual-planning
+      - docs/board-and-keys.md#manual-planning-controls
+    web:
+      - routeOrCommand: "#home"
+        anchor: 'Open architecture review'
+        kind: control
+    tui:
+      - routeOrCommand: /marshal architecture
+        anchor: 'case "architecture":'
+        kind: control
+
+  - id: manual-planning-tasks
+    status: partial
+    name: Manual task generation and import before an active task plan, with approval without dispatch
+    editions: [default, governed]
+    sources:
+      - internal/app/marshal_manual.go
+      - internal/tui/marshal_manual.go
+      - internal/tui/webboard_manual.go
+      - internal/webboard/page/app.js
+      - internal/tui/board_gates.go
+      - internal/tui/commands_marshal.go
+    tests:
+      - internal/app.TestManualPlanningStagesStopAtTheirBoundaries
+      - internal/tui.TestManualGoalIntakeStopsBeforePlanning
+      - internal/tui.TestManualPlanningOnBothBoards
+      - internal/tui.TestManualWebTaskActionsFollowActivePlan
+      - internal/tui.TestManualChatReopeningPreservesPublishedDraft
+      - internal/tui.TestManualDraftHasNoChatApprovalGate
+    docs:
+      - docs/how-it-works.md#manual-planning
+      - docs/board-and-keys.md#manual-planning-controls
+    web:
+      - routeOrCommand: "#home"
+        anchor: 'Generate tasks'
+        kind: control
+    tui:
+      - routeOrCommand: /marshal tasks
+        anchor: 'case "tasks":'
+        kind: control
+
+  - id: manual-run-stages
+    status: partial
+    name: Owner-directed build, review, integration, final check and delivery with edition-specific review and check requirements
+    editions: [default, governed]
+    sources:
+      - internal/app/marshal_manual_run.go
+      - internal/app/marshal_lifecycle.go
+      - internal/tui/marshal_manual.go
+      - internal/tui/webboard_manual.go
+      - internal/webboard/page/app.js
+    tests:
+      - internal/app.TestManualPlanningStagesStopAtTheirBoundaries
+      - internal/tui.TestManualWebTaskActionsFollowActivePlan
+    docs:
+      - docs/how-it-works.md#manual-planning
+    web:
+      - routeOrCommand: "#home"
+        anchor: '"manual/close": "Deliver run"'
+        kind: control
+    tui:
+      - routeOrCommand: /marshal build
+        anchor: '/marshal build <task>'
         kind: control
 
   - id: setting-control

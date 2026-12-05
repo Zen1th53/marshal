@@ -36,6 +36,81 @@ capitalization. Names such as `payment-integration` are allowed. If plan validat
 or binding reports a reserved ID, rename the task and update any dependencies
 that refer to it.
 
+### Manual planning
+
+Choose Manual on Home or set `/marshal settings work-mode manual` before beginning a goal. Marshal stops after each action and waits for your next command.
+
+| Owner action | Terminal Board | Web Board |
+| --- | --- | --- |
+| Save the goal and wait | `/goal create <outcome>` or `/goal <outcome>` | **Save goal** |
+| Save requirements and design | `/marshal plan [<goal>]` | **Draft requirements and design** |
+| Open an architecture review | `/marshal architecture [<goal>]` | **Open architecture review** |
+| Create the task graph | `/marshal tasks` | **Generate tasks** |
+| Import a published task graph | `/marshal tasks import` | **Import published tasks** |
+| Record plan approval or bind an existing approved plan | `/marshal approve` or `/marshal use-plan` | **Approve plan** or **Bind approved plan** |
+| Build and collect a hand-in | `/marshal build <task>` | **Build** |
+| Review a hand-in | `/marshal review <task>` | **Review** |
+| Integrate an accepted task | `/marshal merge <task>` | **Integrate** |
+| Check the integrated result | `/marshal check` | **Final check** |
+| Deliver the integrated result | `/marshal close` | **Deliver run** |
+
+Requirements, design and architecture are optional in Manual. To order work
+directly, save the goal (`/goal create <what to do>`), then run `/marshal tasks`,
+`/marshal approve` and `/marshal build <task>`. Nothing starts between commands.
+
+**Orders in the Marshal chat (default edition).** In Manual the Marshal chat
+works like a normal coding assistant. Give it orders in plain language, in any
+language, one after another, and it carries out each one:
+
+| You say in the chat | What the Marshal does |
+| --- | --- |
+| A code change, for example "add a div function to calc.py" | Writes one self-contained task (instructions, acceptance criteria, files, verification command). Marshal saves a goal if none is active, adds the task to the open run, records your approval of that one task and starts a worker on it. |
+| Another change while the run is open | Adds a second task to the same run and starts it. A hand-in still waiting for your review must be reviewed or accepted first. |
+| "make the architecture", "make tasks", "requirements and design" | Runs that one function. With no goal yet, your request becomes the goal. No earlier stage is needed. |
+| "build / review / merge order-1", "final check", "deliver" | Runs that one function on the named task or the run. |
+
+Your chat message is the authorization. Only the live Marshal chat bound to
+this workspace can do this, and Auto mode refuses it. The Marshal never starts
+the next stage on its own; long functions run in the background and their result
+appears in the Activity and on the Board. The Marshal does not edit project
+files itself: a worker makes the change. The governed edition has no chat
+functions; the Marshal tells you which command to type.
+
+In the default edition, use `/marshal build <task> --skip-tests` to omit task
+checks or `/marshal accept-unreviewed <task>` to accept a hand-in directly.
+After integrating all tasks, `/marshal close` can deliver without a final check. The governed
+edition requires task review and a passing final check on the integration commit
+before delivery.
+
+If you supply a goal to plan or architecture before saving one, the typed
+command saves the goal and stops. Run the planning action again to start that
+stage. The same function called from the Marshal chat saves the goal and runs.
+A Terminal Board attached to `marshal serve` submits Manual goal intake,
+planning, architecture and task commands to the authenticated host.
+`/goal cancel <reason>` followed by `/goal cancel confirm` cancels the exact
+active goal revision, including a goal saved in a different terminal session.
+Task generation and import require a saved goal. When the active goal revision
+has a ready or approved plan, the Web Board hides generation and import and
+offers **Bind approved plan** when the approved plan has routes.
+
+Each action stops after its result is saved. Planning notes and architecture
+belong to the exact goal revision. Accepting that architecture records its
+revision, and reopening it shows the saved review in read-only mode. Opening
+a pending project contract from its approval card reviews that contract.
+Accepting it sends the bound contract instruction to the Marshal. Task
+generation may proceed without acceptance when the execution path has no
+architecture artifact dependency. A path requiring a canonical Process 04
+plan still uses that plan and its required evidence. Approval and binding
+leave tasks queued.
+
+An explicitly imported task draft uses the usual task JSON inside a
+`draft` field, with `goal_id` and `goal_revision` alongside it. The
+publication uses the existing plan draft file and ready marker under the
+project runtime directory. Reopening Marshal chat leaves the published draft
+and ready marker available for explicit import. A draft for a prior revision
+is refused. Manual drafts use the explicit approval command or the Web
+Board’s Manual approval control.
+
 ---
 
 ## 2. Workers (Dispatching Phase)
@@ -96,7 +171,7 @@ Press **`a`** on the Board, or use **`/marshal architecture`**, to open the curr
 
 Thin grey borders and edges show current parts. Bold blue solid borders and edges show additions, with a “new” tag on parts. Changed parts have a solid amber outline and a “changed” tag; changed connections have an amber highlight. Open a part or connection to see its before and after fields. Removed parts are faded and struck through. Use **Only this goal’s changes** to focus on the proposal while keeping connected existing parts as context.
 
-Scroll or pinch to zoom and drag to pan. Click a part that has something inside (it shows "N parts inside", or, with **Advanced view** on, any part, whose inside is then derived from its code) to open it: the drawing zooms into it, the breadcrumb and the page address follow, and that part's panel (description, covers, incoming and outgoing links) stays open beside its inside. The pointer turns into a zoom-in cursor and the tooltip says "Click to open" on such parts. Click a part with nothing inside to focus it: it and its neighbours stay bright and its panel opens. With the keyboard, `Enter` opens a part and `Space` focuses it; `Backspace`, the breadcrumb or the browser's Back button return. A drag that pans never opens a part, and **Select area** and the pencil work as before.
+The wheel scrolls the drawing, Shift+wheel scrolls it sideways, and Ctrl or ⌘+wheel (or a pinch) zooms about the pointer between 25% and 400%; **Fit** may go lower so that a large drawing fits. Drag to pan. The −, +, **Fit** and **100%** buttons do the same, and so do the keys: arrows pan, `+` and `-` zoom, `0` fits, `1` is 100%. Click a part that has something inside (it shows "N parts inside", or, with **Advanced view** on, any part, whose inside is then derived from its code) to open it: the drawing zooms into it, the breadcrumb and the page address follow, and that part's panel (description, covers, incoming and outgoing links) stays open beside its inside. The pointer turns into a zoom-in cursor and the tooltip says "Click to open" on such parts. Click a part with nothing inside to focus it: it and its neighbours stay bright and its panel opens. With the keyboard, `Enter` opens a part and `Space` focuses it; `Backspace`, the breadcrumb or the browser's Back button return. A drag that pans never opens a part, and **Select area** and the pencil work as before.
 
 To ask the Marshal about something, use the pencil, Shift-click (or Alt-click) a part or connection, or **Select area**. This works on every level, including the levels derived from code in Advanced view: packages, files, and the connections between them. For one file you can also name a declaration (`Runtime.Open`). The request then carries the exact place, by breadcrumb, kind and repository path, and is marked "derived from code, not reviewed". The server checks that every path is one drawn on that level, inside the project and not a symbolic link. A request about derived code never changes the architecture and never affects **Accept**: the Marshal only answers it. Open requests show as a dot on the element, and **History** lists every request with its path.
 

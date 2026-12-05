@@ -53,8 +53,8 @@ const WorkerBeatGrace = 2 * time.Minute
 // (working, idle, blocked, done, error), empty when it reported none; Last
 // is then the message it reported with it, already redacted.
 type Worker struct {
-	ID, Provider, TaskID, Pane, Last string
-	Status                           string
+	ID, Provider, Model, TaskID, Pane, Last string
+	Status                                  string
 	// Heartbeat marks a governed worker followed by its process's
 	// heartbeats rather than by a tmux window: Started is when its attempt
 	// began and Beat its last sign of life.
@@ -270,8 +270,8 @@ var laneStates = map[TaskState]LaneState{
 
 // Lane is one live worker invocation.
 type Lane struct {
-	Worker, Provider, TaskID, Pane string
-	State                          LaneState // snapshot: from its task
+	Worker, Provider, Model, TaskID, Pane string
+	State                                 LaneState // snapshot: from its task
 	// Started, Tokens and Recent are this invocation's: the task's latest
 	// dispatch resets them.
 	Started time.Time
@@ -295,7 +295,7 @@ type Lane struct {
 // it does, whatever its task's snapshot says: it is working while it beats
 // and lost once it has not beaten for WorkerBeatGrace.
 func newLane(w Worker, tasks []TaskRow, now time.Time) Lane {
-	l := Lane{Worker: w.ID, Provider: w.Provider, TaskID: w.TaskID, Pane: w.Pane, Last: w.Last, Status: w.Status, Wait: w.Wait, State: LaneIdle}
+	l := Lane{Worker: w.ID, Provider: w.Provider, Model: w.Model, TaskID: w.TaskID, Pane: w.Pane, Last: w.Last, Status: w.Status, Wait: w.Wait, State: LaneIdle}
 	if w.Heartbeat {
 		l.Heartbeat, l.Beat, l.Started, l.State, l.Liveness = true, w.Beat, w.Started, LaneWorking, w.Liveness
 		if !now.IsZero() && now.Sub(w.Beat) > WorkerBeatGrace {

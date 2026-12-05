@@ -55,9 +55,33 @@ func (s *MarshalService) executionAdmission(ctx context.Context, runID, taskID s
 		return err
 	}
 	if !result.Permitted() {
+		if refusal := providerNotChecked(run, taskID, state, result); refusal != nil {
+			return refusal
+		}
 		return fmt.Errorf("constitutional admission refused: %s (%s)", result.Verdict.Reason, result.Response)
 	}
 	return s.checkGoverningIntegrity(ctx, runID, run)
+}
+
+// providerNotChecked names the provider whose unchecked harness is why
+// admission refused, so the owner sees what to check rather than the
+// reduced-mode verdict's empty reason code. nil for any other refusal.
+func providerNotChecked(run marshal.Run, taskID string, state constitution.RuntimeState, result DecideResult) error {
+	if taskID == "" || result.Verdict.Outcome != constitution.OutcomeDegrade {
+		return nil
+	}
+	if state.HarnessGovernance != constitution.GovernanceUnverified && state.HarnessGovernance != constitution.GovernanceDegraded {
+		return nil
+	}
+	i := taskIndex(run, taskID)
+	if i < 0 || run.Tasks[i].Worker == "" {
+		return nil
+	}
+	provider := run.Tasks[i].Worker
+	if provider == "claude-code" {
+		provider = "claude"
+	}
+	return &ProviderNotCheckedError{Provider: provider, Stale: state.HarnessGovernance == constitution.GovernanceDegraded}
 }
 
 // ReservedMergePurpose binds one popup decision to the accepted commit and run revision.

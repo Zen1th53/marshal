@@ -68,7 +68,7 @@ func (w *Workspace) publishSettingChange(c store.SettingChange) {
 	w.settingNotices[c.ID] = true
 	w.mu.Unlock()
 	text := settingChangeNotice(c)
-	w.RecordActivity(text)
+	w.RecordActivity(hideSettingChangeID(text))
 	if w.runtime != nil {
 		if inbox, err := openMarshalInbox(w.runtime.ProjectRoot()); err == nil {
 			if err = inbox.write(text + "\n"); err != nil {

@@ -4,6 +4,9 @@ class Element {
  appendChild(n) {n.parentNode=this;n.ownerSVGElement=this.tag==='svg'?this:this.ownerSVGElement;this.children.push(n);return n;}
  addEventListener(k,f) {this.listeners=this.listeners||{};this.listeners[k]=f;}
  setAttribute(k,v) {this.attrs[k]=v;}
+ getAttribute(k) {return this.attrs[k]===undefined?null:this.attrs[k];}
+ get classList() {const self=this;return {toggle(name,on){const names=new Set(String(self.attrs.class||'').split(' ').filter(Boolean));if(on)names.add(name);else names.delete(name);self.attrs.class=[...names].join(' ');}};}
+ querySelectorAll(selector) {const keys=selector.split(',').map(s=>s.trim().slice(1,-1));const out=[];const walk=n=>n.children.forEach(c=>{if(keys.some(k=>c.attrs[k]!==undefined))out.push(c);walk(c);});walk(this);return out;}
  getBoundingClientRect() {return {left:0,top:0,right:320,bottom:500,width:320,height:500};}
  replaceChildren() {this.children=[];}
  remove() {this.removed=true;}
@@ -13,7 +16,7 @@ class Element {
 const nodes=new Map(), events={};const $=id=>{if(!nodes.has(id))nodes.set(id,new Element('div'));return nodes.get(id);};
 const document={createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag),addEventListener:(k,f)=>events[k]=f};
 const source=fs.readFileSync('page/app.js','utf8');
-const context=vm.createContext({document,$,Set,window:{innerWidth:320,innerHeight:500,addEventListener(){}},evGet:()=>Promise.resolve({ok:true,d:{}})});
+const context=vm.createContext({document,$,Set,setTimeout,window:{innerWidth:320,innerHeight:500,addEventListener(){}},evGet:()=>Promise.resolve({ok:true,d:{}})});
 vm.runInContext(source.slice(source.indexOf('  // ---- Accepted architecture workspace'),source.indexOf('  // ---- Architecture ---')),context);
 context.snapshot={notice:'HEAD',layouts:{architecture:{width:1200,height:700,nodes:[{id:'api',x:10,y:10,width:200,height:100}],edges:[]}}, findings:{api:[{title:'<script>unsafe</script>',severity:'error',source:'conformance',status:'open',evidence:'api.go:3'}]},areas:{}};
 vm.runInContext('awSnapshot=snapshot;awDraw()',context);
@@ -106,7 +109,23 @@ assert.equal(marker.children[0].tag,'circle');
 assert.equal(marker.children[1].textContent,'!');
 assert.equal(marker.children[3].textContent,1);
 checkout.onclick({stopPropagation(){}});
-const card=$('aw-views').children[1].children[0].children.at(-1).children[0].children[2].children[0];
+const checkoutBox=$('aw-views').children[1].children[0].children.at(-1).children[0];
+const card=checkoutBox.children.find(n=>n.className==='aw-finding-list').children[0];
+// The popover names what was selected: kind, purpose, dependencies and files.
+const facts=checkoutBox.children.find(n=>n.className==='aw-details');
+const factText=Object.fromEntries(facts.children.filter((_,i)=>i%2===0).map((dt,i)=>[dt.textContent,facts.children[2*i+1].textContent]));
+assert.deepEqual({...factText},{'Kind':'component','Purpose':'Cart and checkout flow','Depends on':'none','Used by':'web','Files':'web/checkout/'});
+// Selecting it lights it and the connection from web; the rest dims.
+const subSVG=$('aw-views').children[1].children[0];
+assert.ok(subSVG.attrs.class.includes('aw-focusing'));
+const keyed=k=>walk(subSVG).find(n=>n.attrs['data-arch-key']===k);
+assert.ok(keyed('checkout').attrs.class.includes('aw-chosen'));
+assert.ok(keyed('web').attrs.class.includes('aw-lit')&&keyed('web--checkout').attrs.class.includes('aw-lit'));
+assert.ok(walk(subSVG).find(n=>n.attrs['data-arch-edge']==='web--checkout').attrs.class.includes('aw-lit'));
+assert.ok(!keyed('account').attrs.class.includes('aw-lit'),'unrelated part must dim');
+events.keydown({key:'Escape'});
+assert.ok(!subSVG.attrs.class.includes('aw-focusing')&&!keyed('checkout').attrs.class.includes('aw-chosen'),'Esc clears the selection');
+checkout.onclick({stopPropagation(){}});
 assert.equal(card.children[2].textContent,'error');
 assert.equal(card.children[3].attrs['data-status'],'open');
 assert.ok(card.children[4].textContent.includes('web/checkout/cart.ts:42'));
@@ -222,3 +241,61 @@ function descendants(node) {return [node,...node.children.flatMap(descendants)];
 const staleNodes=descendants(testSVG.children.at(-1));
 assert.ok(staleNodes.some(n=>n.textContent==='stale · verified' && n.attrs['data-status']==='stale'));
 assert.ok(staleNodes.some(n=>(n.textContent||'').includes('Anchor removed or unresolved')));
+
+// ---- Viewport: zoom bar, wheel, keys, drag and pinch on every drawing.
+context.snapshot=require('./architecture-fixture.cjs');
+vm.runInContext('awMode="technical";awZoom={};awOnly=false;awSeverity="";awStatus="";awKind="";awSearch="";awSnapshot=snapshot;awDraw()',context);
+const scroll=$('aw-views').children[0],view=scroll.children[0],bar=scroll.children[1];
+assert.equal(view.attrs.viewBox,'0 0 820 320');assert.equal(view.attrs.width,820);
+assert.equal(bar.className,'aw-zoombar');assert.equal(bar.attrs.role,'toolbar');
+assert.deepEqual(bar.children.map(b=>b.attrs['aria-label']||b.className),['Zoom out (-)','aw-zoom-level','Zoom in (+)','Fit to view (0)','Actual size (1)']);
+assert.equal(scroll.attrs.tabindex,'0');
+const level=bar.children[1];assert.equal(level.textContent,'100%');
+Object.assign(scroll,{clientWidth:400,clientHeight:300,scrollLeft:0,scrollTop:0,scrollWidth:820,scrollHeight:320});
+bar.children[2].onclick();assert.equal(level.textContent,'125%');assert.equal(view.attrs.width,1025);assert.equal(view.attrs.height,400);
+for(let i=0;i<20;i++)bar.children[2].onclick();assert.equal(level.textContent,'400%','zoom stops at 400%');
+for(let i=0;i<20;i++)bar.children[0].onclick();assert.equal(level.textContent,'25%','zoom stops at 25%');
+bar.children[4].onclick();assert.equal(level.textContent,'100%');
+$('aw-views').clientWidth=410;bar.children[3].onclick();assert.equal(level.textContent,'50%','fit to the visible width');
+bar.children[4].onclick();
+// Ctrl or Cmd+wheel zooms about the cursor; plain wheel stays native; Shift+wheel scrolls sideways.
+let stopped=false;scroll.scrollLeft=0;scroll.scrollTop=0;
+scroll.listeners.wheel({ctrlKey:true,deltaY:-100,deltaMode:0,clientX:100,clientY:100,preventDefault(){stopped=true;}});
+assert.ok(stopped);assert.equal(level.textContent,'165%');assert.equal(Math.round(scroll.scrollLeft),65,'the point under the cursor stays put');
+bar.children[4].onclick();scroll.scrollLeft=0;
+scroll.listeners.wheel({deltaY:40,deltaX:0,deltaMode:0,preventDefault(){throw Error('plain wheel must scroll natively');}});
+stopped=false;scroll.listeners.wheel({shiftKey:true,deltaY:40,deltaX:0,deltaMode:0,preventDefault(){stopped=true;}});
+assert.ok(stopped);assert.equal(scroll.scrollLeft,40);
+// Keys on the focused drawing: arrows pan, + and - zoom, 0 fits, 1 is 100%.
+const key=k=>{let done=false;scroll.listeners.keydown({key:k,target:scroll,preventDefault(){done=true;}});return done;};
+scroll.scrollLeft=0;scroll.scrollTop=0;
+assert.ok(key('ArrowRight'));assert.equal(scroll.scrollLeft,60);assert.ok(key('ArrowDown'));assert.equal(scroll.scrollTop,60);
+assert.ok(key('+'));assert.equal(level.textContent,'125%');assert.ok(key('-'));assert.equal(level.textContent,'100%');
+assert.ok(key('0'));assert.equal(level.textContent,'50%');assert.ok(key('1'));assert.equal(level.textContent,'100%');
+assert.ok(!key('Enter'),'Enter is left to the focused element');
+let typed=false;scroll.listeners.keydown({key:'0',target:{tagName:'TEXTAREA'},preventDefault(){typed=true;}});assert.ok(!typed,'typing in the popover must not zoom');
+// Drag pans; the click that ends a drag selects nothing.
+scroll.scrollLeft=100;scroll.scrollTop=100;
+scroll.listeners.pointerdown({pointerId:1,pointerType:'mouse',button:0,clientX:100,clientY:100,target:view});
+scroll.listeners.pointermove({pointerId:1,pointerType:'mouse',clientX:102,clientY:101});assert.equal(scroll.scrollLeft,100,'a small move is still a click');
+scroll.listeners.pointermove({pointerId:1,pointerType:'mouse',clientX:60,clientY:70});
+assert.equal(scroll.scrollLeft,140);assert.equal(scroll.scrollTop,130);assert.ok(scroll.attrs.class.includes('aw-panning'));
+scroll.listeners.pointerup({pointerId:1});assert.ok(!scroll.attrs.class.includes('aw-panning'));
+let swallowed=false;scroll.listeners.click({stopPropagation(){swallowed=true;},preventDefault(){}});assert.ok(swallowed);
+setTimeout(()=>{
+ // Two fingers pinch-zoom.
+ scroll.listeners.pointerdown({pointerId:2,pointerType:'touch',clientX:100,clientY:100,target:view});
+ scroll.listeners.pointerdown({pointerId:3,pointerType:'touch',clientX:140,clientY:100,target:view});
+ scroll.listeners.pointermove({pointerId:3,pointerType:'touch',clientX:180,clientY:100});
+ assert.equal(level.textContent,'200%');
+ scroll.listeners.pointerup({pointerId:2});scroll.listeners.pointerup({pointerId:3});
+ // Zoom is kept across a redraw, and the popover keeps its natural size when zoomed.
+ vm.runInContext('awDraw()',context);
+ const again=$('aw-views').children[0];assert.equal(again.children[1].children[1].textContent,'200%');assert.equal(again.children[0].attrs.width,1640);
+ const zoomed=again.children[0],node=walk(zoomed).find(n=>n.attrs['data-arch-key']==='services');
+ node.getBoundingClientRect=()=>({left:40,top:40,right:240,bottom:130,height:90});
+ context.window.innerWidth=1200;
+ node.onclick({stopPropagation(){}});
+ const pop=zoomed.children.at(-1),box=pop.children[0];
+ assert.equal(pop.tag,'foreignObject');assert.equal(box.style.transform,'scale(0.5)');assert.equal(box.style.width,pop.attrs.width*2+'px');
+}, 1);

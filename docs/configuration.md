@@ -44,7 +44,9 @@ Run money ceilings use minor currency units; goal money ceilings use USD. Goal c
 
 In the default edition the Marshal can also change the settings listed in its proposal schema (`acceptance-mode`, `execution-rights`, `control`, `rework-limit`, `ultra-concurrency` and the six budget ceilings) when you ask it to, without a separate confirmation step. In the governed edition the Marshal's proposal opens a popup and nothing changes until you press `A`. The audit and activity trail record every change.
 
-The owner can save the project’s workflow with `/marshal settings work-mode auto` or from the browser Settings page between goals. Existing projects use Auto automatically. Opening a schema 118 project with work mode available keeps it on schema 118.
+Choose **Auto** or **Manual** on the Board before your first goal. In the terminal, use `/marshal settings work-mode auto` or `/marshal settings work-mode manual`. The Web Board offers both choices on Home and shows the current mode in its header. To change modes between goals, use the same terminal command or the Web Board's Settings page. Existing projects use Auto by default, with no schema migration.
+
+Auto drives the pipeline. Manual waits for your command at each stage. See [Manual planning and delivery](how-it-works.md#manual-planning) for commands and edition policies.
 
 Work mode stays locked while an active goal, current draft, unfinished approved run, or standalone worker can still make progress. A failed planning attempt releases its reservation. A draft whose plan has been replaced no longer holds the setting lock.
 
@@ -52,7 +54,7 @@ If an admitted standalone worker fails during MCP setup in the governed edition,
 
 Use `/marshal draft discard stored` to abandon the current stored draft. Marshal keeps the draft and plan history and prevents approval of the discarded plan. A separate active goal still holds the lock until it ends. Use `/marshal draft discard` to remove draft files that have yet to be imported.
 
-The first-start prompt and Manual workflow are planned.
+A new project (no saved settings and no goal or run history) asks for the work mode before the first goal. Until you choose, the header says "choose mode". In the terminal, Home shows `Work mode: [A] Auto · [M] Manual`: press Shift+A or Shift+M. The Web Board's Home shows Auto and Manual buttons. `/marshal settings work-mode <auto|manual>` sets it too. Existing projects keep Auto and are not asked. In Manual mode each stage waits for its command (`/marshal plan`, `/marshal tasks`, `/marshal build <task>`, `/marshal review <task>`, `/marshal merge <task>`, `/marshal check`, `/marshal close`).
 
 ### Settings Reference
 
@@ -64,7 +66,7 @@ The tables below are generated from the settings catalogue (`go run ./tools/feat
 
 | Setting | Choices or units | Default | Applies | Notes |
 |---|---|---|---|---|
-| `work-mode` | auto | `auto` | between goals | Controls who drives the goal workflow. Auto is available now. Manual is not available yet. |
+| `work-mode` | auto, manual | `auto` | between goals | Auto follows the pipeline. Manual waits for an owner command at each stage. |
 | `final-provider` | any, codex, claude, opencode, agy | `any` | next run | Final verifier family: any prefers a different implementing family; a pin still requires native identity, a fresh session and exact commit binding. |
 | `execution-rights` | read-only, small-tasks | `read-only` | next run | Approved and running settings keep their snapshot. |
 | `acceptance-mode` | marshal, marshal-then-user, user | `marshal` | next run | Approved and running settings keep their snapshot. |
@@ -105,7 +107,7 @@ The tables below are generated from the settings catalogue (`go run ./tools/feat
 
 | Setting | Choices or units | Default | Applies | Notes |
 |---|---|---|---|---|
-| `work-mode` | auto | `auto` | between goals | Controls who drives the goal workflow. Auto is available now. Manual is not available yet. |
+| `work-mode` | auto, manual | `auto` | between goals | Auto follows the pipeline. Manual waits for an owner command at each stage. |
 | `final-provider` | any, codex, claude, opencode, agy | `any` | next run | Final verifier family: any prefers a different implementing family; a pin still requires native identity, a fresh session and exact commit binding. |
 | `execution-rights` | read-only, small-tasks | `read-only` | next run | Approved and running settings keep their snapshot. |
 | `acceptance-mode` | marshal, marshal-then-user, user | `marshal-then-user` | next run | Approved and running settings keep their snapshot. |
@@ -160,6 +162,12 @@ How many workers run at once depends on the edition.
 ```
 
 `0` returns a limit to its default. `failover-order` takes provider names separated by commas, spaces or `->`. To keep work away from a provider, switch it off with its `<provider>-enabled` setting. The Web Board shows the limits in **DEFAULTS · this project** and in the Lanes title (`limit claude 4 · agy 4 · total 12`).
+
+To run up to three workers on one OpenCode model in the default edition, sign in to OpenCode and run `/harness verify opencode opencode-go/kimi-k3.1-pro`. Set `/marshal settings opencode-limit 3`, keep `global-cap` at three or higher, and turn on execution with `/ultra start` before drafting the plan. Ask the Marshal to assign three independent tasks to OpenCode and check that all three routes show the intended model before approving. Give each task exact, non-overlapping file paths. One registration or runtime-provisioned worker identity can serve all three tasks. Each invocation has its own worktree and session. OpenCode 1.x and 2.x host workers keep their sessions in the configured OpenCode database, where OpenCode can inspect or resume them. OpenCode 2.x also uses that database for saved sign-ins and credential refresh. Each host worker has its own runtime state and PTY socket directory, which Marshal removes when the worker exits.
+
+The provider limit is shared by every model on that provider, so three lanes on the same model use three slots. The same rule applies to Codex, Claude and, where available, Antigravity. The approved plan's settings, dependency and scope checks, provider cooldowns and usage limits still govern when a task can start.
+
+OpenCode can exit with status zero after reporting a failure in its JSON stream. Marshal recognizes structured quota errors and uses the provider’s reset time, including OpenCode 1.x retry headers, for cooldown or a quota pause according to the execution route and edition. Authentication failures and other stream errors do not trigger quota cooldown. When a native worker leaves a partial result after a non-quota, non-authentication stream failure, Marshal retains the hand-in and returns the task for an automatic retry from that commit. The run continues collecting workers and refilling available slots. For Process 05, failure details show the redacted structured provider message when available. Otherwise, the summary reports any recognized sign-in, provider limit, or lost Marshal tools connection and indicates other stderr errors without quoting provider output.
 
 ### Budgets and Units
 

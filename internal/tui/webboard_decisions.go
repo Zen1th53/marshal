@@ -285,7 +285,7 @@ func (w *Workspace) webDecideNow(cur v2Decision, d *webboard.Decision, c webboar
 		}
 		return answered()
 	case "architecture.open":
-		w.openArchitectureReview()
+		w.openArchitectureGate(cur.gate)
 		out := answered()
 		if out.Status == "done" {
 			out.Link = w.architectureLink()

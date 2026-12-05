@@ -4,7 +4,12 @@ const node=(id,x,y,width=200,height=90)=>({id,x,y,width,height});
 const edge=(id,from,to,caption)=>({id,points:[from,to],label_at:[(from[0]+to[0])/2,(from[1]+to[1])/2],caption});
 const componentFinding=finding('Checkout imports payment storage directly','error','web/checkout/cart.ts:42');
 const edgeFinding=finding('Charge calls bypass the declared retry policy','warning','services/api/charge.go:81','reviewer');
-module.exports={title:'Commerce platform',notice:'Accepted revision 3 · current HEAD · 5 open findings',
+const part=(kind,purpose,files,parent)=>({kind,purpose,files,...(parent?{parent}:{})});
+module.exports={title:'Commerce platform',
+ parts:{experience:part('area','What shoppers see',['web/']),services:part('area','Back-office services',['services/']),
+  web:part('component','Storefront pages',['web/pages/'],'experience'),checkout:part('component','Cart and checkout flow',['web/checkout/'],'experience'),account:part('component','Sign-in and profile',['web/account/'],'experience'),
+  api:part('component','Public HTTP API',['services/api/'],'services'),payments:part('component','Charges and refunds',['services/payments/'],'services'),ledger:part('component','Double-entry ledger',['services/ledger/'],'services')},
+ connections:{'experience--services':{from:'experience',to:'services',carries:'HTTPS'},'web--checkout':{from:'web',to:'checkout',carries:'cart'},'api--payments':{from:'api',to:'payments',carries:'charge'},'payments--ledger':{from:'payments',to:'ledger',carries:'receipt'}},notice:'Accepted revision 3 · current HEAD · 5 open findings',
  members:{'':['experience','services'],experience:['web','checkout','account'],services:['api','payments','ledger']},
  layouts:{architecture:{width:820,height:260,nodes:[node('experience',30,65,300,130),node('services',470,65,300,130)],edges:[edge('experience--services',[330,130],[470,130],'HTTPS')]},
  'sub:experience':{width:820,height:220,nodes:[node('web',30,60),node('checkout',310,60),node('account',590,60)],edges:[edge('web--checkout',[230,105],[310,105],'cart')]},

@@ -38,7 +38,7 @@ func webRunOp(op string) bool { return slices.Contains(webRunOps, op) }
 
 // webWorkOp is any op entering a run writer rather than the settings writer.
 func webWorkOp(op string) bool {
-	return strings.HasPrefix(op, "task/") || strings.HasPrefix(op, "lane/") || strings.HasPrefix(op, "run/")
+	return webboard.IsManualOp(op) || strings.HasPrefix(op, "task/") || strings.HasPrefix(op, "lane/") || strings.HasPrefix(op, "run/")
 }
 
 func webRunBinding(run marshal.Run, extra string) string {
@@ -109,7 +109,7 @@ func (w *Workspace) webRunCapabilities(service *app.MarshalService, run marshal.
 	if run.State == marshal.Closed || run.State == marshal.Drafting {
 		return nil
 	}
-	if run.State != marshal.AwaitingUser && run.CommandFence == "" {
+	if run.State != marshal.AwaitingUser && run.CommandFence == "" && run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
 		caps = add(caps, "run/pause", 0, webRunBinding(run, ""))
 		caps = add(caps, "run/stop", 0, webRunBinding(run, ""))
 	}
@@ -121,7 +121,7 @@ func (w *Workspace) webRunCapabilities(service *app.MarshalService, run marshal.
 	if run.State == marshal.AwaitingUser && run.Pause != nil && run.Pause.Action == marshal.PauseResume && run.Operation == nil && !pending && !m.dispatchHeld() && service.ActiveExecution(runID) == "" {
 		caps = add(caps, "run/resume", revision, webRunBinding(run, "resume"))
 	}
-	if w.executionClient != nil && hostIdle && run.State == marshal.Verifying && run.CommandFence == "" && run.Operation == nil && run.Pause == nil && !pending && !amended {
+	if run.Settings.EffectiveWorkMode() != marshal.WorkModeManual && w.executionClient != nil && hostIdle && run.State == marshal.Verifying && run.CommandFence == "" && run.Operation == nil && run.Pause == nil && !pending && !amended {
 		merged := len(run.Tasks) > 0
 		for _, task := range run.Tasks {
 			merged = merged && task.State == marshal.Merged

@@ -22,8 +22,8 @@ import (
 // attempt was dispatched; Beat is the latest sign of life: the worker
 // process's last heartbeat, or Started before its first one.
 type WorkerBeat struct {
-	RunID, TaskID, Worker string
-	Started, Beat         time.Time
+	RunID, TaskID, Worker, Model string
+	Started, Beat                time.Time
 }
 
 // workerBeatInterval is how often a running governed worker reports it is
@@ -195,6 +195,7 @@ func bindWorkerAttempt(ctx context.Context, task execution.TaskExecution) {
 	h.registry.mu.Lock()
 	if b := h.attempt(); b != nil {
 		b.attemptID = fmt.Sprintf("%s/%s#%d", task.RunID, task.TaskID, task.Attempts)
+		b.Model = task.AssignedModel
 	}
 	h.registry.mu.Unlock()
 }

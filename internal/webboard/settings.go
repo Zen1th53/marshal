@@ -67,12 +67,13 @@ type SettingsState struct {
 	Capabilities []SettingCapability `json:"capabilities"`
 }
 type SettingsConfig struct {
-	Source       func() SettingsState
-	Store        *store.Store
-	CurrentStore func() *store.Store
-	journals     map[settingsJournal]bool
-	Session      string
-	Reconcile    func(context.Context)
+	Source                 func() SettingsState
+	Store                  *store.Store
+	CurrentStore           func() *store.Store
+	journals               map[settingsJournal]bool
+	Session                string
+	Reconcile              func(context.Context)
+	ManualArchitectureLink func(store.WebReceipt) string
 }
 type settingsPointer struct{ atomic.Pointer[SettingsConfig] }
 type settingsJournal struct {
@@ -288,7 +289,7 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 		key = c.Target.ID
 		raw, _ := json.Marshal(c.Payload)
 		value = string(raw)
-	case "task/retry", "task/retry.debug", "task/reassign", "task/skip", "task/accept", "task/return", "task/approve-task", "task/model.set", "lane/nudge", "lane/restart", "run/pause", "run/stop", "run/resume", "run/close", "run/stop-workers", "run/amend.deny", "run/chat.send", "run/plan.comment", "run/architecture.comment", "run/goal.intake", "run/goal.amend.propose":
+	case "manual/goal", "manual/plan", "manual/architecture", "manual/tasks", "manual/tasks.import", "manual/approve", "manual/use-plan", "manual/build", "manual/build.skip-tests", "manual/review", "manual/accept-unreviewed", "manual/merge", "manual/check", "manual/close", "task/retry", "task/retry.debug", "task/reassign", "task/skip", "task/accept", "task/return", "task/approve-task", "task/model.set", "lane/nudge", "lane/restart", "run/pause", "run/stop", "run/resume", "run/close", "run/stop-workers", "run/amend.deny", "run/chat.send", "run/plan.comment", "run/architecture.comment", "run/goal.intake", "run/goal.amend.propose":
 		if !validWorkPayload(c) {
 			refuse(w, 400, "Invalid work payload.")
 			return
@@ -364,7 +365,7 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 	if !c.Preview {
 		receipt, err := journal.WebReceipt(q.Context(), c.ProjectID, "owner", c.RequestID, digest)
 		if err == nil {
-			writeJSON(w, 200, receipt)
+			config.writeReceipt(w, receipt)
 			return
 		}
 		if !errors.Is(err, model.ErrNotFound) {
@@ -471,7 +472,7 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 		refuse(w, 503, "Receipt unavailable; query this request before retrying.")
 		return
 	}
-	writeJSON(w, 200, receipt)
+	config.writeReceipt(w, receipt)
 }
 func (s *Server) serveReceipt(w http.ResponseWriter, q *http.Request) {
 	c := s.settings.Load()
@@ -504,7 +505,18 @@ func (s *Server) serveReceipt(w http.ResponseWriter, q *http.Request) {
 		refuse(w, 503, "Receipt unavailable; check again before retrying.")
 		return
 	}
-	writeJSON(w, 200, r)
+	c.writeReceipt(w, r)
+}
+
+func (c *SettingsConfig) writeReceipt(w http.ResponseWriter, receipt store.WebReceipt) {
+	if c.ManualArchitectureLink != nil && receipt.Code == "manual-architecture-ready" {
+		writeJSON(w, 200, struct {
+			store.WebReceipt
+			Link string `json:"link,omitempty"`
+		}{receipt, c.ManualArchitectureLink(receipt)})
+		return
+	}
+	writeJSON(w, 200, receipt)
 }
 
 func validFindingStatusPayload(p SettingPayload) bool {
