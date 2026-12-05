@@ -78,8 +78,11 @@ func attachCodexMarshalRelay(provider, root string, args, env []string, dir *bri
 	if runtime.GOOS != "darwin" || provider != "codex" || !codexConfigOverrides(args, "default_permissions") || dir != nil && dir.closeRelay != nil {
 		return args, env, dir, nil
 	}
+	args, _, err := applyBriefing(provider, root, args, "Use the launch's TMPDIR for temporary files before atomically renaming file proposals into the proposal inbox. Keep local design scratch there and submit design records through the runtime.", injectDeveloperInstructions)
+	if err != nil {
+		return nil, nil, dir, err
+	}
 	if dir == nil {
-		var err error
 		dir, err = newBriefingDir(root, provider)
 		if err != nil {
 			return nil, nil, nil, err

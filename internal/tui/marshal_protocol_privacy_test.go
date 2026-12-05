@@ -270,10 +270,12 @@ func TestMarshalRestartRefusesFailedHiddenDelivery(t *testing.T) {
 	_, log := setupFakeTmux(t)
 	t.Setenv("OPENCODE_CONFIG_CONTENT", "invalid")
 	w := NewWorkspace(nil, "project", "session")
+	defer w.Close()
 	w.tmuxSession = "test-session"
 	a := &activeTmuxAgent{provider: "opencode", binary: "opencode", paneID: "%chat", window: "chat"}
 	root := t.TempDir()
-	w.restartMarshalChat(context.Background(), a, root)
+	w.workDir = root
+	restartErr := w.restartMarshalChat(context.Background(), a, root)
 	data, err := os.ReadFile(log)
 	if err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
@@ -281,8 +283,9 @@ func TestMarshalRestartRefusesFailedHiddenDelivery(t *testing.T) {
 	if strings.Contains(string(data), "respawn-window") || strings.Contains(string(data), "respawn-pane") || strings.Contains(string(data), "new-window") {
 		t.Fatal("restart launched after failed hidden delivery")
 	}
-	if !strings.Contains(w.state.LastOutput, "couldn't start") {
-		t.Fatal("no operator refusal")
+	if restartErr == nil || !strings.Contains(restartErr.Error(), "couldn't start") ||
+		!strings.Contains(w.state.LastOutput, "Why the Marshal didn't start:") {
+		t.Fatalf("no operator refusal: %v, activity: %s", restartErr, w.state.LastOutput)
 	}
 	if logData, _ := os.ReadFile(statepath.Path(root, "logs", "tui-errors.log")); containsMarshalProtocol(string(logData)) {
 		t.Fatal("error log leaked protocol text")

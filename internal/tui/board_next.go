@@ -168,7 +168,7 @@ func (w *Workspace) handleNextKey(event KeyEvent) bool {
 	switch event.Rune {
 	case 'n':
 		w.clearNext()
-		w.focusChatFromBoard(w.workers.context())
+		w.openChatFromBoard(w.workers.context())
 		return true
 	case 'd':
 		w.openNextDetails()
@@ -186,7 +186,7 @@ func (w *Workspace) clickNext(id string) {
 	switch id {
 	case "n":
 		w.clearNext()
-		w.focusChatFromBoard(w.workers.context())
+		w.openChatFromBoard(w.workers.context())
 	case "d":
 		w.openNextDetails()
 	case "q":

@@ -315,10 +315,14 @@ chat, workers and model checks. Codex uses `danger-full-access` inside that
 boundary to avoid a second Seatbelt application, which can fail at startup with
 `sandbox_apply: Operation not permitted`. The enclosing profile still protects
 operator credentials and sockets. The planner has read-only project access,
-with write access to its private per-launch temporary directory, the interactive
-plan pack directory (`marshal/plan/` under the edition's state directory), and
-the adjacent `plan-draft.json` and `plan-draft.json.ready` files. Direct access
-to private state is denied. Codex checks have read-only project access,
+with write access to its private per-launch temporary directory and these
+outputs under the edition's state directory:
+
+- `marshal/plan/REQUIREMENTS.md`, `marshal/plan/00_INDEX.md`, and `marshal/plan/tasks/<id>.md`
+- `marshal/plan-draft.json` and `marshal/plan-draft.json.ready`
+- `proposals/<request-id>.json` for the file proposal channel, published from the private temporary directory
+
+Direct access to private state is denied. Codex checks have read-only project access,
 and workspace-write launches can edit their assigned checkout. Confined Codex
 launches can write only the runtime session, log and state paths under the
 provider home. Configuration and credentials there are read-only. The planner's

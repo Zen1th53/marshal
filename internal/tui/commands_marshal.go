@@ -901,9 +901,16 @@ func (w *Workspace) marshalSetModel(ctx context.Context, args []string) (string,
 		return "", busyErr
 	}
 	root := w.providerRoot()
+	w.picker.selectionMu.Lock()
 	savedDefault := loadDefaultProvider(root)
 	if err := saveDefaultProvider(root, provider); err != nil {
+		w.picker.selectionMu.Unlock()
 		return "", fmt.Errorf("The Marshal stays %s: the choice could not be saved in this project.", cur)
+	}
+	pickerWasOpen := w.closePicker()
+	w.picker.selectionMu.Unlock()
+	if pickerWasOpen {
+		defer w.releaseLaunchPending()
 	}
 	w.tmuxMu.Lock()
 	chat := copyAgentLocked(w.tmuxActiveWins["marshal-chat"])

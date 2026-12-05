@@ -194,11 +194,15 @@ func (w *Workspace) ensureMarshalChat(ctx context.Context) error {
 	return err
 }
 
-func (w *Workspace) focusChatFromBoard(ctx context.Context) {
+func (w *Workspace) openChatFromBoard(ctx context.Context) {
 	if err := w.ensureMarshalChat(ctx); err != nil {
 		w.setOutput(err.Error(), true)
 		return
 	}
+	w.focusChatFromBoard(ctx)
+}
+
+func (w *Workspace) focusChatFromBoard(ctx context.Context) {
 	if w.nativeChatShown() {
 		w.focusNativeChat(true)
 		return

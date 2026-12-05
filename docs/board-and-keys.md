@@ -54,12 +54,12 @@ Three pages show the rest of what the Web Board shows, in the terminal; `Esc` or
 | Key | Action |
 |---|---|
 | `Enter` | Open the Marshal chat, start it if closed, or retry it after a failure. On Board Home, `Enter` never decides anything. |
-| `F11` | Switch between the chat and the Board. In tmux, `Alt+←` moves to the chat and `Alt+→` to the Board. |
+| `F11` | Switch between an open chat and the Board. In tmux, `Alt+←` moves to the chat and `Alt+→` to the Board. |
 | `y` | Do the safe step **From you** names. |
 | `w` | Open the Web Board in your browser. With no display, the answer shows its link (as `/marshal web` does). |
 | `s` | Say something to the Marshal: opens the composer; type and press `Enter`. |
 | `a` | Open the current architecture in your browser (also `/marshal architecture`). |
-| `m` | Choose the Marshal's provider and model. |
+| `m` | Choose the Marshal's provider and model. An explicit `/marshal model <provider>` choice also settles the startup picker. |
 | `e` | With the requirements waiting: edit a line (then its letter). |
 | `r`, `i`, `c` | Open the Run, Inbox or Readiness page. |
 | `Space` or `Ctrl+K` | Open the action palette. |

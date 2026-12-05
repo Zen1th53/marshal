@@ -347,10 +347,12 @@ features:
       - internal/tui/commands_marshal.go
       - internal/tui/marshal_confine.go
       - internal/marshal/domain.go
+      - internal/workerlaunch/codex.go
     tests:
       - internal/marshal.TestSettingsDefaultsAndEnums
       - internal/tui.TestReadOnlyMarshalCannotCommitFromChat
       - internal/tui.TestUnsupportedConfinementFallsBackToToolOnly
+      - internal/workerlaunch.TestDarwinCodexUsesMarshalProfile
     docs:
       - docs/configuration.md
     web: []
@@ -1867,7 +1869,7 @@ features:
         kind: control
     tui:
       - routeOrCommand: Enter
-        anchor: 'w.focusChatFromBoard(ctx)'
+        anchor: 'w.openChatFromBoard(ctx)'
         kind: control
       - routeOrCommand: y
         anchor: 'w.homeYes(ctx)'
@@ -3265,9 +3267,12 @@ features:
       - internal/tui/commands_marshal.go
       - internal/webboard/page/app.js
       - internal/tui/board_marshal_picker.go
+      - internal/tui/board_picker.go
     tests:
       - internal/tui.TestMarshalModelSwitchPersistsAndRestarts
-    docs: []
+      - internal/tui.TestMarshalModelSettlesLaunchPicker
+    docs:
+      - docs/board-and-keys.md
     web:
       - routeOrCommand: "#team"
         anchor: 'head.appendChild(el("span", "tc-role", "Marshal"));'

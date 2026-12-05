@@ -196,19 +196,34 @@ func codexFilesystemProfile(env []string, dir string, planner, readOnly bool) (s
 		}
 	}
 	if planner {
-		// The interactive planner publishes a plan pack, draft and ready marker
-		// for Marshal's draft watcher. Proposal submissions use the MCP relay.
+		// Both chat transports publish the same pack, draft and ready marker.
+		// Allow the pack directories themselves so the planner can recreate
+		// them after the watcher takes a draft.
 		pack := statepath.Path(root, "marshal", "plan")
-		if err := statepath.CheckPath(root, pack); err != nil {
-			return "", "", err
+		tasks := filepath.Join(pack, "tasks")
+		proposals := statepath.Path(root, "proposals")
+		for _, path := range []string{pack, tasks, proposals} {
+			if err := statepath.CheckPath(root, path); err != nil {
+				return "", "", err
+			}
+			profile += "(allow file-write-create (literal " + strconv.Quote(path) + "))"
 		}
-		profile += darwinFileRule("allow file-write*", pack)
-		for _, name := range []string{"plan-draft.json", "plan-draft.json.ready"} {
-			path := statepath.Path(root, "marshal", name)
+		for _, path := range []string{
+			filepath.Join(pack, "REQUIREMENTS.md"), filepath.Join(pack, "00_INDEX.md"),
+			statepath.Path(root, "marshal", "plan-draft.json"), statepath.Path(root, "marshal", "plan-draft.json.ready"),
+		} {
 			if err := statepath.CheckPath(root, path); err != nil {
 				return "", "", err
 			}
 			profile += "(allow file-write* (literal " + strconv.Quote(path) + "))"
+		}
+		// File proposals are published by renaming from the private TMPDIR.
+		// The MCP relay has its own endpoint and needs no spool write grant.
+		for _, pattern := range []string{
+			"^" + regexp.QuoteMeta(tasks) + `/[-A-Za-z0-9._]+[.]md$`,
+			"^" + regexp.QuoteMeta(proposals) + `/[^/]+[.]json$`,
+		} {
+			profile += "(allow file-write* (regex " + strconv.Quote(pattern) + "))"
 		}
 		for _, path := range []string{"state.db", "state.db-wal", "state.db-shm", "state.db-journal", "knowledge", "backups", "architecture"} {
 			profile += darwinFileRule("deny file-read* file-write*", statepath.Path(root, path))

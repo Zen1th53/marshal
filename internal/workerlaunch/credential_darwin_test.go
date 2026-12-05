@@ -64,10 +64,8 @@ func TestDarwinCodexUsesMarshalProfile(t *testing.T) {
 		}
 	}
 	state := filepath.Join(root, statepath.DirName)
-	for _, name := range []string{"marshal", "proposals"} {
-		if err := os.MkdirAll(filepath.Join(state, name), 0700); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.MkdirAll(filepath.Join(state, "marshal"), 0700); err != nil {
+		t.Fatal(err)
 	}
 	db := filepath.Join(state, "state.db")
 	if err := os.WriteFile(db, []byte("private"), 0600); err != nil {
@@ -79,11 +77,18 @@ set -eu
 test "$1" = "-c"
 test "$2" = 'sandbox_mode="danger-full-access"'
 test ! -r "$STATE/state.db"
-if touch "$STATE/marshal/unrelated" 2>/dev/null; then exit 7; fi
-if touch "$STATE/proposals/proposal" 2>/dev/null; then exit 8; fi
-mkdir -p "$STATE/marshal/plan/tasks"
-touch "$STATE/marshal/plan/REQUIREMENTS.md" "$STATE/marshal/plan/tasks/task.md"
-touch "$STATE/marshal/plan-draft.json" "$STATE/marshal/plan-draft.json.ready"
+if (printf 'modified' > "$STATE/state.db") 2>/dev/null; then exit 7; fi
+mkdir -p "$STATE/marshal/plan/tasks" "$STATE/proposals"
+for file in "$STATE/marshal/plan/REQUIREMENTS.md" "$STATE/marshal/plan/00_INDEX.md" \
+	"$STATE/marshal/plan/tasks/task-1.md" "$STATE/marshal/plan-draft.json" "$STATE/marshal/plan-draft.json.ready"; do
+	printf '%s\n' 'planner output' > "$file"
+done
+printf '%s\n' '{"action":"memory","id":"candidate"}' > "$TMPDIR/proposal"
+mv "$TMPDIR/proposal" "$STATE/proposals/request.json"
+for file in "$STATE/marshal/unrelated.json" "$STATE/marshal/plan/unrelated.md" \
+	"$STATE/marshal/plan/tasks/unrelated.txt" "$STATE/proposals/unrelated.txt"; do
+	if touch "$file" 2>/dev/null; then exit 8; fi
+done
 mkdir "$CODEX_HOME/sessions"
 touch "$CODEX_HOME/sessions/rollout.jsonl" "$CODEX_HOME/state_5.sqlite-wal"
 case "$TMPDIR" in
