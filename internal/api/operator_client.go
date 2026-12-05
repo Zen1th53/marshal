@@ -28,6 +28,7 @@ type OperatorCommand struct {
 	Amend            control.MarshalAmend
 	Plan             control.MarshalPlan
 	PlanApproval     control.MarshalApprove
+	ManualPlanning   *control.ManualPlanning `json:",omitempty"`
 	Delivery         control.MarshalAuthorizeDelivery
 }
 
@@ -50,6 +51,11 @@ func (w OperatorCommand) Command() (control.Command, error) {
 		op = w.Amend
 	case "marshal/plan":
 		op = w.Plan
+	case "marshal/manual":
+		if w.ManualPlanning == nil {
+			return control.Command{}, model.ErrInvalid
+		}
+		op = *w.ManualPlanning
 	case "marshal/use-plan":
 		op = control.MarshalUsePlan{}
 	case "marshal/close":
@@ -97,8 +103,12 @@ func (c *Client) OperatorSubmit(ctx context.Context, command OperatorCommand) (c
 	if _, err := command.Command(); err != nil {
 		return control.Receipt{}, err
 	}
+	path := "/v1/operator/submit"
+	if command.Operation == "marshal/manual" {
+		path = "/v1/operator/manual"
+	}
 	var value control.Receipt
-	_, err := c.do(ctx, http.MethodPost, "/v1/operator/submit", command, &value)
+	_, err := c.do(ctx, http.MethodPost, path, command, &value)
 	return value, err
 }
 

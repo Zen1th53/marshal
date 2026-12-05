@@ -1319,7 +1319,7 @@ func (w *Workspace) monitorAgent(
 								w.RecordActivity(err.Error())
 								continue
 							}
-							w.RecordActivity(marshalChatClosedMessage(root))
+							w.RecordActivity(marshalChatClosedMessage(root, w.manualPlanningVisible()))
 							w.updateTmuxStatusLine(context.Background())
 							return
 						}
@@ -2139,6 +2139,10 @@ func (w *Workspace) watchMarshalDraft(m *marshalSession, runID, root, provider, 
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
+				// A Manual publication waits for an explicit tasks import.
+				if manual, err := w.manualMode(ctx); err != nil || manual {
+					continue
+				}
 				data, exists, err := consumeMarshalDraft(root)
 				if err != nil || !exists {
 					w.tmuxMu.Lock()
@@ -2164,6 +2168,9 @@ func (w *Workspace) watchMarshalDraft(m *marshalSession, runID, root, provider, 
 // the draft became the canonical Process 04 plan. A rejection is published
 // with its reason and leaves the watcher running for the next draft.
 func (w *Workspace) importWatchedMarshalDraft(ctx context.Context, m *marshalSession, runID, provider string, data []byte) bool {
+	if manual, err := w.manualMode(ctx); err != nil || manual {
+		return false
+	}
 	m.mu.Lock()
 	service := m.service
 	m.mu.Unlock()

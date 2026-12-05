@@ -197,10 +197,15 @@ func TestMarshalSettingAuditReachesHomeAndChat(t *testing.T) {
 	if err != nil || !strings.Contains(string(data), changes[0].ID) {
 		t.Fatal(string(data), err)
 	}
+	// Activity shows the owner the sentence; the audit id stays with the
+	// Marshal's copy and the inbox.
 	b := w.boardV2()
 	found := false
 	for _, e := range b.Activity {
 		if strings.Contains(e.Text, changes[0].ID) {
+			t.Fatalf("Activity shows the raw audit id: %q", e.Text)
+		}
+		if strings.Contains(e.Text, "Settings r") && strings.Contains(e.Text, "control") {
 			found = true
 		}
 	}

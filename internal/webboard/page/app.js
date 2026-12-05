@@ -506,7 +506,8 @@
   function renderTop(f) {
     var t = f.top;
     setText("t-version", t.version);
-    setText("t-project", t.project || "–");
+    var mode = t.chooseWorkMode ? "choose mode" : t.workMode ? cap(t.workMode) : "";
+    setText("t-project", (t.project || "–") + (mode ? " · " + mode : ""));
     setText("t-run", t.run ? "· " + t.run : "");
     chip($("t-state"), t.state || "–", t.stateTone);
     document.title = titleRoute + " · " + (t.state ? t.state + " · " : "") + (t.project || "Marshal") + " · Marshal Board";
@@ -546,6 +547,20 @@
   }
   function renderHome(f) {
     setText("now", heroSentence(f));
+    var choice = f.top.chooseWorkMode && settingCapability(f, "work-mode");
+    if (changed("choose-work-mode", choice && [choice.revision, choice.token])) {
+      var modes = clear($("choose-work-mode"));
+      modes.hidden = !choice;
+      if (choice) {
+        modes.appendChild(el("span", "", "Choose how to run your first goal"));
+        choice.values.forEach(function (mode) {
+          var button = el("button", "ghost", cap(mode));
+          button.type = "button";
+          button.onclick = function () { location.hash = "#settings"; previewSetting(newSettingRequest(choice, mode)); };
+          modes.appendChild(button);
+        });
+      }
+    }
     var m = f.mode || {};
     var flag = function (v) { return v == null ? "unknown" : v ? "on" : "off"; };
     var number = function (v) { return v == null ? "unknown" : String(v); };
@@ -677,7 +692,7 @@
       var ol = clear($("stages"));
       p.stages.forEach(function (s) {
         var st = s.state || "todo";
-        var li = el("li", st, (st === "done" ? "✓ " : st === "current" ? "▶ " : "") + s.name + (s.note ? " " + s.note : ""));
+        var li = el("li", st, (st === "done" ? "✓ " : st === "skipped" ? "– " : st === "current" ? "▶ " : "") + s.name + (s.note ? " " + s.note : ""));
         li.setAttribute("aria-label", s.name + ": " + (st === "current" ? "now" : st) + (s.note ? ", " + s.note : ""));
         if (st === "current") li.setAttribute("aria-current", "step");
         ol.appendChild(li);
@@ -1602,7 +1617,7 @@
     return ((f.settingsActions || {}).capabilities || []).filter(function (c) { return c.target.kind === "run" && composerOps[c.op]; });
   }
   function runCapabilities(f) {
-    return ((f.settingsActions || {}).capabilities || []).filter(function (c) { return c.target.kind === "run" && !composerOps[c.op]; });
+    return ((f.settingsActions || {}).capabilities || []).filter(function (c) { return c.target.kind === "run" && !composerOps[c.op] && c.op.indexOf("manual/") !== 0; });
   }
   // renderComposerScopes lists what a message can be bound to now; the
   // choice names the plan, review, launch or goal the words are sent against.
@@ -1638,6 +1653,32 @@
       var b = el("button", c.op === "run/resume" ? "ghost" : "ghost danger", labels[c.op] || c.op); b.type = "button";
       b.onclick = function () { var payload = {}; if (reason.value.trim()) payload.reason = reason.value.trim(); previewSetting(newWorkRequest(c, payload)); };
       box.appendChild(b);
+    });
+  }
+  function renderManualPlanning(f) {
+    var labels = {"manual/goal": "Save goal", "manual/plan": "Draft requirements and design", "manual/architecture": "Open architecture review", "manual/tasks": "Generate tasks", "manual/tasks.import": "Import published tasks", "manual/approve": "Approve plan", "manual/use-plan": "Bind approved plan", "manual/build": "Build", "manual/build.skip-tests": "Build without tests", "manual/review": "Review", "manual/accept-unreviewed": "Accept without review", "manual/merge": "Integrate", "manual/check": "Final check", "manual/close": "Deliver run"};
+    var caps = ((f.settingsActions || {}).capabilities || []).filter(function (c) { return labels[c.op]; });
+    if (!changed("manual-planning-controls", caps.map(function (c) { return [c.op, c.target.id, c.revision, c.attemptId]; }))) return;
+    var box = clear($("manual-planning-controls")), goal;
+    box.hidden = !caps.length;
+    if (caps.some(function (c) { return c.target.kind === "project"; })) {
+      goal = el("textarea");
+      goal.placeholder = "Describe the goal";
+      goal.setAttribute("aria-label", "Goal outcome");
+      goal.maxLength = 4000;
+      box.appendChild(goal);
+    }
+    caps.forEach(function (c) {
+      var button = el("button", "ghost", labels[c.op] + (c.taskId ? " " + c.taskId : "")); button.type = "button";
+      button.onclick = function () {
+        var payload = {};
+        if (c.target.kind === "project") {
+          payload.text = goal.value.trim();
+          if (!payload.text) { goal.focus(); return; }
+        }
+        previewSetting(newWorkRequest(c, payload));
+      };
+      box.appendChild(button);
     });
   }
   function teamCapabilities(f) {
@@ -1676,7 +1717,7 @@
     });
     show("tm-acts-box", !!box.firstChild);
   }
-  function commandPanel(body) { return $(body && body.target.kind === "architecture-element" ? "architecture-confirm" : body && body.target.kind === "team" ? "team-confirm" : body && body.target.kind === "run" ? "run-confirm" : body && (body.target.kind === "task" || body.target.kind === "lane") ? "work-confirm" : "settings-confirm"); }
+  function commandPanel(body) { return $(body && body.target.kind === "architecture-element" ? "architecture-confirm" : body && body.target.kind === "team" ? "team-confirm" : body && (body.target.kind === "run" || body.op.indexOf("manual/") === 0) ? "run-confirm" : body && (body.target.kind === "task" || body.target.kind === "lane") ? "work-confirm" : "settings-confirm"); }
   function settingCapability(f, key) {
     return ((f.settingsActions || {}).capabilities || []).find(function (c) { return c.target.id === key && c.target.kind !== "task" && c.target.kind !== "lane" && c.target.kind !== "run" && c.target.kind !== "team"; });
   }
@@ -1713,6 +1754,11 @@
     clearTimeout(settingReceiptTimer);
     if (r.status === "queued" || r.status === "applying") settingReceiptTimer = setTimeout(recoverSetting, 1000);
     if (r.status === "applied" || r.status === "refused") { sessionStorage.removeItem(settingStorage + "-submitted"); sessionStorage.removeItem(settingStorage); clear(commandPanel(body)); }
+    if (r.link && r.code === "manual-architecture-ready") {
+      var link = el("a", "", "Open architecture review");
+      link.href = r.link; link.target = "_blank"; link.rel = "noopener noreferrer";
+      $("run-confirm").appendChild(link);
+    }
     if (r.status === "interrupted") {
       var panel = clear(commandPanel(body));
       var check = el("button", "", "Check previous outcome"); check.type = "button"; check.onclick = recoverSetting; panel.appendChild(check);
@@ -1729,7 +1775,7 @@
       return refresh().then(function () { return settingPost(Object.assign({}, body, {preview: true, confirmation: undefined})); }).then(function (r) {
         body.confirmation = r.confirmation; rememberSetting(body);
         var panel = clear(commandPanel(body));
-        var work = body.target.kind === "architecture-element" || body.target.kind === "task" || body.target.kind === "lane" || body.target.kind === "run" || body.target.kind === "team";
+        var work = body.target.kind === "architecture-element" || body.target.kind === "task" || body.target.kind === "lane" || body.target.kind === "run" || body.target.kind === "team" || body.op.indexOf("manual/") === 0;
         var detail = work ? JSON.stringify(body.payload) : (body.payload.value === undefined ? (body.payload.enabled ? "on" : "off") : body.payload.value);
         panel.appendChild(el("p", "", "Confirm " + body.op + " for " + body.target.id + ": " + detail + ". This preview expires in one minute."));
         var button = el("button", "", "Confirm change"); button.type = "button"; panel.appendChild(button);
@@ -1762,7 +1808,7 @@
     if (!f) return;
     if (!settingsRecovered) { settingsRecovered = true; recoverSetting(); }
     renderTop(f); renderCard(f); renderInbox(f); renderHome(f); renderWork(f); renderArchitecture(f);
-    renderTeam(f); renderTeamActions(f); renderActivity(f); renderSettings(f); renderRunControls(f);
+    renderTeam(f); renderTeamActions(f); renderActivity(f); renderSettings(f); renderRunControls(f); renderManualPlanning(f);
   }
 
   function feedback(kind, text) {

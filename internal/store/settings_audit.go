@@ -85,9 +85,6 @@ func (s *Store) commitMarshalSettingsTx(ctx context.Context, tx *sql.Tx, project
 		if err := checkWorkModeUnlocked(ctx, tx, projectID); err != nil {
 			return 0, nil, err
 		}
-		if settings.WorkMode == marshal.WorkModeManual {
-			return 0, nil, marshal.ErrManualWorkModeUnavailable
-		}
 	}
 	next, err := marshalWriteTx(ctx, tx, "marshal_settings", []string{"project_id"}, []any{projectID}, settings, expected)
 	if err != nil {

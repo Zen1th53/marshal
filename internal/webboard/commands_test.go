@@ -3,6 +3,7 @@ package webboard
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/store"
@@ -243,5 +244,49 @@ func TestTeamActionTokenIsBoundAndSingleUse(t *testing.T) {
 	}
 	if calls != 1 {
 		t.Fatalf("team action ran %d times", calls)
+	}
+}
+
+// Every Manual run stage the Board offers must pass the /act admission switch,
+// not only the planning stages: a Build or Deliver press reaches the owner's
+// command sink instead of "This operation is not available."
+func TestManualRunStagesPassActAdmission(t *testing.T) {
+	for i, op := range []string{"manual/build", "manual/build.skip-tests", "manual/review", "manual/accept-unreviewed", "manual/merge", "manual/check", "manual/close"} {
+		h := newSettingsHarness(t)
+		caps := []SettingCapability{{Op: op, Target: Target{Kind: "run", ID: "run"}, Revision: 1, RunID: "run", AttemptID: "t1"}}
+		h.s.settings.Load().Source = func() SettingsState {
+			return SettingsState{ProjectID: "project", Fence: "session", Capabilities: append([]SettingCapability(nil), caps...)}
+		}
+		var got []string
+		h.s.sink = func(_ context.Context, a Action) Result {
+			return a.Commit(func() Result {
+				got = append(got, a.Command.Op)
+				if err := h.st.StartWebRequest(context.Background(), *a.Command, a.Command.AttemptID); err != nil {
+					return Result{Status: "refused"}
+				}
+				_ = h.st.FinishWebRequest(context.Background(), *a.Command, store.WebReceipt{RequestID: a.Command.RequestID, Status: "applied", Code: "applied", Effects: []string{"manual-stage"}})
+				return Result{Status: "done"}
+			})
+		}
+		cap := h.s.settingsFrame().Capabilities[0]
+		req := actRequest{Action: "cmd", Token: cap.Token, Command: Command{RequestID: fmt.Sprintf("c%031x", i), ProjectID: "project", Target: cap.Target, Op: cap.Op, Revision: 1, RunID: "run", AttemptID: "t1", Preview: true}}
+		response := h.send(req, "http://"+h.s.addr)
+		if response.Code != 200 {
+			t.Fatalf("%s preview: %d %s", op, response.Code, response.Body.String())
+		}
+		var result struct {
+			Confirmation Confirmation `json:"confirmation"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		req.Preview, req.Confirmation = false, &result.Confirmation
+		req.Token = h.s.settingsFrame().Capabilities[0].Token
+		if response = h.send(req, "http://"+h.s.addr); response.Code != 200 {
+			t.Fatalf("%s apply: %d %s", op, response.Code, response.Body.String())
+		}
+		if len(got) != 1 || got[0] != op {
+			t.Fatalf("%s reached the sink as %v", op, got)
+		}
 	}
 }

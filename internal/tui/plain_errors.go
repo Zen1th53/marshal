@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/statepath"
@@ -81,6 +82,16 @@ func plainCommandError(line string, err error) string {
 	if errors.As(err, &start) {
 		return start.Error()
 	}
+	// A sentence written for people at its source is shown as written.
+	var plain *plainSentenceError
+	if errors.As(err, &plain) {
+		return plain.text
+	}
+	// A provider that has not been checked says which one and how to check it.
+	var unchecked *app.ProviderNotCheckedError
+	if errors.As(err, &unchecked) {
+		return unchecked.Error()
+	}
 	if receipt, ok := marshal.RefusalOf(err); ok {
 		return RedactContent(receipt.Summary(), nil)
 	}
@@ -105,7 +116,30 @@ func plainCommandError(line string, err error) string {
 	if text := err.Error(); isPlainSentence(text) {
 		return text
 	}
+	// The innermost plain part of the chain is still worth showing: the
+	// owner should not have to open the log to learn what went wrong.
+	if cause := plainCause(err.Error()); cause != "" {
+		return c + " didn't work: " + cause + " The details are in .marshal/logs/tui-errors.log."
+	}
 	return c + " didn't work. The details are in .marshal/logs/tui-errors.log."
+}
+
+// plainCause is the last ": "-separated part of an error chain's first line
+// when that part is a plain sentence, ending in punctuation; "" otherwise.
+func plainCause(text string) string {
+	text, _, _ = strings.Cut(text, "\n")
+	i := strings.LastIndex(text, ": ")
+	if i < 0 {
+		return ""
+	}
+	cause := strings.TrimSpace(text[i+2:])
+	if cause == "" || strings.HasPrefix(cause, "/") || !isPlainSentence(cause) || strings.ContainsAny(cause, "()") && strings.Contains(cause, "_") {
+		return ""
+	}
+	if !strings.ContainsAny(cause[len(cause)-1:], ".!?") {
+		cause += "."
+	}
+	return cause
 }
 
 // pathAfterFirstWord finds a path-like "/x" after the first word; a leading
@@ -151,4 +185,24 @@ func invalidInputReason(err error) string {
 		reason += "."
 	}
 	return reason
+}
+
+// uncheckedProviderText matches app.ProviderNotCheckedError's sentence, for
+// a refusal that crossed the local control boundary as text.
+var uncheckedProviderText = regexp.MustCompile(`\b([a-z][a-z0-9-]*) (?:has not been checked yet|needs to be checked again), so the work did not start\.`)
+
+// uncheckedProvider is the provider whose missing check refused err, "" for
+// any other error.
+func uncheckedProvider(err error) string {
+	if err == nil {
+		return ""
+	}
+	var unchecked *app.ProviderNotCheckedError
+	if errors.As(err, &unchecked) {
+		return unchecked.Provider
+	}
+	if m := uncheckedProviderText.FindStringSubmatch(err.Error()); m != nil {
+		return m[1]
+	}
+	return ""
 }

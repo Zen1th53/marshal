@@ -45,7 +45,7 @@ func i64(v int64) *int64 { return &v }
 // LiveProposalActions are the actions marshal_proposal_submit accepts. decide
 // answers an open chat question and exists only on the live channel; every
 // other action goes through the same parser as a proposal file.
-var LiveProposalActions = []string{"decide", "intake", "ask", "requirements", "hold", "release", "setting", "continue", "read", "memory", "accept", "return", "approve", "amend-approve", "amend-deny", "close", "resume", "deliver", "amend", "architecture", "retry", "reassign", "harness-verify", "goal", "approve-task"}
+var LiveProposalActions = []string{"decide", "intake", "ask", "requirements", "hold", "release", "setting", "continue", "read", "memory", "accept", "return", "approve", "amend-approve", "amend-deny", "close", "resume", "deliver", "amend", "architecture", "retry", "reassign", "harness-verify", "goal", "approve-task", "order", "stage"}
 
 // SettingKeys are the setting proposal keys.
 var SettingKeys = []string{"acceptance-mode", "execution-rights", "control", "rework-limit", "ultra-concurrency", "task-tokens", "plan-tokens", "task-money", "plan-money", "task-wall-seconds", "plan-wall-seconds"}
@@ -72,7 +72,19 @@ var proposalFields = map[string]*node{
 	"target_worker": strMax(100),
 	"fresh_session": boolean(),
 	"criteria":      str(),
+	// order fields: one owner order in Manual work mode.
+	"title":        strMax(200),
+	"instructions": strMax(3500),
+	"acceptance":   arr(strMax(500), 8),
+	"files":        arr(strMax(300), 32),
+	"check":        strMax(1000),
+	// stage: one MARSHAL function the owner asked for in Manual work mode.
+	"stage": enum(ManualChatStages...),
 }
+
+// ManualChatStages are the MARSHAL functions the Marshal may call one at a
+// time in Manual work mode when the owner asks for them.
+var ManualChatStages = []string{"plan", "architecture", "tasks", "build", "build.skip-tests", "review", "accept-unreviewed", "merge", "check", "close"}
 
 // actionKeys lists each action's keys besides action; a trailing "?" marks an
 // optional key.
@@ -102,6 +114,8 @@ var actionKeys = map[string][]string{
 	"harness-verify": {"provider", "model?"},
 	"goal":           {"value", "criteria?"},
 	"approve-task":   {"id"},
+	"order":          {"title", "instructions", "acceptance", "files", "check"},
+	"stage":          {"stage", "task_id?", "value?"},
 }
 
 // ProposalActionKeys returns an action's required and optional keys

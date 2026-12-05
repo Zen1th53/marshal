@@ -440,6 +440,9 @@ func (w *Workspace) serveLiveProposalMCP(ctx context.Context, l *proposalMCPLeas
 	if method != "submit" {
 		return nil, proposalParseRefusal(errors.New("unknown proposal method"))
 	}
+	if out, handled, err := w.manualOrderMCP(ctx, l, raw); handled {
+		return out, err
+	}
 	if w.executionHost != nil {
 		out, err := w.executionHost.SubmitProposal(ctx, brokerLaunch(l), raw, func(input app.MCPProposalInput) (func(string) error, error) {
 			return w.prepareHostMCPProposal(input.Context, l, input)

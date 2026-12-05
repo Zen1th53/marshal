@@ -1,7 +1,6 @@
 package settingscatalog
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -138,7 +137,7 @@ func TestProviderAndRuntimeLimitRowsExposeEffectiveValues(t *testing.T) {
 func TestWorkModeCatalogueOperatorValues(t *testing.T) {
 	settings := marshal.DefaultSettings()
 	d, err := Find("work_mode")
-	if err != nil || d.Key != "work-mode" || !reflect.DeepEqual(d.Values, []string{"auto"}) || Effective(settings, d.Key) != "auto" {
+	if err != nil || d.Key != "work-mode" || !reflect.DeepEqual(d.Values, []string{"auto", "manual"}) || Effective(settings, d.Key) != "auto" {
 		t.Fatalf("work-mode catalogue = %+v, %v", d, err)
 	}
 	for _, row := range Rows(settings, 0) {
@@ -150,8 +149,8 @@ func TestWorkModeCatalogueOperatorValues(t *testing.T) {
 	if err != nil || next.WorkMode != marshal.WorkModeAuto {
 		t.Fatalf("could not configure auto: %+v, %v", next, err)
 	}
-	if _, err := Apply(next, d.Key, "manual"); !errors.Is(err, marshal.ErrManualWorkModeUnavailable) {
-		t.Fatalf("manual error = %v", err)
+	if manual, err := Apply(next, d.Key, "manual"); err != nil || manual.WorkMode != marshal.WorkModeManual {
+		t.Fatalf("manual setting = %+v, %v", manual, err)
 	}
 	if _, err := Apply(next, d.Key, ""); err == nil {
 		t.Fatal("operator can clear the mode")

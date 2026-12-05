@@ -457,7 +457,9 @@ func (v *View) composerLine(width int, st Style, g glyphs) (string, int) {
 			hint = "message Marshal (Enter send " + g.sep + " Esc Board " + g.sep + " PgUp/PgDn scroll)"
 		}
 		if !v.focused {
-			hint = "m to talk to Marshal"
+			// Enter on the Board (or F11 anywhere) moves the keyboard here;
+			// m is the Marshal picker, not the chat.
+			hint = "Enter to talk to Marshal"
 		}
 		return apply(st.Accent, prefix) + apply(st.Dim, fit(hint, max(0, width-pw))), pw + 1
 	}

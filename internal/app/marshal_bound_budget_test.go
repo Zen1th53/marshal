@@ -13,10 +13,10 @@ import (
 	"github.com/Zen1th53/marshal/internal/projectid"
 )
 
-func marshalBoundBudgetFixture(t *testing.T, budget marshal.Budget) (*MarshalService, plan.ExecutionPlan) {
+func marshalBoundBudgetFixture(t *testing.T, budget marshal.Budget, databasePath ...string) (*MarshalService, plan.ExecutionPlan) {
 	t.Helper()
 	ctx := t.Context()
-	s, _ := marshalUserCloseFixture(t, 1)
+	s, _ := marshalUserCloseFixture(t, 1, databasePath...)
 	runtime := &Runtime{store: s.Store, layout: project.Layout{Root: s.Repository, Worktrees: s.Worktrees}}
 	record, err := s.Store.Project(ctx)
 	if err != nil {

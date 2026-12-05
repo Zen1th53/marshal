@@ -113,3 +113,27 @@ func TestLiveStoppedCardCarriesActivityCause(t *testing.T) {
 		t.Fatal("no Raw error action")
 	}
 }
+
+// TestBoardWithoutVitalsWhenStatusCarriesThem: with the vitals row on the
+// tmux status line the Home screen keeps the same header on its first row.
+func TestBoardWithoutVitalsWhenStatusCarriesThem(t *testing.T) {
+	oldClock := boardNow
+	boardNow = func() time.Time { return time.Date(2026, 1, 2, 3, 4, 0, 0, time.UTC) }
+	t.Cleanup(func() { boardNow = oldClock })
+	w := emptyBoardWorkspace(t)
+	t.Cleanup(w.Close)
+	w.workDir = t.TempDir()
+	w.homeBoard = true
+	th := NewTheme(ThemeNoColor, true, false)
+	w.theme = th
+	with, _, _ := w.boardFrameVitals(w.state, th, nil, 120, 40, false)
+	without, _, _ := w.boardFrameVitals(w.state, th, nil, 120, 40, true)
+	if len(with) != 40 || len(without) != 40 {
+		t.Fatalf("rows %d/%d", len(with), len(without))
+	}
+	// The home screen has no vitals row of its own: its header is on top
+	// either way.
+	if top := StripANSI(with[0]); !strings.Contains(top, "MARSHAL") || top != StripANSI(without[0]) {
+		t.Fatalf("the home's header is not on top:\n%q\n%q", top, StripANSI(without[0]))
+	}
+}

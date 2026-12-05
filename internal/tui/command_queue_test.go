@@ -213,3 +213,25 @@ func TestRepeatedQueuedCommandWaitsOnce(t *testing.T) {
 		t.Fatalf("ran %v", got)
 	}
 }
+
+// A command that ends after the lane's deadline (a Manual stage ignores that
+// deadline) still has its reply shown: it was dropped about half the time
+// when posting raced the expired command context.
+func TestCommandResultAfterDeadlineIsShown(t *testing.T) {
+	saved := commandTimeout
+	commandTimeout = 5 * time.Millisecond
+	t.Cleanup(func() { commandTimeout = saved })
+	for i := range 24 {
+		w := queueTestWorkspace(t)
+		reply := fmt.Sprintf("Build finished %d", i)
+		w.runCommandFunc(context.Background(), "/marshal build t1", func(ctx context.Context) (string, error) {
+			<-ctx.Done()
+			time.Sleep(5 * time.Millisecond)
+			return reply, nil
+		})
+		pumpUntil(t, w, "the lane to free", func() bool { return !w.commandBusy.Load() })
+		if got := w.GetUIState().LastOutput; !strings.Contains(got, reply) {
+			t.Fatalf("run %d: late reply dropped; activity: %q", i, got)
+		}
+	}
+}

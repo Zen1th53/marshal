@@ -174,7 +174,7 @@ func checkTaskStateWrites(fset *token.FileSet, info *types.Info, packagePath str
 						if kv, ok := elt.(*ast.KeyValueExpr); ok {
 							if key, ok := kv.Key.(*ast.Ident); ok && key.Name == "State" {
 								file := filepath.Base(fset.Position(lit.Pos()).Filename)
-								allowed := fn != nil && packagePath == "github.com/Zen1th53/marshal/internal/app" && (file == "marshal_bind_plan.go" && fn.Name.Name == "BindApprovedPlan" || file == "marshal_canonical_approval.go" && fn.Name.Name == "canonicalBoundRun")
+								allowed := fn != nil && packagePath == "github.com/Zen1th53/marshal/internal/app" && (file == "marshal_bind_plan.go" && fn.Name.Name == "bindApprovedPlan" || file == "marshal_canonical_approval.go" && fn.Name.Name == "canonicalBoundRun")
 								value, ok := kv.Value.(*ast.SelectorExpr)
 								if !allowed || !ok || value.Sel.Name != "Queued" {
 									report("%s: task state literal outside queued creation sites", fset.Position(kv.Pos()))

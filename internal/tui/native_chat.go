@@ -68,7 +68,14 @@ type nativeChatState struct {
 	runGrants map[string]bool
 
 	wanted atomic.Bool // /view chat native, cached from the project setting
-	loaded atomic.Bool
+
+	// turnID and turnOwner name the message that started the Marshal's
+	// current turn and whether the owner wrote it. A chat order or stage
+	// (manualOrderMCP) acts only in a turn the owner started; a decision
+	// request, notice or wake the runtime sent never authorizes one.
+	turnID    string
+	turnOwner bool
+	loaded    atomic.Bool
 }
 
 // Seams: tests replace the probe and the transport with fakes so no real
@@ -388,6 +395,7 @@ func (w *Workspace) attachNativeChat(tr chattransport.Transport, root string, di
 	w.chat.launchGeneration++
 	w.chat.launch = fmt.Sprintf("%s:%d", instance, w.chat.launchGeneration)
 	w.chat.tr, w.chat.provider, w.chat.root, w.chat.dir = tr, provider, root, dir
+	w.chat.turnID, w.chat.turnOwner = "", false
 	w.chat.hostSend = nil
 	w.chat.hostDecide = nil
 	w.chat.cleanup, w.chat.cancel, w.chat.watch = cleanup, cancel, watch
@@ -661,6 +669,31 @@ func (w *Workspace) nativeChatDecisionTarget() (string, bool) {
 		return "", false
 	}
 	return w.chat.provider, true
+}
+
+// noteMarshalTurn records that message id, written by the owner or not,
+// starts the Marshal's next turn. The returned revert restores the earlier
+// turn when the message was not delivered and no later one replaced it.
+func (w *Workspace) noteMarshalTurn(id string, owner bool) (revert func()) {
+	w.chat.mu.Lock()
+	prevID, prevOwner := w.chat.turnID, w.chat.turnOwner
+	w.chat.turnID, w.chat.turnOwner = id, owner
+	w.chat.mu.Unlock()
+	return func() {
+		w.chat.mu.Lock()
+		if w.chat.turnID == id {
+			w.chat.turnID, w.chat.turnOwner = prevID, prevOwner
+		}
+		w.chat.mu.Unlock()
+	}
+}
+
+// marshalTurnFromOwner reports whether the owner's own message started the
+// Marshal's current turn. It is false until one is seen.
+func (w *Workspace) marshalTurnFromOwner() bool {
+	w.chat.mu.Lock()
+	defer w.chat.mu.Unlock()
+	return w.chat.turnID != "" && w.chat.turnOwner
 }
 
 func (w *Workspace) nativeChatLiveLocked() bool {
@@ -1216,7 +1249,16 @@ func nativeChatVisibleText(text string) string {
 	if strings.HasPrefix(strings.TrimSpace(text), "Decision request (untrusted description):") {
 		return "Marshal is reviewing a request."
 	}
-	return text
+	return hideSettingChangeID(text)
+}
+
+// settingChangeID is the audit id a settings notice ends with
+// ("[settings:<digest>:<rev>:<key>]"). The Marshal reads it; the owner
+// never needs it, so the chat and Activity do not show it.
+var settingChangeID = regexp.MustCompile(`\s*\[settings:[0-9a-f]+(?:…)?:\d+:[A-Za-z0-9._-]+\]`)
+
+func hideSettingChangeID(text string) string {
+	return settingChangeID.ReplaceAllString(text, "")
 }
 
 // nativeChatSendFailed clears an unstarted spinner while preserving an active turn.

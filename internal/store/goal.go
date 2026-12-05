@@ -77,10 +77,14 @@ func (s *Store) saveGoalContractTx(ctx context.Context, tx *sql.Tx, goal model.G
 	`, goal.SessionID).Scan(&currentGoalID, &currentRevision)
 
 	if expectedRevision == 0 {
-		if err == nil {
+		manual, admissionErr := checkManualGoalAdmission(ctx, tx, goal.ProjectID)
+		if admissionErr != nil {
+			return admissionErr
+		}
+		if err == nil && !manual {
 			return fmt.Errorf("%w: session %s already has active goal %s at revision %d",
 				model.ErrGoalConflict, goal.SessionID, currentGoalID, currentRevision)
-		} else if !errors.Is(err, sql.ErrNoRows) {
+		} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("check active goal: %w", err)
 		}
 		goal.Revision = 1
