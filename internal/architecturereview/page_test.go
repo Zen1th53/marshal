@@ -156,6 +156,9 @@ func TestPageViewerContract(t *testing.T) {
 		`id="zoom-in"`, `id="zoom-out"`, `id="fit"`, `id="zoom-actual"`, `id="minimap"`, `id="search"`, `id="tip"`,
 		`$('diagram').onwheel=`, `pinch=`, `requestAnimationFrame`, `prefers-reduced-motion`, `--bg:#0c121c`, `--accent:#7db1ff`,
 		`case'0':fit(true)`, `case'ArrowLeft'`, `bundle-count`, `#diagram.focusing .node:not(.lit)`, `id="incoming"`, `id="outgoing"`, `id="covers"`, `id="advanced"`, `history.pushState`, `globalThis.onpopstate`, `/api/codeview`, `prefers-reduced-motion`, `class:'port'`,
+		// Mouse, keyboard and touch on the roomy and logic drawings too.
+		`ZOOM_MIN=.25`, `clampZoom(`, `e.ctrlKey||e.metaKey`, `roomyPointerDown`, `roomySwallowClick`, `roomyEmptyClick`, `lightRoomy()`, `selectLogic(`, `openDetails(`,
+		`#roomy-canvas{position:absolute;inset:0;overflow:auto;background:var(--bg);cursor:grab;touch-action:none`, `#roomy-svg.focusing`, `#logic-svg.focusing`,
 	} {
 		if !strings.Contains(reviewHTML, want) {
 			t.Errorf("review.html does not contain %q", want)

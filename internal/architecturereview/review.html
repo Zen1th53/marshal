@@ -7,7 +7,7 @@
 *{box-sizing:border-box}body{margin:0;background:var(--bg);height:100dvh;display:flex;flex-direction:column}button,textarea,select,input{font:inherit}button{cursor:pointer;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:inherit;padding:8px 12px}button:hover{background:var(--panel-2)}button:disabled{opacity:.5;cursor:default}button[aria-pressed=true]{background:var(--pressed);border-color:var(--pressed-line);color:var(--pressed-text)}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 header{flex:none;min-height:62px;padding:10px 22px;display:flex;flex-wrap:wrap;align-items:center;gap:14px;border-bottom:1px solid var(--line);background:var(--panel)}h1{font-size:17px;margin:0;white-space:nowrap}nav{display:flex;gap:5px}.spacer{flex:1}#approve{color:var(--green)}
 #diagram[hidden],#zoom[hidden],#hint[hidden],#minimap-box[hidden]{display:none}
-#roomy-canvas{position:absolute;inset:0;overflow:auto;background:var(--bg)}#roomy-svg,#logic-svg{display:block;max-width:none}
+#roomy-canvas{position:absolute;inset:0;overflow:auto;background:var(--bg);cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}#roomy-canvas.panning{cursor:grabbing}#roomy-canvas:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}#roomy-svg,#logic-svg{display:block;max-width:none}
 #workspace-modes[hidden],#logic-controls[hidden],#finding-popup[hidden]{display:none}
 #logic-controls{top:12px;left:16px;max-width:calc(100% - 32px);padding:8px 12px}#logic-controls select{width:auto;margin-right:8px}
 #finding-popup{z-index:5;width:320px;max-width:calc(100% - 16px);max-height:calc(100% - 16px);overflow:auto;padding:10px 12px;overflow-wrap:anywhere}
@@ -22,7 +22,12 @@ body.logic #crumbs{display:none}
 #roomy-svg .roomy-changed>rect:first-of-type{stroke:var(--amber);stroke-width:2.6}
 #roomy-svg .roomy-edge.roomy-new path{stroke:var(--accent);stroke-width:2.6}#roomy-svg .roomy-edge.roomy-changed path{stroke:var(--amber);stroke-width:2.6}
 #roomy-svg .roomy-removed{opacity:.45}#roomy-svg .roomy-removed text{text-decoration:line-through}
-#roomy-svg .roomy-caption{cursor:pointer}#roomy-svg .roomy-edge:focus path{stroke-width:3}
+#roomy-svg .roomy-caption,#roomy-svg [data-id],#logic-svg .node,#logic-svg .logic-edge,#logic-svg .caption{cursor:pointer}
+#roomy-svg [data-id],#roomy-svg [data-edge],#logic-svg .node,#logic-svg .logic-edge,#logic-svg .caption{transition:opacity .15s}
+#roomy-svg.focusing [data-kind]:not(.lit):not([data-role=area]),#roomy-svg.focusing [data-edge]:not(.lit),#logic-svg.focusing .node:not(.lit),#logic-svg.focusing .logic-edge:not(.lit),#logic-svg.focusing .caption:not(.lit){opacity:.18}
+#roomy-svg [data-kind=component].chosen>rect:first-of-type,#roomy-svg [data-kind=component]:focus-visible>rect:first-of-type{stroke:var(--accent);stroke-width:3.2}#roomy-svg [data-kind=component].lit>rect:first-of-type{stroke:var(--accent)}
+#roomy-svg .roomy-edge.lit path:not(.roomy-hit),#roomy-svg .roomy-edge.chosen path:not(.roomy-hit),#logic-svg .logic-edge.lit .edge-line{stroke:var(--accent);stroke-width:2.6}#roomy-svg [data-id]:focus,#logic-svg [data-id]:focus{outline:none}#logic-svg .logic-edge:focus-visible .edge-line{stroke:var(--accent);stroke-width:3.4}
+#logic-svg .caption{pointer-events:auto;opacity:1}#logic-svg .caption.lit{fill:var(--accent)}#roomy-svg .roomy-edge:focus path{stroke-width:3}
 #roomy-svg .roomy-edge .roomy-hit{stroke:transparent;stroke-width:16;pointer-events:stroke}
 #roomy-svg .roomy-badge{font-size:11px;pointer-events:none;paint-order:stroke;stroke:var(--bg);stroke-width:3px}
 #roomy-svg .port text{font-family:system-ui,sans-serif;font-size:12px}
@@ -57,11 +62,11 @@ fieldset{border:1px solid var(--line);border-radius:6px;margin:14px 0 0;padding:
 .drill{cursor:pointer}.drill circle{fill:var(--panel);stroke:var(--accent);stroke-width:1.4}.drill text{fill:var(--accent);font-size:12px;font-weight:700;pointer-events:none}.drill:hover circle,.drill:focus-visible circle{fill:var(--pressed)}.drill:focus{outline:none}
 #diagram>g{transition:opacity .28s}#diagram.leaving>g:not(.drill-target){opacity:0!important}#diagram.entering>g{opacity:0!important;transition:none}
 #decl-row[hidden]{display:none}#decl-name{width:100%;margin-bottom:8px}#history-requests li{font-size:12px;color:var(--muted);margin:6px 0;white-space:pre-wrap}#history-requests h3{margin-top:14px}
-@media (prefers-reduced-motion:reduce){.node,.edge,.caption,#diagram>g{transition:none}}
+@media (prefers-reduced-motion:reduce){.node,.edge,.caption,#diagram>g,#roomy-svg [data-id],#roomy-svg [data-edge],#logic-svg .logic-edge{transition:none}}
 @media(max-width:700px){header{padding:8px 10px;gap:7px}h1{font-size:14px}button{padding:7px 9px}#search{width:150px}#editor,#design,#history-panel{position:fixed;left:8px;right:8px;top:auto;bottom:8px;width:auto;max-height:55dvh}#minimap-box{display:none}body.roomy #minimap-box:not([hidden]){display:block;width:116px}body.roomy #minimap{width:106px;height:64px}#change-legend{max-width:calc(100% - 200px);bottom:62px}#hint{display:none}}
 </style>
 <header><h1 data-i18n="architecture">Architecture</h1><span id="revision-bar" role="status"></span><nav aria-label="Diagram"><button id="traffic" aria-pressed="true">Traffic</button><button id="marshal" aria-pressed="false">Marshal</button></nav><div id="search-box"><input id="search" type="search" autocomplete="off" aria-label="Find a part" aria-controls="search-results" placeholder="Find a part"><ul id="search-results" class="overlay" hidden aria-label="Parts found"></ul></div><button id="design-open" hidden>Design</button><label id="change-filter"><input id="only-changes" type="checkbox"><span id="only-changes-label">Only this goal’s changes</span></label><button id="history-open" aria-expanded="false" aria-controls="history-panel">History</button><button id="advanced" aria-pressed="false" title="Every part opens its own architecture">Advanced view</button><nav id="workspace-modes" hidden aria-label="Architecture mode"><button id="mode-technical" aria-pressed="true">Technical</button><button id="mode-logic" aria-pressed="false">Logic</button><button id="mode-hybrid" aria-pressed="false">Hybrid</button></nav><button id="layout-mode" hidden>Classic layout</button><span class="spacer"></span><span id="busy" role="status"></span><button id="area" aria-pressed="false">Select area</button><span id="accept-summary" role="status"></span><button id="approve" disabled>Accept architecture</button></header>
-<main id="canvas"><div id="accepted-banner" role="status" hidden>Accepted — the run continues in your terminal.</div><svg id="diagram" role="application" aria-label="Project architecture" aria-roledescription="zoomable diagram" preserveAspectRatio="xMinYMin meet" hidden></svg><div id="roomy-canvas" hidden></div><div id="logic-controls" class="overlay" hidden><select id="logic-view" aria-label="Logic drawing"></select><span id="logic-source" role="status"></span></div><aside id="finding-popup" class="overlay" aria-labelledby="finding-title" hidden><div class="editor-head"><h2 id="finding-title"></h2><button id="finding-close" aria-label="Close">×</button></div><div id="finding-details"></div></aside><div id="message" role="status"></div><nav id="crumbs" class="overlay" aria-label="Level" hidden></nav><div id="hint">Click a part to open it · Use a pencil to comment</div><div id="tip" class="overlay" hidden></div>
+<main id="canvas"><div id="accepted-banner" role="status" hidden>Accepted — the run continues in your terminal.</div><svg id="diagram" role="application" aria-label="Project architecture" aria-roledescription="zoomable diagram" preserveAspectRatio="xMinYMin meet" hidden></svg><div id="roomy-canvas" tabindex="0" aria-label="Architecture drawing: drag to pan, arrow keys scroll, plus and minus zoom, 0 fits" hidden></div><div id="logic-controls" class="overlay" hidden><select id="logic-view" aria-label="Logic drawing"></select><span id="logic-source" role="status"></span></div><aside id="finding-popup" class="overlay" aria-labelledby="finding-title" hidden><div class="editor-head"><h2 id="finding-title"></h2><button id="finding-close" aria-label="Close">×</button></div><div id="finding-details"></div></aside><div id="message" role="status"></div><nav id="crumbs" class="overlay" aria-label="Level" hidden></nav><div id="hint">Click a part to open it · Use a pencil to comment</div><div id="tip" class="overlay" hidden></div>
 <div id="minimap-box" class="overlay"><svg id="minimap" role="img" aria-label="Overview" preserveAspectRatio="xMidYMid meet"></svg></div>
 <div id="zoom" class="overlay" role="toolbar" aria-label="Zoom"><button id="zoom-out" aria-label="Zoom out" title="Zoom out (−)">−</button><span id="zoom-level" aria-live="polite">100%</span><button id="zoom-in" aria-label="Zoom in" title="Zoom in (+)">+</button><button id="fit" title="Fit to screen (0)">Fit</button><button id="zoom-actual" title="Actual size (1)">100%</button></div>
 <div id="change-legend" class="overlay" aria-label="Change legend"><span id="workspace-notice" role="status" hidden></span><div class="legend-row"><svg class="swatch" viewBox="0 0 30 12" aria-hidden="true"><line x1="1" y1="6" x2="29" y2="6" class="sw-line"/></svg><span id="legend-current"></span></div><div class="legend-row"><svg class="swatch" viewBox="0 0 30 12" aria-hidden="true"><line x1="1" y1="6" x2="29" y2="6" class="sw-new"/></svg><span id="legend-new"></span></div><div class="legend-row"><svg class="swatch" viewBox="0 0 30 12" aria-hidden="true"><line x1="1" y1="6" x2="29" y2="6" class="sw-removed"/></svg><span id="legend-removed"></span></div><div class="legend-row"><svg class="swatch" viewBox="0 0 30 12" aria-hidden="true"><rect x="2" y="1.5" width="26" height="9" rx="3" class="sw-changed"/></svg><span id="legend-changed"></span></div></div><aside id="history-panel" hidden aria-labelledby="history-title"><div class="editor-head"><h2 id="history-title">History</h2><button id="history-close" aria-label="Close">×</button></div><button id="history-live">Return to latest architecture</button><ol id="history-list"></ol></aside><aside id="editor" hidden aria-label="Request to Marshal"><div class="editor-head"><h2 id="target-title"></h2><button id="close" aria-label="Close">×</button></div><h3 id="does-title" hidden>What it does</h3><div id="context" class="context"></div><div id="selection-meta"></div><div id="change-detail" hidden></div><div id="links" hidden><h3 id="covers-title">Covers</h3><ul id="covers"></ul><h3 id="incoming-title">Incoming</h3><ul id="incoming" class="links"></ul><h3 id="outgoing-title">Outgoing</h3><ul id="outgoing" class="links"></ul></div><div id="part" hidden><button id="open-sub" hidden></button><h3 id="files-title">Files</h3><ul id="files"></ul><fieldset id="builder" hidden><legend id="builder-title">Builder</legend><div id="builder-options" role="radiogroup" aria-labelledby="builder-title"></div><div id="builder-locked" hidden></div></fieldset><h3 id="comment-title">Comment on this part</h3></div><div id="decl-row" hidden><label for="decl-name" id="decl-label">Declaration (optional)</label><input id="decl-name" maxlength="200" autocomplete="off" spellcheck="false" placeholder="Runtime.Open"></div><label for="request-type">Request type</label><select id="request-type"><option value="comment">Comment</option><option value="change">Change request</option></select><label for="request-text">Write to Marshal</label><textarea id="request-text" placeholder="Comment or request a precise change here…"></textarea><button id="submit">Submit to Marshal</button><div id="result" role="status"></div><button id="withdraw" hidden style="margin-top:10px">Withdraw request</button></aside><aside id="design" hidden aria-label="Design"><div class="editor-head"><h2 id="design-title">Design</h2><button id="design-close" aria-label="Close">×</button></div><div id="design-body"></div></aside></main>
@@ -70,7 +75,7 @@ let classic=new URLSearchParams(globalThis.location?.search).get('layout')==='cl
 const token=__REVIEW_TOKEN__;history.replaceState(null,'','/'+(globalThis.location?.hash||''));
 const $=id=>document.getElementById(id),NS='http://www.w3.org/2000/svg';
 let state,view='traffic',target=null,targetRevision=null,targetDigest=null,targetUIDigest=null,targetLanguage=null,areaMode=false,drag=null,selectionRect=null;
-const EN={revision_proposed:'rev {base} → {rev} · proposed',revision_current:'rev {rev} · current',only_changes:'Only this goal’s changes',legend_current:'solid = current',legend_new:'dashed = this goal adds',legend_removed:'faded = this goal removes',legend_changed:'accent outline = changed',history:'History',history_empty:'No revisions recorded yet.',history_live:'Return to latest architecture',history_unavailable:'Drawing unavailable for this revision.',history_readonly:'Past revision · return to latest to comment or accept.',before:'Before',after:'After',before_unavailable:'Previous fields were not supplied.',built:'built',differs:'differs from the architecture',goal:'Goal',run:'Run',accepted_by:'Accepted by',date:'Date',open_sub:'Open sub-architecture',parts_inside:'{n} parts inside',architecture:'Architecture',traffic:'Traffic',marshal:'Marshal',diagram:'Diagram',select_area:'Select area',approve:'Accept architecture',approved:'✓ Accepted',working:'Marshal is working…',fit:'Fit',view_hint:'Click a part to open it · Use a pencil to comment',area_hint:'Drag to select an area',request_type:'Request type',comment:'Comment',change:'Change request',request_label:'Write to Marshal',placeholder:'Comment or request a precise change here…',submit:'Submit to Marshal',withdraw:'Withdraw request',close:'Close',pencil_prefix:'Comment:',version:'Revision',selected_area:'Selected area',empty_area:'This area contains no architecture elements.',connection:'Connection',request_failed:'Request failed',waiting:'Waiting for Marshal…',discard_prompt:'There is an unsent request. Close this panel?',request_empty:'Write a comment or request first.',stale_selection:'The diagram changed. Select the target again.',submitted:'Submitted to Marshal.',pending_text:'There is an unsent request.',approved_notice:'Accepted — the run continues in your terminal.',updated_notice:'Marshal prepared a new proposal. Select again for a new request.',withdrawn:'Request withdrawn; history retained.',what_it_does:'What it does',files:'Files',no_files:'No files listed yet.',files_more:'+{n} more',builder:'Builder',builder_auto:'Auto (Marshal picks)',builder_unavailable:'unavailable',builder_saved:'Builder saved.',builder_locked:'Accepted — builders are fixed for this run.',comment_on_part:'Comment on this part',accept_summary:'{parts} parts · {builders} builders chosen · {open} open comments',accept_summary_plain:'{parts} parts · {open} open comments',accept_wait_reply:'Wait for the Marshal to answer your request.',accept_open_request:'Answer or withdraw the open request first.',accept_unsent:'Send or clear the text you typed first.',accept_technical:'Return to Technical to accept the architecture.',accept_loading:'Wait for the Technical drawing to load.',accepted_banner:'Accepted — the run continues in your terminal.',reopen_prompt:'This architecture is accepted. Sending this request reopens it and pauses the run until you accept again. Send it?',revision_first:'rev {rev} · first draft',revision_changed:'rev {rev} · {n} parts changed since rev {prev}',revision_changed_one:'rev {rev} · 1 part changed since rev {prev}',changed_badge:'changed',design:'Design',design_brief:'Brief',design_findings:'Review by {provider}',design_resolutions:'How each finding was resolved',design_no_resolutions:'No resolutions recorded yet.',design_shortened:'(shortened)',accept_with_design:'design included',key_current:'thin grey line = current',key_new:'bold blue line, “new” tag = this goal adds',key_removed:'faded, struck through = this goal removes',key_changed:'amber outline, “changed” tag = changed',tag_new:'new',tag_removed:'removed',nav_hint:'Scroll or pinch to zoom · drag to pan · click a part to open what is inside, or to focus it · Space focuses · Esc clears',click_to_open:'Click to open',zoom_in:'Zoom in',zoom_out:'Zoom out',zoom_fit:'Fit to screen',zoom_actual:'Actual size',search:'Find a part',search_none:'No part matches.',covers:'Covers',incoming:'Incoming',outgoing:'Outgoing',no_links:'None',layer_first:'Entry points',layer_last:'Foundations',layer_n:'Layer {n}',bundle_n:'{n} connections on this route',overview:'Overview',role_interfaces:'Interfaces',role_services:'Services',role_planning:'Planning & runs',role_domain:'Domain',role_storage:'Storage & infra',advanced:'Advanced view',open_part:'Open',derived_note:'Derived from code, not reviewed · not part of what you accept',derived_short:'derived from code',code_empty:'No sub-parts and no code paths to map yet. The Marshal can add sub-parts in the next revision.',code_loading:'Reading the code…',code_truncated:'only part of the code is shown',decl_label:'Declaration (optional)',history_requests:'Requests to the Marshal',kind_part:'part',kind_package:'package',kind_file:'file',kind_declaration:'declaration',kind_connection:'connection'};
+const EN={revision_proposed:'rev {base} → {rev} · proposed',revision_current:'rev {rev} · current',only_changes:'Only this goal’s changes',legend_current:'solid = current',legend_new:'dashed = this goal adds',legend_removed:'faded = this goal removes',legend_changed:'accent outline = changed',history:'History',history_empty:'No revisions recorded yet.',history_live:'Return to latest architecture',history_unavailable:'Drawing unavailable for this revision.',history_readonly:'Past revision · return to latest to comment or accept.',before:'Before',after:'After',before_unavailable:'Previous fields were not supplied.',built:'built',differs:'differs from the architecture',goal:'Goal',run:'Run',accepted_by:'Accepted by',date:'Date',open_sub:'Open sub-architecture',parts_inside:'{n} parts inside',architecture:'Architecture',traffic:'Traffic',marshal:'Marshal',diagram:'Diagram',select_area:'Select area',approve:'Accept architecture',approved:'✓ Accepted',working:'Marshal is working…',fit:'Fit',view_hint:'Click a part to open it · Use a pencil to comment',area_hint:'Drag to select an area',request_type:'Request type',comment:'Comment',change:'Change request',request_label:'Write to Marshal',placeholder:'Comment or request a precise change here…',submit:'Submit to Marshal',withdraw:'Withdraw request',close:'Close',pencil_prefix:'Comment:',version:'Revision',selected_area:'Selected area',empty_area:'This area contains no architecture elements.',connection:'Connection',request_failed:'Request failed',waiting:'Waiting for Marshal…',discard_prompt:'There is an unsent request. Close this panel?',request_empty:'Write a comment or request first.',stale_selection:'The diagram changed. Select the target again.',submitted:'Submitted to Marshal.',pending_text:'There is an unsent request.',approved_notice:'Accepted — the run continues in your terminal.',updated_notice:'Marshal prepared a new proposal. Select again for a new request.',withdrawn:'Request withdrawn; history retained.',what_it_does:'What it does',files:'Files',no_files:'No files listed yet.',files_more:'+{n} more',builder:'Builder',builder_auto:'Auto (Marshal picks)',builder_unavailable:'unavailable',builder_saved:'Builder saved.',builder_locked:'Accepted — builders are fixed for this run.',comment_on_part:'Comment on this part',accept_summary:'{parts} parts · {builders} builders chosen · {open} open comments',accept_summary_plain:'{parts} parts · {open} open comments',accept_wait_reply:'Wait for the Marshal to answer your request.',accept_open_request:'Answer or withdraw the open request first.',accept_unsent:'Send or clear the text you typed first.',accept_technical:'Return to Technical to accept the architecture.',accept_loading:'Wait for the Technical drawing to load.',accepted_banner:'Accepted — the run continues in your terminal.',reopen_prompt:'This architecture is accepted. Sending this request reopens it and pauses the run until you accept again. Send it?',revision_first:'rev {rev} · first draft',revision_changed:'rev {rev} · {n} parts changed since rev {prev}',revision_changed_one:'rev {rev} · 1 part changed since rev {prev}',changed_badge:'changed',design:'Design',design_brief:'Brief',design_findings:'Review by {provider}',design_resolutions:'How each finding was resolved',design_no_resolutions:'No resolutions recorded yet.',design_shortened:'(shortened)',accept_with_design:'design included',key_current:'thin grey line = current',key_new:'bold blue line, “new” tag = this goal adds',key_removed:'faded, struck through = this goal removes',key_changed:'amber outline, “changed” tag = changed',tag_new:'new',tag_removed:'removed',nav_hint:'Wheel scrolls · Shift+wheel scrolls sideways · Ctrl or ⌘+wheel or pinch zooms · drag to pan · click a part to open what is inside, or to focus it · Space focuses · Esc clears',click_to_open:'Click to open',zoom_in:'Zoom in',zoom_out:'Zoom out',zoom_fit:'Fit to screen',zoom_actual:'Actual size',search:'Find a part',search_none:'No part matches.',covers:'Covers',incoming:'Incoming',outgoing:'Outgoing',no_links:'None',layer_first:'Entry points',layer_last:'Foundations',layer_n:'Layer {n}',bundle_n:'{n} connections on this route',overview:'Overview',role_interfaces:'Interfaces',role_services:'Services',role_planning:'Planning & runs',role_domain:'Domain',role_storage:'Storage & infra',advanced:'Advanced view',open_part:'Open',derived_note:'Derived from code, not reviewed · not part of what you accept',derived_short:'derived from code',code_empty:'No sub-parts and no code paths to map yet. The Marshal can add sub-parts in the next revision.',code_loading:'Reading the code…',code_truncated:'only part of the code is shown',decl_label:'Declaration (optional)',history_requests:'Requests to the Marshal',kind_part:'part',kind_package:'package',kind_file:'file',kind_declaration:'declaration',kind_connection:'connection'};
 const t=key=>state?.ui?.strings?.[key]||EN[key]||key;
 function localize(){document.documentElement.lang=state?.ui?.language||'en';for(const[id,key]of Object.entries({area:'select_area',approve:state?.approved?'approved':'approve',fit:'fit',submit:'submit',withdraw:'withdraw'}))$(id).textContent=t(key);$('close').setAttribute('aria-label',t('close'));document.querySelector('h1').textContent=t('architecture');document.querySelector('label[for="request-type"]').textContent=t('request_type');document.querySelector('label[for="request-text"]').textContent=t('request_label');$('request-type').options[0].textContent=t('comment');$('request-type').options[1].textContent=t('change');$('request-text').placeholder=t('placeholder');$('hint').textContent=t(areaMode?'area_hint':'nav_hint');for(const[id,key]of Object.entries({'zoom-in':'zoom_in','zoom-out':'zoom_out','zoom-actual':'zoom_actual'}))$(id).setAttribute('aria-label',t(key));$('fit').title=t('zoom_fit');$('search').placeholder=t('search');$('search').setAttribute('aria-label',t('search'));$('minimap').setAttribute('aria-label',t('overview'));$('does-title').textContent=t('what_it_does');$('files-title').textContent=t('files');$('builder-title').textContent=t('builder');$('comment-title').textContent=t('comment_on_part');$('builder-locked').textContent=t('builder_locked');}
 // Browsing history must not change the live revision and digest used for owner actions.
@@ -123,7 +128,7 @@ function closeEditor(){if(!discard())return false;$('editor').hidden=true;$('req
 function layout(){const l=shown()?.layouts?.[view];if(!l||!$('only-changes').checked||view.startsWith('code:'))return l;const keep=contextIds();return {...l,nodes:l.nodes.filter(n=>keep.has(n.id)),edges:l.edges.filter(e=>showChangedEdge(object('connection',e.id),keep))};}
 function childrenOf(id){return shown().architecture.components.filter(c=>c.parent===id);}
 function object(kind,id){const list=kind==='component'?'components':'connections';return shown().architecture[list].find(x=>x.id===id)||(shown()!==base()?base().architecture[list].find(x=>x.id===id):undefined);}
-function mark(){document.querySelectorAll('[data-kind]').forEach(e=>{const ids=target?.kind==='area'?target[e.dataset.kind==='component'?'component_ids':'connection_ids']:target?.kind===e.dataset.kind?[target.id]:[];e.classList.toggle('chosen',(ids||[]).includes(e.dataset.id));});$('area-box')?.remove();if(selectionRect){const r=selectionRect;$('diagram').append(node('rect',{id:'area-box',x:r.x,y:r.y,width:r.width,height:r.height}));}}
+function mark(){lightRoomy();document.querySelectorAll('[data-kind]').forEach(e=>{const ids=target?.kind==='area'?target[e.dataset.kind==='component'?'component_ids':'connection_ids']:target?.kind===e.dataset.kind?[target.id]:[];e.classList.toggle('chosen',(ids||[]).includes(e.dataset.id));});$('area-box')?.remove();if(selectionRect){const r=selectionRect;$('diagram').append(node('rect',{id:'area-box',x:r.x,y:r.y,width:r.width,height:r.height}));}}
 function pencil(x,y,kind,id){const g=node('g',{class:'pencil',transform:`translate(${x} ${y})`,role:'button',tabindex:'0','aria-label':t('pencil_prefix')+' '+(displayObject(kind,id).name||displayObject(kind,id).label),'data-pencil-id':id});g.append(node('circle',{r:15}),node('path',{d:'M-5 4 L-4 0 L3 -7 L7 -3 L0 4 Z M2 -6 L6 -2'}));g.onclick=e=>{e.stopPropagation();if(!areaMode)openElement(kind,id);};g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openElement(kind,id);}};return g;}
 function wrap(text,max=23){const words=text.split(/\s+/).flatMap(w=>w.length<=max?[w]:w.match(new RegExp('.{1,'+(max-1)+'}([_/.-]|$)|.{1,'+max+'}','g'))||[w]),lines=[];let line='';for(const w of words){if(line&&line.length+w.length+1>max){lines.push(line);line=w;}else line+=(line?' ':'')+w;}if(line)lines.push(line);return lines;}
 // Missing change fields mean existing, including on seeds produced before this UI.
@@ -234,7 +239,7 @@ function drawDiagram(){
 }
 $('layout-mode').onclick=()=>{classic=useRoomy();workspaceMode='technical';modeChoice++;roomyError='';renderNotice();setArea(false);draw();};
 function clearRoomy(host,key){
- roomyGeneration++;roomyKey=key;roomyPending=null;roomyBounds=null;roomySVG=null;annotationLayer=null;lastLayout=null;roomyScale=1;
+ roomyGeneration++;roomyKey=key;roomyPending=null;roomyBounds=null;roomySVG=null;annotationLayer=null;lastLayout=null;roomyScale=1;logicSelected=null;
  closeFinding();host.replaceChildren();host.scrollLeft=host.scrollTop=0;
  $('zoom').hidden=$('minimap-box').hidden=true;
 }
@@ -340,8 +345,15 @@ function openFinding(anchor,label,findings,functions){
   const row=document.createElement('p');row.textContent=f.title+' · '+f.status;rows.push(row);
  }
  if(!rows.length){const row=document.createElement('p');row.textContent='No function inventory entries for this block.';rows.push(row);}
+ showFinding(anchor,label,rows);
+}
+function showFinding(anchor,label,rows){
  $('finding-title').textContent=label;$('finding-details').replaceChildren(...rows);$('finding-popup').hidden=false;
  findingAnchor=anchor;positionFinding();if(findingAnchor)$('finding-close').focus();
+}
+// Details of a selected element in the same panel: a heading and its text per row.
+function openDetails(anchor,label,rows){
+ showFinding(anchor,label,rows.map(([title,text])=>{const row=document.createElement('p'),head=document.createElement('strong'),detail=document.createElement('small');head.textContent=title;detail.textContent=text;row.append(head,detail);return row;}));
 }
 function marker(x,y,color,label,text,action){
  const g=node('g',{class:'workspace-marker workspace-'+color,transform:`translate(${x} ${y})`,tabindex:0,role:'button','aria-label':label});
@@ -416,11 +428,19 @@ function renderLogic(host){
  if(!l)return;
  const declared=!!logic.sources;
  let width=l.width;
+ // Captions step off boxes and earlier captions, so labels do not overlap.
+ const taken=l.nodes.map(b=>({x:b.x-2,y:b.y-2,width:b.width+4,height:b.height+4}));
+ const hit=b=>taken.some(r=>b.x<r.x+r.width&&r.x<b.x+b.width&&b.y<r.y+r.height&&r.y<b.y+b.height);
  const captions=l.edges.map(e=>{
   const [x,y]=e.label_at;
-  const half=e.caption.length*4+8,cx=declared?Math.max(x,half):x;
+  const half=e.caption.length*4+8,cx=declared?Math.max(x,half):x,ink=e.caption.length*3.6+6;
   if(declared)width=Math.max(width,cx+half);
-  return node('text',{class:'caption',x:cx,y:y-6,'text-anchor':'middle',style:'opacity:1'},e.caption);
+  let dy=0;
+  for(const step of [0,-16,16,-32,32,-48,48]){dy=step;if(!hit({x:cx-ink,y:y-20+step,width:2*ink,height:18}))break;}
+  taken.push({x:cx-ink,y:y-20+dy,width:2*ink,height:18});
+  const text=node('text',{class:'caption','data-edge':e.id,x:cx,y:y-6+dy,'text-anchor':'middle'},e.caption);
+  text.onclick=ev=>{ev.stopPropagation();selectLogic(e.id,text);};
+  return text;
  });
  const svg=node('svg',{id:'logic-svg',width,height:l.height,viewBox:`0 0 ${width} ${l.height}`,role:'img','aria-label':logicView});
  const arrow=node('marker',{id:'logic-arrow',viewBox:'0 0 10 10',refX:9,refY:5,markerWidth:6,markerHeight:6,orient:'auto'});
@@ -435,18 +455,54 @@ function renderLogic(host){
   const g=node('g',{class:'band'});
   g.append(node('rect',{x:16,y:y-34,width:l.width-32,height:166,rx:12}),node('text',{x:30,y:y-14},lane));svg.append(g);
  }
+ const ends=logic.ends||{};
  for(const e of l.edges){
-  svg.append(node('path',{class:'edge-line',d:curve(e,l).d,'marker-end':'url(#logic-arrow)'}));
+  const [from,to]=ends[e.id]||['',''],d=curve(e,l).d;
+  const g=node('g',{class:'logic-edge','data-id':e.id,'data-from':from,'data-to':to,tabindex:'0',role:'button','aria-label':logic.labels[e.id]||e.caption||e.id});
+  g.append(node('path',{class:'edge-line',d,'marker-end':'url(#logic-arrow)'}),node('path',{class:'edge-hit',d,'aria-hidden':'true'}));
+  logicSelectable(g,e.id);svg.append(g);
  }
  for(const b of l.nodes){
-  const g=node('g',{class:'node'}),label=logic.labels[b.id]||b.id;
+  const label=logic.labels[b.id]||b.id,g=node('g',{class:'node','data-id':b.id,tabindex:'0',role:'button','aria-label':[label,logic.kinds[b.id]].filter(Boolean).join(' · ')});
   g.append(node('rect',{class:'box',x:b.x,y:b.y,width:b.width,height:b.height,rx:9}));
   wrap(label,24).forEach((line,i)=>g.append(node('text',{class:'name',x:b.x+14,y:b.y+25+i*19},line)));
   g.append(node('text',{class:'frame-note',x:b.x+14,y:b.y+b.height-12},logic.kinds[b.id]||''));
-  svg.append(g);
+  logicSelectable(g,b.id);svg.append(g);
  }
  svg.append(...captions);
  host.replaceChildren(svg);initRoomyViewport(svg,l.nodes);
+}
+// Logic selection: the step or transition, its transitions or ends, and a details panel.
+let logicSelected=null;
+function logicSelectable(g,id){
+ g.onclick=e=>{e.stopPropagation();selectLogic(id,g);};
+ g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();selectLogic(id,g);}};
+}
+function lightLogic(){
+ const svg=$('logic-svg');if(!svg?.querySelectorAll)return;
+ const ends=workspace()?.logic?.ends||{},lit=new Set();
+ if(logicSelected){
+  lit.add(logicSelected);
+  if(ends[logicSelected])for(const id of ends[logicSelected])lit.add(id);
+  else for(const [edge,[from,to]] of Object.entries(ends))if(from===logicSelected||to===logicSelected){lit.add(edge);lit.add(from);lit.add(to);}
+ }
+ svg.classList.toggle('focusing',!!logicSelected);
+ for(const g of svg.querySelectorAll('[data-id]')){g.classList.toggle('lit',lit.has(g.dataset.id));g.classList.toggle('chosen',g.dataset.id===logicSelected);}
+ for(const c of svg.querySelectorAll('[data-edge]'))c.classList.toggle('lit',lit.has(c.dataset.edge));
+}
+function selectLogic(id,anchor){
+ if(dragGuard())return;
+ logicSelected=id;lightLogic();
+ if(!id){closeFinding();return;}
+ const logic=workspace()?.logic||{},ends=logic.ends||{},name=x=>logic.labels?.[x]||x,l=logic.layouts?.[logicView]||{edges:[]};
+ const rows=[['Kind',logic.kinds?.[id]||''],['Lane',logic.actors?.[id]||''],['Lifecycle',logicView]];
+ if(ends[id])rows.push(['From',name(ends[id][0])],['To',name(ends[id][1])]);
+ else{
+  const ids=new Set(l.edges.map(e=>e.id)),list=side=>Object.entries(ends).filter(([edge,pair])=>ids.has(edge)&&pair[side]===id).map(([edge,pair])=>name(pair[1-side])+' · '+(l.edges.find(e=>e.id===edge)?.caption||name(edge)));
+  rows.push(['Incoming',list(1).join('\n')||'None'],['Outgoing',list(0).join('\n')||'None']);
+ }
+ rows.push(['Source',logic.sources?.[logicView]||logic.source||'']);
+ openDetails(anchor,name(id),rows.filter(r=>r[1]));
 }
 $('logic-view').onchange=()=>{logicView=$('logic-view').value;renderLogic($('roomy-canvas'));};
 // ---- Advanced view: every part opens its own level. Declared sub-parts are
@@ -555,7 +611,11 @@ function placeCaptions(){const svg=$('diagram'),l=lastLayout;if(!l||!svg.querySe
 // to it); the page only draws it more legibly.
 const frame=typeof requestAnimationFrame==='function'?requestAnimationFrame:f=>f(0);
 const reduceMotion=()=>!!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
-const MIN_SCALE=.04,MAX_SCALE=4;
+const MIN_SCALE=.04,MAX_SCALE=4,ZOOM_MIN=.25;
+// The owner zooms between 25% and 400%; Fit may go below 25% for a large drawing, and zooming from there never jumps.
+const clampZoom=(next,current)=>Math.min(MAX_SCALE,Math.max(Math.min(ZOOM_MIN,current),next));
+// One wheel notch zooms by at most about 1.6x; trackpad pinches send small deltas.
+const wheelZoom=(e,unit)=>Math.exp(-Math.max(-50,Math.min(50,e.deltaY*unit))*.01);
 let cam=null,camKey='',queued=false,anim=0,focusId=null,lastLayout=null,dragged=false,matches=new Set();
 function canvasSize(){const r=$('canvas').getBoundingClientRect?.();return{w:r&&r.width>0?r.width:1280,h:r&&r.height>0?r.height:800,left:r?.left||0,top:r?.top||0};}
 function contentBox(l){const box=contentBoxOf(l);if(!extraBoxes.length)return box;let x0=box.x,y0=box.y,x1=box.x+box.width,y1=box.y+box.height;for(const b of extraBoxes){x0=Math.min(x0,b.x);y0=Math.min(y0,b.y);x1=Math.max(x1,b.x+b.width);y1=Math.max(y1,b.y+b.height);}return{x:x0-12,y:y0-12,width:x1-x0+24,height:y1-y0+24};}
@@ -590,12 +650,63 @@ function zoomRoomy(scale,x,y){
  roomySVG.setAttribute('width',roomyBounds.width*next);roomySVG.setAttribute('height',roomyBounds.height*next);
  host.scrollLeft=left;host.scrollTop=top;updateRoomyViewport();
 }
+// Roomy and logic drawings scroll natively: the wheel scrolls, Shift+wheel
+// scrolls sideways, Ctrl or Cmd+wheel zooms about the cursor.
 function roomyWheel(e){
- if(!roomyBounds||!e.ctrlKey&&!e.metaKey)return;
- e.preventDefault();
- const{left,top}=canvasSize(),unit=e.deltaMode===1?16:e.deltaMode===2?400:1;
- zoomRoomy(roomyScale*Math.exp(-e.deltaY*unit*.01),e.clientX-left,e.clientY-top);
+ if(!roomyBounds)return;
+ const host=$('roomy-canvas'),unit=e.deltaMode===1?16:e.deltaMode===2?400:1;
+ if(e.ctrlKey||e.metaKey){
+  e.preventDefault();hideTip();
+  const{left,top}=canvasSize();
+  zoomRoomy(clampZoom(roomyScale*wheelZoom(e,unit),roomyScale),e.clientX-left,e.clientY-top);
+  return;
+ }
+ if(e.shiftKey&&!e.deltaX&&e.deltaY){e.preventDefault();host.scrollLeft+=e.deltaY*unit;}
 }
+// Drag pans the roomy and logic drawings; two fingers pinch-zoom. A drag never clicks.
+const roomyPointers=new Map();let roomyPan=null,roomyPinch=null,roomyDragged=false;
+const dragGuard=()=>roomyDragged;
+function roomyPoint(e){const{left,top}=canvasSize();return{x:e.clientX-left,y:e.clientY-top};}
+function roomyPointerDown(e){
+ const host=$('roomy-canvas');
+ if(!roomyBounds||e.pointerType==='mouse'&&e.button!==0)return;
+ if(e.target===host&&(e.offsetX>host.clientWidth||e.offsetY>host.clientHeight))return;
+ roomyPointers.set(e.pointerId,roomyPoint(e));
+ if(roomyPointers.size===1){roomyDragged=false;roomyPan={id:e.pointerId,...roomyPoint(e),left:host.scrollLeft,top:host.scrollTop,moved:false};}
+ else if(roomyPointers.size===2){const[p,q]=[...roomyPointers.values()];roomyPinch={d:Math.hypot(p.x-q.x,p.y-q.y)||1,scale:roomyScale,mid:{x:(p.x+q.x)/2,y:(p.y+q.y)/2}};roomyPan=null;roomyDragged=true;host.setPointerCapture?.(e.pointerId);}
+}
+function roomyPointerMove(e){
+ if(!roomyPointers.has(e.pointerId))return;
+ const host=$('roomy-canvas'),p=roomyPoint(e);roomyPointers.set(e.pointerId,p);
+ if(roomyPinch&&roomyPointers.size===2){
+  const[a,b]=[...roomyPointers.values()],mid={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
+  zoomRoomy(clampZoom(roomyPinch.scale*Math.hypot(a.x-b.x,a.y-b.y)/roomyPinch.d,roomyPinch.scale),mid.x,mid.y);
+  host.scrollLeft-=mid.x-roomyPinch.mid.x;host.scrollTop-=mid.y-roomyPinch.mid.y;roomyPinch.mid=mid;updateRoomyViewport();return;
+ }
+ if(!roomyPan||roomyPan.id!==e.pointerId)return;
+ const dx=p.x-roomyPan.x,dy=p.y-roomyPan.y;
+ if(!roomyPan.moved){if(Math.hypot(dx,dy)<4)return;roomyPan.moved=roomyDragged=true;host.setPointerCapture?.(e.pointerId);host.classList.toggle('panning',true);hideTip();}
+ host.scrollLeft=roomyPan.left-dx;host.scrollTop=roomyPan.top-dy;
+}
+function roomyPointerUp(e){
+ const host=$('roomy-canvas');
+ if(!roomyPointers.delete(e.pointerId))return;
+ if(roomyPointers.size<2)roomyPinch=null;
+ if(roomyPointers.size===1){const[[id,p]]=[...roomyPointers.entries()];roomyPan={id,...p,left:host.scrollLeft,top:host.scrollTop,moved:true};}
+ else if(!roomyPointers.size)roomyPan=null;
+ host.classList.toggle('panning',false);
+ if(roomyDragged&&!roomyPointers.size)setTimeout(()=>{roomyDragged=false;},0);
+}
+for(const[type,handler]of[['pointerdown',roomyPointerDown],['pointermove',roomyPointerMove],['pointerup',roomyPointerUp],['pointercancel',roomyPointerUp]])$('roomy-canvas').addEventListener?.(type,handler);
+// A click that ends a drag selects nothing; a click on empty space clears the selection.
+function roomySwallowClick(e){if(roomyDragged){e.stopPropagation();e.preventDefault();}}
+function roomyEmptyClick(e){
+ if(roomyDragged||e.target?.closest?.('[data-id],[data-edge],.workspace-marker,.port'))return;
+ if(workspaceMode==='logic'&&useRoomy()){if(logicSelected||findingAnchor)selectLogic(null);return;}
+ closeFinding();if(focusId||!$('editor').hidden)closeEditor();
+}
+$('roomy-canvas').addEventListener?.('click',roomySwallowClick,true);
+$('roomy-canvas').addEventListener?.('click',roomyEmptyClick);
 $('roomy-canvas').addEventListener?.('wheel',roomyWheel,{passive:false});
 $('roomy-canvas').onscroll=updateRoomyViewport;
 function updateMinimap(box){
@@ -604,8 +715,8 @@ function updateMinimap(box){
 function applyCam(){if(queued)return;queued=true;frame(()=>{queued=false;if(!cam)return;const{w,h}=canvasSize(),vw=w/cam.s,vh=h/cam.s;$('diagram').setAttribute('viewBox',`${cam.x} ${cam.y} ${vw} ${vh}`);$('zoom-level').textContent=Math.round(cam.s*100)+'%';updateMinimap({x:cam.x,y:cam.y,width:vw,height:vh});});}
 function setCam(next){cam={...next,s:Math.min(MAX_SCALE,Math.max(MIN_SCALE,next.s))};applyCam();}
 function flyTo(next,ms=280){anim++;if(!cam||reduceMotion()||typeof requestAnimationFrame!=='function'){setCam(next);return;}const from={...cam},id=anim,start=performance.now(),{w,h}=canvasSize(),centre=c=>[c.x+w/2/c.s,c.y+h/2/c.s],a=centre(from),b=centre(next);const step=now=>{if(id!==anim)return;const k=Math.min(1,(now-start)/ms),e=k<.5?2*k*k:1-(-2*k+2)**2/2,s=Math.exp(Math.log(from.s)+(Math.log(next.s)-Math.log(from.s))*e),cx=a[0]+(b[0]-a[0])*e,cy=a[1]+(b[1]-a[1])*e;setCam({s,x:cx-w/2/s,y:cy-h/2/s});if(k<1)requestAnimationFrame(step);};requestAnimationFrame(step);}
-function zoomAt(factor,sx,sy){if(!cam)return;anim++;const s=Math.min(MAX_SCALE,Math.max(MIN_SCALE,cam.s*factor)),wx=cam.x+sx/cam.s,wy=cam.y+sy/cam.s;setCam({s,x:wx-sx/s,y:wy-sy/s});}
-function zoomCentre(f){if(roomyBounds){zoomRoomy(roomyScale*f);return;}const{w,h}=canvasSize();zoomAt(f,w/2,h/2);}
+function zoomAt(factor,sx,sy){if(!cam)return;anim++;const s=clampZoom(cam.s*factor,cam.s),wx=cam.x+sx/cam.s,wy=cam.y+sy/cam.s;setCam({s,x:wx-sx/s,y:wy-sy/s});}
+function zoomCentre(f){if(roomyBounds){zoomRoomy(clampZoom(roomyScale*f,roomyScale));return;}const{w,h}=canvasSize();zoomAt(f,w/2,h/2);}
 function fit(animated){if(roomyBounds){const{w,h}=roomyViewport();zoomRoomy(Math.min(1,w/roomyBounds.width,h/roomyBounds.height));return;}if(!lastLayout)return;const next=fitView(contentBox(lastLayout));if(animated)flyTo(next);else{anim++;setCam(next);}}
 function actualSize(){if(roomyBounds){zoomRoomy(1);return;}if(!cam)return;const{w,h}=canvasSize(),cx=cam.x+w/2/cam.s,cy=cam.y+h/2/cam.s;flyTo({s:1,x:cx-w/2,y:cy-h/2});}
 function panelWidth(){const{w}=canvasSize();return $('editor').hidden||w<700?0:Math.min(412,w*.45);}
@@ -650,7 +761,18 @@ g.setAttribute('tabindex','0');g.setAttribute('role','button');g.setAttribute('a
 const chosen=shown().builders?.[box.id];if(chosen)g.append(node('text',{class:'builder-badge',x:box.x+10,y:box.y+box.height-8},GLYPH[chosen]+' '+chosen));svg.append(g);}
 renderMinimap(l);if(focusId&&!l.nodes.some(n=>n.id===focusId))focusId=null;applyFocus();if(active)svg.querySelector?.('[data-id="'+CSS.escape(active)+'"][tabindex]')?.focus?.({preventScroll:true});}
 let bundleOf=new Map();
-function applyFocus(){for(const element of $('roomy-canvas').querySelectorAll?.('[data-kind=component]')||[])element.classList.toggle('match',matches.has(element.dataset.id));const svg=$('diagram'),lit=new Set();if(focusId){lit.add(focusId);for(const g of svg.children)if(g.dataset?.kind==='connection'&&(g.dataset.from===focusId||g.dataset.to===focusId)){lit.add(g.dataset.from);lit.add(g.dataset.to);}}svg.classList.toggle('focusing',!!focusId);for(const g of svg.children){const k=g.dataset?.kind;if(!k)continue;g.classList.toggle('lit',k==='component'?lit.has(g.dataset.id):!!focusId&&(g.dataset.from===focusId||g.dataset.to===focusId));if(k==='component')g.classList.toggle('match',matches.has(g.dataset.id));}for(const r of $('minimap').children)r.classList?.toggle('lit',lit.has(r.dataset?.id)||matches.has(r.dataset?.id));frame(placeCaptions);}
+// Roomy selection: the chosen part or connection, its connections and their ends stay lit; the rest dims.
+function lightRoomy(){
+ const svg=$('roomy-svg');if(!svg?.querySelectorAll)return;
+ const lit=new Set(),chosen=target&&target.kind!=='area'?target:null,id=focusId||(chosen?.kind==='component'?chosen.id:null);
+ const edges=[...svg.querySelectorAll('[data-kind=connection]')];
+ if(id){lit.add('component:'+id);for(const g of edges)if(g.dataset.from===id||g.dataset.to===id)for(const k of ['connection:'+g.dataset.id,'component:'+g.dataset.from,'component:'+g.dataset.to])lit.add(k);}
+ else if(chosen?.kind==='connection'){const g=edges.find(x=>x.dataset.id===chosen.id);if(g)for(const k of ['connection:'+g.dataset.id,'component:'+g.dataset.from,'component:'+g.dataset.to])lit.add(k);}
+ svg.classList.toggle('focusing',lit.size>0);
+ for(const g of svg.querySelectorAll('[data-kind]'))g.classList.toggle('lit',lit.has(g.dataset.kind+':'+g.dataset.id));
+ for(const c of svg.querySelectorAll('[data-edge]'))c.classList.toggle('lit',lit.has('connection:'+c.dataset.edge));
+}
+function applyFocus(){lightRoomy();for(const element of $('roomy-canvas').querySelectorAll?.('[data-kind=component]')||[])element.classList.toggle('match',matches.has(element.dataset.id));const svg=$('diagram'),lit=new Set();if(focusId){lit.add(focusId);for(const g of svg.children)if(g.dataset?.kind==='connection'&&(g.dataset.from===focusId||g.dataset.to===focusId)){lit.add(g.dataset.from);lit.add(g.dataset.to);}}svg.classList.toggle('focusing',!!focusId);for(const g of svg.children){const k=g.dataset?.kind;if(!k)continue;g.classList.toggle('lit',k==='component'?lit.has(g.dataset.id):!!focusId&&(g.dataset.from===focusId||g.dataset.to===focusId));if(k==='component')g.classList.toggle('match',matches.has(g.dataset.id));}for(const r of $('minimap').children)r.classList?.toggle('lit',lit.has(r.dataset?.id)||matches.has(r.dataset?.id));frame(placeCaptions);}
 function setFocus(id){focusId=id;applyFocus();}
 // Keep the focused part and its direct neighbours in the area the panel leaves free.
 function frameFocus(id){if(!cam)return;const l=layout(),lit=new Set([id]);for(const g of $('diagram').children)if(g.dataset?.kind==='connection'&&(g.dataset.from===id||g.dataset.to===id)){lit.add(g.dataset.from);lit.add(g.dataset.to);}const nodes=l.nodes.filter(n=>lit.has(n.id));if(!nodes.length)return;const{w,h}=canvasSize(),free=w-panelWidth(),x0=Math.min(...nodes.map(n=>n.x))-40,y0=Math.min(...nodes.map(n=>n.y))-50,x1=Math.max(...nodes.map(n=>n.x+n.width))+40,y1=Math.max(...nodes.map(n=>n.y+n.height))+50,sx=(x0-cam.x)*cam.s,sy=(y0-cam.y)*cam.s,ex=(x1-cam.x)*cam.s,ey=(y1-cam.y)*cam.s;if(sx>=0&&sy>=0&&ex<=free&&ey<=h-60)return;const s=Math.max(MIN_SCALE,Math.min(cam.s,(free-32)/(x1-x0),(h-100)/(y1-y0)));flyTo({s,x:(x0+x1)/2-free/2/s,y:(y0+y1)/2-(h-40)/2/s});}
@@ -708,11 +830,12 @@ function clearSearch(){$('search').value='';runSearch();}
 const pointers=new Map();let pan=null,pinch=null;
 function startPan(id,x,y){pan={id,x,y,cam:{...cam},moved:false};}
 $('diagram').onpointerdown=e=>{if(areaMode){if(e.button!==0)return;if(!closeEditor())return;drag={start:point(e),pointer:e.pointerId};$('diagram').setPointerCapture(e.pointerId);return;}if(e.pointerType==='mouse'&&e.button!==0)return;if(e.target.closest?.('.pencil'))return;anim++;dragged=false;pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pointers.size===1)startPan(e.pointerId,e.clientX,e.clientY);else if(pointers.size===2){const[p,q]=[...pointers.values()];pinch={d:Math.hypot(p.x-q.x,p.y-q.y)||1,mid:[(p.x+q.x)/2,(p.y+q.y)/2],cam:{...cam}};pan=null;dragged=true;$('diagram').setPointerCapture?.(e.pointerId);}};
-$('diagram').onpointermove=e=>{if(drag){selectionRect=rectangle(drag.start,point(e));mark();return;}if(!pointers.has(e.pointerId))return;pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});const{left,top}=canvasSize();if(pinch&&pointers.size===2){const[p,q]=[...pointers.values()],d=Math.hypot(p.x-q.x,p.y-q.y),m=[(p.x+q.x)/2,(p.y+q.y)/2],s=Math.min(MAX_SCALE,Math.max(MIN_SCALE,pinch.cam.s*d/pinch.d)),wx=pinch.cam.x+(pinch.mid[0]-left)/pinch.cam.s,wy=pinch.cam.y+(pinch.mid[1]-top)/pinch.cam.s;setCam({s,x:wx-(m[0]-left)/s,y:wy-(m[1]-top)/s});return;}if(!pan||pan.id!==e.pointerId)return;const dx=e.clientX-pan.x,dy=e.clientY-pan.y;if(!pan.moved){if(Math.hypot(dx,dy)<4)return;pan.moved=dragged=true;$('diagram').setPointerCapture?.(e.pointerId);$('diagram').classList.toggle('panning',true);hideTip();}setCam({s:pan.cam.s,x:pan.cam.x-dx/pan.cam.s,y:pan.cam.y-dy/pan.cam.s});};
+$('diagram').onpointermove=e=>{if(drag){selectionRect=rectangle(drag.start,point(e));mark();return;}if(!pointers.has(e.pointerId))return;pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});const{left,top}=canvasSize();if(pinch&&pointers.size===2){const[p,q]=[...pointers.values()],d=Math.hypot(p.x-q.x,p.y-q.y),m=[(p.x+q.x)/2,(p.y+q.y)/2],s=clampZoom(pinch.cam.s*d/pinch.d,pinch.cam.s),wx=pinch.cam.x+(pinch.mid[0]-left)/pinch.cam.s,wy=pinch.cam.y+(pinch.mid[1]-top)/pinch.cam.s;setCam({s,x:wx-(m[0]-left)/s,y:wy-(m[1]-top)/s});return;}if(!pan||pan.id!==e.pointerId)return;const dx=e.clientX-pan.x,dy=e.clientY-pan.y;if(!pan.moved){if(Math.hypot(dx,dy)<4)return;pan.moved=dragged=true;$('diagram').setPointerCapture?.(e.pointerId);$('diagram').classList.toggle('panning',true);hideTip();}setCam({s:pan.cam.s,x:pan.cam.x-dx/pan.cam.s,y:pan.cam.y-dy/pan.cam.s});};
 function endPointer(e){pointers.delete(e.pointerId);if(pointers.size<2)pinch=null;if(pointers.size===1){const[[id,p]]=[...pointers.entries()];startPan(id,p.x,p.y);pan.moved=true;}else if(!pointers.size)pan=null;$('diagram').classList.toggle('panning',false);if(dragged)setTimeout(()=>{dragged=false;},0);}
 $('diagram').onpointerup=e=>{if(drag){if(e.pointerId!==drag.pointer)return;selectionRect=rectangle(drag.start,point(e));drag=null;$('diagram').releasePointerCapture(e.pointerId);if(selectionRect.width<5||selectionRect.height<5){selectionRect=null;mark();return;}const l=layout();target={kind:'area',diagram_id:view,layout_version:l.version,rect:selectionRect,component_ids:l.nodes.filter(n=>intersectsBox(selectionRect,n)).map(n=>n.id),connection_ids:l.edges.filter(edge=>edge.points.slice(1).some((p,i)=>intersectsLine(selectionRect,edge.points[i],p))).map(edge=>edge.id)};setArea(false);openEditor();dragged=true;setTimeout(()=>{dragged=false;},0);return;}endPointer(e);};
 $('diagram').onpointercancel=e=>{if(drag){drag=null;selectionRect=null;mark();return;}endPointer(e);};
-$('diagram').onwheel=e=>{if(!cam)return;e.preventDefault();hideTip();const{left,top}=canvasSize(),unit=e.deltaMode===1?16:e.deltaMode===2?400:1;if(e.shiftKey&&!e.ctrlKey){anim++;setCam({...cam,x:cam.x+(e.deltaY||e.deltaX)*unit/cam.s});return;}zoomAt(Math.exp(-e.deltaY*unit*(e.ctrlKey?.01:.0022)),e.clientX-left,e.clientY-top);if(e.deltaX&&!e.ctrlKey)setCam({...cam,x:cam.x+e.deltaX*unit/cam.s});};
+// The wheel scrolls, Shift+wheel scrolls sideways, Ctrl or Cmd+wheel (and a trackpad pinch) zooms about the cursor.
+$('diagram').onwheel=e=>{if(!cam)return;e.preventDefault();hideTip();const{left,top}=canvasSize(),unit=e.deltaMode===1?16:e.deltaMode===2?400:1;if(e.ctrlKey||e.metaKey){zoomAt(wheelZoom(e,unit),e.clientX-left,e.clientY-top);return;}anim++;const sideways=e.shiftKey&&!e.deltaX,dx=(sideways?e.deltaY:e.deltaX)*unit,dy=(sideways?0:e.deltaY)*unit;setCam({...cam,x:cam.x+dx/cam.s,y:cam.y+dy/cam.s});};
 $('diagram').onclick=e=>{if(dragged||areaMode)return;if(!e.target.closest?.('[data-kind]')&&(focusId||!$('editor').hidden))closeEditor();};
 $('zoom-in').onclick=()=>zoomCentre(1.3);$('zoom-out').onclick=()=>zoomCentre(1/1.3);$('zoom-actual').onclick=actualSize;$('fit').onclick=()=>fit(true);
 $('request-text').oninput=()=>{if(state)renderAccept();};
@@ -730,7 +853,7 @@ function setArea(on){areaMode=on;$('area').setAttribute('aria-pressed',on);$('di
 $('area').onclick=()=>{if(!closeEditor())return;if(useRoomy()){classic=true;draw();}setArea(!areaMode);};
 function changeView(next){if(!closeEditor())return;notice('');topKey=next;path=[];setArea(false);for(const v of Object.keys(base().layouts))$(v)?.setAttribute('aria-pressed',v===next);draw();}
 $('traffic').onclick=()=>changeView('traffic');$('marshal').onclick=()=>changeView('marshal');$('close').onclick=closeEditor;
-document.onkeydown=e=>{const typing=/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName||'');if(e.key==='Escape'){if(findingAnchor){closeFinding(true);return;}if(!$('history-panel').hidden){$('history-close').click();return;}if(!$('design').hidden){$('design').hidden=true;$('design-open').focus();return;}if($('search').value){clearSearch();$('search').blur?.();return;}if(closeEditor())setArea(false);return;}if(typing||e.metaKey||e.ctrlKey||e.altKey||e.defaultPrevented)return;if(findingAnchor&&$('finding-popup').contains(e.target)){if(e.key==='ArrowDown'||e.key==='ArrowUp'){$('finding-popup').scrollTop+=e.key==='ArrowDown'?40:-40;e.preventDefault();}return;}if(e.key==='/'){e.preventDefault();$('search').focus();return;}if(e.key==='Backspace'&&path.length){e.preventDefault();navigate(path.slice(0,-1));return;}if(!cam&&roomyBounds){const host=$('roomy-canvas'),offset={ArrowLeft:[-90,0],ArrowRight:[90,0],ArrowUp:[0,-90],ArrowDown:[0,90]}[e.key];if(offset){host.scrollLeft+=offset[0];host.scrollTop+=offset[1];e.preventDefault();return;}}if(!cam&&!roomyBounds)return;const step=cam?90/cam.s:0;switch(e.key){case'+':case'=':zoomCentre(1.25);break;case'-':case'_':zoomCentre(.8);break;case'0':fit(true);break;case'1':actualSize();break;case'ArrowLeft':anim++;setCam({...cam,x:cam.x-step});break;case'ArrowRight':anim++;setCam({...cam,x:cam.x+step});break;case'ArrowUp':anim++;setCam({...cam,y:cam.y-step});break;case'ArrowDown':anim++;setCam({...cam,y:cam.y+step});break;default:return;}e.preventDefault();};
+document.onkeydown=e=>{const typing=/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName||'');if(e.key==='Escape'){if(findingAnchor||logicSelected){closeFinding(true);if(logicSelected){logicSelected=null;lightLogic();}return;}if(!$('history-panel').hidden){$('history-close').click();return;}if(!$('design').hidden){$('design').hidden=true;$('design-open').focus();return;}if($('search').value){clearSearch();$('search').blur?.();return;}if(closeEditor())setArea(false);return;}if(typing||e.metaKey||e.ctrlKey||e.altKey||e.defaultPrevented)return;if(findingAnchor&&$('finding-popup').contains(e.target)){if(e.key==='ArrowDown'||e.key==='ArrowUp'){$('finding-popup').scrollTop+=e.key==='ArrowDown'?40:-40;e.preventDefault();}return;}if(e.key==='/'){e.preventDefault();$('search').focus();return;}if(e.key==='Backspace'&&path.length){e.preventDefault();navigate(path.slice(0,-1));return;}if(!cam&&roomyBounds){const host=$('roomy-canvas'),offset={ArrowLeft:[-90,0],ArrowRight:[90,0],ArrowUp:[0,-90],ArrowDown:[0,90]}[e.key];if(offset){host.scrollLeft+=offset[0];host.scrollTop+=offset[1];e.preventDefault();return;}}if(!cam&&!roomyBounds)return;const step=cam?90/cam.s:0;switch(e.key){case'+':case'=':zoomCentre(1.25);break;case'-':case'_':zoomCentre(.8);break;case'0':fit(true);break;case'1':actualSize();break;case'ArrowLeft':anim++;setCam({...cam,x:cam.x-step});break;case'ArrowRight':anim++;setCam({...cam,x:cam.x+step});break;case'ArrowUp':anim++;setCam({...cam,y:cam.y-step});break;case'ArrowDown':anim++;setCam({...cam,y:cam.y+step});break;default:return;}e.preventDefault();};
 $('submit').onclick=async()=>{try{if(selectedHistory!==null)return;const text=$('request-text').value.trim();if(!text)throw Error(t('request_empty'));const code=derivedTarget();if(state.approved&&!code&&!confirm(t('reopen_prompt')))return;if(targetRevision!==state.revision||targetDigest!==state.digest||targetUIDigest!==state.ui_digest||targetLanguage!==state.language)throw Error(t('stale_selection'));$('submit').disabled=true;let bound=target.kind==='area'?{kind:'area',diagram_id:target.diagram_id,layout_version:target.layout_version,rect:target.rect}:{kind:target.kind,id:target.id,diagram_id:target.diagram_id,layout_version:target.layout_version},derivedAsk={};if(code){const part=contextPart(),key=viewOf(part),items=derivedItems();if(!key||!items.length)throw Error(t('empty_area'));bound={kind:'component',id:part,diagram_id:key,layout_version:base().layouts[key].version};const dir=view.slice(5).split('|')[1]||'',name=$('decl-row').hidden?'':$('decl-name').value.trim();derivedAsk={derived:{part,...(dir?{dir}:{}),items,...(name?{name}:{})}};}const prior=state.comments.find(c=>c.id===target.request_id);const followup=prior&&['failed','needs_clarification'].includes(prior.status)&&prior.request_type===$('request-type').value?{followup_to:prior.id}:{};const result=await api({action:'submit',revision:targetRevision,digest:targetDigest,target:bound,request_type:$('request-type').value,comment:text,...followup,...derivedAsk});state=result;target.request_id=state.comments.at(-1).id;$('request-text').value='';notice(t('submitted'));draw();showResults();}catch(e){notice(e.message,true);$('submit').disabled=false;}};
 $('withdraw').onclick=async()=>{try{if(selectedHistory!==null)return;const prior=state.comments.find(c=>c.id===target?.request_id);if(!prior)return;state=await api({action:'withdraw',request_id:prior.id,reason:'Owner withdrew the browser request',revision:state.revision,digest:state.digest});$('request-text').value='';draw();showResults();notice(t('withdrawn'));}catch(e){notice(e.message,true);}};
 $('approve').onclick=async()=>{try{if(!state||state.approved||selectedHistory!==null)return;const reason=acceptBlocker();if(reason)throw Error(reason);state=await api({action:'approve',revision:state.revision,digest:state.digest,builders_digest:state.builders_digest,design_digest:design?.present?design.digest:''});draw();notice(t('approved_notice'));}catch(e){notice(e.message,true);}};
