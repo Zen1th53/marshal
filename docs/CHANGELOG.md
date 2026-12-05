@@ -12,6 +12,10 @@
 - Questions written to the proposal folder appear on the Board from structured
   chat as well.
 - The planner reports permission errors and gives the correct Board shortcuts.
+- Marshal restores private permissions on the state folder and database it
+  owns, so a recursive permission change no longer stops the chat's tools
+  from connecting. If the tools still can't start, the provider's MCP log
+  shows why.
 
 ### Changed
 

@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "90bbcec31cb46f7bb866a0cd38cbfa5b81d2bce70e8a5e7d9b04189bb99ee91c",
-      "bytes": 47425
+      "sha256": "cc23b9ca9b1ed15e2edc4a64ac76799d37a0aa344e7011f2f649fd286b4e66ca",
+      "bytes": 47661
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -546,8 +546,8 @@
     },
     {
       "path": "docs/features.yaml",
-      "sha256": "6ae9496eb1096e93dd684753d585617dcb43efaa44cb8fce05d0f412a0ef34b3",
-      "bytes": 139555
+      "sha256": "5e4e444552bdd3be0457d5e1b9f31c0c846cd8c7600b992883b1c7b3490c0691",
+      "bytes": 140192
     },
     {
       "path": "docs/getting-started.md",
@@ -636,8 +636,8 @@
     },
     {
       "path": "docs/troubleshooting.md",
-      "sha256": "cfad01eed1515af80f3a5c50f919b7995ccb5c13f6db6798bfe17eb4571e0d55",
-      "bytes": 13957
+      "sha256": "e8f7cfd284fda60b678f2e5aa3cdcaf5b9d8d8b5f72725ead01a8f161bf6fc9d",
+      "bytes": 14749
     },
     {
       "path": "docs/upgrading.md",
@@ -2706,8 +2706,8 @@
     },
     {
       "path": "internal/app/local_control.go",
-      "sha256": "fa166fb373c50466b7b1f224c1428ffb0976b628e2ee70761541dfd2d6b62655",
-      "bytes": 8492
+      "sha256": "463dde643722d4e17dd851557ea8d6ea31f4ba0ba783e70bce89ee8cf7f999eb",
+      "bytes": 8686
     },
     {
       "path": "internal/app/local_control_actions_default.go",
@@ -4576,8 +4576,8 @@
     },
     {
       "path": "internal/app/project_validation.go",
-      "sha256": "f4359f83b7bef6018bafffc33ad1aa711e8dcf7d3b11653df24f9361932f9708",
-      "bytes": 4829
+      "sha256": "1e7a6b873b29813782f7dbde390d6fda76b50aaad3d50c0d7f3ec4d6296ca839",
+      "bytes": 5339
     },
     {
       "path": "internal/app/project_validation_test.go",
@@ -4831,8 +4831,8 @@
     },
     {
       "path": "internal/app/runtime.go",
-      "sha256": "2a40828cfb7d700b60d4fafc0471249a735d8ded3c494bd15b0d84d3a0dade0a",
-      "bytes": 95314
+      "sha256": "e6e3bec47f100001f0e42d0c9dbbef3431bede0a4db4664e6d49883812c935e5",
+      "bytes": 95523
     },
     {
       "path": "internal/app/runtime_base_test.go",
@@ -4981,8 +4981,8 @@
     },
     {
       "path": "internal/app/state_namespace_test.go",
-      "sha256": "adddec9fbcb1b586e04d68c7effd4520e67ee4651cd2e41caecb6fd0df3147e4",
-      "bytes": 3252
+      "sha256": "f73e0be7ae473c603b8183b3cc8d123b6a985deacdc2e8ca3d47c70de3adb5bd",
+      "bytes": 5154
     },
     {
       "path": "internal/app/state_restore.go",
@@ -5871,18 +5871,23 @@
     },
     {
       "path": "internal/auth/local.go",
-      "sha256": "1485a9211d6420965b27dc64af7a7ca944d6851ece534d92a37dd32e14c138c3",
-      "bytes": 1741
+      "sha256": "6c80a421e3ed92802f0168ae627f7d1e79a72ef0e64e80dd936e7045bae882f0",
+      "bytes": 1800
     },
     {
       "path": "internal/auth/local_test.go",
-      "sha256": "db46896daee9662917f168d06146699e5e47ef617f9f16fd20569f26ef0dd656",
-      "bytes": 1472
+      "sha256": "c507fd765ef253a5b848b9b4bd2609b7bf6f2852423450fa4aedce7b24b70772",
+      "bytes": 3965
     },
     {
       "path": "internal/auth/session_tokens_test.go",
       "sha256": "09a57db10c1027dbe4b947d78ed0f14a5722d02b7d319222ebe5468b26249ddf",
       "bytes": 1065
+    },
+    {
+      "path": "internal/auth/state_permissions.go",
+      "sha256": "3c91e3474386b6641eee6a306abbe7d979ae9cbeba56122a629407a39d0d190f",
+      "bytes": 3130
     },
     {
       "path": "internal/authz/adversarial_a07_test.go",
@@ -6231,8 +6236,8 @@
     },
     {
       "path": "internal/cli/cli.go",
-      "sha256": "8a9f9d1990094a38fa9637dee0f380d3d17f4421fa4289f8afd9ed37d3cfc6a3",
-      "bytes": 37298
+      "sha256": "8d293dda215b45fbcc991c13c73ee11fb8357309cc0e0f1578df8eb8bb97b519",
+      "bytes": 37455
     },
     {
       "path": "internal/cli/cli_mcp_default.go",
@@ -6376,8 +6381,13 @@
     },
     {
       "path": "internal/cli/mcp_stdio.go",
-      "sha256": "c63acb55d067e43ed240cb0ff0cc351be7c8ddf5b0031c9dbac99cfe82d6b2ef",
-      "bytes": 2312
+      "sha256": "c93abba16334d84f633a70aee86fd2ec05f837f9714a677e2572351f3a7eef71",
+      "bytes": 2357
+    },
+    {
+      "path": "internal/cli/mcp_stdio_test.go",
+      "sha256": "511e4a473869caba47788a7e9424c2c7ecf408ad617ecef221566a21175a03a7",
+      "bytes": 2021
     },
     {
       "path": "internal/cli/memory_cli.go",
@@ -13471,8 +13481,8 @@
     },
     {
       "path": "internal/tui/architecture_requests_extreme_test.go",
-      "sha256": "1682207a60e7f2852c694a78ab8bf3786e80e3ecef34642cef78f02f54d45219",
-      "bytes": 2757
+      "sha256": "3cbaac9bdb6df5f1412894e3eb21b35229b9cbf939b199040f9b8a9628bf384e",
+      "bytes": 1991
     },
     {
       "path": "internal/tui/architecture_requests_test.go",

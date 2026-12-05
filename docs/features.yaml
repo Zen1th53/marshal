@@ -837,7 +837,7 @@ features:
 
   - id: TUI-CMD-marshal-architecture
     status: unknown
-    name: Draft sourced lifecycles, review compound architecture with revision styling and navigation to nested parts, and open the first supplied CLI proposal without a model for English, with detailed opening errors including state-folder mode and its repair command in the default edition
+    name: Draft sourced lifecycles, review compound architecture with revision styling and navigation to nested parts, and open the first supplied CLI proposal without a model for English, with detailed opening errors when state-folder permissions cannot be repaired
     editions: [default, governed]
     sources:
       - internal/tui/commands_marshal.go
@@ -854,7 +854,7 @@ features:
       - internal/tui/native_planning_context_extreme.go
     tests:
       - internal/auth.TestLocalPrincipalOwnerAndContext
-      - internal/tui.TestArchitectureReportsStateFolderMode
+      - internal/tui.TestArchitecturePlanningRestoresStateFolderMode
       - internal/app.TestMarshalArchitectureProposalPreservesStableTargets
       - internal/app.TestMarshalArchitectureProposalIncludesSourcedLifecycle
       - internal/projectcontext.TestContractChangesMarksLifecycleOwnerForGuardEdit
@@ -3658,7 +3658,7 @@ features:
   # ---- MCP tools (internal/mcp) ----------------------------------------------
   - id: MCP-marshal-status-and-digest
     status: unknown
-    name: Marshal run status, digest, approvals and event stream MCP tools (marshal_status, run_digest, marshal_approvals, events_list)
+    name: Marshal run status, digest, approvals and event stream MCP tools (marshal_status, run_digest, marshal_approvals, events_list) with owner-only state permission recovery and startup errors in the provider log
     editions: [default, governed]
     sources:
       - internal/tui/boardv2_steps.go
@@ -3669,9 +3669,21 @@ features:
       - internal/cli/cli_mcp_default.go
       - internal/cli/cli_mcp_extreme.go
       - internal/mcp/events_page.go
-    tests: []
+      - internal/auth/state_permissions.go
+      - internal/app/project_validation.go
+      - internal/app/local_control.go
+      - internal/cli/mcp_stdio.go
+      - internal/cli/cli.go
+    tests:
+      - internal/auth.TestRestoreStatePermissions
+      - internal/auth.TestRestoreStatePermissionsRefusesAliases
+      - internal/app.TestRuntimeAndLocalControlRestoreStatePermissions
+      - internal/app.TestRuntimeRefusesSymlinkedStateFolder
+      - internal/cli.TestMCPServeRestoresStatePermissions
+      - internal/cli.TestMCPServePrintsStartupRefusal
     docs:
       - docs/memory-and-mcp.md
+      - docs/troubleshooting.md
     web:
       - routeOrCommand: "#activity"
         anchor: 'id="tab-steps"'

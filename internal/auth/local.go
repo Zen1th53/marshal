@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"syscall"
@@ -18,6 +19,8 @@ func (p LocalPrincipal) ID() string        { return fmt.Sprintf("local-uid:%d", 
 func (p LocalPrincipal) ProjectID() string { return p.project }
 
 type localKey struct{}
+
+var errLocalOwnerRefused = errors.New("local state owner authentication refused")
 
 // StateFolderModeError identifies an owned state directory with nonprivate permissions.
 type StateFolderModeError struct {
@@ -38,7 +41,7 @@ func LocalOwner(stateDir, project string) (LocalPrincipal, error) {
 	}
 	st, ok := info.Sys().(*syscall.Stat_t)
 	if !ok || !info.IsDir() || st.Uid != uint32(os.Geteuid()) || project == "" {
-		return LocalPrincipal{}, fmt.Errorf("local state owner authentication refused")
+		return LocalPrincipal{}, errLocalOwnerRefused
 	}
 	if mode := info.Mode().Perm(); mode&0o077 != 0 {
 		return LocalPrincipal{}, &StateFolderModeError{Path: stateDir, Mode: mode}

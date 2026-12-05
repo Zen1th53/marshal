@@ -210,13 +210,27 @@ Every Marshal chat is bound to the run it was started for. A restarted chat is a
 - **0.3.5 or newer**: a restarted or resumed Marshal chat is rebound to the run by itself, and open requests carry over. Activity says `Marshal chat restarted and rebound to this project: N open requests re-sent, …`, and the CHAT pane shows `restarts` and `rebound`. An answer the old chat gave but the Board had not applied yet is asked again under the same request.
 - **If it stays `not bound`**, or on an older version: type `/quit` in the control centre and run `marshal` again in the project. The Board starts a new chat bound to the run; open decisions come back in the inbox.
 
+## The Provider Couldn't Reconnect to Marshal
+
+If the provider shows `Couldn't reconnect to marshal: CONNECTION_CLOSED` or
+the chat has lost its Marshal tools, check the provider's MCP log for the
+startup error. A recursive permission change such as `chmod a+rX` can make
+the project's `.marshal` folder and database readable by other users.
+
+When Marshal opens the project, opens local controls, or starts its MCP server,
+it restores owner-only permissions on the state it owns. The folder is set to
+`0700` and the database and its companion files are set to `0600` if their
+permissions were too broad. Marshal prints a single notice when it makes a
+repair. It refuses state owned by another account or reached through a symbolic
+link. If the MCP server still can't start, its error appears in the provider's
+MCP log. After resolving the error, reopen the Marshal chat.
+
 ## The Architecture Could Not Be Opened
 
 The Board shows why opening the review failed. The full error is in
-`.marshal/logs/tui-errors.log`. In the default edition, if Marshal's state
-folder grants group or other permissions, the Board reports the folder path,
-its current mode, and the `chmod 700` command the owner can run before opening
-the review again. The planner reports the same error.
+`.marshal/logs/tui-errors.log`. If Marshal can't restore permissions on its
+own state folder, the error gives its path, mode, and the `chmod 700` command
+the owner can run before opening the review again.
 
 ## The Architecture Opened but No Browser Appeared
 

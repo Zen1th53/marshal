@@ -4,14 +4,11 @@ package tui
 
 import (
 	"encoding/json"
-	"errors"
 	"os"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/Zen1th53/marshal/internal/authz"
-	"github.com/Zen1th53/marshal/internal/statepath"
+	"github.com/Zen1th53/marshal/internal/auth"
 )
 
 func TestArchitectureRequestAnswerMCP(t *testing.T) {
@@ -40,36 +37,24 @@ func TestArchitectureRequestAnswerMCP(t *testing.T) {
 	}
 }
 
-func TestArchitectureReportsStateFolderMode(t *testing.T) {
+func TestArchitecturePlanningRestoresStateFolderMode(t *testing.T) {
 	w, rt := receiptTestWorkspace(t, "SESSION-architecture-state-mode")
 	path := rt.StateDirectory()
 	if err := os.Chmod(path, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	w.openArchitectureReview()
-
-	var answer string
-	var isError bool
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
-		w.mu.Lock()
-		answer, isError = w.answer, w.answerIsError
-		w.mu.Unlock()
-		if answer != architectureOpening || time.Now().After(deadline) {
-			break
-		}
-	}
-	want := "Marshal's state folder " + path + " is mode 0755; it must be 0700. Run: chmod 700 " + path
-	log, err := os.ReadFile(statepath.Path(rt.ProjectRoot(), tuiErrorLog...))
+	ctx, err := w.nativePlanningOwnerContext(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(log), "Architecture view failed: "+want+"\n") {
-		t.Errorf("TUI log = %q, want the full state-folder error %q", log, want)
+	if _, ok := auth.LocalFromContext(ctx); !ok {
+		t.Fatal("planning did not receive local owner authority")
 	}
-	if !isError || answer != "The architecture could not be opened: "+want {
-		t.Errorf("architecture answer = %q (error: %t), want the full state-folder error %q", answer, isError, want)
+	info, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := w.nativePlanningOwnerContext(t.Context()); !errors.Is(err, authz.ErrDenied) || err.Error() != want {
-		t.Errorf("planning authority error = %v, want authorization denied with %q", err, want)
+	if got := info.Mode().Perm(); got != 0o700 {
+		t.Errorf("state folder mode = %04o, want 0700", got)
 	}
 }
