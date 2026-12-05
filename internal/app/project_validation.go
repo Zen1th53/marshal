@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/Zen1th53/marshal/internal/model"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/Zen1th53/marshal/internal/auth"
+	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/policy"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/statepath"
@@ -17,9 +19,11 @@ import (
 )
 
 // ValidateProject inspects an existing initialization without bootstrapping it.
-// Both the launcher and Open use this gate before any runtime writes. Bootstrap
-// remains the explicit init path that creates defaults and canonical state.
 func ValidateProject(ctx context.Context, root string) (project.Layout, error) {
+	return validateProject(ctx, root, nil)
+}
+
+func validateProject(ctx context.Context, root string, statePermissionNotice io.Writer) (project.Layout, error) {
 	layout, err := project.Discover(root)
 	if err != nil {
 		// A folder whose repository is the home folder or / is told why in
@@ -35,6 +39,11 @@ func ValidateProject(ctx context.Context, root string) (project.Layout, error) {
 			return project.Layout{}, fmt.Errorf("cannot open Marshal project in %q: %w", root, err)
 		}
 		return project.Layout{}, errors.New("This folder isn't a Git project with a first commit yet. Run `git init`, make a first commit, then run `marshal init`. Or cd into your project.")
+	}
+	if statePermissionNotice != nil {
+		if err := restoreStatePermissions(layout.RuntimeDir, statePermissionNotice); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return project.Layout{}, err
+		}
 	}
 	var problems []string
 	for _, name := range append(append([]string{}, defaultProjectFiles...), filepath.Join(filepath.Base(layout.RuntimeDir), "state.db")) {
@@ -91,6 +100,14 @@ func ValidateProject(ctx context.Context, root string) (project.Layout, error) {
 		return project.Layout{}, projectNotReadyError{msg: msg, detail: strings.Join(problems, "; "), notSetUp: notSetUp}
 	}
 	return layout, nil
+}
+
+func restoreStatePermissions(stateDir string, notice io.Writer) error {
+	changed, err := auth.RestoreStatePermissions(stateDir)
+	if changed {
+		fmt.Fprintln(notice, "Marshal's state folder was readable by others; restored it to owner-only")
+	}
+	return err
 }
 
 // projectNotReadyError keeps the operator-facing message plain while remaining

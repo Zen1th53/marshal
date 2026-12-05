@@ -180,6 +180,11 @@ A button works once and only for the card the page shows: if the card changed, o
 
 ## Architecture view and findings
 
+On the terminal Board, press `a` to open the architecture review. Use `w` to
+open the Web Board or `o` to decide a waiting card in the terminal. During
+structured chat, questions written to `.marshal/proposals/` appear as Board
+cards at the end of the turn.
+
 Open **Architecture** on the Web Board and select **Refresh diagram** to load the
 current drawing and findings. Findings appear on parts, connections and areas.
 Click one, or focus it and press `Enter` or `Space`, to open its popover beside

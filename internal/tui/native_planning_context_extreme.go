@@ -34,7 +34,13 @@ func (w *Workspace) nativePlanningOwnerContext(ctx context.Context) (context.Con
 		return nil, errNoRuntime
 	}
 	authority, _ := control.Authority.(*runtimeControlAuthority)
-	if authority == nil || authority.runtime != w.runtime || authority.localControl == nil {
+	if authority == nil || authority.runtime != w.runtime {
+		return nil, errNoRuntime
+	}
+	if authority.localControlErr != nil {
+		return nil, authority.localControlErr
+	}
+	if authority.localControl == nil {
 		return nil, errNoRuntime
 	}
 	return authority.localControl.Context(ctx), nil
