@@ -2981,8 +2981,8 @@
     },
     {
       "path": "internal/app/marshal_dispatch_default.go",
-      "sha256": "675946ad8b8a78f6ce41b000469de9922aa3a4692acbd5af1146fe1e5d836f84",
-      "bytes": 5163
+      "sha256": "382a40a82cbfd639c644e67e27c5a5dd51db96cec82a9cb0f9c50381de095da7",
+      "bytes": 5590
     },
     {
       "path": "internal/app/marshal_dispatch_extreme.go",

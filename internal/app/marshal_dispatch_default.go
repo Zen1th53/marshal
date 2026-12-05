@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"errors"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
 )
@@ -103,8 +104,22 @@ func checkDispatchAdmission(gate marshal.CapabilityGate, run marshal.Run, t mars
 	return nil
 }
 
+// reviewCollectedDispatch reviews a collected hand-in. CollectHandIn can also
+// return a task without handing it in (a partial hand-in kept for retry);
+// such a task has nothing to review yet.
 func (s *MarshalService) reviewCollectedDispatch(ctx context.Context, runID, taskID string) error {
-	_, err := s.Review(ctx, runID, taskID, zeroMarshalCharge())
+	run, _, err := s.load(ctx, runID)
+	if err != nil {
+		return err
+	}
+	i := taskIndex(run, taskID)
+	if i < 0 {
+		return errors.New("collected task is missing")
+	}
+	if run.Tasks[i].State != marshal.HandedIn {
+		return nil
+	}
+	_, err = s.Review(ctx, runID, taskID, zeroMarshalCharge())
 	return err
 }
 
