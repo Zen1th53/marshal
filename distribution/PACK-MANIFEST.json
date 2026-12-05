@@ -4686,8 +4686,8 @@
     },
     {
       "path": "internal/app/provider_limit_text.go",
-      "sha256": "1f14bb0a783af744360b74c0a1e42798e64511454e183aa0ae572565520bd918",
-      "bytes": 7187
+      "sha256": "5a25b978416a7fa84a1d31642a8725b6939cdee80e7876bbecf1791f3e99427f",
+      "bytes": 7473
     },
     {
       "path": "internal/app/provider_limit_text_test.go",

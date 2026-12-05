@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -210,12 +211,20 @@ func fragmentLimitTexts(fragment string) []string {
 	return texts
 }
 
+// unquoteJSONFragment decodes the escapes of a JSON string body matched
+// without its quotes. A malformed escape leaves the text as it was.
 func unquoteJSONFragment(text string) string {
-	var out string
-	if json.Unmarshal([]byte(`"`+text+`"`), &out) == nil {
-		return out
+	rest := strings.ReplaceAll(text, `\/`, "/")
+	var out strings.Builder
+	for rest != "" {
+		r, _, tail, err := strconv.UnquoteChar(rest, '"')
+		if err != nil {
+			return text
+		}
+		out.WriteRune(r)
+		rest = tail
 	}
-	return text
+	return out.String()
 }
 
 func boundLimitText(text string) string {
