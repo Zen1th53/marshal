@@ -89,7 +89,7 @@ type gateState struct {
 
 // selfAcceptRefusedNote is what the owner reads when the Marshal tried to
 // record an owner-only architecture acceptance and policy refused it.
-const selfAcceptRefusedNote = "The Marshal tried to accept the architecture for you; Marshal refused it. Only you can accept it in the browser."
+const selfAcceptRefusedNote = "The Marshal tried to accept the architecture for you; Marshal refused it. Only you can accept it."
 
 // selfApprovedPlanNote is what the owner reads, once per plan, when the
 // Marshal approved a plan without the owner (ultra mode).
@@ -282,7 +282,7 @@ func (w *Workspace) ownerGates(p *MarshalPanel) []ownerGate {
 			key:            fmt.Sprintf("architecture:%s:%d:%s", c.ID, c.Revision, c.Digest),
 			contractDigest: c.Digest,
 			kind:           "architecture",
-			title:          "waits for you in the browser",
+			title:          "waits for your Accept",
 			summary:        firstLine(c.Purpose),
 			reply:          "",
 			details:        'y',

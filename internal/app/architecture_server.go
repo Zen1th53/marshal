@@ -33,6 +33,23 @@ type ArchitectureReviewSession struct {
 	// SourceContractDigest lets the workspace reopen when a new project
 	// revision replaces a view it already has open.
 	SourceContractDigest string
+	accept               func(context.Context) (json.RawMessage, error)
+}
+
+// Accept is the owner's Accept given in the terminal: the same approve the
+// page's Accept button sends, with the same checks, hooks and saved
+// approval. Only an owner key on the Board calls it; no proposal, command
+// or file reaches it.
+func (s *ArchitectureReviewSession) Accept(ctx context.Context) (json.RawMessage, error) {
+	if s == nil || s.accept == nil {
+		return nil, model.ErrUnavailable
+	}
+	select {
+	case <-s.Done:
+		return nil, model.ErrUnavailable
+	default:
+	}
+	return s.accept(ctx)
 }
 
 // ArchitectureReviewHooks connect the browser's Accept to the workspace.
@@ -400,6 +417,17 @@ func (r *Runtime) startArchitectureReview(ctx context.Context, cli *MarshalCLI, 
 		BaseContext: func(net.Listener) context.Context { return serverCtx }}
 	done := make(chan struct{})
 	session := &ArchitectureReviewSession{URL: url, Done: done}
+	session.accept = func(ctx context.Context) (json.RawMessage, error) {
+		mu.Lock()
+		if closed {
+			mu.Unlock()
+			return nil, model.ErrUnavailable
+		}
+		turns.Add(1)
+		mu.Unlock()
+		defer turns.Done()
+		return review.AcceptCurrent(ctx)
+	}
 	if seed != nil {
 		session.SourceContractDigest = seed.Source.Digest
 	}

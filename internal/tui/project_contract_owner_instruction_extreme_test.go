@@ -138,19 +138,12 @@ func TestExtremeMarshalCannotAcceptContractWithoutOwnerInstruction(t *testing.T)
 	if _, err := w.store.ReadAcceptedProjectContract(t.Context(), draft.Contract.Project); !errors.Is(err, projectcontext.ErrReviewPending) {
 		t.Fatalf("contract became current: %v", err)
 	}
-	// The owner sees the attempt: one plain Activity line, not the policy
-	// text, and the architecture gate in the inbox says it too.
-	refusedNotes := 0
+	// The Marshal was never asked, so it tried nothing: no refusal is
+	// noted, and the architecture waits for the owner on its card.
 	for _, n := range w.noteList() {
-		if n.Text == selfAcceptRefusedNote {
-			refusedNotes++
+		if n.Text == selfAcceptRefusedNote || strings.Contains(n.Text, "policy denied") || strings.Contains(n.Text, "declined") {
+			t.Errorf("Activity reports a decision nobody made: %q", n.Text)
 		}
-		if strings.Contains(n.Text, "owner's recorded") || strings.Contains(n.Text, "policy denied") {
-			t.Errorf("Activity shows the policy text: %q", n.Text)
-		}
-	}
-	if refusedNotes != 1 {
-		t.Fatalf("refused self-acceptance noted %d times: %+v", refusedNotes, w.noteList())
 	}
 	w.refreshGates(t.Context())
 	var archGate *ownerGate
@@ -159,18 +152,21 @@ func TestExtremeMarshalCannotAcceptContractWithoutOwnerInstruction(t *testing.T)
 			archGate = &g
 		}
 	}
-	if archGate == nil || archGate.warning != selfAcceptRefusedNote {
-		t.Fatalf("the inbox does not say the Marshal tried to accept: %+v", archGate)
+	if archGate == nil || archGate.warning != "" {
+		t.Fatalf("the architecture does not wait for the owner: %+v", archGate)
 	}
-	// The refused allow left the draft pending. After the owner's instruction
-	// the Marshal re-submits the same draft and its new allow succeeds.
+	// The owner's Accept applies the waiting draft itself and releases it.
 	ownerAcceptsArchitecture(t, w)
-	child.call(t, "marshal_project_contract_submit", map[string]any{"submission_id": "self-contract", "proposal": draft}, true)
-	authorizeTestMemory(t, w, cfg, true)
+	w.permissions.mu.Lock()
+	held, outstanding := len(w.permissions.build.ownerHeld), len(w.permissions.outstanding)
+	w.permissions.mu.Unlock()
+	if held != 0 || outstanding != 0 {
+		t.Fatalf("the applied draft still waits: held=%d outstanding=%d", held, outstanding)
+	}
 	if err := json.Unmarshal([]byte(child.call(t, "marshal_project_contract_receipt", map[string]string{"submission_id": "self-contract"}, true)), &receipt); err != nil {
 		t.Fatal(err)
 	}
 	if !receipt.Accepted || !receipt.Current {
-		t.Fatalf("resubmission after owner instruction: %+v", receipt)
+		t.Fatalf("the owner's Accept did not apply the draft: %+v", receipt)
 	}
 }

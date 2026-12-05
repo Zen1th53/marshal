@@ -471,7 +471,9 @@ func inboxPageLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 		out = append(out, pageLine{}, v.section("WAITING"))
 		out = append(out, waits...)
 	}
-	out = append(out, pageLine{}, pageLine{text: v.fg("dim", "Decide these here (o) or on the Web Board (w).")})
+	if b.Decision != nil || b.Paused != nil {
+		out = append(out, pageLine{}, pageLine{text: v.fg("dim", "Select one and press o to decide it here, or decide on the Web Board (w).")})
+	}
 	return out
 }
 

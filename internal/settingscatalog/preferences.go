@@ -59,8 +59,11 @@ func ReadPreferences(path string) (Preferences, error) {
 
 func preferenceDefault(key string) (string, bool) {
 	switch key {
-	case "update-check", "web-auto-open", "thermal-enabled", "notifications", "session-import":
+	case "update-check", "thermal-enabled", "notifications", "session-import":
 		return "on", true
+	case "web-auto-open":
+		// The browser opens on launch only when the owner turns this on.
+		return "off", true
 	case "memory-channel":
 		return "auto", true
 	case "display-theme":
@@ -135,7 +138,7 @@ func applyPreferenceRecord(path, key, value, actor string, expected int64, p Pre
 		if value != "default" && value != "no-color" && value != "monochrome" && value != "high-contrast" {
 			return p, fmt.Errorf("invalid display theme")
 		}
-	} else if def == "on" {
+	} else if def == "on" || def == "off" {
 		if value != "on" && value != "off" {
 			return p, fmt.Errorf("%s needs on|off", key)
 		}

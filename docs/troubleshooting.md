@@ -111,7 +111,7 @@ To resume where you left off:
    marshal
    ```
 2. Marshal automatically detects the latest unfinished run in `.marshal/state.db` and reloads the Board.
-3. If the run was waiting for you, its card opens again on the Web Board (`YOUR TURN` on the Board's top line, and *From you* names it). Reply as requested; for the architecture, press **`a`** to open it in your browser and accept it there.
+3. If the run was waiting for you, its card opens again on the Web Board (`YOUR TURN` on the Board's top line, and *From you* names it). Reply as requested; for the architecture, press **`o`** and then `Enter` twice to accept it on the Board, or **`a`** to open it in your browser and accept it there.
 4. If workers were stopped while dispatching, Marshal releases stale leases, reschedules incomplete tasks, and resumes execution.
 
 ---
@@ -248,7 +248,7 @@ The card shows the review's private link:
 
 1. Press `c` on the card to copy the link (it uses your terminal's clipboard, which works over SSH where the terminal supports it). The link is kept in memory only, never in a file: it carries the key that accepts the architecture, so nothing else running on the machine can read it from disk.
 2. The address is local to the machine Marshal runs on. Over SSH, forward its port first, for example `ssh -L 37667:127.0.0.1:37667 you@server` with the port from the link, then open the link in your local browser.
-3. Accept the architecture in the browser. The Board moves on by itself.
+3. Accept the architecture (in the browser, or `o` then `Enter` twice on the Board). The Board moves on by itself.
 
 ## Antigravity (`agy`) Is Not Signed In
 

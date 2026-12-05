@@ -40,8 +40,12 @@ type v2CardState struct {
 	// refusedSeen is when the Board first saw the Marshal's own accept of
 	// a gate refused, for a refusal whose Activity line is gone.
 	refusedSeen map[string]time.Time
-	// planArmed is the plan decision whose Enter waits for a second Enter.
+	// planArmed is the plan (or architecture) decision whose Enter waits
+	// for a second Enter.
 	planArmed string
+	// preferred is the decision the owner chose to focus (o on its Inbox
+	// row): the card shows it while it waits, not the first in line.
+	preferred string
 	// planViewed is the plan digest the owner opened from the Web Board;
 	// a Web approval binds it (webboard_decisions.go).
 	planViewed string

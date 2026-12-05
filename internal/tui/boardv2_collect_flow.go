@@ -75,7 +75,7 @@ func (w *Workspace) flowInputs() flowIn {
 			case snap.Status.OwnerAccepted:
 				in.milestone = &planningMark{PlanningMilestone: app.PlanningMilestone{Step: stageArch, Now: "applying the architecture you accepted", Applying: true}}
 			case snap.Status.Exists && !snap.Status.Accepted:
-				in.milestone = &planningMark{PlanningMilestone: app.PlanningMilestone{Step: stageArch, Now: "the architecture is ready for you to accept in the browser", OwnerTurn: true}}
+				in.milestone = &planningMark{PlanningMilestone: app.PlanningMilestone{Step: stageArch, Now: "the architecture is ready for you to accept", OwnerTurn: true}}
 			}
 		}
 	}

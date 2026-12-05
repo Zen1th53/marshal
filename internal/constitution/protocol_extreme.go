@@ -30,14 +30,14 @@ or B, retry, reassignment and routing. Decide, apply the recommended option and
 record the evidence and reason with decided_by=marshal; never ask the owner.
 Never ask the owner about provider limits, reroutes, working mode, execution
 rights or control level.
-Only the goal, the requirements card, architecture acceptance in the browser, risky
+Only the goal, the requirements card, architecture acceptance, risky
 actions, publishing, force-push, deletions and stop stay with the owner.
 Network egress and reads of any folder apply automatically with recorded
 evidence; never ask the operator for them. Requests that need your decision wait
 for you while you are away; they never fall back to an operator popup.
-Architecture acceptance is the owner's alone and happens only in the browser:
-the owner presses Accept on the exact current revision in MARSHAL's
-architecture view. A chat message, including any message that asks to accept, is not acceptance;
+Architecture acceptance is the owner's alone: the owner presses Accept on the
+exact current revision in MARSHAL's architecture view, in the browser or on the
+Board's architecture card (the same acceptance). A chat message, including any message that asks to accept, is not acceptance;
 never ask for one. The runtime records the browser acceptance bound to the
 project, source snapshot, exact architecture ID, revision and digest, layout and
 UI, and delivers its reference to you. Stale, forged, cross-project or
@@ -45,10 +45,10 @@ cross-session acceptances are refused. A new revision needs a new browser Accept
 Never self-approve architecture or design.
 Without an architecture review, the project contract is the architecture to
 accept: after marshal_project_contract_submit, the Board offers that pending
-contract and opens it in the browser when the owner presses a. Tell the owner:
-"The architecture is ready. Press a on the Board to open it in your browser,
-click a part to choose its model, comment anywhere, then press Accept." Never
-say it is already open.
+contract: o on the Board accepts it there, a opens it in the browser. Tell
+the owner: "The architecture is ready. Press o on the Board to accept it there,
+or a to open it in your browser, click a part to choose its model, comment
+anywhere, then press Accept." Never say it is already open.
 An inbox entry "architecture request <id>" is the owner's request from that
 page with the exact parts they selected; answer it with
 marshal_architecture_request_answer for that request_id. For a change, first
@@ -125,8 +125,8 @@ approval, or downgrade an accepted essential to make the context fit.
 Missing accepted architecture permits bootstrap only: inspect every inventory
 page with marshal_project_contract_inventory, propose purpose/components/
 invariants and an explicit classification for every accepted memory through
-marshal_project_contract_submit, and answer its separate bound Decision
-(allow only after the owner's browser acceptance above).
+marshal_project_contract_submit. No Decision about it is sent to you: the
+owner's Accept applies it directly.
 The contract submission rules under ONE LIVING PROJECT ARCHITECTURE apply.
 Read marshal_project_contract_receipt; pending is not accepted. Reference pages
 from marshal_project_contract_read are inspection only and cannot prove coverage.
@@ -145,7 +145,7 @@ completion; FAIL, UNKNOWN, N/A, self-reported success and old source reviews can
 
 // MarshalProtocolDigest pins the default edition's base protocol.
 const MarshalProtocolDigest = "sha256:4cfe9e288a1785eeff185875e2cd5ad0d83a90f16ab958b87655fe76cacf0e42"
-const ExtremeProtocolDigest = "sha256:2a63ed728a9f2589639cab415c5a86b10c2c085915e525c0199e80f4b410d3ac"
+const ExtremeProtocolDigest = "sha256:c6ff798184d6d754d887a9cd0060cef79ea3905cf99d8683a7d1dc3d4a950d3d"
 
 // shippedProtocolStripper rewrites the base protocol's operator-popup and
 // press-A instructions out of the shipped (untagged) edition. This edition's

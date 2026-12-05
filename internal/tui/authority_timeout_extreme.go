@@ -35,6 +35,35 @@ var extremeUnansweredAppliesKinds = map[string]bool{
 type extremeRedelivery struct {
 	attempts int
 	next     time.Time
+	// id and launch name the copy of the request already delivered to that
+	// Marshal launch: a re-delivery to the same launch keeps the id and
+	// sends a reminder instead of the whole request again.
+	id, launch string
+}
+
+// decisionReminderPrefix starts the one-line reminder for a request the
+// Marshal chat already has.
+const decisionReminderPrefix = "Reminder: decision request "
+
+// decisionReminderText is the reminder for request id: no request data,
+// only the id the Marshal already received.
+func decisionReminderText(id string) string {
+	return decisionReminderPrefix + id + " (above in this chat) still waits for your answer: marshal_proposal_submit with action=decide, this id, allow and reason."
+}
+
+// redeliveryReuse is the id of the copy of req already delivered to the
+// Marshal launch, when this re-delivery goes to that same launch.
+func (w *Workspace) redeliveryReuse(req permission.Request, launch string) (string, bool) {
+	w.permissions.mu.Lock()
+	defer w.permissions.mu.Unlock()
+	r := w.permissions.build.redeliver[req.Key()]
+	if r == nil || r.id == "" || launch == "" || r.launch != launch {
+		return "", false
+	}
+	if _, live := w.permissions.build.pending[r.id]; live {
+		return "", false
+	}
+	return r.id, true
 }
 
 func extremeRedeliveryDelay(attempt int) time.Duration {
@@ -93,6 +122,10 @@ func (w *Workspace) settleUnansweredDecision(ctx context.Context, req permission
 		w.permissions.build.redeliver[req.Key()] = r
 	}
 	r.attempts++
+	r.id, r.launch = "", ""
+	if p != nil && p.delivered {
+		r.id, r.launch = id, p.launchID
+	}
 	attempt := r.attempts
 	r.next = now.Add(extremeRedeliveryDelay(attempt))
 	w.permissions.queue.Add(req)

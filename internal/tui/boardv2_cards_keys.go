@@ -16,7 +16,8 @@ import (
 // (sendGate), the inbox's own decision keys (handleBoardInboxKey), the stop
 // commands the inbox's stop entry runs (actOnStop), the quota card's
 // auto-resume (armQuotaResume) and the classic owner cards' own key
-// handlers (handleV2OwnerKey). Nothing here accepts an architecture.
+// handlers (handleV2OwnerKey). Enter twice on the architecture card is the
+// owner's Accept, the browser's own (acceptArchitectureHere).
 
 // handleV2CardKey is a key while a Board v2 card is shown; it reports
 // whether a card took it.
@@ -38,6 +39,20 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 	}
 	ctx := w.workers.context()
 	s := w.v2CardState()
+	if d.kind == decisionArchitecture {
+		if armed := w.v2PlanArmed(); armed != "" {
+			s.mu.Lock()
+			s.planArmed = ""
+			s.mu.Unlock()
+			if armed == d.key && event.Type == KeyEnter {
+				w.acceptArchitectureHere(d.gate)
+			} else {
+				w.memoryAnswer("Not accepted.", false)
+			}
+			w.requestRepaint()
+			return true
+		}
+	}
 	if d.kind == decisionPlan {
 		if armed := w.v2PlanArmed(); armed != "" {
 			s.mu.Lock()
@@ -66,7 +81,13 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 		case event.Type == KeyEnter:
 			if !boardAcceptsArchitecture {
 				w.memoryAnswer("Only you can accept the architecture, in the browser: a opens it, c copies its link.", false)
+				return true
 			}
+			s.mu.Lock()
+			s.planArmed = d.key
+			s.mu.Unlock()
+			w.memoryAnswer("Press Enter again to accept this architecture as the card shows it. Any other key cancels.", false)
+			w.requestRepaint()
 			return true
 		case isRune(event, 'a'):
 			w.openArchitectureGate(d.gate)

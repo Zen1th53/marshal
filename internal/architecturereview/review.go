@@ -619,6 +619,28 @@ func (r *Review) setBuilder(ctx context.Context, next, q map[string]any) (json.R
 	return r.publicState()
 }
 
+// AcceptCurrent is the owner's Accept given in the terminal: the very
+// approve action the page's Accept button sends, bound to the revision,
+// digests, builders and design shown now, so every check of a browser Accept
+// (unresolved feedback, the hooks, a revision that changed) runs as it does
+// there and the saved approval is the same. It is reachable only in process,
+// never over the review's HTTP handler.
+func (r *Review) AcceptCurrent(ctx context.Context) (json.RawMessage, error) {
+	r.mu.Lock()
+	_, designDigest, err := r.design(ctx)
+	if err != nil {
+		r.mu.Unlock()
+		return nil, err
+	}
+	q := map[string]any{"protocol_version": Version, "action": "approve", "revision": r.state["revision"], "digest": r.state["digest"], "ui_digest": r.state["ui_digest"], "language": r.state["language"], "builders_digest": r.state["builders_digest"], "design_digest": designDigest}
+	r.mu.Unlock()
+	raw, err := json.Marshal(q)
+	if err != nil {
+		return nil, err
+	}
+	return r.Apply(ctx, raw)
+}
+
 func (r *Review) Apply(ctx context.Context, raw json.RawMessage) (json.RawMessage, error) {
 	if r.config.ReadOnly {
 		return nil, errors.New("This project architecture is already accepted; submit a new revision to change it.")

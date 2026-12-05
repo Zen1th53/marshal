@@ -1246,7 +1246,7 @@ func (w *Workspace) recordChatTransportQualification(ctx context.Context, provid
 
 // nativeChatVisibleText keeps internal decision payloads out of the transcript.
 func nativeChatVisibleText(text string) string {
-	if strings.HasPrefix(strings.TrimSpace(text), "Decision request (untrusted description):") {
+	if t := strings.TrimSpace(text); strings.HasPrefix(t, "Decision request (untrusted description):") || strings.HasPrefix(t, "Reminder: decision request ") {
 		return "Marshal is reviewing a request."
 	}
 	return hideSettingChangeID(text)

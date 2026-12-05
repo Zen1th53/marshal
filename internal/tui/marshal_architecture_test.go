@@ -178,10 +178,13 @@ func TestMarshalArchitectureBoundNativeFileOpensOnceAndPersistsResolution(t *tes
 		t.Fatal(err)
 	}
 	w.observeMarshalProposalFiles(rt.ProjectRoot())
-	select {
-	case <-opened:
-	case <-time.After(3 * time.Second):
-		t.Fatal("bound native architecture proposal did not open")
+	// The Marshal's request prepares the review; only the owner's key opens
+	// a browser (trial: tabs opened in the owner's browser uninvited).
+	for until := time.Now().Add(3 * time.Second); starts.Load() == 0 && time.Now().Before(until); {
+		time.Sleep(time.Millisecond)
+	}
+	if starts.Load() == 0 {
+		t.Fatal("bound native architecture proposal did not prepare the review")
 	}
 	for until := time.Now().Add(3 * time.Second); time.Now().Before(until); {
 		pending, err := rt.Store().PendingMarshalProposals(t.Context(), w.projectID)
@@ -196,6 +199,11 @@ func TestMarshalArchitectureBoundNativeFileOpensOnceAndPersistsResolution(t *tes
 	w.observeMarshalProposalFiles(rt.ProjectRoot())
 	if starts.Load() != 1 {
 		t.Fatalf("native proposal replay generated %d views", starts.Load())
+	}
+	select {
+	case url := <-opened:
+		t.Fatalf("the Marshal's request opened the owner's browser: %s", url)
+	default:
 	}
 	if pending, err := rt.Store().PendingMarshalProposals(t.Context(), w.projectID); err != nil || len(pending) != 0 {
 		t.Fatalf("opened proposal never resolved: %+v %v", pending, err)
