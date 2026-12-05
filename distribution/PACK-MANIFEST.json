@@ -6346,8 +6346,8 @@
     },
     {
       "path": "internal/cli/control_center_env_test.go",
-      "sha256": "046684585a7e5785286d1bf6845e6366138dedc25f7a5dbb1b3243e79c521167",
-      "bytes": 2665
+      "sha256": "51063471850e1cacd86a05c85bd5f32a6473618685617e3ee58963b582cd7503",
+      "bytes": 2947
     },
     {
       "path": "internal/cli/control_center_test.go",

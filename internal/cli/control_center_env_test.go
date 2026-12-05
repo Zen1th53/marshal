@@ -57,6 +57,11 @@ esac
 				t.Fatalf("init: %s", stderr.String())
 			}
 			if code := Execute(context.Background(), repo.Path(), []string{"tui"}, strings.NewReader(""), &stdout, &stderr); code != 0 {
+				if strings.Contains(stderr.String(), "Sandbox isolation is not available") {
+					// The governed edition opens only where its worker
+					// sandbox exists (Linux); the launch never reaches tmux.
+					t.Skip("governed launch needs worker sandbox isolation on this host")
+				}
 				t.Fatalf("tui: code=%d %s", code, stderr.String())
 			}
 			data, err := os.ReadFile(logFile)
