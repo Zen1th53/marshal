@@ -18,7 +18,7 @@ func init() {
 	}
 	path := os.Args[2]
 	command := os.Args[3:]
-	env := scrub(os.Environ(), path)
+	env := scrub(scrub(os.Environ(), path), canonicalPath(path))
 	// tmux should pass only stdio. Mark any unexpected inherited descriptors
 	// close-on-exec before replacing the helper with provider code.
 	entries, err := os.ReadDir("/dev/fd")

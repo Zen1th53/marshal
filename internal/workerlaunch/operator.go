@@ -12,9 +12,8 @@ import (
 	"path/filepath"
 )
 
-// Credential holds the account secret after a direct-read confinement probe.
-// Authorization additionally requires proven broker exclusion. Its secret is
-// never placed in the worker envelope.
+// Credential holds the account secret. Governed builds also require proven
+// broker exclusion. The secret is never placed in the worker environment.
 type Credential struct {
 	secret                 string
 	socketExclusionPassed  bool
@@ -22,7 +21,12 @@ type Credential struct {
 }
 
 func (c *Credential) Authorizes(bearer string) bool {
-	return c != nil && c.ExclusionProven() && subtle.ConstantTimeCompare([]byte(bearer), []byte("Bearer "+c.secret)) == 1
+	return c.MutationsEnabled() && subtle.ConstantTimeCompare([]byte(bearer), []byte("Bearer "+c.secret)) == 1
+}
+
+// MutationsEnabled reports whether the edition permits bearer authentication.
+func (c *Credential) MutationsEnabled() bool {
+	return c != nil && c.secret != "" && (!OSConfinement || c.ExclusionProven())
 }
 
 // ExclusionProven requires both the enforced launch boundary and its runtime proof.
@@ -34,6 +38,9 @@ func (c *Credential) ExclusionProven() bool {
 // ExclusionReason reports the failed runtime proof without granting authority.
 // Proof failure keeps observation available without mutation authority.
 func (c *Credential) ExclusionReason() string {
+	if !OSConfinement {
+		return "operator credential required"
+	}
 	if c.ExclusionProven() {
 		return ""
 	}
@@ -45,9 +52,8 @@ func (c *Credential) ExclusionReason() string {
 
 const ExclusionUnavailable = "operator mutations disabled: worker socket allowlist exclusion has not been proven"
 
-// EnsureOperator creates or validates the account's private credential, requires
-// direct file exclusion, and records the socket exclusion probe result. These
-// probes enable operator mutations only after the complete allowlist passes.
+// EnsureOperator creates or validates the account's private credential and
+// checks worker exclusion in governed builds.
 func EnsureOperator(ctx context.Context) (*Credential, error) {
 	path, err := CredentialPath()
 	if err != nil {
@@ -93,6 +99,9 @@ func EnsureOperator(ctx context.Context) (*Credential, error) {
 	secret, err := ReadOperator()
 	if err != nil {
 		return nil, err
+	}
+	if !OSConfinement {
+		return &Credential{secret: secret}, nil
 	}
 	probe := exec.CommandContext(ctx, "/bin/sh", "-c", "exit 0")
 	if output, err := CombinedOutput(probe); err != nil {

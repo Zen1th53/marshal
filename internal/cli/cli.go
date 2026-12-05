@@ -327,7 +327,7 @@ func (c command) daemon(ctx context.Context) error {
 			return api.NewServer(runtime).WithOnListening(announceIfReady).Serve(ctx, socket)
 		},
 		ServeOperator: func(ctx context.Context, runtime *app.Runtime, host *app.ExecutionHost, credential *workerlaunch.Credential, board app.HostBoard, socket string) error {
-			if !credential.ExclusionProven() {
+			if !credential.MutationsEnabled() {
 				readyMu.Lock()
 				exclusionWarning = credential.ExclusionReason()
 				readyMu.Unlock()

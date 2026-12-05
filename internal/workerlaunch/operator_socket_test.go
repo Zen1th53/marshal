@@ -126,6 +126,9 @@ func TestOperatorSocketFallbackRejectsUnsafeDirectory(t *testing.T) {
 }
 
 func TestPrepareConfinesFallbackOperatorSocketDirectory(t *testing.T) {
+	if !OSConfinement {
+		t.Skip("requires Marshal OS confinement in the governed edition")
+	}
 	if runtime.GOOS != "darwin" {
 		t.Skip("darwin seatbelt profile check")
 	}
@@ -155,6 +158,9 @@ func TestPrepareConfinesFallbackOperatorSocketDirectory(t *testing.T) {
 }
 
 func TestBwrapArgsMaskFallbackOperatorSocketDirectoryReadOnly(t *testing.T) {
+	if !OSConfinement {
+		t.Skip("requires Marshal OS confinement in the governed edition")
+	}
 	shortBase, err := os.MkdirTemp("/tmp", "mx-")
 	if err != nil {
 		t.Fatal(err)
@@ -202,6 +208,9 @@ func TestBwrapArgsMaskFallbackOperatorSocketDirectoryReadOnly(t *testing.T) {
 }
 
 func TestWorkerCannotImpersonateFallbackOperatorSocket(t *testing.T) {
+	if !OSConfinement {
+		t.Skip("requires Marshal OS confinement in the governed edition")
+	}
 	t.Setenv("XDG_RUNTIME_DIR", "")
 	longHome := filepath.Join(t.TempDir(), strings.Repeat("long-home-segment-", 5), "home")
 	if err := os.MkdirAll(longHome, 0o700); err != nil {

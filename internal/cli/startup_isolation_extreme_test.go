@@ -24,7 +24,7 @@ func TestMarshalSandboxTextsAgree(t *testing.T) {
 	if !ok {
 		t.Fatal("startup assessment has no env.sandbox check")
 	}
-	if !strings.Contains(hostWorkersNotice, "without a sandbox") || !strings.Contains(check.Summary, "without a sandbox") {
+	if !strings.Contains(hostWorkersNotice, "provider's sandbox settings") || !strings.Contains(check.Summary, "provider's sandbox settings") {
 		t.Fatalf("host notice and startup summary disagree: notice=%q summary=%q", hostWorkersNotice, check.Summary)
 	}
 }

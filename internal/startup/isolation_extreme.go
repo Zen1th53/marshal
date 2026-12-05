@@ -2,12 +2,12 @@
 
 package startup
 
-// The Marshal build runs workers on the host: there is no sandbox and no
-// network broker to find, so both checks only say how work runs. They are
+// The default build relies on provider sandboxes and runs workers on the host
+// without a Marshal network broker. Both checks only say how work runs. They are
 // never Required and never remove a capability. Startup must not refuse
 // to open over a tool this build does not use.
 const (
-	hostSandboxSummary = "Workers run on this computer without a sandbox, with your account's file and network access."
+	hostSandboxSummary = "Workers run on this computer using their provider's sandbox settings."
 	hostNetworkSummary = "Workers use your normal network connection. Marshal does not limit where they connect."
 )
 

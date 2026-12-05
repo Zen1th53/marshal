@@ -23,8 +23,8 @@ import (
 //     approval_policy is "never" so shell commands do not stop for a person,
 //     and the sandbox stays workspace-write. --dangerously-bypass-approvals-
 //     and-sandbox is never used. The Marshal chat is the exception: unless
-//     execution rights are small-tasks it runs under MARSHAL's read-only
-//     permission profile instead (marshal_confine.go). Interactive launches also mark the project
+//     execution rights are small-tasks it uses Codex's read-only sandbox
+//     (marshal_confine.go). Interactive launches also mark the project
 //     trusted through a MARSHAL-owned Codex profile (see ensureCodexTrustProfile).
 //   - Claude Code: MARSHAL's MCP server tools are pre-allowed for the launch
 //     (--allowedTools mcp__marshal); its permission mode is left as it was.
@@ -46,8 +46,7 @@ func codexExtremeLaunchFlags(root string, args, env []string, role string) []str
 	if !bypass && !codexArgsHave(args, "-a", "--ask-for-approval", "--approve-for-me") && !codexConfigOverrides(args, "approval_policy") {
 		flags = append(flags, "-c", `approval_policy="never"`)
 	}
-	// The Marshal chat's read-only permission profile (marshal_confine.go)
-	// already decides its sandbox.
+	// A read-only Marshal chat already supplies its sandbox flag.
 	if !bypass && !codexArgsHave(args, "-s", "--sandbox") && !codexConfigOverrides(args, "sandbox_mode") && !codexConfigOverrides(args, "default_permissions") {
 		flags = append(flags, "-c", `sandbox_mode="workspace-write"`)
 	}

@@ -27,9 +27,8 @@ func CredentialPath() (string, error) {
 // darwinResolverSocket is the system DNS resolver endpoint on macOS.
 const darwinResolverSocket = "/private/var/run/mDNSResponder"
 
-// Prepare scrubs authority from the environment and installs a filesystem deny
-// boundary even before an operator credential is created. exec.Cmd closes inherited file
-// descriptors; explicit protocol descriptors are checked separately below.
+// Prepare scrubs operator authority and checks explicit protocol descriptors.
+// Governed builds also install an OS boundary before the provider starts.
 // Call the returned cleanup after a startup failure or after waiting for exit.
 func Prepare(cmd *exec.Cmd) (func(), error) {
 	path, err := CredentialPath()
@@ -66,6 +65,10 @@ func PrepareSupervised(cmd *exec.Cmd) error {
 }
 
 func prepare(cmd *exec.Cmd, path string) (func(), error) {
+	if !OSConfinement {
+		_, err := prepareLaunch(cmd, path)
+		return func() {}, err
+	}
 	bootstrap := socketSandboxCommand(append([]string{cmd.Path}, cmd.Args[1:]...))
 	if bootstrap {
 		binary, err := bubblewrapBinary()
@@ -98,36 +101,40 @@ func relayForCodexRules(rules string, argv []string) string {
 	return codexMCPRelay(argv)
 }
 
-func prepareCommand(cmd *exec.Cmd, path string, bootstrap bool, additionalRules, codexRelay string) error {
+func prepareLaunch(cmd *exec.Cmd, path string) (string, error) {
 	env := cmd.Env
 	if env == nil {
 		env = os.Environ()
 	}
 	cmd.Env = scrub(env, path)
 	directory := filepath.Dir(path)
-	if err := os.Mkdir(directory, 0700); err != nil && !os.IsExist(err) {
-		return fmt.Errorf("operator credential directory: %w", err)
+	if OSConfinement {
+		if err := os.Mkdir(directory, 0700); err != nil && !os.IsExist(err) {
+			return "", fmt.Errorf("operator credential directory: %w", err)
+		}
 	}
 	dirInfo, err := os.Lstat(directory)
-	if err != nil {
-		return err
+	if err != nil && (OSConfinement || !os.IsNotExist(err)) {
+		return "", err
 	}
-	if err := validateDirectory(dirInfo); err != nil {
-		return err
-	}
-	directory, err = filepath.EvalSymlinks(directory)
-	if err != nil {
-		return err
+	if err == nil {
+		if err := validateDirectory(dirInfo); err != nil {
+			return "", err
+		}
+		directory, err = filepath.EvalSymlinks(directory)
+		if err != nil {
+			return "", err
+		}
 	}
 	canonical := filepath.Join(directory, filepath.Base(path))
 	cmd.Env = scrub(cmd.Env, canonical)
 	info, err := os.Lstat(path)
 	if err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("operator credential boundary: %w", err)
+		return "", fmt.Errorf("operator credential boundary: %w", err)
 	}
 	if err == nil {
 		if err := validateCredential(info); err != nil {
-			return err
+			return "", err
 		}
 	}
 	files := append([]*os.File(nil), cmd.ExtraFiles...)
@@ -142,23 +149,32 @@ func prepareCommand(cmd *exec.Cmd, path string, bootstrap bool, additionalRules,
 		}
 		fdInfo, err := f.Stat()
 		if err != nil {
-			return err
+			return "", err
 		}
 		// A directory descriptor can retain access to the original filesystem
 		// across a mount boundary, including a credential created after launch.
 		// Provider protocols use pipes. An inherited socket could already be
 		// connected to a host broker, bypassing pathname and network isolation.
 		if fdInfo.IsDir() {
-			return fmt.Errorf("operator credential boundary: directory descriptor refused")
+			return "", fmt.Errorf("operator credential boundary: directory descriptor refused")
 		}
 		if fdInfo.Mode()&os.ModeSocket != 0 {
-			return fmt.Errorf("operator credential boundary: socket descriptor refused")
+			return "", fmt.Errorf("operator credential boundary: socket descriptor refused")
 		}
 		if info != nil && os.SameFile(info, fdInfo) {
-			return fmt.Errorf("operator credential boundary: credential descriptor refused")
+			return "", fmt.Errorf("operator credential boundary: credential descriptor refused")
 		}
 	}
 
+	return canonical, nil
+}
+
+func prepareCommand(cmd *exec.Cmd, path string, bootstrap bool, additionalRules, codexRelay string) error {
+	canonical, err := prepareLaunch(cmd, path)
+	if err != nil {
+		return err
+	}
+	directory := filepath.Dir(canonical)
 	args := append([]string{cmd.Path}, cmd.Args[1:]...)
 	// This assertion runs inside the boundary and must succeed before any worker
 	// code executes. Failure never falls back to an unrestricted launch.
@@ -353,6 +369,12 @@ func CommandInDir(command []string, dir string, env []string, wrapDir func(strin
 	executable, err := os.Executable()
 	if err != nil {
 		return nil, nil, err
+	}
+	if !OSConfinement {
+		if wrapDir != nil {
+			command = wrapDir(dir, command)
+		}
+		return append([]string{executable, environmentArg, path}, command...), func() {}, nil
 	}
 	bootstrap := socketSandboxCommand(command)
 	if bootstrap {

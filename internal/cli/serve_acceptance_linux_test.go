@@ -147,7 +147,7 @@ func TestServeDetachedBoardDelivery(t *testing.T) {
 			},
 			ServeRuntime: func(ctx context.Context, r *app.Runtime, path string) error { return api.NewServer(r).Serve(ctx, path) },
 			ServeOperator: func(ctx context.Context, r *app.Runtime, h *app.ExecutionHost, c *workerlaunch.Credential, b app.HostBoard, path string) error {
-				if !c.ExclusionProven() {
+				if !c.MutationsEnabled() {
 					return fmt.Errorf("socket proof failed: %s", c.ExclusionReason())
 				}
 				return api.NewConfinedOperatorServer(r, h, c).WithBoardLinks(b.Link).Serve(ctx, path)

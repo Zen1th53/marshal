@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -99,6 +100,9 @@ func TestConnectedBrokerDescriptorsRefused(t *testing.T) {
 }
 
 func TestWorkerCannotReadCredential(t *testing.T) {
+	if !OSConfinement {
+		t.Skip("requires Marshal OS confinement in the governed edition")
+	}
 	path := filepath.Join(credentialDirectory(t), "credential")
 	const secret = "credential-canary-529bcaaa"
 	if err := os.WriteFile(path, []byte(secret), 0600); err != nil {
@@ -156,7 +160,7 @@ func TestTmuxEnvironmentScrubsServerAuthority(t *testing.T) {
 	}
 	path, _ := CredentialPath()
 	t.Setenv("MARSHAL_OPERATOR_TOKEN", "stale-server-secret")
-	command, _, err := Command([]string{"/bin/sh", "-c", `test -z "$MARSHAL_OPERATOR_TOKEN" && test -z "$OTHER_PATH" && ! cat "$1" 2>/dev/null`, "worker", path})
+	command, _, err := Command([]string{"/bin/sh", "-c", `test -z "$MARSHAL_OPERATOR_TOKEN" && test -z "$OTHER_PATH" && { [ "$2" = false ] || ! cat "$1" 2>/dev/null; }`, "worker", path, strconv.FormatBool(OSConfinement)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,6 +194,9 @@ func credentialDirectory(t *testing.T) string {
 }
 
 func TestWorkerLaunchedBeforeCredentialCreationCannotReadIt(t *testing.T) {
+	if !OSConfinement {
+		t.Skip("requires Marshal OS confinement in the governed edition")
+	}
 	path := filepath.Join(credentialDirectory(t), "credential")
 	cmd := exec.Command("/bin/sh", "-c", `echo ready; read answer; if cat "$1" 2>/dev/null; then exit 71; fi`, "worker", path)
 	if _, err := prepare(cmd, path); err != nil {
@@ -225,6 +232,9 @@ func TestWorkerLaunchedBeforeCredentialCreationCannotReadIt(t *testing.T) {
 }
 
 func TestWorkerCannotImpersonateOperatorSocket(t *testing.T) {
+	if !OSConfinement {
+		t.Skip("requires Marshal OS confinement in the governed edition")
+	}
 	home, err := os.MkdirTemp("", "op-")
 	if err != nil {
 		t.Fatal(err)
@@ -255,6 +265,9 @@ func TestWorkerCannotImpersonateOperatorSocket(t *testing.T) {
 }
 
 func TestOperatorSocketWorkerHelper(t *testing.T) {
+	if !OSConfinement {
+		t.Skip("requires Marshal OS confinement in the governed edition")
+	}
 	for i, arg := range os.Args {
 		if arg == "--" && i+1 < len(os.Args) {
 			conn, err := net.DialTimeout("unix", os.Args[i+1], time.Second)
@@ -268,6 +281,9 @@ func TestOperatorSocketWorkerHelper(t *testing.T) {
 }
 
 func TestWorkerCannotReadCredentialAfterAncestorMove(t *testing.T) {
+	if !OSConfinement {
+		t.Skip("requires Marshal OS confinement in the governed edition")
+	}
 	home, err := os.MkdirTemp("", "op-")
 	if err != nil {
 		t.Fatal(err)

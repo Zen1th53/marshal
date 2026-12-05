@@ -10,6 +10,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/sessionmcp"
 	"github.com/Zen1th53/marshal/internal/statepath"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -75,7 +76,7 @@ func (w *Workspace) prepareMarshalChatMCP(provider, root string, args, env []str
 }
 
 func attachCodexMarshalRelay(provider, root string, args, env []string, dir *briefingDir) ([]string, []string, *briefingDir, error) {
-	if runtime.GOOS != "darwin" || provider != "codex" || !codexConfigOverrides(args, "default_permissions") || dir != nil && dir.closeRelay != nil {
+	if !workerlaunch.OSConfinement || runtime.GOOS != "darwin" || provider != "codex" || !codexConfigOverrides(args, "default_permissions") || dir != nil && dir.closeRelay != nil {
 		return args, env, dir, nil
 	}
 	args, _, err := applyBriefing(provider, root, args, "Use the launch's TMPDIR for temporary files before atomically renaming file proposals into the proposal inbox. Keep local design scratch there and submit design records through the runtime.", injectDeveloperInstructions)

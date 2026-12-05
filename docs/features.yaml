@@ -3254,15 +3254,25 @@ features:
 
   - id: edition-constants-misc
     status: unknown
-    name: Compiled edition identity and launch confinement constants (About this build)
+    name: Default uses provider sandboxes and governed adds Marshal OS confinement
     editions: [default, governed]
     sources:
       - internal/tui/edition_extreme.go
       - internal/tui/edition_default.go
       - internal/statepath/variant_extreme.go
       - internal/statepath/variant_default.go
-    tests: []
-    docs: []
+      - internal/workerlaunch/confinement_default.go
+      - internal/workerlaunch/confinement_governed.go
+      - internal/adapter/codex/codex.go
+      - internal/doctor/doctor.go
+    tests:
+      - internal/workerlaunch.TestDefaultProviderLaunchKeepsNativeSandbox
+      - internal/tui.TestDefaultCodexMarshalChatUsesReadOnlySandbox
+      - internal/adapter/codex.TestRunUsesEditionSandboxAndNormalizesJSONL
+      - internal/doctor.TestDefaultDoctorDoesNotProbeBubblewrap
+      - internal/doctor.TestBwrapPlatformBehaviour
+    docs:
+      - docs/configuration.md
     web: []
     tui: []
 

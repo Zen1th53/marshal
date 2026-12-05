@@ -47,7 +47,7 @@ func (Native) Mode() marshal.WorkerMode { return marshal.Native }
 // Codex runs `codex exec --json` confined to the worktree.
 func Codex(binary string) Native {
 	return Native{Provider: "codex", Binary: orDefault(binary, "codex"), Parse: parseCodex, Args: func(r Request) []string {
-		args := []string{"exec", "--json", "-C", r.Worktree, "-s", "workspace-write"}
+		args := []string{"exec", "--json", "-C", r.Worktree, "--sandbox", "workspace-write"}
 		if r.Model != "" {
 			args = append(args, "--model", r.Model)
 		}

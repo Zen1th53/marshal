@@ -1,3 +1,5 @@
+//go:build governed && linux
+
 package workerlaunch
 
 import (

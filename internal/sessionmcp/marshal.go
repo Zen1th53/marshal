@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 // MarshalProvider reports whether ConfigureMarshal can attach the Marshal
@@ -39,7 +41,7 @@ func ConfigureMarshal(provider, root string, args, env []string) ([]string, []st
 	switch provider {
 	case "codex":
 		cleanup := noop
-		if runtime.GOOS == "darwin" {
+		if workerlaunch.OSConfinement && runtime.GOOS == "darwin" {
 			socket, closeRelay, err := StartCodexRelay(binary, serverArgs, nil)
 			if err != nil {
 				return nil, nil, noop, err

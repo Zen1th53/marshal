@@ -3,7 +3,7 @@
 Marshal provides project-level configuration files, in-session TUI settings, CLI flags, and environment variables.
 
 > [!WARNING]
-> **Host Execution Notice**: Worker processes execute directly on your host machine under your user account without a sandbox. Worktrees isolate Git changes, not system calls or process execution. The Marshal plans and approves the work itself; accepting the architecture is your one gate, so review it before you accept, and stop the run at any time with `Ctrl+X`.
+> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. Worktrees isolate Git changes, not system calls or process execution. The Marshal plans and approves the work itself; accepting the architecture is your one gate, so review it before you accept, and stop the run at any time with `Ctrl+X`.
 
 ---
 
@@ -272,14 +272,25 @@ IDs; its delivery status reflects that limitation.
 
 `marshal tui --serve-host` starts or attaches to a detached `marshal serve` host
 and opens a client runtime that cannot take lifecycle ownership. Closing that
-client leaves the host and Board running. Operator mutations and Board links are
-enabled only after the service's real worker confinement proof passes. A failed
-or unavailable proof keeps observation available and reports why mutations are
-disabled. The Board's **Approve delivery** control previews and confirms the exact
-run revision; the host rechecks verification and delivery bindings before moving
-the target branch. Reattaching a terminal observes the same host and final run.
+client leaves the host and Board running. The operator socket requires a bearer
+token for mutations and Board links. Marshal removes operator credentials from
+provider environments in both editions. Governed also requires the service's
+worker confinement proof before accepting the token. A failed or unavailable
+proof keeps observation available and reports why mutations are disabled.
+The Board's **Approve delivery** control previews and confirms the exact run
+revision. The host rechecks verification and delivery bindings before moving the
+target branch. Reattaching a terminal observes the same host and final run.
 
-On Linux amd64 and arm64, workers use a private PID namespace and the host network, with
+## Provider sandboxes and governed confinement
+
+The default edition launches providers with their own sandbox and permission
+settings. Codex planning and read-only chat use the native read-only sandbox.
+Codex workers use workspace-write rooted at the task worktree. Claude,
+Antigravity, and OpenCode use their provider-specific permission settings.
+Marshal Doctor does not require bubblewrap or Seatbelt in the default edition.
+
+The governed edition adds Marshal's OS confinement. On Linux amd64 and arm64,
+its launch boundary uses a private PID namespace and the host network, with
 private tmpfs mounts over the operator directory and known tmux socket
 directories. A seccomp supervisor excludes every other host Unix socket pathname;
 only exact host-registered worker API and MCP relay endpoints are exceptions.
@@ -310,10 +321,11 @@ worker API and MCP relay paths. Socket and directory descriptors supplied before
 launch are refused on both platforms. Trusted launchers remain responsible for
 protocol descriptors attached afterward. Revoking a worker endpoint affects new
 launches; it does not recall existing connections.
-On macOS, Marshal's Seatbelt profile is the OS boundary for launched Codex
-chat, workers and model checks. Codex uses `danger-full-access` inside that
-boundary to avoid a second Seatbelt application, which can fail at startup with
-`sandbox_apply: Operation not permitted`. The enclosing profile still protects
+On macOS, the governed edition uses Marshal's Seatbelt profile for Codex
+launches with read-only or workspace-write settings. Codex uses
+`danger-full-access` inside that boundary to avoid a second Seatbelt application,
+which can fail at startup with `sandbox_apply: Operation not permitted`.
+The enclosing profile still protects
 operator credentials and sockets. The planner has read-only project access,
 with write access to its private per-launch temporary directory and these
 outputs under the edition's state directory:

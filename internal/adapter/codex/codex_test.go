@@ -12,6 +12,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/adapter"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 type capturingRunner struct {
@@ -92,7 +93,7 @@ func TestProbeRejectsCLIWithoutRequiredFlags(t *testing.T) {
 	}
 }
 
-func TestGovernedRunUsesExternalSandboxAndNormalizesJSONL(t *testing.T) {
+func TestRunUsesEditionSandboxAndNormalizesJSONL(t *testing.T) {
 	runner := &capturingRunner{result: adapter.ProcessResult{
 		Stdout: []byte("{\"type\":\"thread.started\",\"thread_id\":\"thread-123\"}\n" +
 			"{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"done\"}}\n"),
@@ -110,12 +111,17 @@ func TestGovernedRunUsesExternalSandboxAndNormalizesJSONL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"exec", "--json", "-C", "/repo/task", "--ephemeral", "--ignore-user-config", "--dangerously-bypass-approvals-and-sandbox", "-"}
+	want := []string{"exec", "--json", "-C", "/repo/task", "--ephemeral", "--ignore-user-config"}
+	if workerlaunch.OSConfinement {
+		want = append(want, "--dangerously-bypass-approvals-and-sandbox", "-")
+	} else {
+		want = append(want, "--sandbox", "workspace-write", "-")
+	}
 	if !slices.Equal(runner.command.Args, want) {
 		t.Fatalf("args = %#v, want %#v", runner.command.Args, want)
 	}
 	joined := strings.Join(runner.command.Args, " ")
-	for _, forbidden := range []string{"--sandbox", "workspace-write", "danger-full-access", "--search", "--dangerously-bypass-hook-trust"} {
+	for _, forbidden := range []string{"danger-full-access", "--search", "--dangerously-bypass-hook-trust"} {
 		if strings.Contains(joined, forbidden) {
 			t.Fatalf("forbidden flag %q in %s", forbidden, joined)
 		}
@@ -137,7 +143,12 @@ func TestRunPassesTypedModelToNativeCLI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"exec", "--json", "-C", "/repo/task", "--ephemeral", "--ignore-user-config", "--model", "gpt-5-codex", "--dangerously-bypass-approvals-and-sandbox", "-"}
+	want := []string{"exec", "--json", "-C", "/repo/task", "--ephemeral", "--ignore-user-config", "--model", "gpt-5-codex"}
+	if workerlaunch.OSConfinement {
+		want = append(want, "--dangerously-bypass-approvals-and-sandbox", "-")
+	} else {
+		want = append(want, "--sandbox", "workspace-write", "-")
+	}
 	if !slices.Equal(runner.command.Args, want) {
 		t.Fatalf("args = %#v, want %#v", runner.command.Args, want)
 	}

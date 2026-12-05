@@ -36,7 +36,7 @@ func TestMarshalMCPInvocationConfiguration(t *testing.T) {
 				if args[len(args)-1] != "prompt" {
 					t.Fatal("MCP flags replaced the prompt")
 				}
-				if runtime.GOOS == "darwin" {
+				if workerlaunch.OSConfinement && runtime.GOOS == "darwin" {
 					if !strings.Contains(strings.Join(args, " "), `mcp_servers.marshal.command="/usr/bin/nc"`) {
 						t.Fatal("missing scoped relay")
 					}
@@ -94,6 +94,9 @@ func TestMarshalProviderMatchesConfigureMarshal(t *testing.T) {
 }
 
 func TestDarwinCodexMCPRelayIsScopedAndReconnects(t *testing.T) {
+	if !workerlaunch.OSConfinement {
+		t.Skip("requires Marshal OS confinement in the governed edition")
+	}
 	if runtime.GOOS != "darwin" {
 		t.Skip("macOS relay")
 	}
