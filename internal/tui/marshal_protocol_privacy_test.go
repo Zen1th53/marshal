@@ -209,7 +209,10 @@ func TestMarshalRestartRebuildsHiddenDelivery(t *testing.T) {
 				w.tmuxSession = fixtureTmuxNamespace(t, root)
 				a := &activeTmuxAgent{provider: provider, binary: provider, paneID: "%chat", window: "chat", sessionID: "bound-session", args: []string{"MARSHAL PROTOCOL\nlegacy visible kickoff"}}
 				restartErr := w.restartMarshalChat(t.Context(), a, root)
-				if provider == "opencode" || provider == "antigravity" {
+				if (provider == "opencode" || provider == "antigravity") && !editionExtreme {
+					// The governed edition needs OS confinement for these
+					// chats; the default edition starts them under their own
+					// permission modes and checks them below like the others.
 					if _, ok := probeMarshalOSSandbox(t.Context()); !ok {
 						if cause := marshalStartCause(restartErr); cause == nil || !strings.Contains(cause.Error(), "falling back to scoped tool-only read") {
 							t.Fatalf("restart without OS confinement: %v (%v)", restartErr, cause)

@@ -163,10 +163,14 @@ func TestWorkspaceMarshalChatConfinement(t *testing.T) {
 	if got := w.guard.marshalWrites; got != want {
 		t.Fatalf("guard told %v, want %v", got, want)
 	}
+	// The default edition starts agy's chat under agy's own permission
+	// modes; the governed edition refuses it without OS confinement.
 	if _, err := w.confineWorkspaceMarshalChat(context.Background(), "agy", root, []string{"--prompt-interactive", "Hello."}); err == nil {
-		if _, supported := probeMarshalOSSandbox(context.Background()); !supported {
+		if _, supported := probeMarshalOSSandbox(context.Background()); !supported && !editionExtreme {
 			t.Fatal("unconfined provider launch was allowed")
 		}
+	} else if editionExtreme {
+		t.Fatalf("default edition refused agy's own chat: %v", err)
 	}
 	if got := w.guard.marshalWrites; got != marshalWritesUnblocked {
 		t.Fatalf("agy: guard told %v", got)

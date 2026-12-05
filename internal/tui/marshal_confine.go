@@ -30,8 +30,10 @@ import (
 //     .marshal/marshal (plan pack and task list) and .marshal/proposals.
 //     It covers shell commands and Codex's own file edits (apply_patch).
 //   - Claude Code: see claudeMarshalConfineFlags (per edition).
-//   - Other providers require supported OS isolation before execution.
-//     When that is unavailable, project-bound launches are refused.
+//   - Other providers (OpenCode, Antigravity): in the governed edition they
+//     require supported OS isolation, and without it project-bound launches
+//     are refused. The default edition starts them under their own
+//     permission modes; the plan-only guard reports a project change.
 //
 // With execution rights small-tasks the owner lets the Marshal do small work
 // itself, and nothing is added.
@@ -367,7 +369,11 @@ const (
 	confinementGovernedOperator marshalConfinementMechanism = "governed-operator-gate"
 	confinementSmallTasksScoped marshalConfinementMechanism = "small-tasks-scoped-worktree"
 	confinementToolOnlyRead     marshalConfinementMechanism = "tool-only-read"
-	confinementRefused          marshalConfinementMechanism = "refused"
+	// confinementProviderOwn is the default edition's launch of a provider
+	// with no proved read-only flags (OpenCode, Antigravity): its own
+	// permission modes apply and the plan-only guard watches the project.
+	confinementProviderOwn marshalConfinementMechanism = "provider-own-permissions"
+	confinementRefused     marshalConfinementMechanism = "refused"
 )
 
 // marshalConfinementRequest describes one out-of-run launch, permission or
@@ -727,6 +733,18 @@ func evaluateMarshalConfinement(req marshalConfinementRequest) marshalConfinemen
 			d.Reason = "verified provider read-only confinement protects worktree and Git metadata"
 			return d
 		}
+		if edition == "default" && providerOwnPermissionChat(provider) {
+			// The default edition wraps no agent in Marshal's own OS sandbox
+			// (0.4.10): OpenCode and Antigravity run under their own
+			// permission modes, as their workers do. The chat still opens in
+			// the provider's own interface; the plan-only guard reports any
+			// project change it makes (marshalWritesUnblocked), and Git
+			// detection stays independent.
+			d.Mechanism = confinementProviderOwn
+			d.Allowed = true
+			d.Reason = "default edition: the provider's own permission modes apply; the plan-only guard reports any project change"
+			return d
+		}
 		d.Mechanism = confinementToolOnlyRead
 		d.Allowed = true
 		d.ToolOnlyFallback = true
@@ -995,4 +1013,16 @@ const claudeMarshalChatTools = "Read,Glob,Grep,Edit,Write"
 // release can be adopted; it only lacks the plan-writing tools.
 func claudeMarshalChatToolList(v string) bool {
 	return v == claudeMarshalChatTools || v == "Read,Glob,Grep"
+}
+
+// providerOwnPermissionChat reports whether provider is one whose Marshal chat
+// the default edition starts under the provider's own permission modes when
+// Marshal has no proved read-only flags for it: OpenCode and Antigravity. An
+// unknown provider is never started that way.
+func providerOwnPermissionChat(provider string) bool {
+	switch canonicalNeutralProvider(provider) {
+	case "opencode", "antigravity", "agy":
+		return true
+	}
+	return false
 }

@@ -1,7 +1,9 @@
 package startup
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +11,7 @@ import (
 
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/marshalsteps"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/store"
 )
@@ -26,6 +29,7 @@ func ObserveReadiness(ctx context.Context, p Prober, root string, policy marshal
 	}
 	settings := marshal.DefaultSettings()
 	providers := map[string]marshal.ProviderReadiness{}
+	signedOut := map[string]bool{}
 	if root != "" && statepath.CheckPath(root, filepath.Join(root, statepath.DirName, "state.db")) == nil {
 		if st, err := store.OpenReadOnly(ctx, filepath.Join(root, statepath.DirName, "state.db")); err == nil {
 			defer st.Close()
@@ -46,6 +50,7 @@ func ObserveReadiness(ctx context.Context, p Prober, root string, policy marshal
 							reason := strings.ToLower(status.LastLimitReason)
 							if status.LastLimitAt.After(status.VerifiedAt) && (strings.Contains(reason, "authentication required") || strings.Contains(reason, "not logged in") || strings.Contains(reason, "not signed in")) {
 								signedIn = false
+								signedOut[spec.ID] = true
 							}
 							providers[spec.ID] = marshal.ProviderReadiness{SignedIn: signedIn}
 							if status.LimitUntil.After(time.Now()) {
@@ -74,7 +79,25 @@ func ObserveReadiness(ctx context.Context, p Prober, root string, policy marshal
 		}
 		providers[name] = fact
 	}
-	return marshal.ComputeReadiness(planner, providers, policy)
+	verdict := marshal.ComputeReadiness(planner, providers, policy)
+	// A Marshal chat that has answered on the planner's provider within the
+	// last day proves that provider installed and signed in: it is working
+	// as the Marshal, so it is not "not checked". The evidence only ever
+	// improves the verdict: when counting it would leave a hard blocker
+	// (for example a final check no checked provider can run), the verdict
+	// without it stands. Explicit sign-out evidence still wins.
+	if f := providers[planner]; planner != "" && root != "" && f.Installed && f.AuthUnknown && !signedOut[planner] && marshalChatAnswered(root, planner, time.Now()) {
+		proven := make(map[string]marshal.ProviderReadiness, len(providers))
+		for name, fact := range providers {
+			proven[name] = fact
+		}
+		f.SignedIn, f.AuthUnknown = true, false
+		proven[planner] = f
+		if better := marshal.ComputeReadiness(planner, proven, policy); better.Blocker == "" || better.SetupPending {
+			return better
+		}
+	}
+	return verdict
 }
 
 func readinessCheck(r marshal.Readiness) Check {
@@ -85,4 +108,73 @@ func readinessCheck(r marshal.Readiness) Check {
 		c.Remedy = r.Blocker
 	}
 	return c
+}
+
+// marshalChatAnsweredFor is how long a Marshal chat's answer counts as
+// sign-in evidence: as long as a harness check does.
+const marshalChatAnsweredFor = 24 * time.Hour
+
+// marshalChatAnswered reports whether the Marshal chat on provider has run a
+// model within marshalChatAnsweredFor of now, so the CLI is installed and
+// signed in. Either record proves it:
+//   - the chat binding (.marshal/tmux-chat.json) names provider and holds a
+//     conversation the provider itself recorded (bound only once it answered
+//     a turn: Claude Code, Codex);
+//   - in the default edition, the Marshal's step log
+//     (.marshal/marshal/steps.jsonl) opened its newest session on provider:
+//     a session is opened there only when the Marshal calls a MARSHAL tool,
+//     which takes a model turn (any provider with MARSHAL's tools, OpenCode
+//     included). The governed edition does not read it: the Marshal chat
+//     itself may write that directory.
+//
+// It reads private state files and starts no process.
+func marshalChatAnswered(root, provider string, now time.Time) bool {
+	want, ok := providerspec.Lookup(provider)
+	if !ok {
+		return false
+	}
+	same := func(name string) bool {
+		got, ok := providerspec.Lookup(name)
+		return ok && got.ID == want.ID
+	}
+	if data, ok := freshStateFile(root, filepath.Join(statepath.DirName, "tmux-chat.json"), now); ok {
+		var binding struct {
+			Provider  string `json:"provider"`
+			SessionID string `json:"session_id"`
+		}
+		if json.Unmarshal(data, &binding) == nil && strings.TrimSpace(binding.SessionID) != "" && same(binding.Provider) {
+			return true
+		}
+	}
+	if !marshalStepsEvidence {
+		return false
+	}
+	data, ok := freshStateFile(root, filepath.Join(statepath.DirName, marshalsteps.Dir, marshalsteps.FileName), now)
+	if !ok {
+		return false
+	}
+	session := ""
+	var at time.Time
+	for _, line := range bytes.Split(data, []byte("\n")) {
+		var l marshalsteps.Line
+		if json.Unmarshal(line, &l) == nil && l.Kind == "start" {
+			session, at = l.Provider, l.At
+		}
+	}
+	return session != "" && same(session) && !at.After(now.Add(time.Minute)) && now.Sub(at) <= marshalChatAnsweredFor
+}
+
+// freshStateFile reads the state file rel under root when it is a regular
+// file inside the state directory written within marshalChatAnsweredFor.
+func freshStateFile(root, rel string, now time.Time) ([]byte, bool) {
+	path := filepath.Join(root, rel)
+	if statepath.CheckPath(root, path) != nil {
+		return nil, false
+	}
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() || now.Sub(info.ModTime()) > marshalChatAnsweredFor || info.Size() > 1<<20 {
+		return nil, false
+	}
+	data, err := os.ReadFile(path)
+	return data, err == nil
 }

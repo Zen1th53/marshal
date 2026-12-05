@@ -9,8 +9,14 @@ import (
 
 func (in v2MarshalIn) readiness() marshal.Readiness {
 	providers := map[string]marshal.ProviderReadiness{}
+	planner := in.marshalProvider()
 	for _, name := range v2ProviderOrder {
 		p := in.provider(name)
+		if name == planner {
+			// The planner is judged on the model its chat runs (agy:
+			// Gemini), as the pickers judge it.
+			p = in.marshalSide(name)
+		}
 		// Sign-in is known false only when a check said so; a provider at a
 		// limit or not checked yet has unknown sign-in.
 		fact := marshal.ProviderReadiness{Disabled: !in.Probe.Settings.ProviderEnabled(name), Installed: p.Installed, SignedIn: p.SignedIn, AuthUnknown: !p.SignedIn && p.State != "not signed in" && p.State != "not installed"}
@@ -23,7 +29,7 @@ func (in v2MarshalIn) readiness() marshal.Readiness {
 		providers[name] = fact
 	}
 	policy := in.Probe.Settings.ReviewPolicy
-	return marshal.ComputeReadiness(in.marshalProvider(), providers, policy)
+	return marshal.ComputeReadiness(planner, providers, policy)
 }
 
 // executionReadiness is the verdict the Board, web board and status line

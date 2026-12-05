@@ -10,3 +10,7 @@ const (
 	// user, in plain words, for `marshal setup`.
 	ultraReadySummary = "Marshal can run several tasks at once, each one reviewed and checked (ULTRA mode)."
 )
+
+// marshalStepsEvidence is whether the Marshal's step log counts as evidence
+// that the Marshal's provider ran a model (see marshalChatAnswered).
+const marshalStepsEvidence = true

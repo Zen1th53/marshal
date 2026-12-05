@@ -51,6 +51,10 @@ type homePrimary struct {
 	label string
 	kind  string // paused, requirements, retry, verify, telemetry
 	task  string // the task a retry retries, the provider a verify checks
+	// leads is set on a verify of the provider the live Marshal chat runs
+	// on: it is working, so it is never called "not checked yet"; only its
+	// workers need the check.
+	leads bool
 }
 
 // homeIn is what the home screen's From you reads besides the view model:
@@ -59,6 +63,10 @@ type homeIn struct {
 	retry, verify string
 	// mustCheck is the provider whose missing check refused work.
 	mustCheck string
+	// leading is the provider the live Marshal chat runs on, "" when no
+	// chat is live: working as the Marshal, it is never offered as "not
+	// checked yet".
+	leading string
 }
 
 // homePrimaryOf is b's safe action: the paused card's Enter (retry, move
@@ -82,10 +90,10 @@ func homePrimaryOf(b vm.Board, in homeIn) homePrimary {
 	case !b.NowLine.FromYouOK || b.NowLine.ChatAsked:
 		return homePrimary{}
 	case in.mustCheck != "":
-		return homePrimary{label: "check " + in.mustCheck + " (one model call)", kind: "verify", task: in.mustCheck}
+		return homePrimary{label: "check " + in.mustCheck + " (one model call)", kind: "verify", task: in.mustCheck, leads: in.mustCheck == in.leading}
 	case b.Ready.TelemetryAsk:
 		return homePrimary{label: "keep them on · t turns them off", kind: "telemetry"}
-	case in.verify != "" && b.Top.Run == "":
+	case in.verify != "" && in.verify != in.leading && b.Top.Run == "":
 		return homePrimary{label: "check " + in.verify + " (one model call)", kind: "verify", task: in.verify}
 	}
 	return homePrimary{}
@@ -148,6 +156,9 @@ func homeFromYou(b vm.Board, p homePrimary) (string, bool) {
 		case "retry":
 			return p.task + " is stuck — y " + p.label, true
 		case "verify":
+			if p.leads {
+				return p.task + " runs the Marshal; its workers need one check — y " + p.label, true
+			}
 			return p.task + " is not checked yet — y " + p.label, true
 		case "":
 			if homeSignIn(b) {
@@ -489,6 +500,9 @@ func (w *Workspace) homeIn() homeIn {
 	w.firstUse.mu.Lock()
 	in.mustCheck = w.firstUse.needCheck
 	w.firstUse.mu.Unlock()
+	if chat := w.v2LiveChat(); chat.Live {
+		in.leading = providerWorker(chat.Provider)
+	}
 	return in
 }
 

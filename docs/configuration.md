@@ -243,7 +243,7 @@ marshal --json memory list
 | `MARSHAL_WEB_OPEN` | `0` keeps the browser closed when the Board starts: the Web Board still starts, and `w` or `/marshal web` opens it. Unset (the default) opens it in your browser where there is a display. |
 | `MARSHAL_NO_USAGE_PROBES` | Any non-empty value stops Marshal from probing provider usage; admission usage is then unknown, and unknown usage never bypasses quota. |
 | `MARSHAL_REDUCED_MOTION` | Any value other than empty or `0` turns Board animation off. |
-| `MARSHAL_OPENCODE_MODEL` | The model Marshal uses for OpenCode, including its harness verification. |
+| `MARSHAL_OPENCODE_MODEL` | The model Marshal uses for OpenCode, including its harness verification, the Marshal chat and OpenCode sessions opened from the Board, when no model was chosen with `/model select opencode`. It reaches the Board started by `marshal`. |
 | `MARSHAL_CODEX_TRUST_PROFILE` | Default edition: `off` stops Marshal from adding its trust profile to Codex launches. |
 | `BOARD_TRUECOLOR` | `1` draws the Board in 24-bit colour, as `COLORTERM=truecolor` or `24bit` does, for a terminal that takes 24-bit colour but does not set `COLORTERM`. |
 

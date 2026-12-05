@@ -54,9 +54,9 @@ type Readiness struct {
 	Blocker            string
 	Guarantee          string
 	NeedsConfirmation  bool
-	// SetupPending marks a planner blocker that is a setup step not taken
-	// yet (no planner chosen, or its sign-in not checked yet) rather than an
-	// observed failure.
+	// SetupPending marks a blocker that is a setup step not taken yet (no
+	// planner chosen, its sign-in not checked yet, or a final checker that
+	// would qualify not checked yet) rather than an observed failure.
 	SetupPending bool
 }
 
@@ -115,6 +115,15 @@ func ComputeReadiness(planner string, providers map[string]ProviderReadiness, po
 		r.Blocker = "Final check needs a qualified provider allowed by final-provider: sign in, or approve a checks-only policy with `/marshal settings final-model off`."
 		if len(exclusions) > 0 {
 			r.Blocker += " " + strings.Join(exclusions, "; ")
+		}
+		// An installed provider not checked yet that would qualify makes
+		// this a setup step not taken, not an observed failure.
+		for _, name := range []string{"claude", "codex", "agy", "opencode"} {
+			p := providers[name]
+			if p.Installed && p.AuthUnknown && len(FinalCheckerGaps(name, p.Installed, p.Disabled, p.Unavailable, r.ReviewPolicy)) == 0 {
+				r.SetupPending = true
+				break
+			}
 		}
 	}
 	r.Guarantee = "Independent hand-in review is required."

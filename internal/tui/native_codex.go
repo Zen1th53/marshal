@@ -244,11 +244,6 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 			watch.consume, peerCapture = w.sessionMemoryConsume(ctx, authority.runtime, len(marshalBrief) > 0, &imported)
 		}
 	}
-	if provider == "opencode" && openCodeUsesModelPreference(args) {
-		if selected := strings.TrimSpace(os.Getenv("MARSHAL_OPENCODE_MODEL")); selected != "" {
-			args = append([]string{"--model", selected}, args...)
-		}
-	}
 	if watch.consume == nil {
 		return "", fmt.Errorf("native %s memory capture requires an attached runtime; open marshal tui in an initialized project (marshal init), then retry", label)
 	}
@@ -419,6 +414,8 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 		inboxNote := inboxBriefingNote(root, provider)
 		if len(marshalBrief) > 0 {
 			inboxNote += marshalInboxBriefingNote()
+		} else {
+			inboxNote += plainSessionBriefingNote(provider)
 		}
 		briefing, err := w.crossAgentBriefing(ctx, provider)
 		switch {
@@ -508,6 +505,17 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 				dir.remove()
 			}
 			return "", fmt.Errorf("session MCP configuration: %w", err)
+		}
+	}
+	if provider == "opencode" {
+		// OpenCode's TUI takes no --model: the model and the subagent
+		// refusal go in its per-launch config (openCodeLaunchEnv).
+		briefingEnv, err = w.openCodeSessionEnv(ctx, briefingEnv, argsNameModel(args))
+		if err != nil {
+			if dir != nil {
+				dir.remove()
+			}
+			return "", fmt.Errorf("OpenCode launch configuration: %w", err)
 		}
 	}
 
@@ -864,6 +872,10 @@ func marshalChatEffortArgs(provider, root string, args []string, effort string) 
 }
 
 func (w *Workspace) marshalChatEffortArgs(ctx context.Context, provider, root string, args []string) ([]string, error) {
+	if canonicalNeutralProvider(provider) == "agy" {
+		// The agy Marshal runs Gemini 4 Neon (marshal_chat_model.go).
+		return withAgyMarshalModel(ctx, root, args), nil
+	}
 	if canonicalNeutralProvider(provider) != "codex" || codexConfigOverrides(args, "model_reasoning_effort") || codexArgsHave(args, "-p", "--profile") {
 		return args, nil
 	}

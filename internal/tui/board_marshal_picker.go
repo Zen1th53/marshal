@@ -40,6 +40,9 @@ type marshalPickerState struct {
 	open   bool
 	cursor int
 	cfg    pickerFor
+	// note is the overlay's own line saying why the last choice was
+	// refused; it is drawn inside the overlay, where the person looks.
+	note string
 }
 
 // marshalPickerView is a frame's copy of the picker, read under the lock once
@@ -51,6 +54,7 @@ type marshalPickerView struct {
 	cands   []pickerCand
 	current string
 	next    string
+	note    string
 }
 
 // boardMarshalCandidates reads the installed Marshal providers' limits when the
@@ -131,6 +135,7 @@ func (w *Workspace) marshalPickerPaint() marshalPickerView {
 		cands:   append([]pickerCand(nil), cfg.cands...),
 		current: cfg.current,
 		next:    cfg.next,
+		note:    w.marshalPicker.note,
 	}
 }
 
@@ -148,7 +153,7 @@ func (w *Workspace) openPickerFor(cfg pickerFor) {
 		}
 	}
 	w.marshalPicker.mu.Lock()
-	w.marshalPicker.open, w.marshalPicker.cfg, w.marshalPicker.cursor = true, cfg, cursor
+	w.marshalPicker.open, w.marshalPicker.cfg, w.marshalPicker.cursor, w.marshalPicker.note = true, cfg, cursor, ""
 	w.marshalPicker.mu.Unlock()
 	w.requestRepaint()
 }
@@ -177,7 +182,7 @@ func (w *Workspace) openMarshalPicker(ctx context.Context) {
 
 func (w *Workspace) closeMarshalPicker() {
 	w.marshalPicker.mu.Lock()
-	w.marshalPicker.open, w.marshalPicker.cfg, w.marshalPicker.cursor = false, pickerFor{}, 0
+	w.marshalPicker.open, w.marshalPicker.cfg, w.marshalPicker.cursor, w.marshalPicker.note = false, pickerFor{}, 0, ""
 	w.marshalPicker.mu.Unlock()
 	w.requestRepaint()
 }
@@ -266,19 +271,28 @@ func (w *Workspace) applyPickerChoice(ctx context.Context, i int) {
 	}
 	cand := w.marshalPicker.cfg.cands[i]
 	apply := w.marshalPicker.cfg.apply
-	w.marshalPicker.mu.Unlock()
 	if cand.out {
-		fig := "out of limit"
-		if !cand.until.IsZero() {
-			fig += " until " + resetClock(cand.until, time.Now())
-		}
-		w.setOutput(marshalDisplayName(cand.provider)+" is "+fig+".", false)
+		// The overlay stays open and says why on its own line; the footer
+		// line under it is not where the person looks.
+		w.marshalPicker.cursor = i
+		w.marshalPicker.note = strings.TrimSpace(pickerRefusal(cand, time.Now()))
+		w.marshalPicker.mu.Unlock()
+		w.setOutput(w.marshalPickerNote(), false)
+		w.requestRepaint()
 		return
 	}
+	w.marshalPicker.mu.Unlock()
 	w.closeMarshalPicker()
 	if apply != nil {
 		apply(ctx, cand.provider)
 	}
+}
+
+// marshalPickerNote is the overlay's refusal line, "" when none.
+func (w *Workspace) marshalPickerNote() string {
+	w.marshalPicker.mu.Lock()
+	defer w.marshalPicker.mu.Unlock()
+	return w.marshalPicker.note
 }
 
 // clickMarshalPicker applies the row a click reached, named by its provider.
@@ -380,10 +394,7 @@ func (v boardVisual) marshalPickerOverlay(r layout.Rect, view marshalPickerView)
 		colour := ""
 		switch {
 		case c.out:
-			figure = "out of limit"
-			if !c.until.IsZero() {
-				figure += " until " + resetClock(c.until, v.now)
-			}
+			figure = outFigure(c, v.now)
 			colour = "failed"
 		case !c.known:
 			// The launch picker's and vitals' word: the provider may still
@@ -396,7 +407,7 @@ func (v boardVisual) marshalPickerOverlay(r layout.Rect, view marshalPickerView)
 				colour = "dim"
 			}
 		}
-		row := marker + glyph + PadRight(marshalDisplayName(c.provider), 13) + " " + PadRight(mark, 4) + " " + figure
+		row := marker + glyph + PadRight(marshalDisplayName(c.provider), 13) + " " + PadRight(mark, 4) + " " + figure + openCodeModelNote(c)
 		// Every row says whether a lane is running on it.
 		if c.busy {
 			row += "   busy"
@@ -419,7 +430,16 @@ func (v boardVisual) marshalPickerOverlay(r layout.Rect, view marshalPickerView)
 	if title == "" {
 		title = " WHO PLANS? "
 	}
+	if view.note != "" {
+		// Why the last choice was refused, inside the overlay.
+		body = append(body, "", v.fg("failed", view.note))
+	}
 	hint := "Enter keep · " + arrows + " or click change · 1-" + strconv.Itoa(len(view.cands)) + " pick · Esc keep"
+	if view.cursor >= 0 && view.cursor < len(view.cands) && view.cands[view.cursor].out {
+		// Enter cannot take a row that is out of limit: the hint never
+		// promises it.
+		hint = arrows + " or click change · 1-" + strconv.Itoa(len(view.cands)) + " pick · Esc keep"
+	}
 	out := []string{th.BoxTopLeft + th.BoxHoriz + v.bold(v.fg("white", title)) + strings.Repeat(th.BoxHoriz, max(0, w-3-VisibleLen(title))) + th.BoxTopRight}
 	for _, l := range body {
 		out = append(out, th.BoxVert+" "+PadCell(l, inner)+" "+th.BoxVert)
