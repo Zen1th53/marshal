@@ -6466,8 +6466,8 @@
     },
     {
       "path": "internal/cli/mcp_stdio_test.go",
-      "sha256": "511e4a473869caba47788a7e9424c2c7ecf408ad617ecef221566a21175a03a7",
-      "bytes": 2021
+      "sha256": "5848c1a54b2b89d0d9b208d9192ef4ff0907c51d07b89925fbfecb4110f05030",
+      "bytes": 2058
     },
     {
       "path": "internal/cli/memory_cli.go",
@@ -14026,8 +14026,8 @@
     },
     {
       "path": "internal/tui/board_home.go",
-      "sha256": "56167442a4a684141ad975d6b60706869af36fa2236cc550b11f56862814696b",
-      "bytes": 24055
+      "sha256": "80b026d41db438ce2bf03fcf35c2fee3b2bd0b8c32494c2bbdc653ab81f365fe",
+      "bytes": 24017
     },
     {
       "path": "internal/tui/board_home_test.go",
@@ -14056,12 +14056,12 @@
     },
     {
       "path": "internal/tui/board_keymap.go",
-      "sha256": "6c3d2e0ac396e24ae64ed52c7b56bdc31128168d5a7111ba5c6443ca6a60905a",
-      "bytes": 32611
+      "sha256": "348422ff423c6ca25d9af009ec9498dd68b4c62679e554ee09a57a4c1bef71fd",
+      "bytes": 32866
     },
     {
       "path": "internal/tui/board_keymap_test.go",
-      "sha256": "77167a12cb2773f9163d0f316833c8c3fff8c2fc38720d1576b386ff38f5643e",
+      "sha256": "4f385d194b6c6c429e71d0c8b948f93a369b90ebaff0c29238482ae4bef9765c",
       "bytes": 9786
     },
     {
@@ -15756,8 +15756,8 @@
     },
     {
       "path": "internal/tui/marshal_model_switch_test.go",
-      "sha256": "404fef49ea123e30d6d4c5eb549705947a4d09fc5ee0d60efd891e5efbd7a453",
-      "bytes": 11275
+      "sha256": "75e4fb75b432823dfbb9fe34aa0bc83c0b3864a399e401d815e5baa151e395da",
+      "bytes": 11516
     },
     {
       "path": "internal/tui/marshal_native_stop_test.go",
@@ -17366,12 +17366,12 @@
     },
     {
       "path": "internal/tui/testdata/board/help-governed-split-120x40.golden",
-      "sha256": "c34e50ea3e63e88e292153378d154e2c6197ef16c2b03f37d93d018eb716ca4e",
-      "bytes": 7776
+      "sha256": "a261453458b9af5bba5d08c967e8b5394cf7d3fea482e6cd2cf07cf3295fdeae",
+      "bytes": 7745
     },
     {
       "path": "internal/tui/testdata/board/help-governed-split-80x24.golden",
-      "sha256": "9be750c26927299c578afbd72f4a2d409105aaa3c61406c25720881818f892f9",
+      "sha256": "f3a8edadd3b759f1cc5cee46d214e361ebd696b1f6a5333daf4f727a5a01e0ae",
       "bytes": 3715
     },
     {

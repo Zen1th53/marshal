@@ -289,6 +289,11 @@ func TestMarshalChatStartupUsesPersistedProvider(t *testing.T) {
 		t.Fatal(err)
 	}
 	fixtureTmuxNamespace(t, root)
+	// An attached project has chosen its work mode; a new one holds the
+	// chat's first start until the choice (afterWorkModeChoice).
+	if _, err := w.marshalSettings(t.Context(), []string{"work-mode", "auto"}); err != nil {
+		t.Fatal(err)
+	}
 	readyLaunch(w)
 	w.InitTmux(root)
 	w.tmuxMu.Lock()

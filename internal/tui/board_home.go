@@ -97,7 +97,7 @@ func homePrimaryOf(b vm.Board, in homeIn) homePrimary {
 		// The From-you line is the Manual run's next command: y runs it,
 		// or the check that lets a refused build start.
 		if in.manual.check != "" {
-			return homePrimary{label: "check " + in.manual.check + " (one model call)", kind: "verify", task: in.manual.check, leads: in.manual.check == in.leading}
+			return homePrimary{label: "check " + in.manual.check + " (one model call)", kind: "verify", task: in.manual.check}
 		}
 		return homePrimary{label: in.manual.label(), kind: "manual", task: in.manual.task, manual: in.manual}
 	case !b.NowLine.FromYouOK || b.NowLine.ChatAsked:
