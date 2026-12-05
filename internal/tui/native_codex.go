@@ -473,6 +473,9 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 		if args, err = w.confineWorkspaceMarshalChat(ctx, provider, root, args); err != nil {
 			return "", marshalNotStarted(provider, fmt.Errorf("read-only launch settings failed: %w", err))
 		}
+		if provider == "codex" && codexConfigOverrides(args, codexPlannerSandboxConfig) {
+			watch.codexAdditionalCWD = statepath.Path(watch.root, "marshal")
+		}
 		// MARSHAL's private state is read through its tools only
 		// (marshal_state_guard.go), whatever the execution rights.
 		args = denyMarshalStateFiles(provider, args)
@@ -895,12 +898,13 @@ type nativeHistoryWatch struct {
 	// captureTools records tool calls and their results alongside conversation,
 	// so a later session can see what the agent actually ran and changed rather
 	// than only what it said about it.
-	captureTools bool
-	dir, root    string
-	indexPath    string
-	indexDirty   bool
-	indexSaved   bool
-	seen         map[string]string
+	captureTools       bool
+	dir, root          string
+	codexAdditionalCWD string
+	indexPath          string
+	indexDirty         bool
+	indexSaved         bool
+	seen               map[string]string
 	// resume is where the last sync stopped in each Claude history. It
 	// outlives the Capture built for each sync, so a live chat's growing
 	// history is read from there rather than decoded from the start every
@@ -940,6 +944,7 @@ func (w *nativeHistoryWatch) sharedCapture() (*nativehistory.Capture, error) {
 	}
 	return nativehistory.NewAt(provider, w.dir, w.root,
 		nativehistory.WithAuthorize(w.authorized), nativehistory.WithChatFile(w.chatFile),
+		nativehistory.WithCodexAdditionalCWD(w.codexAdditionalCWD),
 		nativehistory.WithCaptureTools(w.captureTools), nativehistory.WithIndex(w.indexPath),
 		nativehistory.WithSeen(w.seen), nativehistory.WithIndexState(w.indexSaved, w.indexDirty), nativehistory.WithResume(w.resume),
 		nativehistory.WithConsume(w.consume), nativehistory.WithObserveSession(w.observeSession),

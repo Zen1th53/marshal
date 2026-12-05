@@ -284,9 +284,13 @@ target branch. Reattaching a terminal observes the same host and final run.
 ## Provider sandboxes and governed confinement
 
 The default edition launches providers with their own sandbox and permission
-settings. Codex planning and read-only chat use the native read-only sandbox.
-Codex workers use workspace-write rooted at the task worktree. Claude,
-Antigravity, and OpenCode use their provider-specific permission settings.
+settings. The Codex planner uses Codex's workspace-write sandbox with the
+plan output directory as its working directory and the proposal directory as
+its only additional writable root. It can read project source and write the
+plan pack, draft JSON, ready marker, and file proposals under `.marshal`.
+Codex workers use workspace-write rooted at the task worktree. Claude workers
+dispatched through Process 05 use Claude Code's `acceptEdits` permission mode.
+Antigravity and OpenCode use their provider-specific permission settings.
 Marshal Doctor does not require bubblewrap or Seatbelt in the default edition.
 
 The governed edition adds Marshal's OS confinement. On Linux amd64 and arm64,
@@ -346,11 +350,12 @@ state paths under the provider home. The profile also grants writes to
 files stay read-only. Codex 0.171 requires a writable `auth.json.lock` to commit
 file-backed credentials, so automatic refresh can still fail under this profile.
 
-The outer profile permits Codex's IP connection to its model provider. Tools
-started by Codex share that access because there is no inner sandbox to apply
-Codex's per-tool network restriction. The planner's scoped MCP service handles
-proposal submissions through its launch-specific Unix relay. Codex launches
-outside Marshal's macOS boundary retain their provider sandbox settings.
+The outer profile permits Codex's IP connection to its model provider.
+Tool commands started by Codex share that IP access. The governed macOS
+profile does not enforce Codex's per-tool network restriction. The planner's
+scoped MCP service handles proposal submissions through its launch-specific
+Unix relay. Codex launches outside Marshal's macOS boundary retain their
+provider sandbox settings.
 
 Trusted terminal presentation relays and the egress bootstrap stay outside the
 worker boundary; they run fixed host code, never provider commands. They do not

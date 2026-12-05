@@ -310,6 +310,13 @@ func configureMarshalMCP(provider, root string, args, env []string, dir *briefin
 	var err error
 	switch canonical {
 	case "codex":
+		if marshalChat && !workerlaunch.OSConfinement && codexConfigOverrides(args, codexPlannerSandboxConfig) {
+			briefing := fmt.Sprintf("The project root is %q. Your session starts in the plan output directory. Resolve project-relative paths in the protocol against the project root, including the plan pack, draft, ready marker and proposals.", root)
+			args, _, err = applyBriefing(provider, root, args, briefing, injectDeveloperInstructions)
+			if err != nil {
+				return nil, nil, dir, err
+			}
+		}
 		args = configureCodexMCP(root, args, role, taskID)
 		if dir != nil && dir.mcpToken != "" {
 			args = insertBeforeKickoff("codex", root, args, []string{"-c", `mcp_servers.marshal.env_vars=["MARSHAL_MCP_TOKEN"]`})

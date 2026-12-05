@@ -31,11 +31,11 @@ func hasPair(args []string, flag, value string) bool {
 	return false
 }
 
-func hasCodexReadOnlySandbox(args []string) bool {
+func hasCodexPlannerSandbox(args []string) bool {
 	if workerlaunch.OSConfinement {
 		return hasPair(args, "-c", wantCodexProfile) && hasPair(args, "-c", wantCodexFilesystem)
 	}
-	return hasPair(args, "-s", "read-only")
+	return hasPair(args, "--sandbox", "workspace-write") && codexConfigOverrides(args, codexPlannerSandboxConfig)
 }
 
 // The read-only launch settings each provider's Marshal chat gets, by
@@ -59,18 +59,12 @@ func TestConfineMarshalChatArgsPerProvider(t *testing.T) {
 					t.Fatalf("%s small-tasks was confined: %q", provider, args)
 				}
 			case provider == "codex":
-				want := []string{"-s", "read-only", "Hello."}
-				if workerlaunch.OSConfinement {
-					want = []string{"-c", wantCodexProfile, "-c", wantCodexFilesystem, "Hello."}
+				if !hasCodexPlannerSandbox(args) {
+					t.Fatalf("codex %q: missing planner sandbox in %q", rights, args)
 				}
-				if !slices.Equal(args, want) {
-					t.Fatalf("codex %q args %q, want %q", rights, args, want)
-				}
-				if workerlaunch.OSConfinement {
-					for _, d := range []string{"marshal", "proposals"} {
-						if fi, err := os.Stat(filepath.Join(root, ".marshal", d)); err != nil || !fi.IsDir() {
-							t.Fatalf("codex %q: .marshal/%s not created: %v", rights, d, err)
-						}
+				for _, d := range []string{"marshal", "proposals"} {
+					if fi, err := os.Stat(filepath.Join(root, ".marshal", d)); err != nil || !fi.IsDir() {
+						t.Fatalf("codex %q: .marshal/%s not created: %v", rights, d, err)
 					}
 				}
 			case provider == "claude":
@@ -96,10 +90,8 @@ func TestConfineMarshalChatArgsPerProvider(t *testing.T) {
 	}
 }
 
-// The full Marshal launch for Codex is read-only by default: the permission
-// profile is on the argv, and the shipped edition's workspace-write sandbox
-// is not added beside it. small-tasks keeps the earlier launch.
-func TestPrepareMarshalLaunchCodexReadOnlyByDefault(t *testing.T) {
+// The full launch applies the edition's planner sandbox unless rights are small-tasks.
+func TestPrepareMarshalLaunchCodexUsesPlannerSandbox(t *testing.T) {
 	t.Setenv("MARSHAL_MCP_BINARY", "/bin/marshal")
 	for _, rights := range []marshal.ExecutionRights{"", marshal.RightsReadOnly, marshal.RightsSmallTasks} {
 		root := t.TempDir()
@@ -109,7 +101,7 @@ func TestPrepareMarshalLaunchCodexReadOnlyByDefault(t *testing.T) {
 		}
 		dir.remove()
 		confined := rights != marshal.RightsSmallTasks
-		if got := hasCodexReadOnlySandbox(args); got != confined {
+		if got := hasCodexPlannerSandbox(args); got != confined {
 			t.Fatalf("%q: read-only profile on argv = %v, want %v: %q", rights, got, confined, args)
 		}
 		workspaceWrite := hasPair(args, "-c", `sandbox_mode="workspace-write"`)
@@ -161,7 +153,7 @@ func TestWorkspaceMarshalChatConfinement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !hasCodexReadOnlySandbox(args) {
+	if !hasCodexPlannerSandbox(args) {
 		t.Fatalf("codex Marshal chat not read-only by default: %q", args)
 	}
 	want := marshalWritesUnblocked

@@ -66,7 +66,7 @@ func PrepareSupervised(cmd *exec.Cmd) error {
 
 func prepare(cmd *exec.Cmd, path string) (func(), error) {
 	if !OSConfinement {
-		_, err := prepareLaunch(cmd, path)
+		_, err := prepareLaunch(cmd, path, false)
 		return func() {}, err
 	}
 	bootstrap := socketSandboxCommand(append([]string{cmd.Path}, cmd.Args[1:]...))
@@ -101,20 +101,15 @@ func relayForCodexRules(rules string, argv []string) string {
 	return codexMCPRelay(argv)
 }
 
-func prepareLaunch(cmd *exec.Cmd, path string) (string, error) {
+func prepareLaunch(cmd *exec.Cmd, path string, requireDirectory bool) (string, error) {
 	env := cmd.Env
 	if env == nil {
 		env = os.Environ()
 	}
 	cmd.Env = scrub(env, path)
 	directory := filepath.Dir(path)
-	if OSConfinement {
-		if err := os.Mkdir(directory, 0700); err != nil && !os.IsExist(err) {
-			return "", fmt.Errorf("operator credential directory: %w", err)
-		}
-	}
 	dirInfo, err := os.Lstat(directory)
-	if err != nil && (OSConfinement || !os.IsNotExist(err)) {
+	if err != nil && (requireDirectory || !os.IsNotExist(err)) {
 		return "", err
 	}
 	if err == nil {
@@ -170,7 +165,12 @@ func prepareLaunch(cmd *exec.Cmd, path string) (string, error) {
 }
 
 func prepareCommand(cmd *exec.Cmd, path string, bootstrap bool, additionalRules, codexRelay string) error {
-	canonical, err := prepareLaunch(cmd, path)
+	// Explicitly supervised launches also use this mount target in default
+	// builds. Create it before bubblewrap can make a world-readable mount point.
+	if err := os.Mkdir(filepath.Dir(path), 0700); err != nil && !os.IsExist(err) {
+		return fmt.Errorf("operator credential directory: %w", err)
+	}
+	canonical, err := prepareLaunch(cmd, path, true)
 	if err != nil {
 		return err
 	}

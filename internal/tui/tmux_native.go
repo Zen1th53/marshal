@@ -27,6 +27,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/nativehistory"
 	"github.com/Zen1th53/marshal/internal/tmux"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 	"github.com/Zen1th53/marshal/internal/workerterminal"
 )
 
@@ -407,7 +408,7 @@ func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) er
 	}
 	cmd, err := confineMarshalCommand(ctx, provider, projectRoot, rights, marshalChatCommand(binary, args))
 	if err != nil {
-		return marshalNotStarted(provider, err)
+		return marshalNotStarted(provider, fmt.Errorf("read-only launch settings failed: %w", err))
 	}
 
 	if w.executionHost != nil {
@@ -618,7 +619,7 @@ func (w *Workspace) respawnMarshalChat(ctx context.Context, agent *activeTmuxAge
 	cmd = append(cmd, resumeArgs...)
 	cmd, err = confineMarshalCommand(ctx, provider, root, rights, cmd)
 	if err != nil {
-		return marshalNotStarted(provider, err)
+		return marshalNotStarted(provider, fmt.Errorf("read-only launch settings failed: %w", err))
 	}
 	// The restarted chat keeps its role: its lease retires so the launch
 	// minted above takes over its open requests and submissions.
@@ -2732,6 +2733,9 @@ func (w *Workspace) chatHistoryWatch(root, provider, binary string) *nativeHisto
 		history, _ := nativehistory.HistoryDir(nativehistory.Provider(provider), root)
 		watch = newNativeHistoryWatch(history, root)
 		watch.claude = provider == "claude"
+		if !workerlaunch.OSConfinement && provider == "codex" {
+			watch.codexAdditionalCWD = statepath.Path(watch.root, "marshal")
+		}
 	}
 	if watch == nil {
 		watch = newNativeHistoryWatch("", root)

@@ -23,7 +23,7 @@ import (
 //     approval_policy is "never" so shell commands do not stop for a person,
 //     and the sandbox stays workspace-write. --dangerously-bypass-approvals-
 //     and-sandbox is never used. The Marshal chat is the exception: unless
-//     execution rights are small-tasks it uses Codex's read-only sandbox
+//     execution rights are small-tasks its sandbox writes only planning outputs
 //     (marshal_confine.go). Interactive launches also mark the project
 //     trusted through a MARSHAL-owned Codex profile (see ensureCodexTrustProfile).
 //   - Claude Code: MARSHAL's MCP server tools are pre-allowed for the launch

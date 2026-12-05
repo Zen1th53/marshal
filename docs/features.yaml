@@ -3254,7 +3254,7 @@ features:
 
   - id: edition-constants-misc
     status: unknown
-    name: Default uses provider sandboxes and governed adds Marshal OS confinement
+    name: Default provider sandboxes scope Codex planning writes and Claude worker edits
     editions: [default, governed]
     sources:
       - internal/tui/edition_extreme.go
@@ -3263,11 +3263,14 @@ features:
       - internal/statepath/variant_default.go
       - internal/workerlaunch/confinement_default.go
       - internal/workerlaunch/confinement_governed.go
+      - internal/tui/marshal_confine.go
+      - internal/adapter/claude/claude.go
       - internal/adapter/codex/codex.go
       - internal/doctor/doctor.go
     tests:
       - internal/workerlaunch.TestDefaultProviderLaunchKeepsNativeSandbox
-      - internal/tui.TestDefaultCodexMarshalChatUsesReadOnlySandbox
+      - internal/tui.TestDefaultCodexMarshalChatUsesScopedWorkspaceWrite
+      - internal/adapter/claude.TestClaudeRunPropagatesModelAndUsesEditionPermissions
       - internal/adapter/codex.TestRunUsesEditionSandboxAndNormalizesJSONL
       - internal/doctor.TestDefaultDoctorDoesNotProbeBubblewrap
       - internal/doctor.TestBwrapPlatformBehaviour

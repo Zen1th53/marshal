@@ -199,9 +199,20 @@ func TestMarshalRestartRebuildsHiddenDelivery(t *testing.T) {
 					}
 				}
 				w := NewWorkspace(nil, "project", "session")
-				w.tmuxSession = "test-session"
+				w.tmuxSession = fixtureTmuxNamespace(t, root)
 				a := &activeTmuxAgent{provider: provider, binary: provider, paneID: "%chat", window: "chat", sessionID: "bound-session", args: []string{"MARSHAL PROTOCOL\nlegacy visible kickoff"}}
-				w.restartMarshalChat(context.Background(), a, root)
+				restartErr := w.restartMarshalChat(t.Context(), a, root)
+				if provider == "opencode" || provider == "antigravity" {
+					if _, ok := probeMarshalOSSandbox(t.Context()); !ok {
+						if cause := marshalStartCause(restartErr); cause == nil || !strings.Contains(cause.Error(), "falling back to scoped tool-only read") {
+							t.Fatalf("restart without OS confinement: %v (%v)", restartErr, cause)
+						}
+						return
+					}
+				}
+				if restartErr != nil {
+					t.Fatalf("restart: %v (%v)", restartErr, marshalStartCause(restartErr))
+				}
 				if len(a.args) == 0 {
 					t.Fatal("restart produced no arguments")
 				}
@@ -305,7 +316,7 @@ func TestMarshalHiddenInstructionsSurviveLastProviderOverride(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if args[1] != base[1] || args[3] != base[3]+"\n\nMARSHAL PROTOCOL\nmandatory" {
+			if args[1] != base[1] || !strings.HasPrefix(args[3], base[3]+"\n\nMARSHAL PROTOCOL\nmandatory") {
 				t.Fatal("protocol dropped behind last provider override")
 			}
 		})
