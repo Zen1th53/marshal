@@ -18436,8 +18436,8 @@
     },
     {
       "path": "internal/workerlaunch/codex.go",
-      "sha256": "f5a1c7224edce47fd6616845e6e0488fcd8ae863e612cd31cbab9b452da5737f",
-      "bytes": 12386
+      "sha256": "12bed0f3eac6c7920a4e23187855c00bfb79af383489b1dfe2887d1130793dad",
+      "bytes": 12676
     },
     {
       "path": "internal/workerlaunch/codex_test.go",
@@ -19346,7 +19346,7 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "56ca8bf7c159c49e4992592e517adc696142ec98bb9905b60bfc42c8f5d38894",
+      "sha256": "787f9bebf4af4bd6b31c61b9d7ccf4fa70456c5f10fd295c248a64469b53c832",
       "bytes": 557086
     },
     {
