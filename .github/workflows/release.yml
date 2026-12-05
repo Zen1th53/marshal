@@ -41,24 +41,34 @@ jobs:
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: 'go.mod'
+          cache: false
+
+      # The latest build cache CI saved on main, which built and vetted both
+      # editions; restored only, a tag never saves one.
+      - name: Restore Go build and module cache
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-checks-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-checks-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-
+            go-checks-${{ runner.os }}-
 
       - name: Set up Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: '3.11'
 
+      # The release gate below takes the test suites from the commit's CI run
+      # (MARSHAL_RELEASE_SUITE_FROM_CI), so this job runs no tests and needs
+      # neither tmux, bubblewrap nor socat. A full local qualification without
+      # that variable does need them.
       - name: Install release dependencies
         run: |
           python -m pip install --upgrade pip
           pip install cryptography==49.0.0
-          sudo apt-get update
-          sudo apt-get install -y bubblewrap socat libevent-dev ncurses-dev build-essential bison pkg-config
-          # The TUI requires tmux 3.3a or newer; ubuntu-22.04 ships 3.2a.
-          curl -fsSL https://github.com/tmux/tmux/releases/download/3.4/tmux-3.4.tar.gz -o /tmp/tmux-3.4.tar.gz
-          tar -xzf /tmp/tmux-3.4.tar.gz -C /tmp
-          (cd /tmp/tmux-3.4 && ./configure && make && sudo make install)
-          tmux -V | grep -q '3.4'
-          command -v socat
           go install golang.org/x/vuln/cmd/govulncheck@v1.7.0
 
       - name: Determine Version
@@ -95,13 +105,47 @@ jobs:
             *)   echo "prerelease=false" >> "$GITHUB_OUTPUT" ;;
           esac
 
+      # Only a commit whose own CI run passed is released. A tag may be pushed
+      # while that run is still going, so this step waits for it instead of
+      # failing at once. Only runs from pushes count: a pull request run tests
+      # the merge ref rather than this commit and skips the governed edition.
+      # The commit is the tag's (on a manual dispatch github.sha is the branch
+      # head, not the tag).
       - name: Require a successful CI run on this commit
+        timeout-minutes: 50
         env:
           GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          COMMIT: ${{ steps.version.outputs.commit }}
         run: |
-          count=$(gh api "repos/${{ github.repository }}/actions/workflows/ci.yml/runs?head_sha=${{ github.sha }}&status=success" --jq '.total_count')
-          echo "successful CI runs for ${{ github.sha }}: $count"
-          test "$count" -ge 1
+          deadline=$((SECONDS + 45 * 60))
+          appear_deadline=$((SECONDS + 10 * 60))
+          while :; do
+            runs=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$COMMIT&event=push&per_page=100" \
+              --jq '.workflow_runs[] | "\(.id) \(.status) \(.conclusion // "none")"')
+            if printf '%s\n' "$runs" | grep -q ' completed success$'; then
+              printf '%s\n' "$runs" | grep ' completed success$' | head -n 1 | sed 's/^/successful CI run: /'
+              exit 0
+            fi
+            if [ -z "$runs" ]; then
+              if [ "$SECONDS" -ge "$appear_deadline" ]; then
+                echo "::error::no CI run from a push exists for $COMMIT; release a commit on main that CI has run on"
+                exit 1
+              fi
+              echo "no CI run for $COMMIT yet; waiting"
+            elif ! printf '%s\n' "$runs" | grep -qv ' completed '; then
+              printf '%s\n' "$runs"
+              echo "::error::every CI run for $COMMIT finished without success; re-run CI, then this release"
+              exit 1
+            else
+              printf '%s\n' "$runs" | grep -v ' completed ' | sed 's/^/waiting for CI run: /'
+            fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error::CI on $COMMIT did not finish within 45 minutes"
+              exit 1
+            fi
+            sleep 30
+          done
 
       - name: Run Marshal release gates
         env:
