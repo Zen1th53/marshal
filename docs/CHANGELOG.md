@@ -127,6 +127,10 @@
 - **Board keys act on the Board.** A letter is never typed into the line to the
   Marshal unless `s` opened it. `o`, `q` and `w` work from the views too, and a
   key that does nothing where you are says so.
+- **`w` leaves no spare Web Board link.** `w` showed a second one-use link in
+  the footer on every press, one that stayed valid until used. It now makes
+  only the link your browser opens; the footer names `/marshal web copy` for
+  another screen, and shows the link only when the browser could not take it.
 - **The `.marshal` permissions notice prints names safely.** A file name in
   `.marshal` holding a terminal escape, a carriage return, a direction
   override or bytes that are not UTF-8 is shown quoted with escapes and cut

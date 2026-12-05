@@ -924,6 +924,7 @@ features:
     tests:
       - internal/webboard.TestStartBindsLoopbackWithStrongToken
       - internal/webboard.TestLinkWorksOnceAndASecondUseShutsPagesOut
+      - internal/tui.TestWebBoardKeyMintsOnlyTheLinkItOpens
     docs:
       - docs/board-and-keys.md
     web:

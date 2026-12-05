@@ -274,7 +274,7 @@ func (w *Workspace) marshalWeb() (string, error) {
 		return "", err
 	}
 	// The link comes first, so a narrow footer still shows it whole.
-	const what = " · Web Board: this computer only; the link works once and can act for you, keep it private"
+	const what = webLinkWarning
 	if headlessDisplay() {
 		return url + what + " · no display here: open the link in a browser on this computer", nil
 	}
@@ -327,9 +327,10 @@ func (w *Workspace) openWebBrowser(url, fallback string) (<-chan error, error) {
 var webOpenGrace = 300 * time.Millisecond
 
 // openWebBoardKey is the Board's w: it opens the Web Board in the browser
-// on a fresh one-use link. The private link is shown only where there is
-// no display to open (/marshal web's answer), never otherwise: the home
-// screen's Web line says where the Web Board is without it.
+// on a fresh one-use link, and mints no other. The private link is shown
+// only where no browser could take it: with no display (/marshal web's
+// answer), or when the opener failed, which left that same link unspent.
+// For another screen, /marshal web copy puts a fresh link on the clipboard.
 func (w *Workspace) openWebBoardKey() {
 	if headlessDisplay() {
 		resp, err := w.marshalWeb()
@@ -341,26 +342,16 @@ func (w *Workspace) openWebBoardKey() {
 		w.recordCommandResult("/marshal web", "", err)
 		return
 	}
-	// The browser spends its link as the page opens, so the footer shows a
-	// second, fresh one-use link: the owner can open it on another screen
-	// (over SSH, or when no tab appears).
-	shown, err := w.webBoardLink()
-	if err != nil {
-		shown = ""
-	}
 	// Said before the opener runs: a failure it reports replaces this, and
 	// this never lands after the failure.
-	w.setOutput(webOpeningText(shown), false)
-	if _, err := w.openWebBrowser(url, shown); err != nil {
+	w.setOutput(webOpeningText, false)
+	if _, err := w.openWebBrowser(url, url+webLinkWarning); err != nil {
 		w.recordCommandResult("/marshal web", "", err)
 	}
 }
 
-// webOpeningText is the footer while w opens the Web Board: the printed
-// link comes first, so a narrow footer still shows it whole.
-func webOpeningText(link string) string {
-	if link == "" {
-		return "Web Board: opening in your browser."
-	}
-	return link + " · Web Board: opening in your browser; this link is another one-use link for this computer, keep it private"
-}
+// webOpeningText is the footer while w opens the Web Board.
+const webOpeningText = "Web Board: opening in your browser. For another screen, /marshal web copy puts a fresh link on the clipboard."
+
+// webLinkWarning follows a printed Web Board link.
+const webLinkWarning = " · Web Board: this computer only; the link works once and can act for you, keep it private"
