@@ -7,13 +7,15 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"strings"
+	"time"
+
 	"github.com/Zen1th53/marshal/internal/adapter"
 	"github.com/Zen1th53/marshal/internal/capability"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/policy"
 	"github.com/Zen1th53/marshal/internal/risk"
-	"time"
 )
 
 func privateProcess05Harnesses(r *Runtime) []execution.WorkerHarness {
@@ -131,12 +133,8 @@ func (r *Runtime) executeProcess05OpenCode(ctx context.Context, task execution.T
 	defer finishContext()
 	providerCtx, leaseDone := r.keepWorkerLeaseAlive(providerCtx, task, &request)
 	result, runErr := provider.Run(providerCtx, request)
+	observedAt := time.Now().UTC()
 	runErr = withWorkerLeaseOutcome(runErr, leaseDone())
-	// A worker that hits its provider's own quota or rate limit marks the
-	// provider limited, so the next draft or review moves off it.
-	if runErr != nil || result.ExitCode != 0 {
-		r.noteProviderLimit("opencode", fmt.Sprint(runErr)+"\n"+string(result.Stdout)+"\n"+string(result.Stderr))
-	}
 	if contextErr := finishContext(); contextErr != nil {
 		return execution.TaskResult{TaskID: task.TaskID, ErrorMessage: "required project context changed; provider result quarantined"}, contextErr
 	}
@@ -145,9 +143,23 @@ func (r *Runtime) executeProcess05OpenCode(ctx context.Context, task execution.T
 	if stdoutErr != nil || stderrErr != nil {
 		return execution.TaskResult{TaskID: task.TaskID, ErrorMessage: "provider output rejected by evidence sanitizer"}, fmt.Errorf("sanitize OpenCode Process 05 output: stdout=%v stderr=%v", stdoutErr, stderrErr)
 	}
+	failureMessage := openCodeFailureSummary
+	var providerLimit *execution.ProviderLimitFailure
+	if !result.Cancelled && !result.TimedOut {
+		if failure := openCodeFailure(result.Events); failure != nil {
+			failureMessage = failure.Error()
+			if !isProviderAuthFailure(failure.Message) && (failure.RateLimit || lineNamesLimit(strings.ToLower(failure.Message))) {
+				providerLimit = &execution.ProviderLimitFailure{}
+				if failure.RetryAfter > 0 {
+					providerLimit.ResetAt = observedAt.Add(failure.RetryAfter)
+				}
+			}
+		} else {
+			failureMessage = openCodeUnstructuredFailure(stderr, stdout, observedAt)
+		}
+	}
 	if runErr != nil {
-		failure := workerFailureMessage(runErr.Error(), stderr, stdout)
-		return execution.TaskResult{TaskID: task.TaskID, ErrorMessage: failure}, fmt.Errorf("%w: %s", runErr, failure)
+		return execution.TaskResult{TaskID: task.TaskID, ErrorMessage: failureMessage, ProviderLimit: providerLimit}, fmt.Errorf("%w: %s", runErr, failureMessage)
 	}
 	digest := sha256.Sum256(append(append([]byte(nil), stdout...), stderr...))
 	evidenceID, err := model.NewID("EVID-P05-OPENCODE-")
@@ -169,23 +181,43 @@ func (r *Runtime) executeProcess05OpenCode(ctx context.Context, task execution.T
 			OutputDigest: "sha256:" + hex.EncodeToString(digest[:]), BinaryVersion: probe.Version,
 			Status: execution.EvidenceValid, DurationMs: duration.Milliseconds(), RelevantFiles: task.TargetFiles, CreatedAt: time.Now().UTC(),
 		}},
-		Duration: duration,
+		Duration: duration, ProviderLimit: providerLimit,
 		ErrorMessage: func() string {
 			if success {
 				return ""
 			}
 			if result.Cancelled {
-				return workerFailureMessage("OpenCode execution cancelled", stderr, stdout)
+				return "OpenCode execution cancelled"
 			}
 			if result.TimedOut {
-				return workerFailureMessage("OpenCode execution timed out", stderr, stdout)
+				return "OpenCode execution timed out"
 			}
 			if result.OutputTruncated {
-				return workerFailureMessage("OpenCode output was truncated", stderr, stdout)
+				return "OpenCode output was truncated"
 			}
-			return workerFailureMessage("OpenCode execution did not complete successfully", stderr, stdout)
+			return failureMessage
 		}(),
 	}, nil
+}
+
+// Preserve failure classifications without copying provider output into the reason.
+func openCodeUnstructuredFailure(stderr, stdout []byte, now time.Time) string {
+	summary := openCodeFailureSummary
+	output := string(stderr) + "\n" + string(stdout)
+	if isProviderAuthFailure(output) {
+		summary += "; authentication failed"
+	} else if providerLimitReason(stderr, stdout) != "" {
+		summary += "; provider limit: rate or usage limit exceeded"
+		if delay, ok := parseCooldownFound(providerLimitText(output), now); ok {
+			summary += fmt.Sprintf("; retry after %d seconds", delay.Round(time.Second)/time.Second)
+		}
+	}
+	if marshalToolsFailureLine(stderr) != "" {
+		summary += "; " + marshalToolsLostMarker
+	} else if len(stderrErrorLines(stderr, 1)) > 0 {
+		summary += "; errors reported on stderr"
+	}
+	return summary
 }
 
 func (r *Runtime) process05OpenCodeAgent(ctx context.Context, task execution.TaskExecution) (string, error) {

@@ -25,6 +25,7 @@ type TaskResult struct {
 	OutputTokens     int64
 	Duration         time.Duration
 	ErrorMessage     string
+	ProviderLimit    *ProviderLimitFailure
 }
 
 // WorkerHarness defines the interface for task execution adapters.

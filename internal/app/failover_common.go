@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"math"
 	"regexp"
 	"strconv"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
+	"github.com/Zen1th53/marshal/internal/opencodecli"
 )
 
 var (
@@ -18,6 +20,13 @@ var (
 )
 
 const defaultCooldown = 30 * time.Minute
+
+type providerLimitError struct {
+	error
+	resetAt time.Time
+}
+
+func (e *providerLimitError) Unwrap() error { return e.error }
 
 // classifyProviderLimit inspects worker execution error and output to determine
 // if the run ended on a provider usage or rate limit, extracting the reason and cooldown.
@@ -42,15 +51,26 @@ func classifyProviderLimitAt(err error, handin marshal.HandIn, h *driver.Handle,
 	// Only real limit text counts: informational JSON events such as a
 	// rate_limit_event with status "allowed" are dropped first.
 	limitText := providerLimitText(fullText)
-	isLimit := lineNamesLimit(strings.ToLower(limitText))
+	var limitErr *providerLimitError
+	var streamErr *opencodecli.StreamError
+	if !errors.As(err, &streamErr) && h != nil {
+		_, runErr, _ := h.Outcome()
+		errors.As(runErr, &streamErr)
+	}
+	isLimit := errors.As(err, &limitErr) || lineNamesLimit(strings.ToLower(limitText)) || streamErr != nil && streamErr.RateLimit
 
 	if !isLimit || !failed {
 		return false, "", 0
 	}
 
 	reason := extractLimitReason(limitText)
-	cooldown := parseCooldown(limitText, now)
-	return true, reason, cooldown
+	if limitErr != nil && !limitErr.resetAt.IsZero() {
+		return true, reason, max(limitErr.resetAt.Sub(now), 0)
+	}
+	if streamErr != nil && streamErr.RetryAfter > 0 {
+		return true, reason, streamErr.RetryAfter
+	}
+	return true, reason, parseCooldown(limitText, now)
 }
 
 // limitMarkers name a provider rate or usage limit in lowercased output;

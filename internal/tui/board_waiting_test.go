@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
+	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
 var waitNow = time.Date(2026, 11, 20, 19, 31, 0, 0, time.UTC)
@@ -24,6 +26,33 @@ func waitInput(run marshal.Run, workers []boardmodel.Worker, approvals []app.App
 
 func waitTask(id string, state marshal.TaskState, deps ...string) marshal.Task {
 	return marshal.Task{PlanTaskID: id, Title: "task " + id, Worker: "claude", State: state, DependsOn: deps, Files: []string{"web/" + id + ".go"}}
+}
+
+func TestBoardShowsSeparateSameModelWorkers(t *testing.T) {
+	const selector = "opencode-go/test-model"
+	run := marshal.Run{State: marshal.Dispatching}
+	var workers []boardmodel.Worker
+	for i, id := range []string{"T01", "T02", "T03"} {
+		task := waitTask(id, marshal.Dispatched)
+		task.Worker = "opencode"
+		task.WorkerSelection = &marshal.WorkerSelection{SelectedModel: "old-route"}
+		run.Tasks = append(run.Tasks, task)
+		workers = append(workers, boardmodel.Worker{ID: fmt.Sprintf("opencode-%d", i+1), TaskID: id, Provider: "opencode", Model: selector, Heartbeat: true, Beat: waitNow})
+	}
+	in := waitInput(run, workers, nil, nil)
+	lanes := flowLanes(in)
+	frame := webboard.FromBoard(vm.Board{Lanes: lanes})
+	if len(lanes.Items) != 3 || len(frame.Lanes.Items) != 3 {
+		t.Fatalf("workers collapsed into one row: %+v", lanes.Items)
+	}
+	for i, worker := range workers {
+		lane, web := lanes.Items[i], frame.Lanes.Items[i]
+		line := laneText(in.v, lane, waitNow)
+		if lane.Name != worker.ID || !strings.Contains(line, selector) || !strings.Contains(line, worker.TaskID) ||
+			web.Name != worker.ID || web.Model != selector || !strings.Contains(web.Task, worker.TaskID) {
+			t.Fatalf("wrong worker row: terminal %q, Web %+v", line, web)
+		}
+	}
 }
 
 func waitTaskRow(t *testing.T, rows []vm.Task, id string) vm.Task {

@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/opencodecli"
 )
 
 // providerLimitText rewrites provider output for limit detection. Plain text
@@ -105,6 +107,12 @@ func eventLimitTexts(value any) []string {
 			return resultEventTexts(v)
 		case informationalEventTypes[kind]:
 			return nil
+		case kind == "error":
+			detail, _ := v["error"].(map[string]any)
+			errorType, _ := detail["type"].(string)
+			if strings.HasPrefix(errorType, "provider.") || detail["name"] != nil && detail["data"] != nil {
+				return []string{boundLimitText(opencodecli.ParseErrorEvent(v).Message)}
+			}
 		}
 		var texts []string
 		collectLimitStrings(v, &texts)
