@@ -372,8 +372,19 @@ func darwinFileRule(operation, path string) string {
 
 func codexScratchCleanup(path string) func() {
 	return func() {
-		if path != "" {
-			_ = os.RemoveAll(path)
+		if path == "" {
+			return
 		}
+		clean := filepath.Clean(path)
+		name := filepath.Base(clean)
+		if !filepath.IsAbs(clean) || !strings.HasPrefix(name, "codex-tmp-") || strings.Contains(name, "..") {
+			return
+		}
+		dir, err := os.OpenRoot(filepath.Dir(clean))
+		if err != nil {
+			return
+		}
+		defer dir.Close()
+		_ = dir.RemoveAll(name)
 	}
 }
