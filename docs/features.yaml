@@ -658,6 +658,9 @@ features:
       - internal/mcp.TestMemoryStatusReportsLifecycleAndAuthority
       - internal/cli.TestMemoryConfirmEditReviewLegacyCLI
       - internal/cli.TestMemoryOwnerCommandsNeedTheOwnerAtATerminal
+      - internal/cli.TestMemoryTombstoneOfOwnerMemoryNeedsTheTerminalGate
+      - internal/cli.TestMemoryOwnerGateRefusalClaimsNoOwnerPresence
+      - internal/cli.TestMemoryGateDocsSayItIsNotABoundary
       - internal/cli.TestMemoryTombstoneCLIReasonAndDryRun
       - internal/cli.TestMemoryRememberCLIHoldsEditLimits
       - internal/app.TestOwnerConfirmAndEditSayWhenWorkersAreNotBound
@@ -725,15 +728,20 @@ features:
       - internal/tui/native_briefing.go
       - internal/app/marshal_handoff.go
       - internal/app/prompt_budget.go
+      - internal/app/marshal_brief.go
+      - internal/memory/importer/session_importer.go
     tests:
       - internal/tui.TestCrossAgentBriefingProjectMemoryFirst
       - internal/tui.TestCrossAgentBriefingSkipsRejectedAndRoleTurnStubs
       - internal/tui.TestCrossAgentBriefingEpisodeHeadAndTail
       - internal/tui.TestCrossAgentBriefingProjectMemoryWithoutSessions
+      - internal/tui.TestCrossAgentBriefingHeaderFieldsCannotOpenASection
       - internal/app.TestMarshalHandoffIncludesConfirmedLiveMemory
       - internal/app.TestWorkerBriefKeepsMandatoryMemoryUnderCap
       - internal/app.TestWorkerInvocationCarriesConfirmedMandatoryMemory
       - internal/app.TestWorkerRecallExcludesBoundMandatoryIDs
+      - internal/app.TestWorkerBriefAgentMemoryCannotImitateOwnerSection
+      - internal/memory/importer.TestClaudeJSONLDropsBranchWithControlCharacters
       - internal/constitution.TestProtocolNamesMemoryKindsAndOwnerConfirm
     docs:
       - docs/memory-and-mcp.md#recall-and-briefing
@@ -1893,6 +1901,7 @@ features:
       - internal/cli.TestMemoryListOmitsTombstonedUnlessRequested
       - internal/cli.TestMemoryRememberInvalidKindListsValidKinds
       - internal/cli.TestDocumentedMemoryRecallExample
+      - internal/cli.TestMemoryHumanOutputStripsTerminalControl
     docs:
       - docs/memory-and-mcp.md
     web: []
