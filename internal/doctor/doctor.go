@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/auth"
 	"github.com/Zen1th53/marshal/internal/egm"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/policy"
@@ -298,11 +299,7 @@ func Check(ctx context.Context, root string, options Options) Report {
 		}
 	}
 
-	if secureDirectory(layout.RuntimeDir) {
-		add(success("permissions", "stat "+statepath.DirName, "runtime directory mode is 0700"))
-	} else {
-		add(failure("permissions", "stat "+statepath.DirName, "runtime directory must have mode 0700"))
-	}
+	add(statePermissions(layout.RuntimeDir))
 	if info, err := os.Lstat(layout.Socket); errors.Is(err, os.ErrNotExist) {
 		add(success("socket", "lstat runtime.sock", "daemon is not running"))
 	} else if err == nil && info.Mode()&os.ModeSocket != 0 && info.Mode().Perm() == 0o600 {
@@ -564,6 +561,38 @@ func versionValue(path, key string) (string, error) {
 		return "", fmt.Errorf("missing %s", key)
 	}
 	return value, nil
+}
+
+// statePermissions is the permissions row: the state folder and every entry
+// in it must be private to the owner, since each reader below it (the
+// knowledge index, the architecture review, the MCP briefing with its token)
+// refuses an entry open to others. It only reports; opening Marshal restores
+// the entries it may change (auth.RepairStatePermissions).
+func statePermissions(dir string) Result {
+	const method = "walk " + statepath.DirName
+	if !secureDirectory(dir) {
+		if info, err := os.Lstat(dir); err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return failure("permissions", method, "runtime directory must be a private folder with mode 0700")
+		}
+	}
+	found, err := auth.InspectStatePermissions(dir)
+	if err != nil {
+		return failure("permissions", method, "could not check the state folder's permissions: "+err.Error())
+	}
+	if len(found.Loose) == 0 && len(found.Left) == 0 {
+		return success("permissions", method, "runtime directory mode is 0700 and every entry in it is private to you")
+	}
+	detail := found.Notice(statepath.DirName)
+	if len(found.Loose) > 0 {
+		detail += " Opening Marshal (marshal, or marshal status) makes them owner-only again."
+	}
+	if !found.Exposed && len(found.Left) == 0 {
+		// The folder is 0700 and nothing inside is writable by others:
+		// what is wider is out of everyone else's reach, and Marshal
+		// tightens it before any reader runs.
+		return success("permissions", method, "runtime directory mode is 0700. "+detail)
+	}
+	return failure("permissions", method, detail)
 }
 
 func secureDirectory(path string) bool {

@@ -50,7 +50,7 @@ func TestRuntimeAndLocalControlRestoreStatePermissions(t *testing.T) {
 	}
 	defer r.Close()
 	check(r)
-	if want := "Marshal's state folder was readable by others; restored it to owner-only\n"; notice.String() != want {
+	if want := "Marshal's state folder was readable by others; restored 2 entries to owner-only: .marshal, .marshal/state.db.\n"; notice.String() != want {
 		t.Errorf("notice = %q, want %q", notice.String(), want)
 	}
 	expose()
@@ -168,5 +168,62 @@ func TestProjectMigrationRefusalExplainsRecovery(t *testing.T) {
 	}
 	if _, err := os.Stat(old); err != nil {
 		t.Fatal("source was not preserved", err)
+	}
+}
+
+// After `chmod -R go+rwX .marshal`, opening as the Marshal's MCP server does
+// (knowledge index not deferred) restores every entry the readers check and
+// works: before, only the folder and state.db were restored, the knowledge
+// index refused its loose folder ("project knowledge root binding
+// mismatch"), the MCP server exited and the architecture review state was
+// refused, so its card vanished.
+func TestOpenRestoresWholeStateTreeAfterRecursiveChmod(t *testing.T) {
+	ctx := t.Context()
+	root := runtimeRepo(t).Path()
+	layout, err := Bootstrap(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	review := filepath.Join(layout.RuntimeDir, "architecture", "review")
+	if err := os.MkdirAll(review, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(review, "state.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	knowledge := filepath.Join(layout.RuntimeDir, "knowledge", "index-v1.db")
+	if _, err := os.Lstat(knowledge); err != nil {
+		t.Fatalf("setup made no knowledge index: %v", err)
+	}
+	// chmod -R go+rwX .marshal
+	if err := filepath.Walk(layout.RuntimeDir, func(path string, info os.FileInfo, err error) error {
+		if err != nil || info.Mode()&os.ModeSymlink != 0 {
+			return err
+		}
+		mode := info.Mode().Perm() | 0o066
+		if info.IsDir() || info.Mode().Perm()&0o100 != 0 {
+			mode |= 0o011
+		}
+		return os.Chmod(path, mode)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var notice bytes.Buffer
+	r, err := OpenWithOptions(ctx, root, Options{StatePermissionNotice: &notice})
+	if err != nil {
+		t.Fatalf("open after chmod -R go+rwX: %v", err)
+	}
+	defer r.Close()
+	for _, path := range []string{layout.RuntimeDir, filepath.Dir(knowledge), knowledge, review, filepath.Join(review, "state.json"), layout.Database} {
+		info, err := os.Lstat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := info.Mode().Perm(); got&0o077 != 0 {
+			t.Errorf("%s mode = %04o, want owner-only", path, got)
+		}
+	}
+	if !strings.Contains(notice.String(), "restored") || !strings.Contains(r.StatePermissionNote(), "restored") {
+		t.Errorf("notice = %q, kept note = %q", notice.String(), r.StatePermissionNote())
 	}
 }

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -27,24 +28,31 @@ const (
 	quitAskStop
 )
 
-// quitDetachedNote is what the Board says after this terminal detached; it
-// is the first thing seen on return.
-const quitDetachedNote = "Detached. Marshal and the work kept running; run `marshal` in this project to return."
+// quitDetachedNote is the Activity line a detach leaves.
+const quitDetachedNote = "A terminal detached; Marshal and its work kept running."
 
-// quitHold is why q asks before quitting: work that is running and the
-// other terminals attached to this session.
+// quitHold is why q asks before quitting: work that is running, the
+// provider sessions the owner opened themselves (F7-F9, F12), and the other
+// terminals attached to this session.
 type quitHold struct {
-	working bool
-	others  int
+	working  bool
+	sessions []string
+	others   int
 }
 
-func (h quitHold) any() bool { return h.working || h.others > 0 }
+func (h quitHold) any() bool { return h.working || len(h.sessions) > 0 || h.others > 0 }
 
-// quitAskStatus is the footer line of the open quit question.
+// quitAskStatus is the footer line of the open quit question. It says work
+// is running only when some is: an open provider session the owner started
+// is named as that, not as work.
 func quitAskStatus(kind quitAskKind, h quitHold) string {
-	what := "Work is still running."
-	if !h.working {
-		what = "Another terminal shows this Marshal."
+	what, keeps := "Work is still running.", "work keeps running"
+	switch {
+	case h.working:
+	case len(h.sessions) > 0:
+		what, keeps = "Your "+joinAnd(h.sessions)+" "+pickWord(len(h.sessions), "session is", "sessions are")+" still open.", "everything stays open"
+	default:
+		what, keeps = "Another terminal shows this Marshal.", "everything keeps running"
 	}
 	if kind == quitAskStop {
 		return what + " Quitting stops it. s: stop everything · Esc: stay"
@@ -53,13 +61,30 @@ func quitAskStatus(kind quitAskKind, h quitHold) string {
 	if h.others > 0 {
 		stop += " (closes the other terminal too)"
 	}
-	return what + " ⏎ or d: detach (work keeps running) · " + stop + " · Esc: stay"
+	return what + " ⏎ or d: detach (" + keeps + ") · " + stop + " · Esc: stay"
+}
+
+func joinAnd(xs []string) string {
+	switch len(xs) {
+	case 0:
+		return ""
+	case 1:
+		return xs[0]
+	}
+	return strings.Join(xs[:len(xs)-1], ", ") + " and " + xs[len(xs)-1]
+}
+
+func pickWord(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }
 
 // requestQuit is q: it quits at once when nothing would be lost, and opens
 // the quit question otherwise.
 func (w *Workspace) requestQuit(ctx context.Context) {
-	h := quitHold{working: w.workRunning(), others: w.otherClients(ctx)}
+	h := quitHold{working: w.workRunning(), sessions: w.openProviderSessions(), others: w.otherClients(ctx)}
 	if !h.any() {
 		w.requestExit()
 		return
@@ -110,7 +135,10 @@ func (w *Workspace) handleQuitAskKey(ctx context.Context, event KeyEvent) (took,
 			w.setOutput("Could not detach: "+err.Error()+". Nothing was stopped; tmux's own detach key (Ctrl+B then d) also works.", true)
 			return true, false
 		}
-		w.setOutput(quitDetachedNote, false)
+		// The terminal that detached prints that Marshal keeps running;
+		// the Board says it once in Activity, never in the footer, which
+		// the next terminal to attach would find stale.
+		w.RecordActivity(quitDetachedNote)
 		return true, false
 	}
 	w.setOutput("Still here. Nothing was stopped.", false)
@@ -118,28 +146,59 @@ func (w *Workspace) handleQuitAskKey(ctx context.Context, event KeyEvent) (took,
 }
 
 // workRunning reports whether quitting would stop work in progress: a
-// command or Marshal step running here, a worker open, or a run that is
-// executing. It reads only in-memory state.
+// command or Marshal step running here, a worker open, or a task a worker
+// holds. A run that only waits (approved, with its tasks queued and no
+// worker on them) is not work running, and neither is the Marshal chat or a
+// provider session the owner opened (openProviderSessions). It reads only
+// in-memory state.
 func (w *Workspace) workRunning() bool {
 	if w.commandBusy.Load() || w.marshalStepRunning() {
 		return true
 	}
 	w.tmuxMu.Lock()
 	for _, a := range w.tmuxActiveWins {
-		if a != nil && a.role != "marshal-chat" {
+		if a != nil && a.role != "marshal-chat" && !a.operatorSession() {
 			w.tmuxMu.Unlock()
 			return true
 		}
 	}
 	w.tmuxMu.Unlock()
 	if p := w.marshalPanel(); p != nil && !p.Stopped {
-		switch p.State {
-		case "", marshal.Drafting, marshal.AwaitingUser, marshal.Closed:
-		default:
-			return true
+		for _, task := range p.Tasks {
+			if task.State == marshal.Dispatched {
+				return true
+			}
 		}
 	}
 	return false
+}
+
+// operatorSession reports whether a is a provider's own interface the owner
+// opened (F7-F9, F12), not a worker on a task.
+func (a *activeTmuxAgent) operatorSession() bool {
+	return a.role == "worker" && a.taskID == "" && a.launchOrigin == nativeLaunchOperator
+}
+
+// openProviderSessions names the provider sessions the owner opened that
+// are still open, in a stable order.
+func (w *Workspace) openProviderSessions() []string {
+	w.tmuxMu.Lock()
+	defer w.tmuxMu.Unlock()
+	var names []string
+	for _, a := range w.tmuxActiveWins {
+		if a == nil || !a.operatorSession() {
+			continue
+		}
+		name := strings.TrimSpace(a.label)
+		if name == "" {
+			name = a.provider
+		}
+		if name != "" && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names
 }
 
 // tmuxClients is this session's attached terminals, most recently used

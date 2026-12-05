@@ -74,7 +74,8 @@ func TestRestoreStatePermissions(t *testing.T) {
 	for _, name := range []string{"state.db", "state.db-wal", "state.db-shm", "state.db-journal"} {
 		assertStateMode(t, filepath.Join(dir, name), 0o600)
 	}
-	assertStateMode(t, filepath.Join(dir, "unrelated"), 0o644)
+	// Everything else in the folder is Marshal's state too.
+	assertStateMode(t, filepath.Join(dir, "unrelated"), 0o600)
 	if _, err := LocalOwner(dir, "project-one"); err != nil {
 		t.Fatal(err)
 	}

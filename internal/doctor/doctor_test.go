@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/auth"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/testutil/testgit"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
@@ -280,6 +281,64 @@ func successfulProbe(_ context.Context, path string, args ...string) (string, er
 		return "--json --sandbox --ephemeral --ignore-user-config --cd", nil
 	}
 	return filepath.Base(path) + " 1.0", nil
+}
+
+// Doctor checks the whole state folder, not only its top: after
+// `chmod -R go+rwX .marshal` and a start that restored only the folder and
+// state.db, it said PASS while the knowledge index and the MCP tools failed.
+func TestDoctorPermissionsCheckWholeStateTree(t *testing.T) {
+	repo := doctorRepo(t)
+	layout, err := app.Bootstrap(context.Background(), repo.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	knowledge := filepath.Join(layout.RuntimeDir, "knowledge")
+	if err := os.Chmod(knowledge, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	check := func() *Result {
+		t.Helper()
+		report := Check(context.Background(), repo.Path(), Options{Readiness: healthyReadiness(), Lookup: availableTools, Run: successfulProbe})
+		result := report.Check("permissions")
+		if result == nil {
+			t.Fatal("no permissions check")
+		}
+		return result
+	}
+	// Inside a private folder a loose entry is out of everyone else's
+	// reach: the row passes, and still names it.
+	if got := check(); got.Verdict != Pass || !strings.Contains(got.Detail, "/knowledge") || !strings.Contains(got.Detail, "no other user can reach") {
+		t.Fatalf("loose knowledge folder in a private state folder: %#v, want PASS naming it", got)
+	}
+	// A folder others can write is reported even inside a private state
+	// folder: a recursive chmod leaves it so.
+	if err := os.Chmod(knowledge, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if got := check(); got.Verdict != Fail || !strings.Contains(got.Detail, "/knowledge") {
+		t.Fatalf("knowledge folder writable by others: %#v, want FAIL naming it", got)
+	}
+	// After a recursive chmod the folder itself lets others in: FAIL, naming
+	// the folder and what is open inside it.
+	if err := os.Chmod(layout.RuntimeDir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if got := check(); got.Verdict != Fail || !strings.Contains(got.Detail, "/knowledge") || !strings.Contains(got.Detail, "open to other users") {
+		t.Fatalf("state folder open to others: %#v, want FAIL naming it", got)
+	}
+	info, err := os.Lstat(knowledge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o777 {
+		t.Fatal("doctor changed a mode; it only reports")
+	}
+	if _, err := auth.RepairStatePermissions(layout.RuntimeDir); err != nil {
+		t.Fatal(err)
+	}
+	if got := check(); got.Verdict != Pass {
+		t.Fatalf("after repair: %#v, want PASS", got)
+	}
 }
 
 func doctorRepo(t *testing.T) *testgit.Repository {

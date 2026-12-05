@@ -1659,6 +1659,12 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		w.renderFullView()
 		return false
 	}
+	// On the Board a letter reaches the line editor only once s, /, or a
+	// reply the Board placed there has given it the keyboard.
+	if w.strayBoardKey(event) {
+		w.renderFullView()
+		return false
+	}
 	// Pass key to composer line editor
 	cmd, submitted := w.composer.HandleKey(event)
 	// The menu follows the buffer rather than being summoned: typing a
