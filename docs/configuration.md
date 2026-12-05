@@ -322,13 +322,23 @@ outputs under the edition's state directory:
 - `marshal/plan-draft.json` and `marshal/plan-draft.json.ready`
 - `proposals/<request-id>.json` for the file proposal channel, published from the private temporary directory
 
-Direct access to private state is denied. Codex checks have read-only project access,
-and workspace-write launches can edit their assigned checkout. Confined Codex
-launches can write only the runtime session, log and state paths under the
-provider home. Configuration and credentials there are read-only. The planner's
-scoped MCP service handles proposal submissions through its launch-specific Unix
-relay. Codex launches outside Marshal's macOS boundary retain their provider
-sandbox settings.
+Direct access to private state is denied. Codex checks have read-only project
+access. Workspace-write launches can edit the effective Codex working directory
+and explicit `--add-dir` roots. The profile protects `.git`, `.codex`, `.agents`,
+and `.aws` in those roots. Marshal removes the private temporary directory when
+the launch fails or the process exits.
+
+Confined Codex launches can write their runtime session, thread locks, log and
+state paths under the provider home. The profile also grants writes to
+`auth.json` and its atomic replacement file. Configuration and other credential
+files stay read-only. Codex 0.171 requires a writable `auth.json.lock` to commit
+file-backed credentials, so automatic refresh can still fail under this profile.
+
+The outer profile permits Codex's IP connection to its model provider. Tools
+started by Codex share that access because there is no inner sandbox to apply
+Codex's per-tool network restriction. The planner's scoped MCP service handles
+proposal submissions through its launch-specific Unix relay. Codex launches
+outside Marshal's macOS boundary retain their provider sandbox settings.
 
 Trusted terminal presentation relays and the egress bootstrap stay outside the
 worker boundary; they run fixed host code, never provider commands. They do not

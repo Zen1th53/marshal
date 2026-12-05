@@ -54,7 +54,7 @@ Three pages show the rest of what the Web Board shows, in the terminal; `Esc` or
 | Key | Action |
 |---|---|
 | `Enter` | Open the Marshal chat, start it if closed, or retry it after a failure. On Board Home, `Enter` never decides anything. |
-| `F11` | Switch between an open chat and the Board. In tmux, `Alt+←` moves to the chat and `Alt+→` to the Board. |
+| `F11` | Switch between chat and the Board. From the Board, F11 opens chat or retries a failed chat. In tmux, `Alt+←` moves to the chat and `Alt+→` to the Board. |
 | `y` | Do the safe step **From you** names. |
 | `w` | Open the Web Board in your browser. With no display, the answer shows its link (as `/marshal web` does). |
 | `s` | Say something to the Marshal: opens the composer; type and press `Enter`. |

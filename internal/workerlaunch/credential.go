@@ -30,11 +30,11 @@ const darwinResolverSocket = "/private/var/run/mDNSResponder"
 // Prepare scrubs authority from the environment and installs a filesystem deny
 // boundary even before an operator credential is created. exec.Cmd closes inherited file
 // descriptors; explicit protocol descriptors are checked separately below.
-// Call this after assembling argv and env, before attaching protocol pipes.
-func Prepare(cmd *exec.Cmd) error {
+// Call the returned cleanup after a startup failure or after waiting for exit.
+func Prepare(cmd *exec.Cmd) (func(), error) {
 	path, err := CredentialPath()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	return prepare(cmd, path)
 }
@@ -65,25 +65,30 @@ func PrepareSupervised(cmd *exec.Cmd) error {
 	return prepareCommand(cmd, path, true, "", "")
 }
 
-func prepare(cmd *exec.Cmd, path string) error {
+func prepare(cmd *exec.Cmd, path string) (func(), error) {
 	bootstrap := socketSandboxCommand(append([]string{cmd.Path}, cmd.Args[1:]...))
 	if bootstrap {
 		binary, err := bubblewrapBinary()
 		if err != nil {
-			return err
+			return nil, err
 		}
 		// Pin automatically recognized envelopes just like PrepareSupervised:
 		// a mutable PATH alias must not replace the trusted bootstrap later.
 		cmd.Path, cmd.Args[0] = binary, binary
 	}
-	argv, rules, err := codexOuterSandbox(runtime.GOOS, append([]string{cmd.Path}, cmd.Args[1:]...), cmd.Environ(), cmd.Dir)
+	argv, rules, temp, err := codexOuterSandbox(runtime.GOOS, append([]string{cmd.Path}, cmd.Args[1:]...), cmd.Environ(), cmd.Dir)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if rules != "" {
 		cmd.Path, cmd.Args = argv[0], argv
 	}
-	return prepareCommand(cmd, path, bootstrap, rules, relayForCodexRules(rules, argv))
+	cleanup := codexScratchCleanup(temp)
+	if err := prepareCommand(cmd, path, bootstrap, rules, relayForCodexRules(rules, argv)); err != nil {
+		cleanup()
+		return nil, err
+	}
+	return cleanup, nil
 }
 
 func relayForCodexRules(rules string, argv []string) string {
@@ -329,15 +334,16 @@ func scrub(env []string, path string) []string {
 // Command constructs the same boundary for a command submitted to tmux. The
 // environment helper scrubs the server's live environment, including stale keys
 // that did not exist in the attaching client's environment.
-func Command(command []string) ([]string, error) {
+func Command(command []string) ([]string, func(), error) {
 	return CommandInDir(command, "", nil, nil)
 }
 
 // CommandInDir prepares an argv whose working directory is set by tmux.
-func CommandInDir(command []string, dir string, env []string, wrapDir func(string, []string) []string) ([]string, error) {
+// Call cleanup if tmux fails to start the command. The pane cleans up on exit.
+func CommandInDir(command []string, dir string, env []string, wrapDir func(string, []string) []string) ([]string, func(), error) {
 	path, err := CredentialPath()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if len(command) == 0 {
 		command = []string{"/bin/sh"}
@@ -346,31 +352,45 @@ func CommandInDir(command []string, dir string, env []string, wrapDir func(strin
 	}
 	executable, err := os.Executable()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	bootstrap := socketSandboxCommand(command)
 	if bootstrap {
 		binary, err := bubblewrapBinary()
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		// The tmux environment helper must execute the same trusted bootstrap
 		// that was recognized above, even if its PATH alias is later replaced.
 		command = append([]string{binary}, command[1:]...)
 	}
-	command, rules, err := codexOuterSandbox(runtime.GOOS, command, append(os.Environ(), env...), dir)
+	command, rules, temp, err := codexOuterSandbox(runtime.GOOS, command, append(os.Environ(), env...), dir)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	relay := relayForCodexRules(rules, command)
 	if wrapDir != nil {
 		command = wrapDir(dir, command)
 	}
 	cmd := exec.Command(executable, append([]string{environmentArg, path}, command...)...)
+	cleanup := codexScratchCleanup(temp)
 	if err := prepareCommand(cmd, path, bootstrap, rules, relay); err != nil {
-		return nil, err
+		cleanup()
+		return nil, nil, err
 	}
-	return cmd.Args, nil
+	if temp != "" {
+		// tmux owns the running pane and can outlive this caller. Use -p
+		// so the cleanup shell ignores functions from the pane environment.
+		cmd.Args = append([]string{"/bin/sh", "-pc", `
+scratch=$1
+shift
+trap '/bin/rm -rf -- "$scratch"' EXIT
+trap 'exit 129' HUP
+trap 'exit 143' TERM
+"$@"
+`, "codex-scratch", temp}, cmd.Args...)
+	}
+	return cmd.Args, cleanup, nil
 }
 
 // tmuxSocketDirectories covers the standard per-user locations and the server

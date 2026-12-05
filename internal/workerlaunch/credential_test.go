@@ -43,7 +43,7 @@ func TestCredentialDescriptorRefused(t *testing.T) {
 			case "stderr":
 				cmd.Stderr = held
 			}
-			if err := prepare(cmd, path); err == nil {
+			if _, err := prepare(cmd, path); err == nil {
 				t.Fatal("credential descriptor accepted")
 			}
 		})
@@ -56,7 +56,7 @@ func TestUnsafeCredentialRefused(t *testing.T) {
 	if err := os.Symlink(filepath.Join(dir, "missing"), path); err != nil {
 		t.Fatal(err)
 	}
-	if err := prepare(exec.Command("/bin/true"), path); err == nil {
+	if _, err := prepare(exec.Command("/bin/true"), path); err == nil {
 		t.Fatal("credential alias accepted")
 	}
 }
@@ -91,7 +91,7 @@ func TestConnectedBrokerDescriptorsRefused(t *testing.T) {
 			case "stderr":
 				cmd.Stderr = held
 			}
-			if err := prepare(cmd, filepath.Join(directory, "credential")); err == nil || !strings.Contains(err.Error(), "socket descriptor refused") {
+			if _, err := prepare(cmd, filepath.Join(directory, "credential")); err == nil || !strings.Contains(err.Error(), "socket descriptor refused") {
 				t.Fatalf("connected host broker descriptor accepted: %v", err)
 			}
 		})
@@ -115,7 +115,7 @@ func TestWorkerCannotReadCredential(t *testing.T) {
 	}
 	cmd := exec.Command("/bin/sh", "-c", `head -c 1 /dev/zero >/dev/null || exit 72; cat "$2" || exit 73; if cat "$1" 2>/dev/null; then exit 71; fi; for root in /proc/[0-9]*/root; do if cat "$root$1" 2>/dev/null; then exit 74; fi; done; env; for fd in /proc/self/fd/* /proc/[0-9]*/fd/*; do [ -f "$fd" ] && head -c 4096 "$fd" 2>/dev/null; done; exit 0`, "worker", path, visible)
 	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + os.Getenv("HOME"), "MARSHAL_OPERATOR_TOKEN=" + secret, "OTHER_PATH=" + path}
-	if err := prepare(cmd, path); err != nil {
+	if _, err := prepare(cmd, path); err != nil {
 		t.Fatal(err)
 	}
 	output, err := cmd.CombinedOutput()
@@ -156,7 +156,7 @@ func TestTmuxEnvironmentScrubsServerAuthority(t *testing.T) {
 	}
 	path, _ := CredentialPath()
 	t.Setenv("MARSHAL_OPERATOR_TOKEN", "stale-server-secret")
-	command, err := Command([]string{"/bin/sh", "-c", `test -z "$MARSHAL_OPERATOR_TOKEN" && test -z "$OTHER_PATH" && ! cat "$1" 2>/dev/null`, "worker", path})
+	command, _, err := Command([]string{"/bin/sh", "-c", `test -z "$MARSHAL_OPERATOR_TOKEN" && test -z "$OTHER_PATH" && ! cat "$1" 2>/dev/null`, "worker", path})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func TestHardLinkedCredentialRefused(t *testing.T) {
 	if err := os.Link(path, path+"-alias"); err != nil {
 		t.Fatal(err)
 	}
-	if err := prepare(exec.Command("/bin/sh", "-c", "exit 0"), path); err == nil {
+	if _, err := prepare(exec.Command("/bin/sh", "-c", "exit 0"), path); err == nil {
 		t.Fatal("credential with an accessible alias accepted")
 	}
 }
@@ -192,7 +192,7 @@ func credentialDirectory(t *testing.T) string {
 func TestWorkerLaunchedBeforeCredentialCreationCannotReadIt(t *testing.T) {
 	path := filepath.Join(credentialDirectory(t), "credential")
 	cmd := exec.Command("/bin/sh", "-c", `echo ready; read answer; if cat "$1" 2>/dev/null; then exit 71; fi`, "worker", path)
-	if err := prepare(cmd, path); err != nil {
+	if _, err := prepare(cmd, path); err != nil {
 		t.Fatal(err)
 	}
 	stdout, err := cmd.StdoutPipe()
@@ -322,7 +322,7 @@ func TestDirectoryDescriptorsRefusedBeforeCredentialCreation(t *testing.T) {
 				case "stderr":
 					cmd.Stderr = held
 				}
-				if err := prepare(cmd, path); err == nil || !strings.Contains(err.Error(), "directory descriptor refused") {
+				if _, err := prepare(cmd, path); err == nil || !strings.Contains(err.Error(), "directory descriptor refused") {
 					t.Fatalf("directory descriptor accepted: %v", err)
 				}
 			})

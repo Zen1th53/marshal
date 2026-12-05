@@ -192,8 +192,9 @@ func (c *command) runNativeOneShot(ctx context.Context, provider string, args []
 	cmd.Dir = root
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = c.stdin, c.stdout, c.stderr
 	cmd.Env = os.Environ()
-	runErr := workerlaunch.Prepare(cmd)
+	cleanup, runErr := workerlaunch.Prepare(cmd)
 	if runErr == nil {
+		defer cleanup()
 		runErr = cmd.Run()
 	}
 	code := 0

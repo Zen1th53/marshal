@@ -17,16 +17,17 @@ import (
 // remains in force for Codex and every tool it starts, including escalated
 // commands. Carry Marshal's explicit filesystem modes into that profile before selecting
 // Codex's no-inner-sandbox mode. Linux and unwrapped launches keep their argv.
-func codexOuterSandbox(goos string, command, env []string, dir string) ([]string, string, error) {
+func codexOuterSandbox(goos string, command, env []string, dir string) ([]string, string, string, error) {
 	if goos != "darwin" || len(command) == 0 {
-		return command, "", nil
+		return command, "", "", nil
 	}
 	binary := 0
 	// The tmux chat launches with env -u NAME ... [NAME=value ...] codex.
 	if filepath.Base(command[0]) == "env" {
 		binary++
 		for binary < len(command) {
-			if command[binary] == "-u" {
+			if command[binary] == "-u" && binary+1 < len(command) {
+				env = append(append([]string(nil), env...), command[binary+1]+"=")
 				binary += 2
 			} else if strings.Contains(command[binary], "=") {
 				env = append(append([]string(nil), env...), command[binary])
@@ -37,12 +38,14 @@ func codexOuterSandbox(goos string, command, env []string, dir string) ([]string
 		}
 	}
 	if binary >= len(command) || filepath.Base(command[binary]) != "codex" {
-		return command, "", nil
+		return command, "", "", nil
 	}
 	args := command[binary+1:]
 	adjusted := append([]string(nil), command[:binary+1]...)
 	adjusted = append(adjusted, "-c", `sandbox_mode="danger-full-access"`)
 	planner, readOnly, workspaceWrite := false, false, false
+	var cd string
+	var additionalRoots []string
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if arg == "--" {
@@ -50,11 +53,29 @@ func codexOuterSandbox(goos string, command, env []string, dir string) ([]string
 			break
 		}
 		key, value, inline := strings.Cut(arg, "=")
+		if attached, ok := strings.CutPrefix(arg, "-C"); ok && attached != "" {
+			key, value, inline = "-C", strings.TrimPrefix(attached, "="), true
+		}
 		switch key {
+		case "-C", "--cd", "--add-dir":
+			adjusted = append(adjusted, arg)
+			if !inline {
+				if i+1 == len(args) {
+					return nil, "", "", fmt.Errorf("missing Codex option value for %s", key)
+				}
+				i++
+				value = args[i]
+				adjusted = append(adjusted, value)
+			}
+			if key == "--add-dir" {
+				additionalRoots = append(additionalRoots, value)
+			} else {
+				cd = value
+			}
 		case "-s", "--sandbox", "-c", "--config":
 			if !inline {
 				if i+1 == len(args) {
-					return nil, "", fmt.Errorf("missing Codex option value for %s", key)
+					return nil, "", "", fmt.Errorf("missing Codex option value for %s", key)
 				}
 				i++
 				value = args[i]
@@ -90,17 +111,20 @@ func codexOuterSandbox(goos string, command, env []string, dir string) ([]string
 		}
 	}
 	if !planner && !readOnly && !workspaceWrite {
-		return command, "", nil
+		return command, "", "", nil
 	}
-	profile, temp, err := codexFilesystemProfile(env, dir, planner, readOnly || planner)
+	if cd != "" {
+		dir = codexResolvePath(dir, cd)
+	}
+	profile, temp, err := codexFilesystemProfile(env, dir, additionalRoots, planner, readOnly || planner)
 	if err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
 	prefix := adjusted[:binary]
 	if binary == 0 {
 		prefix = []string{"/usr/bin/env"}
 	}
-	return append(append(prefix[:len(prefix):len(prefix)], "TMPDIR="+temp), adjusted[binary:]...), profile, nil
+	return append(append(prefix[:len(prefix):len(prefix)], "TMPDIR="+temp), adjusted[binary:]...), profile, temp, nil
 }
 
 // codexMCPRelay returns only the registered, launch-specific endpoint.
@@ -134,7 +158,27 @@ func codexMCPRelay(argv []string) string {
 	return ""
 }
 
-func codexFilesystemProfile(env []string, dir string, planner, readOnly bool) (string, string, error) {
+func codexResolvePath(base, path string) string {
+	if filepath.IsAbs(path) {
+		return path
+	}
+	return filepath.Join(base, path)
+}
+
+// Canonicalize an additional root even when Codex will create it later.
+func codexAdditionalRoot(path string) (string, error) {
+	resolved, err := filepath.EvalSymlinks(path)
+	if !os.IsNotExist(err) || path == filepath.Dir(path) {
+		return resolved, err
+	}
+	parent, err := codexAdditionalRoot(filepath.Dir(path))
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(parent, filepath.Base(path)), nil
+}
+
+func codexFilesystemProfile(env []string, dir string, additionalRoots []string, planner, readOnly bool) (string, string, error) {
 	if dir == "" {
 		var err error
 		if dir, err = os.Getwd(); err != nil {
@@ -149,6 +193,14 @@ func codexFilesystemProfile(env []string, dir string, planner, readOnly bool) (s
 	if err != nil {
 		return "", "", err
 	}
+	roots := []string{root}
+	for _, path := range additionalRoots {
+		canonical, err := codexAdditionalRoot(codexResolvePath(root, path))
+		if err != nil {
+			return "", "", err
+		}
+		roots = append(roots, canonical)
+	}
 	home, codexHome := "", ""
 	for _, entry := range env {
 		key, value, _ := strings.Cut(entry, "=")
@@ -162,6 +214,8 @@ func codexFilesystemProfile(env []string, dir string, planner, readOnly bool) (s
 	if codexHome == "" && home != "" {
 		codexHome = filepath.Join(home, ".codex")
 	}
+	// Keep IP networking available for Codex model traffic. Without the inner
+	// sandbox, Codex tools share that access under the outer profile.
 	profile := "(deny file-write*)(allow file-write-data (literal \"/dev/null\")(literal \"/dev/tty\"))"
 	if codexHome != "" {
 		// Codex stores its rollouts, TUI logs, shell snapshots and arg0 helpers
@@ -176,7 +230,16 @@ func codexFilesystemProfile(env []string, dir string, planner, readOnly bool) (s
 		if codexHome == "/" {
 			return "", "", fmt.Errorf("invalid Codex home directory %q", codexHome)
 		}
-		for _, name := range []string{"sessions", "archived_sessions", "log", "shell_snapshots", "tmp"} {
+	}
+	if !readOnly {
+		for _, path := range roots {
+			profile += darwinFileRule("allow file-write*", path)
+		}
+	}
+	if codexHome != "" {
+		// A project-local Codex home must still be limited to known paths.
+		profile += darwinFileRule("deny file-write*", codexHome)
+		for _, name := range []string{"sessions", "archived_sessions", "log", "shell_snapshots", "tmp", "thread-writer-locks"} {
 			profile += darwinFileRule("allow file-write*", filepath.Join(codexHome, name))
 		}
 		for _, name := range []string{"history.jsonl", "session_index.jsonl", "session_index.jsonl.lock", "rollout-maintenance.lock"} {
@@ -185,15 +248,17 @@ func codexFilesystemProfile(env []string, dir string, planner, readOnly bool) (s
 		sqlite := "^" + regexp.QuoteMeta(codexHome) + `/(state|logs|goals|memories|queue)_[0-9]+[.]sqlite(-wal|-shm|-journal)?$`
 		profile += "(allow file-write* (regex " + strconv.Quote(sqlite) + "))"
 	}
-	// Apply the project denial after the runtime directories, which may
-	// contain the checkout.
 	if readOnly {
-		profile += darwinFileRule("deny file-write*", root)
-	} else {
-		profile += darwinFileRule("allow file-write*", root)
-		for _, name := range []string{".git", ".codex", ".agents"} {
-			profile += darwinFileRule("deny file-write*", filepath.Join(root, name))
+		for _, path := range roots {
+			profile += darwinFileRule("deny file-write*", path)
 		}
+	}
+	if codexHome != "" {
+		// Codex 0.171 creates a six-character .auth- sibling before
+		// renaming it over auth.json. Seatbelt lacks counted repetition.
+		profile += "(allow file-write* (literal " + strconv.Quote(filepath.Join(codexHome, "auth.json")) + "))"
+		authTemp := "^" + regexp.QuoteMeta(codexHome) + `/[.]auth-` + strings.Repeat("[A-Za-z0-9]", 6) + "$"
+		profile += "(allow file-write* (regex " + strconv.Quote(authTemp) + "))"
 	}
 	if planner {
 		// Both chat transports publish the same pack, draft and ready marker.
@@ -229,16 +294,19 @@ func codexFilesystemProfile(env []string, dir string, planner, readOnly bool) (s
 			profile += darwinFileRule("deny file-read* file-write*", statepath.Path(root, path))
 		}
 	}
-	// A project-local Codex home can also fall under a project write grant.
-	if codexHome != "" {
-		for _, name := range []string{"config.toml", "auth.json", "gateway_oauth.json", "secrets"} {
-			profile += darwinFileRule("deny file-write*", filepath.Join(codexHome, name))
+	for _, root := range roots {
+		for _, name := range []string{".git", ".codex", ".agents", ".aws"} {
+			path := filepath.Join(root, name)
+			profile += darwinFileRule("deny file-write*", path)
+			if target, err := filepath.EvalSymlinks(path); err == nil && target != path {
+				profile += darwinFileRule("deny file-write*", target)
+			}
 		}
-	}
-	for path := root; ; path = filepath.Dir(path) {
-		profile += "(deny file-write-unlink (literal " + strconv.Quote(path) + "))"
-		if path == filepath.Dir(path) {
-			break
+		for path := root; ; path = filepath.Dir(path) {
+			profile += "(deny file-write-unlink (literal " + strconv.Quote(path) + "))"
+			if path == filepath.Dir(path) {
+				break
+			}
 		}
 	}
 	tempParent := os.TempDir()
@@ -266,5 +334,13 @@ func codexFilesystemProfile(env []string, dir string, planner, readOnly bool) (s
 }
 
 func darwinFileRule(operation, path string) string {
-	return "(" + operation + " (subpath " + strconv.Quote(path) + "))"
+	return "(" + operation + " (literal " + strconv.Quote(path) + ") (subpath " + strconv.Quote(path) + "))"
+}
+
+func codexScratchCleanup(path string) func() {
+	return func() {
+		if path != "" {
+			_ = os.RemoveAll(path)
+		}
+	}
 }

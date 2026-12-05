@@ -3,7 +3,9 @@ package workerlaunch
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -34,10 +36,11 @@ func TestCodexOuterSandboxArgv(t *testing.T) {
 			dir := t.TempDir()
 			t.Setenv("TMPDIR", t.TempDir())
 			env := []string{"HOME=" + t.TempDir(), "TMPDIR=" + t.TempDir()}
-			got, rules, err := codexOuterSandbox("darwin", tt.argv, env, dir)
+			got, rules, temp, err := codexOuterSandbox("darwin", tt.argv, env, dir)
 			if err != nil {
 				t.Fatal(err)
 			}
+			defer codexScratchCleanup(temp)()
 			tempIndex := 1
 			want := tt.want
 			if want[0] == "env" {
@@ -45,9 +48,9 @@ func TestCodexOuterSandboxArgv(t *testing.T) {
 			} else {
 				want = append([]string{"/usr/bin/env"}, want...)
 			}
-			temp, ok := strings.CutPrefix(got[tempIndex], "TMPDIR=")
+			gotTemp, ok := strings.CutPrefix(got[tempIndex], "TMPDIR=")
 			info, statErr := os.Stat(temp)
-			if !ok || statErr != nil || !info.IsDir() || info.Mode().Perm() != 0700 ||
+			if !ok || gotTemp != temp || statErr != nil || !info.IsDir() || info.Mode().Perm() != 0700 ||
 				!strings.Contains(rules, darwinFileRule("allow file-write*", temp)) {
 				t.Fatalf("private TMPDIR = %q, stat = %v, profile = %s", temp, statErr, rules)
 			}
@@ -65,7 +68,7 @@ func TestCodexOuterSandboxArgv(t *testing.T) {
 			if (rules != "") != tt.wantFilesystemRules || strings.Contains(rules, "/state.db") != tt.wantPlanner {
 				t.Fatalf("unexpected sandbox rules %s", rules)
 			}
-			got, rules, err = codexOuterSandbox("linux", tt.argv, env, dir)
+			got, rules, _, err = codexOuterSandbox("linux", tt.argv, env, dir)
 			if err != nil || !slices.Equal(got, tt.argv) || rules != "" {
 				t.Fatalf("Linux argv = %q, rules = %q, err = %v", got, rules, err)
 			}
@@ -76,7 +79,7 @@ func TestCodexOuterSandboxArgv(t *testing.T) {
 		{filepath.Join(dir, "claude"), "resume"},
 		{"codex", "exec", "prompt"},
 	} {
-		got, rules, err := codexOuterSandbox("darwin", command, nil, dir)
+		got, rules, _, err := codexOuterSandbox("darwin", command, nil, dir)
 		if err != nil || !slices.Equal(got, command) || rules != "" {
 			t.Fatalf("argv = %q, want %q, rules = %q, err = %v", got, command, rules, err)
 		}
@@ -89,10 +92,11 @@ func TestCodexRuntimeWriteRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	profile, _, err := codexFilesystemProfile([]string{"CODEX_HOME=" + home}, root, true, true)
+	profile, temp, err := codexFilesystemProfile([]string{"CODEX_HOME=" + home}, root, nil, true, true)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer codexScratchCleanup(temp)()
 	root, err = filepath.EvalSymlinks(root)
 	if err != nil {
 		t.Fatal(err)
@@ -105,9 +109,85 @@ func TestCodexRuntimeWriteRules(t *testing.T) {
 			t.Errorf("unexpected write grant for %s", path)
 		}
 	}
-	for _, name := range []string{"sessions", "log"} {
+	for _, name := range []string{"sessions", "log", "thread-writer-locks"} {
 		if !strings.Contains(profile, darwinFileRule("allow file-write*", filepath.Join(codexHome, name))) {
 			t.Errorf("missing write grant for %s", name)
+		}
+	}
+}
+
+func TestCodexWorkspaceWriteRootsProtectMetadata(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	launch, checkout, extra := filepath.Join(base, "launch"), filepath.Join(base, "checkout"), filepath.Join(base, "extra")
+	newRoot := filepath.Join(extra, "new")
+	for _, path := range []string{launch, checkout, extra} {
+		if err := os.Mkdir(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	args := []string{"codex", "exec", "-s", "workspace-write", "-C", "../checkout", "--add-dir=../extra", "--add-dir", "../extra/new", "--", "--add-dir", launch}
+	got, profile, temp, err := codexOuterSandbox("darwin", args, nil, launch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer codexScratchCleanup(temp)()
+	if !slices.Equal(got[len(got)-8:], args[len(args)-8:]) {
+		t.Fatalf("working directory flags or prompt changed: %q", got)
+	}
+	if strings.Contains(profile, darwinFileRule("allow file-write*", launch)) {
+		t.Fatalf("launch directory was granted write access: %s", profile)
+	}
+	for _, root := range []string{checkout, extra, newRoot} {
+		allow := darwinFileRule("allow file-write*", root)
+		for _, name := range []string{".git", ".codex", ".agents", ".aws"} {
+			path := strconv.Quote(filepath.Join(root, name))
+			deny := "(deny file-write* (literal " + path + ") (subpath " + path + "))"
+			if strings.Index(profile, allow) < 0 || strings.Index(profile, deny) <= strings.Index(profile, allow) {
+				t.Errorf("profile did not grant %s and then protect %s: %s", root, name, profile)
+			}
+		}
+	}
+}
+
+func TestCodexAuthWriteRules(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := filepath.Join(root, "provider")
+	if err := os.Mkdir(home, 0700); err != nil {
+		t.Fatal(err)
+	}
+	profile, temp, err := codexFilesystemProfile([]string{"CODEX_HOME=" + home}, root, nil, false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer codexScratchCleanup(temp)()
+	homeDeny := strings.Index(profile, darwinFileRule("deny file-write*", home))
+	authGrant := "(allow file-write* (literal " + strconv.Quote(filepath.Join(home, "auth.json")) + "))"
+	if homeDeny <= strings.Index(profile, darwinFileRule("allow file-write*", root)) || strings.Index(profile, authGrant) <= homeDeny {
+		t.Fatalf("expected a scoped credential exception after denying writes to the provider home: %s", profile)
+	}
+	for _, name := range []string{"config.toml", "gateway_oauth.json", "auth.json.lock", "secrets"} {
+		if strings.Contains(profile, "(allow file-write* (literal "+strconv.Quote(filepath.Join(home, name))) {
+			t.Errorf("unexpected write grant for %s", name)
+		}
+	}
+	pattern := regexp.MustCompile(`\(allow file-write\* \(regex ("[^"]*auth-[^"]*")\)\)`).FindStringSubmatch(profile)
+	if len(pattern) != 2 {
+		t.Fatalf("missing auth temporary file rule: %s", profile)
+	}
+	expr, err := strconv.Unquote(pattern[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	match := regexp.MustCompile(expr)
+	for name, allowed := range map[string]bool{".auth-aB013z": true, ".auth-aB013": false, ".auth-aB013zx": false, "sub/.auth-aB013z": false, ".auth-aB-13z": false} {
+		if match.MatchString(filepath.Join(home, name)) != allowed {
+			t.Errorf("unexpected temporary auth write permission for %q", name)
 		}
 	}
 }

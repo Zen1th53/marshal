@@ -133,6 +133,7 @@ type ExecRunner struct{}
 
 type execProcess struct {
 	cmd         *exec.Cmd
+	cleanup     func()
 	stdin       io.WriteCloser
 	stdout      io.Reader
 	diagnostics boundedDiagnostics
@@ -141,6 +142,7 @@ type execProcess struct {
 func (p *execProcess) Stdin() io.WriteCloser { return p.stdin }
 func (p *execProcess) Stdout() io.Reader     { return p.stdout }
 func (p *execProcess) Wait() error {
+	defer p.cleanup()
 	if err := p.cmd.Wait(); err != nil {
 		if detail := LastDiagnosticLine(p.diagnostics.String()); detail != "" {
 			return fmt.Errorf("%w: %s", err, detail)
@@ -189,9 +191,16 @@ func (ExecRunner) Start(ctx context.Context, binary, dir string, args, env []str
 	cmd := exec.CommandContext(ctx, binary, args...)
 	cmd.Dir = dir
 	cmd.Env = env
-	if err := workerlaunch.Prepare(cmd); err != nil {
+	cleanup, err := workerlaunch.Prepare(cmd)
+	if err != nil {
 		return nil, err
 	}
+	started := false
+	defer func() {
+		if !started {
+			cleanup()
+		}
+	}()
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -202,20 +211,18 @@ func (ExecRunner) Start(ctx context.Context, binary, dir string, args, env []str
 	}
 	// Bound diagnostics and surface rejection text through events, never directly
 	// through the Board's terminal.
-	process := &execProcess{cmd: cmd, stdin: stdin, stdout: stdout}
+	process := &execProcess{cmd: cmd, cleanup: cleanup, stdin: stdin, stdout: stdout}
 	cmd.Stderr = &process.diagnostics
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
+	started = true
 	return process, nil
 }
 
 func (ExecRunner) Output(ctx context.Context, binary string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, binary, args...)
-	if err := workerlaunch.Prepare(cmd); err != nil {
-		return nil, err
-	}
-	return cmd.Output()
+	return workerlaunch.Output(cmd)
 }
 
 // New returns the structured transport for a Marshal provider, or

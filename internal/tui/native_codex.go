@@ -93,9 +93,11 @@ func (w *Workspace) runOneShotHelp(ctx context.Context, provider, binary string,
 			cmd.Env = append(cmd.Env, "CLAUDE_CONFIG_DIR="+home)
 		}
 	}
-	if err := workerlaunch.Prepare(cmd); err != nil {
+	cleanup, err := workerlaunch.Prepare(cmd)
+	if err != nil {
 		return "", err
 	}
+	defer cleanup()
 	out, err := cmd.CombinedOutput()
 	outStr := strings.TrimSpace(string(out))
 	if outStr == "" && err != nil {
@@ -638,15 +640,17 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 	cmd.Dir = root
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	cmd.Env = append(workerenv.Host(os.Environ()), briefingEnv...)
-	if err := workerlaunch.Prepare(cmd); err != nil {
-		return "", err
-	}
-	if err := cmd.Start(); err != nil {
+	cleanup, err := workerlaunch.Start(cmd)
+	if err != nil {
 		return "", fmt.Errorf("start native %s: %w", label, err)
 	}
 	w.nativeProvider = provider
 	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
+	go func() {
+		err := cmd.Wait()
+		cleanup()
+		done <- err
+	}()
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 	for {

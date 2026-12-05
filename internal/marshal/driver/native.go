@@ -206,10 +206,16 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 	cmd := exec.CommandContext(runCtx, n.Binary, argv...)
 	cmd.Dir = req.Worktree
 	cmd.Env = env
-	if err := workerlaunch.Prepare(cmd); err != nil {
+	closeScratch, err := workerlaunch.Prepare(cmd)
+	if err != nil {
 		cancel()
 		return nil, nil, err
 	}
+	defer func() {
+		if !started {
+			closeScratch()
+		}
+	}()
 	// A nil Stdin reads from the null device: never a terminal.
 	cmd.Stdin = nil
 	stdout := newStreamBuffer(maxStream)
@@ -255,6 +261,7 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 	go func() {
 		defer close(h.done)
 		defer cleanup()
+		defer closeScratch()
 		err := cmd.Wait()
 		code := 0
 		if err != nil {

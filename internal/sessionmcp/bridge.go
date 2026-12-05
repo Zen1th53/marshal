@@ -115,11 +115,15 @@ func startBridge(ctx context.Context, root, task, binary, lease string, servers 
 			}
 			cmd.Stdout = response
 			cmd.Stderr = io.Discard
-			if err := workerlaunch.Start(cmd); err != nil {
+			cleanup, err := workerlaunch.Start(cmd)
+			if err != nil {
 				stdin.Close()
 				return
 			}
-			wait = func() { _ = cmd.Wait() }
+			wait = func() {
+				_ = cmd.Wait()
+				cleanup()
+			}
 		}
 		copied := make(chan struct{})
 		go func() {

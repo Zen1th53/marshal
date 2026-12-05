@@ -417,6 +417,7 @@ func TestMarshalKeyFocusesDockedChat(t *testing.T) {
 	f := newDockFake(t, 200)
 	w, _ := dockWorkspace(t)
 	f.pane("%7", "@1", 200)
+	f.write("panes", "%7\t@1\tchat\t42\t0\t\tCodex\n")
 	ctx := context.Background()
 	// No Board on screen: F11 is left to tmux and focuses nothing here.
 	if w.handleTerminalKey(ctx, KeyEvent{Type: KeyF11}) {

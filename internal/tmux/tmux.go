@@ -529,11 +529,15 @@ func HasSession(ctx context.Context, session string) bool {
 
 // NewSession creates a new detached tmux session.
 func NewSession(ctx context.Context, session, workDir, windowName string, command []string) error {
-	guarded, err := workerlaunch.CommandInDir(command, workDir, nil, nil)
+	guarded, cleanup, err := workerlaunch.CommandInDir(command, workDir, nil, nil)
 	if err != nil {
 		return err
 	}
-	return NewOperatorSession(ctx, session, workDir, windowName, guarded)
+	if err := NewOperatorSession(ctx, session, workDir, windowName, guarded); err != nil {
+		cleanup()
+		return err
+	}
+	return nil
 }
 
 // NewOperatorSession starts the trusted terminal client. Worker callers use NewSession.
@@ -807,11 +811,15 @@ func newWindow(ctx context.Context, targetSession, windowName, workDir string, e
 // tmux 3.2a bounds command messages at 16 KiB. Keep large prompts out of
 // that transport without changing the provider's argv or interpreting it.
 func runWindowCommand(ctx context.Context, args []string, workDir string, command, env []string, paneID ...*string) error {
-	guarded, err := workerlaunch.CommandInDir(command, workDir, env, InDir)
+	guarded, cleanup, err := workerlaunch.CommandInDir(command, workDir, env, InDir)
 	if err != nil {
 		return err
 	}
-	return runPreparedWindowCommand(ctx, args, guarded, paneID...)
+	if err := runPreparedWindowCommand(ctx, args, guarded, paneID...); err != nil {
+		cleanup()
+		return err
+	}
+	return nil
 }
 
 func runPreparedWindowCommand(ctx context.Context, args, command []string, paneID ...*string) error {

@@ -99,7 +99,35 @@ func attachCodexMarshalRelay(provider, root string, args, env []string, dir *bri
 	dir.closeRelay = cleanup
 	data, _ := json.Marshal([]string{"-U", path})
 	flags := []string{"-c", `mcp_servers.marshal.command="/usr/bin/nc"`, "-c", "mcp_servers.marshal.args=" + string(data)}
-	return insertBeforeKickoff(provider, root, args, flags), env, dir, nil
+	return replaceCodexMarshalMCP(root, args, flags), env, dir, nil
+}
+
+// Remove direct stdio overrides before inserting the relay, including on
+// resume when there is no kickoff cue and global flags go first.
+func replaceCodexMarshalMCP(root string, args, flags []string) []string {
+	filtered := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			filtered = append(filtered, args[i:]...)
+			break
+		}
+		start := i
+		option, value, inline := strings.Cut(arg, "=")
+		if option == "-c" || option == "--config" {
+			if !inline && i+1 < len(args) {
+				i++
+				value = args[i]
+			}
+			key, _, _ := strings.Cut(value, "=")
+			switch strings.TrimSpace(key) {
+			case "mcp_servers.marshal.command", "mcp_servers.marshal.args":
+				continue
+			}
+		}
+		filtered = append(filtered, args[start:i+1]...)
+	}
+	return insertBeforeKickoff("codex", root, filtered, flags)
 }
 
 func configureCodexMCP(root string, args []string, role, taskID string) []string {

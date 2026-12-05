@@ -142,7 +142,7 @@ func TestPrepareConfinesFallbackOperatorSocketDirectory(t *testing.T) {
 	fallbackDir := canonicalPath(filepath.Dir(socket))
 
 	cmd := exec.Command("/bin/true")
-	if err := Prepare(cmd); err != nil {
+	if _, err := Prepare(cmd); err != nil {
 		t.Fatal(err)
 	}
 	if len(cmd.Args) < 3 || cmd.Args[1] != "-p" {

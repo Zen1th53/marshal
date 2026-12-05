@@ -47,9 +47,11 @@ func TestPinnedWorkerGrantSurvivesHostReplacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := Start(cmd); err != nil {
+	cleanup, err := Start(cmd)
+	if err != nil {
 		t.Fatal(err)
 	}
+	defer cleanup()
 	defer cmd.Process.Kill()
 	lines := bufio.NewScanner(output)
 	if !lines.Scan() || lines.Text() != "ready" {

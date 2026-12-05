@@ -41,18 +41,31 @@ func architectureTestJSON(t *testing.T, value any) json.RawMessage {
 	return data
 }
 
+func codexFixtureLog(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("CODEX_HOME", home)
+	log := filepath.Join(home, "log")
+	if err := os.Mkdir(log, 0700); err != nil {
+		t.Fatal(err)
+	}
+	return log
+}
+
 // The explicit fake CLI is confined to unit tests. It records invocation so
 // malformed owner input can be proven to fail before a model turn starts.
 func architectureTestCLI(t *testing.T, response string) (*MarshalCLI, string) {
 	t.Helper()
 	root := t.TempDir()
 	stub := filepath.Join(root, "codex")
+	marker := filepath.Join(codexFixtureLog(t), "calls")
 	event := architectureTestJSON(t, map[string]any{"type": "item.completed", "item": map[string]any{"type": "agent_message", "text": response}})
-	script := "#!/bin/sh\nprintf called >> \"$0.calls\"\ncat <<'MARSHAL_UNIT_TEST_EVENT'\n" + string(event) + "\nMARSHAL_UNIT_TEST_EVENT\n"
+	script := "#!/bin/sh\nprintf called >> \"$CODEX_HOME/log/calls\"\nprintf '%s\\n' '" +
+		strings.ReplaceAll(string(event), "'", `'"'"'`) + "'\n"
 	if err := os.WriteFile(stub, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
-	return &MarshalCLI{Provider: "codex", Binary: stub, Dir: root}, stub + ".calls"
+	return &MarshalCLI{Provider: "codex", Binary: stub, Dir: root}, marker
 }
 
 func architectureAssertNoModelTurn(t *testing.T, marker string) {

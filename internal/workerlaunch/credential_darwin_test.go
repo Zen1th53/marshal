@@ -3,6 +3,9 @@
 package workerlaunch
 
 import (
+	"context"
+	"errors"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -29,7 +32,7 @@ s.settimeout(5)
 s.connect(sys.argv[1])
 s.close()`, darwinResolverSocket)
 	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + os.Getenv("HOME")}
-	if err := prepare(cmd, path); err != nil {
+	if _, err := prepare(cmd, path); err != nil {
 		t.Fatal(err)
 	}
 	profile := cmd.Args[2]
@@ -89,14 +92,18 @@ for file in "$STATE/marshal/unrelated.json" "$STATE/marshal/plan/unrelated.md" \
 	"$STATE/marshal/plan/tasks/unrelated.txt" "$STATE/proposals/unrelated.txt"; do
 	if touch "$file" 2>/dev/null; then exit 8; fi
 done
-mkdir "$CODEX_HOME/sessions"
+mkdir "$CODEX_HOME/sessions" "$CODEX_HOME/thread-writer-locks"
+touch "$CODEX_HOME/thread-writer-locks/maintenance.lock" "$CODEX_HOME/thread-writer-locks/thread.lock"
 touch "$CODEX_HOME/sessions/rollout.jsonl" "$CODEX_HOME/state_5.sqlite-wal"
 case "$TMPDIR" in
 	"$STATE"/marshal/codex-tmp-*) ;;
 	*) exit 4 ;;
 esac
 touch "$TMPDIR/scratch"
-for file in "$CODEX_HOME/config.toml" "$CODEX_HOME/auth.json" "$CODEX_HOME/unrelated"; do
+printf 'refreshed' > "$CODEX_HOME/.auth-aB013z"
+mv -f "$CODEX_HOME/.auth-aB013z" "$CODEX_HOME/auth.json"
+test "$(cat "$CODEX_HOME/auth.json")" = refreshed
+for file in "$CODEX_HOME/config.toml" "$CODEX_HOME/unrelated"; do
 	test "$(cat "$file")" = "original"
 	if (printf 'modified' > "$file") 2>/dev/null; then exit 5; fi
 done
@@ -107,7 +114,7 @@ if touch "$PWD/source" 2>/dev/null; then exit 3; fi
 		t.Fatal(err)
 	}
 	nested := exec.Command("/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)", "/usr/bin/true")
-	if err := prepare(nested, path); err != nil {
+	if _, err := prepare(nested, path); err != nil {
 		t.Fatal(err)
 	}
 	if output, err := nested.CombinedOutput(); err == nil || !strings.Contains(string(output), "sandbox_apply: Operation not permitted") {
@@ -121,10 +128,97 @@ if touch "$PWD/source" 2>/dev/null; then exit 3; fi
 	}
 	cmd.Env = append(os.Environ(), "STATE="+state, "CODEX_HOME="+codexHome, "TMPDIR="+sharedTemp, "SHARED_TMPDIR="+sharedTemp)
 	// The launch scrubs variables that point at the operator credential.
-	if err := prepare(cmd, path); err != nil {
+	cleanup, err := prepare(cmd, path)
+	if err != nil {
 		t.Fatal(err)
 	}
+	defer cleanup()
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("outer sandbox only: %v: %s", err, output)
+	}
+}
+
+func TestDarwinCodexScratchCleanup(t *testing.T) {
+	if err := exec.Command("/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)", "/usr/bin/true").Run(); err != nil {
+		t.Skipf("test runner is already sandboxed: %v", err)
+	}
+	root := t.TempDir()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CODEX_HOME", home)
+	binary := filepath.Join(root, "codex")
+	if err := os.WriteFile(binary, []byte("#!/bin/sh\ntouch \"$TMPDIR/scratch\"\nexit 9\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	opts := []string{"-c", `default_permissions="marshal_planner"`}
+	command := append([]string{binary}, opts...)
+	for _, launch := range []struct {
+		name string
+		run  func() error
+	}{
+		{"exec startup failure", func() error {
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			cmd := exec.CommandContext(ctx, binary, opts...)
+			cmd.Dir = root
+			_, err := Start(cmd)
+			return err
+		}},
+		{"exec process exit", func() error {
+			cmd := exec.Command(binary, opts...)
+			cmd.Dir = root
+			return Run(cmd)
+		}},
+		{"tmux command exit", func() error {
+			argv, cleanup, err := CommandInDir(command, root, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(cleanup)
+			cmd := exec.Command(argv[0], argv[1:]...)
+			cmd.Dir = root
+			return cmd.Run()
+		}},
+	} {
+		t.Run(launch.name, func(t *testing.T) {
+			err := launch.run()
+			if launch.name == "exec startup failure" {
+				if !errors.Is(err, context.Canceled) {
+					t.Fatalf("expected startup failure, got %v", err)
+				}
+			} else if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 9 {
+				t.Fatalf("expected the child to exit with status 9, got %v", err)
+			}
+			if dirs, err := filepath.Glob(filepath.Join(statepath.Path(root, "marshal"), "codex-tmp-*")); err != nil || len(dirs) != 0 {
+				t.Fatalf("scratch directories after launch = %q, %v", dirs, err)
+			}
+		})
+	}
+}
+
+func TestDarwinCodexKeepsIPNetworking(t *testing.T) {
+	if err := exec.Command("/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)", "/usr/bin/true").Run(); err != nil {
+		t.Skipf("test runner is already sandboxed: %v", err)
+	}
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	root := t.TempDir()
+	binary := filepath.Join(root, "codex")
+	script := "#!/bin/sh\nexec /usr/bin/nc -z -w 2 127.0.0.1 " + strconv.Itoa(listener.Addr().(*net.TCPAddr).Port) + "\n"
+	if err := os.WriteFile(binary, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(binary, "-c", `default_permissions="marshal_planner"`)
+	cmd.Dir = root
+	cleanup, err := prepare(cmd, filepath.Join(credentialDirectory(t), "credential"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("Codex tool cannot use the outer profile's IP access: %v: %s", err, out)
 	}
 }
