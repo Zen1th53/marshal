@@ -368,25 +368,6 @@ func TestNativeChatDocksLeftOfBoard(t *testing.T) {
 	w.setBoardView(false)
 }
 
-func TestViewChatSettingPersists(t *testing.T) {
-	root := t.TempDir()
-	if loadChatView(root) != "native" {
-		t.Fatal("default chat view is not structured")
-	}
-	if err := saveChatView(root, "native"); err != nil {
-		t.Fatal(err)
-	}
-	if loadChatView(root) != "native" {
-		t.Fatal("native not persisted")
-	}
-	if err := saveChatView(root, "tmux"); err != nil {
-		t.Fatal(err)
-	}
-	if loadChatView(root) != "tmux" {
-		t.Fatal("tmux not persisted")
-	}
-}
-
 func TestViewChatTmuxStopsNativeChat(t *testing.T) {
 	w, runtime, tr := boardWithNativeChat(t)
 	out, err := w.handleViewCommand(t.Context(), []string{"chat"})

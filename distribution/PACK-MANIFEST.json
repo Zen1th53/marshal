@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "36f60537c0b2e452a893b04679a96196053b0b77ee57bb700c0acdab4a0f8de7",
-      "bytes": 46747
+      "sha256": "535f9031ec22812d5675c2964a22a8211eec63c2c4527f88192e4012b91ffa12",
+      "bytes": 46890
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -531,13 +531,13 @@
     },
     {
       "path": "docs/board-and-keys.md",
-      "sha256": "4c8eaf7ef5c0e0a079aee959026a113f1a13ccbcb44ffbc1bc65c487d7a8fbbb",
-      "bytes": 25922
+      "sha256": "433e4ad6069e3edec3a5cb89c5703a83f6905a8c1084db039bc837ede5bb2fd3",
+      "bytes": 25978
     },
     {
       "path": "docs/configuration.md",
-      "sha256": "1bfe58afef3bcbf0bc08873a2021c62559ad4fe71c8df0840b9266f650c3c3c7",
-      "bytes": 32905
+      "sha256": "c49093fd9f2025bfb1838c97883cc201f6bf5d2ec1035541b1b39b146f0b1900",
+      "bytes": 32888
     },
     {
       "path": "docs/faq.md",
@@ -546,8 +546,8 @@
     },
     {
       "path": "docs/features.yaml",
-      "sha256": "7de8574039e0da7fe4a62cc5df340c01b9b24791ac8935a524aac886a7b700f2",
-      "bytes": 140348
+      "sha256": "1de2b20898c215bd9d5408d9e6777fdd5544f1926aa537e760ec1fbcf9f800da",
+      "bytes": 140450
     },
     {
       "path": "docs/getting-started.md",
@@ -616,8 +616,8 @@
     },
     {
       "path": "docs/providers.md",
-      "sha256": "61d11a43176d690d6ff28182c718763b7b50a56fcf35a6cd50ef1d9239f6997a",
-      "bytes": 8482
+      "sha256": "4f09db11bc760a7059b365bdcadae7a371e466f23be093d760a67d018d17692e",
+      "bytes": 8572
     },
     {
       "path": "docs/requirements.txt",
@@ -15921,8 +15921,8 @@
     },
     {
       "path": "internal/tui/native_chat.go",
-      "sha256": "e8e816141dd107fc0aa3989929d73b816851e8502327fada239eabbe3725456c",
-      "bytes": 38785
+      "sha256": "0db9464d924ecc798b4ed2fd2ae6d51e4db1149cfa2cdcd6381873da8470e453",
+      "bytes": 38773
     },
     {
       "path": "internal/tui/native_chat_broker_default.go",
@@ -15935,14 +15935,19 @@
       "bytes": 2233
     },
     {
+      "path": "internal/tui/native_chat_default_test.go",
+      "sha256": "a5cfd120cdd396c1d430cdd8eaab39ed69046951ba65cd89be49470e1d63a133",
+      "bytes": 1024
+    },
+    {
       "path": "internal/tui/native_chat_extreme_test.go",
       "sha256": "528f231c4aeb0ae1fb57c5c7c53842de9bca66639aed76d058cbad0f7653aa5e",
       "bytes": 11784
     },
     {
       "path": "internal/tui/native_chat_test.go",
-      "sha256": "a0efdf0dbf4013fd7ef7dd6b69b454914bd20a05716fcdf1ecaab975b9351589",
-      "bytes": 22421
+      "sha256": "e4335bf238bd541b15bb85548b90c8b4d428ae31e1193525048138f0ee3e6980",
+      "bytes": 21973
     },
     {
       "path": "internal/tui/native_claude.go",
@@ -17686,8 +17691,8 @@
     },
     {
       "path": "internal/tui/webboard_act_test.go",
-      "sha256": "a346f0d91c50312e99257b16b25b8619b8ea8e06cc6e012a65bf0c375fef3af9",
-      "bytes": 15705
+      "sha256": "c8c02366101eb2c0d51f4ff3fa50a1337b8e49300d3bad92e8be6996de2472cd",
+      "bytes": 15783
     },
     {
       "path": "internal/tui/webboard_architecture.go",

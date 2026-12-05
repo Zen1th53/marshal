@@ -32,11 +32,12 @@ if no provider qualifies, the run pauses with the reason.
 
 ## Marshal chat
 
-Qualified providers use structured messages and correlated replies by default.
-If a provider cannot use that mode, or it fails to start, the chat falls back
-to terminal paste when available. The chat status shows which mode is active.
-Pending messages survive a restart without automatically resending an
-uncertain delivery.
+The Marshal chat opens in the provider's own terminal interface by default.
+`/view chat native` selects structured messages and correlated replies for the
+project when the provider qualifies. If structured chat fails to start, the
+chat falls back to terminal paste when available. The chat status shows which
+mode is active. Pending messages survive a restart without automatically
+resending an uncertain delivery.
 
 ---
 
