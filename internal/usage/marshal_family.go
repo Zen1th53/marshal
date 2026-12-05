@@ -1,0 +1,59 @@
+package usage
+
+import "time"
+
+// The Marshal on agy runs one model family (Gemini 4 Neon) whatever agy's
+// other families have left. One rule decides whether such a provider can
+// lead while a provider-wide cooldown runs: the Marshal picker, the Board's
+// readiness and startup readiness (doctor, the launch check) all use it, so
+// a provider the picker offers is never called limited elsewhere.
+
+// MarshalFamilyModel is the model whose family's limits decide whether
+// provider can take the Marshal role, "" for a provider whose limits are not
+// per family.
+func MarshalFamilyModel(provider string) string {
+	switch provider {
+	case "agy", "antigravity":
+		return "gemini-4-neon-high"
+	}
+	return ""
+}
+
+// FamilyRoomAfter reports whether q, a current reading of a per-family
+// provider, shows room in modelID's family and was taken after the
+// provider-wide limit hit at limitAt: that reading then overrides the
+// provider's cooldown for a role that runs only that family. A stale
+// reading, one taken before the limit, or one with no room never does.
+func FamilyRoomAfter(q Quota, modelID string, limitAt, now time.Time) bool {
+	if modelID == "" || limitAt.IsZero() || !q.Known || q.Stale || q.AsOf.IsZero() || now.Sub(q.AsOf) >= FreshFor || !q.AsOf.After(limitAt) {
+		return false
+	}
+	win, ok := q.ModelBinding(modelID)
+	if !ok {
+		return false
+	}
+	if family, _ := SplitLabel(win.Label); family == "" {
+		return false
+	}
+	return win.UsedShown() < 100
+}
+
+// FamilyOffered reports, for a provider that lists its model offer (agy),
+// whether modelID's family is offered now; listed is false when the offer
+// does not name that family.
+func (q Quota) FamilyOffered(modelID string) (offered, listed bool) {
+	group := OfferFamily(modelID)
+	if group == "" {
+		return false, false
+	}
+	for _, g := range q.Offer {
+		if g.Name == group {
+			return g.Offered, true
+		}
+	}
+	return false, false
+}
+
+// OfferFamily names the family a provider's model offer lists modelID under
+// ("Gemini 4"), "" when it has none.
+func OfferFamily(modelID string) string { return agyGroup(modelID) }

@@ -171,16 +171,15 @@ func (w *Workspace) candidatesFor(ctx context.Context, providers []string, forMa
 	in := w.v2MarshalInput(now)
 	for i := range cands {
 		p := cands[i].provider
-		// familyRoom is when a current per-family reading, taken after the
-		// newest cooldown, shows room in the family this row would run: a
-		// provider-wide cooldown (from a run on another family) then does
-		// not mark the row out.
-		var familyRoom time.Time
+		// The model this row would run: a provider-wide cooldown (from a
+		// run on another family) does not mark the row out while a current
+		// reading, taken after it, shows room in that model's family
+		// (usage.FamilyRoomAfter, the rule readiness uses too).
+		modelID := in.workerModelID(p)
+		if m := marshalChatModelID(p); forMarshal && m != "" {
+			modelID = m
+		}
 		if q, ok := quotas[p]; ok {
-			modelID := in.workerModelID(p)
-			if m := marshalChatModelID(p); forMarshal && m != "" {
-				modelID = m
-			}
 			left, known, reset := modelLeft(q, modelID)
 			cands[i].left, cands[i].known, cands[i].until = left, known, reset
 			cands[i].family = familyOf(q, modelID)
@@ -188,14 +187,18 @@ func (w *Workspace) candidatesFor(ctx context.Context, providers []string, forMa
 				cands[i].offer, _, _ = offerText(q)
 				// Every family spent: nothing can run on it now.
 				cands[i].out = q.OfferedNone()
+				// With no figures, the offer is all there is: the Marshal's
+				// own family not offered means the Marshal cannot run.
+				if forMarshal && !known && marshalChatModelID(p) != "" {
+					if offered, listed := q.FamilyOffered(modelID); listed && !offered {
+						cands[i].out = true
+					}
+				}
 			}
 			// The same age mark vitals shows for this reading, so the
 			// picker and vitals never look different for it.
 			if known {
 				cands[i].age = readAgo(q, now)
-				if cands[i].family != "" && left > 0 && !q.Stale {
-					familyRoom = q.AsOf
-				}
 			}
 			// Only a current reading blocks. An old one at 0% may predate a
 			// reset the provider has not written yet, so it stays choosable.
@@ -212,7 +215,7 @@ func (w *Workspace) candidatesFor(ctx context.Context, providers []string, forMa
 		}
 		if st, ok := overview[p]; ok {
 			cands[i].busy = st.ActiveLanes > 0
-			if providerState(st, now) == "limit" && !(familyRoom.After(st.LastLimitAt) && !st.LastLimitAt.IsZero()) {
+			if providerState(st, now) == "limit" && !usage.FamilyRoomAfter(quotas[p], modelID, st.LastLimitAt, now) {
 				cands[i].out = true
 				if cands[i].family != "" {
 					// The cooldown is the provider's, not the family's,

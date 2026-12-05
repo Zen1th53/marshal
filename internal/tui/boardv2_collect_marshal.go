@@ -325,10 +325,19 @@ func (in v2MarshalIn) provider(name string) v2Provider {
 // not the worker's model, so an agy whose "Claude and GPT" family is spent
 // still leads on Gemini as the picker and the chat launch say.
 func (in v2MarshalIn) marshalSide(name string) v2Provider {
-	if model := marshalChatModelID(name); model != "" {
-		return in.providerRunning(name, model)
+	model := marshalChatModelID(name)
+	if model == "" {
+		return in.provider(name)
 	}
-	return in.provider(name)
+	p := in.providerRunning(name, model)
+	// With no figures, the offer is all there is: the Marshal's own family
+	// not offered means the Marshal cannot run, as the picker says.
+	if q, ok := in.Quotas[name]; ok && p.Left < 0 && (p.State == "ready" || p.State == "in use" || p.State == "unchecked") {
+		if offered, listed := q.FamilyOffered(model); listed && !offered {
+			p.State, p.Reason = "limit", name+" offers no "+usage.OfferFamily(model)+" model now"
+		}
+	}
+	return p
 }
 
 // providerRunning is provider with its limit judged on modelID.
@@ -375,7 +384,7 @@ func (in v2MarshalIn) providerRunning(name, modelID string) v2Provider {
 	p.SignedIn = live || in.SignedIn[name] || (listed && !st.VerifiedAt.IsZero() && !st.Expired) ||
 		(hasQuota && q.Known && !q.Stale) || anyOffered(q)
 	switch {
-	case listed && providerInLimit(st, in.Now):
+	case listed && providerInLimit(st, in.Now) && !usage.FamilyRoomAfter(q, modelID, st.LastLimitAt, in.Now):
 		p.State, p.Until = "limit", st.LimitUntil
 		p.Reason = fmt.Sprintf("%s is at its limit until %s", name, providerUntil(st.LimitUntil, in.Now))
 	case p.Left == 0 || q.OfferedNone():

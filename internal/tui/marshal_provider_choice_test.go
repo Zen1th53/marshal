@@ -312,11 +312,47 @@ func TestAgyCooldownDoesNotHideGeminiRoom(t *testing.T) {
 	if agy, _ := candidate(w.marshalCandidates(t.Context()), "agy"); agy.out || agy.family != "Gemini" || agy.left != 62 {
 		t.Fatalf("an older cooldown hid Gemini's room: %+v", agy)
 	}
+	// The Board's readiness follows the same rule: the planner the picker
+	// offers is not called limited there, and a newer cooldown limits both.
+	board := func(reading usage.Quota, limitAt time.Time) v2Provider {
+		in := v2MarshalIn{Now: now, Quotas: map[string]usage.Quota{"agy": reading}, Installed: map[string]bool{"agy": true}, SignedIn: map[string]bool{"agy": true},
+			Providers: map[string]store.ProviderStatus{"agy": {Provider: "agy", LastLimitAt: limitAt, LimitUntil: until}}}
+		return in.marshalSide("agy")
+	}
+	if p := board(agyQuota(now, 62, 100), now.Add(-2*time.Hour)); p.State == "limit" {
+		t.Fatalf("Board readiness calls agy limited although the picker offers it: %+v", p)
+	}
+	if p := board(agyQuota(now.Add(-10*time.Minute), 62, 100), now.Add(-time.Minute)); p.State != "limit" {
+		t.Fatalf("Board readiness ignored a newer cooldown: %+v", p)
+	}
 	reading := agyQuota(now.Add(-10*time.Minute), 62, 100)
 	w = choiceWorkspace(t, reading, quotaWithLeft("codex", 40, now))
 	w.provSource = cooldown(now.Add(-time.Minute))
 	agy, _ := candidate(w.marshalCandidates(t.Context()), "agy")
 	if !agy.out || agy.family != "" || !agy.until.Equal(until) || strings.Contains(outFigure(agy, now), "Gemini") {
 		t.Fatalf("a newer cooldown: %+v (%q)", agy, outFigure(agy, now))
+	}
+}
+
+// With no figures for agy, its offer is all there is: the Marshal's family
+// (Gemini 4) not offered means agy cannot be the Marshal, although another
+// family is offered; the Board's readiness says the same.
+func TestAgyMarshalOutWhenItsFamilyIsNotOffered(t *testing.T) {
+	choiceStubs(t, "agy", "codex")
+	now := time.Now()
+	offer := func(gemini bool) usage.Quota {
+		return usage.Quota{Provider: "agy", Reason: usage.NotExposed, AsOf: now, Offer: []usage.ModelGroup{{Name: "Gemini 4", Offered: gemini}, {Name: "Flash", Offered: true}}}
+	}
+	w := choiceWorkspace(t, offer(false), quotaWithLeft("codex", 40, now))
+	if agy, _ := candidate(w.marshalCandidates(t.Context()), "agy"); !agy.out {
+		t.Fatalf("agy offered as the Marshal with Gemini 4 not offered: %+v", agy)
+	}
+	in := v2MarshalIn{Quotas: map[string]usage.Quota{"agy": offer(false)}, Installed: map[string]bool{"agy": true}, SignedIn: map[string]bool{"agy": true}, Now: now}
+	if p := in.marshalSide("agy"); p.State != "limit" || !strings.Contains(p.Reason, "Gemini 4") {
+		t.Fatalf("Board readiness: %+v", p)
+	}
+	w = choiceWorkspace(t, offer(true), quotaWithLeft("codex", 40, now))
+	if agy, _ := candidate(w.marshalCandidates(t.Context()), "agy"); agy.out {
+		t.Fatalf("agy out with Gemini 4 offered: %+v", agy)
 	}
 }

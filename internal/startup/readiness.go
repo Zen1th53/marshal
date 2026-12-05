@@ -14,6 +14,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshalsteps"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/store"
+	"github.com/Zen1th53/marshal/internal/usage"
 )
 
 // ObserveReadiness performs only local, read-only inspection. Providers without
@@ -53,7 +54,10 @@ func ObserveReadiness(ctx context.Context, p Prober, root string, policy marshal
 								signedOut[spec.ID] = true
 							}
 							providers[spec.ID] = marshal.ProviderReadiness{SignedIn: signedIn}
-							if status.LimitUntil.After(time.Now()) {
+							// A provider-wide cooldown does not stop the Marshal on a
+							// provider whose Marshal family showed room after it
+							// (the picker's and the Board's rule).
+							if status.LimitUntil.After(time.Now()) && !(spec.ID == planner && marshalFamilyRoom(spec.ID, status.LastLimitAt, time.Now())) {
 								f := providers[spec.ID]
 								f.Unavailable = "provider limit; wait until " + status.LimitUntil.Format(time.RFC3339)
 								providers[spec.ID] = f
@@ -98,6 +102,27 @@ func ObserveReadiness(ctx context.Context, p Prober, root string, policy marshal
 		}
 	}
 	return verdict
+}
+
+// cachedFamilyReading is a per-family provider's last figures, read without
+// starting the provider: startup readiness never runs a provider process.
+// Tests replace it.
+var cachedFamilyReading = func(provider string, now time.Time) (usage.Quota, bool) {
+	if provider != "agy" {
+		return usage.Quota{}, false
+	}
+	return usage.CachedAgy(now, usage.AgySeenGroupsFile())
+}
+
+// marshalFamilyRoom reports whether provider's last figures, read after its
+// provider-wide limit at limitAt, show room in the family the Marshal runs.
+func marshalFamilyRoom(provider string, limitAt, now time.Time) bool {
+	model := usage.MarshalFamilyModel(provider)
+	if model == "" {
+		return false
+	}
+	q, ok := cachedFamilyReading(provider, now)
+	return ok && usage.FamilyRoomAfter(q, model, limitAt, now)
 }
 
 func readinessCheck(r marshal.Readiness) Check {

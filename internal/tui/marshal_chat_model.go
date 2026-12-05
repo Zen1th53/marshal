@@ -10,6 +10,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/adapter/antigravity"
 	"github.com/Zen1th53/marshal/internal/project"
+	"github.com/Zen1th53/marshal/internal/usage"
 	"github.com/Zen1th53/marshal/internal/worker"
 )
 
@@ -26,23 +27,15 @@ import (
 // last check ran, set through OPENCODE_CONFIG_CONTENT: the OpenCode TUI has
 // no --model flag (given one, it prints its help and exits).
 
-const (
-	// agyMarshalSelector is resolved against `agy models` at launch.
-	agyMarshalSelector = "neon-high"
-	// agyMarshalFamilyModel names the family before the exact model is
-	// known: the limit rule (usage.FamilyCovers) places it on the family
-	// agy reports for Gemini models.
-	agyMarshalFamilyModel = "gemini-4-neon-high"
-)
+// agyMarshalSelector is resolved against `agy models` at launch.
+const agyMarshalSelector = "neon-high"
 
 // marshalChatModelID is the model whose limits decide whether provider can
-// lead: Antigravity's Marshal family; "" for a provider whose limits are not
-// per family.
+// lead: Antigravity's Marshal family, named before the exact model is known
+// (usage.MarshalFamilyModel, the one rule the picker, the Board and startup
+// readiness share); "" for a provider whose limits are not per family.
 func marshalChatModelID(provider string) string {
-	if providerWorker(provider) == "agy" {
-		return agyMarshalFamilyModel
-	}
-	return ""
+	return usage.MarshalFamilyModel(providerWorker(provider))
 }
 
 // agyListModels lists what the signed-in agy offers; tests replace it.
