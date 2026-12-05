@@ -1,7 +1,7 @@
 package tui
 
-// Structured chat is the default when the installed provider qualifies.
-// /view chat tmux explicitly selects paste fallback. The native chat is
+// The provider terminal is the default for Marshal chat.
+// /view chat native explicitly selects structured chat. The native chat is
 // docked at the left edge exactly where the tmux dock sits, so the owner
 // rule "the Marshal chat is always docked and visible" holds in both modes.
 //
@@ -86,13 +86,13 @@ const chatViewSetting = "tui-chat-view"
 
 func loadChatView(root string) string {
 	if root == "" || statepath.CheckPath(root, statepath.Path(root, chatViewSetting)) != nil {
-		return "native"
-	}
-	data, err := os.ReadFile(statepath.Path(root, chatViewSetting))
-	if err == nil && strings.TrimSpace(string(data)) == "tmux" {
 		return "tmux"
 	}
-	return "native"
+	data, err := os.ReadFile(statepath.Path(root, chatViewSetting))
+	if err == nil && strings.TrimSpace(string(data)) == "native" {
+		return "native"
+	}
+	return "tmux"
 }
 
 func saveChatView(root, mode string) error {

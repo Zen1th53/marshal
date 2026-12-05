@@ -7,6 +7,9 @@
 - **Workers no longer refuse a scoped task because no architecture is recorded.** The project rule in worker briefs now says a task is done within its files.
 - **A build that changed nothing is reported as such**, with the worker's own reason, instead of "Build finished".
 - **Clearer Manual refusals.** Review, merge, check and close say what to do first (build, review or merge the named task), and a refused chat proposal no longer points to `/marshal plan`.
+### Changed
+
+- The Marshal chat opens in the provider's own interface by default; `/view chat native` selects structured chat.
 
 ## 0.4.10
 

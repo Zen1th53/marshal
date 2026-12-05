@@ -253,13 +253,13 @@ canonical completion in both editions.
 
 ### Chat transport
 
-Board chat selects structured delivery by default for qualified providers. Claude
-uses stream-json with the inbox permission broker; Codex uses exec JSON events
-when runtime help advertises both exec and resume JSON support and the launch
-options are compatible. Unsupported providers or failed startup use tmux paste
-fallback. The chat header or dock status identifies the transport. Select paste
-explicitly with `/view chat tmux`, or retry structured mode with `/view chat native`.
-A failed structured process switches to paste when tmux is available.
+The Marshal chat opens in the provider's own terminal interface by default for
+every provider. `/view chat native` selects structured chat for the project;
+Claude uses stream-json with the inbox permission broker, and Codex uses exec
+JSON events when runtime help advertises both exec and resume JSON support and
+the launch options are compatible. The chat header or dock status identifies
+the active mode. `/view chat tmux` selects the provider terminal explicitly. A
+failed structured process switches to paste when tmux is available.
 
 Owner turns have persistent IDs and an outbox saved before dispatch.
 Replies are correlated to the one active turn. Repeated delivery of the same ID
