@@ -211,7 +211,9 @@ Marshal while a Gemini reading taken after it shows room; the pickers, the
 Board's readiness and the launch check (`marshal doctor`) all apply that rule,
 the last from the figures Marshal saved, without running agy. With no figures,
 agy cannot be the Marshal while its offer lists Gemini 4 as spent. If agy lists
-no Neon model, the chat runs agy's own default model and the Activity says so.
+no Neon model, the chat runs agy's own default model and the Activity says so;
+while every agy model family is at its limit, that chat does not start and says
+why.
 
 ## Provider Limits on the Board
 

@@ -876,6 +876,16 @@ func (w *Workspace) marshalChatEffortArgs(ctx context.Context, provider, root st
 		// The agy Marshal runs Gemini 4 Neon (marshal_chat_model.go).
 		out, defaulted := withAgyMarshalModel(ctx, root, args)
 		if defaulted {
+			// Which family agy's own default runs is unknown, but a current
+			// reading with every family spent covers it too: refuse rather
+			// than start a chat that fails at its first turn.
+			if qs, ok := w.usageQuotas(); ok {
+				for _, q := range qs {
+					if q.Provider == "agy" && agyEveryFamilySpent(q, time.Now()) {
+						return nil, errors.New(agyDefaultModelSpent)
+					}
+				}
+			}
 			w.RecordActivity(agyDefaultModelNote)
 		}
 		return out, nil

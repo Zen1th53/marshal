@@ -94,6 +94,37 @@ func withAgyMarshalModel(ctx context.Context, root string, args []string) (out [
 // Gemini family, which may not be the family it runs.
 const agyDefaultModelNote = "The agy Marshal runs agy's own default model: agy listed no Gemini 4 Neon model (or could not list its models). The limits Marshal showed for agy are the Gemini family's and may not apply to that model."
 
+// agyDefaultModelSpent is why an agy Marshal chat that would run agy's own
+// default model does not start: the current reading has every family spent,
+// so that model's family is spent too.
+const agyDefaultModelSpent = "agy listed no Gemini 4 Neon model, so the chat would run agy's own default model, and every agy model family is at its limit now. Wait for agy's limit to reset or choose another Marshal (m)"
+
+// agyEveryFamilySpent reports whether q, a current agy reading, leaves no
+// family any room: agy offers no family, or every window it reports is used
+// up. A stale or unknown reading never says so.
+func agyEveryFamilySpent(q usage.Quota, now time.Time) bool {
+	if q.Stale {
+		return false
+	}
+	if q.OfferedNone() {
+		return true
+	}
+	if !q.Known {
+		return false
+	}
+	seen := false
+	for _, win := range q.Windows {
+		if !win.Known() || !win.ResetsAt.After(now) {
+			continue
+		}
+		seen = true
+		if win.UsedShown() < 100 {
+			return false
+		}
+	}
+	return seen
+}
+
 // marshalTurnModel is the model the Marshal's own turns (review, planning,
 // task drafts, architecture) run on provider: the model its chat runs, so a
 // Marshal that chats on the chosen model never reviews on another one.

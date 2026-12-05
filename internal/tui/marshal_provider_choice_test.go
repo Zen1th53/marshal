@@ -200,6 +200,47 @@ func TestAgyMarshalChatRunsGeminiNeon(t *testing.T) {
 	}
 }
 
+// TestAgyDefaultModelChatRefusedWhenEveryFamilySpent: with no Neon model the
+// agy Marshal chat would run agy's own default model, whose family Marshal
+// does not know. A current reading with every family spent covers that
+// family too, so the chat does not start and says why; a reading with room
+// in some family, or a stale one, lets it start with the Activity note.
+func TestAgyDefaultModelChatRefusedWhenEveryFamilySpent(t *testing.T) {
+	old := agyListModels
+	agyListModels = func(context.Context) ([]antigravity.Model, error) {
+		return []antigravity.Model{{ID: "claude-opus-5-5-high"}}, nil
+	}
+	t.Cleanup(func() { agyListModels = old })
+	now := time.Now()
+
+	w := &Workspace{workDir: t.TempDir()}
+	w.storeUsage([]usage.Quota{agyQuota(now, 0, 0)})
+	if got, err := w.marshalChatEffortArgs(t.Context(), "agy", w.workDir, nil); err == nil || !strings.Contains(err.Error(), "every agy model family is at its limit") {
+		t.Fatalf("every family spent: args %q, err %v", got, err)
+	}
+
+	offerNone := usage.Quota{Provider: "agy", Offer: []usage.ModelGroup{{Name: "Gemini 4"}, {Name: "Claude and GPT"}}}
+	w = &Workspace{workDir: t.TempDir()}
+	w.storeUsage([]usage.Quota{offerNone})
+	if _, err := w.marshalChatEffortArgs(t.Context(), "agy", w.workDir, nil); err == nil {
+		t.Fatal("agy offering no family started the chat on its default model")
+	}
+
+	for name, q := range map[string]usage.Quota{
+		"room in one family": agyQuota(now, 30, 30),
+		"stale":              func() usage.Quota { q := agyQuota(now, 0, 0); q.Stale = true; return q }(),
+	} {
+		w = &Workspace{workDir: t.TempDir()}
+		w.storeUsage([]usage.Quota{q})
+		if _, err := w.marshalChatEffortArgs(t.Context(), "agy", w.workDir, nil); err != nil {
+			t.Fatalf("%s: refused: %v", name, err)
+		}
+		if !strings.Contains(dvOutput(w), "own default model") {
+			t.Fatalf("%s: activity = %q", name, dvOutput(w))
+		}
+	}
+}
+
 // TestOpenCodeLaunchConfig: OpenCode's TUI takes no --model, so the model a
 // launch runs and the refusal of OpenCode's own subagents go in its
 // per-launch OPENCODE_CONFIG_CONTENT, merged over what is already there; a

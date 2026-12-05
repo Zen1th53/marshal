@@ -40,7 +40,8 @@
   keeps the time it was read, so an old reading cannot outweigh a newer limit.
   With no figures, agy is not offered as the Marshal while Gemini 4 is spent.
   When agy offers no Gemini 4 Neon model, the Activity says the chat runs
-  agy's own default model.
+  agy's own default model, and the chat does not start while every agy model
+  family is at its limit.
 - **Re-enabling telemetry while offline keeps the old opt-out.** It is sent at
   a later start, on its own, to the Cloud that registered the old identity.
 
