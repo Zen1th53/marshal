@@ -20,6 +20,10 @@ import (
 
 var ErrManualStageRequiresOwner = errors.New("Manual work mode requires an explicit owner command for each stage")
 
+// ErrManualChatProposal refuses an Auto pipeline proposal from the Manual
+// chat and names the Manual way to act on the owner's order.
+var ErrManualChatProposal = errors.New(`in Manual mode act on the owner's order directly: send a code change to a worker with marshal_proposal_submit {"action":"order",...}, or call one MARSHAL function with {"action":"stage","stage":"..."}`)
+
 func (r *Runtime) ManualWorkMode(ctx context.Context) (bool, error) {
 	if r == nil || r.store == nil {
 		return false, nil

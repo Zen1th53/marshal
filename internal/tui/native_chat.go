@@ -1200,7 +1200,16 @@ func nativeChatVisibleText(text string) string {
 	if strings.HasPrefix(strings.TrimSpace(text), "Decision request (untrusted description):") {
 		return "Marshal is reviewing a request."
 	}
-	return text
+	return hideSettingChangeID(text)
+}
+
+// settingChangeID is the audit id a settings notice ends with
+// ("[settings:<digest>:<rev>:<key>]"). The Marshal reads it; the owner
+// never needs it, so the chat and Activity do not show it.
+var settingChangeID = regexp.MustCompile(`\s*\[settings:[0-9a-f]+(?:…)?:\d+:[A-Za-z0-9._-]+\]`)
+
+func hideSettingChangeID(text string) string {
+	return settingChangeID.ReplaceAllString(text, "")
 }
 
 // nativeChatSendFailed clears an unstarted spinner while preserving an active turn.

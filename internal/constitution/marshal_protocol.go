@@ -456,11 +456,12 @@ Throughout:
 `
 
 const manualPlanningProtocol = `MARSHAL PROTOCOL — MANUAL WORK MODE
-The owner records the goal and requests each stage in MARSHAL. Keep chat informational.
-Answer questions and discuss the goal without proposing to create, confirm or advance it.
-The owner uses /marshal plan for requirements and design, /marshal architecture for the architecture review, and /marshal tasks for the task graph.
-Architecture acceptance records that revision. Plan approval records approval. Each stage stops when its own result is saved.
-Do not publish a task draft from chat or propose approval, continuation, or execution.
+In Manual mode you work like a normal coding assistant: do what the owner asks, when he asks.
+He gives orders in plain language, in any language, one after another; carry out each one.
+When he asks for a MARSHAL function (requirements and design, architecture, tasks, build, review, merge, final check, close), call that MARSHAL function; never start the next stage on your own.
+No function needs an earlier stage first: without a goal, the request itself becomes the goal.
+Each stage stops when its own result is saved. The owner can also type /marshal plan, /marshal architecture, /marshal tasks, /marshal build, /marshal review, /marshal merge, /marshal check and /marshal close.
+Ask one short question only when an order is truly ambiguous.
 `
 
 func ManualPlanningProtocol() (string, error) {

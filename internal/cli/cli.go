@@ -145,6 +145,11 @@ func Execute(ctx context.Context, root string, args []string, stdin io.Reader, s
 	defer c.stopTelemetry()
 	if len(args) > 1 && args[0] == "tui" && args[1] == telemetryChildFlag {
 		args = append(args[:1], args[2:]...)
+		// The in-tmux control centre ends with its pane (SIGHUP or a dead
+		// parent shell) instead of holding the project and the Web port.
+		var stopLifeline func()
+		ctx, stopLifeline = watchTUIChildLifeline(ctx)
+		defer stopLifeline()
 	}
 	if len(args) == 0 {
 		// No arguments follows the same validated startup path as `marshal tui`.

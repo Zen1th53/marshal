@@ -14,16 +14,23 @@ import (
 // Each collector owns its own fields; none reads another's output.
 func (w *Workspace) boardV2() vm.Board {
 	var b vm.Board
-	w.collectV2Flow(&b)
 	w.mu.RLock()
 	rt := w.runtime
 	w.mu.RUnlock()
+	var workMode string
+	var chooseWorkMode bool
 	if rt != nil {
 		ctx := context.Background()
 		if record, err := rt.Store().GetMarshalSettings(ctx, rt.ProjectID()); err == nil {
-			b.Top.WorkMode = string(record.Value.EffectiveWorkMode())
-			b.Top.ChooseWorkMode, _ = rt.Store().ProjectNeedsWorkModeChoice(ctx, rt.ProjectID())
+			workMode = string(record.Value.EffectiveWorkMode())
+			chooseWorkMode, _ = rt.Store().ProjectNeedsWorkModeChoice(ctx, rt.ProjectID())
 		}
+	}
+	// The flow reads the mode from memory: Manual runs nothing on its own.
+	w.manualModeSeen.Store(workMode == string(marshal.WorkModeManual))
+	w.collectV2Flow(&b)
+	if rt != nil {
+		b.Top.WorkMode, b.Top.ChooseWorkMode = workMode, chooseWorkMode
 	}
 	w.collectV2Marshal(&b)
 	w.collectV2Chat(&b)

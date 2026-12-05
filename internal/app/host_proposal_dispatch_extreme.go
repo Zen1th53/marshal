@@ -205,7 +205,7 @@ func (h *ExecutionHost) SubmitProposal(ctx context.Context, launch MCPLaunch, ra
 			return nil, err
 		}
 		if manual && !ManualProposalAllowed(input.Action) {
-			return nil, ErrManualStageRequiresOwner
+			return nil, ErrManualChatProposal
 		}
 		apply, handled, err := h.preparePermissionProposal(ctx, input.Payload)
 		if handled {

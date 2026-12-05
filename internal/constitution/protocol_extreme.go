@@ -192,6 +192,16 @@ func buildMarshalProtocol(base string) (string, error) {
 }
 
 const manualPlanningEditionProtocol = `A task path that requires a canonical project contract keeps that dependency.
+The owner's chat message is his authorization. Use marshal_proposal_submit:
+- A code change: {"action":"order","title":"...","instructions":"...","acceptance":["..."],"files":["..."],"check":"..."}.
+  Write one strong, self-contained task: the goal and the exact change in instructions, the acceptance criteria,
+  the exact project-relative files, and the verification command that proves the criteria in check.
+  MARSHAL creates the goal if none is active, adds the task to the open run, approves it and starts a worker on it.
+  Another order while a run is open adds a task to that run; it never starts a new goal.
+  You do not edit project files yourself; the worker does.
+- A MARSHAL function: {"action":"stage","stage":"plan|architecture|tasks|build|build.skip-tests|review|accept-unreviewed|merge|check|close","task_id":"...","value":"..."}.
+  task_id names the task for build, review, accept-unreviewed and merge; value carries the request text when there is no goal yet.
+Tell the owner what started from the receipt; results appear in the Activity and on the Board.
 `
 
-const manualPlanningProtocolDigest = "sha256:081e19a761a2229d1e4a49039e1a2da6a26be6b1bec58daa8f86b48ccc4c7956"
+const manualPlanningProtocolDigest = "sha256:49681cd24af5b3cd4cd852a60d5f4cefbe8e9588bdf3105368482aa33d22ffd0"

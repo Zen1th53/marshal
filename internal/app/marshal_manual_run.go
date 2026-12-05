@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -63,6 +64,9 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 	if err := s.requireUncancelledScope(ctx, runID, run, rev); err != nil {
 		return "", err
 	}
+	if err := manualStageReady(run, stage, taskID); err != nil {
+		return "", err
+	}
 	switch stage {
 	case "build", "build.skip-tests":
 		skip := stage == "build.skip-tests"
@@ -83,10 +87,22 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		if err != nil {
 			return "", err
 		}
-		if h.ResultCommit == "" {
-			return "Build stopped. See the run for its current state.", nil
+		changeTask := true
+		if i := taskIndex(run, taskID); i >= 0 {
+			changeTask = run.Tasks[i].EffectiveType() == marshal.TaskChange
 		}
-		return "Build finished. See the task for its hand-in status.", nil
+		if h.ResultCommit == "" || changeTask && (h.ResultCommit == h.BaseCommit || len(h.FilesTouched) == 0 && strings.TrimSpace(h.Diff) == "") {
+			return "", fmt.Errorf("the worker stopped without changes to %s%s", taskID, workerReason(h))
+		}
+		if after, err := s.Snapshot(ctx, runID); err == nil {
+			if i := taskIndex(after, taskID); i >= 0 && after.Tasks[i].State != marshal.HandedIn {
+				return "", fmt.Errorf("the hand-in of %s was not kept (task is %s)%s; rebuild it with /marshal build %s", taskID, after.Tasks[i].State, workerReason(h), taskID)
+			}
+		}
+		if !changeTask {
+			return fmt.Sprintf("Build finished: %s handed in. Next: /marshal review %s.", taskID, taskID), nil
+		}
+		return fmt.Sprintf("Build finished: %s changed %s. Next: /marshal review %s.", taskID, strings.Join(h.FilesTouched, ", "), taskID), nil
 	case "review":
 		verdict, err := s.Review(ctx, runID, taskID, unknownMarshalCharge())
 		return fmt.Sprintf("Review result for %s: %s.", taskID, verdict), err
@@ -135,4 +151,67 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 	default:
 		return "", model.ErrInvalid
 	}
+}
+
+// workerReason quotes the worker's own last words, if it gave any.
+func workerReason(h marshal.HandIn) string {
+	for i := len(h.Claims) - 1; i >= 0; i-- {
+		if claim := strings.TrimSpace(h.Claims[i]); claim != "" {
+			if len(claim) > 600 {
+				claim = claim[:600] + "…"
+			}
+			return ". The worker said: " + claim
+		}
+	}
+	return ""
+}
+
+// manualStageReady names what the owner has to do first, instead of a bare
+// state refusal from the stage itself.
+func manualStageReady(run marshal.Run, stage, taskID string) error {
+	unmerged := func() []string {
+		var out []string
+		for _, t := range run.Tasks {
+			if t.State != marshal.Merged && t.State != marshal.Cancelled {
+				out = append(out, t.PlanTaskID+" ("+string(t.State)+")")
+			}
+		}
+		return out
+	}
+	switch stage {
+	case "review", "accept-unreviewed", "merge":
+		i := taskIndex(run, taskID)
+		if i < 0 {
+			return fmt.Errorf("there is no task %q in this run", taskID)
+		}
+		state := run.Tasks[i].State
+		want := marshal.HandedIn
+		if stage == "merge" {
+			want = marshal.Accepted
+		}
+		if state == want {
+			return nil
+		}
+		switch state {
+		case marshal.Queued:
+			return fmt.Errorf("task %s has not been built yet: /marshal build %s", taskID, taskID)
+		case marshal.Returned, marshal.Reassigned:
+			return fmt.Errorf("task %s was returned, so its earlier hand-in is not up for %s; build it again: /marshal build %s", taskID, stage, taskID)
+		case marshal.HandedIn:
+			return fmt.Errorf("task %s is waiting for review: /marshal review %s", taskID, taskID)
+		case marshal.Accepted:
+			return fmt.Errorf("task %s is already accepted: /marshal merge %s", taskID, taskID)
+		case marshal.Merged:
+			return fmt.Errorf("task %s is already merged", taskID)
+		}
+		return fmt.Errorf("task %s is %s, not ready for %s", taskID, state, stage)
+	case "check", "close":
+		if run.State == marshal.Verifying || run.Pause != nil && run.Pause.ResumeState == marshal.Verifying {
+			return nil
+		}
+		if left := unmerged(); len(left) > 0 {
+			return fmt.Errorf("merge every task before %s; not merged yet: %s", stage, strings.Join(left, ", "))
+		}
+	}
+	return nil
 }

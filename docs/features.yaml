@@ -2437,6 +2437,8 @@ features:
       - internal/app.TestStandaloneWorkerSetupFailureFinishesRun
       - internal/tui.TestDiscardStoredDraftUnlocksWorkMode
       - internal/tui.TestWorkModeSettingsOnBothBoards
+      - internal/tui.TestHomeFirstStartWorkModeChoice
+      - internal/tui.TestHomeFirstStartKeyChoosesManual
     docs:
       - docs/configuration.md#changing-settings
     web:
@@ -2449,6 +2451,9 @@ features:
     tui:
       - routeOrCommand: /marshal settings work-mode
         anchor: 'settingscatalog.Apply('
+        kind: control
+      - routeOrCommand: Home a / m on a new project
+        anchor: 'func (w *Workspace) marshalSettings('
         kind: control
 
   - id: manual-planning-plan
@@ -2479,6 +2484,32 @@ features:
     tui:
       - routeOrCommand: /marshal plan
         anchor: 'case "plan":'
+        kind: control
+
+  - id: manual-chat-orders
+    status: partial
+    name: Manual chat orders and standalone MARSHAL functions from the Marshal chat
+    editions: [default]
+    sources:
+      - internal/app/marshal_manual_order.go
+      - internal/app/marshal_manual_run.go
+      - internal/tui/marshal_manual_order.go
+      - internal/tui/proposal_order_extreme.go
+      - internal/proposalmcp/schema.go
+      - internal/constitution/protocol_extreme.go
+    tests:
+      - internal/app.TestManualOrderStartsBuildAndFollowUpJoinsRun
+      - internal/tui.TestManualChatProposalStagesAndOrders
+    docs:
+      - docs/how-it-works.md#manual-planning
+      - docs/board-and-keys.md#manual-planning-controls
+    web:
+      - routeOrCommand: "#work"
+        anchor: '"run/chat.send": "Message the Marshal"'
+        kind: control
+    tui:
+      - routeOrCommand: F11
+        anchor: 'const manualOrderStage = "order"'
         kind: control
 
   - id: manual-planning-architecture

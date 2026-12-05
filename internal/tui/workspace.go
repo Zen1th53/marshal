@@ -241,6 +241,15 @@ type Workspace struct {
 	homeBoard bool
 	// firstUse is the empty Board's own state.
 	firstUse firstUseState
+	// commandRunning is the label of the owner command on the lane now.
+	commandRunning atomic.Pointer[string]
+	// manualBuild is the Manual build this process runs now, nil for none.
+	manualBuild atomic.Pointer[manualBuildMark]
+	// manualStage is the Manual planning stage this process runs now, nil
+	// for none; a second press of the same command is refused meanwhile.
+	manualStage atomic.Pointer[manualStageMark]
+	// manualModeSeen is the work mode the last Board frame read: Manual.
+	manualModeSeen atomic.Bool
 	// v2m is the Board v2 Marshal collector's cache of off-paint probes.
 	v2m v2MarshalState
 	// say carries what the operator types to the Marshal from the Board's
@@ -1801,6 +1810,7 @@ func (w *Workspace) startCommand(parent context.Context, label string, do func(c
 	w.commandCancelMu.Lock()
 	w.commandCancel = cancel
 	w.commandCancelMu.Unlock()
+	w.commandRunning.Store(&label)
 	started := w.workers.start(commandCtx, &w.commandWG, func(ctx context.Context) {
 		defer cancel()
 		resp, err := do(ctx)
@@ -1853,6 +1863,13 @@ func (w *Workspace) queueCommand(ctx context.Context, label string, do func(cont
 		// The lane freed between the caller's check and this lock.
 		w.commandQueueMu.Unlock()
 		w.startCommand(ctx, label, do)
+		return
+	}
+	if running := w.commandRunning.Load(); running != nil && *running == label && strings.HasPrefix(label, "/marshal ") {
+		// A Marshal stage pressed again while it runs (two /marshal tasks)
+		// would only race its own result; the first one's answer comes.
+		w.commandQueueMu.Unlock()
+		w.RecordActivity(fmt.Sprintf("%s is already running; its result will show here.", w.redactedLabel(label)))
 		return
 	}
 	if n := len(w.commandQueue); n > 0 && w.commandQueue[n-1].label == label {
@@ -1951,6 +1968,11 @@ func (w *Workspace) recordCommandResult(cmd, resp string, err error) {
 		w.lastRefusal = &cp
 	} else {
 		w.lastRefusal = nil
+	}
+	if provider := uncheckedProvider(err); provider != "" {
+		w.firstUse.mu.Lock()
+		w.firstUse.needCheck = provider
+		w.firstUse.mu.Unlock()
 	}
 	w.state.LastCommand = RedactContent(cmd, w.state.KnownSecrets)
 	w.lastCommandError = ""

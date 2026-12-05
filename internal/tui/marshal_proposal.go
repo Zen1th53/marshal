@@ -670,7 +670,7 @@ func (w *Workspace) applyMarshalProposal(ctx context.Context, req permission.Req
 		return err
 	} else if manual && (automatic || req.ProposalID != "" || !isOwnerActionContext(ctx)) {
 		if req.RunID != "" || strings.HasPrefix(req.Object, "/goal ") || strings.HasPrefix(req.Object, "/marshal architecture") {
-			return proposalAuthRefusal(app.ErrManualStageRequiresOwner, "/marshal plan", "/marshal architecture", "/marshal tasks")
+			return proposalAuthRefusal(app.ErrManualChatProposal)
 		}
 	}
 	if strings.HasPrefix(req.TaskID, "reserved:") {
@@ -1365,7 +1365,7 @@ func (w *Workspace) monitorGoverningIntegrity() {
 // applyMarshalProposal reuses the validator-bound action pipeline for authenticated sources.
 func (w *Workspace) enqueueValidatedMarshalProposal(p marshalProposal) {
 	if w.manualProposalRefused(context.Background(), p.action) {
-		err := proposalAuthRefusal(app.ErrManualStageRequiresOwner, "/marshal plan", "/marshal architecture", "/marshal tasks")
+		err := proposalAuthRefusal(app.ErrManualChatProposal)
 		w.saveProposalRefusalReceipt(context.Background(), p.occurrence, err)
 		w.resolveArchitectureProposal(p.occurrence, err)
 		return

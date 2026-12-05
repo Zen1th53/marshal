@@ -506,7 +506,8 @@
   function renderTop(f) {
     var t = f.top;
     setText("t-version", t.version);
-    setText("t-project", (t.project || "–") + (t.workMode ? " · " + cap(t.workMode) : ""));
+    var mode = t.chooseWorkMode ? "choose mode" : t.workMode ? cap(t.workMode) : "";
+    setText("t-project", (t.project || "–") + (mode ? " · " + mode : ""));
     setText("t-run", t.run ? "· " + t.run : "");
     chip($("t-state"), t.state || "–", t.stateTone);
     document.title = titleRoute + " · " + (t.state ? t.state + " · " : "") + (t.project || "Marshal") + " · Marshal Board";
@@ -691,7 +692,7 @@
       var ol = clear($("stages"));
       p.stages.forEach(function (s) {
         var st = s.state || "todo";
-        var li = el("li", st, (st === "done" ? "✓ " : st === "current" ? "▶ " : "") + s.name + (s.note ? " " + s.note : ""));
+        var li = el("li", st, (st === "done" ? "✓ " : st === "skipped" ? "– " : st === "current" ? "▶ " : "") + s.name + (s.note ? " " + s.note : ""));
         li.setAttribute("aria-label", s.name + ": " + (st === "current" ? "now" : st) + (s.note ? ", " + s.note : ""));
         if (st === "current") li.setAttribute("aria-current", "step");
         ol.appendChild(li);

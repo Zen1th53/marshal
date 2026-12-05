@@ -60,6 +60,11 @@ func (w *Workspace) manualPlanningCommand(ctx context.Context, stage, text strin
 	if !manual {
 		return "", marshal.ErrManualWorkModeUnavailable
 	}
+	release, refusal := w.beginManualStage(stage)
+	if refusal != "" {
+		return "", plainSentence(refusal, nil)
+	}
+	defer release()
 	if w.executionClient != nil && w.executionHost == nil {
 		goal, err := w.manualGoal(ctx)
 		if err != nil && !errors.Is(err, model.ErrGoalNotFound) {
@@ -98,8 +103,11 @@ func (w *Workspace) manualPlanningCommand(ctx context.Context, stage, text strin
 }
 
 func (w *Workspace) runManualPlanning(ctx context.Context, stage, text, sessionID, goalID string, expected *model.GoalContract, hosted *control.ManualPlanningResult) (string, error) {
+	// A stage the owner asked for in the Marshal chat stands alone: with no
+	// goal yet, the request text becomes the goal and the stage still runs.
+	stage, fromChat := strings.CutPrefix(stage, manualChatStagePrefix)
 	switch stage {
-	case "goal", "plan", "architecture", "tasks":
+	case "goal", "plan", "architecture", "tasks", manualOrderStage:
 	default:
 		return "", model.ErrInvalid
 	}
@@ -110,12 +118,21 @@ func (w *Workspace) runManualPlanning(ctx context.Context, stage, text, sessionI
 	if expected != nil && (expected.ID != goal.ID || expected.Revision != goal.Revision) {
 		return "", model.ErrGoalConflict
 	}
+	if stage == manualOrderStage {
+		if goal.ID != "" {
+			goalID = ""
+		}
+		return w.runManualOrder(ctx, text, sessionID, goalID, hosted)
+	}
 	text = strings.TrimSpace(text)
 	if stage == "goal" && goal.ID != "" {
 		return "", model.ErrGoalConflict
 	}
 	if goal.ID == "" {
-		if text == "" || stage == "tasks" {
+		if text == "" && fromChat {
+			return "", errors.New("say what the work is for: there is no goal yet, so the request text becomes the goal")
+		}
+		if text == "" || stage == "tasks" && !fromChat {
 			return "", errors.New("create a goal with /goal create <outcome> first")
 		}
 		if goalID == "" {
@@ -132,8 +149,10 @@ func (w *Workspace) runManualPlanning(ctx context.Context, stage, text, sessionI
 		w.state.Goal = goal
 		w.mu.Unlock()
 		w.requestRepaint()
-		return "Goal saved. Use /marshal plan to draft requirements and design.", nil
-	} else if stage != "tasks" && text != "" && text != goal.DesiredOutcome && text != goal.OriginalRequest {
+		if !fromChat {
+			return "Goal saved. Use /marshal plan to draft requirements and design.", nil
+		}
+	} else if !fromChat && stage != "tasks" && text != "" && text != goal.DesiredOutcome && text != goal.OriginalRequest {
 		return "", errors.New("the command is bound to the active goal; use /goal edit to change it")
 	}
 
@@ -143,7 +162,7 @@ func (w *Workspace) runManualPlanning(ctx context.Context, stage, text, sessionI
 		return "", err
 	}
 	defer m.finishHolder(holderID, cancel, false)
-	stop := context.AfterFunc(ctx, cancel)
+	stop := context.AfterFunc(ctx, ownerStop(ctx, cancel))
 	defer stop()
 	runID := fmt.Sprintf("RUN-%d", time.Now().UTC().UnixNano())
 	service, provider, _, err := w.marshalService(runCtx, runID)
@@ -354,7 +373,7 @@ func (w *Workspace) manualRunCommand(ctx context.Context, stage string, args []s
 			ProjectID: w.runtime.ProjectIdentity(), SessionID: w.sessionID, TargetID: id,
 			ExpectedVersion: record.Revision, IdempotencyKey: key,
 		}, stage, task)
-		return result.Text, err
+		return result.Text, manualPlainError(err)
 	}
 	ctx, err = w.manualOwner(ctx)
 	if err != nil {
@@ -377,7 +396,7 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 	}
 	keepNativeTurn := false
 	defer func() { m.finishHolder(holder, cancel, keepNativeTurn) }()
-	stop := context.AfterFunc(ctx, cancel)
+	stop := context.AfterFunc(ctx, ownerStop(ctx, cancel))
 	defer stop()
 	// The operation context has its own cancellation, so carry the runtime
 	// owner authority through the same local-control boundary as planning.
@@ -385,11 +404,13 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 	if err != nil {
 		return "", err
 	}
+	stopProgress := w.trackManualBuild(m, service, id, provider, stage, task)
 	reply, err := w.runtime.ManualRunStage(runCtx, service, id, revision, stage, task)
+	stopProgress()
 	if run, readErr := service.Snapshot(context.WithoutCancel(ctx), id); readErr == nil {
 		keepNativeTurn = w.marshalNativeApprovalWaiting(service, run)
 		w.marshalPublish(m, id, newMarshalPanel(id, provider, run, "waiting for a Manual command"))
 		w.deliverApprovalNotices(context.WithoutCancel(ctx), id)
 	}
-	return reply, err
+	return reply, manualPlainError(err)
 }

@@ -1,0 +1,220 @@
+package tui
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/marshal"
+	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
+)
+
+// manualBuildMark is a Manual build in flight: the owner's /marshal build
+// runs the worker inside one command, so without it the Board showed no
+// worker, an idle lane, a task "waiting" and a footer still waiting for a
+// command while the worker ran.
+type manualBuildMark struct {
+	runID, task, provider string
+	started               time.Time
+}
+
+// manualBuildPoll is how often a running Manual build republishes the run.
+var manualBuildPoll = time.Second
+
+// manualBuildStage reports whether a Manual stage runs a worker.
+func manualBuildStage(stage string) bool {
+	return stage == "build" || stage == "build.skip-tests"
+}
+
+// trackManualBuild shows a Manual build as running until the returned stop
+// is called: the panel says what is being built and the run snapshot is
+// republished while the worker works, so the task, its lane and the worker
+// count follow the store.
+func (w *Workspace) trackManualBuild(m *marshalSession, service *app.MarshalService, runID, provider, stage, task string) (stop func()) {
+	if !manualBuildStage(stage) || task == "" {
+		return func() {}
+	}
+	mark := &manualBuildMark{runID: runID, task: task, started: time.Now()}
+	note := "building " + task
+	if service != nil {
+		// The worker is read once, before the mark is shared with the paint.
+		if run, err := service.Snapshot(context.Background(), runID); err == nil {
+			if i := manualTaskIndex(run, task); i >= 0 && run.Tasks[i].Worker != "" {
+				mark.provider = providerName(run.Tasks[i].Worker)
+				note += " with " + mark.provider
+			}
+		}
+	}
+	publish := func() {
+		if service == nil || m == nil {
+			w.requestRepaint()
+			return
+		}
+		run, err := service.Snapshot(context.Background(), runID)
+		if err != nil {
+			return
+		}
+		w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, note))
+	}
+	w.manualBuild.Store(mark)
+	publish()
+	done, finished := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(finished)
+		t := time.NewTicker(manualBuildPoll)
+		defer t.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-t.C:
+				publish()
+			}
+		}
+	}()
+	// stop waits for the poller, so no "building" panel lands after the
+	// caller publishes the build's outcome.
+	return func() {
+		close(done)
+		<-finished
+		w.manualBuild.CompareAndSwap(mark, nil)
+		w.requestRepaint()
+	}
+}
+
+func manualTaskIndex(run marshal.Run, task string) int {
+	for i := range run.Tasks {
+		if run.Tasks[i].PlanTaskID == task {
+			return i
+		}
+	}
+	return -1
+}
+
+// manualBuildWorker is the worker of the Manual build running for runID,
+// for the lanes, unless a window or heartbeat already lists its task.
+func (w *Workspace) manualBuildWorker(runID string, listed map[string]bool) (boardmodel.Worker, bool) {
+	mark := w.manualBuild.Load()
+	if mark == nil || mark.runID != runID || listed[mark.task] {
+		return boardmodel.Worker{}, false
+	}
+	provider := firstSet(mark.provider, "worker")
+	// The command itself is the worker's liveness: it beats while it runs.
+	return boardmodel.Worker{ID: provider + "-1", Provider: provider, TaskID: mark.task, Heartbeat: true, Started: mark.started, Beat: time.Now()}, true
+}
+
+// manualBuildRunning reports whether a Manual build of runID runs now.
+func (w *Workspace) manualBuildRunning(runID string) bool {
+	mark := w.manualBuild.Load()
+	return mark != nil && mark.runID == runID
+}
+
+// manualStageMark is a Manual planning stage in flight in this process.
+type manualStageMark struct {
+	stage string
+	since time.Time
+}
+
+// manualStageWork is what a Manual planning stage does, as the NOW line
+// says it while the stage runs.
+func manualStageWork(stage string) string {
+	stage = strings.TrimPrefix(stage, manualChatStagePrefix)
+	switch stage {
+	case "goal":
+		return "saving your goal"
+	case "plan":
+		return "drafting the requirements and design"
+	case "architecture":
+		return "drafting the architecture"
+	case "tasks":
+		return "planning the tasks"
+	}
+	return "working on your request"
+}
+
+// beginManualStage marks a Manual planning stage as running. A second
+// command while one runs is refused with a plain answer rather than racing
+// the first (two "tasks" presses used to leave a hidden plan-version
+// conflict). release ends the mark.
+func (w *Workspace) beginManualStage(stage string) (release func(), refusal string) {
+	mark := &manualStageMark{stage: stage, since: time.Now()}
+	if !w.manualStage.CompareAndSwap(nil, mark) {
+		busy := "a Manual step"
+		if cur := w.manualStage.Load(); cur != nil {
+			busy = manualStageWork(cur.stage)
+		}
+		return func() {}, "The Marshal is still " + busy + "; wait for it to finish."
+	}
+	w.requestRepaint()
+	return func() {
+		w.manualStage.CompareAndSwap(mark, nil)
+		w.requestRepaint()
+	}, ""
+}
+
+// manualNextStep is the NOW line of a Manual goal with nothing running:
+// the owner's command is the next step, so no Marshal activity is implied
+// and no timer counts.
+const manualNextStep = "the next step is yours: /marshal plan, /marshal architecture or /marshal tasks"
+
+// applyManualFlow makes a Manual project's planning read as it is: while a
+// stage this process runs is in flight it says so and counts its time;
+// otherwise the owner's turn, never "the Marshal is reading your goal".
+func (w *Workspace) applyManualFlow(in *flowIn) {
+	in.manual = w.manualModeSeen.Load()
+	if !in.manual || in.hasRun || !in.goalGiven && !in.planning {
+		return
+	}
+	step := 1
+	if in.milestone != nil {
+		if in.milestone.OwnerTurn {
+			return
+		}
+		step = in.milestone.Step
+	}
+	if mark := w.manualStage.Load(); mark != nil {
+		in.milestone = &planningMark{PlanningMilestone: app.PlanningMilestone{Step: step, Now: "the Marshal is " + manualStageWork(mark.stage) + "…"}, Since: mark.since}
+		return
+	}
+	if in.planning {
+		return
+	}
+	in.milestone = &planningMark{PlanningMilestone: app.PlanningMilestone{Step: step, Now: manualNextStep, OwnerTurn: true}}
+}
+
+// manualStageSentences are the Manual stage refusals the runtime already
+// writes for people. They are long or name a /marshal command, so the
+// generic rule would have hidden them behind the log file.
+var manualStageSentences = []string{"the worker stopped without changes", "the hand-in of ", "merge all tasks", "task has no hand-in", "task checks are required", "task review is required"}
+
+// manualPlainError shows a Manual stage's own refusal on screen: its first
+// line, at most 300 characters, with the full error kept as the logged cause.
+func manualPlainError(err error) error {
+	if err == nil {
+		return nil
+	}
+	text, _, _ := strings.Cut(err.Error(), "\n")
+	for _, prefix := range manualStageSentences {
+		if strings.HasPrefix(strings.ToLower(text), prefix) {
+			if r := []rune(text); len(r) > 300 {
+				text = string(r[:300]) + "…"
+			}
+			return plainSentence(strings.ToUpper(text[:1])+text[1:], err)
+		}
+	}
+	return err
+}
+
+// ownerStop is the cancel a Manual run stage takes from its command: the
+// owner's Ctrl+C stops the stage, but the command lane's own deadline does
+// not. A worker build routinely outlasts that deadline, and cutting it off
+// left the task sent back for rework with the run paused.
+func ownerStop(ctx context.Context, cancel context.CancelFunc) func() {
+	return func() {
+		if !errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			cancel()
+		}
+	}
+}

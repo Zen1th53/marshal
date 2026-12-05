@@ -57,6 +57,8 @@ type homePrimary struct {
 // the stuck task a retry would retry and the provider a verify would check.
 type homeIn struct {
 	retry, verify string
+	// mustCheck is the provider whose missing check refused work.
+	mustCheck string
 }
 
 // homePrimaryOf is b's safe action: the paused card's Enter (retry, move
@@ -79,6 +81,8 @@ func homePrimaryOf(b vm.Board, in homeIn) homePrimary {
 		return homePrimary{label: "retry " + in.retry, kind: "retry", task: in.retry}
 	case !b.NowLine.FromYouOK || b.NowLine.ChatAsked:
 		return homePrimary{}
+	case in.mustCheck != "":
+		return homePrimary{label: "check " + in.mustCheck + " (one model call)", kind: "verify", task: in.mustCheck}
 	case b.Ready.TelemetryAsk:
 		return homePrimary{label: "keep them on · t turns them off", kind: "telemetry"}
 	case in.verify != "" && b.Top.Run == "":
@@ -238,10 +242,13 @@ func (v boardVisual) homeHeader(t vm.TopBar, cols int) string {
 	if t.Project != "" {
 		parts = append(parts, t.Project)
 	}
-	switch t.WorkMode {
-	case "auto":
+	switch {
+	case t.ChooseWorkMode:
+		// A new project has no mode until the owner picks one.
+		parts = append(parts, v.fg("waiting", "choose mode"))
+	case t.WorkMode == "auto":
 		parts = append(parts, "Auto")
-	case "manual":
+	case t.WorkMode == "manual":
 		parts = append(parts, "Manual")
 	}
 	if t.State != "" {
@@ -300,7 +307,7 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int) []stri
 	}
 	content := []string{v.homeHeader(b.Top, cols), "", v.homeLine("Now:", homeNow(b), cols, "")}
 	if b.Top.ChooseWorkMode {
-		content = append(content, v.homeLines("Work mode:", "Choose Auto or Manual before your first goal · /marshal settings work-mode <auto|manual>", cols, "accent", 3)...)
+		content = append(content, v.homeLines("Work mode:", workModePrompt, cols, "waiting", 3)...)
 	}
 	content = append(content, v.homeLines("From you:", from, cols, fromTone, 3)...)
 	content = append(content, v.homeLine("Web:", homeWeb(b.Web), cols, ""))
@@ -406,6 +413,12 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 	if c := w.currentReq(); c != nil && c.editing {
 		return w.handleRequirementsKey(event)
 	}
+	if (event.Rune == 'a' || event.Rune == 'm') && w.workModeChoicePending(ctx) {
+		// A new project's first choice: a and m pick the work mode while
+		// the prompt is on screen; afterwards they keep their usual keys.
+		w.chooseWorkMode(ctx, map[rune]string{'a': "auto", 'm': "manual"}[event.Rune])
+		return true
+	}
 	switch event.Rune {
 	case 'y':
 		w.homeYes(ctx)
@@ -471,6 +484,11 @@ func (w *Workspace) homeIn() homeIn {
 	if w.marshalPanel() == nil {
 		in.verify = firstSet(w.firstUseArmed(), v2NextUnchecked(w.v2MarshalInput(time.Now())))
 	}
+	// A provider that refused work for want of a check is the one to check,
+	// with or without a run: Home names it, never another unchecked one.
+	w.firstUse.mu.Lock()
+	in.mustCheck = w.firstUse.needCheck
+	w.firstUse.mu.Unlock()
 	return in
 }
 
@@ -566,4 +584,29 @@ func homeMode(m vm.Mode) string {
 	}
 	return fmt.Sprintf("%s · entitlement %s · preference %s · effective %s · active %s / cap %s · plan %s · recorded %s · delegation %s · request %s",
 		m.Edition, m.Entitlement, flag(m.ExecutionEnabled), firstSet(m.EffectiveTier, "unknown"), number(m.Active), number(m.EffectiveCap), plan, firstSet(m.RecordedRunTier, "unknown"), flag(m.Delegation), firstSet(m.RequestStatus, "unknown"))
+}
+
+// workModePrompt is the focused first-start choice on Home.
+const workModePrompt = "[a] Auto · [m] Manual — choose how Marshal runs your goals (Auto runs every stage; Manual waits for you at each)"
+
+// workModeChoicePending reports whether this project still has to pick a
+// work mode: no saved settings and no goal or run history. Existing
+// projects never ask and stay Auto.
+func (w *Workspace) workModeChoicePending(ctx context.Context) bool {
+	w.mu.RLock()
+	rt := w.runtime
+	w.mu.RUnlock()
+	if rt == nil || rt.Store() == nil {
+		return false
+	}
+	pending, err := rt.Store().ProjectNeedsWorkModeChoice(ctx, rt.ProjectID())
+	return err == nil && pending
+}
+
+// chooseWorkMode saves the owner's first-start choice through the same
+// settings path as /marshal settings work-mode.
+func (w *Workspace) chooseWorkMode(ctx context.Context, mode string) {
+	w.runCommandFunc(ctx, "/marshal settings work-mode "+mode, func(ctx context.Context) (string, error) {
+		return w.marshalSettings(ctx, []string{"work-mode", mode})
+	})
 }

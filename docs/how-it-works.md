@@ -58,14 +58,33 @@ Requirements, design and architecture are optional in Manual. To order work
 directly, save the goal (`/goal create <what to do>`), then run `/marshal tasks`,
 `/marshal approve` and `/marshal build <task>`. Nothing starts between commands.
 
+**Orders in the Marshal chat (default edition).** In Manual the Marshal chat
+works like a normal coding assistant. Give it orders in plain language, in any
+language, one after another, and it carries out each one:
+
+| You say in the chat | What the Marshal does |
+| --- | --- |
+| A code change, for example "add a div function to calc.py" | Writes one self-contained task (instructions, acceptance criteria, files, verification command). Marshal saves a goal if none is active, adds the task to the open run, records your approval of that one task and starts a worker on it. |
+| Another change while the run is open | Adds a second task to the same run and starts it. A hand-in still waiting for your review must be reviewed or accepted first. |
+| "make the architecture", "make tasks", "requirements and design" | Runs that one function. With no goal yet, your request becomes the goal. No earlier stage is needed. |
+| "build / review / merge order-1", "final check", "deliver" | Runs that one function on the named task or the run. |
+
+Your chat message is the authorization. Only the live Marshal chat bound to
+this workspace can do this, and Auto mode refuses it. The Marshal never starts
+the next stage on its own; long functions run in the background and their result
+appears in the Activity and on the Board. The Marshal does not edit project
+files itself: a worker makes the change. The governed edition has no chat
+functions; the Marshal tells you which command to type.
+
 In the default edition, use `/marshal build <task> --skip-tests` to omit task
 checks or `/marshal accept-unreviewed <task>` to accept a hand-in directly.
 After integrating all tasks, `/marshal close` can deliver without a final check. The governed
 edition requires task review and a passing final check on the integration commit
 before delivery.
 
-If you supply a goal to plan or architecture before saving one, the action
-saves the goal and stops. Run the planning action again to start that stage.
+If you supply a goal to plan or architecture before saving one, the typed
+command saves the goal and stops. Run the planning action again to start that
+stage. The same function called from the Marshal chat saves the goal and runs.
 A Terminal Board attached to `marshal serve` submits Manual goal intake,
 planning, architecture and task commands to the authenticated host.
 `/goal cancel <reason>` followed by `/goal cancel confirm` cancels the exact
