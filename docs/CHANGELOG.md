@@ -122,6 +122,16 @@
 - **Board keys act on the Board.** A letter is never typed into the line to the
   Marshal unless `s` opened it. `o`, `q` and `w` work from the views too, and a
   key that does nothing where you are says so.
+- **A sentence typed on the Board stops nothing.** Text typed or pasted while
+  the line to the Marshal is closed ran letter by letter as Board keys: `q`
+  quit or asked, the next `s` stopped everything, `x` stopped a paused run.
+  Now only a single, deliberate key press acts: typed text is dropped and
+  cancels any question a key asked, and `y` and `q` do nothing when a letter
+  follows at once. Every stop and accept takes only `Enter` as its answer,
+  pressed a moment later: stop everything is `q`, `s`, `Enter`; stop the run
+  is `x`, `Enter` (a second `x` no longer stops it); an inbox allow or deny is
+  `a` or `d`, then `Enter`. With the Marshal chat open, `q` asks before it ends
+  the chat.
 - **Enter on a page row shows the row.** On the Run, Inbox and Readiness pages,
   Enter shows the selected task, worker, approval or check in full instead of
   moving the keys to the chat unseen.

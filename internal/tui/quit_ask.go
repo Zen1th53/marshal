@@ -12,9 +12,12 @@ import (
 
 // Quitting ends the tmux session MARSHAL made (endOwnedSession): every
 // worker, the Marshal chat and every other terminal attached to it. While
-// work runs, or while another terminal shows this Board, q therefore asks
-// first and offers detaching this terminal instead, which leaves everything
-// running. With nothing running and no other terminal, q quits at once.
+// work runs, while the Marshal chat or a provider session is open, or while
+// another terminal shows this Board, q therefore asks first and offers
+// detaching this terminal instead, which leaves everything running. s there
+// only asks again: Enter, pressed on its own a moment later, stops
+// everything (board_typing.go), so a typed word holding "qs" stops nothing.
+// With nothing open and no other terminal, q quits at once.
 
 // quitAskKind is what the open quit question offers.
 type quitAskKind int32
@@ -26,6 +29,9 @@ const (
 	// quitAskStop is outside tmux, where nothing can keep running once
 	// this process ends: stop everything, or stay.
 	quitAskStop
+	// quitAskStopSure is s pressed on the question: Enter stops
+	// everything, any other key stays.
+	quitAskStopSure
 )
 
 // quitDetachedNote is the Activity line a detach leaves.
@@ -38,9 +44,11 @@ type quitHold struct {
 	working  bool
 	sessions []string
 	others   int
+	// chat is a Marshal chat that is open: quitting ends it.
+	chat bool
 }
 
-func (h quitHold) any() bool { return h.working || len(h.sessions) > 0 || h.others > 0 }
+func (h quitHold) any() bool { return h.working || len(h.sessions) > 0 || h.others > 0 || h.chat }
 
 // quitAskStatus is the footer line of the open quit question. It says work
 // is running only when some is: an open provider session the owner started
@@ -51,10 +59,15 @@ func quitAskStatus(kind quitAskKind, h quitHold) string {
 	case h.working:
 	case len(h.sessions) > 0:
 		what, keeps = "Your "+joinAnd(h.sessions)+" "+pickWord(len(h.sessions), "session is", "sessions are")+" still open.", "everything stays open"
-	default:
+	case h.others > 0:
 		what, keeps = "Another terminal shows this Marshal.", "everything keeps running"
+	default:
+		what, keeps = "The Marshal chat is open.", "it stays open"
 	}
-	if kind == quitAskStop {
+	switch kind {
+	case quitAskStopSure:
+		return "Stop everything? The Marshal, its chat, every worker and the Web Board end. ⏎ stops everything · any other key stays"
+	case quitAskStop:
 		return what + " Quitting stops it. s: stop everything · Esc: stay"
 	}
 	stop := "s: stop everything"
@@ -84,7 +97,7 @@ func pickWord(n int, one, many string) string {
 // requestQuit is q: it quits at once when nothing would be lost, and opens
 // the quit question otherwise.
 func (w *Workspace) requestQuit(ctx context.Context) {
-	h := quitHold{working: w.workRunning(), sessions: w.openProviderSessions(), others: w.otherClients(ctx)}
+	h := quitHold{working: w.workRunning(), sessions: w.openProviderSessions(), others: w.otherClients(ctx), chat: w.v2LiveChat().Live}
 	if !h.any() {
 		w.requestExit()
 		return
@@ -127,9 +140,25 @@ func (w *Workspace) handleQuitAskKey(ctx context.Context, event KeyEvent) (took,
 	}
 	w.closeQuitAsk()
 	switch {
+	case kind == quitAskStopSure:
+		// Only a deliberate Enter, the next key a moment after s, stops.
+		w.mu.RLock()
+		arm := w.quitArm
+		w.mu.RUnlock()
+		if w.deliberateConfirm(arm, event) {
+			w.requestExit()
+			return true, true
+		}
+		if event.Type == KeyEnter {
+			w.setOutput("Still here: that Enter came right after s, so nothing was stopped. To stop everything press q, s, wait a moment, then Enter.", false)
+			return true, false
+		}
 	case isRune(event, 's'):
-		w.requestExit()
-		return true, true
+		// s asks once more: a typed word holding "qs" stops nothing.
+		w.mu.Lock()
+		w.quitAsk, w.quitArm = quitAskStopSure, w.armKey(event)
+		w.mu.Unlock()
+		return true, false
 	case kind == quitAskDetach && (event.Type == KeyEnter || isRune(event, 'd')):
 		if err := w.detachThisClient(ctx); err != nil {
 			w.setOutput("Could not detach: "+err.Error()+". Nothing was stopped; tmux's own detach key (Ctrl+B then d) also works.", true)

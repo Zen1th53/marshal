@@ -504,11 +504,14 @@ type boardUI struct {
 	// decisionKey is the key of the decision card the focus is bound to.
 	decisionKey  string
 	decisionStop bool
-	task         string // selected task
-	lane         string // selected lane's worker
-	ack          string // command answer already seen; the footer stops showing it
-	ackSeq       uint64 // output sequence when ack was taken: a repeated answer is new
-	note         string // run note last painted
+	// stopArm is when the armed stop was asked, and inboxArm when a
+	// permission decision was (board_typing.go).
+	stopArm, inboxArm keyArm
+	task              string // selected task
+	lane              string // selected lane's worker
+	ack               string // command answer already seen; the footer stops showing it
+	ackSeq            uint64 // output sequence when ack was taken: a repeated answer is new
+	note              string // run note last painted
 	// hostScroll is how far the Host view is scrolled down; hostMax is
 	// the furthest it could go at the last paint.
 	hostScroll, hostMax int
@@ -953,7 +956,8 @@ func (w *Workspace) handleBoardWideKey(event KeyEvent) bool {
 	}
 	switch event.Rune {
 	case 'q':
-		w.requestQuit(context.Background())
+		// q waits out keySettle: in a typed word it does nothing.
+		w.settleKey(event, func() { w.requestQuit(context.Background()) })
 		return true
 	case 'o':
 		if _, _, ok := w.decisionFocusTarget(""); !ok {
@@ -982,6 +986,8 @@ func (w *Workspace) strayBoardKey(event KeyEvent) bool {
 	if event.Rune == ' ' {
 		key = "Space"
 	}
+	// The letters after it are the rest of a typed word, not keys.
+	w.holdAfterStray(event)
 	w.setOutput(key+" does nothing here. s writes to the Marshal; ? lists the keys.", false)
 	return true
 }

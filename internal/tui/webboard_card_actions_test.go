@@ -43,6 +43,13 @@ func TestNamedPauseActionsMatchTerminal(t *testing.T) {
 			if !terminal.handleV2PauseKey(tc.event, mustPause(t, terminal)) {
 				t.Fatal("terminal refused action")
 			}
+			if tc.op == "pause/stop" {
+				// x asks first; Enter is the terminal's confirmation, as
+				// the second click is the Web Board's.
+				if len(*terminalCalls) != 0 || !terminal.handleV2PauseKey(KeyEvent{Type: KeyEnter}, mustPause(t, terminal)) {
+					t.Fatalf("x stopped before Enter: %v", *terminalCalls)
+				}
+			}
 			terminal.mu.RLock()
 			want := webboard.Result{Status: "done", Text: terminal.answer}
 			if terminal.answerIsError && tc.op != "pause/details" {

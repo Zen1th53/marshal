@@ -225,13 +225,8 @@ func (w *Workspace) handleDecisionFocusKey(event KeyEvent) bool {
 	}
 	z, _ := w.v2PauseNow(now)
 	if ui.decisionStop {
-		ui.decisionStop = false
-		if event.Type == KeyEnter || isRune(event, 'x') {
-			w.stopPausedRun(ctx)
-			w.closeDecisionFocus()
-		} else {
-			w.setOutput("Run not stopped.", false)
-		}
+		// The armed stop takes the next key first (handleV2PauseKey).
+		w.handleV2PauseKey(event, z)
 		return true
 	}
 	switch {
@@ -244,10 +239,6 @@ func (w *Workspace) handleDecisionFocusKey(event KeyEvent) bool {
 			w.setReqEditing(false)
 			w.openDecisionFocus(focusDecision)
 		}
-		return true
-	case isRune(event, 'x'):
-		ui.decisionStop = true
-		w.setOutput("Press x or Enter again to stop the run; the run and its work are kept, and /marshal resume continues it. Any other key cancels.", false)
 		return true
 	}
 	return w.handleV2PauseKey(event, z)
@@ -415,7 +406,7 @@ func pausedPaneLines(p vm.Paused, rev string, stopArmed bool) []string {
 		out = append(out, keyLine(vm.Key{Key: k.Key, Label: label}, ""))
 	}
 	if stopArmed {
-		out = append(out, "", "Press x or Enter again to stop the run. Any other key cancels.")
+		out = append(out, "", "Press Enter to stop the run. Any other key cancels.")
 	}
 	out = append(out, "", "Bound to "+rev)
 	if len(p.Tasks) > 0 {

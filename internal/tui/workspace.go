@@ -164,10 +164,14 @@ type Workspace struct {
 	// it, so a stray interrupt never closes the workspace on its own.
 	interruptArmed bool
 	exitRequested  bool
+	// typing is what the Board knows of recent keys, so typed text never
+	// runs as Board keys (board_typing.go); the input loop alone uses it.
+	typing boardTyping
 	// quitAsk is the open quit question (quit_ask.go) and quitAskHold what
 	// it was opened for; guarded by mu.
 	quitAsk               quitAskKind
 	quitAskHold           quitHold
+	quitArm               keyArm
 	nativeOnStart         *[]string
 	nativeStartupProvider string
 	// nativeProvider records which agent a session last opened. It is an
@@ -1360,6 +1364,14 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 	if w.interruptArmed {
 		w.interruptArmed = false
 		w.renderFullView()
+	}
+
+	// Typed text on the Board is never run as Board keys, and it cancels
+	// any question a key asked (board_typing.go).
+	w.countKey(event)
+	if w.boardTypingKey(event) {
+		w.renderFullView()
+		return false
 	}
 
 	// The quit question q opened takes the next key (quit_ask.go).

@@ -42,13 +42,12 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 	if d.kind == decisionArchitecture {
 		if armed := w.v2PlanArmed(); armed != "" {
 			s.mu.Lock()
-			s.planArmed = ""
+			shown, arm := s.archArmed, s.planArm
+			s.planArmed, s.archArmed, s.planArm = "", nil, keyArm{}
 			s.mu.Unlock()
-			if armed == d.key && event.Type == KeyEnter {
-				s.mu.Lock()
-				shown := s.archArmed
-				s.archArmed = nil
-				s.mu.Unlock()
+			// The second Enter is deliberate: the very next key, not
+			// typed text, and not at once after the first.
+			if armed == d.key && w.deliberateConfirm(arm, event) {
 				w.acceptArchitectureHere(d.gate, shown)
 			} else {
 				w.memoryAnswer("Not accepted.", false)
@@ -60,9 +59,10 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 	if d.kind == decisionPlan {
 		if armed := w.v2PlanArmed(); armed != "" {
 			s.mu.Lock()
-			s.planArmed = ""
+			arm := s.planArm
+			s.planArmed, s.planArm = "", keyArm{}
 			s.mu.Unlock()
-			if armed == d.key && event.Type == KeyEnter {
+			if armed == d.key && w.deliberateConfirm(arm, event) {
 				w.sendGate(ctx, d.gate)
 			} else {
 				w.memoryAnswer("Reply not sent.", false)
@@ -90,7 +90,7 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 			// What the review shows now is what the second Enter accepts.
 			shown := w.armArchitecture(d.gate)
 			s.mu.Lock()
-			s.planArmed, s.archArmed = d.key, shown
+			s.planArmed, s.archArmed, s.planArm = d.key, shown, w.armKey(event)
 			s.mu.Unlock()
 			w.memoryAnswer("Press Enter again to accept this architecture as the card shows it. Any other key cancels.", false)
 			w.requestRepaint()
@@ -114,7 +114,7 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 				return true
 			}
 			s.mu.Lock()
-			s.planArmed = d.key
+			s.planArmed, s.planArm = d.key, w.armKey(event)
 			s.mu.Unlock()
 			w.memoryAnswer("Press Enter again to send “"+d.gate.reply+"” to the Marshal as your reply. Any other key cancels.", false)
 			return true
@@ -136,8 +136,22 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 }
 
 // handleV2PauseKey is the paused card's keys: Enter does what the card says,
-// w waits for the reset, d shows the raw error, x stops the run.
+// w waits for the reset, d shows the raw error, x asks to stop the run.
 func (w *Workspace) handleV2PauseKey(event KeyEvent, z v2Pause) bool {
+	if ui := &w.boardUI; ui.decisionStop {
+		ui.decisionStop = false
+		// Only a deliberate Enter stops the run: not x again (a held key
+		// repeats it), not an Enter typed right after it.
+		if w.deliberateConfirm(ui.stopArm, event) {
+			w.stopPausedRun(w.workers.context())
+			if ui.decisionFocus != "" {
+				w.closeDecisionFocus()
+			}
+		} else {
+			w.setOutput("Run not stopped.", false)
+		}
+		return true
+	}
 	key := ""
 	switch {
 	case event.Type == KeyEnter:
@@ -145,10 +159,24 @@ func (w *Workspace) handleV2PauseKey(event KeyEvent, z v2Pause) bool {
 	case event.Type == KeyRune:
 		key = string(event.Rune)
 	}
+	if webboard.PauseOp(key) == "pause/stop" {
+		// x only asks; a deliberate Enter stops (handleDecisionFocusKey),
+		// as the Web Board asks before its own stop.
+		w.armRunStop(event)
+		return true
+	}
 	return w.runPauseAction(webboard.PauseOp(key), z)
 }
 
-// runPauseAction is shared by terminal controls and named web actions.
+// armRunStop is x on the paused card: it asks before the run stops.
+func (w *Workspace) armRunStop(event KeyEvent) {
+	ui := &w.boardUI
+	ui.decisionStop, ui.stopArm = true, w.armKey(event)
+	w.setOutput("Stop the run? Enter stops it (the run and its work are kept, and /marshal resume continues it). Any other key cancels.", false)
+}
+
+// runPauseAction is shared by terminal controls and named web actions; the
+// Web Board's stop comes here only after its own confirmation.
 func (w *Workspace) runPauseAction(op string, z v2Pause) bool {
 	ctx := w.workers.context()
 	switch op {

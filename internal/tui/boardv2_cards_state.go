@@ -43,6 +43,9 @@ type v2CardState struct {
 	// planArmed is the plan (or architecture) decision whose Enter waits
 	// for a second Enter.
 	planArmed string
+	// planArm is when the terminal's first Enter asked (board_typing.go);
+	// zero for an arm the Web Board made, which the terminal never confirms.
+	planArm keyArm
 	// archArmed is the architecture review the armed Accept was given on
 	// and what it showed then; nil when none was open (the Accept then
 	// prepares the review itself, and nothing could have changed).

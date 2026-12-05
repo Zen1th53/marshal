@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
@@ -87,6 +88,14 @@ type KeyEvent struct {
 	MouseRow     int // one-indexed terminal row
 	MouseRelease bool
 	Raw          []byte
+	// At is when the bytes of a key read from the terminal arrived; zero
+	// for a key Marshal made itself (a click's key, a test). Keys that
+	// arrive together share it.
+	At time.Time
+	// Burst marks a letter or Enter that arrived in one read with another
+	// letter or Enter: pasted or typed text, never a single deliberate
+	// press (board_typing.go).
+	Burst bool
 }
 
 // Terminal handles raw mode, window sizing, resize signals, and ANSI escape sequences.
@@ -101,6 +110,10 @@ type Terminal struct {
 	resizeChan chan struct{}
 	readErr    error
 	readBuf    []byte
+	// readAt is when readBuf's bytes were read; readBurst marks that a
+	// letter or Enter was already taken from them.
+	readAt     time.Time
+	readBurst  bool
 	signals    chan os.Signal
 	signalDone chan struct{}
 }
@@ -320,6 +333,7 @@ func (t *Terminal) ReadKeyContext(ctx context.Context) (KeyEvent, error) {
 			}
 			if consumed > 0 {
 				t.readBuf = t.readBuf[consumed:]
+				t.stampKey(&evt)
 				return evt, nil
 			}
 		}
@@ -356,8 +370,31 @@ func (t *Terminal) ReadKeyContext(ctx context.Context) (KeyEvent, error) {
 		} else {
 			empty = 0
 		}
+		if n > 0 {
+			if len(t.readBuf) == 0 {
+				t.readBurst = false
+			}
+			t.readAt = time.Now()
+		}
 		t.readBuf = append(t.readBuf, buf[:n]...)
 	}
+}
+
+// stampKey marks evt, just taken from readBuf, with when it arrived and
+// whether it came in one read with another letter or Enter (typed or
+// pasted text, not a single key press).
+func (t *Terminal) stampKey(evt *KeyEvent) {
+	evt.At = t.readAt
+	if evt.Type != KeyRune && evt.Type != KeyEnter {
+		return
+	}
+	if t.readBurst {
+		evt.Burst = true
+	}
+	if next, n := ParseNextKey(t.readBuf); n > 0 && (next.Type == KeyRune || next.Type == KeyEnter) {
+		evt.Burst = true
+	}
+	t.readBurst = true
 }
 
 // ParseNextKey parses the first KeyEvent from byte buffer and returns the number of bytes consumed.
