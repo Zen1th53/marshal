@@ -128,6 +128,10 @@ func TestWebBoardKeyFromAView(t *testing.T) {
 		opened <- u
 		return nil
 	}
+	// A computer with a display, so w opens the browser here too.
+	origOS := v2GOOS
+	t.Cleanup(func() { v2GOOS = origOS })
+	v2GOOS = "darwin"
 	w := quitTestWorkspace(t)
 	defer w.Close()
 	w.provView.Store(true)
