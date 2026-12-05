@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
@@ -379,6 +380,9 @@ func (w *Workspace) manualRunCommand(ctx context.Context, stage string, args []s
 			ProjectID: w.runtime.ProjectIdentity(), SessionID: w.sessionID, TargetID: id,
 			ExpectedVersion: record.Revision, IdempotencyKey: key,
 		}, stage, task)
+		if err != nil && manualBuildStage(stage) {
+			w.noteManualRefusal(id, task, false, err)
+		}
 		return result.Text, manualPlainError(err)
 	}
 	ctx, err = w.manualOwner(ctx)
@@ -410,9 +414,21 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 	if err != nil {
 		return "", err
 	}
+	var began atomic.Bool
+	if manualBuildStage(stage) {
+		runCtx = app.WithManualBuildHooks(runCtx, func() {
+			began.Store(true)
+			w.clearManualRefusal(id, task)
+		}, nil)
+	}
 	stopProgress := w.trackManualBuild(m, service, id, provider, stage, task)
 	reply, err := w.runtime.ManualRunStage(runCtx, service, id, revision, stage, task)
 	stopProgress()
+	if err != nil && manualBuildStage(stage) {
+		// The Board names why the build did not start (or stopped) until
+		// the task builds, whichever way the build was asked for.
+		w.noteManualRefusal(id, task, began.Load(), err)
+	}
 	if run, readErr := service.Snapshot(context.WithoutCancel(ctx), id); readErr == nil {
 		keepNativeTurn = w.marshalNativeApprovalWaiting(service, run)
 		w.marshalPublish(m, id, newMarshalPanel(id, provider, run, "waiting for a Manual command"))

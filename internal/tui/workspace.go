@@ -248,6 +248,9 @@ type Workspace struct {
 	// manualStage is the Manual planning stage this process runs now, nil
 	// for none; a second press of the same command is refused meanwhile.
 	manualStage atomic.Pointer[manualStageMark]
+	// manualRefused is the last Manual build that did not start, nil for
+	// none: the Board names its reason until the task builds.
+	manualRefused atomic.Pointer[manualRefusal]
 	// manualModeSeen is the work mode the last Board frame read: Manual.
 	manualModeSeen atomic.Bool
 	// v2m is the Board v2 Marshal collector's cache of off-paint probes.

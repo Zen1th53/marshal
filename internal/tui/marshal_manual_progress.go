@@ -164,6 +164,11 @@ const manualNextStep = "the next step is yours: /marshal plan, /marshal architec
 // otherwise the owner's turn, never "the Marshal is reading your goal".
 func (w *Workspace) applyManualFlow(in *flowIn) {
 	in.manual = w.manualModeSeen.Load()
+	if in.hasRun && in.panel != nil {
+		// A Manual run moves only on the owner's command: with nothing
+		// running, the next command is the owner's turn, never "running".
+		in.manualTurn = w.manualTurnNow(in.panel.RunID, in.run, in.v)
+	}
 	if !in.manual || in.hasRun || !in.goalGiven && !in.planning {
 		return
 	}

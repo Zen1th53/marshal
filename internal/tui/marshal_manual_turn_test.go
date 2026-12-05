@@ -1,0 +1,128 @@
+package tui
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/marshal"
+	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
+)
+
+// manualIdleFlow is the Board input of a Manual run whose order task is
+// queued with no worker running, as a chat order leaves it when its build
+// does not start.
+func manualIdleFlow(w *Workspace, state marshal.TaskState) (flowIn, marshal.Run) {
+	now := time.Date(2026, 12, 5, 21, 39, 0, 0, time.UTC)
+	run := marshal.Run{State: marshal.Approved, PlanID: "PLAN-1", PlanVersion: 1, Settings: marshal.Settings{WorkMode: marshal.WorkModeManual, ReworkLimit: 2},
+		Tasks: []marshal.Task{{PlanTaskID: "order-1", Title: "Add mul with a test", Worker: "codex", State: state, Files: []string{"calc.py"}}}}
+	if state == marshal.HandedIn {
+		run.State = marshal.Reviewing
+	}
+	b := boardmodel.Project(boardmodel.Snapshot{RunID: "R-1", Run: run, Now: now}, nil)
+	p := &MarshalPanel{RunID: "R-1", Provider: "codex", State: run.State, Board: b, run: run}
+	in := flowIn{now: now, hasRun: true, panel: p, run: run, v: boardVisual{board: b, now: now}}
+	w.applyManualFlow(&in)
+	return in, run
+}
+
+func manualHomeText(in flowIn, home homeIn) (string, homePrimary) {
+	b := vm.Board{Now: in.now, Top: flowTop(in), NowLine: flowNowLine(in), Tasks: flowTasks(in)}
+	p := homePrimaryOf(b, home)
+	v := boardVisual{theme: NewTheme(ThemeNoColor, true, false)}
+	return strings.Join(renderHome(v, b, p, 160, 24), "\n"), p
+}
+
+// Trials: a Manual chat order left order-1 queued with no worker; the
+// Board said "RUNNING · 0 workers", "From you: nothing · next ask: final
+// review before merge" and "order-1 waiting (unknown)", and y said "Nothing
+// waits for you". The Board now says the next command is the owner's, names
+// a refused build's reason, and y runs the step or the check that fixes it.
+func TestManualIdleRunNamesTheOwnersNextStep(t *testing.T) {
+	w := &Workspace{}
+	in, _ := manualIdleFlow(w, marshal.Queued)
+	if in.manualTurn == nil {
+		t.Fatal("an idle Manual run has no owner step")
+	}
+	if state, _ := flowState(in); state != "YOUR TURN" {
+		t.Fatalf("top state %q with no worker running", state)
+	}
+	from, ok := fromYou(in)
+	if ok || from != "order-1 is ready to build" {
+		t.Fatalf("from you = %q (ok=%v)", from, ok)
+	}
+	if next := nextAsk(in); next != "" {
+		t.Fatalf("next ask %q in a Manual run", next)
+	}
+	tasks := flowTasks(in)
+	if len(tasks) != 1 || tasks[0].Waiting == nil || tasks[0].Waiting.Code != vm.WaitOwner || !strings.Contains(tasks[0].Waiting.Label, "build order-1") {
+		t.Fatalf("task row waits = %+v", tasks[0].Waiting)
+	}
+	text, p := manualHomeText(in, homeIn{manual: in.manualTurn})
+	if p.kind != "manual" || p.label != "build order-1" {
+		t.Fatalf("y = %+v", p)
+	}
+	for _, bad := range []string{"nothing", "final review", "o decides here", "unknown", "RUNNING"} {
+		if strings.Contains(text, bad) {
+			t.Fatalf("home says %q:\n%s", bad, text)
+		}
+	}
+	if !strings.Contains(text, "order-1 is ready to build — y build order-1") {
+		t.Fatalf("home lacks the owner's step:\n%s", text)
+	}
+
+	// The build was refused for want of a provider check: the Board names
+	// the reason and y runs the check.
+	w.noteManualRefusal("R-1", "order-1", false, &app.ProviderNotCheckedError{Provider: "codex"})
+	in, _ = manualIdleFlow(w, marshal.Queued)
+	from, _ = fromYou(in)
+	if from != "order-1 build did not start: codex is not checked yet" {
+		t.Fatalf("from you after the refusal = %q", from)
+	}
+	text, p = manualHomeText(in, homeIn{manual: in.manualTurn, mustCheck: "codex"})
+	if p.kind != "verify" || p.task != "codex" || !strings.Contains(text, "y check codex") {
+		t.Fatalf("y after the refusal = %+v:\n%s", p, text)
+	}
+	if tasks := flowTasks(in); !strings.Contains(tasks[0].Waiting.Label, "codex is not checked yet") {
+		t.Fatalf("task row after the refusal = %+v", tasks[0].Waiting)
+	}
+	// Once checked, the build can start: the refusal no longer shows.
+	w.providerChecked("codex")
+	in, _ = manualIdleFlow(w, marshal.Queued)
+	if from, _ := fromYou(in); from != "order-1 is ready to build" {
+		t.Fatalf("from you after the check = %q", from)
+	}
+
+	// A handed-in order waits for the owner's review, not "a reviewer".
+	in, _ = manualIdleFlow(w, marshal.HandedIn)
+	if from, _ := fromYou(in); from != "order-1 is built: review it" {
+		t.Fatalf("from you with a hand-in = %q", from)
+	}
+	if tasks := flowTasks(in); tasks[0].Waiting == nil || tasks[0].Waiting.Code != vm.WaitOwner {
+		t.Fatalf("hand-in row = %+v", tasks[0].Waiting)
+	}
+}
+
+// While a Manual build runs in this process the run is not the owner's turn.
+func TestManualRunningBuildIsNotTheOwnersTurn(t *testing.T) {
+	w := &Workspace{}
+	w.manualBuild.Store(&manualBuildMark{runID: "R-1", task: "order-1", started: time.Now()})
+	in, _ := manualIdleFlow(w, marshal.Queued)
+	if in.manualTurn != nil {
+		t.Fatalf("a running build is shown as the owner's turn: %+v", in.manualTurn)
+	}
+}
+
+// An Auto run keeps its own wording.
+func TestAutoRunHasNoManualTurn(t *testing.T) {
+	w := &Workspace{}
+	in, run := manualIdleFlow(w, marshal.Queued)
+	run.Settings.WorkMode = marshal.WorkModeAuto
+	in.run, in.panel.run, in.manualTurn = run, run, nil
+	w.applyManualFlow(&in)
+	if in.manualTurn != nil || manualTaskWaiting(in, boardmodel.TaskRow{ID: "order-1", State: boardmodel.TaskQueued}, nil, nil) != nil {
+		t.Fatal("an Auto run got a Manual turn")
+	}
+}

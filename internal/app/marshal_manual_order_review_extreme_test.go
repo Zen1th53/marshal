@@ -48,12 +48,12 @@ printf '%%s\n' '%s'
 	return filepath.Join(dir, "codex.calls")
 }
 
-// A chat order in the default edition's Manual mode is built, reviewed by the
-// real Marshal and cross-review model turns, merged and closed with no
-// project contract: the review judges the order against its own acceptance
-// criteria instead of refusing with REQUIRED_CONTEXT_REVIEW_PENDING.
-func TestManualOrderReviewsAndMergesWithoutProjectContract(t *testing.T) {
-	calls := manualReviewStub(t)
+// manualOrderFixture is a default-edition Manual project with one chat
+// order queued in its run, wired like production except for the worker
+// (a fixture that writes the order's file) and the harness evidence, which
+// verified says.
+func manualOrderFixture(t *testing.T, verified func() bool) (context.Context, *Runtime, *MarshalService, ManualOrderResult) {
+	t.Helper()
 	ctx := t.Context()
 	root := runtimeRepo(t).Path()
 	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("/"+statepath.DirName+"/\n"), 0o600); err != nil {
@@ -68,7 +68,7 @@ func TestManualOrderReviewsAndMergesWithoutProjectContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer r.Close()
+	t.Cleanup(func() { _ = r.Close() })
 	settings := marshal.DefaultSettings()
 	settings.WorkMode = marshal.WorkModeManual
 	if _, _, err := r.Store().CommitMarshalSettings(ctx, r.ProjectID(), settings, 0, "owner"); err != nil {
@@ -83,10 +83,12 @@ func TestManualOrderReviewsAndMergesWithoutProjectContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The worker and its harness evidence are fixtures; the Marshal review,
-	// the cross-review and their required-context admission are real.
 	service.GateState = func(context.Context, string, string) (constitution.RuntimeState, error) {
-		return constitution.RuntimeState{SandboxAvailable: true, NetworkEnforced: true, AuthorizedActor: true, EvidencePresent: true, EvidenceFresh: true, HarnessGovernance: constitution.GovernanceVerified}, nil
+		governance := constitution.GovernanceVerified
+		if !verified() {
+			governance = constitution.GovernanceUnverified
+		}
+		return constitution.RuntimeState{SandboxAvailable: true, NetworkEnforced: true, AuthorizedActor: true, EvidencePresent: true, EvidenceFresh: true, HarnessGovernance: governance}, nil
 	}
 	service.Drivers = map[string]driver.Driver{"codex": manualTestWorker{driver.Governed{Provider: "codex",
 		Run: func(_ context.Context, req driver.Request) ([]marshal.CommandRecord, error) {
@@ -100,6 +102,16 @@ func TestManualOrderReviewsAndMergesWithoutProjectContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return ctx, r, service, result
+}
+
+// A chat order in the default edition's Manual mode is built, reviewed by the
+// real Marshal and cross-review model turns, merged and closed with no
+// project contract: the review judges the order against its own acceptance
+// criteria instead of refusing with REQUIRED_CONTEXT_REVIEW_PENDING.
+func TestManualOrderReviewsAndMergesWithoutProjectContract(t *testing.T) {
+	calls := manualReviewStub(t)
+	ctx, r, service, result := manualOrderFixture(t, func() bool { return true })
 	if _, err := r.store.ReadAcceptedProjectContract(ctx, r.ProjectContractBinding()); err == nil {
 		t.Fatal("fixture has an accepted project contract; the test needs none")
 	}
@@ -159,5 +171,55 @@ func TestRequiredReviewTurnStillNeedsContractOutsideManualStage(t *testing.T) {
 		t.Fatalf("standalone Manual review turn = %v", err)
 	} else if finish == nil {
 		t.Fatal("no finish for the standalone turn")
+	}
+}
+
+// Trial: a chat order's build was refused because the worker provider had
+// never been checked, and nothing ran the check. In the default edition the
+// owner's order runs the one-call check itself; a check that fails is the
+// build's refusal, naming the provider and the key that checks it again.
+func TestManualBuildChecksTheWorkerProviderFirst(t *testing.T) {
+	manualReviewStub(t)
+	checked, fail := false, true
+	ctx, r, service, result := manualOrderFixture(t, func() bool { return checked })
+	var probes []string
+	previous := manualWorkerCheck
+	manualWorkerCheck = func(_ context.Context, _ *Runtime, provider string) error {
+		probes = append(probes, provider)
+		if fail {
+			return errors.New("unavailable: failed to query models from codex (exit_code=1 timed_out=false)")
+		}
+		checked = true
+		return nil
+	}
+	t.Cleanup(func() { manualWorkerCheck = previous })
+	var started int
+	var notes []string
+	hooked := WithManualBuildHooks(ctx, func() { started++ }, func(note string) { notes = append(notes, note) })
+	build := func() (string, error) {
+		row, err := r.Store().GetMarshalRun(ctx, r.ProjectID(), result.RunID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.ManualRunStage(hooked, service, result.RunID, row.Revision, "build", result.TaskID)
+	}
+	_, err := build()
+	var unchecked *ProviderNotCheckedError
+	if !errors.As(err, &unchecked) || unchecked.Provider != "codex" || unchecked.CheckFailed == nil {
+		t.Fatalf("failed check = %v", err)
+	}
+	if text := err.Error(); !strings.Contains(text, "codex could not be checked") || !strings.Contains(text, "failed to query models from codex") || !strings.Contains(text, "press y on Home") || strings.Contains(text, "exit_code") {
+		t.Fatalf("refusal text %q", text)
+	}
+	if run, err := service.Snapshot(ctx, result.RunID); err != nil || run.Tasks[0].State != marshal.Queued || started != 0 {
+		t.Fatalf("a refused build changed the task or started: %+v started=%d %v", run.Tasks[0].State, started, err)
+	}
+	fail = false
+	reply, err := build()
+	if err != nil || !strings.Contains(reply, "Build finished") {
+		t.Fatalf("build after the check = %q, %v", reply, err)
+	}
+	if started != 1 || len(probes) != 2 || !strings.Contains(strings.Join(notes, "\n"), "Checking codex before building order-1 (one model call).") {
+		t.Fatalf("started=%d probes=%v notes=%q", started, probes, notes)
 	}
 }

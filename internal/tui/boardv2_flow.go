@@ -36,19 +36,22 @@ type flowIn struct {
 	// manual is set in Manual work mode: stages the owner did not ask for
 	// show as skipped, and nothing is said to run unless a command does.
 	manual bool
-	archRev             int64
-	archAccepted        bool
-	notes               []foldedNote
-	steps               []marshalStep
-	lastCall            time.Time
-	stepsProvider       string
-	stepsModel          string
-	chatProvider        string
-	chatModel           string
-	marshalProvider     string
-	marshalModel        string // as the top bar names it ("Opus 5.5")
-	chatBlocked         int
-	chatWaiting         int
+	// manualTurn is the owner's next command in a Manual run with nothing
+	// running (marshal_manual_turn.go), nil otherwise.
+	manualTurn      *manualTurn
+	archRev         int64
+	archAccepted    bool
+	notes           []foldedNote
+	steps           []marshalStep
+	lastCall        time.Time
+	stepsProvider   string
+	stepsModel      string
+	chatProvider    string
+	chatModel       string
+	marshalProvider string
+	marshalModel    string // as the top bar names it ("Opus 5.5")
+	chatBlocked     int
+	chatWaiting     int
 	// chatAsked is set when the Marshal's last chat turn asked the owner
 	// something and the chat's input sits idle (chatAskedIn).
 	chatAsked    bool
@@ -172,6 +175,11 @@ func flowState(in flowIn) (string, vm.Tone) {
 		}
 		return "PAUSED", vm.ToneWarn
 	}
+	if in.manualTurn != nil {
+		// A Manual run with nothing running waits for the owner's next
+		// command: it is not running, whatever the run's stored state says.
+		return "YOUR TURN", vm.ToneWarn
+	}
 	phase, _, _ := in.v.runWord()
 	switch phase {
 	case phaseUserPaused:
@@ -244,6 +252,13 @@ func flowDoing(in flowIn) string {
 		return doing
 	}
 	b := in.v.board
+	if in.manualTurn != nil {
+		doing = "waiting for your next order"
+		if in.chatWaiting > 0 {
+			doing = joinDot(doing, countOf(in.chatWaiting, "request")+" to decide")
+		}
+		return doing
+	}
 	switch runState(in.run, b) {
 	case marshal.Drafting:
 		doing = "drafting the plan"
@@ -400,6 +415,11 @@ func ownerAsks(in flowIn) []ownerAsk {
 		// the owner looks at the chat (Activity has the reason).
 		add(false, "plan refused "+goalElapsed(in.now.Sub(r.since))+" ago, no fix yet: open the Marshal chat")
 	}
+	if t := in.manualTurn; t != nil && len(out) == 0 {
+		// The Manual run's next command is the owner's: say which, and why
+		// a build did not start, instead of "nothing".
+		add(false, t.ask())
+	}
 	if s := in.stall; s.overdue(in.now) && len(out) == 0 {
 		// Nothing else waits for the owner and the run has not moved:
 		// say why instead of a silent "queued".
@@ -470,6 +490,11 @@ func nextAsk(in flowIn) string {
 		case in.goalGiven:
 			return "architecture review"
 		}
+		return ""
+	}
+	if in.run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+		// A Manual run asks nothing by itself: each step is the owner's
+		// own command, so there is no "next ask" to wait for.
 		return ""
 	}
 	switch runState(in.run, in.v.board) {
@@ -1109,6 +1134,9 @@ func runStopWaiting(in flowIn) *vm.Waiting {
 func taskWaiting(in flowIn, t boardmodel.TaskRow, deps []string, state map[string]boardmodel.TaskState, approvals map[string]app.ApprovalNoticeView) *vm.Waiting {
 	if a, ok := approvals[t.ID]; ok && t.State != boardmodel.TaskMerged && t.State != boardmodel.TaskCancelled {
 		return approvalWait(a)
+	}
+	if w := manualTaskWaiting(in, t, deps, state); w != nil {
+		return w
 	}
 	switch t.State {
 	case boardmodel.TaskMerged, boardmodel.TaskCancelled:

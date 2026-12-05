@@ -1,0 +1,345 @@
+package tui
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/marshal"
+	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
+)
+
+// manualRefusal is a Manual build that did not start: the Board names its
+// reason on the task and on the From-you line until the task builds, and
+// check is the provider whose check would let it start ("" for none).
+type manualRefusal struct {
+	runID, task, reason, check string
+	// started is set when the worker had started and the build stopped
+	// later; otherwise the build never started.
+	started bool
+	at      time.Time
+}
+
+// noteManualRefusal remembers why task's build did not start and tells the
+// owner: Activity has the whole reason, the Board the short one, y the fix.
+func (w *Workspace) noteManualRefusal(runID, task string, started bool, err error) {
+	if err == nil {
+		return
+	}
+	check := uncheckedProvider(err)
+	w.manualRefused.Store(&manualRefusal{runID: runID, task: task, reason: manualRefusalShort(err, check), check: check, started: started, at: time.Now()})
+	if check != "" {
+		w.firstUse.mu.Lock()
+		w.firstUse.needCheck = check
+		w.firstUse.mu.Unlock()
+	}
+	w.logTUIError("Manual build "+task, err)
+	w.requestRepaint()
+}
+
+// clearManualRefusal forgets task's refusal once its build starts.
+func (w *Workspace) clearManualRefusal(runID, task string) {
+	if cur := w.manualRefused.Load(); cur != nil && cur.runID == runID && cur.task == task {
+		w.manualRefused.CompareAndSwap(cur, nil)
+	}
+}
+
+// manualRefusalShort is a refusal in a few words, for a Board line.
+func manualRefusalShort(err error, check string) string {
+	var unchecked *app.ProviderNotCheckedError
+	switch {
+	case errors.As(err, &unchecked) && unchecked.CheckFailed != nil:
+		return unchecked.Provider + " could not be checked"
+	case check != "":
+		return check + " is not checked yet"
+	}
+	text, _, _ := strings.Cut(strings.TrimSpace(err.Error()), "\n")
+	if i := strings.Index(text, ". "); i > 0 {
+		text = text[:i]
+	}
+	return strings.TrimSuffix(text, ".")
+}
+
+// manualTurn is the owner's next step in a Manual run in which nothing runs:
+// step is build, review, merge, check or close; task is "" for a run-wide
+// step. refused and check carry the last refusal of the task's build.
+type manualTurn struct {
+	runID, task, step string
+	refused, check    string
+	stopped           bool
+}
+
+// ask is the From-you line for the step.
+func (t *manualTurn) ask() string {
+	switch {
+	case t.refused != "" && t.stopped:
+		return t.task + " build stopped: " + t.refused
+	case t.refused != "":
+		return t.task + " build did not start: " + t.refused
+	case t.step == "build":
+		return t.task + " is ready to build"
+	case t.step == "review":
+		return t.task + " is built: review it"
+	case t.step == "merge":
+		return t.task + " is accepted: merge it"
+	case t.step == "check":
+		return "every task is merged: run the final check"
+	}
+	return "every task is merged: close the run to deliver it"
+}
+
+// label is y's action for the step.
+func (t *manualTurn) label() string {
+	if t.task == "" {
+		if t.step == "check" {
+			return "run the final check"
+		}
+		return "close the run"
+	}
+	return t.step + " " + t.task
+}
+
+// waiting is the task row's reason while the step is the owner's.
+func (t *manualTurn) waiting() string {
+	if t.refused != "" && t.stopped {
+		return "build stopped: " + t.refused + " · y builds it again"
+	}
+	if t.refused != "" {
+		return "build did not start: " + t.refused
+	}
+	return "waits for you: " + t.label() + " (y, or tell the Marshal)"
+}
+
+// manualTurnNow is the owner's next step in run, nil while anything runs or
+// the run is not a Manual run waiting for a command. It reads memory only,
+// so the Board may call it on every frame.
+func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) *manualTurn {
+	if runID == "" || run.Settings.EffectiveWorkMode() != marshal.WorkModeManual || len(run.Tasks) == 0 {
+		return nil
+	}
+	switch run.State {
+	case marshal.Approved, marshal.Dispatching, marshal.Reviewing, marshal.Verifying:
+	default:
+		return nil
+	}
+	if run.Pause != nil || v.board.Run.UserPaused || v.liveLanes() > 0 {
+		return nil
+	}
+	if w.manualBuildRunning(runID) || w.manualStage.Load() != nil {
+		return nil
+	}
+	if m := w.marshalLive.Load(); m != nil && (m.running.Load() || m.hostRunning.Load()) {
+		return nil
+	}
+	state := map[string]marshal.TaskState{}
+	for _, t := range run.Tasks {
+		state[t.PlanTaskID] = t.State
+	}
+	ready := func(t marshal.Task) bool {
+		for _, d := range t.DependsOn {
+			if s := state[d]; s != marshal.Merged && s != marshal.Cancelled {
+				return false
+			}
+		}
+		return true
+	}
+	var turn *manualTurn
+	for _, want := range []struct {
+		step   string
+		states []marshal.TaskState
+	}{
+		{"review", []marshal.TaskState{marshal.HandedIn}},
+		{"merge", []marshal.TaskState{marshal.Accepted}},
+		{"build", []marshal.TaskState{marshal.Queued, marshal.Returned, marshal.Reassigned}},
+	} {
+		for _, t := range run.Tasks {
+			for _, s := range want.states {
+				if t.State == s && (want.step != "build" || ready(t)) {
+					turn = &manualTurn{runID: runID, task: t.PlanTaskID, step: want.step}
+					break
+				}
+			}
+			if turn != nil {
+				break
+			}
+		}
+		if turn != nil {
+			break
+		}
+	}
+	if turn == nil {
+		for _, t := range run.Tasks {
+			if t.State != marshal.Merged && t.State != marshal.Cancelled {
+				return nil
+			}
+		}
+		turn = &manualTurn{runID: runID, step: "close"}
+		if !marshal.ManualSafeguardsOptional && run.ManualVerificationCommit == "" {
+			turn.step = "check"
+		}
+		return turn
+	}
+	if r := w.manualRefused.Load(); r != nil && turn.step == "build" && r.runID == runID && r.task == turn.task {
+		turn.refused, turn.check, turn.stopped = r.reason, r.check, r.started
+		if r.check != "" {
+			// A check made since (y, Providers or /harness verify) lets the
+			// build start: the refusal no longer applies.
+			w.firstUse.mu.Lock()
+			pending := strings.EqualFold(w.firstUse.needCheck, r.check)
+			w.firstUse.mu.Unlock()
+			if !pending {
+				turn.refused, turn.check = "", ""
+			}
+		}
+	}
+	return turn
+}
+
+// manualBuildStartWait is how long a chat order or chat build waits for its
+// worker to start, so the Marshal's tool result carries the outcome of
+// admission (and of a provider check MARSHAL runs first) rather than a
+// promise. It stays below the providers' tool-call timeouts.
+var manualBuildStartWait = 45 * time.Second
+
+// manualChatStageWait is how long a chat stage other than a build waits for
+// its result before answering that it still runs.
+var manualChatStageWait = 40 * time.Second
+
+// startManualBuild starts task's build (run) in the background and waits
+// until its worker starts, the build is refused or wait passes. started is
+// false with a nil error when the wait passed with the build still
+// starting. Every outcome reaches Activity; a refusal also reaches the Board.
+func (w *Workspace) startManualBuild(ctx context.Context, runID, task string, run func(context.Context) (string, error), wait time.Duration) (started bool, err error) {
+	var once sync.Once
+	up := make(chan struct{})
+	done := make(chan error, 1)
+	bound := context.WithoutCancel(ctx)
+	if !w.startBackground(bound, func(bg context.Context) {
+		bg = app.WithManualBuildHooks(bg, func() {
+			once.Do(func() { close(up) })
+			w.clearManualRefusal(runID, task)
+		}, func(note string) { w.RecordActivity(note) })
+		reply, err := run(bg)
+		if err != nil {
+			began := false
+			select {
+			case <-up:
+				began = true
+			default:
+			}
+			if began {
+				w.RecordActivity(task + " build stopped: " + err.Error())
+			} else {
+				w.RecordActivity(task + " build did not start: " + err.Error())
+			}
+			w.noteManualRefusal(runID, task, began, err)
+		} else {
+			w.RecordActivity(strings.TrimSpace(reply))
+		}
+		done <- err
+	}) {
+		return false, errors.New("the workspace is closing; the task is saved, build it with /marshal build " + task)
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-up:
+		return true, nil
+	case err := <-done:
+		if err != nil {
+			return false, err
+		}
+		return true, nil
+	case <-timer.C:
+		return false, nil
+	case <-ctx.Done():
+		return false, nil
+	}
+}
+
+// runManualChatStage runs a non-build stage the owner asked for in chat and
+// waits up to wait for its result, so "review and merge" can be done in one
+// turn. done is false when the stage still runs; its result then reaches
+// Activity and the Board.
+func (w *Workspace) runManualChatStage(ctx context.Context, stage string, start func(context.Context) (string, error), wait time.Duration) (reply string, done bool, err error) {
+	type result struct {
+		reply string
+		err   error
+	}
+	out := make(chan result, 1)
+	bound := context.WithoutCancel(ctx)
+	if !w.startBackground(bound, func(bg context.Context) {
+		reply, err := start(app.WithMarshalChatOrder(bg))
+		if err != nil {
+			w.RecordActivity("MARSHAL " + stage + " stopped: " + err.Error())
+		} else {
+			w.RecordActivity(strings.TrimSpace(reply))
+		}
+		out <- result{reply, err}
+	}) {
+		return "", false, errors.New("the workspace is closing")
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case r := <-out:
+		return r.reply, true, r.err
+	case <-timer.C:
+	case <-ctx.Done():
+	}
+	return "", false, nil
+}
+
+// manualTaskWaiting is why a task of a Manual run waits, nil for any other
+// run or a task that runs or is done. In Manual mode nothing starts by
+// itself, so a task that can move waits for the owner's command; the Board
+// names that command (and a refused build's reason), never "unknown".
+func manualTaskWaiting(in flowIn, t boardmodel.TaskRow, deps []string, state map[string]boardmodel.TaskState) *vm.Waiting {
+	if in.run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
+		return nil
+	}
+	if turn := in.manualTurn; turn != nil && turn.task == t.ID {
+		return &vm.Waiting{Code: vm.WaitOwner, Label: turn.waiting(), Source: "run", Inspect: "/marshal " + turn.step + " " + t.ID}
+	}
+	step := ""
+	switch t.State {
+	case boardmodel.TaskQueued:
+		if len(openDeps(deps, state)) > 0 {
+			return nil
+		}
+		step = "build"
+	case boardmodel.TaskReview:
+		for _, l := range in.v.board.Lanes {
+			if l.TaskID == t.ID && l.State == boardmodel.LaneReview {
+				return nil
+			}
+		}
+		step = "review"
+	case boardmodel.TaskAccepted:
+		step = "merge"
+	default:
+		return nil
+	}
+	return &vm.Waiting{Code: vm.WaitOwner, Label: "waits for you: " + step + " " + t.ID + " (tell the Marshal, or /marshal " + step + " " + t.ID + ")", Source: "run", Inspect: "/marshal " + step + " " + t.ID}
+}
+
+// runManualTurn is y on a Manual run's next command: the same command the
+// owner could type on the Board.
+func (w *Workspace) runManualTurn(ctx context.Context, t *manualTurn) {
+	if t == nil {
+		return
+	}
+	var args []string
+	cmd := "/marshal " + t.step
+	if t.task != "" {
+		args = []string{t.task}
+		cmd += " " + t.task
+	}
+	w.runCommandFunc(ctx, cmd, func(ctx context.Context) (string, error) {
+		return w.manualRunCommand(ctx, t.step, args)
+	})
+}

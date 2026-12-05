@@ -94,7 +94,8 @@ func TestManualChatProposalStagesAndOrders(t *testing.T) {
 
 	// Architecture with no goal, requirements or design opens the review.
 	r := mustSubmitChat(t, w, l, architecture)
-	if r.State != "applied" || !strings.Contains(r.Reason, "architecture started") {
+	// The stage's own result comes back in the receipt when it is ready in time.
+	if r.State != "applied" || !strings.Contains(r.Reason, "Architecture review is ready") {
 		t.Fatalf("architecture stage receipt = %+v", r)
 	}
 	orderWaitFor(t, "the architecture review", func() bool {
@@ -114,9 +115,16 @@ func TestManualChatProposalStagesAndOrders(t *testing.T) {
 		t.Fatalf("duplicate stage = %+v", again)
 	}
 
-	// A code change ordered in chat becomes an approved task whose build starts.
-	r = mustSubmitChat(t, w, l, order)
-	if r.State != "applied" || !strings.Contains(r.Reason, "build started") {
+	// A code change ordered in chat becomes an approved task. Its build
+	// needs a codex check, which MARSHAL runs itself; the fake codex cannot
+	// pass it, so the Marshal's tool result says the build did not start,
+	// why, and what starts it, instead of "build started".
+	r, err := submitChat(t, w, l, order)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.State != "rejected" || !strings.Contains(r.Reason, "added to") || !strings.Contains(r.Reason, "did not start") ||
+		!strings.Contains(r.Reason, "codex could not be checked") || strings.Contains(r.Reason, "RUN-") || strings.Contains(r.Reason, "exit_code") || !strings.Contains(r.Reason, `"stage":"build","task_id":"order-1"`) || strings.Contains(r.Reason, "build started") {
 		t.Fatalf("order receipt = %+v", r)
 	}
 	m := w.marshalSession()
@@ -127,13 +135,17 @@ func TestManualChatProposalStagesAndOrders(t *testing.T) {
 		t.Fatal("order bound no run")
 	}
 	run, err := service.Snapshot(ctx, runID)
-	if err != nil || len(run.Tasks) != 1 || run.Tasks[0].PlanTaskID != "order-1" || run.State == marshal.Drafting {
+	if err != nil || len(run.Tasks) != 1 || run.Tasks[0].PlanTaskID != "order-1" || run.State == marshal.Drafting || run.Tasks[0].State != marshal.Queued {
 		t.Fatalf("order run = %+v, %v", run, err)
 	}
-	orderWaitFor(t, "the build to run", func() bool {
-		out := orderLastOutput(w)
-		return strings.Contains(out, "Order build order-1") || strings.Contains(out, "Build finished")
+	// The owner sees the same reason on the Board, with the key that fixes it.
+	orderWaitFor(t, "the refusal on the Board", func() bool {
+		in := w.homeIn()
+		return in.manual != nil && in.manual.refused == "codex could not be checked" && in.mustCheck == "codex"
 	})
+	if out := orderLastOutput(w); !strings.Contains(out, "order-1 build did not start") {
+		t.Fatalf("activity = %q", out)
+	}
 
 	// A source that is not the bound live Marshal is refused.
 	w.revokeProposalLease(l)

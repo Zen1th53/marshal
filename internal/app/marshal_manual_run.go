@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -32,6 +33,89 @@ func withStandaloneManualTurn(ctx context.Context) context.Context {
 func standaloneManualTurn(ctx context.Context) bool {
 	on, _ := ctx.Value(standaloneManualTurnKey{}).(bool)
 	return on && marshal.ManualSafeguardsOptional
+}
+
+// manualBuildKey carries the caller's hooks into a Manual build: started is
+// called once the worker is dispatched, note with each step worth telling
+// the owner (a provider check before the build).
+type manualBuildKey struct{}
+
+type manualBuildHooks struct {
+	started func()
+	note    func(string)
+}
+
+// WithManualBuildHooks lets the caller of a Manual build learn when its
+// worker started (so a chat order can answer only then, with the real
+// outcome of admission) and what the build did first. Either may be nil.
+// Hooks already on ctx still run, before these.
+func WithManualBuildHooks(ctx context.Context, started func(), note func(string)) context.Context {
+	prev := manualBuildHooksOf(ctx)
+	h := manualBuildHooks{started: started, note: note}
+	if prev.started != nil && started != nil {
+		h.started = func() { prev.started(); started() }
+	} else if started == nil {
+		h.started = prev.started
+	}
+	if prev.note != nil && note != nil {
+		h.note = func(text string) { prev.note(text); note(text) }
+	} else if note == nil {
+		h.note = prev.note
+	}
+	return context.WithValue(ctx, manualBuildKey{}, h)
+}
+
+func manualBuildHooksOf(ctx context.Context) manualBuildHooks {
+	h, _ := ctx.Value(manualBuildKey{}).(manualBuildHooks)
+	return h
+}
+
+// manualWorkerCheck checks a worker provider's harness: the one model call
+// y on Home makes. Tests replace it.
+var manualWorkerCheck = func(ctx context.Context, r *Runtime, provider string) error {
+	installed := installedCLIVersion(ctx, provider)
+	if installed == "" {
+		return fmt.Errorf("%s is not installed or does not answer --version", provider)
+	}
+	modelName := ""
+	if profile, err := r.store.GetHarnessProfile(ctx, marshalHarnessName(provider)); err == nil && profile != nil && profile.InstalledVersion == installed {
+		modelName = strings.TrimSpace(profile.DefaultModel) // a stale check keeps its model
+	}
+	_, err := r.VerifyMarshalWorker(ctx, provider, modelName)
+	return err
+}
+
+// ensureManualWorkerChecked runs the worker provider's check before a
+// default-edition Manual build when admission would refuse the build only
+// for want of it. The owner's order is the consent for this one model call;
+// a check that fails is returned as the refusal, with what fixes it.
+func (s *MarshalService) ensureManualWorkerChecked(ctx context.Context, runID string, run marshal.Run, taskID string) error {
+	if !marshal.ManualSafeguardsOptional || s.runtime == nil || s.GateState == nil {
+		return nil
+	}
+	i := taskIndex(run, taskID)
+	if i < 0 || run.Tasks[i].Worker == "" || run.Tasks[i].Mode == marshal.Governed {
+		return nil
+	}
+	state, err := s.GateState(ctx, runID, taskID)
+	if err != nil || state.HarnessGovernance != constitution.GovernanceUnverified && state.HarnessGovernance != constitution.GovernanceDegraded {
+		return nil
+	}
+	provider := run.Tasks[i].Worker
+	if provider == "claude-code" {
+		provider = "claude"
+	}
+	hooks := manualBuildHooksOf(ctx)
+	if hooks.note != nil {
+		hooks.note("Checking " + provider + " before building " + taskID + " (one model call).")
+	}
+	if err := manualWorkerCheck(ctx, s.runtime, provider); err != nil {
+		return &ProviderNotCheckedError{Provider: provider, Stale: state.HarnessGovernance == constitution.GovernanceDegraded, CheckFailed: err}
+	}
+	if hooks.note != nil {
+		hooks.note(provider + " is checked; building " + taskID + ".")
+	}
+	return nil
 }
 
 type manualSkipChecksKey struct{}
@@ -110,6 +194,9 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		if skip && !marshal.ManualSafeguardsOptional {
 			return "", errors.New("task checks are required in this edition")
 		}
+		if err := s.ensureManualWorkerChecked(ctx, runID, run, taskID); err != nil {
+			return "", err
+		}
 		admission, release := reserveExecution(s.Gate)
 		release()
 		ctx = context.WithValue(ctx, admissionGateKey{}, admission)
@@ -117,6 +204,9 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		d, err := s.dispatchWithBrief(ctx, runID, taskID, "", MarshalTaskBrief)
 		if err != nil {
 			return "", err
+		}
+		if started := manualBuildHooksOf(ctx).started; started != nil {
+			started()
 		}
 		s.markDispatchLive(runID, []MarshalDispatch{d})
 		defer s.clearDispatchLive(runID, taskID)

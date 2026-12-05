@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -16,8 +15,9 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 )
 
-// manualOrderStage is the Marshal's chat order. It answers once the build
-// has started; the build's outcome goes to the Activity and the Board.
+// manualOrderStage is the Marshal's chat order. It answers once the build's
+// worker has started, or with the reason it did not; the build's outcome
+// goes to the Activity and the Board.
 const manualOrderStage = "order"
 
 // manualChatStagePrefix marks a Manual stage the owner asked for in the
@@ -99,25 +99,39 @@ func (w *Workspace) runManualOrder(ctx context.Context, text, sessionID, goalID 
 	}
 	w.mu.Unlock()
 	w.requestRepaint()
-	where := "the run " + result.RunID
+	where := "a new run"
 	if result.FollowUp {
-		where = "the current run " + result.RunID
+		where = "the current run"
 	}
-	started := fmt.Sprintf("Order task %s (%s) added to %s and its build started.", result.TaskID, result.Title, where)
-	next := "Next: /marshal review " + result.TaskID
+	added := fmt.Sprintf("Order task %s (%s) added to %s", result.TaskID, result.Title, where)
+	started, err := w.startManualBuild(ctx, result.RunID, result.TaskID, func(bg context.Context) (string, error) {
+		return w.runManualRunStage(bg, result.RunID, result.Revision, "build", result.TaskID)
+	}, manualBuildStartWait)
+	if err != nil {
+		// The task is saved: say why its build did not start and what lets
+		// it start, so the Marshal can tell the owner instead of "started".
+		return "", fmt.Errorf("%s, but its build did not start: %s Once that is fixed, build it: %s", added, strings.TrimSuffix(strings.TrimSpace(manualPlainError(err).Error()), ".")+".", manualStageCall("build", result.TaskID))
+	}
+	next := "When the build finishes, review it (" + manualStageCall("review", result.TaskID) + ")"
 	if marshal.ManualSafeguardsOptional {
-		next += " (or /marshal accept-unreviewed " + result.TaskID + ")"
+		next += " or accept it without review (" + manualStageCall("accept-unreviewed", result.TaskID) + ")"
 	}
-	next += ", then /marshal merge " + result.TaskID + "."
-	bound := context.WithoutCancel(ctx)
-	if !w.startBackground(bound, func(bg context.Context) {
-		reply, err := w.runManualRunStage(bg, result.RunID, result.Revision, "build", result.TaskID)
-		if err != nil {
-			reply = "Order build " + result.TaskID + " stopped: " + err.Error()
-		}
-		w.RecordActivity(strings.TrimSpace(reply))
-	}) {
-		return "", errors.New("the workspace is closing; the order task is saved, start it with /marshal build " + result.TaskID)
+	next += ", then merge it (" + manualStageCall("merge", result.TaskID) + ")."
+	if !started {
+		return added + "; its build is still starting. Its result appears in the Activity and on the Board. " + next, nil
 	}
-	return started + " " + next, nil
+	return added + " and a worker is building it now. " + next, nil
+}
+
+// manualStageCall names one Manual step for the Marshal and the owner: the
+// Marshal runs it with marshal_proposal_submit, the owner can also type it
+// on the Board.
+func manualStageCall(stage, task string) string {
+	call := `{"action":"stage","stage":"` + stage + `"`
+	cmd := "/marshal " + stage
+	if task != "" {
+		call += `,"task_id":"` + task + `"`
+		cmd += " " + task
+	}
+	return call + "}, or the owner types " + cmd + " on the Board"
 }
