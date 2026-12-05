@@ -133,7 +133,9 @@ takes no `--model` flag. Choose one with `/model select opencode <provider/model
 Marshal checks that OpenCode offers it and keeps the choice for the project.
 The Marshal chat and OpenCode sessions opened from the Board run it from their
 next start, set through OpenCode's own per-launch configuration, and the
-harness check probes it; workers run the model once it is checked. Without a
+harness check probes it; workers run the model once it is checked. The
+Marshal's own review, planning and draft turns run it too, with the read-only
+Marshal MCP server. Without a
 choice, `MARSHAL_OPENCODE_MODEL` names the model, then the last checked one,
 then OpenCode's own configuration. Both pickers show the OpenCode row's model.
 
@@ -203,6 +205,13 @@ at high effort (medium when your plan does not offer high), so the pickers judge
 agy by its Gemini quota: agy can lead while the "Claude and GPT" family is
 spent, and its row is labelled with the family (`Gemini 62% left`). When the
 Gemini family is spent too, the row says so (`Gemini out of limit until 14:00`).
+The Marshal's own review, planning and draft turns run the same Neon model.
+A provider-wide cooldown from a run on another family does not stop agy as the
+Marshal while a Gemini reading taken after it shows room; the pickers, the
+Board's readiness and the launch check (`marshal doctor`) all apply that rule,
+the last from the figures Marshal saved, without running agy. With no figures,
+agy cannot be the Marshal while its offer lists Gemini 4 as spent. If agy lists
+no Neon model, the chat runs agy's own default model and the Activity says so.
 
 ## Provider Limits on the Board
 

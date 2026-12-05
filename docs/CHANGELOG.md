@@ -4,6 +4,46 @@
 
 ### Fixed
 
+- **A chat review that takes a while no longer fails in the Marshal.** A step
+  you order in the Marshal chat (build, review, merge, plan and so on) now
+  answers before its tool call times out: the Marshal hears that the step
+  still runs instead of a connection error, and the step carries on.
+- **An order whose build could not start is not added twice.** Its task is
+  saved, so the order now counts as done: the Marshal is told why the build
+  did not start and to build that task, instead of ordering it again.
+- **OpenCode as the Marshal can review and plan.** Every review, planning,
+  task-draft and architecture turn failed with "unsupported Marshal MCP
+  provider" before OpenCode started. They now run with Marshal's read-only
+  tools. Which providers may review, verify or run the final check is
+  unchanged.
+- **The Marshal reviews on the model it chats on.** The model you chose for an
+  OpenCode Marshal, and Gemini 4 Neon for an agy Marshal, now also run its
+  review, planning and draft turns, not the CLI's own default.
+- **An architecture ordered in the chat can be accepted on the Board.** It now
+  has an Accept architecture card: `o`, then `Enter` twice.
+- **The terminal Accept accepts what you saw.** If the architecture changed
+  between the two presses of `Enter` (a new revision, a builder chosen in the
+  page), the Accept is refused and you press `Enter` again.
+- **The Blocked screen no longer suggests a recursive `chmod`.** For the
+  `.marshal` permissions it now prints `chmod 700 .marshal`. A recursive
+  `chmod` changed the saved checkpoints and made every rollback fail.
+- **A file Marshal cannot change no longer blocks the project.** An entry in
+  `.marshal` owned by another account (for example from an earlier `sudo` run)
+  or hard-linked, that nobody else can write, now makes the permissions check
+  DEGRADED with a fix that works, instead of blocking every launch.
+  `marshal doctor` also names parts of `.marshal` it could not inspect, fails
+  when the folder's own mode is not exactly `0700`, and a socket left `0777`
+  is restored to `0600`.
+- **agy as the Marshal: one limit rule everywhere.** When a Gemini reading
+  taken after agy's cooldown shows room, the Board and the launch check no
+  longer call agy limited while the picker offers it. A cached reading now
+  keeps the time it was read, so an old reading cannot outweigh a newer limit.
+  With no figures, agy is not offered as the Marshal while Gemini 4 is spent.
+  When agy offers no Gemini 4 Neon model, the Activity says the chat runs
+  agy's own default model.
+- **Re-enabling telemetry while offline keeps the old opt-out.** It is sent at
+  a later start, on its own, to the Cloud that registered the old identity.
+
 - **Choosing the work mode on a new project.** The first Shift+A or Shift+M
   now sets the mode at once, even while the "Who plans?" picker is open.
 - **The chat starts in the mode you chose.** On a new project the Marshal chat

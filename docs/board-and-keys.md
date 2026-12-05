@@ -149,7 +149,7 @@ the displayed card and its decision. A stale or repeated action is refused.
 | **Raw error** (omitted when the card has more than three actions) | `d`: the answer shows on the page |
 | **Stop the run** (two clicks: the first only asks) | `x` on the paused card (`/marshal stop`; the run and its work are kept) |
 | A decision card's buttons | its keys: the plan's reply and the inbox's allow or deny ask for a second click (**Confirm …**), as `Enter` does after the first key in the terminal; a hard gate asks you to type its id |
-| **Open in browser** on the architecture card | `a`: the review opens on this computer, and the page shows the review link. Accept it there, or in the terminal: `o` on the Board, then `Enter` twice on the architecture card (the same Accept) |
+| **Open in browser** on the architecture card | `a`: the review opens on this computer, and the page shows the review link. Accept it there, or in the terminal: `o` on the Board, then `Enter` twice on the architecture card (the same Accept). The second `Enter` accepts what the review showed at the first; if it changed in between (a new revision, a builder chosen in the page), it is refused and you press `Enter` again |
 | **Comment** | moves you to the **Tell the Marshal…** box |
 | **Retry T03** with no card shown (two clicks), offered only while a task is stuck | `y` on the home screen: the task starts again in a fresh session and the run continues |
 | **Stop all workers** with no card shown, during a run (two clicks) | `Ctrl+X` (`/stop all`): every worker stops, never the Marshal |
@@ -340,8 +340,13 @@ mode and expose the owner actions for the active Manual goal. See
 [Manual planning](how-it-works.md#manual-planning) for the command and button
 names. In the default edition you can also give orders in the Marshal chat
 (F11 or Enter on the Board): a code change starts a worker on a new task, and a
-named function such as architecture, review or merge runs on its own. Results
-appear in the Activity. The Web Board offers goal intake before a run exists and links to the
+named function such as architecture, review or merge runs on its own. The
+Marshal's tool call waits a bounded time for the outcome and otherwise answers
+that the step still runs; the result then appears in the Activity. An order
+whose build could not start still keeps its task: the Marshal is told why and
+to build that task, not to order it again. An architecture you order in the
+chat gets an Accept architecture card on the Board: `o`, then `Enter` twice
+accepts it in the terminal, or `a` opens it in the browser. The Web Board offers goal intake before a run exists and links to the
 goal's separate browser review for architecture acceptance. On Terminal
 Home, `a` prepares the goal review in the background. The Architecture view
 shows the saved review for the active goal revision, and **Open** reopens it.
