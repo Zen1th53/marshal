@@ -444,12 +444,18 @@ type ProviderCallMeta struct {
 
 // RunFailure captures structured failure information.
 type RunFailure struct {
-	TaskID      string    `json:"task_id,omitempty"`
-	Stage       string    `json:"stage"`
-	Reason      string    `json:"reason"`
-	Fingerprint string    `json:"fingerprint,omitempty"`
-	Recoverable bool      `json:"recoverable"`
-	Timestamp   time.Time `json:"timestamp"`
+	TaskID        string                `json:"task_id,omitempty"`
+	Stage         string                `json:"stage"`
+	Reason        string                `json:"reason"`
+	Fingerprint   string                `json:"fingerprint,omitempty"`
+	Recoverable   bool                  `json:"recoverable"`
+	Timestamp     time.Time             `json:"timestamp"`
+	ProviderLimit *ProviderLimitFailure `json:"provider_limit,omitempty"`
+}
+
+// ProviderLimitFailure records a provider-reported limit and its reset, if known.
+type ProviderLimitFailure struct {
+	ResetAt time.Time `json:"reset_at"`
 }
 
 // RunProvenance captures environment and git identity at run time.

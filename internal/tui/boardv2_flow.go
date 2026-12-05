@@ -684,7 +684,7 @@ func flowLanes(in flowIn) vm.Lanes {
 		} else {
 			row.Task = l.TaskID
 		}
-		row.Model = taskModel(in.run, l.TaskID)
+		row.Model = firstSet(l.Model, taskModel(in.run, l.TaskID))
 		switch {
 		case l.State == boardmodel.LaneReview:
 			row.Step, row.Reviewing = "reviewing", true

@@ -21,6 +21,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/opencodecli"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/verification"
 	"github.com/Zen1th53/marshal/internal/worker"
@@ -567,6 +568,17 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 		return marshal.HandIn{}, err
 	}
 	handin, err := dispatch.Driver.Wait(ctx, dispatch.Handle)
+	var partialFailure error
+	var streamErr *opencodecli.StreamError
+	if handin.Mode == marshal.Native && handin.ResultCommit != "" && errors.As(err, &streamErr) &&
+		!errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) &&
+		(dispatch.Deadline.IsZero() || time.Now().Before(dispatch.Deadline)) {
+		failureText, _ := workerFailureText(err, handin, dispatch.Handle)
+		limited, _, _ := classifyProviderLimitAt(err, handin, dispatch.Handle, s.clock())
+		if !isProviderAuthFailure(failureText) && !limited {
+			partialFailure, err = err, nil
+		}
+	}
 	if err != nil {
 		pending, pendingRev, loadErr := s.load(context.WithoutCancel(ctx), runID)
 		if loadErr != nil {
@@ -620,7 +632,9 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 		return handin, parkErr
 	}
 	exitAttempt := slotAttempt(dispatch.Handle.Request().Task)
-	if err == nil {
+	if partialFailure != nil {
+		s.announceTask(ctx, runID, dispatch.TaskID, exitAttempt, TaskNoticeWorkerExited, op.ID, "The worker for task "+dispatch.TaskID+" exited with a partial hand-in: "+partialFailure.Error(), "")
+	} else if err == nil {
 		s.announceTask(ctx, runID, dispatch.TaskID, exitAttempt, TaskNoticeWorkerExited, op.ID, "The worker for task "+dispatch.TaskID+" exited; its hand-in is being checked.", "")
 	} else if !errors.Is(err, context.Canceled) {
 		s.announceTask(ctx, runID, dispatch.TaskID, exitAttempt, TaskNoticeWorkerExited, op.ID, "The worker for task "+dispatch.TaskID+" exited without a hand-in.", "")
@@ -632,7 +646,7 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 		return marshal.HandIn{}, errors.Join(s.escalateGovernedHarnessMismatch(context.WithoutCancel(ctx), runID, dispatch.TaskID))
 	}
 	failureText, failed := workerFailureText(err, handin, dispatch.Handle)
-	if failed && !errors.Is(err, context.Canceled) && isProviderAuthFailure(failureText) {
+	if partialFailure == nil && failed && !errors.Is(err, context.Canceled) && isProviderAuthFailure(failureText) {
 		return marshal.HandIn{}, s.pauseWorkerAuth(context.WithoutCancel(ctx), runID, dispatch.TaskID, failureText)
 	}
 	if errors.Is(err, execution.ErrHandInNotRecorded) && !errors.Is(err, context.Canceled) {
@@ -640,7 +654,7 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 		// fail the same way, so this is never an infrastructure retry.
 		return marshal.HandIn{}, s.pauseHandInNotRecorded(context.WithoutCancel(ctx), runID, dispatch.TaskID, err.Error())
 	}
-	if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) && (dispatch.Deadline.IsZero() || time.Now().Before(dispatch.Deadline)) {
+	if partialFailure == nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) && (dispatch.Deadline.IsZero() || time.Now().Before(dispatch.Deadline)) {
 		if isLimit, reason, cooldown := classifyProviderLimitAt(err, handin, dispatch.Handle, s.clock()); isLimit {
 			return s.handleWorkerLimit(ctx, runID, dispatch, handin, reason, cooldown)
 		}
@@ -754,7 +768,7 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 	// the result and frees the slot in one write.
 	var stagedSlots []marshal.WorkerSlot
 	if j := run.SlotIndex(launchKey); j >= 0 && s.LaunchSupervisor != nil {
-		staged, released, stageErr := s.stageWorkerResult(run, run.Slots[j], *t, dispatch.Handle, &handin, validationErr == nil, op.ID)
+		staged, released, stageErr := s.stageWorkerResult(run, run.Slots[j], *t, dispatch.Handle, &handin, validationErr == nil && partialFailure == nil, op.ID)
 		if stageErr != nil {
 			return handin, s.holdWorkerSlot(ctx, runID, launchKey, op.ID, stageErr)
 		}
@@ -768,7 +782,21 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 	}
 	t.ResultCommit = handin.ResultCommit
 	t.LaunchKey = ""
-	if validationErr == nil {
+	if partialFailure != nil {
+		if err := pinPriorResult(ctx, s.Repository, runID, t.PlanTaskID, handin.ResultCommit); err != nil {
+			return handin, errors.Join(partialFailure, err)
+		}
+		if err := marshal.SetTaskState(t, marshal.Returned); err != nil {
+			return handin, errors.Join(partialFailure, err)
+		}
+		t.EvidenceAttemptBase++
+		run.State = marshal.Reviewing
+		op.Event.Type = events.EventTypeMarshalTaskReturned
+		op.Event.Data["reason"] = partialFailure.Error()
+		op.Event.Data["return_attempt"] = fmt.Sprint(attempt)
+		op.Event.Data["return_reasons"] = []string{partialFailure.Error()}
+		op.Event.Data["counted"] = false
+	} else if validationErr == nil {
 		if err := marshal.SetTaskState(t, marshal.HandedIn); err != nil {
 			return marshal.HandIn{}, err
 		}
@@ -813,7 +841,7 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 	if err = s.completeOperation(ctx, runID, rev, op); err != nil {
 		return handin, err
 	}
-	if validationErr == nil {
+	if validationErr == nil && partialFailure == nil {
 		s.announceTask(ctx, runID, dispatch.TaskID, attempt, TaskNoticeHandedIn, op.ID, "Task "+dispatch.TaskID+" was handed in and waits for review; it is not complete yet.", "")
 	}
 	if s.LaunchSupervisor != nil && launchKey != "" {
@@ -842,6 +870,10 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 		if err = s.save(ctx, runID, run, rev); err != nil {
 			return handin, err
 		}
+		return handin, nil
+	}
+	if partialFailure != nil {
+		// The recorded return lets the collector refill the slot and retry the task.
 		return handin, nil
 	}
 	if validationErr != nil || len(budget.PlanExceeded) > 0 || len(budget.TaskExceeded) > 0 {
