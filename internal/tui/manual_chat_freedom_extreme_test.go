@@ -1,0 +1,335 @@
+//go:build !governed
+
+package tui
+
+import (
+	"context"
+	"maps"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/permission"
+)
+
+// claudeArgsConfined reports Marshal's read-only Claude settings on argv.
+func claudeArgsConfined(args []string) bool {
+	return slices.Contains(args, "--restricted") || slices.Contains(args, "--tools") || mfPair(args, "--permission-mode", "dontAsk")
+}
+
+// In the default edition's Manual mode every provider's Marshal chat starts
+// like the provider's own CLI: no read-only sandbox, no shell-less tool
+// list, no "never ask" approval, in the project directory. Auto keeps them.
+func TestManualChatLaunchHasNoReadOnlySettings(t *testing.T) {
+	t.Setenv("MARSHAL_MCP_BINARY", "/bin/marshal")
+	// Antigravity's launch needs its MCP host; its free launch is covered
+	// through the Workspace in TestManualChatWorkspaceLaunchIsFree.
+	for _, provider := range []string{"codex", "claude", "opencode"} {
+		for _, free := range []bool{false, true} {
+			root := t.TempDir()
+			policy := marshalChatPolicy{Rights: marshal.RightsReadOnly, ManualFree: free}
+			args, _, dir, err := prepareMarshalLaunchFor(provider, root, nil, "MARSHAL PROTOCOL\nmandatory", false, policy)
+			if err != nil {
+				t.Fatalf("%s free=%v: %v", provider, free, err)
+			}
+			dir.remove()
+			switch provider {
+			case "codex":
+				if mfCodexSandbox(args) == free || slices.Contains(args, "--cd") == free {
+					t.Fatalf("codex free=%v: planner sandbox on argv: %q", free, args)
+				}
+				if free && (!mfPair(args, "-c", codexManualChatApproval) || mfPair(args, "-c", `approval_policy="never"`)) {
+					t.Fatalf("free codex chat does not use Codex's own approval: %q", args)
+				}
+			case "claude":
+				if claudeArgsConfined(args) == free {
+					t.Fatalf("claude free=%v: read-only settings on argv: %q", free, args)
+				}
+			}
+			if marshalChatArgsConfined(provider, args) == free && (provider == "codex" || provider == "claude") {
+				t.Fatalf("%s free=%v: confinement detection disagrees: %q", provider, free, args)
+			}
+			// A rebuilt free launch is left as it is, so a reattach keeps it.
+			if free {
+				again, err := confineMarshalChatFor(provider, root, slices.Clone(args), policy)
+				if err != nil || !slices.Equal(again, args) {
+					t.Fatalf("%s: free launch not stable on reattach: %q -> %q, %v", provider, args, again, err)
+				}
+			}
+		}
+	}
+}
+
+// The Workspace launch, the launch decision, the guard's record of what
+// stops the chat and the permission adapter all follow the saved mode:
+// Auto stays read-only, Manual is free, with read-only or small-tasks rights.
+func TestManualChatWorkspaceLaunchIsFree(t *testing.T) {
+	w, _ := receiptTestWorkspace(t, "SESSION-manual-free-launch")
+	ctx := t.Context()
+	root := t.TempDir()
+	commit := permission.Request{Kind: app.MarshalToolPermissionKind, Object: "Bash git commit -am change"}
+
+	args, err := w.confineWorkspaceMarshalChat(ctx, "codex", root, []string{"Hello."})
+	if err != nil || !mfCodexSandbox(args) {
+		t.Fatalf("Auto codex chat not read-only: %q, %v", args, err)
+	}
+	if d := w.evaluatePermissionToolBoundary(ctx, commit, "operator inbox; action=a"); d.Allowed {
+		t.Fatalf("Auto allowed a chat commit outside a run: %+v", d)
+	}
+
+	setWorkModeQuietly(t, w, marshal.WorkModeManual)
+	for _, rights := range []marshal.ExecutionRights{marshal.RightsReadOnly, marshal.RightsSmallTasks} {
+		setRightsQuietly(t, w, rights)
+		for _, provider := range []string{"codex", "claude", "opencode", "antigravity"} {
+			args, err := w.confineWorkspaceMarshalChat(ctx, provider, root, []string{"Hello."})
+			if err != nil {
+				t.Fatalf("%s %s: Manual chat launch refused: %v", rights, provider, err)
+			}
+			if mfCodexSandbox(args) || claudeArgsConfined(args) {
+				t.Fatalf("%s %s: Manual chat confined: %q", rights, provider, args)
+			}
+			w.guard.mu.Lock()
+			writes, decision := w.guard.marshalWrites, w.guard.confinement
+			w.guard.mu.Unlock()
+			if writes != marshalWritesAllowed || decision.Mechanism != confinementManualOwn || !decision.AllowProjectExec || !decision.AllowGitWrite {
+				t.Fatalf("%s %s: guard told %v, decision %+v", rights, provider, writes, decision)
+			}
+			if _, err := confineMarshalCommandFor(ctx, provider, root, w.marshalChatPolicy(ctx), []string{provider}); err != nil {
+				t.Fatalf("%s %s: Manual chat command refused: %v", rights, provider, err)
+			}
+		}
+		// The owner's own allow of a commit or an edit stands; an answer
+		// that is not his keeps the read-only checks.
+		for _, object := range []string{"Bash git commit -am change", "Bash git push", "Edit main.go", "Bash go test ./..."} {
+			req := permission.Request{Kind: app.MarshalToolPermissionKind, Object: object}
+			if d := w.evaluatePermissionToolBoundary(ctx, req, "operator inbox; action=a"); !d.Allowed {
+				t.Fatalf("%s: owner-allowed %q refused in Manual: %+v", rights, object, d)
+			}
+		}
+		if d := w.evaluatePermissionToolBoundary(ctx, commit, "marshal"); d.Allowed && rights == marshal.RightsReadOnly {
+			t.Fatalf("a commit allowed by no owner answer passed: %+v", d)
+		}
+	}
+}
+
+// The default edition's decision matrix is unchanged for Auto: ManualFree
+// is off in every row it records.
+func TestManualFreeOnlyInDefaultEdition(t *testing.T) {
+	for _, edition := range []string{"default", "governed"} {
+		for _, surface := range []marshalBoundarySurface{surfaceWorkspaceNativeLaunch, surfaceWorkspaceNativeReattach, surfaceTmuxExecution, surfacePermissionAdapter} {
+			d := evaluateMarshalConfinement(marshalConfinementRequest{Edition: edition, Platform: "darwin", Surface: surface, Provider: "claude", Rights: marshal.RightsReadOnly, ManualFree: true, ExplicitOperatorGrant: true, ToolName: "Bash", Command: "git commit -am x"})
+			if (d.Mechanism == confinementManualOwn) != (edition == "default") {
+				t.Fatalf("%s %s: mechanism %s", edition, surface, d.Mechanism)
+			}
+		}
+	}
+	for _, row := range marshalBoundaryMatrix() {
+		if row.Mechanism == confinementManualOwn {
+			t.Fatalf("the Auto boundary matrix records a Manual row: %+v", row)
+		}
+	}
+}
+
+// In Manual the owner's allow of a chat commit reaches the provider as an
+// allow, as in the provider's own CLI.
+func TestManualOwnerApprovedCommitReachesProvider(t *testing.T) {
+	w, _, root := outsideRunWorkspaceFixture(t, "SESSION-manual-commit")
+	setWorkModeQuietly(t, w, marshal.WorkModeManual)
+	tr := newOutsideRunChatTransport("sess-manual-commit")
+	w.attachNativeChat(tr, root, nil, nil, nil, nil, "", false)
+	w.routeChatAsk(chattransport.PermissionAsk{ID: "toolu_commit", Provider: "claude", ToolName: "Bash", Summary: "git commit -am 'owner asked'"})
+	items := w.boardInbox()
+	if len(items) != 1 {
+		t.Fatalf("inbox %d items", len(items))
+	}
+	if err := w.decidePermission(context.Background(), items[0].Request, true, "operator inbox; action=a"); err != nil {
+		t.Fatalf("owner-approved commit refused in Manual: %v", err)
+	}
+	if d, ok := tr.decisionFor("toolu_commit"); !ok || !d.Allow {
+		t.Fatalf("provider got %+v (ok=%v), want allow", d, ok)
+	}
+}
+
+// In Manual the plan-only guard stands down: no alert, no Activity line, no
+// notice to the chat, and an alert from before the switch is dropped.
+func TestGuardStandsDownInManual(t *testing.T) {
+	w, _ := receiptTestWorkspace(t, "SESSION-manual-guard")
+	ctx := t.Context()
+	w.chat.mu.Lock()
+	w.chat.tr = &recordingTransport{}
+	w.chat.mu.Unlock()
+	t.Cleanup(func() {
+		w.chat.mu.Lock()
+		w.chat.tr = nil
+		w.chat.mu.Unlock()
+	})
+	w.noteMarshalWrites("opencode", "")
+	files := map[string]guardEntry{}
+	w.guardSource = func(context.Context) (guardSnapshot, error) {
+		return guardSnapshot{top: "/p", files: maps.Clone(files)}, nil
+	}
+	var told []string
+	w.guardTell = func(text string) { told = append(told, text) }
+
+	// Auto: the guard watches and raises the decision.
+	w.guardLook(ctx)
+	files["calc.py"] = guardEntry{status: " M", stamp: "2"}
+	w.guardLook(ctx)
+	if w.guardAlertNow() == nil || len(told) != 1 {
+		t.Fatalf("Auto guard: alert %v, told %q", w.guardAlertNow(), told)
+	}
+
+	setWorkModeQuietly(t, w, marshal.WorkModeManual)
+	notes := len(w.noteList())
+	w.guardLook(ctx)
+	if w.guardAlertNow() != nil {
+		t.Fatal("a stale undo/keep alert survived the switch to Manual")
+	}
+	files["main.go"] = guardEntry{status: " M", stamp: "3"}
+	files["README.md"] = guardEntry{status: "??", stamp: "4"}
+	w.guardLook(ctx)
+	w.guardLook(ctx)
+	if w.guardAlertNow() != nil || len(told) != 1 || len(w.noteList()) != notes {
+		t.Fatalf("Manual guard acted: alert %v, told %q, notes %+v", w.guardAlertNow(), told, w.noteList())
+	}
+}
+
+// After a restart a Manual hand-in waits for the owner's review: nothing is
+// typed into the chat. Auto still wakes the Marshal.
+func TestRecoveredManualReviewSendsNoChatNudge(t *testing.T) {
+	w := emptyBoardWorkspace(t)
+	p := demoStallPanel(marshal.Reviewing)
+	p.run.Tasks[0].State = marshal.HandedIn
+	var notices []string
+	w.draftTell = func(s string) { notices = append(notices, s) }
+	p.run.Settings.WorkMode = marshal.WorkModeManual
+	w.wakeRecoveredReview(p.RunID, p.run)
+	if len(notices) != 0 {
+		t.Fatalf("Manual recovery typed into the chat: %q", notices)
+	}
+	p.run.Settings.WorkMode = marshal.WorkModeAuto
+	w.wakeRecoveredReview(p.RunID, p.run)
+	if len(notices) != 1 {
+		t.Fatalf("Auto recovery no longer wakes the Marshal: %q", notices)
+	}
+}
+
+// textTransport records the turns a docked chat is sent.
+type textTransport struct {
+	chattransport.Transport
+	mu    sync.Mutex
+	turns []chattransport.Turn
+}
+
+func (r *textTransport) Send(_ context.Context, t chattransport.Turn) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.turns = append(r.turns, t)
+	return nil
+}
+func (r *textTransport) sent() []chattransport.Turn {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.turns)
+}
+func (r *textTransport) Close() error      { return nil }
+func (r *textTransport) SessionID() string { return "" }
+
+// Closing a Manual run puts the card on the Board and types nothing into
+// the chat; a close without the final check is never called verified.
+func TestManualRunCloseSendsNoChatNotice(t *testing.T) {
+	w := emptyBoardWorkspace(t)
+	tr := &textTransport{}
+	w.chat.mu.Lock()
+	w.chat.tr = tr
+	w.chat.mu.Unlock()
+	t.Cleanup(func() {
+		w.chat.mu.Lock()
+		w.chat.tr = nil
+		w.chat.mu.Unlock()
+	})
+	prev := demoStallPanel(marshal.AwaitingUser)
+	cur := demoStallPanel(marshal.Closed)
+	cur.run.Settings.WorkMode = marshal.WorkModeManual
+	cur.run.DeliveryKind = "manual_unverified"
+	w.noteRunClosed(prev, cur)
+	card := w.currentNext()
+	if card == nil || !strings.Contains(card.line(), "merged (not verified)") || strings.Contains(card.line(), "verified and merged") {
+		t.Fatalf("Manual close card = %+v", card)
+	}
+	w.commandWG.Wait()
+	if sent := tr.sent(); len(sent) != 0 {
+		t.Fatalf("Manual close typed into the chat: %+v", sent)
+	}
+	if got := runClosedNoticeFor(1, 1, "", true); strings.Contains(got, "verified and merged") {
+		t.Fatalf("unverified notice claims verification: %q", got)
+	}
+}
+
+// In the docked chat a runtime notice sent while the owner's turn runs
+// waits for that turn to end, so the owner's next MARSHAL function in the
+// same turn is not refused as not his. Once it ends, the notice's own turn
+// still never authorizes one.
+func TestManualNoticeWaitsForTheOwnersTurn(t *testing.T) {
+	w, l := manualChatLease(t)
+	ctx := t.Context()
+	setWorkModeQuietly(t, w, marshal.WorkModeManual)
+	tr := &textTransport{}
+	w.chat.mu.Lock()
+	w.chat.tr = tr
+	w.chat.mu.Unlock()
+	owner := chattransport.NewTurn("merge and close, then run the final check")
+	owner.Owner = true
+	if err := w.sendNativeTurn(ctx, tr, owner); err != nil {
+		t.Fatal(err)
+	}
+	w.noticeToMarshal(ctx, "The owner accepted the architecture in the browser.")
+	if !w.marshalTurnFromOwner() || len(tr.sent()) != 1 {
+		t.Fatalf("a notice took over the owner's running turn: owner=%v sent=%d", w.marshalTurnFromOwner(), len(tr.sent()))
+	}
+	r := mustSubmitChat(t, w, l, `{"submission_id":"same-turn","proposal":{"action":"stage","stage":"check"}}`)
+	if strings.Contains(r.Reason, app.ErrManualStageRequiresOwner.Error()) {
+		t.Fatalf("owner's stage refused in his own turn: %+v", r)
+	}
+	// The owner's turn ends: the held notice goes out as its own turn.
+	w.applyChatEvent(chattransport.Event{Kind: chattransport.EventResult})
+	orderWaitFor(t, "the held notice", func() bool { return len(tr.sent()) == 2 && !w.marshalTurnFromOwner() })
+	if _, err := submitChat(t, w, l, `{"submission_id":"notice-turn","proposal":{"action":"stage","stage":"close"}}`); err == nil || !strings.Contains(err.Error(), app.ErrManualStageRequiresOwner.Error()) {
+		t.Fatalf("a notice turn authorized a stage: %v", err)
+	}
+}
+
+// In Manual a decision request is never typed into the chat: it goes to
+// the owner's Board.
+func TestManualDecisionRequestGoesToTheBoard(t *testing.T) {
+	w, _ := receiptTestWorkspace(t, "SESSION-manual-decision")
+	ctx := t.Context()
+	tr := &textTransport{}
+	w.chat.mu.Lock()
+	w.chat.tr = tr
+	w.chat.status = "live"
+	w.chat.mu.Unlock()
+	t.Cleanup(func() {
+		w.chat.mu.Lock()
+		w.chat.tr = nil
+		w.chat.mu.Unlock()
+	})
+	req := permission.Request{Kind: "marshal-command", Object: "/marshal settings rework-limit 3", Who: "Local request (unverified)", ProposalID: "local-1", Reason: "file proposal"}
+	setWorkModeQuietly(t, w, marshal.WorkModeManual)
+	if w.routeBuildPermission(ctx, req) {
+		t.Fatal("Manual decision request was routed away from the owner")
+	}
+	if sent := tr.sent(); len(sent) != 0 {
+		t.Fatalf("Manual decision request typed into the chat: %+v", sent)
+	}
+	w.permissions.mu.Lock()
+	pending := len(w.permissions.build.pending)
+	w.permissions.mu.Unlock()
+	if pending != 0 {
+		t.Fatalf("Manual decision request is waiting for the Marshal: %d", pending)
+	}
+}

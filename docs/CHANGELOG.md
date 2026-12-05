@@ -4,6 +4,29 @@
 
 ### Fixed
 
+- **In Manual the Marshal chat is as free as the provider's own CLI (default
+  edition).** It no longer starts read-only: Claude keeps its shell and its own
+  permission prompts, Codex runs in the project with its own approval
+  prompts, and OpenCode and agy keep theirs. Plain orders ("fix this line",
+  "run the tests", "commit", "push") are done by the chat itself; a worker,
+  task or MARSHAL function is used only when you ask for one. A commit or edit
+  you allow is no longer refused for being outside a run. Auto mode and the
+  governed edition stay confined as before.
+- **Manual no longer types instructions into the chat (default edition).**
+  The plan-only guard does not watch in Manual (no "do not implement" notice,
+  no keep/undo card), decision requests wait in the Board inbox instead of the
+  chat, a reopened run with a hand-in no longer sends a JSON "resume" nudge,
+  and closing a run shows only the What next card. A close without the final
+  check is no longer called "verified".
+- **Your next step in the same docked-chat turn is no longer refused.** A
+  notice that arrives while your own turn runs now waits for it to end, so a
+  "merge and close, then check" request no longer stops halfway with an
+  owner-authority refusal.
+- **Ctrl+C clears what you typed before it stops a running command.** With
+  text in the composer or an overlay open, Ctrl+C clears or closes that; only
+  the next press stops the running build, review or merge, and Activity says
+  so.
+
 - **A chat review that takes a while no longer fails in the Marshal.** A step
   you order in the Marshal chat (build, review, merge, plan and so on) now
   answers before its tool call times out: the Marshal hears that the step

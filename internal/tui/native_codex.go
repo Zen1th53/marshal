@@ -641,7 +641,7 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 
 	command := append([]string{binary}, args...)
 	if len(marshalBrief) > 0 {
-		command, err = confineMarshalCommand(ctx, provider, root, w.marshalExecutionRights(ctx), command)
+		command, err = confineMarshalCommandFor(ctx, provider, root, w.marshalChatPolicy(ctx), command)
 		if err != nil {
 			return "", marshalNotStarted(provider, err)
 		}

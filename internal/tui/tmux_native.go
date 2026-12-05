@@ -250,12 +250,12 @@ func (w *Workspace) recoverSurvivingWorkers(projectRoot string) {
 		var chatRecoveryErr error
 		hostOwnedChat := record.Role == "marshal-chat" && w.executionHost != nil && w.executionHost.NativeTransport().OwnsNativeWindow(p.PaneID, p.PID)
 		if record.Role == "marshal-chat" {
-			rights := w.marshalExecutionRights(agentCtx)
-			w.noteMarshalWrites(agent.provider, rights)
+			policy := w.marshalChatPolicy(agentCtx)
+			w.noteMarshalWritesFor(agent.provider, policy)
 			// A previous host has no current isolation proof. A launch owned by
 			// this host retains its proof when only the terminal is replaced.
 			if !hostOwnedChat {
-				decision := w.enforceMarshalLaunchConfinement(agentCtx, surfaceWorkspaceNativeReattach, agent.provider, projectRoot, rights)
+				decision := w.enforceMarshalLaunchConfinementFor(agentCtx, surfaceWorkspaceNativeReattach, agent.provider, projectRoot, policy)
 				if !decision.Allowed || decision.ToolOnlyFallback || decision.Mechanism == confinementOSBwrap {
 					_ = tmux.KillPane(agentCtx, agent.paneID)
 					cancel()
@@ -264,7 +264,16 @@ func (w *Workspace) recoverSurvivingWorkers(projectRoot string) {
 				}
 			}
 			saved = loadChatBinding(projectRoot)
-			checked, checkErr := confineMarshalChat(agent.provider, projectRoot, slices.Clone(saved.Args), rights)
+			// A chat saved with Marshal's read-only settings (Auto mode, or an
+			// earlier release) is not the free Manual chat: Manual starts it
+			// again with the provider's own permissions.
+			if policy.ManualFree && marshalChatArgsConfined(agent.provider, saved.Args) {
+				_ = tmux.KillPane(agentCtx, agent.paneID)
+				cancel()
+				w.RecordActivity("Previous chat retired; in Manual mode it starts again with the provider's own permissions.")
+				continue
+			}
+			checked, checkErr := confineMarshalChatFor(agent.provider, projectRoot, slices.Clone(saved.Args), policy)
 			if checkErr != nil || !slices.Equal(checked, saved.Args) {
 				_ = tmux.KillPane(agentCtx, agent.paneID)
 				cancel()
@@ -374,15 +383,15 @@ func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) er
 		saved.HistoryBaseline = nil
 	}
 	resume := saved.SessionID != ""
-	rights := w.marshalExecutionRights(ctx)
+	policy := w.marshalChatPolicy(ctx)
 	base, err := w.marshalChatEffortArgs(ctx, provider, projectRoot, nil)
 	if err != nil {
 		return marshalNotStarted(provider, err)
 	}
-	args, env, dir, err := prepareMarshalLaunch(provider, projectRoot, base, w.marshalContinuityBriefing(projectRoot, brief), resume, rights)
+	args, env, dir, err := prepareMarshalLaunchFor(provider, projectRoot, base, w.marshalContinuityBriefing(projectRoot, brief), resume, policy)
 	if err == nil {
-		w.noteMarshalWrites(provider, rights)
-		decision := w.enforceMarshalLaunchConfinement(ctx, surfaceTmuxExecution, provider, projectRoot, rights)
+		w.noteMarshalWritesFor(provider, policy)
+		decision := w.enforceMarshalLaunchConfinementFor(ctx, surfaceTmuxExecution, provider, projectRoot, policy)
 		env = append(env, marshalConfinementEnv(decision)...)
 	}
 	if err == nil {
@@ -430,7 +439,7 @@ func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) er
 	if err := saveChatBinding(projectRoot, chatBinding{Provider: provider, Binary: binary, Args: args, Env: env, SessionID: saved.SessionID, HistoryPath: saved.HistoryPath, RunID: runID, HistoryBaseline: baseline}); err != nil {
 		return err
 	}
-	cmd, err := confineMarshalCommand(ctx, provider, projectRoot, rights, marshalChatCommand(binary, args))
+	cmd, err := confineMarshalCommandFor(ctx, provider, projectRoot, policy, marshalChatCommand(binary, args))
 	if err != nil {
 		return marshalNotStarted(provider, fmt.Errorf("read-only launch settings failed: %w", err))
 	}
@@ -598,11 +607,11 @@ func (w *Workspace) respawnMarshalChat(ctx context.Context, agent *activeTmuxAge
 	if err != nil {
 		return marshalNotStarted(provider, err)
 	}
-	rights := w.marshalExecutionRights(ctx)
-	resumeArgs, env, dir, err := prepareMarshalLaunch(provider, root, base, w.marshalContinuityBriefing(root, brief), sessionID != "", rights)
+	policy := w.marshalChatPolicy(ctx)
+	resumeArgs, env, dir, err := prepareMarshalLaunchFor(provider, root, base, w.marshalContinuityBriefing(root, brief), sessionID != "", policy)
 	if err == nil {
-		w.noteMarshalWrites(provider, rights)
-		decision := w.enforceMarshalLaunchConfinement(ctx, surfaceTmuxExecution, provider, root, rights)
+		w.noteMarshalWritesFor(provider, policy)
+		decision := w.enforceMarshalLaunchConfinementFor(ctx, surfaceTmuxExecution, provider, root, policy)
 		env = append(env, marshalConfinementEnv(decision)...)
 	}
 	if err == nil {
@@ -644,7 +653,7 @@ func (w *Workspace) respawnMarshalChat(ctx context.Context, agent *activeTmuxAge
 	cmd = append(cmd, env...)
 	cmd = append(cmd, bin)
 	cmd = append(cmd, resumeArgs...)
-	cmd, err = confineMarshalCommand(ctx, provider, root, rights, cmd)
+	cmd, err = confineMarshalCommandFor(ctx, provider, root, policy, cmd)
 	if err != nil {
 		return marshalNotStarted(provider, fmt.Errorf("read-only launch settings failed: %w", err))
 	}
@@ -995,7 +1004,7 @@ func (w *Workspace) runNativeAgentInTmux(
 	if w.executionHost != nil {
 		request := app.NativeWindowRequest{Root: root, Session: w.tmuxSession, ID: agentID, Name: winName, Provider: provider, Binary: binary, Args: args, Env: briefingEnv, Origin: origin}
 		if isChat {
-			command, err := confineMarshalCommand(ctx, provider, root, w.marshalExecutionRights(ctx), marshalChatCommand(binary, args))
+			command, err := confineMarshalCommandFor(ctx, provider, root, w.marshalChatPolicy(ctx), marshalChatCommand(binary, args))
 			if err != nil {
 				return "", marshalNotStarted(provider, err)
 			}
@@ -1009,7 +1018,7 @@ func (w *Workspace) runNativeAgentInTmux(
 	} else if isChat {
 		command := marshalChatCommand(binary, args)
 		var err error
-		command, err = confineMarshalCommand(ctx, provider, root, w.marshalExecutionRights(ctx), command)
+		command, err = confineMarshalCommandFor(ctx, provider, root, w.marshalChatPolicy(ctx), command)
 		if err != nil {
 			return "", marshalNotStarted(provider, err)
 		}

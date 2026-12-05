@@ -906,8 +906,13 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 
 // wakeRecoveredReview is called after the recovered chat and panel are ready.
 // A saved hand-in is not evidence that a reviewer survived process exit.
+// In the default edition's Manual mode a hand-in waits for the owner's own
+// review command: nothing is typed into the chat (the Board shows the task).
 func (w *Workspace) wakeRecoveredReview(runID string, run marshal.Run) {
 	if run.State != marshal.Reviewing || run.Pause != nil || run.Operation != nil || w.marshalDriving(runID) {
+		return
+	}
+	if marshal.ManualSafeguardsOptional && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
 		return
 	}
 	for _, task := range run.Tasks {

@@ -70,7 +70,7 @@ The terminal Run page and the Web Board's Lanes table show one row per worker in
 | `?` | Every key. |
 | `q` | Quit, from the home, a page or a view. While a worker or command runs, while a provider window you opened yourself (`F7`-`F9`, `F12`) is open, or while another terminal shows this Board, it asks first and says which: `Enter` or `d` **detaches** this terminal (the default: everything keeps running), `s` **stops everything**, `Esc` stays. It says "Work is still running" only when a worker or command really runs; a run whose tasks only wait is not work running. With nothing open and no other terminal, `q` quits at once. |
 | `Ctrl+X` | Stop all workers. The Marshal, its chat and the run stay; the run waits for you. |
-| `Ctrl+C` | Interrupt; press it twice to leave. |
+| `Ctrl+C` | Interrupt, innermost first: it closes an open overlay (palette, help, picker, diff) or clears typed text before it stops a running command (a Manual build, review or merge among them), and Activity says when it stopped one. With nothing left to interrupt, press it twice to leave. |
 
 ### Stop, pause, detach: what each one ends
 
@@ -339,8 +339,12 @@ Choose Auto or Manual before your first goal. Both Boards show the current
 mode and expose the owner actions for the active Manual goal. See
 [Manual planning](how-it-works.md#manual-planning) for the command and button
 names. In the default edition you can also give orders in the Marshal chat
-(F11 or Enter on the Board): a code change starts a worker on a new task, and a
-named function such as architecture, review or merge runs on its own. The
+(F11 or Enter on the Board): it does plain orders itself (edit, run commands
+and tests, commit, push when asked) like the provider's own CLI, a worker you
+ask for starts on a new task, and a named function such as architecture,
+review or merge runs on its own. In Manual no guard card asks you to keep or
+undo changed files, and decision requests wait in the Board inbox instead of
+being typed into the chat. The
 Marshal's tool call waits a bounded time for the outcome and otherwise answers
 that the step still runs; the result then appears in the Activity. An order
 whose build could not start still keeps its task: the Marshal is told why and

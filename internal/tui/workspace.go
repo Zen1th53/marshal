@@ -1306,17 +1306,6 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 			w.renderFullView()
 			return false
 		}
-		if w.commandBusy.Load() {
-			dropped := w.clearCommandQueue()
-			w.cancelCommand()
-			switch {
-			case dropped == 1:
-				w.RecordActivity("Cancelled the running command; 1 queued command was dropped.")
-			case dropped > 1:
-				w.RecordActivity(fmt.Sprintf("Cancelled the running command; %d queued commands were dropped.", dropped))
-			}
-			return false
-		}
 		if w.palette.IsOpen() {
 			w.palette.Close()
 			w.interruptArmed = false
@@ -1345,6 +1334,22 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 			w.say.open.Store(false)
 			w.interruptArmed = false
 			w.renderFullView()
+			return false
+		}
+		// Only with nothing left to unwind does Ctrl+C stop the running
+		// command (a Manual build, review or merge among them), and it
+		// always says so.
+		if w.commandBusy.Load() {
+			dropped := w.clearCommandQueue()
+			w.cancelCommand()
+			switch {
+			case dropped == 1:
+				w.RecordActivity("Cancelled the running command; 1 queued command was dropped.")
+			case dropped > 1:
+				w.RecordActivity(fmt.Sprintf("Cancelled the running command; %d queued commands were dropped.", dropped))
+			default:
+				w.RecordActivity("Cancelled the running command (Ctrl+C).")
+			}
 			return false
 		}
 		if !w.interruptArmed {

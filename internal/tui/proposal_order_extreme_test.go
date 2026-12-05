@@ -224,6 +224,12 @@ func TestManualChatOrderNeedsOwnerTurn(t *testing.T) {
 	}
 	tr.fail = false
 	w.noticeToMarshal(ctx, "Task T1 handed in.")
+	// In Manual the notice waits for the owner's running turn to end
+	// (holdManualNotice), then starts a turn of its own.
+	if !w.marshalTurnFromOwner() {
+		t.Fatal("a notice took over the owner's running turn")
+	}
+	w.applyChatEvent(chattransport.Event{Kind: chattransport.EventResult})
 	orderWaitFor(t, "the notice turn", func() bool { return !w.marshalTurnFromOwner() })
 	refused("notice turn")
 }

@@ -191,6 +191,12 @@ func (w *Workspace) sayAs(ctx context.Context, text string, runtime bool) int {
 	// being sent.
 	bg := w.workers.context()
 	if tr != nil {
+		if runtime && w.holdManualNotice(ctx, turn) {
+			// Sent when the running turn ends (releaseHeldNotice); it
+			// stays "sending" until then.
+			w.sayNote(echo)
+			return id
+		}
 		if durable, ok := tr.(*chattransport.Durable); ok && w.executionHost == nil {
 			if err := durable.Prepare(turn); err != nil {
 				echo.State, echo.Why = sayFailed, err.Error()

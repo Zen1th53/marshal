@@ -136,6 +136,12 @@ func (w *Workspace) routeBuildPermission(ctx context.Context, req permission.Req
 	if w.expiredRunProposal(ctx, req) {
 		return true
 	}
+	// In Manual mode the Marshal chat is the owner's own assistant: no
+	// decision request is ever typed into it. What the runtime does not
+	// settle by itself waits on the Board for the owner instead.
+	if w.manualChatFree(ctx) && !w.decisionAnswered(req) {
+		return w.manualDecisionToOwner(ctx, req)
+	}
 	launch := w.proposalLaunchID()
 	// The chat pane is read only when a decision for this request is due,
 	// and before the lock.
@@ -357,6 +363,63 @@ func (w *Workspace) routeBuildPermission(ctx context.Context, req permission.Req
 		w.permissions.queue.Add(req)
 	}
 	return true
+}
+
+// decisionAnswered reports whether the Marshal already answered req before
+// the switch to Manual: that answer is applied as usual.
+func (w *Workspace) decisionAnswered(req permission.Request) bool {
+	w.permissions.mu.Lock()
+	defer w.permissions.mu.Unlock()
+	for _, p := range w.permissions.build.pending {
+		if p.request.Key() == req.Key() && p.answer != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// manualDecisionToOwner routes one request in the default edition's Manual
+// mode. The runtime's own automatic answers still apply (a run action it
+// settles, the Marshal's own memory, an exact live MCP proposal); anything
+// else goes to the owner's Board inbox, never into the chat. A request that
+// was waiting for the Marshal before the switch to Manual is taken back from
+// the chat first. It returns false for the owner's queue.
+func (w *Workspace) manualDecisionToOwner(ctx context.Context, req permission.Request) bool {
+	w.permissions.mu.Lock()
+	for id, p := range w.permissions.build.pending {
+		if p.request.Key() == req.Key() && p.answer == nil {
+			delete(w.permissions.build.pending, id)
+		}
+	}
+	delete(w.permissions.build.awaiting, req.Key())
+	w.permissions.mu.Unlock()
+	provider, _ := w.nativeChatDecisionTarget()
+	w.tmuxMu.Lock()
+	if chat := w.tmuxActiveWins["marshal-chat"]; chat != nil && chat.state != "done" && chat.state != "failed" {
+		provider = chat.provider
+	}
+	w.tmuxMu.Unlock()
+	if w.routeAutomaticRunAction(ctx, req, provider) {
+		return true
+	}
+	if author, ok := w.marshalAuthoredMemory(ctx, req); ok {
+		if provider == "" {
+			provider = author
+		}
+		w.finishBuildDecisionAs(ctx, req, req.ProposalID, true, marshalMemoryRuntimeReason, provider, marshalRuntimeDecider)
+		return true
+	}
+	if provider != "" && req.ProposalID != "" && req.Kind != "memory" && req.Kind != "project-contract" {
+		if req.SourceLaunch != "" {
+			w.finishBuildDecision(ctx, req, req.ProposalID, true, "Apply exact live MCP proposal: "+req.Reason, provider)
+			return true
+		}
+		if req.Who == "Marshal" && strings.HasPrefix(req.ProposalID, "runtime:") {
+			w.finishBuildDecision(ctx, req, req.ProposalID, true, "Apply exact Marshal proposal: "+req.Reason, provider)
+			return true
+		}
+	}
+	return false
 }
 
 // Retain the original decision while an owner's draft or an unknown screen

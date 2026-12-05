@@ -75,7 +75,13 @@ type nativeChatState struct {
 	// request, notice or wake the runtime sent never authorizes one.
 	turnID    string
 	turnOwner bool
-	loaded    atomic.Bool
+	// turnRunning: a turn was sent to the provider and has not ended (no
+	// result or exit event yet). held are the runtime notices waiting for
+	// it to end in Manual mode, so a notice never takes over the owner's
+	// running turn (holdManualNotice).
+	turnRunning bool
+	held        []chattransport.Turn
+	loaded      atomic.Bool
 }
 
 // Seams: tests replace the probe and the transport with fakes so no real
@@ -396,6 +402,7 @@ func (w *Workspace) attachNativeChat(tr chattransport.Transport, root string, di
 	w.chat.launch = fmt.Sprintf("%s:%d", instance, w.chat.launchGeneration)
 	w.chat.tr, w.chat.provider, w.chat.root, w.chat.dir = tr, provider, root, dir
 	w.chat.turnID, w.chat.turnOwner = "", false
+	w.chat.turnRunning, w.chat.held = false, nil
 	w.chat.hostSend = nil
 	w.chat.hostDecide = nil
 	w.chat.cleanup, w.chat.cancel, w.chat.watch = cleanup, cancel, watch
@@ -522,6 +529,7 @@ func (w *Workspace) applyChatEvent(e chattransport.Event) {
 			v.Append(chat.Entry{Role: chat.Error, At: now, Text: e.Text})
 		}
 		turnEnded = true
+		w.chat.turnRunning = false
 	case chattransport.EventError:
 		w.chat.status = "provider error; /view chat tmux for paste fallback"
 		v.Append(chat.Entry{Role: chat.Error, At: now, Text: e.Text})
@@ -533,10 +541,20 @@ func (w *Workspace) applyChatEvent(e chattransport.Event) {
 		}
 		v.Append(chat.Entry{Role: chat.Note, At: now, Text: e.Text + "; the next message resumes the session."})
 		turnEnded = true
+		w.chat.turnRunning = false
+	}
+	var release *chattransport.Turn
+	if turnEnded && len(w.chat.held) > 0 {
+		next := w.chat.held[0]
+		w.chat.held = w.chat.held[1:]
+		release = &next
 	}
 	changed := v.Version() != before
 	root, watch, provider, tr := w.chat.root, w.chat.watch, w.chat.provider, w.chat.tr
 	w.chat.mu.Unlock()
+	if release != nil {
+		w.releaseHeldNotice(tr, *release)
+	}
 	if e.IsError && (e.Kind == chattransport.EventExit || e.Kind == chattransport.EventResult) {
 		if durable, ok := tr.(*chattransport.Durable); ok {
 			if pending := durable.Pending(); pending != nil && pending.ID == e.TurnID && pending.Owner {
@@ -686,6 +704,49 @@ func (w *Workspace) noteMarshalTurn(id string, owner bool) (revert func()) {
 		}
 		w.chat.mu.Unlock()
 	}
+}
+
+// noteNativeTurnRunning records that a turn reached the provider and runs
+// until its result or exit event.
+func (w *Workspace) noteNativeTurnRunning() {
+	w.chat.mu.Lock()
+	w.chat.turnRunning = true
+	w.chat.mu.Unlock()
+}
+
+// holdManualNotice keeps a runtime notice for the docked chat while a turn
+// runs, in the default edition's Manual mode: sent at once it would become
+// the chat's current turn (noteMarshalTurn) while the owner's turn is still
+// running, and his next order or MARSHAL function in that same turn would be
+// refused as not his. The notice is sent when the running turn ends
+// (releaseHeldNotice), as the tmux chat waits for its idle prompt. It
+// reports whether the notice was held.
+func (w *Workspace) holdManualNotice(ctx context.Context, turn chattransport.Turn) bool {
+	if turn.Owner || !w.manualChatFree(ctx) {
+		return false
+	}
+	w.chat.mu.Lock()
+	defer w.chat.mu.Unlock()
+	if !w.chat.turnRunning {
+		return false
+	}
+	w.chat.held = append(w.chat.held, turn)
+	return true
+}
+
+// releaseHeldNotice sends one held runtime notice once the turn before it
+// ended. A send that fails is reported like any notice the chat did not
+// take.
+func (w *Workspace) releaseHeldNotice(tr chattransport.Transport, turn chattransport.Turn) {
+	if tr == nil {
+		return
+	}
+	w.startBackground(w.workers.context(), func(ctx context.Context) {
+		if err := w.sendNativeTurn(ctx, tr, turn); err != nil {
+			w.nativeChatSendFailed(tr)
+			w.memoryAnswer("The Marshal chat did not take Marshal's notice: "+err.Error(), true)
+		}
+	})
 }
 
 // marshalTurnFromOwner reports whether the owner's own message started the

@@ -2599,6 +2599,42 @@ features:
         anchor: 'const manualOrderStage = "order"'
         kind: control
 
+  - id: manual-chat-freedom
+    status: partial
+    name: Manual Marshal chat as free as the provider's own CLI, with no guard, decision or resume text typed into it
+    editions: [default]
+    sources:
+      - internal/tui/marshal_confine.go
+      - internal/tui/tmux_native.go
+      - internal/tui/native_briefing.go
+      - internal/tui/board_guard.go
+      - internal/tui/board_next.go
+      - internal/tui/authority_extreme.go
+      - internal/tui/native_chat.go
+      - internal/tui/board_say.go
+      - internal/constitution/protocol_extreme.go
+    tests:
+      - internal/tui.TestManualChatLaunchHasNoReadOnlySettings
+      - internal/tui.TestManualChatWorkspaceLaunchIsFree
+      - internal/tui.TestManualOwnerApprovedCommitReachesProvider
+      - internal/tui.TestGuardStandsDownInManual
+      - internal/tui.TestRecoveredManualReviewSendsNoChatNudge
+      - internal/tui.TestManualRunCloseSendsNoChatNotice
+      - internal/tui.TestManualNoticeWaitsForTheOwnersTurn
+      - internal/tui.TestManualDecisionRequestGoesToTheBoard
+      - internal/constitution.TestManualProtocolLetsTheChatActDirectly
+    docs:
+      - docs/how-it-works.md#manual-planning
+      - docs/board-and-keys.md#manual-planning-controls
+    web:
+      - routeOrCommand: "#work"
+        anchor: '"run/chat.send": "Message the Marshal"'
+        kind: control
+    tui:
+      - routeOrCommand: F11
+        anchor: 'func (w *Workspace) manualChatFree('
+        kind: control
+
   - id: manual-planning-architecture
     status: partial
     name: Manual goal-revision architecture review and acceptance

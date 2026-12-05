@@ -58,22 +58,25 @@ Requirements, design and architecture are optional in Manual. To order work
 directly, save the goal (`/goal create <what to do>`), then run `/marshal tasks`,
 `/marshal approve` and `/marshal build <task>`. Nothing starts between commands.
 
-In the default edition you can also simply tell the Marshal chat what to change.
-Each order becomes one task and its build starts at once; no architecture or
-project contract is needed, and the review judges the order against its own
-acceptance criteria. If the worker's provider was never checked, MARSHAL checks
+In the default edition you can also simply tell the Marshal chat what to do: it
+does plain orders itself, like the provider's own CLI. When you ask it for a
+worker, the order becomes one task and its build starts at once; no
+architecture or project contract is needed, and the review judges the order
+against its own acceptance criteria. If the worker's provider was never checked, MARSHAL checks
 it first (one model call). When a build cannot start, the chat's answer and the
 Board's **From you** line say why and what fixes it. While the run waits for
 you, the Board shows YOUR TURN and names the next step; `y` on Home does it
 (build, review, merge, close).
 
 **Orders in the Marshal chat (default edition).** In Manual the Marshal chat
-works like a normal coding assistant. Give it orders in plain language, in any
-language, one after another, and it carries out each one:
+is as free as the provider's own CLI (claude, codex, agy, opencode). Give it
+orders in plain language, in any language, one after another, and it carries
+out each one:
 
 | You say in the chat | What the Marshal does |
 | --- | --- |
-| A code change, for example "add a div function to calc.py" | Writes one self-contained task (instructions, acceptance criteria, files, verification command). Marshal saves a goal if none is active, adds the task to the open run, records your approval of that one task and starts a worker on it. |
+| A plain order, for example "add a div function to calc.py", "run the tests", "commit this", "push" | Does it itself in the project directory with the provider's own tools, as the plain CLI would. No goal, plan, worker or review is created. The provider's own permission prompts are yours to answer (in its terminal, or in the Board inbox for the docked chat), and an allowed commit or edit is not refused for being outside a run. |
+| A worker for a change, for example "have a worker add a div function to calc.py" | Writes one self-contained task (instructions, acceptance criteria, files, verification command). Marshal saves a goal if none is active, adds the task to the open run, records your approval of that one task and starts a worker on it. |
 | Another change while the run is open | Adds a second task to the same run and starts it. A hand-in still waiting for your review must be reviewed or accepted first. |
 | "make the architecture", "make tasks", "requirements and design" | Runs that one function. With no goal yet, your request becomes the goal. No earlier stage is needed. |
 | "build / review / merge order-1", "final check", "deliver" | Runs that one function on the named task or the run. |
@@ -81,9 +84,18 @@ language, one after another, and it carries out each one:
 Your chat message is the authorization. Only the live Marshal chat bound to
 this workspace can do this, and Auto mode refuses it. The Marshal never starts
 the next stage on its own; long functions run in the background and their result
-appears in the Activity and on the Board. The Marshal does not edit project
-files itself: a worker makes the change. The governed edition has no chat
-functions; the Marshal tells you which command to type.
+appears in the Activity and on the Board.
+
+In Manual (default edition) MARSHAL also types nothing into the chat on its
+own: no plan-only guard watches your or the chat's edits and commits, no
+decision request or JSON is sent to the chat (requests the runtime does not
+settle itself wait in the Board inbox), a reopened run with a hand-in waits for
+your review command, and closing a run shows only the What next card on the
+Board. In the docked chat a notice that arrives while your turn is running
+waits for that turn to end. Switching the work mode restarts an open chat;
+Manual starts it without Marshal's read-only launch settings, and Auto starts
+it confined again. The governed edition keeps the read-only Marshal chat and
+has no chat functions; the Marshal tells you which command to type.
 
 In the default edition, use `/marshal build <task> --skip-tests` to omit task
 checks or `/marshal accept-unreviewed <task>` to accept a hand-in directly.
