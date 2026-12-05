@@ -14060,9 +14060,14 @@
       "bytes": 32866
     },
     {
+      "path": "internal/tui/board_keymap_helponly_test.go",
+      "sha256": "c37fb9d7b8a244eefa62aabd0b2b34f7ee09833359510d09d4111f4c69b0b40a",
+      "bytes": 842
+    },
+    {
       "path": "internal/tui/board_keymap_test.go",
-      "sha256": "4f385d194b6c6c429e71d0c8b948f93a369b90ebaff0c29238482ae4bef9765c",
-      "bytes": 9786
+      "sha256": "54f2c6a8a56330447e652007b10fdce54b78a824281ae11ee95877d149c5f929",
+      "bytes": 9950
     },
     {
       "path": "internal/tui/board_last_run_test.go",
@@ -14146,8 +14151,8 @@
     },
     {
       "path": "internal/tui/board_mouse_test.go",
-      "sha256": "248b1486aca1be4d05c7382704d5f384fe0a925c795b0fff543b2960aae3847d",
-      "bytes": 6570
+      "sha256": "9674080efb01a4a4e23a0a77b1d92e5717af561874ca3ab812d113f102687808",
+      "bytes": 6651
     },
     {
       "path": "internal/tui/board_next.go",
@@ -17731,8 +17736,8 @@
     },
     {
       "path": "internal/tui/tmux_native_test.go",
-      "sha256": "f8b571069617f85416534be363c8741e0965b9d04c946799953e06c2b036dc2e",
-      "bytes": 40358
+      "sha256": "2a1335bd54d06ade2ee07cbed8e371ae75adae438360800b37b87e7b5aeb95bd",
+      "bytes": 40583
     },
     {
       "path": "internal/tui/tmux_recovery_test.go",

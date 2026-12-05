@@ -183,7 +183,8 @@ func TestEveryBoardActionClickable(t *testing.T) {
 	w, _ := boardWorkspace(t)
 	defer w.Close()
 	for _, k := range boardKeymap {
-		if k.Press == nil && k.Command == "" && k.View == "" {
+		if k.Press == nil && k.Command == "" && k.View == "" || k.HelpOnly {
+			// Listed only, or kept to the help (HelpOnly): no palette row.
 			continue
 		}
 		query := k.What

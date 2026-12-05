@@ -1178,6 +1178,11 @@ func TestRuntimeTmuxStartupKeepsControlCentreSelected(t *testing.T) {
 	_, ws, _ := acceptanceWorkspace(t)
 	cleanupTmuxWorkspace(t, ws)
 	fixtureTmuxNamespace(t, ws.runtime.ProjectRoot())
+	// The work mode is chosen; a new project holds the chat's first start
+	// until the choice (afterWorkModeChoice).
+	if _, err := ws.marshalSettings(t.Context(), []string{"work-mode", "auto"}); err != nil {
+		t.Fatal(err)
+	}
 	readyLaunch(ws)
 	ws.InitTmux(ws.runtime.ProjectRoot())
 	ws.tmuxMu.Lock()
