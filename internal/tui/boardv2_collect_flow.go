@@ -97,6 +97,7 @@ func (w *Workspace) flowInputs() flowIn {
 	in.chatBlocked, in.chatWaiting = w.chatDecisions()
 	in.chatAsked = w.boardChatAsked()
 	in.milestone = w.timedMilestone(in)
+	w.applyManualFlow(&in)
 	in.limits, in.globalCap = laneLimits(in.run.Settings)
 	in.draftRejected = w.draftRejectedNow()
 	stallKey, stallReason := stallCondition(in)

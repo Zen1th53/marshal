@@ -207,6 +207,8 @@ func runWorkLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 			switch s.State {
 			case "done":
 				mark = "✓ "
+			case "skipped":
+				mark = "– "
 			case "current":
 				mark = "▸ "
 			}

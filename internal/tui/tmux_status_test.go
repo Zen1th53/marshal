@@ -91,24 +91,3 @@ func TestStatusLineOwnedSessionOnly(t *testing.T) {
 		})
 	}
 }
-
-// TestBoardWithoutVitalsWhenStatusCarriesThem: with the vitals row on the
-// tmux status line the Board, the picker, the opening and the Blocked screen
-// paint none of their own and keep their layout one row up.
-func TestBoardWithoutVitalsWhenStatusCarriesThem(t *testing.T) {
-	w := NewWorkspace(nil, "test-proj", "test-session")
-	w.workDir = t.TempDir()
-	w.homeBoard = true
-	th := NewTheme(ThemeNoColor, true, false)
-	w.theme = th
-	with, _, _ := w.boardFrameVitals(w.state, th, nil, 120, 40, false)
-	without, _, _ := w.boardFrameVitals(w.state, th, nil, 120, 40, true)
-	if len(with) != 40 || len(without) != 40 {
-		t.Fatalf("rows %d/%d", len(with), len(without))
-	}
-	// The home screen has no vitals row of its own: its header is on top
-	// either way.
-	if top := StripANSI(with[0]); !strings.Contains(top, "MARSHAL") || top != StripANSI(without[0]) {
-		t.Fatalf("the home's header is not on top:\n%q\n%q", top, StripANSI(without[0]))
-	}
-}

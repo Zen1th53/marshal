@@ -44,14 +44,14 @@ func (s *MarshalService) Dispatch(ctx context.Context, runID, taskID, brief stri
 }
 
 func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, brief string, builder MarshalBrief) (dispatch MarshalDispatch, retErr error) {
-	if s.RequireArchitectureAcceptance != nil {
-		if err := s.RequireArchitectureAcceptance(ctx); err != nil {
-			return MarshalDispatch{}, err
-		}
-	}
 	run, rev, err := s.load(ctx, runID)
 	if err != nil {
 		return MarshalDispatch{}, err
+	}
+	if s.RequireArchitectureAcceptance != nil && !standaloneManualRun(run) {
+		if err := s.RequireArchitectureAcceptance(ctx); err != nil {
+			return MarshalDispatch{}, err
+		}
 	}
 	if err := run.ValidateReviewPolicy(); err != nil {
 		return MarshalDispatch{}, err
@@ -79,6 +79,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		return MarshalDispatch{}, model.ErrNotFound
 	}
 	t := &run.Tasks[i]
+	skipChecks := skipManualChecks(ctx, run)
 	if err := validateMarshalTaskIdentity(runID, *t); err != nil {
 		return MarshalDispatch{}, err
 	}
@@ -185,7 +186,11 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		if err != nil {
 			return MarshalDispatch{}, err
 		}
-		brief, err = fitWorkerBrief(*t, bc, builder, marshalWorkerBriefBytes)
+		taskForBrief := *t
+		if skipChecks {
+			taskForBrief.Checks = nil
+		}
+		brief, err = fitWorkerBrief(taskForBrief, bc, builder, marshalWorkerBriefBytes)
 		if err != nil {
 			return MarshalDispatch{}, err
 		}
@@ -235,6 +240,9 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		"delivery_commit":      launchPin.DeliveryCommit,
 		"approved_base_commit": launchPin.ApprovedBaseCommit,
 		"admitted_base_commit": launchPin.AdmittedBaseCommit,
+	}
+	if skipChecks {
+		eventData["checks_omitted"] = true
 	}
 	if launchPin.IntegrationHead != "" {
 		eventData["integration_head"] = launchPin.IntegrationHead
@@ -354,7 +362,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		dispatchCtx, cancel = context.WithDeadline(ctx, deadline)
 		_ = cancel
 	}
-	if s.RequireArchitectureAcceptance != nil {
+	if s.RequireArchitectureAcceptance != nil && !standaloneManualRun(run) {
 		if err := s.RequireArchitectureAcceptance(ctx); err != nil {
 			return MarshalDispatch{}, err
 		}
@@ -374,7 +382,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		}
 		rev++
 	}
-	req := driver.Request{RunID: runID, Task: *t, Worktree: tree.Path, Brief: brief, Model: modelName}
+	req := driver.Request{RunID: runID, Task: *t, Worktree: tree.Path, Brief: brief, Model: modelName, SkipChecks: skipChecks}
 	var handle *driver.Handle
 	if s.LaunchSupervisor == nil || t.LaunchKey == "" {
 		handle, err = d.Launch(dispatchCtx, req)
@@ -715,7 +723,11 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 	if handin.Worker != t.Worker || handin.BaseCommit != t.BaseCommit || handin.Mode != t.Mode {
 		return handin, errors.New("hand-in identity differs from dispatch")
 	}
-	validationErr := marshal.ValidateHandIn(*t, handin)
+	validateHandIn := marshal.ValidateHandIn
+	if run.Settings.EffectiveWorkMode() == marshal.WorkModeManual && dispatch.Handle.Request().SkipChecks {
+		validateHandIn = marshal.ValidateHandInWithoutChecks
+	}
+	validationErr := validateHandIn(*t, handin)
 	if t.HoneypotRequired && s.HandInGuard == nil {
 		validationErr = errors.Join(validationErr, errors.New("honeypot: required scan guard unavailable after recovery"))
 	}
@@ -767,6 +779,9 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 	op.Attempt = attempt
 	op.Next = &run
 	op.Event.Data["result_commit"] = handin.ResultCommit
+	if dispatch.Handle.Request().SkipChecks {
+		op.Event.Data["checks_omitted"] = true
+	}
 	if conformance.Policy != "" {
 		op.Event.Data["conformance_policy"] = string(conformance.Policy)
 	}
@@ -1955,6 +1970,14 @@ func (s *MarshalService) VerifyMerged(ctx context.Context, runID string, charge 
 	if run.State != marshal.Verifying {
 		return verification.Blocked, errors.New("run is not ready for verification")
 	}
+	manual := run.Settings.EffectiveWorkMode() == marshal.WorkModeManual
+	if manual && run.ManualVerificationCommit != "" {
+		run.ManualVerificationCommit = ""
+		if err := s.save(ctx, runID, run, rev); err != nil {
+			return verification.Blocked, err
+		}
+		rev++
+	}
 	// An approved opt-out of the final model check is proven by the approved
 	// checks alone; the verifier's availability is never consulted.
 	if checksOnlyDelivery(run) {
@@ -1974,7 +1997,7 @@ func (s *MarshalService) VerifyMerged(ctx context.Context, runID string, charge 
 	if err := s.settleFinishedExecution(ctx, run); err != nil {
 		return verification.Blocked, err
 	}
-	if s.requiredIntegrationSource != nil {
+	if s.requiredIntegrationSource != nil && !standaloneManualRun(run) {
 		if err := s.requiredIntegrationSource(ctx, runID, run, head); err != nil {
 			return verification.Blocked, err
 		}
@@ -1984,7 +2007,7 @@ func (s *MarshalService) VerifyMerged(ctx context.Context, runID string, charge 
 		return verification.Blocked, s.pauseUnavailableVerifier(ctx, runID, run, rev, err)
 	}
 	result := verification.Evaluate(session, binding, s.clock())
-	if result == verification.VerifiedComplete && s.requiredCanonicalVerification == nil {
+	if result == verification.VerifiedComplete && (s.requiredCanonicalVerification == nil || standaloneManualRun(run)) {
 		if err = s.captureIndependentVerification(ctx, runID, run, head, session); err != nil {
 			return verification.Blocked, err
 		}
@@ -2003,6 +2026,9 @@ func (s *MarshalService) VerifyMerged(ctx context.Context, runID string, charge 
 			return result, loadErr
 		}
 		return result, nil
+	}
+	if result == verification.VerifiedComplete && manual {
+		run.ManualVerificationCommit = head
 	}
 	if result == verification.VerifiedComplete && run.Compatibility != nil {
 		run.Compatibility.Disposition = "reviewed-current-runtime"
@@ -2070,8 +2096,9 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string) (retErr err
 	if err := s.checkGoverningIntegrity(ctx, runID, run); err != nil {
 		return err
 	}
+	manual := run.Settings.EffectiveWorkMode() == marshal.WorkModeManual
 	checksOnly := checksOnlyDelivery(run)
-	if !checksOnly {
+	if !manual && !checksOnly {
 		if s.Verify == nil {
 			return closeVerificationStage(s.pauseUnavailableVerifier(ctx, runID, run, rev, errors.New("verifier is unavailable")))
 		}
@@ -2102,13 +2129,17 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string) (retErr err
 	if err := s.settleFinishedExecution(ctx, run); err != nil {
 		return closeVerificationStage(err)
 	}
-	if s.requiredIntegrationSource != nil {
+	if s.requiredIntegrationSource != nil && !standaloneManualRun(run) {
 		if err := s.requiredIntegrationSource(ctx, runID, run, head); err != nil {
 			return closeVerificationStage(err)
 		}
 	}
 	var receipt *verification.ChecksOnlyReceipt
-	if checksOnly {
+	if manual {
+		if run.ManualVerificationCommit != head && !marshal.ManualSafeguardsOptional {
+			return errors.New("run /marshal check before closing this integration commit")
+		}
+	} else if checksOnly {
 		authority := "owner-close"
 		if run.ValidCloseAuthorization() {
 			authority = "standing-close-authorization"
@@ -2172,6 +2203,10 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string) (retErr err
 	next := run
 	next.State = marshal.Closed
 	op := &marshal.LifecycleOperation{Kind: "close", Before: old, After: head, Target: target, Next: &next, Event: events.Event{Type: events.EventTypeMarshalRunClosed, Data: map[string]any{"target": project.DefaultBranch, "commit": head, "checkpoint": checkpoint, "previous_commit": old}}}
+	if manual && run.ManualVerificationCommit != head {
+		next.DeliveryKind = "manual_unverified"
+		op.Event.Data["delivery_kind"] = next.DeliveryKind
+	}
 	if receipt != nil {
 		// The close, its checkpoint, event and next state all name the exact
 		// receipt it was authorized on.
@@ -2216,7 +2251,7 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string) (retErr err
 	env.Reversibility = constitution.ReversibleInternal
 	env.CheckpointID = checkpoint + "@" + old
 	userApproval := ""
-	if !run.ValidCloseAuthorization() {
+	if manual || !run.ValidCloseAuthorization() {
 		if s.ApprovalActor == nil {
 			return errors.New("user approval source is unavailable")
 		}
@@ -2228,6 +2263,10 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string) (retErr err
 	gateRun := run
 	if userApproval != "" {
 		gateRun.Settings.AcceptanceMode = marshal.AcceptUser
+	}
+	if manual {
+		state.EvidencePresent = run.ManualVerificationCommit != ""
+		state.EvidenceFresh = run.ManualVerificationCommit == head
 	}
 	gate := constitution.EvaluateMarshalClose(constitution.Default(), env, state, gateRun, userApproval)
 	if err := s.recordConstitutionalVerdict(ctx, env, gate); err != nil {
@@ -2288,7 +2327,7 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string) (retErr err
 		}
 		return nil
 	}
-	if s.requiredContextCloseEffect != nil {
+	if s.requiredContextCloseEffect != nil && !standaloneManualRun(run) && (!manual || run.ManualVerificationCommit == head) {
 		err = s.requiredContextCloseEffect(ctx, runID, run, op, effect)
 	} else {
 		err = effect()
@@ -2446,6 +2485,7 @@ func (s *MarshalService) ApplyAmendDraftBound(ctx context.Context, runID, reason
 	}
 	// Any amendment invalidates a checks-only receipt; a close takes a fresh one.
 	run.ChecksOnly = nil
+	run.ManualVerificationCommit = ""
 	if major || policyChanged || requirementsChanged || checksChanged || headChanged {
 		run.DesignReview = nil
 		if run.CloseAuthorization != nil {

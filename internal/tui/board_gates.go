@@ -37,7 +37,8 @@ type gateContract struct {
 type ownerGate struct {
 	// key identifies the gate across paints: a new contract revision or
 	// plan is a new gate.
-	key string
+	key            string
+	contractDigest string
 	// kind is "architecture" or "plan".
 	kind string
 	// title is the entry's first line after its kind; summary follows it.
@@ -278,12 +279,13 @@ func (w *Workspace) ownerGates(p *MarshalPanel) []ownerGate {
 	answering := w.archSnapshotNow().Status.Answering
 	if c := contract; c != nil && !answering {
 		g := ownerGate{
-			key:     fmt.Sprintf("architecture:%s:%d:%s", c.ID, c.Revision, c.Digest),
-			kind:    "architecture",
-			title:   "waits for you in the browser",
-			summary: firstLine(c.Purpose),
-			reply:   "",
-			details: 'y',
+			key:            fmt.Sprintf("architecture:%s:%d:%s", c.ID, c.Revision, c.Digest),
+			contractDigest: c.Digest,
+			kind:           "architecture",
+			title:          "waits for you in the browser",
+			summary:        firstLine(c.Purpose),
+			reply:          "",
+			details:        'y',
 		}
 		if refused != "" && (refused == c.ID || refused == refusedArchKey(c.ID, c.Revision)) {
 			g.warning = selfAcceptRefusedNote
@@ -327,7 +329,7 @@ func (w *Workspace) ownerGates(p *MarshalPanel) []ownerGate {
 // a major amendment, which /marshal amend approve decides.
 func planAwaitsApproval(p *MarshalPanel) bool {
 	b := p.Board
-	if b.Run.State != marshal.Drafting || b.Run.Total == 0 {
+	if p.run.Settings.EffectiveWorkMode() == marshal.WorkModeManual || b.Run.State != marshal.Drafting || b.Run.Total == 0 {
 		return false
 	}
 	note := strings.ToLower(p.Note)
@@ -403,7 +405,7 @@ func (w *Workspace) clickGate(key string, action rune) {
 		switch action {
 		case 'y':
 			if g.kind == "architecture" {
-				w.openArchitectureReview()
+				w.openArchitectureGate(g)
 			} else if w.gateArmed() == key {
 				w.sendGate(w.workers.context(), g)
 			} else {

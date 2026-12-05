@@ -1,0 +1,532 @@
+package tui
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/architecturereview"
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/permission"
+	"github.com/Zen1th53/marshal/internal/plan"
+	"github.com/Zen1th53/marshal/internal/projectid"
+	"github.com/Zen1th53/marshal/internal/store"
+	"github.com/Zen1th53/marshal/internal/webboard"
+)
+
+const manualTestTasks = `{"tasks":[{"id":"docs","title":"Document example","criteria":["readme exists"],"paths":["README.md"],"worker":"codex","mode":"native","checks":[{"command":"test -f README.md","criteria":["readme exists"]}],"instructions":"Write a usage example.","control":"free","expected_output":"Usage example"}]}`
+
+func manualTestModel(t *testing.T, w *Workspace) string {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "codex")
+	result := func(text string) string {
+		raw, err := json.Marshal(map[string]any{"type": "item.completed", "item": map[string]string{"type": "agent_message", "text": text}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprintf("printf '%%s\\n' '%s'\n", raw)
+	}
+	architecture := `{"title":"Example","purpose":"Describe the interface","summary":"One component","components":[{"id":"docs","name":"Docs","responsibility":"Explain usage","technology":"Markdown","files":["README.md"],"evidence":[]}],"connections":[],"constraints":[],"assumptions":[],"workers":[]}`
+	script := `#!/bin/sh
+if [ "$1" = "--version" ]; then printf 'codex-cli 1.0.0\n'; exit; fi
+if [ "$1" = "login" ] && [ "$2" = "status" ]; then printf 'Logged in\n'; exit; fi
+for arg do if [ "$arg" = "--help" ]; then exit; fi; done
+prompt=$(cat)
+case "$prompt" in
+  *"Write requirements and design notes only"*) echo plan >> "$0.calls"
+` + result(`{"requirements":"Document the interface.","design":"Use a short example."}`) + `;;
+  *"Prepare a precise architecture DRAFT"*) echo architecture >> "$0.calls"
+` + result(architecture) + `;;
+  *"Return JSON tasks for this goal"*) echo tasks >> "$0.calls"
+` + result(manualTestTasks) + `;;
+  *) echo unexpected >> "$0.calls"; exit 1;;
+esac
+`
+	if err := os.WriteFile(path, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	m := w.marshalSession()
+	m.mu.Lock()
+	m.provider = "codex"
+	m.architectureBrowser = func(_ context.Context, _ string) error { return nil }
+	m.mu.Unlock()
+	return path + ".calls"
+}
+
+func enableManualPlanningForTest(t *testing.T, w *Workspace) {
+	t.Helper()
+	if _, err := w.ExecuteCommand(t.Context(), "/marshal settings work-mode manual"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestManualGoalIntakeStopsBeforePlanning(t *testing.T) {
+	for _, stage := range []string{"plan", "architecture"} {
+		t.Run(stage, func(t *testing.T) {
+			w, _ := receiptTestWorkspace(t, "manual-intake")
+			ctx := t.Context()
+			enableManualPlanningForTest(t, w)
+			calls := manualTestModel(t, w)
+			const outcome = "Document the interface"
+			for _, cmd := range []string{"/marshal tasks " + outcome, "/marshal tasks", "/marshal tasks import", "/marshal " + outcome} {
+				if _, err := w.ExecuteCommand(ctx, cmd); err == nil {
+					t.Fatalf("%q accepted before goal intake", cmd)
+				}
+			}
+			if result, err := w.ExecuteCommand(ctx, "/marshal "+stage+" "+outcome); err != nil || !strings.HasPrefix(result, "Goal saved.") {
+				t.Fatalf("goal intake = %q, %v", result, err)
+			}
+			goal, err := w.manualGoal(ctx)
+			if err != nil || goal.OriginalRequest != outcome {
+				t.Fatalf("saved goal = %+v, %v", goal, err)
+			}
+			if _, err := w.ExecuteCommand(ctx, "/marshal "+outcome); err == nil || !strings.Contains(err.Error(), "/marshal plan") {
+				t.Fatalf("bare goal without explicit planning command: %v", err)
+			}
+			if _, err := os.Stat(calls); !os.IsNotExist(err) {
+				t.Fatalf("expected no model turns before explicit planning: %v", err)
+			}
+			if _, err := w.ExecuteCommand(ctx, "/marshal plan"); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := os.ReadFile(calls); err != nil || string(got) != "plan\n" {
+				t.Fatalf("model turns = %q, %v", got, err)
+			}
+		})
+	}
+}
+
+func TestManualWebTaskActionsFollowActivePlan(t *testing.T) {
+	w, rt := receiptTestWorkspace(t, "manual-task-capabilities")
+	ctx := t.Context()
+	enableManualPlanningForTest(t, w)
+	if _, err := w.ExecuteCommand(ctx, "/goal create Document the interface"); err != nil {
+		t.Fatal(err)
+	}
+	goal, err := w.manualGoal(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertTaskActions := func(want bool) {
+		t.Helper()
+		for _, op := range []string{"manual/tasks", "manual/tasks.import"} {
+			if _, ok := runCapability(w, op); ok != want {
+				t.Fatalf("%s offered = %t, want %t", op, ok, want)
+			}
+		}
+	}
+	assertTaskActions(true)
+	p := plan.ExecutionPlan{
+		ID: "PLAN-manual", ProjectID: rt.Marshal().CanonicalPlanProjectID(), Version: 1,
+		State: plan.StateReady, Mode: plan.ModeStandard, Goal: plan.BindGoal(goal),
+	}
+	if err := w.store.SavePlan(ctx, p, 0); err != nil {
+		t.Fatal(err)
+	}
+	assertTaskActions(false)
+	p.Version, p.State = 2, plan.StateApproved
+	p.Routes = map[string]plan.Route{"docs": {Provider: "codex"}}
+	if err := w.store.SavePlan(ctx, p, 1); err != nil {
+		t.Fatal(err)
+	}
+	assertTaskActions(false)
+	mustRunCapability(t, w, "manual/use-plan")
+
+	session := w.marshalSession()
+	session.mu.Lock()
+	session.runID = "manual-run"
+	session.mu.Unlock()
+	run := marshal.Run{PlanID: p.ID, PlanVersion: p.Version, State: marshal.Approved, Settings: marshal.DefaultSettings(),
+		Tasks: []marshal.Task{{PlanTaskID: "docs", State: marshal.Queued}}}
+	run.Settings.WorkMode = marshal.WorkModeManual
+	rev, err := w.store.SetMarshalRun(ctx, rt.ProjectID(), "manual-run", run, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cap := mustRunCapability(t, w, "manual/build"); cap.TaskID != "docs" || cap.Revision != rev {
+		t.Fatalf("build capability = %+v", cap)
+	}
+	if _, ok := runCapability(w, "manual/build.skip-tests"); ok != marshal.ManualSafeguardsOptional {
+		t.Fatalf("skip-tests capability = %t", ok)
+	}
+	if _, ok := runCapability(w, "manual/review"); ok {
+		t.Fatal("review offered before a hand-in")
+	}
+	// Task states move only through their transition table; seed a separate
+	// run that is already waiting for the final check.
+	run.State = marshal.Verifying
+	run.Tasks[0].State = marshal.Merged
+	rev, err = w.store.SetMarshalRun(ctx, rt.ProjectID(), "manual-verify", run, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session.mu.Lock()
+	session.runID = "manual-verify"
+	session.mu.Unlock()
+	mustRunCapability(t, w, "manual/check")
+	if _, ok := runCapability(w, "manual/close"); ok != marshal.ManualSafeguardsOptional {
+		t.Fatalf("delivery capability before final check = %t", ok)
+	}
+	run.ManualVerificationCommit = "checked"
+	if _, err := w.store.SetMarshalRun(ctx, rt.ProjectID(), "manual-verify", run, rev); err != nil {
+		t.Fatal(err)
+	}
+	mustRunCapability(t, w, "manual/close")
+}
+
+func TestManualPlanningOnBothBoards(t *testing.T) {
+	w, rt := receiptTestWorkspace(t, "manual-planning")
+	ctx := t.Context()
+	calls := manualTestModel(t, w)
+	if cap, ok := runCapability(w, "manual/goal"); ok {
+		t.Fatalf("Manual capability in Auto: %+v", cap)
+	}
+	enableManualPlanningForTest(t, w)
+
+	var requestNumber int
+	browser := func(op string, payload webboard.SettingPayload) store.WebReceipt {
+		t.Helper()
+		requestNumber++
+		a := runTestAction(t, w, mustRunCapability(t, w, "manual/"+op), fmt.Sprintf("manual-%s-%d", op, requestNumber), payload)
+		if result := w.webWorkCommand(a); result.Status != "started" {
+			t.Fatalf("Web %s: %+v", op, result)
+		}
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			r := runReceipt(t, w, a)
+			if r.Status == "applied" {
+				return r
+			}
+			if r.Status == "refused" {
+				t.Fatalf("Web %s refused: %+v", op, r)
+			}
+		}
+		t.Fatalf("Web %s result did not settle", op)
+		return store.WebReceipt{}
+	}
+	assertCalls := func(want string) {
+		t.Helper()
+		got, err := os.ReadFile(calls)
+		if err != nil && !(want == "" && os.IsNotExist(err)) || string(got) != want {
+			t.Fatalf("model turns = %q, want %q: %v", got, want, err)
+		}
+	}
+	// Before intake, the architecture action only saves the goal.
+	intake := browser("architecture", webboard.SettingPayload{Text: "Document the interface"})
+	if intake.Code != "applied" || !strings.HasPrefix(intake.Result, "Goal saved.") || w.webManualArchitectureLink(intake) != "" {
+		t.Fatalf("goal intake opened an architecture review: %+v", intake)
+	}
+	assertCalls("")
+	browser("plan", webboard.SettingPayload{})
+	assertCalls("plan\n")
+	if _, err := w.ExecuteCommand(ctx, "/marshal plan"); err != nil {
+		t.Fatal(err)
+	}
+	assertCalls("plan\nplan\n")
+	if _, err := w.store.GetActivePlan(ctx, rt.Marshal().CanonicalPlanProjectID()); !errors.Is(err, plan.ErrPlanNotFound) {
+		t.Fatalf("a requirements turn created a task plan: %v", err)
+	}
+
+	// An authenticated review saves acceptance while the planning path stays idle.
+	receipt := browser("architecture", webboard.SettingPayload{})
+	link := w.webManualArchitectureLink(receipt)
+	if link == "" {
+		t.Fatal("review link missing")
+	}
+	state := manualReviewRequest(t, link, false, nil)
+	manualReviewRequest(t, link, true, state)
+	assertCalls("plan\nplan\narchitecture\n")
+	if w.planning.Load() {
+		t.Fatal("architecture acceptance started task planning")
+	}
+	if _, err := w.ExecuteCommand(ctx, "/marshal architecture"); err != nil {
+		t.Fatal(err)
+	}
+	if state := manualReviewRequest(t, w.architectureLink(), false, nil); state["read_only"] != true {
+		t.Fatalf("saved architecture reopened mutable: %+v", state)
+	}
+	assertCalls("plan\nplan\narchitecture\n")
+
+	// A native publication or recovered approval cannot grant the next stage.
+	if w.importWatchedMarshalDraft(ctx, w.marshalSession(), "late", "codex", []byte(manualTestTasks)) {
+		t.Fatal("late watched draft was imported")
+	}
+	req := permission.Request{RunID: "late", ProposalID: "recovered-approval", Object: "/marshal approve"}
+	if err := w.applyMarshalProposal(withOwnerActionContext(ctx), req); err == nil {
+		t.Fatal("recovered approval was applied")
+	}
+	browser("tasks", webboard.SettingPayload{})
+	assertCalls("plan\nplan\narchitecture\ntasks\n")
+	browser("approve", webboard.SettingPayload{})
+	m := w.marshalSession()
+	m.mu.Lock()
+	runID := m.runID
+	m.mu.Unlock()
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		run, err := rt.Marshal().Snapshot(ctx, runID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if run.State == marshal.Approved {
+			if len(run.Tasks) != 1 || run.Tasks[0].State != marshal.Queued || run.ExecutionID != "" {
+				t.Fatalf("approval launched a worker: %+v", run)
+			}
+			assertCalls("plan\nplan\narchitecture\ntasks\n")
+			return
+		}
+	}
+	t.Fatal("approval did not commit")
+}
+
+func TestManualDraftHasNoChatApprovalGate(t *testing.T) {
+	w := NewWorkspace(nil, "project", "session")
+	t.Cleanup(w.Close)
+	run := marshal.Run{State: marshal.Drafting, PlanID: "plan", Settings: marshal.DefaultSettings(),
+		Tasks: []marshal.Task{{PlanTaskID: "docs", State: marshal.Queued}}}
+	if got := w.ownerGates(newMarshalPanel("run", "", run, "tasks saved")); (len(got) == 1) != ownerPlanGate {
+		t.Fatalf("Auto plan gates = %+v", got)
+	}
+	run.Settings.WorkMode = marshal.WorkModeManual
+	if got := w.ownerGates(newMarshalPanel("run", "", run, "tasks saved")); len(got) != 0 {
+		t.Fatalf("Manual plan offers chat approval: %+v", got)
+	}
+}
+
+func TestManualGoalCancellationAcrossSessions(t *testing.T) {
+	first, rt := receiptTestWorkspace(t, "original")
+	enableManualPlanningForTest(t, first)
+	ctx := t.Context()
+	if _, err := first.ExecuteCommand(ctx, "/goal create Document the interface"); err != nil {
+		t.Fatal(err)
+	}
+	goal, err := first.manualGoal(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened := NewWorkspace(rt.Store(), rt.ProjectID(), "reopened")
+	reopened.AttachRuntime(rt, projectid.ID(rt.ProjectIdentity()))
+	t.Cleanup(reopened.Close)
+	run := func(command, want string) {
+		t.Helper()
+		if result, err := reopened.ExecuteCommand(ctx, command); err != nil || !strings.Contains(result, want) {
+			t.Fatalf("%s = %q, %v", command, result, err)
+		}
+	}
+	run("/goal cancel change direction", "Document the interface")
+	if _, err := first.ExecuteCommand(ctx, "/goal edit Document usage"); err != nil {
+		t.Fatal(err)
+	}
+	run("/goal cancel confirm", "The goal changed")
+	run("/goal cancel change direction", "Document usage")
+	run("/goal cancel confirm", "The goal was cancelled.")
+	cancelled, err := rt.Store().GetActiveGoalContract(ctx, goal.SessionID)
+	if err != nil || cancelled.Revision != goal.Revision+2 || cancelled.Confirmation != model.ConfirmationCancelled {
+		t.Fatalf("original goal head = %+v, %v", cancelled, err)
+	}
+	run("/goal create Describe the API", "Goal saved.")
+}
+
+type authenticatedManualClient struct {
+	control.Client
+	local *app.LocalControl
+}
+
+func (c authenticatedManualClient) Submit(ctx context.Context, command control.Command) (control.Receipt, error) {
+	return c.Client.Submit(c.local.Context(ctx), command)
+}
+
+func TestDetachedManualPlanningUsesAuthenticatedHost(t *testing.T) {
+	w, rt := receiptTestWorkspace(t, "terminal")
+	enableManualPlanningForTest(t, w)
+	ctx := t.Context()
+	host, err := app.NewExecutionHost(rt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = host.Shutdown(context.Background()) })
+	board, err := StartHostBoard(ctx, rt, host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(board.Close)
+	calls := manualTestModel(t, board.workspace)
+	observer, err := app.Open(ctx, rt.ProjectRoot())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = observer.Close() })
+	if observer.IsLifecycleOwner() {
+		t.Fatal("terminal unexpectedly owns the lifecycle")
+	}
+	terminal := NewWorkspace(observer.Store(), observer.ProjectID(), "reopened-terminal")
+	terminal.AttachRuntime(observer, projectid.ID(observer.ProjectIdentity()))
+	t.Cleanup(terminal.Close)
+	opened := ""
+	terminal.marshalSession().architectureBrowser = func(_ context.Context, link string) error {
+		opened = link
+		return nil
+	}
+	terminal.executionClient = host
+	if _, err := terminal.ExecuteCommand(ctx, "/goal create Document the interface"); !errors.Is(err, model.ErrUnauthorized) {
+		t.Fatalf("unauthenticated goal intake = %v", err)
+	}
+	local, err := rt.OpenLocalControl(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	terminal.executionClient = authenticatedManualClient{Client: host, local: local}
+	for _, step := range []struct{ command, want string }{
+		{"/marshal plan Document the interface", "Goal saved."},
+		{"/marshal plan", "Requirements and design saved."},
+		{"/marshal architecture", "Architecture review is ready"},
+		{"/marshal tasks", "Tasks saved for the active goal."},
+	} {
+		result, err := terminal.ExecuteCommand(ctx, step.command)
+		if err != nil || !strings.Contains(result, step.want) {
+			t.Fatalf("%s = %q, %v", step.command, result, err)
+		}
+	}
+	if opened == "" {
+		t.Fatal("the terminal did not open the host's review link")
+	}
+	manualReviewRequest(t, opened, false, nil)
+	if calls, err := os.ReadFile(calls); err != nil || string(calls) != "plan\narchitecture\ntasks\n" {
+		t.Fatalf("host model turns = %q, %v", calls, err)
+	}
+	if panel := terminal.marshalPanel(); panel == nil || panel.State != marshal.Drafting || panel.run.Settings.EffectiveWorkMode() != marshal.WorkModeManual || len(panel.Tasks) != 1 {
+		t.Fatalf("terminal did not project the host's draft: %+v", panel)
+	}
+	goal, err := rt.ManualGoal(ctx)
+	if err != nil || goal.SessionID != terminal.sessionID {
+		t.Fatalf("host saved goal = %+v, %v", goal, err)
+	}
+}
+
+type blockedManualArchitectureClient struct {
+	control.Client
+	started chan control.Command
+	release chan struct{}
+}
+
+func (c blockedManualArchitectureClient) Submit(ctx context.Context, command control.Command) (control.Receipt, error) {
+	select {
+	case c.started <- command:
+	case <-ctx.Done():
+		return control.Receipt{}, ctx.Err()
+	}
+	select {
+	case <-c.release:
+		return control.Receipt{State: control.Completed, ManualPlanning: &control.ManualPlanningResult{Text: "Review ready."}}, nil
+	case <-ctx.Done():
+		return control.Receipt{}, ctx.Err()
+	}
+}
+
+func TestManualHomeArchitectureRunsInBackground(t *testing.T) {
+	w, _ := receiptTestWorkspace(t, "home")
+	enableManualPlanningForTest(t, w)
+	if _, err := w.ExecuteCommand(t.Context(), "/goal create Document the interface"); err != nil {
+		t.Fatal(err)
+	}
+	client := blockedManualArchitectureClient{started: make(chan control.Command, 1), release: make(chan struct{})}
+	w.executionClient = client
+	defer close(client.release)
+	handled := make(chan bool, 1)
+	go func() { handled <- w.handleHomeKey(KeyEvent{Type: KeyRune, Rune: 'a'}) }()
+	select {
+	case command := <-client.started:
+		if op, ok := command.Operation.(control.ManualPlanning); !ok || op.Stage != "architecture" {
+			t.Fatalf("Home sent %+v", command)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Home did not start the review")
+	}
+	select {
+	case ok := <-handled:
+		if !ok {
+			t.Fatal("Home did not consume a")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Home waited for the review")
+	}
+}
+
+func manualReviewRequest(t *testing.T, link string, accept bool, state map[string]any) map[string]any {
+	t.Helper()
+	u, err := url.Parse(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := u.Query().Get("token")
+	u.Path, u.RawQuery = "/api/review", ""
+	method, body := http.MethodGet, ""
+	if accept {
+		method = http.MethodPost
+		fields := map[string]any{"protocol_version": architecturereview.Version, "action": "approve"}
+		for _, key := range []string{"revision", "digest", "ui_digest", "language", "builders_digest"} {
+			fields[key] = state[key]
+		}
+		raw, err := json.Marshal(fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body = string(raw)
+	}
+	req, err := http.NewRequestWithContext(t.Context(), method, u.String(), strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	reply, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reply.Body.Close()
+	var packet map[string]any
+	if err := json.NewDecoder(reply.Body).Decode(&packet); err != nil || reply.StatusCode != http.StatusOK {
+		t.Fatalf("architecture review returned %s: %+v %v", reply.Status, packet, err)
+	}
+	return packet
+}
+
+// A TUI attached to a separate host submits a Manual stage over a request
+// the host runs on: the command lane's deadline must not cancel that request
+// (the host would stop the stage), while the owner's stop still does.
+func TestDetachedManualSubmitOutlivesCommandDeadline(t *testing.T) {
+	client := blockedManualArchitectureClient{started: make(chan control.Command, 1), release: make(chan struct{})}
+	w := &Workspace{executionClient: client}
+	deadline, cancelDeadline := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancelDeadline()
+	go func() {
+		<-client.started
+		<-deadline.Done()
+		time.Sleep(20 * time.Millisecond)
+		close(client.release)
+	}()
+	result, err := w.submitManualPlanning(deadline, app.CommandEnvelope{IdempotencyKey: "k1"}, "build", "T1")
+	if err != nil || result.Text != "Review ready." {
+		t.Fatalf("stage cut by the command deadline: %+v, %v", result, err)
+	}
+
+	stopped := blockedManualArchitectureClient{started: make(chan control.Command, 1), release: make(chan struct{})}
+	defer close(stopped.release)
+	w.executionClient = stopped
+	owner, stop := context.WithCancel(context.Background())
+	go func() { <-stopped.started; stop() }()
+	if _, err := w.submitManualPlanning(owner, app.CommandEnvelope{IdempotencyKey: "k2"}, "build", "T1"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("owner stop did not end the stage: %v", err)
+	}
+}

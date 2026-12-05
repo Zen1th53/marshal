@@ -13,6 +13,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/goalintake"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectid"
+	"github.com/Zen1th53/marshal/internal/store"
 )
 
 // GoalEdit is a patch: nil slices preserve their canonical fields; empty slices
@@ -43,7 +44,7 @@ func (r *Runtime) CommandCreateGoal(ctx context.Context, e CommandEnvelope, requ
 		// risk class and the independent canonical assessment dimensions.
 		g := model.GoalContract{ID: e.TargetID, SessionID: e.SessionID, ProjectID: string(intake.ProjectID), OriginalRequest: intake.OriginalRequest, RequestDigest: intake.RequestDigest, ConstitutionVersion: intake.Version.String(), Confirmation: model.ConfirmationState(intake.Confirmation), Assessment: assessment, Revision: 1, DesiredOutcome: intake.Interpretation, Constraints: intake.Constraints, SuccessCriteria: intake.AcceptanceCriteria, DoNotDo: intake.OutOfScope, Assumptions: intake.Assumptions, UnresolvedDecisions: intake.Ambiguities, Risk: model.R3, AuthoritySource: actor, CreatedAt: intake.FormedAt, UpdatedAt: intake.FormedAt}
 		g.EvaluateUnderstanding()
-		if err := r.store.SaveGoalContract(ctx, g, 0); err != nil {
+		if err := r.store.SaveGoalContract(store.WithGoalWorkModeProject(ctx, r.ProjectID()), g, 0); err != nil {
 			return model.GoalContract{}, err
 		}
 		return r.store.GetGoalContract(ctx, g.ID, 1)

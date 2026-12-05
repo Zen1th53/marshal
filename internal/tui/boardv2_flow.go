@@ -33,6 +33,9 @@ type flowIn struct {
 	goalSince           time.Time
 	goalText            string // the goal the Marshal works on, before a run
 	milestone           *planningMark
+	// manual is set in Manual work mode: stages the owner did not ask for
+	// show as skipped, and nothing is said to run unless a command does.
+	manual bool
 	archRev             int64
 	archAccepted        bool
 	notes               []foldedNote
@@ -592,6 +595,9 @@ func flowStages(in flowIn, c taskCounts) []vm.Stage {
 			s.State = "done"
 		case i == cur:
 			s.State, s.Note = "current", note
+		}
+		if in.manual && s.State == "done" && manualStageSkipped(in, i) {
+			s.State = "skipped"
 		}
 		if i == stageArch && in.archRev > 0 && (in.archAccepted || s.State != "todo") {
 			s.Note = strings.TrimSpace(fmt.Sprintf("rev %d %s", in.archRev, s.Note))
@@ -1253,4 +1259,19 @@ func flowApprovals(in flowIn) []vm.Approval {
 		out = append(out, row)
 	}
 	return out
+}
+
+// manualStageSkipped reports whether a Manual run passed stage i without
+// the owner asking for it: no architecture was drafted, or, once a run
+// exists, it carries no requirements (reqs) or design review (design).
+func manualStageSkipped(in flowIn, i int) bool {
+	switch i {
+	case stageArch:
+		return in.archRev == 0
+	case 1:
+		return in.hasRun && (in.run.Pack == nil || strings.TrimSpace(in.run.Pack.Requirements) == "")
+	case 2:
+		return in.hasRun && in.run.DesignReview == nil
+	}
+	return false
 }

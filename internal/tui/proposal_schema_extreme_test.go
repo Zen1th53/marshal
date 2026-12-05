@@ -155,15 +155,17 @@ func TestContractWrongProjectReturnsFieldError(t *testing.T) {
 	noContractWrite(t, w, l, "mistyped-project")
 }
 
-// Every live action other than decide parses through the shared proposal
-// parser when it has the schema's required keys, and decide, which only
-// answers a live chat question, is not a file proposal.
+// Every live action other than decide, order and stage parses through the
+// shared proposal parser when it has the schema's required keys. decide only
+// answers a live chat question, and order and stage only act on the owner's
+// Manual chat order: none of them is a file proposal.
 func TestProposalSchemaExamplesMatchParser(t *testing.T) {
 	values := map[string]string{
 		"id": "task-1", "reason": "because", "language": "en", "question": "Which?",
 		"choices": `[{"key":"enter","label":"Yes"},{"key":"b","label":"No"}]`, "card": requirementsCardExample(), "ids": `["task-1"]`,
 		"key": "acceptance-mode", "value": "marshal", "path": "/abs/path", "provider": "codex",
-		"task_id": "task-1", "target_worker": "claude",
+		"task_id": "task-1", "target_worker": "claude", "title": "Add mul", "instructions": "Add mul(a, b).",
+		"check": "python3 -m pytest -q", "stage": "plan",
 	}
 	for _, action := range proposalmcp.LiveProposalActions {
 		required, _, _ := proposalmcp.ProposalActionKeys(action)
@@ -171,6 +173,8 @@ func TestProposalSchemaExamplesMatchParser(t *testing.T) {
 		for _, k := range required {
 			if k == "fresh_session" || k == "allow" {
 				proposal[k] = true
+			} else if k == "acceptance" || k == "files" {
+				proposal[k] = []string{"calc.py"}
 			} else {
 				proposal[k] = values[k]
 			}
@@ -180,9 +184,9 @@ func TestProposalSchemaExamplesMatchParser(t *testing.T) {
 			t.Fatalf("%s: schema refuses its own example: %v", action, err)
 		}
 		_, err := parseMarshalProposalRaw(marshalProposalPrefix + string(raw))
-		if action == "decide" {
+		if action == "decide" || action == "order" || action == "stage" {
 			if err == nil {
-				t.Fatal("decide parsed as a file proposal")
+				t.Fatalf("%s parsed as a file proposal", action)
 			}
 			continue
 		}

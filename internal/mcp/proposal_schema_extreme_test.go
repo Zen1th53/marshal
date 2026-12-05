@@ -118,6 +118,10 @@ func TestLiveProposalToolActionsMatchParser(t *testing.T) {
 				proposal[k] = true
 			case "key":
 				proposal[k] = "acceptance-mode"
+			case "acceptance", "files":
+				proposal[k] = []string{"x"}
+			case "stage":
+				proposal[k] = "plan"
 			default:
 				proposal[k] = "x"
 			}

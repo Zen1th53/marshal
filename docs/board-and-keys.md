@@ -54,6 +54,7 @@ Three pages show the rest of what the Web Board shows, in the terminal; `Esc` or
 | Key | Action |
 |---|---|
 | `Enter` | Open the Marshal chat, start it if closed, or retry it after a failure. On Board Home, `Enter` never decides anything. |
+| `A` / `M` (Shift) | On a new project, before the first goal: choose the Auto or Manual work mode. Home shows `Work mode: [A] Auto · [M] Manual` and the header says "choose mode" until you pick. Afterwards the keys keep their usual meaning. |
 | `F11` | Switch between chat and the Board. From the Board, F11 opens chat or retries a failed chat. In tmux, `Alt+←` moves to the chat and `Alt+→` to the Board. |
 | `y` | Do the safe step **From you** names. |
 | `w` | Open the Web Board in your browser. With no display, the answer shows its link (as `/marshal web` does). |
@@ -296,3 +297,19 @@ including idle and incomplete HTTP requests. Excess connections are closed befor
 HTTP handler allocation; disconnecting releases capacity. These account-wide
 resource bounds do not reserve capacity for a particular client or prevent a
 same-account process from repeatedly occupying all available slots.
+
+
+### Manual planning controls
+
+Choose Auto or Manual before your first goal. Both Boards show the current
+mode and expose the owner actions for the active Manual goal. See
+[Manual planning](how-it-works.md#manual-planning) for the command and button
+names. In the default edition you can also give orders in the Marshal chat
+(F11 or Enter on the Board): a code change starts a worker on a new task, and a
+named function such as architecture, review or merge runs on its own. Results
+appear in the Activity. The Web Board offers goal intake before a run exists and links to the
+goal's separate browser review for architecture acceptance. On Terminal
+Home, `a` prepares the goal review in the background. The Architecture view
+shows the saved review for the active goal revision, and **Open** reopens it.
+The pending project contract's approval card opens that contract's own
+review.

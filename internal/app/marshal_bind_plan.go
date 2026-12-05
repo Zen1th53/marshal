@@ -26,6 +26,21 @@ func (s *MarshalService) CanonicalPlanProjectID() projectid.ID {
 // Process 04 plan. Each task remains separate so Marshal reviews and merges
 // the result before admitting the next Process 05 task.
 func (s *MarshalService) BindApprovedPlan(ctx context.Context, runID string) (marshal.Run, error) {
+	return s.bindApprovedPlan(ctx, runID, "", 0)
+}
+
+// BindManualApprovedPlan binds the exact Process 04 revision selected by the owner.
+func (s *MarshalService) BindManualApprovedPlan(ctx context.Context, runID, planID string, version int64) (marshal.Run, error) {
+	if s.runtime == nil || planID == "" || version < 1 {
+		return marshal.Run{}, errors.New("an exact approved plan is required")
+	}
+	if _, err := s.runtime.requireManualPlanningOwner(ctx); err != nil {
+		return marshal.Run{}, err
+	}
+	return s.bindApprovedPlan(ctx, runID, planID, version)
+}
+
+func (s *MarshalService) bindApprovedPlan(ctx context.Context, runID, planID string, version int64) (marshal.Run, error) {
 	if err := s.requireLifecycleOwner(); err != nil {
 		return marshal.Run{}, err
 	}
@@ -39,6 +54,9 @@ func (s *MarshalService) BindApprovedPlan(ctx context.Context, runID string) (ma
 	p, err := s.Store.GetActivePlan(ctx, planProjectID)
 	if err != nil {
 		return marshal.Run{}, err
+	}
+	if planID != "" && (p.ID != planID || p.Version != version) {
+		return marshal.Run{}, plan.ErrPlanConflict
 	}
 	if p.State != plan.StateApproved || len(p.Tasks) == 0 {
 		return marshal.Run{}, errors.New("Process 05 binding requires a current approved plan with tasks")
@@ -75,6 +93,11 @@ func (s *MarshalService) BindApprovedPlan(ctx context.Context, runID string) (ma
 	if err := settings.Value.Validate(); err != nil {
 		return marshal.Run{}, err
 	}
+	if settings.Value.EffectiveWorkMode() == marshal.WorkModeManual && p.RequiredProjectContract != nil {
+		if err := s.canonicalProjectContractCurrent(ctx, p); err != nil {
+			return marshal.Run{}, err
+		}
+	}
 	base, err := gitMarshal(ctx, s.Repository, "rev-parse", "HEAD")
 	if err != nil {
 		return marshal.Run{}, err
@@ -106,7 +129,10 @@ func (s *MarshalService) BindApprovedPlan(ctx context.Context, runID string) (ma
 				kind = marshal.TaskInspection
 			}
 		}
-		task := marshal.Task{Type: kind, PlanTaskID: pt.ID, Title: pt.Title, Worker: worker, Mode: marshal.Governed, State: marshal.Queued, BaseCommit: base, Branch: marshalTaskBranch(runID, pt.ID, 0), Files: append([]string(nil), pt.Paths...), Criteria: append([]string(nil), pt.Criteria...), DependsOn: append([]string(nil), pt.DependsOn...), Instructions: pt.Instructions, Control: marshal.Control(pt.Control), ExpectedOutput: pt.ExpectedOutput}
+		task := marshal.Task{Type: kind, PlanTaskID: pt.ID, Title: pt.Title, Worker: worker, Mode: marshal.Governed, BaseCommit: base, Branch: marshalTaskBranch(runID, pt.ID, 0), Files: append([]string(nil), pt.Paths...), Criteria: append([]string(nil), pt.Criteria...), DependsOn: append([]string(nil), pt.DependsOn...), Instructions: pt.Instructions, Control: marshal.Control(pt.Control), ExpectedOutput: pt.ExpectedOutput}
+		if err := marshal.SetTaskState(&task, marshal.Queued); err != nil {
+			return marshal.Run{}, err
+		}
 		for _, command := range p.Checks[pt.ID] {
 			if strings.TrimSpace(command) == "" {
 				return marshal.Run{}, errors.New("approved plan contains an empty check")
@@ -122,7 +148,7 @@ func (s *MarshalService) BindApprovedPlan(ctx context.Context, runID string) (ma
 	if err := policySnap.Validate(); err != nil {
 		return marshal.Run{}, err
 	}
-	run := marshal.Run{Compatibility: newMarshalCompatibility(), PlanID: p.ID, Process05Bound: true, PlanVersion: p.Version, BaseCommit: base, GoalBinding: goal.OriginalRequest, Tasks: tasks, State: marshal.Approved, Settings: settings.Value, Budget: settings.Value.Budget, ReviewPolicy: policySnap}
+	run := marshal.Run{Compatibility: newMarshalCompatibility(settings.Value.EffectiveWorkMode()), PlanID: p.ID, Process05Bound: true, PlanVersion: p.Version, BaseCommit: base, GoalBinding: goal.OriginalRequest, Tasks: tasks, State: marshal.Approved, Settings: settings.Value, Budget: settings.Value.Budget, ReviewPolicy: policySnap}
 	if err := validateRunDesignReview(run); err != nil {
 		return marshal.Run{}, err
 	}

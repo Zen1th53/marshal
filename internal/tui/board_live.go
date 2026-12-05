@@ -217,6 +217,13 @@ func (w *Workspace) boardWorkers(runID string) []boardmodel.Worker {
 		}
 		out = append(out, x)
 	}
+	listed := map[string]bool{}
+	for _, a := range agents {
+		listed[a.task] = true
+	}
+	if x, ok := w.manualBuildWorker(runID, listed); ok {
+		out = append(out, x)
+	}
 	return out
 }
 

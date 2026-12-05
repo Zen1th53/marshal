@@ -345,7 +345,11 @@ func (w *Workspace) deliverQueuedChatDecision(ctx context.Context, id string, p 
 		return
 	}
 	run := func(ctx context.Context, args ...string) ([]byte, error) { return tmux.RunCommand(ctx, args...) }
+	revert := w.noteMarshalTurn("decision:"+id, false)
 	err := deliverChatTurnAs(ctx, run, composerDialectFor(p.provider), p.paneID, p.text, deliverEnterTries, deliverEnterWait)
+	if err != nil {
+		revert()
+	}
 	w.permissions.mu.Lock()
 	if w.permissions.build.pending[id] != p {
 		w.permissions.mu.Unlock()

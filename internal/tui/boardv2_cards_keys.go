@@ -69,7 +69,7 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 			}
 			return true
 		case isRune(event, 'a'):
-			w.openArchitectureReview()
+			w.openArchitectureGate(d.gate)
 			return true
 		case isRune(event, 'c'):
 			w.copyCardLink(w.architectureLink())

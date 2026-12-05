@@ -56,7 +56,7 @@ func NewConfinedOperatorServer(runtime *app.Runtime, host control.Client, creden
 		return host.Snapshot(ctx, control.Runs{})
 	}))
 	mux.HandleFunc("GET /v1/operator/receipt/{id}", s.handle(func(ctx context.Context, r *http.Request) (any, error) { return host.Receipt(ctx, r.PathValue("id")) }))
-	mux.HandleFunc("POST /v1/operator/submit", s.handle(func(ctx context.Context, r *http.Request) (any, error) {
+	submit := func(ctx context.Context, r *http.Request) (any, error) {
 		if !credential.Authorizes(r.Header.Get("Authorization")) {
 			return nil, fmt.Errorf("%w: %s", model.ErrPolicyDenied, credential.ExclusionReason())
 		}
@@ -72,12 +72,18 @@ func NewConfinedOperatorServer(runtime *app.Runtime, host control.Client, creden
 		if err != nil {
 			return nil, err
 		}
+		_, manual := command.Operation.(control.ManualPlanning)
+		if manual != (r.URL.Path == "/v1/operator/manual") {
+			return nil, model.ErrInvalid
+		}
 		local, err := runtime.OpenLocalControl(ctx)
 		if err != nil {
 			return nil, err
 		}
 		return host.Submit(local.Context(ctx), command)
-	}))
+	}
+	mux.HandleFunc("POST /v1/operator/submit", s.handle(submit))
+	mux.HandleFunc("POST /v1/operator/manual", s.handleRun(submit))
 	streams := make(chan struct{}, 16)
 	mux.HandleFunc("GET /v1/operator/events", func(w http.ResponseWriter, r *http.Request) {
 		select {

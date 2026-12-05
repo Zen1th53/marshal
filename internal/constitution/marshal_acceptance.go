@@ -58,7 +58,8 @@ func EvaluateMarshalClose(registry *Registry, envelope Envelope, state RuntimeSt
 	verdict := Evaluate(registry, envelope, state, nil)
 	// The project mutation domain does not generally require evidence, but a
 	// close must be verified against the integrated result.
-	if verdict.Outcome == OutcomeAllow && (!state.EvidencePresent || !state.EvidenceFresh) {
+	requiresEvidence := !marshal.ManualSafeguardsOptional || run.Settings.EffectiveWorkMode() != marshal.WorkModeManual
+	if requiresEvidence && verdict.Outcome == OutcomeAllow && (!state.EvidencePresent || !state.EvidenceFresh) {
 		verdict.Outcome = OutcomeBlock
 		if !state.EvidencePresent {
 			verdict.Reason = ReasonEvidenceInsufficient
