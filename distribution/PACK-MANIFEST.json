@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "298d4218fe037d3db07ae2ae9c64b3e463f83119d756159685e16659fa98bf6f",
-      "bytes": 61441
+      "sha256": "3a4f2732d06dd34e2dfa446ae9dcb4c0ab5bb98fdbddc6413ae8efd9cdf0babc",
+      "bytes": 61517
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -616,8 +616,8 @@
     },
     {
       "path": "docs/providers.md",
-      "sha256": "8570e5d51b77a75529917991b956907f75b8bb0fbc927954bee965e07f0ccdd2",
-      "bytes": 11885
+      "sha256": "502e642c435477ee184b97af6306e10cf70ce927acd01d0a6dedc2c2703cb533",
+      "bytes": 11970
     },
     {
       "path": "docs/requirements.txt",
@@ -15536,8 +15536,8 @@
     },
     {
       "path": "internal/tui/marshal_chat_model.go",
-      "sha256": "549076f67a95232298acf26bc4e915ab35a6686f756f750b268007141da74161",
-      "bytes": 7386
+      "sha256": "823948504c9dd9690a9bcbf0ac28ce19e62d7ae536c999be524d3cd07d68f0be",
+      "bytes": 8362
     },
     {
       "path": "internal/tui/marshal_chat_recovery_test.go",
@@ -15896,8 +15896,8 @@
     },
     {
       "path": "internal/tui/marshal_provider_choice_test.go",
-      "sha256": "839165c7c8deb6a941dcdf3ea2f71838683138cc4def720d9f9205e2121832b5",
-      "bytes": 17218
+      "sha256": "6292df591ad9c569cc5695151f34a60e5d75145aa7d0cbe99bcd4fe5f8a62d2e",
+      "bytes": 19093
     },
     {
       "path": "internal/tui/marshal_provider_default.go",
@@ -16196,8 +16196,8 @@
     },
     {
       "path": "internal/tui/native_codex.go",
-      "sha256": "f0736eae5c228698c7dc1f86031402a749211ae375cabe57eedde6118ae5885f",
-      "bytes": 37350
+      "sha256": "63708ec1cadfa05155e65b56d180d2d811deb1c4a5a75c3a5a09b7b78725b28a",
+      "bytes": 37741
     },
     {
       "path": "internal/tui/native_codex_effort_test.go",
