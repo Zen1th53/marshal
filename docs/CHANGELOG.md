@@ -2,48 +2,57 @@
 
 ## Unreleased
 
-<<<<<<< HEAD
-- Choose Auto or Manual on either Board. Manual waits for an explicit owner command at each stage. The governed edition requires review and a passing final check.
-- **Manual: give orders in the Marshal chat (default edition).** The chat works like a normal coding assistant. A code change becomes one approved task and a worker starts on it at once; a second order adds a task to the same run. Asking for one MARSHAL function (requirements and design, architecture, tasks, build, review, merge, final check, close) runs just that function, with no earlier stage needed. Review, merge and close still run only when you ask.
-- **Workers no longer refuse a scoped task because no architecture is recorded.** The project rule in worker briefs now says a task is done within its files.
-- **A build that changed nothing is reported as such**, with the worker's own reason, instead of "Build finished".
-- **Clearer Manual refusals.** Review, merge, check and close say what to do first (build, review or merge the named task), and a refused chat proposal no longer points to `/marshal plan`.
-||||||| 1dc13324
-=======
+## 0.4.11
+
 ### Added
 
-- **Mouse, keyboard and touch work in every architecture diagram**, on the
-  review page (Technical, Logic and Hybrid, roomy and classic) and on the Web
-  Board's Architecture view. The wheel scrolls, Shift+wheel scrolls sideways,
-  and Ctrl or ⌘+wheel (or a trackpad or two-finger pinch) zooms about the
-  pointer, from 25% to 400%. Drag pans. Each drawing has −, +, **Fit** and
-  **100%** buttons. With the drawing focused, the arrow keys pan, `+` and `-`
-  zoom, `0` fits and `1` returns to 100%.
-- **Click an element to select it.** The element and its connections or
-  transitions stay lit while the rest dims, and its details open: name, kind,
-  purpose, files, and what it depends on and what uses it. Logic steps and
-  transition labels can now be selected too. A click on empty space or `Esc`
-  clears the selection. Logic transition labels step aside so they no longer
-  overlap each other or the steps.
->>>>>>> origin/feat/arch-mouse
+- **Manual work mode.** A new project asks once: Shift+A for Auto, Shift+M for
+  Manual (or the Auto/Manual buttons on the Web Board's Home). In Manual,
+  nothing starts on its own: every stage waits for you. The governed edition
+  still requires review and a passing final check.
+- **Give orders in the Marshal chat (Manual, default edition).** The chat works
+  like a normal coding assistant: say what you want, as many times as you
+  like. A code change becomes one approved task and a worker starts on it at
+  once; a second order joins the same run. Asking for one MARSHAL function
+  (requirements and design, architecture, tasks, build, review, merge, final
+  check, close) runs just that function, with no earlier stage needed.
+- **Several workers on one provider and model.** Two or three OpenCode agents
+  can run on the same model at once, sharing one sign-in while each keeps its
+  own session, state and socket.
+- **Mouse, keyboard and touch in every architecture diagram**, on the review
+  page and the Web Board: wheel scrolls, Shift+wheel scrolls sideways,
+  Ctrl/⌘+wheel or a pinch zooms (25%–400%), drag pans, and −, +, Fit and 100%
+  buttons. Click an element to light it and its connections and see its
+  details; Esc or a click on empty space clears it.
+
 ### Fixed
 
+- Workers no longer refuse a scoped task because no architecture is recorded.
+- A build that changed nothing is reported as such, with the worker's reason,
+  instead of "Build finished".
+- An unchecked provider is named in plain words, with how to check it, instead
+  of `CONST_ALLOWED ()`.
+- A running build shows as running: worker count, busy lane, task building.
+- Long Manual stages and their replies are no longer cut off by the two-minute
+  command limit.
+- Errors show their plain cause on screen, not only in the log.
 - The first architecture review ignores Git-ignored runtime folders, includes
-  untracked source, and names any unreadable folder that blocks the review.
-- Architecture opening errors show the real cause and record it in the TUI log.
-- Structured Marshal chat can open architecture reviews and receive your browser
-  acceptance without a tmux chat.
-- Questions written to the proposal folder appear on the Board from structured
-  chat as well.
-- The planner reports permission errors and gives the correct Board shortcuts.
-- Marshal restores private permissions on the state folder and database it
-  owns, so a recursive permission change no longer stops the chat's tools
-  from connecting. If the tools still can't start, the provider's MCP log
-  shows why.
+  untracked source, and names any unreadable folder that blocks it.
+- Architecture errors show the real cause instead of "no runtime is attached".
+- The structured chat can open architecture reviews and receive your browser
+  acceptance; questions it writes to the proposal folder reach the Board.
+- Marshal restores owner-only permissions on its own state folder and database,
+  so a recursive permission change no longer stops the chat's tools from
+  connecting.
+- The planner never asks you to change permissions or use sudo or pkexec.
+- The terminal Board's process ends when its tmux pane or session goes away.
+- OpenCode: retry-after headers are honoured, a partial hand-in no longer pauses
+  the run, and failures keep their classification without raw provider output.
 
 ### Changed
 
-- The Marshal chat opens in the provider's own interface by default; `/view chat native` selects structured chat.
+- The Marshal chat opens in the provider's own interface (Claude, Codex, …) by
+  default; `/view chat native` selects the structured chat.
 
 ## 0.4.10
 
