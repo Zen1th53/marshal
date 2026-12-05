@@ -16296,8 +16296,8 @@
     },
     {
       "path": "internal/tui/pane_status_tap.go",
-      "sha256": "8983b73198da62d89fe88d4699efa9bd6cd0370912ecfae262e39f81b28c6c29",
-      "bytes": 9055
+      "sha256": "3b4e5dbc3c8805f36bea7e81cc247e315bf73d1ea22de51656a00d56111b975d",
+      "bytes": 9324
     },
     {
       "path": "internal/tui/pane_status_tap_stop_test.go",

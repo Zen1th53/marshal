@@ -137,7 +137,9 @@ func (t *paneTap) isClosed() bool {
 // writing as well, so no end of file comes either. A tap that never woke
 // held the monitor that stops it, and with it the workspace's Close: quit's
 // "stop everything" then left the Marshal, its chat and every native pane
-// running. One byte written to its own FIFO returns the read.
+// running. One byte written to its own FIFO returns the read. The wait is
+// bounded: a reader that still does not return is left behind rather than
+// holding quit.
 func (t *paneTap) wake() {
 	select {
 	case <-t.done:
@@ -145,8 +147,14 @@ func (t *paneTap) wake() {
 	default:
 	}
 	go func() { _, _ = t.fifo.Write([]byte{'\n'}) }()
-	<-t.done
+	select {
+	case <-t.done:
+	case <-time.After(paneTapWakeWait):
+	}
 }
+
+// paneTapWakeWait is how long stopping a tap waits for its reader.
+const paneTapWakeWait = 2 * time.Second
 
 // consume scans one read for OSC 7501 sequences, keeping the unterminated
 // tail of a sequence for the next read.
