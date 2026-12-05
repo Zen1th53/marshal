@@ -99,6 +99,17 @@ func TestManualIdleRunNamesTheOwnersNextStep(t *testing.T) {
 		t.Fatalf("from you after the check = %q", from)
 	}
 
+	// An architecture review waiting in the browser does not hide the
+	// order's next step: it counts in "+1 more" and the task row names it.
+	in.v.gates = []ownerGate{{key: "arch-1", kind: "architecture", title: "waits for you in the browser"}}
+	in.manualTurn = &manualTurn{runID: "R-1", task: "order-1", step: "build"}
+	if from, _ := fromYou(in); !strings.Contains(from, "+1 more") {
+		t.Fatalf("from you with an architecture card = %q", from)
+	}
+	if tasks := flowTasks(in); tasks[0].Waiting == nil || tasks[0].Waiting.Code != vm.WaitOwner || !strings.Contains(tasks[0].Waiting.Label, "build order-1") {
+		t.Fatalf("task row with an architecture card = %+v", tasks[0].Waiting)
+	}
+
 	// A handed-in order waits for the owner's review, not "a reviewer".
 	in, _ = manualIdleFlow(w, marshal.HandedIn)
 	if from, _ := fromYou(in); from != "order-1 is built: review it" {

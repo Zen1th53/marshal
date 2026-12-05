@@ -77,9 +77,10 @@ func (w *Workspace) publishSettingChange(c store.SettingChange) {
 		}
 	}
 	if c.Key == "work-mode" {
-		// The work mode is part of the Marshal's briefing: a live chat is
-		// restarted with the new one (rebriefMarshalChatForMode), never told
-		// in a message that would read as the owner's own turn.
+		// The work mode is part of the Marshal's briefing: a held chat starts
+		// with it and a live chat restarts with it (workModeChanged), never
+		// told in a message that would read as the owner's own turn.
+		w.workModeChanged(c.New)
 		return
 	}
 	w.tellMarshal(text)

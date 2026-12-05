@@ -121,12 +121,14 @@ func TestChatStartWaitsForTheWorkModeChoice(t *testing.T) {
 	ctx := t.Context()
 	var told []string
 	w.draftTell = func(text string) { told = append(told, text) }
-	started := make(chan struct{}, 1)
-	w.afterWorkModeChoice(func() { started <- struct{}{} })
+	started := make(chan string, 2)
+	launchChatAtStartForTest = func(_ *Workspace, root string) { started <- root }
+	t.Cleanup(func() { launchChatAtStartForTest = nil })
+	w.startChatAfterWorkModeChoice(w.workDir)
 	select {
 	case <-started:
 		t.Fatal("the chat started before the work mode was chosen")
-	default:
+	case <-time.After(200 * time.Millisecond):
 	}
 	if _, err := w.ExecuteCommand(ctx, "/marshal settings work-mode manual"); err != nil {
 		t.Fatal(err)
@@ -135,6 +137,18 @@ func TestChatStartWaitsForTheWorkModeChoice(t *testing.T) {
 	case <-started:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the chat did not start after the choice")
+	}
+	select {
+	case <-started:
+		t.Fatal("the chat started twice")
+	case <-time.After(200 * time.Millisecond):
+	}
+	// Once chosen, a launch starts the chat at once.
+	w.startChatAfterWorkModeChoice(w.workDir)
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("a launch after the choice did not start the chat")
 	}
 	brief, err := w.currentMarshalRoleBriefing(ctx, "codex")
 	if err != nil || !strings.Contains(brief, "MANUAL WORK MODE") {

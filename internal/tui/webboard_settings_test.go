@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/cloud"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -265,5 +266,41 @@ func TestDiscardStoredDraftUnlocksWorkMode(t *testing.T) {
 	}
 	if _, _, err := st.LatestMarshalRun(ctx, s.ProjectID); !errors.Is(err, model.ErrNotFound) {
 		t.Fatalf("discarded draft still recoverable as latest run: %v", err)
+	}
+}
+
+// The Web Board's Manual button starts the held chat like the terminal's
+// Shift+M, and never types the change into the chat.
+func TestWebWorkModeChoiceStartsTheHeldChat(t *testing.T) {
+	_, w := settingsWorkspace(t)
+	var told []string
+	w.draftTell = func(text string) { told = append(told, text) }
+	started := make(chan string, 2)
+	launchChatAtStartForTest = func(_ *Workspace, root string) { started <- root }
+	t.Cleanup(func() { launchChatAtStartForTest = nil })
+	w.startChatAfterWorkModeChoice(w.workDir)
+	state := w.webSettingsState()
+	var revision int64
+	for _, cap := range state.Capabilities {
+		if cap.Op == "settings/set" && cap.Target.ID == "work-mode" {
+			revision = cap.Revision
+		}
+	}
+	i := store.WebIntent{ProjectEpoch: webboard.SettingsEpoch(state.Fence), ProjectID: state.ProjectID, Owner: "owner", Session: "session", RequestID: "00112233445566778899aabbccddeef0", Digest: "work-mode-manual", Op: "settings/set", Key: "work-mode", Value: "manual", Revision: revision}
+	if _, err := w.store.AdmitWebSetting(t.Context(), i); err != nil {
+		t.Fatal(err)
+	}
+	if r := w.webSetting(webboard.Action{Kind: "cmd", Command: &i, Commit: func(f func() webboard.Result) webboard.Result { return f() }}); r.Status == "refused" {
+		t.Fatalf("web work-mode = %+v", r)
+	}
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the held chat did not start after the Web Board's choice")
+	}
+	for _, text := range told {
+		if strings.Contains(text, "work-mode") {
+			t.Fatalf("the change was typed into the chat: %q", text)
+		}
 	}
 }

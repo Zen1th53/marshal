@@ -415,9 +415,11 @@ func ownerAsks(in flowIn) []ownerAsk {
 		// the owner looks at the chat (Activity has the reason).
 		add(false, "plan refused "+goalElapsed(in.now.Sub(r.since))+" ago, no fix yet: open the Marshal chat")
 	}
-	if t := in.manualTurn; t != nil && len(out) == 0 {
+	if t := in.manualTurn; t != nil {
 		// The Manual run's next command is the owner's: say which, and why
-		// a build did not start, instead of "nothing".
+		// a build did not start, instead of "nothing". An open card (an
+		// architecture review the run does not need) comes first and
+		// counts it in "+N more"; the task row names it either way.
 		add(false, t.ask())
 	}
 	if s := in.stall; s.overdue(in.now) && len(out) == 0 {

@@ -2898,11 +2898,9 @@ func (w *Workspace) marshalSettings(ctx context.Context, args []string) (string,
 		}
 	}
 	if key == "work-mode" {
+		// publishSettingChange started the held chat or restarted a live one
+		// (workModeChanged).
 		w.requestRepaint()
-		// A chat held for the first choice starts now, briefed for it; a live
-		// chat is restarted with the new mode's briefing.
-		w.releaseWorkModeHold()
-		w.rebriefMarshalChatForMode(string(next.EffectiveWorkMode()))
 		return fmt.Sprintf("Work mode set to %s.", next.EffectiveWorkMode()), nil
 	}
 	return fmt.Sprintf("%s set to %s. It applies to the next Marshal run.", args[0], args[1]), nil

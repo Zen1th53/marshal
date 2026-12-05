@@ -13,6 +13,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
+	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/google/uuid"
 )
 
@@ -439,36 +440,92 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 	return reply, manualPlainError(err)
 }
 
-// rebriefMarshalChatForMode restarts a live Marshal chat with the briefing of
-// the work mode just set: the mode is part of the chat's setup (its
-// protocol and launch), so the chat learns it there, in place, keeping its
-// conversation, and never from a message in the owner's chat. A chat that
-// is not running starts with the new briefing when it next opens.
-func (w *Workspace) rebriefMarshalChatForMode(mode string) {
+// workModeChanged follows a saved work-mode change, whichever surface made
+// it (terminal, Web Board, another process): a chat held for the first
+// choice starts now, briefed for it, and a chat that was already running
+// restarts with the new mode's briefing. It runs off the caller's loop.
+func (w *Workspace) workModeChanged(mode string) {
+	// Only a chat that ran before the change is restarted; the held launch
+	// below already starts with the new briefing.
+	tmuxLive, nativeLive := w.liveMarshalChat()
+	w.startBackground(context.Background(), func(ctx context.Context) {
+		w.releaseWorkModeHold()
+		if tmuxLive || nativeLive {
+			w.rebriefMarshalChatForMode(ctx, mode, tmuxLive)
+		}
+	})
+}
+
+// liveMarshalChat reports a running provider-terminal chat and a running
+// docked chat.
+func (w *Workspace) liveMarshalChat() (tmuxLive, nativeLive bool) {
 	w.tmuxMu.Lock()
 	agent := w.tmuxActiveWins["marshal-chat"]
-	live := agent != nil && agent.state == "working" && agent.paneID != ""
+	tmuxLive = agent != nil && agent.state == "working" && agent.paneID != ""
 	w.tmuxMu.Unlock()
-	if live {
-		root := w.providerRoot()
-		w.startBackground(context.Background(), func(ctx context.Context) {
-			if err := w.respawnMarshalChat(ctx, agent, root, false); err != nil {
-				w.logTUIError("restart the Marshal chat for the work mode", err)
-				w.RecordActivity("The Marshal chat keeps its earlier briefing until it restarts: " + err.Error())
+	return tmuxLive, w.nativeChatActive()
+}
+
+// rebriefMarshalChatForMode restarts a running Marshal chat the way a
+// provider switch does, so everything the chat's start decides by the work
+// mode (its protocol, and the Auto draft watcher) is decided again. The
+// saved conversation is resumed, and the chat learns the mode from its
+// setup, never from a message in the owner's chat.
+func (w *Workspace) rebriefMarshalChatForMode(ctx context.Context, mode string, tmuxChat bool) {
+	m := w.marshalSession()
+	if tmuxChat {
+		w.tmuxMu.Lock()
+		chat := copyAgentLocked(w.tmuxActiveWins["marshal-chat"])
+		w.tmuxMu.Unlock()
+		if chat == nil {
+			return
+		}
+		// Join the chat's monitor before closing the pane, so recovery
+		// cannot respawn it with the old briefing.
+		if chat.cancel != nil {
+			chat.cancel()
+		}
+		if chat.doneChan != nil {
+			select {
+			case <-chat.doneChan:
+			case <-ctx.Done():
 				return
 			}
-			w.RecordActivity("The Marshal chat restarted with the " + mode + " mode briefing.")
-		})
+		}
+		if err := tmux.KillPane(ctx, chat.paneID); err != nil {
+			w.RecordActivity("The Marshal chat keeps its earlier briefing until it restarts: " + err.Error())
+			return
+		}
+		w.tmuxMu.Lock()
+		delete(w.tmuxActiveWins, "marshal-chat")
+		w.tmuxMu.Unlock()
+		chat.briefingDir.remove()
+	} else {
+		w.stopNativeChat()
+	}
+	m.mu.Lock()
+	cancel, done := m.draftCancel, m.draftDone
+	m.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if done != nil {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return
+		}
+	}
+	var err error
+	if tmuxChat {
+		_, err = w.marshalChat(context.WithValue(ctx, tmuxBackgroundLaunchKey{}, true))
+	} else {
+		err = w.ensureMarshalChat(ctx)
+	}
+	if err != nil {
+		w.logTUIError("restart the Marshal chat for the work mode", err)
+		w.RecordActivity("The Marshal chat opens with the " + mode + " mode briefing when you press Enter: " + err.Error())
 		return
 	}
-	if w.nativeChatActive() {
-		w.stopNativeChat()
-		w.startBackground(context.Background(), func(ctx context.Context) {
-			if err := w.ensureMarshalChat(ctx); err != nil {
-				w.RecordActivity("The Marshal chat opens with the " + mode + " mode briefing when you press Enter: " + err.Error())
-				return
-			}
-			w.RecordActivity("The Marshal chat restarted with the " + mode + " mode briefing.")
-		})
-	}
+	w.RecordActivity("The Marshal chat restarted with the " + mode + " mode briefing.")
 }
