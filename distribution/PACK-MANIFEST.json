@@ -14053,8 +14053,8 @@
     },
     {
       "path": "internal/tui/board_live_regression_test.go",
-      "sha256": "88a057574444a943edacc4d281da94a927dabe5bd2d85802a8a697acb6aa70fe",
-      "bytes": 5593
+      "sha256": "91a543aa86e1fce79d21c6b6d8e427d54d1acff838840148860584070f7a7415",
+      "bytes": 5793
     },
     {
       "path": "internal/tui/board_live_test.go",
