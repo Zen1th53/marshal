@@ -28,8 +28,10 @@ type StatePermissions struct {
 	// Fixed reports that Loose was tightened to owner-only. A report-only
 	// walk (InspectStatePermissions) never sets it.
 	Fixed bool
-	// Exposed reports that the state folder itself let other users in. While
-	// it is private, nobody else can reach a loose entry inside it: Marshal
+	// Exposed reports that the state folder itself let other users in, or
+	// that an entry inside it was writable by group or others, as a
+	// recursive chmod leaves it even after the folder alone was closed
+	// again. Otherwise nobody else could reach a loose entry: Marshal
 	// creates some folders with the usual 0755, and tightening those is
 	// housekeeping for the readers, not a repair of an exposure.
 	Exposed bool
@@ -154,6 +156,7 @@ func (w *stateWalk) stateFile(dir int, name string) (loose bool, err error) {
 	if uint32(stat.Mode)&0o077 == 0 {
 		return false, nil
 	}
+	w.othersWrite(&stat)
 	if !w.fix {
 		return true, nil
 	}
@@ -217,7 +220,16 @@ func (w *stateWalk) entry(dir int, name, rel string, depth int) {
 		w.report.Left = append(w.report.Left, rel)
 		return
 	}
+	w.othersWrite(&stat)
 	w.report.Loose = append(w.report.Loose, rel)
+}
+
+// othersWrite marks the report exposed when a loose entry was writable by
+// group or others: no mode Marshal creates is, a recursive chmod is.
+func (w *stateWalk) othersWrite(stat *unix.Stat_t) {
+	if uint32(stat.Mode)&0o022 != 0 {
+		w.report.Exposed = true
+	}
 }
 
 // keptModeFolders are the top-level state folders that are tightened but not
@@ -254,6 +266,7 @@ func (w *stateWalk) directory(parent int, name, rel string, depth int, stat *uni
 				return
 			}
 		}
+		w.othersWrite(stat)
 		w.report.Loose = append(w.report.Loose, rel)
 	}
 	if depth >= stateWalkMaxDepth || depth == 1 && slices.Contains(keptModeFolders, name) {
@@ -325,8 +338,10 @@ func (p StatePermissions) Notice(dirName string) string {
 	if n := len(p.Loose); n > 0 {
 		names := statePermissionNames(dirName, p.Loose)
 		switch {
-		case p.Fixed && p.Exposed:
+		case p.Fixed && p.Exposed && p.Loose[0] == ".":
 			parts = append(parts, fmt.Sprintf("Marshal's state folder was readable by others; restored %s to owner-only: %s.", countEntries(n), names))
+		case p.Fixed && p.Exposed:
+			parts = append(parts, fmt.Sprintf("Marshal's state folder held entries open to others; restored %s to owner-only: %s.", countEntries(n), names))
 		case p.Fixed:
 			// The folder was private: nothing was open to anyone, so there
 			// is nothing to tell.

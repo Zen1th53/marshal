@@ -205,3 +205,31 @@ func TestRepairInsidePrivateFolderIsQuiet(t *testing.T) {
 	}
 	assertStateMode(t, filepath.Join(dir, "execution", "runs"), 0o700)
 }
+
+// A tree whose folder alone was closed again after `chmod -R go+rwX` (what
+// the 0.4.11 repair left) still holds entries others could write: that is
+// reported, not tightened quietly.
+func TestRepairHalfRepairedTreeIsReported(t *testing.T) {
+	dir, _ := looseStateTree(t)
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Join(dir, "state.db"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	found, err := InspectStatePermissions(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !found.Exposed || !strings.Contains(found.Notice(".marshal"), "open to other users") {
+		t.Fatalf("inspect: exposed=%v notice %q", found.Exposed, found.Notice(".marshal"))
+	}
+	report, err := RepairStatePermissions(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if note := report.Notice(".marshal"); !strings.Contains(note, "held entries open to others; restored") {
+		t.Fatalf("repair notice = %q", note)
+	}
+	assertStateMode(t, filepath.Join(dir, "knowledge", "index-v1.db"), 0o600)
+}

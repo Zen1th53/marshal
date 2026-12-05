@@ -636,8 +636,8 @@
     },
     {
       "path": "docs/troubleshooting.md",
-      "sha256": "ca843f0436960e0348ec01cfbd10391146b2bf16972f34d594527c5c56825ecb",
-      "bytes": 15819
+      "sha256": "e5b21cd04125ecfcb89637a5b5571d9b83e591e62e526e26c11d88582e1c20b3",
+      "bytes": 15913
     },
     {
       "path": "docs/upgrading.md",
@@ -5931,13 +5931,13 @@
     },
     {
       "path": "internal/auth/state_permissions.go",
-      "sha256": "168ce287d02ea5add3f3465fc6540074e49901194a73ddd5a46fb2517c2f4a0a",
-      "bytes": 12767
+      "sha256": "04fe42fd359db92a2364844d8ef45915e6f07e99f38f63a33e04255919e14979",
+      "bytes": 13422
     },
     {
       "path": "internal/auth/state_permissions_test.go",
-      "sha256": "86c6fb175486a97c381f5321b214840f7d067120715116bbaf671d19ab2458b9",
-      "bytes": 7706
+      "sha256": "f2799e316aa6a4ae12c9c462fd5456c0a6b8bfd5b72c260d18972c02761c2f24",
+      "bytes": 8698
     },
     {
       "path": "internal/authz/adversarial_a07_test.go",
@@ -7191,13 +7191,13 @@
     },
     {
       "path": "internal/doctor/doctor.go",
-      "sha256": "04b09f74b79f9ac50db9fc20e92177e34b9b88c98b06d30b9e2ec576e1724e3f",
-      "bytes": 28383
+      "sha256": "a0f6d130b3041794ba4e347c7d198b7fda315271b4b35878a8ed9a6a45e466da",
+      "bytes": 28422
     },
     {
       "path": "internal/doctor/doctor_test.go",
-      "sha256": "9ea3fcdd2a9290d8c371a53e5adf7387edb7094b7adf250e443a0caa2045ba09",
-      "bytes": 21387
+      "sha256": "90d7d2b1983137c6fd97a6904e1046e42043d08f7a2708ef29a933b289debe2f",
+      "bytes": 21744
     },
     {
       "path": "internal/doctor/egm_test.go",
@@ -13986,13 +13986,13 @@
     },
     {
       "path": "internal/tui/board_key_routing_test.go",
-      "sha256": "4c0890a72e106c994a908aab11cfc87541b800e1980f3dad3cf3b7bd094fabb7",
-      "bytes": 4574
+      "sha256": "e44f300ce44038c106f2b3836cdd5d5a333fdd5bd2aacb5a9fda8dc57a6915dd",
+      "bytes": 5573
     },
     {
       "path": "internal/tui/board_keymap.go",
-      "sha256": "b3d977c7d7887a610a1e514da9cf8306277f326e36bf369e4eb7f551529e1971",
-      "bytes": 32244
+      "sha256": "d0e765588718037c92ea5eb831de141538c3293a1998f0be05176fd212b532b5",
+      "bytes": 32841
     },
     {
       "path": "internal/tui/board_keymap_test.go",
@@ -14181,8 +14181,8 @@
     },
     {
       "path": "internal/tui/board_run_view.go",
-      "sha256": "9b74e1d7def8694d461169dd1d43b9d5e66bc340d830fdba74c1d28c41273c06",
-      "bytes": 26872
+      "sha256": "77df542b4d31879ab894c0f2e29dd4dc384faedc6650286423879d13f48ccaf3",
+      "bytes": 27149
     },
     {
       "path": "internal/tui/board_run_view_test.go",

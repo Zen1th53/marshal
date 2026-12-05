@@ -110,6 +110,39 @@ func TestReadinessRowsSelectOneAtATime(t *testing.T) {
 	if !ok || !strings.HasPrefix(c.Text, "agy ") {
 		t.Fatalf("second row = %+v, %v", c, ok)
 	}
+	// v checks the provider the selected row names, and only a row that
+	// offers the check.
+	for i, want := range []string{"claude", "agy", ""} {
+		if got := readinessProvider(b, st.ids[i]); got != want {
+			t.Errorf("v on row %d checks %q, want %q", i, got, want)
+		}
+	}
+}
+
+// The Web Board key works from a view too, and is never typed.
+func TestWebBoardKeyFromAView(t *testing.T) {
+	opened := make(chan string, 1)
+	orig := webBoardOpen
+	t.Cleanup(func() { webBoardOpen = orig })
+	webBoardOpen = func(_ context.Context, u string) error {
+		opened <- u
+		return nil
+	}
+	w := quitTestWorkspace(t)
+	defer w.Close()
+	w.provView.Store(true)
+	w.handleTerminalKey(context.Background(), runeKey('w'))
+	if w.composing() {
+		t.Fatalf("w in a view was typed: %q", w.composer.Text())
+	}
+	if a := quitAnswer(w); !strings.Contains(a, "Web Board") {
+		t.Fatalf("w in a view answered %q", a)
+	}
+	select {
+	case <-opened:
+	case <-time.After(5 * time.Second):
+		t.Fatal("w in a view did not open the Web Board")
+	}
 }
 
 // v on the Readiness page never reaches the line to the Marshal.

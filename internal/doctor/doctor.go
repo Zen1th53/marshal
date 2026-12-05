@@ -587,8 +587,9 @@ func statePermissions(dir string) Result {
 		detail += " Opening Marshal (marshal, or marshal status) makes them owner-only again."
 	}
 	if !found.Exposed && len(found.Left) == 0 {
-		// The folder is 0700: what is wider inside is out of everyone
-		// else's reach, and Marshal tightens it before any reader runs.
+		// The folder is 0700 and nothing inside is writable by others:
+		// what is wider is out of everyone else's reach, and Marshal
+		// tightens it before any reader runs.
 		return success("permissions", method, "runtime directory mode is 0700. "+detail)
 	}
 	return failure("permissions", method, detail)

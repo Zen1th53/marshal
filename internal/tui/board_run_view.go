@@ -882,15 +882,25 @@ func readinessCheck(b vm.Board, sel string) (vm.Check, bool) {
 	return vm.Check{}, false
 }
 
+// readinessProvider is the provider the selected readiness row offers to
+// check ("v checks it"), "" when the row offers none.
+func readinessProvider(b vm.Board, sel string) string {
+	c, ok := readinessCheck(b, sel)
+	if !ok || c.Tag != "check" {
+		return ""
+	}
+	provider, _, _ := strings.Cut(strings.TrimSpace(c.Text), " ")
+	if !slices.Contains(v2ProviderOrder, provider) {
+		return ""
+	}
+	return provider
+}
+
 // checkReadinessRow is v on the Readiness page: it checks the provider the
 // selected row says is not checked yet, as y does on Home.
 func (w *Workspace) checkReadinessRow(sel string) {
-	c, ok := readinessCheck(w.boardV2(), sel)
-	provider := ""
-	if ok && c.Tag == "check" {
-		provider, _, _ = strings.Cut(strings.TrimSpace(c.Text), " ")
-	}
-	if !slices.Contains(v2ProviderOrder, provider) {
+	provider := readinessProvider(w.boardV2(), sel)
+	if provider == "" {
 		w.setOutput("v checks a provider: select a row that says \"v checks it\" (j k).", false)
 		return
 	}
