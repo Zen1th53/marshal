@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"unicode"
 
@@ -123,10 +124,13 @@ func (w *Workspace) manualOrderMCP(ctx context.Context, l *proposalMCPLease, raw
 
 // manualChatStage checks one MARSHAL function the owner asked for in chat
 // and returns its start. Each function stands alone: no earlier stage has
-// to be complete. Long functions run in the background, so the chat is not
-// held while a model turn or a worker runs; the result goes to the Activity
-// and the Board. The owner authority comes from manualPlanningCommand and
-// manualRunCommand, exactly as for the typed commands.
+// to be complete. A function runs in the background and the call waits a
+// bounded time for it: a build until its worker starts or is refused, any
+// other function until its result, so the Marshal's tool result carries the
+// outcome (and "review and merge" fits one turn). Whatever outlasts the wait
+// reports to the Activity and the Board. The owner authority comes from
+// manualPlanningCommand and manualRunCommand, exactly as for the typed
+// commands.
 func (w *Workspace) manualChatStage(stage, taskID, value string) (func(context.Context) (string, error), error) {
 	if len(value) > 2000 || strings.ContainsFunc(value+taskID, unicode.IsControl) {
 		return nil, errors.New("stage value must be one short line")
@@ -156,17 +160,33 @@ func (w *Workspace) manualChatStage(stage, taskID, value string) (func(context.C
 		return nil, errors.New("unknown stage")
 	}
 	return func(ctx context.Context) (string, error) {
-		bound := context.WithoutCancel(ctx)
-		if !w.startBackground(bound, func(bg context.Context) {
-			reply, err := start(app.WithMarshalChatOrder(bg))
-			if err != nil {
-				reply = "MARSHAL " + stage + " stopped: " + err.Error()
+		if manualBuildStage(stage) {
+			m := w.marshalSession()
+			m.mu.Lock()
+			runID := m.runID
+			m.mu.Unlock()
+			if runID == "" {
+				runID, _, _ = w.latestAdmittedMarshalRun(ctx)
 			}
-			w.RecordActivity(strings.TrimSpace(reply))
-		}) {
-			return "", errors.New("the workspace is closing")
+			started, err := w.startManualBuild(ctx, runID, taskID, func(bg context.Context) (string, error) {
+				return start(app.WithMarshalChatOrder(bg))
+			}, manualBuildStartWait)
+			if err != nil {
+				return "", fmt.Errorf("the build of %s did not start: %w", taskID, manualPlainError(err))
+			}
+			if !started {
+				return "MARSHAL build of " + taskID + " is still starting; its result appears in the Activity and on the Board.", nil
+			}
+			return "A worker is building " + taskID + " now; its result appears in the Activity and on the Board. When it finishes, review it (" + manualStageCall("review", taskID) + ").", nil
 		}
-		return "MARSHAL " + stage + " started; its result appears in the Activity and on the Board.", nil
+		reply, done, err := w.runManualChatStage(ctx, stage, start, manualChatStageWait)
+		if err != nil {
+			return "", manualPlainError(err)
+		}
+		if !done {
+			return "MARSHAL " + stage + " started and still runs; its result appears in the Activity and on the Board.", nil
+		}
+		return reply, nil
 	}, nil
 }
 

@@ -392,3 +392,20 @@ func TestManualBindApprovedPlanStopsBeforeBuild(t *testing.T) {
 		t.Fatalf("automatic execution of bound plan = %v", err)
 	}
 }
+
+// Manual stage replies say what happened and the next step in plain words,
+// never a bare verdict or decision code.
+func TestManualStageRepliesArePlain(t *testing.T) {
+	back := manualReviewReply("order-1", marshal.VerdictReturn, marshal.Returned, []string{"the test does not cover zero"})
+	if !strings.Contains(back, "sent order-1 back") || !strings.Contains(back, "the test does not cover zero") || !strings.Contains(back, "build order-1") {
+		t.Fatalf("return reply %q", back)
+	}
+	if got := manualReviewReply("order-1", marshal.VerdictAccept, marshal.Accepted, nil); !strings.Contains(got, "/marshal merge order-1") || strings.Contains(got, "accept.") {
+		t.Fatalf("accept reply %q", got)
+	}
+	for decision, words := range manualCheckWords {
+		if words == "" || strings.Contains(words, string(decision)) {
+			t.Fatalf("check outcome %s reads %q", decision, words)
+		}
+	}
+}

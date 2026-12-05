@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -78,5 +79,119 @@ func TestMarshalModelPrefersConfigured(t *testing.T) {
 	in.Probe.Session.Model = "codex-auto-review"
 	if got := in.marshalModel("codex"); strings.Contains(strings.ToLower(got), "review") {
 		t.Fatalf("internal reviewer shown as the Marshal: %q", got)
+	}
+}
+
+// Trials: on a new project the launch picker ("Who plans?") was open when
+// the owner pressed Shift+M, took the key, and the mode stayed unchosen.
+// The first Shift+M sets Manual at once; the picker stays to be answered.
+func TestWorkModeKeyWinsOverTheLaunchPicker(t *testing.T) {
+	st, w := settingsWorkspace(t)
+	ctx := t.Context()
+	w.screen = NewScreen(NewTerminal(strings.NewReader(""), &strings.Builder{}))
+	w.homeBoard = true
+	w.openPicker([]pickerCand{{provider: "codex"}, {provider: "claude"}}, 0, "")
+	if !w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: 'M'}) {
+		t.Fatal("Shift+M was not taken")
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for w.workModeChoicePending(ctx) && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	record, err := st.GetMarshalSettings(ctx, w.runtime.ProjectID())
+	if err != nil || record.Value.EffectiveWorkMode() != marshal.WorkModeManual {
+		t.Fatalf("work mode = %+v, %v", record.Value.WorkMode, err)
+	}
+	if !w.pickerOpen() {
+		t.Fatal("the mode key answered the picker")
+	}
+	// Once chosen, M is the picker's again (swallowed, not a mode change).
+	w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: 'A'})
+	time.Sleep(100 * time.Millisecond)
+	if record, _ := st.GetMarshalSettings(ctx, w.runtime.ProjectID()); record.Value.EffectiveWorkMode() != marshal.WorkModeManual {
+		t.Fatal("a second mode key changed the chosen mode")
+	}
+}
+
+// Trials: the chat launched in Auto before the owner chose Manual, then got
+// the change as a fake owner turn carrying an internal hash. The chat start
+// waits for the choice, and the change is never typed into the chat.
+func TestChatStartWaitsForTheWorkModeChoice(t *testing.T) {
+	_, w := settingsWorkspace(t)
+	ctx := t.Context()
+	var told []string
+	w.draftTell = func(text string) { told = append(told, text) }
+	started := make(chan string, 2)
+	launchChatAtStartForTest = func(_ *Workspace, root string) { started <- root }
+	t.Cleanup(func() { launchChatAtStartForTest = nil })
+	w.startChatAfterWorkModeChoice(w.workDir)
+	select {
+	case <-started:
+		t.Fatal("the chat started before the work mode was chosen")
+	case <-time.After(200 * time.Millisecond):
+	}
+	if _, err := w.ExecuteCommand(ctx, "/marshal settings work-mode manual"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the chat did not start after the choice")
+	}
+	select {
+	case <-started:
+		t.Fatal("the chat started twice")
+	case <-time.After(200 * time.Millisecond):
+	}
+	// Once chosen, a launch starts the chat at once.
+	w.startChatAfterWorkModeChoice(w.workDir)
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("a launch after the choice did not start the chat")
+	}
+	brief, err := w.currentMarshalRoleBriefing(ctx, "codex")
+	if err != nil || !strings.Contains(brief, "MANUAL WORK MODE") {
+		t.Fatalf("the chat's briefing after the choice is not Manual: %v", err)
+	}
+	for _, text := range told {
+		if strings.Contains(text, "work-mode") || strings.Contains(text, "settings:") {
+			t.Fatalf("the work-mode change was typed into the chat: %q", text)
+		}
+	}
+}
+
+// Every /marshal command the Manual Marshal is briefed to suggest, and every
+// one a stage reply names, is a command the Board's Manual usage lists; the
+// Board's help lists the work-mode keys and the Manual commands.
+func TestManualSuggestedCommandsExist(t *testing.T) {
+	_, w := settingsWorkspace(t)
+	ctx := t.Context()
+	if _, err := w.ExecuteCommand(ctx, "/marshal settings work-mode manual"); err != nil {
+		t.Fatal(err)
+	}
+	usage, _ := w.ExecuteCommand(ctx, "/marshal")
+	if !strings.Contains(usage, "/marshal plan") {
+		t.Fatalf("Manual usage = %q", usage)
+	}
+	brief, err := w.currentMarshalRoleBriefing(ctx, "codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	suggested := regexp.MustCompile(`/marshal ([a-z-]+)`)
+	sources := brief + manualStageCall("merge", "order-1") + (&manualTurn{task: "order-1", step: "review"}).waiting()
+	for _, m := range suggested.FindAllStringSubmatch(sources, -1) {
+		if !strings.Contains(usage, "/marshal "+m[1]) {
+			t.Errorf("/marshal %s is suggested but the Manual usage does not list it", m[1])
+		}
+	}
+	help := StripANSI(strings.Join(func() []string {
+		lines, _, _ := boardVisual{theme: NewTheme(ThemeNoColor, true, true)}.helpOverlay(120, 1000, 0)
+		return lines
+	}(), "\n"))
+	for _, want := range []string{"Shift+A  Shift+M", "new project: Auto or Manual work", "/marshal <step>", "Manual: build review merge close"} {
+		if !strings.Contains(help, want) {
+			t.Errorf("help lacks %q", want)
+		}
 	}
 }

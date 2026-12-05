@@ -189,7 +189,7 @@ func invalidInputReason(err error) string {
 
 // uncheckedProviderText matches app.ProviderNotCheckedError's sentence, for
 // a refusal that crossed the local control boundary as text.
-var uncheckedProviderText = regexp.MustCompile(`\b([a-z][a-z0-9-]*) (?:has not been checked yet|needs to be checked again), so the work did not start\.`)
+var uncheckedProviderText = regexp.MustCompile(`\b([a-z][a-z0-9-]*) (?:has not been checked yet|needs to be checked again|could not be checked), so the work did not start[.:]`)
 
 // uncheckedProvider is the provider whose missing check refused err, "" for
 // any other error.

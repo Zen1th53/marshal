@@ -160,19 +160,39 @@ func (w *Workspace) InitTmux(root ...string) {
 	// ready with warnings): the protocol says the Marshal is started only once
 	// the doctor passed. afterLaunchCheck runs this once then, immediately if
 	// the check is already ready, and never while the project is blocked.
-	w.afterLaunchCheck(func() {
-		if w.runtime == nil {
-			w.ensureMarshalChatAuto(projectRoot)
-		}
-		if w.runtime != nil && tmux.IsInsideTmux() {
-			if _, err := w.marshalChat(context.WithValue(context.Background(), tmuxBackgroundLaunchKey{}, true)); err != nil && !isProviderAuthError(err) {
-				w.RecordActivity("Marshal chat: " + err.Error())
-				w.reportMarshalStartFailure(err)
-			}
-		}
-	})
+	// A new project's chat also waits for the work-mode choice, so it starts
+	// briefed for the mode the owner picks (afterWorkModeChoice).
+	w.afterLaunchCheck(func() { w.startChatAfterWorkModeChoice(projectRoot) })
 	if err := w.reconcileStartupDock(context.Background()); err != nil {
 		w.RecordActivity("Marshal dock: " + err.Error())
+	}
+}
+
+// startChatAfterWorkModeChoice starts the Marshal chat at launch, once a new
+// project's work mode is chosen.
+func (w *Workspace) startChatAfterWorkModeChoice(projectRoot string) {
+	w.afterWorkModeChoice(func() {
+		if launchChatAtStartForTest != nil {
+			launchChatAtStartForTest(w, projectRoot)
+			return
+		}
+		w.launchMarshalChatAtStart(projectRoot)
+	})
+}
+
+// launchChatAtStartForTest, when set, replaces the chat's start at launch.
+var launchChatAtStartForTest func(w *Workspace, projectRoot string)
+
+// launchMarshalChatAtStart is the chat's start at launch.
+func (w *Workspace) launchMarshalChatAtStart(projectRoot string) {
+	if w.runtime == nil {
+		w.ensureMarshalChatAuto(projectRoot)
+	}
+	if w.runtime != nil && tmux.IsInsideTmux() {
+		if _, err := w.marshalChat(context.WithValue(context.Background(), tmuxBackgroundLaunchKey{}, true)); err != nil && !isProviderAuthError(err) {
+			w.RecordActivity("Marshal chat: " + err.Error())
+			w.reportMarshalStartFailure(err)
+		}
 	}
 }
 

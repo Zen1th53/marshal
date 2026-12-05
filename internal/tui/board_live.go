@@ -872,7 +872,11 @@ func (w *Workspace) handleBoardKey(event KeyEvent) bool {
 	// The launch Marshal picker is modal while it is open: it must be
 	// answered before the chat starts, and it owns the keys even over a
 	// draft left in the composer or its completion menu. Function keys and
-	// Ctrl chords go on to the global keys.
+	// Ctrl chords go on to the global keys. Only a new project's work-mode
+	// keys (Shift+A, Shift+M) act past it: that prompt is answered first.
+	if w.pickerOpen() && w.handleWorkModeKey(event) {
+		return true
+	}
 	if w.pickerOpen() {
 		if w.completionOpen {
 			w.closeCompletion()

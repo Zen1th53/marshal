@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
@@ -12,6 +13,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
+	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/google/uuid"
 )
 
@@ -21,6 +23,8 @@ const manualPlanningUsage = `  /marshal plan [<goal>]           Save requirement
   /marshal review <task>           Review one hand-in
   /marshal merge <task>            Integrate one accepted task
   /marshal check                   Run the final check
+  /marshal close                   Deliver the run: the merged work goes on your branch
+  y on Home                        Do the next step From you names
 `
 
 func (w *Workspace) manualMode(ctx context.Context) (bool, error) {
@@ -379,6 +383,9 @@ func (w *Workspace) manualRunCommand(ctx context.Context, stage string, args []s
 			ProjectID: w.runtime.ProjectIdentity(), SessionID: w.sessionID, TargetID: id,
 			ExpectedVersion: record.Revision, IdempotencyKey: key,
 		}, stage, task)
+		if err != nil && manualBuildStage(stage) {
+			w.noteManualRefusal(id, task, false, err)
+		}
 		return result.Text, manualPlainError(err)
 	}
 	ctx, err = w.manualOwner(ctx)
@@ -410,13 +417,115 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 	if err != nil {
 		return "", err
 	}
+	var began atomic.Bool
+	if manualBuildStage(stage) {
+		runCtx = app.WithManualBuildHooks(runCtx, func() {
+			began.Store(true)
+			w.clearManualRefusal(id, task)
+		}, nil)
+	}
 	stopProgress := w.trackManualBuild(m, service, id, provider, stage, task)
 	reply, err := w.runtime.ManualRunStage(runCtx, service, id, revision, stage, task)
 	stopProgress()
+	if err != nil && manualBuildStage(stage) {
+		// The Board names why the build did not start (or stopped) until
+		// the task builds, whichever way the build was asked for.
+		w.noteManualRefusal(id, task, began.Load(), err)
+	}
 	if run, readErr := service.Snapshot(context.WithoutCancel(ctx), id); readErr == nil {
 		keepNativeTurn = w.marshalNativeApprovalWaiting(service, run)
 		w.marshalPublish(m, id, newMarshalPanel(id, provider, run, "waiting for a Manual command"))
 		w.deliverApprovalNotices(context.WithoutCancel(ctx), id)
 	}
 	return reply, manualPlainError(err)
+}
+
+// workModeChanged follows a saved work-mode change, whichever surface made
+// it (terminal, Web Board, another process): a chat held for the first
+// choice starts now, briefed for it, and a chat that was already running
+// restarts with the new mode's briefing. It runs off the caller's loop.
+func (w *Workspace) workModeChanged(mode string) {
+	// Only a chat that ran before the change is restarted; the held launch
+	// below already starts with the new briefing.
+	tmuxLive, nativeLive := w.liveMarshalChat()
+	w.startBackground(context.Background(), func(ctx context.Context) {
+		w.releaseWorkModeHold()
+		if tmuxLive || nativeLive {
+			w.rebriefMarshalChatForMode(ctx, mode, tmuxLive)
+		}
+	})
+}
+
+// liveMarshalChat reports a running provider-terminal chat and a running
+// docked chat.
+func (w *Workspace) liveMarshalChat() (tmuxLive, nativeLive bool) {
+	w.tmuxMu.Lock()
+	agent := w.tmuxActiveWins["marshal-chat"]
+	tmuxLive = agent != nil && agent.state == "working" && agent.paneID != ""
+	w.tmuxMu.Unlock()
+	return tmuxLive, w.nativeChatActive()
+}
+
+// rebriefMarshalChatForMode restarts a running Marshal chat the way a
+// provider switch does, so everything the chat's start decides by the work
+// mode (its protocol, and the Auto draft watcher) is decided again. The
+// saved conversation is resumed, and the chat learns the mode from its
+// setup, never from a message in the owner's chat.
+func (w *Workspace) rebriefMarshalChatForMode(ctx context.Context, mode string, tmuxChat bool) {
+	m := w.marshalSession()
+	if tmuxChat {
+		w.tmuxMu.Lock()
+		chat := copyAgentLocked(w.tmuxActiveWins["marshal-chat"])
+		w.tmuxMu.Unlock()
+		if chat == nil {
+			return
+		}
+		// Join the chat's monitor before closing the pane, so recovery
+		// cannot respawn it with the old briefing.
+		if chat.cancel != nil {
+			chat.cancel()
+		}
+		if chat.doneChan != nil {
+			select {
+			case <-chat.doneChan:
+			case <-ctx.Done():
+				return
+			}
+		}
+		if err := tmux.KillPane(ctx, chat.paneID); err != nil {
+			w.RecordActivity("The Marshal chat keeps its earlier briefing until it restarts: " + err.Error())
+			return
+		}
+		w.tmuxMu.Lock()
+		delete(w.tmuxActiveWins, "marshal-chat")
+		w.tmuxMu.Unlock()
+		chat.briefingDir.remove()
+	} else {
+		w.stopNativeChat()
+	}
+	m.mu.Lock()
+	cancel, done := m.draftCancel, m.draftDone
+	m.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if done != nil {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return
+		}
+	}
+	var err error
+	if tmuxChat {
+		_, err = w.marshalChat(context.WithValue(ctx, tmuxBackgroundLaunchKey{}, true))
+	} else {
+		err = w.ensureMarshalChat(ctx)
+	}
+	if err != nil {
+		w.logTUIError("restart the Marshal chat for the work mode", err)
+		w.RecordActivity("The Marshal chat opens with the " + mode + " mode briefing when you press Enter: " + err.Error())
+		return
+	}
+	w.RecordActivity("The Marshal chat restarted with the " + mode + " mode briefing.")
 }

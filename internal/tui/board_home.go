@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
@@ -49,8 +50,10 @@ var homeKeyBars = []string{
 // the From-you line and what it does.
 type homePrimary struct {
 	label string
-	kind  string // paused, requirements, retry, verify, telemetry
+	kind  string // paused, requirements, retry, verify, telemetry, manual
 	task  string // the task a retry retries, the provider a verify checks
+	// manual is the Manual run's next command y runs (kind manual).
+	manual *manualTurn
 }
 
 // homeIn is what the home screen's From you reads besides the view model:
@@ -59,6 +62,9 @@ type homeIn struct {
 	retry, verify string
 	// mustCheck is the provider whose missing check refused work.
 	mustCheck string
+	// manual is the owner's next command in a Manual run with nothing
+	// running, nil for none (marshal_manual_turn.go).
+	manual *manualTurn
 }
 
 // homePrimaryOf is b's safe action: the paused card's Enter (retry, move
@@ -79,6 +85,13 @@ func homePrimaryOf(b vm.Board, in homeIn) homePrimary {
 		return homePrimary{}
 	case in.retry != "":
 		return homePrimary{label: "retry " + in.retry, kind: "retry", task: in.retry}
+	case in.manual != nil && !b.NowLine.ChatAsked && b.NowLine.FromYou == homeAskLine(in.manual.ask()):
+		// The From-you line is the Manual run's next command: y runs it,
+		// or the check that lets a refused build start.
+		if in.manual.check != "" {
+			return homePrimary{label: "check " + in.manual.check + " (one model call)", kind: "verify", task: in.manual.check}
+		}
+		return homePrimary{label: in.manual.label(), kind: "manual", task: in.manual.task, manual: in.manual}
 	case !b.NowLine.FromYouOK || b.NowLine.ChatAsked:
 		return homePrimary{}
 	case in.mustCheck != "":
@@ -413,10 +426,7 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 	if c := w.currentReq(); c != nil && c.editing {
 		return w.handleRequirementsKey(event)
 	}
-	if (event.Rune == 'A' || event.Rune == 'M') && w.workModeChoicePending(ctx) {
-		// A new project's first choice: Shift+A and Shift+M pick the work mode while
-		// the prompt is on screen, so a (architecture) and m (Marshal) keep their keys.
-		w.chooseWorkMode(ctx, map[rune]string{'A': "auto", 'M': "manual"}[event.Rune])
+	if w.handleWorkModeKey(event) {
 		return true
 	}
 	switch event.Rune {
@@ -489,7 +499,15 @@ func (w *Workspace) homeIn() homeIn {
 	w.firstUse.mu.Lock()
 	in.mustCheck = w.firstUse.needCheck
 	w.firstUse.mu.Unlock()
+	if p := w.GetUIState().Marshal; p != nil {
+		in.manual = w.manualTurnNow(p.RunID, p.run, w.stopVisual(p))
+	}
 	return in
+}
+
+// homeAskLine is an owner ask as the From-you line shows it (ownerAsks).
+func homeAskLine(line string) string {
+	return Truncate(strings.TrimSpace(cleanBoard(line)), 72)
 }
 
 // homeKeyShown reports whether a home key's prompt is on the From-you line
@@ -543,6 +561,9 @@ func (w *Workspace) homeYes(ctx context.Context) {
 	case "telemetry":
 		ui.homeYesAt = now
 		w.chooseTelemetry(ctx, true)
+	case "manual":
+		ui.homeYesAt = now
+		w.runManualTurn(ctx, p.manual)
 	case "verify":
 		ui.homeYesAt = now
 		w.firstUse.mu.Lock()
@@ -601,6 +622,64 @@ func (w *Workspace) workModeChoicePending(ctx context.Context) bool {
 	}
 	pending, err := rt.Store().ProjectNeedsWorkModeChoice(ctx, rt.ProjectID())
 	return err == nil && pending
+}
+
+// handleWorkModeKey is Shift+A and Shift+M while a new project's work-mode
+// prompt is on screen: the first press sets the mode, even while the launch
+// picker ("Who plans?") is open, so a (architecture) and m (Marshal) keep
+// their keys and the picker keeps its own. It reports whether it took the key.
+func (w *Workspace) handleWorkModeKey(event KeyEvent) bool {
+	if event.Type != KeyRune || event.Rune != 'A' && event.Rune != 'M' {
+		return false
+	}
+	ctx := context.Background()
+	if !w.workModeChoicePending(ctx) {
+		return false
+	}
+	w.chooseWorkMode(ctx, map[rune]string{'A': "auto", 'M': "manual"}[event.Rune])
+	return true
+}
+
+// workModeHold keeps the Marshal chat's first start until a new project's
+// work mode is chosen, so the chat is briefed for the mode the owner picks
+// and is never told of it afterwards as if the owner had typed it.
+type workModeHold struct {
+	mu      sync.Mutex
+	pending []func()
+}
+
+// afterWorkModeChoice runs fn now when no work-mode choice is pending, else
+// once the owner chose it.
+func (w *Workspace) afterWorkModeChoice(fn func()) {
+	if fn == nil {
+		return
+	}
+	if !w.workModeChoicePending(context.Background()) {
+		fn()
+		return
+	}
+	w.workModeHold.mu.Lock()
+	w.workModeHold.pending = append(w.workModeHold.pending, fn)
+	w.workModeHold.mu.Unlock()
+	// The choice may have been saved between the check and the queueing.
+	if !w.workModeChoicePending(context.Background()) {
+		w.releaseWorkModeHold()
+	}
+}
+
+// releaseWorkModeHold runs what waited for the work-mode choice, once it is
+// made.
+func (w *Workspace) releaseWorkModeHold() {
+	if w.workModeChoicePending(context.Background()) {
+		return
+	}
+	w.workModeHold.mu.Lock()
+	ready := w.workModeHold.pending
+	w.workModeHold.pending = nil
+	w.workModeHold.mu.Unlock()
+	for _, fn := range ready {
+		fn()
+	}
 }
 
 // chooseWorkMode saves the owner's first-start choice through the same

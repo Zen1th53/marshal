@@ -2,7 +2,33 @@
 
 ## Unreleased
 
+### Fixed
+
+- **Choosing the work mode on a new project.** The first Shift+A or Shift+M
+  now sets the mode at once, even while the "Who plans?" picker is open.
+- **The chat starts in the mode you chose.** On a new project the Marshal chat
+  waits for the work-mode choice and starts briefed for it. Choosing or
+  changing the mode restarts a running chat with the new briefing; the change is no
+  longer typed into the chat as if you had written it.
+- **Manual orders reach your branch without an architecture.** In Manual mode
+  (default edition) an order is built, reviewed against its own acceptance
+  criteria, merged and delivered without an accepted architecture or project
+  contract. Reviews no longer stop with a pending-context code or an empty
+  result.
+- **A build that cannot start says why.** If the worker's provider was never
+  checked, MARSHAL checks it first (one model call). If that or anything else
+  stops the build, the Marshal is told the reason and what fixes it, and the
+  Board names it under From you, with `y` doing the fix. While a Manual run
+  waits for you, the Board says YOUR TURN and names the next step (build,
+  review, merge or close) instead of "nothing" or "unknown".
+
 ### Changed
+
+- **Plain-word Manual results.** Build, review, merge, check and close answer
+  with what happened and the next step, never a bare code.
+- **Help lists the Manual keys.** `?` lists Shift+A / Shift+M and the Manual
+  commands; `/marshal` in Manual lists `/marshal close` and `y`, and the
+  Marshal suggests only commands that exist.
 
 - **Workers get clearer task instructions.** Each worker is told to run the
   task's checks itself before it finishes and not to call the task done while

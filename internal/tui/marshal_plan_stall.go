@@ -54,6 +54,11 @@ func stallCondition(in flowIn) (key, reason string) {
 	if !in.hasRun || in.fixingPlan() || in.panel == nil || in.panel.RunID == "" {
 		return "", ""
 	}
+	if in.run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+		// A Manual run never moves by itself: its idle tasks wait for the
+		// owner's command (manualTurn), not for a worker that never comes.
+		return "", ""
+	}
 	b := in.v.board
 	if b.Run.UserPaused || in.run.Pause != nil || in.v.ownerWaits() {
 		return "", ""

@@ -2885,6 +2885,7 @@ func (w *Workspace) marshalSettings(ctx context.Context, args []string) (string,
 		if active {
 			return "", marshal.ErrWorkModeLocked
 		}
+		w.releaseWorkModeHold()
 		return fmt.Sprintf("Work mode is set to %s.", next.EffectiveWorkMode()), nil
 	}
 	revision, changes, err := service.Store.CommitMarshalSettings(ctx, service.ProjectID, next, record.Revision, actor)
@@ -2897,6 +2898,8 @@ func (w *Workspace) marshalSettings(ctx context.Context, args []string) (string,
 		}
 	}
 	if key == "work-mode" {
+		// publishSettingChange started the held chat or restarted a live one
+		// (workModeChanged).
 		w.requestRepaint()
 		return fmt.Sprintf("Work mode set to %s.", next.EffectiveWorkMode()), nil
 	}
