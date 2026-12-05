@@ -18156,8 +18156,8 @@
     },
     {
       "path": "internal/webboard/architecture_test.go",
-      "sha256": "fecf5e3ccc1790ffdf66ed2b3334c73c96315acebe6c5b2a35bd7145630747d5",
-      "bytes": 3250
+      "sha256": "7cf7f94f392e83fc3d715698c4a7c2a0984c8b0d33ec411f45697674850c6d11",
+      "bytes": 3992
     },
     {
       "path": "internal/webboard/commands.go",
@@ -18206,8 +18206,8 @@
     },
     {
       "path": "internal/webboard/page/app.css",
-      "sha256": "b98cd36ea20d4544915c9a13dbca4494352027abba096de7a565fd6b12e8018c",
-      "bytes": 33220
+      "sha256": "d608c6a89dc06a0fca9e03bd2b842da794ed1bae89722a63bd6fb57bc6e218e7",
+      "bytes": 33191
     },
     {
       "path": "internal/webboard/page/app.js",
