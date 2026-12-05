@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -30,9 +31,9 @@ func TestRespawnSeparatesOperatorAndWorkerAuthority(t *testing.T) {
 	if err := RespawnOperatorWindowIn(t.Context(), "%1", dir, operator); err != nil {
 		t.Fatalf("trusted client lost operator authority: %v", err)
 	}
-	worker := []string{"/bin/sh", "-c", `test ! -r "$1" && test -z "$MARSHAL_OPERATOR_TOKEN"`, "worker", credential}
+	worker := []string{"/bin/sh", "-c", `test -z "$MARSHAL_OPERATOR_TOKEN" && { [ "$2" = false ] || test ! -r "$1"; }`, "worker", credential, strconv.FormatBool(workerlaunch.OSConfinement)}
 	if err := RespawnWindowIn(t.Context(), "%1", dir, worker); err != nil {
-		t.Fatalf("worker respawn did not confine authority: %v", err)
+		t.Fatalf("worker respawn did not isolate operator authority: %v", err)
 	}
 }
 

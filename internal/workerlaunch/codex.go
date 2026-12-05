@@ -1,6 +1,7 @@
 package workerlaunch
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -146,13 +147,16 @@ func codexMCPRelay(argv []string) string {
 	if len(args) != 2 || args[0] != "-U" {
 		return ""
 	}
-	path := args[1]
+	path := filepath.Clean(args[1])
+	if path != args[1] || !filepath.IsAbs(path) {
+		return ""
+	}
 	workerSockets.Lock()
-	identity, scoped := workerSockets.identities[path], workerSockets.scoped[path]
+	identity, registered := workerSockets.identities[path], workerSockets.scoped[path]
 	workerSockets.Unlock()
-	if scoped {
-		if info, err := os.Lstat(path); err == nil && os.SameFile(info, identity) {
-			return path
+	if registered != "" {
+		if info, err := os.Lstat(registered); err == nil && os.SameFile(info, identity) {
+			return registered
 		}
 	}
 	return ""
@@ -309,28 +313,57 @@ func codexFilesystemProfile(env []string, dir string, additionalRoots []string, 
 			}
 		}
 	}
-	tempParent := os.TempDir()
-	if planner {
-		tempParent = statepath.Path(root, "marshal")
-		if err := statepath.CheckPath(root, tempParent); err != nil {
-			return "", "", err
-		}
-		if err := os.MkdirAll(tempParent, 0700); err != nil {
-			return "", "", err
-		}
-	}
-	canonicalParent, err := filepath.EvalSymlinks(tempParent)
+	temp, err := codexTemporaryDirectory(root, planner)
 	if err != nil {
 		return "", "", err
 	}
-	if planner && canonicalParent != tempParent {
-		return "", "", fmt.Errorf("aliased planner temporary directory parent %q", tempParent)
-	}
-	temp, err := os.MkdirTemp(canonicalParent, "codex-tmp-")
-	if err != nil {
-		return "", "", fmt.Errorf("create private Codex TMPDIR: %w", err)
-	}
 	return profile + darwinFileRule("allow file-write*", temp), temp, nil
+}
+
+func codexTemporaryDirectory(root string, planner bool) (string, error) {
+	if !planner {
+		parent, err := filepath.EvalSymlinks(os.TempDir())
+		if err != nil {
+			return "", err
+		}
+		temp, err := os.MkdirTemp(parent, "codex-tmp-")
+		if err != nil {
+			return "", fmt.Errorf("create private Codex TMPDIR: %w", err)
+		}
+		return temp, nil
+	}
+
+	parent := statepath.Path("", "marshal")
+	tempParent := filepath.Clean(filepath.Join(root, parent))
+	if err := statepath.CheckPath(root, tempParent); err != nil {
+		return "", err
+	}
+	project, err := os.OpenRoot(root)
+	if err != nil {
+		return "", err
+	}
+	defer project.Close()
+	if err := project.MkdirAll(parent, 0700); err != nil {
+		return "", err
+	}
+	canonicalParent, err := filepath.EvalSymlinks(tempParent)
+	if err != nil {
+		return "", err
+	}
+	if canonicalParent != tempParent {
+		return "", fmt.Errorf("aliased planner temporary directory parent %q", tempParent)
+	}
+	for {
+		name := filepath.Join(parent, "codex-tmp-"+rand.Text())
+		err := project.Mkdir(name, 0700)
+		if os.IsExist(err) {
+			continue
+		}
+		if err != nil {
+			return "", fmt.Errorf("create private Codex TMPDIR: %w", err)
+		}
+		return filepath.Join(root, name), nil
+	}
 }
 
 func darwinFileRule(operation, path string) string {

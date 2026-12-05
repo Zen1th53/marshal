@@ -4,9 +4,10 @@
 
 - **The default edition no longer wraps coding agents in Marshal's own OS
   sandbox.** Codex, Claude, Antigravity and OpenCode each run inside their own
-  sandbox and permission modes: the Codex planner writes only its plan output
-  directory, Codex workers write only their task worktree, and Claude workers
-  use `acceptEdits`. The governed edition keeps Marshal's confinement.
+  sandbox and permission modes. The Codex planner writes only to its plan and
+  proposal directories. Codex workers start in the task worktree and run in
+  Codex's `workspace-write` mode. Claude workers use `acceptEdits`. The governed
+  edition keeps Marshal's confinement.
 
 ## Fixed
 
@@ -16,8 +17,8 @@
 - **A crashing Marshal chat no longer restarts forever.** After three fast exits
   the chat stops, shows the last error, and offers a retry. The header no longer
   says `live` for a dead chat.
-- **A message is no longer lost when the chat fails.** Marshal keeps it and puts
-  it back in the input.
+- **A message is no longer lost when the chat fails.** Marshal keeps it pending
+  and restores it when the input is empty.
 - **Enter on the Board opens the Marshal chat**, as its label says. F11 focuses
   an open chat, or opens a dead one again.
 - **`marshal serve` binds with a long home directory path.** Marshal falls back

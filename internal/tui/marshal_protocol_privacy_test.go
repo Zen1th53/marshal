@@ -5,7 +5,7 @@ package tui
 import (
 	"context"
 	"errors"
-	"github.com/Zen1th53/marshal/internal/statepath"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +15,8 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/memory/importer"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/statepath"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 func TestMarshalLaunchHiddenProtocolMatrix(t *testing.T) {
@@ -84,7 +86,12 @@ func TestMarshalLaunchHiddenProtocolMatrix(t *testing.T) {
 					}
 				}
 				wantHidden := strings.TrimSpace(protocol)
-				if provider == "antigravity" {
+				switch provider {
+				case "codex":
+					if !workerlaunch.OSConfinement {
+						wantHidden += fmt.Sprintf("\n\nThe project root is %q. Your session starts in the plan output directory. Resolve project-relative paths in the protocol against the project root, including the plan pack, draft, ready marker and proposals.", root)
+					}
+				case "antigravity":
 					// The test project has no .agents/mcp_config.json of its
 					// own, so the session attaches MARSHAL's server there.
 					wantHidden += "\n\n" + antigravityWorkspaceMCPNote

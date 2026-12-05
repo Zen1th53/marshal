@@ -13,8 +13,8 @@ var workerSockets = struct {
 	sync.Mutex
 	paths      map[string]int
 	identities map[string]os.FileInfo
-	scoped     map[string]bool
-}{paths: make(map[string]int), identities: make(map[string]os.FileInfo), scoped: make(map[string]bool)}
+	scoped     map[string]string
+}{paths: make(map[string]int), identities: make(map[string]os.FileInfo), scoped: make(map[string]string)}
 
 // RegisterWorkerSocket grants subsequently prepared workers access to a trusted
 // worker-protocol listener. Call only from the host after creating the listener;
@@ -69,13 +69,15 @@ func registerWorkerSocket(path string, scoped bool) (func(), error) {
 		}
 	}
 	workerSockets.Lock()
-	if original, ok := workerSockets.identities[canonical]; ok && (!os.SameFile(original, info) || workerSockets.scoped[canonical] != scoped) {
+	if original, ok := workerSockets.identities[canonical]; ok && (!os.SameFile(original, info) || (workerSockets.scoped[canonical] != "") != scoped) {
 		workerSockets.Unlock()
 		return nil, fmt.Errorf("worker endpoint changed while registered")
 	}
 	workerSockets.identities[canonical] = info
 	workerSockets.paths[canonical]++
-	workerSockets.scoped[canonical] = scoped
+	if scoped {
+		workerSockets.scoped[canonical] = canonical
+	}
 	workerSockets.Unlock()
 	var once sync.Once
 	return func() {
@@ -97,7 +99,7 @@ func allowedWorkerSockets() []string {
 	defer workerSockets.Unlock()
 	paths := make([]string, 0, len(workerSockets.paths))
 	for path := range workerSockets.paths {
-		if !workerSockets.scoped[path] {
+		if workerSockets.scoped[path] == "" {
 			paths = append(paths, path)
 		}
 	}
