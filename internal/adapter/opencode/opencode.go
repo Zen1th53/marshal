@@ -16,7 +16,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/opencodecli"
 	"github.com/Zen1th53/marshal/internal/sessionmcp"
 	"github.com/Zen1th53/marshal/internal/workerenv"
-	"github.com/Zen1th53/marshal/internal/workerterminal"
 )
 
 type Client struct {
@@ -134,7 +133,7 @@ func (c *Client) Run(ctx context.Context, request adapter.Request) (adapter.Resu
 	defer cleanup()
 	if !sandboxed {
 		var removeState func()
-		env, removeState, err = opencodecli.WorkerEnvironment(ctx, env, args, modelOpt, c.runAuth)
+		env, removeState, err = opencodecli.WorkerEnvironment(env, args)
 		if err != nil {
 			return adapter.Result{}, fmt.Errorf("prepare OpenCode worker state: %w", err)
 		}
@@ -167,18 +166,6 @@ func (c *Client) Run(ctx context.Context, request adapter.Request) (adapter.Resu
 		result.Status = adapter.StatusBlocked
 	}
 	return result, nil
-}
-
-func (c *Client) runAuth(ctx context.Context, dir string, args, env []string, stdin []byte) ([]byte, []byte, error) {
-	// Keep credential I/O off the task terminal and its lifecycle record.
-	ctx = workerterminal.WithHost(ctx, nil)
-	ctx = workerterminal.WithLifecycle(ctx, nil)
-	ctx = workerterminal.WithCompletion(ctx, nil)
-	result, err := c.runner.Run(ctx, adapter.Command{Path: c.binary, Dir: dir, Args: args, Env: env, Stdin: stdin})
-	if err == nil && (result.ExitCode != 0 || result.TimedOut || result.Cancelled || result.OutputTruncated) {
-		err = fmt.Errorf("OpenCode auth command did not complete")
-	}
-	return result.Stdout, result.Stderr, err
 }
 
 func (c *Client) Status(context.Context, string) (adapter.Status, error) {

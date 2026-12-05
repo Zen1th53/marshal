@@ -1,7 +1,6 @@
 package opencodecli
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -100,64 +99,54 @@ func TestTwoXWithoutStandaloneIsRejected(t *testing.T) {
 	}
 }
 
-func TestWorkerEnvironmentSeedsSelectedCredentials(t *testing.T) {
-	const credentials = `[{"integrationID":"opencode-go","secret":"fixture-credential"}]`
-	source := []string{"OPENCODE_DB=owner.db", "XDG_DATA_HOME=/owner/data", "XDG_STATE_HOME=/owner/state"}
-	var calls int
-	auth := func(_ context.Context, dir string, args, env []string, stdin []byte) ([]byte, []byte, error) {
-		calls++
-		switch {
-		case slices.Equal(args, []string{"auth", "export", "--standalone", "--", "opencode-go"}):
-			if string(stdin) != "" || !slices.Contains(env, "OPENCODE_DB=owner.db") || !slices.Contains(env, "XDG_DATA_HOME=/owner/data") {
-				t.Fatal("export did not use owner credential storage")
+func TestWorkerEnvironmentPreservesOwnerCredentials(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		db   string
+	}{
+		{"current default database", []string{"run", "--standalone"}, ""},
+		{"current custom database", []string{"run", "--standalone"}, "owner.db"},
+		{"legacy", []string{"run"}, "owner.db"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := []string{"XDG_DATA_HOME=/owner/data", "XDG_STATE_HOME=/owner/state", "OPENCODE_PTY_SOCKET_DIR=/owner/socket"}
+			if tc.db != "" {
+				source = append(source, "OPENCODE_DB="+tc.db)
 			}
-			return []byte(credentials), nil, nil
-		case slices.Equal(args, []string{"auth", "import", "--standalone"}):
-			db := filepath.Join(dir, "opencode.db")
-			if string(stdin) != credentials || !slices.Contains(env, "OPENCODE_DB="+db) || slices.Contains(env, "XDG_DATA_HOME=/owner/data") {
-				t.Fatal("import did not use the selected credentials and private storage")
+			dirs := map[string]bool{}
+			for range 2 {
+				env, cleanup, err := WorkerEnvironment(source, tc.args)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(cleanup)
+				got := map[string]string{}
+				for _, entry := range env {
+					key, value, _ := strings.Cut(entry, "=")
+					if _, duplicate := got[key]; duplicate {
+						t.Fatalf("duplicate environment entry for %s", key)
+					}
+					got[key] = value
+				}
+				dir := got["XDG_STATE_HOME"]
+				info, err := os.Stat(dir)
+				if err != nil || info.Mode().Perm() != 0700 || dir == "/owner/state" || dirs[dir] || got["OPENCODE_PTY_SOCKET_DIR"] != dir {
+					t.Fatalf("worker runtime directory is not private and unique: %q, %v", dir, err)
+				}
+				dirs[dir] = true
+				wantDB := tc.db
+				if tc.name == "legacy" {
+					wantDB = filepath.Join(dir, "opencode.db")
+				}
+				if db, present := got["OPENCODE_DB"]; db != wantDB || present != (wantDB != "") || got["XDG_DATA_HOME"] != "/owner/data" {
+					t.Fatal("worker did not keep its OpenCode credential storage")
+				}
+				cleanup()
+				if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("worker state remained after cleanup: %v", err)
+				}
 			}
-			return nil, nil, os.WriteFile(db, stdin, 0600)
-		default:
-			t.Fatalf("unexpected auth invocation %v", args)
-			return nil, nil, errors.New("unexpected auth invocation")
-		}
-	}
-
-	dirs := map[string]bool{}
-	var cleanups []func()
-	for range 2 {
-		env, cleanup, err := WorkerEnvironment(t.Context(), source, []string{"run", "--standalone"}, "opencode-go/test-model", auth)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(cleanup)
-		cleanups = append(cleanups, cleanup)
-		var db string
-		for _, entry := range env {
-			if value, ok := strings.CutPrefix(entry, "OPENCODE_DB="); ok {
-				db = value
-			}
-		}
-		dir := filepath.Dir(db)
-		info, err := os.Stat(dir)
-		if err != nil || info.Mode().Perm() != 0700 || dirs[dir] {
-			t.Fatalf("worker database directory is not private and unique: %q, %v", dir, err)
-		}
-		dirs[dir] = true
-		if got, err := os.ReadFile(db); err != nil || string(got) != credentials {
-			t.Fatal("worker did not inherit the selected credentials")
-		}
-	}
-	for _, cleanup := range cleanups {
-		cleanup()
-	}
-	for dir := range dirs {
-		if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("worker state remained after cleanup: %v", err)
-		}
-	}
-	if calls != 4 {
-		t.Fatalf("expected one export and import per worker, got %d calls", calls)
+		})
 	}
 }

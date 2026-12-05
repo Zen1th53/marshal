@@ -2322,7 +2322,7 @@ features:
       - internal/webboard/page/app.js
     tests:
       - internal/app.TestExtremeGovernedRuntimeSameOpenCodeModelOverlaps
-      - internal/opencodecli.TestWorkerEnvironmentSeedsSelectedCredentials
+      - internal/opencodecli.TestWorkerEnvironmentPreservesOwnerCredentials
       - internal/app.TestExtremePerProviderCaps
       - internal/tui.TestBoardShowsSeparateSameModelWorkers
     docs:

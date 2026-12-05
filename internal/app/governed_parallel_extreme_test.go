@@ -94,8 +94,6 @@ func (r parallelOpenCodeRunner) Run(ctx context.Context, cmd adapter.Command) (a
 		return adapter.ProcessResult{Stdout: []byte("2.4.1")}, nil
 	case slices.Equal(cmd.Args, []string{"run", "--help"}):
 		return adapter.ProcessResult{Stdout: []byte("opencode run\n--format json\n--model\n--standalone\n")}, nil
-	case slices.Equal(cmd.Args, []string{"auth", "export", "--standalone", "--", "opencode-go"}):
-		return adapter.ProcessResult{Stdout: []byte("[]")}, nil
 	}
 	start := time.Now()
 	execution.AcknowledgeWorkerLaunch(ctx)
@@ -229,8 +227,8 @@ func TestExtremeGovernedRuntimeSameOpenCodeModelOverlaps(t *testing.T) {
 				env[key] = value
 			}
 			dir := env["OPENCODE_PTY_SOCKET_DIR"]
-			if env["OPENCODE_DB"] != filepath.Join(dir, "opencode.db") || dir == "" || dir == "/operator/shared" || dir != env["XDG_STATE_HOME"] || stateDirs[dir] {
-				t.Fatal("OpenCode workers shared session or socket state")
+			if env["OPENCODE_DB"] != "operator.db" || dir == "" || dir == "/operator/shared" || dir != env["XDG_STATE_HOME"] || stateDirs[dir] {
+				t.Fatal("OpenCode workers lost the owner database or shared runtime state")
 			}
 			stateDirs[dir] = true
 			var config struct {

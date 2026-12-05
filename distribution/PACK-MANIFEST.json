@@ -536,8 +536,8 @@
     },
     {
       "path": "docs/configuration.md",
-      "sha256": "b6aa3f953e124e8e7ed03a30baa45278470521d45b0e47dd6e7a700536367e15",
-      "bytes": 29524
+      "sha256": "6bca347440c5e076d450c876075855b7df65c88119434c837a698f7cc95ef73f",
+      "bytes": 29702
     },
     {
       "path": "docs/faq.md",
@@ -546,8 +546,8 @@
     },
     {
       "path": "docs/features.yaml",
-      "sha256": "d0e16b388c3b30b8fafbd132f59e613990e43f3d31c469558ae7d5c8a8d3b3b1",
-      "bytes": 137920
+      "sha256": "025e0e9c61011f1f7b91703ec163de56e2b009fb71aeb1f7c87305ce4c2cbaf9",
+      "bytes": 137921
     },
     {
       "path": "docs/getting-started.md",
@@ -871,8 +871,8 @@
     },
     {
       "path": "internal/adapter/opencode/opencode.go",
-      "sha256": "3727fb49956adec983ac000292d0dfeb0354c17e1cfbe801f37e57ac28937984",
-      "bytes": 10787
+      "sha256": "d029ba7a74f6dc35c117d3d5626f9cd57b39ab08e616893330c4302ecc6affd7",
+      "bytes": 10052
     },
     {
       "path": "internal/adapter/opencode/opencode_test.go",
@@ -2291,8 +2291,8 @@
     },
     {
       "path": "internal/app/governed_parallel_extreme_test.go",
-      "sha256": "69baea06fc9821ff7828f63392f2d793da9a55acb7bed9eab06e0189d777524b",
-      "bytes": 23490
+      "sha256": "f648d85dd19e7c1dc73ed3b0ba023c74077863815781aed04fd5f2763f42b491",
+      "bytes": 23334
     },
     {
       "path": "internal/app/handin_identity.go",
@@ -4026,8 +4026,8 @@
     },
     {
       "path": "internal/app/opencode_limits_test.go",
-      "sha256": "8694569b82cd9027734273a734d3a197f62a48871164af0286872750fa0465f1",
-      "bytes": 7365
+      "sha256": "4b22da9b4b16df765d2f844ef8bd671d735ed936d7bb52d2d11a4f9afbc7bd73",
+      "bytes": 7391
     },
     {
       "path": "internal/app/opencode_pinned.go",
@@ -8696,8 +8696,8 @@
     },
     {
       "path": "internal/marshal/driver/native.go",
-      "sha256": "57aa21ddd79b8d58feaffc58368ce8b6f399277865133f02c75acecec1dbc474",
-      "bytes": 16912
+      "sha256": "2738b64072dca5be61881691af93d7719cefe3796a8a4566600440eece6cae06",
+      "bytes": 16506
     },
     {
       "path": "internal/marshal/driver/opencode_contract_test.go",
@@ -10046,18 +10046,18 @@
     },
     {
       "path": "internal/opencodecli/contract_test.go",
-      "sha256": "037c26927bab31ac950ffbd26a5d30c90fa114098dbcc4dbad24d68756a36bc2",
-      "bytes": 5950
+      "sha256": "367e6b32c48731a2709935f19d02d0d008ccf06489215f2397cb679cce5c5eb4",
+      "bytes": 5368
     },
     {
       "path": "internal/opencodecli/stream.go",
-      "sha256": "644fc63b898c79c8f07b0fd69fcef8e616f7f4cfd577dbbb8ffd016d161402b9",
-      "bytes": 1965
+      "sha256": "5cb12e97f8e5c273667d7ad22ac54e42d6b05f3f6a73b4ced9fdf0e6c67bec13",
+      "bytes": 2358
     },
     {
       "path": "internal/opencodecli/worker_environment.go",
-      "sha256": "d9029dcdf8390335aa702ce63244eb6d263b2f3d7620cb5200a0b0971c3e0ca5",
-      "bytes": 3286
+      "sha256": "58dd66d652b72a9faaf6f641645d67bcea5dd53f03b2e18cee6b867c0b8090ef",
+      "bytes": 1361
     },
     {
       "path": "internal/optimization/adversarial_test.go",
@@ -19321,8 +19321,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "86c9e0391f66b60ba56a2dbaeaf3bb36d59e327b710363f539a3d90e41fde728",
-      "bytes": 560830
+      "sha256": "9432c3acf16f39da5b6395a14802355683fa4a11b7fbac9d435901952df1f201",
+      "bytes": 560129
     },
     {
       "path": "tools/extreme/prq/main_default.go",

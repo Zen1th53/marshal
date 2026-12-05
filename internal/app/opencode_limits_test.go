@@ -33,7 +33,7 @@ func (r openCodeErrorRunner) stream() string {
 	case openCodeErrorCases[0].message:
 		return fmt.Sprintf(`{"type":"error","sessionID":"ses-test","error":{"type":"provider.go-limit","message":%q,"status":429,"retryAfterMs":14400123,"response":{"body":"opaque-upstream-response"}}}`, string(r))
 	case openCodeErrorCases[1].message:
-		return fmt.Sprintf(`{"type":"error","sessionID":"ses-test","error":{"type":"provider.auth","message":%q,"status":401,"response":{"body":"opaque-upstream-response"}}}`, string(r)+" (token: "+openCodeTestSecret+")")
+		return fmt.Sprintf(`{"type":"error","sessionID":"ses-test","error":{"type":"provider.auth","message":%q,"status":401,"response":{"body":"opaque-upstream-response"}}}`, string(r)+" (token: "+openCodeTestSecret+")\nopaque-upstream-response")
 	default:
 		return fmt.Sprintf(`{"type":"error","sessionID":"ses-test","error":{"name":"APIError","data":{"message":%q}}}`, string(r))
 	}

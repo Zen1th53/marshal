@@ -2,6 +2,7 @@ package opencodecli
 
 import (
 	"math"
+	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/adapter"
@@ -38,6 +39,15 @@ func ParseErrorEvent(event map[string]any) *StreamError {
 		data = legacy
 	}
 	message, _ := data["message"].(string)
+	// Some upstream errors echo the response body in the diagnostic itself.
+	response, _ := data["response"].(map[string]any)
+	body, _ := response["body"].(string)
+	legacyBody, _ := data["responseBody"].(string)
+	for _, raw := range []string{body, legacyBody} {
+		if raw = strings.TrimSpace(raw); raw != "" {
+			message = strings.ReplaceAll(message, raw, "[response omitted]")
+		}
+	}
 	status, _ := data["status"].(float64)
 	if status == 0 {
 		status, _ = data["statusCode"].(float64)

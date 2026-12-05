@@ -196,7 +196,7 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 	if openCodeWorker {
 		var removeState func()
 		var err error
-		env, removeState, err = opencodecli.WorkerEnvironment(ctx, env, argv, req.Model, n.openCodeAuth)
+		env, removeState, err = opencodecli.WorkerEnvironment(env, argv)
 		if err != nil {
 			cleanup()
 			return nil, nil, fmt.Errorf("prepare OpenCode worker state: %w", err)
@@ -357,16 +357,6 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 	}
 	start.Process = identity
 	return h, start, nil
-}
-
-func (n Native) openCodeAuth(ctx context.Context, dir string, args, env []string, stdin []byte) ([]byte, []byte, error) {
-	cmd := exec.CommandContext(ctx, n.Binary, args...)
-	cmd.Dir, cmd.Env = dir, env
-	cmd.Stdin = bytes.NewReader(stdin)
-	stderr := &capBuffer{limit: maxOutput}
-	cmd.Stderr = stderr
-	out, err := workerlaunch.Output(cmd)
-	return out, stderr.Bytes(), err
 }
 
 // Wait assembles the hand-in once the CLI exits. A worker that exits with an
