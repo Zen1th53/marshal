@@ -203,7 +203,9 @@ func TestManualChatOrderNeedsOwnerTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := mustSubmitChat(t, w, l, `{"submission_id":"own-1","proposal":{"action":"stage","stage":"check"}}`)
-	if r.State != "applied" || !strings.Contains(r.Reason, "check started") {
+	// The stage is taken and answered with its result, in plain words: here
+	// there is no run to check yet.
+	if r.State != "rejected" || !strings.Contains(r.Reason, "There is no open run yet") {
 		t.Fatalf("owner turn stage = %+v", r)
 	}
 

@@ -10,6 +10,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
@@ -145,5 +146,8 @@ func TestManualStageErrorsAreSentences(t *testing.T) {
 		if uncheckedProvider(err) == "" && !strings.Contains(got, "architecture") {
 			t.Fatalf("%v reads %q", err, got)
 		}
+	}
+	if got := manualPlainError(fmt.Errorf("%w: marshal_runs", model.ErrNotFound)).Error(); !strings.HasPrefix(got, "There is no open run yet") {
+		t.Fatalf("no run reads %q", got)
 	}
 }

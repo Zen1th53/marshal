@@ -8,6 +8,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
@@ -210,6 +211,8 @@ func manualPlainError(err error) error {
 	case errors.As(err, &unchecked):
 		// Already a sentence naming the provider and the key that checks it.
 		return plainSentence(unchecked.Error(), err)
+	case errors.Is(err, model.ErrNotFound) && strings.Contains(err.Error(), "marshal_runs"):
+		return plainSentence("There is no open run yet. Give an order first: MARSHAL adds it to a new run as a task.", err)
 	case errors.Is(err, projectcontext.ErrReviewPending):
 		return plainSentence("This run's review needs the project's accepted architecture, which is not accepted yet. Accept it on the Web Board (w), or accept the task without review.", err)
 	}

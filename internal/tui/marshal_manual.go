@@ -22,6 +22,8 @@ const manualPlanningUsage = `  /marshal plan [<goal>]           Save requirement
   /marshal review <task>           Review one hand-in
   /marshal merge <task>            Integrate one accepted task
   /marshal check                   Run the final check
+  /marshal close                   Deliver the run: the merged work goes on your branch
+  y on Home                        Do the next step From you names
 `
 
 func (w *Workspace) manualMode(ctx context.Context) (bool, error) {
