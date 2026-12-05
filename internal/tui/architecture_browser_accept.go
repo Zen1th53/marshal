@@ -260,6 +260,11 @@ func architectureCause(err error) string {
 }
 
 func (w *Workspace) manualBrowserAccepted(_ json.RawMessage) {
+	// Accepted: the Board's card for it goes away.
+	m := w.marshalSession()
+	m.mu.Lock()
+	m.manualArchitecture = nil
+	m.mu.Unlock()
 	w.RecordActivity("Architecture accepted. Use /marshal tasks to prepare tasks.")
 	w.wakeArch()
 	w.requestRepaint()

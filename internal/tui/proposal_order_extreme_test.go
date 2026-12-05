@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -305,4 +306,65 @@ func TestChatCallWaitFitsTheCallDeadline(t *testing.T) {
 	if got := chatCallWait(short, 45*time.Second); got != 0 {
 		t.Fatalf("a call shorter than the margin: %v", got)
 	}
+}
+
+// A Manual architecture ordered in the chat is prepared without a browser
+// and has no project contract behind it, yet the owner accepts it in the
+// terminal: its card is on the Board, o focuses it and Enter twice runs the
+// review's own Accept. Once accepted, the card goes away.
+func TestManualChatArchitectureIsAcceptedOnTheBoard(t *testing.T) {
+	w, l := manualChatLease(t)
+	enableManualPlanningForTest(t, w)
+	manualTestModel(t, w)
+	w.noteMarshalTurn("owner-turn", true)
+	r := mustSubmitChat(t, w, l, `{"submission_id":"arch-o","proposal":{"action":"stage","stage":"architecture","value":"Document the interface"}}`)
+	if r.State != "applied" || !strings.Contains(r.Reason, "Architecture review is ready") {
+		t.Fatalf("architecture stage receipt = %+v", r)
+	}
+	var gate ownerGate
+	orderWaitFor(t, "the architecture card", func() bool {
+		for _, g := range w.ownerGates(nil) {
+			if g.kind == decisionArchitecture {
+				gate = g
+				return true
+			}
+		}
+		return false
+	})
+	if gate.contractDigest != "" || !strings.HasPrefix(gate.key, "architecture:manual:") {
+		t.Fatalf("gate = %+v", gate)
+	}
+	var accepted atomic.Int32
+	orig := architectureSessionAccept
+	t.Cleanup(func() { architectureSessionAccept = orig })
+	architectureSessionAccept = func(_ context.Context, s *app.ArchitectureReviewSession) (json.RawMessage, error) {
+		if s.URL != w.architectureLink() {
+			t.Errorf("accepted another review: %s", s.URL)
+		}
+		accepted.Add(1)
+		w.manualBrowserAccepted(nil) // the review's own hook after a saved Accept
+		return nil, nil
+	}
+	// The Board is on screen.
+	w.mu.Lock()
+	w.screen = NewScreen(NewTerminal(strings.NewReader(""), &strings.Builder{}))
+	w.homeBoard = true
+	w.mu.Unlock()
+	if !w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: 'o'}) || w.boardUI.decisionFocus != focusDecision {
+		t.Fatalf("o did not focus the architecture card: %q", orderLastOutput(w))
+	}
+	w.handleBoardKey(KeyEvent{Type: KeyEnter})
+	if accepted.Load() != 0 {
+		t.Fatal("one Enter accepted")
+	}
+	w.handleBoardKey(KeyEvent{Type: KeyEnter})
+	orderWaitFor(t, "the Accept", func() bool { return accepted.Load() == 1 })
+	orderWaitFor(t, "the card to go", func() bool {
+		for _, g := range w.ownerGates(nil) {
+			if g.kind == decisionArchitecture {
+				return false
+			}
+		}
+		return true
+	})
 }

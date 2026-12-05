@@ -368,6 +368,7 @@ func (w *Workspace) openManualArchitecture(turn context.Context, m *marshalSessi
 	m.mu.Lock()
 	m.architecture = session
 	m.manualArchitectureGoal = goal
+	m.manualArchitecture = session
 	m.mu.Unlock()
 	if !w.startBackground(viewCtx, func(ctx context.Context) {
 		defer cancel()

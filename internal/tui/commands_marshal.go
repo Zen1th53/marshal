@@ -112,14 +112,18 @@ type marshalSession struct {
 	nextStop []string
 	// onIdle runs after a reserved step finishes when a switch or a task move
 	// is queued.
-	onIdle                    func()
-	integrityAlertRunID       string
-	approving                 bool
-	amended                   bool
-	pending                   *marshalAmendment
-	approvals                 map[string]bool
-	architecture              *app.ArchitectureReviewSession
-	manualArchitectureGoal    model.GoalContract
+	onIdle                 func()
+	integrityAlertRunID    string
+	approving              bool
+	amended                bool
+	pending                *marshalAmendment
+	approvals              map[string]bool
+	architecture           *app.ArchitectureReviewSession
+	manualArchitectureGoal model.GoalContract
+	// manualArchitecture is the standalone Manual review the owner ordered
+	// (no project contract behind it) until it is accepted or closes: the
+	// Board's architecture card offers its Accept.
+	manualArchitecture        *app.ArchitectureReviewSession
 	manualArchitectureRequest string
 	architectureStarting      bool
 	architectureOccurrences   []string
