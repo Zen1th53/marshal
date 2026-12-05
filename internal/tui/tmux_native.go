@@ -388,6 +388,10 @@ func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) er
 	if err == nil {
 		args, env, dir, err = w.prepareMarshalChatMCP(provider, projectRoot, args, env, dir)
 	}
+	if err == nil && canonicalNeutralProvider(provider) == "opencode" {
+		// OpenCode's model and its subagents are set in its config.
+		env, err = w.openCodeSessionEnv(ctx, env, false)
+	}
 	if err != nil {
 		dir.remove()
 		return err
@@ -603,6 +607,9 @@ func (w *Workspace) respawnMarshalChat(ctx context.Context, agent *activeTmuxAge
 	}
 	if err == nil {
 		resumeArgs, env, dir, err = w.prepareMarshalChatMCP(provider, root, resumeArgs, env, dir)
+	}
+	if err == nil && canonicalNeutralProvider(provider) == "opencode" {
+		env, err = w.openCodeSessionEnv(ctx, env, false)
 	}
 	if err != nil {
 		dir.remove()

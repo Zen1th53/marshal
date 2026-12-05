@@ -387,7 +387,7 @@ func (w *Workspace) providerChecked(provider string) {
 // "not checked yet": the Marshal's provider, which it lists first, then each
 // installed worker provider in v2ProviderOrder.
 func v2NextUnchecked(in v2MarshalIn) string {
-	if prov := in.marshalProvider(); prov != "" && in.provider(prov).State == "unchecked" {
+	if prov := in.marshalProvider(); prov != "" && in.marshalSide(prov).State == "unchecked" {
 		return prov
 	}
 	for _, name := range v2ProviderOrder {

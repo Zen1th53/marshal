@@ -317,6 +317,22 @@ type v2Provider struct {
 }
 
 func (in v2MarshalIn) provider(name string) v2Provider {
+	return in.providerRunning(name, in.workerModelID(name))
+}
+
+// marshalSide is provider for the Marshal's own role: its limit is judged on
+// the model the Marshal chat runs (agy: Gemini 4 Neon, marshalChatModelID),
+// not the worker's model, so an agy whose "Claude and GPT" family is spent
+// still leads on Gemini as the picker and the chat launch say.
+func (in v2MarshalIn) marshalSide(name string) v2Provider {
+	if model := marshalChatModelID(name); model != "" {
+		return in.providerRunning(name, model)
+	}
+	return in.provider(name)
+}
+
+// providerRunning is provider with its limit judged on modelID.
+func (in v2MarshalIn) providerRunning(name, modelID string) v2Provider {
 	p := v2Provider{Name: name, Left: -1, Lanes: in.Lanes[name]}
 	installed := in.Probe.Installed
 	if !in.Probed {
@@ -327,7 +343,7 @@ func (in v2MarshalIn) provider(name string) v2Provider {
 	}
 	q, hasQuota := in.Quotas[name]
 	st, listed := in.Providers[name]
-	p.ModelID = in.workerModelID(name)
+	p.ModelID = modelID
 	if win, ok := modelBinding(q, p.ModelID); ok {
 		p.Left, p.Window = usageLeft(win), win
 	}
@@ -467,7 +483,7 @@ func buildV2Ready(in v2MarshalIn) vm.Readiness {
 			add(vm.Check{Mark: "bad", Label: "Marshal", Text: "no Marshal provider chosen yet", Tag: "choose", Hint: "m picks the provider the Marshal runs on"})
 		}
 	} else {
-		p := in.provider(prov)
+		p := in.marshalSide(prov)
 		name := prov
 		if model := buildV2Marshal(in).Model; model != "" {
 			name += " · " + model

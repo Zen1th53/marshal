@@ -72,8 +72,25 @@ func TestExtremeOpenCodeMarshalSelectionProtocolKickoffAndResume(t *testing.T) {
 				}
 			}
 			t.Setenv("OPENCODE_CONFIG_CONTENT", `{"instructions":["existing.md"],"theme":"system"}`)
-			if err := w.startMarshalChat(t.Context(), root); err == nil || marshalStartCause(err) == nil || !strings.Contains(marshalStartCause(err).Error(), "falling back to scoped tool-only read") {
-				t.Fatalf("OpenCode launch without OS confinement: %v (%v)", err, marshalStartCause(err))
+			// The default edition starts OpenCode under its own permission
+			// modes: no OS isolation is needed to open the chat.
+			if err := w.startMarshalChat(t.Context(), root); err != nil {
+				if cause := marshalStartCause(err); cause != nil && strings.Contains(cause.Error(), "read-only launch settings failed") {
+					t.Fatalf("OpenCode launch refused for want of OS confinement: %v (%v)", err, cause)
+				}
+			}
+			// The started chat is stopped here: the checks below install
+			// their own chat agent in its place.
+			w.tmuxMu.Lock()
+			started := w.tmuxActiveWins["marshal-chat"]
+			w.tmuxMu.Unlock()
+			if started != nil {
+				if started.cancel != nil {
+					started.cancel()
+				}
+				if started.handle != nil && started.driver != nil {
+					_ = started.driver.Cancel(started.handle)
+				}
 			}
 			brief, err := w.currentMarshalRoleBriefing(t.Context(), provider)
 			if err != nil {

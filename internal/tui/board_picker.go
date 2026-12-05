@@ -53,6 +53,13 @@ type pickerCand struct {
 	// offer is, for a provider that reports model families instead of
 	// figures (agy), the short family summary shown in place of a figure.
 	offer string
+	// family is, for a provider whose limits are per model family (agy),
+	// the family the figure is for ("Gemini"); "" otherwise.
+	family string
+	// model is, for OpenCode (which reports no model of its own), the model
+	// it would run: the owner's choice, MARSHAL_OPENCODE_MODEL or its last
+	// check; "" when none is known.
+	model string
 }
 
 // pickerView is a frame's copy of the picker, read under the lock once and
@@ -112,7 +119,7 @@ func (w *Workspace) readUsageNow(now time.Time) []usage.Quota {
 // once, so callers must never call it on the paint path. P2-04's launch picker
 // and P5-02's Marshal picker share it: there is one limit/busy reader.
 func (w *Workspace) marshalCandidates(ctx context.Context) []pickerCand {
-	return w.candidatesForDrivers(ctx, app.MarshalProviders())
+	return w.candidatesFor(ctx, app.MarshalProviders(), true)
 }
 
 // candidatesForDrivers is marshalCandidates over an explicit driver list. The
@@ -121,6 +128,15 @@ func (w *Workspace) marshalCandidates(ctx context.Context) []pickerCand {
 // one limit/busy reader. providers is the row order; a provider not installed
 // is left out (P2-04's candidate rule).
 func (w *Workspace) candidatesForDrivers(ctx context.Context, providers []string) []pickerCand {
+	return w.candidatesFor(ctx, providers, false)
+}
+
+// candidatesFor is candidatesForDrivers judging each provider on the model it
+// would run in the role: the Marshal's chat model when forMarshal (agy:
+// Gemini 4 Neon, marshalChatModelID), else the model its workers run. A
+// provider whose limits are per model family (agy) is then out only when
+// that family is spent, as dispatch and the readiness check judge it.
+func (w *Workspace) candidatesFor(ctx context.Context, providers []string, forMarshal bool) []pickerCand {
 	installed := installedNeutralProviders(ctx)
 	var cands []pickerCand
 	for _, p := range providers {
@@ -152,11 +168,22 @@ func (w *Workspace) candidatesForDrivers(ctx context.Context, providers []string
 	for _, q := range reading {
 		quotas[q.Provider] = q
 	}
+	in := w.v2MarshalInput(now)
 	for i := range cands {
 		p := cands[i].provider
+		// familyRoom is when a current per-family reading, taken after the
+		// newest cooldown, shows room in the family this row would run: a
+		// provider-wide cooldown (from a run on another family) then does
+		// not mark the row out.
+		var familyRoom time.Time
 		if q, ok := quotas[p]; ok {
-			left, known, reset := providerLeft(q)
+			modelID := in.workerModelID(p)
+			if m := marshalChatModelID(p); forMarshal && m != "" {
+				modelID = m
+			}
+			left, known, reset := modelLeft(q, modelID)
 			cands[i].left, cands[i].known, cands[i].until = left, known, reset
+			cands[i].family = familyOf(q, modelID)
 			if len(q.Offer) > 0 {
 				cands[i].offer, _, _ = offerText(q)
 				// Every family spent: nothing can run on it now.
@@ -166,6 +193,9 @@ func (w *Workspace) candidatesForDrivers(ctx context.Context, providers []string
 			// picker and vitals never look different for it.
 			if known {
 				cands[i].age = readAgo(q, now)
+				if cands[i].family != "" && left > 0 && !q.Stale {
+					familyRoom = q.AsOf
+				}
 			}
 			// Only a current reading blocks. An old one at 0% may predate a
 			// reset the provider has not written yet, so it stays choosable.
@@ -177,17 +207,23 @@ func (w *Workspace) candidatesForDrivers(ctx context.Context, providers []string
 				}
 			}
 		}
+		if p == "opencode" {
+			cands[i].model = w.openCodeModel(ctx)
+		}
 		if st, ok := overview[p]; ok {
 			cands[i].busy = st.ActiveLanes > 0
-			if providerState(st, now) == "limit" {
+			if providerState(st, now) == "limit" && !(familyRoom.After(st.LastLimitAt) && !st.LastLimitAt.IsZero()) {
 				cands[i].out = true
-				if cands[i].until.IsZero() {
+				if cands[i].family != "" {
+					// The cooldown is the provider's, not the family's,
+					// and so is its reset.
+					cands[i].family, cands[i].until = "", st.LimitUntil
+				} else if cands[i].until.IsZero() {
 					cands[i].until = st.LimitUntil
 				}
 			}
 		}
 	}
-	in := w.v2MarshalInput(now)
 	// Every candidate was just found on PATH, whatever the last probe said.
 	found := map[string]bool{}
 	for name, ok := range in.Probe.Installed {
@@ -208,6 +244,28 @@ func (w *Workspace) candidatesForDrivers(ctx context.Context, providers []string
 		cands[i].readiness = pickerReadiness(in)
 	}
 	return cands
+}
+
+// modelLeft is providerLeft for the windows that limit modelID (the rule
+// dispatch applies, modelBinding): a spent family the role does not run does
+// not make the provider out.
+func modelLeft(q usage.Quota, modelID string) (left int, known bool, reset time.Time) {
+	win, ok := modelBinding(q, modelID)
+	if !ok {
+		return 0, false, time.Time{}
+	}
+	return usageLeft(win), true, win.ResetsAt
+}
+
+// familyOf names the model family whose windows decide modelID ("Gemini"),
+// for a provider whose limits are per family; "" otherwise.
+func familyOf(q usage.Quota, modelID string) string {
+	win, ok := q.ModelBinding(modelID)
+	if !ok {
+		return ""
+	}
+	family, _ := usage.SplitLabel(win.Label)
+	return family
 }
 
 // decideMarshalPicker decides whether the launch picker opens. It returns true
@@ -365,9 +423,19 @@ func (w *Workspace) handlePickerKey(ev KeyEvent) bool {
 func (w *Workspace) confirmPicker(i int) {
 	w.picker.selectionMu.Lock()
 	w.picker.mu.Lock()
-	if !w.picker.open || i < 0 || i >= len(w.picker.cands) || w.picker.cands[i].out {
+	if !w.picker.open || i < 0 || i >= len(w.picker.cands) {
 		w.picker.mu.Unlock()
 		w.picker.selectionMu.Unlock()
+		return
+	}
+	if c := w.picker.cands[i]; c.out {
+		// Never a silent no-op: the picker's own first line says why, and
+		// the selection moves to the row that was refused.
+		w.picker.sel = i
+		w.picker.reason = pickerRefusal(c, time.Now())
+		w.picker.mu.Unlock()
+		w.picker.selectionMu.Unlock()
+		w.requestRepaint()
 		return
 	}
 	p := w.picker.cands[i].provider
@@ -459,10 +527,7 @@ func (v boardVisual) pickerBody(w, h, y int) []string {
 		var figure, colour string
 		switch {
 		case c.out:
-			figure = "out of limit"
-			if !c.until.IsZero() {
-				figure += " until " + resetClock(c.until, v.now)
-			}
+			figure = outFigure(c, v.now)
 			colour = "failed"
 		case c.readiness != "":
 			figure = c.readiness
@@ -481,7 +546,7 @@ func (v boardVisual) pickerBody(w, h, y int) []string {
 		if g := v.pickerGlyph(c.provider); g != "" {
 			entry = g + " "
 		}
-		entry += c.provider + " " + figure
+		entry += c.provider + " " + figure + openCodeModelNote(c)
 		if c.busy {
 			entry += " busy"
 		}
@@ -510,6 +575,11 @@ func (v boardVisual) pickerBody(w, h, y int) []string {
 		arrows = "Up/Down"
 	}
 	keys := fmt.Sprintf("[Enter] keep %s · [%s] or click to change · [1-%d] pick", sel, arrows, len(p.cands))
+	if p.sel >= 0 && p.sel < len(p.cands) && p.cands[p.sel].out {
+		// Enter cannot keep a provider that is out of limit: the line never
+		// promises it.
+		keys = fmt.Sprintf("%s cannot be chosen now · [%s] or click to change · [1-%d] pick", sel, arrows, len(p.cands))
+	}
 	add(v.fg("dim", keys))
 	return out[:min(len(out), h)]
 }
@@ -519,6 +589,10 @@ func (v boardVisual) pickerBody(w, h, y int) []string {
 // "may be out of date" on an old 0% reading that does not block.
 func pickerFigure(c pickerCand) string {
 	figure := fmt.Sprintf("%d%% left", c.left)
+	if c.family != "" {
+		// agy: the family the Marshal or the worker runs ("Gemini 62% left").
+		figure = c.family + " " + figure
+	}
 	if c.age != "" {
 		figure += " · " + c.age
 	}
@@ -537,4 +611,36 @@ func pickerReadiness(in v2MarshalIn) string {
 		return r.Blocker
 	}
 	return ""
+}
+
+// outFigure is an out-of-limit row's figure in both pickers: "out of limit",
+// the family it is out for when limits are per family, and when it resets.
+func outFigure(c pickerCand, now time.Time) string {
+	figure := "out of limit"
+	if c.family != "" {
+		figure = c.family + " out of limit"
+	}
+	if !c.until.IsZero() {
+		figure += " until " + resetClock(c.until, now)
+	}
+	return figure
+}
+
+// pickerRefusal is the sentence a picker shows when an out-of-limit row is
+// chosen: which provider, why, and what to do, ending in a space so the
+// question follows it on the launch picker's first line.
+func pickerRefusal(c pickerCand, now time.Time) string {
+	return marshalDisplayName(c.provider) + " cannot be chosen: " + outFigure(c, now) + ". Pick another. "
+}
+
+// openCodeModelNote is the OpenCode row's model in both pickers: the model it
+// runs, or how to choose one when none is known. Other rows have none.
+func openCodeModelNote(c pickerCand) string {
+	if c.provider != "opencode" {
+		return ""
+	}
+	if c.model != "" {
+		return " · " + c.model
+	}
+	return " · no model chosen: /model select opencode <model>"
 }

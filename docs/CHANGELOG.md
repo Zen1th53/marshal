@@ -39,6 +39,30 @@
   line. *From you* offers "o decides here" only when there is a card to decide.
 - **No more "That card is gone; Esc goes back."** When a card you were
   looking at is settled elsewhere, the Board goes back to Home by itself.
+- **OpenCode and Antigravity open as the Marshal in their own interface.** In
+  the default edition their Marshal chat no longer fails with "read-only launch
+  settings failed"; it starts under the provider's own permission modes, like
+  Codex and Claude Code. The governed edition keeps its read-only requirement.
+- **Antigravity can lead while one model family is spent.** agy's limits are
+  per family. The pickers now judge agy by Gemini, the family its Marshal runs
+  (Gemini 4 Neon, high effort, medium when high is not offered), and label the
+  row with the family. agy is no longer shown out of limit because "Claude and
+  GPT" is spent.
+- **A refused choice says why.** Choosing an out-of-limit provider in the
+  launch picker or the `m` picker keeps the picker open with the reason and the
+  reset time, and the key line no longer offers to keep that provider.
+- **OpenCode runs the model you chose.** OpenCode's terminal interface takes no
+  `--model` flag, so the model now goes in OpenCode's per-launch configuration.
+  `MARSHAL_OPENCODE_MODEL` now reaches the Board that `marshal` starts.
+- **The working Marshal is not "not checked yet".** Once the Marshal's chat
+  has answered on a provider, Home and `marshal doctor` no longer call that
+  provider unchecked (OpenCode: in the default edition, once it has called a
+  MARSHAL tool). A final check that waits only for a provider you have not
+  checked yet is now a setup step (DEGRADED), not a failure that stops the
+  Board from opening.
+- **An older provider cooldown no longer hides agy's Gemini room.** A newer
+  Gemini reading with room keeps agy choosable as the Marshal; a newer
+  cooldown is shown as agy's own limit and reset, not as Gemini's.
 
 ### Changed
 
@@ -52,6 +76,14 @@
   on` or `MARSHAL_WEB_OPEN=1`), and when the Marshal prepares the
   architecture it no longer opens it either: `a` opens it, `o` accepts it.
   `w` opens the Web Board and also prints a fresh link for another screen.
+- **Choose OpenCode's model from Marshal.** `/model select opencode <model>`
+  saves the model for the project after checking that OpenCode offers it.
+  `/opencode models` marks the free models and shows the model in use, and both
+  pickers show it on the OpenCode row.
+- **"Tasks" in OpenCode go through Marshal.** In the Marshal chat and in
+  OpenCode sessions opened from the Board, OpenCode's own subagents are off
+  for that launch unless your own OpenCode configuration allows them. A plain
+  OpenCode session is told that Marshal's functions run in the Marshal chat.
 
 - **Workers get clearer task instructions.** Each worker is told to run the
   task's checks itself before it finishes and not to call the task done while

@@ -140,7 +140,10 @@ func TestMarshalNativeLaunchDeliversIntakeCueAllProviders(t *testing.T) {
 					t.Fatal(err)
 				}
 				_, launchErr := w.runNativeAgent(t.Context(), provider, nil, protocol)
-				if provider == "opencode" || provider == "antigravity" {
+				// The governed edition refuses a provider with no proved
+				// read-only flags without OS isolation; the default edition
+				// starts it under its own permission modes.
+				if (provider == "opencode" || provider == "antigravity") && !editionExtreme {
 					if _, ok := probeMarshalOSSandbox(t.Context()); !ok {
 						if cause := marshalStartCause(launchErr); cause == nil || !strings.Contains(cause.Error(), "falling back to scoped tool-only read") {
 							t.Fatalf("launch without OS confinement: %v (%v)", launchErr, cause)

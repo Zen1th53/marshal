@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -801,7 +802,7 @@ func (h *CommandHandler) handleModel(ctx context.Context, args []string) (string
 		return h.renderModelSelections(ctx)
 	}
 	if !strings.EqualFold(args[0], "select") || len(args) != 3 {
-		return "Usage: /model select <codex|claude|agy> <model_name>  (or /model show; agy also takes auto, best, fast, carbon, argon, hydrogen)", nil
+		return "Usage: /model select <codex|claude|agy|opencode> <model_name>  (or /model show; agy also takes auto, best, fast, carbon, argon, hydrogen; /models opencode lists OpenCode's, free ones marked)", nil
 	}
 	a, ok := h.ws.controlSource().Authority.(*runtimeControlAuthority)
 	if !ok || a == nil || a.runtime == nil || a.localControl == nil {
@@ -811,8 +812,8 @@ func (h *CommandHandler) handleModel(ctx context.Context, args []string) (string
 	if adapter == "antigravity" {
 		adapter = "agy"
 	}
-	if adapter != "codex" && adapter != "claude" && adapter != "agy" {
-		return fmt.Sprintf("Model selection was NOT applied: %s runs do not read a model preference. Supported: codex, claude, agy.", args[1]), nil
+	if !slices.Contains(app.ModelPreferenceAdapters, adapter) {
+		return fmt.Sprintf("Model selection was NOT applied: %s runs do not read a model preference. Supported: %s.", args[1], strings.Join(app.ModelPreferenceAdapters, ", ")), nil
 	}
 	revision, _, err := a.runtime.ModelPreferenceRevision(ctx, adapter)
 	if err != nil {
@@ -823,6 +824,11 @@ func (h *CommandHandler) handleModel(ctx context.Context, args []string) (string
 	preference, err := a.runtime.CommandSetModel(a.localControl.Context(ctx), e, adapter, args[2])
 	if err != nil {
 		return fmt.Sprintf("Model selection was NOT applied: %v", err), nil
+	}
+	if adapter == "opencode" {
+		// The checked model is the one workers run; a check made on another
+		// model is out of date now.
+		return fmt.Sprintf("OpenCode will use %s (preference revision %d): the Marshal chat and OpenCode sessions from its next start, workers once it is checked (y on Home or v in Providers, one model call). Runs already started keep their model.", preference.Model, preference.Revision), nil
 	}
 	return fmt.Sprintf("Future governed %s runs will use %s (preference revision %d). Runs already started keep their model.", adapter, preference.Model, preference.Revision), nil
 }

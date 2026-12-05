@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/auth"
@@ -19,7 +20,7 @@ import (
 // ModelPreferenceAdapters are the adapters whose governed dispatch reads the
 // project's execution model preference. A selection for any other harness
 // would be a preference nothing honours, so it is refused.
-var ModelPreferenceAdapters = []string{"codex", "claude", "agy"}
+var ModelPreferenceAdapters = []string{"codex", "claude", "agy", "opencode"}
 
 // CommandSetModel records the model future governed runs of an adapter use,
 // through the operator boundary. The model is validated against the adapter's
@@ -35,7 +36,7 @@ func (r *Runtime) CommandSetModel(ctx context.Context, e CommandEnvelope, adapte
 	if adapter == "antigravity" {
 		adapter = "agy"
 	}
-	if adapter != "codex" && adapter != "claude" && adapter != "agy" {
+	if !slices.Contains(ModelPreferenceAdapters, adapter) {
 		return model.ExecutionModelPreference{}, fmt.Errorf("%w: %s runs do not read a model preference; supported: %s", model.ErrInvalid, adapter, strings.Join(ModelPreferenceAdapters, ", "))
 	}
 	if modelName == "" || e.TargetID != "model:"+adapter || e.ExpectedVersion < 0 || strings.TrimSpace(e.IdempotencyKey) == "" || len(e.IdempotencyKey) > 256 {
@@ -66,6 +67,8 @@ func (r *Runtime) CommandSetModel(ctx context.Context, e CommandEnvelope, adapte
 		read, set = r.ClaudeModelPreference, r.SetClaudeModelPreference
 	case "agy":
 		read, set = r.AgyModelPreference, r.SetAgyModelPreference
+	case "opencode":
+		read, set = r.OpenCodeModelPreference, r.SetOpenCodeModelPreference
 	}
 	if _, found, err := r.store.CommandResult(ctx, record); err != nil {
 		return model.ExecutionModelPreference{}, err
@@ -91,6 +94,8 @@ func (r *Runtime) ModelPreferenceRevision(ctx context.Context, adapter string) (
 		read = r.ClaudeModelPreference
 	case "agy", "antigravity":
 		read = r.AgyModelPreference
+	case "opencode":
+		read = r.OpenCodeModelPreference
 	}
 	preference, err := read(ctx)
 	if errors.Is(err, model.ErrNotFound) {
