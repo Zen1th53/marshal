@@ -874,7 +874,11 @@ func marshalChatEffortArgs(provider, root string, args []string, effort string) 
 func (w *Workspace) marshalChatEffortArgs(ctx context.Context, provider, root string, args []string) ([]string, error) {
 	if canonicalNeutralProvider(provider) == "agy" {
 		// The agy Marshal runs Gemini 4 Neon (marshal_chat_model.go).
-		return withAgyMarshalModel(ctx, root, args), nil
+		out, defaulted := withAgyMarshalModel(ctx, root, args)
+		if defaulted {
+			w.RecordActivity(agyDefaultModelNote)
+		}
+		return out, nil
 	}
 	if canonicalNeutralProvider(provider) != "codex" || codexConfigOverrides(args, "model_reasoning_effort") || codexArgsHave(args, "-p", "--profile") {
 		return args, nil

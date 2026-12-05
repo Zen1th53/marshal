@@ -76,17 +76,23 @@ func argsNameModel(args []string) bool {
 }
 
 // withAgyMarshalModel adds --model <Neon> to an agy Marshal chat launch that
-// names no model itself.
-func withAgyMarshalModel(ctx context.Context, root string, args []string) []string {
+// names no model itself. defaulted is set when no Neon model resolved, so
+// the chat runs agy's own default model.
+func withAgyMarshalModel(ctx context.Context, root string, args []string) (out []string, defaulted bool) {
 	if argsNameModel(args) {
-		return args
+		return args, false
 	}
 	id := agyMarshalModel(ctx)
 	if id == "" {
-		return args
+		return args, true
 	}
-	return insertBeforeKickoff("antigravity", root, args, []string{"--model", id})
+	return insertBeforeKickoff("antigravity", root, args, []string{"--model", id}), false
 }
+
+// agyDefaultModelNote is the Activity line for an agy Marshal chat that runs
+// agy's own default model: the pickers and readiness judged agy on the
+// Gemini family, which may not be the family it runs.
+const agyDefaultModelNote = "The agy Marshal runs agy's own default model: agy listed no Gemini 4 Neon model (or could not list its models). The limits Marshal showed for agy are the Gemini family's and may not apply to that model."
 
 // marshalTurnModel is the model the Marshal's own turns (review, planning,
 // task drafts, architecture) run on provider: the model its chat runs, so a

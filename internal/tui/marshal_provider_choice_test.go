@@ -182,9 +182,17 @@ func TestAgyMarshalChatRunsGeminiNeon(t *testing.T) {
 	if got, _ := w.marshalChatEffortArgs(t.Context(), "agy", w.workDir, []string{"--model", "x"}); !slices.Equal(got, []string{"--model", "x"}) {
 		t.Fatalf("a named model was replaced: %q", got)
 	}
+	if strings.Contains(dvOutput(w), "own default model") {
+		t.Fatal("a resolved or named model was reported as agy's default")
+	}
 	offered = []antigravity.Model{{ID: "claude-opus-5-5-high"}}
 	if got, _ := w.marshalChatEffortArgs(t.Context(), "agy", w.workDir, nil); len(got) != 0 {
 		t.Fatalf("no Neon offered: %q", got)
+	}
+	// The owner is told the chat runs agy's own default model, which the
+	// Gemini limits shown may not cover.
+	if !strings.Contains(dvOutput(w), "own default model") {
+		t.Fatalf("activity = %q", dvOutput(w))
 	}
 	listErr = errors.New("agy models failed")
 	if got, _ := w.marshalChatEffortArgs(t.Context(), "agy", w.workDir, nil); len(got) != 0 {
