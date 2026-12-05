@@ -631,8 +631,8 @@
     },
     {
       "path": "docs/telemetry.md",
-      "sha256": "02de174f46fd6dc541a5774457f0a5806263c05f9c418597c9f8771425d55599",
-      "bytes": 6642
+      "sha256": "e6377c3d39efc54af9141b2cd376b94d8c5e960fc2ed055c0819299207067e22",
+      "bytes": 6819
     },
     {
       "path": "docs/troubleshooting.md",
@@ -6631,13 +6631,13 @@
     },
     {
       "path": "internal/cli/telemetry_notice_linux_test.go",
-      "sha256": "f70920d10ef694dcc9ed5e3f0b870d8c1e61942dfd49b4bf74b0dde929d86130",
-      "bytes": 1468
+      "sha256": "33df4b0569208656435b792be73b9e5d937b2c1cfb18363568a79b2dccdb1732",
+      "bytes": 1466
     },
     {
       "path": "internal/cli/telemetry_test.go",
-      "sha256": "835c907bd473c6724af698a21b23b2ecb1c51bf814080d36133d0581a28d9b2f",
-      "bytes": 10461
+      "sha256": "16fa85343638862b51a02372601077f37604aea69998a002da6f3924743145e8",
+      "bytes": 10998
     },
     {
       "path": "internal/cli/tmux_cli_test.go",
@@ -6771,8 +6771,8 @@
     },
     {
       "path": "internal/cloud/installation_telemetry.go",
-      "sha256": "6969e820decaf13b15b4d8edf17902d30499ab771c9817c00c2f92fa3839ecfe",
-      "bytes": 12876
+      "sha256": "31b8bf6f310334a2a098128018eb625e1fa7c6b601d05065cbc19502c11664a7",
+      "bytes": 13081
     },
     {
       "path": "internal/cloud/installation_telemetry_test.go",
@@ -6796,8 +6796,8 @@
     },
     {
       "path": "internal/cloud/opt_out_pending_test.go",
-      "sha256": "1b627f395f476d0867e342683c0f79c8aff491b235526055f7107956d28c5b78",
-      "bytes": 6873
+      "sha256": "ad164321210defd3c54f57fdb480086191c680ee7dbc6505c96923bb2f21c218",
+      "bytes": 7396
     },
     {
       "path": "internal/cloud/registration_default.go",

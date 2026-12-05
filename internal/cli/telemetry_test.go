@@ -107,15 +107,31 @@ func TestTelemetryStatus(t *testing.T) {
 }
 
 func TestTelemetryOfflineCommandDoesNotWait(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv(cloud.EnvEndpoint, "http://127.0.0.1:1")
-	var out, errout bytes.Buffer
-	start := time.Now()
-	if code := Execute(context.Background(), t.TempDir(), []string{"version"}, nil, &out, &errout); code != 0 {
-		t.Fatalf("version failed: %s", errout.String())
-	}
-	if time.Since(start) > time.Second {
-		t.Fatal("offline telemetry delayed command")
+	for _, pending := range []bool{false, true} {
+		config := t.TempDir()
+		t.Setenv("XDG_CONFIG_HOME", config)
+		t.Setenv(cloud.EnvEndpoint, "http://127.0.0.1:1")
+		if pending {
+			// An opt-out waiting for an unreachable Cloud is retried within
+			// the start's own budget, not at the command's expense.
+			store := cloud.NewStore(filepath.Join(config, "marshal"))
+			st, err := store.TelemetryPreference(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			st.TelemetryDisabled, st.TelemetryOptOutPending = true, true
+			st.RegisteredInstallationID, st.RegisteredEndpoint = st.InstallationID, "http://127.0.0.1:1"
+			if err := store.Save(st); err != nil {
+				t.Fatal(err)
+			}
+		}
+		start := time.Now()
+		c := command{}
+		_, stop := c.startTelemetry(context.Background(), []string{"tasks"})
+		stop()
+		if time.Since(start) > time.Second {
+			t.Fatalf("offline telemetry delayed command (pending opt-out %v)", pending)
+		}
 	}
 }
 

@@ -18,6 +18,7 @@ import (
 type fakeCloud struct {
 	*httptest.Server
 	down     atomic.Bool
+	busy     atomic.Bool // answers 429
 	mu       sync.Mutex
 	requests []string // path, or "opt-out:<id>" / "event:<kind>"
 }
@@ -28,6 +29,10 @@ func newFakeCloud(t *testing.T) *fakeCloud {
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if f.down.Load() {
 			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		if f.busy.Load() {
+			w.WriteHeader(http.StatusTooManyRequests)
 			return
 		}
 		entry := r.URL.Path
@@ -126,6 +131,20 @@ func TestOptOutPendingIsRetriedAtNextStart(t *testing.T) {
 	}
 	if saved, _ := NewStore(dir).Load(); saved.TelemetryOptOutPending || !saved.TelemetryDisabled {
 		t.Fatalf("after delivery: pending=%v disabled=%v", saved.TelemetryOptOutPending, saved.TelemetryDisabled)
+	}
+}
+
+// A Cloud that answers "too many requests" has not taken the opt-out.
+func TestOptOutPendingSurvivesTooManyRequests(t *testing.T) {
+	cloud := newFakeCloud(t)
+	dir, _ := registeredMachine(t, cloud)
+	cloud.busy.Store(true)
+	st, _, err := SetTelemetry(t.Context(), dir, false, "1.2.3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.TelemetryOptOutPending {
+		t.Fatal("a rate-limited opt-out was dropped")
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -144,8 +145,8 @@ func (c *Client) SendOptOut(ctx context.Context, st State) error {
 
 // SendPendingOptOut delivers an opt-out the registering Cloud has not yet
 // received: one bounded attempt, and only to the endpoint that registered this
-// identity. Any answer from that Cloud settles it; only an unreachable Cloud
-// leaves it pending for the next start.
+// identity. Any answer from that Cloud settles it; an unreachable Cloud or a
+// "too many requests" answer leaves it pending for the next start.
 func SendPendingOptOut(ctx context.Context, cfg Config, dir, version string, timeout time.Duration) {
 	if !cfg.Enabled() {
 		return
@@ -161,7 +162,9 @@ func SendPendingOptOut(ctx context.Context, cfg Config, dir, version string, tim
 	}
 	attempt, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	if err := client.SendOptOut(attempt, st); errors.Is(err, ErrUnreachable) {
+	if err := client.SendOptOut(attempt, st); errors.Is(err, ErrUnreachable) || errors.Is(err, ErrRateLimited) {
+		return
+	} else if refusal := (*RefusalError)(nil); errors.As(err, &refusal) && refusal.StatusCode == http.StatusTooManyRequests {
 		return
 	}
 	_ = store.withState(ctx, func() error {
