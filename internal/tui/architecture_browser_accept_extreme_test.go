@@ -57,6 +57,24 @@ func TestBrowserAcceptRecordsContractInstruction(t *testing.T) {
 		defer w.mu.RUnlock()
 		t.Fatalf("Activity lacks the acceptance: %q", w.state.LastOutput)
 	}
+	// The Accept applied the contract itself, and its audit says so.
+	current, err := w.store.ReadAcceptedProjectContract(t.Context(), draft.Contract.Project)
+	if err != nil || current.Digest != digest {
+		t.Fatalf("the owner's Accept did not apply the contract: %+v %v", current, err)
+	}
+	events, err := w.store.ListEvents(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	audited := false
+	for _, e := range events {
+		if e.Type == "PROJECT_CONTRACT_OWNER_ACCEPTANCE_APPLIED" && e.Data["reason"] == "owner accepted the architecture; applied at once" {
+			audited = true
+		}
+	}
+	if !audited {
+		t.Fatal("the Accept-time apply is not audited as the owner's Accept")
+	}
 }
 
 func TestBrowserAcceptRefusedWithoutContract(t *testing.T) {

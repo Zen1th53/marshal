@@ -33,3 +33,9 @@ func (r *Runtime) RecordProjectContractOperatorInstruction(context.Context, stri
 func (r *Runtime) ReconcileOwnerAcceptedProjectContract(context.Context) (bool, error) {
 	return false, nil
 }
+
+// ApplyOwnerAcceptedProjectContract has no project-contract store to apply
+// in this edition.
+func (r *Runtime) ApplyOwnerAcceptedProjectContract(context.Context) (bool, error) {
+	return false, nil
+}

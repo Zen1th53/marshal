@@ -114,6 +114,18 @@ func (r *Runtime) commitBrokerProjectContractPermission(ctx context.Context, req
 // applied. It runs when the owner runtime opens and is recorded as a
 // PROJECT_CONTRACT_OWNER_ACCEPTANCE_APPLIED event.
 func (r *Runtime) ReconcileOwnerAcceptedProjectContract(ctx context.Context) (bool, error) {
+	return r.applyOwnerAcceptedProjectContract(ctx, "owner browser acceptance recorded but not applied; applied when the runtime opened")
+}
+
+// ApplyOwnerAcceptedProjectContract makes active, at once, the contract the
+// owner's Accept (in the browser or on the Board) just covered: the owner's
+// acceptance is the decision, so no Marshal decision is asked for. Its audit
+// says so.
+func (r *Runtime) ApplyOwnerAcceptedProjectContract(ctx context.Context) (bool, error) {
+	return r.applyOwnerAcceptedProjectContract(ctx, "owner accepted the architecture; applied at once")
+}
+
+func (r *Runtime) applyOwnerAcceptedProjectContract(ctx context.Context, reason string) (bool, error) {
 	if r == nil || r.store == nil {
 		return false, nil
 	}
@@ -122,7 +134,7 @@ func (r *Runtime) ReconcileOwnerAcceptedProjectContract(ctx context.Context) (bo
 	if waiting, err := r.store.HasUnconsumedBrowserAcceptance(ctx, r.ProjectID()); err != nil || !waiting {
 		return false, err
 	}
-	_, applied, err := r.store.ApplyOwnerAcceptedProjectContract(ctx, r.ProjectContractBinding(), r.projectContractOwnerAudience, time.Now().UTC(), "owner browser acceptance recorded but not applied; applied when the runtime opened")
+	_, applied, err := r.store.ApplyOwnerAcceptedProjectContract(ctx, r.ProjectContractBinding(), r.projectContractOwnerAudience, time.Now().UTC(), reason)
 	if err == nil && applied {
 		r.recordArchitectureCommit(ctx, r.ProjectRoot(), "", "accepted", "")
 	}

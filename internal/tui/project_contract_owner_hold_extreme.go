@@ -50,7 +50,7 @@ func (w *Workspace) applyOwnerAcceptedContract(ctx context.Context) (bool, error
 	if w.runtime == nil {
 		return false, nil
 	}
-	applied, err := w.runtime.ReconcileOwnerAcceptedProjectContract(ctx)
+	applied, err := w.runtime.ApplyOwnerAcceptedProjectContract(ctx)
 	if !applied {
 		return false, err
 	}

@@ -332,4 +332,10 @@ func TestWebBoardKeyPrintsAFreshLink(t *testing.T) {
 	if shown == "" || shown == webLink.FindString(got[0]) {
 		t.Fatalf("footer %q: want a fresh link, not the opened %q", answer, got[0])
 	}
+	// The link is on the owner's screen only: never in Activity.
+	for _, n := range w.noteList() {
+		if strings.Contains(n.Text, "?t=") {
+			t.Fatalf("the private link reached Activity: %q", n.Text)
+		}
+	}
 }

@@ -15,7 +15,8 @@
   "declined" when you declined nothing. Your Accept applies it directly.
 - **A decision is not pasted into the chat again and again.** When the
   Marshal has not answered a request yet, it gets a one-line reminder under
-  the same id instead of a new copy of the whole request.
+  the same id instead of a new copy of the whole request (the last try
+  repeats the request in full, under that same id).
 - **`o` always acts on the Board.** It opens the card of the Inbox row you
   selected, and with no card it says so; it no longer types "o" into the say
   line. *From you* offers "o decides here" only when there is a card to decide.
