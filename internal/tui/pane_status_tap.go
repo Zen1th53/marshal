@@ -91,7 +91,8 @@ func startPaneTap(ctx context.Context, pane string, changed func()) (*paneTap, e
 		return nil, err
 	}
 	// Read-write so the open neither blocks waiting for a writer nor sees
-	// end of file when cat restarts; Close unblocks the read.
+	// end of file when cat restarts. That also means the read never ends by
+	// itself: stop wakes it (paneTap.wake).
 	f, err := os.OpenFile(path, os.O_RDWR, 0)
 	if err != nil {
 		os.RemoveAll(dir)
@@ -112,6 +113,9 @@ func (t *paneTap) read() {
 	buf := make([]byte, tapReadSize)
 	for {
 		n, err := t.fifo.Read(buf)
+		if t.isClosed() {
+			return
+		}
 		if n > 0 {
 			t.consume(buf[:n])
 		}
@@ -119,6 +123,29 @@ func (t *paneTap) read() {
 			return
 		}
 	}
+}
+
+func (t *paneTap) isClosed() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.closed
+}
+
+// wake ends the reader once closed is set. Closing the FIFO does not: on
+// macOS a FIFO is not polled, so its read is a plain blocking system call
+// that a close cannot interrupt, and this end holds the FIFO open for
+// writing as well, so no end of file comes either. A tap that never woke
+// held the monitor that stops it, and with it the workspace's Close: quit's
+// "stop everything" then left the Marshal, its chat and every native pane
+// running. One byte written to its own FIFO returns the read.
+func (t *paneTap) wake() {
+	select {
+	case <-t.done:
+		return
+	default:
+	}
+	go func() { _, _ = t.fifo.Write([]byte{'\n'}) }()
+	<-t.done
 }
 
 // consume scans one read for OSC 7501 sequences, keeping the unterminated
@@ -228,8 +255,8 @@ func (t *paneTap) stop() {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	_ = tapStop(ctx, t.pane)
 	cancel()
+	t.wake()
 	t.fifo.Close()
-	<-t.done
 	os.RemoveAll(t.dir)
 }
 
@@ -288,8 +315,8 @@ func (t *paneTap) stopQuiet() {
 	}
 	t.closed = true
 	t.mu.Unlock()
+	t.wake()
 	t.fifo.Close()
-	<-t.done
 	os.RemoveAll(t.dir)
 }
 
