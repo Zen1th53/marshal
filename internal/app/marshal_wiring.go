@@ -33,6 +33,10 @@ type MarshalWiring struct {
 	Provider string
 	// Gate is the session's ULTRA gate; nil means Standard.
 	Gate marshal.CapabilityGate
+	// TurnModel names the model the Marshal's turns run on provider: the
+	// model the surface's Marshal chat runs. nil leaves each CLI's default
+	// (OpenCode: the owner's saved model).
+	TurnModel func(ctx context.Context, provider string) string
 	// Approver returns the person who approved purpose ("plan", "close",
 	// "task") for runID. It must answer only from an approval the person
 	// actually gave on this surface, and fail otherwise.
@@ -59,12 +63,13 @@ func (r *Runtime) MarshalWired(w MarshalWiring) (*MarshalService, error) {
 		return nil, errors.New("marshal: an approval source is required")
 	}
 	s.ModelProvider = w.Provider
+	s.TurnModel = w.TurnModel
 	s.Reviewer = "marshal:" + w.Provider
 	s.Gate = w.Gate
 	if _, live := w.Gate.(interface{ ExecutionEnabled() bool }); !live {
 		s.Gate = projectExecutionGate{CapabilityGate: w.Gate, service: s}
 	}
-	s.Model = &MarshalCLI{Provider: w.Provider, Dir: s.Repository, ProjectID: string(s.CanonicalPlanProjectID()), runtime: r, service: s, Gate: s.Gate, requiredGoalSession: w.SessionID, ProjectContext: s.ProjectContext, ConfigureKnowledgeMCP: s.ConfigureKnowledgeMCP}
+	s.Model = &MarshalCLI{Provider: w.Provider, Dir: s.Repository, ProjectID: string(s.CanonicalPlanProjectID()), runtime: r, service: s, Gate: s.Gate, requiredGoalSession: w.SessionID, ProjectContext: s.ProjectContext, ConfigureKnowledgeMCP: s.ConfigureKnowledgeMCP, TurnModel: s.TurnModel}
 	s.ApprovalActor = w.Approver
 	s.ProbeWorker = func(ctx context.Context, worker string) error {
 		_, err := r.VerifyMarshalWorker(ctx, worker, "")
@@ -440,6 +445,7 @@ func (s *MarshalService) knowledgeRoleCLI(provider, root string) *MarshalCLI {
 	cli := freshRoleCLI(provider, root)
 	cli.ProjectContext = s.ProjectContext
 	cli.ConfigureKnowledgeMCP = s.ConfigureKnowledgeMCP
+	cli.TurnModel = s.TurnModel
 	cli.runtime = s.runtime
 	if s.runtime != nil {
 		cli.ProjectID = s.runtime.ProjectIdentity()

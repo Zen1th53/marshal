@@ -95,6 +95,19 @@ func withAgyMarshalModel(ctx context.Context, root string, args []string) []stri
 	return insertBeforeKickoff("antigravity", root, args, []string{"--model", id})
 }
 
+// marshalTurnModel is the model the Marshal's own turns (review, planning,
+// task drafts, architecture) run on provider: the model its chat runs, so a
+// Marshal that chats on the chosen model never reviews on another one.
+func (w *Workspace) marshalTurnModel(ctx context.Context, provider string) string {
+	switch providerWorker(provider) {
+	case "agy":
+		return agyMarshalModel(ctx)
+	case "opencode":
+		return w.openCodeModel(ctx)
+	}
+	return ""
+}
+
 // openCodeModel is the model an OpenCode launch from this workspace runs.
 func (w *Workspace) openCodeModel(ctx context.Context) string {
 	if w.runtime != nil {

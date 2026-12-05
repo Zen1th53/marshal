@@ -48,6 +48,9 @@ type MarshalCLI struct {
 	AllowedModes               []marshal.WorkerMode
 	AllowNativeException       bool
 	ConfigureKnowledgeMCP      func(context.Context, string, string, []string, []string) ([]string, []string, func(), error)
+	// TurnModel is the surface's model choice for a turn (see
+	// MarshalService.TurnModel).
+	TurnModel func(ctx context.Context, provider string) string
 }
 
 func (m *MarshalCLI) MarshalConversationID() string {
@@ -164,6 +167,9 @@ func (m *MarshalCLI) turn(ctx context.Context, prompt, schema string, out any) e
 		}
 		prompt = marshalRoleTurnAgyPreamble + role + " Do not run project-startup routines or write files. Return exactly one JSON object directly in your final response, matching this schema: " + schema + "\n\n" + prompt
 		args = []string{"-p", prompt, "--output-format", "json", "--json-schema", schema, "--mode", "plan"}
+		if id := m.turnModel(ctx); id != "" {
+			args = append(args, "--model", id)
+		}
 		if m.ConversationID != "" {
 			args = append(args, "--conversation", m.ConversationID)
 		}
@@ -187,7 +193,7 @@ func (m *MarshalCLI) turn(ctx context.Context, prompt, schema string, out any) e
 		}
 	default:
 		var ok bool
-		args, ok = buildMarshalTurn(m.Provider, prompt, schema, m.ConversationID)
+		args, ok = buildMarshalTurn(m.Provider, binary, m.turnModel(ctx), prompt, schema, m.ConversationID)
 		if !ok {
 			return fmt.Errorf("unsupported Marshal provider %q", m.Provider)
 		}
@@ -940,4 +946,20 @@ func marshalTurnError(err error, stdout []byte) error {
 		detail = strings.ToValidUTF8(detail[:4096], "") + " [truncated]"
 	}
 	return fmt.Errorf("Marshal model turn: %w: %s", err, detail)
+}
+
+// turnModel is the model this turn runs: the surface's choice (TurnModel,
+// the model its Marshal chat runs), else for OpenCode the owner's saved
+// model; "" leaves the CLI's own default. A Marshal whose chat runs a chosen
+// model therefore never reviews or plans on another one.
+func (m *MarshalCLI) turnModel(ctx context.Context) string {
+	if m.TurnModel != nil {
+		if id := strings.TrimSpace(m.TurnModel(ctx, m.Provider)); id != "" {
+			return id
+		}
+	}
+	if m.Provider == "opencode" {
+		return m.runtime.OpenCodeModel(ctx)
+	}
+	return ""
 }

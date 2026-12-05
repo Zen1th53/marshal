@@ -1152,7 +1152,7 @@ func (w *Workspace) marshalService(ctx context.Context, runID string) (*app.Mars
 		provider, note = w.chooseMarshalProvider(ctx)
 	}
 	var gate marshal.CapabilityGate = workspaceUltraGate{workspace: w}
-	service, err := w.runtime.MarshalWired(app.MarshalWiring{Provider: provider, Gate: gate, Approver: m.approver, SessionID: w.sessionID})
+	service, err := w.runtime.MarshalWired(app.MarshalWiring{Provider: provider, Gate: gate, Approver: m.approver, SessionID: w.sessionID, TurnModel: w.marshalTurnModel})
 	if err != nil {
 		return nil, "", "", err
 	}

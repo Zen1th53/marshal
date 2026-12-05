@@ -49,6 +49,10 @@ type MarshalService struct {
 	requireOwner          func() error
 	ReservedMergeRequest  func(context.Context, string, string, int64, string, []string)
 	ConfigureKnowledgeMCP func(context.Context, string, string, []string, []string) ([]string, []string, func(), error)
+	// TurnModel names the model a Marshal turn on provider runs: the one the
+	// Marshal chat runs there. nil, or "" for a provider, leaves the
+	// default (marshalTurnModel).
+	TurnModel func(ctx context.Context, provider string) string
 
 	GovernedCheck                    func(context.Context, string, string, string, string, string) marshal.CommandRecord
 	Store                            *store.Store
