@@ -215,9 +215,11 @@ func episodeLines(body string) []string {
 	return lines
 }
 
-// episodeExcerpt is episodeText inside a fenced code block, so transcript text
-// can never form a Markdown heading, list or quote of the briefing itself (a
-// forged "## Project memory" section, say). The fence is longer than any run
+// episodeExcerpt is episodeText inside a fenced code block, so the transcript
+// body can never form a Markdown heading, list or quote of the briefing itself
+// (a forged "## Project memory" section, say). Header fields taken from the
+// transcript (provider, session ID, branch) are flattened where the session
+// heading is built. The fence is longer than any run
 // of backticks in the text, so the text cannot close it, and the fence lines
 // count toward episodeMaxBytes.
 func episodeExcerpt(body string) string {

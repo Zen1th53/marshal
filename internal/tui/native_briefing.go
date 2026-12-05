@@ -582,16 +582,17 @@ func (w *Workspace) crossAgentBriefing(ctx context.Context, provider string) (st
 
 	truncated := 0
 	for _, session := range ordered {
-		short := session.sessionID
-		if len(short) > 8 {
-			short = short[:8]
-		}
-		header := fmt.Sprintf("\n### %s · %s", session.provider, short)
+		// Provider, session ID and branch come from another provider's
+		// history file: each is flattened to one short line, so none can end
+		// the heading and open a section of its own (a forged "## Project
+		// memory", say).
+		short := briefingUTF8Prefix(briefingOneLine(session.sessionID, 0), 8)
+		header := fmt.Sprintf("\n### %s · %s", briefingOneLine(session.provider, 40), short)
 		if !session.latest.IsZero() {
 			header += " · " + session.latest.UTC().Format("2006-01-02 15:04Z")
 		}
-		if session.branch != "" {
-			header += " · " + session.branch
+		if branch := briefingOneLine(session.branch, 120); branch != "" {
+			header += " · " + branch
 		}
 		header += "\n"
 

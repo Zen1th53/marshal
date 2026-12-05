@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -103,14 +104,17 @@ func MarshalTaskBrief(t marshal.Task, bc BriefContext) string {
 		}
 		b.WriteString(header)
 		for _, rec := range records {
-			text := strings.TrimSpace(hideBriefProtocol(rec.DisplayTitle()))
-			if body := strings.TrimSpace(hideBriefProtocol(rec.Body)); body != "" {
+			// Every field is flattened to one line: record text cannot start
+			// a line of the brief, so it cannot open a section of its own,
+			// and the owner-confirmed heading is neutralised inside it.
+			text := briefUntrustedLine(hideBriefProtocol(rec.DisplayTitle()))
+			if body := briefUntrustedLine(hideBriefProtocol(rec.Body)); body != "" {
 				if text != "" {
 					text += " — "
 				}
 				text += body
 			}
-			prov := formatMemoryProvenance(rec)
+			prov := briefUntrustedLine(formatMemoryProvenance(rec))
 			fmt.Fprintf(&b, "- [%s] %s\n", prov, text)
 		}
 	}
@@ -329,6 +333,16 @@ func compactWorkerMandatoryMemory(ids []string) string {
 	}
 	b.WriteString("\n")
 	return b.String()
+}
+
+// briefOwnerHeading matches the owner-confirmed section heading in any case
+// or spacing, so record text cannot quote it to imitate that section.
+var briefOwnerHeading = regexp.MustCompile(`(?i)owner[\s-]*confirmed\s+project\s+memory`)
+
+// briefUntrustedLine flattens record text for a brief list entry and replaces
+// any imitation of the owner-confirmed heading.
+func briefUntrustedLine(text string) string {
+	return briefOwnerHeading.ReplaceAllString(briefOneLine(text, 0), "[heading removed]")
 }
 
 // briefOneLine flattens text to one line without control characters and cuts
