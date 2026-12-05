@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/authz"
@@ -59,7 +60,7 @@ func (c command) memory(ctx context.Context, args []string) error {
 		}
 		human := fmt.Sprintf("recall query=%q results=%d", query, len(res.Results))
 		for _, item := range res.Results {
-			human += fmt.Sprintf("\n%s %s %s", item.ID, item.Lifecycle, item.Title)
+			human += fmt.Sprintf("\n%s %s %s", memoryTerminalLine(item.ID), item.Lifecycle, memoryTerminalLine(item.Title))
 		}
 		return c.print(res, human)
 
@@ -71,7 +72,7 @@ func (c command) memory(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		return c.print(rec, fmt.Sprintf("%s %s %s", rec.ID, rec.Lifecycle, rec.Title))
+		return c.print(rec, fmt.Sprintf("%s %s %s", memoryTerminalLine(rec.ID), rec.Lifecycle, memoryTerminalLine(rec.Title)))
 
 	case "list":
 		return c.memoryList(ctx, runtime, subArgs)
@@ -96,7 +97,7 @@ func (c command) memory(ctx context.Context, args []string) error {
 		res := map[string]any{"items": records}
 		human := fmt.Sprintf("memory candidates count=%d", len(records))
 		for _, r := range records {
-			human += fmt.Sprintf("\n%s %s %s", r.ID, r.Lifecycle, r.Title)
+			human += fmt.Sprintf("\n%s %s %s", memoryTerminalLine(r.ID), r.Lifecycle, memoryTerminalLine(r.Title))
 		}
 		return c.print(res, human)
 
@@ -113,7 +114,7 @@ func (c command) memory(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		if err := c.memoryOwnerConsent("promote", memoryConsentToken(memID), []memoryOwnerShown{{memID, existing.Title, existing.Body}}); err != nil {
+		if err := c.memoryOwnerConsent(memoryGateMake("promote"), memoryConsentToken(memID), []memoryOwnerShown{{memID, existing.Title, existing.Body}}); err != nil {
 			return err
 		}
 		rev, digest := existing.Revision, existing.ContentDigest
@@ -134,7 +135,7 @@ func (c command) memory(ctx context.Context, args []string) error {
 		res := map[string]any{"subcommand": "audit", "status": "OK", "items": records}
 		human := fmt.Sprintf("memory audit count=%d", len(records))
 		for _, r := range records {
-			human += fmt.Sprintf("\n%s %s digest=%s", r.ID, r.Lifecycle, r.ContentDigest)
+			human += fmt.Sprintf("\n%s %s digest=%s", memoryTerminalLine(r.ID), r.Lifecycle, memoryTerminalLine(r.ContentDigest))
 		}
 		return c.print(res, human)
 
@@ -340,9 +341,45 @@ func memoryEnvelope(runtime *app.Runtime, id string, revision int64) (app.Comman
 }
 
 // memoryOwnerTerminal reports whether the command runs on an interactive
-// terminal. It is the test seam of the owner gate: only test code replaces it,
-// and no flag or environment variable can.
+// terminal. It is the test seam of the terminal gate: only test code replaces
+// it, and no flag or environment variable can. A pseudo-terminal that any
+// process can allocate counts as a terminal here; see memoryOwnerConsent.
 var memoryOwnerTerminal = func(c command) bool { return c.isInteractiveTerminal() }
+
+// memoryGate describes one owner command for the terminal gate: what it does
+// to owner memory and where else the owner can do it.
+type memoryGate struct {
+	action    string // the verb the prompt asks for: confirm, save, promote, tombstone
+	effect    string // "makes owner memory" or "retires owner memory"
+	warning   string // printed before the prompt
+	elsewhere string // where else the owner can do it
+}
+
+// memoryGateMake is the gate of a command that makes owner memory.
+func memoryGateMake(action string) memoryGate {
+	return memoryGate{action: action, effect: "makes owner memory", warning: "This becomes owner memory that the project contract can require.",
+		elsewhere: "Confirm it on the Web Board Memory tab or in the Board's Memory view instead"}
+}
+
+// memoryGateRetire is the gate of a tombstone of owner memory. The terminal
+// Board cannot tombstone, so the refusal names the Web Board only.
+var memoryGateRetire = memoryGate{action: "tombstone", effect: "retires owner memory", warning: "This retires owner memory: workers and briefings stop receiving it, and a project contract that requires it must be accepted again.",
+	elsewhere: "Tombstone it on the Web Board Memory tab instead"}
+
+// memoryRetireNeedsOwner reports whether a tombstone of rec retires owner
+// memory: an owner-confirmed record, or one the accepted contract requires.
+// Agent memory binds nothing, so its tombstone stays ungated, as does reject,
+// which applies only to candidates (see memoryReject).
+func memoryRetireNeedsOwner(rec app.MemoryOwnerRecord) bool {
+	if rec.Mandatory {
+		return true
+	}
+	switch model.MemoryAuthority(rec.Authority) {
+	case model.AuthorityOperator, model.AuthorityPolicy:
+		return true
+	}
+	return false
+}
 
 // memoryOwnerShown is one record an owner gate prints whole.
 type memoryOwnerShown struct{ id, title, body string }
@@ -361,6 +398,23 @@ func memoryTerminalText(s string) string {
 	}, s)
 }
 
+// memoryTerminalLine is memoryTerminalText for one row of human output:
+// agent-written text cannot start a row of its own, move the cursor or
+// reorder the line, so line breaks become spaces and control and format
+// characters (bidi overrides among them) are dropped.
+func memoryTerminalLine(s string) string {
+	s = strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n' || r == '\r' || r == '\t':
+			return ' '
+		case unicode.IsControl(r) || r == 0x7f || unicode.Is(unicode.Cf, r) || r == utf8.RuneError:
+			return -1
+		}
+		return r
+	}, s)
+	return strings.Join(strings.Fields(s), " ")
+}
+
 // memoryConsentToken is what the owner types to confirm one record: the
 // last six characters of its ID.
 func memoryConsentToken(id string) string {
@@ -370,15 +424,22 @@ func memoryConsentToken(id string) string {
 	return id[len(id)-6:]
 }
 
-// memoryOwnerConsent is the gate of every CLI command that makes memory owner
-// memory (confirm, edit, promote, review-legacy --confirm). The owner must be
-// at an interactive terminal, see the whole text and type token. An agent's
-// shell has no terminal, so it cannot pass; a same-user agent that drives a
-// real terminal pane still can, which is why this is a mitigation and not a
-// boundary.
-func (c command) memoryOwnerConsent(action, token string, shown []memoryOwnerShown) error {
+// memoryOwnerConsent is the terminal gate of every CLI command that makes
+// owner memory (confirm, edit, promote, review-legacy --confirm) or retires it
+// (tombstone of owner-confirmed or contract-required memory). The command must
+// run on an interactive terminal, print the whole text and get token typed
+// back.
+//
+// This is a speed bump against careless and protocol-driven use, such as an
+// agent running the command from a tool call that has no terminal. It is not a
+// security boundary: any process running as the owner's OS user can allocate a
+// pseudo-terminal, read the token from the prompt and type it, and could just
+// as well write the owner-only state database directly. The Board and the Web
+// Board session are owner surfaces only in the same sense: they prove the OS
+// user, not that a human pressed the key. The real boundary is the OS account.
+func (c command) memoryOwnerConsent(g memoryGate, token string, shown []memoryOwnerShown) error {
 	if !memoryOwnerTerminal(c) {
-		return fmt.Errorf("%w: marshal memory %s makes owner memory, so it runs only at the owner's interactive terminal, where it shows the whole text and asks you to type part of the ID. Confirm it on the Web Board Memory tab or in the Board's Memory view instead. Nothing was changed", model.ErrPolicyDenied, action)
+		return fmt.Errorf("%w: marshal memory %s %s, so it runs only at an interactive terminal, where it shows the whole text and asks for part of the ID to be typed. %s. Nothing was changed", model.ErrPolicyDenied, g.action, g.effect, g.elsewhere)
 	}
 	out := c.stderr
 	if out == nil {
@@ -387,7 +448,7 @@ func (c command) memoryOwnerConsent(action, token string, shown []memoryOwnerSho
 	for _, s := range shown {
 		fmt.Fprintf(out, "\n%s\ntitle: %s\n%s\n", memoryTerminalText(s.id), memoryTerminalText(s.title), memoryTerminalText(s.body))
 	}
-	fmt.Fprintf(out, "\nThis becomes owner memory that the project contract can require. Type %s to %s it, anything else cancels: ", token, action)
+	fmt.Fprintf(out, "\n%s Type %s to %s it, anything else cancels: ", g.warning, token, g.action)
 	line, err := bufio.NewReader(c.stdin).ReadString('\n')
 	if err != nil && line == "" {
 		return fmt.Errorf("%w: no confirmation was typed; nothing was changed", model.ErrPolicyDenied)
@@ -428,7 +489,7 @@ func (c command) memoryConfirm(ctx context.Context, runtime *app.Runtime, args [
 	if current.Revision != rev || current.ContentDigest != digest {
 		return fmt.Errorf("%w: %s changed since it was read (revision %d, read %d); nothing was confirmed", model.ErrConflict, f.id, current.Revision, rev)
 	}
-	if err := c.memoryOwnerConsent("confirm", memoryConsentToken(f.id), []memoryOwnerShown{{f.id, current.Title, current.Body}}); err != nil {
+	if err := c.memoryOwnerConsent(memoryGateMake("confirm"), memoryConsentToken(f.id), []memoryOwnerShown{{f.id, current.Title, current.Body}}); err != nil {
 		return err
 	}
 	e, err := memoryEnvelope(runtime, f.id, rev)
@@ -483,7 +544,7 @@ func (c command) memoryEdit(ctx context.Context, runtime *app.Runtime, args []st
 	if current.Revision != rev || current.ContentDigest != digest {
 		return fmt.Errorf("%w: %s changed since it was read (revision %d, read %d); nothing was saved", model.ErrConflict, f.id, current.Revision, rev)
 	}
-	if err := c.memoryOwnerConsent("save", memoryConsentToken(f.id), []memoryOwnerShown{{f.id + " as you edited it", title, body}}); err != nil {
+	if err := c.memoryOwnerConsent(memoryGateMake("save"), memoryConsentToken(f.id), []memoryOwnerShown{{f.id + " as you edited it", title, body}}); err != nil {
 		return err
 	}
 	e, err := memoryEnvelope(runtime, f.id, rev)
@@ -497,6 +558,9 @@ func (c command) memoryEdit(ctx context.Context, runtime *app.Runtime, args []st
 	return c.print(res, memoryResultLine(res, "Saved "+res.ID+" as owner memory; it supersedes "+res.PreviousID+"."))
 }
 
+// memoryReject has no terminal gate: reject applies only to candidates, and a
+// candidate is never owner memory (that is a durable or verified record) and
+// binds nothing, so a reject never removes what binds workers.
 func (c command) memoryReject(ctx context.Context, runtime *app.Runtime, args []string) error {
 	f, err := parseMemoryFlags(args, []string{"reason", "revision", "digest"}, nil)
 	if err != nil {
@@ -554,6 +618,13 @@ func (c command) memoryTombstone(ctx context.Context, runtime *app.Runtime, args
 			return fmt.Errorf("%w: %s is %s; only a saved memory you may retire can be tombstoned", model.ErrInvalid, f.id, current.Lifecycle)
 		}
 		return c.print(map[string]any{"action": "memory.tombstone", "memory_id": f.id, "dry_run": true, "status": "DRY_RUN", "revision": current.Revision, "lifecycle": current.Lifecycle}, fmt.Sprintf("tombstone dry-run memory_id=%s revision=%d lifecycle=%s: would be tombstoned", f.id, current.Revision, current.Lifecycle))
+	}
+	// Retiring owner memory gets the same terminal gate as making it; the dry
+	// run above changes nothing and stays open.
+	if memoryRetireNeedsOwner(current) {
+		if err := c.memoryOwnerConsent(memoryGateRetire, memoryConsentToken(f.id), []memoryOwnerShown{{f.id, current.Title, current.Body}}); err != nil {
+			return err
+		}
 	}
 	e, err := memoryEnvelope(runtime, f.id, rev)
 	if err != nil {
@@ -619,7 +690,7 @@ func (c command) memoryList(ctx context.Context, runtime *app.Runtime, args []st
 	}
 	human := fmt.Sprintf("memory list count=%d", len(entries))
 	for _, e := range entries {
-		human += fmt.Sprintf("\n%s %s %s %s %s", e.ID, e.Lifecycle, e.Authority, e.Category, e.Title)
+		human += fmt.Sprintf("\n%s %s %s %s %s", memoryTerminalLine(e.ID), memoryTerminalLine(e.Lifecycle), memoryTerminalLine(e.Authority), memoryTerminalLine(string(e.Category)), memoryTerminalLine(e.Title))
 	}
 	return c.print(map[string]any{"items": entries, "counts": counts}, human)
 }
@@ -667,7 +738,7 @@ func (c command) memoryReviewLegacy(ctx context.Context, runtime *app.Runtime, a
 		groups[string(cat)] = len(list)
 		fmt.Fprintf(&b, "\n%s (%d)", cat, len(list))
 		for _, e := range list {
-			fmt.Fprintf(&b, "\n  %s r%d %s", e.ID, e.Revision, e.Title)
+			fmt.Fprintf(&b, "\n  %s r%d %s", memoryTerminalLine(e.ID), e.Revision, memoryTerminalLine(e.Title))
 		}
 	}
 	projectedRecords := report.Mandatory.Records + len(entries)
@@ -696,7 +767,7 @@ func (c command) memoryReviewLegacy(ctx context.Context, runtime *app.Runtime, a
 		shown = append(shown, memoryOwnerShown{whole.ID, whole.Title, whole.Body})
 	}
 	if len(entries) > 0 {
-		if err := c.memoryOwnerConsent("confirm", fmt.Sprintf("confirm %d", len(entries)), shown); err != nil {
+		if err := c.memoryOwnerConsent(memoryGateMake("confirm"), fmt.Sprintf("confirm %d", len(entries)), shown); err != nil {
 			return err
 		}
 	}

@@ -82,16 +82,26 @@ three places:
   `a`. The Board shows the whole record and warns about the contract; `Enter` confirms it. A
   record taller than your screen scrolls with `j`, `k`, `PgDn` and `PgUp`, and `Enter` confirms
   it only after you have read it to the end.
-- **CLI**: `marshal memory confirm MEM-…`, at your own interactive terminal. It prints the whole
+- **CLI**: `marshal memory confirm MEM-…`, at an interactive terminal. It prints the whole
   record and asks you to type the last six characters of its ID. `marshal memory edit`,
-  `marshal memory promote` and `marshal memory review-legacy --confirm` work the same way (the
-  batch asks you to type `confirm N`). Run without a terminal, as from an agent's shell, these
-  commands refuse and change nothing.
+  `marshal memory promote`, `marshal memory review-legacy --confirm` and a `marshal memory
+  tombstone` of owner memory work the same way (the batch asks you to type `confirm N`). Run
+  without a terminal, for example from an agent's tool call or a pipe, these commands refuse and
+  change nothing.
 
-The Marshal and workers never confirm memory. The protocol tells the Marshal to ask you to
-confirm on the Web Board Memory tab or the Board's Memory view, and never names a command for it.
-In the default edition there is no OS sandbox around agents, so this is a safeguard, not a hard
-boundary: an agent running as your user could still type into a real terminal pane it controls.
+The Marshal and workers are not meant to confirm memory. The protocol tells the Marshal to ask
+you to confirm on the Web Board Memory tab or the Board's Memory view, and never names a command
+for it.
+
+**What the terminal check is, and what it is not.** It stops careless and protocol-driven use: an
+agent that runs `marshal memory confirm` from a tool call has no terminal and is refused. It is
+not a security boundary. Any program running as your OS user can open a pseudo-terminal, read the
+ID characters from the prompt and type them, and that passes the check. Such a program could also
+write Marshal's owner-only state database directly. The Board keys and the Web Board session
+prove the same thing: that the request comes from your OS user, not that you pressed the key. The
+real boundary is the OS account. In the default edition agents run as your user with no OS
+sandbox around them, so an agent that is determined to confirm memory can. To keep an agent away
+from owner memory, run it as a different OS user.
 
 A confirm can also set the category (`--category=` on the CLI). Each confirm is bound to the
 record's revision and content digest. If the record changed since you read it, the confirm is
@@ -143,7 +153,12 @@ marshal memory remember --category=preference "Indentation" "Go code is indented
   `marshal memory reject MEM-… --reason=TEXT`) applies to candidates only.
 - **Tombstone** (Web Board **Tombstone**, or `marshal memory tombstone MEM-… --reason=TEXT`)
   retires a durable or verified record. It needs a reason on every surface. With `--dry-run` the
-  CLI reads the record and makes the same checks without retiring it.
+  CLI reads the record and makes the same checks without retiring it. Retiring owner memory
+  (owner-confirmed, or required by the project contract) on the CLI has the same terminal check as
+  confirming it: it prints the record and asks you to type the last six characters of its ID.
+  Agent memory binds nothing, so its tombstone and `--dry-run` need no terminal.
+- Reject has no terminal check: it applies to candidates only, and a candidate is never owner
+  memory and binds nothing.
 
 Confirm and edit apply only to project memory: task memory, private memory and memory restricted
 to one reader are refused, as they are left out of the awaiting list. You can still tombstone them.
@@ -184,6 +199,18 @@ The governed edition has no project contract, so these changes never make a cont
   `off`). `project-doc` is retired: a launch with it delivers the briefing through the private
   channel instead and writes nothing into the project's documents. `/memory inject preview` shows the briefing, and `/memory peers` chooses which
   agents' work is shared.
+- **Where the briefing travels.** Claude Code gets it as a command-line argument
+  (`--append-system-prompt`) and Codex as one too (`-c developer_instructions=`); neither CLI
+  takes these instructions from a file Marshal could keep private. The `prompt` channel passes it
+  as a command-line argument for every provider. While such a session runs, its command line
+  holds the Project memory section (up to 3 KiB of confirmed decisions, requirements and
+  preferences) and the other agents' session excerpts (up to 8 KiB). Every process of your user
+  can read a command line, and so can other local accounts: on macOS with `ps`, on Linux with `ps`
+  or `/proc/<pid>/cmdline` unless `/proc` is mounted with `hidepid`. Memory restricted to one
+  reader never enters the briefing. OpenCode and Antigravity read the briefing from a file Marshal
+  writes with owner-only permissions (folder `0700`, file `0600`) under `.marshal/briefing/`, so
+  it is not on their command line unless you choose the `prompt` channel. On a machine you share
+  with other accounts, keep secrets out of memory you confirm, or set `/memory inject off`.
 - **A provider switch** hands the new Marshal a goal handoff. It includes a **Confirmed project
   memory** list (category, title and ID) before the open decisions. When the goal leaves no room
   for that list, or some confirmed entries cannot be listed, one line still points to
@@ -271,7 +298,8 @@ marshal memory edit MEM-12345 --body-file=notes/api-style.md
 # Reject a candidate
 marshal memory reject MEM-12345 --reason="duplicate"
 
-# Tombstone (retire) an outdated or incorrect memory record
+# Tombstone (retire) an outdated or incorrect memory record (owner memory: at
+# your terminal; type the last six characters of the ID when asked)
 marshal memory tombstone MEM-12345 --reason="replaced by the new style guide"
 
 # Review agent memory saved before owner confirm, by category

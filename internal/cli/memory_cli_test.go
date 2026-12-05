@@ -359,7 +359,7 @@ func TestMemoryConfirmEditReviewLegacyCLI(t *testing.T) {
 	var tombstoned struct {
 		Status string `json:"status"`
 	}
-	if err := json.Unmarshal([]byte(run("tombstone", decision, "--reason=superseded by the new layout")), &tombstoned); err != nil || tombstoned.Status != "TOMBSTONED_OK" {
+	if err := json.Unmarshal([]byte(owner(memoryConsentToken(decision), "tombstone", decision, "--reason=superseded by the new layout")), &tombstoned); err != nil || tombstoned.Status != "TOMBSTONED_OK" {
 		t.Fatalf("tombstone %+v %v", tombstoned, err)
 	}
 }
@@ -397,7 +397,7 @@ func TestMemoryTombstoneCLIRetiresTaskMemory(t *testing.T) {
 	if stdout, stderr, code := runCLI(t, repo.Path(), "--json", "memory", "status"); code != 0 || json.Unmarshal([]byte(stdout), &before) != nil || before.Confirmed != 1 {
 		t.Fatalf("status before: code=%d stderr=%q %+v", code, stderr, before)
 	}
-	stdout, stderr, code := runCLI(t, repo.Path(), "--json", "memory", "tombstone", "MEM-task-owner", "--reason=task is gone")
+	stdout, stderr, code := runCLIOwner(t, repo.Path(), memoryConsentToken("MEM-task-owner")+"\n", "--json", "memory", "tombstone", "MEM-task-owner", "--reason=task is gone")
 	if code != 0 {
 		t.Fatalf("tombstone task memory: code=%d stderr=%q", code, stderr)
 	}
@@ -418,9 +418,10 @@ func TestMemoryTombstoneCLIRetiresTaskMemory(t *testing.T) {
 	}
 }
 
-// An agent's shell has no terminal: confirm, edit, promote and review-legacy
-// --confirm refuse there and change nothing, and a wrong typed answer at a
-// terminal refuses too.
+// Without a terminal (an agent's tool call, a pipe) confirm, edit, promote and
+// review-legacy --confirm refuse and change nothing, and a wrong typed answer
+// at a terminal refuses too. This is a speed bump, not a boundary: a process
+// of the same user that allocates a pseudo-terminal passes it.
 func TestMemoryOwnerCommandsNeedTheOwnerAtATerminal(t *testing.T) {
 	repo := cliRepo(t)
 	if _, err := app.Bootstrap(context.Background(), repo.Path()); err != nil {

@@ -42,8 +42,12 @@
   records, up from 8. The contract can require 256 records.
 - **The native-session briefing starts with the project memory you
   confirmed.** For a session episode it shows the start and the end inside a
-  code block, so transcript text cannot pose as a briefing section. It skips
-  rejected records and the Marshal's role-turn stubs.
+  code block, so transcript text cannot pose as a briefing section; the
+  provider, session ID and branch in each session heading are flattened to
+  one line for the same reason. It skips rejected records and the Marshal's
+  role-turn stubs. Claude Code and Codex take the briefing as a command-line
+  argument, so while such a session runs other local accounts can read its
+  confirmed memory with `ps`; see Memory and MCP.
 - **The provider-switch handoff lists confirmed project memory.**
 - **Workers keep confirmed memory.** Owner-confirmed decisions,
   requirements and preferences are never dropped for optional recall,
@@ -55,11 +59,15 @@
 - **The refusal for unconfirmed required memory says how to fix it:** ask
   the owner to confirm the record on the Web Board or the Board, or move the
   rule into `contract.invariants`.
-- **`marshal memory confirm`, `edit`, `promote` and `review-legacy --confirm`
-  need you at an interactive terminal.** They show the whole text and ask you
-  to type part of the ID; without a terminal they refuse and change nothing.
-  The Marshal's protocol no longer names these commands. With no sandbox in
-  the default edition this is a safeguard, not a hard boundary.
+- **`marshal memory confirm`, `edit`, `promote`, `review-legacy --confirm`
+  and a `tombstone` of owner memory need an interactive terminal.** They show
+  the whole text and ask for part of the ID to be typed; without a terminal
+  they refuse and change nothing. The Marshal's protocol no longer names these
+  commands. This stops careless and protocol-driven use only, not a
+  determined agent: any program running as your OS user can open a
+  pseudo-terminal and pass the check, and could also write the state database
+  directly. The Board and the Web Board are same-user surfaces in the same
+  way; the real boundary is the OS account.
 - **`marshal memory tombstone` needs `--reason`**, as the Web Board does, and
   its `--dry-run` reads the record and makes the same checks.
 - **`memory status` says `saved_candidates` and `mandatory_estimate`.** The
@@ -78,7 +86,9 @@
   through the memory firewall only. The page no longer keeps the draft in
   browser storage either.
 - **An agent could confirm its own memory** by running the CLI command the
-  protocol named. It cannot run it without a terminal now.
+  protocol named. The protocol no longer names it, and the command now
+  refuses without a terminal. An agent that opens a pseudo-terminal of its
+  own still passes; see the entry on the terminal check above.
 - **A worker's first prompt could carry imported session history** in its
   project knowledge. Workers no longer receive it there.
 - **A provider-switch handoff with a long goal dropped confirmed memory
@@ -95,6 +105,15 @@
 - **`memory_recall` finds a generated memory ID exactly.**
 - **A Web memory change that applied just before the Board stopped** no
   longer blocks the next change.
+- **Agent memory in a worker brief could pose as owner memory.** A
+  multi-line title or body kept its line breaks and could open a section
+  that looked like the binding owner-confirmed one. Each entry is now one
+  line, and a quoted owner-confirmed heading is replaced.
+- **`marshal memory list`, `review-legacy`, `candidates`, `show` and
+  `recall` printed agent-written titles raw**, escape sequences and line
+  breaks included. They now print each row on one line without control
+  characters.
+- **An imported session branch with a line break** is no longer kept.
 
 ## 0.4.11
 
