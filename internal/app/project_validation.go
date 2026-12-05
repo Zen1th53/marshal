@@ -102,10 +102,13 @@ func validateProject(ctx context.Context, root string, statePermissionNotice io.
 	return layout, nil
 }
 
+// restoreStatePermissions makes the whole state folder owner-only again
+// (auth.RepairStatePermissions) and writes one plain line to notice naming
+// what it restored and what it had to leave.
 func restoreStatePermissions(stateDir string, notice io.Writer) error {
-	changed, err := auth.RestoreStatePermissions(stateDir)
-	if changed {
-		fmt.Fprintln(notice, "Marshal's state folder was readable by others; restored it to owner-only")
+	report, err := auth.RepairStatePermissions(stateDir)
+	if line := report.Notice(statepath.DirName); line != "" {
+		fmt.Fprintln(notice, line)
 	}
 	return err
 }

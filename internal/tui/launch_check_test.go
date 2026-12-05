@@ -209,8 +209,8 @@ func TestLaunchSafeFixRefusesSymlink(t *testing.T) {
 		t.Fatalf("symlink target mode = %o, want 755 (unchanged)", info.Mode().Perm())
 	}
 	blockers, _ := launchLines(report, lay)
-	if len(blockers) != 1 || !strings.Contains(blockers[0], "chmod 700 "+link) {
-		t.Fatalf("blockers = %#v, want a chmod 700 %s line", blockers, link)
+	if len(blockers) != 1 || !strings.Contains(blockers[0], "chmod -R go-rwx "+link) {
+		t.Fatalf("blockers = %#v, want a chmod -R go-rwx %s line", blockers, link)
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/auth"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/testutil/testgit"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
@@ -280,6 +281,46 @@ func successfulProbe(_ context.Context, path string, args ...string) (string, er
 		return "--json --sandbox --ephemeral --ignore-user-config --cd", nil
 	}
 	return filepath.Base(path) + " 1.0", nil
+}
+
+// Doctor checks the whole state folder, not only its top: after
+// `chmod -R go+rwX .marshal` and a start that restored only the folder and
+// state.db, it said PASS while the knowledge index and the MCP tools failed.
+func TestDoctorPermissionsCheckWholeStateTree(t *testing.T) {
+	repo := doctorRepo(t)
+	layout, err := app.Bootstrap(context.Background(), repo.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	knowledge := filepath.Join(layout.RuntimeDir, "knowledge")
+	if err := os.Chmod(knowledge, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	check := func() *Result {
+		t.Helper()
+		report := Check(context.Background(), repo.Path(), Options{Readiness: healthyReadiness(), Lookup: availableTools, Run: successfulProbe})
+		result := report.Check("permissions")
+		if result == nil {
+			t.Fatal("no permissions check")
+		}
+		return result
+	}
+	if got := check(); got.Verdict != Fail || !strings.Contains(got.Detail, "/knowledge") {
+		t.Fatalf("loose knowledge folder: %#v, want FAIL naming it", got)
+	}
+	info, err := os.Lstat(knowledge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o777 {
+		t.Fatal("doctor changed a mode; it only reports")
+	}
+	if _, err := auth.RepairStatePermissions(layout.RuntimeDir); err != nil {
+		t.Fatal(err)
+	}
+	if got := check(); got.Verdict != Pass {
+		t.Fatalf("after repair: %#v, want PASS", got)
+	}
 }
 
 func doctorRepo(t *testing.T) *testgit.Repository {

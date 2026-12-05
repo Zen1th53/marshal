@@ -11,75 +11,267 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// RestoreStatePermissions tightens the owned state directory and its SQLite
-// files. All file operations use the checked directory descriptor.
+// StatePermissions is what a walk of Marshal's state folder found: the
+// entries other users could read, write or enter. Every reader below the
+// folder (the knowledge index, the architecture review, the MCP briefing
+// that carries a token) refuses an entry with any group or other bit, so one
+// loose entry anywhere is enough to break them.
+type StatePermissions struct {
+	// Loose are entries open to others that are the owner's own and safe to
+	// tighten, relative to the state folder ("." is the folder itself).
+	Loose []string
+	// Left are entries open to others that are never changed: owned by
+	// another user, a hard-linked file that may also live outside the
+	// folder, or an entry that could not be read or changed.
+	Left []string
+	// Fixed reports that Loose was tightened to owner-only. A report-only
+	// walk (InspectStatePermissions) never sets it.
+	Fixed bool
+}
+
+// Changed reports whether the walk tightened anything.
+func (p StatePermissions) Changed() bool { return p.Fixed && len(p.Loose) > 0 }
+
+// stateWalkMaxDepth and stateWalkMaxEntries bound the walk; Marshal's own
+// tree is a few levels deep and a few hundred entries.
+const (
+	stateWalkMaxDepth   = 32
+	stateWalkMaxEntries = 200_000
+)
+
+// RestoreStatePermissions tightens the owned state folder and everything in
+// it to owner-only. It reports whether anything changed.
 func RestoreStatePermissions(path string) (changed bool, err error) {
+	report, err := RepairStatePermissions(path)
+	return report.Changed(), err
+}
+
+// RepairStatePermissions walks the owned state folder and makes every entry
+// the owner owns private: folders 0700, files and sockets lose their group
+// and other bits (a read-only file stays read-only). It never follows a
+// symbolic link, never changes another user's entry or a hard-linked file,
+// and never opens a file below the folder, so SQLite's locks are never
+// released. The SQLite state files at the folder's root are refused
+// outright when they are not the owner's own plain files, as the open
+// refuses them.
+func RepairStatePermissions(path string) (StatePermissions, error) {
+	return walkStatePermissions(path, true)
+}
+
+// InspectStatePermissions is RepairStatePermissions without changing
+// anything: Loose lists what a repair would tighten.
+func InspectStatePermissions(path string) (StatePermissions, error) {
+	return walkStatePermissions(path, false)
+}
+
+type stateWalk struct {
+	uid     uint32
+	fix     bool
+	entries int
+	report  StatePermissions
+}
+
+func walkStatePermissions(path string, fix bool) (StatePermissions, error) {
 	path = filepath.Clean(path)
 	info, err := os.Lstat(path)
 	if err != nil {
-		return false, err
+		return StatePermissions{}, err
 	}
 	uid := uint32(os.Geteuid())
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	if !ok || !info.IsDir() || stat.Uid != uid {
-		return false, errLocalOwnerRefused
+		return StatePermissions{}, errLocalOwnerRefused
 	}
 	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
-		return false, fmt.Errorf("open Marshal's state folder: %w", err)
+		return StatePermissions{}, fmt.Errorf("open Marshal's state folder: %w", err)
 	}
 	dir := os.NewFile(uintptr(fd), path)
 	defer dir.Close()
 	current, err := dir.Stat()
 	if err != nil {
-		return false, err
+		return StatePermissions{}, err
 	}
 	stat, ok = current.Sys().(*syscall.Stat_t)
 	if !ok || !os.SameFile(info, current) || stat.Uid != uid {
-		return false, errLocalOwnerRefused
+		return StatePermissions{}, errLocalOwnerRefused
 	}
+	walk := &stateWalk{uid: uid, fix: fix}
+	walk.report.Fixed = fix
 	if mode := current.Mode().Perm(); mode&0o077 != 0 {
-		if err := dir.Chmod(0o700); err != nil {
-			return false, &StateFolderModeError{Path: path, Mode: mode}
+		if fix {
+			if err := dir.Chmod(0o700); err != nil {
+				return walk.report, &StateFolderModeError{Path: path, Mode: mode}
+			}
 		}
-		changed = true
+		walk.report.Loose = append(walk.report.Loose, ".")
 	}
 	names, err := dir.Readdirnames(-1)
 	if err != nil {
-		return changed, err
+		return walk.report, err
 	}
 	for _, name := range names {
-		if !strings.HasPrefix(name, "state.db") {
+		if strings.HasPrefix(name, "state.db") {
+			loose, err := walk.stateFile(fd, name)
+			if err != nil {
+				return walk.report, fmt.Errorf("could not secure Marshal's state file %s: %w", name, err)
+			}
+			if loose {
+				walk.report.Loose = append(walk.report.Loose, name)
+			}
 			continue
 		}
-		repaired, err := restoreStateFilePermissions(fd, name, uid)
-		if err != nil {
-			return changed, fmt.Errorf("could not secure Marshal's state file %s: %w", name, err)
-		}
-		changed = changed || repaired
+		walk.entry(fd, name, name, 1)
 	}
-	return changed, nil
+	return walk.report, nil
 }
 
-func restoreStateFilePermissions(dir int, name string, uid uint32) (bool, error) {
+// stateFile handles one of the canonical SQLite files: anything but the
+// owner's own plain, singly linked file is refused, as the open refuses it.
+func (w *stateWalk) stateFile(dir int, name string) (loose bool, err error) {
 	var stat unix.Stat_t
 	if err := unix.Fstatat(dir, name, &stat, unix.AT_SYMLINK_NOFOLLOW); err != nil {
 		// SQLite can remove a journal or sidecar after the directory read.
 		return false, ignoreMissingStateFile(err)
 	}
-	if err := checkStateFileOwner(&stat, uid); err != nil {
+	if err := checkStateFileOwner(&stat, w.uid); err != nil {
+		if !w.fix {
+			// The report names it; the open refuses it.
+			if uint32(stat.Mode)&0o077 != 0 {
+				w.report.Left = append(w.report.Left, name)
+			}
+			return false, nil
+		}
 		return false, err
 	}
-	if stat.Mode&0o077 == 0 {
+	if uint32(stat.Mode)&0o077 == 0 {
 		return false, nil
+	}
+	if !w.fix {
+		return true, nil
 	}
 	// Avoid opening the database: closing a separate descriptor can release
 	// SQLite's process-wide file locks. Older kernels lack no-follow chmod.
-	err := unix.Fchmodat(dir, name, 0o600, unix.AT_SYMLINK_NOFOLLOW)
+	err = unix.Fchmodat(dir, name, 0o600, unix.AT_SYMLINK_NOFOLLOW)
 	if errors.Is(err, unix.EOPNOTSUPP) {
-		err = chmodStateFileDescriptor(dir, name, uid)
+		err = chmodStateFileDescriptor(dir, name, w.uid)
 	}
-	return err == nil, ignoreMissingStateFile(err)
+	if errors.Is(err, unix.ENOENT) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// entry walks one entry below the state folder. dir is its parent, already
+// checked and (when repairing) already private, so no other user can swap
+// the entry between the checks and the change.
+func (w *stateWalk) entry(dir int, name, rel string, depth int) {
+	w.entries++
+	if w.entries > stateWalkMaxEntries {
+		return
+	}
+	var stat unix.Stat_t
+	if err := unix.Fstatat(dir, name, &stat, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		if !errors.Is(err, unix.ENOENT) {
+			w.report.Left = append(w.report.Left, rel)
+		}
+		return
+	}
+	kind := uint32(stat.Mode) & unix.S_IFMT
+	switch kind {
+	case unix.S_IFDIR, unix.S_IFREG, unix.S_IFSOCK:
+	default:
+		// A symbolic link is never followed and its own mode means
+		// nothing; FIFOs and devices are not Marshal's state.
+		return
+	}
+	loose := uint32(stat.Mode)&0o077 != 0
+	if stat.Uid != w.uid {
+		// Another user's entry is never changed, nor walked into.
+		if loose {
+			w.report.Left = append(w.report.Left, rel)
+		}
+		return
+	}
+	if kind == unix.S_IFDIR {
+		w.directory(dir, name, rel, depth, &stat, loose)
+		return
+	}
+	if !loose {
+		return
+	}
+	if kind == unix.S_IFREG && stat.Nlink != 1 {
+		// A hard link may be a file outside the folder: changing it here
+		// would change it there too.
+		w.report.Left = append(w.report.Left, rel)
+		return
+	}
+	if w.fix && w.chmodEntry(dir, name, &stat) != nil {
+		w.report.Left = append(w.report.Left, rel)
+		return
+	}
+	w.report.Loose = append(w.report.Loose, rel)
+}
+
+// directory tightens one folder through its own descriptor, then walks it.
+// The folder Marshal checks Git worktrees out into is tightened but not
+// walked: the checkouts are the project's files, not Marshal's state.
+func (w *stateWalk) directory(parent int, name, rel string, depth int, stat *unix.Stat_t, loose bool) {
+	fd, err := unix.Openat(parent, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		if loose && !errors.Is(err, unix.ENOENT) {
+			w.report.Left = append(w.report.Left, rel)
+		}
+		return
+	}
+	dir := os.NewFile(uintptr(fd), rel)
+	defer dir.Close()
+	var opened unix.Stat_t
+	if err := unix.Fstat(fd, &opened); err != nil || opened.Dev != stat.Dev || opened.Ino != stat.Ino || opened.Uid != w.uid {
+		if loose {
+			w.report.Left = append(w.report.Left, rel)
+		}
+		return
+	}
+	if loose {
+		if w.fix {
+			if err := unix.Fchmod(fd, 0o700); err != nil {
+				w.report.Left = append(w.report.Left, rel)
+				return
+			}
+		}
+		w.report.Loose = append(w.report.Loose, rel)
+	}
+	if depth >= stateWalkMaxDepth || depth == 1 && name == "worktrees" {
+		return
+	}
+	names, err := dir.Readdirnames(-1)
+	if err != nil {
+		return
+	}
+	for _, child := range names {
+		w.entry(fd, child, rel+"/"+child, depth+1)
+	}
+}
+
+// chmodEntry clears the group and other bits of a file or socket without
+// following a link. Where the kernel has no no-follow chmod, the entry is
+// checked again and changed by name: its parent is private to the owner by
+// now, so only the owner's own processes could have replaced it.
+func (w *stateWalk) chmodEntry(dir int, name string, stat *unix.Stat_t) error {
+	mode := uint32(stat.Mode) & 0o7777 &^ 0o077
+	err := unix.Fchmodat(dir, name, mode, unix.AT_SYMLINK_NOFOLLOW)
+	if errors.Is(err, unix.EOPNOTSUPP) {
+		var again unix.Stat_t
+		if err = unix.Fstatat(dir, name, &again, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+			return ignoreMissingStateFile(err)
+		}
+		if again.Dev != stat.Dev || again.Ino != stat.Ino || uint32(again.Mode)&unix.S_IFMT != uint32(stat.Mode)&unix.S_IFMT || again.Uid != w.uid {
+			return errLocalOwnerRefused
+		}
+		err = unix.Fchmodat(dir, name, mode, 0)
+	}
+	return ignoreMissingStateFile(err)
 }
 
 func chmodStateFileDescriptor(dir int, name string, uid uint32) error {
@@ -99,7 +291,7 @@ func chmodStateFileDescriptor(dir int, name string, uid uint32) error {
 }
 
 func checkStateFileOwner(stat *unix.Stat_t, uid uint32) error {
-	if stat.Mode&unix.S_IFMT != unix.S_IFREG || stat.Nlink != 1 || stat.Uid != uid {
+	if uint32(stat.Mode)&unix.S_IFMT != unix.S_IFREG || stat.Nlink != 1 || stat.Uid != uid {
 		return errLocalOwnerRefused
 	}
 	return nil
@@ -110,4 +302,64 @@ func ignoreMissingStateFile(err error) error {
 		return nil
 	}
 	return err
+}
+
+// Notice is the plain line a repair or an inspection is reported with, ""
+// when there is nothing to say. dirName names the folder (".marshal").
+func (p StatePermissions) Notice(dirName string) string {
+	var parts []string
+	if n := len(p.Loose); n > 0 {
+		names := statePermissionNames(dirName, p.Loose)
+		if p.Fixed {
+			parts = append(parts, fmt.Sprintf("Marshal's state folder was readable by others; restored %s to owner-only: %s.", countEntries(n), names))
+		} else {
+			parts = append(parts, fmt.Sprintf("%s in Marshal's state folder %s open to other users: %s.", capitalize(countEntries(n)), pick(n, "is", "are"), names))
+		}
+	}
+	if n := len(p.Left); n > 0 {
+		parts = append(parts, fmt.Sprintf("Left %s open to others that Marshal does not change (not yours, hard-linked or unreadable): %s. Make %s private yourself (chmod go-rwx).",
+			countEntries(n), statePermissionNames(dirName, p.Left), pick(n, "it", "them")))
+	}
+	return strings.Join(parts, " ")
+}
+
+// statePermissionNames lists up to four entries under dirName, then how
+// many more.
+func statePermissionNames(dirName string, rel []string) string {
+	const shown = 4
+	names := make([]string, 0, shown+1)
+	for i, r := range rel {
+		if i == shown {
+			names = append(names, fmt.Sprintf("and %d more", len(rel)-shown))
+			break
+		}
+		if r == "." {
+			names = append(names, dirName)
+		} else {
+			names = append(names, dirName+"/"+r)
+		}
+	}
+	return strings.Join(names, ", ")
+}
+
+func countEntries(n int) string {
+	if n == 1 {
+		return "1 entry"
+	}
+	return fmt.Sprintf("%d entries", n)
+}
+
+func pick(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
+// capitalize upper-cases the first letter of an ASCII phrase.
+func capitalize(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
 }
