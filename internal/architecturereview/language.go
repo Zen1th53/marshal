@@ -69,7 +69,7 @@ func EnglishUIStrings() map[string]string {
 		"key_changed":      "amber outline, “changed” tag = changed",
 		"tag_new":          "new",
 		"tag_removed":      "removed",
-		"nav_hint":         "Scroll or pinch to zoom · drag to pan · click a part to open what is inside, or to focus it · Space focuses · Esc clears",
+		"nav_hint":         "Wheel scrolls · Shift+wheel scrolls sideways · Ctrl or ⌘+wheel or pinch zooms · drag to pan · click a part to open what is inside, or to focus it · Space focuses · Esc clears",
 		"click_to_open":    "Click to open",
 		"decl_label":       "Declaration (optional)",
 		"history_requests": "Requests to the Marshal",

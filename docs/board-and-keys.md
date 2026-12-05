@@ -188,9 +188,13 @@ cards at the end of the turn.
 
 Open **Architecture** on the Web Board and select **Refresh diagram** to load the
 current drawing and findings. Findings appear on parts, connections and areas.
-Click one, or focus it and press `Enter` or `Space`, to open its popover beside
-the diagram. It shows severity, status, source and file evidence; close it with
-its close button or `Esc`.
+Click one, or focus it and press `Enter` or `Space`, to select it and open its
+popover beside the diagram. The selected element and its connections stay lit
+and the rest dims. The popover shows the element's kind, purpose, files, what it
+depends on and what uses it (or, for a connection or transition, its two ends),
+then each finding's severity, status, source and file evidence. Close it with
+its close button or `Esc`; `Esc` or a click on empty space also clears the
+selection.
 
 Use **All**, **Error**, **Warning** or **Info** to filter findings.
 **Only problem places** focuses the drawing on places with matching findings.
@@ -208,9 +212,11 @@ sub-architecture** in a part’s details to see its nested parts. Select a port
 on either side of the diagram to jump to the connected part outside that level.
 The roomy diagram uses the approved display language for part names and
 connection captions. When a connection reaches a part deeper than the diagram
-shows, its line attaches to the nearest visible container. Scroll to explore,
-use the zoom buttons or **Ctrl/Cmd + wheel** to zoom, and click or drag on the
-minimap to move around the diagram. **Classic layout** provides area selection.
+shows, its line attaches to the nearest visible container. Move around with the
+controls in [Moving around a diagram](#moving-around-a-diagram), or click or
+drag on the minimap. In **Logic**, click a step or a transition label to light
+its transitions and see its kind, lane, incoming and outgoing transitions and
+source. **Classic layout** provides area selection.
 **Roomy layout** switches back. If the roomy drawing fails to load, the page
 reports the error and displays the classic drawing.
 
@@ -230,6 +236,30 @@ Acceptance and change requests stay in the review. When recorded delivery and
 conformance results are available, component badges show **built** or
 **differs from the architecture**. Code merely being
 present does not prove that a run built it.
+
+### Moving around a diagram
+
+These controls work the same in the Web Board's Architecture view and in the
+architecture review page (Technical, Logic and Hybrid):
+
+| Input | Action |
+|---|---|
+| Wheel | Scroll up and down |
+| Shift + wheel | Scroll sideways |
+| Ctrl or ⌘ + wheel, trackpad pinch | Zoom about the pointer, from 25% to 400% |
+| Drag (mouse, pen or one finger) | Pan; a drag never selects |
+| Two fingers | Pinch to zoom |
+| −, +, **Fit**, **100%** | Zoom out, zoom in, fit the drawing, actual size |
+| Arrow keys | Pan the focused drawing |
+| `+` / `-` | Zoom in / out |
+| `0` | Fit |
+| `1` | 100% |
+| Click, or `Enter` / `Space` on a focused element | Select it and open its details |
+| Click on empty space, `Esc` | Clear the selection |
+
+**Fit** may go below 25% so that a large drawing fits; zooming from there never
+jumps. Each Web Board drawing keeps its zoom when the view redraws. The page
+scrolls as usual outside the drawing.
 
 ## Architecture lifecycle
 

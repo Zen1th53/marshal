@@ -989,6 +989,8 @@
   var awRequested = false;
   var awMode = "technical", awLogicView = "";
   var awSnapshot = null, awPopup = null, awReturnFocus = null, awSeverity = "", awOnly = false, awKind = "", awStatus = "", awSearch = "";
+  // Zoom per drawing survives a redraw; the selection lights one element and its links.
+  var awZoom = {}, awSelected = null, AW_MIN = 0.25, AW_MAX = 4;
   function awSVG(tag, attrs, text) {
     var n = document.createElementNS("http://www.w3.org/2000/svg", tag);
     Object.keys(attrs || {}).forEach(function (k) { n.setAttribute(k, attrs[k]); });
@@ -1032,8 +1034,60 @@
     var target = Array.from($("aw-views").querySelectorAll("[data-arch-key]")).find(function (n) {return n.getAttribute("data-arch-key") === key;});
     if (target) { target.scrollIntoView({block:"nearest",inline:"nearest"}); target.onclick({stopPropagation:function(){}}); }
   }
+  function awToggle(n, name, on) { if (n.classList) n.classList.toggle(name, !!on); }
+  // The element's neighbours: a connection lights its two ends, a part or a
+  // step lights its connections or transitions and their other ends.
+  function awLinks(id) {
+    var lit = {}, pairs = {};
+    Object.keys(awSnapshot.connections || {}).forEach(function (k) { var c = awSnapshot.connections[k]; pairs[k] = [c.from, c.to]; });
+    var ends = (awSnapshot.logic || {}).ends || {};
+    Object.keys(ends).forEach(function (k) { pairs[k] = ends[k]; });
+    lit[id] = true;
+    if (pairs[id]) { lit[pairs[id][0]] = lit[pairs[id][1]] = true; }
+    else Object.keys(pairs).forEach(function (k) { if (pairs[k][0] === id || pairs[k][1] === id) { lit[k] = lit[pairs[k][0]] = lit[pairs[k][1]] = true; } });
+    return {lit: lit, pairs: pairs};
+  }
+  function awUnselect() {
+    if (!awSelected) return;
+    var svg = awSelected.svg; awSelected = null;
+    awToggle(svg, "aw-focusing", false);
+    if (svg.querySelectorAll) Array.prototype.forEach.call(svg.querySelectorAll("[data-arch-key],[data-arch-edge]"), function (n) { awToggle(n, "aw-lit", false); awToggle(n, "aw-chosen", false); });
+  }
+  function awSelect(svg, id, isArea) {
+    awUnselect();
+    if (!svg || !svg.querySelectorAll) return;
+    awSelected = {svg: svg, id: id};
+    var lit = isArea ? {} : awLinks(id).lit;
+    lit[id] = true;
+    awToggle(svg, "aw-focusing", !isArea);
+    Array.prototype.forEach.call(svg.querySelectorAll("[data-arch-key],[data-arch-edge]"), function (n) {
+      var key = n.getAttribute("data-arch-key") || n.getAttribute("data-arch-edge");
+      awToggle(n, "aw-lit", !!lit[key]); awToggle(n, "aw-chosen", key === id);
+    });
+  }
+  // Name, kind, purpose, files and dependencies of the selected element.
+  function awDetails(id, isArea) {
+    var rows = [], logic = awSnapshot.logic || {}, part = (awSnapshot.parts || {})[id], connection = (awSnapshot.connections || {})[id];
+    var name = function (x) { return (logic.labels || {})[x] || x; };
+    var kind = (logic.kinds || {})[id] || (part && part.kind) || (connection ? "connection" : isArea ? "area" : "");
+    if (kind) rows.push(["Kind", kind]);
+    if ((logic.actors || {})[id]) rows.push(["Lane", logic.actors[id]]);
+    if (part && part.purpose) rows.push(["Purpose", part.purpose]);
+    if (connection) {
+      rows.push(["From", connection.from], ["To", connection.to]);
+      if (connection.carries || connection.protocol) rows.push(["Carries", [connection.carries, connection.protocol].filter(Boolean).join(" · ")]);
+    } else if ((logic.ends || {})[id]) {
+      rows.push(["From", name(logic.ends[id][0])], ["To", name(logic.ends[id][1])]);
+    } else if (!isArea) {
+      var pairs = awLinks(id).pairs, uses = [], usedBy = [];
+      Object.keys(pairs).forEach(function (k) { if (pairs[k][0] === id) uses.push(name(pairs[k][1])); if (pairs[k][1] === id) usedBy.push(name(pairs[k][0])); });
+      if (uses.length || usedBy.length || part) { rows.push(["Depends on", uses.join(", ") || "none"], ["Used by", usedBy.join(", ") || "none"]); }
+    }
+    if (part && part.files && part.files.length) rows.push(["Files", part.files.slice(0, 20).join(", ") + (part.files.length > 20 ? " +" + (part.files.length - 20) + " more" : "")]);
+    return rows;
+  }
   function awOpen(svg, anchor, id, items, position, isArea) {
-    awClose(); awReturnFocus = anchor;
+    awClose(); awReturnFocus = anchor; awSelect(svg, id, isArea);
     var logic = awSnapshot.logic || {};
     var transitionLabel = awMode === "logic" && logic.sources && logic.kinds[id] === "transition" && logic.labels[id];
     var bounds = svg.getBoundingClientRect(), visible = svg.parentNode.getBoundingClientRect();
@@ -1054,6 +1108,12 @@
     var box = document.createElement("div"); box.className = "aw-popover"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", id || awSnapshot.title);
     var close = document.createElement("button"); close.textContent = "×"; close.setAttribute("aria-label", "Close findings"); close.onclick = awClose; box.appendChild(close);
     var heading = document.createElement("h3"); heading.textContent = id || awSnapshot.title; box.appendChild(heading);
+    var details = awDetails(id, isArea);
+    if (details.length) {
+      var facts = document.createElement("dl"); facts.className = "aw-details";
+      details.forEach(function (row) { var dt = document.createElement("dt"), dd = document.createElement("dd"); dt.textContent = row[0]; dd.textContent = row[1]; facts.appendChild(dt); facts.appendChild(dd); });
+      box.appendChild(facts);
+    }
     if (transitionLabel) {
       var transition = document.createElement("p"); transition.textContent = transitionLabel; box.appendChild(transition);
     }
@@ -1114,6 +1174,12 @@
     box.style.height = height + "px";
     box.setAttribute("data-side", flip ? "left" : "right");
     box.style.setProperty("--pointer-y", Math.max(12, Math.min(height - 12, point.top + Math.min(24, point.height / 2) - bounds.top - y)) + "px");
+    var scale = svg.awScale || 1;
+    if (scale !== 1) {
+      // The popover keeps its natural size at any zoom.
+      awPopup.setAttribute("x", x / scale); awPopup.setAttribute("y", y / scale); awPopup.setAttribute("width", width / scale); awPopup.setAttribute("height", height / scale);
+      box.style.width = width + "px"; box.style.transformOrigin = "0 0"; box.style.transform = "scale(" + (1 / scale) + ")";
+    }
     close.focus();
   }
   function awTarget(svg, id, x, y, width, height, label, edge, header, zone) {
@@ -1170,8 +1236,122 @@
     var memberMatch = awSearch && [label, id].concat((awSnapshot.members || {})[id] || []).join(" ").toLowerCase().includes(awSearch);
     if ((!awOnly || items.length) && (!awSearch || items.length || functions.length || memberMatch)) svg.appendChild(group);
   }
+  // ---- Diagram viewport: the scroll box scrolls natively; the drawing scales
+  // through its width and height over a fixed viewBox, so text stays crisp.
+  // Wheel scrolls, Shift+wheel scrolls sideways, Ctrl or Cmd+wheel zooms about
+  // the cursor (25% to 400%; Fit may go lower); drag or one finger pans, two
+  // fingers pinch; arrows pan, + and - zoom, 0 fits, 1 is 100%.
+  function awViewport(scroll, svg, key, width, height, label) {
+    var d = {scroll: scroll, svg: svg, key: key, w: width, h: height, s: 1};
+    svg.setAttribute("viewBox", "0 0 " + width + " " + height);
+    scroll.setAttribute("tabindex", "0"); scroll.setAttribute("role", "group");
+    scroll.setAttribute("aria-label", label + " diagram: drag to pan, arrow keys scroll, plus and minus zoom, 0 fits");
+    var bar = document.createElement("div"); bar.className = "aw-zoombar"; bar.setAttribute("role", "toolbar"); bar.setAttribute("aria-label", "Zoom " + label);
+    var level = document.createElement("span"); level.className = "aw-zoom-level"; level.setAttribute("aria-live", "polite");
+    var tool = function (text, name, action) {
+      var b = document.createElement("button"); b.type = "button"; b.textContent = text; b.setAttribute("aria-label", name); b.title = name;
+      b.onclick = function (event) { if (event && event.stopPropagation) event.stopPropagation(); action(); }; return b;
+    };
+    bar.appendChild(tool("\u2212", "Zoom out (-)", function () { awZoomBy(d, 1 / 1.25); }));
+    bar.appendChild(level);
+    bar.appendChild(tool("+", "Zoom in (+)", function () { awZoomBy(d, 1.25); }));
+    bar.appendChild(tool("Fit", "Fit to view (0)", function () { awFit(d); }));
+    bar.appendChild(tool("100%", "Actual size (1)", function () { awScale(d, 1); }));
+    scroll.appendChild(bar);
+    d.level = level;
+    awScale(d, awZoom[key] || 1);
+    var pointers = {}, count = 0, pan = null, pinch = null, dragged = false;
+    var at = function (event) { var r = scroll.getBoundingClientRect(); return {x: event.clientX - r.left, y: event.clientY - r.top}; };
+    scroll.addEventListener("wheel", function (event) {
+      var unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1;
+      if (event.ctrlKey || event.metaKey) {
+        event.preventDefault(); var p = at(event);
+        awZoomBy(d, Math.exp(-Math.max(-50, Math.min(50, event.deltaY * unit)) * 0.01), p.x, p.y);
+      } else if (event.shiftKey && !event.deltaX && event.deltaY && scroll.scrollWidth > scroll.clientWidth) {
+        event.preventDefault(); scroll.scrollLeft += event.deltaY * unit;
+      }
+    }, {passive: false});
+    scroll.addEventListener("pointerdown", function (event) {
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      if (event.target && event.target.closest && event.target.closest(".aw-zoombar, .aw-popup")) return;
+      var p = at(event);
+      if (event.target === scroll && (p.x > scroll.clientWidth || p.y > scroll.clientHeight)) return;
+      if (!pointers[event.pointerId]) count++;
+      pointers[event.pointerId] = p;
+      if (count === 1) { dragged = false; pan = {id: event.pointerId, x: p.x, y: p.y, moved: false}; }
+      else if (count === 2) {
+        var ids = Object.keys(pointers), a = pointers[ids[0]], b = pointers[ids[1]];
+        pinch = {dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, s: d.s, mid: {x: (a.x + b.x) / 2, y: (a.y + b.y) / 2}}; pan = null; dragged = true;
+        if (scroll.setPointerCapture) scroll.setPointerCapture(event.pointerId);
+      }
+    });
+    scroll.addEventListener("pointermove", function (event) {
+      if (!pointers[event.pointerId]) return;
+      var p = at(event); pointers[event.pointerId] = p;
+      if (pinch && count === 2) {
+        var ids = Object.keys(pointers), a = pointers[ids[0]], b = pointers[ids[1]], mid = {x: (a.x + b.x) / 2, y: (a.y + b.y) / 2};
+        awScale(d, awClamp(pinch.s * Math.hypot(a.x - b.x, a.y - b.y) / pinch.dist, pinch.s), mid.x, mid.y);
+        scroll.scrollLeft -= mid.x - pinch.mid.x; scroll.scrollTop -= mid.y - pinch.mid.y; pinch.mid = mid; return;
+      }
+      if (!pan || pan.id !== event.pointerId) return;
+      var dx = p.x - pan.x, dy = p.y - pan.y;
+      if (!pan.moved) {
+        if (Math.hypot(dx, dy) < 4) return;
+        pan.moved = dragged = true; awToggle(scroll, "aw-panning", true); awClose();
+        if (scroll.setPointerCapture) scroll.setPointerCapture(event.pointerId);
+      }
+      // Past the drawing's edge a finger keeps scrolling the page.
+      var left = scroll.scrollLeft, top = scroll.scrollTop;
+      scroll.scrollLeft = left - dx; scroll.scrollTop = top - dy;
+      var restY = (top - dy) - scroll.scrollTop;
+      if (event.pointerType === "touch" && Math.abs(restY) >= 1 && window.scrollBy) window.scrollBy(0, restY);
+      pan.x = p.x; pan.y = p.y;
+    });
+    var up = function (event) {
+      if (!pointers[event.pointerId]) return;
+      delete pointers[event.pointerId]; count--;
+      if (count < 2) pinch = null;
+      if (count === 1) { var id = Object.keys(pointers)[0]; pan = {id: Number(id), x: pointers[id].x, y: pointers[id].y, moved: true}; }
+      else if (count === 0) pan = null;
+      awToggle(scroll, "aw-panning", false);
+      if (dragged && count === 0) setTimeout(function () { dragged = false; }, 0);
+    };
+    scroll.addEventListener("pointerup", up); scroll.addEventListener("pointercancel", up);
+    // The click that ends a drag selects nothing.
+    scroll.addEventListener("click", function (event) { if (dragged) { event.stopPropagation(); event.preventDefault(); } }, true);
+    scroll.addEventListener("keydown", function (event) {
+      var tag = event.target && event.target.tagName;
+      if (/^(INPUT|TEXTAREA|SELECT|BUTTON|A)$/i.test(tag || "") || event.ctrlKey || event.metaKey || event.altKey) return;
+      var step = {ArrowLeft: [-60, 0], ArrowRight: [60, 0], ArrowUp: [0, -60], ArrowDown: [0, 60]}[event.key];
+      if (step) { scroll.scrollLeft += step[0]; scroll.scrollTop += step[1]; }
+      else if (event.key === "+" || event.key === "=") awZoomBy(d, 1.25);
+      else if (event.key === "-" || event.key === "_") awZoomBy(d, 1 / 1.25);
+      else if (event.key === "0") awFit(d);
+      else if (event.key === "1") awScale(d, 1);
+      else return;
+      event.preventDefault();
+    });
+    return d;
+  }
+  function awClamp(next, current) { return Math.min(AW_MAX, Math.max(Math.min(AW_MIN, current), next)); }
+  function awZoomBy(d, factor, x, y) { awScale(d, awClamp(d.s * factor, d.s), x, y); }
+  function awFit(d) {
+    var views = $("aw-views"), roomW = (views.clientWidth || d.w) - 2, roomH = (window.innerHeight || 800) * 0.7 - 2;
+    awScale(d, Math.max(0.05, Math.min(1, roomW / d.w, roomH / d.h)));
+  }
+  // x and y are the point that stays put, in pixels inside the scroll box.
+  function awScale(d, next, x, y) {
+    var scroll = d.scroll, before = d.s;
+    if (x === undefined) { x = (scroll.clientWidth || 0) / 2; y = (scroll.clientHeight || 0) / 2; }
+    var left = ((scroll.scrollLeft || 0) + x) * next / before - x, top = ((scroll.scrollTop || 0) + y) * next / before - y;
+    d.s = next; d.svg.awScale = next; awZoom[d.key] = next;
+    d.svg.setAttribute("width", d.w * next); d.svg.setAttribute("height", d.h * next);
+    scroll.scrollLeft = Math.max(0, left); scroll.scrollTop = Math.max(0, top);
+    d.level.textContent = Math.round(next * 100) + "%";
+    if (next !== before && awPopup && d.svg.contains && d.svg.contains(awPopup)) awClose();
+  }
   function awDraw() {
-    awClose(); var into = $("aw-views"); into.replaceChildren();
+    awClose(); awUnselect(); var into = $("aw-views"); into.replaceChildren();
     if (!awSnapshot) return;
     $("aw-notice").textContent = awSnapshot.notice;
     var evidencePanel = $("aw-evidence"); evidencePanel.replaceChildren();
@@ -1203,11 +1383,11 @@
       var area = view.indexOf("sub:") === 0 ? view.slice(4) : "";
       awTarget(svg, area, 0, 0, Math.max(420,layout.width), area ? layout.height+60 : 36, area ? "Area: " + area : (awSnapshot.title || "Accepted architecture"), false, true, area ? zoneNames[Math.max(0,areaIDs.indexOf(area)) % 6] : null);
       var drawing = awSVG("g", {transform:"translate(0 50)"}); svg.appendChild(drawing);
-      var labels = [];
+      var labels = [], taken = (layout.nodes || []).map(function (n) { return {x:n.x-2, y:n.y-2, w:n.width+4, h:n.height+4}; });
       (layout.edges || []).forEach(function (e) {
         var items = awItems(e.id); if (awOnly && !items.length) return;
         var path = awSVG("polyline", {points:e.points.map(function(p){return p.join(",");}).join(" "),class:"aw-edge"+(items.length ? " aw-problem" : ""),"marker-end":"url(#aw-arrow-"+view+(items.length ? "-problem" : "")+")"});
-        path.setAttribute("tabindex","0");path.setAttribute("role","button");path.setAttribute("aria-label",e.id);
+        path.setAttribute("tabindex","0");path.setAttribute("role","button");path.setAttribute("aria-label",e.id);path.setAttribute("data-arch-edge",e.id);
         path.onclick=function(event){event.stopPropagation();awOpen(svg,path,e.id,items);};path.onkeydown=function(event){if(event.key==="Enter")path.onclick(event);}; drawing.appendChild(path);
         // Center on the longest routed segment at natural text size.
         var segment = null, length = -1;
@@ -1224,7 +1404,14 @@
             left = Math.max(8,left);
             canvasWidth = Math.max(canvasWidth,left+width+8);
           }
-          labels.push(function () { awTarget(drawing,e.id,left,y-13,width,26,label,true); });
+          if (awMode === "logic") {
+            // Logic pills step off steps and earlier pills, so labels do not overlap.
+            var hit = function (top) { return taken.some(function (r) { return left < r.x + r.w && r.x < left + width && top < r.y + r.h && r.y < top + 26; }); };
+            var shift = 0; [0, -30, 30, -60, 60].some(function (step) { shift = step; return !hit(y - 13 + step); });
+            y += shift; taken.push({x:left, y:y-13, w:width, h:26});
+          }
+          var pillY = y;
+          labels.push(function () { awTarget(drawing,e.id,left,pillY-13,width,26,label,true); });
         }
       });
       if (awMode === "logic" && logic.actors) {
@@ -1243,6 +1430,7 @@
       svg.setAttribute("width",canvasWidth);
       svg.appendChild(defs);
       scroll.appendChild(svg); into.appendChild(scroll);
+      awViewport(scroll, svg, awMode + ":" + view, canvasWidth, layout.height+60, view);
     });
     Object.keys(awSnapshot.members || {}).sort().forEach(function (id) {
       var area = document.createElement("button"); area.setAttribute("data-arch-key", id); area.textContent = "Area: " + (id || "Whole contract");
@@ -1294,8 +1482,9 @@
   $("aw-views").addEventListener("scroll", function (event) {
     if (!awPopup || !awPopup.contains(event.target)) awClose();
   }, true);
-  document.addEventListener("keydown", function (event) {if (event.key === "Escape") awClose();});
-  document.addEventListener("click", function (event) {if (awPopup && !awPopup.contains(event.target)) awClose();});
+  document.addEventListener("keydown", function (event) {if (event.key === "Escape") { awClose(); awUnselect(); }});
+  // A click outside every element and the popover clears the selection.
+  document.addEventListener("click", function (event) {if (awPopup && awPopup.contains(event.target)) return; awClose(); awUnselect();});
 
   // ---- Architecture ------------------------------------------------------------
   function renderArchitecture(f) {

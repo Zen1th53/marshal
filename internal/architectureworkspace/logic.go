@@ -17,10 +17,13 @@ type LogicView struct {
 	Links   map[string][]string                 `json:"links"`
 	Source  string                              `json:"source"`
 	Sources map[string]string                   `json:"sources,omitempty"`
+	// Ends names the from and to step of each transition, so a selected
+	// step can light its transitions.
+	Ends map[string][2]string `json:"ends,omitempty"`
 }
 
 func projectLogic(c projectcontext.Contract) *LogicView {
-	v := &LogicView{Layouts: map[string]architecturecodec.Layout{}, Actors: map[string]string{}, Labels: map[string]string{}, Kinds: map[string]string{}, Links: map[string][]string{}, Source: "No known lifecycle source in this contract; behavior coverage unknown."}
+	v := &LogicView{Layouts: map[string]architecturecodec.Layout{}, Actors: map[string]string{}, Labels: map[string]string{}, Kinds: map[string]string{}, Links: map[string][]string{}, Ends: map[string][2]string{}, Source: "No known lifecycle source in this contract; behavior coverage unknown."}
 	if len(c.Logic) != 0 {
 		v.Source = "Lifecycle declarations from the project contract."
 		v.Sources = map[string]string{}
@@ -74,6 +77,7 @@ func projectLogic(c projectcontext.Contract) *LogicView {
 				}
 				label := string(from) + " → " + string(to)
 				edges = append(edges, architecturecodec.LogicTransition{ID: id, From: "task:state:" + string(from), To: "task:state:" + string(to), Guard: guard})
+				v.Ends[id] = [2]string{"task:state:" + string(from), "task:state:" + string(to)}
 				steps = append(steps, architecturecodec.LogicStep{ID: id + ":step", Lane: string(role), Order: i})
 				v.Labels[id] = guard
 				v.Kinds[id] = "transition"
@@ -125,6 +129,7 @@ func (v *LogicView) addLifecycle(lifecycle projectcontext.Lifecycle) {
 			label += " · " + e.Guard
 		}
 		v.Labels[e.ID], v.Kinds[e.ID] = label, "transition"
+		v.Ends[e.ID] = [2]string{e.From, e.To}
 	}
 	for i := range layout.Edges {
 		if layout.Edges[i].Caption == "" {

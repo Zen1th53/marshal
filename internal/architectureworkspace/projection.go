@@ -59,6 +59,26 @@ type Snapshot struct {
 	Findings      map[string][]Finding                `json:"findings"`
 	Members       map[string][]string                 `json:"members"`
 	Areas         map[string][]Finding                `json:"areas"`
+	// Parts and Connections carry what a selected element's details panel
+	// shows: purpose, files, parent, and the two ends of each connection.
+	Parts       map[string]PartDetail       `json:"parts,omitempty"`
+	Connections map[string]ConnectionDetail `json:"connections,omitempty"`
+}
+
+// PartDetail is one accepted component as the diagram details panel shows it.
+type PartDetail struct {
+	Kind    string   `json:"kind"`
+	Purpose string   `json:"purpose,omitempty"`
+	Files   []string `json:"files,omitempty"`
+	Parent  string   `json:"parent,omitempty"`
+}
+
+// ConnectionDetail is one accepted connection as the diagram details panel shows it.
+type ConnectionDetail struct {
+	From     string `json:"from"`
+	To       string `json:"to"`
+	Carries  string `json:"carries,omitempty"`
+	Protocol string `json:"protocol,omitempty"`
 }
 
 func Project(c projectcontext.Contract, observations []Finding) (Snapshot, error) {
@@ -98,10 +118,66 @@ func Project(c projectcontext.Contract, observations []Finding) (Snapshot, error
 	return out, err
 }
 
+// RedactDetails passes the drawing's free text through redact before the
+// snapshot leaves the process: part purposes and files, connection ends and
+// carries, edge captions, and logic labels, sources and transition ends.
+// Findings are redacted where they are produced. Map keys are element IDs the
+// drawing needs and stay as they are.
+func (s *Snapshot) RedactDetails(redact func(string) string) {
+	if s == nil || redact == nil {
+		return
+	}
+	for id, p := range s.Parts {
+		files := make([]string, len(p.Files))
+		for i, f := range p.Files {
+			files[i] = redact(f)
+		}
+		s.Parts[id] = PartDetail{Kind: p.Kind, Purpose: redact(p.Purpose), Files: files, Parent: redact(p.Parent)}
+	}
+	for id, c := range s.Connections {
+		s.Connections[id] = ConnectionDetail{From: redact(c.From), To: redact(c.To), Carries: redact(c.Carries), Protocol: redact(c.Protocol)}
+	}
+	s.Layouts = redactCaptions(s.Layouts, redact)
+	if s.Logic != nil {
+		for id, e := range s.Logic.Ends {
+			s.Logic.Ends[id] = [2]string{redact(e[0]), redact(e[1])}
+		}
+		for id, text := range s.Logic.Labels {
+			s.Logic.Labels[id] = redact(text)
+		}
+		for id, text := range s.Logic.Sources {
+			s.Logic.Sources[id] = redact(text)
+		}
+		s.Logic.Source = redact(s.Logic.Source)
+		s.Logic.Layouts = redactCaptions(s.Logic.Layouts, redact)
+	}
+}
+
+// redactCaptions copies each layout's edges, so a shared layout is never changed.
+func redactCaptions(layouts map[string]architecturecodec.Layout, redact func(string) string) map[string]architecturecodec.Layout {
+	if layouts == nil {
+		return nil
+	}
+	out := make(map[string]architecturecodec.Layout, len(layouts))
+	for key, l := range layouts {
+		edges := make([]architecturecodec.Edge, len(l.Edges))
+		for i, e := range l.Edges {
+			e.Caption = redact(e.Caption)
+			edges[i] = e
+		}
+		if l.Edges == nil {
+			edges = nil
+		}
+		l.Edges = edges
+		out[key] = l
+	}
+	return out
+}
+
 // ProjectDiagram uses contract parents as areas and projects annotations and
 // logic independently of the technical layout used by the caller.
 func ProjectDiagram(c projectcontext.Contract, observations []Finding) Snapshot {
-	out := Snapshot{Title: c.ID, Findings: map[string][]Finding{}, Areas: map[string][]Finding{}, Members: map[string][]string{}, Logic: projectLogic(c)}
+	out := Snapshot{Title: c.ID, Findings: map[string][]Finding{}, Areas: map[string][]Finding{}, Members: map[string][]string{}, Logic: projectLogic(c), Parts: map[string]PartDetail{}, Connections: map[string]ConnectionDetail{}}
 	parents := map[string]string{}
 	areaIDs := map[string]bool{}
 	edges := map[string]projectcontext.Connection{}
@@ -118,7 +194,18 @@ func ProjectDiagram(c projectcontext.Contract, observations []Finding) Snapshot 
 		_, to := parents[edge.To]
 		if from && to {
 			edges[edge.ID()] = edge
+			out.Connections[edge.ID()] = ConnectionDetail{From: edge.From, To: edge.To, Carries: edge.Carries, Protocol: edge.Protocol}
 		}
+	}
+	for _, part := range c.Components {
+		if part.Removed {
+			continue
+		}
+		kind := "component"
+		if areaIDs[part.ID] {
+			kind = "area"
+		}
+		out.Parts[part.ID] = PartDetail{Kind: kind, Purpose: part.Responsibility, Files: part.Paths, Parent: part.Parent}
 	}
 	for id, parent := range parents {
 		out.Members[parent] = append(out.Members[parent], id)

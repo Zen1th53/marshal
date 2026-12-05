@@ -2,11 +2,30 @@
 
 ## Unreleased
 
+<<<<<<< HEAD
 - Choose Auto or Manual on either Board. Manual waits for an explicit owner command at each stage. The governed edition requires review and a passing final check.
 - **Manual: give orders in the Marshal chat (default edition).** The chat works like a normal coding assistant. A code change becomes one approved task and a worker starts on it at once; a second order adds a task to the same run. Asking for one MARSHAL function (requirements and design, architecture, tasks, build, review, merge, final check, close) runs just that function, with no earlier stage needed. Review, merge and close still run only when you ask.
 - **Workers no longer refuse a scoped task because no architecture is recorded.** The project rule in worker briefs now says a task is done within its files.
 - **A build that changed nothing is reported as such**, with the worker's own reason, instead of "Build finished".
 - **Clearer Manual refusals.** Review, merge, check and close say what to do first (build, review or merge the named task), and a refused chat proposal no longer points to `/marshal plan`.
+||||||| 1dc13324
+=======
+### Added
+
+- **Mouse, keyboard and touch work in every architecture diagram**, on the
+  review page (Technical, Logic and Hybrid, roomy and classic) and on the Web
+  Board's Architecture view. The wheel scrolls, Shift+wheel scrolls sideways,
+  and Ctrl or ⌘+wheel (or a trackpad or two-finger pinch) zooms about the
+  pointer, from 25% to 400%. Drag pans. Each drawing has −, +, **Fit** and
+  **100%** buttons. With the drawing focused, the arrow keys pan, `+` and `-`
+  zoom, `0` fits and `1` returns to 100%.
+- **Click an element to select it.** The element and its connections or
+  transitions stay lit while the rest dims, and its details open: name, kind,
+  purpose, files, and what it depends on and what uses it. Logic steps and
+  transition labels can now be selected too. A click on empty space or `Esc`
+  clears the selection. Logic transition labels step aside so they no longer
+  overlap each other or the steps.
+>>>>>>> origin/feat/arch-mouse
 ### Fixed
 
 - The first architecture review ignores Git-ignored runtime folders, includes
