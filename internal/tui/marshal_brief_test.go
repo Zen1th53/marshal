@@ -315,3 +315,36 @@ func TestMarshalBriefChecksSurviveIntegrationMerge(t *testing.T) {
 		}
 	}
 }
+
+func TestTaskBriefStatesCriteriaChecksBoundariesAndReport(t *testing.T) {
+	brief := marshalTaskBrief(briefTask(), app.BriefContext{Control: marshal.ControlFree})
+	for _, want := range []string{
+		"Acceptance criteria:\n- responses are cached",
+		"- go test ./internal/api",
+		"Run them yourself before you finish",
+		"Do not call the task done while one of them fails",
+		"stop and report exactly what blocks you instead of guessing",
+		"do not change other worktrees",
+		"secrets",
+		"End with a short plain-text report:",
+		"- Changed:", "- Checks:", "- Criteria:", "- Not done:",
+	} {
+		if !strings.Contains(brief, want) {
+			t.Errorf("worker brief lacks %q:\n%s", want, brief)
+		}
+	}
+}
+
+func TestTaskBriefCarriesFailingCheckOutput(t *testing.T) {
+	failure := "$ go test ./internal/api (exit 1)\n--- FAIL: TestCacheEviction\n    cache_test.go:42: got 3 entries, want 2"
+	brief := marshalTaskBrief(briefTask(), app.BriefContext{Control: marshal.ControlFree, Returned: []string{"eviction is broken"}, FailedChecks: []string{failure}})
+	for _, want := range []string{"These checks failed on the last attempt", failure} {
+		if !strings.Contains(brief, want) {
+			t.Errorf("rework brief lacks %q:\n%s", want, brief)
+		}
+	}
+	first := marshalTaskBrief(briefTask(), app.BriefContext{Control: marshal.ControlFree})
+	if strings.Contains(first, "failed on the last attempt") {
+		t.Errorf("first-attempt brief speaks of a failed attempt:\n%s", first)
+	}
+}

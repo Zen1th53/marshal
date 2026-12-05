@@ -51,8 +51,30 @@
 
 ### Changed
 
+<<<<<<< HEAD
 - The Marshal chat opens in the provider's own interface (Claude, Codex, …) by
   default; `/view chat native` selects the structured chat.
+||||||| 1dc13324
+- The Marshal chat opens in the provider's own interface by default; `/view chat native` selects structured chat.
+=======
+- **Workers get clearer task instructions.** Each worker is told to run the
+  task's checks itself before it finishes and not to call the task done while
+  one fails. It is told to stop and say what blocks it instead of guessing, to
+  stay inside its own worktree and away from secrets, and to end with a short
+  report: files changed, checks run, how each criterion is met, and what is
+  not done.
+- **Rework starts from the real failure.** When a task comes back, its worker
+  now sees the output of the checks that failed on the last attempt, not only
+  the reviewer's summary.
+- **Reviews look for defects.** Reviewers check every criterion against the
+  diff and the check results, and each reason for returning work names the
+  file and line or the check, what is wrong, and which criterion it breaks.
+- **Plans name what workers need.** The Marshal is told that a worker sees
+  only its own task, so each task must say where the code lives, which
+  contract it keeps, and use the project's own build, test and lint commands
+  as its checks.
+- The Marshal chat opens in the provider's own interface by default; `/view chat native` selects structured chat.
+>>>>>>> origin/feat/worker-prompts
 
 ## 0.4.10
 
