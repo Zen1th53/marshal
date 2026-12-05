@@ -3,6 +3,8 @@
 package tui
 
 import (
+	"context"
+
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/store"
 )
@@ -39,3 +41,7 @@ func (w *Workspace) revokeNativeProposalMCP(*briefingDir)   {}
 func (w *Workspace) chatAuthorityBound() bool { return true }
 
 func (w *Workspace) keepNativeChatForHost() bool { return false }
+
+func (w *Workspace) nativeProposalLaunchID() string { return "" }
+
+func (*Workspace) reconcileArchitectureMCP(context.Context, string) {}
