@@ -22,9 +22,12 @@ var ErrState = errors.New("cloud: state")
 // deleting this file costs a registration round trip, not an entitlement, which
 // is the property that makes the file safe to delete when something goes wrong.
 type State struct {
-	TelemetryDisabled    bool   `json:"telemetry_disabled,omitempty"`
-	TelemetryNoticeShown bool   `json:"telemetry_notice_shown,omitempty"`
-	InstallationID       string `json:"installation_id"`
+	TelemetryDisabled    bool `json:"telemetry_disabled,omitempty"`
+	TelemetryNoticeShown bool `json:"telemetry_notice_shown,omitempty"`
+	// TelemetryOptOutPending marks an opt-out the Cloud that registered this
+	// identity has not yet received; a later start retries it.
+	TelemetryOptOutPending bool   `json:"telemetry_opt_out_pending,omitempty"`
+	InstallationID         string `json:"installation_id"`
 	// PrivateKey is the installation key. Proof of possession rests on it and
 	// it never leaves this machine, which is why the file holding it is 0600.
 	PrivateKey []byte `json:"private_key"`

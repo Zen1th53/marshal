@@ -2,8 +2,24 @@
 
 ## Unreleased
 
+### Fixed
+
+- **Telemetry opt-outs are kept.** `MARSHAL_CLOUD_ENDPOINT=off` and
+  `MARSHAL_NO_UPDATE_CHECK` set when you run `marshal` now reach the control
+  centre inside tmux, even when a tmux server was already running. Installing
+  with `MARSHAL_CLOUD_ENDPOINT=off` now saves telemetry as disabled, so later
+  starts stay off. Turning telemetry off no longer sends an installation that
+  was never registered, and an opt-out that could not reach the Cloud is sent
+  at a later start instead of being lost.
+- **The Board's Docs link opens the docs index** (`/docs/`) instead of a page
+  without styles.
+
 ### Changed
 
+- **Fewer telemetry contacts.** `marshal version`, `help`, `status`, `doctor`,
+  `update`, `legal` and the MCP server that providers start no longer report a
+  start. The Cloud client uses `HTTPS_PROXY`/`HTTP_PROXY` when set and never
+  follows a redirect.
 - **Workers get clearer task instructions.** Each worker is told to run the
   task's checks itself before it finishes and not to call the task done while
   one fails. It is told to stop and say what blocks it instead of guessing, to
