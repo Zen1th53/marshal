@@ -38,7 +38,23 @@ type State struct {
 	// Registration is a cache of the last successful enrollment.
 	RegisteredInstallationID string `json:"registered_installation_id,omitempty"`
 	RegisteredEndpoint       string `json:"registered_endpoint,omitempty"`
+	// PendingOptOuts are opt-outs of earlier identities that their
+	// registering Cloud has not received yet. Re-enabling telemetry replaces
+	// the identity; these keep the old identity's opt-out so later starts
+	// still deliver it.
+	PendingOptOuts []PendingOptOut `json:"pending_opt_outs,omitempty"`
 }
+
+// PendingOptOut is an earlier identity's undelivered opt-out: only its
+// installation ID and the endpoint that registered it, never its key.
+type PendingOptOut struct {
+	InstallationID string `json:"installation_id"`
+	Endpoint       string `json:"endpoint"`
+}
+
+// maxPendingOptOuts bounds the earlier identities kept; the oldest is
+// dropped first.
+const maxPendingOptOuts = 8
 
 // Public returns the installation's public key.
 func (s State) Public() (ed25519.PublicKey, error) {

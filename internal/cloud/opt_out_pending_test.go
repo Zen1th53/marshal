@@ -226,3 +226,46 @@ func TestClientUsesProxyFromEnvironment(t *testing.T) {
 		t.Fatal("the Cloud client ignores HTTP_PROXY/HTTPS_PROXY")
 	}
 }
+
+// Enable while the Cloud is unreachable still replaces the identity, but the
+// old identity's opt-out is kept and delivered at a later start, alone and
+// only to the Cloud that registered it; the new identity is never in it.
+func TestEnableKeepsTheOldIdentitysOptOutUntilDelivered(t *testing.T) {
+	cloud := newFakeCloud(t)
+	dir, before := registeredMachine(t, cloud)
+	cloud.down.Store(true)
+	if _, _, err := SetTelemetry(t.Context(), dir, false, "1.2.3"); err != nil {
+		t.Fatal(err)
+	}
+	st, changed, err := SetTelemetry(t.Context(), dir, true, "1.2.3")
+	if err != nil || !changed || st.InstallationID == before.InstallationID {
+		t.Fatalf("enable: %+v %v %v", st, changed, err)
+	}
+	want := []PendingOptOut{{InstallationID: before.InstallationID, Endpoint: before.RegisteredEndpoint}}
+	if saved, _ := NewStore(dir).Load(); !reflect.DeepEqual(saved.PendingOptOuts, want) {
+		t.Fatalf("pending = %+v, want %+v", saved.PendingOptOuts, want)
+	}
+	// Another Cloud is never sent the old identity.
+	other := newFakeCloud(t)
+	t.Setenv(EnvEndpoint, other.URL)
+	SendPendingOptOut(t.Context(), LoadConfig(), dir, "1.2.3", telemetryTimeout)
+	if got := other.seen(); len(got) != 0 {
+		t.Fatalf("another Cloud saw %v", got)
+	}
+	t.Setenv(EnvEndpoint, cloud.URL)
+	cloud.down.Store(false)
+	cloud.reset()
+	SendPendingOptOut(t.Context(), LoadConfig(), dir, "1.2.3", telemetryTimeout)
+	if got := cloud.seen(); !reflect.DeepEqual(got, []string{"opt-out:" + before.InstallationID}) {
+		t.Fatalf("Cloud saw %v", got)
+	}
+	saved, _ := NewStore(dir).Load()
+	if len(saved.PendingOptOuts) != 0 || saved.InstallationID != st.InstallationID || saved.TelemetryDisabled {
+		t.Fatalf("after delivery: %+v", saved)
+	}
+	cloud.reset()
+	SendPendingOptOut(t.Context(), LoadConfig(), dir, "1.2.3", telemetryTimeout)
+	if got := cloud.seen(); len(got) != 0 {
+		t.Fatalf("delivered twice: %v", got)
+	}
+}

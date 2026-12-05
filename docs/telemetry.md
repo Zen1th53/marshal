@@ -139,7 +139,10 @@ If this installation was registered, disabling also sends one opt-out event with
 `kind`, `installation_id`, `client_version`, `os`, and `arch`, to the Cloud that
 registered it. An installation that was never registered sends nothing. If that
 Cloud cannot be reached, the opt-out is kept and sent at a later start.
-Re-enabling creates a new anonymous installation identity and keypair.
+Re-enabling creates a new anonymous installation identity and keypair. If the
+old identity's opt-out has still not reached its Cloud by then, Marshal keeps
+it and keeps retrying at later starts, sending it on its own (never together
+with the new identity) and only to the Cloud that registered the old one.
 
 To verify:
 
@@ -158,7 +161,7 @@ export MARSHAL_CLOUD_ENDPOINT=off
 
 You can add this line to your `~/.bashrc`, `~/.zshrc`, or CI environment. When set to `off`, `none`, `disabled`, `0`, or `false`, Marshal makes no connection to the Community Cloud: nothing is registered or reported. Marshal passes the setting on to the control centre it starts inside tmux, even when a tmux server was already running. A control centre that is already running keeps the setting it started with; quit it (`/quit`) and run `marshal` again. The value also stays with that project's Marshal tmux session until the session ends, so removing the variable later does not turn the connection back on there. The variable only covers the Community Cloud: the update check still asks GitHub for the latest release unless you also set `MARSHAL_NO_UPDATE_CHECK=1` (carried into tmux the same way), and your coding agents still connect to their own providers.
 
-The variable applies to the processes that see it. To keep telemetry off for every later start, run `marshal telemetry disable`, or install with `MARSHAL_CLOUD_ENDPOINT=off`, which saves that choice for you.
+The variable applies to the processes that see it. To keep telemetry off for every later start, run `marshal telemetry disable`, or install with `MARSHAL_CLOUD_ENDPOINT=off`, which saves that choice for you. `marshal telemetry disable` is also the way to turn telemetry off for a Marshal that is already running: its control centre reads the saved choice before every report, while setting the variable when you attach to it again does not reach it.
 
 ---
 

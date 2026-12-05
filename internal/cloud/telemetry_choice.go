@@ -24,9 +24,11 @@ func ClientVersion(version string) string {
 // dir: the choice is saved first. A change to disabled tells the Cloud that
 // registered this identity with one bounded opt-out event when the endpoint is
 // enabled; an identity that was never registered sends nothing. An opt-out the
-// Cloud did not receive stays pending and is retried at later starts, and
-// enable makes one more attempt before it replaces the identity. version is
-// the build's own version; it is normalized by ClientVersion.
+// Cloud did not receive stays pending and is retried at later starts; enable
+// makes one more attempt before it replaces the identity and, when that also
+// fails, keeps the old identity's opt-out pending (State.PendingOptOuts) so
+// later starts still deliver it. version is the build's own version; it is
+// normalized by ClientVersion.
 func SetTelemetry(ctx context.Context, dir string, enabled bool, version string) (State, bool, error) {
 	cfg := LoadConfig()
 	if enabled {

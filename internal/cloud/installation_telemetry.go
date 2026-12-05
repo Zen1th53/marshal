@@ -103,12 +103,21 @@ func (s *Store) SetTelemetryEnabled(ctx context.Context, enabled bool) (State, b
 			return err
 		}
 		if enabled {
-			shown := st.TelemetryNoticeShown
+			shown, pending := st.TelemetryNoticeShown, st.PendingOptOuts
+			if st.TelemetryOptOutPending && st.registered() {
+				// The old identity's opt-out did not reach its Cloud yet:
+				// keep it, so later starts deliver it after the swap.
+				pending = append(pending, PendingOptOut{InstallationID: st.InstallationID, Endpoint: st.RegisteredEndpoint})
+			}
 			st, err = NewInstallation()
 			if err != nil {
 				return err
 			}
 			st.TelemetryNoticeShown = shown
+			if len(pending) > maxPendingOptOuts {
+				pending = pending[len(pending)-maxPendingOptOuts:]
+			}
+			st.PendingOptOuts = pending
 		} else {
 			st.TelemetryDisabled = true
 			// Only a Cloud that registered this identity is told about the
@@ -147,34 +156,71 @@ func (c *Client) SendOptOut(ctx context.Context, st State) error {
 // received: one bounded attempt, and only to the endpoint that registered this
 // identity. Any answer from that Cloud settles it; an unreachable Cloud or a
 // "too many requests" answer leaves it pending for the next start.
+//
+// Opt-outs of earlier identities (PendingOptOuts, kept when telemetry was
+// enabled again before the opt-out was delivered) are retried the same way,
+// each alone and only to the endpoint that registered it, whatever the
+// current identity's choice.
 func SendPendingOptOut(ctx context.Context, cfg Config, dir, version string, timeout time.Duration) {
 	if !cfg.Enabled() {
 		return
 	}
 	store := NewStore(dir)
 	st, err := store.Load()
-	if err != nil || !st.TelemetryDisabled || !st.TelemetryOptOutPending {
+	if err != nil {
 		return
 	}
 	client, err := NewClient(cfg.Endpoint, version)
-	if err != nil || client.Endpoint() != st.RegisteredEndpoint {
+	if err != nil {
 		return
 	}
 	attempt, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	if err := client.SendOptOut(attempt, st); errors.Is(err, ErrUnreachable) || errors.Is(err, ErrRateLimited) {
-		return
-	} else if refusal := (*RefusalError)(nil); errors.As(err, &refusal) && refusal.StatusCode == http.StatusTooManyRequests {
-		return
+	if st.TelemetryDisabled && st.TelemetryOptOutPending && client.Endpoint() == st.RegisteredEndpoint && optOutSettled(client.SendOptOut(attempt, st)) {
+		_ = store.withState(ctx, func() error {
+			latest, err := store.Load()
+			if err != nil || latest.InstallationID != st.InstallationID || !latest.TelemetryOptOutPending {
+				return err
+			}
+			latest.TelemetryOptOutPending = false
+			return store.Save(latest)
+		})
 	}
-	_ = store.withState(ctx, func() error {
-		latest, err := store.Load()
-		if err != nil || latest.InstallationID != st.InstallationID || !latest.TelemetryOptOutPending {
-			return err
+	for _, earlier := range st.PendingOptOuts {
+		if earlier.InstallationID == "" || earlier.Endpoint != client.Endpoint() || attempt.Err() != nil {
+			continue
 		}
-		latest.TelemetryOptOutPending = false
-		return store.Save(latest)
-	})
+		if !optOutSettled(client.SendOptOut(attempt, State{InstallationID: earlier.InstallationID})) {
+			continue
+		}
+		_ = store.withState(ctx, func() error {
+			latest, err := store.Load()
+			if err != nil {
+				return err
+			}
+			kept := latest.PendingOptOuts[:0]
+			for _, p := range latest.PendingOptOuts {
+				if p != earlier {
+					kept = append(kept, p)
+				}
+			}
+			latest.PendingOptOuts = kept
+			return store.Save(latest)
+		})
+	}
+}
+
+// optOutSettled reports whether an opt-out attempt settled it: any answer
+// from the Cloud does, except "too many requests"; an unreachable Cloud
+// leaves it pending.
+func optOutSettled(err error) bool {
+	if errors.Is(err, ErrUnreachable) || errors.Is(err, ErrRateLimited) {
+		return false
+	}
+	if refusal := (*RefusalError)(nil); errors.As(err, &refusal) && refusal.StatusCode == http.StatusTooManyRequests {
+		return false
+	}
+	return true
 }
 
 // StartInstallationTelemetry starts a single bounded background worker. Startup
