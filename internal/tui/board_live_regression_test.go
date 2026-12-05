@@ -132,8 +132,9 @@ func TestBoardWithoutVitalsWhenStatusCarriesThem(t *testing.T) {
 		t.Fatalf("rows %d/%d", len(with), len(without))
 	}
 	// The home screen has no vitals row of its own: its header is on top
-	// either way.
-	if top := StripANSI(with[0]); !strings.Contains(top, "MARSHAL") || top != StripANSI(without[0]) {
+	// either way. The provider probe can finish between the two frames and
+	// turn CHECKING into YOUR TURN, so only the header's place is compared.
+	if top := StripANSI(with[0]); !strings.HasPrefix(strings.TrimSpace(top), "MARSHAL ·") || !strings.HasPrefix(strings.TrimSpace(StripANSI(without[0])), "MARSHAL ·") {
 		t.Fatalf("the home's header is not on top:\n%q\n%q", top, StripANSI(without[0]))
 	}
 }
