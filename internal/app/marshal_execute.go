@@ -14,6 +14,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/redaction"
 )
 
 // MarshalObserver receives the run after every step, so a surface can show
@@ -27,6 +28,13 @@ type BriefContext struct {
 	// Returned lists why earlier attempts at the task were sent back, oldest
 	// first, so rework starts from the reasons instead of repeating them.
 	Returned []string
+	// FailedChecks carries the runtime's own output of each check that failed
+	// on the newest returned attempt, bounded, so rework starts from the exact
+	// failure rather than a summary of it.
+	FailedChecks []string
+	// FailedCheckCount is how many checks failed on that attempt, including
+	// those FailedChecks leaves out past its bound.
+	FailedCheckCount int
 	// Requirements, Index and Note come from the approved plan pack: what
 	// the person asked for, how the tasks fit together, and this task's own
 	// note. They are empty for a run drafted without a pack.
@@ -66,7 +74,100 @@ func (s *MarshalService) briefContextFromTask(ctx context.Context, runID string,
 		return bc, err
 	}
 	bc.Returned = returned
+	failed, failedCount, err := s.lastFailedChecks(ctx, runID, t)
+	if err != nil {
+		return bc, err
+	}
+	bc.FailedChecks, bc.FailedCheckCount = failed, failedCount
 	return bc, nil
+}
+
+// Bounds for the failing check output carried into a rework brief.
+const (
+	failedCheckMax       = 4
+	failedCheckTailBytes = 2048
+)
+
+// lastFailedChecks reads the hand-in of the task's newest returned attempt
+// and renders each check that failed there with its exit code and the tail
+// of its runtime-observed output, plus how many checks failed in all. A
+// missing hand-in carries nothing.
+func (s *MarshalService) lastFailedChecks(ctx context.Context, runID string, t marshal.Task) ([]string, int, error) {
+	returns := taskReturns(t)
+	if returns == 0 || s.Store == nil {
+		return nil, 0, nil
+	}
+	stored, err := s.Store.GetMarshalHandIn(ctx, runID, t.PlanTaskID, returns+t.EvidenceAttemptBase)
+	if errors.Is(err, model.ErrNotFound) {
+		return nil, 0, nil
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	out, total := failedCheckOutput(stored.Value)
+	return out, total, nil
+}
+
+// failedCheckMoreNote ends the rendered failing checks when more failed than
+// failedCheckMax.
+const failedCheckMoreNote = "(more checks failed; inspect the stored hand-in for their output)"
+
+// failedCheckOutputPrefix starts every line of recorded check output in a
+// brief, so output cannot pass itself off as brief text.
+const failedCheckOutputPrefix = "| "
+
+// failedCheckOutput renders the failing checks of one hand-in: the command,
+// its exit code and the last failedCheckTailBytes of its output, and returns
+// how many checks failed in all. Output is untrusted: secrets are redacted,
+// control characters dropped and every line fenced with
+// failedCheckOutputPrefix.
+func failedCheckOutput(h marshal.HandIn) ([]string, int) {
+	var out []string
+	total := 0
+	for _, check := range h.CheckResults {
+		if check.Passed {
+			continue
+		}
+		total++
+		if len(out) > failedCheckMax {
+			continue
+		}
+		if len(out) == failedCheckMax {
+			out = append(out, failedCheckMoreNote)
+			continue
+		}
+		record := marshal.CommandRecord{Command: check.Command, ExitCode: -1}
+		for i := len(h.RuntimeObserved) - 1; i >= 0; i-- {
+			if h.RuntimeObserved[i].Command == check.Command {
+				record = h.RuntimeObserved[i]
+				break
+			}
+		}
+		output := strings.TrimSpace(stripCheckControl(redaction.RedactAll(record.Output)))
+		if len(output) > failedCheckTailBytes {
+			output = "..." + trimUTF8Suffix(output, failedCheckTailBytes)
+		}
+		if output == "" {
+			output = "(no output recorded)"
+		}
+		output = failedCheckOutputPrefix + strings.ReplaceAll(output, "\n", "\n"+failedCheckOutputPrefix)
+		out = append(out, fmt.Sprintf("$ %s (exit %d)\n%s", RedactApprovalText(check.Command), record.ExitCode, output))
+	}
+	return out, total
+}
+
+// stripCheckControl drops control characters from check output, keeping
+// newlines and tabs; a carriage return is dropped.
+func stripCheckControl(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\t' {
+			return r
+		}
+		if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) {
+			return -1
+		}
+		return r
+	}, s)
 }
 
 // taskReturnReasons lists why earlier attempts at the task were returned,
