@@ -143,7 +143,9 @@ func (r *Runtime) executeProcess05OpenCode(ctx context.Context, task execution.T
 	if stdoutErr != nil || stderrErr != nil {
 		return execution.TaskResult{TaskID: task.TaskID, ErrorMessage: "provider output rejected by evidence sanitizer"}, fmt.Errorf("sanitize OpenCode Process 05 output: stdout=%v stderr=%v", stdoutErr, stderrErr)
 	}
-	failureMessage := openCodeFailureSummary
+	// Without a structured error event, the sanitized streams still carry
+	// the sign-in, limit and lost-tools text the failure classifiers read.
+	failureMessage := workerFailureMessage(openCodeFailureSummary, stderr, stdout)
 	var providerLimit *execution.ProviderLimitFailure
 	if !result.Cancelled && !result.TimedOut {
 		if failure := openCodeFailure(result.Events); failure != nil {

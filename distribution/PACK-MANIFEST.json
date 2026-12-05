@@ -2071,8 +2071,8 @@
     },
     {
       "path": "internal/app/execution_opencode_extreme.go",
-      "sha256": "d106f048cc87c406f1bba35c6e883a41a41a900ab033846c7878e678a07a903b",
-      "bytes": 9321
+      "sha256": "b6eb6f5ba00ce556a6d1baac937fb83e8f8135075607821ded9d57e590115877",
+      "bytes": 9504
     },
     {
       "path": "internal/app/execution_private_default.go",
@@ -2291,8 +2291,8 @@
     },
     {
       "path": "internal/app/governed_parallel_extreme_test.go",
-      "sha256": "00b113e646d845d803ab8e23d90f922e308b1623c1f27ca993229235d207f86d",
-      "bytes": 25253
+      "sha256": "db4329b025e50f846018aef0a3457f690b668ec65873587ad1a6cfde880b4d4a",
+      "bytes": 28667
     },
     {
       "path": "internal/app/handin_identity.go",
@@ -3266,8 +3266,8 @@
     },
     {
       "path": "internal/app/marshal_lifecycle.go",
-      "sha256": "181a0139057388c01a0703287ba2265fd51935f2148a56140aafffa0c157cca0",
-      "bytes": 122114
+      "sha256": "4e98b990f499dfc54771c929275ae4a91f5b15dbfc4c158b324536657300f7c8",
+      "bytes": 122281
     },
     {
       "path": "internal/app/marshal_limit_paths_default_test.go",
@@ -4026,8 +4026,8 @@
     },
     {
       "path": "internal/app/opencode_limits_test.go",
-      "sha256": "045567954f5d7d95cdaabe2ff343e76f630cad5dc639fced02567792259e1173",
-      "bytes": 9242
+      "sha256": "14dee2a90c09d8d9b114002a78974df6866c7a5f434384dde6efe211a4a8e9c4",
+      "bytes": 9893
     },
     {
       "path": "internal/app/opencode_pinned.go",

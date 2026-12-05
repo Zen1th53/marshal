@@ -127,6 +127,82 @@ func TestProcess05OpenCodeExitZeroProviderFailure(t *testing.T) {
 	}
 }
 
+// openCodeStderrRunner fails before the session stream starts: it exits
+// non-zero with only stderr text and no structured JSON error event.
+type openCodeStderrRunner string
+
+func (r openCodeStderrRunner) Run(_ context.Context, cmd adapter.Command) (adapter.ProcessResult, error) {
+	switch cmd.Args[len(cmd.Args)-1] {
+	case "--version":
+		return adapter.ProcessResult{Stdout: []byte("1.18.16")}, nil
+	case "--help":
+		return adapter.ProcessResult{Stdout: []byte("run --format json --model")}, nil
+	}
+	return adapter.ProcessResult{ExitCode: 1, Stderr: []byte(string(r) + "\n")}, nil
+}
+
+func TestProcess05OpenCodeStderrOnlyFailureKeepsClassification(t *testing.T) {
+	cases := []struct {
+		name, stderr, want string
+		limited, auth      bool
+	}{
+		{"limit", "ERROR rate limit exceeded, try again in 5 minutes", "provider limit: ", true, false},
+		{"auth", "ERROR not logged in", "authentication failed", false, true},
+		{"tools", "ERROR mcp client for `marshal` failed: transport channel closed", marshalToolsLostMarker, false, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			providerHealth.Clear("opencode")
+			t.Cleanup(func() { providerHealth.Clear("opencode") })
+			r, binding, _, _ := requiredContextFixture(t)
+			ctx := sessionmcp.WithWorkerServerFactory(t.Context(), func(sessionmcp.WorkerHostSpec) (sessionmcp.WorkerServer, error) {
+				return func(context.Context, io.Reader, io.Writer) error { return nil }, nil
+			})
+			r.adapters = map[string]adapter.Adapter{"opencode": opencode.New("/prepared/opencode", openCodeStderrRunner(tc.stderr))}
+			req := planCreateRequest()
+			req.SessionID, req.ProjectID = binding.Session, projectid.ID(r.ProjectIdentity())
+			capacity := goalintake.UnknownCapacity("opencode", true)
+			req.Candidates[0].Provider, req.Candidates[0].Capacity = "opencode", capacity
+			harness := &req.HarnessCandidates[0]
+			harness.Provider, harness.Profile.Harness, harness.Capacity = "opencode", "opencode", capacity
+			if _, err := r.Plans().Create(ctx, req); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := r.Plans().Approve(ctx, req.ProjectID); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := r.RegisterAgent(ctx, RegisterAgentRequest{Name: "worker", Role: model.RoleDeveloper, ModelProvider: "opencode"}); err != nil {
+				t.Fatal(err)
+			}
+			service := r.Execution()
+			run, err := service.StartRun(ctx, req.SessionID, req.ProjectID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			executed, err := service.ExecuteRun(ctx, run.RunID)
+			if err == nil && executed.State == execution.RunNeedsApproval {
+				if err := service.Approve(ctx, executed.Tasks["fix"].ApprovalID, "operator", "reviewed"); err != nil {
+					t.Fatal(err)
+				}
+				executed, err = service.ExecuteRun(ctx, run.RunID)
+			}
+			if executed == nil {
+				t.Fatalf("expected a failed Process 05 task, got %v", err)
+			}
+			reason := executed.Tasks["fix"].LastFailureReason
+			if !strings.Contains(reason, openCodeFailureSummary) || !strings.Contains(reason, tc.want) {
+				t.Fatalf("stderr-only failure lost its classification: %q", reason)
+			}
+			if got := isProviderAuthFailure(reason); got != tc.auth {
+				t.Fatalf("auth classification = %v for %q", got, reason)
+			}
+			if limited, _, _ := classifyProviderLimitAt(errors.New(reason), marshal.HandIn{}, nil, time.Now()); limited != tc.limited {
+				t.Fatalf("limit classification = %v for %q", limited, reason)
+			}
+		})
+	}
+}
+
 func (r parallelOpenCodeRunner) Run(ctx context.Context, cmd adapter.Command) (adapter.ProcessResult, error) {
 	switch {
 	case slices.Equal(cmd.Args, []string{"--version"}):

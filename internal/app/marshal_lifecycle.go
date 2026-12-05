@@ -855,10 +855,13 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 		if err = s.save(ctx, runID, run, rev); err != nil {
 			return handin, err
 		}
-		return handin, partialFailure
+		return handin, nil
 	}
 	if partialFailure != nil {
-		return handin, partialFailure
+		// The task is returned for an automatic retry from its partial
+		// commit; the failure lives in the recorded event, not in an error
+		// that would pause the run as a dispatch failure.
+		return handin, nil
 	}
 	if validationErr != nil || len(budget.PlanExceeded) > 0 || len(budget.TaskExceeded) > 0 {
 		run, rev, err = s.load(ctx, runID)

@@ -11,6 +11,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/adapter"
 	"github.com/Zen1th53/marshal/internal/adapter/opencode"
+	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -200,8 +201,23 @@ func TestNativeOpenCodeExitZeroProviderFailure(t *testing.T) {
 				}
 				checkSafeOpenCodeFailure(t, run.Pause.Reason+"\n"+run.Pause.Detail+"\n"+run.Tasks[0].EscalationReason+"\n"+strings.Join(activity, "\n"))
 			default:
-				if err == nil || !strings.Contains(err.Error(), tc.message) || handin.ResultCommit == "" {
-					t.Fatalf("expected a hand-in with the stream failure, got %+v, %v", handin, err)
+				// A returned partial hand-in retries automatically; an error here
+				// would stop the batch refill and pause the run as a dispatch failure.
+				if err != nil || handin.ResultCommit == "" || run.Pause != nil {
+					t.Fatalf("expected a returned partial hand-in without an error or pause, got %+v, pause=%+v, %v", handin, run.Pause, err)
+				}
+				history, listErr := s.Store.MarshalDecisions(ctx, "run")
+				if listErr != nil {
+					t.Fatal(listErr)
+				}
+				recorded := false
+				for _, event := range history {
+					if event.Type == events.EventTypeMarshalTaskReturned && strings.Contains(fmt.Sprint(event.Data["reason"]), tc.message) {
+						recorded = true
+					}
+				}
+				if !recorded {
+					t.Fatalf("stream failure was not recorded on the returned event: %+v", history)
 				}
 				if handin.ResultCommit == handin.BaseCommit || run.Tasks[0].State != marshal.Returned || run.Tasks[0].ResultCommit != handin.ResultCommit {
 					t.Fatalf("expected a returned task with its partial commit, got %+v", run.Tasks[0])
