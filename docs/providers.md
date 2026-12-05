@@ -41,7 +41,11 @@ access, and otherwise offers its CLI tools instead of its chat.
 Marshal names a provider's working Marshal as working: once its chat has
 answered (or, for OpenCode, made its first MARSHAL tool call) within the last
 day, Home and `marshal doctor` no longer say its sign-in is not checked. Its
-workers still need one check (`y` on Home or `v` in Providers).
+workers still need one check (`y` on Home or `v` in Providers). This does not
+apply when the Marshal's provider is the only one that could run the final
+check and none is checked (doctor then still names the planner check), to an
+OpenCode Marshal in the governed edition (which does not read the Marshal's
+step log). It has not been tried with an Antigravity Marshal yet.
 `/view chat native` selects structured messages and correlated replies for the
 project when the provider qualifies. If structured chat fails to start, the
 chat falls back to terminal paste when available. The chat status shows which

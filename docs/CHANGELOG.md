@@ -21,9 +21,13 @@
   `MARSHAL_OPENCODE_MODEL` now reaches the Board that `marshal` starts.
 - **The working Marshal is not "not checked yet".** Once the Marshal's chat
   has answered on a provider, Home and `marshal doctor` no longer call that
-  provider unchecked. A final check that waits only for a provider you have
-  not checked yet is now a setup step (DEGRADED), not a failure that stops the
+  provider unchecked (OpenCode: in the default edition, once it has called a
+  MARSHAL tool). A final check that waits only for a provider you have not
+  checked yet is now a setup step (DEGRADED), not a failure that stops the
   Board from opening.
+- **An older provider cooldown no longer hides agy's Gemini room.** A newer
+  Gemini reading with room keeps agy choosable as the Marshal; a newer
+  cooldown is shown as agy's own limit and reset, not as Gemini's.
 
 ### Changed
 

@@ -31,10 +31,10 @@ func choiceStubs(t *testing.T, names ...string) {
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
-type choiceProviders struct{}
+type choiceProviders struct{ overview []store.ProviderStatus }
 
-func (choiceProviders) ProviderOverview(context.Context) ([]store.ProviderStatus, error) {
-	return nil, nil
+func (c choiceProviders) ProviderOverview(context.Context) ([]store.ProviderStatus, error) {
+	return c.overview, nil
 }
 func (choiceProviders) VerifyHarness(context.Context, string, string) (string, error) {
 	return "", nil
@@ -292,5 +292,31 @@ func TestOpenCodeModelIsShown(t *testing.T) {
 	v.pick = pickerView{cands: []pickerCand{{provider: "opencode", known: true, left: 80, model: "opencode/a-free"}}}
 	if got := StripANSI(v.pickerBody(200, 4, 0)[0]); !strings.Contains(got, "opencode/a-free") {
 		t.Fatalf("launch picker line = %q", got)
+	}
+}
+
+// TestAgyCooldownDoesNotHideGeminiRoom: a run on agy's other family left a
+// provider-wide cooldown. A Gemini reading taken after it, with room, keeps
+// agy choosable as the Marshal; a cooldown newer than the reading still marks
+// it out, as the provider's limit (not "Gemini out of limit") with the
+// cooldown's own reset.
+func TestAgyCooldownDoesNotHideGeminiRoom(t *testing.T) {
+	choiceStubs(t, "agy", "codex")
+	now := time.Now()
+	until := now.Add(3 * time.Hour)
+	cooldown := func(at time.Time) choiceProviders {
+		return choiceProviders{overview: []store.ProviderStatus{{Provider: "agy", LastLimitAt: at, LimitUntil: until}}}
+	}
+	w := choiceWorkspace(t, agyQuota(now, 62, 100), quotaWithLeft("codex", 40, now))
+	w.provSource = cooldown(now.Add(-2 * time.Hour))
+	if agy, _ := candidate(w.marshalCandidates(t.Context()), "agy"); agy.out || agy.family != "Gemini" || agy.left != 62 {
+		t.Fatalf("an older cooldown hid Gemini's room: %+v", agy)
+	}
+	reading := agyQuota(now.Add(-10*time.Minute), 62, 100)
+	w = choiceWorkspace(t, reading, quotaWithLeft("codex", 40, now))
+	w.provSource = cooldown(now.Add(-time.Minute))
+	agy, _ := candidate(w.marshalCandidates(t.Context()), "agy")
+	if !agy.out || agy.family != "" || !agy.until.Equal(until) || strings.Contains(outFigure(agy, now), "Gemini") {
+		t.Fatalf("a newer cooldown: %+v (%q)", agy, outFigure(agy, now))
 	}
 }

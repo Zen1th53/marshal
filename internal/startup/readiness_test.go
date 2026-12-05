@@ -157,6 +157,11 @@ func TestFinalCheckWaitingOnAnUncheckedProviderIsSetup(t *testing.T) {
 	if !strings.HasPrefix(r.Blocker, "Final check needs a qualified provider") || !r.SetupPending {
 		t.Fatalf("%+v", r)
 	}
+	// Claude Code checked: a working OpenCode Marshal has nothing left to do.
+	providers["claude"] = marshal.ProviderReadiness{Installed: true, SignedIn: true}
+	if r := marshal.ComputeReadiness("opencode", providers, marshal.ReviewPolicy{}); r.Blocker != "" || !r.PlannerRunnable {
+		t.Fatalf("OpenCode Marshal with Claude checked: %+v", r)
+	}
 	delete(providers, "claude")
 	if r := marshal.ComputeReadiness("opencode", providers, marshal.ReviewPolicy{}); r.SetupPending || r.Blocker == "" {
 		t.Fatalf("no provider could qualify, still a setup step: %+v", r)

@@ -171,6 +171,11 @@ func (w *Workspace) candidatesFor(ctx context.Context, providers []string, forMa
 	in := w.v2MarshalInput(now)
 	for i := range cands {
 		p := cands[i].provider
+		// familyRoom is when a current per-family reading, taken after the
+		// newest cooldown, shows room in the family this row would run: a
+		// provider-wide cooldown (from a run on another family) then does
+		// not mark the row out.
+		var familyRoom time.Time
 		if q, ok := quotas[p]; ok {
 			modelID := in.workerModelID(p)
 			if m := marshalChatModelID(p); forMarshal && m != "" {
@@ -188,6 +193,9 @@ func (w *Workspace) candidatesFor(ctx context.Context, providers []string, forMa
 			// picker and vitals never look different for it.
 			if known {
 				cands[i].age = readAgo(q, now)
+				if cands[i].family != "" && left > 0 && !q.Stale {
+					familyRoom = q.AsOf
+				}
 			}
 			// Only a current reading blocks. An old one at 0% may predate a
 			// reset the provider has not written yet, so it stays choosable.
@@ -204,9 +212,13 @@ func (w *Workspace) candidatesFor(ctx context.Context, providers []string, forMa
 		}
 		if st, ok := overview[p]; ok {
 			cands[i].busy = st.ActiveLanes > 0
-			if providerState(st, now) == "limit" {
+			if providerState(st, now) == "limit" && !(familyRoom.After(st.LastLimitAt) && !st.LastLimitAt.IsZero()) {
 				cands[i].out = true
-				if cands[i].until.IsZero() {
+				if cands[i].family != "" {
+					// The cooldown is the provider's, not the family's,
+					// and so is its reset.
+					cands[i].family, cands[i].until = "", st.LimitUntil
+				} else if cands[i].until.IsZero() {
 					cands[i].until = st.LimitUntil
 				}
 			}
