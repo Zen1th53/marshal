@@ -35,7 +35,7 @@ var sweepTree = map[string]string{
 	"init":      "", "doctor": "", "status": "", "agent": "register", "agents": "", "tasks": "",
 	"task": "import show claim release retry", "run": "pause resume stop", "logs": "", "cancel": "", "adapter": "probe",
 	"mcp": "serve status stdio", "egm": "status install record", "events": "", "artifacts": "", "verify": "", "reconcile": "",
-	"memory": "status recall show list candidates promote tombstone audit remember write", "legal": "audit export",
+	"memory": "status recall show list candidates promote confirm edit reject tombstone review-legacy audit remember write", "legal": "audit export",
 	"setup": "status", "update": "check status install apply",
 	"architecture": "serve draft feedback",
 	"help":         "", "auth": "token", "auth token": "create list revoke",

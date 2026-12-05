@@ -34,11 +34,13 @@ type memorySnapshot struct {
 // memoryPaint is what one frame of the Memory view needs.
 type memoryPaint struct {
 	Snap memorySnapshot
-	// Selected is the candidate the review keys act on.
+	// Selected is the record the keys act on: a candidate in REVIEW QUEUE
+	// or a record in AWAITING YOUR CONFIRMATION.
 	Selected string
-	// Pending is 'a' or 'r' while that decision waits for Enter.
+	// Pending is 'a' or 'r' while a candidate's decision waits for Enter,
+	// 'c' while a confirm waits for Enter.
 	Pending rune
-	// Busy is the candidate whose decision is being recorded.
+	// Busy is the record whose decision is being recorded.
 	Busy string
 }
 
@@ -77,8 +79,27 @@ func (v boardVisual) memoryRender(m memoryPaint, w, h, scroll int, follow bool) 
 	return out, scroll, maxScroll
 }
 
-// memoryLines lays the sections out: MEMORY across the top, then REVIEW QUEUE. It also returns the
-// line the selected candidate starts on, or -1. The MCP machinery behind memory (tool calls,
+// memoryItems are the records the view's keys move across, in display
+// order: the candidates of REVIEW QUEUE, then the records of AWAITING YOUR
+// CONFIRMATION.
+func memoryItems(o viewdata.MemoryOverview) []viewdata.MemoryReviewQueueItem {
+	out := make([]viewdata.MemoryReviewQueueItem, 0, len(o.ReviewQueue)+len(o.ConfirmQueue))
+	out = append(out, o.ReviewQueue...)
+	return append(out, o.ConfirmQueue...)
+}
+
+// memoryConfirmItem reports whether id is in AWAITING YOUR CONFIRMATION.
+func memoryConfirmItem(o viewdata.MemoryOverview, id string) (viewdata.MemoryReviewQueueItem, bool) {
+	for _, it := range o.ConfirmQueue {
+		if it.ID == id {
+			return it, true
+		}
+	}
+	return viewdata.MemoryReviewQueueItem{}, false
+}
+
+// memoryLines lays the sections out: MEMORY across the top, then REVIEW QUEUE, then AWAITING
+// YOUR CONFIRMATION. It also returns the line the selected record starts on, or -1. The MCP machinery behind memory (tool calls,
 // callers, query digests) is not shown; an MCP line appears in MEMORY only when MCP failed.
 func (v boardVisual) memoryLines(m memoryPaint, w int) ([]string, int) {
 	var out []string
@@ -95,6 +116,12 @@ func (v boardVisual) memoryLines(m memoryPaint, w int) ([]string, int) {
 	add(v.memTop(m, w), -1)
 	queue, sel := v.memQueue(m, w)
 	add(queue, sel)
+	// The confirm list shows only when something awaits the owner, so a
+	// project with no agent-saved memory keeps its view as it was.
+	if o := m.Snap.Overview; len(o.ConfirmQueue) > 0 || o.AwaitingConfirmation > 0 {
+		confirm, sel := v.memConfirmQueue(m, w)
+		add(confirm, sel)
+	}
 	return out, selAt
 }
 
@@ -110,6 +137,9 @@ func (v boardVisual) memTop(m memoryPaint, w int) []string {
 	}
 	waiting := lifeCount(o.Counts, "candidate")
 	summary := fmt.Sprintf("%s %s · %s durable · %s waiting review · %s rejected", commas(int64(o.Counts.Total)), plural(o.Counts.Total, "record", "records"), commas(int64(lifeCount(o.Counts, "durable"))), commas(int64(waiting)), commas(int64(lifeCount(o.Counts, "rejected"))))
+	if awaiting := max(o.AwaitingConfirmation, len(o.ConfirmQueue)); awaiting > 0 {
+		summary += " · " + commas(int64(awaiting)) + " awaiting confirmation"
+	}
 	out := []string{v.title("MEMORY", summary, false, w)}
 	out = append(out, v.kv("store", firstNonEmpty(s.StorePath, memoryStorePath())+" · project memory shared by every window", w))
 	recalls := commas(int64(o.RecentRecalls.TotalReceipts)) + " served"
@@ -185,6 +215,58 @@ func (v boardVisual) memQueue(m memoryPaint, w int) ([]string, int) {
 				keys = v.fg("waiting", "Enter to reject "+cleanBoard(it.ID)+" · Esc cancels")
 			default:
 				keys = v.bg("rule", "[a]") + " keep as durable  " + v.bg("rule", "[r]") + " reject  " + v.bg("rule", "[i]") + " evidence"
+			}
+			lines = append(lines, PadCell("  "+keys, w))
+			for i := range lines {
+				lines[i] = v.bg("sel", PadCell(lines[i], w))
+			}
+		}
+		out = append(out, lines...)
+	}
+	return out, sel
+}
+
+// memConfirmQueue is the durable records the Marshal or a worker saved that
+// the owner has not confirmed yet. Only owner-confirmed memory can be
+// required by the project contract; a confirm makes the accepted contract
+// out of date until the Marshal resubmits it and the owner accepts it.
+func (v boardVisual) memConfirmQueue(m memoryPaint, w int) ([]string, int) {
+	o := m.Snap.Overview
+	total := max(o.AwaitingConfirmation, len(o.ConfirmQueue))
+	summary := "saved by agents; confirm what should bind"
+	switch {
+	case len(o.ConfirmQueue) == 0:
+		summary = "nothing"
+	case total > len(o.ConfirmQueue):
+		summary = fmt.Sprintf("newest %d of %d", len(o.ConfirmQueue), total)
+	}
+	out := []string{v.title("AWAITING YOUR CONFIRMATION", summary, false, w)}
+	if len(o.ConfirmQueue) == 0 {
+		out = append(out, v.fg("dim", PadCell("  no agent-saved memory waits for your confirmation", w)))
+		return out, -1
+	}
+	sel := -1
+	for _, it := range o.ConfirmQueue {
+		category := string(it.Category)
+		if category == "" {
+			category = "note"
+		}
+		meta := []string{category, "authority " + firstNonEmpty(string(it.Authority), "agent")}
+		if it.CreatedAt != nil {
+			meta = append(meta, hostAgo(v.now.Sub(*it.CreatedAt)))
+		}
+		head := v.fg("waiting", "!") + " " + v.fg("accent", cleanBoard(it.ID)) + " " + v.fg("dim", strings.Join(meta, " · "))
+		lines := []string{PadCell(head, w), PadCell("  "+cleanBoard(it.Title), w)}
+		if it.ID == m.Selected {
+			sel = len(out)
+			var keys string
+			switch {
+			case m.Busy == it.ID:
+				keys = v.fg("waiting", "recording the confirmation…")
+			case m.Pending == 'c':
+				keys = v.fg("waiting", "Enter to confirm "+cleanBoard(it.ID)+" as owner memory · Esc cancels")
+			default:
+				keys = v.bg("rule", "[a]") + " read whole and confirm as owner memory  " + v.bg("rule", "[i]") + " evidence"
 			}
 			lines = append(lines, PadCell("  "+keys, w))
 			for i := range lines {

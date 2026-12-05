@@ -858,7 +858,7 @@ func TestProjectContextInspectionAndAuthorizedMetadataPagesDoNotQualifyOrLeak(t 
 	if err != nil || len(second.Entries) != 1 || first.Entries[0].ID == second.Entries[0].ID || first.CompletenessDigest != second.CompletenessDigest {
 		t.Fatal("stable exact pagination failed", second, err)
 	}
-	if _, err = s.ReadProjectContractInventoryPage(t.Context(), c.Project, owner, "", 9); !errors.Is(err, projectcontext.ErrInvalid) {
+	if _, err = s.ReadProjectContractInventoryPage(t.Context(), c.Project, owner, "", projectcontext.InventoryPageMaximum+1); !errors.Is(err, projectcontext.ErrInvalid) {
 		t.Fatal("unbounded page accepted", err)
 	}
 	inspected, err = s.ReadAcceptedProjectContract(t.Context(), c.Project)

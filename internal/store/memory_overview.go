@@ -85,10 +85,10 @@ func (s *Store) MemoryOverview(ctx context.Context, projectID string, limits Mem
 
 	// 2. ReviewQueue: candidate records ordered by created_at DESC
 	qRows, err := s.db.QueryContext(ctx, `
-		SELECT memory_id, kind, title, confidence, authority, created_at
-		FROM memory_records_v2
-		WHERE project_id = ? AND lifecycle = 'candidate'
-		ORDER BY created_at DESC
+		SELECT m.memory_id, m.kind, m.title, m.confidence, m.authority, m.created_at, m.lifecycle, m.revision, m.content_digest, `+memoryCategorySQL+`
+		FROM memory_records_v2 m
+		WHERE m.project_id = ? AND m.lifecycle = 'candidate'
+		ORDER BY m.created_at DESC
 		LIMIT ?
 	`, projectID, queueLimit)
 	if err != nil {
@@ -96,26 +96,30 @@ func (s *Store) MemoryOverview(ctx context.Context, projectID string, limits Mem
 	}
 	defer qRows.Close()
 
-	for qRows.Next() {
-		var item MemoryReviewQueueItem
-		var kindStr, confStr, authStr, createdStr string
-		if err := qRows.Scan(&item.ID, &kindStr, &item.Title, &confStr, &authStr, &createdStr); err != nil {
-			return MemoryOverview{}, fmt.Errorf("scan memory review queue: %w", err)
-		}
-		item.Kind = model.MemoryKind(kindStr)
-		item.Confidence = model.MemoryConfidence(confStr)
-		item.Authority = model.MemoryAuthority(authStr)
-		if createdStr != "" {
-			if t, err := time.Parse(time.RFC3339Nano, createdStr); err == nil {
-				item.CreatedAt = &t
-			} else if t, err := time.Parse(time.RFC3339, createdStr); err == nil {
-				item.CreatedAt = &t
-			}
-		}
-		overview.ReviewQueue = append(overview.ReviewQueue, item)
+	if overview.ReviewQueue, err = scanMemoryQueueItems(qRows); err != nil {
+		return MemoryOverview{}, fmt.Errorf("scan memory review queue: %w", err)
 	}
-	if err := qRows.Err(); err != nil {
-		return MemoryOverview{}, fmt.Errorf("iterate memory review queue: %w", err)
+
+	// 2b. ConfirmQueue: durable/verified agent project records that are not
+	// session history, newest updated first; the owner confirms them as owner
+	// memory. Task and private memory cannot be confirmed and is left out.
+	awaitingWhere := `m.project_id = ? AND ` + memoryAwaitingSQL
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_records_v2 m WHERE `+awaitingWhere, projectID).Scan(&overview.AwaitingConfirmation); err != nil {
+		return MemoryOverview{}, fmt.Errorf("count memory awaiting confirmation: %w", err)
+	}
+	cRows, err := s.db.QueryContext(ctx, `
+		SELECT m.memory_id, m.kind, m.title, m.confidence, m.authority, m.created_at, m.lifecycle, m.revision, m.content_digest, `+memoryCategorySQL+`
+		FROM memory_records_v2 m
+		WHERE `+awaitingWhere+`
+		ORDER BY m.updated_at DESC, m.memory_id ASC
+		LIMIT ?
+	`, projectID, queueLimit)
+	if err != nil {
+		return MemoryOverview{}, fmt.Errorf("query memory confirm queue: %w", err)
+	}
+	defer cRows.Close()
+	if overview.ConfirmQueue, err = scanMemoryQueueItems(cRows); err != nil {
+		return MemoryOverview{}, fmt.Errorf("scan memory confirm queue: %w", err)
 	}
 
 	// 3. RecentRecalls: total count and up to limits.Recalls newest rows
@@ -197,4 +201,29 @@ func (s *Store) MemoryOverview(ctx context.Context, projectID string, limits Mem
 	}
 
 	return overview, nil
+}
+
+func scanMemoryQueueItems(rows *sql.Rows) ([]MemoryReviewQueueItem, error) {
+	var out []MemoryReviewQueueItem
+	for rows.Next() {
+		var item MemoryReviewQueueItem
+		var kindStr, confStr, authStr, createdStr, lifecycle, category string
+		if err := rows.Scan(&item.ID, &kindStr, &item.Title, &confStr, &authStr, &createdStr, &lifecycle, &item.Revision, &item.ContentDigest, &category); err != nil {
+			return nil, err
+		}
+		item.Kind = model.MemoryKind(kindStr)
+		item.Confidence = model.MemoryConfidence(confStr)
+		item.Authority = model.MemoryAuthority(authStr)
+		item.Lifecycle = model.MemoryLifecycle(lifecycle)
+		item.Category = model.MemoryCategory(category)
+		if createdStr != "" {
+			if t, err := time.Parse(time.RFC3339Nano, createdStr); err == nil {
+				item.CreatedAt = &t
+			} else if t, err := time.Parse(time.RFC3339, createdStr); err == nil {
+				item.CreatedAt = &t
+			}
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
 }

@@ -346,3 +346,75 @@ func TestProjectContextAuthorityFutureActivationAndCurrentOverflow(t *testing.T)
 		}
 	})
 }
+
+// A memory the Marshal saved (agent authority) is not in the contract
+// inventory; once the owner confirms it (operator authority) it is, and a
+// contract that does not classify it is refused as missing from required.
+func TestConfirmedMarshalMemoryEntersContractInventory(t *testing.T) {
+	s := projectStore(t)
+	if err := s.InitMCPProposals(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 10, 12, 0, 0, 0, 0, time.UTC)
+	r := contextStoreRecord("MEM-marshal-note", now)
+	r.Authority = model.AuthorityAgent
+	r.Source = model.MemorySource{Kind: "live_mcp", Reference: "owner"}
+	r.Revision = 0
+	if err := s.WriteMemoryV2(t.Context(), r); err != nil {
+		t.Fatal(err)
+	}
+	project := projectcontext.ProjectBinding{CanonicalID: string(planTestProject), StorageID: "PROJECT-local"}
+	owner := ProjectContextAudience{Actor: "owner", ScopeIDs: []string{"PROJECT-local", "owner"}}
+	page, err := s.ReadProjectContractInventoryPage(t.Context(), project, owner, "", projectcontext.InventoryPageMaximum)
+	if err != nil || len(page.Entries) != 0 {
+		t.Fatalf("agent memory is in the inventory: %+v %v", page.Entries, err)
+	}
+	confirmed, err := s.UpdateMemory(t.Context(), "PROJECT-local", r.ID, 0, func(m *model.MemoryRecordV2) error {
+		m.Authority = model.AuthorityOperator
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err = s.ReadProjectContractInventoryPage(t.Context(), project, owner, "", projectcontext.InventoryPageMaximum)
+	if err != nil || len(page.Entries) != 1 || page.Entries[0].ID != r.ID || page.Entries[0].Revision != confirmed.Revision || page.Entries[0].Authority != model.AuthorityOperator {
+		t.Fatalf("confirmed memory is not in the inventory: %+v %v", page.Entries, err)
+	}
+	c, a, now := contextStoreDraft(t, s, nil)
+	req := admitContextDecision(t, s, c, true, "unclassified")
+	_, err = s.CommitMCPProjectContractDecision(t.Context(), req, true, a, now, contextAudit(req, now))
+	if !errors.Is(err, projectcontext.ErrReviewPending) || !strings.Contains(err.Error(), r.ID) || !strings.Contains(err.Error(), "missing from required") {
+		t.Fatalf("contract without the confirmed memory: %v", err)
+	}
+}
+
+// The refusal of an unconfirmed required memory tells the Marshal how the
+// owner confirms it on every surface.
+func TestUnconfirmedRequiredRefusalNamesOwnerConfirm(t *testing.T) {
+	s := projectStore(t)
+	if err := s.InitMCPProposals(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 10, 12, 0, 0, 0, 0, time.UTC)
+	r := contextStoreRecord("MEM-marshal-saved", now)
+	r.Authority = model.AuthorityAgent
+	r.ContentDigest = r.CanonicalDigest()
+	if err := s.WriteMemoryV2(t.Context(), r); err != nil {
+		t.Fatal(err)
+	}
+	c, a, now := contextStoreDraft(t, s, []model.MemoryRecordV2{r})
+	req := admitContextDecision(t, s, c, true, "unconfirmed")
+	_, err := s.CommitMCPProjectContractDecision(t.Context(), req, true, a, now, contextAudit(req, now))
+	if !errors.Is(err, projectcontext.ErrReviewPending) {
+		t.Fatal("a Marshal-saved memory bound as owner policy", err)
+	}
+	for _, want := range []string{
+		"is not confirmed by the owner", "Ask the owner to confirm MEM-marshal-saved",
+		"Web Board Memory tab", "Memory view key a", "marshal memory confirm MEM-marshal-saved",
+		"read marshal_project_contract_inventory again", "contract.invariants",
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("refusal lacks %q: %v", want, err)
+		}
+	}
+}

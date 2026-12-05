@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -41,7 +42,11 @@ type MarshalGoalHandoff struct {
 	ConfirmedRequirements []string
 	ApprovedDesign        string
 	AcceptedArchitecture  string
-	OpenDecisions         []string
+	// ProjectMemory lists owner-confirmed decisions, requirements,
+	// preferences and architecture notes the Marshal saved or the owner
+	// edited, newest first, one bounded line each.
+	ProjectMemory []string
+	OpenDecisions []string
 
 	HasActiveRun         bool
 	RunState             marshal.RunState
@@ -146,6 +151,10 @@ func (r *Runtime) MarshalGoalHandoff(ctx context.Context, sessionID string) (Mar
 
 	// Design review records for this goal (EGM or built-in design_record).
 	r.fillHandoffDesign(ctx, goal.CreatedAt, &h)
+
+	// Owner-confirmed project memory, so a switched Marshal keeps what the
+	// owner confirmed without searching for it.
+	r.fillHandoffProjectMemory(ctx, &h)
 
 	// Architecture acceptance or pending review (project contract + browser).
 	r.fillHandoffArchitecture(ctx, &h)
@@ -274,6 +283,79 @@ func (r *Runtime) fillHandoffDesign(ctx context.Context, since time.Time, h *Mar
 	if excerpt != "" {
 		h.ApprovedDesign += ": " + excerpt
 	}
+}
+
+const (
+	handoffProjectMemoryLineBytes = 160
+	handoffProjectMemoryBytes     = 1 << 10
+	handoffProjectMemoryScan      = 400
+)
+
+// handoffProjectMemoryCategory reports the categories a switched Marshal must
+// keep: what the owner decided, requires, prefers and the architecture.
+func handoffProjectMemoryCategory(c model.MemoryCategory) bool {
+	switch c {
+	case model.MemoryCategoryDecision, model.MemoryCategoryRequirement, model.MemoryCategoryPreference, model.MemoryCategoryArchitecture:
+		return true
+	}
+	return false
+}
+
+// fillHandoffProjectMemory lists owner-confirmed memory saved over MCP by a
+// Marshal (live_mcp) or rewritten by the owner (operator_edit), newest first,
+// one "<category>: <title> (MEM-…)" line each within handoffProjectMemoryBytes.
+func (r *Runtime) fillHandoffProjectMemory(ctx context.Context, h *MarshalGoalHandoff) {
+	rows, err := r.store.ListMemoryV2(ctx, store.MemoryQueryFilter{
+		ProjectID: r.ProjectID(),
+		Scope:          model.ScopeProject,
+		OwnerConfirmed: true,
+		Limit:          handoffProjectMemoryScan,
+	})
+	if err != nil {
+		return
+	}
+	h.ProjectMemory = handoffProjectMemoryLines(rows, time.Now().UTC())
+}
+
+func handoffProjectMemoryLines(rows []model.MemoryRecordV2, now time.Time) []string {
+	eligible := make([]model.MemoryRecordV2, 0, len(rows))
+	for _, row := range rows {
+		if !model.MemoryOwnerConfirmed(row) || (row.Source.Kind != "live_mcp" && row.Source.Kind != "operator_edit") {
+			continue
+		}
+		if !handoffProjectMemoryCategory(model.MemoryCategoryOf(row)) || row.IsSessionHistory() || len(row.SupersededBy) > 0 || len(row.ConflictIDs) > 0 || row.ACLScope != "" {
+			continue
+		}
+		if row.ValidTo != nil && !row.ValidTo.IsZero() && !row.ValidTo.After(now) {
+			continue
+		}
+		eligible = append(eligible, row)
+	}
+	sort.SliceStable(eligible, func(i, j int) bool {
+		if eligible[i].UpdatedAt.Equal(eligible[j].UpdatedAt) {
+			return eligible[i].ID < eligible[j].ID
+		}
+		return eligible[i].UpdatedAt.After(eligible[j].UpdatedAt)
+	})
+	var lines []string
+	used := 0
+	for _, row := range eligible {
+		suffix := " (" + row.ID + ")"
+		prefix := string(model.MemoryCategoryOf(row)) + ": "
+		title := cleanHandoffLine(row.DisplayTitle(), handoffProjectMemoryLineBytes-len(prefix)-len(suffix))
+		line := prefix + title + suffix
+		if len(line) > handoffProjectMemoryLineBytes {
+			// An ID too long to keep the line bounded is skipped rather than
+			// cut, because a cut ID cannot be recalled.
+			continue
+		}
+		if used+len(line) > handoffProjectMemoryBytes {
+			break
+		}
+		lines = append(lines, line)
+		used += len(line)
+	}
+	return lines
 }
 
 func (r *Runtime) fillHandoffArchitecture(ctx context.Context, h *MarshalGoalHandoff) {
@@ -547,6 +629,12 @@ func FormatMarshalHandoff(h MarshalGoalHandoff) string {
 		b.WriteString("- accepted architecture: none accepted yet\n")
 	}
 
+	// Confirmed project memory goes before the open decisions but yields to
+	// every other line: it is spliced in afterwards with only the bytes the
+	// rest of the handoff leaves under the cap.
+	head := b.String()
+	b.Reset()
+
 	if len(h.OpenDecisions) == 0 {
 		b.WriteString("- open decisions: none\n")
 	} else {
@@ -568,11 +656,44 @@ func FormatMarshalHandoff(h MarshalGoalHandoff) string {
 		}
 	}
 
-	out := strings.TrimRight(b.String(), "\n")
+	tail := b.String()
+	if memory := formatHandoffProjectMemory(h.ProjectMemory, marshalGoalHandoffMaxBytes-len(strings.TrimRight(head+tail, "\n"))); memory != "" {
+		head += memory
+	}
+	out := strings.TrimRight(head+tail, "\n")
 	if len(out) > marshalGoalHandoffMaxBytes {
 		out = truncateUTF8(out, marshalGoalHandoffMaxBytes-32) + "\n(handoff truncated to budget)"
 	}
 	return out
+}
+
+// formatHandoffProjectMemory renders the confirmed project memory lines that
+// fit in budget bytes and in handoffProjectMemoryBytes, or "" when none fit.
+func formatHandoffProjectMemory(lines []string, budget int) string {
+	const header = "- Confirmed project memory (the owner confirmed these; read one whole with memory_recall <ID>):\n"
+	if len(lines) == 0 || budget <= len(header) {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString(header)
+	used, written := 0, 0
+	for _, line := range lines {
+		clean := cleanHandoffLine(line, handoffProjectMemoryLineBytes)
+		if clean == "" {
+			continue
+		}
+		entry := "  - " + clean + "\n"
+		if used+len(clean) > handoffProjectMemoryBytes || b.Len()+len(entry) > budget {
+			break
+		}
+		b.WriteString(entry)
+		used += len(clean)
+		written++
+	}
+	if written == 0 {
+		return ""
+	}
+	return b.String()
 }
 
 func cleanHandoffLine(s string, maxBytes int) string {

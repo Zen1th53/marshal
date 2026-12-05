@@ -14,11 +14,16 @@ type MemoryOverviewLimits struct {
 }
 
 type MemoryOverview struct {
-	Counts        MemoryOverviewCounts
-	ReviewQueue   []MemoryReviewQueueItem
-	RecentRecalls MemoryRecentRecalls
-	MCPTools      MemoryMCPTools
-	Snapshots     MemorySnapshots
+	Counts      MemoryOverviewCounts
+	ReviewQueue []MemoryReviewQueueItem
+	// ConfirmQueue lists durable/verified agent-authority records that are not
+	// session history, newest updated first, at most Limits.Queue.
+	ConfirmQueue []MemoryReviewQueueItem
+	// AwaitingConfirmation is the total of the ConfirmQueue set.
+	AwaitingConfirmation int
+	RecentRecalls        MemoryRecentRecalls
+	MCPTools             MemoryMCPTools
+	Snapshots            MemorySnapshots
 }
 
 type MemoryOverviewCounts struct {
@@ -33,6 +38,11 @@ type MemoryReviewQueueItem struct {
 	Confidence model.MemoryConfidence
 	Authority  model.MemoryAuthority
 	CreatedAt  *time.Time
+
+	Lifecycle     model.MemoryLifecycle
+	Revision      int64
+	ContentDigest string
+	Category      model.MemoryCategory
 }
 
 type MemoryRecentRecalls struct {

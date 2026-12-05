@@ -3,6 +3,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -72,5 +73,35 @@ func TestDefaultWorkerBriefUnusableRowsDoNotCrowdOutUsable(t *testing.T) {
 	}
 	if len(bc.Memory) != 1 || bc.Memory[0].ID != "MEM-old-usable" {
 		t.Fatalf("usable row crowded out by newer candidates: %+v", bc.Memory)
+	}
+}
+
+// Owner-confirmed memory comes first, so the brief cap never drops it for
+// newer unconfirmed records.
+func TestDefaultWorkerBriefPutsOwnerConfirmedMemoryFirst(t *testing.T) {
+	s, _ := marshalFixture(t, 1)
+	ctx := t.Context()
+	base := time.Now().UTC()
+	write := func(id string, authority model.MemoryAuthority, at time.Time) {
+		rec := model.MemoryRecordV2{ID: id, ProjectID: s.ProjectID, Title: id, Body: id, Kind: model.MemoryKindSemantic, Lifecycle: model.MemoryDurable, Authority: authority,
+			Scope: string(model.ScopeProject), ScopeID: s.ProjectID, Source: model.MemorySource{Kind: "runtime_service", Reference: id}, ObservedAt: at, ValidFrom: at.Add(-time.Hour), CreatedAt: at, UpdatedAt: at}
+		if err := s.Store.WriteMemoryV2(ctx, rec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("MEM-old-confirmed", model.AuthorityOperator, base.Add(-time.Hour))
+	for i := 0; i < workerMemoryBriefMax+2; i++ {
+		write("MEM-new-agent-"+string(rune('a'+i)), model.AuthorityAgent, base.Add(time.Duration(i)*time.Second))
+	}
+	var bc BriefContext
+	if err := s.addWorkerMemory(ctx, "run", marshal.Run{}, marshal.Task{}, true, &bc); err != nil {
+		t.Fatal(err)
+	}
+	if len(bc.Memory) != workerMemoryBriefMax || bc.Memory[0].ID != "MEM-old-confirmed" {
+		t.Fatalf("owner-confirmed memory not first: %d records, first %s", len(bc.Memory), bc.Memory[0].ID)
+	}
+	brief := MarshalTaskBrief(marshal.Task{PlanTaskID: "T1"}, bc)
+	if confirmed, recalled := strings.Index(brief, workerMandatoryMemoryHeader), strings.Index(brief, "Recalled project memory"); confirmed < 0 || recalled < confirmed || !strings.Contains(brief[confirmed:recalled], "MEM-old-confirmed") {
+		t.Fatalf("owner-confirmed memory must render under its own header first:\n%s", brief)
 	}
 }

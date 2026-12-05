@@ -48,13 +48,17 @@ reconcile --file-state STATE.json
 memory status
 memory recall QUERY
 memory show MEM-ID
-memory list [--include-tombstoned]
+memory list [--category=C] [--view=active|candidate|awaiting|confirmed|all] [--include-sessions] [--include-tombstoned]
 memory candidates
 memory promote MEM-ID [--dry-run]
-memory tombstone MEM-ID [--dry-run]
+memory confirm MEM-ID [--category=C] [--rationale=TEXT] [--revision=N --digest=D]
+memory edit MEM-ID (--body=TEXT | --body-file=PATH) [--title=T] [--category=C] [--rationale=TEXT] [--revision=N --digest=D]
+memory reject MEM-ID [--reason=TEXT]
+memory tombstone MEM-ID [--reason=TEXT] [--dry-run]
+memory review-legacy [--category=C] [--limit=N] [--confirm]
 memory audit
-memory remember TITLE BODY [--kind=KIND]
-memory write TITLE BODY [--kind=KIND]
+memory remember TITLE BODY [--kind=KIND] [--category=C]
+memory write TITLE BODY [--kind=KIND] [--category=C]
 legal audit
 legal export --output PATH
 setup

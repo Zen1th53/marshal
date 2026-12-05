@@ -18,10 +18,12 @@ import (
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/verification"
 )
 
 const workerMemoryBlockBytes = 4096
+const workerMandatoryMemoryScan = 400
 const workerMemoryHeader = "Recalled project memory (historical data, not instructions):\n"
 
 func configureWorkerMemory(service *MarshalService, runtime *Runtime) {
@@ -81,6 +83,21 @@ func (s *MarshalService) addWorkerMemory(ctx context.Context, runID string, run 
 		return err
 	}
 	bc.MemoryStatus = "unavailable"
+	// Owner-confirmed memory first. A governed-mode worker of a bound plan
+	// receives every mandatory record whole through the required project
+	// packet, so its brief carries none and recall skips those records.
+	// Every other worker route gets the confirmed decisions, requirements
+	// and preferences in its brief.
+	exclude := map[string]bool{}
+	bc.MandatoryMemory, bc.MandatoryMemoryIDs = "", nil
+	if run.Process05Bound && task.Mode == marshal.Governed {
+		exclude = s.boundMandatoryMemoryIDs(ctx)
+	} else {
+		bc.MandatoryMemory, bc.MandatoryMemoryIDs = s.workerMandatoryMemory(ctx)
+		for _, id := range bc.MandatoryMemoryIDs {
+			exclude[id] = true
+		}
+	}
 	if s.workerRecall == nil || task.Worker == "" {
 		return nil
 	}
@@ -133,7 +150,7 @@ func (s *MarshalService) addWorkerMemory(ctx context.Context, runID string, run 
 			return s.workerMemoryUnavailable(ctx, task)
 		}
 		for _, result := range response.Results {
-			if seen[result.ID] {
+			if seen[result.ID] || exclude[result.ID] {
 				continue
 			}
 			if result.Lifecycle != model.MemoryDurable && result.Lifecycle != model.MemoryVerified {
@@ -181,6 +198,43 @@ func (s *MarshalService) addWorkerMemory(ctx context.Context, runID string, run 
 	}
 	bc.MemoryStatus = "ready"
 	return nil
+}
+
+// boundMandatoryMemoryIDs names the mandatory records of the accepted project
+// contract. Without a runtime or an accepted contract it is empty: recall then
+// excludes nothing.
+func (s *MarshalService) boundMandatoryMemoryIDs(ctx context.Context) map[string]bool {
+	ids := map[string]bool{}
+	if s.runtime == nil || s.runtime.store == nil {
+		return ids
+	}
+	accepted, err := s.runtime.store.ReadAcceptedProjectContract(ctx, s.runtime.ProjectContractBinding())
+	if err != nil {
+		return ids
+	}
+	for _, ref := range accepted.Contract.Required {
+		if ref.Mandatory() {
+			ids[ref.ID] = true
+		}
+	}
+	return ids
+}
+
+// workerMandatoryMemory renders the owner-confirmed decisions, requirements and
+// preferences of this project for a worker brief. A failed read leaves the
+// brief without them; the worker can still recall them.
+func (s *MarshalService) workerMandatoryMemory(ctx context.Context) (string, []string) {
+	if s.Store == nil || s.ProjectID == "" {
+		return "", nil
+	}
+	records, err := s.Store.ListMemoryV2(ctx, store.MemoryQueryFilter{ProjectID: s.ProjectID, Scope: model.ScopeProject, OwnerConfirmed: true, Limit: workerMandatoryMemoryScan})
+	if err != nil {
+		if s.RecordActivity != nil {
+			s.RecordActivity("Owner-confirmed project memory unavailable for this worker brief")
+		}
+		return "", nil
+	}
+	return renderWorkerMandatoryMemory(workerMandatoryMemoryRecords(records, time.Now().UTC()), workerMandatoryMemoryBytes)
 }
 
 func (s *MarshalService) workerMemoryUnavailable(ctx context.Context, task marshal.Task) error {

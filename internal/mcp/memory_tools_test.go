@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/auth"
@@ -211,10 +212,11 @@ func TestMCPMemoryRememberKeepsCandidateLifecycleAndStatusCountsProjectRecords(t
 			t.Fatal(statusErr)
 		}
 		var status struct {
-			Records       int    `json:"records"`
-			SchemaVersion string `json:"schema_version"`
+			Total         int  `json:"total"`
+			SchemaVersion int  `json:"schema_version"`
+			Healthy       bool `json:"healthy"`
 		}
-		if statusErr = json.Unmarshal([]byte(statusJSON), &status); statusErr != nil || status.Records != 0 || status.SchemaVersion == "" {
+		if statusErr = json.Unmarshal([]byte(statusJSON), &status); statusErr != nil || status.Total != 0 || status.SchemaVersion == 0 || !status.Healthy {
 			t.Fatalf("status after refused remember = %+v err=%v", status, statusErr)
 		}
 		return
@@ -278,8 +280,9 @@ func TestMCPMemoryRememberKeepsCandidateLifecycleAndStatusCountsProjectRecords(t
 		t.Fatal(err)
 	}
 	var status struct {
-		Records       int    `json:"records"`
-		SchemaVersion string `json:"schema_version"`
+		Total         int `json:"total"`
+		SchemaVersion int `json:"schema_version"`
+		Candidates    int `json:"candidates"`
 	}
 	if err := json.Unmarshal([]byte(statusJSON), &status); err != nil {
 		t.Fatal(err)
@@ -288,7 +291,7 @@ func TestMCPMemoryRememberKeepsCandidateLifecycleAndStatusCountsProjectRecords(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status.Records != len(all) || status.Records != 2 || status.SchemaVersion == "" {
+	if status.Total != len(all) || status.Total != 2 || status.Candidates < 1 || status.SchemaVersion == 0 {
 		t.Fatalf("MCP status=%+v project records=%d, want candidate plus fixture and schema version", status, len(all))
 	}
 }
@@ -347,5 +350,57 @@ func TestInsecureMemoryPrincipalGrantsHandoffCreate(t *testing.T) {
 		if a == authz.AuthoritySourceWrite || a == authz.AuthorityPolicyAdmin {
 			t.Fatalf("insecure MCP principal granted privileged authority %q", a)
 		}
+	}
+}
+
+// memory_status reports counts read from the store, by lifecycle, authority
+// and category, and the share of one plan's budget owner memory uses.
+func TestMemoryStatusReportsLifecycleAndAuthority(t *testing.T) {
+	ctx := context.Background()
+	repo := runtimeRepo(t)
+	if _, err := app.Bootstrap(ctx, repo.Path()); err != nil {
+		t.Fatal(err)
+	}
+	runtime, err := app.Open(ctx, repo.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runtime.Close()
+	project, err := runtime.Store().Project(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	write := func(id string, lifecycle model.MemoryLifecycle, authority model.MemoryAuthority, category string) {
+		t.Helper()
+		rec := model.MemoryRecordV2{ID: id, ProjectID: project.ID, Kind: model.MemoryKindSemantic, Lifecycle: lifecycle, Authority: authority, Title: "Status " + id, Body: "Body " + id, Scope: "project", ScopeID: project.ID, ObservedAt: now, ValidFrom: now, CreatedAt: now, UpdatedAt: now, Source: model.MemorySource{Kind: "live_mcp", Reference: "marshal"}}
+		if category != "" {
+			rec.ExtMeta = map[string]any{"category": category}
+		}
+		if err := runtime.Store().WriteMemoryV2(ctx, rec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("MEM-status-candidate", model.MemoryCandidate, model.AuthorityAgent, "")
+	write("MEM-status-agent", model.MemoryDurable, model.AuthorityAgent, "decision")
+	write("MEM-status-owner", model.MemoryVerified, model.AuthorityOperator, "requirement")
+	write("MEM-status-retired", model.MemoryTombstoned, model.AuthorityOperator, "")
+	srv := NewServer(runtime)
+	out, err := srv.callTool(ctx, auth.Principal{ID: "mcp-test"}, "memory_status", map[string]any{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var status app.MemoryStatusReport
+	if err := json.Unmarshal([]byte(out), &status); err != nil {
+		t.Fatal(err)
+	}
+	if !status.Healthy || status.Total < 4 || status.Candidates < 1 || status.AwaitingConfirmation != 1 || status.Confirmed != 1 || status.SchemaVersion == 0 {
+		t.Fatalf("status %+v", status)
+	}
+	if status.ByLifecycle["tombstoned"] != 1 || status.ByLifecycle["verified"] != 1 || status.ByAuthority["operator"] != 1 || status.ByAuthority["agent"] < 1 || status.ByCategory["decision"] != 1 || status.ByCategory["requirement"] != 1 {
+		t.Fatalf("status breakdown %+v", status)
+	}
+	if status.Mandatory.Records != 1 || status.Mandatory.Bytes == 0 || status.Mandatory.RecordCap == 0 || status.Mandatory.ByteCap == 0 {
+		t.Fatalf("mandatory budget %+v", status.Mandatory)
 	}
 }

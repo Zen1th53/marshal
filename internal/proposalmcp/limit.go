@@ -20,8 +20,10 @@ import (
 // MaxFrameBytes. The effective bound is whichever is reached first.
 const (
 	// MaxFrameBytes bounds one encoded request or response frame body,
-	// without the socket's terminating newline.
-	MaxFrameBytes = 16384
+	// without the socket's terminating newline. A 16 KiB memory body grows
+	// once JSON-escaped and enveloped, and contracts carry a 64 KiB inner
+	// payload, so frames are 64 KiB; responses share the bound.
+	MaxFrameBytes = 64 << 10
 	// MaxProposalBytes bounds an ordinary proposal's inner payload.
 	MaxProposalBytes = 4096
 	// MaxContractProposalBytes bounds a project contract's inner payload.
@@ -47,7 +49,7 @@ const (
 const (
 	ProposalLimitAction = "Send a shorter proposal: shorten its largest field to stay within 4096 bytes, or point at retained evidence instead of pasting it."
 	ContractLimitAction = "Send a compact contract: shorten its largest fields (long summaries, rationale and descriptions) so the proposal stays within 65536 bytes."
-	FrameLimitAction    = "Send a compact submission: the whole encoded request must stay within 16384 bytes, and quotes, backslashes, control characters, <, >, & and line separators take more bytes once escaped. Shorten the largest field and submit again."
+	FrameLimitAction    = "Send a compact submission: the whole encoded request must stay within 65536 bytes, and quotes, backslashes, control characters, <, >, & and line separators take more bytes once escaped. Shorten the largest field and submit again."
 )
 
 // noticeMethods are the submission methods a limit notice may name.

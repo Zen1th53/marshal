@@ -51,3 +51,22 @@ func TestExtremeProtocolHasNoStalePopupInstructions(t *testing.T) {
 		}
 	}
 }
+
+// The Marshal must label what it saves and know that only owner-confirmed
+// memory can be required by the contract.
+func TestProtocolNamesMemoryKindsAndOwnerConfirm(t *testing.T) {
+	text, err := MarshalProtocol()
+	if err != nil {
+		t.Fatal(err)
+	}
+	flat := strings.Join(strings.Fields(text), " ")
+	for _, want := range []string{
+		"Give marshal_memory_candidate_submit a kind: decision, requirement, preference, architecture, done or note.",
+		"Memories you save stay agent authority until the owner confirms them on the Web Board Memory tab, in the Board's Memory view or with marshal memory confirm; only owner-confirmed memories can be listed in contract required.",
+		"When a confirm or edit makes the accepted contract out of date, read marshal_project_contract_inventory again and submit the contract.",
+	} {
+		if !strings.Contains(flat, want) {
+			t.Errorf("shipped protocol lacks %q", want)
+		}
+	}
+}

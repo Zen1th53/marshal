@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/model"
 )
 
 func TestT131MemoryCLIAndOperatorWorkflows(t *testing.T) {
@@ -75,9 +78,9 @@ func TestT131MemoryCLIAndOperatorWorkflows(t *testing.T) {
 	errBuf.Reset()
 	code = Execute(ctx, repo.Path(), []string{"--json", "memory", "status"}, strings.NewReader(""), &outBuf, &errBuf)
 	var status struct {
-		Records int `json:"records"`
+		Total int `json:"total"`
 	}
-	if code != 0 || json.Unmarshal(outBuf.Bytes(), &status) != nil || status.Records != 1 {
+	if code != 0 || json.Unmarshal(outBuf.Bytes(), &status) != nil || status.Total != 1 {
 		t.Fatalf("memory status lost remembered record, code=%d output=%s err=%s", code, outBuf.String(), errBuf.String())
 	}
 	runtime, err := app.Open(ctx, repo.Path())
@@ -235,5 +238,100 @@ func TestDocumentedMemoryRecallExample(t *testing.T) {
 	}
 	if err := json.Unmarshal([]byte(stdout), &recalled); err != nil || len(recalled.Results) != 1 || recalled.Results[0].ID != remembered.ID {
 		t.Fatalf("documented recall example did not find its record: %+v, %v, output=%q", recalled, err, stdout)
+	}
+}
+
+func TestMemoryConfirmEditReviewLegacyCLI(t *testing.T) {
+	repo := cliRepo(t)
+	if _, err := app.Bootstrap(context.Background(), repo.Path()); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) string {
+		t.Helper()
+		stdout, stderr, code := runCLI(t, repo.Path(), append([]string{"--json", "memory"}, args...)...)
+		if code != 0 {
+			t.Fatalf("memory %v failed, code=%d stderr=%q", args, code, stderr)
+		}
+		return stdout
+	}
+	remember := func(title string, extra ...string) string {
+		t.Helper()
+		var receipt struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal([]byte(run(append([]string{"remember", title, title + " body"}, extra...)...)), &receipt); err != nil || receipt.ID == "" {
+			t.Fatalf("remember %q: %v", title, err)
+		}
+		return receipt.ID
+	}
+	decision := remember("Use the canonical store", "--category=decision")
+	editable := remember("Prefer small commits")
+	legacy := remember("Old convention")
+
+	var status app.MemoryStatusReport
+	if err := json.Unmarshal([]byte(run("status")), &status); err != nil || status.AwaitingConfirmation != 3 || status.ByCategory["decision"] != 1 {
+		t.Fatalf("status before confirm %+v %v", status, err)
+	}
+
+	var confirmed app.MemoryOwnerResult
+	if err := json.Unmarshal([]byte(run("confirm", decision, "--category=requirement", "--rationale=agreed in review")), &confirmed); err != nil || confirmed.ID != decision || confirmed.Authority != "operator" || confirmed.Category != model.MemoryCategoryRequirement {
+		t.Fatalf("confirm %+v %v", confirmed, err)
+	}
+	if _, stderr, code := runCLI(t, repo.Path(), "memory", "confirm", editable, "--revision=1"); code == 0 || !strings.Contains(stderr, "--digest") {
+		t.Fatalf("confirm with a revision but no digest: code=%d stderr=%q", code, stderr)
+	}
+
+	if err := os.MkdirAll(filepath.Join(repo.Path(), "notes"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo.Path(), "notes", "commits.md"), []byte("Keep commits small and focused.\nOne change per commit."), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var edited app.MemoryOwnerResult
+	if err := json.Unmarshal([]byte(run("edit", editable, "--body-file=notes/commits.md", "--category=preference")), &edited); err != nil || edited.PreviousID != editable || edited.ID == editable || edited.Category != model.MemoryCategoryPreference {
+		t.Fatalf("edit %+v %v", edited, err)
+	}
+	var shown struct {
+		Title string `json:"title"`
+		Body  string `json:"body"`
+	}
+	if err := json.Unmarshal([]byte(run("show", edited.ID)), &shown); err != nil || shown.Title != "Prefer small commits" || !strings.Contains(shown.Body, "One change per commit.") {
+		t.Fatalf("edited record %+v %v", shown, err)
+	}
+
+	var list struct {
+		Items []app.MemoryOwnerEntry `json:"items"`
+	}
+	if err := json.Unmarshal([]byte(run("list", "--view=confirmed")), &list); err != nil || len(list.Items) != 2 {
+		t.Fatalf("confirmed list %+v %v", list, err)
+	}
+
+	var review struct {
+		Items     []app.MemoryOwnerEntry `json:"items"`
+		Confirmed int                    `json:"confirmed"`
+		Notice    string                 `json:"notice"`
+	}
+	if err := json.Unmarshal([]byte(run("review-legacy")), &review); err != nil || len(review.Items) != 1 || review.Items[0].ID != legacy || review.Confirmed != 0 {
+		t.Fatalf("review-legacy %+v %v", review, err)
+	}
+	human, stderr, code := runCLI(t, repo.Path(), "memory", "review-legacy")
+	if code != 0 || !strings.Contains(human, "note (1)") || !strings.Contains(human, legacy) {
+		t.Fatalf("review-legacy text code=%d out=%q err=%q", code, human, stderr)
+	}
+	if err := json.Unmarshal([]byte(run("review-legacy", "--confirm")), &review); err != nil || review.Confirmed != 1 || review.Notice != app.MemoryNoticeContractStale {
+		t.Fatalf("review-legacy --confirm %+v %v", review, err)
+	}
+	if err := json.Unmarshal([]byte(run("status")), &status); err != nil || status.AwaitingConfirmation != 0 || status.Confirmed != 3 {
+		t.Fatalf("status after review %+v %v", status, err)
+	}
+
+	if _, _, code := runCLI(t, repo.Path(), "memory", "reject", decision); code == 0 {
+		t.Fatal("reject of a saved memory succeeded")
+	}
+	var tombstoned struct {
+		Status string `json:"status"`
+	}
+	if err := json.Unmarshal([]byte(run("tombstone", decision, "--reason=superseded by the new layout")), &tombstoned); err != nil || tombstoned.Status != "TOMBSTONED_OK" {
+		t.Fatalf("tombstone %+v %v", tombstoned, err)
 	}
 }

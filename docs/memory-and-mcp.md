@@ -50,26 +50,152 @@ marshal auth token revoke --id <token-id>
 
 ## Project Memory System
 
-Marshal records design artifacts, imported sessions, task outcomes and explicit memory notes in
-`.marshal/state.db`. Recording a candidate does not make it available to later workers.
+Marshal keeps project memory in `.marshal/state.db`. Memory holds design artifacts, imported
+sessions, task outcomes, decisions the Marshal saved, and notes you wrote. A record is not
+binding just because it exists. What a record can do depends on its state and on who confirmed it.
 
-### The Candidate-Review Workflow
+### Memory states
 
-1. **Candidate ingestion**: Design artifacts, imported sessions, task outcomes and proposed notes enter memory as candidates.
-2. **Review**: Candidates can be kept (promoted to durable memory) or rejected. In the default edition, the Marshal can retain notes through its bound live MCP session; those notes can be recalled without a separate operator promotion.
-3. **Recall**: Later workers receive relevant durable or verified records, subject to project, scope, ACL, freshness and context budgets. Worker context excludes raw session history. MCP recall and `project_context` use the memory service; `project_context` searches using the current goal or project purpose and architecture when no query is supplied. The default edition also allows recall of candidates retained through live MCP; other candidates remain inactive.
+| State | Lifecycle and authority | What it can do |
+|---|---|---|
+| **Candidate** | `candidate`, agent authority | Nothing yet. Workers and imports propose candidates. You keep them (they become durable) or reject them: `3` on the Board, then `a` or `r`, or `marshal memory promote` and `marshal memory reject`. |
+| **Durable, awaiting your confirmation** | `durable` or `verified`, agent authority | Workers can recall it. It cannot be listed in the project contract's `required`. |
+| **Confirmed** | `durable` or `verified`, operator or policy authority | Everything a durable record can do. It also enters the contract inventory, so the Marshal can make it required. |
+| Rejected, superseded or tombstoned | `rejected`, `superseded`, `tombstoned` | Kept for history only; never recalled. |
 
-Retrieval receipts store a query digest rather than the raw query text. An empty
-`query_text` therefore does not mean the caller searched with an empty query.
+**The Marshal's notes apply at once, as agent authority.** In the default edition the Marshal saves
+decisions and notes through its bound live MCP session (`marshal_memory_candidate_submit` or
+`memory_remember`). Those records are durable right away and workers can recall them. They stay
+agent authority until you confirm them. Session history (scope `session`, imported conversation
+episodes) and task memory are never confirmed directly: save the decision as its own memory. They
+are not listed as awaiting your confirmation. You can still tombstone durable task memory.
 
-### Reviewing Memory in the Board (TUI)
+### Confirming memory
 
-1. Press **`3`** on the Board to open the **Memory View**.
-2. Browse pending candidates using `j` / `k` (or `↑` / `↓`).
-3. Press **`a`** then **`Enter`** to promote (keep) the candidate as durable memory (`Esc` cancels).
-4. Press **`r`** then **`Enter`** to reject (tombstone) the candidate (`Esc` cancels).
-5. Press **`i`** to inspect the candidate's provenance and supporting evidence.
-6. Press **`1`** or **`Esc`** to return to the Board.
+Only owner-confirmed memory can be required by the project contract. You can confirm a record in
+three places:
+
+- **Web Board**: the **Memory** tab. Choose **Awaiting confirmation**, open a record, then
+  **Confirm as owner memory**, preview and **Confirm change**.
+- **Terminal Board**: press `3`. In **AWAITING YOUR CONFIRMATION**, select the record, then press
+  `a`. The Board shows the whole record; `Enter` confirms it. A record too long to show whole on
+  your screen is not confirmed there: use the Web Board or the CLI.
+- **CLI**: `marshal memory confirm MEM-…`.
+
+A confirm can also set the category (`--category=` on the CLI). Each confirm is bound to the
+record's revision and content digest. If the record changed since you read it, the confirm is
+refused and you reload it. A confirm makes the record operator authority. It records who confirmed
+it and when, with an optional rationale.
+
+```bash
+# Confirm one record, optionally changing its category and saying why
+marshal memory confirm MEM-12345 --category=decision --rationale="agreed in review"
+
+# Review every durable agent record by category, then confirm them all
+marshal memory review-legacy
+marshal memory review-legacy --category=requirement --confirm
+```
+
+`marshal memory review-legacy` lists the durable agent records that are not session history,
+grouped by category with counts. Use it for memory saved before owner confirm existed. With
+`--confirm` it confirms each listed record at its listed revision and digest, then prints how many
+were confirmed, skipped or stale. It first shows how much of the mandatory budget the batch would
+use. If the batch would go past either cap, it refuses and writes nothing.
+
+### Categories
+
+Every record shows one of six categories: `decision`, `requirement`, `preference`,
+`architecture`, `done` and `note`. The category is stored with the record and does not change its
+content digest. A record without one is shown as `architecture` when it came from the architecture
+workspace, as `decision` when its kind is `decision`, and as `note` otherwise.
+
+The Marshal passes a category as the `kind` parameter of `marshal_memory_candidate_submit` and
+`memory_remember`. A new `decision` record is kind `decision`; every other category is kind
+`semantic`. On the CLI use `--category=` (`--kind=` stays the memory kind):
+
+```bash
+marshal memory remember --category=preference "Indentation" "Go code is indented with tabs"
+```
+
+### Editing, rejecting and tombstoning
+
+- **Edit** (Web Board **Edit**, or `marshal memory edit MEM-… --body=TEXT` or `--body-file=PATH`,
+  with optional `--title=`, `--category=` and `--rationale=`) never rewrites a record. It saves a
+  new owner-confirmed record that supersedes the old one. The old record becomes `superseded` and
+  names its replacement.
+- **Reject** (Web Board **Reject**, `r` in the terminal Memory view, or
+  `marshal memory reject MEM-… --reason=TEXT`) applies to candidates only.
+- **Tombstone** (Web Board **Tombstone**, or `marshal memory tombstone MEM-… --reason=TEXT`)
+  retires a durable or verified record. It needs a reason.
+
+### Changes to confirmed memory and the project contract
+
+In the default edition the Marshal binds memory to work through the accepted **project contract**.
+The contract lists each eligible record in `required` with one class: `policy`, `constraint`,
+`critical_decision`, `additional_fact` or `context_only`. Every class except `context_only` is
+mandatory: workers receive the record in full.
+
+The contract's inventory must name every owner-confirmed record. So **any change of confirmed
+memory makes the accepted contract out of date**. That covers a confirm, an edit and a tombstone.
+Planning and dispatch then wait until the Marshal reads `marshal_project_contract_inventory`
+again, submits the contract, and you accept it. Work that is running pauses at its next task. The
+surfaces say so before you act and in their answer. A confirmed record enters the required packet
+only after the Marshal classifies it in a submitted contract and you accept that contract.
+
+An edit of a record that the accepted contract requires needs a **rebind**: the Marshal submits
+the contract again naming the new record. The answer names both records.
+
+The governed edition has no project contract, so these changes never make a contract out of date.
+
+### Recall and briefing
+
+- **Workers** recall durable and verified records, within project, scope, access, freshness and
+  context budgets. Owner-confirmed decisions, requirements and preferences come first. They are
+  never dropped to make room for optional recall: if the brief is too long they are reduced to an
+  ID list that the worker reads with `memory_recall`. Worker context excludes raw session history.
+- **Native sessions** that start in the project get a briefing. It opens with a **Project memory
+  (confirmed by the owner)** section listing the confirmed decisions, requirements and preferences.
+  Then come the other agents' recent sessions: for a conversation episode, its start and its end.
+  `/memory inject` chooses how the briefing is delivered (`auto`, `system-prompt`, `project-doc`,
+  `prompt` or `off`). `/memory inject preview` shows the briefing, and `/memory peers` chooses which
+  agents' work is shared.
+- **A provider switch** hands the new Marshal a goal handoff. It includes a **Confirmed project
+  memory** list (category, title and ID) before the open decisions.
+- **MCP** `memory_recall` and `project_context` use the memory service. `project_context` searches
+  with the current goal or project purpose and architecture when no query is given.
+
+Retrieval receipts store a query digest rather than the raw query text. An empty `query_text`
+therefore does not mean the caller searched with an empty query.
+
+### Limits
+
+| Limit | Value |
+|---|---|
+| Memory title | 256 bytes, one line |
+| Memory body | 16 KiB (16384 bytes) on every write surface |
+| One MCP proposal frame (request or response) | 64 KiB |
+| Contract inventory page | 32 records |
+| Required project-context packet | 112 KiB |
+| Records the contract can require | 256 |
+| Status warning | at 80% of either the record or the byte budget |
+
+Owner-confirmed memory shares the 112 KiB packet. About seven confirmed records with 16 KiB bodies
+fill it. Confirm, edit and `review-legacy` refuse to go past either cap: tombstone or merge old
+entries first.
+
+### Memory status
+
+`marshal memory status` and the MCP `memory_status` tool report what the store holds. The report
+gives the total and the counts by lifecycle, authority and category. It counts session history,
+candidates, records awaiting your confirmation and confirmed records. It also gives the share of
+the mandatory budget that confirmed memory uses:
+
+```text
+status=healthy records=N candidates=N awaiting=N confirmed=N mandatory=N% schema=vN
+```
+
+From 80% the report carries a warning. At 100%, or when a read fails, it is not healthy and says
+why.
 
 ---
 
@@ -78,14 +204,15 @@ Retrieval receipts store a query digest rather than the raw query text. An empty
 You can also inspect and manage memory directly from your terminal:
 
 ```bash
-# Check memory system health and record count
+# Check memory health, counts and the mandatory budget
 marshal memory status
 
-# List all active promoted memory records (tombstoned records are omitted)
+# List active memory (tombstoned records are omitted)
 marshal memory list
 
-# Include tombstoned records in the listing
-marshal memory list --include-tombstoned
+# Filter by category or view; include session history or tombstoned records
+marshal memory list --category=decision --view=awaiting
+marshal memory list --view=all --include-sessions --include-tombstoned
 
 # List pending unverified memory candidates
 marshal memory candidates
@@ -99,11 +226,23 @@ marshal memory recall "endpoints return JSON"
 # Show details of a specific memory record
 marshal memory show MEM-12345
 
-# Promote a candidate to active memory
+# Keep a candidate as durable memory
 marshal memory promote MEM-12345
 
-# Tombstone (deactivate) an outdated or incorrect memory record
-marshal memory tombstone MEM-12345
+# Confirm a durable agent record as owner memory
+marshal memory confirm MEM-12345
+
+# Edit a record: saves a new owner-confirmed record that supersedes it
+marshal memory edit MEM-12345 --body-file=notes/api-style.md
+
+# Reject a candidate
+marshal memory reject MEM-12345 --reason="duplicate"
+
+# Tombstone (retire) an outdated or incorrect memory record
+marshal memory tombstone MEM-12345 --reason="replaced by the new style guide"
+
+# Review agent memory saved before owner confirm, by category
+marshal memory review-legacy
 
 # List all project memory records with lifecycle states and content digests
 marshal memory audit

@@ -18,7 +18,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/protocol"
 	"github.com/Zen1th53/marshal/internal/ratelimit"
-	"github.com/Zen1th53/marshal/internal/store"
 )
 
 const ProtocolVersion2026 = "2026-07-28"
@@ -253,6 +252,13 @@ func (s *Server) writeErrorWithStatus(w http.ResponseWriter, id any, status, cod
 	})
 }
 
+// memoryLimitsText is the shared description suffix of every memory submit tool.
+const memoryLimitsText = "(title<=256B, body<=16384B; kind: decision|requirement|preference|architecture|done|note)"
+
+func memoryKindSchema() map[string]any {
+	return map[string]any{"type": "string", "enum": []string{"decision", "requirement", "preference", "architecture", "done", "note"}}
+}
+
 func (s *Server) listTools() []Tool {
 	if s.scopedKnowledge {
 		return s.knowledgeTools()
@@ -261,7 +267,7 @@ func (s *Server) listTools() []Tool {
 		return []Tool{
 			{Name: "memory_status", InputSchema: objectSchema(map[string]any{})},
 			{Name: "memory_recall", InputSchema: objectSchema(map[string]any{"query": stringSchema()}, "query")},
-			{Name: "memory_remember", InputSchema: objectSchema(map[string]any{"title": stringSchema(), "body": stringSchema()}, "title", "body")},
+			{Name: "memory_remember", Description: "Retain memory " + memoryLimitsText, InputSchema: objectSchema(map[string]any{"title": stringSchema(), "body": stringSchema(), "kind": memoryKindSchema()}, "title", "body")},
 			designRecordTool(),
 		}
 	}
@@ -587,20 +593,9 @@ func (s *Server) dispatchTool(ctx context.Context, caller auth.Principal, name s
 				proj = p.ID
 			}
 		}
-		records, err := s.runtime.Store().ListMemoryV2(ctx, store.MemoryQueryFilter{ProjectID: proj})
+		status, err := s.runtime.MemoryStatusReport(ctx, proj)
 		if err != nil {
 			return "", err
-		}
-		version, err := s.runtime.Store().SchemaVersion(ctx)
-		if err != nil {
-			return "", err
-		}
-		status := map[string]any{
-			"version":        "2.0.0",
-			"healthy":        true,
-			"schema_version": fmt.Sprintf("v%d", version),
-			"project_id":     proj,
-			"records":        len(records),
 		}
 		data, _ := json.Marshal(status)
 		return string(data), nil
@@ -618,12 +613,23 @@ func (s *Server) dispatchTool(ctx context.Context, caller auth.Principal, name s
 		if strings.TrimSpace(title) == "" || strings.TrimSpace(body) == "" {
 			return "", fmt.Errorf("%w: title and body parameters are required", model.ErrInvalid)
 		}
+		if len(title) > model.MemoryTitleMaxBytes || len(body) > model.MemoryBodyMaxBytes {
+			return "", fmt.Errorf("%w: memory title is at most %d bytes and body at most %d bytes", model.ErrInvalid, model.MemoryTitleMaxBytes, model.MemoryBodyMaxBytes)
+		}
+		var category model.MemoryCategory
+		if raw, ok := args["kind"].(string); ok && raw != "" {
+			parsed, valid := model.ParseMemoryCategory(raw)
+			if !valid {
+				return "", fmt.Errorf("%w: memory kind %q is not one of decision, requirement, preference, architecture, done, note", model.ErrInvalid, raw)
+			}
+			category = parsed
+		}
 		if proj == "" {
 			if p, projectErr := s.runtime.Store().Project(ctx); projectErr == nil {
 				proj = p.ID
 			}
 		}
-		rec, err := s.runtime.Memory().Remember(ctx, principal, app.RememberRequest{ProjectID: proj, ScopeID: proj, Title: title, Body: body, Kind: model.MemoryKindSemantic})
+		rec, err := s.runtime.Memory().Remember(ctx, principal, app.RememberRequest{ProjectID: proj, ScopeID: proj, Title: title, Body: body, Category: category})
 		if err != nil {
 			return "", err
 		}

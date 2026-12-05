@@ -4,10 +4,11 @@ package app
 
 import "testing"
 
-// The shared operator-control actions (34, which already include cell.exec and
-// cell.destroy) plus Extreme's cell.prepare; exec and destroy are issued once
-// under the same idempotency key rather than as a second mechanism.
-var expectedLocalControlGrantCount = 35 + len(memoryMenuLocalControlActions) + len(menuRestLocalControlActions)
+// The shared operator-control actions (39: 34 that already include cell.exec
+// and cell.destroy, plus the five owner memory actions) plus Extreme's
+// cell.prepare; exec and destroy are issued once under the same idempotency
+// key rather than as a second mechanism.
+var expectedLocalControlGrantCount = 40 + len(memoryMenuLocalControlActions) + len(menuRestLocalControlActions)
 
 func TestPrivateLocalControlCellGrantsAreExactlyScoped(t *testing.T) {
 	r := runtimeForPlan(t)

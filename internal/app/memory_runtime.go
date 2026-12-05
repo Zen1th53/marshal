@@ -62,6 +62,8 @@ type RememberRequest struct {
 	ScopeID     string                `json:"scope_id"`
 	Kind        model.MemoryKind      `json:"kind"`
 	EvidenceIDs []string              `json:"evidence_ids,omitempty"`
+	// Category sets ext_meta category and, when Kind is empty, Kind.
+	Category model.MemoryCategory `json:"category,omitempty"`
 }
 
 type PromoteRequest struct {
@@ -490,7 +492,15 @@ func (s *MemoryService) remember(ctx context.Context, principal authz.Principal,
 	if s == nil || s.store == nil {
 		return model.MemoryRecordV2{}, fmt.Errorf("%w: memory store is unavailable", model.ErrUnavailable)
 	}
+	if req.Category != "" {
+		if _, ok := model.ParseMemoryCategory(string(req.Category)); !ok {
+			return model.MemoryRecordV2{}, fmt.Errorf("%w: memory category %q is not one of decision, requirement, preference, architecture, done, note", model.ErrInvalid, req.Category)
+		}
+	}
 	kind := req.Kind
+	if kind == "" && req.Category != "" {
+		kind = req.Category.Kind()
+	}
 	if !kind.IsValid() {
 		kind = model.MemoryKindSemantic
 	}
@@ -549,6 +559,9 @@ func (s *MemoryService) remember(ctx context.Context, principal authz.Principal,
 	}
 	if source != nil {
 		rec.Source = *source
+	}
+	if req.Category != "" {
+		rec.ExtMeta = map[string]any{model.MemoryExtMetaCategory: string(req.Category)}
 	}
 	// Community refuses a secret; Extreme removes it and records that it did.
 	rec, _, err = security.NewFirewall(security.FirewallConfig{}).AdmitRecord(ctx, rec)

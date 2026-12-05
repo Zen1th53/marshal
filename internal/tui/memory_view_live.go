@@ -2,6 +2,8 @@ package tui
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"slices"
@@ -13,6 +15,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
 	"github.com/Zen1th53/marshal/internal/viewdata"
+	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
 // memoryRefreshEvery is how often the open Memory view reads the store
@@ -31,6 +34,9 @@ type memorySource interface {
 	// ReviewMemory keeps a candidate as durable or rejects it and returns
 	// the review path's answer.
 	ReviewMemory(ctx context.Context, id string, keep bool) (string, error)
+	// ConfirmMemory confirms a durable agent record as owner memory at the
+	// revision and digest the view read, and returns the owner-facing answer.
+	ConfirmMemory(ctx context.Context, it viewdata.MemoryReviewQueueItem) (string, error)
 }
 
 // workspaceMemory reads the workspace's store and decides through the
@@ -71,6 +77,22 @@ func (m workspaceMemory) ReviewMemory(ctx context.Context, id string, keep bool)
 	return text, nil
 }
 
+func (m workspaceMemory) ConfirmMemory(ctx context.Context, it viewdata.MemoryReviewQueueItem) (string, error) {
+	owner, local, ok := ownerMemoryAuthority(m.w)
+	if !ok {
+		return "", errors.New("local owner authority is unavailable")
+	}
+	key := make([]byte, 16)
+	if _, err := rand.Read(key); err != nil {
+		return "", err
+	}
+	text, err := runOwnerMemoryOp(local(ctx), owner, "tui-memory", "memory/confirm", hex.EncodeToString(key), webboard.SettingPayload{Key: it.ID, MemoryRevision: it.Revision, MemoryDigest: it.ContentDigest})
+	if err != nil {
+		return "", errors.New(ownerMemoryRefusal(err))
+	}
+	return text, nil
+}
+
 // memoryViewState is the Memory view's data and selection. The follower
 // writes the snapshot; the input loop the rest.
 type memoryViewState struct {
@@ -81,6 +103,8 @@ type memoryViewState struct {
 	busy     string
 	// evidence is the open evidence overlay; nil when closed.
 	evidence []string
+	// confirm is the whole record an owner confirm shows; nil when closed.
+	confirm *memoryConfirmView
 	// scroll is how far the view is scrolled down; max the furthest it
 	// could go at the last paint. follow brings the selected candidate
 	// into view at the next paint.
@@ -88,13 +112,13 @@ type memoryViewState struct {
 	follow      bool
 }
 
-// clampLocked keeps the selection on a candidate the queue still has.
+// clampLocked keeps the selection on a record the two lists still have.
 func (s *memoryViewState) clampLocked() {
-	q := s.snap.Overview.ReviewQueue
+	q := memoryItems(s.snap.Overview)
 	if slices.ContainsFunc(q, func(it viewdata.MemoryReviewQueueItem) bool { return it.ID == s.selected }) {
 		return
 	}
-	s.selected, s.pending, s.evidence = "", 0, nil
+	s.selected, s.pending, s.evidence, s.confirm = "", 0, nil, nil
 	if len(q) > 0 {
 		s.selected = q[0].ID
 	}
@@ -150,7 +174,7 @@ func (w *Workspace) openMemoryView() {
 		w.closeSecurityView()
 	}
 	w.mem.mu.Lock()
-	w.mem.scroll, w.mem.pending, w.mem.evidence, w.mem.follow = 0, 0, nil, true
+	w.mem.scroll, w.mem.pending, w.mem.evidence, w.mem.confirm, w.mem.follow = 0, 0, nil, nil, true
 	w.mem.mu.Unlock()
 	w.memView.Store(true)
 	w.wakeMemory()
@@ -159,7 +183,7 @@ func (w *Workspace) openMemoryView() {
 func (w *Workspace) closeMemoryView() {
 	w.memView.Store(false)
 	w.mem.mu.Lock()
-	w.mem.pending, w.mem.evidence = 0, nil
+	w.mem.pending, w.mem.evidence, w.mem.confirm = 0, nil, nil
 	w.mem.mu.Unlock()
 	w.wakeMemory()
 }
@@ -225,9 +249,11 @@ func (w *Workspace) refreshMemory(ctx context.Context) {
 	}
 }
 
-// handleMemoryKey is the Memory view's keys. j and k pick a candidate,
-// a and r start a decision that Enter confirms and Esc cancels, i shows
-// the candidate's evidence, PgDn and PgUp scroll. 1, 3 and Esc return to
+// handleMemoryKey is the Memory view's keys. j and k pick a candidate or
+// a record awaiting confirmation, a and r start a decision on a candidate
+// and a starts an owner confirm on an awaiting record, each of which Enter
+// confirms and Esc cancels; i shows the record's evidence, PgDn and PgUp
+// scroll. 1, 3 and Esc return to
 // the Board; h and 2 go to the Host view, 4 to the Providers view, 5 to
 // the Verify view, 6 to the Security view. Other keys go on to the
 // composer and the global keys, never to the hidden Board's inbox.
@@ -235,13 +261,21 @@ func (w *Workspace) handleMemoryKey(event KeyEvent) bool {
 	m := &w.mem
 	m.mu.Lock()
 	m.clampLocked()
-	q := m.snap.Overview.ReviewQueue
-	sel, pending, evidence := m.selected, m.pending, m.evidence != nil
+	q := memoryItems(m.snap.Overview)
+	confirmItem, confirming := memoryConfirmItem(m.snap.Overview, m.selected)
+	sel, pending, evidence := m.selected, m.pending, m.evidence != nil || m.confirm != nil
+	// Enter confirms only the record the last paint showed whole, at the
+	// revision and digest it showed.
+	var shown *viewdata.MemoryReviewQueueItem
+	if c := m.confirm; c != nil && c.shown && c.item.ID == sel {
+		it := c.item
+		shown = &it
+	}
 	m.mu.Unlock()
 	move := func(delta int) {
 		m.mu.Lock()
 		m.selected = step(q, func(it viewdata.MemoryReviewQueueItem) string { return it.ID }, m.selected, delta)
-		m.pending, m.evidence, m.follow = 0, nil, true
+		m.pending, m.evidence, m.confirm, m.follow = 0, nil, nil, true
 		if len(q) == 0 {
 			m.scroll = min(m.max, max(0, m.scroll+delta))
 		}
@@ -263,13 +297,13 @@ func (w *Workspace) handleMemoryKey(event KeyEvent) bool {
 		}
 	}
 	empty := func(key string) {
-		w.memoryAnswer(fmt.Sprintf("Memory: %s has nothing to act on · no candidate is waiting review", key), false)
+		w.memoryAnswer(fmt.Sprintf("Memory: %s has nothing to act on · nothing is waiting review or your confirmation", key), false)
 	}
 	is := func(r rune) bool { return event.Type == KeyRune && event.Rune == r }
 	switch {
 	case event.Type == KeyEsc && (pending != 0 || evidence):
 		m.mu.Lock()
-		m.pending, m.evidence = 0, nil
+		m.pending, m.evidence, m.confirm = 0, nil, nil
 		m.mu.Unlock()
 	case event.Type == KeyEsc, is('1'), is('3'):
 		w.closeMemoryView()
@@ -316,11 +350,15 @@ func (w *Workspace) handleMemoryKey(event KeyEvent) bool {
 		scroll(-10)
 	case (is('a') || is('r') || is('i')) && sel == "":
 		empty(string(event.Rune))
+	case is('a') && confirming:
+		w.openMemoryConfirm(confirmItem)
+	case is('r') && confirming:
+		w.memoryAnswer("Memory: "+sel+" is durable; reject applies to candidates. Tombstone it on the Web Board Memory tab or with marshal memory tombstone.", false)
 	case is('a'), is('r'):
 		if sel != "" {
 			m.mu.Lock()
 			if m.busy == "" {
-				m.pending, m.evidence = event.Rune, nil
+				m.pending, m.evidence, m.confirm = event.Rune, nil, nil
 			}
 			m.mu.Unlock()
 		}
@@ -328,14 +366,19 @@ func (w *Workspace) handleMemoryKey(event KeyEvent) bool {
 		if sel != "" {
 			if evidence {
 				m.mu.Lock()
-				m.evidence = nil
+				m.pending, m.evidence, m.confirm = 0, nil, nil
 				m.mu.Unlock()
 			} else {
 				w.openMemoryEvidence(sel)
 			}
 		}
 	case event.Type == KeyEnter:
-		if pending != 0 {
+		switch {
+		case pending == 'c' && confirming && shown != nil:
+			w.confirmMemory(*shown)
+		case pending == 'c' && confirming:
+			w.memoryAnswer("Memory: "+sel+" is not shown whole here, so Enter does not confirm it. Read and confirm it on the Web Board Memory tab, or with marshal memory show and marshal memory confirm.", false)
+		case pending == 'a' || pending == 'r':
 			w.decideMemory(sel, pending == 'a')
 		}
 	default:
@@ -380,6 +423,39 @@ func (w *Workspace) decideMemory(id string, keep bool) {
 	}
 }
 
+// confirmMemory confirms a durable agent record as owner memory, off the
+// input loop, then reads the overview again.
+func (w *Workspace) confirmMemory(it viewdata.MemoryReviewQueueItem) {
+	src := w.memorySrc()
+	if src == nil || it.ID == "" {
+		return
+	}
+	w.mem.mu.Lock()
+	if w.mem.busy != "" {
+		w.mem.mu.Unlock()
+		return
+	}
+	w.mem.busy, w.mem.pending, w.mem.confirm = it.ID, 0, nil
+	w.mem.mu.Unlock()
+	started := w.startBackground(context.Background(), func(ctx context.Context) {
+		text, err := src.ConfirmMemory(ctx, it)
+		w.mem.mu.Lock()
+		w.mem.busy = ""
+		w.mem.mu.Unlock()
+		if err != nil {
+			w.memoryAnswer("Memory confirm failed: "+err.Error(), true)
+		} else {
+			w.memoryAnswer(firstNonEmpty(strings.TrimSpace(text), "Confirmed "+it.ID+" as owner memory."), false)
+		}
+		w.wakeMemory()
+	})
+	if !started {
+		w.mem.mu.Lock()
+		w.mem.busy = ""
+		w.mem.mu.Unlock()
+	}
+}
+
 // memoryAnswer shows a decision's answer in the footer until the next key.
 func (w *Workspace) memoryAnswer(text string, isError bool) {
 	w.mu.Lock()
@@ -406,6 +482,112 @@ func (w *Workspace) clearAnswerIf(text string) {
 	w.mu.Unlock()
 	w.outputSeq.Add(1)
 	w.requestRepaint()
+}
+
+// memoryConfirmView is the whole record an owner confirm shows before Enter
+// may confirm it. item carries the revision and digest of the record read,
+// which is what the confirm binds to.
+type memoryConfirmView struct {
+	item   viewdata.MemoryReviewQueueItem
+	header []string
+	body   []string
+	// shown is set by the paint that drew the whole record; Enter confirms
+	// only then.
+	shown bool
+}
+
+// nonASCII reports text an ASCII terminal cannot draw as it is.
+func (c *memoryConfirmView) nonASCII() bool {
+	for _, s := range append(slices.Clone(c.header), c.body...) {
+		if strings.ContainsFunc(s, func(r rune) bool { return r > 127 }) {
+			return true
+		}
+	}
+	return false
+}
+
+// openMemoryConfirm reads the awaiting record and opens it whole for the
+// owner to read. A record that changed since the view read it is refused.
+func (w *Workspace) openMemoryConfirm(it viewdata.MemoryReviewQueueItem) {
+	src := w.memorySrc()
+	if src == nil {
+		return
+	}
+	w.mem.mu.Lock()
+	busy := w.mem.busy != ""
+	w.mem.mu.Unlock()
+	if busy {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	rec, err := src.MemoryRecord(ctx, it.ID)
+	if err != nil {
+		if !errors.Is(err, model.ErrNotFound) {
+			w.logTUIError("memory confirm", err)
+		}
+		w.memoryAnswer("Memory: couldn't read "+it.ID+" to show it whole; nothing was confirmed.", true)
+		return
+	}
+	if rec.ID != it.ID || rec.Revision != it.Revision || rec.ContentDigest != it.ContentDigest {
+		w.memoryAnswer("Memory: "+it.ID+" changed since the view read it; nothing was confirmed. Press a again after the view refreshes.", true)
+		w.wakeMemory()
+		return
+	}
+	w.mu.RLock()
+	secrets := slices.Clone(w.state.KnownSecrets)
+	w.mu.RUnlock()
+	view := memoryConfirmContent(it, rec, secrets)
+	w.mem.mu.Lock()
+	if w.mem.selected == it.ID && w.mem.busy == "" {
+		w.mem.pending, w.mem.evidence, w.mem.confirm = 'c', nil, view
+	}
+	w.mem.mu.Unlock()
+}
+
+// memoryConfirmContent is the record's text for the confirm overlay, cleaned
+// like the evidence overlay.
+func memoryConfirmContent(it viewdata.MemoryReviewQueueItem, rec model.MemoryRecordV2, secrets []string) *memoryConfirmView {
+	clean := func(s string) string { return cleanBoard(RedactContent(s, secrets)) }
+	view := &memoryConfirmView{item: it, header: []string{
+		"title    " + clean(rec.Title),
+		"category " + string(model.MemoryCategoryOf(rec)) + ", revision " + fmt.Sprint(rec.Revision) + ", authority " + string(rec.Authority),
+	}}
+	for _, l := range strings.Split(strings.TrimRight(RedactContent(rec.Body, secrets), "\n"), "\n") {
+		view.body = append(view.body, strings.TrimRight(cleanBoard(l), " "))
+	}
+	return view
+}
+
+// memoryConfirmLines lays the confirm overlay out at width w within h rows.
+// Every rune of the title and body is drawn, wrapped, never cut. When the
+// whole record does not fit it says so and fits is false, so Enter cannot
+// confirm text the owner could not read.
+func memoryConfirmLines(c *memoryConfirmView, w, h int) ([]string, bool) {
+	inner := max(1, w-4)
+	out := []string{"CONFIRM " + cleanBoard(c.item.ID) + " AS OWNER MEMORY", ""}
+	for _, l := range c.header {
+		for _, seg := range wrapMemoryReviewLine(l, inner) {
+			out = append(out, "  "+seg)
+		}
+	}
+	out = append(out, "", "  body")
+	for _, l := range c.body {
+		for _, seg := range wrapMemoryReviewLine(l, inner) {
+			out = append(out, "    "+seg)
+		}
+	}
+	out = append(out, "", "Enter confirms this whole text as owner memory · esc cancels")
+	if len(out) <= h {
+		return out, true
+	}
+	return []string{
+		"CONFIRM " + cleanBoard(c.item.ID) + " AS OWNER MEMORY", "",
+		"  The whole record does not fit here, so it cannot be confirmed",
+		"  from this view. Read and confirm it on the Web Board Memory tab,",
+		"  or with marshal memory show and marshal memory confirm.",
+		"", "esc closes",
+	}, false
 }
 
 // openMemoryEvidence opens the evidence overlay for a candidate: its
@@ -479,6 +661,9 @@ func memoryEvidenceLines(id string, rec model.MemoryRecordV2, err error, secrets
 			out = append(out, fmt.Sprintf("    … %d more lines", len(lines)-8))
 		}
 	}
+	if rec.Lifecycle == model.MemoryDurable || rec.Lifecycle == model.MemoryVerified {
+		return append(out, "", "esc or i closes · a confirm as owner memory")
+	}
 	return append(out, "", "esc or i closes · a keep · r reject")
 }
 
@@ -490,10 +675,23 @@ func (w *Workspace) paintMemory(l layout.Layout, th *Theme, v boardVisual) []str
 	w.mem.mu.Lock()
 	scroll, follow := w.mem.scroll, w.mem.follow
 	evidence := slices.Clone(w.mem.evidence)
+	confirm := w.mem.confirm
+	shown := false
+	if confirm != nil {
+		r := l.Overlay(0)
+		evidence, shown = memoryConfirmLines(confirm, r.W, r.H)
+		if shown && !v.unicode() && confirm.nonASCII() {
+			// An ASCII terminal would draw some of the text as '?'.
+			evidence, shown = memoryConfirmLines(confirm, r.W, 0)
+		}
+	}
 	w.mem.mu.Unlock()
 	lines, scroll, maxScroll := paintMemory(l, th, v, paint, scroll, follow, evidence)
 	w.mem.mu.Lock()
 	w.mem.scroll, w.mem.max, w.mem.follow = scroll, maxScroll, false
+	if confirm != nil && w.mem.confirm == confirm {
+		confirm.shown = shown
+	}
 	w.mem.mu.Unlock()
 	return lines
 }

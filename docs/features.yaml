@@ -596,14 +596,16 @@ features:
 
   - id: F20
     status: unknown
-    name: Memory review queue, candidate decisions and retention view
+    name: Memory review queue, owner confirm queue, candidate decisions and retention view
     editions: [default, governed]
     sources:
       - internal/tui/board_keymap.go
+      - internal/tui/memory_view.go
       - internal/tui/memory_view_live.go
       - internal/tui/memory_review_extreme.go
     tests:
       - internal/app.TestOperatorMemoryReadCannotBeForgedTransferredOrExpired
+      - internal/tui.TestMemoryViewConfirmQueue
     docs:
       - docs/board-and-keys.md
       - docs/memory-and-mcp.md
@@ -613,7 +615,118 @@ features:
         anchor: 'What: "memory: review queue"'
         kind: view
       - routeOrCommand: a
-        anchor: 'What: "memory: keep, reject, evidence"'
+        anchor: 'What: "memory: keep/confirm, reject, evidence"'
+        kind: control
+
+  - id: memory-owner-confirm
+    status: unknown
+    name: Owner confirm, edit, reject and tombstone of project memory, with categories and contract churn notices
+    editions: [default, governed]
+    sources:
+      - internal/tui/board_keymap.go
+      - internal/tui/memory_view_live.go
+      - internal/tui/webboard_memory.go
+      - internal/model/memory_category.go
+      - internal/store/memory_owner.go
+      - internal/app/memory_owner.go
+      - internal/app/memory_owner_extreme.go
+      - internal/app/memory_owner_default.go
+      - internal/cli/memory_cli.go
+      - internal/webboard/memory.go
+    tests:
+      - internal/model.TestMemoryCategoryOfFallbacks
+      - internal/store.TestOwnerMemoryCategorySQLMatchesModel
+      - internal/store.TestReviseMemoryIsAtomicAndCAS
+      - internal/store.TestConfirmedMarshalMemoryEntersContractInventory
+      - internal/store.TestUnconfirmedRequiredRefusalNamesOwnerConfirm
+      - internal/app.TestCommandConfirmMemoryPromotesAgentRecordToOperator
+      - internal/app.TestCommandConfirmMemoryRefusesStaleRevisionOrDigest
+      - internal/app.TestCommandConfirmMemoryRequiresLocalOwner
+      - internal/app.TestCommandEditMemorySupersedesWithNewRevision
+      - internal/app.TestCommandEditMemoryReportsRebindForRequiredRecord
+      - internal/app.TestCommandTombstoneAndRejectMemory
+      - internal/app.TestMemoryStatusReportCountsHonestly
+      - internal/app.TestSubmitMemoryCategoryAndSixteenKiBBody
+      - internal/app.TestSubmitMemoryDigestUnchangedWithoutCategory
+      - internal/app.TestContractInventoryPageOf32
+      - internal/proposalmcp.TestMemoryFrameFitsSixteenKiBBody
+      - internal/mcp.TestMemoryStatusReportsLifecycleAndAuthority
+      - internal/cli.TestMemoryConfirmEditReviewLegacyCLI
+      - internal/tui.TestMemoryViewConfirmQueue
+      - internal/tui.TestWebMemoryConfirmRunsOwnerCommand
+    docs:
+      - docs/memory-and-mcp.md#confirming-memory
+      - docs/memory-and-mcp.md#changes-to-confirmed-memory-and-the-project-contract
+    web:
+      - routeOrCommand: "#memory"
+        anchor: 'function memoryConfirm('
+        kind: control
+    tui:
+      - routeOrCommand: a
+        anchor: 'What: "memory: keep/confirm, reject, evidence"'
+        kind: control
+
+  - id: web-memory-tab
+    status: unknown
+    name: Web Board Memory tab with categories, search, record detail and previewed memory actions
+    editions: [default, governed]
+    sources:
+      - internal/tui/board_keymap.go
+      - internal/tui/webboard_memory.go
+      - internal/webboard/memory.go
+      - internal/webboard/page/app.js
+      - internal/webboard/page/index.html
+      - internal/store/web_settings.go
+    tests:
+      - internal/webboard.TestMemoryListAndRecordRequireBearer
+      - internal/webboard.TestMemoryEndpointsRejectBadParams
+      - internal/webboard.TestMemoryCommandPayloadValidation
+      - internal/webboard.TestMemoryCommandsAdmittedAndReceipted
+      - internal/webboard.TestPageHasMemoryRouteAndNoTerminalOnlyMemoryLine
+      - internal/webboard.TestMemoryPageBindsRecordRevisionAndDigest
+      - internal/tui.TestWebMemoryConfirmRunsOwnerCommand
+      - internal/store.TestAdmitWebSettingAcceptsMemoryOps
+    docs:
+      - docs/memory-and-mcp.md
+      - docs/board-and-keys.md
+    web:
+      - routeOrCommand: "#memory"
+        anchor: 'function renderMemory('
+        kind: view
+    tui:
+      - routeOrCommand: "3"
+        anchor: 'What: "memory: review queue"'
+        kind: view
+
+  - id: memory-briefing-project-section
+    status: unknown
+    name: Confirmed project memory first in the native-session briefing, provider handoff and worker brief
+    editions: [default, governed]
+    sources:
+      - internal/tui/commands_expanded.go
+      - internal/tui/native_briefing_memory.go
+      - internal/tui/native_briefing.go
+      - internal/app/marshal_handoff.go
+      - internal/app/prompt_budget.go
+    tests:
+      - internal/tui.TestCrossAgentBriefingProjectMemoryFirst
+      - internal/tui.TestCrossAgentBriefingSkipsRejectedAndRoleTurnStubs
+      - internal/tui.TestCrossAgentBriefingEpisodeHeadAndTail
+      - internal/tui.TestCrossAgentBriefingProjectMemoryWithoutSessions
+      - internal/app.TestMarshalHandoffIncludesConfirmedLiveMemory
+      - internal/app.TestWorkerBriefKeepsMandatoryMemoryUnderCap
+      - internal/app.TestWorkerInvocationCarriesConfirmedMandatoryMemory
+      - internal/app.TestWorkerRecallExcludesBoundMandatoryIDs
+      - internal/constitution.TestProtocolNamesMemoryKindsAndOwnerConfirm
+    docs:
+      - docs/memory-and-mcp.md#recall-and-briefing
+    web:
+      - routeOrCommand: "#memory"
+        anchor: '<option value="confirmed">Confirmed</option>'
+        kind: view
+    tui:
+      - routeOrCommand: /memory inject
+        anchor: 'func (h *CommandHandler) handleMemoryInject('
         kind: control
 
   - id: F21
@@ -1751,7 +1864,7 @@ features:
 
   - id: TUI-CMD-memory
     status: unknown
-    name: List, search, review, promote and configure project memory (/memory)
+    name: List, search, review, promote, confirm, edit, reject, tombstone, review-legacy and configure project memory (/memory, marshal memory)
     editions: [default, governed]
     sources:
       - internal/tui/commands.go

@@ -2,6 +2,60 @@
 
 ## Unreleased
 
+### Added
+
+- **Owner confirm for memory.** Memory that the Marshal or a worker saved
+  stays agent authority until you confirm it. Confirm it on the Web Board
+  **Memory** tab, with `a` in the **AWAITING YOUR CONFIRMATION** list of the
+  Board's Memory view (`3`), or with `marshal memory confirm`. Only
+  owner-confirmed memory can be required by the project contract. On the
+  terminal Board, `a` first shows the whole record; `Enter` confirms only when
+  all of it fits on screen. Task memory and private memory are not offered for
+  confirmation and do not count as awaiting it.
+- **A Memory tab on the Web Board.** It lists memory by category and state,
+  searches it, and shows each record in full with where it came from. It
+  confirms, edits, rejects and tombstones memory with a preview first. Each
+  change is bound to the record's revision.
+- **Memory categories**: decision, requirement, preference, architecture, done
+  and note. The Marshal passes one as the `kind` parameter of its memory tools.
+  The CLI takes `--category=`.
+- **Editing memory** saves a new owner-confirmed record that supersedes the old
+  one. Use the Web Board or `marshal memory edit`.
+- **`marshal memory review-legacy`** lists durable agent memory by category,
+  and `--confirm` confirms it in one pass within the mandatory budget.
+- **Tombstone works on task memory**, as `marshal memory tombstone` did
+  before, also when the task is gone.
+
+### Changed
+
+- **Limits.** A memory body may be 16 KiB, up from 4 KiB. One MCP proposal
+  frame may be 64 KiB, up from 16 KiB. A contract inventory page holds 32
+  records, up from 8. The contract can require 256 records.
+- **The native-session briefing starts with the project memory you
+  confirmed.** For a session episode it shows the start and the end inside a
+  code block, so transcript text cannot pose as a briefing section. It skips
+  rejected records and the Marshal's role-turn stubs.
+- **The provider-switch handoff lists confirmed project memory.**
+- **Workers keep confirmed memory.** Owner-confirmed decisions,
+  requirements and preferences are never dropped for optional recall,
+  however many newer memory records exist. When the brief is too long, they
+  are shortened to an ID list.
+- **`memory status` reports real counts** by lifecycle, authority and
+  category, and the share of the mandatory budget in use. It warns at 80%,
+  and is not healthy at 100% or when a read fails.
+- **The refusal for unconfirmed required memory says how to fix it:** ask
+  the owner to confirm the record, or move the rule into
+  `contract.invariants`.
+
+### Fixed
+
+- **Decisions the Marshal saved could never become binding.** They stayed
+  agent authority, and the project contract refused to require them. The
+  owner can now confirm them.
+- **A Web memory edit no longer keeps its text in the settings journal.** The
+  journal records the record binding and a digest of the text; the text goes
+  through the memory firewall only.
+
 ## 0.4.11
 
 ### Added

@@ -229,6 +229,9 @@ func (w *Workspace) webBoardServer() (*webboard.Server, error) {
 		snapshot.RedactDetails(w.webSecret)
 		return snapshot, err
 	})
+	if w.runtime != nil {
+		srv.ConfigureMemory(w.webMemorySource())
+	}
 	if w.store != nil {
 		if err := srv.ConfigureSettings(webboard.SettingsConfig{Source: w.webSettingsState, Store: w.store, CurrentStore: func() *store.Store { w.mu.RLock(); defer w.mu.RUnlock(); return w.store }, Reconcile: w.reconcileWebRequests, ManualArchitectureLink: w.webManualArchitectureLink}); err != nil {
 			srv.Close()

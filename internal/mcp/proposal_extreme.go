@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/projectcontext"
 	"github.com/Zen1th53/marshal/internal/proposalmcp"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"path/filepath"
@@ -127,9 +128,9 @@ func (s *Server) proposalTools() []Tool {
 		{Name: "marshal_project_contract_context", Description: "Read project contract, goal, and memories; page with read_id", InputSchema: objectSchema(map[string]any{"read_id": stringSchema(), "page": map[string]any{"type": "integer", "minimum": 2}})},
 		{Name: "marshal_project_contract_submit", Description: "Submit project contract; contract.project may be left out; owner accepts in browser", InputSchema: submitSchema(proposalmcp.ContractSubmissionSchema())},
 		{Name: "marshal_project_contract_receipt", Description: "Contract submission receipt", InputSchema: objectSchema(map[string]any{"submission_id": stringSchema()}, "submission_id")},
-		{Name: "marshal_project_contract_inventory", Description: "Page memories to classify in contract (after=next_after_id)", InputSchema: objectSchema(map[string]any{"after": stringSchema(), "limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 8}})},
+		{Name: "marshal_project_contract_inventory", Description: "Page memories to classify in contract (after=next_after_id)", InputSchema: objectSchema(map[string]any{"after": stringSchema(), "limit": map[string]any{"type": "integer", "minimum": 1, "maximum": projectcontext.InventoryPageMaximum}})},
 		{Name: "marshal_project_contract_read", Description: "Read accepted contract (after=next_after_id,cursor=next_cursor)", InputSchema: objectSchema(map[string]any{"after": stringSchema(), "cursor": stringSchema(), "limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 8}})},
-		{Name: "marshal_memory_candidate_submit", Description: "Submit memory candidate (title<=256B, body<=4096B)", InputSchema: objectSchema(map[string]any{"submission_id": stringSchema(), "title": stringSchema(), "body": stringSchema(), "sources": memorySourceSchema()}, "submission_id", "title", "body")},
+		{Name: "marshal_memory_candidate_submit", Description: "Submit memory candidate " + memoryLimitsText, InputSchema: objectSchema(map[string]any{"submission_id": stringSchema(), "title": stringSchema(), "body": stringSchema(), "kind": memoryKindSchema(), "sources": memorySourceSchema()}, "submission_id", "title", "body")},
 		{Name: "marshal_memory_receipt", Description: "Memory submission receipt", InputSchema: objectSchema(map[string]any{"submission_id": stringSchema()}, "submission_id")},
 		{Name: "marshal_proposal_submit", Description: "Submit proposal; keys per action in oneOf", InputSchema: submitSchema(proposalmcp.ProposalSchema())},
 		{Name: "marshal_architecture_request_answer", Description: "Answer architecture request (submit contract first for proposed_change)", InputSchema: objectSchema(map[string]any{"request_id": stringSchema(), "status": map[string]any{"type": "string", "enum": []string{"answered", "needs_clarification", "proposed_change"}}, "reply": stringSchema(), "questions": map[string]any{"type": "array", "maxItems": 8, "items": stringSchema()}}, "request_id", "status", "reply")},
@@ -152,7 +153,7 @@ func (s *Server) rememberViaProposalMCP(ctx context.Context, args map[string]any
 }
 
 func memoryRememberTool() Tool {
-	return Tool{Name: "memory_remember", Description: "Retain memory (title<=256B, body<=4096B)", InputSchema: objectSchema(map[string]any{"project_id": map[string]any{"type": "string", "description": "Leave out: memories are always saved to the current project"}, "submission_id": stringSchema(), "title": stringSchema(), "body": stringSchema(), "sources": memorySourceSchema()}, "title", "body")}
+	return Tool{Name: "memory_remember", Description: "Retain memory " + memoryLimitsText, InputSchema: objectSchema(map[string]any{"project_id": map[string]any{"type": "string", "description": "Leave out: memories are always saved to the current project"}, "submission_id": stringSchema(), "title": stringSchema(), "body": stringSchema(), "kind": memoryKindSchema(), "sources": memorySourceSchema()}, "title", "body")}
 }
 func memorySourceSchema() map[string]any {
 	return map[string]any{"type": "array", "maxItems": 8, "items": objectSchema(map[string]any{"path": stringSchema(), "commit": stringSchema(), "session": stringSchema(), "observed_at": stringSchema(), "sha256": stringSchema()})}
