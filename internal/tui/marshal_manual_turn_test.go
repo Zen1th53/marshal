@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -8,6 +10,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/projectcontext"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
 
@@ -124,5 +127,23 @@ func TestAutoRunHasNoManualTurn(t *testing.T) {
 	w.applyManualFlow(&in)
 	if in.manualTurn != nil || manualTaskWaiting(in, boardmodel.TaskRow{ID: "order-1", State: boardmodel.TaskQueued}, nil, nil) != nil {
 		t.Fatal("an Auto run got a Manual turn")
+	}
+}
+
+// Trials: a Manual review answered "REQUIRED_CONTEXT_REVIEW_PENDING" and an
+// empty "Review result for order-1: ." The refusals now read as sentences.
+func TestManualStageErrorsAreSentences(t *testing.T) {
+	for _, err := range []error{
+		fmt.Errorf("Marshal model turn: %w", projectcontext.ErrReviewPending),
+		&app.ProviderNotCheckedError{Provider: "claude"},
+		&app.ProviderNotCheckedError{Provider: "codex", CheckFailed: errors.New("unavailable: codex is not signed in")},
+	} {
+		got := manualPlainError(err).Error()
+		if strings.Contains(got, "REQUIRED_CONTEXT") || strings.Contains(got, "unavailable:") || !strings.HasSuffix(got, ".") {
+			t.Fatalf("%v reads %q", err, got)
+		}
+		if uncheckedProvider(err) == "" && !strings.Contains(got, "architecture") {
+			t.Fatalf("%v reads %q", err, got)
+		}
 	}
 }
