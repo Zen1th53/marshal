@@ -47,8 +47,7 @@ type v2CardState struct {
 	// zero for an arm the Web Board made, which the terminal never confirms.
 	planArm keyArm
 	// archArmed is the architecture review the armed Accept was given on
-	// and what it showed then; nil when none was open (the Accept then
-	// prepares the review itself, and nothing could have changed).
+	// and what it showed then; an Accept is armed only on an open review.
 	archArmed *armedArchitecture
 	// preferred is the decision the owner chose to focus (o on its Inbox
 	// row): the card shows it while it waits, not the first in line.

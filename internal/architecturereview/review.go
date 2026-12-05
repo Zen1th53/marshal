@@ -451,6 +451,14 @@ func (r *Review) design(ctx context.Context) (map[string]any, string, error) {
 	return output, digest, nil
 }
 
+// designFresh is design read now, past the five-second cache: an Accept
+// binds the design as it is, not a copy read before it changed. The caller
+// holds r.mu.
+func (r *Review) designFresh(ctx context.Context) (map[string]any, string, error) {
+	r.designAt = time.Time{}
+	return r.design(ctx)
+}
+
 // normaliseDesign strictly validates model-written design memory into the
 // page's shape. Every text is cut to 20 000 runes; present requires at least
 // one finding. The digest is computed over the output for Accept binding.
@@ -620,9 +628,13 @@ func (r *Review) setBuilder(ctx context.Context, next, q map[string]any) (json.R
 }
 
 // AcceptView is what the review shows at one moment: the revision, its
-// digests, language and builders the terminal Accept is bound to.
+// digests, language, builders and design the terminal Accept is bound to.
 type AcceptView struct {
 	revision, digest, uiDigest, language, buildersDigest any
+	// designDigest is the design review's digest ("" with none); design
+	// errs when the design record could not be read.
+	designDigest string
+	design       error
 }
 
 // ErrChangedSinceShown refuses a terminal Accept whose review changed (a
@@ -631,21 +643,24 @@ type AcceptView struct {
 // unseen, as the page's own Accept is refused in the same case.
 var ErrChangedSinceShown = errors.New("the architecture changed; press Enter again to accept what it shows now")
 
-// Shown is what the review shows now.
+// Shown is what the review shows now, its design included.
 func (r *Review) Shown() AcceptView {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.shownLocked()
+	return r.shownLocked(context.Background())
 }
 
-func (r *Review) shownLocked() AcceptView {
-	return AcceptView{revision: r.state["revision"], digest: r.state["digest"], uiDigest: r.state["ui_digest"], language: r.state["language"], buildersDigest: r.state["builders_digest"]}
+func (r *Review) shownLocked(ctx context.Context) AcceptView {
+	v := AcceptView{revision: r.state["revision"], digest: r.state["digest"], uiDigest: r.state["ui_digest"], language: r.state["language"], buildersDigest: r.state["builders_digest"]}
+	_, v.designDigest, v.design = r.designFresh(ctx)
+	return v
 }
 
 func (v AcceptView) same(o AcceptView) bool {
 	a, aok := integer(v.revision)
 	b, bok := integer(o.revision)
-	return aok && bok && a == b && v.digest == o.digest && v.uiDigest == o.uiDigest && v.language == o.language && v.buildersDigest == o.buildersDigest
+	return aok && bok && a == b && v.digest == o.digest && v.uiDigest == o.uiDigest && v.language == o.language && v.buildersDigest == o.buildersDigest &&
+		v.design == nil && o.design == nil && v.designDigest == o.designDigest
 }
 
 // AcceptCurrent is the owner's Accept given in the terminal: the very
@@ -663,15 +678,20 @@ func (r *Review) AcceptCurrent(ctx context.Context) (json.RawMessage, error) {
 // since is refused with ErrChangedSinceShown.
 func (r *Review) AcceptShown(ctx context.Context, shown *AcceptView) (json.RawMessage, error) {
 	r.mu.Lock()
-	now := r.shownLocked()
+	now := r.shownLocked(ctx)
+	if now.design != nil {
+		r.mu.Unlock()
+		return nil, now.design
+	}
 	if shown != nil && !shown.same(now) {
 		r.mu.Unlock()
 		return nil, ErrChangedSinceShown
 	}
-	_, designDigest, err := r.design(ctx)
-	if err != nil {
-		r.mu.Unlock()
-		return nil, err
+	// The design digest sent is the one the owner was shown, so Apply's
+	// own check refuses a design that changed since.
+	designDigest := now.designDigest
+	if shown != nil {
+		designDigest = shown.designDigest
 	}
 	q := map[string]any{"protocol_version": Version, "action": "approve", "revision": now.revision, "digest": now.digest, "ui_digest": now.uiDigest, "language": now.language, "builders_digest": now.buildersDigest, "design_digest": designDigest}
 	r.mu.Unlock()
@@ -754,7 +774,7 @@ func (r *Review) Apply(ctx context.Context, raw json.RawMessage) (json.RawMessag
 				return nil, errors.New("unresolved feedback prevents approval")
 			}
 		}
-		_, designDigest, _ := r.design(ctx)
+		_, designDigest, _ := r.designFresh(ctx)
 		if sent, _ := q["design_digest"].(string); sent != designDigest {
 			return nil, errors.New("The design changed. Check it and press Accept again.")
 		}

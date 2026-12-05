@@ -47,7 +47,7 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 			s.mu.Unlock()
 			// The second Enter is deliberate: the very next key, not
 			// typed text, and not at once after the first.
-			if armed == d.key && w.deliberateConfirm(arm, event) {
+			if armed == d.key && shown != nil && w.deliberateConfirm(arm, event) {
 				w.acceptArchitectureHere(d.gate, shown)
 			} else {
 				w.memoryAnswer("Not accepted.", false)
@@ -87,8 +87,15 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 				w.memoryAnswer("Only you can accept the architecture, in the browser: a opens it, c copies its link.", false)
 				return true
 			}
-			// What the review shows now is what the second Enter accepts.
+			// What the review shows now is what the second Enter accepts;
+			// with no review open nothing was shown, so nothing is armed
+			// (the Accept never prepares a review to approve unseen).
 			shown := w.armArchitecture(d.gate)
+			if shown == nil {
+				w.memoryAnswer(architectureNotShown, false)
+				w.requestRepaint()
+				return true
+			}
 			s.mu.Lock()
 			s.planArmed, s.archArmed, s.planArm = d.key, shown, w.armKey(event)
 			s.mu.Unlock()

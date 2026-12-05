@@ -23,7 +23,12 @@
   has an Accept architecture card: `o`, then `Enter` twice.
 - **The terminal Accept accepts what you saw.** If the architecture changed
   between the two presses of `Enter` (a new revision, a builder chosen in the
-  page), the Accept is refused and you press `Enter` again.
+  page, a changed design review), the Accept is refused and you press `Enter`
+  again. The design digest recorded is the one shown at the first `Enter`.
+  With no review open at the first `Enter` (a card from the Marshal's own
+  request to open the architecture), nothing is armed and nothing is
+  accepted: the Accept no longer prepares a review itself and approves it
+  unseen. Press `a` to open it, then `Enter` twice.
 - **The Blocked screen no longer suggests a recursive `chmod`.** For the
   `.marshal` permissions it now prints `chmod 700 .marshal`. A recursive
   `chmod` changed the saved checkpoints and made every rollback fail.
