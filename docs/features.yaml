@@ -778,7 +778,7 @@ features:
 
   - id: TUI-CMD-marshal-chat
     status: unknown
-    name: Open or retry structured and paste chat from the Board, with proposal files, retained input, bounded recovery and scoped macOS Codex writes
+    name: Open or retry provider terminal chat by default or structured chat by choice, with proposal files, retained input, bounded recovery and scoped macOS Codex writes
     editions: [default, governed]
     sources:
       - internal/tui/commands_marshal.go
@@ -808,6 +808,7 @@ features:
       - internal/tui.TestChatPendingSurvivesFallbackSwitch
       - internal/tui.TestStructuredChatFailureRestoresOwnerInput
       - internal/tui.TestNativeChatTurnConsumesAskFile
+      - internal/tui.TestMarshalChatDefaultsToProviderTerminalForClaudeAndCodex
       - internal/tui.TestMarshalChatCrashLoop
       - internal/tui.TestFailedMarshalChatHeader
       - internal/workerlaunch.TestCodexOuterSandboxArgv
