@@ -8,7 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/Zen1th53/marshal/internal/statepath"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -43,6 +43,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/sandbox"
 	"github.com/Zen1th53/marshal/internal/secrets"
 	"github.com/Zen1th53/marshal/internal/sessionmcp"
+	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/trustcontent"
 	"github.com/Zen1th53/marshal/internal/verify/quorum"
@@ -190,6 +191,8 @@ func (r *Runtime) WorkspaceEntitlementRequests() *ULTRARequestService {
 }
 
 type Options struct {
+	// StatePermissionNotice receives the repair notice. It defaults to stderr.
+	StatePermissionNotice io.Writer
 	// ClientOnly never acquires lifecycle ownership, even if the host exits while opening.
 	ClientOnly bool
 	// RequireLifecycleOwner refuses a competing host before opening state or recovery.
@@ -356,7 +359,11 @@ func Open(ctx context.Context, root string) (*Runtime, error) {
 }
 
 func OpenWithOptions(ctx context.Context, root string, options Options) (*Runtime, error) {
-	layout, err := ValidateProject(ctx, root)
+	notice := options.StatePermissionNotice
+	if notice == nil {
+		notice = os.Stderr
+	}
+	layout, err := validateProject(ctx, root, notice)
 	if err != nil {
 		return nil, err
 	}

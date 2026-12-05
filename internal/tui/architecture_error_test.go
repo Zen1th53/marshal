@@ -7,6 +7,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/Zen1th53/marshal/internal/auth"
 )
 
 // The footer names the real reason the architecture could not be opened,
@@ -27,5 +29,9 @@ func TestPlainArchitectureErrorCarriesCause(t *testing.T) {
 	}
 	if got := plainArchitectureError(os.ErrNotExist); got != "the Marshal has not drafted it yet" {
 		t.Fatalf("not drafted: %q", got)
+	}
+	modeErr := &auth.StateFolderModeError{Path: "/tmp/" + strings.Repeat("project/", 12) + ".marshal", Mode: 0o755}
+	if got := plainArchitectureError(modeErr); got != modeErr.Error() {
+		t.Fatalf("state-folder cause = %q, want %q", got, modeErr)
 	}
 }

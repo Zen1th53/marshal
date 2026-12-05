@@ -4,6 +4,12 @@ The Board Architecture page displays the accepted map, durable findings, areas,
 and owner notes. `/marshal architecture list` prints a read-only findings list
 grouped by area in the terminal.
 
+In the default edition, the first project contract covers tracked and untracked
+source outside Git-ignored folders and the usual dependency, build and fixture
+folders. If Git cannot read a folder it needs to scan, Marshal reports the
+folder and the error. A live structured Marshal chat can open the review in
+your browser and receive the instruction recorded when you select **Accept**.
+
 The project contract models top-level areas or planes as components with no
 `parent`. A child sets `components[].parent` to another component's ID, and
 each of its paths must be covered by one of its parent's paths. Nesting can
