@@ -23,6 +23,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/adapter/opencode"
 	"github.com/Zen1th53/marshal/internal/authz"
 	"github.com/Zen1th53/marshal/internal/constitution"
+	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/goalintake"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -143,12 +144,13 @@ func (r openCodeStderrRunner) Run(_ context.Context, cmd adapter.Command) (adapt
 
 func TestProcess05OpenCodeStderrOnlyFailureKeepsClassification(t *testing.T) {
 	cases := []struct {
-		name, stderr, want string
-		limited, auth      bool
+		name, stderr, want, kind string
+		delay                    time.Duration
 	}{
-		{"limit", "ERROR rate limit exceeded, try again in 5 minutes", "provider limit: ", true, false},
-		{"auth", "ERROR not logged in", "authentication failed", false, true},
-		{"tools", "ERROR mcp client for `marshal` failed: transport channel closed", marshalToolsLostMarker, false, false},
+		{"limit", "ERROR rate limit exceeded, retry after 5 minutes", "provider limit: ", "provider quota or rate limit", 5 * time.Minute},
+		{"auth", "ERROR not logged in", "authentication failed", providerAuthFailure, 0},
+		{"tools", "ERROR mcp client for `marshal` failed: transport channel closed", marshalToolsLostMarker, marshalToolsLost, 0},
+		{"other", "ERROR worker startup failed", "errors reported on stderr", "worker process failure", 0},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -158,7 +160,8 @@ func TestProcess05OpenCodeStderrOnlyFailureKeepsClassification(t *testing.T) {
 			ctx := sessionmcp.WithWorkerServerFactory(t.Context(), func(sessionmcp.WorkerHostSpec) (sessionmcp.WorkerServer, error) {
 				return func(context.Context, io.Reader, io.Writer) error { return nil }, nil
 			})
-			r.adapters = map[string]adapter.Adapter{"opencode": opencode.New("/prepared/opencode", openCodeStderrRunner(tc.stderr))}
+			stderr := tc.stderr + " " + openCodeTestSecret + " opaque-upstream-response"
+			r.adapters = map[string]adapter.Adapter{"opencode": opencode.New("/prepared/opencode", openCodeStderrRunner(stderr))}
 			req := planCreateRequest()
 			req.SessionID, req.ProjectID = binding.Session, projectid.ID(r.ProjectIdentity())
 			capacity := goalintake.UnknownCapacity("opencode", true)
@@ -189,15 +192,30 @@ func TestProcess05OpenCodeStderrOnlyFailureKeepsClassification(t *testing.T) {
 			if executed == nil {
 				t.Fatalf("expected a failed Process 05 task, got %v", err)
 			}
-			reason := executed.Tasks["fix"].LastFailureReason
+			task := executed.Tasks["fix"]
+			reason := task.LastFailureReason
 			if !strings.Contains(reason, openCodeFailureSummary) || !strings.Contains(reason, tc.want) {
 				t.Fatalf("stderr-only failure lost its classification: %q", reason)
 			}
-			if got := isProviderAuthFailure(reason); got != tc.auth {
-				t.Fatalf("auth classification = %v for %q", got, reason)
+			checkSafeOpenCodeFailure(t, reason)
+			if strings.Contains(reason, tc.stderr) {
+				t.Fatalf("failure reason includes raw stderr: %q", reason)
 			}
-			if limited, _, _ := classifyProviderLimitAt(errors.New(reason), marshal.HandIn{}, nil, time.Now()); limited != tc.limited {
-				t.Fatalf("limit classification = %v for %q", limited, reason)
+			failure := process05TaskFailure(*executed, task)
+			if failure == nil {
+				t.Fatal("missing recorded task failure")
+			}
+			checkSafeOpenCodeFailure(t, failure.Error())
+			if kind, _ := classifyInfraFailure(failure.Error()); kind != tc.kind {
+				t.Fatalf("infra classification = %q, want %q", kind, tc.kind)
+			}
+			if limited, _, delay := classifyProviderLimit(failure, marshal.HandIn{}, nil); limited != (tc.delay > 0) || delay != tc.delay {
+				t.Fatalf("limit classification = %v, %v for %q", limited, delay, reason)
+			}
+			if tc.delay > 0 {
+				if err := failedTaskFailoverJustified(*executed, task, events.Event{}); err != nil {
+					t.Fatalf("recorded limit did not justify failover: %v", err)
+				}
 			}
 		})
 	}

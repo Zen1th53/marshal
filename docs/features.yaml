@@ -441,6 +441,7 @@ features:
     tests:
       - internal/marshal.TestExtremeFailoverSettingsRoundTrip
       - internal/app.TestProcess05OpenCodeExitZeroProviderFailure
+      - internal/app.TestProcess05OpenCodeStderrOnlyFailureKeepsClassification
       - internal/app.TestNativeOpenCodeExitZeroProviderFailure
       - internal/app.TestOpenCodeStructuredAdapterCooldown
       - internal/opencodecli.TestLegacyStreamErrorRetryHeaders
@@ -1082,6 +1083,7 @@ features:
       - internal/tui/board_retry.go
       - internal/app/marshal_run_commands.go
       - internal/app/marshal_lifecycle.go
+      - internal/app/marshal_execute.go
     tests:
       - internal/app.TestQueuedRetryRetainsFreshSession
       - internal/app.TestNativeOpenCodeExitZeroProviderFailure

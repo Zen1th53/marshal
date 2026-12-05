@@ -625,7 +625,7 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 	}
 	exitAttempt := slotAttempt(dispatch.Handle.Request().Task)
 	if partialFailure != nil {
-		s.announceTask(ctx, runID, dispatch.TaskID, exitAttempt, TaskNoticeWorkerExited, op.ID, "The worker for task "+dispatch.TaskID+" exited with a partial hand-in.", "")
+		s.announceTask(ctx, runID, dispatch.TaskID, exitAttempt, TaskNoticeWorkerExited, op.ID, "The worker for task "+dispatch.TaskID+" exited with a partial hand-in: "+partialFailure.Error(), "")
 	} else if err == nil {
 		s.announceTask(ctx, runID, dispatch.TaskID, exitAttempt, TaskNoticeWorkerExited, op.ID, "The worker for task "+dispatch.TaskID+" exited; its hand-in is being checked.", "")
 	} else if !errors.Is(err, context.Canceled) {
@@ -858,9 +858,7 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 		return handin, nil
 	}
 	if partialFailure != nil {
-		// The task is returned for an automatic retry from its partial
-		// commit; the failure lives in the recorded event, not in an error
-		// that would pause the run as a dispatch failure.
+		// The recorded return lets the collector refill the slot and retry the task.
 		return handin, nil
 	}
 	if validationErr != nil || len(budget.PlanExceeded) > 0 || len(budget.TaskExceeded) > 0 {

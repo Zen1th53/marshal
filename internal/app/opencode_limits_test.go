@@ -167,7 +167,18 @@ func TestNativeOpenCodeExitZeroProviderFailure(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			handin, err := s.CollectHandIn(ctx, "run", dispatch)
+			var handin marshal.HandIn
+			var refilled bool
+			if tc.name == "other" {
+				err = s.collectBatchCommands(ctx, "run", []MarshalDispatch{dispatch}, nil, nil, true, func(ctx context.Context) ([]MarshalDispatch, error) {
+					refilled = true
+					stored, err := s.Store.GetMarshalHandIn(ctx, "run", "a", 1)
+					handin = stored.Value
+					return nil, err
+				})
+			} else {
+				handin, err = s.CollectHandIn(ctx, "run", dispatch)
+			}
 			observed, streamErr, done := dispatch.Handle.Outcome()
 			if !done || observed.ExitCode != 0 || streamErr == nil || !strings.Contains(streamErr.Error(), tc.message) {
 				t.Fatalf("expected exit-zero stream failure, got %+v, %v (done=%v)", observed, streamErr, done)
@@ -201,10 +212,8 @@ func TestNativeOpenCodeExitZeroProviderFailure(t *testing.T) {
 				}
 				checkSafeOpenCodeFailure(t, run.Pause.Reason+"\n"+run.Pause.Detail+"\n"+run.Tasks[0].EscalationReason+"\n"+strings.Join(activity, "\n"))
 			default:
-				// A returned partial hand-in retries automatically; an error here
-				// would stop the batch refill and pause the run as a dispatch failure.
-				if err != nil || handin.ResultCommit == "" || run.Pause != nil {
-					t.Fatalf("expected a returned partial hand-in without an error or pause, got %+v, pause=%+v, %v", handin, run.Pause, err)
+				if err != nil || !refilled || handin.ResultCommit == "" || run.Pause != nil {
+					t.Fatalf("expected a returned partial hand-in and batch refill, got %+v, refilled=%v, pause=%+v, %v", handin, refilled, run.Pause, err)
 				}
 				history, listErr := s.Store.MarshalDecisions(ctx, "run")
 				if listErr != nil {
@@ -221,10 +230,6 @@ func TestNativeOpenCodeExitZeroProviderFailure(t *testing.T) {
 				}
 				if handin.ResultCommit == handin.BaseCommit || run.Tasks[0].State != marshal.Returned || run.Tasks[0].ResultCommit != handin.ResultCommit {
 					t.Fatalf("expected a returned task with its partial commit, got %+v", run.Tasks[0])
-				}
-				stored, err := s.Store.GetMarshalHandIn(ctx, "run", "a", 1)
-				if err != nil || stored.Value.ResultCommit != handin.ResultCommit {
-					t.Fatalf("partial hand-in was not stored: %+v, %v", stored, err)
 				}
 				retry, err := s.Dispatch(ctx, "run", "a", "continue with partial output")
 				if err != nil {

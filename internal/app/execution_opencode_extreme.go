@@ -143,9 +143,7 @@ func (r *Runtime) executeProcess05OpenCode(ctx context.Context, task execution.T
 	if stdoutErr != nil || stderrErr != nil {
 		return execution.TaskResult{TaskID: task.TaskID, ErrorMessage: "provider output rejected by evidence sanitizer"}, fmt.Errorf("sanitize OpenCode Process 05 output: stdout=%v stderr=%v", stdoutErr, stderrErr)
 	}
-	// Without a structured error event, the sanitized streams still carry
-	// the sign-in, limit and lost-tools text the failure classifiers read.
-	failureMessage := workerFailureMessage(openCodeFailureSummary, stderr, stdout)
+	failureMessage := openCodeFailureSummary
 	var providerLimit *execution.ProviderLimitFailure
 	if !result.Cancelled && !result.TimedOut {
 		if failure := openCodeFailure(result.Events); failure != nil {
@@ -156,6 +154,8 @@ func (r *Runtime) executeProcess05OpenCode(ctx context.Context, task execution.T
 					providerLimit.ResetAt = observedAt.Add(failure.RetryAfter)
 				}
 			}
+		} else {
+			failureMessage = openCodeUnstructuredFailure(stderr, stdout, observedAt)
 		}
 	}
 	if runErr != nil {
@@ -198,6 +198,26 @@ func (r *Runtime) executeProcess05OpenCode(ctx context.Context, task execution.T
 			return failureMessage
 		}(),
 	}, nil
+}
+
+// Preserve failure classifications without copying provider output into the reason.
+func openCodeUnstructuredFailure(stderr, stdout []byte, now time.Time) string {
+	summary := openCodeFailureSummary
+	output := string(stderr) + "\n" + string(stdout)
+	if isProviderAuthFailure(output) {
+		summary += "; authentication failed"
+	} else if providerLimitReason(stderr, stdout) != "" {
+		summary += "; provider limit: rate or usage limit exceeded"
+		if delay, ok := parseCooldownFound(providerLimitText(output), now); ok {
+			summary += fmt.Sprintf("; retry after %d seconds", delay.Round(time.Second)/time.Second)
+		}
+	}
+	if marshalToolsFailureLine(stderr) != "" {
+		summary += "; " + marshalToolsLostMarker
+	} else if len(stderrErrorLines(stderr, 1)) > 0 {
+		summary += "; errors reported on stderr"
+	}
+	return summary
 }
 
 func (r *Runtime) process05OpenCodeAgent(ctx context.Context, task execution.TaskExecution) (string, error) {

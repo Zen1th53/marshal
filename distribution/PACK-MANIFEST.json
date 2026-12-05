@@ -536,8 +536,8 @@
     },
     {
       "path": "docs/configuration.md",
-      "sha256": "c49093fd9f2025bfb1838c97883cc201f6bf5d2ec1035541b1b39b146f0b1900",
-      "bytes": 32888
+      "sha256": "22f7d527b9624b3ce59b155ff9d8332e342f83a5ec17e80cc905133ba3056fcf",
+      "bytes": 33109
     },
     {
       "path": "docs/faq.md",
@@ -546,8 +546,8 @@
     },
     {
       "path": "docs/features.yaml",
-      "sha256": "1de2b20898c215bd9d5408d9e6777fdd5544f1926aa537e760ec1fbcf9f800da",
-      "bytes": 140450
+      "sha256": "696928e07fd19f883b172bc91895c86b536a116430f5858466b132a340948368",
+      "bytes": 140569
     },
     {
       "path": "docs/getting-started.md",
@@ -2071,8 +2071,8 @@
     },
     {
       "path": "internal/app/execution_opencode_extreme.go",
-      "sha256": "b6eb6f5ba00ce556a6d1baac937fb83e8f8135075607821ded9d57e590115877",
-      "bytes": 9504
+      "sha256": "e858c1e63261e532c78b4dc2edbbac440018c05feb0a52bb855ea5e6e5a2bd10",
+      "bytes": 10226
     },
     {
       "path": "internal/app/execution_private_default.go",
@@ -2291,8 +2291,8 @@
     },
     {
       "path": "internal/app/governed_parallel_extreme_test.go",
-      "sha256": "db4329b025e50f846018aef0a3457f690b668ec65873587ad1a6cfde880b4d4a",
-      "bytes": 28667
+      "sha256": "75d4ca7c2c35b8d59c6bf254b0afec6abf9d9a1178b8455b1b2ab6a27bd5e230",
+      "bytes": 29527
     },
     {
       "path": "internal/app/handin_identity.go",
@@ -3266,8 +3266,8 @@
     },
     {
       "path": "internal/app/marshal_lifecycle.go",
-      "sha256": "4e98b990f499dfc54771c929275ae4a91f5b15dbfc4c158b324536657300f7c8",
-      "bytes": 122281
+      "sha256": "27bf89baaabc280b8cdd0617a0b49542dfdeb7cc5d222e185df8bc6bf6a4eb6c",
+      "bytes": 122196
     },
     {
       "path": "internal/app/marshal_limit_paths_default_test.go",
@@ -4026,8 +4026,8 @@
     },
     {
       "path": "internal/app/opencode_limits_test.go",
-      "sha256": "14dee2a90c09d8d9b114002a78974df6866c7a5f434384dde6efe211a4a8e9c4",
-      "bytes": 9893
+      "sha256": "f8f8a610c80968a45ea566cca13d107b149a0278bfae677ceaeaca56f9c39565",
+      "bytes": 9941
     },
     {
       "path": "internal/app/opencode_pinned.go",
@@ -13226,8 +13226,8 @@
     },
     {
       "path": "internal/testutil/processcheck/identity_linux_test.go",
-      "sha256": "9fed744d4b5535ab85e0e45010d0a2c8b06f86c57815a190f3db1c2a9bd2368e",
-      "bytes": 939
+      "sha256": "0a7da9ef67d7ac00c1ec47f246454841dec43e8877421db525fbd6a744df0dc1",
+      "bytes": 1264
     },
     {
       "path": "internal/testutil/processcheck/identity_other.go",
