@@ -11,14 +11,24 @@ import (
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
-// MarshalProvider reports whether ConfigureMarshal can attach the Marshal
-// MCP server to provider's CLI, so role turns are only routed to such CLIs.
+// MarshalProvider reports whether provider may take an independent role
+// (cross-review, verification, the final check): ConfigureMarshal attaches
+// the Marshal MCP server to its CLI and the role is routed to it. The set is
+// deliberately narrower than MarshalKnowledgeProvider: being able to run the
+// Marshal's own turns does not make a provider an eligible final checker.
 func MarshalProvider(provider string) bool {
 	switch provider {
 	case "codex", "claude", "agy", "antigravity":
 		return true
 	}
 	return false
+}
+
+// MarshalKnowledgeProvider reports whether ConfigureMarshal can attach the
+// read-only Marshal MCP server to provider's CLI, so the Marshal's own turns
+// (review, planning, task drafts, architecture) can run on it.
+func MarshalKnowledgeProvider(provider string) bool {
+	return MarshalProvider(provider) || provider == "opencode"
 }
 
 // ConfigureMarshal supplies only invocation-local MCP settings. The local
@@ -71,6 +81,14 @@ func ConfigureMarshal(provider, root string, args, env []string) ([]string, []st
 			return nil, nil, noop, err
 		}
 		return append(args, "--mcp-config", path), env, cleanup, nil
+	case "opencode":
+		// The server joins the OpenCode configuration the turn launches with,
+		// as a worker's does (Configure).
+		out, err := openCodeMarshalEnvironment(env, append([]string{binary}, serverArgs...))
+		if err != nil {
+			return nil, nil, noop, err
+		}
+		return args, out, noop, nil
 	case "agy", "antigravity":
 		data, _ := json.Marshal(append([]string{binary}, serverArgs...))
 		out := make([]string, 0, len(env))

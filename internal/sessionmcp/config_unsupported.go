@@ -32,3 +32,7 @@ func SandboxRequest(ctx context.Context, request model.SandboxRequest) (model.Sa
 func Relay(ctx context.Context, requests, responses string, in io.Reader, out io.Writer) error {
 	return fmt.Errorf("%w: per-session MCP relay requires a Unix build", model.ErrUnavailable)
 }
+
+func openCodeMarshalEnvironment([]string, []string) ([]string, error) {
+	return nil, fmt.Errorf("%w: the OpenCode Marshal MCP server requires a Unix build", model.ErrUnavailable)
+}
