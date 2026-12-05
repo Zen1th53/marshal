@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"slices"
 	"testing"
+	"time"
 )
 
 func TestDescendantIdentityUsesHostPID(t *testing.T) {
@@ -17,10 +18,24 @@ func TestDescendantIdentityUsesHostPID(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = child.Process.Kill(); _ = child.Wait() })
-	// A private namespace may report PID 1 even though the host PID differs.
-	if got := descendantPIDs(1, token); !slices.Contains(got, child.Process.Pid) {
-		t.Fatalf("live descendant was not found: %v", got)
+	waitForDescendants := func(ready func([]int) bool, failure string) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			got := descendantPIDs(1, token)
+			if ready(got) {
+				return
+			}
+			if !time.Now().Before(deadline) {
+				t.Fatalf("%s: %v", failure, got)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
 	}
+	// A private namespace may report PID 1 even though the host PID differs.
+	waitForDescendants(func(got []int) bool {
+		return slices.Contains(got, child.Process.Pid)
+	}, "live descendant was not found")
 	if got := descendantPIDs(child.Process.Pid, token+"-different"); len(got) != 0 {
 		t.Fatalf("unrelated process matched: %v", got)
 	}
@@ -28,7 +43,7 @@ func TestDescendantIdentityUsesHostPID(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = child.Wait()
-	if got := descendantPIDs(1, token); len(got) != 0 {
-		t.Fatalf("reaped descendant still found: %v", got)
-	}
+	waitForDescendants(func(got []int) bool {
+		return len(got) == 0
+	}, "reaped descendant still found")
 }
