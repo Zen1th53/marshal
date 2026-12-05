@@ -151,6 +151,15 @@ func (w *Workspace) nativeChatBound(dir *briefingDir, provider string) (string, 
 	return w.chat.tr.SessionID(), true
 }
 
+func (w *Workspace) nativeMarshalChatSession() (string, bool) {
+	w.chat.mu.Lock()
+	defer w.chat.mu.Unlock()
+	if !w.nativeChatLiveLocked() {
+		return "", false
+	}
+	return w.chat.tr.SessionID(), true
+}
+
 func (w *Workspace) nativeChatAsker() chatAsker {
 	w.chat.mu.Lock()
 	defer w.chat.mu.Unlock()
@@ -321,12 +330,12 @@ func (w *Workspace) launchNativeChat(ctx context.Context, provider, root, binary
 	w.clearChatFailure()
 	w.attachNativeChat(tr, root, dir, watch, closeBroker, history, note, resume == "" && opening != "" && durable.Pending() == nil, provider)
 	w.notePendingNativeChat(durable)
+	w.activateNativeProposalMCP(dir)
 	if fresh && resume == "" && opening != "" && durable.Pending() == nil {
 		if err := tr.Send(ctx, chattransport.NewTurn(opening)); err != nil {
 			w.chatNote(chat.Error, err.Error())
 		}
 	}
-	w.activateNativeProposalMCP(dir)
 	runID := saved.RunID
 	if m := w.marshalSession(); m != nil {
 		m.mu.Lock()
@@ -560,6 +569,9 @@ func (w *Workspace) applyChatEvent(e chattransport.Event) {
 		}
 		changed = changed || e.Kind == chattransport.EventSession
 	}
+	if turnEnded && root != "" {
+		w.observeMarshalProposalFiles(root)
+	}
 	if turnEnded && watch != nil && w.chat.syncing.CompareAndSwap(false, true) {
 		// The provider wrote the turn to its native history; capture it the
 		// way the tmux chat's monitor does, once per turn, never on a timer.
@@ -653,7 +665,7 @@ const nativeChatPane = "native:marshal-chat"
 func (w *Workspace) nativeChatDecisionTarget() (string, bool) {
 	w.chat.mu.Lock()
 	defer w.chat.mu.Unlock()
-	if w.chat.tr == nil || (strings.HasPrefix(w.chat.status, "exited") || strings.HasPrefix(w.chat.status, "failed")) {
+	if !w.nativeChatLiveLocked() {
 		return "", false
 	}
 	return w.chat.provider, true
@@ -682,6 +694,10 @@ func (w *Workspace) marshalTurnFromOwner() bool {
 	w.chat.mu.Lock()
 	defer w.chat.mu.Unlock()
 	return w.chat.turnID != "" && w.chat.turnOwner
+}
+
+func (w *Workspace) nativeChatLiveLocked() bool {
+	return w.chat.tr != nil && !strings.HasPrefix(w.chat.status, "exited") && !strings.HasPrefix(w.chat.status, "failed")
 }
 
 // deliverNativeChatTurn sends a runtime message (a decision request) to the

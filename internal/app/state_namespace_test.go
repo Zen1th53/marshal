@@ -1,14 +1,86 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/Zen1th53/marshal/internal/auth"
 	"github.com/Zen1th53/marshal/internal/statepath"
 )
+
+func TestRuntimeAndLocalControlRestoreStatePermissions(t *testing.T) {
+	ctx := t.Context()
+	root := runtimeRepo(t).Path()
+	layout, err := Bootstrap(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expose := func() {
+		t.Helper()
+		for path, mode := range map[string]os.FileMode{layout.RuntimeDir: 0o755, layout.Database: 0o644} {
+			if err := os.Chmod(path, mode); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	check := func(r *Runtime) {
+		t.Helper()
+		for path, want := range map[string]os.FileMode{layout.RuntimeDir: 0o700, layout.Database: 0o600} {
+			info, err := os.Lstat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := info.Mode().Perm(); got != want {
+				t.Errorf("%s mode = %04o, want %04o", path, got, want)
+			}
+		}
+		if _, err := auth.LocalOwner(layout.RuntimeDir, r.ProjectIdentity()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expose()
+	var notice bytes.Buffer
+	r, err := OpenWithOptions(ctx, root, Options{StatePermissionNotice: &notice})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	check(r)
+	if want := "Marshal's state folder was readable by others; restored it to owner-only\n"; notice.String() != want {
+		t.Errorf("notice = %q, want %q", notice.String(), want)
+	}
+	expose()
+	if _, err := r.OpenLocalControl(ctx); err != nil {
+		t.Fatal(err)
+	}
+	check(r)
+}
+
+func TestRuntimeRefusesSymlinkedStateFolder(t *testing.T) {
+	root := runtimeRepo(t).Path()
+	target := t.TempDir()
+	if err := os.Chmod(target, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, statepath.Path(root)); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := Open(t.Context(), root); err == nil {
+		r.Close()
+		t.Fatal("Open accepted a symlinked state folder")
+	}
+	info, err := os.Lstat(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o755 {
+		t.Fatalf("symlink target mode = %04o, want 0755", got)
+	}
+}
 
 func TestBootstrapDoesNotAdoptOtherVariantState(t *testing.T) {
 	// Existing public state always takes precedence over a separately retained source.

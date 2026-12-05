@@ -7,6 +7,21 @@
 - **Workers no longer refuse a scoped task because no architecture is recorded.** The project rule in worker briefs now says a task is done within its files.
 - **A build that changed nothing is reported as such**, with the worker's own reason, instead of "Build finished".
 - **Clearer Manual refusals.** Review, merge, check and close say what to do first (build, review or merge the named task), and a refused chat proposal no longer points to `/marshal plan`.
+### Fixed
+
+- The first architecture review ignores Git-ignored runtime folders, includes
+  untracked source, and names any unreadable folder that blocks the review.
+- Architecture opening errors show the real cause and record it in the TUI log.
+- Structured Marshal chat can open architecture reviews and receive your browser
+  acceptance without a tmux chat.
+- Questions written to the proposal folder appear on the Board from structured
+  chat as well.
+- The planner reports permission errors and gives the correct Board shortcuts.
+- Marshal restores private permissions on the state folder and database it
+  owns, so a recursive permission change no longer stops the chat's tools
+  from connecting. If the tools still can't start, the provider's MCP log
+  shows why.
+
 ### Changed
 
 - The Marshal chat opens in the provider's own interface by default; `/view chat native` selects structured chat.

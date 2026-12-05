@@ -778,7 +778,7 @@ features:
 
   - id: TUI-CMD-marshal-chat
     status: unknown
-    name: Open or retry provider terminal chat by default or structured chat by choice, with retained input, bounded recovery and scoped macOS Codex writes
+    name: Open or retry provider terminal chat by default or structured chat by choice, with proposal files, retained input, bounded recovery and scoped macOS Codex writes
     editions: [default, governed]
     sources:
       - internal/tui/commands_marshal.go
@@ -807,6 +807,7 @@ features:
       - internal/chattransport.TestCodexRuntimeQualificationAndResume
       - internal/tui.TestChatPendingSurvivesFallbackSwitch
       - internal/tui.TestStructuredChatFailureRestoresOwnerInput
+      - internal/tui.TestNativeChatTurnConsumesAskFile
       - internal/tui.TestMarshalChatDefaultsToProviderTerminalForClaudeAndCodex
       - internal/tui.TestMarshalChatCrashLoop
       - internal/tui.TestFailedMarshalChatHeader
@@ -836,7 +837,7 @@ features:
 
   - id: TUI-CMD-marshal-architecture
     status: unknown
-    name: Draft sourced lifecycles, review compound architecture with revision styling and navigation to nested parts, and open the first supplied CLI proposal without a model for English
+    name: Draft sourced lifecycles, review compound architecture with revision styling and navigation to nested parts, and open the first supplied CLI proposal without a model for English, with detailed opening errors when state-folder permissions cannot be repaired
     editions: [default, governed]
     sources:
       - internal/tui/commands_marshal.go
@@ -847,7 +848,13 @@ features:
       - internal/architecturereview/server.go
       - internal/cli/architecture.go
       - internal/architecturereview/language.go
+      - internal/auth/local.go
+      - internal/app/local_control.go
+      - internal/tui/architecture_browser_accept.go
+      - internal/tui/native_planning_context_extreme.go
     tests:
+      - internal/auth.TestLocalPrincipalOwnerAndContext
+      - internal/tui.TestArchitecturePlanningRestoresStateFolderMode
       - internal/app.TestMarshalArchitectureProposalPreservesStableTargets
       - internal/app.TestMarshalArchitectureProposalIncludesSourcedLifecycle
       - internal/projectcontext.TestContractChangesMarksLifecycleOwnerForGuardEdit
@@ -857,6 +864,7 @@ features:
       - internal/architecturereview.TestHandlerRejectsHostileLayoutAndPath
       - internal/cli.TestArchitectureServeFirstProposalWithoutProvider
     docs:
+      - docs/troubleshooting.md
       - docs/board-and-keys.md
       - docs/how-it-works.md
       - docs/architecture-workspace.md
@@ -3028,10 +3036,12 @@ features:
 
   - id: architecture-owner-accept
     status: unknown
-    name: Owner-only acceptance in the Technical view with Logic and Hybrid inspection
+    name: Owner-only acceptance from the Technical view for live structured and tmux chats, with Logic and Hybrid inspection
     editions: [default]
     sources:
       - internal/tui/boardv2_cards_keys.go
+      - internal/tui/marshal_architecture.go
+      - internal/tui/proposal_mcp_extreme.go
       - internal/tui/boardv2_cards_decision.go
       - internal/webboard/page/index.html
       - internal/architecturereview/server.go
@@ -3049,6 +3059,7 @@ features:
       - internal/architecturereview.TestRoomyReviewInHeadlessChromium
       - internal/architecturecodec.TestRoomyRoutesHiddenEndpointsToDrawnAncestor
       - internal/tui.TestOpenArchitectureBrowserPreservesLink
+      - internal/tui.TestNativeChatMCPArchitectureReviewAndBrowserAccept
     docs:
       - docs/board-and-keys.md
     web:
@@ -3573,15 +3584,18 @@ features:
 
   - id: protocol-and-inventory-dependencies
     status: unknown
-    name: Compiled protocol digests and side-effect inventory verification
+    name: Compiled planner rules and Board shortcuts, protocol digests and side-effect inventory verification
     editions: [default, governed]
     sources:
       - internal/constitution/marshal_protocol.go
       - internal/constitution/protocol_extreme.go
       - tools/effect-inventory/sites.csv
     tests:
+      - internal/constitution.TestMarshalProtocolUsesBoardKeys
       - internal/constitution.TestMarshalProtocolMatchesItsDigest
-    docs: []
+    docs:
+      - docs/troubleshooting.md
+      - docs/board-and-keys.md
     web: []
     tui: []
 
@@ -3795,7 +3809,7 @@ features:
   # ---- MCP tools (internal/mcp) ----------------------------------------------
   - id: MCP-marshal-status-and-digest
     status: unknown
-    name: Marshal run status, digest, approvals and event stream MCP tools (marshal_status, run_digest, marshal_approvals, events_list)
+    name: Marshal run status, digest, approvals and event stream MCP tools (marshal_status, run_digest, marshal_approvals, events_list) with owner-only state permission recovery and startup errors in the provider log
     editions: [default, governed]
     sources:
       - internal/tui/boardv2_steps.go
@@ -3806,9 +3820,21 @@ features:
       - internal/cli/cli_mcp_default.go
       - internal/cli/cli_mcp_extreme.go
       - internal/mcp/events_page.go
-    tests: []
+      - internal/auth/state_permissions.go
+      - internal/app/project_validation.go
+      - internal/app/local_control.go
+      - internal/cli/mcp_stdio.go
+      - internal/cli/cli.go
+    tests:
+      - internal/auth.TestRestoreStatePermissions
+      - internal/auth.TestRestoreStatePermissionsRefusesAliases
+      - internal/app.TestRuntimeAndLocalControlRestoreStatePermissions
+      - internal/app.TestRuntimeRefusesSymlinkedStateFolder
+      - internal/cli.TestMCPServeRestoresStatePermissions
+      - internal/cli.TestMCPServePrintsStartupRefusal
     docs:
       - docs/memory-and-mcp.md
+      - docs/troubleshooting.md
     web:
       - routeOrCommand: "#activity"
         anchor: 'id="tab-steps"'
@@ -3868,9 +3894,10 @@ features:
 
   - id: MCP-project-contract-and-architecture
     status: unknown
-    name: Project contract and architecture MCP tools with paged and scoped historical reads, lifecycle change history and readable Board guards
+    name: Project contract and architecture MCP tools with Git-aware source coverage, scoped reads and lifecycle change history
     editions: [default]
     sources:
+      - internal/app/project_contract_revision_extreme.go
       - internal/tui/project_contract_mcp_extreme.go
       - internal/webboard/page/index.html
       - internal/mcp/proposal_extreme.go
@@ -3881,6 +3908,7 @@ features:
       - internal/architectureworkspace/logic.go
       - internal/webboard/page/app.js
     tests:
+      - internal/app.TestProjectBaselineUsesGitIgnores
       - internal/proposalmcp.TestContractSubmissionSchemaNamesFields
       - internal/app.TestProjectContractReadPagesRichArchitecture
       - internal/app.TestArchitectureHistoryMarksLifecycleGuardChanges

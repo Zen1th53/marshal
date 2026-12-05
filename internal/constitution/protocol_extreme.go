@@ -45,8 +45,8 @@ cross-session acceptances are refused. A new revision needs a new browser Accept
 Never self-approve architecture or design.
 Without an architecture review, the project contract is the architecture to
 accept: after marshal_project_contract_submit, the Board offers that pending
-contract and opens it in the browser when the owner presses y. Tell the owner:
-"The architecture is ready. Press y on the Board to open it in your browser,
+contract and opens it in the browser when the owner presses a. Tell the owner:
+"The architecture is ready. Press a on the Board to open it in your browser,
 click a part to choose its model, comment anywhere, then press Accept." Never
 say it is already open.
 An inbox entry "architecture request <id>" is the owner's request from that
@@ -144,8 +144,8 @@ completion; FAIL, UNKNOWN, N/A, self-reported success and old source reviews can
 `
 
 // MarshalProtocolDigest pins the default edition's base protocol.
-const MarshalProtocolDigest = "sha256:7991cb16a8fb6bfca93cd749f340f25148343f60c86079f37136fa1cabe455c0"
-const ExtremeProtocolDigest = "sha256:8142098bdfd574d5ead682844bfc07845cd60b5c3bbd3205337a1f2fa2afbc0e"
+const MarshalProtocolDigest = "sha256:4cfe9e288a1785eeff185875e2cd5ad0d83a90f16ab958b87655fe76cacf0e42"
+const ExtremeProtocolDigest = "sha256:2a63ed728a9f2589639cab415c5a86b10c2c085915e525c0199e80f4b410d3ac"
 
 // shippedProtocolStripper rewrites the base protocol's operator-popup and
 // press-A instructions out of the shipped (untagged) edition. This edition's

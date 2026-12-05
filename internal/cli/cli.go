@@ -247,6 +247,9 @@ func Execute(ctx context.Context, root string, args []string, stdin io.Reader, s
 	}
 	if err != nil {
 		if c.json {
+			if len(args) >= 2 && args[0] == "mcp" && args[1] == "serve" {
+				fmt.Fprintln(stderr, err)
+			}
 			_ = c.print(map[string]any{"error": err.Error(), "exit_code": exitCode(err)}, "")
 		} else if errors.Is(err, api.ErrRuntimeNotRunning) && heldByWindow(root) {
 			fmt.Fprintln(stderr, heldElsewhereLine)
@@ -768,7 +771,7 @@ func (c command) mcp(ctx context.Context, args []string) error {
 			return fmt.Errorf("%w: --insecure mode is forbidden on non-loopback address %s", model.ErrInvalid, *listen)
 		}
 
-		runtime, err := app.Open(ctx, c.root)
+		runtime, err := app.OpenWithOptions(ctx, c.root, app.Options{StatePermissionNotice: c.stderr})
 		if err != nil {
 			return err
 		}

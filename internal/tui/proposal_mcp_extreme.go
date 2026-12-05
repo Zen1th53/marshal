@@ -580,7 +580,9 @@ func (w *Workspace) serveLiveProposalMCP(ctx context.Context, l *proposalMCPLeas
 					return nil, err
 				}
 			}
-			w.enqueueValidatedMarshalProposal(parsed)
+			if err := w.enqueueLiveMCPProposal(ctx, l, parsed); err != nil {
+				return nil, err
+			}
 			if outcome, err := w.store.MCPProposalLegacyOutcome(ctx, w.projectID, id); err != nil {
 				return nil, err
 			} else {
@@ -723,10 +725,19 @@ func (w *Workspace) staleProposalMCP(id string) bool {
 	return true
 }
 func (w *Workspace) proposalLaunchID() string {
+	return w.liveProposalLaunchID(false)
+}
+
+func (w *Workspace) nativeProposalLaunchID() string {
+	return w.liveProposalLaunchID(true)
+}
+
+func (w *Workspace) liveProposalLaunchID(nativeOnly bool) string {
 	w.proposalMCP.mu.Lock()
 	defer w.proposalMCP.mu.Unlock()
-	if w.validateProposalLease(w.proposalMCP.active) == nil {
-		return w.proposalMCP.active.id
+	l := w.proposalMCP.active
+	if l != nil && (!nativeOnly || l.native) && w.validateProposalLease(l) == nil {
+		return l.id
 	}
 	return ""
 }
@@ -879,7 +890,33 @@ func (w *Workspace) prepareHostMCPProposal(ctx context.Context, l *proposalMCPLe
 	}
 	return func(id string) error {
 		parsed.occurrence, parsed.who, parsed.sourceSession = id, "Marshal", l.session
-		w.enqueueValidatedMarshalProposal(parsed)
-		return nil
+		return w.enqueueLiveMCPProposal(ctx, l, parsed)
 	}, nil
+}
+
+// Both callers admit the occurrence under l and hold proposalMCP.mu after
+// validating l as the active launch, the same check used by proposalLaunchID.
+func (w *Workspace) enqueueLiveMCPProposal(ctx context.Context, l *proposalMCPLease, p marshalProposal) error {
+	if !l.native || p.action != "architecture" {
+		w.enqueueValidatedMarshalProposal(p)
+		return nil
+	}
+	p.nativeMCPLaunch = l.id
+	if err := w.store.SetMCPProposalState(ctx, w.projectID, p.occurrence, "applying", "architecture review requested"); err != nil {
+		return err
+	}
+	// Opening or replacing a review can wait for browser callbacks that
+	// need the lease lock. The worker rechecks the launch after release.
+	if !w.startBackground(w.workers.context(), func(context.Context) { w.enqueueValidatedMarshalProposal(p) }) {
+		err := errors.New("workspace is closing")
+		w.resolveArchitectureProposal(p.occurrence, err)
+		return err
+	}
+	return nil
+}
+
+func (w *Workspace) reconcileArchitectureMCP(ctx context.Context, id string) {
+	if w.runtime != nil {
+		_ = w.runtime.MCPService(nil).ReconcileProposalOutcome(ctx, id)
+	}
 }

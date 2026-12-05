@@ -188,6 +188,7 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 				// No page was made: say why, and the "Opening…" answer
 				// gives way to it.
 				w.RecordActivity("Architecture view failed: " + err.Error())
+				w.logTUIError("Architecture view failed", err)
 				w.mu.Lock()
 				still := w.answer == architectureOpening
 				w.mu.Unlock()
@@ -234,7 +235,10 @@ func (w *Workspace) resolveArchitectureProposal(id string, err error) {
 	if err != nil {
 		status = "rejected"
 	}
-	_ = w.store.ResolveMarshalProposal(context.Background(), w.projectID, id, status)
+	ctx := context.Background()
+	if err := w.store.ResolveMarshalProposal(ctx, w.projectID, id, status); err == nil && strings.HasPrefix(id, "mcp:") {
+		w.reconcileArchitectureMCP(ctx, id)
+	}
 }
 
 var launchArchitectureBrowser = browser.Open
@@ -249,16 +253,19 @@ func (w *Workspace) boundMarshalArchitectureSource() string {
 	return source
 }
 
-// boundMarshalChatSession is the provider conversation ID of the live tmux
+// boundMarshalChatSession is the provider conversation ID of the live
 // Marshal chat, or "" while none was captured.
 func (w *Workspace) boundMarshalChatSession() string {
 	w.tmuxMu.Lock()
-	defer w.tmuxMu.Unlock()
 	active := w.tmuxActiveWins["marshal-chat"]
-	if active == nil || active.role != "marshal-chat" || active.sessionID == "" || active.state == "done" || active.state == "failed" {
-		return ""
+	if active != nil && active.role == "marshal-chat" && active.state != "done" && active.state != "failed" {
+		session := active.sessionID
+		w.tmuxMu.Unlock()
+		return session
 	}
-	return active.sessionID
+	w.tmuxMu.Unlock()
+	session, _ := w.nativeMarshalChatSession()
+	return session
 }
 
 // boundMarshalArchitectureBinding names the live Marshal chat an owner
@@ -279,6 +286,17 @@ func (w *Workspace) boundMarshalArchitectureBinding() (string, error) {
 		state, session, launch = active.state, active.sessionID, active.mcpLaunchID
 	}
 	w.tmuxMu.Unlock()
+	if !chat || state == "done" || state == "failed" {
+		if nativeSession, live := w.nativeMarshalChatSession(); live {
+			if nativeSession != "" {
+				return nativeSession, nil
+			}
+			if nativeLaunch := w.nativeProposalLaunchID(); nativeLaunch != "" {
+				return "launch:" + nativeLaunch, nil
+			}
+			chat, state = true, "working"
+		}
+	}
 	switch {
 	case !chat:
 		return "", errors.New("The Marshal chat is not running. Open it in your terminal, then press Accept again.")
