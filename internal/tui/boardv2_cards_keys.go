@@ -45,7 +45,11 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 			s.planArmed = ""
 			s.mu.Unlock()
 			if armed == d.key && event.Type == KeyEnter {
-				w.acceptArchitectureHere(d.gate)
+				s.mu.Lock()
+				shown := s.archArmed
+				s.archArmed = nil
+				s.mu.Unlock()
+				w.acceptArchitectureHere(d.gate, shown)
 			} else {
 				w.memoryAnswer("Not accepted.", false)
 			}
@@ -83,8 +87,10 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 				w.memoryAnswer("Only you can accept the architecture, in the browser: a opens it, c copies its link.", false)
 				return true
 			}
+			// What the review shows now is what the second Enter accepts.
+			shown := w.armArchitecture(d.gate)
 			s.mu.Lock()
-			s.planArmed = d.key
+			s.planArmed, s.archArmed = d.key, shown
 			s.mu.Unlock()
 			w.memoryAnswer("Press Enter again to accept this architecture as the card shows it. Any other key cancels.", false)
 			w.requestRepaint()

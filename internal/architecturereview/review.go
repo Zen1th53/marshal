@@ -619,6 +619,35 @@ func (r *Review) setBuilder(ctx context.Context, next, q map[string]any) (json.R
 	return r.publicState()
 }
 
+// AcceptView is what the review shows at one moment: the revision, its
+// digests, language and builders the terminal Accept is bound to.
+type AcceptView struct {
+	revision, digest, uiDigest, language, buildersDigest any
+}
+
+// ErrChangedSinceShown refuses a terminal Accept whose review changed (a
+// revision from answered feedback, a builder chosen in the open page) after
+// the owner armed it: the owner accepts what was shown, never something
+// unseen, as the page's own Accept is refused in the same case.
+var ErrChangedSinceShown = errors.New("the architecture changed; press Enter again to accept what it shows now")
+
+// Shown is what the review shows now.
+func (r *Review) Shown() AcceptView {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.shownLocked()
+}
+
+func (r *Review) shownLocked() AcceptView {
+	return AcceptView{revision: r.state["revision"], digest: r.state["digest"], uiDigest: r.state["ui_digest"], language: r.state["language"], buildersDigest: r.state["builders_digest"]}
+}
+
+func (v AcceptView) same(o AcceptView) bool {
+	a, aok := integer(v.revision)
+	b, bok := integer(o.revision)
+	return aok && bok && a == b && v.digest == o.digest && v.uiDigest == o.uiDigest && v.language == o.language && v.buildersDigest == o.buildersDigest
+}
+
 // AcceptCurrent is the owner's Accept given in the terminal: the very
 // approve action the page's Accept button sends, bound to the revision,
 // digests, builders and design shown now, so every check of a browser Accept
@@ -626,19 +655,36 @@ func (r *Review) setBuilder(ctx context.Context, next, q map[string]any) (json.R
 // there and the saved approval is the same. It is reachable only in process,
 // never over the review's HTTP handler.
 func (r *Review) AcceptCurrent(ctx context.Context) (json.RawMessage, error) {
+	return r.AcceptShown(ctx, nil)
+}
+
+// AcceptShown is AcceptCurrent bound to shown, what the review showed when
+// the owner armed the Accept (nil: what it shows now). A review that changed
+// since is refused with ErrChangedSinceShown.
+func (r *Review) AcceptShown(ctx context.Context, shown *AcceptView) (json.RawMessage, error) {
 	r.mu.Lock()
+	now := r.shownLocked()
+	if shown != nil && !shown.same(now) {
+		r.mu.Unlock()
+		return nil, ErrChangedSinceShown
+	}
 	_, designDigest, err := r.design(ctx)
 	if err != nil {
 		r.mu.Unlock()
 		return nil, err
 	}
-	q := map[string]any{"protocol_version": Version, "action": "approve", "revision": r.state["revision"], "digest": r.state["digest"], "ui_digest": r.state["ui_digest"], "language": r.state["language"], "builders_digest": r.state["builders_digest"], "design_digest": designDigest}
+	q := map[string]any{"protocol_version": Version, "action": "approve", "revision": now.revision, "digest": now.digest, "ui_digest": now.uiDigest, "language": now.language, "builders_digest": now.buildersDigest, "design_digest": designDigest}
 	r.mu.Unlock()
 	raw, err := json.Marshal(q)
 	if err != nil {
 		return nil, err
 	}
-	return r.Apply(ctx, raw)
+	out, err := r.Apply(ctx, raw)
+	if shown != nil && err != nil && !r.Shown().same(*shown) {
+		// It changed between the check and the approve.
+		return nil, ErrChangedSinceShown
+	}
+	return out, err
 }
 
 func (r *Review) Apply(ctx context.Context, raw json.RawMessage) (json.RawMessage, error) {

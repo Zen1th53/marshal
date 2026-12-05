@@ -43,6 +43,10 @@ type v2CardState struct {
 	// planArmed is the plan (or architecture) decision whose Enter waits
 	// for a second Enter.
 	planArmed string
+	// archArmed is the architecture review the armed Accept was given on
+	// and what it showed then; nil when none was open (the Accept then
+	// prepares the review itself, and nothing could have changed).
+	archArmed *armedArchitecture
 	// preferred is the decision the owner chose to focus (o on its Inbox
 	// row): the card shows it while it waits, not the first in line.
 	preferred string

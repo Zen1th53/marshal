@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/architecturereview"
 )
 
 // The owner's Accept of the architecture, given on the Board's architecture
@@ -25,9 +26,45 @@ const architectureAccepting = "Accepting the architecture…"
 // review to be ready when none was open yet.
 var architectureAcceptWait = 60 * time.Second
 
-// architectureSessionAccept runs the review's own Accept; tests replace it.
-var architectureSessionAccept = func(ctx context.Context, s *app.ArchitectureReviewSession) (json.RawMessage, error) {
-	return s.Accept(ctx)
+// architectureSessionAccept runs the review's own Accept, bound to shown
+// when the owner armed it on an open review; tests replace it.
+var architectureSessionAccept = func(ctx context.Context, s *app.ArchitectureReviewSession, shown *app.ArchitectureView) (json.RawMessage, error) {
+	return s.AcceptShown(ctx, shown)
+}
+
+// armedArchitecture is the open review an Accept was armed on and what it
+// showed then.
+type armedArchitecture struct {
+	session *app.ArchitectureReviewSession
+	shown   app.ArchitectureView
+}
+
+// armArchitecture captures what the open review for gate g shows now, nil
+// when none is open: the second Enter accepts exactly that, and a revision
+// or builder change in between is refused rather than accepted unseen.
+func (w *Workspace) armArchitecture(g ownerGate) *armedArchitecture {
+	w.mu.RLock()
+	m := w.marshal
+	w.mu.RUnlock()
+	if m == nil {
+		return nil
+	}
+	m.mu.Lock()
+	s := m.architecture
+	m.mu.Unlock()
+	if s == nil || g.contractDigest != "" && s.SourceContractDigest != g.contractDigest {
+		return nil
+	}
+	select {
+	case <-s.Done:
+		return nil
+	default:
+	}
+	shown, ok := s.Shown()
+	if !ok {
+		return nil
+	}
+	return &armedArchitecture{session: s, shown: shown}
 }
 
 // boardAccepts marks a workspace whose next saved Accept came from the
@@ -56,10 +93,10 @@ func architectureBrowserWanted(ctx context.Context, occurrence string) bool {
 
 // acceptArchitectureHere runs the owner's Accept for gate g off the input
 // loop and says how it went.
-func (w *Workspace) acceptArchitectureHere(g ownerGate) {
+func (w *Workspace) acceptArchitectureHere(g ownerGate, armed *armedArchitecture) {
 	w.memoryAnswer(architectureAccepting, false)
 	if !w.startBackground(w.workers.context(), func(ctx context.Context) {
-		err := w.acceptArchitectureSession(ctx, g)
+		err := w.acceptArchitectureSession(ctx, g, armed)
 		if err != nil {
 			boardAccepts.Delete(w)
 			w.logTUIError("accept the architecture on the Board", err)
@@ -83,14 +120,23 @@ func architectureAcceptError(err error) string {
 }
 
 // acceptArchitectureSession accepts the review of gate g, preparing it
-// first (without a browser) when none is open.
-func (w *Workspace) acceptArchitectureSession(ctx context.Context, g ownerGate) error {
+// first (without a browser) when none is open. armed, when the Accept was
+// armed on an open review, binds it to what that review showed then.
+func (w *Workspace) acceptArchitectureSession(ctx context.Context, g ownerGate, armed *armedArchitecture) error {
 	session, err := w.architectureSessionFor(ctx, g)
 	if err != nil {
 		return err
 	}
+	var shown *app.ArchitectureView
+	if armed != nil {
+		if session != armed.session {
+			// Another review replaced the one the owner armed on.
+			return architecturereview.ErrChangedSinceShown
+		}
+		shown = &armed.shown
+	}
 	boardAccepts.Store(w, true)
-	_, err = architectureSessionAccept(ctx, session)
+	_, err = architectureSessionAccept(ctx, session, shown)
 	return err
 }
 

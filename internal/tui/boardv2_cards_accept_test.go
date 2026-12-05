@@ -52,7 +52,7 @@ func TestArchitectureCardEnterTwiceAccepts(t *testing.T) {
 	var accepted atomic.Int32
 	orig := architectureSessionAccept
 	t.Cleanup(func() { architectureSessionAccept = orig })
-	architectureSessionAccept = func(_ context.Context, s *app.ArchitectureReviewSession) (json.RawMessage, error) {
+	architectureSessionAccept = func(_ context.Context, s *app.ArchitectureReviewSession, _ *app.ArchitectureView) (json.RawMessage, error) {
 		if s.URL != fixtureArchitectureLink {
 			t.Errorf("accepted another review: %s", s.URL)
 		}

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/architecturereview"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/marshal"
 )
@@ -337,9 +338,13 @@ func TestManualChatArchitectureIsAcceptedOnTheBoard(t *testing.T) {
 	var accepted atomic.Int32
 	orig := architectureSessionAccept
 	t.Cleanup(func() { architectureSessionAccept = orig })
-	architectureSessionAccept = func(_ context.Context, s *app.ArchitectureReviewSession) (json.RawMessage, error) {
+	architectureSessionAccept = func(_ context.Context, s *app.ArchitectureReviewSession, shown *app.ArchitectureView) (json.RawMessage, error) {
 		if s.URL != w.architectureLink() {
 			t.Errorf("accepted another review: %s", s.URL)
+		}
+		// Bound to what the review showed at the first Enter.
+		if now, ok := s.Shown(); shown == nil || !ok || *shown != now {
+			t.Errorf("the Accept is not bound to what the card showed: %v", shown)
 		}
 		accepted.Add(1)
 		w.manualBrowserAccepted(nil) // the review's own hook after a saved Accept
@@ -367,4 +372,33 @@ func TestManualChatArchitectureIsAcceptedOnTheBoard(t *testing.T) {
 		}
 		return true
 	})
+}
+
+// An Accept armed on one review is refused when another replaced it before
+// the second Enter: the owner accepts only what the card showed.
+func TestArmedArchitectureAcceptRefusesAReplacedReview(t *testing.T) {
+	w, l := manualChatLease(t)
+	enableManualPlanningForTest(t, w)
+	manualTestModel(t, w)
+	w.noteMarshalTurn("owner-turn", true)
+	mustSubmitChat(t, w, l, `{"submission_id":"arch-r","proposal":{"action":"stage","stage":"architecture","value":"Document the interface"}}`)
+	var gate ownerGate
+	orderWaitFor(t, "the architecture card", func() bool {
+		for _, g := range w.ownerGates(nil) {
+			if g.kind == decisionArchitecture {
+				gate = g
+				return true
+			}
+		}
+		return false
+	})
+	armed := w.armArchitecture(gate)
+	if armed == nil {
+		t.Fatal("nothing armed on the open review")
+	}
+	other := *armed
+	other.session = &app.ArchitectureReviewSession{}
+	if err := w.acceptArchitectureSession(t.Context(), gate, &other); !errors.Is(err, architecturereview.ErrChangedSinceShown) {
+		t.Fatalf("accept on a replaced review: %v", err)
+	}
 }
