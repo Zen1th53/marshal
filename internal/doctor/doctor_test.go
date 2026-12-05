@@ -606,11 +606,11 @@ func TestDoctorPermissionsVerdicts(t *testing.T) {
 		{"read-only entry Marshal does not change", func(t *testing.T, dir string) {
 			outside := filepath.Join(t.TempDir(), "f")
 			mustDo(t, os.WriteFile(outside, nil, 0o644), os.Chmod(outside, 0o644), os.Link(outside, filepath.Join(dir, "hard")))
-		}, Degraded, "sudo chown"},
+		}, Degraded, "your account as its owner"},
 		{"writable entry Marshal does not change", func(t *testing.T, dir string) {
 			outside := filepath.Join(t.TempDir(), "f")
 			mustDo(t, os.WriteFile(outside, nil, 0o666), os.Chmod(outside, 0o666), os.Link(outside, filepath.Join(dir, "hard")))
-		}, Fail, "sudo chown"},
+		}, Fail, "your account as its owner"},
 		{"folder it cannot open", func(t *testing.T, dir string) {
 			closed := filepath.Join(dir, "closed")
 			mustDo(t, os.Mkdir(closed, 0o700), os.Chmod(closed, 0o000))

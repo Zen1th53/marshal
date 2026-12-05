@@ -122,6 +122,11 @@
 - **Board keys act on the Board.** A letter is never typed into the line to the
   Marshal unless `s` opened it. `o`, `q` and `w` work from the views too, and a
   key that does nothing where you are says so.
+- **The `.marshal` permissions notice prints names safely.** A file name in
+  `.marshal` holding a terminal escape, a carriage return, a direction
+  override or bytes that are not UTF-8 is shown quoted with escapes and cut
+  when long, in the Board's notice and in `marshal doctor`; the notice no
+  longer offers a `sudo` command to paste.
 - **A sentence typed on the Board stops nothing.** Text typed or pasted while
   the line to the Marshal is closed ran letter by letter as Board keys: `q`
   quit or asked, the next `s` stopped everything, `x` stopped a paused run.

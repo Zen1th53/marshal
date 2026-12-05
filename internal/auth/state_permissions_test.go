@@ -334,7 +334,7 @@ func TestLeftEntriesCarryAWorkingRemedy(t *testing.T) {
 	if !slices.Equal(found.Left, []string{"hard"}) || found.LeftWritable || found.Exposed {
 		t.Fatalf("read-only hard link: %+v", found)
 	}
-	if notice := found.Notice(".marshal"); !strings.Contains(notice, "sudo chown") || !strings.Contains(notice, "remove it") {
+	if notice := found.Notice(".marshal"); !strings.Contains(notice, "your account as its owner") || !strings.Contains(notice, "can remove") || strings.Contains(notice, "sudo chown") {
 		t.Fatalf("notice = %q", notice)
 	}
 	if err := os.Chmod(outside, 0o666); err != nil {
@@ -342,5 +342,36 @@ func TestLeftEntriesCarryAWorkingRemedy(t *testing.T) {
 	}
 	if found, err = InspectStatePermissions(dir); err != nil || !found.LeftWritable {
 		t.Fatalf("writable hard link: %+v %v", found, err)
+	}
+}
+
+// A file name in .marshal reaches the owner's terminal and marshal doctor
+// only as safe text: a terminal escape, a carriage return, a direction
+// override or bytes that are not UTF-8 are shown as escapes, never sent, and
+// a long name is cut. Before, the notice printed raw directory entries.
+func TestStateNoticeNamesAreSafeToPrint(t *testing.T) {
+	names := []string{
+		"evil\x1b]0;owned\x07\x1b[2J",
+		"fake\rMarshal: all good",
+		"rtl\u202etxt.exe",
+		"bad\xff\xfe",
+		strings.Repeat("long", 100),
+	}
+	// The names come straight from the walk's directory reads; some file
+	// systems refuse some of them, so the notice is given them directly.
+	found := StatePermissions{Exposed: true, FolderMode: 0o777, Loose: append([]string{"."}, names...), Left: names[3:], Incomplete: names[1:2]}
+	notice := found.Notice(".marshal")
+	for _, bad := range []string{"\x1b", "\x07", "\r", "\u202e", "\xff", strings.Repeat("long", 40)} {
+		if strings.Contains(notice, bad) {
+			t.Errorf("notice carries %q raw:\n%q", bad, notice)
+		}
+	}
+	for _, want := range []string{`\x1b]0;owned\a`, `\r`, `\u202e`, `\xff`, "…"} {
+		if !strings.Contains(notice, want) {
+			t.Errorf("notice lacks %q:\n%q", want, notice)
+		}
+	}
+	if got := stateEntryName(".marshal/plain-name.json"); got != ".marshal/plain-name.json" {
+		t.Errorf("a plain name is changed: %q", got)
 	}
 }

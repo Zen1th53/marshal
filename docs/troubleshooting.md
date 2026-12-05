@@ -230,6 +230,10 @@ a symbolic link, and never changes an entry owned by another account or a file
 with a second hard link; it names those so you can fix them yourself: take an
 entry another account owns (for example one an earlier `sudo` run created) back
 with `sudo chown $(id -un) <path>` and then `chmod go-rwx <path>`, or remove it.
+Type each path yourself after `ls -l .marshal`: the notice prints a name that
+holds a space, a quote, a control character or bytes that are not UTF-8 as a
+quoted string with escapes (and cuts a long one), so it is not a shell word to
+paste.
 It refuses a state folder or database owned by another account or reached
 through a symbolic link.
 
