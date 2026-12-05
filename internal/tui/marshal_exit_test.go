@@ -23,7 +23,7 @@ func TestMarshalChatAndNativeExitReturnOnlyViewedWindow(t *testing.T) {
 				log := filepath.Join(root, "calls")
 				selected := filepath.Join(root, "selected")
 				fake := filepath.Join(root, "tmux")
-				// A crashed chat (non-zero status) restarts; a clean exit closes it.
+				// This chat keeps exiting after respawn, so it exhausts its retry budget.
 				deadStatus := "1 0"
 				if chat {
 					deadStatus = "1 1"
@@ -47,7 +47,7 @@ case "$1" in
   [ "$5" = '#{window_active}' ] || exit 0
   if [ %s = 1 ]; then printf '%%s\n' "$6" > %q; fi ;;
  list-panes) printf '%%%%1\t@1\tchat\t0\t1\t0\n' ;;
- respawn-window|respawn-pane) touch %q ;;
+ respawn-window|respawn-pane) echo retry >> %q ;;
  capture-pane) echo 'saved output' ;;
 esac
 `, log, deadStatus, session, active, active, selected, filepath.Join(root, "restarted"))
@@ -68,15 +68,14 @@ esac
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				w.monitorAgent(ctx, a, root, nil, nil, nil, nil, nil)
-				deadline := time.Now().Add(5 * time.Second)
+				deadline := time.Now().Add(10 * time.Second)
 				for {
 					w.mu.RLock()
 					out := w.state.LastOutput
 					w.mu.RUnlock()
 					done := strings.Contains(out, "session ended")
 					if chat {
-						_, err := os.Stat(filepath.Join(root, "restarted"))
-						done = err == nil
+						done = strings.Contains(out, "Marshal chat failed (exit 1): saved output")
 					}
 					if done {
 						break
@@ -99,7 +98,14 @@ esac
 					w.mu.RLock()
 					out := w.state.LastOutput
 					w.mu.RUnlock()
-					if strings.Count(out, "Marshal chat ended") != 1 || !strings.Contains(out, "restarting automatically") || !strings.Contains(out, "/marshal chat") {
+					retries, err := os.ReadFile(filepath.Join(root, "restarted"))
+					if err != nil || strings.Count(string(retries), "retry\n") != 2 {
+						t.Fatalf("expected two respawns before stopping: %q %v", retries, err)
+					}
+					w.tmuxMu.Lock()
+					state := a.state
+					w.tmuxMu.Unlock()
+					if state != "failed" || !strings.Contains(out, "Press Enter on the Board or run /marshal chat to retry.") {
 						t.Fatalf("exit guidance: %s", out)
 					}
 				}

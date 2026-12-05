@@ -25,6 +25,34 @@ func fixture(t *testing.T, name, root string) []byte {
 	return []byte(strings.ReplaceAll(string(data), "{{ROOT}}", root))
 }
 
+func TestCodexCaptureAcceptsConfiguredPlannerCWD(t *testing.T) {
+	root, dir := t.TempDir(), t.TempDir()
+	planner := filepath.Join(root, ".state", "marshal")
+	for name, cwd := range map[string]string{
+		"project": root,
+		"planner": planner,
+		"sibling": filepath.Join(root, ".state", "proposals"),
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name+".jsonl"), fixture(t, "codex.jsonl", cwd), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := make(map[string]bool)
+	c, err := NewAt(Codex, dir, root, WithCodexAdditionalCWD(planner), WithObserveSession(func(tr importer.SessionTranscript) error {
+		got[tr.CWD] = true
+		return nil
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Sync(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || !got[root] || !got[planner] {
+		t.Fatalf("captured working directories: %v", got)
+	}
+}
+
 func TestJSONLBaselineCapturesOnlyPostBaselineChanges(t *testing.T) {
 	for _, provider := range []Provider{Codex, Claude} {
 		t.Run(string(provider), func(t *testing.T) {

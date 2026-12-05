@@ -506,7 +506,7 @@
   function renderTop(f) {
     var t = f.top;
     setText("t-version", t.version);
-    setText("t-project", t.project || "–");
+    setText("t-project", (t.project || "–") + (t.workMode ? " · " + cap(t.workMode) : ""));
     setText("t-run", t.run ? "· " + t.run : "");
     chip($("t-state"), t.state || "–", t.stateTone);
     document.title = titleRoute + " · " + (t.state ? t.state + " · " : "") + (t.project || "Marshal") + " · Marshal Board";
@@ -546,6 +546,20 @@
   }
   function renderHome(f) {
     setText("now", heroSentence(f));
+    var choice = f.top.chooseWorkMode && settingCapability(f, "work-mode");
+    if (changed("choose-work-mode", choice && [choice.revision, choice.token])) {
+      var modes = clear($("choose-work-mode"));
+      modes.hidden = !choice;
+      if (choice) {
+        modes.appendChild(el("span", "", "Choose how to run your first goal"));
+        choice.values.forEach(function (mode) {
+          var button = el("button", "ghost", cap(mode));
+          button.type = "button";
+          button.onclick = function () { location.hash = "#settings"; previewSetting(newSettingRequest(choice, mode)); };
+          modes.appendChild(button);
+        });
+      }
+    }
     var m = f.mode || {};
     var flag = function (v) { return v == null ? "unknown" : v ? "on" : "off"; };
     var number = function (v) { return v == null ? "unknown" : String(v); };
@@ -1483,6 +1497,7 @@
       $("rq-rows").closest(".tablewrap").hidden = f.requests.length === 0;
     }
     var c = f.chat, notes = [];
+    if (c.stage === "failed") notes.push("Marshal chat failed: " + (c.error || "") + " · Send a message to retry");
     if (c.answered) notes.push(plural(c.answered, "request") + " answered");
     if (c.resent) notes.push(c.resent + " resent");
     if (c.restarts) notes.push(plural(c.restarts, "chat restart") + (c.reboundAt ? ", rebound " + hm(c.reboundAt) : ""));
@@ -1609,8 +1624,13 @@
     var caps = composerCapabilities(f), sel = $("say-scope");
     if (!changed("say-scope", caps.map(function (c) { return [c.op, c.revision, c.attemptId]; }))) return;
     var keep = sel.value; clear(sel); sel.hidden = !caps.length;
+    if (caps.length && !caps.some(function (c) { return c.op === "run/chat.send"; })) {
+      var chat = el("option", "", composerOps["run/chat.send"]);
+      chat.value = "run/chat.send";
+      sel.appendChild(chat);
+    }
     caps.forEach(function (c) { var o = el("option", "", composerOps[c.op]); o.value = c.op; sel.appendChild(o); });
-    if (caps.some(function (c) { return c.op === keep; })) sel.value = keep;
+    if (Array.prototype.some.call(sel.options, function (o) { return o.value === keep; })) sel.value = keep;
   }
   function openComposer(op) {
     var sel = $("say-scope");
@@ -1635,7 +1655,7 @@
     });
   }
   function renderManualPlanning(f) {
-    var labels = {"manual/goal": "Save goal", "manual/plan": "Draft requirements and design", "manual/architecture": "Open architecture review", "manual/tasks": "Generate tasks", "manual/tasks.import": "Import published tasks", "manual/approve": "Approve plan", "manual/use-plan": "Bind approved plan"};
+    var labels = {"manual/goal": "Save goal", "manual/plan": "Draft requirements and design", "manual/architecture": "Open architecture review", "manual/tasks": "Generate tasks", "manual/tasks.import": "Import published tasks", "manual/approve": "Approve plan", "manual/use-plan": "Bind approved plan", "manual/build": "Build", "manual/build.skip-tests": "Build without tests", "manual/review": "Review", "manual/accept-unreviewed": "Accept without review", "manual/merge": "Integrate", "manual/check": "Final check", "manual/close": "Deliver run"};
     var caps = ((f.settingsActions || {}).capabilities || []).filter(function (c) { return labels[c.op]; });
     if (!changed("manual-planning-controls", caps.map(function (c) { return [c.op, c.target.id, c.revision, c.attemptId]; }))) return;
     var box = clear($("manual-planning-controls")), goal;
@@ -1648,7 +1668,7 @@
       box.appendChild(goal);
     }
     caps.forEach(function (c) {
-      var button = el("button", "ghost", labels[c.op]); button.type = "button";
+      var button = el("button", "ghost", labels[c.op] + (c.taskId ? " " + c.taskId : "")); button.type = "button";
       button.onclick = function () {
         var payload = {};
         if (c.target.kind === "project") {

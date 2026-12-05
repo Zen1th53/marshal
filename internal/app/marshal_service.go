@@ -239,9 +239,13 @@ func (s *MarshalService) saveMarshalState(ctx context.Context, runID string, run
 		if i < 0 || run.Tasks[i].State != marshal.Merged {
 			return errors.New("merge completion task is missing")
 		}
+		summary := "Task " + event.TaskID + " completed: it passed review and was merged."
+		if run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+			summary = "Task " + event.TaskID + " was merged on the owner's command."
+		}
 		n := RunNotice{EventID: fmt.Sprintf("run:%s:task:%s:attempt:%d:%s:%s", runID, event.TaskID, slotAttempt(run.Tasks[i]), TaskNoticeMerged, event.ID),
 			RunID: runID, TaskID: event.TaskID, State: TaskNoticeMerged, Code: TaskNoticeMerged,
-			Summary: boundedRedacted("Task "+event.TaskID+" completed: it passed review and was merged.", 500), At: event.At}
+			Summary: boundedRedacted(summary, 500), At: event.At}
 		payload, err := json.Marshal(n)
 		if err != nil {
 			return err

@@ -48,7 +48,7 @@ const marshalUsage = `Marshal mode — one model plans with you, then marshals t
   /marshal approve-task <approval-id>  Approve a Process 05 task paused for your decision
   /marshal approve                 Review the exact plan scope, then approve eligible work
   /marshal status                  Show the run, its tasks and what it is waiting for
-  /marshal close                   Close a verified run (moves the target branch)
+  /marshal close                   Deliver the integrated result (moves the target branch)
   /marshal amend <reason>          Ask the Marshal to amend the plan; major changes need re-approval
   /marshal amend approve|deny      Approve or deny a major amended plan
   /marshal accept <task>           Approve one task for user acceptance mode
@@ -373,6 +373,10 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 	usage := marshalUsage
 	if manual {
 		usage += "\n" + manualPlanningUsage
+		if marshal.ManualSafeguardsOptional {
+			usage += "  /marshal build <task> --skip-tests   Build without running the task checks\n" +
+				"  /marshal accept-unreviewed <task>    Accept the hand-in without review\n"
+		}
 	}
 	if len(args) == 0 {
 		status, err := w.marshalStatus(ctx)
@@ -381,6 +385,8 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 	sub := strings.ToLower(args[0])
 	if manual {
 		switch sub {
+		case "build", "review", "accept-unreviewed", "merge", "check", "close":
+			return w.manualRunCommand(ctx, sub, args[1:])
 		case "plan":
 			return w.manualPlanningCommand(ctx, sub, strings.Join(args[1:], " "), nil)
 		case "tasks":
@@ -672,6 +678,8 @@ func consumeMarshalDraft(root string) ([]byte, bool, error) {
 }
 
 func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
+	w.chatBinding.launchMu.Lock()
+	defer w.chatBinding.launchMu.Unlock()
 	manual, err := w.manualMode(ctx)
 	if err != nil {
 		return "", err
@@ -679,9 +687,25 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 	w.tmuxMu.Lock()
 	chat := w.tmuxActiveWins["marshal-chat"]
 	unavailable := chat != nil && chat.state == "mcp-unavailable"
+	failed := chat != nil && chat.state == "failed"
+	restarting := chat != nil && chat.state == "restarting"
 	w.tmuxMu.Unlock()
 	if unavailable {
 		return "", errors.New("Marshal chat MCP is unavailable. " + chatMCPRepairInstructions)
+	}
+	if restarting {
+		return "", errors.New("Marshal chat is restarting")
+	}
+	if failed {
+		if tmuxLaunchInBackground(ctx) && ctx.Value(retryMarshalChatKey{}) == nil {
+			return "", errors.New("Marshal chat failed. Press Enter on the Board or run /marshal chat to retry.")
+		}
+		if err := w.stopTmuxChat(ctx); err != nil {
+			return "", err
+		}
+	}
+	if _, running := w.nativeChatDecisionTarget(); !running && w.nativeChatActive() {
+		w.stopNativeChat()
 	}
 	saved := loadChatBinding(w.providerRoot())
 	m := w.marshalSession()
@@ -920,9 +944,16 @@ func (w *Workspace) marshalSetModel(ctx context.Context, args []string) (string,
 		return "", busyErr
 	}
 	root := w.providerRoot()
+	w.picker.selectionMu.Lock()
 	savedDefault := loadDefaultProvider(root)
 	if err := saveDefaultProvider(root, provider); err != nil {
+		w.picker.selectionMu.Unlock()
 		return "", fmt.Errorf("The Marshal stays %s: the choice could not be saved in this project.", cur)
+	}
+	pickerWasOpen := w.closePicker()
+	w.picker.selectionMu.Unlock()
+	if pickerWasOpen {
+		defer w.releaseLaunchPending()
 	}
 	w.tmuxMu.Lock()
 	chat := copyAgentLocked(w.tmuxActiveWins["marshal-chat"])
@@ -2423,6 +2454,10 @@ func (w *Workspace) marshalResume(ctx context.Context) (string, error) {
 			w.reportResumeFailure(ctx, m, runID, provider, run, err)
 			return
 		}
+		if run.Settings.EffectiveWorkMode() == marshal.WorkModeManual && run.State != marshal.Closed && run.State != marshal.Drafting && run.State != marshal.AwaitingUser {
+			w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "waiting for a Manual command"))
+			return
+		}
 		if run.State == marshal.Closed || run.State == marshal.Drafting || run.State == marshal.AwaitingUser {
 			note := "run already closed"
 			if run.State == marshal.Drafting {
@@ -2849,7 +2884,7 @@ func (w *Workspace) marshalSettings(ctx context.Context, args []string) (string,
 		if active {
 			return "", marshal.ErrWorkModeLocked
 		}
-		return "Work mode is set to auto.", nil
+		return fmt.Sprintf("Work mode is set to %s.", next.EffectiveWorkMode()), nil
 	}
 	revision, changes, err := service.Store.CommitMarshalSettings(ctx, service.ProjectID, next, record.Revision, actor)
 	if err != nil {
@@ -2861,7 +2896,8 @@ func (w *Workspace) marshalSettings(ctx context.Context, args []string) (string,
 		}
 	}
 	if key == "work-mode" {
-		return "Work mode set to auto.", nil
+		w.requestRepaint()
+		return fmt.Sprintf("Work mode set to %s.", next.EffectiveWorkMode()), nil
 	}
 	return fmt.Sprintf("%s set to %s. It applies to the next Marshal run.", args[0], args[1]), nil
 }

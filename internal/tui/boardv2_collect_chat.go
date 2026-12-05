@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"context"
+	"github.com/Zen1th53/marshal/internal/tmux"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
@@ -17,12 +19,19 @@ import (
 func (w *Workspace) collectV2Chat(b *vm.Board) {
 	w.tmuxMu.Lock()
 	pane, state := "", ""
+	tmuxReady := w.tmuxPath != ""
 	if a := w.tmuxActiveWins["marshal-chat"]; a != nil {
 		pane, state = a.paneID, a.state
 	}
 	w.tmuxMu.Unlock()
 	_, native := w.nativeChatDecisionTarget()
 	live := state == "working" || pane == "" && native
+	if state == "working" && tmuxReady && isPaneID(pane) {
+		dead, _, err := tmux.PaneDeadStatus(context.Background(), pane)
+		if dead || err != nil {
+			live, state = false, "restarting"
+		}
+	}
 	bound := live && w.chatAuthorityBound()
 
 	inputClear, inputKnown := false, false
@@ -36,7 +45,8 @@ func (w *Workspace) collectV2Chat(b *vm.Board) {
 	c := &w.chatBinding
 	c.mu.Lock()
 	chat := vm.Chat{Bound: bound, Restarts: c.restarts, ReboundAt: c.reboundAt, Resent: c.resent, InputClear: inputClear, InputKnown: inputKnown, Answered: c.answered}
-	restarting := c.restarts > 0 && c.restartAt.After(c.reboundAt) && !bound
+	restarting := state == "restarting" || c.restarts > 0 && c.restartAt.After(c.reboundAt) && !bound
+	chat.Error = c.failure
 	blocked := c.blocked
 	requests := make([]vm.Request, 0, len(c.requests))
 	for i := len(c.requests) - 1; i >= 0; i-- { // newest first
@@ -50,6 +60,8 @@ func (w *Workspace) collectV2Chat(b *vm.Board) {
 	c.mu.Unlock()
 
 	switch {
+	case state == "failed" || chat.Error != "" && !live && !restarting:
+		chat.Stage = "failed"
 	case restarting:
 		chat.Stage = "restarting"
 	case pane == "" && !native:

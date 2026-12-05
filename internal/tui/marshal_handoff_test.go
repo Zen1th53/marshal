@@ -21,14 +21,17 @@ func TestMarshalProviderSwitchCarriesActiveGoalHandoff(t *testing.T) {
 	_, w, _ := acceptanceWorkspace(t)
 	cleanupTmuxWorkspace(t, w)
 	root := w.providerRoot()
+	if err := saveChatView(root, "tmux"); err != nil {
+		t.Fatal(err)
+	}
 	w.tmuxSession = fixtureTmuxNamespace(t, root)
 	w.tmuxMarshalWin = "marshal"
 	w.tmuxPath = "tmux"
 	w.tmuxActiveWins = make(map[string]*activeTmuxAgent)
 
-	// Start the Marshal on Antigravity (agy), then establish an active goal,
+	// Start the Marshal on Claude, then establish an active goal,
 	// confirmed requirements, an approved design record and an open decision.
-	if err := saveDefaultProvider(root, "agy"); err != nil {
+	if err := saveDefaultProvider(root, "claude"); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.startMarshalChat(context.Background(), root); err != nil {
@@ -75,7 +78,7 @@ func TestMarshalProviderSwitchCarriesActiveGoalHandoff(t *testing.T) {
 
 	// Record an approved design artifact for this goal.
 	designBody, err := json.Marshal(map[string]any{
-		"provenance": map[string]any{"stage": "approved_design", "provider": "agy", "egm_version": "builtin", "path": "design/oauth.md"},
+		"provenance": map[string]any{"stage": "approved_design", "provider": "claude", "egm_version": "builtin", "path": "design/oauth.md"},
 		"content":    "Device-code poller in internal/auth with OS keychain token storage",
 	})
 	if err != nil {
@@ -108,7 +111,7 @@ func TestMarshalProviderSwitchCarriesActiveGoalHandoff(t *testing.T) {
 	}
 	w.ask.mu.Unlock()
 
-	// Switch the Marshal from Antigravity to Codex mid-goal.
+	// Switch the Marshal from Claude to Codex mid-goal.
 	msg, err := w.ExecuteCommand(context.Background(), "/marshal model codex")
 	if err != nil || msg != "The Marshal is now Codex." {
 		t.Fatalf("switch to codex: %q %v", msg, err)
@@ -140,7 +143,7 @@ func TestMarshalProviderSwitchCarriesActiveGoalHandoff(t *testing.T) {
 	}
 	for _, want := range []string{
 		app.MarshalGoalHandoffHeader,
-		"Antigravity to Codex",
+		"Claude Code to Codex",
 		"do not record a new Goal",
 		goal.ID,
 		goal.DesiredOutcome,

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/app"
@@ -38,9 +39,6 @@ func (w *Workspace) webWorkCapabilities(ctx context.Context) []webboard.SettingC
 	if err != nil {
 		return manualCaps
 	}
-	if record.Value.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
-		return append(manualCaps, w.webComposerCapabilities(record.Value, runID, record.Revision)...)
-	}
 	// Run-wide controls stay reachable while the run is fenced or paused.
 	caps := append(manualCaps, w.webRunCapabilities(service, record.Value, runID, record.Revision)...)
 	caps = append(caps, w.webComposerCapabilities(record.Value, runID, record.Revision)...)
@@ -62,6 +60,11 @@ func (w *Workspace) webWorkCapabilities(ctx context.Context) []webboard.SettingC
 			}
 		case marshal.HandedIn:
 			ops = []string{"accept", "return"}
+		}
+		if record.Value.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+			// Manual runs move forward only through the owner's Manual stage
+			// commands; keep the task controls that never start new work.
+			ops = slices.DeleteFunc(ops, func(op string) bool { return op != "reassign" && op != "model.set" && op != "skip" })
 		}
 		for _, op := range ops {
 			caps = append(caps, webboard.SettingCapability{Op: "task/" + op, Target: webboard.Target{Kind: "task", ID: task.PlanTaskID}, Revision: record.Revision, RunID: runID, AttemptID: app.TaskCommandDigest(task)})

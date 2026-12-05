@@ -56,7 +56,8 @@ func architectureServerFakeCLI(t *testing.T, runtime *Runtime, response json.Raw
 	if err != nil {
 		t.Fatal(err)
 	}
-	source = []byte(strings.Replace(string(source), "cat <<'MARSHAL_UNIT_TEST_EVENT'", `printf '%s\n' '{"type":"thread.started","thread_id":"fixture-only-architecture-session"}'`+"\ncat <<'MARSHAL_UNIT_TEST_EVENT'", 1))
+	const emit = `printf '%s\n'`
+	source = []byte(strings.Replace(string(source), emit, emit+` '{"type":"thread.started","thread_id":"fixture-only-architecture-session"}'`+"\n"+emit, 1))
 	if err := os.WriteFile(cli.Binary, source, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -361,8 +362,8 @@ func TestArchitectureServerInvalidRuntimeOrModelCannotCreateReviewState(t *testi
 func TestArchitectureServerCloseCancelsAndJoinsRunningModel(t *testing.T) {
 	runtime := architectureServerRuntime(t)
 	architectureServerState(t, runtime)
-	cli, _ := architectureServerFakeCLI(t, runtime, nil)
-	if err := os.WriteFile(cli.Binary, []byte("#!/bin/sh\nprintf called > \"$0.started\"\nexec sleep 30\n"), 0700); err != nil {
+	cli, marker := architectureServerFakeCLI(t, runtime, nil)
+	if err := os.WriteFile(cli.Binary, []byte("#!/bin/sh\nprintf called > \"$CODEX_HOME/log/calls\"\nexec sleep 30\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	session, err := runtime.startArchitectureReview(architectureServerContext(t, runtime, cli), cli, "", ArchitectureReviewHooks{})
@@ -387,7 +388,7 @@ func TestArchitectureServerCloseCancelsAndJoinsRunningModel(t *testing.T) {
 	}
 	started := false
 	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); {
-		if _, err := os.Stat(cli.Binary + ".started"); err == nil {
+		if _, err := os.Stat(marker); err == nil {
 			started = true
 			break
 		}

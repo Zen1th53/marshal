@@ -7,7 +7,7 @@ Marshal coordinates multiple AI coding agents to complete software engineering g
 ```
 
 > [!WARNING]
-> **Host Execution Notice**: Worker processes execute directly on your host machine under your user account without a sandbox. Worktrees isolate Git changes, not system calls or process execution. The Marshal plans and approves the work itself; accepting the architecture is your one gate, so review it before you accept, and stop the run at any time with `Ctrl+X`.
+> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. Worktrees isolate Git changes, not system calls or process execution. The Marshal plans and approves the work itself; accepting the architecture is your one gate, so review it before you accept, and stop the run at any time with `Ctrl+X`.
 
 ---
 
@@ -38,9 +38,7 @@ that refer to it.
 
 ### Manual planning
 
-Manual planning controls are implemented behind the project work-mode
-setting. The current release offers Auto only. The owner-facing choice and
-the remaining Manual run commands are pending.
+Choose Manual on Home or set `/marshal settings work-mode manual` before beginning a goal. Marshal stops after each action and waits for your next command.
 
 | Owner action | Terminal Board | Web Board |
 | --- | --- | --- |
@@ -50,6 +48,21 @@ the remaining Manual run commands are pending.
 | Create the task graph | `/marshal tasks` | **Generate tasks** |
 | Import a published task graph | `/marshal tasks import` | **Import published tasks** |
 | Record plan approval or bind an existing approved plan | `/marshal approve` or `/marshal use-plan` | **Approve plan** or **Bind approved plan** |
+| Build and collect a hand-in | `/marshal build <task>` | **Build** |
+| Review a hand-in | `/marshal review <task>` | **Review** |
+| Integrate an accepted task | `/marshal merge <task>` | **Integrate** |
+| Check the integrated result | `/marshal check` | **Final check** |
+| Deliver the integrated result | `/marshal close` | **Deliver run** |
+
+Requirements, design and architecture are optional in Manual. To order work
+directly, save the goal (`/goal create <what to do>`), then run `/marshal tasks`,
+`/marshal approve` and `/marshal build <task>`. Nothing starts between commands.
+
+In the default edition, use `/marshal build <task> --skip-tests` to omit task
+checks or `/marshal accept-unreviewed <task>` to accept a hand-in directly.
+After integrating all tasks, `/marshal close` can deliver without a final check. The governed
+edition requires task review and a passing final check on the integration commit
+before delivery.
 
 If you supply a goal to plan or architecture before saving one, the action
 saves the goal and stops. Run the planning action again to start that stage.

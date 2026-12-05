@@ -120,7 +120,7 @@ func TestBoardWithoutVitalsWhenStatusCarriesThem(t *testing.T) {
 	oldClock := boardNow
 	boardNow = func() time.Time { return time.Date(2026, 1, 2, 3, 4, 0, 0, time.UTC) }
 	t.Cleanup(func() { boardNow = oldClock })
-	w := NewWorkspace(nil, "test-proj", "test-session")
+	w := emptyBoardWorkspace(t)
 	t.Cleanup(w.Close)
 	w.workDir = t.TempDir()
 	w.homeBoard = true

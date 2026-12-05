@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,7 +21,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/projectid"
-	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
@@ -70,21 +68,7 @@ esac
 
 func enableManualPlanningForTest(t *testing.T, w *Workspace) {
 	t.Helper()
-	ctx, rt := t.Context(), w.runtime
-	settings, err := w.store.GetMarshalSettings(ctx, rt.ProjectID())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = w.store.SetMarshalSettings(ctx, rt.ProjectID(), settings.Value, settings.Revision); err != nil {
-		t.Fatal(err)
-	}
-	// Test-only activation of the persisted value.
-	db, err := sql.Open("sqlite", filepath.Join(rt.ProjectRoot(), statepath.DirName, "state.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	if _, err := db.ExecContext(ctx, `UPDATE marshal_settings SET data_json=json_set(data_json,'$.work_mode','manual')`); err != nil {
+	if _, err := w.ExecuteCommand(t.Context(), "/marshal settings work-mode manual"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -160,6 +144,47 @@ func TestManualWebTaskActionsFollowActivePlan(t *testing.T) {
 	}
 	assertTaskActions(false)
 	mustRunCapability(t, w, "manual/use-plan")
+
+	session := w.marshalSession()
+	session.mu.Lock()
+	session.runID = "manual-run"
+	session.mu.Unlock()
+	run := marshal.Run{PlanID: p.ID, PlanVersion: p.Version, State: marshal.Approved, Settings: marshal.DefaultSettings(),
+		Tasks: []marshal.Task{{PlanTaskID: "docs", State: marshal.Queued}}}
+	run.Settings.WorkMode = marshal.WorkModeManual
+	rev, err := w.store.SetMarshalRun(ctx, rt.ProjectID(), "manual-run", run, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cap := mustRunCapability(t, w, "manual/build"); cap.TaskID != "docs" || cap.Revision != rev {
+		t.Fatalf("build capability = %+v", cap)
+	}
+	if _, ok := runCapability(w, "manual/build.skip-tests"); ok != marshal.ManualSafeguardsOptional {
+		t.Fatalf("skip-tests capability = %t", ok)
+	}
+	if _, ok := runCapability(w, "manual/review"); ok {
+		t.Fatal("review offered before a hand-in")
+	}
+	// Task states move only through their transition table; seed a separate
+	// run that is already waiting for the final check.
+	run.State = marshal.Verifying
+	run.Tasks[0].State = marshal.Merged
+	rev, err = w.store.SetMarshalRun(ctx, rt.ProjectID(), "manual-verify", run, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session.mu.Lock()
+	session.runID = "manual-verify"
+	session.mu.Unlock()
+	mustRunCapability(t, w, "manual/check")
+	if _, ok := runCapability(w, "manual/close"); ok != marshal.ManualSafeguardsOptional {
+		t.Fatalf("delivery capability before final check = %t", ok)
+	}
+	run.ManualVerificationCommit = "checked"
+	if _, err := w.store.SetMarshalRun(ctx, rt.ProjectID(), "manual-verify", run, rev); err != nil {
+		t.Fatal(err)
+	}
+	mustRunCapability(t, w, "manual/close")
 }
 
 func TestManualPlanningOnBothBoards(t *testing.T) {
@@ -168,9 +193,6 @@ func TestManualPlanningOnBothBoards(t *testing.T) {
 	calls := manualTestModel(t, w)
 	if cap, ok := runCapability(w, "manual/goal"); ok {
 		t.Fatalf("Manual capability in Auto: %+v", cap)
-	}
-	if _, err := w.ExecuteCommand(ctx, "/marshal settings work-mode manual"); !errors.Is(err, marshal.ErrManualWorkModeUnavailable) {
-		t.Fatalf("settings admitted Manual: %v", err)
 	}
 	enableManualPlanningForTest(t, w)
 

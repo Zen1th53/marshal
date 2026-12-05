@@ -17,7 +17,7 @@ func TestExtremeWorkerLaunchUsesHostCommandWithoutProxy(t *testing.T) {
 	for _, tc := range []struct {
 		provider, model, first, flag string
 	}{
-		{"codex", "", "exec", "--dangerously-bypass-approvals-and-sandbox"},
+		{"codex", "", "exec", "--sandbox"},
 		{"claude", "", "-p", "--permission-mode"},
 		{"opencode", "custom/unlisted", "run", "-m"},
 		{"opencode", "", "run", "--format"},
@@ -80,6 +80,9 @@ func TestExtremeWorkerLaunchUsesHostCommandWithoutProxy(t *testing.T) {
 				t.Fatalf("adapter did not launch host CLI: %v", err)
 			}
 			argv := strings.Split(strings.TrimSpace(string(data)), "\n")
+			if tc.provider == "codex" && (!strings.Contains(string(data), "--sandbox\nworkspace-write\n") || !strings.Contains(string(data), "-C\n"+worktree+"\n")) {
+				t.Fatalf("worker sandbox or worktree missing: %q", argv)
+			}
 			if len(argv) == 0 || argv[0] != tc.first || !strings.Contains(string(data), tc.flag) || tc.provider == "agy" && !strings.Contains(string(data), "--print") {
 				t.Fatalf("unexpected %s argv: %q", tc.provider, argv)
 			}

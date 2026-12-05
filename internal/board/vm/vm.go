@@ -98,14 +98,16 @@ type System struct {
 
 // TopBar is row 0 on every screen.
 type TopBar struct {
-	Version   string
-	Project   string
-	Run       string // empty: no run
-	State     string // RUNNING, PLANNING, READY, YOUR TURN, 2 PAUSED ...
-	StateTone Tone
-	Workers   int // running worker processes
-	Inbox     int
-	Clock     time.Time
+	WorkMode       string
+	ChooseWorkMode bool
+	Version        string
+	Project        string
+	Run            string // empty: no run
+	State          string // RUNNING, PLANNING, READY, YOUR TURN, 2 PAUSED ...
+	StateTone      Tone
+	Workers        int // running worker processes
+	Inbox          int
+	Clock          time.Time
 }
 
 // NowLine is row 1: what the Marshal does, what the work does, what is
@@ -376,6 +378,7 @@ type Chat struct {
 	InputKnown bool // InputClear means something only when set
 	Answered   int
 	Stage      string
+	Error      string
 }
 
 // Check is one readiness row.

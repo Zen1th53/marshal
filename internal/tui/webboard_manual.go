@@ -55,11 +55,43 @@ func (w *Workspace) webManualCapabilities(ctx context.Context) []webboard.Settin
 		m.mu.Lock()
 		runID := m.runID
 		m.mu.Unlock()
-		if run, err := w.store.GetMarshalRun(ctx, w.runtime.ProjectID(), runID); err == nil &&
-			run.Value.State == marshal.Drafting && run.Value.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
-			if p, err := w.store.GetPlan(ctx, run.Value.PlanID, run.Value.PlanVersion); err == nil && p.Goal.Matches(goal) {
-				caps = append(caps, webboard.SettingCapability{Op: "manual/approve", Target: webboard.Target{Kind: "run", ID: runID},
-					Revision: run.Revision, RunID: runID, AttemptID: webBindingHash(binding, p.ID, fmt.Sprint(p.Version))})
+		if record, err := w.store.GetMarshalRun(ctx, w.runtime.ProjectID(), runID); err == nil && record.Value.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+			run := record.Value
+			if p, err := w.store.GetPlan(ctx, run.PlanID, run.PlanVersion); err == nil && p.Goal.Matches(goal) {
+				addRun := func(stage, task string) {
+					caps = append(caps, webboard.SettingCapability{Op: "manual/" + stage, Target: webboard.Target{Kind: "run", ID: runID},
+						TaskID: task, Revision: record.Revision, RunID: runID, AttemptID: webBindingHash(binding, p.ID, fmt.Sprint(p.Version), task)})
+				}
+				switch run.State {
+				case marshal.Drafting:
+					addRun("approve", "")
+				case marshal.Approved, marshal.Dispatching, marshal.Reviewing, marshal.Merging:
+					if run.Operation == nil {
+						for _, task := range run.Tasks {
+							switch task.State {
+							case marshal.Queued, marshal.Returned, marshal.Reassigned:
+								addRun("build", task.PlanTaskID)
+								if marshal.ManualSafeguardsOptional {
+									addRun("build.skip-tests", task.PlanTaskID)
+								}
+							case marshal.HandedIn:
+								addRun("review", task.PlanTaskID)
+								if marshal.ManualSafeguardsOptional {
+									addRun("accept-unreviewed", task.PlanTaskID)
+								}
+							case marshal.Accepted:
+								addRun("merge", task.PlanTaskID)
+							}
+						}
+					}
+				case marshal.Verifying:
+					if run.Operation == nil {
+						addRun("check", "")
+						if marshal.ManualSafeguardsOptional || run.ManualVerificationCommit != "" {
+							addRun("close", "")
+						}
+					}
+				}
 			}
 		}
 	}
@@ -68,10 +100,12 @@ func (w *Workspace) webManualCapabilities(ctx context.Context) []webboard.Settin
 
 func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.SettingPayload) (func() webboard.Result, webboard.Result) {
 	ctx := w.workers.context()
+	var taskID string
 	eligible := func() bool {
 		for _, c := range w.webManualCapabilities(ctx) {
 			if c.Op == i.Op && c.Target.Kind == i.TargetKind && c.Target.ID == i.Key &&
 				c.RunID == i.RunID && c.Revision == i.Revision && c.AttemptID == i.AttemptID {
+				taskID = c.TaskID
 				return true
 			}
 		}
@@ -113,6 +147,8 @@ func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.Setting
 				}
 			case i.Op == "manual/approve":
 				text, err = w.approveManualPlan(ctx, i.RunID, i.Revision, nil)
+			case i.TargetKind == "run":
+				text, err = w.runManualRunStage(ctx, i.RunID, i.Revision, strings.TrimPrefix(i.Op, "manual/"), taskID)
 			default:
 				stage, input := strings.TrimPrefix(i.Op, "manual/"), payload.Text
 				if stage == "tasks.import" {

@@ -215,6 +215,20 @@ func TestPickerHoldsChatStartUntilConfirm(t *testing.T) {
 	}
 }
 
+func TestMarshalModelSettlesLaunchPicker(t *testing.T) {
+	installPickerStubs(t, "codex", "claude")
+	w := pickerWorkspace(t)
+	w.openPicker([]pickerCand{{provider: "codex"}, {provider: "claude"}}, 0, "")
+	ran := false
+	w.afterLaunchCheck(func() { ran = true })
+	if _, err := w.marshalSetModel(t.Context(), []string{"claude"}); err != nil {
+		t.Fatal(err)
+	}
+	if w.pickerOpen() || !ran || w.decideMarshalPicker(t.Context()) {
+		t.Fatal("explicit model choice did not settle the launch picker")
+	}
+}
+
 // q quits while the picker waits: it is consumed and asks the workspace to exit.
 func TestPickerQQuits(t *testing.T) {
 	w := pickerWorkspace(t)

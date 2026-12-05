@@ -228,9 +228,11 @@ func (m *MarshalCLI) turn(ctx context.Context, prompt, schema string, out any) e
 	if launchEnv != nil {
 		cmd.Env = append(os.Environ(), launchEnv...)
 	}
-	if err := workerlaunch.Prepare(cmd); err != nil {
+	cleanup, err := workerlaunch.Prepare(cmd)
+	if err != nil {
 		return err
 	}
+	defer cleanup()
 	data, err := cmd.Output()
 	timedOut := err != nil && errors.Is(context.Cause(cmdCtx), errMarshalTurnDeadline)
 	if !timedOut && errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil && cmd.ProcessState.Success() {

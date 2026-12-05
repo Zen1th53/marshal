@@ -15,6 +15,16 @@ import (
 func (w *Workspace) boardV2() vm.Board {
 	var b vm.Board
 	w.collectV2Flow(&b)
+	w.mu.RLock()
+	rt := w.runtime
+	w.mu.RUnlock()
+	if rt != nil {
+		ctx := context.Background()
+		if record, err := rt.Store().GetMarshalSettings(ctx, rt.ProjectID()); err == nil {
+			b.Top.WorkMode = string(record.Value.EffectiveWorkMode())
+			b.Top.ChooseWorkMode, _ = rt.Store().ProjectNeedsWorkModeChoice(ctx, rt.ProjectID())
+		}
+	}
 	w.collectV2Marshal(&b)
 	w.collectV2Chat(&b)
 	w.collectV2Cards(&b)
@@ -23,6 +33,10 @@ func (w *Workspace) boardV2() vm.Board {
 	w.collectV2Mode(&b)
 	readiness, probed := w.executionReadiness()
 	applyReadiness(&b, readiness, probed)
+	if b.Chat.Stage == "failed" && (b.NowLine.FromYouOK || b.NowLine.FromYou == "") {
+		b.NowLine.FromYou = "Retry Marshal chat with Enter · " + b.Chat.Error
+		b.NowLine.FromYouOK = false
+	}
 	b.Web = w.webState()
 	return b
 }

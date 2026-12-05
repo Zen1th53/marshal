@@ -273,7 +273,7 @@ func TestProvenOperatorBindsHostAuthority(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !credential.ExclusionProven() {
+	if !credential.MutationsEnabled() {
 		t.Fatalf("exclusion: %s", credential.ExclusionReason())
 	}
 	secret, err := workerlaunch.ReadOperator()

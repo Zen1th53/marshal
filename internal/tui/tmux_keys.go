@@ -59,11 +59,9 @@ func boardDockKeyTable(root string) string {
 	return statepath.Name + "-board-" + tmux.ProjectHash(root)
 }
 
-// dockSwitchKeys are what move the keyboard between the docked chat and the
-// Board. tmux runs them, so neither the provider CLI nor the Board ever sees
-// them: F11 toggles from either side, and Alt+arrow moves toward the other
-// pane (the chat is on the left). Alt+arrow away from the other pane is not
-// bound and stays the CLI's or the composer's word move.
+// The dock keys move the keyboard between the chat and Board. F11 toggles
+// from either side or reaches the Board when the chat is dead. Alt+arrow
+// toward the other pane moves focus. The opposite direction remains a word move.
 const (
 	dockToggleKey = "F11"
 	dockToBoard   = "M-Right"
@@ -83,11 +81,11 @@ func (w *Workspace) bindDockKeys(ctx context.Context, chat, board, root string) 
 }
 
 // bindBoardDockKeys gives the Board pane its own table while the chat is
-// docked: F11 and Alt+Left select the chat. Everything else, F11 from a
-// worker's window included, still reaches the Board as before.
+// docked. F11 selects a live chat or asks the Board to reopen a dead one.
 func (w *Workspace) bindBoardDockKeys(ctx context.Context, board, chat, root string) error {
 	table := boardDockKeyTable(root)
-	if err := w.bindKeyTable(ctx, board, table, board, "select-pane", "-t", chat); err != nil {
+	if err := w.bindKeyTable(ctx, board, table, board, "if-shell", "-F", "-t", chat, "'#{pane_dead}'",
+		"'send-keys -t "+board+" F11'", "'select-pane -t "+chat+"'"); err != nil {
 		return err
 	}
 	return tmux.BindWindowKey(ctx, board, table, dockToChat, "select-pane", "-t", chat)

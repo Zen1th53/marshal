@@ -17,6 +17,10 @@ import (
 
 const manualPlanningUsage = `  /marshal plan [<goal>]           Save requirements and design for the goal
   /marshal tasks [import]          Generate tasks or import the bound draft
+  /marshal build <task>            Build one task and collect its hand-in
+  /marshal review <task>           Review one hand-in
+  /marshal merge <task>            Integrate one accepted task
+  /marshal check                   Run the final check
 `
 
 func (w *Workspace) manualMode(ctx context.Context) (bool, error) {
@@ -221,9 +225,13 @@ func (w *Workspace) hostManualPlanning(ctx context.Context, c control.Command, o
 	}
 	var result control.ManualPlanningResult
 	var err error
-	if op.Stage == "cancel" {
+	switch op.Stage {
+	case "build", "build.skip-tests", "review", "accept-unreviewed", "merge", "check", "close":
+		result.Text, err = w.runManualRunStage(ctx, c.TargetID, c.ExpectedRevision, op.Stage, op.Text)
+		result.RunID = c.TargetID
+	case "cancel":
 		result.Text, err = w.executeManualCancellation(ctx, expected, c.IdempotencyKey, op.Text)
-	} else {
+	default:
 		result.Text, err = w.runManualPlanning(ctx, op.Stage, op.Text, c.SessionID, c.TargetID, &expected, &result)
 	}
 	return result, err
@@ -306,4 +314,82 @@ func (w *Workspace) useManualPlan(ctx context.Context, p plan.ExecutionPlan) (st
 	m.mu.Unlock()
 	w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "approved plan bound"))
 	return "Approved plan bound to the goal.", nil
+}
+
+func (w *Workspace) manualRunCommand(ctx context.Context, stage string, args []string) (string, error) {
+	if isAutomaticProposalContext(ctx) {
+		return "", app.ErrManualStageRequiresOwner
+	}
+	var task string
+	runWide := stage == "check" || stage == "close"
+	switch {
+	case runWide && len(args) == 0:
+	case !runWide && len(args) == 1:
+		task = args[0]
+	case stage == "build" && len(args) == 2 && args[1] == "--skip-tests":
+		stage, task = "build.skip-tests", args[0]
+	case runWide:
+		return "", fmt.Errorf("usage: /marshal %s", stage)
+	default:
+		return "", fmt.Errorf("usage: /marshal %s <task>", stage)
+	}
+	m := w.marshalSession()
+	m.mu.Lock()
+	id := m.runID
+	m.mu.Unlock()
+	if id == "" {
+		var err error
+		id, _, err = w.latestAdmittedMarshalRun(ctx)
+		if err != nil {
+			return "", err
+		}
+	}
+	record, err := w.store.GetMarshalRun(ctx, w.runtime.ProjectID(), id)
+	if err != nil {
+		return "", err
+	}
+	if w.executionClient != nil && w.executionHost == nil {
+		key := uuid.NewString()
+		result, err := w.submitManualPlanning(ctx, app.CommandEnvelope{
+			ProjectID: w.runtime.ProjectIdentity(), SessionID: w.sessionID, TargetID: id,
+			ExpectedVersion: record.Revision, IdempotencyKey: key,
+		}, stage, task)
+		return result.Text, err
+	}
+	ctx, err = w.manualOwner(ctx)
+	if err != nil {
+		return "", err
+	}
+	return w.runManualRunStage(ctx, id, record.Revision, stage, task)
+}
+
+func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision int64, stage, task string) (string, error) {
+	m, service, runID, provider, err := w.marshalActive(ctx)
+	if err != nil {
+		return "", err
+	}
+	if runID != id {
+		return "", model.ErrConflict
+	}
+	runCtx, holder, cancel, err := w.reserveMarshalOperationAs(ctx, marshal.OperationHolder{RunID: id, TaskID: task, Kind: stage, Title: "Manual " + stage})
+	if err != nil {
+		return "", err
+	}
+	keepNativeTurn := false
+	defer func() { m.finishHolder(holder, cancel, keepNativeTurn) }()
+	stop := context.AfterFunc(ctx, cancel)
+	defer stop()
+	// The operation context has its own cancellation, so carry the runtime
+	// owner authority through the same local-control boundary as planning.
+	runCtx, err = w.manualOwner(runCtx)
+	if err != nil {
+		return "", err
+	}
+	reply, err := w.runtime.ManualRunStage(runCtx, service, id, revision, stage, task)
+	if run, readErr := service.Snapshot(context.WithoutCancel(ctx), id); readErr == nil {
+		keepNativeTurn = w.marshalNativeApprovalWaiting(service, run)
+		w.marshalPublish(m, id, newMarshalPanel(id, provider, run, "waiting for a Manual command"))
+		w.deliverApprovalNotices(context.WithoutCancel(ctx), id)
+	}
+	return reply, err
 }

@@ -1400,10 +1400,9 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		// F11 returns to MARSHAL from tmux agent windows; inside MARSHAL,
 		// with nothing open over the Board, it moves the keyboard to the
 		// Marshal chat (native focuses the widget; tmux docks and focuses
-		// it). While docked in tmux, tmux takes F11 before the Board, so
-		// this runs only when the chat is not docked.
+		// it). A dead docked pane also routes F11 here for a retry.
 		if w.boardVisible() && !w.marshalPickerOpen() && !w.boardHelp.Load() && !w.completionOpen {
-			w.focusChatFromBoard(ctx)
+			w.openChatFromBoard(ctx)
 			w.renderFullView()
 			return false
 		}
@@ -2071,7 +2070,11 @@ func (w *Workspace) refreshCompletion() {
 	w.completer.ctx.Subcommands["/marshal"] = marshalSubcommands
 	delete(w.completer.ctx.Subcommands, "/marshal tasks")
 	if strings.HasPrefix(w.composer.Text(), "/marshal") && w.manualPlanningVisible() {
-		w.completer.ctx.Subcommands["/marshal"] = append(slices.Clone(marshalSubcommands), "plan", "tasks")
+		commands := append(slices.Clone(marshalSubcommands), "plan", "tasks", "build", "review", "merge", "check")
+		if marshal.ManualSafeguardsOptional {
+			commands = append(commands, "accept-unreviewed")
+		}
+		w.completer.ctx.Subcommands["/marshal"] = commands
 		w.completer.ctx.Subcommands["/marshal tasks"] = []string{"import"}
 	}
 

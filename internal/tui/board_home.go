@@ -238,6 +238,12 @@ func (v boardVisual) homeHeader(t vm.TopBar, cols int) string {
 	if t.Project != "" {
 		parts = append(parts, t.Project)
 	}
+	switch t.WorkMode {
+	case "auto":
+		parts = append(parts, "Auto")
+	case "manual":
+		parts = append(parts, "Manual")
+	}
 	if t.State != "" {
 		parts = append(parts, v.bold(v.fg(toneColor(t.StateTone), t.State)))
 	}
@@ -293,6 +299,9 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int) []stri
 		fromTone = "waiting"
 	}
 	content := []string{v.homeHeader(b.Top, cols), "", v.homeLine("Now:", homeNow(b), cols, "")}
+	if b.Top.ChooseWorkMode {
+		content = append(content, v.homeLines("Work mode:", "Choose Auto or Manual before your first goal · /marshal settings work-mode <auto|manual>", cols, "accent", 3)...)
+	}
 	content = append(content, v.homeLines("From you:", from, cols, fromTone, 3)...)
 	content = append(content, v.homeLine("Web:", homeWeb(b.Web), cols, ""))
 	room := max(0, cols-12)
@@ -385,7 +394,7 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 		return true
 	}
 	if event.Type == KeyEnter {
-		w.focusChatFromBoard(ctx)
+		w.openChatFromBoard(ctx)
 		return true
 	}
 	if event.Type != KeyRune {

@@ -220,9 +220,11 @@ func (d *Durable) pump() {
 			if d.active != "" && (e.TurnID == "" || e.TurnID == d.active) {
 				e.TurnID = d.active
 				if e.Kind == EventResult {
-					if err := d.complete(d.active); err != nil {
-						e.IsError = true
-						e.Text = "complete chat outbox: " + err.Error()
+					if !e.IsError {
+						if err := d.complete(d.active); err != nil {
+							e.IsError = true
+							e.Text = "complete chat outbox: " + err.Error()
+						}
 					}
 					d.active = ""
 				} else if e.Kind == EventExit {

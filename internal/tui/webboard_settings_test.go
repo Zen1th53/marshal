@@ -168,20 +168,24 @@ func TestWorkModeSettingsOnBothBoards(t *testing.T) {
 		return webboard.SettingCapability{}, false
 	}
 	cap, ok := capability()
-	if !ok || !slices.Equal(cap.Values, []string{"auto"}) {
+	if !ok || !slices.Equal(cap.Values, []string{"auto", "manual"}) {
 		t.Fatalf("work-mode capability = %+v, %v", cap, ok)
 	}
 	completion := CompletionContext{Subcommands: map[string][]string{}}
 	configureSettingsCompletion(&completion)
-	if values := completion.Subcommands["/marshal settings work-mode"]; !slices.Equal(values, []string{"auto"}) {
+	if values := completion.Subcommands["/marshal settings work-mode"]; !slices.Equal(values, []string{"auto", "manual"}) {
 		t.Fatalf("work-mode completion = %v", values)
 	}
-	if _, err := w.marshalSettings(ctx, []string{"work-mode", "manual"}); !errors.Is(err, marshal.ErrManualWorkModeUnavailable) {
-		t.Fatalf("manual TUI error = %v", err)
+	if top := w.boardV2().Top; !top.ChooseWorkMode || top.WorkMode != "auto" {
+		t.Fatalf("first-start mode = %+v", top)
 	}
+	if _, err := w.marshalSettings(ctx, []string{"work-mode", "auto"}); err != nil {
+		t.Fatal(err)
+	}
+	cap, _ = capability()
 	intent := store.WebIntent{ProjectID: project, ProjectEpoch: webboard.SettingsEpoch(w.webSettingsState().Fence),
 		Owner: "owner", Session: w.sessionID, RequestID: "00112233445566778899aabbccddeeff", Digest: "setting",
-		Op: "settings/set", Key: "work-mode", Value: "auto", Revision: cap.Revision}
+		Op: "settings/set", Key: "work-mode", Value: "manual", Revision: cap.Revision}
 	if _, err := st.AdmitWebSetting(ctx, intent); err != nil {
 		t.Fatal(err)
 	}
@@ -211,6 +215,17 @@ func TestWorkModeSettingsOnBothBoards(t *testing.T) {
 	}
 	if _, ok := capability(); !ok {
 		t.Fatal("work-mode capability did not return after cancellation")
+	}
+	cap, _ = capability()
+	intent.Revision, intent.RequestID = cap.Revision, "112233445566778899aabbccddeeff00"
+	if _, err := st.AdmitWebSetting(ctx, intent); err != nil {
+		t.Fatal(err)
+	}
+	if result := w.webSetting(action); result.Status != "done" {
+		t.Fatalf("browser mode change = %+v", result)
+	}
+	if top := w.boardV2().Top; top.ChooseWorkMode || top.WorkMode != "manual" {
+		t.Fatalf("saved mode = %+v", top)
 	}
 	if _, err := w.marshalSettings(ctx, []string{"work-mode", "auto"}); err != nil {
 		t.Fatal(err)

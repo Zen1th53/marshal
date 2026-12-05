@@ -70,7 +70,7 @@ const (
 )
 
 var ErrWorkModeLocked = errors.New("work mode is locked while a goal or run is active")
-var ErrManualWorkModeUnavailable = errors.New("manual work mode is not available yet")
+var ErrManualWorkModeUnavailable = errors.New("set work mode to manual to use this command")
 
 // Settings captures the policy approved for a run.
 type Settings struct {
@@ -647,6 +647,8 @@ type Run struct {
 	// DeliveryKind names how a closed run was proven before delivery.
 	// Empty is the full canonical proof.
 	DeliveryKind string `json:",omitempty"`
+	// ManualVerificationCommit records a successful check ordered by the owner.
+	ManualVerificationCommit string `json:",omitempty"`
 }
 
 // PlanPack is what the Marshal gathered from the person, written as
@@ -772,6 +774,16 @@ type HandIn struct {
 
 // ValidateHandIn checks scope and completeness of re-run evidence, regardless of pass status.
 func ValidateHandIn(task Task, h HandIn) error {
+	return validateHandIn(task, h, true)
+}
+
+// ValidateHandInWithoutChecks retains result identity and scope checks when
+// the owner explicitly omitted task checks in default-edition Manual mode.
+func ValidateHandInWithoutChecks(task Task, h HandIn) error {
+	return validateHandIn(task, h, !ManualSafeguardsOptional)
+}
+
+func validateHandIn(task Task, h HandIn, requireChecks bool) error {
 	if task.BaseCommit != "" && h.TreeDigest == "" {
 		return errors.New("missing tested tree digest")
 	}
@@ -784,7 +796,7 @@ func ValidateHandIn(task Task, h HandIn) error {
 			return errors.New("change task requires a changed result")
 		}
 	case TaskInspection, TaskVerification:
-		if h.ResultCommit == task.BaseCommit {
+		if requireChecks && h.ResultCommit == task.BaseCommit {
 			met, total, _ := CriteriaMet(task, h)
 			if total == 0 || met != total {
 				return errors.New("unchanged result requires complete passing evidence")
@@ -813,6 +825,9 @@ func ValidateHandIn(task Task, h HandIn) error {
 		if !inScope {
 			return fmt.Errorf("out of scope file: %s; %s", f, allowedScopeHint(allowed))
 		}
+	}
+	if !requireChecks {
+		return nil
 	}
 	for _, c := range task.Checks {
 		found := false

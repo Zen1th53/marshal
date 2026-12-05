@@ -53,9 +53,11 @@ func runGovernedCodexCmd(ctx context.Context, args []string) (result string, res
 	cmd := exec.CommandContext(cmdCtx, binary, args...)
 	cmd.WaitDelay = 100 * time.Millisecond
 	cmd.Env = append(os.Environ(), "CODEX_HOME="+govHome)
-	if err := workerlaunch.Prepare(cmd); err != nil {
+	cleanup, err := workerlaunch.Prepare(cmd)
+	if err != nil {
 		return "", err
 	}
+	defer cleanup()
 	out, err := cmd.CombinedOutput()
 	outStr := strings.TrimSpace(string(out))
 	if err != nil {

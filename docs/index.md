@@ -6,7 +6,7 @@ implement the tasks in separate Git worktrees. Independent review and a final
 check happen before the result is merged.
 
 > [!WARNING]
-> Workers run on your machine with your user permissions and without a sandbox.
+> In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement.
 > Worktrees isolate Git changes, not system calls. Review the architecture before
 > accepting it, watch the run on the Board, and stop workers with `Ctrl+X` if
 > needed.

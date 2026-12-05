@@ -29,7 +29,7 @@ type setupPreview struct {
 	Branch      string   // "" on a detached HEAD
 	Commit      string   // short HEAD commit workers start from
 	Uncommitted int      // changed or untracked paths workers will not see
-	HostWorkers bool     // workers run as the user, without a sandbox
+	HostWorkers bool     // workers run as the user with their provider sandbox
 	Telemetry   bool     // anonymous telemetry is on
 }
 
@@ -126,7 +126,7 @@ func (p setupPreview) Render() string {
 		fmt.Fprintf(&b, "Workers start from your last commit (%s). %d uncommitted files are not included: commit them first if workers should see them.\n", p.Commit, p.Uncommitted)
 	}
 	if p.HostWorkers {
-		b.WriteString("Workers run as you, with your file and network access and no sandbox.\n")
+		b.WriteString("Workers run as you using their provider's sandbox settings.\n")
 	}
 	if p.Telemetry {
 		b.WriteString("Anonymous telemetry is on (install ID, version, OS; never code or file names).\n")

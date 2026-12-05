@@ -21,6 +21,9 @@ import (
 // approved snapshot selects it: an unavailable verifier never does, and the
 // governed edition resolves every weakened policy back to the shipped defaults.
 func checksOnlyDelivery(run marshal.Run) bool {
+	if run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+		return false
+	}
 	policy := run.EffectiveReviewPolicy()
 	return policy.FinalModel == marshal.FinalModelOff || policy.CrossReview == marshal.CrossReviewOff
 }

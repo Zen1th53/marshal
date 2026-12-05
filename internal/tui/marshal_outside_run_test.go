@@ -715,6 +715,9 @@ func TestOutOfRunWriterAndLaunchBoundaryMatrix(t *testing.T) {
 		}
 		switch row.Mechanism {
 		case confinementOSBwrap:
+			if row.Edition != "governed" {
+				t.Fatalf("default launch selected bubblewrap: %+v", row)
+			}
 			sawOSBwrap = true
 		case confinementToolOnlyRead:
 			sawToolOnly = true

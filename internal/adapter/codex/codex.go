@@ -15,6 +15,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/sessionmcp"
 	"github.com/Zen1th53/marshal/internal/workerenv"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 type Client struct {
@@ -271,10 +272,13 @@ func (c *Client) Run(ctx context.Context, request adapter.Request) (adapter.Resu
 		return adapter.Result{}, err
 	}
 
-	// Run is the governed worker path. MARSHAL supplies the sandbox and
-	// approval boundary; validate caller-controlled args before adding this
-	// fixed external-sandbox option. Native sessions use a separate launcher.
-	args = append(args, "--dangerously-bypass-approvals-and-sandbox", "-")
+	if workerlaunch.OSConfinement {
+		// The governed runner supplies the sandbox and approval boundary.
+		args = append(args, "--dangerously-bypass-approvals-and-sandbox")
+	} else {
+		args = append(args, "--sandbox", "workspace-write")
+	}
+	args = append(args, "-")
 
 	args, env, cleanup, err := sessionmcp.Configure(ctx, "codex", args, workerenv.Host(os.Environ()))
 	if err != nil {

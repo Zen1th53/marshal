@@ -4,14 +4,18 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/architecturereview"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/projectid"
+	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/store"
 )
 
@@ -20,6 +24,7 @@ type manualPlanningSpy struct {
 	draft              MarshalDraft
 	plans, tasks, auto int
 	duringPlan         func()
+	direct             bool
 }
 
 func (m *manualPlanningSpy) Draft(context.Context, string) (MarshalDraft, error) {
@@ -37,16 +42,32 @@ func (m *manualPlanningSpy) DraftManualPlan(context.Context, manualPlanningInput
 
 func (m *manualPlanningSpy) DraftManualTasks(_ context.Context, input manualPlanningInput) (MarshalDraft, error) {
 	m.tasks++
-	if input.Notes.Requirements == "" {
+	if input.Notes.Requirements == "" && !m.direct {
 		return MarshalDraft{}, errors.New("expected the saved requirements")
 	}
 	return m.draft, nil
 }
 
+// manualTestWorker shares the in-process fixture runner and hand-in assembly.
+type manualTestWorker struct{ driver.Governed }
+
+func (manualTestWorker) Mode() marshal.WorkerMode { return marshal.Native }
+
+func (w manualTestWorker) Wait(ctx context.Context, h *driver.Handle) (marshal.HandIn, error) {
+	handIn, err := w.Governed.Wait(ctx, h)
+	handIn.Mode = marshal.Native
+	return handIn, err
+}
+
 func TestManualPlanningStagesStopAtTheirBoundaries(t *testing.T) {
 	ctx := t.Context()
 	root := runtimeRepo(t).Path()
-	layout, err := Bootstrap(ctx, root)
+	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("/"+statepath.DirName+"/\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	marshalGit(t, root, "add", ".gitignore", "CAPABILITIES.yaml", "PACK-VERSION.yaml", "RUNTIME-VERSION.yaml")
+	marshalGit(t, root, "commit", "-m", "Add fixture metadata")
+	_, err := Bootstrap(ctx, root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,17 +77,9 @@ func TestManualPlanningStagesStopAtTheirBoundaries(t *testing.T) {
 	}
 	defer r.Close()
 
-	// Seed the persisted value directly. Both owner-facing settings writers
-	// must continue to refuse switching a project to Manual.
-	if _, err := r.Store().SetMarshalSettings(ctx, r.ProjectID(), marshal.DefaultSettings(), 0); err != nil {
-		t.Fatal(err)
-	}
-	db, err := sql.Open("sqlite", layout.Database)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if _, err := db.ExecContext(ctx, `UPDATE marshal_settings SET data_json=json_set(data_json,'$.work_mode','manual')`); err != nil {
+	settings := marshal.DefaultSettings()
+	settings.WorkMode = marshal.WorkModeManual
+	if _, _, err := r.Store().CommitMarshalSettings(ctx, r.ProjectID(), settings, 0, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	local, err := r.OpenLocalControl(ctx)
@@ -151,13 +164,123 @@ func TestManualPlanningStagesStopAtTheirBoundaries(t *testing.T) {
 	if active, err := r.Store().HasActiveGoalOrRun(ctx, r.ProjectID()); err != nil || !active {
 		t.Fatalf("approved Manual work should keep the mode locked: %t, %v", active, err)
 	}
-	if _, err := r.Store().CancelGoalContract(ctx, goal.SessionID, goal.ID, goal.Revision, "end the goal"); err != nil {
-		t.Fatal(err)
+	if !marshal.ManualSafeguardsOptional {
+		service.RequireArchitectureAcceptance = nil
 	}
-	if active, err := r.Store().HasActiveGoalOrRun(ctx, r.ProjectID()); err != nil || active {
-		t.Fatalf("cancelled Manual goal kept the mode locked: %t, %v", active, err)
+	service.GateState = fixture.GateState
+	service.Reviewer = fixture.Reviewer
+	service.CrossReview = fixture.CrossReview
+	service.Verify, service.VerifierProvider = fixture.Verify, fixture.VerifierProvider
+	if service.ModelProvider == "" {
+		service.ModelProvider = fixture.ModelProvider
+	}
+	service.IndependentVerify = fixture.IndependentVerify
+	worker := fixture.Drivers["worker"].(driver.Governed)
+	worker.Check = func(ctx context.Context, _ driver.Request, dir, command string) marshal.CommandRecord {
+		return fixtureCheckRunner(ctx, "", "", "", dir, command)
+	}
+	service.Drivers = map[string]driver.Driver{run.Tasks[0].Worker: manualTestWorker{worker}}
+	stage := func(name, task string) error {
+		t.Helper()
+		row, err := r.Store().GetMarshalRun(ctx, r.ProjectID(), "manual")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = r.ManualRunStage(ctx, service, "manual", row.Revision, name, task)
+		return err
+	}
+	requireStage := func(name, task string) {
+		t.Helper()
+		if err := stage(name, task); err != nil {
+			t.Fatalf("%s %s: %v", name, task, err)
+		}
+	}
+	assertState := func(taskState marshal.TaskState, runState marshal.RunState) {
+		t.Helper()
+		current, err := service.Snapshot(ctx, "manual")
+		if err != nil || current.Tasks[0].State != taskState || current.State != runState {
+			t.Fatalf("expected %s/%s, got %+v: %v", taskState, runState, current, err)
+		}
 	}
 
+	if marshal.ManualSafeguardsOptional {
+		requireStage("build.skip-tests", "a")
+		handIn, err := r.Store().GetMarshalHandIn(ctx, "manual", "a", 1)
+		if err != nil || len(handIn.Value.CheckResults) != 0 {
+			t.Fatalf("skipped checks ran: %+v, %v", handIn.Value.CheckResults, err)
+		}
+		assertState(marshal.HandedIn, marshal.Reviewing)
+		requireStage("accept-unreviewed", "a")
+	} else {
+		if err := stage("build.skip-tests", "a"); err == nil || !strings.Contains(err.Error(), "checks are required") {
+			t.Fatalf("governed build skipped checks: %v", err)
+		}
+		requireStage("build", "a")
+		assertState(marshal.HandedIn, marshal.Reviewing)
+		if err := stage("accept-unreviewed", "a"); err == nil || !strings.Contains(err.Error(), "review is required") {
+			t.Fatalf("governed review was bypassed: %v", err)
+		}
+		if err := stage("merge", "a"); err == nil {
+			t.Fatal("governed task integrated before review")
+		}
+		requireStage("review", "a")
+	}
+	assertState(marshal.Accepted, marshal.Reviewing)
+	requireStage("merge", "a")
+	assertState(marshal.Merged, marshal.Verifying)
+	if !marshal.ManualSafeguardsOptional {
+		if err := stage("close", ""); err == nil || !strings.Contains(err.Error(), "/marshal check") {
+			t.Fatalf("governed run delivered before the final check: %v", err)
+		}
+		requireStage("check", "")
+		assertState(marshal.Merged, marshal.Verifying)
+	}
+	requireStage("close", "")
+	assertState(marshal.Merged, marshal.Closed)
+	if active, err := r.Store().HasActiveGoalOrRun(ctx, r.ProjectID()); err != nil || active {
+		t.Fatalf("closed Manual goal kept the mode locked: %t, %v", active, err)
+	}
+
+}
+
+// The owner's direct order needs no requirements, design or architecture turn:
+// the goal text alone drafts tasks, and nothing starts until the next command.
+func TestManualDirectOrderSkipsPlanningGates(t *testing.T) {
+	ctx := t.Context()
+	r := browserContextRuntime(t)
+	settings := marshal.DefaultSettings()
+	settings.WorkMode = marshal.WorkModeManual
+	if _, _, err := r.Store().CommitMarshalSettings(ctx, r.ProjectID(), settings, 0, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	local, err := r.OpenLocalControl(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx = local.Context(ctx)
+	goal, err := r.CommandCreateGoal(ctx, CommandEnvelope{ProjectID: r.ProjectIdentity(), SessionID: "session", TargetID: "GOAL-do", IdempotencyKey: "do"}, "Fix the typo in the README")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture, _ := marshalFixture(t, 1)
+	draft := fixture.Model.(marshalFakeModel).draft
+	draft.Plan.ProjectID = projectid.ID(r.ProjectIdentity())
+	draft.Tasks[0].Mode = marshal.Native
+	spy := &manualPlanningSpy{draft: draft, MarshalModel: fixture.Model, direct: true}
+	service := r.Marshal()
+	service.Model = spy
+	service.ApprovalActor = func(context.Context, string, string) (string, error) { return "owner", nil }
+	run, err := r.ManualTasks(ctx, service, "direct", goal, nil)
+	if err != nil || run.State != marshal.Drafting || spy.tasks != 1 || spy.plans != 0 {
+		t.Fatalf("direct order tasks = %+v, %v, model=%+v", run, err, spy)
+	}
+	run, err = service.Approve(ctx, "direct")
+	if err != nil || run.State != marshal.Approved || run.Tasks[0].State != marshal.Queued {
+		t.Fatalf("direct order approval = %+v, %v", run, err)
+	}
+	if _, err := service.Execute(ctx, "direct", MarshalTaskBrief, nil); !errors.Is(err, ErrManualStageRequiresOwner) {
+		t.Fatalf("direct order advanced without a build command: %v", err)
+	}
 }
 
 func TestManualArchitectureStatusFollowsActiveGoalRevision(t *testing.T) {

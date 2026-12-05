@@ -139,8 +139,17 @@ func TestMarshalNativeLaunchDeliversIntakeCueAllProviders(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if _, err := w.runNativeAgent(t.Context(), provider, nil, protocol); err != nil {
-					t.Fatal(err)
+				_, launchErr := w.runNativeAgent(t.Context(), provider, nil, protocol)
+				if provider == "opencode" || provider == "antigravity" {
+					if _, ok := probeMarshalOSSandbox(t.Context()); !ok {
+						if cause := marshalStartCause(launchErr); cause == nil || !strings.Contains(cause.Error(), "falling back to scoped tool-only read") {
+							t.Fatalf("launch without OS confinement: %v (%v)", launchErr, cause)
+						}
+						return
+					}
+				}
+				if launchErr != nil {
+					t.Fatalf("launch: %v (%v)", launchErr, marshalStartCause(launchErr))
 				}
 				w.tmuxMu.Lock()
 				a := copyAgentLocked(w.tmuxActiveWins["marshal-chat"])
