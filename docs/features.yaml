@@ -347,10 +347,12 @@ features:
       - internal/tui/commands_marshal.go
       - internal/tui/marshal_confine.go
       - internal/marshal/domain.go
+      - internal/workerlaunch/codex.go
     tests:
       - internal/marshal.TestSettingsDefaultsAndEnums
       - internal/tui.TestReadOnlyMarshalCannotCommitFromChat
       - internal/tui.TestUnsupportedConfinementFallsBackToToolOnly
+      - internal/workerlaunch.TestDarwinCodexUsesMarshalProfile
     docs:
       - docs/configuration.md
     web: []
@@ -433,6 +435,7 @@ features:
       - internal/marshal/failover_settings_extreme.go
       - internal/app/task_dispatch.go
       - internal/app/failover_common.go
+      - internal/app/marshal_process05_failover_extreme.go
       - internal/marshal/driver/native.go
       - internal/opencodecli/stream.go
     tests:
@@ -440,6 +443,7 @@ features:
       - internal/app.TestProcess05OpenCodeExitZeroProviderFailure
       - internal/app.TestNativeOpenCodeExitZeroProviderFailure
       - internal/app.TestOpenCodeStructuredAdapterCooldown
+      - internal/opencodecli.TestLegacyStreamErrorRetryHeaders
     docs:
       - docs/configuration.md
     web:
@@ -769,6 +773,7 @@ features:
       - internal/webboard/page/index.html
     tests:
       - internal/webboard.TestActSay
+      - internal/tui.TestBoardEnterAndWebSendOpenMarshalChat
     docs:
       - docs/board-and-keys.md
     web:
@@ -782,7 +787,7 @@ features:
 
   - id: TUI-CMD-marshal-chat
     status: unknown
-    name: Open or focus capability-qualified structured chat with durable turns and visible paste fallback
+    name: Open or retry structured and paste chat from the Board, with retained input, bounded recovery and scoped macOS Codex writes
     editions: [default, governed]
     sources:
       - internal/tui/commands_marshal.go
@@ -792,6 +797,16 @@ features:
       - internal/chattransport/codex.go
       - internal/chattransport/durable.go
       - internal/tui/chat_paste_outbox.go
+      - internal/tui/chat_binding.go
+      - internal/tui/tmux_native.go
+      - internal/tui/tmux_keys.go
+      - internal/tui/workspace.go
+      - internal/tui/marshal_mcp.go
+      - internal/tui/boardv2_collect_chat.go
+      - internal/tui/webboard_composer.go
+      - internal/workerlaunch/codex.go
+      - internal/workerlaunch/credential.go
+      - internal/sessionmcp/codex_relay.go
       - internal/webboard/page/index.html
     tests:
       - internal/webboard.TestFrameMarshalSays
@@ -800,6 +815,16 @@ features:
       - internal/chattransport.TestDurableCompletionDeduplicatesAcrossRestart
       - internal/chattransport.TestCodexRuntimeQualificationAndResume
       - internal/tui.TestChatPendingSurvivesFallbackSwitch
+      - internal/tui.TestStructuredChatFailureRestoresOwnerInput
+      - internal/tui.TestMarshalChatCrashLoop
+      - internal/tui.TestFailedMarshalChatHeader
+      - internal/workerlaunch.TestCodexOuterSandboxArgv
+      - internal/workerlaunch.TestCodexRuntimeWriteRules
+      - internal/workerlaunch.TestCodexAuthWriteRules
+      - internal/workerlaunch.TestCodexWorkspaceWriteRootsProtectMetadata
+      - internal/tui.TestBoardF11RetriesDeadDockedChat
+      - internal/tui.TestResumedCodexChatReplacesMarshalMCPOverrides
+      - internal/workerlaunch.TestDarwinCodexUsesMarshalProfile
       - internal/tui.TestPasteOutboxRecovery
       - internal/tui.TestBoardSayDoesNotReplayNetworkErrorAndKeepsQueued
     docs:
@@ -1055,13 +1080,16 @@ features:
       - internal/tui/commands_marshal.go
       - internal/tui/board_retry.go
       - internal/app/marshal_run_commands.go
+      - internal/app/marshal_lifecycle.go
     tests:
       - internal/app.TestQueuedRetryRetainsFreshSession
+      - internal/app.TestNativeOpenCodeExitZeroProviderFailure
       - internal/tui.TestActiveRunQueuesRetryAndNamesExecution
       - internal/tui.TestLegacyTaskCommandUsesBoundWriter
       - internal/tui.TestTaskProposalReplaysWriterReceipt
     docs:
       - docs/board-and-keys.md
+      - docs/configuration.md
     web: []
     tui:
       - routeOrCommand: /marshal retry
@@ -1860,7 +1888,7 @@ features:
         kind: control
     tui:
       - routeOrCommand: Enter
-        anchor: 'w.focusChatFromBoard(ctx)'
+        anchor: 'w.openChatFromBoard(ctx)'
         kind: control
       - routeOrCommand: y
         anchor: 'w.homeYes(ctx)'
@@ -2044,10 +2072,14 @@ features:
       - internal/tui/boardv2_cards_paused.go
       - internal/webboard/page/app.js
       - internal/tui/boardv2_cards_keys.go
+      - internal/app/runtime.go
+      - internal/app/worker_diagnostic.go
     tests:
       - internal/webboard.TestActRunsNamedPauseAction
+      - internal/app.TestRuntimeOpenCodeExitZeroProviderFailure
     docs:
       - docs/board-and-keys.md
+      - docs/configuration.md
     web:
       - routeOrCommand: "#home"
         anchor: 'setText("card-title", p.title);'
@@ -3269,15 +3301,28 @@ features:
 
   - id: edition-constants-misc
     status: unknown
-    name: Compiled edition identity and launch confinement constants (About this build)
+    name: Default provider sandboxes scope Codex planning writes and Claude worker edits
     editions: [default, governed]
     sources:
       - internal/tui/edition_extreme.go
       - internal/tui/edition_default.go
       - internal/statepath/variant_extreme.go
       - internal/statepath/variant_default.go
-    tests: []
-    docs: []
+      - internal/workerlaunch/confinement_default.go
+      - internal/workerlaunch/confinement_governed.go
+      - internal/tui/marshal_confine.go
+      - internal/adapter/claude/claude.go
+      - internal/adapter/codex/codex.go
+      - internal/doctor/doctor.go
+    tests:
+      - internal/workerlaunch.TestDefaultProviderLaunchKeepsNativeSandbox
+      - internal/tui.TestDefaultCodexMarshalChatUsesScopedWorkspaceWrite
+      - internal/adapter/claude.TestClaudeRunPropagatesModelAndUsesEditionPermissions
+      - internal/adapter/codex.TestRunUsesEditionSandboxAndNormalizesJSONL
+      - internal/doctor.TestDefaultDoctorDoesNotProbeBubblewrap
+      - internal/doctor.TestBwrapPlatformBehaviour
+    docs:
+      - docs/configuration.md
     web: []
     tui: []
 
@@ -3289,9 +3334,12 @@ features:
       - internal/tui/commands_marshal.go
       - internal/webboard/page/app.js
       - internal/tui/board_marshal_picker.go
+      - internal/tui/board_picker.go
     tests:
       - internal/tui.TestMarshalModelSwitchPersistsAndRestarts
-    docs: []
+      - internal/tui.TestMarshalModelSettlesLaunchPicker
+    docs:
+      - docs/board-and-keys.md
     web:
       - routeOrCommand: "#team"
         anchor: 'head.appendChild(el("span", "tc-role", "Marshal"));'

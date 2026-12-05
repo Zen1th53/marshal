@@ -1,12 +1,15 @@
 package opencodecli
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Observed verbatim from the installed /usr/bin/opencode 2.1.4 on 2026-10-29.
@@ -102,12 +105,10 @@ func TestTwoXWithoutStandaloneIsRejected(t *testing.T) {
 func TestWorkerEnvironmentPreservesOwnerCredentials(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		args []string
 		db   string
 	}{
-		{"current default database", []string{"run", "--standalone"}, ""},
-		{"current custom database", []string{"run", "--standalone"}, "owner.db"},
-		{"legacy", []string{"run"}, "owner.db"},
+		{"default database", ""},
+		{"configured database", "owner.db"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			source := []string{"XDG_DATA_HOME=/owner/data", "XDG_STATE_HOME=/owner/state", "OPENCODE_PTY_SOCKET_DIR=/owner/socket"}
@@ -116,7 +117,7 @@ func TestWorkerEnvironmentPreservesOwnerCredentials(t *testing.T) {
 			}
 			dirs := map[string]bool{}
 			for range 2 {
-				env, cleanup, err := WorkerEnvironment(source, tc.args)
+				env, cleanup, err := WorkerEnvironment(source)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -135,17 +136,47 @@ func TestWorkerEnvironmentPreservesOwnerCredentials(t *testing.T) {
 					t.Fatalf("worker runtime directory is not private and unique: %q, %v", dir, err)
 				}
 				dirs[dir] = true
-				wantDB := tc.db
-				if tc.name == "legacy" {
-					wantDB = filepath.Join(dir, "opencode.db")
-				}
-				if db, present := got["OPENCODE_DB"]; db != wantDB || present != (wantDB != "") || got["XDG_DATA_HOME"] != "/owner/data" {
-					t.Fatal("worker did not keep its OpenCode credential storage")
+				if db, present := got["OPENCODE_DB"]; db != tc.db || present != (tc.db != "") || got["XDG_DATA_HOME"] != "/owner/data" {
+					t.Fatal("worker did not keep its OpenCode database selection")
 				}
 				cleanup()
 				if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
 					t.Fatalf("worker state remained after cleanup: %v", err)
 				}
+			}
+		})
+	}
+}
+
+func TestLegacyStreamErrorRetryHeaders(t *testing.T) {
+	reset := time.Now().UTC().Truncate(time.Second).Add(time.Minute)
+	for _, tc := range []struct {
+		name, data string
+		delay      time.Duration
+	}{
+		{"seconds", `"responseHeaders":{"Retry-After":"10"}`, 10 * time.Second},
+		{"milliseconds take precedence", `"responseHeaders":{"Retry-After-MS":"1250","retry-after":"10"}`, 1250 * time.Millisecond},
+		{"malformed milliseconds", `"responseHeaders":{"retry-after-ms":"bad","retry-after":"3"}`, 3 * time.Second},
+		{"structured delay takes precedence", `"retryAfterMs":500,"responseHeaders":{"retry-after-ms":"900"}`, 500 * time.Millisecond},
+		{"invalid headers", `"responseHeaders":{"retry-after-ms":"1e20","retry-after":"-1"}`, 0},
+		{"HTTP date", fmt.Sprintf(`"responseHeaders":{"Retry-After":%q}`, reset.Format(http.TimeFormat)), 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var event map[string]any
+			if err := json.Unmarshal([]byte(`{"type":"error","error":{"name":"APIError","data":{"statusCode":429,"message":"try later",`+tc.data+`}}}`), &event); err != nil {
+				t.Fatal(err)
+			}
+			before := time.Now()
+			failure := ParseErrorEvent(event)
+			if failure == nil || !failure.RateLimit {
+				t.Fatalf("expected a structured rate limit, got %+v", failure)
+			}
+			if tc.name == "HTTP date" {
+				if failure.RetryAfter < time.Until(reset) || failure.RetryAfter > reset.Sub(before) {
+					t.Fatalf("delay = %v, want remaining time until %v", failure.RetryAfter, reset)
+				}
+			} else if failure.RetryAfter != tc.delay {
+				t.Fatalf("delay = %v, want %v", failure.RetryAfter, tc.delay)
 			}
 		})
 	}

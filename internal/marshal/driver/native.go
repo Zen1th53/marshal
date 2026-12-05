@@ -47,7 +47,7 @@ func (Native) Mode() marshal.WorkerMode { return marshal.Native }
 // Codex runs `codex exec --json` confined to the worktree.
 func Codex(binary string) Native {
 	return Native{Provider: "codex", Binary: orDefault(binary, "codex"), Parse: parseCodex, Args: func(r Request) []string {
-		args := []string{"exec", "--json", "-C", r.Worktree, "-s", "workspace-write"}
+		args := []string{"exec", "--json", "-C", r.Worktree, "--sandbox", "workspace-write"}
 		if r.Model != "" {
 			args = append(args, "--model", r.Model)
 		}
@@ -196,7 +196,7 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 	if openCodeWorker {
 		var removeState func()
 		var err error
-		env, removeState, err = opencodecli.WorkerEnvironment(env, argv)
+		env, removeState, err = opencodecli.WorkerEnvironment(env)
 		if err != nil {
 			cleanup()
 			return nil, nil, fmt.Errorf("prepare OpenCode worker state: %w", err)
@@ -218,10 +218,16 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 	cmd := exec.CommandContext(runCtx, n.Binary, argv...)
 	cmd.Dir = req.Worktree
 	cmd.Env = env
-	if err := workerlaunch.Prepare(cmd); err != nil {
+	closeScratch, err := workerlaunch.Prepare(cmd)
+	if err != nil {
 		cancel()
 		return nil, nil, err
 	}
+	defer func() {
+		if !started {
+			closeScratch()
+		}
+	}()
 	// A nil Stdin reads from the null device: never a terminal.
 	cmd.Stdin = nil
 	stdout := newStreamBuffer(maxStream)
@@ -267,6 +273,7 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 	go func() {
 		defer close(h.done)
 		defer cleanup()
+		defer closeScratch()
 		err := cmd.Wait()
 		code := 0
 		if err != nil {
@@ -359,8 +366,8 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 	return h, start, nil
 }
 
-// Wait assembles the hand-in once the CLI exits. A worker that exits with an
-// error still hands in: what it left is judged like any other work.
+// Wait assembles the hand-in once the CLI exits. An OpenCode stream failure
+// returns both the assembled hand-in and the stream error.
 func (n Native) Wait(ctx context.Context, h *Handle) (marshal.HandIn, error) {
 	if err := wait(ctx, h); err != nil {
 		return marshal.HandIn{}, err

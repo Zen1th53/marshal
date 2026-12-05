@@ -162,7 +162,7 @@ func TestSetupPreviewRender(t *testing.T) {
 	for _, want := range []string{
 		"commit CAPABILITIES.yaml on a detached HEAD",
 		"Workers start from your last commit (abc1234). 1 uncommitted file is not included",
-		"Workers run as you, with your file and network access and no sandbox.",
+		"Workers run as you using their provider's sandbox settings.",
 		"Anonymous telemetry is on",
 	} {
 		if !strings.Contains(got, want) {

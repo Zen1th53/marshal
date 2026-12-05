@@ -1,3 +1,5 @@
+//go:build governed && linux
+
 package workerlaunch
 
 import (
@@ -52,7 +54,7 @@ func TestPreparePinsRecognizedSandboxAlias(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(alias, "--", sandboxWorkerExecutable, workerSupervisorArg, "0", "/bin/true")
-	if err := Prepare(cmd); err != nil {
+	if _, err := Prepare(cmd); err != nil {
 		t.Fatal(err)
 	}
 	for _, arg := range cmd.Args {
@@ -76,7 +78,7 @@ func TestCommandPinsRecognizedSandboxAlias(t *testing.T) {
 		t.Fatal(err)
 	}
 	command := []string{alias, "--", sandboxWorkerExecutable, workerSupervisorArg, "0", "/bin/true"}
-	args, err := Command(command)
+	args, _, err := Command(command)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +107,7 @@ func TestPrepareDoesNotCreateInheritedTmuxDirectories(t *testing.T) {
 	t.Setenv("TMUX", filepath.Join(missing, "default")+",1,0")
 	t.Setenv("TMUX_TMPDIR", missing)
 	cmd := exec.Command("/bin/true")
-	if err := Prepare(cmd); err != nil {
+	if _, err := Prepare(cmd); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Dir(missing)); !os.IsNotExist(err) {
@@ -159,9 +161,11 @@ func TestWorkerCannotDelegateToLateHostTmux(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := Start(cmd); err != nil {
+	cleanup, err := Start(cmd)
+	if err != nil {
 		t.Fatal(err)
 	}
+	defer cleanup()
 	defer func() { cancel(); cmd.Wait() }()
 	lines := bufio.NewScanner(output)
 	if !lines.Scan() || lines.Text() != "ready" {

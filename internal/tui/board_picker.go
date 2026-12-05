@@ -24,11 +24,12 @@ import (
 
 // pickerState is the launch picker's shared state.
 type pickerState struct {
-	mu     sync.Mutex
-	open   bool
-	cands  []pickerCand
-	sel    int
-	reason string
+	selectionMu sync.Mutex
+	mu          sync.Mutex
+	open        bool
+	cands       []pickerCand
+	sel         int
+	reason      string
 }
 
 // pickerCand is one signed-in provider as the picker shows it. left is the
@@ -216,8 +217,11 @@ func (w *Workspace) candidatesForDrivers(ctx context.Context, providers []string
 // and the chat may start.
 func (w *Workspace) decideMarshalPicker(ctx context.Context) bool {
 	root := w.providerRoot()
-	saved := loadDefaultProvider(root)
 	cands := w.marshalCandidates(ctx)
+	// An explicit provider choice can arrive while startup probes candidates.
+	w.picker.selectionMu.Lock()
+	defer w.picker.selectionMu.Unlock()
+	saved := loadDefaultProvider(root)
 	if len(cands) == 0 {
 		w.openPicker(nil, 0, pickerInstallLine)
 		return true
@@ -291,10 +295,12 @@ func (w *Workspace) openPicker(cands []pickerCand, sel int, reason string) {
 	w.requestRepaint()
 }
 
-func (w *Workspace) closePicker() {
+func (w *Workspace) closePicker() bool {
 	w.picker.mu.Lock()
+	open := w.picker.open
 	w.picker.open, w.picker.cands, w.picker.reason, w.picker.sel = false, nil, "", 0
 	w.picker.mu.Unlock()
+	return open
 }
 
 // movePicker moves the selection and wraps around the ends.
@@ -357,16 +363,20 @@ func (w *Workspace) handlePickerKey(ev KeyEvent) bool {
 // records it in Activity, closes the picker and releases the held chat-start.
 // An out-of-limit candidate cannot be kept, so it does nothing.
 func (w *Workspace) confirmPicker(i int) {
+	w.picker.selectionMu.Lock()
 	w.picker.mu.Lock()
 	if !w.picker.open || i < 0 || i >= len(w.picker.cands) || w.picker.cands[i].out {
 		w.picker.mu.Unlock()
+		w.picker.selectionMu.Unlock()
 		return
 	}
 	p := w.picker.cands[i].provider
 	w.picker.open, w.picker.cands, w.picker.reason, w.picker.sel = false, nil, "", 0
 	w.picker.mu.Unlock()
 
-	if err := saveDefaultProvider(w.providerRoot(), p); err != nil {
+	err := saveDefaultProvider(w.providerRoot(), p)
+	w.picker.selectionMu.Unlock()
+	if err != nil {
 		w.logTUIError("save the Marshal model", err)
 		w.RecordActivity("The Marshal model was not saved. The details are in .marshal/logs/tui-errors.log.")
 	}

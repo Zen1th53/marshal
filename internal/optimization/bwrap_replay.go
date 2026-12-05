@@ -61,9 +61,11 @@ func (r BwrapReplayRunner) Replay(ctx context.Context, request ReplayRequest) (R
 	}
 	cmd := exec.CommandContext(ctx, wrapped.Path, wrapped.Args...)
 	cmd.Dir, cmd.Env = wrapped.Dir, wrapped.Env
-	if err := workerlaunch.Prepare(cmd); err != nil {
+	cleanup, err := workerlaunch.Prepare(cmd)
+	if err != nil {
 		return ReplayObservation{}, err
 	}
+	defer cleanup()
 	output, runErr := cmd.CombinedOutput()
 	return r.Verify(ctx, request, output, runErr)
 }

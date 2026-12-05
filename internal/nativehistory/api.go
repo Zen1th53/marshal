@@ -31,6 +31,13 @@ func WithAuthorize(check func(string) bool) Option { return func(c *Capture) { c
 func WithTimeout(timeout time.Duration) Option     { return func(c *Capture) { c.runTimeout = timeout } }
 func WithClaude(enabled bool) Option               { return func(c *Capture) { c.claude = enabled } }
 func WithChatFile(check func(string) bool) Option  { return func(c *Capture) { c.chatFile = check } }
+
+// WithCodexAdditionalCWD accepts the planner's working directory alongside
+// the original project directory recorded by older Codex conversations.
+func WithCodexAdditionalCWD(path string) Option {
+	return func(c *Capture) { c.codexAdditionalCWD = path }
+}
+
 func WithOpenCodeRun(run func(...string) ([]byte, error)) Option {
 	return func(c *Capture) {
 		// A nil runner must leave openCodeRun nil too. Wrapping nil in the

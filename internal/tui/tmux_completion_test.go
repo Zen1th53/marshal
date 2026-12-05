@@ -109,6 +109,7 @@ func TestProviderCleanupResetsShortcutBeforeRemoval(t *testing.T) {
 }
 
 func TestTaskTmuxNormalCompletionReapsDescendants(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	for _, mode := range []string{"native", "governed-runner"} {
 		t.Run(mode, func(t *testing.T) {
 			w := realTmuxWorkspace(t)

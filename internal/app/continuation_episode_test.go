@@ -265,9 +265,9 @@ func TestMarshalRoleTurnCaptureIsDeclinedWithoutReview(t *testing.T) {
 // recognizes, so the two cannot drift apart.
 func TestMarshalRoleTurnPromptCarriesCaptureMarker(t *testing.T) {
 	root := t.TempDir()
-	stdin := filepath.Join(root, "stdin.txt")
+	stdin := filepath.Join(codexFixtureLog(t), "stdin.txt")
 	stub := `#!/bin/sh
-cat > '` + stdin + `'
+cat > "$CODEX_HOME/log/stdin.txt"
 printf '%s\n' '{"type":"thread.started","thread_id":"thread-test"}'
 printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"{\"ok\":true}"}}'
 `

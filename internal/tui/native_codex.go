@@ -93,9 +93,11 @@ func (w *Workspace) runOneShotHelp(ctx context.Context, provider, binary string,
 			cmd.Env = append(cmd.Env, "CLAUDE_CONFIG_DIR="+home)
 		}
 	}
-	if err := workerlaunch.Prepare(cmd); err != nil {
+	cleanup, err := workerlaunch.Prepare(cmd)
+	if err != nil {
 		return "", err
 	}
+	defer cleanup()
 	out, err := cmd.CombinedOutput()
 	outStr := strings.TrimSpace(string(out))
 	if outStr == "" && err != nil {
@@ -471,6 +473,9 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 		if args, err = w.confineWorkspaceMarshalChat(ctx, provider, root, args); err != nil {
 			return "", marshalNotStarted(provider, fmt.Errorf("read-only launch settings failed: %w", err))
 		}
+		if provider == "codex" && codexConfigOverrides(args, codexPlannerSandboxConfig) {
+			watch.codexAdditionalCWD = statepath.Path(watch.root, "marshal")
+		}
 		// MARSHAL's private state is read through its tools only
 		// (marshal_state_guard.go), whatever the execution rights.
 		args = denyMarshalStateFiles(provider, args)
@@ -486,7 +491,7 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 	if len(marshalBrief) > 0 {
 		args, briefingEnv, dir, err = configureMarshalMCP(provider, root, args, briefingEnv, dir, "marshal", "")
 		if err == nil && w.isTmuxActive() {
-			args, briefingEnv, dir, err = w.prepareProposalMCP(provider, root, args, briefingEnv, dir)
+			args, briefingEnv, dir, err = w.prepareMarshalChatMCP(provider, root, args, briefingEnv, dir)
 		}
 		if err != nil {
 			if dir != nil {
@@ -508,7 +513,7 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 
 	if len(marshalBrief) > 0 && w.nativeChatWanted() {
 		if !w.isTmuxActive() {
-			args, briefingEnv, dir, err = w.prepareProposalMCP(provider, root, args, briefingEnv, dir)
+			args, briefingEnv, dir, err = w.prepareMarshalChatMCP(provider, root, args, briefingEnv, dir)
 			if err != nil {
 				w.noteMCPFailure("The Marshal could not start: its MCP connection failed (" + RedactContent(err.Error(), nil) + ").")
 				return "", marshalNotStarted(provider, fmt.Errorf("MCP delivery failed: %w", redactedCause{err}))
@@ -572,6 +577,10 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 		if err != nil {
 			return "", err
 		}
+		args, briefingEnv, dir, err = attachCodexMarshalRelay(provider, root, args, briefingEnv, dir)
+		if err != nil {
+			return "", marshalNotStarted(provider, err)
+		}
 	}
 	// Direct TTY takeover runs the same provider-auth preflight as the tmux
 	// path. An unsigned-in provider refuses before MARSHAL surrenders the
@@ -634,15 +643,17 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 	cmd.Dir = root
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	cmd.Env = append(workerenv.Host(os.Environ()), briefingEnv...)
-	if err := workerlaunch.Prepare(cmd); err != nil {
-		return "", err
-	}
-	if err := cmd.Start(); err != nil {
+	cleanup, err := workerlaunch.Start(cmd)
+	if err != nil {
 		return "", fmt.Errorf("start native %s: %w", label, err)
 	}
 	w.nativeProvider = provider
 	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
+	go func() {
+		err := cmd.Wait()
+		cleanup()
+		done <- err
+	}()
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -887,12 +898,13 @@ type nativeHistoryWatch struct {
 	// captureTools records tool calls and their results alongside conversation,
 	// so a later session can see what the agent actually ran and changed rather
 	// than only what it said about it.
-	captureTools bool
-	dir, root    string
-	indexPath    string
-	indexDirty   bool
-	indexSaved   bool
-	seen         map[string]string
+	captureTools       bool
+	dir, root          string
+	codexAdditionalCWD string
+	indexPath          string
+	indexDirty         bool
+	indexSaved         bool
+	seen               map[string]string
 	// resume is where the last sync stopped in each Claude history. It
 	// outlives the Capture built for each sync, so a live chat's growing
 	// history is read from there rather than decoded from the start every
@@ -932,6 +944,7 @@ func (w *nativeHistoryWatch) sharedCapture() (*nativehistory.Capture, error) {
 	}
 	return nativehistory.NewAt(provider, w.dir, w.root,
 		nativehistory.WithAuthorize(w.authorized), nativehistory.WithChatFile(w.chatFile),
+		nativehistory.WithCodexAdditionalCWD(w.codexAdditionalCWD),
 		nativehistory.WithCaptureTools(w.captureTools), nativehistory.WithIndex(w.indexPath),
 		nativehistory.WithSeen(w.seen), nativehistory.WithIndexState(w.indexSaved, w.indexDirty), nativehistory.WithResume(w.resume),
 		nativehistory.WithConsume(w.consume), nativehistory.WithObserveSession(w.observeSession),

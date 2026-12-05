@@ -642,12 +642,30 @@ func consumeMarshalDraft(root string) ([]byte, bool, error) {
 }
 
 func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
+	w.chatBinding.launchMu.Lock()
+	defer w.chatBinding.launchMu.Unlock()
 	w.tmuxMu.Lock()
 	chat := w.tmuxActiveWins["marshal-chat"]
 	unavailable := chat != nil && chat.state == "mcp-unavailable"
+	failed := chat != nil && chat.state == "failed"
+	restarting := chat != nil && chat.state == "restarting"
 	w.tmuxMu.Unlock()
 	if unavailable {
 		return "", errors.New("Marshal chat MCP is unavailable. " + chatMCPRepairInstructions)
+	}
+	if restarting {
+		return "", errors.New("Marshal chat is restarting")
+	}
+	if failed {
+		if tmuxLaunchInBackground(ctx) && ctx.Value(retryMarshalChatKey{}) == nil {
+			return "", errors.New("Marshal chat failed. Press Enter on the Board or run /marshal chat to retry.")
+		}
+		if err := w.stopTmuxChat(ctx); err != nil {
+			return "", err
+		}
+	}
+	if _, running := w.nativeChatDecisionTarget(); !running && w.nativeChatActive() {
+		w.stopNativeChat()
 	}
 	saved := loadChatBinding(w.providerRoot())
 	m := w.marshalSession()
@@ -883,9 +901,16 @@ func (w *Workspace) marshalSetModel(ctx context.Context, args []string) (string,
 		return "", busyErr
 	}
 	root := w.providerRoot()
+	w.picker.selectionMu.Lock()
 	savedDefault := loadDefaultProvider(root)
 	if err := saveDefaultProvider(root, provider); err != nil {
+		w.picker.selectionMu.Unlock()
 		return "", fmt.Errorf("The Marshal stays %s: the choice could not be saved in this project.", cur)
+	}
+	pickerWasOpen := w.closePicker()
+	w.picker.selectionMu.Unlock()
+	if pickerWasOpen {
+		defer w.releaseLaunchPending()
 	}
 	w.tmuxMu.Lock()
 	chat := copyAgentLocked(w.tmuxActiveWins["marshal-chat"])

@@ -21,6 +21,13 @@ var (
 
 const defaultCooldown = 30 * time.Minute
 
+type providerLimitError struct {
+	error
+	resetAt time.Time
+}
+
+func (e *providerLimitError) Unwrap() error { return e.error }
+
 // classifyProviderLimit inspects worker execution error and output to determine
 // if the run ended on a provider usage or rate limit, extracting the reason and cooldown.
 func classifyProviderLimit(err error, handin marshal.HandIn, h *driver.Handle) (bool, string, time.Duration) {
@@ -44,18 +51,22 @@ func classifyProviderLimitAt(err error, handin marshal.HandIn, h *driver.Handle,
 	// Only real limit text counts: informational JSON events such as a
 	// rate_limit_event with status "allowed" are dropped first.
 	limitText := providerLimitText(fullText)
+	var limitErr *providerLimitError
 	var streamErr *opencodecli.StreamError
 	if !errors.As(err, &streamErr) && h != nil {
 		_, runErr, _ := h.Outcome()
 		errors.As(runErr, &streamErr)
 	}
-	isLimit := lineNamesLimit(strings.ToLower(limitText)) || streamErr != nil && streamErr.RateLimit
+	isLimit := errors.As(err, &limitErr) || lineNamesLimit(strings.ToLower(limitText)) || streamErr != nil && streamErr.RateLimit
 
 	if !isLimit || !failed {
 		return false, "", 0
 	}
 
 	reason := extractLimitReason(limitText)
+	if limitErr != nil && !limitErr.resetAt.IsZero() {
+		return true, reason, max(limitErr.resetAt.Sub(now), 0)
+	}
 	if streamErr != nil && streamErr.RetryAfter > 0 {
 		return true, reason, streamErr.RetryAfter
 	}

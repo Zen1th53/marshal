@@ -10,9 +10,11 @@ import (
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/sessionmcp"
 	"github.com/Zen1th53/marshal/internal/statepath"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 )
@@ -61,6 +63,72 @@ func insertBeforeKickoff(provider, _ string, args, flags []string) []string {
 	// Global options precede the user's own subcommand and arguments, so the
 	// provider never parses them as arguments of that subcommand.
 	return append(append([]string(nil), flags...), args...)
+}
+
+// prepareMarshalChatMCP keeps the existing role and proposal binding when
+// the macOS filesystem sandbox moves outside Codex and its MCP subprocesses.
+func (w *Workspace) prepareMarshalChatMCP(provider, root string, args, env []string, dir *briefingDir) ([]string, []string, *briefingDir, error) {
+	args, env, dir, err := w.prepareProposalMCP(provider, root, args, env, dir)
+	if err != nil {
+		return args, env, dir, err
+	}
+	return attachCodexMarshalRelay(provider, root, args, env, dir)
+}
+
+func attachCodexMarshalRelay(provider, root string, args, env []string, dir *briefingDir) ([]string, []string, *briefingDir, error) {
+	if !workerlaunch.OSConfinement || runtime.GOOS != "darwin" || provider != "codex" || !codexConfigOverrides(args, "default_permissions") || dir != nil && dir.closeRelay != nil {
+		return args, env, dir, nil
+	}
+	args, _, err := applyBriefing(provider, root, args, "Use the launch's TMPDIR for temporary files before atomically renaming file proposals into the proposal inbox. Keep local design scratch there and submit design records through the runtime.", injectDeveloperInstructions)
+	if err != nil {
+		return nil, nil, dir, err
+	}
+	if dir == nil {
+		dir, err = newBriefingDir(root, provider)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+	}
+	role := "marshal"
+	if !nativeMarshalAuthority {
+		role = "session"
+	}
+	path, cleanup, err := sessionmcp.StartCodexRelay(marshalMCPBinary(), marshalMCPServerArgs(root, role, ""), sessionmcp.CodexMCPRelayEnv(env))
+	if err != nil {
+		return nil, nil, dir, err
+	}
+	dir.closeRelay = cleanup
+	data, _ := json.Marshal([]string{"-U", path})
+	flags := []string{"-c", `mcp_servers.marshal.command="/usr/bin/nc"`, "-c", "mcp_servers.marshal.args=" + string(data)}
+	return replaceCodexMarshalMCP(root, args, flags), env, dir, nil
+}
+
+// Remove direct stdio overrides before inserting the relay, including on
+// resume when there is no kickoff cue and global flags go first.
+func replaceCodexMarshalMCP(root string, args, flags []string) []string {
+	filtered := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			filtered = append(filtered, args[i:]...)
+			break
+		}
+		start := i
+		option, value, inline := strings.Cut(arg, "=")
+		if option == "-c" || option == "--config" {
+			if !inline && i+1 < len(args) {
+				i++
+				value = args[i]
+			}
+			key, _, _ := strings.Cut(value, "=")
+			switch strings.TrimSpace(key) {
+			case "mcp_servers.marshal.command", "mcp_servers.marshal.args":
+				continue
+			}
+		}
+		filtered = append(filtered, args[start:i+1]...)
+	}
+	return insertBeforeKickoff("codex", root, filtered, flags)
 }
 
 func configureCodexMCP(root string, args []string, role, taskID string) []string {
@@ -242,6 +310,13 @@ func configureMarshalMCP(provider, root string, args, env []string, dir *briefin
 	var err error
 	switch canonical {
 	case "codex":
+		if marshalChat && !workerlaunch.OSConfinement && codexConfigOverrides(args, codexPlannerSandboxConfig) {
+			briefing := fmt.Sprintf("The project root is %q. Your session starts in the plan output directory. Resolve project-relative paths in the protocol against the project root, including the plan pack, draft, ready marker and proposals.", root)
+			args, _, err = applyBriefing(provider, root, args, briefing, injectDeveloperInstructions)
+			if err != nil {
+				return nil, nil, dir, err
+			}
+		}
 		args = configureCodexMCP(root, args, role, taskID)
 		if dir != nil && dir.mcpToken != "" {
 			args = insertBeforeKickoff("codex", root, args, []string{"-c", `mcp_servers.marshal.env_vars=["MARSHAL_MCP_TOKEN"]`})

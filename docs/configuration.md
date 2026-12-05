@@ -3,7 +3,7 @@
 Marshal provides project-level configuration files, in-session TUI settings, CLI flags, and environment variables.
 
 > [!WARNING]
-> **Host Execution Notice**: Worker processes execute directly on your host machine under your user account without a sandbox. Worktrees isolate Git changes, not system calls or process execution. The Marshal plans and approves the work itself; accepting the architecture is your one gate, so review it before you accept, and stop the run at any time with `Ctrl+X`.
+> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. Worktrees isolate Git changes, not system calls or process execution. The Marshal plans and approves the work itself; accepting the architecture is your one gate, so review it before you accept, and stop the run at any time with `Ctrl+X`.
 
 ---
 
@@ -161,11 +161,11 @@ How many workers run at once depends on the edition.
 
 `0` returns a limit to its default. `failover-order` takes provider names separated by commas, spaces or `->`. To keep work away from a provider, switch it off with its `<provider>-enabled` setting. The Web Board shows the limits in **DEFAULTS · this project** and in the Lanes title (`limit claude 4 · agy 4 · total 12`).
 
-To run up to three workers on one OpenCode model in the default edition, sign in to OpenCode and run `/harness verify opencode opencode-go/kimi-k3.1-pro`. Set `/marshal settings opencode-limit 3`, keep `global-cap` at three or higher, and turn on execution with `/ultra start` before drafting the plan. Ask the Marshal to assign three independent tasks to OpenCode and check that all three routes show the intended model before approving. Give each task exact, non-overlapping file paths. One registration or runtime-provisioned worker identity can serve all three tasks. Each invocation has its own worktree and session. OpenCode 2.x host workers use the owner’s OpenCode database for saved sign-ins and credential refresh. OpenCode stores the distinct worker sessions in that same database. Each standalone worker has its own runtime state and PTY socket directory, which Marshal removes when the worker exits.
+To run up to three workers on one OpenCode model in the default edition, sign in to OpenCode and run `/harness verify opencode opencode-go/kimi-k3.1-pro`. Set `/marshal settings opencode-limit 3`, keep `global-cap` at three or higher, and turn on execution with `/ultra start` before drafting the plan. Ask the Marshal to assign three independent tasks to OpenCode and check that all three routes show the intended model before approving. Give each task exact, non-overlapping file paths. One registration or runtime-provisioned worker identity can serve all three tasks. Each invocation has its own worktree and session. OpenCode 1.x and 2.x host workers keep their sessions in the configured OpenCode database, where OpenCode can inspect or resume them. OpenCode 2.x also uses that database for saved sign-ins and credential refresh. Each host worker has its own runtime state and PTY socket directory, which Marshal removes when the worker exits.
 
 The provider limit is shared by every model on that provider, so three lanes on the same model use three slots. The same rule applies to Codex, Claude and, where available, Antigravity. The approved plan's settings, dependency and scope checks, provider cooldowns and usage limits still govern when a task can start.
 
-OpenCode can exit with status zero after reporting a failure in its JSON stream. Marshal treats the attempt as failed and uses the provider’s reported retry delay when available for cooldown or a quota pause, according to the execution route and edition. Failure details include the redacted provider message and omit upstream response bodies. Authentication failures and other stream errors do not trigger quota cooldown.
+OpenCode can exit with status zero after reporting a failure in its JSON stream. Marshal recognizes structured quota errors and uses the provider’s reset time, including OpenCode 1.x retry headers, for cooldown or a quota pause according to the execution route and edition. Authentication failures and other stream errors do not trigger quota cooldown. When a native worker leaves a partial result after a non-quota, non-authentication stream failure, Marshal retains the hand-in and returns the task so it can retry from that commit. Governed failure details show the redacted structured provider message when available and a generic summary otherwise.
 
 ### Budgets and Units
 
@@ -278,14 +278,29 @@ IDs; its delivery status reflects that limitation.
 
 `marshal tui --serve-host` starts or attaches to a detached `marshal serve` host
 and opens a client runtime that cannot take lifecycle ownership. Closing that
-client leaves the host and Board running. Operator mutations and Board links are
-enabled only after the service's real worker confinement proof passes. A failed
-or unavailable proof keeps observation available and reports why mutations are
-disabled. The Board's **Approve delivery** control previews and confirms the exact
-run revision; the host rechecks verification and delivery bindings before moving
-the target branch. Reattaching a terminal observes the same host and final run.
+client leaves the host and Board running. The operator socket requires a bearer
+token for mutations and Board links. Marshal removes operator credentials from
+provider environments in both editions. Governed also requires the service's
+worker confinement proof before accepting the token. A failed or unavailable
+proof keeps observation available and reports why mutations are disabled.
+The Board's **Approve delivery** control previews and confirms the exact run
+revision. The host rechecks verification and delivery bindings before moving the
+target branch. Reattaching a terminal observes the same host and final run.
 
-On Linux amd64 and arm64, workers use a private PID namespace and the host network, with
+## Provider sandboxes and governed confinement
+
+The default edition launches providers with their own sandbox and permission
+settings. The Codex planner uses Codex's workspace-write sandbox with the
+plan output directory as its working directory and the proposal directory as
+its only additional writable root. It can read project source and write the
+plan pack, draft JSON, ready marker, and file proposals under `.marshal`.
+Codex workers use workspace-write rooted at the task worktree. Claude workers
+dispatched through Process 05 use Claude Code's `acceptEdits` permission mode.
+Antigravity and OpenCode use their provider-specific permission settings.
+Marshal Doctor does not require bubblewrap or Seatbelt in the default edition.
+
+The governed edition adds Marshal's OS confinement. On Linux amd64 and arm64,
+its launch boundary uses a private PID namespace and the host network, with
 private tmpfs mounts over the operator directory and known tmux socket
 directories. A seccomp supervisor excludes every other host Unix socket pathname;
 only exact host-registered worker API and MCP relay endpoints are exceptions.
@@ -316,6 +331,38 @@ worker API and MCP relay paths. Socket and directory descriptors supplied before
 launch are refused on both platforms. Trusted launchers remain responsible for
 protocol descriptors attached afterward. Revoking a worker endpoint affects new
 launches; it does not recall existing connections.
+On macOS, the governed edition uses Marshal's Seatbelt profile for Codex
+launches with read-only or workspace-write settings. Codex uses
+`danger-full-access` inside that boundary to avoid a second Seatbelt application,
+which can fail at startup with `sandbox_apply: Operation not permitted`.
+The enclosing profile still protects
+operator credentials and sockets. The planner has read-only project access,
+with write access to its private per-launch temporary directory and these
+outputs under the edition's state directory:
+
+- `marshal/plan/REQUIREMENTS.md`, `marshal/plan/00_INDEX.md`, and `marshal/plan/tasks/<id>.md`
+- `marshal/plan-draft.json` and `marshal/plan-draft.json.ready`
+- `proposals/<request-id>.json` for the file proposal channel, published from the private temporary directory
+
+Direct access to private state is denied. Codex checks have read-only project
+access. Workspace-write launches can edit the effective Codex working directory
+and explicit `--add-dir` roots. The profile protects `.git`, `.codex`, `.agents`,
+and `.aws` in those roots. Marshal removes the private temporary directory when
+the launch fails or the process exits.
+
+Confined Codex launches can write their runtime session, thread locks, log and
+state paths under the provider home. The profile also grants writes to
+`auth.json` and its atomic replacement file. Configuration and other credential
+files stay read-only. Codex 0.171 requires a writable `auth.json.lock` to commit
+file-backed credentials, so automatic refresh can still fail under this profile.
+
+The outer profile permits Codex's IP connection to its model provider.
+Tool commands started by Codex share that IP access. The governed macOS
+profile does not enforce Codex's per-tool network restriction. The planner's
+scoped MCP service handles proposal submissions through its launch-specific
+Unix relay. Codex launches outside Marshal's macOS boundary retain their
+provider sandbox settings.
+
 Trusted terminal presentation relays and the egress bootstrap stay outside the
 worker boundary; they run fixed host code, never provider commands. They do not
 add terminal or egress sockets to the worker allowlist.

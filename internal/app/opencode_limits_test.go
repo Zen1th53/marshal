@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -14,17 +16,21 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 )
 
-var openCodeErrorCases = []struct {
+type openCodeErrorCase struct {
 	name, message string
-	quota         bool
-}{
-	{"quota", "OpenCode Go usage limit reached", true},
-	{"auth", "401 unauthorized: sign in to check your quota", false},
-	{"other", "provider unavailable", false},
+	delay         time.Duration
+}
+
+var openCodeErrorCases = []openCodeErrorCase{
+	{"quota", "OpenCode Go usage limit reached", openCodeRetryDelay},
+	{"auth", "401 unauthorized: sign in to check your quota", 0},
+	{"other", "provider unavailable", 0},
 }
 
 const openCodeTestSecret = "sk-exampletestcredential1234567890"
 const openCodeRetryDelay = 4*time.Hour + 123*time.Millisecond
+const openCodeShortLimitMessage = "try again shortly"
+const openCodeShortRetryDelay = 10 * time.Second
 
 type openCodeErrorRunner string
 
@@ -34,6 +40,8 @@ func (r openCodeErrorRunner) stream() string {
 		return fmt.Sprintf(`{"type":"error","sessionID":"ses-test","error":{"type":"provider.go-limit","message":%q,"status":429,"retryAfterMs":14400123,"response":{"body":"opaque-upstream-response"}}}`, string(r))
 	case openCodeErrorCases[1].message:
 		return fmt.Sprintf(`{"type":"error","sessionID":"ses-test","error":{"type":"provider.auth","message":%q,"status":401,"response":{"body":"opaque-upstream-response"}}}`, string(r)+" (token: "+openCodeTestSecret+")\nopaque-upstream-response")
+	case openCodeShortLimitMessage:
+		return fmt.Sprintf(`{"type":"error","sessionID":"ses-test","error":{"message":%q,"status":429,"retryAfterMs":%d}}`, string(r), openCodeShortRetryDelay.Milliseconds())
 	default:
 		return fmt.Sprintf(`{"type":"error","sessionID":"ses-test","error":{"name":"APIError","data":{"message":%q}}}`, string(r))
 	}
@@ -46,7 +54,11 @@ func (r openCodeErrorRunner) Run(_ context.Context, cmd adapter.Command) (adapte
 	case "--help":
 		return adapter.ProcessResult{Stdout: []byte("run --format json --model")}, nil
 	}
-	return adapter.ProcessResult{Stdout: []byte(r.stream())}, nil
+	stderr := []byte("ERROR " + openCodeTestSecret + " opaque-upstream-response")
+	if r == "" {
+		return adapter.ProcessResult{ExitCode: 1, Stderr: stderr}, nil
+	}
+	return adapter.ProcessResult{Stdout: []byte(r.stream()), Stderr: stderr}, nil
 }
 
 func checkOpenCodeCooling(t *testing.T, want bool) {
@@ -56,11 +68,11 @@ func checkOpenCodeCooling(t *testing.T, want bool) {
 	}
 }
 
-func checkOpenCodeReset(t *testing.T, started time.Time) {
+func checkOpenCodeReset(t *testing.T, started time.Time, delay time.Duration) {
 	t.Helper()
 	until, _, ok := providerHealth.CooldownUntil("opencode")
-	if !ok || until.Before(started.Add(openCodeRetryDelay)) || until.After(time.Now().Add(openCodeRetryDelay)) {
-		t.Fatalf("OpenCode reset = %v, want %v after observation", until, openCodeRetryDelay)
+	if !ok || until.Before(started.Add(delay)) || until.After(time.Now().Add(delay)) {
+		t.Fatalf("OpenCode reset = %v, want %v after observation", until, delay)
 	}
 }
 
@@ -85,11 +97,12 @@ func TestOpenCodeStructuredAdapterCooldown(t *testing.T) {
 	}
 	p := observedTaskProvider{runtime: &Runtime{}, provider: "opencode"}
 	p.noteOpenCodeLimit(result, nil)
-	checkOpenCodeReset(t, started)
+	checkOpenCodeReset(t, started, openCodeRetryDelay)
 }
 
 func TestRuntimeOpenCodeExitZeroProviderFailure(t *testing.T) {
-	for _, tc := range openCodeErrorCases {
+	cases := append(openCodeErrorCases[:len(openCodeErrorCases):len(openCodeErrorCases)], openCodeErrorCase{"no structured error", "", 0})
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			providerHealth.Clear("opencode")
 			t.Cleanup(func() { providerHealth.Clear("opencode") })
@@ -110,13 +123,18 @@ func TestRuntimeOpenCodeExitZeroProviderFailure(t *testing.T) {
 				checkOpenCodeCooling(t, false)
 				return
 			}
-			if err != nil || result.Status != "failed" || result.ExitStatus != 0 || !strings.Contains(result.providerFailure, tc.message) {
-				t.Fatalf("expected an exit-zero failure with provider detail, got %+v, %v", result, err)
+			wantExit, wantDetail := 0, tc.message
+			if wantDetail == "" {
+				wantExit, wantDetail = 1, openCodeFailureSummary
+			}
+			if err != nil || result.Status != "failed" || result.ExitStatus != wantExit || !strings.Contains(result.providerFailure, wantDetail) {
+				t.Fatalf("expected a failure with safe provider detail, got %+v, %v", result, err)
 			}
 			checkSafeOpenCodeFailure(t, result.providerFailure)
-			checkOpenCodeCooling(t, tc.quota)
-			if tc.quota {
-				checkOpenCodeReset(t, started)
+			if tc.delay > 0 {
+				checkOpenCodeReset(t, started, tc.delay)
+			} else {
+				checkOpenCodeCooling(t, false)
 			}
 		})
 	}
@@ -136,8 +154,11 @@ func TestNativeOpenCodeExitZeroProviderFailure(t *testing.T) {
 			fake.draft.Tasks[0].Worker, fake.draft.Tasks[0].Mode = "opencode", marshal.Native
 			s.Model = fake
 			native := driver.OpenCode("/bin/sh")
-			native.Args = func(driver.Request) []string {
-				return []string{"-c", `printf '%s\n' "$1"; exit 0`, "opencode", openCodeErrorRunner(tc.message).stream()}
+			native.Args = func(req driver.Request) []string {
+				if req.Brief == "continue with partial output" {
+					return []string{"-c", "true"}
+				}
+				return []string{"-c", `printf '%s\n' partial > a.txt; printf '%s\n' "$1"`, "opencode", openCodeErrorRunner(tc.message).stream()}
 			}
 			s.Drivers = map[string]driver.Driver{"opencode": native}
 			startIntegrityRun(t, s, marshal.Budget{})
@@ -151,13 +172,13 @@ func TestNativeOpenCodeExitZeroProviderFailure(t *testing.T) {
 				t.Fatalf("expected exit-zero stream failure, got %+v, %v (done=%v)", observed, streamErr, done)
 			}
 			checkSafeOpenCodeFailure(t, streamErr.Error()+"\n"+observed.Output)
-			checkOpenCodeCooling(t, tc.quota && providerLimitFallback)
-			if tc.quota {
-				if limited, _, delay := classifyProviderLimitAt(streamErr, handin, dispatch.Handle, s.clock()); !limited || delay != openCodeRetryDelay {
+			checkOpenCodeCooling(t, tc.delay > 0 && providerLimitFallback)
+			if tc.delay > 0 {
+				if limited, _, delay := classifyProviderLimitAt(streamErr, handin, dispatch.Handle, s.clock()); !limited || delay != tc.delay {
 					t.Fatalf("OpenCode native classification = %v, %v", limited, delay)
 				}
 				if providerLimitFallback {
-					checkOpenCodeReset(t, started)
+					checkOpenCodeReset(t, started, tc.delay)
 				}
 			}
 			run, _, loadErr := s.load(ctx, "run")
@@ -165,7 +186,7 @@ func TestNativeOpenCodeExitZeroProviderFailure(t *testing.T) {
 				t.Fatal(loadErr)
 			}
 			switch {
-			case tc.quota:
+			case tc.delay > 0:
 				wantCode := marshal.CodeProviderLimit
 				if providerLimitFallback {
 					wantCode = marshal.CodeProviderQuota
@@ -181,6 +202,21 @@ func TestNativeOpenCodeExitZeroProviderFailure(t *testing.T) {
 			default:
 				if err == nil || !strings.Contains(err.Error(), tc.message) || handin.ResultCommit == "" {
 					t.Fatalf("expected a hand-in with the stream failure, got %+v, %v", handin, err)
+				}
+				if handin.ResultCommit == handin.BaseCommit || run.Tasks[0].State != marshal.Returned || run.Tasks[0].ResultCommit != handin.ResultCommit {
+					t.Fatalf("expected a returned task with its partial commit, got %+v", run.Tasks[0])
+				}
+				stored, err := s.Store.GetMarshalHandIn(ctx, "run", "a", 1)
+				if err != nil || stored.Value.ResultCommit != handin.ResultCommit {
+					t.Fatalf("partial hand-in was not stored: %+v, %v", stored, err)
+				}
+				retry, err := s.Dispatch(ctx, "run", "a", "continue with partial output")
+				if err != nil {
+					t.Fatalf("retry refused the partial commit: %v", err)
+				}
+				t.Cleanup(func() { _ = retry.Driver.Cancel(retry.Handle) })
+				if data, err := os.ReadFile(filepath.Join(retry.Handle.Worktree(), "a.txt")); err != nil || string(data) != "partial\n" {
+					t.Fatalf("retry did not retain partial output: %q, %v", data, err)
 				}
 			}
 		})

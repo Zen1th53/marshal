@@ -1,11 +1,17 @@
 package sessionmcp
 
 import (
+	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 func TestMarshalMCPInvocationConfiguration(t *testing.T) {
@@ -30,7 +36,11 @@ func TestMarshalMCPInvocationConfiguration(t *testing.T) {
 				if args[len(args)-1] != "prompt" {
 					t.Fatal("MCP flags replaced the prompt")
 				}
-				if !strings.Contains(strings.Join(args, " "), "--role") {
+				if workerlaunch.OSConfinement && runtime.GOOS == "darwin" {
+					if !strings.Contains(strings.Join(args, " "), `mcp_servers.marshal.command="/usr/bin/nc"`) {
+						t.Fatal("missing scoped relay")
+					}
+				} else if !strings.Contains(strings.Join(args, " "), "--role") {
 					t.Fatal("missing fixed role")
 				}
 			}
@@ -79,6 +89,45 @@ func TestMarshalProviderMatchesConfigureMarshal(t *testing.T) {
 		cleanup()
 		if (err == nil) != MarshalProvider(provider) {
 			t.Fatalf("%s: MarshalProvider=%v but ConfigureMarshal err=%v", provider, MarshalProvider(provider), err)
+		}
+	}
+}
+
+func TestDarwinCodexMCPRelayIsScopedAndReconnects(t *testing.T) {
+	if !workerlaunch.OSConfinement {
+		t.Skip("requires Marshal OS confinement in the governed edition")
+	}
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS relay")
+	}
+	if err := exec.Command("/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)", "/usr/bin/true").Run(); err != nil {
+		t.Skipf("test runner is already sandboxed: %v", err)
+	}
+	socket, closeRelay, err := StartCodexRelay("/bin/cat", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(closeRelay)
+	if out, err := workerlaunch.CombinedOutput(exec.Command("/usr/bin/nc", "-z", "-U", socket)); err == nil {
+		t.Fatalf("unrelated worker socket access: %v: %s", err, out)
+	}
+
+	binary := filepath.Join(t.TempDir(), "codex")
+	if err := os.WriteFile(binary, []byte("#!/bin/sh\nexec /usr/bin/nc -U \"$TEST_RELAY\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := json.Marshal([]string{"-U", socket})
+	root := t.TempDir()
+	for _, input := range []string{"first turn\n", "resumed turn\n"} {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		cmd := exec.CommandContext(ctx, binary, "exec", "-s", "read-only", "-c", "mcp_servers.marshal.args="+string(data))
+		cmd.Dir = root
+		cmd.Env = append(os.Environ(), "TEST_RELAY="+socket)
+		cmd.Stdin = strings.NewReader(input)
+		output, err := workerlaunch.Output(cmd)
+		cancel()
+		if err != nil || string(output) != input {
+			t.Fatalf("scoped relay: wanted %q, got %q, %v", input, output, err)
 		}
 	}
 }

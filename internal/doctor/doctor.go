@@ -349,6 +349,18 @@ func Check(ctx context.Context, root string, options Options) Report {
 		sandboxRun = sandboxProbeOutput
 	}
 	probeBwrap(ctx, lookup, sandboxRun, add)
+	if workerlaunch.OSConfinement && runtime.GOOS == "darwin" {
+		const seatbelt = "/usr/bin/sandbox-exec"
+		lookupSandbox := options.Lookup
+		if lookupSandbox == nil {
+			lookupSandbox = exec.LookPath
+		}
+		if _, err := lookupSandbox(seatbelt); err != nil {
+			add(Result{Name: "sandbox-exec", Verdict: Degraded, Method: "executable lookup", Capability: "Marshal OS confinement unavailable", Detail: "sandbox-exec is missing"})
+		} else {
+			add(success("sandbox-exec", "executable lookup", "Seatbelt launcher is available"))
+		}
+	}
 	if secureDirectory(layout.Artifacts) {
 		add(success("artifacts", "stat artifacts", "artifact directory is writable and mode 0700"))
 	} else {
@@ -465,6 +477,10 @@ func probeBwrap(ctx context.Context, lookup func(string) (string, error), run fu
 }
 
 func probeBwrapForOS(ctx context.Context, goos string, lookup func(string) (string, error), run func(context.Context, string, ...string) (string, error), add func(Result)) {
+	if !workerlaunch.OSConfinement {
+		add(Result{Name: "bwrap", Verdict: Optional, Method: "edition check", Capability: "provider sandbox", Detail: "default edition uses provider sandboxes"})
+		return
+	}
 	if goos == "darwin" {
 		add(Result{Name: "bwrap", Verdict: Optional, Method: "platform check", Capability: "Linux namespace isolation only", Detail: "bubblewrap is Linux-only; not required on macOS"})
 		return

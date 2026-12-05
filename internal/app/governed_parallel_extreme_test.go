@@ -26,6 +26,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/goalintake"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/sessionmcp"
@@ -43,7 +44,8 @@ type parallelOpenCodeRunner struct {
 }
 
 func TestProcess05OpenCodeExitZeroProviderFailure(t *testing.T) {
-	for _, tc := range openCodeErrorCases {
+	cases := slices.Concat(openCodeErrorCases, []openCodeErrorCase{{"short quota", openCodeShortLimitMessage, openCodeShortRetryDelay}})
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			providerHealth.Clear("opencode")
 			t.Cleanup(func() { providerHealth.Clear("opencode") })
@@ -72,6 +74,7 @@ func TestProcess05OpenCodeExitZeroProviderFailure(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			started := time.Now()
 			executed, err := service.ExecuteRun(ctx, run.RunID)
 			if err == nil && executed.State == execution.RunNeedsApproval {
 				if err := service.Approve(ctx, executed.Tasks["fix"].ApprovalID, "operator", "reviewed"); err != nil {
@@ -83,7 +86,43 @@ func TestProcess05OpenCodeExitZeroProviderFailure(t *testing.T) {
 				t.Fatalf("expected a failed Process 05 task with provider detail, got %+v, %v", executed, err)
 			}
 			checkSafeOpenCodeFailure(t, executed.Tasks["fix"].LastFailureReason)
-			checkOpenCodeCooling(t, tc.quota)
+			if tc.delay > 0 {
+				checkOpenCodeReset(t, started, tc.delay)
+			} else {
+				checkOpenCodeCooling(t, false)
+			}
+			stored, loadErr := service.GetRun(ctx, run.RunID)
+			if loadErr != nil {
+				t.Fatal(loadErr)
+			}
+			task := stored.Tasks["fix"]
+			if tc.delay > 0 {
+				// The direct execution fixture may remove its failed worker
+				// worktree. Give the Marshal bridge a checkout to scan.
+				task.WorktreePath = runtimeRepo(t).Path()
+				stored.Tasks["fix"] = task
+				if _, armErr := r.armHoneypot(task.WorktreePath); armErr != nil {
+					t.Fatal(armErr)
+				}
+			}
+			dispatchRequest := driver.Request{Task: marshal.Task{PlanTaskID: task.TaskID, Worker: "opencode"}}
+			failure := r.process05ProviderFailure(ctx, dispatchRequest, &stored, errors.New("one or more tasks failed"))
+			var limitErr *providerLimitError
+			if tc.delay == 0 {
+				if limited, _, _ := classifyProviderLimitAt(failure, marshal.HandIn{}, nil, time.Now()); limited {
+					t.Fatalf("classified a non-quota failure as a limit: %v", failure)
+				}
+				return
+			}
+			if !errors.As(failure, &limitErr) || limitErr.resetAt.Before(started.Add(tc.delay)) || limitErr.resetAt.After(time.Now().Add(tc.delay)) {
+				t.Fatalf("Process 05 did not preserve its %v reset: %v, %+v", tc.delay, failure, limitErr)
+			}
+			if limited, _, delay := classifyProviderLimitAt(failure, marshal.HandIn{}, nil, limitErr.resetAt.Add(-2*time.Second)); !limited || delay != 2*time.Second {
+				t.Fatalf("Process 05 classification = %v, %v, want true, 2s", limited, delay)
+			}
+			if limited, _, delay := classifyProviderLimitAt(failure, marshal.HandIn{}, nil, limitErr.resetAt); !limited || delay != 0 {
+				t.Fatalf("expired Process 05 classification = %v, %v, want true, 0s", limited, delay)
+			}
 		})
 	}
 }

@@ -160,9 +160,11 @@ func (s *subscriptionSource) runRefresh(ctx context.Context) error {
 	if err != nil {
 		return ErrCredentialBroker
 	}
-	if workerlaunch.Start(cmd) != nil {
+	cleanup, err := workerlaunch.Start(cmd)
+	if err != nil {
 		return ErrCredentialBroker
 	}
+	defer cleanup()
 	defer func() { _ = input.Close(); _ = cmd.Process.Kill(); _ = cmd.Wait() }()
 	if _, err = io.WriteString(input, "{\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"marshal\",\"version\":\"0.0.5\"},\"capabilities\":null}}\n"); err != nil {
 		return ErrCredentialBroker

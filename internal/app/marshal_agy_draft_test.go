@@ -28,7 +28,7 @@ func fourProviderMarshalDraft(t *testing.T) []byte {
 func TestMarshalDraftPromptMatchesPrivateAGYAdmission(t *testing.T) {
 	data := fourProviderMarshalDraft(t)
 	bin := os.Getenv("PATH")
-	captured := filepath.Join(bin, "captured-prompt")
+	captured := filepath.Join(codexFixtureLog(t), "captured-prompt")
 	event, err := json.Marshal(map[string]any{"type": "item.completed", "item": map[string]any{"type": "agent_message", "text": string(data)}})
 	if err != nil {
 		t.Fatal(err)

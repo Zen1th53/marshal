@@ -26,8 +26,9 @@ func (s *Server) WithBoardLinks(link func() (string, error)) *Server {
 	return s
 }
 
-// NewConfinedOperatorServer requires a successful real worker confinement probe
-// before operator mutations can be authenticated. A nil credential is read-only.
+// NewConfinedOperatorServer authenticates mutations with the private operator
+// token and requires a successful confinement probe in governed builds.
+// A nil credential is read-only.
 func NewConfinedOperatorServer(runtime *app.Runtime, host control.Client, credential *workerlaunch.Credential) *Server {
 	s := NewServer(runtime)
 	s.operatorStreamLifetime = 5 * time.Minute

@@ -10,6 +10,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/adapter"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 const probeHelp = "--output-format --permission-mode --permission-prompts --strict-mcp-config --add-dir --resume"
@@ -172,7 +173,7 @@ func TestClaudeProbeRejectsIncompleteMetadata(t *testing.T) {
 	}
 }
 
-func TestGovernedClaudeRunPropagatesModel(t *testing.T) {
+func TestClaudeRunPropagatesModelAndUsesEditionPermissions(t *testing.T) {
 	const model = "claude-sonnet-4-5"
 	worktree := "/tmp/worktree"
 	var captured adapter.Command
@@ -212,8 +213,12 @@ func TestGovernedClaudeRunPropagatesModel(t *testing.T) {
 	if !hasArg(captured.Args, "-p") {
 		t.Fatalf("governed print mode must remain in %q", captured.Args)
 	}
-	if value, ok := argValue(captured.Args, "--permission-mode"); !ok || value != "bypassPermissions" {
-		t.Fatalf("governed permission mode must remain intact, got %q (present=%v)", value, ok)
+	wantMode := "acceptEdits"
+	if workerlaunch.OSConfinement {
+		wantMode = "bypassPermissions"
+	}
+	if value, ok := argValue(captured.Args, "--permission-mode"); !ok || value != wantMode {
+		t.Fatalf("permission mode = %q (present=%v), want %q", value, ok, wantMode)
 	}
 	if value, ok := argValue(captured.Args, "--permission-prompts"); !ok || value != "none" {
 		t.Fatalf("governed permission prompts must remain fail-closed, got %q (present=%v)", value, ok)
@@ -226,8 +231,9 @@ func TestGovernedClaudeRunPropagatesModel(t *testing.T) {
 func TestGovernedClaudeRunSuccess(t *testing.T) {
 	runner := &mockRunner{
 		runFunc: func(ctx context.Context, cmd adapter.Command) (adapter.ProcessResult, error) {
-			want := []string{"--output-format", "json", "--permission-mode", "bypassPermissions", "--permission-prompts", "none"}
-			if len(cmd.Args) != 8 || cmd.Args[0] != "-p" || !slices.Equal(cmd.Args[2:], want) {
+			if len(cmd.Args) != 8 || cmd.Args[0] != "-p" ||
+				!slices.Equal(cmd.Args[2:4], []string{"--output-format", "json"}) ||
+				!slices.Equal(cmd.Args[6:], []string{"--permission-prompts", "none"}) {
 				t.Fatalf("governed argv = %q", cmd.Args)
 			}
 			output := `{"session_id":"claude-sess-1","result":"Task completed successfully"}`

@@ -10,7 +10,7 @@ import (
 
 // hostWorkersNotice is the one-time notice the Marshal build prints before
 // the first launch. Startup's env.sandbox summary says the same thing.
-const hostWorkersNotice = "Marshal workers run on the host without a sandbox, with your account's file access and network access. Use a dedicated project directory and review commands before starting workers."
+const hostWorkersNotice = "Marshal workers run on the host using their provider's sandbox settings. Use a dedicated project directory and review commands before starting workers."
 
 func usesProject(args []string) bool {
 	if len(args) == 0 {

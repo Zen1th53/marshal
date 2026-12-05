@@ -385,7 +385,7 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 		return true
 	}
 	if event.Type == KeyEnter {
-		w.focusChatFromBoard(ctx)
+		w.openChatFromBoard(ctx)
 		return true
 	}
 	if event.Type != KeyRune {

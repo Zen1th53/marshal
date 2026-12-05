@@ -21,11 +21,13 @@ import (
 	"unicode"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/nativehistory"
 	"github.com/Zen1th53/marshal/internal/tmux"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 	"github.com/Zen1th53/marshal/internal/workerterminal"
 )
 
@@ -213,6 +215,16 @@ func (w *Workspace) recoverSurvivingWorkers(projectRoot string) {
 		agentCtx, cancel := context.WithCancel(context.Background())
 		agent.cancel = cancel
 		agent.doneChan = make(chan struct{})
+		if record.Role == "marshal-chat" && record.Outcome == "failed" && p.Dead {
+			agent.state = "failed"
+			close(agent.doneChan)
+			w.tmuxMu.Lock()
+			w.tmuxActiveWins[record.ID] = agent
+			w.tmuxMu.Unlock()
+			_, exitCode, _ := tmux.PaneDeadStatus(agentCtx, p.PaneID)
+			w.setChatFailure(marshalPaneFailure(agentCtx, p.PaneID, exitCode))
+			continue
+		}
 		var watch *nativeHistoryWatch
 		var saved chatBinding
 		var chatRecoveryErr error
@@ -285,6 +297,11 @@ func (w *Workspace) recoverSurvivingWorkers(projectRoot string) {
 
 // ensureMarshalChatAuto opens the Marshal chat pane automatically if not already active (F3).
 func (w *Workspace) ensureMarshalChatAuto(projectRoot string) {
+	w.chatBinding.launchMu.Lock()
+	defer w.chatBinding.launchMu.Unlock()
+	if w.nativeChatActive() {
+		return
+	}
 	if w.tmuxSession == "" {
 		return
 	}
@@ -349,9 +366,10 @@ func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) er
 		env = append(env, marshalConfinementEnv(decision)...)
 	}
 	if err == nil {
-		args, env, dir, err = w.prepareProposalMCP(provider, projectRoot, args, env, dir)
+		args, env, dir, err = w.prepareMarshalChatMCP(provider, projectRoot, args, env, dir)
 	}
 	if err != nil {
+		dir.remove()
 		return err
 	}
 	launched := false
@@ -390,7 +408,7 @@ func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) er
 	}
 	cmd, err := confineMarshalCommand(ctx, provider, projectRoot, rights, marshalChatCommand(binary, args))
 	if err != nil {
-		return marshalNotStarted(provider, err)
+		return marshalNotStarted(provider, fmt.Errorf("read-only launch settings failed: %w", err))
 	}
 
 	if w.executionHost != nil {
@@ -458,6 +476,7 @@ func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) er
 	w.tmuxMu.Lock()
 	w.tmuxActiveWins["marshal-chat"] = agent
 	w.tmuxMu.Unlock()
+	w.clearChatFailure()
 	m.mu.Lock()
 	m.switchedFrom = ""
 	m.mu.Unlock()
@@ -496,11 +515,12 @@ func marshalChatCommand(binary string, args []string) []string {
 	return append(cmd, args...)
 }
 
-func (w *Workspace) restartMarshalChat(ctx context.Context, agent *activeTmuxAgent, root string) {
-	if err := w.respawnMarshalChat(ctx, agent, root, true); err != nil {
-		w.RecordActivity(err.Error())
+func (w *Workspace) restartMarshalChat(ctx context.Context, agent *activeTmuxAgent, root string) error {
+	err := w.respawnMarshalChat(ctx, agent, root, true)
+	if err != nil && ctx.Err() == nil {
 		w.reportMarshalStartFailure(err)
 	}
+	return err
 }
 
 // Recovery uses an in-place respawn: falling back to another window could
@@ -562,12 +582,18 @@ func (w *Workspace) respawnMarshalChat(ctx context.Context, agent *activeTmuxAge
 		env = append(env, marshalConfinementEnv(decision)...)
 	}
 	if err == nil {
-		resumeArgs, env, dir, err = w.prepareProposalMCP(provider, root, resumeArgs, env, dir)
+		resumeArgs, env, dir, err = w.prepareMarshalChatMCP(provider, root, resumeArgs, env, dir)
 	}
 	if err != nil {
 		dir.remove()
 		return err
 	}
+	launched := false
+	defer func() {
+		if !launched {
+			dir.remove()
+		}
+	}()
 	for _, prior := range agent.env {
 		if strings.HasPrefix(prior, "CODEX_HOME=") || strings.HasPrefix(prior, "CLAUDE_CONFIG_DIR=") || strings.HasPrefix(prior, "HOME=") {
 			env = append(env, prior)
@@ -593,7 +619,7 @@ func (w *Workspace) respawnMarshalChat(ctx context.Context, agent *activeTmuxAge
 	cmd = append(cmd, resumeArgs...)
 	cmd, err = confineMarshalCommand(ctx, provider, root, rights, cmd)
 	if err != nil {
-		return marshalNotStarted(provider, err)
+		return marshalNotStarted(provider, fmt.Errorf("read-only launch settings failed: %w", err))
 	}
 	// The restarted chat keeps its role: its lease retires so the launch
 	// minted above takes over its open requests and submissions.
@@ -614,6 +640,7 @@ func (w *Workspace) respawnMarshalChat(ctx context.Context, agent *activeTmuxAge
 		dir.remove()
 		return marshalNotStarted(provider, fmt.Errorf("tmux window not opened: %w", redactedCause{err}))
 	}
+	launched = true
 	agent.briefingDir.remove()
 	agent.briefingDir = dir
 	agent.args = resumeArgs
@@ -1074,6 +1101,7 @@ func (w *Workspace) runNativeAgentInTmux(
 	w.tmuxActiveWins[agentID] = agent
 	w.tmuxMu.Unlock()
 	if isChat {
+		w.clearChatFailure()
 		w.activateProposalMCP(agent)
 	}
 	w.tmuxMu.Lock()
@@ -1111,6 +1139,8 @@ func (w *Workspace) monitorAgent(
 		ticker := time.NewTicker(1 * time.Second)
 		defer ticker.Stop()
 		authReported := false
+		var crashes chatCrashLoop
+		launchedAt := time.Now()
 		// A worker's OSC 7501 reports reach MARSHAL only through the pane's
 		// raw output (capture-pane drops them), so the pane is tapped for as
 		// long as it is monitored. The Marshal chat reports to no lane.
@@ -1244,6 +1274,13 @@ func (w *Workspace) monitorAgent(
 					}
 				}
 				if dead {
+					if snapshot.role == "marshal-chat" {
+						w.tmuxMu.Lock()
+						agent.state = "restarting"
+						w.tmuxMu.Unlock()
+						w.requestRepaint()
+						_ = w.holdMarshalChatTitle(agentCtx, snapshot, w.dockStripNow())
+					}
 					// Final sync
 					if watch != nil {
 						_ = watch.sync()
@@ -1294,6 +1331,7 @@ func (w *Workspace) monitorAgent(
 							w.chatMCPRecoveryFailed(root, errors.New("the unrecovered chat exited"))
 							return
 						}
+						reason := marshalPaneFailure(agentCtx, snapshot.paneID, exitCode)
 						if authExit {
 							if err := w.retainAndCloseAgent(agentCtx, agent, root, "failed"); err != nil {
 								w.RecordActivity(err.Error())
@@ -1303,24 +1341,42 @@ func (w *Workspace) monitorAgent(
 								dir.remove()
 							}
 							w.markProviderAuthUnavailable(snapshot.provider, providerNotSignedInMessage(snapshot.provider))
+							w.setChatFailure(reason)
 							w.updateTmuxStatusLine(context.Background())
 							return
 						}
-						if err := w.preflightProviderAuth(agentCtx, snapshot.provider, snapshot.binary, snapshot.env); err != nil {
-							if closeErr := w.retainAndCloseAgent(agentCtx, agent, root, "failed"); closeErr != nil {
-								w.RecordActivity(closeErr.Error())
+						delay, retry := crashes.exited(time.Since(launchedAt))
+						if retry {
+							select {
+							case <-time.After(delay):
+							case <-agentCtx.Done():
+								return
+							}
+							err := w.restartMarshalChat(agentCtx, agent, root)
+							if err == nil {
+								launchedAt = time.Now()
+								w.updateTmuxStatusLine(context.Background())
 								continue
 							}
-							if dir != nil {
-								dir.remove()
+							if agentCtx.Err() != nil {
+								return
 							}
-							w.updateTmuxStatusLine(context.Background())
-							return
+							reason += ". Restart failed: " + err.Error()
 						}
-						w.RecordActivity("Marshal chat ended; restarting automatically and resuming the conversation. Use /marshal chat to reopen it.")
-						w.restartMarshalChat(withAuthPreflightChecked(agentCtx, snapshot.provider), agent, root)
+						w.tmuxMu.Lock()
+						agent.state = "failed"
+						w.tmuxMu.Unlock()
+						w.revokeProposalMCP(agent)
+						w.tmuxMu.Lock()
+						failedAgent, session := copyAgentLocked(agent), w.tmuxSession
+						w.tmuxMu.Unlock()
+						if err := saveAgentRecord(root, session, failedAgent); err != nil {
+							w.RecordActivity(err.Error())
+						}
+						w.setChatFailure(reason)
+						_ = w.holdMarshalChatTitle(agentCtx, snapshot, w.dockStripNow())
 						w.updateTmuxStatusLine(context.Background())
-						continue
+						return
 					}
 
 					w.returnFromExitedAgent(agentCtx, snapshot)
@@ -1393,6 +1449,15 @@ func (w *Workspace) monitorAgent(
 	}) {
 		close(agent.doneChan)
 	}
+}
+
+func marshalPaneFailure(ctx context.Context, pane string, exitCode int) string {
+	paneText, _ := tmux.CapturePaneJoined(ctx, pane)
+	reason := fmt.Sprintf("Marshal chat failed (exit %d)", exitCode)
+	if line := chattransport.LastDiagnosticLine(StripANSI(paneText)); line != "" {
+		reason += ": " + line
+	}
+	return reason
 }
 
 // Evaluate focus in tmux itself so navigation cannot race a query followed by
@@ -2668,6 +2733,9 @@ func (w *Workspace) chatHistoryWatch(root, provider, binary string) *nativeHisto
 		history, _ := nativehistory.HistoryDir(nativehistory.Provider(provider), root)
 		watch = newNativeHistoryWatch(history, root)
 		watch.claude = provider == "claude"
+		if !workerlaunch.OSConfinement && provider == "codex" {
+			watch.codexAdditionalCWD = statepath.Path(watch.root, "marshal")
+		}
 	}
 	if watch == nil {
 		watch = newNativeHistoryWatch("", root)

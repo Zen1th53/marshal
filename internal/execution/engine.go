@@ -919,11 +919,12 @@ func (e *Engine) executeRun(ctx context.Context, runID string, expectedVersion i
 					t.LastFailureReason += "; failed diagnostic capture refused"
 				}
 				run.Failures = append(run.Failures, RunFailure{
-					TaskID:      t.TaskID,
-					Stage:       "EXECUTE",
-					Reason:      failReason,
-					Timestamp:   time.Now().UTC(),
-					Recoverable: false,
+					TaskID:        t.TaskID,
+					Stage:         "EXECUTE",
+					Reason:        t.LastFailureReason,
+					Timestamp:     time.Now().UTC(),
+					Recoverable:   false,
+					ProviderLimit: result.ProviderLimit,
 				})
 			} else {
 				// Alignment check of the task's changes against its goal,

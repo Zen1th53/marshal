@@ -16,13 +16,16 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/statepath"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 // The Marshal plans; workers change the project. With the default execution
 // rights (read-only, or none) the Marshal chat's CLI is started so that it
 // cannot write project files itself, where the CLI offers a way to say so:
 //
-//   - Codex: a MARSHAL permission profile (default_permissions) that makes
+//   - Codex uses its native workspace-write sandbox rooted at the plan
+//     output directory in the default edition.
+//     Governed uses a Marshal permission profile (default_permissions) that makes
 //     the project read-only except the two directories the protocol writes,
 //     .marshal/marshal (plan pack and task list) and .marshal/proposals.
 //     It covers shell commands and Codex's own file edits (apply_patch).
@@ -96,6 +99,9 @@ func confineMarshalChat(provider, root string, args []string, rights marshal.Exe
 		if codexArgsHave(args, "--dangerously-bypass-approvals-and-sandbox", "--yolo") {
 			return nil, errors.New("read-only chat refuses sandbox bypass flags")
 		}
+		if !workerlaunch.OSConfinement {
+			return confineDefaultCodexChat(root, args)
+		}
 		if codexConfigOverrides(args, "default_permissions") {
 			flags := codexMarshalConfineFlags()
 			if !marshalConfigMatches(args, "default_permissions", strings.TrimPrefix(flags[1], "default_permissions=")) || !marshalConfigMatches(args, "permissions."+codexMarshalProfile+".filesystem", strings.TrimPrefix(flags[3], "permissions."+codexMarshalProfile+".filesystem=")) {
@@ -143,6 +149,67 @@ func confineMarshalChat(provider, root string, args []string, rights marshal.Exe
 		return slices.Concat(args[:at], flags, args[at:]), nil
 	}
 	return args, nil
+}
+
+const codexPlannerSandboxConfig = "sandbox_workspace_write"
+
+func confineDefaultCodexChat(root string, args []string) ([]string, error) {
+	root, err := filepath.Abs(root)
+	if err != nil {
+		return nil, err
+	}
+	proposalRoot, err := json.Marshal(statepath.Path(root, "proposals"))
+	if err != nil {
+		return nil, err
+	}
+	flags := []string{
+		"--sandbox", "workspace-write",
+		"--cd", statepath.Path(root, "marshal"),
+		"-c", `approval_policy="never"`,
+		"-c", codexPlannerSandboxConfig + "={writable_roots=[" + string(proposalRoot) + "],exclude_tmpdir_env_var=true,exclude_slash_tmp=true,network_access=false}",
+	}
+	var alreadySet bool
+	for i := 0; i < len(args) && args[i] != "--"; i++ {
+		if !alreadySet && i+len(flags) <= len(args) && slices.Equal(args[i:i+len(flags)], flags) {
+			alreadySet = true
+			i += len(flags) - 1
+			continue
+		}
+		key, value, inline := strings.Cut(args[i], "=")
+		if len(key) > 2 && strings.HasPrefix(key, "-c") {
+			key, value, inline = "-c", strings.TrimPrefix(args[i], "-c"), true
+		}
+		switch key {
+		case "-s", "--sandbox", "-C", "--cd", "-a", "--ask-for-approval",
+			"--add-dir", "--worktree", "--remote", "--full-auto", "--approve-for-me":
+			return nil, errors.New("read-only chat requires the scoped Codex planner sandbox")
+		case "-c", "--config":
+			if !inline && i+1 < len(args) {
+				i++
+				value = args[i]
+			}
+			name, _, _ := strings.Cut(value, "=")
+			switch name = strings.TrimSpace(name); {
+			case name == "default_permissions", name == "sandbox_mode", name == "approval_policy",
+				name == codexPlannerSandboxConfig, strings.HasPrefix(name, codexPlannerSandboxConfig+"."):
+				return nil, errors.New("read-only chat requires the scoped Codex planner sandbox")
+			}
+		default:
+			// Clap also accepts attached values on short options.
+			for _, prefix := range []string{"-s", "-C", "-a"} {
+				if strings.HasPrefix(key, prefix) {
+					return nil, errors.New("read-only chat requires the scoped Codex planner sandbox")
+				}
+			}
+		}
+	}
+	if err := ensureMarshalWritableDirs(root); err != nil {
+		return nil, err
+	}
+	if alreadySet {
+		return args, nil
+	}
+	return insertBeforeKickoff("codex", root, args, flags), nil
 }
 
 // codexMarshalChatTips turns off Codex's own usage tips in the Marshal chat
@@ -457,10 +524,12 @@ func evaluateMarshalConfinement(req marshalConfinementRequest) marshalConfinemen
 	}
 	provider := canonicalNeutralProvider(req.Provider)
 	osSandbox := false
-	if req.OSSandboxAvailable != nil {
-		osSandbox = *req.OSSandboxAvailable && platform == "linux"
-	} else if platform == "linux" {
-		_, osSandbox = probeMarshalOSSandbox(context.Background())
+	if edition == "governed" && platform == "linux" {
+		if req.OSSandboxAvailable != nil {
+			osSandbox = *req.OSSandboxAvailable
+		} else {
+			_, osSandbox = probeMarshalOSSandbox(context.Background())
+		}
 	}
 
 	d := marshalConfinementDecision{

@@ -3,14 +3,16 @@ package app
 import (
 	"context"
 	"errors"
-	"github.com/Zen1th53/marshal/internal/model"
-	"github.com/Zen1th53/marshal/internal/sandbox"
 	"os/exec"
 	"runtime"
+
+	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/sandbox"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 func ProbeNativeSandbox(ctx context.Context) (string, bool) {
-	if runtime.GOOS != "linux" {
+	if !workerlaunch.OSConfinement || runtime.GOOS != "linux" {
 		return "", false
 	}
 	bin, err := exec.LookPath("bwrap")
@@ -27,7 +29,7 @@ func ProbeNativeSandbox(ctx context.Context) (string, bool) {
 	return bin, true
 }
 
-// wrapMarshalReadOnlySandbox wraps command in Linux bubblewrap with the
+// WrapNativeReadOnlySandbox wraps command in Linux bubblewrap with the
 // project worktree and its Git metadata mounted read-only.
 func WrapNativeReadOnlySandbox(ctx context.Context, root string, command []string) (model.CommandSpec, error) {
 	bin, ok := ProbeNativeSandbox(ctx)

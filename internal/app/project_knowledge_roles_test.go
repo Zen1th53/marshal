@@ -49,7 +49,7 @@ func TestWiredMarshalRoleTurnsCarryArchitecture(t *testing.T) {
 	}
 	cli = service.Model.(*MarshalCLI)
 	cli.Binary = stub
-	promptFile := filepath.Join(t.TempDir(), "prompt.txt")
+	promptFile := filepath.Join(codexFixtureLog(t), "prompt.txt")
 	t.Setenv("KNOWLEDGE_PROMPT_FILE", promptFile)
 	for _, schema := range []string{marshalDraftSchema, marshalReviewSchema, marshalVerifySchema} {
 		var result map[string]any

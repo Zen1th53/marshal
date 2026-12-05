@@ -2,6 +2,8 @@ package opencodecli
 
 import (
 	"math"
+	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -68,8 +70,44 @@ func ParseErrorEvent(event map[string]any) *StreamError {
 		rateLimit = false
 	}
 	result := &StreamError{Message: adapter.DiagnosticSummary(message, 800), RateLimit: rateLimit}
-	if ms, ok := data["retryAfterMs"].(float64); ok && ms > 0 && ms <= float64(math.MaxInt64/int64(time.Millisecond)) {
-		result.RetryAfter = time.Duration(ms * float64(time.Millisecond))
+	if value, present := data["retryAfterMs"]; present {
+		ms, _ := value.(float64)
+		result.RetryAfter = retryDuration(ms, time.Millisecond)
+	} else if headers, ok := data["responseHeaders"].(map[string]any); ok {
+		result.RetryAfter = retryAfterHeaders(headers)
 	}
 	return result
+}
+
+func retryDuration(value float64, unit time.Duration) time.Duration {
+	ns := value * float64(unit)
+	if ns > 0 && ns < float64(math.MaxInt64) {
+		return time.Duration(ns)
+	}
+	return 0
+}
+
+func retryAfterHeaders(headers map[string]any) time.Duration {
+	var seconds, milliseconds string
+	for name, value := range headers {
+		switch strings.ToLower(name) {
+		case "retry-after-ms":
+			milliseconds, _ = value.(string)
+		case "retry-after":
+			seconds, _ = value.(string)
+		}
+	}
+	if ms, err := strconv.ParseFloat(strings.TrimSpace(milliseconds), 64); err == nil {
+		if delay := retryDuration(ms, time.Millisecond); delay > 0 {
+			return delay
+		}
+	}
+	seconds = strings.TrimSpace(seconds)
+	if s, err := strconv.ParseFloat(seconds, 64); err == nil {
+		return retryDuration(s, time.Second)
+	}
+	if reset, err := http.ParseTime(seconds); err == nil {
+		return max(time.Until(reset), 0)
+	}
+	return 0
 }

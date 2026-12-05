@@ -5,7 +5,7 @@ package tui
 import (
 	"context"
 	"errors"
-	"github.com/Zen1th53/marshal/internal/statepath"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +15,8 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/memory/importer"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/statepath"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 func TestMarshalLaunchHiddenProtocolMatrix(t *testing.T) {
@@ -84,7 +86,12 @@ func TestMarshalLaunchHiddenProtocolMatrix(t *testing.T) {
 					}
 				}
 				wantHidden := strings.TrimSpace(protocol)
-				if provider == "antigravity" {
+				switch provider {
+				case "codex":
+					if !workerlaunch.OSConfinement {
+						wantHidden += fmt.Sprintf("\n\nThe project root is %q. Your session starts in the plan output directory. Resolve project-relative paths in the protocol against the project root, including the plan pack, draft, ready marker and proposals.", root)
+					}
+				case "antigravity":
 					// The test project has no .agents/mcp_config.json of its
 					// own, so the session attaches MARSHAL's server there.
 					wantHidden += "\n\n" + antigravityWorkspaceMCPNote
@@ -199,9 +206,20 @@ func TestMarshalRestartRebuildsHiddenDelivery(t *testing.T) {
 					}
 				}
 				w := NewWorkspace(nil, "project", "session")
-				w.tmuxSession = "test-session"
+				w.tmuxSession = fixtureTmuxNamespace(t, root)
 				a := &activeTmuxAgent{provider: provider, binary: provider, paneID: "%chat", window: "chat", sessionID: "bound-session", args: []string{"MARSHAL PROTOCOL\nlegacy visible kickoff"}}
-				w.restartMarshalChat(context.Background(), a, root)
+				restartErr := w.restartMarshalChat(t.Context(), a, root)
+				if provider == "opencode" || provider == "antigravity" {
+					if _, ok := probeMarshalOSSandbox(t.Context()); !ok {
+						if cause := marshalStartCause(restartErr); cause == nil || !strings.Contains(cause.Error(), "falling back to scoped tool-only read") {
+							t.Fatalf("restart without OS confinement: %v (%v)", restartErr, cause)
+						}
+						return
+					}
+				}
+				if restartErr != nil {
+					t.Fatalf("restart: %v (%v)", restartErr, marshalStartCause(restartErr))
+				}
 				if len(a.args) == 0 {
 					t.Fatal("restart produced no arguments")
 				}
@@ -270,10 +288,12 @@ func TestMarshalRestartRefusesFailedHiddenDelivery(t *testing.T) {
 	_, log := setupFakeTmux(t)
 	t.Setenv("OPENCODE_CONFIG_CONTENT", "invalid")
 	w := NewWorkspace(nil, "project", "session")
+	defer w.Close()
 	w.tmuxSession = "test-session"
 	a := &activeTmuxAgent{provider: "opencode", binary: "opencode", paneID: "%chat", window: "chat"}
 	root := t.TempDir()
-	w.restartMarshalChat(context.Background(), a, root)
+	w.workDir = root
+	restartErr := w.restartMarshalChat(context.Background(), a, root)
 	data, err := os.ReadFile(log)
 	if err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
@@ -281,8 +301,9 @@ func TestMarshalRestartRefusesFailedHiddenDelivery(t *testing.T) {
 	if strings.Contains(string(data), "respawn-window") || strings.Contains(string(data), "respawn-pane") || strings.Contains(string(data), "new-window") {
 		t.Fatal("restart launched after failed hidden delivery")
 	}
-	if !strings.Contains(w.state.LastOutput, "couldn't start") {
-		t.Fatal("no operator refusal")
+	if restartErr == nil || !strings.Contains(restartErr.Error(), "couldn't start") ||
+		!strings.Contains(w.state.LastOutput, "Why the Marshal didn't start:") {
+		t.Fatalf("no operator refusal: %v, activity: %s", restartErr, w.state.LastOutput)
 	}
 	if logData, _ := os.ReadFile(statepath.Path(root, "logs", "tui-errors.log")); containsMarshalProtocol(string(logData)) {
 		t.Fatal("error log leaked protocol text")
@@ -302,7 +323,7 @@ func TestMarshalHiddenInstructionsSurviveLastProviderOverride(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if args[1] != base[1] || args[3] != base[3]+"\n\nMARSHAL PROTOCOL\nmandatory" {
+			if args[1] != base[1] || !strings.HasPrefix(args[3], base[3]+"\n\nMARSHAL PROTOCOL\nmandatory") {
 				t.Fatal("protocol dropped behind last provider override")
 			}
 		})

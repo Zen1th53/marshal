@@ -133,7 +133,7 @@ func (c *Client) Run(ctx context.Context, request adapter.Request) (adapter.Resu
 	defer cleanup()
 	if !sandboxed {
 		var removeState func()
-		env, removeState, err = opencodecli.WorkerEnvironment(env, args)
+		env, removeState, err = opencodecli.WorkerEnvironment(env)
 		if err != nil {
 			return adapter.Result{}, fmt.Errorf("prepare OpenCode worker state: %w", err)
 		}

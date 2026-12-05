@@ -1483,6 +1483,7 @@
       $("rq-rows").closest(".tablewrap").hidden = f.requests.length === 0;
     }
     var c = f.chat, notes = [];
+    if (c.stage === "failed") notes.push("Marshal chat failed: " + (c.error || "") + " · Send a message to retry");
     if (c.answered) notes.push(plural(c.answered, "request") + " answered");
     if (c.resent) notes.push(c.resent + " resent");
     if (c.restarts) notes.push(plural(c.restarts, "chat restart") + (c.reboundAt ? ", rebound " + hm(c.reboundAt) : ""));
@@ -1609,8 +1610,13 @@
     var caps = composerCapabilities(f), sel = $("say-scope");
     if (!changed("say-scope", caps.map(function (c) { return [c.op, c.revision, c.attemptId]; }))) return;
     var keep = sel.value; clear(sel); sel.hidden = !caps.length;
+    if (caps.length && !caps.some(function (c) { return c.op === "run/chat.send"; })) {
+      var chat = el("option", "", composerOps["run/chat.send"]);
+      chat.value = "run/chat.send";
+      sel.appendChild(chat);
+    }
     caps.forEach(function (c) { var o = el("option", "", composerOps[c.op]); o.value = c.op; sel.appendChild(o); });
-    if (caps.some(function (c) { return c.op === keep; })) sel.value = keep;
+    if (Array.prototype.some.call(sel.options, function (o) { return o.value === keep; })) sel.value = keep;
   }
   function openComposer(op) {
     var sel = $("say-scope");
