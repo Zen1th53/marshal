@@ -113,7 +113,15 @@ func fitWorkerBrief(t marshal.Task, bc BriefContext, builder MarshalBrief, capBy
 	}
 	// 5. Failing check output from the last attempt moves to the hand-in.
 	if len(trimmed.FailedChecks) > 0 {
-		trimmed.FailedChecks = []string{fmt.Sprintf("[omitted: output of %d failing checks; inspect task %s's newest stored hand-in]", len(trimmed.FailedChecks), t.PlanTaskID)}
+		count := trimmed.FailedCheckCount
+		if count <= 0 {
+			for _, failed := range trimmed.FailedChecks {
+				if failed != failedCheckMoreNote {
+					count++
+				}
+			}
+		}
+		trimmed.FailedChecks = []string{fmt.Sprintf("[omitted: output of %d failing checks; inspect task %s's newest stored hand-in]", count, t.PlanTaskID)}
 		if brief = builder(t, trimmed); len(brief) <= capBytes {
 			return brief, nil
 		}
