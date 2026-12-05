@@ -385,6 +385,9 @@ func TestBoardEnterAndWebSendOpenMarshalChat(t *testing.T) {
 			if err := saveDefaultProvider(root, "codex"); err != nil {
 				t.Fatal(err)
 			}
+			if err := saveChatView(root, "native"); err != nil {
+				t.Fatal(err)
+			}
 			t.Cleanup(SetAuthPreflightForTest(func(context.Context, string, string, []string) error { return nil }))
 			fake := &fakeChat{sent: make(chan string, 4), events: make(chan chattransport.Event, 4)}
 			probe, transport := nativeChatProbe, nativeChatTransport

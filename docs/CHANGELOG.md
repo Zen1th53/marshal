@@ -18,6 +18,10 @@
   clears the selection. Logic transition labels step aside so they no longer
   overlap each other or the steps.
 
+### Changed
+
+- The Marshal chat opens in the provider's own interface by default; `/view chat native` selects structured chat.
+
 ## 0.4.10
 
 ### Changed
