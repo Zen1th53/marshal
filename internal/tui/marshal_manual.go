@@ -463,6 +463,12 @@ func (w *Workspace) rebriefMarshalChatForMode(mode string) {
 	}
 	if w.nativeChatActive() {
 		w.stopNativeChat()
-		w.RecordActivity("The Marshal chat opens with the " + mode + " mode briefing: Enter opens it.")
+		w.startBackground(context.Background(), func(ctx context.Context) {
+			if err := w.ensureMarshalChat(ctx); err != nil {
+				w.RecordActivity("The Marshal chat opens with the " + mode + " mode briefing when you press Enter: " + err.Error())
+				return
+			}
+			w.RecordActivity("The Marshal chat restarted with the " + mode + " mode briefing.")
+		})
 	}
 }

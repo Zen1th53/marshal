@@ -58,6 +58,15 @@ Requirements, design and architecture are optional in Manual. To order work
 directly, save the goal (`/goal create <what to do>`), then run `/marshal tasks`,
 `/marshal approve` and `/marshal build <task>`. Nothing starts between commands.
 
+In the default edition you can also simply tell the Marshal chat what to change.
+Each order becomes one task and its build starts at once; no architecture or
+project contract is needed, and the review judges the order against its own
+acceptance criteria. If the worker's provider was never checked, MARSHAL checks
+it first (one model call). When a build cannot start, the chat's answer and the
+Board's **From you** line say why and what fixes it. While the run waits for
+you, the Board shows YOUR TURN and names the next step; `y` on Home does it
+(build, review, merge, close).
+
 **Orders in the Marshal chat (default edition).** In Manual the Marshal chat
 works like a normal coding assistant. Give it orders in plain language, in any
 language, one after another, and it carries out each one:

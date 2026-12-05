@@ -128,10 +128,6 @@ func TestChatStartWaitsForTheWorkModeChoice(t *testing.T) {
 		t.Fatal("the chat started before the work mode was chosen")
 	default:
 	}
-	w.openChatFromBoard(ctx)
-	if out := orderLastOutput(w); !strings.Contains(out, "Choose the work mode first") {
-		t.Fatalf("Enter before the choice = %q", out)
-	}
 	if _, err := w.ExecuteCommand(ctx, "/marshal settings work-mode manual"); err != nil {
 		t.Fatal(err)
 	}

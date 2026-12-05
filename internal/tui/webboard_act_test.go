@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -421,5 +422,75 @@ func TestBoardEnterAndWebSendOpenMarshalChat(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A chat the owner opened before choosing the work mode was briefed for the
+// default mode. Choosing Manual restarts it with the Manual briefing; the
+// choice is never sent to it as a message.
+func TestWorkModeChoiceRestartsAnOpenChat(t *testing.T) {
+	w, runtime := receiptTestWorkspace(t, "SESSION-mode-chat")
+	root := runtime.ProjectRoot()
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\nprintf 'codex-cli 0.171.0\\n'\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("CODEX_HOME", t.TempDir())
+	t.Setenv("TMUX", "fixture,1,0")
+	t.Setenv("MARSHAL_MCP_BINARY", "/usr/bin/true")
+	w.tmuxPath = "/usr/bin/true"
+	if err := saveDefaultProvider(root, "codex"); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveChatView(root, "native"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(SetAuthPreflightForTest(func(context.Context, string, string, []string) error { return nil }))
+	var mu sync.Mutex
+	var chats []*fakeChat
+	probe, transport := nativeChatProbe, nativeChatTransport
+	nativeChatProbe = func(context.Context, string, string) error { return nil }
+	nativeChatTransport = func(string) (chattransport.Transport, error) {
+		c := &fakeChat{sent: make(chan string, 8), events: make(chan chattransport.Event, 4)}
+		mu.Lock()
+		chats = append(chats, c)
+		mu.Unlock()
+		return c, nil
+	}
+	t.Cleanup(func() {
+		w.stopNativeChat()
+		nativeChatProbe, nativeChatTransport = probe, transport
+	})
+	if !w.workModeChoicePending(t.Context()) {
+		t.Fatal("fixture project has its work mode already")
+	}
+	if !w.handleHomeKey(KeyEvent{Type: KeyEnter}) || !w.nativeChatActive() {
+		t.Fatalf("Enter did not open the chat: %s", w.GetUIState().LastOutput)
+	}
+	if _, err := w.ExecuteCommand(t.Context(), "/marshal settings work-mode manual"); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		mu.Lock()
+		n := len(chats)
+		mu.Unlock()
+		if n >= 2 && w.nativeChatActive() {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the open chat was not restarted after the choice (%d starts)", n)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for _, c := range chats {
+		for len(c.sent) > 0 {
+			if text := <-c.sent; strings.Contains(text, "work-mode") {
+				t.Fatalf("the choice was sent to the chat: %q", text)
+			}
+		}
 	}
 }
