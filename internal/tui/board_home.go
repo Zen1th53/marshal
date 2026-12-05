@@ -389,12 +389,13 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int) []stri
 }
 
 // handleHomeKey is a key on the home screen; it reports whether it took it.
-// Enter opens the Marshal chat, always; y runs the one safe action named on
-// the From-you line; w opens the Web Board; s writes to the Marshal; q
-// quits; r, i and c open the Run, Inbox and Readiness pages; the digits and
-// b and h open the views. Any other key goes on to
-// the palette, the shortcuts and the composer: no key acts on a card the
-// screen does not draw.
+// Enter opens the Marshal chat from the home itself (a page shows its
+// selected row instead); y runs the one safe action named on the From-you
+// line; w opens the Web Board; s writes to the Marshal; q quits; r, i and c
+// open the Run, Inbox and Readiness pages; the digits and b and h open the
+// views. Any other key goes on to the palette and the shortcuts; a letter
+// nothing takes is never typed into the line to the Marshal
+// (strayBoardKey): no key acts on a card the screen does not draw.
 func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 	ctx := context.Background()
 	if w.handleHomePageKey(event) {
@@ -446,9 +447,12 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 		w.openWebBoardKey()
 		return true
 	case 'o':
-		// Explicit decision focus: the waiting card's own keys.
+		// Explicit decision focus: the waiting card's own keys. With no
+		// card waiting, o says so; it is never typed into the line to the
+		// Marshal.
 		if !w.decisionFocusReady() {
-			return false
+			w.setOutput("Nothing waits for you in a card.", false)
+			return true
 		}
 		return w.openDecisionFocus("")
 	case 's':
@@ -494,7 +498,7 @@ func (w *Workspace) homeIn() homeIn {
 
 // homeKeyShown reports whether a home key's prompt is on the From-you line
 // now: t only with the usage counts, g only with agy's sign-in, e only with
-// the requirements. A key whose prompt is not drawn types into the composer.
+// the requirements. A key whose prompt is not drawn does nothing.
 func homeKeyShown(b vm.Board, p homePrimary, r rune) bool {
 	switch r {
 	case 't':

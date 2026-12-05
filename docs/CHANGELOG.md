@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+### Fixed
+
+- **Loose permissions on `.marshal` are fully repaired.** After a recursive
+  `chmod` made the state folder readable by others, opening Marshal restored
+  only the folder and its database, so the Marshal's tools failed to connect
+  and the architecture card disappeared. Marshal now makes everything it owns
+  in `.marshal` private again, without following links or touching other
+  users' files, and says in Activity what it restored. `marshal doctor` checks
+  the whole folder and names what is open to others, instead of passing.
+- **Stop everything stops everything.** `q` then `s` could leave the Marshal,
+  its chat and a provider window you opened (such as `F9` OpenCode) running.
+  They now all close.
+- **Quit says what is really running.** `q` says "Work is still running" only
+  when a worker or command runs. An open provider window you started is named
+  as such, and a run whose tasks only wait no longer counts as work.
+- **No stale "Detached" line.** After a detach and a return, the Board's footer
+  no longer shows the old detach message; Activity notes the detach once.
+- **Board keys act on the Board.** A letter is never typed into the line to the
+  Marshal unless `s` opened it. `o`, `q` and `w` work from the views too, and a
+  key that does nothing where you are says so.
+- **Enter on a page row shows the row.** On the Run, Inbox and Readiness pages,
+  Enter shows the selected task, worker, approval or check in full instead of
+  moving the keys to the chat unseen.
+- **Readiness rows select one at a time, and `v` checks.** Rows that share a
+  label (one Workers row per provider) were all selected at once; `v` now
+  checks the provider on the selected row, as the row says.
+
 ### Changed
 
 - **Workers get clearer task instructions.** Each worker is told to run the

@@ -8,8 +8,8 @@ import (
 // lines (/status, /goal, /tasks, a usage text) opens in an overlay over the
 // Board instead of showing only its last line. Like the help it scrolls
 // with j/k and the page keys, and Esc or Enter closes it. Any other key
-// closes it and goes on to do what it does, so the next command is typed
-// whole; a click or a newer run note closes it too, the way they replace
+// closes it and goes on to do what it does, so a Board key acts and a
+// command started with / is typed whole; a click or a newer run note closes it too, the way they replace
 // the footer's one-line answer. Background messages never open it: they
 // are Activity lines (board_notes.go).
 
@@ -55,7 +55,7 @@ func (w *Workspace) handleBoardAnswerKey(event KeyEvent) bool {
 		ui.ack, ui.ackSeq, ui.answerScroll = out, w.outputSeq.Load(), 0
 	default:
 		// Any other key closes the answer and still does what it does:
-		// typing the next command starts with its first character.
+		// a Board key acts, and a command starts with its /.
 		ui.ack, ui.ackSeq, ui.answerScroll = out, w.outputSeq.Load(), 0
 		return false
 	}

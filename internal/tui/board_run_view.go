@@ -488,10 +488,12 @@ func readyPageLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 		tele = "telemetry on"
 	}
 	out := []pageLine{v.section("READINESS"), {text: joinDot(r.SessionLabel, fmt.Sprintf("%d/%d ready", r.Ready, r.Total), checked, tele)}}
-	for _, c := range r.Checks {
+	for i, c := range r.Checks {
 		mark := map[string]string{"ok": "✓", "warn": "▲", "bad": "×"}[c.Mark]
 		s := firstSet(mark, c.Mark) + " " + joinDot(c.Label, c.Text, c.Tag)
-		out = append(out, pageLine{id: "check:" + c.Label, text: s})
+		// Several rows share a label (one Workers row per provider): the
+		// position keeps each row's id its own, so one row is selected.
+		out = append(out, pageLine{id: checkRowID(i, c), text: s})
 		if c.Hint != "" {
 			out = append(out, pageLine{text: "    " + c.Hint})
 		}
@@ -749,9 +751,16 @@ func sparkline(xs []int, unicode bool) string {
 	return sb.String()
 }
 
+// checkRowID is a readiness row's page id: its position and label.
+func checkRowID(i int, c vm.Check) string {
+	return fmt.Sprintf("check:%d:%s", i, c.Label)
+}
+
 // handleHomePageKey is a key while a page is open: Esc and 1 go back to the
 // home, j k and the arrows move the selection, PgUp PgDn a page, and r i c
-// switch pages. Any other key goes on to the home's keys.
+// switch pages. Enter shows the selected row in full and never opens the
+// chat from a page; v on a readiness row that says "v checks it" checks that
+// provider. Any other key goes on to the home's keys.
 func (w *Workspace) handleHomePageKey(event KeyEvent) bool {
 	ui := &w.boardUI
 	if ui.homePage == "" {
@@ -777,10 +786,119 @@ func (w *Workspace) handleHomePageKey(event KeyEvent) bool {
 		move(max(1, st.room))
 	case event.Type == KeyPgUp:
 		move(-max(1, st.room))
+	case event.Type == KeyEnter:
+		w.enterPageRow(ui.homePage, st.sel)
+	case event.Type == KeyRune && event.Rune == 'v' && ui.homePage == homePageReady:
+		w.checkReadinessRow(st.sel)
 	default:
 		return false
 	}
 	return true
+}
+
+// enterPageRow is Enter on a page: the selected row in full, as an answer
+// the owner closes with Esc. Before, Enter on a page opened the Marshal chat
+// with nothing on the page changing, so the next key was typed into the
+// chat unseen.
+func (w *Workspace) enterPageRow(page, sel string) {
+	if text := pageRowDetails(w.boardV2(), sel, time.Now()); text != "" {
+		w.setOutput(text, false)
+		return
+	}
+	if page == homePageRun || page == homePageInbox {
+		w.setOutput("Enter: no row is selected here; j k select one. Esc goes home, where Enter opens the Marshal chat.", false)
+		return
+	}
+	w.setOutput("Enter: nothing to open here. Esc goes home, where Enter opens the Marshal chat.", false)
+}
+
+// pageRowDetails is the selected row of a page in full, "" when sel names
+// nothing the board holds.
+func pageRowDetails(b vm.Board, sel string, now time.Time) string {
+	kind, id, _ := strings.Cut(sel, ":")
+	var lines []string
+	switch kind {
+	case "task":
+		i := slices.IndexFunc(b.Tasks, func(t vm.Task) bool { return t.ID == id })
+		if i < 0 {
+			return ""
+		}
+		t := b.Tasks[i]
+		lines = append(lines, "Task "+joinDot(t.ID, t.State))
+		if t.Title != "" {
+			lines = append(lines, t.Title)
+		}
+		if t.Writer != "" || t.Reviewer != "" {
+			lines = append(lines, strings.Trim("by "+t.Writer+" · review "+t.Reviewer, " ·"))
+		}
+		if t.Files != "" {
+			lines = append(lines, "files: "+t.Files)
+		}
+		switch {
+		case t.Waiting != nil:
+			lines = append(lines, "waits: "+waitText(*t.Waiting, now))
+		case t.Note != "":
+			lines = append(lines, t.Note)
+		}
+		if t.Provider != "" {
+			lines = append(lines, t.Provider)
+		}
+	case "lane":
+		i := slices.IndexFunc(b.Lanes.Items, func(l vm.Lane) bool { return l.Name == id })
+		if i < 0 {
+			return ""
+		}
+		lines = append(lines, "Worker "+laneText(boardVisual{}, b.Lanes.Items[i], now))
+	case "approval":
+		i := slices.IndexFunc(b.Approvals, func(a vm.Approval) bool { return a.ID == id })
+		if i < 0 {
+			return ""
+		}
+		a := b.Approvals[i]
+		lines = append(lines, "Approval "+joinDot(a.ID, a.TaskID, "awaiting "+a.Awaiting, a.Status), a.Reason, "o decides it here, or w on the Web Board.")
+	case "check":
+		c, ok := readinessCheck(b, sel)
+		if !ok {
+			return ""
+		}
+		lines = append(lines, joinDot(c.Label, c.Text, c.Tag))
+		if c.Hint != "" {
+			lines = append(lines, c.Hint)
+		}
+	default:
+		return ""
+	}
+	lines = slices.DeleteFunc(lines, func(s string) bool { return strings.TrimSpace(s) == "" })
+	return strings.Join(lines, "\n")
+}
+
+// readinessCheck is the readiness row sel selects.
+func readinessCheck(b vm.Board, sel string) (vm.Check, bool) {
+	for i, c := range b.Ready.Checks {
+		if checkRowID(i, c) == sel {
+			return c, true
+		}
+	}
+	return vm.Check{}, false
+}
+
+// checkReadinessRow is v on the Readiness page: it checks the provider the
+// selected row says is not checked yet, as y does on Home.
+func (w *Workspace) checkReadinessRow(sel string) {
+	c, ok := readinessCheck(w.boardV2(), sel)
+	provider := ""
+	if ok && c.Tag == "check" {
+		provider, _, _ = strings.Cut(strings.TrimSpace(c.Text), " ")
+	}
+	if !slices.Contains(v2ProviderOrder, provider) {
+		w.setOutput("v checks a provider: select a row that says \"v checks it\" (j k).", false)
+		return
+	}
+	w.firstUse.mu.Lock()
+	w.firstUse.armed = provider
+	w.firstUse.mu.Unlock()
+	w.runFirstUseVerify()
+	w.setOutput("Checking "+provider+": one model call; Activity says how it went.", false)
 }
 
 // openHomePage opens page over the home, or the home again when it is

@@ -919,23 +919,67 @@ func (w *Workspace) handleBoardKey(event KeyEvent) bool {
 		w.openSay()
 		return true
 	}
+	took := false
 	switch {
 	case w.archView.Load():
-		return w.handleArchKey(event)
+		took = w.handleArchKey(event)
 	case w.planView.Load():
-		return w.handlePlanKey(event)
+		took = w.handlePlanKey(event)
 	case w.secView.Load():
-		return w.handleSecurityKey(event)
+		took = w.handleSecurityKey(event)
 	case w.verView.Load():
-		return w.handleVerifyKey(event)
+		took = w.handleVerifyKey(event)
 	case w.provView.Load():
-		return w.handleProviderKey(event)
+		took = w.handleProviderKey(event)
 	case w.memView.Load():
-		return w.handleMemoryKey(event)
+		took = w.handleMemoryKey(event)
 	case w.hostView.Load():
-		return w.handleHostKey(event)
+		took = w.handleHostKey(event)
+	}
+	return took || w.handleBoardWideKey(event)
+}
+
+// handleBoardWideKey is a key the footer and help promise everywhere on the
+// Board, taken in a view that does not use it itself: q quits (asking first
+// while work runs), o puts focus on the waiting decision, w opens the Web
+// Board. Before, these were typed into the line to the Marshal from a view.
+func (w *Workspace) handleBoardWideKey(event KeyEvent) bool {
+	if event.Type != KeyRune {
+		return false
+	}
+	switch event.Rune {
+	case 'q':
+		w.requestQuit(context.Background())
+		return true
+	case 'o':
+		if _, _, ok := w.decisionFocusTarget(""); !ok {
+			w.setOutput("Nothing waits for you in a card.", false)
+			return true
+		}
+		w.closeBodyViews()
+		return w.openDecisionFocus("")
+	case 'w':
+		w.openWebBoardKey()
+		return true
 	}
 	return false
+}
+
+// strayBoardKey takes a letter no Board key used, so it is never typed into
+// the line to the Marshal: that line takes typing only once s (or a reply
+// the Board puts there) has opened it, and a command line only from /.
+// The footer says what the key did, which is nothing.
+func (w *Workspace) strayBoardKey(event KeyEvent) bool {
+	if event.Type != KeyRune || event.Rune == '/' || !w.boardVisible() || w.composing() || w.completionOpen ||
+		w.palette.IsOpen() || w.pickerOpen() || w.inboxView.Confirming() || w.inboxView.Inspecting() {
+		return false
+	}
+	key := string(event.Rune)
+	if event.Rune == ' ' {
+		key = "Space"
+	}
+	w.setOutput(key+" does nothing here. s writes to the Marshal; ? lists the keys.", false)
+	return true
 }
 
 // openViewKey opens a view from the home screen by its key: 2 or h the

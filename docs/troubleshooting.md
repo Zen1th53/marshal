@@ -218,12 +218,22 @@ startup error. A recursive permission change such as `chmod a+rX` can make
 the project's `.marshal` folder and database readable by other users.
 
 When Marshal opens the project, opens local controls, or starts its MCP server,
-it restores owner-only permissions on the state it owns. The folder is set to
-`0700` and the database and its companion files are set to `0600` if their
-permissions were too broad. Marshal prints a single notice when it makes a
-repair. It refuses state owned by another account or reached through a symbolic
-link. If the MCP server still can't start, its error appears in the provider's
-MCP log. After resolving the error, reopen the Marshal chat.
+it restores owner-only permissions on everything in `.marshal` that it owns, not
+only the folder and the database: the knowledge index, the architecture review,
+the chat briefings and the rest. Folders are set to `0700`; files lose their
+group and other permissions (a read-only file stays read-only). Git worktree
+checkouts under `.marshal/worktrees` are left as they are. Marshal never follows
+a symbolic link, and never changes an entry owned by another account or a file
+with a second hard link; it names those so you can fix them yourself
+(`chmod go-rwx <path>`). It refuses a state folder or database owned by another
+account or reached through a symbolic link.
+
+The Board's Activity says what was restored, for example `Marshal's state folder
+was readable by others; restored 46 entries to owner-only: …`. `marshal doctor`
+checks the whole folder too: its `permissions` row fails and names the entries
+that are open to others, and passes once they are private again. If the MCP
+server still can't start, its error appears in the provider's MCP log. After
+resolving the error, reopen the Marshal chat.
 
 ## The Architecture Could Not Be Opened
 

@@ -68,7 +68,7 @@ The terminal Run page and the Web Board's Lanes table show one row per worker in
 | `Space` or `Ctrl+K` | Open the action palette. |
 | `/` | Type a command, such as `/marshal settings` or `/task-model T03` (the model a task runs on). Every setting, its default in each edition and when it applies is in the [settings reference](configuration.md#settings-reference). |
 | `?` | Every key. |
-| `q` | Quit. While work runs, or while another terminal shows this Board, it asks first: `Enter` or `d` **detaches** this terminal (the default: the Marshal, the workers and the run keep running), `s` **stops everything**, `Esc` stays. With nothing running and no other terminal, `q` quits at once. |
+| `q` | Quit, from the home, a page or a view. While a worker or command runs, while a provider window you opened yourself (`F7`-`F9`, `F12`) is open, or while another terminal shows this Board, it asks first and says which: `Enter` or `d` **detaches** this terminal (the default: everything keeps running), `s` **stops everything**, `Esc` stays. It says "Work is still running" only when a worker or command really runs; a run whose tasks only wait is not work running. With nothing open and no other terminal, `q` quits at once. |
 | `Ctrl+X` | Stop all workers. The Marshal, its chat and the run stay; the run waits for you. |
 | `Ctrl+C` | Interrupt; press it twice to leave. |
 
@@ -80,11 +80,13 @@ The terminal Run page and the Web Board's Lanes table show one row per worker in
 | Pause everything (`p` in the palette, `/pause all`) | The run pauses: no new task starts | The Marshal, its chat and the worker windows; `/resume all` continues |
 | Stop all workers (`Ctrl+X`, `/stop all`) | Every worker | The Marshal, its chat and the run, which waits for you |
 | Stop the run (`x` on the paused card, `/marshal stop`) | The run | The Marshal and its chat; the run's work is kept and `/marshal resume` continues it |
-| Stop everything (`q` then `s`, `/quit`) | The Marshal, its chat, every worker and the Web Board, in every terminal showing this Board | Nothing; the run's work and the session's records are kept |
+| Stop everything (`q` then `s`, `/quit`) | The Marshal, its chat, every worker, every provider window you opened and the Web Board, in every terminal showing this Board | Nothing; the run's work and the session's records are kept |
 
-Closing the terminal window is a detach: Marshal keeps running in the background, and `marshal` returns to it. After a detach from `q`, the terminal gets its shell back with the line "Marshal keeps running — run `marshal` to return."
+Closing the terminal window is a detach: Marshal keeps running in the background, and `marshal` returns to it. After a detach from `q`, the terminal gets its shell back with the line "Marshal keeps running — run `marshal` to return." The Board notes the detach once in Activity; when you return, its footer is clear.
 
-A letter that is not a Board key starts a message to the Marshal (`to the Marshal › …`); `Esc` cancels it.
+Board keys act on the Board and are never typed into the line to the Marshal. That line takes typing only after `s` opens it (`to the Marshal › …`); `/` starts a command. A letter that is not a key where you are does nothing, and the footer says so. `Esc` closes the line and drops what was typed.
+
+On the Run, Inbox and Readiness pages, `Enter` shows the selected row in full (a task's state, title, writer and reviewer, and why it waits) and `Esc` closes it; it never moves the keys to the chat. Press `Esc` to go home, where `Enter` opens the chat. On the Readiness page, `v` checks the provider on the selected row that says "v checks it" (one model call).
 
 The first-run **Marshal picker** owns the keyboard until you answer it, even when text was left in the composer.
 
