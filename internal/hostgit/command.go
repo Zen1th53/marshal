@@ -13,6 +13,20 @@ import (
 
 // Command disables repository-selected programs, preserving the configured identity.
 func Command(ctx context.Context, dir string, args ...string) (*exec.Cmd, error) {
+	return command(ctx, dir, false, args...)
+}
+
+// ListFilesCommand lists tracked and untracked files using Git's standard
+// ignores, including the user's configured excludes file.
+func ListFilesCommand(ctx context.Context, dir string, excludes ...string) (*exec.Cmd, error) {
+	args := []string{"-c", "core.untrackedCache=false", "ls-files", "-z", "--cached", "--others", "--exclude-standard"}
+	for _, pattern := range excludes {
+		args = append(args, "--exclude="+pattern)
+	}
+	return command(ctx, dir, true, args...)
+}
+
+func command(ctx context.Context, dir string, standardExcludes bool, args ...string) (*exec.Cmd, error) {
 	worktree, gitdir, pinned, err := pinnedPaths(dir)
 	if !pinned && err == nil {
 		worktree, gitdir, err = repositoryPaths(dir, false)
@@ -32,7 +46,13 @@ func Command(ctx context.Context, dir string, args ...string) (*exec.Cmd, error)
 		}
 	}
 	env = append(env, "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0", "GIT_ATTR_NOSYSTEM=1", "GIT_PAGER=cat", "GIT_ALLOW_PROTOCOL=", "GIT_NO_LAZY_FETCH=1")
-	flags := []string{"--work-tree=" + worktree, "--git-dir=" + gitdir, "-c", "core.worktree=" + worktree, "-c", "core.bare=false", "-c", "core.sparseCheckout=false", "-c", "core.sparseCheckoutCone=false", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "core.alternateRefsCommand=", "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "core.pager=cat", "-c", "diff.external=", "-c", "log.diffMerges=separate", "-c", "commit.gpgSign=false", "-c", "tag.gpgSign=false", "-c", "core.attributesFile=/dev/null", "-c", "core.excludesFile=/dev/null", "-c", "submodule.recurse=false", "-c", "diff.ignoreSubmodules=all", "-C", worktree}
+	if standardExcludes {
+		env = append(env, "LC_ALL=C")
+	}
+	flags := []string{"--work-tree=" + worktree, "--git-dir=" + gitdir, "-c", "core.worktree=" + worktree, "-c", "core.bare=false", "-c", "core.sparseCheckout=false", "-c", "core.sparseCheckoutCone=false", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "core.alternateRefsCommand=", "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "core.pager=cat", "-c", "diff.external=", "-c", "log.diffMerges=separate", "-c", "commit.gpgSign=false", "-c", "tag.gpgSign=false", "-c", "core.attributesFile=/dev/null", "-c", "submodule.recurse=false", "-c", "diff.ignoreSubmodules=all", "-C", worktree}
+	if !standardExcludes {
+		flags = append(flags, "-c", "core.excludesFile=/dev/null")
+	}
 	if len(args) > 0 && args[0] == "merge" {
 		for _, arg := range args[1:] {
 			if arg == "--" {

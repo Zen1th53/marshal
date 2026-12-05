@@ -27,8 +27,11 @@ func LocalOwner(stateDir, project string) (LocalPrincipal, error) {
 		return LocalPrincipal{}, err
 	}
 	st, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || !info.IsDir() || info.Mode().Perm()&0077 != 0 || st.Uid != uint32(os.Geteuid()) || project == "" {
+	if !ok || !info.IsDir() || st.Uid != uint32(os.Geteuid()) || project == "" {
 		return LocalPrincipal{}, fmt.Errorf("local state owner authentication refused")
+	}
+	if mode := info.Mode().Perm(); mode&0o077 != 0 {
+		return LocalPrincipal{}, fmt.Errorf("Marshal's state folder %s is mode %04o; it must be 0700. Run: chmod 700 %s", stateDir, mode, stateDir)
 	}
 	return LocalPrincipal{uid: st.Uid, project: project}, nil
 }

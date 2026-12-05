@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- The first architecture review ignores Git-ignored runtime folders, includes
+  untracked source, and names any unreadable folder that blocks the review.
+- Architecture opening errors show the real cause and record it in the TUI log.
+- Structured Marshal chat can open architecture reviews and receive your browser
+  acceptance without a tmux chat.
+- Questions written to the proposal folder appear on the Board from structured
+  chat as well.
+- The planner reports permission errors and gives the correct Board shortcuts.
+
 ## 0.4.10
 
 ### Changed

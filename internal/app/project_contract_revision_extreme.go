@@ -3,14 +3,19 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
+	"github.com/Zen1th53/marshal/internal/hostgit"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 	"github.com/Zen1th53/marshal/internal/statepath"
 )
@@ -41,41 +46,14 @@ func validateProjectBaseline(ctx context.Context, root string, proposed projectc
 		}
 	}
 	missing := map[string]bool{}
-	err := filepath.WalkDir(root, func(file string, entry fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if file == root {
-			return nil
-		}
-		if entry.IsDir() {
-			switch entry.Name() {
-			case statepath.DirName, "vendor", "node_modules", "third_party", "dist", "build", "testdata", "__pycache__":
-				return filepath.SkipDir
-			}
-			if strings.HasPrefix(entry.Name(), ".") {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !entry.Type().IsRegular() || !conformanceCode[filepath.Ext(file)] {
-			return nil
-		}
-		rel, err := filepath.Rel(root, file)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
+	err := projectBaselineFiles(ctx, root, func(rel string) {
 		for _, part := range proposed.Components {
 			if part.Removed {
 				continue
 			}
 			for _, path := range part.Paths {
 				if rel == path || strings.HasPrefix(rel, path+"/") {
-					return nil
+					return
 				}
 			}
 		}
@@ -85,7 +63,6 @@ func validateProjectBaseline(ctx context.Context, root string, proposed projectc
 			part += "/" + pieces[1]
 		}
 		missing[part] = true
-		return nil
 	})
 	if err != nil {
 		return fmt.Errorf("read project package layout: %w", err)
@@ -99,4 +76,96 @@ func validateProjectBaseline(ctx context.Context, root string, proposed projectc
 		return fmt.Errorf("%w: the first architecture must cover the whole project; add component paths covering %s", projectcontext.ErrInvalid, strings.Join(parts, ", "))
 	}
 	return nil
+}
+
+var projectBaselineDirSkips = []string{statepath.DirName, "vendor", "node_modules", "third_party", "dist", "build", "testdata", "__pycache__"}
+
+func skipProjectBaselineDir(name string) bool {
+	return strings.HasPrefix(name, ".") || slices.Contains(projectBaselineDirSkips, name)
+}
+
+func projectBaselineFiles(ctx context.Context, root string, visit func(string)) error {
+	excludes := []string{".*/"}
+	for _, dir := range projectBaselineDirSkips {
+		excludes = append(excludes, dir+"/")
+	}
+	cmd, err := hostgit.ListFilesCommand(ctx, root, excludes...)
+	var output []byte
+	var stderr bytes.Buffer
+	if err == nil {
+		cmd.Stderr = &stderr
+		output, err = cmd.Output()
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, exec.ErrNotFound) || strings.Contains(stderr.String(), "not a git repository") {
+			return walkProjectBaselineFiles(ctx, root, visit)
+		}
+		if detail := strings.TrimSpace(stderr.String()); detail != "" {
+			return errors.New(detail)
+		}
+		return err
+	}
+	// Git exits successfully even when an unreadable directory makes its
+	// untracked-file list incomplete. Keep its diagnostic, including the path.
+	if detail := strings.TrimSpace(stderr.String()); detail != "" {
+		return errors.New(detail)
+	}
+	for rel := range strings.SplitSeq(string(output), "\x00") {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if !conformanceCode[filepath.Ext(rel)] {
+			continue
+		}
+		if i := strings.LastIndexByte(rel, '/'); i >= 0 {
+			dirs := rel[:i]
+			if slices.ContainsFunc(strings.Split(dirs, "/"), skipProjectBaselineDir) {
+				continue
+			}
+		}
+		// The index can still list deleted files or paths replaced by symlinks.
+		file := filepath.Join(root, filepath.FromSlash(rel))
+		info, err := os.Lstat(file)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if info.Mode().IsRegular() {
+			visit(rel)
+		}
+	}
+	return nil
+}
+
+func walkProjectBaselineFiles(ctx context.Context, root string, visit func(string)) error {
+	return filepath.WalkDir(root, func(file string, entry fs.DirEntry, walkErr error) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if errors.Is(walkErr, fs.ErrPermission) {
+			return filepath.SkipDir
+		}
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() {
+			if file != root && skipProjectBaselineDir(entry.Name()) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if entry.Type().IsRegular() && conformanceCode[filepath.Ext(file)] {
+			rel, err := filepath.Rel(root, file)
+			if err != nil {
+				return err
+			}
+			visit(filepath.ToSlash(rel))
+		}
+		return nil
+	})
 }

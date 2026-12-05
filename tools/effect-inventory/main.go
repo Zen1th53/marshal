@@ -225,7 +225,7 @@ func classify(call *ast.CallExpr, imports map[string]string, file string) string
 			return "listener"
 		}
 	case "github.com/Zen1th53/marshal/internal/hostgit":
-		if name == "Command" || name == "CommitCommand" || name == "Root" {
+		if name == "Command" || name == "CommitCommand" || name == "ListFilesCommand" || name == "Root" {
 			return "git-program"
 		}
 	}

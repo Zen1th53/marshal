@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -35,8 +36,10 @@ func TestLocalPrincipalOwnerAndContext(t *testing.T) {
 	if err := os.Chmod(dir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LocalOwner(dir, "project-one"); err == nil {
-		t.Fatal("insecure state directory accepted")
+	_, err = LocalOwner(dir, "project-one")
+	want := fmt.Sprintf("Marshal's state folder %s is mode 0755; it must be 0700. Run: chmod 700 %s", dir, dir)
+	if err == nil || err.Error() != want {
+		t.Fatalf("LocalOwner error = %v, want %q", err, want)
 	}
 	link := filepath.Join(t.TempDir(), "state")
 	if err := os.Symlink(dir, link); err != nil {

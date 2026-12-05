@@ -210,11 +210,19 @@ Every Marshal chat is bound to the run it was started for. A restarted chat is a
 - **0.3.5 or newer**: a restarted or resumed Marshal chat is rebound to the run by itself, and open requests carry over. Activity says `Marshal chat restarted and rebound to this project: N open requests re-sent, …`, and the CHAT pane shows `restarts` and `rebound`. An answer the old chat gave but the Board had not applied yet is asked again under the same request.
 - **If it stays `not bound`**, or on an older version: type `/quit` in the control centre and run `marshal` again in the project. The Board starts a new chat bound to the run; open decisions come back in the inbox.
 
+## The Architecture Could Not Be Opened
+
+The Board shows why opening the review failed. The full error is in
+`.marshal/logs/tui-errors.log`. If Marshal's state folder is accessible to
+other accounts, the error reports its current mode and the required private
+mode. The planner reports the error without asking you to change permissions,
+ownership or ACLs, or to run `sudo` or `pkexec`.
+
 ## The Architecture Opened but No Browser Appeared
 
 ### Symptom
 
-You pressed `a` (or `y`) on the Accept architecture card and nothing opened, for example over SSH or on a server without a display. The readiness list says `Browser · no display: links are shown on the Board`.
+You pressed `a` on the Accept architecture card and nothing opened, for example over SSH or on a server without a display. The readiness list says `Browser · no display: links are shown on the Board`.
 
 ### How to Fix It
 

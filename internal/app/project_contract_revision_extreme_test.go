@@ -38,3 +38,50 @@ func TestProjectBaselineCoversExistingCode(t *testing.T) {
 		t.Fatal("removed parts cannot cover the baseline")
 	}
 }
+
+func TestProjectBaselineUsesGitIgnores(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can read mode-000 directories")
+	}
+	root := t.TempDir()
+	marshalGit(t, root, "init", "-q")
+	for path, data := range map[string]string{
+		".gitignore":      "/data/cache/\n",
+		"main.go":         "package main\n",
+		"data/cache/x.go": "package cache\n",
+		"vendor/x.go":     "package vendor\n",
+	} {
+		file := filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, dir := range []string{"data/cache", "vendor"} {
+		path := filepath.Join(root, dir)
+		if err := os.Chmod(path, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := os.Chmod(path, 0o700); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	if err := validateProjectBaseline(t.Context(), root, projectcontext.Contract{}); err == nil || !strings.Contains(err.Error(), "add component paths covering main.go") {
+		t.Fatalf("untracked file was not counted: %v", err)
+	}
+	c := projectcontext.Contract{Components: []projectcontext.Component{{ID: "app", Paths: []string{"main.go"}}}}
+	if err := validateProjectBaseline(t.Context(), root, c); err != nil {
+		t.Fatalf("ignored unreadable directory: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".gitignore"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := validateProjectBaseline(t.Context(), root, c)
+	if err == nil || !strings.Contains(err.Error(), "data/cache") || !strings.Contains(strings.ToLower(err.Error()), "permission denied") || strings.Contains(err.Error(), "chmod") {
+		t.Fatalf("unreadable source directory: %v", err)
+	}
+}

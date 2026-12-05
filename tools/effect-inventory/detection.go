@@ -11,8 +11,13 @@ import (
 func supportReason(call *ast.CallExpr, imports map[string]string, file, function string, body ast.Node) string {
 	selector, _ := call.Fun.(*ast.SelectorExpr)
 	if selector != nil {
-		if receiver, ok := selector.X.(*ast.Ident); ok && imports[receiver.Name] == "github.com/Zen1th53/marshal/internal/hostgit" && selector.Sel.Name == "Root" {
-			return "Pure filesystem repository-path resolver; no Git or program execution."
+		if receiver, ok := selector.X.(*ast.Ident); ok && imports[receiver.Name] == "github.com/Zen1th53/marshal/internal/hostgit" {
+			switch selector.Sel.Name {
+			case "Root":
+				return "Pure filesystem repository-path resolver; no Git or program execution."
+			case "ListFilesCommand":
+				return "Fixed read-only git ls-files command."
+			}
 		}
 	}
 	effect := classify(call, imports, file)
