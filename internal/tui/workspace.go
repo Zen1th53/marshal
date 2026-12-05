@@ -251,6 +251,9 @@ type Workspace struct {
 	// manualRefused is the last Manual build that did not start, nil for
 	// none: the Board names its reason until the task builds.
 	manualRefused atomic.Pointer[manualRefusal]
+	// workModeHold keeps the chat's first start until a new project's work
+	// mode is chosen (board_home.go).
+	workModeHold workModeHold
 	// manualModeSeen is the work mode the last Board frame read: Manual.
 	manualModeSeen atomic.Bool
 	// v2m is the Board v2 Marshal collector's cache of off-paint probes.

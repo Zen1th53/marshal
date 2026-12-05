@@ -80,3 +80,72 @@ func TestMarshalModelPrefersConfigured(t *testing.T) {
 		t.Fatalf("internal reviewer shown as the Marshal: %q", got)
 	}
 }
+
+// Trials: on a new project the launch picker ("Who plans?") was open when
+// the owner pressed Shift+M, took the key, and the mode stayed unchosen.
+// The first Shift+M sets Manual at once; the picker stays to be answered.
+func TestWorkModeKeyWinsOverTheLaunchPicker(t *testing.T) {
+	st, w := settingsWorkspace(t)
+	ctx := t.Context()
+	w.screen = NewScreen(NewTerminal(strings.NewReader(""), &strings.Builder{}))
+	w.homeBoard = true
+	w.openPicker([]pickerCand{{provider: "codex"}, {provider: "claude"}}, 0, "")
+	if !w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: 'M'}) {
+		t.Fatal("Shift+M was not taken")
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for w.workModeChoicePending(ctx) && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	record, err := st.GetMarshalSettings(ctx, w.runtime.ProjectID())
+	if err != nil || record.Value.EffectiveWorkMode() != marshal.WorkModeManual {
+		t.Fatalf("work mode = %+v, %v", record.Value.WorkMode, err)
+	}
+	if !w.pickerOpen() {
+		t.Fatal("the mode key answered the picker")
+	}
+	// Once chosen, M is the picker's again (swallowed, not a mode change).
+	w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: 'A'})
+	time.Sleep(100 * time.Millisecond)
+	if record, _ := st.GetMarshalSettings(ctx, w.runtime.ProjectID()); record.Value.EffectiveWorkMode() != marshal.WorkModeManual {
+		t.Fatal("a second mode key changed the chosen mode")
+	}
+}
+
+// Trials: the chat launched in Auto before the owner chose Manual, then got
+// the change as a fake owner turn carrying an internal hash. The chat start
+// waits for the choice, and the change is never typed into the chat.
+func TestChatStartWaitsForTheWorkModeChoice(t *testing.T) {
+	_, w := settingsWorkspace(t)
+	ctx := t.Context()
+	var told []string
+	w.draftTell = func(text string) { told = append(told, text) }
+	started := make(chan struct{}, 1)
+	w.afterWorkModeChoice(func() { started <- struct{}{} })
+	select {
+	case <-started:
+		t.Fatal("the chat started before the work mode was chosen")
+	default:
+	}
+	w.openChatFromBoard(ctx)
+	if out := orderLastOutput(w); !strings.Contains(out, "Choose the work mode first") {
+		t.Fatalf("Enter before the choice = %q", out)
+	}
+	if _, err := w.ExecuteCommand(ctx, "/marshal settings work-mode manual"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the chat did not start after the choice")
+	}
+	brief, err := w.currentMarshalRoleBriefing(ctx, "codex")
+	if err != nil || !strings.Contains(brief, "MANUAL WORK MODE") {
+		t.Fatalf("the chat's briefing after the choice is not Manual: %v", err)
+	}
+	for _, text := range told {
+		if strings.Contains(text, "work-mode") || strings.Contains(text, "settings:") {
+			t.Fatalf("the work-mode change was typed into the chat: %q", text)
+		}
+	}
+}

@@ -198,6 +198,11 @@ func (w *Workspace) ensureMarshalChat(ctx context.Context) error {
 }
 
 func (w *Workspace) openChatFromBoard(ctx context.Context) {
+	if w.workModeChoicePending(ctx) {
+		// The chat is briefed for one mode: it starts once the mode is chosen.
+		w.setOutput("Choose the work mode first: Shift+A for Auto or Shift+M for Manual. The chat opens in that mode.", false)
+		return
+	}
 	if err := w.ensureMarshalChat(ctx); err != nil {
 		w.setOutput(err.Error(), true)
 		return

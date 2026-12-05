@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
@@ -425,10 +426,7 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 	if c := w.currentReq(); c != nil && c.editing {
 		return w.handleRequirementsKey(event)
 	}
-	if (event.Rune == 'A' || event.Rune == 'M') && w.workModeChoicePending(ctx) {
-		// A new project's first choice: Shift+A and Shift+M pick the work mode while
-		// the prompt is on screen, so a (architecture) and m (Marshal) keep their keys.
-		w.chooseWorkMode(ctx, map[rune]string{'A': "auto", 'M': "manual"}[event.Rune])
+	if w.handleWorkModeKey(event) {
 		return true
 	}
 	switch event.Rune {
@@ -624,6 +622,64 @@ func (w *Workspace) workModeChoicePending(ctx context.Context) bool {
 	}
 	pending, err := rt.Store().ProjectNeedsWorkModeChoice(ctx, rt.ProjectID())
 	return err == nil && pending
+}
+
+// handleWorkModeKey is Shift+A and Shift+M while a new project's work-mode
+// prompt is on screen: the first press sets the mode, even while the launch
+// picker ("Who plans?") is open, so a (architecture) and m (Marshal) keep
+// their keys and the picker keeps its own. It reports whether it took the key.
+func (w *Workspace) handleWorkModeKey(event KeyEvent) bool {
+	if event.Type != KeyRune || event.Rune != 'A' && event.Rune != 'M' {
+		return false
+	}
+	ctx := context.Background()
+	if !w.workModeChoicePending(ctx) {
+		return false
+	}
+	w.chooseWorkMode(ctx, map[rune]string{'A': "auto", 'M': "manual"}[event.Rune])
+	return true
+}
+
+// workModeHold keeps the Marshal chat's first start until a new project's
+// work mode is chosen, so the chat is briefed for the mode the owner picks
+// and is never told of it afterwards as if the owner had typed it.
+type workModeHold struct {
+	mu      sync.Mutex
+	pending []func()
+}
+
+// afterWorkModeChoice runs fn now when no work-mode choice is pending, else
+// once the owner chose it.
+func (w *Workspace) afterWorkModeChoice(fn func()) {
+	if fn == nil {
+		return
+	}
+	if !w.workModeChoicePending(context.Background()) {
+		fn()
+		return
+	}
+	w.workModeHold.mu.Lock()
+	w.workModeHold.pending = append(w.workModeHold.pending, fn)
+	w.workModeHold.mu.Unlock()
+	// The choice may have been saved between the check and the queueing.
+	if !w.workModeChoicePending(context.Background()) {
+		w.releaseWorkModeHold()
+	}
+}
+
+// releaseWorkModeHold runs what waited for the work-mode choice, once it is
+// made.
+func (w *Workspace) releaseWorkModeHold() {
+	if w.workModeChoicePending(context.Background()) {
+		return
+	}
+	w.workModeHold.mu.Lock()
+	ready := w.workModeHold.pending
+	w.workModeHold.pending = nil
+	w.workModeHold.mu.Unlock()
+	for _, fn := range ready {
+		fn()
+	}
 }
 
 // chooseWorkMode saves the owner's first-start choice through the same

@@ -160,16 +160,20 @@ func (w *Workspace) InitTmux(root ...string) {
 	// ready with warnings): the protocol says the Marshal is started only once
 	// the doctor passed. afterLaunchCheck runs this once then, immediately if
 	// the check is already ready, and never while the project is blocked.
+	// A new project's chat also waits for the work-mode choice, so it starts
+	// briefed for the mode the owner picks (afterWorkModeChoice).
 	w.afterLaunchCheck(func() {
-		if w.runtime == nil {
-			w.ensureMarshalChatAuto(projectRoot)
-		}
-		if w.runtime != nil && tmux.IsInsideTmux() {
-			if _, err := w.marshalChat(context.WithValue(context.Background(), tmuxBackgroundLaunchKey{}, true)); err != nil && !isProviderAuthError(err) {
-				w.RecordActivity("Marshal chat: " + err.Error())
-				w.reportMarshalStartFailure(err)
+		w.afterWorkModeChoice(func() {
+			if w.runtime == nil {
+				w.ensureMarshalChatAuto(projectRoot)
 			}
-		}
+			if w.runtime != nil && tmux.IsInsideTmux() {
+				if _, err := w.marshalChat(context.WithValue(context.Background(), tmuxBackgroundLaunchKey{}, true)); err != nil && !isProviderAuthError(err) {
+					w.RecordActivity("Marshal chat: " + err.Error())
+					w.reportMarshalStartFailure(err)
+				}
+			}
+		})
 	})
 	if err := w.reconcileStartupDock(context.Background()); err != nil {
 		w.RecordActivity("Marshal dock: " + err.Error())

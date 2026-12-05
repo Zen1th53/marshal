@@ -436,3 +436,31 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 	}
 	return reply, manualPlainError(err)
 }
+
+// rebriefMarshalChatForMode restarts a live Marshal chat with the briefing of
+// the work mode just set: the mode is part of the chat's setup (its
+// protocol and launch), so the chat learns it there, in place, keeping its
+// conversation, and never from a message in the owner's chat. A chat that
+// is not running starts with the new briefing when it next opens.
+func (w *Workspace) rebriefMarshalChatForMode(mode string) {
+	w.tmuxMu.Lock()
+	agent := w.tmuxActiveWins["marshal-chat"]
+	live := agent != nil && agent.state == "working" && agent.paneID != ""
+	w.tmuxMu.Unlock()
+	if live {
+		root := w.providerRoot()
+		w.startBackground(context.Background(), func(ctx context.Context) {
+			if err := w.respawnMarshalChat(ctx, agent, root, false); err != nil {
+				w.logTUIError("restart the Marshal chat for the work mode", err)
+				w.RecordActivity("The Marshal chat keeps its earlier briefing until it restarts: " + err.Error())
+				return
+			}
+			w.RecordActivity("The Marshal chat restarted with the " + mode + " mode briefing.")
+		})
+		return
+	}
+	if w.nativeChatActive() {
+		w.stopNativeChat()
+		w.RecordActivity("The Marshal chat opens with the " + mode + " mode briefing: Enter opens it.")
+	}
+}
