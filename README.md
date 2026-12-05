@@ -132,7 +132,7 @@ Or install it yourself (Linux, macOS, Windows via WSL2; checksum-verified, no su
 curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | sh
 ```
 
-The installer counts the install anonymously. To install without being counted, run the installer with telemetry off: `curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | MARSHAL_CLOUD_ENDPOINT=off sh`. `marshal telemetry disable` keeps it off afterwards.
+The installer counts the install anonymously. To install without being counted, run the installer with telemetry off: `curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | MARSHAL_CLOUD_ENDPOINT=off sh`. The installer then saves telemetry as disabled, so it stays off afterwards (`marshal telemetry enable` turns it back on).
 
 Then, in a Git repository of yours, run `marshal`. The first time, it shows what it will commit
 (three small config files, on your current branch) and how many uncommitted files workers will

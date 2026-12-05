@@ -26,14 +26,16 @@ When telemetry is enabled, Marshal sends periodic heartbeat and startup events c
 ## Exactly What Is Sent, on the Wire
 
 Normal telemetry uses registration and event requests over HTTPS. Disabling it
-sends one bounded opt-out event when the endpoint is enabled; its fields are
-listed below too.
+sends one bounded opt-out event to the Cloud that registered this installation;
+its fields are listed below too. Requests go through `HTTPS_PROXY`/`HTTP_PROXY`
+when those are set, and Marshal never follows a redirect to another address.
 
 **Registration** (once per install), over HTTPS. The installer sends it right
 after installing (`marshal telemetry register`), so an install is counted before
 Marshal is first opened; if that attempt fails, the next start retries it within
-seconds. Disabling telemetry or `MARSHAL_CLOUD_ENDPOINT=off` before installing
-means nothing is sent:
+seconds. Disabling telemetry before installing, or installing with
+`MARSHAL_CLOUD_ENDPOINT=off`, means nothing is sent; the installer then saves
+telemetry as disabled, so later starts without the variable stay off too:
 
 ```json
 {
@@ -51,9 +53,12 @@ means nothing is sent:
   private key never leaves it.
 - `client_version`, `os`, `arch` — describe the build, not who runs it.
 
-**Events** (app start, then a heartbeat every 2 minutes while Marshal runs,
-including while its tmux session keeps working after you detach) —
-over HTTPS, a batched array:
+**Events** (an app start with a first heartbeat when you open Marshal or run a
+project command, then a heartbeat every 2 minutes while Marshal runs, including
+while its tmux session keeps working after you detach) — over HTTPS, a batched
+array. `marshal version`, `help`, `status`, `doctor`, `update`, `legal`,
+`telemetry` and the MCP server that providers start report no start or
+heartbeat:
 
 ```json
 [
@@ -130,9 +135,11 @@ marshal telemetry disable
 ```
 
 Marshal turns telemetry off for this installation. The command does not send project content.
-When cloud telemetry is enabled, disabling also sends one opt-out event with only
-`kind`, `installation_id`, `client_version`, `os`, and `arch`. Re-enabling creates
-a new anonymous installation identity and keypair.
+If this installation was registered, disabling also sends one opt-out event with only
+`kind`, `installation_id`, `client_version`, `os`, and `arch`, to the Cloud that
+registered it. An installation that was never registered sends nothing. If that
+Cloud cannot be reached, the opt-out is kept and sent at a later start.
+Re-enabling creates a new anonymous installation identity and keypair.
 
 To verify:
 
@@ -143,13 +150,15 @@ marshal telemetry status
 
 ### Option 2: Via Environment Variable
 
-You can disable all cloud connectivity and telemetry across all sessions by setting `MARSHAL_CLOUD_ENDPOINT=off` in your shell environment:
+You can switch off the Community Cloud connection, and with it telemetry, by setting `MARSHAL_CLOUD_ENDPOINT=off` in your shell environment:
 
 ```bash
 export MARSHAL_CLOUD_ENDPOINT=off
 ```
 
-You can add this line to your `~/.bashrc`, `~/.zshrc`, or CI environment. When set to `off`, `none`, `disabled`, `0`, or `false`, the cloud client is completely disabled at startup, no network connections are attempted, and Marshal operates entirely offline.
+You can add this line to your `~/.bashrc`, `~/.zshrc`, or CI environment. When set to `off`, `none`, `disabled`, `0`, or `false`, Marshal makes no connection to the Community Cloud: nothing is registered or reported. Marshal passes the setting on to the control centre it starts inside tmux, even when a tmux server was already running. A control centre that is already running keeps the setting it started with; quit it (`/quit`) and run `marshal` again. The value also stays with that project's Marshal tmux session until the session ends, so removing the variable later does not turn the connection back on there. The variable only covers the Community Cloud: the update check still asks GitHub for the latest release unless you also set `MARSHAL_NO_UPDATE_CHECK=1` (carried into tmux the same way), and your coding agents still connect to their own providers.
+
+The variable applies to the processes that see it. To keep telemetry off for every later start, run `marshal telemetry disable`, or install with `MARSHAL_CLOUD_ENDPOINT=off`, which saves that choice for you.
 
 ---
 

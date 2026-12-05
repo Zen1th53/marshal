@@ -153,7 +153,7 @@ esac
 	}
 
 	// 2. NewSession
-	if err := NewOperatorSession(ctx, "my-session", "/tmp", "marshal", []string{"marshal", "tui"}); err != nil {
+	if err := NewOperatorSession(ctx, "my-session", "/tmp", "marshal", nil, []string{"marshal", "tui"}); err != nil {
 		t.Fatalf("NewSession failed: %v", err)
 	}
 

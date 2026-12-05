@@ -285,7 +285,8 @@ fi
 # The binary itself, and the anonymous install count. Registration happens
 # here so an install is counted even before Marshal is first opened; it
 # honours `marshal telemetry disable` and MARSHAL_CLOUD_ENDPOINT=off, and a
-# failure changes nothing.
+# failure changes nothing. Installing with MARSHAL_CLOUD_ENDPOINT=off also
+# saves telemetry as disabled, so later starts without the variable stay off.
 if "$bin" version >/dev/null 2>&1; then
     telemetry=$("$bin" telemetry register 2>/dev/null | head -n 1) || telemetry=""
     case "$telemetry" in

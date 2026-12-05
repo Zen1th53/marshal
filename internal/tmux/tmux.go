@@ -533,15 +533,48 @@ func NewSession(ctx context.Context, session, workDir, windowName string, comman
 	if err != nil {
 		return err
 	}
-	if err := NewOperatorSession(ctx, session, workDir, windowName, guarded); err != nil {
+	if err := NewOperatorSession(ctx, session, workDir, windowName, nil, guarded); err != nil {
 		cleanup()
 		return err
 	}
 	return nil
 }
 
-// NewOperatorSession starts the trusted terminal client. Worker callers use NewSession.
-func NewOperatorSession(ctx context.Context, session, workDir, windowName string, command []string) error {
+// LauncherEnvKeys are the opt-outs a person sets on the `marshal` command line:
+// the Community Cloud endpoint (cloud.EnvEndpoint) and the update check
+// (update.DisableEnv). A tmux server that is already running starts a new
+// session, window or respawned pane with its own global environment, not the
+// launching client's, so the control centre inside tmux silently dropped them
+// unless they are passed with -e.
+var LauncherEnvKeys = []string{"MARSHAL_CLOUD_ENDPOINT", "MARSHAL_NO_UPDATE_CHECK"}
+
+// LauncherEnv returns NAME=value for each LauncherEnvKeys variable this
+// process has, for the control centre's -e. An unset variable is left out:
+// tmux has no -e form that removes one.
+func LauncherEnv() []string {
+	var env []string
+	for _, key := range LauncherEnvKeys {
+		if value, ok := os.LookupEnv(key); ok {
+			env = append(env, key+"="+value)
+		}
+	}
+	return env
+}
+
+// envArgs is tmux's -e NAME=value pair for each entry.
+func envArgs(env []string) []string {
+	var args []string
+	for _, e := range env {
+		if e != "" {
+			args = append(args, "-e", e)
+		}
+	}
+	return args
+}
+
+// NewOperatorSession starts the trusted terminal client with env (NAME=value)
+// added to its environment. Worker callers use NewSession.
+func NewOperatorSession(ctx context.Context, session, workDir, windowName string, env, command []string) error {
 	ctx, cancel := context.WithTimeout(ctx, spawnTimeout)
 	defer cancel()
 	bin, err := FindBinary()
@@ -549,6 +582,7 @@ func NewOperatorSession(ctx context.Context, session, workDir, windowName string
 		return err
 	}
 	args := []string{"new-session", "-d", "-s", session, "-c", workDir, "-n", windowName}
+	args = append(args, envArgs(env)...)
 	for _, a := range InDir(workDir, command) {
 		args = append(args, EscapeTmuxArg(a))
 	}
@@ -657,16 +691,17 @@ func RespawnPaneIn(ctx context.Context, target, workDir string, command []string
 
 // RespawnWindowIn is RespawnWindow starting in workDir.
 func RespawnWindowIn(ctx context.Context, target, workDir string, command []string) error {
-	return respawnWindowIn(ctx, target, workDir, command, false)
+	return respawnWindowIn(ctx, target, workDir, nil, command, false)
 }
 
-// RespawnOperatorWindowIn restarts the trusted terminal client. Worker respawns
-// must use RespawnWindowIn so the credential boundary is installed again.
-func RespawnOperatorWindowIn(ctx context.Context, target, workDir string, command []string) error {
-	return respawnWindowIn(ctx, target, workDir, command, true)
+// RespawnOperatorWindowIn restarts the trusted terminal client with env
+// (NAME=value) added to its environment. Worker respawns must use
+// RespawnWindowIn so the credential boundary is installed again.
+func RespawnOperatorWindowIn(ctx context.Context, target, workDir string, env, command []string) error {
+	return respawnWindowIn(ctx, target, workDir, env, command, true)
 }
 
-func respawnWindowIn(ctx context.Context, target, workDir string, command []string, operator bool) error {
+func respawnWindowIn(ctx context.Context, target, workDir string, env, command []string, operator bool) error {
 	if err := requireTarget(target); err != nil {
 		return err
 	}
@@ -674,6 +709,7 @@ func respawnWindowIn(ctx context.Context, target, workDir string, command []stri
 	if workDir != "" {
 		args = append(args, "-c", workDir)
 	}
+	args = append(args, envArgs(env)...)
 	if operator {
 		return runPreparedWindowCommand(ctx, args, InDir(workDir, command))
 	}
@@ -783,6 +819,13 @@ func NewOperatorWindow(ctx context.Context, targetSession, windowName, workDir s
 	return newWindow(ctx, targetSession, windowName, workDir, nil, command, true, paneID...)
 }
 
+// NewOperatorWindowWithEnv is NewOperatorWindow with env (NAME=value) added
+// to the client's environment; the control centre's launcher carries its
+// opt-outs this way.
+func NewOperatorWindowWithEnv(ctx context.Context, targetSession, windowName, workDir string, env, command []string, paneID ...*string) error {
+	return newWindow(ctx, targetSession, windowName, workDir, env, command, true, paneID...)
+}
+
 func newWindow(ctx context.Context, targetSession, windowName, workDir string, env []string, command []string, operator bool, paneID ...*string) error {
 	args := []string{"new-window", "-d"}
 	if targetSession != "" {
@@ -794,11 +837,7 @@ func newWindow(ctx context.Context, targetSession, windowName, workDir string, e
 	if workDir != "" {
 		args = append(args, "-c", workDir)
 	}
-	for _, e := range env {
-		if e != "" {
-			args = append(args, "-e", e)
-		}
-	}
+	args = append(args, envArgs(env)...)
 	if len(paneID) > 0 {
 		args = append(args, "-P", "-F", "#{pane_id}")
 	}

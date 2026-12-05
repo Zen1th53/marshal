@@ -48,7 +48,7 @@
       .catch(function () { disconnected("Marshal is not answering; it may have been stopped. Run `marshal` in the project, then press w there for a new Board link."); });
   }
 
-  var docsURL = "https://marshal.blackhat.uz/docs";
+  var docsURL = "https://marshal.blackhat.uz/docs/";
 
   // asksOwner: the Marshal asked the owner something in its chat and waits
   // (the Board's From-you line says so: nowLine.chatAsked).

@@ -21,18 +21,25 @@ func ClientVersion(version string) string {
 }
 
 // SetTelemetry is `marshal telemetry enable|disable` for the machine state in
-// dir: the choice is saved first, and a change to disabled sends the one
-// bounded opt-out event when the endpoint is enabled. version is the build's
-// own version; it is normalized by ClientVersion.
+// dir: the choice is saved first. A change to disabled tells the Cloud that
+// registered this identity with one bounded opt-out event when the endpoint is
+// enabled; an identity that was never registered sends nothing. An opt-out the
+// Cloud did not receive stays pending and is retried at later starts, and
+// enable makes one more attempt before it replaces the identity. version is
+// the build's own version; it is normalized by ClientVersion.
 func SetTelemetry(ctx context.Context, dir string, enabled bool, version string) (State, bool, error) {
+	cfg := LoadConfig()
+	if enabled {
+		SendPendingOptOut(ctx, cfg, dir, ClientVersion(version), telemetryTimeout)
+	}
 	st, changed, err := NewStore(dir).SetTelemetryEnabled(ctx, enabled)
 	if err != nil {
 		return st, changed, err
 	}
-	cfg := LoadConfig()
-	if changed && st.TelemetryDisabled && cfg.Enabled() {
-		if client, err := NewClient(cfg.Endpoint, ClientVersion(version)); err == nil {
-			client.SendOptOut(ctx, st)
+	if st.TelemetryDisabled && st.TelemetryOptOutPending {
+		SendPendingOptOut(ctx, cfg, dir, ClientVersion(version), telemetryTimeout)
+		if latest, err := NewStore(dir).Load(); err == nil {
+			st = latest
 		}
 	}
 	return st, changed, nil

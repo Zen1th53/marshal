@@ -24,8 +24,7 @@ func (c *command) startTelemetry(ctx context.Context, args []string) (context.Co
 	// still needs an ActiveMode for authorization, but must not report a second
 	// start for the same launch.
 	child := len(args) > 1 && args[0] == "tui" && args[1] == telemetryChildFlag
-	// Preference commands must not race an app_start against disable.
-	if len(args) > 0 && args[0] == "telemetry" {
+	if len(args) > 0 && !reportsStart(args[0]) {
 		return ctx, noop
 	}
 	cfg := cloud.LoadConfig()
@@ -46,6 +45,20 @@ func (c *command) startTelemetry(ctx context.Context, args []string) (context.Co
 		fmt.Fprintln(c.stderr, "Anonymous telemetry is on: random ID/public key, version, OS/arch, mode and start/heartbeat times; no project content. Disable: marshal telemetry disable.")
 	}
 	return ctx, cloud.StartInstallationTelemetry(ctx, cfg, dir, cloudClientVersion(Version), mode)
+}
+
+// reportsStart tells whether a command counts as using Marshal. Preference
+// commands must not race an app_start against disable; reading the version,
+// help, status, a diagnosis, an update, the legal texts or serving MCP to a
+// provider does not use Marshal, and an MCP server starts once per provider
+// session, which would count every agent as a start.
+func reportsStart(command string) bool {
+	switch command {
+	case "telemetry", "version", "--version", "-version", "-v", "help", "--help", "-h",
+		"status", "doctor", "update", "mcp", "legal":
+		return false
+	}
+	return true
 }
 
 func (c *command) telemetry(ctx context.Context, args []string) error {
@@ -100,6 +113,15 @@ func (c *command) telemetry(ctx context.Context, args []string) error {
 // attempt is not an error; the next start retries it.
 func (c *command) registerTelemetry(ctx context.Context, dir string) error {
 	cfg := cloud.LoadConfig()
+	offAtInstall := !cfg.Enabled() && !cfg.DevelopmentBuild
+	if offAtInstall {
+		// Installing with MARSHAL_CLOUD_ENDPOINT=off is the opt-out, and it
+		// must outlast the installer's environment: later starts without the
+		// variable stay off. Nothing was registered, so nothing is sent.
+		if _, _, err := cloud.SetTelemetry(ctx, dir, false, Version); err != nil {
+			return err
+		}
+	}
 	registered, err := cloud.RegisterInstallation(ctx, cfg, dir, cloudClientVersion(Version))
 	store := cloud.NewStore(dir)
 	st, prefErr := store.TelemetryPreference(ctx)
@@ -111,8 +133,8 @@ func (c *command) registerTelemetry(ctx context.Context, dir string) error {
 	switch {
 	case cfg.DevelopmentBuild:
 		detail = "Anonymous telemetry: off (development build; nothing is sent)."
-	case !cfg.Enabled():
-		detail = "Anonymous telemetry: off (MARSHAL_CLOUD_ENDPOINT=off; nothing is sent)."
+	case offAtInstall:
+		detail = "Anonymous telemetry: off (MARSHAL_CLOUD_ENDPOINT=off; nothing is sent); saved as disabled for later starts."
 	case prefErr == nil && st.TelemetryDisabled:
 		detail = "Anonymous telemetry: disabled."
 	case !registered || err != nil:

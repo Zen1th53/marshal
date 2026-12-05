@@ -178,6 +178,10 @@ func (c *command) launchOrAttachTmux(ctx context.Context, root string, args []st
 		exe = "marshal"
 	}
 	cmd := withLaunchSettings(tuiChildArgv(exe, c.startedRepository, args), os.Getenv)
+	// The launcher's opt-outs (MARSHAL_CLOUD_ENDPOINT, MARSHAL_NO_UPDATE_CHECK)
+	// go to the child explicitly: a tmux server already running would start
+	// it with the server's environment and drop them.
+	env := tmux.LauncherEnv()
 
 	if !tmux.HasSession(ctx, sessionName) {
 		// An older control centre for this project may still run on another
@@ -191,7 +195,7 @@ func (c *command) launchOrAttachTmux(ctx context.Context, root string, args []st
 		if err != nil {
 			return err
 		}
-		if err := tmux.NewOperatorSession(ctx, sessionName, root, statepath.Name, cmd); err != nil {
+		if err := tmux.NewOperatorSession(ctx, sessionName, root, statepath.Name, env, cmd); err != nil {
 			return tuiChildResult(root, fmt.Errorf("start tmux session: %w", err))
 		}
 		recordControlCentreBinary(root, exe)
@@ -204,7 +208,7 @@ func (c *command) launchOrAttachTmux(ctx context.Context, root string, args []st
 		if exists, _ := tmux.WindowExists(ctx, sessionName, statepath.Name); !exists {
 			cmd, err = prepareTUIChild(root, cmd)
 			if err == nil {
-				err = tmux.NewOperatorWindow(ctx, sessionName, statepath.Name, root, cmd)
+				err = tmux.NewOperatorWindowWithEnv(ctx, sessionName, statepath.Name, root, env, cmd)
 			}
 			if err != nil {
 				return tuiChildResult(root, err)
@@ -213,7 +217,7 @@ func (c *command) launchOrAttachTmux(ctx context.Context, root string, args []st
 		} else if dead, _ := tmux.IsPaneDead(ctx, controlCentreTarget(sessionName)); dead {
 			cmd, err = prepareTUIChild(root, cmd)
 			if err == nil {
-				err = tmux.RespawnOperatorWindowIn(ctx, controlCentreTarget(sessionName), root, cmd)
+				err = tmux.RespawnOperatorWindowIn(ctx, controlCentreTarget(sessionName), root, env, cmd)
 			}
 			if err != nil {
 				return tuiChildResult(root, err)
@@ -225,7 +229,7 @@ func (c *command) launchOrAttachTmux(ctx context.Context, root string, args []st
 			// to the old one.
 			if c.isInteractiveTerminal() && c.confirmRestartUpdated() {
 				if cmd, err = prepareTUIChild(root, cmd); err == nil {
-					err = tmux.RespawnOperatorWindowIn(ctx, controlCentreTarget(sessionName), root, cmd)
+					err = tmux.RespawnOperatorWindowIn(ctx, controlCentreTarget(sessionName), root, env, cmd)
 				}
 				if err != nil {
 					return tuiChildResult(root, err)
