@@ -582,3 +582,61 @@ func TestDoctorPlannerNotChosenIsDegraded(t *testing.T) {
 		t.Fatalf("%+v", report)
 	}
 }
+
+// The permissions row blocks a launch (FAIL) only for what makes the folder
+// unsafe or unusable. An entry Marshal never changes inside a private folder
+// (another account's, hard-linked) or a part of the folder it could not
+// inspect is DEGRADED and named, and the row never says every entry is
+// private when it did not see them all.
+func TestDoctorPermissionsVerdicts(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		setup   func(t *testing.T, dir string)
+		verdict Verdict
+		want    string
+	}{
+		{"private", func(*testing.T, string) {}, Pass, "every entry in it is private to you"},
+		{"loose inside a private folder", func(t *testing.T, dir string) {
+			mustDo(t, os.Mkdir(filepath.Join(dir, "k"), 0o755), os.Chmod(filepath.Join(dir, "k"), 0o755))
+		}, Pass, "no other user can reach"},
+		{"folder without owner bits", func(t *testing.T, dir string) {
+			mustDo(t, os.Chmod(dir, 0o500))
+			t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+		}, Fail, "0500"},
+		{"read-only entry Marshal does not change", func(t *testing.T, dir string) {
+			outside := filepath.Join(t.TempDir(), "f")
+			mustDo(t, os.WriteFile(outside, nil, 0o644), os.Chmod(outside, 0o644), os.Link(outside, filepath.Join(dir, "hard")))
+		}, Degraded, "sudo chown"},
+		{"writable entry Marshal does not change", func(t *testing.T, dir string) {
+			outside := filepath.Join(t.TempDir(), "f")
+			mustDo(t, os.WriteFile(outside, nil, 0o666), os.Chmod(outside, 0o666), os.Link(outside, filepath.Join(dir, "hard")))
+		}, Fail, "sudo chown"},
+		{"folder it cannot open", func(t *testing.T, dir string) {
+			closed := filepath.Join(dir, "closed")
+			mustDo(t, os.Mkdir(closed, 0o700), os.Chmod(closed, 0o000))
+			t.Cleanup(func() { _ = os.Chmod(closed, 0o700) })
+		}, Degraded, "Could not inspect"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), ".marshal")
+			mustDo(t, os.Mkdir(dir, 0o700), os.Chmod(dir, 0o700))
+			tc.setup(t, dir)
+			got := statePermissions(dir)
+			if got.Verdict != tc.verdict || !strings.Contains(got.Detail, tc.want) {
+				t.Fatalf("%s: %#v, want %s with %q", tc.name, got, tc.verdict, tc.want)
+			}
+			if tc.verdict != Pass && strings.Contains(got.Detail, "every entry in it is private") {
+				t.Fatalf("claims every entry is private: %q", got.Detail)
+			}
+		})
+	}
+}
+
+func mustDo(t *testing.T, errs ...error) {
+	t.Helper()
+	for _, err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}

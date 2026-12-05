@@ -224,11 +224,20 @@ the chat briefings and the rest. Folders are set to `0700`; files lose their
 group and other permissions (a read-only file stays read-only). The files in
 `.marshal/worktrees`, `.marshal/branches` (task checkouts of your project) and
 `.marshal/checkpoints` (snapshots that restore each file's mode) keep their
-modes; those folders themselves become `0700`, so nobody else can reach them. Marshal never follows
+modes; those folders themselves become `0700`, so nobody else can reach them. A
+socket becomes `0600`. Marshal never follows
 a symbolic link, and never changes an entry owned by another account or a file
-with a second hard link; it names those so you can fix them yourself
-(`chmod go-rwx <path>`). It refuses a state folder or database owned by another
-account or reached through a symbolic link.
+with a second hard link; it names those so you can fix them yourself: take an
+entry another account owns (for example one an earlier `sudo` run created) back
+with `sudo chown $(id -un) <path>` and then `chmod go-rwx <path>`, or remove it.
+It refuses a state folder or database owned by another account or reached
+through a symbolic link.
+
+Never run a recursive `chmod` on `.marshal` to fix this. The checkpoints'
+integrity check covers each saved file's mode, so a recursive `chmod` makes
+every saved checkpoint fail it and rollback is refused. If the launch is
+blocked on permissions, `chmod 700 .marshal` is enough: reopening Marshal
+restores the rest.
 
 The Board's Activity says what was restored, for example `Marshal's state folder
 was readable by others; restored 46 entries to owner-only: …`. `marshal doctor`
@@ -238,7 +247,12 @@ inside it is writable by others (as a recursive `chmod` leaves it), its
 passes once they are private again. Marshal itself makes some folders inside
 with the usual `0755`; while the state folder is `0700` nobody else can reach
 them, so the row passes and names them, and Marshal tightens them quietly
-when it opens. If the MCP
+when it opens. The row also fails when the folder's own mode is not exactly
+`0700`. An entry Marshal does not change inside a private folder, when no other
+user can write it, does not block the launch: the row is `DEGRADED` and names
+it with the fix. So is a part of the folder Marshal could not inspect (a folder
+it cannot open, or one past its depth or entry limit): the row names it rather
+than saying every entry is private. If the MCP
 server still can't start, its error appears in the provider's MCP log. After
 resolving the error, reopen the Marshal chat.
 

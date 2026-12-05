@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -167,8 +168,10 @@ func TestRepairStatePermissionsSocket(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := info.Mode().Perm(); got&0o077 != 0 {
-		t.Fatalf("socket mode = %04o, want owner-only", got)
+	// Exactly 0600, the mode doctor's socket row requires: clearing only
+	// the group and other bits would leave 0700 and keep the launch blocked.
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Fatalf("socket mode = %04o, want 0600", got)
 	}
 }
 
@@ -232,4 +235,112 @@ func TestRepairHalfRepairedTreeIsReported(t *testing.T) {
 		t.Fatalf("repair notice = %q", note)
 	}
 	assertStateMode(t, filepath.Join(dir, "knowledge", "index-v1.db"), 0o600)
+}
+
+// A state folder without its owner bits (0500) is not 0700: it is reported
+// and repaired, although no other user can reach it.
+func TestStateFolderModeMustBeExactly0700(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), ".marshal")
+	if err := os.Mkdir(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	found, err := InspectStatePermissions(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if found.FolderMode != 0o500 || !slices.Equal(found.Loose, []string{"."}) || found.Exposed {
+		t.Fatalf("inspect = %+v", found)
+	}
+	if notice := found.Notice(".marshal"); !strings.Contains(notice, "0500") {
+		t.Fatalf("notice = %q", notice)
+	}
+	if _, err := RepairStatePermissions(dir); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(dir); err != nil || info.Mode().Perm() != 0o700 {
+		t.Fatalf("after repair: %v %v", info.Mode(), err)
+	}
+}
+
+// What the walk could not inspect is named, never counted as private: an
+// owned folder it cannot open, a folder past the depth limit and entries
+// past the entry limit. A kept-mode folder is not walked on purpose and is
+// not incomplete.
+func TestStateWalkNamesWhatItDidNotInspect(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), ".marshal")
+	closed := filepath.Join(dir, "closed")
+	deep := dir
+	for i := 0; i < stateWalkMaxDepth+1; i++ {
+		deep = filepath.Join(deep, fmt.Sprintf("d%d", i))
+	}
+	for _, d := range []string{closed, deep, filepath.Join(dir, "checkpoints", "cp-1")} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(closed, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(closed, 0o700) })
+	found, err := InspectStatePermissions(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(found.Incomplete, "closed") || len(found.Incomplete) != 2 || len(found.Loose) != 0 || len(found.Left) != 0 {
+		t.Fatalf("incomplete = %q (%+v)", found.Incomplete, found)
+	}
+	if notice := found.Notice(".marshal"); !strings.Contains(notice, "Could not inspect") || !strings.Contains(notice, ".marshal/closed") {
+		t.Fatalf("notice = %q", notice)
+	}
+	limit := stateWalkMaxEntries
+	stateWalkMaxEntries = 3
+	t.Cleanup(func() { stateWalkMaxEntries = limit })
+	for i := 0; i < 5; i++ {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("f%d", i)), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if found, err = InspectStatePermissions(dir); err != nil || !slices.Contains(found.Incomplete, "…") {
+		t.Fatalf("entry limit: %q %v", found.Incomplete, err)
+	}
+}
+
+// An entry Marshal never changes says whether others can write it, and its
+// remedy is one that works for another account's file, not a chmod the
+// owner is not allowed to run.
+func TestLeftEntriesCarryAWorkingRemedy(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), ".marshal")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(outside, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(outside, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(outside, filepath.Join(dir, "hard")); err != nil {
+		t.Fatal(err)
+	}
+	found, err := InspectStatePermissions(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(found.Left, []string{"hard"}) || found.LeftWritable || found.Exposed {
+		t.Fatalf("read-only hard link: %+v", found)
+	}
+	if notice := found.Notice(".marshal"); !strings.Contains(notice, "sudo chown") || !strings.Contains(notice, "remove it") {
+		t.Fatalf("notice = %q", notice)
+	}
+	if err := os.Chmod(outside, 0o666); err != nil {
+		t.Fatal(err)
+	}
+	if found, err = InspectStatePermissions(dir); err != nil || !found.LeftWritable {
+		t.Fatalf("writable hard link: %+v %v", found, err)
+	}
 }

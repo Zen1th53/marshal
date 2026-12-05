@@ -568,6 +568,13 @@ func versionValue(path, key string) (string, error) {
 // knowledge index, the architecture review, the MCP briefing with its token)
 // refuses an entry open to others. It only reports; opening Marshal restores
 // the entries it may change (auth.RepairStatePermissions).
+//
+// It fails, and so blocks a launch, only for what makes the folder unsafe or
+// unusable: a folder mode other than 0700, a folder that lets others in, or
+// an entry others can write. An entry Marshal never changes (another
+// account's, hard-linked or unreadable) inside a private folder, or a part
+// of the folder the walk could not inspect, is DEGRADED and named: the
+// launch goes on, and the row never claims what it did not see.
 func statePermissions(dir string) Result {
 	const method = "walk " + statepath.DirName
 	if !secureDirectory(dir) {
@@ -579,20 +586,25 @@ func statePermissions(dir string) Result {
 	if err != nil {
 		return failure("permissions", method, "could not check the state folder's permissions: "+err.Error())
 	}
-	if len(found.Loose) == 0 && len(found.Left) == 0 {
+	if len(found.Loose) == 0 && len(found.Left) == 0 && len(found.Incomplete) == 0 {
 		return success("permissions", method, "runtime directory mode is 0700 and every entry in it is private to you")
 	}
 	detail := found.Notice(statepath.DirName)
 	if len(found.Loose) > 0 {
 		detail += " Opening Marshal (marshal, or marshal status) makes them owner-only again."
 	}
-	if !found.Exposed && len(found.Left) == 0 {
-		// The folder is 0700 and nothing inside is writable by others:
-		// what is wider is out of everyone else's reach, and Marshal
-		// tightens it before any reader runs.
-		return success("permissions", method, "runtime directory mode is 0700. "+detail)
+	switch {
+	case found.FolderMode != 0o700 || found.Exposed || found.LeftWritable:
+		return failure("permissions", method, detail)
+	case len(found.Left) > 0 || len(found.Incomplete) > 0:
+		// The folder is 0700 and nothing inside is writable by others: the
+		// launch is safe, but these entries are not Marshal's to fix.
+		return Result{Name: "permissions", Verdict: Degraded, Method: method, Capability: "some entries in the state folder are not private or not checked", Detail: "runtime directory mode is 0700. " + detail}
 	}
-	return failure("permissions", method, detail)
+	// The folder is 0700 and nothing inside is writable by others: what is
+	// wider is out of everyone else's reach, and Marshal tightens it before
+	// any reader runs.
+	return success("permissions", method, "runtime directory mode is 0700. "+detail)
 }
 
 func secureDirectory(path string) bool {

@@ -25,6 +25,16 @@ type StatePermissions struct {
 	// another user, a hard-linked file that may also live outside the
 	// folder, or an entry that could not be read or changed.
 	Left []string
+	// LeftWritable reports that an entry in Left is writable by group or
+	// others.
+	LeftWritable bool
+	// Incomplete lists what the walk could not inspect, relative to the
+	// state folder: a folder it could not open or read, a folder below the
+	// depth limit, or "…" for entries past the entry limit. Nothing is
+	// known about those, so the report cannot say every entry is private.
+	Incomplete []string
+	// FolderMode is the state folder's own permission bits as found.
+	FolderMode os.FileMode
 	// Fixed reports that Loose was tightened to owner-only. A report-only
 	// walk (InspectStatePermissions) never sets it.
 	Fixed bool
@@ -42,10 +52,10 @@ func (p StatePermissions) Changed() bool { return p.Fixed && len(p.Loose) > 0 }
 
 // stateWalkMaxDepth and stateWalkMaxEntries bound the walk; Marshal's own
 // tree is a few levels deep and a few hundred entries.
-const (
-	stateWalkMaxDepth   = 32
-	stateWalkMaxEntries = 200_000
-)
+const stateWalkMaxDepth = 32
+
+// stateWalkMaxEntries is a variable so tests can reach it.
+var stateWalkMaxEntries = 200_000
 
 // RestoreStatePermissions tightens the owned state folder and everything in
 // it to owner-only. It reports whether anything changed.
@@ -106,20 +116,27 @@ func walkStatePermissions(path string, fix bool) (StatePermissions, error) {
 	}
 	walk := &stateWalk{uid: uid, fix: fix}
 	walk.report.Fixed = fix
-	if mode := current.Mode().Perm(); mode&0o077 != 0 {
+	walk.report.FolderMode = current.Mode().Perm()
+	// The folder is exactly 0700: open to nobody else, and usable by its
+	// owner (a folder without its owner bits breaks Marshal as surely).
+	if mode := current.Mode().Perm(); mode != 0o700 {
 		if fix {
 			if err := dir.Chmod(0o700); err != nil {
 				return walk.report, &StateFolderModeError{Path: path, Mode: mode}
 			}
 		}
 		walk.report.Loose = append(walk.report.Loose, ".")
-		walk.report.Exposed = true
+		walk.report.Exposed = walk.report.Exposed || mode&0o077 != 0
 	}
 	names, err := dir.Readdirnames(-1)
 	if err != nil {
 		return walk.report, err
 	}
 	for _, name := range names {
+		if walk.entries >= stateWalkMaxEntries {
+			walk.incomplete("…")
+			break
+		}
 		if strings.HasPrefix(name, "state.db") {
 			loose, err := walk.stateFile(fd, name)
 			if err != nil {
@@ -147,7 +164,7 @@ func (w *stateWalk) stateFile(dir int, name string) (loose bool, err error) {
 		if !w.fix {
 			// The report names it; the open refuses it.
 			if uint32(stat.Mode)&0o077 != 0 {
-				w.report.Left = append(w.report.Left, name)
+				w.left(name, &stat)
 			}
 			return false, nil
 		}
@@ -178,12 +195,13 @@ func (w *stateWalk) stateFile(dir int, name string) (loose bool, err error) {
 func (w *stateWalk) entry(dir int, name, rel string, depth int) {
 	w.entries++
 	if w.entries > stateWalkMaxEntries {
+		w.incomplete("…")
 		return
 	}
 	var stat unix.Stat_t
 	if err := unix.Fstatat(dir, name, &stat, unix.AT_SYMLINK_NOFOLLOW); err != nil {
 		if !errors.Is(err, unix.ENOENT) {
-			w.report.Left = append(w.report.Left, rel)
+			w.left(rel, nil)
 		}
 		return
 	}
@@ -199,7 +217,7 @@ func (w *stateWalk) entry(dir int, name, rel string, depth int) {
 	if stat.Uid != w.uid {
 		// Another user's entry is never changed, nor walked into.
 		if loose {
-			w.report.Left = append(w.report.Left, rel)
+			w.left(rel, &stat)
 		}
 		return
 	}
@@ -213,15 +231,31 @@ func (w *stateWalk) entry(dir int, name, rel string, depth int) {
 	if kind == unix.S_IFREG && stat.Nlink != 1 {
 		// A hard link may be a file outside the folder: changing it here
 		// would change it there too.
-		w.report.Left = append(w.report.Left, rel)
+		w.left(rel, &stat)
 		return
 	}
 	if w.fix && w.chmodEntry(dir, name, &stat) != nil {
-		w.report.Left = append(w.report.Left, rel)
+		w.left(rel, &stat)
 		return
 	}
 	w.othersWrite(&stat)
 	w.report.Loose = append(w.report.Loose, rel)
+}
+
+// left records an entry open to others that the walk does not change; stat
+// is nil when it could not be read.
+func (w *stateWalk) left(rel string, stat *unix.Stat_t) {
+	w.report.Left = append(w.report.Left, rel)
+	if stat != nil && uint32(stat.Mode)&0o022 != 0 {
+		w.report.LeftWritable = true
+	}
+}
+
+// incomplete records what the walk did not inspect, once each.
+func (w *stateWalk) incomplete(rel string) {
+	if !slices.Contains(w.report.Incomplete, rel) {
+		w.report.Incomplete = append(w.report.Incomplete, rel)
+	}
 }
 
 // othersWrite marks the report exposed when a loose entry was writable by
@@ -245,8 +279,14 @@ var keptModeFolders = []string{"worktrees", "branches", "checkpoints"}
 func (w *stateWalk) directory(parent int, name, rel string, depth int, stat *unix.Stat_t, loose bool) {
 	fd, err := unix.Openat(parent, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
-		if loose && !errors.Is(err, unix.ENOENT) {
-			w.report.Left = append(w.report.Left, rel)
+		switch {
+		case errors.Is(err, unix.ENOENT):
+		case loose:
+			w.left(rel, stat)
+		default:
+			// A private folder the owner cannot open: what it holds was
+			// never seen.
+			w.incomplete(rel)
 		}
 		return
 	}
@@ -255,25 +295,32 @@ func (w *stateWalk) directory(parent int, name, rel string, depth int, stat *uni
 	var opened unix.Stat_t
 	if err := unix.Fstat(fd, &opened); err != nil || opened.Dev != stat.Dev || opened.Ino != stat.Ino || opened.Uid != w.uid {
 		if loose {
-			w.report.Left = append(w.report.Left, rel)
+			w.left(rel, stat)
+		} else {
+			w.incomplete(rel)
 		}
 		return
 	}
 	if loose {
 		if w.fix {
 			if err := unix.Fchmod(fd, 0o700); err != nil {
-				w.report.Left = append(w.report.Left, rel)
+				w.left(rel, stat)
 				return
 			}
 		}
 		w.othersWrite(stat)
 		w.report.Loose = append(w.report.Loose, rel)
 	}
-	if depth >= stateWalkMaxDepth || depth == 1 && slices.Contains(keptModeFolders, name) {
+	if depth == 1 && slices.Contains(keptModeFolders, name) {
+		return
+	}
+	if depth >= stateWalkMaxDepth {
+		w.incomplete(rel)
 		return
 	}
 	names, err := dir.Readdirnames(-1)
 	if err != nil {
+		w.incomplete(rel)
 		return
 	}
 	for _, child := range names {
@@ -281,12 +328,17 @@ func (w *stateWalk) directory(parent int, name, rel string, depth int, stat *uni
 	}
 }
 
-// chmodEntry clears the group and other bits of a file or socket without
-// following a link. Where the kernel has no no-follow chmod, the entry is
-// checked again and changed by name: its parent is private to the owner by
-// now, so only the owner's own processes could have replaced it.
+// chmodEntry clears the group and other bits of a file without following a
+// link; a socket becomes 0600, the one mode its clients accept (a socket a
+// recursive chmod left 0777 would otherwise stay 0700). Where the kernel has
+// no no-follow chmod, the entry is checked again and changed by name: its
+// parent is private to the owner by now, so only the owner's own processes
+// could have replaced it.
 func (w *stateWalk) chmodEntry(dir int, name string, stat *unix.Stat_t) error {
 	mode := uint32(stat.Mode) & 0o7777 &^ 0o077
+	if uint32(stat.Mode)&unix.S_IFMT == unix.S_IFSOCK {
+		mode = 0o600
+	}
 	err := unix.Fchmodat(dir, name, mode, unix.AT_SYMLINK_NOFOLLOW)
 	if errors.Is(err, unix.EOPNOTSUPP) {
 		var again unix.Stat_t
@@ -347,14 +399,22 @@ func (p StatePermissions) Notice(dirName string) string {
 			// is nothing to tell.
 		case p.Exposed:
 			parts = append(parts, fmt.Sprintf("%s in Marshal's state folder %s open to other users: %s.", capitalize(countEntries(n)), pick(n, "is", "are"), names))
+		case p.Loose[0] == "." && n == 1:
+			parts = append(parts, fmt.Sprintf("Marshal's state folder %s has mode %04o, not 0700.", dirName, p.FolderMode))
+		case p.Loose[0] == ".":
+			parts = append(parts, fmt.Sprintf("Marshal's state folder %s has mode %04o, not 0700; %s inside %s wider than owner-only: %s.", dirName, p.FolderMode,
+				countEntries(n-1), pick(n-1, "is", "are"), statePermissionNames(dirName, p.Loose[1:])))
 		default:
 			parts = append(parts, fmt.Sprintf("%s inside Marshal's state folder %s wider than owner-only, but the folder is private, so no other user can reach %s: %s.",
 				capitalize(countEntries(n)), pick(n, "is", "are"), pick(n, "it", "them"), names))
 		}
 	}
 	if n := len(p.Left); n > 0 {
-		parts = append(parts, fmt.Sprintf("Left %s open to others that Marshal does not change (not yours, hard-linked or unreadable): %s. Make %s private yourself (chmod go-rwx).",
-			countEntries(n), statePermissionNames(dirName, p.Left), pick(n, "it", "them")))
+		parts = append(parts, fmt.Sprintf("Left %s open to others that Marshal does not change (another account's, hard-linked or unreadable): %s. For each: when it belongs to another account (an earlier sudo run), take it back with sudo chown $(id -un) <path>, then chmod go-rwx <path>; otherwise remove it, as Marshal recreates what it needs.",
+			countEntries(n), statePermissionNames(dirName, p.Left)))
+	}
+	if n := len(p.Incomplete); n > 0 {
+		parts = append(parts, fmt.Sprintf("Could not inspect %s: %s.", pick(n, "this part of the folder", "these parts of the folder"), statePermissionNames(dirName, p.Incomplete)))
 	}
 	return strings.Join(parts, " ")
 }
