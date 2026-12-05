@@ -33,6 +33,7 @@ type marshalProposal struct {
 	reviewed                                                  *app.PlanApprovalSnapshot
 	occurrence                                                string
 	who                                                       string
+	nativeMCPLaunch                                           string
 	sourceSession, revision, digest, instructionRef, criteria string
 	action, key, value, provider, path, id, reason, language  string
 	taskID, targetWorker, model                               string
@@ -1273,6 +1274,10 @@ func (w *Workspace) recoverMarshalProposals() {
 		if record.RequestJSON == "" {
 			if hasParsed[i] {
 				p := parsedUnbound[i]
+				if p.action == "architecture" && strings.HasPrefix(record.ID, "mcp:") {
+					// The live broker owns this in-flight request.
+					continue
+				}
 				superseded := (p.action == "ask" && (i < lastAsk || i < lastReq)) ||
 					(p.action == "requirements" && i < lastReq) ||
 					(p.action == "intake" && i < lastIntake)
@@ -1356,7 +1361,8 @@ func (w *Workspace) enqueueValidatedMarshalProposal(p marshalProposal) {
 	switch p.action {
 	case "architecture":
 		var openErr error
-		if p.who != "Marshal" || !strings.HasPrefix(p.occurrence, "runtime:") {
+		nativeMCP := p.nativeMCPLaunch != "" && strings.HasPrefix(p.occurrence, "mcp:") && p.nativeMCPLaunch == w.nativeProposalLaunchID()
+		if p.who != "Marshal" || (!strings.HasPrefix(p.occurrence, "runtime:") && !nativeMCP) {
 			openErr = proposalAuthRefusal(errors.New("architecture auto-open requires the bound live Marshal source; use /marshal architecture"), "/marshal architecture")
 		} else if w.currentReq() != nil {
 			// Wait until the owner confirms the open requirements card so we

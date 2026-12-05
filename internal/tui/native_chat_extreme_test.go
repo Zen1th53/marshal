@@ -17,6 +17,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/proposalmcp"
+	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
 func nativeChatLaunchFixture(t *testing.T) (*Workspace, string, *briefingDir, *fakeChatTransport) {
@@ -292,5 +293,90 @@ func TestNativeChatHostReattachDoesNotLaunchOrSendAgain(t *testing.T) {
 	tr.mu.Unlock()
 	if calls != 1 || closed || sent != 1 {
 		t.Fatalf("reattach: launches=%d, closed=%v, sends=%d", calls, closed, sent)
+	}
+}
+
+func TestNativeChatMCPArchitectureReviewAndBrowserAccept(t *testing.T) {
+	w, root, dir, _ := nativeChatLaunchFixture(t)
+	args, env, _, err := w.prepareProposalMCP("claude", root, nil, nil, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.launchNativeChat(t.Context(), "claude", root, "claude", args, env, dir, nil); err != nil {
+		t.Fatal(err)
+	}
+	path, _ := mcpServerEnv(t, dir)["MARSHAL_PROPOSAL_MCP_CONFIG"].(string)
+	cfg, err := proposalmcp.LoadConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	launch := w.proposalLaunchID()
+	if launch == "" || w.tmuxActiveWins["marshal-chat"] != nil {
+		t.Fatal("expected a native proposal lease without a tmux chat")
+	}
+	// The fake is a fresh conversation without a provider ID. The live
+	// launch must suffice to bind the browser acceptance for this draft.
+	if got := w.boundMarshalArchitectureSource(); got != "launch:"+launch {
+		t.Fatalf("architecture source = %q, want native launch %q", got, launch)
+	}
+	child := memoryChild(t, root, &cfg)
+	draft := submitBrowserContract(t, w, child, "architecture-native", "native-contract")
+
+	opened := make(chan string, 2)
+	m := w.marshalSession()
+	m.mu.Lock()
+	m.architectureBrowser = func(_ context.Context, url string) error {
+		opened <- url
+		return nil
+	}
+	m.mu.Unlock()
+	for _, emission := range []string{"first-review", "reopen-review"} {
+		raw := strings.ReplaceAll(`{"submission_id":"EMISSION","proposal":{"action":"architecture","reason":"Show the project architecture"}}`, "EMISSION", emission)
+		receipt := submitMCP(t, cfg, raw)
+		select {
+		case url := <-opened:
+			if url == "" {
+				t.Fatal("architecture review has no URL")
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("architecture review did not open: %+v", receipt)
+		}
+		chatWaitFor(t, "the applied architecture receipt", func() bool {
+			p, err := w.store.MCPProposal(t.Context(), w.projectID, receipt.OccurrenceID)
+			return err == nil && p.State == "applied"
+		})
+	}
+	if err := w.beforeBrowserAccept()(t.Context(), browserAcceptState(1)); err != nil {
+		t.Fatalf("browser Accept in native chat: %v", err)
+	}
+	w.browserContractMu.Lock()
+	binding := w.browserContract
+	w.browserContractMu.Unlock()
+	if binding == nil || binding.ID != draft.Contract.ID || binding.Ref == "" {
+		t.Fatalf("browser Accept did not bind to the native draft: %+v", binding)
+	}
+}
+
+func TestNativeChatTurnConsumesAskFile(t *testing.T) {
+	w, root, dir, tr := nativeChatLaunchFixture(t)
+	if _, err := w.launchNativeChat(t.Context(), "claude", root, "claude", nil, nil, dir, nil); err != nil {
+		t.Fatal(err)
+	}
+	path := statepath.Path(root, "proposals", "question.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const question = "Keep the existing layout?"
+	const proposal = `{"action":"ask","question":"Keep the existing layout?","choices":"[{\"key\":\"enter\",\"label\":\"Keep it\"},{\"key\":\"c\",\"label\":\"Change it\"}]"}`
+	if err := os.WriteFile(path, []byte(proposal), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tr.events <- chattransport.Event{Kind: chattransport.EventResult}
+	chatWaitFor(t, "the ask to open", func() bool {
+		ask := w.currentAsk()
+		return ask != nil && ask.Question == question
+	})
+	if _, err := os.Stat(path + ".consumed"); err != nil {
+		t.Fatalf("ask file was not consumed: %v", err)
 	}
 }

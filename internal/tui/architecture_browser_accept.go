@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/auth"
 	"github.com/Zen1th53/marshal/internal/model"
 )
 
@@ -186,6 +187,10 @@ func plainArchitectureError(err error) string {
 	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return "try again in a moment"
+	}
+	var modeErr *auth.StateFolderModeError
+	if errors.As(err, &modeErr) {
+		return modeErr.Error()
 	}
 	// Any other error is a real cause (a summary that cannot be drawn, a
 	// broken file): the footer names it, shortened, so the owner does not

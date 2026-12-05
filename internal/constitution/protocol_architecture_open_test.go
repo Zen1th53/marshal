@@ -5,9 +5,8 @@ import (
 	"testing"
 )
 
-// The architecture page opens only when the person presses y on the Board,
-// so no edition's protocol has the Marshal say it is already open.
-func TestMarshalProtocolSaysArchitectureOpensOnY(t *testing.T) {
+// The protocol gives the owner the Board shortcut for opening a review.
+func TestMarshalProtocolUsesBoardKeys(t *testing.T) {
 	text, err := MarshalProtocol()
 	if err != nil {
 		t.Fatal(err)
@@ -16,7 +15,15 @@ func TestMarshalProtocolSaysArchitectureOpensOnY(t *testing.T) {
 	if strings.Contains(flat, "The architecture is open in your browser") {
 		t.Error("the protocol has the Marshal claim the architecture is already open")
 	}
-	if !strings.Contains(flat, "The architecture is ready. Press y on the Board to open it in your browser") {
-		t.Error("the protocol does not say the page opens when the person presses y")
+	if !strings.Contains(flat, "The architecture is ready. Press a on the Board to open it in your browser") {
+		t.Error("the protocol does not say the page opens when the person presses a")
+	}
+	for _, want := range []string{
+		"On the Board, w opens the Web Board and o lets the person decide here.",
+		"Never ask the person to change file permissions, ownership or ACLs, or to use sudo or pkexec, to satisfy MARSHAL. Report the MARSHAL error instead.",
+	} {
+		if !strings.Contains(flat, want) {
+			t.Errorf("protocol is missing %q", want)
+		}
 	}
 }

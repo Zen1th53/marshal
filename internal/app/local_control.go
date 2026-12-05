@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -33,6 +34,20 @@ type LocalControl struct {
 }
 type localControlKey struct{}
 
+type localOwnerModeError struct{ *auth.StateFolderModeError }
+
+func (e localOwnerModeError) Unwrap() []error {
+	return []error{e.StateFolderModeError, authz.ErrDenied}
+}
+
+func localOwnerRefusal(err error) error {
+	var modeErr *auth.StateFolderModeError
+	if errors.As(err, &modeErr) {
+		return localOwnerModeError{modeErr}
+	}
+	return fmt.Errorf("%w: local owner unavailable", authz.ErrDenied)
+}
+
 func (c *LocalControl) Context(ctx context.Context) context.Context {
 	if c == nil {
 		return ctx
@@ -47,10 +62,13 @@ func (r *Runtime) OpenLocalControl(ctx context.Context) (*LocalControl, error) {
 	if r == nil || r.store == nil {
 		return nil, model.ErrUnavailable
 	}
+	if err := restoreStatePermissions(r.layout.RuntimeDir, os.Stderr); err != nil {
+		return nil, localOwnerRefusal(err)
+	}
 	projectID := r.ProjectIdentity()
 	p, err := auth.LocalOwner(r.layout.RuntimeDir, projectID)
 	if err != nil {
-		return nil, fmt.Errorf("%w: local owner unavailable", authz.ErrDenied)
+		return nil, localOwnerRefusal(err)
 	}
 	actions := []string{"goal.revise", "goal.create", "goal.edit", "goal.add-constraint", "goal.rm-constraint", "goal.cancel", "approval.decide", "task.create", "task.assign", "task.control", "cell.exec", "cell.destroy", "collab.message", "collab.handoff", "profile.model", "profile.effort", "run.control", "alignment.decide", "checkpoint.create", "checkpoint.restore", "state.restore", "egress.decide", "session.recover", "memory.snapshot", "memory.restore", "memory.promote", "memory.slot-promote", "memory.import", "memory.export", "verification.challenge", "verification.close-finding", "verification.attest", "verification.build-bundle", "verification.export-bundle"}
 	actions = append(actions, privateLocalControlActions()...)

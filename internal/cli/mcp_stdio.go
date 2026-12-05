@@ -42,7 +42,10 @@ func (c command) handleMCPServeStdio(ctx context.Context, args []string) (bool, 
 		root = c.root
 	}
 
-	runtime, err := app.OpenWithOptions(ctx, root, app.Options{KnowledgeReadOnly: *role == "worker"})
+	runtime, err := app.OpenWithOptions(ctx, root, app.Options{
+		KnowledgeReadOnly:     *role == "worker",
+		StatePermissionNotice: c.stderr,
+	})
 	if err != nil {
 		return true, err
 	}

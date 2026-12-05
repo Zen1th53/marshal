@@ -4,8 +4,11 @@ package tui
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
+
+	"github.com/Zen1th53/marshal/internal/auth"
 )
 
 func TestArchitectureRequestAnswerMCP(t *testing.T) {
@@ -31,5 +34,27 @@ func TestArchitectureRequestAnswerMCP(t *testing.T) {
 	a := <-ch
 	if a.Provider != "claude" || a.Session != "sess-1" || a.Questions[0] != "Per user or per IP?" {
 		t.Fatalf("answer = %+v: provider and session must come from the lease", a)
+	}
+}
+
+func TestArchitecturePlanningRestoresStateFolderMode(t *testing.T) {
+	w, rt := receiptTestWorkspace(t, "SESSION-architecture-state-mode")
+	path := rt.StateDirectory()
+	if err := os.Chmod(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, err := w.nativePlanningOwnerContext(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := auth.LocalFromContext(ctx); !ok {
+		t.Fatal("planning did not receive local owner authority")
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o700 {
+		t.Errorf("state folder mode = %04o, want 0700", got)
 	}
 }
