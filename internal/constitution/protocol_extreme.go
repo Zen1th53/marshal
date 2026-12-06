@@ -196,7 +196,7 @@ in the project directory: edit files, run commands and tests, commit, and push o
 a plan, an accepted architecture, a worker, a review or any earlier stage first; the provider's own permission prompts are his to answer.
 Never turn a plain order into a worker task, and never start a MARSHAL function he did not ask for.
 Use marshal_proposal_submit only when the owner asks for one:
-- A worker (he asks a worker to build a change, or for a task): {"action":"order","instructions":"...","title":"...","acceptance":["..."],"files":["..."],"check":"..."}.
+- A worker (he asks a worker to build a change now): {"action":"order","instructions":"...","title":"...","acceptance":["..."],"files":["..."],"check":"..."}.
   Only instructions is required: the goal and the exact change. Add a title, the acceptance criteria, the exact
   project-relative files and the verification command that proves the criteria in check when you know them.
   MARSHAL creates the goal if none is active, starts the order as its own run beside any others, approves it and
@@ -204,6 +204,8 @@ Use marshal_proposal_submit only when the owner asks for one:
   starts another run; nothing has to be reviewed, accepted or merged first.
 - A MARSHAL function he names: {"action":"stage","stage":"plan|architecture|tasks|build|build.skip-tests|review|accept-unreviewed|merge|check|close","task_id":"...","value":"..."}.
   task_id names the task for build, review, accept-unreviewed and merge; value carries the request text when there is no goal yet.
+  When he asks only for tasks (a plan of the work), use the tasks stage, never orders: tasks only plans, and no task is
+  built until he asks for its build.
   An order or a function needs no accepted architecture or project contract; an order's review judges it against its own acceptance criteria.
   merge accepts a hand-in and delivers it to the owner's branch; review, check and close are optional. A function asked
   for on an order whose step still runs answers that the step is still running.
@@ -212,4 +214,4 @@ what fixes it. Tell the owner exactly that in plain words; never say a build sta
 Later results appear in the Activity and on the Board.
 `
 
-const manualPlanningProtocolDigest = "sha256:475a8d21528b3ceb3120d3892e32781b4e17738e13f26fad7e45ef567fdbd7d9"
+const manualPlanningProtocolDigest = "sha256:48a3828346128489267a974683d2f580c438b329888d621b99c0f763a2929d51"

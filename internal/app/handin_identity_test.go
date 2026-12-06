@@ -129,7 +129,7 @@ func TestManualBuildAfterIdentityFixClearsThePause(t *testing.T) {
 		t.Fatal("dispatch without an identity was not refused")
 	}
 	// Still paused while the identity is missing.
-	if _, err := s.Dispatch(ctx, "run", "a", "write file"); err == nil || launches.Load() != 0 {
+	if _, err := s.Dispatch(ctx, "run", "a", "write file"); err == nil || !strings.Contains(err.Error(), "Git still has no") || launches.Load() != 0 {
 		t.Fatalf("dispatch with the identity still missing: %v, launches %d", err, launches.Load())
 	}
 	marshalGit(t, repo, "config", "user.name", "Owner")

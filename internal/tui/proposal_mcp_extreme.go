@@ -587,10 +587,7 @@ func (w *Workspace) serveLiveProposalMCP(ctx context.Context, l *proposalMCPLeas
 				return nil, err
 			} else {
 				if outcome != "" {
-					state := "rejected"
-					if outcome == "applied" {
-						state = "applied"
-					}
+					state := app.ProposalReceiptState(outcome)
 					reason := "canonical proposal outcome: " + outcome
 					if state == "rejected" {
 						if receipt, ok := w.loadProposalRefusalReceipt(ctx, id); ok {

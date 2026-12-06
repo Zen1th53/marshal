@@ -87,6 +87,12 @@ func homePrimaryOf(b vm.Board, in homeIn) homePrimary {
 		}
 		return homePrimary{}
 	case b.Paused != nil:
+		if in.manual != nil && in.manual.afterPause {
+			// A Manual build that stopped for a missing Git identity: y
+			// builds it again, which clears the pause (one press, not a
+			// resume and then the build).
+			return homePrimary{label: in.manual.label(), kind: "manual", task: in.manual.task, manual: in.manual}
+		}
 		if l := cardEnterLabel(b.Paused.Actions); l != "" {
 			return homePrimary{label: l, kind: "paused"}
 		}
