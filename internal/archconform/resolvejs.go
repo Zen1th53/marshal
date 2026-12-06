@@ -48,7 +48,7 @@ func (s *Snapshot) jsDirectory(dir string) (string, bool) { return s.jsIndexFile
 // jsResolve decides what one JavaScript or TypeScript specifier names.
 func (s *Snapshot) jsResolve(file, dir string, site *Import) {
 	spec := site.Spec
-	if strings.HasPrefix(spec, "./") || strings.HasPrefix(spec, "../") {
+	if jsRelative(spec) {
 		target, ok := s.jsFile(path.Join(dir, spec))
 		if !ok {
 			site.Unknown = ReasonMissingTarget
@@ -75,6 +75,12 @@ func (s *Snapshot) jsResolve(file, dir string, site *Import) {
 		return
 	}
 	site.External = true
+}
+
+// jsRelative reports whether a specifier names a path relative to the
+// importing file: "./x", "../x", and the bare "." and ".." (a directory).
+func jsRelative(spec string) bool {
+	return spec == "." || spec == ".." || strings.HasPrefix(spec, "./") || strings.HasPrefix(spec, "../")
 }
 
 // jsExtraSites records the import sites the specifier pattern does not see.
