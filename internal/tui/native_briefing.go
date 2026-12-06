@@ -263,6 +263,7 @@ func prepareMarshalLaunch(provider, root string, args []string, protocol string,
 		return nil, nil, nil, marshalNotStarted(provider, fmt.Errorf("%s has no usable hidden instruction channel", providerDisplayName(provider)))
 	}
 	protocol = appendMarshalIntake(root, protocol)
+	protocol = withProviderToolsNote(provider, protocol)
 	if err := scrubMarshalInboxes(root); err != nil {
 		return nil, nil, nil, marshalNotStarted(provider, fmt.Errorf("retained briefing cleanup failed: %w", err))
 	}
@@ -320,6 +321,21 @@ func prepareMarshalLaunch(provider, root string, args []string, protocol string,
 		return nil, nil, nil, marshalNotStarted(provider, fmt.Errorf("MCP delivery failed: %w", err))
 	}
 	return args, env, dir, nil
+}
+
+// agyMarshalToolsNote corrects Antigravity's own documentation, which names
+// only global and plugin MCP files: an agy Marshal read it and told the owner
+// the marshal tools were not attached, and refused the first order, while
+// /mcp showed them loaded.
+const agyMarshalToolsNote = "The marshal MCP server is attached to this session by Marshal itself (/mcp lists it as marshal). Its tools, marshal_proposal_submit among them, load lazily on first use: call them directly. Never conclude from Antigravity's documentation about MCP config file locations that they are missing."
+
+// withProviderToolsNote adds the provider-specific line about the marshal
+// tools to the Marshal's hidden instructions.
+func withProviderToolsNote(provider, protocol string) string {
+	if marshalMCPProvider(provider) == "antigravity" && !strings.Contains(protocol, agyMarshalToolsNote) {
+		return protocol + "\n\n" + agyMarshalToolsNote
+	}
+	return protocol
 }
 
 // scrubMarshalInboxes prevents old visible kickoffs from being reintroduced
