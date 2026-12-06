@@ -175,7 +175,8 @@ findings with evidence.
 
 A handed-in or merged file whose imports cannot be read (a comment, string or
 template literal that never ends) is never a pass: what it uses is unknown.
-In Auto the hand-in or merge is returned; Manual records it and carries on.
+In Auto the hand-in or merge is returned; a Manual hand-in keeps it as a
+warning and carries on.
 
 Hand-in, merge and delivery conformance, architecture reviewer mismatches, and
 design critiques are

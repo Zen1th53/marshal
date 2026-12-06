@@ -521,8 +521,8 @@
     },
     {
       "path": "docs/architecture-workspace.md",
-      "sha256": "02b5f4728826fa76b484133c58bbde431caf0383560bb0105cf15fedde355d07",
-      "bytes": 11996
+      "sha256": "e88b20995f4cad5991c6f23f75879d2c39258c6cd85c91915d5ddeeff2b53474",
+      "bytes": 12017
     },
     {
       "path": "docs/assets/marshal-tui.png",
