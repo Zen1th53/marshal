@@ -4,6 +4,10 @@
 
 ### Fixed
 
+- **`marshal mcp status` no longer probes port 8080.** Another program may
+  own that port, and the status then reported its answer as Marshal's. It now
+  lists the provider connections and probes an HTTP server only at the
+  address you give with `--endpoint`.
 - **Plain words typed on the Board no longer stop or change anything.** Every
   letter on the Board is a key, so a sentence typed while the Board had the
   keys acted on its first letter: "qani natija?" quit Marshal and closed the
