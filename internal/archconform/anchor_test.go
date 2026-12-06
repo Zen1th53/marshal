@@ -261,3 +261,17 @@ func TestUseSitesAreTheImportsBehindEveryCompiledDependency(t *testing.T) {
 		t.Fatalf("declared %v, listed %v", declared, listed)
 	}
 }
+
+func TestOneLineClassMethodAnchor(t *testing.T) {
+	const text = "export class Box { open() {} }"
+	c := compiled(part("app", "*"))
+	c.SourceAnchors = []string{"a.ts#Box.open"}
+	r := exactReport(t, c, map[string]string{"a.ts": text})
+	if r.Status != Verified || AnchorLine("a.ts", "Box.open", text) != 1 {
+		t.Fatalf("status %s, findings %+v, unknowns %+v", r.Status, r.Findings, r.Unknown)
+	}
+	withBody := "export class Box { open() { ghost(); } close() {} }"
+	if got := symbolNames("a.ts", withBody); !reflect.DeepEqual(got, []string{"Box", "Box.close", "Box.open"}) {
+		t.Fatalf("symbols = %v", got)
+	}
+}
