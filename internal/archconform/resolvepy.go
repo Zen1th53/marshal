@@ -150,11 +150,5 @@ func (s *Snapshot) pyUnresolved(file, name string, site *Import) {
 	site.External = true
 }
 
-// pyDynamicSites records imports made by calling the import machinery.
-func (s *Snapshot) pyDynamicSites(file, text, masked string, facts *FileFacts) {}
-
-// pyUnbalanced says why a file's brackets or strings never close, or "".
-func pyUnbalanced(masked string) string { return "" }
-
 // pyJoinLines joins the continuation lines of import statements.
 func pyJoinLines(masked string) string { return masked }

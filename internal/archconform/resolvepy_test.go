@@ -77,3 +77,54 @@ func TestPythonFirstRootDecides(t *testing.T) {
 		t.Fatalf("got %s\nwant %s", got, want)
 	}
 }
+
+// importlib.import_module and __import__ with a literal name are import
+// sites; a computed name is a counted unknown, never dropped.
+func TestPythonImportCalls(t *testing.T) {
+	files := map[string]string{
+		"app/__init__.py":         "",
+		"app/plugins/__init__.py": "",
+		"app/plugins/one.py":      "",
+		"app/plugins/two.py":      "",
+		"app/run.py": "import importlib\n" +
+			"def import_module(name):\n    pass\n" +
+			"m = importlib.import_module('app.plugins.one')\n" +
+			"n = __import__(\"app.plugins\")\n" +
+			"o = importlib.import_module(\n    'app.plugins.two',\n)\n" +
+			"p = importlib.import_module('.one', 'app.plugins')\n" +
+			"q = importlib.import_module(name)\n" +
+			"r = importlib.import_module('app.' + name)\n" +
+			"s = importlib.import_module('.two', __package__)\n" +
+			"t = importlib.import_module('json')\n" +
+			"# importlib.import_module('app.nothing')\n" +
+			"u = 'import_module(\"app.nothing\")'\n",
+	}
+	want := ".two=?dynamic_import app.plugins.one=app/plugins/one.py app.plugins.one=app/plugins/one.py app.plugins.two=app/plugins/two.py app.plugins=app/plugins/__init__.py import_module('app.' + name)=?dynamic_import import_module(name)=?dynamic_import importlib=ext json=ext"
+	if got := pySites(t, files, "app/run.py"); got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+}
+
+// A file Python cannot tokenize gives no edge and is reported unparsed.
+func TestPythonInvalidNumberLiteral(t *testing.T) {
+	for text, bad := range map[string]bool{
+		"import os\n1syntax_error\n":    true,
+		"import os\nx = 1.real\n":       true,
+		"import os\nx = 0x1fz\n":        true,
+		"import os\nx = 1if y else 2\n": false,
+		"import os\nx = [1e5, 0x1F, 1_000j, .5, 1.e-3, 0b10, 0o7, x1, a.b2]\n": false,
+		"import os\nx = '1abc'  # 2def\n":                                      false,
+	} {
+		x, err := Extract(memoryTree(map[string]string{"a.py": text}), ExtractOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := x.Files["a.py"]
+		if got := f.Problem != nil; got != bad {
+			t.Errorf("%q: unparsed = %v, want %v", text, got, bad)
+		}
+		if bad && len(f.Imports) != 0 {
+			t.Errorf("%q: an unparsed file gave imports %v", text, f.Imports)
+		}
+	}
+}
