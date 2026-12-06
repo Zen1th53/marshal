@@ -175,8 +175,16 @@ func (t *skeletonTree) open(dir string) []skeletonPart {
 	return out
 }
 
-// skeletonID is the identifier a path gives: a drawable one, with no slash.
+// skeletonID names an ownership path, including direct-files selectors.
 func skeletonID(p string) string {
+	if dir, ok := projectcontext.DirectFiles(p); ok {
+		p = dir
+	}
+	return skeletonDirID(p)
+}
+
+// skeletonDirID names a literal directory, with no slash in the identifier.
+func skeletonDirID(p string) string {
 	if p == "." || p == "" {
 		return "root"
 	}
@@ -243,9 +251,9 @@ func (t *skeletonTree) components(parts []skeletonPart) []projectcontext.Compone
 			if p.dir == "." {
 				place = "at the top of the project"
 			}
-			id, text = skeletonID(p.dir), skeletonText(place, p.files, t.directLanguages[p.dir])
+			id, text = skeletonDirID(p.dir), skeletonText(place, p.files, t.directLanguages[p.dir])
 		default:
-			id, text = skeletonID(p.dir), skeletonText("in "+p.dir, p.files, t.languages[p.dir])
+			id, text = skeletonDirID(p.dir), skeletonText("in "+p.dir, p.files, t.languages[p.dir])
 		}
 		// Two paths can give one identifier; the later one in path order
 		// takes the next free number.
