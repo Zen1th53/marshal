@@ -9,10 +9,16 @@ import (
 	"github.com/tamnd/gopapy/v2/symbols2"
 )
 
-func (s *Snapshot) pyPackaging(file, text string, p *pyProject) {
+func (s *Snapshot) pyPackaging(file, text string) {
+	dir, base := path.Dir(file), path.Base(file)
+	p := s.py.projects[dir]
 	add := func(dir string) { p.addRoot(s.py, dir, "") }
-	switch file {
+	switch base {
+	case "pytest.ini", ".pytest.ini", "tox.ini":
+		s.pyReadTestINI(dir, base, text)
+		return
 	case "setup.cfg":
+		s.pyReadTestINI(dir, base, text)
 		for _, dir := range pySetupCfgRoots(text) {
 			add(dir)
 		}
@@ -28,22 +34,31 @@ func (s *Snapshot) pyPackaging(file, text string, p *pyProject) {
 		return
 	}
 	var cfg struct {
-		Tool struct {
+		Project struct{ Dependencies []string }
+		Envs    map[string]pyHatchEnvironment
+		Tool    struct {
+			UV     struct{ Workspace pyWorkspace }
+			Pytest struct {
+				Options *pyTestOptions `toml:"ini_options"`
+			}
 			Setuptools struct {
 				PackageDir map[string]string `toml:"package-dir"`
 				Packages   any               `toml:"packages"`
 			}
 			Poetry struct {
-				Packages []struct{ Include, From, To string }
+				Packages     []struct{ Include, From, To string }
+				Dependencies map[string]any
 			}
 			Hatch struct {
+				Envs  map[string]pyHatchEnvironment
 				Build struct {
 					PyHatchPaths
 					Targets struct{ Wheel PyHatchPaths }
 				}
 			}
 			PDM struct {
-				Build struct {
+				Workspace pyWorkspace
+				Build     struct {
 					PackageDir string `toml:"package-dir"`
 				}
 			}
@@ -51,6 +66,26 @@ func (s *Snapshot) pyPackaging(file, text string, p *pyProject) {
 	}
 	if err := toml.Unmarshal([]byte(text), &cfg); err != nil {
 		return
+	}
+	if base == "hatch.toml" {
+		p.workspaces = append(p.workspaces, cfg.Envs["default"].Workspace)
+		return
+	}
+	if cfg.Tool.Pytest.Options != nil {
+		s.pyAddTestConfig(dir, *cfg.Tool.Pytest.Options, 2)
+	}
+	p.workspaces = append(p.workspaces, cfg.Tool.UV.Workspace, cfg.Tool.PDM.Workspace, cfg.Tool.Hatch.Envs["default"].Workspace)
+	for _, dep := range cfg.Tool.Poetry.Dependencies {
+		if options, ok := dep.(map[string]any); ok {
+			if rel, ok := options["path"].(string); ok && options["markers"] == nil && options["optional"] != true && options["python"] == nil && options["platform"] == nil {
+				p.dependencies = append(p.dependencies, rel)
+			}
+		}
+	}
+	for _, dep := range cfg.Project.Dependencies {
+		if rel := pyLocalRequirement(dep); rel != "" {
+			p.dependencies = append(p.dependencies, rel)
+		}
 	}
 	if dir, ok := cfg.Tool.Setuptools.PackageDir[""]; ok {
 		add(dir)

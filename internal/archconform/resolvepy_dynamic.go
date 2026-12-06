@@ -22,12 +22,12 @@ type pyImportBinding struct {
 	proof bool
 }
 
-func (s *Snapshot) pyDynamicSites(file, src string, tokens []pyToken, stmts []pyImportStmt, facts *FileFacts) {
+func (s *Snapshot) pyDynamicSites(file, src string, tokens []pyToken, stmts []pyImportStmt, changes []pyPathChange, facts *FileFacts) {
 	if !strings.Contains(src, "import_module") && !strings.Contains(src, "__import__") {
 		return
 	}
 	suites := pySuites(src, tokens)
-	bindings, writes := s.pyImportBindings(file, src, tokens, stmts, suites)
+	bindings, writes := s.pyImportBindings(file, src, tokens, stmts, suites, changes)
 	for i, token := range tokens {
 		if token.kind != '(' || i == 0 || tokens[i-1].kind != pyWord {
 			continue
@@ -61,7 +61,7 @@ func (s *Snapshot) pyDynamicSites(file, src string, tokens []pyToken, stmts []py
 			}
 		}
 		if kind != 0 {
-			s.pyCallSite(file, src, tokens, i, tokens[start].line, callee, kind, proven, writes["globals"], facts)
+			s.pyCallSite(file, src, tokens, i, tokens[start].line, callee, kind, proven, writes["globals"], changes, facts)
 		}
 	}
 }
@@ -70,7 +70,7 @@ func (b pyImportBinding) visible(at, suite int) bool {
 	return b.proof && at > b.at && (b.suite == 0 || b.suite == suite)
 }
 
-func (s *Snapshot) pyImportBindings(file, src string, tokens []pyToken, stmts []pyImportStmt, suites []int) (map[string]pyImportBinding, map[string]bool) {
+func (s *Snapshot) pyImportBindings(file, src string, tokens []pyToken, stmts []pyImportStmt, suites []int, changes []pyPathChange) (map[string]pyImportBinding, map[string]bool) {
 	bindings := map[string]pyImportBinding{"__import__": {kind: pyBuiltinImport, at: -1, proof: true}}
 	writes := map[string]bool{}
 	for _, stmt := range stmts {
@@ -107,7 +107,7 @@ func (s *Snapshot) pyImportBindings(file, src string, tokens []pyToken, stmts []
 				writes[name] = true
 			}
 			if previous.kind == 0 || !previous.proof || previous.suite != 0 {
-				bindings[name] = pyImportBinding{kind: kind, at: stmt.at, suite: suites[stmt.at], proof: s.pyAbsolute(file, module).external}
+				bindings[name] = pyImportBinding{kind: kind, at: stmt.at, suite: suites[stmt.at], proof: s.pyAbsolute(file, module, changes, stmt.line).external}
 			}
 		}
 	}
@@ -291,7 +291,7 @@ func pyCallArguments(src string, tokens []pyToken, start int, keys []string) ([5
 	return args, true
 }
 
-func (s *Snapshot) pyCallSite(file, src string, tokens []pyToken, at, line int, callee string, kind pyCallable, proven, shadowGlobals bool, facts *FileFacts) {
+func (s *Snapshot) pyCallSite(file, src string, tokens []pyToken, at, line int, callee string, kind pyCallable, proven, shadowGlobals bool, changes []pyPathChange, facts *FileFacts) {
 	keys := pyImportModuleParams
 	if kind == pyBuiltinImport {
 		keys = pyBuiltinImportParams
@@ -331,7 +331,7 @@ func (s *Snapshot) pyCallSite(file, src string, tokens []pyToken, at, line int, 
 			unknown()
 			return
 		}
-		facts.Imports = append(facts.Imports, s.pyAbsolute(file, name).site(line, name))
+		facts.Imports = append(facts.Imports, s.pyAbsolute(file, name, changes, line).site(line, name))
 		return
 	}
 	level, ok := pyArgumentLevel(src, tokens, args[4])
@@ -350,7 +350,7 @@ func (s *Snapshot) pyCallSite(file, src string, tokens []pyToken, at, line int, 
 		}
 		module = s.pyRelative(file, level, name)
 	} else {
-		module = s.pyAbsolute(file, name)
+		module = s.pyAbsolute(file, name, changes, line)
 	}
 	s.pyFromModule(module, "", name, from, false, line, facts)
 }

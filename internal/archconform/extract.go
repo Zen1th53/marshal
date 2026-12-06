@@ -450,18 +450,19 @@ func (s *Snapshot) pyFacts(file, text string, facts *FileFacts) {
 		facts.Problem = &Finding{Kind: KindUnparsed, File: file, Reason: why}
 		return
 	}
+	changes := s.pyLiteralPaths(file, text, false)
 	for _, stmt := range statements {
 		if stmt.from {
 			names, star := stmt.imported()
-			s.pyFromSites(file, strings.Repeat(".", stmt.level), stmt.module, names, star, stmt.line, facts)
+			s.pyFromSites(file, strings.Repeat(".", stmt.level), stmt.module, names, star, changes, stmt.line, facts)
 			continue
 		}
 		for _, name := range stmt.names {
-			facts.Imports = append(facts.Imports, s.pyAbsolute(file, name.name).site(stmt.line, name.name))
+			facts.Imports = append(facts.Imports, s.pyAbsolute(file, name.name, changes, stmt.line).site(stmt.line, name.name))
 		}
 	}
 	var calls FileFacts
-	s.pyDynamicSites(file, text, tokens, statements, &calls)
+	s.pyDynamicSites(file, text, tokens, statements, changes, &calls)
 	if len(calls.Imports) == 0 {
 		return
 	}

@@ -7,16 +7,23 @@ import (
 )
 
 type pyIndex struct {
-	dirs       map[string]bool   // directories containing Python source
-	owners     map[string]string // nearest project owning a source directory
-	projects   map[string]*pyProject
-	exports    map[string]pyPackageExports
-	candidates map[string]bool // top-level names available under a plausible search root
+	dirs        map[string]bool   // directories containing Python source
+	owners      map[string]string // nearest project owning a source directory
+	projects    map[string]*pyProject
+	exports     map[string]pyPackageExports
+	candidates  map[string]bool // top-level names available under a plausible search root
+	testConfigs map[string]pyTestConfig
+	conftests   map[string]string // directory to pytest's import base
+	sphinx      map[string][]pyPathChange
 }
 
 type pyProject struct {
-	dir   string
-	roots []pySearchRoot
+	dir          string
+	roots        []pySearchRoot
+	workspaces   []pyWorkspace
+	dependencies []string
+	installed    []pySearchRoot
+	sharedTest   []string
 }
 
 type pySearchRoot struct {
@@ -27,9 +34,10 @@ type pySearchRoot struct {
 var pyMetadata = map[string]bool{"pyproject.toml": true, "setup.py": true, "setup.cfg": true}
 
 func (s *Snapshot) readPyIndex() error {
-	py := &pyIndex{dirs: map[string]bool{}, owners: map[string]string{}, projects: map[string]*pyProject{".": {dir: "."}}}
+	py := &pyIndex{dirs: map[string]bool{}, owners: map[string]string{}, projects: map[string]*pyProject{".": {dir: "."}},
+		testConfigs: map[string]pyTestConfig{}, conftests: map[string]string{}}
 	s.py = py
-	var configs, initializers []string
+	var configs, initializers, sphinx []string
 	for _, f := range s.files {
 		if strings.HasSuffix(f, ".py") && s.modes[f] != modeSubmodule {
 			for d := path.Dir(f); !py.dirs[d]; d = path.Dir(d) {
@@ -39,15 +47,27 @@ func (s *Snapshot) readPyIndex() error {
 				initializers = append(initializers, f)
 			}
 		}
-		if pyMetadata[path.Base(f)] && s.scope.Holds(f) {
+		base := path.Base(f)
+		if !s.scope.Holds(f) {
+			continue
+		}
+		if base == "conftest.py" && s.modes[f] == "" {
+			py.conftests[path.Dir(f)] = s.pyTestBase(f)
+		}
+		if base == "conf.py" {
+			sphinx = append(sphinx, f)
+		}
+		if pyMetadata[base] || base == "hatch.toml" {
 			d := path.Dir(f)
 			// A setup.py inside a Python package can be an ordinary module.
-			if path.Base(f) == "setup.py" && s.pyIsPackage(d) {
+			if base == "setup.py" && s.pyIsPackage(d) {
 				continue
 			}
 			if py.projects[d] == nil {
 				py.projects[d] = &pyProject{dir: d}
 			}
+			configs = append(configs, f)
+		} else if base == "pytest.ini" || base == ".pytest.ini" || base == "tox.ini" {
 			configs = append(configs, f)
 		}
 	}
@@ -73,8 +93,14 @@ func (s *Snapshot) readPyIndex() error {
 			return err
 		}
 		for _, f := range chunk {
-			s.pyPackaging(path.Base(f), texts[f], py.projects[path.Dir(f)])
+			if text, ok := texts[f]; ok {
+				s.pyPackaging(f, text)
+			}
 		}
+	}
+	s.pyLinkProjects()
+	if err := s.pyReadSphinx(sphinx); err != nil {
+		return err
 	}
 	s.pyIndexCandidates(nil)
 	return s.pyReadPackageExports(initializers)
@@ -85,6 +111,19 @@ func (s *Snapshot) pyIndexCandidates(roots map[string]bool) {
 		roots = map[string]bool{}
 	}
 	names := map[string]bool{}
+	for _, cfg := range s.py.testConfigs {
+		for _, dir := range cfg.paths {
+			roots[dir] = true
+		}
+	}
+	for _, dir := range s.py.conftests {
+		roots[dir] = true
+	}
+	for _, changes := range s.py.sphinx {
+		for _, change := range changes {
+			roots[change.dir] = true
+		}
+	}
 	for _, p := range s.py.projects {
 		for _, r := range p.roots {
 			if r.name == "" {
@@ -98,6 +137,9 @@ func (s *Snapshot) pyIndexCandidates(roots map[string]bool) {
 		if path.Ext(file) == ".py" {
 			if _, local := s.pyContext(file); local != "" {
 				roots[local] = true
+			}
+			if pyIsTest(file) {
+				roots[s.pyTestBase(file)] = true
 			}
 		}
 	}
@@ -196,10 +238,10 @@ func (m pyModule) site(line int, spec string) Import {
 	return site
 }
 
-func (s *Snapshot) pyFind(roots []string, name string, absolute bool) pyModule {
+func (s *Snapshot) pyFind(roots []string, name string, ordered int) pyModule {
 	var portions []string
 	var match pyModule
-	for _, root := range roots {
+	for i, root := range roots {
 		p := path.Join(root, name)
 		init, module := p+"/__init__.py", p+".py"
 		switch {
@@ -218,24 +260,14 @@ func (s *Snapshot) pyFind(roots []string, name string, absolute bool) pyModule {
 		case s.py.dirs[p]:
 			portions = append(portions, p)
 		}
-	}
-	if match.target != "" {
-		return match
-	}
-	// A directory without an initializer cannot shadow the standard library.
-	if absolute && pyStdlib[name] {
-		return pyModule{external: true}
-	}
-	if len(portions) > 0 {
-		return pyModule{dirs: portions}
-	}
-	if absolute {
-		if s.py.candidates[name] {
-			return pyModule{unknown: ReasonPythonImportPath}
+		if i < ordered && match.target != "" {
+			return match
 		}
-		return pyModule{external: true}
 	}
-	return pyModule{unknown: ReasonMissingTarget}
+	if match.target == "" {
+		match.dirs = portions
+	}
+	return match
 }
 
 func (s *Snapshot) pyWalk(m pyModule, name string) pyModule {
@@ -245,31 +277,97 @@ func (s *Snapshot) pyWalk(m pyModule, name string) pyModule {
 		}
 		var part string
 		part, name, _ = strings.Cut(name, ".")
-		m = s.pyFind(m.dirs, part, false)
+		m = s.pyFind(m.dirs, part, 0)
+		if m.target == "" && len(m.dirs) == 0 && m.unknown == "" {
+			return pyModule{unknown: ReasonMissingTarget}
+		}
 	}
 	return m
 }
 
-func (s *Snapshot) pyAbsolute(file, name string) pyModule {
+func (s *Snapshot) pyAbsolute(file, name string, changes []pyPathChange, line int) pyModule {
 	first, rest, _ := strings.Cut(name, ".")
 	if pyBuiltin[first] {
 		return pyModule{external: true}
 	}
 	p, local := s.pyContext(file)
+	cfg, testBases, test := s.pyTestContext(file, p)
+	sphinx, inherited := s.pySphinxPaths(file, p)
 	var storage [8]string
 	roots := storage[:0]
-	for _, r := range p.roots {
-		if r.name != "" && r.name != first {
-			continue
-		}
-		if !slices.Contains(roots, r.dir) {
-			roots = append(roots, r.dir)
+	add := func(dir string) {
+		if !slices.Contains(roots, dir) {
+			roots = append(roots, dir)
 		}
 	}
-	if local != "" && !slices.Contains(roots, local) {
-		roots = append(roots, local)
+	var after []string
+	if len(sphinx) > 0 && !inherited {
+		changes = nil // the indexed conf.py includes paths relative to its cwd
 	}
-	return s.pyWalk(s.pyFind(roots, first, true), rest)
+	for i, group := range [][]pyPathChange{sphinx, changes} {
+		for _, change := range group {
+			if change.line >= line && !(i == 0 && inherited) {
+				continue
+			}
+			if change.prepend {
+				roots = slices.Insert(roots, 0, change.dir)
+			} else {
+				after = append(after, change.dir)
+			}
+		}
+	}
+	if cfg.mode == "prepend" {
+		for _, dir := range testBases {
+			if !slices.Contains(cfg.paths, dir) {
+				add(dir)
+			}
+		}
+	}
+	for _, dir := range cfg.paths {
+		add(dir)
+	}
+	ordered := len(roots)
+	for _, group := range [][]pySearchRoot{p.roots, p.installed} {
+		for _, r := range group {
+			if r.name == "" || r.name == first {
+				add(r.dir)
+			}
+		}
+	}
+	if local != "" && (!test || cfg.mode == "") {
+		add(local)
+	}
+	if cfg.mode == "append" {
+		after = append(after, testBases...)
+	}
+	m := s.pyFind(roots, first, ordered)
+	if m.target == "" && m.unknown == "" {
+		// A namespace portion without an initializer cannot shadow the
+		// standard library, which precedes appended paths.
+		if pyStdlib[first] {
+			return pyModule{external: true}
+		}
+		for _, dir := range append(after, p.sharedTest...) {
+			if slices.Contains(roots, dir) {
+				continue
+			}
+			extra := s.pyFind([]string{dir}, first, 1)
+			if extra.target != "" || extra.unknown != "" {
+				m = extra
+				break
+			}
+			if len(extra.dirs) != 0 {
+				m = pyModule{dirs: append(m.dirs, extra.dirs...)}
+			}
+		}
+	}
+	if m.target == "" && len(m.dirs) == 0 && m.unknown == "" {
+		if s.py.candidates[first] {
+			return pyModule{unknown: ReasonPythonImportPath}
+		}
+		return pyModule{external: true}
+	}
+	return s.pyWalk(m, rest)
 }
 
 func (s *Snapshot) pyRelative(file string, level int, name string) pyModule {
@@ -302,10 +400,10 @@ func (s *Snapshot) pyRelative(file string, level int, name string) pyModule {
 	return s.pyWalk(pyModule{dirs: []string{root}}, packageName)
 }
 
-func (s *Snapshot) pyFromSites(file, dots, name string, imported []string, star bool, line int, facts *FileFacts) {
+func (s *Snapshot) pyFromSites(file, dots, name string, imported []string, star bool, changes []pyPathChange, line int, facts *FileFacts) {
 	m := pyModule{}
 	if dots == "" {
-		m = s.pyAbsolute(file, name)
+		m = s.pyAbsolute(file, name, changes, line)
 	} else {
 		m = s.pyRelative(file, len(dots), name)
 	}
