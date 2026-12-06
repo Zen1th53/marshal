@@ -335,13 +335,23 @@ func compactWorkerMandatoryMemory(ids []string) string {
 	return b.String()
 }
 
-// briefOwnerHeading matches the owner-confirmed section heading in any case
-// or spacing, so record text cannot quote it to imitate that section.
-var briefOwnerHeading = regexp.MustCompile(`(?i)owner[\s-]*confirmed\s+project\s+memory`)
+// briefOwnerHeading matches the owner-confirmed section heading in any case,
+// with any Unicode dash or space between its words, so record text cannot
+// quote it to imitate that section.
+var briefOwnerHeading = regexp.MustCompile(`(?i)owner[\s\p{Z}\p{Pd}]*confirmed[\s\p{Z}]+project[\s\p{Z}]+memory`)
 
 // briefUntrustedLine flattens record text for a brief list entry and replaces
-// any imitation of the owner-confirmed heading.
+// any imitation of the owner-confirmed heading. Format characters (zero-width
+// spaces and joiners, soft hyphens, bidi controls) are dropped first: they are
+// invisible to a reader and would otherwise split the heading's words apart
+// for the match.
 func briefUntrustedLine(text string) string {
+	text = strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Cf, r) {
+			return -1
+		}
+		return r
+	}, text)
 	return briefOwnerHeading.ReplaceAllString(briefOneLine(text, 0), "[heading removed]")
 }
 
