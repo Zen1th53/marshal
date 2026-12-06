@@ -959,7 +959,7 @@ func (w *Workspace) handleBoardWideKey(event KeyEvent) bool {
 	switch event.Rune {
 	case 'q':
 		// q waits out keySettle: in a typed word it does nothing.
-		w.settleKey(event, func() { w.requestQuit(context.Background()) })
+		w.settleKey(event, func() { w.requestQuitKey(context.Background(), event) })
 		return true
 	case 'o':
 		if _, _, ok := w.decisionFocusTarget(""); !ok {

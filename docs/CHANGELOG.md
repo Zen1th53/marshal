@@ -14,6 +14,22 @@
   then type). A sentence typed straight after `s` keeps its `s`. A single
   key works as before, a moment later; `Esc` or `Backspace` in that moment
   takes it back.
+- **A slow first letter no longer acts on the Board either.** A sentence
+  whose first letter came slowly ("q", a pause, "ani natija?") could still
+  quit, `y` then more text merged or resumed, and typing in the "Who
+  plans?" or the first-run picker chose a Marshal ("ok", Enter; "2 ta").
+  Now `q` always asks (with nothing open, `Enter` a moment later quits),
+  `y` asks before its step (`Enter` a moment later does it), and in a picker
+  a digit only moves to its row and `Enter` chooses; typing there chooses
+  nothing.
+- **The doctor names what others can still write after a repair.** Opening
+  Marshal tightened the state folder but skipped what is inside task
+  checkouts and checkpoints, and a hard-linked file stayed writable, so
+  entries could stay writable by other users while the doctor said nothing.
+  Now the write bits of others are taken off task checkouts and hard-linked
+  files too (their other modes stay), and the doctor names anything still
+  writable that Marshal keeps as it is (a checkpoint's modes are part of its
+  digest).
 - **`q` asks before ending an open run.** While a run is open, even when it
   only waits for you (a task to review or merge, a Manual run between
   orders), `q` asks first: `Enter` or `d` detaches, `s` then `Enter` stops

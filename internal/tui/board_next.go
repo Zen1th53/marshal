@@ -215,7 +215,7 @@ func (w *Workspace) handleNextKey(event KeyEvent) bool {
 		w.openNextDetails()
 		return true
 	case 'q':
-		w.settleKey(event, func() { w.requestQuit(context.Background()) })
+		w.settleKey(event, func() { w.requestQuitKey(context.Background(), event) })
 		return true
 	}
 	return false

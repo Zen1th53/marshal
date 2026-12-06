@@ -199,7 +199,8 @@ func (w *Workspace) moveMarshalPicker(delta int) {
 
 // handleMarshalPickerKey answers the Marshal picker while it is open: the
 // arrows and j/k move the cursor, Enter applies the cursor row (or keeps on the
-// current), 1..n pick-and-apply the nth row, Esc and m keep the current
+// current), 1..n move to the nth row (a click's or Marshal's own digit
+// picks it at once), Esc and m keep the current
 // Marshal. Other single keys are swallowed so the picker stays modal; function
 // keys and Ctrl chords pass on.
 func (w *Workspace) handleMarshalPickerKey(ctx context.Context, ev KeyEvent) bool {
@@ -224,6 +225,12 @@ func (w *Workspace) handleMarshalPickerKey(ctx context.Context, ev KeyEvent) boo
 		return true
 	case ev.Type == KeyRune && ev.Rune >= '1' && ev.Rune <= '9':
 		if i := int(ev.Rune - '1'); i < n {
+			if !ev.At.IsZero() {
+				// A digit read from the terminal only moves to its row:
+				// Enter chooses, so "2 ta" typed here changes nothing.
+				w.moveMarshalPicker(i - cur)
+				return true
+			}
 			w.applyPickerChoice(ctx, i)
 		}
 		return true

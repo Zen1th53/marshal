@@ -1413,6 +1413,12 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		return false
 	}
 
+	// A step y asked about takes the next key (board_typing.go).
+	if w.handleKeyAsk(event) {
+		w.renderFullView()
+		return false
+	}
+
 	// The quit question q opened takes the next key (quit_ask.go).
 	if took, exit := w.handleQuitAskKey(ctx, event); took {
 		if exit {
@@ -1844,6 +1850,9 @@ func priorityCommand(cmd string) bool {
 // printed directly, so a command response cannot scroll the screen or leave
 // chrome behind in scrollback.
 func (w *Workspace) runCommand(ctx context.Context, cmd string) {
+	if commandSeen != nil {
+		commandSeen(cmd)
+	}
 	if w.uiEvents != nil && priorityCommand(cmd) {
 		// Safety and navigation must remain available while ordinary work runs.
 		// They own neither the ordinary lane nor its cancellation token.
@@ -1872,12 +1881,18 @@ func (w *Workspace) runCommand(ctx context.Context, cmd string) {
 // directly. A command that arrives while another runs waits in a bounded
 // queue and runs, in order, when the lane frees (see queueCommand).
 func (w *Workspace) runCommandFunc(ctx context.Context, label string, do func(context.Context) (string, error)) {
+	if commandSeen != nil {
+		commandSeen(label)
+	}
 	if !w.commandBusy.CompareAndSwap(false, true) {
 		w.queueCommand(ctx, label, do)
 		return
 	}
 	w.startCommand(ctx, label, do)
 }
+
+// commandSeen, when set (tests), sees every command a key or the line runs.
+var commandSeen func(cmd string)
 
 // commandTimeout bounds an ordinary command on the lane. A Manual stage
 // ignores it (ownerStop) and its result is still delivered after it.

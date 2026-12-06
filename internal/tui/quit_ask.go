@@ -18,7 +18,10 @@ import (
 // this terminal instead, which leaves everything running. s there only asks
 // again: Enter, pressed on its own a moment later, stops everything
 // (board_typing.go), so a typed word holding "qs" stops nothing. With no
-// open run, nothing open and no other terminal, q quits at once.
+// open run, nothing open and no other terminal, q read from the terminal
+// still asks (quitAskQuit): only Enter, pressed on its own a moment later,
+// quits, so a sentence whose q came slowly ("q", a pause, "ani natija?")
+// never quits. A q Marshal makes itself (a click) quits at once then.
 
 // quitAskKind is what the open quit question offers.
 type quitAskKind int32
@@ -33,6 +36,9 @@ const (
 	// quitAskStopSure is s pressed on the question: Enter stops
 	// everything, any other key stays.
 	quitAskStopSure
+	// quitAskQuit is q read from the terminal with nothing open: Enter a
+	// moment later quits, any other key stays.
+	quitAskQuit
 )
 
 // quitDetachedNote is the Activity line a detach leaves.
@@ -71,6 +77,8 @@ func quitAskStatus(kind quitAskKind, h quitHold) string {
 		what, keeps = "The Marshal chat is open.", "it stays open"
 	}
 	switch kind {
+	case quitAskQuit:
+		return "Quit Marshal? Nothing is running. Wait a moment, then ⏎ quits · any other key stays"
 	case quitAskStopSure:
 		return "Stop everything? The Marshal, its chat, every worker and the Web Board end. Wait a moment, then ⏎ stops everything · any other key stays"
 	case quitAskStop:
@@ -102,10 +110,32 @@ func pickWord(n int, one, many string) string {
 
 // requestQuit is q: it quits at once when nothing would be lost, and opens
 // the quit question otherwise.
-func (w *Workspace) requestQuit(ctx context.Context) {
+func (w *Workspace) requestQuit(ctx context.Context) { w.askQuit(ctx, keyArm{}) }
+
+// requestQuitKey is q read from the terminal (or handed back after
+// keySettle): with nothing open it still asks, and a deliberate Enter quits.
+// A key Marshal made itself quits as requestQuit does.
+func (w *Workspace) requestQuitKey(ctx context.Context, event KeyEvent) {
+	if event.At.IsZero() {
+		w.requestQuit(ctx)
+		return
+	}
+	// The question shows once the key settled; the Enter counts from then.
+	w.askQuit(ctx, keyArm{armed: true, at: event.At.Add(keySettle), keys: w.typing.keys})
+}
+
+// askQuit opens the quit question, or quits at once when nothing would be
+// lost and arm is unset.
+func (w *Workspace) askQuit(ctx context.Context, arm keyArm) {
 	h := quitHold{working: w.workRunning(), openRun: w.runOpen(), sessions: w.openProviderSessions(), others: w.otherClients(ctx), chat: w.v2LiveChat().Live}
 	if !h.any() {
-		w.requestExit()
+		if !arm.armed {
+			w.requestExit()
+			return
+		}
+		w.mu.Lock()
+		w.quitAsk, w.quitAskHold, w.quitArm = quitAskQuit, h, arm
+		w.mu.Unlock()
 		return
 	}
 	kind := quitAskDetach
@@ -157,6 +187,18 @@ func (w *Workspace) handleQuitAskKey(ctx context.Context, event KeyEvent) (took,
 		}
 		if event.Type == KeyEnter {
 			w.setOutput("Still here: that Enter came right after s, so nothing was stopped. To stop everything press q, s, wait a moment, then Enter.", false)
+			return true, false
+		}
+	case kind == quitAskQuit:
+		w.mu.RLock()
+		arm := w.quitArm
+		w.mu.RUnlock()
+		if w.deliberateConfirm(arm, event) {
+			w.requestExit()
+			return true, true
+		}
+		if w.tooSoonEnter(arm, event) {
+			w.setOutput(tooSoonNote("Marshal did not quit", "Press q, then Enter a moment later."), false)
 			return true, false
 		}
 	case isRune(event, 's'):

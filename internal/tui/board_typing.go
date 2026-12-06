@@ -81,6 +81,17 @@ type boardTyping struct {
 	holdUntil time.Time
 	// settle is the y or q waiting out keySettle.
 	settle *settledKey
+	// ask is a step a single key asked about (y): only a deliberate Enter
+	// does it.
+	ask *keyAsk
+}
+
+// keyAsk is the step a key asked about: when, what the question named, and
+// what a deliberate Enter does.
+type keyAsk struct {
+	arm   keyArm
+	label string
+	act   func()
 }
 
 // settledKey is a key that acts once keySettle passed with no letter: the
@@ -187,7 +198,7 @@ func (w *Workspace) keyQuestionOpen() bool {
 	if kind, _ := w.quitAsking(); kind != quitAskNone {
 		return true
 	}
-	if w.paletteStop.command != "" || w.boardUI.decisionStop || w.v2PlanArmed() != "" {
+	if w.paletteStop.command != "" || w.boardUI.decisionStop || w.v2PlanArmed() != "" || w.typing.ask != nil {
 		return true
 	}
 	if w.inboxView.Confirming() && !w.inboxView.WantsText() {
@@ -203,10 +214,11 @@ func (w *Workspace) keyQuestionOpen() bool {
 func navigationKey(r rune) bool { return r == 'j' || r == 'k' }
 
 // boardTypingApplies reports whether Board keys have the keyboard: the line
-// to the Marshal is closed and no picker, palette or text field is open.
+// to the Marshal is closed and no palette or text field is open. The
+// pickers take single keys too (a digit or Enter chooses), so typed text
+// there is judged as on the Board: it chooses nothing.
 func (w *Workspace) boardTypingApplies() bool {
-	if !w.boardVisible() || w.composing() || w.completionOpen || w.palette.IsOpen() ||
-		w.pickerOpen() || w.marshalPickerOpen() {
+	if !w.boardVisible() || w.composing() || w.completionOpen || w.palette.IsOpen() {
 		return false
 	}
 	return !(w.inboxView.Confirming() && w.inboxView.WantsText())
@@ -283,8 +295,10 @@ func (w *Workspace) boardTypingKey(event KeyEvent) bool {
 		// letter the Board took, not j or k moving through a list (on a
 		// focused card they move nothing: "jk" then Enter is a word). While
 		// a key's question is open, deliberateConfirm judges it instead
-		// and says why it was refused.
-		nav := g.lastNav && w.boardUI.decisionFocus == ""
+		// and says why it was refused. In a picker, Enter chooses: j or k
+		// right before it are letters too ("ok⏎" chose a Marshal); the
+		// arrows move it at once.
+		nav := g.lastNav && w.boardUI.decisionFocus == "" && !w.pickerOpen() && !w.marshalPickerOpen()
 		if stamped && !g.lastOff && !nav && !g.lastAt.IsZero() && now.Sub(g.lastAt) < typingSpaceGap &&
 			!w.keyQuestionOpen() {
 			typed = true
@@ -334,6 +348,7 @@ func (w *Workspace) holdBoardKey(ctx context.Context, event KeyEvent) bool {
 	if !unicode.IsLetter(r) && !unicode.IsDigit(r) || navigationKey(r) || r == 'o' || r == 's' {
 		return false
 	}
+	// In a picker every letter and digit waits too: a digit chooses a row.
 	if !w.boardTypingApplies() || w.keyQuestionOpen() || w.stopAsk.Load() || w.boardHelp.Load() ||
 		w.inboxView.Confirming() || w.diffViewer.IsOpen() || w.nativeChatFocused() || w.boardUI.decisionFocus != "" {
 		return false
@@ -372,6 +387,11 @@ func (w *Workspace) droppedOnBoard() {
 func (w *Workspace) cancelKeyQuestions() {
 	if kind, _ := w.quitAsking(); kind != quitAskNone {
 		w.closeQuitAsk()
+	}
+	w.typing.ask = nil
+	if w.marshalPickerOpen() {
+		// Typed text chooses no Marshal: the picker closes, nothing changed.
+		w.closeMarshalPicker()
 	}
 	w.stopAsk.Store(false)
 	w.paletteStop = paletteStop{}
@@ -470,4 +490,36 @@ func (w *Workspace) holdAfterStray(event KeyEvent) {
 		return
 	}
 	w.typing.holdUntil = event.At.Add(typingHold)
+}
+
+// askKeyStep asks before act, the step a key read from the terminal named
+// (label): the question shows once the key settled, and only Enter, pressed
+// on its own a moment later, does it (handleKeyAsk). A key Marshal made
+// itself (a click, a test) acts at once.
+func (w *Workspace) askKeyStep(event KeyEvent, label string, act func()) {
+	if event.At.IsZero() {
+		act()
+		return
+	}
+	w.typing.ask = &keyAsk{arm: keyArm{armed: true, at: event.At.Add(keySettle), keys: w.typing.keys}, label: label, act: act}
+	w.setOutput(strings.ToUpper(label[:1])+label[1:]+"? Wait a moment, then ⏎ does it · any other key: nothing is done", false)
+}
+
+// handleKeyAsk answers the step a key asked about: a deliberate Enter does
+// it, any other key cancels. It reports whether it took the key.
+func (w *Workspace) handleKeyAsk(event KeyEvent) bool {
+	a := w.typing.ask
+	if a == nil || event.Type == KeyMouse || event.Type == KeyUnknown {
+		return false
+	}
+	w.typing.ask = nil
+	switch {
+	case w.deliberateConfirm(a.arm, event):
+		a.act()
+	case w.tooSoonEnter(a.arm, event):
+		w.setOutput(tooSoonNote("nothing was done", "Press y, then Enter a moment later."), false)
+	default:
+		w.setOutput(boardTakenBackNote, false)
+	}
+	return true
 }

@@ -676,7 +676,9 @@ func (w *Workspace) handleBlockedBoardKey(event KeyEvent) (handled, exit bool) {
 		w.retryLaunchCheck()
 		return true, false
 	case event.Type == KeyRune && event.Rune == 'q':
-		return true, true
+		// A q read from the terminal asks first: a typed word never quits.
+		w.requestQuitKey(context.Background(), event)
+		return true, w.commandExitRequested()
 	case event.Type == KeyRune && event.Rune == '?', event.Type == KeyF1:
 		// Help keeps its normal meaning while blocked.
 		return false, false
