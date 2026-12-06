@@ -287,6 +287,11 @@
   title on one line too, and drops escape sequences, bidi overrides and
   zero-width characters from the body.
 - **An imported session branch with a line break** is no longer kept.
+- **A message kept for a provider switch stays on one line.** The handoff a
+  Marshal chat starts with on another provider keeps each of the last
+  messages on one line and drops control characters, so a message with a
+  carriage return or a Unicode line break cannot open a section that looks
+  like the owner-confirmed project memory.
 
 ## 0.4.12
 
