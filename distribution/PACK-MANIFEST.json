@@ -531,8 +531,8 @@
     },
     {
       "path": "docs/board-and-keys.md",
-      "sha256": "f7db8cb228f976497bc1557fa8f7e9e97ece7d0ef887088d9955f76a16185bfc",
-      "bytes": 33406
+      "sha256": "9ba76aceb5dcbb7aae8db0b1fd5436e6c857726e6ecd8af311f98af23e838019",
+      "bytes": 33433
     },
     {
       "path": "docs/configuration.md",
@@ -14361,8 +14361,8 @@
     },
     {
       "path": "internal/tui/board_typing.go",
-      "sha256": "85b6fe55b8ef14a1b2fb72eec2dbf7c747c2015f76fdf2e10716f5e80756452f",
-      "bytes": 14867
+      "sha256": "caccc5c78138c0d8536e121d2e44ade89a0757be3cf263fff730f95c15615dfa",
+      "bytes": 15192
     },
     {
       "path": "internal/tui/board_typing_cards_test.go",
@@ -14371,8 +14371,8 @@
     },
     {
       "path": "internal/tui/board_typing_test.go",
-      "sha256": "95611c8f707e5ca156fdfc580be5a014d21201d050a30bdb5f38fc8ee5706a1d",
-      "bytes": 22844
+      "sha256": "d3d6a6e80968a44c68b73789869251c8b46928f00ae913d3ff36c075f6caed23",
+      "bytes": 24280
     },
     {
       "path": "internal/tui/board_usage.go",
@@ -18086,8 +18086,8 @@
     },
     {
       "path": "internal/tui/workspace.go",
-      "sha256": "03fa66de1606b3b65345d394b3f4dc7ba3dc64fc4a0796800c11a73705502087",
-      "bytes": 104965
+      "sha256": "a917f6a51c460fd6fa7c5f16025fe151b0ff0bdc9ccd52f18a4a009e791454d2",
+      "bytes": 105138
     },
     {
       "path": "internal/tui/workspace_keys_test.go",
