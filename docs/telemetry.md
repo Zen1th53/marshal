@@ -126,6 +126,17 @@ When using `--json`, the command returns `{ "enabled": true }` or `{ "enabled": 
 
 You can disable telemetry at any time using either the CLI or an environment variable.
 
+In short:
+
+| You want | Do this |
+|---|---|
+| Turn it off for good on this machine | `marshal telemetry disable` |
+| Never be counted, not even at install | install with `MARSHAL_CLOUD_ENDPOINT=off` (see [Installation](installation.md)) |
+| Turn it off for one shell or CI job | `export MARSHAL_CLOUD_ENDPOINT=off` |
+| Also stop the update check | `export MARSHAL_NO_UPDATE_CHECK=1` |
+| Turn it off when a project is first set up | answer `n` to "Keep anonymous telemetry on? [Y/n]" |
+| Turn it off from the Board on first use | `t` when *From you* names the usage counts |
+
 ### Option 1: Via the Marshal CLI
 
 Disable telemetry with a single command:
@@ -159,7 +170,13 @@ You can switch off the Community Cloud connection, and with it telemetry, by set
 export MARSHAL_CLOUD_ENDPOINT=off
 ```
 
-You can add this line to your `~/.bashrc`, `~/.zshrc`, or CI environment. When set to `off`, `none`, `disabled`, `0`, or `false`, Marshal makes no connection to the Community Cloud: nothing is registered or reported. Marshal passes the setting on to the control centre it starts inside tmux, even when a tmux server was already running. A control centre that is already running keeps the setting it started with; quit it (`/quit`) and run `marshal` again. The value also stays with that project's Marshal tmux session until the session ends, so removing the variable later does not turn the connection back on there. The variable only covers the Community Cloud: the update check still asks GitHub for the latest release unless you also set `MARSHAL_NO_UPDATE_CHECK=1` (carried into tmux the same way), and your coding agents still connect to their own providers.
+With the variable set, `marshal telemetry status` prints:
+
+```text
+Anonymous telemetry: off (MARSHAL_CLOUD_ENDPOINT=off; nothing is sent).
+```
+
+You can add the `export` line to your `~/.bashrc`, `~/.zshrc`, or CI environment. When set to `off`, `none`, `disabled`, `0`, or `false`, Marshal makes no connection to the Community Cloud: nothing is registered or reported. Marshal passes the setting on to the control centre it starts inside tmux, even when a tmux server was already running. A control centre that is already running keeps the setting it started with; quit it (`/quit`) and run `marshal` again. The value also stays with that project's Marshal tmux session until the session ends, so removing the variable later does not turn the connection back on there. The variable only covers the Community Cloud: the update check still asks GitHub for the latest release unless you also set `MARSHAL_NO_UPDATE_CHECK=1` (carried into tmux the same way), and your coding agents still connect to their own providers.
 
 The variable applies to the processes that see it. To keep telemetry off for every later start, run `marshal telemetry disable`, or install with `MARSHAL_CLOUD_ENDPOINT=off`, which saves that choice for you. `marshal telemetry disable` is also the way to turn telemetry off for a Marshal that is already running: its control centre reads the saved choice before every report, while setting the variable when you attach to it again does not reach it.
 

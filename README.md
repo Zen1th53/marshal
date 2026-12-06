@@ -44,11 +44,16 @@ and you follow and steer it all from a local Web Board.**
 
 ## What you get
 
-- **Agree before anything is built.** The Marshal turns your goal into a requirements card you
-  confirm, then proposes the project's architecture, which only you can accept (on the Board or
-  in the browser).
+- **Agree before anything is built.** In Auto, the Marshal turns your goal into a requirements
+  card you confirm, then proposes the project's architecture, which only you can accept (on the
+  Board or in the browser).
+- **Auto or Manual, chosen once per project.** Auto runs every stage for you. In Manual (default
+  edition) the Marshal chat is as free as plain Claude Code or Codex: it does plain orders itself,
+  and a worker, a review or a merge happens only when you ask. Nothing is forced and nothing is
+  pushed unless you ask. [How →](docs/getting-started.md#working-in-manual)
 - **Parallel workers.** Codex, Claude Code and the others build separate tasks at the same time,
-  each in its own Git worktree and branch.
+  each in its own Git worktree and branch. In the default edition, several workers can share one
+  provider and model.
 - **Architecture carried into the work.** In the default edition, workers receive their parts of
   the accepted architecture. Hand-ins go back with file locations for code outside those parts,
   new source outside every part, or undeclared Go imports when the architecture declares dependencies.
@@ -59,7 +64,8 @@ and you follow and steer it all from a local Web Board.**
   session with observed model identity and evidence bound to the checked commit.
 - **A Web Board as the cockpit.** A local page (127.0.0.1, opened with a one-use link) shows Home,
   Work, Architecture, Team, Activity and Settings. Inspect architecture findings on the
-  diagram, filter them and open details in place. Decision buttons are bound to the card shown.
+  diagram, filter them and open details in place. Zoom, pan and select in every architecture
+  diagram with the mouse, keyboard or touch. Decision buttons are bound to the card shown.
 - **Runs that outlive the terminal.** `marshal serve` hosts the project in the background: close
   the TUI or the terminal and workers, reviews and Board decisions keep going. Reattach with
   `marshal tui --serve-host`. [How →](#keep-runs-going-without-a-terminal)
@@ -137,14 +143,27 @@ The installer counts the install anonymously. To install without being counted, 
 Then, in a Git repository of yours, run `marshal`. The first time, it shows what it will commit
 (three small config files, on your current branch) and how many uncommitted files workers will
 not see, and asks before it changes anything. Choose who plans, check the readiness
-list (sign in to any provider it marks), and say what you want built with `s` or in the
-Marshal chat. Confirm the requirements card with `y` on the Board (or edit an answer with `e`
-then the line's letter); the *From you* line shows both keys. When the **Accept architecture**
-card opens, press `a` to open the architecture in your browser and accept it there, or press `o`
-and then `Enter` twice to accept it on the Board. That is the
+list (sign in to any provider it marks), and choose the work mode: `Shift+A` for Auto or
+`Shift+M` for Manual (the Web Board's Home has the same two buttons). You are asked once per
+project.
+
+In Auto, say what you want built with `s` or in the
+Marshal chat. Confirm the requirements card with `y`, then `Enter` a moment later, on the Board
+(or edit an answer with `e` then the line's letter); the *From you* line shows both keys. When
+the **Accept architecture** card waits, press `a` to open the architecture in your browser and
+accept it there, or press `o` and then `Enter` twice to accept it on the Board. That is the
 owner gate, and accepting starts the work: the Marshal then writes the task plan, approves it
-itself (you are not asked again), starts the workers, and runs a final independent check. You
-need at least one coding agent CLI, installed and signed in ([requirements](#requirements)); Marshal has no model costs of its own.
+itself (you are not asked again), starts the workers, and runs a final independent check.
+
+In Manual (default edition), open the Marshal chat (`Enter`) and give orders in plain words, as
+many as you want. The chat keeps the provider's own tools and permission prompts and does plain
+orders itself ("fix this line", "run the tests", "commit"). Ask for a worker ("have a worker add
+…") and the order becomes its own run with one task; several worker orders build side by side.
+"merge order-1" puts an order on your branch. No architecture, review, merge, push or close is
+forced. In the governed edition the Marshal tells you which command to type, and review and a
+passing final check stay required. [Manual from zero →](docs/getting-started.md#working-in-manual)
+
+You need at least one coding agent CLI, installed and signed in ([requirements](#requirements)); Marshal has no model costs of its own.
 
 **Telemetry:** Marshal sends anonymous usage telemetry (a random install ID, version,
 OS/architecture, mode and timestamps; never code, prompts, paths or commands).
@@ -155,7 +174,7 @@ OS/architecture, mode and timestamps; never code, prompts, paths or commands).
 ## How it works
 
 ```text
-  you ──goal──▶ MARSHAL ──architecture──▶ you accept (in the browser)
+  you ──goal──▶ MARSHAL ──architecture──▶ you accept (Board or browser)
                    │
                    ▼
                  plan: small tasks, each with files, criteria and a check
@@ -187,7 +206,9 @@ OS/architecture, mode and timestamps; never code, prompts, paths or commands).
    the target branch with durable completion records. Recovery checks those records
    after an interruption; invalid task transitions are refused.
 
-[Full lifecycle →](docs/how-it-works.md)
+That is Auto. In Manual nothing starts on its own: each step waits for your order, and the
+planning stages are optional. In the default edition the Marshal chat also does plain orders
+itself, and review and the final check are optional. [Full lifecycle →](docs/how-it-works.md)
 
 ---
 
@@ -226,27 +247,30 @@ Marshal turns that into a process:
 </p>
 
 `marshal` opens a tmux workspace: the Marshal chat docks on the left, the Board
-on the right. The terminal Board is one short screen; the **Web Board** is the
-full interface, and it opens in your browser as the Board starts:
+on the right. The chat opens in the provider's own interface (Claude Code, Codex,
+Antigravity or OpenCode); `/view chat native` picks Marshal's structured chat instead.
+The terminal Board is one short screen; the **Web Board** is the
+full interface. No browser tab opens by itself: press `w` to open it.
 
 ```text
- MARSHAL · marshal-work · RUNNING · 8 workers · 19:31
+ MARSHAL · marshal-work · Auto · RUNNING · 8 workers · 19:31
 
  Now:       8 running · 4 queued (5/12 done)
  From you:  nothing
- Web:       opened in your browser (w opens it again)
- ⏎ chat   w web   s say to the Marshal   q quit
+ Web:       open with w
+ ⏎ chat   w web   s say   r run   i inbox   c checks   ? keys   q quit
 ```
 
 - **Now**: what is happening, in one sentence.
 - **From you**: `nothing`, or the one thing that needs you. A safe step (retry a stuck task,
-  move it and continue, resume, confirm the requirements) is named with its key, `y`. A
-  decision with authority (allow or deny a request, a gate, the architecture, stopping the
-  run) says `open the web to decide (w)`. When the Marshal asked you something in its chat,
-  it says so: `Enter` opens the chat.
-- **Web**: where the Web Board is. Its private link is never on screen: `/marshal web` (or
-  `w` on a computer with no display) shows it, and `w` also prints a fresh link when it opens the
-  browser. No browser tab opens at start unless you set `MARSHAL_WEB_OPEN=1` or
+  move it and continue, resume, confirm the requirements) is named with its key, `y`; `y` asks
+  first, and `Enter` a moment later does it. A decision with authority (allow or deny a request,
+  a gate, the architecture, stopping the run) says `open the web to decide (w) · o decides here`.
+  When the Marshal asked you something in its chat, it says so: `Enter` opens the chat.
+- **Web**: where the Web Board is: `open with w` until you open it. Its private link is never on
+  the home screen: `w` opens your browser on a fresh one-use link, `/marshal web copy` copies one
+  for another screen, and on a computer with no display `/marshal web` (or `w`) shows the link.
+  No browser tab opens at start unless you set `MARSHAL_WEB_OPEN=1` or
   `/marshal settings web-auto-open on`.
 - The Web Board shows the plan, lanes, tasks, workers, activity, the Marshal's steps and
   requests, the readiness checklist and every card with its buttons.
@@ -254,11 +278,13 @@ full interface, and it opens in your browser as the Board starts:
 | Key | Action |
 |---|---|
 | `Enter` / `F11` | Open the Marshal chat; `F11` switches between chat and the Board |
-| `y` | Do the safe step **From you** names; a second `y` within 2 s does nothing |
+| `Shift+A` / `Shift+M` | On a new project, before the first goal: choose Auto or Manual |
+| `y` | Do the safe step **From you** names. It asks first; `Enter` a moment later does it |
 | `w` | Open the Web Board (`/marshal web copy` copies a fresh link instead) |
 | `s` | Say something to the Marshal from the Board |
-| `a` | Open the architecture in your browser (where you accept it) |
-| `m` | Change the Marshal's model or provider |
+| `a` | Open the architecture in your browser (you can accept it there) |
+| `o` | Open the card that waits for you. On the architecture card, `Enter`, then `Enter` again a moment later, accepts it in the terminal |
+| `m` | Change the Marshal's provider (`/model select <provider> <model>` chooses its model) |
 | `Space` or `Ctrl+K` | Action palette |
 | `Ctrl+X` | Stop all workers (press twice on the Board); the Marshal, its chat and the run stay. In the chat or a worker window it stays there |
 | `q` | Quit. It always asks first; with nothing open, `Enter` a moment later quits. While work runs, a run is open or the Marshal chat is open: `Enter` detaches (work keeps running; `marshal` returns), `s` then `Enter` stops everything. Text typed on the Board never runs as keys |
@@ -282,8 +308,9 @@ marshal board                 # open the Web Board
 
 `marshal serve` owns the run: workers, reviews and Board decisions keep going after you
 close the TUI or the terminal it was opened from. Stop it with `Ctrl-C`. Board decisions and
-one-use Board links are enabled only after Marshal proves at start that workers cannot reach
-the host's sockets; if that check fails, the Board stays read-only and says why. Plain
+one-use Board links need the operator token. In the governed edition they are also enabled
+only after Marshal proves at start that workers cannot reach the host's sockets; if that check
+fails, the Board stays read-only and says why. Plain
 `marshal` still runs everything inside the TUI. [Details →](docs/getting-started.md)
 
 ---
@@ -312,10 +339,12 @@ go build -o marshal ./cmd/marshal && mkdir -p ~/.local/bin && install -m 755 mar
 
 > [!WARNING]
 > **Workers run on your machine, as you.** Worktrees isolate Git changes, not
-> processes: workers have your user's file and network access. Use a dedicated
-> project directory and review the architecture before you accept it; the
-> Marshal approves the plan itself. Marshal refuses `/` and your home
-> directory as a project root.
+> processes: workers have your user's file and network access, within what
+> their provider allows. In the default edition each agent runs with its provider's own
+> sandbox and permission settings; the governed edition adds Marshal's OS
+> confinement. Use a dedicated project directory and review the architecture
+> before you accept it; in Auto the Marshal approves the plan itself. Marshal
+> refuses `/` and your home directory as a project root.
 
 ---
 
@@ -331,7 +360,7 @@ and how ready it is: [FAQ →](docs/faq.md)
 - [Set up with your agent](docs/SETUP-PROMPT.md) · [Installation](docs/installation.md) · [Getting started](docs/getting-started.md) · [How a run works](docs/how-it-works.md)
 - [The Board and keys](docs/board-and-keys.md) · [Providers](docs/providers.md) · [Memory and MCP](docs/memory-and-mcp.md)
 - [Configuration](docs/configuration.md) · [Telemetry](docs/telemetry.md) · [FAQ](docs/faq.md) · [Troubleshooting](docs/troubleshooting.md)
-- [Upgrading from v0.0.x](docs/upgrading.md) · [Changelog](docs/CHANGELOG.md)
+- [Upgrading](docs/upgrading.md) · [Changelog](docs/CHANGELOG.md)
 
 ## Contributing
 

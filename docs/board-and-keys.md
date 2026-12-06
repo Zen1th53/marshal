@@ -2,7 +2,7 @@
 
 The Board is Marshal's control centre. In the terminal it is one short **home screen**: what is happening, the one thing needed from you, and where the **Web Board** is. The Web Board, in your browser, is the full interface: the plan, lanes, tasks, workers, activity, the Marshal's steps and requests, the readiness checklist, and every card with its buttons.
 
-`marshal` opens it in a tmux workspace. The Marshal chat docks on the left when you open it; the Board stays on the right. The chat opens in the provider's own terminal interface by default. The header identifies the active mode; `/view chat native` selects structured chat for the project. `/view chat tmux` selects the provider terminal. The Web Board starts with the Board and opens in your browser when the computer has a display.
+`marshal` opens it in a tmux workspace. The Marshal chat docks on the left when you open it; the Board stays on the right. The chat opens in the provider's own terminal interface by default. The header identifies the active mode; `/view chat native` selects structured chat for the project. `/view chat tmux` selects the provider terminal. The Web Board starts with the Board, but no browser tab opens by itself: press `w` to open it.
 
 Across the Web Board, navigation, cards, tables and controls use a consistent
 visual style, including on narrow screens.
@@ -28,12 +28,12 @@ visual style, including on narrow screens.
 - **Top line**: the project, the state (`READY`, `PLANNING`, `YOUR TURN`, `RUNNING`, `PAUSED` …), the running workers and the clock.
 - **Now**: one sentence. During a run: the tasks running, queued and done; before one: what the Marshal is doing.
 - **From you**: `nothing` (with the next thing you will be asked), or the one thing that needs you:
-  - a safe step, named with its key `y`: retry a stuck task, move it and continue, resume, wait, confirm the requirements (`e` then a line's letter edits one line). `y` does what the card's main button does, once: a second `y` within two seconds does nothing more;
-  - a decision with authority (allow or deny a request, a gate, the plan, the architecture, changed files, a change of goal, the Marshal's question card, stopping the run): `open the web to decide (w)`;
+  - a safe step, named with its key `y`: retry a stuck task, move it and continue, resume, wait, confirm the requirements (`e` then a line's letter edits one line). `y` asks first, and `Enter`, pressed a moment later, does what the card's main button does, once;
+  - a decision with authority (allow or deny a request, a gate, the plan, the architecture, changed files, a change of goal, the Marshal's question card, stopping the run): `open the web to decide (w) · o decides here`. `o` opens the card in the terminal;
   - the Marshal asked you something in its chat and waits: `⏎ open chat`;
-  - anonymous usage counts on first use: `y` keeps them on, `t` turns them off (docs/telemetry.md lists every field);
+  - anonymous usage counts on first use: `y`, then `Enter`, keeps them on; `t` turns them off (docs/telemetry.md lists every field);
   - agy not signed in: `g` opens its sign-in window.
-- **Web**: `opened in your browser`, `open with w`, or, on a computer with no display, `no display here: /marshal web shows the link to open`. The Web Board's private link is never on the home screen.
+- **Web**: `open with w` until you open it, then `opened in your browser (w opens it again)`, or, on a computer with no display, `no display here: /marshal web shows the link to open`. The Web Board's private link is never on the home screen.
 - **Host**: only when the host, an update or MCP needs attention: the host notice, the thermal guard and its lane cap, low disk, `update <tag> (F10)` and `MCP failed (F6)`, with `2` for the Host view. It has its own row, so a command answer on the last row does not hide it.
 - **Work**, **Lanes**, **Tasks**, **Marshal**, **Activity**: active work against the cap, each lane's task and time (`STALE` when its worker went quiet), the tasks not merged yet with why they wait, the Marshal's provider, model, effort, context and quota left, and the latest Activity line. A line that does not fit ends with `+N more`.
 
@@ -44,7 +44,7 @@ The home screen draws at any size down to about 40 × 10: the blank row goes fir
 Three pages show the rest of what the Web Board shows, in the terminal; `Esc` or `1` returns to the home and every home key still works on them. `j`/`k` or the arrows move the selection, which stays on the same lane or task while the list changes or the window is resized; `PgUp`/`PgDn` move a page.
 
 - `r` **Run**: the stages, progress, ETA, merges per hour, rework, token total and throughput; every lane with its provider, model, task, step, elapsed time, last signal and why it waits; every task with its writer, reviewer and why it waits (code, blocker, until when); Activity; the Marshal, its steps and requests with their answers; and the chat's health (bound, answers, restarts, rebinds, resends). At 120 columns or more Activity and the Marshal sit beside the work.
-- `i` **Inbox**: the From-you line, the decision and paused cards, every queued item, each approval with its age, expiry and actions, and what each waiting task waits for. Decisions are made on the Web Board (`w`).
+- `i` **Inbox**: the From-you line, the decision and paused cards, every queued item, each approval with its age, expiry and actions, and what each waiting task waits for. Decide on the Web Board (`w`), or press `o` to open the selected row's card in the terminal.
 - `c` **Readiness**: the readiness checks with their hints, the defaults, the provider caps and limits (percent left, window, reset) and the host.
 
 The terminal Run page and the Web Board's Lanes table show one row per worker invocation. Three workers on the same OpenCode model have separate rows such as `opencode-1`, `opencode-2` and `opencode-3`, each with its task and assigned model. See [Concurrency](configuration.md#concurrency) to set the number of lanes.
@@ -61,8 +61,9 @@ The terminal Run page and the Web Board's Lanes table show one row per worker in
 | `y` | Do the safe step **From you** names. In a Manual run waiting for you, that is the next step: build, review, merge or close (or check a provider a build needs); after a build stopped for a missing Git identity, one `y` builds it again once the identity is set. `y` asks first ("…? Wait a moment, then ⏎ does it"); only `Enter`, pressed a moment later, does the step, and any other key does nothing. |
 | `w` | Open the Web Board in your browser. With no display, the answer shows its link (as `/marshal web` does). |
 | `s` | Say something to the Marshal: opens the composer; type and press `Enter`. |
-| `a` | Open the current architecture in your browser (also `/marshal architecture`). |
-| `m` | Choose the Marshal's provider and model. In the picker `↑`/`↓` (or `j`/`k`) and a digit move to a row and `Enter`, a moment later, chooses it; typing there chooses nothing and closes the picker. An explicit `/marshal model <provider>` choice also settles the startup picker. |
+| `a` | Open the current architecture in your browser (also `/marshal architecture`). It never accepts one. |
+| `o` | Open the card that waits for you (a decision, the paused card, or the selected Inbox row); with no card it says so. On the **Accept architecture** card, `Enter`, then `Enter` again a moment later, accepts the architecture in the terminal. |
+| `m` | Choose the Marshal's provider (`/model select <provider> <model>` chooses its model; see [Providers](providers.md#model-selection-and-configuration)). In the picker `↑`/`↓` (or `j`/`k`) and a digit move to a row and `Enter`, a moment later, chooses it; typing there chooses nothing and closes the picker. An explicit `/marshal model <provider>` choice also settles the startup picker. |
 | `e` | With the requirements waiting: edit a line (then its letter). |
 | `r`, `i`, `c` | Open the Run, Inbox or Readiness page. |
 | `Space` or `Ctrl+K` | Open the action palette. `Space` opens it a moment after you press it (a sentence that starts with a space opens nothing); `Ctrl+K` opens it at once. |
@@ -136,7 +137,7 @@ The Web Board is the Board as a simple web page. It updates live (at most four t
 ### What the page shows
 
 - At the top, one sentence of what is happening now and one **From you** line.
-- With no card, during a run: **Retry <task>** when the Board's `r` would retry a stuck task, and **Stop all workers**.
+- With no card, during a run: **Retry <task>** when the Board's `y` would retry a stuck task, and **Stop all workers**.
 - When the Board waits for you, the card: its title, the cause in one line, what the main button will do, one big button with the card's main action (for example **Retry T03 in a fresh session**, **Move to claude**, **Continue the run**) and at most two text buttons (for example **Wait until 21:10**, **Stop the run**).
 - One box, **Tell the Marshal…**, with **Send**.
 - Everything else (the card in full, Plan, Lanes, Tasks, Workers, the Marshal, Inbox, Activity, Marshal steps, Requests, readiness) under **Details** sections: closed on a phone, open on a wide screen.
@@ -149,16 +150,16 @@ the displayed card and its decision. A stale or repeated action is refused.
 | On the page | The same as in the terminal |
 |---|---|
 | The paused card's big button | `Enter` on the card: it runs exactly what the card says, for example `/marshal retry T03 fresh-session` then `/marshal resume`, `/marshal reassign T06 claude` then `/marshal resume`, `/marshal resume`, or waits for the limit reset |
-| **Wait until …** | `w` on the paused card |
+| **Wait until …** | `w` on the paused card, then `Enter` a moment later |
 | **Raw error** (omitted when the card has more than three actions) | `d`: the answer shows on the page |
-| **Stop the run** (two clicks: the first only asks) | `x` on the paused card (`/marshal stop`; the run and its work are kept) |
+| **Stop the run** (two clicks: the first only asks) | `x` on the paused card, then `Enter` a moment later (`/marshal stop`; the run and its work are kept) |
 | A decision card's buttons | its keys: the plan's reply and the inbox's allow or deny ask for a second click (**Confirm …**), as `Enter` does after the first key in the terminal; a hard gate asks you to type its id |
 | **Open in browser** on the architecture card | `a`: the review opens on this computer, and the page shows the review link. Accept it there, or in the terminal: `o` on the Board, then `Enter`, and `Enter` again a moment later, on the architecture card (the same Accept). The second `Enter` accepts what the review showed at the first, its design review included; if it changed in between (a new revision, a builder chosen in the page, a changed design), it is refused and you press `Enter` again. With no review open yet (for example when the Marshal only proposed one), the card offers no `Enter` and `Enter` accepts nothing and says so: press `a` to open it, then `Enter`, and `Enter` again a moment later |
 | **Comment** | moves you to the **Tell the Marshal…** box |
 | **Retry T03** with no card shown (two clicks), offered only while a task is stuck | `y`, then `Enter` a moment later, on the home screen: the task starts again in a fresh session and the run continues |
-| **Stop all workers** with no card shown, during a run (two clicks) | `Ctrl+X` (`/stop all`): every worker stops, never the Marshal |
+| **Stop all workers** with no card shown, during a run (two clicks) | `Ctrl+X` twice (`/stop all`): every worker stops, never the Marshal |
 | **Tell the Marshal…** + **Send** (at most 2000 characters) | `s` on the Board: opens or retries the chat as needed and sends the message as yours, even when it starts with `/` |
-| Every other card button (allow, deny, gates, the plan's reply, changed files, a change of goal, the question card, "what next?") | the card's own key; the terminal home only says `open the web to decide (w)` |
+| Every other card button (allow, deny, gates, the plan's reply, changed files, a change of goal, the question card, "what next?") | the card's own key after `o` opens the card; the terminal home says `open the web to decide (w) · o decides here` |
 
 Not offered on the page: quitting or detaching, copying a link to the terminal's clipboard, opening a terminal view, and editing one requirements line (`e` on the terminal home; the page confirms them all).
 
@@ -180,7 +181,7 @@ A button works once and only for the card the page shows: if the card changed, o
  Now:       3 running . 9 queued (4/12 done)
  From you:  nothing
  Web:       opened in your browser (w opens it again)
- Enter chat   w web   s say to the Marshal   q quit
+ Enter chat   w web   s say   r run   i inbox   c checks   ? keys   q quit
 ```
 
 ---
@@ -271,21 +272,26 @@ scrolls as usual outside the drawing.
 
 The project has one living architecture. For its baseline, the Marshal describes the whole project, with all parts marked new. Each later goal proposes the next revision: the Marshal keeps existing parts, describes what each connection carries, and ties the requirements to components.
 
-Press **`a`** on the Board, or use **`/marshal architecture`**, to open the current architecture at any time. On the Web Board's Accept architecture card, **Open in browser** opens the proposal waiting for your acceptance. The browser header shows `rev N → N+1 · proposed` while waiting and `rev N · current` after acceptance.
+Press **`a`** on the Board, or use **`/marshal architecture`**, to open the current architecture at any time. On the Web Board's Accept architecture card, **Open in browser** opens the proposal waiting for your acceptance; on the terminal Board, `o` opens its card, where `Enter`, then `Enter` again a moment later, accepts it. The browser header shows `rev N → N+1 · proposed` while waiting and `rev N · current` after acceptance.
 
 Thin grey borders and edges show current parts. Bold blue solid borders and edges show additions, with a “new” tag on parts. Changed parts have a solid amber outline and a “changed” tag; changed connections have an amber highlight. Open a part or connection to see its before and after fields. Removed parts are faded and struck through. Use **Only this goal’s changes** to focus on the proposal while keeping connected existing parts as context.
 
-Comment on the drawing, choose builders if available, and select **Accept architecture** when ready. The Marshal then plans the work and continues the run. **History** lists revisions with their date, goal, run, and who accepted them. Select a revision to inspect its drawing and changes against the preceding revision; return to the latest architecture to comment or accept.
+Comment on the drawing, choose builders if available, and select **Accept architecture** when ready. In Auto, the Marshal then plans the work and continues the run; in Manual, accepting records the architecture and nothing starts before your next order. **History** lists revisions with their date, goal, run, and who accepted them. Select a revision to inspect its drawing and changes against the preceding revision; return to the latest architecture to comment or accept.
 
 After a run, components whose paths were changed can show **built**. A failed conformance check marks them **differs from the architecture**, so you can see where the implementation needs attention. These marks appear when the run supplies conformance results.
 
 ### Worker broker exclusion and operator IPC
 
-Operator IPC mutations (including Board link issuance) remain disabled because
-this build has not proven a worker Unix socket allowlist. A valid credential and
-a successful credential-read probe do not enable mutations. Serve reports:
+This section describes the governed edition. In the default edition, workers
+run in their provider's own sandbox, and the operator token alone enables
+operator mutations and Board links.
+
+In the governed edition, operator IPC mutations (including Board link issuance)
+stay disabled until the runtime worker-socket exclusion proof passes. A valid
+credential and a successful credential-read probe alone do not enable them. If
+the proof fails, serve reports:
 `operator mutations disabled: worker socket allowlist exclusion has not been proven`.
-Read-only operator observations remain available to the account owner.
+Only read-only operator observations stay available to the account owner.
 
 The worker boundary denies direct credential access. On macOS it also denies
 all outbound Unix socket connections, including sockets outside known broker

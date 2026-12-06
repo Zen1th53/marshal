@@ -22,6 +22,13 @@ review keeps translated labels, revision styling, and **Only this goal’s
 changes** available in the overview. Existing links with `layout=classic`
 open the classic drawing. Custom workspace areas use durable member records.
 
+Every diagram, on the Board and in the review, scrolls with the wheel and
+sideways with Shift+wheel, zooms from 25% to 400% with Ctrl/⌘+wheel or a
+pinch, and pans by dragging. The −, +, **Fit** and **100%** buttons and the
+keys (arrows, `+`, `-`, `0`, `1`) do the same. Click an element to select it
+and see its details; `Esc` or a click on empty space clears it. See
+[Moving around a diagram](board-and-keys.md#moving-around-a-diagram).
+
 Each active dependency uses `components[].dependencies` and a
 `connections[]` entry with `from`, `to`, and `carries`. The arrow points
 from the dependent component to its dependency. New drafts also give each

@@ -166,8 +166,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "0f84cdab36ba3515f00c0645550b7888aeb6f42aee40d1d219469a3e4fc95282",
-      "bytes": 21927
+      "sha256": "aa9b72cd83beee9012ecb844b1d1fe2fe14a68f7cb8947190d2a8e1d472097b5",
+      "bytes": 24429
     },
     {
       "path": "RUNTIME-VERSION.yaml",
@@ -521,8 +521,8 @@
     },
     {
       "path": "docs/architecture-workspace.md",
-      "sha256": "5182079fd9c184c81f4eec10f512c1d6754c541b5971e55a16587080f56895b8",
-      "bytes": 7124
+      "sha256": "9e08ef247113bcbea7373b055518e0f3618718cbafcc947a2b46792ac2f2e0af",
+      "bytes": 7567
     },
     {
       "path": "docs/assets/marshal-tui.png",
@@ -531,18 +531,18 @@
     },
     {
       "path": "docs/board-and-keys.md",
-      "sha256": "ffd18996f0b296c2b51a7565f5ed79219560dee502140447db017040a0b782c1",
-      "bytes": 36563
+      "sha256": "26f9fff447116cb6da9d0409ef14d7c0aa58ac51fab2d4006d2cbd8924746412",
+      "bytes": 37656
     },
     {
       "path": "docs/configuration.md",
-      "sha256": "3b25db87670a62fc7ce3145d3a6b9c499603c5a1e2f67043790f10ebcdc6fe43",
-      "bytes": 35616
+      "sha256": "1b01880c40ba3f9ebc5b10cf4d946d0e136adfa95c58995c55459921e3fa3b48",
+      "bytes": 36065
     },
     {
       "path": "docs/faq.md",
-      "sha256": "fc19e7ab426e17d36b02ca74128ed64721e957fdf5ed40edc83e192645787353",
-      "bytes": 1888
+      "sha256": "e37ea11ac437468e66a0aa4235ac6efc65f6318cc5f2fe42fd7fcb2670e22345",
+      "bytes": 3593
     },
     {
       "path": "docs/features.yaml",
@@ -551,23 +551,23 @@
     },
     {
       "path": "docs/getting-started.md",
-      "sha256": "b8aa12cc1fa53921c6a923804efdaf6468a001dbfcdec8d2e563f1b2f603189a",
-      "bytes": 12885
+      "sha256": "be6d0e7f0f9467bd5c842ac1b0403e018f8a4f521a4f6649380a3c8542a38c47",
+      "bytes": 22760
     },
     {
       "path": "docs/how-it-works.md",
-      "sha256": "dbf264afe1fefd06a407f2944c2c3204bd5a7b96d0b651688afc3b746893078c",
-      "bytes": 22520
+      "sha256": "06f4d0a8e44d45d9807a5a52c0b1724ece5c5fee9dd93d450c0cab8b0c5214ab",
+      "bytes": 23447
     },
     {
       "path": "docs/index.md",
-      "sha256": "9b8aa64de274c26edb5e8b2b07cd2bf56ee2ca1e4c0694b732041fd5ac2ac9b4",
-      "bytes": 3058
+      "sha256": "bd9e9cfffd2161b267c71cf120b1565797692740c40079b50e40a782e1614ab5",
+      "bytes": 4384
     },
     {
       "path": "docs/installation.md",
-      "sha256": "28df89d4e7382b961b74c74c00a6bf73e2723fd6fb011bc8f4379ede345fcb0f",
-      "bytes": 5814
+      "sha256": "419b88b7112d2de04b4e626811383b5c6d3e3d23d529edbfff3b93736cea1008",
+      "bytes": 6039
     },
     {
       "path": "docs/legal/AI-CONTRIBUTION-POLICY.md",
@@ -611,13 +611,13 @@
     },
     {
       "path": "docs/memory-and-mcp.md",
-      "sha256": "02bd7b8455247c05708533c6a640106dc19d2301817f4660c4a0adf55c93e3f2",
-      "bytes": 4361
+      "sha256": "4190eaf48db5c94d8a1137e94f70fb12b243d51e46211f34f0b9d4295ec7b82a",
+      "bytes": 4717
     },
     {
       "path": "docs/providers.md",
-      "sha256": "993119e763abcd0cdd0245a3c748d6381d6675d19e5d8295b055074ec1dd01fd",
-      "bytes": 13903
+      "sha256": "c35e6928e59050f9a79430c718ea5137d99f05efc926f6810708ba6dfc25155e",
+      "bytes": 16456
     },
     {
       "path": "docs/requirements.txt",
@@ -631,18 +631,18 @@
     },
     {
       "path": "docs/telemetry.md",
-      "sha256": "1b5d55d2b354e43145ab124b94cc3fcc2a21b09d9ad186b4dc76091df91bc72e",
-      "bytes": 7297
+      "sha256": "6b9af3b10fc75b1f92fe0d46cac88ce261ecc8311b750d85ea8d0a1e7e6e31c6",
+      "bytes": 8024
     },
     {
       "path": "docs/troubleshooting.md",
-      "sha256": "d397e2a7d161f8536589d9eb582504a50666df1936d032adcebf288aa57a58a0",
-      "bytes": 17213
+      "sha256": "969a188337886c849a6f7a12e3a9f89560976c3c39625ca14f53b901fa09dc27",
+      "bytes": 23288
     },
     {
       "path": "docs/upgrading.md",
-      "sha256": "e47bd5623044d276ea3e3ca227ee8cc776aca659ba24a916386f5b60fd58ff55",
-      "bytes": 936
+      "sha256": "5205ab31867f2f8b676b208255c26a82966070db14ec3c3daa5b5526fbd6a382",
+      "bytes": 4675
     },
     {
       "path": "examples/01-codex-task.json",

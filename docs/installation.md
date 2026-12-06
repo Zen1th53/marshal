@@ -5,7 +5,7 @@ Marshal is published as a standalone binary for Linux and macOS on x86_64 (`amd6
 Prefer to let your coding agent do it? Paste the [setup prompt](SETUP-PROMPT.md) into Claude Code or Codex.
 
 > [!WARNING]
-> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. Worktrees isolate Git changes, not process execution or network activity. The Marshal plans and approves the work itself; accepting the architecture is your one gate, so review it before you accept, and stop the workers at any time with `Ctrl+X` on the Board (press it twice).
+> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. Worktrees isolate Git changes, not process execution or network activity. In Auto, the Marshal plans and approves the work itself; accepting the architecture is your one gate, so review it before you accept, and stop the workers at any time with `Ctrl+X` on the Board (press it twice).
 
 ---
 
@@ -50,7 +50,7 @@ You can override default settings using environment variables:
 | Variable | Description | Default |
 |---|---|---|
 | `MARSHAL_INSTALL_DIR` | Destination folder for the `marshal` binary | `$HOME/.local/bin` |
-| `MARSHAL_VERSION` | Specific release tag to install (e.g. `v0.4.4`) | Latest release |
+| `MARSHAL_VERSION` | Specific release tag to install (e.g. `v0.4.12`) | Latest release |
 | `MARSHAL_NO_MODIFY_PATH` | `1` leaves shell startup files alone | unset |
 | `MARSHAL_INSTALL_DEPS` | `0` only reports a missing Git or tmux, never installs it | `1` |
 | `MARSHAL_INSTALL_YES` | `1` answers yes to the installer's questions | unset |
@@ -59,7 +59,7 @@ Example:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | \
-  MARSHAL_INSTALL_DIR="/usr/local/bin" MARSHAL_VERSION="v0.4.4" sh
+  MARSHAL_INSTALL_DIR="/usr/local/bin" MARSHAL_VERSION="v0.4.12" sh
 ```
 
 The installer puts the installation directory on your `PATH` for new terminals; for the terminal you installed from it prints the one line to run:
@@ -106,7 +106,11 @@ marshal doctor --probe-providers
 `marshal doctor` checks system prerequisites, repository layout, and project
 state. It runs Git version and worktree checks on the host and reports Git's
 diagnostic if either check fails. Add `--probe-providers` to check installed
-provider CLIs and versions.
+provider CLIs and versions. It prints one verdict (`PASS`, `DEGRADED` or
+`FAIL`) and one row per check; how to read it is in
+[Troubleshooting](troubleshooting.md#4-diagnostics-and-health-checks).
+
+Next: [Getting started](getting-started.md).
 
 ---
 

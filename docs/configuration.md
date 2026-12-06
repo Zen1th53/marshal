@@ -3,7 +3,7 @@
 Marshal provides project-level configuration files, in-session TUI settings, CLI flags, and environment variables.
 
 > [!WARNING]
-> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. Worktrees isolate Git changes, not system calls or process execution. The Marshal plans and approves the work itself; accepting the architecture is your one gate, so review it before you accept, and stop the workers at any time with `Ctrl+X` on the Board (press it twice).
+> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. Worktrees isolate Git changes, not system calls or process execution. In Auto, the Marshal plans and approves the work itself; accepting the architecture is your one gate, so review it before you accept, and stop the workers at any time with `Ctrl+X` on the Board (press it twice).
 
 ---
 
@@ -46,7 +46,7 @@ In the default edition the Marshal can also change the settings listed in its pr
 
 Choose **Auto** or **Manual** on the Board before your first goal. In the terminal, use `/marshal settings work-mode auto` or `/marshal settings work-mode manual`. The Web Board offers both choices on Home and shows the current mode in its header. To change modes between goals, use the same terminal command or the Web Board's Settings page. Existing projects use Auto by default, with no schema migration.
 
-Auto drives the pipeline. Manual waits for your command at each stage. See [Manual planning and delivery](how-it-works.md#manual-planning) for commands and edition policies.
+Auto drives the pipeline and keeps its checks. Manual waits for your command at each stage and forces nothing. In the default edition the Manual chat is as free as the provider's own CLI: it does plain orders itself and starts a worker when you ask for one. See [Manual planning and delivery](how-it-works.md#manual-planning) for commands and edition policies.
 
 Work mode stays locked while an active goal, current draft, unfinished approved run, or standalone worker can still make progress. A failed planning attempt releases its reservation. A draft whose plan has been replaced no longer holds the setting lock.
 
@@ -54,7 +54,7 @@ If an admitted standalone worker fails during MCP setup in the governed edition,
 
 Use `/marshal draft discard stored` to abandon the current stored draft. Marshal keeps the draft and plan history and prevents approval of the discarded plan. A separate active goal still holds the lock until it ends. Use `/marshal draft discard` to remove draft files that have yet to be imported.
 
-A new project (no saved settings and no goal or run history) asks for the work mode before the first goal. Until you choose, the header says "choose mode". In the terminal, Home shows `Work mode: [A] Auto · [M] Manual`: press Shift+A or Shift+M. The Web Board's Home shows Auto and Manual buttons. `/marshal settings work-mode <auto|manual>` sets it too. Existing projects keep Auto and are not asked. In Manual mode each stage waits for its command (`/marshal plan`, `/marshal tasks`, `/marshal build <task>`, `/marshal review <task>`, `/marshal merge <task>`, `/marshal check`, `/marshal close`); `y` on Home runs the next one. A chat that is running when you change the mode restarts with the new mode's briefing.
+A new project (no saved settings and no goal or run history) asks for the work mode before the first goal. Until you choose, the header says "choose mode". In the terminal, Home shows `Work mode: [A] Auto · [M] Manual`: press Shift+A or Shift+M. The Web Board's Home shows Auto and Manual buttons. `/marshal settings work-mode <auto|manual>` sets it too. Existing projects keep Auto and are not asked. In Manual mode each stage waits for its command (`/marshal plan`, `/marshal tasks`, `/marshal build <task>`, `/marshal review <task>`, `/marshal merge <task>`, `/marshal check`, `/marshal close`); `y` on Home, then `Enter` a moment later, runs the next one. A chat that is running when you change the mode restarts with the new mode's briefing.
 
 ### Settings Reference
 
@@ -232,9 +232,9 @@ marshal --json memory list
 | Variable | Description |
 |---|---|
 | `MARSHAL_ACCEPT_SETUP=1` | Accept the first-launch setup (commit Marshal's three project files) without the question, for launches with no terminal. `marshal init` does the same explicitly. |
-| `MARSHAL_NO_UPDATE_CHECK=1` | Suppress automatic online checks for new Marshal versions. |
+| `MARSHAL_NO_UPDATE_CHECK=1` | Suppress automatic online checks for new Marshal versions. Set when you run `marshal`, it also reaches the Board inside tmux. |
 | `MARSHAL_PROVIDER_PATH_ONLY=1` | Restrict agent CLI discovery strictly to directories listed in `$PATH`. |
-| `MARSHAL_CLOUD_ENDPOINT` | Specify the community cloud endpoint (default: `https://marshal.blackhat.uz`), or set to `off` to disable telemetry and cloud communication entirely. |
+| `MARSHAL_CLOUD_ENDPOINT` | Specify the community cloud endpoint (default: `https://marshal.blackhat.uz`), or set to `off` to disable telemetry and cloud communication entirely. Set when you run `marshal`, it also reaches the Board inside tmux; installing with it saves telemetry as off. See [Telemetry](telemetry.md#how-to-opt-out). |
 | `MARSHAL_INSTALL_DIR` | Target installation folder when running `install.sh` (default: `$HOME/.local/bin`). |
 | `MARSHAL_VERSION` | Specific release tag to install with `install.sh`. |
 | `MARSHAL_NO_MODIFY_PATH` | `1` stops `install.sh` from adding the install folder to a shell startup file. |

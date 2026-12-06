@@ -8,6 +8,39 @@ independent review, a final check before merge, and one Board to watch it all.
 Review and final checks use fresh sessions; another provider is preferred when
 available, but the same provider can be used in a new session.
 
+## Can I just tell it what to do, without the whole pipeline?
+
+Yes. Choose **Manual** when the project asks for the work mode (`Shift+M`).
+In the default edition the Marshal chat is then as free as plain Claude Code or
+Codex: it keeps the provider's own tools and permission prompts and does plain
+orders itself ("fix this line", "run the tests", "commit"). Ask for a worker
+when you want one; each worker order is its own run, and several build side by
+side. "merge order-1" puts an order on your branch. Asking for one function
+(architecture, tasks, build, review, merge, final check, close) runs just that.
+Nothing is forced, and nothing is pushed unless you ask. See
+[Working in Manual](getting-started.md#working-in-manual). Auto mode and the
+governed edition keep their checks.
+
+## Which agent can be the Marshal?
+
+Any of Claude Code, Codex, Antigravity and OpenCode, each in its own interface.
+Choose at first start, or press `m` on the Board later. Choose the model with
+`/model select <provider> <model>`. See [Providers](providers.md#choosing-the-marshal).
+
+## Do I need a browser?
+
+No. No browser tab opens by itself. The terminal Board shows the run, and you
+can accept the architecture there: `o`, then `Enter`, and `Enter` again a
+moment later. `w` opens the Web Board and `a` opens the architecture when you
+want them.
+
+## I typed on the Board and nothing happened. Why?
+
+Every letter on the Board is a key, so typed text is dropped: a sentence never
+stops, quits or switches anything. Press `s` first to write to the Marshal, or
+open the chat with `Enter`. Stops ask first and need a deliberate `Enter`: see
+[Stop, pause, detach](board-and-keys.md#stop-pause-detach-what-each-one-ends).
+
 ## Does Marshal send my code anywhere?
 
 No. Your code goes only to the providers you choose, through their CLIs.
@@ -36,6 +69,6 @@ builds can plan and review, but stop when a governed task would start.
 
 ## Is it production-ready?
 
-It is still early (v0.4.4). Expect rough edges, read what you accept, and
+It is still early (v0.4.12). Expect rough edges, read what you accept, and
 [open an issue](https://github.com/Zen1th53/marshal/issues) when something
 breaks.

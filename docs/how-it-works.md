@@ -6,29 +6,36 @@ Marshal coordinates multiple AI coding agents to complete software engineering g
 [Goal] ──> [1. Plan] ──> [2. Workers] ──> [3. Cross-Review] ──> [4. Independent Verifier] ──> [5. Close to Main]
 ```
 
+Each project runs in one of two work modes, chosen once before the first goal.
+**Auto** drives these stages for you and keeps every check. In **Manual**
+nothing starts on its own and, in the default edition, nothing is forced: each
+stage waits for your command or your order in the Marshal chat, and the chat
+does plain orders itself (see [Manual planning](#manual-planning); a
+step-by-step start is in [Working in Manual](getting-started.md#working-in-manual)).
+
 > [!WARNING]
-> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. Worktrees isolate Git changes, not system calls or process execution. The Marshal plans and approves the work itself; accepting the architecture is your one gate, so review it before you accept, and stop the workers at any time with `Ctrl+X` on the Board (press it twice).
+> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. Worktrees isolate Git changes, not system calls or process execution. In Auto, the Marshal plans and approves the work itself; accepting the architecture is your one gate, so review it before you accept, and stop the workers at any time with `Ctrl+X` on the Board (press it twice).
 
 ---
 
 ## Host mode
 
-By default the runtime lives inside the TUI process: closing the terminal or quitting the TUI stops the run. `marshal serve` starts a detached host that owns the project lifecycle independently of any terminal. `marshal tui --serve-host` attaches to that host as a client; closing the client leaves the host, runs and Web Board running, and Board decisions continue. Operator mutations and one-use Board links are enabled only after the runtime worker-socket exclusion proof passes; if the proof fails, observation still works but mutations and links are refused. The legacy in-TUI mode remains the default; `--execution-host` selects a shared execution host inside that legacy mode.
+By default the runtime lives inside the TUI process: closing the terminal or quitting the TUI stops the run. `marshal serve` starts a detached host that owns the project lifecycle independently of any terminal. `marshal tui --serve-host` attaches to that host as a client; closing the client leaves the host, runs and Web Board running, and Board decisions continue. Operator mutations and one-use Board links need the operator token. In the governed edition they are also enabled only after the runtime worker-socket exclusion proof passes; if the proof fails, observation still works but mutations and links are refused. The legacy in-TUI mode remains the default; `--execution-host` selects a shared execution host inside that legacy mode.
 
 ---
 
 ## 1. Plan (Drafting Phase)
 
-A run begins when you provide a goal—either by pressing `s` on the Board or typing into the docked chat pane. The Marshal fills a requirements card; confirm all on the Web Board or with `y` on the Board, or press `e` and a line's letter to edit an answer.
+A run begins when you provide a goal—either by pressing `s` on the Board or typing into the docked chat pane. The Marshal fills a requirements card; confirm all on the Web Board, or press `y` on the Board and then `Enter` a moment later (`y` asks first). Press `e` and a line's letter to edit an answer.
 
 1. **Clarification**: The model acting as the **Marshal** analyzes your repository structure, asks clarifying questions if requirements are ambiguous, and aligns on technical constraints.
-2. **Architecture Contract**: The Marshal drafts an architectural proposal and project contract. The **Accept architecture** card opens on the Board (`YOUR TURN`); press `a` (or `y`) to open the architecture in your browser and accept it there, or press `o` and then `Enter` twice to accept it on the Board (the same Accept). The card always shows the review's link as text. The Marshal is never asked to decide the architecture: your Accept applies it. This is the owner gate.
+2. **Architecture Contract**: The Marshal drafts an architectural proposal and project contract. The **Accept architecture** card waits on the Board (`YOUR TURN`); no browser tab opens by itself. Press `a` to open the architecture in your browser and accept it there, or press `o`, then `Enter`, and `Enter` again a moment later, to accept it on the Board (the same Accept). The card always shows the review's link as text. The Marshal is never asked to decide the architecture: your Accept applies it. This is the owner gate.
 3. **Task Decomposition**: The Marshal breaks the architecture down into small, discrete tasks. Each task specifies:
    - Target files or directories.
    - Assigned worker provider.
    - Objective acceptance criteria.
    - Executable verification checks (e.g., unit test commands, linter runs).
-4. **Plan Approval**: The Marshal checks and approves its own plan; there is no plan approval popup. You can read the plan on view `7` after a run starts and stop workers at any time with `Ctrl+X`.
+4. **Plan Approval**: In Auto, the Marshal checks and approves its own plan; there is no plan approval popup. You can read the plan on view `7` after a run starts and stop workers at any time with `Ctrl+X` on the Board (it asks; a second `Ctrl+X` stops them).
 
 Marshal reserves the task IDs `integration` and `r<number>-integration` (for
 example `r2-integration`) for its integration worktrees, regardless of
@@ -38,7 +45,7 @@ that refer to it.
 
 ### Manual planning
 
-Choose Manual on Home or set `/marshal settings work-mode manual` before beginning a goal. Marshal stops after each action and waits for your next command.
+Choose Manual on Home (on a new project, `Shift+M` on the terminal Board; **Manual** on the Web Board) or set `/marshal settings work-mode manual` before beginning a goal. Marshal stops after each action and waits for your next command.
 
 | Owner action | Terminal Board | Web Board |
 | --- | --- | --- |
@@ -89,7 +96,7 @@ Edits to instruction, CI, policy or agent-settings files (`CLAUDE.md`,
 an order's build, merge or close in Manual. Review and `/marshal close` are optional. A function asked for on an
 order whose build, review or merge still runs answers at once that the step is
 still running instead of waiting. While a run waits for you, the Board shows YOUR TURN and
-names the next step; `y` on Home does it (build, merge).
+names the next step; `y` on Home, then `Enter` a moment later, does it (build, merge).
 
 A task the review sends back is your turn too: **From you** offers to build it
 again, and the Board never calls it a stopped run. A task built again (sent
@@ -100,7 +107,7 @@ says why in plain words. Asking for tasks only plans them: nothing is built
 until you ask for a build. Accepting an architecture in Manual mode starts
 nothing by itself. If a build waits because Git has no `user.name` or
 `user.email`, set both; the next build order (in the chat, `/marshal build`, or
-one `y` on the Board) then starts the build without a separate resume.
+one `y`, then `Enter`, on the Board) then starts the build without a separate resume.
 
 **Orders in the Marshal chat (default edition).** In Manual the Marshal chat
 is as free as the provider's own CLI (claude, codex, agy, opencode). Give it
@@ -228,7 +235,7 @@ Standalone browser drafts also show nested parts, connection details, and source
 
 Before drafting a contract revision, the default edition reads the accepted contract with `marshal_project_contract_read`. For reference pages, pass `next_after_id` as `after`. A large read returns a `contract_json` fragment instead. Pass `next_cursor` as `cursor` until it is absent, then concatenate the decoded fragments in order and parse the resulting contract JSON. Use the complete fragment read in place of any earlier reference pages. If the cursor becomes stale, restart the read.
 
-Press **`a`** on the Board, or use **`/marshal architecture`**, to open the current architecture at any time. **`y`** opens a proposal waiting for your acceptance. The browser header shows `rev N → N+1 · proposed` while waiting and `rev N · current` after acceptance.
+Press **`a`** on the Board, or use **`/marshal architecture`**, to open the current architecture at any time. **`o`** opens the card of a proposal waiting for your acceptance. The browser header shows `rev N → N+1 · proposed` while waiting and `rev N · current` after acceptance.
 
 Thin grey borders and edges show current parts. Bold blue solid borders and edges show additions, with a “new” tag on parts. Changed parts have a solid amber outline and a “changed” tag; changed connections have an amber highlight. Open a part or connection to see its before and after fields. Removed parts are faded and struck through. Use **Only this goal’s changes** to focus on the proposal while keeping connected existing parts as context.
 
@@ -236,7 +243,7 @@ The wheel scrolls the drawing, Shift+wheel scrolls it sideways, and Ctrl or ⌘+
 
 To ask the Marshal about something, use the pencil, Shift-click (or Alt-click) a part or connection, or **Select area**. This works on every level, including the levels derived from code in Advanced view: packages, files, and the connections between them. For one file you can also name a declaration (`Runtime.Open`). The request then carries the exact place, by breadcrumb, kind and repository path, and is marked "derived from code, not reviewed". The server checks that every path is one drawn on that level, inside the project and not a symbolic link. A request about derived code never changes the architecture and never affects **Accept**: the Marshal only answers it. Open requests show as a dot on the element, and **History** lists every request with its path.
 
-Comment on the drawing, choose builders if available, and select **Accept architecture** when ready. The Marshal then plans the work and continues the run. **History** lists revisions with their date, goal, run, and who accepted them. Select a revision to inspect its drawing and changes against the preceding revision; return to the latest architecture to comment or accept.
+Comment on the drawing, choose builders if available, and select **Accept architecture** when ready. In Auto, the Marshal then plans the work and continues the run; in Manual, accepting records the architecture and nothing starts before your next order. **History** lists revisions with their date, goal, run, and who accepted them. Select a revision to inspect its drawing and changes against the preceding revision; return to the latest architecture to comment or accept.
 
 After a run, components whose paths were changed can show **built**. A failed conformance check marks them **differs from the architecture**, so you can see where the implementation needs attention. These marks appear when the run supplies conformance results.
 
