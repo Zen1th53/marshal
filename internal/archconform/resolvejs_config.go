@@ -349,8 +349,12 @@ func jsConfigGlobs(patterns []string, exclude bool) []*regexp.Regexp {
 		re.WriteByte('^')
 		parts := strings.Split(pattern, "/")
 		for i, part := range parts {
-			if part == "**" && i+1 < len(parts) {
-				re.WriteString("(?:[^/]+/)*")
+			if part == "**" {
+				if i+1 < len(parts) {
+					re.WriteString("(?:[^/]+/)*")
+				} else {
+					re.WriteString(".*")
+				}
 				continue
 			}
 			re.WriteString(strings.NewReplacer(`\*`, `[^/]*`, `\?`, `[^/]`).Replace(regexp.QuoteMeta(part)))

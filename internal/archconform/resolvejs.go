@@ -14,6 +14,7 @@ type jsIndex struct {
 	configs map[string]*jsConfig
 	// projectByFile records the resolution settings for each source file.
 	projectByFile map[string]*jsConfig
+	vitestByDir   map[string]jsVitestConfig
 	// packages are the package.json files by directory.
 	packages      map[string]*jsPackageJSON
 	packageScopes map[string]string
@@ -31,6 +32,9 @@ type jsIndex struct {
 func (s *Snapshot) readJSIndex() error {
 	s.js = &jsIndex{}
 	if err := s.readJSConfigs(); err != nil {
+		return err
+	}
+	if err := s.readJSVitestConfigs(); err != nil {
 		return err
 	}
 	return s.readJSWorkspaces()
@@ -143,8 +147,14 @@ func (s *Snapshot) jsResolve(file, dir string, site *Import, mode jsSiteMode) {
 			return
 		}
 		var target string
+		var found bool
+		requestPath := path.Join(dir, spec)
 		if !r.exact() || spec != "." && spec != ".." && !strings.HasSuffix(spec, "/") {
-			target, _ = s.jsPath(path.Join(dir, spec), r)
+			target, found = s.jsPath(requestPath, r)
+		}
+		if !found && r.kind == "node16" && r.exact() && s.jsVitestIncludes(file, dir) {
+			r.kind = "bundler"
+			target, _ = s.jsPath(requestPath, r)
 		}
 		jsSetTarget(site, target, ReasonMissingTarget)
 		return
