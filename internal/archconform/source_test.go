@@ -51,8 +51,7 @@ func TestImportsIgnoreCommentsAndStrings(t *testing.T) {
 func TestMaskKeepsOffsets(t *testing.T) {
 	for _, src := range []string{"a = '1'\n// c\nb = `x${y}z`\n", "s = \"\"\"\nq\n\"\"\" # c\n", "const r = /a\\/b/; x\n"} {
 		js, _ := maskJS(src)
-		py, _ := maskPython(src)
-		for _, masked := range []string{js, py} {
+		for _, masked := range []string{js} {
 			if len(masked) != len(src) || strings.Count(masked, "\n") != strings.Count(src, "\n") {
 				t.Fatalf("mask moved offsets: %q -> %q", src, masked)
 			}
@@ -112,9 +111,8 @@ func TestMaskTruncatedInputs(t *testing.T) {
 	for i := 0; i <= len(src); i++ {
 		prefix := src[:i]
 		js, _ := maskJS(prefix)
-		py, _ := maskPython(prefix)
 		vue, _ := maskScripts(prefix)
-		for _, masked := range []string{js, py, vue} {
+		for _, masked := range []string{js, vue} {
 			if len(masked) != len(prefix) || strings.Count(masked, "\n") != strings.Count(prefix, "\n") {
 				t.Fatalf("prefix %d: %q -> %q", i, prefix, masked)
 			}

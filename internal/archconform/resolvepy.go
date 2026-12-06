@@ -224,7 +224,7 @@ func (s *Snapshot) pyAbsolute(file, name string) pyModule {
 	return s.pyWalk(s.pyFind(roots, first, true), rest)
 }
 
-func (s *Snapshot) pyRelative(file, dots, name string) pyModule {
+func (s *Snapshot) pyRelative(file string, level int, name string) pyModule {
 	dir := path.Dir(file)
 	p, local := s.pyContext(file)
 	root := p.dir
@@ -244,10 +244,10 @@ func (s *Snapshot) pyRelative(file, dots, name string) pyModule {
 		rel = strings.TrimPrefix(dir, root+"/")
 	}
 	parts := strings.Split(rel, "/")
-	if len(dots) > len(parts) {
+	if level > len(parts) {
 		return pyModule{unknown: ReasonMissingTarget}
 	}
-	packageName := strings.Join(parts[:len(parts)-len(dots)+1], ".")
+	packageName := strings.Join(parts[:len(parts)-level+1], ".")
 	if name != "" {
 		packageName += "." + name
 	}
@@ -259,7 +259,7 @@ func (s *Snapshot) pyFromSites(file, dots, name string, imported []string, star 
 	if dots == "" {
 		m = s.pyAbsolute(file, name)
 	} else {
-		m = s.pyRelative(file, dots, name)
+		m = s.pyRelative(file, len(dots), name)
 	}
 	s.pyFromModule(m, dots, name, imported, star, line, facts)
 }
@@ -288,8 +288,4 @@ func (s *Snapshot) pyFromModule(m pyModule, dots, name string, imported []string
 		site.Names = attributes
 		facts.Imports = append(facts.Imports, site)
 	}
-}
-
-func (s *Snapshot) pyResolveAbsolute(file, name string, site *Import) {
-	*site = s.pyAbsolute(file, name).site(site.Line, site.Spec)
 }

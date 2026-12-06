@@ -223,7 +223,7 @@ func (s *Snapshot) ExtractFile(file, text string, opt ExtractOptions) FileFacts 
 	case ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".vue", ".svelte":
 		s.jsFacts(file, ext, text, opt, &facts)
 	case ".py":
-		s.pyFacts(file, text, opt, &facts)
+		s.pyFacts(file, text, &facts)
 	}
 	return facts
 }
@@ -441,66 +441,37 @@ func jsClauseNames(clause string) []string {
 
 // ---------------------------------------------------------------- Python
 
-func (s *Snapshot) pyFacts(file, text string, opt ExtractOptions, facts *FileFacts) {
-	masked, ok := maskPython(text)
-	if !ok {
-		facts.Problem = &Finding{Kind: KindUnparsed, File: file, Reason: "a triple-quoted string never ends"}
-	}
-	if why := pyUnbalanced(masked); ok && why != "" {
-		// Brackets or strings that never close: no statement of the file
-		// can be trusted, so it gives no edge.
+func (s *Snapshot) pyFacts(file, text string, facts *FileFacts) {
+	tokens, statements, why := pyParseImports(text)
+	if why != "" {
 		facts.Problem = &Finding{Kind: KindUnparsed, File: file, Reason: why}
 		return
 	}
-	masked = pyJoinLines(masked)
-	at, line := 0, 1
-	for _, m := range pyFrom.FindAllStringSubmatchIndex(masked, -1) {
-		dots, name := group(masked, m, 1), group(masked, m, 2)
-		start := m[0]
-		if m[4] >= 0 {
-			start = m[4]
-		} else if m[2] >= 0 {
-			start = m[2]
+	for _, stmt := range statements {
+		if stmt.from {
+			names, star := stmt.imported()
+			s.pyFromSites(file, strings.Repeat(".", stmt.level), stmt.module, names, star, stmt.line, facts)
+			continue
 		}
-		ln := lineAt(masked, start, &at, &line)
-		var imported []string
-		star := false
-		for _, n := range strings.Split(strings.Trim(strings.TrimSpace(group(masked, m, 3)), "()"), ",") {
-			n = strings.TrimSpace(n)
-			if i := strings.IndexAny(n, " \t\n"); i >= 0 {
-				n = n[:i] // "a as b"
-			}
-			switch {
-			case n == "*":
-				star = true
-			case pyIdent.MatchString(n):
-				imported = append(imported, n)
-			}
-		}
-		s.pyFromSites(file, dots, name, imported, star, ln, facts)
-	}
-	at, line = 0, 1
-	for _, m := range pyImport.FindAllStringSubmatchIndex(masked, -1) {
-		ln := lineAt(masked, m[2], &at, &line)
-		for _, name := range strings.Split(group(masked, m, 1), ",") {
-			name = strings.TrimSpace(name)
-			if i := strings.IndexAny(name, " \t"); i >= 0 {
-				name = name[:i] // "a.b as c"
-			}
-			if pyName.MatchString(name) {
-				site := Import{Line: ln, Spec: name}
-				s.pyResolveAbsolute(file, name, &site)
-				facts.Imports = append(facts.Imports, site)
-			}
+		for _, name := range stmt.names {
+			facts.Imports = append(facts.Imports, s.pyAbsolute(file, name.name).site(stmt.line, name.name))
 		}
 	}
-	s.pyDynamicSites(file, text, masked, facts)
-	sort.SliceStable(facts.Imports, func(i, j int) bool { return facts.Imports[i].Line < facts.Imports[j].Line })
-}
-
-func group(text string, m []int, g int) string {
-	if m[2*g] < 0 {
-		return ""
+	var calls FileFacts
+	s.pyDynamicSites(file, text, tokens, statements, &calls)
+	if len(calls.Imports) == 0 {
+		return
 	}
-	return text[m[2*g]:m[2*g+1]]
+	statics, dynamic := facts.Imports, calls.Imports
+	merged := make([]Import, 0, len(statics)+len(dynamic))
+	for len(statics) > 0 && len(dynamic) > 0 {
+		if statics[0].Line <= dynamic[0].Line {
+			merged = append(merged, statics[0])
+			statics = statics[1:]
+		} else {
+			merged = append(merged, dynamic[0])
+			dynamic = dynamic[1:]
+		}
+	}
+	facts.Imports = append(append(merged, statics...), dynamic...)
 }

@@ -512,10 +512,8 @@ func unresolvedImports(file, text string, targets []importTarget, res Resolution
 
 var (
 	jsImport = regexp.MustCompile(`(?m)\b(?:import|export)\s[^'"` + "`" + `;()]*?\bfrom\s*['"]([^'"\n]*)['"]|\bimport\s*\(\s*['"]([^'"\n]*)['"]\s*\)|\brequire\s*\(\s*['"]([^'"\n]*)['"]\s*\)|(?:^|[;{}])\s*import\s*['"]([^'"\n]*)['"]`)
-	pyFrom   = regexp.MustCompile(`(?m)(?:^|[;:])[ \t]*from\s+(\.*)([A-Za-z_][\w.]*)?\s+import\b[ \t]*(\([^)]*\)|[^\n;]*)`)
-	pyImport = regexp.MustCompile(`(?m)(?:^|[;:])[ \t]*import[ \t]+([^\n;]+)`)
-	pyName   = regexp.MustCompile(`^[A-Za-z_][\w.]*$`)
-	pyIdent  = regexp.MustCompile(`^[A-Za-z_]\w*$`)
+
+	pyIdent = regexp.MustCompile(`^[A-Za-z_]\w*$`)
 )
 
 // imports are the repository paths a file uses, by language. Only imports
@@ -561,46 +559,38 @@ func imports(file, text string, modules GoModules) (out []importTarget, problem 
 			}
 		}
 	case ".py":
-		masked, ok := maskPython(text)
-		if !ok {
-			problem = &Finding{Kind: KindUnparsed, File: file, Reason: "a triple-quoted string never ends"}
+		_, statements, why := pyParseImports(text)
+		if why != "" {
+			return nil, &Finding{Kind: KindUnparsed, File: file, Reason: why}
 		}
-		for _, m := range pyFrom.FindAllStringSubmatch(masked, -1) {
-			dots, name := m[1], m[2]
+		for _, stmt := range statements {
+			if !stmt.from {
+				continue
+			}
 			base := ""
-			if dots != "" {
+			if stmt.level > 0 {
 				base = dir
-				for i := 1; i < len(dots); i++ {
+				for i := 1; i < stmt.level; i++ {
 					base = path.Dir(base)
 				}
 			}
-			module := clean(path.Join(base, strings.ReplaceAll(name, ".", "/")))
-			out = append(out, importTarget{dots + name, module})
-			// "from . import store" names a module, not a symbol: each
-			// imported name is also a candidate submodule of the package. A
-			// name that is a symbol resolves to the package's own owner.
-			for _, imported := range strings.Split(strings.Trim(strings.TrimSpace(m[3]), "()"), ",") {
-				imported = strings.TrimSpace(imported)
-				if i := strings.IndexAny(imported, " \t\n"); i >= 0 {
-					imported = imported[:i] // "a as b"
-				}
-				if pyIdent.MatchString(imported) {
-					spec := dots + imported
-					if name != "" {
-						spec = dots + name + "." + imported
-					}
-					out = append(out, importTarget{spec, clean(path.Join(module, imported))})
+			dots := strings.Repeat(".", stmt.level)
+			module := clean(path.Join(base, strings.ReplaceAll(stmt.module, ".", "/")))
+			out = append(out, importTarget{dots + stmt.module, module})
+			prefix := dots + stmt.module
+			if stmt.module != "" {
+				prefix += "."
+			}
+			for _, name := range stmt.names {
+				if name.name != "*" {
+					out = append(out, importTarget{prefix + name.name, clean(path.Join(module, name.name))})
 				}
 			}
 		}
-		for _, m := range pyImport.FindAllStringSubmatch(masked, -1) {
-			for _, name := range strings.Split(m[1], ",") {
-				name = strings.TrimSpace(name)
-				if i := strings.IndexAny(name, " \t"); i >= 0 {
-					name = name[:i] // "a.b as c"
-				}
-				if pyName.MatchString(name) {
-					out = append(out, importTarget{name, strings.ReplaceAll(name, ".", "/")})
+		for _, stmt := range statements {
+			if !stmt.from {
+				for _, name := range stmt.names {
+					out = append(out, importTarget{name.name, strings.ReplaceAll(name.name, ".", "/")})
 				}
 			}
 		}

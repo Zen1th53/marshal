@@ -1,87 +1,95 @@
 package archconform
 
-// pyUnbalanced says why Python would refuse to compile a masked file, or
-// "". It reads the one tokenizer error a regular expression cannot see: a
-// number literal that runs into a name ("1abc"), which Python rejects as an
-// invalid literal. Masked text has its strings and comments blanked, so
-// every digit left starts or continues a number or a name.
-func pyUnbalanced(masked string) string {
-	n := len(masked)
-	for i := 0; i < n; {
-		c := masked[i]
-		switch {
-		case pyNameByte(c) && !pyDigit(c):
-			for i < n && pyNameByte(masked[i]) {
+// pyNumberEnd implements Python's integer, floating-point and imaginary
+// literal grammar. The zero-only exception applies to decimal integers.
+func pyNumberEnd(src string, start int) (int, bool) {
+	i := start
+	if src[i] == '0' && i+1 < len(src) {
+		var base byte
+		switch src[i+1] {
+		case 'x', 'X':
+			base = 16
+		case 'o', 'O':
+			base = 8
+		case 'b', 'B':
+			base = 2
+		}
+		if base != 0 {
+			i += 2
+			if i < len(src) && src[i] == '_' {
 				i++
 			}
-		case pyDigit(c) || c == '.' && i+1 < n && pyDigit(masked[i+1]):
-			end := pyNumberEnd(masked, i)
-			if end < n && pyNameByte(masked[end]) && !pyKeywordAfterNumber(masked[end:]) {
-				return "an invalid number literal"
-			}
-			i = end
-		default:
-			i++
+			end, ok := pyDigits(src, i, base)
+			return end, ok && end > i && pyNumberBoundary(src, end)
 		}
 	}
-	return ""
+	var ok bool
+	i, ok = pyDigits(src, i, 10)
+	if !ok {
+		return i, false
+	}
+	integerEnd := i
+	if i < len(src) && src[i] == '.' {
+		i, ok = pyDigits(src, i+1, 10)
+		if !ok {
+			return i, false
+		}
+	}
+	if i < len(src) && (src[i] == 'e' || src[i] == 'E') {
+		i++
+		if i < len(src) && (src[i] == '+' || src[i] == '-') {
+			i++
+		}
+		end, ok := pyDigits(src, i, 10)
+		if !ok || end == i {
+			return end, false
+		}
+		i = end
+	}
+	if i < len(src) && (src[i] == 'j' || src[i] == 'J') {
+		i++
+	}
+	if i == integerEnd && src[start] == '0' {
+		for j := start + 1; j < i; j++ {
+			if src[j] != '0' && src[j] != '_' {
+				return i, false
+			}
+		}
+	}
+	return i, pyNumberBoundary(src, i)
 }
 
 func pyDigit(c byte) bool { return c >= '0' && c <= '9' }
 
-func pyNameByte(c byte) bool {
-	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || pyDigit(c) || c >= 0x80
+func pyBaseDigit(c, base byte) bool {
+	return pyDigit(c) && c-'0' < base || base == 16 && (c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F')
 }
 
-// pyNumberEnd is the end of the number literal that starts at i.
-func pyNumberEnd(s string, i int) int {
-	n := len(s)
-	digits := func(i int, ok func(byte) bool) int {
-		for i < n && (ok(s[i]) || s[i] == '_') {
+func pyDigits(src string, start int, base byte) (int, bool) {
+	i := start
+	for i < len(src) {
+		switch {
+		case pyBaseDigit(src[i], base):
 			i++
-		}
-		return i
-	}
-	if s[i] == '0' && i+1 < n {
-		var ok func(byte) bool
-		switch s[i+1] {
-		case 'x', 'X':
-			ok = func(c byte) bool { return pyDigit(c) || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F' }
-		case 'o', 'O':
-			ok = func(c byte) bool { return c >= '0' && c <= '7' }
-		case 'b', 'B':
-			ok = func(c byte) bool { return c == '0' || c == '1' }
-		}
-		if ok != nil {
-			return digits(i+2, ok)
+		case src[i] == '_':
+			if i == start || i+1 >= len(src) || !pyBaseDigit(src[i+1], base) {
+				return i, false
+			}
+			i += 2
+		default:
+			return i, true
 		}
 	}
-	i = digits(i, pyDigit)
-	if i < n && s[i] == '.' {
-		i = digits(i+1, pyDigit)
-	}
-	if i < n && (s[i] == 'e' || s[i] == 'E') {
-		j := i + 1
-		if j < n && (s[j] == '+' || s[j] == '-') {
-			j++
-		}
-		if j < n && pyDigit(s[j]) {
-			i = digits(j, pyDigit)
-		}
-	}
-	if i < n && (s[i] == 'j' || s[i] == 'J') {
-		i++
-	}
-	return i
+	return i, true
 }
 
-// pyKeywordAfterNumber reports the keywords Python still accepts right
-// after a number ("1if x else 2"), as its tokenizer checks them.
-func pyKeywordAfterNumber(rest string) bool {
-	for _, k := range []string{"and", "else", "for", "if", "in", "is", "not", "or"} {
-		if len(rest) >= len(k) && rest[:len(k)] == k {
-			return true
-		}
+func pyNumberBoundary(src string, at int) bool {
+	if at == len(src) || !pyNameByte(src[at]) {
+		return true
+	}
+	switch src[at:pyWordEnd(src, at)] {
+	case "and", "as", "else", "for", "if", "in", "is", "not", "or":
+		return true
 	}
 	return false
 }

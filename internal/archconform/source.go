@@ -222,60 +222,6 @@ func asciiLower(s string) string {
 	return string(b)
 }
 
-// maskPython masks Python source: "#" comments and every string literal,
-// including triple-quoted ones. ok is false when a triple-quoted string
-// never ends.
-func maskPython(src string) (string, bool) {
-	ok := true
-	b := []byte(src)
-	n := len(b)
-	i := 0
-	for i < n {
-		c := b[i]
-		switch {
-		case c == '#':
-			j := i
-			for j < n && b[j] != '\n' {
-				j++
-			}
-			blank(b, i, j)
-			i = j
-		case c == '\'' || c == '"':
-			if i+2 < n && b[i+1] == c && b[i+2] == c {
-				quote := src[i : i+3]
-				j := i + 3
-				for j < n && !strings.HasPrefix(src[j:], quote) {
-					if b[j] == '\\' {
-						j++
-					}
-					j++
-				}
-				if j >= n {
-					j, ok = n, false
-				}
-				blank(b, i+3, j)
-				i = j + 3
-				continue
-			}
-			j := i + 1
-			for j < n && b[j] != c && b[j] != '\n' {
-				if b[j] == '\\' {
-					j++
-				}
-				j++
-			}
-			if j > n {
-				j = n
-			}
-			blank(b, i+1, j)
-			i = j + 1
-		default:
-			i++
-		}
-	}
-	return string(b), ok
-}
-
 // goImports reads a Go file's import paths with the Go parser, which never
 // mistakes a comment or a string for an import. ok is false when the import
 // section does not parse; the paths read before the error are still returned.
