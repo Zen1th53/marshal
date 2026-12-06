@@ -226,8 +226,8 @@ func (n *symbolNesting) step(c byte) {
 }
 
 var (
-	pyDeclaration = regexp.MustCompile(`^([ \t]*)(?:async[ \t]+)?(def|class)[ \t]+([A-Za-z_][A-Za-z0-9_]*)`)
-	pyAssignment  = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)[ \t]*(?::[^=]*)?=(?:[^=]|$)`)
+	pyDeclaration      = regexp.MustCompile(`^([ \t]*)(?:async[ \t]+)?(def|class)[ \t]+([A-Za-z_][A-Za-z0-9_]*)`)
+	pySymbolAssignment = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)[ \t]*(?::[^=]*)?=(?:[^=]|$)`)
 )
 
 // pySymbols scans masked Python: top-level functions, classes and assigned
@@ -271,7 +271,7 @@ func pySymbols(masked string) map[string]int {
 			continue
 		}
 		if indent == 0 {
-			if m := pyAssignment.FindStringSubmatch(line); m != nil {
+			if m := pySymbolAssignment.FindStringSubmatch(line); m != nil {
 				add(m[1])
 			}
 		}
