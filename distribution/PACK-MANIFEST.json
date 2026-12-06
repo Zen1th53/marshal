@@ -5856,8 +5856,8 @@
     },
     {
       "path": "internal/archconform/archconform.go",
-      "sha256": "8b06464674cbaeaa19f27a41755c8b8164b7ae8a73f7ff5d455ad8023d15a488",
-      "bytes": 32481
+      "sha256": "b53f5e52036ce4dae9adb0b82a1c9d019f1f40feb8e73dfcef4bfdaff1516711",
+      "bytes": 32557
     },
     {
       "path": "internal/archconform/archconform_test.go",
@@ -5896,8 +5896,8 @@
     },
     {
       "path": "internal/archconform/extract.go",
-      "sha256": "a6323da1c8b7ead717a3a139de0703b259135e4aa4ce78011dd1c21fddeb5451",
-      "bytes": 18153
+      "sha256": "e9507ccbe4f85bbcf6d44b505248730c67bc36986ad2d400f13b876eced5dce5",
+      "bytes": 18789
     },
     {
       "path": "internal/archconform/gobuild.go",
@@ -5911,13 +5911,13 @@
     },
     {
       "path": "internal/archconform/gofiles_test.go",
-      "sha256": "88cfbd2faca44873d938bb486ff23aa28deafa3e90f5b8055a084031e6391046",
-      "bytes": 14856
+      "sha256": "9beaa0b14b30b6acd212fb7af10fff17f8cc584f166d099852c4411852685b3c",
+      "bytes": 21446
     },
     {
       "path": "internal/archconform/gomod.go",
-      "sha256": "783fa8030f3ebad91c682ba14713ae47bd8a3f8a322a8da8b2cc02686d6831f5",
-      "bytes": 10960
+      "sha256": "a6a94240438ebd9ed751a6ad1673823614a952fa48fde119b16b7d7794ad7b71",
+      "bytes": 11244
     },
     {
       "path": "internal/archconform/gomod_review_test.go",
@@ -6031,8 +6031,8 @@
     },
     {
       "path": "internal/archconform/snapshot.go",
-      "sha256": "4f98d28dbe5a6be6b49ffac5ee55ab7a71557929615b4d6e447ab91af1029f57",
-      "bytes": 7854
+      "sha256": "67d5f898a1f543334cdb7ff9a7107ab5313866b10111c99e20392bd233ab562f",
+      "bytes": 7930
     },
     {
       "path": "internal/archconform/source.go",
@@ -20436,8 +20436,8 @@
     },
     {
       "path": "tools/archbench/corpus/go-modules.txt",
-      "sha256": "81f19cd3a917be5c35eb41dc9b21b64452134e7064e5b6a237c7a1aec90829b4",
-      "bytes": 3766
+      "sha256": "30a79110170dfeeecb0641b77db995f6bd3e350da2576e3ca4f48c66621512a4",
+      "bytes": 3759
     },
     {
       "path": "tools/archbench/corpus/go-root.txt",
