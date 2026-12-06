@@ -129,6 +129,7 @@ func Run() { _ = text.Title }
  "uses": [
   ["main.go", "tools/gen"],
   ["main.go", "libs/lib/text"],
+  ["main.go", "libs/moved/thing"],
   ["open_windows.go", "libs/lib/words"],
   ["open_linux_arm64.go", "libs/lib/words"],
   ["libs/lib/text/text.go", "libs/lib/words"],
@@ -137,7 +138,6 @@ func Run() { _ = text.Title }
   ["tools/gen/gen.go", "libs/lib/text"],
   ["tools/gen/linked.go", "libs/lib/words"]
  ],
- "unknown": [["main.go", "example.test/moved/thing", "go_module_mismatch"]],
  "constraints": [
   ["open_windows.go", "example.test/lib/words", "windows && cgo"],
   ["open_linux_arm64.go", "example.test/lib/words", "linux && arm64"],
@@ -148,6 +148,7 @@ func Run() { _ = text.Title }
  "part_edges": [
   ["main.go", "tools/gen"],
   ["main.go", "libs/lib/text"],
+  ["main.go", "libs/moved/thing"],
   ["open_windows.go", "libs/lib/words"],
   ["open_linux_arm64.go", "libs/lib/words"],
   ["libs/lib/text/text.go", "libs/lib/words"],

@@ -42,7 +42,7 @@ type Snapshot struct {
 	unavailable map[string]string
 	// sources are the in-scope source files, sorted.
 	sources []string
-	// goDirs maps a directory to the in-scope Go files directly in it.
+	// goDirs maps a directory to the in-scope files that can supply a Go package.
 	goDirs map[string][]string
 	// pyDirs maps a directory to the in-scope Python files directly in it.
 	pyDirs      map[string][]string
@@ -117,7 +117,7 @@ func newSnapshot(t Tree, scope Scope, legacyScope bool) (*Snapshot, error) {
 		s.sources = append(s.sources, f)
 		switch strings.ToLower(path.Ext(f)) {
 		case ".go":
-			if s.modes[f] != modeSubmodule {
+			if s.modes[f] != modeSubmodule && !goIgnoredBasename(f) {
 				s.goDirs[path.Dir(f)] = append(s.goDirs[path.Dir(f)], f)
 			}
 		case ".py":
@@ -323,8 +323,10 @@ func (s *Snapshot) readGoModules() error {
 			}
 			if mod := parseGoMod(f, text); mod != nil {
 				s.modules.mods[dir] = mod
-				name := mod.file.Module.Mod.Path
-				s.modules.byPath[name] = append(s.modules.byPath[name], dir)
+				if mod.file.Module != nil {
+					name := mod.file.Module.Mod.Path
+					s.modules.byPath[name] = append(s.modules.byPath[name], dir)
+				}
 			}
 		}
 	}

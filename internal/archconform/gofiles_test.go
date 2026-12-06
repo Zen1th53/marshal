@@ -130,6 +130,152 @@ func TestGoModulesResolveThroughReplaceAndWorkspace(t *testing.T) {
 	}
 }
 
+func TestGoWorkBareUsePaths(t *testing.T) {
+	files := map[string]string{
+		"go.work":       "go 1.22\nuse (\n  app\n  v2/lib\n)\n",
+		"app/go.mod":    "module example.com/app\n",
+		"app/main.go":   "package main\nimport _ \"example.com/lib\"\nfunc main() {}\n",
+		"lib/go.mod":    "module example.com/lib\n",
+		"lib/x.go":      "package lib\n",
+		"v2/lib/go.mod": "module example.com/lib\n",
+		"v2/lib/x.go":   "package lib\n",
+	}
+	c := compiled(part("app", "app"), part("lib-v1", "lib"), part("lib-v2", "v2/lib"))
+	if r := exactReport(t, c, files); edgeList(r) != "app/main.go: app -> lib-v2" || unknownList(r) != "" {
+		t.Fatalf("edges %q, unknowns %q", edgeList(r), unknownList(r))
+	}
+}
+
+func TestGoWorkNearestWorkspace(t *testing.T) {
+	files := map[string]string{
+		"go.work":         "go 1.22\nuse ./a\n",
+		"sub/go.work":     "go 1.22\nuse ./b\n",
+		"a/go.mod":        "module example.com/lib\n",
+		"a/x.go":          "package lib\n",
+		"sub/b/go.mod":    "module example.com/lib\n",
+		"sub/b/x.go":      "package lib\n",
+		"sub/app/go.mod":  "module example.com/app\n",
+		"sub/app/main.go": "package main\nimport _ \"example.com/lib\"\nfunc main() {}\n",
+	}
+	c := compiled(part("a", "a"), part("sub-b", "sub/b"), part("app", "sub/app"))
+	t.Run("importer omitted", func(t *testing.T) {
+		r := exactReport(t, c, files)
+		const want = "unresolved_import sub/app/main.go example.com/lib go_module_unselected"
+		if edgeList(r) != "" || unknownList(r) != want || r.Status != Partial {
+			t.Fatalf("status %s, edges %q, unknowns %q", r.Status, edgeList(r), unknownList(r))
+		}
+	})
+	t.Run("importer listed", func(t *testing.T) {
+		files["go.work"] += "use ./sub/app\n"
+		files["sub/go.work"] += "use ./app\n"
+		if r := exactReport(t, c, files); edgeList(r) != "sub/app/main.go: app -> sub-b" || unknownList(r) != "" {
+			t.Fatalf("edges %q, unknowns %q", edgeList(r), unknownList(r))
+		}
+	})
+}
+
+func TestGoModOneLineEmptyBlock(t *testing.T) {
+	files := map[string]string{
+		"go.mod":           "module example.com/app\nrequire ()\nreplace example.com/lib => ./local/lib\n",
+		"main.go":          "package main\nimport _ \"example.com/lib\"\nfunc main() {}\n",
+		"local/lib/go.mod": "module example.com/lib\n",
+		"local/lib/x.go":   "package lib\n",
+	}
+	if r := exactReport(t, compiled(part("app", "*"), part("lib", "local/lib")), files); edgeList(r) != "main.go: app -> lib" || unknownList(r) != "" {
+		t.Fatalf("edges %q, unknowns %q", edgeList(r), unknownList(r))
+	}
+}
+
+func TestGoRemoteReplacementWithInTreeNamesake(t *testing.T) {
+	for _, tc := range []struct{ name, require, replace string }{
+		{"without a requirement", "", "example.com/lib"},
+		{"with a requirement", "require example.com/lib v1.0.0\n", "example.com/lib"},
+		{"with a versioned replacement", "require example.com/lib v1.0.0\n", "example.com/lib v1.0.0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := map[string]string{
+				"app/go.mod":  "module example.com/app\n" + tc.require + "replace " + tc.replace + " => github.com/upstream/lib v1.2.3\n",
+				"app/main.go": "package main\nimport _ \"example.com/lib\"\nfunc main() {}\n",
+				"lib/go.mod":  "module example.com/lib\n",
+				"lib/x.go":    "package lib\n",
+			}
+			x, err := Extract(memoryTree(files), ExtractOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := x.Files["app/main.go"].Imports
+			if len(got) != 1 || !got[0].External || got[0].Unknown != "" || got[0].Package != "" {
+				t.Fatalf("imports = %+v, want one external import", got)
+			}
+		})
+	}
+}
+
+func TestGoLocalReplacementMissingModuleDirective(t *testing.T) {
+	files := map[string]string{
+		"go.mod":        "module example.com/app\nreplace example.com/lib => ./badlib\n",
+		"main.go":       "package main\nimport _ \"example.com/lib\"\nfunc main() {}\n",
+		"badlib/go.mod": "",
+		"badlib/x.go":   "package lib\n",
+	}
+	c := compiled(part("app", "*"), part("lib", "badlib"))
+	t.Run("valid as a replacement, invalid as a main module", func(t *testing.T) {
+		r := exactReport(t, c, files)
+		const want = "no_go_module badlib/x.go  badlib/go.mod has no module directive"
+		if edgeList(r) != "main.go: app -> lib" || unknownList(r) != want || r.UnknownCounts[KindNoGoModule] != 1 {
+			t.Fatalf("edges %q, unknowns %q, counts %v", edgeList(r), unknownList(r), r.UnknownCounts)
+		}
+	})
+	t.Run("invalid as a workspace main module", func(t *testing.T) {
+		files["go.work"] = "go 1.26.11\nuse (\n.\n./badlib\n)\n"
+		r := exactReport(t, c, files)
+		const want = "no_go_module badlib/x.go  badlib/go.mod has no module directive; unresolved_import main.go example.com/lib go_module_unavailable"
+		if edgeList(r) != "" || unknownList(r) != want || r.Status != Partial {
+			t.Fatalf("status %s, edges %q, unknowns %q", r.Status, edgeList(r), unknownList(r))
+		}
+	})
+}
+
+func TestGoIgnoresPrefixedBasenames(t *testing.T) {
+	for _, prefix := range []string{"_", "."} {
+		t.Run(prefix, func(t *testing.T) {
+			c := compiled(part("app", "app"), part("pkg", "pkg"))
+			template := "pkg/" + prefix + "template.go"
+			files := map[string]string{
+				"go.mod":      "module example.com/app\n",
+				"app/main.go": "package main\nfunc main() {}\n",
+				"pkg/real.go": "package pkg\n",
+				template:      "package {{.Pkg}}\n",
+			}
+			t.Run("unparseable file is noted", func(t *testing.T) {
+				r := exactReport(t, c, files)
+				if r.Status != Verified || len(r.Notes) != 1 || r.Notes[0].File != template || r.Languages["Go"].Files != 3 || r.Languages["Go"].Checked != 2 {
+					t.Fatalf("status %s, notes %+v, Go %+v, unknowns %q", r.Status, r.Notes, r.Languages["Go"], unknownList(r))
+				}
+			})
+			t.Run("valid imports are ignored", func(t *testing.T) {
+				delete(files, template)
+				ignored := "app/" + prefix + "ignored.go"
+				files[ignored] = "package main\nimport _ \"example.com/app/pkg\"\n"
+				r := exactReport(t, c, files)
+				delete(files, ignored)
+				if r.Status != Verified || edgeList(r) != "" || len(r.Notes) != 1 || r.Notes[0].File != ignored {
+					t.Fatalf("status %s, notes %+v, edges %q", r.Status, r.Notes, edgeList(r))
+				}
+			})
+			t.Run("ignored file cannot supply an import", func(t *testing.T) {
+				files["pkg/empty/"+prefix+"ignored.go"] = "package empty\n"
+				files["app/main.go"] = "package main\nimport _ \"example.com/app/pkg/empty\"\nfunc main() {}\n"
+				r := exactReport(t, c, files)
+				const want = "unresolved_import app/main.go example.com/app/pkg/empty missing_target"
+				if r.Status != Partial || edgeList(r) != "" || unknownList(r) != want {
+					t.Fatalf("status %s, edges %q, unknowns %q", r.Status, edgeList(r), unknownList(r))
+				}
+			})
+		})
+	}
+}
+
 // Go files under testdata and under directories that start with "_" or "."
 // are in scope and read. One that does not parse is a note, because the go
 // command never builds it; anywhere else it keeps the tree PARTIAL.

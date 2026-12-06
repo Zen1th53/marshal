@@ -156,7 +156,16 @@ func (s *Snapshot) readSourceFacts(paths []string, opt ExtractOptions, facts map
 }
 
 func (s *Snapshot) readSourceChunks(paths []string, opt ExtractOptions, facts map[string]*FileFacts) error {
-	return s.visitSources(paths, func(f, text, unread string) {
+	readable := make([]string, 0, len(paths))
+	for _, f := range paths {
+		if goIgnoredBasename(f) {
+			one := s.extractFile(f, "", opt)
+			facts[f] = &one
+			continue
+		}
+		readable = append(readable, f)
+	}
+	return s.visitSources(readable, func(f, text, unread string) {
 		if unread != "" {
 			facts[f] = unreadFacts(f, unread)
 			return
@@ -281,7 +290,19 @@ func (s *Snapshot) extractFile(file, text string, opt ExtractOptions) FileFacts 
 
 // ---------------------------------------------------------------- Go
 
+const goIgnoredNote = "ignored by the Go toolchain, not parsed"
+
+func goIgnoredBasename(file string) bool {
+	name := path.Base(file)
+	return (strings.HasPrefix(name, "_") || strings.HasPrefix(name, ".")) && strings.EqualFold(path.Ext(name), ".go")
+}
+
 func (s *Snapshot) goFacts(file, text string, opt ExtractOptions, facts *FileFacts) {
+	if goIgnoredBasename(file) {
+		facts.Read = false
+		facts.Note = goIgnoredNote
+		return
+	}
 	constraint, constraintErr := goConstraint(file, text)
 	if constraintErr != nil {
 		facts.Problem = &Finding{Kind: KindUnparsed, File: file, Reason: constraintErr.Error()}
@@ -310,6 +331,9 @@ func (s *Snapshot) goFacts(file, text string, opt ExtractOptions, facts *FileFac
 	}
 	if f.Name != nil {
 		facts.goPackageName = strings.Clone(f.Name.Name)
+	}
+	if mod := s.modules.mods[own]; facts.Problem == nil && mod != nil && mod.file.Module == nil {
+		facts.Problem = &Finding{Kind: KindNoGoModule, File: file, Reason: path.Join(own, "go.mod") + " has no module directive"}
 	}
 	readNames := opt.Names && len(text) <= namesByteLimit && len(f.Imports) > 0
 	if readNames {
@@ -345,7 +369,7 @@ func goToolIgnored(file string) string {
 	dirs := strings.Split(file, "/")
 	for _, d := range dirs[:len(dirs)-1] {
 		if d == "testdata" || strings.HasPrefix(d, "_") || strings.HasPrefix(d, ".") {
-			return "ignored by the Go toolchain, not parsed"
+			return goIgnoredNote
 		}
 	}
 	return ""
