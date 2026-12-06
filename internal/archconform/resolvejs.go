@@ -13,6 +13,19 @@ type jsIndex struct {
 	aliases []string
 	// roots are the tree's top-level directory names.
 	roots map[string]bool
+	// configByDir maps a directory to its tsconfig.json or jsconfig.json.
+	configByDir map[string]string
+	// configs are the effective configs by file.
+	configs map[string]*jsConfig
+	// nearest caches the config that applies to a directory.
+	nearest map[string]*jsConfig
+	// packages are the package.json files by directory.
+	packages map[string]*jsPackageJSON
+	// workspace maps a workspace package name to its directory.
+	workspace map[string]string
+	// pnpm marks a pnpm workspace, which links a member only through a
+	// "workspace:" dependency.
+	pnpm bool
 }
 
 func (s *Snapshot) readJSIndex() error {
@@ -28,6 +41,12 @@ func (s *Snapshot) readJSIndex() error {
 		if f == "tsconfig.json" || f == "jsconfig.json" {
 			configs = append(configs, f)
 		}
+	}
+	if err := s.readJSConfigs(); err != nil {
+		return err
+	}
+	if err := s.readJSWorkspaces(); err != nil {
+		return err
 	}
 	if len(configs) == 0 || s.read == nil {
 		return nil
@@ -62,6 +81,29 @@ func (s *Snapshot) jsResolve(file, dir string, site *Import) {
 	}
 	if spec == "" || strings.HasPrefix(spec, ".") || strings.HasPrefix(spec, "/") {
 		site.External = true
+		return
+	}
+	// The compiler's order: paths and baseUrl of the nearest config, then
+	// node_modules (not in the tree), then a workspace package by name.
+	target, matched, ok := s.jsByConfig(s.jsConfigFor(dir), spec)
+	if !ok {
+		var member, registry bool
+		target, member, registry = s.jsWorkspace(file, spec)
+		ok = target != ""
+		if !ok && member && !registry {
+			site.Unknown = ReasonWorkspaceUnbuilt
+			return
+		}
+	}
+	if ok {
+		site.Target = target
+		if language, _ := Language(target); language == "" {
+			site.Asset = true
+		}
+		return
+	}
+	if matched {
+		site.Unknown = ReasonUnresolvedAlias
 		return
 	}
 	for _, alias := range s.js.aliases {

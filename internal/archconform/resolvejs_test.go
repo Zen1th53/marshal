@@ -48,3 +48,56 @@ func TestJSBareDotSpecifier(t *testing.T) {
 	wantTargets(t, jsTargets(t, files, "test/app.js"), map[string]string{"..": "index.js"})
 	wantTargets(t, jsTargets(t, files, "lib/sub/x.js"), map[string]string{".": "lib/sub/index.js", "..": "lib/index.js"})
 }
+
+// tsconfig paths from the nearest config, through an extends chain, with
+// baseUrl; a matched key that names nothing is an unresolved alias.
+func TestJSTsconfigPathsNearestAndExtends(t *testing.T) {
+	files := map[string]string{
+		"tsconfig.base.json":          `{"compilerOptions": {"baseUrl": ".", "paths": {"@app/*": ["src/app/*"], "gone": ["nowhere"]}}}`,
+		"tsconfig.json":               `{"extends": "./tsconfig.base", /* comment */ "compilerOptions": {},}`,
+		"src/app/util/index.ts":       "",
+		"src/lib.ts":                  "",
+		"src/main.ts":                 "import a from '@app/util'\nimport b from 'src/lib'\nimport c from 'gone'\nimport d from 'lodash'\n",
+		"ext/copilot/tsconfig.json":   `{"compilerOptions": {"paths": {"vscode": ["./shims/vscode.ts"]}}}`,
+		"ext/copilot/shims/vscode.ts": "",
+		"ext/copilot/.dev/x/main.ts":  "import * as v from 'vscode'\n",
+		"ext/other/a.ts":              "import * as v from 'vscode'\n",
+	}
+	wantTargets(t, jsTargets(t, files, "src/main.ts"), map[string]string{
+		"@app/util": "src/app/util/index.ts", "src/lib": "src/lib.ts", "gone": "?unresolved_alias", "lodash": "external",
+	})
+	wantTargets(t, jsTargets(t, files, "ext/copilot/.dev/x/main.ts"), map[string]string{"vscode": "ext/copilot/shims/vscode.ts"})
+	wantTargets(t, jsTargets(t, files, "ext/other/a.ts"), map[string]string{"vscode": "external"})
+}
+
+// Workspace packages by name: package.json entry with its src/ twin, a
+// subpath, index files; pnpm links only "workspace:" dependencies.
+func TestJSWorkspacePackages(t *testing.T) {
+	files := map[string]string{
+		"package.json":                  `{"workspaces": ["packages/*"]}`,
+		"packages/common/package.json":  `{"name": "@x/common", "main": "dist/index.js", "types": "dist/index.d.ts"}`,
+		"packages/common/src/index.ts":  "",
+		"packages/common/src/deep/a.ts": "",
+		"packages/core/package.json":    `{"name": "@x/core", "exports": {".": {"types": "./lib/main.d.ts", "default": "./lib/main.js"}}}`,
+		"packages/core/src/main.ts":     "",
+		"packages/plain/package.json":   `{"name": "plain"}`,
+		"packages/plain/index.js":       "",
+		"packages/unbuilt/package.json": `{"name": "unbuilt", "main": "out/x.js"}`,
+		"app/a.ts":                      "import '@x/common'\nimport '@x/common/deep/a'\nimport '@x/core'\nimport 'plain'\nimport 'unbuilt'\n",
+	}
+	wantTargets(t, jsTargets(t, files, "app/a.ts"), map[string]string{
+		"@x/common": "packages/common/src/index.ts", "@x/common/deep/a": "packages/common/src/deep/a.ts",
+		"@x/core": "packages/core/src/main.ts", "plain": "packages/plain/index.js", "unbuilt": "?workspace_entry_unbuilt",
+	})
+	pnpm := map[string]string{
+		"pnpm-workspace.yaml": "packages:\n  - 'libs/*'\n",
+		"libs/a/package.json": `{"name": "a"}`,
+		"libs/a/index.ts":     "",
+		"app/package.json":    `{"dependencies": {"a": "^1.0.0"}}`,
+		"app/x.ts":            "import 'a'\n",
+		"tool/package.json":   `{"dependencies": {"a": "workspace:*"}}`,
+		"tool/x.ts":           "import 'a'\n",
+	}
+	wantTargets(t, jsTargets(t, pnpm, "app/x.ts"), map[string]string{"a": "external"})
+	wantTargets(t, jsTargets(t, pnpm, "tool/x.ts"), map[string]string{"a": "libs/a/index.ts"})
+}
