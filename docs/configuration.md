@@ -298,6 +298,12 @@ its only additional writable root. It can read project source and write the
 plan pack, draft JSON, ready marker, and file proposals under `.marshal`.
 Codex workers use workspace-write rooted at the task worktree. Claude workers
 dispatched through Process 05 use Claude Code's `acceptEdits` permission mode.
+In Manual work mode the Marshal chat gets none of these: Codex runs with the
+`approval_policy` and `sandbox_mode` of your own Codex configuration, as when
+you start `codex` yourself. MARSHAL's private state under `.marshal` is then
+protected for Codex only by the Marshal's protocol, not by a sandbox rule: a
+Codex permission profile that could deny those paths would replace your own
+sandbox settings.
 Antigravity and OpenCode use their provider-specific permission settings.
 Marshal Doctor does not require bubblewrap or Seatbelt in the default edition.
 

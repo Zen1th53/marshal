@@ -23,8 +23,11 @@ import (
 //   - Codex: "none" entries in MARSHAL's read-only permission profile
 //     (codexMarshalConfineFlags), which its sandbox applies to every shell
 //     command. Only while that profile is on: with execution rights
-//     small-tasks the launch keeps the person's own sandbox and only the
-//     protocol rule holds.
+//     small-tasks, and in the default edition's Manual mode, the launch keeps
+//     the person's own sandbox and only the protocol rule holds. Codex has no
+//     setting that adds a "none" entry without a permission profile, and a
+//     profile replaces the person's own sandbox_mode (and its writable roots
+//     and network setting), which the free Manual chat must not do.
 //   - Claude Code: Read and Edit deny rules and Bash(sqlite3:*) in the
 //     launch's --settings (claudeMarshalStateSettings). Claude applies a Read
 //     deny to its file tools and to shell reads of the file such as cat.

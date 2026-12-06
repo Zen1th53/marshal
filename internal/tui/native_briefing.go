@@ -297,7 +297,7 @@ func prepareMarshalLaunchFor(provider, root string, args []string, protocol stri
 		if err != nil {
 			return nil, nil, nil, marshalNotStarted(provider, fmt.Errorf("hidden instruction delivery failed: %w", err))
 		}
-		args, env, dir, err := configureMarshalMCP(provider, root, updated, nil, nil, "marshal", "")
+		args, env, dir, err := configureMarshalMCPWith(provider, root, updated, nil, nil, "marshal", "", policy.ManualFree)
 		if err != nil {
 			if dir != nil {
 				dir.remove()
@@ -318,7 +318,7 @@ func prepareMarshalLaunchFor(provider, root string, args []string, protocol stri
 		dir.remove()
 		return nil, nil, nil, marshalNotStarted(provider, fmt.Errorf("hidden instruction delivery failed: %w", err))
 	}
-	args, env, dir, err = configureMarshalMCP(provider, root, args, env, dir, "marshal", "")
+	args, env, dir, err = configureMarshalMCPWith(provider, root, args, env, dir, "marshal", "", policy.ManualFree)
 	if err != nil {
 		if dir != nil {
 			dir.remove()

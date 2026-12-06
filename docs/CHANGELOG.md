@@ -4,6 +4,12 @@
 
 ### Fixed
 
+- **Codex in Manual keeps your own approval and sandbox settings (default
+  edition).** The Manual Marshal chat started Codex with `approval_policy` set
+  to on-request and `sandbox_mode` to workspace-write, overriding your
+  `~/.codex/config.toml`. It now adds neither, so it asks and runs exactly as
+  `codex` does when you start it yourself. Auto and the governed edition are
+  unchanged.
 - **The docked chat's A answer works outside a run in Manual (default
   edition).** It was recorded as "allowed once", so every later tool call
   asked again. It now allows the tool (a shell command by its first two words)

@@ -209,26 +209,14 @@ func confineMarshalChatFor(provider, root string, args []string, policy marshalC
 	return args, nil
 }
 
-// codexManualChatApproval is the approval policy of a free Manual Codex
-// chat: Codex's own interactive default. Commands run in the project's
-// workspace-write sandbox, and whatever needs more (a commit's Git metadata,
-// the network for a push) is asked of the owner in Codex itself, as the
-// plain CLI does, instead of the "never" Marshal's other launches use.
-const codexManualChatApproval = `approval_policy="on-request"`
-
 // freeManualChatArgs is a free Manual chat's launch: none of Marshal's
 // read-only settings, so the provider's own permission modes apply in the
-// project directory. Codex is told its own interactive approval policy
-// (codexManualChatApproval) unless the launch already names one, so
-// Marshal's launch policy does not replace it with "never".
-func freeManualChatArgs(provider, root string, args []string) []string {
-	if canonicalNeutralProvider(provider) != "codex" {
-		return args
-	}
-	if codexArgsHave(args, "-a", "--ask-for-approval", "--approve-for-me", "--dangerously-bypass-approvals-and-sandbox", "--yolo", "--full-auto") || codexConfigOverrides(args, "approval_policy") {
-		return args
-	}
-	return insertBeforeKickoff("codex", root, args, []string{"-c", codexManualChatApproval})
+// project directory. For Codex no approval_policy or sandbox_mode is added
+// either, here or by the launch policy (configureMarshalMCPWith with
+// ownPermissions): the owner's own ~/.codex/config.toml decides them, as
+// when he runs codex himself.
+func freeManualChatArgs(_, _ string, args []string) []string {
+	return args
 }
 
 // marshalChatArgsConfined reports whether a saved Marshal chat launch

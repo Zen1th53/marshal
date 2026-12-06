@@ -43,8 +43,17 @@ func TestManualChatLaunchHasNoReadOnlySettings(t *testing.T) {
 				if mfCodexSandbox(args) == free || slices.Contains(args, "--cd") == free {
 					t.Fatalf("codex free=%v: planner sandbox on argv: %q", free, args)
 				}
-				if free && (!mfPair(args, "-c", codexManualChatApproval) || mfPair(args, "-c", `approval_policy="never"`)) {
-					t.Fatalf("free codex chat does not use Codex's own approval: %q", args)
+				// The free chat is the owner's own Codex configuration:
+				// no approval or sandbox setting of Marshal's, while
+				// Marshal's MCP tool approval stays.
+				if free && (codexConfigOverrides(args, "approval_policy") || codexConfigOverrides(args, "sandbox_mode") || codexConfigOverrides(args, "default_permissions") || codexArgsHave(args, "-a", "--ask-for-approval", "-s", "--sandbox")) {
+					t.Fatalf("free codex chat overrides the owner's approval or sandbox: %q", args)
+				}
+				if !mfPair(args, "-c", codexMarshalToolApproval) {
+					t.Fatalf("codex free=%v: Marshal's MCP tool approval missing: %q", free, args)
+				}
+				if !free && !codexConfigOverrides(args, "approval_policy") {
+					t.Fatalf("Auto codex chat lost its approval policy: %q", args)
 				}
 			case "claude":
 				if claudeArgsConfined(args) == free {
