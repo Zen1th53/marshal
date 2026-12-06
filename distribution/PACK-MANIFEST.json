@@ -546,8 +546,8 @@
     },
     {
       "path": "docs/features.yaml",
-      "sha256": "4ab86645e761436097c9cdc6ff3bf26bddf3c4f3daeab10ff3fc74681b3e740f",
-      "bytes": 162206
+      "sha256": "9149c813367d273dfe240cc8ef1fca5db450512ed1b6f8ecef9aaed9185cb3d6",
+      "bytes": 162202
     },
     {
       "path": "docs/getting-started.md",
@@ -14346,8 +14346,8 @@
     },
     {
       "path": "internal/tui/board_hints_test.go",
-      "sha256": "1f83d8f98c5e03ede48a06d070608e84f203254b812e2e8955bb1e882b1ff3c4",
-      "bytes": 6069
+      "sha256": "78002669257228d6b93d0c146e09cbe9bb7a208a57f9c465c0be755b9007ce5e",
+      "bytes": 6409
     },
     {
       "path": "internal/tui/board_home.go",
@@ -14381,8 +14381,8 @@
     },
     {
       "path": "internal/tui/board_keymap.go",
-      "sha256": "16ccbaa33d3ac76e0bb2948efc60f1d82d9092d13b5991857b31bcc437cfbd76",
-      "bytes": 33047
+      "sha256": "851e4a3e8c77e6fadd053975b2bd2a0d9b7f9eadfd86cd41b9f0a0b25de0480e",
+      "bytes": 33045
     },
     {
       "path": "internal/tui/board_keymap_helponly_test.go",
@@ -16416,8 +16416,8 @@
     },
     {
       "path": "internal/tui/memory_mcp_extreme_test.go",
-      "sha256": "bce7f84cbbb6d35b77f309049da369803c218f6765332b4664abb812497db5a6",
-      "bytes": 24189
+      "sha256": "7b43f51180c854725b9b79928226e17bfc1026d8e7ea1a625d7e975de2e7b713",
+      "bytes": 24233
     },
     {
       "path": "internal/tui/memory_mcp_test.go",
@@ -17806,7 +17806,7 @@
     },
     {
       "path": "internal/tui/testdata/board/help-governed-split-120x40.golden",
-      "sha256": "451dade176d9e7d81963b6e74cef738b8b64f0c9d8d3ffdd1aa572ce5bda8f4f",
+      "sha256": "e46de62ffa5fd573142f21a0f72eca0443841214e25eb93f268f9cfe35f414c2",
       "bytes": 7746
     },
     {
@@ -17816,7 +17816,7 @@
     },
     {
       "path": "internal/tui/testdata/board/help-split-120x40.golden",
-      "sha256": "5993c88068591450df9d87a5d8f937d79a8277057b9070859e43679cafcf391e",
+      "sha256": "3319040b01a41aedc2621b3855d732119824e5ca0f8962f9aef8e999f9483502",
       "bytes": 7746
     },
     {
@@ -17956,13 +17956,13 @@
     },
     {
       "path": "internal/tui/testdata/board/memory-split-120x40.golden",
-      "sha256": "8bb0cc7505b9437c2632d6185cf45b23f59907a5d6681e8fc00b81973978dc2a",
-      "bytes": 6506
+      "sha256": "67c4c5565bdd6470824f8c94560f3444422b24c086d91f7c35a292d4d3d4a538",
+      "bytes": 6507
     },
     {
       "path": "internal/tui/testdata/board/memory-split-80x24.golden",
-      "sha256": "dc9d5251b729541b2bcda72b92a804dbe81b3d5a1d73093558585c20c4693284",
-      "bytes": 3399
+      "sha256": "d46a914d2a28aa7e0ae04804353e1ca70ed401c934f0892478a52ab0b2735836",
+      "bytes": 3400
     },
     {
       "path": "internal/tui/testdata/board/overlay-090x30.golden",
