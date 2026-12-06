@@ -242,6 +242,34 @@ func (m *Map) OwnedFiles(s *Snapshot, parts []string) map[string]bool {
 	return out
 }
 
+// incompleteDependencyEvidence identifies the owners for whom a missing
+// observed use is insufficient evidence to drop a dependency.
+func (x *Extraction) incompleteDependencyEvidence(m *Map) map[string]bool {
+	incomplete := map[string]bool{}
+	for _, f := range x.snap.sources {
+		owner := m.Owner(f)
+		if owner == "" || incomplete[owner] {
+			continue
+		}
+		facts := x.Files[f]
+		if facts == nil || !facts.Read || facts.Problem != nil {
+			incomplete[owner] = true
+			continue
+		}
+		for _, site := range facts.Imports {
+			switch site.Unknown {
+			case "", ReasonMissingTarget, ReasonModuleMismatch:
+				// Resolution proved that an explicitly named target is
+				// absent or unusable. It cannot supply a dependency in
+				// this tree, though the unresolved import still counts.
+			default:
+				incomplete[owner] = true
+			}
+		}
+	}
+	return incomplete
+}
+
 // CheckExtraction compares one extraction with a compiled contract under
 // the exact rules: every in-scope source file has an owner, every use of
 // another part is declared, every declared path matches a file, every
@@ -252,6 +280,7 @@ func CheckExtraction(c projectcontext.Contract, x *Extraction) (Report, error) {
 	r := Report{Commit: s.commit, Contract: fmt.Sprintf("%s rev %d", c.ID, c.Revision), Snapshot: s.digest, Findings: []Finding{}, Unknown: []Finding{}, UnknownCounts: map[string]int{}, Languages: map[string]LanguageCount{}, UnimplementedParts: []string{}}
 	m := NewMap(c)
 	used := map[string]bool{}
+	incomplete := x.incompleteDependencyEvidence(m)
 	// observed are the uses the code has; sources counts the source files
 	// each part owns, as the compile step counts them.
 	observed, sources := map[Pair]bool{}, map[string]int{}
@@ -339,7 +368,7 @@ func CheckExtraction(c projectcontext.Contract, x *Extraction) (Report, error) {
 		// A dependency the accepted architecture declares and no import
 		// uses any more is out of date, not wrong: it goes to the sync list.
 		for _, d := range v.Dependencies {
-			if !observed[Pair{v.ID, d}] {
+			if !observed[Pair{v.ID, d}] && !incomplete[v.ID] {
 				r.Sync = append(r.Sync, Finding{Kind: KindUnusedDependency, Part: v.ID, Uses: d})
 			}
 		}

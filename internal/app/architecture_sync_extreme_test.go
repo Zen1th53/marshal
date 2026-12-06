@@ -4,11 +4,14 @@ package app
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/archconform"
 	"github.com/Zen1th53/marshal/internal/architectureworkspace"
+	"github.com/Zen1th53/marshal/internal/archtree"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
 
@@ -144,4 +147,27 @@ func TestEmptiedPartFailsTheWholeTreeCheck(t *testing.T) {
 	if report.Status != archconform.Drifted || strings.Join(kinds, "; ") != "emptied_part tools" {
 		t.Fatalf("emptied part: %s %v", report.Status, kinds)
 	}
+}
+
+func TestArchitectureSyncReportsWhyItKeptAnUnreadDependency(t *testing.T) {
+	r, dir, draft := compileFixture(t)
+	const file = "internal/store/s.go"
+	writeRepoFile(t, dir, file, storeUsesAPI)
+	compiled, _ := compileDraft(t, r, draft)
+	acceptWatchContract(t, r, compiled, "compiled")
+	if err := os.Truncate(filepath.Join(dir, file), archtree.ImportByteLimit+1); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := r.ProjectGeneratedRevision(t.Context(), SyncLaunch, nil)
+	if err != nil || out.Status != archconform.Partial || len(out.Dropped) != 0 ||
+		!strings.Contains(contractUses(out.Contract), "store -> api") {
+		t.Fatalf("oversized import evidence: status=%s dropped=%v err=%v", out.Status, out.Dropped, err)
+	}
+	for _, f := range out.Unknown {
+		if f.Kind == archconform.KindUnread && f.File == file && f.Reason == archtree.LargerThan(archtree.ImportByteLimit) {
+			return
+		}
+	}
+	t.Fatalf("revision omitted the unread reason: %+v", out.Unknown)
 }
