@@ -70,6 +70,10 @@ func TestDispatchWithoutGitIdentityPausesBeforeTheWorker(t *testing.T) {
 	if !strings.Contains(run.Pause.Reason, "git config --global user.name") {
 		t.Fatalf("pause reason %q gives no instruction", run.Pause.Reason)
 	}
+	// Both missing fields are named at once, not the email after the name.
+	if !strings.Contains(run.Pause.Reason, "Git has no user.name and user.email here") || !strings.Contains(run.Pause.Detail, "user.name and user.email") {
+		t.Fatalf("pause %q / %q does not name both missing fields", run.Pause.Reason, run.Pause.Detail)
+	}
 	if task := run.Tasks[taskIndex(run, "a")]; task.State != marshal.Queued {
 		t.Fatalf("task %s after refusal, want queued", task.State)
 	}
