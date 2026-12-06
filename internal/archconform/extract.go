@@ -291,6 +291,9 @@ func (s *Snapshot) goFacts(file, text string, opt ExtractOptions, facts *FileFac
 	if f.Name != nil {
 		facts.goPackageName = strings.Clone(f.Name.Name)
 	}
+	if mod := s.modules.mods[own]; facts.Problem == nil && mod != nil && mod.file.Module == nil {
+		facts.Problem = &Finding{Kind: KindNoGoModule, File: file, Reason: path.Join(own, "go.mod") + " has no module directive"}
+	}
 	readNames := opt.Names && len(text) <= namesByteLimit && len(f.Imports) > 0
 	if readNames {
 		facts.goSelectors = goSelectors(file, text)

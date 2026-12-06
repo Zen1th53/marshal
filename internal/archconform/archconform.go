@@ -92,6 +92,9 @@ func (f Finding) String() string {
 	case KindNoAdapter:
 		return fmt.Sprintf("%s: Marshal does not read %s imports yet", f.File, f.Reason)
 	case KindNoGoModule:
+		if f.Reason != "" {
+			return fmt.Sprintf("%s: %s", f.File, f.Reason)
+		}
 		return fmt.Sprintf("%s: no go.mod resolves its imports", f.File)
 	case KindLegacyDependencies:
 		return "the accepted architecture declares no dependency and predates explicit allow-lists: uses of another part already in the code are only recorded, a hand-in, merge or delivery that adds one is returned, and the next accepted revision makes the lists explicit"

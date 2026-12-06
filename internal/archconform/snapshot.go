@@ -212,8 +212,10 @@ func (s *Snapshot) readGoModules() error {
 			}
 			if mod := parseGoMod(f, text); mod != nil {
 				s.modules.mods[dir] = mod
-				name := mod.file.Module.Mod.Path
-				s.modules.byPath[name] = append(s.modules.byPath[name], dir)
+				if mod.file.Module != nil {
+					name := mod.file.Module.Mod.Path
+					s.modules.byPath[name] = append(s.modules.byPath[name], dir)
+				}
 			}
 		}
 	}

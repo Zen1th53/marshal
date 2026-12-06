@@ -186,6 +186,56 @@ func TestGoModOneLineEmptyBlock(t *testing.T) {
 	}
 }
 
+func TestGoRemoteReplacementWithInTreeNamesake(t *testing.T) {
+	for _, tc := range []struct{ name, require, replace string }{
+		{"without a requirement", "", "example.com/lib"},
+		{"with a requirement", "require example.com/lib v1.0.0\n", "example.com/lib"},
+		{"with a versioned replacement", "require example.com/lib v1.0.0\n", "example.com/lib v1.0.0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := map[string]string{
+				"app/go.mod":  "module example.com/app\n" + tc.require + "replace " + tc.replace + " => github.com/upstream/lib v1.2.3\n",
+				"app/main.go": "package main\nimport _ \"example.com/lib\"\nfunc main() {}\n",
+				"lib/go.mod":  "module example.com/lib\n",
+				"lib/x.go":    "package lib\n",
+			}
+			x, err := Extract(memoryTree(files), ExtractOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := x.Files["app/main.go"].Imports
+			if len(got) != 1 || !got[0].External || got[0].Unknown != "" || got[0].Package != "" {
+				t.Fatalf("imports = %+v, want one external import", got)
+			}
+		})
+	}
+}
+
+func TestGoLocalReplacementMissingModuleDirective(t *testing.T) {
+	files := map[string]string{
+		"go.mod":        "module example.com/app\nreplace example.com/lib => ./badlib\n",
+		"main.go":       "package main\nimport _ \"example.com/lib\"\nfunc main() {}\n",
+		"badlib/go.mod": "",
+		"badlib/x.go":   "package lib\n",
+	}
+	c := compiled(part("app", "*"), part("lib", "badlib"))
+	t.Run("valid as a replacement, invalid as a main module", func(t *testing.T) {
+		r := exactReport(t, c, files)
+		const want = "no_go_module badlib/x.go  badlib/go.mod has no module directive"
+		if edgeList(r) != "main.go: app -> lib" || unknownList(r) != want || r.UnknownCounts[KindNoGoModule] != 1 {
+			t.Fatalf("edges %q, unknowns %q, counts %v", edgeList(r), unknownList(r), r.UnknownCounts)
+		}
+	})
+	t.Run("invalid as a workspace main module", func(t *testing.T) {
+		files["go.work"] = "go 1.26.11\nuse (\n.\n./badlib\n)\n"
+		r := exactReport(t, c, files)
+		const want = "no_go_module badlib/x.go  badlib/go.mod has no module directive; unresolved_import main.go example.com/lib go_module_unavailable"
+		if edgeList(r) != "" || unknownList(r) != want || r.Status != Partial {
+			t.Fatalf("status %s, edges %q, unknowns %q", r.Status, edgeList(r), unknownList(r))
+		}
+	})
+}
+
 // Go files under testdata and under directories that start with "_" or "."
 // are in scope and read. One that does not parse is a note, because the go
 // command never builds it; anywhere else it keeps the tree PARTIAL.

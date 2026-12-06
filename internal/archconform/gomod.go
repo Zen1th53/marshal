@@ -67,7 +67,7 @@ type goWork struct {
 
 func parseGoMod(name, text string) *goMod {
 	file, err := modfile.Parse(name, []byte(text), nil)
-	if err != nil || file.Module == nil || file.Module.Mod.Path == "" {
+	if err != nil || (file.Module != nil && file.Module.Mod.Path == "") {
 		return nil
 	}
 	replaces, ok := goReplaceMap(path.Dir(name), file.Replace)
@@ -117,7 +117,7 @@ func (s *Snapshot) newGoModuleSet(dirs []string, work *goWork) *goModuleSet {
 	var mains []*goMod
 	for _, dir := range dirs {
 		mod := s.modules.mods[dir]
-		if mod == nil {
+		if mod == nil || mod.file.Module == nil {
 			return set
 		}
 		name := mod.file.Module.Mod.Path
@@ -293,15 +293,21 @@ func (s *Snapshot) goPackage(set *goModuleSet, spec string) (dir, reason string)
 			if at, _ := s.goReplacementDir(set, module.Version{Path: prefix, Version: version}); at != "" {
 				return "", ReasonMissingTarget
 			}
-		}
-		if len(s.modules.byPath[prefix]) > 0 {
-			return "", ReasonGoModuleUnselected
-		}
-		if version, replaced := set.highest[prefix]; replaced && set.graph[prefix] == "" {
+			if repl, _ := set.replacement(module.Version{Path: prefix, Version: version}); repl.to.Version != "" {
+				return "", ""
+			}
+		} else if version, replaced := set.highest[prefix]; replaced {
 			repl, _ := set.replacement(module.Version{Path: prefix, Version: version})
+			// Module mode can select a replacement when adding a requirement.
+			if repl.to.Version != "" && set.work == nil {
+				return "", ""
+			}
 			if repl.to.Path != "" && repl.to.Version == "" {
 				return "", ReasonGoModuleUnselected
 			}
+		}
+		if len(s.modules.byPath[prefix]) > 0 {
+			return "", ReasonGoModuleUnselected
 		}
 	}
 	return "", ""
@@ -372,8 +378,8 @@ func (s *Snapshot) goReplacementDir(set *goModuleSet, version module.Version) (d
 	if mod == nil {
 		return "", ReasonGoModuleUnavailable
 	}
-	// Go uses the replaced module's import path for a local replacement;
-	// the replacement's module line may name a different path.
+	// Go uses the replaced module's import path. A local replacement's
+	// manifest can omit the module directive or declare a different path.
 	return repl.dir, ""
 }
 
