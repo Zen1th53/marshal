@@ -118,6 +118,10 @@ func TestTypedSentencesNeverStopOrQuit(t *testing.T) {
 		}},
 		{"only the Marshal chat open", func(t *testing.T) (*Workspace, func() string) {
 			w := quitTestWorkspace(t)
+			// A sentence that starts with s writes to the Marshal; its
+			// delivery runs as a worker, stopped with the test so it does
+			// not reach a later test's tmux.
+			t.Cleanup(func() { w.workers.stop(); w.workers.wg.Wait() })
 			w.tmuxMu.Lock()
 			w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", provider: "codex", paneID: "%3", state: "running"}
 			w.tmuxMu.Unlock()
