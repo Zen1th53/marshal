@@ -230,6 +230,13 @@ func TestTooBroadTaskSliceRefusesAutoDispatchOnly(t *testing.T) {
 	if errors.Is(err, archconform.ErrTaskScopeTooBroad) || !strings.Contains(bc.ArchitectureContext, "TASK_SCOPE_TOO_BROAD") {
 		t.Fatalf("manual dispatch: %v %q", err, bc.ArchitectureContext)
 	}
+	// The Process 05 brief refuses the same way.
+	if _, err := r.process05Brief(t.Context(), s, "run", auto, task); !errors.Is(err, archconform.ErrTaskScopeTooBroad) {
+		t.Fatalf("process 05 auto brief err = %v", err)
+	}
+	if text, err := r.process05Brief(t.Context(), s, "run", manual, task); err != nil || !strings.Contains(text, "TASK_SCOPE_TOO_BROAD") {
+		t.Fatalf("process 05 manual brief: %v %q", err, text)
+	}
 }
 
 func itoa(i int) string { return strconv.Itoa(i) }

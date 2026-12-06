@@ -34,8 +34,9 @@ func (e exitStatus) Error() string { return e.text }
 const architectureShown = 20
 
 // architectureCheck runs the whole-tree check of a commit (HEAD by default)
-// against the accepted architecture. It reads Git objects only, needs no
-// provider and changes nothing.
+// against the accepted architecture. It reads the code from Git objects,
+// needs no provider and changes no code; it opens the project's Marshal
+// state like other commands, since the accepted architecture lives there.
 func (c *command) architectureCheck(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("architecture check", flag.ContinueOnError)
 	flags.SetOutput(c.stderr)

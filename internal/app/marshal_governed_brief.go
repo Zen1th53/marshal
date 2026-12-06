@@ -173,7 +173,16 @@ func (r *Runtime) process05Brief(ctx context.Context, s *MarshalService, runID s
 	}
 	// Architecture has its own bound (archconform.TaskBriefLimit), so it does
 	// not displace the full approved note or the bounded return reasons.
-	if architecture, required := s.taskArchitecture(ctx, task); required {
+	// A task whose rules do not fit whole is not sent with part of them;
+	// only Manual work carries on with the refusal as its architecture text.
+	architecture, required, err := s.taskArchitectureSlice(ctx, task)
+	if err != nil {
+		if run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
+			return "", fmt.Errorf("process 05: task %s: %w", task.PlanTaskID, err)
+		}
+		architecture = "ARCHITECTURE FOR THIS TASK: refused: " + err.Error() + "\n"
+	}
+	if required {
 		text += "\n" + architecture
 	}
 	if text == "" {

@@ -29,6 +29,7 @@ func TestImportsIgnoreCommentsAndStrings(t *testing.T) {
 		{"web/a.vue", "<template><p>Don't import x from '../markup'</p></template>\n<script setup>\nimport Real from '../real'\n// import Hidden from '../hidden'\n</script>\n", "../real"},
 		{"pkg/a.py", "# from internal.hidden import x\nimport os, internal.api.client as c\ns = \"\"\"\nfrom internal.docstring import y\nimport internal.docstring2\n\"\"\"\nt = 'from internal.single import z'\nfrom internal.store import db\n", "internal.store os internal.api.client"},
 		{"pkg/a.py", "x = r'\\'' ; y = '#'\nfrom .sibling import q  # import internal.comment\n", ".sibling"},
+		{"pkg/b.py", "from __future__ import annotations; import internal.after_semicolon  # noqa\ntry: import internal.after_colon\nexcept ImportError: pass\nd = {'k': 'v'}; s = 'x; import internal.hidden'\n", "__future__ internal.after_semicolon internal.after_colon"},
 		{"web/a.tsx", "export const A = () => <p>Don't panic, it's fine</p>\nimport b from '../after-jsx-text'\n", "../after-jsx-text"},
 		{"web/A.TSX", "import b from '../upper-case-extension'\n", "../upper-case-extension"},
 		{"web/a.svelte", "<script>\nimport Real from './real.svelte'\n/* import Hidden from './hidden' */\n</script>\n<p>import Markup from './markup'</p>\n", "./real.svelte"},

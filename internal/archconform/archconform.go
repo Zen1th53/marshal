@@ -286,8 +286,8 @@ type importTarget struct{ spec, path string }
 
 var (
 	jsImport = regexp.MustCompile(`(?m)\b(?:import|export)\s[^'"` + "`" + `;()]*?\bfrom\s*['"]([^'"\n]*)['"]|\bimport\s*\(\s*['"]([^'"\n]*)['"]\s*\)|\brequire\s*\(\s*['"]([^'"\n]*)['"]\s*\)|^\s*import\s*['"]([^'"\n]*)['"]`)
-	pyFrom   = regexp.MustCompile(`(?m)^[ \t]*from\s+(\.*)([A-Za-z_][\w.]*)?\s+import\b`)
-	pyImport = regexp.MustCompile(`(?m)^[ \t]*import[ \t]+([^\n;]+)`)
+	pyFrom   = regexp.MustCompile(`(?m)(?:^|[;:])[ \t]*from\s+(\.*)([A-Za-z_][\w.]*)?\s+import\b`)
+	pyImport = regexp.MustCompile(`(?m)(?:^|[;:])[ \t]*import[ \t]+([^\n;]+)`)
 	pyName   = regexp.MustCompile(`^[A-Za-z_][\w.]*$`)
 )
 
