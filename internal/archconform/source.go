@@ -91,6 +91,9 @@ func maskJS(src string) (string, bool) {
 			for j < n && b[j] != c && b[j] != '\n' {
 				if b[j] == '\\' {
 					j++
+					if j+1 < n && b[j] == '\r' && b[j+1] == '\n' {
+						j++
+					}
 				}
 				j++
 			}

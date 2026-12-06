@@ -1,8 +1,10 @@
 package archconform
 
 import (
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestJSReviewWorkspaceExports(t *testing.T) {
@@ -98,6 +100,42 @@ func TestJSReviewPnpmSemverLink(t *testing.T) {
 	wantTargets(t, jsTargets(t, files, "app/main.ts"), map[string]string{"p": "packages/p/index.js"})
 }
 
+func TestJSReviewTernaryImport(t *testing.T) {
+	files := map[string]string{"app.mjs": "export const load = (flag, name) => flag ? import(name) : null\n"}
+	wantTargets(t, jsTargets(t, files, "app.mjs"), map[string]string{"name": "?dynamic_import"})
+}
+
+func TestJSReviewNestedCallCost(t *testing.T) {
+	for _, size := range []int{128 << 10, 512 << 10} {
+		n := (size - len("'./lib.js'")) / len("require( )")
+		source := strings.Repeat("require( ", n) + "'./lib.js'" + strings.Repeat(")", n)
+		snap, err := NewSnapshot(memoryTree(map[string]string{"app.cjs": source, "lib.js": ""}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		start := time.Now()
+		facts := snap.ExtractFile("app.cjs", source, ExtractOptions{})
+		elapsed := time.Since(start)
+		runtime.ReadMemStats(&after)
+		allocated := after.TotalAlloc - before.TotalAlloc
+		t.Logf("%d bytes: %v, %d allocated bytes", len(source), elapsed, allocated)
+		if len(facts.Imports) != n {
+			t.Fatalf("got %d sites, want %d", len(facts.Imports), n)
+		}
+		for i, site := range facts.Imports {
+			if site.Line != 1 || i < n-1 && site.Unknown != ReasonDynamicImport ||
+				i == n-1 && site.Target != "lib.js" {
+				t.Fatalf("site %d resolved unexpectedly: %+v", i, site)
+			}
+		}
+		if elapsed > time.Second || allocated > uint64(len(source))*256 {
+			t.Fatalf("nested calls exceeded the time or linear allocation bound")
+		}
+	}
+}
+
 func TestJSReviewCommonJSMain(t *testing.T) {
 	files := map[string]string{
 		"package.json": `{"main":"./entry.cjs"}`,
@@ -116,6 +154,21 @@ func TestJSReviewLocalImportsRemap(t *testing.T) {
 		"src/lib.mts":   "",
 	}
 	wantTargets(t, jsTargets(t, files, "src/app.mts"), map[string]string{"#lib": "src/lib.mts"})
+}
+
+func TestJSReviewComputedRequireResolve(t *testing.T) {
+	files := map[string]string{"app.cjs": "require.resolve(process.env.TARGET)\n"}
+	wantTargets(t, jsTargets(t, files, "app.cjs"), map[string]string{"process.env.TARGET": "?dynamic_import"})
+}
+
+func TestJSReviewContinuedImport(t *testing.T) {
+	files := map[string]string{"app.mjs": "import('./li\\\nb.js')\n", "lib.js": ""}
+	wantTargets(t, jsTargets(t, files, "app.mjs"), map[string]string{"./lib.js": "lib.js"})
+}
+
+func TestJSReviewCompactReexport(t *testing.T) {
+	files := map[string]string{"app.mjs": "export{a}from './lib.mjs'\n", "lib.mjs": "export const a = 1\n"}
+	wantTargets(t, jsTargets(t, files, "app.mjs"), map[string]string{"./lib.mjs": "lib.mjs"})
 }
 
 func TestJSReviewUnreadManifest(t *testing.T) {

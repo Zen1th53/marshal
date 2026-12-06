@@ -292,46 +292,20 @@ func lineAt(text string, offset int, at *int, line *int) int {
 }
 
 func (s *Snapshot) jsFacts(file, ext, text string, opt ExtractOptions, facts *FileFacts) {
-	masked, ok := "", true
-	if ext == ".vue" || ext == ".svelte" {
-		masked, ok = maskScripts(text)
-	} else {
-		masked, ok = maskJS(text)
-	}
+	masked, ok := jsMask(ext, text)
 	if !ok {
-		facts.Problem = &Finding{Kind: KindUnparsed, File: file, Reason: "a comment or template literal never ends"}
+		facts.Problem = &Finding{Kind: KindUnparsed, File: file, Reason: "a JavaScript literal or comment never ends"}
 	}
 	dir := path.Dir(file)
-	at, line := 0, 1
-	for _, m := range jsImport.FindAllStringSubmatchIndex(masked, -1) {
-		group := 0
-		for g := 1; g <= 4; g++ {
-			if m[2*g] >= 0 {
-				group = g
-			}
+	jsScanSites(file, text, masked, func(site Import, mode jsSiteMode, clause string) {
+		if opt.Names && clause != "" {
+			site.Names = jsClauseNames(clause)
 		}
-		if group == 0 {
-			continue
+		if site.Unknown == "" {
+			s.jsResolve(file, dir, &site, mode)
 		}
-		// Facts outlive the read callback. Keep the specifier without pinning
-		// the file's full source buffer.
-		spec := strings.Clone(text[m[2*group]:m[2*group+1]])
-		site := Import{Line: lineAt(text, m[2*group], &at, &line), Spec: spec}
-		if opt.Names && group == 1 {
-			site.Names = jsClauseNames(masked[m[0]:m[2*group]])
-		}
-		mode := jsStatic
-		switch group {
-		case 2:
-			mode = jsImportCall
-		case 3:
-			mode = jsRequireCall
-		}
-		s.jsResolve(file, dir, &site, mode)
 		facts.Imports = append(facts.Imports, site)
-	}
-	s.jsExtraSites(file, text, masked, facts)
-	sort.SliceStable(facts.Imports, func(i, j int) bool { return facts.Imports[i].Line < facts.Imports[j].Line })
+	})
 }
 
 // jsClauseNames reads the names an import or export clause lists:

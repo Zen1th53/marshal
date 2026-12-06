@@ -458,21 +458,13 @@ type importTarget struct{ spec, path string }
 // jsSpecifiers are every import specifier of a JavaScript-family file,
 // relative or not, read the same way imports reads them.
 func jsSpecifiers(file, text string) []string {
-	ext := strings.ToLower(path.Ext(file))
-	masked := ""
-	if ext == ".vue" || ext == ".svelte" {
-		masked, _ = maskScripts(text)
-	} else {
-		masked, _ = maskJS(text)
-	}
+	masked, _ := jsMask(strings.ToLower(path.Ext(file)), text)
 	var out []string
-	for _, m := range jsImport.FindAllStringSubmatchIndex(masked, -1) {
-		for g := 1; g <= 4; g++ {
-			if m[2*g] >= 0 {
-				out = append(out, text[m[2*g]:m[2*g+1]])
-			}
+	jsScanSites(file, text, masked, func(site Import, _ jsSiteMode, _ string) {
+		if site.Unknown == "" {
+			out = append(out, site.Spec)
 		}
-	}
+	})
 	return out
 }
 
@@ -519,7 +511,6 @@ func unresolvedImports(file, text string, targets []importTarget, res Resolution
 }
 
 var (
-	jsImport = regexp.MustCompile(`(?m)\b(?:import|export)\s[^'"` + "`" + `;()]*?\bfrom\s*['"]([^'"\n]*)['"]|\bimport\s*\(\s*['"]([^'"\n]*)['"]\s*\)|\brequire\s*\(\s*['"]([^'"\n]*)['"]\s*\)|(?:^|[;{}])\s*import\s*['"]([^'"\n]*)['"]`)
 	pyFrom   = regexp.MustCompile(`(?m)(?:^|[;:])[ \t]*from\s+(\.*)([A-Za-z_][\w.]*)?\s+import\b[ \t]*(\([^)]*\)|[^\n;]*)`)
 	pyImport = regexp.MustCompile(`(?m)(?:^|[;:])[ \t]*import[ \t]+([^\n;]+)`)
 	pyName   = regexp.MustCompile(`^[A-Za-z_][\w.]*$`)
@@ -548,26 +539,15 @@ func imports(file, text string, modules GoModules) (out []importTarget, problem 
 			}
 		}
 	case ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".vue", ".svelte":
-		masked, ok := "", true
-		if ext == ".vue" || ext == ".svelte" {
-			masked, ok = maskScripts(text)
-		} else {
-			masked, ok = maskJS(text)
-		}
+		masked, ok := jsMask(ext, text)
 		if !ok {
-			problem = &Finding{Kind: KindUnparsed, File: file, Reason: "a comment or template literal never ends"}
+			problem = &Finding{Kind: KindUnparsed, File: file, Reason: "a JavaScript literal or comment never ends"}
 		}
-		for _, m := range jsImport.FindAllStringSubmatchIndex(masked, -1) {
-			spec := ""
-			for g := 1; g <= 4; g++ {
-				if m[2*g] >= 0 {
-					spec = text[m[2*g]:m[2*g+1]]
-				}
+		jsScanSites(file, text, masked, func(site Import, _ jsSiteMode, _ string) {
+			if site.Unknown == "" && jsRelative(site.Spec) {
+				out = append(out, importTarget{site.Spec, clean(path.Join(dir, site.Spec))})
 			}
-			if strings.HasPrefix(spec, "./") || strings.HasPrefix(spec, "../") {
-				out = append(out, importTarget{spec, clean(path.Join(dir, spec))})
-			}
-		}
+		})
 	case ".py":
 		masked, ok := maskPython(text)
 		if !ok {

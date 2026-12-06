@@ -142,7 +142,7 @@ func TestJSExtraSites(t *testing.T) {
 	files := map[string]string{
 		"lib/a.js": "",
 		"lib/b.js": "",
-		"x.js": "const p = require.resolve('./lib/a', { paths: [] })\n" +
+		"x.js": "const p = require.resolve('./lib/a')\n" +
 			"const b = require(`./lib/b`)\n" +
 			"const c = import(`./lib/${name}`)\n" +
 			"const d = require(name)\n" +
