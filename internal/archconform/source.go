@@ -177,7 +177,9 @@ func maskScripts(src string) (string, bool) {
 	ok := true
 	b := []byte(src)
 	blankAll := func(from, to int) { blank(b, from, to) }
-	lower := strings.ToLower(src)
+	// Only ASCII letters are lowered, so every offset found in lower is the
+	// same offset in src: strings.ToLower can change a character's length.
+	lower := asciiLower(src)
 	pos := 0
 	for {
 		open := strings.Index(lower[pos:], "<script")
@@ -207,6 +209,17 @@ func maskScripts(src string) (string, bool) {
 		}
 	}
 	return string(b), ok
+}
+
+// asciiLower lowers ASCII letters only and keeps every byte where it was.
+func asciiLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if c >= 'A' && c <= 'Z' {
+			b[i] = c + 'a' - 'A'
+		}
+	}
+	return string(b)
 }
 
 // maskPython masks Python source: "#" comments and every string literal,

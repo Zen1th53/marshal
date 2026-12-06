@@ -105,3 +105,67 @@ func TestGoModule(t *testing.T) {
 		t.Fatal("module path not read")
 	}
 }
+
+// The path index answers exactly what a scan of every declared path did:
+// the most specific declared path wins and the first part to declare a
+// path keeps it.
+func TestOwnerIndexMatchesAScanOfEveryPath(t *testing.T) {
+	c := projectcontext.Contract{Components: []projectcontext.Component{
+		{ID: "root", Paths: []string{"."}},
+		{ID: "web", Paths: []string{"web", "./shared/ui/"}},
+		{ID: "login", Paths: []string{"web/login"}, Parent: "web"},
+		{ID: "dup", Paths: []string{"web/login"}},
+		{ID: "gone", Paths: []string{"web/login/old"}, Removed: true},
+		{ID: "store", Paths: []string{"internal/store", "internal/store/s.go"}},
+	}}
+	scan := func(p string) string {
+		p = clean(p)
+		best, length := "", -1
+		for _, v := range c.Components {
+			if v.Removed {
+				continue
+			}
+			for _, q := range v.Paths {
+				q = clean(q)
+				if (q == "." || p == q || strings.HasPrefix(p, q+"/")) && len(q) > length {
+					best, length = v.ID, len(q)
+				}
+			}
+		}
+		return best
+	}
+	m := NewMap(c)
+	for _, p := range []string{"web/a.ts", "web/login/f.ts", "web/login/old/x.ts", "shared/ui/b.tsx", "shared/c.ts", "internal/store/s.go", "internal/store/t.go", "README.md", ".", "./web/login", "web"} {
+		if got, want := m.Owner(p), scan(p); got != want {
+			t.Errorf("Owner(%q) = %q, a scan says %q", p, got, want)
+		}
+	}
+	if got := strings.Join(m.Ancestors("login"), ","); got != "login,web" {
+		t.Errorf("Ancestors(login) = %s", got)
+	}
+}
+
+// A line reference of the right shape that is not a valid line is a
+// failure, not text to skip.
+func TestMalformedCitesAndAnchors(t *testing.T) {
+	for ref, want := range map[string]bool{"calc.py:0": true, "calc.py:8-2": true, "pkg/x.go:3-": true, "calc.py:2": false, "calc.py": false, "diff": false, "task:T1:architecture:conforms": false, "Store:1": false, "sha256:12": false} {
+		if got := MalformedCite(ref); got != want {
+			t.Errorf("MalformedCite(%q) = %v, want %v", ref, got, want)
+		}
+	}
+	read := func(p string) (string, bool) { return "a\nb\n", p == "calc.py" }
+	missing, unverified := CheckAnchors([]string{"calc.py:0 the sum", "calc.py:2-1 add", "calc.py:1 ok", "the store keeps orders"}, read)
+	if len(missing) != 2 || len(unverified) != 1 {
+		t.Fatalf("missing = %+v unverified = %+v, want both malformed anchors missing", missing, unverified)
+	}
+	report, err := CheckTree(projectcontext.Contract{SourceAnchors: []string{"calc.py:0 sum"}, Components: []projectcontext.Component{{ID: "calc", Paths: []string{"calc.py"}}}}, Tree{Commit: "c", Files: []string{"calc.py"}, Read: func(paths []string) (map[string]string, error) {
+		out := map[string]string{}
+		for _, p := range paths {
+			out[p] = "x = 1\n"
+		}
+		return out, nil
+	}})
+	if err != nil || report.Status != Drifted {
+		t.Fatalf("report = %+v, %v; a malformed anchor must fail the tree", report, err)
+	}
+}

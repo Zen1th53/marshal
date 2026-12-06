@@ -452,7 +452,7 @@ func TestArchitectureReviewCitesMustResolve(t *testing.T) {
 	if strings.Join(resolved, " ") != "calc.py:1-2 calc.py:2 pkg/x.go:1" {
 		t.Fatalf("resolved = %v", resolved)
 	}
-	for _, fake := range []string{"invented.go:1", "calc.py:3", "calc.py:1-9", "link.py:1", "pkg/x.go:2", "pkg/missing.go:1"} {
+	for _, fake := range []string{"invented.go:1", "calc.py:3", "calc.py:1-9", "link.py:1", "pkg/x.go:2", "pkg/missing.go:1", "calc.py:0", "calc.py:2-1"} {
 		if _, err := verifyArchitectureCites(t.Context(), workspace, head, [][]string{{"calc.py:1"}, {"workspace:tree", fake}}); err == nil {
 			t.Errorf("fake cite %s accepted", fake)
 		}

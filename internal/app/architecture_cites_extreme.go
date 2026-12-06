@@ -28,6 +28,9 @@ func verifyArchitectureCites(ctx context.Context, workspace, head string, refs [
 			if _, seen := cites[ref]; seen {
 				continue
 			}
+			if archconform.MalformedCite(ref) {
+				return nil, fmt.Errorf("architecture review cites %s, which is not a valid file line (lines start at 1 and a range runs forward)", ref)
+			}
 			cite, ok := archconform.ParseCite(ref)
 			if !ok || cite.Start == 0 {
 				continue

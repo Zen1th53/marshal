@@ -164,7 +164,7 @@ func TestEveryRevisionMustCoverTheProjectAndResolveAnchors(t *testing.T) {
 	if err := r.ValidateProjectContractSubmission(t.Context(), next); err != nil {
 		t.Fatalf("existing anchors refused: %v", err)
 	}
-	for _, fake := range []string{"internal/store/s.go:40 past the end", "internal/store/gone.go:1 no such file"} {
+	for _, fake := range []string{"internal/store/s.go:40 past the end", "internal/store/gone.go:1 no such file", "internal/store/s.go:0 line zero", "internal/store/s.go:3-1 a backwards range"} {
 		next.SourceAnchors = []string{fake}
 		if err := r.ValidateProjectContractSubmission(t.Context(), next); err == nil || !strings.Contains(err.Error(), "does not resolve") {
 			t.Fatalf("anchor %q accepted: %v", fake, err)

@@ -345,15 +345,47 @@ func (c Cite) Resolve(text string, exists bool) string {
 	return ""
 }
 
+var lineRefPattern = regexp.MustCompile(`^([A-Za-z0-9_][A-Za-z0-9_./-]*):[0-9][0-9-]*$`)
+
+// LooksLikeCite reports whether ref has the shape of a file-line reference
+// ("calc.py:2", "pkg/x.go:3-1"): a path with an extension or a "/", then ":"
+// and a digit. A ref of that shape that ParseCite refuses (line 0, a range
+// that runs backwards) is malformed, never a reference to skip.
+func LooksLikeCite(ref string) bool {
+	m := lineRefPattern.FindStringSubmatch(strings.TrimSpace(ref))
+	return m != nil && (strings.Contains(m[1], "/") || path.Ext(m[1]) != "")
+}
+
+// MalformedCite reports whether ref looks like a file-line reference but is
+// not a valid one.
+func MalformedCite(ref string) bool {
+	if !LooksLikeCite(ref) {
+		return false
+	}
+	_, ok := ParseCite(ref)
+	return !ok
+}
+
+// anchorHead is the first word of a source anchor, where its cite is.
+func anchorHead(anchor string) string {
+	fields := strings.Fields(anchor)
+	if len(fields) == 0 {
+		return ""
+	}
+	return strings.TrimRight(fields[0], ",;")
+}
+
 // AnchorCite reads the cite at the start of a source anchor such as
 // "calc.go:1-4 package calc, func Add".
 func AnchorCite(anchor string) (Cite, bool) {
-	fields := strings.Fields(anchor)
-	if len(fields) == 0 {
+	head := anchorHead(anchor)
+	if head == "" {
 		return Cite{}, false
 	}
-	return ParseCite(strings.TrimRight(fields[0], ",;"))
+	return ParseCite(head)
 }
+
+const malformedAnchor = "the line reference is malformed (lines start at 1 and a range runs forward)"
 
 // checkAnchors resolves each source anchor that names a path. An anchor that
 // names none is unknown, never a pass.
@@ -386,7 +418,11 @@ func checkAnchors(anchors, files []string, read func([]string) (map[string]strin
 	for _, a := range anchors {
 		c, ok := cites[a]
 		if !ok {
-			out = append(out, Finding{Kind: KindUnverifiedAnchor, File: a})
+			if MalformedCite(anchorHead(a)) {
+				out = append(out, Finding{Kind: KindMissingAnchor, File: a, Reason: malformedAnchor})
+			} else {
+				out = append(out, Finding{Kind: KindUnverifiedAnchor, File: a})
+			}
 			continue
 		}
 		text, readable := texts[c.Path]
@@ -407,7 +443,11 @@ func CheckAnchors(anchors []string, read Source) (missing, unverified []Finding)
 	for _, a := range anchors {
 		c, ok := AnchorCite(a)
 		if !ok {
-			unverified = append(unverified, Finding{Kind: KindUnverifiedAnchor, File: a})
+			if MalformedCite(anchorHead(a)) {
+				missing = append(missing, Finding{Kind: KindMissingAnchor, File: a, Reason: malformedAnchor})
+			} else {
+				unverified = append(unverified, Finding{Kind: KindUnverifiedAnchor, File: a})
+			}
 			continue
 		}
 		text, exists := read(c.Path)

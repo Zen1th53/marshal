@@ -64,7 +64,7 @@ func (f Finding) String() string {
 	case KindNoGoModule:
 		return fmt.Sprintf("%s: no go.mod resolves its imports", f.File)
 	case KindLegacyDependencies:
-		return "the accepted architecture declares no dependency and predates explicit allow-lists, so dependency rules are not enforced; submit a revision to enforce them"
+		return "the accepted architecture declares no dependency and predates explicit allow-lists: uses of another part already in the code are only recorded, a hand-in, merge or delivery that adds one is returned, and the next accepted revision makes the lists explicit"
 	case KindUnimplemented:
 		return fmt.Sprintf("part %s has no file", f.Part)
 	case KindUnverifiedAnchor:
@@ -78,13 +78,22 @@ type Map struct {
 	contract projectcontext.Contract
 	parent   map[string]string
 	deps     map[string]map[string]bool
+	// paths indexes every declared path of an active part to its owner, so
+	// Owner walks a file's directories instead of scanning every part.
+	paths map[string]string
 }
 
 func NewMap(c projectcontext.Contract) *Map {
-	m := &Map{contract: c, parent: map[string]string{}, deps: map[string]map[string]bool{}}
+	m := &Map{contract: c, parent: map[string]string{}, deps: map[string]map[string]bool{}, paths: map[string]string{}}
 	for _, v := range c.Components {
 		if v.Removed {
 			continue
+		}
+		for _, q := range v.Paths {
+			// The first part to declare a path keeps it.
+			if q = clean(q); m.paths[q] == "" {
+				m.paths[q] = v.ID
+			}
 		}
 		m.parent[v.ID] = v.Parent
 		m.deps[v.ID] = map[string]bool{}
@@ -101,21 +110,25 @@ func (m *Map) Owner(p string) string {
 	return owner
 }
 
+// owner is the owner of p and the length of the path that matched (0 for the
+// repository root "."), or "" and -1. It walks p and its directories up to
+// the root, so the most specific declared path wins.
 func (m *Map) owner(p string) (string, int) {
-	p = clean(p)
-	best, length := "", -1
-	for _, v := range m.contract.Components {
-		if v.Removed {
-			continue
-		}
-		for _, q := range v.Paths {
-			q = clean(q)
-			if (q == "." || p == q || strings.HasPrefix(p, q+"/")) && len(q) > length {
-				best, length = v.ID, len(q)
+	for x := clean(p); ; x = path.Dir(x) {
+		if id := m.paths[x]; id != "" {
+			if x == "." {
+				return id, 0
 			}
+			return id, len(x)
+		}
+		if x == "." || x == "/" || x == ".." {
+			break
 		}
 	}
-	return best, length
+	if id := m.paths["."]; id != "" {
+		return id, 0
+	}
+	return "", -1
 }
 
 // DeclaresDependencies reports whether any part declares a dependency.
@@ -160,6 +173,9 @@ func (m *Map) ancestors(id string) []string {
 	}
 	return chain
 }
+
+// Ancestors is id followed by the parts that contain it, innermost first.
+func (m *Map) Ancestors(id string) []string { return m.ancestors(id) }
 
 // Contains reports whether container is id or contains it.
 func (m *Map) Contains(container, id string) bool {
@@ -285,10 +301,11 @@ func CheckFiles(m *Map, files []string, taskParts []string, modules GoModules, r
 type importTarget struct{ spec, path string }
 
 var (
-	jsImport = regexp.MustCompile(`(?m)\b(?:import|export)\s[^'"` + "`" + `;()]*?\bfrom\s*['"]([^'"\n]*)['"]|\bimport\s*\(\s*['"]([^'"\n]*)['"]\s*\)|\brequire\s*\(\s*['"]([^'"\n]*)['"]\s*\)|^\s*import\s*['"]([^'"\n]*)['"]`)
-	pyFrom   = regexp.MustCompile(`(?m)(?:^|[;:])[ \t]*from\s+(\.*)([A-Za-z_][\w.]*)?\s+import\b`)
+	jsImport = regexp.MustCompile(`(?m)\b(?:import|export)\s[^'"` + "`" + `;()]*?\bfrom\s*['"]([^'"\n]*)['"]|\bimport\s*\(\s*['"]([^'"\n]*)['"]\s*\)|\brequire\s*\(\s*['"]([^'"\n]*)['"]\s*\)|(?:^|[;{}])\s*import\s*['"]([^'"\n]*)['"]`)
+	pyFrom   = regexp.MustCompile(`(?m)(?:^|[;:])[ \t]*from\s+(\.*)([A-Za-z_][\w.]*)?\s+import\b[ \t]*(\([^)]*\)|[^\n;]*)`)
 	pyImport = regexp.MustCompile(`(?m)(?:^|[;:])[ \t]*import[ \t]+([^\n;]+)`)
 	pyName   = regexp.MustCompile(`^[A-Za-z_][\w.]*$`)
+	pyIdent  = regexp.MustCompile(`^[A-Za-z_]\w*$`)
 )
 
 // imports are the repository paths a file uses, by language. Only imports
@@ -347,7 +364,24 @@ func imports(file, text string, modules GoModules) (out []importTarget, problem 
 					base = path.Dir(base)
 				}
 			}
-			out = append(out, importTarget{dots + name, clean(path.Join(base, strings.ReplaceAll(name, ".", "/")))})
+			module := clean(path.Join(base, strings.ReplaceAll(name, ".", "/")))
+			out = append(out, importTarget{dots + name, module})
+			// "from . import store" names a module, not a symbol: each
+			// imported name is also a candidate submodule of the package. A
+			// name that is a symbol resolves to the package's own owner.
+			for _, imported := range strings.Split(strings.Trim(strings.TrimSpace(m[3]), "()"), ",") {
+				imported = strings.TrimSpace(imported)
+				if i := strings.IndexAny(imported, " \t\n"); i >= 0 {
+					imported = imported[:i] // "a as b"
+				}
+				if pyIdent.MatchString(imported) {
+					spec := dots + imported
+					if name != "" {
+						spec = dots + name + "." + imported
+					}
+					out = append(out, importTarget{spec, clean(path.Join(module, imported))})
+				}
+			}
 		}
 		for _, m := range pyImport.FindAllStringSubmatch(masked, -1) {
 			for _, name := range strings.Split(m[1], ",") {
