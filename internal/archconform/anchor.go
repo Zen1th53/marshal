@@ -161,6 +161,7 @@ func jsSymbols(masked string) map[string]int {
 			}
 		}
 		opened := max(depth+strings.Count(line, "{")-strings.Count(line, "}"), 0)
+		members, memberDepth := line, depth
 		switch {
 		case depth == 0:
 			owner = ""
@@ -177,20 +178,44 @@ func jsSymbols(masked string) map[string]int {
 				add(m[1] + "." + m[2])
 				pending = ""
 			}
-			if pending != "" && strings.Contains(line, "{") {
-				if opened > 0 {
-					owner = pending
-				}
+			if _, rest, found := strings.Cut(line, "{"); pending != "" && found {
+				owner = pending
 				pending = ""
+				members, memberDepth = rest, 1
 			}
-		case depth == 1 && owner != "":
-			if m := jsMember.FindStringSubmatch(line); m != nil && !jsNotAMember[m[1]] {
-				add(owner + "." + m[1])
-			}
+		}
+		if owner != "" {
+			jsClassMembers(members, memberDepth, func(name string) { add(owner + "." + name) })
 		}
 		depth = opened
 	}
 	return out
+}
+
+// A member can start at the opening brace, on a new line, or immediately
+// after a member ends. Declarations inside method bodies stay out of the scan.
+func jsClassMembers(line string, depth int, add func(string)) {
+	atMember := depth == 1
+	for i := 0; i < len(line); i++ {
+		if atMember {
+			if m := jsMember.FindStringSubmatch(line[i:]); m != nil && !jsNotAMember[m[1]] {
+				add(m[1])
+			}
+			atMember = false
+		}
+		switch line[i] {
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return
+			}
+			atMember = depth == 1
+		case ';':
+			atMember = depth == 1
+		}
+	}
 }
 
 var (

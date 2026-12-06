@@ -1,13 +1,14 @@
 package archconform
 
 import (
+	"errors"
+	"fmt"
 	"go/ast"
 	"go/build/constraint"
 	"go/parser"
 	"go/token"
 	"path"
 	"sort"
-	"strconv"
 	"strings"
 )
 
@@ -26,7 +27,7 @@ var (
 // name_GOOS_GOARCH.go) and what its header says (a //go:build line, or the
 // older // +build lines). Marshal reads the file whatever the constraint
 // says; the constraint only labels the uses found in it.
-func goConstraint(file, text string) string {
+func goConstraint(file, text string) (string, error) {
 	// Every term must hold; one said twice (open_linux.go with
 	// //go:build linux) is said once.
 	var all constraint.Expr
@@ -64,23 +65,28 @@ func goConstraint(file, text string) string {
 			and(&constraint.TagExpr{Tag: parts[n-1]})
 		}
 	}
-	if x := goHeaderConstraint(text); x != nil {
+	x, err := goHeaderConstraint(text)
+	if err != nil {
+		return "", err
+	}
+	if x != nil {
 		and(x)
 	}
 	if all == nil {
-		return ""
+		return "", nil
 	}
 	// A single header tag can share the source string's storage. Keep only
 	// the constraint so extracted facts do not retain oversized source files.
-	return strings.Clone(all.String())
+	return strings.Clone(all.String()), nil
 }
 
 // goHeaderConstraint reads the constraint a file's header states, the way
 // the go command reads it. A //go:build line anywhere above the first code
-// decides alone (two of them are refused by the go command, so they label
-// nothing). Without one, every // +build line counts that stands above the
+// decides alone, and a second one is an error. Without one, every
+// // +build line counts that stands above the
 // last blank line before the first line that is not a // comment.
-func goHeaderConstraint(text string) constraint.Expr {
+func goHeaderConstraint(text string) (constraint.Expr, error) {
+	text = strings.TrimPrefix(text, "\ufeff")
 	goBuild := ""
 	end := 0
 	ended, inBlock := false, false
@@ -103,7 +109,7 @@ lines:
 		}
 		if !inBlock && constraint.IsGoBuild(line) {
 			if goBuild != "" {
-				return nil
+				return nil, errors.New("multiple //go:build comments")
 			}
 			goBuild = line
 		}
@@ -131,9 +137,9 @@ lines:
 	if goBuild != "" {
 		x, err := constraint.Parse(goBuild)
 		if err != nil {
-			return nil
+			return nil, fmt.Errorf("parsing //go:build line: %w", err)
 		}
-		return x
+		return x, nil
 	}
 	var all constraint.Expr
 	for _, line := range strings.Split(text[:end], "\n") {
@@ -151,39 +157,22 @@ lines:
 			all = &constraint.AndExpr{X: all, Y: x}
 		}
 	}
-	return all
+	return all, nil
 }
 
-// goUsedNames are the names a file uses from each of its imports
-// (pkg.Name), by import path, each name once, in name order. They are text
-// for a connection's description only: no edge depends on them. A file that
-// does not parse whole gives none.
-func goUsedNames(file, text string) map[string][]string {
-	f, err := parser.ParseFile(token.NewFileSet(), file, text, parser.SkipObjectResolution)
+// goSelectors collects selectors whose receiver could name an import.
+// Resolution matches those identifiers to the aliases or package clauses
+// proved by the repository. A file that does not parse whole gives none.
+func goSelectors(file, text string) map[string][]string {
+	f, err := parser.ParseFile(token.NewFileSet(), file, text, 0)
 	if err != nil || f == nil {
 		return nil
 	}
-	local := map[string]string{} // the name the file uses for an import -> its path
-	for _, spec := range f.Imports {
-		p, err := strconv.Unquote(spec.Path.Value)
-		if err != nil {
-			continue
-		}
-		name := path.Base(p)
-		if spec.Name != nil {
-			name = spec.Name.Name
-		} else if strings.HasPrefix(name, "v") && len(name) > 1 && strings.Trim(name[1:], "0123456789") == "" {
-			// A major-version directory ("example.com/lib/v2") is not the
-			// package name.
-			name = path.Base(path.Dir(p))
-		}
-		if name == "_" || name == "." {
-			continue
-		}
-		local[name] = p
-	}
-	if len(local) == 0 {
-		return nil
+	// Imports belong to the file scope. The parser resolves declarations
+	// within the file but leaves references to imported packages unresolved.
+	unresolved := make(map[*ast.Ident]bool, len(f.Unresolved))
+	for _, name := range f.Unresolved {
+		unresolved[name] = true
 	}
 	seen := map[string]map[string]bool{}
 	ast.Inspect(f, func(n ast.Node) bool {
@@ -191,22 +180,20 @@ func goUsedNames(file, text string) map[string][]string {
 		if !ok {
 			return true
 		}
-		if x, ok := sel.X.(*ast.Ident); ok {
-			if p, imported := local[x.Name]; imported {
-				if seen[p] == nil {
-					seen[p] = map[string]bool{}
-				}
-				seen[p][sel.Sel.Name] = true
+		if x, ok := sel.X.(*ast.Ident); ok && unresolved[x] {
+			if seen[x.Name] == nil {
+				seen[x.Name] = map[string]bool{}
 			}
+			seen[x.Name][sel.Sel.Name] = true
 		}
 		return true
 	})
 	out := map[string][]string{}
-	for p, names := range seen {
+	for receiver, names := range seen {
 		for name := range names {
-			out[p] = append(out[p], name)
+			out[receiver] = append(out[receiver], name)
 		}
-		sort.Strings(out[p])
+		sort.Strings(out[receiver])
 	}
 	return out
 }

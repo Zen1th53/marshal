@@ -159,7 +159,15 @@ func reasonText(reason string) string {
 	case ReasonPackageNotExported:
 		return "the package does not export that subpath for this request"
 	case ReasonModuleMismatch:
-		return "a replace directive points it at a directory with no go.mod that declares that module"
+		return "a replace directive points it at a directory with no go.mod"
+	case ReasonGoModuleUnavailable:
+		return "a Go module or workspace manifest needed to resolve it is unavailable or invalid"
+	case ReasonGoModuleUnselected:
+		return "the Go build does not select a repository module that could supply it"
+	case ReasonGoModuleAmbiguous:
+		return "more than one selected Go module supplies it"
+	case ReasonGoBuildUndecided:
+		return "the files that can share the importing Go build cannot all be determined"
 	}
 	return reason
 }

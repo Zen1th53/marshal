@@ -16,26 +16,9 @@ const EngineVersion = 1
 
 var errNoReader = errors.New("archconform: tree has no reader")
 
-// packageOwners are the parts owning the source files an import of a
-// directory names together: for a Go package its non-test files (every Go
-// file when it has only tests), for a Python namespace package the modules
-// directly in it. The most specific owner of each file counts, so a package
-// split across parts is charged to each of them.
-func (m *Map) packageOwners(s *Snapshot, dir string) []string {
-	files := s.goDirs[dir]
-	if len(files) == 0 {
-		files = s.pyDirs[dir]
-	} else {
-		var lib []string
-		for _, f := range files {
-			if !strings.HasSuffix(f, "_test.go") {
-				lib = append(lib, f)
-			}
-		}
-		if len(lib) > 0 {
-			files = lib
-		}
-	}
+// packageOwners charges a package split across parts to the most specific
+// owner of each of its selected files.
+func (m *Map) packageOwners(files []string) []string {
 	seen := map[string]bool{}
 	var out []string
 	for _, f := range files {
@@ -50,7 +33,7 @@ func (m *Map) packageOwners(s *Snapshot, dir string) []string {
 
 // siteOwners are the parts one import site uses: the owner of the file it
 // names, or the owners of the package directory it names.
-func (m *Map) siteOwners(s *Snapshot, site Import) []string {
+func (m *Map) siteOwners(s *Snapshot, language string, site Import) []string {
 	switch {
 	case site.Asset, site.External, site.Unknown != "":
 		return nil
@@ -59,7 +42,10 @@ func (m *Map) siteOwners(s *Snapshot, site Import) []string {
 			return []string{owner}
 		}
 	case site.Package != "":
-		return m.packageOwners(s, site.Package)
+		if language == "Go" {
+			return m.packageOwners(site.goTargets)
+		}
+		return m.packageOwners(s.pyDirs[site.Package])
 	}
 	return nil
 }
@@ -74,7 +60,7 @@ func (m *Map) fileUses(s *Snapshot, owner string, facts *FileFacts, visit func(s
 		return
 	}
 	for _, site := range facts.Imports {
-		for _, used := range m.siteOwners(s, site) {
+		for _, used := range m.siteOwners(s, facts.Language, site) {
 			if used == owner || m.Contains(owner, used) || m.Contains(used, owner) {
 				continue
 			}
@@ -95,8 +81,12 @@ func (m *Map) fileFindings(s *Snapshot, file, owner string, facts *FileFacts, ob
 		unknowns = append(unknowns, problem)
 	}
 	for _, site := range facts.Imports {
-		if site.Unknown != "" {
-			unknowns = append(unknowns, Finding{Kind: KindUnresolvedImport, File: file, Part: owner, Import: site.Spec, Line: site.Line, Reason: site.Unknown, Constraint: site.Constraint})
+		reason := site.Unknown
+		if site.goBuildUnknown {
+			reason = ReasonGoBuildUndecided
+		}
+		if reason != "" {
+			unknowns = append(unknowns, Finding{Kind: KindUnresolvedImport, File: file, Part: owner, Import: site.Spec, Line: site.Line, Reason: reason, Constraint: site.Constraint})
 		}
 	}
 	seen := map[string]bool{}

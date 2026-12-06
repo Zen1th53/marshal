@@ -117,7 +117,9 @@ func newSnapshot(t Tree, scope Scope, legacyScope bool) (*Snapshot, error) {
 		s.sources = append(s.sources, f)
 		switch strings.ToLower(path.Ext(f)) {
 		case ".go":
-			s.goDirs[path.Dir(f)] = append(s.goDirs[path.Dir(f)], f)
+			if s.modes[f] != modeSubmodule {
+				s.goDirs[path.Dir(f)] = append(s.goDirs[path.Dir(f)], f)
+			}
 		case ".py":
 			s.pyDirs[path.Dir(f)] = append(s.pyDirs[path.Dir(f)], f)
 		}
@@ -270,24 +272,37 @@ type goIndex struct {
 	// byPath maps a module path to the directories declaring it, the
 	// shallowest first.
 	byPath map[string][]string
-	// byDir maps a go.mod's directory to its module path.
-	byDir map[string]string
-	// replaces maps a go.mod's directory to the module paths its replace
-	// directives point at a local directory.
-	replaces map[string]map[string]string
-	// works are the directories a go.work uses, by the go.work's directory.
-	works map[string][]string
+	// A nil manifest marks an indexed path whose contents are unavailable
+	// or invalid. Its absence would change how imports resolve.
+	mods       map[string]*goMod
+	works      map[string]*goWork
+	standalone map[string]*goModuleSet
+	workspace  map[string]*goModuleSet
 }
 
 func (s *Snapshot) readGoModules() error {
-	s.modules = goIndex{byPath: map[string][]string{}, byDir: map[string]string{}, replaces: map[string]map[string]string{}, works: map[string][]string{}}
+	s.modules = goIndex{
+		byPath: map[string][]string{}, mods: map[string]*goMod{}, works: map[string]*goWork{},
+		standalone: map[string]*goModuleSet{}, workspace: map[string]*goModuleSet{},
+	}
 	var manifests []string
 	for _, f := range s.files {
-		if base := path.Base(f); (base == "go.mod" || base == "go.work") && s.scope.Holds(f) && s.modes[f] == "" {
+		if !s.scope.Holds(f) {
+			continue
+		}
+		switch path.Base(f) {
+		case "go.mod":
+			s.modules.mods[path.Dir(f)] = nil
+		case "go.work":
+			s.modules.works[path.Dir(f)] = nil
+		default:
+			continue
+		}
+		if s.modes[f] == "" {
 			manifests = append(manifests, f)
 		}
 	}
-	if len(manifests) == 0 || s.read == nil {
+	if s.read == nil {
 		return nil
 	}
 	for start := 0; start < len(manifests); start += ReadChunk {
@@ -303,17 +318,13 @@ func (s *Snapshot) readGoModules() error {
 				continue
 			}
 			if path.Base(f) == "go.work" {
-				s.modules.works[dir] = goWorkUses(text, dir)
+				s.modules.works[dir] = parseGoWork(f, text)
 				continue
 			}
-			mod := parseGoMod(text, dir)
-			if mod.module == "" {
-				continue
-			}
-			s.modules.byDir[dir] = mod.module
-			s.modules.byPath[mod.module] = append(s.modules.byPath[mod.module], dir)
-			if len(mod.replaces) > 0 {
-				s.modules.replaces[dir] = mod.replaces
+			if mod := parseGoMod(f, text); mod != nil {
+				s.modules.mods[dir] = mod
+				name := mod.file.Module.Mod.Path
+				s.modules.byPath[name] = append(s.modules.byPath[name], dir)
 			}
 		}
 	}
@@ -326,6 +337,14 @@ func (s *Snapshot) readGoModules() error {
 		})
 		s.modules.byPath[module] = dirs
 	}
+	for dir := range s.modules.mods {
+		s.modules.standalone[dir] = s.newGoModuleSet([]string{dir}, nil)
+	}
+	for dir, work := range s.modules.works {
+		if work != nil {
+			s.modules.workspace[dir] = s.newGoModuleSet(work.uses, work)
+		}
+	}
 	return nil
 }
 
@@ -333,7 +352,7 @@ func (s *Snapshot) readGoModules() error {
 // one at or above its directory. ok is false when no go.mod does.
 func (s *Snapshot) moduleOf(file string) (dir string, ok bool) {
 	for d := path.Dir(clean(file)); ; d = path.Dir(d) {
-		if _, found := s.modules.byDir[d]; found {
+		if _, found := s.modules.mods[d]; found {
 			return d, true
 		}
 		if d == "." || d == "/" {
