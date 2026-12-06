@@ -12,6 +12,8 @@ import (
 // Only a deliberate single key press acts on the Board:
 //
 //   - A letter that came in one read with another letter or Enter (Burst),
+//     except a / that starts it (it opens the command line, which the rest
+//     is typed into),
 //     a different letter close behind another (typingGap), a Space close
 //     behind a letter (typingSpaceGap), a paste, and every key while typing
 //     was just seen (typingHold, which each such key extends) are typed
@@ -146,6 +148,15 @@ func (w *Workspace) boardTypingKey(event KeyEvent) bool {
 	case KeyPaste:
 		typing = true
 	case KeyRune:
+		if event.Rune == '/' {
+			// / opens the command line, where the text after it goes: a
+			// command typed in one go, or right after text written to the
+			// Marshal, reaches it. Inside text typed on the Board it is
+			// typed too (the hold).
+			typing = pending != nil || stamped && now.Before(g.holdUntil)
+			g.lastAt, g.lastRune = event.At, event.Rune
+			break
+		}
 		typing = event.Burst || pending != nil
 		if stamped {
 			if now.Before(g.holdUntil) {

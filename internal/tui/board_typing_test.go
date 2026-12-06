@@ -420,3 +420,24 @@ func TestPaletteStopAsksFirst(t *testing.T) {
 		})
 	}
 }
+
+// A command typed in one go (/view classic, Enter) opens the command line
+// with its / and reaches it; the same / inside typed text is typed.
+func TestSlashStartsACommandTypedInOneGo(t *testing.T) {
+	ctx := context.Background()
+	w := quitTestWorkspace(t)
+	at := time.Now()
+	if w.boardTypingKey(KeyEvent{Type: KeyRune, Rune: '/', At: at, Burst: true}) {
+		t.Fatal("a / starting a command typed in one go was dropped as typing")
+	}
+	w = quitTestWorkspace(t)
+	w.typing.lastAt, w.typing.lastRune = at, 't'
+	if w.boardTypingKey(KeyEvent{Type: KeyRune, Rune: '/', At: at.Add(80 * time.Millisecond), Burst: true}) {
+		t.Fatal("a / right after text written to the Marshal was dropped as typing")
+	}
+	w = quitTestWorkspace(t)
+	w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'h', At: at, Burst: true})
+	if !w.boardTypingKey(KeyEvent{Type: KeyRune, Rune: '/', At: at.Add(50 * time.Millisecond), Burst: true}) {
+		t.Fatal("a / inside typed text was not typed")
+	}
+}
