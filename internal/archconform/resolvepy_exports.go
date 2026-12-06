@@ -337,10 +337,16 @@ func pyPathMayChange(text string, tokens []pyToken, at int) bool {
 	return next < len(tokens) && strings.ContainsRune("=:+-*/&|^", rune(tokens[next].kind))
 }
 
-func (s *Snapshot) pyBoundAttribute(importer, file, name string, line int) bool {
+func (s *Snapshot) pyBoundAttribute(importer, file, name string, line int, relative bool) bool {
 	e := s.py.exports[file]
 	at := e.explicit[name]
 	if at == 0 || e.opaque || importer == file && at >= line {
+		return false
+	}
+	// Other clients of an absolute fromlist could load the child and
+	// overwrite the attribute. An initializer that already loaded it
+	// before rebinding the name leaves the child cached.
+	if !relative && (e.loaded[name] == 0 || e.loaded[name] >= at) {
 		return false
 	}
 	for _, star := range e.stars {

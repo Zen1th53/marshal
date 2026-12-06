@@ -34,3 +34,11 @@ func TestPythonInitializerChildImports(t *testing.T) {
 	files["django/models/fields.py"] = "from external import *"
 	assertPythonSites(t, files, "django/models/query.py", "django.models.signals=?py_package_attribute")
 }
+
+func TestPythonRebindingLoadedChild(t *testing.T) {
+	assertPythonSites(t, map[string]string{
+		"src/poetry/layouts/__init__.py": "from .layout import Layout\ndef layout(name): return Layout",
+		"src/poetry/layouts/layout.py":   "class Layout: pass",
+		"tests/conftest.py":              "from poetry.layouts import layout",
+	}, "tests/conftest.py", "poetry.layouts=src/poetry/layouts/__init__.py")
+}

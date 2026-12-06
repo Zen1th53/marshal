@@ -429,7 +429,7 @@ func (s *Snapshot) pyFromModule(file string, m pyModule, dots, name string, impo
 			attributes = append(attributes, n)
 			continue
 		}
-		if dots != "" && s.pyBoundAttribute(file, m.target, n, line) {
+		if s.pyBoundAttribute(file, m.target, n, line, dots != "") {
 			attributes = append(attributes, n)
 			continue
 		}
