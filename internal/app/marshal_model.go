@@ -115,7 +115,7 @@ func (m *MarshalCLI) turn(ctx context.Context, prompt, schema string, out any) e
 	// Resolve and record outside folders before the sealed turn starts: the
 	// evidence write must not happen inside the required-context window.
 	var outsideArgs []string
-	if m.Provider == "claude" {
+	if m.Provider == "claude" || m.Provider == "agy" {
 		outsideArgs = m.outsideReadDirArgs(ctx, base)
 	}
 	var finishContext func() error
@@ -173,6 +173,12 @@ func (m *MarshalCLI) turn(ctx context.Context, prompt, schema string, out any) e
 		if m.ConversationID != "" {
 			args = append(args, "--conversation", m.ConversationID)
 		}
+		// The final check's proof files sit in a temporary folder outside
+		// the project. agy's headless mode denies read_file outside its
+		// workspace, so every final check on agy failed with "read_file
+		// permission denied"; the folders the prompt names are added to
+		// its workspace, as for Claude.
+		args = append(args, agyAddDirArgs(outsideArgs)...)
 	case "codex":
 		file, err := os.CreateTemp("", "marshal-model-schema-*.json")
 		if err != nil {
@@ -561,6 +567,18 @@ type marshalProposedCheck struct {
 // assign tasks to.
 func MarshalWorkers(provider string) []string {
 	return (&MarshalCLI{Provider: provider}).assignableWorkers()
+}
+
+// agyAddDirArgs turns the "--add-dir=<folder>" form used for Claude into
+// agy's "--add-dir <folder>" pairs.
+func agyAddDirArgs(claudeStyle []string) []string {
+	var args []string
+	for _, arg := range claudeStyle {
+		if dir, ok := strings.CutPrefix(arg, "--add-dir="); ok && dir != "" {
+			args = append(args, "--add-dir", dir)
+		}
+	}
+	return args
 }
 
 // draftComponentIDs keeps the architecture part ids of a proposed task's
