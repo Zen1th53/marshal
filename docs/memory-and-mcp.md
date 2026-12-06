@@ -238,8 +238,8 @@ therefore does not mean the caller searched with an empty query.
 | Status warning | at 80% of either the record or the byte budget |
 
 Owner-confirmed memory shares the 112 KiB packet. About seven confirmed records with 16 KiB bodies
-fill it. Confirm, edit and `review-legacy` refuse to go past either cap: tombstone or merge old
-entries first.
+fill it. Confirm, edit, promote and `review-legacy` refuse to go past either cap: tombstone or
+merge old entries first.
 
 ### Memory status
 
@@ -290,7 +290,8 @@ marshal memory recall "endpoints return JSON"
 marshal memory show MEM-12345
 
 # Keep a candidate as durable owner memory (at your terminal; type the
-# last six characters of the ID when asked)
+# last six characters of the ID when asked). It is a confirm: the same
+# checks, notice and audit event
 marshal memory promote MEM-12345
 
 # Confirm a durable agent record as owner memory (at your terminal)

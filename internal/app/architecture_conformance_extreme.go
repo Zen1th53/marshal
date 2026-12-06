@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/projectcontext"
@@ -89,19 +90,6 @@ func (s *MarshalService) architectureHandInCheck(ctx context.Context, t marshal.
 	}
 	m := archconform.NewMap(accepted.Contract)
 	parts := taskArchitectureParts(m, t)
-	touched := make([]string, 0, len(h.FilesTouched))
-	for _, f := range h.FilesTouched {
-		touched = append(touched, architecturePath(f))
-	}
-	code := architectureCodeFiles(touched)
-	// Go imports resolve by every go.mod at the handed-in commit, read only
-	// when a handed-in file is Go.
-	modules := archconform.GoModules{}
-	if len(architectureGoFiles(code)) > 0 {
-		if _, modules, err = architectureCommitModules(ctx, s.Repository, h.ResultCommit); err != nil {
-			return out, fmt.Errorf("architecture: cannot read the handed-in code: %w", err)
-		}
-	}
 	base := t.BaseCommit
 	if base == "" {
 		base = h.BaseCommit
@@ -110,6 +98,19 @@ func (s *MarshalService) architectureHandInCheck(ctx context.Context, t marshal.
 	if base != "" {
 		if changes, err = architectureChangedFiles(ctx, s.Repository, base, h.ResultCommit); err != nil {
 			return out, err
+		}
+	}
+	touched := make([]string, 0, len(h.FilesTouched))
+	for _, f := range h.FilesTouched {
+		touched = append(touched, architecturePath(gitUnquotePath(f)))
+	}
+	code := architectureCodeFiles(touched)
+	// Go imports resolve by every go.mod at the handed-in commit, read only
+	// when a handed-in file is Go.
+	modules := archconform.GoModules{}
+	if len(architectureGoFiles(code)) > 0 {
+		if _, modules, err = architectureCommitModules(ctx, s.Repository, h.ResultCommit); err != nil {
+			return out, fmt.Errorf("architecture: cannot read the handed-in code: %w", err)
 		}
 	}
 	// A task that names no part, and whose files belong to none, may still
@@ -201,6 +202,20 @@ func (s *MarshalService) architectureHandInCheck(ctx context.Context, t marshal.
 		}
 	}
 	return out, nil
+}
+
+// gitUnquotePath reads Git's quoted form of a path ("a/m\\303\\263dulo.py",
+// C-style with octal escapes), which a hand-in recorded before the driver
+// listed its files with -z may carry for a name with non-ASCII bytes. Any
+// other name is returned as it is.
+func gitUnquotePath(p string) string {
+	if len(p) < 2 || p[0] != '"' || p[len(p)-1] != '"' {
+		return p
+	}
+	if unquoted, err := strconv.Unquote(p); err == nil {
+		return unquoted
+	}
+	return p
 }
 
 // taskArchitectureParts are the parts a task builds: its declared

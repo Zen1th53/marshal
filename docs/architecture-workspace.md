@@ -112,16 +112,33 @@ and string literals are masked first, so an import that appears only in a
 comment or a string is not a use. JavaScript and TypeScript imports count
 when they are relative (`./`, `../`); Python imports resolve from the
 repository root or relatively, and `from . import name` also reaches the
-module `name`. An import that may name the project's own code but that
-Marshal does not resolve yet (a `tsconfig` path alias, a base-URL path, a
-Python package under `src/` or `lib/`) is counted as `unresolved_import`
-and keeps the whole-tree check PARTIAL; it never returns work.
+module `name`. A Python absolute import is a use of a component only when
+the checked commit holds that module (`a/b.py`) or regular package
+(`a/b/__init__.py`), so a standard-library module that shares a folder's name
+is not a use. A line continued with a backslash is read as one line. An
+import that may name the project's own code but that Marshal does not
+resolve yet is counted as `unresolved_import` and keeps the whole-tree check
+PARTIAL; it never returns work. Such imports are a path alias or base-URL
+path of any `tsconfig` or `jsconfig` above the file, the name of one of the
+repository's own `package.json` packages, a Python package below a
+sub-directory or under `src/` or `lib/`, and a Python import of a folder that
+only holds Python files. When text that Marshal took for a regular
+expression or a string may hide a relative import on the same line, the file
+counts as unparsed. A committed symbolic link or submodule is never read as
+source; it counts as unread.
 
 The same files are held to the ownership rule everywhere: every source file
 in a language Marshal knows, tests and examples included, except under
 `vendor`, `node_modules`, `third_party`, `dist`, `build`, `testdata`,
-`__pycache__` and directories whose name starts with `.`. The hand-in, merge
-and delivery checks also skip those directories when they read imports.
+`__pycache__` and directories whose name starts with `.`. Of those,
+`vendor`, `node_modules`, `testdata` and `__pycache__` never hold the
+project's own code and are not read at all. A `build`, `dist`,
+`third_party` or dot-directory can hold real code (a Go package named
+`build`, for example). Its source is not held to the ownership rule, but its
+imports are read at hand-in, merge and delivery and in the whole-tree check
+wherever a component owns the file. The whole-tree check counts that source
+as `skipped_source` and stays PARTIAL while there is any. A file there that
+cannot be read or parsed keeps the tree PARTIAL but does not return work.
 
 New contract drafts carry `explicit_dependencies: true`. Each component's
 `dependencies` list is then its complete allow-list, and an empty list means
@@ -149,7 +166,7 @@ Every file is checked; nothing stops at a file count. It prints one state:
 
 | State | Meaning | Exit status |
 |---|---|---|
-| VERIFIED | Every rule passed for this tree | 0 |
+| VERIFIED | Every rule Marshal checks passed for this tree | 0 |
 | PARTIAL | No rule failed, but at least one could not be decided | 10 |
 | DRIFTED | At least one rule failed | 11 |
 | UNCHECKED | There is no accepted architecture, or this edition has none | 12 |
@@ -158,14 +175,18 @@ A rule that cannot be decided is never a pass. Examples are a file over
 512 KiB, a Go import section that does not parse, Go source that no `go.mod`
 covers, source in a language whose imports are not read, an import Marshal
 does not resolve yet, a component with no file, an anchor that names no
-file, and a legacy contract with undeclared uses. An anchor whose line
+file, source under a `build`, `dist`, `third_party` or dot-directory, and a
+legacy contract with undeclared uses. VERIFIED covers the rules above for
+imports read from source text; a use that only a build tool's own
+resolution reveals is not covered. An anchor whose line
 reference is malformed (`calc.go:0`, `calc.go:8-2`) fails.
 `--json` prints the full report with every finding and every undecided rule.
 The `marshal_architecture_conformance` tool returns the same state with its
 lists capped for display and the rest counted.
 
 When the architecture reviewer cites a file line such as `calc.py:2`, that
-file and line must exist in the reviewed commit. A cite that does not
+file and line must exist in the reviewed commit. The lines are counted as
+the file is read, so a cite into a large file is never loaded whole. A cite that does not
 resolve, or that is malformed (`calc.py:0`), refuses the review, and only
 resolved cites count as evidence.
 

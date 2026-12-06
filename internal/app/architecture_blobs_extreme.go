@@ -31,12 +31,30 @@ type architectureBlobs struct {
 func readArchitectureBlobs(ctx context.Context, dir, commit string, files []string, limit int64) (architectureBlobs, error) {
 	out := architectureBlobs{Texts: map[string]string{}, Unread: map[string]string{}}
 	var input strings.Builder
-	asked := make([]string, 0, len(files))
+	named := make([]string, 0, len(files))
 	for _, f := range files {
 		// A name with a line break cannot be asked for on a line of its
 		// own; it stays unread instead of shifting every later reply.
 		if strings.ContainsAny(f, "\r\n") {
 			out.Unread[f] = "its name has a line break"
+			continue
+		}
+		named = append(named, f)
+	}
+	if len(named) == 0 {
+		return out, nil
+	}
+	// cat-file answers a symbolic link with its target's name as a blob, and
+	// that text is not the source it points to; ls-tree names each entry's
+	// mode, so a link or a submodule is unread, never read as a file.
+	modes, err := architectureEntryModes(ctx, dir, commit, named)
+	if err != nil {
+		return out, err
+	}
+	asked := make([]string, 0, len(named))
+	for _, f := range named {
+		if mode := modes[f]; mode == "120000" || mode == "160000" {
+			out.Unread[f] = "not a regular file"
 			continue
 		}
 		asked = append(asked, f)
@@ -108,4 +126,28 @@ func readArchitectureBlobs(ctx context.Context, dir, commit string, files []stri
 		return out, fmt.Errorf("%w: %s", waitErr, strings.TrimSpace(stderr.String()))
 	}
 	return out, nil
+}
+
+// architectureEntryModesBatch bounds how many paths one ls-tree is given.
+const architectureEntryModesBatch = 256
+
+// architectureEntryModes maps each of files that exists at commit to its
+// tree mode ("100644", "120000" for a link, "160000" for a submodule). The
+// paths are literal: a name with "*" or ":" matches only itself.
+func architectureEntryModes(ctx context.Context, dir, commit string, files []string) (map[string]string, error) {
+	modes := map[string]string{}
+	for start := 0; start < len(files); start += architectureEntryModesBatch {
+		args := append([]string{"--literal-pathspecs", "ls-tree", "-z", "--full-tree", commit, "--"}, files[start:min(start+architectureEntryModesBatch, len(files))]...)
+		listing, err := gitMarshalStdout(ctx, dir, args...)
+		if err != nil {
+			return nil, fmt.Errorf("architecture: cannot list file modes at %s: %w", commit, err)
+		}
+		for _, entry := range strings.Split(listing, "\x00") {
+			meta, name, ok := strings.Cut(entry, "\t")
+			if fields := strings.Fields(meta); ok && len(fields) == 3 {
+				modes[name] = fields[0]
+			}
+		}
+	}
+	return modes, nil
 }

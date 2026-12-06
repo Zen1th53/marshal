@@ -346,7 +346,8 @@ func TestMemoryConfirmEditReviewLegacyCLI(t *testing.T) {
 	if code != 0 || !strings.Contains(human, "note (1)") || !strings.Contains(human, legacy) {
 		t.Fatalf("review-legacy text code=%d out=%q err=%q", code, human, stderr)
 	}
-	if err := json.Unmarshal([]byte(owner("confirm 1", "review-legacy", "--confirm")), &review); err != nil || review.Confirmed != 1 || review.Notice != app.MemoryNoticeContractStale {
+	// No contract is accepted in this project, so none goes out of date.
+	if err := json.Unmarshal([]byte(owner("confirm 1", "review-legacy", "--confirm")), &review); err != nil || review.Confirmed != 1 || review.Notice != "" {
 		t.Fatalf("review-legacy --confirm %+v %v", review, err)
 	}
 	if err := json.Unmarshal([]byte(run("status")), &status); err != nil || status.AwaitingConfirmation != 0 || status.Confirmed != 3 {

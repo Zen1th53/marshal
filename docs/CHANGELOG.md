@@ -260,6 +260,42 @@
 
 ### Fixed
 
+- **One confirmed memory can no longer blank all binding memory in a worker
+  brief.** Memory text that hid protocol wording behind a line break, extra
+  spaces or an invisible character was missed by the per-record check and
+  then removed the whole owner-confirmed section. The check now reads the
+  text as the brief prints it and hides only that entry, keeping its ID.
+  Recalled memory is checked the same way.
+- **The architecture check no longer passes code it did not read.**
+  - Code in a `build`, `dist`, `third_party` or dot-directory has its
+    imports read at hand-in, merge and delivery, and the whole-tree check
+    counts that source and stays PARTIAL instead of VERIFIED.
+  - A JSX closing tag, `/>` or a division after `}` no longer hides the rest
+    of the line. When text read as a regular expression or a string may
+    still hide an import, the file is undecided.
+  - A committed symbolic link is reported as unread, not read as a file
+    with no imports.
+  - A `tsconfig` base URL, a path alias in a nested `tsconfig`, a workspace
+    package name and a Python package below a sub-directory keep the check
+    PARTIAL. A Python import continued with a backslash is read.
+  - Very long identifiers no longer slow the check down.
+- **A Python import of a standard-library module is no longer drift.** An
+  absolute Python import counts as a use of a part only when the commit
+  holds that module or regular package. An import that names only a folder
+  of Python files is undecided.
+- **A changed file with a non-ASCII name is checked.** Hand-ins listed it in
+  Git's quoted form, so its imports and the task's file limit were skipped.
+- **`marshal architecture check` says what VERIFIED covers.** It no longer
+  prints "Every rule passed"; it says imports are read from source text, as
+  the Board's badge does, and it counts skipped source.
+- **An architecture review cite into a large file** is resolved by counting
+  lines as the file is read, not by loading it whole.
+- **`marshal memory promote` makes the confirm checks.** It refused nothing
+  that confirm refuses: memory past what one plan carries, task or private
+  memory. It now confirms the record, with the same notice and audit event.
+- **`marshal memory review-legacy --confirm` says the contract is out of
+  date only when it is.** It said so after every confirm, also in a project
+  with no accepted contract.
 - **Plain words typed on the Board no longer stop or change anything.** Every
   letter on the Board is a key, so a sentence typed while the Board had the
   keys acted on its first letter: "qani natija?" quit Marshal and closed the

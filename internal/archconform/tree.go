@@ -33,6 +33,41 @@ const (
 // whose name starts with "." are skipped too.
 var SkippedDirs = []string{"vendor", "node_modules", "third_party", "dist", "build", "testdata", "__pycache__"}
 
+// NonSourceDirs are the skipped directories that never hold the project's
+// own code: vendored and installed dependencies, caches and test fixtures.
+// The other skipped names (build, dist, third_party, dot-directories) can
+// hold real code, such as a Go package named build, so source there is
+// counted (SkippedSource) and its imports are still read where a part owns
+// it.
+var NonSourceDirs = []string{"vendor", "node_modules", "testdata", "__pycache__"}
+
+// SkippedSource reports whether p is source in a known language that the
+// ownership rule skips only for a build, dist, third_party or dot-directory
+// in its path, outside every non-source directory.
+func SkippedSource(p string) bool {
+	p = clean(p)
+	if language, _ := Language(p); language == "" || InScope(p) || strings.HasPrefix(p, ".marshal/") {
+		return false
+	}
+	dirs := strings.Split(p, "/")
+	for _, d := range dirs[:len(dirs)-1] {
+		for _, n := range NonSourceDirs {
+			if d == n {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// ReadsImports reports whether the checks read the imports of p: source in
+// a language Marshal reads, in scope or skipped only by a directory name
+// that can hold real code (see SkippedSource).
+func ReadsImports(p string) bool {
+	_, adapter := Language(p)
+	return adapter && (InScope(p) || SkippedSource(p))
+}
+
 var adapterLanguages = map[string]string{
 	".go": "Go",
 	".js": "JavaScript", ".jsx": "JavaScript", ".mjs": "JavaScript", ".cjs": "JavaScript",
@@ -130,6 +165,11 @@ type Report struct {
 	// configuration, assets) that belong to no part. They are not failures.
 	UnownedOther       int      `json:"unowned_other"`
 	UnownedOtherSample []string `json:"unowned_other_sample,omitempty"`
+	// SkippedSource counts source files the ownership rule skips by a
+	// build, dist, third_party or dot-directory name (see SkippedSource).
+	// Any keeps the status PARTIAL: such a directory can hold real code.
+	SkippedSource       int      `json:"skipped_source"`
+	SkippedSourceSample []string `json:"skipped_source_sample,omitempty"`
 }
 
 // Failures counts the failed rules.
@@ -158,6 +198,9 @@ func CheckTree(c projectcontext.Contract, t Tree) (Report, error) {
 	}
 	used := map[string]bool{}
 	var queue []string
+	// skipped are queued files outside the ownership scope: their imports
+	// are read, but they are not counted as in-scope files.
+	skipped := map[string]bool{}
 	for _, f := range files {
 		if f == "" || strings.HasPrefix(f, ".marshal/") || f == ".marshal" {
 			continue
@@ -168,6 +211,17 @@ func CheckTree(c projectcontext.Contract, t Tree) (Report, error) {
 			for _, x := range m.ancestors(owner) {
 				used[x] = true
 			}
+		}
+		if SkippedSource(f) {
+			r.SkippedSource++
+			if len(r.SkippedSourceSample) < 12 {
+				r.SkippedSourceSample = append(r.SkippedSourceSample, f)
+			}
+			if _, adapter := Language(f); adapter && owner != "" {
+				skipped[f] = true
+				queue = append(queue, f)
+			}
+			continue
 		}
 		if !InScope(f) {
 			if owner == "" {
@@ -215,7 +269,7 @@ func CheckTree(c projectcontext.Contract, t Tree) (Report, error) {
 			}
 		}
 		for _, f := range chunk {
-			if _, ok := texts[f]; ok {
+			if _, ok := texts[f]; ok && !skipped[f] {
 				language, _ := Language(f)
 				count := r.Languages[language]
 				count.Checked++
@@ -240,6 +294,9 @@ func CheckTree(c projectcontext.Contract, t Tree) (Report, error) {
 	if err != nil {
 		return r, err
 	}
+	if r.SkippedSource > 0 {
+		r.Unknown = append(r.Unknown, Finding{Kind: KindSkippedSource, File: r.SkippedSourceSample[0], Reason: fmt.Sprintf("%d source file(s)", r.SkippedSource)})
+	}
 	for _, f := range anchors {
 		if f.Kind == KindMissingAnchor {
 			r.Findings = append(r.Findings, f)
@@ -255,11 +312,12 @@ func CheckTree(c projectcontext.Contract, t Tree) (Report, error) {
 }
 
 // treeResolution is what the whole tree says about how it names its own
-// code: its Go modules, top-level directories, packages under src/ or lib/,
-// and the path alias keys of a root tsconfig.json or jsconfig.json.
+// code: its Go modules, its Python layout, top-level directories, packages
+// under src/ or lib/, the path settings of every tsconfig or jsconfig, and
+// the names of its package.json packages.
 func treeResolution(files []string, modules GoModules, read func([]string) (map[string]string, error)) (Resolution, error) {
-	res := Resolution{Modules: modules, Roots: map[string]bool{}, PythonRoots: map[string]bool{}}
-	var configs []string
+	res := Resolution{Modules: modules, Roots: map[string]bool{}, PythonRoots: map[string]bool{}, Packages: map[string]bool{}, Python: NewPythonLayout(files)}
+	var configs, packages []string
 	for _, f := range files {
 		if !treeFile(f) {
 			continue
@@ -273,41 +331,93 @@ func treeResolution(files []string, modules GoModules, read func([]string) (map[
 		} else if len(parts) == 2 && (parts[0] == "src" || parts[0] == "lib") && strings.HasSuffix(parts[1], ".py") {
 			res.PythonRoots[strings.TrimSuffix(parts[1], ".py")] = true
 		}
-		if f == "tsconfig.json" || f == "jsconfig.json" {
+		switch base := path.Base(f); {
+		case base == "package.json":
+			packages = append(packages, f)
+		case pathConfigName.MatchString(base):
 			configs = append(configs, f)
 		}
 	}
-	if len(configs) == 0 {
-		return res, nil
-	}
-	texts, err := read(configs)
-	if err != nil {
-		return res, err
+	wanted := append(append([]string(nil), configs...), packages...)
+	texts := map[string]string{}
+	for start := 0; start < len(wanted); start += ReadChunk {
+		chunk, err := read(wanted[start:min(start+ReadChunk, len(wanted))])
+		if err != nil {
+			return res, err
+		}
+		for f, text := range chunk {
+			texts[f] = text
+		}
 	}
 	for _, f := range configs {
-		res.Aliases = append(res.Aliases, pathAliases(texts[f])...)
+		aliases, baseURL := pathConfig(texts[f])
+		c := PathConfig{Dir: path.Dir(clean(f)), Aliases: aliases}
+		if baseURL != "" {
+			c.BaseNames = baseNames(files, clean(path.Join(c.Dir, baseURL)))
+		}
+		if len(c.Aliases) > 0 || len(c.BaseNames) > 0 {
+			res.Configs = append(res.Configs, c)
+		}
+	}
+	for _, f := range packages {
+		var pkg struct {
+			Name string `json:"name"`
+		}
+		if json.Unmarshal([]byte(texts[f]), &pkg) == nil && pkg.Name != "" {
+			res.Packages[pkg.Name] = true
+		}
 	}
 	return res, nil
 }
 
-// pathAliases are the keys of compilerOptions.paths in a tsconfig.json or
-// jsconfig.json. Comments and trailing commas, which those files allow, are
-// dropped first; a file that still does not parse names no alias.
-func pathAliases(text string) []string {
+// pathConfigName matches tsconfig.json, jsconfig.json and variants such as
+// tsconfig.base.json or tsconfig.app.json.
+var pathConfigName = regexp.MustCompile(`^(?:ts|js)config(?:\.[^/]*)?\.json$`)
+
+// baseNames are the names directly under base that a bare specifier can
+// start with under that baseUrl: every directory, and every JavaScript or
+// TypeScript file without its extension.
+func baseNames(files []string, base string) map[string]bool {
+	names := map[string]bool{}
+	for _, f := range files {
+		if !treeFile(f) {
+			continue
+		}
+		rel := clean(f)
+		if base != "." {
+			var ok bool
+			if rel, ok = strings.CutPrefix(rel, base+"/"); !ok {
+				continue
+			}
+		}
+		if first, _, nested := strings.Cut(rel, "/"); nested {
+			names[first] = true
+		} else if language, adapter := Language(rel); adapter && language != "Go" && language != "Python" {
+			names[strings.TrimSuffix(rel, path.Ext(rel))] = true
+		}
+	}
+	return names
+}
+
+// pathConfig reads the keys of compilerOptions.paths and the baseUrl of a
+// tsconfig.json or jsconfig.json. Comments and trailing commas, which those
+// files allow, are dropped first; a file that still does not parse names
+// nothing.
+func pathConfig(text string) (aliases []string, baseURL string) {
 	var config struct {
 		CompilerOptions struct {
-			Paths map[string]json.RawMessage `json:"paths"`
+			BaseURL string                     `json:"baseUrl"`
+			Paths   map[string]json.RawMessage `json:"paths"`
 		} `json:"compilerOptions"`
 	}
 	if json.Unmarshal(trailingCommas.ReplaceAll(stripJSONComments(text), []byte("$1")), &config) != nil {
-		return nil
+		return nil, ""
 	}
-	var keys []string
 	for key := range config.CompilerOptions.Paths {
-		keys = append(keys, key)
+		aliases = append(aliases, key)
 	}
-	sort.Strings(keys)
-	return keys
+	sort.Strings(aliases)
+	return aliases, strings.TrimSpace(config.CompilerOptions.BaseURL)
 }
 
 var trailingCommas = regexp.MustCompile(`,(\s*[}\]])`)
@@ -444,15 +554,22 @@ func ParseCite(ref string) (Cite, bool) {
 // Resolve reports why a cite does not hold in text, or "" when it does: the
 // file must exist and the cited lines must lie inside it.
 func (c Cite) Resolve(text string, exists bool) string {
+	lines := strings.Count(text, "\n")
+	if text != "" && !strings.HasSuffix(text, "\n") {
+		lines++
+	}
+	return c.ResolveLines(lines, exists)
+}
+
+// ResolveLines is Resolve for a file of the given number of lines (a last
+// line with no line break counts), so a caller can count them as it streams
+// the file instead of holding it whole.
+func (c Cite) ResolveLines(lines int, exists bool) string {
 	if !exists {
 		return "no such file"
 	}
 	if c.Start == 0 {
 		return ""
-	}
-	lines := strings.Count(text, "\n")
-	if text != "" && !strings.HasSuffix(text, "\n") {
-		lines++
 	}
 	if c.End > lines {
 		return fmt.Sprintf("the file has %d lines", lines)

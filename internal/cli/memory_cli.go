@@ -109,20 +109,34 @@ func (c command) memory(ctx context.Context, args []string) error {
 		if dryRun {
 			return c.print(map[string]any{"action": "memory.promote", "memory_id": memID, "dry_run": true, "status": "DRY_RUN"}, fmt.Sprintf("promote dry-run memory_id=%s", memID))
 		}
-		// Promote makes operator authority, as confirm does: the same gate.
-		existing, err := st.GetMemoryV2(ctx, projectID, memID)
+		// Promote makes operator authority, as confirm does, so it is a
+		// confirm: the same gate and the same checks (owner visibility, task,
+		// private and restricted memory, session history, the size one plan
+		// carries), the same contract notice and the same audit event.
+		octx, err := memoryOwnerControl(ctx, runtime)
+		if err != nil {
+			return err
+		}
+		existing, err := runtime.OwnerMemoryRecord(octx, memID)
 		if err != nil {
 			return err
 		}
 		if err := c.memoryOwnerConsent(memoryGateMake("promote", "promote"), memoryConsentToken(memID), []memoryOwnerShown{{memID, existing.Title, existing.Body}}); err != nil {
 			return err
 		}
-		rev, digest := existing.Revision, existing.ContentDigest
-		promoted, err := memoryService.Promote(ctx, operator, app.PromoteRequest{ProjectID: projectID, MemoryID: memID, ExpectedRevision: &rev, ExpectedDigest: digest})
+		e, err := memoryEnvelope(runtime, memID, existing.Revision)
 		if err != nil {
 			return err
 		}
-		return c.print(map[string]any{"action": "memory.promote", "memory_id": memID, "status": "PROMOTED_OK", "revision": promoted.Revision}, fmt.Sprintf("promoted memory_id=%s revision=%d", memID, promoted.Revision))
+		res, err := runtime.CommandConfirmMemory(octx, e, app.MemoryConfirmRequest{MemoryID: memID, ExpectedRevision: existing.Revision, ExpectedDigest: existing.ContentDigest})
+		if err != nil {
+			return err
+		}
+		out := map[string]any{"action": "memory.promote", "memory_id": memID, "status": "PROMOTED_OK", "revision": res.Revision, "contract_stale": res.ContractStale}
+		if res.Notice != "" {
+			out["notice"] = res.Notice
+		}
+		return c.print(out, memoryResultLine(res, fmt.Sprintf("promoted memory_id=%s revision=%d", memID, res.Revision)))
 
 	case "tombstone":
 		return c.memoryTombstone(ctx, runtime, subArgs)
@@ -785,6 +799,9 @@ func (c command) memoryReviewLegacy(ctx context.Context, runtime *app.Runtime, a
 	}
 	b.WriteString("\n" + projection)
 	confirmed, skipped, stale, notBinding := 0, 0, 0, 0
+	// The contract notice is said once for the batch, and only when a
+	// confirm made an accepted contract out of date.
+	contractStale, activeRun := false, false
 	var stopped error
 	for _, e := range entries {
 		env, err := memoryEnvelope(runtime, e.ID, e.Revision)
@@ -797,6 +814,10 @@ func (c command) memoryReviewLegacy(ctx context.Context, runtime *app.Runtime, a
 			confirmed++
 			if !app.MemoryCategoryBindsWorkers(res.Category) {
 				notBinding++
+			}
+			if res.ContractStale {
+				contractStale = true
+				activeRun = activeRun || strings.Contains(res.Notice, app.MemoryNoticeActiveRun)
 			}
 		case errors.Is(err, model.ErrConflict):
 			stale++
@@ -816,9 +837,13 @@ func (c command) memoryReviewLegacy(ctx context.Context, runtime *app.Runtime, a
 		b.WriteString("\nStopped: " + stopped.Error())
 		out["stopped"] = stopped.Error()
 	}
-	if confirmed > 0 {
-		b.WriteString("\n" + app.MemoryNoticeContractStale)
-		out["notice"] = app.MemoryNoticeContractStale
+	if contractStale {
+		notice := app.MemoryNoticeContractStale
+		if activeRun {
+			notice += " " + app.MemoryNoticeActiveRun
+		}
+		b.WriteString("\n" + notice)
+		out["notice"] = notice
 	}
 	if notBinding > 0 {
 		// Said once for the batch, not once per record.

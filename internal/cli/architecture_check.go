@@ -136,9 +136,14 @@ func architectureReportText(r archconform.Report) string {
 	if r.UnownedOther > 0 {
 		fmt.Fprintf(&b, "Other files with no part (documentation, configuration; not a failure): %d\n", r.UnownedOther)
 	}
+	if r.SkippedSource > 0 {
+		fmt.Fprintf(&b, "Source files under build, dist, third_party or dot directories, not held to the ownership rule: %d\n", r.SkippedSource)
+	}
 	switch r.Status {
 	case archconform.Verified:
-		b.WriteString("Every rule passed for this tree.")
+		// The same limit the Board's badge names: imports are read from
+		// source text, not resolved the way a build resolves them.
+		b.WriteString("Every rule Marshal checks passed for this tree. Imports are read from source text, so a use only a build tool's own resolution reveals is not covered.")
 	case archconform.Partial:
 		b.WriteString("No rule failed, but the rules above could not be decided, so this tree is not verified.")
 	case archconform.Drifted:

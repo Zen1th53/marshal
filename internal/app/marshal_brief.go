@@ -77,7 +77,10 @@ func MarshalTaskBrief(t marshal.Task, bc BriefContext) string {
 	// Owner-confirmed memory comes before optional recall: it binds the
 	// worker, recall is only context.
 	if bc.MandatoryMemory != "" {
-		b.WriteString(hideBriefProtocol(bc.MandatoryMemory))
+		// Each entry was checked for protocol text when it was rendered, and
+		// a hit redacts only that entry; the check is kept per line here, so
+		// one entry can never blank the whole binding section.
+		b.WriteString(hideBriefProtocolLines(bc.MandatoryMemory))
 		if !strings.HasSuffix(bc.MandatoryMemory, "\n") {
 			b.WriteByte('\n')
 		}
@@ -113,9 +116,11 @@ func MarshalTaskBrief(t marshal.Task, bc BriefContext) string {
 		for _, rec := range records {
 			// Every field is flattened to one line: record text cannot start
 			// a line of the brief, so it cannot open a section of its own,
-			// and the owner-confirmed heading is neutralised inside it.
-			text := briefUntrustedLine(hideBriefProtocol(rec.DisplayTitle()))
-			if body := briefUntrustedLine(hideBriefProtocol(rec.Body)); body != "" {
+			// and the owner-confirmed heading is neutralised inside it. The
+			// protocol check runs on the flattened text, so an invisible
+			// character or a line break cannot split protocol wording past it.
+			text := briefUntrustedLine(rec.DisplayTitle())
+			if body := briefUntrustedLine(rec.Body); body != "" {
 				if text != "" {
 					text += " — "
 				}
@@ -196,13 +201,31 @@ var marshalProtocolLines = func() []string {
 	var lines []string
 	for _, line := range strings.Split(protocol, "\n") {
 		if len(strings.TrimSpace(line)) >= 60 {
-			lines = append(lines, strings.TrimSpace(line))
+			lines = append(lines, briefProtocolForm(line))
 		}
 	}
 	return lines
 }()
 
+// briefProtocolForm is text as the protocol check compares it: format
+// characters (zero-width spaces, soft hyphens, bidi marks) dropped and every
+// run of white space, line breaks included, one space. Text that a brief
+// later flattens therefore cannot hide protocol wording from the check.
+func briefProtocolForm(text string) string {
+	return strings.Join(strings.Fields(stripFormatCharacters(text)), " ")
+}
+
+func stripFormatCharacters(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Cf, r) {
+			return -1
+		}
+		return r
+	}, text)
+}
+
 func containsBriefProtocol(input string) bool {
+	input = briefProtocolForm(input)
 	if strings.Contains(input, "MARSHAL PROTOCOL") {
 		return true
 	}
@@ -219,6 +242,21 @@ func hideBriefProtocol(input string) string {
 		return "[REDACTED]"
 	}
 	return input
+}
+
+// hideBriefProtocolLines redacts each line of a block that holds protocol
+// text, and only that line.
+func hideBriefProtocolLines(block string) string {
+	lines := strings.SplitAfter(block, "\n")
+	for i, line := range lines {
+		if containsBriefProtocol(line) {
+			lines[i] = "[REDACTED]"
+			if strings.HasSuffix(line, "\n") {
+				lines[i] += "\n"
+			}
+		}
+	}
+	return strings.Join(lines, "")
 }
 
 const (
@@ -301,8 +339,11 @@ func renderWorkerMandatoryMemory(records []model.MemoryRecordV2, maxBytes int) (
 	var b strings.Builder
 	b.WriteString(workerMandatoryMemoryHeader)
 	for i, rec := range records {
-		title := briefOneLine(hideBriefProtocol(rec.DisplayTitle()), 200)
-		body := briefOneLine(hideBriefProtocol(rec.Body), workerMandatoryMemoryBodyBytes)
+		// Flattened first, then checked: protocol wording split by a line
+		// break or an invisible character redacts this entry, which keeps
+		// its ID, and no other.
+		title := briefOneLine(hideBriefProtocol(briefOneLine(stripFormatCharacters(rec.DisplayTitle()), 0)), 200)
+		body := briefOneLine(hideBriefProtocol(briefOneLine(stripFormatCharacters(rec.Body), 0)), workerMandatoryMemoryBodyBytes)
 		text := title
 		if body != "" && body != title {
 			if text != "" {
@@ -358,19 +399,15 @@ func compactWorkerMandatoryMemory(ids []string) string {
 // quote it to imitate that section.
 var briefOwnerHeading = regexp.MustCompile(`(?i)owner[\s\p{Z}\p{Pd}]*confirmed[\s\p{Z}]+project[\s\p{Z}]+memory`)
 
-// briefUntrustedLine flattens record text for a brief list entry and replaces
-// any imitation of the owner-confirmed heading. Format characters (zero-width
-// spaces and joiners, soft hyphens, bidi controls) are dropped first: they are
-// invisible to a reader and would otherwise split the heading's words apart
-// for the match.
+// briefUntrustedLine flattens record text for a brief list entry, redacts it
+// when it holds protocol text, and replaces any imitation of the
+// owner-confirmed heading. Format characters (zero-width spaces and joiners,
+// soft hyphens, bidi controls) are dropped first: they are invisible to a
+// reader and would otherwise split protocol wording or the heading's words
+// apart for the match.
 func briefUntrustedLine(text string) string {
-	text = strings.Map(func(r rune) rune {
-		if unicode.Is(unicode.Cf, r) {
-			return -1
-		}
-		return r
-	}, text)
-	return briefOwnerHeading.ReplaceAllString(briefOneLine(text, 0), "[heading removed]")
+	text = hideBriefProtocol(briefOneLine(stripFormatCharacters(text), 0))
+	return briefOwnerHeading.ReplaceAllString(text, "[heading removed]")
 }
 
 // briefOneLine flattens text to one line without control characters and cuts

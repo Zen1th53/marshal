@@ -125,6 +125,17 @@ func TestM05DriversRunWithoutTTY(t *testing.T) {
 	}
 }
 
+// A changed file whose name has non-ASCII bytes is handed in by its real
+// path, not Git's quoted form, so every check of the hand-in finds it.
+func TestHandInListsNonASCIINamesUnquoted(t *testing.T) {
+	task, wt := newTask(t)
+	t.Setenv("MARSHAL_TEST_FAKE_WRITE", filepath.Join(wt, "m\u00f3dulo.py"))
+	out := handIn(t, Claude(fakeBinary(t)), Request{Task: task, Worktree: wt, Brief: "edit"})
+	if len(out.FilesTouched) != 1 || out.FilesTouched[0] != "m\u00f3dulo.py" {
+		t.Fatalf("files touched = %q, want [m\u00f3dulo.py]", out.FilesTouched)
+	}
+}
+
 // Criterion 2: the diff and the files come from git, not from the worker.
 func TestM05HandInFromGitNotWorkerText(t *testing.T) {
 	task, wt := newTask(t)
