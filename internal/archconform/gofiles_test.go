@@ -236,6 +236,46 @@ func TestGoLocalReplacementMissingModuleDirective(t *testing.T) {
 	})
 }
 
+func TestGoIgnoresPrefixedBasenames(t *testing.T) {
+	for _, prefix := range []string{"_", "."} {
+		t.Run(prefix, func(t *testing.T) {
+			c := compiled(part("app", "app"), part("pkg", "pkg"))
+			template := "pkg/" + prefix + "template.go"
+			files := map[string]string{
+				"go.mod":      "module example.com/app\n",
+				"app/main.go": "package main\nfunc main() {}\n",
+				"pkg/real.go": "package pkg\n",
+				template:      "package {{.Pkg}}\n",
+			}
+			t.Run("unparseable file is noted", func(t *testing.T) {
+				r := exactReport(t, c, files)
+				if r.Status != Verified || len(r.Notes) != 1 || r.Notes[0].File != template || r.Languages["Go"].Files != 3 || r.Languages["Go"].Checked != 2 {
+					t.Fatalf("status %s, notes %+v, Go %+v, unknowns %q", r.Status, r.Notes, r.Languages["Go"], unknownList(r))
+				}
+			})
+			t.Run("valid imports are ignored", func(t *testing.T) {
+				delete(files, template)
+				ignored := "app/" + prefix + "ignored.go"
+				files[ignored] = "package main\nimport _ \"example.com/app/pkg\"\n"
+				r := exactReport(t, c, files)
+				delete(files, ignored)
+				if r.Status != Verified || edgeList(r) != "" || len(r.Notes) != 1 || r.Notes[0].File != ignored {
+					t.Fatalf("status %s, notes %+v, edges %q", r.Status, r.Notes, edgeList(r))
+				}
+			})
+			t.Run("ignored file cannot supply an import", func(t *testing.T) {
+				files["pkg/empty/"+prefix+"ignored.go"] = "package empty\n"
+				files["app/main.go"] = "package main\nimport _ \"example.com/app/pkg/empty\"\nfunc main() {}\n"
+				r := exactReport(t, c, files)
+				const want = "unresolved_import app/main.go example.com/app/pkg/empty missing_target"
+				if r.Status != Partial || edgeList(r) != "" || unknownList(r) != want {
+					t.Fatalf("status %s, edges %q, unknowns %q", r.Status, edgeList(r), unknownList(r))
+				}
+			})
+		})
+	}
+}
+
 // Go files under testdata and under directories that start with "_" or "."
 // are in scope and read. One that does not parse is a note, because the go
 // command never builds it; anywhere else it keeps the tree PARTIAL.

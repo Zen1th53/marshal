@@ -163,6 +163,11 @@ func (s *Snapshot) readSourceChunk(paths []string, opt ExtractOptions, facts map
 	var ask, links []string
 	direct := make(map[string]bool, len(paths))
 	for _, f := range paths {
+		if goIgnoredBasename(f) {
+			one := s.extractFile(f, "", opt)
+			facts[f] = &one
+			continue
+		}
 		switch s.modes[f] {
 		case modeSubmodule:
 		case modeSymlink:
@@ -261,7 +266,19 @@ func (s *Snapshot) extractFile(file, text string, opt ExtractOptions) FileFacts 
 
 // ---------------------------------------------------------------- Go
 
+const goIgnoredNote = "ignored by the Go toolchain, not parsed"
+
+func goIgnoredBasename(file string) bool {
+	name := path.Base(file)
+	return (strings.HasPrefix(name, "_") || strings.HasPrefix(name, ".")) && strings.EqualFold(path.Ext(name), ".go")
+}
+
 func (s *Snapshot) goFacts(file, text string, opt ExtractOptions, facts *FileFacts) {
+	if goIgnoredBasename(file) {
+		facts.Read = false
+		facts.Note = goIgnoredNote
+		return
+	}
 	constraint, constraintErr := goConstraint(file, text)
 	if constraintErr != nil {
 		facts.Problem = &Finding{Kind: KindUnparsed, File: file, Reason: constraintErr.Error()}
@@ -328,7 +345,7 @@ func goToolIgnored(file string) string {
 	dirs := strings.Split(file, "/")
 	for _, d := range dirs[:len(dirs)-1] {
 		if d == "testdata" || strings.HasPrefix(d, "_") || strings.HasPrefix(d, ".") {
-			return "ignored by the Go toolchain, not parsed"
+			return goIgnoredNote
 		}
 	}
 	return ""
