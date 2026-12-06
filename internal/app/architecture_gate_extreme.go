@@ -44,8 +44,8 @@ func architectureRecordOnly(run marshal.Run) bool {
 // checkArchitectureChange compares the candidate with the run's base under
 // the accepted architecture and reports only what the change introduced:
 // uses of another part without a declared dependency, new source held to the
-// ownership rule that belongs to no part, changed files whose imports could
-// not be decided, and parts left with no file. Drift already present at the
+// ownership rule that belongs to no part, newly undecided imports, and
+// parts left with no file. Drift already present at the
 // base is not the change's. It reads Git objects only.
 func (r *Runtime) checkArchitectureChange(ctx context.Context, dir, base, candidate string) (architectureGate, error) {
 	var out architectureGate
@@ -201,9 +201,9 @@ func checkArchitectureChangeExact(ctx context.Context, dir string, m *archconfor
 		files = append(files, f)
 	}
 	sort.Strings(files)
-	// A manifest, a source added or deleted, or a changed Go build
-	// constraint can change what an untouched file uses.
-	resolutionChanged := changes.altersResolution()
+	// Either tree's resolution inputs, the set of paths, and Go build
+	// constraints can change what an untouched file uses.
+	resolutionChanged := changes.altersResolution(before, after)
 	if !resolutionChanged {
 		resolutionChanged, err = archconform.GoBuildsChanged(before, after, files)
 		if err != nil {
@@ -213,7 +213,7 @@ func checkArchitectureChangeExact(ctx context.Context, dir string, m *archconfor
 	if resolutionChanged {
 		files = architectureAllSources(files, before, after)
 	}
-	findings, unknowns, err := architectureExactIntroduced(m, before, after, files)
+	findings, unknowns, err := architectureExactIntroduced(m, before, after, files, touched)
 	if err != nil {
 		return fmt.Errorf("architecture: cannot read files at %s: %w", candidate, err)
 	}
@@ -221,24 +221,18 @@ func checkArchitectureChangeExact(ctx context.Context, dir string, m *archconfor
 		out.Blocking = append(out.Blocking, f.String())
 	}
 	out.Findings = append(out.Findings, findings...)
-	// A directly changed file, changed link target, or newly in-scope
-	// file needs readable imports at the candidate.
-	var undecided []archconform.Finding
-	for _, f := range unknowns {
-		if touched[f.File] {
-			undecided = append(undecided, f)
-		}
-	}
-	out.Blocking = append(out.Blocking, architectureUndecidedText(undecided, after.Scope())...)
+	out.Blocking = append(out.Blocking, architectureUndecidedText(unknowns, after.Scope())...)
 	for _, file := range added {
 		if m.Owner(file) == "" && after.Scope().InScope(file) {
 			out.Blocking = append(out.Blocking, file+" belongs to no part of the architecture; place it inside a declared owning part, or ask the Marshal to revise the architecture")
 			out.Findings = append(out.Findings, archconform.Finding{Kind: archconform.KindUnowned, File: file})
 		}
 	}
-	for _, part := range architectureExactEmptied(m, after, changes.sorted("D")) {
-		out.Blocking = append(out.Blocking, architectureEmptiedText(part))
-		out.Findings = append(out.Findings, archconform.Finding{Kind: archconform.KindEmptiedPart, Part: part})
+	if resolutionChanged {
+		for _, part := range m.EmptiedParts(before, after, changes.sorted("D")) {
+			out.Blocking = append(out.Blocking, architectureEmptiedText(part))
+			out.Findings = append(out.Findings, archconform.Finding{Kind: archconform.KindEmptiedPart, Part: part})
+		}
 	}
 	return nil
 }
@@ -487,24 +481,13 @@ func (c architectureChanges) changedGoMod() bool {
 	return false
 }
 
-// altersResolution reports whether the change can alter what an unchanged
-// file's import names: a manifest that sets module names, aliases, entry
-// points or source roots changed, a Python package marker changed, or a
-// source file was added or deleted.
-func (c architectureChanges) altersResolution() bool {
+// altersResolution reports whether the change can affect scope or the
+// imports of files it did not edit. A path can be an import candidate
+// regardless of its name, so additions, removals and type changes count.
+func (c architectureChanges) altersResolution(before, after *archconform.Snapshot) bool {
 	for f, status := range c.status {
-		switch base := path.Base(f); {
-		case base == "go.mod", base == "go.work", base == "jsconfig.json", base == "package.json", base == "pyproject.toml", base == "setup.cfg", base == "__init__.py":
+		if status == "A" || status == "D" || status == "T" || before.ResolutionInput(f) || after.ResolutionInput(f) {
 			return true
-		case strings.HasPrefix(base, "tsconfig") && strings.HasSuffix(base, ".json"):
-			return true
-		case base == "modules.txt" && path.Base(path.Dir(f)) == "vendor":
-			return true
-		}
-		if status == "A" || status == "D" {
-			if _, adapter := archconform.Language(f); adapter {
-				return true
-			}
 		}
 	}
 	return false

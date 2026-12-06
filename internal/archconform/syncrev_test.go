@@ -350,3 +350,40 @@ func TestSyncLegacySharedPathPreservesChildContainment(t *testing.T) {
 		t.Fatalf("adoption hides shared path: status=%s problems=%v", out.Report.Status, out.Admission.Problems())
 	}
 }
+
+func TestSyncKeepsPathsRequiredByPlannedChildren(t *testing.T) {
+	parent := part("parent", "pkg", "extra")
+	parent.SourceFiles = 1
+	child := part("child", "extra/sub")
+	child.Parent = "parent"
+	c := compiled(parent, child)
+	out := syncOf(t, c, map[string]string{"go.mod": "module example.com/app\n", "pkg/a.go": "package pkg\n"})
+	if len(out.DroppedPaths) != 0 || projectcontext.HierarchyProblem(out.Contract.Components) != "" {
+		t.Fatalf("sync broke the planned hierarchy: dropped %v, parts %+v", out.DroppedPaths, out.Contract.Components)
+	}
+}
+
+func TestSyncAdoptionKeepsAnActivePartWithOnlyDuplicatedTiedPaths(t *testing.T) {
+	c := compiled(part("first", "pkg"), part("second", "pkg", "pkg"))
+	c.Compiled = nil
+	out := syncOf(t, c, map[string]string{"go.mod": "module example.com/app\n", "pkg/a.go": "package pkg\n"})
+	if got := contractPartFor(&out.Contract, "second").Paths; len(got) == 0 {
+		t.Fatalf("adoption emptied the second part: %+v", out.Contract.Components)
+	}
+	if len(out.Admission.Problems()) == 0 {
+		t.Fatal("adoption resolved a tie without another path to keep")
+	}
+}
+
+func TestSyncAdoptionRetainsDirectoryPathAboveDottedChild(t *testing.T) {
+	child := part("child", "pkg/sub.v2")
+	child.Parent = "second"
+	c := compiled(part("first", "pkg"), part("second", "pkg", "pkg/*"), child)
+	c.Compiled = nil
+	out := syncOf(t, c, map[string]string{
+		"go.mod": "module example.com/app\n", "pkg/a.go": "package pkg\n", "pkg/sub.v2/b.go": "package sub\n",
+	})
+	if len(out.DroppedPaths) > 0 || out.Admission.Hierarchy != "" {
+		t.Fatalf("sync broke the hierarchy: dropped %v, hierarchy %q", out.DroppedPaths, out.Admission.Hierarchy)
+	}
+}

@@ -174,10 +174,16 @@ func (s *MarshalService) architectureHandInCheck(ctx context.Context, t marshal.
 		return out, fmt.Errorf("architecture: cannot read the handed-in code: %w", err)
 	}
 	var emptied []string
-	if deleted := changes.sorted("D"); base != "" && len(deleted) > 0 {
-		if snap != nil {
-			emptied = architectureExactEmptied(m, snap, deleted)
-		} else if emptied, err = architectureEmptiedParts(ctx, s.Repository, accepted.Contract, m, h.ResultCommit, deleted); err != nil {
+	deleted := changes.sorted("D")
+	switch {
+	case snap != nil && base != "" && changes.altersResolution(nil, snap):
+		before, err := architectureSnapshot(ctx, s.Repository, base)
+		if err != nil {
+			return out, fmt.Errorf("architecture: cannot read the base of the handed-in code: %w", err)
+		}
+		emptied = m.EmptiedParts(before, snap, deleted)
+	case snap == nil && len(deleted) > 0:
+		if emptied, err = architectureEmptiedParts(ctx, s.Repository, accepted.Contract, m, h.ResultCommit, deleted); err != nil {
 			return out, err
 		}
 	}
@@ -216,6 +222,9 @@ func (s *MarshalService) architectureHandInCheck(ctx context.Context, t marshal.
 			out.Blocking = append(out.Blocking, architectureBlock{fmt.Sprintf("%s belongs to part %s, but this task names no part of the architecture; name the part in the plan, or ask the Marshal to revise the architecture", f.File, f.Part), f.Kind})
 		case f.Kind == "outside_task":
 			out.Blocking = append(out.Blocking, architectureBlock{f.String(), f.Kind})
+		case f.Kind == archconform.KindInvalidHierarchy:
+			out.Blocking = append(out.Blocking, architectureBlock{f.String(), f.Kind})
+			drift = append(drift, f)
 		case f.Kind == "undeclared_dependency":
 			out.Blocking = append(out.Blocking, architectureBlock{f.String(), f.Kind})
 			drift = append(drift, f)

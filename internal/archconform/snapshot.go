@@ -45,13 +45,16 @@ type Snapshot struct {
 	// goDirs maps a directory to the in-scope files that can supply a Go package.
 	goDirs map[string][]string
 	// pyDirs maps a directory to the in-scope Python files directly in it.
-	pyDirs      map[string][]string
-	modules     goIndex
-	js          *jsIndex
-	py          *pyIndex
-	digest      string
-	read        func([]string) (map[string]string, error)
-	readImports func([]string, func(path, text, unread string)) error
+	pyDirs  map[string][]string
+	modules goIndex
+	js      *jsIndex
+	py      *pyIndex
+	digest  string
+	// resolutionInputs are paths consulted for scope or while building the
+	// indexes, including indirect reads such as a tsconfig's extends.
+	resolutionInputs map[string]bool
+	read             func([]string) (map[string]string, error)
+	readImports      func([]string, func(path, text, unread string)) error
 }
 
 // NewSnapshot indexes a tree under the exact scope and reads the manifests
@@ -60,7 +63,8 @@ func NewSnapshot(t Tree) (*Snapshot, error) { return newSnapshot(t, Scope{}, fal
 
 func newSnapshot(t Tree, scope Scope, legacyScope bool) (*Snapshot, error) {
 	s := &Snapshot{commit: t.Commit, isFile: map[string]bool{}, isDir: map[string]bool{}, modes: map[string]string{},
-		goDirs: map[string][]string{}, pyDirs: map[string][]string{}, read: t.Read, readImports: t.visitImports}
+		goDirs: map[string][]string{}, pyDirs: map[string][]string{}, resolutionInputs: map[string]bool{},
+		read: t.Read, readImports: t.visitImports}
 	entries := t.Entries
 	if len(entries) == 0 {
 		entries = make([]TreeEntry, 0, len(t.Files))
@@ -107,6 +111,7 @@ func newSnapshot(t Tree, scope Scope, legacyScope bool) (*Snapshot, error) {
 		s.scope = scope
 	} else {
 		s.scope = newScope(s.files, func(f string) bool {
+			s.resolutionInputs[f] = true
 			return s.modes[f] == "" && s.unavailable[f] == ""
 		})
 	}
@@ -124,16 +129,45 @@ func newSnapshot(t Tree, scope Scope, legacyScope bool) (*Snapshot, error) {
 			s.pyDirs[path.Dir(f)] = append(s.pyDirs[path.Dir(f)], f)
 		}
 	}
-	if err := s.readGoModules(); err != nil {
-		return nil, err
-	}
-	if err := s.readJSIndex(); err != nil {
-		return nil, err
-	}
-	if err := s.readPyIndex(); err != nil {
+	if err := s.readResolutionIndexes(); err != nil {
 		return nil, err
 	}
 	return s, nil
+}
+
+// readResolutionIndexes records the paths the readers actually consult,
+// then restores the ordinary readers before the snapshot is shared.
+func (s *Snapshot) readResolutionIndexes() error {
+	record := func(paths []string) {
+		for _, f := range paths {
+			s.resolutionInputs[f] = true
+		}
+	}
+	read, imports := s.read, s.readImports
+	defer func() { s.read, s.readImports = read, imports }()
+	if read != nil {
+		s.read = func(paths []string) (map[string]string, error) {
+			record(paths)
+			return read(paths)
+		}
+	}
+	s.readImports = func(paths []string, visit func(path, text, unread string)) error {
+		record(paths)
+		return imports(paths, visit)
+	}
+	if err := s.readGoModules(); err != nil {
+		return err
+	}
+	if err := s.readJSIndex(); err != nil {
+		return err
+	}
+	return s.readPyIndex()
+}
+
+// ResolutionInput reports whether an edit to a path can affect resolution
+// or scope outside that file.
+func (s *Snapshot) ResolutionInput(file string) bool {
+	return s != nil && s.resolutionInputs[file]
 }
 
 // Commit is the commit the snapshot was taken at ("" for a working tree).

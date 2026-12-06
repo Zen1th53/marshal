@@ -310,3 +310,20 @@ func TestCompiledConnectionsAreDrawnOncePerPair(t *testing.T) {
 		t.Fatalf("legacy view = %s", raw)
 	}
 }
+
+func TestCompiledContractRejectsDirectoryUnderDirectFilesSelector(t *testing.T) {
+	for _, tc := range []struct{ parent, child string }{{"*", "internal"}, {"pkg/*", "pkg/sub"}} {
+		t.Run(tc.parent, func(t *testing.T) {
+			c := shopContract()
+			c.Compiled = &Compiled{Engine: 1}
+			c.Components = []Component{
+				{ID: "root", Responsibility: "Entry point", Paths: []string{tc.parent}},
+				{ID: "api", Responsibility: "Service", Parent: "root", Paths: []string{tc.child}},
+			}
+			c.Connections = nil
+			if _, err := c.Canonical(); err == nil {
+				t.Fatalf("directory %q accepted inside direct-files selector %q", tc.child, tc.parent)
+			}
+		})
+	}
+}

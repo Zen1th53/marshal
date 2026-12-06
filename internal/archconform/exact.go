@@ -153,6 +153,9 @@ func checkFilesExact(m *Map, files []string, taskParts []string, s *Snapshot, re
 // ownership and task rules. taskParts limits where a task may write; nil
 // means no task.
 func CheckChanged(m *Map, s *Snapshot, files, taskParts []string) (findings, unknowns []Finding, err error) {
+	if problem := s.HierarchyProblem(m.contract.Components); problem != "" {
+		findings = append(findings, Finding{Kind: KindInvalidHierarchy, Reason: problem})
+	}
 	var code []string
 	seen := map[string]bool{}
 	for _, f := range files {
@@ -232,6 +235,59 @@ func (m *Map) OwnedFiles(s *Snapshot, parts []string) map[string]bool {
 	return out
 }
 
+// EmptiedParts reports the parts that lose their last in-scope source
+// between two snapshots. Older compiled marks without a snapshot may also
+// lack source counts. For those parts keep the deletion check on all files.
+func (m *Map) EmptiedParts(before, after *Snapshot, deleted []string) []string {
+	if !m.Exact() {
+		return nil
+	}
+	wantSource, uncounted := map[string]bool{}, map[string]bool{}
+	for _, v := range m.contract.Components {
+		if v.Removed {
+			continue
+		}
+		if v.SourceFiles > 0 {
+			wantSource[v.ID] = true
+		} else if m.contract.Compiled.Snapshot == "" {
+			uncounted[v.ID] = true
+		}
+	}
+	var emptied []string
+	if len(wantSource) > 0 {
+		for _, f := range after.sources {
+			delete(wantSource, m.Owner(f))
+		}
+		for _, f := range before.sources {
+			if owner := m.Owner(f); wantSource[owner] {
+				emptied = append(emptied, owner)
+				delete(wantSource, owner)
+			}
+		}
+	}
+	if len(uncounted) > 0 && len(deleted) > 0 {
+		var suspects []string
+		for _, f := range deleted {
+			for _, owner := range m.ancestors(m.Owner(f)) {
+				if uncounted[owner] {
+					suspects = append(suspects, owner)
+					delete(uncounted, owner)
+				}
+			}
+		}
+		if len(suspects) > 0 {
+			left := m.OwnedFiles(after, suspects)
+			for _, part := range suspects {
+				if !left[part] {
+					emptied = append(emptied, part)
+				}
+			}
+		}
+	}
+	sort.Strings(emptied)
+	return emptied
+}
+
 // incompleteDependencyEvidence identifies the owners for whom a missing
 // observed use is insufficient evidence to drop a dependency.
 func (x *Extraction) incompleteDependencyEvidence(m *Map) map[string]bool {
@@ -269,6 +325,9 @@ func CheckExtraction(c projectcontext.Contract, x *Extraction) (Report, error) {
 	s := x.snap
 	r := Report{Commit: s.commit, Contract: fmt.Sprintf("%s rev %d", c.ID, c.Revision), Snapshot: s.digest, Findings: []Finding{}, Unknown: []Finding{}, UnknownCounts: map[string]int{}, Languages: map[string]LanguageCount{}, UnimplementedParts: []string{}}
 	m := NewMap(c)
+	if problem := s.HierarchyProblem(c.Components); problem != "" {
+		r.Findings = append(r.Findings, Finding{Kind: KindInvalidHierarchy, Reason: problem})
+	}
 	for _, tie := range m.Ties() {
 		r.Findings = append(r.Findings, Finding{Kind: KindOwnershipTie, File: tie.Path, Reason: tie.String()})
 	}
@@ -390,7 +449,9 @@ func CheckExtraction(c projectcontext.Contract, x *Extraction) (Report, error) {
 		// the symbol it names must still be there.
 		cited := s.unresolvedAnchors(c.SourceAnchors)
 		for _, l := range c.Logic {
-			cited = append(cited, s.unresolvedAnchors([]string{l.Source})...)
+			if s.anchorNeedsCheck(l.Source, false) {
+				cited = append(cited, l.Source)
+			}
 		}
 		anchors, err := checkAnchors(cited, s.files, s.readAnchorFiles, true)
 		if err != nil {
@@ -426,6 +487,13 @@ func (s *Snapshot) pathMatches(p string) bool {
 	return s.isFile[p] || s.isDir[p]
 }
 
+// HierarchyProblem checks component containment against the tree's entries.
+func (s *Snapshot) HierarchyProblem(components []projectcontext.Component) string {
+	return projectcontext.HierarchyProblemInTree(components, func(p string) bool {
+		return s.isDir[p] || s.modes[p] == modeSubmodule
+	})
+}
+
 // hasDirectFile reports whether a directory holds a file directly.
 func (s *Snapshot) hasDirectFile(dir string) bool {
 	prefix := dir + "/"
@@ -445,6 +513,8 @@ func (s *Snapshot) hasDirectFile(dir string) bool {
 // Admission is what Marshal found when it held a submitted contract to the
 // exact ownership rules.
 type Admission struct {
+	// Hierarchy is why a part cannot be nested under its declared parent.
+	Hierarchy string
 	// Ties are paths two active parts both name. They are refused.
 	Ties []Tie
 	// Unowned are in-scope source files no active part owns. They are
@@ -463,6 +533,9 @@ type Admission struct {
 // Problems states every reason the contract is refused, or nil.
 func (a Admission) Problems() []string {
 	var out []string
+	if a.Hierarchy != "" {
+		out = append(out, a.Hierarchy)
+	}
 	for _, t := range a.Ties {
 		out = append(out, t.String()+"; give the path to exactly one of them")
 	}
@@ -515,7 +588,10 @@ func Admit(c projectcontext.Contract, s *Snapshot) Admission {
 		marked.Compiled = &projectcontext.Compiled{Engine: EngineVersion}
 	}
 	m := NewMap(marked)
-	a := Admission{Ties: m.Ties()}
+	a := Admission{
+		Hierarchy: s.HierarchyProblem(c.Components),
+		Ties:      m.Ties(),
+	}
 	for _, v := range c.Components {
 		if v.Removed {
 			continue

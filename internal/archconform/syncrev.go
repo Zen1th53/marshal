@@ -123,8 +123,8 @@ func SyncExtraction(accepted projectcontext.Contract, x *Extraction, opt SyncOpt
 	// reads it, provided the other keeps its paths around its children.
 	if out.Adopted {
 		for _, tie := range NewMap(marked(next, s)).Ties() {
-			if v := syncPart(&next, tie.Second); v != nil && len(v.Paths) > 1 &&
-				syncKeepPaths(v, without(v.Paths, tie.Path), next.Components) {
+			if v := syncPart(&next, tie.Second); v != nil &&
+				s.syncKeepPaths(v, without(v.Paths, tie.Path), next.Components) {
 				out.DroppedPaths = append(out.DroppedPaths, tie.Second+": "+tie.Path)
 			}
 		}
@@ -173,7 +173,7 @@ func SyncExtraction(accepted projectcontext.Contract, x *Extraction, opt SyncOpt
 				dead = append(dead, p)
 			}
 		}
-		if len(dead) > 0 && len(live) > 0 && syncKeepPaths(v, live, next.Components) {
+		if len(dead) > 0 && len(live) > 0 && s.syncKeepPaths(v, live, next.Components) {
 			for _, p := range dead {
 				out.DroppedPaths = append(out.DroppedPaths, v.ID+": "+p)
 			}
@@ -186,7 +186,7 @@ func SyncExtraction(accepted projectcontext.Contract, x *Extraction, opt SyncOpt
 	// Sentences whose code is gone.
 	if s.read != nil {
 		for i, a := range next.SourceAnchors {
-			marked, why, err := s.reviewMark(a)
+			marked, why, err := s.reviewMark(a, true)
 			if err != nil {
 				return out, err
 			}
@@ -201,7 +201,7 @@ func SyncExtraction(accepted projectcontext.Contract, x *Extraction, opt SyncOpt
 				out.NeedsReview = append(out.NeedsReview, fmt.Sprintf("lifecycle %s belonged to the removed part %s and leaves with it", l.ID, l.Component))
 				continue
 			}
-			marked, why, err := s.reviewMark(l.Source)
+			marked, why, err := s.reviewMark(l.Source, false)
 			if err != nil {
 				return out, err
 			}
@@ -359,13 +359,16 @@ func (r Sync) reason() string {
 	return "Marshal wrote this revision from the code: " + strings.Join(parts, "; ")
 }
 
-// syncKeepPaths applies a path removal only when every child still lies
-// inside its parent. An adoption that must keep a shared path retains its
-// ownership conflict for admission and the check to report.
-func syncKeepPaths(part *projectcontext.Component, kept []string, components []projectcontext.Component) bool {
+// syncKeepPaths applies a removal only when the part still has a path and
+// every child remains inside its parent. An adoption that must keep a shared
+// path retains its ownership conflict for admission and the check to report.
+func (s *Snapshot) syncKeepPaths(part *projectcontext.Component, kept []string, components []projectcontext.Component) bool {
+	if len(kept) == 0 || len(kept) == len(part.Paths) {
+		return false
+	}
 	old := part.Paths
 	part.Paths = kept
-	if projectcontext.HierarchyProblem(components) != "" {
+	if s.HierarchyProblem(components) != "" {
 		part.Paths = old
 		return false
 	}
@@ -485,8 +488,8 @@ func syncPropose(next *projectcontext.Contract, s *Snapshot) []ProposedPart {
 // reviewMark marks an anchor or a lifecycle source that no longer resolves
 // and says why. An anchor that resolves, or is marked already, comes back
 // with no reason.
-func (s *Snapshot) reviewMark(anchor string) (marked, why string, err error) {
-	if strings.HasPrefix(anchor, NeedsReview) || len(s.unresolvedAnchors([]string{anchor})) == 0 {
+func (s *Snapshot) reviewMark(anchor string, allowDirectory bool) (marked, why string, err error) {
+	if !s.anchorNeedsCheck(anchor, allowDirectory) {
 		return anchor, "", nil
 	}
 	findings, err := checkAnchors([]string{anchor}, s.files, s.readAnchorFiles, true)
@@ -495,7 +498,7 @@ func (s *Snapshot) reviewMark(anchor string) (marked, why string, err error) {
 	}
 	for _, f := range findings {
 		switch f.Kind {
-		case KindMissingAnchor:
+		case KindMissingAnchor, KindUnread:
 			why = f.Reason
 		case KindUnverifiedAnchor:
 			why = "it names no path"

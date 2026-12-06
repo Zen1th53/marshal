@@ -1,6 +1,7 @@
 package archconform
 
 import (
+	"io/fs"
 	"strings"
 	"testing"
 
@@ -153,7 +154,12 @@ func TestMalformedCitesAndAnchors(t *testing.T) {
 			t.Errorf("MalformedCite(%q) = %v, want %v", ref, got, want)
 		}
 	}
-	read := func(p string) (string, bool) { return "a\nb\n", p == "calc.py" }
+	read := func(p string) (string, error) {
+		if p != "calc.py" {
+			return "", fs.ErrNotExist
+		}
+		return "a\nb\n", nil
+	}
 	missing, unverified := CheckAnchors([]string{"calc.py:0 the sum", "calc.py:2-1 add", "calc.py:1 ok", "the store keeps orders"}, read)
 	if len(missing) != 2 || len(unverified) != 1 {
 		t.Fatalf("missing = %+v unverified = %+v, want both malformed anchors missing", missing, unverified)

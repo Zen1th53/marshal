@@ -152,19 +152,18 @@ var (
 func jsSymbols(masked string) map[string]int {
 	out := map[string]int{}
 	// pending is a class or interface whose body has not opened yet: its
-	// header may run over several lines.
-	depth, owner, pending := 0, "", ""
+	// header may run over several lines and contain object types.
+	var nesting symbolNesting
+	owner, pending := "", ""
+	typeDepth := 0
 	for i, line := range strings.Split(masked, "\n") {
 		add := func(name string) {
 			if out[name] == 0 {
 				out[name] = i + 1
 			}
 		}
-		opened := max(depth+strings.Count(line, "{")-strings.Count(line, "}"), 0)
-		members, memberDepth := line, depth
-		switch {
-		case depth == 0:
-			owner = ""
+		line = strings.TrimLeft(line, " \t")
+		if nesting == (symbolNesting{}) && typeDepth == 0 {
 			if m := jsDeclaration.FindStringSubmatch(line); m != nil {
 				add(m[2])
 				pending = ""
@@ -178,43 +177,59 @@ func jsSymbols(masked string) map[string]int {
 				add(m[1] + "." + m[2])
 				pending = ""
 			}
-			if _, rest, found := strings.Cut(line, "{"); pending != "" && found {
-				owner = pending
-				pending = ""
-				members, memberDepth = rest, 1
+		}
+		// Members can start on a new line, at the opening brace, or
+		// immediately after another member. Parameter lists and bodies
+		// stay out of the scan even when they run across lines.
+		atMember := owner != "" && nesting == (symbolNesting{braces: 1})
+		for j := range len(line) {
+			if atMember {
+				if m := jsMember.FindStringSubmatch(line[j:]); m != nil && !jsNotAMember[m[1]] {
+					add(owner + "." + m[1])
+				}
 			}
+			c := line[j]
+			openedClass := false
+			if pending != "" && nesting == (symbolNesting{}) {
+				switch {
+				case c == '<':
+					typeDepth++
+				case c == '>' && (j == 0 || line[j-1] != '='):
+					typeDepth = max(typeDepth-1, 0)
+				case c == '{' && typeDepth == 0:
+					owner, pending = pending, ""
+					openedClass = true
+				case c == ';' && typeDepth == 0:
+					pending = ""
+				}
+			}
+			nesting.step(c)
+			if nesting.braces == 0 {
+				owner = ""
+			}
+			atMember = owner != "" && nesting == (symbolNesting{braces: 1}) &&
+				(openedClass || c == '}' || c == ';')
 		}
-		if owner != "" {
-			jsClassMembers(members, memberDepth, func(name string) { add(owner + "." + name) })
-		}
-		depth = opened
 	}
 	return out
 }
 
-// A member can start at the opening brace, on a new line, or immediately
-// after a member ends. Declarations inside method bodies stay out of the scan.
-func jsClassMembers(line string, depth int, add func(string)) {
-	atMember := depth == 1
-	for i := 0; i < len(line); i++ {
-		if atMember {
-			if m := jsMember.FindStringSubmatch(line[i:]); m != nil && !jsNotAMember[m[1]] {
-				add(m[1])
-			}
-			atMember = false
-		}
-		switch line[i] {
-		case '{':
-			depth++
-		case '}':
-			depth--
-			if depth == 0 {
-				return
-			}
-			atMember = depth == 1
-		case ';':
-			atMember = depth == 1
-		}
+type symbolNesting struct{ parens, brackets, braces int }
+
+func (n *symbolNesting) step(c byte) {
+	switch c {
+	case '(':
+		n.parens++
+	case ')':
+		n.parens = max(n.parens-1, 0)
+	case '[':
+		n.brackets++
+	case ']':
+		n.brackets = max(n.brackets-1, 0)
+	case '{':
+		n.braces++
+	case '}':
+		n.braces = max(n.braces-1, 0)
 	}
 }
 
@@ -233,8 +248,31 @@ func pySymbols(masked string) map[string]int {
 		class  bool
 	}
 	var stack []scope
-	for i, line := range strings.Split(masked, "\n") {
-		if strings.TrimSpace(line) == "" {
+	var nesting symbolNesting
+	lines := strings.Split(masked, "\n")
+	for i := 0; i < len(lines); i++ {
+		lineNumber := i + 1
+		line := lines[i]
+		if i+1 < len(lines) && strings.HasSuffix(strings.TrimSuffix(line, "\r"), "\\") {
+			var joined strings.Builder
+			for i+1 < len(lines) {
+				head, continued := strings.CutSuffix(strings.TrimSuffix(line, "\r"), "\\")
+				if !continued {
+					break
+				}
+				joined.WriteString(head)
+				joined.WriteByte(' ')
+				i++
+				line = lines[i]
+			}
+			joined.WriteString(line)
+			line = joined.String()
+		}
+		continuation := nesting != (symbolNesting{})
+		for j := range len(line) {
+			nesting.step(line[j])
+		}
+		if continuation || strings.TrimSpace(line) == "" {
 			continue
 		}
 		indent := len(line) - len(strings.TrimLeft(line, " \t"))
@@ -243,7 +281,7 @@ func pySymbols(masked string) map[string]int {
 		}
 		add := func(name string) {
 			if out[name] == 0 {
-				out[name] = i + 1
+				out[name] = lineNumber
 			}
 		}
 		if m := pyDeclaration.FindStringSubmatch(line); m != nil {
@@ -338,17 +376,27 @@ func (s *Snapshot) quoted(text string) [][2]string {
 // never as a pass.
 const NeedsReview = "needs review: "
 
-// unresolvedAnchors leaves out the anchors that start with a file or a
-// directory of the tree: they name a path that exists, and nothing more
-// about them can be checked. An anchor marked NeedsReview is left out too;
-// the check lists it on its own.
+// anchorNeedsCheck reports whether a reference still needs to be resolved.
+// A bare file path can anchor any claim. A bare directory can anchor a
+// source claim, while a lifecycle source must identify a file.
+func (s *Snapshot) anchorNeedsCheck(anchor string, allowDirectory bool) bool {
+	if strings.HasPrefix(anchor, NeedsReview) {
+		return false
+	}
+	head := clean(anchorHead(anchor))
+	if head == "." {
+		return true
+	}
+	if allowDirectory && s.isDir[head] {
+		return false
+	}
+	return !s.isFile[head] || s.modes[head] != "" || s.unavailable[head] != ""
+}
+
 func (s *Snapshot) unresolvedAnchors(anchors []string) []string {
 	var out []string
 	for _, a := range anchors {
-		if strings.HasPrefix(a, NeedsReview) {
-			continue
-		}
-		if head := clean(anchorHead(a)); !s.isFile[head] && !s.isDir[head] {
+		if s.anchorNeedsCheck(a, true) {
 			out = append(out, a)
 		}
 	}
@@ -407,7 +455,7 @@ func (s *Snapshot) anchorProblems(c projectcontext.Contract) ([]string, error) {
 	}
 	describe("source anchor", findings)
 	for _, l := range c.Logic {
-		if s.isFile[clean(anchorHead(l.Source))] || strings.HasPrefix(l.Source, NeedsReview) {
+		if !s.anchorNeedsCheck(l.Source, false) {
 			continue
 		}
 		findings, err := checkAnchors([]string{l.Source}, s.files, s.readAnchorFiles, true)

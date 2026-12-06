@@ -281,10 +281,8 @@ func asciiLower(s string) string {
 	return string(b)
 }
 
-// maskPythonSymbols masks comments and string literals for symbol anchors.
-// A backslash and its line break are blanked so the continued statement reads
-// as one line. Byte offsets stay the same. ok is false when a triple-quoted
-// string never ends.
+// maskPythonSymbols blanks comments and complete string tokens while
+// preserving physical line numbers. ok is false for an unclosed triple quote.
 func maskPythonSymbols(src string) (string, bool) {
 	ok := true
 	b := []byte(src)
@@ -313,7 +311,7 @@ func maskPythonSymbols(src string) (string, bool) {
 				if j >= n {
 					j, ok = n, false
 				}
-				blank(b, i+3, j)
+				blank(b, i, j+3)
 				i = j + 3
 				continue
 			}
@@ -327,14 +325,8 @@ func maskPythonSymbols(src string) (string, bool) {
 			if j > n {
 				j = n
 			}
-			blank(b, i+1, j)
+			blank(b, i, j+1)
 			i = j + 1
-		case c == '\\' && i+1 < n && b[i+1] == '\n':
-			b[i], b[i+1] = maskFill, maskFill
-			i += 2
-		case c == '\\' && i+2 < n && b[i+1] == '\r' && b[i+2] == '\n':
-			b[i], b[i+1], b[i+2] = maskFill, maskFill, maskFill
-			i += 3
 		default:
 			i++
 		}

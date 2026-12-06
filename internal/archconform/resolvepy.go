@@ -61,6 +61,8 @@ func (s *Snapshot) readPyIndex() error {
 			continue
 		}
 		if base == "conftest.py" && s.modes[f] == "" {
+			// Pytest uses the file's presence to locate an import base.
+			s.resolutionInputs[f] = true
 			py.conftests[path.Dir(f)] = s.pyTestBase(f)
 		}
 		if base == "conf.py" {

@@ -224,7 +224,7 @@ func TestLifecycleSourcesAreCheckedAndLegacyContractsAreNot(t *testing.T) {
 			t.Fatalf("a legacy contract was held to symbol anchors: %+v", f)
 		}
 	}
-	if missing, _ := CheckAnchors(legacy.SourceAnchors, func(string) (string, bool) { return "package api\n", true }); len(missing) != 0 {
+	if missing, _ := CheckAnchors(legacy.SourceAnchors, func(string) (string, error) { return "package api\n", nil }); len(missing) != 0 {
 		t.Fatalf("the legacy submit check reads symbols: %+v", missing)
 	}
 }
@@ -273,5 +273,44 @@ func TestOneLineClassMethodAnchor(t *testing.T) {
 	withBody := "export class Box { open() { ghost(); } close() {} }"
 	if got := symbolNames("a.ts", withBody); !reflect.DeepEqual(got, []string{"Box", "Box.close", "Box.open"}) {
 		t.Fatalf("symbols = %v", got)
+	}
+}
+
+func TestRootAndDirectoryLifecycleAnchorsAreUnverified(t *testing.T) {
+	files := map[string]string{"go.mod": "module example.com/app\n", "pkg/a.go": "package pkg\n"}
+	for _, anchor := range []string{"", ". bogus claim", "./ nonexistent", "."} {
+		t.Run(anchor, func(t *testing.T) {
+			c := compiled(part("pkg", "pkg"))
+			c.SourceAnchors = []string{anchor}
+			report := exactReport(t, c, files)
+			if report.Status != Partial || report.UnknownCounts[KindUnverifiedAnchor] != 1 {
+				t.Errorf("source anchor %q: %s %+v", anchor, report.Status, report.Unknown)
+			}
+			snap, err := NewSnapshot(memoryTree(files))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if problems := Admit(c, snap).Problems(); len(problems) == 0 {
+				t.Errorf("admission accepted source anchor %q", anchor)
+			}
+		})
+	}
+	for _, source := range []string{".", "pkg"} {
+		t.Run("lifecycle "+source, func(t *testing.T) {
+			c := compiled(part("pkg", "pkg"))
+			c.Logic = []projectcontext.Lifecycle{{ID: "L1", Component: "pkg", Source: source}}
+			report := exactReport(t, c, files)
+			if report.Status != Partial || report.UnknownCounts[KindUnverifiedAnchor] != 1 {
+				t.Errorf("lifecycle source %q: %s %+v", source, report.Status, report.Unknown)
+			}
+			c.Compiled = nil
+			out := syncOf(t, c, files)
+			if got := out.Contract.Logic[0].Source; !strings.HasPrefix(got, NeedsReview+source+" (") {
+				t.Errorf("sync did not mark lifecycle source %q: %q", source, got)
+			}
+			if problems := out.Admission.Problems(); len(problems) != 0 {
+				t.Errorf("admission refused the generated revision: %v", problems)
+			}
+		})
 	}
 }

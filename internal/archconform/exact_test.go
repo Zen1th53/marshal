@@ -49,6 +49,24 @@ func unknownList(r Report) string {
 	return strings.Join(out, "; ")
 }
 
+func TestExactCheckRejectsDirectoryUnderDirectFilesSelector(t *testing.T) {
+	for _, dir := range []string{"internal", "internal.v2"} {
+		t.Run(dir, func(t *testing.T) {
+			api := part("api", dir)
+			api.Parent = "root"
+			c := compiled(part("root", "*"), api)
+			report := exactReport(t, c, map[string]string{
+				"go.mod":            "module example.com/app\n",
+				"main.go":           "package main\nimport _ \"example.com/app/" + dir + "/srv\"\nfunc main() {}\n",
+				dir + "/srv/srv.go": "package srv\n",
+			})
+			if report.Status != Drifted || len(report.Findings) == 0 || !strings.Contains(report.Findings[0].Reason, "not inside any path") {
+				t.Fatalf("directory under a file selector: %s %v", report.Status, report.Findings)
+			}
+		})
+	}
+}
+
 // A path named by two active parts is a tie, a child repeating its parent's
 // path included. Both parts and the path are named; a removed part ties
 // with nothing.
