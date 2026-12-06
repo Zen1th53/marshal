@@ -19,9 +19,10 @@ func manualOrderFor(id string) ManualOrder {
 		Acceptance: []string{id + ".txt exists"}, Files: []string{id + ".txt"}, Check: "test -f " + id + ".txt"}
 }
 
-// One owner order creates the goal, an approved one-task plan and a build;
-// a second order joins the same run. Review, merge, check and close stay
-// owner commands, and the governed edition keeps review and the final check.
+// One owner order creates the goal, an approved one-task plan and a build.
+// In the governed edition a second order joins the same run only once the
+// first is reviewed and merged, and review, the final check and close stay
+// owner commands.
 func TestManualOrderStartsBuildAndFollowUpJoinsRun(t *testing.T) {
 	ctx := t.Context()
 	root := runtimeRepo(t).Path()
@@ -78,8 +79,17 @@ func TestManualOrderStartsBuildAndFollowUpJoinsRun(t *testing.T) {
 	if _, err := r.ManualOrder(t.Context(), service, envelope, "", "stranger", manualOrderFor("order-1")); !errors.Is(err, model.ErrUnauthorized) {
 		t.Fatalf("order without owner authority = %v", err)
 	}
-	if _, err := r.ManualOrder(ctx, service, envelope, "", "bad", ManualOrder{Title: "x"}); err == nil {
+	incomplete := ManualOrder{Title: "x"}
+	if marshal.ManualSafeguardsOptional {
+		incomplete = ManualOrder{} // a plain-language order needs only what to do
+	}
+	if _, err := r.ManualOrder(ctx, service, envelope, "", "bad", incomplete); err == nil {
 		t.Fatal("incomplete written order accepted")
+	}
+	if marshal.ManualSafeguardsOptional {
+		// The default edition's orders run side by side, each in its own run:
+		// TestManualOrdersRunSideBySideAndMergeDelivers covers them.
+		return
 	}
 
 	stage := func(name, task string) error {

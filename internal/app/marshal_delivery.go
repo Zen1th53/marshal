@@ -45,7 +45,10 @@ const maxDirtyNames = 6
 // main worktree, on the target at the approved base, with no uncommitted
 // source change. Anything else is a DeliveryStopError that touches nothing:
 // the person's uncommitted work is never stashed, overwritten or merged into.
-func (s *MarshalService) deliveryCheckout(ctx context.Context, branch, target, old string) (string, error) {
+// keepLocal (a default-edition Manual run) lets a checkout with uncommitted
+// changes move too, exactly as git merge --ff-only would: Git itself then
+// refuses, touching nothing, when a delivered file has local changes.
+func (s *MarshalService) deliveryCheckout(ctx context.Context, branch, target, old string, keepLocal bool) (string, error) {
 	checkedOut, err := marshalTargetWorktree(ctx, s.Repository, target)
 	if err != nil || checkedOut == "" {
 		return "", err
@@ -62,7 +65,7 @@ func (s *MarshalService) deliveryCheckout(ctx context.Context, branch, target, o
 	if err != nil {
 		return "", &DeliveryStopError{Reason: fmt.Sprintf("MARSHAL could not read your checkout of %s.", branch), Next: "Press Enter to try again.", Cause: err}
 	}
-	if changes := hostgit.SourceStatusChanges(status); len(changes) > 0 {
+	if changes := hostgit.SourceStatusChanges(status); len(changes) > 0 && !keepLocal {
 		return "", &DeliveryStopError{
 			Reason: fmt.Sprintf("Your checkout of %s has uncommitted changes (%s).", branch, dirtyNames(changes)),
 			Next:   "Stash them (git stash -u) or undo them, then press Enter to finish delivering.",
@@ -266,12 +269,54 @@ func realDir(path string) string {
 
 // deliveryPrecheck is the checkout refusal a close would meet now, before
 // the close verifies and records anything.
-func (s *MarshalService) deliveryPrecheck(ctx context.Context, branch string) error {
+func (s *MarshalService) deliveryPrecheck(ctx context.Context, branch string, keepLocal bool) error {
 	target := "refs/heads/" + branch
 	current, err := gitMarshal(ctx, s.Repository, "rev-parse", target)
 	if err != nil {
 		return err
 	}
-	_, err = s.deliveryCheckout(ctx, branch, target, current)
+	_, err = s.deliveryCheckout(ctx, branch, target, current, keepLocal)
 	return err
+}
+
+// gitIsAncestor reports whether ancestor is in descendant's history.
+func gitIsAncestor(ctx context.Context, repo, ancestor, descendant string) bool {
+	_, err := gitMarshal(ctx, repo, "merge-base", "--is-ancestor", ancestor, descendant)
+	return err == nil
+}
+
+// catchUpManualIntegration brings the owner's branch into a default-edition
+// Manual run's integration before delivery, when the branch moved since the
+// run started (the owner's own commits, or another order delivered first).
+// The merge is built the way a task merge is (merge-tree, then a commit on
+// the integration branch), so no hook or merge driver runs. A conflict stops
+// the delivery and changes nothing.
+func (s *MarshalService) catchUpManualIntegration(ctx context.Context, run marshal.Run, dir, branch string) error {
+	current, err := gitMarshal(ctx, s.Repository, "rev-parse", "refs/heads/"+branch)
+	if err != nil {
+		return err
+	}
+	head, err := gitMarshal(ctx, dir, "rev-parse", "HEAD")
+	if err != nil {
+		return err
+	}
+	if current == run.BaseCommit || gitIsAncestor(ctx, s.Repository, current, head) {
+		return nil
+	}
+	if !gitIsAncestor(ctx, s.Repository, run.BaseCommit, current) {
+		return &DeliveryStopError{Reason: fmt.Sprintf("%s no longer contains the commit this run started from.", branch), Next: "Ask the Marshal to redo the order on your branch as it is now."}
+	}
+	out, err := gitMarshal(ctx, s.Repository, "merge-tree", "--write-tree", head, current)
+	if err != nil {
+		return &DeliveryStopError{Reason: fmt.Sprintf("%s changed the same files as this run's work since it started.", branch), Next: "Ask the Marshal to redo the order on your branch as it is now.", Cause: err}
+	}
+	tree := strings.TrimSpace(strings.SplitN(out, "\n", 2)[0])
+	merged, err := gitMarshal(ctx, s.Repository, "commit-tree", tree, "-p", head, "-p", current, "-m", "marshal: bring "+branch+" into the delivery")
+	if err != nil {
+		return err
+	}
+	if _, err := gitMarshal(ctx, dir, "merge", "--ff-only", "--no-edit", merged); err != nil {
+		return fmt.Errorf("bring %s into the integration: %w", branch, err)
+	}
+	return nil
 }

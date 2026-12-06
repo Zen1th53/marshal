@@ -60,13 +60,28 @@ directly, save the goal (`/goal create <what to do>`), then run `/marshal tasks`
 
 In the default edition you can also simply tell the Marshal chat what to do: it
 does plain orders itself, like the provider's own CLI. When you ask it for a
-worker, the order becomes one task and its build starts at once; no
-architecture or project contract is needed, and the review judges the order
-against its own acceptance criteria. If the worker's provider was never checked, MARSHAL checks
-it first (one model call). When a build cannot start, the chat's answer and the
-Board's **From you** line say why and what fixes it. While the run waits for
-you, the Board shows YOUR TURN and names the next step; `y` on Home does it
-(build, review, merge, close).
+worker, the order is its own run with one task, and its build starts at once; no
+architecture or project contract is needed. An order may be plain language:
+only what to do is required. A missing title, acceptance criterion, file list
+or check is filled in (an order without files may change any top-level file or
+folder the project tracks, except governance, CI and agent instruction files; a
+new top-level file must be named; an order without
+a check builds without running one). Orders never wait for each other: you can
+give the next order while earlier ones build or wait, their builds run side
+by side, and a review or merge of one order does not wait for another. No provider check runs first: a worker provider MARSHAL never checked
+builds in reduced mode, as its own CLI would. When a build cannot start, the
+chat's answer and the Board's **From you** line say why and what fixes it.
+
+`/marshal merge <task>` (or "merge order-1" in the chat) puts the order's work
+on your branch: it accepts a hand-in nobody reviewed (recorded as an acceptance
+without review) and delivers the run at once, onto your branch as it is now,
+even when it moved since the order started or has uncommitted changes Git can
+keep. A branch that changed the same files stops the delivery, says so and
+changes nothing; once that is sorted out, merge the task again to retry the
+delivery. Review and `/marshal close` are optional. A function asked for on an
+order whose build, review or merge still runs answers at once that the step is
+still running instead of waiting. While a run waits for you, the Board shows YOUR TURN and
+names the next step; `y` on Home does it (build, merge).
 
 **Orders in the Marshal chat (default edition).** In Manual the Marshal chat
 is as free as the provider's own CLI (claude, codex, agy, opencode). Give it
@@ -76,10 +91,10 @@ out each one:
 | You say in the chat | What the Marshal does |
 | --- | --- |
 | A plain order, for example "add a div function to calc.py", "run the tests", "commit this", "push" | Does it itself in the project directory with the provider's own tools, as the plain CLI would. No goal, plan, worker or review is created. The provider's own permission prompts are yours to answer (in its terminal, or in the Board inbox for the docked chat), and an allowed commit or edit is not refused for being outside a run. |
-| A worker for a change, for example "have a worker add a div function to calc.py" | Writes one self-contained task (instructions, acceptance criteria, files, verification command). Marshal saves a goal if none is active, adds the task to the open run, records your approval of that one task and starts a worker on it. |
-| Another change while the run is open | Adds a second task to the same run and starts it. A hand-in still waiting for your review must be reviewed or accepted first. |
+| A worker order, for example "have a worker add a div function to calc.py" | Writes one task (instructions; acceptance criteria, files and a check when it knows them). Marshal saves a goal if none is active, starts the order as its own run, records your approval of that one task and starts a worker on it. |
+| Another worker order while earlier ones build or wait | Starts it as another run at once. Earlier orders keep their state; nothing has to be reviewed, accepted or merged first. |
 | "make the architecture", "make tasks", "requirements and design" | Runs that one function. With no goal yet, your request becomes the goal. No earlier stage is needed. |
-| "build / review / merge order-1", "final check", "deliver" | Runs that one function on the named task or the run. |
+| "build / review / merge order-1", "final check", "deliver" | Runs that one function on the named task's run. A merge puts the work on your branch. |
 
 Your chat message is the authorization. Only the live Marshal chat bound to
 this workspace can do this, and Auto mode refuses it. The Marshal never starts
@@ -98,10 +113,12 @@ it confined again. The governed edition keeps the read-only Marshal chat and
 has no chat functions; the Marshal tells you which command to type.
 
 In the default edition, use `/marshal build <task> --skip-tests` to omit task
-checks or `/marshal accept-unreviewed <task>` to accept a hand-in directly.
-After integrating all tasks, `/marshal close` can deliver without a final check. The governed
-edition requires task review and a passing final check on the integration commit
-before delivery.
+checks, `/marshal accept-unreviewed <task>` to accept a hand-in without merging
+it, or `/marshal merge <task>` to accept and deliver it in one step. Merging the
+last task of a run delivers the run; no final check or close is required. The
+governed edition keeps each order in the goal's open run until earlier tasks
+are reviewed or merged, and requires task review and a passing final check on
+the integration commit before delivery.
 
 If you supply a goal to plan or architecture before saving one, the typed
 command saves the goal and stops. Run the planning action again to start that

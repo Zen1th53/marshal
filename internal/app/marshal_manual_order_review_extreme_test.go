@@ -137,11 +137,8 @@ func TestManualOrderReviewsAndMergesWithoutProjectContract(t *testing.T) {
 	if got, _ := os.ReadFile(calls); strings.Count(string(got), "turn") != 2 {
 		t.Fatalf("model turns = %q; want the Marshal review and the cross-review", got)
 	}
-	if reply := stage("merge", result.TaskID); !strings.Contains(reply, "order-1 is merged. Every task is merged. Next: close the run") {
+	if reply := stage("merge", result.TaskID); !strings.Contains(reply, "order-1 is merged and delivered: the work is on your branch") {
 		t.Fatalf("merge reply %q", reply)
-	}
-	if reply := stage("close", ""); !strings.Contains(reply, "the work is on your branch") {
-		t.Fatalf("close reply %q", reply)
 	}
 	run, err := service.Snapshot(ctx, result.RunID)
 	if err != nil || run.State != marshal.Closed || run.Tasks[0].State != marshal.Merged {
@@ -174,52 +171,45 @@ func TestRequiredReviewTurnStillNeedsContractOutsideManualStage(t *testing.T) {
 	}
 }
 
-// Trial: a chat order's build was refused because the worker provider had
-// never been checked, and nothing ran the check. In the default edition the
-// owner's order runs the one-call check itself; a check that fails is the
-// build's refusal, naming the provider and the key that checks it again.
-func TestManualBuildChecksTheWorkerProviderFirst(t *testing.T) {
+// The owner's bar: a worker order builds the way the provider's own CLI
+// runs, with no step the owner did not ask for. A worker provider MARSHAL
+// never checked no longer costs a model call before the build (the earlier
+// automatic check) nor refuses it: the build starts in reduced mode and the
+// decision says so.
+func TestManualBuildStartsWithoutAProviderCheck(t *testing.T) {
 	manualReviewStub(t)
-	checked, fail := false, true
-	ctx, r, service, result := manualOrderFixture(t, func() bool { return checked })
-	var probes []string
-	previous := manualWorkerCheck
-	manualWorkerCheck = func(_ context.Context, _ *Runtime, provider string) error {
-		probes = append(probes, provider)
-		if fail {
-			return errors.New("unavailable: failed to query models from codex (exit_code=1 timed_out=false)")
-		}
-		checked = true
-		return nil
-	}
-	t.Cleanup(func() { manualWorkerCheck = previous })
+	ctx, r, service, result := manualOrderFixture(t, func() bool { return false })
 	var started int
 	var notes []string
 	hooked := WithManualBuildHooks(ctx, func() { started++ }, func(note string) { notes = append(notes, note) })
-	build := func() (string, error) {
-		row, err := r.Store().GetMarshalRun(ctx, r.ProjectID(), result.RunID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return r.ManualRunStage(hooked, service, result.RunID, row.Revision, "build", result.TaskID)
+	row, err := r.Store().GetMarshalRun(ctx, r.ProjectID(), result.RunID)
+	if err != nil {
+		t.Fatal(err)
 	}
-	_, err := build()
-	var unchecked *ProviderNotCheckedError
-	if !errors.As(err, &unchecked) || unchecked.Provider != "codex" || unchecked.CheckFailed == nil {
-		t.Fatalf("failed check = %v", err)
-	}
-	if text := err.Error(); !strings.Contains(text, "codex could not be checked") || !strings.Contains(text, "failed to query models from codex") || !strings.Contains(text, "press y on Home") || strings.Contains(text, "exit_code") {
-		t.Fatalf("refusal text %q", text)
-	}
-	if run, err := service.Snapshot(ctx, result.RunID); err != nil || run.Tasks[0].State != marshal.Queued || started != 0 {
-		t.Fatalf("a refused build changed the task or started: %+v started=%d %v", run.Tasks[0].State, started, err)
-	}
-	fail = false
-	reply, err := build()
+	reply, err := r.ManualRunStage(hooked, service, result.RunID, row.Revision, "build", result.TaskID)
 	if err != nil || !strings.Contains(reply, "Build finished") {
-		t.Fatalf("build after the check = %q, %v", reply, err)
+		t.Fatalf("build with an unchecked provider = %q, %v", reply, err)
 	}
-	if started != 1 || len(probes) != 2 || !strings.Contains(strings.Join(notes, "\n"), "Checking codex before building order-1 (one model call).") {
-		t.Fatalf("started=%d probes=%v notes=%q", started, probes, notes)
+	if started != 1 || len(notes) != 0 {
+		t.Fatalf("started=%d notes=%q; want the build to start with no check", started, notes)
+	}
+	// The waiver is only that one finding, only for a standalone Manual run.
+	degrade := DecideResult{Verdict: constitution.Verdict{Outcome: constitution.OutcomeDegrade, Findings: []constitution.Finding{{Invariant: constitution.InvNativeConfigSubordinate, Outcome: constitution.OutcomeDegrade}}}}
+	run, err := service.Snapshot(ctx, result.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !uncheckedManualWorkerAdmitted(run, result.TaskID, degrade) {
+		t.Fatal("standalone Manual run refused the unchecked-provider finding")
+	}
+	other := degrade
+	other.Verdict.Findings = append(other.Verdict.Findings, constitution.Finding{Invariant: constitution.InvRollbackTruthful, Outcome: constitution.OutcomeDegrade})
+	if uncheckedManualWorkerAdmitted(run, result.TaskID, other) {
+		t.Fatal("another finding was waived with the provider check")
+	}
+	auto := run
+	auto.Settings.WorkMode = marshal.WorkModeAuto
+	if uncheckedManualWorkerAdmitted(auto, result.TaskID, degrade) {
+		t.Fatal("an Auto run waived the provider check")
 	}
 }

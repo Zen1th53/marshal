@@ -15,6 +15,10 @@ type ManualGoalBinding struct {
 	Session   string `json:"-"`
 	Revision  int64  `json:"goal_revision"`
 	ProjectID string `json:"-"`
+	// Parallel lets a new plan join a goal that already has an open plan:
+	// a default-edition Manual order runs as its own run beside the others.
+	// It is never stored and never part of the binding's identity.
+	Parallel bool `json:"-"`
 }
 
 type ManualPlanNotes struct {

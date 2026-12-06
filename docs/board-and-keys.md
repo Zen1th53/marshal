@@ -340,9 +340,13 @@ mode and expose the owner actions for the active Manual goal. See
 [Manual planning](how-it-works.md#manual-planning) for the command and button
 names. In the default edition you can also give orders in the Marshal chat
 (F11 or Enter on the Board): it does plain orders itself (edit, run commands
-and tests, commit, push when asked) like the provider's own CLI, a worker you
-ask for starts on a new task, and a named function such as architecture,
-review or merge runs on its own. In Manual no guard card asks you to keep or
+and tests, commit, push when asked) like the provider's own CLI. A worker order
+you ask for starts a worker on a new task in its own run, even while other
+orders build, and a named function such as architecture, review or merge runs
+on its own. A merge puts the order's work on your branch; review and close are
+optional. A built order's **From you** line reads "is built: merge it to put it
+on your branch (a review first is optional)", and the Web Board offers
+**Integrate** on a hand-in too. In Manual no guard card asks you to keep or
 undo changed files, and decision requests wait in the Board inbox instead of
 being typed into the chat. The
 Marshal's tool call waits a bounded time for the outcome and otherwise answers

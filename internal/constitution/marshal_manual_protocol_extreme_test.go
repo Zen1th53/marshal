@@ -23,17 +23,22 @@ func TestManualProtocolLetsTheChatActDirectly(t *testing.T) {
 		"only when the owner asks for one",
 		`{"action":"order"`,
 		`{"action":"stage"`,
+		"Only instructions is required",
+		"starts the order as its own run beside any others",
+		"no provider check runs first",
+		"nothing has to be reviewed, accepted or merged first",
+		"merge accepts a hand-in and delivers it to the owner's branch; review, check and close are optional",
 	} {
 		if !strings.Contains(text, rule) {
 			t.Errorf("default Manual protocol lacks %q", rule)
 		}
 	}
-	for _, forced := range []string{"You do not edit project files yourself", "the worker does", "A code change:"} {
+	for _, forced := range []string{"You do not edit project files yourself", "the worker does", "A code change:", "adds the task to the open run", "checks the worker's provider", "it never starts a new goal"} {
 		if strings.Contains(text, forced) {
 			t.Errorf("default Manual protocol still forces %q", forced)
 		}
 	}
-	if manualPlanningProtocolDigest != "sha256:0a639336af5b0ab530e0de0f1041ab3a8a8b1f7abe0666b50193c159da1d7a52" {
+	if manualPlanningProtocolDigest != "sha256:475a8d21528b3ceb3120d3892e32781b4e17738e13f26fad7e45ef567fdbd7d9" {
 		t.Fatalf("default Manual protocol digest = %s", manualPlanningProtocolDigest)
 	}
 }

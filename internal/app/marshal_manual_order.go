@@ -14,6 +14,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
+	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
 // ManualOrder is one owner order in Manual work mode: a single task the
@@ -31,6 +32,9 @@ type ManualOrderResult struct {
 	RunID, TaskID, Title string
 	Revision             int64
 	FollowUp             bool
+	// SkipChecks is set for an order given without a check: its build
+	// skips checks (build.skip-tests) instead of running an invented one.
+	SkipChecks bool
 }
 
 func orderText(s string, max int) error {
@@ -44,6 +48,10 @@ func orderText(s string, max int) error {
 }
 
 // Validate checks the order's shape before any authority or state is used.
+// The default edition takes a plain-language order: only what the work is
+// has to be said, and WithDefaults fills the rest. The governed edition
+// keeps the exact written order: title, instructions, acceptance criteria,
+// files and a check command.
 func (o ManualOrder) Validate() error {
 	field := func(name string, err error) error {
 		if err != nil {
@@ -51,19 +59,29 @@ func (o ManualOrder) Validate() error {
 		}
 		return nil
 	}
-	if err := field("title", orderText(o.Title, 200)); err != nil {
-		return err
+	plain := marshal.ManualSafeguardsOptional
+	if plain && strings.TrimSpace(o.Title) == "" && strings.TrimSpace(o.Instructions) == "" {
+		return errors.New("order needs a title or instructions that say what to do")
 	}
-	if strings.ContainsAny(o.Title, "\n\t") {
-		return errors.New("order title must be one line")
+	if !plain || strings.TrimSpace(o.Title) != "" {
+		if err := field("title", orderText(o.Title, 200)); err != nil {
+			return err
+		}
+		if strings.ContainsAny(o.Title, "\n\t") {
+			return errors.New("order title must be one line")
+		}
 	}
-	if err := field("instructions", orderText(o.Instructions, 3500)); err != nil {
-		return err
+	if !plain || strings.TrimSpace(o.Instructions) != "" {
+		if err := field("instructions", orderText(o.Instructions, 3500)); err != nil {
+			return err
+		}
 	}
-	if err := field("check", orderText(o.Check, 1000)); err != nil {
-		return err
+	if !plain || strings.TrimSpace(o.Check) != "" {
+		if err := field("check", orderText(o.Check, 1000)); err != nil {
+			return err
+		}
 	}
-	if len(o.Acceptance) == 0 || len(o.Acceptance) > 8 {
+	if !plain && len(o.Acceptance) == 0 || len(o.Acceptance) > 8 {
 		return errors.New("order acceptance needs 1 to 8 criteria")
 	}
 	for _, c := range o.Acceptance {
@@ -71,7 +89,7 @@ func (o ManualOrder) Validate() error {
 			return err
 		}
 	}
-	if len(o.Files) == 0 || len(o.Files) > 32 {
+	if !plain && len(o.Files) == 0 || len(o.Files) > 32 {
 		return errors.New("order files needs 1 to 32 project-relative paths")
 	}
 	for _, f := range o.Files {
@@ -82,12 +100,47 @@ func (o ManualOrder) Validate() error {
 	return nil
 }
 
-// ManualOrder turns one owner order into an approved task in the active
-// Manual goal's run, with no requirements, design or architecture gate. It
-// creates the goal when none is active and adds the task to the goal's open
-// run when there is one. It never builds: the caller starts the build with
+// manualOrderNoCheck is the criterion of an order given without a check:
+// its build skips checks, and the record says no check was given rather
+// than claiming one passed.
+const manualOrderNoCheck = "no check was given with the order"
+
+// WithDefaults fills what a plain-language order left out (default edition
+// only): a title from the instructions' first line, the instructions from the
+// title, the title as the acceptance criterion, and no check. Files are filled
+// later from the project (manualOrderScope).
+func (o ManualOrder) WithDefaults() ManualOrder {
+	if !marshal.ManualSafeguardsOptional {
+		return o
+	}
+	o.Title, o.Instructions = strings.TrimSpace(o.Title), strings.TrimSpace(o.Instructions)
+	if o.Title == "" {
+		line, _, _ := strings.Cut(o.Instructions, "\n")
+		line = strings.Join(strings.Fields(line), " ")
+		if r := []rune(line); len(r) > 120 {
+			line = string(r[:120]) + "…"
+		}
+		o.Title = line
+	}
+	if o.Instructions == "" {
+		o.Instructions = o.Title
+	}
+	if len(o.Acceptance) == 0 {
+		o.Acceptance = []string{"The order is carried out: " + o.Title}
+	}
+	return o
+}
+
+// ManualOrder turns one owner order into an approved task with no
+// requirements, design or architecture gate. It creates the goal when none
+// is active. It never builds: the caller starts the build with
 // ManualRunStage, so the build has the same owner checks as /marshal build.
-// Review, merge, the final check and close stay owner commands.
+//
+// In the default edition every order is its own run: it never waits for,
+// joins or resets another order's run, so orders run side by side and each
+// one's merge delivers it to the owner's branch. In the governed edition a
+// follow-up order joins the goal's open run, and only once every earlier
+// task there is reviewed, accepted or merged.
 func (r *Runtime) ManualOrder(ctx context.Context, s *MarshalService, goalEnvelope CommandEnvelope, activeRunID, newRunID string, order ManualOrder) (ManualOrderResult, error) {
 	actor, err := r.requireManualPlanningOwner(ctx)
 	if err != nil {
@@ -99,6 +152,7 @@ func (r *Runtime) ManualOrder(ctx context.Context, s *MarshalService, goalEnvelo
 	if err := order.Validate(); err != nil {
 		return ManualOrderResult{}, err
 	}
+	order = order.WithDefaults()
 	goal, err := r.ManualGoal(ctx)
 	if errors.Is(err, model.ErrGoalNotFound) {
 		goal, err = r.CommandCreateGoal(ctx, goalEnvelope, order.Title)
@@ -106,10 +160,11 @@ func (r *Runtime) ManualOrder(ctx context.Context, s *MarshalService, goalEnvelo
 	if err != nil {
 		return ManualOrderResult{}, err
 	}
-	// A follow-up order joins the goal's open run.
+	parallel := marshal.ManualSafeguardsOptional
+	// A governed follow-up order joins the goal's open run.
 	var current *marshal.Run
 	var currentPlan plan.ExecutionPlan
-	if activeRunID != "" {
+	if activeRunID != "" && !parallel {
 		run, err := s.Snapshot(ctx, activeRunID)
 		if err != nil && !errors.Is(err, model.ErrNotFound) && !errors.Is(err, sql.ErrNoRows) {
 			return ManualOrderResult{}, err
@@ -124,12 +179,13 @@ func (r *Runtime) ManualOrder(ctx context.Context, s *MarshalService, goalEnvelo
 			}
 		}
 	}
-	draft, err := r.manualOrderDraft(ctx, s, goal, order, current)
+	draft, skipChecks, err := r.manualOrderDraft(ctx, s, goal, order, current)
 	if err != nil {
 		return ManualOrderResult{}, err
 	}
-	result := ManualOrderResult{RunID: newRunID, TaskID: draft.Tasks[0].PlanTaskID, Title: draft.Tasks[0].Title}
+	result := ManualOrderResult{RunID: newRunID, TaskID: draft.Tasks[0].PlanTaskID, Title: draft.Tasks[0].Title, SkipChecks: skipChecks}
 	binding := manualGoalBinding(goal)
+	binding.Parallel = parallel
 	if current == nil {
 		draft.Plan.Goal = plan.BindGoal(goal)
 		settings, err := s.Store.GetMarshalSettings(ctx, s.ProjectID)
@@ -194,12 +250,26 @@ func (r *Runtime) ManualOrder(ctx context.Context, s *MarshalService, goalEnvelo
 }
 
 // manualOrderDraft materializes the order's task as written, with no model
-// turn.
-func (r *Runtime) manualOrderDraft(ctx context.Context, s *MarshalService, goal model.GoalContract, order ManualOrder, current *marshal.Run) (MarshalDraft, error) {
+// turn. In the default edition the task ID is unique across the project's
+// runs, so a function the owner names by task finds its run, and an order
+// with no files may change any top-level file or folder of the project.
+// skipChecks is true for an order given without a check.
+func (r *Runtime) manualOrderDraft(ctx context.Context, s *MarshalService, goal model.GoalContract, order ManualOrder, current *marshal.Run) (MarshalDraft, bool, error) {
 	taken := map[string]bool{}
 	if current != nil {
 		for _, task := range current.Tasks {
 			taken[task.PlanTaskID] = true
+		}
+	}
+	if marshal.ManualSafeguardsOptional {
+		runs, err := s.Store.MarshalRuns(ctx, s.ProjectID)
+		if err != nil {
+			return MarshalDraft{}, false, err
+		}
+		for _, record := range runs {
+			for _, task := range record.Value.Tasks {
+				taken[task.PlanTaskID] = true
+			}
 		}
 	}
 	id := "order-1"
@@ -208,20 +278,61 @@ func (r *Runtime) manualOrderDraft(ctx context.Context, s *MarshalService, goal 
 	}
 	worker, workers := manualOrderWorker(s)
 	if worker == "" {
-		return MarshalDraft{}, errors.New("no worker is available for the order")
+		return MarshalDraft{}, false, errors.New("no worker is available for the order")
+	}
+	files := append([]string(nil), order.Files...)
+	if len(files) == 0 {
+		var err error
+		if files, err = manualOrderScope(ctx, s.Repository); err != nil {
+			return MarshalDraft{}, false, err
+		}
 	}
 	criteria := append([]string(nil), order.Acceptance...)
+	check := marshalProposedCheck{Command: order.Check, Criteria: criteria}
+	skipChecks := strings.TrimSpace(order.Check) == ""
+	if skipChecks {
+		criteria = append(criteria, manualOrderNoCheck)
+		check = marshalProposedCheck{Command: "true", Criteria: []string{manualOrderNoCheck}}
+	}
 	proposal := marshalTaskProposal{Tasks: []marshalProposedTask{{
-		ID: id, Title: order.Title, Criteria: criteria, Paths: append([]string(nil), order.Files...),
+		ID: id, Title: order.Title, Criteria: criteria, Paths: files,
 		Worker: worker, Mode: marshal.Native, Type: marshal.TaskChange,
-		Checks:       []marshalProposedCheck{{Command: order.Check, Criteria: criteria}},
+		Checks:       []marshalProposedCheck{check},
 		Instructions: order.Instructions, Control: string(marshal.ControlFree), ExpectedOutput: order.Title,
 	}}}
 	m := &MarshalCLI{Provider: s.ModelProvider, ProjectID: string(s.CanonicalPlanProjectID()), runtime: r, service: s, Gate: s.EffectiveGate()}
 	if settings, err := s.Store.GetMarshalSettings(ctx, s.ProjectID); err == nil {
 		m.Settings = settings.Value
 	}
-	return m.materializeWithMode(proposal, "", 1, workers, m.effectiveDraftPlanMode(ctx))
+	draft, err := m.materializeWithMode(proposal, "", 1, workers, m.effectiveDraftPlanMode(ctx))
+	return draft, skipChecks, err
+}
+
+// manualOrderScope is the file scope of an order given without files: every
+// top-level file and folder the project tracks, except MARSHAL's own state.
+// A new file at the top level still has to be named in the order.
+func manualOrderScope(ctx context.Context, repo string) ([]string, error) {
+	out, err := gitMarshal(ctx, repo, "ls-tree", "--name-only", "HEAD")
+	if err != nil {
+		return nil, fmt.Errorf("the order names no files and the project's files could not be listed: %w", err)
+	}
+	var files []string
+	for _, name := range strings.Split(out, "\n") {
+		name = strings.TrimSpace(name)
+		// MARSHAL's state and governance, CI and agent instruction files
+		// stay out unless the order names them: a delivered change to them
+		// would stop every other open order's merge.
+		if name == "" || name == statepath.DirName || marshal.ReservedPath(name) {
+			continue
+		}
+		if clean, ok := canonicalScopePath(name); ok {
+			files = append(files, clean)
+		}
+	}
+	if len(files) == 0 {
+		return nil, errors.New("the order names no files and the project has none yet; name the files to create")
+	}
+	return files, nil
 }
 
 // manualOrderWorker prefers the Marshal's own provider, then the first wired

@@ -37,9 +37,13 @@ func (w *Workspace) manualOrderCommand(ctx context.Context, order app.ManualOrde
 	return w.manualPlanningCommand(ctx, manualOrderStage, string(raw), nil)
 }
 
-// runManualOrder adds the order's task to the active goal's run (or a new
-// goal and run), records the owner's approval of that one task and starts
-// its build. Review, merge, the final check and close stay owner commands.
+// runManualOrder adds the order's task to a run of the active goal (or a new
+// goal), records the owner's approval of that one task and starts its build.
+// In the default edition the order is its own run and is admitted while
+// other builds and functions run; review and merge stay the owner's to ask
+// for, and a merge delivers the work. In the governed edition the order
+// joins the open run and review, merge, the final check and close stay
+// owner commands.
 func (w *Workspace) runManualOrder(ctx context.Context, text, sessionID, goalID string, hosted *control.ManualPlanningResult) (string, error) {
 	var order app.ManualOrder
 	if err := json.Unmarshal([]byte(text), &order); err != nil {
@@ -53,12 +57,30 @@ func (w *Workspace) runManualOrder(ctx context.Context, text, sessionID, goalID 
 		activeID = id
 	}
 	m := w.marshalSession()
-	runCtx, holderID, cancel, err := w.reserveMarshalOperationAs(ctx, marshal.OperationHolder{RunID: activeID, Kind: "order", Title: "Manual order"})
-	if err != nil {
-		return "", err
+	var runCtx context.Context
+	var finish func()
+	var cancel context.CancelFunc
+	if marshal.ManualSafeguardsOptional {
+		// Default edition: an order is its own run and waits for nothing
+		// that runs (a build, a review, a planning stage). Orders only take
+		// turns with each other, for the moment each is saved.
+		var err error
+		if runCtx, cancel, err = w.manualOrderContext(ctx); err != nil {
+			return "", err
+		}
+		m.orders.Lock()
+		finish = func() { m.orders.Unlock(); cancel() }
+	} else {
+		var holderID string
+		var err error
+		runCtx, holderID, cancel, err = w.reserveMarshalOperationAs(ctx, marshal.OperationHolder{RunID: activeID, Kind: "order", Title: "Manual order"})
+		if err != nil {
+			return "", err
+		}
+		finish = func() { m.finishHolder(holderID, cancel, false) }
 	}
 	result, err := func() (app.ManualOrderResult, error) {
-		defer m.finishHolder(holderID, cancel, false)
+		defer finish()
 		stop := context.AfterFunc(ctx, cancel)
 		defer stop()
 		newRunID := fmt.Sprintf("RUN-%d", time.Now().UTC().UnixNano())
@@ -104,8 +126,13 @@ func (w *Workspace) runManualOrder(ctx context.Context, text, sessionID, goalID 
 		where = "the current run"
 	}
 	added := fmt.Sprintf("Order task %s (%s) added to %s", result.TaskID, result.Title, where)
+	build := "build"
+	if result.SkipChecks {
+		// No check was given: none is run, and none is invented.
+		build = "build.skip-tests"
+	}
 	started, err := w.startManualBuild(ctx, result.RunID, result.TaskID, func(bg context.Context) (string, error) {
-		return w.runManualRunStage(bg, result.RunID, result.Revision, "build", result.TaskID)
+		return w.runManualRunStage(bg, result.RunID, result.Revision, build, result.TaskID)
 	}, chatCallWait(ctx, manualBuildStartWait))
 	if err != nil {
 		// The task is saved, so the order itself is done: answer with
@@ -114,11 +141,13 @@ func (w *Workspace) runManualOrder(ctx context.Context, text, sessionID, goalID 
 		// new submission and add the same task twice.
 		return fmt.Sprintf("%s, but its build did not start: %s Do not order it again: once that is fixed, build this task: %s", added, strings.TrimSuffix(strings.TrimSpace(manualPlainError(err).Error()), ".")+".", manualStageCall("build", result.TaskID)), nil
 	}
-	next := "When the build finishes, review it (" + manualStageCall("review", result.TaskID) + ")"
+	next := "When the build finishes, review it (" + manualStageCall("review", result.TaskID) + "), then merge it (" + manualStageCall("merge", result.TaskID) + ")."
 	if marshal.ManualSafeguardsOptional {
-		next += " or accept it without review (" + manualStageCall("accept-unreviewed", result.TaskID) + ")"
+		// Nothing more is required: the owner merges when he wants the work
+		// on his branch, reviews first only if he asks, and may give more
+		// orders meanwhile.
+		next = "Nothing more is needed now. When the owner wants the work on his branch, merge it (" + manualStageCall("merge", result.TaskID) + "); a review first is optional, only if he asks (" + manualStageCall("review", result.TaskID) + ")."
 	}
-	next += ", then merge it (" + manualStageCall("merge", result.TaskID) + ")."
 	if !started {
 		return added + "; its build is still starting. Its result appears in the Activity and on the Board. " + next, nil
 	}
@@ -136,4 +165,20 @@ func manualStageCall(stage, task string) string {
 		cmd += " " + task
 	}
 	return call + "}, or the owner types " + cmd + " on the Board"
+}
+
+// manualOrderContext is the owner context a default-edition order runs in
+// without taking the session's reservation: the same authority
+// reserveMarshalOperationAs grants, with a cancel of its own.
+func (w *Workspace) manualOrderContext(ctx context.Context) (context.Context, context.CancelFunc, error) {
+	base := context.WithoutCancel(ctx)
+	if w.executionClient == nil || w.executionHost != nil {
+		owner, err := w.marshalOperationOwnerContext(base)
+		if err != nil {
+			return nil, nil, err
+		}
+		base = owner
+	}
+	runCtx, cancel := context.WithCancel(base)
+	return runCtx, cancel, nil
 }

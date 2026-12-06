@@ -71,19 +71,24 @@ type manualTurn struct {
 	runID, task, step string
 	refused, check    string
 	stopped           bool
+	// built marks a merge step on a hand-in nobody reviewed (default
+	// edition): the merge accepts and delivers it.
+	built bool
 }
 
 // ask is the From-you line for the step.
 func (t *manualTurn) ask() string {
 	switch {
 	case t.refused != "" && t.stopped:
-		return t.task + " build stopped: " + t.refused
+		return t.task + " build ended without a result: " + t.refused
 	case t.refused != "":
 		return t.task + " build did not start: " + t.refused
 	case t.step == "build":
 		return t.task + " is ready to build"
 	case t.step == "review":
 		return t.task + " is built: review it"
+	case t.step == "merge" && t.built:
+		return t.task + " is built: merge it to put it on your branch (a review first is optional)"
 	case t.step == "merge":
 		return t.task + " is accepted: merge it"
 	case t.step == "check":
@@ -106,7 +111,7 @@ func (t *manualTurn) label() string {
 // waiting is the task row's reason while the step is the owner's.
 func (t *manualTurn) waiting() string {
 	if t.refused != "" && t.stopped {
-		return "build stopped: " + t.refused + " · y builds it again"
+		return "build ended without a result: " + t.refused + " · y builds it again"
 	}
 	if t.refused != "" {
 		return "build did not start: " + t.refused
@@ -148,18 +153,24 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 		return true
 	}
 	var turn *manualTurn
-	for _, want := range []struct {
+	steps := []struct {
 		step   string
 		states []marshal.TaskState
 	}{
 		{"review", []marshal.TaskState{marshal.HandedIn}},
 		{"merge", []marshal.TaskState{marshal.Accepted}},
 		{"build", []marshal.TaskState{marshal.Queued, marshal.Returned, marshal.Reassigned}},
-	} {
+	}
+	if marshal.ManualSafeguardsOptional {
+		// Review is optional in the default edition: a hand-in's next step
+		// is its merge, which delivers it.
+		steps[0].step = "merge"
+	}
+	for _, want := range steps {
 		for _, t := range run.Tasks {
 			for _, s := range want.states {
 				if t.State == s && (want.step != "build" || ready(t)) {
-					turn = &manualTurn{runID: runID, task: t.PlanTaskID, step: want.step}
+					turn = &manualTurn{runID: runID, task: t.PlanTaskID, step: want.step, built: s == marshal.HandedIn && want.step == "merge"}
 					break
 				}
 			}
@@ -256,7 +267,7 @@ func (w *Workspace) startManualBuild(ctx context.Context, runID, task string, ru
 			default:
 			}
 			if began {
-				w.RecordActivity(task + " build stopped: " + err.Error())
+				w.RecordActivity(task + " build ended without a result: " + err.Error())
 			} else {
 				w.RecordActivity(task + " build did not start: " + err.Error())
 			}
@@ -343,6 +354,9 @@ func manualTaskWaiting(in flowIn, t boardmodel.TaskRow, deps []string, state map
 			}
 		}
 		step = "review"
+		if marshal.ManualSafeguardsOptional {
+			step = "merge" // the merge accepts and delivers it; review is optional
+		}
 	case boardmodel.TaskAccepted:
 		step = "merge"
 	default:

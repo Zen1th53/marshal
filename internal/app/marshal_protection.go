@@ -54,13 +54,34 @@ func (s *MarshalService) executionAdmission(ctx context.Context, runID, taskID s
 	if err != nil {
 		return err
 	}
-	if !result.Permitted() {
+	if !result.Permitted() && !uncheckedManualWorkerAdmitted(run, taskID, result) {
 		if refusal := providerNotChecked(run, taskID, state, result); refusal != nil {
 			return refusal
 		}
 		return fmt.Errorf("constitutional admission refused: %s (%s)", result.Verdict.Reason, result.Response)
 	}
 	return s.checkGoverningIntegrity(ctx, runID, run)
+}
+
+// uncheckedManualWorkerAdmitted lets a default-edition Manual build start
+// with a worker provider MARSHAL has not checked, exactly as the owner could
+// run that provider's CLI directly: the reduced mode is recorded with the
+// decision, and no check (a model call the owner never asked for) runs
+// first. Only that one finding is waived, only for a native task of a
+// standalone Manual run; any other finding still refuses.
+func uncheckedManualWorkerAdmitted(run marshal.Run, taskID string, result DecideResult) bool {
+	if taskID == "" || !standaloneManualRun(run) || result.Verdict.Outcome != constitution.OutcomeDegrade || len(result.Verdict.Findings) == 0 {
+		return false
+	}
+	if i := taskIndex(run, taskID); i < 0 || run.Tasks[i].Mode != marshal.Native {
+		return false
+	}
+	for _, f := range result.Verdict.Findings {
+		if f.Invariant != constitution.InvNativeConfigSubordinate || f.Outcome != constitution.OutcomeDegrade {
+			return false
+		}
+	}
+	return true
 }
 
 // providerNotChecked names the provider whose unchecked harness is why
