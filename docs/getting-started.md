@@ -139,6 +139,11 @@ The Marshal reads your repository, asks questions only where the answer changes 
 
 Then it drafts the architecture. No browser tab opens by itself. The top line says `YOUR TURN` and *From you* says `architecture waits for your Accept — open the web to decide (w) · o decides here`. You can accept in two places; both are the same Accept, with the same checks and the same record.
 
+In the default edition, you can also press `a` with the Marshal chat
+running to draft the structure of a project that already has source,
+when no architecture is accepted or waiting. You can accept the
+structure as shown or have the Marshal name and describe the parts.
+
 **In the terminal:**
 
 1. Press `o` on the Board. The **Accept architecture** card opens. It shows a short summary and the review link as text.
@@ -156,7 +161,11 @@ Only you can accept: the Marshal is never asked to. **In Auto, accepting starts 
 
 **No browser here (SSH, tmux on a server without a display):** accept in the terminal as above. To read the drawing first, open the review from its link: the architecture card (`o`) always shows it as text. The link is kept in memory only, never in a file. Over SSH, the address is local to the remote machine: forward its port first (for example `ssh -L 37667:127.0.0.1:37667 you@server`, with the port from the link), then open the link in your local browser.
 
-From then on the tasks follow the accepted architecture: each worker is given the parts its task belongs to, and a hand-in that goes outside them is sent back to its worker.
+In the default edition, each worker is given the parts its task belongs
+to. In Auto under the enforce policy, a hand-in that goes outside them
+is sent back to the worker. After a code change, `marshal architecture sync`
+can show a proposed revision of the accepted architecture and new uses
+that need your approval. [Reviewing a generated revision](architecture-workspace.md#marshal-writes-the-next-revision-from-the-code)
 
 ---
 

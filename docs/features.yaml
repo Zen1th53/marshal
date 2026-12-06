@@ -288,7 +288,7 @@ features:
 
   - id: F06
     status: unknown
-    name: Architecture conformance check on task hand-in
+    name: Architecture conformance and import resolution on task hand-in
     editions: [default]
     sources:
       - internal/app/architecture_conformance_extreme.go
@@ -305,6 +305,7 @@ features:
       - internal/cli/architecture_check.go
     tests:
       - internal/archconform.TestTiesNameBothPartsAndThePath
+      - internal/archconform.TestExactCheckRejectsDirectoryUnderDirectFilesSelector
       - internal/archconform.TestMissingTargetIsNeverChargedToAnAncestor
       - internal/archconform.TestScopeByEvidence
       - internal/archconform.TestLegacyContractKeepsItsRules
@@ -2301,7 +2302,7 @@ features:
 
   - id: TUI-CARD-decision-architecture
     status: unknown
-    name: Architecture decision card and owner-only browser review link
+    name: Architecture decision card with owner acceptance and browser review
     editions: [default]
     sources:
       - internal/tui/boardv2_cards_keys.go
@@ -2321,9 +2322,8 @@ features:
         anchor: 'w.openArchitectureGate(d.gate)'
         kind: control
       - routeOrCommand: Enter
-        anchor: 'if !boardAcceptsArchitecture {'
-        kind: locked
-        reason: "Only you can accept the architecture, in the browser: a opens it, c copies its link."
+        anchor: 'w.memoryAnswer(acceptArchitectureAsk, false)'
+        kind: control
 
   - id: TUI-CARD-decision-web-only
     status: unknown
@@ -3333,7 +3333,7 @@ features:
 
   - id: architecture-owner-accept
     status: unknown
-    name: Owner-only acceptance from the Technical view for live structured and tmux chats, with Logic and Hybrid inspection
+    name: Owner-only acceptance from the terminal card or browser review, with Logic and Hybrid inspection
     editions: [default]
     sources:
       - internal/tui/boardv2_cards_keys.go
@@ -3357,6 +3357,7 @@ features:
       - internal/architecturecodec.TestRoomyRoutesHiddenEndpointsToDrawnAncestor
       - internal/tui.TestOpenArchitectureBrowserPreservesLink
       - internal/tui.TestNativeChatMCPArchitectureReviewAndBrowserAccept
+      - internal/tui.TestArchitectureRevisionIsAcceptedFromTheTerminal
     docs:
       - docs/board-and-keys.md
     web:
@@ -3366,9 +3367,8 @@ features:
         reason: "The map opens on its own review page in a new tab; Accept happens only there, never on this page."
     tui:
       - routeOrCommand: Enter
-        anchor: 'if !boardAcceptsArchitecture {'
-        kind: locked
-        reason: "Only you can accept the architecture, in the browser: a opens it, c copies its link."
+        anchor: 'w.memoryAnswer(acceptArchitectureAsk, false)'
+        kind: control
 
   - id: permission-decision-authority
     status: unknown
@@ -3485,6 +3485,7 @@ features:
     editions: [default]
     sources:
       - internal/app/architecture_gate_extreme.go
+      - internal/app/architecture_exact_extreme.go
       - internal/app/architecture_conformance_extreme.go
       - internal/app/marshal_integration_order.go
       - internal/app/marshal_lifecycle.go
@@ -3509,6 +3510,9 @@ features:
       - internal/app.TestOwnerAcceptRechecksCoverageAndAnchorsAtActivation
       - internal/app.TestMarshalAllowRechecksCoverageAtActivation
       - internal/app.TestEmptiedPartsFollowOwnership
+      - internal/app.TestArchitectureGateDetectsEmptiedSourcePartWithReadme
+      - internal/app.TestArchitectureGateRechecksResolutionInputs
+      - internal/app.TestArchitectureGateBlocksIntroducedUnknownsInUnchangedFiles
       - internal/app.TestUnreadableArchitectureFailsTheAutoBrief
       - internal/archconform.TestCheckTreeMarksUnresolvedOwnImports
       - internal/archconform.TestMaskScriptsKeepsOffsetsWithLongerLowercase
@@ -4290,9 +4294,11 @@ features:
       - internal/archtree/archtree.go
     tests:
       - internal/archconform.TestGoConstraintLabelsTheUse
-      - internal/archconform.TestGoReplaceToAnotherModuleIsUndecided
+      - internal/archconform.TestGoLocalReplacementManifest
+      - internal/archconform.TestGoRemoteReplacementWithInTreeNamesake
       - internal/archconform.TestGoModulesResolveThroughReplaceAndWorkspace
       - internal/archconform.TestGoFilesTheToolchainIgnores
+      - internal/archconform.TestGoIgnoresPrefixedBasenames
       - internal/archconform.TestWholeTreeReadsLinksAndSubmodulesByMode
       - internal/archconform.TestLargeGoFileKeepsItsUsesWithoutNames
       - internal/archtree.TestLargeFileIsUnreadWithAReason

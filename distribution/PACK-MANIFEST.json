@@ -166,8 +166,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "a857a4fd3813a146753d464ecd8838af29ecee621bcd3bfdb5a2186bf011723a",
-      "bytes": 26268
+      "sha256": "5c27ac1a162cc7c896ab35fbb49fd638f3c387a26aec147f5d819bbe261ee12b",
+      "bytes": 26549
     },
     {
       "path": "RUNTIME-VERSION.yaml",
@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "e2eec654957f5272be5ce88852bc7d7c6cd6e28fbd3da86f09b61b4d15cae3e7",
-      "bytes": 114592
+      "sha256": "83c3538b12596fac386e843ab1bfb0b9ae83e2c838c6daf7f6d90905dd6d4aed",
+      "bytes": 116792
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -521,8 +521,8 @@
     },
     {
       "path": "docs/architecture-workspace.md",
-      "sha256": "2d643e930cf2f7aaf9f92f54fc9fa929e57eede3c8834a399899e54f4e936dc0",
-      "bytes": 35132
+      "sha256": "efd15910a26360090a7189c74f59b262792b70487a525a53d5e824dbb65a5448",
+      "bytes": 34978
     },
     {
       "path": "docs/assets/marshal-tui.png",
@@ -546,13 +546,13 @@
     },
     {
       "path": "docs/features.yaml",
-      "sha256": "dec035c284bf2e9e89f0ef32c2d4c6bfeb89e6c9eed07837905d82a609e54a38",
-      "bytes": 167455
+      "sha256": "cf71f7bc32dd643fb0538f06cc2be8c27d57c36c03a7565597d2f2e503d63a45",
+      "bytes": 167835
     },
     {
       "path": "docs/getting-started.md",
-      "sha256": "ff868e24f881b824ea6ccaa0d048067943e95e3ca01c195df48e99de2565e257",
-      "bytes": 23835
+      "sha256": "77bae673a5a5c978cc1c642f9d85d519ac4e4127f1c9eaa48e578d24ea4eeaed",
+      "bytes": 24355
     },
     {
       "path": "docs/how-it-works.md",
@@ -20223,6 +20223,11 @@
       "path": "release/RELEASE_NOTES_0.5.0.md",
       "sha256": "b1057a9d1bafc9b5fdd834d561748ed152ace875c871c25fe2c74fa6005df058",
       "bytes": 6911
+    },
+    {
+      "path": "release/RELEASE_NOTES_0.6.0.md",
+      "sha256": "e321d2091fb03aa888d6169d14fc2dd49c3f97d68ab0ef03ee985a7186d2c09b",
+      "bytes": 7379
     },
     {
       "path": "release/archive/RELEASE_NOTES_0.0.2.md",

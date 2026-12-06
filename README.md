@@ -47,6 +47,10 @@ and you follow and steer it all from a local Web Board.**
 - **Agree before anything is built.** In Auto, the Marshal turns your goal into a requirements
   card you confirm, then proposes the project's architecture, which only you can accept (on the
   Board or in the browser).
+- **Draft or revise the architecture from code.** In the default edition, opening the architecture
+  with the Marshal chat running can draft the structure of an existing project. After a code
+  change, `marshal architecture sync` prepares a revision of the accepted architecture for your
+  review. [Architecture workspace](docs/architecture-workspace.md)
 - **Auto or Manual, chosen once per project.** Auto runs every stage for you. In Manual (default
   edition) the Marshal chat is as free as plain Claude Code or Codex: it does plain orders itself,
   and a worker, a review or a merge happens only when you ask. Nothing is forced and nothing is
@@ -56,11 +60,10 @@ and you follow and steer it all from a local Web Board.**
   provider and model.
 - **Architecture carried into the work.** The accepted architecture splits the project into
   parts, and each part lists its files. In the default edition, a worker is given the parts its
-  task belongs to. A hand-in reviewed against the architecture is sent back to its worker, with
-  the file named, when it puts code outside those parts, adds a new source file that belongs
-  to no part, or (in Go, when the architecture says which parts use which) imports a package
-  the architecture did not link. A change to an existing file that belongs to no part is only
-  pointed out; the task is not sent back for it.
+  task belongs to. In Auto under the enforce policy, hand-in can return changes outside those
+  parts, new unowned source, or newly undeclared imports. Compiled architectures resolve
+  Go, JavaScript, TypeScript and Python imports, including scripts in Vue and Svelte files.
+  A change to an existing unowned file is reported as an ownership warning.
 - **Checked before it merges (Auto).** In Auto, every hand-in is reviewed by the Marshal and its
   task's checks run before it merges. By default, each hand-in also gets an independent review.
   At the end, a final check in a fresh session runs the checks again on the merged result; any
