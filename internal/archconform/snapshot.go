@@ -89,7 +89,7 @@ func newSnapshot(t Tree, scope Scope, legacyScope bool) (*Snapshot, error) {
 		for d := path.Dir(e.Path); d != "." && d != "/" && !s.isDir[d]; d = path.Dir(d) {
 			s.isDir[d] = true
 		}
-		hash.Write([]byte(e.Mode + " " + e.Blob + "\t" + e.Path + "\n"))
+		hash.Write([]byte(e.Mode + "\x00" + e.Blob + "\x00" + e.Path + "\x00"))
 	}
 	s.isDir["."] = true
 	s.digest = "sha256:" + hex.EncodeToString(hash.Sum(nil))

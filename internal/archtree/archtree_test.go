@@ -542,3 +542,24 @@ func TestWorkingTreeCopyStopsOnCancellation(t *testing.T) {
 		t.Fatalf("copied %d bytes in %d reads, err=%v", n, calls, err)
 	}
 }
+
+func TestCommitPreservesSpacePrefixedSource(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init", "-q")
+	write(t, root, "go.mod", "module example.org/app\n")
+	write(t, root, "main.go", "package main\n")
+	write(t, root, " main.go", "package main\nimport _ \"example.org/app/lib\"\n")
+	write(t, root, "lib/a.go", "package lib\n")
+	git(t, root, "add", "-A")
+	git(t, root, "commit", "-qm", "track distinct names")
+	tree, err := Commit(t.Context(), root, "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := exactFixture("*")
+	c.Components = append(c.Components, projectcontext.Component{ID: "lib", Paths: []string{"lib"}})
+	r, err := archconform.CheckTree(c, tree)
+	if err != nil || r.Status != archconform.Drifted || r.Checked != 3 || len(r.Edges) != 1 || r.Edges[0].File != " main.go" || r.Edges[0].Uses != "lib" {
+		t.Fatalf("distinct tracked source was lost: %s checked=%d edges=%+v, %v", r.Status, r.Checked, r.Edges, err)
+	}
+}

@@ -869,6 +869,5 @@ func readImports(file, text string, modules GoModules) (out []importTarget, prob
 }
 
 func clean(p string) string {
-	p = path.Clean(strings.TrimPrefix(strings.TrimSpace(p), "./"))
-	return strings.TrimSuffix(p, "/")
+	return path.Clean(p)
 }
