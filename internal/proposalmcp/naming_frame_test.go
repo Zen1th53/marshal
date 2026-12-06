@@ -26,6 +26,10 @@ func TestStructureDraftNamingAllowanceCoversTheFrameEnvelope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	const envelopeReserve = 1 << 10
+	if allowance := MaxFrameBytes - archconform.SkeletonNamingBytes; allowance < envelopeReserve {
+		t.Fatalf("the naming budget leaves %d bytes for the envelope, need at least %d", allowance, envelopeReserve)
+	}
 	type proposal struct {
 		Action          string                  `json:"action"`
 		ExpectedVersion int64                   `json:"expected_version"`
@@ -42,11 +46,7 @@ func TestStructureDraftNamingAllowanceCoversTheFrameEnvelope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	allowance := MaxFrameBytes - archconform.SkeletonNamingBytes
-	if envelope := len(frame) - naming; envelope < 0 || envelope > allowance {
-		t.Fatalf("the frame is %d bytes for a naming submission measured at %d: the envelope takes %d, the allowance is %d", len(frame), naming, envelope, allowance)
-	}
-	if allowance != 1024 {
-		t.Fatalf("the allowance is %d bytes", allowance)
+	if envelope := len(frame) - naming; envelope < 0 || envelope > envelopeReserve {
+		t.Fatalf("the frame is %d bytes for a naming submission measured at %d: the envelope takes %d, the reserve is %d", len(frame), naming, envelope, envelopeReserve)
 	}
 }

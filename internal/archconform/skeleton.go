@@ -18,9 +18,8 @@ const (
 	SkeletonParts = 90
 	// SkeletonBytes is the largest compiled structure-only draft.
 	SkeletonBytes = 48 << 10
-	// SkeletonNamingBytes is the largest structure-only draft once it is
-	// sent back named: the 16,384-byte submit frame, less 1 KiB for the
-	// frame's own envelope.
+	// SkeletonNamingBytes keeps the encoded arguments for naming the draft
+	// within 15 KiB, with at least 1 KiB reserved for the frame envelope.
 	SkeletonNamingBytes = 15 << 10
 	// skeletonMisses is how many directories may fail to fit, by size,
 	// before the draft is done.

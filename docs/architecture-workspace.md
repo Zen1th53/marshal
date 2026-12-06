@@ -360,9 +360,9 @@ Marshal drafts one from the code and shows it at once. No model is asked:
   directory and no source file is one part, listed by its first directory
   with `go.mod`, `package.json` or `pyproject.toml`, or by the top of the
   chain.
-- **Limits.** The draft has at most 90 parts and 48 KiB once compiled, and
-  it must still fit one 16,384-byte submission when a model sends it back
-  with names. A directory whose parts would not fit stays one part and the
+- **Limits.** The draft has at most 90 parts and 48 KiB once compiled.
+  The encoded arguments for sending it back with names have a 15 KiB budget.
+  A directory whose parts would not fit stays one part and the
   next largest is tried. A project with more top-level directories than
   that keeps the largest ones and puts the rest into one part named `rest`.
 - **Facts only.** Every identifier comes from a path (`internal/app` becomes
