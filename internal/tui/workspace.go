@@ -1313,7 +1313,7 @@ func (w *Workspace) runRawTerminal(ctx context.Context) error {
 }
 
 // stopAskNote is the question the Board's first Ctrl+X asks.
-const stopAskNote = "Stop all workers? Ctrl+X again, a moment later, stops them (the Marshal and the run stay). Any other key keeps them."
+const stopAskNote = "Stop all workers? Ctrl+X again stops them: press it a moment later (the Marshal and the run stay). Any other key keeps them."
 
 // stopAskWindow is how long the Ctrl+X question waits for its answer; after
 // it a Ctrl+X asks again.
