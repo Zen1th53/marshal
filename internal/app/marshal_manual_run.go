@@ -67,6 +67,28 @@ func WithManualBuildHooks(ctx context.Context, started func(), note func(string)
 	return context.WithValue(ctx, manualBuildKey{}, h)
 }
 
+// onceManualBuildNotes passes each distinct note of one build to the
+// caller once, however many admission passes the build makes.
+func onceManualBuildNotes(ctx context.Context) context.Context {
+	h := manualBuildHooksOf(ctx)
+	if h.note == nil {
+		return ctx
+	}
+	var mu sync.Mutex
+	seen := map[string]bool{}
+	note := h.note
+	h.note = func(text string) {
+		mu.Lock()
+		dup := seen[text]
+		seen[text] = true
+		mu.Unlock()
+		if !dup {
+			note(text)
+		}
+	}
+	return context.WithValue(ctx, manualBuildKey{}, h)
+}
+
 func manualBuildHooksOf(ctx context.Context) manualBuildHooks {
 	h, _ := ctx.Value(manualBuildKey{}).(manualBuildHooks)
 	return h
@@ -198,6 +220,7 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		release()
 		ctx = context.WithValue(ctx, admissionGateKey{}, admission)
 		ctx = context.WithValue(ctx, manualSkipChecksKey{}, skip)
+		ctx = onceManualBuildNotes(ctx)
 		d, err := s.dispatchWithBrief(ctx, runID, taskID, "", MarshalTaskBrief)
 		if err != nil {
 			return "", err

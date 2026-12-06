@@ -174,8 +174,8 @@ func TestRequiredReviewTurnStillNeedsContractOutsideManualStage(t *testing.T) {
 // The owner's bar: a worker order builds the way the provider's own CLI
 // runs, with no step the owner did not ask for. A worker provider MARSHAL
 // never checked no longer costs a model call before the build (the earlier
-// automatic check) nor refuses it: the build starts in reduced mode and the
-// decision says so.
+// automatic check) nor refuses it: the build starts in reduced mode, the
+// decision says so, and the owner sees a notice naming the provider.
 func TestManualBuildStartsWithoutAProviderCheck(t *testing.T) {
 	manualReviewStub(t)
 	ctx, r, service, result := manualOrderFixture(t, func() bool { return false })
@@ -190,8 +190,10 @@ func TestManualBuildStartsWithoutAProviderCheck(t *testing.T) {
 	if err != nil || !strings.Contains(reply, "Build finished") {
 		t.Fatalf("build with an unchecked provider = %q, %v", reply, err)
 	}
-	if started != 1 || len(notes) != 0 {
-		t.Fatalf("started=%d notes=%q; want the build to start with no check", started, notes)
+	// No check ran, and the owner is told once that the provider builds
+	// unchecked and how to check it.
+	if started != 1 || len(notes) != 1 || !strings.Contains(notes[0], "codex") || !strings.Contains(notes[0], "has not been checked") || !strings.Contains(notes[0], "Providers (4)") {
+		t.Fatalf("started=%d notes=%q; want the build to start with no check and one notice", started, notes)
 	}
 	// The waiver is only that one finding, only for a standalone Manual run.
 	degrade := DecideResult{Verdict: constitution.Verdict{Outcome: constitution.OutcomeDegrade, Findings: []constitution.Finding{{Invariant: constitution.InvNativeConfigSubordinate, Outcome: constitution.OutcomeDegrade}}}}

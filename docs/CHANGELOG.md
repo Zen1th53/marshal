@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- **A Manual build with an unchecked worker provider says so (default
+  edition).** The build still starts with no check first, and the Activity
+  now names the provider that runs unchecked and how to check it.
 - **An order without files leaves tool configuration alone (default
   edition).** Its default scope no longer takes `.mcp.json`, `opencode.json`,
   `.vscode`, `.husky`, `.githooks`, `.envrc` and similar files that the next

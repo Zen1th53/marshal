@@ -489,7 +489,7 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 		runCtx = app.WithManualBuildHooks(runCtx, func() {
 			began.Store(true)
 			w.clearManualRefusal(id, task)
-		}, nil)
+		}, func(note string) { w.RecordActivity(note) })
 	}
 	stopProgress := w.trackManualBuild(m, service, id, provider, stage, task)
 	reply, err := w.runtime.ManualRunStage(runCtx, service, id, revision, stage, task)

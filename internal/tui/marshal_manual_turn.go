@@ -257,7 +257,7 @@ func (w *Workspace) startManualBuild(ctx context.Context, runID, task string, ru
 		bg = app.WithManualBuildHooks(bg, func() {
 			once.Do(func() { close(up) })
 			w.clearManualRefusal(runID, task)
-		}, func(note string) { w.RecordActivity(note) })
+		}, nil) // runManualRunStage records the build's notes in Activity.
 		reply, err := run(bg)
 		if err != nil {
 			began := false

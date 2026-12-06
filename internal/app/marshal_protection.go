@@ -54,11 +54,18 @@ func (s *MarshalService) executionAdmission(ctx context.Context, runID, taskID s
 	if err != nil {
 		return err
 	}
-	if !result.Permitted() && !uncheckedManualWorkerAdmitted(run, taskID, result) {
-		if refusal := providerNotChecked(run, taskID, state, result); refusal != nil {
-			return refusal
+	if !result.Permitted() {
+		if !uncheckedManualWorkerAdmitted(run, taskID, result) {
+			if refusal := providerNotChecked(run, taskID, state, result); refusal != nil {
+				return refusal
+			}
+			return fmt.Errorf("constitutional admission refused: %s (%s)", result.Verdict.Reason, result.Response)
 		}
-		return fmt.Errorf("constitutional admission refused: %s (%s)", result.Verdict.Reason, result.Response)
+		// The owner is told, with every such build, that the provider runs
+		// unchecked, and how to check it if he wants to.
+		if note := manualBuildHooksOf(ctx).note; note != nil {
+			note(uncheckedManualWorkerNote(run, taskID, state))
+		}
 	}
 	return s.checkGoverningIntegrity(ctx, runID, run)
 }
@@ -82,6 +89,24 @@ func uncheckedManualWorkerAdmitted(run marshal.Run, taskID string, result Decide
 		}
 	}
 	return true
+}
+
+// uncheckedManualWorkerNote is the owner's notice for a build admitted by
+// uncheckedManualWorkerAdmitted: which provider runs unchecked, and how to
+// check it. No check runs unless the owner asks for one.
+func uncheckedManualWorkerNote(run marshal.Run, taskID string, state constitution.RuntimeState) string {
+	provider := "its worker provider"
+	if i := taskIndex(run, taskID); i >= 0 && run.Tasks[i].Worker != "" {
+		provider = run.Tasks[i].Worker
+		if provider == "claude-code" {
+			provider = "claude"
+		}
+	}
+	what := "has not been checked by MARSHAL"
+	if state.HarnessGovernance == constitution.GovernanceDegraded {
+		what = "was checked for another version or its check expired"
+	}
+	return fmt.Sprintf("%s builds with %s, which %s: it runs as its own CLI would (reduced mode). To check it, open Providers (4), pick %s and press v.", taskID, provider, what, provider)
 }
 
 // providerNotChecked names the provider whose unchecked harness is why

@@ -71,7 +71,8 @@ new top-level file must be named; an order without
 a check builds without running one). Orders never wait for each other: you can
 give the next order while earlier ones build or wait, their builds run side
 by side, and a review or merge of one order does not wait for another. No provider check runs first: a worker provider MARSHAL never checked
-builds in reduced mode, as its own CLI would. When a build cannot start, the
+builds in reduced mode, as its own CLI would, and the Activity says so with
+each such build, naming the provider and how to check it (Providers, `v`). When a build cannot start, the
 chat's answer and the Board's **From you** line say why and what fixes it.
 
 `/marshal merge <task>` (or "merge order-1" in the chat) puts the order's work
