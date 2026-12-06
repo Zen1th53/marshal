@@ -7,7 +7,7 @@ Marshal coordinates multiple AI coding agents to complete software engineering g
 ```
 
 > [!WARNING]
-> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. Worktrees isolate Git changes, not system calls or process execution. The Marshal plans and approves the work itself; accepting the architecture is your one gate, so review it before you accept, and stop the run at any time with `Ctrl+X`.
+> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. Worktrees isolate Git changes, not system calls or process execution. The Marshal plans and approves the work itself; accepting the architecture is your one gate, so review it before you accept, and stop the workers at any time with `Ctrl+X` on the Board (press it twice).
 
 ---
 
@@ -65,7 +65,13 @@ acceptance criteria. If the worker's provider was never checked, MARSHAL checks
 it first (one model call). When a build cannot start, the chat's answer and the
 Board's **From you** line say why and what fixes it. While the run waits for
 you, the Board shows YOUR TURN and names the next step; `y` on Home does it
-(build, review, merge, close).
+(build, review, merge, close). A task the review sends back is your turn too:
+**From you** offers to build it again, and the Board never calls it a stopped
+run. Accepting an architecture in Manual mode starts nothing by itself. If a
+build waits because Git has no `user.name` or `user.email`, set both; the next
+build order then starts the build without a separate resume. Merges go to the
+run's integration branch; `/marshal close` (or "put it on main" in the chat)
+delivers them to your branch.
 
 **Orders in the Marshal chat (default edition).** In Manual the Marshal chat
 works like a normal coding assistant. Give it orders in plain language, in any

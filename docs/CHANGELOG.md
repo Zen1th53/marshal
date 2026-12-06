@@ -4,6 +4,52 @@
 
 ### Fixed
 
+- **Plain words typed on the Board no longer stop or change anything.** Every
+  letter on the Board is a key, so a sentence typed while the Board had the
+  keys acted on its first letter: "qani natija?" quit Marshal and closed the
+  Marshal chat, "make the architecture" changed the Marshal, a sentence
+  starting with `y` did the From-you step. A letter now waits a moment;
+  when more typing follows, the whole sentence goes to the line to the
+  Marshal (`Enter` sends it, `Esc` drops it) and no key acts. A single key
+  works as before, a moment later.
+- **`q` asks before ending an open run.** While a run is open, even when it
+  only waits for you (a task to review or merge, a Manual run between
+  orders), `q` asks first: `Enter` or `d` detaches, `s` stops everything,
+  `Esc` stays.
+- **`Ctrl+X` in the Marshal chat belongs to the chat.** It is OpenCode's own
+  leader key, and pressing it (or `Alt+X`) in the chat or a worker window
+  stopped every worker at once. Those keys now stay in the window they are
+  typed in. On the Board, `Ctrl+X` asks first; a second `Ctrl+X` stops all
+  workers.
+- **Manual mode no longer says the run stopped when a review sends a task
+  back.** A returned task is your turn (From you offers to build it again),
+  not a stopped or stalled run. After a restart the Marshal is no longer told
+  to resume a review by itself.
+- **A refusal while a step runs no longer suggests `/marshal stop`.** It now
+  says to wait (`/marshal status`); the Marshal read the old hint as its next
+  step and stopped work nobody asked to stop.
+- **The Manual tasks stage saves its task list.** It failed every time with
+  "invalid architecture part" when no architecture was accepted. A name in
+  a task's architecture parts that is not a part id is now dropped, and the
+  planner is told what that field holds.
+- **A step started from the Marshal chat that fails later says why.** The
+  reason now goes to the Marshal chat and to `.marshal/logs/tui-errors.log`,
+  as well as the Activity, instead of the step just going quiet.
+- **The final check on agy can read its evidence.** It failed every time with
+  "read_file permission denied", so finished work never reached `main`. agy
+  now gets the evidence folder as Claude already did.
+- **A missing Git identity is reported once.** The pause names both
+  `user.name` and `user.email` when both are missing. In Manual mode the build
+  order after you set them starts the build; no separate resume is needed.
+- **The Manual architecture card no longer promises automatic work.**
+  Accepting records the architecture; nothing starts before your next order.
+- **An Antigravity Marshal knows its Marshal tools are attached.** It no
+  longer refuses the first order saying the tools are missing.
+- **The chat title keeps the slash in an OpenCode model name**
+  (`opencode/deepseek-v4.1-flash-free`).
+- **Board times are in local time.** The Run view no longer mixes UTC and
+  local times.
+
 - **A chat review that takes a while no longer fails in the Marshal.** A step
   you order in the Marshal chat (build, review, merge, plan and so on) now
   answers before its tool call times out: the Marshal hears that the step

@@ -68,9 +68,11 @@ The terminal Run page and the Web Board's Lanes table show one row per worker in
 | `Space` or `Ctrl+K` | Open the action palette. |
 | `/` | Type a command, such as `/marshal settings` or `/task-model T03` (the model a task runs on). Every setting, its default in each edition and when it applies is in the [settings reference](configuration.md#settings-reference). |
 | `?` | Every key. |
-| `q` | Quit, from the home, a page or a view. While a worker or command runs, while a provider window you opened yourself (`F7`-`F9`, `F12`) is open, or while another terminal shows this Board, it asks first and says which: `Enter` or `d` **detaches** this terminal (the default: everything keeps running), `s` **stops everything**, `Esc` stays. It says "Work is still running" only when a worker or command really runs; a run whose tasks only wait is not work running. With nothing open and no other terminal, `q` quits at once. |
-| `Ctrl+X` | Stop all workers. The Marshal, its chat and the run stay; the run waits for you. |
+| `q` | Quit, from the home, a page or a view. While a worker or command runs, while a run is open (even one that only waits for you), while a provider window you opened yourself (`F7`-`F9`, `F12`) is open, or while another terminal shows this Board, it asks first and says which: `Enter` or `d` **detaches** this terminal (the default: everything keeps running), `s` **stops everything**, `Esc` stays. It says "Work is still running" only when a worker or command really runs. With no open run, nothing open and no other terminal, `q` quits at once. |
+| `Ctrl+X` | Stop all workers: the first press asks, a second `Ctrl+X` stops them. The Marshal, its chat and the run stay; the run waits for you. `Ctrl+X` and `Alt+X` typed in the Marshal chat or a worker window stay there (`Ctrl+X` is OpenCode's own leader key). |
 | `Ctrl+C` | Interrupt; press it twice to leave. |
+
+**Typing a sentence on the Board.** Every letter on the Board is a key, so a letter waits a moment before it acts. When more typing follows at once, Marshal takes it as a sentence: the whole text goes to the line to the Marshal (`Enter` sends it, `Esc` drops it) and no key acts. A single key acts a moment later, as before.
 
 ### Stop, pause, detach: what each one ends
 
@@ -78,7 +80,7 @@ The terminal Run page and the Web Board's Lanes table show one row per worker in
 |---|---|---|
 | Detach (`q` then `Enter`, or tmux's `Ctrl+B` `d`) | Nothing: only this terminal leaves | The Marshal, its chat, every worker, the run and the Web Board. Run `marshal` in the project to return. |
 | Pause everything (`p` in the palette, `/pause all`) | The run pauses: no new task starts | The Marshal, its chat and the worker windows; `/resume all` continues |
-| Stop all workers (`Ctrl+X`, `/stop all`) | Every worker | The Marshal, its chat and the run, which waits for you |
+| Stop all workers (`Ctrl+X` twice, `/stop all`) | Every worker | The Marshal, its chat and the run, which waits for you |
 | Stop the run (`x` on the paused card, `/marshal stop`) | The run | The Marshal and its chat; the run's work is kept and `/marshal resume` continues it |
 | Stop everything (`q` then `s`, `/quit`) | The Marshal, its chat, every worker, every provider window you opened and the Web Board, in every terminal showing this Board | Nothing; the run's work and the session's records are kept |
 
