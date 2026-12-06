@@ -1002,8 +1002,9 @@ func (w *Workspace) runNativeAgentInTmux(
 	if isChat {
 		saved := loadChatBinding(root)
 		if canonicalNeutralProvider(saved.Provider) == canonicalNeutralProvider(provider) && saved.SessionID != "" {
-			// A resumed conversation already carries its history; the cue
-			// this launch appended would spend a fresh user turn.
+			// A resumed conversation already carries its history. No launch
+			// appends an opening cue; one left by an earlier version's argv
+			// is dropped rather than sent as a fresh turn.
 			args = append(marshalResumeArgs(provider, saved.SessionID), dropMarshalCue(provider, args)...)
 		}
 	}

@@ -177,21 +177,6 @@ func (w *Workspace) nativeChatAsker() chatAsker {
 	return a
 }
 
-// stripMarshalKickoff removes the opening turn runNativeAgent appended for
-// the interactive CLI; the native chat sends it as its first message.
-func stripMarshalKickoff(provider, _ string, args []string) ([]string, string) {
-	// The cue was chosen once, when the launch appended it; read it back.
-	k := trailingMarshalCue(provider, args)
-	if len(k) != 1 {
-		return args, ""
-	}
-	args = slices.Clone(args[:len(args)-1])
-	if n := len(args); n > 0 && args[n-1] == "--" {
-		args = args[:n-1]
-	}
-	return args, k[0]
-}
-
 // setClaudeMCPServerEnv sets (or with value "" removes) one variable of the
 // MARSHAL MCP server in this launch's Claude MCP configuration.
 func setClaudeMCPServerEnv(dir *briefingDir, key, value string) error {
@@ -233,8 +218,6 @@ func setClaudeMCPServerEnv(dir *briefingDir, key, value string) error {
 // tmux client variables (the Marshal must never reach MARSHAL's tmux), plus
 // the launch's briefing variables.
 func chatProcessEnv(extra []string) []string { return app.NativeChatProcessEnv(extra) }
-
-type firstOwnerChatTurnKey struct{}
 
 // launchNativeChat starts the native chat with the launch runNativeAgent
 // prepared. An ErrUnqualified error means nothing was changed and the
@@ -280,10 +263,9 @@ func (w *Workspace) launchNativeChat(ctx context.Context, provider, root, binary
 		closeBroker()
 		return "", marshalNotStarted(provider, fmt.Errorf("the tmux chat could not be closed: %w", err))
 	}
-	args, opening := stripMarshalKickoff(provider, root, args)
-	if ctx.Value(firstOwnerChatTurnKey{}) != nil {
-		opening = ""
-	}
+	// The chat opens with no turn of its own: an opening cue a saved launch
+	// of an earlier version still carries is dropped, never sent.
+	args = dropMarshalCue(provider, args)
 	saved := loadChatBinding(root)
 	resume, _ := saved.sessionFor(provider)
 	if watch != nil {
@@ -292,10 +274,9 @@ func (w *Workspace) launchNativeChat(ctx context.Context, provider, root, binary
 		}
 	}
 	var durable *chattransport.Durable
-	fresh := true
 	if w.executionHost != nil {
 		cleanup := func() { closeBroker(); dir.remove() }
-		durable, fresh, err = w.executionHost.NativeTransport().LaunchNativeChat(ctx, provider, tr, chattransport.Session{Binary: binary, Dir: root, Args: args, Env: chatProcessEnv(env), SessionID: resume}, cleanup)
+		durable, _, err = w.executionHost.NativeTransport().LaunchNativeChat(ctx, provider, tr, chattransport.Session{Binary: binary, Dir: root, Args: args, Env: chatProcessEnv(env), SessionID: resume}, cleanup)
 	} else {
 		if err := tr.Start(ctx, chattransport.Session{Binary: binary, Dir: root, Args: args, Env: chatProcessEnv(env), SessionID: resume}); err != nil {
 			_ = setClaudeMCPServerEnv(dir, key, "")
@@ -328,21 +309,17 @@ func (w *Workspace) launchNativeChat(ctx context.Context, provider, root, binary
 	history := loadNativeChatHistory(root, resume, 200)
 
 	note := ""
-	switch {
-	case resume != "":
+	if resume != "" {
 		note = "Session " + shortID(resume) + " resumed."
-	case opening != "":
+	} else {
 		note = "Session opened."
 	}
 	w.clearChatFailure()
-	w.attachNativeChat(tr, root, dir, watch, closeBroker, history, note, resume == "" && opening != "" && durable.Pending() == nil, provider)
+	// Nothing is sent on the person's behalf: the model's first turn is the
+	// answer to the first message they type.
+	w.attachNativeChat(tr, root, dir, watch, closeBroker, history, note, false, provider)
 	w.notePendingNativeChat(durable)
 	w.activateNativeProposalMCP(dir)
-	if fresh && resume == "" && opening != "" && durable.Pending() == nil {
-		if err := tr.Send(ctx, chattransport.NewTurn(opening)); err != nil {
-			w.chatNote(chat.Error, err.Error())
-		}
-	}
 	runID := saved.RunID
 	if m := w.marshalSession(); m != nil {
 		m.mu.Lock()

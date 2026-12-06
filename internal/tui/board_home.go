@@ -524,14 +524,15 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 
 // homeIn is the stuck task y would retry (retryTarget) and, with no run,
 // the provider y would check: the one whose check the agy sign-in armed,
-// or the readiness checklist's next "not checked yet".
+// or the Marshal's own while the readiness checklist shows it as "not
+// checked yet". A provider the owner did not choose is never offered here.
 func (w *Workspace) homeIn() homeIn {
 	var in homeIn
 	if id, why := retryTarget(w); why == "" {
 		in.retry = id
 	}
 	if w.marshalPanel() == nil {
-		in.verify = firstSet(w.firstUseArmed(), v2NextUnchecked(w.v2MarshalInput(time.Now())))
+		in.verify = firstSet(w.firstUseArmed(), v2MarshalUnchecked(w.v2MarshalInput(time.Now())))
 	}
 	// A provider that refused work for want of a check is the one to check,
 	// with or without a run: Home names it, never another unchecked one.

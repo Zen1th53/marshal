@@ -462,11 +462,8 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 			return "", marshalNotStarted(provider, fmt.Errorf("hidden instruction delivery failed: %w", err))
 		}
 		briefingNotes = append(briefingNotes, note)
-		opening := marshalOpening(root)
-		if strings.Contains(continuity, app.MarshalGoalHandoffHeader) {
-			opening = marshalKickoffContinue
-		}
-		args = append(args, marshalCueArgs(provider, opening)...)
+		// No opening turn is appended: the chat opens empty and waits for
+		// the person.
 		if args, err = w.confineWorkspaceMarshalChat(ctx, provider, root, args); err != nil {
 			return "", marshalNotStarted(provider, fmt.Errorf("read-only launch settings failed: %w", err))
 		}

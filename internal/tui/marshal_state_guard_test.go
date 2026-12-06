@@ -28,7 +28,7 @@ const (
 func TestClaudeMarshalChatDeniesPrivateState(t *testing.T) {
 	for _, rights := range []marshal.ExecutionRights{"", marshal.RightsReadOnly, marshal.RightsNone, marshal.RightsSmallTasks} {
 		root := t.TempDir()
-		cue := marshalKickoffArgs("claude")
+		cue := legacyCueArgs("claude")
 		args, err := confineMarshalChat("claude", root, slices.Clone(cue), rights)
 		if err != nil {
 			t.Fatal(err)
@@ -106,9 +106,8 @@ func TestPrepareMarshalLaunchClaudeDeniesPrivateStateUnderSmallTasks(t *testing.
 		t.Fatal(err)
 	}
 	defer dir.remove()
-	sep := slices.Index(args, "--")
 	at := slices.Index(args, "--settings")
-	if at < 0 || args[at+1] != wantClaudeStateSettings || sep < 0 || at > sep {
+	if at < 0 || args[at+1] != wantClaudeStateSettings || openingTurnArg(args) != "" {
 		t.Fatalf("claude small-tasks argv %q", args)
 	}
 }

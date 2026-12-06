@@ -40,33 +40,19 @@ func TestMarshalLaunchHiddenProtocolMatrix(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer dir.remove()
-				opening := marshalKickoffArgs(provider)
-				if provider == "antigravity" {
-					for _, a := range args {
-						if a == "--prompt-interactive" || a == marshalKickoff || a == marshalKickoffContinue {
-							t.Fatalf("antigravity carried an automatic opening turn: %q", args)
-						}
-					}
-				} else {
-					if strings.Join(args[len(args)-len(opening):], "\x00") != strings.Join(opening, "\x00") {
-						t.Fatalf("wrong kickoff: %q", args)
-					}
-					if containsMarshalProtocol(args[len(args)-1]) {
-						t.Fatal("protocol in visible opening")
-					}
+				if turn := openingTurnArg(args); turn != "" {
+					t.Fatalf("%s carried an automatic opening turn %q: %q", provider, turn, args)
 				}
 				var hidden string
 				switch provider {
 				case "codex":
-					if args[0] != "-c" || !strings.HasPrefix(args[1], "developer_instructions=") {
+					if hidden = hiddenInstructionArg(provider, args); hidden == "" {
 						t.Fatal("missing developer instructions")
 					}
-					hidden = strings.TrimPrefix(args[1], "developer_instructions=")
 				case "claude":
-					if args[0] != "--append-system-prompt" {
+					if hidden = hiddenInstructionArg(provider, args); hidden == "" {
 						t.Fatal("missing system prompt")
 					}
-					hidden = args[1]
 				default:
 					data, err := os.ReadFile(dir.file())
 					if err != nil {
@@ -468,42 +454,27 @@ func TestMarshalProtocolNeverVisibleInProviderChatTurn(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if provider == "antigravity" {
+				if turn := openingTurnArg(args); turn != "" {
+					t.Fatalf("%s carried an automatic turn %q: %q", provider, turn, args)
+				}
+				if provider == "opencode" || provider == "antigravity" {
 					for _, a := range args {
-						if a == "--prompt-interactive" || a == marshalKickoff || a == marshalKickoffContinue ||
-							strings.Contains(a, "Uzbek") || strings.Contains(a, "Begin at step") ||
-							strings.Contains(a, "MARSHAL PROTOCOL") {
-							t.Fatalf("antigravity carried an automatic turn or leaked intake: %q", args)
+						if strings.Contains(a, "Uzbek") || strings.Contains(a, "Begin at step") || strings.Contains(a, "MARSHAL PROTOCOL") {
+							t.Fatalf("%s leaked intake or protocol into argv: %q", provider, args)
 						}
-					}
-				} else {
-					visibleOpening := args[len(args)-1]
-					wantOpening := "Hello."
-					if mode != "fresh" {
-						wantOpening = "Hello again."
-					}
-					if visibleOpening != wantOpening {
-						t.Fatalf("visible opening = %q, want %q", visibleOpening, wantOpening)
-					}
-					if strings.Contains(visibleOpening, "{") || strings.Contains(visibleOpening, "Uzbek") ||
-						strings.Contains(visibleOpening, "Begin at step") || strings.Contains(visibleOpening, "protocol") ||
-						strings.Contains(visibleOpening, "intake") {
-						t.Fatalf("protocol or JSON leaked into visible opening: %q", visibleOpening)
 					}
 				}
 				// Verify hidden instruction channel delivery
 				var hidden string
 				switch provider {
 				case "codex":
-					if args[0] != "-c" || !strings.HasPrefix(args[1], "developer_instructions=") {
+					if hidden = hiddenInstructionArg(provider, args); hidden == "" {
 						t.Fatal("missing developer instructions")
 					}
-					hidden = strings.TrimPrefix(args[1], "developer_instructions=")
 				case "claude":
-					if args[0] != "--append-system-prompt" {
+					if hidden = hiddenInstructionArg(provider, args); hidden == "" {
 						t.Fatal("missing system prompt")
 					}
-					hidden = args[1]
 				default:
 					content, err := os.ReadFile(dir.file())
 					if err != nil {

@@ -170,6 +170,24 @@ func TestManualPlanImportSendsNoApprovalNudge(t *testing.T) {
 	}
 }
 
+// A run's start and pause are told to the Marshal chat in Auto only. With the
+// project in Manual nothing is typed, even for a run that was approved while
+// the project was still in Auto.
+func TestManualProjectTypesNoRunStartOrPauseNotice(t *testing.T) {
+	w, _ := receiptTestWorkspace(t, "SESSION-manual-run-notices")
+	told := make(chan string, 4)
+	w.draftTell = func(s string) { told <- s }
+	pause := &marshal.Pause{Reason: "Marshal could not review the handed-in work.", Code: marshal.CodeReviewFailed, NoticeID: "run:RUN-1:pause:1"}
+	w.noteRunMoved(runNoticePanel("RUN-1", marshal.Approved, marshal.WorkModeAuto, nil), runNoticePanel("RUN-1", marshal.Dispatching, marshal.WorkModeAuto, nil))
+	if got := nextRunNotice(t, told); !strings.Contains(got, "The run started") {
+		t.Fatalf("Auto start notice: %q", got)
+	}
+	setWorkModeQuietly(t, w, marshal.WorkModeManual)
+	w.noteRunMoved(runNoticePanel("RUN-2", marshal.Approved, marshal.WorkModeAuto, nil), runNoticePanel("RUN-2", marshal.Dispatching, marshal.WorkModeAuto, nil))
+	w.noteRunMoved(runNoticePanel("RUN-2", marshal.Dispatching, marshal.WorkModeAuto, nil), runNoticePanel("RUN-2", marshal.AwaitingUser, marshal.WorkModeAuto, pause))
+	noRunNotice(t, told, "the project is in Manual")
+}
+
 // The default edition's decision matrix is unchanged for Auto: ManualFree
 // is off in every row it records.
 func TestManualFreeOnlyInDefaultEdition(t *testing.T) {
