@@ -5,13 +5,16 @@ package tui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/chattransport"
@@ -510,6 +513,17 @@ func TestManualOwnerNoticeIsNotTypedIntoTheProvidersTerminal(t *testing.T) {
 	}
 	if !told {
 		t.Fatalf("Manual: the owner was not told the Accept waits for the Marshal's next turn: %+v", w.noteList())
+	}
+	// A request from the page waits in the inbox, and the page is told why
+	// no answer came.
+	waitCtx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+	_, err := w.forwardArchitectureRequest(waitCtx, app.ArchitectureRequest{ID: "REQ-1", Type: "comment", Revision: "1", Text: "why two services?"})
+	cancel()
+	if !errors.Is(err, errArchitectureRequestWaitsInManual) || echoes() != 0 {
+		t.Fatalf("Manual: page request: err %v, typed %d", err, echoes())
+	}
+	if inbox, readErr := os.ReadFile(filepath.Join(w.runtime.ProjectRoot(), marshalInboxFile)); readErr != nil || !strings.Contains(string(inbox), "why two services?") {
+		t.Fatalf("Manual: the request is not in the Marshal's inbox: %v", readErr)
 	}
 	setWorkModeQuietly(t, w, marshal.WorkModeAuto)
 	if !w.ownerNoticeToMarshal(ctx, architectureRequestNudge) || echoes() != 1 {
