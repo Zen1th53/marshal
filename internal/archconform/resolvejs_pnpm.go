@@ -1,6 +1,8 @@
 package archconform
 
 import (
+	"io"
+	"maps"
 	"path"
 	"regexp"
 	"strconv"
@@ -71,11 +73,8 @@ func (s *Snapshot) jsPNPMConfig(texts map[string]string) []string {
 		js.workspaceIncomplete = true
 	}
 	if s.isFile["pnpm-lock.yaml"] {
-		var lock struct {
-			Importers map[string]pnpmImporter `yaml:"importers"`
-		}
-		if text, ok := texts["pnpm-lock.yaml"]; ok && yaml.Unmarshal([]byte(text), &lock) == nil {
-			js.pnpmImporters = lock.Importers
+		if text, ok := texts["pnpm-lock.yaml"]; ok {
+			js.pnpmImporters = readPNPMImporters(text)
 		}
 		js.pnpmHasLock = true
 	}
@@ -83,6 +82,44 @@ func (s *Snapshot) jsPNPMConfig(texts map[string]string) []string {
 		return []string{"**"}
 	}
 	return config.Packages
+}
+
+func readPNPMImporters(text string) map[string]*pnpmImporter {
+	decoder := yaml.NewDecoder(strings.NewReader(text))
+	importers := make(map[string]*pnpmImporter)
+	for {
+		var lock struct {
+			Importers map[string]struct {
+				pnpmImporter               `yaml:",inline"`
+				ConfigDependencies         yaml.Node `yaml:"configDependencies"`
+				PackageManagerDependencies yaml.Node `yaml:"packageManagerDependencies"`
+			} `yaml:"importers"`
+		}
+		if err := decoder.Decode(&lock); err == io.EOF {
+			return importers
+		} else if err != nil {
+			return nil
+		}
+		for dir, entry := range lock.Importers {
+			importer := entry.pnpmImporter
+			// The boot document can share the root key with the project
+			// document. Its config and package manager dependencies are
+			// separate from the project's dependency groups.
+			if importer.Dependencies == nil && importer.DevDependencies == nil && importer.OptionalDependencies == nil &&
+				(entry.ConfigDependencies.Kind != 0 || entry.PackageManagerDependencies.Kind != 0) {
+				continue
+			}
+			previous, seen := importers[dir]
+			if !seen {
+				importers[dir] = &importer
+			} else if previous == nil || !maps.Equal(previous.Dependencies, importer.Dependencies) ||
+				!maps.Equal(previous.DevDependencies, importer.DevDependencies) ||
+				!maps.Equal(previous.OptionalDependencies, importer.OptionalDependencies) {
+				// Keep a nil entry so a later document cannot restore it.
+				importers[dir] = nil
+			}
+		}
+	}
 }
 
 func (s *Snapshot) jsPNPMLink(dir, name string) (string, jsWorkspaceLink) {
@@ -111,6 +148,9 @@ func (s *Snapshot) jsPNPMLink(dir, name string) (string, jsWorkspaceLink) {
 				}
 				if js.pnpmHasLock {
 					importer := js.pnpmImporters[d]
+					if importer == nil {
+						return "", jsLinkUnverified
+					}
 					for _, deps := range []map[string]pnpmDependency{importer.OptionalDependencies, importer.Dependencies, importer.DevDependencies} {
 						if locked, exists := deps[name]; exists {
 							ref, link := strings.CutPrefix(locked.Version, "link:")

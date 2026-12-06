@@ -26,7 +26,7 @@ type jsIndex struct {
 	pnpmLinks           bool
 	workspaceIncomplete bool
 	pnpmHasLock         bool
-	pnpmImporters       map[string]pnpmImporter
+	pnpmImporters       map[string]*pnpmImporter
 }
 
 func (s *Snapshot) readJSIndex() error {

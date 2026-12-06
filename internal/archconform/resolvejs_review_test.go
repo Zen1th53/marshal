@@ -117,6 +117,66 @@ func TestJSReviewPnpmSemverLink(t *testing.T) {
 	wantTargets(t, jsTargets(t, files, "app/main.ts"), map[string]string{"alias": "packages/p/index.js"})
 }
 
+func TestJSReviewPnpmLockDocuments(t *testing.T) {
+	files := map[string]string{
+		"pnpm-workspace.yaml":     "packages: [app, packages/*]\n",
+		"package.json":            `{"dependencies":{"p":"workspace:*"}}`,
+		"main.ts":                 "import 'p'\n",
+		"app/package.json":        `{"dependencies":{"p":"workspace:*","q":"workspace:*"}}`,
+		"app/main.ts":             "import 'p'\nimport 'q'\n",
+		"packages/p/package.json": `{"name":"p","main":"index.js"}`,
+		"packages/p/index.js":     "",
+		"packages/q/package.json": `{"name":"q","main":"index.js"}`,
+		"packages/q/index.js":     "",
+	}
+	const boot = `---
+lockfileVersion: '9.0'
+importers:
+  .:
+    configDependencies: {}
+    packageManagerDependencies:
+      pnpm: {specifier: 12.25.1, version: 12.25.1}
+`
+	const project = `---
+lockfileVersion: '9.0'
+importers:
+  .:
+    dependencies:
+      p: {specifier: 'workspace:*', version: 'link:packages/p'}
+  app:
+    dependencies:
+      p: {specifier: 'workspace:*', version: 'link:../packages/p'}
+      q: {specifier: 'workspace:*', version: 'link:../packages/q'}
+`
+	known := map[string]string{"p": "packages/p/index.js", "q": "packages/q/index.js"}
+	unknown := map[string]string{"p": "?workspace_link_unverified", "q": "?workspace_link_unverified"}
+	t.Run("boot and project", func(t *testing.T) {
+		files["pnpm-lock.yaml"] = boot + project
+		wantTargets(t, jsTargets(t, files, "main.ts"), map[string]string{"p": "packages/p/index.js"})
+		wantTargets(t, jsTargets(t, files, "app/main.ts"), known)
+	})
+	t.Run("identical importers", func(t *testing.T) {
+		files["pnpm-lock.yaml"] = project + project
+		wantTargets(t, jsTargets(t, files, "app/main.ts"), known)
+	})
+	t.Run("conflicting importers", func(t *testing.T) {
+		files["pnpm-lock.yaml"] = project + `---
+lockfileVersion: '9.0'
+importers:
+  app:
+    dependencies:
+      p: {specifier: 'workspace:*', version: 'link:../packages/q'}
+      q: {specifier: 'workspace:*', version: 'link:../packages/q'}
+`
+		wantTargets(t, jsTargets(t, files, "app/main.ts"), unknown)
+		wantTargets(t, jsTargets(t, files, "main.ts"), map[string]string{"p": "packages/p/index.js"})
+	})
+	t.Run("malformed later document", func(t *testing.T) {
+		files["pnpm-lock.yaml"] = project + "---\nimporters: [\n"
+		wantTargets(t, jsTargets(t, files, "app/main.ts"), unknown)
+	})
+}
+
 func TestJSReviewTernaryImport(t *testing.T) {
 	files := map[string]string{"app.mjs": "export const load = (flag, name) => flag ? import(name) : null\n"}
 	wantTargets(t, jsTargets(t, files, "app.mjs"), map[string]string{"name": "?dynamic_import"})
