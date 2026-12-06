@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.5.0
+
 ### Added
 
 - **Owner confirm for memory.** Memory that the Marshal or a worker saved
@@ -40,10 +42,9 @@
   rule that could not be decided never passes as verified. The accepted
   architecture is read from the project's local Marshal state; in a clone
   without that state the command says Marshal is not set up and exits 2.
-  It is therefore a local check, not a CI gate, until the architecture
-  lives in the repository. It opens that state read-only, so it never
-  finishes an interrupted merge, and it refuses a bad `--commit` before
-  opening anything.
+  It is therefore a local check, not a CI gate. It opens that state
+  read-only, so it never finishes an interrupted merge, and it refuses a bad
+  `--commit` before opening anything.
 
 ### Changed
 
@@ -97,7 +98,7 @@
 - **Every architecture revision must cover the project.** Coverage of the
   existing source is checked on each revision, not only the first. Source
   anchors that start with a path must name a file and lines that exist.
-  Source in languages whose imports Marshal does not read yet (such as Rust,
+  Source in languages whose imports Marshal does not read (such as Rust,
   Java, C and C++) must belong to a part too.
 - **The architecture check no longer passes what it cannot read.** In Auto,
   a hand-in is returned when the accepted architecture or the handed-in code
@@ -130,7 +131,7 @@
   is never returned, never stops a merge or delivery, and never goes into the
   chat or a review turn. Files outside a task's parts are a scope matter, not
   drift, so they never raise the badge. The badge reads **PARTIAL** when no
-  drift is found, because the check is not a full verification yet, and
+  drift is found, because the check is not a full verification, and
   **PENDING** when it could not run.
 - **The final architecture review's line cites are checked.** A `file:line`
   cite that is not a line of the reviewed source refuses the review, and so
@@ -148,7 +149,7 @@
   generated and fixture trees (`vendor`, `node_modules`, `testdata`,
   dot-directories and the like) do not, and a deliberately broken parser
   fixture there no longer returns the task.
-- **Imports Marshal does not resolve yet are counted.** A TypeScript or
+- **Imports Marshal does not resolve are counted.** A TypeScript or
   JavaScript import through a `tsconfig` path alias or a base URL, and a
   Python import of a package under `src/` or `lib/`, keep the whole-tree check
   PARTIAL (`unresolved_import`) instead of passing as if they named nothing.
