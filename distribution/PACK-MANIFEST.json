@@ -666,13 +666,13 @@
     },
     {
       "path": "go.mod",
-      "sha256": "582a87b60681695a16b8f9d799abe730a4cad088f62126f80f13d1e507c4a166",
-      "bytes": 730
+      "sha256": "64b22a1292579fd64f56266e76ac100b80eb2e1ffee40668940e08104a1e4f49",
+      "bytes": 756
     },
     {
       "path": "go.sum",
-      "sha256": "a3783310e4bedda659670668f67d2d66eac531bcb60a08fa0945e0f8486f8522",
-      "bytes": 4777
+      "sha256": "c26b54cf57e1557585799b8a2ced9dcb066e9a4d35930743b8648a28c403399d",
+      "bytes": 4930
     },
     {
       "path": "install.sh",
@@ -1461,8 +1461,8 @@
     },
     {
       "path": "internal/app/architecture_gate_extreme.go",
-      "sha256": "7c5a169d54fb4970ecd2b2114de41296718207b53e037e88f3ce3ff40c1ac360",
-      "bytes": 26847
+      "sha256": "8fd2b2af085398b68638614b9572b5456733041e4ba956dc7540b24747fdcbcb",
+      "bytes": 26945
     },
     {
       "path": "internal/app/architecture_gate_extreme_test.go",
@@ -1481,8 +1481,8 @@
     },
     {
       "path": "internal/app/architecture_gate_resolution_extreme_test.go",
-      "sha256": "5b97f3323148634f7d4b05dae0ba7f6199700b55b849c81af501d889c20dffa6",
-      "bytes": 5888
+      "sha256": "f2f3ee2079cf8bb6b4be0ecbddee6d1c6d5375698a4a6f8c324ef6d672114dd3",
+      "bytes": 7054
     },
     {
       "path": "internal/app/architecture_generated_extreme_test.go",
@@ -5846,18 +5846,18 @@
     },
     {
       "path": "internal/archconform/anchor.go",
-      "sha256": "fd8b011de78ef4ca75296e8dfcebee13e5b0e25a0b7b6c53ea4a90c0773ac1bf",
-      "bytes": 14456
+      "sha256": "dd519722b316d17e31015ee808dc0706edc6c2bcebc74371a1f4167354f6805e",
+      "bytes": 15076
     },
     {
       "path": "internal/archconform/anchor_test.go",
-      "sha256": "3ee5ec40cecc8cfcf1aa774b802ad3212cc7b25df7aa3a5e11be99978a54489c",
-      "bytes": 13758
+      "sha256": "24bce3724b3cb1d847bc5db502cf879e80a63e9d2583702f401a01a0d5fbe529",
+      "bytes": 14365
     },
     {
       "path": "internal/archconform/archconform.go",
-      "sha256": "411fe459fab95c734e85e932f6f46e2a089243594b115bb9b71a4732a1230901",
-      "bytes": 32068
+      "sha256": "8b06464674cbaeaa19f27a41755c8b8164b7ae8a73f7ff5d455ad8023d15a488",
+      "bytes": 32481
     },
     {
       "path": "internal/archconform/archconform_test.go",
@@ -5886,8 +5886,8 @@
     },
     {
       "path": "internal/archconform/exact.go",
-      "sha256": "6d155c333cb19eb1f6147540ac392a76340f25ea2137bbee20ab64fd384e6060",
-      "bytes": 15542
+      "sha256": "c4aa94a36c24435429fca3f8358aec5894a63d8ec1c17e09d87cb254d7d85cbd",
+      "bytes": 15244
     },
     {
       "path": "internal/archconform/exact_test.go",
@@ -5896,18 +5896,33 @@
     },
     {
       "path": "internal/archconform/extract.go",
-      "sha256": "74e79c00c995a0d4448fffb432ee12f72c5f732ba44e0d36d9abcd6fcf2097ea",
-      "bytes": 16705
+      "sha256": "a6323da1c8b7ead717a3a139de0703b259135e4aa4ce78011dd1c21fddeb5451",
+      "bytes": 18153
+    },
+    {
+      "path": "internal/archconform/gobuild.go",
+      "sha256": "c847b0b2c9cc84659d86c2b767a2f960831826757309e48252d2bd59ba3a0ecc",
+      "bytes": 8609
+    },
+    {
+      "path": "internal/archconform/gobuild_review_test.go",
+      "sha256": "73eaa4b822c0037574149d395d4b3d47a114f93f90bcc89313cc952413d37dbd",
+      "bytes": 4153
     },
     {
       "path": "internal/archconform/gofiles_test.go",
-      "sha256": "c8aa73ea805be45d477bd61519f6d6531904587bbdfd2170462a2014e05a775e",
-      "bytes": 12925
+      "sha256": "88cfbd2faca44873d938bb486ff23aa28deafa3e90f5b8055a084031e6391046",
+      "bytes": 14856
     },
     {
       "path": "internal/archconform/gomod.go",
-      "sha256": "115b1c5147985ac749d1fe790739e4c1130c9ccc7468262ef7b4dbd8ae327f4d",
-      "bytes": 5533
+      "sha256": "783fa8030f3ebad91c682ba14713ae47bd8a3f8a322a8da8b2cc02686d6831f5",
+      "bytes": 10960
+    },
+    {
+      "path": "internal/archconform/gomod_review_test.go",
+      "sha256": "ccc2159b02a01f934cd42f0d52ff124f5193a316da5a8ad6f4b2648b18308efd",
+      "bytes": 3312
     },
     {
       "path": "internal/archconform/removed_test.go",
@@ -5916,8 +5931,8 @@
     },
     {
       "path": "internal/archconform/resolvego.go",
-      "sha256": "0f62d12f7ad6a3a5fc12a8a23f51fae20c7e48868b17e3f70ef5629e288b2e5f",
-      "bytes": 6125
+      "sha256": "1ae953eea0adca3bc8db154b61c8a5286e2bb0a818726d98a1b2faa03908e59b",
+      "bytes": 5918
     },
     {
       "path": "internal/archconform/resolvejs.go",
@@ -6006,18 +6021,18 @@
     },
     {
       "path": "internal/archconform/skeleton.go",
-      "sha256": "67c30b56549e64dd67204edc00821bcd5c4623e74d62e73448edbaf6715926d2",
-      "bytes": 16015
+      "sha256": "fb4281b219184d3f39cb620c018ff824eee59727ef39d867185096a4cef88357",
+      "bytes": 16647
     },
     {
       "path": "internal/archconform/skeleton_test.go",
-      "sha256": "614ebfc8d77ab23a99fd9c1c4a3b5ec7bc124711e74d2fd0474a0489e970a1d4",
-      "bytes": 10350
+      "sha256": "9be57293bc52bb931832c92b3e8742e8caf8a19080a447aea0a706a08d6d8552",
+      "bytes": 11013
     },
     {
       "path": "internal/archconform/snapshot.go",
-      "sha256": "fccd645b0a636a9fc0feebd5de2a71668ba51da4979cc81d5c350895dde3578e",
-      "bytes": 7592
+      "sha256": "4f98d28dbe5a6be6b49ffac5ee55ab7a71557929615b4d6e447ab91af1029f57",
+      "bytes": 7854
     },
     {
       "path": "internal/archconform/source.go",
@@ -6358,6 +6373,11 @@
       "path": "internal/archtree/archtree_test.go",
       "sha256": "1b8850aa600d8b2aec310a9bdc73ff5bec6aef5e756ff86cb43cdccf387dfd6c",
       "bytes": 13444
+    },
+    {
+      "path": "internal/archtree/gomod_test.go",
+      "sha256": "2e92f5503e0d7fe18ca3a15b7b3f939628d1f4a4c12747be1031f902b63431eb",
+      "bytes": 1556
     },
     {
       "path": "internal/artifact/gc_test.go",
