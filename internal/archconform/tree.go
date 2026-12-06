@@ -216,9 +216,9 @@ type Report struct {
 	// and not unknowns: they never change the status and block nothing.
 	// The next revision drops them.
 	Sync []Finding `json:"sync,omitempty"`
-	// SkippedSource counts source files the ownership rule skips by a
-	// build, dist, third_party or dot-directory name (see SkippedSource).
-	// Any keeps the status PARTIAL: such a directory can hold real code.
+	// SkippedSource counts source files excluded by the compiled scope
+	// with a reason in Notes. For legacy scope it counts uncertain
+	// exclusions (see SkippedSource), which keep the status PARTIAL.
 	SkippedSource       int      `json:"skipped_source"`
 	SkippedSourceSample []string `json:"skipped_source_sample,omitempty"`
 }
@@ -797,7 +797,7 @@ func checkAnchors(anchors, files []string, read func([]string) (map[string]strin
 		}
 		text, readable := texts[c.Path]
 		if present[c.Path] && !readable {
-			out = append(out, Finding{Kind: KindUnread, File: c.Path, Reason: "anchor file too large or not a regular file"})
+			out = append(out, Finding{Kind: KindUnread, File: c.Path, Reason: "anchor file is unavailable, too large or not a regular file"})
 			continue
 		}
 		if why := c.Resolve(text, present[c.Path]); why != "" {

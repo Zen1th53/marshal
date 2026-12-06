@@ -255,6 +255,11 @@ func CheckExtraction(c projectcontext.Contract, x *Extraction) (Report, error) {
 	// observed are the uses the code has; sources counts the source files
 	// each part owns, as the compile step counts them.
 	observed, sources := map[Pair]bool{}, map[string]int{}
+	type exclusion struct {
+		count  int
+		sample string
+	}
+	excluded := map[string]exclusion{}
 	for _, f := range s.files {
 		r.Files++
 		owner := m.Owner(f)
@@ -263,7 +268,24 @@ func CheckExtraction(c projectcontext.Contract, x *Extraction) (Report, error) {
 				used[x] = true
 			}
 		}
-		if !s.scope.InScope(f) {
+		language, adapter := Language(f)
+		reason := s.scope.Excluded(f)
+		if why := s.unavailable[f]; why != "" && (owner == "" || !adapter || reason != "") {
+			r.Unknown = append(r.Unknown, Finding{Kind: KindUnread, File: f, Part: owner, Reason: why})
+		}
+		if language == "" || reason != "" {
+			if language != "" {
+				r.SkippedSource++
+				if len(r.SkippedSourceSample) < 12 {
+					r.SkippedSourceSample = append(r.SkippedSourceSample, f)
+				}
+				item := excluded[reason]
+				if item.count == 0 {
+					item.sample = f
+				}
+				item.count++
+				excluded[reason] = item
+			}
 			if owner == "" {
 				r.UnownedOther++
 				if len(r.UnownedOtherSample) < 12 {
@@ -273,7 +295,6 @@ func CheckExtraction(c projectcontext.Contract, x *Extraction) (Report, error) {
 			continue
 		}
 		r.InScope++
-		language, adapter := Language(f)
 		count := r.Languages[language]
 		count.Files++
 		count.Adapter = adapter
@@ -300,6 +321,15 @@ func CheckExtraction(c projectcontext.Contract, x *Extraction) (Report, error) {
 		if facts != nil && facts.Note != "" {
 			r.Notes = append(r.Notes, Finding{Kind: "note", File: f, Part: owner, Reason: facts.Note})
 		}
+	}
+	var exclusions []string
+	for reason := range excluded {
+		exclusions = append(exclusions, reason)
+	}
+	sort.Strings(exclusions)
+	for _, reason := range exclusions {
+		item := excluded[reason]
+		r.Notes = append(r.Notes, Finding{Kind: KindExcludedSource, File: item.sample, Reason: fmt.Sprintf("%d source file(s) excluded by %s", item.count, reason)})
 	}
 	r.Findings = append(r.Findings, r.Edges...)
 	for _, v := range c.Components {
@@ -340,7 +370,7 @@ func CheckExtraction(c projectcontext.Contract, x *Extraction) (Report, error) {
 		for _, l := range c.Logic {
 			cited = append(cited, s.unresolvedAnchors([]string{l.Source})...)
 		}
-		anchors, err := checkAnchors(cited, s.files, s.read, true)
+		anchors, err := checkAnchors(cited, s.files, s.readAnchorFiles, true)
 		if err != nil {
 			return r, err
 		}

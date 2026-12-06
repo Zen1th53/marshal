@@ -42,10 +42,14 @@ func LegacyScope() Scope { return Scope{legacy: true} }
 
 // NewScope is the exact scope of a tree, from the tree's own files.
 func NewScope(files []string) Scope {
+	return newScope(files, nil)
+}
+
+func newScope(files []string, vendorMarkerAvailable func(string) bool) Scope {
 	s := Scope{vendored: map[string]bool{}}
 	for _, f := range files {
 		if path.Base(f) == "modules.txt" {
-			if dir := path.Dir(clean(f)); path.Base(dir) == "vendor" {
+			if dir := path.Dir(clean(f)); path.Base(dir) == "vendor" && (vendorMarkerAvailable == nil || vendorMarkerAvailable(f)) {
 				s.vendored[dir] = true
 			}
 		}

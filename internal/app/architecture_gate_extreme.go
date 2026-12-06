@@ -165,7 +165,41 @@ func checkArchitectureChangeExact(ctx context.Context, dir string, m *archconfor
 	if err != nil {
 		return err
 	}
-	files := append([]string(nil), changed...)
+	touched := make(map[string]bool, len(changed))
+	for _, f := range changed {
+		touched[f] = true
+	}
+	if len(changes.status) > 0 {
+		oldLinks, err := before.SourceLinkTargets()
+		if err != nil {
+			return err
+		}
+		newLinks, err := after.SourceLinkTargets()
+		if err != nil {
+			return err
+		}
+		for link, target := range newLinks {
+			oldTarget := oldLinks[link]
+			if oldTarget != target || (target != "" && changes.status[target] != "") {
+				touched[link] = true
+			}
+		}
+	}
+
+	// A path can enter the ownership scope without itself changing. For
+	// example, deleting vendor/modules.txt exposes the remaining source.
+	added := changes.sorted("A")
+	for _, f := range after.Sources() {
+		if before.IsFile(f) && !before.Scope().InScope(f) {
+			touched[f] = true
+			added = append(added, f)
+		}
+	}
+	sort.Strings(added)
+	files := make([]string, 0, len(touched))
+	for f := range touched {
+		files = append(files, f)
+	}
 	// A file that decides how imports resolve, or a source file added or
 	// deleted, can change what a file the change never touched uses: an
 	// import that named nothing now names another part's file. Both whole
@@ -182,17 +216,16 @@ func checkArchitectureChangeExact(ctx context.Context, dir string, m *archconfor
 		out.Blocking = append(out.Blocking, f.String())
 	}
 	out.Findings = append(out.Findings, findings...)
-	// A changed file whose imports cannot be decided at the candidate is
-	// never a pass; an unchanged one read only because a module moved is not
-	// the run's.
+	// A directly changed file, changed link target, or newly in-scope
+	// file needs readable imports at the candidate.
 	var undecided []archconform.Finding
 	for _, f := range unknowns {
-		if status := changes.status[f.File]; status != "" && status != "D" {
+		if touched[f.File] {
 			undecided = append(undecided, f)
 		}
 	}
 	out.Blocking = append(out.Blocking, architectureUndecidedText(undecided, after.Scope())...)
-	for _, file := range changes.sorted("A") {
+	for _, file := range added {
 		if m.Owner(file) == "" && after.Scope().InScope(file) {
 			out.Blocking = append(out.Blocking, file+" belongs to no part of the architecture; place it inside a declared owning part, or ask the Marshal to revise the architecture")
 			out.Findings = append(out.Findings, archconform.Finding{Kind: archconform.KindUnowned, File: file})
@@ -459,6 +492,8 @@ func (c architectureChanges) altersResolution() bool {
 		case base == "go.mod", base == "go.work", base == "jsconfig.json", base == "package.json", base == "pyproject.toml", base == "setup.cfg", base == "__init__.py":
 			return true
 		case strings.HasPrefix(base, "tsconfig") && strings.HasSuffix(base, ".json"):
+			return true
+		case base == "modules.txt" && path.Base(path.Dir(f)) == "vendor":
 			return true
 		}
 		if status == "A" || status == "D" {

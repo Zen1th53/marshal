@@ -160,12 +160,8 @@ func (s *Snapshot) readSourceChunk(paths []string, opt ExtractOptions, facts map
 			return err
 		}
 		for _, f := range links {
-			target := strings.TrimSpace(texts[f])
-			if target == "" || path.IsAbs(target) {
-				continue
-			}
-			resolved := path.Join(path.Dir(f), target)
-			if resolved == ".." || strings.HasPrefix(resolved, "../") || !s.isFile[resolved] || s.modes[resolved] != "" {
+			resolved := s.linkTarget(f, texts[f])
+			if resolved == "" {
 				continue
 			}
 			if !direct[resolved] && len(aliases[resolved]) == 0 {

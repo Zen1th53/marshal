@@ -297,8 +297,10 @@ func WorkingTree(ctx context.Context, root string) (archconform.Tree, error) {
 		switch {
 		case missing:
 			e.unread = "an index flag hides changes and the working-tree file is absent"
+			e.Unavailable = e.unread
 		case err != nil:
 			e.unread = unreadWorkingPath(err)
+			e.Unavailable = e.unread
 		case info.Mode()&os.ModeSymlink != 0:
 			e.Mode = "120000"
 			target, err := dir.Readlink(filepath.FromSlash(rel))

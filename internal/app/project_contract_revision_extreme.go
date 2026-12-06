@@ -123,10 +123,9 @@ func validateProjectBaseline(ctx context.Context, root string, proposed projectc
 // rules; any other to the rules it was accepted under.
 func validateProjectCoverage(ctx context.Context, root string, proposed projectcontext.Contract, compilation *archconform.Compilation, rule string) error {
 	if proposed.Compiled != nil {
-		if err := validateExactCoverage(ctx, root, proposed, compilation, rule); err != nil {
-			return err
-		}
-	} else if err := validateLegacyCoverage(ctx, root, proposed, rule); err != nil {
+		return validateExactCoverage(ctx, root, proposed, compilation, rule)
+	}
+	if err := validateLegacyCoverage(ctx, root, proposed, rule); err != nil {
 		return err
 	}
 	missingAnchors, _ := archconform.CheckAnchors(proposed.SourceAnchors, func(rel string) (string, bool) {

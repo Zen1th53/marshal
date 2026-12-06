@@ -477,7 +477,7 @@ func (s *Snapshot) reviewMark(anchor string) (marked, why string, err error) {
 	if strings.HasPrefix(anchor, NeedsReview) || len(s.unresolvedAnchors([]string{anchor})) == 0 {
 		return anchor, "", nil
 	}
-	findings, err := checkAnchors([]string{anchor}, s.files, s.read, true)
+	findings, err := checkAnchors([]string{anchor}, s.files, s.readAnchorFiles, true)
 	if err != nil {
 		return anchor, "", err
 	}

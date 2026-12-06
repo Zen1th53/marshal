@@ -443,3 +443,16 @@ func TestCompiledJSMaskingCountsHiddenImport(t *testing.T) {
 		t.Fatalf("masked import was lost: %s edges=%+v unknown=%+v", r.Status, r.Edges, r.Unknown)
 	}
 }
+
+func TestCompiledReportCountsVendorExclusion(t *testing.T) {
+	r := exactReport(t, compiled(part("root", "*"), part("vendor", "vendor")), map[string]string{
+		"go.mod":             "module example.org/app\n",
+		"main.go":            "package main\n",
+		"vendor/modules.txt": "# example.org/lib v1.0.0\n",
+		"vendor/lib/v.go":    "package lib\n",
+	})
+	if r.SkippedSource != 1 || len(r.SkippedSourceSample) != 1 || r.SkippedSourceSample[0] != "vendor/lib/v.go" ||
+		len(r.Notes)+len(r.Unknown) == 0 || !strings.Contains(fmt.Sprint(r.Notes, r.Unknown), "vendor/modules.txt") {
+		t.Fatalf("vendor source exclusion absent: %d %v notes=%v unknown=%v", r.SkippedSource, r.SkippedSourceSample, r.Notes, r.Unknown)
+	}
+}

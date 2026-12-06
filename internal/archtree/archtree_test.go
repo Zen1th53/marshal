@@ -425,6 +425,27 @@ func TestWorkingTreeCountsIndexedFileUnderSymlink(t *testing.T) {
 	}
 }
 
+func TestCommitPreservesSpacePrefixedSource(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init", "-q")
+	write(t, root, "go.mod", "module example.org/app\n")
+	write(t, root, "main.go", "package main\n")
+	write(t, root, " main.go", "package main\nimport _ \"example.org/app/lib\"\n")
+	write(t, root, "lib/a.go", "package lib\n")
+	git(t, root, "add", "-A")
+	git(t, root, "commit", "-qm", "track distinct names")
+	tree, err := Commit(t.Context(), root, "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := exactFixture("*")
+	c.Components = append(c.Components, projectcontext.Component{ID: "lib", Paths: []string{"lib"}})
+	r, err := archconform.CheckTree(c, tree)
+	if err != nil || r.Status != archconform.Drifted || r.Checked != 3 || len(r.Edges) != 1 || r.Edges[0].File != " main.go" || r.Edges[0].Uses != "lib" {
+		t.Fatalf("distinct tracked source was lost: %s checked=%d edges=%+v, %v", r.Status, r.Checked, r.Edges, err)
+	}
+}
+
 func TestWorkingTreeReportsUnreadableDirectory(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "go.mod", "module example.org/app\n")
@@ -448,6 +469,57 @@ func TestWorkingTreeReportsUnreadableDirectory(t *testing.T) {
 	r, err := archconform.CheckTree(exactFixture("*"), tree)
 	if err != nil || r.Status == archconform.Verified || len(r.Unknown) == 0 {
 		t.Fatalf("unreadable subtree omitted: %s %+v %v", r.Status, r.Unknown, err)
+	}
+}
+
+func TestCommitCannotAnchorDanglingSymlink(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init", "-q")
+	if err := os.Symlink("missing.txt", filepath.Join(root, "link.txt")); err != nil {
+		t.Fatal(err)
+	}
+	git(t, root, "add", "link.txt")
+	git(t, root, "commit", "-qm", "track dangling link")
+	tree, err := Commit(t.Context(), root, "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := exactFixture("*")
+	c.SourceAnchors = []string{"link.txt:1"}
+	r, err := archconform.CheckTree(c, tree)
+	if err != nil || r.Status == archconform.Verified || len(r.Findings)+len(r.Unknown) == 0 {
+		t.Fatalf("dangling link verified: %s findings=%+v unknown=%+v, %v", r.Status, r.Findings, r.Unknown, err)
+	}
+}
+
+func TestCommitLineAnchorUsesLinkTargetContents(t *testing.T) {
+	for _, tc := range []struct {
+		target string
+		want   archconform.Status
+	}{
+		{" target.txt", archconform.Verified},
+		{"missing/../ target.txt", archconform.Partial},
+	} {
+		t.Run(tc.target, func(t *testing.T) {
+			root := t.TempDir()
+			git(t, root, "init", "-q")
+			write(t, root, " target.txt", "first line\nsecond line\n")
+			if err := os.Symlink(tc.target, filepath.Join(root, "link.txt")); err != nil {
+				t.Fatal(err)
+			}
+			git(t, root, "add", "-A")
+			git(t, root, "commit", "-qm", "track anchor and target")
+			tree, err := Commit(t.Context(), root, "HEAD")
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := exactFixture("*")
+			c.SourceAnchors = []string{"link.txt:2"}
+			r, err := archconform.CheckTree(c, tree)
+			if err != nil || r.Status != tc.want {
+				t.Fatalf("anchor status = %s, wanted %s, findings=%v unknown=%v, %v", r.Status, tc.want, r.Findings, r.Unknown, err)
+			}
+		})
 	}
 }
 
@@ -540,26 +612,5 @@ func TestWorkingTreeCopyStopsOnCancellation(t *testing.T) {
 	n, err := copyWorkingFile(ctx, io.Discard, src, ImportByteLimit, buf)
 	if calls != 1 || n == 0 || err != context.Canceled {
 		t.Fatalf("copied %d bytes in %d reads, err=%v", n, calls, err)
-	}
-}
-
-func TestCommitPreservesSpacePrefixedSource(t *testing.T) {
-	root := t.TempDir()
-	git(t, root, "init", "-q")
-	write(t, root, "go.mod", "module example.org/app\n")
-	write(t, root, "main.go", "package main\n")
-	write(t, root, " main.go", "package main\nimport _ \"example.org/app/lib\"\n")
-	write(t, root, "lib/a.go", "package lib\n")
-	git(t, root, "add", "-A")
-	git(t, root, "commit", "-qm", "track distinct names")
-	tree, err := Commit(t.Context(), root, "HEAD")
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := exactFixture("*")
-	c.Components = append(c.Components, projectcontext.Component{ID: "lib", Paths: []string{"lib"}})
-	r, err := archconform.CheckTree(c, tree)
-	if err != nil || r.Status != archconform.Drifted || r.Checked != 3 || len(r.Edges) != 1 || r.Edges[0].File != " main.go" || r.Edges[0].Uses != "lib" {
-		t.Fatalf("distinct tracked source was lost: %s checked=%d edges=%+v, %v", r.Status, r.Checked, r.Edges, err)
 	}
 }

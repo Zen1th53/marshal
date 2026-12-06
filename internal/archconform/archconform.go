@@ -33,6 +33,7 @@ const (
 	KindUnimplemented      = "unimplemented"       // an active part has no file
 	KindUnverifiedAnchor   = "unverified_anchor"   // a source anchor that names no path
 	KindUnresolvedImport   = "unresolved_import"   // an import that may name the project's own code but is not resolved yet
+	KindExcludedSource     = "excluded_source"     // source excluded by a compiled scope rule
 	KindSkippedSource      = "skipped_source"      // source under a build, dist, third_party or dot directory, not held to the ownership rule
 
 	// KindMissingPath is a path an active part of a compiled contract
@@ -113,6 +114,8 @@ func (f Finding) String() string {
 		return fmt.Sprintf("%s: Marshal does not resolve %s yet", f.File, f.Reason)
 	case KindMissingPath:
 		return fmt.Sprintf("part %s declares path %q, which matches no file", f.Part, f.File)
+	case KindExcludedSource:
+		return fmt.Sprintf("%s (such as %s)", f.Reason, f.File)
 	case KindSkippedSource:
 		return fmt.Sprintf("%s under build, dist, third_party or dot directories (such as %s) not held to the ownership rule; uses of another part are still read where a part owns the file", f.Reason, f.File)
 	}
