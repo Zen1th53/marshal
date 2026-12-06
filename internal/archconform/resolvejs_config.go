@@ -106,7 +106,17 @@ func parseJSONC(text string, v any) bool {
 // the compiler would pick for the files under it.
 func isJSConfig(f string) bool {
 	base := path.Base(f)
-	return (base == "tsconfig.json" || base == "jsconfig.json") && !hasSegment(f, "node_modules")
+	return isJSConfigVariant(f) && (base == "tsconfig.json" || base == "jsconfig.json")
+}
+
+// Named variants can supply a compiler config through extends. The
+// snapshot also records extends paths with arbitrary names as it reads them.
+func isJSConfigVariant(file string) bool {
+	base := path.Base(file)
+	stem, json := strings.CutSuffix(base, ".json")
+	return json && (stem == "tsconfig" || stem == "jsconfig" ||
+		strings.HasPrefix(stem, "tsconfig.") || strings.HasPrefix(stem, "jsconfig.")) &&
+		!hasSegment(file, "node_modules")
 }
 
 func hasSegment(p, seg string) bool {

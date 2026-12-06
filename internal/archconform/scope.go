@@ -48,13 +48,16 @@ func NewScope(files []string) Scope {
 func newScope(files []string, vendorMarkerAvailable func(string) bool) Scope {
 	s := Scope{vendored: map[string]bool{}}
 	for _, f := range files {
-		if path.Base(f) == "modules.txt" {
-			if dir := path.Dir(clean(f)); path.Base(dir) == "vendor" && (vendorMarkerAvailable == nil || vendorMarkerAvailable(f)) {
-				s.vendored[dir] = true
-			}
+		if isGoVendorMarker(f) && (vendorMarkerAvailable == nil || vendorMarkerAvailable(f)) {
+			s.vendored[path.Dir(clean(f))] = true
 		}
 	}
 	return s
+}
+
+func isGoVendorMarker(file string) bool {
+	file = clean(file)
+	return path.Base(file) == "modules.txt" && path.Base(path.Dir(file)) == "vendor"
 }
 
 // ScopeOf is the scope a contract is checked under: exact for a compiled

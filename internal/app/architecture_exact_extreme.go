@@ -28,14 +28,17 @@ func architectureSnapshot(ctx context.Context, dir, commit string) (*archconform
 }
 
 // architectureExactIntroduced are the undeclared uses in files at the
-// candidate that the same files did not have at the base, and what could not
-// be decided at the candidate. Each side is read and resolved in its own
-// snapshot.
-func architectureExactIntroduced(m *archconform.Map, before, after *archconform.Snapshot, files []string) (introduced, unknowns []archconform.Finding, err error) {
+// candidate that the same files did not have at the base. It also returns
+// blocking unknowns that are new or affect touched files. Each side is read
+// and resolved in its own snapshot.
+func architectureExactIntroduced(m *archconform.Map, before, after *archconform.Snapshot, files []string, touched map[string]bool) (introduced, unknowns []archconform.Finding, err error) {
 	key := func(f archconform.Finding) string { return f.File + "\x00" + f.Part + "\x00" + f.Uses }
+	type unknownKey struct{ file, kind, reason string }
+	unknownID := func(f archconform.Finding) unknownKey { return unknownKey{f.File, f.Kind, f.Reason} }
 	old := map[string]bool{}
+	oldUnknown := map[unknownKey]bool{}
 	if before != nil {
-		findings, _, err := archconform.CheckChanged(m, before, files, nil)
+		findings, unknowns, err := archconform.CheckChanged(m, before, files, nil)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -44,8 +47,13 @@ func architectureExactIntroduced(m *archconform.Map, before, after *archconform.
 				old[key(f)] = true
 			}
 		}
+		for _, f := range unknowns {
+			if architectureBlockingUnknown(f, before.Scope()) {
+				oldUnknown[unknownID(f)] = true
+			}
+		}
 	}
-	findings, unknowns, err := archconform.CheckChanged(m, after, files, nil)
+	findings, undecided, err := archconform.CheckChanged(m, after, files, nil)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -54,6 +62,11 @@ func architectureExactIntroduced(m *archconform.Map, before, after *archconform.
 		if f.Kind == archconform.KindUndeclaredDependency && !old[key(f)] && !seen[key(f)] {
 			seen[key(f)] = true
 			introduced = append(introduced, f)
+		}
+	}
+	for _, f := range undecided {
+		if architectureBlockingUnknown(f, after.Scope()) && (touched[f.File] || !oldUnknown[unknownID(f)]) {
+			unknowns = append(unknowns, f)
 		}
 	}
 	return introduced, unknowns, nil
