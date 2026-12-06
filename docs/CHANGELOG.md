@@ -4,6 +4,13 @@
 
 ### Fixed
 
+- **The docked chat's A answer works outside a run in Manual (default
+  edition).** It was recorded as "allowed once", so every later tool call
+  asked again. It now allows the tool (a shell command by its first two words)
+  for the rest of the chat session, like the provider's own "always allow".
+  A Git commit, push or history change still asks each time: an earlier "allow
+  for run" no longer lets later commits through without you. Grants end when
+  the chat restarts.
 - **Manual no longer types setting changes into the chat (default
   edition).** A changed setting or execution preference started a model turn
   you did not type (in the provider's terminal such a turn counts as yours). It

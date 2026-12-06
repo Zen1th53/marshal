@@ -66,6 +66,10 @@ type nativeChatState struct {
 	// tool name. Like the run egress allowlist they are keyed by the run and
 	// die with it; a later run asks again.
 	runGrants map[string]bool
+	// sessionGrants are the owner's A answers in the default edition's
+	// Manual mode, keyed by sessionGrantKey: like the provider CLI's own
+	// "always allow", they last for this chat session only.
+	sessionGrants map[string]bool
 
 	wanted atomic.Bool // /view chat native, cached from the project setting
 
@@ -787,6 +791,31 @@ func runGrantKey(runID, tool string) string { return runID + "\x00" + tool }
 // runGrantSource marks a decision taken by an earlier "allow for run".
 const runGrantSource = "run grant; operator inbox action=A"
 
+// sessionGrantSource marks a decision taken by an earlier Manual session
+// grant. It is never the owner's own answer to the ask it decides.
+const sessionGrantSource = "session grant; operator inbox action=A"
+
+// sessionGrantKey is what one Manual session grant covers: the tool, and
+// for a shell tool the command's first two words (as the provider CLI's
+// own "always allow" keys a command by its prefix), so allowing
+// "go test ./a" also allows "go test ./b" but not "rm -rf".
+func sessionGrantKey(tool, summary string) string {
+	tool = strings.TrimSpace(tool)
+	if !isShellPermissionTool(tool) {
+		return tool
+	}
+	fields := strings.Fields(summary)
+	return tool + "\x00" + strings.Join(fields[:min(2, len(fields))], " ")
+}
+
+func isShellPermissionTool(tool string) bool {
+	switch strings.ToLower(strings.TrimSpace(tool)) {
+	case "bash", "shell", "exec_command", "local_shell", "run_shell_command", "run_terminal_command", "terminal":
+		return true
+	}
+	return false
+}
+
 // routeChatAsk puts a provider permission ask in the Board inbox. It never
 // goes through the permission queue, so it can never become a popup. A tool
 // the operator allowed for this run is decided at once through the same
@@ -794,13 +823,28 @@ const runGrantSource = "run grant; operator inbox action=A"
 func (w *Workspace) routeChatAsk(ask chattransport.PermissionAsk) {
 	req := w.chatAskRequest(ask)
 	key := req.Key()
+	manualFree := w.manualChatFree(context.Background())
 	w.chat.mu.Lock()
 	if w.chat.tr == nil {
 		w.chat.mu.Unlock()
 		return
 	}
 	w.chat.asks[key] = ask
-	if req.RunID != "" && w.chat.runGrants[runGrantKey(req.RunID, ask.ToolName)] {
+	if manualFree && w.chat.sessionGrants[sessionGrantKey(ask.ToolName, ask.Summary)] && !isGitWriteOrCommitTool(ask.ToolName, ask.Summary) {
+		// Manual: the owner's earlier "always allow" for this tool decides
+		// it, as the provider's own CLI would; a Git write still asks.
+		w.chat.view.Append(chat.Entry{Role: chat.Note, At: time.Now(), Text: req.Object + " allowed for this chat session."})
+		w.chat.mu.Unlock()
+		source := fmt.Sprintf("%s; tool=%s", sessionGrantSource, chattransport.OneLine(ask.ToolName, 40))
+		w.startBackground(context.Background(), func(ctx context.Context) {
+			if err := w.decidePermission(ctx, req, true, source); err != nil {
+				w.chatNote(chat.Error, "Session grant not applied: "+err.Error())
+			}
+		})
+		w.requestRepaint()
+		return
+	}
+	if !manualFree && req.RunID != "" && w.chat.runGrants[runGrantKey(req.RunID, ask.ToolName)] {
 		w.chat.view.Append(chat.Entry{Role: chat.Note, At: time.Now(), Text: req.Object + " allowed for this run."})
 		w.chat.mu.Unlock()
 		source := fmt.Sprintf("%s; run=%s; tool=%s", runGrantSource, req.RunID, chattransport.OneLine(ask.ToolName, 40))
@@ -830,6 +874,7 @@ func (w *Workspace) routeChatAsk(ask chattransport.PermissionAsk) {
 // answerNativeChatAsk sends an inbox decision, already recorded by
 // decidePermission, back to the provider.
 func (w *Workspace) answerNativeChatAsk(ctx context.Context, req permission.Request, allow bool, source string) error {
+	manualFree := w.manualChatFree(ctx)
 	w.chat.mu.Lock()
 	ask, ok := w.chat.asks[req.Key()]
 	delete(w.chat.asks, req.Key())
@@ -839,9 +884,20 @@ func (w *Workspace) answerNativeChatAsk(ctx context.Context, req permission.Requ
 		verb = "allowed"
 	}
 	// A is "allow for run": later asks for this tool in this run are
-	// decided by the grant (and still audited one by one).
+	// decided by the grant (and still audited one by one). In the default
+	// edition's Manual mode it is "allow for this chat session" instead,
+	// as the provider CLI's own "always allow" (sessionGrantKey).
 	if ok && allow && strings.Contains(source, "; action=A;") {
-		if req.RunID != "" {
+		if manualFree {
+			if w.chat.sessionGrants == nil {
+				w.chat.sessionGrants = map[string]bool{}
+			}
+			w.chat.sessionGrants[sessionGrantKey(ask.ToolName, ask.Summary)] = true
+			verb = "allowed for this chat session"
+			if isGitWriteOrCommitTool(ask.ToolName, ask.Summary) {
+				verb = "allowed once (a Git write asks each time)"
+			}
+		} else if req.RunID != "" {
 			if w.chat.runGrants == nil {
 				w.chat.runGrants = map[string]bool{}
 			}
@@ -880,6 +936,9 @@ func (w *Workspace) closeNativeChat(detach bool) {
 		keys[k] = true
 	}
 	w.chat.tr, w.chat.cancel, w.chat.cleanup, w.chat.dir, w.chat.watch, w.chat.asks = nil, nil, nil, nil, nil, nil
+	// Grants die with the chat that was given them: a restarted chat (a
+	// work-mode switch, a provider change) asks again.
+	w.chat.runGrants, w.chat.sessionGrants = nil, nil
 	if detach && w.executionHost != nil {
 		// Keep the non-owning receiver projection for Board answers. The host
 		// retains transport ownership; only this terminal's observers stop.

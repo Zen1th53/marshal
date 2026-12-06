@@ -164,7 +164,7 @@ func TestManualPlanImportSendsNoApprovalNudge(t *testing.T) {
 func TestManualFreeOnlyInDefaultEdition(t *testing.T) {
 	for _, edition := range []string{"default", "governed"} {
 		for _, surface := range []marshalBoundarySurface{surfaceWorkspaceNativeLaunch, surfaceWorkspaceNativeReattach, surfaceTmuxExecution, surfacePermissionAdapter} {
-			d := evaluateMarshalConfinement(marshalConfinementRequest{Edition: edition, Platform: "darwin", Surface: surface, Provider: "claude", Rights: marshal.RightsReadOnly, ManualFree: true, ExplicitOperatorGrant: true, ToolName: "Bash", Command: "git commit -am x"})
+			d := evaluateMarshalConfinement(marshalConfinementRequest{Edition: edition, Platform: "darwin", Surface: surface, Provider: "claude", Rights: marshal.RightsReadOnly, ManualFree: true, ExplicitOperatorGrant: true, OwnerAnswer: true, ToolName: "Bash", Command: "git commit -am x"})
 			if (d.Mechanism == confinementManualOwn) != (edition == "default") {
 				t.Fatalf("%s %s: mechanism %s", edition, surface, d.Mechanism)
 			}
@@ -416,4 +416,76 @@ func TestManualTypesNoRuntimeTurnIntoTheChat(t *testing.T) {
 	}
 	w.ownerNoticeToMarshal(ctx, architectureRequestNudge)
 	orderWaitFor(t, "the owner's architecture request", func() bool { return len(tr.sent()) == 1 })
+}
+
+// In Manual the docked chat's A answer is the provider CLI's own "always
+// allow": later asks for the same tool (a shell command by its first two
+// words) in this chat session are decided without asking again. A Git
+// write still asks each time, a grant never stands in for the owner's
+// answer to one, and the grants die with the chat.
+func TestManualSessionGrantDecidesLaterAsksButNotGitWrites(t *testing.T) {
+	w, _, root := outsideRunWorkspaceFixture(t, "SESSION-manual-session-grant")
+	setWorkModeQuietly(t, w, marshal.WorkModeManual)
+	tr := newOutsideRunChatTransport("sess-manual-grant")
+	w.attachNativeChat(tr, root, nil, nil, nil, nil, "", false)
+	answerA := func(id string) {
+		t.Helper()
+		var req *permission.Request
+		for _, item := range w.boardInbox() {
+			if item.Request.ApprovalBinding == id {
+				r := item.Request
+				req = &r
+			}
+		}
+		if req == nil {
+			t.Fatalf("ask %s is not in the inbox", id)
+		}
+		if err := w.decidePermission(context.Background(), *req, true, "operator inbox; id=x; blast=low; action=A; result=allow"); err != nil {
+			t.Fatalf("owner's A on %s: %v", id, err)
+		}
+	}
+	decided := func(id string) bool {
+		d, ok := tr.decisionFor(id)
+		return ok && d.Allow
+	}
+	w.routeChatAsk(chattransport.PermissionAsk{ID: "t1", Provider: "claude", ToolName: "Bash", Summary: "go test ./a"})
+	answerA("t1")
+	if !decided("t1") {
+		t.Fatal("the owner's A did not reach the provider")
+	}
+	// Same command prefix: decided by the grant, nothing in the inbox.
+	w.routeChatAsk(chattransport.PermissionAsk{ID: "t2", Provider: "claude", ToolName: "Bash", Summary: "go test ./b"})
+	orderWaitFor(t, "the session grant", func() bool { return decided("t2") })
+	// Another command asks.
+	w.routeChatAsk(chattransport.PermissionAsk{ID: "t3", Provider: "claude", ToolName: "Bash", Summary: "rm -rf build"})
+	if decided("t3") {
+		t.Fatal("a grant for go test allowed rm")
+	}
+	// A Git write the owner allowed with A still asks next time.
+	w.routeChatAsk(chattransport.PermissionAsk{ID: "c1", Provider: "claude", ToolName: "Bash", Summary: "git commit -am one"})
+	answerA("c1")
+	w.routeChatAsk(chattransport.PermissionAsk{ID: "c2", Provider: "claude", ToolName: "Bash", Summary: "git commit -am two"})
+	w.commandWG.Wait()
+	if decided("c2") {
+		t.Fatal("a Git write was decided without the owner")
+	}
+	// At the permission boundary a standing grant (run or session) is not
+	// the owner's answer to a Git write.
+	commit := permission.Request{Kind: app.MarshalToolPermissionKind, Object: "Bash git commit -am x", RunID: "RUN-1"}
+	for _, source := range []string{runGrantSource + "; run=RUN-1; tool=Bash", sessionGrantSource + "; tool=Bash"} {
+		if d := w.evaluatePermissionToolBoundary(t.Context(), commit, source); d.Allowed {
+			t.Fatalf("%s allowed a Git write: %+v", source, d)
+		}
+	}
+	tests := permission.Request{Kind: app.MarshalToolPermissionKind, Object: "Bash go test ./..."}
+	if d := w.evaluatePermissionToolBoundary(t.Context(), tests, sessionGrantSource+"; tool=Bash"); !d.Allowed {
+		t.Fatalf("a session grant for a test command refused: %+v", d)
+	}
+	w.stopNativeChat()
+	w.chat.mu.Lock()
+	left := len(w.chat.sessionGrants) + len(w.chat.runGrants)
+	w.chat.mu.Unlock()
+	if left != 0 {
+		t.Fatalf("grants outlived the chat: %d", left)
+	}
 }

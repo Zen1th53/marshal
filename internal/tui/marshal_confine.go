@@ -500,7 +500,14 @@ type marshalConfinementRequest struct {
 	// reattach and permission surfaces read it, and only the default
 	// edition honours it.
 	ManualFree bool
-	ToolName   string
+	// OwnerAnswer: the decision is the owner's own answer to this one ask
+	// (isExplicitOperatorPermissionSource). StandingGrant: it was taken by
+	// an earlier "allow for run" or Manual session grant instead. Only the
+	// Manual permission branch reads them; ExplicitOperatorGrant keeps its
+	// meaning for Auto and the governed edition.
+	OwnerAnswer   bool
+	StandingGrant bool
+	ToolName      string
 	Command    string
 	TargetPath string
 }
@@ -743,17 +750,28 @@ func evaluateMarshalConfinement(req marshalConfinementRequest) marshalConfinemen
 		return d
 
 	case surfacePermissionAdapter:
-		if req.ManualFree && edition == "default" && req.ExplicitOperatorGrant {
+		if req.ManualFree && edition == "default" && req.OwnerAnswer {
 			// The owner's own answer to the chat's permission ask stands,
 			// as in the provider's own CLI: a commit, a project edit or a
 			// command he allowed is not refused for being outside a run.
-			// An answer that is not the owner's keeps the checks below.
 			d.Mechanism = confinementManualOwn
 			d.Allowed = true
 			d.AllowProjectExec = true
 			d.AllowProjectWrite = true
 			d.AllowGitWrite = true
 			d.Reason = "default edition Manual mode: the owner's permission answer stands"
+			return d
+		}
+		if req.ManualFree && edition == "default" && req.StandingGrant && !isGitWriteOrCommitTool(req.ToolName, req.Command) {
+			// A standing grant (the owner's earlier "allow" for this tool
+			// in this chat) decides a later ask like it, except a Git write:
+			// a commit, push or history change is the owner's answer each
+			// time. Any other answer keeps the checks below.
+			d.Mechanism = confinementManualOwn
+			d.Allowed = true
+			d.AllowProjectExec = true
+			d.AllowProjectWrite = true
+			d.Reason = "default edition Manual mode: the owner's standing grant for this tool"
 			return d
 		}
 		if !req.InRun {
@@ -1042,7 +1060,7 @@ func (w *Workspace) enforceMarshalLaunchConfinementFor(ctx context.Context, surf
 
 func isExplicitOperatorPermissionSource(source string) bool {
 	s := strings.ToLower(strings.TrimSpace(source))
-	if s == "" || s == "marshal" || strings.HasPrefix(s, strings.ToLower(runGrantSource)) {
+	if s == "" || s == "marshal" || strings.HasPrefix(s, strings.ToLower(runGrantSource)) || strings.HasPrefix(s, strings.ToLower(sessionGrantSource)) {
 		return false
 	}
 	return strings.HasPrefix(s, "operator ")
@@ -1054,13 +1072,17 @@ func (w *Workspace) evaluatePermissionToolBoundary(ctx context.Context, req perm
 	policy := w.marshalChatPolicy(ctx)
 	toolName, command := splitPermissionToolObject(req.Object)
 	inRun := w.isMarshalRunExecuting()
-	explicitGrant := isExplicitOperatorPermissionSource(source) || (req.RunID != "" && strings.HasPrefix(source, runGrantSource))
+	ownerAnswer := isExplicitOperatorPermissionSource(source)
+	explicitGrant := ownerAnswer || (req.RunID != "" && strings.HasPrefix(source, runGrantSource))
+	standing := strings.HasPrefix(source, runGrantSource) || strings.HasPrefix(source, sessionGrantSource)
 	return evaluateMarshalConfinement(marshalConfinementRequest{
 		Surface:               surfacePermissionAdapter,
 		Rights:                policy.Rights,
 		ManualFree:            policy.ManualFree,
 		InRun:                 inRun,
 		ExplicitOperatorGrant: explicitGrant,
+		OwnerAnswer:           ownerAnswer,
+		StandingGrant:         standing,
 		ToolName:              toolName,
 		Command:               command,
 		TargetPath:            command,

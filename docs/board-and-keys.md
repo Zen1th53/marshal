@@ -348,7 +348,11 @@ optional. A built order's **From you** line reads "is built: merge it to put it
 on your branch (a review first is optional)", and the Web Board offers
 **Integrate** on a hand-in too. In Manual no guard card asks you to keep or
 undo changed files, and decision requests wait in the Board inbox instead of
-being typed into the chat. The
+being typed into the chat. For the docked chat's permission asks, **A** (allow
+for the run) means allow for this chat session in Manual, like the provider's
+own "always allow": later asks for the same tool, or for a shell command with
+the same first two words, are allowed without asking again until the chat
+restarts; a Git commit, push or history change still asks each time. The
 Marshal's tool call waits a bounded time for the outcome and otherwise answers
 that the step still runs; the result then appears in the Activity. An order
 whose build could not start still keeps its task: the Marshal is told why and
