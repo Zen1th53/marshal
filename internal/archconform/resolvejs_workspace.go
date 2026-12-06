@@ -75,6 +75,7 @@ func (s *Snapshot) readJSWorkspaces() error {
 			js.packages[path.Dir(f)] = parsePackageJSON(texts[f])
 		}
 	}
+	s.indexJSPackageScopes()
 	var globs []string
 	if root := js.packages["."]; root != nil {
 		var list []string
@@ -164,14 +165,38 @@ func jsPackageName(spec string) (name, sub string) {
 	return name, sub
 }
 
-func (s *Snapshot) jsPackageScope(dir string) (string, *jsPackageJSON) {
-	for d := dir; ; d = path.Dir(d) {
-		if pj, exists := s.js.packages[d]; exists {
-			return d, pj
+// indexJSPackageScopes memoizes package boundaries, including unread manifests.
+func (s *Snapshot) indexJSPackageScopes() {
+	scopes := map[string]string{}
+	var nearest func(string) string
+	nearest = func(dir string) string {
+		if scope, known := scopes[dir]; known {
+			return scope
 		}
-		if d == "." || d == "/" || d == "" {
+		scope := ""
+		if _, manifest := s.js.packages[dir]; manifest {
+			scope = dir
+		} else if dir != "." && path.Base(dir) != "node_modules" {
+			scope = nearest(path.Dir(dir))
+		}
+		scopes[dir] = scope
+		return scope
+	}
+	for dir := range s.isDir {
+		nearest(dir)
+	}
+	s.js.packageScopes = scopes
+}
+
+func (s *Snapshot) jsPackageScope(dir string) (string, *jsPackageJSON) {
+	for {
+		if scope, known := s.js.packageScopes[dir]; known {
+			return scope, s.js.packages[scope]
+		}
+		if dir == "." || dir == "" || dir == "/" || path.Base(dir) == "node_modules" {
 			return "", nil
 		}
+		dir = path.Dir(dir)
 	}
 }
 
@@ -196,13 +221,11 @@ func (s *Snapshot) jsWorkspace(file, name, sub string, r jsRequest) (string, str
 		return "", ReasonWorkspaceLinkUnverified
 	}
 	pj := s.js.packages[dir]
-	if pj.exports != nil {
-		if r.packageExports() {
-			return s.jsPackageExport(dir, pj, sub, r)
-		}
-		// Legacy TypeScript resolution ignores exports. It cannot prove a
-		// runtime edge through a subpath the package might encapsulate.
-		return "", ReasonWorkspaceUnbuilt
+	if pj.exports != nil && r.packageExports() {
+		return s.jsPackageExport(dir, pj, sub, r)
+	}
+	if r.kind == "classic" {
+		return "", ReasonUnresolvedAlias
 	}
 	var target string
 	if sub != "" {
@@ -211,6 +234,17 @@ func (s *Snapshot) jsWorkspace(file, name, sub string, r jsRequest) (string, str
 		}
 	} else {
 		target, _ = s.jsDirectory(dir, r, s.js.configs[s.js.configByDir[dir]])
+	}
+	if pj.exports != nil {
+		// Legacy TypeScript does not read exports. Its result can establish
+		// an edge only when the package also exposes the same path.
+		exported, reason := s.jsPackageExport(dir, pj, sub, r)
+		if exported == "" {
+			return "", reason
+		}
+		if target != exported {
+			return "", ReasonUnresolvedAlias
+		}
 	}
 	return target, ReasonWorkspaceUnbuilt
 }

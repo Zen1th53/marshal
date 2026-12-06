@@ -101,7 +101,7 @@ func (s *Snapshot) jsDirectory(dir string, r jsRequest, build *jsConfig) (string
 			if target, found := s.jsProbeFile(path.Join(p, "index"), r, true); found {
 				return target, true
 			}
-			if target, found := s.jsOutputSource(p, build); found {
+			if target, found := s.jsOutputSource(p, build, true); found {
 				return target, true
 			}
 		}
@@ -114,7 +114,7 @@ func (s *Snapshot) jsDirectory(dir string, r jsRequest, build *jsConfig) (string
 func (s *Snapshot) jsMappedFile(dir, relative string, r jsRequest) (string, bool) {
 	p := path.Join(dir, relative)
 	if r.config != nil && jsWithin(dir, r.config.dir) {
-		if target, found := s.jsOutputSource(p, r.config); found {
+		if target, found := s.jsOutputSource(p, r.config, false); found {
 			return target, true
 		}
 	}
@@ -128,8 +128,8 @@ func jsWithin(dir, p string) bool {
 
 // jsOutputSource requires repository evidence of the input and output
 // directories. An output suffix also has to match a compiler emit suffix.
-func (s *Snapshot) jsOutputSource(p string, c *jsConfig) (string, bool) {
-	if c == nil || c.incomplete || c.noEmit != nil && *c.noEmit {
+func (s *Snapshot) jsOutputSource(p string, c *jsConfig, build bool) (string, bool) {
+	if c == nil || c.incomplete || build && c.noEmit != nil && *c.noEmit {
 		return "", false
 	}
 	root := c.rootDir
@@ -140,7 +140,11 @@ func (s *Snapshot) jsOutputSource(p string, c *jsConfig) (string, bool) {
 		return "", false
 	}
 	out := c.outDir
-	if (strings.HasSuffix(p, ".d.ts") || strings.HasSuffix(p, ".d.mts") || strings.HasSuffix(p, ".d.cts")) && c.declarationDir != "" {
+	declaration := strings.HasSuffix(p, ".d.ts") || strings.HasSuffix(p, ".d.mts") || strings.HasSuffix(p, ".d.cts")
+	if build && !declaration && c.emitDeclarationOnly != nil && *c.emitDeclarationOnly {
+		return "", false
+	}
+	if declaration && c.declarationDir != "" {
 		out = c.declarationDir
 	}
 	if out == "" || p == out || !jsWithin(out, p) {
@@ -167,9 +171,21 @@ func (s *Snapshot) jsOutputSource(p string, c *jsConfig) (string, bool) {
 		if !ok {
 			continue
 		}
+		inputs := pair.inputs
+		if c.allowJS != nil && *c.allowJS || c.allowJS == nil && c.checkJS != nil && *c.checkJS {
+			suffix := strings.TrimPrefix(pair.output, ".d")
+			if declaration {
+				suffix = strings.TrimSuffix(suffix, "ts") + "js"
+			}
+			inputs = append(append([]string(nil), inputs...), suffix)
+		}
 		var target string
-		for _, ext := range pair.inputs {
-			if candidate, found := s.jsCandidate(stem + ext); found {
+		for _, ext := range inputs {
+			input := stem + ext
+			if build && !c.owns(input, false) {
+				continue
+			}
+			if candidate, found := s.jsCandidate(input); found {
 				if target != "" || candidate == "" {
 					return "", true
 				}

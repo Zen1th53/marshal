@@ -20,7 +20,8 @@ type jsIndex struct {
 	// projectByFile records which config includes a source file.
 	projectByFile map[string]*jsConfig
 	// packages are the package.json files by directory.
-	packages map[string]*jsPackageJSON
+	packages      map[string]*jsPackageJSON
+	packageScopes map[string]string
 	// workspace maps a workspace package name to its directory.
 	workspace map[string]string
 	// workspaceDirs are the directories admitted by the package manager.
@@ -170,15 +171,6 @@ func (s *Snapshot) jsResolve(file, dir string, site *Import, mode jsSiteMode) {
 		jsSetTarget(site, target, ReasonMissingTarget)
 		return
 	}
-	if strings.HasPrefix(spec, "#") {
-		target, reason := s.jsImportsMap(dir, spec, r)
-		if reason != "" || target != "" {
-			jsSetTarget(site, target, reason)
-		} else {
-			site.Unknown = ReasonUnresolvedAlias
-		}
-		return
-	}
 	if spec == "" || strings.HasPrefix(spec, ".") || strings.HasPrefix(spec, "/") || strings.Contains(strings.SplitN(spec, "/", 2)[0], ":") {
 		site.Unknown = ReasonJSNonRepositoryTarget
 		return
@@ -191,17 +183,26 @@ func (s *Snapshot) jsResolve(file, dir string, site *Import, mode jsSiteMode) {
 		jsSetTarget(site, target, ReasonUnresolvedAlias)
 		return
 	}
+	if strings.HasPrefix(spec, "#") {
+		target, reason := s.jsImportsMap(dir, spec, r)
+		jsSetTarget(site, target, reason)
+		return
+	}
+	if jsNodeBuiltin(spec) {
+		site.Unknown = ReasonJSNonRepositoryTarget
+		return
+	}
+	if strings.HasSuffix(spec, "/") {
+		site.Unknown = ReasonUnresolvedAlias
+		return
+	}
 	name, sub := jsPackageName(spec)
 	scope, pj := s.jsPackageScope(dir)
 	if scope != "" && pj == nil {
 		site.Unknown = ReasonJSPackageMetadata
 		return
 	}
-	if pj != nil && pj.Name == name && pj.exports != nil {
-		if !r.packageExports() {
-			site.Unknown = ReasonUnresolvedAlias
-			return
-		}
+	if pj != nil && pj.Name == name && pj.exports != nil && r.packageExports() {
 		target, reason := s.jsPackageExport(scope, pj, sub, r)
 		jsSetTarget(site, target, reason)
 		return
@@ -231,4 +232,21 @@ func (s *Snapshot) jsResolve(file, dir string, site *Import, mode jsSiteMode) {
 // importing file: "./x", "../x", and the bare "." and ".." (a directory).
 func jsRelative(spec string) bool {
 	return spec == "." || spec == ".." || strings.HasPrefix(spec, "./") || strings.HasPrefix(spec, "../")
+}
+
+// Node resolves these built-ins ahead of packages of the same name.
+// Built-ins that require a node: prefix are handled as scheme specifiers.
+func jsNodeBuiltin(spec string) bool {
+	switch spec {
+	case "assert", "assert/strict", "async_hooks", "buffer", "child_process", "cluster",
+		"console", "constants", "crypto", "dgram", "diagnostics_channel", "dns", "dns/promises",
+		"domain", "events", "fs", "fs/promises", "http", "http2", "https", "inspector",
+		"inspector/promises", "module", "net", "os", "path", "path/posix", "path/win32",
+		"perf_hooks", "process", "punycode", "querystring", "readline", "readline/promises",
+		"repl", "stream", "stream/consumers", "stream/promises", "stream/web", "string_decoder",
+		"sys", "timers", "timers/promises", "tls", "trace_events", "tty", "url", "util",
+		"util/types", "v8", "vm", "wasi", "worker_threads", "zlib":
+		return true
+	}
+	return false
 }

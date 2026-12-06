@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"path"
+	"strconv"
 	"strings"
 )
 
@@ -40,6 +41,7 @@ func readOrdered(dec *json.Decoder) (*jsOrdered, error) {
 	case json.Delim:
 		v := &jsOrdered{kind: byte(t)}
 		if t == '{' {
+			offsets := map[string]int{}
 			for dec.More() {
 				k, err := dec.Token()
 				if err != nil {
@@ -50,7 +52,12 @@ func readOrdered(dec *json.Decoder) (*jsOrdered, error) {
 					return nil, err
 				}
 				key, _ := k.(string)
-				v.keys, v.vals = append(v.keys, key), append(v.vals, val)
+				if offset, exists := offsets[key]; exists {
+					v.vals[offset] = val
+				} else {
+					offsets[key] = len(v.keys)
+					v.keys, v.vals = append(v.keys, key), append(v.vals, val)
+				}
 			}
 		} else {
 			for dec.More() {
@@ -84,12 +91,12 @@ func (s *Snapshot) jsImportsMap(dir, spec string, r jsRequest) (string, string) 
 	}
 	entry, star, found := orderedMatch(pj.imports, spec)
 	if !found {
-		return "", ""
+		return "", ReasonUnresolvedAlias
 	}
 	if !r.mappedPackages() || r.config != nil && r.config.resolveImports != nil && !*r.config.resolveImports {
 		return "", ReasonUnresolvedAlias
 	}
-	p, status := jsPackageTarget(entry, star, r)
+	p, status := jsPackageTarget(entry, star, r, true)
 	if status != jsTargetSelected {
 		return "", ReasonUnresolvedAlias
 	}
@@ -115,19 +122,26 @@ func (s *Snapshot) jsPackageExport(dir string, pj *jsPackageJSON, sub string, r 
 		if !found {
 			return "", ReasonPackageNotExported
 		}
-	} else if sub != "" {
-		return "", ReasonPackageNotExported
+	} else {
+		for _, key := range entry.keys {
+			if strings.HasPrefix(key, ".") {
+				return "", ReasonUnresolvedAlias
+			}
+		}
+		if sub != "" {
+			return "", ReasonPackageNotExported
+		}
 	}
-	p, status := jsPackageTarget(entry, star, r)
+	p, status := jsPackageTarget(entry, star, r, false)
 	switch status {
 	case jsTargetAbsent, jsTargetBlocked:
 		return "", ReasonPackageNotExported
-	case jsTargetInvalid:
+	case jsTargetInvalid, jsTargetUnverified:
 		return "", ReasonUnresolvedAlias
 	}
 	target, found := s.jsMappedFile(dir, p, r)
 	if !found {
-		target, _ = s.jsOutputSource(path.Join(dir, p), s.js.configs[s.js.configByDir[dir]])
+		target, _ = s.jsOutputSource(path.Join(dir, p), s.js.configs[s.js.configByDir[dir]], true)
 	}
 	return target, ReasonWorkspaceUnbuilt
 }
@@ -177,13 +191,14 @@ const (
 	jsTargetAbsent jsTargetStatus = iota
 	jsTargetBlocked
 	jsTargetInvalid
+	jsTargetUnverified
 	jsTargetSelected
 )
 
 // jsPackageTarget selects a target before checking the filesystem. A missing
 // file at a selected path does not cause Node to try a later condition or
 // array entry.
-func jsPackageTarget(v *jsOrdered, star string, r jsRequest) (string, jsTargetStatus) {
+func jsPackageTarget(v *jsOrdered, star string, r jsRequest, allowExternal bool) (string, jsTargetStatus) {
 	switch v.kind {
 	case 's':
 		t := *v.str
@@ -195,8 +210,8 @@ func jsPackageTarget(v *jsOrdered, star string, r jsRequest) (string, jsTargetSt
 		}
 		// An imports target may name an installed package. It can be
 		// selected, but cannot be resolved here.
-		if t != "" && !strings.HasPrefix(t, ".") && !strings.HasPrefix(t, "/") {
-			return "", jsTargetBlocked
+		if allowExternal && t != "" && !strings.HasPrefix(t, ".") && !strings.HasPrefix(t, "/") {
+			return "", jsTargetUnverified
 		}
 		return "", jsTargetInvalid
 	case 'n':
@@ -204,9 +219,9 @@ func jsPackageTarget(v *jsOrdered, star string, r jsRequest) (string, jsTargetSt
 	case '[':
 		last := jsTargetBlocked
 		for _, item := range v.list {
-			p, status := jsPackageTarget(item, star, r)
+			p, status := jsPackageTarget(item, star, r, allowExternal)
 			switch status {
-			case jsTargetSelected:
+			case jsTargetSelected, jsTargetUnverified:
 				return p, status
 			case jsTargetBlocked, jsTargetInvalid:
 				last = status
@@ -214,9 +229,18 @@ func jsPackageTarget(v *jsOrdered, star string, r jsRequest) (string, jsTargetSt
 		}
 		return "", last
 	case '{':
+		for _, key := range v.keys {
+			if n, err := strconv.ParseUint(key, 10, 32); err == nil && n < (1<<32)-1 && strconv.FormatUint(n, 10) == key {
+				return "", jsTargetInvalid
+			}
+		}
 		for i, key := range v.keys {
+			if (r.typed && strings.HasPrefix(key, "types@")) ||
+				(r.kind == "node" && (key == "node-addons" || key == "module-sync")) {
+				return "", jsTargetUnverified
+			}
 			if r.condition(key) {
-				if p, status := jsPackageTarget(v.vals[i], star, r); status != jsTargetAbsent {
+				if p, status := jsPackageTarget(v.vals[i], star, r, allowExternal); status != jsTargetAbsent {
 					return p, status
 				}
 			}

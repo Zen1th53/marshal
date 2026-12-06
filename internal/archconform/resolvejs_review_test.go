@@ -31,6 +31,16 @@ func TestJSReviewImportConditions(t *testing.T) {
 		"esm.mjs":       "",
 	}
 	wantTargets(t, jsTargets(t, files, "app.mts"), map[string]string{"#driver": "esm.mjs"})
+	files["app.cts"] = "import '#driver'\nimport('#driver')\n"
+	snap, err := NewSnapshot(memoryTree(files))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sites := snap.ExtractFile("app.cts", files["app.cts"], ExtractOptions{}).Imports
+	if len(sites) != 2 || sites[0].Line != 1 || sites[0].Target != "cjs.cjs" ||
+		sites[1].Line != 2 || sites[1].Target != "esm.mjs" {
+		t.Fatalf("request conditions were not selected per site: %+v", sites)
+	}
 }
 
 func TestJSReviewESMDirectory(t *testing.T) {
@@ -87,6 +97,8 @@ func TestJSReviewWorkspaceBuildGuess(t *testing.T) {
 		"app.cjs":                  "require('p')\n",
 	}
 	wantTargets(t, jsTargets(t, files, "app.cjs"), map[string]string{"p": "?workspace_entry_unbuilt"})
+	files["packages/p/tsconfig.json"] = `{"compilerOptions":{"allowJs":true,"rootDir":"src","outDir":"dist"}}`
+	wantTargets(t, jsTargets(t, files, "app.cjs"), map[string]string{"p": "packages/p/src/widget.js"})
 }
 
 func TestJSReviewPnpmSemverLink(t *testing.T) {
@@ -98,6 +110,11 @@ func TestJSReviewPnpmSemverLink(t *testing.T) {
 		"app/main.ts":             "import 'p'\n",
 	}
 	wantTargets(t, jsTargets(t, files, "app/main.ts"), map[string]string{"p": "packages/p/index.js"})
+	files["app/package.json"] = `{"dependencies":{"p":"^2.0.0"}}`
+	wantTargets(t, jsTargets(t, files, "app/main.ts"), map[string]string{"p": "?workspace_link_unverified"})
+	files["app/package.json"] = `{"dependencies":{"alias":"workspace:p@^1.0.0"}}`
+	files["app/main.ts"] = "import 'alias'\n"
+	wantTargets(t, jsTargets(t, files, "app/main.ts"), map[string]string{"alias": "packages/p/index.js"})
 }
 
 func TestJSReviewTernaryImport(t *testing.T) {
