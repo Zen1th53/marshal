@@ -443,9 +443,6 @@ func (r *Runtime) recordArchitectureDrift(ctx context.Context, findings []archco
 	return err
 }
 
-// architectureManualDrift names the delivery of drift a Manual run recorded.
-const architectureManualDrift = "manual-drift"
-
 // architectureMergeGateEdition checks a staged merge candidate. A Manual
 // run, a warn policy and an off policy never block; otherwise drift is a
 // refusal (the task returns) and a check that cannot run is an error

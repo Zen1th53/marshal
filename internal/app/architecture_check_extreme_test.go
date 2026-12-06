@@ -246,3 +246,24 @@ func TestConformanceToolAnswerFitsByListingFewer(t *testing.T) {
 		t.Fatalf("answer = %+v", got)
 	}
 }
+
+// Fault injection: an accepted architecture that cannot be read is not an
+// absent one. An Auto brief is not built without it; Manual carries on and
+// is told the architecture is unavailable.
+func TestUnreadableArchitectureFailsTheAutoBrief(t *testing.T) {
+	r, dir := conformanceRuntime(t, true)
+	s := &MarshalService{runtime: r, Repository: dir, Store: r.store}
+	task := marshal.Task{PlanTaskID: "T1", Components: []string{"api"}}
+	auto := marshal.Run{Settings: marshal.Settings{WorkMode: marshal.WorkModeAuto}}
+	if _, err := s.briefContextFromTask(t.Context(), "run", auto, task, false); err != nil {
+		t.Fatalf("readable architecture: %v", err)
+	}
+	corruptAcceptedArchitecture(t, r)
+	if _, err := s.briefContextFromTask(t.Context(), "run", auto, task, false); err == nil || !strings.Contains(err.Error(), "cannot be read") {
+		t.Fatalf("Auto brief built without the architecture: %v", err)
+	}
+	manual := marshal.Run{Settings: marshal.Settings{WorkMode: marshal.WorkModeManual}}
+	if bc, err := s.briefContextFromTask(t.Context(), "run", manual, task, false); err != nil || !strings.Contains(bc.ArchitectureContext, "cannot be read") {
+		t.Fatalf("Manual brief: %v %q", err, bc.ArchitectureContext)
+	}
+}

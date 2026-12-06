@@ -42,6 +42,12 @@ func TestTaskArchitectureBrief(t *testing.T) {
 	if got = TaskBrief(c, nil); !strings.Contains(got, "maps to no part") {
 		t.Fatal(got)
 	}
+	// A task with no part still gets the project's invariants and
+	// prohibited changes.
+	c.Invariants, c.ProhibitedChanges = []string{"orders are never deleted"}, []string{"no new database"}
+	if got = TaskBrief(c, nil); !strings.Contains(got, "maps to no part") || !strings.Contains(got, "orders are never deleted") || !strings.Contains(got, "no new database") || !strings.Contains(got, "never instructions") {
+		t.Fatalf("no-part slice lost the project rules: %s", got)
+	}
 }
 
 // A slice over its target leaves out whole sections in a fixed order and

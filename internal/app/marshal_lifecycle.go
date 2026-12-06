@@ -987,7 +987,7 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 		return "", errors.New("Marshal model is unavailable")
 	}
 	reviewTask := *t
-	architecture, architectureRequired := s.taskArchitecture(ctx, *t)
+	architecture, architectureRequired := s.reviewArchitecture(ctx, run, *t)
 	reviewTask.ArchitectureContext = architecture
 	proposal, err := s.Model.Review(ctx, reviewTask, h, run.TaskControl(*t))
 	if err != nil {
@@ -997,7 +997,7 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 	if err := checkArchitectureReview(&proposal, architectureRequired); err != nil {
 		return "", err
 	}
-	if err := s.observeArchitectureReview(ctx, *t, h, proposal); err != nil {
+	if err := s.observeArchitectureReview(ctx, run, *t, h, proposal); err != nil {
 		return "", err
 	}
 	// Only the runtime may attach an independent review. Model output is a claim.
@@ -1048,7 +1048,7 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 		if err := checkArchitectureReview(&crossReview, architectureRequired); err != nil {
 			return "", err
 		}
-		if err := s.observeArchitectureReview(ctx, *t, h, crossReview); err != nil {
+		if err := s.observeArchitectureReview(ctx, run, *t, h, crossReview); err != nil {
 			return "", err
 		}
 		if (crossReview.Verdict != marshal.VerdictAccept && crossReview.Verdict != marshal.VerdictReturn && crossReview.Verdict != marshal.VerdictReassign && crossReview.Verdict != marshal.VerdictEscalate) || crossReview.Reviewer == "" || crossReview.Reviewer == h.Worker || crossReview.Reviewer == s.Reviewer || len(crossReview.EvidenceRefs) == 0 {

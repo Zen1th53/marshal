@@ -225,7 +225,11 @@ func TestMergeRecoveryAfterArchitectureChange(t *testing.T) {
 // built, reviewed, merged and delivered without a stop; the drift is flagged
 // on the Web Board and kept out of the hand-in that feeds review turns.
 func TestManualOrderDriftIsFlaggedNeverBlocking(t *testing.T) {
-	conformingReviewStub(t)
+	// The stub reviewer reports the drift the order introduces, as a real
+	// reviewer would; Manual neither returns the task for it nor puts it in
+	// the chat reply.
+	const mismatch = "internal/store/s.go:store uses api without a declared dependency"
+	reviewStub(t, "accept", "mismatches", []string{mismatch})
 	r, dir := conformanceRuntime(t, true)
 	exclude := filepath.Join(gitTest(t, dir, "rev-parse", "--path-format=absolute", "--git-common-dir"), "info", "exclude")
 	if err := os.WriteFile(exclude, []byte(".marshal/\n/CAPABILITIES.yaml\n/PACK-VERSION.yaml\n/RUNTIME-VERSION.yaml\n"), 0o644); err != nil {
@@ -284,7 +288,13 @@ func TestManualOrderDriftIsFlaggedNeverBlocking(t *testing.T) {
 	if len(handin.Value.ConformanceFindings) != 0 {
 		t.Fatalf("Manual drift reached the hand-in a review turn reads: %v", handin.Value.ConformanceFindings)
 	}
-	stage("review", result.TaskID)
+	reply := stage("review", result.TaskID)
+	if strings.Contains(reply, "without a declared dependency") {
+		t.Fatalf("Manual drift reached the chat: %s", reply)
+	}
+	if run, err := service.Snapshot(ctx, result.RunID); err != nil || run.Tasks[taskIndex(run, result.TaskID)].State != marshal.Accepted {
+		t.Fatalf("Manual review returned the task for drift: %+v %v", run.Tasks, err)
+	}
 	stage("merge", result.TaskID)
 	stage("close", "")
 	run, err := service.Snapshot(ctx, result.RunID)
@@ -298,14 +308,25 @@ func TestManualOrderDriftIsFlaggedNeverBlocking(t *testing.T) {
 	if snapshot.Drift == nil || snapshot.Drift.State != architectureworkspace.DriftDrifted || snapshot.Drift.ManualFindings == 0 {
 		t.Fatalf("Manual drift is not flagged: %+v", snapshot.Drift)
 	}
+	flagged := false
+	for _, findings := range snapshot.Findings {
+		for _, f := range findings {
+			for _, p := range f.Provenance {
+				flagged = flagged || p.Reviewer != "" && strings.HasPrefix(p.Delivery, architectureManualDrift+"-")
+			}
+		}
+	}
+	if !flagged {
+		t.Fatalf("the reviewer's mismatch is not recorded as Manual drift: %+v", snapshot.Findings)
+	}
 }
 
-// conformingReviewStub is manualReviewStub for a project with an accepted
-// architecture: the stub reviewer states that the work conforms.
-func conformingReviewStub(t *testing.T) {
+// reviewStub installs a codex stub whose review gives verdict, the
+// architecture verdict and the architecture mismatches.
+func reviewStub(t *testing.T, verdict, architecture string, mismatches []string) {
 	t.Helper()
 	dir := t.TempDir()
-	review, err := json.Marshal(map[string]any{"ArchitectureVerdict": "conforms", "ArchitectureMismatches": []string{}, "Verdict": "accept", "Reviewer": "stub", "Reasons": []string{"the order criterion holds"}, "EvidenceRefs": []string{"diff"}})
+	review, err := json.Marshal(map[string]any{"ArchitectureVerdict": architecture, "ArchitectureMismatches": mismatches, "Verdict": verdict, "Reviewer": "stub", "Reasons": []string{"the order criterion holds"}, "EvidenceRefs": []string{"diff"}})
 	if err != nil {
 		t.Fatal(err)
 	}

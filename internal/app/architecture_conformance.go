@@ -58,6 +58,19 @@ func (s *MarshalService) architectureDeliveryGate(ctx context.Context, run marsh
 	return s.architectureDeliveryGateEdition(ctx, run, head)
 }
 
+// reviewArchitecture is the architecture a review turn of run sees and
+// whether a verdict on it is required. Manual mode stays as free as the
+// provider's own CLI: its review turns carry no architecture obligation, so
+// drift never returns a Manual task or reaches the chat as a return reason.
+// The hand-in, merge and delivery checks still record Manual drift, and a
+// mismatch a reviewer reports anyway is recorded as Manual drift too.
+func (s *MarshalService) reviewArchitecture(ctx context.Context, run marshal.Run, t marshal.Task) (string, bool) {
+	if run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+		return "", false
+	}
+	return s.taskArchitecture(ctx, t)
+}
+
 // checkArchitectureReview refuses incomplete reviews and converts mismatches to returns.
 func checkArchitectureReview(r *marshal.Review, required bool) error {
 	if !required {

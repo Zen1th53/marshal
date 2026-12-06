@@ -244,7 +244,7 @@ func (s *MarshalService) revalidateMergeCandidate(ctx context.Context, runID str
 	h.BaseCommit = in.ExpectedHead
 	h.ResultCommit = in.Candidate
 	reviewTask := t
-	architecture, architectureRequired := s.taskArchitecture(ctx, t)
+	architecture, architectureRequired := s.reviewArchitecture(ctx, run, t)
 	reviewTask.ArchitectureContext = architecture
 	review, _, err := s.CrossReview(ctx, reviewTask, h, run.TaskControl(t))
 	if err != nil {
@@ -253,7 +253,7 @@ func (s *MarshalService) revalidateMergeCandidate(ctx context.Context, runID str
 	if err := checkArchitectureReview(&review, architectureRequired); err != nil {
 		return "", err
 	}
-	if err := s.observeArchitectureReview(ctx, t, h, review); err != nil {
+	if err := s.observeArchitectureReview(ctx, run, t, h, review); err != nil {
 		return "", err
 	}
 	if review.Verdict != marshal.VerdictAccept || review.Reviewer == "" || review.Reviewer == h.Worker || review.Reviewer == s.Reviewer || len(review.EvidenceRefs) == 0 {
