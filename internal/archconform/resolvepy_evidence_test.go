@@ -4,10 +4,12 @@ import "testing"
 
 func TestPythonSharedEnvironment(t *testing.T) {
 	for name, config := range map[string]string{
-		"uv":     "[tool.uv.workspace]\nmembers = ['packages/**']\nexclude = ['packages/fixture']",
-		"pdm":    "[tool.pdm.workspace]\nmembers = ['packages/pytest-homeassistant', 'packages/hassfest']",
-		"hatch":  "[tool.hatch.envs.default]\nworkspace.members = ['packages/pytest-homeassistant', 'packages/hassfest']",
-		"pytest": "[tool.pytest.ini_options]\npythonpath = ['.', 'packages/pytest-homeassistant', 'packages/hassfest']",
+		"uv":              "[tool.uv.workspace]\nmembers = ['packages/**']\nexclude = ['packages/fixture']",
+		"pdm":             "[tool.pdm.workspace]\nmembers = ['packages/pytest-homeassistant', 'packages/hassfest']",
+		"hatch":           "[tool.hatch.envs.default]\nworkspace.members = ['packages/pytest-homeassistant', 'packages/hassfest']",
+		"hatch features":  "[tool.hatch.envs.default]\nworkspace.members = [{path = 'packages/pytest-homeassistant', features = ['test']}, 'packages/hassfest']",
+		"hatch named env": "[tool.hatch.envs.test]\nworkspace.members = ['packages/pytest-homeassistant', 'packages/hassfest']",
+		"pytest":          "[tool.pytest.ini_options]\npythonpath = ['.', 'packages/pytest-homeassistant', 'packages/hassfest']",
 	} {
 		t.Run(name, func(t *testing.T) {
 			files := map[string]string{

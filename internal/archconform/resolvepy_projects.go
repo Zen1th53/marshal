@@ -14,7 +14,39 @@ type pyWorkspace struct {
 }
 
 type pyHatchEnvironment struct {
-	Workspace pyWorkspace
+	Workspace struct {
+		Members []any
+		Exclude []string
+	}
+}
+
+func pyHatchWorkspace(envs map[string]pyHatchEnvironment) pyWorkspace {
+	selected := envs["default"].Workspace
+	if len(selected.Members) == 0 {
+		for _, env := range envs {
+			if len(env.Workspace.Members) == 0 {
+				continue
+			}
+			if len(selected.Members) != 0 {
+				// Without a default, several distinct environments do not
+				// establish one shared search path for this project.
+				return pyWorkspace{}
+			}
+			selected = env.Workspace
+		}
+	}
+	workspace := pyWorkspace{Exclude: selected.Exclude}
+	for _, member := range selected.Members {
+		switch entry := member.(type) {
+		case string:
+			workspace.Members = append(workspace.Members, entry)
+		case map[string]any:
+			if dir, ok := entry["path"].(string); ok {
+				workspace.Members = append(workspace.Members, dir)
+			}
+		}
+	}
+	return workspace
 }
 
 // A repository path may leave an individual project, but cannot leave the

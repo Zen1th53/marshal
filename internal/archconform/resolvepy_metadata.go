@@ -68,13 +68,13 @@ func (s *Snapshot) pyPackaging(file, text string) {
 		return
 	}
 	if base == "hatch.toml" {
-		p.workspaces = append(p.workspaces, cfg.Envs["default"].Workspace)
+		p.workspaces = append(p.workspaces, pyHatchWorkspace(cfg.Envs))
 		return
 	}
 	if cfg.Tool.Pytest.Options != nil {
 		s.pyAddTestConfig(dir, *cfg.Tool.Pytest.Options, 2)
 	}
-	p.workspaces = append(p.workspaces, cfg.Tool.UV.Workspace, cfg.Tool.PDM.Workspace, cfg.Tool.Hatch.Envs["default"].Workspace)
+	p.workspaces = append(p.workspaces, cfg.Tool.UV.Workspace, cfg.Tool.PDM.Workspace, pyHatchWorkspace(cfg.Tool.Hatch.Envs))
 	for _, dep := range cfg.Tool.Poetry.Dependencies {
 		if options, ok := dep.(map[string]any); ok {
 			if rel, ok := options["path"].(string); ok && options["markers"] == nil && options["optional"] != true && options["python"] == nil && options["platform"] == nil {
