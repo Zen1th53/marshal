@@ -163,6 +163,9 @@ func checkFilesExact(m *Map, files []string, taskParts []string, s *Snapshot, re
 // ownership and task rules. taskParts limits where a task may write; nil
 // means no task.
 func CheckChanged(m *Map, s *Snapshot, files, taskParts []string) (findings, unknowns []Finding, err error) {
+	if problem := projectcontext.HierarchyProblemInTree(m.contract.Components, s.IsDir); problem != "" {
+		findings = append(findings, Finding{Kind: KindInvalidHierarchy, Reason: problem})
+	}
 	var code []string
 	seen := map[string]bool{}
 	for _, f := range files {
@@ -332,6 +335,9 @@ func CheckExtraction(c projectcontext.Contract, x *Extraction) (Report, error) {
 	s := x.snap
 	r := Report{Commit: s.commit, Contract: fmt.Sprintf("%s rev %d", c.ID, c.Revision), Snapshot: s.digest, Findings: []Finding{}, Unknown: []Finding{}, UnknownCounts: map[string]int{}, Languages: map[string]LanguageCount{}, UnimplementedParts: []string{}}
 	m := NewMap(c)
+	if problem := projectcontext.HierarchyProblemInTree(c.Components, s.IsDir); problem != "" {
+		r.Findings = append(r.Findings, Finding{Kind: KindInvalidHierarchy, Reason: problem})
+	}
 	for _, tie := range m.Ties() {
 		r.Findings = append(r.Findings, Finding{Kind: KindOwnershipTie, File: tie.Path, Reason: tie.String()})
 	}
@@ -510,6 +516,8 @@ func (s *Snapshot) hasDirectFile(dir string) bool {
 // Admission is what Marshal found when it held a submitted contract to the
 // exact ownership rules.
 type Admission struct {
+	// Hierarchy is why a part cannot be nested under its declared parent.
+	Hierarchy string
 	// Ties are paths two active parts both name. They are refused.
 	Ties []Tie
 	// Unowned are in-scope source files no active part owns. They are
@@ -528,6 +536,9 @@ type Admission struct {
 // Problems states every reason the contract is refused, or nil.
 func (a Admission) Problems() []string {
 	var out []string
+	if a.Hierarchy != "" {
+		out = append(out, a.Hierarchy)
+	}
 	for _, t := range a.Ties {
 		out = append(out, t.String()+"; give the path to exactly one of them")
 	}
@@ -580,7 +591,10 @@ func Admit(c projectcontext.Contract, s *Snapshot) Admission {
 		marked.Compiled = &projectcontext.Compiled{Engine: EngineVersion}
 	}
 	m := NewMap(marked)
-	a := Admission{Ties: m.Ties()}
+	a := Admission{
+		Hierarchy: projectcontext.HierarchyProblemInTree(c.Components, s.IsDir),
+		Ties:      m.Ties(),
+	}
 	for _, v := range c.Components {
 		if v.Removed {
 			continue

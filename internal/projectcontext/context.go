@@ -176,12 +176,15 @@ func PathCovers(componentPath, p string) bool {
 }
 
 // pathInside reports whether a child's component path lies inside a parent's.
-func pathInside(child, parent string) bool {
+func pathInside(child, parent string, isDirectory func(string) bool) bool {
 	if parentDir, ok := DirectFiles(parent); ok {
 		if childDir, selector := DirectFiles(child); selector {
 			return childDir == parentDir
 		}
-		return path.Dir(child) == parentDir
+		// A bare path without a file extension names a place. For a file
+		// path the tree can still disprove containment if it is a directory.
+		return path.Dir(child) == parentDir && path.Ext(child) != "" &&
+			(isDirectory == nil || !isDirectory(child))
 	}
 	if childDir, ok := DirectFiles(child); ok {
 		return childDir == parent || strings.HasPrefix(childDir, strings.TrimSuffix(parent, "/")+"/")
@@ -922,6 +925,12 @@ func ValidPath(p string) bool { return validPath(p) }
 // nesting has no cycle, and every path of a child lies inside one of its
 // parent's paths.
 func HierarchyProblem(components []Component) string {
+	return HierarchyProblemInTree(components, nil)
+}
+
+// HierarchyProblemInTree also rejects paths known to be directories as
+// children of direct-files selectors.
+func HierarchyProblemInTree(components []Component, isDirectory func(string) bool) string {
 	byID := map[string]Component{}
 	for _, v := range components {
 		byID[v.ID] = v
@@ -934,6 +943,10 @@ func HierarchyProblem(components []Component) string {
 		if !ok || v.Parent == v.ID {
 			return fmt.Sprintf("component %q names parent %q, which is not another declared component", v.ID, v.Parent)
 		}
+		checkDirectory := isDirectory
+		if v.Removed || parent.Removed {
+			checkDirectory = nil
+		}
 		seen := map[string]bool{v.ID: true}
 		for up := v.Parent; up != ""; up = byID[up].Parent {
 			if seen[up] {
@@ -944,7 +957,7 @@ func HierarchyProblem(components []Component) string {
 		for _, p := range v.Paths {
 			inside := false
 			for _, q := range parent.Paths {
-				if pathInside(p, q) {
+				if pathInside(p, q, checkDirectory) {
 					inside = true
 					break
 				}

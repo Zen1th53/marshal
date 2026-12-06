@@ -222,6 +222,9 @@ func (s *MarshalService) architectureHandInCheck(ctx context.Context, t marshal.
 			out.Blocking = append(out.Blocking, architectureBlock{fmt.Sprintf("%s belongs to part %s, but this task names no part of the architecture; name the part in the plan, or ask the Marshal to revise the architecture", f.File, f.Part), f.Kind})
 		case f.Kind == "outside_task":
 			out.Blocking = append(out.Blocking, architectureBlock{f.String(), f.Kind})
+		case f.Kind == archconform.KindInvalidHierarchy:
+			out.Blocking = append(out.Blocking, architectureBlock{f.String(), f.Kind})
+			drift = append(drift, f)
 		case f.Kind == "undeclared_dependency":
 			out.Blocking = append(out.Blocking, architectureBlock{f.String(), f.Kind})
 			drift = append(drift, f)

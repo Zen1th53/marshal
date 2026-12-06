@@ -58,7 +58,9 @@ func architectureExactIntroduced(m *archconform.Map, before, after *archconform.
 	}
 	seen := map[string]bool{}
 	for _, f := range findings {
-		if f.Kind == archconform.KindUndeclaredDependency && !old[key(f)] && !seen[key(f)] {
+		if f.Kind == archconform.KindInvalidHierarchy {
+			introduced = append(introduced, f)
+		} else if f.Kind == archconform.KindUndeclaredDependency && !old[key(f)] && !seen[key(f)] {
 			seen[key(f)] = true
 			introduced = append(introduced, f)
 		}
