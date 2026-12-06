@@ -242,6 +242,34 @@ func (m *Map) OwnedFiles(s *Snapshot, parts []string) map[string]bool {
 	return out
 }
 
+// incompleteDependencyEvidence identifies the owners for whom a missing
+// observed use is insufficient evidence to drop a dependency.
+func (x *Extraction) incompleteDependencyEvidence(m *Map) map[string]bool {
+	incomplete := map[string]bool{}
+	for _, f := range x.snap.sources {
+		owner := m.Owner(f)
+		if owner == "" || incomplete[owner] {
+			continue
+		}
+		facts := x.Files[f]
+		if facts == nil || !facts.Read || facts.Problem != nil {
+			incomplete[owner] = true
+			continue
+		}
+		for _, site := range facts.Imports {
+			switch site.Unknown {
+			case "", ReasonMissingTarget, ReasonModuleMismatch:
+				// Resolution proved that an explicitly named target is
+				// absent or unusable. It cannot supply a dependency in
+				// this tree, though the unresolved import still counts.
+			default:
+				incomplete[owner] = true
+			}
+		}
+	}
+	return incomplete
+}
+
 // CheckExtraction compares one extraction with a compiled contract under
 // the exact rules: every in-scope source file has an owner, every use of
 // another part is declared, every declared path matches a file, every
@@ -251,10 +279,19 @@ func CheckExtraction(c projectcontext.Contract, x *Extraction) (Report, error) {
 	s := x.snap
 	r := Report{Commit: s.commit, Contract: fmt.Sprintf("%s rev %d", c.ID, c.Revision), Snapshot: s.digest, Findings: []Finding{}, Unknown: []Finding{}, UnknownCounts: map[string]int{}, Languages: map[string]LanguageCount{}, UnimplementedParts: []string{}}
 	m := NewMap(c)
+	for _, tie := range m.Ties() {
+		r.Findings = append(r.Findings, Finding{Kind: KindOwnershipTie, File: tie.Path, Reason: tie.String()})
+	}
 	used := map[string]bool{}
+	incomplete := x.incompleteDependencyEvidence(m)
 	// observed are the uses the code has; sources counts the source files
 	// each part owns, as the compile step counts them.
 	observed, sources := map[Pair]bool{}, map[string]int{}
+	type exclusion struct {
+		count  int
+		sample string
+	}
+	excluded := map[string]exclusion{}
 	for _, f := range s.files {
 		r.Files++
 		owner := m.Owner(f)
@@ -263,7 +300,24 @@ func CheckExtraction(c projectcontext.Contract, x *Extraction) (Report, error) {
 				used[x] = true
 			}
 		}
-		if !s.scope.InScope(f) {
+		language, adapter := Language(f)
+		reason := s.scope.Excluded(f)
+		if why := s.unavailable[f]; why != "" && (owner == "" || !adapter || reason != "") {
+			r.Unknown = append(r.Unknown, Finding{Kind: KindUnread, File: f, Part: owner, Reason: why})
+		}
+		if language == "" || reason != "" {
+			if language != "" {
+				r.SkippedSource++
+				if len(r.SkippedSourceSample) < 12 {
+					r.SkippedSourceSample = append(r.SkippedSourceSample, f)
+				}
+				item := excluded[reason]
+				if item.count == 0 {
+					item.sample = f
+				}
+				item.count++
+				excluded[reason] = item
+			}
 			if owner == "" {
 				r.UnownedOther++
 				if len(r.UnownedOtherSample) < 12 {
@@ -273,7 +327,6 @@ func CheckExtraction(c projectcontext.Contract, x *Extraction) (Report, error) {
 			continue
 		}
 		r.InScope++
-		language, adapter := Language(f)
 		count := r.Languages[language]
 		count.Files++
 		count.Adapter = adapter
@@ -301,6 +354,15 @@ func CheckExtraction(c projectcontext.Contract, x *Extraction) (Report, error) {
 			r.Notes = append(r.Notes, Finding{Kind: "note", File: f, Part: owner, Reason: facts.Note})
 		}
 	}
+	var exclusions []string
+	for reason := range excluded {
+		exclusions = append(exclusions, reason)
+	}
+	sort.Strings(exclusions)
+	for _, reason := range exclusions {
+		item := excluded[reason]
+		r.Notes = append(r.Notes, Finding{Kind: KindExcludedSource, File: item.sample, Reason: fmt.Sprintf("%d source file(s) excluded by %s", item.count, reason)})
+	}
 	r.Findings = append(r.Findings, r.Edges...)
 	for _, v := range c.Components {
 		if v.Removed {
@@ -309,7 +371,7 @@ func CheckExtraction(c projectcontext.Contract, x *Extraction) (Report, error) {
 		// A dependency the accepted architecture declares and no import
 		// uses any more is out of date, not wrong: it goes to the sync list.
 		for _, d := range v.Dependencies {
-			if !observed[Pair{v.ID, d}] {
+			if !observed[Pair{v.ID, d}] && !incomplete[v.ID] {
 				r.Sync = append(r.Sync, Finding{Kind: KindUnusedDependency, Part: v.ID, Uses: d})
 			}
 		}
@@ -340,7 +402,7 @@ func CheckExtraction(c projectcontext.Contract, x *Extraction) (Report, error) {
 		for _, l := range c.Logic {
 			cited = append(cited, s.unresolvedAnchors([]string{l.Source})...)
 		}
-		anchors, err := checkAnchors(cited, s.files, s.read, true)
+		anchors, err := checkAnchors(cited, s.files, s.readAnchorFiles, true)
 		if err != nil {
 			return r, err
 		}

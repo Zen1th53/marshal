@@ -295,3 +295,58 @@ func TestSyncIsTheSameEveryTime(t *testing.T) {
 		}
 	}
 }
+
+func TestSyncKeepsDependencyWhenItsSourceBecomesUnread(t *testing.T) {
+	const file = "a/a.go"
+	files := map[string]string{
+		"go.mod": "module example.org/app\n",
+		file:     "package a\nimport _ \"example.org/app/b\"\n",
+		"b/b.go": "package b\n",
+	}
+	draft := compiled(part("a", "a"), part("b", "b"))
+	accepted, err := Compile(draft, memoryTree(files))
+	if err != nil || !declares(accepted.Contract, "a", "b") {
+		t.Fatalf("fixture did not compile its dependency: %v", err)
+	}
+	// The filesystem reader reports the same reason after padding a/a.go
+	// beyond 16 MiB without changing the import.
+	tree := memoryTree(files)
+	tree.ReadImports = func(paths []string, visit func(path, text, unread string)) error {
+		for _, p := range paths {
+			if p == file {
+				visit(p, "", "larger than 16 MiB")
+			} else {
+				visit(p, files[p], "")
+			}
+		}
+		return nil
+	}
+	out, err := SyncRevision(accepted.Contract, tree, SyncOptions{})
+	if err != nil || !declares(out.Contract, "a", "b") || len(out.Dropped) != 0 || len(out.Report.Sync) != 0 ||
+		out.Report.Status != Partial || len(out.Report.Unknown) != 1 || out.Report.Unknown[0].Kind != KindUnread ||
+		out.Report.Unknown[0].File != file || out.Report.Unknown[0].Reason != "larger than 16 MiB" {
+		t.Fatalf("unread import evidence: dropped=%v dependencies=%v status=%s unknown=%v err=%v", out.Dropped, declares(out.Contract, "a", "b"), out.Report.Status, out.Report.Unknown, err)
+	}
+	if !reflect.DeepEqual(out.Contract.Connections, accepted.Contract.Connections) {
+		t.Fatalf("import connection changed: %+v", out.Contract.Connections)
+	}
+}
+
+func TestSyncLegacySharedPathPreservesChildContainment(t *testing.T) {
+	child := part("child", "shared/child")
+	child.Parent = "parent"
+	accepted := projectcontext.Contract{ID: "fixture", Revision: 1, Components: []projectcontext.Component{
+		part("first", "shared"), part("parent", "shared", "fallback"), child,
+	}}
+	out := syncOf(t, accepted, map[string]string{
+		"shared/s.go":       "package shared\n",
+		"fallback/f.go":     "package fallback\n",
+		"shared/child/c.go": "package child\n",
+	})
+	if why := projectcontext.HierarchyProblem(out.Contract.Components); why != "" {
+		t.Errorf("adoption broke containment: %s", why)
+	}
+	if len(NewMap(out.Contract).Ties()) != 0 && (out.Report.Status == Verified || len(out.Admission.Problems()) == 0) {
+		t.Fatalf("adoption hides shared path: status=%s problems=%v", out.Report.Status, out.Admission.Problems())
+	}
+}

@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"sort"
 	"strings"
 
@@ -124,20 +123,14 @@ func validateProjectBaseline(ctx context.Context, root string, proposed projectc
 // rules; any other to the rules it was accepted under.
 func validateProjectCoverage(ctx context.Context, root string, proposed projectcontext.Contract, compilation *archconform.Compilation, rule string) error {
 	if proposed.Compiled != nil {
-		if err := validateExactCoverage(ctx, root, proposed, compilation, rule); err != nil {
-			return err
-		}
-	} else if err := validateLegacyCoverage(ctx, root, proposed, rule); err != nil {
+		return validateExactCoverage(ctx, root, proposed, compilation, rule)
+	}
+	if err := validateLegacyCoverage(ctx, root, proposed, rule); err != nil {
 		return err
 	}
 	missingAnchors, _ := archconform.CheckAnchors(proposed.SourceAnchors, func(rel string) (string, bool) {
-		file := filepath.Join(root, filepath.FromSlash(rel))
-		info, err := os.Lstat(file)
-		if err != nil || !info.Mode().IsRegular() || info.Size() > conformanceByteLimit {
-			return "", false
-		}
-		data, err := os.ReadFile(file)
-		return string(data), err == nil
+		text, err := archtree.ReadWorkingBlob(ctx, root, rel)
+		return text, err == nil
 	})
 	if len(missingAnchors) > 0 {
 		var names []string
@@ -267,6 +260,11 @@ func projectBaselineFiles(ctx context.Context, root string, visit func(string)) 
 	if detail := strings.TrimSpace(stderr.String()); detail != "" {
 		return errors.New(detail)
 	}
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
 	for rel := range strings.SplitSeq(string(output), "\x00") {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -275,8 +273,7 @@ func projectBaselineFiles(ctx context.Context, root string, visit func(string)) 
 			continue
 		}
 		// The index can still list deleted files or paths replaced by symlinks.
-		file := filepath.Join(root, filepath.FromSlash(rel))
-		info, err := os.Lstat(file)
+		info, err := archtree.LstatWorkingPath(dir, rel)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
@@ -291,24 +288,21 @@ func projectBaselineFiles(ctx context.Context, root string, visit func(string)) 
 }
 
 func walkProjectBaselineFiles(ctx context.Context, root string, scope archconform.Scope, visit func(string)) error {
-	return filepath.WalkDir(root, func(file string, entry fs.DirEntry, walkErr error) error {
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return fs.WalkDir(dir.FS(), ".", func(rel string, entry fs.DirEntry, walkErr error) error {
 		if err := ctx.Err(); err != nil {
 			return err
-		}
-		if errors.Is(walkErr, fs.ErrPermission) {
-			return filepath.SkipDir
 		}
 		if walkErr != nil {
 			return walkErr
 		}
-		rel, err := filepath.Rel(root, file)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
 		if entry.IsDir() {
-			if file != root && scope.SkipsDir(rel) {
-				return filepath.SkipDir
+			if rel != "." && scope.SkipsDir(rel) {
+				return fs.SkipDir
 			}
 			return nil
 		}

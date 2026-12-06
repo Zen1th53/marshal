@@ -205,7 +205,19 @@ func compileAllowed(c projectcontext.Contract, x *Extraction, allow func(Pair) b
 		}
 		sortPairs(withheld)
 	}
-	result := Compilation{Dependencies: len(uses), Withheld: withheld}
+	// A previous compiled dependency, or one in the accepted architecture
+	// being synced, needs positive evidence before it can be dropped.
+	retained := map[Pair]bool{}
+	if allow != nil || (c.Compiled != nil && c.Compiled.Snapshot != "") {
+		incomplete := x.incompleteDependencyEvidence(m)
+		for p := range typed {
+			if uses[p] == nil && incomplete[p.From] && active[p.To] &&
+				p.From != p.To && !m.Contains(p.From, p.To) && !m.Contains(p.To, p.From) {
+				retained[p] = true
+			}
+		}
+	}
+	result := Compilation{Dependencies: len(uses) + len(retained), Withheld: withheld}
 	for p := range uses {
 		switch {
 		case planned[p]:
@@ -215,7 +227,7 @@ func compileAllowed(c projectcontext.Contract, x *Extraction, allow func(Pair) b
 		}
 	}
 	for p := range typed {
-		if uses[p] == nil && !planned[p] {
+		if uses[p] == nil && !planned[p] && !retained[p] {
 			result.Dropped = append(result.Dropped, p)
 		}
 	}
@@ -227,11 +239,14 @@ func compileAllowed(c projectcontext.Contract, x *Extraction, allow func(Pair) b
 	for p := range uses {
 		observed[p.From] = append(observed[p.From], p.To)
 	}
+	for p := range retained {
+		observed[p.From] = append(observed[p.From], p.To)
+	}
 	for p := range planned {
 		// A planned use stays planned while the code does not have it, and
 		// only between two separate active parts: a part and the parts
 		// inside it are one area.
-		if uses[p] != nil || !active[p.To] || p.From == p.To || m.Contains(p.From, p.To) || m.Contains(p.To, p.From) {
+		if uses[p] != nil || retained[p] || !active[p.To] || p.From == p.To || m.Contains(p.From, p.To) || m.Contains(p.To, p.From) {
 			continue
 		}
 		kept[p.From] = append(kept[p.From], p.To)
@@ -254,6 +269,9 @@ func compileAllowed(c projectcontext.Contract, x *Extraction, allow func(Pair) b
 	var connections []projectcontext.Connection
 	for _, conn := range c.Connections {
 		if conn.Kind == projectcontext.ConnectionImport {
+			if retained[Pair{conn.From, conn.To}] {
+				connections = append(connections, conn)
+			}
 			continue
 		}
 		// A connection of a removed part leaves with the part. One that

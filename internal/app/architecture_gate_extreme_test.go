@@ -478,3 +478,43 @@ func TestArchitectureReviewCitesMustResolve(t *testing.T) {
 		t.Error("a cite with no reviewed commit was accepted")
 	}
 }
+
+func TestArchitectureGateRechecksSourceLinkWhenTargetChanges(t *testing.T) {
+	r, dir, draft := compileFixture(t)
+	writeRepoFile(t, dir, "internal/store/body.inc", "package store\n")
+	if err := os.Symlink("body.inc", filepath.Join(dir, "internal/store/link.go")); err != nil {
+		t.Fatal(err)
+	}
+	gitTest(t, dir, "add", "internal/store/body.inc", "internal/store/link.go")
+	gitTest(t, dir, "commit", "-qm", "add source link")
+	accepted, _ := compileDraft(t, r, draft)
+	acceptWatchContract(t, r, accepted, "compiled")
+	base := gitTest(t, dir, "rev-parse", "HEAD")
+
+	writeRepoFile(t, dir, "internal/store/body.inc", storeUsesAPI)
+	gitTest(t, dir, "commit", "-qam", "edit only the link target")
+	head := gitTest(t, dir, "rev-parse", "HEAD")
+	gate, err := r.checkArchitectureChange(t.Context(), dir, base, head)
+	if err != nil || !strings.Contains(strings.Join(gate.Blocking, "\n"), "internal/store/link.go") {
+		t.Fatalf("link dependency missed: %v %v", gate.Blocking, err)
+	}
+}
+
+func TestArchitectureGateChecksSourceNewlyInScopeAfterVendorMarkerRemoval(t *testing.T) {
+	r, dir, draft := compileFixture(t)
+	writeRepoFile(t, dir, "vendor/modules.txt", "# example.org/lib v1.0.0\n")
+	writeRepoFile(t, dir, "vendor/lib/v.go", "package lib\n")
+	gitTest(t, dir, "add", "vendor")
+	gitTest(t, dir, "commit", "-qm", "add vendor tree")
+	accepted, _ := compileDraft(t, r, draft)
+	acceptWatchContract(t, r, accepted, "compiled")
+	base := gitTest(t, dir, "rev-parse", "HEAD")
+
+	gitTest(t, dir, "rm", "vendor/modules.txt")
+	gitTest(t, dir, "commit", "-qm", "remove vendor marker")
+	head := gitTest(t, dir, "rev-parse", "HEAD")
+	gate, err := r.checkArchitectureChange(t.Context(), dir, base, head)
+	if err != nil || !strings.Contains(strings.Join(gate.Blocking, "\n"), "vendor/lib/v.go belongs to no part") {
+		t.Fatalf("newly in-scope source missed: %v %v", gate.Blocking, err)
+	}
+}

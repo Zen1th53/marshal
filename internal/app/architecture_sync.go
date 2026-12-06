@@ -37,9 +37,10 @@ type GeneratedRevision struct {
 	NewMemory int `json:"new_memory,omitempty"`
 	// Problems are what submit refuses in the revision; Status and
 	// Failures are its check against the same files.
-	Problems []string           `json:"problems,omitempty"`
-	Status   archconform.Status `json:"status"`
-	Failures int                `json:"failures"`
+	Problems []string              `json:"problems,omitempty"`
+	Status   archconform.Status    `json:"status"`
+	Failures int                   `json:"failures"`
+	Unknown  []archconform.Finding `json:"unknown,omitempty"`
 	// Registered is set when the revision became the pending architecture.
 	Registered bool `json:"registered"`
 }
@@ -65,5 +66,5 @@ func generatedRevisionOf(ctx context.Context, root string, accepted projectconte
 	}
 	return GeneratedRevision{Contract: sync.Contract, Digest: digest, Changed: sync.Changed, Adopted: sync.Adopted, Dropped: sync.Dropped, Built: sync.Built, NewUses: sync.NewUses,
 		Allowed: sync.Allowed, Counts: sync.Counts, Removed: sync.Removed, DroppedPaths: sync.DroppedPaths, Proposed: sync.Proposed, NeedsReview: sync.NeedsReview,
-		Problems: sync.Admission.Problems(), Status: sync.Report.Status, Failures: len(sync.Report.Findings)}, sync, nil
+		Problems: sync.Admission.Problems(), Status: sync.Report.Status, Failures: len(sync.Report.Findings), Unknown: sync.Report.Unknown}, sync, nil
 }

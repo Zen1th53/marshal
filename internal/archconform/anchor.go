@@ -359,7 +359,7 @@ func (s *Snapshot) anchorProblems(c projectcontext.Contract) ([]string, error) {
 	describe := func(what string, findings []Finding) {
 		for _, f := range findings {
 			switch f.Kind {
-			case KindMissingAnchor:
+			case KindMissingAnchor, KindUnread:
 				out = append(out, fmt.Sprintf("%s %q: %s", what, f.File, f.Reason))
 			case KindUnverifiedAnchor:
 				reason := "it names no path; start it with path#Symbol, path:line or a file path"
@@ -376,7 +376,7 @@ func (s *Snapshot) anchorProblems(c projectcontext.Contract) ([]string, error) {
 			}
 		}
 	}
-	findings, err := checkAnchors(s.unresolvedAnchors(c.SourceAnchors), s.files, s.read, true)
+	findings, err := checkAnchors(s.unresolvedAnchors(c.SourceAnchors), s.files, s.readAnchorFiles, true)
 	if err != nil {
 		return nil, err
 	}
@@ -385,7 +385,7 @@ func (s *Snapshot) anchorProblems(c projectcontext.Contract) ([]string, error) {
 		if s.isFile[clean(anchorHead(l.Source))] || strings.HasPrefix(l.Source, NeedsReview) {
 			continue
 		}
-		findings, err := checkAnchors([]string{l.Source}, s.files, s.read, true)
+		findings, err := checkAnchors([]string{l.Source}, s.files, s.readAnchorFiles, true)
 		if err != nil {
 			return nil, err
 		}

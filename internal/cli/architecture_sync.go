@@ -140,6 +140,16 @@ func architectureSyncText(r app.GeneratedRevision, register bool) string {
 	}
 	list("Submit would refuse this revision", r.Problems)
 	fmt.Fprintf(&b, "Checked against the same files: %s, %d failed rule(s).\n", r.Status, r.Failures)
+	if len(r.Unknown) > 0 {
+		fmt.Fprintf(&b, "Undecided rules: %d\n", len(r.Unknown))
+		for i, f := range r.Unknown {
+			if i == architectureShown {
+				fmt.Fprintf(&b, "  and %d more\n", len(r.Unknown)-architectureShown)
+				break
+			}
+			fmt.Fprintf(&b, "  - %s\n", f)
+		}
+	}
 	switch {
 	case r.Registered:
 		b.WriteString("Registered as the pending architecture: open the architecture to review and accept it.")

@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/archconform"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
@@ -428,5 +429,295 @@ func TestWorkingTreeDigestWithoutGit(t *testing.T) {
 		if e.Path == "a.py" && e.Blob != want {
 			t.Fatalf("blob id = %q, git says %q", e.Blob, want)
 		}
+	}
+}
+
+func TestWorkingTreeCountsIndexedFileUnderSymlink(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	git(t, root, "init", "-q")
+	write(t, root, "pkg/a.go", "package original\n")
+	git(t, root, "add", "pkg/a.go")
+	git(t, root, "commit", "-qm", "track source")
+	write(t, outside, "a.go", "package outside\n")
+	if err := os.RemoveAll(filepath.Join(root, "pkg")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "pkg")); err != nil {
+		t.Fatal(err)
+	}
+	tree, err := WorkingTree(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const file = "pkg/a.go"
+	texts, err := tree.Read([]string{file})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := texts[file]; got != "" || !strings.Contains(tree.Unread(file), "symbolic link") {
+		t.Errorf("read %q, unread reason %q", got, tree.Unread(file))
+	}
+	c := exactFixture("pkg")
+	r, err := archconform.CheckTree(c, tree)
+	if err != nil || r.Status != archconform.Partial || r.UnknownCounts[archconform.KindUnread] != 1 {
+		t.Fatalf("indexed source should be counted unread: %s %+v %v", r.Status, r.Unknown, err)
+	}
+}
+
+func TestCommitPreservesSpacePrefixedSource(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init", "-q")
+	write(t, root, "go.mod", "module example.org/app\n")
+	write(t, root, "main.go", "package main\n")
+	write(t, root, " main.go", "package main\nimport _ \"example.org/app/lib\"\n")
+	write(t, root, "lib/a.go", "package lib\n")
+	git(t, root, "add", "-A")
+	git(t, root, "commit", "-qm", "track distinct names")
+	tree, err := Commit(t.Context(), root, "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := exactFixture("*")
+	c.Components = append(c.Components, projectcontext.Component{ID: "lib", Paths: []string{"lib"}})
+	r, err := archconform.CheckTree(c, tree)
+	if err != nil || r.Status != archconform.Drifted || r.Checked != 3 || len(r.Edges) != 1 || r.Edges[0].File != " main.go" || r.Edges[0].Uses != "lib" {
+		t.Fatalf("distinct tracked source was lost: %s checked=%d edges=%+v, %v", r.Status, r.Checked, r.Edges, err)
+	}
+}
+
+func TestSourceExtractionOnlyFollowsConfinedLinks(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init", "-q")
+	write(t, root, " body.inc", "import other\n")
+	write(t, root, "other.py", "")
+	for link, target := range map[string]string{
+		"good.py":    " body.inc",
+		"missing.py": "missing/../ body.inc",
+		"parent.py":  "dirlink/../ body.inc",
+		"dirlink":    ".",
+	} {
+		if err := os.Symlink(target, filepath.Join(root, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git(t, root, "add", "-A")
+	git(t, root, "commit", "-qm", "track source links")
+	for name, load := range map[string]func() (archconform.Tree, error){
+		"commit":      func() (archconform.Tree, error) { return Commit(t.Context(), root, "HEAD") },
+		"workingTree": func() (archconform.Tree, error) { return WorkingTree(t.Context(), root) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			tree, err := load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			x, err := archconform.Extract(tree, archconform.ExtractOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := x.Files["good.py"]; got == nil || !got.Read || len(got.Imports) != 1 || got.Imports[0].Target != "other.py" {
+				t.Errorf("good.py should resolve the import in its target: %+v", got)
+			}
+			for _, file := range []string{"missing.py", "parent.py"} {
+				if got := x.Files[file]; got == nil || got.Read || got.Problem == nil || got.Problem.Kind != archconform.KindUnread {
+					t.Errorf("%s should be counted unread: %+v", file, got)
+				}
+			}
+		})
+	}
+}
+
+func TestWorkingTreeReportsUnreadableDirectory(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.org/app\n")
+	write(t, root, "main.go", "package main\n")
+	write(t, root, "locked/hidden.go", "package hidden\n")
+	locked := filepath.Join(root, "locked")
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+	if _, err := os.ReadDir(locked); !os.IsPermission(err) {
+		t.Skipf("directory remains readable: %v", err)
+	}
+	tree, err := WorkingTree(t.Context(), root)
+	if err != nil {
+		if !strings.Contains(err.Error(), "locked") {
+			t.Fatalf("directory not identified: %v", err)
+		}
+		return
+	}
+	r, err := archconform.CheckTree(exactFixture("*"), tree)
+	if err != nil || r.Status == archconform.Verified || len(r.Unknown) == 0 {
+		t.Fatalf("unreadable subtree omitted: %s %+v %v", r.Status, r.Unknown, err)
+	}
+}
+
+func TestCommitCannotAnchorDanglingSymlink(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init", "-q")
+	if err := os.Symlink("missing.txt", filepath.Join(root, "link.txt")); err != nil {
+		t.Fatal(err)
+	}
+	git(t, root, "add", "link.txt")
+	git(t, root, "commit", "-qm", "track dangling link")
+	tree, err := Commit(t.Context(), root, "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := exactFixture("*")
+	c.SourceAnchors = []string{"link.txt:1"}
+	r, err := archconform.CheckTree(c, tree)
+	if err != nil || r.Status == archconform.Verified || len(r.Findings)+len(r.Unknown) == 0 {
+		t.Fatalf("dangling link verified: %s findings=%+v unknown=%+v, %v", r.Status, r.Findings, r.Unknown, err)
+	}
+}
+
+func TestCommitLineAnchorUsesLinkTargetContents(t *testing.T) {
+	for _, tc := range []struct {
+		target string
+		want   archconform.Status
+	}{
+		{" target.txt", archconform.Verified},
+		{"missing/../ target.txt", archconform.Partial},
+	} {
+		t.Run(tc.target, func(t *testing.T) {
+			root := t.TempDir()
+			git(t, root, "init", "-q")
+			write(t, root, " target.txt", "first line\nsecond line\n")
+			if err := os.Symlink(tc.target, filepath.Join(root, "link.txt")); err != nil {
+				t.Fatal(err)
+			}
+			git(t, root, "add", "-A")
+			git(t, root, "commit", "-qm", "track anchor and target")
+			tree, err := Commit(t.Context(), root, "HEAD")
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := exactFixture("*")
+			c.SourceAnchors = []string{"link.txt:2"}
+			r, err := archconform.CheckTree(c, tree)
+			if err != nil || r.Status != tc.want {
+				t.Fatalf("anchor status = %s, wanted %s, findings=%v unknown=%v, %v", r.Status, tc.want, r.Findings, r.Unknown, err)
+			}
+		})
+	}
+}
+
+func TestWorkingTreeBoundsSparseFileHash(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init", "-q")
+	write(t, root, "big.go", "package big\n")
+	file := filepath.Join(root, "big.go")
+	if err := os.Truncate(file, 1<<40); err != nil {
+		t.Fatal(err)
+	}
+	// Release a reader that ignores cancellation without processing a TiB.
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	truncated := make(chan struct{})
+	timer := time.AfterFunc(4*time.Second, func() {
+		_ = os.Truncate(file, 0)
+		close(truncated)
+	})
+	defer func() {
+		if !timer.Stop() {
+			<-truncated
+		}
+	}()
+	tree, err := WorkingTree(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := archconform.CheckTree(exactFixture("*"), tree)
+	if err != nil || r.Status != archconform.Partial || len(r.Unknown) != 1 || r.Unknown[0].Reason != LargerThan(ImportByteLimit) {
+		t.Fatalf("oversized source: %s %+v %v", r.Status, r.Unknown, err)
+	}
+}
+
+func exactFixture(own string) projectcontext.Contract {
+	return projectcontext.Contract{
+		ID: "fixture", Revision: 1, ExplicitDependencies: true,
+		Compiled:   &projectcontext.Compiled{Engine: archconform.EngineVersion},
+		Components: []projectcontext.Component{{ID: "app", Paths: []string{own}}},
+	}
+}
+
+func TestWorkingTreeCountsAbsentSkipWorktreeSource(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init", "-q")
+	write(t, root, "a.go", "package a\n")
+	git(t, root, "add", "a.go")
+	git(t, root, "update-index", "--skip-worktree", "a.go")
+	if err := os.Remove(filepath.Join(root, "a.go")); err != nil {
+		t.Fatal(err)
+	}
+	tree, err := WorkingTree(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := archconform.CheckTree(exactFixture("*"), tree)
+	if err != nil || r.Status != archconform.Partial || r.UnknownCounts[archconform.KindUnread] != 1 ||
+		!strings.Contains(r.Unknown[0].Reason, "working-tree file is absent") {
+		t.Fatalf("missing sparse source: %s %+v %v", r.Status, r.Unknown, err)
+	}
+}
+
+func TestWorkingTreeRefusesToParseBytesOutsideItsDigest(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "a.go", "package a\n")
+	tree, err := WorkingTree(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, "a.go", "package b\n")
+	visits := 0
+	err = tree.ReadImports([]string{"a.go"}, func(_, _, _ string) { visits++ })
+	if err == nil || visits != 0 {
+		t.Fatalf("source changed after hashing: %d visits, err=%v", visits, err)
+	}
+}
+
+func TestWorkingTreeOpenRejectsParentReplacedAfterStat(t *testing.T) {
+	root := t.TempDir()
+	const rel = "pkg/a.go"
+	write(t, root, rel, "package a\n")
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	info, err := LstatWorkingPath(dir, rel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(root, "pkg"), filepath.Join(root, "other")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("other", filepath.Join(root, "pkg")); err != nil {
+		t.Fatal(err)
+	}
+	f, err := openWorkingFile(dir, rel, info)
+	if err == nil {
+		f.Close()
+		t.Fatal("opened the original inode through a replaced parent")
+	}
+}
+
+func TestWorkingTreeCopyStopsOnCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	calls := 0
+	src := readerFunc(func(p []byte) (int, error) {
+		// There is more data available, but cancellation during the first
+		// read must prevent starting the next one.
+		calls++
+		cancel()
+		return len(p), nil
+	})
+	buf := make([]byte, 32<<10)
+	n, err := copyWorkingFile(ctx, io.Discard, src, ImportByteLimit, buf)
+	if calls != 1 || n == 0 || err != context.Canceled {
+		t.Fatalf("copied %d bytes in %d reads, err=%v", n, calls, err)
 	}
 }

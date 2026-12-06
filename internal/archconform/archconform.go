@@ -21,6 +21,7 @@ import (
 // (an unknown) makes it PARTIAL.
 const (
 	KindUnowned              = "unowned"
+	KindOwnershipTie         = "ownership_tie"
 	KindOutsideTask          = "outside_task"
 	KindUndeclaredDependency = "undeclared_dependency"
 	KindMissingAnchor        = "missing_anchor"
@@ -33,6 +34,7 @@ const (
 	KindUnimplemented      = "unimplemented"       // an active part has no file
 	KindUnverifiedAnchor   = "unverified_anchor"   // a source anchor that names no path
 	KindUnresolvedImport   = "unresolved_import"   // an import that may name the project's own code but is not resolved yet
+	KindExcludedSource     = "excluded_source"     // source excluded by a compiled scope rule
 	KindSkippedSource      = "skipped_source"      // source under a build, dist, third_party or dot directory, not held to the ownership rule
 
 	// KindMissingPath is a path an active part of a compiled contract
@@ -72,6 +74,8 @@ func (f Finding) String() string {
 	switch f.Kind {
 	case KindUnowned:
 		return fmt.Sprintf("%s belongs to no part of the architecture", f.File)
+	case KindOwnershipTie:
+		return f.Reason
 	case KindOutsideTask:
 		return fmt.Sprintf("%s belongs to part %s, outside this task's parts (%s)", f.File, f.Part, f.TaskParts)
 	case KindUndeclaredDependency:
@@ -113,6 +117,8 @@ func (f Finding) String() string {
 		return fmt.Sprintf("%s: Marshal does not resolve %s yet", f.File, f.Reason)
 	case KindMissingPath:
 		return fmt.Sprintf("part %s declares path %q, which matches no file", f.Part, f.File)
+	case KindExcludedSource:
+		return fmt.Sprintf("%s (such as %s)", f.Reason, f.File)
 	case KindSkippedSource:
 		return fmt.Sprintf("%s under build, dist, third_party or dot directories (such as %s) not held to the ownership rule; uses of another part are still read where a part owns the file", f.Reason, f.File)
 	}
@@ -661,17 +667,23 @@ func jsImports(file, text string) (specs []string, ok bool, hidden string) {
 	var masked string
 	var guessed [][2]int
 	if ext := strings.ToLower(path.Ext(file)); ext == ".vue" || ext == ".svelte" {
-		masked, ok, guessed = maskScriptsRegions(text, true)
+		masked, ok, guessed = maskScriptsRegions(text, true, true)
 	} else {
-		masked, ok, guessed = maskJSRegions(text, false, true)
+		masked, ok, guessed = maskJSRegions(text, false, true, true)
 	}
 	jsScanSites(file, text, masked, func(site Import, _ jsSiteMode, _ string) {
 		if site.Unknown == "" {
 			specs = append(specs, site.Spec)
 		}
 	})
+	return specs, ok, hiddenJSImport(text, masked, guessed)
+}
+
+// hiddenJSImport reports a relative import that is only visible when a
+// guessed literal is restored. It cannot be counted as a proven import.
+func hiddenJSImport(text, masked string, guessed [][2]int) string {
 	if len(guessed) == 0 {
-		return specs, ok, ""
+		return ""
 	}
 	found := map[int]bool{}
 	for _, m := range jsGuessedImport.FindAllStringSubmatchIndex(masked, -1) {
@@ -697,12 +709,12 @@ func jsImports(file, text string) (specs []string, ok bool, hidden string) {
 			}
 			for _, s := range guessed {
 				if m[0] < s[1] && s[0] < m[1] {
-					return specs, ok, spec
+					return strings.Clone(spec)
 				}
 			}
 		}
 	}
-	return specs, ok, ""
+	return ""
 }
 
 // unresolvedImports are the JavaScript or TypeScript imports of file that
@@ -866,6 +878,5 @@ func readImports(file, text string, modules GoModules) (out []importTarget, prob
 }
 
 func clean(p string) string {
-	p = path.Clean(strings.TrimPrefix(strings.TrimSpace(p), "./"))
-	return strings.TrimSuffix(p, "/")
+	return path.Clean(p)
 }

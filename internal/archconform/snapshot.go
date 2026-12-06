@@ -15,6 +15,9 @@ type TreeEntry struct {
 	// "120000" for a symbolic link and "160000" for a submodule.
 	Mode string `json:"mode,omitempty"`
 	Blob string `json:"blob,omitempty"`
+	// Unavailable names an indexed path that cannot be reached on disk,
+	// including a path below a symbolic link or absent in a sparse checkout.
+	Unavailable string `json:"unavailable,omitempty"`
 }
 
 const (
@@ -32,10 +35,11 @@ type Snapshot struct {
 	scope  Scope
 	// files are every path of the tree outside Marshal's state folder,
 	// sorted.
-	files  []string
-	isFile map[string]bool
-	isDir  map[string]bool
-	modes  map[string]string // only for entries that are not regular files
+	files       []string
+	isFile      map[string]bool
+	isDir       map[string]bool
+	modes       map[string]string // only for entries that are not regular files
+	unavailable map[string]string
 	// sources are the in-scope source files, sorted.
 	sources []string
 	// goDirs maps a directory to the in-scope Go files directly in it.
@@ -86,17 +90,25 @@ func newSnapshot(t Tree, scope Scope, legacyScope bool) (*Snapshot, error) {
 		if e.Mode == modeSymlink || e.Mode == modeSubmodule {
 			s.modes[e.Path] = e.Mode
 		}
+		if e.Unavailable != "" {
+			if s.unavailable == nil {
+				s.unavailable = map[string]string{}
+			}
+			s.unavailable[e.Path] = e.Unavailable
+		}
 		for d := path.Dir(e.Path); d != "." && d != "/" && !s.isDir[d]; d = path.Dir(d) {
 			s.isDir[d] = true
 		}
-		hash.Write([]byte(e.Mode + " " + e.Blob + "\t" + e.Path + "\n"))
+		hash.Write([]byte(e.Mode + "\x00" + e.Blob + "\x00" + e.Path + "\x00"))
 	}
 	s.isDir["."] = true
 	s.digest = "sha256:" + hex.EncodeToString(hash.Sum(nil))
 	if legacyScope {
 		s.scope = scope
 	} else {
-		s.scope = NewScope(s.files)
+		s.scope = newScope(s.files, func(f string) bool {
+			return s.modes[f] == "" && s.unavailable[f] == ""
+		})
 	}
 	for _, f := range s.files {
 		if !s.scope.InScope(f) {
@@ -143,6 +155,105 @@ func (s *Snapshot) IsFile(p string) bool { return s.isFile[clean(p)] }
 
 // IsDir reports whether a path is a directory of the tree.
 func (s *Snapshot) IsDir(p string) bool { return s.isDir[clean(p)] }
+
+// SourceLinkTargets gives each in-scope source link's regular target, or
+// an empty target when the tree cannot resolve the link.
+func (s *Snapshot) SourceLinkTargets() (map[string]string, error) {
+	var links []string
+	for f, mode := range s.modes {
+		if mode == modeSymlink && s.scope.InScope(f) {
+			links = append(links, f)
+		}
+	}
+	if len(links) > 0 && s.read == nil {
+		return nil, errNoReader
+	}
+	sort.Strings(links)
+	texts, err := readAll(s.read, links)
+	if err != nil {
+		return nil, err
+	}
+	targets := make(map[string]string, len(links))
+	for _, link := range links {
+		targets[link] = s.linkTarget(link, texts[link])
+	}
+	return targets, nil
+}
+
+// linkTarget follows a relative link to a regular file listed in this tree.
+// Every component before the final file must be a directory of the tree,
+// including components that a later ".." would otherwise erase.
+func (s *Snapshot) linkTarget(link, target string) string {
+	if target == "" || path.IsAbs(target) {
+		return ""
+	}
+	at := path.Dir(link)
+	for component := range strings.SplitSeq(target, "/") {
+		if !s.isDir[at] || s.isFile[at] {
+			return ""
+		}
+		switch component {
+		case "", ".":
+		case "..":
+			if at == "." {
+				return ""
+			}
+			at = path.Dir(at)
+		default:
+			at = path.Join(at, component)
+		}
+	}
+	if !s.isFile[at] || s.modes[at] != "" {
+		return ""
+	}
+	return at
+}
+
+// readAnchorFiles returns file contents for anchors, including the bounded
+// contents of any safe link target.
+func (s *Snapshot) readAnchorFiles(paths []string) (map[string]string, error) {
+	var links, direct []string
+	for _, f := range paths {
+		switch s.modes[f] {
+		case modeSymlink:
+			links = append(links, f)
+		case modeSubmodule:
+		default:
+			direct = append(direct, f)
+		}
+	}
+	targets := map[string]string{}
+	if len(links) > 0 {
+		texts, err := s.read(links)
+		if err != nil {
+			return nil, err
+		}
+		for _, link := range links {
+			if target := s.linkTarget(link, texts[link]); target != "" {
+				targets[link] = target
+				direct = append(direct, target)
+			}
+		}
+	}
+	if len(direct) == 0 {
+		return nil, nil
+	}
+	texts, err := s.read(direct)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(paths))
+	for _, f := range paths {
+		name := f
+		if s.modes[f] == modeSymlink {
+			name = targets[f]
+		}
+		if text, ok := texts[name]; ok {
+			out[f] = text
+		}
+	}
+	return out, nil
+}
 
 // Modules maps each Go module path of the tree to its directory, as the
 // gates compare it between two commits.

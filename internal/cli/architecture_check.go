@@ -153,7 +153,12 @@ func architectureReportText(r archconform.Report) string {
 		fmt.Fprintf(&b, "Other files with no part (documentation, configuration; not a failure): %d\n", r.UnownedOther)
 	}
 	if r.SkippedSource > 0 {
-		fmt.Fprintf(&b, "Source files under build, dist, third_party or dot directories, not held to the ownership rule: %d\n", r.SkippedSource)
+		fmt.Fprintf(&b, "Source files not held to the ownership rule: %d\n", r.SkippedSource)
+		for _, note := range r.Notes {
+			if note.Kind == archconform.KindExcludedSource {
+				fmt.Fprintf(&b, "  - %s\n", note)
+			}
+		}
 	}
 	switch r.Status {
 	case archconform.Verified:

@@ -303,9 +303,9 @@ func TestCreateDraftsEveryFixtureWithNoModel(t *testing.T) {
 
 // TestCheckNoticesWhatStopsBeingTrueInEveryFixture is the mutation suite in
 // small: on every fixture the import sites behind each compiled dependency
-// are lines of the tree, removing them leaves that dependency in the sync
-// list and nothing else new, and deleting the source of a part is a failure
-// that names the part.
+// are lines of the tree, removing them leaves the dependency in the sync
+// list when the part's remaining imports are readable, and deleting the
+// source of a part is a failure that names the part.
 func TestCheckNoticesWhatStopsBeingTrueInEveryFixture(t *testing.T) {
 	for _, name := range fixtureNames() {
 		t.Run(name, func(t *testing.T) {
@@ -381,10 +381,17 @@ func TestCheckNoticesWhatStopsBeingTrueInEveryFixture(t *testing.T) {
 				for _, f := range after.Report.Sync {
 					found = found || f.Kind == archconform.KindUnusedDependency && f.Part == use.From && f.Uses == use.To
 				}
-				// A removed line may break a statement that spans lines; the
-				// file is then undecided, never silently clean.
-				if !found && after.Report.UnknownCounts[archconform.KindUnparsed] == base.Report.UnknownCounts[archconform.KindUnparsed] {
-					t.Errorf("%s: its imports were removed and it is not in the sync list: %+v", use.Pair, after.Report.Sync)
+				// A removed line may break a multi-line import. An unread
+				// file already owned by the part also prevents proving
+				// that it has no remaining uses of this dependency.
+				incomplete := false
+				for _, f := range after.Report.Unknown {
+					if f.Part == use.From && (f.Kind == archconform.KindUnread || f.Kind == archconform.KindUnparsed) {
+						incomplete = true
+					}
+				}
+				if found == incomplete {
+					t.Errorf("%s: sync list = %v, incomplete evidence = %t", use.Pair, after.Report.Sync, incomplete)
 				}
 				if len(after.Report.Findings) != len(base.Report.Findings) {
 					t.Errorf("%s: removing imports failed a rule: %+v", use.Pair, after.Report.Findings)
