@@ -38,10 +38,7 @@ type pyLexer struct {
 // errors before issuing any sites. Delimiter pairs let callers skip an
 // entire nested expression without scanning it again.
 func pyLex(src string) ([]pyToken, string) {
-	l := pyLexer{src: src, line: 1}
-	if strings.HasPrefix(src, "\xef\xbb\xbf") {
-		l.at = 3
-	}
+	l := pyLexer{src: src, at: pySourceStart(src), line: 1}
 	if strings.IndexByte(src, 0) >= 0 {
 		return nil, "Python source contains a null byte"
 	}
