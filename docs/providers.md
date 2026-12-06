@@ -20,6 +20,18 @@ Marshal supports four runtime providers out of the box:
 
 Marshal uses the CLIs already installed on your system. It does not bundle agent binaries, proxy credentials, or manage API billing.
 
+In the default edition each provider runs in its own sandbox and permission
+modes: Codex workers use Codex's `workspace-write` mode in the task worktree,
+and Claude workers use `acceptEdits`. Marshal adds no OS sandbox of its own, so
+Codex also works as the Marshal on macOS. The governed edition keeps Marshal's
+confinement. Details are in
+[Configuration](configuration.md#provider-sandboxes-and-governed-confinement).
+
+In the default edition, several workers can run on one provider and model at
+once. For example, two
+or three OpenCode workers on the same model share one sign-in, and each keeps
+its own session, state and socket. See [Concurrency](configuration.md#concurrency).
+
 ## Final check
 
 The final check is not tied to one provider. Any enabled provider that is
@@ -30,13 +42,47 @@ prefers a family that did not implement the work. Set
 family for the next run. The check records the observed model and exact commit;
 if no provider qualifies, the run pauses with the reason.
 
+## Choosing the Marshal
+
+The Marshal is the provider you talk to. Claude Code, Codex, Antigravity and
+OpenCode can each be the Marshal, and each opens in its own interface.
+
+- **At first start**, the Board asks "Who plans?". Press `Enter` to keep the
+  suggestion, or move to another row with the arrows or its number and then
+  press `Enter`.
+- **Later**, press `m` on the Board. Move to a row and press `Enter` a moment
+  later; `Esc` keeps the current Marshal. `/marshal model <provider>` does the
+  same. If a step is running, the switch waits until it ends.
+- **A provider that is out of limit** cannot be chosen: the picker stays open
+  and says why and until when.
+- **The model** is chosen with `/model select <provider> <model>`; see
+  [Model selection](#model-selection-and-configuration).
+
+When you switch to another provider and later back, the chat continues that
+provider's own earlier conversation.
+
 ## Marshal chat
 
 The Marshal chat opens in the provider's own terminal interface by default,
-for every provider. What keeps it from changing your project differs:
+for every provider. What it may do depends on the work mode.
 
-- **Codex and Claude Code** (default edition) start read-only unless you
-  gave the Marshal small-task rights: Marshal starts Codex with a read-only
+**In Manual (default edition)** the chat is as free as the provider's own CLI.
+Marshal adds no read-only settings: Claude Code keeps its shell and its own
+permission prompts, Codex uses the approval and sandbox settings of your own
+Codex configuration, and OpenCode and Antigravity keep theirs. The chat does
+plain orders itself. After the one opening turn a new chat starts with
+(`Hello.` or `Hello again.`, a known issue in 0.4.12; Antigravity opens
+without it), Marshal types nothing into it on its own. Permission
+prompts are the provider's own. With Marshal's own chat
+(`/view chat native`) they come to the Board inbox; there, **A** allows the
+tool for the rest of the chat session, but a Git commit, push or history
+change, and a command that chains or wraps others, still ask each time.
+
+**In Auto** the Marshal plans and does not change your project itself. What
+keeps it from doing so differs by provider:
+
+- **Codex and Claude Code** (default edition) start read-only: Marshal starts
+  Codex with a read-only
   permission profile and Claude Code in a permission mode that refuses, without
   asking, every write it was not given, so the CLI itself refuses project
   writes; only `.marshal/marshal` and `.marshal/proposals`, where the Marshal
@@ -54,7 +100,10 @@ for every provider. What keeps it from changing your project differs:
   shown on the Board as a decision to keep or undo.
 - The **governed edition** still starts a provider only when Marshal can
   confine it to read-only access, and otherwise offers its CLI tools instead
-  of its chat.
+  of its chat. This holds in Manual too.
+
+Switching the work mode restarts an open chat, so it starts with the new
+mode's settings.
 
 Marshal names a provider's working Marshal as working: once its chat has
 answered (or, for OpenCode, made its first MARSHAL tool call) within the last
@@ -64,11 +113,13 @@ apply when the Marshal's provider is the only one that could run the final
 check and none is checked (doctor then still names the planner check), to an
 OpenCode Marshal in the governed edition (which does not read the Marshal's
 step log). It has not been tried with an Antigravity Marshal yet.
-`/view chat native` selects structured messages and correlated replies for the
-project when the provider qualifies. If structured chat fails to start, the
-chat falls back to terminal paste when available. The chat status shows which
-mode is active. Pending messages survive a restart without automatically
-resending an uncertain delivery.
+`/view chat native` selects Marshal's own chat for the project when the
+provider supports it: Marshal then shows the messages and replies itself. In
+this command `native` means Marshal's own chat, not the provider's interface.
+If Marshal's own chat fails to start, the chat goes back to the provider's own
+interface when it can. The chat header shows which form is active. A message
+that was not confirmed as delivered is kept across a restart and is not sent
+again by itself.
 
 ---
 
@@ -94,7 +145,7 @@ You can verify providers through several interfaces:
 
 ### 1. On the Board (TUI)
 
-- **Home Screen**: When **From you** names an unchecked provider, press **`y`** to run its probe (one model call).
+- **Home Screen**: When **From you** names an unchecked provider, press **`y`**, then **`Enter`** a moment later, to run its probe (one model call).
 - **Providers View**: Press **`4`** to switch to the Providers view, select a provider with `j` / `k`, and press **`v`** then **`Enter`** to verify it.
 
 ### 2. From the TUI Command Line
@@ -146,8 +197,10 @@ Marshal allows you to configure which models each provider uses:
 The Marshal chat, however it starts, and the Marshal's own review, planning
 and draft turns run the model you selected for the Marshal's provider (Claude
 Code `--model`, Codex `-m`, OpenCode through its launch configuration). With
-no selection the provider's own default applies. agy's Marshal always runs
-Gemini 4 Neon, the family its limit is judged on.
+no selection the provider's own default applies. agy's Marshal runs
+Gemini 4 Neon, the family its limit is judged on, when agy offers such a
+model. When agy lists none (or cannot list its models), the chat runs agy's
+own default model and the Activity says so.
 
 When you switch the Marshal to another provider (`m`) and later back, the
 chat resumes that provider's own earlier conversation. A provider that takes
@@ -217,7 +270,7 @@ If an AI provider encounters rate limits, billing caps, or network errors during
 1. Marshal records the failure reason in `.marshal/state.db`.
 2. The affected provider lane is marked as limited.
 3. If an alternate verified provider is available, Marshal reassigns pending tasks according to the approved plan.
-4. If no eligible provider remains, the run pauses and the Board shows the **paused** card: `Enter` moves the tasks to a provider with room or waits for one, `w` waits for the reset, `d` shows the raw error and `x` stops the run.
+4. If no eligible provider remains, the run pauses and the Board shows the **paused** card (`o` opens it): `Enter` moves the tasks to a provider with room or waits for one, `w` and then `Enter` waits for the reset, `d` shows the raw error, and `x` and then `Enter` a moment later stops the run.
 
 ## Antigravity as the Marshal
 
