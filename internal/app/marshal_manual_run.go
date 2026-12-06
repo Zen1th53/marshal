@@ -544,8 +544,11 @@ func (s *MarshalService) manualReturnReason(ctx context.Context, runID, taskID s
 	}
 	for i := len(history) - 1; i >= 0; i-- {
 		e := history[i]
-		if e.TaskID != taskID || e.Type != events.EventTypeMarshalTaskReturned {
+		if e.TaskID != taskID || e.Type != events.EventTypeMarshalTaskReturned && e.Type != events.EventTypeMarshalTaskReassigned && e.Type != events.EventTypeMarshalEscalated {
 			continue
+		}
+		if refused, ok := e.Data["merge_refused"].(string); ok && strings.TrimSpace(refused) != "" {
+			return plainMergeRefusal(refused)
 		}
 		reasons, _ := e.Data["return_reasons"].([]any)
 		if len(reasons) == 0 {

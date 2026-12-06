@@ -93,6 +93,8 @@ func manualTasksFixture(t *testing.T) (context.Context, *Runtime, *MarshalServic
 			return nil, err
 		}
 		return nil, os.WriteFile(filepath.Join(req.Worktree, req.Task.PlanTaskID+".txt"), []byte("done\n"), 0o600)
+	}, Check: func(ctx context.Context, _ driver.Request, dir, command string) marshal.CommandRecord {
+		return fixtureCheckRunner(ctx, "", "", "", dir, command)
 	}}
 	service.Drivers = map[string]driver.Driver{draft.Tasks[0].Worker: manualTestWorker{worker}}
 	return ctx, r, service
@@ -157,5 +159,52 @@ func TestManualDeliveryConflictSaysRedoInPlainWords(t *testing.T) {
 	}
 	if !strings.Contains(reply, "changed the same files") || !strings.Contains(reply, "redo the order") || !strings.Contains(reply, "merge it again") || strings.Contains(reply, "CONFLICT") {
 		t.Fatalf("delivery conflict reply = %q", reply)
+	}
+}
+
+// A reviewed task whose merge is refused says the merge's reason, not the
+// review's own (accepting) reasons.
+func TestManualMergeRefusalOfAReviewedTaskSaysTheMergeReason(t *testing.T) {
+	manualReviewStub(t)
+	ctx, r, service := manualTasksFixture(t)
+	for _, step := range []struct{ name, task string }{{"build.skip-tests", "a"}, {"build", "b"}, {"merge", "a"}, {"review", "b"}} {
+		if _, err := manualStageAt(t, ctx, r, service, "two", step.name, step.task); err != nil {
+			t.Fatalf("%s %s: %v", step.name, step.task, err)
+		}
+	}
+	run, err := service.Snapshot(ctx, "two")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st := run.Tasks[taskIndex(run, "b")].State; st != marshal.Accepted {
+		h, _ := service.Store.GetMarshalReview(ctx, "two", "b", 1)
+		t.Fatalf("the stub review left b %s: %+v", st, h.Value)
+	}
+	reply, err := manualStageAt(t, ctx, r, service, "two", "merge", "b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(reply, "shared.txt") || strings.Contains(reply, "criterion holds") {
+		t.Fatalf("merge refusal of a reviewed task = %q", reply)
+	}
+}
+
+// In Manual a build refused for a missing Git identity, then asked for
+// again once the identity is set, builds: no separate resume.
+func TestManualBuildAfterIdentityPauseBuildsOnTheNextOrder(t *testing.T) {
+	manualReviewStub(t)
+	ctx, r, service, first := manualOrderFixture(t, func() bool { return true })
+	root := r.ProjectRoot()
+	clearGitIdentity(t, root)
+	if _, err := manualStageAt(t, ctx, r, service, first.RunID, "build", first.TaskID); err == nil {
+		t.Fatal("a build without a Git identity started")
+	}
+	if _, err := manualStageAt(t, ctx, r, service, first.RunID, "build", first.TaskID); err == nil || !strings.Contains(err.Error(), "Git still has no") {
+		t.Fatalf("build with the identity still missing = %v", err)
+	}
+	marshalGit(t, root, "config", "user.name", "Owner")
+	marshalGit(t, root, "config", "user.email", "owner@example.invalid")
+	if reply, err := manualStageAt(t, ctx, r, service, first.RunID, "build", first.TaskID); err != nil || !strings.Contains(reply, "Build finished") {
+		t.Fatalf("build after setting the identity = %q, %v", reply, err)
 	}
 }

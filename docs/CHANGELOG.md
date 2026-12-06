@@ -18,9 +18,10 @@
 - **One `y` builds again after a Git identity pause.** Once `user.name` and
   `user.email` are set, `y` on the Board builds the task; it used to resume
   the run first and need a second `y`.
-- **Accepted Marshal proposals are no longer recorded as rejected.** A
-  committed memory or contract decision showed as rejected in its receipt
-  and audit.
+- **Accepted Marshal proposals are no longer recorded as rejected.** An
+  order or function the Marshal chat ran in Manual mode, and a committed
+  memory or contract decision, could show as rejected in the proposal
+  record after a restart.
 - **Plain words typed on the Board no longer stop or change anything.** Every
   letter on the Board is a key, so a sentence typed while the Board had the
   keys acted on its first letter: "qani natija?" quit Marshal and closed the

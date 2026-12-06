@@ -97,6 +97,9 @@ func (s *MarshalService) returnUnmergeable(ctx context.Context, runID string, ru
 		data = map[string]any{}
 	}
 	data["base_commit"] = head
+	// The refusal on its own, apart from any reasons of the review the
+	// task passed before: the owner's merge reply quotes only this.
+	data["merge_refused"] = reason
 	_, err = s.finishMarshalReturn(ctx, runID, run, rev, i, review, data)
 	return err
 }

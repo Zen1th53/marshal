@@ -113,6 +113,12 @@ func (w *Workspace) manualOrderMCP(ctx context.Context, l *proposalMCPLease, raw
 		if err := w.store.SetMCPProposalState(context.WithoutCancel(ctx), w.projectID, id, state, reason); err != nil {
 			return nil, true, err
 		}
+		// Settle the proposal journal too: left pending, the next recovery
+		// pass recorded an applied order or stage as rejected (Manual
+		// refuses those actions as chat proposals).
+		if err := w.store.ResolveMarshalProposal(context.WithoutCancel(ctx), w.projectID, id, state); err != nil {
+			return nil, true, err
+		}
 	}
 	p, err = w.store.MCPProposal(ctx, w.projectID, id)
 	if err != nil {
