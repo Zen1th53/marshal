@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "b6926ea5bdd1513df8d9430a8cc3a758e74f0171ff5204f73464dd40970b928f",
-      "bytes": 63719
+      "sha256": "d9b89a23de0ea2a616cd2545cfd41cdbf9713c9a30f4f4ed4c4e24d18cc37290",
+      "bytes": 63752
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -521,8 +521,8 @@
     },
     {
       "path": "docs/architecture-workspace.md",
-      "sha256": "06e809d590254bb333afb2ce847c5db53edfa83ff2c8e5696739b5e2c00c370b",
-      "bytes": 10840
+      "sha256": "60cb4f4f9b74009f2f3d91d69ebf5e5672b73ed59a61b700a3e9e4b39eac9dc9",
+      "bytes": 10851
     },
     {
       "path": "docs/assets/marshal-tui.png",
@@ -6321,8 +6321,8 @@
     },
     {
       "path": "internal/cli/architecture_check_test.go",
-      "sha256": "ae0cee404d0fb4f6a18616c45ea227aa32d263e63b3f409624383eba3142c7e6",
-      "bytes": 2430
+      "sha256": "1b209f14a5575056785c60ca23cb33986e24c34ee0b4e4579c9cd0bb89cc9f5b",
+      "bytes": 3173
     },
     {
       "path": "internal/cli/architecture_receipt_test.go",
