@@ -69,6 +69,24 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 			}
 		}
 	}
+	if run.State == marshal.AwaitingUser && run.Pause != nil && run.Pause.Code == marshal.CodeGitIdentity &&
+		run.Settings.EffectiveWorkMode() == marshal.WorkModeManual && s.Repository != "" {
+		// In Manual mode the owner's build order is the go-ahead: once Git
+		// has the identity this pause asked for, the order clears the pause
+		// and builds. The owner used to need a resume and then the build
+		// again, and the Marshal chat could not resume at all.
+		if key, idErr := missingGitIdentity(ctx, s.Repository); idErr == nil && key == "" {
+			resume := run.Pause.ResumeState
+			if resume == "" || resume == marshal.AwaitingUser || resume == marshal.Drafting || resume == marshal.Closed {
+				resume = marshal.Approved
+			}
+			run.State, run.Pause = resume, nil
+			if err := s.save(ctx, runID, run, rev); err != nil {
+				return MarshalDispatch{}, err
+			}
+			rev++
+		}
+	}
 	if run.State != marshal.Approved && run.State != marshal.Dispatching && run.State != marshal.Reviewing && run.State != marshal.Merging {
 		return MarshalDispatch{}, errors.New("dispatch is paused")
 	}
