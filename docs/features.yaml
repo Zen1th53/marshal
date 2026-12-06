@@ -3256,6 +3256,38 @@ features:
         anchor: 'settingscatalog.Apply('
         kind: control
 
+  - id: architecture-drift-gates
+    status: partial
+    name: Architecture drift gates at hand-in, merge and delivery, with Manual drift recorded on the Web Board
+    editions: [default]
+    sources:
+      - internal/app/architecture_gate_extreme.go
+      - internal/app/architecture_conformance_extreme.go
+      - internal/app/marshal_integration_order.go
+      - internal/app/marshal_lifecycle.go
+      - internal/app/architecture_workspace_extreme.go
+      - internal/webboard/page/app.js
+      - internal/tui/webboard_architecture.go
+    tests:
+      - internal/app.TestHandInFailsClosedOnUnreadableArchitecture
+      - internal/app.TestEmptyDependencyContractBlocksCrossPartImport
+      - internal/app.TestManualHandInRecordsDriftWithoutBlocking
+      - internal/app.TestStagedMergeCatchesTwoLanesFormingForbiddenUse
+      - internal/app.TestDeliveryGateStopsDriftedAutoDelivery
+      - internal/app.TestOversizedDocsNeverFailTheMarshalTurn
+      - internal/app.TestArchitectureReviewCitesMustResolve
+    docs:
+      - docs/how-it-works.md
+      - docs/architecture-workspace.md
+    web:
+      - routeOrCommand: "#architecture"
+        anchor: 'var drift = $("aw-drift")'
+        kind: view
+    tui:
+      - routeOrCommand: /marshal architecture list
+        anchor: 'architectureworkspace.FindingList(s)'
+        kind: view
+
   - id: memory-candidate-review
     status: unknown
     name: Edition memory candidate complete-read review and promotion rules
