@@ -28,8 +28,11 @@ func (c *command) architecture(ctx context.Context, args []string) error {
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		action, args = args[0], args[1:]
 	}
+	if action == "check" {
+		return c.architectureCheck(ctx, args)
+	}
 	if action != "serve" && action != "draft" && action != "feedback" {
-		return fmt.Errorf("%w: architecture serve | draft | feedback", model.ErrInvalid)
+		return fmt.Errorf("%w: architecture serve | draft | feedback | check", model.ErrInvalid)
 	}
 	flags := flag.NewFlagSet("architecture "+action, flag.ContinueOnError)
 	flags.SetOutput(c.stderr)

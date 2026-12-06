@@ -4,6 +4,9 @@ package app
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -141,5 +144,48 @@ func TestContractBuiltReviewStatusFollowsAcceptedProjectContract(t *testing.T) {
 	status = ArchitectureStatus{Exists: true, Revision: 1, Accepted: true}
 	if err := rt.bindArchitectureAcceptance(t.Context(), []byte(`{"architecture":{}}`), &status); err != nil || !status.Accepted {
 		t.Fatalf("model-drafted review: %+v %v", status, err)
+	}
+}
+
+// Fault injection: source added after a draft was submitted, or a cited file
+// removed, refuses its activation at Accept instead of activating a draft
+// that no longer covers the project. The refusal is kept as an event.
+func TestOwnerAcceptRechecksCoverageAndAnchorsAtActivation(t *testing.T) {
+	rt := browserContextRuntime(t)
+	_, digest := stuckOwnerAcceptance(t, rt)
+	root := rt.ProjectRoot()
+	if err := os.MkdirAll(filepath.Join(root, "lib"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "lib", "late.py"), []byte("X = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	applied, err := rt.ApplyOwnerAcceptedProjectContract(t.Context())
+	if applied || err == nil || !strings.Contains(err.Error(), "changed since this architecture was submitted") || !strings.Contains(err.Error(), "lib") {
+		t.Fatalf("an uncovering draft activated: %v %v", applied, err)
+	}
+	if _, err := rt.Store().ReadAcceptedProjectContract(t.Context(), rt.ProjectContractBinding()); !errors.Is(err, projectcontext.ErrReviewPending) {
+		t.Fatalf("the refused draft is active: %v", err)
+	}
+	events, err := rt.Store().ListEvents(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused := false
+	for _, e := range events {
+		refused = refused || e.Type == "PROJECT_CONTRACT_OWNER_ACCEPTANCE_NOT_APPLIED"
+	}
+	if !refused {
+		t.Fatal("the refusal left no event")
+	}
+	if err := os.Remove(filepath.Join(root, "lib", "late.py")); err != nil {
+		t.Fatal(err)
+	}
+	if applied, err := rt.ApplyOwnerAcceptedProjectContract(t.Context()); err != nil || !applied {
+		t.Fatalf("a covering draft was refused: %v %v", applied, err)
+	}
+	current, err := rt.Store().ReadAcceptedProjectContract(t.Context(), rt.ProjectContractBinding())
+	if err != nil || current.Digest != digest {
+		t.Fatalf("active = %+v %v", current, err)
 	}
 }

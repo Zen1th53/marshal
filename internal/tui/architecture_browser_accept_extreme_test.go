@@ -46,6 +46,7 @@ func TestBrowserAcceptRecordsContractInstruction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	draft.Contract.ExplicitDependencies = true // the submit tool marks every new draft explicit
 	digest, _ := draft.Contract.CanonicalDigest()
 	for _, want := range []string{"The owner accepted architecture rev 1 in the browser.", "Builders: core=codex.", "instruction_ref=browser:", "contract_id=ARCH-browser; revision=1; digest=" + digest, "Continue: plan and launch now."} {
 		if !strings.Contains(string(raw), want) {
@@ -120,6 +121,7 @@ func testBrowserAcceptOnContractBuiltReview(t *testing.T, manual bool) {
 	}
 	draft := store.ProjectContractSubmission{Action: "project-contract", Contract: projectcontext.Contract{FormatVersion: projectcontext.FormatVersion, Project: w.runtime.ProjectContractBinding(), ID: "hello-uz", Revision: 1, Purpose: "Print Salom, NAME!", Components: []projectcontext.Component{{ID: "cli", Responsibility: "Print the greeting", Paths: []string{"main.go"}, Dependencies: []string{"greet"}}, {ID: "greet", Responsibility: "Format the greeting", Paths: []string{"greet.go"}}}, Connections: []projectcontext.Connection{{From: "cli", To: "greet", Carries: "the NAME to greet and the formatted greeting"}}, Invariants: []string{"standard library only"}, Required: []projectcontext.MemoryRef{}, ReviewedInventoryDigest: inventory.CompletenessDigest}}
 	child.call(t, "marshal_project_contract_submit", map[string]any{"submission_id": "contract-page", "proposal": draft}, true)
+	draft.Contract.ExplicitDependencies = true // the submit tool marks every new draft explicit
 	digest, _ := draft.Contract.CanonicalDigest()
 
 	var link string
@@ -494,6 +496,7 @@ func TestBrowserReviewShowsPendingRevisionOfAcceptedContract(t *testing.T) {
 	}
 	acceptInBrowser := func(draft store.ProjectContractSubmission, submission string) store.AcceptedProjectContract {
 		t.Helper()
+		draft.Contract.ExplicitDependencies = true // the submit tool marks every new draft explicit
 		digest, _ := draft.Contract.CanonicalDigest()
 		session, err := w.startArchitectureReviewSession(t.Context(), w.runtime, "codex", "")
 		if err != nil {

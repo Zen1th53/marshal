@@ -293,9 +293,24 @@ features:
     sources:
       - internal/app/architecture_conformance_extreme.go
       - internal/architecturereview/server.go
+      - internal/archconform/archconform.go
+      - internal/archconform/source.go
+      - internal/archconform/tree.go
+      - internal/archconform/brief.go
+      - internal/cli/architecture_check.go
     tests:
       - internal/app.TestHandInThatUsesAnUndeclaredPartIsReturned
-    docs: []
+      - internal/app.TestExplicitEmptyDependencyListBlocksACrossPartImport
+      - internal/app.TestArchitectureCheckStatuses
+      - internal/app.TestEveryRevisionMustCoverTheProjectAndResolveAnchors
+      - internal/app.TestTooBroadTaskSliceRefusesAutoDispatchOnly
+      - internal/archconform.TestImportsIgnoreCommentsAndStrings
+      - internal/archconform.TestCheckTreeUnknownIsNeverAPass
+      - internal/archconform.TestCheckTreeHasNoFileCap
+      - internal/archconform.TestTaskSliceLeavesOutWholeSectionsNeverCuts
+      - internal/cli.TestArchitectureCheckWithoutArchitectureIsUnchecked
+    docs:
+      - docs/architecture-workspace.md
     web: []
     tui: []
 
@@ -3448,6 +3463,68 @@ features:
       - routeOrCommand: /marshal settings architecture-conformance
         anchor: 'settingscatalog.Apply('
         kind: control
+
+  - id: architecture-drift-gates
+    # partial: hand-in, merge and delivery gates are in place. Not done yet:
+    # a cache of per-file results by blob for the rescan each merge makes of
+    # the run so far, and a --base/--candidate change check for CI, which
+    # needs the architecture to live in the repository.
+    status: partial
+    name: Architecture drift gates at hand-in, merge and delivery, with Manual drift recorded on the Web Board
+    editions: [default]
+    sources:
+      - internal/app/architecture_gate_extreme.go
+      - internal/app/architecture_conformance_extreme.go
+      - internal/app/marshal_integration_order.go
+      - internal/app/marshal_lifecycle.go
+      - internal/app/architecture_workspace_extreme.go
+      - internal/app/architecture_blobs_extreme.go
+      - internal/app/architecture_report_cache.go
+      - internal/cli/architecture_check.go
+      - internal/webboard/page/app.js
+      - internal/tui/webboard_architecture.go
+    tests:
+      - internal/app.TestHandInFailsClosedOnUnreadableArchitecture
+      - internal/app.TestGatesResolveNestedGoModules
+      - internal/app.TestGatesBlockGoSourceNoModuleResolves
+      - internal/app.TestGatesBlockAnOversizedChangedFile
+      - internal/app.TestGoModEditWithTheSameModuleStaysNarrow
+      - internal/app.TestGateAndTreeAgreeOnOwnership
+      - internal/app.TestMergeDoesNotPublishAgainstAnArchitectureAcceptedAfterStaging
+      - internal/app.TestMergeIntentNamesTheArchitectureItWasCheckedAgainst
+      - internal/app.TestCloseFailsClosedOnAnUnreadableArchitecture
+      - internal/app.TestReadOnlyOpenTakesNoOwnershipAndLeavesAJournaledMerge
+      - internal/app.TestWholeTreeChecksAreKeptByCommitAndContract
+      - internal/app.TestOwnerAcceptRechecksCoverageAndAnchorsAtActivation
+      - internal/app.TestMarshalAllowRechecksCoverageAtActivation
+      - internal/app.TestEmptiedPartsFollowOwnership
+      - internal/app.TestUnreadableArchitectureFailsTheAutoBrief
+      - internal/archconform.TestCheckTreeMarksUnresolvedOwnImports
+      - internal/archconform.TestMaskScriptsKeepsOffsetsWithLongerLowercase
+      - internal/archconform.TestMalformedCitesAndAnchors
+      - internal/app.TestEmptyDependencyContractBlocksCrossPartImport
+      - internal/app.TestManualHandInRecordsDriftWithoutBlocking
+      - internal/app.TestStagedMergeCatchesTwoLanesFormingForbiddenUse
+      - internal/app.TestDeliveryGateStopsDriftedAutoDelivery
+      - internal/app.TestOversizedDocsNeverFailTheMarshalTurn
+      - internal/app.TestArchitectureReviewCitesMustResolve
+      - internal/app.TestCloseStopsOnArchitectureDriftBeforeTheTargetMoves
+      - internal/app.TestCloseRecordsAnArchitectureBindingFailure
+      - internal/app.TestMergeRecoveryAfterArchitectureChange
+      - internal/app.TestManualOrderDriftIsFlaggedNeverBlocking
+      - internal/app.TestLegacyContractReturnsOnlyAddedCrossPartUses
+      - internal/app.TestOversizedDocsNeverFailADispatch
+    docs:
+      - docs/how-it-works.md
+      - docs/architecture-workspace.md
+    web:
+      - routeOrCommand: "#architecture"
+        anchor: 'var drift = $("aw-drift")'
+        kind: view
+    tui:
+      - routeOrCommand: /marshal architecture list
+        anchor: 'architectureworkspace.FindingList(s)'
+        kind: view
 
   - id: memory-candidate-review
     status: unknown

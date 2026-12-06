@@ -73,7 +73,7 @@ The tables below are generated from the settings catalogue (`go run ./tools/feat
 | `control` | free, strict | `free` | next run | Approved and running settings keep their snapshot. |
 | `cross-review` | required, off | `required` | next run | Controls optional independent hand-in cross-review for upcoming runs. Omission is recorded per attempt; mandatory architecture verdicts remain required. |
 | `design-review` | on-demand, required, off | `on-demand` | next run | Controls pre-approval independent design critique in a fresh session bound to the draft digest. |
-| `architecture-conformance` | enforce, warn, off | `enforce` | next run | Controls hand-in architecture conformance (enforce, warn, or off). Plans with a mandatory architecture obligation lock conformance to enforce. |
+| `architecture-conformance` | enforce, warn, off | `enforce` | next run | Controls architecture conformance at hand-in, at every merge and before delivery (enforce, warn, or off). Warn records drift without returning work; Manual mode always only records. Plans with a mandatory architecture obligation lock conformance to enforce. |
 | `final-model` | required, off | `required` | next run | Locked: canonical completion requires the independent verifier. Canonical completion requires the independent verifier; no settings edit alone authorizes delivery. |
 | `rework-limit` | attempts | `2` | next run | Approved and running settings keep their snapshot. Zero allows no rework attempts. |
 | `ultra-concurrency` | workers | `4` | next run | Inactive legacy setting kept for older projects: it does not set how many workers run. Use the provider limits and global-cap. |

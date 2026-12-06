@@ -34,6 +34,16 @@
   decisions, requirements and preferences reach workers as binding memory; a
   confirmed note, done item or architecture record does not, and every
   surface says so and offers those categories.
+- **`marshal architecture check`.** Checks a commit (`HEAD` by default)
+  against the accepted architecture without a model provider. It prints
+  VERIFIED, PARTIAL, DRIFTED or UNCHECKED and exits 0, 10, 11 or 12, so a
+  rule that could not be decided never passes as verified. The accepted
+  architecture is read from the project's local Marshal state; in a clone
+  without that state the command says Marshal is not set up and exits 2.
+  It is therefore a local check, not a CI gate, until the architecture
+  lives in the repository. It opens that state read-only, so it never
+  finishes an interrupted merge, and it refuses a bad `--commit` before
+  opening anything.
 
 ### Changed
 
@@ -147,6 +157,106 @@
 - **The governed edition puts confirmed decisions, requirements and
   preferences in the worker brief's binding section** instead of the
   ten-record optional list, and leaves ACL-restricted memory out of briefs.
+- **An empty dependency list means no dependency.** New contract drafts mark
+  their dependency lists as complete allow-lists, so a part with no
+  dependency may use no other part. For a contract accepted earlier that
+  declares no dependency, a task that adds a use of another part is returned;
+  uses already in the code stay recorded findings and keep the whole-tree
+  check PARTIAL until the next revision.
+- **Every architecture revision must cover the project.** Coverage of the
+  existing source is checked on each revision, not only the first. Source
+  anchors that start with a path must name a file and lines that exist.
+  Source in languages whose imports Marshal does not read yet (such as Rust,
+  Java, C and C++) must belong to a part too.
+- **The architecture check no longer passes what it cannot read.** In Auto,
+  a hand-in is returned when the accepted architecture or the handed-in code
+  cannot be read, instead of passing with no findings. A handed-in or merged
+  file whose imports cannot be read (a comment, string or template literal
+  that never ends) is returned too. A project with no accepted architecture
+  yet still has nothing to check.
+- **Every merge and the delivery are checked against the architecture.** In
+  Auto, each staged merge and the delivered head are checked over the whole
+  run, so two tasks that only together use a part they may not are caught
+  before either is published. Only drift the run introduced counts; drift
+  already in the code does not stop unrelated work. A failed delivery check
+  stops before the target branch moves and says why.
+- **An architecture with no dependencies no longer lets every import
+  pass.** A task that adds a use of another part without a declared
+  dependency is now returned even when an earlier architecture declares
+  none. In such an architecture, uses already in the code stay recorded
+  findings, so legacy code does not return every task that touches it. To
+  only record new uses too while the architecture is revised, set
+  `architecture-conformance` to `warn`.
+- **Tasks keep their write limit.** A task that names no part may write only
+  files no part owns, and a change that leaves a part with no file returns
+  the task.
+- **The Architecture view's badge follows the whole-tree check.** It reads
+  **DRIFTED** exactly when `marshal architecture check` would (or Manual drift
+  is open), so a legacy contract's undeclared uses keep it **PARTIAL**.
+- **Manual drift is recorded, never blocking.** Manual work is checked
+  against the accepted architecture only to record it: drift shows as
+  findings and a **DRIFTED** badge on the Web Board's Architecture view, and
+  is never returned, never stops a merge or delivery, and never goes into the
+  chat or a review turn. Files outside a task's parts are a scope matter, not
+  drift, so they never raise the badge. The badge reads **PARTIAL** when no
+  drift is found, because the check is not a full verification yet, and
+  **PENDING** when it could not run.
+- **The final architecture review's line cites are checked.** A `file:line`
+  cite that is not a line of the reviewed source refuses the review, and so
+  does one that is malformed, such as `calc.py:0` or `calc.py:8-2`. A
+  malformed line reference in a source anchor fails the revision too.
+- **Go modules anywhere in the repository.** The hand-in, merge and delivery
+  checks resolve Go imports by every `go.mod` in the checked commit, as the
+  whole-tree check does, so a repository whose only `go.mod` is nested is
+  checked too. A changed Go file that no `go.mod` covers, or a changed file
+  too large to read, is returned in Auto and recorded in Manual. Editing
+  `go.mod` without moving the module path no longer rereads every file.
+- **One rule for which files need a part.** The checks of each task, merge
+  and delivery hold new files to the same rule as the whole-tree check:
+  tests and examples need a part like any other source; vendored,
+  generated and fixture trees (`vendor`, `node_modules`, `testdata`,
+  dot-directories and the like) do not, and a deliberately broken parser
+  fixture there no longer returns the task.
+- **Imports Marshal does not resolve yet are counted.** A TypeScript or
+  JavaScript import through a `tsconfig` path alias or a base URL, and a
+  Python import of a package under `src/` or `lib/`, keep the whole-tree check
+  PARTIAL (`unresolved_import`) instead of passing as if they named nothing.
+  They never return work.
+- **A Manual review is never sent back for architecture.** Manual review
+  turns carry no architecture verdict; a mismatch a reviewer reports anyway
+  is recorded as Manual drift on the Web Board, not returned and not added
+  to the chat reply.
+- **An architecture accepted during a merge is respected.** If a new
+  architecture is accepted after a merge was checked but before it is
+  published, the merge publishes nothing and is checked again on the next
+  try. Recovery also checks a journaled merge again before it publishes it.
+- **Accept checks the project again.** A source file added, or a cited file
+  removed, after an architecture was submitted refuses its activation at
+  Accept; the Marshal then submits a revision.
+- **A broken architecture store stops the Auto brief.** An accepted
+  architecture that cannot be read is no longer treated as none: Auto work
+  is not dispatched without it. A task that maps to no part still receives
+  the project's invariants and prohibited changes.
+- **Faster architecture views on large repositories.** The Board's
+  whole-tree check is kept per commit and architecture, so an unchanged
+  `HEAD` is not read again, file ownership is looked up by path instead of
+  scanning every part, and files too large to check are skipped as they are
+  read instead of being loaded whole.
+- **Vue and Svelte files with some non-ASCII text no longer crash the check**,
+  and a JavaScript side-effect import after a statement on the same line, or
+  a Python `from . import module`, is now read as a use.
+- **Large docs no longer fail a Marshal turn or a dispatch.** When the
+  project's documentation is too large for one context packet, the Marshal's
+  turn and the worker's brief go without it and are told to read the parts
+  they need.
+- **An interrupted merge is not published against a changed architecture.**
+  If the accepted architecture changed before an interrupted merge was
+  published, recovery publishes nothing and pauses the run like any other
+  interrupted merge; every later merge is checked against the current
+  architecture. A merge already published is acknowledged as it is.
+- **A lost architecture record is reported.** When a merge or delivery cannot
+  be bound to the accepted architecture, the merge or close record says why
+  and the project keeps an event of it.
 
 ### Fixed
 
@@ -269,6 +379,23 @@
   text in the composer or an overlay open, Ctrl+C clears or closes that; only
   the next press stops the running build, review or merge, and Activity says
   so.
+- **An import in a comment or a string is no longer a use of another part.**
+  The architecture check masks comments and string literals before it reads
+  JavaScript, TypeScript, Vue, Svelte and Python imports, and reads Go
+  imports with Go's own parser. Multi-line imports are now found too.
+- **The whole-project architecture check no longer stops at 4,000 files.**
+  Every file is checked. A file it cannot read or parse makes the result
+  PARTIAL instead of being skipped.
+- **A fabricated file-line citation is not evidence.** The architecture
+  reviewer's `path:line` citations count only when that file and line exist
+  in the reviewed commit.
+- **A worker's architecture slice is never cut mid-way.** It is always one
+  valid JSON document. A large slice leaves out whole descriptive sections
+  and names them. An Auto task whose rules alone do not fit is refused with
+  `TASK_SCOPE_TOO_BROAD` so it can be split.
+- **A task's required project context carries the task's own parts.** It
+  includes the parts the task works in and the parts they may use, and only
+  names the rest, instead of repeating the whole contract.
 
 - **A chat review that takes a while no longer fails in the Marshal.** A step
   you order in the Marshal chat (build, review, merge, plan and so on) now

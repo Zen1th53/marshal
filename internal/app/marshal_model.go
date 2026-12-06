@@ -22,6 +22,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 	"github.com/Zen1th53/marshal/internal/projectid"
+	"github.com/Zen1th53/marshal/internal/projectknowledge"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/verification"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
@@ -76,6 +77,11 @@ const marshalPermissionSchema = `{"type":"object","additionalProperties":false,"
 // Marshal reads it through its MARSHAL MCP tools.
 const marshalKnowledgeRecallNote = "PROJECT KNOWLEDGE (current observations): not inlined because this request is large. Read it through the MARSHAL MCP tools (project_context, memory_recall) before relying on project facts it does not state."
 
+// marshalKnowledgeOversizedNote replaces observed project knowledge whose
+// documentation is too large to assemble at all (its budget error). The
+// project_context tool hits the same budget, so it names the smaller reads.
+const marshalKnowledgeOversizedNote = "PROJECT KNOWLEDGE (current observations): not included because the project's documentation is larger than one context packet. Where MARSHAL MCP tools are available, read the parts you need with project_overview, project_search and memory_recall before relying on project facts it does not state."
+
 // marshalRoleTurnMarker opens every noninteractive Marshal role turn
 // (planning, review, verification, permission decisions). The provider
 // records the turn in its own session history in the project folder; the
@@ -95,6 +101,11 @@ func (m *MarshalCLI) turn(ctx context.Context, prompt, schema string, out any) e
 	if m.ProjectContext != nil && schema != marshalPermissionSchema {
 		var err error
 		knowledge, err = m.ProjectContext(ctx, m.Dir, prompt)
+		if errors.Is(err, projectknowledge.ErrContextBudget) {
+			// Observed project knowledge is not mandatory context: a docs
+			// folder too large for one packet never fails the turn.
+			knowledge, err = marshalKnowledgeOversizedNote, nil
+		}
 		if err != nil {
 			return fmt.Errorf("Marshal project knowledge: %w", err)
 		}

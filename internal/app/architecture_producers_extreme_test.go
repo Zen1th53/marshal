@@ -14,11 +14,11 @@ func TestArchitectureProducersPersistBeforeWorkspaceRead(t *testing.T) {
 	head := gitTest(t, dir, "rev-parse", "HEAD")
 	task := marshal.Task{PlanTaskID: "boundary-task", Components: []string{"store"}}
 	handIn := marshal.HandIn{ResultCommit: head, FilesTouched: []string{"internal/api/h.go"}}
-	if _, err := s.architectureHandInFindings(t.Context(), task, handIn); err != nil {
+	if _, err := s.architectureHandInCheck(t.Context(), task, handIn, false); err != nil {
 		t.Fatal(err)
 	}
 	review := marshal.Review{Reviewer: "reviewer", ArchitectureMismatches: []string{"internal/store/s.go:store: boundary mismatch"}}
-	if err := s.observeArchitectureReview(t.Context(), task, handIn, review); err != nil {
+	if err := s.observeArchitectureReview(t.Context(), marshal.Run{}, task, handIn, review); err != nil {
 		t.Fatal(err)
 	}
 	receipt := marshal.DesignReviewReceipt{SessionID: "review-session", DraftDigest: "draft", Findings: "Unresolved design risk"}
@@ -42,7 +42,7 @@ func TestArchitectureProducersPersistBeforeWorkspaceRead(t *testing.T) {
 		}
 	}
 	rev := records.Revision
-	if err := s.observeArchitectureReview(t.Context(), task, handIn, review); err != nil {
+	if err := s.observeArchitectureReview(t.Context(), marshal.Run{}, task, handIn, review); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.persistArchitectureFindings(t.Context(), designReviewObservations(receipt)); err != nil {

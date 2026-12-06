@@ -91,6 +91,9 @@ func (w *MCPService) ProjectContract(ctx context.Context, l MCPLaunch, method st
 		if sub.Contract.Project != binding {
 			return nil, fmt.Errorf("%w: proposal.contract.project: must be {\"canonical_id\":%q,\"storage_id\":%q}, the project in marshal_project_contract_inventory, or be left out", projectcontext.ErrInvalid, binding.CanonicalID, binding.StorageID)
 		}
+		// Every new draft has explicit dependency allow-lists: a part with
+		// no dependency may use no other part.
+		sub.Contract = w.runtime.ExplicitDependencyDraft(ctx, sub.Contract)
 		// A secret in the draft is removed before the draft is journaled, so
 		// registration never refuses it and the secret is never kept.
 		if err := RedactProjectContractSubmission(&sub); err != nil {
@@ -181,7 +184,7 @@ func (w *MCPService) ProjectContract(ctx context.Context, l MCPLaunch, method st
 		if err != nil {
 			return nil, err
 		}
-		return BoundedArchitectureJSON(report, "fix the reported findings first")
+		return boundedConformanceJSON(report)
 	case "project_contract_inventory", "project_contract_read":
 		var args struct {
 			After  string `json:"after,omitempty"`
@@ -525,4 +528,28 @@ func (w *Runtime) ActiveContractRequirements(ctx context.Context, sessionID stri
 		}
 	}
 	return reqs, nil
+}
+
+// boundedConformanceJSON shows fewer listed findings and undecided rules
+// until the report fits the tool answer. The status and every count stay
+// whole; what is no longer listed is counted in MoreFindings and MoreUnknown.
+func boundedConformanceJSON(report ArchitectureConformance) (json.RawMessage, error) {
+	for {
+		raw, err := BoundedArchitectureJSON(report, "fix the reported findings first")
+		if !errors.Is(err, projectcontext.ErrBudget) || len(report.Findings)+len(report.Unknown)+len(report.UnownedSample) == 0 {
+			return raw, err
+		}
+		switch {
+		case len(report.Unknown) > 0:
+			keep := len(report.Unknown) / 2
+			report.MoreUnknown += len(report.Unknown) - keep
+			report.Unknown = report.Unknown[:keep]
+		case len(report.Findings) > 0:
+			keep := len(report.Findings) / 2
+			report.MoreFindings += len(report.Findings) - keep
+			report.Findings = report.Findings[:keep]
+		default:
+			report.UnownedSample = nil
+		}
+	}
 }

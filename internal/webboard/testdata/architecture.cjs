@@ -20,6 +20,17 @@ const context=vm.createContext({document,$,Set,setTimeout,window:{innerWidth:320
 vm.runInContext(source.slice(source.indexOf('  // ---- Accepted architecture workspace'),source.indexOf('  // ---- Architecture ---')),context);
 context.snapshot={notice:'HEAD',layouts:{architecture:{width:1200,height:700,nodes:[{id:'api',x:10,y:10,width:200,height:100}],edges:[]}}, findings:{api:[{title:'<script>unsafe</script>',severity:'error',source:'conformance',status:'open',evidence:'api.go:3'}]},areas:{}};
 vm.runInContext('awSnapshot=snapshot;awDraw()',context);
+// No live check: no badge. A drifted workspace shows its state and reason,
+// and no state ever reads as verified.
+assert.equal($('aw-drift').hidden,true,'badge shown without a check');
+context.snapshot.drift={state:'DRIFTED',reason:'1 drift finding(s) recorded by Manual runs and not closed.',head_findings:0,manual_findings:1};
+vm.runInContext('awDraw()',context);
+assert.equal($('aw-drift').hidden,false);assert.equal($('aw-drift').attrs['data-state'],'DRIFTED');
+assert.ok($('aw-drift').textContent.startsWith('DRIFTED · 1 drift finding'),$('aw-drift').textContent);
+context.snapshot.drift={state:'PARTIAL',reason:'No drift found.',head_findings:0,manual_findings:0};
+vm.runInContext('awDraw()',context);
+assert.equal($('aw-drift').attrs['data-state'],'PARTIAL');assert.ok(!/verified/i.test($('aw-drift').textContent.split(' · ')[0]));
+delete context.snapshot.drift;vm.runInContext('awDraw()',context);
 const svg=$('aw-views').children[0].children[0];assert.equal(svg.attrs.width,1200,'natural size shrank');
 const group=svg.children[1].children[0];assert.equal(group.attrs.tabindex,0);
 group.onkeydown({key:'Enter',preventDefault(){},stopPropagation(){}});

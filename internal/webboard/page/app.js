@@ -1354,6 +1354,10 @@
     awClose(); awUnselect(); var into = $("aw-views"); into.replaceChildren();
     if (!awSnapshot) return;
     $("aw-notice").textContent = awSnapshot.notice;
+    // The live drift badge: DRIFTED, PARTIAL or PENDING, never "verified".
+    var drift = $("aw-drift"), driftState = awSnapshot.drift;
+    drift.hidden = !driftState; drift.textContent = driftState ? driftState.state + " · " + driftState.reason : "";
+    drift.setAttribute("data-state", driftState ? driftState.state : "");
     var evidencePanel = $("aw-evidence"); evidencePanel.replaceChildren();
     if (awSnapshot.baseline) { var baseline = document.createElement("p"); baseline.textContent = "Baseline: " + awSnapshot.baseline.commit + " · dirty digest " + awSnapshot.baseline.dirty_digest + " · build tags " + (awSnapshot.baseline.build_tags || []).join(", "); evidencePanel.appendChild(baseline); }
     (awSnapshot.coverage || []).forEach(function (c) { var p = document.createElement("p"); p.textContent = "Coverage: " + c.scope + " · " + c.status; evidencePanel.appendChild(p); });
