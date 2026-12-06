@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
@@ -295,13 +296,28 @@ func (w *Workspace) runManualChatStage(ctx context.Context, stage string, start 
 		err   error
 	}
 	out := make(chan result, 1)
+	// late is set once the call stopped waiting: the Marshal's tool result
+	// already said the stage still runs, so a failure after that must reach
+	// the chat and the error log too, or the owner sees it just stop.
+	var late atomic.Bool
+	var mu sync.Mutex
 	bound := context.WithoutCancel(ctx)
 	if !w.startBackground(bound, func(bg context.Context) {
 		reply, err := start(app.WithMarshalChatOrder(bg))
+		mu.Lock()
+		defer mu.Unlock()
 		if err != nil {
-			w.RecordActivity("MARSHAL " + stage + " stopped: " + err.Error())
+			plain := manualPlainError(err)
+			w.RecordActivity("MARSHAL " + stage + " stopped: " + plain.Error())
+			w.logTUIError("MARSHAL "+stage+" (from the Marshal chat)", err)
+			if late.Load() {
+				w.tellMarshal(marshalNotePrefix + "MARSHAL " + stage + " stopped: " + plain.Error() + " Tell the owner this reason; nothing was saved by this " + stage + ".")
+			}
 		} else {
 			w.RecordActivity(strings.TrimSpace(reply))
+			if late.Load() {
+				w.tellMarshal(marshalNotePrefix + "MARSHAL " + stage + " finished: " + strings.TrimSpace(reply))
+			}
 		}
 		out <- result{reply, err}
 	}) {
@@ -315,6 +331,15 @@ func (w *Workspace) runManualChatStage(ctx context.Context, stage string, start 
 	case <-timer.C:
 	case <-ctx.Done():
 	}
+	mu.Lock()
+	defer mu.Unlock()
+	select {
+	case r := <-out:
+		// It finished while the wait ended: report it here.
+		return r.reply, true, r.err
+	default:
+	}
+	late.Store(true)
 	return "", false, nil
 }
 
