@@ -486,7 +486,10 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 		return "", fmt.Errorf("Session not started: hidden instruction delivery failed: %s", RedactContent(err.Error(), nil))
 	}
 	if len(marshalBrief) > 0 {
-		args, briefingEnv, dir, err = configureMarshalMCP(provider, root, args, briefingEnv, dir, "marshal", "")
+		// A free Manual chat keeps the owner's own Codex approval and
+		// sandbox settings (freeManualChatArgs).
+		own := w.manualChatFree(ctx) && !marshalChatArgsConfined(provider, args)
+		args, briefingEnv, dir, err = configureMarshalMCPWith(provider, root, args, briefingEnv, dir, "marshal", "", own)
 		if err == nil && w.isTmuxActive() {
 			args, briefingEnv, dir, err = w.prepareMarshalChatMCP(provider, root, args, briefingEnv, dir)
 		}
@@ -641,7 +644,7 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 
 	command := append([]string{binary}, args...)
 	if len(marshalBrief) > 0 {
-		command, err = confineMarshalCommand(ctx, provider, root, w.marshalExecutionRights(ctx), command)
+		command, err = confineMarshalCommandFor(ctx, provider, root, w.marshalChatPolicy(ctx), command)
 		if err != nil {
 			return "", marshalNotStarted(provider, err)
 		}

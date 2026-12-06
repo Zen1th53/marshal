@@ -191,20 +191,25 @@ func buildMarshalProtocol(base string) (string, error) {
 	return text, nil
 }
 
-const manualPlanningEditionProtocol = `An order needs no accepted architecture or project contract: its review judges it against its own acceptance criteria.
-The owner's chat message is his authorization. Use marshal_proposal_submit:
-- A code change: {"action":"order","title":"...","instructions":"...","acceptance":["..."],"files":["..."],"check":"..."}.
-  Write one strong, self-contained task: the goal and the exact change in instructions, the acceptance criteria,
-  the exact project-relative files, and the verification command that proves the criteria in check.
-  MARSHAL creates the goal if none is active, adds the task to the open run, approves it, checks the worker's provider
-  if it was never checked, and starts a worker on it.
-  Another order while a run is open adds a task to that run; it never starts a new goal.
-  You do not edit project files yourself; the worker does.
-- A MARSHAL function: {"action":"stage","stage":"plan|architecture|tasks|build|build.skip-tests|review|accept-unreviewed|merge|check|close","task_id":"...","value":"..."}.
+const manualPlanningEditionProtocol = `You are as free here as the provider's own CLI. Carry out the owner's plain orders yourself, directly, with your own tools,
+in the project directory: edit files, run commands and tests, commit, and push only when he asks. Nothing needs a goal,
+a plan, an accepted architecture, a worker, a review or any earlier stage first; the provider's own permission prompts are his to answer.
+Never turn a plain order into a worker task, and never start a MARSHAL function he did not ask for.
+Use marshal_proposal_submit only when the owner asks for one:
+- A worker (he asks a worker to build a change, or for a task): {"action":"order","instructions":"...","title":"...","acceptance":["..."],"files":["..."],"check":"..."}.
+  Only instructions is required: the goal and the exact change. Add a title, the acceptance criteria, the exact
+  project-relative files and the verification command that proves the criteria in check when you know them.
+  MARSHAL creates the goal if none is active, starts the order as its own run beside any others, approves it and
+  starts a worker on it at once; no provider check runs first. Another order while earlier ones build or wait
+  starts another run; nothing has to be reviewed, accepted or merged first.
+- A MARSHAL function he names: {"action":"stage","stage":"plan|architecture|tasks|build|build.skip-tests|review|accept-unreviewed|merge|check|close","task_id":"...","value":"..."}.
   task_id names the task for build, review, accept-unreviewed and merge; value carries the request text when there is no goal yet.
+  An order or a function needs no accepted architecture or project contract; an order's review judges it against its own acceptance criteria.
+  merge accepts a hand-in and delivers it to the owner's branch; review, check and close are optional. A function asked
+  for on an order whose step still runs answers that the step is still running.
 Read the receipt before you answer: it says what the stage did, or whether the build started and, if not, why and
 what fixes it. Tell the owner exactly that in plain words; never say a build started when the receipt says it did not.
 Later results appear in the Activity and on the Board.
 `
 
-const manualPlanningProtocolDigest = "sha256:73d1e921bf84df38bbbf3dfff39fa2faac822a3a074f82c272a939eaae1d7195"
+const manualPlanningProtocolDigest = "sha256:475a8d21528b3ceb3120d3892e32781b4e17738e13f26fad7e45ef567fdbd7d9"

@@ -2168,10 +2168,18 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string) (retErr err
 	}
 	// A checkout that would refuse the delivery says so before verification
 	// runs again, so each retry costs nothing until it can succeed.
-	if err = s.deliveryPrecheck(ctx, project.DefaultBranch); err != nil {
+	// A default-edition Manual run delivers like the owner's own git merge:
+	// onto the branch as it is now, beside uncommitted changes Git can keep.
+	standalone := standaloneManualRun(run)
+	if err = s.deliveryPrecheck(ctx, project.DefaultBranch, standalone); err != nil {
 		return err
 	}
 	dir := filepath.Join(s.Worktrees, integrationTaskID(runID, run))
+	if standalone {
+		if err := s.catchUpManualIntegration(ctx, run, dir, project.DefaultBranch); err != nil {
+			return err
+		}
+	}
 	head, err := gitMarshal(ctx, dir, "rev-parse", "HEAD")
 	if err != nil {
 		return closeVerificationStage(err)
@@ -2240,7 +2248,7 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string) (retErr err
 	if err != nil {
 		return err
 	}
-	if old != run.BaseCommit {
+	if old != run.BaseCommit && !(standalone && gitIsAncestor(ctx, s.Repository, old, head)) {
 		return &DeliveryStopError{Reason: fmt.Sprintf("%s has new commits since this run was approved, so its work cannot be delivered as approved.", project.DefaultBranch), Next: "Ask the Marshal to redo the work on top of them.", Cause: errors.New("approved delivery base changed; review and approve again")}
 	}
 	if err = s.validateDelivery(ctx, run); err != nil {
@@ -2347,7 +2355,7 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string) (retErr err
 		// A checkout of the target moves with it only when Git can do so
 		// without touching uncommitted work; otherwise the stop says what is
 		// in the way and nothing changes.
-		checkedOut, err := s.deliveryCheckout(ctx, project.DefaultBranch, target, old)
+		checkedOut, err := s.deliveryCheckout(ctx, project.DefaultBranch, target, old, standalone)
 		if err != nil {
 			return err
 		}

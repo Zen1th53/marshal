@@ -70,7 +70,7 @@ The terminal Run page and the Web Board's Lanes table show one row per worker in
 | `?` | Every key. |
 | `q` | Quit, from the home, a page or a view. While a worker or command runs, while a run is open (even one that only waits for you), while the Marshal chat or a provider window you opened yourself (`F7`-`F9`, `F12`) is open, or while another terminal shows this Board, it asks first and says which: `Enter` or `d` **detaches** this terminal (the default: everything keeps running), `s` asks whether to **stop everything** and `Enter`, pressed a moment later, stops it; `Esc` or any other key stays. It says "Work is still running" only when a worker or command really runs; a run whose tasks only wait is not work running. With no open run, nothing open and no other terminal, `q` quits at once. |
 | `Ctrl+X` | Stop all workers: the first press asks, a second `Ctrl+X` stops them. The Marshal, its chat and the run stay; the run waits for you. `Ctrl+X` and `Alt+X` typed in the Marshal chat or a worker window stay there (`Ctrl+X` is OpenCode's own leader key). |
-| `Ctrl+C` | Interrupt; press it twice to leave. |
+| `Ctrl+C` | Interrupt, innermost first: it closes an open overlay (palette, help, picker, diff) or clears typed text before it stops a running command (a Manual build, review or merge among them), and Activity says when it stopped one. With nothing left to interrupt, press it twice to leave. |
 
 **Typing a sentence on the Board.** Every letter and digit on the Board is a key, so each waits a moment before it acts. When more typing follows at once, no key acts: the text is dropped and the footer says how to write to the Marshal (`s`, then type). A sentence typed straight after `s` keeps its `s` in the line to the Marshal. A single key acts a moment later, as before; `Esc` or `Backspace` in that moment takes it back. `j` and `k` (moving through a list), `o` and `s` act at once.
 
@@ -343,8 +343,22 @@ Choose Auto or Manual before your first goal. Both Boards show the current
 mode and expose the owner actions for the active Manual goal. See
 [Manual planning](how-it-works.md#manual-planning) for the command and button
 names. In the default edition you can also give orders in the Marshal chat
-(F11 or Enter on the Board): a code change starts a worker on a new task, and a
-named function such as architecture, review or merge runs on its own. The
+(F11 or Enter on the Board): it does plain orders itself (edit, run commands
+and tests, commit, push when asked) like the provider's own CLI. A worker order
+you ask for starts a worker on a new task in its own run, even while other
+orders build, and a named function such as architecture, review or merge runs
+on its own. A merge puts the order's work on your branch; review and close are
+optional. A built order's **From you** line reads "is built: merge it to put it
+on your branch (a review first is optional)", and the Web Board offers
+**Integrate** on a hand-in too. In Manual no guard card asks you to keep or
+undo changed files, and decision requests wait in the Board inbox instead of
+being typed into the chat. For the docked chat's permission asks, **A** (allow
+for the run) means allow for this chat session in Manual, like the provider's
+own "always allow": later asks for the same tool, or for a shell command with
+the same first two words, are allowed without asking again until the chat
+restarts; a Git commit, push or history change, and a command that chains or
+wraps others (`;`, `&&`, `|`, `$(…)`, a redirect, several lines, `sh -c`,
+`env`, `sudo` and the like), still ask each time. The
 Marshal's tool call waits a bounded time for the outcome and otherwise answers
 that the step still runs; the result then appears in the Activity. An order
 whose build could not start still keeps its task: the Marshal is told why and

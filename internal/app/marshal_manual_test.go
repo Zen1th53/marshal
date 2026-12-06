@@ -249,15 +249,20 @@ func TestManualPlanningStagesStopAtTheirBoundaries(t *testing.T) {
 	}
 	assertState(marshal.Accepted, marshal.Reviewing)
 	requireStage("merge", "a")
-	assertState(marshal.Merged, marshal.Verifying)
-	if !marshal.ManualSafeguardsOptional {
+	if marshal.ManualSafeguardsOptional {
+		// The default edition's merge of the last task delivers the run:
+		// close is optional and, asked again, only says so.
+		assertState(marshal.Merged, marshal.Closed)
+		requireStage("close", "")
+	} else {
+		assertState(marshal.Merged, marshal.Verifying)
 		if err := stage("close", ""); err == nil || !strings.Contains(err.Error(), "/marshal check") {
 			t.Fatalf("governed run delivered before the final check: %v", err)
 		}
 		requireStage("check", "")
 		assertState(marshal.Merged, marshal.Verifying)
+		requireStage("close", "")
 	}
-	requireStage("close", "")
 	assertState(marshal.Merged, marshal.Closed)
 	if active, err := r.Store().HasActiveGoalOrRun(ctx, r.ProjectID()); err != nil || active {
 		t.Fatalf("closed Manual goal kept the mode locked: %t, %v", active, err)

@@ -24,25 +24,29 @@ import (
 //     and the sandbox stays workspace-write. --dangerously-bypass-approvals-
 //     and-sandbox is never used. The Marshal chat is the exception: unless
 //     execution rights are small-tasks its sandbox writes only planning outputs
-//     (marshal_confine.go). Interactive launches also mark the project
+//     (marshal_confine.go). In the default edition's Manual mode the chat
+//     gets neither approval_policy nor sandbox_mode: the owner's own Codex
+//     configuration decides them (ownPermissions). Interactive launches also mark the project
 //     trusted through a MARSHAL-owned Codex profile (see ensureCodexTrustProfile).
 //   - Claude Code: MARSHAL's MCP server tools are pre-allowed for the launch
 //     (--allowedTools mcp__marshal); its permission mode is left as it was.
 //
 // A setting the launch argv already carries (an operator's own -a/-s/-p or
-// -c override) is never overridden.
-func applyProviderLaunchPolicy(provider, root string, args, env []string, role string) ([]string, []string, error) {
+// -c override) is never overridden. A launch with ownPermissions (the free
+// Manual Marshal chat) gets no approval_policy or sandbox_mode at all: the
+// owner's own Codex configuration decides them, as for codex run directly.
+func applyProviderLaunchPolicy(provider, root string, args, env []string, role string, ownPermissions bool) ([]string, []string, error) {
 	if provider != "codex" {
 		return args, env, nil
 	}
-	return insertBeforeKickoff("codex", root, args, codexExtremeLaunchFlags(root, args, env, role)), env, nil
+	return insertBeforeKickoff("codex", root, args, codexExtremeLaunchFlags(root, args, env, role, ownPermissions)), env, nil
 }
 
 const codexMarshalToolApproval = `mcp_servers.marshal.default_tools_approval_mode="approve"`
 
-func codexExtremeLaunchFlags(root string, args, env []string, role string) []string {
+func codexExtremeLaunchFlags(root string, args, env []string, role string, ownPermissions bool) []string {
 	flags := []string{"-c", codexMarshalToolApproval}
-	bypass := codexArgsHave(args, "--dangerously-bypass-approvals-and-sandbox")
+	bypass := ownPermissions || codexArgsHave(args, "--dangerously-bypass-approvals-and-sandbox")
 	if !bypass && !codexArgsHave(args, "-a", "--ask-for-approval", "--approve-for-me") && !codexConfigOverrides(args, "approval_policy") {
 		flags = append(flags, "-c", `approval_policy="never"`)
 	}

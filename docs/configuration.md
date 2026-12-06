@@ -144,7 +144,7 @@ The tables below are generated from the settings catalogue (`go run ./tools/feat
 
 Notes that apply to both tables:
 
-- `execution-rights` accepts `none` as an older spelling; it is stored and behaves as `read-only`. `small-tasks` lets the Marshal make small changes itself.
+- `execution-rights` accepts `none` as an older spelling; it is stored and behaves as `read-only`. `small-tasks` is meant to let the Marshal make small changes itself in a scoped worktree; this build does not yet provide that worktree, so in Auto (and in the governed edition) a Marshal chat with `small-tasks` does not start, and a running one is stopped when it is reattached. Keep `read-only` for Auto. In the default edition's Manual work mode the Marshal chat is not confined by this setting: it starts like the provider's own CLI whatever `execution-rights` says.
 - `acceptance-mode` defaults to `marshal` in the default edition and to `marshal-then-user` in the governed edition.
 - A value locked by the edition is shown in its row and refused with the reason.
 
@@ -298,6 +298,16 @@ its only additional writable root. It can read project source and write the
 plan pack, draft JSON, ready marker, and file proposals under `.marshal`.
 Codex workers use workspace-write rooted at the task worktree. Claude workers
 dispatched through Process 05 use Claude Code's `acceptEdits` permission mode.
+In Manual work mode the Marshal chat gets none of these: Codex runs with the
+`approval_policy` and `sandbox_mode` of your own Codex configuration, as when
+you start `codex` yourself. MARSHAL's private state under `.marshal` is then
+protected for Codex only by the Marshal's protocol, not by a sandbox rule: a
+Codex permission profile that could deny those paths would replace your own
+sandbox settings. Claude keeps deny rules for reading and editing those files
+and for `sqlite3` and `tmux` commands, but with its shell back they are the
+only layer: a command that reaches them another way (another program opening
+the database, a full path to `tmux`, `curl` to the local review page) is held
+back only by the protocol and by your own Claude permission settings.
 Antigravity and OpenCode use their provider-specific permission settings.
 Marshal Doctor does not require bubblewrap or Seatbelt in the default edition.
 

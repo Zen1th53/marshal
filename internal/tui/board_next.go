@@ -27,7 +27,10 @@ type nextCard struct {
 	Total     int
 	Budget    int  // percent of the token ceiling used, when HasBudget
 	HasBudget bool // the plan had a token ceiling
-	At        time.Time
+	// Unverified: the owner closed a Manual run without the final check
+	// (delivery kind manual_unverified), so the card never says verified.
+	Unverified bool
+	At         time.Time
 }
 
 // newNextCard reads the counts off the run head. Budget is shown only when
@@ -44,7 +47,11 @@ func newNextCard(h boardmodel.RunHead) nextCard {
 
 // line is the one sentence of runtime counts the card states.
 func (c nextCard) line() string {
-	s := fmt.Sprintf("Done: %d of %s verified and merged.", c.Done, count(c.Total, "task", "tasks"))
+	merged := "verified and merged"
+	if c.Unverified {
+		merged = "merged (not verified)"
+	}
+	s := fmt.Sprintf("Done: %d of %s %s.", c.Done, count(c.Total, "task", "tasks"), merged)
 	if c.Done < c.Total {
 		s += fmt.Sprintf(" Not done: %d.", c.Total-c.Done)
 	}
@@ -70,8 +77,26 @@ func (w *Workspace) noteRunClosed(prev, cur *MarshalPanel) {
 	if prev == nil || prev.RunID != cur.RunID || prev.Board.Run.State == marshal.Closed {
 		return
 	}
-	w.openNext(head)
+	w.openNextCard(head, manualUnverifiedDelivery(cur.run))
+	// In the default edition's Manual mode the owner closed the run
+	// himself and already has its reply: the card on the Board is the
+	// whole report, and nothing is typed into the chat.
+	if manualRunClosedQuietly(cur.run) {
+		return
+	}
 	w.tellMarshalRunClosed(cur)
+}
+
+// manualRunClosedQuietly reports whether a closed run sends the chat no
+// notice: a Manual run in the default edition.
+func manualRunClosedQuietly(run marshal.Run) bool {
+	return marshal.ManualSafeguardsOptional && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual
+}
+
+// manualUnverifiedDelivery reports whether a run was closed without the
+// final check (Manual, default edition).
+func manualUnverifiedDelivery(run marshal.Run) bool {
+	return run.DeliveryKind == "manual_unverified"
 }
 
 // marshalNotePrefix opens every message MARSHAL itself types into the
@@ -87,7 +112,16 @@ const marshalNotePrefix = "[Marshal] "
 // closes: plain counts and the branch the work went to, then what to do. It
 // is information, not an instruction to start work.
 func runClosedNotice(done, total int, targetRef string) string {
+	return runClosedNoticeFor(done, total, targetRef, false)
+}
+
+// runClosedNoticeFor is runClosedNotice for a delivery that may have skipped
+// the final check: such work is never called verified.
+func runClosedNoticeFor(done, total int, targetRef string, unverified bool) string {
 	merged := "verified and merged"
+	if unverified {
+		merged = "merged without the final check"
+	}
 	if branch := strings.TrimPrefix(strings.TrimSpace(targetRef), "refs/heads/"); branch != "" {
 		merged += " to " + branch
 	}
@@ -115,7 +149,7 @@ func (w *Workspace) tellMarshalRunClosed(cur *MarshalPanel) {
 	if w.sayPane() == "" && !w.nativeChatActive() {
 		return
 	}
-	text := runClosedNotice(head.Done, head.Total, cur.run.TargetRef)
+	text := runClosedNoticeFor(head.Done, head.Total, cur.run.TargetRef, manualUnverifiedDelivery(cur.run))
 	// The notice is handed the workspace's own context, not this short
 	// task's: the task ends as soon as the notice is queued, and its
 	// context ending then stopped the delivery before the chat got it.
@@ -129,7 +163,14 @@ func (w *Workspace) tellMarshalRunClosed(cur *MarshalPanel) {
 // resolves it with n, a later Closed publish for the same run does not
 // re-open it.
 func (w *Workspace) openNext(head boardmodel.RunHead) {
+	w.openNextCard(head, false)
+}
+
+// openNextCard is openNext for a run that may have been delivered without
+// the final check.
+func (w *Workspace) openNextCard(head boardmodel.RunHead, unverified bool) {
 	card := newNextCard(head)
+	card.Unverified = unverified
 	w.next.mu.Lock()
 	if w.next.shownFor == head.ID {
 		w.next.mu.Unlock()

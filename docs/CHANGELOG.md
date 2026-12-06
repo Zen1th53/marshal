@@ -35,8 +35,8 @@
   a task's architecture parts that is not a part id is now dropped, and the
   planner is told what that field holds.
 - **A step started from the Marshal chat that fails later says why.** The
-  reason now goes to the Marshal chat and to `.marshal/logs/tui-errors.log`,
-  as well as the Activity, instead of the step just going quiet.
+  reason now goes to `.marshal/logs/tui-errors.log` and the Activity instead
+  of the step just going quiet. Nothing is typed into your Manual chat.
 - **The final check on agy can read its evidence.** It failed every time with
   "read_file permission denied", so finished work never reached `main`. agy
   now gets the evidence folder as Claude already did.
@@ -54,6 +54,75 @@
   Manual run, accepted tasks waiting to merge showed "From you: nothing".
 - **Board times are in local time.** The Run view no longer mixes UTC and
   local times.
+- **Switching from Manual to Auto never leaves the free chat running
+  unconfined.** A chat whose MCP connection was down, or that was restarting
+  or still starting, was not restarted; a launch in flight during the switch
+  could keep the Manual settings; and a chat whose pane could not be closed
+  kept running free. Every such chat is now restarted, and one that cannot be
+  stopped gets no more messages and is watched by the plan-only guard until it
+  starts again.
+- **Codex in Manual keeps your own approval and sandbox settings (default
+  edition).** The Manual Marshal chat started Codex with `approval_policy` set
+  to on-request and `sandbox_mode` to workspace-write, overriding your
+  `~/.codex/config.toml`. It now adds neither, so it asks and runs exactly as
+  `codex` does when you start it yourself. Auto and the governed edition are
+  unchanged.
+- **The docked chat's A answer works outside a run in Manual (default
+  edition).** It was recorded as "allowed once", so every later tool call
+  asked again. It now allows the tool (a shell command by its first two words)
+  for the rest of the chat session, like the provider's own "always allow".
+  A Git commit, push or history change, and a command that chains or wraps
+  others, still ask each time: an earlier "allow
+  for run" no longer lets later commits through without you. Grants end when
+  the chat restarts.
+- **Manual no longer types setting changes into the chat (default
+  edition).** A changed setting or execution preference started a model turn
+  you did not type (in the provider's terminal such a turn counts as yours). It
+  now goes only to the Activity and the Marshal's inbox; no runtime notice
+  reaches a Manual chat. Requests from the architecture page are still
+  forwarded.
+- **A Manual build with an unchecked worker provider says so (default
+  edition).** The build still starts with no check first, and the Activity
+  now names the provider that runs unchecked and how to check it.
+- **An order without files leaves tool configuration alone (default
+  edition).** Its default scope no longer takes `.mcp.json`, `opencode.json`,
+  `.vscode`, `.husky`, `.githooks`, `.envrc` and similar files that the next
+  chat, editor or Git hook loads and runs; name them in the order to change
+  them.
+- **A Manual order builds after your branch moved (default edition).** A
+  build asked for after your own commit, or after another order delivered,
+  was refused with "approved delivery base changed"; this hit an order not yet
+  built, a rebuild, and the later tasks of a `/marshal tasks` run. It now
+  starts, and the merge brings your branch in. Only a branch that no longer
+  holds the order's starting commit is refused, in plain words. Auto and the
+  governed edition keep the check.
+- **Editing CLAUDE.md, a CI workflow or `.claude/` settings no longer blocks
+  Manual orders (default edition).** Every open order's build, merge and close
+  stopped with "governing files changed unexpectedly" until the file was put
+  back, and the integrity monitor raised an alert. In Manual these files are
+  yours to change; Auto and the governed edition keep the check.
+- **In Manual the Marshal chat is as free as the provider's own CLI (default
+  edition).** It no longer starts read-only: Claude keeps its shell and its own
+  permission prompts, Codex runs in the project with its own approval
+  prompts, and OpenCode and agy keep theirs. Plain orders ("fix this line",
+  "run the tests", "commit", "push") are done by the chat itself; a worker,
+  task or MARSHAL function is used only when you ask for one. A commit or edit
+  you allow is no longer refused for being outside a run. Auto mode and the
+  governed edition stay confined as before.
+- **Manual no longer types instructions into the chat (default edition).**
+  The plan-only guard does not watch in Manual (no "do not implement" notice,
+  no keep/undo card), decision requests wait in the Board inbox instead of the
+  chat, a reopened run with a hand-in no longer sends a JSON "resume" nudge,
+  and closing a run shows only the What next card. A close without the final
+  check is no longer called "verified".
+- **Your next step in the same docked-chat turn is no longer refused.** A
+  notice that arrives while your own turn runs now waits for it to end, so a
+  "merge and close, then check" request no longer stops halfway with an
+  owner-authority refusal.
+- **Ctrl+C clears what you typed before it stops a running command.** With
+  text in the composer or an overlay open, Ctrl+C clears or closes that; only
+  the next press stops the running build, review or merge, and Activity says
+  so.
 
 - **A chat review that takes a while no longer fails in the Marshal.** A step
   you order in the Marshal chat (build, review, merge, plan and so on) now
@@ -229,6 +298,36 @@
   without styles.
 
 ### Changed
+
+- **Manual worker orders no longer wait for each other (default edition).**
+  Each order the Marshal chat places is its own run, so the next order is
+  taken while earlier ones build, wait for you or were never reviewed, and
+  their builds run side by side. A review, merge or other function on one
+  order does not wait for another order's build or review either. Before, an
+  order was refused until the previous one was reviewed or accepted, or while
+  a build ran. `/marshal stop` still stops them all. A step asked for on an
+  order whose own build or review still runs answers at once that it is still
+  running. A Marshal switch asked for during a review waits for it.
+- **Merge puts an order on your branch (default edition).** `/marshal merge
+  <task>` (or "merge order-1" in the chat) accepts a hand-in nobody reviewed,
+  records that acceptance as one without review, and delivers the run at once:
+  review and `/marshal close` are optional. The delivery lands on your branch
+  as it is now, even when it moved since the order started (your own commits,
+  another order delivered first) or has uncommitted changes Git can keep; a
+  branch that changed the same files stops it, says so and changes nothing;
+  merging the task again retries it.
+  The Board's **From you** line names the merge as a built order's next step,
+  and the Web Board offers **Integrate** on a hand-in.
+- **Orders may be plain language (default edition).** Only what to do is
+  required. A missing title, acceptance criterion or check is filled in; an
+  order without files may change any top-level file or folder the project
+  tracks except governance, CI and agent instruction files; an order without a check builds without running one instead of an
+  invented check.
+- **No provider check before an order's build (default edition).** A worker
+  provider MARSHAL never checked no longer costs a model call before the
+  build, nor refuses it: the build starts in reduced mode, as the provider's
+  own CLI would, and the decision record says so. The governed edition and
+  Auto mode keep their checks and gates.
 
 - **Plain-word Manual results.** Build, review, merge, check and close answer
   with what happened and the next step, never a bare code.

@@ -176,6 +176,36 @@ func TestCtrlCClearsCommandQueue(t *testing.T) {
 	}
 }
 
+// Ctrl+C unwinds the innermost context first: with text in the composer
+// or the palette open, it clears or closes that and the running command (a
+// Manual build among them) keeps running. Only the next Ctrl+C, with nothing
+// left to unwind, stops it, and Activity says so.
+func TestCtrlCClearsInputBeforeStoppingTheCommand(t *testing.T) {
+	w := queueTestWorkspace(t)
+	r := &recorder{}
+	ctx := context.Background()
+	release := make(chan struct{})
+	w.runCommandFunc(ctx, "build", r.do("build", release))
+	pumpUntil(t, w, "the command to start", func() bool { return len(r.order()) == 1 })
+	w.composer.SetText("half-typed message")
+	w.handleTerminalKey(ctx, KeyEvent{Type: KeyCtrlC})
+	if w.composer.Text() != "" || !w.commandBusy.Load() {
+		t.Fatalf("Ctrl+C with composer text: text %q, busy %v", w.composer.Text(), w.commandBusy.Load())
+	}
+	w.palette.Open()
+	w.handleTerminalKey(ctx, KeyEvent{Type: KeyCtrlC})
+	if w.palette.IsOpen() || !w.commandBusy.Load() {
+		t.Fatalf("Ctrl+C with the palette open: open %v, busy %v", w.palette.IsOpen(), w.commandBusy.Load())
+	}
+	w.handleTerminalKey(ctx, KeyEvent{Type: KeyCtrlC})
+	if out := w.GetUIState().LastOutput; !strings.Contains(out, "Cancelled the running command (Ctrl+C).") {
+		t.Fatalf("stopping the command was not reported: %q", out)
+	}
+	pumpUntil(t, w, "the lane to free", func() bool { return !w.commandBusy.Load() })
+	close(release)
+	w.commandWG.Wait()
+}
+
 // A command whose own context ends (its deadline, or a cancel that is not
 // the owner's Ctrl+C) must not strand or drop the commands queued behind it,
 // whichever way the result hand-off races the cancellation.

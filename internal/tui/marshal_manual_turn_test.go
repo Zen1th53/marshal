@@ -110,9 +110,15 @@ func TestManualIdleRunNamesTheOwnersNextStep(t *testing.T) {
 		t.Fatalf("task row with an architecture card = %+v", tasks[0].Waiting)
 	}
 
-	// A handed-in order waits for the owner's review, not "a reviewer".
+	// A handed-in order waits for the owner, not "a reviewer": in the
+	// default edition for its merge (review optional), in the governed
+	// edition for its review.
 	in, _ = manualIdleFlow(w, marshal.HandedIn)
-	if from, _ := fromYou(in); from != "order-1 is built: review it" {
+	want := "order-1 is built: review it"
+	if marshal.ManualSafeguardsOptional {
+		want = "order-1 is built: merge it"
+	}
+	if from, _ := fromYou(in); !strings.HasPrefix(from, want) {
 		t.Fatalf("from you with a hand-in = %q", from)
 	}
 	if tasks := flowTasks(in); tasks[0].Waiting == nil || tasks[0].Waiting.Code != vm.WaitOwner {
