@@ -156,16 +156,8 @@ func CheckChanged(m *Map, s *Snapshot, files, taskParts []string) (findings, unk
 		return nil, nil, errNoReader
 	}
 	facts := map[string]*FileFacts{}
-	for start := 0; start < len(code); start += ReadChunk {
-		chunk := code[start:min(start+ReadChunk, len(code))]
-		texts, err := s.readSources(chunk)
-		if err != nil {
-			return nil, nil, err
-		}
-		for _, f := range chunk {
-			one := s.fileFacts(f, texts, ExtractOptions{})
-			facts[f] = &one
-		}
+	if err := s.readSourceFacts(code, ExtractOptions{}, facts); err != nil {
+		return nil, nil, err
 	}
 	allowed := func(owner string) bool {
 		for _, p := range taskParts {

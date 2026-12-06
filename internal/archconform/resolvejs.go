@@ -177,7 +177,7 @@ func (s *Snapshot) jsExtraSites(file, text, masked string, facts *FileFacts) {
 			case literal && c != '`' && callee != "require.resolve" && masked[next] == ')':
 				continue // the specifier pattern reads it
 			case literal:
-				site = Import{Line: lineAt(text, j+1, &at, &line), Spec: text[j+1 : k]}
+				site = Import{Line: lineAt(text, j+1, &at, &line), Spec: strings.Clone(text[j+1 : k])}
 				s.jsResolve(file, dir, &site)
 			default:
 				site = jsComputedSite(text, masked, m[2], j, &at, &line)

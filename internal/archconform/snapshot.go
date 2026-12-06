@@ -41,13 +41,13 @@ type Snapshot struct {
 	// goDirs maps a directory to the in-scope Go files directly in it.
 	goDirs map[string][]string
 	// pyDirs maps a directory to the in-scope Python files directly in it.
-	pyDirs  map[string][]string
-	modules goIndex
-	js      *jsIndex
-	py      *pyIndex
-	digest  string
-	read    func([]string) (map[string]string, error)
-	unread  func(string) string
+	pyDirs      map[string][]string
+	modules     goIndex
+	js          *jsIndex
+	py          *pyIndex
+	digest      string
+	read        func([]string) (map[string]string, error)
+	readImports func([]string, func(path, text, unread string)) error
 }
 
 // NewSnapshot indexes a tree under the exact scope and reads the manifests
@@ -56,7 +56,7 @@ func NewSnapshot(t Tree) (*Snapshot, error) { return newSnapshot(t, Scope{}, fal
 
 func newSnapshot(t Tree, scope Scope, legacyScope bool) (*Snapshot, error) {
 	s := &Snapshot{commit: t.Commit, isFile: map[string]bool{}, isDir: map[string]bool{}, modes: map[string]string{},
-		goDirs: map[string][]string{}, pyDirs: map[string][]string{}, read: t.Read, unread: t.Unread}
+		goDirs: map[string][]string{}, pyDirs: map[string][]string{}, read: t.Read, readImports: t.visitImports}
 	entries := t.Entries
 	if len(entries) == 0 {
 		entries = make([]TreeEntry, 0, len(t.Files))

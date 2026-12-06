@@ -95,6 +95,11 @@ type Tree struct {
 	// result could not be read (too large, or not a file) and is reported
 	// as unknown, never skipped.
 	Read func(paths []string) (map[string]string, error)
+	// ReadImports optionally visits source text for import extraction. It
+	// calls visit in the supplied order before reading the next file, with
+	// an unread reason for a file it cannot read. Missing paths are omitted. The
+	// caller must retain only extracted facts, not the source text.
+	ReadImports func(paths []string, visit func(path, text, unread string)) error
 	// Entries are the same paths with their Git mode and object ID. When
 	// set, Files may be left empty. They let the exact check read through a
 	// symbolic link, name a submodule, and identify the snapshot.
@@ -104,7 +109,30 @@ type Tree struct {
 	Unread func(path string) string
 }
 
-// ReadChunk is how many files CheckTree asks Read for at a time.
+func (t Tree) visitImports(paths []string, visit func(path, text, unread string)) error {
+	if len(paths) == 0 {
+		return nil
+	}
+	if t.ReadImports != nil {
+		return t.ReadImports(paths, visit)
+	}
+	texts, err := t.Read(paths)
+	if err != nil {
+		return err
+	}
+	for _, f := range paths {
+		if text, ok := texts[f]; ok {
+			visit(f, text, "")
+		} else if t.Unread != nil {
+			if why := t.Unread(f); why != "" {
+				visit(f, "", why)
+			}
+		}
+	}
+	return nil
+}
+
+// ReadChunk is how many paths the architecture engine asks for at a time.
 const ReadChunk = 512
 
 // LanguageCount is how many in-scope files of one language were seen and how
@@ -226,33 +254,41 @@ func CheckTree(c projectcontext.Contract, t Tree) (Report, error) {
 	}
 	for start := 0; start < len(queue); start += ReadChunk {
 		chunk := queue[start:min(start+ReadChunk, len(queue))]
-		texts, err := t.Read(chunk)
+		seen := make(map[string]string, len(chunk))
+		var importUnknowns []Finding
+		err := t.visitImports(chunk, func(f, text, unread string) {
+			seen[f] = unread
+			if unread != "" {
+				return
+			}
+			findings, unknowns := CheckFilesIn(m, []string{f}, nil, res, func(p string) (string, bool) { return text, p == f })
+			importUnknowns = append(importUnknowns, unknowns...)
+			for _, finding := range findings {
+				if finding.Kind == KindUndeclaredDependency {
+					r.Edges = append(r.Edges, finding)
+				} else {
+					r.Findings = append(r.Findings, finding)
+				}
+			}
+			language, _ := Language(f)
+			count := r.Languages[language]
+			count.Checked++
+			r.Languages[language] = count
+			r.Checked++
+		})
 		if err != nil {
 			return r, err
 		}
 		for _, f := range chunk {
-			if _, ok := texts[f]; !ok {
-				r.Unknown = append(r.Unknown, Finding{Kind: KindUnread, File: f, Part: m.Owner(f), Reason: "too large or not a regular file"})
+			why, ok := seen[f]
+			if !ok {
+				why = "too large or not a regular file"
+			}
+			if why != "" {
+				r.Unknown = append(r.Unknown, Finding{Kind: KindUnread, File: f, Part: m.Owner(f), Reason: why})
 			}
 		}
-		findings, unknowns := CheckFilesIn(m, chunk, nil, res, func(p string) (string, bool) { text, ok := texts[p]; return text, ok })
-		r.Unknown = append(r.Unknown, unknowns...)
-		for _, f := range findings {
-			if f.Kind == KindUndeclaredDependency {
-				r.Edges = append(r.Edges, f)
-			} else {
-				r.Findings = append(r.Findings, f)
-			}
-		}
-		for _, f := range chunk {
-			if _, ok := texts[f]; ok {
-				language, _ := Language(f)
-				count := r.Languages[language]
-				count.Checked++
-				r.Languages[language] = count
-				r.Checked++
-			}
-		}
+		r.Unknown = append(r.Unknown, importUnknowns...)
 	}
 	if m.EnforcesDependencies() {
 		r.Findings = append(r.Findings, r.Edges...)

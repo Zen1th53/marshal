@@ -37,6 +37,7 @@ func maskJS(src string) (string, bool) {
 	depth := 0
 	prev := byte(0) // last significant code byte
 	word := ""      // last identifier or keyword
+	wordStart := 0
 	i := 0
 	scanTemplate := func(start int) int {
 		// start is just after the opening backtick or the closing brace of
@@ -141,9 +142,9 @@ func maskJS(src string) (string, bool) {
 		switch {
 		case isIdentByte(c):
 			if !isIdentByte(prev) || i == 0 || !isIdentByte(b[i-1]) {
-				word = ""
+				wordStart = i
 			}
-			word += string(c)
+			word = src[wordStart : i+1]
 			prev = c
 		case c == ' ' || c == '\t' || c == '\n' || c == '\r':
 		default:

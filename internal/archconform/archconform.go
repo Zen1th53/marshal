@@ -435,7 +435,7 @@ func CheckFilesIn(m *Map, files []string, taskParts []string, res Resolution, re
 				continue
 			}
 			seen[used] = true
-			findings = append(findings, Finding{Kind: KindUndeclaredDependency, File: f, Part: owner, Uses: used, Import: target.spec})
+			findings = append(findings, Finding{Kind: KindUndeclaredDependency, File: f, Part: owner, Uses: used, Import: strings.Clone(target.spec)})
 		}
 	}
 	return findings, unknowns
