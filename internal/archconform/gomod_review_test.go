@@ -17,6 +17,8 @@ func TestGoReviewModuleSelection(t *testing.T) {
 		{name: "workspace override", directives: require + "\nreplace example.org/dep => ./a\n", work: "go 1.26\n\nuse .\n\nreplace example.org/dep => ./b\n", aMod: dep, edge: "main.go: app -> b"},
 		{name: "local replacement declares another path", directives: require + "\nreplace example.org/dep => ./a\n", aMod: "module example.org/other\n\ngo 1.26\n", edge: "main.go: app -> a"},
 		{name: "workspace wildcard overrides exact replacement", directives: require + "\nreplace example.org/dep v1.0.0 => ./a\n", work: "go 1.26\n\nuse .\n\nreplace example.org/dep => ./b\n", aMod: dep, edge: "main.go: app -> b"},
+		{name: "workspace replacement for another version", directives: require + "\nreplace example.org/dep v1.0.0 => ./a\n", work: "go 1.26\n\nuse .\n\nreplace example.org/dep v1.1.0 => ./b\n", aMod: dep, edge: "main.go: app -> a"},
+		{name: "only replacement is for another version", directives: require + "\nreplace example.org/dep v1.1.0 => ./b\n", aMod: dep, unknown: true},
 		{name: "version-specific replacement beats wildcard", directives: require + "\nreplace example.org/dep v1.0.0 => ./a\nreplace example.org/dep => ./b\n", aMod: dep, edge: "main.go: app -> a"},
 		{name: "conflicting duplicate replacements", directives: require + "\nreplace example.org/dep v1.0.0 => ./a\nreplace example.org/dep v1.0.0 => ./b\n", aMod: dep, unknown: true},
 		{name: "identical duplicate replacements", directives: require + "\nreplace example.org/dep => ./a\nreplace example.org/dep => ./a\n", aMod: dep, edge: "main.go: app -> a"},

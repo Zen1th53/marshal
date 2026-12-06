@@ -271,26 +271,18 @@ func (s *Snapshot) goPackage(set *goModuleSet, spec string) (dir, reason string)
 	if dir != "" || reason != "" {
 		return dir, reason
 	}
+	if set.graphIncomplete {
+		return "", ReasonGoModuleUnavailable
+	}
 	dir, reason = s.goPackageIn(set, set.graph, spec)
 	if dir != "" || reason != "" {
 		return dir, reason
 	}
-	if set.graphIncomplete {
-		return "", ReasonGoModuleUnavailable
-	}
 
-	for prefix := spec; prefix != "." && prefix != "/"; prefix = path.Dir(prefix) {
-		// In module mode, -mod=mod may add a requirement using the
-		// highest replaced version of an otherwise missing module.
-		if version, replaced := set.highest[prefix]; replaced && set.work == nil &&
-			(set.graph[prefix] == "" || semver.Compare(version, set.graph[prefix]) > 0) && set.main[prefix] == "" {
-			at, why := s.goReplacementDir(set, module.Version{Path: prefix, Version: version})
-			if why != "" {
-				return "", why
-			}
-			if candidate := s.goPackageDir(spec, prefix, at); candidate != "" {
-				return candidate, ""
-			}
+	if set.work == nil {
+		dir, reason = s.goPackageFromNewRequirement(set, spec)
+		if dir != "" || reason != "" {
+			return dir, reason
 		}
 	}
 	for prefix := spec; prefix != "." && prefix != "/"; prefix = path.Dir(prefix) {
@@ -315,7 +307,34 @@ func (s *Snapshot) goPackage(set *goModuleSet, spec string) (dir, reason string)
 	return "", ""
 }
 
+// In -mod=mod mode, Go can add a requirement for a replaced module after
+// the selected modules fail to supply the package. A selected version
+// outside the repository cannot be checked for that absence.
+func (s *Snapshot) goPackageFromNewRequirement(set *goModuleSet, spec string) (dir, reason string) {
+	for prefix := spec; prefix != "." && prefix != "/"; prefix = path.Dir(prefix) {
+		version, replaced := set.highest[prefix]
+		if !replaced || set.main[prefix] != "" {
+			continue
+		}
+		if selected := set.graph[prefix]; selected != "" {
+			at, _ := s.goReplacementDir(set, module.Version{Path: prefix, Version: selected})
+			if at == "" || semver.Compare(version, selected) <= 0 {
+				continue
+			}
+		}
+		at, why := s.goReplacementDir(set, module.Version{Path: prefix, Version: version})
+		if why != "" {
+			return "", why
+		}
+		if candidate := s.goPackageDir(spec, prefix, at); candidate != "" {
+			return candidate, ""
+		}
+	}
+	return "", ""
+}
+
 func (s *Snapshot) goPackageIn(set *goModuleSet, versions map[string]string, spec string) (dir, reason string) {
+	possibleExternal := false
 	for prefix := spec; prefix != "." && prefix != "/"; prefix = path.Dir(prefix) {
 		at := set.main[prefix]
 		if version := versions[prefix]; at == "" && version != "" {
@@ -323,6 +342,7 @@ func (s *Snapshot) goPackageIn(set *goModuleSet, versions map[string]string, spe
 			if reason != "" {
 				return "", reason
 			}
+			possibleExternal = possibleExternal || at == ""
 		}
 		if candidate := s.goPackageDir(spec, prefix, at); candidate != "" {
 			if dir != "" && dir != candidate {
@@ -330,6 +350,9 @@ func (s *Snapshot) goPackageIn(set *goModuleSet, versions map[string]string, spe
 			}
 			dir = candidate
 		}
+	}
+	if dir != "" && possibleExternal {
+		return "", ReasonGoModuleUnavailable
 	}
 	return dir, ""
 }
