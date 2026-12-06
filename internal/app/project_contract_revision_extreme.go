@@ -173,7 +173,7 @@ func validateExactCoverage(ctx context.Context, root string, proposed projectcon
 			}
 			return nil
 		case snapshot.Digest() == proposed.Compiled.Snapshot:
-			if problem := projectcontext.HierarchyProblemInTree(proposed.Components, snapshot.IsDir); problem != "" {
+			if problem := snapshot.HierarchyProblem(proposed.Components); problem != "" {
 				return fmt.Errorf("%w: %s: %s", projectcontext.ErrInvalid, rule, problem)
 			}
 			return nil

@@ -163,7 +163,7 @@ func checkFilesExact(m *Map, files []string, taskParts []string, s *Snapshot, re
 // ownership and task rules. taskParts limits where a task may write; nil
 // means no task.
 func CheckChanged(m *Map, s *Snapshot, files, taskParts []string) (findings, unknowns []Finding, err error) {
-	if problem := projectcontext.HierarchyProblemInTree(m.contract.Components, s.IsDir); problem != "" {
+	if problem := s.HierarchyProblem(m.contract.Components); problem != "" {
 		findings = append(findings, Finding{Kind: KindInvalidHierarchy, Reason: problem})
 	}
 	var code []string
@@ -335,7 +335,7 @@ func CheckExtraction(c projectcontext.Contract, x *Extraction) (Report, error) {
 	s := x.snap
 	r := Report{Commit: s.commit, Contract: fmt.Sprintf("%s rev %d", c.ID, c.Revision), Snapshot: s.digest, Findings: []Finding{}, Unknown: []Finding{}, UnknownCounts: map[string]int{}, Languages: map[string]LanguageCount{}, UnimplementedParts: []string{}}
 	m := NewMap(c)
-	if problem := projectcontext.HierarchyProblemInTree(c.Components, s.IsDir); problem != "" {
+	if problem := s.HierarchyProblem(c.Components); problem != "" {
 		r.Findings = append(r.Findings, Finding{Kind: KindInvalidHierarchy, Reason: problem})
 	}
 	for _, tie := range m.Ties() {
@@ -497,6 +497,13 @@ func (s *Snapshot) pathMatches(p string) bool {
 	return s.isFile[p] || s.isDir[p]
 }
 
+// HierarchyProblem checks component containment against the tree's entries.
+func (s *Snapshot) HierarchyProblem(components []projectcontext.Component) string {
+	return projectcontext.HierarchyProblemInTree(components, func(p string) bool {
+		return s.isDir[p] || s.modes[p] == modeSubmodule
+	})
+}
+
 // hasDirectFile reports whether a directory holds a file directly.
 func (s *Snapshot) hasDirectFile(dir string) bool {
 	prefix := dir + "/"
@@ -592,7 +599,7 @@ func Admit(c projectcontext.Contract, s *Snapshot) Admission {
 	}
 	m := NewMap(marked)
 	a := Admission{
-		Hierarchy: projectcontext.HierarchyProblemInTree(c.Components, s.IsDir),
+		Hierarchy: s.HierarchyProblem(c.Components),
 		Ties:      m.Ties(),
 	}
 	for _, v := range c.Components {

@@ -374,3 +374,16 @@ func TestSyncAdoptionKeepsAnActivePartWithOnlyDuplicatedTiedPaths(t *testing.T) 
 		t.Fatal("adoption resolved a tie without another path to keep")
 	}
 }
+
+func TestSyncAdoptionRetainsDirectoryPathAboveDottedChild(t *testing.T) {
+	child := part("child", "pkg/sub.v2")
+	child.Parent = "second"
+	c := compiled(part("first", "pkg"), part("second", "pkg", "pkg/*"), child)
+	c.Compiled = nil
+	out := syncOf(t, c, map[string]string{
+		"go.mod": "module example.com/app\n", "pkg/a.go": "package pkg\n", "pkg/sub.v2/b.go": "package sub\n",
+	})
+	if len(out.DroppedPaths) > 0 || out.Admission.Hierarchy != "" {
+		t.Fatalf("sync broke the hierarchy: dropped %v, hierarchy %q", out.DroppedPaths, out.Admission.Hierarchy)
+	}
+}
