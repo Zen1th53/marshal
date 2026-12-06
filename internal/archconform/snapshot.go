@@ -179,28 +179,31 @@ func (s *Snapshot) readGoModules() error {
 	if len(manifests) == 0 || s.read == nil {
 		return nil
 	}
-	texts, err := readAll(s.read, manifests)
-	if err != nil {
-		return err
-	}
-	for _, f := range manifests {
-		dir := path.Dir(f)
-		text, ok := texts[f]
-		if !ok {
-			continue
+	for start := 0; start < len(manifests); start += ReadChunk {
+		chunk := manifests[start:min(start+ReadChunk, len(manifests))]
+		texts, err := s.read(chunk)
+		if err != nil {
+			return err
 		}
-		if path.Base(f) == "go.work" {
-			s.modules.works[dir] = goWorkUses(text, dir)
-			continue
-		}
-		mod := parseGoMod(text, dir)
-		if mod.module == "" {
-			continue
-		}
-		s.modules.byDir[dir] = mod.module
-		s.modules.byPath[mod.module] = append(s.modules.byPath[mod.module], dir)
-		if len(mod.replaces) > 0 {
-			s.modules.replaces[dir] = mod.replaces
+		for _, f := range chunk {
+			dir := path.Dir(f)
+			text, ok := texts[f]
+			if !ok {
+				continue
+			}
+			if path.Base(f) == "go.work" {
+				s.modules.works[dir] = goWorkUses(text, dir)
+				continue
+			}
+			mod := parseGoMod(text, dir)
+			if mod.module == "" {
+				continue
+			}
+			s.modules.byDir[dir] = mod.module
+			s.modules.byPath[mod.module] = append(s.modules.byPath[mod.module], dir)
+			if len(mod.replaces) > 0 {
+				s.modules.replaces[dir] = mod.replaces
+			}
 		}
 	}
 	for module, dirs := range s.modules.byPath {

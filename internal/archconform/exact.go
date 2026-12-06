@@ -96,7 +96,7 @@ func (m *Map) fileFindings(s *Snapshot, file, owner string, facts *FileFacts, ob
 	}
 	for _, site := range facts.Imports {
 		if site.Unknown != "" {
-			unknowns = append(unknowns, Finding{Kind: KindUnresolvedImport, File: file, Part: owner, Import: site.Spec, Line: site.Line, Reason: site.Unknown})
+			unknowns = append(unknowns, Finding{Kind: KindUnresolvedImport, File: file, Part: owner, Import: site.Spec, Line: site.Line, Reason: site.Unknown, Constraint: site.Constraint})
 		}
 	}
 	seen := map[string]bool{}
@@ -108,7 +108,7 @@ func (m *Map) fileFindings(s *Snapshot, file, owner string, facts *FileFacts, ob
 			return
 		}
 		seen[used] = true
-		edges = append(edges, Finding{Kind: KindUndeclaredDependency, File: file, Part: owner, Uses: used, Import: site.Spec, Line: site.Line})
+		edges = append(edges, Finding{Kind: KindUndeclaredDependency, File: file, Part: owner, Uses: used, Import: site.Spec, Line: site.Line, Constraint: site.Constraint})
 	})
 	return edges, unknowns
 }

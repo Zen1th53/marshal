@@ -61,6 +61,13 @@ func ReadBlobs(ctx context.Context, dir, commit string, files []string, limit in
 	return out, err
 }
 
+// VisitImportBlobs streams the named files at commit to the import extractor.
+// The visitor consumes each file before the next read and receives the reason
+// for unread files. Paths absent at commit are omitted.
+func VisitImportBlobs(ctx context.Context, dir, commit string, paths []string, visit func(path, text, unread string)) error {
+	return visitBlobs(ctx, dir, commit, paths, ImportByteLimit, visit)
+}
+
 func visitBlobs(ctx context.Context, dir, commit string, files []string, limit int64, visit func(path, text, unread string)) error {
 	var input strings.Builder
 	for _, f := range files {
@@ -220,7 +227,7 @@ func FromEntries(ctx context.Context, dir, commit string, entries []archconform.
 			return blobs.Texts, nil
 		},
 		ReadImports: func(paths []string, visit func(path, text, unread string)) error {
-			return visitBlobs(ctx, dir, commit, paths, ImportByteLimit, visit)
+			return VisitImportBlobs(ctx, dir, commit, paths, visit)
 		},
 		Unread: func(p string) string {
 			mu.Lock()

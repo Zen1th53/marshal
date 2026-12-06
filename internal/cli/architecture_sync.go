@@ -129,7 +129,11 @@ func architectureSyncText(r app.GeneratedRevision, register bool) string {
 					fmt.Fprintf(&b, "      and %d more import sites\n", len(use.Sites)-3)
 					break
 				}
-				fmt.Fprintf(&b, "      %s:%d imports %s\n", site.File, site.Line, site.Import)
+				only := ""
+				if site.Constraint != "" {
+					only = " (only in builds with " + site.Constraint + ")"
+				}
+				fmt.Fprintf(&b, "      %s:%d imports %s%s\n", site.File, site.Line, site.Import, only)
 			}
 		}
 		b.WriteString("  Allow one in this revision with --allow from:to, or return the change to the worker.\n")

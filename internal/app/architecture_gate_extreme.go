@@ -279,11 +279,9 @@ func architectureIntroducedUses(ctx context.Context, dir string, m *archconform.
 	return introduced, unknowns, nil
 }
 
-// architectureCheckFiles reads files at commit (bounded, streamed, in chunks
-// of archconform.ReadChunk so no more than one chunk of sources is held at
-// once) and checks them. A file that exists at commit but could not be read
-// is an unread unknown, never a file with no imports; a file absent there is
-// left out.
+// architectureCheckFiles checks changed files and streams their imports one
+// source file at a time. Files that cannot be read carry an unread reason.
+// Files absent at commit are still held to the ownership and task rules.
 func architectureCheckFiles(ctx context.Context, dir string, m *archconform.Map, commit string, files, taskParts []string, modules archconform.GoModules) (findings, unknowns []archconform.Finding, err error) {
 	sorted := append([]string(nil), files...)
 	sort.Strings(sorted)
@@ -308,15 +306,32 @@ func architectureCheckFiles(ctx context.Context, dir string, m *archconform.Map,
 				code = append(code, f)
 			}
 		}
-		blobs, err := readArchitectureBlobs(ctx, dir, commit, code, conformanceByteLimit)
+		type fileCheck struct {
+			findings, unknowns []archconform.Finding
+			unread             string
+		}
+		checked := make(map[string]fileCheck, len(code))
+		err := visitArchitectureImportBlobs(ctx, dir, commit, code, func(file, text, unread string) {
+			f, u := archconform.CheckFilesIn(m, []string{file}, taskParts, res, func(p string) (string, bool) {
+				return text, p == file && unread == ""
+			})
+			checked[file] = fileCheck{findings: f, unknowns: u, unread: unread}
+		})
 		if err != nil {
 			return nil, nil, fmt.Errorf("architecture: cannot read files at %s: %w", commit, err)
 		}
-		read := func(p string) (string, bool) { text, ok := blobs.Texts[p]; return text, ok }
-		f, u := archconform.CheckFilesIn(m, chunk, taskParts, res, read)
-		findings, unknowns = append(findings, f...), append(unknowns, u...)
+		for _, file := range chunk {
+			check, ok := checked[file]
+			if !ok {
+				check.findings, check.unknowns = archconform.CheckFilesIn(m, []string{file}, taskParts, res, func(string) (string, bool) {
+					return "", false
+				})
+			}
+			findings = append(findings, check.findings...)
+			unknowns = append(unknowns, check.unknowns...)
+		}
 		for _, file := range code {
-			if why, unread := blobs.Unread[file]; unread {
+			if why := checked[file].unread; why != "" {
 				unknowns = append(unknowns, archconform.Finding{Kind: archconform.KindUnread, File: file, Part: m.Owner(file), Reason: why})
 			}
 		}

@@ -111,8 +111,10 @@ func TestCommitAndWorkingTreeAgree(t *testing.T) {
 func TestLargeFileIsUnreadWithAReason(t *testing.T) {
 	root := t.TempDir()
 	git(t, root, "init", "-q")
-	write(t, root, "big.go", "package big\n// "+strings.Repeat("x", ByteLimit)+"\n")
+	write(t, root, "big.go", "package big\n// "+strings.Repeat("x", ImportByteLimit)+"\n")
 	write(t, root, "small.go", "package small\n")
+	// A generated file of a few megabytes is read whole.
+	write(t, root, "generated.go", "package generated\n// "+strings.Repeat("x", 3<<20)+"\n")
 	git(t, root, "add", "-A")
 	git(t, root, "commit", "-q", "-m", "base")
 	ctx := context.Background()
@@ -125,18 +127,23 @@ func TestLargeFileIsUnreadWithAReason(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, tree := range map[string]archconform.Tree{"commit": committed, "working tree": working} {
-		texts, err := tree.Read([]string{"big.go", "small.go"})
+		texts := map[string]int{}
+		unread := map[string]string{}
+		err := tree.ReadImports([]string{"big.go", "small.go", "generated.go"}, func(file, text, why string) {
+			if why == "" {
+				texts[file] = len(text)
+			} else {
+				unread[file] = why
+			}
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, read := texts["big.go"]; read || texts["small.go"] == "" {
-			t.Fatalf("%s: texts = %d", name, len(texts))
+		if _, read := texts["big.go"]; read || texts["small.go"] != len("package small\n") || texts["generated.go"] < 3<<20 {
+			t.Fatalf("%s: texts = %v", name, texts)
 		}
-		if why := tree.Unread("big.go"); why != "larger than 512 KiB" {
-			t.Fatalf("%s: reason = %q", name, why)
-		}
-		if why := tree.Unread("small.go"); why != "" {
-			t.Fatalf("%s: a read file has a reason: %q", name, why)
+		if len(unread) != 1 || unread["big.go"] != "larger than 16 MiB" {
+			t.Fatalf("%s: unread = %v", name, unread)
 		}
 	}
 }

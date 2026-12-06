@@ -63,6 +63,9 @@ type Finding struct {
 	Shared []string `json:"shared,omitempty"`
 	// Target is the repository path the import names.
 	Target string `json:"target,omitempty"`
+	// Constraint is the build constraint of the importing file, when the
+	// use exists only in some builds.
+	Constraint string `json:"constraint,omitempty"`
 }
 
 func (f Finding) String() string {
@@ -73,6 +76,9 @@ func (f Finding) String() string {
 		return fmt.Sprintf("%s belongs to part %s, outside this task's parts (%s)", f.File, f.Part, f.TaskParts)
 	case KindUndeclaredDependency:
 		text := fmt.Sprintf("%s in part %s uses part %s (%s), but the architecture declares no %s → %s dependency", f.File, f.Part, f.Uses, f.Import, f.Part, f.Uses)
+		if f.Constraint != "" {
+			text += " (only in builds with " + f.Constraint + ")"
+		}
 		if len(f.Shared) > 1 {
 			text += fmt.Sprintf("; %s is shared by parts %s, and %s depends on none of them", f.Target, strings.Join(f.Shared, ", "), f.Part)
 		}
@@ -140,6 +146,8 @@ func reasonText(reason string) string {
 		return "the tree does not establish a link to a workspace member"
 	case ReasonPackageNotExported:
 		return "the package does not export that subpath for this request"
+	case ReasonModuleMismatch:
+		return "a replace directive points it at a directory with no go.mod that declares that module"
 	}
 	return reason
 }

@@ -6,8 +6,7 @@
 
 - **TypeScript and JavaScript module resolution.** Compiled architectures
   read TypeScript project settings, workspace packages, and package import
-  and export maps. The import checker reads source up to 16 MiB one file
-  at a time.
+  and export maps.
 - **Marshal drafts the architecture's structure itself.** When you open the
   architecture and none is accepted or waiting, Marshal drafts one from the
   code and shows it at once, with no model: parts are directories (the
@@ -90,6 +89,14 @@
   inside them.
 - **The check lists a declared path that matches no file** (`missing_path`),
   and reads a symbolic link through to a file of the tree.
+- **Go files are read exactly.** Import extraction streams source files
+  of up to 16 MiB one at a time, including large generated files. Every Go file
+  is read whatever its build constraint, and a use found in a file built
+  only in some builds says so: `(only in builds with windows)`. A `replace`
+  directive that points at a directory whose `go.mod` declares another
+  module is undecided (`go_module_mismatch`) instead of being charged to
+  that directory. A Go file under `testdata` or a `_` directory that does
+  not parse is a note and does not hold the status.
 - **`tools/archbench`**, a development tool that dumps what the architecture
   engine extracts from a repository so an outside scorer can compare it with
   an independent truth, with a small synthetic corpus held to exactly.

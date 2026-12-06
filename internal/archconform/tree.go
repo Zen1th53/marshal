@@ -131,15 +131,15 @@ type Tree struct {
 	// as unknown, never skipped.
 	Read func(paths []string) (map[string]string, error)
 	// ReadImports optionally visits source text for import extraction. It
-	// calls visit in the supplied order before reading the next file, with
-	// an unread reason for a file it cannot read. Missing paths are omitted. The
-	// caller must retain only extracted facts, not the source text.
+	// calls visit before reading the next file, in the supplied order.
+	// Files over the import limit and other unread files have a reason.
+	// Missing paths are omitted. The caller retains only extracted facts.
 	ReadImports func(paths []string, visit func(path, text, unread string)) error
 	// Entries are the same paths with their Git mode and object ID. When
 	// set, Files may be left empty. They let the exact check read through a
 	// symbolic link, name a submodule, and identify the snapshot.
 	Entries []TreeEntry
-	// Unread says why Read left a path out ("larger than 16 MiB"), or "".
+	// Unread says why Read left a path out ("larger than 512 KiB"), or "".
 	// It is optional.
 	Unread func(path string) string
 }

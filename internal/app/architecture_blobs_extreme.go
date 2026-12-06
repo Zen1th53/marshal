@@ -21,11 +21,35 @@ type architectureBlobs = archtree.Blobs
 // held in memory. Anything else that fails is an error, never a file read
 // as empty.
 func readArchitectureBlobs(ctx context.Context, dir, commit string, files []string, limit int64) (architectureBlobs, error) {
-	out := architectureBlobs{Texts: map[string]string{}, Unread: map[string]string{}}
+	unread := map[string]string{}
+	asked, err := architectureRegularBlobPaths(ctx, dir, commit, files, unread)
+	if err != nil {
+		return architectureBlobs{Texts: map[string]string{}, Unread: unread}, err
+	}
+	blobs, err := archtree.ReadBlobs(ctx, dir, commit, asked, limit)
+	maps.Copy(blobs.Unread, unread)
+	return blobs, err
+}
+
+// visitArchitectureImportBlobs streams source for the legacy gate, which
+// reports links and submodules as unread.
+func visitArchitectureImportBlobs(ctx context.Context, dir, commit string, files []string, visit func(file, text, unread string)) error {
+	unread := map[string]string{}
+	asked, err := architectureRegularBlobPaths(ctx, dir, commit, files, unread)
+	if err != nil {
+		return err
+	}
+	for f, why := range unread {
+		visit(f, "", why)
+	}
+	return archtree.VisitImportBlobs(ctx, dir, commit, asked, visit)
+}
+
+func architectureRegularBlobPaths(ctx context.Context, dir, commit string, files []string, unread map[string]string) ([]string, error) {
 	named := make([]string, 0, len(files))
 	for _, f := range files {
 		if strings.ContainsAny(f, "\r\n") {
-			out.Unread[f] = "its name has a line break"
+			unread[f] = "its name has a line break"
 			continue
 		}
 		named = append(named, f)
@@ -34,19 +58,17 @@ func readArchitectureBlobs(ctx context.Context, dir, commit string, files []stri
 	// snapshot uses the shared blob reader directly with its own modes.
 	modes, err := architectureEntryModes(ctx, dir, commit, named)
 	if err != nil {
-		return out, err
+		return nil, err
 	}
 	asked := make([]string, 0, len(named))
 	for _, f := range named {
 		if mode := modes[f]; mode == "120000" || mode == "160000" {
-			out.Unread[f] = "not a regular file"
+			unread[f] = "not a regular file"
 			continue
 		}
 		asked = append(asked, f)
 	}
-	blobs, err := archtree.ReadBlobs(ctx, dir, commit, asked, limit)
-	maps.Copy(blobs.Unread, out.Unread)
-	return blobs, err
+	return asked, nil
 }
 
 // architectureEntryModesBatch bounds how many paths one ls-tree is given.

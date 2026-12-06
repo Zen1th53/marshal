@@ -1,0 +1,160 @@
+# A Go workspace of several modules: a go.work, replace directives in block
+# and line form, a replaced directory whose go.mod declares another module,
+# files built only in some builds, directories the go command ignores, and
+# symbolic links.
+-- go.work --
+go 1.22
+
+use (
+	.
+	./tools/gen // the generator in use
+)
+-- go.mod --
+module example.test/shop // the root module
+
+go 1.22
+
+require (
+	example.test/lib v0.0.0
+	example.test/moved v0.0.0
+)
+
+replace (
+	example.test/lib => ./libs/lib // a local copy
+	example.test/moved v0.0.0 => ./libs/moved
+)
+
+replace example.test/remote => example.test/fork v1.0.0
+-- main.go --
+package main
+
+import (
+	"example.test/gen"
+	"example.test/lib/text"
+	"example.test/moved/thing"
+	"example.test/remote/x"
+)
+
+func main() {
+	gen.Run()
+	_ = text.Title
+	_ = thing.Thing
+	_ = x.Remote
+}
+-- open_windows.go --
+//go:build cgo
+
+package main
+
+import "example.test/lib/words"
+
+var _ = words.Count
+-- open_linux_arm64.go --
+package main
+
+import "example.test/lib/words"
+
+var _ = words.Count
+-- libs/lib/go.mod --
+module example.test/lib
+
+go 1.22
+-- libs/lib/text/text.go --
+package text
+
+import (
+	"strings"
+
+	"example.test/lib/words"
+)
+
+func Title(s string) string { return strings.ToUpper(s[:words.Count(s)]) }
+-- libs/lib/words/words.go --
+package words
+
+func Count(s string) int { return len(s) }
+-- libs/lib/text/testdata/broken.go --
+package broken
+
+import (
+	"never closed
+-- libs/lib/text/testdata/sample.go --
+package sample
+
+import "example.test/lib/words"
+
+var _ = words.Count
+-- libs/lib/_drafts/draft.go --
+//go:build ignore
+
+package drafts
+
+import "example.test/lib/text"
+
+var _ = text.Title
+-- libs/moved/go.mod --
+module example.test/renamed
+
+go 1.22
+-- libs/moved/thing/thing.go --
+package thing
+
+const Thing = 1
+-- archive/gen/go.mod --
+module example.test/gen
+
+go 1.22
+-- archive/gen/gen.go --
+package gen
+
+func Run() {}
+-- tools/gen/go.mod --
+module example.test/gen
+
+go 1.22
+
+replace example.test/lib => ../../libs/lib
+-- tools/gen/gen.go --
+package gen
+
+import "example.test/lib/text"
+
+func Run() { _ = text.Title }
+-- link tools/gen/linked.go -> ../../libs/lib/text/text.go --
+-- link tools/gen/outside.go -> ../../../elsewhere/x.go --
+-- EXPECT.json --
+{
+ "sources": ["archive/gen/gen.go", "libs/lib/_drafts/draft.go", "libs/lib/text/testdata/broken.go", "libs/lib/text/testdata/sample.go", "libs/lib/text/text.go",
+  "libs/lib/words/words.go", "libs/moved/thing/thing.go", "main.go", "open_linux_arm64.go", "open_windows.go", "tools/gen/gen.go", "tools/gen/linked.go", "tools/gen/outside.go"],
+ "uses": [
+  ["main.go", "tools/gen"],
+  ["main.go", "libs/lib/text"],
+  ["open_windows.go", "libs/lib/words"],
+  ["open_linux_arm64.go", "libs/lib/words"],
+  ["libs/lib/text/text.go", "libs/lib/words"],
+  ["libs/lib/text/testdata/sample.go", "libs/lib/words"],
+  ["libs/lib/_drafts/draft.go", "libs/lib/text"],
+  ["tools/gen/gen.go", "libs/lib/text"],
+  ["tools/gen/linked.go", "libs/lib/words"]
+ ],
+ "unknown": [["main.go", "example.test/moved/thing", "go_module_mismatch"]],
+ "constraints": [
+  ["open_windows.go", "example.test/lib/words", "windows && cgo"],
+  ["open_linux_arm64.go", "example.test/lib/words", "linux && arm64"],
+  ["libs/lib/_drafts/draft.go", "example.test/lib/text", "ignore"]
+ ],
+ "notes": ["libs/lib/text/testdata/broken.go"],
+ "unread": ["tools/gen/outside.go"],
+ "part_edges": [
+  ["main.go", "tools/gen"],
+  ["main.go", "libs/lib/text"],
+  ["open_windows.go", "libs/lib/words"],
+  ["open_linux_arm64.go", "libs/lib/words"],
+  ["libs/lib/text/text.go", "libs/lib/words"],
+  ["libs/lib/text/testdata/sample.go", "libs/lib/words"],
+  ["libs/lib/_drafts/draft.go", "libs/lib/text"],
+  ["tools/gen/gen.go", "libs/lib/text"],
+  ["tools/gen/linked.go", "libs/lib/words"]
+ ],
+ "status": "DRIFTED"
+}

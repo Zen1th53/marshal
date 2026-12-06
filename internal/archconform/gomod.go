@@ -143,7 +143,12 @@ func GoModule(gomod string) string { return parseGoMod(gomod, ".").module }
 // importing module's own go.mod decides first (a replace directive pointing
 // at a local directory, then the module itself), then a go.work at or above
 // the importing module, then the shallowest declaring directory.
-func (s *Snapshot) goPackage(file, spec string) (dir string, local bool) {
+//
+// mismatch is set when a replace directive points the import at a
+// directory whose go.mod declares another module path, or that has no
+// go.mod: the go command refuses that build, so the import is charged to
+// nobody.
+func (s *Snapshot) goPackage(file, spec string) (dir string, local, mismatch bool) {
 	own, hasOwn := s.moduleOf(file)
 	best := ""
 	consider := func(module string) {
@@ -160,12 +165,15 @@ func (s *Snapshot) goPackage(file, spec string) (dir string, local bool) {
 		}
 	}
 	if best == "" {
-		return "", false
+		return "", false, false
 	}
 	at := ""
 	switch {
 	case hasOwn && s.modules.replaces[own][best] != "":
 		at = s.modules.replaces[own][best]
+		if declared, has := s.modules.byDir[at]; has && declared != best || !has && !s.isFile[path.Join(at, "go.mod")] {
+			return "", true, true
+		}
 	case hasOwn && s.modules.byDir[own] == best:
 		at = own
 	default:
@@ -188,7 +196,7 @@ func (s *Snapshot) goPackage(file, spec string) (dir string, local bool) {
 		}
 	}
 	if at == "" {
-		return "", false
+		return "", false, false
 	}
-	return clean(path.Join(at, strings.TrimPrefix(strings.TrimPrefix(spec, best), "/"))), true
+	return clean(path.Join(at, strings.TrimPrefix(strings.TrimPrefix(spec, best), "/"))), true, false
 }
