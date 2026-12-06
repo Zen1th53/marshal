@@ -31,6 +31,13 @@ type SettingPayload struct {
 	Model      string `json:"model,omitempty"`
 	ApprovalID string `json:"approvalId,omitempty"`
 	Text       string `json:"text,omitempty"`
+	// Memory ops only (memory/confirm, memory/edit, memory/reject,
+	// memory/tombstone): the record's compare-and-set and the new content.
+	MemoryRevision int64  `json:"memoryRevision,omitempty"`
+	MemoryDigest   string `json:"memoryDigest,omitempty"`
+	Category       string `json:"category,omitempty"`
+	Title          string `json:"title,omitempty"`
+	Body           string `json:"body,omitempty"`
 }
 type Confirmation struct {
 	Digest   string `json:"digest"`
@@ -272,7 +279,19 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 		return
 	}
 	key, value := c.Payload.Key, c.Payload.Value
+	if !IsMemoryOp(c.Op) && !memoryFieldsEmpty(c.Payload) {
+		refuse(w, 400, "Memory fields belong to memory operations only.")
+		return
+	}
 	switch c.Op {
+	case "memory/confirm", "memory/edit", "memory/reject", "memory/tombstone":
+		if !validMemoryPayload(c) {
+			refuse(w, 400, "Invalid memory payload.")
+			return
+		}
+		// The journal keeps a digest of the owner's text, not the text.
+		key = c.Payload.Key
+		value = MemoryJournalValue(c.Payload)
 	case "architecture/finding.status":
 		if !validFindingStatusPayload(c.Payload) {
 			refuse(w, 400, "Invalid finding status payload.")
@@ -282,7 +301,7 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 		raw, _ := json.Marshal(c.Payload)
 		value = string(raw)
 	case "architecture/note.add":
-		if strings.TrimSpace(c.Payload.Text) == "" || len(c.Payload.Text) > 8000 || c.Payload.Key != "" || c.Payload.Value != "" || c.Payload.Enabled != nil || c.Payload.Reason != "" || c.Payload.Provider != "" || c.Payload.Model != "" || c.Payload.ApprovalID != "" {
+		if !memoryFieldsEmpty(c.Payload) || strings.TrimSpace(c.Payload.Text) == "" || len(c.Payload.Text) > 8000 || c.Payload.Key != "" || c.Payload.Value != "" || c.Payload.Enabled != nil || c.Payload.Reason != "" || c.Payload.Provider != "" || c.Payload.Model != "" || c.Payload.ApprovalID != "" {
 			refuse(w, 400, "Invalid note payload.")
 			return
 		}
@@ -444,6 +463,10 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 	go func() {
 		defer close(done)
 		a := Action{Kind: "cmd", Command: &i}
+		if IsMemoryOp(c.Op) {
+			memory := c.Payload
+			a.Memory = &memory
+		}
 		a.Commit = func(effect func() Result) Result {
 			s.actMu.Lock()
 			defer s.actMu.Unlock()
@@ -525,5 +548,5 @@ func validFindingStatusPayload(p SettingPayload) bool {
 	default:
 		return false
 	}
-	return len(p.Text) <= 8000 && p.Key == "" && p.Enabled == nil && p.Reason == "" && p.Provider == "" && p.Model == "" && p.ApprovalID == "" && ((p.Value != "fixed" && p.Value != "verified") || strings.TrimSpace(p.Text) != "")
+	return memoryFieldsEmpty(p) && len(p.Text) <= 8000 && p.Key == "" && p.Enabled == nil && p.Reason == "" && p.Provider == "" && p.Model == "" && p.ApprovalID == "" && ((p.Value != "fixed" && p.Value != "verified") || strings.TrimSpace(p.Text) != "")
 }

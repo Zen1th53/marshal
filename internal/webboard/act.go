@@ -26,6 +26,9 @@ import (
 type Action struct {
 	Command *store.WebIntent
 	Commit  func(func() Result) Result
+	// Memory is a memory op's admitted payload, kept in memory only: the
+	// journal holds a digest of its text (MemoryJournalValue).
+	Memory *SettingPayload
 
 	// Kind selects a named choice, command or message.
 	Kind string
@@ -104,7 +107,8 @@ type Act struct {
 
 // Limits of an action request.
 const (
-	maxActBody = 16 << 10
+	// An owner memory edit carries a body of up to 16 KiB, JSON-escaped.
+	maxActBody = 64 << 10
 	// SayMax is the longest message to the Marshal, in characters.
 	SayMax = 2000
 	// actWait is how long the page waits for the Board to take an action.

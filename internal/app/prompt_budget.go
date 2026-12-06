@@ -65,18 +65,30 @@ func (m *MarshalCLI) validateRequiredMarshalModelEnvelope(prompt, schema string)
 // compacting optional context sections first, each with a visible notice naming
 // what was omitted and how to fetch it. Required task instructions, criteria,
 // scope, checks, approved task note, architecture slice and the newest return
-// reason are never cut; failing check output is cut last, to a pointer to
-// the stored hand-in. If the required sections alone exceed capBytes, dispatch refuses with
-// a typed limit.
+// reason are never cut; failing check output is cut next, to a pointer to
+// the stored hand-in, and owner-confirmed memory compacts to recall IDs last.
+// If the required sections alone exceed capBytes, dispatch refuses with a
+// typed limit.
 func fitWorkerBrief(t marshal.Task, bc BriefContext, builder MarshalBrief, capBytes int) (string, error) {
 	brief := builder(t, bc)
 	if len(brief) <= capBytes {
 		return brief, nil
 	}
 	trimmed := bc
-	// 1. Optional recalled project memory moves to MCP recall.
-	if len(trimmed.Memory) > 0 || strings.TrimSpace(trimmed.MemoryContext) != "" {
-		trimmed.Memory = nil
+	// 1. Optional recalled project memory moves to MCP recall. Owner-confirmed
+	// memory is not optional: MandatoryMemory and binding confirmed Memory
+	// entries stay until the last step.
+	var confirmed []model.MemoryRecordV2
+	optional := 0
+	for _, rec := range trimmed.Memory {
+		if workerBindingMemory(rec) {
+			confirmed = append(confirmed, rec)
+		} else {
+			optional++
+		}
+	}
+	if optional > 0 || strings.TrimSpace(trimmed.MemoryContext) != "" {
+		trimmed.Memory = confirmed
 		trimmed.MemoryContext = "Recalled project memory omitted to stay within the worker brief limit; read it through MARSHAL MCP tools (project_context, memory_recall) if needed.\n"
 		if brief = builder(t, trimmed); len(brief) <= capBytes {
 			return brief, nil
@@ -122,6 +134,28 @@ func fitWorkerBrief(t marshal.Task, bc BriefContext, builder MarshalBrief, capBy
 			}
 		}
 		trimmed.FailedChecks = []string{fmt.Sprintf("[omitted: output of %d failing checks; inspect task %s's newest stored hand-in]", count, t.PlanTaskID)}
+		if brief = builder(t, trimmed); len(brief) <= capBytes {
+			return brief, nil
+		}
+	}
+	// 6. Last resort before refusing: owner-confirmed memory compacts to an ID
+	// list the worker reads with memory_recall; first MandatoryMemory, then
+	// confirmed recalled entries.
+	if len(trimmed.MandatoryMemoryIDs) > 0 && strings.TrimSpace(trimmed.MandatoryMemory) != "" {
+		trimmed.MandatoryMemory = compactWorkerMandatoryMemory(trimmed.MandatoryMemoryIDs)
+		if brief = builder(t, trimmed); len(brief) <= capBytes {
+			return brief, nil
+		}
+	}
+	if len(confirmed) > 0 {
+		ids := make([]string, 0, len(trimmed.MandatoryMemoryIDs)+len(confirmed))
+		ids = append(ids, trimmed.MandatoryMemoryIDs...)
+		for _, rec := range confirmed {
+			ids = append(ids, rec.ID)
+		}
+		trimmed.Memory = nil
+		trimmed.MandatoryMemory = compactWorkerMandatoryMemory(ids)
+		trimmed.MandatoryMemoryIDs = ids
 		if brief = builder(t, trimmed); len(brief) <= capBytes {
 			return brief, nil
 		}

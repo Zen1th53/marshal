@@ -47,6 +47,14 @@ type BriefContext struct {
 	// MemoryContext is the bounded, authorized Extreme worker memory contribution.
 	MemoryContext string
 	MemoryStatus  string
+	// MandatoryMemory is the owner-confirmed decisions, requirements and
+	// preferences a worker must follow, rendered within its own cap. It is
+	// empty for governed-mode workers of a bound plan, which receive every
+	// mandatory record whole through the required project packet instead.
+	// MandatoryMemoryIDs names the records it carries, so the prompt budget
+	// can compact it to an ID list instead of dropping it.
+	MandatoryMemory    string
+	MandatoryMemoryIDs []string
 }
 
 // MarshalBrief produces the instruction a worker receives for a task.

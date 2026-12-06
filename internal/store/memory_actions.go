@@ -46,3 +46,11 @@ func (s *Store) MemoryCommandResult(ctx context.Context, r CommandRecord) (int64
 	}
 	return version, true, nil
 }
+
+// CommandKeyCommitted reports whether a command with this hashed idempotency
+// key committed for the project, by any actor. It discloses only that.
+func (s *Store) CommandKeyCommitted(ctx context.Context, projectID, key string) (bool, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM command_results WHERE project_id=? AND command_key=?`, projectID, key).Scan(&n)
+	return n > 0, err
+}

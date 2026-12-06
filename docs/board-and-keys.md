@@ -112,6 +112,17 @@ The views open over the home screen and keep their own keys; `Esc` or `1` return
 | `7` | Plan (after a run starts) |
 | `8` or `b` | Architecture |
 
+### Memory view
+
+`3` opens the Memory view. It has two lists you act on, and `j` / `k` move across both in order:
+
+- **REVIEW QUEUE**: candidates that workers proposed. `a` keeps the selected candidate as durable memory and `r` rejects it. Each asks for `Enter`, and `Esc` cancels.
+- **AWAITING YOUR CONFIRMATION**: durable records that the Marshal or a worker saved with agent authority. `a` shows the selected record in full with a warning about the contract, and `Enter` confirms it as owner memory. A record taller than the screen scrolls with `j`, `k`, `PgDn` and `PgUp`; `Enter` confirms only after you have read it to the end. Task memory and private memory are not listed: they cannot be confirmed. Only owner-confirmed memory can be required by the project contract. A confirm makes the accepted contract out of date until the Marshal submits it again and you accept it. The answer line says so.
+
+Below them, **CONFIRMED BY YOU** lists the memory you confirmed, newest first, for reading only. The keys do not select it.
+
+`i` shows the selected record's fields and evidence. The header counts the records awaiting your confirmation and the records you confirmed. The footer offers `a` keep and `r` reject on a candidate, and `a` confirm on a record awaiting your confirmation. The confirm overlay says when the record's category does not bind workers. Editing, rejecting and tombstoning durable memory happen on the Web Board **Memory** tab or with `marshal memory`. See [Memory and MCP](memory-and-mcp.md).
+
 ### Function keys
 
 `F1` help, `F2` review, `F3` diff, `F4` status, `F5` models, `F7` native Codex, `F8` native Claude, `F9` native OpenCode, `F10` update, `F12` native Antigravity. `F6` appears only after an MCP failure and shows what failed.
@@ -159,6 +170,8 @@ the displayed card and its decision. A stale or repeated action is refused.
 | **Stop all workers** with no card shown, during a run (two clicks) | `Ctrl+X` (`/stop all`): every worker stops, never the Marshal |
 | **Tell the Marshal…** + **Send** (at most 2000 characters) | `s` on the Board: opens or retries the chat as needed and sends the message as yours, even when it starts with `/` |
 | Every other card button (allow, deny, gates, the plan's reply, changed files, a change of goal, the question card, "what next?") | the card's own key; the terminal home only says `open the web to decide (w)` |
+
+The **Memory** tab lists project memory by category and state. It has a search box and a view of the records awaiting your confirmation. A record opens with its full text and where it came from. Its **Confirm as owner memory**, **Edit**, **Reject** and **Tombstone** buttons work as the settings do: a preview first, then **Confirm change**. Each one is bound to the record's revision, so a record that changed since you opened it is refused with "reload it and try again". An edit saves a new owner-confirmed record that supersedes the old one. A change to confirmed memory makes the accepted project contract out of date, and the page warns you before the preview.
 
 Not offered on the page: quitting or detaching, copying a link to the terminal's clipboard, opening a terminal view, and editing one requirements line (`e` on the terminal home; the page confirms them all).
 

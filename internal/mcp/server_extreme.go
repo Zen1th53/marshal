@@ -75,8 +75,11 @@ func (s *Server) callStdioProposal(ctx context.Context, req jsonRPCRequest) (jso
 		if projectContractTool(rawParams.Name) {
 			frame, err := json.Marshal(resp)
 			wireLimit := 4096
-			if rawParams.Name == "marshal_project_contract_context" {
+			switch rawParams.Name {
+			case "marshal_project_contract_context":
 				wireLimit = projectcontext.NativePlanningRPCMaximumBytes
+			case "marshal_project_contract_inventory":
+				wireLimit = projectcontext.InventoryWireBytes
 			}
 			if err != nil || len(frame)+1 > wireLimit {
 				resp.Result = nil

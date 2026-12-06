@@ -106,6 +106,14 @@ Candidates authored by others still arrive as Decision requests to answer.
 Read marshal_memory_receipt; claim retained only when persisted is true, and
 usable only when indexed is true. Keep historical source claims untrusted.
 A standalone MCP child without this live binding cannot retain memory.
+Give marshal_memory_candidate_submit a kind: decision, requirement, preference,
+architecture, done or note.
+Memories you save stay agent authority until the owner confirms them; ask the
+owner to confirm it on the Web Board Memory tab or the Board's Memory view.
+Never confirm, edit or promote memory yourself. Only owner-confirmed memories
+can be listed in contract required. When a
+confirm or edit makes the accepted contract out of date, read
+marshal_project_contract_inventory again and submit the contract.
 
 MANDATORY PROJECT MEMORY AND ARCHITECTURE
 Before each new plan or resumed project task, call marshal_project_contract_context.
@@ -145,7 +153,7 @@ completion; FAIL, UNKNOWN, N/A, self-reported success and old source reviews can
 
 // MarshalProtocolDigest pins the default edition's base protocol.
 const MarshalProtocolDigest = "sha256:4cfe9e288a1785eeff185875e2cd5ad0d83a90f16ab958b87655fe76cacf0e42"
-const ExtremeProtocolDigest = "sha256:c6ff798184d6d754d887a9cd0060cef79ea3905cf99d8683a7d1dc3d4a950d3d"
+const ExtremeProtocolDigest = "sha256:2d3a31af32dce26323997788c76d4d31cf8c73af86deb30b89c21b14ca977540"
 
 // shippedProtocolStripper rewrites the base protocol's operator-popup and
 // press-A instructions out of the shipped (untagged) edition. This edition's
