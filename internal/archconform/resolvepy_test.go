@@ -153,3 +153,16 @@ func TestPythonBackslashContinuation(t *testing.T) {
 		t.Fatalf("got  %s\nwant %s", g, want)
 	}
 }
+
+// Directories the root packaging metadata names, and lib/, are roots too.
+func TestPythonDeclaredRoots(t *testing.T) {
+	files := map[string]string{
+		"pyproject.toml":         "[tool.setuptools.packages.find]\nwhere = [\"python\"]\n",
+		"python/pkg2/m.py":       "",
+		"lib/libpkg/__init__.py": "",
+		"app.py":                 "import pkg2.m\nimport libpkg\n",
+	}
+	if got, want := pySites(t, files, "app.py"), "libpkg=lib/libpkg/__init__.py pkg2.m=python/pkg2/m.py"; got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+}
