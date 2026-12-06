@@ -18,8 +18,8 @@ type jsIndex struct {
 	configByDir map[string]string
 	// configs are the effective configs by file.
 	configs map[string]*jsConfig
-	// nearest caches the config that applies to a directory.
-	nearest map[string]*jsConfig
+	// projectByFile records which config includes a source file.
+	projectByFile map[string]*jsConfig
 	// packages are the package.json files by directory.
 	packages map[string]*jsPackageJSON
 	// workspace maps a workspace package name to its directory.
@@ -65,6 +65,8 @@ func (s *Snapshot) readJSIndex() error {
 // jsSiteMode distinguishes emitted static imports from explicit calls.
 type jsSiteMode uint8
 
+const ReasonJSConfigUnavailable = "js_project_config_unavailable"
+
 const (
 	jsStatic jsSiteMode = iota
 	jsImportCall
@@ -78,7 +80,7 @@ type jsRequest struct {
 }
 
 func (s *Snapshot) jsRequest(file string, mode jsSiteMode) jsRequest {
-	config := s.jsConfigFor(path.Dir(file))
+	config := s.js.projectByFile[file]
 	r := jsRequest{config: config, kind: config.kind(), typed: config != nil}
 	switch path.Ext(file) {
 	case ".ts", ".tsx", ".mts", ".cts", ".vue", ".svelte":
@@ -114,6 +116,10 @@ func (r jsRequest) mappedPackages() bool {
 	return r.kind == "node" || r.kind == "node16" || r.kind == "bundler"
 }
 
+func (r jsRequest) packageExports() bool {
+	return r.mappedPackages() && (r.config == nil || r.config.resolveExports == nil || *r.config.resolveExports)
+}
+
 func (r jsRequest) condition(key string) bool {
 	switch key {
 	case "default":
@@ -127,7 +133,7 @@ func (r jsRequest) condition(key string) bool {
 	case "import":
 		return !r.require
 	}
-	return false
+	return r.config != nil && contains(r.config.customConditions, key)
 }
 
 func jsSetTarget(site *Import, target, reason string) {
@@ -144,6 +150,10 @@ func jsSetTarget(site *Import, target, reason string) {
 func (s *Snapshot) jsResolve(file, dir string, site *Import, mode jsSiteMode) {
 	spec := site.Spec
 	r := s.jsRequest(file, mode)
+	if c := r.config; c != nil && (c.incomplete || c.moduleSuffixes != nil || jsRelative(spec) && len(c.rootDirs) != 0) {
+		site.Unknown = ReasonJSConfigUnavailable
+		return
+	}
 	if jsRelative(spec) {
 		var target string
 		if !r.exact() || spec != "." && spec != ".." && !strings.HasSuffix(spec, "/") {
@@ -174,7 +184,7 @@ func (s *Snapshot) jsResolve(file, dir string, site *Import, mode jsSiteMode) {
 		return
 	}
 	name, sub := jsPackageName(spec)
-	if scope, pj := s.jsPackageScope(dir); r.mappedPackages() && pj != nil && pj.Name == name && pj.exports != nil {
+	if scope, pj := s.jsPackageScope(dir); r.packageExports() && pj != nil && pj.Name == name && pj.exports != nil {
 		target, reason := s.jsPackageExport(scope, pj, sub, r)
 		jsSetTarget(site, target, reason)
 		return

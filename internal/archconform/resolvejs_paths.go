@@ -129,7 +129,14 @@ func jsWithin(dir, p string) bool {
 // jsOutputSource requires repository evidence of the input and output
 // directories. An output suffix also has to match a compiler emit suffix.
 func (s *Snapshot) jsOutputSource(p string, c *jsConfig) (string, bool) {
-	if c == nil || c.rootDir == "" {
+	if c == nil || c.incomplete || c.noEmit != nil && *c.noEmit {
+		return "", false
+	}
+	root := c.rootDir
+	if root == "" && c.composite != nil && *c.composite {
+		root = c.dir
+	}
+	if root == "" {
 		return "", false
 	}
 	out := c.outDir
@@ -143,7 +150,7 @@ func (s *Snapshot) jsOutputSource(p string, c *jsConfig) (string, bool) {
 	if out != "." {
 		rel = p[len(out)+1:]
 	}
-	input := path.Join(c.rootDir, rel)
+	input := path.Join(root, rel)
 	for _, pair := range []struct {
 		output string
 		inputs []string

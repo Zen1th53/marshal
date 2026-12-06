@@ -365,7 +365,7 @@ func pathAliases(text string) []string {
 			Paths map[string]json.RawMessage `json:"paths"`
 		} `json:"compilerOptions"`
 	}
-	if json.Unmarshal(trailingCommas.ReplaceAll(stripJSONComments(text), []byte("$1")), &config) != nil {
+	if json.Unmarshal(stripJSONC(text), &config) != nil {
 		return nil
 	}
 	var keys []string
@@ -376,11 +376,8 @@ func pathAliases(text string) []string {
 	return keys
 }
 
-var trailingCommas = regexp.MustCompile(`,(\s*[}\]])`)
-
-// stripJSONComments blanks // and /* */ comments outside JSON strings, in
-// one pass.
-func stripJSONComments(text string) []byte {
+// stripJSONC blanks comments and trailing commas outside JSON strings.
+func stripJSONC(text string) []byte {
 	b := []byte(text)
 	in := false
 	for i := 0; i < len(b); i++ {
@@ -408,6 +405,24 @@ func stripJSONComments(text string) []byte {
 			i = stop - 1
 		}
 	}
+	in = false
+	for i := 0; i < len(b); i++ {
+		switch c := b[i]; {
+		case in && c == '\\':
+			i++
+		case c == '"':
+			in = !in
+		case !in && c == ',':
+			next := i + 1
+			for next < len(b) && (b[next] == ' ' || b[next] == '\t' || b[next] == '\r' || b[next] == '\n') {
+				next++
+			}
+			if next < len(b) && (b[next] == '}' || b[next] == ']') {
+				b[i] = ' '
+			}
+		}
+	}
+
 	return b
 }
 

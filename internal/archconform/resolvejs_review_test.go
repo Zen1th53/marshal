@@ -53,6 +53,29 @@ func TestJSReviewSelfReference(t *testing.T) {
 	wantTargets(t, jsTargets(t, files, "app.mjs"), map[string]string{"p": "entry.js"})
 }
 
+func TestJSReviewExtendsOptions(t *testing.T) {
+	files := map[string]string{
+		"tsconfig.json": `{"extends":["./a.json","./b.json"],"compilerOptions":{"module":"preserve"}}`,
+		"a.json":        `{"compilerOptions":{"paths":{"alias":["./lib.ts"]}}}`,
+		"b.json":        `{"compilerOptions":{"strict":true}}`,
+		"app.ts":        "import 'alias'\n",
+		"lib.ts":        "",
+	}
+	wantTargets(t, jsTargets(t, files, "app.ts"), map[string]string{"alias": "lib.ts"})
+}
+
+func TestJSReviewConfigOwnership(t *testing.T) {
+	files := map[string]string{
+		"tsconfig.json":     `{"files":["app/main.ts"],"compilerOptions":{"module":"preserve","paths":{"alias":["./lib.ts"]}}}`,
+		"app/tsconfig.json": `{"files":["other.ts"],"compilerOptions":{"module":"preserve","paths":{"alias":["./decoy.ts"]}}}`,
+		"app/main.ts":       "import 'alias'\n",
+		"app/other.ts":      "",
+		"lib.ts":            "",
+		"app/decoy.ts":      "",
+	}
+	wantTargets(t, jsTargets(t, files, "app/main.ts"), map[string]string{"alias": "lib.ts"})
+}
+
 func TestJSReviewWorkspaceBuildGuess(t *testing.T) {
 	files := map[string]string{
 		"package.json":             `{"workspaces":["packages/*"]}`,
@@ -95,4 +118,14 @@ func TestJSReviewSymlinkLoop(t *testing.T) {
 	if len(got) != 1 || got[0].Line != 1 || got[0].Unknown != ReasonMissingTarget || got[0].Target != "" {
 		t.Fatalf("got %+v, want an unknown at line 1", got)
 	}
+}
+
+func TestJSReviewJSONCString(t *testing.T) {
+	files := map[string]string{
+		"tsconfig.json": `{"compilerOptions":{"paths":{"alias":["./lib,}.ts"]}}}`,
+		"app.ts":        "import 'alias'\n",
+		"lib,}.ts":      "",
+		"lib}.ts":       "",
+	}
+	wantTargets(t, jsTargets(t, files, "app.ts"), map[string]string{"alias": "lib,}.ts"})
 }

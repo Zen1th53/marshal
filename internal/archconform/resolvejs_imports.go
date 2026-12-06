@@ -83,7 +83,7 @@ func (s *Snapshot) jsImportsMap(dir, spec string, r jsRequest) (string, string) 
 	if !found {
 		return "", ""
 	}
-	if !r.mappedPackages() {
+	if !r.mappedPackages() || r.config != nil && r.config.resolveImports != nil && !*r.config.resolveImports {
 		return "", ReasonUnresolvedAlias
 	}
 	p, status := jsPackageTarget(entry, star, r)

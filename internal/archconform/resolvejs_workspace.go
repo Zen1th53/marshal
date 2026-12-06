@@ -214,7 +214,7 @@ func (s *Snapshot) jsWorkspace(file, name, sub string, r jsRequest) (string, str
 	}
 	pj := s.js.packages[dir]
 	if pj.exports != nil {
-		if r.mappedPackages() {
+		if r.packageExports() {
 			return s.jsPackageExport(dir, pj, sub, r)
 		}
 		// Legacy TypeScript resolution ignores exports. It cannot prove a

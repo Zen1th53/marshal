@@ -3,6 +3,7 @@ package archconform
 import (
 	"encoding/json"
 	"path"
+	"regexp"
 	"sort"
 	"strings"
 )
@@ -21,8 +22,14 @@ type jsConfig struct {
 	pathsBase string
 	// module, moduleResolution and target as the chain sets them, lower
 	// case; they decide whether the compiler uses classic resolution.
-	module, resolution, target           string
-	dir, rootDir, outDir, declarationDir string
+	module, resolution, target                               string
+	dir, rootDir, outDir, declarationDir                     string
+	files, include, exclude                                  []string
+	includeDirs, excludeDirs                                 []*regexp.Regexp
+	allowJS, checkJS, composite, noEmit, emitDeclarationOnly *bool
+	resolveExports, resolveImports                           *bool
+	rootDirs, moduleSuffixes, customConditions               []string
+	incomplete                                               bool
 }
 
 // classic reports whether the compiler resolves under this config with the
@@ -66,20 +73,33 @@ func (c *jsConfig) kind() string {
 
 type jsConfigRaw struct {
 	Extends         json.RawMessage `json:"extends"`
+	Files           []string        `json:"files"`
+	Include         []string        `json:"include"`
+	Exclude         []string        `json:"exclude"`
 	CompilerOptions struct {
-		RootDir          *string             `json:"rootDir"`
-		OutDir           *string             `json:"outDir"`
-		DeclarationDir   *string             `json:"declarationDir"`
-		BaseURL          *string             `json:"baseUrl"`
-		Paths            map[string][]string `json:"paths"`
-		Module           string              `json:"module"`
-		ModuleResolution string              `json:"moduleResolution"`
-		Target           string              `json:"target"`
+		AllowJS             *bool               `json:"allowJs"`
+		CheckJS             *bool               `json:"checkJs"`
+		Composite           *bool               `json:"composite"`
+		NoEmit              *bool               `json:"noEmit"`
+		EmitDeclarationOnly *bool               `json:"emitDeclarationOnly"`
+		ResolveExports      *bool               `json:"resolvePackageJsonExports"`
+		ResolveImports      *bool               `json:"resolvePackageJsonImports"`
+		RootDirs            []string            `json:"rootDirs"`
+		ModuleSuffixes      []string            `json:"moduleSuffixes"`
+		CustomConditions    []string            `json:"customConditions"`
+		RootDir             *string             `json:"rootDir"`
+		OutDir              *string             `json:"outDir"`
+		DeclarationDir      *string             `json:"declarationDir"`
+		BaseURL             *string             `json:"baseUrl"`
+		Paths               map[string][]string `json:"paths"`
+		Module              string              `json:"module"`
+		ModuleResolution    string              `json:"moduleResolution"`
+		Target              string              `json:"target"`
 	} `json:"compilerOptions"`
 }
 
 func parseJSONC(text string, v any) bool {
-	return json.Unmarshal(trailingCommas.ReplaceAll(stripJSONComments(text), []byte("$1")), v) == nil
+	return json.Unmarshal(stripJSONC(text), v) == nil
 }
 
 // isJSConfig reports whether a path is a tsconfig.json or jsconfig.json
@@ -98,107 +118,279 @@ func hasSegment(p, seg string) bool {
 	return false
 }
 
-// readJSConfigs reads every tsconfig.json and jsconfig.json of the tree and
-// the files they extend, and indexes the nearest one per directory.
+// readJSConfigs reads the config graph and indexes project membership
+// before extraction, so shared snapshots never need to mutate the index.
 func (s *Snapshot) readJSConfigs() error {
 	js := s.js
 	js.configByDir = map[string]string{}
 	js.configs = map[string]*jsConfig{}
-	js.nearest = map[string]*jsConfig{}
+	js.projectByFile = map[string]*jsConfig{}
 	var first []string
+	projectFiles := map[string][]string{}
 	for _, f := range s.files {
-		if !isJSConfig(f) || s.modes[f] != "" {
+		if !isJSConfig(f) {
 			continue
 		}
 		first = append(first, f)
 		dir := path.Dir(f)
-		// tsconfig.json wins over jsconfig.json in the same directory.
-		if old, ok := js.configByDir[dir]; !ok || path.Base(old) == "jsconfig.json" && path.Base(f) == "tsconfig.json" {
+		if path.Base(f) == "tsconfig.json" {
+			projectFiles[dir] = append([]string{f}, projectFiles[dir]...)
 			js.configByDir[dir] = f
+		} else {
+			projectFiles[dir] = append(projectFiles[dir], f)
 		}
 	}
 	if len(first) == 0 || s.read == nil {
 		return nil
 	}
+
 	raws := map[string]*jsConfigRaw{}
+	extends := map[string][]string{}
+	broken := map[string]bool{}
+	queued := map[string]bool{}
+	for _, f := range first {
+		queued[f] = true
+	}
 	for pending := first; len(pending) > 0; {
-		texts, err := s.read(pending)
+		texts, err := readAll(s.read, pending)
 		if err != nil {
 			return err
 		}
 		var next []string
 		for _, f := range pending {
 			raw := &jsConfigRaw{}
-			if text, ok := texts[f]; !ok || !parseJSONC(text, raw) {
-				raw = nil
-			}
-			raws[f] = raw
-			if raw == nil {
+			if s.modes[f] != "" || !parseJSONC(texts[f], raw) {
+				broken[f] = true
 				continue
 			}
-			for _, e := range s.jsExtends(f, raw) {
-				if _, seen := raws[e]; !seen && !contains(next, e) {
-					next = append(next, e)
+			raws[f] = raw
+			extends[f], broken[f] = s.jsExtends(f, raw)
+			for _, base := range extends[f] {
+				if !queued[base] {
+					next = append(next, base)
+					queued[base] = true
 				}
 			}
 		}
 		pending = next
 	}
-	var effective func(f string, depth int) *jsConfig
-	effective = func(f string, depth int) *jsConfig {
-		if c, ok := js.configs[f]; ok {
+
+	active := map[string]bool{}
+	var effective func(string) *jsConfig
+	effective = func(f string) *jsConfig {
+		if c := js.configs[f]; c != nil {
 			return c
 		}
-		c := &jsConfig{}
-		raw := raws[f]
-		if raw == nil || depth > 32 {
-			return c
+		if active[f] {
+			return &jsConfig{incomplete: true}
 		}
-		js.configs[f] = c // a cycle reads the partial config
-		for _, e := range s.jsExtends(f, raw) {
-			if base := effective(e, depth+1); base != nil {
-				*c = *base
-			}
+		active[f] = true
+		c := &jsConfig{dir: path.Dir(f), incomplete: broken[f]}
+		for _, base := range extends[f] {
+			c.merge(effective(base))
 		}
-		dir := path.Dir(f)
-		c.dir = dir
-		for _, opt := range []struct {
-			value *string
-			dest  *string
-		}{
-			{raw.CompilerOptions.RootDir, &c.rootDir},
-			{raw.CompilerOptions.OutDir, &c.outDir},
-			{raw.CompilerOptions.DeclarationDir, &c.declarationDir},
-		} {
-			if opt.value != nil {
-				*opt.dest = jsConfigPath(dir, *opt.value)
-			}
+		if raw := raws[f]; raw != nil {
+			c.merge(raw.options(c.dir))
 		}
-		if raw.CompilerOptions.BaseURL != nil {
-			c.baseURL, c.hasBase = clean(path.Join(dir, *raw.CompilerOptions.BaseURL)), true
-		}
-		if raw.CompilerOptions.Paths != nil {
-			c.paths, c.pathsBase = raw.CompilerOptions.Paths, dir
-		}
-		for _, o := range []struct {
-			to *string
-			v  string
-		}{{&c.module, raw.CompilerOptions.Module}, {&c.resolution, raw.CompilerOptions.ModuleResolution}, {&c.target, raw.CompilerOptions.Target}} {
-			if o.v != "" {
-				*o.to = strings.ToLower(o.v)
-			}
-		}
+		delete(active, f)
+		js.configs[f] = c
 		return c
 	}
 	for _, f := range first {
-		effective(f, 0)
+		c := effective(f)
+		c.includeDirs = jsConfigGlobs(c.include, false)
+		if c.include == nil && c.files == nil {
+			c.includeDirs = jsConfigGlobs([]string{path.Join(c.dir, "**/*")}, false)
+		}
+		c.excludeDirs = jsConfigGlobs(c.exclude, true)
+		if c.exclude == nil && c.outDir != "" {
+			c.excludeDirs = jsConfigGlobs([]string{c.outDir}, true)
+		}
 	}
-	// Index every directory now, so extraction only reads the index and a
-	// snapshot can be shared between goroutines.
-	for dir := range s.isDir {
-		s.nearestConfig(dir)
+
+	type project struct {
+		paths  []string
+		parent *project
+	}
+	projects := map[string]*project{}
+	var nearest func(string) *project
+	nearest = func(dir string) *project {
+		if p, found := projects[dir]; found {
+			return p
+		}
+		var p *project
+		if dir != "." {
+			p = nearest(path.Dir(dir))
+		}
+		if files := projectFiles[dir]; len(files) != 0 {
+			p = &project{paths: files, parent: p}
+		}
+		projects[dir] = p
+		return p
+	}
+	for _, f := range s.files {
+		if lang, _ := Language(f); lang != "JavaScript" && lang != "TypeScript" {
+			continue
+		}
+	findProject:
+		for p := nearest(path.Dir(f)); p != nil; p = p.parent {
+			for _, config := range p.paths {
+				c := js.configs[config]
+				if c.owns(f, path.Base(config) == "jsconfig.json") {
+					js.projectByFile[f] = c
+					break findProject
+				}
+			}
+		}
 	}
 	return nil
+}
+
+// merge applies only options supplied by a base or by the derived config.
+// Array-valued properties, including files/include/exclude, replace wholesale.
+func (c *jsConfig) merge(other *jsConfig) {
+	c.incomplete = c.incomplete || other.incomplete
+	if other.hasBase {
+		c.baseURL, c.hasBase = other.baseURL, true
+	}
+	if other.paths != nil {
+		c.paths, c.pathsBase = other.paths, other.pathsBase
+	}
+	for _, value := range []struct {
+		dest *string
+		src  string
+	}{
+		{&c.module, other.module}, {&c.resolution, other.resolution}, {&c.target, other.target},
+		{&c.rootDir, other.rootDir}, {&c.outDir, other.outDir}, {&c.declarationDir, other.declarationDir},
+	} {
+		if value.src != "" {
+			*value.dest = value.src
+		}
+	}
+	for _, value := range []struct {
+		dest **bool
+		src  *bool
+	}{
+		{&c.allowJS, other.allowJS}, {&c.checkJS, other.checkJS}, {&c.composite, other.composite},
+		{&c.noEmit, other.noEmit}, {&c.emitDeclarationOnly, other.emitDeclarationOnly},
+		{&c.resolveExports, other.resolveExports}, {&c.resolveImports, other.resolveImports},
+	} {
+		if value.src != nil {
+			*value.dest = value.src
+		}
+	}
+	for _, value := range []struct {
+		dest *[]string
+		src  []string
+	}{
+		{&c.files, other.files}, {&c.include, other.include}, {&c.exclude, other.exclude},
+		{&c.rootDirs, other.rootDirs}, {&c.moduleSuffixes, other.moduleSuffixes}, {&c.customConditions, other.customConditions},
+	} {
+		if value.src != nil {
+			*value.dest = value.src
+		}
+	}
+}
+
+func (raw *jsConfigRaw) options(dir string) *jsConfig {
+	opts := raw.CompilerOptions
+	c := &jsConfig{
+		paths: opts.Paths, pathsBase: dir,
+		module: strings.ToLower(opts.Module), resolution: strings.ToLower(opts.ModuleResolution),
+		target: strings.ToLower(opts.Target),
+		files:  jsConfigPaths(dir, raw.Files), include: jsConfigPaths(dir, raw.Include), exclude: jsConfigPaths(dir, raw.Exclude),
+		allowJS: opts.AllowJS, checkJS: opts.CheckJS, composite: opts.Composite,
+		noEmit: opts.NoEmit, emitDeclarationOnly: opts.EmitDeclarationOnly,
+		resolveExports: opts.ResolveExports, resolveImports: opts.ResolveImports,
+		rootDirs: opts.RootDirs, moduleSuffixes: opts.ModuleSuffixes, customConditions: opts.CustomConditions,
+	}
+	if opts.BaseURL != nil {
+		c.baseURL, c.hasBase = jsConfigPath(dir, *opts.BaseURL), true
+	}
+	for _, value := range []struct {
+		dest *string
+		src  *string
+	}{
+		{&c.rootDir, opts.RootDir}, {&c.outDir, opts.OutDir}, {&c.declarationDir, opts.DeclarationDir},
+	} {
+		if value.src != nil {
+			*value.dest = jsConfigPath(dir, *value.src)
+		}
+	}
+	return c
+}
+
+func jsConfigPaths(dir string, values []string) []string {
+	if values == nil {
+		return nil
+	}
+	paths := make([]string, 0, len(values))
+	for _, value := range values {
+		paths = append(paths, jsConfigPath(dir, value))
+	}
+	return paths
+}
+
+func jsConfigGlobs(patterns []string, exclude bool) []*regexp.Regexp {
+	var out []*regexp.Regexp
+	for _, pattern := range patterns {
+		last := path.Base(pattern)
+		if !strings.ContainsAny(last, "*?.") || pattern == "." {
+			pattern = path.Join(pattern, "**/*")
+		}
+		var re strings.Builder
+		re.WriteByte('^')
+		parts := strings.Split(pattern, "/")
+		for i, part := range parts {
+			if part == "**" && i+1 < len(parts) {
+				re.WriteString("(?:[^/]+/)*")
+				continue
+			}
+			re.WriteString(strings.NewReplacer(`\*`, `[^/]*`, `\?`, `[^/]`).Replace(regexp.QuoteMeta(part)))
+			if i+1 < len(parts) {
+				re.WriteByte('/')
+			}
+		}
+		if exclude {
+			re.WriteString("(?:/.*)?")
+		}
+		re.WriteByte('$')
+		out = append(out, regexp.MustCompile(re.String()))
+	}
+	return out
+}
+
+func (c *jsConfig) owns(file string, jsconfig bool) bool {
+	if contains(c.files, file) {
+		return true
+	}
+	if c.incomplete && c.files == nil && c.include == nil {
+		return jsWithin(c.dir, file)
+	}
+	switch path.Ext(file) {
+	case ".js", ".jsx", ".cjs", ".mjs":
+		if c.allowJS != nil && !*c.allowJS || c.allowJS == nil && !jsconfig && (c.checkJS == nil || !*c.checkJS) {
+			return false
+		}
+	}
+	if c.exclude == nil {
+		for _, dir := range []string{"node_modules", "bower_components", "jspm_packages"} {
+			if hasSegment(file, dir) {
+				return false
+			}
+		}
+	}
+	for _, re := range c.excludeDirs {
+		if re.MatchString(file) {
+			return false
+		}
+	}
+	for _, re := range c.includeDirs {
+		if re.MatchString(file) {
+			return true
+		}
+	}
+	return false
 }
 
 func contains(list []string, v string) bool {
@@ -210,62 +402,35 @@ func contains(list []string, v string) bool {
 	return false
 }
 
-// jsExtends lists the in-tree files a config extends, in order. A package
-// name ("@tsconfig/node16") is outside the tree and adds nothing.
-func (s *Snapshot) jsExtends(f string, raw *jsConfigRaw) []string {
+// jsExtends lists the readable in-tree bases in declaration order and
+// records any base whose options cannot be inferred from the snapshot.
+func (s *Snapshot) jsExtends(f string, raw *jsConfigRaw) (out []string, incomplete bool) {
+	if len(raw.Extends) == 0 {
+		return nil, false
+	}
 	var names []string
 	var one string
 	if json.Unmarshal(raw.Extends, &one) == nil {
 		names = []string{one}
-	} else {
-		_ = json.Unmarshal(raw.Extends, &names)
+	} else if json.Unmarshal(raw.Extends, &names) != nil {
+		return nil, true
 	}
-	var out []string
 	for _, n := range names {
-		if !jsRelative(n) && !strings.HasPrefix(n, "/") {
+		if !jsRelative(n) {
+			incomplete = true
 			continue
 		}
-		p := clean(path.Join(path.Dir(f), n))
-		if !s.isFile[p] && s.isFile[p+".json"] {
+		p := jsConfigPath(path.Dir(f), n)
+		if !s.isFile[p] && !strings.HasSuffix(p, ".json") {
 			p += ".json"
 		}
-		if s.isFile[p] {
-			out = append(out, p)
+		if !s.isFile[p] {
+			incomplete = true
+			continue
 		}
+		out = append(out, p)
 	}
-	return out
-}
-
-// jsConfigFor is the effective config of the nearest tsconfig.json or
-// jsconfig.json above a directory, or nil.
-func (s *Snapshot) jsConfigFor(dir string) *jsConfig {
-	if c, ok := s.js.nearest[dir]; ok {
-		return c
-	}
-	for d := dir; ; d = path.Dir(d) {
-		if f, ok := s.js.configByDir[d]; ok {
-			return s.js.configs[f]
-		}
-		if d == "." || d == "" || d == "/" {
-			return nil
-		}
-	}
-}
-
-// nearestConfig fills the per-directory index while the snapshot is built.
-func (s *Snapshot) nearestConfig(dir string) *jsConfig {
-	js := s.js
-	if c, ok := js.nearest[dir]; ok {
-		return c
-	}
-	var c *jsConfig
-	if f, ok := js.configByDir[dir]; ok {
-		c = js.configs[f]
-	} else if dir != "." && dir != "" && dir != "/" {
-		c = s.nearestConfig(path.Dir(dir))
-	}
-	js.nearest[dir] = c
-	return c
+	return out, incomplete
 }
 
 func jsConfigPath(dir, value string) string {
@@ -324,14 +489,14 @@ func (s *Snapshot) jsByConfig(r jsRequest, spec string) (target string, matched,
 			base = c.baseURL
 		}
 		for _, sub := range subs {
-			if t, ok := s.jsPath(path.Join(base, sub), r); ok {
+			if t, ok := s.jsPath(jsConfigPath(base, sub), r); ok {
 				return t, true, true
 			}
 		}
 		matched = true
 	}
 	if c.hasBase {
-		if t, ok := s.jsPath(path.Join(c.baseURL, spec), r); ok {
+		if t, ok := s.jsPath(jsConfigPath(c.baseURL, spec), r); ok {
 			return t, matched, true
 		}
 	}
