@@ -35,6 +35,11 @@ var architectureSessionAccept = func(ctx context.Context, s *app.ArchitectureRev
 	return s.AcceptShown(ctx, shown)
 }
 
+// architectureSessionShown is what review s shows now; tests replace it.
+var architectureSessionShown = func(s *app.ArchitectureReviewSession) (app.ArchitectureView, bool) {
+	return s.Shown()
+}
+
 // armedArchitecture is the open review an Accept was armed on and what it
 // showed then.
 type armedArchitecture struct {
@@ -63,7 +68,7 @@ func (w *Workspace) armArchitecture(g ownerGate) *armedArchitecture {
 		return nil
 	default:
 	}
-	shown, ok := s.Shown()
+	shown, ok := architectureSessionShown(s)
 	if !ok {
 		return nil
 	}

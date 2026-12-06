@@ -111,9 +111,10 @@ type Terminal struct {
 	readErr    error
 	readBuf    []byte
 	// readAt is when readBuf's bytes were read; readBurst marks that a
-	// letter or Enter was already taken from them.
+	// letter or Enter was already taken from them, readPrev which one.
 	readAt     time.Time
 	readBurst  bool
+	readPrev   KeyEvent
 	signals    chan os.Signal
 	signalDone chan struct{}
 }
@@ -381,20 +382,24 @@ func (t *Terminal) ReadKeyContext(ctx context.Context) (KeyEvent, error) {
 }
 
 // stampKey marks evt, just taken from readBuf, with when it arrived and
-// whether it came in one read with another letter or Enter (typed or
-// pasted text, not a single key press).
+// whether it came in one read with a different letter or Enter (typed or
+// pasted text, not a single key press). The same key read twice is a held
+// key repeating (j, k), not text.
 func (t *Terminal) stampKey(evt *KeyEvent) {
 	evt.At = t.readAt
 	if evt.Type != KeyRune && evt.Type != KeyEnter {
 		return
 	}
-	if t.readBurst {
+	other := func(k KeyEvent) bool {
+		return (k.Type == KeyRune || k.Type == KeyEnter) && (k.Type != evt.Type || k.Rune != evt.Rune)
+	}
+	if t.readBurst && other(t.readPrev) {
 		evt.Burst = true
 	}
-	if next, n := ParseNextKey(t.readBuf); n > 0 && (next.Type == KeyRune || next.Type == KeyEnter) {
+	if next, n := ParseNextKey(t.readBuf); n > 0 && other(next) {
 		evt.Burst = true
 	}
-	t.readBurst = true
+	t.readBurst, t.readPrev = true, KeyEvent{Type: evt.Type, Rune: evt.Rune}
 }
 
 // ParseNextKey parses the first KeyEvent from byte buffer and returns the number of bytes consumed.

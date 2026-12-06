@@ -35,10 +35,12 @@ if no provider qualifies, the run pauses with the reason.
 The Marshal chat opens in the provider's own terminal interface by default,
 for every provider. What keeps it from changing your project differs:
 
-- **Codex and Claude Code** start read-only unless you gave the Marshal
-  small-task rights: Marshal passes each CLI its own read-only settings, so
-  the CLI itself refuses project writes (the Marshal still writes its plan
-  files under `.marshal/marshal` and `.marshal/proposals`).
+- **Codex and Claude Code** (default edition) start read-only unless you
+  gave the Marshal small-task rights: Marshal starts Codex with a read-only
+  permission profile and Claude Code in a permission mode that refuses, without
+  asking, every write it was not given, so the CLI itself refuses project
+  writes; only `.marshal/marshal` and `.marshal/proposals`, where the Marshal
+  writes its plan files, stay writable.
 - **OpenCode and Antigravity** (default edition) start under their own
   permission modes. Marshal does **not** make them read-only: their edit and
   shell tools follow the provider's own settings and approval prompts. Marshal

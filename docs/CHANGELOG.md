@@ -144,11 +144,13 @@
   quit or asked, the next `s` stopped everything, `x` stopped a paused run.
   Now only a single, deliberate key press acts: typed text is dropped and
   cancels any question a key asked, and `y` and `q` do nothing when a letter
-  follows at once. Every stop and accept takes only `Enter` as its answer,
-  pressed a moment later: stop everything is `q`, `s`, `Enter`; stop the run
-  is `x`, `Enter` (a second `x` no longer stops it); an inbox allow or deny is
-  `a` or `d`, then `Enter`. With the Marshal chat open, `q` asks before it ends
-  the chat.
+  follows at once; so do `a`, `w`, `m`, `t`, `g`, a letter answering the
+  Marshal's question and `x` releasing a hold. Every stop and accept takes
+  only `Enter` as its answer, pressed a moment later: stop everything is `q`,
+  `s`, `Enter`; stop the run is `x`, `Enter` (a second `x` no longer stops
+  it); an inbox allow or deny is `a` or `d`, then `Enter`; the guard's undo is
+  `u`, `Enter`; and the palette's quit and stop-all-workers ask first. With
+  the Marshal chat open, `q` asks before it ends the chat.
 - **Enter on a page row shows the row.** On the Run, Inbox and Readiness pages,
   Enter shows the selected task, worker, approval or check in full instead of
   moving the keys to the chat unseen.

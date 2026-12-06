@@ -79,11 +79,16 @@ var typingSentences = []string{
 	"quit this\n",
 	"see the faqs please\n",
 	"ok xa stop it\n",
+	"chiqs\n",
+	"make it so\n",
+	"tell me\n",
+	"what now\n",
+	"go on\n",
 }
 
 // typingGaps are a paste (one read), a fast typist, an ordinary typist and
 // one key every two seconds (only the structural questions hold there).
-var typingGaps = []time.Duration{0, 90 * time.Millisecond, 300 * time.Millisecond, 2 * time.Second}
+var typingGaps = []time.Duration{0, 90 * time.Millisecond, 300 * time.Millisecond, 600 * time.Millisecond, 2 * time.Second}
 
 // A sentence typed on the Board never stops anything or quits, at any
 // typing speed: not with work running in tmux, not with only the Marshal
@@ -139,6 +144,11 @@ func TestTypedSentencesNeverStopOrQuit(t *testing.T) {
 	for _, s := range setups {
 		for _, gap := range typingGaps {
 			for _, text := range typingSentences {
+				if gap >= confirmPause && strings.HasSuffix(text, "qs\n") {
+					// q, s and Enter a second apart each are the deliberate
+					// stop itself; nothing tells them from it.
+					continue
+				}
 				t.Run(s.name+"/"+gap.String()+"/"+strings.TrimSpace(text), func(t *testing.T) {
 					w, stopped := s.make(t)
 					c := newTypingClock(t)
@@ -306,6 +316,12 @@ func TestTerminalMarksKeysReadTogether(t *testing.T) {
 			t.Fatalf("key %d (%v %q) from one read: burst=%v at=%v", i, ev.Type, ev.Rune, ev.Burst, ev.At)
 		}
 	}
+	held := NewTerminal(strings.NewReader("jjj"), &strings.Builder{})
+	for i := 0; i < 3; i++ {
+		if ev, err := held.ReadKey(); err != nil || ev.Burst {
+			t.Fatalf("a held j repeating, key %d: burst=%v err=%v", i, ev.Burst, err)
+		}
+	}
 	single := NewTerminal(strings.NewReader("q"), &strings.Builder{})
 	ev, err := single.ReadKey()
 	if err != nil {
@@ -326,5 +342,81 @@ func TestPasteOnTheBoardIsDropped(t *testing.T) {
 	}
 	if w.composing() || !strings.Contains(quitAnswer(w)+quitOutput(w), "Typing does nothing") {
 		t.Fatalf("paste: line %q, footer %q", w.composer.Text(), quitAnswer(w))
+	}
+}
+
+// y and q wait out keySettle on the real timer and act on the input loop
+// through uiEvents, as the raw loop runs them: a lone q quits, a q with a
+// letter right after it does nothing.
+func TestSettledKeysRunOnTheInputLoop(t *testing.T) {
+	ctx := context.Background()
+	run := func(w *Workspace, wait time.Duration) {
+		t.Helper()
+		deadline := time.After(wait)
+		for {
+			select {
+			case fn := <-w.uiEvents:
+				fn()
+			case <-deadline:
+				return
+			}
+		}
+	}
+	w := quitTestWorkspace(t)
+	w.uiEvents = make(chan func(), 64)
+	at := time.Now()
+	if w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'q', At: at}) || w.commandExitRequested() {
+		t.Fatal("q acted before keySettle passed")
+	}
+	run(w, keySettle+300*time.Millisecond)
+	if !w.commandExitRequested() {
+		t.Fatal("a lone q with nothing open did not quit once keySettle passed")
+	}
+
+	w = quitTestWorkspace(t)
+	w.uiEvents = make(chan func(), 64)
+	at = time.Now()
+	w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'q', At: at})
+	w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'u', At: at.Add(100 * time.Millisecond)})
+	run(w, keySettle+300*time.Millisecond)
+	if w.commandExitRequested() {
+		t.Fatal("q followed at once by a letter quit")
+	}
+	if !strings.Contains(quitAnswer(w)+quitOutput(w), "Typing does nothing") {
+		t.Fatalf("footer %q", quitAnswer(w))
+	}
+}
+
+// A stop chosen in the palette asks first: "what now" typed slowly opened
+// the palette with its Space, filtered it to "quit Marshal and stop
+// everything", and the closing Enter stopped everything.
+func TestPaletteStopAsksFirst(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name  string
+		after time.Duration
+		stops bool
+	}{
+		{"Enter at once", 100 * time.Millisecond, false},
+		{"Enter a moment later", 2 * time.Second, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := quitTestWorkspace(t)
+			c := newTypingClock(t)
+			w.palette.Open()
+			for _, r := range "quit marshal and stop" {
+				w.palette.HandleKey(runeKey(r))
+			}
+			at := c.now.Add(3 * time.Second)
+			if w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter, At: at}) {
+				t.Fatal("the palette's quit stopped everything without asking")
+			}
+			if !strings.Contains(quitAnswer(w)+quitOutput(w), "Stop everything?") {
+				t.Fatalf("the palette's quit did not ask: %q", quitAnswer(w))
+			}
+			if got := w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter, At: at.Add(tc.after)}); got != tc.stops {
+				t.Fatalf("%s: stopped=%v, want %v", tc.name, got, tc.stops)
+			}
+		})
 	}
 }

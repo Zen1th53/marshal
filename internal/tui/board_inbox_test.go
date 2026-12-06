@@ -94,8 +94,8 @@ func TestBoardInboxOrdersGateBlastAndAge(t *testing.T) {
 }
 
 // TestBoardInboxXCancelsPlainConfirmation: x cancels a confirmation that
-// reads no text, as the help says, and a stray key typed into one neither
-// decides nor stays behind.
+// reads no text, as the help says, and a stray key typed into one cancels it
+// too (typed text never decides) and stays nowhere.
 func TestBoardInboxXCancelsPlainConfirmation(t *testing.T) {
 	w, _ := boardWorkspace(t)
 	w.frameLines(120, 40)
@@ -104,8 +104,11 @@ func TestBoardInboxXCancelsPlainConfirmation(t *testing.T) {
 	if !press('a') || !w.inboxView.Confirming() {
 		t.Fatal("a did not open the confirmation")
 	}
-	if !press('t') || w.inboxView.Prompt() != "Enter to confirm a" {
-		t.Fatalf("stray key changed the confirmation: %q", w.inboxView.Prompt())
+	if !press('t') || w.inboxView.Confirming() {
+		t.Fatalf("a stray key left the confirmation open: %q", w.inboxView.Prompt())
+	}
+	if !press('a') || !w.inboxView.Confirming() {
+		t.Fatal("a did not open the confirmation again")
 	}
 	if !press('x') || w.inboxView.Confirming() {
 		t.Fatal("x did not cancel the confirmation")

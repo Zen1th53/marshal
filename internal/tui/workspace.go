@@ -167,6 +167,9 @@ type Workspace struct {
 	// typing is what the Board knows of recent keys, so typed text never
 	// runs as Board keys (board_typing.go); the input loop alone uses it.
 	typing boardTyping
+	// paletteStop is a stop chosen in the palette that waits for its
+	// confirming Enter (board_typing.go); the input loop alone uses it.
+	paletteStop paletteStop
 	// quitAsk is the open quit question (quit_ask.go) and quitAskHold what
 	// it was opened for; guarded by mu.
 	quitAsk               quitAskKind
@@ -1374,6 +1377,16 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		return false
 	}
 
+	// A stop chosen in the palette takes the next key (board_typing.go).
+	if took, exit := w.handlePaletteStopKey(ctx, event); took {
+		if exit {
+			w.clearTerminal()
+			return true
+		}
+		w.renderFullView()
+		return false
+	}
+
 	// The quit question q opened takes the next key (quit_ask.go).
 	if took, exit := w.handleQuitAskKey(ctx, event); took {
 		if exit {
@@ -1504,6 +1517,10 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 	if w.palette.IsOpen() {
 		action, executed := w.palette.HandleKey(event)
 		if executed && action != nil {
+			if w.askPaletteStop(event, *action) {
+				w.renderFullView()
+				return false
+			}
 			w.runPaletteAction(ctx, *action)
 		}
 		w.renderFullView()
@@ -1748,7 +1765,9 @@ func (w *Workspace) handleShortcut(ctx context.Context, event KeyEvent) bool {
 			if !w.boardVisible() || w.inboxView.Confirming() || w.inboxView.Inspecting() {
 				return false
 			}
-			w.openMarshalPicker(ctx)
+			// In a typed word it does nothing (board_typing.go): the
+			// picker's Enter would choose a Marshal.
+			w.settleKey(event, func() { w.openMarshalPicker(ctx) })
 			return true
 		case 'd':
 			w.runCommand(ctx, "/diff")

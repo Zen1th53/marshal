@@ -494,7 +494,9 @@ func (w *Workspace) handleGuardKey(event KeyEvent) bool {
 		return false
 	}
 	if armed {
-		if event.Type == KeyEnter {
+		// Undo changes files: only a deliberate Enter, the next key a
+		// moment after u, runs it (board_typing.go).
+		if w.deliberateConfirm(w.boardUI.guardArm, event) {
 			w.guardUndoNow()
 			return true
 		}
@@ -507,6 +509,7 @@ func (w *Workspace) handleGuardKey(event KeyEvent) bool {
 	}
 	switch event.Rune {
 	case 'u':
+		w.boardUI.guardArm = w.armKey(event)
 		w.guardArm()
 		return true
 	case 'K':

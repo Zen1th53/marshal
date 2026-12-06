@@ -105,6 +105,22 @@ const fixtureArchitectureLink = "http://127.0.0.1:37667/?token=7964abcd462b"
 
 // withArchitectureLink gives w a live review session with a fixture link:
 // the link is held by the session only, never read from a file.
+// withShownArchitecture opens the fixture review for the architecture card
+// and makes it answer what it shows, so Enter can arm the Accept on it.
+func withShownArchitecture(t *testing.T, w *Workspace) {
+	t.Helper()
+	withArchitectureLink(w)
+	m := w.marshalSession()
+	m.mu.Lock()
+	m.architecture.SourceContractDigest = walkContract().Digest
+	m.mu.Unlock()
+	orig := architectureSessionShown
+	t.Cleanup(func() { architectureSessionShown = orig })
+	architectureSessionShown = func(*app.ArchitectureReviewSession) (app.ArchitectureView, bool) {
+		return app.ArchitectureView{}, true
+	}
+}
+
 func withArchitectureLink(w *Workspace) {
 	m := w.marshalSession()
 	m.mu.Lock()
@@ -211,6 +227,11 @@ func TestDecisionCardSaysTheSelfApprovalWasRefused(t *testing.T) {
 func TestDecisionCardKeys(t *testing.T) {
 	displaySeams(t, "darwin", nil)
 	w := architectureWorkspace(t)
+	// With no review open, Enter arms nothing: nothing was shown.
+	if !w.handleV2CardKey(KeyEvent{Type: KeyEnter}) || !strings.Contains(lastOutput(w), "No architecture review is open") || w.v2PlanArmed() != "" {
+		t.Fatalf("Enter with no review: %q", lastOutput(w))
+	}
+	withShownArchitecture(t, w)
 	if !w.handleV2CardKey(KeyEvent{Type: KeyEnter}) || !strings.Contains(lastOutput(w), "Press Enter again to accept") {
 		t.Fatalf("Enter: %q", lastOutput(w))
 	}
@@ -354,8 +375,11 @@ func TestPausedCardRawErrorAndStop(t *testing.T) {
 	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'd'}) || lastOutput(w) != "Raw error: agy: RESOURCE_EXHAUSTED 429 quota" {
 		t.Fatalf("d: %q", lastOutput(w))
 	}
-	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'x'}) || !slices.Equal(*ran, []string{"/marshal stop"}) {
-		t.Fatalf("x ran %q", *ran)
+	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'x'}) || len(*ran) != 0 {
+		t.Fatalf("x ran %q before it asked", *ran)
+	}
+	if !w.handleV2CardKey(KeyEvent{Type: KeyEnter}) || !slices.Equal(*ran, []string{"/marshal stop"}) {
+		t.Fatalf("x then Enter ran %q", *ran)
 	}
 }
 

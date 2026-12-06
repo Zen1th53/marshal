@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"context"
+	"strings"
 	"time"
 )
 
@@ -183,6 +185,7 @@ func (w *Workspace) cancelKeyQuestions() {
 	if kind, _ := w.quitAsking(); kind != quitAskNone {
 		w.closeQuitAsk()
 	}
+	w.paletteStop = paletteStop{}
 	w.boardUI.decisionStop = false
 	s := w.v2CardState()
 	s.mu.Lock()
@@ -211,6 +214,53 @@ func (w *Workspace) settleKey(event KeyEvent, act func()) {
 			act()
 		})
 	})
+}
+
+// paletteStop is a stop the palette chose: its command and when it asked.
+type paletteStop struct {
+	command string
+	arm     keyArm
+}
+
+// paletteStops are the palette's commands that stop work; each asks first,
+// as their keys do (q, s, Enter), so a filter typed into the palette and an
+// Enter never stop anything. Ctrl+X itself stays one key: no text types it.
+var paletteStops = map[string]string{
+	"/quit":     "Stop everything? The Marshal, its chat, every worker and the Web Board end. ⏎ stops everything · any other key stays",
+	"/stop all": "Stop all workers? The Marshal, its chat and the run stay. ⏎ stops them · any other key keeps them",
+}
+
+// askPaletteStop asks before a stop chosen in the palette with event (its
+// Enter); it reports whether a reports such a stop.
+func (w *Workspace) askPaletteStop(event KeyEvent, a PaletteAction) bool {
+	prompt, ok := paletteStops[strings.TrimSpace(a.Command)]
+	if !ok || a.Inbox != "" || a.View || a.Key != nil {
+		return false
+	}
+	w.paletteStop = paletteStop{command: a.Command, arm: w.armKey(event)}
+	w.setOutput(prompt, false)
+	return true
+}
+
+// handlePaletteStopKey answers a stop the palette asked about: a deliberate
+// Enter runs it, any other key cancels. It reports whether it took the key
+// and whether the workspace exits.
+func (w *Workspace) handlePaletteStopKey(ctx context.Context, event KeyEvent) (took, exit bool) {
+	p := w.paletteStop
+	if p.command == "" || event.Type == KeyMouse || event.Type == KeyUnknown {
+		return false, false
+	}
+	w.paletteStop = paletteStop{}
+	if !w.deliberateConfirm(p.arm, event) {
+		w.setOutput("Nothing was stopped.", false)
+		return true, false
+	}
+	if p.command == "/quit" {
+		w.requestExit()
+		return true, true
+	}
+	w.runCommand(ctx, p.command)
+	return true, w.commandExitRequested()
 }
 
 // holdAfterStray starts the typing hold after a letter no key took: the

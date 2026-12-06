@@ -507,11 +507,13 @@ type boardUI struct {
 	// stopArm is when the armed stop was asked, and inboxArm when a
 	// permission decision was (board_typing.go).
 	stopArm, inboxArm keyArm
-	task              string // selected task
-	lane              string // selected lane's worker
-	ack               string // command answer already seen; the footer stops showing it
-	ackSeq            uint64 // output sequence when ack was taken: a repeated answer is new
-	note              string // run note last painted
+	// guardArm is when u asked to undo the plan-only guard's files.
+	guardArm keyArm
+	task     string // selected task
+	lane     string // selected lane's worker
+	ack      string // command answer already seen; the footer stops showing it
+	ackSeq   uint64 // output sequence when ack was taken: a repeated answer is new
+	note     string // run note last painted
 	// hostScroll is how far the Host view is scrolled down; hostMax is
 	// the furthest it could go at the last paint.
 	hostScroll, hostMax int
@@ -967,7 +969,7 @@ func (w *Workspace) handleBoardWideKey(event KeyEvent) bool {
 		w.closeBodyViews()
 		return w.openDecisionFocus("")
 	case 'w':
-		w.openWebBoardKey()
+		w.settleKey(event, w.openWebBoardKey)
 		return true
 	}
 	return false

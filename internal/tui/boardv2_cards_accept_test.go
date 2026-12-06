@@ -44,11 +44,7 @@ func TestArchitectureCardEnterTwiceAccepts(t *testing.T) {
 	displaySeams(t, "darwin", nil)
 	w := architectureWorkspace(t)
 	waitCards(t, w, "the sketch", sketched)
-	withArchitectureLink(w)
-	m := w.marshalSession()
-	m.mu.Lock()
-	m.architecture.SourceContractDigest = walkContract().Digest
-	m.mu.Unlock()
+	withShownArchitecture(t, w)
 	var accepted atomic.Int32
 	orig := architectureSessionAccept
 	t.Cleanup(func() { architectureSessionAccept = orig })
