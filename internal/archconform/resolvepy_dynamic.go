@@ -15,6 +15,11 @@ var pyImportCall = regexp.MustCompile(`\b(import_module|__import__)\s*\(`)
 // literal package argument. Any other call computes its module at run time
 // and is an unknown site.
 func (s *Snapshot) pyDynamicSites(file, text, masked string, facts *FileFacts) {
+	if strings.Contains(text, "\\\n") || strings.Contains(text, "\\\r\n") {
+		// Joined lines moved their breaks: read the calls at the text's own
+		// offsets.
+		masked, _ = maskPython(text)
+	}
 	at, line := 0, 1
 	for _, m := range pyImportCall.FindAllStringSubmatchIndex(masked, -1) {
 		if strings.HasSuffix(strings.TrimRight(masked[:m[0]], " \t"), "def") {

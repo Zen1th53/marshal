@@ -1,6 +1,7 @@
 package archconform
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 	"testing"
@@ -126,5 +127,29 @@ func TestPythonInvalidNumberLiteral(t *testing.T) {
 		if bad && len(f.Imports) != 0 {
 			t.Errorf("%q: an unparsed file gave imports %v", text, f.Imports)
 		}
+	}
+}
+
+// A backslash continues an import statement on the next line; the line
+// numbers of later statements do not move.
+func TestPythonBackslashContinuation(t *testing.T) {
+	files := map[string]string{
+		"pkg/__init__.py": "",
+		"pkg/a.py":        "",
+		"pkg/b.py":        "",
+		"pkg/c.py":        "",
+		"main.py":         "from pkg import a, \\\n    b\nimport pkg.a, \\\r\n  pkg.c\nimport importlib\nx = importlib.import_module('pkg.b')\n",
+	}
+	x, err := Extract(memoryTree(files), ExtractOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, i := range x.Files["main.py"].Imports {
+		got = append(got, fmt.Sprintf("%d:%s=%s", i.Line, i.Spec, i.Target+i.Unknown))
+	}
+	want := "1:pkg.a=pkg/a.py 1:pkg.b=pkg/b.py 3:pkg.a=pkg/a.py 3:pkg.c=pkg/c.py 5:importlib= 6:pkg.b=pkg/b.py"
+	if g := strings.Join(got, " "); g != want {
+		t.Fatalf("got  %s\nwant %s", g, want)
 	}
 }

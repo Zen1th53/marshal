@@ -149,6 +149,3 @@ func (s *Snapshot) pyUnresolved(file, name string, site *Import) {
 	}
 	site.External = true
 }
-
-// pyJoinLines joins the continuation lines of import statements.
-func pyJoinLines(masked string) string { return masked }
