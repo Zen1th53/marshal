@@ -26,7 +26,8 @@ const typedBurstWindow = 400 * time.Millisecond
 // the line to the Marshal.
 const typedSentenceNote = "That looked like a sentence, so it went to the line to the Marshal: Enter sends it, Esc drops it."
 
-// typedHold is the Board letter the key loop holds. Only the loop goroutine
+// typedHold is the Board letter (or digit) the key loop holds. Esc or
+// Backspace inside the moment drops it. Only the loop goroutine
 // reads or writes it: the timer only posts to the loop.
 type typedHold struct {
 	held   *KeyEvent
@@ -45,6 +46,11 @@ func (w *Workspace) routeTypedKey(ctx context.Context, event KeyEvent) (took, ex
 		return false, false
 	}
 	if held, ok := w.takeTypedHold(); ok {
+		if event.Type == KeyEsc || event.Type == KeyBackspace {
+			// The owner took the letter back before it acted.
+			w.setOutput("Nothing was done.", false)
+			return true, false
+		}
 		if typedTextKey(event) {
 			// A sentence: the held letter starts the line to the Marshal and
 			// this key, routed on, types into it.
@@ -118,7 +124,7 @@ func typedTextKey(event KeyEvent) bool {
 // as a key: no line, menu, picker or question is open to take it as text or
 // as an answer.
 func (w *Workspace) holdsTypedKey(event KeyEvent) bool {
-	if event.Type != KeyRune || !unicode.IsLetter(event.Rune) {
+	if event.Type != KeyRune || !unicode.IsLetter(event.Rune) && !unicode.IsDigit(event.Rune) {
 		return false
 	}
 	if !w.boardVisible() || w.composing() || w.completionOpen || w.palette.IsOpen() || w.diffViewer.IsOpen() {

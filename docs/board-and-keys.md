@@ -72,7 +72,7 @@ The terminal Run page and the Web Board's Lanes table show one row per worker in
 | `Ctrl+X` | Stop all workers: the first press asks, a second `Ctrl+X` stops them. The Marshal, its chat and the run stay; the run waits for you. `Ctrl+X` and `Alt+X` typed in the Marshal chat or a worker window stay there (`Ctrl+X` is OpenCode's own leader key). |
 | `Ctrl+C` | Interrupt; press it twice to leave. |
 
-**Typing a sentence on the Board.** Every letter on the Board is a key, so a letter waits a moment before it acts. When more typing follows at once, Marshal takes it as a sentence: the whole text goes to the line to the Marshal (`Enter` sends it, `Esc` drops it) and no key acts. A single key acts a moment later, as before.
+**Typing a sentence on the Board.** Every letter on the Board is a key, so a letter waits a moment before it acts. When more typing follows at once, Marshal takes it as a sentence: the whole text goes to the line to the Marshal (`Enter` sends it, `Esc` drops it) and no key acts. A single key acts a moment later, as before; `Esc` or `Backspace` in that moment takes it back.
 
 ### Stop, pause, detach: what each one ends
 

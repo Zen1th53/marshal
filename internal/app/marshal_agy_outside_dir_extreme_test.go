@@ -63,6 +63,58 @@ func TestMarshalAGYTurnAddsTheOutsideFoldersItsPromptNames(t *testing.T) {
 	}
 }
 
+// The real final-check evidence folder (newVerifierProofFiles) reaches agy
+// as --add-dir when the verifier prompt names its files.
+func TestMarshalAGYVerifierGetsTheProofFolder(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("requires host python3")
+	}
+	root := t.TempDir()
+	captured := filepath.Join(root, "argv.json")
+	pathJSON, _ := json.Marshal(captured)
+	output, _ := json.Marshal(map[string]any{"conversation_id": "owned-host-agy", "response": `{"head":"x","assessments":[]}`})
+	outputJSON, _ := json.Marshal(string(output))
+	script := "#!" + python + "\nimport json, sys\nwith open(" + string(pathJSON) + ", 'w') as f:json.dump(sys.argv[1:], f)\nprint(" + string(outputJSON) + ")\n"
+	bin := filepath.Join(root, "agy")
+	if err = os.WriteFile(bin, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	proof, err := newVerifierProofFiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proof.cleanup()
+	file, err := proof.write(verifierProofFileName, []byte("{}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := filepath.EvalSymlinks(filepath.Dir(file.Path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cli := &MarshalCLI{Provider: "agy", Binary: bin, Dir: root}
+	ctx := requiredMarshalTestContext(t, cli)
+	var verdict requiredVerifierResult
+	_ = cli.turn(ctx, verifierProofFilesInstruction+"proof_files: "+file.Path, requiredVerifierSchema, &verdict)
+	data, err := os.ReadFile(captured)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var argv []string
+	if err = json.Unmarshal(data, &argv); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i+1 < len(argv); i++ {
+		if argv[i] == "--add-dir" {
+			if got, _ := filepath.EvalSymlinks(argv[i+1]); got == dir {
+				return
+			}
+		}
+	}
+	t.Fatalf("agy verifier argv has no --add-dir for the proof folder %s: %q", dir, argv[len(argv)-6:])
+}
+
 func TestAGYAddDirArgsUsesPairs(t *testing.T) {
 	if got := agyAddDirArgs([]string{"--add-dir=/a", "--other", "--add-dir="}); !slices.Equal(got, []string{"--add-dir", "/a"}) {
 		t.Fatalf("agyAddDirArgs = %q", got)

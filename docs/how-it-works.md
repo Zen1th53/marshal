@@ -69,7 +69,8 @@ you, the Board shows YOUR TURN and names the next step; `y` on Home does it
 **From you** offers to build it again, and the Board never calls it a stopped
 run. Accepting an architecture in Manual mode starts nothing by itself. If a
 build waits because Git has no `user.name` or `user.email`, set both; the next
-build order then starts the build without a separate resume. Merges go to the
+build order (in the chat or `/marshal build`) then starts the build without a
+separate resume. Merges go to the
 run's integration branch; `/marshal close` (or "put it on main" in the chat)
 delivers them to your branch.
 

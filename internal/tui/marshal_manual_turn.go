@@ -123,7 +123,10 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 		return nil
 	}
 	switch run.State {
-	case marshal.Approved, marshal.Dispatching, marshal.Reviewing, marshal.Verifying:
+	// Merging is where a run waits after a merge while other tasks are
+	// still to merge: From you used to say "nothing" there, with accepted
+	// tasks waiting for the owner's merge.
+	case marshal.Approved, marshal.Dispatching, marshal.Reviewing, marshal.Merging, marshal.Verifying:
 	default:
 		return nil
 	}
@@ -316,7 +319,7 @@ func (w *Workspace) runManualChatStage(ctx context.Context, stage string, start 
 		} else {
 			w.RecordActivity(strings.TrimSpace(reply))
 			if late.Load() {
-				w.tellMarshal(marshalNotePrefix + "MARSHAL " + stage + " finished: " + strings.TrimSpace(reply))
+				w.tellMarshal(marshalNotePrefix + "MARSHAL " + stage + " finished: " + strings.TrimSpace(reply) + " Tell the owner; start nothing else unless the owner orders it.")
 			}
 		}
 		out <- result{reply, err}

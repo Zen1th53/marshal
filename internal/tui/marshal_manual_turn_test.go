@@ -162,3 +162,18 @@ func TestManualStageErrorsAreSentences(t *testing.T) {
 		t.Fatalf("no run reads %q", got)
 	}
 }
+
+// After the first merge a Manual run is in Merging while other accepted
+// tasks wait: From you said "nothing" there, and the owner had no cue to
+// merge the rest. Merging is the owner's turn like any other idle state.
+func TestManualMergingRunOffersTheNextMerge(t *testing.T) {
+	w := &Workspace{}
+	_, run := manualIdleFlow(w, marshal.Accepted)
+	run.State = marshal.Merging
+	run.Tasks = append(run.Tasks, marshal.Task{PlanTaskID: "order-0", Title: "merged", Worker: "codex", State: marshal.Merged, Files: []string{"a.py"}})
+	b := boardmodel.Project(boardmodel.Snapshot{RunID: "R-1", Run: run, Now: time.Now()}, nil)
+	turn := w.manualTurnNow("R-1", run, boardVisual{board: b})
+	if turn == nil || turn.step != "merge" || turn.task != "order-1" {
+		t.Fatalf("Merging run turn = %+v, want merge order-1", turn)
+	}
+}
