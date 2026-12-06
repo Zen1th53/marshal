@@ -101,3 +101,34 @@ func TestJSWorkspacePackages(t *testing.T) {
 	wantTargets(t, jsTargets(t, pnpm, "app/x.ts"), map[string]string{"a": "external"})
 	wantTargets(t, jsTargets(t, pnpm, "tool/x.ts"), map[string]string{"a": "libs/a/index.ts"})
 }
+
+// "./x.js" names x.d.ts or x.ts before x.js itself, as the compiler does.
+func TestJSDeclarationBeforeJavaScript(t *testing.T) {
+	files := map[string]string{
+		"lib/marked.js":   "",
+		"lib/marked.d.ts": "",
+		"lib/gen.mjs":     "",
+		"lib/gen.d.mts":   "",
+		"lib/plain.js":    "",
+		"a.ts":            "import './lib/marked.js'\nimport './lib/gen.mjs'\nimport './lib/plain.js'\n",
+	}
+	wantTargets(t, jsTargets(t, files, "a.ts"), map[string]string{
+		"./lib/marked.js": "lib/marked.d.ts", "./lib/gen.mjs": "lib/gen.d.mts", "./lib/plain.js": "lib/plain.js",
+	})
+}
+
+// A config whose module kind is an ES one (no moduleResolution) resolves
+// bare names the classic way: a file of that name here or in a directory
+// above.
+func TestJSClassicResolution(t *testing.T) {
+	files := map[string]string{
+		"base.json":         `{"compilerOptions": {"module": "commonjs"}}`,
+		"nb/tsconfig.json":  `{"extends": "../base.json", "compilerOptions": {"module": "es2020"}}`,
+		"nb/katex.ts":       "import { render } from 'katex'\nimport 'shared'\nimport 'lodash'\n",
+		"shared.d.ts":       "",
+		"cjs/tsconfig.json": `{"extends": "../base.json"}`,
+		"cjs/katex.ts":      "import 'katex'\n",
+	}
+	wantTargets(t, jsTargets(t, files, "nb/katex.ts"), map[string]string{"katex": "nb/katex.ts", "shared": "shared.d.ts", "lodash": "external"})
+	wantTargets(t, jsTargets(t, files, "cjs/katex.ts"), map[string]string{"katex": "external"})
+}

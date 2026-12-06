@@ -19,13 +19,45 @@ type jsConfig struct {
 	// pathsBase is the directory of the config that declared paths, which
 	// substitutions are relative to when no baseUrl is set.
 	pathsBase string
+	// module, moduleResolution and target as the chain sets them, lower
+	// case; they decide whether the compiler uses classic resolution.
+	module, resolution, target string
+}
+
+// classic reports whether the compiler resolves under this config with the
+// classic strategy: set by name, or the default for an ES module kind
+// (TypeScript 5: module defaults from target, moduleResolution from module).
+func (c *jsConfig) classic() bool {
+	if c == nil {
+		return false
+	}
+	if c.resolution != "" {
+		return c.resolution == "classic"
+	}
+	module := c.module
+	if module == "" {
+		switch c.target {
+		case "", "es3", "es5":
+			module = "commonjs"
+		default:
+			module = "es2015"
+		}
+	}
+	switch module {
+	case "commonjs", "node16", "node18", "node20", "nodenext", "preserve":
+		return false
+	}
+	return true
 }
 
 type jsConfigRaw struct {
 	Extends         json.RawMessage `json:"extends"`
 	CompilerOptions struct {
-		BaseURL *string             `json:"baseUrl"`
-		Paths   map[string][]string `json:"paths"`
+		BaseURL          *string             `json:"baseUrl"`
+		Paths            map[string][]string `json:"paths"`
+		Module           string              `json:"module"`
+		ModuleResolution string              `json:"moduleResolution"`
+		Target           string              `json:"target"`
 	} `json:"compilerOptions"`
 }
 
@@ -117,6 +149,14 @@ func (s *Snapshot) readJSConfigs() error {
 		}
 		if raw.CompilerOptions.Paths != nil {
 			c.paths, c.pathsBase = raw.CompilerOptions.Paths, dir
+		}
+		for _, o := range []struct {
+			to *string
+			v  string
+		}{{&c.module, raw.CompilerOptions.Module}, {&c.resolution, raw.CompilerOptions.ModuleResolution}, {&c.target, raw.CompilerOptions.Target}} {
+			if o.v != "" {
+				*o.to = strings.ToLower(o.v)
+			}
 		}
 		return c
 	}
@@ -238,4 +278,35 @@ func (s *Snapshot) jsByConfig(c *jsConfig, spec string) (target string, matched,
 		}
 	}
 	return "", matched, false
+}
+
+// jsClassic resolves a non-relative name the classic way: the name as a
+// file (no directory, no package.json) in the importing directory and each
+// one above it, TypeScript and declaration files in every directory first,
+// then JavaScript.
+func (s *Snapshot) jsClassic(dir, spec string) (string, bool) {
+	for _, exts := range [][]string{{".ts", ".tsx", ".d.ts"}, {".js", ".jsx"}} {
+		for d := dir; ; d = path.Dir(d) {
+			p := clean(path.Join(d, spec))
+			if p == ".." || strings.HasPrefix(p, "../") {
+				break
+			}
+			stem := p
+			for _, js := range []string{".js", ".jsx", ".mjs", ".cjs"} {
+				if strings.HasSuffix(p, js) {
+					stem = strings.TrimSuffix(p, js)
+					break
+				}
+			}
+			for _, ext := range exts {
+				if s.isFile[stem+ext] {
+					return stem + ext, true
+				}
+			}
+			if d == "." || d == "" || d == "/" {
+				break
+			}
+		}
+	}
+	return "", false
 }

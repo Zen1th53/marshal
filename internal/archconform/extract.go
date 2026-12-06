@@ -308,21 +308,23 @@ func jsTwin(p string) []string {
 }
 
 // jsFile resolves a path a JavaScript or TypeScript import names to a file
-// of the tree, in this order: the exact file; the TypeScript source of a
-// compiled-output name; the path with a source extension added (a file wins
+// of the tree, in this order: the TypeScript source or declaration of a
+// compiled-output name; the exact file; the path with a source extension added (a file wins
 // over a directory of the same stem); the index file of a directory.
 func (s *Snapshot) jsFile(p string) (string, bool) {
 	p = clean(p)
 	if p == ".." || strings.HasPrefix(p, "../") {
 		return "", false
 	}
-	if s.isFile[p] {
-		return p, true
-	}
+	// The compiler tries TypeScript and declaration files before
+	// JavaScript: "./x.js" names x.ts or x.d.ts when one exists beside x.js.
 	for _, twin := range jsTwin(p) {
 		if s.isFile[twin] {
 			return twin, true
 		}
+	}
+	if s.isFile[p] {
+		return p, true
 	}
 	if p != "." {
 		for _, ext := range jsSourceExts {

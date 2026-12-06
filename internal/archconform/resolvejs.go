@@ -85,7 +85,11 @@ func (s *Snapshot) jsResolve(file, dir string, site *Import) {
 	}
 	// The compiler's order: paths and baseUrl of the nearest config, then
 	// node_modules (not in the tree), then a workspace package by name.
-	target, matched, ok := s.jsByConfig(s.jsConfigFor(dir), spec)
+	config := s.jsConfigFor(dir)
+	target, matched, ok := s.jsByConfig(config, spec)
+	if !ok && config.classic() {
+		target, ok = s.jsClassic(dir, spec)
+	}
 	if !ok {
 		var member, registry bool
 		target, member, registry = s.jsWorkspace(file, spec)
