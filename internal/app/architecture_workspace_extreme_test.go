@@ -84,6 +84,12 @@ func TestArchitectureWorkspaceIgnoresMarshalState(t *testing.T) {
 				groups[key] = values
 			}
 		}
+		if snapshot.Drift != nil {
+			// The badge names the commit it checked; HEAD moved on purpose.
+			drift := *snapshot.Drift
+			drift.Commit = ""
+			snapshot.Drift = &drift
+		}
 		if snapshot.Records != nil {
 			snapshot.Records.Revision = 0
 			for key, value := range snapshot.Records.Findings {
