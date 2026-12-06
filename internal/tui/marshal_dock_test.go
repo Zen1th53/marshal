@@ -342,6 +342,8 @@ func TestModelDisplayName(t *testing.T) {
 		"o3":                         {"o3", "o3"},
 		"":                           {"", ""},
 		"gpt-6; rm -rf":              {"GPT-6rm-Rf", "6rm-Rf"},
+		// The provider/model separator stays.
+		"opencode/deepseek-v4.1-flash-free": {"opencode/deepseek-v4.1-flash-free", "opencode/deepseek-v4.1-flash-free"},
 	} {
 		long, short := modelDisplayName(id)
 		if long != want[0] || short != want[1] {
