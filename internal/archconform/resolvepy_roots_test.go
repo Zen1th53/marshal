@@ -127,9 +127,11 @@ func TestPythonDeepPackageIndex(t *testing.T) {
 			t.Fatal(err)
 		}
 		runtime.ReadMemStats(&after)
-		if used := after.TotalAlloc - before.TotalAlloc; used > uint64(depth*depth*12) || time.Since(start) > time.Second {
-			t.Fatalf("depth %d: allocated %d bytes in %s", depth, used, time.Since(start))
+		used, elapsed := after.TotalAlloc-before.TotalAlloc, time.Since(start)
+		if used > uint64(depth*depth*12) || elapsed > time.Second {
+			t.Fatalf("depth %d: allocated %d bytes in %s", depth, used, elapsed)
 		}
+		t.Logf("depth %d: allocated %d bytes in %s", depth, used, elapsed)
 	}
 }
 

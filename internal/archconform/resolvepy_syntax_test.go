@@ -63,11 +63,42 @@ func TestPythonNestedImportCallsBounded(t *testing.T) {
 	}
 }
 
+func TestPythonValidNestedImportCallsBounded(t *testing.T) {
+	const depth = 120
+	for _, size := range []int{128 << 10, 512 << 10} {
+		source := "from importlib import import_module\n" + strings.Repeat("import_module(", depth) +
+			"'" + strings.Repeat("x", size) + "' + suffix" + strings.Repeat(")", depth)
+		tree := memoryTree(map[string]string{"app.py": source})
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		start := time.Now()
+		x, err := Extract(tree, ExtractOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		runtime.ReadMemStats(&after)
+		used, elapsed := after.TotalAlloc-before.TotalAlloc, time.Since(start)
+		if used > uint64(size*96) || elapsed > time.Second {
+			t.Fatalf("size %d: allocated %d bytes in %s", size, used, elapsed)
+		}
+		f := x.Files["app.py"]
+		if f.Problem != nil || len(f.Imports) != depth+1 {
+			t.Fatalf("size %d: problem=%v, imports=%d", size, f.Problem, len(f.Imports))
+		}
+		for _, site := range f.Imports[1:] {
+			if site.Line != 2 || site.Unknown != ReasonDynamicImport {
+				t.Fatalf("size %d: site=%+v", size, site)
+			}
+		}
+		t.Logf("size %d: allocated %d bytes in %s", size, used, elapsed)
+	}
+}
+
 func TestPythonNumberKeywordBoundary(t *testing.T) {
-	for _, code := range []string{"1invalid = 2", "1order", "1.is_integer()", "1format"} {
+	for _, code := range []string{"1invalid = 2", "1order", "1.is_integer()", "1format", "match x:\n    case 1as y:\n        pass"} {
 		assertPythonUnparsed(t, "import pkg\n"+code)
 	}
-	assertPythonSites(t, map[string]string{"pkg.py": "", "a.py": "import pkg\nmatch x:\n    case 1as y:\n        pass"}, "a.py", "pkg=pkg.py")
+	assertPythonSites(t, map[string]string{"pkg.py": "", "a.py": "import pkg\nmatch x:\n    case 1 as y:\n        pass\nx = 1 if y else 2\nx = 1 if y else 2 if 0else 3"}, "a.py", "pkg=pkg.py")
 }
 
 func assertPythonUnparsed(t *testing.T, source string) {

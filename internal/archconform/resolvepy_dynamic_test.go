@@ -17,6 +17,9 @@ func TestPythonImportCallIdentity(t *testing.T) {
 
 	files["app.py"] = "from importlib import import_module as load\ndef run(load):\n    return load('foo')\n"
 	assertPythonSites(t, files, "app.py", "foo=?dynamic_import importlib=ext")
+
+	files["app.py"] = "from importlib import import_module\ndef \\\n import_module(path): pass\nclass import_module(object): pass\n"
+	assertPythonSites(t, files, "app.py", "importlib=ext")
 }
 
 func TestPythonContinuedImportCall(t *testing.T) {

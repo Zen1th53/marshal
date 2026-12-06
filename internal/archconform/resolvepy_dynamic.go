@@ -32,6 +32,12 @@ func (s *Snapshot) pyDynamicSites(file, src string, tokens []pyToken, stmts []py
 		if token.kind != '(' || i == 0 || tokens[i-1].kind != pyWord {
 			continue
 		}
+		if i >= 2 && tokens[i-2].kind == pyWord {
+			switch tokens[i-2].text(src) {
+			case "class", "def":
+				continue
+			}
+		}
 		callee := tokens[i-1].text(src)
 		start, kind, proven := i-1, pyCallable(0), false
 		if i >= 2 && tokens[i-2].kind == '.' {

@@ -36,15 +36,19 @@ func pyNumberEnd(src string, start int) (int, bool) {
 		}
 	}
 	if i < len(src) && (src[i] == 'e' || src[i] == 'E') {
-		i++
-		if i < len(src) && (src[i] == '+' || src[i] == '-') {
-			i++
+		exponent := i + 1
+		if exponent < len(src) && (src[exponent] == '+' || src[exponent] == '-') {
+			exponent++
+			if exponent == len(src) || !pyDigit(src[exponent]) {
+				return exponent, false
+			}
 		}
-		end, ok := pyDigits(src, i, 10)
-		if !ok || end == i {
-			return end, false
+		if exponent < len(src) && pyDigit(src[exponent]) {
+			i, ok = pyDigits(src, exponent, 10)
+			if !ok {
+				return i, false
+			}
 		}
-		i = end
 	}
 	if i < len(src) && (src[i] == 'j' || src[i] == 'J') {
 		i++
@@ -87,8 +91,10 @@ func pyNumberBoundary(src string, at int) bool {
 	if at == len(src) || !pyNameByte(src[at]) {
 		return true
 	}
+	// CPython still tokenizes these separated words when adjacent to a
+	// literal, with a warning. An AS pattern requires a token separator.
 	switch src[at:pyWordEnd(src, at)] {
-	case "and", "as", "else", "for", "if", "in", "is", "not", "or":
+	case "and", "else", "for", "if", "in", "is", "not", "or":
 		return true
 	}
 	return false
