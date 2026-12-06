@@ -120,11 +120,11 @@ func SyncExtraction(accepted projectcontext.Contract, x *Extraction, opt SyncOpt
 
 	// A legacy architecture may name a path in two parts; a compiled one
 	// may not. The first part to name it keeps it, as the compile step
-	// reads it, while the other has a path left.
+	// reads it, provided the other keeps its paths around its children.
 	if out.Adopted {
 		for _, tie := range NewMap(marked(next, s)).Ties() {
-			if v := syncPart(&next, tie.Second); v != nil && len(v.Paths) > 1 {
-				v.Paths = without(v.Paths, tie.Path)
+			if v := syncPart(&next, tie.Second); v != nil && len(v.Paths) > 1 &&
+				syncKeepPaths(v, without(v.Paths, tie.Path), next.Components) {
 				out.DroppedPaths = append(out.DroppedPaths, tie.Second+": "+tie.Path)
 			}
 		}
@@ -173,8 +173,7 @@ func SyncExtraction(accepted projectcontext.Contract, x *Extraction, opt SyncOpt
 				dead = append(dead, p)
 			}
 		}
-		if len(dead) > 0 && len(live) > 0 {
-			v.Paths = live
+		if len(dead) > 0 && len(live) > 0 && syncKeepPaths(v, live, next.Components) {
 			for _, p := range dead {
 				out.DroppedPaths = append(out.DroppedPaths, v.ID+": "+p)
 			}
@@ -358,6 +357,19 @@ func (r Sync) reason() string {
 		return "Marshal wrote this revision from the code: nothing changed"
 	}
 	return "Marshal wrote this revision from the code: " + strings.Join(parts, "; ")
+}
+
+// syncKeepPaths applies a path removal only when every child still lies
+// inside its parent. An adoption that must keep a shared path retains its
+// ownership conflict for admission and the check to report.
+func syncKeepPaths(part *projectcontext.Component, kept []string, components []projectcontext.Component) bool {
+	old := part.Paths
+	part.Paths = kept
+	if projectcontext.HierarchyProblem(components) != "" {
+		part.Paths = old
+		return false
+	}
+	return true
 }
 
 func syncPart(c *projectcontext.Contract, id string) *projectcontext.Component {

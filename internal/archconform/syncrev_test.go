@@ -331,3 +331,22 @@ func TestSyncKeepsDependencyWhenItsSourceBecomesUnread(t *testing.T) {
 		t.Fatalf("import connection changed: %+v", out.Contract.Connections)
 	}
 }
+
+func TestSyncLegacySharedPathPreservesChildContainment(t *testing.T) {
+	child := part("child", "shared/child")
+	child.Parent = "parent"
+	accepted := projectcontext.Contract{ID: "fixture", Revision: 1, Components: []projectcontext.Component{
+		part("first", "shared"), part("parent", "shared", "fallback"), child,
+	}}
+	out := syncOf(t, accepted, map[string]string{
+		"shared/s.go":       "package shared\n",
+		"fallback/f.go":     "package fallback\n",
+		"shared/child/c.go": "package child\n",
+	})
+	if why := projectcontext.HierarchyProblem(out.Contract.Components); why != "" {
+		t.Errorf("adoption broke containment: %s", why)
+	}
+	if len(NewMap(out.Contract).Ties()) != 0 && (out.Report.Status == Verified || len(out.Admission.Problems()) == 0) {
+		t.Fatalf("adoption hides shared path: status=%s problems=%v", out.Report.Status, out.Admission.Problems())
+	}
+}

@@ -279,6 +279,9 @@ func CheckExtraction(c projectcontext.Contract, x *Extraction) (Report, error) {
 	s := x.snap
 	r := Report{Commit: s.commit, Contract: fmt.Sprintf("%s rev %d", c.ID, c.Revision), Snapshot: s.digest, Findings: []Finding{}, Unknown: []Finding{}, UnknownCounts: map[string]int{}, Languages: map[string]LanguageCount{}, UnimplementedParts: []string{}}
 	m := NewMap(c)
+	for _, tie := range m.Ties() {
+		r.Findings = append(r.Findings, Finding{Kind: KindOwnershipTie, File: tie.Path, Reason: tie.String()})
+	}
 	used := map[string]bool{}
 	incomplete := x.incompleteDependencyEvidence(m)
 	// observed are the uses the code has; sources counts the source files

@@ -21,6 +21,7 @@ import (
 // (an unknown) makes it PARTIAL.
 const (
 	KindUnowned              = "unowned"
+	KindOwnershipTie         = "ownership_tie"
 	KindOutsideTask          = "outside_task"
 	KindUndeclaredDependency = "undeclared_dependency"
 	KindMissingAnchor        = "missing_anchor"
@@ -73,6 +74,8 @@ func (f Finding) String() string {
 	switch f.Kind {
 	case KindUnowned:
 		return fmt.Sprintf("%s belongs to no part of the architecture", f.File)
+	case KindOwnershipTie:
+		return f.Reason
 	case KindOutsideTask:
 		return fmt.Sprintf("%s belongs to part %s, outside this task's parts (%s)", f.File, f.Part, f.TaskParts)
 	case KindUndeclaredDependency:
