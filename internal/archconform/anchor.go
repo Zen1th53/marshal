@@ -57,7 +57,7 @@ func Symbols(file, text string) (decls map[string]int, known bool) {
 		masked, _ := maskScripts(text)
 		return jsSymbols(masked), true
 	case "Python":
-		masked, _ := maskPython(text)
+		masked, _ := maskPythonSymbols(text)
 		return pySymbols(masked), true
 	}
 	return nil, false
@@ -194,8 +194,8 @@ func jsSymbols(masked string) map[string]int {
 }
 
 var (
-	pyDeclaration = regexp.MustCompile(`^([ \t]*)(?:async[ \t]+)?(def|class)[ \t]+([A-Za-z_][A-Za-z0-9_]*)`)
-	pyAssignment  = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)[ \t]*(?::[^=]*)?=(?:[^=]|$)`)
+	pyDeclaration      = regexp.MustCompile(`^([ \t]*)(?:async[ \t]+)?(def|class)[ \t]+([A-Za-z_][A-Za-z0-9_]*)`)
+	pySymbolAssignment = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)[ \t]*(?::[^=]*)?=(?:[^=]|$)`)
 )
 
 // pySymbols scans masked Python: top-level functions, classes and assigned
@@ -232,7 +232,7 @@ func pySymbols(masked string) map[string]int {
 			continue
 		}
 		if indent == 0 {
-			if m := pyAssignment.FindStringSubmatch(line); m != nil {
+			if m := pySymbolAssignment.FindStringSubmatch(line); m != nil {
 				add(m[1])
 			}
 		}

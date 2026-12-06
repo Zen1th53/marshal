@@ -282,12 +282,11 @@ func asciiLower(s string) string {
 	return string(b)
 }
 
-// maskPython masks Python source: "#" comments and every string literal,
-// including triple-quoted ones. A backslash that continues a line of code is
-// blanked with its line break, so a continued statement reads as one line,
-// as Python reads it; the offsets stay the same. ok is false when a
-// triple-quoted string never ends.
-func maskPython(src string) (string, bool) {
+// maskPythonSymbols masks comments and string literals for symbol anchors.
+// A backslash and its line break are blanked so the continued statement reads
+// as one line. Byte offsets stay the same. ok is false when a triple-quoted
+// string never ends.
+func maskPythonSymbols(src string) (string, bool) {
 	ok := true
 	b := []byte(src)
 	n := len(b)

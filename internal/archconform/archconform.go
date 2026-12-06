@@ -130,6 +130,12 @@ func reasonText(reason string) string {
 		return "another source root of the project could supply it"
 	case ReasonWorkspaceUnbuilt:
 		return "it names a workspace package whose entry file is not built in the tree"
+	case ReasonPythonImportPath:
+		return "the runtime Python import path does not identify one repository file"
+	case ReasonPythonNamespace:
+		return "the Python namespace package has no source file"
+	case ReasonPythonPackageAttribute:
+		return "the Python package may supply an attribute instead of loading the submodule"
 	case ReasonDynamicImport:
 		return "its name is computed at run time"
 	case ReasonJSPackageMetadata:
@@ -771,12 +777,7 @@ func jsUnresolved(file, spec string, res Resolution) bool {
 	return false
 }
 
-var (
-	pyFrom   = regexp.MustCompile(`(?m)(?:^|[;:])[ \t]*from\s+(\.*)([A-Za-z_][\w.]*)?\s+import\b[ \t]*(\([^)]*\)|[^\n;]*)`)
-	pyImport = regexp.MustCompile(`(?m)(?:^|[;:])[ \t]*import[ \t]+([^\n;]+)`)
-	pyName   = regexp.MustCompile(`^[A-Za-z_][\w.]*$`)
-	pyIdent  = regexp.MustCompile(`^[A-Za-z_]\w*$`)
-)
+var pyIdent = regexp.MustCompile(`^[A-Za-z_]\w*$`)
 
 // imports are the repository paths a file uses, by language. Only imports
 // that name repository paths count: the repository's own Go modules,
@@ -821,46 +822,42 @@ func readImports(file, text string, modules GoModules) (out []importTarget, prob
 			}
 		}
 	case ".py":
-		masked, ok := maskPython(text)
-		if !ok {
-			problem = &Finding{Kind: KindUnparsed, File: file, Reason: "a triple-quoted string never ends"}
+		text, problem = pySourceText(file, text)
+		if problem != nil {
+			return nil, problem, nil
 		}
-		for _, m := range pyFrom.FindAllStringSubmatch(masked, -1) {
-			dots, name := m[1], m[2]
+		_, statements, why := pyParseImports(text)
+		if why != "" {
+			return nil, &Finding{Kind: KindUnparsed, File: file, Reason: why}, nil
+		}
+		for _, stmt := range statements {
+			if !stmt.from {
+				continue
+			}
 			base := ""
-			if dots != "" {
+			if stmt.level > 0 {
 				base = dir
-				for i := 1; i < len(dots); i++ {
+				for i := 1; i < stmt.level; i++ {
 					base = path.Dir(base)
 				}
 			}
-			module := clean(path.Join(base, strings.ReplaceAll(name, ".", "/")))
-			out = append(out, importTarget{dots + name, module})
-			// "from . import store" names a module, not a symbol: each
-			// imported name is also a candidate submodule of the package. A
-			// name that is a symbol resolves to the package's own owner.
-			for _, imported := range strings.Split(strings.Trim(strings.TrimSpace(m[3]), "()"), ",") {
-				imported = strings.TrimSpace(imported)
-				if i := strings.IndexAny(imported, " \t\n"); i >= 0 {
-					imported = imported[:i] // "a as b"
-				}
-				if pyIdent.MatchString(imported) {
-					spec := dots + imported
-					if name != "" {
-						spec = dots + name + "." + imported
-					}
-					out = append(out, importTarget{spec, clean(path.Join(module, imported))})
+			dots := strings.Repeat(".", stmt.level)
+			module := clean(path.Join(base, strings.ReplaceAll(stmt.module, ".", "/")))
+			out = append(out, importTarget{dots + stmt.module, module})
+			prefix := dots + stmt.module
+			if stmt.module != "" {
+				prefix += "."
+			}
+			for _, name := range stmt.names {
+				if name.name != "*" {
+					out = append(out, importTarget{prefix + name.name, clean(path.Join(module, name.name))})
 				}
 			}
 		}
-		for _, m := range pyImport.FindAllStringSubmatch(masked, -1) {
-			for _, name := range strings.Split(m[1], ",") {
-				name = strings.TrimSpace(name)
-				if i := strings.IndexAny(name, " \t"); i >= 0 {
-					name = name[:i] // "a.b as c"
-				}
-				if pyName.MatchString(name) {
-					out = append(out, importTarget{name, strings.ReplaceAll(name, ".", "/")})
+		for _, stmt := range statements {
+			if !stmt.from {
+				for _, name := range stmt.names {
+					out = append(out, importTarget{name.name, strings.ReplaceAll(name.name, ".", "/")})
 				}
 			}
 		}

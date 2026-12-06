@@ -231,6 +231,45 @@ func TestLargeImportSources(t *testing.T) {
 	}
 }
 
+func TestLargePythonImportEvidence(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init", "-q")
+	padding := "#" + strings.Repeat("x", ByteLimit) + "\n"
+	write(t, root, "config.toml", padding+"[tool.setuptools.package-dir]\n\"\" = \"custom\"\n")
+	if err := os.Symlink("config.toml", filepath.Join(root, "pyproject.toml")); err != nil {
+		t.Fatal(err)
+	}
+	const initializer = "custom/pkg/__init__.py"
+	write(t, root, initializer, padding+"value = 1\n")
+	write(t, root, "custom/pkg/value.py", "value = 2\n")
+	write(t, root, "custom/pkg/client.py", "from . import value\n")
+	write(t, root, "app.py", padding+"import pkg\n")
+	git(t, root, "add", "-A")
+	git(t, root, "commit", "-q", "-m", "base")
+	committed, err := Commit(t.Context(), root, git(t, root, "rev-parse", "HEAD"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	working, err := WorkingTree(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tree := range map[string]archconform.Tree{"commit": committed, "working tree": working} {
+		t.Run(name, func(t *testing.T) {
+			x, err := archconform.Extract(tree, archconform.ExtractOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, file := range []string{"app.py", "custom/pkg/client.py"} {
+				facts := x.Files[file]
+				if facts == nil || facts.Problem != nil || len(facts.Imports) != 1 || facts.Imports[0].Target != initializer {
+					t.Fatalf("%s facts = %+v, want import resolved to %s", file, facts, initializer)
+				}
+			}
+		})
+	}
+}
+
 type readerFunc func([]byte) (int, error)
 
 func (f readerFunc) Read(p []byte) (int, error) { return f(p) }

@@ -4,7 +4,6 @@ import (
 	"go/parser"
 	"go/token"
 	"path"
-	"sort"
 	"strconv"
 	"strings"
 )
@@ -32,6 +31,13 @@ const (
 	// no go.mod. The go command refuses that build, so the import names
 	// nothing.
 	ReasonModuleMismatch = "go_module_mismatch"
+	// ReasonPythonImportPath: the runtime search path or its order is unknown.
+	ReasonPythonImportPath = "py_import_path"
+	// ReasonPythonNamespace: the module is a namespace without a source file.
+	ReasonPythonNamespace = "py_namespace_target"
+	// ReasonPythonPackageAttribute: the package can provide the name itself,
+	// in which case importing it does not load the same-named submodule.
+	ReasonPythonPackageAttribute = "py_package_attribute"
 )
 
 // namesByteLimit is the largest file whose imported names are read. They
@@ -129,72 +135,43 @@ func (s *Snapshot) Extract(opt ExtractOptions) (*Extraction, error) {
 }
 
 func (s *Snapshot) readSourceFacts(paths []string, opt ExtractOptions, facts map[string]*FileFacts) error {
-	for start := 0; start < len(paths); start += ReadChunk {
-		if err := s.readSourceChunk(paths[start:min(start+ReadChunk, len(paths))], opt, facts); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// readSourceChunk extracts each file as it is read. A symbolic link is read
-// through when its target is a regular file in this tree.
-func (s *Snapshot) readSourceChunk(paths []string, opt ExtractOptions, facts map[string]*FileFacts) error {
-	var ask, links []string
-	direct := make(map[string]bool, len(paths))
-	for _, f := range paths {
-		switch s.modes[f] {
-		case modeSubmodule:
-		case modeSymlink:
-			links = append(links, f)
-		default:
-			direct[f] = true
-			ask = append(ask, f)
-		}
-	}
-	aliases := map[string][]string{}
-	if len(links) > 0 {
-		texts, err := s.read(links)
-		if err != nil {
-			return err
-		}
-		for _, f := range links {
-			target := strings.TrimSpace(texts[f])
-			if target == "" || path.IsAbs(target) {
-				continue
-			}
-			resolved := path.Join(path.Dir(f), target)
-			if resolved == ".." || strings.HasPrefix(resolved, "../") || !s.isFile[resolved] || s.modes[resolved] != "" {
-				continue
-			}
-			if !direct[resolved] && len(aliases[resolved]) == 0 {
-				ask = append(ask, resolved)
-			}
-			aliases[resolved] = append(aliases[resolved], f)
-		}
-	}
-	record := func(f, text, unread string) {
+	return s.visitSources(paths, func(f, text, unread string) {
 		if unread != "" {
 			facts[f] = unreadFacts(f, unread)
 			return
 		}
 		one := s.ExtractFile(f, text, opt)
 		facts[f] = &one
-	}
-	if err := s.readImports(ask, func(f, text, unread string) {
-		if direct[f] {
-			record(f, text, unread)
+	})
+}
+
+func (s *Snapshot) visitSources(paths []string, visit func(path, text, unread string)) error {
+	for start := 0; start < len(paths); start += ReadChunk {
+		if err := s.visitSourceChunk(paths[start:min(start+ReadChunk, len(paths))], visit); err != nil {
+			return err
 		}
-		for _, alias := range aliases[f] {
-			record(alias, text, unread)
-		}
-	}); err != nil {
-		return err
 	}
+	return nil
+}
+
+// visitSourceChunk visits each path in order, following links to regular files
+// in this tree and reporting unread paths in place.
+func (s *Snapshot) visitSourceChunk(paths []string, visit func(path, text, unread string)) error {
+	var links []string
 	for _, f := range paths {
-		if facts[f] != nil {
-			continue
+		if s.modes[f] == modeSymlink {
+			links = append(links, f)
 		}
+	}
+	var linkTexts map[string]string
+	if len(links) > 0 {
+		var err error
+		linkTexts, err = s.read(links)
+		if err != nil {
+			return err
+		}
+	}
+	visitUnread := func(f string) {
 		why := "too large or not a regular file"
 		switch s.modes[f] {
 		case modeSubmodule:
@@ -202,9 +179,55 @@ func (s *Snapshot) readSourceChunk(paths []string, opt ExtractOptions, facts map
 		case modeSymlink:
 			why = "a symbolic link whose target is not a file of this tree"
 		}
-		facts[f] = unreadFacts(f, why)
+		visit(f, "", why)
 	}
-	return nil
+	ask := make([]string, 0, len(paths))
+	positions := make(map[string]int, len(paths))
+	next := 0
+	flush := func(end int) error {
+		if err := s.readImports(ask, func(f, text, unread string) {
+			at := positions[f]
+			for ; next < at; next++ {
+				visitUnread(paths[next])
+			}
+			visit(paths[at], text, unread)
+			next = at + 1
+		}); err != nil {
+			return err
+		}
+		for ; next < end; next++ {
+			visitUnread(paths[next])
+		}
+		ask = ask[:0]
+		clear(positions)
+		return nil
+	}
+	for i, f := range paths {
+		target := f
+		switch s.modes[f] {
+		case modeSubmodule:
+			continue
+		case modeSymlink:
+			link := strings.TrimSpace(linkTexts[f])
+			if link == "" || path.IsAbs(link) {
+				continue
+			}
+			target = path.Join(path.Dir(f), link)
+			if target == ".." || strings.HasPrefix(target, "../") || !s.isFile[target] || s.modes[target] != "" {
+				continue
+			}
+		}
+		// Keep targets unique within a read so omitted files and repeated link
+		// targets can still be matched to their original paths in order.
+		if _, exists := positions[target]; exists {
+			if err := flush(i); err != nil {
+				return err
+			}
+		}
+		positions[target] = i
+		ask = append(ask, target)
+	}
+	return flush(len(paths))
 }
 
 func unreadFacts(f, why string) *FileFacts {
@@ -224,7 +247,7 @@ func (s *Snapshot) ExtractFile(file, text string, opt ExtractOptions) FileFacts 
 	case ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".vue", ".svelte":
 		s.jsFacts(file, ext, text, opt, &facts)
 	case ".py":
-		s.pyFacts(file, text, opt, &facts)
+		s.pyFacts(file, text, &facts)
 	}
 	return facts
 }
@@ -360,168 +383,46 @@ func jsClauseNames(clause string) []string {
 
 // ---------------------------------------------------------------- Python
 
-func (s *Snapshot) pyFacts(file, text string, opt ExtractOptions, facts *FileFacts) {
-	masked, ok := maskPython(text)
-	if !ok {
-		facts.Problem = &Finding{Kind: KindUnparsed, File: file, Reason: "a triple-quoted string never ends"}
+func (s *Snapshot) pyFacts(file, text string, facts *FileFacts) {
+	text, problem := pySourceText(file, text)
+	if problem != nil {
+		facts.Problem = problem
+		return
 	}
-	if why := pyUnbalanced(masked); ok && why != "" {
-		// Brackets or strings that never close: no statement of the file
-		// can be trusted, so it gives no edge.
+	tokens, statements, why := pyParseImports(text)
+	if why != "" {
 		facts.Problem = &Finding{Kind: KindUnparsed, File: file, Reason: why}
 		return
 	}
-	masked = pyJoinLines(masked)
-	dir := path.Dir(file)
-	at, line := 0, 1
-	for _, m := range pyFrom.FindAllStringSubmatchIndex(masked, -1) {
-		dots, name := strings.Clone(group(masked, m, 1)), strings.Clone(group(masked, m, 2))
-		start := m[0]
-		if m[4] >= 0 {
-			start = m[4]
-		} else if m[2] >= 0 {
-			start = m[2]
-		}
-		ln := lineAt(masked, start, &at, &line)
-		var imported []string
-		star := false
-		for _, n := range strings.Split(strings.Trim(strings.TrimSpace(group(masked, m, 3)), "()"), ",") {
-			n = strings.TrimSpace(n)
-			if i := strings.IndexAny(n, " \t\n"); i >= 0 {
-				n = n[:i] // "a as b"
-			}
-			switch {
-			case n == "*":
-				star = true
-			case pyIdent.MatchString(n):
-				imported = append(imported, strings.Clone(n))
-			}
-		}
-		s.pyFromSites(file, dir, dots, name, imported, star, ln, facts)
+	var changes []pyPathChange
+	if pyHasPathCalls(text) {
+		changes = s.pyScanLiteralPaths(file, text, tokens, statements, false)
 	}
-	at, line = 0, 1
-	for _, m := range pyImport.FindAllStringSubmatchIndex(masked, -1) {
-		ln := lineAt(masked, m[2], &at, &line)
-		for _, name := range strings.Split(group(masked, m, 1), ",") {
-			name = strings.TrimSpace(name)
-			if i := strings.IndexAny(name, " \t"); i >= 0 {
-				name = name[:i] // "a.b as c"
-			}
-			if pyName.MatchString(name) {
-				name = strings.Clone(name)
-				site := Import{Line: ln, Spec: name}
-				s.pyResolveAbsolute(file, name, &site)
-				facts.Imports = append(facts.Imports, site)
-			}
-		}
-	}
-	s.pyDynamicSites(file, text, masked, facts)
-	sort.SliceStable(facts.Imports, func(i, j int) bool { return facts.Imports[i].Line < facts.Imports[j].Line })
-}
-
-func group(text string, m []int, g int) string {
-	if m[2*g] < 0 {
-		return ""
-	}
-	return text[m[2*g]:m[2*g+1]]
-}
-
-// pyModule finds the file of a Python module path below a root directory:
-// the module file, then the package's __init__.py. A directory without
-// __init__.py is a namespace package and has no file of its own.
-func (s *Snapshot) pyModule(p string) (target string, namespace bool, found bool) {
-	p = clean(p)
-	if p == ".." || strings.HasPrefix(p, "../") {
-		return "", false, false
-	}
-	if p != "." && s.isFile[p+".py"] {
-		return p + ".py", false, true
-	}
-	init := "__init__.py"
-	if p != "." {
-		init = p + "/__init__.py"
-	}
-	if s.isFile[init] {
-		return init, false, true
-	}
-	if p != "." && s.isDir[p] {
-		return "", true, true
-	}
-	return "", false, false
-}
-
-// pyFromSites records the sites of "from <dots><name> import a, b". Each
-// imported name that is a submodule is its own site; the others are
-// attributes of the module itself.
-func (s *Snapshot) pyFromSites(file, dir, dots, name string, imported []string, star bool, line int, facts *FileFacts) {
-	spec := dots + name
-	bases := s.pyBases(file, dots, name)
-	if len(bases) == 0 {
-		// A relative import that climbs above the repository root.
-		facts.Imports = append(facts.Imports, Import{Line: line, Spec: spec, Unknown: ReasonMissingTarget})
-		return
-	}
-	// The first base under which the module (or one imported submodule)
-	// exists is the one Python would use.
-	for _, base := range bases {
-		target, namespace, found := s.pyModule(base)
-		if !found {
+	for _, stmt := range statements {
+		if stmt.from {
+			names, star := stmt.imported()
+			s.pyFromSites(file, strings.Repeat(".", stmt.level), stmt.module, names, star, changes, stmt.line, facts)
 			continue
 		}
-		var attributes []string
-		for _, n := range imported {
-			sub, subNamespace, ok := s.pyModule(path.Join(base, n))
-			if !ok {
-				attributes = append(attributes, n)
-				continue
-			}
-			site := Import{Line: line, Spec: strings.TrimSuffix(spec, ".") + "." + n}
-			if dots != "" && name == "" {
-				site.Spec = dots + n
-			}
-			if subNamespace {
-				site.Package = path.Join(base, n)
-			} else {
-				site.Target = sub
-			}
-			facts.Imports = append(facts.Imports, site)
+		for _, name := range stmt.names {
+			facts.Imports = append(facts.Imports, s.pyAbsolute(file, name.name, changes, stmt.line).site(stmt.line, name.name))
 		}
-		if len(attributes) > 0 || star || len(imported) == 0 {
-			site := Import{Line: line, Spec: spec, Names: attributes}
-			switch {
-			case namespace:
-				site.Package = clean(base)
-			default:
-				site.Target = target
-			}
-			if !namespace || len(s.pyDirs[clean(base)]) > 0 {
-				facts.Imports = append(facts.Imports, site)
-			}
-		}
+	}
+	var calls FileFacts
+	s.pyDynamicSites(file, text, tokens, statements, changes, &calls)
+	if len(calls.Imports) == 0 {
 		return
 	}
-	site := Import{Line: line, Spec: spec}
-	if dots != "" {
-		site.Unknown = ReasonMissingTarget
-	} else {
-		s.pyUnresolved(file, name, &site)
-	}
-	facts.Imports = append(facts.Imports, site)
-}
-
-// pyResolveAbsolute resolves "import a.b.c" to the module a.b.c.
-func (s *Snapshot) pyResolveAbsolute(file, name string, site *Import) {
-	for _, base := range s.pyBases(file, "", name) {
-		target, namespace, found := s.pyModule(base)
-		if !found {
-			continue
-		}
-		if namespace {
-			site.Package = clean(base)
+	statics, dynamic := facts.Imports, calls.Imports
+	merged := make([]Import, 0, len(statics)+len(dynamic))
+	for len(statics) > 0 && len(dynamic) > 0 {
+		if statics[0].Line <= dynamic[0].Line {
+			merged = append(merged, statics[0])
+			statics = statics[1:]
 		} else {
-			site.Target = target
+			merged = append(merged, dynamic[0])
+			dynamic = dynamic[1:]
 		}
-		return
 	}
-	s.pyUnresolved(file, name, site)
+	facts.Imports = append(append(merged, statics...), dynamic...)
 }

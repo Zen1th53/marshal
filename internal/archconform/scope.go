@@ -69,34 +69,40 @@ func (s Scope) Legacy() bool { return s.legacy }
 // rule does. Only directories above the file decide it.
 func (s Scope) Excluded(p string) string {
 	p = clean(p)
-	dirs := strings.Split(p, "/")
-	dirs = dirs[:len(dirs)-1]
-	if s.legacy {
-		for _, d := range dirs {
+	for start := 0; start < len(p); {
+		width := strings.IndexByte(p[start:], '/')
+		if width < 0 {
+			break
+		}
+		end := start + width
+		d := p[start:end]
+		if s.legacy {
 			if strings.HasPrefix(d, ".") {
 				return "a directory whose name starts with \".\""
 			}
 			if SkippedDir(d) {
 				return "directory " + d
 			}
+		} else {
+			switch d {
+			case ".git":
+				return "Git's own folder"
+			case StateDir:
+				if start == 0 {
+					return "Marshal's state folder"
+				}
+			case "node_modules":
+				return "node_modules (installed packages)"
+			case "__pycache__":
+				return "__pycache__ (Python bytecode)"
+			case "vendor":
+				at := p[:end]
+				if s.vendored[at] || s.exists != nil && s.exists(at+"/modules.txt") {
+					return "a Go vendor tree (" + at + "/modules.txt)"
+				}
+			}
 		}
-		return ""
-	}
-	at := ""
-	for i, d := range dirs {
-		at = path.Join(at, d)
-		switch {
-		case d == ".git":
-			return "Git's own folder"
-		case i == 0 && d == StateDir:
-			return "Marshal's state folder"
-		case d == "node_modules":
-			return "node_modules (installed packages)"
-		case d == "__pycache__":
-			return "__pycache__ (Python bytecode)"
-		case d == "vendor" && (s.vendored[at] || (s.exists != nil && s.exists(at+"/modules.txt"))):
-			return "a Go vendor tree (" + at + "/modules.txt)"
-		}
+		start = end + 1
 	}
 	return ""
 }

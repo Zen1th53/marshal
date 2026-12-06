@@ -5846,8 +5846,8 @@
     },
     {
       "path": "internal/archconform/anchor.go",
-      "sha256": "fd8b011de78ef4ca75296e8dfcebee13e5b0e25a0b7b6c53ea4a90c0773ac1bf",
-      "bytes": 14456
+      "sha256": "cc30427896e3f991278c72af27030620c0a48485848262d5efd1e65311e09ab7",
+      "bytes": 14479
     },
     {
       "path": "internal/archconform/anchor_test.go",
@@ -5856,8 +5856,8 @@
     },
     {
       "path": "internal/archconform/archconform.go",
-      "sha256": "411fe459fab95c734e85e932f6f46e2a089243594b115bb9b71a4732a1230901",
-      "bytes": 32068
+      "sha256": "f413a19b8c759a42d61036496ee5a5344c7db8b99d810bdb0c4cf5c3f6ff505d",
+      "bytes": 31676
     },
     {
       "path": "internal/archconform/archconform_test.go",
@@ -5896,8 +5896,8 @@
     },
     {
       "path": "internal/archconform/extract.go",
-      "sha256": "74e79c00c995a0d4448fffb432ee12f72c5f732ba44e0d36d9abcd6fcf2097ea",
-      "bytes": 16705
+      "sha256": "0a8ca5962c225810e750d1f8fa7609e4df74ec389b0667376edfebf6fd5ff788",
+      "bytes": 13996
     },
     {
       "path": "internal/archconform/gofiles_test.go",
@@ -5981,8 +5981,123 @@
     },
     {
       "path": "internal/archconform/resolvepy.go",
-      "sha256": "f4ebdbec24690d3ec6ba9436c9cbd7543e14752064a57c41f1cf9275df53c7c1",
-      "bytes": 2264
+      "sha256": "e8d55decf8cfc329a35d5a686fac928641baff31249308ce1808da30855e343a",
+      "bytes": 13893
+    },
+    {
+      "path": "internal/archconform/resolvepy_dynamic.go",
+      "sha256": "5a752d136648736e4fca1f4d7d9ca1713d9b637034b2d51720be079887c6e15a",
+      "bytes": 13601
+    },
+    {
+      "path": "internal/archconform/resolvepy_dynamic_test.go",
+      "sha256": "21c3e74dce095b9ce79008a848ff93c546c54f67db10476c2ed6a9eec79ece67",
+      "bytes": 2916
+    },
+    {
+      "path": "internal/archconform/resolvepy_encoding.go",
+      "sha256": "59e849f472c36a503fd3ff27b3e233ffc0f110417a51be5e13cbb1ba5d21d8f9",
+      "bytes": 2674
+    },
+    {
+      "path": "internal/archconform/resolvepy_evidence_test.go",
+      "sha256": "a252418161926582d77a4cd98f87fd74c458efe094514a1098bd876b810053b5",
+      "bytes": 6923
+    },
+    {
+      "path": "internal/archconform/resolvepy_exports.go",
+      "sha256": "e161d33bbe37049bb2bbf440452a2b671f0317b4c3662e462bd4451ef40e1086",
+      "bytes": 7592
+    },
+    {
+      "path": "internal/archconform/resolvepy_exports_test.go",
+      "sha256": "902d3ea96f1efba08d4fb17cdd58b10584ebf872c2d1d7ee41cdca17e3934042",
+      "bytes": 2014
+    },
+    {
+      "path": "internal/archconform/resolvepy_grammar.go",
+      "sha256": "839f24719de1175071ce961d3b9f1068bda52906b3fb422139c63c0bf101ee32",
+      "bytes": 3715
+    },
+    {
+      "path": "internal/archconform/resolvepy_lex.go",
+      "sha256": "9a6af7e8e7ea530e1589d1cc9c91cbfec445f8e2cb7d603eb7fb155b5e75ef0e",
+      "bytes": 7420
+    },
+    {
+      "path": "internal/archconform/resolvepy_lines.go",
+      "sha256": "072115b2f0b54068e15c0b5d8c5fcd38ee60a4a3f00b4936bc134b22b66da8c5",
+      "bytes": 3790
+    },
+    {
+      "path": "internal/archconform/resolvepy_metadata.go",
+      "sha256": "be2f612817272ee523fd8da93b4ee5c20baa338ee6ae99f62e946599da00b47b",
+      "bytes": 8062
+    },
+    {
+      "path": "internal/archconform/resolvepy_parser_test.go",
+      "sha256": "6a671351b961f3d4088c539bc74fe181bf88d1bc0adb0f802371d5251b497349",
+      "bytes": 5448
+    },
+    {
+      "path": "internal/archconform/resolvepy_paths.go",
+      "sha256": "e6f244752d760e5f4c0c2b1ca4920a2dc48936690762fc8dea2c2f4b0bc5dcde",
+      "bytes": 7662
+    },
+    {
+      "path": "internal/archconform/resolvepy_projects.go",
+      "sha256": "1b5d75c3f0acfab195950cfc140e50e8c93729bd90aa1578cfb14c94db021d46",
+      "bytes": 7684
+    },
+    {
+      "path": "internal/archconform/resolvepy_pytest.go",
+      "sha256": "db8913b4544ce35457db98bbb4451c301633b61201a0db219c05ba8ebffc268e",
+      "bytes": 4922
+    },
+    {
+      "path": "internal/archconform/resolvepy_roots_test.go",
+      "sha256": "563145fccfd34561407e94daede64faa03dbb51c6dcde1794e07b24d5dbdbd35",
+      "bytes": 9946
+    },
+    {
+      "path": "internal/archconform/resolvepy_setup.go",
+      "sha256": "cb98399ee33f402c3f147abf142739e4616b25f66c6292c38caf1c4adf27c536",
+      "bytes": 2466
+    },
+    {
+      "path": "internal/archconform/resolvepy_star.go",
+      "sha256": "70efa38f535efca165e6bfb18d72f4abf7d4fbb1aa98bfb07d24e75e7bbacf03",
+      "bytes": 4507
+    },
+    {
+      "path": "internal/archconform/resolvepy_statements.go",
+      "sha256": "3bd9ea5340f5deaebed7bff28f3d5781182487c5fedd039c988c5650ae255a20",
+      "bytes": 10411
+    },
+    {
+      "path": "internal/archconform/resolvepy_stdlib.go",
+      "sha256": "9dbb2f5b046d6d64f65e28dd6300a66c48d44a15e0960993d5aa6732b8b0a0c0",
+      "bytes": 3143
+    },
+    {
+      "path": "internal/archconform/resolvepy_syntax.go",
+      "sha256": "cae1446dcc0581cf77987fa6dd12a8ede6a77130c94da8b424f081b707bfc5e2",
+      "bytes": 2330
+    },
+    {
+      "path": "internal/archconform/resolvepy_syntax_test.go",
+      "sha256": "491bb66f2dbf453bd6c7d569162fb5644cc51f0516e8fae63d78f012a0da0e74",
+      "bytes": 5143
+    },
+    {
+      "path": "internal/archconform/resolvepy_test.go",
+      "sha256": "c232d9983d972c7ffbc9585c966c5655ca23070f1993eaa48f487877b43edf91",
+      "bytes": 6320
+    },
+    {
+      "path": "internal/archconform/resolvepy_toml.go",
+      "sha256": "0d46b157c5e7afc6a8ca103fd38aad9dffae94f17295a9c4fbf2f921041dd521",
+      "bytes": 9176
     },
     {
       "path": "internal/archconform/review_regress_test.go",
@@ -5991,8 +6106,8 @@
     },
     {
       "path": "internal/archconform/scope.go",
-      "sha256": "af3dadc9f03e12c3e68874d26f04c05299e884c80c84dfe9acc109ebb581ee87",
-      "bytes": 4195
+      "sha256": "ad196750fdc3e34d4e168be50b92c126667ea33eaaf21bab41b2694163930010",
+      "bytes": 4251
     },
     {
       "path": "internal/archconform/shared_path_test.go",
@@ -6016,18 +6131,18 @@
     },
     {
       "path": "internal/archconform/snapshot.go",
-      "sha256": "fccd645b0a636a9fc0feebd5de2a71668ba51da4979cc81d5c350895dde3578e",
-      "bytes": 7592
+      "sha256": "fed903b261d4390ed28b4453d86283fd6b14a446c05d8308e3913c948c6e147e",
+      "bytes": 7582
     },
     {
       "path": "internal/archconform/source.go",
-      "sha256": "f9d2a87fbaa7dd859375e83f26f4dbfbebca47b24730d04abeeea4607f878e0d",
-      "bytes": 9393
+      "sha256": "e3ef9ff204ce95174aaaa022a948da095461d137334f649eee0179810d2299c1",
+      "bytes": 9321
     },
     {
       "path": "internal/archconform/source_test.go",
-      "sha256": "34d4a22403a802c4fc80b47b5fb3556f7b4eaa501f256df8b894a3d7727a02e2",
-      "bytes": 8198
+      "sha256": "e183fb89918634d3270e9e8e2ff550688e2c9e4294bfe50ac6063745d2ae2ec9",
+      "bytes": 8212
     },
     {
       "path": "internal/archconform/sourcejsx.go",
@@ -6356,8 +6471,8 @@
     },
     {
       "path": "internal/archtree/archtree_test.go",
-      "sha256": "1b8850aa600d8b2aec310a9bdc73ff5bec6aef5e756ff86cb43cdccf387dfd6c",
-      "bytes": 13444
+      "sha256": "480805ddc6c0570af6015e8a6b41e91456a526ebe7d2394a6ae1abfd722c93ed",
+      "bytes": 14902
     },
     {
       "path": "internal/artifact/gc_test.go",
