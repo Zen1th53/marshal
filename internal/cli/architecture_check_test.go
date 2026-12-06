@@ -2,10 +2,13 @@ package cli
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/archconform"
+	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
 // With no accepted architecture there is nothing to verify: the check says
@@ -48,5 +51,20 @@ func TestArchitectureReportText(t *testing.T) {
 	r.Status = archconform.Drifted
 	if text = architectureReportText(r); !strings.Contains(text, "and 5 more") || !strings.Contains(text, "Failed rules: 25") || !strings.Contains(text, "does not match") {
 		t.Fatalf("drifted text:\n%s", text)
+	}
+}
+
+// A clone without Marshal state has no accepted architecture to check
+// against: the check says Marshal is not set up, exits 2, never 0, and
+// creates no state.
+func TestArchitectureCheckWithoutMarshalState(t *testing.T) {
+	t.Setenv("MARSHAL_CLOUD_ENDPOINT", "off")
+	root := cliRepo(t).Path()
+	stdout, stderr, code := runCLI(t, root, "architecture", "check")
+	if code != 2 || stdout != "" || !strings.Contains(stderr, "isn't set up in this project") {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	if _, err := os.Stat(filepath.Join(root, statepath.DirName)); !os.IsNotExist(err) {
+		t.Fatalf("the check created Marshal state: %v", err)
 	}
 }

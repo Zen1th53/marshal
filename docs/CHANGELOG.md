@@ -162,8 +162,8 @@
   against the accepted architecture without a model provider. It prints
   VERIFIED, PARTIAL, DRIFTED or UNCHECKED and exits 0, 10, 11 or 12, so a
   rule that could not be decided never passes as verified. The accepted
-  architecture is read from the project's local Marshal state, so a clone
-  without that state reports UNCHECKED.
+  architecture is read from the project's local Marshal state; in a clone
+  without that state the command says Marshal is not set up and exits 2.
 - **An empty dependency list means no dependency.** New contract drafts mark
   their dependency lists as complete allow-lists, so a part with no
   dependency may use no other part. A contract accepted earlier that declares

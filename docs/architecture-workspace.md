@@ -121,8 +121,9 @@ return a task. The next revision you accept makes the lists explicit.
 `marshal architecture check [--commit REV]` checks a whole commit (`HEAD` by
 default). It reads the code from Git objects, not from the working tree, and
 needs no model provider. It opens the project's Marshal state the way other
-`marshal` commands do, because the accepted architecture lives there; a fresh
-clone without that state has no accepted architecture and reports UNCHECKED.
+`marshal` commands do, because the accepted architecture lives there. In a
+fresh clone without that state it says Marshal is not set up, creates
+nothing and exits 2.
 Every file is checked; nothing stops at a file count. It prints one state:
 
 | State | Meaning | Exit status |
