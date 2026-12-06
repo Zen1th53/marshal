@@ -635,7 +635,7 @@ features:
         anchor: 'What: "memory: review queue"'
         kind: view
       - routeOrCommand: a
-        anchor: 'What: "memory: keep/confirm, reject, evidence"'
+        anchor: 'What: "memory: keep/confirm reject evidence"'
         kind: control
 
   - id: memory-owner-confirm
@@ -701,7 +701,7 @@ features:
         kind: control
     tui:
       - routeOrCommand: a
-        anchor: 'What: "memory: keep/confirm, reject, evidence"'
+        anchor: 'What: "memory: keep/confirm reject evidence"'
         kind: control
 
   - id: web-memory-tab
