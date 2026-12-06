@@ -120,7 +120,9 @@ func (w *Workspace) noteRunMoved(prev, cur *MarshalPanel) {
 	if run.State == marshal.AwaitingUser && run.Pause != nil && pauseToldToMarshal(*run.Pause) {
 		if key := cur.RunID + "\x00" + pauseKey(*run.Pause); w.runTold.paused != key {
 			w.runTold.paused = key
-			if prev != nil && prev.RunID == cur.RunID {
+			// Told only when this TUI saw the run before this pause: a panel
+			// restored at start already shows it (host_board.go).
+			if prev != nil && prev.RunID == cur.RunID && !(prev.run.Pause != nil && pauseKey(*prev.run.Pause) == pauseKey(*run.Pause)) {
 				paused = runPausedNotice(*run.Pause)
 			}
 		}

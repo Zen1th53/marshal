@@ -108,6 +108,13 @@ func TestRecoveredRunAndApprovalWaitTypeNothing(t *testing.T) {
 	w.noteRunMoved(prev, runNoticePanel("RUN-1", marshal.Dispatching, marshal.WorkModeAuto, nil))
 	noRunNotice(t, told, "the run was recovered, not watched")
 
+	// The Board restored at start already shows the pause; its first
+	// re-publish is not a pause this TUI watched happen.
+	restored, _ := runNoticeFixture(t)
+	restored.draftTell = w.draftTell
+	restored.noteRunMoved(prev, runNoticePanel("RUN-1", marshal.AwaitingUser, marshal.WorkModeAuto, pause))
+	noRunNotice(t, told, "the pause was restored with the Board")
+
 	wait := &marshal.Pause{Reason: "A task is waiting for the Marshal's go-ahead.", Code: marshal.CodeApprovalWait, NoticeID: "run:RUN-1:pause:2"}
 	w.noteRunMoved(runNoticePanel("RUN-1", marshal.Dispatching, marshal.WorkModeAuto, nil), runNoticePanel("RUN-1", marshal.AwaitingUser, marshal.WorkModeAuto, wait))
 	noRunNotice(t, told, "the run waits for the Marshal's own answer")

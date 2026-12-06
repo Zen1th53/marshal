@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+### Fixed
+
+- **The Marshal chat opens empty.** Marshal used to send "Hello." into a new
+  chat as if you had typed it, with Claude Code, Codex, Antigravity and
+  OpenCode alike. It now sends nothing: the chat waits for your first
+  message, in Auto and in Manual, on a first start, a restart and a resumed
+  conversation. The Marshal's briefing still reaches it through the
+  provider's own instruction channel.
+- **In Auto the Marshal chat keeps up with the run.** The chat could go on
+  saying that no worker had started and that a plan decision was waiting for
+  you while the Board showed workers running, and it said nothing when the
+  run paused. The Marshal is now told when the run starts and when it
+  pauses and why, and says so in the chat. The receipt for a plan approval
+  no longer reads as "waits for the person's decision" when the plan was
+  approved automatically. In Manual nothing is typed into your chat, as
+  before.
+- **Reopening Marshal puts the keys back in the chat.** After leaving with
+  `q` and Enter, the next `marshal` showed the chat but sent what you typed
+  to the Board, which drops it. The keys now return to the open chat.
+- **Home no longer asks you to check a provider you did not choose.** With
+  Codex chosen as the Marshal, "From you" could ask for a Claude check, then
+  for each other installed provider in turn. It now offers the check only
+  for the provider you chose; a worker order that really needs another
+  provider checked still says so.
+
 ## 0.4.12
 
 ### Fixed
