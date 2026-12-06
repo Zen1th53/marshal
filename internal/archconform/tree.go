@@ -1,6 +1,7 @@
 package archconform
 
 import (
+	"encoding/json"
 	"fmt"
 	"path"
 	"regexp"
@@ -151,6 +152,10 @@ func CheckTree(c projectcontext.Contract, t Tree) (Report, error) {
 	if err != nil {
 		return r, err
 	}
+	res, err := treeResolution(files, modules, t.Read)
+	if err != nil {
+		return r, err
+	}
 	used := map[string]bool{}
 	var queue []string
 	for _, f := range files {
@@ -200,7 +205,7 @@ func CheckTree(c projectcontext.Contract, t Tree) (Report, error) {
 				r.Unknown = append(r.Unknown, Finding{Kind: KindUnread, File: f, Part: m.Owner(f), Reason: "too large or not a regular file"})
 			}
 		}
-		findings, unknowns := CheckFiles(m, chunk, nil, modules, func(p string) (string, bool) { text, ok := texts[p]; return text, ok })
+		findings, unknowns := CheckFilesIn(m, chunk, nil, res, func(p string) (string, bool) { text, ok := texts[p]; return text, ok })
 		r.Unknown = append(r.Unknown, unknowns...)
 		for _, f := range findings {
 			if f.Kind == KindUndeclaredDependency {
@@ -247,6 +252,97 @@ func CheckTree(c projectcontext.Contract, t Tree) (Report, error) {
 	}
 	r.Status = StatusOf(r.Findings, r.Unknown)
 	return r, nil
+}
+
+// treeResolution is what the whole tree says about how it names its own
+// code: its Go modules, top-level directories, packages under src/ or lib/,
+// and the path alias keys of a root tsconfig.json or jsconfig.json.
+func treeResolution(files []string, modules GoModules, read func([]string) (map[string]string, error)) (Resolution, error) {
+	res := Resolution{Modules: modules, Roots: map[string]bool{}, PythonRoots: map[string]bool{}}
+	var configs []string
+	for _, f := range files {
+		if !treeFile(f) {
+			continue
+		}
+		parts := strings.Split(clean(f), "/")
+		if len(parts) > 1 {
+			res.Roots[parts[0]] = true
+		}
+		if len(parts) > 2 && (parts[0] == "src" || parts[0] == "lib") {
+			res.PythonRoots[parts[1]] = true
+		} else if len(parts) == 2 && (parts[0] == "src" || parts[0] == "lib") && strings.HasSuffix(parts[1], ".py") {
+			res.PythonRoots[strings.TrimSuffix(parts[1], ".py")] = true
+		}
+		if f == "tsconfig.json" || f == "jsconfig.json" {
+			configs = append(configs, f)
+		}
+	}
+	if len(configs) == 0 {
+		return res, nil
+	}
+	texts, err := read(configs)
+	if err != nil {
+		return res, err
+	}
+	for _, f := range configs {
+		res.Aliases = append(res.Aliases, pathAliases(texts[f])...)
+	}
+	return res, nil
+}
+
+// pathAliases are the keys of compilerOptions.paths in a tsconfig.json or
+// jsconfig.json. Comments and trailing commas, which those files allow, are
+// dropped first; a file that still does not parse names no alias.
+func pathAliases(text string) []string {
+	var config struct {
+		CompilerOptions struct {
+			Paths map[string]json.RawMessage `json:"paths"`
+		} `json:"compilerOptions"`
+	}
+	if json.Unmarshal(trailingCommas.ReplaceAll(stripJSONComments(text), []byte("$1")), &config) != nil {
+		return nil
+	}
+	var keys []string
+	for key := range config.CompilerOptions.Paths {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+var trailingCommas = regexp.MustCompile(`,(\s*[}\]])`)
+
+// stripJSONComments blanks // and /* */ comments outside JSON strings, in
+// one pass.
+func stripJSONComments(text string) []byte {
+	b := []byte(text)
+	in := false
+	for i := 0; i < len(b); i++ {
+		switch c := b[i]; {
+		case in && c == '\\':
+			i++
+		case c == '"':
+			in = !in
+		case !in && c == '/' && i+1 < len(b) && b[i+1] == '/':
+			for i < len(b) && b[i] != '\n' {
+				b[i] = ' '
+				i++
+			}
+		case !in && c == '/' && i+1 < len(b) && b[i+1] == '*':
+			end := strings.Index(text[i+2:], "*/")
+			stop := len(b)
+			if end >= 0 {
+				stop = i + 2 + end + 2
+			}
+			for j := i; j < stop; j++ {
+				if b[j] != '\n' {
+					b[j] = ' '
+				}
+			}
+			i = stop - 1
+		}
+	}
+	return b
 }
 
 // GoModFiles are the go.mod files among a tree's files that resolve its Go

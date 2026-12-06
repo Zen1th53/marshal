@@ -210,3 +210,61 @@ func TestParseCite(t *testing.T) {
 		t.Fatal("a missing file resolved")
 	}
 }
+
+// Imports that may name the project's own code but that Marshal does not
+// resolve yet (a tsconfig path alias, a base-URL path, a Python src layout)
+// keep the tree PARTIAL instead of passing as if they named nothing. A
+// package import is not one of them, and the gates' CheckFiles never sees
+// them.
+func TestCheckTreeMarksUnresolvedOwnImports(t *testing.T) {
+	c := projectcontext.Contract{ID: "web", Revision: 1, ExplicitDependencies: true, Components: []projectcontext.Component{
+		{ID: "ui", Paths: []string{"src/ui"}},
+		{ID: "store", Paths: []string{"src/store"}},
+		{ID: "app", Paths: []string{"lib/app"}},
+		{ID: "models", Paths: []string{"lib/models"}},
+	}}
+	base := map[string]string{
+		"tsconfig.json":          "{\n  // comment\n  \"compilerOptions\": {\"baseUrl\": \".\", \"paths\": {\"@/*\": [\"src/*\"],},},\n}\n",
+		"src/store/s.ts":         "export const s = 1\n",
+		"lib/models/__init__.py": "",
+		"lib/app/main.py":        "import os\n",
+		"src/ui/plain.ts":        "import React from 'react'\nimport fp from 'lodash/fp'\nexport const p = 1\n",
+		"lib/models/orders.py":   "X = 1\n",
+		"src/ui/relative_ok.ts":  "import { s } from '../store/s'\n",
+	}
+	cases := map[string]map[string]string{
+		"alias":      {"src/ui/a.ts": "import { s } from '@/store/s'\n"},
+		"base url":   {"src/ui/b.ts": "import { s } from 'src/store/s'\n"},
+		"src layout": {"lib/app/run.py": "import models.orders\n"},
+	}
+	clean, err := CheckTree(c, memoryTree(base))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if clean.UnknownCounts[KindUnresolvedImport] != 0 {
+		t.Fatalf("package imports marked unresolved: %+v", clean.Unknown)
+	}
+	for name, add := range cases {
+		files := map[string]string{}
+		for k, v := range base {
+			files[k] = v
+		}
+		for k, v := range add {
+			files[k] = v
+		}
+		r, err := CheckTree(c, memoryTree(files))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.UnknownCounts[KindUnresolvedImport] != 1 || r.Status == Verified {
+			t.Errorf("%s: status %s, unknown %+v", name, r.Status, r.Unknown)
+		}
+		var file string
+		for k := range add {
+			file = k
+		}
+		if _, unknowns := CheckFiles(NewMap(c), []string{file}, nil, GoModules{}, source(files)); len(unknowns) != 0 {
+			t.Errorf("%s: the gates' check marked it: %+v", name, unknowns)
+		}
+	}
+}
