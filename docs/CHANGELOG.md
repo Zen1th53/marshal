@@ -4,6 +4,23 @@
 
 ### Fixed
 
+- **The Marshal chat runs the model you chose.** A model chosen with
+  `/model select` (or `/claude model`, `/codex model`) for the Marshal's
+  provider reached only the Board's label; the chat and the Marshal's review
+  and planning turns ran the provider's default. They now run the chosen
+  model on Claude Code, Codex and agy too.
+- **An OpenCode Marshal chat gets its model, its Marshal tools and its
+  instructions.** OpenCode 2.x joined its shared background service, which
+  ignores the launch's configuration: the chat ran another model and had no
+  Marshal tools. It now runs on its own server. Marshal also reads OpenCode
+  2.4's new session export again, so the chat's conversation is kept.
+- **Switching the Marshal back keeps the conversation.** Switching the
+  Marshal to another provider and back resumes the earlier conversation of
+  that provider, and a provider that takes over is told the last messages
+  in its hidden instructions, never as your message.
+- **Claude Code's first "trust this folder" screen no longer has "No, exit"
+  ready.** In the default edition Marshal moves the highlight to "Yes" in the
+  windows it opens; you still confirm with Enter.
 - **`marshal mcp status` no longer probes port 8080.** Another program may
   own that port, and the status then reported its answer as Marshal's. It now
   lists the provider connections and probes an HTTP server only at the

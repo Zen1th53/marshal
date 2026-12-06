@@ -143,6 +143,18 @@ Marshal allows you to configure which models each provider uses:
 /models
 ```
 
+The Marshal chat and the Marshal's own review, planning and draft turns run
+the model you selected for the Marshal's provider (Claude Code `--model`,
+Codex `-m`, agy `--model`, OpenCode through its launch configuration). With no
+selection the provider's own default applies; agy's Marshal then runs Gemini 4
+Neon. The Board names the model the chat actually runs.
+
+When you switch the Marshal to another provider (`m`) and later back, the
+chat resumes that provider's own earlier conversation. A provider that takes
+over gets the last few messages of the conversation in its hidden
+instructions, marked as information: it is never typed into the chat as your
+message, and it does not act on them until you ask.
+
 ### OpenCode: choose the model
 
 OpenCode does not report which model it would use, and its terminal interface
@@ -150,7 +162,8 @@ takes no `--model` flag. Choose one with `/model select opencode <provider/model
 (`/opencode models` lists what your OpenCode offers and marks the free ones);
 Marshal checks that OpenCode offers it and keeps the choice for the project.
 The Marshal chat and OpenCode sessions opened from the Board run it from their
-next start, set through OpenCode's own per-launch configuration, and the
+next start, set through OpenCode's own per-launch configuration (OpenCode 2.x
+reads that only on its own server, so these launches add `--standalone`), and the
 harness check probes it; workers run the model once it is checked. The
 Marshal's own review, planning and draft turns run it too, with the read-only
 Marshal MCP server. Without a

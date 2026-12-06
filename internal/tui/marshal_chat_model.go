@@ -129,9 +129,57 @@ func agyEveryFamilySpent(q usage.Quota, now time.Time) bool {
 // task drafts, architecture) run on provider: the model its chat runs, so a
 // Marshal that chats on the chosen model never reviews on another one.
 func (w *Workspace) marshalTurnModel(ctx context.Context, provider string) string {
+	if chosen := w.ownerMarshalModel(ctx, provider); chosen != "" {
+		return chosen
+	}
 	switch providerWorker(provider) {
 	case "agy":
 		return agyMarshalModel(ctx)
+	case "opencode":
+		return w.openCodeModel(ctx)
+	}
+	return ""
+}
+
+// ownerMarshalModel is the model the owner chose for provider with /model
+// select (or /claude model, /codex model): the Marshal chat and the
+// Marshal's own turns on provider run it. "" when the owner chose none, and
+// the provider's own default (agy: the Marshal's Gemini 4 Neon) applies. An
+// agy selector other than auto is resolved against what agy offers now.
+func (w *Workspace) ownerMarshalModel(ctx context.Context, provider string) string {
+	if w == nil || w.runtime == nil {
+		if providerWorker(provider) == "opencode" {
+			return w.openCodeModel(ctx)
+		}
+		return ""
+	}
+	switch providerWorker(provider) {
+	case "claude":
+		if pref, err := w.runtime.ClaudeModelPreference(ctx); err == nil {
+			return strings.TrimSpace(pref.Model)
+		}
+	case "codex":
+		if pref, err := w.runtime.CodexModelPreference(ctx); err == nil {
+			return strings.TrimSpace(pref.Model)
+		}
+	case "agy":
+		pref, err := w.runtime.AgyModelPreference(ctx)
+		selector := strings.TrimSpace(pref.Model)
+		if err != nil || selector == "" || strings.EqualFold(selector, antigravity.SelectAuto) {
+			return ""
+		}
+		if !antigravity.IsSelector(selector) {
+			return selector
+		}
+		models, err := agyListModels(ctx)
+		if err != nil {
+			return ""
+		}
+		id, err := antigravity.Resolve(selector, models)
+		if err != nil {
+			return ""
+		}
+		return id
 	case "opencode":
 		return w.openCodeModel(ctx)
 	}
