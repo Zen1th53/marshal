@@ -80,6 +80,64 @@
 - **Requirements are confirmed once.** After "confirm all" typed in the
   Marshal chat, the Board still showed the same card and its key sent the
   confirmation again. A confirmation in the chat now closes the card.
+- **A Manual order is delivered to the branch you are on.** It went to the
+  branch that was checked out when the project was set up, while the reply
+  said "the work is on your branch"; on a branch with commits of its own
+  every build was refused. The order now belongs to the branch your checkout
+  is on when you give it, and the reply names that branch (and says so when
+  your checkout has moved elsewhere since).
+- **A Manual order survives an amend, a rebase or a pull --rebase.** A built
+  and merged order could never be delivered once the branch no longer held
+  the commit it started from. Its work is now put on top of the branch as it
+  is; only a real conflict stops it, and none of the replaced commits comes
+  back. Asking to build a task that is already merged says what is left
+  instead of "dispatch is paused".
+- **A Manual order without files may add new top-level files and folders.**
+  A new `Dockerfile` or package folder was returned as out of scope, and the
+  reply did not say why. The order now covers the whole project. The one
+  thing left out, in any folder, is what configures agents and tools
+  (`CLAUDE.md`, `AGENTS.md`, `.mcp.json`, hook and CI folders and the like):
+  name such a file in the order to have it changed. A returned hand-in now
+  says why in the build reply. Folders with non-ASCII names are in scope too.
+- **A Manual merge stopped by a file of yours says which file.** The reply
+  carried Auto's "Press Enter to try again" and Git's raw output; it now
+  names the files in the way in a plain sentence, also when asked again.
+- **"Allow for this session" in the Manual chat covers what you saw.** One
+  `A` on a file write allowed every later write anywhere, one fetch every
+  host, and `/bin/sh -c`, `env`, `find` or `go run` every later payload. A
+  grant now covers a file tool inside the project only (never agent or tool
+  configuration), a fetch on that host only, and a plain command by its
+  name and subcommand; wrappers and interpreters in any spelling ask each
+  time, and so does every Git command that is not a read (`git clean`,
+  `git restore`, `git pull`, `git -C … push` included).
+- **Typing on the Board cannot run a card.** A sentence that starts with
+  `o` focused a waiting card, and an Enter a moment later ran it; "ok"
+  dropped a waiting change. The focus that `o` opened now closes when more
+  text follows, and the paused card's Enter and the change card's Enter and
+  `k` ask first and take a deliberate Enter as the answer.
+- **The second `Ctrl+X` must be deliberate.** A held key or a double tap
+  stopped every worker, and the question stayed armed without limit. The
+  second press now counts only a moment after the first, within ten seconds
+  and while the question is still shown; a click answers "keep".
+- **Manual: requests from the architecture page are not typed into your
+  chat.** A browser Accept, a request from the page and the request for the
+  project summary were typed into the provider's own terminal as if you had
+  written them. They now wait in the Marshal's inbox, and Activity says the
+  Marshal takes them up when you next speak to it. Auto still forwards them.
+- **An OpenCode Marshal chat is kept off Marshal's own state.** Like the
+  other providers' chats, it is now denied `sqlite3`, `tmux` and Marshal's
+  database, knowledge, backups and architecture folders. Nothing in your
+  project is denied, in Manual or Auto.
+- **The trust-screen helper acts only on the trust screen.** Text shown in
+  an agent window that mentioned trust and quoted "No, exit" could make
+  Marshal press an arrow key on another menu. It now moves the highlight
+  only on the trust question's own menu.
+- **Repairing the state folder never follows a link.** On Linux kernels
+  before 6.6 the repair changed an entry's mode by name; an entry swapped
+  for a link in that moment could change a file outside the folder. It now
+  changes the entry through its own descriptor or leaves and names it.
+- **The governed edition no longer suggests accepting a task without
+  review**, which that edition refuses.
 
 ## 0.4.12
 
