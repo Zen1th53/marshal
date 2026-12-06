@@ -110,8 +110,9 @@ func TestRepairStatePermissionsWholeTree(t *testing.T) {
 		"runtime/control-centre-binary":     0o700,
 		"artifact-read-only":                0o400,
 		"worktrees":                         0o700,
-		// Worktree checkouts are the project's own files.
-		"worktrees/task-1":         0o777,
+		// Worktree checkouts are the project's own files: their modes stay,
+		// but nobody else may write them (Git keeps no write bits).
+		"worktrees/task-1":         0o755,
 		"worktrees/task-1/main.go": 0o644,
 		// Task checkouts reach the project at merge, and a checkpoint's
 		// digest covers its files' modes: the folders close, the files keep.
@@ -129,7 +130,7 @@ func TestRepairStatePermissionsWholeTree(t *testing.T) {
 		t.Errorf("repair did not name the hard link it left: %v", report.Left)
 	}
 	note := report.Notice(".marshal")
-	if !strings.Contains(note, "restored") || !strings.Contains(note, "restored 17 entries") || !strings.Contains(note, ".marshal/runtime/hard") {
+	if !strings.Contains(note, "restored") || !strings.Contains(note, "restored 18 entries") || !strings.Contains(note, ".marshal/runtime/hard") {
 		t.Errorf("notice = %q", note)
 	}
 
@@ -373,5 +374,96 @@ func TestStateNoticeNamesAreSafeToPrint(t *testing.T) {
 	}
 	if got := stateEntryName(".marshal/plain-name.json"); got != ".marshal/plain-name.json" {
 		t.Errorf("a plain name is changed: %q", got)
+	}
+}
+
+// After a repair nothing Marshal owns stays writable by others, and what it
+// keeps is named: a trial left 90 entries group or other-writable inside the
+// checkouts, the checkpoints and a hard-linked file, and the doctor said
+// nothing about them.
+func TestRepairLeavesNothingWritableUnnamed(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, ".marshal")
+	for _, d := range []string{"worktrees/task-1/src", "branches/T1", "checkpoints/cp-1"} {
+		if err := os.MkdirAll(filepath.Join(dir, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files := map[string]os.FileMode{
+		"worktrees/task-1/src/main.go": 0o666,
+		"worktrees/task-1/run.sh":      0o777,
+		"branches/T1/notes.md":         0o664,
+		"checkpoints/cp-1/notes.txt":   0o666,
+	}
+	for name, mode := range files {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(p, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	outside := filepath.Join(root, "object")
+	if err := os.WriteFile(outside, []byte("x"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(outside, 0o666); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(outside, filepath.Join(dir, "hard")); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{"worktrees/task-1/src", "worktrees/task-1", "checkpoints/cp-1"} {
+		if err := os.Chmod(filepath.Join(dir, d), 0o777); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	found, err := InspectStatePermissions(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !found.Exposed || !slices.Contains(found.Loose, "worktrees/task-1/src/main.go") || !found.LeftWritable {
+		t.Fatalf("inspect missed what others can write: %+v", found)
+	}
+
+	report, err := RepairStatePermissions(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]os.FileMode{
+		"worktrees/task-1":             0o755,
+		"worktrees/task-1/src":         0o755,
+		"worktrees/task-1/src/main.go": 0o644,
+		"worktrees/task-1/run.sh":      0o755,
+		"branches/T1/notes.md":         0o644,
+		// A checkpoint keeps its modes; it is named instead.
+		"checkpoints/cp-1":           0o777,
+		"checkpoints/cp-1/notes.txt": 0o666,
+	} {
+		assertStateMode(t, filepath.Join(dir, path), want)
+	}
+	// The hard link loses only the write bits of others, everywhere.
+	assertStateMode(t, outside, 0o644)
+	if report.LeftWritable {
+		t.Errorf("a hard-linked file is still writable by others: %+v", report)
+	}
+
+	after, err := InspectStatePermissions(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Exposed || after.LeftWritable || len(after.Loose) != 0 {
+		t.Fatalf("after the repair: %+v", after)
+	}
+	if !slices.Contains(after.Writable, "checkpoints/cp-1/notes.txt") || !slices.Contains(after.Writable, "checkpoints/cp-1") {
+		t.Fatalf("what is still writable is not named: %v", after.Writable)
+	}
+	if note := after.Notice(".marshal"); !strings.Contains(note, "Still writable by group or others") || !strings.Contains(note, ".marshal/checkpoints/cp-1") {
+		t.Errorf("notice = %q", note)
 	}
 }
