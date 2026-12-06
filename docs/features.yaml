@@ -2612,6 +2612,7 @@ features:
       - internal/tui/authority_extreme.go
       - internal/tui/native_chat.go
       - internal/tui/board_say.go
+      - internal/tui/marshal_plan_stall.go
       - internal/constitution/protocol_extreme.go
     tests:
       - internal/tui.TestManualChatLaunchHasNoReadOnlySettings
@@ -2622,6 +2623,7 @@ features:
       - internal/tui.TestManualRunCloseSendsNoChatNotice
       - internal/tui.TestManualNoticeWaitsForTheOwnersTurn
       - internal/tui.TestManualDecisionRequestGoesToTheBoard
+      - internal/tui.TestManualPlanImportSendsNoApprovalNudge
       - internal/constitution.TestManualProtocolLetsTheChatActDirectly
     docs:
       - docs/how-it-works.md#manual-planning

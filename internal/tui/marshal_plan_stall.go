@@ -131,7 +131,11 @@ func (w *Workspace) afterPlanImported(runID string, tasks int) string {
 			_ = view.trim()
 		}
 	}
-	w.tellMarshal(notice)
+	// In Manual (default edition) the approval JSON is never typed into
+	// the owner's chat; the inbox note and the Board carry it.
+	if !w.manualChatFree(w.workers.context()) {
+		w.tellMarshal(notice)
+	}
 	return planReadyActivity(tasks, false)
 }
 

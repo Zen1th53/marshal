@@ -546,8 +546,8 @@
     },
     {
       "path": "docs/features.yaml",
-      "sha256": "1727fc002e79a0c18eba48be3a51d59e8c4be579945f56d97b6b2caed1d0f45d",
-      "bytes": 150257
+      "sha256": "e17db7658837d7a8c9fcd973ae3179bd27b049160ac5b1905a0abba1c720c444",
+      "bytes": 150362
     },
     {
       "path": "docs/getting-started.md",
@@ -15506,8 +15506,8 @@
     },
     {
       "path": "internal/tui/manual_chat_freedom_extreme_test.go",
-      "sha256": "0ff6d11ae235789907bc28ef1f99f2acef2a23b5541402b1847e4e8789b63812",
-      "bytes": 13815
+      "sha256": "ffe0b3a48ed96f13707bc25c1c6f6bffd3260d46e4a529bfc7326e809da1457d",
+      "bytes": 15758
     },
     {
       "path": "internal/tui/manual_chat_freedom_governed_test.go",
@@ -15871,8 +15871,8 @@
     },
     {
       "path": "internal/tui/marshal_plan_stall.go",
-      "sha256": "d8d77e870a1b3f08f86a0837dcbd878ac0674a2df2618f80d885b6863e980553",
-      "bytes": 5640
+      "sha256": "74d787d7abd364c4ac3de5b54ecbfa1d0995c321614b0a469eaf9569fff0c38d",
+      "bytes": 5820
     },
     {
       "path": "internal/tui/marshal_plan_stall_test.go",
@@ -15896,8 +15896,8 @@
     },
     {
       "path": "internal/tui/marshal_proposal.go",
-      "sha256": "ec738419cc73142e72b7c32d7d9cb7e472cd42ed801056116dec418bf5529ea0",
-      "bytes": 80030
+      "sha256": "49919170fd0066f4c4affdfa4e751b6fc2e9ec44727b895f90eafe4c9017962d",
+      "bytes": 80209
     },
     {
       "path": "internal/tui/marshal_proposal_default_test.go",

@@ -49,6 +49,20 @@ func TestManualChatLaunchHasNoReadOnlySettings(t *testing.T) {
 				if claudeArgsConfined(args) == free {
 					t.Fatalf("claude free=%v: read-only settings on argv: %q", free, args)
 				}
+				// MARSHAL's private state stays out of reach either way.
+				at := slices.Index(args, "--settings")
+				if at < 0 || !strings.Contains(args[at+1], "state.db") {
+					t.Fatalf("claude free=%v: state files not denied: %q", free, args)
+				}
+			}
+			// Switching back to Auto never adopts a free launch: the
+			// reattach check (confineMarshalChat by the rights) refuses
+			// it or would change it, so the chat restarts confined.
+			if free && (provider == "codex" || provider == "claude") {
+				checked, err := confineMarshalChat(provider, root, slices.Clone(args), marshal.RightsReadOnly)
+				if err == nil && slices.Equal(checked, args) {
+					t.Fatalf("%s: an Auto reattach would keep the free chat: %q", provider, args)
+				}
 			}
 			if marshalChatArgsConfined(provider, args) == free && (provider == "codex" || provider == "claude") {
 				t.Fatalf("%s free=%v: confinement detection disagrees: %q", provider, free, args)
@@ -113,6 +127,34 @@ func TestManualChatWorkspaceLaunchIsFree(t *testing.T) {
 		if d := w.evaluatePermissionToolBoundary(ctx, commit, "marshal"); d.Allowed && rights == marshal.RightsReadOnly {
 			t.Fatalf("a commit allowed by no owner answer passed: %+v", d)
 		}
+	}
+
+	// Back to Auto: the next launch is confined again.
+	setRightsQuietly(t, w, marshal.RightsReadOnly)
+	setWorkModeQuietly(t, w, marshal.WorkModeAuto)
+	args, err = w.confineWorkspaceMarshalChat(ctx, "codex", root, []string{"Hello."})
+	if err != nil || !mfCodexSandbox(args) {
+		t.Fatalf("Auto after Manual: codex chat not read-only again: %q, %v", args, err)
+	}
+	if d := w.evaluatePermissionToolBoundary(ctx, commit, "operator inbox; action=a"); d.Allowed {
+		t.Fatalf("Auto after Manual allowed a chat commit outside a run: %+v", d)
+	}
+}
+
+// A plan imported in Manual never types the approval JSON into the chat;
+// Auto still wakes the Marshal for it.
+func TestManualPlanImportSendsNoApprovalNudge(t *testing.T) {
+	w, _ := receiptTestWorkspace(t, "SESSION-manual-import")
+	var notices []string
+	w.draftTell = func(s string) { notices = append(notices, s) }
+	w.afterPlanImported("RUN-1", 2)
+	if len(notices) != 1 || !strings.Contains(notices[0], `"action":"approve"`) {
+		t.Fatalf("Auto import did not wake the Marshal: %q", notices)
+	}
+	setWorkModeQuietly(t, w, marshal.WorkModeManual)
+	w.afterPlanImported("RUN-2", 2)
+	if len(notices) != 1 {
+		t.Fatalf("Manual import typed into the chat: %q", notices)
 	}
 }
 
