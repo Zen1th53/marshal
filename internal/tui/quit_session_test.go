@@ -41,13 +41,16 @@ func TestQuitFromNextCardEndsOwnedSession(t *testing.T) {
 	}, "\n"))
 
 	w.openNext(boardmodel.RunHead{ID: "run", State: marshal.Closed, Done: 1, Total: 1})
-	// A worker is still open, so q asks first (quit_ask.go); s stops
-	// everything.
+	// A worker is still open, so q asks first (quit_ask.go); s asks once
+	// more and Enter stops everything.
 	if w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'q'}) {
 		t.Fatal("q on the what-next card quit without asking while a worker is open")
 	}
-	if !w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 's'}) {
-		t.Fatal("s on the quit question did not quit")
+	if w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 's'}) {
+		t.Fatal("s alone on the quit question quit")
+	}
+	if !w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter}) {
+		t.Fatal("s then Enter on the quit question did not quit")
 	}
 	// The raw terminal loop's exit, in its order: the dock returns the chat,
 	// Close stops the workers, then the owned session ends.
