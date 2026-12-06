@@ -129,6 +129,9 @@ func mergedWithReceipt(t *testing.T, s *MarshalService) string {
 // delivery stops with the reason and main stays where it was.
 func TestCloseStopsOnArchitectureDriftBeforeTheTargetMoves(t *testing.T) {
 	r, s, main := closeFixture(t, "")
+	if run, _, err := s.load(t.Context(), "run-arch"); err != nil || !checksOnlyDelivery(run) {
+		t.Fatalf("the fixture is not a checks-only delivery: %v", err)
+	}
 	allowStoreToUseAPI(t, r, false, "forbid")
 	err := s.Close(t.Context(), "run-arch")
 	var stop *DeliveryStopError
@@ -378,5 +381,20 @@ func TestMergeDoesNotPublishAgainstAnArchitectureAcceptedAfterStaging(t *testing
 	}
 	if state := run.Tasks[taskIndex(run, "s1")].State; state == marshal.Merged {
 		t.Fatal("the merge published a use the current architecture forbids")
+	}
+}
+
+// Fault injection: an accepted architecture that cannot be read at delivery
+// stops an Auto delivery with an error before the target moves, never a
+// pass.
+func TestCloseFailsClosedOnAnUnreadableArchitecture(t *testing.T) {
+	r, s, main := closeFixture(t, "")
+	corruptAcceptedArchitecture(t, r)
+	err := s.Close(t.Context(), "run-arch")
+	if err == nil || !strings.Contains(err.Error(), "cannot be read") {
+		t.Fatalf("delivery with an unreadable architecture: %v", err)
+	}
+	if got := gitTest(t, s.Repository, "rev-parse", "refs/heads/main"); got != main {
+		t.Fatalf("main moved to %s", got)
 	}
 }
