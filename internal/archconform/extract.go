@@ -27,11 +27,13 @@ const (
 	ReasonWorkspaceUnbuilt = "workspace_entry_unbuilt"
 	// ReasonDynamicImport: an import whose name is computed at run time.
 	ReasonDynamicImport = "dynamic_import"
-	// ReasonModuleMismatch: a Go import that a replace directive points at
-	// a directory whose go.mod declares another module path, or that has
-	// no go.mod. The go command refuses that build, so the import names
-	// nothing.
+	// ReasonModuleMismatch: the local replacement directory has no go.mod.
 	ReasonModuleMismatch = "go_module_mismatch"
+	// These reasons distinguish a module graph that cannot be read, one
+	// that has no selection for a repository module, and competing targets.
+	ReasonGoModuleUnavailable = "go_module_unavailable"
+	ReasonGoModuleUnselected  = "go_module_unselected"
+	ReasonGoModuleAmbiguous   = "go_module_ambiguous"
 )
 
 // namesByteLimit is the largest file whose imported names are read. They
@@ -232,7 +234,8 @@ func (s *Snapshot) ExtractFile(file, text string, opt ExtractOptions) FileFacts 
 // ---------------------------------------------------------------- Go
 
 func (s *Snapshot) goFacts(file, text string, opt ExtractOptions, facts *FileFacts) {
-	if _, ok := s.moduleOf(file); !ok {
+	own, ok := s.moduleOf(file)
+	if !ok {
 		facts.Problem = &Finding{Kind: KindNoGoModule, File: file}
 		return
 	}
@@ -256,20 +259,19 @@ func (s *Snapshot) goFacts(file, text string, opt ExtractOptions, facts *FileFac
 	if opt.Names && len(text) <= namesByteLimit {
 		names = goUsedNames(file, text)
 	}
+	modules := s.goModuleSet(own)
 	for _, spec := range f.Imports {
 		p, unquoteErr := strconv.Unquote(spec.Path.Value)
 		if unquoteErr != nil {
 			continue
 		}
 		site := Import{Line: fset.Position(spec.Pos()).Line, Spec: p, Constraint: constraint}
-		dir, local, mismatch := s.goPackage(file, p)
+		dir, reason := s.goPackage(modules, p)
 		switch {
-		case mismatch:
-			site.Unknown = ReasonModuleMismatch
-		case !local:
+		case reason != "":
+			site.Unknown = reason
+		case dir == "":
 			site.External = true
-		case len(s.goDirs[dir]) == 0:
-			site.Unknown = ReasonMissingTarget
 		default:
 			site.Package = dir
 			site.Names = names[p]

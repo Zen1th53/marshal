@@ -61,10 +61,9 @@ func TestGoConstraintLabelsTheUse(t *testing.T) {
 	}
 }
 
-// A replace directive that points at a directory whose go.mod declares
-// another module path is a build the go command refuses: the import is
-// undecided and charged to nobody.
-func TestGoReplaceToAnotherModuleIsUndecided(t *testing.T) {
+// A local replacement uses the original import path; it needs a go.mod
+// but that manifest can declare a different module path.
+func TestGoLocalReplacementManifest(t *testing.T) {
 	files := map[string]string{
 		"go.mod":        "module example.com/shop\n\ngo 1.22\n\nrequire example.com/lib v0.0.0\n\nreplace example.com/lib => ./lib\n",
 		"main.go":       "package main\n\nimport \"example.com/lib/text\"\n\nvar _ = text.X\n",
@@ -76,14 +75,10 @@ func TestGoReplaceToAnotherModuleIsUndecided(t *testing.T) {
 		t.Fatalf("matching replace: %s | %s", edgeList(r), unknownList(r))
 	}
 	files["lib/go.mod"] = "module example.com/moved\n\ngo 1.22\n"
-	r := exactReport(t, c, files)
-	if edgeList(r) != "" || unknownList(r) != "unresolved_import main.go example.com/lib/text go_module_mismatch" {
+	if r := exactReport(t, c, files); edgeList(r) != "main.go: root -> lib" || unknownList(r) != "" {
 		t.Fatalf("mismatching replace: %s | %s", edgeList(r), unknownList(r))
 	}
-	if text := r.Unknown[0].String(); !strings.Contains(text, "a replace directive points it at a directory with no go.mod that declares that module") {
-		t.Fatalf("text = %s", text)
-	}
-	// The same holds for a replaced directory with no go.mod at all.
+	// A replaced directory with no go.mod cannot supply the import.
 	delete(files, "lib/go.mod")
 	if r := exactReport(t, c, files); edgeList(r) != "" || unknownList(r) != "unresolved_import main.go example.com/lib/text go_module_mismatch" {
 		t.Fatalf("replace to a directory with no go.mod: %s | %s", edgeList(r), unknownList(r))
@@ -95,7 +90,7 @@ func TestGoReplaceToAnotherModuleIsUndecided(t *testing.T) {
 // version, and the directories a go.work uses.
 func TestGoModulesResolveThroughReplaceAndWorkspace(t *testing.T) {
 	files := map[string]string{
-		"go.mod": "module example.com/shop // the root\n\ngo 1.22\n\nrequire (\n\texample.com/lib v0.0.0\n\texample.com/other v1.2.3\n)\n\n" +
+		"go.mod": "module example.com/shop // the root\n\ngo 1.22\n\nrequire (\n\texample.com/lib v0.0.0\n\texample.com/other v1.2.3\n\texample.com/quoted v0.0.0\n)\n\n" +
 			"replace (\n\texample.com/lib => ./libs/lib // local\n\texample.com/other v1.2.3 => ./libs/other\n\texample.com/remote => example.com/fork v1.0.0\n)\n\n" +
 			"replace \"example.com/quoted\" => \"./libs/quoted\"\n",
 		"main.go": "package main\n\nimport (\n\t\"example.com/gen\"\n\t\"example.com/lib/text\"\n\t\"example.com/other\"\n\t\"example.com/quoted\"\n\t\"example.com/remote/x\"\n)\n\n" +
@@ -122,11 +117,11 @@ func TestGoModulesResolveThroughReplaceAndWorkspace(t *testing.T) {
 	if unknownList(r) != "" {
 		t.Fatalf("unknown = %s", unknownList(r))
 	}
-	// Without the workspace the shallowest, then first, directory supplies
-	// the module.
+	// Without the workspace neither directory is selected.
 	delete(files, "go.work")
-	if got := edgeList(exactReport(t, c, files)); !strings.Contains(got, "main.go: root -> archive") || strings.Contains(got, "root -> tools") {
-		t.Fatalf("with no go.work: %s", got)
+	if r := exactReport(t, c, files); strings.Contains(edgeList(r), "root -> archive") || strings.Contains(edgeList(r), "root -> tools") ||
+		unknownList(r) != "unresolved_import main.go example.com/gen go_module_unselected" {
+		t.Fatalf("with no go.work: %s | %s", edgeList(r), unknownList(r))
 	}
 	// A single-line use and a nested module's own replace.
 	files["go.work"] = "use ./tools/gen\nuse .\n"
