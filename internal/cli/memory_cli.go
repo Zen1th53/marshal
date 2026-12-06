@@ -114,7 +114,7 @@ func (c command) memory(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		if err := c.memoryOwnerConsent(memoryGateMake("promote"), memoryConsentToken(memID), []memoryOwnerShown{{memID, existing.Title, existing.Body}}); err != nil {
+		if err := c.memoryOwnerConsent(memoryGateMake("promote", "promote"), memoryConsentToken(memID), []memoryOwnerShown{{memID, existing.Title, existing.Body}}); err != nil {
 			return err
 		}
 		rev, digest := existing.Revision, existing.ContentDigest
@@ -349,21 +349,27 @@ var memoryOwnerTerminal = func(c command) bool { return c.isInteractiveTerminal(
 // memoryGate describes one owner command for the terminal gate: what it does
 // to owner memory and where else the owner can do it.
 type memoryGate struct {
+	command   string // the command a refusal names: confirm, edit, promote, review-legacy --confirm, tombstone
 	action    string // the verb the prompt asks for: confirm, save, promote, tombstone
 	effect    string // "makes owner memory" or "retires owner memory"
 	warning   string // printed before the prompt
 	elsewhere string // where else the owner can do it
 }
 
-// memoryGateMake is the gate of a command that makes owner memory.
-func memoryGateMake(action string) memoryGate {
-	return memoryGate{action: action, effect: "makes owner memory", warning: "This becomes owner memory that the project contract can require.",
+// memoryGateMake is the gate of a command that makes owner memory by
+// confirming it: command is what a refusal names, action the prompt's verb.
+func memoryGateMake(command, action string) memoryGate {
+	return memoryGate{command: command, action: action, effect: "makes owner memory", warning: "This becomes owner memory that the project contract can require.",
 		elsewhere: "Confirm it on the Web Board Memory tab or in the Board's Memory view instead"}
 }
 
+// memoryGateEdit is the gate of memory edit: the saved edit is owner memory.
+var memoryGateEdit = memoryGate{command: "edit", action: "save", effect: "makes owner memory", warning: "This becomes owner memory that the project contract can require.",
+	elsewhere: "Edit it on the Web Board Memory tab instead"}
+
 // memoryGateRetire is the gate of a tombstone of owner memory. The terminal
 // Board cannot tombstone, so the refusal names the Web Board only.
-var memoryGateRetire = memoryGate{action: "tombstone", effect: "retires owner memory", warning: "This retires owner memory: workers and briefings stop receiving it, and a project contract that requires it must be accepted again.",
+var memoryGateRetire = memoryGate{command: "tombstone", action: "tombstone", effect: "retires owner memory", warning: "This retires owner memory: workers and briefings stop receiving it, and a project contract that requires it must be accepted again.",
 	elsewhere: "Tombstone it on the Web Board Memory tab instead"}
 
 // memoryRetireNeedsOwner reports whether a tombstone of rec retires owner
@@ -385,13 +391,15 @@ func memoryRetireNeedsOwner(rec app.MemoryOwnerRecord) bool {
 type memoryOwnerShown struct{ id, title, body string }
 
 // memoryTerminalText keeps agent-written text from steering the terminal:
-// control characters other than newline and tab are dropped.
+// control characters other than newline and tab are dropped, and so are
+// format characters (bidi overrides, zero-width characters) that would
+// reorder or hide what is shown.
 func memoryTerminalText(s string) string {
 	return strings.Map(func(r rune) rune {
 		if r == '\n' || r == '\t' {
 			return r
 		}
-		if unicode.IsControl(r) || r == 0x7f {
+		if unicode.IsControl(r) || r == 0x7f || unicode.Is(unicode.Cf, r) || r == utf8.RuneError {
 			return -1
 		}
 		return r
@@ -439,14 +447,16 @@ func memoryConsentToken(id string) string {
 // user, not that a human pressed the key. The real boundary is the OS account.
 func (c command) memoryOwnerConsent(g memoryGate, token string, shown []memoryOwnerShown) error {
 	if !memoryOwnerTerminal(c) {
-		return fmt.Errorf("%w: marshal memory %s %s, so it runs only at an interactive terminal, where it shows the whole text and asks for part of the ID to be typed. %s. Nothing was changed", model.ErrPolicyDenied, g.action, g.effect, g.elsewhere)
+		return fmt.Errorf("%w: marshal memory %s %s, so it runs only at an interactive terminal, where it shows the whole text and asks for part of the ID to be typed. %s. Nothing was changed", model.ErrPolicyDenied, g.command, g.effect, g.elsewhere)
 	}
 	out := c.stderr
 	if out == nil {
 		out = c.stdout
 	}
+	// The ID and title are one line each, so agent-written text cannot open
+	// a line of its own beside them; the body keeps its line breaks.
 	for _, s := range shown {
-		fmt.Fprintf(out, "\n%s\ntitle: %s\n%s\n", memoryTerminalText(s.id), memoryTerminalText(s.title), memoryTerminalText(s.body))
+		fmt.Fprintf(out, "\n%s\ntitle: %s\n%s\n", memoryTerminalLine(s.id), memoryTerminalLine(s.title), memoryTerminalText(s.body))
 	}
 	fmt.Fprintf(out, "\n%s Type %s to %s it, anything else cancels: ", g.warning, token, g.action)
 	line, err := bufio.NewReader(c.stdin).ReadString('\n')
@@ -489,7 +499,7 @@ func (c command) memoryConfirm(ctx context.Context, runtime *app.Runtime, args [
 	if current.Revision != rev || current.ContentDigest != digest {
 		return fmt.Errorf("%w: %s changed since it was read (revision %d, read %d); nothing was confirmed", model.ErrConflict, f.id, current.Revision, rev)
 	}
-	if err := c.memoryOwnerConsent(memoryGateMake("confirm"), memoryConsentToken(f.id), []memoryOwnerShown{{f.id, current.Title, current.Body}}); err != nil {
+	if err := c.memoryOwnerConsent(memoryGateMake("confirm", "confirm"), memoryConsentToken(f.id), []memoryOwnerShown{{f.id, current.Title, current.Body}}); err != nil {
 		return err
 	}
 	e, err := memoryEnvelope(runtime, f.id, rev)
@@ -544,7 +554,7 @@ func (c command) memoryEdit(ctx context.Context, runtime *app.Runtime, args []st
 	if current.Revision != rev || current.ContentDigest != digest {
 		return fmt.Errorf("%w: %s changed since it was read (revision %d, read %d); nothing was saved", model.ErrConflict, f.id, current.Revision, rev)
 	}
-	if err := c.memoryOwnerConsent(memoryGateMake("save"), memoryConsentToken(f.id), []memoryOwnerShown{{f.id + " as you edited it", title, body}}); err != nil {
+	if err := c.memoryOwnerConsent(memoryGateEdit, memoryConsentToken(f.id), []memoryOwnerShown{{f.id + " as you edited it", title, body}}); err != nil {
 		return err
 	}
 	e, err := memoryEnvelope(runtime, f.id, rev)
@@ -609,14 +619,16 @@ func (c command) memoryTombstone(ctx context.Context, runtime *app.Runtime, args
 	if err != nil {
 		return err
 	}
+	// The same checks the tombstone makes, without the change. The dry run
+	// reports a changed record first; both paths refuse a record that cannot
+	// be tombstoned before the owner is asked to type anything.
+	if f.switches["dry-run"] && (current.Revision != rev || current.ContentDigest != digest) {
+		return fmt.Errorf("%w: %s changed since it was read (revision %d, read %d)", model.ErrConflict, f.id, current.Revision, rev)
+	}
+	if !slices.Contains(current.Actions, "tombstone") {
+		return fmt.Errorf("%w: %s is %s; only a saved memory you may retire can be tombstoned", model.ErrInvalid, f.id, current.Lifecycle)
+	}
 	if f.switches["dry-run"] {
-		// The same checks the tombstone makes, without the change.
-		if current.Revision != rev || current.ContentDigest != digest {
-			return fmt.Errorf("%w: %s changed since it was read (revision %d, read %d)", model.ErrConflict, f.id, current.Revision, rev)
-		}
-		if !slices.Contains(current.Actions, "tombstone") {
-			return fmt.Errorf("%w: %s is %s; only a saved memory you may retire can be tombstoned", model.ErrInvalid, f.id, current.Lifecycle)
-		}
 		return c.print(map[string]any{"action": "memory.tombstone", "memory_id": f.id, "dry_run": true, "status": "DRY_RUN", "revision": current.Revision, "lifecycle": current.Lifecycle}, fmt.Sprintf("tombstone dry-run memory_id=%s revision=%d lifecycle=%s: would be tombstoned", f.id, current.Revision, current.Lifecycle))
 	}
 	// Retiring owner memory gets the same terminal gate as making it; the dry
@@ -767,7 +779,7 @@ func (c command) memoryReviewLegacy(ctx context.Context, runtime *app.Runtime, a
 		shown = append(shown, memoryOwnerShown{whole.ID, whole.Title, whole.Body})
 	}
 	if len(entries) > 0 {
-		if err := c.memoryOwnerConsent(memoryGateMake("confirm"), fmt.Sprintf("confirm %d", len(entries)), shown); err != nil {
+		if err := c.memoryOwnerConsent(memoryGateMake("review-legacy --confirm", "confirm"), fmt.Sprintf("confirm %d", len(entries)), shown); err != nil {
 			return err
 		}
 	}
