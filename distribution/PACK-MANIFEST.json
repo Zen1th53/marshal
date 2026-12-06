@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "6f384772d690c002647b383fb3dcc6306b272838c14f05bb168bc1d4b4c33248",
-      "bytes": 63633
+      "sha256": "662f0e9490f8e45e58dd15c5908c9c076c8174ec02eef6197bb1890f69e970f8",
+      "bytes": 63703
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -531,8 +531,8 @@
     },
     {
       "path": "docs/board-and-keys.md",
-      "sha256": "e0ceb7ad39fad4a20387b42ae309259dd4bb0bc4ef295adea292850e53e99fa6",
-      "bytes": 32540
+      "sha256": "94b2f44bc51124c898e41a775e53e849a88d8fe01a95875e4c12f0dca438e552",
+      "bytes": 32729
     },
     {
       "path": "docs/configuration.md",
@@ -14361,13 +14361,13 @@
     },
     {
       "path": "internal/tui/board_typing.go",
-      "sha256": "423833edc8e93bc5ff4b764e15800d77555afc82f812f251bbb50a674b2307c8",
-      "bytes": 9209
+      "sha256": "36807fb91de1b8b469b02e1aabbb44a5fab83222d9584edd3bf7eb93c677df59",
+      "bytes": 9940
     },
     {
       "path": "internal/tui/board_typing_test.go",
-      "sha256": "f47f27229238dd23cb0850541b561f647d14cf79d12e646f44d9e3cf8ad3b276",
-      "bytes": 14269
+      "sha256": "6309365a2915ca28ca587986630c7eaae44042acac42548e1a118c3edf173346",
+      "bytes": 15970
     },
     {
       "path": "internal/tui/board_usage.go",
@@ -15431,8 +15431,8 @@
     },
     {
       "path": "internal/tui/launch_check.go",
-      "sha256": "7867a44cb4a270658d8cfff3402cb808099fb0066b58883c5c284649bfcf2dda",
-      "bytes": 16035
+      "sha256": "ecb9d195053891ff94c6ac9cb760f1e6e5097a6be9aabcee28e97374bb5ba7d3",
+      "bytes": 16110
     },
     {
       "path": "internal/tui/launch_check_test.go",
@@ -16921,8 +16921,8 @@
     },
     {
       "path": "internal/tui/quit_session_test.go",
-      "sha256": "8db5507f12c247ae80bf42f59fa3cdeca3dc8bb8e24355769a1645fe9b42dfec",
-      "bytes": 2903
+      "sha256": "5d4ca01896f763a7d46189bfe61dfcf84ee15df73027dedae69ac03e6cc73aaf",
+      "bytes": 3046
     },
     {
       "path": "internal/tui/readiness.go",
