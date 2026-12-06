@@ -8,6 +8,8 @@
 //	archbench dump <repo> <out.json> [commit]       extraction and the whole-tree check
 //	                                                under one part per directory
 //	archbench check <repo> <contract.json> [commit] whole-tree check of a contract
+//	archbench admit <repo> <contract.json> [commit] what submit would refuse: paths listed
+//	                                                twice, source no part owns
 //	archbench fixture <name> <dir>                  write a fixture of the built-in corpus
 //	archbench fixtures                              list the built-in corpus
 package main
@@ -39,6 +41,8 @@ func main() {
 		err = dump(args[0], args[1], optional(args, 2, "HEAD"))
 	case cmd == "check" && (len(args) == 2 || len(args) == 3):
 		err = check(args[0], args[1], optional(args, 2, "HEAD"))
+	case cmd == "admit" && (len(args) == 2 || len(args) == 3):
+		err = admit(args[0], args[1], optional(args, 2, "HEAD"))
 	case cmd == "fixture" && len(args) == 2:
 		err = writeFixture(args[0], args[1])
 	case cmd == "fixtures" && len(args) == 0:
@@ -55,7 +59,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: archbench dump <repo> <out.json> [commit] | check <repo> <contract.json> [commit] | fixture <name> <dir> | fixtures")
+	fmt.Fprintln(os.Stderr, "usage: archbench dump <repo> <out.json> [commit] | check <repo> <contract.json> [commit] | admit <repo> <contract.json> [commit] | fixture <name> <dir> | fixtures")
 	os.Exit(2)
 }
 
@@ -250,6 +254,49 @@ func check(repo, contractPath, commit string) error {
 		return err
 	}
 	return json.NewEncoder(os.Stdout).Encode(out)
+}
+
+// admitOut is what the exact ownership rules say about a contract before it
+// is admitted.
+type admitOut struct {
+	Admitted     bool        `json:"admitted"`
+	Problems     []string    `json:"problems"`
+	Ties         []string    `json:"ties"`
+	TiedParts    [][3]string `json:"tied_parts"`
+	Unowned      []string    `json:"unowned"`
+	MissingPaths []string    `json:"missing_paths"`
+	Snapshot     string      `json:"snapshot"`
+}
+
+func admit(repo, contractPath, commit string) error {
+	c, err := readContract(contractPath)
+	if err != nil {
+		return err
+	}
+	tree, err := commitTree(context.Background(), repo, commit)
+	if err != nil {
+		return err
+	}
+	out, err := admitContract(c, tree)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(out)
+}
+
+func admitContract(c projectcontext.Contract, tree archconform.Tree) (admitOut, error) {
+	snap, err := archconform.NewSnapshot(tree)
+	if err != nil {
+		return admitOut{}, err
+	}
+	a := archconform.Admit(c, snap)
+	out := admitOut{Problems: a.Problems(), Ties: []string{}, TiedParts: [][3]string{}, Unowned: a.Unowned, MissingPaths: a.MissingPaths, Snapshot: snap.Digest()}
+	for _, t := range a.Ties {
+		out.Ties = append(out.Ties, t.String())
+		out.TiedParts = append(out.TiedParts, [3]string{t.Path, t.First, t.Second})
+	}
+	out.Admitted = len(out.Problems) == 0
+	return out, nil
 }
 
 func checkContract(c projectcontext.Contract, tree archconform.Tree) (checkOut, error) {

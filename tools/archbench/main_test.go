@@ -186,3 +186,31 @@ func TestCheckReadsTheSameTreeFromDiskAndFromGit(t *testing.T) {
 		}
 	}
 }
+
+// TestAdmitNamesWhatSubmitRefuses holds the admit command to the rules
+// submit applies: a path listed twice names both parts, and source no part
+// owns is listed.
+func TestAdmitNamesWhatSubmitRefuses(t *testing.T) {
+	_, tree := fixtureTree(t, "go-root")
+	c := PartitionContract([]string{"tool.go", "cmd/tool/main.go", "doc/gen.go"})
+	c.Components = append(c.Components, c.Components[0])
+	c.Components[len(c.Components)-1].ID = "again"
+	out, err := admitContract(c, tree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Admitted || len(out.TiedParts) != 1 || out.TiedParts[0][2] != "again" {
+		t.Fatalf("ties = %+v", out)
+	}
+	if got := strings.Join(out.Unowned, ","); got != "internal/text/testdata/sample.go,internal/text/text.go,third_party/forked/fork.go" {
+		t.Fatalf("unowned = %s", got)
+	}
+	x, err := archconform.Extract(tree, archconform.ExtractOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	full, err := admitContract(PartitionContract(x.Snapshot().Sources()), tree)
+	if err != nil || !full.Admitted {
+		t.Fatalf("the covering partition was refused: %+v %v", full, err)
+	}
+}
