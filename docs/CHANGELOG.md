@@ -162,15 +162,22 @@
   against the accepted architecture only to record it: drift shows as
   findings and a **DRIFTED** badge on the Web Board's Architecture view, and
   is never returned, never stops a merge or delivery, and never goes into the
-  chat. The badge reads **PARTIAL** when no drift is found, because the check
+  chat or a review turn. Files outside a task's parts are a scope matter, not
+  drift, so they never raise the badge. The badge reads **PARTIAL** when no drift is found, because the check
   is not a full verification yet, and **PENDING** when it could not run.
 - **Architecture revisions must keep covering the project.** Every revision,
   not only the first, must still cover all source files.
 - **The final architecture review's line cites are checked.** A `file:line`
   cite that is not a line of the reviewed source refuses the review.
-- **Large docs no longer fail a Marshal turn.** When the project's
-  documentation is too large for one context packet, the Marshal's turn runs
-  without it and is told to read the parts it needs.
+- **Large docs no longer fail a Marshal turn or a dispatch.** When the
+  project's documentation is too large for one context packet, the Marshal's
+  turn and the worker's brief go without it and are told to read the parts
+  they need.
+- **An interrupted merge is not published against a changed architecture.**
+  If the accepted architecture changed before an interrupted merge was
+  published, recovery publishes nothing and pauses the run; a fresh merge is
+  checked against the current architecture. A merge already published is
+  acknowledged as it is.
 - **A lost architecture record is reported.** When a merge or delivery cannot
   be bound to the accepted architecture, the merge or close record says why
   and the project keeps an event of it.

@@ -349,7 +349,7 @@ func (s *MarshalService) mergeIntentCurrent(ctx context.Context, runID string, r
 	if got, err := gitMarshal(ctx, s.Repository, "rev-parse", in.Candidate+"^{tree}"); err != nil || got != in.CandidateTree {
 		return "the staged candidate tree changed"
 	}
-	return s.architectureIntentCurrentEdition(ctx, in)
+	return ""
 }
 
 // recoverMergeIntent reconciles a journaled merge with its staged
@@ -383,6 +383,13 @@ func (s *MarshalService) recoverMergeIntent(ctx context.Context, runID string, r
 		}
 		if err := s.checkIntegrationCheckout(ctx, in, op.Target, in.ExpectedHead, ""); err != nil {
 			return false, hold(err.Error())
+		}
+		// Publishing needs the architecture the candidate was checked
+		// against; one already published is acknowledged as it is. When the
+		// architecture changed, nothing is published: the run pauses and a
+		// fresh merge checks the task against the current architecture.
+		if reason := s.architectureIntentCurrentEdition(ctx, in); reason != "" {
+			return false, nil
 		}
 		if err := s.publishMergeCandidate(ctx, in, op.Target); err != nil {
 			return false, hold(err.Error())

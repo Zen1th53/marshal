@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "e3820087955024ba5834900ed287f4339cb031ae6ebf3d380730c9a0a0401a6b",
-      "bytes": 63808
+      "sha256": "7a82f6a5db5dd9ff3ba0c942013f696e573743a79f12bbcceecb21c41e16c6df",
+      "bytes": 64279
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -546,8 +546,8 @@
     },
     {
       "path": "docs/features.yaml",
-      "sha256": "b2407b2813748f3d1463b99993c0578dcee2dfb3dab55e9f2fa0e1f6a4b3cdf2",
-      "bytes": 150135
+      "sha256": "56f140ab4f6ba28a0b4a15a0e7908a8a6bdf82b5008366600c3754819a24e537",
+      "bytes": 150338
     },
     {
       "path": "docs/getting-started.md",
@@ -556,8 +556,8 @@
     },
     {
       "path": "docs/how-it-works.md",
-      "sha256": "f5a63d62a8ba4e33c3fdcf50e6ec167ce2f64c87c4c5b957095432f4a160f524",
-      "bytes": 19990
+      "sha256": "a7e3802f1c72cd2fe8676f87a45fdb3c41efd38f757fa71a3c1a8567db0297f6",
+      "bytes": 20128
     },
     {
       "path": "docs/index.md",
@@ -1306,8 +1306,8 @@
     },
     {
       "path": "internal/app/architecture_conformance_extreme.go",
-      "sha256": "8ee5825dce170dffb40e09604c3e3280b508845cd82410c333157b26bf6804cc",
-      "bytes": 14762
+      "sha256": "dc9f95cc0d702b98830a91afda5f035136284a0823a897201f0e7ebeb849e1a6",
+      "bytes": 14817
     },
     {
       "path": "internal/app/architecture_conformance_extreme_test.go",
@@ -3231,8 +3231,8 @@
     },
     {
       "path": "internal/app/marshal_integration_order.go",
-      "sha256": "9a15ccf1229c6c68959cc8348e511fed10a56e4e47fbbdd9d5cab5e0ac4cf552",
-      "bytes": 16324
+      "sha256": "32dbc1719440254061b5cc2fb1cfd200dc99e4a3fd99f46f3b730eacbae8ed8c",
+      "bytes": 16656
     },
     {
       "path": "internal/app/marshal_integration_order_test.go",
@@ -3296,8 +3296,8 @@
     },
     {
       "path": "internal/app/marshal_lifecycle.go",
-      "sha256": "38ce8323c4a6581668276f3859ba54cd2fac869a614080639c715374f66ec398",
-      "bytes": 124943
+      "sha256": "d20276d9e10d39f218fe4918a7418bb07ba15528f6da8b3bc83f876af97e9a0b",
+      "bytes": 125426
     },
     {
       "path": "internal/app/marshal_limit_paths_default_test.go",
@@ -19661,8 +19661,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "b616215cf1c974d0bbfd4a8f59c8e1c888929e4e0edc75ec9f6ad3881574e7ef",
-      "bytes": 567414
+      "sha256": "150716c2e9bc809b545d670889ad7ed797875ae17ad8371f63ca2d29c5ebdfaa",
+      "bytes": 567458
     },
     {
       "path": "tools/extreme/prq/main_default.go",

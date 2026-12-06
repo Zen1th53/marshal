@@ -169,7 +169,9 @@ When the independent verifier confirms that all tests and criteria pass:
 Task changes follow an enforced transition table: invalid moves are refused,
 including attempts to skip review or reopen terminal work without an authorized
 plan amendment. Interrupted merges and closes recover from durable evidence;
-a changed target or incomplete checkout is checked before recovery continues.
+a changed target or incomplete checkout is checked before recovery continues,
+and a merge not yet published is not published once the accepted architecture
+changed: the run pauses and a fresh merge is checked again.
 
 ## Architecture lifecycle
 

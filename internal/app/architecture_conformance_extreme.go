@@ -144,12 +144,14 @@ func (s *MarshalService) architectureHandInCheck(ctx context.Context, t marshal.
 			out.Blocking = append(out.Blocking, f.String()+"; place it inside a declared owning part, or ask the Marshal to revise the architecture")
 			drift = append(drift, f)
 		case f.Kind == "outside_task" && len(limit) == 0:
+			// A task's own scope, not the architecture: never Manual drift.
 			out.Blocking = append(out.Blocking, fmt.Sprintf("%s belongs to part %s, but this task names no part of the architecture; name the part in the plan, or ask the Marshal to revise the architecture", f.File, f.Part))
-			drift = append(drift, f)
-		case f.Kind == "outside_task", f.Kind == "undeclared_dependency":
+		case f.Kind == "outside_task":
+			out.Blocking = append(out.Blocking, f.String())
+		case f.Kind == "undeclared_dependency":
 			out.Blocking = append(out.Blocking, f.String())
 			drift = append(drift, f)
-			undeclared = undeclared || f.Kind == "undeclared_dependency"
+			undeclared = true
 		}
 	}
 	for _, part := range emptied {

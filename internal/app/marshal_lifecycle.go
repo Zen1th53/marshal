@@ -23,6 +23,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/opencodecli"
 	"github.com/Zen1th53/marshal/internal/plan"
+	"github.com/Zen1th53/marshal/internal/projectknowledge"
 	"github.com/Zen1th53/marshal/internal/verification"
 	"github.com/Zen1th53/marshal/internal/worker"
 	"github.com/Zen1th53/marshal/internal/worktree"
@@ -338,6 +339,10 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	}
 	if s.ProjectContext != nil {
 		knowledge, err := s.ProjectContext(ctx, tree.Path, run.GoalBinding+"\n"+t.Title+"\n"+strings.Join(t.Files, " "))
+		if errors.Is(err, projectknowledge.ErrContextBudget) {
+			// Docs too large for one packet never fail a dispatch.
+			knowledge, err = marshalKnowledgeOversizedNote, nil
+		}
 		if err != nil {
 			return MarshalDispatch{}, err
 		}
@@ -760,7 +765,11 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 	conformance, confErr := s.architectureHandInForRun(ctx, run, *t, handin)
 	validationErr = errors.Join(validationErr, confErr)
 	handin.ConformancePolicy = conformance.Policy
-	handin.ConformanceFindings = append([]string(nil), conformance.Findings...)
+	if !conformance.RecordOnly {
+		// Manual drift stays on the Web Board and in the run's record: the
+		// hand-in feeds review turns, and Manual drift never reaches a model.
+		handin.ConformanceFindings = append([]string(nil), conformance.Findings...)
+	}
 	handin.ConformanceOmitted = conformance.Omitted
 	attempt := 1 + t.EvidenceAttemptBase
 	attempt += taskReturns(*t)
@@ -1924,6 +1933,11 @@ func (s *MarshalService) Merge(ctx context.Context, runID, taskID string) (retEr
 		next.State = marshal.Verifying
 	}
 	op := &marshal.LifecycleOperation{Kind: "merge", TaskID: taskID, Dir: dir, Target: "refs/heads/" + branch, Before: before, After: accepted, Next: &next, Event: events.Event{Type: events.EventTypeMarshalTaskMerged, Data: map[string]any{"candidate": intent.Candidate, "candidate_tree": intent.CandidateTree, "expected_head": intent.ExpectedHead, "revalidated": intent.Revalidated}}, Merge: intent}
+	if intent.ArchitectureReceipt != "" {
+		// Journaled with the intent, so a merge finished by recovery keeps it.
+		op.Event.Data["architecture_contract"] = intent.ArchitectureContract
+		op.Event.Data["architecture_receipt"] = intent.ArchitectureReceipt
+	}
 	rev, err = s.beginOperation(ctx, runID, run, rev, op)
 	if err != nil {
 		return err
@@ -1969,10 +1983,6 @@ func (s *MarshalService) Merge(ctx context.Context, runID, taskID string) (retEr
 	// that could not be recorded is named in the merge's own record.
 	if bindErr := s.recordArchitectureCommit(ctx, dir, "", "merged", taskID); bindErr != nil {
 		op.Event.Data["architecture_binding_error"] = bindErr.Error()
-	}
-	if intent.ArchitectureReceipt != "" {
-		op.Event.Data["architecture_contract"] = intent.ArchitectureContract
-		op.Event.Data["architecture_receipt"] = intent.ArchitectureReceipt
 	}
 	if err = s.afterOperationEffect(op); err != nil {
 		return err

@@ -3276,6 +3276,9 @@ features:
       - internal/app.TestDeliveryGateStopsDriftedAutoDelivery
       - internal/app.TestOversizedDocsNeverFailTheMarshalTurn
       - internal/app.TestArchitectureReviewCitesMustResolve
+      - internal/app.TestCloseStopsOnArchitectureDriftBeforeTheTargetMoves
+      - internal/app.TestCloseRecordsAnArchitectureBindingFailure
+      - internal/app.TestMergeRecoveryAfterArchitectureChange
     docs:
       - docs/how-it-works.md
       - docs/architecture-workspace.md
