@@ -215,22 +215,25 @@ func CurrentSessionAndWindow(ctx context.Context) (session, winName, winID strin
 	return "", "", "", errors.New("empty display-message output")
 }
 
-// CurrentPaneID returns the calling terminal's immutable pane identifier.
-// Without TMUX_PANE it falls back to querying the selected pane.
+// CurrentPaneID returns the calling terminal's immutable pane identifier,
+// from TMUX_PANE. Without it there is no answer: asking the server for "the
+// current pane" names the pane of whichever client was active last, on a
+// server every project shares, so another project's Board.
 func CurrentPaneID(ctx context.Context) (string, error) {
 	if pane := os.Getenv("TMUX_PANE"); strings.HasPrefix(pane, "%") {
 		return pane, nil
 	}
-	out, err := RunCommand(ctx, "display-message", "-p", "#{pane_id}")
+	return "", errors.New("TMUX_PANE is not set: this terminal's pane is unknown")
+}
+
+// CurrentWindowID returns the unique tmux window identifier (e.g. @0) of the
+// calling terminal's window (TMUX_PANE).
+func CurrentWindowID(ctx context.Context) (string, error) {
+	pane, err := CurrentPaneID(ctx)
 	if err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(string(out)), nil
-}
-
-// CurrentWindowID returns the unique tmux window identifier (e.g. @0) for the active window.
-func CurrentWindowID(ctx context.Context) (string, error) {
-	out, err := RunCommand(ctx, "display-message", "-p", "#{window_id}")
+	out, err := RunCommand(ctx, "display-message", "-p", "-t", pane, "#{window_id}")
 	if err != nil {
 		return "", err
 	}
@@ -489,6 +492,40 @@ func requireTarget(targets ...string) error {
 	return nil
 }
 
+// ExactSession is the target that names session and nothing else. A bare
+// name also matches another session by prefix or pattern when this one is
+// gone; every project shares one tmux server, so a bare name could reach
+// another project's Board. IDs ($n, @n, %n) and names already exact (=…)
+// are kept.
+func ExactSession(session string) string {
+	if session == "" || strings.HasPrefix(session, "=") || strings.HasPrefix(session, "$") ||
+		strings.HasPrefix(session, "@") || strings.HasPrefix(session, "%") {
+		return session
+	}
+	return "=" + session
+}
+
+// SessionWindow is the target of window in session, both exact: window is a
+// window ID (@n) or a window name.
+func SessionWindow(session, window string) string {
+	if strings.HasPrefix(window, "@") {
+		return ExactSession(session) + ":" + window
+	}
+	return ExactSession(session) + ":=" + strings.TrimPrefix(window, "=")
+}
+
+// PaneSession is the name of the session target (a pane or window ID) is in.
+func PaneSession(ctx context.Context, target string) (string, error) {
+	if err := requireTarget(target); err != nil {
+		return "", err
+	}
+	out, err := RunCommand(ctx, "display-message", "-p", "-t", target, "#{session_name}")
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
 // resolvePane pins capture/kill to a resolved immutable ID. A successful
 // display-message with empty output is not proof that a pane exists.
 func resolvePane(ctx context.Context, target string) (string, error) {
@@ -517,7 +554,7 @@ func HasSession(ctx context.Context, session string) bool {
 	if err != nil {
 		return false
 	}
-	cmd := exec.CommandContext(ctx, bin, "has-session", "-t", session)
+	cmd := exec.CommandContext(ctx, bin, "has-session", "-t", ExactSession(session))
 	cmd.WaitDelay = 100 * time.Millisecond
 	if os.Getenv("TMUX_TMPDIR") == "" {
 		tmpDir := filepath.Join(os.TempDir(), fmt.Sprintf(statepath.Name+"-tmux-%d", os.Getuid()))
@@ -605,7 +642,7 @@ func NewOperatorSession(ctx context.Context, session, workDir, windowName string
 	}
 	// MARSHAL paints its own header and inbox; tmux's status line only
 	// repeated alerts in a bar the operator asked not to see.
-	off := exec.CommandContext(ctx, bin, "set-option", "-t", session, "status", "off")
+	off := exec.CommandContext(ctx, bin, "set-option", "-t", ExactSession(session), "status", "off")
 	off.Env = cmd.Env
 	off.WaitDelay = cmd.WaitDelay
 	_ = off.Run()
@@ -648,7 +685,7 @@ func AttachSessionContext(ctx context.Context, session string, stdin io.Reader, 
 	if err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, bin, "attach-session", "-t", session)
+	cmd := exec.CommandContext(ctx, bin, "attach-session", "-t", ExactSession(session))
 	cmd.WaitDelay = 100 * time.Millisecond
 	if os.Getenv("TMUX_TMPDIR") == "" {
 		tmpDir := filepath.Join(os.TempDir(), fmt.Sprintf(statepath.Name+"-tmux-%d", os.Getuid()))
@@ -745,7 +782,7 @@ func RespawnWindow(ctx context.Context, target string, command []string) error {
 func ListWindows(ctx context.Context, session string) ([]string, error) {
 	args := []string{"list-windows"}
 	if session != "" {
-		args = append(args, "-t", session)
+		args = append(args, "-t", ExactSession(session))
 	}
 	args = append(args, "-F", "#{window_name}")
 	out, err := RunCommand(ctx, args...)
@@ -1205,7 +1242,7 @@ func UnbindKey(ctx context.Context, table, key string) error {
 func SetStatusText(ctx context.Context, session, statusText string) error {
 	args := []string{"set-option"}
 	if session != "" {
-		args = append(args, "-t", session)
+		args = append(args, "-t", ExactSession(session))
 	}
 	args = append(args, "status-right", statusText)
 	_, err := RunCommand(ctx, args...)
@@ -1407,7 +1444,7 @@ type PaneInfo struct {
 func ListPanes(ctx context.Context, session string) ([]PaneInfo, error) {
 	args := []string{"list-panes"}
 	if session != "" {
-		args = append(args, "-s", "-t", session)
+		args = append(args, "-s", "-t", ExactSession(session))
 	} else {
 		args = append(args, "-a")
 	}

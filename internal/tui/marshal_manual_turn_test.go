@@ -183,3 +183,28 @@ func TestManualMergingRunOffersTheNextMerge(t *testing.T) {
 		t.Fatalf("Merging run turn = %+v, want merge order-1", turn)
 	}
 }
+
+// Trial: a Manual build stopped because Git had no identity and paused the
+// run. After the owner set the identity, y only resumed the run and a second
+// y was needed for the build (manualTurnNow saw no turn while paused). Now
+// y builds the task in one press; that build clears the pause.
+func TestManualIdentityPauseYBuildsInOnePress(t *testing.T) {
+	w := &Workspace{}
+	_, run := manualIdleFlow(w, marshal.Queued)
+	run.State = marshal.AwaitingUser
+	run.Pause = &marshal.Pause{Reason: "Git has no user.email here", Code: marshal.CodeGitIdentity, Action: marshal.PauseResume, ResumeState: marshal.Approved, TaskID: "order-1"}
+	b := boardmodel.Project(boardmodel.Snapshot{RunID: "R-1", Run: run, Now: time.Now()}, nil)
+	turn := w.manualTurnNow("R-1", run, boardVisual{board: b})
+	if turn == nil || turn.step != "build" || turn.task != "order-1" || !turn.afterPause {
+		t.Fatalf("identity-paused run turn = %+v, want build order-1", turn)
+	}
+	paused := vm.Board{Paused: &vm.Paused{Actions: []vm.Key{{Key: "⏎", Label: "resume"}}}}
+	if p := homePrimaryOf(paused, homeIn{manual: turn}); p.kind != "manual" || p.label != "build order-1" {
+		t.Fatalf("y on the identity pause = %+v, want build order-1", p)
+	}
+	// Any other pause keeps its card's own action.
+	run.Pause.Code = marshal.CodeBudget
+	if turn := w.manualTurnNow("R-1", run, boardVisual{board: b}); turn != nil {
+		t.Fatalf("a budget pause offered %+v", turn)
+	}
+}

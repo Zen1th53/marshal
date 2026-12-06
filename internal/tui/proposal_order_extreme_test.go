@@ -129,6 +129,11 @@ func TestManualChatProposalStagesAndOrders(t *testing.T) {
 		strings.Contains(r.Reason, "could not be checked") || strings.Contains(r.Reason, "RUN-") || strings.Contains(r.Reason, "exit_code") || strings.Contains(r.Reason, "then merge it") {
 		t.Fatalf("order receipt = %+v", r)
 	}
+	// The proposal journal settles with the receipt: left pending, a later
+	// recovery pass recorded the applied order as rejected.
+	if outcome, err := w.store.MCPProposalLegacyOutcome(ctx, w.projectID, r.OccurrenceID); err != nil || outcome != "applied" {
+		t.Fatalf("order journal outcome = %q, %v; want applied", outcome, err)
+	}
 	m := w.marshalSession()
 	m.mu.Lock()
 	runID, service := m.runID, m.service

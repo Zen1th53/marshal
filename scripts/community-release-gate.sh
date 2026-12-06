@@ -49,16 +49,35 @@ run_optional_e2e() {
   fi
 }
 
+# The release workflow sets MARSHAL_RELEASE_SUITE_FROM_CI=1 only after it has
+# required a successful CI run on this exact commit. That run already passed
+# every check reported below as "CI run on this commit" (both editions' test
+# shards, tools/tests, the conformance suite and tools/tests_v6), so the
+# release runner does not repeat them. The builds, vet, vulnerability scan and
+# manifest check still run here. Run the gate without the variable for a full
+# local qualification.
+suite_from_ci=0
+if [[ "${MARSHAL_RELEASE_SUITE_FROM_CI:-}" == "1" ]]; then
+  suite_from_ci=1
+fi
+
+# run_or_ci NAME COMMAND...: run the check, or report it as covered by the
+# commit's CI run when the suite comes from CI.
+run_or_ci() {
+  if [[ $suite_from_ci == 1 ]]; then
+    printf "%-26s ... PASS (CI run on this commit)\n" "$1"
+    return
+  fi
+  run_check "$@"
+}
+
 printf '%s\n' "Mandatory automated verification" "---------------------------------------------------------"
 
 run_check "BUILD" go build -buildvcs=false ./...
 run_check "GO VET" go vet ./...
 run_check "BUILD GOVERNED" go build -tags governed -buildvcs=false ./...
-if [[ "${MARSHAL_RELEASE_SUITE_FROM_CI:-}" == "1" ]]; then
-  # The release workflow first requires a successful CI run (the full suite,
-  # sharded per edition) on this exact commit, so one runner does not repeat
-  # the whole suite under load. Run the gate without this variable for a full
-  # local qualification.
+if [[ $suite_from_ci == 1 ]]; then
+  # The full suite, sharded per edition, passed in the commit's CI run.
   printf "%-26s ... PASS (CI run on this commit)\n" "GO TEST"
   printf "%-26s ... NOT_RUN (weekly race workflow)\n" "GO TEST RACE"
 else
@@ -78,21 +97,21 @@ run_check "VULNERABILITY" bash -c '
   echo "govulncheck not found" >&2
   exit 1
 '
-run_check "SANDBOX SECURITY" go test -count=1 ./internal/sandbox/... ./internal/cell/...
-run_check "POLICY AND AUTHZ" go test -count=1 ./internal/netpolicy/... ./internal/auth/... ./internal/authz/... ./internal/capability/... ./internal/policy/...
-run_check "MEMORY AND MIGRATIONS" go test -count=1 ./internal/memory/... ./internal/store/...
-run_check "RESOURCE AWARENESS" go test -count=1 ./internal/resources/... ./internal/doctor/...
-run_check "PROVIDER ADAPTERS" go test -count=1 ./internal/adapter/... ./internal/integration/...
-run_check "BACKUP AND RECOVERY" go test -count=1 ./internal/store/... -run 'Backup|Restore|Recovery'
-run_check "RELEASE TOOLING" python3 -m unittest \
+run_or_ci "SANDBOX SECURITY" go test -count=1 ./internal/sandbox/... ./internal/cell/...
+run_or_ci "POLICY AND AUTHZ" go test -count=1 ./internal/netpolicy/... ./internal/auth/... ./internal/authz/... ./internal/capability/... ./internal/policy/...
+run_or_ci "MEMORY AND MIGRATIONS" go test -count=1 ./internal/memory/... ./internal/store/...
+run_or_ci "RESOURCE AWARENESS" go test -count=1 ./internal/resources/... ./internal/doctor/...
+run_or_ci "PROVIDER ADAPTERS" go test -count=1 ./internal/adapter/... ./internal/integration/...
+run_or_ci "BACKUP AND RECOVERY" go test -count=1 ./internal/store/... -run 'Backup|Restore|Recovery'
+run_or_ci "RELEASE TOOLING" python3 -m unittest \
   tools/tests/test_build_release.py \
   tools/tests/test_release_trust.py
-run_check "PACK CONFORMANCE" bash -c '
+run_or_ci "PACK CONFORMANCE" bash -c '
   python3 conformance/runner.py validate-pack
   python3 -m unittest discover -s conformance/tests -p "test_*.py"
 '
-run_check "LEGACY TOOLING" python3 -m unittest discover -s tools/tests_v6 -p 'test_*.py'
-run_check "CLEAN INSTALL" python3 -m unittest tools/tests/test_clean_install.py
+run_or_ci "LEGACY TOOLING" python3 -m unittest discover -s tools/tests_v6 -p 'test_*.py'
+run_or_ci "CLEAN INSTALL" python3 -m unittest tools/tests/test_clean_install.py
 run_check "DOCS AND MANIFEST" bash -c '
   python3 tools/release_verify.py . distribution/PACK-MANIFEST.json
 '

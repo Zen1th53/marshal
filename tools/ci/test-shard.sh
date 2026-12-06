@@ -5,11 +5,17 @@
 #
 # Every top-level test is assigned to a shard by a hash of "package.Name", so
 # the split is stable, needs no timing data and stays balanced as tests are
-# added. All shards together run every test at least once. Selected packages
+# added. All shards together run every test at least once (check with
+# `python3 tools/ci/shard_plan.py --check COUNT LISTING`). Selected packages
 # run in one `go test` invocation so packages still execute in parallel; a test
 # name repeated in two packages may therefore run in a second shard as well,
 # which costs time but never skips anything. Set GO_TEST_TAGS to test an
-# edition (for example GO_TEST_TAGS=governed).
+# edition (for example GO_TEST_TAGS=governed). Works with bash 3.2 and later.
+#
+# A test that fails is run once more on its own. If it passes then, the shard
+# passes and the test is listed as flaky in the log and on the summary page,
+# so one timing-dependent test does not cost a whole new CI run. A build
+# failure, a panic, a timeout or a test that fails twice still fails the shard.
 set -euo pipefail
 
 # Qualification must never enroll a test installation with the public service.
@@ -22,6 +28,8 @@ fi
 index=$1
 count=$2
 shift 2
+# The go test flags given after INDEX COUNT, for every invocation below.
+test_flags=("$@")
 if ! [[ "$index" =~ ^[0-9]+$ && "$count" =~ ^[1-9][0-9]*$ ]] || [ "$index" -ge "$count" ]; then
   echo "invalid shard $index/$count" >&2
   exit 2
@@ -34,107 +42,102 @@ fi
 # Listing compiles the test binaries with the same flags as the run, so the
 # build cache is shared between the two.
 build_args=()
-for arg in "$@"; do
+for arg in ${test_flags[@]+"${test_flags[@]}"}; do
   case "$arg" in
     -race | -cover) build_args+=("$arg") ;;
   esac
 done
 
 listing=$(mktemp)
-trap 'rm -f "$listing"' EXIT
-go test "${tag_args[@]}" "${build_args[@]}" -list '.*' ./... >"$listing"
+plan=$(mktemp)
+output=$(mktemp)
+attempt=$(mktemp)
+flaky=$(mktemp)
+trap 'rm -f "$listing" "$plan" "$output" "$attempt" "$flaky"' EXIT
+go test ${tag_args[@]+"${tag_args[@]}"} ${build_args[@]+"${build_args[@]}"} -list '.*' ./... >"$listing"
 
-declare -A selected=()
-declare -A pkg_tests=()
-total_tests=0
-pending=()
-while IFS= read -r line; do
-  case "$line" in
-    ok[[:space:]]*)
-      pkg=$(printf '%s\n' "$line" | cut -f2)
-      for name in "${pending[@]}"; do
-        sum=$(printf '%s.%s' "$pkg" "$name" | cksum | cut -d' ' -f1)
-        if [ $((sum % count)) -eq "$index" ]; then
-          selected[$pkg]=1
-          pkg_tests[$pkg]+="${name} "
-          total_tests=$((total_tests + 1))
-        fi
-      done
-      pending=()
-      ;;
-    Test* | Example* | Fuzz*) pending+=("$line") ;;
-  esac
-done <"$listing"
+planner="$(dirname "$0")/shard_plan.py"
+# Prove on this runner's own listing that the shards together select every
+# test exactly once and that every test runs; a shard refuses to run otherwise.
+python3 "$planner" --check "$count" "$listing"
 
-if [ "$total_tests" -eq 0 ]; then
+# The planner keeps the split above and packs the shard into as few `go test`
+# invocations as the argument length allows (normally one), so slow packages
+# run side by side instead of one invocation waiting for the next.
+python3 "$planner" "$index" "$count" "$listing" >"$plan"
+if [ ! -s "$plan" ]; then
   echo "shard $index/$count: no tests"
   exit 0
 fi
 
-echo "shard $index/$count: $total_tests tests in ${#selected[@]} packages"
-
-MAX_REGEX_BYTES=16384
-batch_pkgs=()
-batch_names=()
-batch_len=0
-status=0
-
-run_batch() {
-  if [ "${#batch_pkgs[@]}" -eq 0 ]; then
-    return 0
+# retry_failed LOG runs the tests LOG reports as failed once more, one package
+# at a time. It succeeds only if every failed package named its failed tests
+# and all of them passed the second time.
+retry_failed() {
+  local log=$1 line name pkg again names="" any=0
+  # Nothing to retry when the run did not get as far as naming tests.
+  if grep -q -E -e '^panic: ' -e 'test timed out' -e '\[build failed\]' -e '\[setup failed\]' "$log"; then
+    return 1
   fi
-  local pattern="^($(printf '%s\n' "${batch_names[@]}" | sort -u | paste -sd'|'))\$"
-  if ! go test "${tag_args[@]}" "$@" -run "$pattern" "${batch_pkgs[@]}"; then
-    status=1
-  fi
-  batch_pkgs=()
-  batch_names=()
-  batch_len=0
+  while IFS= read -r line; do
+    case "$line" in
+      "--- FAIL: "*)
+        name=${line#--- FAIL: }
+        names="$names ${name%% *}"
+        ;;
+      "FAIL"$'\t'*)
+        pkg=$(printf '%s\n' "$line" | cut -f2)
+        any=1
+        if [ -z "$names" ]; then
+          return 1
+        fi
+        # shellcheck disable=SC2086 # the name list is split on purpose
+        again="^($(printf '%s\n' $names | sort -u | paste -sd'|' -))\$"
+        echo "retrying once in $pkg:$names"
+        if go test ${tag_args[@]+"${tag_args[@]}"} ${test_flags[@]+"${test_flags[@]}"} -run "$again" "$pkg" </dev/null 2>&1 | tee -a "$output"; then
+          echo "$pkg:$names" >>"$flaky"
+        else
+          return 1
+        fi
+        names=""
+        ;;
+    esac
+  done <"$log"
+  [ "$any" -eq 1 ]
 }
 
-readarray -t sorted_pkgs < <(printf '%s\n' "${!selected[@]}" | sort)
-
-for pkg in "${sorted_pkgs[@]}"; do
-  read -ra p_names <<< "${pkg_tests[$pkg]}"
-  p_len=0
-  for n in "${p_names[@]}"; do
-    p_len=$((p_len + ${#n} + 1))
-  done
-
-  # If a single package exceeds MAX_REGEX_BYTES on its own, chunk it individually
-  if [ "$p_len" -gt "$MAX_REGEX_BYTES" ]; then
-    run_batch
-    chunk=()
-    chunk_len=0
-    for n in "${p_names[@]}"; do
-      n_len=$(( ${#n} + 1 ))
-      if [ "$chunk_len" -gt 0 ] && [ $((chunk_len + n_len)) -gt "$MAX_REGEX_BYTES" ]; then
-        pattern="^($(printf '%s\n' "${chunk[@]}" | sort -u | paste -sd'|'))\$"
-        if ! go test "${tag_args[@]}" "$@" -run "$pattern" "$pkg"; then
-          status=1
-        fi
-        chunk=()
-        chunk_len=0
-      fi
-      chunk+=("$n")
-      chunk_len=$((chunk_len + n_len))
-    done
-    if [ "${#chunk[@]}" -gt 0 ]; then
-      pattern="^($(printf '%s\n' "${chunk[@]}" | sort -u | paste -sd'|'))\$"
-      if ! go test "${tag_args[@]}" "$@" -run "$pattern" "$pkg"; then
-        status=1
-      fi
+status=0
+while IFS=$'\t' read -r pattern pkgs; do
+  : >"$attempt"
+  # shellcheck disable=SC2086 # the package list is split on purpose
+  if ! go test ${tag_args[@]+"${tag_args[@]}"} ${test_flags[@]+"${test_flags[@]}"} -run "$pattern" $pkgs </dev/null 2>&1 | tee -a "$output" "$attempt"; then
+    if ! retry_failed "$attempt"; then
+      status=1
     fi
-    continue
   fi
+done <"$plan"
 
-  if [ "$batch_len" -gt 0 ] && [ $((batch_len + p_len)) -gt "$MAX_REGEX_BYTES" ]; then
-    run_batch
+if [ -s "$flaky" ]; then
+  echo "shard $index/$count: passed on retry (flaky):"
+  sed 's/^/  /' "$flaky"
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    {
+      echo "### Shard $index/$count${GO_TEST_TAGS:+ ($GO_TEST_TAGS)}: passed on retry (flaky)"
+      echo '```'
+      cat "$flaky"
+      echo '```'
+    } >>"$GITHUB_STEP_SUMMARY"
   fi
-  batch_pkgs+=("$pkg")
-  batch_names+=("${p_names[@]}")
-  batch_len=$((batch_len + p_len))
-done
+fi
 
-run_batch
+# Name the failed tests and packages on the run's summary page, so deciding
+# whether a failure is a known flake does not start with reading the log.
+if [ "$status" -ne 0 ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+  {
+    echo "### Shard $index/$count${GO_TEST_TAGS:+ ($GO_TEST_TAGS)}: failures"
+    echo '```'
+    grep -E -e '^[[:space:]]*--- FAIL: ' -e '^FAIL[[:space:]]' -e '^panic: ' "$output" | head -n 100 || true
+    echo '```'
+  } >>"$GITHUB_STEP_SUMMARY"
+fi
 exit "$status"

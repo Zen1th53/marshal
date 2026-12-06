@@ -76,7 +76,10 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		// has the identity this pause asked for, the order clears the pause
 		// and builds. The owner used to need a resume and then the build
 		// again, and the Marshal chat could not resume at all.
-		if key, idErr := missingGitIdentity(ctx, s.Repository); idErr == nil && key == "" {
+		if key, idErr := missingGitIdentity(ctx, s.Repository); idErr == nil && key != "" {
+			// Still missing: say so, not a bare "dispatch is paused".
+			return MarshalDispatch{}, fmt.Errorf("Git still has no %s here, so MARSHAL cannot commit the work and did not start it. Set your name and email, then build again:\n%s", key, gitIdentityInstruction)
+		} else if idErr == nil && key == "" {
 			resume := run.Pause.ResumeState
 			if resume == "" || resume == marshal.AwaitingUser || resume == marshal.Drafting || resume == marshal.Closed {
 				resume = marshal.Approved
@@ -192,7 +195,10 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	// A reassigned worker starts from the task's base, not from the work the
 	// previous worker had returned twice; so does a task lane rework (Extreme).
 	brief = providerFailoverBrief(*t, brief)
-	fresh := (t.State == marshal.Reassigned || reworkInTaskLane(run, *t)) && (t.ResultCommit != "" || t.FailedAttemptCommit != "")
+	// A Manual rework starts over from the run's merged work, so it never
+	// undoes what merged since its earlier attempt (manualReworkFromHead).
+	_, manualRework := s.manualReworkFromHead(ctx, runID, run, *t)
+	fresh := (t.State == marshal.Reassigned || reworkInTaskLane(run, *t) || manualRework) && (t.ResultCommit != "" || t.FailedAttemptCommit != "")
 	prevTaskBase := t.BaseCommit
 	pin, err := s.admitLaunchBase(ctx, runID, run, *t, nil)
 	if err != nil {

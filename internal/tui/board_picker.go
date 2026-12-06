@@ -375,7 +375,8 @@ func (w *Workspace) movePicker(delta int) {
 }
 
 // handlePickerKey answers the launch picker. Enter confirms the selection, the
-// arrows move it, 1..n pick-and-confirm the nth candidate, r re-checks when no
+// arrows move it, 1..n select the nth candidate (a digit Marshal makes
+// itself confirms it at once), r re-checks when no
 // CLI is installed, Esc leaves the selection as it is, and q falls through to
 // the global quit. The Board's other single keys are swallowed (the picker must
 // be answered); function keys and Ctrl chords go on to the global keys.
@@ -388,10 +389,9 @@ func (w *Workspace) handlePickerKey(ev KeyEvent) bool {
 	}
 	switch {
 	case ev.Type == KeyRune && ev.Rune == 'q':
-		// q quits even while the picker waits, as on the Blocked screen.
-		w.mu.Lock()
-		w.exitRequested = true
-		w.mu.Unlock()
+		// q quits even while the picker waits, as on the Blocked screen; a q
+		// read from the terminal asks first (requestQuitKey).
+		w.requestQuitKey(context.Background(), ev)
 		return true
 	case ev.Type == KeyRune && ev.Rune == 'r' && n == 0:
 		w.closePicker()
@@ -411,6 +411,12 @@ func (w *Workspace) handlePickerKey(ev KeyEvent) bool {
 		return true
 	case ev.Type == KeyRune && ev.Rune >= '1' && ev.Rune <= '9':
 		if i := int(ev.Rune - '1'); i < n {
+			if !ev.At.IsZero() {
+				// A digit read from the terminal only selects its row:
+				// Enter confirms, so "2 ta" typed here chooses nothing.
+				w.movePicker(i - sel)
+				return true
+			}
 			w.confirmPicker(i)
 		}
 		return true

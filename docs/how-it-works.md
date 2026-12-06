@@ -99,10 +99,15 @@ still running instead of waiting. While a run waits for you, the Board shows YOU
 names the next step; `y` on Home does it (build, merge).
 
 A task the review sends back is your turn too: **From you** offers to build it
-again, and the Board never calls it a stopped run. Accepting an architecture in
-Manual mode starts nothing by itself. If a build waits because Git has no
-`user.name` or `user.email`, set both; the next build order (in the chat or
-`/marshal build`) then starts the build without a separate resume.
+again, and the Board never calls it a stopped run. A task built again (sent
+back by a review, refused by its merge because another task changed the same
+file, or moved to another worker) starts from the work already merged in its
+run, so its new change never undoes that work. A merge that sends a task back
+says why in plain words. Asking for tasks only plans them: nothing is built
+until you ask for a build. Accepting an architecture in Manual mode starts
+nothing by itself. If a build waits because Git has no `user.name` or
+`user.email`, set both; the next build order (in the chat, `/marshal build`, or
+one `y` on the Board) then starts the build without a separate resume.
 
 **Orders in the Marshal chat (default edition).** In Manual the Marshal chat
 is as free as the provider's own CLI (claude, codex, agy, opencode). Give it

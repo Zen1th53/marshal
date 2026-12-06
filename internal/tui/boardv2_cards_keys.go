@@ -182,6 +182,12 @@ func (w *Workspace) handleV2PauseKey(event KeyEvent, z v2Pause) bool {
 		w.armRunStop(event)
 		return true
 	}
+	if op := webboard.PauseOp(key); op == "pause/wait" && !event.At.IsZero() {
+		// w read from the terminal asks before it sets the run to resume:
+		// "wait for me" typed on the card used to arm it.
+		w.askKeyStep(event, "resume the run by itself when the limit resets", func() { w.runPauseAction(op, z) })
+		return true
+	}
 	return w.runPauseAction(webboard.PauseOp(key), z)
 }
 

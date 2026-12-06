@@ -129,9 +129,39 @@ func agyEveryFamilySpent(q usage.Quota, now time.Time) bool {
 // task drafts, architecture) run on provider: the model its chat runs, so a
 // Marshal that chats on the chosen model never reviews on another one.
 func (w *Workspace) marshalTurnModel(ctx context.Context, provider string) string {
+	if chosen := w.ownerMarshalModel(ctx, provider); chosen != "" {
+		return chosen
+	}
 	switch providerWorker(provider) {
 	case "agy":
 		return agyMarshalModel(ctx)
+	case "opencode":
+		return w.openCodeModel(ctx)
+	}
+	return ""
+}
+
+// ownerMarshalModel is the model the owner chose for provider with /model
+// select (or /claude model, /codex model): the Marshal chat and the
+// Marshal's own turns on provider run it. "" when the owner chose none, and
+// the provider's own default applies. agy is not read here: its Marshal runs
+// Gemini 4 Neon, the family the pickers and readiness judge it on.
+func (w *Workspace) ownerMarshalModel(ctx context.Context, provider string) string {
+	if w == nil || w.runtime == nil {
+		if providerWorker(provider) == "opencode" {
+			return w.openCodeModel(ctx)
+		}
+		return ""
+	}
+	switch providerWorker(provider) {
+	case "claude":
+		if pref, err := w.runtime.ClaudeModelPreference(ctx); err == nil {
+			return strings.TrimSpace(pref.Model)
+		}
+	case "codex":
+		if pref, err := w.runtime.CodexModelPreference(ctx); err == nil {
+			return strings.TrimSpace(pref.Model)
+		}
 	case "opencode":
 		return w.openCodeModel(ctx)
 	}

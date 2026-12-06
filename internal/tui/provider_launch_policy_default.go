@@ -12,6 +12,10 @@ func applyProviderLaunchPolicy(_ string, _ string, args, env []string, _ string,
 
 func claudeMarshalToolAllowFlags() []string { return nil }
 
+// chatTrustDefaultsToYes is false here: the provider's trust prompt is left
+// as the provider draws it.
+const chatTrustDefaultsToYes = false
+
 // codexMarshalConfineEnforced is false here: approvals stay the operator's,
 // so a Codex write outside the Marshal's directories asks the person rather
 // than being refused outright.

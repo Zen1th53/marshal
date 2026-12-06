@@ -87,6 +87,12 @@ func homePrimaryOf(b vm.Board, in homeIn) homePrimary {
 		}
 		return homePrimary{}
 	case b.Paused != nil:
+		if in.manual != nil && in.manual.afterPause {
+			// A Manual build that stopped for a missing Git identity: y
+			// builds it again, which clears the pause (one press, not a
+			// resume and then the build).
+			return homePrimary{label: in.manual.label(), kind: "manual", task: in.manual.task, manual: in.manual}
+		}
 		if l := cardEnterLabel(b.Paused.Actions); l != "" {
 			return homePrimary{label: l, kind: "paused"}
 		}
@@ -314,6 +320,10 @@ func (w *Workspace) paintHome(v boardVisual, cols, rows int) []string {
 	if b.Top.Clock.IsZero() {
 		b.Top.Clock = v.now
 	}
+	if w.noteFromYou(b.NowLine.FromYou) && w.footerShowsAnswer() {
+		// The step changed: the footer said something about the old one.
+		v.status = ""
+	}
 	if ui := &w.boardUI; ui.decisionFocus != "" && focusedCardGone(ui.decisionFocus, b) {
 		// The focused card was settled or went away: the Board goes back
 		// to Home by itself and says so, never leaving the owner on an
@@ -456,7 +466,7 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 	switch event.Rune {
 	case 'y':
 		// y waits out keySettle: in a typed word it does nothing.
-		w.settleKey(event, func() { w.homeYes(ctx) })
+		w.settleKey(event, func() { w.homeYesKey(ctx, event) })
 		return true
 	case 't', 'g', 'e':
 		// Each acts only while its prompt is on the From-you line.
@@ -492,7 +502,7 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 	case 'q':
 		// Asks first while work runs, the Marshal chat is open or another
 		// terminal shows the Board; in a typed word it does nothing.
-		w.settleKey(event, func() { w.requestQuit(ctx) })
+		w.settleKey(event, func() { w.requestQuitKey(ctx, event) })
 		return true
 	case 'a':
 		// The project architecture in the browser; it never accepts one.
@@ -563,6 +573,25 @@ func (w *Workspace) homeYesReady() bool {
 		return false
 	}
 	return homePrimaryOf(w.boardV2(), w.homeIn()).kind != ""
+}
+
+// homeYesKey is y read from the terminal: it asks before the step the
+// From-you line names, and only a deliberate Enter does it, so a sentence
+// whose y came slowly ("y", a pause, "axshi") merges or resumes nothing.
+// With no step, y only says where the decision is made, at once.
+func (w *Workspace) homeYesKey(ctx context.Context, event KeyEvent) {
+	p := homePrimaryOf(w.boardV2(), w.homeIn())
+	if p.kind == "" || event.At.IsZero() {
+		w.homeYes(ctx)
+		return
+	}
+	w.askKeyStep(event, p.label, func() {
+		if now := homePrimaryOf(w.boardV2(), w.homeIn()); now.kind != p.kind || now.label != p.label {
+			w.setOutput("That changed on the Board, so nothing was done; look again.", false)
+			return
+		}
+		w.homeYes(ctx)
+	})
 }
 
 // homeYes is y: the safe action the From-you line names, once. A second y

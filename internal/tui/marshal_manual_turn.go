@@ -75,6 +75,10 @@ type manualTurn struct {
 	// built marks a merge step on a hand-in nobody reviewed (default
 	// edition): the merge accepts and delivers it.
 	built bool
+	// afterPause marks the build of the task whose build stopped because
+	// Git had no identity: y builds it again, and that build clears the
+	// pause, so it is y's action over the pause card's resume.
+	afterPause bool
 }
 
 // ask is the From-you line for the step.
@@ -127,15 +131,21 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 	if runID == "" || run.Settings.EffectiveWorkMode() != marshal.WorkModeManual || len(run.Tasks) == 0 {
 		return nil
 	}
+	// A build that stopped because Git had no identity paused the run; the
+	// owner's next build clears that pause once the identity is set (the
+	// dispatch does it), so y builds the task again in one press.
+	identityPause := run.State == marshal.AwaitingUser && run.Pause != nil && run.Pause.Code == marshal.CodeGitIdentity && run.Pause.TaskID != ""
 	switch run.State {
 	// Merging is where a run waits after a merge while other tasks are
 	// still to merge: From you used to say "nothing" there, with accepted
 	// tasks waiting for the owner's merge.
 	case marshal.Approved, marshal.Dispatching, marshal.Reviewing, marshal.Merging, marshal.Verifying:
 	default:
-		return nil
+		if !identityPause {
+			return nil
+		}
 	}
-	if run.Pause != nil || v.board.Run.UserPaused || v.liveLanes() > 0 {
+	if run.Pause != nil && !identityPause || v.board.Run.UserPaused || v.liveLanes() > 0 {
 		return nil
 	}
 	if w.manualBuildRunning(runID) || w.manualStage.Load() != nil {
@@ -157,6 +167,16 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 		return true
 	}
 	var turn *manualTurn
+	if identityPause {
+		for _, t := range run.Tasks {
+			if t.PlanTaskID == run.Pause.TaskID && (t.State == marshal.Queued || t.State == marshal.Returned || t.State == marshal.Reassigned) && ready(t) {
+				turn = &manualTurn{runID: runID, task: t.PlanTaskID, step: "build", afterPause: true}
+			}
+		}
+		if turn == nil {
+			return nil
+		}
+	}
 	steps := []struct {
 		step   string
 		states []marshal.TaskState
@@ -171,6 +191,9 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 		steps[0].step = "merge"
 	}
 	for _, want := range steps {
+		if turn != nil {
+			break
+		}
 		for _, t := range run.Tasks {
 			for _, s := range want.states {
 				if t.State == s && (want.step != "build" || ready(t)) {

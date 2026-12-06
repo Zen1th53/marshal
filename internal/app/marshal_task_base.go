@@ -189,6 +189,10 @@ func (s *MarshalService) observeIntegrationHead(ctx context.Context, runID strin
 // resolveDispatchTaskBase keeps briefing freshness and dispatch's execution
 // base on the same read-only calculation. It does not update the approved run.
 func (s *MarshalService) resolveDispatchTaskBase(ctx context.Context, runID string, run marshal.Run, task marshal.Task) (marshal.Task, error) {
+	if head, ok := s.manualReworkFromHead(ctx, runID, run, task); ok {
+		task.BaseCommit = head
+		return task, nil
+	}
 	fresh := (task.ResultCommit == "" && task.FailedAttemptCommit == "") || task.State == marshal.Reassigned || reworkInTaskLane(run, task)
 	if !fresh {
 		return task, nil
@@ -214,6 +218,32 @@ func (s *MarshalService) resolveDispatchTaskBase(ctx context.Context, runID stri
 		return task, errors.New("governed task base is unavailable: private integration head is missing")
 	}
 	return task, nil
+}
+
+// manualReworkFromHead reports whether a default-edition Manual task built
+// again starts over from the run's merged work (the private integration
+// head), and that head. A reassigned task always does once anything merged;
+// a returned one does when its earlier result does not hold that head:
+// resuming it would undo the work merged since (its diff "deleted" that
+// work and its merge conflicted again). The earlier attempt stays
+// reachable under its returned ref (restartTaskBranch). A returned task
+// whose result already holds the head resumes it, as before.
+func (s *MarshalService) manualReworkFromHead(ctx context.Context, runID string, run marshal.Run, task marshal.Task) (string, bool) {
+	if !standaloneManualRun(run) || (task.State != marshal.Returned && task.State != marshal.Reassigned) {
+		return "", false
+	}
+	prior := firstNonEmpty(task.FailedAttemptCommit, task.ResultCommit)
+	if prior == "" {
+		return "", false
+	}
+	head, exists, err := s.observeIntegrationHead(ctx, runID, run)
+	if err != nil || !exists || head == "" {
+		return "", false
+	}
+	if task.State == marshal.Returned && gitIsAncestor(ctx, s.Repository, head, prior) {
+		return "", false
+	}
+	return head, true
 }
 
 // unusedLaunchBase permits a refresh only before any attempt or retained output.
@@ -466,13 +496,16 @@ func (s *MarshalService) admitLaunchBase(ctx context.Context, runID string, run 
 		}
 	}
 
-	fresh := (task.ResultCommit == "" && task.FailedAttemptCommit == "") || task.State == marshal.Reassigned || reworkInTaskLane(run, task)
+	_, manualRework := s.manualReworkFromHead(ctx, runID, run, task)
+	fresh := (task.ResultCommit == "" && task.FailedAttemptCommit == "") || task.State == marshal.Reassigned || reworkInTaskLane(run, task) || manualRework
 	disjointAdmitted := false
 	admittedBase := binding.BaseCommit
 
 	if hasIntegration && integrationHead != "" && integrationHead != binding.BaseCommit {
 		mergeConflictResume := !fresh && task.BaseCommit == integrationHead
-		canRefresh := s.unusedLaunchBase(ctx, runID, run, task, expected)
+		// A Manual rework starts over from the merged work, as a never-run
+		// task would (manualReworkFromHead).
+		canRefresh := manualRework || s.unusedLaunchBase(ctx, runID, run, task, expected)
 		hasNonDepAdvance, err := s.verifyPrivateIntegrationAdvance(ctx, binding.BaseCommit, integrationHead, run, task, depTasks, mergedDepHeads, mergeConflictResume, canRefresh)
 		if err != nil {
 			return marshal.LaunchBasePin{}, newStaleBaseRefusal(marshal.EffectsNone, LaunchBaseRefusalError{
