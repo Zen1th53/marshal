@@ -427,8 +427,9 @@ func launchTable(name string, layout project.Layout) (what, command string, ok b
 		// Never a recursive chmod: the checkpoints' integrity digest covers
 		// each saved file's mode, so one would make every rollback fail.
 		// The folder alone is enough; reopening restores what it holds, and
-		// marshal doctor names any entry Marshal cannot change.
-		return "the .marshal folder must be private to you (reopening MARSHAL restores what it holds; marshal doctor names any entry it cannot change)", "chmod 700 " + layout.RuntimeDir, true
+		// its notice (and marshal doctor) names any entry Marshal cannot
+		// change. The line itself names no command (TestBlockedScreenHasNoJargon).
+		return "the .marshal folder must be private to you (reopening MARSHAL restores what it holds and names any entry it cannot change)", "chmod 700 " + layout.RuntimeDir, true
 	case "artifacts":
 		return "the artifacts folder must be private to you", "chmod 700 " + layout.Artifacts, true
 	case "socket":
