@@ -5,8 +5,11 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/chattransport"
 )
 
 // typingClock replaces keySettleAfter with timers on a fake clock that
@@ -666,6 +669,182 @@ func TestSpaceAfterNavigationKeyOpensNoPalette(t *testing.T) {
 					}
 				}
 			})
+		}
+	}
+}
+
+// A sentence that starts with o, typed on the Board while a card waits, then
+// an Enter a moment later: the o focused the card, but the next letter shows
+// it was the first letter of a word, so the focus closes again and the Enter
+// never reaches the card. Before, the paused card moved its tasks to another
+// provider and resumed the run.
+func TestTypedSentenceStartingWithODoesNotRunTheCard(t *testing.T) {
+	for _, gap := range []time.Duration{160 * time.Millisecond, 250 * time.Millisecond, 600 * time.Millisecond} {
+		for _, text := range []string{"ok go on", "on it", "open the plan", "ok stop this run"} {
+			t.Run(fmt.Sprintf("%s at %s", text, gap), func(t *testing.T) {
+				ran := dvStopRecorder(t)
+				w, _ := dvPausedWorkspace(t)
+				w.terminal = NewTerminal(strings.NewReader(""), &strings.Builder{})
+				dvWaitPaused(t, w)
+				ctx := context.Background()
+				at := time.Now()
+				for _, r := range text {
+					w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: r, At: at})
+					at = at.Add(gap)
+				}
+				if w.boardUI.decisionFocus != "" {
+					t.Fatalf("the focus the typed o opened is still on %q", w.boardUI.decisionFocus)
+				}
+				w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter, At: at.Add(1300 * time.Millisecond)})
+				w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter, At: at.Add(4 * time.Second)})
+				if len(*ran) != 0 {
+					t.Fatalf("typed %q then Enter ran %q", text, *ran)
+				}
+			})
+		}
+	}
+}
+
+// o pressed on its own, then Enter on the paused card: the first Enter only
+// asks, and a second Enter a moment later does what the card says. Text
+// typed on the focused card and ended with Enter does nothing.
+func TestPausedCardEnterAsksFirst(t *testing.T) {
+	ran := dvStopRecorder(t)
+	w, _ := dvPausedWorkspace(t)
+	w.terminal = NewTerminal(strings.NewReader(""), &strings.Builder{})
+	dvWaitPaused(t, w)
+	ctx := context.Background()
+	at := time.Now()
+	w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'o', At: at})
+	if w.boardUI.decisionFocus != focusPaused {
+		t.Fatalf("o did not focus the paused card: %q", w.boardUI.decisionFocus)
+	}
+	// Text typed on the focused card, then Enter after a pause.
+	at = at.Add(3 * time.Second)
+	for _, r := range "go on" {
+		w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: r, At: at})
+		at = at.Add(120 * time.Millisecond)
+	}
+	at = at.Add(1300 * time.Millisecond)
+	w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter, At: at})
+	if len(*ran) != 0 {
+		t.Fatalf("Enter after typed text ran %q", *ran)
+	}
+	if !strings.Contains(dvOutput(w), "Wait a moment, then ⏎ to") {
+		t.Fatalf("the first Enter did not ask: %q", dvOutput(w))
+	}
+	// A letter instead of the second Enter takes the question back.
+	w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'z', At: at.Add(2 * time.Second)})
+	if len(*ran) != 0 || w.typing.ask != nil {
+		t.Fatalf("a letter answered the question: ran %q", *ran)
+	}
+	at = at.Add(6 * time.Second)
+	w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter, At: at})
+	w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter, At: at.Add(2 * time.Second)})
+	if !slices.Contains(*ran, "/marshal resume") {
+		t.Fatalf("Enter, then Enter a moment later, ran %q", *ran)
+	}
+}
+
+// typedChatTransport records what the Board sends to the Marshal chat.
+type typedChatTransport struct {
+	chattransport.Transport
+	mu   sync.Mutex
+	sent []string
+}
+
+func (r *typedChatTransport) Send(_ context.Context, t chattransport.Turn) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.sent = append(r.sent, t.Text)
+	return nil
+}
+func (r *typedChatTransport) count() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.sent)
+}
+func (r *typedChatTransport) Close() error      { return nil }
+func (r *typedChatTransport) SessionID() string { return "" }
+
+// changeCardWorkspace is a Board with an open Change card and a Marshal
+// chat that records what it is sent.
+func changeCardWorkspace(t *testing.T) (*Workspace, *typedChatTransport) {
+	t.Helper()
+	w := emptyBoardWorkspace(t)
+	t.Cleanup(w.Close)
+	t.Cleanup(func() { v2Cards.Delete(w) })
+	w.terminal = NewTerminal(strings.NewReader(""), &strings.Builder{})
+	tr := &typedChatTransport{}
+	w.chat.mu.Lock()
+	w.chat.tr = tr
+	w.chat.mu.Unlock()
+	t.Cleanup(func() {
+		w.chat.mu.Lock()
+		w.chat.tr = nil
+		w.chat.mu.Unlock()
+	})
+	w.change.mu.Lock()
+	w.change.card = &changeCard{runID: "run", notStarted: 1, at: time.Now()}
+	w.change.mu.Unlock()
+	return w, tr
+}
+
+// "ok" typed on the Board while a Change card waits, at any ordinary pace,
+// with or without an Enter: the card stays and nothing is sent to the
+// Marshal. Before, the k kept the old goal. Enter or k pressed on its own
+// asks, and only a deliberate Enter a moment later does it.
+func TestTypedOkDoesNotDiscardTheChangeCard(t *testing.T) {
+	for _, gap := range []time.Duration{160 * time.Millisecond, 250 * time.Millisecond, 600 * time.Millisecond} {
+		for _, text := range []string{"ok", "ok\n", "okay\n", "ok do it\n", "k\n", "keep going\n"} {
+			t.Run(fmt.Sprintf("%q at %s", text, gap), func(t *testing.T) {
+				w, tr := changeCardWorkspace(t)
+				ctx := context.Background()
+				at := time.Now()
+				for _, r := range text {
+					ev := KeyEvent{Type: KeyRune, Rune: r, At: at}
+					if r == '\n' {
+						ev = KeyEvent{Type: KeyEnter, At: at}
+					}
+					w.handleTerminalKey(ctx, ev)
+					at = at.Add(gap)
+				}
+				// And an Enter after a pause, as after a finished thought.
+				w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter, At: at.Add(1300 * time.Millisecond)})
+				w.commandWG.Wait()
+				card := w.currentChange()
+				if card == nil || card.applying {
+					t.Fatalf("typed %q changed the card: %+v (footer %q)", text, card, dvOutput(w))
+				}
+				if got := tr.count(); got != 0 {
+					t.Fatalf("typed %q sent the Marshal %q", text, tr.sent)
+				}
+			})
+		}
+	}
+	for _, tc := range []struct {
+		key  KeyEvent
+		asks string
+		done func(*Workspace) bool
+	}{
+		{KeyEvent{Type: KeyRune, Rune: 'k'}, "⏎ to keep the current goal", func(w *Workspace) bool { return w.currentChange() == nil }},
+		{KeyEvent{Type: KeyEnter}, "⏎ to apply this change", func(w *Workspace) bool { c := w.currentChange(); return c != nil && c.applying }},
+	} {
+		w, tr := changeCardWorkspace(t)
+		ctx := context.Background()
+		at := time.Now()
+		w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'o', At: at})
+		at = at.Add(3 * time.Second)
+		ev := tc.key
+		ev.At = at
+		w.handleTerminalKey(ctx, ev)
+		if tc.done(w) || tr.count() != 0 || !strings.Contains(dvOutput(w), tc.asks) {
+			t.Fatalf("the key acted at once or did not ask: footer %q, sent %q", dvOutput(w), tr.sent)
+		}
+		w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter, At: at.Add(2 * time.Second)})
+		w.commandWG.Wait()
+		if !tc.done(w) {
+			t.Fatalf("the key, then a deliberate Enter, did nothing: footer %q", dvOutput(w))
 		}
 	}
 }

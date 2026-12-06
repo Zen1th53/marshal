@@ -1011,7 +1011,11 @@ func (w *Workspace) handleBoardWideKey(event KeyEvent) bool {
 			return true
 		}
 		w.closeBodyViews()
-		return w.openDecisionFocus("")
+		if !w.openDecisionFocus("") {
+			return false
+		}
+		w.focusedByKey(event)
+		return true
 	case 'w':
 		w.settleKey(event, w.openWebBoardKey)
 		return true

@@ -577,6 +577,9 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 		// Inbox row the owner selected. o is always the Board's: it never
 		// types into the say line.
 		w.homeDecideKey()
+		if w.boardUI.decisionFocus != "" {
+			w.focusedByKey(event)
+		}
 		return true
 	case 's':
 		w.openSay()

@@ -195,6 +195,20 @@ func (w *Workspace) handleV2PauseKey(event KeyEvent, z v2Pause) bool {
 		w.askKeyStep(event, "resume the run by itself when the limit resets", func() { w.runPauseAction(op, z) })
 		return true
 	}
+	if op := webboard.PauseOp(key); op == "pause/continue" && !event.At.IsZero() {
+		// Enter read from the terminal asks before it moves tasks to
+		// another provider or resumes the run: a sentence typed on the
+		// card and ended with Enter a moment later used to do it.
+		w.askKeyStep(event, enterLabel(z), func() {
+			now, ok := w.v2PauseNow(time.Now())
+			if !ok || pausedRevision(now) != pausedRevision(z) {
+				w.setOutput("That card changed; look at it again before deciding (o).", false)
+				return
+			}
+			w.runPauseAction(op, now)
+		})
+		return true
+	}
 	return w.runPauseAction(webboard.PauseOp(key), z)
 }
 
