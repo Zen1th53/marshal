@@ -1,10 +1,79 @@
-# Upgrading from v0.0.x
+# Upgrading
+
+## Upgrading to 0.4.12
+
+`marshal update install` shows both versions and asks before it installs; you
+can also run the installer again. The Board keeps running the old
+version until it restarts: when you start `marshal` after an update, it asks
+**"Restart it now to load the update? [Y/n]"**. Anything the Board is
+running stops when it restarts.
+
+What changes when you come from 0.4.11:
+
+- **Manual mode is free (default edition).** The Marshal chat keeps the
+  provider's own tools and permission prompts and does plain orders itself.
+  Nothing is forced: no architecture, review, merge, push or close. A worker
+  starts only when you ask for one; each worker order is its own run, and
+  orders build side by side. "merge order-1" (or `/marshal merge <task>`) puts
+  an order on your branch, and nothing is pushed unless you ask. Auto mode and
+  the governed edition keep their checks. See
+  [Working in Manual](getting-started.md#working-in-manual).
+- **Board keys ask before they stop anything.** Typing a sentence on the Board
+  never stops, quits or switches anything. Stop everything is `q`, `s`, then
+  `Enter`; stop a paused run is `x`, then `Enter`; `Ctrl+X` asks, and a second
+  `Ctrl+X` stops all workers. `y` asks too: `Enter` a moment later does the
+  step. A second `x` no longer stops a run. See
+  [The Board and keys](board-and-keys.md#keys).
+- **No browser tab opens by itself**, at start or when the architecture is
+  ready. `w` opens the Web Board and `a` the architecture.
+  `/marshal settings web-auto-open on` or `MARSHAL_WEB_OPEN=1` brings back the
+  tab at start.
+- **Accept the architecture in the terminal.** `o` on the Board, then `Enter`,
+  and `Enter` again a moment later. It is the browser's own Accept, so SSH and
+  tmux users need no browser.
+- **Every provider can be the Marshal.** OpenCode and Antigravity chats open in
+  their own interface, as Claude Code and Codex do.
+  `/model select opencode <model>` chooses OpenCode's model.
+- **State folder repair and doctor.** After a recursive `chmod`, Marshal makes
+  its own state private again when it opens and says what it restored.
+  `marshal doctor` checks the whole folder and names what others can still
+  read or write. Never run a recursive `chmod` on `.marshal`.
+- **Telemetry opt-outs.** `MARSHAL_CLOUD_ENDPOINT=off` and
+  `MARSHAL_NO_UPDATE_CHECK` now reach the Board inside tmux, and installing
+  with the first saves telemetry as off. `marshal version`, `help`, `status`,
+  `doctor` and `update` no longer report a start.
+
+Known issues in 0.4.12, both fixed in the next patch: in Auto, a task can be
+returned by the architecture check when its test file imports a package the
+architecture did not link; and a new Marshal chat opens with one greeting turn
+you did not type. See
+[Troubleshooting](troubleshooting.md#known-issues-in-0412).
+
+## Upgrading to 0.4.11
+
+What changes for an existing project:
+
+- **Work mode.** A project that already has saved settings, goals or runs keeps
+  Auto and is not asked. Use `/marshal settings work-mode manual` between goals
+  to switch to Manual.
+- **Marshal chat.** The chat now opens in the provider's own interface.
+  `/view chat native` brings back Marshal's own chat for the project when the
+  provider supports it; otherwise the provider's interface stays. (`native`
+  here means Marshal's own chat, not the provider's interface.)
+- **Sandboxes (from 0.4.10).** The default edition no longer wraps coding
+  agents in Marshal's own OS sandbox; each provider uses its own sandbox and
+  permission settings. The governed edition keeps Marshal's confinement.
+- **State permissions.** Marshal restores owner-only permissions on its
+  `.marshal/` folder and database when it opens the project. It prints one
+  notice when it repairs them.
+
+## Upgrading from v0.0.x
 
 Marshal 0.2.0 keeps project state in `.marshal/`, the same directory used by
 v0.0.7. Stop any running Marshal session before you upgrade, and back up the
 whole `.marshal/` directory first.
 
-## What happens on first open
+### What happens on first open
 
 Old v0.0.7 (schema 90) databases are upgraded in place by the built-in,
 transactional schema migrations. Your project and its records are kept.

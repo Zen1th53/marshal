@@ -38,7 +38,7 @@ Rules for this job:
    - codex: run `codex login status`.
    - claude, opencode, agy: there is no read-only check. Report "installed, sign-in not checked" and tell me how to sign in: Claude Code: run `claude` and use /login. OpenCode: run `opencode auth login`. Antigravity: sign in inside the Antigravity app.
 
-6. Telemetry. Run `marshal telemetry status`. Tell me in one line: Marshal sends anonymous usage telemetry (a random install ID, the version, OS and CPU type, and timestamps; never code, prompts or file paths), and `marshal telemetry disable` turns it off. Do not change it yourself.
+6. Telemetry. Run `marshal telemetry status`. Tell me in one line: Marshal sends anonymous usage telemetry (a random install ID, a public signing key made on this computer, the version, OS and CPU type, the run mode (standard or ultra), and start and heartbeat times; never code, prompts or file paths), and `marshal telemetry disable` turns it off. Do not change it yourself.
 
 7. Report. Finish with this short report and nothing after it:
    Marshal: <version> at <path> (PATH: ok | added to <file> | needs fixing)
