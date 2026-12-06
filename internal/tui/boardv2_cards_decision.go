@@ -239,6 +239,10 @@ func (w *Workspace) dismissV2Card(key string) {
 // this build: the Marshal approves its own task plan and the workers start.
 const architectureAcceptStarts = "Accepting starts the work: the Marshal writes the task plan, approves it itself and starts the workers."
 
+// architectureAcceptManual is the same line in Manual mode, where accepting
+// starts nothing: the Marshal plans or builds only on the owner's order.
+const architectureAcceptManual = "Accepting records the architecture. Nothing starts by itself: give the next order (tasks, build) when you want it."
+
 // architectureDecision is the "Accept architecture" card for gate g.
 func (w *Workspace) architectureDecision(g ownerGate, now time.Time) v2Decision {
 	d := v2Decision{kind: decisionArchitecture, key: g.key, gate: g}
@@ -274,8 +278,14 @@ func (w *Workspace) architectureDecision(g ownerGate, now time.Time) v2Decision 
 	c.Link = d.link
 	c.SelfApproval = w.selfApprovalLine(g, now)
 	if editionExtreme {
-		// What accepting authorises: there is no later plan approval.
-		c.Lines = append(c.Lines, vm.CardLine{Text: architectureAcceptStarts, Tone: vm.ToneMuted})
+		// What accepting authorises: there is no later plan approval. In
+		// Manual mode nothing starts by itself: the owner's next order or
+		// named function does.
+		line := architectureAcceptStarts
+		if w.manualModeSeen.Load() {
+			line = architectureAcceptManual
+		}
+		c.Lines = append(c.Lines, vm.CardLine{Text: line, Tone: vm.ToneMuted})
 	}
 	c.Actions = nil
 	if boardAcceptsArchitecture {
