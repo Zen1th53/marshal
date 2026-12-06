@@ -85,6 +85,9 @@ type gateState struct {
 	// selfApproved is the plans the Marshal approved itself and the Board
 	// already said so about, so it says so once.
 	selfApproved map[string]bool
+	// prepare is the review being prepared for the architecture card the
+	// owner has open (architecture_terminal_accept.go).
+	prepare archPrepare
 }
 
 // selfAcceptRefusedNote is what the owner reads when the Marshal tried to

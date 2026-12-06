@@ -99,16 +99,14 @@ func (w *Workspace) openDecisionFocusOn(want, key string) bool {
 }
 
 // prepareArchitectureLink makes the review of an architecture card ready,
-// without a browser, so the card shows its link as text. Only a review built
-// from the pending project contract is prepared: it needs no model turn.
+// without a browser, so the card shows its link as text and Enter accepts
+// on it. Only a review built from the pending project contract is prepared:
+// it needs no model turn (ensureArchitectureReview).
 func (w *Workspace) prepareArchitectureLink(d v2Decision) {
-	if d.kind != decisionArchitecture || d.link != "" || d.gate.contractDigest == "" {
+	if d.kind != decisionArchitecture {
 		return
 	}
-	ctx := withoutBrowser(w.workers.context())
-	if _, err := w.marshalArchitectureBound(ctx, "", "", d.gate.contractDigest); err != nil {
-		w.logTUIError("prepare the architecture review", err)
-	}
+	w.ensureArchitectureReview(d.gate, true)
 }
 
 // dropDecisionFocus leaves focus without touching a confirmation; a key sent
@@ -253,15 +251,25 @@ func (w *Workspace) paintDecisionPane(v boardVisual, b vm.Board, cols, rows int)
 	// the card drawn here, so a key acts on what the owner sees. The same
 	// card changing under the owner's eyes keeps its old binding, and a key
 	// meant for it is refused (handleDecisionFocusKey).
+	var review archReviewState
 	if ui.decisionFocus == focusDecision && b.Decision != nil {
-		if d, ok := w.v2DecisionNow(time.Now()); ok && d.key != ui.decisionKey && w.decisionRevision(d) == b.Decision.Revision {
+		d, ok := w.v2DecisionNow(time.Now())
+		if ok && d.key != ui.decisionKey && w.decisionRevision(d) == b.Decision.Revision {
 			ui.decisionKey, ui.decisionRev = d.key, b.Decision.Revision
+		}
+		if ok && d.kind == decisionArchitecture && b.Decision.Kind == decisionArchitecture {
+			// The open architecture card gets its review prepared whatever
+			// brought it here (o, the card before it being settled, a new
+			// revision), and says how far that is. The preparation runs in
+			// the background; this only starts it.
+			w.ensureArchitectureReview(d.gate, false)
+			review = w.architectureReviewState(d.gate)
 		}
 	}
 	var body []string
 	switch {
 	case ui.decisionFocus == focusDecision && b.Decision != nil:
-		body = decisionPaneLines(*b.Decision, w.inboxView.Confirming())
+		body = decisionPaneLinesFor(*b.Decision, w.inboxView.Confirming(), review)
 	case ui.decisionFocus == focusPaused && b.Paused != nil:
 		body = pausedPaneLines(*b.Paused, ui.decisionRev, ui.decisionStop)
 	default:
@@ -326,19 +334,43 @@ func keyLine(k vm.Key, note string) string {
 // owner reads, the plan with every check, each choice by typed id, what
 // Enter does and the revision a key is bound to.
 func decisionPaneLines(d vm.Decision, confirming bool) []string {
+	return decisionPaneLinesFor(d, confirming, archReviewState{})
+}
+
+// decisionPaneLinesFor is decisionPaneLines for a card whose architecture
+// review is in state review (the zero state: a card with no project
+// contract behind it).
+func decisionPaneLinesFor(d vm.Decision, confirming bool, review archReviewState) []string {
 	out := []string{"DECISION · " + d.Title}
 	for _, s := range []string{d.Summary, d.ChangedNote, d.SelfApproval} {
 		if s != "" {
 			out = append(out, s)
 		}
 	}
-	if d.Link != "" {
+	accepts := slices.ContainsFunc(d.Actions, func(k vm.Key) bool { return k.Key == "⏎" })
+	switch {
+	case d.Link != "":
 		out = append(out, "Review link: "+d.Link)
-	} else if d.Kind == decisionArchitecture {
-		out = append(out, "Review link: not ready yet; it shows here once the review is prepared.")
+	case d.Kind != decisionArchitecture:
+	case review.contract && review.failed != "":
+		out = append(out, "Review link: none yet; the review could not be prepared.")
+	case review.contract:
+		out = append(out, "Review link: the review is being prepared; it shows here in a moment.")
+	default:
+		out = append(out, "Review link: none yet; it shows here once the review is open.")
 	}
 	out = append(out, "", "CHOICES")
 	enter := "nothing here; use a key below"
+	if d.Kind == decisionArchitecture && !accepts {
+		switch {
+		case review.contract && review.failed != "":
+			enter = "tries to prepare the review again"
+		case review.contract:
+			enter = "not yet; the review is being prepared"
+		default:
+			enter = "nothing yet; a opens the review"
+		}
+	}
 	typed := map[string]vm.Choice{}
 	for _, c := range d.Choices {
 		typed[c.Key] = c
@@ -357,10 +389,17 @@ func decisionPaneLines(d vm.Decision, confirming bool) []string {
 		out = append(out, keyLine(vm.Key{Key: "r", Label: c.Label}, c.ID))
 	}
 	if d.Kind == decisionArchitecture {
-		if slices.ContainsFunc(d.Actions, func(k vm.Key) bool { return k.Key == "⏎" }) {
+		// One of four states, and never two at once: the card either
+		// offers Enter or says what it waits for.
+		switch {
+		case accepts:
 			out = append(out, "Only you accept the architecture: Enter, then Enter again a moment later, accepts it here; a opens the same review in your browser, where Accept does the same.")
-		} else {
-			out = append(out, "Only you accept the architecture: no review is open yet, so nothing here accepts it. Press a to open the review in your browser and accept it there, or come back here and press Enter, then Enter again a moment later.")
+		case review.contract && review.failed != "":
+			out = append(out, "Only you accept the architecture. The review could not be prepared: "+strings.TrimRight(review.failed, ". ")+". Marshal tries again by itself while this card is open, and Enter tries at once; a opens the review in your browser.")
+		case review.contract:
+			out = append(out, "Only you accept the architecture. The review is being prepared: wait a moment, this card changes by itself and then offers Enter to accept it here. a opens the same review in your browser.")
+		default:
+			out = append(out, "Only you accept the architecture, and no review is open yet. Press a to open it in your browser; while it is open, this card offers Enter to accept it here too.")
 		}
 	}
 	if confirming {

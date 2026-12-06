@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+### Fixed
+
+- **A test of a function no longer fails the architecture check when the
+  function shares its file.** In Auto, a task that only added the test of a
+  new function was returned twice and the run paused, because the module's
+  file was read as belonging to the first part that names it. A file that
+  several parts name now belongs to each of them, so a link to any one of
+  them allows the use. A use with no link to any of them is still returned.
+- **A return by the architecture check says what is not allowed and what
+  to do.** The reason names the file, the use and the missing link, and
+  says that rewriting cannot fix a link the architecture does not have.
+  A run that stops after such returns says so on the Board ("the
+  architecture check returned task … 2 times: …") instead of only
+  "reached its rework limit", and its first next step is to tell the
+  Marshal.
+- **An architecture revision can be accepted from the terminal.** The card
+  of revision 2 kept the review of revision 1, so `o`, Enter, Enter never
+  accepted it. Each revision's card now gets its own review and shows only
+  that review's link.
+- **The architecture card no longer says both "press Enter" and "Enter:
+  nothing here".** The card prepares its review whenever it is open, also
+  when it took the place of the requirements card. While that takes a
+  moment it says "the review is being prepared", then offers Enter by
+  itself; if the review cannot be prepared it says why and tries again.
+
 ## 0.4.12
 
 ### Fixed

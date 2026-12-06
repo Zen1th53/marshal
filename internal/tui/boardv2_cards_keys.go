@@ -99,7 +99,14 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 			// (the Accept never prepares a review to approve unseen).
 			shown := w.armArchitecture(d.gate)
 			if shown == nil {
-				w.memoryAnswer(architectureNotShown, false)
+				if d.gate.contractDigest != "" {
+					// The review of a submitted architecture is prepared
+					// here, with no browser; the card then offers Enter.
+					w.ensureArchitectureReview(d.gate, true)
+					w.memoryAnswer(architecturePreparing, false)
+				} else {
+					w.memoryAnswer(architectureNotShown, false)
+				}
 				w.requestRepaint()
 				return true
 			}
@@ -113,7 +120,7 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 			w.openArchitectureGate(d.gate)
 			return true
 		case isRune(event, 'c'):
-			w.copyCardLink(w.architectureLink())
+			w.copyCardLink(w.architectureGateLink(d.gate))
 			return true
 		case isRune(event, 'k'):
 			w.openSay()
