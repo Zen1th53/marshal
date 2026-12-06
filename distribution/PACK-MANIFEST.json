@@ -15420,6 +15420,11 @@
       "bytes": 16035
     },
     {
+      "path": "internal/tui/launch_check_remedy_test.go",
+      "sha256": "a5db383a45c6358b1ce3a40187b7d368651566c73b8ace50f0282fee48f5fc31",
+      "bytes": 862
+    },
+    {
       "path": "internal/tui/launch_check_test.go",
       "sha256": "4aa341344d786b5a17a2b9e582a4013ee859bd05dc4dd31673c2459e1ddd7c49",
       "bytes": 10312
