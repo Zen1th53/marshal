@@ -4,6 +4,19 @@
 
 ### Added
 
+- **Marshal drafts the architecture's structure itself.** When you open the
+  architecture and none is accepted or waiting, Marshal drafts one from the
+  code and shows it at once, with no model: parts are directories (the
+  largest opened first, at most 90 parts and 48 KiB), identifiers come from
+  paths, dependencies are the imports the code has, and every responsibility
+  says **Not described** with the files Marshal counted. You can accept it
+  as structure only; the Marshal is asked to name and describe the parts and
+  may merge sibling parts. `marshal architecture create` prints the draft
+  and `--register` makes it the pending architecture.
+- **Three figures show a coarse grouping.** The Board's architecture view
+  and `marshal architecture check` show the number of parts, the share of
+  the source files the largest part holds, and the share of the uses between
+  directories that cross a part boundary.
 - **Exact ownership for new architectures.** Every draft the Marshal submits
   is now marked compiled and held to exact rules. A path listed by two parts
   is refused at submit, naming both. `dir/*` names the files directly in a

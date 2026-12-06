@@ -249,3 +249,36 @@ func TestSubmitCompilesEveryFixture(t *testing.T) {
 		})
 	}
 }
+
+func TestCreateDraftsEveryFixtureWithNoModel(t *testing.T) {
+	for _, name := range fixtureNames() {
+		t.Run(name, func(t *testing.T) {
+			_, tree := fixtureTree(t, name)
+			out, draft, err := createContract(tree)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(out.Problems) != 0 || out.DoubleListed != 0 || out.Unowned != 0 || out.Precision != 1 || out.Recall != 1 || len(out.Failures) != 0 || out.Status == archconform.Drifted {
+				t.Fatalf("the draft does not hold at its own tree: %+v", out)
+			}
+			if out.Parts == 0 || out.Parts > archconform.SkeletonParts || out.Bytes > archconform.SkeletonBytes || out.NamingBytes > archconform.SkeletonNamingBytes {
+				t.Fatalf("the draft is outside its limits: %+v", out)
+			}
+			if out.Grouping == nil || out.Grouping.Parts != out.Parts {
+				t.Fatalf("grouping %+v for %d parts", out.Grouping, out.Parts)
+			}
+			for i := 0; i < 4; i++ {
+				again, _, err := createContract(tree)
+				if err != nil || again.Digest != out.Digest || strings.Join(again.IDs, " ") != strings.Join(out.IDs, " ") {
+					t.Fatalf("run %d gave another draft: %s %v, first %s %v (%v)", i, again.Digest, again.IDs, out.Digest, out.IDs, err)
+				}
+			}
+			// The draft is a submission like any other: compiling it again
+			// changes nothing.
+			resubmitted, _, err := submitContract(draft, tree)
+			if err != nil || !resubmitted.Admitted || resubmitted.Added != 0 || resubmitted.Dropped != 0 || resubmitted.Bytes != out.Bytes {
+				t.Fatalf("submitting the draft changed it: %+v %v", resubmitted, err)
+			}
+		})
+	}
+}

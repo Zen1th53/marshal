@@ -86,6 +86,25 @@ type Drift struct {
 	HeadFindings   int    `json:"head_findings"`
 	ManualFindings int    `json:"manual_findings"`
 	Reason         string `json:"reason"`
+	// Grouping is shown beside the state, so a coarse grouping is seen
+	// for what it is: a contract with one huge part checks little.
+	Grouping *Grouping `json:"grouping,omitempty"`
+}
+
+// Grouping is three figures of the accepted architecture at the checked
+// commit: how many parts own source, the share of the source files the
+// largest part holds, and the share of the uses between directories that
+// cross a part boundary. Shares are whole percentages.
+type Grouping struct {
+	Parts         int    `json:"parts"`
+	LargestPart   string `json:"largest_part,omitempty"`
+	LargestShare  int    `json:"largest_share"`
+	CrossingShare int    `json:"crossing_share"`
+	// DirectoryUses is how many uses between directories were counted; 0
+	// means the crossing share says nothing.
+	DirectoryUses int `json:"directory_uses"`
+	// StructureOnly is set when no part is described yet.
+	StructureOnly bool `json:"structure_only,omitempty"`
 }
 
 // PartDetail is one accepted component as the diagram details panel shows it.

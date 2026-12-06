@@ -134,6 +134,29 @@ func sortedPairs[V any](set map[Pair]V) []Pair {
 
 // CompileExtraction is Compile over an extraction already made.
 func CompileExtraction(c projectcontext.Contract, x *Extraction) (Compilation, error) {
+	result, err := compileFacts(c, x)
+	if err != nil {
+		return result, err
+	}
+	result.Admission = Admit(result.Contract, x.snap)
+	report, err := CheckExtraction(result.Contract, x)
+	if err != nil {
+		return result, err
+	}
+	// The compiled contract declares exactly the uses the same extraction
+	// holds, so the check of it can never find an undeclared one.
+	if len(report.Edges) > 0 {
+		return result, fmt.Errorf("archconform: the compiled contract does not declare a use the check finds (%s)", report.Edges[0])
+	}
+	result.Report = report
+	return result, nil
+}
+
+// compileFacts writes the structural facts into a draft and measures the
+// result. It is the whole of a compilation but the admission and the check
+// of the compiled contract, so a caller that compiles many groupings of one
+// extraction measures each of them exactly and checks the one it keeps.
+func compileFacts(c projectcontext.Contract, x *Extraction) (Compilation, error) {
 	s := x.snap
 	out := marked(c, s)
 	out.Components = append([]projectcontext.Component(nil), c.Components...)
@@ -237,22 +260,11 @@ func CompileExtraction(c projectcontext.Contract, x *Extraction) (Compilation, e
 	out.Connections = connections
 
 	result.Contract = out
-	result.Admission = Admit(out, s)
 	raw, err := json.Marshal(out)
 	if err != nil {
 		return result, err
 	}
 	result.Bytes = len(raw)
-	report, err := CheckExtraction(out, x)
-	if err != nil {
-		return result, err
-	}
-	// The compiled contract declares exactly the uses the same extraction
-	// holds, so the check of it can never find an undeclared one.
-	if len(report.Edges) > 0 {
-		return result, fmt.Errorf("archconform: the compiled contract does not declare a use the check finds (%s)", report.Edges[0])
-	}
-	result.Report = report
 	return result, nil
 }
 

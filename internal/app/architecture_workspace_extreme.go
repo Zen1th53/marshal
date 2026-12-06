@@ -123,6 +123,10 @@ func architectureDrift(report ArchitectureConformance, checkErr error, records a
 	if checkErr == nil && report.Legacy {
 		d.Reason += " " + architectureLegacyRules
 	}
+	if g := report.Grouping; checkErr == nil && g != nil && g.Parts > 0 {
+		d.Grouping = &architectureworkspace.Grouping{Parts: g.Parts, LargestPart: g.LargestPart, LargestShare: archconform.Share(g.LargestFiles, g.Files),
+			CrossingShare: archconform.Share(g.CrossingUses, g.DirectoryUses), DirectoryUses: g.DirectoryUses, StructureOnly: report.StructureOnly}
+	}
 	return d
 }
 

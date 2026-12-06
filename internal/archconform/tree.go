@@ -145,6 +145,9 @@ type Report struct {
 	// Notes are remarks that hold nothing, such as a file the language's
 	// own toolchain ignores and Marshal could not parse.
 	Notes []Finding `json:"notes,omitempty"`
+	// Grouping says how coarse the contract's grouping is (exact check
+	// only).
+	Grouping *Grouping `json:"grouping,omitempty"`
 }
 
 // Failures counts the failed rules.

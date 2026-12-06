@@ -424,6 +424,9 @@ code, pre, .ev-pre, #t-run, #says-meta { font-family:var(--mono); }
 .aw-drift { display:inline-block; margin:var(--space-2) 0 0; padding:3px 10px; border:1px solid var(--amber-line); border-radius:999px; color:var(--amber); background:var(--amber-bg); font-size:12px; }
 .aw-drift[data-state="DRIFTED"] { color:var(--red); border-color:var(--red-line); background:var(--red-bg); font-weight:600; }
 .aw-drift[hidden] { display:none; }
+.aw-grouping { margin:var(--space-2) 0 0; color:var(--muted); font-size:12px; }
+.aw-grouping[data-coarse="true"] { color:var(--amber); }
+.aw-grouping[hidden] { display:none; }
 .aw-popover button { min-height:32px; min-width:32px; }
 
 @media (max-width:719px) {

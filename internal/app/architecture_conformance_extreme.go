@@ -266,6 +266,10 @@ type ArchitectureConformance struct {
 	// Legacy is set for an architecture accepted without the compiled mark:
 	// it is checked under the rules it was accepted with.
 	Legacy bool `json:"legacy,omitempty"`
+	// Grouping says how coarse the grouping is (exact check only);
+	// StructureOnly that no part is described yet.
+	Grouping      *archconform.Grouping `json:"grouping,omitempty"`
+	StructureOnly bool                  `json:"structure_only,omitempty"`
 }
 
 const (
@@ -353,7 +357,8 @@ func (r *Runtime) checkArchitectureConformance(ctx context.Context, contract pro
 	out := ArchitectureConformance{Commit: report.Commit, Contract: report.Contract, Status: report.Status,
 		DeclaresDependencies: m.DeclaresDependencies(), EnforcesDependencies: m.EnforcesDependencies(),
 		Findings: []archconform.Finding{}, Failures: report.Failures(), UnknownCounts: report.UnknownCounts,
-		UnimplementedParts: report.UnimplementedParts, InScopeFiles: report.InScope, CheckedFiles: report.Checked, Legacy: report.Legacy}
+		UnimplementedParts: report.UnimplementedParts, InScopeFiles: report.InScope, CheckedFiles: report.Checked, Legacy: report.Legacy,
+		Grouping: report.Grouping, StructureOnly: archconform.StructureOnly(contract)}
 	// Dependency findings keep their place in Findings; for a legacy
 	// contract they are shown as before but decide nothing.
 	shown := append([]archconform.Finding(nil), report.Edges...)

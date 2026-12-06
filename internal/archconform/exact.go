@@ -338,6 +338,7 @@ func CheckExtraction(c projectcontext.Contract, x *Extraction) (Report, error) {
 		r.UnknownCounts[f.Kind]++
 	}
 	r.Status = StatusOf(r.Findings, r.Unknown)
+	r.Grouping = m.grouping(x)
 	return r, nil
 }
 

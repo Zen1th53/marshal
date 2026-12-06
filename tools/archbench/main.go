@@ -50,6 +50,8 @@ func main() {
 		err = admit(args[0], args[1], optional(args, 2, "HEAD"))
 	case cmd == "submit" && (len(args) == 3 || len(args) == 4):
 		err = submit(args[0], args[1], args[2], optional(args, 3, "HEAD"))
+	case cmd == "create" && (len(args) == 2 || len(args) == 3):
+		err = create(args[0], args[1], optional(args, 2, "HEAD"))
 	case cmd == "fixture" && len(args) == 2:
 		err = writeFixture(args[0], args[1])
 	case cmd == "fixtures" && len(args) == 0:
@@ -66,7 +68,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: archbench dump <repo> <out.json> [commit] | check <repo> <contract.json> [commit] | admit <repo> <contract.json> [commit] | submit <repo> <draft.json> <out.json> [commit] | fixture <name> <dir> | fixtures")
+	fmt.Fprintln(os.Stderr, "usage: archbench dump <repo> <out.json> [commit] | check <repo> <contract.json> [commit] | admit <repo> <contract.json> [commit] | submit <repo> <draft.json> <out.json> [commit] | create <repo> <out.json> [commit] | fixture <name> <dir> | fixtures")
 	os.Exit(2)
 }
 
@@ -385,27 +387,45 @@ func submitContract(c projectcontext.Contract, tree archconform.Tree) (submitOut
 	for _, f := range compilation.Report.Findings {
 		out.Failures[f.Kind]++
 	}
+	score, err := scoreAgainstCheck(compilation.Contract, x)
+	if err != nil {
+		return out, compilation.Contract, err
+	}
+	out.TruePositive, out.Unbacked, out.Missing, out.Precision, out.Recall = score.TruePositive, score.Unbacked, score.Missing, score.Precision, score.Recall
+	out.Seconds = time.Since(started).Seconds()
+	return out, compilation.Contract, nil
+}
+
+// checkScore compares what a compiled contract declares with what the
+// check finds when the same grouping declares nothing.
+type checkScore struct {
+	TruePositive, Unbacked, Missing int
+	Precision, Recall               float64
+}
+
+func scoreAgainstCheck(compiled projectcontext.Contract, x *archconform.Extraction) (checkScore, error) {
 	// The check's own view: the same grouping with nothing declared reports
 	// every use as undeclared.
-	bare := compilation.Contract
+	bare := compiled
 	bare.Components = append([]projectcontext.Component(nil), bare.Components...)
 	for i := range bare.Components {
 		bare.Components[i].Dependencies, bare.Components[i].PlannedDependencies = nil, nil
 	}
 	report, err := archconform.CheckExtraction(bare, x)
 	if err != nil {
-		return out, compilation.Contract, err
+		return checkScore{}, err
 	}
 	seen := map[archconform.Pair]bool{}
 	for _, f := range report.Edges {
 		seen[archconform.Pair{From: f.Part, To: f.Uses}] = true
 	}
 	declared := map[archconform.Pair]bool{}
-	for _, v := range compilation.Contract.Components {
+	for _, v := range compiled.Components {
 		for _, d := range v.Dependencies {
 			declared[archconform.Pair{From: v.ID, To: d}] = true
 		}
 	}
+	out := checkScore{Precision: 1, Recall: 1}
 	for p := range declared {
 		if seen[p] {
 			out.TruePositive++
@@ -418,15 +438,96 @@ func submitContract(c projectcontext.Contract, tree archconform.Tree) (submitOut
 			out.Missing++
 		}
 	}
-	out.Precision, out.Recall = 1, 1
 	if n := out.TruePositive + out.Unbacked; n > 0 {
 		out.Precision = float64(out.TruePositive) / float64(n)
 	}
 	if n := out.TruePositive + out.Missing; n > 0 {
 		out.Recall = float64(out.TruePositive) / float64(n)
 	}
+	return out, nil
+}
+
+// createOut is what a structure-only draft of one tree measures.
+type createOut struct {
+	Parts        int      `json:"parts"`
+	IDs          []string `json:"ids"`
+	Opened       int      `json:"opened"`
+	Bytes        int      `json:"bytes"`
+	NamingBytes  int      `json:"naming_bytes"`
+	Dependencies int      `json:"dependencies"`
+	// Digest is the canonical digest of the compiled draft: the same tree
+	// gives the same one every time.
+	Digest string `json:"digest"`
+	// Problems are what a submission of the draft would be refused for;
+	// DoubleListed and Unowned are the files behind them.
+	Problems     []string              `json:"problems"`
+	DoubleListed int                   `json:"double_listed"`
+	Unowned      int                   `json:"unowned"`
+	Precision    float64               `json:"precision"`
+	Recall       float64               `json:"recall"`
+	Status       archconform.Status    `json:"status"`
+	Failures     map[string]int        `json:"failures"`
+	Grouping     *archconform.Grouping `json:"grouping"`
+	Snapshot     string                `json:"snapshot"`
+	Seconds      float64               `json:"seconds"`
+}
+
+// StructureBase is everything of a structure-only draft but its parts.
+func StructureBase() projectcontext.Contract {
+	return projectcontext.Contract{FormatVersion: projectcontext.FormatVersion, Project: projectcontext.ProjectBinding{CanonicalID: "archbench", StorageID: "archbench"},
+		ID: "archbench", Revision: 1, Purpose: "Not described: the structure of the project as Marshal read it",
+		Invariants: []string{"Every source file belongs to exactly one part"}, ReviewedInventoryDigest: strings.Repeat("0", 64)}
+}
+
+func create(repo, outPath, commit string) error {
+	tree, err := commitTree(context.Background(), repo, commit)
+	if err != nil {
+		return err
+	}
+	out, compiled, err := createContract(tree)
+	if err != nil {
+		return err
+	}
+	raw, err := json.Marshal(compiled)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(outPath, raw, 0o644); err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(out)
+}
+
+func createContract(tree archconform.Tree) (createOut, projectcontext.Contract, error) {
+	started := time.Now()
+	x, err := archconform.Extract(tree, archconform.ExtractOptions{Names: true})
+	if err != nil {
+		return createOut{}, projectcontext.Contract{}, err
+	}
+	draft, err := archconform.Skeleton(StructureBase(), x, archconform.SkeletonOptions{})
+	if err != nil {
+		return createOut{}, projectcontext.Contract{}, err
+	}
+	c := draft.Contract
+	out := createOut{Parts: len(c.Components), IDs: []string{}, Opened: len(draft.Opened), Bytes: draft.Bytes, NamingBytes: draft.NamingBytes, Dependencies: draft.Dependencies,
+		Problems: draft.Admission.Problems(), DoubleListed: len(draft.Admission.Ties), Unowned: len(draft.Admission.Unowned),
+		Status: draft.Report.Status, Failures: map[string]int{}, Grouping: draft.Report.Grouping, Snapshot: x.Snapshot().Digest()}
+	for _, v := range c.Components {
+		out.IDs = append(out.IDs, v.ID)
+	}
+	for _, f := range draft.Report.Findings {
+		out.Failures[f.Kind]++
+	}
+	if out.Digest, err = c.CanonicalDigest(); err != nil {
+		return out, c, err
+	}
+	score, err := scoreAgainstCheck(c, x)
+	if err != nil {
+		return out, c, err
+	}
+	out.Precision, out.Recall = score.Precision, score.Recall
 	out.Seconds = time.Since(started).Seconds()
-	return out, compilation.Contract, nil
+	return out, c, nil
 }
 
 func checkContract(c projectcontext.Contract, tree archconform.Tree) (checkOut, error) {

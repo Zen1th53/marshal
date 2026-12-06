@@ -4074,9 +4074,22 @@ features:
       - internal/architectureworkspace/logic.go
       - internal/architectureworkspace/projection.go
       - internal/archconform/compile.go
+      - internal/archconform/skeleton.go
+      - internal/app/architecture_create.go
+      - internal/app/architecture_create_extreme.go
+      - internal/tui/architecture_create_extreme.go
+      - internal/tui/architecture_browser_accept_extreme.go
+      - internal/cli/architecture_create.go
       - internal/architecturereview/review.html
       - internal/webboard/page/app.js
     tests:
+      - internal/archconform.TestSkeletonDraftsTheWholeProjectFromTheTree
+      - internal/archconform.TestSkeletonIsTheSameEveryTime
+      - internal/archconform.TestSkeletonKeepsAPackageDirectoryInOnePart
+      - internal/archconform.TestGroupingShowsACoarseContract
+      - internal/app.TestStructureDraftBecomesTheArchitectureWithNoModel
+      - internal/cli.TestArchitectureCreatePrintsTheStructureDraft
+      - internal/tui.TestStructureNamingMessageQuotesThePartsAsData
       - internal/archconform.TestCompileWritesTheFactsFromTheCode
       - internal/archconform.TestCompileAgreesWithTheCheckOnRandomGroupings
       - internal/archconform.TestCompiledContractDoesNotWidenThroughAncestors

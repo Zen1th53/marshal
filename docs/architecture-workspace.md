@@ -204,6 +204,52 @@ same draft over the same files always compiles the same.
   Marshal read as **Extracted from code** and a model's words as **Stated by
   a model**; a planned use is marked planned.
 
+### Marshal drafts the structure itself
+
+When you open the architecture and none is accepted and none is waiting,
+Marshal drafts one from the code and shows it at once. No model is asked:
+
+- **Parts are directories.** Marshal starts with the top-level directories
+  and then opens the largest part into its own directories, again and again.
+  The files directly in an opened directory form one part (`dir/*`), so a
+  package directory is never split. A chain of directories that hold one
+  directory and no source file is one part, listed by its first directory
+  with `go.mod`, `package.json` or `pyproject.toml`, or by the top of the
+  chain.
+- **Limits.** The draft has at most 90 parts and 48 KiB once compiled, and
+  it must still fit one 16,384-byte submission when a model sends it back
+  with names. A directory whose parts would not fit stays one part and the
+  next largest is tried. A project with more top-level directories than
+  that keeps the largest ones and puts the rest into one part named `rest`.
+- **Facts only.** Every identifier comes from a path (`internal/app` becomes
+  `internal-app`; the root's own files become `root`). Every responsibility
+  starts with **Not described** and holds only what Marshal counted: the
+  files and their languages. Dependencies are written by the same compile
+  step as for any draft, so the draft is never DRIFTED at the files it was
+  made from. The same files always give the same draft.
+- **Memory.** Every entry of your memory inventory is listed as context
+  only. A structure-only draft makes nothing binding.
+
+The draft is the pending architecture like any other. You can accept it as
+structure only. The Marshal is asked, through its inbox, to name and describe
+the parts: it may merge sibling parts, must keep the paths, and submits the
+result through the usual tool, where Marshal writes the dependencies again.
+This runs only when you open the architecture; nothing is drafted in the
+background. It needs the Marshal chat open, because your Accept is bound to
+the chat's session.
+
+`marshal architecture create` prints the same draft in a terminal, and
+`marshal architecture create --register` makes it the pending architecture
+when none is accepted or waiting. The governed edition prints the draft and
+registers nothing.
+
+Beside the status, the Board's architecture view shows three figures, so a
+coarse grouping is seen for what it is: how many parts own source, the share
+of the source files the largest part holds, and the share of the uses
+between directories that cross a part boundary. `marshal architecture check`
+prints the same line. A contract with one huge part, or with parts that
+never meet, can be VERIFIED and still check little.
+
 ### Legacy architectures
 
 An architecture accepted before the compiled mark keeps the rules it was
@@ -272,7 +318,8 @@ JSON, so an outside scorer can compare Marshal's result with an independent
 truth (a language's own toolchain, run by the scorer, never by Marshal).
 `archbench dump <repo> <out.json>` extracts every import site of a commit
 and checks it under one part per directory; `archbench check <repo>
-<contract.json>` checks a contract. It carries a small corpus of synthetic
+<contract.json>` checks a contract; `archbench submit` compiles a draft and
+`archbench create <repo> <out.json>` drafts a structure-only architecture. It carries a small corpus of synthetic
 projects with a hand-written truth (`archbench fixtures`), and its tests hold
 the engine to that truth exactly: nothing wrong and nothing missed.
 

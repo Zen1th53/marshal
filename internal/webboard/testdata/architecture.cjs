@@ -30,7 +30,19 @@ assert.ok($('aw-drift').textContent.startsWith('DRIFTED · 1 drift finding'),$('
 context.snapshot.drift={state:'PARTIAL',reason:'No drift found.',head_findings:0,manual_findings:0};
 vm.runInContext('awDraw()',context);
 assert.equal($('aw-drift').attrs['data-state'],'PARTIAL');assert.ok(!/verified/i.test($('aw-drift').textContent.split(' · ')[0]));
+// Three figures beside the state show how coarse the grouping is.
+assert.equal($('aw-grouping').hidden,true,'grouping shown without figures');
+context.snapshot.drift.grouping={parts:14,largest_part:'store',largest_share:62,crossing_share:40,directory_uses:120,structure_only:true};
+vm.runInContext('awDraw()',context);
+assert.equal($('aw-grouping').hidden,false);
+assert.equal($('aw-grouping').textContent,'14 parts · largest part (store) holds 62% of the source files · 40% of uses between directories cross a part boundary · structure only: no part is described yet');
+assert.equal($('aw-grouping').attrs['data-coarse'],'true');
+context.snapshot.drift.grouping={parts:12,largest_part:'<b>api</b>',largest_share:21,crossing_share:0,directory_uses:0};
+vm.runInContext('awDraw()',context);
+assert.equal($('aw-grouping').textContent,'12 parts · largest part (<b>api</b>) holds 21% of the source files · no use between directories was read');
+assert.equal($('aw-grouping').attrs['data-coarse'],'false');
 delete context.snapshot.drift;vm.runInContext('awDraw()',context);
+assert.equal($('aw-grouping').hidden,true,'grouping kept after the check went away');
 const svg=$('aw-views').children[0].children[0];assert.equal(svg.attrs.width,1200,'natural size shrank');
 const group=svg.children[1].children[0];assert.equal(group.attrs.tabindex,0);
 group.onkeydown({key:'Enter',preventDefault(){},stopPropagation(){}});

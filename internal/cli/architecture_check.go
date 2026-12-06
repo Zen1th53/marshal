@@ -93,6 +93,9 @@ func architectureReportText(r archconform.Report) string {
 		b.WriteString("Rules: legacy. This architecture was accepted before Marshal held architectures to exact ownership, so it is checked under the earlier rules; the next accepted revision is held to the exact ones.\n")
 	}
 	fmt.Fprintf(&b, "Source files held to the ownership rule: %d; imports read: %d; files in the tree: %d\n", r.InScope, r.Checked, r.Files)
+	if text := r.Grouping.Text(); text != "" {
+		b.WriteString(text + "\n")
+	}
 	if len(r.Languages) > 0 {
 		var names []string
 		for name := range r.Languages {

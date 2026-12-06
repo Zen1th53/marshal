@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/archconform"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 	"github.com/Zen1th53/marshal/internal/store"
@@ -26,6 +27,22 @@ func (w *Workspace) startArchitectureReviewSession(ctx context.Context, rt *app.
 		session, used, err := rt.StartArchitectureReviewFromContract(ctx, provider, w.sessionID, w.proposalLaunchID(), w.architectureReviewHooks())
 		if used || err != nil {
 			return session, err
+		}
+		// Nothing is accepted and nothing waits: Marshal drafts the
+		// structure from the code itself and shows that, with no model.
+		// The Marshal is asked to name the parts; the owner may accept the
+		// structure as it is. A project it cannot draft (no source file
+		// yet) keeps the summary request below.
+		if draft, registered, err := w.registerStructureDraft(ctx); err != nil {
+			if !errors.Is(err, archconform.ErrNoSource) {
+				w.logTUIError("draft the architecture's structure from the code", err)
+			}
+		} else if registered {
+			w.askMarshalToNameParts(draft)
+			session, used, err := rt.StartArchitectureReviewFromContract(ctx, provider, w.sessionID, w.proposalLaunchID(), w.architectureReviewHooks())
+			if used || err != nil {
+				return session, err
+			}
 		}
 	}
 	if provider == "" {
