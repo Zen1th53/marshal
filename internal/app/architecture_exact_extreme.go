@@ -5,7 +5,6 @@ package app
 import (
 	"context"
 	"fmt"
-	"sort"
 
 	"github.com/Zen1th53/marshal/internal/archconform"
 	"github.com/Zen1th53/marshal/internal/archtree"
@@ -70,35 +69,6 @@ func architectureExactIntroduced(m *archconform.Map, before, after *archconform.
 		}
 	}
 	return introduced, unknowns, nil
-}
-
-// architectureExactEmptied are the active parts that owned a deleted file
-// (directly or through a part inside them) and own no file in the snapshot.
-func architectureExactEmptied(m *archconform.Map, snap *archconform.Snapshot, deleted []string) []string {
-	suspects := map[string]bool{}
-	for _, f := range deleted {
-		if owner := m.Owner(f); owner != "" {
-			for _, x := range m.Ancestors(owner) {
-				suspects[x] = true
-			}
-		}
-	}
-	if len(suspects) == 0 {
-		return nil
-	}
-	parts := make([]string, 0, len(suspects))
-	for part := range suspects {
-		parts = append(parts, part)
-	}
-	left := m.OwnedFiles(snap, parts)
-	var emptied []string
-	for _, part := range parts {
-		if !left[part] {
-			emptied = append(emptied, part)
-		}
-	}
-	sort.Strings(emptied)
-	return emptied
 }
 
 // architectureAllSources are the changed files and every source file of

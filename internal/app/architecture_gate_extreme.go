@@ -205,7 +205,8 @@ func checkArchitectureChangeExact(ctx context.Context, dir string, m *archconfor
 	// import that named nothing now names another part's file. Both whole
 	// trees are read, and what the candidate has and the base had not is
 	// the change's.
-	if changes.altersResolution(before, after) {
+	resolutionChanged := changes.altersResolution(before, after)
+	if resolutionChanged {
 		files = architectureAllSources(files, before, after)
 	}
 	findings, unknowns, err := architectureExactIntroduced(m, before, after, files, touched)
@@ -223,9 +224,11 @@ func checkArchitectureChangeExact(ctx context.Context, dir string, m *archconfor
 			out.Findings = append(out.Findings, archconform.Finding{Kind: archconform.KindUnowned, File: file})
 		}
 	}
-	for _, part := range architectureExactEmptied(m, after, changes.sorted("D")) {
-		out.Blocking = append(out.Blocking, architectureEmptiedText(part))
-		out.Findings = append(out.Findings, archconform.Finding{Kind: archconform.KindEmptiedPart, Part: part})
+	if resolutionChanged {
+		for _, part := range m.EmptiedParts(before, after, changes.sorted("D")) {
+			out.Blocking = append(out.Blocking, architectureEmptiedText(part))
+			out.Findings = append(out.Findings, archconform.Finding{Kind: archconform.KindEmptiedPart, Part: part})
+		}
 	}
 	return nil
 }

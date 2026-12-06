@@ -242,6 +242,59 @@ func (m *Map) OwnedFiles(s *Snapshot, parts []string) map[string]bool {
 	return out
 }
 
+// EmptiedParts reports the parts that lose their last in-scope source
+// between two snapshots. Older compiled marks without a snapshot may also
+// lack source counts. For those parts keep the deletion check on all files.
+func (m *Map) EmptiedParts(before, after *Snapshot, deleted []string) []string {
+	if !m.Exact() {
+		return nil
+	}
+	wantSource, uncounted := map[string]bool{}, map[string]bool{}
+	for _, v := range m.contract.Components {
+		if v.Removed {
+			continue
+		}
+		if v.SourceFiles > 0 {
+			wantSource[v.ID] = true
+		} else if m.contract.Compiled.Snapshot == "" {
+			uncounted[v.ID] = true
+		}
+	}
+	var emptied []string
+	if len(wantSource) > 0 {
+		for _, f := range after.sources {
+			delete(wantSource, m.Owner(f))
+		}
+		for _, f := range before.sources {
+			if owner := m.Owner(f); wantSource[owner] {
+				emptied = append(emptied, owner)
+				delete(wantSource, owner)
+			}
+		}
+	}
+	if len(uncounted) > 0 && len(deleted) > 0 {
+		var suspects []string
+		for _, f := range deleted {
+			for _, owner := range m.ancestors(m.Owner(f)) {
+				if uncounted[owner] {
+					suspects = append(suspects, owner)
+					delete(uncounted, owner)
+				}
+			}
+		}
+		if len(suspects) > 0 {
+			left := m.OwnedFiles(after, suspects)
+			for _, part := range suspects {
+				if !left[part] {
+					emptied = append(emptied, part)
+				}
+			}
+		}
+	}
+	sort.Strings(emptied)
+	return emptied
+}
+
 // incompleteDependencyEvidence identifies the owners for whom a missing
 // observed use is insufficient evidence to drop a dependency.
 func (x *Extraction) incompleteDependencyEvidence(m *Map) map[string]bool {

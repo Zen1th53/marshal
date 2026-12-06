@@ -174,10 +174,16 @@ func (s *MarshalService) architectureHandInCheck(ctx context.Context, t marshal.
 		return out, fmt.Errorf("architecture: cannot read the handed-in code: %w", err)
 	}
 	var emptied []string
-	if deleted := changes.sorted("D"); base != "" && len(deleted) > 0 {
-		if snap != nil {
-			emptied = architectureExactEmptied(m, snap, deleted)
-		} else if emptied, err = architectureEmptiedParts(ctx, s.Repository, accepted.Contract, m, h.ResultCommit, deleted); err != nil {
+	deleted := changes.sorted("D")
+	switch {
+	case snap != nil && base != "" && changes.altersResolution(nil, snap):
+		before, err := architectureSnapshot(ctx, s.Repository, base)
+		if err != nil {
+			return out, fmt.Errorf("architecture: cannot read the base of the handed-in code: %w", err)
+		}
+		emptied = m.EmptiedParts(before, snap, deleted)
+	case snap == nil && len(deleted) > 0:
+		if emptied, err = architectureEmptiedParts(ctx, s.Repository, accepted.Contract, m, h.ResultCommit, deleted); err != nil {
 			return out, err
 		}
 	}
