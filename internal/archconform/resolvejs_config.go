@@ -135,10 +135,10 @@ func (s *Snapshot) readJSConfigs() error {
 		dir := path.Dir(f)
 		if path.Base(f) == "tsconfig.json" {
 			projectFiles[dir] = append([]string{f}, projectFiles[dir]...)
-			js.configByDir[dir] = f
 		} else {
 			projectFiles[dir] = append(projectFiles[dir], f)
 		}
+		js.configByDir[dir] = projectFiles[dir][0]
 	}
 	if len(first) == 0 || s.read == nil {
 		return nil
@@ -232,8 +232,15 @@ func (s *Snapshot) readJSConfigs() error {
 		if lang, _ := Language(f); lang != "JavaScript" && lang != "TypeScript" {
 			continue
 		}
+		closest := nearest(path.Dir(f))
+		if closest == nil {
+			continue
+		}
+		// A file outside all configured projects can still be analyzed
+		// with the nearest settings. An including project takes precedence.
+		js.projectByFile[f] = js.configs[closest.paths[0]]
 	findProject:
-		for p := nearest(path.Dir(f)); p != nil; p = p.parent {
+		for p := closest; p != nil; p = p.parent {
 			for _, config := range p.paths {
 				c := js.configs[config]
 				if c.owns(f, path.Base(config) == "jsconfig.json") {

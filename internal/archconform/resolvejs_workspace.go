@@ -225,7 +225,9 @@ func (s *Snapshot) jsWorkspace(file, name, sub string, r jsRequest) (string, str
 		return s.jsPackageExport(dir, pj, sub, r)
 	}
 	if r.kind == "classic" {
-		return "", ReasonUnresolvedAlias
+		// Classic describes the compiler lookup. A verified workspace
+		// link still supplies a package, using its declared entry points.
+		r.kind = "node10"
 	}
 	var target string
 	if sub != "" {

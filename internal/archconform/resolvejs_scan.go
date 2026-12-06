@@ -1,6 +1,7 @@
 package archconform
 
 import (
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf16"
@@ -43,12 +44,17 @@ func jsWordEnd(s string, i int) int {
 func jsQuote(c byte) bool       { return c == '\'' || c == '"' }
 func jsStringStart(c byte) bool { return jsQuote(c) || c == '`' }
 
+// A direct import type on the right of a type alias uses the file's
+// module format. In an expression, even typeof import() is a runtime call.
+var jsTypeAlias = regexp.MustCompile(`^type\s+[\w$]+\s*=\s*(?:typeof\s+)?import\s*\(`)
+
 // jsScanSites uses byte offsets shared by the source and its masked copy.
 // The scanner records each site's request mode and visits nested calls in
 // source order. The callback is shared by extraction and the legacy check.
 func jsScanSites(file, text, masked string, visit func(Import, jsSiteMode, string)) {
 	declarations := strings.HasSuffix(file, ".d.ts") || strings.HasSuffix(file, ".d.mts") || strings.HasSuffix(file, ".d.cts")
 	var parens []int
+	typeImport := -1
 	at, line := 0, 1
 	for i := 0; i < len(masked); {
 		if !isIdentByte(masked[i]) {
@@ -58,6 +64,11 @@ func jsScanSites(file, text, masked string, visit func(Import, jsSiteMode, strin
 		start := i
 		i = jsWordEnd(masked, i)
 		name := masked[start:i]
+		if name == "type" {
+			if alias := jsTypeAlias.FindString(masked[start:]); alias != "" {
+				typeImport = start + strings.LastIndex(alias, "import")
+			}
+		}
 		if name != "import" && name != "export" && name != "require" {
 			continue
 		}
@@ -83,6 +94,9 @@ func jsScanSites(file, text, masked string, visit func(Import, jsSiteMode, strin
 		case "import":
 			if next < len(masked) && masked[next] == '(' {
 				mode = jsImportCall
+				if start == typeImport {
+					mode = jsImportType
+				}
 			}
 		}
 		if mode == jsStatic {

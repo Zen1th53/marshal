@@ -12,7 +12,7 @@ type jsIndex struct {
 	configByDir map[string]string
 	// configs are the effective configs by file.
 	configs map[string]*jsConfig
-	// projectByFile records which config includes a source file.
+	// projectByFile records the resolution settings for each source file.
 	projectByFile map[string]*jsConfig
 	// packages are the package.json files by directory.
 	packages      map[string]*jsPackageJSON
@@ -50,6 +50,7 @@ const (
 	jsStatic jsSiteMode = iota
 	jsImportCall
 	jsRequireCall
+	jsImportType
 )
 
 type jsRequest struct {
