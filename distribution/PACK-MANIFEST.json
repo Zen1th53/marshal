@@ -17116,8 +17116,8 @@
     },
     {
       "path": "internal/tui/project_contract_inventory_limit_extreme_test.go",
-      "sha256": "2b41043174d344b7de3064e58b151edb060e0381eb1fa863b07c91a183ba817a",
-      "bytes": 2440
+      "sha256": "c0890985d5e917219fc1068a2162e520a8fce29b658e734cfdf326b1bc032789",
+      "bytes": 2737
     },
     {
       "path": "internal/tui/project_contract_mcp_extreme.go",
