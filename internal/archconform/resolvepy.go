@@ -2,150 +2,294 @@ package archconform
 
 import (
 	"path"
-	"regexp"
+	"slices"
 	"strings"
 )
 
-// pyIndex is what the tree says about where Python resolves absolute
-// imports from.
 type pyIndex struct {
-	// roots are the directories every file resolves absolute imports
-	// from, after its own base directory, in the order Python tries them:
-	// the repository root, src/ and lib/ when they hold modules without
-	// being packages, the directories the root packaging metadata names,
-	// then every distribution root (a directory with its own packaging
-	// metadata, or its src/, installed in development mode).
-	roots []string
-	// baseDirs maps every directory to its base directory: the first
-	// ancestor (itself included) that is not a package.
-	baseDirs map[string]string
+	dirs     map[string]bool   // directories containing Python source
+	owners   map[string]string // nearest project owning a source directory
+	projects map[string]*pyProject
 }
 
-// pyPackageDir matches the package directories root packaging metadata
-// names: setuptools "where = [...]", "package-dir = {"" = ...}" and the
-// "= dir" line of a setup.cfg package_dir section.
-var pyPackageDir = regexp.MustCompile(`(?m)(?:where\s*=\s*\[\s*["']([^"']+)["']|package[-_]dir\s*=\s*\{[^}]*["']{2}\s*:\s*["']([^"']+)["']|^\s*=\s*([\w./-]+)\s*$)`)
+type pyProject struct {
+	dir   string
+	roots []pySearchRoot
+}
+
+type pySearchRoot struct {
+	dir  string
+	name string // only this top-level package or module, when specified
+}
 
 var pyMetadata = map[string]bool{"pyproject.toml": true, "setup.py": true, "setup.cfg": true}
 
 func (s *Snapshot) readPyIndex() error {
-	s.py = &pyIndex{roots: []string{"."}, baseDirs: map[string]string{}}
-	for d := range s.isDir {
-		b := d
-		for b != "." && s.pyIsPackage(b) {
-			b = path.Dir(b)
-		}
-		s.py.baseDirs[d] = b
-	}
-	add := func(d string) {
-		for _, r := range s.py.roots {
-			if r == d {
-				return
-			}
-		}
-		s.py.roots = append(s.py.roots, d)
-	}
-	for _, cand := range []string{"src", "lib"} {
-		if s.pyIsPackage(cand) {
-			continue
-		}
-		for _, f := range s.files {
-			if strings.HasSuffix(f, ".py") && (path.Dir(f) == cand || path.Dir(path.Dir(f)) == cand) {
-				add(cand)
-				break
-			}
-		}
-	}
+	py := &pyIndex{dirs: map[string]bool{}, owners: map[string]string{}, projects: map[string]*pyProject{".": {dir: "."}}}
+	s.py = py
 	var configs []string
-	for _, f := range []string{"pyproject.toml", "setup.cfg", "setup.py"} {
-		if s.isFile[f] {
+	for _, f := range s.files {
+		if strings.HasSuffix(f, ".py") && s.modes[f] != modeSubmodule {
+			for d := path.Dir(f); !py.dirs[d]; d = path.Dir(d) {
+				py.dirs[d] = true
+			}
+		}
+		if pyMetadata[path.Base(f)] && s.scope.Holds(f) {
+			d := path.Dir(f)
+			// A setup.py inside a Python package can be an ordinary module.
+			if path.Base(f) == "setup.py" && s.pyIsPackage(d) {
+				continue
+			}
+			if py.projects[d] == nil {
+				py.projects[d] = &pyProject{dir: d}
+			}
 			configs = append(configs, f)
 		}
 	}
-	if len(configs) > 0 && s.read != nil {
-		texts, err := s.read(configs)
-		if err != nil {
-			return err
-		}
-		for _, f := range configs {
-			for _, m := range pyPackageDir.FindAllStringSubmatch(texts[f], -1) {
-				d := strings.Trim(m[1]+m[2]+m[3], "./")
-				if d != "" && s.isDir[d] {
-					add(d)
-				}
+	for d := range py.dirs {
+		py.owner(d)
+	}
+	for _, p := range py.projects {
+		p.addRoot(py, ".", "")
+		for _, layout := range []string{"src", "lib"} {
+			if !s.pyIsPackage(path.Join(p.dir, layout)) {
+				p.addRoot(py, layout, "")
 			}
 		}
 	}
-	for _, f := range s.files {
-		d := path.Dir(f)
-		if !pyMetadata[path.Base(f)] || d == "." || s.pyIsPackage(d) {
-			continue
+	if len(configs) == 0 || s.read == nil {
+		return nil
+	}
+	for start := 0; start < len(configs); start += ReadChunk {
+		chunk := configs[start:min(start+ReadChunk, len(configs))]
+		texts, err := s.readSources(chunk)
+		if err != nil {
+			return err
 		}
-		if s.isDir[d+"/src"] && !s.pyIsPackage(d+"/src") {
-			d += "/src"
+		for _, f := range chunk {
+			s.pyPackaging(path.Base(f), texts[f], py.projects[path.Dir(f)])
 		}
-		add(d)
 	}
 	return nil
 }
 
-func (s *Snapshot) pyIsPackage(dir string) bool {
-	return dir != "." && s.isFile[dir+"/__init__.py"]
+func (py *pyIndex) owner(dir string) string {
+	if owner, ok := py.owners[dir]; ok {
+		return owner
+	}
+	owner := dir
+	if py.projects[dir] == nil {
+		owner = py.owner(path.Dir(dir))
+	}
+	py.owners[dir] = owner
+	return owner
 }
 
-// pyHolds says whether a top-level module name exists below a root: a
-// module, a package, a directory (a namespace package) or a stub.
-func (s *Snapshot) pyHolds(root, first string) bool {
-	p := path.Join(root, first)
-	return s.isFile[p+".py"] || s.isFile[p+"/__init__.py"] || s.isDir[p] || s.isFile[p+".pyi"]
-}
-
-// pyRoot is the root an absolute import of a file resolves from: the first
-// directory of the file's search path that holds the top-level name, as
-// sys.path decides it. The search path is the file's base directory (what
-// running it as a script or under pytest puts first), then the tree's
-// roots.
-func (s *Snapshot) pyRoot(file, name string) (string, bool) {
-	first, _, _ := strings.Cut(name, ".")
-	if b, ok := s.py.baseDirs[path.Dir(file)]; ok && s.pyHolds(b, first) {
-		return b, true
-	}
-	for _, r := range s.py.roots {
-		if s.pyHolds(r, first) {
-			return r, true
-		}
-	}
-	return "", false
-}
-
-// pyBases are the module paths a Python import may name: for a relative
-// import the one place it means, for an absolute import the module below
-// the one root that holds its top-level name.
-func (s *Snapshot) pyBases(file, dots, name string) []string {
-	rel := strings.ReplaceAll(name, ".", "/")
-	if dots != "" {
-		base := path.Dir(file)
-		for i := 1; i < len(dots); i++ {
-			if base == "." {
-				return nil
-			}
-			base = path.Dir(base)
-		}
-		return []string{path.Join(base, rel)}
-	}
-	if root, ok := s.pyRoot(file, name); ok {
-		return []string{path.Join(root, rel)}
-	}
-	return []string{rel}
-}
-
-// pyUnresolved decides an absolute import its root did not resolve: a name
-// whose top-level module exists on the file's search path names a module
-// that is not there; any other name is code outside the repository.
-func (s *Snapshot) pyUnresolved(file, name string, site *Import) {
-	if _, ok := s.pyRoot(file, name); ok {
-		site.Unknown = ReasonMissingTarget
+func (p *pyProject) addRoot(py *pyIndex, rel, name string) {
+	if path.IsAbs(rel) {
 		return
 	}
-	site.External = true
+	rel = path.Clean(rel)
+	if rel == ".." || strings.HasPrefix(rel, "../") {
+		return
+	}
+	dir := path.Join(p.dir, rel)
+	if !py.dirs[dir] || py.owner(dir) != p.dir {
+		return
+	}
+	r := pySearchRoot{dir: dir, name: name}
+	for _, existing := range p.roots {
+		if existing == r {
+			return
+		}
+	}
+	p.roots = append(p.roots, r)
+}
+
+func (s *Snapshot) pyIsPackage(dir string) bool {
+	return s.isFile[path.Join(dir, "__init__.py")] && s.modes[path.Join(dir, "__init__.py")] == ""
+}
+
+// pyContext returns the project's roots and the importing file's top-level
+// directory when it can act as a script/test root. A package or a source
+// layout does not put each namespace subdirectory on sys.path.
+func (s *Snapshot) pyContext(file string) (*pyProject, string) {
+	p := s.py.projects[s.py.owners[path.Dir(file)]]
+	if p == nil {
+		p = s.py.projects["."]
+	}
+	rel := file
+	if p.dir != "." {
+		rel = strings.TrimPrefix(file, p.dir+"/")
+	}
+	first, _, nested := strings.Cut(rel, "/")
+	if !nested {
+		return p, ""
+	}
+	local := path.Join(p.dir, first)
+	if s.pyIsPackage(local) {
+		return p, ""
+	}
+	for _, root := range p.roots {
+		if root.dir != p.dir && (root.dir == local || strings.HasPrefix(root.dir, local+"/")) {
+			return p, ""
+		}
+	}
+	return p, local
+}
+
+type pyModule struct {
+	dirs     []string // the paths searched for children of a package
+	target   string
+	external bool
+	unknown  string
+}
+
+func (m pyModule) site(line int, spec string) Import {
+	site := Import{Line: line, Spec: spec, Target: m.target, External: m.external, Unknown: m.unknown}
+	if m.target == "" && !m.external && m.unknown == "" {
+		// PEP 420 namespaces are search paths and have no source file.
+		site.Unknown = ReasonPythonNamespace
+	}
+	return site
+}
+
+func (s *Snapshot) pyFind(roots []string, name string, absolute bool) pyModule {
+	var portions []string
+	var match pyModule
+	for _, root := range roots {
+		p := path.Join(root, name)
+		init, module := p+"/__init__.py", p+".py"
+		switch {
+		case s.pyIsPackage(p):
+			if match.target != "" && match.target != init {
+				return pyModule{unknown: ReasonPythonImportPath}
+			}
+			match = pyModule{target: init, dirs: []string{p}}
+		case s.isFile[module] && s.modes[module] == "":
+			if match.target != "" && match.target != module {
+				return pyModule{unknown: ReasonPythonImportPath}
+			}
+			match = pyModule{target: module}
+		case s.isFile[init] || s.isFile[module]:
+			return pyModule{unknown: ReasonPythonImportPath}
+		case s.py.dirs[p]:
+			portions = append(portions, p)
+		}
+	}
+	if match.target != "" {
+		return match
+	}
+	// A directory without an initializer cannot shadow the standard library.
+	if absolute && pyStdlib[name] {
+		return pyModule{external: true}
+	}
+	if len(portions) > 0 {
+		return pyModule{dirs: portions}
+	}
+	if absolute {
+		return pyModule{unknown: ReasonPythonImportPath}
+	}
+	return pyModule{unknown: ReasonMissingTarget}
+}
+
+func (s *Snapshot) pyWalk(m pyModule, name string) pyModule {
+	for name != "" && m.unknown == "" && !m.external {
+		var part string
+		part, name, _ = strings.Cut(name, ".")
+		m = s.pyFind(m.dirs, part, false)
+	}
+	return m
+}
+
+func (s *Snapshot) pyAbsolute(file, name string) pyModule {
+	first, rest, _ := strings.Cut(name, ".")
+	if pyBuiltin[first] {
+		return pyModule{external: true}
+	}
+	p, local := s.pyContext(file)
+	var storage [8]string
+	roots := storage[:0]
+	for _, r := range p.roots {
+		if r.name != "" && r.name != first {
+			continue
+		}
+		if !slices.Contains(roots, r.dir) {
+			roots = append(roots, r.dir)
+		}
+	}
+	if local != "" && !slices.Contains(roots, local) {
+		roots = append(roots, local)
+	}
+	return s.pyWalk(s.pyFind(roots, first, true), rest)
+}
+
+func (s *Snapshot) pyRelative(file, dots, name string) pyModule {
+	dir := path.Dir(file)
+	p, local := s.pyContext(file)
+	root := p.dir
+	if local != "" {
+		root = local
+	}
+	for _, r := range p.roots {
+		if len(r.dir) > len(root) && (dir == r.dir || strings.HasPrefix(dir, r.dir+"/")) {
+			root = r.dir
+		}
+	}
+	if dir == root {
+		return pyModule{unknown: ReasonMissingTarget}
+	}
+	rel := dir
+	if root != "." {
+		rel = strings.TrimPrefix(dir, root+"/")
+	}
+	parts := strings.Split(rel, "/")
+	if len(dots) > len(parts) {
+		return pyModule{unknown: ReasonMissingTarget}
+	}
+	packageName := strings.Join(parts[:len(parts)-len(dots)+1], ".")
+	if name != "" {
+		packageName += "." + name
+	}
+	return s.pyWalk(pyModule{dirs: []string{root}}, packageName)
+}
+
+func (s *Snapshot) pyFromSites(file, dots, name string, imported []string, star bool, line int, facts *FileFacts) {
+	m := pyModule{}
+	if dots == "" {
+		m = s.pyAbsolute(file, name)
+	} else {
+		m = s.pyRelative(file, dots, name)
+	}
+	s.pyFromModule(m, dots, name, imported, star, line, facts)
+}
+
+func (s *Snapshot) pyFromModule(m pyModule, dots, name string, imported []string, star bool, line int, facts *FileFacts) {
+	var attributes []string
+	for _, n := range imported {
+		if len(m.dirs) == 0 {
+			attributes = append(attributes, n)
+			continue
+		}
+		child := s.pyWalk(m, n)
+		if child.unknown == ReasonMissingTarget && m.target != "" {
+			// The regular package is loaded even if the attribute is absent.
+			attributes = append(attributes, n)
+			continue
+		}
+		spec := dots + n
+		if name != "" {
+			spec = dots + name + "." + n
+		}
+		facts.Imports = append(facts.Imports, child.site(line, spec))
+	}
+	if len(attributes) > 0 || star || len(imported) == 0 {
+		site := m.site(line, dots+name)
+		site.Names = attributes
+		facts.Imports = append(facts.Imports, site)
+	}
+}
+
+func (s *Snapshot) pyResolveAbsolute(file, name string, site *Import) {
+	*site = s.pyAbsolute(file, name).site(site.Line, site.Spec)
 }

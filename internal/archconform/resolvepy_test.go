@@ -55,12 +55,12 @@ func TestPythonSearchPath(t *testing.T) {
 		"tests/__init__.py":                     "",
 		"tests/test_a.py":                       "import helper\nfrom pkg import a, name\n",
 	}
-	if got, want := pySites(t, files, "scripts/tool.py"), "distpkg.x=packages/dist-one/distpkg/x.py helper=scripts/helper.py os=ext pkg.a=src/pkg/a.py pkg.missing=?missing_target two=packages/dist-two/src/two/__init__.py"; got != want {
+	if got, want := pySites(t, files, "scripts/tool.py"), "distpkg=?py_import_path helper=scripts/helper.py os=ext pkg.a=src/pkg/a.py pkg.missing=?missing_target two=?py_import_path"; got != want {
 		t.Fatalf("scripts/tool.py:\n got %s\nwant %s", got, want)
 	}
 	// tests/ is a package: its base directory is the root, where helper
 	// is not.
-	if got, want := pySites(t, files, "tests/test_a.py"), "helper=ext pkg.a=src/pkg/a.py pkg=src/pkg/__init__.py"; got != want {
+	if got, want := pySites(t, files, "tests/test_a.py"), "helper=?py_import_path pkg.a=src/pkg/a.py pkg=src/pkg/__init__.py"; got != want {
 		t.Fatalf("tests/test_a.py:\n got %s\nwant %s", got, want)
 	}
 }
@@ -74,7 +74,7 @@ func TestPythonFirstRootDecides(t *testing.T) {
 		"shared/__init__.py": "",
 		"shared/util.py":     "",
 	}
-	if got, want := pySites(t, files, "tools/run.py"), "shared.util=?missing_target"; got != want {
+	if got, want := pySites(t, files, "tools/run.py"), "shared.util=?py_import_path"; got != want {
 		t.Fatalf("got %s\nwant %s", got, want)
 	}
 }

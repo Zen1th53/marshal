@@ -97,6 +97,10 @@ func reasonText(reason string) string {
 		return "another source root of the project could supply it"
 	case ReasonWorkspaceUnbuilt:
 		return "it names a workspace package whose entry file is not built in the tree"
+	case ReasonPythonImportPath:
+		return "the runtime Python import path does not identify one repository file"
+	case ReasonPythonNamespace:
+		return "the Python namespace package has no source file"
 	case ReasonDynamicImport:
 		return "its name is computed at run time"
 	}

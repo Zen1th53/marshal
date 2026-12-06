@@ -27,6 +27,10 @@ const (
 	ReasonWorkspaceUnbuilt = "workspace_entry_unbuilt"
 	// ReasonDynamicImport: an import whose name is computed at run time.
 	ReasonDynamicImport = "dynamic_import"
+	// ReasonPythonImportPath: the runtime search path or its order is unknown.
+	ReasonPythonImportPath = "py_import_path"
+	// ReasonPythonNamespace: the module is a namespace without a source file.
+	ReasonPythonNamespace = "py_namespace_target"
 )
 
 // Import is one import site of a source file, resolved against the
@@ -449,7 +453,6 @@ func (s *Snapshot) pyFacts(file, text string, opt ExtractOptions, facts *FileFac
 		return
 	}
 	masked = pyJoinLines(masked)
-	dir := path.Dir(file)
 	at, line := 0, 1
 	for _, m := range pyFrom.FindAllStringSubmatchIndex(masked, -1) {
 		dots, name := group(masked, m, 1), group(masked, m, 2)
@@ -474,7 +477,7 @@ func (s *Snapshot) pyFacts(file, text string, opt ExtractOptions, facts *FileFac
 				imported = append(imported, n)
 			}
 		}
-		s.pyFromSites(file, dir, dots, name, imported, star, ln, facts)
+		s.pyFromSites(file, dots, name, imported, star, ln, facts)
 	}
 	at, line = 0, 1
 	for _, m := range pyImport.FindAllStringSubmatchIndex(masked, -1) {
@@ -500,104 +503,4 @@ func group(text string, m []int, g int) string {
 		return ""
 	}
 	return text[m[2*g]:m[2*g+1]]
-}
-
-// pyModule finds the file of a Python module path below a root directory:
-// the module file, then the package's __init__.py. A directory without
-// __init__.py is a namespace package and has no file of its own.
-func (s *Snapshot) pyModule(p string) (target string, namespace bool, found bool) {
-	p = clean(p)
-	if p == ".." || strings.HasPrefix(p, "../") {
-		return "", false, false
-	}
-	if p != "." && s.isFile[p+".py"] {
-		return p + ".py", false, true
-	}
-	init := "__init__.py"
-	if p != "." {
-		init = p + "/__init__.py"
-	}
-	if s.isFile[init] {
-		return init, false, true
-	}
-	if p != "." && s.isDir[p] {
-		return "", true, true
-	}
-	return "", false, false
-}
-
-// pyFromSites records the sites of "from <dots><name> import a, b". Each
-// imported name that is a submodule is its own site; the others are
-// attributes of the module itself.
-func (s *Snapshot) pyFromSites(file, dir, dots, name string, imported []string, star bool, line int, facts *FileFacts) {
-	spec := dots + name
-	bases := s.pyBases(file, dots, name)
-	if len(bases) == 0 {
-		// A relative import that climbs above the repository root.
-		facts.Imports = append(facts.Imports, Import{Line: line, Spec: spec, Unknown: ReasonMissingTarget})
-		return
-	}
-	// The first base under which the module (or one imported submodule)
-	// exists is the one Python would use.
-	for _, base := range bases {
-		target, namespace, found := s.pyModule(base)
-		if !found {
-			continue
-		}
-		var attributes []string
-		for _, n := range imported {
-			sub, subNamespace, ok := s.pyModule(path.Join(base, n))
-			if !ok {
-				attributes = append(attributes, n)
-				continue
-			}
-			site := Import{Line: line, Spec: strings.TrimSuffix(spec, ".") + "." + n}
-			if dots != "" && name == "" {
-				site.Spec = dots + n
-			}
-			if subNamespace {
-				site.Package = path.Join(base, n)
-			} else {
-				site.Target = sub
-			}
-			facts.Imports = append(facts.Imports, site)
-		}
-		if len(attributes) > 0 || star || len(imported) == 0 {
-			site := Import{Line: line, Spec: spec, Names: attributes}
-			switch {
-			case namespace:
-				site.Package = clean(base)
-			default:
-				site.Target = target
-			}
-			if !namespace || len(s.pyDirs[clean(base)]) > 0 {
-				facts.Imports = append(facts.Imports, site)
-			}
-		}
-		return
-	}
-	site := Import{Line: line, Spec: spec}
-	if dots != "" {
-		site.Unknown = ReasonMissingTarget
-	} else {
-		s.pyUnresolved(file, name, &site)
-	}
-	facts.Imports = append(facts.Imports, site)
-}
-
-// pyResolveAbsolute resolves "import a.b.c" to the module a.b.c.
-func (s *Snapshot) pyResolveAbsolute(file, name string, site *Import) {
-	for _, base := range s.pyBases(file, "", name) {
-		target, namespace, found := s.pyModule(base)
-		if !found {
-			continue
-		}
-		if namespace {
-			site.Package = clean(base)
-		} else {
-			site.Target = target
-		}
-		return
-	}
-	s.pyUnresolved(file, name, site)
 }
