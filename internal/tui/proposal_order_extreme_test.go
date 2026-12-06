@@ -229,7 +229,9 @@ func TestManualChatOrderNeedsOwnerTurn(t *testing.T) {
 		t.Fatal("an undelivered notice ended the owner's turn")
 	}
 	tr.fail = false
-	w.noticeToMarshal(ctx, "Task T1 handed in.")
+	// In Manual the runtime types no notice of its own; a request the owner
+	// made on the architecture page is still forwarded, as a runtime turn.
+	w.ownerNoticeToMarshal(ctx, "The owner sent a request from the architecture page.")
 	// In Manual the notice waits for the owner's running turn to end
 	// (holdManualNotice), then starts a turn of its own.
 	if !w.marshalTurnFromOwner() {
