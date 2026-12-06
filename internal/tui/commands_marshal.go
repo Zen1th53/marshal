@@ -80,10 +80,9 @@ type marshalSession struct {
 	// context's cause.
 	stopSource    atomic.Pointer[string]
 	nativeCancels []context.CancelFunc
-	// detached holds the cancels of default-edition Manual builds that gave
-	// up the reservation once their worker started (detachHolder): other
-	// orders and functions run beside them, and /marshal stop and shutdown
-	// still reach them.
+	// detached holds the cancels of default-edition Manual functions, which
+	// take no reservation (trackDetached): other orders and functions run
+	// beside them, and /marshal stop and shutdown still reach them.
 	detached map[string]context.CancelFunc
 	// orders admits one default-edition Manual order at a time, so each gets
 	// its own task ID; it is held only while the order is saved.
@@ -384,7 +383,7 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 	}
 	usage := marshalUsage
 	if manual {
-		usage += "\n" + manualPlanningUsage
+		usage += "\n" + manualUsage()
 		if marshal.ManualSafeguardsOptional {
 			usage += "  /marshal build <task> --skip-tests   Build without running the task checks\n" +
 				"  /marshal accept-unreviewed <task>    Accept the hand-in without review\n"
@@ -1261,31 +1260,14 @@ func (m *marshalSession) currentBlocker() *marshal.OperationHolder {
 	return m.currentBlockerLocked()
 }
 
-func (m *marshalSession) busyErrorLocked(kind string) error {
-	next := []string{"/marshal status", "/marshal stop"}
-	if manualOwnerKind(kind) {
-		// An owner order or Manual function waits for nothing it must stop:
-		// the receipt never steers the owner to stop the running work.
-		next = []string{"/marshal status"}
-	}
+func (m *marshalSession) busyErrorLocked(_ string) error {
 	return marshal.NewRefusalError(marshal.RefusalReceipt{
 		Code:         marshal.RefusalCodeBusy,
 		Blocker:      m.currentBlockerLocked(),
 		Effects:      marshal.EffectsNone,
-		NextCommands: next,
+		NextCommands: []string{"/marshal status", "/marshal stop"},
 		Message:      errMarshalBusy.Error(),
 	}, errMarshalBusy)
-}
-
-// manualOwnerKind reports whether an operation kind is a Manual owner order
-// or function (the holder kinds runManualOrder and runManualRunStage use).
-// "close" is left out: an Auto close reserves under the same kind.
-func manualOwnerKind(kind string) bool {
-	switch kind {
-	case "order", "build", "build.skip-tests", "review", "accept-unreviewed", "merge", "check":
-		return true
-	}
-	return false
 }
 
 func (m *marshalSession) busyErrorIfBusy(requestedOp string) error {
@@ -1407,25 +1389,21 @@ func (m *marshalSession) finishWithNativeTurn(cancel context.CancelFunc, nativeT
 // finishHolder releases the active reservation only when holderID matches the
 // current holder (or holderID is empty for legacy callers). A mismatched
 // holderID never clears another operation's reservation.
-// detachHolder gives up a running Manual build's reservation without
-// cancelling it, so the owner's next order or function does not wait for
-// the worker (default edition). The build stays stoppable by /marshal stop
-// and shutdown until the returned done is called.
-func (m *marshalSession) detachHolder(holderID string, cancel context.CancelFunc) (done func()) {
+// trackDetached keeps a default-edition Manual function's cancel, which
+// holds no reservation, reachable by /marshal stop and shutdown until the
+// returned done is called.
+func (m *marshalSession) trackDetached(cancel context.CancelFunc) (done func()) {
 	m.mu.Lock()
-	if holderID == "" || m.holder == nil || m.holder.ID != holderID {
-		m.mu.Unlock()
-		return func() {}
-	}
 	if m.detached == nil {
 		m.detached = map[string]context.CancelFunc{}
 	}
-	m.detached[holderID] = cancel
+	m.holderSeq++
+	key := fmt.Sprintf("manual-%d", m.holderSeq)
+	m.detached[key] = cancel
 	m.mu.Unlock()
-	m.finishHolder(holderID, nil, false)
 	return func() {
 		m.mu.Lock()
-		delete(m.detached, holderID)
+		delete(m.detached, key)
 		m.mu.Unlock()
 	}
 }

@@ -2594,8 +2594,7 @@ features:
       - internal/app.TestManualBuildStartsWithoutAProviderCheck
       - internal/tui.TestManualChatProposalStagesAndOrders
       - internal/tui.TestManualOrderAdmittedWhileStagesAndBuildsRun
-      - internal/tui.TestDetachedBuildStaysStoppable
-      - internal/tui.TestManualBusyReceiptDoesNotNameStop
+      - internal/tui.TestDetachedManualFunctionStaysStoppable
       - internal/tui.TestManualFunctionFindsTheTasksRun
     docs:
       - docs/how-it-works.md#manual-planning

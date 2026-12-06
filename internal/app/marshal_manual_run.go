@@ -155,6 +155,16 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		// A merge already delivered this run; asking again changes nothing.
 		return "This run is already delivered: its work is on your branch.", nil
 	}
+	if stage == "merge" && run.State == marshal.Verifying && standaloneManualRun(run) {
+		if i := taskIndex(run, taskID); i >= 0 && run.Tasks[i].State == marshal.Merged {
+			// The task is merged but its delivery stopped: merging it again
+			// retries the delivery, whichever order the Board shows now.
+			if err := s.closeManualRun(ctx, runID, actor); err != nil {
+				return "", err
+			}
+			return fmt.Sprintf("%s is delivered: the work is on your branch.", taskID), nil
+		}
+	}
 	if err := unfinishedMarshalOperation(run); err != nil {
 		return "", err
 	}
@@ -291,7 +301,7 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 			// A default-edition merge lands on the owner's branch: the run is
 			// delivered at once, with no separate close the owner must give.
 			if err := s.closeManualRun(ctx, runID, actor); err != nil {
-				return fmt.Sprintf("%s is merged, but putting it on your branch stopped: %s Once that is fixed, close the run to deliver it (%s).", taskID, strings.TrimSuffix(strings.TrimSpace(err.Error()), ".")+".", manualNext("close", "")), nil
+				return fmt.Sprintf("%s is merged, but putting it on your branch stopped: %s Once that is fixed, merge it again to deliver it (%s).", taskID, strings.TrimSuffix(strings.TrimSpace(err.Error()), ".")+".", manualNext("merge", taskID)), nil
 			}
 			return fmt.Sprintf("%s is merged and delivered: the work is on your branch.", taskID), nil
 		}

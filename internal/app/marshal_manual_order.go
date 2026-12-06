@@ -319,7 +319,10 @@ func manualOrderScope(ctx context.Context, repo string) ([]string, error) {
 	var files []string
 	for _, name := range strings.Split(out, "\n") {
 		name = strings.TrimSpace(name)
-		if name == "" || name == statepath.DirName {
+		// MARSHAL's state and governance, CI and agent instruction files
+		// stay out unless the order names them: a delivered change to them
+		// would stop every other open order's merge.
+		if name == "" || name == statepath.DirName || marshal.ReservedPath(name) {
 			continue
 		}
 		if clean, ok := canonicalScopePath(name); ok {

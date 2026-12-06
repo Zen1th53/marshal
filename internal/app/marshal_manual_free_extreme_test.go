@@ -169,7 +169,7 @@ func TestManualMergeDeliveryStopsOnConflictingBranch(t *testing.T) {
 		t.Fatal(err)
 	}
 	reply, err := r.ManualRunStage(ctx, service, first.RunID, row.Revision, "merge", first.TaskID)
-	if err != nil || !strings.Contains(reply, "changed the same files") || !strings.Contains(reply, "close the run") {
+	if err != nil || !strings.Contains(reply, "changed the same files") || !strings.Contains(reply, "merge it again") {
 		t.Fatalf("merge onto a conflicting branch = %q, %v", reply, err)
 	}
 	if after := marshalGit(t, root, "rev-parse", "HEAD"); after != before {
@@ -178,6 +178,20 @@ func TestManualMergeDeliveryStopsOnConflictingBranch(t *testing.T) {
 	if got, _ := os.ReadFile(filepath.Join(root, "order-1.txt")); string(got) != "the owner's own line\n" {
 		t.Fatalf("a stopped delivery changed the owner's file: %q", got)
 	}
+	// Once the owner takes his change back, merging the task again retries
+	// the delivery.
+	marshalGit(t, root, "reset", "--hard", "HEAD~1")
+	row, err = r.Store().GetMarshalRun(ctx, r.ProjectID(), first.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply, err = r.ManualRunStage(ctx, service, first.RunID, row.Revision, "merge", first.TaskID)
+	if err != nil || !strings.Contains(reply, "is delivered") {
+		t.Fatalf("merge again after the conflict = %q, %v", reply, err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(root, "order-1.txt")); string(got) != "done\n" {
+		t.Fatalf("the retried delivery is not on the branch: %q", got)
+	}
 }
 
 // An order given without files may change any top-level file or folder the
@@ -185,7 +199,13 @@ func TestManualMergeDeliveryStopsOnConflictingBranch(t *testing.T) {
 // missing parts filled, an empty one is refused.
 func TestManualOrderPlainLanguageDefaults(t *testing.T) {
 	_, r, _, _ := manualOrderFixture(t, func() bool { return true })
-	files, err := manualOrderScope(t.Context(), r.ProjectRoot())
+	root := r.ProjectRoot()
+	if err := os.WriteFile(filepath.Join(root, "CLAUDE.md"), []byte("rules\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	marshalGit(t, root, "add", "CLAUDE.md")
+	marshalGit(t, root, "commit", "-m", "instructions")
+	files, err := manualOrderScope(t.Context(), root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +213,7 @@ func TestManualOrderPlainLanguageDefaults(t *testing.T) {
 		t.Fatal("empty default scope")
 	}
 	for _, f := range files {
-		if strings.HasPrefix(f, ".marshal") || strings.Contains(f, "/") {
+		if strings.HasPrefix(f, ".marshal") || strings.Contains(f, "/") || marshal.ReservedPath(f) {
 			t.Fatalf("default scope entry %q", f)
 		}
 	}

@@ -5,7 +5,6 @@ package tui
 import (
 	"context"
 	"errors"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -35,7 +34,7 @@ func TestManualOrderAdmittedWhileStagesAndBuildsRun(t *testing.T) {
 	order := app.ManualOrder{Instructions: "Add a short usage example to README.md.", Files: []string{"README.md"}}
 	for _, want := range []string{"order-1", "order-2"} {
 		reply, err := w.manualOrderCommand(ctx, order)
-		if err != nil || !strings.Contains(reply, "Order task "+want) || !strings.Contains(reply, "added to a new run") {
+		if err != nil || !strings.Contains(reply, "Order task "+want) || !strings.Contains(reply, "added to a new run") || strings.Contains(reply, "did not start") {
 			t.Fatalf("order while a stage and a build run = %q, %v", reply, err)
 		}
 	}
@@ -45,48 +44,23 @@ func TestManualOrderAdmittedWhileStagesAndBuildsRun(t *testing.T) {
 	}
 }
 
-// A build gives up the session's reservation once its worker started, so the
-// next order or function does not wait; /marshal stop still reaches it.
-func TestDetachedBuildStaysStoppable(t *testing.T) {
+// A default-edition Manual function holds no session reservation, so the
+// next order or function does not wait for it; /marshal stop still reaches it.
+func TestDetachedManualFunctionStaysStoppable(t *testing.T) {
 	w := &Workspace{}
 	m := w.marshalSession()
-	ctx, holder, cancel, err := m.reserveWithHolder(context.Background(), marshal.OperationHolder{Kind: "build", Title: "Manual build"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	done := m.detachHolder(holder, cancel)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := m.trackDetached(cancel)
 	defer done()
 	if err := m.busyErrorIfBusy("order"); err != nil {
-		t.Fatalf("a detached build still holds the session: %v", err)
-	}
-	if ctx.Err() != nil {
-		t.Fatal("detaching cancelled the build")
+		t.Fatalf("a running Manual function holds the session: %v", err)
 	}
 	if reply := w.marshalStop(); !strings.Contains(reply, "Stopping") {
 		t.Fatalf("stop = %q", reply)
 	}
 	if !errors.Is(ctx.Err(), context.Canceled) {
-		t.Fatal("/marshal stop did not reach the detached build")
-	}
-}
-
-// A busy receipt for an owner order or Manual function never steers the
-// owner to stop the running work; other operations keep /marshal stop.
-func TestManualBusyReceiptDoesNotNameStop(t *testing.T) {
-	w := &Workspace{}
-	m := w.marshalSession()
-	_, holder, cancel, err := m.reserveWithHolder(context.Background(), marshal.OperationHolder{Kind: "review", Title: "Manual review"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer m.finishHolder(holder, cancel, false)
-	for kind, stop := range map[string]bool{"order": false, "merge": false, "build": false, "close": true, "approve": true} {
-		var refusal *marshal.RefusalError
-		if err := m.busyErrorIfBusy(kind); !errors.As(err, &refusal) {
-			t.Fatalf("%s: %v", kind, err)
-		} else if got := slices.Contains(refusal.Receipt.NextCommands, "/marshal stop"); got != stop {
-			t.Fatalf("%s receipt names /marshal stop = %t", kind, got)
-		}
+		t.Fatal("/marshal stop did not reach the running Manual function")
 	}
 }
 

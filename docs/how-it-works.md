@@ -63,10 +63,11 @@ Each order is its own run with one task, and its build starts at once; no
 architecture or project contract is needed. An order may be plain language:
 only what to do is required. A missing title, acceptance criterion, file list
 or check is filled in (an order without files may change any top-level file or
-folder the project tracks; a new top-level file must be named; an order without
+folder the project tracks, except governance, CI and agent instruction files; a
+new top-level file must be named; an order without
 a check builds without running one). Orders never wait for each other: you can
-give the next order while earlier ones build or wait, and their builds run side
-by side. No provider check runs first: a worker provider MARSHAL never checked
+give the next order while earlier ones build or wait, their builds run side
+by side, and a review or merge of one order does not wait for another. No provider check runs first: a worker provider MARSHAL never checked
 builds in reduced mode, as its own CLI would. When a build cannot start, the
 chat's answer and the Board's **From you** line say why and what fixes it.
 

@@ -125,7 +125,7 @@ func TestManualChatProposalStagesAndOrders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.State != "applied" || !strings.Contains(r.Reason, "added to a new run") || !strings.Contains(r.Reason, "a review first is optional") ||
+	if r.State != "applied" || !strings.Contains(r.Reason, "added to a new run and a worker is building it now") || !strings.Contains(r.Reason, "a review first is optional") ||
 		strings.Contains(r.Reason, "could not be checked") || strings.Contains(r.Reason, "RUN-") || strings.Contains(r.Reason, "exit_code") || strings.Contains(r.Reason, "then merge it") {
 		t.Fatalf("order receipt = %+v", r)
 	}

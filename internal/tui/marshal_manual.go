@@ -27,6 +27,25 @@ const manualPlanningUsage = `  /marshal plan [<goal>]           Save requirement
   y on Home                        Do the next step From you names
 `
 
+// manualFreeUsage is the default edition's Manual usage: a merge accepts and
+// delivers, so review, check and close are optional.
+const manualFreeUsage = `  /marshal plan [<goal>]           Save requirements and design for the goal
+  /marshal tasks [import]          Generate tasks or import the bound draft
+  /marshal build <task>            Build one task and collect its hand-in
+  /marshal review <task>           Review one hand-in (optional)
+  /marshal merge <task>            Put the task's work on your branch (accepts it)
+  /marshal check                   Run the final check (optional)
+  /marshal close                   Deliver the run (optional: the last merge delivers)
+  y on Home                        Do the next step From you names
+`
+
+func manualUsage() string {
+	if marshal.ManualSafeguardsOptional {
+		return manualFreeUsage
+	}
+	return manualPlanningUsage
+}
+
 func (w *Workspace) manualMode(ctx context.Context) (bool, error) {
 	w.mu.RLock()
 	rt := w.runtime
@@ -426,19 +445,37 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 			return "", err
 		}
 	}
-	runCtx, holder, cancel, err := w.reserveMarshalOperationAs(ctx, marshal.OperationHolder{RunID: id, TaskID: task, Kind: stage, Title: "Manual " + stage})
-	if err != nil {
-		return "", err
-	}
+	var runCtx context.Context
+	var cancel context.CancelFunc
 	keepNativeTurn := false
-	detached := func() {}
-	defer func() {
-		if !m.finishHolder(holder, cancel, keepNativeTurn) {
-			// The build gave up the reservation when its worker started.
-			detached()
-			cancel()
+	if marshal.ManualSafeguardsOptional {
+		// Default edition: a Manual function holds no session-wide
+		// reservation, so the owner's next order or function never waits for
+		// a build or a review of another order. Functions on the same run
+		// take turns on that run's own lock. /marshal stop and shutdown still
+		// reach it.
+		if runCtx, cancel, err = w.manualOrderContext(ctx); err != nil {
+			return "", err
 		}
-	}()
+		done := m.trackDetached(cancel)
+		defer func() {
+			done()
+			if keepNativeTurn {
+				m.mu.Lock()
+				m.nativeCancels = append(m.nativeCancels, cancel)
+				m.mu.Unlock()
+				return
+			}
+			cancel()
+		}()
+	} else {
+		var holder string
+		runCtx, holder, cancel, err = w.reserveMarshalOperationAs(ctx, marshal.OperationHolder{RunID: id, TaskID: task, Kind: stage, Title: "Manual " + stage})
+		if err != nil {
+			return "", err
+		}
+		defer func() { m.finishHolder(holder, cancel, keepNativeTurn) }()
+	}
 	stop := context.AfterFunc(ctx, ownerStop(ctx, cancel))
 	defer stop()
 	// The operation context has its own cancellation, so carry the runtime
@@ -452,11 +489,6 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 		runCtx = app.WithManualBuildHooks(runCtx, func() {
 			began.Store(true)
 			w.clearManualRefusal(id, task)
-			if marshal.ManualSafeguardsOptional {
-				// Default edition: the worker runs on its own; the owner's
-				// next order or function does not wait for it.
-				detached = m.detachHolder(holder, cancel)
-			}
 		}, nil)
 	}
 	stopProgress := w.trackManualBuild(m, service, id, provider, stage, task)
