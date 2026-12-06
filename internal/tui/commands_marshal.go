@@ -1260,9 +1260,9 @@ func (m *marshalSession) currentBlocker() *marshal.OperationHolder {
 
 func (m *marshalSession) busyErrorLocked(_ string) error {
 	return marshal.NewRefusalError(marshal.RefusalReceipt{
-		Code:         marshal.RefusalCodeBusy,
-		Blocker:      m.currentBlockerLocked(),
-		Effects:      marshal.EffectsNone,
+		Code:    marshal.RefusalCodeBusy,
+		Blocker: m.currentBlockerLocked(),
+		Effects: marshal.EffectsNone,
 		// Wait, never stop: this refusal reaches the Marshal model too, and
 		// "/marshal stop" read as the next step stopped running work.
 		NextCommands: []string{"/marshal status"},
