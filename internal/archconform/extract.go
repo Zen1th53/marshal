@@ -71,6 +71,7 @@ type Import struct {
 	// the undecided part of the import separately.
 	goTargets      []string
 	goBuildUnknown bool
+	goAlias        string
 }
 
 // FileFacts is what Marshal extracted from one source file.
@@ -85,7 +86,9 @@ type FileFacts struct {
 	// language's own toolchain ignores.
 	Note string `json:"note,omitempty"`
 
-	goBuild goFileBuild
+	goBuild       goFileBuild
+	goPackageName string
+	goSelectors   map[string][]string
 }
 
 // Extraction is every checkable fact of one snapshot: for each in-scope
@@ -285,9 +288,12 @@ func (s *Snapshot) goFacts(file, text string, opt ExtractOptions, facts *FileFac
 	if f == nil {
 		return
 	}
-	var names map[string][]string
-	if opt.Names && len(text) <= namesByteLimit {
-		names = goUsedNames(file, text)
+	if f.Name != nil {
+		facts.goPackageName = strings.Clone(f.Name.Name)
+	}
+	readNames := opt.Names && len(text) <= namesByteLimit && len(f.Imports) > 0
+	if readNames {
+		facts.goSelectors = goSelectors(file, text)
 	}
 	modules := s.goModuleSet(own)
 	for _, spec := range f.Imports {
@@ -304,7 +310,9 @@ func (s *Snapshot) goFacts(file, text string, opt ExtractOptions, facts *FileFac
 			site.External = true
 		default:
 			site.Package = dir
-			site.Names = names[p]
+			if readNames && spec.Name != nil {
+				site.goAlias = spec.Name.Name
+			}
 		}
 		facts.Imports = append(facts.Imports, site)
 	}

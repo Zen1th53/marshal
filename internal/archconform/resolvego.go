@@ -9,7 +9,6 @@ import (
 	"go/token"
 	"path"
 	"sort"
-	"strconv"
 	"strings"
 )
 
@@ -161,35 +160,12 @@ lines:
 	return all, nil
 }
 
-// goUsedNames are the names a file uses from each of its imports
-// (pkg.Name), by import path, each name once, in name order. They are text
-// for a connection's description only: no edge depends on them. A file that
-// does not parse whole gives none.
-func goUsedNames(file, text string) map[string][]string {
+// goSelectors collects selectors whose receiver could name an import.
+// Resolution matches those identifiers to the aliases or package clauses
+// proved by the repository. A file that does not parse whole gives none.
+func goSelectors(file, text string) map[string][]string {
 	f, err := parser.ParseFile(token.NewFileSet(), file, text, 0)
 	if err != nil || f == nil {
-		return nil
-	}
-	local := map[string]string{} // the name the file uses for an import -> its path
-	for _, spec := range f.Imports {
-		p, err := strconv.Unquote(spec.Path.Value)
-		if err != nil {
-			continue
-		}
-		name := path.Base(p)
-		if spec.Name != nil {
-			name = spec.Name.Name
-		} else if strings.HasPrefix(name, "v") && len(name) > 1 && strings.Trim(name[1:], "0123456789") == "" {
-			// A major-version directory ("example.com/lib/v2") is not the
-			// package name.
-			name = path.Base(path.Dir(p))
-		}
-		if name == "_" || name == "." {
-			continue
-		}
-		local[name] = p
-	}
-	if len(local) == 0 {
 		return nil
 	}
 	// Imports belong to the file scope. The parser resolves declarations
@@ -205,21 +181,19 @@ func goUsedNames(file, text string) map[string][]string {
 			return true
 		}
 		if x, ok := sel.X.(*ast.Ident); ok && unresolved[x] {
-			if p, imported := local[x.Name]; imported {
-				if seen[p] == nil {
-					seen[p] = map[string]bool{}
-				}
-				seen[p][sel.Sel.Name] = true
+			if seen[x.Name] == nil {
+				seen[x.Name] = map[string]bool{}
 			}
+			seen[x.Name][sel.Sel.Name] = true
 		}
 		return true
 	})
 	out := map[string][]string{}
-	for p, names := range seen {
+	for receiver, names := range seen {
 		for name := range names {
-			out[p] = append(out[p], name)
+			out[receiver] = append(out[receiver], name)
 		}
-		sort.Strings(out[p])
+		sort.Strings(out[receiver])
 	}
 	return out
 }

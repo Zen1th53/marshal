@@ -237,6 +237,19 @@ func TestGoReviewConnectionNames(t *testing.T) {
 	}
 }
 
+func TestGoConnectionNamesUseTheDeclaredPackageName(t *testing.T) {
+	files := map[string]string{
+		"go.mod":         "module example.org/app\n",
+		"main.go":        "package main\nimport \"example.org/app/cache\"\nfunc main() { disk.Real(); cache.Ghost() }\n",
+		"globals.go":     "package main\nvar cache struct{ Ghost func() }\n",
+		"cache/cache.go": "package disk\nfunc Real() {}\n",
+	}
+	c := skeletonOf(t, files, SkeletonOptions{}).Contract
+	if len(c.Connections) != 1 || c.Connections[0].Carries != "Real" {
+		t.Fatalf("connections %+v", c.Connections)
+	}
+}
+
 func TestGoReviewBuildHeader(t *testing.T) {
 	for _, tc := range []struct{ name, header, constraint string }{
 		{name: "BOM", header: "\ufeff//go:build windows\n", constraint: "windows"},

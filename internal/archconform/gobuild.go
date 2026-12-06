@@ -154,8 +154,9 @@ type goFileBuild struct {
 }
 
 type goPackageBuild struct {
-	targets []string
-	unknown bool
+	targets     []string
+	packageName string
+	unknown     bool
 }
 
 type goPackageBuildKey struct {
@@ -247,6 +248,11 @@ func (s *Snapshot) resolveGoBuilds(facts map[string]*FileFacts) error {
 					}
 					switch {
 					case matches == goBuildYes && known:
+						if len(build.targets) == 0 {
+							build.packageName = f.goPackageName
+						} else if build.packageName != f.goPackageName {
+							build.packageName = ""
+						}
 						build.targets = append(build.targets, target)
 					case matches != goBuildNo:
 						build.unknown = true
@@ -255,6 +261,12 @@ func (s *Snapshot) resolveGoBuilds(facts map[string]*FileFacts) error {
 				byPackage[key] = build
 			}
 			site.goTargets = build.targets
+			switch {
+			case site.goAlias != "":
+				site.Names = one.goSelectors[site.goAlias]
+			case !build.unknown:
+				site.Names = one.goSelectors[build.packageName]
+			}
 			if build.unknown {
 				if len(build.targets) == 0 {
 					site.Package, site.Unknown = "", ReasonGoBuildUndecided
@@ -263,6 +275,7 @@ func (s *Snapshot) resolveGoBuilds(facts map[string]*FileFacts) error {
 				}
 			}
 		}
+		one.goSelectors = nil
 	}
 	return readErr
 }
