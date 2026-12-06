@@ -311,8 +311,9 @@ func (r *textTransport) sent() []chattransport.Turn {
 func (r *textTransport) Close() error      { return nil }
 func (r *textTransport) SessionID() string { return "" }
 
-// Closing a Manual run puts the card on the Board and types nothing into
-// the chat; a close without the final check is never called verified.
+// Closing a Manual run shows it as done on the Board, opens no "what next?"
+// card (nothing is asked of the owner) and types nothing into the chat; a
+// close without the final check is never called verified.
 func TestManualRunCloseSendsNoChatNotice(t *testing.T) {
 	w := emptyBoardWorkspace(t)
 	tr := &textTransport{}
@@ -329,9 +330,25 @@ func TestManualRunCloseSendsNoChatNotice(t *testing.T) {
 	cur.run.Settings.WorkMode = marshal.WorkModeManual
 	cur.run.DeliveryKind = "manual_unverified"
 	w.noteRunClosed(prev, cur)
-	card := w.currentNext()
-	if card == nil || !strings.Contains(card.line(), "merged (not verified)") || strings.Contains(card.line(), "verified and merged") {
-		t.Fatalf("Manual close card = %+v", card)
+	if card := w.currentNext(); card != nil {
+		t.Fatalf("Manual close opened a what-next card: %+v", card)
+	}
+	done := cur.Board
+	done.Tasks = slices.Clone(done.Tasks)
+	for i := range done.Tasks {
+		done.Tasks[i].State = "merged"
+	}
+	in := flowIn{hasRun: true, panel: cur, run: cur.run, manual: true, v: boardVisual{board: done}}
+	if work := flowWork(in); !strings.Contains(work, "merged (not verified)") {
+		t.Fatalf("Manual close without the final check reads %q on the Now line", work)
+	}
+	if from, ok := fromYou(in); from != "nothing" || !ok {
+		t.Fatalf("Manual close asks the owner: %q", from)
+	}
+	card := newNextCard(cur.Board.Run)
+	card.Unverified = true
+	if !strings.Contains(card.line(), "merged (not verified)") || strings.Contains(card.line(), "verified and merged") {
+		t.Fatalf("unverified card line = %q", card.line())
 	}
 	w.commandWG.Wait()
 	if sent := tr.sent(); len(sent) != 0 {

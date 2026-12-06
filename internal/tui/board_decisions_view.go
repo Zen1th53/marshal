@@ -292,9 +292,11 @@ func (w *Workspace) paintDecisionPane(v boardVisual, b vm.Board, cols, rows int)
 			content = append(content, "")
 		}
 	}
-	bottom := 1
+	status := v.statusRows(cols, rows)
+	under := max(1, len(status))
+	bottom := under
 	if rows >= 4 {
-		bottom = 2
+		bottom++
 	}
 	if room := rows - bottom; len(content) > room {
 		content = content[:max(0, room)]
@@ -306,16 +308,10 @@ func (w *Workspace) paintDecisionPane(v boardVisual, b vm.Board, cols, rows int)
 	for i, s := range content {
 		lines[i] = PadCell(Truncate(s, cols), cols)
 	}
-	if bottom == 2 {
-		lines[rows-2] = PadCell(v.fg("dim", " "+Truncate(keys, cols-1)), cols)
+	if bottom > under {
+		lines[rows-bottom] = PadCell(v.fg("dim", " "+Truncate(keys, cols-1)), cols)
 	}
-	status := v.status
-	if status == "" {
-		status = v.inboxPrompt
-	}
-	if status != "" {
-		lines[rows-1] = PadCell(" "+Truncate(status, cols-1), cols)
-	}
+	copy(lines[rows-under:], status)
 	if !v.unicode() {
 		return v.ascii(lines, cols)
 	}

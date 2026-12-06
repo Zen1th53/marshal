@@ -2830,6 +2830,7 @@ func (w *Workspace) prepareChatHistoryWatch(root string, watch *nativeHistoryWat
 		if bound {
 			w.observeAuthenticatedMarshalProposals(tr)
 			w.noteMarshalSaid(tr)
+			w.noteRequirementsConfirmedInChat(tr)
 			w.rememberChatTail(root, activeProvider, tr)
 		}
 		// Earlier or unbound conversations are never imported by this consumer.

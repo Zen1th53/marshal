@@ -48,6 +48,36 @@
   for each other installed provider in turn. It now offers the check only
   for the provider you chose; a worker order that really needs another
   provider checked still says so.
+- **Every question on the Board shows its keys.** In a 90-column pane
+  "Stop everything?" was cut before the key that confirms it. Each quit,
+  stop, retry and `y` question now names its keys first, and on the home, a
+  page and a focused card a long line wraps onto up to three rows instead of
+  being cut. A wrong key on the stop question says which keys do stop.
+- **A review is not a stall.** While the Marshal reviewed or checked a task
+  whose worker had finished, the Board said "NOT RUNNING · 0 workers" and
+  advised a stop and resume for minutes. The header and Now name the step
+  ("REVIEWING · top-words in review" in place of "0 workers"), the task row
+  says when a result is being checked, and the stall hint waits until no
+  Marshal-owned step runs.
+- **Manual: nothing is asked after a merged order.** The Board kept "the run
+  is done: choose what is next" on From you; a closed Manual run is now shown
+  as done and From you says nothing (Auto and the governed edition keep
+  their "what next?" card). A memory the Marshal offers to keep is marked
+  optional in Manual.
+- **Activity shows the latest event.** The home's Activity line showed the
+  oldest remembered event (the setup note) through build and merge, and the
+  Run page listed the oldest six.
+- **Long home lines are read whole.** The Manual next-step line was cut at 72
+  characters, the Execution line used internal words, and a paused run's
+  footer named an Enter that opens the chat on the home. They are written out
+  in plain words.
+- **The line after a detach names the command that works.** It said bare
+  `marshal` even when that name leads to another installed copy; it now names
+  the program you started (its full path when `PATH` leads elsewhere) and
+  says to run it in the project folder.
+- **Requirements are confirmed once.** After "confirm all" typed in the
+  Marshal chat, the Board still showed the same card and its key sent the
+  confirmation again. A confirmation in the chat now closes the card.
 
 ## 0.4.12
 

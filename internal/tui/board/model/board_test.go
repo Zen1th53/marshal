@@ -483,3 +483,72 @@ func TestFailedVerificationReadsPlain(t *testing.T) {
 		t.Fatalf("a reasoned stop lost its words: %q %q", b.Run.Paused, b.Run.Next)
 	}
 }
+
+// A v0.4.12 trial: the Board said "top-words building" and then NOT RUNNING
+// for the five minutes its review ran. The run publishes no snapshot between
+// a hand-in and the end of the review, so the snapshot still had the task
+// with its worker while the hand-in was already among the events.
+func TestHandInEventMovesAWorkingTaskToReview(t *testing.T) {
+	snap := Snapshot{RunID: "R1", Run: run(task("top-words", marshal.Dispatched), task("top-words-test", marshal.Queued))}
+	evs := []events.Event{
+		ev(1, events.EventTypeMarshalTaskDispatched, "top-words", nil),
+		ev(2, events.EventTypeMarshalTaskHandedIn, "top-words", nil),
+	}
+	state := func(b Board, id string) TaskRow {
+		for _, row := range b.Tasks {
+			if row.ID == id {
+				return row
+			}
+		}
+		t.Fatalf("no task %s", id)
+		return TaskRow{}
+	}
+	b := Project(snap, evs)
+	if row := state(b, "top-words"); row.State != TaskReview || !row.Since.Equal(evs[1].At) {
+		t.Fatalf("after the hand-in: %s since %s, want review since the hand-in", row.State, row.Since)
+	}
+	if row := state(b, "top-words-test"); row.State != TaskQueued {
+		t.Fatalf("the queued task moved to %s", row.State)
+	}
+	// Accepted: being merged. The same holds when the events arrive later.
+	accepted := Project(snap, evs[:1]).Tail(append(evs[1:], ev(3, events.EventTypeMarshalTaskAccepted, "top-words", nil)))
+	if row := state(accepted, "top-words"); row.State != TaskAccepted {
+		t.Fatalf("after the accept: %s, want accepted", row.State)
+	}
+	// A hand-in of an earlier attempt moves nothing once the task was sent
+	// back and dispatched again: the snapshot's worker is the one working.
+	again := append(evs, ev(3, events.EventTypeMarshalTaskReturned, "top-words", nil), ev(4, events.EventTypeMarshalTaskDispatched, "top-words", nil))
+	if row := state(Project(snap, again), "top-words"); row.State != TaskWorking || !row.Since.Equal(again[3].At) {
+		t.Fatalf("dispatched again: %s since %s, want working since the second dispatch", row.State, row.Since)
+	}
+	// A returned hand-in with no new dispatch yet shows the snapshot's state.
+	if row := state(Project(snap, again[:3]), "top-words"); row.State != TaskWorking {
+		t.Fatalf("returned: %s, want the snapshot's state", row.State)
+	}
+	// An amendment re-queues a task without a task event: its old hand-in
+	// must not put it back in review.
+	requeued := Snapshot{RunID: "R1", Run: run(task("top-words", marshal.Queued))}
+	if row := state(Project(requeued, evs), "top-words"); row.State != TaskQueued {
+		t.Fatalf("re-queued by an amendment: %s, want queued", row.State)
+	}
+}
+
+// The Marshal checks a finished worker's result before the hand-in is
+// recorded: that is its own work only while the run is driven and no worker
+// is on the task.
+func TestMarshalChecksAFinishedWorkersResult(t *testing.T) {
+	snap := Snapshot{RunID: "R1", Run: run(task("T-1", marshal.Dispatched)), Driving: true, Checking: []string{"T-1"}}
+	if !Project(snap, nil).MarshalChecks() {
+		t.Fatal("a driven run whose worker ended is checking its result")
+	}
+	undriven := snap
+	undriven.Driving = false
+	if Project(undriven, nil).MarshalChecks() {
+		t.Fatal("nothing checks a result while the run is not driven")
+	}
+	live := snap
+	live.Workers = []Worker{{ID: "codex-1", TaskID: "T-1"}}
+	if Project(live, nil).MarshalChecks() {
+		t.Fatal("a task a worker is on is not being checked")
+	}
+}
