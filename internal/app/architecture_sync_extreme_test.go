@@ -3,6 +3,7 @@
 package app
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -69,9 +70,55 @@ func TestUnusedDependencyIsCountedAndChangesNoStatus(t *testing.T) {
 	if after.Status != before.Status || after.Failures != before.Failures {
 		t.Fatalf("a sync item changed the verdict: %s/%d -> %s/%d", before.Status, before.Failures, after.Status, after.Failures)
 	}
+	if offer := architectureDrift(before, nil, architectureworkspace.Records{}).Revision; offer != nil {
+		t.Fatalf("a revision offered with nothing to settle: %+v", offer)
+	}
 	drift := architectureDrift(after, nil, architectureworkspace.Records{})
 	if drift.Sync != 1 || drift.State == architectureworkspace.DriftDrifted {
 		t.Fatalf("drift = %+v", drift)
+	}
+	// The Web offers the revision Marshal can write from the code.
+	if offer := drift.Revision; offer == nil || *offer != (architectureworkspace.RevisionOffer{Unused: 1}) {
+		t.Fatalf("offer = %+v", offer)
+	}
+}
+
+// The offer counts what a generated revision would settle and leaves a new
+// use to the owner; a legacy architecture is offered its adoption.
+func TestRevisionOfferCountsWhatTheCheckFound(t *testing.T) {
+	r, dir, draft := compileFixture(t)
+	ctx := t.Context()
+	legacy, err := r.ArchitectureConformance(ctx, "HEAD")
+	if err != nil || !legacy.Legacy {
+		t.Fatalf("the fixture's architecture is legacy: %+v %v", legacy.Legacy, err)
+	}
+	if offer := architectureDrift(legacy, nil, architectureworkspace.Records{}).Revision; offer == nil || *offer != (architectureworkspace.RevisionOffer{Adoption: true}) {
+		t.Fatalf("legacy offer = %+v", offer)
+	}
+	compiled, _ := compileDraft(t, r, draft)
+	acceptWatchContract(t, r, compiled, "offer")
+	// The store starts using the API from two files, a folder nobody owns
+	// appears, and the scripts are gone.
+	writeRepoFile(t, dir, "internal/store/s.go", storeUsesAPI)
+	writeRepoFile(t, dir, "internal/store/t.go", "package store\n\nimport \"example.com/shop/internal/api\"\n\nvar T = api.Y\n")
+	writeRepoFile(t, dir, "jobs/run.go", "package jobs\n")
+	gitTest(t, dir, "rm", "-q", ".tools/gen.py")
+	gitTest(t, dir, "add", "internal/store", "jobs")
+	gitTest(t, dir, "commit", "-qm", "rewire")
+	report, err := r.ArchitectureConformance(ctx, "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.NewUses != 1 || report.FailureCounts[archconform.KindUndeclaredDependency] != 2 {
+		t.Fatalf("new uses = %d, counts %v", report.NewUses, report.FailureCounts)
+	}
+	offer := architectureDrift(report, nil, architectureworkspace.Records{}).Revision
+	if offer == nil || *offer != (architectureworkspace.RevisionOffer{NewUses: 1, Unowned: 1, Emptied: 1}) {
+		t.Fatalf("offer = %+v", offer)
+	}
+	// A check that could not run offers nothing.
+	if d := architectureDrift(report, errors.New("no check"), architectureworkspace.Records{}); d.Revision != nil {
+		t.Fatalf("offer without a check: %+v", d.Revision)
 	}
 }
 

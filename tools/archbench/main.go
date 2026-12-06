@@ -15,6 +15,9 @@
 //	                                                writes the dependencies; the result is
 //	                                                checked and compared with the check's
 //	                                                own view of the code
+//	archbench sync <repo> <accepted.json> <out.json> [commit] [from:to ...]
+//	                                                the next revision Marshal writes from the
+//	                                                code, with no model; from:to allows a new use
 //	archbench uses <repo> <contract.json> [commit]  every use of another part under the
 //	                                                contract's grouping, with its import sites
 //	archbench symbols <repo> <commit> <file>...     the declarations a symbol anchor
@@ -56,6 +59,8 @@ func main() {
 		err = submit(args[0], args[1], args[2], optional(args, 3, "HEAD"))
 	case cmd == "create" && (len(args) == 2 || len(args) == 3):
 		err = create(args[0], args[1], optional(args, 2, "HEAD"))
+	case cmd == "sync" && len(args) >= 3:
+		err = syncCommand(args[0], args[1], args[2], args[3:])
 	case cmd == "uses" && (len(args) == 2 || len(args) == 3):
 		err = uses(args[0], args[1], optional(args, 2, "HEAD"))
 	case cmd == "symbols" && len(args) >= 3:
@@ -76,7 +81,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: archbench dump <repo> <out.json> [commit] | check <repo> <contract.json> [commit] | admit <repo> <contract.json> [commit] | submit <repo> <draft.json> <out.json> [commit] | create <repo> <out.json> [commit] | uses <repo> <contract.json> [commit] | symbols <repo> <commit> <file>... | fixture <name> <dir> | fixtures")
+	fmt.Fprintln(os.Stderr, "usage: archbench dump <repo> <out.json> [commit] | check <repo> <contract.json> [commit] | admit <repo> <contract.json> [commit] | submit <repo> <draft.json> <out.json> [commit] | create <repo> <out.json> [commit] | sync <repo> <accepted.json> <out.json> [commit] [from:to ...] | uses <repo> <contract.json> [commit] | symbols <repo> <commit> <file>... | fixture <name> <dir> | fixtures")
 	os.Exit(2)
 }
 
@@ -536,6 +541,108 @@ func createContract(tree archconform.Tree) (createOut, projectcontext.Contract, 
 	out.Precision, out.Recall = score.Precision, score.Recall
 	out.Seconds = time.Since(started).Seconds()
 	return out, c, nil
+}
+
+// syncOut is the revision Marshal writes from the code and how its
+// dependencies compare with every use the code has.
+type syncOut struct {
+	Changed      bool                       `json:"changed"`
+	Adopted      bool                       `json:"adopted"`
+	Dropped      []archconform.Pair         `json:"dropped"`
+	Built        []archconform.Pair         `json:"built"`
+	NewUses      []archconform.PairSites    `json:"new_uses"`
+	Allowed      []archconform.Pair         `json:"allowed"`
+	Counts       []archconform.CountChange  `json:"counts"`
+	Removed      []string                   `json:"removed"`
+	DroppedPaths []string                   `json:"dropped_paths"`
+	Proposed     []archconform.ProposedPart `json:"proposed"`
+	NeedsReview  []string                   `json:"needs_review"`
+	Problems     []string                   `json:"problems"`
+	Status       archconform.Status         `json:"status"`
+	Failures     map[string]int             `json:"failures"`
+	Unknown      map[string]int             `json:"unknown"`
+	Sync         int                        `json:"sync"`
+	Dependencies int                        `json:"dependencies"`
+	Uses         int                        `json:"uses"`
+	Precision    float64                    `json:"precision"`
+	Recall       float64                    `json:"recall"`
+	Bytes        int                        `json:"bytes"`
+	Reason       string                     `json:"reason"`
+	Seconds      float64                    `json:"seconds"`
+}
+
+func syncCommand(repo, acceptedPath, outPath string, rest []string) error {
+	accepted, err := readContract(acceptedPath)
+	if err != nil {
+		return err
+	}
+	commit := "HEAD"
+	var opt archconform.SyncOptions
+	for _, arg := range rest {
+		if from, to, ok := strings.Cut(arg, ":"); ok {
+			opt.Allow = append(opt.Allow, archconform.Pair{From: from, To: to})
+		} else {
+			commit = arg
+		}
+	}
+	tree, err := commitTree(context.Background(), repo, commit)
+	if err != nil {
+		return err
+	}
+	out, revision, err := syncContract(accepted, tree, opt)
+	if err != nil {
+		return err
+	}
+	raw, err := json.Marshal(revision)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(outPath, raw, 0o644); err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(out)
+}
+
+func syncContract(accepted projectcontext.Contract, tree archconform.Tree, opt archconform.SyncOptions) (syncOut, projectcontext.Contract, error) {
+	started := time.Now()
+	x, err := archconform.Extract(tree, archconform.ExtractOptions{Names: true})
+	if err != nil {
+		return syncOut{}, accepted, err
+	}
+	r, err := archconform.SyncExtraction(accepted, x, opt)
+	if err != nil {
+		return syncOut{}, accepted, err
+	}
+	out := syncOut{Changed: r.Changed, Adopted: r.Adopted, Dropped: r.Dropped, Built: r.Built, NewUses: r.NewUses, Allowed: r.Allowed, Counts: r.Counts, Removed: r.Removed,
+		DroppedPaths: r.DroppedPaths, Proposed: r.Proposed, NeedsReview: r.NeedsReview, Problems: r.Admission.Problems(), Status: r.Report.Status, Failures: map[string]int{},
+		Unknown: r.Report.UnknownCounts, Sync: len(r.Report.Sync), Bytes: r.Bytes, Reason: r.Contract.RevisionReason}
+	for _, f := range r.Report.Findings {
+		out.Failures[f.Kind]++
+	}
+	// The revision's dependencies against every use the code has.
+	declared := map[archconform.Pair]bool{}
+	for _, v := range r.Contract.Components {
+		for _, d := range v.Dependencies {
+			declared[archconform.Pair{From: v.ID, To: d}] = true
+		}
+	}
+	observed := archconform.Uses(r.Contract, x)
+	hit := 0
+	for _, p := range observed {
+		if declared[p] {
+			hit++
+		}
+	}
+	out.Dependencies, out.Uses = len(declared), len(observed)
+	out.Precision, out.Recall = 1, 1
+	if len(declared) > 0 {
+		out.Precision = float64(hit) / float64(len(declared))
+	}
+	if len(observed) > 0 {
+		out.Recall = float64(hit) / float64(len(observed))
+	}
+	out.Seconds = time.Since(started).Seconds()
+	return out, r.Contract, nil
 }
 
 // uses prints every use of another part under a contract's grouping with

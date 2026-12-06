@@ -275,6 +275,10 @@ type ArchitectureConformance struct {
 	// counts all of them; Sync shows the first.
 	Sync      []archconform.Finding `json:"sync,omitempty"`
 	SyncCount int                   `json:"sync_count,omitempty"`
+	// FailureCounts counts every failed rule by kind, before any display
+	// cap; NewUses counts the pairs of parts behind the undeclared uses.
+	FailureCounts map[string]int `json:"failure_counts,omitempty"`
+	NewUses       int            `json:"new_uses,omitempty"`
 }
 
 const (
@@ -373,6 +377,17 @@ func (r *Runtime) checkArchitectureConformance(ctx context.Context, contract pro
 			shown = append(shown, f)
 		}
 	}
+	pairs := map[archconform.Pair]bool{}
+	for _, f := range report.Findings {
+		if out.FailureCounts == nil {
+			out.FailureCounts = map[string]int{}
+		}
+		out.FailureCounts[f.Kind]++
+		if f.Kind == archconform.KindUndeclaredDependency {
+			pairs[archconform.Pair{From: f.Part, To: f.Uses}] = true
+		}
+	}
+	out.NewUses = len(pairs)
 	for _, f := range shown {
 		if len(out.Findings) == conformanceFindingLimit {
 			out.MoreFindings++

@@ -13,6 +13,19 @@
   as structure only; the Marshal is asked to name and describe the parts and
   may merge sibling parts. `marshal architecture create` prints the draft
   and `--register` makes it the pending architecture.
+- **Marshal writes the next revision from the code.** After a code change,
+  `marshal architecture sync` writes the next revision of the accepted
+  architecture with no model: it keeps the grouping, names and texts,
+  writes the dependencies and source-file counts the code has, drops a
+  dependency no import uses, removes a part with no source left, adds a part
+  for source no part owns and marks a sentence whose code is gone
+  `needs review`. It never decides a new dependency: a use the accepted
+  architecture does not allow is listed with its import sites, and you
+  allow it (`--allow from:to`) or return the change to the worker.
+  `--register` makes the revision the pending architecture, accepted like
+  any other. The Board's Architecture page offers **Review generated
+  revision** when the check found something it settles. The same command
+  adopts a legacy architecture into the exact rules.
 - **The check reads both directions.** A dependency the accepted
   architecture declares and no import uses any more is listed as
   `unused_dependency` in a new sync list: out of date, never a failure. It
@@ -233,6 +246,16 @@
 
 ### Changed
 
+- **The Auto change check reads both whole trees when resolution can
+  change.** A change that touches `go.mod`, `go.work`, `tsconfig*.json`,
+  `jsconfig.json`, `package.json`, `pyproject.toml`, `setup.cfg`, an
+  `__init__.py`, or adds or deletes a source file can make an import in a
+  file it never touched name another part. Before, only the changed files
+  were read, so such a use was not seen until the whole-tree check. For an
+  architecture held to the exact rules both trees are now read, and what
+  the change introduced is the difference between their undeclared uses, so
+  a new violation on an already DRIFTED tree is named by itself. No new
+  kind of finding blocks a change.
 - **An architecture accepted before this release is legacy.** It keeps the
   rules it was accepted under (first part to list a path owns it; `testdata`,
   `build`, `dist`, `third_party` and dot-directories out of scope), and the

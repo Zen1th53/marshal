@@ -92,6 +92,29 @@ type Drift struct {
 	// Sync counts accepted statements the code no longer needs, such as a
 	// dependency no import uses. They are out of date, not failures.
 	Sync int `json:"sync,omitempty"`
+	// Revision is set when a revision Marshal writes from the code would
+	// settle something the check found.
+	Revision *RevisionOffer `json:"revision,omitempty"`
+}
+
+// RevisionOffer is what a revision Marshal can write from the code, with no
+// model, would settle, as the check of the commit shows it. The owner
+// reviews and accepts that revision as any other; nothing here is forced.
+type RevisionOffer struct {
+	// Unused counts accepted dependencies no import uses any more,
+	// Unowned source files no part owns, Emptied parts with no source file
+	// left and Anchors cited places that are gone.
+	Unused  int `json:"unused,omitempty"`
+	Unowned int `json:"unowned,omitempty"`
+	Emptied int `json:"emptied,omitempty"`
+	Anchors int `json:"anchors,omitempty"`
+	// NewUses counts uses of another part the accepted architecture does
+	// not allow. Marshal does not decide them: the owner allows them in
+	// the revision or returns the change to the worker.
+	NewUses int `json:"new_uses,omitempty"`
+	// Adoption is set for an architecture accepted before the exact
+	// rules: the revision holds it to them.
+	Adoption bool `json:"adoption,omitempty"`
 }
 
 // Grouping is three figures of the accepted architecture at the checked

@@ -409,3 +409,70 @@ func TestCheckNoticesWhatStopsBeingTrueInEveryFixture(t *testing.T) {
 		})
 	}
 }
+
+// TestSyncRestoresEveryFixtureWithNoModel accepts the compiled partition of
+// every fixture with one dependency nothing backs and one real dependency
+// left out, and lets Marshal write the next revision: the unbacked one is
+// dropped, the missing one is left to the owner with its import sites, and
+// once the owner allows it the revision declares exactly what the code uses.
+func TestSyncRestoresEveryFixtureWithNoModel(t *testing.T) {
+	for _, name := range fixtureNames() {
+		t.Run(name, func(t *testing.T) {
+			_, tree := fixtureTree(t, name)
+			x, err := archconform.Extract(tree, archconform.ExtractOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, accepted, err := submitContract(PartitionContract(x.Snapshot().Sources()), tree)
+			if err != nil {
+				t.Fatal(err)
+			}
+			clean, _, err := syncContract(accepted, tree, archconform.SyncOptions{})
+			if err != nil || clean.Changed || len(clean.NewUses) != 0 || clean.Precision != 1 || clean.Recall != 1 {
+				t.Fatalf("an unchanged fixture gives a revision: %+v %v", clean, err)
+			}
+			// Take one real dependency away and add one nothing backs.
+			var taken, fake *archconform.Pair
+			for i := range accepted.Components {
+				v := &accepted.Components[i]
+				if taken == nil && len(v.Dependencies) > 0 {
+					taken = &archconform.Pair{From: v.ID, To: v.Dependencies[0]}
+					v.Dependencies = v.Dependencies[1:]
+				}
+			}
+			uses := map[archconform.Pair]bool{}
+			for _, p := range archconform.Uses(accepted, x) {
+				uses[p] = true
+			}
+			for i := range accepted.Components {
+				for j := range accepted.Components {
+					p := archconform.Pair{From: accepted.Components[i].ID, To: accepted.Components[j].ID}
+					if fake == nil && i != j && !uses[p] && !strings.HasPrefix(p.To, p.From+"/") && !strings.HasPrefix(p.From, p.To+"/") {
+						fake = &p
+						accepted.Components[i].Dependencies = append(accepted.Components[i].Dependencies, p.To)
+					}
+				}
+			}
+			if taken == nil || fake == nil {
+				t.Skip("the fixture has no dependency to take or no free pair")
+			}
+			out, _, err := syncContract(accepted, tree, archconform.SyncOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(out.Dropped) != 1 || out.Dropped[0] != *fake || len(out.NewUses) != 1 || out.NewUses[0].Pair != *taken || len(out.NewUses[0].Sites) == 0 || out.Precision != 1 || out.Recall == 1 {
+				t.Fatalf("revision without the owner: %+v", out)
+			}
+			allowed, revision, err := syncContract(accepted, tree, archconform.SyncOptions{Allow: []archconform.Pair{*taken}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(allowed.Problems) != 0 || len(allowed.NewUses) != 0 || allowed.Precision != 1 || allowed.Recall != 1 || len(allowed.Failures) != 0 || allowed.Sync != 0 {
+				t.Fatalf("revision with the owner's allow: %+v", allowed)
+			}
+			if again, _, err := syncContract(revision, tree, archconform.SyncOptions{}); err != nil || again.Changed {
+				t.Fatalf("the revision is not a fixed point: %+v %v", again, err)
+			}
+		})
+	}
+}

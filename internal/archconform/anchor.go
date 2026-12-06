@@ -274,6 +274,15 @@ var quotedPathShape = regexp.MustCompile(`^[A-Za-z0-9_.@-][A-Za-z0-9_.@/*#:$-]*$
 // A symbol, a line reference and a trailing "/", "/*" or "/**" are left off.
 func (s *Snapshot) quotedPaths(text string) []string {
 	var out []string
+	for _, q := range s.quoted(text) {
+		out = append(out, q[1])
+	}
+	return out
+}
+
+// quoted is quotedPaths with the quoted word as it is written: [word, path].
+func (s *Snapshot) quoted(text string) [][2]string {
+	var out [][2]string
 	for _, m := range quotedPath.FindAllStringSubmatch(text, -1) {
 		word := m[1]
 		if !strings.Contains(word, "/") || !quotedPathShape.MatchString(word) || strings.Contains(word, "..") || strings.Contains(word, "://") {
@@ -291,20 +300,47 @@ func (s *Snapshot) quotedPaths(text string) []string {
 		word = clean(word)
 		first, _, _ := strings.Cut(word, "/")
 		if s.isDir[first] || s.isFile[first] {
-			out = append(out, word)
+			out = append(out, [2]string{m[1], word})
 		}
 	}
 	return out
 }
 
+// NeedsReview starts a source anchor or a lifecycle source whose code is
+// not where the accepted architecture said: Marshal marks the sentence
+// when it writes the next revision, and the owner or a model writes the
+// new anchor. Submit admits the mark; the check counts it as undecided,
+// never as a pass.
+const NeedsReview = "needs review: "
+
 // unresolvedAnchors leaves out the anchors that start with a file or a
 // directory of the tree: they name a path that exists, and nothing more
-// about them can be checked.
+// about them can be checked. An anchor marked NeedsReview is left out too;
+// the check lists it on its own.
 func (s *Snapshot) unresolvedAnchors(anchors []string) []string {
 	var out []string
 	for _, a := range anchors {
+		if strings.HasPrefix(a, NeedsReview) {
+			continue
+		}
 		if head := clean(anchorHead(a)); !s.isFile[head] && !s.isDir[head] {
 			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// marked are the anchors and lifecycle sources of c that wait for review.
+func markedForReview(c projectcontext.Contract) []string {
+	var out []string
+	for _, a := range c.SourceAnchors {
+		if strings.HasPrefix(a, NeedsReview) {
+			out = append(out, a)
+		}
+	}
+	for _, l := range c.Logic {
+		if strings.HasPrefix(l.Source, NeedsReview) {
+			out = append(out, l.Source)
 		}
 	}
 	return out
@@ -346,7 +382,7 @@ func (s *Snapshot) anchorProblems(c projectcontext.Contract) ([]string, error) {
 	}
 	describe("source anchor", findings)
 	for _, l := range c.Logic {
-		if s.isFile[clean(anchorHead(l.Source))] {
+		if s.isFile[clean(anchorHead(l.Source))] || strings.HasPrefix(l.Source, NeedsReview) {
 			continue
 		}
 		findings, err := checkAnchors([]string{l.Source}, s.files, s.read, true)
@@ -355,26 +391,10 @@ func (s *Snapshot) anchorProblems(c projectcontext.Contract) ([]string, error) {
 		}
 		describe("source of lifecycle "+l.ID, findings)
 	}
-	planned := func(p string) bool {
-		for _, v := range c.Components {
-			if v.Removed {
-				continue
-			}
-			for _, declared := range v.Paths {
-				if dir, ok := projectcontext.DirectFiles(declared); ok {
-					declared = dir
-				}
-				if (p == declared || strings.HasPrefix(p, declared+"/") || strings.HasPrefix(declared, p+"/")) && !s.isDir[declared] && !s.isFile[declared] {
-					return true
-				}
-			}
-		}
-		return false
-	}
 	seen := map[string]bool{}
 	quoted := func(where, text string) {
 		for _, p := range s.quotedPaths(text) {
-			if s.isFile[p] || s.isDir[p] || planned(p) || seen[where+"\x00"+p] {
+			if s.isFile[p] || s.isDir[p] || s.planned(c, p) || seen[where+"\x00"+p] {
 				continue
 			}
 			seen[where+"\x00"+p] = true
@@ -408,4 +428,23 @@ func (s *Snapshot) anchorProblems(c projectcontext.Contract) ([]string, error) {
 	}
 	sort.Strings(out)
 	return out, nil
+}
+
+// planned reports whether p lies in a place a part declares where nothing
+// is built yet.
+func (s *Snapshot) planned(c projectcontext.Contract, p string) bool {
+	for _, v := range c.Components {
+		if v.Removed {
+			continue
+		}
+		for _, declared := range v.Paths {
+			if dir, ok := projectcontext.DirectFiles(declared); ok {
+				declared = dir
+			}
+			if (p == declared || strings.HasPrefix(p, declared+"/") || strings.HasPrefix(declared, p+"/")) && !s.isDir[declared] && !s.isFile[declared] {
+				return true
+			}
+		}
+	}
+	return false
 }

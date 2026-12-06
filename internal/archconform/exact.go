@@ -360,6 +360,9 @@ func CheckExtraction(c projectcontext.Contract, x *Extraction) (Report, error) {
 			}
 		}
 	}
+	for _, a := range markedForReview(c) {
+		r.Unknown = append(r.Unknown, Finding{Kind: KindUnverifiedAnchor, File: a, Reason: "marked for review"})
+	}
 	for _, f := range r.Unknown {
 		r.UnknownCounts[f.Kind]++
 	}

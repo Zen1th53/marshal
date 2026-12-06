@@ -46,6 +46,24 @@ context.snapshot.drift.sync=2;vm.runInContext('awDraw()',context);
 assert.ok($('aw-grouping').textContent.endsWith(' · 2 accepted dependencies are no longer used by the code (not a failure)'),$('aw-grouping').textContent);
 assert.equal($('aw-drift').attrs['data-state'],'PARTIAL','a sync item changed the state');
 delete context.snapshot.drift.sync;
+// The offer of a generated revision says what it would settle; its buttons
+// come from the action the Board offers, and a new use stays the owner's.
+assert.equal($('aw-revision').hidden,true,'offer shown with nothing to settle');
+const offered=[];context.teamButton=(cap,label,value)=>{offered.push([cap.op,label,value]);return new Element('button');};
+context.snapshot.drift.revision={unused:2,emptied:1,unowned:3,anchors:1};vm.runInContext('awDraw()',context);
+assert.equal($('aw-revision').hidden,false);
+assert.equal($('aw-revision-text').textContent,'The code moved on from the accepted architecture. Marshal can write the next revision from the code, with no model: it keeps the grouping, names and texts and drops 2 dependencies no import uses any more, removes 1 part with no source file left, adds parts for 3 source files no part owns, marks 1 cited place that is gone for review. You review the revision before any Accept; nothing changes until then.');
+assert.equal($('aw-revision-acts').children.length,0,'a button with no action offered');
+vm.runInContext('awSyncCap={op:"team/architecture.sync",target:{kind:"team",id:"architecture"}};awDraw()',context);
+assert.deepEqual(offered,[['team/architecture.sync','Review generated revision','review']]);
+offered.length=0;context.snapshot.drift.revision={new_uses:2,unused:1};vm.runInContext('awDraw()',context);
+assert.ok($('aw-revision-text').textContent.includes("2 uses of another part are not allowed by the accepted architecture. That is your decision, not Marshal's: allow them in the revision, or return the change to the worker."),$('aw-revision-text').textContent);
+assert.deepEqual(offered,[['team/architecture.sync','List the new uses','review'],['team/architecture.sync','Allow them and review generated revision','allow']]);
+offered.length=0;context.snapshot.drift.revision={adoption:true};vm.runInContext('awDraw()',context);
+assert.ok($('aw-revision-text').textContent.startsWith('This architecture was accepted before Marshal held architectures to exact ownership.'),$('aw-revision-text').textContent);
+assert.deepEqual(offered,[['team/architecture.sync','Review generated revision','review']]);
+delete context.snapshot.drift.revision;vm.runInContext('awSyncCap=null;awDraw()',context);
+assert.equal($('aw-revision').hidden,true,'offer kept after the code matched again');
 delete context.snapshot.drift;vm.runInContext('awDraw()',context);
 assert.equal($('aw-grouping').hidden,true,'grouping kept after the check went away');
 const svg=$('aw-views').children[0].children[0];assert.equal(svg.attrs.width,1200,'natural size shrank');

@@ -85,6 +85,9 @@ func (f Finding) String() string {
 	case KindUnusedDependency:
 		return fmt.Sprintf("%s → %s is declared and no import uses it any more", f.Part, f.Uses)
 	case KindUnverifiedAnchor:
+		if f.Reason != "" {
+			return fmt.Sprintf("source anchor %q is not checked: %s", f.File, f.Reason)
+		}
 		return fmt.Sprintf("source anchor %q names no file to check", f.File)
 	case KindUnresolvedImport:
 		if f.Import != "" {

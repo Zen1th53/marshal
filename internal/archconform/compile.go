@@ -56,6 +56,9 @@ type Compilation struct {
 	Report Report
 	// Bytes is the size of the compiled contract as JSON.
 	Bytes int
+	// Withheld are uses the code has that were left out of a generated
+	// revision, because nobody allowed them. The check names each one.
+	Withheld []Pair
 }
 
 // Compile fills a draft's structural facts from the tree: every part's
@@ -157,6 +160,13 @@ func CompileExtraction(c projectcontext.Contract, x *Extraction) (Compilation, e
 // of the compiled contract, so a caller that compiles many groupings of one
 // extraction measures each of them exactly and checks the one it keeps.
 func compileFacts(c projectcontext.Contract, x *Extraction) (Compilation, error) {
+	return compileAllowed(c, x, nil)
+}
+
+// compileAllowed is compileFacts that writes a use only when allow says so.
+// A use it leaves out is listed in Withheld and stays undeclared, so the
+// check names it. A nil allow writes every use.
+func compileAllowed(c projectcontext.Contract, x *Extraction, allow func(Pair) bool) (Compilation, error) {
 	s := x.snap
 	out := marked(c, s)
 	out.Components = append([]projectcontext.Component(nil), c.Components...)
@@ -185,7 +195,17 @@ func compileFacts(c projectcontext.Contract, x *Extraction) (Compilation, error)
 			planned[Pair{v.ID, d}] = true
 		}
 	}
-	result := Compilation{Dependencies: len(uses)}
+	var withheld []Pair
+	if allow != nil {
+		for p := range uses {
+			if !allow(p) {
+				withheld = append(withheld, p)
+				delete(uses, p)
+			}
+		}
+		sortPairs(withheld)
+	}
+	result := Compilation{Dependencies: len(uses), Withheld: withheld}
 	for p := range uses {
 		switch {
 		case planned[p]:

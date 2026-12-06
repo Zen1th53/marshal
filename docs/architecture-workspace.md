@@ -248,6 +248,72 @@ that the code no longer does.
   `path:line` cite must name lines that exist, any other anchor text is not
   checked, and `#` has no meaning there.
 
+### Marshal writes the next revision from the code
+
+After the code changes, Marshal can write the next revision of the accepted
+architecture itself. No model is asked for structure, and the same files
+always give the same revision:
+
+- **Kept as accepted:** the grouping, every identifier and every text.
+- **Written from the code:** each part's dependencies and source-file
+  count. A dependency no import uses any more is dropped.
+- **A part with no source left** is marked removed, with its lifecycles. A
+  part that never had source is a plan and stays.
+- **A listed path that matches no file** leaves a part that keeps another
+  path.
+- **Source no part owns** gets a new part at its directory, named from the
+  path and described as **Not described** with the files Marshal counted.
+- **A sentence whose code is gone** is kept and marked: a source anchor or
+  lifecycle source that no longer resolves becomes
+  `needs review: <the anchor> (<why>)`, and a path in backticks that no
+  longer exists loses its backticks. A marked anchor is undecided
+  (`unverified_anchor`), not a failure, until somebody rewrites it.
+- **A new use is your decision.** Marshal never decides whether a new
+  dependency is right. A use of another part the accepted architecture does
+  not allow is listed with the import sites behind it and left out. You
+  allow it in this revision, or you return the change to the worker; a
+  revision is registered only when no such use is left undecided.
+
+The result is an ordinary next revision: it is validated, shown and accepted
+through the same path as a revision the Marshal submits, and it names what
+it changed in its revision reason. For a legacy architecture the same
+function writes the revision that holds it to the exact rules, with the
+dependencies the code has; a use the legacy architecture's own dependency
+lists did not allow is still left to you.
+
+- `marshal architecture sync` prints what the revision would change.
+  `--allow from:to` allows one new use (repeat it for more) and
+  `--register` makes the revision the pending architecture. The governed
+  edition keeps no accepted architecture and refuses the command.
+- On the Board's Architecture page, **Review generated revision** appears
+  when the check found something such a revision settles: a dependency the
+  code no longer uses, source no part owns, a part with no source left, a
+  cited place that is gone, a new use, or a legacy architecture. With a new
+  use the page offers **List the new uses** and **Allow them and review
+  generated revision**. The action only registers the revision; you read
+  it on the review page and Accept happens only there. Nothing is offered
+  in the terminal Board, and nothing is forced in Manual or in Auto.
+
+### The change check reads the whole tree when resolution can change
+
+In Auto, a worker's change is checked against the accepted architecture
+before it is taken. The check reads the files the change touched, on both
+sides. It reads **both whole trees** when the change touches a file that
+decides what an import names: `go.mod`, `go.work`, `tsconfig*.json`,
+`jsconfig.json`, `package.json`, `pyproject.toml`, `setup.cfg`, an
+`__init__.py`, or any source file added or deleted. Such a change can make
+an import in a file it never touched name another part, and that use is
+named in the file where it is.
+
+What the change introduced is the difference between the two sets of
+undeclared uses, so a new violation is named by itself even when the tree
+already had others. No new kind of finding blocks a change. As before, a
+change is returned for a new undeclared use, new source no part owns, a
+part left with no file, or a file the change itself touched whose imports
+could not be read (`unparsed`, `no_go_module`, `unread`). An undecided
+import in a file the change did not touch never blocks it. A legacy
+architecture keeps its earlier change check.
+
 ### Marshal drafts the structure itself
 
 When you open the architecture and none is accepted and none is waiting,
@@ -364,7 +430,9 @@ truth (a language's own toolchain, run by the scorer, never by Marshal).
 and checks it under one part per directory; `archbench check <repo>
 <contract.json>` checks a contract and prints the sync list; `archbench
 submit` compiles a draft; `archbench create <repo> <out.json>` drafts a
-structure-only architecture; `archbench uses` lists every use between parts
+structure-only architecture; `archbench sync <repo> <accepted.json>
+<out.json>` writes the next revision of an accepted architecture from the
+code; `archbench uses` lists every use between parts
 with the import sites behind it; and `archbench symbols` lists the
 declarations a symbol anchor can name. It carries a small corpus of synthetic
 projects with a hand-written truth (`archbench fixtures`), and its tests hold

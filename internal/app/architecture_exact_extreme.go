@@ -88,11 +88,22 @@ func architectureExactEmptied(m *archconform.Map, snap *archconform.Snapshot, de
 	return emptied
 }
 
-// architectureGoSources are the Go files of a snapshot held to the rules.
-func architectureGoSources(snaps ...*archconform.Snapshot) []string {
+// architectureAllSources are the changed files and every source file of
+// the snapshots held to the rules, each once.
+func architectureAllSources(changed []string, snaps ...*archconform.Snapshot) []string {
+	seen := map[string]bool{}
 	var out []string
+	add := func(files []string) {
+		for _, f := range files {
+			if !seen[f] {
+				seen[f] = true
+				out = append(out, f)
+			}
+		}
+	}
+	add(changed)
 	for _, s := range snaps {
-		out = append(out, architectureGoFiles(s.Sources())...)
+		add(s.Sources())
 	}
 	return out
 }

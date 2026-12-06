@@ -34,8 +34,11 @@ func (c *command) architecture(ctx context.Context, args []string) error {
 	if action == "create" {
 		return c.architectureCreate(ctx, args)
 	}
+	if action == "sync" {
+		return c.architectureSync(ctx, args)
+	}
 	if action != "serve" && action != "draft" && action != "feedback" {
-		return fmt.Errorf("%w: architecture serve | draft | feedback | check | create", model.ErrInvalid)
+		return fmt.Errorf("%w: architecture serve | draft | feedback | check | create | sync", model.ErrInvalid)
 	}
 	flags := flag.NewFlagSet("architecture "+action, flag.ContinueOnError)
 	flags.SetOutput(c.stderr)

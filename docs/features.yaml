@@ -4083,6 +4083,13 @@ features:
       - internal/tui/architecture_create_extreme.go
       - internal/tui/architecture_browser_accept_extreme.go
       - internal/cli/architecture_create.go
+      - internal/archconform/syncrev.go
+      - internal/app/architecture_sync.go
+      - internal/app/architecture_sync_extreme.go
+      - internal/app/architecture_gate_extreme.go
+      - internal/cli/architecture_sync.go
+      - internal/tui/architecture_sync_extreme.go
+      - internal/tui/webboard_team_revision.go
       - internal/architecturereview/review.html
       - internal/webboard/page/app.js
     tests:
@@ -4104,6 +4111,25 @@ features:
       - internal/app.TestUnusedDependencyIsCountedAndChangesNoStatus
       - internal/app.TestEmptiedPartFailsTheWholeTreeCheck
       - internal/cli.TestArchitectureReportText
+      - internal/archconform.TestSyncOfAnUnchangedTreeChangesNothing
+      - internal/archconform.TestSyncDropsWhatTheCodeNoLongerUses
+      - internal/archconform.TestSyncLeavesANewUseToTheOwner
+      - internal/archconform.TestSyncRemovesAnEmptiedPartAndAddsOneForUnownedSource
+      - internal/archconform.TestSyncMarksSentencesWhoseCodeIsGone
+      - internal/archconform.TestSyncAdoptsALegacyArchitecture
+      - internal/archconform.TestSyncIsTheSameEveryTime
+      - internal/app.TestGeneratedRevisionBecomesTheArchitectureWithNoModel
+      - internal/app.TestGeneratedRevisionWithNoChat
+      - internal/app.TestGeneratedRevisionAdoptsALegacyArchitecture
+      - internal/app.TestRevisionOfferCountsWhatTheCheckFound
+      - internal/app.TestChangeGateNamesAUseANewFileCreatesInAnUnchangedFile
+      - internal/app.TestChangeGateNamesOnlyTheNewViolationOnADriftedTree
+      - internal/app.TestChangeGateNamesAUseAManifestOnlyChangeCreates
+      - internal/cli.TestArchitectureSyncText
+      - internal/cli.TestArchitectureSyncNeedsAnAcceptedArchitecture
+      - internal/tui.TestGeneratedRevisionActionRegistersAndLeavesNewUsesToTheOwner
+      - internal/tui.TestGeneratedRevisionAnswers
+      - internal/webboard.TestTeamCommandPayloadsCarryNoPath
       - internal/archconform.TestCompileWritesTheFactsFromTheCode
       - internal/archconform.TestCompileAgreesWithTheCheckOnRandomGroupings
       - internal/archconform.TestCompiledContractDoesNotWidenThroughAncestors

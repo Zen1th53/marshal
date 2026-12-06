@@ -125,6 +125,17 @@ func architectureDrift(report ArchitectureConformance, checkErr error, records a
 	}
 	if checkErr == nil {
 		d.Sync = report.SyncCount
+		// What a revision written from the code would settle. A legacy
+		// architecture's failures are judged by the earlier rules, so
+		// only the adoption is offered for it.
+		offer := architectureworkspace.RevisionOffer{Unused: report.SyncCount, Adoption: report.Legacy}
+		if !report.Legacy {
+			offer.Unowned, offer.Emptied = report.FailureCounts[archconform.KindUnowned], report.FailureCounts[archconform.KindEmptiedPart]
+			offer.Anchors, offer.NewUses = report.FailureCounts[archconform.KindMissingAnchor], report.NewUses
+		}
+		if offer != (architectureworkspace.RevisionOffer{}) {
+			d.Revision = &offer
+		}
 	}
 	if g := report.Grouping; checkErr == nil && g != nil && g.Parts > 0 {
 		d.Grouping = &architectureworkspace.Grouping{Parts: g.Parts, LargestPart: g.LargestPart, LargestShare: archconform.Share(g.LargestFiles, g.Files),

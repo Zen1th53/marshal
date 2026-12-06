@@ -166,10 +166,13 @@ func checkArchitectureChangeExact(ctx context.Context, dir string, m *archconfor
 		return err
 	}
 	files := append([]string(nil), changed...)
-	// When a go.mod changed which imports are the project's own, every Go
-	// file is read again on both sides.
-	if changes.changedGoMod() && !before.Modules().Equal(after.Modules()) {
-		files = append(files, architectureGoSources(before, after)...)
+	// A file that decides how imports resolve, or a source file added or
+	// deleted, can change what a file the change never touched uses: an
+	// import that named nothing now names another part's file. Both whole
+	// trees are read, and what the candidate has and the base had not is
+	// the change's.
+	if changes.altersResolution() {
+		files = architectureAllSources(files, before, after)
 	}
 	findings, unknowns, err := architectureExactIntroduced(m, before, after, files)
 	if err != nil {
@@ -197,7 +200,7 @@ func checkArchitectureChangeExact(ctx context.Context, dir string, m *archconfor
 	}
 	for _, part := range architectureExactEmptied(m, after, changes.sorted("D")) {
 		out.Blocking = append(out.Blocking, architectureEmptiedText(part))
-		out.Findings = append(out.Findings, archconform.Finding{Kind: "emptied_part", Part: part})
+		out.Findings = append(out.Findings, archconform.Finding{Kind: archconform.KindEmptiedPart, Part: part})
 	}
 	return nil
 }
@@ -404,6 +407,27 @@ func (c architectureChanges) changedGoMod() bool {
 	for f := range c.status {
 		if path.Base(f) == "go.mod" {
 			return true
+		}
+	}
+	return false
+}
+
+// altersResolution reports whether the change can alter what an unchanged
+// file's import names: a manifest that sets module names, aliases, entry
+// points or source roots changed, a Python package marker changed, or a
+// source file was added or deleted.
+func (c architectureChanges) altersResolution() bool {
+	for f, status := range c.status {
+		switch base := path.Base(f); {
+		case base == "go.mod", base == "go.work", base == "jsconfig.json", base == "package.json", base == "pyproject.toml", base == "setup.cfg", base == "__init__.py":
+			return true
+		case strings.HasPrefix(base, "tsconfig") && strings.HasSuffix(base, ".json"):
+			return true
+		}
+		if status == "A" || status == "D" {
+			if _, adapter := archconform.Language(f); adapter {
+				return true
+			}
 		}
 	}
 	return false
