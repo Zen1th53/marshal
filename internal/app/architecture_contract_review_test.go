@@ -297,3 +297,30 @@ func TestContractReviewUsesDeclaredConnectionLabels(t *testing.T) {
 		t.Fatalf("UI connection caption not truncated to 28 runes: %q", ui.Connections[0].Caption)
 	}
 }
+
+// A compiled contract says so on the review page, so the page reads its
+// parts under the exact scope; a legacy contract's page is unchanged.
+func TestContractReviewMarksACompiledContract(t *testing.T) {
+	c := projectcontext.Contract{FormatVersion: projectcontext.FormatVersion, ID: "hello", Revision: 1, Purpose: "Print a greeting",
+		Components: []projectcontext.Component{{ID: "cli", Responsibility: "Print the greeting", Paths: []string{"*"}}},
+		Invariants: []string{"standard library only"}, ExplicitDependencies: true}
+	graphOf := func(c projectcontext.Contract) map[string]any {
+		seed, err := contractReviewSeedFor(c, "digest", "English")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var graph map[string]any
+		if err := json.Unmarshal(seed.Architecture, &graph); err != nil {
+			t.Fatal(err)
+		}
+		return graph
+	}
+	if _, marked := graphOf(c)["compiled"]; marked {
+		t.Fatal("a legacy contract's page was marked compiled")
+	}
+	c.Compiled = &projectcontext.Compiled{Engine: 1, Snapshot: "sha256:abc"}
+	mark, _ := graphOf(c)["compiled"].(map[string]any)
+	if mark["engine"] != float64(1) || mark["snapshot"] != "sha256:abc" {
+		t.Fatalf("compiled mark on the page = %v", mark)
+	}
+}

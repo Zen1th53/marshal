@@ -14,6 +14,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/Zen1th53/marshal/internal/archconform"
 )
 
 // A request about a code-derived element names it precisely, but it is never
@@ -45,10 +47,12 @@ func plainText(value string, limit int) bool {
 	return true
 }
 
-// repoPath accepts only a clean relative slash path inside the project root.
+// repoPath accepts only a clean relative slash path inside the project root
+// that no scope rule leaves out. Whether the path is on the level the owner
+// looked at is decided later, when that level is derived again.
 func repoPath(value any) (string, bool) {
 	p, ok := value.(string)
-	if !ok || !plainText(p, derivedMaxPath) || confined(p) != p {
+	if !ok || !plainText(p, derivedMaxPath) || confined(p, archconform.ProbeScope(nil)) != p {
 		return "", false
 	}
 	return p, true

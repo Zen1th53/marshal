@@ -32,6 +32,10 @@ const (
 	KindUnimplemented      = "unimplemented"       // an active part has no file
 	KindUnverifiedAnchor   = "unverified_anchor"   // a source anchor that names no path
 	KindUnresolvedImport   = "unresolved_import"   // an import that may name the project's own code but is not resolved yet
+
+	// KindMissingPath is a path an active part of a compiled contract
+	// declares that matches no file of the tree.
+	KindMissingPath = "missing_path"
 )
 
 // Finding is one place where code and architecture disagree, or where a
@@ -44,6 +48,7 @@ type Finding struct {
 	Import    string `json:"import,omitempty"`     // the import that uses it
 	TaskParts string `json:"task_parts,omitempty"` // for outside_task
 	Reason    string `json:"reason,omitempty"`     // for anchors and unknowns
+	Line      int    `json:"line,omitempty"`       // the line of an import site
 }
 
 func (f Finding) String() string {
@@ -71,9 +76,31 @@ func (f Finding) String() string {
 	case KindUnverifiedAnchor:
 		return fmt.Sprintf("source anchor %q names no file to check", f.File)
 	case KindUnresolvedImport:
+		if f.Import != "" {
+			return fmt.Sprintf("%s:%d: import %q is undecided: %s", f.File, f.Line, f.Import, reasonText(f.Reason))
+		}
 		return fmt.Sprintf("%s: Marshal does not resolve %s yet", f.File, f.Reason)
+	case KindMissingPath:
+		return fmt.Sprintf("part %s declares path %q, which matches no file", f.Part, f.File)
 	}
 	return f.Kind + " " + f.File
+}
+
+// reasonText says an import site's undecided reason in plain words.
+func reasonText(reason string) string {
+	switch reason {
+	case ReasonMissingTarget:
+		return "it names the project's own code, but no file is there"
+	case ReasonUnresolvedAlias:
+		return "a path alias or a top-level directory could supply it, and Marshal does not resolve it"
+	case ReasonPossiblyInternal:
+		return "another source root of the project could supply it"
+	case ReasonWorkspaceUnbuilt:
+		return "it names a workspace package whose entry file is not built in the tree"
+	case ReasonDynamicImport:
+		return "its name is computed at run time"
+	}
+	return reason
 }
 
 // Map answers which part owns a path.
@@ -84,18 +111,46 @@ type Map struct {
 	// paths indexes every declared path of an active part to its owner, so
 	// Owner walks a file's directories instead of scanning every part.
 	paths map[string]string
+	// stars indexes every direct-files selector ("dir/*", "*") of an active
+	// part by its directory ("." for the repository root).
+	stars map[string]string
+	// exact is set for a compiled contract, which is held to the exact
+	// rules.
+	exact bool
+	ties  []Tie
+}
+
+// Tie is one path that two active parts both name. In a compiled contract
+// it is refused when the contract is submitted; a legacy contract keeps the
+// rule it was accepted under, where the first part to name the path owns it.
+type Tie struct {
+	Path   string
+	First  string
+	Second string
+}
+
+func (t Tie) String() string {
+	return fmt.Sprintf("path %q is listed by two parts, %q and %q", t.Path, t.First, t.Second)
 }
 
 func NewMap(c projectcontext.Contract) *Map {
-	m := &Map{contract: c, parent: map[string]string{}, deps: map[string]map[string]bool{}, paths: map[string]string{}}
+	m := &Map{contract: c, parent: map[string]string{}, deps: map[string]map[string]bool{}, paths: map[string]string{}, stars: map[string]string{}, exact: c.Compiled != nil}
 	for _, v := range c.Components {
 		if v.Removed {
 			continue
 		}
 		for _, q := range v.Paths {
+			q = clean(q)
+			index, key := m.paths, q
+			if dir, selector := projectcontext.DirectFiles(q); selector {
+				index, key = m.stars, dir
+			}
 			// The first part to declare a path keeps it.
-			if q = clean(q); m.paths[q] == "" {
-				m.paths[q] = v.ID
+			switch first := index[key]; {
+			case first == "":
+				index[key] = v.ID
+			case first != v.ID:
+				m.ties = append(m.ties, Tie{Path: q, First: first, Second: v.ID})
 			}
 		}
 		m.parent[v.ID] = v.Parent
@@ -104,8 +159,21 @@ func NewMap(c projectcontext.Contract) *Map {
 			m.deps[v.ID][d] = true
 		}
 	}
+	sort.Slice(m.ties, func(i, j int) bool {
+		if m.ties[i].Path != m.ties[j].Path {
+			return m.ties[i].Path < m.ties[j].Path
+		}
+		return m.ties[i].Second < m.ties[j].Second
+	})
 	return m
 }
+
+// Exact reports whether the contract is compiled and held to the exact
+// rules.
+func (m *Map) Exact() bool { return m.exact }
+
+// Ties are the paths two active parts both name, in path order.
+func (m *Map) Ties() []Tie { return m.ties }
 
 // Owner is the part with the most specific path that contains p, or "".
 func (m *Map) Owner(p string) string {
@@ -113,19 +181,30 @@ func (m *Map) Owner(p string) string {
 	return owner
 }
 
-// owner is the owner of p and the length of the path that matched (0 for the
-// repository root "."), or "" and -1. It walks p and its directories up to
-// the root, so the most specific declared path wins.
+// owner is the owner of p and how specific the match was (0 for the
+// repository root "."), or "" and -1. The most specific declared path wins:
+// p itself, then the direct-files selector of p's directory, then p's
+// directories up to the root.
 func (m *Map) owner(p string) (string, int) {
-	for x := clean(p); ; x = path.Dir(x) {
+	x := clean(p)
+	if id := m.paths[x]; id != "" {
+		if x == "." {
+			return id, 0
+		}
+		return id, len(x)
+	}
+	if len(m.stars) > 0 && x != "." && x != "/" && x != ".." {
+		if dir := path.Dir(x); m.stars[dir] != "" {
+			return m.stars[dir], len(dir) + 1
+		}
+	}
+	for x != "." && x != "/" && x != ".." {
+		x = path.Dir(x)
 		if id := m.paths[x]; id != "" {
 			if x == "." {
 				return id, 0
 			}
 			return id, len(x)
-		}
-		if x == "." || x == "/" || x == ".." {
-			break
 		}
 	}
 	if id := m.paths["."]; id != "" {
@@ -148,7 +227,7 @@ func (m *Map) DeclaresDependencies() bool {
 // marks its allow-lists explicit (an empty list then means no edge at all),
 // or, for a legacy contract, some part declares a dependency.
 func (m *Map) EnforcesDependencies() bool {
-	return m.contract.ExplicitDependencies || m.DeclaresDependencies()
+	return m.exact || m.contract.ExplicitDependencies || m.DeclaresDependencies()
 }
 
 // Legacy reports whether the contract predates explicit allow-lists and
@@ -286,6 +365,10 @@ type Resolution struct {
 	PythonRoots map[string]bool
 	// Aliases are path alias keys such as "@/*" or "~lib".
 	Aliases []string
+	// Snapshot is the tree the files are checked in. With it, and a
+	// compiled contract, the files are held to the exact rules: an import
+	// is charged to the owner of a file that exists in the snapshot.
+	Snapshot *Snapshot
 }
 
 // CheckFiles is Check with every Go module of the repository, and it also
@@ -300,6 +383,9 @@ func CheckFiles(m *Map, files []string, taskParts []string, modules GoModules, r
 // name the project's own code through an alias, a base URL or a src layout,
 // and that Marshal does not resolve yet, is also undecided.
 func CheckFilesIn(m *Map, files []string, taskParts []string, res Resolution, read Source) (findings, unknowns []Finding) {
+	if m.exact && res.Snapshot != nil {
+		return checkFilesExact(m, files, taskParts, res.Snapshot, read)
+	}
 	modules := res.Modules
 	allowed := func(owner string) bool {
 		for _, p := range taskParts {
@@ -521,18 +607,4 @@ func imports(file, text string, modules GoModules) (out []importTarget, problem 
 func clean(p string) string {
 	p = path.Clean(strings.TrimPrefix(strings.TrimSpace(p), "./"))
 	return strings.TrimSuffix(p, "/")
-}
-
-// GoModule reads the module path from go.mod text.
-func GoModule(gomod string) string {
-	for _, line := range strings.Split(gomod, "\n") {
-		if rest, ok := strings.CutPrefix(strings.TrimSpace(line), "module "); ok {
-			rest = strings.TrimSpace(rest)
-			if i := strings.Index(rest, "//"); i >= 0 {
-				rest = strings.TrimSpace(rest[:i])
-			}
-			return strings.Trim(rest, `"`)
-		}
-	}
-	return ""
 }

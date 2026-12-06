@@ -12,6 +12,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/archconform"
 	aw "github.com/Zen1th53/marshal/internal/architectureworkspace"
+	"github.com/Zen1th53/marshal/internal/archtree"
 	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
@@ -93,11 +94,21 @@ func (s *MarshalService) architectureHandInCheck(ctx context.Context, t marshal.
 	for _, f := range h.FilesTouched {
 		touched = append(touched, architecturePath(f))
 	}
+	// A compiled architecture is checked under the exact rules, in one
+	// snapshot of the handed-in commit.
+	scope := archconform.LegacyScope()
+	var snap *archconform.Snapshot
+	if m.Exact() {
+		if snap, err = architectureSnapshot(ctx, s.Repository, h.ResultCommit); err != nil {
+			return out, fmt.Errorf("architecture: cannot read the handed-in code: %w", err)
+		}
+		scope = snap.Scope()
+	}
 	code := architectureCodeFiles(touched)
 	// Go imports resolve by every go.mod at the handed-in commit, read only
 	// when a handed-in file is Go.
 	modules := archconform.GoModules{}
-	if len(architectureGoFiles(code)) > 0 {
+	if snap == nil && len(architectureGoFiles(code)) > 0 {
 		if _, modules, err = architectureCommitModules(ctx, s.Repository, h.ResultCommit); err != nil {
 			return out, fmt.Errorf("architecture: cannot read the handed-in code: %w", err)
 		}
@@ -119,13 +130,20 @@ func (s *MarshalService) architectureHandInCheck(ctx context.Context, t marshal.
 	if limit == nil && len(accepted.Contract.Components) > 0 {
 		limit = []string{}
 	}
-	findings, unknowns, err := architectureCheckFiles(ctx, s.Repository, m, h.ResultCommit, touched, limit, modules)
+	var findings, unknowns []archconform.Finding
+	if snap != nil {
+		findings, unknowns, err = archconform.CheckChanged(m, snap, touched, limit)
+	} else {
+		findings, unknowns, err = architectureCheckFiles(ctx, s.Repository, m, h.ResultCommit, touched, limit, modules)
+	}
 	if err != nil {
 		return out, fmt.Errorf("architecture: cannot read the handed-in code: %w", err)
 	}
 	var emptied []string
 	if deleted := changes.sorted("D"); base != "" && len(deleted) > 0 {
-		if emptied, err = architectureEmptiedParts(ctx, s.Repository, accepted.Contract, m, h.ResultCommit, deleted); err != nil {
+		if snap != nil {
+			emptied = architectureExactEmptied(m, snap, deleted)
+		} else if emptied, err = architectureEmptiedParts(ctx, s.Repository, accepted.Contract, m, h.ResultCommit, deleted); err != nil {
 			return out, err
 		}
 	}
@@ -156,7 +174,7 @@ func (s *MarshalService) architectureHandInCheck(ctx context.Context, t marshal.
 			continue
 		}
 		switch {
-		case f.Kind == "unowned" && changes.status[f.File] == "A" && archconform.InScope(f.File):
+		case f.Kind == "unowned" && changes.status[f.File] == "A" && scope.InScope(f.File):
 			out.Blocking = append(out.Blocking, f.String()+"; place it inside a declared owning part, or ask the Marshal to revise the architecture")
 			drift = append(drift, f)
 		case f.Kind == "outside_task" && len(limit) == 0:
@@ -245,11 +263,14 @@ type ArchitectureConformance struct {
 	// Truncated is kept for readers of older reports; the check no longer
 	// stops early, so it is always false.
 	Truncated bool `json:"truncated,omitempty"`
+	// Legacy is set for an architecture accepted without the compiled mark:
+	// it is checked under the rules it was accepted with.
+	Legacy bool `json:"legacy,omitempty"`
 }
 
 const (
 	conformanceFindingLimit = 30
-	conformanceByteLimit    = 512 << 10
+	conformanceByteLimit    = archtree.ByteLimit
 )
 
 // ArchitectureConformance checks every tracked file at a commit: parts with
@@ -306,14 +327,14 @@ func (r *Runtime) architectureReport(ctx context.Context, contract projectcontex
 	if report, ok := r.architectureReports.get(key); key != "" && ok {
 		return report, nil
 	}
-	listing, err := gitMarshal(ctx, root, "ls-tree", "-r", "--name-only", "-z", sha)
+	// One listing of the commit, with every path's mode, serves both rule
+	// sets: a compiled contract is checked under the exact rules, any other
+	// under the rules it was accepted with.
+	tree, err := archtree.Commit(ctx, root, sha)
 	if err != nil {
 		return archconform.Report{}, err
 	}
-	files := strings.Split(strings.TrimRight(listing, "\x00"), "\x00")
-	report, err := archconform.CheckTree(contract, archconform.Tree{Commit: sha, Files: files, Read: func(paths []string) (map[string]string, error) {
-		return r.gitBlobs(ctx, root, sha, paths)
-	}})
+	report, err := archconform.CheckTree(contract, tree)
 	if err != nil {
 		return report, err
 	}
@@ -332,7 +353,7 @@ func (r *Runtime) checkArchitectureConformance(ctx context.Context, contract pro
 	out := ArchitectureConformance{Commit: report.Commit, Contract: report.Contract, Status: report.Status,
 		DeclaresDependencies: m.DeclaresDependencies(), EnforcesDependencies: m.EnforcesDependencies(),
 		Findings: []archconform.Finding{}, Failures: report.Failures(), UnknownCounts: report.UnknownCounts,
-		UnimplementedParts: report.UnimplementedParts, InScopeFiles: report.InScope, CheckedFiles: report.Checked}
+		UnimplementedParts: report.UnimplementedParts, InScopeFiles: report.InScope, CheckedFiles: report.Checked, Legacy: report.Legacy}
 	// Dependency findings keep their place in Findings; for a legacy
 	// contract they are shown as before but decide nothing.
 	shown := append([]archconform.Finding(nil), report.Edges...)
@@ -373,12 +394,4 @@ func (r *Runtime) checkArchitectureConformance(ctx context.Context, contract pro
 		}
 	}
 	return out, nil
-}
-
-// gitBlobs reads files at a commit with one streaming git cat-file process
-// per call. A file over the byte limit, or a path that is not a blob, is
-// left out of the result, which the caller reports as unread.
-func (r *Runtime) gitBlobs(ctx context.Context, dir, commit string, files []string) (map[string]string, error) {
-	blobs, err := readArchitectureBlobs(ctx, dir, commit, files, conformanceByteLimit)
-	return blobs.Texts, err
 }

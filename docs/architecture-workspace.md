@@ -112,23 +112,69 @@ and string literals are masked first, so an import that appears only in a
 comment or a string is not a use. JavaScript and TypeScript imports count
 when they are relative (`./`, `../`); Python imports resolve from the
 repository root or relatively, and `from . import name` also reaches the
-module `name`. An import that may name the project's own code but that
-Marshal does not resolve yet (a `tsconfig` path alias, a base-URL path, a
-Python package under `src/` or `lib/`) is counted as `unresolved_import`
-and keeps the whole-tree check PARTIAL; it never returns work.
+module `name`.
 
-The same files are held to the ownership rule everywhere: every source file
-in a language Marshal knows, tests and examples included, except under
-`vendor`, `node_modules`, `third_party`, `dist`, `build`, `testdata`,
-`__pycache__` and directories whose name starts with `.`. The hand-in, merge
-and delivery checks also skip those directories when they read imports.
+### Exact rules for a compiled architecture
+
+Every draft the Marshal submits is marked compiled (`compiled` in the
+contract; Marshal writes it, a value a model types is replaced). A compiled
+architecture is held to exact rules, and submit and the check apply them
+with the same functions on one snapshot of the project, so an architecture
+that was admitted does not read DRIFTED for ownership at the commit it was
+made from.
+
+- **One owner per path.** A path listed by two active parts is refused at
+  submit, a child repeating its parent's path included. The refusal names
+  the path and both parts.
+- **Direct files.** `dir/*` names the files directly in `dir` and nothing
+  below them; `*` names the files directly in the repository root. `.` is
+  still not a path. The most specific match owns a file: its own path, then
+  the `dir/*` of its directory, then its directories from the nearest up.
+- **An import is charged to the owner of a file that exists.** A Go import
+  names a package directory and is charged to the owners of the Go files
+  directly in it (its non-test files; its test files when it has no other),
+  the repository root's own package included. A JavaScript, TypeScript or
+  Python import must name a file of the tree; a file is tried before a
+  directory of the same name, and `./x.js` finds `x.ts`.
+- **A target that is not there is undecided.** An import of the project's
+  own code that matches no file (generated code, a moved file, a typo) is an
+  `unresolved_import` with the reason `missing_target`, listed with its file
+  and line. It is never charged to the part above it, and it keeps the tree
+  PARTIAL. The same holds for an import a `tsconfig` path alias, a top-level
+  directory or another Python source root could supply and Marshal does not
+  resolve yet (`unresolved_alias`, `py_possibly_internal`).
+- **Scope by evidence.** A source file is left out of the ownership rule only
+  where the tree itself shows it is not the project's code: Git's own folder,
+  Marshal's state folder, `node_modules`, `__pycache__`, and a `vendor`
+  directory that holds a `modules.txt` (a Go vendor tree). `build`, `dist`,
+  `third_party`, `testdata` and directories whose name starts with `.` hold
+  code people write, so they are in scope. One function decides this for the
+  submit coverage rule, the check, the gates and the Web code view.
+- **A declared path that matches no file** is listed as `missing_path` and
+  keeps the tree PARTIAL: the code is planned and not written, or the path is
+  mistyped. A part with no file at all is listed once, as before.
+- **Symbolic links and submodules.** The check lists a commit with every
+  path's mode. A link to a file of the tree is read through; any other link
+  and a submodule are unread, with the reason.
+
+### Legacy architectures
+
+An architecture accepted before the compiled mark keeps the rules it was
+accepted under, and the check, the CLI and the Board say **legacy**: the
+first part to list a path owns it, an import is charged to the nearest part
+at or above its path, and source under `vendor`, `node_modules`,
+`third_party`, `dist`, `build`, `testdata`, `__pycache__` and directories
+whose name starts with `.` is out of scope. An import that may name the
+project's own code and is not resolved is counted once per file as
+`unresolved_import`. The next revision the Marshal submits is compiled, so
+it must give each path one owner and cover the source the exact scope adds.
 
 New contract drafts carry `explicit_dependencies: true`. Each component's
 `dependencies` list is then its complete allow-list, and an empty list means
-the component may use no other component. Contracts accepted before this
-field are legacy. If a legacy contract declares no dependency at all, a
-hand-in, merge or delivery that adds a use of another component is still
-returned, but uses already in the code are only recorded and keep the
+the component may use no other component. A contract accepted before this
+field keeps its earlier dependency rule: if it declares no dependency at
+all, a hand-in, merge or delivery that adds a use of another component is
+still returned, but uses already in the code are only recorded and keep the
 whole-tree check PARTIAL. The next revision you accept makes the lists
 explicit.
 
@@ -157,7 +203,8 @@ Every file is checked; nothing stops at a file count. It prints one state:
 A rule that cannot be decided is never a pass. Examples are a file over
 512 KiB, a Go import section that does not parse, Go source that no `go.mod`
 covers, source in a language whose imports are not read, an import Marshal
-does not resolve yet, a component with no file, an anchor that names no
+does not resolve yet or whose target is not in the tree, a declared path
+that matches no file, a component with no file, an anchor that names no
 file, and a legacy contract with undeclared uses. An anchor whose line
 reference is malformed (`calc.go:0`, `calc.go:8-2`) fails.
 `--json` prints the full report with every finding and every undecided rule.
@@ -168,6 +215,18 @@ When the architecture reviewer cites a file line such as `calc.py:2`, that
 file and line must exist in the reviewed commit. A cite that does not
 resolve, or that is malformed (`calc.py:0`), refuses the review, and only
 resolved cites count as evidence.
+
+### Measuring the engine
+
+`tools/archbench` is a development tool, not part of the product. It runs
+the same exported functions the product runs and writes what they return as
+JSON, so an outside scorer can compare Marshal's result with an independent
+truth (a language's own toolchain, run by the scorer, never by Marshal).
+`archbench dump <repo> <out.json>` extracts every import site of a commit
+and checks it under one part per directory; `archbench check <repo>
+<contract.json>` checks a contract. It carries a small corpus of synthetic
+projects with a hand-written truth (`archbench fixtures`), and its tests hold
+the engine to that truth exactly: nothing wrong and nothing missed.
 
 When an architecture is activated at Accept, Marshal checks again that it
 covers every source file and that its anchors resolve: source added, or a

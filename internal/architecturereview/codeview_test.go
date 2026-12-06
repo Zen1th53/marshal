@@ -230,3 +230,79 @@ func TestNestedPartsHaveADrawingAtEveryDepth(t *testing.T) {
 		t.Fatalf("second level parts = %v", ids)
 	}
 }
+
+// A compiled architecture's part is read under the exact scope, the one the
+// check uses: fixture and dot-directories are code, a Go vendor tree and
+// installed packages are not, and a direct-files selector opens the files
+// directly in its directory. A legacy part keeps the earlier scope.
+func TestCodeViewFollowsTheArchitectureScope(t *testing.T) {
+	root := codeRepo(t)
+	writeTree(t, root, map[string]string{
+		"svc/vendor/modules.txt":      "# dep\n",
+		"svc/vendor/dep/d.go":         "package dep\n",
+		"svc/node_modules/m/m.go":     "package m\n",
+		"svc/build/gen.go":            "package gen\n",
+		"main.go":                     "package main\n",
+		"tool.go":                     "package main\n",
+		"scripts/run.py":              "import os\n",
+		"scripts/deep/more.py":        "import os\n",
+		".github/scripts/check/c.go":  "package check\n",
+		".github/scripts/check2/c.go": "package check2\n",
+	})
+	names := func(view *CodeView) string {
+		var out []string
+		for _, c := range view.Architecture["components"].([]any) {
+			out = append(out, c.(map[string]any)["name"].(string))
+		}
+		return strings.Join(out, ",")
+	}
+	legacy, err := DeriveCodeView(t.Context(), root, "svc", []string{"svc"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(legacy); got != "api,store" {
+		t.Fatalf("legacy packages = %s", got)
+	}
+	exact, err := DeriveCodeViewIn(t.Context(), root, "svc", []string{"svc"}, "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(exact); got != ".hidden,api,build,store,testdata" {
+		t.Fatalf("exact packages = %s", got)
+	}
+	// "*" is the repository root's own files: its Go package.
+	top, err := DeriveCodeViewIn(t.Context(), root, "root", []string{"*"}, "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if top.Kind != "files" || names(top) != "main.go,tool.go" {
+		t.Fatalf("root files = %s (%s)", names(top), top.Kind)
+	}
+	// "dir/*" is the files directly in dir, never the directories below.
+	scripts, err := DeriveCodeViewIn(t.Context(), root, "scripts", []string{"scripts/*"}, "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if scripts.Kind != "files" || names(scripts) != "run.py" {
+		t.Fatalf("selected files = %s (%s)", names(scripts), scripts.Kind)
+	}
+	// A dot-directory is code under the exact scope and hidden under the
+	// legacy one; Git's own folder is never read.
+	hidden, err := DeriveCodeViewIn(t.Context(), root, "ci", []string{".github/scripts"}, "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(hidden); got != "check,check2" {
+		t.Fatalf("dot-directory packages = %s", got)
+	}
+	for _, paths := range [][]string{{".github/scripts"}, {"*"}, {"scripts/*"}} {
+		if view, err := DeriveCodeView(t.Context(), root, "p", paths, ""); err != nil || view.Kind != "empty" {
+			t.Fatalf("legacy view of %v = %+v %v", paths, view, err)
+		}
+	}
+	for _, paths := range [][]string{{".git"}, {".git/*"}, {"svc/vendor"}, {"svc/node_modules/m"}, {"../*"}} {
+		if view, err := DeriveCodeViewIn(t.Context(), root, "p", paths, "", true); err != nil || view.Kind != "empty" {
+			t.Fatalf("exact view of %v = %+v %v", paths, view, err)
+		}
+	}
+}

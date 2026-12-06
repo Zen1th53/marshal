@@ -1,0 +1,61 @@
+# JavaScript and TypeScript relative imports: a file and a directory with
+# the same stem, a compiled-output name for a TypeScript file, a directory
+# index, an asset, a build directory that holds hand-written source, and an
+# import of a file that is not there.
+-- package.json --
+{"name": "fixture", "private": true}
+-- src/app.ts --
+import { start } from './server.js';
+import { log } from './lib/log';
+import { tele } from './telemetry';
+import './style.css';
+import data from './data.json';
+import { gone } from './generated/out';
+// import { never } from './comment';
+const text = "import x from './string'";
+export { helper } from '../build/lib/helper';
+start(log, tele, data, gone, text);
+-- src/server.ts --
+export function start(...args: unknown[]) { return args; }
+-- src/lib/log.ts --
+export const log = 1;
+-- src/lib/index.ts --
+export * from './log';
+-- src/telemetry.ts --
+export const tele = 1;
+-- src/telemetry/index.ts --
+export const inner = 1;
+-- src/style.css --
+body {}
+-- src/data.json --
+{}
+-- src/widgets/list.js --
+const lib = require('../lib');
+const tele = require('../telemetry/index.js');
+module.exports = { lib, tele };
+-- build/lib/helper.ts --
+export const helper = 1;
+-- node_modules/dep/index.js --
+module.exports = require('./missing');
+-- EXPECT.json --
+{
+ "sources": ["build/lib/helper.ts", "src/app.ts", "src/lib/index.ts", "src/lib/log.ts", "src/server.ts", "src/telemetry.ts", "src/telemetry/index.ts", "src/widgets/list.js"],
+ "uses": [
+  ["src/app.ts", "src/server.ts"],
+  ["src/app.ts", "src/lib/log.ts"],
+  ["src/app.ts", "src/telemetry.ts"],
+  ["src/app.ts", "build/lib/helper.ts"],
+  ["src/lib/index.ts", "src/lib/log.ts"],
+  ["src/widgets/list.js", "src/lib/index.ts"],
+  ["src/widgets/list.js", "src/telemetry/index.ts"]
+ ],
+ "assets": [["src/app.ts", "src/style.css"], ["src/app.ts", "src/data.json"]],
+ "unknown": [["src/app.ts", "./generated/out", "missing_target"]],
+ "part_edges": [
+  ["src/app.ts", "src/lib"],
+  ["src/app.ts", "build/lib"],
+  ["src/widgets/list.js", "src/lib"],
+  ["src/widgets/list.js", "src/telemetry"]
+ ],
+ "status": "DRIFTED"
+}

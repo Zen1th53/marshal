@@ -90,6 +90,11 @@ func contractReviewSeedFor(c projectcontext.Contract, digest, language string, b
 	if len(c.ProhibitedChanges) > 0 {
 		graph["prohibited_changes"] = append([]string{}, c.ProhibitedChanges...)
 	}
+	// A compiled contract says so on the page: its structural facts are
+	// Marshal's own, and its parts are read under the exact scope.
+	if c.Compiled != nil {
+		graph["compiled"] = map[string]any{"engine": c.Compiled.Engine, "snapshot": c.Compiled.Snapshot}
+	}
 	architecture, err := json.Marshal(graph)
 	if err != nil {
 		return nil, err

@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+### Added
+
+- **Exact ownership for new architectures.** Every draft the Marshal submits
+  is now marked compiled and held to exact rules. A path listed by two parts
+  is refused at submit, naming both. `dir/*` names the files directly in a
+  directory and `*` the repository root's own files, so root files no longer
+  need listing one by one. An import is charged to the owner of a file that
+  exists: a Go package to the owners of its files (the root package
+  included), a same-named file before a directory.
+- **A missing import target is undecided, not a use of the part above it.**
+  An import of the project's own code that matches no file is listed per
+  import site, with file, line and the reason `missing_target`, and keeps
+  the check PARTIAL.
+- **Scope by evidence.** For a compiled architecture, source is out of scope
+  only under Git's folder, Marshal's state folder, `node_modules`,
+  `__pycache__`, and a `vendor` directory with a `modules.txt`. `build`,
+  `dist`, `third_party`, `testdata` and dot-directories are in scope. Submit
+  coverage, the check, the gates and the Web code view use one scope
+  function.
+- **The check lists a declared path that matches no file** (`missing_path`),
+  and reads a symbolic link through to a file of the tree.
+- **`tools/archbench`**, a development tool that dumps what the architecture
+  engine extracts from a repository so an outside scorer can compare it with
+  an independent truth, with a small synthetic corpus held to exactly.
+
 ### Fixed
 
 - **An import in a comment or a string is no longer a use of another part.**
@@ -157,6 +182,12 @@
   without styles.
 
 ### Changed
+
+- **An architecture accepted before this release is legacy.** It keeps the
+  rules it was accepted under (first part to list a path owns it; `testdata`,
+  `build`, `dist`, `third_party` and dot-directories out of scope), and the
+  check, the CLI and the Board say so. The next revision the Marshal submits
+  is held to the exact rules.
 
 - **`marshal architecture check`.** Checks a commit (`HEAD` by default)
   against the accepted architecture without a model provider. It prints

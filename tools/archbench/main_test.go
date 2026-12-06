@@ -1,0 +1,188 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/Zen1th53/marshal/internal/archconform"
+	"github.com/Zen1th53/marshal/internal/archtree"
+)
+
+func fixtureTree(t *testing.T, name string) (Fixture, archconform.Tree) {
+	t.Helper()
+	f, err := loadFixture(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := materialize(f, dir); err != nil {
+		t.Fatal(err)
+	}
+	tree, err := commitTree(context.Background(), dir, "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f, tree
+}
+
+func sortedSet(items []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, s := range items {
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// difference returns what is only in got and what is only in want.
+func difference(got, want []string) (extra, missing []string) {
+	g, w := map[string]bool{}, map[string]bool{}
+	for _, s := range got {
+		g[s] = true
+	}
+	for _, s := range want {
+		w[s] = true
+	}
+	for s := range g {
+		if !w[s] {
+			extra = append(extra, s)
+		}
+	}
+	for s := range w {
+		if !g[s] {
+			missing = append(missing, s)
+		}
+	}
+	sort.Strings(extra)
+	sort.Strings(missing)
+	return extra, missing
+}
+
+func expectSame(t *testing.T, what string, got, want []string) {
+	t.Helper()
+	extra, missing := difference(sortedSet(got), sortedSet(want))
+	if len(extra)+len(missing) > 0 {
+		t.Errorf("%s: wrong (not in the truth) %v; missed %v", what, extra, missing)
+	}
+}
+
+// TestCorpusIsExact holds the engine to the hand-written truth of every
+// fixture: the in-scope files, every use of the project's own source, every
+// undecided import site with its reason, and the part edges and verdict
+// under one part per directory. Nothing wrong and nothing missed.
+func TestCorpusIsExact(t *testing.T) {
+	for _, name := range fixtureNames() {
+		t.Run(name, func(t *testing.T) {
+			f, tree := fixtureTree(t, name)
+			x, err := archconform.Extract(tree, archconform.ExtractOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			snap := x.Snapshot()
+			expectSame(t, "in-scope source files", snap.Sources(), f.Expect.Sources)
+			var uses, assets, unknown, unparsed, unread []string
+			for file, facts := range x.Files {
+				if facts.Problem != nil {
+					switch facts.Problem.Kind {
+					case archconform.KindUnread:
+						unread = append(unread, file)
+					default:
+						unparsed = append(unparsed, file)
+					}
+				}
+				for _, site := range facts.Imports {
+					switch {
+					case site.Unknown != "":
+						unknown = append(unknown, file+" "+site.Spec+" "+site.Unknown)
+					case site.Asset:
+						assets = append(assets, file+" -> "+site.Target)
+					case site.Target != "":
+						uses = append(uses, file+" -> "+site.Target)
+					case site.Package != "":
+						uses = append(uses, file+" -> "+site.Package)
+					}
+				}
+			}
+			join2 := func(pairs [][2]string) (out []string) {
+				for _, p := range pairs {
+					out = append(out, p[0]+" -> "+p[1])
+				}
+				return out
+			}
+			var wantUnknown []string
+			for _, u := range f.Expect.Unknown {
+				wantUnknown = append(wantUnknown, strings.Join(u[:], " "))
+			}
+			expectSame(t, "uses", uses, join2(f.Expect.Uses))
+			expectSame(t, "asset imports", assets, join2(f.Expect.Assets))
+			expectSame(t, "undecided import sites", unknown, wantUnknown)
+			expectSame(t, "unparsed files", unparsed, f.Expect.Unparsed)
+			expectSame(t, "unread files", unread, f.Expect.Unread)
+
+			report, err := archconform.CheckExtraction(PartitionContract(snap.Sources()), x)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var edges []string
+			for _, e := range report.Edges {
+				edges = append(edges, e.File+" -> "+e.Uses)
+			}
+			expectSame(t, "part edges", edges, join2(f.Expect.PartEdges))
+			if string(report.Status) != f.Expect.Status {
+				t.Errorf("status = %s, want %s (findings %v, unknown %v)", report.Status, f.Expect.Status, report.Findings, report.Unknown)
+			}
+			for _, finding := range report.Findings {
+				if finding.Kind == archconform.KindUnowned || finding.Kind == archconform.KindMissingPath {
+					t.Errorf("the partition leaves %s", finding)
+				}
+			}
+		})
+	}
+}
+
+// TestCheckReadsTheSameTreeFromDiskAndFromGit pins that the working tree
+// and its commit give the same snapshot facts.
+func TestCheckReadsTheSameTreeFromDiskAndFromGit(t *testing.T) {
+	for _, name := range fixtureNames() {
+		f, err := loadFixture(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := t.TempDir()
+		if err := materialize(f, dir); err != nil {
+			t.Fatal(err)
+		}
+		ctx := context.Background()
+		committed, err := commitTree(ctx, dir, "HEAD")
+		if err != nil {
+			t.Fatal(err)
+		}
+		working, err := archtree.WorkingTree(ctx, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, err := archconform.Extract(committed, archconform.ExtractOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := archconform.Extract(working, archconform.ExtractOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := fmt.Sprint(b.Snapshot().Sources()), fmt.Sprint(a.Snapshot().Sources()); got != want {
+			t.Errorf("%s: working tree sources %s, commit %s", name, got, want)
+		}
+		for file, facts := range a.Files {
+			if got, want := fmt.Sprintf("%+v", b.Files[file].Imports), fmt.Sprintf("%+v", facts.Imports); got != want {
+				t.Errorf("%s: %s differs between the working tree and the commit:\n%s\n%s", name, file, got, want)
+			}
+		}
+	}
+}

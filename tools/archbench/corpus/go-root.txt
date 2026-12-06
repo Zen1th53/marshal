@@ -1,0 +1,92 @@
+# A single Go module whose root package is imported by its own subpackages,
+# with a vendor tree, a fixture directory and an import of a package that is
+# not there.
+-- go.mod --
+module example.test/tool
+
+go 1.22
+-- tool.go --
+package tool
+
+import (
+	"fmt"
+
+	"example.test/tool/internal/text"
+)
+
+func Run() { fmt.Println(text.Title("run")) }
+-- tool_test.go --
+package tool
+
+import "testing"
+
+func TestRun(t *testing.T) { Run() }
+-- cmd/tool/main.go --
+package main
+
+import (
+	"example.test/tool"
+	"example.test/tool/internal/text"
+)
+
+func main() {
+	tool.Run()
+	_ = text.Title
+}
+-- doc/gen.go --
+package doc
+
+import (
+	"example.test/tool"
+	"example.test/tool/internal/missing"
+)
+
+var _ = tool.Run
+var _ = missing.Nothing
+-- internal/text/text.go --
+package text
+
+import "strings"
+
+// A comment naming import "example.test/tool/doc" is not an import.
+const sample = `import "example.test/tool/doc"`
+
+func Title(s string) string { return strings.ToUpper(s) }
+-- internal/text/testdata/sample.go --
+package sample
+
+import "example.test/tool/internal/text"
+
+var _ = text.Title
+-- third_party/forked/fork.go --
+package forked
+
+import "example.test/tool/internal/text"
+
+var _ = text.Title
+-- vendor/modules.txt --
+# example.test/dep v1.0.0
+-- vendor/example.test/dep/dep.go --
+package dep
+-- EXPECT.json --
+{
+ "sources": ["cmd/tool/main.go", "doc/gen.go", "internal/text/testdata/sample.go", "internal/text/text.go", "third_party/forked/fork.go", "tool.go", "tool_test.go"],
+ "uses": [
+  ["tool.go", "internal/text"],
+  ["cmd/tool/main.go", "."],
+  ["cmd/tool/main.go", "internal/text"],
+  ["doc/gen.go", "."],
+  ["internal/text/testdata/sample.go", "internal/text"],
+  ["third_party/forked/fork.go", "internal/text"]
+ ],
+ "unknown": [["doc/gen.go", "example.test/tool/internal/missing", "missing_target"]],
+ "part_edges": [
+  ["tool.go", "internal/text"],
+  ["cmd/tool/main.go", "."],
+  ["cmd/tool/main.go", "internal/text"],
+  ["doc/gen.go", "."],
+  ["internal/text/testdata/sample.go", "internal/text"],
+  ["third_party/forked/fork.go", "internal/text"]
+ ],
+ "status": "DRIFTED"
+}

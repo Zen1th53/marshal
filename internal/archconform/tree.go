@@ -95,6 +95,13 @@ type Tree struct {
 	// result could not be read (too large, or not a file) and is reported
 	// as unknown, never skipped.
 	Read func(paths []string) (map[string]string, error)
+	// Entries are the same paths with their Git mode and object ID. When
+	// set, Files may be left empty. They let the exact check read through a
+	// symbolic link, name a submodule, and identify the snapshot.
+	Entries []TreeEntry
+	// Unread says why Read left a path out ("larger than 16 MiB"), or "".
+	// It is optional.
+	Unread func(path string) string
 }
 
 // ReadChunk is how many files CheckTree asks Read for at a time.
@@ -130,6 +137,14 @@ type Report struct {
 	// configuration, assets) that belong to no part. They are not failures.
 	UnownedOther       int      `json:"unowned_other"`
 	UnownedOtherSample []string `json:"unowned_other_sample,omitempty"`
+	// Legacy is set when the contract carries no compiled mark: the tree
+	// was checked under the rules the contract was accepted with.
+	Legacy bool `json:"legacy,omitempty"`
+	// Snapshot is the digest of the checked tree (exact check only).
+	Snapshot string `json:"snapshot,omitempty"`
+	// Notes are remarks that hold nothing, such as a file the language's
+	// own toolchain ignores and Marshal could not parse.
+	Notes []Finding `json:"notes,omitempty"`
 }
 
 // Failures counts the failed rules.
@@ -141,7 +156,22 @@ func (r Report) Failures() int { return len(r.Findings) }
 // names a path resolves. Nothing is capped; what cannot be decided is
 // counted as unknown, so the status is never VERIFIED by omission.
 func CheckTree(c projectcontext.Contract, t Tree) (Report, error) {
-	r := Report{Commit: t.Commit, Contract: fmt.Sprintf("%s rev %d", c.ID, c.Revision), Findings: []Finding{}, Unknown: []Finding{}, UnknownCounts: map[string]int{}, Languages: map[string]LanguageCount{}, UnimplementedParts: []string{}}
+	if c.Compiled != nil {
+		if t.Read == nil {
+			return Report{Commit: t.Commit, Findings: []Finding{}, Unknown: []Finding{}, UnknownCounts: map[string]int{}, Languages: map[string]LanguageCount{}, UnimplementedParts: []string{}}, errNoReader
+		}
+		x, err := Extract(t, ExtractOptions{})
+		if err != nil {
+			return Report{Commit: t.Commit, Findings: []Finding{}, Unknown: []Finding{}, UnknownCounts: map[string]int{}, Languages: map[string]LanguageCount{}, UnimplementedParts: []string{}}, err
+		}
+		return CheckExtraction(c, x)
+	}
+	if len(t.Files) == 0 && len(t.Entries) > 0 {
+		for _, e := range t.Entries {
+			t.Files = append(t.Files, e.Path)
+		}
+	}
+	r := Report{Legacy: true, Commit: t.Commit, Contract: fmt.Sprintf("%s rev %d", c.ID, c.Revision), Findings: []Finding{}, Unknown: []Finding{}, UnknownCounts: map[string]int{}, Languages: map[string]LanguageCount{}, UnimplementedParts: []string{}}
 	if t.Read == nil {
 		return r, fmt.Errorf("archconform: tree has no reader")
 	}

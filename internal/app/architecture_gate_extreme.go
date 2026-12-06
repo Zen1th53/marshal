@@ -76,6 +76,16 @@ func (r *Runtime) checkArchitectureChange(ctx context.Context, dir, base, candid
 			code = append(code, file)
 		}
 	}
+	if m.Exact() {
+		if err := checkArchitectureChangeExact(ctx, dir, m, base, candidate, changes, code, &out); err != nil {
+			return out, err
+		}
+		out.Receipt = checksOnlyDigest(struct {
+			Contract, Base, Tree string
+			Blocking             []string
+		}{accepted.Digest, base, tree, out.Blocking})
+		return out, nil
+	}
 	code = architectureCodeFiles(code)
 	// Go imports resolve by every go.mod of the commit. The map is read only
 	// when Go is involved; when a go.mod changed and the map differs, which
@@ -141,6 +151,55 @@ func (r *Runtime) checkArchitectureChange(ctx context.Context, dir, base, candid
 		Blocking             []string
 	}{accepted.Digest, base, tree, out.Blocking})
 	return out, nil
+}
+
+// checkArchitectureChangeExact is the change check under the exact rules of
+// a compiled architecture: both sides are read in their own snapshot, so an
+// import is charged to the owner of a file that exists on that side.
+func checkArchitectureChangeExact(ctx context.Context, dir string, m *archconform.Map, base, candidate string, changes architectureChanges, changed []string, out *architectureGate) error {
+	after, err := architectureSnapshot(ctx, dir, candidate)
+	if err != nil {
+		return err
+	}
+	before, err := architectureSnapshot(ctx, dir, base)
+	if err != nil {
+		return err
+	}
+	files := append([]string(nil), changed...)
+	// When a go.mod changed which imports are the project's own, every Go
+	// file is read again on both sides.
+	if changes.changedGoMod() && !before.Modules().Equal(after.Modules()) {
+		files = append(files, architectureGoSources(before, after)...)
+	}
+	findings, unknowns, err := architectureExactIntroduced(m, before, after, files)
+	if err != nil {
+		return fmt.Errorf("architecture: cannot read files at %s: %w", candidate, err)
+	}
+	for _, f := range findings {
+		out.Blocking = append(out.Blocking, f.String())
+	}
+	out.Findings = append(out.Findings, findings...)
+	// A changed file whose imports cannot be decided at the candidate is
+	// never a pass; an unchanged one read only because a module moved is not
+	// the run's.
+	var undecided []archconform.Finding
+	for _, f := range unknowns {
+		if status := changes.status[f.File]; status != "" && status != "D" {
+			undecided = append(undecided, f)
+		}
+	}
+	out.Blocking = append(out.Blocking, architectureUndecidedText(undecided)...)
+	for _, file := range changes.sorted("A") {
+		if m.Owner(file) == "" && after.Scope().InScope(file) {
+			out.Blocking = append(out.Blocking, file+" belongs to no part of the architecture; place it inside a declared owning part, or ask the Marshal to revise the architecture")
+			out.Findings = append(out.Findings, archconform.Finding{Kind: archconform.KindUnowned, File: file})
+		}
+	}
+	for _, part := range architectureExactEmptied(m, after, changes.sorted("D")) {
+		out.Blocking = append(out.Blocking, architectureEmptiedText(part))
+		out.Findings = append(out.Findings, archconform.Finding{Kind: "emptied_part", Part: part})
+	}
+	return nil
 }
 
 func architectureEmptiedText(part string) string {

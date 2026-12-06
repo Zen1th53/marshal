@@ -210,6 +210,8 @@ var contractSubmission = func() *node {
 	component := obj(map[string]*node{
 		"id": str(), "responsibility": str(), "paths": strs(), "dependencies": strs(),
 		"parent": str(), "removed": boolean(), "covers": strs(),
+		// Marshal writes source_files; a typed value is replaced.
+		"source_files": integer(i64(0), nil),
 	}, "id", "responsibility", "paths")
 	step := obj(map[string]*node{
 		"id": str(), "label": str(), "kind": enum("step", "state"), "lane": str(), "order": integer(i64(0), nil),
@@ -225,7 +227,7 @@ var contractSubmission = func() *node {
 		"project":        obj(map[string]*node{"canonical_id": str(), "storage_id": str()}, "canonical_id", "storage_id"),
 		"id":             str(), "revision": integer(i64(1), nil), "purpose": str(),
 		"components":                arr(component, 0),
-		"connections":               arr(obj(map[string]*node{"from": str(), "to": str(), "carries": str(), "protocol": str(), "access": enum("", "R", "W", "X", "RW", "RX", "WX", "RWX")}, "from", "to", "carries"), 0),
+		"connections":               arr(obj(map[string]*node{"from": str(), "to": str(), "carries": str(), "protocol": str(), "access": enum("", "R", "W", "X", "RW", "RX", "WX", "RWX"), "kind": enum("", "import", "runtime")}, "from", "to", "carries"), 0),
 		"logic":                     arr(lifecycle, 0),
 		"invariants":                strs(),
 		"prohibited_changes":        strs(),
@@ -234,6 +236,8 @@ var contractSubmission = func() *node {
 		"source_anchors":            strs(), "decision_refs": strs(),
 		"supersedes_digest": str(), "revision_reason": str(),
 		"explicit_dependencies": boolean(),
+		// Marshal writes compiled; a typed value is replaced.
+		"compiled": obj(map[string]*node{"engine": integer(i64(1), nil), "snapshot": str()}, "engine"),
 	}, "format_version", "id", "revision", "purpose", "components", "invariants", "reviewed_inventory_digest")
 	return obj(map[string]*node{
 		"action":           enum("project-contract"),

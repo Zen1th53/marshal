@@ -120,8 +120,15 @@ func architectureDrift(report ArchitectureConformance, checkErr error, records a
 			d.Reason += fmt.Sprintf(" %d rule(s) could not be decided.", n)
 		}
 	}
+	if checkErr == nil && report.Legacy {
+		d.Reason += " " + architectureLegacyRules
+	}
 	return d
 }
+
+// architectureLegacyRules tells the owner that the accepted architecture is
+// checked under the rules it was accepted with.
+const architectureLegacyRules = "Legacy architecture: it was accepted before Marshal held architectures to exact ownership, so it is checked under the earlier rules. The next revision the Marshal submits is held to the exact ones."
 
 func architectureObservations(report ArchitectureConformance) []architectureworkspace.Finding {
 	observations := architectureworkspace.Conformance(report.Findings)
