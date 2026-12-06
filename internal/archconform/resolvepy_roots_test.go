@@ -65,6 +65,15 @@ func TestPythonPackageBeforeModule(t *testing.T) {
 	assertPythonSites(t, map[string]string{"foo.py": "", "foo/__init__.py": "", "app.py": "import foo"}, "app.py", "foo=foo/__init__.py")
 }
 
+func TestPythonFromlistPackageAttribute(t *testing.T) {
+	files := map[string]string{
+		"pkg/__init__.py": "sub = 42\n",
+		"pkg/sub.py":      "",
+		"app.py":          "from pkg import sub\n__import__('pkg', fromlist=['sub'])\nimport pkg.sub",
+	}
+	assertPythonSites(t, files, "app.py", "pkg.sub=?py_package_attribute pkg.sub=?py_package_attribute pkg.sub=pkg/sub.py")
+}
+
 func TestPythonSetuptoolsSearchRoots(t *testing.T) {
 	for _, c := range []struct{ name, file, config string }{
 		{"inline", "pyproject.toml", "[tool.setuptools]\npackage-dir = {\"\" = \"python\"}"},

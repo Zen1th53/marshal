@@ -51,7 +51,7 @@ type Snapshot struct {
 }
 
 // NewSnapshot indexes a tree under the exact scope and reads the manifests
-// that decide how imports resolve (go.mod and the like). It reads no source.
+// and Python package initializers that decide how imports resolve.
 func NewSnapshot(t Tree) (*Snapshot, error) { return newSnapshot(t, Scope{}, false) }
 
 func newSnapshot(t Tree, scope Scope, legacyScope bool) (*Snapshot, error) {

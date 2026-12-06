@@ -10,6 +10,7 @@ type pyIndex struct {
 	dirs     map[string]bool   // directories containing Python source
 	owners   map[string]string // nearest project owning a source directory
 	projects map[string]*pyProject
+	exports  map[string]pyPackageExports
 }
 
 type pyProject struct {
@@ -27,11 +28,14 @@ var pyMetadata = map[string]bool{"pyproject.toml": true, "setup.py": true, "setu
 func (s *Snapshot) readPyIndex() error {
 	py := &pyIndex{dirs: map[string]bool{}, owners: map[string]string{}, projects: map[string]*pyProject{".": {dir: "."}}}
 	s.py = py
-	var configs []string
+	var configs, initializers []string
 	for _, f := range s.files {
 		if strings.HasSuffix(f, ".py") && s.modes[f] != modeSubmodule {
 			for d := path.Dir(f); !py.dirs[d]; d = path.Dir(d) {
 				py.dirs[d] = true
+			}
+			if path.Base(f) == "__init__.py" && s.scope.Holds(f) {
+				initializers = append(initializers, f)
 			}
 		}
 		if pyMetadata[path.Base(f)] && s.scope.Holds(f) {
@@ -57,7 +61,7 @@ func (s *Snapshot) readPyIndex() error {
 			}
 		}
 	}
-	if len(configs) == 0 || s.read == nil {
+	if s.read == nil {
 		return nil
 	}
 	for start := 0; start < len(configs); start += ReadChunk {
@@ -70,7 +74,7 @@ func (s *Snapshot) readPyIndex() error {
 			s.pyPackaging(path.Base(f), texts[f], py.projects[path.Dir(f)])
 		}
 	}
-	return nil
+	return s.pyReadPackageExports(initializers)
 }
 
 func (py *pyIndex) owner(dir string) string {
@@ -195,6 +199,9 @@ func (s *Snapshot) pyFind(roots []string, name string, absolute bool) pyModule {
 
 func (s *Snapshot) pyWalk(m pyModule, name string) pyModule {
 	for name != "" && m.unknown == "" && !m.external {
+		if s.py.exports[m.target].pathOpaque {
+			return pyModule{unknown: ReasonPythonImportPath}
+		}
 		var part string
 		part, name, _ = strings.Cut(name, ".")
 		m = s.pyFind(m.dirs, part, false)
@@ -280,6 +287,9 @@ func (s *Snapshot) pyFromModule(m pyModule, dots, name string, imported []string
 		spec := dots + n
 		if name != "" {
 			spec = dots + name + "." + n
+		}
+		if m.target != "" && child.unknown == "" && s.pyMayExport(m.target, n) {
+			child = pyModule{unknown: ReasonPythonPackageAttribute}
 		}
 		facts.Imports = append(facts.Imports, child.site(line, spec))
 	}

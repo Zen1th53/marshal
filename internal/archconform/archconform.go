@@ -101,6 +101,8 @@ func reasonText(reason string) string {
 		return "the runtime Python import path does not identify one repository file"
 	case ReasonPythonNamespace:
 		return "the Python namespace package has no source file"
+	case ReasonPythonPackageAttribute:
+		return "the Python package may supply an attribute instead of loading the submodule"
 	case ReasonDynamicImport:
 		return "its name is computed at run time"
 	}

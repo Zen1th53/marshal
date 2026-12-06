@@ -31,6 +31,9 @@ const (
 	ReasonPythonImportPath = "py_import_path"
 	// ReasonPythonNamespace: the module is a namespace without a source file.
 	ReasonPythonNamespace = "py_namespace_target"
+	// ReasonPythonPackageAttribute: the package can provide the name itself,
+	// in which case importing it does not load the same-named submodule.
+	ReasonPythonPackageAttribute = "py_package_attribute"
 )
 
 // Import is one import site of a source file, resolved against the
