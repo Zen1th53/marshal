@@ -95,6 +95,22 @@ func (r *Runtime) commitBrokerProjectContractPermission(ctx context.Context, req
 	if err != nil {
 		return true, err
 	}
+	// The project may have changed since the draft was checked: an allow
+	// activates it only if it still covers the source and its anchors still
+	// resolve.
+	if allow {
+		original, err := r.store.MCPProposal(ctx, r.ProjectID(), req.ProposalID)
+		if err != nil {
+			return true, err
+		}
+		var sub store.ProjectContractSubmission
+		if err := json.Unmarshal([]byte(original.Payload), &sub); err != nil {
+			return true, err
+		}
+		if err := r.validateContractAtActivation(ctx, sub.Contract); err != nil {
+			return true, err
+		}
+	}
 	// The Marshal decides its own contract draft here. An allow is the
 	// Marshal's acceptance on the owner's command, so the same transaction
 	// consumes the owner's recorded instruction for this exact contract.
@@ -134,7 +150,14 @@ func (r *Runtime) applyOwnerAcceptedProjectContract(ctx context.Context, reason 
 	if waiting, err := r.store.HasUnconsumedBrowserAcceptance(ctx, r.ProjectID()); err != nil || !waiting {
 		return false, err
 	}
-	_, applied, err := r.store.ApplyOwnerAcceptedProjectContract(ctx, r.ProjectContractBinding(), r.projectContractOwnerAudience, time.Now().UTC(), reason)
+	var applied bool
+	seen, found, err := r.store.ReadOwnerAcceptedProjectContract(ctx, r.ProjectContractBinding())
+	if err == nil && found {
+		err = r.validateContractAtActivation(ctx, seen.Submission.Contract)
+	}
+	if err == nil {
+		_, applied, err = r.store.ApplyOwnerAcceptedProjectContract(ctx, r.ProjectContractBinding(), r.projectContractOwnerAudience, time.Now().UTC(), reason)
+	}
 	if err == nil && applied {
 		r.recordArchitectureCommit(ctx, r.ProjectRoot(), "", "accepted", "")
 	}
@@ -145,6 +168,18 @@ func (r *Runtime) applyOwnerAcceptedProjectContract(ctx context.Context, reason 
 		_ = r.store.AppendEvent(ctx, nil, model.Event{ID: fmt.Sprintf("project-contract-owner-accept-not-applied-%d", now.UnixNano()), Type: "PROJECT_CONTRACT_OWNER_ACCEPTANCE_NOT_APPLIED", ProjectID: r.ProjectID(), Timestamp: now, Data: map[string]any{"error": err.Error()}})
 	}
 	return applied, err
+}
+
+// validateContractAtActivation re-runs, at Accept, the checks a draft passed
+// against the living project when it was submitted: it must still cover every
+// source file and its source anchors must still resolve. A source file added,
+// or a cited file removed, since submission refuses the activation; the
+// Marshal then submits a revised architecture.
+func (r *Runtime) validateContractAtActivation(ctx context.Context, proposed projectcontext.Contract) error {
+	if err := r.ValidateProjectContractSubmission(ctx, proposed); err != nil {
+		return fmt.Errorf("the project changed since this architecture was submitted, so it is not activated: %w; the Marshal submits a revised architecture", err)
+	}
+	return nil
 }
 
 // RecordProjectContractOperatorInstruction binds the owner's browser Accept to
