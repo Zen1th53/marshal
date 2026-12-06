@@ -57,7 +57,7 @@ func Symbols(file, text string) (decls map[string]int, known bool) {
 		masked, _ := maskScripts(text)
 		return jsSymbols(masked), true
 	case "Python":
-		masked, _ := maskPython(text)
+		masked, _ := maskPythonForSymbols(text)
 		return pySymbols(masked), true
 	}
 	return nil, false
@@ -152,18 +152,19 @@ var (
 func jsSymbols(masked string) map[string]int {
 	out := map[string]int{}
 	// pending is a class or interface whose body has not opened yet: its
-	// header may run over several lines.
-	depth, owner, pending := 0, "", ""
+	// header may run over several lines and contain object types.
+	var nesting symbolNesting
+	owner, pending := "", ""
+	typeDepth := 0
 	for i, line := range strings.Split(masked, "\n") {
 		add := func(name string) {
 			if out[name] == 0 {
 				out[name] = i + 1
 			}
 		}
-		opened := max(depth+strings.Count(line, "{")-strings.Count(line, "}"), 0)
+		line = strings.TrimLeft(line, " \t")
 		switch {
-		case depth == 0:
-			owner = ""
+		case nesting == (symbolNesting{}) && typeDepth == 0:
 			if m := jsDeclaration.FindStringSubmatch(line); m != nil {
 				add(m[2])
 				pending = ""
@@ -177,20 +178,51 @@ func jsSymbols(masked string) map[string]int {
 				add(m[1] + "." + m[2])
 				pending = ""
 			}
-			if pending != "" && strings.Contains(line, "{") {
-				if opened > 0 {
-					owner = pending
-				}
-				pending = ""
-			}
-		case depth == 1 && owner != "":
+		case owner != "" && nesting == (symbolNesting{braces: 1}):
 			if m := jsMember.FindStringSubmatch(line); m != nil && !jsNotAMember[m[1]] {
 				add(owner + "." + m[1])
 			}
 		}
-		depth = opened
+		for j := range len(line) {
+			c := line[j]
+			if pending != "" && nesting == (symbolNesting{}) {
+				switch {
+				case c == '<':
+					typeDepth++
+				case c == '>' && (j == 0 || line[j-1] != '='):
+					typeDepth = max(typeDepth-1, 0)
+				case c == '{' && typeDepth == 0:
+					owner, pending = pending, ""
+				case c == ';' && typeDepth == 0:
+					pending = ""
+				}
+			}
+			nesting.step(c)
+			if nesting.braces == 0 {
+				owner = ""
+			}
+		}
 	}
 	return out
+}
+
+type symbolNesting struct{ parens, brackets, braces int }
+
+func (n *symbolNesting) step(c byte) {
+	switch c {
+	case '(':
+		n.parens++
+	case ')':
+		n.parens = max(n.parens-1, 0)
+	case '[':
+		n.brackets++
+	case ']':
+		n.brackets = max(n.brackets-1, 0)
+	case '{':
+		n.braces++
+	case '}':
+		n.braces = max(n.braces-1, 0)
+	}
 }
 
 var (
@@ -208,8 +240,15 @@ func pySymbols(masked string) map[string]int {
 		class  bool
 	}
 	var stack []scope
+	var nesting symbolNesting
+	explicitContinuation := false
 	for i, line := range strings.Split(masked, "\n") {
-		if strings.TrimSpace(line) == "" {
+		continuation := explicitContinuation || nesting != (symbolNesting{})
+		for j := range len(line) {
+			nesting.step(line[j])
+		}
+		explicitContinuation = strings.HasSuffix(strings.TrimSuffix(line, "\r"), "\\")
+		if continuation || strings.TrimSpace(line) == "" {
 			continue
 		}
 		indent := len(line) - len(strings.TrimLeft(line, " \t"))

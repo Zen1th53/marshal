@@ -287,6 +287,16 @@ func asciiLower(s string) string {
 // as Python reads it; the offsets stay the same. ok is false when a
 // triple-quoted string never ends.
 func maskPython(src string) (string, bool) {
+	return maskPythonText(src, false)
+}
+
+// maskPythonForSymbols keeps physical line numbers and blanks whole string
+// tokens so the closing line of a multiline string cannot cause a dedent.
+func maskPythonForSymbols(src string) (string, bool) {
+	return maskPythonText(src, true)
+}
+
+func maskPythonText(src string, symbols bool) (string, bool) {
 	ok := true
 	b := []byte(src)
 	n := len(b)
@@ -314,7 +324,11 @@ func maskPython(src string) (string, bool) {
 				if j >= n {
 					j, ok = n, false
 				}
-				blank(b, i+3, j)
+				if symbols {
+					blank(b, i, j+3)
+				} else {
+					blank(b, i+3, j)
+				}
 				i = j + 3
 				continue
 			}
@@ -328,12 +342,16 @@ func maskPython(src string) (string, bool) {
 			if j > n {
 				j = n
 			}
-			blank(b, i+1, j)
+			if symbols {
+				blank(b, i, j+1)
+			} else {
+				blank(b, i+1, j)
+			}
 			i = j + 1
-		case c == '\\' && i+1 < n && b[i+1] == '\n':
+		case !symbols && c == '\\' && i+1 < n && b[i+1] == '\n':
 			b[i], b[i+1] = maskFill, maskFill
 			i += 2
-		case c == '\\' && i+2 < n && b[i+1] == '\r' && b[i+2] == '\n':
+		case !symbols && c == '\\' && i+2 < n && b[i+1] == '\r' && b[i+2] == '\n':
 			b[i], b[i+1], b[i+2] = maskFill, maskFill, maskFill
 			i += 3
 		default:
