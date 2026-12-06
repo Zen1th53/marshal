@@ -121,3 +121,25 @@ func TestChangeGateNamesAUseAManifestOnlyChangeCreates(t *testing.T) {
 		t.Fatalf("blocking = %q", gate.Blocking)
 	}
 }
+
+func TestChangeGateNamesAUseEnabledByATargetBuildHeader(t *testing.T) {
+	r, dir := conformanceRuntime(t, true)
+	writeRepoFile(t, dir, "main_linux.go", "package main\nimport _ \"example.com/shop/internal/api\"\n")
+	writeRepoFile(t, dir, "internal/api/h.go", "//go:build windows\n\npackage api\n")
+	gitTest(t, dir, "add", "main_linux.go", "internal/api/h.go")
+	gitTest(t, dir, "commit", "-qm", "add a Linux importer and a Windows target")
+	acceptWatchContract(t, r, compiledRevision(t, r), "target build header")
+	base := gitTest(t, dir, "rev-parse", "HEAD")
+	report, err := r.ArchitectureCheck(t.Context(), base)
+	if err != nil || len(report.Edges) != 0 {
+		t.Fatalf("base = %+v, error %v", report.Edges, err)
+	}
+
+	writeRepoFile(t, dir, "internal/api/h.go", "//go:build linux\n\npackage api\n")
+	gitTest(t, dir, "commit", "-qam", "enable the target on Linux")
+	head := gitTest(t, dir, "rev-parse", "HEAD")
+	gate, err := r.checkArchitectureChange(t.Context(), dir, base, head)
+	if err != nil || len(gate.Blocking) != 1 || !strings.Contains(gate.Blocking[0], "main_linux.go in part root uses part api") {
+		t.Fatalf("blocking = %q, error %v", gate.Blocking, err)
+	}
+}

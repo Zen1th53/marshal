@@ -154,6 +154,8 @@ func reasonText(reason string) string {
 		return "the Go build does not select a repository module that could supply it"
 	case ReasonGoModuleAmbiguous:
 		return "more than one selected Go module supplies it"
+	case ReasonGoBuildUndecided:
+		return "the files that can share the importing Go build cannot all be determined"
 	}
 	return reason
 }

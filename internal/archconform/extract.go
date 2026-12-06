@@ -34,6 +34,7 @@ const (
 	ReasonGoModuleUnavailable = "go_module_unavailable"
 	ReasonGoModuleUnselected  = "go_module_unselected"
 	ReasonGoModuleAmbiguous   = "go_module_ambiguous"
+	ReasonGoBuildUndecided    = "go_build_undecided"
 )
 
 // namesByteLimit is the largest file whose imported names are read. They
@@ -65,6 +66,11 @@ type Import struct {
 	// Constraint is the build constraint the importing file carries, for an
 	// edge that exists only in some builds.
 	Constraint string `json:"constraint,omitempty"`
+	// A Go package can have known build-compatible targets alongside
+	// unread or undecidable ones. Preserve the proven files and count
+	// the undecided part of the import separately.
+	goTargets      []string
+	goBuildUnknown bool
 }
 
 // FileFacts is what Marshal extracted from one source file.
@@ -78,6 +84,8 @@ type FileFacts struct {
 	// Note is a remark that does not hold the status, such as a file the
 	// language's own toolchain ignores.
 	Note string `json:"note,omitempty"`
+
+	goBuild goFileBuild
 }
 
 // Extraction is every checkable fact of one snapshot: for each in-scope
@@ -131,6 +139,13 @@ func (s *Snapshot) Extract(opt ExtractOptions) (*Extraction, error) {
 }
 
 func (s *Snapshot) readSourceFacts(paths []string, opt ExtractOptions, facts map[string]*FileFacts) error {
+	if err := s.readSourceChunks(paths, opt, facts); err != nil {
+		return err
+	}
+	return s.resolveGoBuilds(facts)
+}
+
+func (s *Snapshot) readSourceChunks(paths []string, opt ExtractOptions, facts map[string]*FileFacts) error {
 	for start := 0; start < len(paths); start += ReadChunk {
 		if err := s.readSourceChunk(paths[start:min(start+ReadChunk, len(paths))], opt, facts); err != nil {
 			return err
@@ -180,7 +195,7 @@ func (s *Snapshot) readSourceChunk(paths []string, opt ExtractOptions, facts map
 			facts[f] = unreadFacts(f, unread)
 			return
 		}
-		one := s.ExtractFile(f, text, opt)
+		one := s.extractFile(f, text, opt)
 		facts[f] = &one
 	}
 	if err := s.readImports(ask, func(f, text, unread string) {
@@ -217,6 +232,16 @@ func unreadFacts(f, why string) *FileFacts {
 // ExtractFile reads the import sites of one file's text and resolves them
 // against the snapshot.
 func (s *Snapshot) ExtractFile(file, text string, opt ExtractOptions) FileFacts {
+	facts := s.extractFile(file, text, opt)
+	if facts.Language == "Go" {
+		// On a target read error the resolver still marks each affected
+		// site undecided. This single-file entry point returns facts only.
+		_ = s.resolveGoBuilds(map[string]*FileFacts{clean(file): &facts})
+	}
+	return facts
+}
+
+func (s *Snapshot) extractFile(file, text string, opt ExtractOptions) FileFacts {
 	file = clean(file)
 	language, _ := Language(file)
 	facts := FileFacts{Language: language, Read: true, Imports: []Import{}}
@@ -234,6 +259,12 @@ func (s *Snapshot) ExtractFile(file, text string, opt ExtractOptions) FileFacts 
 // ---------------------------------------------------------------- Go
 
 func (s *Snapshot) goFacts(file, text string, opt ExtractOptions, facts *FileFacts) {
+	constraint, constraintErr := goConstraint(file, text)
+	if constraintErr != nil {
+		facts.Problem = &Finding{Kind: KindUnparsed, File: file, Reason: constraintErr.Error()}
+		return
+	}
+	facts.goBuild = goFileBuild{constraint: constraint, known: true}
 	own, ok := s.moduleOf(file)
 	if !ok {
 		facts.Problem = &Finding{Kind: KindNoGoModule, File: file}
@@ -252,11 +283,6 @@ func (s *Snapshot) goFacts(file, text string, opt ExtractOptions, facts *FileFac
 		facts.Problem = &Finding{Kind: KindUnparsed, File: file, Reason: "the Go import section does not parse"}
 	}
 	if f == nil {
-		return
-	}
-	constraint, constraintErr := goConstraint(file, text)
-	if constraintErr != nil {
-		facts.Problem = &Finding{Kind: KindUnparsed, File: file, Reason: constraintErr.Error()}
 		return
 	}
 	var names map[string][]string

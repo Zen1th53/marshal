@@ -105,7 +105,9 @@ func newSnapshot(t Tree, scope Scope, legacyScope bool) (*Snapshot, error) {
 		s.sources = append(s.sources, f)
 		switch strings.ToLower(path.Ext(f)) {
 		case ".go":
-			s.goDirs[path.Dir(f)] = append(s.goDirs[path.Dir(f)], f)
+			if s.modes[f] != modeSubmodule {
+				s.goDirs[path.Dir(f)] = append(s.goDirs[path.Dir(f)], f)
+			}
 		case ".py":
 			s.pyDirs[path.Dir(f)] = append(s.pyDirs[path.Dir(f)], f)
 		}

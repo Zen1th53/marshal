@@ -519,7 +519,7 @@ func (m *Map) grouping(x *Extraction) *Grouping {
 			if target == "" || target == dir {
 				continue
 			}
-			owners := m.siteOwners(s, site)
+			owners := m.siteOwners(s, facts.Language, site)
 			if len(owners) == 0 {
 				continue
 			}

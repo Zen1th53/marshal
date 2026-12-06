@@ -166,12 +166,16 @@ func checkArchitectureChangeExact(ctx context.Context, dir string, m *archconfor
 		return err
 	}
 	files := append([]string(nil), changed...)
-	// A file that decides how imports resolve, or a source file added or
-	// deleted, can change what a file the change never touched uses: an
-	// import that named nothing now names another part's file. Both whole
-	// trees are read, and what the candidate has and the base had not is
-	// the change's.
-	if changes.altersResolution() {
+	// A manifest, a source added or deleted, or a changed Go build
+	// constraint can change what an untouched file uses.
+	resolutionChanged := changes.altersResolution()
+	if !resolutionChanged {
+		resolutionChanged, err = archconform.GoBuildsChanged(before, after, files)
+		if err != nil {
+			return fmt.Errorf("architecture: cannot compare Go build constraints at %s and %s: %w", base, candidate, err)
+		}
+	}
+	if resolutionChanged {
 		files = architectureAllSources(files, before, after)
 	}
 	findings, unknowns, err := architectureExactIntroduced(m, before, after, files)
