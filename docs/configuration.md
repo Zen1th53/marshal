@@ -182,7 +182,7 @@ Other units: `rework-limit` counts attempts, and the thermal preferences above a
 
 `/mode` is not the work mode. The work mode (Auto or Manual, above) decides whether Marshal runs the stages for you, and is set with `/marshal settings work-mode <auto|manual>`. `/mode` shows or sets a separate label for this session (`manual`, `auto`, `ultra`). Marshal calls it a supervision preference: it grants no authority, it does not change the work mode, and hard approvals always stay with you.
 
-ULTRA execution lets more than one worker run at a time (see [Concurrency](#concurrency)). `/ultra status|start|stop` shows it, turns it on or turns it off for the project. It needs an entitlement: a permission for this installation that Marshal checks itself and that you cannot grant by typing a command. `/ultra status` says whether this installation has one; without it, `/ultra start` changes nothing and one worker runs at a time.
+ULTRA execution lets more than one worker run at a time (see [Concurrency](#concurrency)). `/ultra status|start|stop` shows it, turns it on or turns it off for the project. It needs an entitlement: a permission for this installation that Marshal checks itself and that you cannot grant by typing a command. `/ultra status` says whether this installation has one; without it, `/ultra start` changes nothing and one worker runs at a time. In the default edition ULTRA execution is on when a project starts; in the governed edition it starts off.
 
 ### Other Controls
 
