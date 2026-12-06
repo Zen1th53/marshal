@@ -1296,6 +1296,10 @@ func (w *Workspace) runRawTerminal(ctx context.Context) error {
 // asked the workspace to exit. Tests drive the Board through it so they
 // take exactly the branches the loop takes.
 func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit bool) {
+	// Every key counts, the ones the chat or Ctrl+C take too: a key that
+	// waits out keySettle, or a question a key asked, sees that another
+	// key came (board_typing.go).
+	w.countKey(event)
 	// The native Marshal chat owns typing while its composer is focused.
 	if w.handleNativeChatKey(ctx, event) {
 		w.renderFullView()
@@ -1371,7 +1375,6 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 
 	// Typed text on the Board is never run as Board keys, and it cancels
 	// any question a key asked (board_typing.go).
-	w.countKey(event)
 	if w.boardTypingKey(event) {
 		w.renderFullView()
 		return false

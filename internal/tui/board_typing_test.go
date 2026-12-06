@@ -488,7 +488,7 @@ func TestSlashStartsACommandTypedInOneGo(t *testing.T) {
 // ("do" then Enter reassigned a paused run's tasks and resumed it).
 func TestTypedWordOfBoardKeysRunsNoCardAction(t *testing.T) {
 	for _, gap := range []time.Duration{0, 90 * time.Millisecond, 160 * time.Millisecond, 300 * time.Millisecond, 600 * time.Millisecond} {
-		for _, text := range []string{"do\n", "o\n", "d\n", "ok\n", "go\n", "xo\n"} {
+		for _, text := range []string{"do\n", "o\n", "d\n", "ok\n", "go\n", "xo\n", "k\n", "j\n", "jk\n", "kk now\n", "k do it\n"} {
 			for _, focused := range []bool{false, true} {
 				name := fmt.Sprintf("%s/%s/focused=%v", gap, strings.TrimSpace(text), focused)
 				t.Run(name, func(t *testing.T) {
@@ -510,24 +510,32 @@ func TestTypedWordOfBoardKeysRunsNoCardAction(t *testing.T) {
 					if len(*ran) != 0 {
 						t.Fatalf("typing %q ran %q", text, *ran)
 					}
+					if w.palette.IsOpen() {
+						t.Fatalf("typing %q opened the palette", text)
+					}
 				})
 			}
 		}
 	}
 }
 
-// j and k move through a list: one right behind another, or a Space or an
-// Enter right behind them, is not typing, and one inside the hold does not
-// extend it. Before, j then k 120 ms apart locked the Board's keys for a
-// second, and each further key pressed in that second extended it.
+// j and k move through a list: one right behind another, or an Enter right
+// behind them with no card focused, is not typing, and one inside the hold
+// does not extend it. Before, j then k 120 ms apart locked the Board's keys
+// for a second, and each further key pressed in that second extended it. A
+// Space right behind them is still typing ("kk now" would open the
+// palette).
 func TestNavigationKeysAreNotTyping(t *testing.T) {
 	at := time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)
 	key := func(r rune, d time.Duration) KeyEvent { return KeyEvent{Type: KeyRune, Rune: r, At: at.Add(d)} }
 	w := quitTestWorkspace(t)
-	for i, ev := range []KeyEvent{key('j', 0), key('k', 120*time.Millisecond), key('j', 200*time.Millisecond), key(' ', 500*time.Millisecond)} {
+	for i, ev := range []KeyEvent{key('j', 0), key('k', 120*time.Millisecond), key('j', 200*time.Millisecond)} {
 		if w.boardTypingKey(ev) {
 			t.Fatalf("navigation key %d (%q) was taken as typing", i, ev.Rune)
 		}
+	}
+	if !w.boardTypingKey(key(' ', 500*time.Millisecond)) {
+		t.Fatal("a Space right after k was not typed")
 	}
 	w = quitTestWorkspace(t)
 	w.boardTypingKey(key('j', 0))
@@ -573,8 +581,8 @@ func TestNavigationKeysAreNotTyping(t *testing.T) {
 }
 
 // A settled key acts only where it was pressed: any other key in
-// keySettle (Esc, an arrow), a click, or a change of what the Board shows
-// cancels it. Before, q then Esc still quit.
+// keySettle (Esc, an arrow, Ctrl+C), a click, or a change of what the Board
+// shows cancels it. Before, q then Esc still quit.
 func TestSettledKeyCancelledByAnyKeyOrMove(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct {
@@ -583,6 +591,7 @@ func TestSettledKeyCancelledByAnyKeyOrMove(t *testing.T) {
 	}{
 		{"Esc", func(w *Workspace, at time.Time) { w.handleTerminalKey(ctx, KeyEvent{Type: KeyEsc, At: at}) }},
 		{"an arrow", func(w *Workspace, at time.Time) { w.handleTerminalKey(ctx, KeyEvent{Type: KeyDown, At: at}) }},
+		{"Ctrl+C", func(w *Workspace, at time.Time) { w.handleTerminalKey(ctx, KeyEvent{Type: KeyCtrlC, At: at}) }},
 		{"a click", func(w *Workspace, at time.Time) {
 			w.handleTerminalKey(ctx, KeyEvent{Type: KeyMouse, MouseButton: 0, MouseColumn: 1, MouseRow: 1, At: at})
 		}},
@@ -614,5 +623,32 @@ func TestSettledKeyCancelledByAnyKeyOrMove(t *testing.T) {
 	c.advance(at.Add(2 * time.Second))
 	if !w.commandExitRequested() {
 		t.Fatal("a lone q did not quit")
+	}
+}
+
+// A Space right behind j or k is typed text, as behind any letter: "kk now"
+// typed at 600 ms a key must not open the palette for the rest of the
+// sentence, which its Enter would then run.
+func TestSpaceAfterNavigationKeyOpensNoPalette(t *testing.T) {
+	for _, gap := range []time.Duration{90 * time.Millisecond, 160 * time.Millisecond, 300 * time.Millisecond, 600 * time.Millisecond} {
+		for _, text := range []string{"k do it\n", "k thanks\n", "j ok\n", "kk now\n"} {
+			t.Run(gap.String()+"/"+strings.TrimSpace(text), func(t *testing.T) {
+				w := quitTestWorkspace(t)
+				c := newTypingClock(t)
+				c.advance(c.now.Add(5 * time.Second))
+				for _, r := range text {
+					at := c.now.Add(gap)
+					c.advance(at)
+					ev := KeyEvent{Type: KeyRune, Rune: r, At: at}
+					if r == '\n' {
+						ev = KeyEvent{Type: KeyEnter, At: at}
+					}
+					w.handleTerminalKey(context.Background(), ev)
+					if w.palette.IsOpen() {
+						t.Fatalf("typing %q opened the palette at %q", text, r)
+					}
+				}
+			})
+		}
 	}
 }

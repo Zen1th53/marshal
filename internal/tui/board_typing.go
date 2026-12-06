@@ -21,10 +21,12 @@ import (
 //     seen (typingHold, which each further typed letter extends) are typed
 //     text: they are dropped, cancel anything armed, and the footer says so.
 //     A letter no key takes starts that hold too (strayBoardKey).
-//   - j and k are navigation: one right behind another, or a Space or an
-//     Enter right behind them, is not typing, and one dropped inside the
+//   - j and k are navigation: one right behind another is not typing, nor
+//     is an Enter right behind them while no card has the focus (a key the
+//     Board did not take is no navigation), and one dropped inside the
 //     hold does not extend it, so moving fast through a list never locks
-//     the Board's keys.
+//     the Board's keys. A Space right behind them is still typing: it
+//     would open the palette for the rest of a sentence ("kk now").
 //   - The keys that act at once (y, q, a, w, m, t, g, an ask letter, x on a
 //     hold) wait keySettle before acting; a letter in that time is typing,
 //     and the key does nothing. Any other key, a click or a change of what
@@ -239,11 +241,10 @@ func (w *Workspace) boardTypingKey(event KeyEvent) bool {
 		if stamped && !g.lastAt.IsZero() {
 			gap = now.Sub(g.lastAt)
 		}
-		// j or k right behind j or k (or alone) moves through a list; a
-		// Space right behind it is not a word's either.
+		// j or k right behind j or k (or alone) moves through a list.
 		nav := navigationKey(event.Rune) && (g.lastNav || g.lastOff || gap < 0 || gap >= typingSpaceGap)
 		typed = event.Burst || pending != nil
-		if gap >= 0 && !nav && !(event.Rune == ' ' && g.lastNav) {
+		if gap >= 0 && !nav {
 			if event.Rune == ' ' && gap < typingSpaceGap || event.Rune != g.lastRune && gap < typingGap {
 				typed = true
 			}
@@ -257,10 +258,12 @@ func (w *Workspace) boardTypingKey(event KeyEvent) bool {
 	case KeyEnter:
 		typed = event.Burst || pending != nil
 		// The Enter that ends a word typed on the Board: close behind a
-		// letter the Board took, not j or k. While a key's question is
-		// open, deliberateConfirm judges it instead and says why it was
-		// refused.
-		if stamped && !g.lastOff && !g.lastNav && !g.lastAt.IsZero() && now.Sub(g.lastAt) < typingSpaceGap &&
+		// letter the Board took, not j or k moving through a list (on a
+		// focused card they move nothing: "jk" then Enter is a word). While
+		// a key's question is open, deliberateConfirm judges it instead
+		// and says why it was refused.
+		nav := g.lastNav && w.boardUI.decisionFocus == ""
+		if stamped && !g.lastOff && !nav && !g.lastAt.IsZero() && now.Sub(g.lastAt) < typingSpaceGap &&
 			!w.keyQuestionOpen() {
 			typed = true
 		}
@@ -390,6 +393,8 @@ func (w *Workspace) handlePaletteStopKey(ctx context.Context, event KeyEvent) (t
 // holdAfterStray starts the typing hold after a letter no key took: the
 // next letters of the word it began are typed too.
 func (w *Workspace) holdAfterStray(event KeyEvent) {
+	// A j or k no key took moved nothing: it is no navigation.
+	w.typing.lastNav = false
 	if event.At.IsZero() {
 		return
 	}
