@@ -130,6 +130,62 @@ func TestGoModulesResolveThroughReplaceAndWorkspace(t *testing.T) {
 	}
 }
 
+func TestGoWorkBareUsePaths(t *testing.T) {
+	files := map[string]string{
+		"go.work":       "go 1.22\nuse (\n  app\n  v2/lib\n)\n",
+		"app/go.mod":    "module example.com/app\n",
+		"app/main.go":   "package main\nimport _ \"example.com/lib\"\nfunc main() {}\n",
+		"lib/go.mod":    "module example.com/lib\n",
+		"lib/x.go":      "package lib\n",
+		"v2/lib/go.mod": "module example.com/lib\n",
+		"v2/lib/x.go":   "package lib\n",
+	}
+	c := compiled(part("app", "app"), part("lib-v1", "lib"), part("lib-v2", "v2/lib"))
+	if r := exactReport(t, c, files); edgeList(r) != "app/main.go: app -> lib-v2" || unknownList(r) != "" {
+		t.Fatalf("edges %q, unknowns %q", edgeList(r), unknownList(r))
+	}
+}
+
+func TestGoWorkNearestWorkspace(t *testing.T) {
+	files := map[string]string{
+		"go.work":         "go 1.22\nuse ./a\n",
+		"sub/go.work":     "go 1.22\nuse ./b\n",
+		"a/go.mod":        "module example.com/lib\n",
+		"a/x.go":          "package lib\n",
+		"sub/b/go.mod":    "module example.com/lib\n",
+		"sub/b/x.go":      "package lib\n",
+		"sub/app/go.mod":  "module example.com/app\n",
+		"sub/app/main.go": "package main\nimport _ \"example.com/lib\"\nfunc main() {}\n",
+	}
+	c := compiled(part("a", "a"), part("sub-b", "sub/b"), part("app", "sub/app"))
+	t.Run("importer omitted", func(t *testing.T) {
+		r := exactReport(t, c, files)
+		const want = "unresolved_import sub/app/main.go example.com/lib go_module_unselected"
+		if edgeList(r) != "" || unknownList(r) != want || r.Status != Partial {
+			t.Fatalf("status %s, edges %q, unknowns %q", r.Status, edgeList(r), unknownList(r))
+		}
+	})
+	t.Run("importer listed", func(t *testing.T) {
+		files["go.work"] += "use ./sub/app\n"
+		files["sub/go.work"] += "use ./app\n"
+		if r := exactReport(t, c, files); edgeList(r) != "sub/app/main.go: app -> sub-b" || unknownList(r) != "" {
+			t.Fatalf("edges %q, unknowns %q", edgeList(r), unknownList(r))
+		}
+	})
+}
+
+func TestGoModOneLineEmptyBlock(t *testing.T) {
+	files := map[string]string{
+		"go.mod":           "module example.com/app\nrequire ()\nreplace example.com/lib => ./local/lib\n",
+		"main.go":          "package main\nimport _ \"example.com/lib\"\nfunc main() {}\n",
+		"local/lib/go.mod": "module example.com/lib\n",
+		"local/lib/x.go":   "package lib\n",
+	}
+	if r := exactReport(t, compiled(part("app", "*"), part("lib", "local/lib")), files); edgeList(r) != "main.go: app -> lib" || unknownList(r) != "" {
+		t.Fatalf("edges %q, unknowns %q", edgeList(r), unknownList(r))
+	}
+}
+
 // Go files under testdata and under directories that start with "_" or "."
 // are in scope and read. One that does not parse is a note, because the go
 // command never builds it; anywhere else it keeps the tree PARTIAL.
