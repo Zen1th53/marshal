@@ -130,6 +130,16 @@ func withArchitectureLink(w *Workspace) {
 	m.mu.Unlock()
 }
 
+// withContractReviewLink is withArchitectureLink for the review built from
+// the card's own project contract: the card shows only that review's link.
+func withContractReviewLink(w *Workspace) {
+	withArchitectureLink(w)
+	m := w.marshalSession()
+	m.mu.Lock()
+	m.architecture.SourceContractDigest = walkContract().Digest
+	m.mu.Unlock()
+}
+
 func sketched(b vm.Board) bool { return b.Decision != nil && len(b.Decision.Nodes) > 0 }
 
 // The architecture waiting for the owner is the decision card: its title,
@@ -182,7 +192,13 @@ func TestDecisionCardArchitectureWithoutDisplay(t *testing.T) {
 	displaySeams(t, "linux", map[string]string{"TERM": "xterm"})
 	w := architectureWorkspace(t)
 	waitCards(t, w, "the sketch", sketched)
+	// The review of another architecture (an earlier revision, a draft) is
+	// not this card's: its link is not shown on it.
 	withArchitectureLink(w)
+	if d := cardsFrame(w).Decision; d == nil || d.Link != "" {
+		t.Fatalf("the card shows the link of a review that is not its own: %+v", d)
+	}
+	withContractReviewLink(w)
 	d := cardsFrame(w).Decision
 	if d == nil || !d.NoDisplay || d.Link != fixtureArchitectureLink {
 		t.Fatalf("no-display card: %v %q", d.NoDisplay, d.Link)
@@ -227,8 +243,9 @@ func TestDecisionCardSaysTheSelfApprovalWasRefused(t *testing.T) {
 func TestDecisionCardKeys(t *testing.T) {
 	displaySeams(t, "darwin", nil)
 	w := architectureWorkspace(t)
-	// With no review open, Enter arms nothing: nothing was shown.
-	if !w.handleV2CardKey(KeyEvent{Type: KeyEnter}) || !strings.Contains(lastOutput(w), "No architecture review is open") || w.v2PlanArmed() != "" {
+	// With no review open, Enter arms nothing: nothing was shown. The card
+	// of a submitted architecture says its review is being prepared.
+	if !w.handleV2CardKey(KeyEvent{Type: KeyEnter}) || lastOutput(w) != architecturePreparing || w.v2PlanArmed() != "" {
 		t.Fatalf("Enter with no review: %q", lastOutput(w))
 	}
 	withShownArchitecture(t, w)
@@ -533,7 +550,7 @@ func TestCopyLinkClaimsOnlyWhatWasDone(t *testing.T) {
 	displaySeams(t, "darwin", nil)
 	w := architectureWorkspace(t)
 	waitCards(t, w, "the sketch", sketched)
-	withArchitectureLink(w)
+	withContractReviewLink(w)
 	orig := v2ClipboardWrite
 	t.Cleanup(func() { v2ClipboardWrite = orig })
 
