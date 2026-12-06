@@ -164,6 +164,12 @@ func (s *MarshalService) stageMergeCandidate(ctx context.Context, runID string, 
 		ApprovedChecksDigest: checksOnlyDigest(t.Checks), AcceptedEvidenceDigest: evidence,
 		Candidate: candidate, CandidateTree: tree, StagingRef: staging, Worktree: dir, CommonDir: common,
 	}
+	// Every staged candidate, not only a restaged one, is checked against
+	// the accepted architecture over the whole run, so two lanes that only
+	// together form a forbidden use are caught before either publishes.
+	if reason, err := s.architectureMergeGate(ctx, run, t, in); err != nil || reason != "" {
+		return nil, reason, err
+	}
 	if revalidate {
 		if reason, err := s.revalidateMergeCandidate(ctx, runID, run, i, in); err != nil || reason != "" {
 			return nil, reason, err
@@ -249,7 +255,7 @@ func (s *MarshalService) revalidateMergeCandidate(ctx context.Context, runID str
 	h.BaseCommit = in.ExpectedHead
 	h.ResultCommit = in.Candidate
 	reviewTask := t
-	architecture, architectureRequired := s.taskArchitecture(ctx, t)
+	architecture, architectureRequired := s.reviewArchitecture(ctx, run, t)
 	reviewTask.ArchitectureContext = architecture
 	review, _, err := s.CrossReview(ctx, reviewTask, h, run.TaskControl(t))
 	if err != nil {
@@ -258,7 +264,7 @@ func (s *MarshalService) revalidateMergeCandidate(ctx context.Context, runID str
 	if err := checkArchitectureReview(&review, architectureRequired); err != nil {
 		return "", err
 	}
-	if err := s.observeArchitectureReview(ctx, t, h, review); err != nil {
+	if err := s.observeArchitectureReview(ctx, run, t, h, review); err != nil {
 		return "", err
 	}
 	if review.Verdict != marshal.VerdictAccept || review.Reviewer == "" || review.Reviewer == h.Worker || review.Reviewer == s.Reviewer || len(review.EvidenceRefs) == 0 {
@@ -388,6 +394,16 @@ func (s *MarshalService) recoverMergeIntent(ctx context.Context, runID string, r
 		}
 		if err := s.checkIntegrationCheckout(ctx, in, op.Target, in.ExpectedHead, ""); err != nil {
 			return false, hold(err.Error())
+		}
+		// Publishing needs the architecture the candidate was checked
+		// against; one already published is acknowledged as it is. When the
+		// architecture changed, nothing is published: the run pauses and a
+		// fresh merge checks the task against the current architecture.
+		if reason := s.architectureIntentCurrentEdition(ctx, run, in); reason != "" {
+			return false, nil
+		}
+		if reason := s.architectureReceiptCurrentEdition(ctx, run, in); reason != "" {
+			return false, nil
 		}
 		if err := s.publishMergeCandidate(ctx, in, op.Target); err != nil {
 			return false, hold(err.Error())

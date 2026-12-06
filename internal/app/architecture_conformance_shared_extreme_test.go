@@ -104,3 +104,13 @@ func TestHandInThatUsesASharedFileWithNoLinkIsStillReturned(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// architectureHandIn is the hand-in gate's answer for t and h, as the
+// enforce policy gives it: nil, or the return reason.
+func (s *MarshalService) architectureHandIn(ctx context.Context, t marshal.Task, h marshal.HandIn) error {
+	check, err := s.architectureHandInCheck(ctx, t, h, false)
+	if err != nil || len(check.Blocking) == 0 {
+		return err
+	}
+	return formatArchitectureConformanceError(check.Blocking)
+}

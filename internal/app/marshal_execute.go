@@ -47,6 +47,14 @@ type BriefContext struct {
 	// MemoryContext is the bounded, authorized Extreme worker memory contribution.
 	MemoryContext string
 	MemoryStatus  string
+	// MandatoryMemory is the owner-confirmed decisions, requirements and
+	// preferences a worker must follow, rendered within its own cap. It is
+	// empty for governed-mode workers of a bound plan, which receive every
+	// mandatory record whole through the required project packet instead.
+	// MandatoryMemoryIDs names the records it carries, so the prompt budget
+	// can compact it to an ID list instead of dropping it.
+	MandatoryMemory    string
+	MandatoryMemoryIDs []string
 }
 
 // MarshalBrief produces the instruction a worker receives for a task.
@@ -60,7 +68,17 @@ func (s *MarshalService) briefContext(ctx context.Context, runID string, run mar
 
 func (s *MarshalService) briefContextFromTask(ctx context.Context, runID string, run marshal.Run, t marshal.Task, baseResolved bool) (BriefContext, error) {
 	bc := BriefContext{Control: run.TaskControl(t)}
-	if architecture, required := s.taskArchitecture(ctx, t); required {
+	architecture, required, err := s.taskArchitectureSlice(ctx, t)
+	if err != nil {
+		// A task whose architecture rules do not fit whole is not sent with
+		// part of them. Manual work stays as free as the provider's own CLI:
+		// it gets the refusal as its architecture text and carries on.
+		if run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
+			return bc, fmt.Errorf("task %s: %w", t.PlanTaskID, err)
+		}
+		architecture = "ARCHITECTURE FOR THIS TASK: refused: " + err.Error() + "\n"
+	}
+	if required {
 		bc.ArchitectureContext = architecture
 	}
 	if run.Pack != nil {

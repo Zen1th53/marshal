@@ -4,6 +4,8 @@ import (
 	"context"
 	"slices"
 	"strings"
+
+	"github.com/Zen1th53/marshal/internal/viewdata"
 )
 
 // boardHints is the hint bar of one paint: registry IDs in display order,
@@ -55,7 +57,7 @@ func (v boardVisual) viewHints() []string {
 	case v.hostView:
 		return []string{"view.scroll", "view.leave"}
 	case v.memView:
-		return []string{"view.select", "memory.keep", "memory.reject", "memory.evidence", "memory.page", "view.leave"}
+		return []string{"view.select", "memory.keep", "memory.reject", "memory.confirm", "memory.evidence", "memory.page", "view.leave"}
 	case v.provView:
 		return []string{"view.select", "providers.verify", "view.leave"}
 	case v.verView:
@@ -153,6 +155,9 @@ func init() {
 	viewWhy := reason("No view is open.")
 	mem := func(w *Workspace) bool { return w.memView.Load() }
 	memWhy := reason("Open the Memory view first.")
+	memCandidate := func(w *Workspace) bool { candidate, _ := w.memSelection(); return w.memView.Load() && candidate }
+	memAwaiting := func(w *Workspace) bool { _, awaiting := w.memSelection(); return w.memView.Load() && awaiting }
+	memCandidateWhy := reason("Select a candidate in REVIEW QUEUE first.")
 	sec := func(w *Workspace) bool { return w.secView.Load() }
 	secWhy := reason("Open the Security view first.")
 	row := func(id, keys, hint string, when func(*Workspace) bool, why func(*Workspace) string, run func(*Workspace, context.Context)) boardKey {
@@ -177,8 +182,11 @@ func init() {
 		row("view.scroll", "j k", "scroll", anyView, viewWhy, nil),
 		row("view.select", "j k", "select", anyView, viewWhy, nil),
 		row("view.leave", "Esc", "board", anyView, viewWhy, pressing(KeyEvent{Type: KeyEsc})),
-		row("memory.keep", "a", "keep", mem, memWhy, pressing(KeyEvent{Type: KeyRune, Rune: 'a'})),
-		row("memory.reject", "r", "reject", mem, memWhy, pressing(KeyEvent{Type: KeyRune, Rune: 'r'})),
+		// keep and reject act on a candidate; a record awaiting the owner's
+		// confirmation takes only a, so r is not offered there.
+		row("memory.keep", "a", "keep", memCandidate, memCandidateWhy, pressing(KeyEvent{Type: KeyRune, Rune: 'a'})),
+		row("memory.reject", "r", "reject", memCandidate, memCandidateWhy, pressing(KeyEvent{Type: KeyRune, Rune: 'r'})),
+		row("memory.confirm", "a", "confirm", memAwaiting, reason("Select a record awaiting your confirmation first."), pressing(KeyEvent{Type: KeyRune, Rune: 'a'})),
 		row("memory.evidence", "i", "evidence", mem, memWhy, pressing(KeyEvent{Type: KeyRune, Rune: 'i'})),
 		row("memory.page", "PgDn", "scroll", mem, memWhy, pressing(KeyEvent{Type: KeyPgDn})),
 		row("security.allow", "a", "allow for run", sec, secWhy, pressing(KeyEvent{Type: KeyRune, Rune: 'a'})),
@@ -253,4 +261,20 @@ func fitHints(items []hintItem, used, w int) []hintItem {
 	drop(func(_ int, id string) bool { return id != "palette" })
 	drop(func(_ int, id string) bool { return id == "help" })
 	return out
+}
+
+// memSelection reports whether the Memory view's selection is a candidate
+// waiting review or a record awaiting the owner's confirmation.
+func (w *Workspace) memSelection() (candidate, awaiting bool) {
+	w.mem.mu.Lock()
+	defer w.mem.mu.Unlock()
+	if w.mem.selected == "" {
+		return false, false
+	}
+	o := w.mem.snap.Overview
+	if slices.ContainsFunc(o.ReviewQueue, func(it viewdata.MemoryReviewQueueItem) bool { return it.ID == w.mem.selected }) {
+		return true, false
+	}
+	_, awaiting = memoryConfirmItem(o, w.mem.selected)
+	return false, awaiting
 }

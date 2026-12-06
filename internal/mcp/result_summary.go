@@ -133,10 +133,19 @@ func toolResultSummary(name, text string) string {
 		return "Routing trust read."
 	case "memory_status":
 		if healthy, _ := obj["healthy"].(bool); healthy {
-			if records, ok := obj["records"].(float64); ok {
-				return fmt.Sprintf("Memory status: healthy, %s.", countPhrase(int(records), "record"))
+			if total, ok := obj["total"].(float64); ok {
+				return fmt.Sprintf("Memory status: healthy, %s.", countPhrase(int(total), "record"))
 			}
 			return "Memory status: healthy."
+		}
+		if _, present := obj["healthy"]; present {
+			// One line is all the Marshal may read: say the first problem.
+			if problems, _ := obj["problems"].([]any); len(problems) > 0 {
+				if first, ok := problems[0].(string); ok && strings.TrimSpace(first) != "" {
+					return "Memory status: not healthy. " + strings.TrimRight(strings.TrimSpace(first), ".") + "."
+				}
+			}
+			return "Memory status: not healthy."
 		}
 		return "Memory status read."
 	case "task_memory_set":

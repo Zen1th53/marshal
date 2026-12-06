@@ -59,6 +59,10 @@ func (w *Workspace) webBoardAct(ctx context.Context, a webboard.Action) webboard
 			go func() { done <- webActed{res: w.webArchitectureNote(a)} }()
 			return
 		}
+		if a.Kind == "cmd" && a.Command != nil && webboard.IsMemoryOp(a.Command.Op) {
+			go func() { done <- webActed{res: w.webMemoryCommand(a)} }()
+			return
+		}
 		if a.Kind == "cmd" && a.Command != nil && webWorkOp(a.Command.Op) {
 			go func() { done <- webActed{res: w.webWorkCommand(a)} }()
 			return
@@ -140,6 +144,9 @@ func (w *Workspace) webAct(a webboard.Action) webActed {
 	if a.Kind == "cmd" {
 		if a.Command != nil && (a.Command.Op == "architecture/note.add" || a.Command.Op == "architecture/finding.status") {
 			return webActed{res: w.webArchitectureNote(a)}
+		}
+		if a.Command != nil && webboard.IsMemoryOp(a.Command.Op) {
+			return webActed{res: w.webMemoryCommand(a)}
 		}
 		if a.Command != nil && webWorkOp(a.Command.Op) {
 			return webActed{res: w.webWorkCommand(a)}

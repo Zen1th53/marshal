@@ -108,7 +108,7 @@ func TestProposalInner(t *testing.T) {
 	}
 }
 
-// The contract's 65536-byte inner cap cannot be reached through the 16384
+// The contract's 65536-byte inner cap cannot be reached through the 65536
 // byte frame, so the real handler is called directly.
 func TestContractInner(t *testing.T) {
 	w, l, _ := liveMCPFixture(t)
@@ -140,7 +140,7 @@ func TestProposalFrameNoticeRecordedOnce(t *testing.T) {
 	if cfg.Spool == "" {
 		t.Fatal("the codex Marshal chat has no spool")
 	}
-	big := json.RawMessage(`{"submission_id":"frame-1","proposal":{"action":"intake","text":"` + strings.Repeat("\\u2028", 3000) + `"}}`)
+	big := json.RawMessage(`{"submission_id":"frame-1","proposal":{"action":"intake","text":"` + strings.Repeat("\\u2028", 12000) + `"}}`)
 	_, err := proposalmcp.Call(t.Context(), cfg, "submit", big)
 	limit, ok := model.LimitOf(err)
 	if !ok || limit.Kind != proposalmcp.LimitKindFrame || !strings.Contains(err.Error(), "the Board was told") {
@@ -166,11 +166,11 @@ func TestProposalFrameNoticeRecordedOnce(t *testing.T) {
 	}
 	for _, bad := range []string{
 		`{"method":"submit","submission_id":"x","frame_bytes":100}`,
-		`{"method":"receipt","submission_id":"x","frame_bytes":20000}`,
-		`{"method":"submit","frame_bytes":20000}`,
-		`{"method":"submit","submission_id":"x","correlation":"00000000000000000000000000000000","frame_bytes":20000}`,
-		`{"method":"submit","submission_id":"x","frame_bytes":20000,"proposal":"leak"}`,
-		`{"method":"submit","correlation":"short","frame_bytes":20000}`,
+		`{"method":"receipt","submission_id":"x","frame_bytes":70000}`,
+		`{"method":"submit","frame_bytes":70000}`,
+		`{"method":"submit","submission_id":"x","correlation":"00000000000000000000000000000000","frame_bytes":70000}`,
+		`{"method":"submit","submission_id":"x","frame_bytes":70000,"proposal":"leak"}`,
+		`{"method":"submit","correlation":"short","frame_bytes":70000}`,
 	} {
 		if _, err := proposalmcp.Call(t.Context(), cfg, proposalmcp.NoticeMethod, json.RawMessage(bad)); err == nil {
 			t.Fatalf("malformed notice accepted: %s", bad)
@@ -178,7 +178,7 @@ func TestProposalFrameNoticeRecordedOnce(t *testing.T) {
 	}
 	forged := cfg
 	forged.Capability = strings.Repeat("0", 64)
-	fresh, _ := json.Marshal(proposalmcp.LimitNotice{Method: "submit", SubmissionID: "forged", FrameBytes: 20000})
+	fresh, _ := json.Marshal(proposalmcp.LimitNotice{Method: "submit", SubmissionID: "forged", FrameBytes: 70000})
 	if _, err := proposalmcp.Call(t.Context(), forged, proposalmcp.NoticeMethod, fresh); err == nil {
 		t.Fatal("notice with a wrong capability accepted")
 	}
@@ -196,7 +196,7 @@ func TestProposalLimitNoticesBoundedPerLease(t *testing.T) {
 	w, l, _ := liveMCPFixture(t)
 	var err error
 	for i := 0; i <= maxLeaseLimitNotices; i++ {
-		raw, _ := json.Marshal(proposalmcp.LimitNotice{Method: "submit", SubmissionID: "n-" + strings.Repeat("a", i%60+1) + string(rune('a'+i%26)), FrameBytes: 20000})
+		raw, _ := json.Marshal(proposalmcp.LimitNotice{Method: "submit", SubmissionID: "n-" + strings.Repeat("a", i%60+1) + string(rune('a'+i%26)), FrameBytes: 70000})
 		_, err = w.handleProposalMCP(t.Context(), l, proposalmcp.NoticeMethod, raw)
 		if i < maxLeaseLimitNotices && err != nil {
 			t.Fatalf("notice %d refused: %v", i, err)

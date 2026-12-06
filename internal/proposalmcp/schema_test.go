@@ -113,7 +113,7 @@ func TestContractSubmissionSchemaNamesFields(t *testing.T) {
 	}
 	// Every described key exists in the shape that is checked.
 	props := ContractSubmissionSchema()["properties"].(map[string]any)["contract"].(map[string]any)["properties"].(map[string]any)
-	for _, k := range []string{"project", "revision", "components", "connections", "logic", "required", "source_anchors"} {
+	for _, k := range []string{"project", "revision", "components", "connections", "logic", "required", "source_anchors", "explicit_dependencies"} {
 		if props[k] == nil {
 			t.Errorf("contract schema lacks %q", k)
 		}

@@ -24,7 +24,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
 
-const maxProjectContextRefs = 256
+const maxProjectContextRefs = projectcontext.MaximumRequiredMemoryRefs
 
 // ProjectContextAudience is provided only by the already-authorized runtime.
 // It is not a tool-input grant, nor a substitute for MemoryService authorizer
@@ -85,7 +85,7 @@ func (s *Store) ReadProjectContractInventoryPage(ctx context.Context, project pr
 	if project.CanonicalID == "" || project.StorageID == "" || audience.Actor == "" || len(audience.ScopeIDs) == 0 || audience.Worker {
 		return ProjectContractInventoryPage{}, authz.ErrUnauthorized
 	}
-	if limit < 1 || limit > 8 {
+	if limit < 1 || limit > projectcontext.InventoryPageMaximum {
 		return ProjectContractInventoryPage{}, projectcontext.ErrInvalid
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -572,7 +572,7 @@ func validateProjectContractReferences(ctx context.Context, tx *sql.Tx, c projec
 	// A memory the Marshal saved itself is never owner authority: it cannot
 	// bind as a rule. Naming it tells the Marshal how the draft can pass.
 	notOwnerConfirmed := func(ref projectcontext.MemoryRef) error {
-		return projectcontext.RequiredMemory(projectcontext.ErrReviewPending, ref.ID, "was saved by the Marshal and not confirmed by the owner, so it cannot be required as "+ref.Class+"; remove it from required and state the rule in contract.invariants instead")
+		return projectcontext.RequiredMemory(projectcontext.ErrReviewPending, ref.ID, "was saved by the Marshal and is not confirmed by the owner, so it cannot be required as "+ref.Class+". Ask the owner to confirm "+ref.ID+" on the Web Board Memory tab or the Board's Memory view (key a), then read marshal_project_contract_inventory again; or remove it from required and state the rule in contract.invariants instead")
 	}
 	for _, ref := range c.Required {
 		if err := authorizeProjectMemoryID(ctx, tx, ref.ProjectID, ref.ID, audience); err != nil {

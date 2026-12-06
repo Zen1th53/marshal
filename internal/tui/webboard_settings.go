@@ -41,6 +41,7 @@ func (w *Workspace) webSettingsState() webboard.SettingsState {
 	state.Capabilities = append(state.Capabilities, w.webWorkCapabilities(context.Background())...)
 	state.Capabilities = append(state.Capabilities, w.webTeamCapabilities(context.Background())...)
 	state.Capabilities = append(state.Capabilities, w.webArchitectureCapabilities(context.Background())...)
+	state.Capabilities = append(state.Capabilities, w.webMemoryCapabilities()...)
 	return state
 }
 

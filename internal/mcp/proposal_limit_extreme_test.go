@@ -83,7 +83,7 @@ func proposalFrameLimit(t *testing.T, spool bool) {
 		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 	}
 	// Escaped multibyte text: each " " and quote grows when encoded.
-	text, _ := json.Marshal(strings.Repeat("\u2028\"", 1600))
+	text, _ := json.Marshal(strings.Repeat("\u2028\"", 7000))
 	args := `{"submission_id":"big-1","proposal":{"action":"intake","text":` + string(text) + `}}`
 	if len(args) > proposalmcp.MaxFrameBytes {
 		t.Fatalf("test arguments already exceed the frame: %d", len(args))

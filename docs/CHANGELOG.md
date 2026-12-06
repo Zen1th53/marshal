@@ -2,6 +2,298 @@
 
 ## Unreleased
 
+## 0.5.0
+
+### Added
+
+- **Owner confirm for memory.** Memory that the Marshal or a worker saved
+  stays agent authority until you confirm it. Confirm it on the Web Board
+  **Memory** tab, with `a` in the **AWAITING YOUR CONFIRMATION** list of the
+  Board's Memory view (`3`), or with `marshal memory confirm` at your own
+  terminal. Only owner-confirmed memory can be required by the project
+  contract. On the
+  terminal Board, `a` first shows the whole record, scrolling when it is
+  taller than the screen, and `Enter` confirms only after you have read it to
+  the end. Task memory and private memory are not offered for
+  confirmation and do not count as awaiting it.
+- **A Memory tab on the Web Board.** It lists memory by category and state,
+  searches it, and shows each record in full with where it came from. It
+  confirms, edits, rejects and tombstones memory with a preview first. Each
+  change is bound to the record's revision.
+- **Memory categories**: decision, requirement, preference, architecture, done
+  and note. The Marshal passes one as the `kind` parameter of its memory tools.
+  The CLI takes `--category=`.
+- **Editing memory** saves a new owner-confirmed record that supersedes the old
+  one. Use the Web Board or `marshal memory edit`.
+- **`marshal memory review-legacy`** lists durable agent memory by category,
+  and `--confirm` confirms it in one pass within the mandatory budget.
+- **Tombstone works on task memory**, as `marshal memory tombstone` did
+  before, also when the task is gone.
+- **The Board's Memory view lists the memory you confirmed** under
+  **CONFIRMED BY YOU**, and its header counts it, so you can check it after a
+  restart.
+- **Confirm and edit say when a record will not bind workers.** Only
+  decisions, requirements and preferences reach workers as binding memory; a
+  confirmed note, done item or architecture record does not, and every
+  surface says so and offers those categories.
+- **`marshal architecture check`.** Checks a commit (`HEAD` by default)
+  against the accepted architecture without a model provider. It prints
+  VERIFIED, PARTIAL, DRIFTED or UNCHECKED and exits 0, 10, 11 or 12, so a
+  rule that could not be decided never passes as verified. The accepted
+  architecture is read from the project's local Marshal state; in a clone
+  without that state the command says Marshal is not set up and exits 2.
+  It is therefore a local check, not a CI gate. It opens that state
+  read-only, so it never finishes an interrupted merge, and it refuses a bad
+  `--commit` before opening anything.
+
+### Changed
+
+- **Limits.** A memory body may be 16 KiB, up from 4 KiB. One MCP proposal
+  frame may be 64 KiB, up from 16 KiB. A contract inventory page holds 32
+  records, up from 8. The contract can require 256 records.
+- **The native-session briefing starts with the project memory you
+  confirmed.** For a session episode it shows the start and the end inside a
+  code block, so transcript text cannot pose as a briefing section; the
+  provider, session ID and branch in each session heading are flattened to
+  one line for the same reason. It skips rejected records and the Marshal's
+  role-turn stubs. Marshal passes the briefing to Claude Code and Codex as a
+  command-line argument, so while such a session runs other local accounts
+  can read its confirmed memory with `ps`; see Memory and MCP. `/memory
+  inject off` removes only that briefing: the Marshal chat's instructions,
+  with a handoff's confirmed-memory titles, stay on the command line.
+- **The provider-switch handoff lists confirmed project memory.**
+- **Workers keep confirmed memory.** Owner-confirmed decisions,
+  requirements and preferences are never dropped for optional recall,
+  however many newer memory records exist. When the brief is too long, they
+  are shortened to an ID list.
+- **`memory status` reports real counts** by lifecycle, authority and
+  category, and the share of the mandatory budget in use. It warns at 80%,
+  and is not healthy at 100% or when a read fails.
+- **The refusal for unconfirmed required memory says how to fix it:** ask
+  the owner to confirm the record on the Web Board or the Board, or move the
+  rule into `contract.invariants`.
+- **`marshal memory confirm`, `edit`, `promote`, `review-legacy --confirm`
+  and a `tombstone` of owner memory need an interactive terminal.** They show
+  the whole text and ask for part of the ID to be typed; without a terminal
+  they refuse and change nothing. The Marshal's protocol no longer names these
+  commands. This stops careless and protocol-driven use only, not a
+  determined agent: any program running as your OS user can open a
+  pseudo-terminal and pass the check, and could also write the state database
+  directly. The Board and the Web Board prove at most the same OS user; the
+  real boundary is the OS account.
+- **`marshal memory tombstone` needs `--reason`**, as the Web Board does, and
+  its `--dry-run` reads the record and makes the same checks. A record that
+  cannot be tombstoned is refused for that reason before any prompt.
+- **`memory status` says `saved_candidates` and `mandatory_estimate`.** The
+  share is an estimate from raw text bytes.
+- **The governed edition puts confirmed decisions, requirements and
+  preferences in the worker brief's binding section** instead of the
+  ten-record optional list, and leaves ACL-restricted memory out of briefs.
+- **An empty dependency list means no dependency.** New contract drafts mark
+  their dependency lists as complete allow-lists, so a part with no
+  dependency may use no other part. For a contract accepted earlier that
+  declares no dependency, a task that adds a use of another part is returned;
+  uses already in the code stay recorded findings and keep the whole-tree
+  check PARTIAL until the next revision.
+- **Every architecture revision must cover the project.** Coverage of the
+  existing source is checked on each revision, not only the first. Source
+  anchors that start with a path must name a file and lines that exist.
+  Source in languages whose imports Marshal does not read (such as Rust,
+  Java, C and C++) must belong to a part too.
+- **The architecture check no longer passes what it cannot read.** In Auto,
+  a hand-in is returned when the accepted architecture or the handed-in code
+  cannot be read, instead of passing with no findings. A handed-in or merged
+  file whose imports cannot be read (a comment, string or template literal
+  that never ends) is returned too. A project with no accepted architecture
+  yet still has nothing to check.
+- **Every merge and the delivery are checked against the architecture.** In
+  Auto, each staged merge and the delivered head are checked over the whole
+  run, so two tasks that only together use a part they may not are caught
+  before either is published. Only drift the run introduced counts; drift
+  already in the code does not stop unrelated work. A failed delivery check
+  stops before the target branch moves and says why.
+- **An architecture with no dependencies no longer lets every import
+  pass.** A task that adds a use of another part without a declared
+  dependency is now returned even when an earlier architecture declares
+  none. In such an architecture, uses already in the code stay recorded
+  findings, so legacy code does not return every task that touches it. To
+  only record new uses too while the architecture is revised, set
+  `architecture-conformance` to `warn`.
+- **Tasks keep their write limit.** A task that names no part may write only
+  files no part owns, and a change that leaves a part with no file returns
+  the task.
+- **The Architecture view's badge follows the whole-tree check.** It reads
+  **DRIFTED** exactly when `marshal architecture check` would (or Manual drift
+  is open), so a legacy contract's undeclared uses keep it **PARTIAL**.
+- **Manual drift is recorded, never blocking.** Manual work is checked
+  against the accepted architecture only to record it: drift shows as
+  findings and a **DRIFTED** badge on the Web Board's Architecture view, and
+  is never returned, never stops a merge or delivery, and never goes into the
+  chat or a review turn. Files outside a task's parts are a scope matter, not
+  drift, so they never raise the badge. The badge reads **PARTIAL** when no
+  drift is found, because the check is not a full verification, and
+  **PENDING** when it could not run.
+- **The final architecture review's line cites are checked.** A `file:line`
+  cite that is not a line of the reviewed source refuses the review, and so
+  does one that is malformed, such as `calc.py:0` or `calc.py:8-2`. A
+  malformed line reference in a source anchor fails the revision too.
+- **Go modules anywhere in the repository.** The hand-in, merge and delivery
+  checks resolve Go imports by every `go.mod` in the checked commit, as the
+  whole-tree check does, so a repository whose only `go.mod` is nested is
+  checked too. A changed Go file that no `go.mod` covers, or a changed file
+  too large to read, is returned in Auto and recorded in Manual. Editing
+  `go.mod` without moving the module path no longer rereads every file.
+- **One rule for which files need a part.** The checks of each task, merge
+  and delivery hold new files to the same rule as the whole-tree check:
+  tests and examples need a part like any other source; vendored,
+  generated and fixture trees (`vendor`, `node_modules`, `testdata`,
+  dot-directories and the like) do not, and a deliberately broken parser
+  fixture there no longer returns the task.
+- **Imports Marshal does not resolve are counted.** A TypeScript or
+  JavaScript import through a `tsconfig` path alias or a base URL, and a
+  Python import of a package under `src/` or `lib/`, keep the whole-tree check
+  PARTIAL (`unresolved_import`) instead of passing as if they named nothing.
+  They never return work.
+- **A Manual review is never sent back for architecture.** Manual review
+  turns carry no architecture verdict; a mismatch a reviewer reports anyway
+  is recorded as Manual drift on the Web Board, not returned and not added
+  to the chat reply.
+- **An architecture accepted during a merge is respected.** If a new
+  architecture is accepted after a merge was checked but before it is
+  published, the merge publishes nothing and is checked again on the next
+  try. Recovery also checks a journaled merge again before it publishes it.
+- **Accept checks the project again.** A source file added, or a cited file
+  removed, after an architecture was submitted refuses its activation at
+  Accept; the Marshal then submits a revision.
+- **A broken architecture store stops the Auto brief.** An accepted
+  architecture that cannot be read is no longer treated as none: Auto work
+  is not dispatched without it. A task that maps to no part still receives
+  the project's invariants and prohibited changes.
+- **Faster architecture views on large repositories.** The Board's
+  whole-tree check is kept per commit and architecture, so an unchanged
+  `HEAD` is not read again, file ownership is looked up by path instead of
+  scanning every part, and files too large to check are skipped as they are
+  read instead of being loaded whole.
+- **Vue and Svelte files with some non-ASCII text no longer crash the check**,
+  and a JavaScript side-effect import after a statement on the same line, or
+  a Python `from . import module`, is now read as a use.
+- **Large docs no longer fail a Marshal turn or a dispatch.** When the
+  project's documentation is too large for one context packet, the Marshal's
+  turn and the worker's brief go without it and are told to read the parts
+  they need.
+- **An interrupted merge is not published against a changed architecture.**
+  If the accepted architecture changed before an interrupted merge was
+  published, recovery publishes nothing and pauses the run like any other
+  interrupted merge; every later merge is checked against the current
+  architecture. A merge already published is acknowledged as it is.
+- **A lost architecture record is reported.** When a merge or delivery cannot
+  be bound to the accepted architecture, the merge or close record says why
+  and the project keeps an event of it.
+
+### Fixed
+
+- **One confirmed memory can no longer blank all binding memory in a worker
+  brief.** Memory text that hid protocol wording behind a line break, extra
+  spaces or an invisible character was missed by the per-record check and
+  then removed the whole owner-confirmed section. The check now reads the
+  text as the brief prints it and hides only that entry, keeping its ID.
+  Recalled memory is checked the same way.
+- **The architecture check no longer passes code it did not read.**
+  - Code in a `build`, `dist`, `third_party` or dot-directory has its
+    imports read at hand-in, merge and delivery, and the whole-tree check
+    counts that source and stays PARTIAL instead of VERIFIED.
+  - A JSX closing tag, `/>` or a division after `}` no longer hides the rest
+    of the line. When text read as a regular expression or a string may
+    still hide an import, the file is undecided.
+  - A committed symbolic link is reported as unread, not read as a file
+    with no imports.
+  - A `tsconfig` base URL, a path alias in a nested `tsconfig`, a workspace
+    package name and a Python package below a sub-directory keep the check
+    PARTIAL. A Python import continued with a backslash is read.
+  - Very long identifiers no longer slow the check down.
+- **A Python import of a standard-library module is no longer drift.** An
+  absolute Python import counts as a use of a part only when the commit
+  holds that module, a regular package, or a folder of Python files below the
+  top level. An import of a top-level folder that only holds Python files is
+  undecided.
+- **A changed file with a non-ASCII name is checked.** Hand-ins listed it in
+  Git's quoted form, so its imports and the task's file limit were skipped.
+  A `.gitattributes` that sets a merge driver in a folder with such a name is
+  now found as well.
+- **`marshal architecture check` says what VERIFIED covers.** It no longer
+  prints "Every rule passed"; it says imports are read from source text, as
+  the Board's badge does, and it counts skipped source.
+- **An architecture review cite into a large file** is resolved by counting
+  lines as the file is read, not by loading it whole.
+- **`marshal memory promote` makes the confirm checks.** It refused nothing
+  that confirm refuses: memory past what one plan carries, task or private
+  memory. It now confirms the candidate or verified record, with the same
+  notice and audit event.
+- **`marshal memory review-legacy --confirm` says the contract is out of
+  date only when it is.** It said so after every confirm, also in a project
+  with no accepted contract.
+- **An import in a comment or a string is no longer a use of another part.**
+  The architecture check masks comments and string literals before it reads
+  JavaScript, TypeScript, Vue, Svelte and Python imports, and reads Go
+  imports with Go's own parser. Multi-line imports are now found too.
+- **The whole-project architecture check no longer stops at 4,000 files.**
+  Every file is checked. A file it cannot read or parse makes the result
+  PARTIAL instead of being skipped.
+- **A fabricated file-line citation is not evidence.** The architecture
+  reviewer's `path:line` citations count only when that file and line exist
+  in the reviewed commit.
+- **A worker's architecture slice is never cut mid-way.** It is always one
+  valid JSON document. A large slice leaves out whole descriptive sections
+  and names them. An Auto task whose rules alone do not fit is refused with
+  `TASK_SCOPE_TOO_BROAD` so it can be split.
+- **A task's required project context carries the task's own parts.** It
+  includes the parts the task works in and the parts they may use, and only
+  names the rest, instead of repeating the whole contract.
+- **Decisions the Marshal saved could never become binding.** They stayed
+  agent authority, and the project contract refused to require them. The
+  owner can now confirm them.
+- **A Web memory edit no longer keeps its text in the settings journal.** The
+  journal records the record binding and a digest of the text; the text goes
+  through the memory firewall only. The page no longer keeps the draft in
+  browser storage either.
+- **An agent could confirm its own memory** by running the CLI command the
+  protocol named. The protocol no longer names it, and the command now
+  refuses without a terminal. An agent that opens a pseudo-terminal of its
+  own still passes; see the entry on the terminal check above.
+- **A worker's first prompt could carry imported session history** in its
+  project knowledge. Workers no longer receive it there.
+- **A provider-switch handoff with a long goal dropped confirmed memory
+  without a word.** It now keeps a pointer to `memory_recall`, and lists
+  confirmed memory saved from the CLI too.
+- **Owner rationale and reasons are screened for secrets as typed**, so a
+  `key = value` split over two lines is no longer stored as is.
+- **Rejecting a pending candidate keeps your reason**, and a retry returns the
+  first answer.
+- **Confirm and edit refuse private and ACL-restricted memory**, which the
+  contract could not require.
+- **Remember holds the 256-byte title and 16 KiB body limits** on the CLI as
+  Edit does.
+- **`memory_recall` finds a generated memory ID exactly.**
+- **A Web memory change that applied just before the Board stopped** no
+  longer blocks the next change.
+- **Agent memory in a worker brief could pose as owner memory.** A
+  multi-line title or body kept its line breaks and could open a section
+  that looked like the binding owner-confirmed one. Each entry is now one
+  line, and a quoted owner-confirmed heading is replaced, also when
+  invisible characters, Unicode dashes or Unicode spaces split its words.
+- **`marshal memory list`, `review-legacy`, `candidates`, `show` and
+  `recall` printed agent-written titles raw**, escape sequences and line
+  breaks included. They now print each row on one line without control
+  characters. The terminal prompt of the owner commands prints the ID and
+  title on one line too, and drops escape sequences, bidi overrides and
+  zero-width characters from the body.
+- **An imported session branch with a line break** is no longer kept.
+- **A message kept for a provider switch stays on one line.** The handoff a
+  Marshal chat starts with on another provider keeps each of the last
+  messages on one line and drops control characters, so a message with a
+  carriage return or a Unicode line break cannot open a section that looks
+  like the owner-confirmed project memory.
+
 ## 0.4.13
 
 ### Fixed

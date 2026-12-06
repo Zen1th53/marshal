@@ -37,6 +37,11 @@ func TestProjectContractNativeCompleteContextIncludesFutureTaskMemoryAndRefusesR
 	draft.Contract.Components[0].Covers = append([]string(nil), goal.SuccessCriteria...)
 	child.call(t, "marshal_project_contract_submit", map[string]any{"submission_id": "complete-context", "proposal": draft}, true)
 	ownerAcceptsArchitecture(t, w)
+	// The submit tool marks a new draft's dependency lists as complete
+	// allow-lists, though the draft left the field out.
+	if accepted, err := w.store.ReadAcceptedProjectContract(t.Context(), w.runtime.ProjectContractBinding()); err != nil || !accepted.Contract.ExplicitDependencies {
+		t.Fatalf("a submitted draft was accepted without explicit dependency lists: %v", err)
+	}
 	authorizeTestMemory(t, w, cfg, true) // Host fixture; no native model approval is claimed.
 	raw := child.call(t, "marshal_project_contract_context", map[string]any{}, true)
 	var got app.ProjectPlanningInspection

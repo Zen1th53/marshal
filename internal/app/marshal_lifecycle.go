@@ -23,6 +23,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/opencodecli"
 	"github.com/Zen1th53/marshal/internal/plan"
+	"github.com/Zen1th53/marshal/internal/projectknowledge"
 	"github.com/Zen1th53/marshal/internal/verification"
 	"github.com/Zen1th53/marshal/internal/worker"
 	"github.com/Zen1th53/marshal/internal/worktree"
@@ -362,6 +363,10 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	}
 	if s.ProjectContext != nil {
 		knowledge, err := s.ProjectContext(ctx, tree.Path, run.GoalBinding+"\n"+t.Title+"\n"+strings.Join(t.Files, " "))
+		if errors.Is(err, projectknowledge.ErrContextBudget) {
+			// Docs too large for one packet never fail a dispatch.
+			knowledge, err = marshalKnowledgeOversizedNote, nil
+		}
 		if err != nil {
 			return MarshalDispatch{}, err
 		}
@@ -784,7 +789,11 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 	conformance, confErr := s.architectureHandInForRun(ctx, run, *t, handin)
 	validationErr = errors.Join(validationErr, confErr)
 	handin.ConformancePolicy = conformance.Policy
-	handin.ConformanceFindings = append([]string(nil), conformance.Findings...)
+	if !conformance.RecordOnly {
+		// Manual drift stays on the Web Board and in the run's record: the
+		// hand-in feeds review turns, and Manual drift never reaches a model.
+		handin.ConformanceFindings = append([]string(nil), conformance.Findings...)
+	}
 	handin.ConformanceOmitted = conformance.Omitted
 	attempt := 1 + t.EvidenceAttemptBase
 	attempt += taskReturns(*t)
@@ -842,6 +851,13 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 	}
 	if conformance.Omitted {
 		op.Event.Data["conformance_omitted"] = true
+	}
+	if conformance.RecordOnly {
+		// Manual drift is recorded and flagged on the Web Board only.
+		op.Event.Data["conformance_record_only"] = true
+	}
+	if conformance.NoArchitecture {
+		op.Event.Data["conformance_state"] = "no_architecture"
 	}
 	// The hand-in happened now, when the worker delivered it, not when the
 	// wait for it began at dispatch.
@@ -995,7 +1011,7 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 		return "", errors.New("Marshal model is unavailable")
 	}
 	reviewTask := *t
-	architecture, architectureRequired := s.taskArchitecture(ctx, *t)
+	architecture, architectureRequired := s.reviewArchitecture(ctx, run, *t)
 	reviewTask.ArchitectureContext = architecture
 	proposal, err := s.Model.Review(ctx, reviewTask, h, run.TaskControl(*t))
 	if err != nil {
@@ -1005,7 +1021,7 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 	if err := checkArchitectureReview(&proposal, architectureRequired); err != nil {
 		return "", err
 	}
-	if err := s.observeArchitectureReview(ctx, *t, h, proposal); err != nil {
+	if err := s.observeArchitectureReview(ctx, run, *t, h, proposal); err != nil {
 		return "", err
 	}
 	// Only the runtime may attach an independent review. Model output is a claim.
@@ -1056,7 +1072,7 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 		if err := checkArchitectureReview(&crossReview, architectureRequired); err != nil {
 			return "", err
 		}
-		if err := s.observeArchitectureReview(ctx, *t, h, crossReview); err != nil {
+		if err := s.observeArchitectureReview(ctx, run, *t, h, crossReview); err != nil {
 			return "", err
 		}
 		if (crossReview.Verdict != marshal.VerdictAccept && crossReview.Verdict != marshal.VerdictReturn && crossReview.Verdict != marshal.VerdictReassign && crossReview.Verdict != marshal.VerdictEscalate) || crossReview.Reviewer == "" || crossReview.Reviewer == h.Worker || crossReview.Reviewer == s.Reviewer || len(crossReview.EvidenceRefs) == 0 {
@@ -1943,6 +1959,11 @@ func (s *MarshalService) Merge(ctx context.Context, runID, taskID string) (retEr
 		next.State = marshal.Verifying
 	}
 	op := &marshal.LifecycleOperation{Kind: "merge", TaskID: taskID, Dir: dir, Target: "refs/heads/" + branch, Before: before, After: accepted, Next: &next, Event: events.Event{Type: events.EventTypeMarshalTaskMerged, Data: map[string]any{"candidate": intent.Candidate, "candidate_tree": intent.CandidateTree, "expected_head": intent.ExpectedHead, "revalidated": intent.Revalidated}}, Merge: intent}
+	if intent.ArchitectureReceipt != "" {
+		// Journaled with the intent, so a merge finished by recovery keeps it.
+		op.Event.Data["architecture_contract"] = intent.ArchitectureContract
+		op.Event.Data["architecture_receipt"] = intent.ArchitectureReceipt
+	}
 	rev, err = s.beginOperation(ctx, runID, run, rev, op)
 	if err != nil {
 		return err
@@ -1978,14 +1999,23 @@ func (s *MarshalService) Merge(ctx context.Context, runID, taskID string) (retEr
 	if err = s.checkIntegrationCheckout(ctx, intent, op.Target, before, ""); err != nil {
 		return err
 	}
+	// The candidate publishes only under the architecture it was checked
+	// against. An architecture accepted since staging abandons the merge with
+	// nothing published; merging again stages and checks it afresh.
+	if reason := s.architectureIntentCurrentEdition(ctx, run, intent); reason != "" {
+		return fmt.Errorf("merge of %s was not published: %s since the candidate was checked; merge it again to check it against the current architecture", taskID, reason)
+	}
 	// From here the checkout may have moved: the journal is held for
 	// recovery rather than abandoned.
 	effectCompleted = true
 	if err = s.publishMergeCandidate(ctx, intent, op.Target); err != nil {
 		return err
 	}
-	// The merge commit is made under the accepted architecture.
-	s.recordArchitectureCommit(ctx, dir, "", "merged", taskID)
+	// The merge commit is made under the accepted architecture. A binding
+	// that could not be recorded is named in the merge's own record.
+	if bindErr := s.recordArchitectureCommit(ctx, dir, "", "merged", taskID); bindErr != nil {
+		op.Event.Data["architecture_binding_error"] = bindErr.Error()
+	}
 	if err = s.afterOperationEffect(op); err != nil {
 		return err
 	}
@@ -2203,6 +2233,12 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string) (retErr err
 	if err := s.settleFinishedExecution(ctx, run); err != nil {
 		return closeVerificationStage(err)
 	}
+	// The delivered head is checked against the accepted architecture
+	// before any verification turn and before the target moves; checks-only
+	// delivery takes the same check. A Manual run only records drift.
+	if err := s.architectureDeliveryGate(ctx, run, head); err != nil {
+		return err
+	}
 	if s.requiredIntegrationSource != nil && !standaloneManualRun(run) {
 		if err := s.requiredIntegrationSource(ctx, runID, run, head); err != nil {
 			return closeVerificationStage(err)
@@ -2410,14 +2446,17 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string) (retErr err
 		return err
 	}
 	effectCompleted = true
+	// The delivered commit is now the target branch's head. A binding that
+	// could not be recorded is named in the close's own record.
+	if bindErr := s.recordArchitectureCommit(ctx, s.Repository, head, "delivered", ""); bindErr != nil {
+		op.Event.Data["architecture_binding_error"] = bindErr.Error()
+	}
 	if err = s.afterOperationEffect(op); err != nil {
 		return err
 	}
 	if err = s.completeOperation(ctx, runID, rev, op); err != nil {
 		return err
 	}
-	// The delivered commit is now the target branch's head.
-	s.recordArchitectureCommit(ctx, s.Repository, head, "delivered", "")
 	// The run's own merged worktrees and branches are done with; a failure
 	// keeps them and never undoes the close.
 	_ = s.cleanupDeliveredRun(ctx, runID, next, target)
@@ -3102,15 +3141,17 @@ func marshalSetsMergeDriver(ctx context.Context, dir, branch string) (bool, erro
 
 // marshalSetsMergeDriverFrom is marshalSetsMergeDriver against base.
 func marshalSetsMergeDriverFrom(ctx context.Context, dir, base, branch string) (bool, error) {
-	names, err := gitMarshal(ctx, dir, "diff", "--no-ext-diff", "--no-textconv", "--name-only", base+"..."+branch)
+	// -z: without it Git quotes a path with non-ASCII bytes, and a
+	// .gitattributes in such a folder would not be recognised.
+	names, err := gitMarshal(ctx, dir, "diff", "--no-ext-diff", "--no-textconv", "--name-only", "-z", base+"..."+branch)
 	if err != nil {
 		return false, err
 	}
-	for _, name := range strings.Split(names, "\n") {
-		if filepath.Base(strings.TrimSpace(name)) != ".gitattributes" {
+	for _, name := range strings.Split(names, "\x00") {
+		if filepath.Base(name) != ".gitattributes" || strings.ContainsAny(name, "\r\n") {
 			continue
 		}
-		content, err := gitMarshal(ctx, dir, "show", branch+":"+strings.TrimSpace(name))
+		content, err := gitMarshal(ctx, dir, "show", branch+":"+name)
 		if err != nil {
 			continue // deleted in the hand-in
 		}

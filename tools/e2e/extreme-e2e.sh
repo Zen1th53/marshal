@@ -355,8 +355,8 @@ section_a() {
 	check A55-memory-recall-2words "$CLI_PROJ" "results=[1-9]" memory recall "banner colour"
 	check A56-memory-recall-3words "$CLI_PROJ" "results=[1-9]" memory recall "merging calc changes"
 	check A57-memory-show "$CLI_PROJ" "$mem" memory show "$mem"
-	check A58-memory-tombstone-dry "$CLI_PROJ" "dry-run" memory tombstone "$mem" --dry-run
-	check A59-memory-tombstone "$CLI_PROJ" "tombstoned" memory tombstone "$mem"
+	check A58-memory-tombstone-dry "$CLI_PROJ" "dry-run" memory tombstone "$mem" --reason="e2e retires the banner rule" --dry-run
+	check A59-memory-tombstone "$CLI_PROJ" "tombstoned" memory tombstone "$mem" --reason="e2e retires the banner rule"
 	check A60-memory-recall-after-tombstone "$CLI_PROJ" "results=0" memory recall banner
 	check A61-memory-audit "$CLI_PROJ" "memory audit count" memory audit
 	check A62-memory-candidates "$CLI_PROJ" "memory candidates" memory candidates

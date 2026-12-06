@@ -91,6 +91,9 @@ func (w *MCPService) ProjectContract(ctx context.Context, l MCPLaunch, method st
 		if sub.Contract.Project != binding {
 			return nil, fmt.Errorf("%w: proposal.contract.project: must be {\"canonical_id\":%q,\"storage_id\":%q}, the project in marshal_project_contract_inventory, or be left out", projectcontext.ErrInvalid, binding.CanonicalID, binding.StorageID)
 		}
+		// Every new draft has explicit dependency allow-lists: a part with
+		// no dependency may use no other part.
+		sub.Contract = w.runtime.ExplicitDependencyDraft(ctx, sub.Contract)
 		// A secret in the draft is removed before the draft is journaled, so
 		// registration never refuses it and the secret is never kept.
 		if err := RedactProjectContractSubmission(&sub); err != nil {
@@ -181,7 +184,7 @@ func (w *MCPService) ProjectContract(ctx context.Context, l MCPLaunch, method st
 		if err != nil {
 			return nil, err
 		}
-		return BoundedArchitectureJSON(report, "fix the reported findings first")
+		return boundedConformanceJSON(report)
 	case "project_contract_inventory", "project_contract_read":
 		var args struct {
 			After  string `json:"after,omitempty"`
@@ -195,10 +198,18 @@ func (w *MCPService) ProjectContract(ctx context.Context, l MCPLaunch, method st
 		// proven by the digest and the cursor. A missing, zero or negative
 		// limit reads as the default page and a larger one as the largest, so
 		// the page size a model naturally asks for is never a failed call.
-		if args.Limit < 1 {
-			args.Limit = 4
+		if method == "project_contract_inventory" {
+			// One page carries a full eligible-memory classification batch.
+			if args.Limit < 1 {
+				args.Limit = projectcontext.InventoryPageMaximum
+			}
+			args.Limit = min(args.Limit, projectcontext.InventoryPageMaximum)
+		} else {
+			if args.Limit < 1 {
+				args.Limit = 4
+			}
+			args.Limit = min(args.Limit, 8)
 		}
-		args.Limit = min(args.Limit, 8)
 		if len(args.After) > 256 || strings.ContainsRune(args.After, 0) {
 			return nil, fmt.Errorf("%w: after must be empty or the next_after_id from the previous page", model.ErrInvalid)
 		}
@@ -219,7 +230,7 @@ func (w *MCPService) ProjectContract(ctx context.Context, l MCPLaunch, method st
 				if err != nil {
 					return nil, err
 				}
-				raw, err := BoundedProjectContractJSON(page)
+				raw, err := BoundedProjectContractInventoryJSON(page)
 				if !errors.Is(err, projectcontext.ErrBudget) || args.Limit == 1 {
 					return raw, err
 				}
@@ -359,20 +370,30 @@ func (w *MCPService) projectContractFragment(ctx context.Context, principal auth
 const projectContractPageBytes = 3072
 
 func BoundedProjectContractJSON(v any) (json.RawMessage, error) {
+	return boundedProjectContractJSON(v, projectContractPageBytes)
+}
+
+// BoundedProjectContractInventoryJSON bounds one inventory page; a page of
+// projectcontext.InventoryPageMaximum entries fits its larger byte cap.
+func BoundedProjectContractInventoryJSON(v any) (json.RawMessage, error) {
+	return boundedProjectContractJSON(v, projectcontext.InventoryPageBytes)
+}
+
+func boundedProjectContractJSON(v any, bound int) (json.RawMessage, error) {
 	raw, err := json.Marshal(v)
 	if err != nil {
 		return nil, err
 	}
 	// Bound the local inspection projection. The MCP child MUST separately
 	// measure the entire escaped JSON-RPC response, including its actual ID.
-	if len(raw) > projectContractPageBytes {
+	if len(raw) > bound {
 		return nil, model.NewLimitError(
-			fmt.Errorf("%w: inspection page is too large; reduce limit (%d bytes, page bound %d)", projectcontext.ErrBudget, len(raw), projectContractPageBytes),
+			fmt.Errorf("%w: inspection page is too large; reduce limit (%d bytes, page bound %d)", projectcontext.ErrBudget, len(raw), bound),
 			model.Limit{
 				Kind:        "contract_page",
 				Subject:     "project contract inspection page",
 				ActualBytes: int64(len(raw)),
-				CapBytes:    projectContractPageBytes,
+				CapBytes:    int64(bound),
 				Action:      "Read a smaller page of the same revision: pass a lower limit, or a component, and continue with the returned cursor.",
 			},
 		)
@@ -507,4 +528,28 @@ func (w *Runtime) ActiveContractRequirements(ctx context.Context, sessionID stri
 		}
 	}
 	return reqs, nil
+}
+
+// boundedConformanceJSON shows fewer listed findings and undecided rules
+// until the report fits the tool answer. The status and every count stay
+// whole; what is no longer listed is counted in MoreFindings and MoreUnknown.
+func boundedConformanceJSON(report ArchitectureConformance) (json.RawMessage, error) {
+	for {
+		raw, err := BoundedArchitectureJSON(report, "fix the reported findings first")
+		if !errors.Is(err, projectcontext.ErrBudget) || len(report.Findings)+len(report.Unknown)+len(report.UnownedSample) == 0 {
+			return raw, err
+		}
+		switch {
+		case len(report.Unknown) > 0:
+			keep := len(report.Unknown) / 2
+			report.MoreUnknown += len(report.Unknown) - keep
+			report.Unknown = report.Unknown[:keep]
+		case len(report.Findings) > 0:
+			keep := len(report.Findings) / 2
+			report.MoreFindings += len(report.Findings) - keep
+			report.Findings = report.Findings[:keep]
+		default:
+			report.UnownedSample = nil
+		}
+	}
 }

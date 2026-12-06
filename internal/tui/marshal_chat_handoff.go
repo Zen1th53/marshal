@@ -175,7 +175,10 @@ func formatChatHandoff(tail chatTail, provider string) string {
 		if name := marshalDisplayName(p); !slices.Contains(from, name) {
 			from = append(from, name)
 		}
-		lines = append(lines, m.Role+": "+strings.ReplaceAll(m.Text, "\n", " "))
+		// A kept message is another provider's text beside the
+		// owner-confirmed project memory: one line without control
+		// characters, so it cannot open a section of its own.
+		lines = append(lines, m.Role+": "+briefingOneLine(m.Text, 0))
 	}
 	if len(lines) == 0 {
 		return ""

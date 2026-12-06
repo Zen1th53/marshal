@@ -15,20 +15,39 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/Zen1th53/marshal/internal/archconform"
 	"github.com/Zen1th53/marshal/internal/hostgit"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
+// ExplicitDependencyDraft marks a new contract draft's dependency lists as
+// complete allow-lists. A retry of the already accepted contract is left as
+// it was accepted, so it stays idempotent.
+func (r *Runtime) ExplicitDependencyDraft(ctx context.Context, proposed projectcontext.Contract) projectcontext.Contract {
+	if accepted, err := r.store.ReadAcceptedProjectContract(ctx, r.ProjectContractBinding()); err == nil {
+		if digest, err := proposed.CanonicalDigest(); err == nil && digest == accepted.Digest {
+			return proposed
+		}
+	}
+	proposed.ExplicitDependencies = true
+	return proposed
+}
+
 // ValidateProjectContractSubmission checks the living project before journaling
 // a draft. A receipt retry of the already accepted draft remains idempotent.
+// Every revision, not only the first, must cover the source already here
+// and name only source anchors that exist.
 func (r *Runtime) ValidateProjectContractSubmission(ctx context.Context, proposed projectcontext.Contract) error {
 	accepted, err := r.store.ReadAcceptedProjectContract(ctx, r.ProjectContractBinding())
 	if err == nil {
 		if digest, err := proposed.CanonicalDigest(); err == nil && digest == accepted.Digest {
 			return nil
 		}
-		return projectcontext.ValidateContractRevision(accepted.Contract, proposed)
+		if err := projectcontext.ValidateContractRevision(accepted.Contract, proposed); err != nil {
+			return err
+		}
+		return validateProjectCoverage(ctx, r.ProjectRoot(), proposed, "every architecture revision must cover the whole project")
 	}
 	if !errors.Is(err, projectcontext.ErrReviewPending) {
 		return err
@@ -45,6 +64,13 @@ func validateProjectBaseline(ctx context.Context, root string, proposed projectc
 			return fmt.Errorf("%w: a baseline describes the current project; component %s cannot already be removed", projectcontext.ErrInvalid, part.ID)
 		}
 	}
+	return validateProjectCoverage(ctx, root, proposed, "the first architecture must cover the whole project")
+}
+
+// validateProjectCoverage refuses a contract that leaves source in the
+// working tree without an owning active part, or names a source anchor whose
+// file or lines do not exist there.
+func validateProjectCoverage(ctx context.Context, root string, proposed projectcontext.Contract, rule string) error {
 	missing := map[string]bool{}
 	err := projectBaselineFiles(ctx, root, func(rel string) {
 		for _, part := range proposed.Components {
@@ -73,12 +99,28 @@ func validateProjectBaseline(ctx context.Context, root string, proposed projectc
 			parts = append(parts, part)
 		}
 		sort.Strings(parts)
-		return fmt.Errorf("%w: the first architecture must cover the whole project; add component paths covering %s", projectcontext.ErrInvalid, strings.Join(parts, ", "))
+		return fmt.Errorf("%w: %s; add component paths covering %s", projectcontext.ErrInvalid, rule, strings.Join(parts, ", "))
+	}
+	missingAnchors, _ := archconform.CheckAnchors(proposed.SourceAnchors, func(rel string) (string, bool) {
+		file := filepath.Join(root, filepath.FromSlash(rel))
+		info, err := os.Lstat(file)
+		if err != nil || !info.Mode().IsRegular() || info.Size() > conformanceByteLimit {
+			return "", false
+		}
+		data, err := os.ReadFile(file)
+		return string(data), err == nil
+	})
+	if len(missingAnchors) > 0 {
+		var names []string
+		for _, f := range missingAnchors {
+			names = append(names, f.String())
+		}
+		return fmt.Errorf("%w: %s", projectcontext.ErrInvalid, strings.Join(names, "; "))
 	}
 	return nil
 }
 
-var projectBaselineDirSkips = []string{statepath.DirName, "vendor", "node_modules", "third_party", "dist", "build", "testdata", "__pycache__"}
+var projectBaselineDirSkips = append([]string{statepath.DirName}, archconform.SkippedDirs...)
 
 func skipProjectBaselineDir(name string) bool {
 	return strings.HasPrefix(name, ".") || slices.Contains(projectBaselineDirSkips, name)
@@ -117,7 +159,7 @@ func projectBaselineFiles(ctx context.Context, root string, visit func(string)) 
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if !conformanceCode[filepath.Ext(rel)] {
+		if !archconform.InScope(rel) {
 			continue
 		}
 		if i := strings.LastIndexByte(rel, '/'); i >= 0 {
@@ -159,12 +201,14 @@ func walkProjectBaselineFiles(ctx context.Context, root string, visit func(strin
 			}
 			return nil
 		}
-		if entry.Type().IsRegular() && conformanceCode[filepath.Ext(file)] {
+		if entry.Type().IsRegular() {
 			rel, err := filepath.Rel(root, file)
 			if err != nil {
 				return err
 			}
-			visit(filepath.ToSlash(rel))
+			if rel = filepath.ToSlash(rel); archconform.InScope(rel) {
+				visit(rel)
+			}
 		}
 		return nil
 	})

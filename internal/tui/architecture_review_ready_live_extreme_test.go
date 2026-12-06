@@ -43,6 +43,9 @@ func TestBoardAcceptsAnArchitectureAndItsRevisionOnTheirOwnReviews(t *testing.T)
 			t.Fatal(err)
 		}
 		draft := store.ProjectContractSubmission{Action: "project-contract", ExpectedVersion: supersedes.Version, Contract: projectcontext.Contract{FormatVersion: projectcontext.FormatVersion, Project: w.runtime.ProjectContractBinding(), ID: "wordcount-architecture", Revision: revision, Purpose: purpose, Components: []projectcontext.Component{{ID: "core", Responsibility: purpose, Paths: []string{"main.go"}}}, Invariants: []string{"none"}, Required: []projectcontext.MemoryRef{}, ReviewedInventoryDigest: inventory.CompletenessDigest}}
+		// A new draft's dependency lists are complete allow-lists once
+		// submitted (ExplicitDependencyDraft), and the card names that digest.
+		draft.Contract.ExplicitDependencies = true
 		if supersedes.Version > 0 {
 			draft.Contract.SupersedesDigest, draft.Contract.RevisionReason = supersedes.Digest, "the tests need a link"
 		}

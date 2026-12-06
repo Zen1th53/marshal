@@ -13,7 +13,7 @@ import (
 // bound is delivered; one byte more is refused with the old code and
 // message plus a typed limit naming a smaller page at the same revision.
 func TestContractWireLimitAtCap(t *testing.T) {
-	const tool = "marshal_project_contract_inventory"
+	const tool = "marshal_project_contract_read"
 	s := NewExtremeServer(nil, "marshal", "")
 	pad := 0
 	s.proposalCall = func(context.Context, string, json.RawMessage) (json.RawMessage, error) {

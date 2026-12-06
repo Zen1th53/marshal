@@ -4,12 +4,15 @@ The Board Architecture page displays the accepted map, durable findings, areas,
 and owner notes. `/marshal architecture list` prints a read-only findings list
 grouped by area in the terminal.
 
-In the default edition, the first project contract covers tracked and untracked
-source outside Git-ignored folders and the usual dependency, build and fixture
-folders. If Git cannot read a folder it needs to scan, Marshal reports the
-folder and the error. When the Marshal chat runs as Marshal's own chat (`/view chat native`), it
-can open the review in your browser and receive the instruction recorded when
-you select **Accept**.
+In the default edition, every project contract revision, not only the first,
+covers tracked and untracked source outside Git-ignored folders and the usual
+dependency, build and fixture folders. Source means Go, JavaScript, TypeScript,
+Vue, Svelte and Python files, plus source in languages whose imports Marshal
+does not read yet (such as Rust, Java, C and C++). If Git cannot read a folder
+it needs to scan, Marshal reports the folder and the error. When the Marshal
+chat runs as Marshal's own chat (`/view chat native`), it can open the review
+in your browser and receive the instruction recorded when you select
+**Accept**.
 
 The project contract models top-level areas or planes as components with no
 `parent`. A child sets `components[].parent` to another component's ID, and
@@ -103,7 +106,155 @@ run observation producers. A warning discloses when HEAD moved. Evidence remains
 private/local unless explicitly exported. Append operations compare the exact
 parent digest and revision transactionally; this does not add acceptance commands.
 
-Hand-in conformance, architecture reviewer mismatches, and design critiques are
+## Checking code against the architecture
+
+In the default edition, Marshal checks code against the accepted contract
+without running it. Each in-scope source file must belong to exactly one
+component. Code may use another component only through a declared
+dependency. Each active component needs at least one file. Each source anchor
+that starts with a path, such as `calc.go:1-4 package calc`, must name a file
+and lines that exist.
+
+Marshal reads imports from Go (with Go's own parser, resolving every `go.mod`
+in the repository), JavaScript, TypeScript, Vue, Svelte and Python. Comments
+and string literals are masked first, so an import that appears only in a
+comment or a string is not a use. JavaScript and TypeScript imports count
+when they are relative (`./`, `../`); Python imports resolve from the
+repository root or relatively, and `from . import name` also reaches the
+module `name`. A Python absolute import is a use of a component only when
+the checked commit holds that module (`a/b.py`), regular package
+(`a/b/__init__.py`) or a folder of Python files below the top level
+(`a/b/`), so a standard-library module that shares a top-level folder's name
+is not a use. A line continued with a backslash is read as one line. An
+import that may name the project's own code but that Marshal does not
+resolve yet is counted as `unresolved_import` and keeps the whole-tree check
+PARTIAL; it never returns work. Such imports are a path alias or base-URL
+path of any `tsconfig` or `jsconfig` above the file, the name of one of the
+repository's own `package.json` packages, a Python package below a
+sub-directory or under `src/` or `lib/`, and a Python import of a top-level
+folder that only holds Python files. When text that Marshal took for a regular
+expression or a string may hide a relative import on the same line, the file
+counts as unparsed. A committed symbolic link or submodule is never read as
+source; it counts as unread.
+
+The same files are held to the ownership rule everywhere: every source file
+in a language Marshal knows, tests and examples included, except under
+`vendor`, `node_modules`, `third_party`, `dist`, `build`, `testdata`,
+`__pycache__` and directories whose name starts with `.`. Of those,
+`vendor`, `node_modules`, `testdata` and `__pycache__` never hold the
+project's own code and are not read at all. A `build`, `dist`,
+`third_party` or dot-directory can hold real code (a Go package named
+`build`, for example). Its source is not held to the ownership rule, but its
+imports are read at hand-in, merge and delivery and in the whole-tree check
+wherever a component owns the file. The whole-tree check counts that source
+as `skipped_source` and stays PARTIAL while there is any. A file there that
+cannot be read or parsed keeps the tree PARTIAL but does not return work.
+
+New contract drafts carry `explicit_dependencies: true`. Each component's
+`dependencies` list is then its complete allow-list, and an empty list means
+the component may use no other component. Contracts accepted before this
+field are legacy. If a legacy contract declares no dependency at all, a
+hand-in, merge or delivery that adds a use of another component is still
+returned, but uses already in the code are only recorded and keep the
+whole-tree check PARTIAL. The next revision you accept makes the lists
+explicit.
+
+`marshal architecture check [--commit REV]` checks a whole commit (`HEAD` by
+default). It reads the code from Git objects, not from the working tree, and
+needs no model provider. It opens the project's Marshal state read-only, as
+a client: it never takes over the project, so it never finishes an
+interrupted merge, and a bad `--commit` is refused before anything is
+opened. The accepted architecture lives in that local state, so in a fresh
+clone without it the command says Marshal is not set up, creates nothing and
+exits 2. It is a local check, not a CI gate, until the architecture lives in
+the repository. It checks one whole tree; there is no `--base`/`--candidate`
+change check yet. Inside a run, the hand-in, merge and delivery checks
+compare each change with its base.
+The Board keeps the result per commit and architecture, so an unchanged
+`HEAD` is not read again.
+Every file is checked; nothing stops at a file count. It prints one state:
+
+| State | Meaning | Exit status |
+|---|---|---|
+| VERIFIED | Every rule Marshal checks passed for this tree | 0 |
+| PARTIAL | No rule failed, but at least one could not be decided | 10 |
+| DRIFTED | At least one rule failed | 11 |
+| UNCHECKED | There is no accepted architecture, or this edition has none | 12 |
+
+A rule that cannot be decided is never a pass. Examples are a file over
+512 KiB, a Go import section that does not parse, Go source that no `go.mod`
+covers, source in a language whose imports are not read, an import Marshal
+does not resolve yet, a component with no file, an anchor that names no
+file, source under a `build`, `dist`, `third_party` or dot-directory, and a
+legacy contract with undeclared uses. VERIFIED covers the rules above for
+imports read from source text; a use that only a build tool's own
+resolution reveals is not covered. An anchor whose line
+reference is malformed (`calc.go:0`, `calc.go:8-2`) fails.
+`--json` prints the full report with every finding and every undecided rule.
+The `marshal_architecture_conformance` tool returns the same state with its
+lists capped for display and the rest counted.
+
+When the architecture reviewer cites a file line such as `calc.py:2`, that
+file and line must exist in the reviewed commit. The lines are counted as
+the file is read, so a cite into a large file is never loaded whole. A cite that does not
+resolve, or that is malformed (`calc.py:0`), refuses the review, and only
+resolved cites count as evidence.
+
+When an architecture is activated at Accept, Marshal checks again that it
+covers every source file and that its anchors resolve: source added, or a
+cited file removed, since it was submitted refuses the activation and is
+kept as an event.
+
+Each worker receives one valid JSON slice of the architecture for its task.
+The slice contains the task's components with the components inside them,
+what each may use, the project's invariants and prohibited changes, the
+components it may use, the names of the components that use it, and a map of
+every other component. A slice over 24 KiB leaves out whole sections in a
+fixed order and names them in `omitted`: dependency notes and lifecycles,
+then dependency paths, then the system map and consumer names, then the
+task's own descriptions. Paths, allowed dependencies, invariants and
+prohibited changes are never left out. If they alone exceed 48 KiB, an Auto
+task is refused with `TASK_SCOPE_TOO_BROAD` and the size of each component;
+split it into narrower tasks. Manual work is not refused. The required
+project context packet for a task also carries only the task's components,
+the components containing them and those they may use, and names the rest.
+
+The current workspace carries a live drift badge. **DRIFTED** means the
+whole-tree check of the checked commit failed a rule (the same DRIFTED that
+`marshal architecture check` reports: an undeclared use of another part,
+source that belongs to no part, or an anchor that does not resolve), or a
+Manual run recorded drift that is not closed yet. A legacy contract's
+undeclared uses are undecided, not failures, so they do not raise it.
+**PENDING** means the code could not be checked. **PARTIAL** means no drift
+was found; it is not a full verification, because imports are read from
+source text and not every rule is checked yet. The badge never says VERIFIED,
+and saved revisions carry none. Manual drift clears when you close its
+findings with evidence.
+
+A handed-in or merged file whose imports cannot be decided is never a pass:
+what it uses is unknown. That is a file whose imports cannot be read (a
+comment, string or template literal that never ends), a Go file that no
+`go.mod` covers, and a file over 512 KiB, which is skipped as it is read,
+never loaded whole. In Auto the hand-in or merge is returned; a Manual
+hand-in keeps it as a warning and carries on. An edit to a `go.mod` that
+keeps its module path reads only the changed files; one that moves a module
+reads every Go file of the run again.
+
+In Auto under the enforce policy, a merge publishes only under the
+architecture it was checked against. If
+another architecture is accepted after the check and before the publish, the
+merge publishes nothing and is checked again on the next try. Recovery of an
+interrupted merge checks it again and publishes it only if the result
+matches what was journaled. If the accepted architecture cannot be read, an
+Auto brief, hand-in, merge or delivery stops instead of going on without it.
+
+In Manual mode, review turns carry no architecture verdict, so a Manual task
+is never returned for drift and drift never reaches the chat. A mismatch a
+reviewer reports anyway is recorded as Manual drift and flagged on the
+Board, like drift the hand-in, merge and delivery checks record.
+
+Hand-in, merge and delivery conformance, architecture reviewer mismatches, and
+design critiques are
 stored as local findings when produced. Stable delivery identities deduplicate
 retries and retain provenance, including candidate commits and review delivery
 identities. Free-form design critique remains advisory on the whole-map scope;

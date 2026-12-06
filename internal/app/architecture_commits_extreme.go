@@ -6,7 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"regexp"
+	"fmt"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/projectcontext"
@@ -17,33 +17,40 @@ import (
 // clone elsewhere still knows which architecture each commit was made under.
 const architectureNotesRef = "marshal-architecture"
 
-func (r *Runtime) recordArchitectureCommitEdition(ctx context.Context, dir, commit, event, task string) {
+func (r *Runtime) recordArchitectureCommitEdition(ctx context.Context, dir, commit, event, task string) error {
 	accepted, err := r.store.ReadAcceptedProjectContract(ctx, r.ProjectContractBinding())
+	if errors.Is(err, projectcontext.ErrReviewPending) {
+		// No accepted architecture yet: there is nothing to bind to.
+		return nil
+	}
 	if err != nil {
-		return
+		return err
 	}
 	if commit == "" {
 		if commit, err = gitMarshal(ctx, dir, "rev-parse", "HEAD"); err != nil {
-			return
+			return err
 		}
 	}
 	tree, err := gitMarshal(ctx, dir, "rev-parse", commit+"^{tree}")
 	if err != nil {
-		return
+		return err
 	}
 	ref := projectcontext.ContractRef{ID: accepted.Contract.ID, Revision: accepted.Contract.Revision, Digest: accepted.Digest}
 	if err = r.store.RecordArchitectureCommit(ctx, r.ProjectContractBinding(), store.ArchitectureCommit{Commit: commit, Tree: tree, Contract: ref, Event: event, Task: task}); err != nil {
-		return
+		return err
 	}
 	bindings, err := r.store.ArchitectureCommitsFor(ctx, r.ProjectContractBinding(), []string{commit})
 	if err != nil {
-		return
+		return err
 	}
 	note, err := json.Marshal(map[string]any{"marshal_architecture": bindings[commit]})
 	if err != nil {
-		return
+		return err
 	}
-	_, _ = gitMarshal(ctx, dir, "notes", "--ref="+architectureNotesRef, "add", "-f", "-m", string(note), commit)
+	if _, err = gitMarshal(ctx, dir, "notes", "--ref="+architectureNotesRef, "add", "-f", "-m", string(note), commit); err != nil {
+		return fmt.Errorf("the binding is stored but its git note was not written: %w", err)
+	}
+	return nil
 }
 
 // ArchitectureAt is the architecture that applied at a commit: the binding
@@ -59,8 +66,6 @@ type ArchitectureAt struct {
 	Contract    *projectcontext.Contract   `json:"contract,omitempty"`
 	Reason      string                     `json:"reason,omitempty"`
 }
-
-var commitArgument = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._/~^@{}-]{0,199}$`)
 
 // architectureSearchDepth bounds the first-parent walk.
 const architectureSearchDepth = 5000

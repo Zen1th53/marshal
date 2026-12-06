@@ -76,13 +76,14 @@ Commands:
   artifacts
   verify [-- command args...]
   reconcile --file-state state.json
-  memory status | recall | show | list | candidates | promote | tombstone | audit | remember | write
+  memory status | recall | show | list | candidates | promote | confirm | edit | reject | tombstone | review-legacy | audit | remember | write
   legal audit [--json] | legal export --output PATH
   setup | setup status
   update [install]
   architecture serve [--proposal FILE] [--layout FILE] [--provider PROVIDER] [--no-open]
   architecture draft [--request REQUEST] [--output FILE] [--provider PROVIDER]
   architecture feedback [--provider PROVIDER]
+  architecture check [--commit REV]
   help [COMMAND]
   tui [SESSION-ID]
   codex [NATIVE-CODEX-ARGUMENTS...]
@@ -246,6 +247,10 @@ func Execute(ctx context.Context, root string, args []string, stdin io.Reader, s
 		err = fmt.Errorf("%w: unknown command %s", model.ErrInvalid, args[0])
 	}
 	if err != nil {
+		var status exitStatus
+		if errors.As(err, &status) && status.text == "" {
+			return status.code // the command already reported its result
+		}
 		if c.json {
 			if len(args) >= 2 && args[0] == "mcp" && args[1] == "serve" {
 				fmt.Fprintln(stderr, err)

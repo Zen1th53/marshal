@@ -61,6 +61,9 @@ type MCPMemorySubmission struct {
 	Title        string            `json:"title"`
 	Body         string            `json:"body"`
 	Sources      []MCPMemorySource `json:"sources,omitempty"`
+	// Kind is the memory category: decision, requirement, preference,
+	// architecture, done or note. Empty keeps the record uncategorised.
+	Kind string `json:"kind,omitempty"`
 }
 type MCPMemoryReceipt struct {
 	OccurrenceID  string `json:"occurrence_id"`
@@ -98,17 +101,24 @@ func validateMemoryMCPArgs(args MCPMemorySubmission, projectID string) error {
 	switch {
 	case args.ProjectID != "" && args.ProjectID != projectID:
 		return fmt.Errorf("invalid memory project_id %q: memories are saved to the current project %q only; omit project_id", args.ProjectID, projectID)
-	case !validMemoryMCPText(args.Title, 256, false):
-		return errors.New("invalid memory title: required, at most 256 bytes, single line without control characters")
-	case !validMemoryMCPText(args.Body, 4096, true):
-		return errors.New("invalid memory body: required, at most 4096 bytes, no control characters other than newline and tab")
+	case !validMemoryMCPText(args.Title, model.MemoryTitleMaxBytes, false):
+		return fmt.Errorf("invalid memory title: required, at most %d bytes, single line without control characters", model.MemoryTitleMaxBytes)
+	case !validMemoryMCPText(args.Body, model.MemoryBodyMaxBytes, true):
+		return fmt.Errorf("invalid memory body: required, at most %d bytes, no control characters other than newline and tab", model.MemoryBodyMaxBytes)
+	case args.Kind != "" && !validMemoryKindArg(args.Kind):
+		return fmt.Errorf("invalid memory kind %q: use decision, requirement, preference, architecture, done or note", args.Kind)
 	case len(args.Sources) > 8:
 		return errors.New("invalid memory sources: at most 8 entries")
 	}
 	return nil
 }
+func validMemoryKindArg(kind string) bool {
+	_, ok := model.ParseMemoryCategory(kind)
+	return ok
+}
+
 func (w *MCPService) SubmitMemory(ctx context.Context, l MCPLaunch, raw json.RawMessage) (json.RawMessage, error) {
-	if len(raw) > 10<<10 {
+	if len(raw) > proposalmcp.MaxFrameBytes {
 		return nil, errors.New("memory submission too large")
 	}
 	var args MCPMemorySubmission
@@ -138,10 +148,13 @@ func (w *MCPService) SubmitMemory(ctx context.Context, l MCPLaunch, raw json.Raw
 	}
 	// Stable semantic payload supports fresh-child/fresh-launch reconnect while
 	// same-launch raw proposal methods continue to bind their exact bytes.
+	// Kind is last and omitted when empty, so an uncategorised submission
+	// keeps the digest it had before categories existed.
 	data, err := json.Marshal(struct {
 		Title, Body string
 		Sources     []MCPMemorySource
-	}{args.Title, args.Body, args.Sources})
+		Kind        string `json:",omitempty"`
+	}{args.Title, args.Body, args.Sources, args.Kind})
 	if err != nil {
 		return nil, err
 	}
@@ -172,7 +185,11 @@ func (w *MCPService) SubmitMemory(ctx context.Context, l MCPLaunch, raw json.Raw
 	}
 	memorySum := sha256.Sum256([]byte(id))
 	now := time.Now().UTC()
-	rec := model.MemoryRecordV2{ID: "MEM-" + hex.EncodeToString(memorySum[:16]), ProjectID: w.runtime.ProjectID(), Kind: model.MemoryKindSemantic, Lifecycle: model.MemoryCandidate, Confidence: model.ConfidenceInferred, Authority: model.AuthorityAgent, Title: args.Title, Body: args.Body, Scope: string(model.ScopeProject), ScopeID: w.runtime.ProjectID(), ObservedAt: now, IngestedAt: now, ValidFrom: now, CreatedAt: now, UpdatedAt: now, SessionID: l.Session, Source: model.MemorySource{Kind: "live_mcp", Reference: l.Owner}, ExtMeta: map[string]any{"provider": l.Provider, "launch_id": l.ID, "source_claims": args.Sources, "payload_digest": digest, "canonical_project_root": w.runtime.ProjectRoot()}}
+	category := model.MemoryCategory(args.Kind)
+	rec := model.MemoryRecordV2{ID: "MEM-" + hex.EncodeToString(memorySum[:16]), ProjectID: w.runtime.ProjectID(), Kind: category.Kind(), Lifecycle: model.MemoryCandidate, Confidence: model.ConfidenceInferred, Authority: model.AuthorityAgent, Title: args.Title, Body: args.Body, Scope: string(model.ScopeProject), ScopeID: w.runtime.ProjectID(), ObservedAt: now, IngestedAt: now, ValidFrom: now, CreatedAt: now, UpdatedAt: now, SessionID: l.Session, Source: model.MemorySource{Kind: "live_mcp", Reference: l.Owner}, ExtMeta: map[string]any{"provider": l.Provider, "launch_id": l.ID, "source_claims": args.Sources, "payload_digest": digest, "canonical_project_root": w.runtime.ProjectRoot()}}
+	if category != "" {
+		rec.ExtMeta[model.MemoryExtMetaCategory] = string(category)
+	}
 	proposal, _ := json.Marshal(map[string]string{"action": "memory", "id": rec.ID})
 	c, _, err := w.store.AdmitMCPMemory(ctx, w.runtime.ProjectID(), store.MCPProposal{ID: id, Launch: l.ID, Owner: l.Owner, Provider: l.Provider, Submission: args.SubmissionID, Payload: string(proposal)}, store.MCPMemoryCandidate{ImportKey: args.SubmissionID, PayloadDigest: digest, Record: rec})
 	if err != nil {

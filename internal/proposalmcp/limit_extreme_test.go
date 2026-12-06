@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -77,7 +78,7 @@ func refuseSocket(t *testing.T, cfg Config) {
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 }
 
-// The whole encoded frame is bounded at 16384 bytes on both transports: a
+// The whole encoded frame is bounded at MaxFrameBytes on both transports: a
 // submission at the cap is served whole; one byte more is never sent, the
 // caller gets the typed frame limit, and the broker receives only the
 // compact notice, which carries none of the submission and no capability.
@@ -119,7 +120,7 @@ func TestLiveProposalFrameLimitAtCap(t *testing.T) {
 			if len(calls) != 2 {
 				t.Fatalf("calls after the refusal: %v", calls)
 			}
-			want := NoticeMethod + ` {"method":"submit","submission_id":"s-1","frame_bytes":16385}`
+			want := NoticeMethod + ` {"method":"submit","submission_id":"s-1","frame_bytes":` + strconv.Itoa(MaxFrameBytes+1) + `}`
 			if calls[1] != want {
 				t.Fatalf("notice = %q, want %q", calls[1], want)
 			}
@@ -270,4 +271,39 @@ func lenientRequest(t *testing.T, endpoint, frame string) string {
 	_, _ = conn.Write([]byte(frame))
 	data, _ := io.ReadAll(conn)
 	return strings.TrimSpace(string(data))
+}
+
+// A memory submission with the largest body (16 KiB of ordinary prose with
+// quotes, newlines and non-ASCII text) fits one frame over the socket and
+// reaches the broker whole.
+func TestMemoryFrameFitsSixteenKiBBody(t *testing.T) {
+	var rec recorded
+	cfg, cleanup, err := ListenWith(rec.handler(`{"state":"pending_permission"}`, nil), Options{SpoolParent: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	line := "The owner said \"keep the canonical store\" — décision prise.\n"
+	body := strings.Repeat(line, 16384/len(line)+1)[:16380]
+	body = strings.TrimRight(strings.ToValidUTF8(body, ""), "\n\"") + "end."
+	for len(body) < 16384 {
+		body += "."
+	}
+	args, err := json.Marshal(map[string]any{"submission_id": "memory-16k", "title": "Owner decision on storage", "body": body, "kind": "decision", "sources": []map[string]string{{"path": "docs/store.md"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	frame, err := encodeRequest(cfg, "memory_submit", args)
+	if err != nil || len(frame) > MaxFrameBytes || len(frame) <= 16384 {
+		t.Fatalf("frame of a 16 KiB body is %d bytes (cap %d): %v", len(frame), MaxFrameBytes, err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out, err := Call(ctx, cfg, "memory_submit", args)
+	if err != nil || !strings.Contains(string(out), "pending_permission") {
+		t.Fatalf("16 KiB memory refused: %s %v", out, err)
+	}
+	if calls := rec.list(); len(calls) != 1 || calls[0] != "memory_submit "+string(args) {
+		t.Fatalf("broker did not receive the submission whole: %d calls", len(calls))
+	}
 }

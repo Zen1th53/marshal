@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/Zen1th53/marshal/internal/memory/security"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -200,7 +201,9 @@ func (s *SessionImporter) importTranscript(ctx context.Context, projectID string
 	if tr.CWD != "" {
 		rec.ExtMeta["source_cwd"] = tr.CWD
 	}
-	if tr.Branch != "" {
+	// A branch with control characters (a line break, an escape) is not a git
+	// branch name; it is left out rather than carried into briefing headings.
+	if tr.Branch != "" && !strings.ContainsFunc(tr.Branch, unicode.IsControl) {
 		rec.ExtMeta["source_branch"] = tr.Branch
 	}
 

@@ -586,6 +586,13 @@ type MergeIntent struct {
 	// Revalidated is set when the head advanced past the attempt's base and
 	// the approved checks and review ran again on the candidate.
 	Revalidated bool `json:",omitempty"`
+	// ArchitectureContract is the digest of the accepted architecture the
+	// candidate was checked against, and ArchitectureReceipt the digest of
+	// that check (contract, run base, candidate tree and its result). Empty
+	// is an intent with no architecture check: no accepted architecture, a
+	// Manual run, an edition without one, or an earlier build.
+	ArchitectureContract string `json:",omitempty"`
+	ArchitectureReceipt  string `json:",omitempty"`
 }
 
 // RuntimeCompatibility records observed runtime provenance independently of proof.
