@@ -72,6 +72,10 @@ func TestPythonFromlistPackageAttribute(t *testing.T) {
 		"app.py":          "from pkg import sub\n__import__('pkg', fromlist=['sub'])\nimport pkg.sub",
 	}
 	assertPythonSites(t, files, "app.py", "pkg.sub=?py_package_attribute pkg.sub=?py_package_attribute pkg.sub=pkg/sub.py")
+
+	files["pkg/__init__.py"] = "class Config:\n    def __getattr__(self, name): pass\nfrom . import sub\n"
+	assertPythonSites(t, files, "app.py", "pkg.sub=pkg/sub.py pkg.sub=pkg/sub.py pkg.sub=pkg/sub.py")
+	assertPythonSites(t, files, "pkg/__init__.py", ".sub=pkg/sub.py")
 }
 
 func TestPythonSetuptoolsSearchRoots(t *testing.T) {
