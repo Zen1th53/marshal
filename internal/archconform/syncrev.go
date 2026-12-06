@@ -123,7 +123,7 @@ func SyncExtraction(accepted projectcontext.Contract, x *Extraction, opt SyncOpt
 	// reads it, provided the other keeps its paths around its children.
 	if out.Adopted {
 		for _, tie := range NewMap(marked(next, s)).Ties() {
-			if v := syncPart(&next, tie.Second); v != nil && len(v.Paths) > 1 &&
+			if v := syncPart(&next, tie.Second); v != nil &&
 				syncKeepPaths(v, without(v.Paths, tie.Path), next.Components) {
 				out.DroppedPaths = append(out.DroppedPaths, tie.Second+": "+tie.Path)
 			}
@@ -359,10 +359,13 @@ func (r Sync) reason() string {
 	return "Marshal wrote this revision from the code: " + strings.Join(parts, "; ")
 }
 
-// syncKeepPaths applies a path removal only when every child still lies
-// inside its parent. An adoption that must keep a shared path retains its
-// ownership conflict for admission and the check to report.
+// syncKeepPaths applies a removal only when the part still has a path and
+// every child remains inside its parent. An adoption that must keep a shared
+// path retains its ownership conflict for admission and the check to report.
 func syncKeepPaths(part *projectcontext.Component, kept []string, components []projectcontext.Component) bool {
+	if len(kept) == 0 || len(kept) == len(part.Paths) {
+		return false
+	}
 	old := part.Paths
 	part.Paths = kept
 	if projectcontext.HierarchyProblem(components) != "" {
