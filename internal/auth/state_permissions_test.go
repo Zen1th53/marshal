@@ -379,8 +379,8 @@ func TestStateNoticeNamesAreSafeToPrint(t *testing.T) {
 
 // After a repair nothing Marshal owns stays writable by others, and what it
 // keeps is named: a trial left 90 entries group or other-writable inside the
-// checkouts, the checkpoints and a hard-linked file, and the doctor said
-// nothing about them.
+// task checkouts and checkpoints, which the walk never looked into, and the
+// doctor said nothing about them.
 func TestRepairLeavesNothingWritableUnnamed(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, ".marshal")
@@ -447,17 +447,18 @@ func TestRepairLeavesNothingWritableUnnamed(t *testing.T) {
 	} {
 		assertStateMode(t, filepath.Join(dir, path), want)
 	}
-	// The hard link loses only the write bits of others, everywhere.
-	assertStateMode(t, outside, 0o644)
-	if report.LeftWritable {
-		t.Errorf("a hard-linked file is still writable by others: %+v", report)
+	// A hard link may be a file outside the folder: it is never changed,
+	// and it is named.
+	assertStateMode(t, outside, 0o666)
+	if !report.LeftWritable || !slices.Contains(report.Left, "hard") {
+		t.Errorf("the hard-linked file is not named as left writable: %+v", report)
 	}
 
 	after, err := InspectStatePermissions(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after.Exposed || after.LeftWritable || len(after.Loose) != 0 {
+	if after.Exposed || len(after.Loose) != 0 {
 		t.Fatalf("after the repair: %+v", after)
 	}
 	if !slices.Contains(after.Writable, "checkpoints/cp-1/notes.txt") || !slices.Contains(after.Writable, "checkpoints/cp-1") {

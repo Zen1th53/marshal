@@ -84,18 +84,17 @@ type boardTyping struct {
 	// ask is a step a single key asked about (y): only a deliberate Enter
 	// does it.
 	ask *keyAsk
-	// fromYou is the From-you line the Board last showed, and fromYouSeq
-	// the footer's output sequence then (noteFromYou).
-	fromYou    string
-	fromYouSeq uint64
+	// fromYou is the From-you line the Board last showed (noteFromYou).
+	fromYou string
 }
 
 // keyAsk is the step a key asked about: when, what the question named, and
 // what a deliberate Enter does.
 type keyAsk struct {
-	arm   keyArm
-	label string
-	act   func()
+	arm    keyArm
+	label  string
+	act    func()
+	prompt string
 }
 
 // settledKey is a key that acts once keySettle passed with no letter: the
@@ -349,7 +348,11 @@ func (w *Workspace) holdBoardKey(ctx context.Context, event KeyEvent) bool {
 		return false
 	}
 	r := event.Rune
-	if !unicode.IsLetter(r) && !unicode.IsDigit(r) || navigationKey(r) || r == 'o' || r == 's' {
+	// A Space that would open the palette waits too: a sentence that starts
+	// with a Space ("  merge it") typed its words into the palette, and its
+	// Enter ran the entry they matched. Ctrl+K opens the palette at once.
+	space := r == ' ' && !w.pickerOpen() && !w.marshalPickerOpen()
+	if !space && (!unicode.IsLetter(r) && !unicode.IsDigit(r) || navigationKey(r) || r == 'o' || r == 's') {
 		return false
 	}
 	// In a picker every letter and digit waits too: a digit chooses a row.
@@ -505,8 +508,12 @@ func (w *Workspace) askKeyStep(event KeyEvent, label string, act func()) {
 		act()
 		return
 	}
-	w.typing.ask = &keyAsk{arm: keyArm{armed: true, at: event.At.Add(keySettle), keys: w.typing.keys}, label: label, act: act}
-	w.setOutput(strings.ToUpper(label[:1])+label[1:]+"? Wait a moment, then ⏎ does it · any other key: nothing is done", false)
+	if label == "" {
+		label = "do the step From you names"
+	}
+	prompt := strings.ToUpper(label[:1]) + label[1:] + "? Wait a moment, then ⏎ does it · any other key: nothing is done"
+	w.typing.ask = &keyAsk{arm: keyArm{armed: true, at: event.At.Add(keySettle), keys: w.typing.keys}, label: label, act: act, prompt: prompt}
+	w.setOutput(prompt, false)
 }
 
 // handleKeyAsk answers the step a key asked about: a deliberate Enter does
@@ -529,31 +536,26 @@ func (w *Workspace) handleKeyAsk(event KeyEvent) bool {
 }
 
 // noteFromYou follows the From-you line, the step that waits for the owner.
-// When it changes, what was said about the old step goes: a question y
-// asked about it, and a footer answer older than the change, which would
-// otherwise stay on the Board about a step that is no longer there. It
-// reports whether it cleared the footer.
+// When it changes, a question y asked about the old step goes, and with it
+// its prompt in the footer while nothing newer was said: Enter would
+// otherwise answer a question about a step that is no longer there. Every
+// other footer line stays. It reports whether it cleared the footer.
 func (w *Workspace) noteFromYou(line string) bool {
 	g := &w.typing
-	seq := w.outputSeq.Load()
-	if line == g.fromYou {
-		g.fromYouSeq = seq
+	changed := g.fromYou != "" && line != g.fromYou
+	g.fromYou = line
+	if !changed || g.ask == nil {
 		return false
 	}
-	changed, before := g.fromYou != "", g.fromYouSeq
-	g.fromYou, g.fromYouSeq = line, seq
-	if !changed {
-		return false
-	}
+	prompt := g.ask.prompt
 	g.ask = nil
-	if seq != before || seq == w.boardUI.ackSeq {
-		// Something was said since the last paint (the step's own result),
-		// or nothing is shown: keep it.
-		return false
-	}
 	w.mu.RLock()
 	last := w.state.LastOutput
 	w.mu.RUnlock()
+	seq := w.outputSeq.Load()
+	if last != prompt || seq == w.boardUI.ackSeq {
+		return false
+	}
 	w.boardUI.ack, w.boardUI.ackSeq = last, seq
 	return true
 }

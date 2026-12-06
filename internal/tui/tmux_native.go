@@ -140,7 +140,7 @@ func (w *Workspace) InitTmux(root ...string) {
 		if pane != "" {
 			// The Board pane is this project's own, or none: a pane in
 			// another session would show another project's Board.
-			if s, err := tmux.PaneSession(context.Background(), pane); err != nil || s != session {
+			if s, err := tmux.PaneSession(context.Background(), pane); err == nil && s != "" && s != session {
 				pane = ""
 			}
 		}

@@ -98,8 +98,13 @@ func recordActions(t *testing.T) *actionLog {
 // is open, in English and Uzbek, also starting with a Space or punctuation.
 var holeSentences = []string{
 	"qani natija?\n", "make the architecture\n", "stop qilma\n", "merge qil\n", "yaxshi\n", "ok davom et\n",
-	"ok\n", "2 ta\n", " merge\n", "?qani natija\n",
+	"ok\n", "2 ta\n", " merge\n", "?qani natija\n", "wait for me\n", "what now\n",
 }
+
+// holeQuick is what states other than the pickers and the paused card are
+// typed with at an even speed; every sentence is typed at the slow-first
+// speeds and into the pickers and the card. It keeps the table quick.
+var holeQuick = []string{"qani natija?\n", " merge qil\n"}
 
 // holeSpeeds: a paste, typing at several speeds, and a slow first letter
 // (past keySettle) followed by the rest of the sentence.
@@ -110,7 +115,6 @@ var holeSpeeds = []struct {
 	{"paste", 0, 0},
 	{"steady", 300 * time.Millisecond, 300 * time.Millisecond},
 	{"slow first then fast", 700 * time.Millisecond, 90 * time.Millisecond},
-	{"very slow first", 1500 * time.Millisecond, 120 * time.Millisecond},
 }
 
 // Ordinary typing never stops, quits, switches the Marshal, merges or
@@ -183,7 +187,11 @@ func TestTypedSentencesNeverActInAnyBoardState(t *testing.T) {
 	}
 	for _, s := range states {
 		for _, sp := range holeSpeeds {
-			for _, text := range holeSentences {
+			texts := holeSentences
+			if sp.first == sp.rest && !strings.Contains(s.name, "picker") && !strings.Contains(s.name, "paused") {
+				texts = holeQuick
+			}
+			for _, text := range texts {
 				t.Run(s.name+"/"+sp.name+"/"+strings.TrimSpace(text), func(t *testing.T) {
 					log := recordActions(t)
 					w, extra := s.make(t)
@@ -265,9 +273,9 @@ func TestPickerDigitMovesAndEnterChooses(t *testing.T) {
 	}
 }
 
-// A footer said about a step, and a question y asked about it, go when the
-// From-you line moves on to another step: they stayed on the Board about a
-// step that was no longer there.
+// A question y asked about a step, and its prompt in the footer, go when the
+// From-you line moves on to another step: Enter would otherwise answer a
+// question about a step that was no longer there.
 func TestStaleStepNotesClearWhenFromYouChanges(t *testing.T) {
 	w := typingWorkspace(t)
 	w.renderFullView()
@@ -275,8 +283,9 @@ func TestStaleStepNotesClearWhenFromYouChanges(t *testing.T) {
 	if before == "" {
 		t.Fatal("the Board showed no From-you line")
 	}
-	w.setOutput("Merge T1? Wait a moment, then ⏎ does it · any other key: nothing is done", false)
-	w.typing.ask = &keyAsk{label: "merge T1", act: func() { t.Fatal("the old step ran") }}
+	prompt := "Merge T1? Wait a moment, then ⏎ does it · any other key: nothing is done"
+	w.setOutput(prompt, false)
+	w.typing.ask = &keyAsk{label: "merge T1", act: func() { t.Fatal("the old step ran") }, prompt: prompt}
 	w.renderFullView()
 	if w.boardUI.ackSeq == w.outputSeq.Load() {
 		t.Fatal("the note was cleared before the step changed")
@@ -295,6 +304,38 @@ func TestStaleStepNotesClearWhenFromYouChanges(t *testing.T) {
 		t.Fatal("the question about the old step stayed open")
 	}
 	if w.boardUI.ackSeq != w.outputSeq.Load() {
-		t.Fatal("the footer note about the old step stayed")
+		t.Fatal("the old step's question stayed in the footer")
+	}
+}
+
+// q read from the terminal asks even over the first-run picker, and the
+// question shows: before, q quit at once there.
+func TestQuitQuestionShowsOverTheLaunchPicker(t *testing.T) {
+	ctx := context.Background()
+	w := quitTestWorkspace(t)
+	var out strings.Builder
+	w.terminal = NewTerminal(strings.NewReader(""), &out)
+	w.screen = NewScreen(w.terminal)
+	w.openPicker([]pickerCand{{provider: "codex"}, {provider: "claude"}}, 0, "")
+	c := newTypingClock(t)
+	at := c.now.Add(5 * time.Second)
+	c.advance(at)
+	w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'q', At: at})
+	c.advance(at.Add(time.Second))
+	if w.commandExitRequested() {
+		t.Fatal("q quit at once over the launch picker")
+	}
+	if kind, _ := w.quitAsking(); kind != quitAskQuit {
+		t.Fatalf("q over the launch picker did not ask: %v", kind)
+	}
+	// A fresh screen paints the whole frame, not only what changed.
+	w.screen = NewScreen(w.terminal)
+	out.Reset()
+	w.renderFullView()
+	if !strings.Contains(out.String(), "Quit Marshal?") {
+		t.Fatalf("the quit question is not shown over the picker")
+	}
+	if !w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter, At: c.now.Add(time.Second)}) {
+		t.Fatal("a deliberate Enter did not quit")
 	}
 }

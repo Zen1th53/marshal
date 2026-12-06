@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "fdf0b7fed68db0a76ca25f940d7d9ff2074f4325a34d9610a6a17a6c2c715c1d",
-      "bytes": 76225
+      "sha256": "23ba7b92c1f85f7ae79149e2b820562b07b3304c6e2631757ca8ce9c7570c422",
+      "bytes": 76498
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -531,8 +531,8 @@
     },
     {
       "path": "docs/board-and-keys.md",
-      "sha256": "80ad87df9c5f6b3ed23a7069d6f08237a0ad7c1ef659c1c0de228b3d8149af86",
-      "bytes": 36175
+      "sha256": "44d180b3436a66d0ffc2434e67115250fbb51ea87d599f7df60c58a1f92319cc",
+      "bytes": 36463
     },
     {
       "path": "docs/configuration.md",
@@ -5986,13 +5986,13 @@
     },
     {
       "path": "internal/auth/state_permissions.go",
-      "sha256": "ef03a689de1c1ae66de3039ad5f3ee8b728ab1800dd5b4f2f068df480573836d",
-      "bytes": 20691
+      "sha256": "c420ca0fccb8f64ce02ba321636f3ecdf0268edf157380fa9f9934397ae2e17a",
+      "bytes": 20772
     },
     {
       "path": "internal/auth/state_permissions_test.go",
-      "sha256": "5861347669c30fc9697cef7c06c232c913e9b76bbdf45e3f533e9ccb21a2feff",
-      "bytes": 17202
+      "sha256": "537aac73bc074069ef6af92e1a4891af0f0ac5bade729831d33c9b0a22225703",
+      "bytes": 17266
     },
     {
       "path": "internal/authz/adversarial_a07_test.go",
@@ -14441,8 +14441,8 @@
     },
     {
       "path": "internal/tui/board_typing.go",
-      "sha256": "9e0a2e4c3b422b2f124a3d55ce150245387f64a6015d7093264cf0509dbf8a80",
-      "bytes": 21285
+      "sha256": "c33d5923aadab3c61ad936d016b1f3a4a3724ce48b970f765e712af28df2bdb4",
+      "bytes": 21505
     },
     {
       "path": "internal/tui/board_typing_cards_test.go",
@@ -14451,8 +14451,8 @@
     },
     {
       "path": "internal/tui/board_typing_holes_test.go",
-      "sha256": "5e723f25c273822fffad409506e421a26a8b4e6d8f2c611cc96dc691c45a2237",
-      "bytes": 10726
+      "sha256": "88359b8e0bfc81bc01c0e9c56e3aaec8c914040aa272179a0ca75d73359c4993",
+      "bytes": 12369
     },
     {
       "path": "internal/tui/board_typing_ported_test.go",
@@ -14546,8 +14546,8 @@
     },
     {
       "path": "internal/tui/boardv2_cards_keys.go",
-      "sha256": "b7a9fe75ed8bc7082bcd1b566b4806242c16bdf4c3393fe5963c6c7fe30eaa5e",
-      "bytes": 9901
+      "sha256": "36108e24b29aa2690f59b7e44b893e4a69a74405eb4a5927cbf530ba467cf1ec",
+      "bytes": 10224
     },
     {
       "path": "internal/tui/boardv2_cards_owner.go",
@@ -17891,8 +17891,8 @@
     },
     {
       "path": "internal/tui/tmux_native.go",
-      "sha256": "848c485e5acaf8c2622acc16a60559742b1976d5b78ddaa64edd99aba7c652c3",
-      "bytes": 99860
+      "sha256": "9735423300622bf9b5a3b636072a9494b9d70bcb444050822df5f42fac270c1d",
+      "bytes": 99871
     },
     {
       "path": "internal/tui/tmux_native_osc_test.go",

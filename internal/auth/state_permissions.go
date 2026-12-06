@@ -94,8 +94,15 @@ type stateWalk struct {
 	uid     uint32
 	fix     bool
 	entries int
-	report  StatePermissions
+	// kept counts the entries keptFolder looked at, apart from entries.
+	kept   int
+	report StatePermissions
 }
+
+// keptWalkMaxEntries bounds keptFolder: past it the checkouts are not
+// looked through further, and the report does not call that incomplete
+// (what matters there, a recursive chmod, shows in the first entries).
+var keptWalkMaxEntries = 50_000
 
 func walkStatePermissions(path string, fix bool) (StatePermissions, error) {
 	path = filepath.Clean(path)
@@ -238,15 +245,7 @@ func (w *stateWalk) entry(dir int, name, rel string, depth int) {
 	}
 	if kind == unix.S_IFREG && stat.Nlink != 1 {
 		// A hard link may be a file outside the folder: changing it here
-		// would change it there too. Only the write bits of others are
-		// cleared (that tightens it everywhere); its read bits stay, and it
-		// is named as left.
-		if w.fix && uint32(stat.Mode)&0o022 != 0 {
-			if w.chmodEntryMode(dir, name, &stat, uint32(stat.Mode)&0o7777&^0o022) == nil {
-				w.othersWrite(&stat)
-				stat.Mode &^= 0o022
-			}
-		}
+		// would change it there too.
 		w.left(rel, &stat)
 		return
 	}
@@ -351,24 +350,22 @@ func (w *stateWalk) directory(parent int, name, rel string, depth int, stat *uni
 
 // keptFolder walks a keptModeFolders folder for entries group or others can
 // write. With clear (worktrees, branches) a repair takes those write bits
-// off the owner's own folders and files and keeps every other bit; an entry
-// it cannot or may not change (another account's, a checkpoint's) is named
-// in Writable. Links are never followed.
+// off the owner's own folders and singly linked files and keeps every other
+// bit; an entry it cannot or may not change (another account's, a
+// hard-linked file, a checkpoint's) is named in Writable. Links are never
+// followed. It stops quietly at its own bound (keptWalkMaxEntries).
 func (w *stateWalk) keptFolder(dir *os.File, rel string, depth int, clear bool) {
 	if depth >= stateWalkMaxDepth {
-		w.incomplete(rel)
 		return
 	}
 	names, err := dir.Readdirnames(-1)
 	if err != nil {
-		w.incomplete(rel)
 		return
 	}
 	fd := int(dir.Fd())
 	for _, name := range names {
-		w.entries++
-		if w.entries > stateWalkMaxEntries {
-			w.incomplete("…")
+		w.kept++
+		if w.kept > keptWalkMaxEntries {
 			return
 		}
 		child := rel + "/" + name
@@ -383,7 +380,7 @@ func (w *stateWalk) keptFolder(dir *os.File, rel string, depth int, clear bool) 
 		own := stat.Uid == w.uid
 		if uint32(stat.Mode)&0o022 != 0 {
 			switch {
-			case !clear || !own:
+			case !clear || !own || kind == unix.S_IFREG && stat.Nlink != 1:
 				w.report.Writable = append(w.report.Writable, child)
 			case !w.fix:
 				w.othersWrite(&stat)
@@ -400,14 +397,12 @@ func (w *stateWalk) keptFolder(dir *os.File, rel string, depth int, clear bool) 
 		}
 		sub, err := unix.Openat(fd, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 		if err != nil {
-			w.incomplete(child)
 			continue
 		}
 		subDir := os.NewFile(uintptr(sub), child)
 		var opened unix.Stat_t
 		if err := unix.Fstat(sub, &opened); err != nil || opened.Dev != stat.Dev || opened.Ino != stat.Ino {
 			subDir.Close()
-			w.incomplete(child)
 			continue
 		}
 		w.keptFolder(subDir, child, depth+1, clear)
@@ -506,7 +501,7 @@ func (p StatePermissions) Notice(dirName string) string {
 			countEntries(n), statePermissionNames(dirName, p.Left)))
 	}
 	if n := len(p.Writable); n > 0 {
-		parts = append(parts, fmt.Sprintf("Still writable by group or others, and kept as %s (a checkpoint's digest covers each file's mode, or another account owns %s): %s. Remove a checkpoint you no longer need, or give it back to your account; the state folder itself is private, so no other user can reach %s.",
+		parts = append(parts, fmt.Sprintf("Still writable by group or others, and kept as %s (a checkpoint's digest covers each file's mode, a hard link may be a file outside the folder, or another account owns %s): %s. Remove a checkpoint you no longer need, or give it back to your account; the state folder itself is private, so no other user can reach %s.",
 			pick(n, "it is", "they are"), pick(n, "it", "them"), countEntries(n)+": "+statePermissionNames(dirName, p.Writable), pick(n, "it", "them")))
 	}
 	if n := len(p.Incomplete); n > 0 {

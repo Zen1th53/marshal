@@ -18,30 +18,33 @@
   whose first letter came slowly ("q", a pause, "ani natija?") could still
   quit, `y` then more text merged or resumed, and typing in the "Who
   plans?" or the first-run picker chose a Marshal ("ok", Enter; "2 ta").
-  Now `q` always asks (with nothing open, `Enter` a moment later quits),
-  `y` asks before its step (`Enter` a moment later does it), and in a picker
-  a digit only moves to its row and `Enter` chooses; typing there chooses
-  nothing.
+  A sentence starting with a space opened the action palette and its Enter
+  ran the entry its words matched; `w` on the paused card set the run to
+  resume. Now `q` always asks (with nothing open, `Enter` a moment later
+  quits), `y` and `w` on the paused card ask before their step (`Enter` a
+  moment later does it), `Space` opens the palette a moment after it is
+  pressed (`Ctrl+K` at once), and in a picker a digit only moves to its row
+  and `Enter` chooses; typing there chooses nothing.
 - **The Board pane shows only this project's Board.** Every project shares
   one tmux server, and some tmux commands named this project's session by a
   name another session could match, or asked the server for "the current
   pane", which is whichever terminal was used last: another project's Board
-  could appear in this one. Every target now names this project's session
-  exactly or an exact window or pane.
-- **A note about a step goes when the step does.** When From you moved on
-  to the next step, the footer kept what it said about the old one (and a
-  question `y` asked about it stayed open); both now clear.
+  could appear in this one. Those targets now name this project's session
+  exactly, and a pane is used as the Board's only when it is in this
+  project's session.
+- **A question about a step goes when the step does.** When From you moved
+  on to the next step, a question `y` asked about the old one stayed open in
+  the footer; it now clears.
 - **Worker counts agree.** The Run page counted every task the run still
   called dispatched, so a worker whose window was gone showed there while
   the header said fewer workers; both now count the live workers.
 - **The doctor names what others can still write after a repair.** Opening
-  Marshal tightened the state folder but skipped what is inside task
-  checkouts and checkpoints, and a hard-linked file stayed writable, so
-  entries could stay writable by other users while the doctor said nothing.
-  Now the write bits of others are taken off task checkouts and hard-linked
-  files too (their other modes stay), and the doctor names anything still
-  writable that Marshal keeps as it is (a checkpoint's modes are part of its
-  digest).
+  Marshal tightened the state folder but never looked inside task checkouts
+  and checkpoints, so entries there could stay writable by other users while
+  the doctor said nothing. Now the write bits of others are taken off task
+  checkouts too (their other modes stay), and the doctor names anything
+  still writable that Marshal keeps as it is (a checkpoint's modes are part
+  of its digest; a hard-linked file may live outside the folder).
 - **`q` asks before ending an open run.** While a run is open, even when it
   only waits for you (a task to review or merge, a Manual run between
   orders), `q` asks first: `Enter` or `d` detaches, `s` then `Enter` stops
