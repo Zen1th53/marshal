@@ -158,7 +158,7 @@ When all tasks pass review and verification:
 - The top line says `DONE`.
 - The chat receives a `[Marshal] The run closed: …` message.
 - You can review the completed commits with standard Git commands (`git log`, `git diff HEAD~1`).
-- Press `q`, `Ctrl+C` twice, or type `/exit` in the command line to leave the Board. While work still runs, or another terminal shows the Board, `q` asks first: `Enter` detaches this terminal and everything keeps running (run `marshal` to return), `s` stops everything. Closing the terminal window also leaves Marshal running in the background.
+- Press `q`, `Ctrl+C` twice, or type `/exit` in the command line to leave the Board. While work still runs, a run is open, the Marshal chat is open, or another terminal shows the Board, `q` asks first: `Enter` detaches this terminal and everything keeps running (run `marshal` to return); `s`, then `Enter` a moment later, stops everything. Text typed on the Board while the line to the Marshal is closed never runs as keys. Closing the terminal window also leaves Marshal running in the background.
 
 All keys and screens: [The Board and keys](board-and-keys.md).
 

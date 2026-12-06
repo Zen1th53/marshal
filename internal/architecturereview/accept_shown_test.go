@@ -49,3 +49,44 @@ func TestTerminalAcceptRefusesANewRevision(t *testing.T) {
 		t.Fatalf("revision change between arm and accept: %v", err)
 	}
 }
+
+// The terminal Accept binds the design review the owner was shown: a design
+// that changed between the two Enters, even within the page's five-second
+// design cache, is refused, and an unchanged one records the digest shown.
+// Before, the digest was read again at Accept time and sent as if shown.
+func TestTerminalAcceptIsBoundToTheDesignShown(t *testing.T) {
+	design := `{"findings":[{"provider":"codex","text":"First finding"}]}`
+	view, err := GenericLayouts(proposalFixture())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := New(Config{Context: t.Context(), Project: "fixture", ArchitectureID: "architecture-fixture", StateDir: filepath.Join(t.TempDir(), "state"), Proposal: proposalFixture(), Layouts: view,
+		Design: func(context.Context) (json.RawMessage, error) { return json.RawMessage(design), nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	shown := r.Shown()
+	// The design changes within the five-second cache: a cached read still
+	// returns the old one, which the Accept sent before.
+	design = `{"findings":[{"provider":"codex","text":"A different finding"}]}`
+	r.mu.Lock()
+	_, cached, _ := r.design(t.Context())
+	r.mu.Unlock()
+	if cached != shown.designDigest {
+		t.Fatal("the fixture expects the cached design to be the shown one")
+	}
+	if _, err := r.AcceptShown(t.Context(), &shown); !errors.Is(err, ErrChangedSinceShown) {
+		t.Fatalf("design change between arm and accept: %v", err)
+	}
+	if stateFixture(t, r)["approved"] == true {
+		t.Fatal("approved a design the owner never saw")
+	}
+	shown = r.Shown()
+	if _, err := r.AcceptShown(t.Context(), &shown); err != nil {
+		t.Fatalf("unchanged design: %v", err)
+	}
+	approval := stateFixture(t, r)["approval"].(map[string]any)
+	if approval["design_digest"] != shown.designDigest || shown.designDigest == "" {
+		t.Fatalf("approval.design_digest = %v, want the shown %q", approval["design_digest"], shown.designDigest)
+	}
+}

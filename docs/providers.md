@@ -33,10 +33,28 @@ if no provider qualifies, the run pauses with the reason.
 ## Marshal chat
 
 The Marshal chat opens in the provider's own terminal interface by default,
-for every provider. In the default edition OpenCode and Antigravity start there
-under their own permission modes, like Codex and Claude Code; the governed
-edition still starts a provider only when Marshal can confine it to read-only
-access, and otherwise offers its CLI tools instead of its chat.
+for every provider. What keeps it from changing your project differs:
+
+- **Codex and Claude Code** (default edition) start read-only unless you
+  gave the Marshal small-task rights: Marshal starts Codex with a read-only
+  permission profile and Claude Code in a permission mode that refuses, without
+  asking, every write it was not given, so the CLI itself refuses project
+  writes; only `.marshal/marshal` and `.marshal/proposals`, where the Marshal
+  writes its plan files, stay writable.
+- **OpenCode and Antigravity** (default edition) start under their own
+  permission modes. Marshal does **not** make them read-only: their edit and
+  shell tools follow the provider's own settings and approval prompts. Marshal
+  only denies OpenCode its own subagents (`task`), and gives the agy chat
+  session settings (unless you pass your own `--settings`) that deny
+  `sqlite3`, `tmux` and Marshal's private state files (its database,
+  knowledge, backups and architecture folders) and ask before `ssh`, `scp`,
+  `sftp`, `rsync` and `sudo`. What stops a project change
+  there is the Marshal's instructions and, after the fact, the plan-only guard:
+  while the chat is open and no run executes, a project file that changes is
+  shown on the Board as a decision to keep or undo.
+- The **governed edition** still starts a provider only when Marshal can
+  confine it to read-only access, and otherwise offers its CLI tools instead
+  of its chat.
 
 Marshal names a provider's working Marshal as working: once its chat has
 answered (or, for OpenCode, made its first MARSHAL tool call) within the last

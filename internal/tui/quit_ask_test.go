@@ -89,8 +89,11 @@ func TestQuitAsksWhileWorkRunsOutsideTmux(t *testing.T) {
 		t.Fatal("Esc left the quit question open")
 	}
 	w.handleTerminalKey(ctx, runeKey('q'))
-	if !w.handleTerminalKey(ctx, runeKey('s')) {
-		t.Fatal("s on the quit question did not stop everything")
+	if w.handleTerminalKey(ctx, runeKey('s')) {
+		t.Fatal("s alone stopped everything; it only asks again")
+	}
+	if !w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter}) {
+		t.Fatal("s then Enter on the quit question did not stop everything")
 	}
 }
 

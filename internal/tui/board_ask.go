@@ -562,7 +562,13 @@ func (w *Workspace) handleAskKey(event KeyEvent) bool {
 			continue
 		}
 		if len(c.Key) == 1 && rune(c.Key[0]) == event.Rune {
-			w.answerAsk(i)
+			// A letter answers only when no letter follows it at once
+			// (board_typing.go), and only the card it was pressed on.
+			w.settleKey(event, func() {
+				if now := w.currentAsk(); now != nil && now.ID == card.ID && now.Revision == card.Revision {
+					w.answerAsk(i)
+				}
+			})
 			return true
 		}
 	}

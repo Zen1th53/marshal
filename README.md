@@ -261,7 +261,7 @@ full interface, and it opens in your browser as the Board starts:
 | `m` | Change the Marshal's model or provider |
 | `Space` or `Ctrl+K` | Action palette |
 | `Ctrl+X` | Stop all workers (press twice on the Board); the Marshal, its chat and the run stay. In the chat or a worker window it stays there |
-| `q` | Quit. While work runs or a run is open it asks: `Enter` detaches (work keeps running; `marshal` returns), `s` stops everything. A sentence typed on the Board goes to the Marshal, not to the keys |
+| `q` | Quit. While work runs, a run is open or the Marshal chat is open it asks: `Enter` detaches (work keeps running; `marshal` returns), `s` then `Enter` stops everything. Text typed on the Board never runs as keys |
 | `?` | Every key |
 
 The views (`2`–`8`) still open over the Board. `/task-model <id>` changes the model a task

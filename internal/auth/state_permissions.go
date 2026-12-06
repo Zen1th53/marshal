@@ -6,8 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
+	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
 )
@@ -410,7 +413,7 @@ func (p StatePermissions) Notice(dirName string) string {
 		}
 	}
 	if n := len(p.Left); n > 0 {
-		parts = append(parts, fmt.Sprintf("Left %s open to others that Marshal does not change (another account's, hard-linked or unreadable): %s. For each: when it belongs to another account (an earlier sudo run), take it back with sudo chown $(id -un) <path>, then chmod go-rwx <path>; otherwise remove it, as Marshal recreates what it needs.",
+		parts = append(parts, fmt.Sprintf("Left %s open to others that Marshal does not change (another account's, hard-linked or unreadable): %s. Look at each yourself (ls -l in .marshal): one another account owns (from an earlier sudo run) needs your account as its owner again and no group or other permissions; anything else you can remove, as Marshal recreates what it needs.",
 			countEntries(n), statePermissionNames(dirName, p.Left)))
 	}
 	if n := len(p.Incomplete); n > 0 {
@@ -420,7 +423,7 @@ func (p StatePermissions) Notice(dirName string) string {
 }
 
 // statePermissionNames lists up to four entries under dirName, then how
-// many more.
+// many more. Each name is safe to print (stateEntryName).
 func statePermissionNames(dirName string, rel []string) string {
 	const shown = 4
 	names := make([]string, 0, shown+1)
@@ -430,12 +433,50 @@ func statePermissionNames(dirName string, rel []string) string {
 			break
 		}
 		if r == "." {
-			names = append(names, dirName)
+			names = append(names, stateEntryName(dirName))
 		} else {
-			names = append(names, dirName+"/"+r)
+			names = append(names, stateEntryName(dirName+"/"+r))
 		}
 	}
 	return strings.Join(names, ", ")
+}
+
+// stateEntryNameMax caps a printed entry name, in runes.
+const stateEntryNameMax = 120
+
+// stateEntryName is a file name found in the state folder as the notice
+// prints it to the owner's terminal and to marshal doctor: anything in
+// .marshal may name a file (the Marshal chat writes in two of its folders),
+// so a name is cut to stateEntryNameMax runes and, when it holds a space, a
+// quote, a control or format character (a terminal escape, a carriage
+// return, a direction override) or bytes that are not UTF-8, printed as a
+// Go-quoted string whose escapes show those bytes instead of sending them.
+func stateEntryName(name string) string {
+	cut := ""
+	if utf8.RuneCountInString(name) > stateEntryNameMax {
+		n := 0
+		for i := range name {
+			if n == stateEntryNameMax {
+				name = name[:i]
+				break
+			}
+			n++
+		}
+		cut = "…"
+	}
+	plain := utf8.ValidString(name)
+	for _, r := range name {
+		if !plain {
+			break
+		}
+		if r == ' ' || r == '"' || r == '\\' || r == '\'' || !strconv.IsGraphic(r) || unicode.Is(unicode.Cf, r) {
+			plain = false
+		}
+	}
+	if !plain {
+		name = strconv.Quote(name)
+	}
+	return name + cut
 }
 
 func countEntries(n int) string {

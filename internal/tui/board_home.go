@@ -455,7 +455,8 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 	}
 	switch event.Rune {
 	case 'y':
-		w.homeYes(ctx)
+		// y waits out keySettle: in a typed word it does nothing.
+		w.settleKey(event, func() { w.homeYes(ctx) })
 		return true
 	case 't', 'g', 'e':
 		// Each acts only while its prompt is on the From-you line.
@@ -465,9 +466,9 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 		}
 		switch event.Rune {
 		case 't':
-			w.chooseTelemetry(ctx, false)
+			w.settleKey(event, func() { w.chooseTelemetry(ctx, false) })
 		case 'g':
-			w.openAgySignIn(ctx)
+			w.settleKey(event, func() { w.openAgySignIn(ctx) })
 		case 'e':
 			return w.handleRequirementsKey(event)
 		}
@@ -477,7 +478,7 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 		w.openHomePage(homePageKey(event.Rune))
 		return true
 	case 'w':
-		w.openWebBoardKey()
+		w.settleKey(event, w.openWebBoardKey)
 		return true
 	case 'o':
 		// Explicit decision focus: the waiting card's own keys, on the
@@ -489,19 +490,23 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 		w.openSay()
 		return true
 	case 'q':
-		// Asks first while work runs or another terminal shows the Board.
-		w.requestQuit(ctx)
+		// Asks first while work runs, the Marshal chat is open or another
+		// terminal shows the Board; in a typed word it does nothing.
+		w.settleKey(event, func() { w.requestQuit(ctx) })
 		return true
 	case 'a':
 		// The project architecture in the browser; it never accepts one.
-		if w.manualPlanningVisible() {
-			w.runCommandFunc(ctx, "/marshal architecture", func(ctx context.Context) (string, error) {
-				return w.marshalArchitecture(ctx, "", "")
-			})
-			return true
-		}
-		response, err := w.marshalArchitecture(ctx, "", "")
-		w.recordCommandResult("/marshal architecture", response, err)
+		// It waits out keySettle: in a typed word it does nothing.
+		w.settleKey(event, func() {
+			if w.manualPlanningVisible() {
+				w.runCommandFunc(ctx, "/marshal architecture", func(ctx context.Context) (string, error) {
+					return w.marshalArchitecture(ctx, "", "")
+				})
+				return
+			}
+			response, err := w.marshalArchitecture(ctx, "", "")
+			w.recordCommandResult("/marshal architecture", response, err)
+		})
 		return true
 	}
 	return w.openViewKey(event)

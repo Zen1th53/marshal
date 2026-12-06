@@ -164,10 +164,17 @@ type Workspace struct {
 	// it, so a stray interrupt never closes the workspace on its own.
 	interruptArmed bool
 	exitRequested  bool
+	// typing is what the Board knows of recent keys, so typed text never
+	// runs as Board keys (board_typing.go); the input loop alone uses it.
+	typing boardTyping
+	// paletteStop is a stop chosen in the palette that waits for its
+	// confirming Enter (board_typing.go); the input loop alone uses it.
+	paletteStop paletteStop
 	// quitAsk is the open quit question (quit_ask.go) and quitAskHold what
 	// it was opened for; guarded by mu.
 	quitAsk               quitAskKind
 	quitAskHold           quitHold
+	quitArm               keyArm
 	nativeOnStart         *[]string
 	nativeStartupProvider string
 	// nativeProvider records which agent a session last opened. It is an
@@ -261,9 +268,6 @@ type Workspace struct {
 	// say carries what the operator types to the Marshal from the Board's
 	// composer into the chat.
 	say sayState
-	// typed is the Board letter the key loop holds until it knows whether
-	// it starts a sentence (board_typing.go).
-	typed typedHold
 	// stopAsk is set while the Board asks whether Ctrl+X should stop all
 	// workers; a second Ctrl+X stops them, any other key keeps them.
 	stopAsk atomic.Bool
@@ -1282,14 +1286,6 @@ func (w *Workspace) runRawTerminal(ctx context.Context) error {
 				return fmt.Errorf("read terminal input: %w", err)
 			}
 
-			// A letter typed on the Board waits a moment: a sentence goes to
-			// the line to the Marshal, never to the Board's keys.
-			if took, exit := w.routeTypedKey(ctx, event); took {
-				if exit {
-					return nil
-				}
-				continue
-			}
 			if w.handleTerminalKey(ctx, event) {
 				return nil
 			}
@@ -1297,15 +1293,19 @@ func (w *Workspace) runRawTerminal(ctx context.Context) error {
 	}
 }
 
+// stopAskNote is the question the Board's first Ctrl+X asks.
+const stopAskNote = "Stop all workers? Ctrl+X again stops them (the Marshal and the run stay). Any other key keeps them."
+
 // handleTerminalKey routes one key the way the raw terminal loop does:
 // overlays first, then the Board, the inbox, navigation, the palette and
 // finally the composer, painting after each. It reports whether the key
 // asked the workspace to exit. Tests drive the Board through it so they
 // take exactly the branches the loop takes.
-// stopAskNote is the question the Board's first Ctrl+X asks.
-const stopAskNote = "Stop all workers? Ctrl+X again stops them (the Marshal and the run stay). Any other key keeps them."
-
 func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit bool) {
+	// Every key counts, the ones the chat or Ctrl+C take too: a key that
+	// waits out keySettle, or a question a key asked, sees that another
+	// key came (board_typing.go).
+	w.countKey(event)
 	// The native Marshal chat owns typing while its composer is focused.
 	if w.handleNativeChatKey(ctx, event) {
 		w.renderFullView()
@@ -1382,6 +1382,28 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 	// Any key but a second Ctrl+X answers the stop question with "keep".
 	if event.Type != KeyCtrlX && event.Type != KeyMouse && event.Type != KeyUnknown && w.stopAsk.Swap(false) {
 		w.setOutput("Still here. Nothing was stopped.", false)
+		w.renderFullView()
+		return false
+	}
+
+	// Typed text on the Board is never run as Board keys, and it cancels
+	// any question a key asked (board_typing.go).
+	if w.boardTypingKey(event) {
+		w.renderFullView()
+		return false
+	}
+	// A letter or digit for the bare Board waits a moment first.
+	if w.holdBoardKey(ctx, event) {
+		w.renderFullView()
+		return false
+	}
+
+	// A stop chosen in the palette takes the next key (board_typing.go).
+	if took, exit := w.handlePaletteStopKey(ctx, event); took {
+		if exit {
+			w.clearTerminal()
+			return true
+		}
 		w.renderFullView()
 		return false
 	}
@@ -1524,6 +1546,10 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 	if w.palette.IsOpen() {
 		action, executed := w.palette.HandleKey(event)
 		if executed && action != nil {
+			if w.askPaletteStop(event, *action) {
+				w.renderFullView()
+				return false
+			}
 			w.runPaletteAction(ctx, *action)
 		}
 		w.renderFullView()
@@ -1768,7 +1794,9 @@ func (w *Workspace) handleShortcut(ctx context.Context, event KeyEvent) bool {
 			if !w.boardVisible() || w.inboxView.Confirming() || w.inboxView.Inspecting() {
 				return false
 			}
-			w.openMarshalPicker(ctx)
+			// In a typed word it does nothing (board_typing.go): the
+			// picker's Enter would choose a Marshal.
+			w.settleKey(event, func() { w.openMarshalPicker(ctx) })
 			return true
 		case 'd':
 			w.runCommand(ctx, "/diff")
