@@ -56,6 +56,9 @@ type Finding struct {
 	TaskParts string `json:"task_parts,omitempty"` // for outside_task
 	Reason    string `json:"reason,omitempty"`     // for anchors and unknowns
 	Line      int    `json:"line,omitempty"`       // the line of an import site
+	// Constraint is the build constraint of the importing file, when the
+	// use exists only in some builds.
+	Constraint string `json:"constraint,omitempty"`
 }
 
 func (f Finding) String() string {
@@ -65,7 +68,11 @@ func (f Finding) String() string {
 	case KindOutsideTask:
 		return fmt.Sprintf("%s belongs to part %s, outside this task's parts (%s)", f.File, f.Part, f.TaskParts)
 	case KindUndeclaredDependency:
-		return fmt.Sprintf("%s in part %s uses part %s (%s), but the architecture declares no %s → %s dependency", f.File, f.Part, f.Uses, f.Import, f.Part, f.Uses)
+		only := ""
+		if f.Constraint != "" {
+			only = " (only in builds with " + f.Constraint + ")"
+		}
+		return fmt.Sprintf("%s in part %s uses part %s (%s), but the architecture declares no %s → %s dependency%s", f.File, f.Part, f.Uses, f.Import, f.Part, f.Uses, only)
 	case KindMissingAnchor:
 		return fmt.Sprintf("source anchor %q does not resolve: %s", f.File, f.Reason)
 	case KindUnparsed:
@@ -113,6 +120,8 @@ func reasonText(reason string) string {
 		return "it names a workspace package whose entry file is not built in the tree"
 	case ReasonDynamicImport:
 		return "its name is computed at run time"
+	case ReasonModuleMismatch:
+		return "a replace directive points it at a directory with no go.mod that declares that module"
 	}
 	return reason
 }

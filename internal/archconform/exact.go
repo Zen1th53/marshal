@@ -96,7 +96,7 @@ func (m *Map) fileFindings(s *Snapshot, file, owner string, facts *FileFacts, ob
 	}
 	for _, site := range facts.Imports {
 		if site.Unknown != "" {
-			unknowns = append(unknowns, Finding{Kind: KindUnresolvedImport, File: file, Part: owner, Import: site.Spec, Line: site.Line, Reason: site.Unknown})
+			unknowns = append(unknowns, Finding{Kind: KindUnresolvedImport, File: file, Part: owner, Import: site.Spec, Line: site.Line, Reason: site.Unknown, Constraint: site.Constraint})
 		}
 	}
 	seen := map[string]bool{}
@@ -108,7 +108,7 @@ func (m *Map) fileFindings(s *Snapshot, file, owner string, facts *FileFacts, ob
 			return
 		}
 		seen[used] = true
-		edges = append(edges, Finding{Kind: KindUndeclaredDependency, File: file, Part: owner, Uses: used, Import: site.Spec, Line: site.Line})
+		edges = append(edges, Finding{Kind: KindUndeclaredDependency, File: file, Part: owner, Uses: used, Import: site.Spec, Line: site.Line, Constraint: site.Constraint})
 	})
 	return edges, unknowns
 }
@@ -177,8 +177,7 @@ func CheckChanged(m *Map, s *Snapshot, files, taskParts []string) (findings, unk
 		return nil, nil, errNoReader
 	}
 	facts := map[string]*FileFacts{}
-	for start := 0; start < len(code); start += ReadChunk {
-		chunk := code[start:min(start+ReadChunk, len(code))]
+	for _, chunk := range s.chunks(code) {
 		texts, err := s.readSources(chunk)
 		if err != nil {
 			return nil, nil, err

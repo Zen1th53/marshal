@@ -3,6 +3,7 @@
 package app
 
 import (
+	"sort"
 	"strings"
 	"testing"
 
@@ -97,6 +98,58 @@ func TestGatesBlockAnOversizedChangedFile(t *testing.T) {
 	blobs, err := readArchitectureBlobs(t.Context(), dir, head, []string{"internal/store/big.go", "internal/store/s.go", "internal/missing.go"}, conformanceByteLimit)
 	if err != nil || blobs.Unread["internal/store/big.go"] == "" || blobs.Texts["internal/store/s.go"] == "" || len(blobs.Texts) != 1 || len(blobs.Unread) != 1 {
 		t.Fatalf("blobs = %d texts %v unread, %v", len(blobs.Texts), blobs.Unread, err)
+	}
+}
+
+// Changed files that do not fit one read are read in further rounds: each
+// file is still checked exactly once, whatever the budget.
+func TestGateReadsLargeChangesInRounds(t *testing.T) {
+	r, dir := conformanceRuntime(t, true)
+	pad := "// " + strings.Repeat("x", 4000) + "\n"
+	files := []string{"internal/store/a.go", "internal/store/b.go", "internal/store/c.go", "internal/store/notes.txt", "outside/d.go"}
+	for _, f := range files[:3] {
+		writeRepoFile(t, dir, f, storeUsesAPI+pad)
+	}
+	writeRepoFile(t, dir, files[3], "notes\n")
+	writeRepoFile(t, dir, files[4], "package outside\n"+pad)
+	gitTest(t, dir, "add", "-A", "internal", "outside")
+	gitTest(t, dir, "commit", "-m", "three files use api")
+	head := gitTest(t, dir, "rev-parse", "HEAD")
+	accepted, err := r.store.ReadAcceptedProjectContract(t.Context(), r.ProjectContractBinding())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := archconform.NewMap(accepted.Contract)
+	_, modules, err := architectureCommitModules(t.Context(), dir, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := func() string {
+		findings, unknowns, err := architectureCheckFiles(t.Context(), dir, m, head, files, nil, modules)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, f := range append(findings, unknowns...) {
+			out = append(out, f.String())
+		}
+		sort.Strings(out)
+		return strings.Join(out, "\n")
+	}
+	whole := list()
+	if strings.Count(whole, "uses part api") != 3 || strings.Count(whole, "outside/d.go belongs to no part") != 1 {
+		t.Fatalf("one read:\n%s", whole)
+	}
+	saved := architectureReadBudget
+	t.Cleanup(func() { architectureReadBudget = saved })
+	// Each file is larger than half the budget, so every read holds one.
+	architectureReadBudget = 6000
+	if rounds := list(); rounds != whole {
+		t.Fatalf("in rounds:\n%s\nin one read:\n%s", rounds, whole)
+	}
+	blobs, rest, err := readArchitectureBlobsWithin(t.Context(), dir, head, files[:3], conformanceByteLimit, 6000)
+	if err != nil || len(blobs.Texts) != 1 || len(rest) != 2 {
+		t.Fatalf("one round read %d files and left %v, %v", len(blobs.Texts), rest, err)
 	}
 }
 

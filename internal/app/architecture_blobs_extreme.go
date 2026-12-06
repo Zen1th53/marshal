@@ -20,3 +20,10 @@ type architectureBlobs = archtree.Blobs
 func readArchitectureBlobs(ctx context.Context, dir, commit string, files []string, limit int64) (architectureBlobs, error) {
 	return archtree.ReadBlobs(ctx, dir, commit, files, limit)
 }
+
+// readArchitectureBlobsWithin is readArchitectureBlobs holding at most
+// budget bytes of text: the files that did not fit are returned in rest, to
+// be read next.
+func readArchitectureBlobsWithin(ctx context.Context, dir, commit string, files []string, limit, budget int64) (architectureBlobs, []string, error) {
+	return archtree.ReadBlobsWithin(ctx, dir, commit, files, limit, budget)
+}

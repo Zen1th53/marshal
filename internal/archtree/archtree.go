@@ -18,6 +18,7 @@ import (
 	"hash"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -30,8 +31,10 @@ import (
 )
 
 // ByteLimit is the largest source file whose text is read. A larger file is
-// reported unread, never read as empty.
-const ByteLimit = 512 << 10
+// reported unread, never read as empty. Files are read as a stream, and the
+// engine reads large files a bounded number of bytes at a time
+// (archconform.ReadBytes), so the limit is not what memory holds.
+const ByteLimit = 16 << 20
 
 // Blobs is what one read of files found.
 type Blobs struct {
@@ -47,7 +50,17 @@ type Blobs struct {
 // its output: a blob over limit is skipped as it arrives and never held in
 // memory. Anything else that fails is an error, never a file read as empty.
 func ReadBlobs(ctx context.Context, dir, commit string, files []string, limit int64) (Blobs, error) {
-	out := Blobs{Texts: map[string]string{}, Unread: map[string]string{}}
+	out, _, err := ReadBlobsWithin(ctx, dir, commit, files, limit, math.MaxInt64)
+	return out, err
+}
+
+// ReadBlobsWithin is ReadBlobs for a caller that does not know the files'
+// sizes and holds one read at a time: once the texts read would pass budget
+// bytes, a file that does not fit is skipped as it arrives and returned in
+// rest, to be asked for again. The first file is always read, so every call
+// makes progress.
+func ReadBlobsWithin(ctx context.Context, dir, commit string, files []string, limit, budget int64) (out Blobs, rest []string, err error) {
+	out = Blobs{Texts: map[string]string{}, Unread: map[string]string{}}
 	var input strings.Builder
 	asked := make([]string, 0, len(files))
 	for _, f := range files {
@@ -61,22 +74,23 @@ func ReadBlobs(ctx context.Context, dir, commit string, files []string, limit in
 		input.WriteString(commit + ":" + f + "\n")
 	}
 	if len(asked) == 0 {
-		return out, nil
+		return out, nil, nil
 	}
 	cmd, err := hostgit.Command(ctx, dir, "cat-file", "--batch")
 	if err != nil {
-		return out, err
+		return out, nil, err
 	}
 	cmd.Stdin = strings.NewReader(input.String())
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	pipe, err := cmd.StdoutPipe()
 	if err != nil {
-		return out, err
+		return out, nil, err
 	}
 	if err := cmd.Start(); err != nil {
-		return out, err
+		return out, nil, err
 	}
+	held := int64(0)
 	readErr := func() error {
 		r := bufio.NewReaderSize(pipe, 64<<10)
 		for _, f := range asked {
@@ -107,11 +121,19 @@ func ReadBlobs(ctx context.Context, dir, commit string, files []string, limit in
 				}
 				continue
 			}
+			if len(out.Texts) > 0 && size > budget-held {
+				if _, err := io.CopyN(io.Discard, r, size+1); err != nil {
+					return fmt.Errorf("git cat-file: short object for %s", f)
+				}
+				rest = append(rest, f)
+				continue
+			}
 			body := make([]byte, size+1)
 			if _, err := io.ReadFull(r, body); err != nil {
 				return fmt.Errorf("git cat-file: short object for %s", f)
 			}
 			out.Texts[f] = string(body[:size])
+			held += size
 		}
 		return nil
 	}()
@@ -120,12 +142,12 @@ func ReadBlobs(ctx context.Context, dir, commit string, files []string, limit in
 	}
 	waitErr := cmd.Wait()
 	if readErr != nil {
-		return out, readErr
+		return out, nil, readErr
 	}
 	if waitErr != nil {
-		return out, fmt.Errorf("%w: %s", waitErr, strings.TrimSpace(stderr.String()))
+		return out, nil, fmt.Errorf("%w: %s", waitErr, strings.TrimSpace(stderr.String()))
 	}
-	return out, nil
+	return out, rest, nil
 }
 
 // LargerThan is the reason a file over the byte limit is unread.
@@ -138,7 +160,7 @@ func LargerThan(limit int64) string {
 
 // List lists every entry of a commit's tree with its mode and object ID.
 func List(ctx context.Context, dir, commit string) ([]archconform.TreeEntry, error) {
-	cmd, err := hostgit.Command(ctx, dir, "ls-tree", "-r", "-z", "--full-tree", commit)
+	cmd, err := hostgit.Command(ctx, dir, "ls-tree", "-r", "-z", "-l", "--full-tree", commit)
 	if err != nil {
 		return nil, err
 	}
@@ -155,10 +177,12 @@ func List(ctx context.Context, dir, commit string) ([]archconform.TreeEntry, err
 		}
 		meta, name, ok := strings.Cut(record, "\t")
 		fields := strings.Fields(meta)
-		if !ok || len(fields) != 3 {
+		if !ok || len(fields) != 4 {
 			return nil, fmt.Errorf("unexpected tree listing from git: %q", record)
 		}
-		out = append(out, archconform.TreeEntry{Path: name, Mode: fields[0], Blob: fields[2]})
+		// A submodule has no size ("-").
+		size, _ := strconv.ParseInt(fields[3], 10, 64)
+		out = append(out, archconform.TreeEntry{Path: name, Mode: fields[0], Blob: fields[2], Size: size})
 	}
 	return out, nil
 }
@@ -261,6 +285,9 @@ func WorkingTree(ctx context.Context, root string) (archconform.Tree, error) {
 			mode = "100755"
 		}
 		entry := archconform.TreeEntry{Path: rel, Mode: mode}
+		if info.Mode().IsRegular() {
+			entry.Size = info.Size()
+		}
 		tracked, known := index[rel]
 		sameKind := known && (tracked.mode == mode || (strings.HasPrefix(tracked.mode, "100") && strings.HasPrefix(mode, "100")))
 		switch {

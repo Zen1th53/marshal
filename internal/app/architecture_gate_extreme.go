@@ -279,11 +279,14 @@ func architectureIntroducedUses(ctx context.Context, dir string, m *archconform.
 	return introduced, unknowns, nil
 }
 
+// architectureReadBudget is the most text one read of changed files holds.
+var architectureReadBudget int64 = archconform.ReadBytes
+
 // architectureCheckFiles reads files at commit (bounded, streamed, in chunks
-// of archconform.ReadChunk so no more than one chunk of sources is held at
-// once) and checks them. A file that exists at commit but could not be read
-// is an unread unknown, never a file with no imports; a file absent there is
-// left out.
+// of archconform.ReadChunk files and archconform.ReadBytes of text, so no
+// more than one such read of sources is held at once) and checks them. A
+// file that exists at commit but could not be read is an unread unknown,
+// never a file with no imports; a file absent there is left out.
 func architectureCheckFiles(ctx context.Context, dir string, m *archconform.Map, commit string, files, taskParts []string, modules archconform.GoModules) (findings, unknowns []archconform.Finding, err error) {
 	sorted := append([]string(nil), files...)
 	sort.Strings(sorted)
@@ -295,17 +298,38 @@ func architectureCheckFiles(ctx context.Context, dir string, m *archconform.Map,
 				code = append(code, f)
 			}
 		}
-		blobs, err := readArchitectureBlobs(ctx, dir, commit, code, conformanceByteLimit)
-		if err != nil {
-			return nil, nil, fmt.Errorf("architecture: cannot read files at %s: %w", commit, err)
-		}
-		read := func(p string) (string, bool) { text, ok := blobs.Texts[p]; return text, ok }
-		f, u := archconform.CheckFiles(m, chunk, taskParts, modules, read)
-		findings, unknowns = append(findings, f...), append(unknowns, u...)
-		for _, file := range code {
-			if why, unread := blobs.Unread[file]; unread {
-				unknowns = append(unknowns, archconform.Finding{Kind: archconform.KindUnread, File: file, Part: m.Owner(file), Reason: why})
+		// Large files that do not fit one read are read in a further
+		// round, each file checked once.
+		for round := chunk; ; {
+			blobs, rest, err := readArchitectureBlobsWithin(ctx, dir, commit, code, conformanceByteLimit, architectureReadBudget)
+			if err != nil {
+				return nil, nil, fmt.Errorf("architecture: cannot read files at %s: %w", commit, err)
 			}
+			if len(rest) > 0 {
+				later := make(map[string]bool, len(rest))
+				for _, file := range rest {
+					later[file] = true
+				}
+				now := make([]string, 0, len(round))
+				for _, file := range round {
+					if !later[file] {
+						now = append(now, file)
+					}
+				}
+				round = now
+			}
+			read := func(p string) (string, bool) { text, ok := blobs.Texts[p]; return text, ok }
+			f, u := archconform.CheckFiles(m, round, taskParts, modules, read)
+			findings, unknowns = append(findings, f...), append(unknowns, u...)
+			for _, file := range code {
+				if why, unread := blobs.Unread[file]; unread {
+					unknowns = append(unknowns, archconform.Finding{Kind: archconform.KindUnread, File: file, Part: m.Owner(file), Reason: why})
+				}
+			}
+			if len(rest) == 0 {
+				break
+			}
+			code, round = rest, rest
 		}
 	}
 	return findings, unknowns, nil

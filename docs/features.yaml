@@ -4092,7 +4092,20 @@ features:
       - internal/tui/webboard_team_revision.go
       - internal/architecturereview/review.html
       - internal/webboard/page/app.js
+      - internal/archconform/resolvego.go
+      - internal/archconform/gomod.go
+      - internal/archtree/archtree.go
     tests:
+      - internal/archconform.TestGoConstraintLabelsTheUse
+      - internal/archconform.TestGoReplaceToAnotherModuleIsUndecided
+      - internal/archconform.TestGoModulesResolveThroughReplaceAndWorkspace
+      - internal/archconform.TestGoFilesTheToolchainIgnores
+      - internal/archconform.TestWholeTreeReadsLinksAndSubmodulesByMode
+      - internal/archconform.TestReadsAreBoundedByBytes
+      - internal/archconform.TestLargeGoFileKeepsItsUsesWithoutNames
+      - internal/archtree.TestLargeFileIsUnreadWithAReason
+      - internal/archtree.TestReadBlobsWithinABudget
+      - internal/app.TestGateReadsLargeChangesInRounds
       - internal/archconform.TestSkeletonDraftsTheWholeProjectFromTheTree
       - internal/archconform.TestSkeletonIsTheSameEveryTime
       - internal/archconform.TestSkeletonKeepsAPackageDirectoryInOnePart

@@ -109,6 +109,8 @@ func TestLargeFileIsUnreadWithAReason(t *testing.T) {
 	git(t, root, "init", "-q")
 	write(t, root, "big.go", "package big\n// "+strings.Repeat("x", ByteLimit)+"\n")
 	write(t, root, "small.go", "package small\n")
+	// A generated file of a few megabytes is read whole.
+	write(t, root, "generated.go", "package generated\n// "+strings.Repeat("x", 3<<20)+"\n")
 	git(t, root, "add", "-A")
 	git(t, root, "commit", "-q", "-m", "base")
 	ctx := context.Background()
@@ -121,19 +123,85 @@ func TestLargeFileIsUnreadWithAReason(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, tree := range map[string]archconform.Tree{"commit": committed, "working tree": working} {
-		texts, err := tree.Read([]string{"big.go", "small.go"})
+		texts, err := tree.Read([]string{"big.go", "small.go", "generated.go"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, read := texts["big.go"]; read || texts["small.go"] == "" {
+		if _, read := texts["big.go"]; read || texts["small.go"] == "" || len(texts["generated.go"]) < 3<<20 {
 			t.Fatalf("%s: texts = %d", name, len(texts))
 		}
-		if why := tree.Unread("big.go"); why != "larger than 512 KiB" {
+		if why := tree.Unread("big.go"); why != "larger than 16 MiB" {
 			t.Fatalf("%s: reason = %q", name, why)
+		}
+		// Every regular file is listed with its size, which bounds how
+		// many bytes the engine reads at a time.
+		sizes := map[string]int64{}
+		for _, e := range tree.Entries {
+			sizes[e.Path] = e.Size
+		}
+		if sizes["small.go"] != int64(len("package small\n")) || sizes["big.go"] <= ByteLimit || sizes["generated.go"] <= 3<<20 {
+			t.Fatalf("%s: sizes = %v", name, sizes)
 		}
 		if why := tree.Unread("small.go"); why != "" {
 			t.Fatalf("%s: a read file has a reason: %q", name, why)
 		}
+	}
+}
+
+// A caller that does not know the sizes reads within a budget: a file that
+// does not fit is returned to be asked for again, and every file is read
+// exactly once over the rounds.
+func TestReadBlobsWithinABudget(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init", "-q")
+	small, large := "package a\n", "package b\n// "+strings.Repeat("x", 2000)+"\n"
+	write(t, root, "a.go", small)
+	write(t, root, "b.go", large)
+	write(t, root, "c.go", small)
+	write(t, root, "d.go", large)
+	write(t, root, "huge.go", "package huge\n// "+strings.Repeat("x", 9000)+"\n")
+	git(t, root, "add", "-A")
+	git(t, root, "commit", "-q", "-m", "base")
+	ctx := context.Background()
+	commit := git(t, root, "rev-parse", "HEAD")
+	ask := []string{"a.go", "b.go", "c.go", "d.go", "huge.go", "gone.go"}
+	read := map[string]int{}
+	var rounds []string
+	for len(ask) > 0 {
+		blobs, rest, err := ReadBlobsWithin(ctx, root, commit, ask, 8000, 1500)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for f, text := range blobs.Texts {
+			read[f]++
+			names = append(names, f)
+			if want := map[string]string{"a.go": small, "b.go": large, "c.go": small, "d.go": large}[f]; text != want {
+				t.Fatalf("%s was read as %d bytes", f, len(text))
+			}
+		}
+		sort.Strings(names)
+		rounds = append(rounds, strings.Join(names, "+"))
+		if len(rounds) == 1 && blobs.Unread["huge.go"] != "larger than 7 KiB" {
+			t.Fatalf("unread = %v", blobs.Unread)
+		}
+		if len(rest) >= len(ask) {
+			t.Fatalf("a round made no progress: %v", rest)
+		}
+		ask = rest
+	}
+	// The first file is read whatever it weighs; b.go and d.go each need a
+	// read of their own.
+	if got := strings.Join(rounds, " | "); got != "a.go+c.go | b.go | d.go" {
+		t.Fatalf("rounds = %s", got)
+	}
+	if len(read) != 4 || read["a.go"] != 1 || read["b.go"] != 1 || read["c.go"] != 1 || read["d.go"] != 1 {
+		t.Fatalf("read = %v", read)
+	}
+	// With no budget to speak of, ReadBlobs reads everything at once.
+	all, err := ReadBlobs(ctx, root, commit, []string{"a.go", "b.go", "c.go", "d.go"}, 8000)
+	if err != nil || len(all.Texts) != 4 {
+		t.Fatalf("ReadBlobs read %d files, %v", len(all.Texts), err)
 	}
 }
 

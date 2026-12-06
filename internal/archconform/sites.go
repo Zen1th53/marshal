@@ -11,6 +11,9 @@ type Site struct {
 	File   string `json:"file"`
 	Line   int    `json:"line"`
 	Import string `json:"import"`
+	// Constraint is the build constraint of the importing file, when the
+	// import exists only in some builds.
+	Constraint string `json:"constraint,omitempty"`
 }
 
 // PairSites is one use of another part with every import site behind it.
@@ -33,7 +36,7 @@ func UseSites(c projectcontext.Contract, x *Extraction) []PairSites {
 		}
 		m.fileUses(s, owner, x.Files[f], func(site Import, used string) {
 			p := Pair{owner, used}
-			sites[p] = append(sites[p], Site{File: f, Line: site.Line, Import: site.Spec})
+			sites[p] = append(sites[p], Site{File: f, Line: site.Line, Import: site.Spec, Constraint: site.Constraint})
 		})
 	}
 	out := make([]PairSites, 0, len(sites))

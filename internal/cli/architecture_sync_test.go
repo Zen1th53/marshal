@@ -37,8 +37,10 @@ func TestArchitectureSyncText(t *testing.T) {
 		t.Fatalf("unchanged text: %s", text)
 	}
 	// Only a new use: there is no revision until the owner decides it.
-	only := app.GeneratedRevision{Status: archconform.Drifted, Failures: 1, NewUses: []archconform.PairSites{{Pair: archconform.Pair{From: "store", To: "api"}}}}
-	if text = architectureSyncText(only, false); !strings.Contains(text, "except for the new uses below") || strings.Contains(text, "Revision 0") || !strings.Contains(text, "store → api") {
+	only := app.GeneratedRevision{Status: archconform.Drifted, Failures: 1, NewUses: []archconform.PairSites{{Pair: archconform.Pair{From: "store", To: "api"},
+		Sites: []archconform.Site{{File: "internal/store/s_windows.go", Line: 5, Import: "example.com/shop/internal/api", Constraint: "windows"}}}}}
+	if text = architectureSyncText(only, false); !strings.Contains(text, "except for the new uses below") || strings.Contains(text, "Revision 0") || !strings.Contains(text, "store → api") ||
+		!strings.Contains(text, "internal/store/s_windows.go:5 imports example.com/shop/internal/api (only in builds with windows)") {
 		t.Fatalf("new use only:\n%s", text)
 	}
 	adopted := app.GeneratedRevision{Contract: projectcontext.Contract{Revision: 2}, Changed: true, Adopted: true, Status: archconform.Verified}

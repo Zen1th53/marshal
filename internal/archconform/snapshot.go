@@ -15,6 +15,10 @@ type TreeEntry struct {
 	// "120000" for a symbolic link and "160000" for a submodule.
 	Mode string `json:"mode,omitempty"`
 	Blob string `json:"blob,omitempty"`
+	// Size is the file's size in bytes, 0 when the tree does not say. It
+	// only shapes how files are read together; it is not part of the
+	// snapshot's digest.
+	Size int64 `json:"size,omitempty"`
 }
 
 const (
@@ -36,6 +40,7 @@ type Snapshot struct {
 	isFile map[string]bool
 	isDir  map[string]bool
 	modes  map[string]string // only for entries that are not regular files
+	sizes  map[string]int64  // only for entries whose size the tree gives
 	// sources are the in-scope source files, sorted.
 	sources []string
 	// goDirs maps a directory to the in-scope Go files directly in it.
@@ -55,7 +60,7 @@ type Snapshot struct {
 func NewSnapshot(t Tree) (*Snapshot, error) { return newSnapshot(t, Scope{}, false) }
 
 func newSnapshot(t Tree, scope Scope, legacyScope bool) (*Snapshot, error) {
-	s := &Snapshot{commit: t.Commit, isFile: map[string]bool{}, isDir: map[string]bool{}, modes: map[string]string{},
+	s := &Snapshot{commit: t.Commit, isFile: map[string]bool{}, isDir: map[string]bool{}, modes: map[string]string{}, sizes: map[string]int64{},
 		goDirs: map[string][]string{}, pyDirs: map[string][]string{}, read: t.Read, unread: t.Unread}
 	entries := t.Entries
 	if len(entries) == 0 {
@@ -85,6 +90,9 @@ func newSnapshot(t Tree, scope Scope, legacyScope bool) (*Snapshot, error) {
 		s.isFile[e.Path] = true
 		if e.Mode == modeSymlink || e.Mode == modeSubmodule {
 			s.modes[e.Path] = e.Mode
+		}
+		if e.Size > 0 {
+			s.sizes[e.Path] = e.Size
 		}
 		for d := path.Dir(e.Path); d != "." && d != "/" && !s.isDir[d]; d = path.Dir(d) {
 			s.isDir[d] = true
@@ -179,7 +187,7 @@ func (s *Snapshot) readGoModules() error {
 	if len(manifests) == 0 || s.read == nil {
 		return nil
 	}
-	texts, err := readAll(s.read, manifests)
+	texts, err := s.readAll(manifests)
 	if err != nil {
 		return err
 	}
@@ -228,11 +236,40 @@ func (s *Snapshot) moduleOf(file string) (dir string, ok bool) {
 	}
 }
 
-// readAll reads paths in chunks of ReadChunk.
-func readAll(read func([]string) (map[string]string, error), paths []string) (map[string]string, error) {
+// ReadBytes bounds the text one read holds, where the tree gives file
+// sizes: with large files in it, a read ends before it would pass this many
+// bytes, so they are never all in memory together.
+const ReadBytes = 64 << 20
+
+// chunks splits paths into reads of at most ReadChunk files and at most
+// ReadBytes of text. A file larger than that is a read of its own.
+func (s *Snapshot) chunks(paths []string) [][]string { return chunkPaths(paths, s.sizes) }
+
+// chunkPaths is chunks over the sizes a tree gave; a path with no size
+// counts as nothing.
+func chunkPaths(paths []string, sizes map[string]int64) [][]string {
+	var out [][]string
+	start, bytes := 0, int64(0)
+	for i, f := range paths {
+		size := sizes[f]
+		if i > start && (i-start == ReadChunk || bytes+size > ReadBytes) {
+			out = append(out, paths[start:i])
+			start, bytes = i, 0
+		}
+		bytes += size
+	}
+	if start < len(paths) {
+		out = append(out, paths[start:])
+	}
+	return out
+}
+
+// readAll reads paths chunk by chunk and returns every text. It is for
+// manifests, which are few and small.
+func (s *Snapshot) readAll(paths []string) (map[string]string, error) {
 	out := map[string]string{}
-	for start := 0; start < len(paths); start += ReadChunk {
-		texts, err := read(paths[start:min(start+ReadChunk, len(paths))])
+	for _, chunk := range s.chunks(paths) {
+		texts, err := s.read(chunk)
 		if err != nil {
 			return nil, err
 		}

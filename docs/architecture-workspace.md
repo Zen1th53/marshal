@@ -160,6 +160,28 @@ made from.
 - **Symbolic links and submodules.** The check lists a commit with every
   path's mode. A link to a file of the tree is read through; any other link
   and a submodule are unread, with the reason.
+- **Large files.** A source file of up to 16 MiB is read, generated code
+  included. A larger one is unread, with the reason, and is never read as
+  empty. Files are read as a stream and at most 64 MiB of text is held at a
+  time, so the limit is not what memory holds.
+- **Go modules.** Marshal reads every `go.mod` for its module path and for
+  the `replace` directives that point at a local directory, in line and in
+  block form, and every `go.work` for its `use` entries. An import is
+  resolved the way the importing module's own `go.mod` says: its `replace`,
+  then its own module, then the modules the workspace uses. A `replace` that
+  points at a directory whose `go.mod` declares another module path is a
+  build the Go command refuses, so that import is undecided
+  (`go_module_mismatch`) and charged to nobody. An import under one of the
+  project's module paths whose directory holds no Go file is
+  `missing_target`.
+- **Every Go file is read, whatever its build constraint.** A file built
+  only on one system or with one tag (`open_windows.go`, `//go:build cgo`)
+  is read like any other, and a use found in it carries the constraint: a
+  finding says `(only in builds with windows)`. The check does not depend on
+  the machine it runs on.
+- **`testdata` and `_` directories.** Go files there are in scope and read.
+  One that does not parse is listed as a note, "ignored by the Go toolchain,
+  not parsed", and does not hold the status: the Go command never builds it.
 
 ### Marshal writes the dependencies
 
@@ -405,7 +427,7 @@ Every file is checked; nothing stops at a file count. It prints one state:
 | UNCHECKED | There is no accepted architecture, or this edition has none | 12 |
 
 A rule that cannot be decided is never a pass. Examples are a file over
-512 KiB, a Go import section that does not parse, Go source that no `go.mod`
+16 MiB, a Go import section that does not parse, Go source that no `go.mod`
 covers, source in a language whose imports are not read, an import Marshal
 does not resolve yet or whose target is not in the tree, a declared path
 that matches no file, a component with no file, an anchor that names no
@@ -472,7 +494,7 @@ findings with evidence.
 A handed-in or merged file whose imports cannot be decided is never a pass:
 what it uses is unknown. That is a file whose imports cannot be read (a
 comment, string or template literal that never ends), a Go file that no
-`go.mod` covers, and a file over 512 KiB, which is skipped as it is read,
+`go.mod` covers, and a file over 16 MiB, which is skipped as it is read,
 never loaded whole. In Auto the hand-in or merge is returned; a Manual
 hand-in keeps it as a warning and carries on. An edit to a `go.mod` that
 keeps its module path reads only the changed files; one that moves a module

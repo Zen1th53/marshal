@@ -39,6 +39,11 @@ type Expectation struct {
 	Assets [][2]string `json:"assets"`
 	// Unknown are [file, specifier, reason] for every undecided import site.
 	Unknown [][3]string `json:"unknown"`
+	// Constraints are [file, specifier, constraint] for every import site
+	// of a file built only in some builds.
+	Constraints [][3]string `json:"constraints"`
+	// Notes are files listed with a remark that holds nothing.
+	Notes []string `json:"notes"`
 	// PartEdges are [file, part] under one part per directory.
 	PartEdges [][2]string `json:"part_edges"`
 	// Unparsed and Unread are files with that problem.

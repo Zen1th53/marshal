@@ -104,7 +104,9 @@ type Tree struct {
 	Unread func(path string) string
 }
 
-// ReadChunk is how many files CheckTree asks Read for at a time.
+// ReadChunk is the most files CheckTree asks Read for at a time. Where the
+// tree gives file sizes a read also ends before it would hold more than
+// ReadBytes of text.
 const ReadChunk = 512
 
 // LanguageCount is how many in-scope files of one language were seen and how
@@ -232,8 +234,13 @@ func CheckTree(c projectcontext.Contract, t Tree) (Report, error) {
 		}
 		queue = append(queue, f)
 	}
-	for start := 0; start < len(queue); start += ReadChunk {
-		chunk := queue[start:min(start+ReadChunk, len(queue))]
+	sizes := map[string]int64{}
+	for _, e := range t.Entries {
+		if e.Size > 0 {
+			sizes[e.Path] = e.Size
+		}
+	}
+	for _, chunk := range chunkPaths(queue, sizes) {
 		texts, err := t.Read(chunk)
 		if err != nil {
 			return r, err

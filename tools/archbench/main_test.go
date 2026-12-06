@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"path"
 	"sort"
 	"strings"
 	"testing"
@@ -87,8 +88,11 @@ func TestCorpusIsExact(t *testing.T) {
 			}
 			snap := x.Snapshot()
 			expectSame(t, "in-scope source files", snap.Sources(), f.Expect.Sources)
-			var uses, assets, unknown, unparsed, unread []string
+			var uses, assets, unknown, unparsed, unread, constraints, notes []string
 			for file, facts := range x.Files {
+				if facts.Note != "" {
+					notes = append(notes, file)
+				}
 				if facts.Problem != nil {
 					switch facts.Problem.Kind {
 					case archconform.KindUnread:
@@ -98,6 +102,9 @@ func TestCorpusIsExact(t *testing.T) {
 					}
 				}
 				for _, site := range facts.Imports {
+					if site.Constraint != "" {
+						constraints = append(constraints, file+" "+site.Spec+" "+site.Constraint)
+					}
 					switch {
 					case site.Unknown != "":
 						unknown = append(unknown, file+" "+site.Spec+" "+site.Unknown)
@@ -116,15 +123,20 @@ func TestCorpusIsExact(t *testing.T) {
 				}
 				return out
 			}
-			var wantUnknown []string
+			var wantUnknown, wantConstraints []string
 			for _, u := range f.Expect.Unknown {
 				wantUnknown = append(wantUnknown, strings.Join(u[:], " "))
+			}
+			for _, c := range f.Expect.Constraints {
+				wantConstraints = append(wantConstraints, strings.Join(c[:], " "))
 			}
 			expectSame(t, "uses", uses, join2(f.Expect.Uses))
 			expectSame(t, "asset imports", assets, join2(f.Expect.Assets))
 			expectSame(t, "undecided import sites", unknown, wantUnknown)
 			expectSame(t, "unparsed files", unparsed, f.Expect.Unparsed)
 			expectSame(t, "unread files", unread, f.Expect.Unread)
+			expectSame(t, "build constraints", constraints, wantConstraints)
+			expectSame(t, "noted files", notes, f.Expect.Notes)
 
 			report, err := archconform.CheckExtraction(PartitionContract(snap.Sources()), x)
 			if err != nil {
@@ -297,7 +309,14 @@ func TestCreateDraftsEveryFixtureWithNoModel(t *testing.T) {
 func TestCheckNoticesWhatStopsBeingTrueInEveryFixture(t *testing.T) {
 	for _, name := range fixtureNames() {
 		t.Run(name, func(t *testing.T) {
-			_, tree := fixtureTree(t, name)
+			f, tree := fixtureTree(t, name)
+			// A symbolic link shows the lines of the file it names.
+			physical := func(file string) string {
+				if target, ok := f.Links[file]; ok {
+					return path.Join(path.Dir(file), target)
+				}
+				return file
+			}
 			x, err := archconform.Extract(tree, archconform.ExtractOptions{})
 			if err != nil {
 				t.Fatal(err)
@@ -331,14 +350,15 @@ func TestCheckNoticesWhatStopsBeingTrueInEveryFixture(t *testing.T) {
 				// The tree without the import lines behind this use.
 				blank := map[string]map[int]bool{}
 				for _, site := range use.Sites {
-					lines := strings.Split(texts[site.File], "\n")
+					file := physical(site.File)
+					lines := strings.Split(texts[file], "\n")
 					if site.Line < 1 || site.Line > len(lines) {
-						t.Fatalf("%s: site %+v is not a line of %s", use.Pair, site, site.File)
+						t.Fatalf("%s: site %+v is not a line of %s", use.Pair, site, file)
 					}
-					if blank[site.File] == nil {
-						blank[site.File] = map[int]bool{}
+					if blank[file] == nil {
+						blank[file] = map[int]bool{}
 					}
-					blank[site.File][site.Line] = true
+					blank[file][site.Line] = true
 				}
 				mutated := tree
 				mutated.Read = func(paths []string) (map[string]string, error) {

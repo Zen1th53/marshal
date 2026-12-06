@@ -29,7 +29,17 @@ const (
 	ReasonWorkspaceUnbuilt = "workspace_entry_unbuilt"
 	// ReasonDynamicImport: an import whose name is computed at run time.
 	ReasonDynamicImport = "dynamic_import"
+	// ReasonModuleMismatch: a Go import that a replace directive points at
+	// a directory whose go.mod declares another module path, or that has
+	// no go.mod. The go command refuses that build, so the import names
+	// nothing.
+	ReasonModuleMismatch = "go_module_mismatch"
 )
+
+// namesByteLimit is the largest file whose imported names are read. They
+// are text for a connection's description only, and reading them parses
+// the whole file.
+const namesByteLimit = 512 << 10
 
 // Import is one import site of a source file, resolved against the
 // snapshot. Exactly one of Target, Package, Unknown and External says what
@@ -114,8 +124,7 @@ func (s *Snapshot) Extract(opt ExtractOptions) (*Extraction, error) {
 	if len(queue) > 0 && s.read == nil {
 		return nil, errNoReader
 	}
-	for start := 0; start < len(queue); start += ReadChunk {
-		chunk := queue[start:min(start+ReadChunk, len(queue))]
+	for _, chunk := range s.chunks(queue) {
 		texts, err := s.readSources(chunk)
 		if err != nil {
 			return nil, err
@@ -270,7 +279,7 @@ func (s *Snapshot) goFacts(file, text string, opt ExtractOptions, facts *FileFac
 	}
 	constraint := goConstraint(file, text)
 	var names map[string][]string
-	if opt.Names {
+	if opt.Names && len(text) <= namesByteLimit {
 		names = goUsedNames(file, text)
 	}
 	for _, spec := range f.Imports {
@@ -279,8 +288,10 @@ func (s *Snapshot) goFacts(file, text string, opt ExtractOptions, facts *FileFac
 			continue
 		}
 		site := Import{Line: fset.Position(spec.Pos()).Line, Spec: p, Constraint: constraint}
-		dir, local := s.goPackage(file, p)
+		dir, local, mismatch := s.goPackage(file, p)
 		switch {
+		case mismatch:
+			site.Unknown = ReasonModuleMismatch
 		case !local:
 			site.External = true
 		case len(s.goDirs[dir]) == 0:

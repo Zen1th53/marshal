@@ -86,6 +86,15 @@
   inside them.
 - **The check lists a declared path that matches no file** (`missing_path`),
   and reads a symbolic link through to a file of the tree.
+- **Go files are read exactly.** A source file of up to 16 MiB is read
+  (before: 512 KiB), so large generated Go files no longer leave the check
+  PARTIAL; text is streamed and read at most 64 MiB at a time. Every Go file
+  is read whatever its build constraint, and a use found in a file built
+  only in some builds says so: `(only in builds with windows)`. A `replace`
+  directive that points at a directory whose `go.mod` declares another
+  module is undecided (`go_module_mismatch`) instead of being charged to
+  that directory. A Go file under `testdata` or a `_` directory that does
+  not parse is a note and does not hold the status.
 - **`tools/archbench`**, a development tool that dumps what the architecture
   engine extracts from a repository so an outside scorer can compare it with
   an independent truth, with a small synthetic corpus held to exactly.
