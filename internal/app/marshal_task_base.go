@@ -352,28 +352,14 @@ func (s *MarshalService) admitLaunchBase(ctx context.Context, runID string, run 
 			NextCommands:   []string{"/marshal amend", "/marshal use-plan"},
 		})
 	}
+	// Default-edition Manual: the owner's branch moves on its own (a plain
+	// order commits, another order delivers, the owner amends or rebases),
+	// as it would beside the owner's own git work. A worker still starts
+	// from the run's base, and the delivery brings the branch in or puts the
+	// run's work on top of a rewritten one (catchUpManualIntegration), so a
+	// moved branch refuses no build.
 	standalone := standaloneManualRun(run)
-	if deliveryHead != binding.BaseCommit && standalone {
-		// Default-edition Manual: the owner's branch moves on its own (a
-		// plain order commits, another order delivers), as it would beside
-		// the owner's own git work. A worker still starts from the run's
-		// base, and the delivery brings the branch in
-		// (catchUpManualIntegration). Only a branch that no longer holds
-		// that base is refused, in the words the delivery would use.
-		if !gitIsAncestor(ctx, s.Repository, binding.BaseCommit, deliveryHead) {
-			return marshal.LaunchBasePin{}, newStaleBaseRefusal(marshal.EffectsNone, LaunchBaseRefusalError{
-				TaskID:         task.PlanTaskID,
-				ApprovedRef:    binding.TargetRef,
-				ApprovedCommit: binding.BaseCommit,
-				CurrentRef:     binding.TargetRef,
-				CurrentCommit:  deliveryHead,
-				IntegrationRef: integrationRef,
-				Route:          "ask the Marshal to redo the order on your branch as it is now",
-				Reason:         strings.TrimPrefix(binding.TargetRef, "refs/heads/") + " no longer contains the commit this order started from",
-				NextCommands:   []string{"/marshal status"},
-			})
-		}
-	} else if deliveryHead != binding.BaseCommit {
+	if deliveryHead != binding.BaseCommit && !standalone {
 		return marshal.LaunchBasePin{}, newStaleBaseRefusal(marshal.EffectsNone, LaunchBaseRefusalError{
 			TaskID:         task.PlanTaskID,
 			ApprovedRef:    binding.TargetRef,
@@ -473,9 +459,10 @@ func (s *MarshalService) admitLaunchBase(ctx context.Context, runID string, run 
 	// Check against a saved launch intent pin when recovering or re-checking.
 	if expected != nil {
 		pin := expected
-		if standalone && expected.DeliveryCommit != "" && expected.DeliveryCommit != deliveryHead && gitIsAncestor(ctx, s.Repository, expected.DeliveryCommit, deliveryHead) {
-			// The owner's branch moved on since the launch was saved: in
-			// default-edition Manual that is his own work, not a stale launch.
+		if standalone && expected.DeliveryCommit != "" && expected.DeliveryCommit != deliveryHead {
+			// The owner's branch moved since the launch was saved (new
+			// commits, or a rewrite): in default-edition Manual that is his
+			// own work, not a stale launch.
 			moved := *expected
 			moved.DeliveryCommit = deliveryHead
 			pin = &moved

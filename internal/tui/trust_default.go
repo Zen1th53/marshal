@@ -22,22 +22,31 @@ const trustWindow = 90 * time.Second
 // trustExitHighlighted reads a captured frame and reports whether it shows a
 // folder-trust prompt whose highlighted choice exits, and the key that moves
 // the highlight to the trusting choice ("Down" or "Up").
+//
+// It answers yes only for one menu that is the trust prompt's own: the exit
+// choice is the only highlighted line in the tail, the "Yes" choice belongs
+// to the same run of choices (nothing but Yes and No choices between them),
+// and the nearest question above that menu is the trust question. Text the
+// pane merely shows (a file, tool output, the model's words) that mentions
+// trust or quotes "> No, exit" above some other menu moves nothing: there
+// the key would land on a choice the owner never looked at.
 func trustExitHighlighted(frame string) (string, bool) {
 	lines := plainPaneLines(frame)
 	if len(lines) == 0 {
 		return "", false
 	}
 	tail := lines[max(0, len(lines)-25):]
-	if !linesContainAny(tail, chatTrustPhrases) {
-		return "", false
+	type choice struct {
+		highlighted, yes, exit bool
 	}
-	noAt, yesAt := -1, -1
+	choices := make([]choice, len(tail))
+	noAt, marked := -1, 0
 	for i, line := range tail {
-		highlighted := false
 		body := line
 		for _, m := range []string{"❯", "›", ">"} {
 			if after, ok := strings.CutPrefix(body, m); ok {
-				highlighted, body = true, after
+				choices[i].highlighted, body = true, after
+				marked++
 				break
 			}
 		}
@@ -47,23 +56,64 @@ func trustExitHighlighted(frame string) (string, bool) {
 		}
 		switch {
 		case strings.HasPrefix(low, "no") && (strings.Contains(low, "exit") || strings.Contains(low, "quit")):
-			if !highlighted {
-				return "", false
+			choices[i].exit = true
+			if choices[i].highlighted {
+				noAt = i
 			}
-			noAt = i
 		case strings.HasPrefix(low, "yes"):
-			if yesAt < 0 {
+			choices[i].yes = true
+		}
+	}
+	// The exit choice is highlighted, and nothing else is.
+	if noAt < 0 || marked != 1 {
+		return "", false
+	}
+	// The nearest Yes of the same menu: only choices lie between.
+	yesAt := -1
+	for _, step := range []int{-1, 1} {
+		for i := noAt + step; i >= 0 && i < len(tail) && (choices[i].yes || choices[i].exit); i += step {
+			if choices[i].yes && (yesAt < 0 || abs(i-noAt) < abs(yesAt-noAt)) {
 				yesAt = i
+				break
 			}
 		}
 	}
-	if noAt < 0 || yesAt < 0 {
+	if yesAt < 0 {
+		return "", false
+	}
+	// The question this menu answers is the trust question: the nearest
+	// line with a question mark above the menu, with the line after it
+	// (a wrapped question), or, when no line above asks anything, the few
+	// lines right above the menu.
+	top := min(noAt, yesAt)
+	for top > 0 && (choices[top-1].yes || choices[top-1].exit) {
+		top--
+	}
+	asked := -1
+	for i := top - 1; i >= 0; i-- {
+		if strings.Contains(tail[i], "?") {
+			asked = i
+			break
+		}
+	}
+	question := tail[max(0, top-6):top]
+	if asked >= 0 {
+		question = tail[asked:min(top, asked+2)]
+	}
+	if !linesContainAny(question, chatTrustPhrases) {
 		return "", false
 	}
 	if yesAt < noAt {
 		return "Up", true
 	}
 	return "Down", true
+}
+
+func abs(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
 }
 
 // moveTrustHighlight looks at a just-launched pane and, when its trust

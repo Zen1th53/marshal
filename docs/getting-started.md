@@ -124,7 +124,7 @@ To start work, describe what you want built:
 - **From the Board**: press `s`. The composer opens at the bottom of the Board (`to the Marshal › …`). Type your goal and press `Enter`.
 - **In the chat**: press `Enter` (or `F11`) to open the Marshal chat beside the Board. Type your goal there. The chat opens in the provider's own interface (Claude Code, Codex, Antigravity or OpenCode). `/view chat native` picks Marshal's own chat instead, where Marshal shows the messages and replies itself, and `/view chat tmux` goes back; the chat header shows which one is active. In this command `native` means Marshal's own chat, not the provider's interface. `F11` or `Alt+→` brings the keyboard back to the Board.
 
-> **Known issue in 0.4.12:** a new chat opens with one turn you did not type. Marshal sends `Hello.` to start the session (`Hello again.` when the project already has saved work), and the Marshal answers with a short greeting. Antigravity opens without it. You can type your goal or order right after it. This is fixed in the next patch.
+The chat opens empty and waits for your first message. (0.4.12 sent a `Hello.` turn of its own; that is fixed in 0.4.13.)
 
 Example goal:
 > "Add a health check HTTP endpoint at /healthz that returns JSON with status ok and current server uptime. Include unit tests."
@@ -135,7 +135,7 @@ The top line changes to `PLANNING` and *Now* says what the Marshal is doing. The
 
 ## 5. Confirm the requirements and accept the architecture
 
-The Marshal reads your repository, asks questions only where the answer changes the plan, and fills a **requirements card** on the Web Board. Confirm all answers there, or press `y` on the Board: it asks first, and `Enter` a moment later confirms. `e` then a line's letter edits one line. The *From you* line shows both keys: `requirements … — y confirm all · e edits a line`.
+The Marshal reads your repository, asks questions only where the answer changes the plan, and fills a **requirements card** on the Web Board. Confirm all answers there, or press `y` on the Board: it asks first, and `Enter` a moment later confirms. `e` then a line's letter edits one line. The *From you* line shows both keys: `requirements … — y confirm all · e edits a line`. Typing `confirm all` in the Marshal chat confirms the same card: the Board closes it and does not ask again.
 
 Then it drafts the architecture. No browser tab opens by itself. The top line says `YOUR TURN` and *From you* says `architecture waits for your Accept — open the web to decide (w) · o decides here`. You can accept in two places; both are the same Accept, with the same checks and the same record.
 
@@ -184,7 +184,7 @@ What happens on its own:
 
 To look closer, press `r` for the Run page or open the Web Board (`w`). If a task gets stuck, *From you* names it: `y`, then `Enter` a moment later, retries it in a fresh session (the Web Board's **Retry** does the same). `/task-model T03` changes the model a task runs on. `Ctrl+X` asks, and a second `Ctrl+X` stops all workers; the Marshal, its chat and the run stay.
 
-> **Known issue in 0.4.12:** in Auto, the architecture check can return a task when its test file imports a package that the accepted architecture did not link to the task's part. The task goes back to its worker with that file and import named. This is fixed in the next patch. Until then, if a task keeps coming back for this reason, see [Troubleshooting](troubleshooting.md#known-issues-in-0412).
+In Auto, the architecture check can return a task to its worker; the reason names the file, the use and the link the architecture does not have. 0.4.12 also returned a finished task whose test used a part that shares a file with other parts; that is fixed in 0.4.13. See [Troubleshooting](troubleshooting.md#known-issues-in-0412).
 
 ---
 
@@ -198,7 +198,7 @@ If workers stop (a provider hits its limit, is not signed in, a lane was interru
 
 - `y`, then `Enter` a moment later, does what the paused card's main button says (move the tasks to a provider with room, retry them in fresh sessions, or resume), once.
 - On the Web Board's paused card: **Wait until …** waits for the limit reset, **Raw error** shows it, **Stop the run** stops it (the work is kept and `/marshal resume` continues it).
-- In the terminal, `o` opens the paused card: `Enter` does what it says; `w`, then `Enter` a moment later, waits for the reset; `d` shows the raw error; and `x`, then `Enter` a moment later, stops the run.
+- In the terminal, `o` opens the paused card: `Enter`, then `Enter` again a moment later, does what it says; `w`, then `Enter` a moment later, waits for the reset; `d` shows the raw error; and `x`, then `Enter` a moment later, stops the run.
 
 ---
 
@@ -209,7 +209,7 @@ When all tasks pass review and the final check:
 - The top line says `DONE`.
 - The chat receives a `[Marshal] The run closed: …` message that names the branch.
 - You can review the completed commits with standard Git commands (`git log`, `git diff HEAD~1`).
-- Press `q` to leave the Board. It always asks first. While work still runs, a run is open, the Marshal chat is open, or another terminal shows the Board: `Enter` (or `d`) detaches this terminal and everything keeps running (run `marshal` to return); `s`, then `Enter` a moment later, stops everything; `Esc` stays. With nothing open, the footer says "Quit Marshal? Nothing is running" and `Enter` a moment later quits. `/quit` typed in the command line stops everything at once. Closing the terminal window also leaves Marshal running in the background.
+- Press `q` to leave the Board. It always asks first. While work still runs, a run is open, the Marshal chat is open, or another terminal shows the Board: `Enter` (or `d`) detaches this terminal and everything keeps running (the shell then prints the command that returns: `marshal` in this folder, or the full path of the program you started); `s`, then `Enter` a moment later, stops everything; `Esc` stays. With nothing open, the footer says "Quit Marshal? Wait a moment, then ⏎ quits" and `Enter` a moment later quits. `/quit` typed in the command line stops everything at once. Closing the terminal window also leaves Marshal running in the background.
 
 All keys and screens: [The Board and keys](board-and-keys.md).
 
@@ -234,9 +234,8 @@ provider's own interface (Claude Code, Codex, Antigravity or OpenCode). `F11`
 switches between the chat and the Board.
 
 The first time Claude Code runs in a folder, it asks whether you trust the
-folder. The highlight is on "Yes"; press `Enter`. The chat also opens with one
-turn you did not type: `Hello.`, or `Hello again.` when the project already has
-saved work (see the known issue in section 4). Antigravity opens without it.
+folder. The highlight is on "Yes"; press `Enter`. The chat then opens empty
+and waits for your first message.
 
 ### 2. Give a plain order
 
@@ -250,8 +249,7 @@ prompts appear in the chat, and you answer them there (with Marshal's own chat,
 `/view chat native`, they come to the Board's inbox instead). No goal, plan, worker or review is
 created. "commit this" commits. Nothing is pushed unless you say "push".
 
-After that opening turn, Marshal types nothing into your chat on its own in
-Manual.
+Marshal types nothing into your chat on its own in Manual.
 
 ### 3. Ask for a worker
 

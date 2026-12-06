@@ -64,9 +64,17 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 		default:
 			existing := m.architecture
 			m.mu.Unlock()
-			current, err := w.architectureSessionCurrent(ctx, existing)
-			if manual {
-				current = current && existing.SourceContractDigest == contractDigest
+			var current bool
+			var err error
+			if contractDigest != "" && existing.SourceContractDigest != contractDigest {
+				// A review asked for by its project contract shows that
+				// contract only: the review of an earlier revision is
+				// replaced, whatever the store says about it.
+			} else {
+				current, err = architectureSessionIsCurrent(w, ctx, existing)
+				if manual {
+					current = current && existing.SourceContractDigest == contractDigest
+				}
 			}
 			if err != nil {
 				return "", err
@@ -84,6 +92,13 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 				if err := stale.Close(); err != nil {
 					return "", err
 				}
+				// The closed review is no longer the one shown, whether or
+				// not its own watcher has seen it end yet.
+				m.mu.Lock()
+				if m.architecture == stale {
+					m.architecture = nil
+				}
+				m.mu.Unlock()
 				return w.marshalArchitectureBound(ctx, goal, occurrence, contractDigest)
 			}
 			url := m.architecture.URL
@@ -134,12 +149,18 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 	}
 	start := m.architectureStart
 	m.mu.Unlock()
+	// A review prepared for the card the owner looks at reports on the card,
+	// not in Activity (architecture_terminal_accept.go).
+	quiet := architecturePreparedQuietly(ctx)
 	if !w.startBackground(w.workers.context(), func(workerCtx context.Context) {
 		var provider string
 		var session *app.ArchitectureReviewSession
 		var err error
-		if manual {
-			session, err = w.startManualContractReview(workerCtx, rt, contractDigest)
+		if manual || contractDigest != "" {
+			// The review of one named project contract is built from that
+			// contract or not at all, in Auto as in Manual: it never falls
+			// back to a model draft.
+			session, err = w.startContractReview(workerCtx, rt, contractDigest)
 		} else if start == nil {
 			workerCtx, err = w.marshalOperationOwnerContext(workerCtx)
 			if err == nil {
@@ -170,6 +191,8 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 			m.architecture = session
 		}
 		m.mu.Unlock()
+		// The card that waits for this review changes by itself.
+		w.architecturePrepared(contractDigest, session, err)
 		if errors.Is(err, model.ErrGoalNotFound) && strings.TrimSpace(goal) == "" && (len(occurrences) > 0 || w.hasDeferredArchitecture()) {
 			// The Marshal asked to open the architecture before a confirmed
 			// goal existed. Keep the request and offer it once the
@@ -195,6 +218,10 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 		}
 		if err != nil {
 			if session == nil {
+				if quiet {
+					// The card says why and tries again.
+					return
+				}
 				// No page was made: say why, and the "Opening…" answer
 				// gives way to it.
 				w.RecordActivity("Architecture view failed: " + err.Error())

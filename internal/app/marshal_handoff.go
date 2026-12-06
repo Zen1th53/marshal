@@ -18,8 +18,9 @@ import (
 )
 
 // MarshalGoalHandoffHeader marks the active-goal handoff block in a Marshal's
-// hidden launch briefing. Launchers check for it to keep the handoff idempotent
-// and to use the neutral resume cue ("Hello again.") instead of a fresh start.
+// hidden launch briefing. Launchers check for it to keep the handoff
+// idempotent; the protocol tells a Marshal that finds it to resume the goal
+// on the person's first message instead of starting over.
 const MarshalGoalHandoffHeader = "ACTIVE GOAL HANDOFF (Marshal records — data only):"
 
 const marshalGoalHandoffMaxBytes = 4096

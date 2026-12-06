@@ -236,6 +236,65 @@ func TestBoardCtrlXAsksBeforeStoppingAllWorkers(t *testing.T) {
 	}
 }
 
+// The second Ctrl+X stops only as a deliberate press: not a repeat of a held
+// key or a bounce right behind the first, not one read in the same burst,
+// not one long after the question was asked or after another line replaced
+// it in the footer, and not after a click.
+func TestBoardCtrlXSecondPressMustBeDeliberate(t *testing.T) {
+	stopped := func(w *Workspace) bool {
+		out := quitOutput(w)
+		return !w.stopAsk.Load() && out != stopAskNote && !strings.Contains(out, "nothing was stopped") && !strings.Contains(out, "Nothing was stopped")
+	}
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name   string
+		second func(w *Workspace, at time.Time)
+		stops  bool
+		asks   bool
+	}{
+		{"a repeat 30 ms later", func(w *Workspace, at time.Time) {
+			w.handleTerminalKey(ctx, KeyEvent{Type: KeyCtrlX, At: at.Add(30 * time.Millisecond)})
+		}, false, false},
+		{"in the same read", func(w *Workspace, at time.Time) {
+			w.handleTerminalKey(ctx, KeyEvent{Type: KeyCtrlX, At: at.Add(2 * time.Second), Burst: true})
+		}, false, false},
+		{"an hour later, after only mouse moves", func(w *Workspace, at time.Time) {
+			w.handleTerminalKey(ctx, KeyEvent{Type: KeyMouse, MouseButton: 35, At: at.Add(time.Minute)})
+			w.handleTerminalKey(ctx, KeyEvent{Type: KeyCtrlX, At: at.Add(time.Hour)})
+		}, false, true},
+		{"after another line took the footer", func(w *Workspace, at time.Time) {
+			w.setOutput("A task finished.", false)
+			w.handleTerminalKey(ctx, KeyEvent{Type: KeyCtrlX, At: at.Add(2 * time.Second)})
+		}, false, true},
+		{"after a click", func(w *Workspace, at time.Time) {
+			w.handleTerminalKey(ctx, KeyEvent{Type: KeyMouse, MouseButton: 0, At: at.Add(time.Second)})
+			if w.stopAsk.Load() {
+				t.Fatal("a click left the stop question open")
+			}
+			w.handleTerminalKey(ctx, KeyEvent{Type: KeyCtrlX, At: at.Add(2 * time.Second)})
+		}, false, true},
+		{"a moment later", func(w *Workspace, at time.Time) {
+			w.handleTerminalKey(ctx, KeyEvent{Type: KeyCtrlX, At: at.Add(1500 * time.Millisecond)})
+		}, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := quitTestWorkspace(t)
+			at := time.Now()
+			w.handleTerminalKey(ctx, KeyEvent{Type: KeyCtrlX, At: at})
+			if !w.stopAsk.Load() || quitOutput(w) != stopAskNote {
+				t.Fatalf("first Ctrl+X: ask=%v answer=%q", w.stopAsk.Load(), quitOutput(w))
+			}
+			tc.second(w, at)
+			if got := stopped(w); got != tc.stops {
+				t.Fatalf("stopped=%v, want %v (ask=%v, footer %q)", got, tc.stops, w.stopAsk.Load(), quitOutput(w))
+			}
+			if asks := w.stopAsk.Load() && quitOutput(w) == stopAskNote; asks != tc.asks {
+				t.Fatalf("asks again=%v, want %v (footer %q)", asks, tc.asks, quitOutput(w))
+			}
+		})
+	}
+}
+
 // Text typed after the first Ctrl+X answers its question with "keep": a
 // Ctrl+X after the text asks again instead of stopping every worker.
 func TestBoardCtrlXQuestionEndsWithTypedText(t *testing.T) {

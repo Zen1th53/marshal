@@ -181,12 +181,17 @@ func (s *MarshalService) cleanupDeliveredRun(ctx context.Context, runID string, 
 		m := laneBranch.FindStringSubmatch(branch)
 		return m != nil && tasks[m[2]] && (results[tip] || preserved[m[2]][tip])
 	}
+	// The integration head a rewritten branch replaced (manualReplacedRef)
+	// keeps the run's task commits too.
+	replaced, _ := gitMarshal(ctx, s.Repository, "rev-parse", "--verify", "--quiet", manualReplacedRef(runID)+"^{commit}")
 	kept := func(tip string) bool {
 		if recorded[tip] {
 			return true
 		}
-		_, err := gitMarshal(ctx, s.Repository, "merge-base", "--is-ancestor", tip, target)
-		return err == nil
+		if _, err := gitMarshal(ctx, s.Repository, "merge-base", "--is-ancestor", tip, target); err == nil {
+			return true
+		}
+		return replaced != "" && gitIsAncestor(ctx, s.Repository, tip, replaced)
 	}
 	var failures []error
 	failed := func(branch, reason string, err error) {
@@ -291,7 +296,13 @@ func gitIsAncestor(ctx context.Context, repo, ancestor, descendant string) bool 
 // The merge is built the way a task merge is (merge-tree, then a commit on
 // the integration branch), so no hook or merge driver runs. A conflict stops
 // the delivery and changes nothing.
-func (s *MarshalService) catchUpManualIntegration(ctx context.Context, run marshal.Run, dir, branch string) error {
+//
+// A branch the owner rewrote since (an amend, a rebase, a reset) no longer
+// holds the commit the run started from. The run's own work is then put on
+// top of the branch as it is now, as one commit: only what the run changed
+// is applied, so nothing the rewrite took out comes back, and the rewritten
+// commits do not return to the branch's history.
+func (s *MarshalService) catchUpManualIntegration(ctx context.Context, runID string, run marshal.Run, dir, branch string) error {
 	current, err := gitMarshal(ctx, s.Repository, "rev-parse", "refs/heads/"+branch)
 	if err != nil {
 		return err
@@ -303,12 +314,13 @@ func (s *MarshalService) catchUpManualIntegration(ctx context.Context, run marsh
 	if current == run.BaseCommit || gitIsAncestor(ctx, s.Repository, current, head) {
 		return nil
 	}
+	const redo = "Ask the Marshal to redo the order on your branch as it is now."
 	if !gitIsAncestor(ctx, s.Repository, run.BaseCommit, current) {
-		return &DeliveryStopError{Reason: fmt.Sprintf("%s no longer contains the commit this run started from.", branch), Next: "Ask the Marshal to redo the order on your branch as it is now."}
+		return s.replayManualIntegration(ctx, runID, run, dir, branch, current, head)
 	}
 	out, err := gitMarshal(ctx, s.Repository, "merge-tree", "--write-tree", head, current)
 	if err != nil {
-		return &DeliveryStopError{Reason: fmt.Sprintf("%s changed the same files as this run's work since it started.", branch), Next: "Ask the Marshal to redo the order on your branch as it is now.", Cause: err}
+		return &DeliveryStopError{Reason: fmt.Sprintf("%s changed the same files as this run's work since it started.", branch), Next: redo, Cause: err}
 	}
 	tree := strings.TrimSpace(strings.SplitN(out, "\n", 2)[0])
 	merged, err := gitMarshal(ctx, s.Repository, "commit-tree", tree, "-p", head, "-p", current, "-m", "marshal: bring "+branch+" into the delivery")
@@ -319,4 +331,71 @@ func (s *MarshalService) catchUpManualIntegration(ctx context.Context, run marsh
 		return fmt.Errorf("bring %s into the integration: %w", branch, err)
 	}
 	return nil
+}
+
+// manualCatchUpSubject is the subject of the commit that brings the owner's
+// branch into a Manual run's integration; its second parent is the branch.
+func manualCatchUpSubject(subject string) bool {
+	return strings.HasPrefix(subject, "marshal: bring ") && strings.HasSuffix(subject, " into the delivery")
+}
+
+// manualWorkBase is the commit a Manual run's own work starts from: the
+// run's base, or the owner's branch as the integration last took it in
+// (catchUpManualIntegration). What lies between it and the integration head
+// is the run's work alone.
+func (s *MarshalService) manualWorkBase(ctx context.Context, run marshal.Run, head string) string {
+	out, err := gitMarshal(ctx, s.Repository, "log", "--first-parent", "--min-parents=2", "--max-parents=2", "--format=%P%x09%s", run.BaseCommit+".."+head)
+	if err != nil {
+		return run.BaseCommit
+	}
+	for _, line := range strings.Split(out, "\n") {
+		parents, subject, ok := strings.Cut(line, "\t")
+		if fields := strings.Fields(parents); ok && len(fields) == 2 && manualCatchUpSubject(subject) {
+			return fields[1]
+		}
+	}
+	return run.BaseCommit
+}
+
+// replayManualIntegration puts a Manual run's work on top of a branch that
+// was rewritten since the run started. The integration branch moves to the
+// new commit; its earlier head stays reachable under the run's own refs, so
+// nothing a worker built is lost and the finished task branches can go.
+func (s *MarshalService) replayManualIntegration(ctx context.Context, runID string, run marshal.Run, dir, branch, current, head string) error {
+	const redo = "Ask the Marshal to redo the order on your branch as it is now."
+	base := s.manualWorkBase(ctx, run, head)
+	out, err := gitMarshal(ctx, s.Repository, "merge-tree", "--write-tree", "--merge-base="+base, current, head)
+	if err != nil {
+		return &DeliveryStopError{Reason: fmt.Sprintf("%s was rewritten since this run started (an amend, a rebase or a reset), and the run's work does not fit on it as it is now.", branch), Next: redo, Cause: err}
+	}
+	tree := strings.TrimSpace(strings.SplitN(out, "\n", 2)[0])
+	merged := current
+	if was, err := gitMarshal(ctx, s.Repository, "rev-parse", current+"^{tree}"); err != nil || was != tree {
+		subject := "marshal: the work of " + runID
+		var titles []string
+		for _, t := range run.Tasks {
+			if t.State == marshal.Merged && strings.TrimSpace(t.Title) != "" {
+				titles = append(titles, strings.TrimSpace(t.Title))
+			}
+		}
+		if len(titles) == 1 {
+			subject = titles[0]
+		}
+		if merged, err = gitMarshal(ctx, s.Repository, "commit-tree", tree, "-p", current, "-m", subject); err != nil {
+			return err
+		}
+	}
+	if _, err := gitMarshal(ctx, s.Repository, "update-ref", manualReplacedRef(runID), head); err != nil {
+		return err
+	}
+	if _, err := gitMarshal(ctx, dir, "reset", "--hard", merged); err != nil {
+		return fmt.Errorf("put the run's work on %s: %w", branch, err)
+	}
+	return nil
+}
+
+// manualReplacedRef keeps the integration head that replayManualIntegration
+// replaced: refs/marshal/<run>/replaced-integration.
+func manualReplacedRef(runID string) string {
+	return "refs/" + statepath.RefName + "/" + runID + "/replaced-integration"
 }

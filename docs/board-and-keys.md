@@ -35,7 +35,7 @@ visual style, including on narrow screens.
   - agy not signed in: `g` opens its sign-in window.
 - **Web**: `open with w` until you open it, then `opened in your browser (w opens it again)`, or, on a computer with no display, `no display here: /marshal web shows the link to open`. The Web Board's private link is never on the home screen.
 - **Host**: only when the host, an update or MCP needs attention: the host notice, the thermal guard and its lane cap, low disk, `update <tag> (F10)` and `MCP failed (F6)`, with `2` for the Host view. It has its own row, so a command answer on the last row does not hide it.
-- **Work**, **Lanes**, **Tasks**, **Marshal**, **Activity**: active work against the cap, each lane's task and time (`STALE` when its worker went quiet), the tasks not merged yet with why they wait, the Marshal's provider, model, effort, context and quota left, and the latest Activity line. A line that does not fit ends with `+N more`.
+- **Work**, **Lanes**, **Tasks**, **Marshal**, **Activity**: active work against the cap, each lane's task and time (`STALE` when its worker went quiet), the tasks not merged yet with why they wait, the Marshal's provider, model, effort, context and quota left, and the latest Activity line. A line that does not fit ends with `+N more`. While the Marshal reviews, checks or merges a task whose worker has finished, the header and **Now** name it (`REVIEWING · top-words in review`, where `0 workers` would stand): that step is work, not a stall. After a Manual run closes, the home shows it as done and **From you** says `nothing`: the "what next?" card belongs to Auto (and to the governed edition).
 
 The home screen draws at any size down to about 40 × 10: the blank row goes first, then the lower lines.
 
@@ -58,7 +58,7 @@ The terminal Run page and the Web Board's Lanes table show one row per worker in
 | `Enter` | Open the Marshal chat, start it if closed, or retry it after a failure. On Board Home, `Enter` never decides anything. |
 | `A` / `M` (Shift) | On a new project, before the first goal: choose the Auto or Manual work mode. The first press sets it, even while the "Who plans?" picker is open. Home shows `Work mode: [A] Auto · [M] Manual` and the header says "choose mode" until you pick; the Marshal chat starts on its own once you have chosen, briefed for that mode (a chat you open earlier restarts with that briefing). Afterwards the keys keep their usual meaning. |
 | `F11` | Switch between chat and the Board. From the Board, F11 opens chat or retries a failed chat. In tmux, `Alt+←` moves to the chat and `Alt+→` to the Board. |
-| `y` | Do the safe step **From you** names. In a Manual run waiting for you, that is the next step: build, review, merge or close (or check a provider a build needs); after a build stopped for a missing Git identity, one `y` builds it again once the identity is set. `y` asks first ("…? Wait a moment, then ⏎ does it"); only `Enter`, pressed a moment later, does the step, and any other key does nothing. |
+| `y` | Do the safe step **From you** names. In a Manual run waiting for you, that is the next step: build, review, merge or close (or check a provider a build needs); after a build stopped for a missing Git identity, one `y` builds it again once the identity is set. `y` asks first ("Wait a moment, then ⏎ to merge order-1 · any other key: nothing is done"); only `Enter`, pressed a moment later, does the step, and any other key does nothing. |
 | `w` | Open the Web Board in your browser. With no display, the answer shows its link (as `/marshal web` does). |
 | `s` | Say something to the Marshal: opens the composer; type and press `Enter`. |
 | `a` | Open the current architecture in your browser (also `/marshal architecture`). It never accepts one. |
@@ -69,8 +69,8 @@ The terminal Run page and the Web Board's Lanes table show one row per worker in
 | `Space` or `Ctrl+K` | Open the action palette. `Space` opens it a moment after you press it (a sentence that starts with a space opens nothing); `Ctrl+K` opens it at once. |
 | `/` | Type a command, such as `/marshal settings` or `/task-model T03` (the model a task runs on). Every setting, its default in each edition and when it applies is in the [settings reference](configuration.md#settings-reference). |
 | `?` | Every key. |
-| `q` | Quit, from the home, a page or a view. While a worker or command runs, while a run is open (even one that only waits for you), while the Marshal chat or a provider window you opened yourself (`F7`-`F9`, `F12`) is open, or while another terminal shows this Board, it asks first and says which: `Enter` or `d` **detaches** this terminal (the default: everything keeps running), `s` asks whether to **stop everything** and `Enter`, pressed a moment later, stops it; `Esc` or any other key stays. It says "Work is still running" only when a worker or command really runs; a run whose tasks only wait is not work running. With no open run, nothing open and no other terminal, `q` still asks ("Quit Marshal? Nothing is running"), and `Enter`, pressed a moment later, quits. |
-| `Ctrl+X` | Stop all workers: the first press asks, a second `Ctrl+X` stops them. The Marshal, its chat and the run stay; the run waits for you. `Ctrl+X` and `Alt+X` typed in the Marshal chat or a worker window stay there (`Ctrl+X` is OpenCode's own leader key). |
+| `q` | Quit, from the home, a page or a view. While a worker or command runs, while a run is open (even one that only waits for you), while the Marshal chat or a provider window you opened yourself (`F7`-`F9`, `F12`) is open, or while another terminal shows this Board, it asks first and says which: `Enter` or `d` **detaches** this terminal (the default: everything keeps running), `s` asks whether to **stop everything** and `Enter`, pressed a moment later, stops it; `Esc` or any other key stays. It says "Work is still running" only when a worker or command really runs; a run whose tasks only wait is not work running. With no open run, nothing open and no other terminal, `q` still asks ("Quit Marshal? Wait a moment, then ⏎ quits"), and `Enter`, pressed a moment later, quits. Every question names its keys first, and on the home, a page and a focused card a line longer than the pane wraps onto up to three rows, so the keys are on screen at 80 columns too. |
+| `Ctrl+X` | Stop all workers: the first press asks, a second `Ctrl+X` a moment later (within ten seconds, while the question is still shown) stops them; a held key or a double tap does not. The Marshal, its chat and the run stay; the run waits for you. `Ctrl+X` and `Alt+X` typed in the Marshal chat or a worker window stay there (`Ctrl+X` is OpenCode's own leader key). |
 | `Ctrl+C` | Interrupt, innermost first: it closes an open overlay (palette, help, picker, diff) or clears typed text before it stops a running command (a Manual build, review or merge among them), and Activity says when it stopped one. With nothing left to interrupt, press it twice to leave. |
 
 **Typing a sentence on the Board.** Every letter and digit on the Board is a key, so each waits a moment before it acts. When more typing follows at once, no key acts: the text is dropped and the footer says how to write to the Marshal (`s`, then type). A sentence typed straight after `s` keeps its `s` in the line to the Marshal. A single key acts a moment later, as before; `Esc` or `Backspace` in that moment takes it back. `j` and `k` (moving through a list), `o` and `s` act at once.
@@ -79,24 +79,25 @@ The terminal Run page and the Web Board's Lanes table show one row per worker in
 
 | Action | What stops | What keeps running |
 |---|---|---|
-| Detach (`q` then `Enter`, or tmux's `Ctrl+B` `d`) | Nothing: only this terminal leaves | The Marshal, its chat, every worker, the run and the Web Board. Run `marshal` in the project to return. |
+| Detach (`q` then `Enter`, or tmux's `Ctrl+B` `d`) | Nothing: only this terminal leaves | The Marshal, its chat, every worker, the run and the Web Board. Run `marshal` in the project to return (the line printed after the detach names the exact command). |
 | Pause everything (`p` in the palette, `/pause all`) | The run pauses: no new task starts | The Marshal, its chat and the worker windows; `/resume all` continues |
 | Stop all workers (`Ctrl+X` twice, `/stop all`) | Every worker | The Marshal, its chat and the run, which waits for you |
 | Stop the run (`x` on the paused card, then `Enter`; `/marshal stop`) | The run | The Marshal and its chat; the run's work is kept and `/marshal resume` continues it |
 | Stop everything (`q`, `s`, then `Enter`; `/quit`) | The Marshal, its chat, every worker, every provider window you opened and the Web Board, in every terminal showing this Board | Nothing; the run's work and the session's records are kept |
 
-Closing the terminal window is a detach: Marshal keeps running in the background, and `marshal` returns to it. After a detach from `q`, the terminal gets its shell back with the line "Marshal keeps running — run `marshal` to return." The Board notes the detach once in Activity; when you return, its footer is clear.
+Closing the terminal window is a detach: Marshal keeps running in the background, and `marshal` returns to it. After a detach from `q`, the terminal gets its shell back with the line "Marshal keeps running — run `marshal` in this folder to return." It names the program you started: the bare name when your `PATH` leads to that same program, otherwise its full path (a second copy started by its path is not the installed `marshal`). The Board notes the detach once in Activity; when you return, its footer is clear.
 
 Board keys act on the Board and are never typed into the line to the Marshal. That line takes typing only after `s` opens it (`to the Marshal › …`); `/` starts a command. A letter that is not a key where you are does nothing, and the footer says so. `Esc` closes the line and drops what was typed.
 
 **What counts as a key press.** Only a single, deliberate key press acts on the Board.
 
 - Text you type or paste while the line to the Marshal is closed is dropped as a whole. It is never run letter by letter, it cancels any question a key asked, and the footer says "Typing does nothing on the Board".
+- A letter typed within a second of the `o` that focused a card ("ok", "on it") is typing too: the focus that `o` opened closes again, as it does when any text is typed straight after it, and nothing on the card runs.
 - A letter or digit acts a moment after you press it, and not at all when more typing follows at once. `Esc` or `Backspace` in that moment takes it back, and the footer says "Nothing was done."
 - `j` and `k` move through lists. Pressed quickly one after another they are not typing.
-- Every stop and every accept asks first and takes only `Enter`, pressed on its own a moment later: stop everything (`q`, `s`, `Enter`), stop the run (`x`, `Enter` on the paused card), the architecture Accept and the plan reply (`Enter`, then `Enter` again), an inbox allow or deny (`a` or `d`, then `Enter`), the plan-only guard's undo (`u`, `Enter`), and the palette's *quit Marshal and stop everything* and *stop all workers* (then `Enter`). A second `x` or any letter cancels the question.
+- Every stop and every accept asks first and takes only `Enter`, pressed on its own a moment later: stop everything (`q`, `s`, `Enter`), stop the run (`x`, `Enter` on the paused card), the architecture Accept and the plan reply (`Enter`, then `Enter` again), an inbox allow or deny (`a` or `d`, then `Enter`), the plan-only guard's undo (`u`, `Enter`), the paused card's own action (`Enter`, then `Enter` again: it moves tasks to another provider or resumes the run), the change card's apply and keep (`Enter` or `k`, then `Enter`), and the palette's *quit Marshal and stop everything* and *stop all workers* (then `Enter`). A second `x` or any letter cancels the question.
 - An `Enter` that came too soon says so ("That Enter came too soon…"). Start again: the key, a short wait, then `Enter`.
-- `Ctrl+X` asks first and a second `Ctrl+X` stops all workers; any other key, typed text included, keeps them.
+- `Ctrl+X` asks first and a second `Ctrl+X` a moment later stops all workers; any other key, typed text or a click keeps them. A second press that comes at once (a held key) says it came too soon, and after ten seconds, or once another line replaced the question, `Ctrl+X` asks again.
 - Keys pressed slowly, about a second apart, are single presses: `q`, `s`, `Enter` typed that way is the stop itself.
 - In a picker, typed text closes the picker and chooses nothing. `Enter` chooses a row only a moment after the last letter, digit, `j` or `k`; the arrows move at once.
 - `/` still opens the command line when you type a command in one go (`/view classic`, `Enter`). A command typed there, such as `/quit`, runs as typed.
@@ -347,11 +348,20 @@ of being typed into the chat.
 **The A answer in Marshal's own chat.** In Marshal's own chat
 (`/view chat native`) the provider's permission asks come to the Board inbox.
 There, **A** (allow for the run) means allow for this chat session in Manual,
-like the provider's own "always allow". Later asks for the same tool, or for a
-shell command with the same first two words, are allowed without asking again
-until the chat restarts. These still ask each time: a Git commit, push or
-history change, and a command that chains or wraps others (`;`, `&&`, `|`,
-`$(…)`, a redirect, several lines, `sh -c`, `env`, `sudo` and the like).
+like the provider's own "always allow". Later asks like it are allowed without
+asking again until the chat restarts. "Like it" is never wider than what you
+saw: a shell command with the same first two words (`go test ./a` covers
+`go test ./b`); a file tool for files inside the project; a web fetch for the
+same host; an MCP tool by its name. These still ask each time: every Git
+command that is not a plain read (commit, push, `clean`, `restore`, `pull`, a
+branch or tag change, a config change, also behind `git -C`); a command that
+chains or wraps others (`;`, `&&`, `|`, `$(…)`, a redirect, several lines,
+`sh -c` in any spelling, `env`, `sudo`, `find`, `ssh`, `docker`, an
+interpreter and the like); a file outside the project, in MARSHAL's state
+folder, or an agent, tool or hook configuration file. A command whose second
+word is an option, or that runs whatever comes after it (`go run`, `npx`), is
+covered only when the same command comes again. A grant never refuses
+anything: what it does not cover is asked.
 
 **Long steps.** A step you order in the chat that takes long keeps running:
 the Marshal is told that it still runs, and the result then appears in the

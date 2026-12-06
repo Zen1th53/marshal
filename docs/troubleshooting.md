@@ -224,26 +224,35 @@ The Board keeps running in its own tmux session after you close the terminal, so
 
 ## Known Issues in 0.4.12
 
-Both are fixed in the next patch.
+Both are fixed in 0.4.13. Update with `marshal update install`.
 
 ### In Auto, a task comes back from the architecture check because of a test file
 
 In Auto, every hand-in is checked against the accepted architecture. The check
-reads every file the task changed, test files included. When a test file uses a
+reads every file the task changed, test files included. When a file uses a
 module (imports a package) that the architecture did not link to the task's
-part, the task is returned to its worker, and the reason names that file and
-import. The worker then tries again, up to the rework limit.
+part, the task is returned to its worker. The worker then tries again, up to
+the rework limit.
+
+In 0.4.12 a file that several parts name was read as belonging to the first of
+them only. A task that only added the test of a function in such a file was
+returned again and again, and the run paused. From 0.4.13 the file belongs to
+each part that names it, so a link to any one of them allows the use. A use
+with no link to any of them is still returned: the reason names the file, the
+use and the missing link, and says that rewriting cannot fix a link the
+architecture does not have. Tell the Marshal what to change then: the task is
+done without that use, or the Marshal revises the architecture and you accept
+the revision.
 
 The `architecture-conformance` setting does not switch this off for a plan
 that requires the accepted architecture: such a plan always enforces the check.
 
 ### The Marshal chat opens with a greeting you did not type
 
-When a new Marshal chat starts, Marshal sends one opening message (`Hello.`, or
-`Hello again.` when the project already has saved work) so that the provider
-starts its session, and the Marshal answers with a short greeting. Antigravity
-opens without it. It costs one model turn. You can type your first order right
-after it.
+In 0.4.12, when a new Marshal chat started, Marshal sent one opening message
+(`Hello.`, or `Hello again.` when the project already had saved work), and the
+Marshal answered with a short greeting. From 0.4.13 Marshal sends nothing: the
+chat opens empty and waits for your first message.
 
 ## I Typed on the Board and Nothing Happened
 
@@ -267,7 +276,7 @@ soon", start again: the key, a short wait, then `Enter`.
 |---|---|
 | Stop everything | `q`, `s`, then `Enter` a moment later |
 | Stop a paused run | `x` on the paused card (`o` opens it), then `Enter` a moment later |
-| Stop all workers | `Ctrl+X`, then `Ctrl+X` again |
+| Stop all workers | `Ctrl+X`, then `Ctrl+X` again a moment later (within ten seconds) |
 | Do the step *From you* names | `y`, then `Enter` a moment later |
 | Accept the architecture in the terminal | `o`, then `Enter`, then `Enter` again a moment later |
 

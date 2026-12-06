@@ -124,25 +124,37 @@ out each one:
 | A worker order, for example "have a worker add a div function to calc.py" | Writes one task (instructions; acceptance criteria, files and a check when it knows them). Marshal saves a goal if none is active, starts the order as its own run, records your approval of that one task and starts a worker on it. |
 | Another worker order while earlier ones build or wait | Starts it as another run at once. Earlier orders keep their state; nothing has to be reviewed, accepted or merged first. |
 | "make the architecture", "make tasks", "requirements and design" | Runs that one function. With no goal yet, your request becomes the goal. No earlier stage is needed. |
-| "build / review / merge order-1", "final check", "deliver" | Runs that one function on the named task's run. A merge puts the work on your branch. |
+| "build / review / merge order-1", "final check", "deliver" | Runs that one function on the named task's run. A merge puts the work on the branch your checkout was on when you gave the order, and the reply names it. |
 
 Your chat message is the authorization. Only the live Marshal chat bound to
 this workspace can do this, and Auto mode refuses it. The Marshal never starts
 the next stage on its own; long functions run in the background and their result
 appears in the Activity and on the Board.
 
-A new chat opens with one turn Marshal sends itself (`Hello.`, or `Hello
-again.` when the project already has saved work; Antigravity opens without
-it). This is a known issue in 0.4.12, fixed in the next patch. After that
-opening turn, in Manual (default edition) MARSHAL types nothing into the chat
+A new chat opens empty and waits for your first message (0.4.12 sent a
+`Hello.` turn of its own; fixed in 0.4.13). In Manual (default edition)
+MARSHAL types nothing into the chat
 on its own: no plan-only guard watches your or the chat's edits and commits, no
 decision request or JSON is sent to the chat (requests the runtime does not
 settle itself wait in the Board inbox), a reopened run with a hand-in waits for
-your review command, closing a run shows only the What next card on the
+your review command, a closed run is only shown as done on the
 Board, and a setting or execution-preference change is noted in the Activity
-and the Marshal's inbox, not typed as a chat turn. Only what you ask for on the
-architecture page is forwarded to the chat. In the docked chat a notice that arrives while your turn is running
-waits for that turn to end. Switching the work mode restarts an open chat
+and the Marshal's inbox, not typed as a chat turn. What you ask for on the
+architecture page (a request, an Accept in the browser) is shown in the docked
+chat as a note from Marshal; into the provider's own terminal it is not typed,
+because there it would read as your own message: it waits in the Marshal's
+inbox, and Activity says the Marshal takes it up when you next speak to it.
+In the docked chat a notice that arrives while your turn is running
+waits for that turn to end.
+
+Two guards stay in Manual, and only these. Marshal's own private state: the
+chat is kept off Marshal's database, knowledge, backups and architecture
+folders and off `sqlite3` and `tmux` (the Board runs in a tmux pane), and a
+worker order that named no files leaves agent and tool configuration
+(`CLAUDE.md`, `AGENTS.md`, `.mcp.json`, hook and CI folders) alone unless the
+order names such a file. And the Board's destructive keys: stops, quits,
+accepts and a card's own action ask first and take a deliberate `Enter`, so
+typed text never runs them. Neither refuses a plain order you give. Switching the work mode restarts an open chat
 (also one that is starting, restarting or lost its MCP connection);
 Manual starts it without Marshal's read-only launch settings, and Auto starts
 it confined again; a chat that cannot be stopped on the way to Auto gets no more
@@ -257,4 +269,4 @@ After a run, components whose paths were changed can show **built**. A failed co
 
 In the default edition, each worker is given the parts of the accepted architecture its task belongs to: what each part is for, its files, what it depends on and what uses it. In Auto, every hand-in is checked against that architecture. Both the Marshal and the independent reviewer must say whether the hand-in fits it, naming each file that does not fit and the part it should belong to. A review that leaves this out cannot accept the task, and a file that does not fit sends the task back to its worker. A new source file that belongs to no part also sends the task back. A change to an existing file that belongs to no part, to documentation or to tests is only pointed out. The governed edition does not save the accepted architecture in this form.
 
-> **Known issue in 0.4.12:** in Auto, this check can send a task back when its test file imports a package that the architecture did not link to the task's part. The reason names the file and the import. This is fixed in the next patch; see [Troubleshooting](troubleshooting.md#known-issues-in-0412).
+A file that several parts name belongs to each of them: a link to any one of them allows the use. A return names the file, the use and the missing link. 0.4.12 read such a file as belonging to one part only and could return a finished task for its test; that is fixed in 0.4.13 (see [Troubleshooting](troubleshooting.md#known-issues-in-0412)).

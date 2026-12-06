@@ -70,13 +70,15 @@ for every provider. What it may do depends on the work mode.
 Marshal adds no read-only settings: Claude Code keeps its shell and its own
 permission prompts, Codex uses the approval and sandbox settings of your own
 Codex configuration, and OpenCode and Antigravity keep theirs. The chat does
-plain orders itself. After the one opening turn a new chat starts with
-(`Hello.` or `Hello again.`, a known issue in 0.4.12; Antigravity opens
-without it), Marshal types nothing into it on its own. Permission
+plain orders itself. A new chat opens empty, and Marshal types nothing
+into it on its own. Permission
 prompts are the provider's own. With Marshal's own chat
-(`/view chat native`) they come to the Board inbox; there, **A** allows the
-tool for the rest of the chat session, but a Git commit, push or history
-change, and a command that chains or wraps others, still ask each time.
+(`/view chat native`) they come to the Board inbox; there, **A** allows later
+asks like the one you saw for the rest of the chat session (a file tool inside
+the project, a fetch on the same host, a plain command with the same first two
+words), but every Git command that is not a plain read, and a command that
+chains or wraps others, still ask each time. The full rule is in
+[Manual planning controls](board-and-keys.md#manual-planning-controls).
 
 **In Auto** the Marshal plans and does not change your project itself. What
 keeps it from doing so differs by provider:
@@ -90,11 +92,14 @@ keeps it from doing so differs by provider:
 - **OpenCode and Antigravity** (default edition) start under their own
   permission modes. Marshal does **not** make them read-only: their edit and
   shell tools follow the provider's own settings and approval prompts. Marshal
-  only denies OpenCode its own subagents (`task`), and gives the agy chat
-  session settings (unless you pass your own `--settings`) that deny
-  `sqlite3`, `tmux` and Marshal's private state files (its database,
-  knowledge, backups and architecture folders) and ask before `ssh`, `scp`,
-  `sftp`, `rsync` and `sudo`. What stops a project change
+  only denies OpenCode its own subagents (`task`), and keeps both chats off
+  its own private state: `sqlite3`, `tmux` (the Board runs in a tmux pane) and
+  Marshal's private state files (its database, knowledge, backups and
+  architecture folders) are denied, to OpenCode in the launch's own
+  configuration and to agy in session settings (unless you pass your own
+  `--settings`), which also ask before `ssh`, `scp`, `sftp`, `rsync` and
+  `sudo`. That guard is the same in Manual and in Auto, and it is the only
+  one: nothing in your project is denied. What stops a project change
   there is the Marshal's instructions and, after the fact, the plan-only guard:
   while the chat is open and no run executes, a project file that changes is
   shown on the Board as a decision to keep or undo.

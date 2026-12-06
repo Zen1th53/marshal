@@ -154,6 +154,31 @@ func (w *Workspace) workerLiveness(runID string) map[string]boardmodel.WorkerLiv
 	return out
 }
 
+// resultsInCheck names the tasks of runID whose worker attempt the runtime
+// saw end with no later attempt in flight: until the hand-in is recorded,
+// the Marshal is checking that result.
+func (w *Workspace) resultsInCheck(runID string) []string {
+	if w.beatSource != nil {
+		return nil
+	}
+	ended, live := map[string]bool{}, map[string]bool{}
+	for _, l := range w.beatRuntime.Load().WorkerLiveness(runID) {
+		if l.Process == app.ProcessExited {
+			ended[l.TaskID] = true
+		} else {
+			live[l.TaskID] = true
+		}
+	}
+	var out []string
+	for id := range ended {
+		if !live[id] {
+			out = append(out, id)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // boardWorkers lists the live worker invocations of a run from the tmux
 // windows the workspace already tracks. Workers are named by provider and
 // numbered in task order, as the lanes show them.
@@ -269,8 +294,23 @@ func (w *Workspace) projectBoard(p *MarshalPanel, evs []events.Event) boardmodel
 	w.permissions.mu.Unlock()
 	workers := w.boardWorkers(p.RunID)
 	now := boardNow()
-	_, seen := w.boardFeed.noteWorkers(p.RunID, workers, marshalOwnWork(run), now)
-	return boardmodel.Project(boardmodel.Snapshot{RunID: p.RunID, Run: run, Requests: requests, Workers: workers, Now: now, WorkerSeen: seen, Driving: boardDriving(p, run.State) && w.marshalDriving(p.RunID), UserPaused: w.marshalSession().pausedFor(p.RunID)}, evs)
+	b := boardmodel.Project(boardmodel.Snapshot{RunID: p.RunID, Run: run, Requests: requests, Workers: workers, Now: now, Checking: w.resultsInCheck(p.RunID), Driving: boardDriving(p, run.State) && w.marshalDriving(p.RunID), UserPaused: w.marshalSession().pausedFor(p.RunID)}, evs)
+	// The quiet time is judged on the projected Board: a hand-in the
+	// snapshot has not caught up with is the Marshal's own work too.
+	_, b.Run.WorkerSeen = w.boardFeed.noteWorkers(p.RunID, workers, marshalOwnWork(run) || boardOwnWork(b), now)
+	return b
+}
+
+// boardOwnWork is marshalOwnWork as the projected Board has it: a task in
+// review or accepted (a hand-in the events record before the run's next
+// snapshot), or a finished worker's result the Marshal is checking.
+func boardOwnWork(b boardmodel.Board) bool {
+	for _, t := range b.Tasks {
+		if t.State == boardmodel.TaskReview || t.State == boardmodel.TaskAccepted {
+			return true
+		}
+	}
+	return b.MarshalChecks()
 }
 
 // marshalOwnWork reports whether the run is in the Marshal's own hands, with
@@ -303,9 +343,11 @@ func boardDriving(p *MarshalPanel, state marshal.RunState) bool {
 	return true
 }
 
-// marshalDriving reports whether this process holds the Marshal session's
-// operation for runID now: Execute dispatches, collects, reviews and merges
-// under it, so a task in review is being reviewed rather than stalled.
+// marshalDriving reports whether the run's execution is in flight for runID
+// now: this process holds the Marshal session's operation, or the execution
+// host it handed the run to reports it running. Execute dispatches,
+// collects, reviews and merges under it, so a task in review is being
+// reviewed rather than stalled.
 func (w *Workspace) marshalDriving(runID string) bool {
 	m := w.marshalSession()
 	if m == nil {
@@ -313,7 +355,7 @@ func (w *Workspace) marshalDriving(runID string) bool {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.busy && m.runID == runID
+	return (m.busy || m.hostRunning.Load()) && m.runID == runID
 }
 
 // wakeBoard tells the follower the panel or the view changed.
@@ -461,13 +503,15 @@ func (w *Workspace) refreshBoardFrom(ctx context.Context, src decisionReader, p 
 		// The next publish marks the Board stale; a poll keeps what it has.
 		return false
 	}
-	moved, _ := w.boardFeed.noteWorkers(p.RunID, w.boardWorkers(p.RunID), marshalOwnWork(p.run), boardNow())
+	checking := w.resultsInCheck(p.RunID)
+	recheck := !slices.Equal(checking, p.Board.Run.Checking)
+	moved, _ := w.boardFeed.noteWorkers(p.RunID, w.boardWorkers(p.RunID), marshalOwnWork(p.run) || boardOwnWork(p.Board), boardNow())
 	paused := w.marshalSession().pausedFor(p.RunID)
-	if len(fresh) == 0 && !moved && paused == p.Board.Run.UserPaused {
+	if len(fresh) == 0 && !moved && !recheck && paused == p.Board.Run.UserPaused {
 		return false
 	}
 	next := *p
-	if moved || p.Board.Seq != before || paused != p.Board.Run.UserPaused {
+	if moved || recheck || p.Board.Seq != before || paused != p.Board.Run.UserPaused {
 		next.Board = w.projectBoard(p, all)
 	} else {
 		next.Board = p.Board.Tail(fresh)
@@ -714,7 +758,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 			prefix = v.fg("accent", "to the Marshal ›") + " "
 		}
 		runes := []rune(cleanBoard(text))
-		v.status = prefix + string(runes)
+		v.status, v.statusInput = prefix+string(runes), true
 		cursorCol = min(cols, 2+VisibleLen(prefix)+VisibleLen(string(runes[:min(len(runes), w.composer.CursorPos())])))
 	case quitKind != quitAskNone:
 		v.status = quitAskStatus(quitKind, quitHeld)
@@ -728,7 +772,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		lines := strings.Split(strings.TrimSpace(answer), "\n")
 		v.status = cleanBoard(lines[len(lines)-1])
 		if answerIsError {
-			v.status = v.fg("failed", v.status)
+			v.status, v.statusTone = v.fg("failed", v.status), "failed"
 		}
 	}
 	// The hint bar follows the state this paint shows (board_hints.go).
@@ -967,7 +1011,11 @@ func (w *Workspace) handleBoardWideKey(event KeyEvent) bool {
 			return true
 		}
 		w.closeBodyViews()
-		return w.openDecisionFocus("")
+		if !w.openDecisionFocus("") {
+			return false
+		}
+		w.focusedByKey(event)
+		return true
 	case 'w':
 		w.settleKey(event, w.openWebBoardKey)
 		return true

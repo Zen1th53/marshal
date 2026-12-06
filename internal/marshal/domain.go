@@ -370,8 +370,13 @@ type Task struct {
 	ReturnsByAgent      map[string]int
 	Checks              []Check
 	Files               []string
-	Criteria            []string
-	DependsOn           []string
+	// OpenScope marks a default-edition Manual order given without files:
+	// its hand-in may change any project file, new ones too, except the
+	// names OpenScopeExcluded keeps out. Files then lists the project's
+	// top-level names for the record only.
+	OpenScope bool `json:",omitempty"`
+	Criteria  []string
+	DependsOn []string
 	// Components are the accepted-architecture part IDs the task builds;
 	// the owner's builder choice for those parts selects its worker.
 	Components          []string `json:",omitempty"`
@@ -813,6 +818,14 @@ func validateHandIn(task Task, h HandIn, requireChecks bool) error {
 		allowed = append(allowed, strings.TrimSuffix(f, "/"))
 	}
 	for _, f := range h.FilesTouched {
+		if task.OpenScope {
+			// An order given without files: any project file, new ones
+			// too, except the excluded names at any depth.
+			if !validScopePath(f) || OpenScopeExcluded(f) {
+				return fmt.Errorf("out of scope file: %s; %s", f, OpenScopeHint)
+			}
+			continue
+		}
 		inScope := false
 		if validScopePath(f) {
 			for _, scope := range allowed {
@@ -843,6 +856,10 @@ func validateHandIn(task Task, h HandIn, requireChecks bool) error {
 	}
 	return nil
 }
+
+// OpenScopeHint says, in a return reason, what an order given without files
+// covers and how the file it names can still be changed.
+const OpenScopeHint = "an order given without files leaves MARSHAL's state and agent, tool, hook, CI and environment configuration alone; name this file in the order's files to change it"
 
 // allowedScopeHint names the task's approved paths in a return reason, so a
 // rework can move the change instead of guessing again. It is bounded so a

@@ -37,9 +37,11 @@ import (
 //     only by the protocol rule and the owner's own Claude permissions.
 //     Command denies that would catch them ("curl localhost") would also
 //     refuse the owner's plain orders, so none are added.
-//   - OpenCode: nothing is added. Its permission schema could not be checked
-//     against an installed CLI, and an unknown key can refuse the whole
-//     configuration, so only the protocol rule holds there.
+//   - OpenCode: deny rules for its file tools and its shell on each private
+//     path, and for sqlite3 and tmux, in the launch's own configuration
+//     (openCodeMarshalStateDeny; schema checked against OpenCode 2.4.1). As
+//     with Claude Code these are pattern rules: a wrapped command that never
+//     names the path is held back only by the protocol rule.
 //
 // MARSHAL's MCP server is started by the provider outside its sandbox, so
 // the tools keep their access.
@@ -50,7 +52,7 @@ import (
 // command too: the Board runs in a pane of MARSHAL's tmux server, and a
 // Marshal that reads or types into that pane acts as the owner. Codex's
 // read-only profile already refuses the tmux socket (its sandbox has no
-// network), so only Claude and agy get a command rule.
+// network), so Claude, agy and OpenCode get a command rule.
 
 // marshalPrivateStatePaths are the paths under .marshal/ only MARSHAL's tools
 // read or write. A path ending in "/" is a directory.

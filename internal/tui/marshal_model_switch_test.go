@@ -178,7 +178,7 @@ func TestStartMarshalChatResumeHasNoCue(t *testing.T) {
 			if err := saveDefaultProvider(root, "codex"); err != nil {
 				t.Fatal(err)
 			}
-			setLaunchActiveRun(root, true) // a fresh opening here is Continue.
+			setLaunchActiveRun(root, true) // an earlier version opened with "Hello again." here.
 			if saved {
 				if err := saveChatBinding(root, chatBinding{Provider: "codex", SessionID: "saved-conversation"}); err != nil {
 					t.Fatal(err)
@@ -204,7 +204,8 @@ func TestStartMarshalChatResumeHasNoCue(t *testing.T) {
 				}
 				return
 			}
-			if cues != 1 || chat.args[len(chat.args)-1] != marshalKickoffContinue || strings.Contains(joined, "saved-conversation") {
+			// A fresh chat carries no cue either: it opens empty.
+			if cues != 0 || openingTurnArg(chat.args) != "" || strings.Contains(joined, "saved-conversation") {
 				t.Fatalf("fresh chat: cues=%d args=%q", cues, chat.args)
 			}
 		})

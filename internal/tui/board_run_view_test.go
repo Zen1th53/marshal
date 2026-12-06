@@ -38,9 +38,10 @@ func homeBusy() vm.Board {
 	}
 	b.Approvals = []vm.Approval{{ID: "ap-1", TaskID: "T05", Awaiting: "owner", CreatedAt: at.Add(-7 * time.Minute), ExpiresAt: at.Add(23 * time.Minute), Status: "pending", Reason: "network access", Actions: []vm.Key{{Key: "a", Label: "allow"}, {Key: "d", Label: "deny"}}}}
 	b.Inbox = vm.Inbox{Count: 2, Lines: []string{"T05 allow network access to api.example.test", "plan change waits for your approval"}, Next: "the plan change"}
+	// Newest first, as the collector hands it over (flowActivity).
 	b.Activity = []vm.Event{
-		{At: at.Add(-3 * time.Minute), Kind: "merge", Text: "T01 merged"},
 		{At: at.Add(-1 * time.Minute), Kind: "review", Text: "T02 sent for review", Count: 2},
+		{At: at.Add(-3 * time.Minute), Kind: "merge", Text: "T01 merged"},
 	}
 	b.Marshal = vm.Marshal{Provider: "claude", Model: "Opus 5.5", Effort: "high", ContextPct: 42, ContextUsed: 84_000, ContextWindow: 200_000, Limit5hPct: 61, WeeklyPct: 83}
 	b.Steps = vm.Steps{Model: "Opus 5.5", Quiet: 40 * time.Second, Items: []vm.Step{{At: at.Add(-2 * time.Minute), Kind: "assign", Text: "T03 to claude-1"}}}

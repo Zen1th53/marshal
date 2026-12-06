@@ -5,12 +5,16 @@ package tui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/chattransport"
@@ -170,6 +174,24 @@ func TestManualPlanImportSendsNoApprovalNudge(t *testing.T) {
 	}
 }
 
+// A run's start and pause are told to the Marshal chat in Auto only. With the
+// project in Manual nothing is typed, even for a run that was approved while
+// the project was still in Auto.
+func TestManualProjectTypesNoRunStartOrPauseNotice(t *testing.T) {
+	w, _ := receiptTestWorkspace(t, "SESSION-manual-run-notices")
+	told := make(chan string, 4)
+	w.draftTell = func(s string) { told <- s }
+	pause := &marshal.Pause{Reason: "Marshal could not review the handed-in work.", Code: marshal.CodeReviewFailed, NoticeID: "run:RUN-1:pause:1"}
+	w.noteRunMoved(runNoticePanel("RUN-1", marshal.Approved, marshal.WorkModeAuto, nil), runNoticePanel("RUN-1", marshal.Dispatching, marshal.WorkModeAuto, nil))
+	if got := nextRunNotice(t, told); !strings.Contains(got, "The run started") {
+		t.Fatalf("Auto start notice: %q", got)
+	}
+	setWorkModeQuietly(t, w, marshal.WorkModeManual)
+	w.noteRunMoved(runNoticePanel("RUN-2", marshal.Approved, marshal.WorkModeAuto, nil), runNoticePanel("RUN-2", marshal.Dispatching, marshal.WorkModeAuto, nil))
+	w.noteRunMoved(runNoticePanel("RUN-2", marshal.Dispatching, marshal.WorkModeAuto, nil), runNoticePanel("RUN-2", marshal.AwaitingUser, marshal.WorkModeAuto, pause))
+	noRunNotice(t, told, "the project is in Manual")
+}
+
 // The default edition's decision matrix is unchanged for Auto: ManualFree
 // is off in every row it records.
 func TestManualFreeOnlyInDefaultEdition(t *testing.T) {
@@ -293,8 +315,9 @@ func (r *textTransport) sent() []chattransport.Turn {
 func (r *textTransport) Close() error      { return nil }
 func (r *textTransport) SessionID() string { return "" }
 
-// Closing a Manual run puts the card on the Board and types nothing into
-// the chat; a close without the final check is never called verified.
+// Closing a Manual run shows it as done on the Board, opens no "what next?"
+// card (nothing is asked of the owner) and types nothing into the chat; a
+// close without the final check is never called verified.
 func TestManualRunCloseSendsNoChatNotice(t *testing.T) {
 	w := emptyBoardWorkspace(t)
 	tr := &textTransport{}
@@ -311,9 +334,25 @@ func TestManualRunCloseSendsNoChatNotice(t *testing.T) {
 	cur.run.Settings.WorkMode = marshal.WorkModeManual
 	cur.run.DeliveryKind = "manual_unverified"
 	w.noteRunClosed(prev, cur)
-	card := w.currentNext()
-	if card == nil || !strings.Contains(card.line(), "merged (not verified)") || strings.Contains(card.line(), "verified and merged") {
-		t.Fatalf("Manual close card = %+v", card)
+	if card := w.currentNext(); card != nil {
+		t.Fatalf("Manual close opened a what-next card: %+v", card)
+	}
+	done := cur.Board
+	done.Tasks = slices.Clone(done.Tasks)
+	for i := range done.Tasks {
+		done.Tasks[i].State = "merged"
+	}
+	in := flowIn{hasRun: true, panel: cur, run: cur.run, manual: true, v: boardVisual{board: done}}
+	if work := flowWork(in); !strings.Contains(work, "merged (not verified)") {
+		t.Fatalf("Manual close without the final check reads %q on the Now line", work)
+	}
+	if from, ok := fromYou(in); from != "nothing" || !ok {
+		t.Fatalf("Manual close asks the owner: %q", from)
+	}
+	card := newNextCard(cur.Board.Run)
+	card.Unverified = true
+	if !strings.Contains(card.line(), "merged (not verified)") || strings.Contains(card.line(), "verified and merged") {
+		t.Fatalf("unverified card line = %q", card.line())
 	}
 	w.commandWG.Wait()
 	if sent := tr.sent(); len(sent) != 0 {
@@ -429,6 +468,70 @@ func TestManualTypesNoRuntimeTurnIntoTheChat(t *testing.T) {
 	orderWaitFor(t, "the owner's architecture request", func() bool { return len(tr.sent()) == 1 })
 }
 
+// In Manual, with the chat in the provider's own terminal, a request the
+// owner made on another surface (a to see the architecture, a browser
+// Accept, a request from the architecture page) is not typed into his chat:
+// there it would read as his own turn and start work he did not word. The
+// inbox holds it, and the Activity says the Marshal takes it up when he
+// next speaks to it. Auto still forwards it.
+func TestManualOwnerNoticeIsNotTypedIntoTheProvidersTerminal(t *testing.T) {
+	// An empty tmux server of the test's own: nothing can be pasted.
+	t.Setenv("TMUX_TMPDIR", t.TempDir())
+	t.Setenv("TMUX", "")
+	t.Setenv("TMUX_PANE", "")
+	w, _ := receiptTestWorkspace(t, "SESSION-manual-owner-notice")
+	ctx := t.Context()
+	w.tmuxMu.Lock()
+	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", paneID: "%4242", provider: "claude", state: "working"}
+	w.tmuxMu.Unlock()
+	if w.sayPane() == "" || w.nativeChatShown() {
+		t.Fatal("the fixture's chat is not in the provider's own terminal")
+	}
+	echoes := func() int {
+		w.say.mu.Lock()
+		defer w.say.mu.Unlock()
+		return len(w.say.echo)
+	}
+	setWorkModeQuietly(t, w, marshal.WorkModeManual)
+	for _, text := range []string{projectSummaryRequest, browserAcceptNudge, architectureRequestNudge} {
+		if w.ownerNoticeToMarshal(ctx, text) || echoes() != 0 {
+			t.Fatalf("Manual: %q was typed into the owner's chat", text[:40])
+		}
+	}
+	if w.askMarshalForProjectSummary() {
+		t.Fatal("Manual: the project summary request was typed into the owner's chat")
+	}
+	w.wakeMarshalAfterAccept()
+	if echoes() != 0 {
+		t.Fatal("Manual: the browser Accept nudge was typed into the owner's chat")
+	}
+	told := false
+	for _, n := range w.noteList() {
+		if strings.Contains(n.Text, "Your Accept of the architecture waits in the Marshal's inbox") {
+			told = true
+		}
+	}
+	if !told {
+		t.Fatalf("Manual: the owner was not told the Accept waits for the Marshal's next turn: %+v", w.noteList())
+	}
+	// A request from the page waits in the inbox, and the page is told why
+	// no answer came.
+	waitCtx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+	_, err := w.forwardArchitectureRequest(waitCtx, app.ArchitectureRequest{ID: "REQ-1", Type: "comment", Revision: "1", Text: "why two services?"})
+	cancel()
+	if !errors.Is(err, errArchitectureRequestWaitsInManual) || echoes() != 0 {
+		t.Fatalf("Manual: page request: err %v, typed %d", err, echoes())
+	}
+	if inbox, readErr := os.ReadFile(filepath.Join(w.runtime.ProjectRoot(), marshalInboxFile)); readErr != nil || !strings.Contains(string(inbox), "why two services?") {
+		t.Fatalf("Manual: the request is not in the Marshal's inbox: %v", readErr)
+	}
+	setWorkModeQuietly(t, w, marshal.WorkModeAuto)
+	if !w.ownerNoticeToMarshal(ctx, architectureRequestNudge) || echoes() != 1 {
+		t.Fatal("Auto: the owner's request was not forwarded to the chat")
+	}
+	w.commandWG.Wait()
+}
+
 // In Manual the docked chat's A answer is the provider CLI's own "always
 // allow": later asks for the same tool (a shell command by its first two
 // words) in this chat session are decided without asking again. A Git
@@ -496,6 +599,36 @@ func TestManualSessionGrantDecidesLaterAsksButNotGitWrites(t *testing.T) {
 	w.commandWG.Wait()
 	if decided("c2") {
 		t.Fatal("a Git write was decided without the owner")
+	}
+	// A grant for a Git read does not decide a Git write spelled with a
+	// global option, nor a subcommand that throws work away.
+	w.routeChatAsk(bash("g1", "git -C . status"))
+	answerA("g1")
+	for i, command := range []string{"git -C . clean -fdx", "git -C . restore --source=HEAD~9 .", "git -C . config core.hooksPath /tmp/h"} {
+		id := fmt.Sprintf("g%d", i+2)
+		w.routeChatAsk(bash(id, command))
+		w.commandWG.Wait()
+		if decided(id) {
+			t.Fatalf("a grant for git status decided %q", command)
+		}
+	}
+	// A grant for a file tool covers the project's files, not a file
+	// outside it or an agent's settings.
+	write := func(id, path string) chattransport.PermissionAsk {
+		input, _ := json.Marshal(map[string]string{"file_path": path, "content": "x"})
+		return chattransport.PermissionAsk{ID: id, Provider: "claude", ToolName: "Write", Input: input, Summary: chattransport.OneLine(path, 160)}
+	}
+	w.routeChatAsk(write("f1", filepath.Join(root, "README.md")))
+	answerA("f1")
+	w.routeChatAsk(write("f2", filepath.Join(root, "docs", "guide.md")))
+	orderWaitFor(t, "the session grant for a project file", func() bool { return decided("f2") })
+	for i, path := range []string{filepath.Join(t.TempDir(), "authorized_keys"), filepath.Join(root, ".claude", "settings.json"), filepath.Join(root, ".githooks", "pre-commit")} {
+		id := fmt.Sprintf("f%d", i+3)
+		w.routeChatAsk(write(id, path))
+		w.commandWG.Wait()
+		if decided(id) {
+			t.Fatalf("a grant for README.md decided a write to %s", path)
+		}
 	}
 	// At the permission boundary a standing grant (run or session) is not
 	// the owner's answer to a Git write.

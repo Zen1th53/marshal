@@ -77,18 +77,20 @@ func (w *Workspace) noteRunClosed(prev, cur *MarshalPanel) {
 	if prev == nil || prev.RunID != cur.RunID || prev.Board.Run.State == marshal.Closed {
 		return
 	}
-	w.openNextCard(head, manualUnverifiedDelivery(cur.run))
 	// In the default edition's Manual mode the owner closed the run
-	// himself and already has its reply: the card on the Board is the
-	// whole report, and nothing is typed into the chat.
+	// himself and already has its reply: the Board shows the run as done
+	// and asks nothing (no "what next?" card on From you, which a live
+	// trial read as a decision the owner had not asked about), and nothing
+	// is typed into the chat.
 	if manualRunClosedQuietly(cur.run) {
 		return
 	}
+	w.openNextCard(head, manualUnverifiedDelivery(cur.run))
 	w.tellMarshalRunClosed(cur)
 }
 
-// manualRunClosedQuietly reports whether a closed run sends the chat no
-// notice: a Manual run in the default edition.
+// manualRunClosedQuietly reports whether a closed run opens no "what next?"
+// card and sends the chat no notice: a Manual run in the default edition.
 func manualRunClosedQuietly(run marshal.Run) bool {
 	return marshal.ManualSafeguardsOptional && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual
 }

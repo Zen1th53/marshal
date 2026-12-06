@@ -270,7 +270,13 @@ type Workspace struct {
 	say sayState
 	// stopAsk is set while the Board asks whether Ctrl+X should stop all
 	// workers; a second Ctrl+X stops them, any other key keeps them.
-	stopAsk atomic.Bool
+	// stopAskArm is when the question was asked and stopAskSeq the footer
+	// that showed it: the second Ctrl+X counts only a moment after the
+	// first, while the question is still on screen (ctrlXConfirms). The
+	// input loop alone reads and writes the two.
+	stopAsk    atomic.Bool
+	stopAskArm keyArm
+	stopAskSeq uint64
 	// notes is what happened in the background (re-deliveries, alerts,
 	// verify results) as the Board's Activity shows it.
 	notes boardNotes
@@ -319,6 +325,19 @@ type Workspace struct {
 		card     *nextCard
 		shownFor string
 		toldFor  string
+	}
+	// runTold is what the Marshal chat was told about the run's progress
+	// (marshal_run_notices.go): the run it was told started, and the pause
+	// it was told of last, so a re-published panel says nothing twice; and
+	// how many times in a row the run paused for the same cause.
+	runTold struct {
+		mu        sync.Mutex
+		started   string
+		pausedRun string
+		paused    marshal.Pause
+		ranSince  bool
+		cause     string
+		times     int
 	}
 	// guard is the plan-only guard's baseline and alert (board_guard.go);
 	// guardSource replaces git status and guardTell the delivery to the
@@ -1294,7 +1313,40 @@ func (w *Workspace) runRawTerminal(ctx context.Context) error {
 }
 
 // stopAskNote is the question the Board's first Ctrl+X asks.
-const stopAskNote = "Stop all workers? Ctrl+X again stops them (the Marshal and the run stay). Any other key keeps them."
+const stopAskNote = "Stop all workers? Ctrl+X again stops them: press it a moment later (the Marshal and the run stay). Any other key keeps them."
+
+// stopAskWindow is how long the Ctrl+X question waits for its answer; after
+// it a Ctrl+X asks again.
+const stopAskWindow = 10 * time.Second
+
+// ctrlXStep says what a Ctrl+X does now.
+type ctrlXStep int
+
+const (
+	ctrlXAsk     ctrlXStep = iota // no question is open (or it lapsed): ask
+	ctrlXTooSoon                  // the question was just asked: a repeat or a bounce
+	ctrlXStop                     // the deliberate second press
+)
+
+// ctrlXConfirms judges a Ctrl+X while the stop question may be open. The
+// second press stops only when it is no burst, comes at least confirmPause
+// after the first and within stopAskWindow of it, and the footer still shows
+// the question: a held key (auto-repeat), a bounce, or a press long after
+// the question left the screen never stops every worker.
+func (w *Workspace) ctrlXConfirms(event KeyEvent) ctrlXStep {
+	if !w.stopAsk.Load() {
+		return ctrlXAsk
+	}
+	a := w.stopAskArm
+	at := keyTime(event)
+	if w.outputSeq.Load() != w.stopAskSeq || at.Sub(a.at) > stopAskWindow {
+		return ctrlXAsk
+	}
+	if event.Burst || !event.At.IsZero() && event.At.Sub(a.at) < confirmPause {
+		return ctrlXTooSoon
+	}
+	return ctrlXStop
+}
 
 // handleTerminalKey routes one key the way the raw terminal loop does:
 // overlays first, then the Board, the inbox, navigation, the palette and
@@ -1385,10 +1437,15 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 	}
 
 	// Any key but a second Ctrl+X answers the stop question with "keep".
-	if event.Type != KeyCtrlX && event.Type != KeyMouse && event.Type != KeyUnknown && w.stopAsk.Swap(false) {
+	// Once the question has left the footer the key is itself again.
+	if event.Type != KeyCtrlX && event.Type != KeyMouse && event.Type != KeyUnknown && w.stopAsk.Swap(false) && w.outputSeq.Load() == w.stopAskSeq {
 		w.setOutput("Still here. Nothing was stopped.", false)
 		w.renderFullView()
 		return false
+	}
+	// A click answers it with "keep" too, and then does what it clicks.
+	if event.Type == KeyMouse && !event.MouseRelease && event.MouseButton&32 == 0 {
+		w.stopAsk.Store(false)
 	}
 
 	// Typed text on the Board is never run as Board keys, and it cancels
@@ -1488,13 +1545,22 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		// Stop all workers, never the Marshal. The first Ctrl+X asks and a
 		// second one stops: a single press typed by habit (it is OpenCode's
 		// leader key) used to stop every worker at once.
-		if !w.stopAsk.Swap(true) {
-			w.setOutput(stopAskNote, false)
+		// The second counts only a moment after the first and while the
+		// question is still shown: a held key or a bounce does not stop.
+		switch w.ctrlXConfirms(event) {
+		case ctrlXStop:
+			w.stopAsk.Store(false)
+			w.runCommand(ctx, "/stop all")
+		case ctrlXTooSoon:
+			w.stopAsk.Store(false)
+			w.setOutput("That Ctrl+X came too soon, so nothing was stopped. Press Ctrl+X, then Ctrl+X again a moment later.", false)
 			w.renderFullView()
-			return false
+		default:
+			w.stopAsk.Store(true)
+			w.setOutput(stopAskNote, false)
+			w.stopAskArm, w.stopAskSeq = w.armKey(event), w.outputSeq.Load()
+			w.renderFullView()
 		}
-		w.stopAsk.Store(false)
-		w.runCommand(ctx, "/stop all")
 		return false
 	}
 	if w.handleBoardMouse(ctx, event) {

@@ -40,33 +40,19 @@ func TestMarshalLaunchHiddenProtocolMatrix(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer dir.remove()
-				opening := marshalKickoffArgs(provider)
-				if provider == "antigravity" {
-					for _, a := range args {
-						if a == "--prompt-interactive" || a == marshalKickoff || a == marshalKickoffContinue {
-							t.Fatalf("antigravity carried an automatic opening turn: %q", args)
-						}
-					}
-				} else {
-					if strings.Join(args[len(args)-len(opening):], "\x00") != strings.Join(opening, "\x00") {
-						t.Fatalf("wrong kickoff: %q", args)
-					}
-					if containsMarshalProtocol(args[len(args)-1]) {
-						t.Fatal("protocol in visible opening")
-					}
+				if turn := openingTurnArg(args); turn != "" {
+					t.Fatalf("%s carried an automatic opening turn %q: %q", provider, turn, args)
 				}
 				var hidden string
 				switch provider {
 				case "codex":
-					if args[0] != "-c" || !strings.HasPrefix(args[1], "developer_instructions=") {
+					if hidden = hiddenInstructionArg(provider, args); hidden == "" {
 						t.Fatal("missing developer instructions")
 					}
-					hidden = strings.TrimPrefix(args[1], "developer_instructions=")
 				case "claude":
-					if args[0] != "--append-system-prompt" {
+					if hidden = hiddenInstructionArg(provider, args); hidden == "" {
 						t.Fatal("missing system prompt")
 					}
-					hidden = args[1]
 				default:
 					data, err := os.ReadFile(dir.file())
 					if err != nil {
@@ -327,8 +313,19 @@ func TestMarshalHiddenInstructionsSurviveLastProviderOverride(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if args[1] != base[1] || !strings.HasPrefix(args[3], base[3]+"\n\nMARSHAL PROTOCOL\nmandatory") {
-				t.Fatal("protocol dropped behind last provider override")
+			// The edition may add its own launch settings around the
+			// provider's, so find the two overrides by value, not by place.
+			first, last := -1, -1
+			for i, arg := range args {
+				if arg == base[1] {
+					first = i
+				}
+				if strings.HasPrefix(arg, base[3]) {
+					last = i
+				}
+			}
+			if first < 0 || last < first || !strings.HasPrefix(args[last], base[3]+"\n\nMARSHAL PROTOCOL\nmandatory") {
+				t.Fatalf("protocol dropped behind last provider override: %q", args)
 			}
 		})
 	}
@@ -436,9 +433,9 @@ func TestPeerInboxOpeningScrubsOldProtocol(t *testing.T) {
 
 // TestMarshalProtocolNeverVisibleInProviderChatTurn enforces that the Marshal's
 // protocol instructions and saved project intake are never exposed as a visible
-// turn in the provider chat (e.g. U5-reopened finding). Fresh launches must use
-// a neutral opening turn ("Hello."), and launches with saved intake must use
-// "Hello again." with the intake delivered exclusively through the hidden instruction channel.
+// turn in the provider chat. A launch carries no opening turn at all, fresh or
+// with saved intake: the hidden instructions say the chat opens empty, define no
+// opening cue, and are the only place the saved intake is delivered.
 func TestMarshalProtocolNeverVisibleInProviderChatTurn(t *testing.T) {
 	protocol, err := marshalRoleBriefing([]string{"codex"}, marshal.DefaultSettings(), marshal.Standard)
 	if err != nil {
@@ -468,42 +465,27 @@ func TestMarshalProtocolNeverVisibleInProviderChatTurn(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if provider == "antigravity" {
+				if turn := openingTurnArg(args); turn != "" {
+					t.Fatalf("%s carried an automatic turn %q: %q", provider, turn, args)
+				}
+				if provider == "opencode" || provider == "antigravity" {
 					for _, a := range args {
-						if a == "--prompt-interactive" || a == marshalKickoff || a == marshalKickoffContinue ||
-							strings.Contains(a, "Uzbek") || strings.Contains(a, "Begin at step") ||
-							strings.Contains(a, "MARSHAL PROTOCOL") {
-							t.Fatalf("antigravity carried an automatic turn or leaked intake: %q", args)
+						if strings.Contains(a, "Uzbek") || strings.Contains(a, "Begin at step") || strings.Contains(a, "MARSHAL PROTOCOL") {
+							t.Fatalf("%s leaked intake or protocol into argv: %q", provider, args)
 						}
-					}
-				} else {
-					visibleOpening := args[len(args)-1]
-					wantOpening := "Hello."
-					if mode != "fresh" {
-						wantOpening = "Hello again."
-					}
-					if visibleOpening != wantOpening {
-						t.Fatalf("visible opening = %q, want %q", visibleOpening, wantOpening)
-					}
-					if strings.Contains(visibleOpening, "{") || strings.Contains(visibleOpening, "Uzbek") ||
-						strings.Contains(visibleOpening, "Begin at step") || strings.Contains(visibleOpening, "protocol") ||
-						strings.Contains(visibleOpening, "intake") {
-						t.Fatalf("protocol or JSON leaked into visible opening: %q", visibleOpening)
 					}
 				}
 				// Verify hidden instruction channel delivery
 				var hidden string
 				switch provider {
 				case "codex":
-					if args[0] != "-c" || !strings.HasPrefix(args[1], "developer_instructions=") {
+					if hidden = hiddenInstructionArg(provider, args); hidden == "" {
 						t.Fatal("missing developer instructions")
 					}
-					hidden = strings.TrimPrefix(args[1], "developer_instructions=")
 				case "claude":
-					if args[0] != "--append-system-prompt" {
+					if hidden = hiddenInstructionArg(provider, args); hidden == "" {
 						t.Fatal("missing system prompt")
 					}
-					hidden = args[1]
 				default:
 					content, err := os.ReadFile(dir.file())
 					if err != nil {
@@ -511,8 +493,11 @@ func TestMarshalProtocolNeverVisibleInProviderChatTurn(t *testing.T) {
 					}
 					hidden = string(content)
 				}
-				if !strings.Contains(hidden, `"Hello."`) || !strings.Contains(hidden, `"Hello again."`) {
-					t.Fatal("hidden protocol does not define neutral start cues")
+				if !strings.Contains(hidden, "MARSHAL sends no opening message") {
+					t.Fatal("hidden protocol does not say the chat opens empty")
+				}
+				if strings.Contains(hidden, `"`+marshalKickoff+`"`) || strings.Contains(hidden, `"`+marshalKickoffContinue+`"`) {
+					t.Fatal("hidden protocol still defines an opening cue")
 				}
 				if !strings.Contains(hidden, "MARSHAL PROTOCOL") {
 					t.Fatal("protocol missing from hidden instructions")

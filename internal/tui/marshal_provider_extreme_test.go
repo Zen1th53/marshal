@@ -64,9 +64,7 @@ func TestExtremeOpenCodeMarshalSelectionProtocolKickoffAndResume(t *testing.T) {
 			if err != nil || provider != "opencode" || service.ModelProvider != "opencode" {
 				t.Fatalf("service: %s %v", provider, err)
 			}
-			opening := "Hello."
 			if saved {
-				opening = "Hello again."
 				if err := w.saveMarshalIntake(marshalIntake{Language: "Uzbek"}); err != nil {
 					t.Fatal(err)
 				}
@@ -102,8 +100,9 @@ func TestExtremeOpenCodeMarshalSelectionProtocolKickoffAndResume(t *testing.T) {
 			}
 			defer dir.remove()
 			a := &activeTmuxAgent{args: args, env: env, briefingDir: dir}
-			if !reflect.DeepEqual(a.args, []string{"--prompt", opening}) {
-				t.Fatalf("kickoff: %q", a.args)
+			// OpenCode opens with no --prompt: the chat waits for the owner.
+			if len(a.args) != 0 {
+				t.Fatalf("launch carries an opening turn: %q", a.args)
 			}
 			checkHidden := func(a *activeTmuxAgent) {
 				t.Helper()

@@ -92,9 +92,11 @@ func renderHomePage(v boardVisual, b vm.Board, page string, st *pageState, cols,
 	}
 
 	head := []string{v.homeHeader(b.Top, cols), v.pageTabs(page, cols)}
-	bottom := 1
+	status := v.statusRows(cols, rows)
+	under := max(1, len(status))
+	bottom := under
 	if rows >= 4 {
-		bottom = 2
+		bottom++
 	}
 	room := max(0, rows-bottom-len(head))
 	if room == 0 {
@@ -136,7 +138,7 @@ func renderHomePage(v boardVisual, b vm.Board, page string, st *pageState, cols,
 		}
 		lines[len(head)+i] = PadCell(row, cols)
 	}
-	if bottom == 2 {
+	if bottom > under {
 		keys := pageKeysLong
 		if VisibleLen(" "+keys) > cols {
 			keys = pageKeysShort
@@ -144,14 +146,9 @@ func renderHomePage(v boardVisual, b vm.Board, page string, st *pageState, cols,
 		if more := len(left) - st.scroll - room; more > 0 {
 			keys = fmt.Sprintf("+%d below · ", more) + keys
 		}
-		lines[rows-2] = PadCell(v.fg("dim", " "+Truncate(keys, cols-1)), cols)
+		lines[rows-bottom] = PadCell(v.fg("dim", " "+Truncate(keys, cols-1)), cols)
 	}
-	if v.status == "" {
-		v.status = v.inboxPrompt
-	}
-	if v.status != "" {
-		lines[rows-1] = PadCell(" "+Truncate(v.status, cols-1), cols)
-	}
+	copy(lines[rows-under:], status)
 	if !v.unicode() {
 		return v.ascii(lines, cols)
 	}
@@ -322,7 +319,8 @@ func runSideLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 	if len(b.Activity) == 0 {
 		out = append(out, pageLine{text: "nothing yet"})
 	}
-	for _, e := range b.Activity[max(0, len(b.Activity)-6):] {
+	// The six latest: Activity is newest first (flowActivity).
+	for _, e := range b.Activity[:min(len(b.Activity), 6)] {
 		out = append(out, pageLine{text: eventText(e)})
 	}
 	out = append(out, pageLine{}, v.section("MARSHAL"))
@@ -655,7 +653,11 @@ func homeTasks(b vm.Board) []string {
 		if t.State == "merged" {
 			continue
 		}
-		s := t.ID + " " + t.State
+		state := t.State
+		if state == "review" {
+			state = "in review"
+		}
+		s := t.ID + " " + state
 		if t.Waiting != nil {
 			s += " (" + firstSet(t.Waiting.Code, t.Waiting.Label) + ")"
 		} else if t.Note != "" {
