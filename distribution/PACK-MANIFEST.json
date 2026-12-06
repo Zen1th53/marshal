@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "b1aac7775878e699a83fc2b5fb67bb87171e518a4215e21d07fd28c3220d6ad9",
-      "bytes": 56345
+      "sha256": "3ede60d660aaccfe066112c61f1b02e9ffbf25d29476fd77c6d60d800c01705b",
+      "bytes": 56350
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -611,8 +611,8 @@
     },
     {
       "path": "docs/memory-and-mcp.md",
-      "sha256": "84eb24386be92c542bca813077bd780cb829f749d143f4e01ddf8514d8d64560",
-      "bytes": 16942
+      "sha256": "6e4ac3ea0d148f1b64f0da384699d070d17edf115e97c4ca19dcf8cf33766060",
+      "bytes": 17070
     },
     {
       "path": "docs/providers.md",

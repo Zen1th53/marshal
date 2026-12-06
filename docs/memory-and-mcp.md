@@ -93,15 +93,15 @@ The Marshal and workers are not meant to confirm memory. The protocol tells the 
 you to confirm on the Web Board Memory tab or the Board's Memory view, and never names a command
 for it.
 
-**What the terminal check is, and what it is not.** It stops careless and protocol-driven use: an
-agent that runs `marshal memory confirm` from a tool call has no terminal and is refused. It is
-not a security boundary. Any program running as your OS user can open a pseudo-terminal, read the
+**What the terminal check is, and what it is not.** It stops careless and protocol-driven use:
+when an agent's tool runs `marshal memory confirm` without a terminal, the command is refused. It
+is not a security boundary. Any program running as your OS user can open a pseudo-terminal, read the
 ID characters from the prompt and type them, and that passes the check. Such a program could also
 write Marshal's owner-only state database directly. The Board keys and the Web Board session
-prove the same thing: that the request comes from your OS user, not that you pressed the key. The
-real boundary is the OS account. In the default edition agents run as your user with no OS
-sandbox around them, so an agent that is determined to confirm memory can. To keep an agent away
-from owner memory, run it as a different OS user.
+prove at most that the request comes from your OS user (a Web Board link works for whoever holds
+it), not that you pressed the key. The real boundary is the OS account. In the default edition
+agents run as your user with no OS sandbox around them, so an agent that is determined to confirm
+memory can; Marshal offers no mode that runs agents as another OS user.
 
 A confirm can also set the category (`--category=` on the CLI). Each confirm is bound to the
 record's revision and content digest. If the record changed since you read it, the confirm is
@@ -199,10 +199,11 @@ The governed edition has no project contract, so these changes never make a cont
   `off`). `project-doc` is retired: a launch with it delivers the briefing through the private
   channel instead and writes nothing into the project's documents. `/memory inject preview` shows the briefing, and `/memory peers` chooses which
   agents' work is shared.
-- **Where the briefing travels.** Claude Code gets it as a command-line argument
-  (`--append-system-prompt`) and Codex as one too (`-c developer_instructions=`); neither CLI
-  takes these instructions from a file Marshal could keep private. The `prompt` channel passes it
-  as a command-line argument for every provider. While such a session runs, its command line
+- **Where the briefing travels.** Marshal passes it to Claude Code and to Codex as a command-line
+  argument (`--append-system-prompt`, `-c developer_instructions=`), and the `prompt` channel
+  passes it as a command-line argument for every provider. The Marshal chat's own instructions
+  reach Claude Code and Codex the same way, including a provider-switch handoff's list of
+  confirmed memory (category, title and ID). While such a session runs, its command line
   holds the Project memory section (up to 3 KiB of confirmed decisions, requirements and
   preferences) and the other agents' session excerpts (up to 8 KiB). Every process of your user
   can read a command line, and so can other local accounts: on macOS with `ps`, on Linux with `ps`

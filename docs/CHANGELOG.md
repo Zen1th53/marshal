@@ -45,9 +45,9 @@
   code block, so transcript text cannot pose as a briefing section; the
   provider, session ID and branch in each session heading are flattened to
   one line for the same reason. It skips rejected records and the Marshal's
-  role-turn stubs. Claude Code and Codex take the briefing as a command-line
-  argument, so while such a session runs other local accounts can read its
-  confirmed memory with `ps`; see Memory and MCP.
+  role-turn stubs. Marshal passes the briefing to Claude Code and Codex as a
+  command-line argument, so while such a session runs other local accounts
+  can read its confirmed memory with `ps`; see Memory and MCP.
 - **The provider-switch handoff lists confirmed project memory.**
 - **Workers keep confirmed memory.** Owner-confirmed decisions,
   requirements and preferences are never dropped for optional recall,
@@ -66,8 +66,8 @@
   commands. This stops careless and protocol-driven use only, not a
   determined agent: any program running as your OS user can open a
   pseudo-terminal and pass the check, and could also write the state database
-  directly. The Board and the Web Board are same-user surfaces in the same
-  way; the real boundary is the OS account.
+  directly. The Board and the Web Board prove at most the same OS user; the
+  real boundary is the OS account.
 - **`marshal memory tombstone` needs `--reason`**, as the Web Board does, and
   its `--dry-run` reads the record and makes the same checks.
 - **`memory status` says `saved_candidates` and `mandatory_estimate`.** The
