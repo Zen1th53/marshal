@@ -28,6 +28,9 @@
   pane", which is whichever terminal was used last: another project's Board
   could appear in this one. Every target now names this project's session
   exactly or an exact window or pane.
+- **A note about a step goes when the step does.** When From you moved on
+  to the next step, the footer kept what it said about the old one (and a
+  question `y` asked about it stayed open); both now clear.
 - **Worker counts agree.** The Run page counted every task the run still
   called dispatched, so a worker whose window was gone showed there while
   the header said fewer workers; both now count the live workers.

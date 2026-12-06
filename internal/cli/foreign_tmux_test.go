@@ -62,7 +62,7 @@ esac
 		if strings.Contains(line, "new-session -d -s "+session) {
 			newAt = line
 		}
-		if strings.Contains(line, "attach-session -t "+session) {
+		if strings.Contains(line, "attach-session -t ="+session) {
 			attachAt = line
 		}
 	}

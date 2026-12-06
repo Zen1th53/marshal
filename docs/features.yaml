@@ -4156,7 +4156,7 @@ features:
     web: []
     tui:
       - routeOrCommand: q
-        anchor: 'w.requestQuit(ctx)'
+        anchor: 'w.requestQuitKey(ctx, event)'
         kind: control
 
   - id: L11

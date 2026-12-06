@@ -84,6 +84,10 @@ type boardTyping struct {
 	// ask is a step a single key asked about (y): only a deliberate Enter
 	// does it.
 	ask *keyAsk
+	// fromYou is the From-you line the Board last showed, and fromYouSeq
+	// the footer's output sequence then (noteFromYou).
+	fromYou    string
+	fromYouSeq uint64
 }
 
 // keyAsk is the step a key asked about: when, what the question named, and
@@ -522,4 +526,44 @@ func (w *Workspace) handleKeyAsk(event KeyEvent) bool {
 		w.setOutput(boardTakenBackNote, false)
 	}
 	return true
+}
+
+// noteFromYou follows the From-you line, the step that waits for the owner.
+// When it changes, what was said about the old step goes: a question y
+// asked about it, and a footer answer older than the change, which would
+// otherwise stay on the Board about a step that is no longer there. It
+// reports whether it cleared the footer.
+func (w *Workspace) noteFromYou(line string) bool {
+	g := &w.typing
+	seq := w.outputSeq.Load()
+	if line == g.fromYou {
+		g.fromYouSeq = seq
+		return false
+	}
+	changed, before := g.fromYou != "", g.fromYouSeq
+	g.fromYou, g.fromYouSeq = line, seq
+	if !changed {
+		return false
+	}
+	g.ask = nil
+	if seq != before || seq == w.boardUI.ackSeq {
+		// Something was said since the last paint (the step's own result),
+		// or nothing is shown: keep it.
+		return false
+	}
+	w.mu.RLock()
+	last := w.state.LastOutput
+	w.mu.RUnlock()
+	w.boardUI.ack, w.boardUI.ackSeq = last, seq
+	return true
+}
+
+// footerShowsAnswer reports whether the footer line shows the last answer:
+// no line, question or armed key takes it (board_live.go's status order).
+func (w *Workspace) footerShowsAnswer() bool {
+	if w.composer.Text() != "" || w.say.open.Load() || w.interruptArmed || w.boardUI.retryArmed != "" {
+		return false
+	}
+	kind, _ := w.quitAsking()
+	return kind == quitAskNone
 }

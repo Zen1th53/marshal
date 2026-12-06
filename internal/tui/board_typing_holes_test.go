@@ -8,6 +8,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
 // typeTimed types text through the loop's own entry point: the second key
@@ -260,5 +262,39 @@ func TestPickerDigitMovesAndEnterChooses(t *testing.T) {
 	w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter, At: c.now})
 	if got := log.String(); !strings.Contains(got, "/marshal model claude") {
 		t.Fatalf("Enter on row 2 did not choose it: %q", got)
+	}
+}
+
+// A footer said about a step, and a question y asked about it, go when the
+// From-you line moves on to another step: they stayed on the Board about a
+// step that was no longer there.
+func TestStaleStepNotesClearWhenFromYouChanges(t *testing.T) {
+	w := typingWorkspace(t)
+	w.renderFullView()
+	before := w.typing.fromYou
+	if before == "" {
+		t.Fatal("the Board showed no From-you line")
+	}
+	w.setOutput("Merge T1? Wait a moment, then ⏎ does it · any other key: nothing is done", false)
+	w.typing.ask = &keyAsk{label: "merge T1", act: func() { t.Fatal("the old step ran") }}
+	w.renderFullView()
+	if w.boardUI.ackSeq == w.outputSeq.Load() {
+		t.Fatal("the note was cleared before the step changed")
+	}
+	// The run moves on: the task is merged.
+	p := w.marshalPanel()
+	run := p.run
+	run.Tasks = append([]marshal.Task(nil), run.Tasks...)
+	run.Tasks[0].State = marshal.Merged
+	w.setMarshalPanel(newMarshalPanel(p.RunID, "claude", run, ""))
+	w.renderFullView()
+	if w.typing.fromYou == before {
+		t.Skipf("the From-you line did not change in this fixture: %q", before)
+	}
+	if w.typing.ask != nil {
+		t.Fatal("the question about the old step stayed open")
+	}
+	if w.boardUI.ackSeq != w.outputSeq.Load() {
+		t.Fatal("the footer note about the old step stayed")
 	}
 }

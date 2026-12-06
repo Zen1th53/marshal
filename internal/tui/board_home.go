@@ -314,6 +314,10 @@ func (w *Workspace) paintHome(v boardVisual, cols, rows int) []string {
 	if b.Top.Clock.IsZero() {
 		b.Top.Clock = v.now
 	}
+	if w.noteFromYou(b.NowLine.FromYou) && w.footerShowsAnswer() {
+		// The step changed: the footer said something about the old one.
+		v.status = ""
+	}
 	if ui := &w.boardUI; ui.decisionFocus != "" && focusedCardGone(ui.decisionFocus, b) {
 		// The focused card was settled or went away: the Board goes back
 		// to Home by itself and says so, never leaving the owner on an
