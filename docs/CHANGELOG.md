@@ -140,6 +140,32 @@
 
 ### Changed
 
+- **Manual worker orders no longer wait for each other (default edition).**
+  Each order the Marshal chat places is its own run, so the next order is
+  taken while earlier ones build, wait for you or were never reviewed, and
+  their builds run side by side. Before, an order was refused until the
+  previous one was reviewed or accepted, or while a build ran. A busy answer
+  to an order no longer suggests `/marshal stop`.
+- **Merge puts an order on your branch (default edition).** `/marshal merge
+  <task>` (or "merge order-1" in the chat) accepts a hand-in nobody reviewed,
+  records that acceptance as one without review, and delivers the run at once:
+  review and `/marshal close` are optional. The delivery lands on your branch
+  as it is now, even when it moved since the order started (your own commits,
+  another order delivered first) or has uncommitted changes Git can keep; a
+  branch that changed the same files stops it, says so and changes nothing.
+  The Board's **From you** line names the merge as a built order's next step,
+  and the Web Board offers **Integrate** on a hand-in.
+- **Orders may be plain language (default edition).** Only what to do is
+  required. A missing title, acceptance criterion or check is filled in; an
+  order without files may change any top-level file or folder the project
+  tracks; an order without a check builds without running one instead of an
+  invented check.
+- **No provider check before an order's build (default edition).** A worker
+  provider MARSHAL never checked no longer costs a model call before the
+  build, nor refuses it: the build starts in reduced mode, as the provider's
+  own CLI would, and the decision record says so. The governed edition and
+  Auto mode keep their checks and gates.
+
 - **Plain-word Manual results.** Build, review, merge, check and close answer
   with what happened and the next step, never a bare code.
 - **Help lists the Manual keys.** `?` lists Shift+A / Shift+M and the Manual

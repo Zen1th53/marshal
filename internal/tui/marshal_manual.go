@@ -64,11 +64,16 @@ func (w *Workspace) manualPlanningCommand(ctx context.Context, stage, text strin
 	if !manual {
 		return "", marshal.ErrManualWorkModeUnavailable
 	}
-	release, refusal := w.beginManualStage(stage)
-	if refusal != "" {
-		return "", plainSentence(refusal, nil)
+	// A default-edition order is its own run: it never races a planning
+	// stage's plan, so it neither waits for one nor is refused while one
+	// runs (runManualOrder admits orders one at a time).
+	if stage != manualOrderStage || !marshal.ManualSafeguardsOptional {
+		release, refusal := w.beginManualStage(stage)
+		if refusal != "" {
+			return "", plainSentence(refusal, nil)
+		}
+		defer release()
 	}
-	defer release()
 	if w.executionClient != nil && w.executionHost == nil {
 		goal, err := w.manualGoal(ctx)
 		if err != nil && !errors.Is(err, model.ErrGoalNotFound) {
@@ -377,6 +382,12 @@ func (w *Workspace) manualRunCommand(ctx context.Context, stage string, args []s
 			return "", err
 		}
 	}
+	if task != "" && marshal.ManualSafeguardsOptional {
+		// Each default-edition order is its own run: the task names it.
+		if owner, ok := w.manualTaskRun(ctx, id, task); ok {
+			id = owner
+		}
+	}
 	record, err := w.store.GetMarshalRun(ctx, w.runtime.ProjectID(), id)
 	if err != nil {
 		return "", err
@@ -405,14 +416,29 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 		return "", err
 	}
 	if runID != id {
-		return "", model.ErrConflict
+		// Default-edition orders run side by side: a function the owner
+		// names for another order's run goes to that run. The session's
+		// service serves every run of the project.
+		if !marshal.ManualSafeguardsOptional {
+			return "", model.ErrConflict
+		}
+		if _, err := service.Snapshot(ctx, id); err != nil {
+			return "", err
+		}
 	}
 	runCtx, holder, cancel, err := w.reserveMarshalOperationAs(ctx, marshal.OperationHolder{RunID: id, TaskID: task, Kind: stage, Title: "Manual " + stage})
 	if err != nil {
 		return "", err
 	}
 	keepNativeTurn := false
-	defer func() { m.finishHolder(holder, cancel, keepNativeTurn) }()
+	detached := func() {}
+	defer func() {
+		if !m.finishHolder(holder, cancel, keepNativeTurn) {
+			// The build gave up the reservation when its worker started.
+			detached()
+			cancel()
+		}
+	}()
 	stop := context.AfterFunc(ctx, ownerStop(ctx, cancel))
 	defer stop()
 	// The operation context has its own cancellation, so carry the runtime
@@ -426,6 +452,11 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 		runCtx = app.WithManualBuildHooks(runCtx, func() {
 			began.Store(true)
 			w.clearManualRefusal(id, task)
+			if marshal.ManualSafeguardsOptional {
+				// Default edition: the worker runs on its own; the owner's
+				// next order or function does not wait for it.
+				detached = m.detachHolder(holder, cancel)
+			}
 		}, nil)
 	}
 	stopProgress := w.trackManualBuild(m, service, id, provider, stage, task)
@@ -532,4 +563,44 @@ func (w *Workspace) rebriefMarshalChatForMode(ctx context.Context, mode string, 
 		return
 	}
 	w.RecordActivity("The Marshal chat restarted with the " + mode + " mode briefing.")
+}
+
+// manualTaskRun is the run holding task: current when it has the task,
+// otherwise the project's open Manual run that does, else its latest closed
+// one (a merge asked again there only says it is delivered).
+func (w *Workspace) manualTaskRun(ctx context.Context, current, task string) (string, bool) {
+	runs, err := w.store.MarshalRuns(ctx, w.runtime.ProjectID())
+	if err != nil {
+		return "", false
+	}
+	plain := make(map[string]marshal.Run, len(runs))
+	for id, record := range runs {
+		plain[id] = record.Value
+	}
+	return pickTaskRun(plain, current, task)
+}
+
+func pickTaskRun(runs map[string]marshal.Run, current, task string) (string, bool) {
+	has := func(run marshal.Run) bool {
+		for _, t := range run.Tasks {
+			if t.PlanTaskID == task {
+				return true
+			}
+		}
+		return false
+	}
+	if run, ok := runs[current]; ok && has(run) {
+		return current, true
+	}
+	found, open := "", false
+	for id, run := range runs {
+		if !has(run) || run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
+			continue
+		}
+		isOpen := run.State != marshal.Closed
+		if found == "" || isOpen && !open || isOpen == open && id > found {
+			found, open = id, isOpen
+		}
+	}
+	return found, found != ""
 }

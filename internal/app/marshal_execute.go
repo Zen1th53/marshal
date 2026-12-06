@@ -832,7 +832,7 @@ func (s *MarshalService) finish(ctx context.Context, runID string, current func(
 	// the same result again.
 	if run, err := current(); err == nil && run.State == marshal.Verifying && run.Settings.AcceptanceMode == marshal.AcceptMarshal && run.ValidCloseAuthorization() {
 		if project, err := s.Store.Project(ctx); err == nil && project.DefaultBranch != "" {
-			if err := s.deliveryPrecheck(ctx, project.DefaultBranch); err != nil {
+			if err := s.deliveryPrecheck(ctx, project.DefaultBranch, false); err != nil {
 				var stop *DeliveryStopError
 				if errors.As(err, &stop) {
 					return run, err

@@ -78,6 +78,8 @@ func (w *Workspace) webManualCapabilities(ctx context.Context) []webboard.Settin
 								addRun("review", task.PlanTaskID)
 								if marshal.ManualSafeguardsOptional {
 									addRun("accept-unreviewed", task.PlanTaskID)
+									// The merge accepts and delivers it.
+									addRun("merge", task.PlanTaskID)
 								}
 							case marshal.Accepted:
 								addRun("merge", task.PlanTaskID)

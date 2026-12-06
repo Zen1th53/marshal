@@ -80,9 +80,17 @@ type marshalSession struct {
 	// context's cause.
 	stopSource    atomic.Pointer[string]
 	nativeCancels []context.CancelFunc
-	draftCancel   context.CancelFunc
-	draftDone     chan struct{}
-	busy          bool
+	// detached holds the cancels of default-edition Manual builds that gave
+	// up the reservation once their worker started (detachHolder): other
+	// orders and functions run beside them, and /marshal stop and shutdown
+	// still reach them.
+	detached map[string]context.CancelFunc
+	// orders admits one default-edition Manual order at a time, so each gets
+	// its own task ID; it is held only while the order is saved.
+	orders      sync.Mutex
+	draftCancel context.CancelFunc
+	draftDone   chan struct{}
+	busy        bool
 	// holder names the active operation owning the reservation so busy
 	// refusals report who holds the lock and releases match by holder ID.
 	holder    *marshal.OperationHolder
@@ -1253,14 +1261,31 @@ func (m *marshalSession) currentBlocker() *marshal.OperationHolder {
 	return m.currentBlockerLocked()
 }
 
-func (m *marshalSession) busyErrorLocked(_ string) error {
+func (m *marshalSession) busyErrorLocked(kind string) error {
+	next := []string{"/marshal status", "/marshal stop"}
+	if manualOwnerKind(kind) {
+		// An owner order or Manual function waits for nothing it must stop:
+		// the receipt never steers the owner to stop the running work.
+		next = []string{"/marshal status"}
+	}
 	return marshal.NewRefusalError(marshal.RefusalReceipt{
 		Code:         marshal.RefusalCodeBusy,
 		Blocker:      m.currentBlockerLocked(),
 		Effects:      marshal.EffectsNone,
-		NextCommands: []string{"/marshal status", "/marshal stop"},
+		NextCommands: next,
 		Message:      errMarshalBusy.Error(),
 	}, errMarshalBusy)
+}
+
+// manualOwnerKind reports whether an operation kind is a Manual owner order
+// or function (the holder kinds runManualOrder and runManualRunStage use).
+// "close" is left out: an Auto close reserves under the same kind.
+func manualOwnerKind(kind string) bool {
+	switch kind {
+	case "order", "build", "build.skip-tests", "review", "accept-unreviewed", "merge", "check":
+		return true
+	}
+	return false
 }
 
 func (m *marshalSession) busyErrorIfBusy(requestedOp string) error {
@@ -1382,6 +1407,29 @@ func (m *marshalSession) finishWithNativeTurn(cancel context.CancelFunc, nativeT
 // finishHolder releases the active reservation only when holderID matches the
 // current holder (or holderID is empty for legacy callers). A mismatched
 // holderID never clears another operation's reservation.
+// detachHolder gives up a running Manual build's reservation without
+// cancelling it, so the owner's next order or function does not wait for
+// the worker (default edition). The build stays stoppable by /marshal stop
+// and shutdown until the returned done is called.
+func (m *marshalSession) detachHolder(holderID string, cancel context.CancelFunc) (done func()) {
+	m.mu.Lock()
+	if holderID == "" || m.holder == nil || m.holder.ID != holderID {
+		m.mu.Unlock()
+		return func() {}
+	}
+	if m.detached == nil {
+		m.detached = map[string]context.CancelFunc{}
+	}
+	m.detached[holderID] = cancel
+	m.mu.Unlock()
+	m.finishHolder(holderID, nil, false)
+	return func() {
+		m.mu.Lock()
+		delete(m.detached, holderID)
+		m.mu.Unlock()
+	}
+}
+
 func (m *marshalSession) finishHolder(holderID string, cancel context.CancelFunc, nativeTurnWaiting bool) bool {
 	m.mu.Lock()
 	if holderID != "" && (m.holder == nil || m.holder.ID != holderID) {
@@ -2157,7 +2205,7 @@ const (
 func (w *Workspace) noteMarshalShutdown() {
 	m := w.marshalSession()
 	m.mu.Lock()
-	if m.cancel != nil || len(m.nativeCancels) > 0 {
+	if m.cancel != nil || len(m.nativeCancels) > 0 || len(m.detached) > 0 {
 		m.stopCause = marshalStopShutdown
 		m.storeStopSource(marshalStopShutdown)
 	}
@@ -2392,12 +2440,16 @@ func (w *Workspace) marshalStopFor(cause string) string {
 	m := w.marshalSession()
 	m.mu.Lock()
 	cancel := m.cancel
-	if (cancel != nil || len(m.nativeCancels) > 0) && m.stopCause == "" {
+	if (cancel != nil || len(m.nativeCancels) > 0 || len(m.detached) > 0) && m.stopCause == "" {
 		m.stopCause = cause
 		m.storeStopSource(cause)
 	}
 	waiting := m.nativeCancels
 	m.nativeCancels = nil
+	for _, stop := range m.detached {
+		waiting = append(waiting, stop)
+	}
+	m.detached = nil
 	// A stop's action queued behind the step is dropped with it.
 	m.nextStop = nil
 	m.mu.Unlock()

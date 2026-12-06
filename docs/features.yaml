@@ -2581,12 +2581,22 @@ features:
       - internal/app/marshal_manual_order.go
       - internal/app/marshal_manual_run.go
       - internal/tui/marshal_manual_order.go
+      - internal/tui/marshal_manual.go
+      - internal/app/marshal_delivery.go
       - internal/tui/proposal_order_extreme.go
       - internal/proposalmcp/schema.go
       - internal/constitution/protocol_extreme.go
     tests:
       - internal/app.TestManualOrderStartsBuildAndFollowUpJoinsRun
+      - internal/app.TestManualOrdersRunSideBySideAndMergeDelivers
+      - internal/app.TestManualMergeDeliveryStopsOnConflictingBranch
+      - internal/app.TestManualOrderPlainLanguageDefaults
+      - internal/app.TestManualBuildStartsWithoutAProviderCheck
       - internal/tui.TestManualChatProposalStagesAndOrders
+      - internal/tui.TestManualOrderAdmittedWhileStagesAndBuildsRun
+      - internal/tui.TestDetachedBuildStaysStoppable
+      - internal/tui.TestManualBusyReceiptDoesNotNameStop
+      - internal/tui.TestManualFunctionFindsTheTasksRun
     docs:
       - docs/how-it-works.md#manual-planning
       - docs/board-and-keys.md#manual-planning-controls
