@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/projectknowledge"
 )
 
@@ -86,4 +88,44 @@ func manyArchitectureDocs(n int) map[string]string {
 		docs[fmt.Sprintf("docs/architecture/part-%03d.md", i)] = fmt.Sprintf("# Part %d\nOwns one thing.\n", i)
 	}
 	return docs
+}
+
+// A worker dispatch whose project knowledge is larger than one packet goes
+// without it, told where to read it, instead of failing.
+func TestOversizedDocsNeverFailADispatch(t *testing.T) {
+	ctx := context.Background()
+	r, dir := conformanceRuntime(t, true)
+	s := conformanceMarshalService(t, r, dir, marshal.ReviewPolicy{Conformance: marshal.ConformanceOff}, false)
+	s.ProjectContext = func(context.Context, string, string) (string, error) {
+		return "", fmt.Errorf("docs: %w", projectknowledge.ErrContextBudget)
+	}
+	worker := s.Drivers["worker"].(driver.Governed)
+	run := worker.Run
+	briefs := make(chan string, 1)
+	worker.Run = func(ctx context.Context, req driver.Request) ([]marshal.CommandRecord, error) {
+		briefs <- req.Brief
+		return run(ctx, req)
+	}
+	s.Drivers["worker"] = worker
+	if _, err := s.StartPlanning(ctx, "run-docs", "store change", marshal.Budget{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Approve(ctx, "run-docs"); err != nil {
+		t.Fatal(err)
+	}
+	d, err := s.Dispatch(ctx, "run-docs", "s1", "update store")
+	if err != nil {
+		t.Fatalf("oversized docs failed the dispatch: %v", err)
+	}
+	if _, err := s.CollectHandIn(ctx, "run-docs", d); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case brief := <-briefs:
+		if !strings.Contains(brief, "not included because the project's documentation is larger than one context packet") {
+			t.Fatalf("brief does not say where the knowledge went: %q", brief)
+		}
+	default:
+		t.Fatal("the worker never ran")
+	}
 }

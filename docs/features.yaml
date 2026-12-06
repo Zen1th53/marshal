@@ -3279,6 +3279,9 @@ features:
       - internal/app.TestCloseStopsOnArchitectureDriftBeforeTheTargetMoves
       - internal/app.TestCloseRecordsAnArchitectureBindingFailure
       - internal/app.TestMergeRecoveryAfterArchitectureChange
+      - internal/app.TestManualOrderDriftIsFlaggedNeverBlocking
+      - internal/app.TestLegacyContractReturnsOnlyAddedCrossPartUses
+      - internal/app.TestOversizedDocsNeverFailADispatch
     docs:
       - docs/how-it-works.md
       - docs/architecture-workspace.md

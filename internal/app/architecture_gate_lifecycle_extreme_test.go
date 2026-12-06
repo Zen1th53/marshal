@@ -4,14 +4,19 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/Zen1th53/marshal/internal/architectureworkspace"
+	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
 
@@ -202,9 +207,115 @@ func TestMergeRecoveryAfterArchitectureChange(t *testing.T) {
 			if boundary == "git" && state != marshal.Merged {
 				t.Fatalf("published merge not acknowledged: %s", state)
 			}
-			if boundary == "worktree" && (state != marshal.Accepted || run.Pause == nil) {
-				t.Fatalf("unpublished merge published against a changed architecture: %s %+v", state, run.Pause)
+			if boundary == "worktree" {
+				if state != marshal.Accepted || run.Pause == nil {
+					t.Fatalf("unpublished merge published against a changed architecture: %s %+v", state, run.Pause)
+				}
+				// Like any interrupted merge it waits for the owner; every later
+				// merge is staged and checked against the current architecture.
+				if !strings.Contains(run.Pause.Reason, "interrupted merge") || len(run.Pause.Resolutions) == 0 {
+					t.Fatalf("hold does not explain itself: %+v", run.Pause)
+				}
 			}
 		})
 	}
+}
+
+// A real Manual chat order that makes one part use another it may not is
+// built, reviewed, merged and delivered without a stop; the drift is flagged
+// on the Web Board and kept out of the hand-in that feeds review turns.
+func TestManualOrderDriftIsFlaggedNeverBlocking(t *testing.T) {
+	conformingReviewStub(t)
+	r, dir := conformanceRuntime(t, true)
+	exclude := filepath.Join(gitTest(t, dir, "rev-parse", "--path-format=absolute", "--git-common-dir"), "info", "exclude")
+	if err := os.WriteFile(exclude, []byte(".marshal/\n/CAPABILITIES.yaml\n/PACK-VERSION.yaml\n/RUNTIME-VERSION.yaml\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	rec, err := r.Store().GetMarshalSettings(ctx, r.ProjectID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec.Value.WorkMode = marshal.WorkModeManual
+	if _, _, err := r.Store().CommitMarshalSettings(ctx, r.ProjectID(), rec.Value, rec.Revision, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	local, err := r.OpenLocalControl(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx = local.Context(ctx)
+	service, err := r.MarshalWired(MarshalWiring{Provider: "codex", Approver: func(context.Context, string, string) (string, error) { return "owner", nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.GateState = func(context.Context, string, string) (constitution.RuntimeState, error) {
+		return constitution.RuntimeState{SandboxAvailable: true, NetworkEnforced: true, AuthorizedActor: true, EvidencePresent: true, EvidenceFresh: true, HarnessGovernance: constitution.GovernanceVerified}, nil
+	}
+	service.Drivers = map[string]driver.Driver{"codex": manualTestWorker{driver.Governed{Provider: "codex",
+		Run: func(_ context.Context, req driver.Request) ([]marshal.CommandRecord, error) {
+			return nil, os.WriteFile(filepath.Join(req.Worktree, "internal/store/s.go"), []byte("package store\nimport \"example.com/shop/internal/api\"\nvar X = 1\nvar _ = api.Y\n"), 0o600)
+		},
+		Check: func(ctx context.Context, _ driver.Request, dir, command string) marshal.CommandRecord {
+			return fixtureCheckRunner(ctx, "", "", "", dir, command)
+		}}}}
+	order := ManualOrder{Title: "Store reads the API", Instructions: "Make the store use the API.", Acceptance: []string{"file internal/store/s.go exists"}, Files: []string{"internal/store/s.go"}, Check: "test -f internal/store/s.go"}
+	result, err := r.ManualOrder(ctx, service, CommandEnvelope{ProjectID: r.ProjectIdentity(), SessionID: "session", TargetID: "GOAL-drift", IdempotencyKey: "GOAL-drift"}, "", "RUN-drift", order)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stage := func(name, task string) string {
+		t.Helper()
+		row, err := r.Store().GetMarshalRun(ctx, r.ProjectID(), result.RunID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reply, err := r.ManualRunStage(ctx, service, result.RunID, row.Revision, name, task)
+		if err != nil {
+			t.Fatalf("%s %s: %v", name, task, err)
+		}
+		return reply
+	}
+	stage("build", result.TaskID)
+	handin, err := service.Store.GetMarshalHandIn(ctx, result.RunID, result.TaskID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(handin.Value.ConformanceFindings) != 0 {
+		t.Fatalf("Manual drift reached the hand-in a review turn reads: %v", handin.Value.ConformanceFindings)
+	}
+	stage("review", result.TaskID)
+	stage("merge", result.TaskID)
+	stage("close", "")
+	run, err := service.Snapshot(ctx, result.RunID)
+	if err != nil || run.State != marshal.Closed {
+		t.Fatalf("Manual drift stopped the run: %+v %v", run.State, err)
+	}
+	snapshot, err := r.ArchitectureWorkspace(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.Drift == nil || snapshot.Drift.State != architectureworkspace.DriftDrifted || snapshot.Drift.ManualFindings == 0 {
+		t.Fatalf("Manual drift is not flagged: %+v", snapshot.Drift)
+	}
+}
+
+// conformingReviewStub is manualReviewStub for a project with an accepted
+// architecture: the stub reviewer states that the work conforms.
+func conformingReviewStub(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	review, err := json.Marshal(map[string]any{"ArchitectureVerdict": "conforms", "ArchitectureMismatches": []string{}, "Verdict": "accept", "Reviewer": "stub", "Reasons": []string{"the order criterion holds"}, "EvidenceRefs": []string{"diff"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	line, err := json.Marshal(map[string]any{"type": "item.completed", "item": map[string]string{"type": "agent_message", "text": string(review)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := fmt.Sprintf("#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then printf 'codex-cli 1.0.0\\n'; exit 0; fi\ncat >/dev/null\nprintf '%%s\\n' '{\"type\":\"thread.started\",\"thread_id\":\"stub-session\"}'\nprintf '%%s\\n' '%s'\n", line)
+	if err := os.WriteFile(filepath.Join(dir, "codex"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+"/usr/bin"+string(os.PathListSeparator)+"/bin")
 }

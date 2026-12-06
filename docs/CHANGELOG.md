@@ -151,10 +151,11 @@
   already in the code does not stop unrelated work. A failed delivery check
   stops before the target branch moves and says why.
 - **An architecture with no dependencies no longer lets every import
-  pass.** Using another part without a declared dependency now returns the
-  task even when the architecture declares none. To only record such uses
-  while the architecture is revised, set `architecture-conformance` to
-  `warn`.
+  pass.** A task that adds a use of another part without a declared
+  dependency is now returned even when the architecture declares none. Uses
+  already in the code stay recorded findings, so legacy code does not return
+  every task that touches it. To only record new uses too while the
+  architecture is revised, set `architecture-conformance` to `warn`.
 - **Tasks keep their write limit.** A task that names no part may write only
   files no part owns, and a change that leaves a part with no file returns
   the task.
@@ -175,9 +176,9 @@
   they need.
 - **An interrupted merge is not published against a changed architecture.**
   If the accepted architecture changed before an interrupted merge was
-  published, recovery publishes nothing and pauses the run; a fresh merge is
-  checked against the current architecture. A merge already published is
-  acknowledged as it is.
+  published, recovery publishes nothing and pauses the run like any other
+  interrupted merge; every later merge is checked against the current
+  architecture. A merge already published is acknowledged as it is.
 - **A lost architecture record is reported.** When a merge or delivery cannot
   be bound to the accepted architecture, the merge or close record says why
   and the project keeps an event of it.

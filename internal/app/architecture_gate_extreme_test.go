@@ -117,6 +117,33 @@ func TestEmptyDependencyContractBlocksCrossPartImport(t *testing.T) {
 	}
 }
 
+// On a legacy architecture a use of another part that was already there is
+// a recorded finding, not a returned task; a use the task adds is returned.
+func TestLegacyContractReturnsOnlyAddedCrossPartUses(t *testing.T) {
+	r, dir := conformanceRuntime(t, false)
+	s := &MarshalService{runtime: r, Repository: dir}
+	base := gitTest(t, dir, "rev-parse", "HEAD")
+	h, err := os.ReadFile(filepath.Join(dir, "internal/api/h.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeRepoFile(t, dir, "internal/api/h.go", string(h)+"\n// unrelated edit\n")
+	gitTest(t, dir, "commit", "-am", "unrelated edit beside an old use")
+	edited := gitTest(t, dir, "rev-parse", "HEAD")
+	task := marshal.Task{Components: []string{"api"}, BaseCommit: base}
+	if err := s.architectureHandIn(t.Context(), task, marshal.HandIn{ResultCommit: edited, FilesTouched: []string{"internal/api/h.go"}}); err != nil {
+		t.Fatalf("an old use returned the task: %v", err)
+	}
+	writeRepoFile(t, dir, "internal/store/s.go", "package store\nimport \"example.com/shop/internal/api\"\nvar X = 1\nvar _ = api.Y\n")
+	gitTest(t, dir, "commit", "-am", "store starts using api")
+	added := gitTest(t, dir, "rev-parse", "HEAD")
+	task = marshal.Task{Components: []string{"store"}, BaseCommit: edited}
+	err = s.architectureHandIn(t.Context(), task, marshal.HandIn{ResultCommit: added, FilesTouched: []string{"internal/store/s.go"}})
+	if err == nil || !strings.Contains(err.Error(), "part store uses part api") {
+		t.Fatalf("an added use passed: %v", err)
+	}
+}
+
 // Manual mode stays free: drift is recorded and flagged on the Board, never
 // returned. The same drift returns an Auto hand-in.
 func TestManualHandInRecordsDriftWithoutBlocking(t *testing.T) {

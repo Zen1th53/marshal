@@ -136,9 +136,26 @@ func (s *MarshalService) architectureHandInCheck(ctx context.Context, t marshal.
 			return out, err
 		}
 	}
+	// A legacy architecture declares no dependency at all: a use of another
+	// part the task did not add stays a recorded finding, so legacy code does
+	// not return every task that touches it; a use the task adds blocks.
+	var introduced map[string]bool
+	if !m.DeclaresDependencies() && base != "" {
+		added, err := architectureIntroducedUses(ctx, s.Repository, m, base, h.ResultCommit, architectureCodeFiles(touched))
+		if err != nil {
+			return out, fmt.Errorf("architecture: cannot read the handed-in code: %w", err)
+		}
+		introduced = map[string]bool{}
+		for _, f := range added {
+			introduced[f.File+"\x00"+f.Part+"\x00"+f.Uses] = true
+		}
+	}
 	undeclared := false
 	var drift []archconform.Finding
 	for _, f := range findings {
+		if f.Kind == "undeclared_dependency" && introduced != nil && !introduced[f.File+"\x00"+f.Part+"\x00"+f.Uses] {
+			continue
+		}
 		switch {
 		case f.Kind == "unowned" && changes.status[f.File] == "A" && architectureProductionSource(f.File):
 			out.Blocking = append(out.Blocking, f.String()+"; place it inside a declared owning part, or ask the Marshal to revise the architecture")
