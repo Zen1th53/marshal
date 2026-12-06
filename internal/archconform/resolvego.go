@@ -159,7 +159,7 @@ lines:
 // for a connection's description only: no edge depends on them. A file that
 // does not parse whole gives none.
 func goUsedNames(file, text string) map[string][]string {
-	f, err := parser.ParseFile(token.NewFileSet(), file, text, parser.SkipObjectResolution)
+	f, err := parser.ParseFile(token.NewFileSet(), file, text, 0)
 	if err != nil || f == nil {
 		return nil
 	}
@@ -185,13 +185,19 @@ func goUsedNames(file, text string) map[string][]string {
 	if len(local) == 0 {
 		return nil
 	}
+	// Imports belong to the file scope. The parser resolves declarations
+	// within the file but leaves references to imported packages unresolved.
+	unresolved := make(map[*ast.Ident]bool, len(f.Unresolved))
+	for _, name := range f.Unresolved {
+		unresolved[name] = true
+	}
 	seen := map[string]map[string]bool{}
 	ast.Inspect(f, func(n ast.Node) bool {
 		sel, ok := n.(*ast.SelectorExpr)
 		if !ok {
 			return true
 		}
-		if x, ok := sel.X.(*ast.Ident); ok {
+		if x, ok := sel.X.(*ast.Ident); ok && unresolved[x] {
 			if p, imported := local[x.Name]; imported {
 				if seen[p] == nil {
 					seen[p] = map[string]bool{}

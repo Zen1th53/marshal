@@ -231,3 +231,15 @@ func TestLargeGoFileKeepsItsUsesWithoutNames(t *testing.T) {
 		t.Fatalf("small file sites = %+v", sites)
 	}
 }
+
+func TestGoReviewConnectionNames(t *testing.T) {
+	files := map[string]string{
+		"go.mod":         "module example.org/app\n",
+		"main.go":        "package main\nimport \"example.org/app/cache\"\nfunc main() { cache.Real(); cache := struct{ Ghost func() }{}; cache.Ghost() }\n",
+		"cache/cache.go": "package cache\nfunc Real() {}\n",
+	}
+	c := skeletonOf(t, files, SkeletonOptions{}).Contract
+	if len(c.Connections) != 1 || !strings.Contains(c.Connections[0].Carries, "Real") || strings.Contains(c.Connections[0].Carries, "Ghost") {
+		t.Fatalf("connections %+v", c.Connections)
+	}
+}
