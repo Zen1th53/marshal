@@ -27,12 +27,21 @@ type jsConfig struct {
 // classic reports whether the compiler resolves under this config with the
 // classic strategy: set by name, or the default for an ES module kind
 // (TypeScript 5: module defaults from target, moduleResolution from module).
-func (c *jsConfig) classic() bool {
+func (c *jsConfig) classic() bool { return c.kind() == "classic" }
+
+// kind is the compiler's module resolution strategy under this config:
+// classic, node10, node16 (also nodenext) or bundler.
+func (c *jsConfig) kind() string {
 	if c == nil {
-		return false
+		return "node10"
 	}
-	if c.resolution != "" {
-		return c.resolution == "classic"
+	switch c.resolution {
+	case "classic", "bundler":
+		return c.resolution
+	case "node16", "nodenext":
+		return "node16"
+	case "node", "node10":
+		return "node10"
 	}
 	module := c.module
 	if module == "" {
@@ -44,10 +53,14 @@ func (c *jsConfig) classic() bool {
 		}
 	}
 	switch module {
-	case "commonjs", "node16", "node18", "node20", "nodenext", "preserve":
-		return false
+	case "commonjs":
+		return "node10"
+	case "node16", "node18", "node20", "nodenext":
+		return "node16"
+	case "preserve":
+		return "bundler"
 	}
-	return true
+	return "classic"
 }
 
 type jsConfigRaw struct {

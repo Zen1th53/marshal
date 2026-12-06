@@ -12,6 +12,7 @@ type jsPackageJSON struct {
 	Name       string          `json:"name"`
 	Workspaces json.RawMessage `json:"workspaces"`
 	Exports    json.RawMessage `json:"exports"`
+	Imports    json.RawMessage `json:"imports"`
 	Types      string          `json:"types"`
 	Typings    string          `json:"typings"`
 	Module     string          `json:"module"`

@@ -80,6 +80,25 @@ func (s *Snapshot) jsResolve(file, dir string, site *Import) {
 		}
 		return
 	}
+	if strings.HasPrefix(spec, "#") {
+		// Subpath imports: node16, nodenext and bundler resolution read
+		// the nearest package.json "imports"; node10 and classic do not,
+		// so the compiler treats the name as external there.
+		kind := s.jsConfigFor(dir).kind()
+		target, matched, ok := s.jsImportsMap(file, spec, kind)
+		switch {
+		case ok && (kind == "node16" || kind == "bundler"):
+			site.Target = target
+			if language, _ := Language(target); language == "" {
+				site.Asset = true
+			}
+		case matched:
+			site.Unknown = ReasonUnresolvedAlias
+		default:
+			site.External = true
+		}
+		return
+	}
 	if spec == "" || strings.HasPrefix(spec, ".") || strings.HasPrefix(spec, "/") {
 		site.External = true
 		return

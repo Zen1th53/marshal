@@ -159,3 +159,23 @@ func TestJSExtraSites(t *testing.T) {
 		t.Fatalf("declaration sites = %v", got)
 	}
 }
+
+// "#name" resolves through the nearest package.json "imports" under
+// node16 or bundler resolution, conditions in key order.
+func TestJSPackageImportsMap(t *testing.T) {
+	files := map[string]string{
+		"pkg/package.json":  `{"imports": {"#util": {"types": "./src/util.ts", "default": "./dist/util.js"}, "#lib/*": "./src/lib/*.js", "#gone": "./nowhere.js"}}`,
+		"pkg/tsconfig.json": `{"compilerOptions": {"module": "nodenext"}}`,
+		"pkg/src/util.ts":   "",
+		"pkg/src/lib/a.ts":  "",
+		"pkg/src/main.ts":   "import '#util'\nimport '#lib/a'\nimport '#gone'\nimport '#other'\n",
+		"old/package.json":  `{"imports": {"#util": "./util.js"}}`,
+		"old/util.js":       "",
+		"old/tsconfig.json": `{"compilerOptions": {"module": "commonjs"}}`,
+		"old/main.ts":       "import '#util'\n",
+	}
+	wantTargets(t, jsTargets(t, files, "pkg/src/main.ts"), map[string]string{
+		"#util": "pkg/src/util.ts", "#lib/a": "pkg/src/lib/a.ts", "#gone": "?unresolved_alias", "#other": "external",
+	})
+	wantTargets(t, jsTargets(t, files, "old/main.ts"), map[string]string{"#util": "?unresolved_alias"})
+}
