@@ -33,14 +33,31 @@ func New(t testing.TB) *Repository {
 	}
 	path := Canonical(t, base)
 	run(t, path, "git", "init", "-b", "main")
-	// Keep automatic maintenance from changing fixture metadata after Git exits.
-	run(t, path, "git", "config", "gc.auto", "0")
-	run(t, path, "git", "config", "maintenance.auto", "false")
-	run(t, path, "git", "config", "gc.autoDetach", "false")
-	run(t, path, "git", "config", "user.name", "MARSHAL Test")
-	run(t, path, "git", "config", "user.email", "marshal-test@example.invalid")
+	// Keep automatic maintenance from changing fixture metadata after Git
+	// exits, and give the fixture an identity. Appending the settings to the
+	// repository's own config writes what five `git config` calls would; it
+	// saves five processes in a helper most packages call per test.
+	appendLocalConfig(t, path, "[gc]\n\tauto = 0\n\tautoDetach = false\n"+
+		"[maintenance]\n\tauto = false\n"+
+		"[user]\n\tname = MARSHAL Test\n\temail = marshal-test@example.invalid\n")
 	run(t, path, "git", "commit", "--allow-empty", "-m", "initial")
 	return &Repository{path: path}
+}
+
+func appendLocalConfig(t testing.TB, repo, text string) {
+	t.Helper()
+	config := filepath.Join(repo, ".git", "config")
+	file, err := os.OpenFile(config, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatalf("open %s: %v", config, err)
+	}
+	if _, err := file.WriteString(text); err != nil {
+		file.Close()
+		t.Fatalf("write %s: %v", config, err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatalf("close %s: %v", config, err)
+	}
 }
 
 func (r *Repository) Path() string {

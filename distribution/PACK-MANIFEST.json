@@ -106,8 +106,8 @@
     },
     {
       "path": ".github/workflows/ci.yml",
-      "sha256": "7bdf10eda4d9d8a3c8316ec0c96ca6ede677d3e1f55155dab139a571d3f46322",
-      "bytes": 6827
+      "sha256": "c20f669f999ee79e9b5e6861f7ea3dc1e51146746b54c0265ccb0da2a6279d97",
+      "bytes": 13600
     },
     {
       "path": ".github/workflows/codeql.yml",
@@ -131,13 +131,13 @@
     },
     {
       "path": ".github/workflows/race.yml",
-      "sha256": "aa1896c44d6bd8775dbfb92a1fb87dd572e572c68ab4ffb120a8b48a14dcc6cb",
-      "bytes": 2453
+      "sha256": "2d2a28c4272bda24bfb270947b9a67fc43c8a1e6e3dc5b5f45bd4d22c90f5c54",
+      "bytes": 3426
     },
     {
       "path": ".github/workflows/release.yml",
-      "sha256": "b2f30de5933efa59d81e75df3f9843d945171139961e0661ccdaf3753224f3b9",
-      "bytes": 5764
+      "sha256": "f3855121543ea1ebc363fa470954dc10cda07e5f9ef97bffe545e9a26091be39",
+      "bytes": 7852
     },
     {
       "path": ".gitignore",
@@ -13446,8 +13446,13 @@
     },
     {
       "path": "internal/testutil/testgit/git.go",
-      "sha256": "25708399e1eeca24e676809ee729ad7b370dc0183d20b8ca9a07864455b6f523",
-      "bytes": 3379
+      "sha256": "eed8b0a868feea3c6f0b2ac7bac005f9cc0dcc5b36164452e02428199ceb22fd",
+      "bytes": 3905
+    },
+    {
+      "path": "internal/testutil/testgit/git_test.go",
+      "sha256": "4579be033d160a11f9a20586663796038bf30d735867001b6c7d29ebb12e473f",
+      "bytes": 935
     },
     {
       "path": "internal/testutil/testgit/host_boundary.go",
@@ -19461,8 +19466,8 @@
     },
     {
       "path": "scripts/community-release-gate.sh",
-      "sha256": "82bb22b89e8029a8dc75aae2b6ce293a0f572ed2e8b3bc16da4014a499a6b478",
-      "bytes": 4768
+      "sha256": "699f6cfbe3e4173a2ae8adc639a749e534a99cfb03b0d7466a7025836bbd2fe7",
+      "bytes": 5410
     },
     {
       "path": "scripts/docs-audit.py",
@@ -19755,9 +19760,19 @@
       "bytes": 4191
     },
     {
+      "path": "tools/ci/shard_plan.py",
+      "sha256": "d845fec50a70dda15f453c77287053e4621140d5af6e5ca874d57bb8c2d543df",
+      "bytes": 6771
+    },
+    {
       "path": "tools/ci/test-shard.sh",
-      "sha256": "d45c6d402d4478e85e22a89ae7603e0550d145b71ae5de82d3742128d135faeb",
-      "bytes": 3893
+      "sha256": "f8b60d55a12e7e620e9127df3fdc844b90cb93c3bc08c7c3c5878625ff73ef66",
+      "bytes": 2998
+    },
+    {
+      "path": "tools/ci/tool_tests.py",
+      "sha256": "da419b6eddd4c96fa8bd22f05a56618475458421970d6bbf6610eb12d33873ed",
+      "bytes": 2792
     },
     {
       "path": "tools/demo/render.sh",
@@ -19891,8 +19906,8 @@
     },
     {
       "path": "tools/feature-inventory/main_test.go",
-      "sha256": "4fc222470b51423b9e3a26636f95ca6e903ba856302af032d9b8199e6b4aac06",
-      "bytes": 16203
+      "sha256": "5bc9a94c62a7d36fadf8dcd0c0f9371c0544ee46fddfb7272fc52a7c62593c59",
+      "bytes": 16268
     },
     {
       "path": "tools/install_extreme.sh",
