@@ -139,9 +139,12 @@ func taskArchitectureParts(m *archconform.Map, t marshal.Task) []string {
 	seen := map[string]bool{}
 	var parts []string
 	for _, f := range t.Files {
-		if owner := m.Owner(f); owner != "" && !seen[owner] {
-			seen[owner] = true
-			parts = append(parts, owner)
+		// A file several parts name is every one of theirs.
+		for _, owner := range m.Owners(f) {
+			if !seen[owner] {
+				seen[owner] = true
+				parts = append(parts, owner)
+			}
 		}
 	}
 	return parts
@@ -210,16 +213,19 @@ func (r *Runtime) checkArchitectureConformance(ctx context.Context, contract pro
 		if f == "" || strings.HasPrefix(f, ".marshal/") {
 			continue
 		}
-		owner := m.Owner(f)
-		if owner == "" {
+		owners := m.Owners(f)
+		if len(owners) == 0 {
 			out.UnownedFiles++
 			if len(out.UnownedSample) < 12 {
 				out.UnownedSample = append(out.UnownedSample, f)
 			}
 			continue
 		}
-		for _, x := range ancestorsOf(contract, owner) {
-			used[x] = true
+		// A file several parts name implements each of them.
+		for _, owner := range owners {
+			for _, x := range ancestorsOf(contract, owner) {
+				used[x] = true
+			}
 		}
 		if conformanceCode[pathExt(f)] {
 			code = append(code, f)
