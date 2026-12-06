@@ -412,10 +412,7 @@ func (w *stateWalk) keptFolder(dir *os.File, rel string, depth int, clear bool) 
 
 // chmodEntry clears the group and other bits of a file without following a
 // link; a socket becomes 0600, the one mode its clients accept (a socket a
-// recursive chmod left 0777 would otherwise stay 0700). Where the kernel has
-// no no-follow chmod, the entry is checked again and changed by name: its
-// parent is private to the owner by now, so only the owner's own processes
-// could have replaced it.
+// recursive chmod left 0777 would otherwise stay 0700).
 func (w *stateWalk) chmodEntry(dir int, name string, stat *unix.Stat_t) error {
 	mode := uint32(stat.Mode) & 0o7777 &^ 0o077
 	if uint32(stat.Mode)&unix.S_IFMT == unix.S_IFSOCK {
@@ -424,20 +421,61 @@ func (w *stateWalk) chmodEntry(dir int, name string, stat *unix.Stat_t) error {
 	return w.chmodEntryMode(dir, name, stat, mode)
 }
 
+// fchmodatNoFollow is the kernel's no-follow chmod; a test replaces it to
+// stand in for a kernel that has none.
+var fchmodatNoFollow = func(dir int, name string, mode uint32) error {
+	return unix.Fchmodat(dir, name, mode, unix.AT_SYMLINK_NOFOLLOW)
+}
+
 // chmodEntryMode sets mode on the entry stat describes, as chmodEntry does.
+// Where the kernel has no no-follow chmod (Linux before 6.6), the entry is
+// opened without following a link and changed through that descriptor, only
+// when the opened entry is still the one stat describes. It is never changed
+// by name: a checkout below worktrees or branches is written by workers, and
+// an entry swapped for a link between the check and a by-name chmod would
+// change the file the link points to, outside the folder.
 func (w *stateWalk) chmodEntryMode(dir int, name string, stat *unix.Stat_t, mode uint32) error {
-	err := unix.Fchmodat(dir, name, mode, unix.AT_SYMLINK_NOFOLLOW)
+	err := fchmodatNoFollow(dir, name, mode)
 	if errors.Is(err, unix.EOPNOTSUPP) {
-		var again unix.Stat_t
-		if err = unix.Fstatat(dir, name, &again, unix.AT_SYMLINK_NOFOLLOW); err != nil {
-			return ignoreMissingStateFile(err)
-		}
-		if again.Dev != stat.Dev || again.Ino != stat.Ino || uint32(again.Mode)&unix.S_IFMT != uint32(stat.Mode)&unix.S_IFMT || again.Uid != w.uid {
-			return errLocalOwnerRefused
-		}
-		err = unix.Fchmodat(dir, name, mode, 0)
+		err = chmodEntryDescriptor(dir, name, stat, mode, w.uid)
 	}
 	return ignoreMissingStateFile(err)
+}
+
+// chmodEntryDescriptor changes the mode of the entry stat describes through
+// a descriptor opened without following a link. An entry that is no longer
+// that one (another inode, kind or owner, a file that gained a hard link, a
+// link put in its place) is refused and left as it is.
+func chmodEntryDescriptor(dir int, name string, stat *unix.Stat_t, mode, uid uint32) error {
+	same := func(fd int) error {
+		var opened unix.Stat_t
+		if err := unix.Fstat(fd, &opened); err != nil {
+			return err
+		}
+		kind := uint32(opened.Mode) & unix.S_IFMT
+		if opened.Dev != stat.Dev || opened.Ino != stat.Ino || kind != uint32(stat.Mode)&unix.S_IFMT || opened.Uid != uid || kind == unix.S_IFREG && opened.Nlink != 1 {
+			return errLocalOwnerRefused
+		}
+		return nil
+	}
+	fd, err := unix.Openat(dir, name, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_NOCTTY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err == nil {
+		defer unix.Close(fd)
+		if err := same(fd); err != nil {
+			return err
+		}
+		return unix.Fchmod(fd, mode)
+	}
+	if errors.Is(err, unix.ELOOP) || errors.Is(err, unix.EMLINK) {
+		// A link stands where the entry was.
+		return errLocalOwnerRefused
+	}
+	if errors.Is(err, unix.ENOENT) {
+		return err
+	}
+	// A socket, or a file its owner cannot read, cannot be opened for
+	// reading: the platform's path descriptor, where there is one.
+	return chmodPathDescriptor(dir, name, mode, same)
 }
 
 func chmodStateFileDescriptor(dir int, name string, uid uint32) error {

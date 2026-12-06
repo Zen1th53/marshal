@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"golang.org/x/sys/unix"
 )
 
 // looseStateTree builds a state folder the way `chmod -R go+rwX .marshal`
@@ -466,5 +468,68 @@ func TestRepairLeavesNothingWritableUnnamed(t *testing.T) {
 	}
 	if note := after.Notice(".marshal"); !strings.Contains(note, "Still writable by group or others") || !strings.Contains(note, ".marshal/checkpoints/cp-1") {
 		t.Errorf("notice = %q", note)
+	}
+}
+
+// On a kernel without the no-follow chmod, a repair changes an entry only
+// through a descriptor of that very entry. A worker that swaps a file of
+// its checkout for a link while the repair runs gets nothing outside the
+// folder changed: the repair used to check the name, then chmod it by name,
+// following the link. The entry is named as left writable instead.
+func TestRepairWithoutNoFollowChmodNeverFollowsASwappedLink(t *testing.T) {
+	for _, entry := range []string{"worktrees/task-1/build.sh", "runtime/tool"} {
+		t.Run(entry, func(t *testing.T) {
+			dir, outside := looseStateTree(t)
+			victim := filepath.Join(outside, "victim")
+			if err := os.WriteFile(victim, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(victim, 0o666); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(dir, entry)
+			if err := os.WriteFile(path, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(path, 0o777); err != nil {
+				t.Fatal(err)
+			}
+			orig := fchmodatNoFollow
+			t.Cleanup(func() { fchmodatNoFollow = orig })
+			swapped := false
+			fchmodatNoFollow = func(_ int, name string, _ uint32) error {
+				if name == filepath.Base(entry) {
+					// The swap lands between the walk's check and its chmod.
+					if err := os.Remove(path); err != nil {
+						t.Error(err)
+					}
+					if err := os.Symlink(victim, path); err != nil {
+						t.Error(err)
+					}
+					swapped = true
+				}
+				return unix.EOPNOTSUPP
+			}
+			report, err := RepairStatePermissions(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !swapped {
+				t.Fatal("the walk never reached the entry")
+			}
+			assertStateMode(t, victim, 0o666)
+			assertStateMode(t, filepath.Join(outside, "secret"), 0o644)
+			if slices.Contains(report.Loose, entry) {
+				t.Errorf("the swapped entry counts as repaired: %v", report.Loose)
+			}
+			if !slices.Contains(report.Left, entry) && !slices.Contains(report.Writable, entry) {
+				t.Errorf("the swapped entry is not named: left %v, writable %v", report.Left, report.Writable)
+			}
+			// Everything that was not swapped is still repaired, through
+			// its descriptor.
+			assertStateMode(t, filepath.Join(dir, "state.db"), 0o600)
+			assertStateMode(t, filepath.Join(dir, "knowledge", "index-v1.db"), 0o600)
+			assertStateMode(t, filepath.Join(dir, "runtime", "control-centre-binary"), 0o700)
+		})
 	}
 }
