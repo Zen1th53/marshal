@@ -49,9 +49,21 @@ func TestCommandSetModelThroughTheOperatorBoundary(t *testing.T) {
 	if _, err := r.CommandSetModel(owner, unknown, "codex", "gpt-fake-nonexistent"); !errors.Is(err, model.ErrInvalid) {
 		t.Fatalf("model outside the catalog: %v", err)
 	}
-	other := CommandEnvelope{ProjectID: e.ProjectID, SessionID: "s", TargetID: "model:opencode", IdempotencyKey: "m4"}
-	if _, err := r.CommandSetModel(owner, other, "opencode", "anything"); !errors.Is(err, model.ErrInvalid) {
+	other := CommandEnvelope{ProjectID: e.ProjectID, SessionID: "s", TargetID: "model:gemini", IdempotencyKey: "m4"}
+	if _, err := r.CommandSetModel(owner, other, "gemini", "anything"); !errors.Is(err, model.ErrInvalid) {
 		t.Fatalf("adapter that reads no preference: %v", err)
+	}
+	// OpenCode takes a preference, checked against what the installed CLI
+	// offers. With no CLI on the search path the choice is refused as
+	// unavailable and nothing is saved; no provider binary is ever run here.
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("MARSHAL_PROVIDER_PATH_ONLY", "1")
+	absent := CommandEnvelope{ProjectID: e.ProjectID, SessionID: "s", TargetID: "model:opencode", IdempotencyKey: "m5"}
+	if _, err := r.CommandSetModel(owner, absent, "opencode", "opencode/any"); !errors.Is(err, model.ErrUnavailable) {
+		t.Fatalf("opencode model with no opencode CLI: %v", err)
+	}
+	if rev, current, err := r.ModelPreferenceRevision(ctx, "opencode"); err != nil || rev != 0 || current != "" {
+		t.Fatalf("a model was saved for an absent opencode: %d %q %v", rev, current, err)
 	}
 	if rev, current, err := r.ModelPreferenceRevision(ctx, "codex"); err != nil || rev != 1 || current != "gpt-6-astra" {
 		t.Fatalf("read-back: %d %q %v", rev, current, err)

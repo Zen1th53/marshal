@@ -4286,8 +4286,8 @@
     },
     {
       "path": "internal/app/profile_commands_test.go",
-      "sha256": "ec1fe607565597e2c3adf4d2c3b1e8e101a6c39c622da7bbdd986b64f6009054",
-      "bytes": 2458
+      "sha256": "74dfb6d63b59fbae014a9acc8b6adc931825d753359d3739a0e585a6ec880bfd",
+      "bytes": 3238
     },
     {
       "path": "internal/app/project_context_architecture_boundary_extreme_test.go",
@@ -15356,8 +15356,8 @@
     },
     {
       "path": "internal/tui/freeze_test.go",
-      "sha256": "52353803d7ca48939515aea0e964f648b11260b73203e36e70f9ce5b5cf63c3a",
-      "bytes": 16926
+      "sha256": "b01e2cbf0643463ba21360932f1e227ce902837ab6866bb67391f8da7e247b52",
+      "bytes": 19258
     },
     {
       "path": "internal/tui/goal_controls_extreme.go",
@@ -15941,8 +15941,8 @@
     },
     {
       "path": "internal/tui/marshal_model_switch_test.go",
-      "sha256": "75e4fb75b432823dfbb9fe34aa0bc83c0b3864a399e401d815e5baa151e395da",
-      "bytes": 11516
+      "sha256": "a278bcb3fbcbd0daf4e054f431d15b59824980e0a99fd52406a9507d993f64a1",
+      "bytes": 11775
     },
     {
       "path": "internal/tui/marshal_native_stop_test.go",
@@ -17916,8 +17916,8 @@
     },
     {
       "path": "internal/tui/tmux_native.go",
-      "sha256": "84862e378a8ad3e6ebc1571cbefd169008a192c4e0a2dd570f08e2a922b2fa4d",
-      "bytes": 102625
+      "sha256": "a0d81ada877c1f3eae16726e95110f17a60fb5f23f3bdb00219256c5d23eaf44",
+      "bytes": 103008
     },
     {
       "path": "internal/tui/tmux_native_osc_test.go",
@@ -17926,8 +17926,8 @@
     },
     {
       "path": "internal/tui/tmux_native_test.go",
-      "sha256": "2a1335bd54d06ade2ee07cbed8e371ae75adae438360800b37b87e7b5aeb95bd",
-      "bytes": 40583
+      "sha256": "f08f690933308c266b70db5ee7cd0427320550b84e36823cbb7b97e1b9853534",
+      "bytes": 41213
     },
     {
       "path": "internal/tui/tmux_recovery_test.go",
@@ -17986,8 +17986,8 @@
     },
     {
       "path": "internal/tui/trust_default.go",
-      "sha256": "d74af4691c8f91bd119321e4416bf78cd9ecc42790ea8c1248b3fe4779faa885",
-      "bytes": 2486
+      "sha256": "aac45d0cda7bf3b9537d473dcad7aef6c941019f2b0211043bcc1f460411e11d",
+      "bytes": 2826
     },
     {
       "path": "internal/tui/truthstate.go",
@@ -19841,8 +19841,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "c6589d01a38a7d3e5c5400350a44d8de004dccd16626affa5b6eb557382b2faf",
-      "bytes": 580891
+      "sha256": "2c0cb438755773a200646f173674ae6a75e9cc2efe3cc09d197cd206ab5c8302",
+      "bytes": 581061
     },
     {
       "path": "tools/extreme/prq/main_default.go",

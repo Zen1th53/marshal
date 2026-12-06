@@ -1238,14 +1238,6 @@ func (w *Workspace) monitorAgent(
 						w.ensureMarshalDraftWatch(root, snapshot.provider, snapshot.runID)
 					}
 				}
-				// The provider's first screen may be its folder-trust
-				// prompt: its highlight must not sit on the choice that
-				// exits (default edition).
-				if trustMoves == 0 && time.Since(launchedAt) < trustWindow && snapshot.paneID != "" {
-					if moveTrustHighlight(agentCtx, snapshot.paneID) {
-						trustMoves++
-					}
-				}
 				if watch != nil && capturesLive(snapshot.provider) {
 					_ = watch.sync()
 				}
@@ -1465,6 +1457,12 @@ func (w *Workspace) monitorAgent(
 					return
 				}
 
+				// The provider's first screen may be its folder-trust
+				// prompt: its highlight must not sit on the choice that
+				// exits (default edition). It is looked for in the frame
+				// this tick captures anyway, so the look adds no tmux
+				// command to a monitor that runs per agent window.
+				trustDue := trustMoves == 0 && time.Since(launchedAt) < trustWindow && snapshot.paneID != ""
 				if snapshot.paneID != "" && !shouldSkipAuthPreflight(nil, snapshot.args) {
 					capture := tmux.CaptureVisiblePane
 					if snapshot.role == "marshal-chat" {
@@ -1476,6 +1474,9 @@ func (w *Workspace) monitorAgent(
 						if snapshot.role == "marshal-chat" {
 							w.observeChatInput(snapshot.paneID, snapshot.provider, visible)
 							visible = StripANSI(visible)
+						}
+						if trustDue && moveTrustHighlightIn(agentCtx, snapshot.paneID, visible) {
+							trustMoves++
 						}
 						if confirmedChatAuthFailure(agentCtx, snapshot.provider, snapshot.binary, snapshot.env, visible) {
 							if !authReported {
@@ -1497,6 +1498,10 @@ func (w *Workspace) monitorAgent(
 							w.clearProviderAuthUnavailable(snapshot.provider)
 						}
 					}
+				} else if trustDue && moveTrustHighlight(agentCtx, snapshot.paneID) {
+					// A window whose screen is not captured above (a
+					// provider's own login or help) is captured for the look.
+					trustMoves++
 				}
 
 			}

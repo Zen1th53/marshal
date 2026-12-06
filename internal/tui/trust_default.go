@@ -77,10 +77,19 @@ func moveTrustHighlight(ctx context.Context, pane string) bool {
 	if err != nil {
 		return false
 	}
+	return moveTrustHighlightIn(ctx, pane, frame)
+}
+
+// moveTrustHighlightIn is moveTrustHighlight for a frame of the pane the
+// caller already captured: it runs a tmux command only to move the highlight.
+func moveTrustHighlightIn(ctx context.Context, pane, frame string) bool {
+	if !chatTrustDefaultsToYes || pane == "" {
+		return false
+	}
 	key, ok := trustExitHighlighted(frame)
 	if !ok {
 		return false
 	}
-	_, err = tmux.RunCommand(ctx, "send-keys", "-t", pane, key)
+	_, err := tmux.RunCommand(ctx, "send-keys", "-t", pane, key)
 	return err == nil
 }

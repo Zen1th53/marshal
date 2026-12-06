@@ -109,7 +109,10 @@ func TestMarshalModelSwitchPersistsAndRestarts(t *testing.T) {
 			if kill < 0 || launch < kill {
 				t.Fatalf("stop/launch order: %s", log)
 			}
-			if strings.Contains(log, "select-window -t "+w.tmuxSession+":"+old.window) || !strings.Contains(log, "select-window -t "+w.tmuxSession+":"+w.tmuxMarshalWin) {
+			// Targets name this project's session exactly (tmux.SessionWindow);
+			// the chat window is selected in neither the exact nor the bare form.
+			if strings.Contains(log, "select-window -t "+tmux.SessionWindow(w.tmuxSession, old.window)) || strings.Contains(log, "select-window -t "+w.tmuxSession+":"+old.window) ||
+				!strings.Contains(log, "select-window -t "+tmux.SessionWindow(w.tmuxSession, w.tmuxMarshalWin)) {
 				t.Fatalf("control centre focus lost: %s", log)
 			}
 			if err := os.WriteFile(logFile, nil, 0600); err != nil {
