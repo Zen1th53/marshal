@@ -132,11 +132,43 @@ func TestManualRunStartAndPauseTypeNothing(t *testing.T) {
 
 // A long reason is cut and kept on one line; the full text is in the inbox.
 func TestRunPausedNoticeIsBoundedAndOneLine(t *testing.T) {
-	got := runPausedNotice(marshal.Pause{Reason: "first line\nsecond line " + strings.Repeat("x", 2000), Resolutions: []string{strings.Repeat("y", 2000)}})
+	got := runPausedNotice(marshal.Pause{Reason: "first line\nsecond line " + strings.Repeat("x", 2000), Resolutions: []string{strings.Repeat("y", 2000)}}, 1)
 	if strings.ContainsAny(got, "\n\r") || len(got) > 2*runNoticeTextLimit+400 {
 		t.Fatalf("pause notice is %d bytes or holds a line break", len(got))
 	}
 	if !strings.HasPrefix(got, "[Marshal] The run paused: first line second line ") || !strings.Contains(got, marshalInboxFile) {
 		t.Fatalf("pause notice: %.120q", got)
+	}
+}
+
+// A resume that fails the same way pauses the run again. The second notice
+// for the same reason tells the Marshal to stop resuming and go to the
+// person: told only "the run paused", the Marshal resumed it again each
+// time, and the chat filled with the same notice and the same retry.
+func TestRunPausedAgainForTheSameReasonStopsTheRetries(t *testing.T) {
+	w, told := runNoticeFixture(t)
+	pauseNo := func(n string) *marshal.Pause {
+		return &marshal.Pause{Reason: "the verifier produced no result: command permission denied", Code: marshal.CodeVerificationFailed,
+			Resolutions: []string{"inspect the verification error, then /marshal resume to rerun verification"}, NoticeID: "run:RUN-1:pause:" + n}
+	}
+	running := func() *MarshalPanel { return runNoticePanel("RUN-1", marshal.Verifying, marshal.WorkModeAuto, nil) }
+	w.noteRunMoved(nil, running())
+
+	w.noteRunMoved(running(), runNoticePanel("RUN-1", marshal.AwaitingUser, marshal.WorkModeAuto, pauseNo("1")))
+	if got := nextRunNotice(t, told); !strings.Contains(got, "The run paused: the verifier produced no result") || strings.Contains(got, "Do not resume") {
+		t.Fatalf("first pause notice: %q", got)
+	}
+	w.noteRunMoved(running(), runNoticePanel("RUN-1", marshal.AwaitingUser, marshal.WorkModeAuto, pauseNo("2")))
+	got := nextRunNotice(t, told)
+	for _, want := range []string{"paused again for the same reason (2 times in a row)", "Do not resume it again on your own", "Tell the person now what failed and what they can do"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("repeated pause notice lacks %q: %q", want, got)
+		}
+	}
+	// Another cause starts the count again.
+	other := &marshal.Pause{Reason: "Marshal could not merge the accepted work.", Code: marshal.CodeMergeFailed, NoticeID: "run:RUN-1:pause:3"}
+	w.noteRunMoved(running(), runNoticePanel("RUN-1", marshal.AwaitingUser, marshal.WorkModeAuto, other))
+	if got := nextRunNotice(t, told); strings.Contains(got, "again") || strings.Contains(got, "Do not resume") {
+		t.Fatalf("a pause for another reason was counted as a repeat: %q", got)
 	}
 }

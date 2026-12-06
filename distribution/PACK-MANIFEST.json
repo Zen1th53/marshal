@@ -16141,13 +16141,13 @@
     },
     {
       "path": "internal/tui/marshal_run_notices.go",
-      "sha256": "2f26768102a9de6ceaf154033ac143d677936d9242f8fd59ef7d4353c88a3122",
-      "bytes": 6282
+      "sha256": "5d6733bd0d41303f85371ad3c127b147e67a691abf98fc296b62a4f9b9402025",
+      "bytes": 7256
     },
     {
       "path": "internal/tui/marshal_run_notices_test.go",
-      "sha256": "8927c35e22f97e5801fdbc3f6219a5dee19fc77d153cc6df186e8ebc39369374",
-      "bytes": 7167
+      "sha256": "8c75629b2125885e6bd34ae1b144f26168a2ef9aa51ff570b4888d951aa58239",
+      "bytes": 9239
     },
     {
       "path": "internal/tui/marshal_says.go",
@@ -18276,8 +18276,8 @@
     },
     {
       "path": "internal/tui/workspace.go",
-      "sha256": "3c9a007a5d14075906947a8b5a422db67ad0619775b42fca5c54aa7ebebf4cef",
-      "bytes": 107008
+      "sha256": "68a75c04bfb0c91a5f15ee8ae3f413c7f8400cd7c08c22d5d1c37501344dc1e7",
+      "bytes": 107106
     },
     {
       "path": "internal/tui/workspace_keys_test.go",

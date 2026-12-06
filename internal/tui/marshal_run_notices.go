@@ -55,11 +55,18 @@ func countQueued(total int) string {
 // runPausedNotice tells the Marshal that the run paused, why, and what moves
 // it on, in the notice itself: a bare "read your inbox" would leave the
 // reason one tool call away. A stop the person asked for is said as that.
-func runPausedNotice(p marshal.Pause) string {
+// times counts this run's pauses for the same reason in a row: from the
+// second on, the Marshal is told to stop resuming and go to the person, so a
+// resume that keeps failing the same way cannot turn into a loop of notices
+// and resumes.
+func runPausedNotice(p marshal.Pause, times int) string {
 	if ownerStopped(p) {
 		return marshalNotePrefix + "The person stopped the run. Do not resume it on your own; tell them in one line that it is stopped and wait for what they say next."
 	}
 	text := marshalNotePrefix + "The run paused"
+	if times > 1 {
+		text = fmt.Sprintf(marshalNotePrefix+"The run paused again for the same reason (%d times in a row)", times)
+	}
 	if reason := runNoticePart(p.Reason); reason != "" {
 		text += ": " + reason
 	}
@@ -69,6 +76,9 @@ func runPausedNotice(p marshal.Pause) string {
 	}
 	if next := runNoticePart(strings.Join(p.Resolutions, "; ")); next != "" {
 		text += " What moves it on: " + next + "."
+	}
+	if times > 1 {
+		return text + " Do not resume it again on your own: resuming did not help. Tell the person now what failed and what they can do; the full note is in " + marshalInboxFile + "."
 	}
 	return text + " Tell the person now why the run paused and what happens next; the full note is in " + marshalInboxFile + "."
 }
@@ -85,13 +95,19 @@ func pauseToldToMarshal(p marshal.Pause) bool {
 	return p.Code != marshal.CodeApprovalWait
 }
 
+// pauseSame is what a pause says, without its own identity: two pauses of
+// one run with the same cause are the same failure met again.
+func pauseSame(p marshal.Pause) string {
+	return p.Code + "\x00" + p.TaskID + "\x00" + p.Reason
+}
+
 // pauseKey identifies one pause of a run, so a re-published pause is told
 // once: its notice ID, or what it says when it has none yet.
 func pauseKey(p marshal.Pause) string {
 	if p.NoticeID != "" {
 		return p.NoticeID
 	}
-	return p.Code + "\x00" + p.TaskID + "\x00" + p.Reason
+	return pauseSame(p)
 }
 
 // noteRunMoved compares the previously published panel with the new one and
@@ -120,10 +136,15 @@ func (w *Workspace) noteRunMoved(prev, cur *MarshalPanel) {
 	if run.State == marshal.AwaitingUser && run.Pause != nil && pauseToldToMarshal(*run.Pause) {
 		if key := cur.RunID + "\x00" + pauseKey(*run.Pause); w.runTold.paused != key {
 			w.runTold.paused = key
+			if cause := cur.RunID + "\x00" + pauseSame(*run.Pause); w.runTold.cause == cause {
+				w.runTold.times++
+			} else {
+				w.runTold.cause, w.runTold.times = cause, 1
+			}
 			// Told only when this TUI saw the run before this pause: a panel
 			// restored at start already shows it (host_board.go).
 			if prev != nil && prev.RunID == cur.RunID && !(prev.run.Pause != nil && pauseKey(*prev.run.Pause) == pauseKey(*run.Pause)) {
-				paused = runPausedNotice(*run.Pause)
+				paused = runPausedNotice(*run.Pause, w.runTold.times)
 			}
 		}
 	}
