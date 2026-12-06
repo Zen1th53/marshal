@@ -36,14 +36,12 @@ func TestGoConstraintLabelsTheUse(t *testing.T) {
 		{"store/open.go", "/* licence */\n\n//go:build linux\n\npackage store\n", "linux"},
 		{"store/open.go", "/* licence */\n\n// +build linux\n\npackage store\n", ""},
 		{"store/open.go", "/*\n//go:build linux\n*/\n\npackage store\n", ""},
-		// Two //go:build lines are refused by the go command.
-		{"store/open.go", "//go:build linux\n//go:build cgo\n\npackage store\n", ""},
 		// //go:build decides alone when both forms are present.
 		{"store/open.go", "//go:build linux || darwin\n// +build linux darwin\n\npackage store\n", "linux || darwin"},
 		{"store/open.go", "// +build linux,cgo !windows\n\npackage store\n", "(linux && cgo) || !windows"},
 	} {
-		if got := goConstraint(c.file, c.text); got != c.want {
-			t.Errorf("%s %q: constraint = %q, want %q", c.file, c.text, got, c.want)
+		if got, err := goConstraint(c.file, c.text); got != c.want || err != nil {
+			t.Errorf("%s %q: constraint = %q, error = %v, want %q", c.file, c.text, got, err, c.want)
 		}
 	}
 	files := map[string]string{
@@ -236,5 +234,29 @@ func TestGoReviewConnectionNames(t *testing.T) {
 	c := skeletonOf(t, files, SkeletonOptions{}).Contract
 	if len(c.Connections) != 1 || !strings.Contains(c.Connections[0].Carries, "Real") || strings.Contains(c.Connections[0].Carries, "Ghost") {
 		t.Fatalf("connections %+v", c.Connections)
+	}
+}
+
+func TestGoReviewBuildHeader(t *testing.T) {
+	for _, tc := range []struct{ name, header, constraint string }{
+		{name: "BOM", header: "\ufeff//go:build windows\n", constraint: "windows"},
+		{name: "duplicate", header: "//go:build linux\n//go:build windows\n"},
+		{name: "malformed", header: "//go:build linux &&\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := map[string]string{
+				"go.mod":     "module example.org/app\n",
+				"main.go":    tc.header + "\npackage main\nimport _ \"example.org/app/lib\"\nfunc main() {}\n",
+				"lib/lib.go": "package lib\n",
+			}
+			r := exactReport(t, compiled(part("app", "*"), part("lib", "lib")), files)
+			if tc.constraint != "" {
+				if len(r.Edges) != 1 || r.Edges[0].Constraint != tc.constraint || len(r.Unknown) != 0 {
+					t.Fatalf("edges %+v, unknowns %q", r.Edges, unknownList(r))
+				}
+			} else if r.Status != Partial || len(r.Edges) != 0 || len(r.Unknown) != 1 || r.Unknown[0].Kind != KindUnparsed {
+				t.Fatalf("status %s, edges %q, unknowns %q", r.Status, edgeList(r), unknownList(r))
+			}
+		})
 	}
 }

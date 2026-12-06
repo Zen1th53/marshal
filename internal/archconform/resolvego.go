@@ -1,6 +1,8 @@
 package archconform
 
 import (
+	"errors"
+	"fmt"
 	"go/ast"
 	"go/build/constraint"
 	"go/parser"
@@ -26,7 +28,7 @@ var (
 // name_GOOS_GOARCH.go) and what its header says (a //go:build line, or the
 // older // +build lines). Marshal reads the file whatever the constraint
 // says; the constraint only labels the uses found in it.
-func goConstraint(file, text string) string {
+func goConstraint(file, text string) (string, error) {
 	// Every term must hold; one said twice (open_linux.go with
 	// //go:build linux) is said once.
 	var all constraint.Expr
@@ -64,23 +66,28 @@ func goConstraint(file, text string) string {
 			and(&constraint.TagExpr{Tag: parts[n-1]})
 		}
 	}
-	if x := goHeaderConstraint(text); x != nil {
+	x, err := goHeaderConstraint(text)
+	if err != nil {
+		return "", err
+	}
+	if x != nil {
 		and(x)
 	}
 	if all == nil {
-		return ""
+		return "", nil
 	}
 	// A single header tag can share the source string's storage. Keep only
 	// the constraint so extracted facts do not retain oversized source files.
-	return strings.Clone(all.String())
+	return strings.Clone(all.String()), nil
 }
 
 // goHeaderConstraint reads the constraint a file's header states, the way
 // the go command reads it. A //go:build line anywhere above the first code
-// decides alone (two of them are refused by the go command, so they label
-// nothing). Without one, every // +build line counts that stands above the
+// decides alone, and a second one is an error. Without one, every
+// // +build line counts that stands above the
 // last blank line before the first line that is not a // comment.
-func goHeaderConstraint(text string) constraint.Expr {
+func goHeaderConstraint(text string) (constraint.Expr, error) {
+	text = strings.TrimPrefix(text, "\ufeff")
 	goBuild := ""
 	end := 0
 	ended, inBlock := false, false
@@ -103,7 +110,7 @@ lines:
 		}
 		if !inBlock && constraint.IsGoBuild(line) {
 			if goBuild != "" {
-				return nil
+				return nil, errors.New("multiple //go:build comments")
 			}
 			goBuild = line
 		}
@@ -131,9 +138,9 @@ lines:
 	if goBuild != "" {
 		x, err := constraint.Parse(goBuild)
 		if err != nil {
-			return nil
+			return nil, fmt.Errorf("parsing //go:build line: %w", err)
 		}
-		return x
+		return x, nil
 	}
 	var all constraint.Expr
 	for _, line := range strings.Split(text[:end], "\n") {
@@ -151,7 +158,7 @@ lines:
 			all = &constraint.AndExpr{X: all, Y: x}
 		}
 	}
-	return all
+	return all, nil
 }
 
 // goUsedNames are the names a file uses from each of its imports

@@ -254,7 +254,11 @@ func (s *Snapshot) goFacts(file, text string, opt ExtractOptions, facts *FileFac
 	if f == nil {
 		return
 	}
-	constraint := goConstraint(file, text)
+	constraint, constraintErr := goConstraint(file, text)
+	if constraintErr != nil {
+		facts.Problem = &Finding{Kind: KindUnparsed, File: file, Reason: constraintErr.Error()}
+		return
+	}
 	var names map[string][]string
 	if opt.Names && len(text) <= namesByteLimit {
 		names = goUsedNames(file, text)
