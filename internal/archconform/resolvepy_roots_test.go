@@ -183,3 +183,12 @@ func TestPythonBackendRoots(t *testing.T) {
 		assertPythonSites(t, map[string]string{"same.py": "", "src/same.py": "", "app.py": "import same"}, "app.py", "same=?py_import_path")
 	})
 }
+
+func TestPythonExternalWithoutRepositoryCandidate(t *testing.T) {
+	assertPythonSites(t, map[string]string{
+		"src/requests/__init__.py":       "",
+		"src/requests/sessions.py":       "from urllib3.util import Retry\nimport certifi",
+		"src/requests/vendor/certifi.py": "",
+		"pyproject.toml":                 "",
+	}, "src/requests/sessions.py", "certifi=ext urllib3.util=ext")
+}

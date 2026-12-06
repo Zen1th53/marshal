@@ -7,10 +7,11 @@ import (
 )
 
 type pyIndex struct {
-	dirs     map[string]bool   // directories containing Python source
-	owners   map[string]string // nearest project owning a source directory
-	projects map[string]*pyProject
-	exports  map[string]pyPackageExports
+	dirs       map[string]bool   // directories containing Python source
+	owners     map[string]string // nearest project owning a source directory
+	projects   map[string]*pyProject
+	exports    map[string]pyPackageExports
+	candidates map[string]bool // top-level names available under a plausible search root
 }
 
 type pyProject struct {
@@ -62,6 +63,7 @@ func (s *Snapshot) readPyIndex() error {
 		}
 	}
 	if s.read == nil {
+		s.pyIndexCandidates(nil)
 		return nil
 	}
 	for start := 0; start < len(configs); start += ReadChunk {
@@ -74,7 +76,43 @@ func (s *Snapshot) readPyIndex() error {
 			s.pyPackaging(path.Base(f), texts[f], py.projects[path.Dir(f)])
 		}
 	}
+	s.pyIndexCandidates(nil)
 	return s.pyReadPackageExports(initializers)
+}
+
+func (s *Snapshot) pyIndexCandidates(roots map[string]bool) {
+	if roots == nil {
+		roots = map[string]bool{}
+	}
+	names := map[string]bool{}
+	for _, p := range s.py.projects {
+		for _, r := range p.roots {
+			if r.name == "" {
+				roots[r.dir] = true
+			} else {
+				names[r.name] = true
+			}
+		}
+	}
+	for _, file := range s.files {
+		if path.Ext(file) == ".py" {
+			if _, local := s.pyContext(file); local != "" {
+				roots[local] = true
+			}
+		}
+	}
+	for dir := range s.py.dirs {
+		if dir != "." && roots[path.Dir(dir)] {
+			names[path.Base(dir)] = true
+		}
+	}
+	for _, file := range s.files {
+		ext := path.Ext(file)
+		if (ext == ".py" || ext == ".pyi") && roots[path.Dir(file)] {
+			names[strings.TrimSuffix(path.Base(file), ext)] = true
+		}
+	}
+	s.py.candidates = names
 }
 
 func (py *pyIndex) owner(dir string) string {
@@ -192,7 +230,10 @@ func (s *Snapshot) pyFind(roots []string, name string, absolute bool) pyModule {
 		return pyModule{dirs: portions}
 	}
 	if absolute {
-		return pyModule{unknown: ReasonPythonImportPath}
+		if s.py.candidates[name] {
+			return pyModule{unknown: ReasonPythonImportPath}
+		}
+		return pyModule{external: true}
 	}
 	return pyModule{unknown: ReasonMissingTarget}
 }
