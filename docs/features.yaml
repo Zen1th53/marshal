@@ -3272,6 +3272,10 @@ features:
         kind: control
 
   - id: architecture-drift-gates
+    # partial: the P0 gates are in place. Not done yet: a cache of per-file
+    # results by blob for the rescan each merge makes of the run so far, and
+    # a --base/--candidate change check for CI, which needs the architecture
+    # to live in the repository (P2).
     status: partial
     name: Architecture drift gates at hand-in, merge and delivery, with Manual drift recorded on the Web Board
     editions: [default]
@@ -3281,10 +3285,28 @@ features:
       - internal/app/marshal_integration_order.go
       - internal/app/marshal_lifecycle.go
       - internal/app/architecture_workspace_extreme.go
+      - internal/app/architecture_blobs_extreme.go
+      - internal/app/architecture_report_cache.go
+      - internal/cli/architecture_check.go
       - internal/webboard/page/app.js
       - internal/tui/webboard_architecture.go
     tests:
       - internal/app.TestHandInFailsClosedOnUnreadableArchitecture
+      - internal/app.TestGatesResolveNestedGoModules
+      - internal/app.TestGatesBlockGoSourceNoModuleResolves
+      - internal/app.TestGatesBlockAnOversizedChangedFile
+      - internal/app.TestGoModEditWithTheSameModuleStaysNarrow
+      - internal/app.TestGateAndTreeAgreeOnOwnership
+      - internal/app.TestMergeDoesNotPublishAgainstAnArchitectureAcceptedAfterStaging
+      - internal/app.TestMergeIntentNamesTheArchitectureItWasCheckedAgainst
+      - internal/app.TestCloseFailsClosedOnAnUnreadableArchitecture
+      - internal/app.TestReadOnlyCheckNeverPublishesAJournaledMerge
+      - internal/app.TestWholeTreeChecksAreKeptByCommitAndContract
+      - internal/app.TestOwnerAcceptRechecksCoverageAndAnchorsAtActivation
+      - internal/app.TestUnreadableArchitectureFailsTheAutoBrief
+      - internal/archconform.TestCheckTreeMarksUnresolvedOwnImports
+      - internal/archconform.TestMaskScriptsKeepsOffsetsWithLongerLowercase
+      - internal/archconform.TestMalformedCitesAndAnchors
       - internal/app.TestEmptyDependencyContractBlocksCrossPartImport
       - internal/app.TestManualHandInRecordsDriftWithoutBlocking
       - internal/app.TestStagedMergeCatchesTwoLanesFormingForbiddenUse

@@ -59,7 +59,9 @@ directly, save the goal (`/goal create <what to do>`), then run `/marshal tasks`
 `/marshal approve` and `/marshal build <task>`. Nothing starts between commands.
 When the project has an accepted architecture, Manual work is still checked
 against it, but only to record: drift never returns a task, never stops a merge
-or delivery, and is never added to the chat. It shows on the Web Board's
+or delivery, and is never added to the chat. Manual review turns carry no
+architecture verdict, so a review never sends a task back for drift either. It
+shows on the Web Board's
 Architecture view as finding rows and a **DRIFTED** badge until you close
 those findings.
 
@@ -172,7 +174,10 @@ plan amendment. Interrupted merges and closes recover from durable evidence;
 a changed target or incomplete checkout is checked before recovery continues,
 and a merge not yet published is not published once the accepted architecture
 changed: the run pauses like any interrupted merge, and every later merge is
-checked against the current architecture.
+checked against the current architecture. A recovered merge is also checked
+again before it is published. Outside recovery, a merge whose architecture
+changed between its check and its publish publishes nothing and is checked
+again on the next try.
 
 ## Architecture lifecycle
 

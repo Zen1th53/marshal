@@ -109,7 +109,19 @@ and lines that exist.
 Marshal reads imports from Go (with Go's own parser, resolving every `go.mod`
 in the repository), JavaScript, TypeScript, Vue, Svelte and Python. Comments
 and string literals are masked first, so an import that appears only in a
-comment or a string is not a use.
+comment or a string is not a use. JavaScript and TypeScript imports count
+when they are relative (`./`, `../`); Python imports resolve from the
+repository root or relatively, and `from . import name` also reaches the
+module `name`. An import that may name the project's own code but that
+Marshal does not resolve yet (a `tsconfig` path alias, a base-URL path, a
+Python package under `src/` or `lib/`) is counted as `unresolved_import`
+and keeps the whole-tree check PARTIAL; it never returns work.
+
+The same files are held to the ownership rule everywhere: every source file
+in a language Marshal knows, tests and examples included, except under
+`vendor`, `node_modules`, `third_party`, `dist`, `build`, `testdata`,
+`__pycache__` and directories whose name starts with `.`. The hand-in, merge
+and delivery checks also skip those directories when they read imports.
 
 New contract drafts carry `explicit_dependencies: true`. Each component's
 `dependencies` list is then its complete allow-list, and an empty list means
@@ -122,10 +134,17 @@ explicit.
 
 `marshal architecture check [--commit REV]` checks a whole commit (`HEAD` by
 default). It reads the code from Git objects, not from the working tree, and
-needs no model provider. It opens the project's Marshal state the way other
-`marshal` commands do, because the accepted architecture lives there. In a
-fresh clone without that state it says Marshal is not set up, creates
-nothing and exits 2.
+needs no model provider. It opens the project's Marshal state read-only, as
+a client: it never takes over the project, so it never finishes an
+interrupted merge, and a bad `--commit` is refused before anything is
+opened. The accepted architecture lives in that local state, so in a fresh
+clone without it the command says Marshal is not set up, creates nothing and
+exits 2. It is a local check, not a CI gate, until the architecture lives in
+the repository. It checks one whole tree; there is no `--base`/`--candidate`
+change check yet. Inside a run, the hand-in, merge and delivery checks
+compare each change with its base.
+The Board keeps the result per commit and architecture, so an unchanged
+`HEAD` is not read again.
 Every file is checked; nothing stops at a file count. It prints one state:
 
 | State | Meaning | Exit status |
@@ -136,16 +155,24 @@ Every file is checked; nothing stops at a file count. It prints one state:
 | UNCHECKED | There is no accepted architecture, or this edition has none | 12 |
 
 A rule that cannot be decided is never a pass. Examples are a file over
-512 KiB, a Go import section that does not parse, Go source with no `go.mod`,
-source in a language whose imports are not read, a component with no file,
-an anchor that names no file, and a legacy contract with undeclared uses.
+512 KiB, a Go import section that does not parse, Go source that no `go.mod`
+covers, source in a language whose imports are not read, an import Marshal
+does not resolve yet, a component with no file, an anchor that names no
+file, and a legacy contract with undeclared uses. An anchor whose line
+reference is malformed (`calc.go:0`, `calc.go:8-2`) fails.
 `--json` prints the full report with every finding and every undecided rule.
 The `marshal_architecture_conformance` tool returns the same state with its
 lists capped for display and the rest counted.
 
 When the architecture reviewer cites a file line such as `calc.py:2`, that
-file and line must exist in the reviewed commit. A cite that does not resolve
-refuses the review, and only resolved cites count as evidence.
+file and line must exist in the reviewed commit. A cite that does not
+resolve, or that is malformed (`calc.py:0`), refuses the review, and only
+resolved cites count as evidence.
+
+When an architecture is activated at Accept, Marshal checks again that it
+covers every source file and that its anchors resolve: source added, or a
+cited file removed, since it was submitted refuses the activation and is
+kept as an event.
 
 Each worker receives one valid JSON slice of the architecture for its task.
 The slice contains the task's components with the components inside them,
@@ -173,10 +200,26 @@ source text and not every rule is checked yet. The badge never says VERIFIED,
 and saved revisions carry none. Manual drift clears when you close its
 findings with evidence.
 
-A handed-in or merged file whose imports cannot be read (a comment, string or
-template literal that never ends) is never a pass: what it uses is unknown.
-In Auto the hand-in or merge is returned; a Manual hand-in keeps it as a
-warning and carries on.
+A handed-in or merged file whose imports cannot be decided is never a pass:
+what it uses is unknown. That is a file whose imports cannot be read (a
+comment, string or template literal that never ends), a Go file that no
+`go.mod` covers, and a file over 512 KiB, which is skipped as it is read,
+never loaded whole. In Auto the hand-in or merge is returned; a Manual
+hand-in keeps it as a warning and carries on. An edit to a `go.mod` that
+keeps its module path reads only the changed files; one that moves a module
+reads every Go file of the run again.
+
+A merge publishes only under the architecture it was checked against. If
+another architecture is accepted after the check and before the publish, the
+merge publishes nothing and is checked again on the next try. Recovery of an
+interrupted merge checks it again and publishes it only if the result
+matches what was journaled. If the accepted architecture cannot be read, an
+Auto brief, hand-in, merge or delivery stops instead of going on without it.
+
+In Manual mode, review turns carry no architecture verdict, so a Manual task
+is never returned for drift and drift never reaches the chat. A mismatch a
+reviewer reports anyway is recorded as Manual drift and flagged on the
+Board, like drift the hand-in, merge and delivery checks record.
 
 Hand-in, merge and delivery conformance, architecture reviewer mismatches, and
 design critiques are

@@ -164,6 +164,10 @@
   rule that could not be decided never passes as verified. The accepted
   architecture is read from the project's local Marshal state; in a clone
   without that state the command says Marshal is not set up and exits 2.
+  It is therefore a local check, not a CI gate, until the architecture
+  lives in the repository. It opens that state read-only, so it never
+  finishes an interrupted merge, and it refuses a bad `--commit` before
+  opening anything.
 - **An empty dependency list means no dependency.** New contract drafts mark
   their dependency lists as complete allow-lists, so a part with no
   dependency may use no other part. For a contract accepted earlier that
@@ -210,7 +214,49 @@
   drift is found, because the check is not a full verification yet, and
   **PENDING** when it could not run.
 - **The final architecture review's line cites are checked.** A `file:line`
-  cite that is not a line of the reviewed source refuses the review.
+  cite that is not a line of the reviewed source refuses the review, and so
+  does one that is malformed, such as `calc.py:0` or `calc.py:8-2`. A
+  malformed line reference in a source anchor fails the revision too.
+- **Go modules anywhere in the repository.** The hand-in, merge and delivery
+  checks resolve Go imports by every `go.mod` in the checked commit, as the
+  whole-tree check does, so a repository whose only `go.mod` is nested is
+  checked too. A changed Go file that no `go.mod` covers, or a changed file
+  too large to read, is returned in Auto and recorded in Manual. Editing
+  `go.mod` without moving the module path no longer rereads every file.
+- **One rule for which files need a part.** The checks of each task, merge
+  and delivery hold new files to the same rule as the whole-tree check:
+  tests and examples need a part like any other source; vendored,
+  generated and fixture trees (`vendor`, `node_modules`, `testdata`,
+  dot-directories and the like) do not, and a deliberately broken parser
+  fixture there no longer returns the task.
+- **Imports Marshal does not resolve yet are counted.** A TypeScript or
+  JavaScript import through a `tsconfig` path alias or a base URL, and a
+  Python import of a package under `src/` or `lib/`, keep the whole-tree check
+  PARTIAL (`unresolved_import`) instead of passing as if they named nothing.
+  They never return work.
+- **A Manual review is never sent back for architecture.** Manual review
+  turns carry no architecture verdict; a mismatch a reviewer reports anyway
+  is recorded as Manual drift on the Web Board, not returned and not added
+  to the chat reply.
+- **An architecture accepted during a merge is respected.** If a new
+  architecture is accepted after a merge was checked but before it is
+  published, the merge publishes nothing and is checked again on the next
+  try. Recovery also checks a journaled merge again before it publishes it.
+- **Accept checks the project again.** A source file added, or a cited file
+  removed, after an architecture was submitted refuses its activation at
+  Accept; the Marshal then submits a revision.
+- **A broken architecture store stops the Auto brief.** An accepted
+  architecture that cannot be read is no longer treated as none: Auto work
+  is not dispatched without it. A task that maps to no part still receives
+  the project's invariants and prohibited changes.
+- **Faster architecture views on large repositories.** The Board's
+  whole-tree check is kept per commit and architecture, so an unchanged
+  `HEAD` is not read again, file ownership is looked up by path instead of
+  scanning every part, and files too large to check are skipped as they are
+  read instead of being loaded whole.
+- **Vue and Svelte files with some non-ASCII text no longer crash the check**,
+  and a JavaScript side-effect import after a statement on the same line, or
+  a Python `from . import module`, is now read as a use.
 - **Large docs no longer fail a Marshal turn or a dispatch.** When the
   project's documentation is too large for one context packet, the Marshal's
   turn and the worker's brief go without it and are told to read the parts
