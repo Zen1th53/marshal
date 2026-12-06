@@ -1935,7 +1935,7 @@ features:
         anchor: 'w.homeYes(ctx)'
         kind: control
       - routeOrCommand: w
-        anchor: 'w.openWebBoardKey()'
+        anchor: 'w.settleKey(event, w.openWebBoardKey)'
         kind: control
       - routeOrCommand: s
         anchor: 'w.openSay()'
