@@ -107,6 +107,8 @@ func reasonText(reason string) string {
 		return "the tree does not establish which installed package provides it"
 	case ReasonJSNonRepositoryTarget:
 		return "the specifier cannot be resolved to a file from this tree"
+	case ReasonJSRequireResolvePaths:
+		return "require.resolve has options that may change its search paths"
 	case ReasonWorkspaceLinkUnverified:
 		return "the tree does not establish a link to a workspace member"
 	case ReasonPackageNotExported:

@@ -7,6 +7,8 @@ import (
 	"unicode/utf8"
 )
 
+const ReasonJSRequireResolvePaths = "js_require_resolve_paths_unverified"
+
 func jsMask(ext, text string) (string, bool) {
 	if ext == ".vue" || ext == ".svelte" {
 		return maskScripts(text)
@@ -119,8 +121,11 @@ func jsScanSites(file, text, masked string, visit func(Import, jsSiteMode, strin
 		if arg < close && jsStringStart(masked[arg]) {
 			spec, end, literal := jsReadString(text, arg)
 			after := skipSpace(masked, end)
-			if literal && (after == close || after < close && masked[after] == ',' && !requireResolve) {
+			if literal && (after == close || after < close && masked[after] == ',') {
 				site.Spec = spec
+				if requireResolve && after < close && skipSpace(masked, after+1) < close {
+					site.Unknown = ReasonJSRequireResolvePaths
+				}
 				visit(site, mode, "")
 				i = end
 				continue
@@ -227,7 +232,7 @@ func jsMethodDeclaration(s string, prev, arg, close int, declarationFile bool) b
 
 func jsArgumentPreview(text string, start, end int) string {
 	end = min(end, start+80)
-	return strings.Join(strings.Fields(text[start:end]), " ")
+	return strings.Clone(strings.Join(strings.Fields(text[start:end]), " "))
 }
 
 // jsReadString decodes JavaScript string escapes without evaluating the

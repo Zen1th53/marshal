@@ -30,7 +30,7 @@ func jsxNameEnd(s string, i int) int {
 }
 
 func jsxStarts(s string, i int) bool {
-	start := i + 1
+	start := skipSpace(s, i+1)
 	if start >= len(s) {
 		return false
 	}
@@ -47,6 +47,22 @@ func jsxStarts(s string, i int) bool {
 	}
 	// TSX generic arrow functions use a trailing comma, a constraint,
 	// or a default to distinguish the type parameters from JSX.
+	if s[next] == '>' {
+		// A generic function type inside a parenthesized type assertion
+		// starts with a type parameter followed by a parameter annotation.
+		before := jsPrevious(s, i)
+		if before >= 0 && s[before] == '(' {
+			prior := jsPrevious(s, before)
+			args := skipSpace(s, next+1)
+			if prior >= 0 && jsPreviousWord(s, prior) == "as" && args < len(s) && s[args] == '(' {
+				arg := skipSpace(s, args+1)
+				colon := skipSpace(s, jsWordEnd(s, arg))
+				if colon < len(s) && colon > arg && s[colon] == ':' {
+					return false
+				}
+			}
+		}
+	}
 	if strings.HasPrefix(s[next:], "extends") && jsWordEnd(s, next)-next == len("extends") {
 		after := skipSpace(s, next+len("extends"))
 		if after < len(s) && (isIdentByte(s[after]) || s[after] == '{') {
@@ -63,6 +79,9 @@ func (f *jsxFrame) mask(b []byte, i, depth int) (next int, done, ok bool) {
 			start := i + 1
 			f.closing = start < len(b) && b[start] == '/'
 			if f.closing {
+				start++
+			}
+			for start < len(b) && jsSpace(b[start]) {
 				start++
 			}
 			end := start
@@ -91,6 +110,15 @@ func (f *jsxFrame) mask(b []byte, i, depth int) (next int, done, ok bool) {
 	}
 
 	switch c := b[i]; {
+	case c == '/' && i+1 < len(b) && b[i+1] == '*':
+		end := i + 2
+		for end+1 < len(b) && (b[end] != '*' || b[end+1] != '/') {
+			end++
+		}
+		ok := end+1 < len(b)
+		next := min(end+2, len(b))
+		blank(b, i, next)
+		return next, false, ok
 	case c == '{':
 		f.enterCode(depth)
 		return i + 1, false, true

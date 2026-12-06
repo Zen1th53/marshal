@@ -153,6 +153,9 @@ func TestJSReviewLocalImportsRemap(t *testing.T) {
 func TestJSReviewComputedRequireResolve(t *testing.T) {
 	files := map[string]string{"app.cjs": "require.resolve(process.env.TARGET)\n"}
 	wantTargets(t, jsTargets(t, files, "app.cjs"), map[string]string{"process.env.TARGET": "?dynamic_import"})
+	files["app.cjs"] += "require.resolve('./lib.cjs', { paths: [base] })\n"
+	files["lib.cjs"] = ""
+	wantTargets(t, jsTargets(t, files, "app.cjs"), map[string]string{"./lib.cjs": "?js_require_resolve_paths_unverified"})
 }
 
 func TestJSReviewContinuedImport(t *testing.T) {
@@ -170,9 +173,10 @@ func TestJSReviewJSXText(t *testing.T) {
 	if got := jsTargets(t, files, "app.tsx"); len(got) != 0 {
 		t.Fatalf("JSX text produced import sites: %v", got)
 	}
-	files["app.tsx"] = "export const V = () => <>don't import('./decoy.js')" +
-		`<Widget title="don't require('./decoy.js')" action={() => import('./lib.js')} />` +
-		"{<span>{import('./other.js')}</span>}</>;\nexport{a}from './after.js'\n"
+	files["app.tsx"] = "const generic = value as (<T>(x: T) => T);\n" +
+		"export const V = () => <>don't import('./decoy.js')< br />" +
+		`<Widget /* comment: {require('./decoy.js')} */ title="don't require('./decoy.js')" action={() => import('./lib.js')} />` +
+		"{<span>{import('./other.js')}</span>}</ >;\nexport{a}from './after.js'\n"
 	files["other.js"], files["after.js"], files["decoy.js"] = "", "", ""
 	got := jsTargets(t, files, "app.tsx")
 	wantTargets(t, got, map[string]string{"./lib.js": "lib.js", "./other.js": "other.js", "./after.js": "after.js"})
