@@ -106,6 +106,27 @@ func TestChatHandoffBriefsAnotherProviderWithTheRecentConversation(t *testing.T)
 	if formatChatHandoff(tail, "claude") != "" {
 		t.Fatal("the provider the conversation was on needs no handoff")
 	}
+	// The new provider's chat opens with Marshal's cue and a greeting; that
+	// exchange is not the owner's conversation and must not wipe it, so a
+	// relaunch of the new provider is still handed the earlier messages.
+	greeting := importer.SessionTranscript{SessionID: "s2", Messages: []importer.Message{
+		{Role: "user", Content: marshalKickoff, Timestamp: at.Add(time.Minute)},
+		{Role: "assistant", Content: "Hello! How can I help?", Timestamp: at.Add(time.Minute + time.Second)},
+	}}
+	appendChatTail(&tail, "codex", greeting, id)
+	if len(tail.Messages) != 2 {
+		t.Fatalf("the opening exchange was kept: %+v", tail.Messages)
+	}
+	if again := formatChatHandoff(tail, "codex"); !strings.Contains(again, "rename the config loader") {
+		t.Fatalf("a relaunch lost the handoff:\n%s", again)
+	}
+	appendChatTail(&tail, "codex", importer.SessionTranscript{SessionID: "s2", Messages: []importer.Message{
+		{Role: "user", Content: "now add a test", Timestamp: at.Add(2 * time.Minute)},
+	}}, id)
+	back := formatChatHandoff(tail, "claude")
+	if !strings.Contains(back, "owner: now add a test") || strings.Contains(back, "rename the config loader") {
+		t.Fatalf("switching back hands over only what was said elsewhere:\n%s", back)
+	}
 }
 
 func TestOpenCodeChatRunsOnItsOwnServer(t *testing.T) {

@@ -884,14 +884,13 @@ func (w *Workspace) marshalChatEffortArgs(ctx context.Context, provider, root st
 	// model through its launch config (openCodeSessionEnv). A launch that
 	// names a model or a Codex profile keeps it.
 	switch canonicalNeutralProvider(provider) {
-	case "claude", "codex", "agy":
+	case "claude", "codex":
 		if chosen := w.ownerMarshalModel(ctx, provider); chosen != "" && !argsNameModel(args) && !(canonicalNeutralProvider(provider) == "codex" && codexArgsHave(args, "-p", "--profile")) {
 			args = insertBeforeKickoff(provider, root, args, []string{"--model", chosen})
 		}
 	}
 	if canonicalNeutralProvider(provider) == "agy" {
-		// The agy Marshal runs Gemini 4 Neon unless the owner chose another
-		// model (marshal_chat_model.go).
+		// The agy Marshal runs Gemini 4 Neon (marshal_chat_model.go).
 		out, defaulted := withAgyMarshalModel(ctx, root, args)
 		if defaulted {
 			// Which family agy's own default runs is unknown, but a current

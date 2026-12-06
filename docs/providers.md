@@ -143,11 +143,11 @@ Marshal allows you to configure which models each provider uses:
 /models
 ```
 
-The Marshal chat and the Marshal's own review, planning and draft turns run
-the model you selected for the Marshal's provider (Claude Code `--model`,
-Codex `-m`, agy `--model`, OpenCode through its launch configuration). With no
-selection the provider's own default applies; agy's Marshal then runs Gemini 4
-Neon. The Board names the model the chat actually runs.
+The Marshal chat, however it starts, and the Marshal's own review, planning
+and draft turns run the model you selected for the Marshal's provider (Claude
+Code `--model`, Codex `-m`, OpenCode through its launch configuration). With
+no selection the provider's own default applies. agy's Marshal always runs
+Gemini 4 Neon, the family its limit is judged on.
 
 When you switch the Marshal to another provider (`m`) and later back, the
 chat resumes that provider's own earlier conversation. A provider that takes

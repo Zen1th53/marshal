@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "7a7b9f741ced97d8871cb76ab6ad4ae02cf9ed422844f61a81152196cf6d0b0a",
-      "bytes": 75779
+      "sha256": "f00e95f679598024b0f96d2100310a3cc4134cf4642f32e2926ef4b53fbfc571",
+      "bytes": 75805
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -616,8 +616,8 @@
     },
     {
       "path": "docs/providers.md",
-      "sha256": "e8c61d426f3c11558e64b60784e06e8686bdac24d0e5715a905853e9c042adf0",
-      "bytes": 13911
+      "sha256": "993119e763abcd0cdd0245a3c748d6381d6675d19e5d8295b055074ec1dd01fd",
+      "bytes": 13903
     },
     {
       "path": "docs/requirements.txt",
@@ -15675,14 +15675,19 @@
       "bytes": 10840
     },
     {
+      "path": "internal/tui/marshal_chat_handoff.go",
+      "sha256": "4646361e757f1983c1e958e9c612d99bd237dee25909745e8a4bcfaec916fc98",
+      "bytes": 5746
+    },
+    {
       "path": "internal/tui/marshal_chat_memory_test.go",
       "sha256": "4d712e53efc30381a9051a699453f7c9f53150ed16a3fa651c7913784b6ff1ed",
       "bytes": 2705
     },
     {
       "path": "internal/tui/marshal_chat_model.go",
-      "sha256": "cec87d95c1896896a1dd51cf2f8352aa34f47aa785dabb9354b1fc9db16447e1",
-      "bytes": 9836
+      "sha256": "a083d53de88b92ce0bc8a2b46a252ddc07220a4decece98be28d7b45982aef6b",
+      "bytes": 9385
     },
     {
       "path": "internal/tui/marshal_chat_recovery_test.go",
@@ -16341,8 +16346,8 @@
     },
     {
       "path": "internal/tui/native_codex.go",
-      "sha256": "e558c4ccfd5426d9abdab99d96343c5552f3afa844817dfa678d5f60ed61beda",
-      "bytes": 38936
+      "sha256": "2a38ce0bc16df39061d7b682d78c22906d783e880fdb9d0e1871dfd98269e0b9",
+      "bytes": 38887
     },
     {
       "path": "internal/tui/native_codex_effort_test.go",
@@ -16498,6 +16503,16 @@
       "path": "internal/tui/navview_test.go",
       "sha256": "1f8b600b03ee9439cdcd49c38f752ce1169dd8fdf6fedfdc6874dbcfb596992e",
       "bytes": 349
+    },
+    {
+      "path": "internal/tui/open_chat_model_linux_test.go",
+      "sha256": "d2195f74a57adef295ee0aa7683c7d1b3eda72a957aae77479e0d2cbfab95146",
+      "bytes": 1402
+    },
+    {
+      "path": "internal/tui/open_chat_test.go",
+      "sha256": "758d4066da91d1b0f4bb0bb4795f5acb7e9cf6d3216e29df54a68b4fb416bfb8",
+      "bytes": 6506
     },
     {
       "path": "internal/tui/opencode_dispatch.go",
@@ -17943,6 +17958,11 @@
       "path": "internal/tui/tokens_test.go",
       "sha256": "a65afa413ba985feb61383e414f4cc70e1eb49e62cc84ae750afc59549a8a507",
       "bytes": 1337
+    },
+    {
+      "path": "internal/tui/trust_default.go",
+      "sha256": "d74af4691c8f91bd119321e4416bf78cd9ecc42790ea8c1248b3fe4779faa885",
+      "bytes": 2486
     },
     {
       "path": "internal/tui/truthstate.go",

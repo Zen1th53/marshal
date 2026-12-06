@@ -4,11 +4,11 @@
 
 ### Fixed
 
-- **The Marshal chat runs the model you chose.** A model chosen with
-  `/model select` (or `/claude model`, `/codex model`) for the Marshal's
-  provider reached only the Board's label; the chat and the Marshal's review
-  and planning turns ran the provider's default. They now run the chosen
-  model on Claude Code, Codex and agy too.
+- **The Marshal runs the model you chose on Claude Code and Codex
+  everywhere.** A model chosen with `/model select` (or `/claude model`,
+  `/codex model`) reached the chat you open, but not a chat Marshal started
+  or restarted by itself, nor the Marshal's own review and planning turns,
+  which ran the provider's default. They now run the chosen model too.
 - **An OpenCode Marshal chat gets its model, its Marshal tools and its
   instructions.** OpenCode 2.x joined its shared background service, which
   ignores the launch's configuration: the chat ran another model and had no
