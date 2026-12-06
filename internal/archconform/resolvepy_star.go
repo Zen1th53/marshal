@@ -4,50 +4,24 @@ import (
 	"path"
 	"slices"
 	"strings"
-
-	"github.com/tamnd/gopapy/v2/parser2"
-	"github.com/tamnd/gopapy/v2/symbols2"
 )
 
-// A literal __all__ can still be read when the symbol parser does not
-// understand unrelated syntax elsewhere in the module.
-func pyLiteralExportList(text string, tokens []pyToken, suites []int) pyExportList {
-	var list pyExportList
-	for i, tok := range tokens {
-		if tok.kind != pyWord || tok.text(text) != "__all__" {
-			continue
-		}
-		if list.set || suites[i] != 0 || tok.nested || i+2 >= len(tokens) || tokens[i+1].kind != '=' {
-			return pyExportList{set: true, opaque: true}
-		}
-		start := i + 2
-		end := tokens[start].match + 1
-		if end <= start || end < len(tokens) && tokens[end].kind != '\n' && tokens[end].kind != ';' {
-			return pyExportList{set: true, opaque: true}
-		}
-		names, ok := pyArgumentFromlist(text, tokens, pyArgument{start, end})
-		list = pyExportList{set: true, opaque: !ok, names: names}
-	}
-	return list
-}
-
-func pyReadExportList(module *parser2.Module, scope *symbols2.Scope) pyExportList {
-	if binding := scope.Symbols["__all__"]; binding == nil || !binding.Has(symbols2.FlagBound) {
+func pyReadExportList(src string, tokens []pyToken, facts pyModuleFacts) pyExportList {
+	if len(facts.bindings["__all__"]) == 0 {
 		return pyExportList{}
 	}
 	refs := map[string]pyExportSource{}
 	result := pyExportList{set: true}
 	writes := 0
-	for _, stmt := range module.Body {
-		switch n := stmt.(type) {
-		case *parser2.ImportFrom:
-			for _, a := range n.Names {
-				if a.Name != "__all__" {
+	for _, stmt := range facts.statements {
+		if imp := stmt.imported; imp != nil && imp.from {
+			for _, alias := range imp.names {
+				if alias.name != "__all__" {
 					continue
 				}
-				name := pySetupBindingName(a)
-				ref := pyExportSource{n.Level, n.Module}
-				if binding := scope.Symbols[name]; binding != nil && len(binding.BindSites) == 1 {
+				name := alias.binding()
+				ref := pyExportSource{imp.level, imp.module}
+				if len(facts.bindings[name]) == 1 {
 					refs[name] = ref
 				}
 				if name == "__all__" {
@@ -55,56 +29,68 @@ func pyReadExportList(module *parser2.Module, scope *symbols2.Scope) pyExportLis
 					writes++
 				}
 			}
-		case *parser2.Assign:
-			for _, target := range n.Targets {
-				if name, ok := target.(*parser2.Name); ok && name.Id == "__all__" {
-					result = pyExportList{set: true}
-					result.opaque = !pyExportListValue(n.Value, refs, &result, 0)
-					writes++
-				}
+		}
+		if slices.Contains(stmt.targets, "__all__") {
+			switch stmt.op {
+			case '=':
+				result = pyExportList{set: true}
+				result.opaque = !pyExportListValue(src, tokens, stmt.value, refs, &result, 0)
+			case '+':
+				result.opaque = writes == 0 || result.opaque || !pyExportListValue(src, tokens, stmt.value, refs, &result, 0)
+			default:
+				result.opaque = true
 			}
-		case *parser2.AugAssign:
-			if name, ok := n.Target.(*parser2.Name); ok && name.Id == "__all__" {
-				result.opaque = result.opaque || n.Op != "Add" || !pyExportListValue(n.Value, refs, &result, 0)
-				writes++
-			}
-		case *parser2.ExprStmt:
-			if call, ok := n.Value.(*parser2.Call); ok {
-				if attr, ok := call.Func.(*parser2.Attribute); ok {
-					if name, ok := attr.Value.(*parser2.Name); ok && name.Id == "__all__" {
-						result.opaque = true
-					}
-				}
-			}
+			writes++
 		}
 	}
-	result.opaque = result.opaque || writes == 0 || len(scope.Symbols["__all__"].BindSites) != writes
+	// The list can also change without rebinding the name. Subscript
+	// writes and method calls on it leave its final contents unknown.
+	for i, token := range tokens {
+		if token.kind == pyWord && token.text(src) == "__all__" && i+1 < len(tokens) &&
+			(tokens[i+1].kind == '.' || tokens[i+1].kind == '[' && pyPathMayChange(src, tokens, i)) {
+			result.opaque = true
+			break
+		}
+	}
+	result.opaque = result.opaque || writes == 0 || len(facts.bindings["__all__"]) != writes
 	return result
 }
 
-func pyExportListValue(expr parser2.Expr, refs map[string]pyExportSource, list *pyExportList, depth int) bool {
-	if depth >= 32 {
+func pyExportListValue(src string, tokens []pyToken, expr pyArgument, refs map[string]pyExportSource, list *pyExportList, depth int) bool {
+	if expr.empty() || depth >= 32 {
 		return false
 	}
-	var entries []parser2.Expr
-	switch e := expr.(type) {
-	case *parser2.List:
-		entries = e.Elts
-	case *parser2.Tuple:
-		entries = e.Elts
-	case *parser2.BinOp:
-		return e.Op == "Add" && pyExportListValue(e.Left, refs, list, depth+1) && pyExportListValue(e.Right, refs, list, depth+1)
-	case *parser2.Name:
-		ref, ok := refs[e.Id]
+	inner := expr.unwrapped(tokens)
+	if tokens[inner.start].match == inner.end-1 && tokens[inner.start].kind == '[' {
+		return pyExportEntries(src, tokens, pyArgument{inner.start + 1, inner.end - 1}, list)
+	}
+	if tokens[inner.start].kind == '(' && tokens[inner.start].match == inner.end-1 {
+		return inner.end-inner.start == 2 // empty tuple
+	}
+	if pyFindToken(tokens, inner, ',') < inner.end {
+		return pyExportEntries(src, tokens, inner, list)
+	}
+	if inner.end-inner.start == 1 {
+		ref, ok := refs[pyWordAt(src, tokens, inner.start)]
 		if ok {
 			list.sources = append(list.sources, ref)
 		}
 		return ok
-	default:
+	}
+	if pyFindToken(tokens, inner, '+') == inner.end || tokens[inner.end-1].kind == '+' {
 		return false
 	}
-	for _, entry := range entries {
-		name, ok := pySetupString(entry)
+	for part := range pyParts(tokens, inner, '+') {
+		if !pyExportListValue(src, tokens, part, refs, list, depth+1) {
+			return false
+		}
+	}
+	return true
+}
+
+func pyExportEntries(src string, tokens []pyToken, entries pyArgument, list *pyExportList) bool {
+	for entry := range pyParts(tokens, entries, ',') {
+		name, ok := pyArgumentString(src, tokens, entry)
 		if !ok {
 			return false
 		}
@@ -113,21 +99,29 @@ func pyExportListValue(expr parser2.Expr, refs map[string]pyExportSource, list *
 	return true
 }
 
-func (s *Snapshot) pyStarMayExport(file, name string, depth int, requireAll bool) bool {
+func (s *Snapshot) pyStarMayExport(file, name string) bool {
+	// Keep repeated visits to shared export sources bounded as well as
+	// the longest individual chain.
+	remaining := 1024
+	return s.pyCheckStarExports(file, name, 0, false, &remaining)
+}
+
+func (s *Snapshot) pyCheckStarExports(file, name string, depth int, requireAll bool, remaining *int) bool {
 	e, read := s.py.exports[file]
-	if !read || e.opaque || depth >= 32 {
+	if !read || e.opaque || depth >= 32 || *remaining == 0 {
 		return true
 	}
+	*remaining--
 	if e.all.set {
 		if e.all.opaque {
 			// A computed export list still cannot obtain a missing ordinary
 			// module attribute unless the module has dynamic exports.
-			if e.fallback || e.getattr || e.names[name] || e.loaded[name] != 0 ||
+			if e.getattr || e.names[name] || e.loaded[name] != 0 ||
 				path.Base(file) == "__init__.py" && (s.py.dirs[path.Join(path.Dir(file), name)] || s.isFile[path.Join(path.Dir(file), name)+".py"]) {
 				return true
 			}
 			for _, star := range e.stars {
-				if s.pyStarMayExport(star.target, name, depth+1, false) {
+				if s.pyCheckStarExports(star.target, name, depth+1, false, remaining) {
 					return true
 				}
 			}
@@ -137,13 +131,13 @@ func (s *Snapshot) pyStarMayExport(file, name string, depth int, requireAll bool
 			return true
 		}
 		for _, source := range e.all.targets {
-			if s.pyStarMayExport(source, name, depth+1, true) {
+			if s.pyCheckStarExports(source, name, depth+1, true, remaining) {
 				return true
 			}
 		}
 		return false
 	}
-	if requireAll || e.fallback {
+	if requireAll {
 		return true
 	}
 	if strings.HasPrefix(name, "_") {
@@ -153,7 +147,7 @@ func (s *Snapshot) pyStarMayExport(file, name string, depth int, requireAll bool
 		return true
 	}
 	for _, star := range e.stars {
-		if s.pyStarMayExport(star.target, name, depth+1, false) {
+		if s.pyCheckStarExports(star.target, name, depth+1, false, remaining) {
 			return true
 		}
 	}

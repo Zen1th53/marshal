@@ -2,16 +2,15 @@ package archconform
 
 import (
 	"path"
+	"strconv"
 	"strings"
-
-	"github.com/tamnd/gopapy/v2/parser2"
-	"github.com/tamnd/gopapy/v2/symbols2"
 )
 
 type pyPathChange struct {
 	dir     string
 	line    int
 	prepend bool
+	opaque  bool
 }
 
 func (s *Snapshot) pyReadSphinx(files []string) error {
@@ -43,117 +42,108 @@ func (s *Snapshot) pySphinxPaths(file string, p *pyProject) ([]pyPathChange, boo
 }
 
 func (s *Snapshot) pyLiteralPaths(file, text string, sphinx bool) []pyPathChange {
-	if !strings.Contains(text, "path") || !strings.Contains(text, ".insert") && !strings.Contains(text, ".append") {
+	if !pyHasPathCalls(text) {
 		return nil
 	}
-	module, err := parser2.ParseFile("", pyNormalizedText(text))
-	if err != nil {
+	tokens, imports, why := pyParseImports(text)
+	if why != "" {
 		return nil
 	}
-	symbols := symbols2.Build(module).Root.Symbols
-	if sphinx && symbols["extensions"] == nil {
+	return s.pyScanLiteralPaths(file, text, tokens, imports, sphinx)
+}
+
+func pyHasPathCalls(text string) bool {
+	return strings.Contains(text, "path") && (strings.Contains(text, "insert") || strings.Contains(text, "append"))
+}
+
+func (s *Snapshot) pyScanLiteralPaths(file, text string, tokens []pyToken, imports []pyImportStmt, sphinx bool) []pyPathChange {
+	facts := pyScanModule(text, tokens, imports)
+	if sphinx && len(facts.bindings["extensions"]) == 0 {
 		return nil
 	}
 	p, _ := s.pyContext(file)
 	bindings := map[string]string{}
 	values := map[string]pyLiteralPath{}
-	unique := func(name string) bool { return symbols[name] != nil && len(symbols[name].BindSites) == 1 }
-	if binding := symbols["__file__"]; binding == nil || !binding.Has(symbols2.FlagBound) {
+	if len(facts.bindings["__file__"]) == 0 && len(facts.bindings["*"]) == 0 {
 		values["__file__"] = pyLiteralPath{file, true}
 	}
-	if binding := symbols["str"]; binding == nil || !binding.Has(symbols2.FlagBound) {
+	if len(facts.bindings["str"]) == 0 && len(facts.bindings["*"]) == 0 {
 		bindings["str"] = "str"
 	}
 	var changes []pyPathChange
-	for _, statement := range module.Body {
-		switch stmt := statement.(type) {
-		case *parser2.Import:
-			for _, alias := range stmt.Names {
-				name, _, _ := strings.Cut(alias.Name, ".")
-				module := name
-				if alias.Asname != "" {
-					name, module = alias.Asname, alias.Name
-				}
-				first, _, _ := strings.Cut(module, ".")
-				if unique(name) && (pyBuiltin[first] || pyStdlib[first]) {
-					bindings[name] = module
-				}
-			}
-		case *parser2.ImportFrom:
-			if stmt.Level != 0 {
-				continue
-			}
-			for _, alias := range stmt.Names {
-				name := pySetupBindingName(alias)
-				if unique(name) {
-					bindings[name] = stmt.Module + "." + alias.Name
+	for _, stmt := range facts.statements {
+		if imp := stmt.imported; imp != nil {
+			if imp.level == 0 {
+				for _, alias := range imp.names {
+					name := alias.binding()
+					if name == "*" || len(facts.bindings[name]) != 1 || len(facts.bindings["*"]) != 0 {
+						continue
+					}
+					if imp.from {
+						bindings[name] = imp.module + "." + alias.name
+					} else {
+						first, _, _ := strings.Cut(alias.name, ".")
+						if pyBuiltin[first] || pyStdlib[first] {
+							bindings[name] = first
+							if alias.as != "" {
+								bindings[name] = alias.name
+							}
+						}
+					}
 				}
 			}
-		case *parser2.Assign:
-			value := pyEvalPath(stmt.Value, bindings, values, 0)
-			for _, target := range stmt.Targets {
-				if name, ok := target.(*parser2.Name); ok && unique(name.Id) {
-					values[name.Id] = value
+			continue
+		}
+		if stmt.op == '=' && len(stmt.targets) > 0 {
+			value := pyEvalPath(text, tokens, stmt.value, bindings, values, 0)
+			for _, name := range stmt.targets {
+				if len(facts.bindings[name]) == 1 {
+					values[name] = value
 				}
 			}
-		case *parser2.ExprStmt:
-			call, ok := stmt.Value.(*parser2.Call)
-			if !ok || len(call.Keywords) != 0 {
-				continue
-			}
-			fn := pyQualifiedPathName(call.Func, bindings)
-			var arg parser2.Expr
-			var prepend bool
-			switch {
-			case fn == "sys.path.insert" && len(call.Args) == 2:
-				index, ok := call.Args[0].(*parser2.Constant)
-				if !ok || index.Kind != "int" {
-					continue
+			continue
+		}
+		fn, list, ok := pyCall(tokens, stmt.span)
+		if !ok {
+			continue
+		}
+		name := pyQualifiedName(text, tokens, fn, bindings)
+		if name != "sys.path.insert" && name != "sys.path.append" {
+			continue
+		}
+		change := pyPathChange{line: tokens[stmt.span.start].line, prepend: name == "sys.path.insert", opaque: true}
+		args, ok := pyPositionalArgs(tokens, list)
+		var arg pyArgument
+		switch {
+		case ok && name == "sys.path.insert" && len(args) == 2:
+			index := args[0].unwrapped(tokens)
+			if index.end-index.start == 1 && tokens[index.start].kind == pyNumber {
+				if integer, err := strconv.ParseUint(tokens[index.start].text(text), 0, 64); err == nil {
+					change.prepend = integer == 0
+					arg = args[1]
 				}
-				prepend = index.Value == int64(0) || index.Value == 0
-				arg = call.Args[1]
-			case fn == "sys.path.append" && len(call.Args) == 1:
-				arg = call.Args[0]
-			default:
-				continue
 			}
-			value := pyEvalPath(arg, bindings, values, 0)
-			dir := value.dir
+		case ok && name == "sys.path.append" && len(args) == 1:
+			arg = args[0]
+		}
+		if !arg.empty() {
+			value := pyEvalPath(text, tokens, arg, bindings, values, 0)
 			if sphinx && !value.anchored {
-				dir = pyRepositoryPath(path.Dir(file), dir)
+				value.dir = pyRepositoryPath(path.Dir(file), value.dir)
 			}
-			if (value.anchored || sphinx) && s.py.dirs[dir] && s.py.owners[dir] == p.dir {
-				changes = append(changes, pyPathChange{dir, stmt.P.Line, prepend})
+			if (value.anchored || sphinx) && s.py.dirs[value.dir] && s.py.owners[value.dir] == p.dir {
+				change.dir, change.opaque = value.dir, false
+			} else if value.dir != "" && (value.anchored || sphinx) {
+				// A literal outside the tracked Python directories contributes
+				// no repository search path.
+				continue
 			}
+		}
+		if !change.opaque {
+			changes = append(changes, change)
 		}
 	}
 	return changes
-}
-
-func pyNormalizedText(text string) string {
-	return strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
-}
-
-func pyQualifiedPathName(expr parser2.Expr, aliases map[string]string) string {
-	var attrs []string
-	for {
-		switch e := expr.(type) {
-		case *parser2.Attribute:
-			attrs = append(attrs, e.Attr)
-			expr = e.Value
-		case *parser2.Name:
-			name := aliases[e.Id]
-			if name == "" {
-				return ""
-			}
-			for i := len(attrs) - 1; i >= 0; i-- {
-				name += "." + attrs[i]
-			}
-			return name
-		default:
-			return ""
-		}
-	}
 }
 
 type pyLiteralPath struct {
@@ -161,61 +151,94 @@ type pyLiteralPath struct {
 	anchored bool
 }
 
-func pyEvalPath(expr parser2.Expr, aliases map[string]string, values map[string]pyLiteralPath, depth int) pyLiteralPath {
-	if depth >= 32 {
+func pyPositionalArgs(tokens []pyToken, list pyArgument) ([]pyArgument, bool) {
+	var args []pyArgument
+	for arg := range pyParts(tokens, list, ',') {
+		if arg.empty() || tokens[arg.start].kind == '*' ||
+			arg.end-arg.start > 1 && tokens[arg.start].kind == pyWord && tokens[arg.start+1].kind == '=' &&
+				!pyEquals(tokens, arg.start+1, arg.end) {
+			return nil, false
+		}
+		args = append(args, arg)
+	}
+	return args, true
+}
+
+func pyEvalPath(src string, tokens []pyToken, expr pyArgument, aliases map[string]string, values map[string]pyLiteralPath, depth int) pyLiteralPath {
+	expr = expr.unwrapped(tokens)
+	if expr.empty() || depth >= 32 {
 		return pyLiteralPath{}
 	}
-	eval := func(e parser2.Expr) pyLiteralPath { return pyEvalPath(e, aliases, values, depth+1) }
+	eval := func(e pyArgument) pyLiteralPath { return pyEvalPath(src, tokens, e, aliases, values, depth+1) }
 	join := func(parent, child pyLiteralPath) pyLiteralPath {
 		if parent.dir == "" || child.dir == "" || child.anchored || path.IsAbs(child.dir) {
 			return pyLiteralPath{}
 		}
 		return pyLiteralPath{path.Join(parent.dir, child.dir), parent.anchored}
 	}
-	switch e := expr.(type) {
-	case *parser2.Constant:
-		if value, ok := pySetupString(e); ok && !path.IsAbs(value) {
-			return pyLiteralPath{path.Clean(value), false}
+	if value, ok := pyArgumentString(src, tokens, expr); ok && !path.IsAbs(value) && !strings.ContainsAny(value, "\x00\\") {
+		return pyLiteralPath{path.Clean(value), false}
+	}
+	if expr.end-expr.start == 1 {
+		return values[pyWordAt(src, tokens, expr.start)]
+	}
+	if pyFindToken(tokens, expr, '/') < expr.end {
+		if tokens[expr.end-1].kind == '/' {
+			return pyLiteralPath{}
 		}
-	case *parser2.Name:
-		return values[e.Id]
-	case *parser2.BinOp:
-		if e.Op == "Div" {
-			return join(eval(e.Left), eval(e.Right))
+		var current pyLiteralPath
+		for part := range pyParts(tokens, expr, '/') {
+			if part.empty() {
+				return pyLiteralPath{}
+			}
+			if part.start == expr.start {
+				current = eval(part)
+			} else {
+				current = join(current, eval(part))
+			}
+			if current.dir == "" {
+				break
+			}
 		}
-	case *parser2.Attribute:
-		if e.Attr == "parent" {
-			if base := eval(e.Value); base.dir != "" {
+		return current
+	}
+	if tokens[expr.end-2].kind == '.' && pyWordAt(src, tokens, expr.end-1) == "parent" {
+		if base := eval(pyArgument{expr.start, expr.end - 2}); base.dir != "" {
+			return pyLiteralPath{path.Dir(base.dir), base.anchored}
+		}
+	}
+	fn, list, ok := pyCall(tokens, expr)
+	if !ok {
+		return pyLiteralPath{}
+	}
+	args, ok := pyPositionalArgs(tokens, list)
+	if !ok {
+		return pyLiteralPath{}
+	}
+	switch pyQualifiedName(src, tokens, fn, aliases) {
+	case "os.path.join":
+		if len(args) > 0 {
+			current := eval(args[0])
+			for _, arg := range args[1:] {
+				current = join(current, eval(arg))
+			}
+			return current
+		}
+	case "os.path.dirname":
+		if len(args) == 1 {
+			if base := eval(args[0]); base.dir != "" {
 				return pyLiteralPath{path.Dir(base.dir), base.anchored}
 			}
 		}
-	case *parser2.Call:
-		if len(e.Keywords) != 0 {
-			break
+	case "os.path.abspath", "os.path.realpath", "os.path.normpath", "os.fspath", "pathlib.Path", "str":
+		if len(args) == 1 {
+			return eval(args[0])
 		}
-		switch pyQualifiedPathName(e.Func, aliases) {
-		case "os.path.join":
-			if len(e.Args) > 0 {
-				current := eval(e.Args[0])
-				for _, arg := range e.Args[1:] {
-					current = join(current, eval(arg))
-				}
-				return current
-			}
-		case "os.path.dirname":
-			if len(e.Args) == 1 {
-				if base := eval(e.Args[0]); base.dir != "" {
-					return pyLiteralPath{path.Dir(base.dir), base.anchored}
-				}
-			}
-		case "os.path.abspath", "os.path.realpath", "os.path.normpath", "os.fspath", "pathlib.Path", "str":
-			if len(e.Args) == 1 {
-				return eval(e.Args[0])
-			}
-		default:
-			if method, ok := e.Func.(*parser2.Attribute); ok && len(e.Args) == 0 &&
-				(method.Attr == "resolve" || method.Attr == "absolute" || method.Attr == "as_posix") {
-				return eval(method.Value)
+	default:
+		if len(args) == 0 && fn.end-fn.start > 2 && tokens[fn.end-2].kind == '.' {
+			switch pyWordAt(src, tokens, fn.end-1) {
+			case "resolve", "absolute", "as_posix":
+				return eval(pyArgument{fn.start, fn.end - 2})
 			}
 		}
 	}

@@ -192,29 +192,11 @@ func pySuites(src string, tokens []pyToken) []int {
 	type indent struct{ width, id int }
 	stack := []indent{{}}
 	suites := make([]int, len(tokens))
-	newLine, id, next := true, 0, 0
-	for i := 0; i < len(tokens); i++ {
-		t := tokens[i]
-		if t.kind == '\n' {
-			newLine = true
-			continue
-		}
-		if newLine {
-			j := t.start
-			for j > 0 && (src[j-1] == ' ' || src[j-1] == '\t' || src[j-1] == '\f') {
-				j--
-			}
-			width := 0
-			for ; j < t.start; j++ {
-				switch src[j] {
-				case '\t':
-					width = (width/8 + 1) * 8
-				case '\f':
-					width = 0
-				default:
-					width++
-				}
-			}
+	offset, next := pySourceStart(src), 0
+	for start := 0; start < len(tokens); {
+		end := pyLineEnd(tokens, start)
+		if start < end {
+			width, _ := pyIndentation(src[offset:tokens[start].start])
 			for stack[len(stack)-1].width > width {
 				stack = stack[:len(stack)-1]
 			}
@@ -222,21 +204,20 @@ func pySuites(src string, tokens []pyToken) []int {
 				next++
 				stack = append(stack, indent{width, next})
 			}
-			id = stack[len(stack)-1].id
-			newLine = false
+			id := stack[len(stack)-1].id
+			colon := pySuiteColon(src, tokens, start, end)
+			for i := start; i < end; i++ {
+				suites[i] = id
+				if i == colon {
+					next++
+					id = next
+				}
+			}
 		}
-		end := i
-		if t.match != 0 {
-			end = t.match
+		if end < len(tokens) {
+			offset = tokens[end].end
 		}
-		for j := i; j <= end; j++ {
-			suites[j] = id
-		}
-		i = end
-		if t.kind == ':' {
-			next++
-			id = next
-		}
+		start = end + 1
 	}
 	return suites
 }

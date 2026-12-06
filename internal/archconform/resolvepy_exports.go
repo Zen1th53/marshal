@@ -3,9 +3,6 @@ package archconform
 import (
 	"path"
 	"strings"
-
-	"github.com/tamnd/gopapy/v2/parser2"
-	"github.com/tamnd/gopapy/v2/symbols2"
 )
 
 type pyPackageExports struct {
@@ -16,7 +13,6 @@ type pyPackageExports struct {
 	all        pyExportList
 	getattr    bool // a missing attribute can be supplied by __getattr__
 	opaque     bool // runtime code can change existing attributes
-	fallback   bool // only import statements and possible writes were read
 	pathOpaque bool // the initializer may alter the search path for children
 }
 
@@ -88,23 +84,25 @@ func (s *Snapshot) pyReadPackageExports(initializers []string) error {
 }
 
 func (s *Snapshot) pyInitializerExports(file, text string) pyPackageExports {
-	tokens, why := pyLex(text)
+	tokens, statements, why := pyParseImports(text)
 	if why != "" {
 		return pyPackageExports{opaque: true, pathOpaque: true}
 	}
 	if len(tokens) == 0 {
 		return pyPackageExports{}
 	}
-	statements, invalidImport := pyImportStatements(text, tokens)
-	if invalidImport != "" {
-		return pyPackageExports{opaque: true, pathOpaque: true}
-	}
 	var exports pyPackageExports
 	dir := path.Dir(file)
 	isInit := path.Base(file) == "__init__.py"
 	pkg := strings.ReplaceAll(strings.TrimPrefix(dir, s.pyPackageRoot(file)+"/"), "/", ".")
-	suites := pySuites(text, tokens)
-	selfImports := map[string]map[parser2.Pos]bool{}
+	facts := pyScanModule(text, tokens, statements)
+	selfImports := map[string]map[int]bool{}
+	topImports := make(map[int]bool)
+	for _, stmt := range facts.statements {
+		if stmt.imported != nil {
+			topImports[stmt.imported.at] = true
+		}
+	}
 	addLoad := func(name string, line int) {
 		if !isInit || !s.isFile[path.Join(dir, name)+".py"] && !s.py.dirs[path.Join(dir, name)] {
 			return
@@ -126,18 +124,17 @@ func (s *Snapshot) pyInitializerExports(file, text string) pyPackageExports {
 		if !isInit {
 			continue
 		}
-		unconditional := suites[stmt.at] == 0
+		unconditional := topImports[stmt.at]
 		if stmt.from && current {
-			pos := pyImportPosition(text, tokens[stmt.at])
 			for _, a := range stmt.names {
 				if a.name == "*" {
 					continue
 				}
 				if a.as == "" || a.as == a.name {
 					if selfImports[a.name] == nil {
-						selfImports[a.name] = map[parser2.Pos]bool{}
+						selfImports[a.name] = map[int]bool{}
 					}
-					selfImports[a.name][pos] = true
+					selfImports[a.name][stmt.at] = true
 				}
 				if unconditional {
 					addLoad(a.name, stmt.line)
@@ -182,141 +179,39 @@ func (s *Snapshot) pyInitializerExports(file, text string) pyPackageExports {
 			exports.pathOpaque = exports.pathOpaque || pyPathMayChange(text, tokens, i)
 		}
 	}
-	module, err := parser2.ParseFile("", pyNormalizedText(text))
-	if err != nil {
-		exports.fallback = true
-		exports.names = pyFallbackWrites(text, tokens, statements, selfImports)
-		exports.getattr = exports.names["__getattr__"]
-		exports.all = pyLiteralExportList(text, tokens, suites)
-		return exports
-	}
-	root := symbols2.Build(module).Root
-	scopes := []*symbols2.Scope{root}
-	for len(scopes) > 0 {
-		scope := scopes[len(scopes)-1]
-		scopes = append(scopes[:len(scopes)-1], scope.Children...)
-		for name, binding := range scope.Symbols {
-			if !binding.Has(symbols2.FlagBound) || scope != root && !binding.Has(symbols2.FlagGlobal) {
+	for name, writes := range facts.bindings {
+		switch name {
+		case "__getattr__":
+			exports.getattr = true
+		case "__path__":
+			exports.pathOpaque = true
+		case "*":
+			continue
+		}
+		for _, write := range writes {
+			if selfImports[name][write.at] {
 				continue
 			}
-			switch name {
-			case "__getattr__":
-				exports.getattr = true
-			case "__path__":
-				exports.pathOpaque = true
+			if exports.names == nil {
+				exports.names = map[string]bool{}
 			}
-			for _, at := range binding.BindSites {
-				if scope != root || !selfImports[name][at] {
-					if exports.names == nil {
-						exports.names = map[string]bool{}
-					}
-					exports.names[name] = true
-					break
+			exports.names[name] = true
+		}
+		if isInit && len(writes) == 1 && writes[0].explicit && exports.names[name] {
+			child := path.Join(dir, name)
+			if s.isFile[child+".py"] || s.py.dirs[child] {
+				if exports.explicit == nil {
+					exports.explicit = map[string]int{}
 				}
+				exports.explicit[name] = tokens[writes[0].at].line
 			}
 		}
 	}
-	exports.all = pyReadExportList(module, root)
-	if isInit {
-		for _, stmt := range module.Body {
-			for name, line := range pyExplicitBindings(stmt) {
-				child := path.Join(dir, name)
-				if binding := root.Symbols[name]; exports.names[name] && binding != nil && len(binding.BindSites) == 1 &&
-					(s.isFile[child+".py"] || s.py.dirs[child]) {
-					if exports.explicit == nil {
-						exports.explicit = map[string]int{}
-					}
-					exports.explicit[name] = line
-				}
-			}
-		}
-	}
+	exports.all = pyReadExportList(text, tokens, facts)
 	return exports
 }
 
 var pyGlobalMutation = pyNameSet("update setdefault clear pop popitem __setitem__ __delitem__")
-
-func pyFallbackWrites(text string, tokens []pyToken, imports []pyImportStmt, selfImports map[string]map[parser2.Pos]bool) map[string]bool {
-	names := map[string]bool{}
-	skip := make([]bool, len(tokens))
-	for _, stmt := range imports {
-		for i := stmt.at; i < len(tokens) && tokens[i].kind != '\n' && tokens[i].kind != ';'; i++ {
-			skip[i] = true
-		}
-		pos := pyImportPosition(text, tokens[stmt.at])
-		for _, a := range stmt.names {
-			name := a.as
-			if name == "" {
-				name, _, _ = strings.Cut(a.name, ".")
-			}
-			if name != "*" && !selfImports[name][pos] {
-				names[name] = true
-			}
-		}
-	}
-	for i, tok := range tokens {
-		if tok.kind != pyWord || skip[i] {
-			continue
-		}
-		name := tok.text(text)
-		var prev string
-		if i > 0 {
-			prev = tokens[i-1].text(text)
-		}
-		switch prev {
-		case "class", "def", "del", "for", "as", "global":
-			names[name] = true
-		default:
-			if prev != "." && i+1 < len(tokens) {
-				next := tokens[i+1]
-				if next.kind == '=' || next.kind == ':' ||
-					i+2 < len(tokens) && strings.ContainsRune("+-*/^|&%", rune(next.kind)) && tokens[i+2].kind == '=' {
-					names[name] = true
-				}
-			}
-		}
-	}
-	return names
-}
-
-func pyImportPosition(text string, token pyToken) parser2.Pos {
-	start := strings.LastIndexAny(text[:token.start], "\r\n") + 1
-	return parser2.Pos{Line: token.line, Col: token.start - start}
-}
-
-func pyExplicitBindings(stmt parser2.Stmt) map[string]int {
-	names := map[string]int{}
-	addName := func(expr parser2.Expr, line int) {
-		if name, ok := expr.(*parser2.Name); ok {
-			names[name.Id] = line
-		}
-	}
-	switch n := stmt.(type) {
-	case *parser2.Assign:
-		for _, target := range n.Targets {
-			addName(target, n.P.Line)
-		}
-	case *parser2.AnnAssign:
-		if n.Value != nil {
-			addName(n.Target, n.P.Line)
-		}
-	case *parser2.FunctionDef:
-		names[n.Name] = n.P.Line
-	case *parser2.ClassDef:
-		names[n.Name] = n.P.Line
-	case *parser2.Import:
-		for _, alias := range n.Names {
-			name := pySetupBindingName(alias)
-			first, _, _ := strings.Cut(name, ".")
-			names[first] = n.P.Line
-		}
-	case *parser2.ImportFrom:
-		for _, alias := range n.Names {
-			names[pySetupBindingName(alias)] = n.P.Line
-		}
-	}
-	return names
-}
 
 func pyPathMayChange(text string, tokens []pyToken, at int) bool {
 	if at+1 == len(tokens) {
@@ -350,7 +245,7 @@ func (s *Snapshot) pyBoundAttribute(importer, file, name string, line int, relat
 		return false
 	}
 	for _, star := range e.stars {
-		if star.line > at && (importer != file || star.line < line) && s.pyStarMayExport(star.target, name, 0, false) {
+		if star.line > at && (importer != file || star.line < line) && s.pyStarMayExport(star.target, name) {
 			return false
 		}
 	}
@@ -360,14 +255,11 @@ func (s *Snapshot) pyBoundAttribute(importer, file, name string, line int, relat
 func (s *Snapshot) pyMayShadowChild(importer, file, name string, line int) bool {
 	e, read := s.py.exports[file]
 	loaded := e.loaded[name] != 0 && (importer != file || e.loaded[name] < line)
-	// An initializer doing its first self-import is itself the evidence for
-	// that child lookup. Its own fromlist binding has not happened yet.
-	selfImport := importer == file && e.loaded[name] == line
-	if !read || e.opaque || e.names[name] || e.getattr && !loaded || e.fallback && !loaded && !selfImport {
+	if !read || e.opaque || e.names[name] || e.getattr && !loaded {
 		return true
 	}
 	for _, star := range e.stars {
-		if (importer != file || star.line < line) && s.pyStarMayExport(star.target, name, 0, false) {
+		if (importer != file || star.line < line) && s.pyStarMayExport(star.target, name) {
 			return true
 		}
 	}

@@ -450,7 +450,10 @@ func (s *Snapshot) pyFacts(file, text string, facts *FileFacts) {
 		facts.Problem = &Finding{Kind: KindUnparsed, File: file, Reason: why}
 		return
 	}
-	changes := s.pyLiteralPaths(file, text, false)
+	var changes []pyPathChange
+	if pyHasPathCalls(text) {
+		changes = s.pyScanLiteralPaths(file, text, tokens, statements, false)
+	}
 	for _, stmt := range statements {
 		if stmt.from {
 			names, star := stmt.imported()

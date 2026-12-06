@@ -134,6 +134,9 @@ func pySuiteColon(src string, tokens []pyToken, start, end int) int {
 				continue // assignment expression
 			}
 			if lambdas == 0 {
+				if first == "match" && i != end-1 {
+					return -1
+				}
 				return i
 			}
 			lambdas--
