@@ -2,6 +2,7 @@ package archconform
 
 import (
 	"path"
+	"regexp"
 	"strings"
 )
 
@@ -129,5 +130,101 @@ func jsRelative(spec string) bool {
 	return spec == "." || spec == ".." || strings.HasPrefix(spec, "./") || strings.HasPrefix(spec, "../")
 }
 
-// jsExtraSites records the import sites the specifier pattern does not see.
-func (s *Snapshot) jsExtraSites(file, text, masked string, facts *FileFacts) {}
+// jsExtraSites records the import sites the specifier pattern does not see:
+// require.resolve of a literal, a require or import() of a template literal
+// without substitutions, and a require or import() whose name is computed,
+// which is a counted unknown (dynamic_import), never dropped.
+func (s *Snapshot) jsExtraSites(file, text, masked string, facts *FileFacts) {
+	dir := path.Dir(file)
+	declarations := strings.HasSuffix(file, ".d.ts") || strings.HasSuffix(file, ".d.mts") || strings.HasSuffix(file, ".d.cts")
+	at, line := 0, 1
+	for _, m := range jsCallSite.FindAllStringSubmatchIndex(masked, -1) {
+		callee := strings.Join(strings.Fields(masked[m[2]:m[3]]), "")
+		j := skipSpace(masked, m[1])
+		if j >= len(masked) {
+			continue
+		}
+		site := Import{}
+		switch c := masked[j]; c {
+		case '\'', '"', '`':
+			end := strings.IndexByte(masked[j+1:], c)
+			if end < 0 {
+				continue
+			}
+			k := j + 1 + end
+			next := skipSpace(masked, k+1)
+			literal := next < len(masked) && (masked[next] == ')' || masked[next] == ',') && !strings.Contains(text[j+1:k], "${")
+			switch {
+			case literal && c != '`' && callee != "require.resolve" && masked[next] == ')':
+				continue // the specifier pattern reads it
+			case literal:
+				site = Import{Line: lineAt(text, j+1, &at, &line), Spec: text[j+1 : k]}
+				s.jsResolve(file, dir, &site)
+			default:
+				site = jsComputedSite(text, masked, m[2], j, &at, &line)
+			}
+		default:
+			if declarations || callee == "require.resolve" || jsDeclaresCall(masked, m[2], j) {
+				continue
+			}
+			site = jsComputedSite(text, masked, m[2], j, &at, &line)
+		}
+		facts.Imports = append(facts.Imports, site)
+	}
+}
+
+// jsCallSite finds a call of require, require.resolve or import() that is
+// not a property of another object.
+var jsCallSite = regexp.MustCompile(`(?:^|[^.\w$])(require\s*\.\s*resolve|require|import)\s*\(`)
+
+func skipSpace(s string, i int) int {
+	for i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r') {
+		i++
+	}
+	return i
+}
+
+// jsDeclaresCall reports a declaration named require or import rather than
+// a call: "function require(id)", a method "require(id: string): T" or
+// "require(id) { ... }".
+func jsDeclaresCall(masked string, name, arg int) bool {
+	if strings.HasSuffix(strings.TrimRight(masked[:name], " \t\r\n"), "function") {
+		return true
+	}
+	depth := 1
+	k := arg
+	for ; k < len(masked) && depth > 0; k++ {
+		switch masked[k] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+		}
+	}
+	next := skipSpace(masked, k)
+	return next < len(masked) && (masked[next] == '{' || masked[next] == ':')
+}
+
+// jsComputedSite is the counted unknown for an import whose name is computed
+// at run time; its spec is the argument's source text.
+func jsComputedSite(text, masked string, name, arg int, at, line *int) Import {
+	depth := 1
+	k := arg
+	for ; k < len(masked) && depth > 0; k++ {
+		switch masked[k] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+		}
+	}
+	end := k - 1
+	if end < arg {
+		end = arg
+	}
+	spec := strings.Join(strings.Fields(text[arg:end]), " ")
+	if len(spec) > 80 {
+		spec = spec[:80]
+	}
+	return Import{Line: lineAt(text, name, at, line), Spec: spec, Unknown: ReasonDynamicImport}
+}

@@ -132,3 +132,30 @@ func TestJSClassicResolution(t *testing.T) {
 	wantTargets(t, jsTargets(t, files, "nb/katex.ts"), map[string]string{"katex": "nb/katex.ts", "shared": "shared.d.ts", "lodash": "external"})
 	wantTargets(t, jsTargets(t, files, "cjs/katex.ts"), map[string]string{"katex": "external"})
 }
+
+// require.resolve and template literals are read; a computed name is a
+// counted unknown; a declaration named require is no import.
+func TestJSExtraSites(t *testing.T) {
+	files := map[string]string{
+		"lib/a.ts": "",
+		"lib/b.js": "",
+		"x.js": "const p = require.resolve('./lib/a', { paths: [] })\n" +
+			"const b = require(`./lib/b`)\n" +
+			"const c = import(`./lib/${name}`)\n" +
+			"const d = require(name)\n" +
+			"const e = obj.require(name)\n" +
+			"function require(id) { return id }\n" +
+			"const s = 'require(nothing)'\n",
+		"y.d.ts": "declare function require(id: string): any;\ninterface R { require(id: string): any }\n",
+	}
+	got := jsTargets(t, files, "x.js")
+	wantTargets(t, got, map[string]string{
+		"./lib/a": "lib/a.ts", "./lib/b": "lib/b.js", "`./lib/${name}`": "?dynamic_import", "name": "?dynamic_import",
+	})
+	if len(got) != 4 {
+		t.Fatalf("sites = %v", got)
+	}
+	if got := jsTargets(t, files, "y.d.ts"); len(got) != 0 {
+		t.Fatalf("declaration sites = %v", got)
+	}
+}
