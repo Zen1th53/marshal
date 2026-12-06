@@ -322,3 +322,27 @@ func TestSubmitAnswerSaysWhatMarshalWrote(t *testing.T) {
 		t.Fatalf("receipt = %s", raw)
 	}
 }
+
+func TestArchitectureAcceptanceChecksHiddenIndexEdits(t *testing.T) {
+	for _, flag := range []string{"--assume-unchanged", "--skip-worktree"} {
+		t.Run(flag, func(t *testing.T) {
+			r, dir, draft := compileFixture(t)
+			gitTest(t, dir, "update-index", flag, "internal/store/s.go")
+			compiled, _ := compileDraft(t, r, draft)
+			if strings.Contains(contractUses(compiled), "store -> api") {
+				t.Fatal("fixture already uses api")
+			}
+			writeRepoFile(t, dir, "internal/store/s.go", storeUsesAPI)
+			again, _ := compileDraft(t, r, draft)
+			if !strings.Contains(contractUses(again), "store -> api") {
+				t.Fatal("working-tree code was not read")
+			}
+			if compiled.Compiled.Snapshot == again.Compiled.Snapshot {
+				t.Error("different import facts have the same digest")
+			}
+			if err := r.validateContractAtActivation(t.Context(), compiled); err == nil || !strings.Contains(err.Error(), "store -> api") {
+				t.Errorf("stale draft was not refused for the new edge: %v", err)
+			}
+		})
+	}
+}

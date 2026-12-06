@@ -245,23 +245,26 @@ var walkSkips = map[string]bool{".git": true, "node_modules": true, "__pycache__
 // directory is not a Git repository). Files are read from disk; a symbolic
 // link is listed as one and never followed outside the tree.
 //
-// Every entry carries an object ID, so the snapshot's digest changes when
-// any file's content does: a tracked file Git reports unmodified keeps the
-// ID the index holds for it, and every other file is hashed here the way
-// Git hashes a blob. A clean checkout with no untracked file therefore has
-// the digest of its commit.
+// Regular files are hashed from their disk bytes, including tracked files
+// whose index flags or Git filters can hide changes. A file that exceeds
+// the read limit or is unavailable has an entry with an unread reason.
 func WorkingTree(ctx context.Context, root string) (archconform.Tree, error) {
-	names, inGit, err := workingFiles(ctx, root)
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return archconform.Tree{}, err
+	}
+	defer dir.Close()
+	rootInfo, err := dir.Stat(".")
+	if err != nil {
+		return archconform.Tree{}, err
+	}
+	names, inGit, err := workingFiles(ctx, dir)
 	if err != nil {
 		return archconform.Tree{}, err
 	}
 	index := map[string]indexEntry{}
-	modified := map[string]bool{}
 	if inGit {
 		if index, err = indexEntries(ctx, root); err != nil {
-			return archconform.Tree{}, err
-		}
-		if modified, err = modifiedFiles(ctx, root); err != nil {
 			return archconform.Tree{}, err
 		}
 	}
@@ -272,72 +275,127 @@ func WorkingTree(ctx context.Context, root string) (archconform.Tree, error) {
 		}
 		break
 	}
+
+	files := make([]string, 0, len(names))
 	entries := make([]archconform.TreeEntry, 0, len(names))
+	listed := make(map[string]workingEntry, len(names))
+	buffer := make([]byte, 32<<10)
 	for _, rel := range names {
 		if err := ctx.Err(); err != nil {
 			return archconform.Tree{}, err
 		}
-		full := filepath.Join(root, filepath.FromSlash(rel))
-		info, err := os.Lstat(full)
-		if errors.Is(err, fs.ErrNotExist) {
+		if _, seen := listed[rel]; seen {
+			continue
+		}
+		info, err := LstatWorkingPath(dir, rel)
+		tracked := index[rel]
+		missing := errors.Is(err, fs.ErrNotExist)
+		if missing && !tracked.hidden {
 			continue // still in the index, deleted on disk
 		}
-		if err != nil {
-			return archconform.Tree{}, err
-		}
-		mode := "100644"
+		e := workingEntry{TreeEntry: archconform.TreeEntry{Path: rel, Mode: "100644"}}
 		switch {
+		case missing:
+			e.unread = "an index flag hides changes and the working-tree file is absent"
+		case err != nil:
+			e.unread = unreadWorkingPath(err)
 		case info.Mode()&os.ModeSymlink != 0:
-			mode = "120000"
-		case info.IsDir():
-			mode = "160000" // a submodule's checkout
-		case !info.Mode().IsRegular():
-			continue
-		case info.Mode()&0o111 != 0:
-			mode = "100755"
-		}
-		entry := archconform.TreeEntry{Path: rel, Mode: mode}
-		tracked, known := index[rel]
-		sameKind := known && (tracked.mode == mode || (strings.HasPrefix(tracked.mode, "100") && strings.HasPrefix(mode, "100")))
-		switch {
-		case mode == "160000":
-			// A submodule is named by the commit the index pins.
-			if known {
-				entry.Blob = tracked.blob
+			e.Mode = "120000"
+			target, err := dir.Readlink(filepath.FromSlash(rel))
+			if err != nil {
+				e.unread = "cannot read the symbolic link"
+				break
 			}
-		case sameKind && !modified[rel]:
-			entry.Mode, entry.Blob = tracked.mode, tracked.blob
-		case mode == "120000":
-			target, err := os.Readlink(full)
+			e.Blob, err = textBlobID(ctx, newHash(), target, buffer)
 			if err != nil {
 				return archconform.Tree{}, err
 			}
-			entry.Blob = blobID(newHash(), int64(len(target)), strings.NewReader(filepath.ToSlash(target)))
+		case info.IsDir() && tracked.mode == "160000":
+			e.Mode, e.Blob = tracked.mode, tracked.blob
+			e.unread = "submodule"
+		case !info.Mode().IsRegular():
+			e.unread = "not a regular file"
 		default:
-			file, err := os.Open(full)
-			if err != nil {
-				// A file that cannot be opened is listed and stays
-				// unread; its ID says so, and nothing is guessed.
-				entry.Blob = "unreadable"
+			if info.Mode()&0o111 != 0 {
+				e.Mode = "100755"
+			}
+			e.size = info.Size()
+			if e.size > ImportByteLimit {
+				e.unread = LargerThan(ImportByteLimit)
 				break
 			}
-			entry.Blob = blobID(newHash(), info.Size(), file)
-			file.Close()
+			var why string
+			e.Blob, why = hashWorkingFile(ctx, dir, rel, info, newHash(), buffer)
+			if err := ctx.Err(); err != nil {
+				return archconform.Tree{}, err
+			}
+			e.unread = why
 		}
-		entries = append(entries, entry)
+		if e.Blob == "" {
+			e.Blob = "unreadable: " + e.unread
+		}
+		entries = append(entries, e.TreeEntry)
+		files = append(files, rel)
+		listed[rel] = e
 	}
-	files := make([]string, 0, len(entries))
-	modes := make(map[string]string, len(entries))
-	for _, e := range entries {
-		files = append(files, e.Path)
-		modes[e.Path] = e.Mode
+
+	visitFiles := func(paths []string, limit int64, visit func(path, text, why string)) error {
+		if err := ctx.Err(); err != nil || len(paths) == 0 {
+			return err
+		}
+		dir, err := os.OpenRoot(root)
+		if err != nil {
+			return err
+		}
+		defer dir.Close()
+		currentRoot, err := dir.Stat(".")
+		if err != nil {
+			return err
+		}
+		if !os.SameFile(rootInfo, currentRoot) {
+			return errors.New("the repository root changed during the architecture scan")
+		}
+		buffer := make([]byte, 32<<10)
+		for _, rel := range paths {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			e, ok := listed[rel]
+			if !ok {
+				continue
+			}
+			if e.unread != "" {
+				visit(rel, "", e.unread)
+				continue
+			}
+			if e.size > limit {
+				visit(rel, "", LargerThan(limit))
+				continue
+			}
+			text, readErr := readWorkingEntry(ctx, dir, e, limit, buffer)
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			id, err := textBlobID(ctx, newHash(), text, buffer)
+			if err != nil {
+				return err
+			}
+			// Never let a draft carry a digest for bytes other than those
+			// it parsed. A scan interrupted by an edit must be restarted.
+			if readErr != nil || id != e.Blob {
+				return fmt.Errorf("%s changed or became unreadable during the architecture scan", rel)
+			}
+			visit(rel, text, "")
+		}
+		return ctx.Err()
 	}
+
 	var mu sync.Mutex
 	unread := map[string]string{}
 	return archconform.Tree{Files: files, Entries: entries,
 		Read: func(paths []string) (map[string]string, error) {
 			out := make(map[string]string, len(paths))
-			err := visitWorkingFiles(ctx, root, modes, paths, ByteLimit, func(path, text, why string) {
+			err := visitFiles(paths, ByteLimit, func(path, text, why string) {
 				if why == "" {
 					out[path] = text
 				} else {
@@ -352,87 +410,186 @@ func WorkingTree(ctx context.Context, root string) (archconform.Tree, error) {
 			return out, nil
 		},
 		ReadImports: func(paths []string, visit func(path, text, unread string)) error {
-			return visitWorkingFiles(ctx, root, modes, paths, ImportByteLimit, visit)
+			return visitFiles(paths, ImportByteLimit, visit)
 		},
 		Unread: func(p string) string {
 			mu.Lock()
 			defer mu.Unlock()
+			if why := listed[p].unread; why != "" {
+				return why
+			}
 			return unread[p]
-		}}, nil
+		}}, ctx.Err()
 }
 
-func visitWorkingFiles(ctx context.Context, root string, modes map[string]string, paths []string, limit int64, visit func(path, text, unread string)) error {
-	buffer := make([]byte, 32<<10)
-	for _, rel := range paths {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		full := filepath.Join(root, filepath.FromSlash(rel))
-		switch modes[rel] {
-		case "120000":
-			// As Git stores it: the link's text is its target.
-			if target, err := os.Readlink(full); err == nil {
-				visit(rel, filepath.ToSlash(target), "")
-			}
-		case "160000":
-			visit(rel, "", "not a regular file")
-		default:
-			if text, unread, found := readWorkingFile(full, limit, buffer); found {
-				visit(rel, text, unread)
-			}
-		}
-	}
-	return nil
+type workingEntry struct {
+	archconform.TreeEntry
+	size   int64
+	unread string
 }
 
-func readWorkingFile(full string, limit int64, buffer []byte) (text, unread string, found bool) {
-	info, err := os.Lstat(full)
-	if errors.Is(err, fs.ErrNotExist) {
-		return "", "", false
+var (
+	errInvalidWorkingPath = errors.New("invalid repository path")
+	errSymlinkParent      = errors.New("a parent directory is a symbolic link")
+	errNonDirectoryParent = errors.New("a parent path is not a directory")
+)
+
+func unreadWorkingPath(err error) string {
+	switch {
+	case errors.Is(err, errInvalidWorkingPath):
+		return errInvalidWorkingPath.Error()
+	case errors.Is(err, errSymlinkParent):
+		return errSymlinkParent.Error()
+	case errors.Is(err, errNonDirectoryParent):
+		return errNonDirectoryParent.Error()
+	default:
+		return "the working-tree path cannot be examined"
 	}
+}
+
+// LstatWorkingPath checks every parent before looking up the entry. Root
+// confines all operations even if a directory is replaced during the scan.
+func LstatWorkingPath(root *os.Root, rel string) (fs.FileInfo, error) {
+	if !fs.ValidPath(rel) || rel == "." {
+		return nil, &fs.PathError{Op: "lstat", Path: rel, Err: errInvalidWorkingPath}
+	}
+	for i := range len(rel) {
+		if rel[i] != '/' {
+			continue
+		}
+		info, err := root.Lstat(filepath.FromSlash(rel[:i]))
+		if err != nil {
+			return nil, err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return nil, &fs.PathError{Op: "lstat", Path: rel, Err: errSymlinkParent}
+		}
+		if !info.IsDir() {
+			return nil, &fs.PathError{Op: "lstat", Path: rel, Err: errNonDirectoryParent}
+		}
+	}
+	return root.Lstat(filepath.FromSlash(rel))
+}
+
+func openWorkingFile(root *os.Root, rel string, info fs.FileInfo) (*os.File, error) {
+	f, err := root.Open(filepath.FromSlash(rel))
 	if err != nil {
-		return "", "cannot be read", true
+		return nil, err
+	}
+	opened, err := f.Stat()
+	if err != nil || !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
+		f.Close()
+		return nil, errors.New("the file changed before it could be opened")
+	}
+	return f, nil
+}
+
+func readWorkingEntry(ctx context.Context, root *os.Root, e workingEntry, limit int64, buffer []byte) (string, error) {
+	info, err := LstatWorkingPath(root, e.Path)
+	if err != nil {
+		return "", err
+	}
+	if e.Mode == "120000" {
+		return root.Readlink(filepath.FromSlash(e.Path))
+	}
+	if !info.Mode().IsRegular() || info.Size() != e.size {
+		return "", errors.New("the file's type or size changed")
+	}
+	return readWorkingFile(ctx, root, e.Path, info, limit, buffer)
+}
+
+// ReadWorkingBlob reads one regular file in the repository, with the same
+// confinement and byte limit the snapshot uses for source anchors.
+func ReadWorkingBlob(ctx context.Context, root, rel string) (string, error) {
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return "", err
+	}
+	defer dir.Close()
+	info, err := LstatWorkingPath(dir, rel)
+	if err != nil {
+		return "", err
 	}
 	if !info.Mode().IsRegular() {
-		return "", "not a regular file", true
+		return "", errors.New("not a regular file")
 	}
+	return readWorkingFile(ctx, dir, rel, info, ByteLimit, make([]byte, 32<<10))
+}
+
+func readWorkingFile(ctx context.Context, root *os.Root, rel string, info fs.FileInfo, limit int64, buffer []byte) (string, error) {
 	if info.Size() > limit {
-		return "", LargerThan(limit), true
+		return "", errors.New(LargerThan(limit))
 	}
-	f, err := os.Open(full)
+	f, err := openWorkingFile(root, rel, info)
 	if err != nil {
-		return "", "cannot be read", true
+		return "", err
 	}
 	defer f.Close()
-	// The file can grow after Lstat. Bound the actual read as well.
 	var body strings.Builder
 	body.Grow(int(info.Size()))
-	if _, err := io.CopyBuffer(&body, io.LimitReader(f, limit+1), buffer); err != nil {
-		return "", "cannot be read", true
+	n, err := copyWorkingFile(ctx, &body, f, info.Size()+1, buffer)
+	if err != nil {
+		return "", err
 	}
-	if int64(body.Len()) > limit {
-		return "", LargerThan(limit), true
+	if n != info.Size() {
+		return "", errors.New("the file's size changed during the read")
 	}
-	return body.String(), "", true
+	return body.String(), nil
 }
 
-// blobID is the ID Git gives a blob of this content: the hash of a short
-// header and the bytes. The content is streamed, never held whole.
-func blobID(h hash.Hash, size int64, content io.Reader) string {
-	fmt.Fprintf(h, "blob %d\x00", size)
-	if _, err := io.Copy(h, content); err != nil {
-		return "unreadable"
+func hashWorkingFile(ctx context.Context, root *os.Root, rel string, info fs.FileInfo, h hash.Hash, buffer []byte) (blob, unread string) {
+	f, err := openWorkingFile(root, rel, info)
+	if err != nil {
+		return "", "cannot be read"
 	}
-	return hex.EncodeToString(h.Sum(nil))
+	defer f.Close()
+	fmt.Fprintf(h, "blob %d\x00", info.Size())
+	n, err := copyWorkingFile(ctx, h, f, info.Size()+1, buffer)
+	if err != nil || n != info.Size() {
+		return "", "cannot be read in full at its listed size"
+	}
+	return hex.EncodeToString(h.Sum(nil)), ""
 }
 
-type indexEntry struct{ mode, blob string }
+func textBlobID(ctx context.Context, h hash.Hash, text string, buffer []byte) (string, error) {
+	fmt.Fprintf(h, "blob %d\x00", len(text))
+	if _, err := copyWorkingFile(ctx, h, strings.NewReader(text), int64(len(text)), buffer); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func copyWorkingFile(ctx context.Context, dst io.Writer, src io.Reader, limit int64, buffer []byte) (int64, error) {
+	r := &io.LimitedReader{R: contextReader{ctx, src}, N: limit}
+	n, err := io.CopyBuffer(dst, r, buffer)
+	if err != nil {
+		return n, err
+	}
+	return n, ctx.Err()
+}
+
+type contextReader struct {
+	ctx context.Context
+	io.Reader
+}
+
+func (r contextReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.Reader.Read(p)
+}
+
+type indexEntry struct {
+	mode, blob string
+	hidden     bool // assume-unchanged or skip-worktree
+}
 
 // indexEntries reads the mode and object ID the index holds for every
 // tracked file. A path with a merge conflict has no single ID and is left
 // out, so it is hashed from disk.
 func indexEntries(ctx context.Context, root string) (map[string]indexEntry, error) {
-	raw, err := gitOutput(ctx, root, "ls-files", "-z", "--stage")
+	raw, err := gitOutput(ctx, root, "ls-files", "-z", "--stage", "-v")
 	if err != nil {
 		return nil, err
 	}
@@ -444,34 +601,18 @@ func indexEntries(ctx context.Context, root string) (map[string]indexEntry, erro
 		}
 		meta, name, ok := strings.Cut(record, "\t")
 		fields := strings.Fields(meta)
-		if !ok || len(fields) != 3 {
+		if !ok || len(fields) != 4 || len(fields[0]) != 1 {
 			return nil, fmt.Errorf("unexpected index listing from git: %q", record)
 		}
-		if fields[2] != "0" {
+		if fields[3] != "0" {
 			conflicted[name] = true
 			continue
 		}
-		out[name] = indexEntry{mode: fields[0], blob: fields[1]}
+		flag := fields[0][0]
+		out[name] = indexEntry{mode: fields[1], blob: fields[2], hidden: flag == 'S' || flag >= 'a' && flag <= 'z'}
 	}
 	for name := range conflicted {
 		delete(out, name)
-	}
-	return out, nil
-}
-
-// modifiedFiles are the tracked files whose content or mode on disk differs
-// from the index, as Git itself decides it (it compares content where the
-// file's times alone cannot tell).
-func modifiedFiles(ctx context.Context, root string) (map[string]bool, error) {
-	raw, err := gitOutput(ctx, root, "ls-files", "-z", "--modified")
-	if err != nil {
-		return nil, err
-	}
-	out := map[string]bool{}
-	for _, name := range strings.Split(raw, "\x00") {
-		if name != "" {
-			out[name] = true
-		}
 	}
 	return out, nil
 }
@@ -500,8 +641,8 @@ func gitOutput(ctx context.Context, root string, args ...string) (string, error)
 // workingFiles lists the working tree's files as slash paths, and reports
 // whether Git listed them (false when the directory is not a repository and
 // was walked instead).
-func workingFiles(ctx context.Context, root string) ([]string, bool, error) {
-	cmd, err := hostgit.ListFilesCommand(ctx, root)
+func workingFiles(ctx context.Context, root *os.Root) ([]string, bool, error) {
+	cmd, err := hostgit.ListFilesCommand(ctx, root.Name())
 	var output []byte
 	var stderr bytes.Buffer
 	if err == nil {
@@ -535,29 +676,22 @@ func workingFiles(ctx context.Context, root string) ([]string, bool, error) {
 	return out, true, nil
 }
 
-func walkFiles(ctx context.Context, root string) ([]string, error) {
+func walkFiles(ctx context.Context, root *os.Root) ([]string, error) {
 	var out []string
-	err := filepath.WalkDir(root, func(file string, entry fs.DirEntry, walkErr error) error {
+	err := fs.WalkDir(root.FS(), ".", func(file string, entry fs.DirEntry, walkErr error) error {
 		if err := ctx.Err(); err != nil {
 			return err
-		}
-		if errors.Is(walkErr, fs.ErrPermission) {
-			return filepath.SkipDir
 		}
 		if walkErr != nil {
 			return walkErr
 		}
 		if entry.IsDir() {
-			if file != root && walkSkips[entry.Name()] {
+			if file != "." && walkSkips[entry.Name()] {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		rel, err := filepath.Rel(root, file)
-		if err != nil {
-			return err
-		}
-		out = append(out, filepath.ToSlash(rel))
+		out = append(out, file)
 		return nil
 	})
 	return out, err
