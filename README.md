@@ -179,10 +179,9 @@ made on your computer, the version, OS/architecture, the run mode (`standard` or
 start and heartbeat times; never code, prompts, paths or commands).
 `marshal telemetry disable` turns it off. [Exactly what is sent →](docs/telemetry.md)
 
-**Known issues in 0.4.12**, both fixed in the next patch: in Auto, the architecture check can
-send a task back when its test file imports a package the architecture did not link to the
-task's part; and a new Marshal chat opens with one greeting turn you did not type (`Hello.`, or
-`Hello again.` when the project has saved work; Antigravity opens without it).
+**Known issues in 0.4.12**, both fixed in 0.4.13: in Auto, the architecture check could send a
+finished task back when its test used a part that shares a file with other parts; and a new
+Marshal chat opened with one greeting turn you did not type (`Hello.`).
 [Details →](docs/troubleshooting.md#known-issues-in-0412)
 
 ---

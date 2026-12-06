@@ -1,5 +1,26 @@
 # Upgrading
 
+## Upgrading to 0.4.13
+
+A patch release. Update the same way as before (`marshal update install`, then
+let the Board restart). What changes when you come from 0.4.12:
+
+- **The Marshal chat opens empty.** Marshal no longer sends `Hello.` into a
+  new chat; it waits for your first message.
+- **Auto no longer returns a finished task for its test** when the test uses
+  a part that shares a file with other parts of the architecture. A revised
+  architecture can be accepted in the terminal (`o`, then `Enter`, and `Enter`
+  again a moment later).
+- **A Manual order is delivered to the branch you are on** when you give it,
+  and the reply names that branch.
+- **A (allow for this chat session) covers less** in Marshal's own chat in
+  Manual: a file tool inside the project, a fetch on the same host, a plain
+  command with the same first two words. Every Git command that is not a
+  plain read still asks each time. See
+  [Manual planning controls](board-and-keys.md#manual-planning-controls).
+- **The second `Ctrl+X` must be deliberate**: a moment after the first, within
+  ten seconds, while the question is still shown.
+
 ## Upgrading to 0.4.12
 
 `marshal update install` shows both versions and asks before it installs; you
@@ -43,9 +64,9 @@ What changes when you come from 0.4.11:
   with the first saves telemetry as off. `marshal version`, `help`, `status`,
   `doctor` and `update` no longer report a start.
 
-Known issues in 0.4.12, both fixed in the next patch: in Auto, a task can be
-returned by the architecture check when its test file imports a package the
-architecture did not link; and a new Marshal chat opens with one greeting turn
+Known issues in 0.4.12, both fixed in 0.4.13: in Auto, a finished task could
+be returned by the architecture check when its test used a part that shares a
+file with other parts; and a new Marshal chat opened with one greeting turn
 you did not type. See
 [Troubleshooting](troubleshooting.md#known-issues-in-0412).
 

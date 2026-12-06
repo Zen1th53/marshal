@@ -131,14 +131,13 @@ this workspace can do this, and Auto mode refuses it. The Marshal never starts
 the next stage on its own; long functions run in the background and their result
 appears in the Activity and on the Board.
 
-A new chat opens with one turn Marshal sends itself (`Hello.`, or `Hello
-again.` when the project already has saved work; Antigravity opens without
-it). This is a known issue in 0.4.12, fixed in the next patch. After that
-opening turn, in Manual (default edition) MARSHAL types nothing into the chat
+A new chat opens empty and waits for your first message (0.4.12 sent a
+`Hello.` turn of its own; fixed in 0.4.13). In Manual (default edition)
+MARSHAL types nothing into the chat
 on its own: no plan-only guard watches your or the chat's edits and commits, no
 decision request or JSON is sent to the chat (requests the runtime does not
 settle itself wait in the Board inbox), a reopened run with a hand-in waits for
-your review command, closing a run shows only the What next card on the
+your review command, a closed run is only shown as done on the
 Board, and a setting or execution-preference change is noted in the Activity
 and the Marshal's inbox, not typed as a chat turn. What you ask for on the
 architecture page (a request, an Accept in the browser) is shown in the docked
@@ -270,4 +269,4 @@ After a run, components whose paths were changed can show **built**. A failed co
 
 In the default edition, each worker is given the parts of the accepted architecture its task belongs to: what each part is for, its files, what it depends on and what uses it. In Auto, every hand-in is checked against that architecture. Both the Marshal and the independent reviewer must say whether the hand-in fits it, naming each file that does not fit and the part it should belong to. A review that leaves this out cannot accept the task, and a file that does not fit sends the task back to its worker. A new source file that belongs to no part also sends the task back. A change to an existing file that belongs to no part, to documentation or to tests is only pointed out. The governed edition does not save the accepted architecture in this form.
 
-> **Known issue in 0.4.12:** in Auto, this check can send a task back when its test file imports a package that the architecture did not link to the task's part. The reason names the file and the import. This is fixed in the next patch; see [Troubleshooting](troubleshooting.md#known-issues-in-0412).
+A file that several parts name belongs to each of them: a link to any one of them allows the use. A return names the file, the use and the missing link. 0.4.12 read such a file as belonging to one part only and could return a finished task for its test; that is fixed in 0.4.13 (see [Troubleshooting](troubleshooting.md#known-issues-in-0412)).

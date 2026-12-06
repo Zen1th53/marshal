@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.13
+
 ### Fixed
 
 - **A test of a function no longer fails the architecture check when the

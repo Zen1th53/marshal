@@ -70,13 +70,15 @@ for every provider. What it may do depends on the work mode.
 Marshal adds no read-only settings: Claude Code keeps its shell and its own
 permission prompts, Codex uses the approval and sandbox settings of your own
 Codex configuration, and OpenCode and Antigravity keep theirs. The chat does
-plain orders itself. After the one opening turn a new chat starts with
-(`Hello.` or `Hello again.`, a known issue in 0.4.12; Antigravity opens
-without it), Marshal types nothing into it on its own. Permission
+plain orders itself. A new chat opens empty, and Marshal types nothing
+into it on its own. Permission
 prompts are the provider's own. With Marshal's own chat
-(`/view chat native`) they come to the Board inbox; there, **A** allows the
-tool for the rest of the chat session, but a Git commit, push or history
-change, and a command that chains or wraps others, still ask each time.
+(`/view chat native`) they come to the Board inbox; there, **A** allows later
+asks like the one you saw for the rest of the chat session (a file tool inside
+the project, a fetch on the same host, a plain command with the same first two
+words), but every Git command that is not a plain read, and a command that
+chains or wraps others, still ask each time. The full rule is in
+[Manual planning controls](board-and-keys.md#manual-planning-controls).
 
 **In Auto** the Marshal plans and does not change your project itself. What
 keeps it from doing so differs by provider:

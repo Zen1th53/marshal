@@ -74,6 +74,6 @@ start.
 
 ## Is it production-ready?
 
-It is still early (v0.4.12). Expect rough edges, read what you accept, and
+It is still early (v0.4.13). Expect rough edges, read what you accept, and
 [open an issue](https://github.com/Zen1th53/marshal/issues) when something
 breaks.
