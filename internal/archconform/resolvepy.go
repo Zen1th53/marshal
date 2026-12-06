@@ -20,6 +20,7 @@ type pyIndex struct {
 type pyProject struct {
 	dir          string
 	roots        []pySearchRoot
+	declared     []pySearchRoot
 	workspaces   []pyWorkspace
 	dependencies []string
 	installed    []pySearchRoot
@@ -75,15 +76,15 @@ func (s *Snapshot) readPyIndex() error {
 		py.owner(d)
 	}
 	for _, p := range py.projects {
-		p.addRoot(py, ".", "")
+		p.addRoot(py, ".", "", false)
 		for _, layout := range []string{"src", "lib"} {
 			if !s.pyIsPackage(path.Join(p.dir, layout)) {
-				p.addRoot(py, layout, "")
+				p.addRoot(py, layout, "", false)
 			}
 		}
 	}
 	if s.read == nil {
-		s.pyIndexCandidates(nil)
+		s.pyIndexCandidates()
 		return nil
 	}
 	for start := 0; start < len(configs); start += ReadChunk {
@@ -102,14 +103,12 @@ func (s *Snapshot) readPyIndex() error {
 	if err := s.pyReadSphinx(sphinx); err != nil {
 		return err
 	}
-	s.pyIndexCandidates(nil)
+	s.pyIndexCandidates()
 	return s.pyReadPackageExports(initializers)
 }
 
-func (s *Snapshot) pyIndexCandidates(roots map[string]bool) {
-	if roots == nil {
-		roots = map[string]bool{}
-	}
+func (s *Snapshot) pyIndexCandidates() {
+	roots := map[string]bool{}
 	names := map[string]bool{}
 	for _, cfg := range s.py.testConfigs {
 		for _, dir := range cfg.paths {
@@ -135,11 +134,15 @@ func (s *Snapshot) pyIndexCandidates(roots map[string]bool) {
 	}
 	for _, file := range s.files {
 		if path.Ext(file) == ".py" {
-			if _, local := s.pyContext(file); local != "" {
+			p, local := s.pyContext(file)
+			if local != "" {
 				roots[local] = true
 			}
 			if pyIsTest(file) {
-				roots[s.pyTestBase(file)] = true
+				_, bases, _ := s.pyTestContext(file, p)
+				for _, base := range bases {
+					roots[base] = true
+				}
 			}
 		}
 	}
@@ -152,6 +155,9 @@ func (s *Snapshot) pyIndexCandidates(roots map[string]bool) {
 		ext := path.Ext(file)
 		if (ext == ".py" || ext == ".pyi") && roots[path.Dir(file)] {
 			names[strings.TrimSuffix(path.Base(file), ext)] = true
+		}
+		if path.Base(file) == "__init__.pyi" && roots[path.Dir(path.Dir(file))] {
+			names[path.Base(path.Dir(file))] = true
 		}
 	}
 	s.py.candidates = names
@@ -169,7 +175,7 @@ func (py *pyIndex) owner(dir string) string {
 	return owner
 }
 
-func (p *pyProject) addRoot(py *pyIndex, rel, name string) {
+func (p *pyProject) addRoot(py *pyIndex, rel, name string, declared bool) {
 	if path.IsAbs(rel) {
 		return
 	}
@@ -182,6 +188,9 @@ func (p *pyProject) addRoot(py *pyIndex, rel, name string) {
 		return
 	}
 	r := pySearchRoot{dir: dir, name: name}
+	if declared && !slices.Contains(p.declared, r) {
+		p.declared = append(p.declared, r)
+	}
 	for _, existing := range p.roots {
 		if existing == r {
 			return
@@ -371,24 +380,12 @@ func (s *Snapshot) pyAbsolute(file, name string, changes []pyPathChange, line in
 }
 
 func (s *Snapshot) pyRelative(file string, level int, name string) pyModule {
+	root := s.pyPackageRoot(file)
 	dir := path.Dir(file)
-	p, local := s.pyContext(file)
-	root := p.dir
-	if local != "" {
-		root = local
-	}
-	for _, r := range p.roots {
-		if len(r.dir) > len(root) && (dir == r.dir || strings.HasPrefix(dir, r.dir+"/")) {
-			root = r.dir
-		}
-	}
 	if dir == root {
 		return pyModule{unknown: ReasonMissingTarget}
 	}
-	rel := dir
-	if root != "." {
-		rel = strings.TrimPrefix(dir, root+"/")
-	}
+	rel := strings.TrimPrefix(dir, root+"/")
 	parts := strings.Split(rel, "/")
 	if level > len(parts) {
 		return pyModule{unknown: ReasonMissingTarget}
@@ -400,6 +397,21 @@ func (s *Snapshot) pyRelative(file string, level int, name string) pyModule {
 	return s.pyWalk(pyModule{dirs: []string{root}}, packageName)
 }
 
+func (s *Snapshot) pyPackageRoot(file string) string {
+	dir := path.Dir(file)
+	p, local := s.pyContext(file)
+	root := p.dir
+	if local != "" {
+		root = local
+	}
+	for _, r := range p.roots {
+		if len(r.dir) > len(root) && (dir == r.dir || strings.HasPrefix(dir, r.dir+"/")) {
+			root = r.dir
+		}
+	}
+	return root
+}
+
 func (s *Snapshot) pyFromSites(file, dots, name string, imported []string, star bool, changes []pyPathChange, line int, facts *FileFacts) {
 	m := pyModule{}
 	if dots == "" {
@@ -407,13 +419,17 @@ func (s *Snapshot) pyFromSites(file, dots, name string, imported []string, star 
 	} else {
 		m = s.pyRelative(file, len(dots), name)
 	}
-	s.pyFromModule(m, dots, name, imported, star, line, facts)
+	s.pyFromModule(file, m, dots, name, imported, star, line, facts)
 }
 
-func (s *Snapshot) pyFromModule(m pyModule, dots, name string, imported []string, star bool, line int, facts *FileFacts) {
+func (s *Snapshot) pyFromModule(file string, m pyModule, dots, name string, imported []string, star bool, line int, facts *FileFacts) {
 	var attributes []string
 	for _, n := range imported {
 		if len(m.dirs) == 0 {
+			attributes = append(attributes, n)
+			continue
+		}
+		if dots != "" && s.pyBoundAttribute(file, m.target, n, line) {
 			attributes = append(attributes, n)
 			continue
 		}
@@ -427,7 +443,7 @@ func (s *Snapshot) pyFromModule(m pyModule, dots, name string, imported []string
 		if name != "" {
 			spec = dots + name + "." + n
 		}
-		if m.target != "" && child.unknown == "" && s.pyMayExport(m.target, n) {
+		if m.target != "" && child.unknown == "" && s.pyMayShadowChild(file, m.target, n, line) {
 			child = pyModule{unknown: ReasonPythonPackageAttribute}
 		}
 		facts.Imports = append(facts.Imports, child.site(line, spec))

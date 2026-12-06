@@ -88,3 +88,19 @@ func TestPythonLiteralSearchPath(t *testing.T) {
 	assertPythonSites(t, files, "tools/manage.py", "pathlib=ext supporting=ext supporting=tools/support/supporting.py sys=ext")
 	assertPythonSites(t, files, "app.py", "github_links=?py_import_path supporting=ext")
 }
+
+func TestPythonPytestCollectionScope(t *testing.T) {
+	files := map[string]string{
+		"pyproject.toml":                              "[tool.pytest.ini_options]\ntestpaths = ['tests']\naddopts = '--import-mode=importlib'",
+		"script/hassfest/checks/__init__.py":          "",
+		"script/hassfest/checks/test_before_setup.py": "",
+		"script/hassfest/zeroconf.py":                 "",
+		"tests/integration/conftest.py":               "",
+		"tests/integration/test_discovery.py":         "import helpers",
+		"tests/integration/helpers.py":                "",
+		"homeassistant/__init__.py":                   "",
+		"homeassistant/discovery.py":                  "import zeroconf",
+	}
+	assertPythonSites(t, files, "homeassistant/discovery.py", "zeroconf=ext")
+	assertPythonSites(t, files, "tests/integration/test_discovery.py", "helpers=?py_import_path")
+}

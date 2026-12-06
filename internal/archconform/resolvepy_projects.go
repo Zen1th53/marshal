@@ -1,6 +1,7 @@
 package archconform
 
 import (
+	"maps"
 	"net/url"
 	"path"
 	"slices"
@@ -121,7 +122,8 @@ func (s *Snapshot) pyLinkProjects() {
 			queue = append(queue, links[dep]...)
 		}
 	}
-	for dir, cfg := range s.py.testConfigs {
+	for _, dir := range slices.Sorted(maps.Keys(s.py.testConfigs)) {
+		cfg := s.py.testConfigs[dir]
 		for _, entry := range cfg.paths {
 			member := projects[s.py.owners[entry]]
 			if member == nil || member.dir == dir || s.py.owner(dir) == member.dir {
@@ -135,6 +137,9 @@ func (s *Snapshot) pyLinkProjects() {
 }
 
 func (p *pyProject) pyInstallRoots() []pySearchRoot {
+	if len(p.declared) != 0 {
+		return p.declared
+	}
 	if len(p.roots) > 1 {
 		// The project's working directory is normally available to its own
 		// files. Installation exposes the distribution's source layout.

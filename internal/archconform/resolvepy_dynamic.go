@@ -352,7 +352,7 @@ func (s *Snapshot) pyCallSite(file, src string, tokens []pyToken, at, line int, 
 	} else {
 		module = s.pyAbsolute(file, name, changes, line)
 	}
-	s.pyFromModule(module, "", name, from, false, line, facts)
+	s.pyFromModule(file, module, "", name, from, false, line, facts)
 }
 
 func pyModuleInPackage(name, pkg string) (string, bool) {

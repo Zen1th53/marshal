@@ -11,6 +11,7 @@ type pyTestOptions struct {
 	Pythonpath  any
 	Addopts     any
 	PythonFiles any `toml:"python_files"`
+	Testpaths   any
 }
 
 type pyTestConfig struct {
@@ -18,6 +19,7 @@ type pyTestConfig struct {
 	paths    []string
 	mode     string
 	patterns []string
+	testDirs []string
 }
 
 func (s *Snapshot) pyReadTestINI(dir, filename, text string) {
@@ -58,7 +60,7 @@ func (s *Snapshot) pyReadTestINI(dir, filename, text string) {
 		}
 	}
 	if found || filename == "pytest.ini" || filename == ".pytest.ini" {
-		s.pyAddTestConfig(dir, pyTestOptions{values["pythonpath"], values["addopts"], values["python_files"]}, priority)
+		s.pyAddTestConfig(dir, pyTestOptions{values["pythonpath"], values["addopts"], values["python_files"], values["testpaths"]}, priority)
 	}
 }
 
@@ -71,6 +73,11 @@ func (s *Snapshot) pyAddTestConfig(dir string, options pyTestOptions, priority i
 		root := pyRepositoryPath(dir, rel)
 		if root != "" && s.py.dirs[root] && !slices.Contains(cfg.paths, root) {
 			cfg.paths = append(cfg.paths, root)
+		}
+	}
+	for _, rel := range pyTestWords(options.Testpaths) {
+		if entry := pyRepositoryPath(dir, rel); entry != "" {
+			cfg.testDirs = append(cfg.testDirs, entry)
 		}
 	}
 	args := pyTestWords(options.Addopts)
@@ -166,6 +173,11 @@ func (s *Snapshot) pyTestContext(file string, project *pyProject) (pyTestConfig,
 		test = slices.ContainsFunc(cfg.patterns, func(pattern string) bool {
 			matched, _ := path.Match(pattern, path.Base(file))
 			return matched
+		})
+	}
+	if len(cfg.testDirs) > 0 && len(conftests) == 0 {
+		test = test && slices.ContainsFunc(cfg.testDirs, func(dir string) bool {
+			return dir == "." || file == dir || strings.HasPrefix(file, dir+"/")
 		})
 	}
 	if cfg.mode == "" && len(conftests) > 0 {

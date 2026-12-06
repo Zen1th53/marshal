@@ -12,7 +12,7 @@ import (
 func (s *Snapshot) pyPackaging(file, text string) {
 	dir, base := path.Dir(file), path.Base(file)
 	p := s.py.projects[dir]
-	add := func(dir string) { p.addRoot(s.py, dir, "") }
+	add := func(dir string) { p.addRoot(s.py, dir, "", true) }
 	switch base {
 	case "pytest.ini", ".pytest.ini", "tox.ini":
 		s.pyReadTestINI(dir, base, text)
@@ -256,7 +256,7 @@ func (s *Snapshot) pySelectedRoot(p *pyProject, dir, entry string) {
 	}
 	at := path.Join(p.dir, dir, entry)
 	if s.py.dirs[at] || strings.HasSuffix(entry, ".py") && s.isFile[at] {
-		p.addRoot(s.py, dir, name)
+		p.addRoot(s.py, dir, name, true)
 	}
 }
 
