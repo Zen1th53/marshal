@@ -95,21 +95,30 @@ func TestPythonFlatProjectWithNativeSource(t *testing.T) {
 }
 
 func TestPythonSymlinkedMetadata(t *testing.T) {
-	files := map[string]string{"pyproject.toml": "packaging/pyproject.toml", "packaging/pyproject.toml": "[tool.setuptools.packages.find]\nwhere = [\"python\"]", "python/mypkg/__init__.py": "", "app.py": "import mypkg"}
-	tree := memoryTree(files)
-	for f := range files {
-		e := TreeEntry{Path: f}
-		if f == "pyproject.toml" {
-			e.Mode = modeSymlink
-		}
-		tree.Entries = append(tree.Entries, e)
-	}
-	x, err := Extract(tree, ExtractOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := x.Files["app.py"].Imports; len(got) != 1 || got[0].Target != "python/mypkg/__init__.py" {
-		t.Fatalf("imports = %+v", got)
+	for _, entry := range []struct{ file, text string }{
+		{"pyproject.toml", "[tool.setuptools.packages.find]\nwhere = [\"python\"]"},
+		{"setup.cfg", "[options]\npackage_dir =\n    = python"},
+		{"setup.py", "from setuptools import setup as configure\nconfigure(name='sample', package_dir={'': 'python'})"},
+	} {
+		t.Run(entry.file, func(t *testing.T) {
+			target := "packaging/" + entry.file
+			files := map[string]string{entry.file: target, target: entry.text, "python/mypkg/__init__.py": "", "app.py": "import mypkg"}
+			tree := memoryTree(files)
+			for f := range files {
+				e := TreeEntry{Path: f}
+				if f == entry.file {
+					e.Mode = modeSymlink
+				}
+				tree.Entries = append(tree.Entries, e)
+			}
+			x, err := Extract(tree, ExtractOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := x.Files["app.py"].Imports; len(got) != 1 || got[0].Target != "python/mypkg/__init__.py" {
+				t.Fatalf("imports = %+v", got)
+			}
+		})
 	}
 }
 

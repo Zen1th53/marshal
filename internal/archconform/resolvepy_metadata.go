@@ -5,18 +5,27 @@ import (
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
+	"github.com/tamnd/gopapy/v2/parser2"
+	"github.com/tamnd/gopapy/v2/symbols2"
 )
 
 func (s *Snapshot) pyPackaging(file, text string, p *pyProject) {
 	add := func(dir string) { p.addRoot(s.py, dir, "") }
-	if file == "setup.cfg" {
+	switch file {
+	case "setup.cfg":
 		for _, dir := range pySetupCfgRoots(text) {
 			add(dir)
 		}
 		return
-	}
-	if file != "pyproject.toml" {
-		return // executable setup.py supplies no declarative search path
+	case "setup.py":
+		local := path.Join(p.dir, "setuptools")
+		if s.isFile[local+".py"] || s.pyIsPackage(local) {
+			return
+		}
+		if dir, ok := pySetupScriptRoot(text); ok {
+			add(dir)
+		}
+		return
 	}
 	var cfg struct {
 		Tool struct {
@@ -85,6 +94,118 @@ func (s *Snapshot) pyPackaging(file, text string, p *pyProject) {
 	if dir := cfg.Tool.PDM.Build.PackageDir; dir != "" {
 		add(dir)
 	}
+}
+
+// A setup script can supply a root through a literal argument to a directly
+// imported setuptools setup function. Computed configuration is opaque.
+func pySetupScriptRoot(text string) (string, bool) {
+	if !strings.Contains(text, "package_dir") {
+		return "", false
+	}
+	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
+	if _, why := pyLex(text); why != "" {
+		return "", false
+	}
+	module, err := parser2.ParseFile("", text)
+	if err != nil {
+		return "", false
+	}
+	symbols := symbols2.Build(module).Root.Symbols
+	bare, qualified := map[string]bool{}, map[string]bool{}
+	var call *parser2.Call
+	for _, stmt := range module.Body {
+		switch n := stmt.(type) {
+		case *parser2.ImportFrom:
+			if n.Level != 0 || n.Module != "setuptools" {
+				continue
+			}
+			for _, alias := range n.Names {
+				if alias.Name == "setup" {
+					bare[pySetupBindingName(alias)] = true
+				}
+			}
+		case *parser2.Import:
+			for _, alias := range n.Names {
+				if alias.Name == "setuptools" {
+					qualified[pySetupBindingName(alias)] = true
+				}
+			}
+		case *parser2.ExprStmt:
+			c, ok := n.Value.(*parser2.Call)
+			if !ok {
+				continue
+			}
+			var binding string
+			switch fn := c.Func.(type) {
+			case *parser2.Name:
+				if bare[fn.Id] {
+					binding = fn.Id
+				}
+			case *parser2.Attribute:
+				if lib, ok := fn.Value.(*parser2.Name); ok && fn.Attr == "setup" && qualified[lib.Id] {
+					binding = lib.Id
+				}
+			}
+			if binding != "" && symbols[binding] != nil && len(symbols[binding].BindSites) == 1 {
+				if call != nil {
+					return "", false
+				}
+				call = c
+			}
+		}
+	}
+	if call == nil || len(call.Args) != 0 {
+		return "", false
+	}
+	var dirs *parser2.Dict
+	for _, kw := range call.Keywords {
+		switch kw.Arg {
+		case "":
+			return "", false
+		case "package_dir":
+			if dirs != nil {
+				return "", false
+			}
+			dirs, _ = kw.Value.(*parser2.Dict)
+			if dirs == nil {
+				return "", false
+			}
+		}
+	}
+	if dirs == nil {
+		return "", false
+	}
+	var root string
+	var found bool
+	for i, key := range dirs.Keys {
+		name, ok := pySetupString(key)
+		if !ok {
+			return "", false
+		}
+		if name == "" {
+			root, found = pySetupString(dirs.Values[i])
+			if !found {
+				return "", false
+			}
+		}
+	}
+	return root, found
+}
+
+func pySetupBindingName(alias *parser2.Alias) string {
+	if alias.Asname != "" {
+		return alias.Asname
+	}
+	return alias.Name
+}
+
+func pySetupString(expr parser2.Expr) (string, bool) {
+	c, ok := expr.(*parser2.Constant)
+	if !ok || c.Kind != "str" {
+		return "", false
+	}
+	value, ok := c.Value.(string)
+	return value, ok && !strings.ContainsRune(value, '\\')
 }
 
 // PyHatchPaths mirrors Hatch wheel file selection and path rewriting.
