@@ -38,8 +38,10 @@
   run paused. The Marshal is now told when the run starts and when it
   pauses and why, and says so in the chat. The receipt for a plan approval
   no longer reads as "waits for the person's decision" when the plan was
-  approved automatically. In Manual nothing is typed into your chat, as
-  before.
+  approved automatically. A run that pauses again for the same reason after
+  the Marshal resumed it tells the Marshal to stop resuming and come to you,
+  also when the pause counts its returns ("2 times", then "3 times"). In
+  Manual nothing is typed into your chat, as before.
 - **Reopening Marshal puts the keys back in the chat.** After leaving with
   `q` and Enter, the next `marshal` showed the chat but sent what you typed
   to the Board, which drops it. The keys now return to the open chat.

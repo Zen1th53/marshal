@@ -422,9 +422,9 @@ func TestPeerInboxOpeningScrubsOldProtocol(t *testing.T) {
 
 // TestMarshalProtocolNeverVisibleInProviderChatTurn enforces that the Marshal's
 // protocol instructions and saved project intake are never exposed as a visible
-// turn in the provider chat (e.g. U5-reopened finding). Fresh launches must use
-// a neutral opening turn ("Hello."), and launches with saved intake must use
-// "Hello again." with the intake delivered exclusively through the hidden instruction channel.
+// turn in the provider chat. A launch carries no opening turn at all, fresh or
+// with saved intake: the hidden instructions say the chat opens empty, define no
+// opening cue, and are the only place the saved intake is delivered.
 func TestMarshalProtocolNeverVisibleInProviderChatTurn(t *testing.T) {
 	protocol, err := marshalRoleBriefing([]string{"codex"}, marshal.DefaultSettings(), marshal.Standard)
 	if err != nil {
@@ -482,8 +482,11 @@ func TestMarshalProtocolNeverVisibleInProviderChatTurn(t *testing.T) {
 					}
 					hidden = string(content)
 				}
-				if !strings.Contains(hidden, `"Hello."`) || !strings.Contains(hidden, `"Hello again."`) {
-					t.Fatal("hidden protocol does not define neutral start cues")
+				if !strings.Contains(hidden, "MARSHAL sends no opening message") {
+					t.Fatal("hidden protocol does not say the chat opens empty")
+				}
+				if strings.Contains(hidden, `"`+marshalKickoff+`"`) || strings.Contains(hidden, `"`+marshalKickoffContinue+`"`) {
+					t.Fatal("hidden protocol still defines an opening cue")
 				}
 				if !strings.Contains(hidden, "MARSHAL PROTOCOL") {
 					t.Fatal("protocol missing from hidden instructions")

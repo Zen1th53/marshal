@@ -247,6 +247,7 @@ func TestBoardAnswersAfterAQuestionAreReadWholeAt80Columns(t *testing.T) {
 		tooSoonNote("nothing was stopped", "Choose it in the palette again, then press Enter a moment later."),
 		tooSoonNote("Marshal did not quit", "Press q, then Enter a moment later."),
 		architectureNotShown,
+		architecturePreparing,
 	} {
 		for _, cols := range []int{80, 90} {
 			frame := renderHome(boardVisual{status: text, now: trialNow}, vm.Board{Top: vm.TopBar{Project: "smoke"}}, homePrimary{}, cols, 24)

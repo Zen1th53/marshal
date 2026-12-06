@@ -209,3 +209,36 @@ func TestApprovalWaitPauseReachesTheMarshalChat(t *testing.T) {
 		t.Fatalf("approval wait notice: %q", got)
 	}
 }
+
+// A stop after returns by the architecture check counts the returns in its
+// reason ("2 times", then "3 times"). The count is not another cause: the
+// same task stopped for the same use again, so the Marshal is told to stop
+// resuming and go to the person.
+func TestRunPausedAgainWithAHigherCountIsTheSameReason(t *testing.T) {
+	w, told := runNoticeFixture(t)
+	pauseNo := func(n, returns string) *marshal.Pause {
+		return &marshal.Pause{Code: marshal.CodeReworkLimit, TaskID: "top-words-test", NoticeID: "run:RUN-1:pause:" + n,
+			Reason: "the architecture check returned task top-words-test " + returns + " times, not a failed test or review: test/top-words.test.js uses count-words with no link"}
+	}
+	running := func() *MarshalPanel { return runNoticePanel("RUN-1", marshal.Reviewing, marshal.WorkModeAuto, nil) }
+	w.noteRunMoved(nil, running())
+
+	w.noteRunMoved(running(), runNoticePanel("RUN-1", marshal.AwaitingUser, marshal.WorkModeAuto, pauseNo("1", "2")))
+	if got := nextRunNotice(t, told); !strings.Contains(got, "The run paused: the architecture check returned task top-words-test 2 times") || strings.Contains(got, "Do not resume") {
+		t.Fatalf("first pause notice: %q", got)
+	}
+	w.noteRunMoved(running(), runNoticePanel("RUN-1", marshal.AwaitingUser, marshal.WorkModeAuto, pauseNo("2", "3")))
+	got := nextRunNotice(t, told)
+	for _, want := range []string{"paused again for the same reason (2 times in a row)", "returned task top-words-test 3 times", "Do not resume it again on your own"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("repeated pause notice lacks %q: %q", want, got)
+		}
+	}
+	// Another task stopped the same way is another cause.
+	other := pauseNo("3", "2")
+	other.TaskID = "top-words"
+	w.noteRunMoved(running(), runNoticePanel("RUN-1", marshal.AwaitingUser, marshal.WorkModeAuto, other))
+	if got := nextRunNotice(t, told); strings.Contains(got, "again for the same reason") || strings.Contains(got, "Do not resume") {
+		t.Fatalf("a stop of another task was counted as a repeat: %q", got)
+	}
+}

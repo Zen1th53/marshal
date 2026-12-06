@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/app"
@@ -94,6 +95,18 @@ func pauseSame(p marshal.Pause) string {
 	return p.Code + "\x00" + p.TaskID + "\x00" + p.Reason
 }
 
+// pauseCount is how a stop counts its own repeats in its reason ("returned
+// task t 2 times", then "3 times", or "again" for the first).
+var pauseCount = regexp.MustCompile(`\b(?:again|\d+ times)\b`)
+
+// pauseRepeat is what a pause says with that count left out. A stop that
+// counts the returns of a task says another number each time it is met, and
+// is still the same failure: read with the number, the Marshal would never
+// be told that resuming did not help.
+func pauseRepeat(p marshal.Pause) string {
+	return p.Code + "\x00" + p.TaskID + "\x00" + pauseCount.ReplaceAllString(p.Reason, "again")
+}
+
 // samePause reports whether a and b are one pause of a run. A saved pause
 // has a notice ID and is known by it. One published before it was saved, or
 // by a runtime that could not give it an ID, is known by what it says.
@@ -137,7 +150,7 @@ func (w *Workspace) noteRunMoved(prev, cur *MarshalPanel) {
 		known := w.runTold.pausedRun == cur.RunID && samePause(w.runTold.paused, *run.Pause) &&
 			(w.runTold.paused.NoticeID != "" && run.Pause.NoticeID != "" || !w.runTold.ranSince)
 		if !known {
-			if cause := cur.RunID + "\x00" + pauseSame(*run.Pause); w.runTold.cause == cause {
+			if cause := cur.RunID + "\x00" + pauseRepeat(*run.Pause); w.runTold.cause == cause {
 				w.runTold.times++
 			} else {
 				w.runTold.cause, w.runTold.times = cause, 1
