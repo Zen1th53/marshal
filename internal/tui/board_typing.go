@@ -53,9 +53,11 @@ const boardTypedNote = "Typing does nothing on the Board, and nothing was done: 
 type boardTyping struct {
 	// keys counts every key the loop handled (not mouse reports).
 	keys uint64
-	// lastAt and lastRune are the last letter read from the terminal.
+	// lastAt and lastRune are the last letter read from the terminal;
+	// lastOff marks that it went to a text field, not to the Board.
 	lastAt   time.Time
 	lastRune rune
+	lastOff  bool
 	// holdUntil ends the typing hold.
 	holdUntil time.Time
 	// settle is the y or q waiting out keySettle.
@@ -137,7 +139,7 @@ func (w *Workspace) boardTypingKey(event KeyEvent) bool {
 	}
 	if !w.boardTypingApplies() {
 		if event.Type == KeyRune {
-			g.lastAt, g.lastRune = event.At, event.Rune
+			g.lastAt, g.lastRune, g.lastOff = event.At, event.Rune, true
 		}
 		return false
 	}
@@ -151,10 +153,11 @@ func (w *Workspace) boardTypingKey(event KeyEvent) bool {
 		if event.Rune == '/' {
 			// / opens the command line, where the text after it goes: a
 			// command typed in one go, or right after text written to the
-			// Marshal, reaches it. Inside text typed on the Board it is
-			// typed too (the hold).
-			typing = pending != nil || stamped && now.Before(g.holdUntil)
-			g.lastAt, g.lastRune = event.At, event.Rune
+			// Marshal, reaches it. Close behind a key the Board took (j/quit)
+			// or inside text typed on the Board (the hold) it is typed.
+			typing = pending != nil || stamped && now.Before(g.holdUntil) ||
+				stamped && !g.lastOff && !g.lastAt.IsZero() && now.Sub(g.lastAt) < typingGap
+			g.lastAt, g.lastRune, g.lastOff = event.At, event.Rune, false
 			break
 		}
 		typing = event.Burst || pending != nil
@@ -169,7 +172,7 @@ func (w *Workspace) boardTypingKey(event KeyEvent) bool {
 				}
 			}
 		}
-		g.lastAt, g.lastRune = event.At, event.Rune
+		g.lastAt, g.lastRune, g.lastOff = event.At, event.Rune, false
 	case KeyEnter:
 		typing = event.Burst || pending != nil || stamped && now.Before(g.holdUntil)
 	}

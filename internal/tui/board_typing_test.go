@@ -84,6 +84,9 @@ var typingSentences = []string{
 	"tell me\n",
 	"what now\n",
 	"go on\n",
+	"j/quit\n",
+	"1/stop all\n",
+	"and/or quit\n",
 }
 
 // typingGaps are a paste (one read), a fast typist, an ordinary typist and
@@ -147,6 +150,11 @@ func TestTypedSentencesNeverStopOrQuit(t *testing.T) {
 				if gap >= confirmPause && strings.HasSuffix(text, "qs\n") {
 					// q, s and Enter a second apart each are the deliberate
 					// stop itself; nothing tells them from it.
+					continue
+				}
+				if gap >= 2*typingHold && strings.Contains(text, "/") {
+					// A / two seconds after the last key opens the command
+					// line, and what follows is a command typed into it.
 					continue
 				}
 				t.Run(s.name+"/"+gap.String()+"/"+strings.TrimSpace(text), func(t *testing.T) {
@@ -431,9 +439,14 @@ func TestSlashStartsACommandTypedInOneGo(t *testing.T) {
 		t.Fatal("a / starting a command typed in one go was dropped as typing")
 	}
 	w = quitTestWorkspace(t)
-	w.typing.lastAt, w.typing.lastRune = at, 't'
+	w.typing.lastAt, w.typing.lastRune, w.typing.lastOff = at, 't', true
 	if w.boardTypingKey(KeyEvent{Type: KeyRune, Rune: '/', At: at.Add(80 * time.Millisecond), Burst: true}) {
 		t.Fatal("a / right after text written to the Marshal was dropped as typing")
+	}
+	w = quitTestWorkspace(t)
+	w.typing.lastAt, w.typing.lastRune = at, 'j'
+	if !w.boardTypingKey(KeyEvent{Type: KeyRune, Rune: '/', At: at.Add(80 * time.Millisecond)}) {
+		t.Fatal("a / close behind a key the Board took was not typed")
 	}
 	w = quitTestWorkspace(t)
 	w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'h', At: at, Burst: true})

@@ -150,7 +150,8 @@
   `s`, `Enter`; stop the run is `x`, `Enter` (a second `x` no longer stops
   it); an inbox allow or deny is `a` or `d`, then `Enter`; the guard's undo is
   `u`, `Enter`; and the palette's quit and stop-all-workers ask first. With
-  the Marshal chat open, `q` asks before it ends the chat.
+  the Marshal chat open, `q` asks before it ends the chat. `/` still opens
+  the command line when a command is typed in one go.
 - **Enter on a page row shows the row.** On the Run, Inbox and Readiness pages,
   Enter shows the selected task, worker, approval or check in full instead of
   moving the keys to the chat unseen.
