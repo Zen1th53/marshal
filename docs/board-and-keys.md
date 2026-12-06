@@ -352,7 +352,9 @@ being typed into the chat. For the docked chat's permission asks, **A** (allow
 for the run) means allow for this chat session in Manual, like the provider's
 own "always allow": later asks for the same tool, or for a shell command with
 the same first two words, are allowed without asking again until the chat
-restarts; a Git commit, push or history change still asks each time. The
+restarts; a Git commit, push or history change, and a command that chains or
+wraps others (`;`, `&&`, `|`, `$(…)`, a redirect, several lines, `sh -c`,
+`env`, `sudo` and the like), still ask each time. The
 Marshal's tool call waits a bounded time for the outcome and otherwise answers
 that the step still runs; the result then appears in the Activity. An order
 whose build could not start still keeps its task: the Marshal is told why and

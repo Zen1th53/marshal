@@ -496,8 +496,8 @@ type marshalConfinementRequest struct {
 	OwnerAnswer   bool
 	StandingGrant bool
 	ToolName      string
-	Command    string
-	TargetPath string
+	Command       string
+	TargetPath    string
 }
 
 // marshalConfinementDecision records the evaluated boundary policy for one
