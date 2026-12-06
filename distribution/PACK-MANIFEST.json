@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "c1f678822c823582dc67fda353fb900378962f72ccbb47f642e56801cda3f3d1",
-      "bytes": 63592
+      "sha256": "b6926ea5bdd1513df8d9430a8cc3a758e74f0171ff5204f73464dd40970b928f",
+      "bytes": 63719
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -521,8 +521,8 @@
     },
     {
       "path": "docs/architecture-workspace.md",
-      "sha256": "d1a3d11f747033c181b87d32a74310bb559272f0d192ea12fe9d2570c557a3d6",
-      "bytes": 10597
+      "sha256": "06e809d590254bb333afb2ce847c5db53edfa83ff2c8e5696739b5e2c00c370b",
+      "bytes": 10840
     },
     {
       "path": "docs/assets/marshal-tui.png",
@@ -1261,8 +1261,8 @@
     },
     {
       "path": "internal/app/architecture_check_extreme_test.go",
-      "sha256": "4adbd3ca2d5ddd5744487a82b6ea4ac346d121fe96761e41dbb64cc2b035d443",
-      "bytes": 11845
+      "sha256": "13390d85c5cbcf61ff51e436458fbebdefd49f992671616c9e1027eb2dd769d5",
+      "bytes": 12259
     },
     {
       "path": "internal/app/architecture_command_default_test.go",
@@ -3106,8 +3106,8 @@
     },
     {
       "path": "internal/app/marshal_governed_brief.go",
-      "sha256": "7fcaf2e00f896255b58e41dd7d51ee79f41cec02287cd202e54c817768413714",
-      "bytes": 6693
+      "sha256": "0abbbdb67b4098f9a7ba0a76235f61340d23b1b25d79ec0b83a03b996bec2c0d",
+      "bytes": 7091
     },
     {
       "path": "internal/app/marshal_governed_brief_default_test.go",
@@ -5591,8 +5591,8 @@
     },
     {
       "path": "internal/archconform/archconform.go",
-      "sha256": "1e43e8bf764157dbe7e3d1bada70ab891e5f4494c2643450af1295bda49e4669",
-      "bytes": 13159
+      "sha256": "aec00453b81c3c57e46e9179521d095724a404c3cb9827701c392677e202b495",
+      "bytes": 13177
     },
     {
       "path": "internal/archconform/archconform_test.go",
@@ -5621,8 +5621,8 @@
     },
     {
       "path": "internal/archconform/source_test.go",
-      "sha256": "f475fa9c1c2c65a9c3018fe6b0f3ba38fd865c6f6806ad30b29e84ce5b40e838",
-      "bytes": 6060
+      "sha256": "af0a4b9702ab65cdcdd0ba5b6098ab5ba0bce9aebc1629f439360af314d98a4c",
+      "bytes": 6326
     },
     {
       "path": "internal/archconform/tree.go",
@@ -6316,8 +6316,8 @@
     },
     {
       "path": "internal/cli/architecture_check.go",
-      "sha256": "31f680af13e9a00e659d6b0c33a20ada9eb047a878a4e9d5cdf83b3d3cf2a51b",
-      "bytes": 4432
+      "sha256": "e9306a839e4301d9c32530b3f78764bf8aa2adec046849db521321bb6b33705e",
+      "bytes": 4547
     },
     {
       "path": "internal/cli/architecture_check_test.go",
