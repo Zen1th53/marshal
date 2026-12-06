@@ -10,11 +10,11 @@ import (
 
 const ReasonJSRequireResolvePaths = "js_require_resolve_paths_unverified"
 
-func jsMask(ext, text string) (string, bool) {
+func jsMask(ext, text string) (string, bool, [][2]int) {
 	if ext == ".vue" || ext == ".svelte" {
-		return maskScripts(text)
+		return maskScriptsRegions(text, false, true)
 	}
-	return maskJSWithJSX(text, ext == ".tsx" || ext == ".jsx")
+	return maskJSRegions(text, ext == ".tsx" || ext == ".jsx", false, true)
 }
 
 func jsSpace(c byte) bool {

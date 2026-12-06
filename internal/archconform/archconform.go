@@ -655,17 +655,23 @@ func jsImports(file, text string) (specs []string, ok bool, hidden string) {
 	var masked string
 	var guessed [][2]int
 	if ext := strings.ToLower(path.Ext(file)); ext == ".vue" || ext == ".svelte" {
-		masked, ok, guessed = maskScriptsRegions(text, true)
+		masked, ok, guessed = maskScriptsRegions(text, true, true)
 	} else {
-		masked, ok, guessed = maskJSRegions(text, false, true)
+		masked, ok, guessed = maskJSRegions(text, false, true, true)
 	}
 	jsScanSites(file, text, masked, func(site Import, _ jsSiteMode, _ string) {
 		if site.Unknown == "" {
 			specs = append(specs, site.Spec)
 		}
 	})
+	return specs, ok, hiddenJSImport(text, masked, guessed)
+}
+
+// hiddenJSImport reports a relative import that is only visible when a
+// guessed literal is restored. It cannot be counted as a proven import.
+func hiddenJSImport(text, masked string, guessed [][2]int) string {
 	if len(guessed) == 0 {
-		return specs, ok, ""
+		return ""
 	}
 	found := map[int]bool{}
 	for _, m := range jsGuessedImport.FindAllStringSubmatchIndex(masked, -1) {
@@ -691,12 +697,12 @@ func jsImports(file, text string) (specs []string, ok bool, hidden string) {
 			}
 			for _, s := range guessed {
 				if m[0] < s[1] && s[0] < m[1] {
-					return specs, ok, spec
+					return strings.Clone(spec)
 				}
 			}
 		}
 	}
-	return specs, ok, ""
+	return ""
 }
 
 // unresolvedImports are the JavaScript or TypeScript imports of file that

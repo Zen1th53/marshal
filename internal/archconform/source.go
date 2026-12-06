@@ -30,13 +30,13 @@ func blank(b []byte, from, to int) {
 func maskJS(src string) (string, bool) { return maskJSWithJSX(src, false) }
 
 func maskJSWithJSX(src string, jsx bool) (string, bool) {
-	masked, ok, _ := maskJSRegions(src, jsx, false)
+	masked, ok, _ := maskJSRegions(src, jsx, false, false)
 	return masked, ok
 }
 
-// maskJSRegions can record spans where the legacy import check needs to
-// distinguish a guessed regular expression or unterminated quote from code.
-func maskJSRegions(src string, jsx, legacy bool) (string, bool, [][2]int) {
+// maskJSRegions can record guessed regular expressions and unterminated
+// quotes so the import readers can report any imports they may hide.
+func maskJSRegions(src string, jsx, legacy, trackGuesses bool) (string, bool, [][2]int) {
 	ok := true
 	b := []byte(src)
 	n := len(b)
@@ -128,7 +128,7 @@ func maskJSRegions(src string, jsx, legacy bool) (string, bool, [][2]int) {
 			if j > n {
 				j = n
 			}
-			if legacy && (j >= n || b[j] == '\n') {
+			if trackGuesses && (j >= n || b[j] == '\n') {
 				// A quote left open on its line pairs the line's quotes
 				// wrongly (JSX text such as "Don't"), so the whole line up to
 				// here is a guess.
@@ -164,7 +164,7 @@ func maskJSRegions(src string, jsx, legacy bool) (string, bool, [][2]int) {
 			if j > n {
 				j = n
 			}
-			if legacy {
+			if trackGuesses {
 				guessed = append(guessed, [2]int{i, j})
 			}
 			blank(b, i+1, j)
@@ -223,13 +223,12 @@ func regexAllowed(prev byte, word string) bool {
 // maskScripts masks a Vue or Svelte component: only the text inside its
 // <script> elements is code.
 func maskScripts(src string) (string, bool) {
-	masked, ok, _ := maskScriptsRegions(src, false)
+	masked, ok, _ := maskScriptsRegions(src, false, false)
 	return masked, ok
 }
 
-// maskScriptsRegions reports guessed spans at their component offsets
-// when the legacy import check asks for them.
-func maskScriptsRegions(src string, legacy bool) (string, bool, [][2]int) {
+// maskScriptsRegions reports guessed spans at their component offsets.
+func maskScriptsRegions(src string, legacy, trackGuesses bool) (string, bool, [][2]int) {
 	ok := true
 	var guessed [][2]int
 	b := []byte(src)
@@ -257,7 +256,7 @@ func maskScriptsRegions(src string, legacy bool) (string, bool, [][2]int) {
 		if closeAt >= 0 {
 			bodyEnd = bodyStart + closeAt
 		}
-		masked, scriptOK, spans := maskJSRegions(src[bodyStart:bodyEnd], false, legacy)
+		masked, scriptOK, spans := maskJSRegions(src[bodyStart:bodyEnd], false, legacy, trackGuesses)
 		copy(b[bodyStart:bodyEnd], masked)
 		for _, s := range spans {
 			guessed = append(guessed, [2]int{bodyStart + s[0], bodyStart + s[1]})

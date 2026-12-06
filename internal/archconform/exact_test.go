@@ -433,3 +433,13 @@ func TestSnapshotDigest(t *testing.T) {
 		t.Fatal("a changed mode kept the digest")
 	}
 }
+
+func TestCompiledJSMaskingCountsHiddenImport(t *testing.T) {
+	r := exactReport(t, compiled(part("a", "a"), part("b", "b")), map[string]string{
+		"a/x.js": "const of = 4; z = of / 2; require('../b/b'); y = 1 / 3\n",
+		"b/b.js": "export const b = 1\n",
+	})
+	if edgeList(r) != "a/x.js: a -> b" && (r.Status != Partial || !strings.Contains(unknownList(r), "../b/b")) {
+		t.Fatalf("masked import was lost: %s edges=%+v unknown=%+v", r.Status, r.Edges, r.Unknown)
+	}
+}

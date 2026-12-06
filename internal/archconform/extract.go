@@ -1,6 +1,7 @@
 package archconform
 
 import (
+	"fmt"
 	"go/parser"
 	"go/token"
 	"path"
@@ -304,9 +305,11 @@ func lineAt(text string, offset int, at *int, line *int) int {
 }
 
 func (s *Snapshot) jsFacts(file, ext, text string, opt ExtractOptions, facts *FileFacts) {
-	masked, ok := jsMask(ext, text)
+	masked, ok, guessed := jsMask(ext, text)
 	if !ok {
 		facts.Problem = &Finding{Kind: KindUnparsed, File: file, Reason: "a JavaScript literal or comment never ends"}
+	} else if hidden := hiddenJSImport(text, masked, guessed); hidden != "" {
+		facts.Problem = &Finding{Kind: KindUnparsed, File: file, Reason: fmt.Sprintf("the import %q may be hidden by text read as a regular expression or a string", hidden)}
 	}
 	dir := path.Dir(file)
 	jsScanSites(file, text, masked, func(site Import, mode jsSiteMode, clause string) {
