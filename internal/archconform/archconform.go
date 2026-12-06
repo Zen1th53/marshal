@@ -360,18 +360,22 @@ const (
 	pythonUndecided                     // may be the project's code: unresolved
 )
 
-// classify decides an absolute import target. A target is a use only when
-// the tree holds it as a module (a.py) or a regular package (a/__init__.py),
+// classify decides an absolute import target. A target is a use when the
+// tree holds it as a module (a.py) or a regular package (a/__init__.py),
 // which an import from the repository root finds before any installed
-// module. A directory that only holds Python source is a namespace package,
-// which a standard-library or installed module of the same name shadows, and
-// a module found only below a sub-directory needs that sub-directory on the
-// import path: both are undecided. Anything else is not the project's code.
+// module, or as a folder of Python source two levels deep or more
+// (internal/api), a namespace package no installed top-level module shares.
+// A top-level folder that only holds Python source is a namespace package
+// that a standard-library or installed module of the same name shadows
+// ("import platform"), and a module found only below a sub-directory needs
+// that sub-directory on the import path: both are undecided. Anything else
+// is not the project's code.
 func (l *PythonLayout) classify(target string, res Resolution) pythonTarget {
+	nested := strings.Contains(target, "/")
 	switch {
-	case l.modules[target]:
+	case l.modules[target], nested && l.dirs[target]:
 		return pythonUse
-	case l.dirs[target], strings.Contains(target, "/") && l.nested[target]:
+	case l.dirs[target], nested && l.nested[target]:
 		return pythonUndecided
 	}
 	if first, _, _ := strings.Cut(target, "/"); res.PythonRoots[first] && !res.Roots[first] {

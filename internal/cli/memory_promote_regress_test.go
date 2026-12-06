@@ -14,28 +14,40 @@ import (
 )
 
 // Promote makes owner memory, so it makes the confirm checks: past the
-// confirmed budget one plan carries it is refused, and otherwise it gives
-// the confirm result.
+// confirmed budget one plan carries a candidate is refused, and otherwise it
+// is confirmed with the confirm result. Saved memory is not promoted.
 func TestMemoryPromoteMakesTheConfirmChecks(t *testing.T) {
 	ctx := context.Background()
 	repo := cliRepo(t)
 	if _, err := app.Bootstrap(ctx, repo.Path()); err != nil {
 		t.Fatal(err)
 	}
-	asOwnerTerminal(t)
-	remember := func(title string) string {
-		t.Helper()
-		stdout, stderr, code := runCLI(t, repo.Path(), "--json", "memory", "remember", title, title+" body.", "--category=decision")
-		var receipt struct {
-			ID string `json:"id"`
-		}
-		if code != 0 || json.Unmarshal([]byte(stdout), &receipt) != nil || receipt.ID == "" {
-			t.Fatalf("remember: code=%d stderr=%q", code, stderr)
-		}
-		return receipt.ID
+	rt, err := app.Open(ctx, repo.Path())
+	if err != nil {
+		t.Fatal(err)
 	}
-	first := remember("Use tabs")
-	stdout, stderr, code := runCLIOwner(t, repo.Path(), memoryConsentToken(first)+"\n", "--json", "memory", "promote", first)
+	now := time.Now().UTC()
+	write := func(id string, lifecycle model.MemoryLifecycle, authority model.MemoryAuthority) {
+		t.Helper()
+		rec := model.MemoryRecordV2{ID: id, ProjectID: rt.ProjectID(), Kind: model.MemoryKindSemantic, Lifecycle: lifecycle, Confidence: model.ConfidenceInferred, Authority: authority, Title: "Rule " + id, Body: "Rule " + id + ".", Scope: string(model.ScopeProject), ScopeID: rt.ProjectID(), ObservedAt: now, ValidFrom: now, CreatedAt: now, UpdatedAt: now, Source: model.MemorySource{Kind: "runtime_service", Reference: "marshal"}, ExtMeta: map[string]any{model.MemoryExtMetaCategory: "requirement"}}
+		if err := rt.Store().WriteMemoryV2(ctx, rec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("MEM-candidate-a", model.MemoryCandidate, model.AuthorityAgent)
+	write("MEM-candidate-b", model.MemoryCandidate, model.AuthorityAgent)
+	write("MEM-saved", model.MemoryDurable, model.AuthorityAgent)
+	if err := rt.Close(); err != nil {
+		t.Fatal(err)
+	}
+	asOwnerTerminal(t)
+	promote := func(id string, args ...string) (string, string, int) {
+		return runCLIOwner(t, repo.Path(), memoryConsentToken(id)+"\n", append(append([]string{}, args...), "memory", "promote", id)...)
+	}
+	if _, stderr, code := promote("MEM-saved"); code == 0 || !strings.Contains(stderr, "only candidate or verified") {
+		t.Fatalf("promote of saved memory: code=%d stderr=%q", code, stderr)
+	}
+	stdout, stderr, code := promote("MEM-candidate-a", "--json")
 	var res struct {
 		Status        string `json:"status"`
 		ContractStale *bool  `json:"contract_stale"`
@@ -44,22 +56,16 @@ func TestMemoryPromoteMakesTheConfirmChecks(t *testing.T) {
 		t.Fatalf("promote: code=%d out=%q stderr=%q", code, stdout, stderr)
 	}
 	// Fill the confirmed set to what one plan carries.
-	rt, err := app.Open(ctx, repo.Path())
-	if err != nil {
+	if rt, err = app.Open(ctx, repo.Path()); err != nil {
 		t.Fatal(err)
 	}
-	now := time.Now().UTC()
 	for i := 1; i < projectcontext.MaximumRequiredMemoryRefs; i++ {
-		rec := model.MemoryRecordV2{ID: fmt.Sprintf("MEM-full-%03d", i), ProjectID: rt.ProjectID(), Kind: model.MemoryKindSemantic, Lifecycle: model.MemoryDurable, Confidence: model.ConfidenceInferred, Authority: model.AuthorityOperator, Title: "Rule", Body: "Rule.", Scope: string(model.ScopeProject), ScopeID: rt.ProjectID(), ObservedAt: now, ValidFrom: now, CreatedAt: now, UpdatedAt: now, Source: model.MemorySource{Kind: "live_mcp", Reference: "marshal"}, ExtMeta: map[string]any{model.MemoryExtMetaCategory: "requirement"}}
-		if err := rt.Store().WriteMemoryV2(ctx, rec); err != nil {
-			t.Fatal(err)
-		}
+		write(fmt.Sprintf("MEM-full-%03d", i), model.MemoryDurable, model.AuthorityOperator)
 	}
 	if err := rt.Close(); err != nil {
 		t.Fatal(err)
 	}
-	over := remember("One too many")
-	if _, stderr, code := runCLIOwner(t, repo.Path(), memoryConsentToken(over)+"\n", "memory", "promote", over); code == 0 || !strings.Contains(stderr, "one plan carries at most") {
+	if _, stderr, code := promote("MEM-candidate-b"); code == 0 || !strings.Contains(stderr, "one plan carries at most") {
 		t.Fatalf("promote past the budget: code=%d stderr=%q", code, stderr)
 	}
 }

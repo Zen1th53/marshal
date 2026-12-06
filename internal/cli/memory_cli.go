@@ -124,6 +124,10 @@ func (c command) memory(ctx context.Context, args []string) error {
 		if err := c.memoryOwnerConsent(memoryGateMake("promote", "promote"), memoryConsentToken(memID), []memoryOwnerShown{{memID, existing.Title, existing.Body}}); err != nil {
 			return err
 		}
+		// Promote keeps what it applies to; confirm covers saved memory.
+		if existing.Lifecycle != string(model.MemoryCandidate) && existing.Lifecycle != string(model.MemoryVerified) {
+			return fmt.Errorf("%w: only candidate or verified memory can be promoted; confirm %s with marshal memory confirm", model.ErrConflict, memID)
+		}
 		e, err := memoryEnvelope(runtime, memID, existing.Revision)
 		if err != nil {
 			return err

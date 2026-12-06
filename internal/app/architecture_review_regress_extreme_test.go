@@ -61,6 +61,16 @@ func TestGatesResolvePythonImportsByTheCommitsFiles(t *testing.T) {
 	if err != nil || !strings.Contains(strings.Join(gate.Blocking, "\n"), "part store uses part api") {
 		t.Fatalf("merge gate: %+v %v", gate.Blocking, err)
 	}
+	// A namespace package below the top level is a use too.
+	gitTest(t, dir, "rm", "-q", "internal/api/__init__.py")
+	writeRepoFile(t, dir, "internal/api/h.py", "")
+	writeRepoFile(t, dir, "internal/store/q.py", "from internal import api\n")
+	gitTest(t, dir, "add", "internal/api/h.py", "internal/store/q.py")
+	gitTest(t, dir, "commit", "-m", "namespace package")
+	h.ResultCommit = gitTest(t, dir, "rev-parse", "HEAD")
+	if err := autoHandIn(t, s, task, h); err == nil || !strings.Contains(err.Error(), "part store uses part api") {
+		t.Fatalf("a use of a namespace package passed: %v", err)
+	}
 }
 
 // Code in a directory named build is real Go code: its imports are read at

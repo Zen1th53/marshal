@@ -113,16 +113,17 @@ comment or a string is not a use. JavaScript and TypeScript imports count
 when they are relative (`./`, `../`); Python imports resolve from the
 repository root or relatively, and `from . import name` also reaches the
 module `name`. A Python absolute import is a use of a component only when
-the checked commit holds that module (`a/b.py`) or regular package
-(`a/b/__init__.py`), so a standard-library module that shares a folder's name
+the checked commit holds that module (`a/b.py`), regular package
+(`a/b/__init__.py`) or a folder of Python files below the top level
+(`a/b/`), so a standard-library module that shares a top-level folder's name
 is not a use. A line continued with a backslash is read as one line. An
 import that may name the project's own code but that Marshal does not
 resolve yet is counted as `unresolved_import` and keeps the whole-tree check
 PARTIAL; it never returns work. Such imports are a path alias or base-URL
 path of any `tsconfig` or `jsconfig` above the file, the name of one of the
 repository's own `package.json` packages, a Python package below a
-sub-directory or under `src/` or `lib/`, and a Python import of a folder that
-only holds Python files. When text that Marshal took for a regular
+sub-directory or under `src/` or `lib/`, and a Python import of a top-level
+folder that only holds Python files. When text that Marshal took for a regular
 expression or a string may hide a relative import on the same line, the file
 counts as unparsed. A committed symbolic link or submodule is never read as
 source; it counts as unread.

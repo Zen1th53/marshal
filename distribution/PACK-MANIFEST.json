@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "7aff36105cd269d7275391724724bfc7b05e082001a95d4ddab9781af50aef20",
-      "bytes": 92549
+      "sha256": "eaea7029604b45df97886c238a775eca8f022674d786561ef765c7464e06fd83",
+      "bytes": 92733
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -521,8 +521,8 @@
     },
     {
       "path": "docs/architecture-workspace.md",
-      "sha256": "75f1d3754428f7a3391d38d087176251876f42f2fe18e8b5949e50f38a55c7c6",
-      "bytes": 16320
+      "sha256": "ad7b5cbfad63ef52e94cde88a031df522bc9323ee9991f60806d185a91ee8a57",
+      "bytes": 16395
     },
     {
       "path": "docs/assets/marshal-tui.png",
@@ -1501,8 +1501,8 @@
     },
     {
       "path": "internal/app/architecture_review_regress_extreme_test.go",
-      "sha256": "ac2917fe502d40c9b4f5ecbd4b97530d185b1058c9e9695a8ac3f60d63be465b",
-      "bytes": 5918
+      "sha256": "7bf74cec01afde66b5067f1e976b898b55324e92966e2728c35c4c3b918a58b3",
+      "bytes": 6509
     },
     {
       "path": "internal/app/architecture_server.go",
@@ -3376,8 +3376,8 @@
     },
     {
       "path": "internal/app/marshal_lifecycle.go",
-      "sha256": "0e79a667ff881789183d821682a01ea7759750d3176f38bac3e0ab40f44adb4f",
-      "bytes": 127190
+      "sha256": "1332e7571db10a8c80517c4433d8a11a9f380f61cc8767f7dd762a420f0d3768",
+      "bytes": 127323
     },
     {
       "path": "internal/app/marshal_limit_paths_default_test.go",
@@ -3916,8 +3916,8 @@
     },
     {
       "path": "internal/app/marshal_wiring_test.go",
-      "sha256": "2ab3626747fa62ac4731b3f5e74efaec2f90a749ade32ebca1fd92bd0cadfa63",
-      "bytes": 13104
+      "sha256": "502a6d66f74820b0f56ef7dfddd6a7a4dc7d2f772fd98d156eb638574b73c7b0",
+      "bytes": 13872
     },
     {
       "path": "internal/app/marshal_worker_fallback_review_extreme_test.go",
@@ -5756,8 +5756,8 @@
     },
     {
       "path": "internal/archconform/archconform.go",
-      "sha256": "b8f540e682d69df213c3277eb0ad7101af78750031d86cb416d6d78cd8813d64",
-      "bytes": 25487
+      "sha256": "7229a954603ca40bb8bea9c7f6d691c13373decba0da40e6e45dbe7c5be44b13",
+      "bytes": 25690
     },
     {
       "path": "internal/archconform/archconform_test.go",
@@ -5781,8 +5781,8 @@
     },
     {
       "path": "internal/archconform/review_regress_test.go",
-      "sha256": "0d6f07ed3e9726c9adbe14a595da9391449621142d50047e0c4f53286fc05a4d",
-      "bytes": 8299
+      "sha256": "0f49534b772f7a1b106007bc52ef889a682f793cd3a1da256980d2afa33cfbf6",
+      "bytes": 8830
     },
     {
       "path": "internal/archconform/source.go",
@@ -6681,8 +6681,8 @@
     },
     {
       "path": "internal/cli/memory_cli.go",
-      "sha256": "dfe6bac8eaf40f349c7077e25c6154e9b07e6ba5e356d923c4dc439d8dcc5c02",
-      "bytes": 31761
+      "sha256": "85133ca481b013d1a0864d96c322a88eea7f44c1ba79f7f098d45d1bd0578711",
+      "bytes": 32090
     },
     {
       "path": "internal/cli/memory_cli_test.go",
@@ -6696,8 +6696,8 @@
     },
     {
       "path": "internal/cli/memory_promote_regress_test.go",
-      "sha256": "b3fa20b78eced2d02f4fe58fd8b806cc63d60f13f23bea70a2fefc7cef3fd694",
-      "bytes": 3622
+      "sha256": "c0f3e92d881a7c3054cb0a86ca3f4968aa73cca90617d6b59021ac73e6167527",
+      "bytes": 3975
     },
     {
       "path": "internal/cli/native_oneshot.go",
@@ -20046,8 +20046,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "c53ad9a15c35c7d7097319163792fe84eb7971c8002badf2c8efaf04702f0658",
-      "bytes": 577603
+      "sha256": "387a9b7277e5c0a1db2ecb5907fe4708354525d72bff474d4a90678bd6a23c76",
+      "bytes": 577883
     },
     {
       "path": "tools/extreme/prq/main_default.go",

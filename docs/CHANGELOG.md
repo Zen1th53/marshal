@@ -281,10 +281,13 @@
   - Very long identifiers no longer slow the check down.
 - **A Python import of a standard-library module is no longer drift.** An
   absolute Python import counts as a use of a part only when the commit
-  holds that module or regular package. An import that names only a folder
-  of Python files is undecided.
+  holds that module, a regular package, or a folder of Python files below the
+  top level. An import of a top-level folder that only holds Python files is
+  undecided.
 - **A changed file with a non-ASCII name is checked.** Hand-ins listed it in
   Git's quoted form, so its imports and the task's file limit were skipped.
+  A `.gitattributes` that sets a merge driver in a folder with such a name is
+  now found as well.
 - **`marshal architecture check` says what VERIFIED covers.** It no longer
   prints "Every rule passed"; it says imports are read from source text, as
   the Board's badge does, and it counts skipped source.
@@ -292,7 +295,8 @@
   lines as the file is read, not by loading it whole.
 - **`marshal memory promote` makes the confirm checks.** It refused nothing
   that confirm refuses: memory past what one plan carries, task or private
-  memory. It now confirms the record, with the same notice and audit event.
+  memory. It now confirms the candidate or verified record, with the same
+  notice and audit event.
 - **`marshal memory review-legacy --confirm` says the contract is out of
   date only when it is.** It said so after every confirm, also in a project
   with no accepted contract.

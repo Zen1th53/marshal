@@ -3125,15 +3125,17 @@ func marshalSetsMergeDriver(ctx context.Context, dir, branch string) (bool, erro
 
 // marshalSetsMergeDriverFrom is marshalSetsMergeDriver against base.
 func marshalSetsMergeDriverFrom(ctx context.Context, dir, base, branch string) (bool, error) {
-	names, err := gitMarshal(ctx, dir, "diff", "--no-ext-diff", "--no-textconv", "--name-only", base+"..."+branch)
+	// -z: without it Git quotes a path with non-ASCII bytes, and a
+	// .gitattributes in such a folder would not be recognised.
+	names, err := gitMarshal(ctx, dir, "diff", "--no-ext-diff", "--no-textconv", "--name-only", "-z", base+"..."+branch)
 	if err != nil {
 		return false, err
 	}
-	for _, name := range strings.Split(names, "\n") {
-		if filepath.Base(strings.TrimSpace(name)) != ".gitattributes" {
+	for _, name := range strings.Split(names, "\x00") {
+		if filepath.Base(name) != ".gitattributes" || strings.ContainsAny(name, "\r\n") {
 			continue
 		}
-		content, err := gitMarshal(ctx, dir, "show", branch+":"+strings.TrimSpace(name))
+		content, err := gitMarshal(ctx, dir, "show", branch+":"+name)
 		if err != nil {
 			continue // deleted in the hand-in
 		}

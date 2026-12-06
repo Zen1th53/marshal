@@ -100,6 +100,13 @@ func TestPythonStdlibNameIsNotAPartUse(t *testing.T) {
 	if r.Status == Drifted || len(r.Findings) != 0 {
 		t.Fatalf("tree %s: %+v", r.Status, r.Findings)
 	}
+	// A namespace package below the top level is a use.
+	ns := map[string]string{"internal/api/h.py": "", "internal/store/s.py": "from internal import api\n"}
+	nsContract := twoParts("internal/store", "internal/api")
+	findings, _ = CheckFilesIn(NewMap(nsContract), []string{"internal/store/s.py"}, nil, Resolution{Python: NewPythonLayout([]string{"internal/api/h.py", "internal/store/s.py"})}, source(ns))
+	if kinds(findings) != "undeclared_dependency:internal/store/s.py:b" {
+		t.Fatalf("namespace package: %s", kinds(findings))
+	}
 	// A regular package of the tree is still a use.
 	files["platform/__init__.py"] = ""
 	names = append(names, "platform/__init__.py")

@@ -246,6 +246,20 @@ func TestM09DetectsMergeDriverInHandIn(t *testing.T) {
 	if err != nil || !sets {
 		t.Fatalf("merge driver attribute: sets=%v err=%v", sets, err)
 	}
+	// A folder name with non-ASCII bytes does not hide the file.
+	marshalGit(t, repo, "checkout", "-q", "-b", statepath.RefName+"/run/b", "main")
+	if err := os.MkdirAll(filepath.Join(repo, "d\u00f3c"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "d\u00f3c", ".gitattributes"), []byte("* merge=worker-driver\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	marshalGit(t, repo, "add", "d\u00f3c/.gitattributes")
+	marshalGit(t, repo, "commit", "-q", "-m", "merge driver in a non-ASCII folder")
+	marshalGit(t, repo, "checkout", "-q", "main")
+	if sets, err = marshalSetsMergeDriver(context.Background(), repo, statepath.RefName+"/run/b"); err != nil || !sets {
+		t.Fatalf("merge driver in a non-ASCII folder: sets=%v err=%v", sets, err)
+	}
 }
 
 // Before the user approves the plan, the runtime is not an authorized actor,
