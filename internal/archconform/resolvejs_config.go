@@ -176,6 +176,11 @@ func (s *Snapshot) readJSConfigs() error {
 	for _, f := range first {
 		effective(f, 0)
 	}
+	// Index every directory now, so extraction only reads the index and a
+	// snapshot can be shared between goroutines.
+	for dir := range s.isDir {
+		s.nearestConfig(dir)
+	}
 	return nil
 }
 
@@ -217,6 +222,21 @@ func (s *Snapshot) jsExtends(f string, raw *jsConfigRaw) []string {
 // jsConfigFor is the effective config of the nearest tsconfig.json or
 // jsconfig.json above a directory, or nil.
 func (s *Snapshot) jsConfigFor(dir string) *jsConfig {
+	if c, ok := s.js.nearest[dir]; ok {
+		return c
+	}
+	for d := dir; ; d = path.Dir(d) {
+		if f, ok := s.js.configByDir[d]; ok {
+			return s.js.configs[f]
+		}
+		if d == "." || d == "" || d == "/" {
+			return nil
+		}
+	}
+}
+
+// nearestConfig fills the per-directory index while the snapshot is built.
+func (s *Snapshot) nearestConfig(dir string) *jsConfig {
 	js := s.js
 	if c, ok := js.nearest[dir]; ok {
 		return c
@@ -224,8 +244,8 @@ func (s *Snapshot) jsConfigFor(dir string) *jsConfig {
 	var c *jsConfig
 	if f, ok := js.configByDir[dir]; ok {
 		c = js.configs[f]
-	} else if dir != "." && dir != "" {
-		c = s.jsConfigFor(path.Dir(dir))
+	} else if dir != "." && dir != "" && dir != "/" {
+		c = s.nearestConfig(path.Dir(dir))
 	}
 	js.nearest[dir] = c
 	return c
