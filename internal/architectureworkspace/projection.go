@@ -63,6 +63,29 @@ type Snapshot struct {
 	// shows: purpose, files, parent, and the two ends of each connection.
 	Parts       map[string]PartDetail       `json:"parts,omitempty"`
 	Connections map[string]ConnectionDetail `json:"connections,omitempty"`
+	// Drift is the live conformance badge of the current workspace. Saved
+	// revisions never carry one.
+	Drift *Drift `json:"drift,omitempty"`
+}
+
+// Drift states. A badge never claims more than the check proved: with no
+// failure found it says PARTIAL, because imports are read from source text
+// and not every rule is checked yet.
+const (
+	DriftDrifted = "DRIFTED"
+	DriftPartial = "PARTIAL"
+	DriftPending = "PENDING"
+)
+
+// Drift is how the code compares with the accepted architecture: the
+// failures in the checked commit, and drift that Manual runs recorded and
+// the owner has not closed yet.
+type Drift struct {
+	State          string `json:"state"`
+	Commit         string `json:"commit,omitempty"`
+	HeadFindings   int    `json:"head_findings"`
+	ManualFindings int    `json:"manual_findings"`
+	Reason         string `json:"reason"`
 }
 
 // PartDetail is one accepted component as the diagram details panel shows it.

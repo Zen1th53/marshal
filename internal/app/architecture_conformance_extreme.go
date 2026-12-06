@@ -40,94 +40,168 @@ func (s *MarshalService) architectureHandInForRunEdition(ctx context.Context, ru
 	if mode == marshal.ConformanceOff {
 		return conformanceOutcome{Policy: marshal.ConformanceOff, Omitted: true}, nil
 	}
-	blocking, err := s.architectureHandInFindings(ctx, t, h)
+	// Manual mode stays as free as the provider's own CLI: drift is
+	// recorded and flagged on the Web Board, never returned.
+	manual := architectureRecordOnly(run)
+	check, err := s.architectureHandInCheck(ctx, t, h, manual)
 	if err != nil {
-		if mode == marshal.ConformanceWarn {
-			return conformanceOutcome{Policy: marshal.ConformanceWarn, Findings: []string{err.Error()}}, nil
+		if manual || mode == marshal.ConformanceWarn {
+			return conformanceOutcome{Policy: marshal.ConformanceWarn, Findings: []string{err.Error()}, RecordOnly: manual}, nil
 		}
 		return conformanceOutcome{Policy: marshal.ConformanceEnforce, Mandatory: mandatory}, err
 	}
-	if len(blocking) == 0 {
-		return conformanceOutcome{Policy: mode, Mandatory: mandatory}, nil
+	if manual || mode == marshal.ConformanceWarn {
+		return conformanceOutcome{Policy: marshal.ConformanceWarn, Findings: check.Blocking, RecordOnly: manual, NoArchitecture: check.NoArchitecture}, nil
 	}
-	if mode == marshal.ConformanceWarn {
-		return conformanceOutcome{Policy: marshal.ConformanceWarn, Findings: blocking}, nil
+	if len(check.Blocking) == 0 {
+		return conformanceOutcome{Policy: mode, Mandatory: mandatory, NoArchitecture: check.NoArchitecture}, nil
 	}
-	return conformanceOutcome{Policy: marshal.ConformanceEnforce, Findings: blocking, Mandatory: mandatory}, formatArchitectureConformanceError(blocking)
+	return conformanceOutcome{Policy: marshal.ConformanceEnforce, Findings: check.Blocking, Mandatory: mandatory}, formatArchitectureConformanceError(check.Blocking)
 }
 
 func formatArchitectureConformanceError(blocking []string) error {
-	shown := blocking
-	if len(shown) > architectureFindingLimit {
-		shown = append(append([]string(nil), shown[:architectureFindingLimit]...), fmt.Sprintf("and %d more", len(blocking)-architectureFindingLimit))
-	}
-	return errors.New("architecture: the code does not match the accepted architecture: " + strings.Join(shown, "; ") +
+	return errors.New("architecture: the code does not match the accepted architecture: " + strings.Join(limitArchitectureText(blocking), "; ") +
 		". Change the code to fit the architecture; if the architecture itself must change, the Marshal submits a revised project contract and a new part or dependency waits for the owner's Accept in the browser")
 }
 
 // architectureHandInEdition checks the files a hand-in changed against the
 // accepted project contract: a task writes only inside its parts (and the
-// parts inside them), and code uses another part only through a declared
-// dependency. A newly added production source file with no owning part returns the task. With
-// no accepted contract there is nothing to check.
+// parts inside them), a task that names no part writes no part's files, code
+// uses another part only through a declared dependency, a newly added
+// production source file has an owning part, and no part is left without a
+// file. With no accepted contract there is nothing to check; a contract or
+// code that cannot be read is an error, never a pass.
 func (s *MarshalService) architectureHandInEdition(ctx context.Context, t marshal.Task, h marshal.HandIn) error {
-	blocking, err := s.architectureHandInFindings(ctx, t, h)
+	check, err := s.architectureHandInCheck(ctx, t, h, false)
 	if err != nil {
 		return err
 	}
-	if len(blocking) == 0 {
+	if len(check.Blocking) == 0 {
 		return nil
 	}
-	return formatArchitectureConformanceError(blocking)
+	return formatArchitectureConformanceError(check.Blocking)
 }
 
-func (s *MarshalService) architectureHandInFindings(ctx context.Context, t marshal.Task, h marshal.HandIn) ([]string, error) {
+// architectureHandInResult is one hand-in's check.
+type architectureHandInResult struct {
+	NoArchitecture bool
+	Blocking       []string
+}
+
+func (s *MarshalService) architectureHandInCheck(ctx context.Context, t marshal.Task, h marshal.HandIn, manual bool) (architectureHandInResult, error) {
+	var out architectureHandInResult
 	accepted, err := s.runtime.store.ReadAcceptedProjectContract(ctx, s.runtime.ProjectContractBinding())
-	if err != nil || h.ResultCommit == "" || len(h.FilesTouched) == 0 {
-		return nil, nil
+	if errors.Is(err, projectcontext.ErrReviewPending) {
+		out.NoArchitecture = true
+		return out, nil
+	}
+	if err != nil {
+		return out, fmt.Errorf("architecture: the accepted architecture cannot be read, so the hand-in cannot be checked: %w", err)
+	}
+	if h.ResultCommit == "" || len(h.FilesTouched) == 0 {
+		return out, nil
 	}
 	m := archconform.NewMap(accepted.Contract)
 	parts := taskArchitectureParts(m, t)
-	read := func(p string) (string, bool) {
-		text, err := gitMarshal(ctx, s.Repository, "show", h.ResultCommit+":"+p)
-		return text, err == nil
+	touched := make([]string, 0, len(h.FilesTouched))
+	for _, f := range h.FilesTouched {
+		touched = append(touched, architecturePath(f))
 	}
-	gomod, _ := read("go.mod")
-	// An explicit contract's empty allow-list means no edge at all. Only a
-	// legacy contract (accepted before explicit allow-lists) that declares no
-	// dependency leaves edges unenforced; they are still recorded below and
-	// keep the whole-tree check PARTIAL.
-	declares := m.EnforcesDependencies()
-	var blocking []string
+	sources, err := commitSources(ctx, s.Repository, h.ResultCommit, append([]string{"go.mod"}, architectureCodeFiles(touched)...))
+	if err != nil {
+		return out, fmt.Errorf("architecture: cannot read the handed-in code: %w", err)
+	}
+	read := func(p string) (string, bool) { text, ok := sources[p]; return text, ok }
 	base := t.BaseCommit
 	if base == "" {
 		base = h.BaseCommit
 	}
-	added := map[string]bool{}
+	changes := architectureChanges{status: map[string]string{}}
 	if base != "" {
-		names, diffErr := gitMarshal(ctx, s.Repository, "diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--diff-filter=A", "--name-only", "-z", base, h.ResultCommit)
-		if diffErr != nil {
-			return nil, fmt.Errorf("architecture: cannot determine newly added files: %w", diffErr)
-		}
-		for _, name := range strings.Split(names, "\x00") {
-			added[name] = true
+		if changes, err = architectureChangedFiles(ctx, s.Repository, base, h.ResultCommit); err != nil {
+			return out, err
 		}
 	}
-
-	findings := archconform.Check(m, h.FilesTouched, parts, archconform.GoModule(gomod), read)
-	observations := aw.WithProvenance(aw.Conformance(findings), aw.Provenance{Delivery: aw.StableID("hand-in", t.PlanTaskID+"\x00"+h.ResultCommit), Commit: h.ResultCommit, Task: t.PlanTaskID})
-	if _, err := s.runtime.store.ObserveArchitectureWorkspace(ctx, s.runtime.ProjectID(), accepted.Contract, observations); err != nil {
-		return nil, err
+	// A task that names no part, and whose files belong to none, may still
+	// write files no part owns (documentation, tooling); it no longer writes
+	// any part's files unchecked.
+	limit := parts
+	if limit == nil && len(accepted.Contract.Components) > 0 {
+		limit = []string{}
 	}
+	findings, unknowns := archconform.CheckFiles(m, touched, limit, architectureGoModules(sources["go.mod"]), read)
+	var emptied []string
+	if base != "" && len(changes.sorted("D")) > 0 {
+		if emptied, err = architectureEmptiedParts(ctx, s.Repository, accepted.Contract, m, base, h.ResultCommit); err != nil {
+			return out, err
+		}
+	}
+	// A legacy architecture declares no dependency at all: a use of another
+	// part the task did not add stays a recorded finding, so legacy code does
+	// not return every task that touches it; a use the task adds blocks.
+	var introduced map[string]bool
+	if m.Legacy() && base != "" {
+		added, _, err := architectureIntroducedUses(ctx, s.Repository, m, base, h.ResultCommit, architectureCodeFiles(touched))
+		if err != nil {
+			return out, fmt.Errorf("architecture: cannot read the handed-in code: %w", err)
+		}
+		introduced = map[string]bool{}
+		for _, f := range added {
+			introduced[f.File+"\x00"+f.Part+"\x00"+f.Uses] = true
+		}
+	}
+	undeclared := false
+	var drift []archconform.Finding
 	for _, f := range findings {
-		if f.Kind == "unowned" && added[f.File] && architectureProductionSource(f.File) {
-			blocking = append(blocking, f.String()+"; place it inside a declared owning part, or ask the Marshal to revise the architecture")
+		if f.Kind == "undeclared_dependency" && introduced != nil && !introduced[f.File+"\x00"+f.Part+"\x00"+f.Uses] {
+			continue
 		}
-		if f.Kind == "outside_task" || (f.Kind == "undeclared_dependency" && declares) {
-			blocking = append(blocking, f.String())
+		switch {
+		case f.Kind == "unowned" && changes.status[f.File] == "A" && architectureProductionSource(f.File):
+			out.Blocking = append(out.Blocking, f.String()+"; place it inside a declared owning part, or ask the Marshal to revise the architecture")
+			drift = append(drift, f)
+		case f.Kind == "outside_task" && len(limit) == 0:
+			// A task's own scope, not the architecture: never Manual drift.
+			out.Blocking = append(out.Blocking, fmt.Sprintf("%s belongs to part %s, but this task names no part of the architecture; name the part in the plan, or ask the Marshal to revise the architecture", f.File, f.Part))
+		case f.Kind == "outside_task":
+			out.Blocking = append(out.Blocking, f.String())
+		case f.Kind == "undeclared_dependency":
+			out.Blocking = append(out.Blocking, f.String())
+			drift = append(drift, f)
+			undeclared = true
 		}
 	}
-	return blocking, nil
+	for _, part := range emptied {
+		out.Blocking = append(out.Blocking, architectureEmptiedText(part))
+	}
+	// A handed-in file whose imports cannot be read is never a pass: what
+	// it uses is unknown. It is not drift, so Manual only records it.
+	out.Blocking = append(out.Blocking, architectureUnparsedText(unknowns)...)
+	if undeclared && m.Legacy() {
+		out.Blocking = append(out.Blocking, architectureLegacyHint)
+	}
+	// Every finding is kept for the Board; a Manual run's drift is also
+	// flagged as Manual drift until the owner closes it.
+	delivery := aw.StableID("hand-in", t.PlanTaskID+"\x00"+h.ResultCommit)
+	observations := aw.WithProvenance(aw.Conformance(findings), aw.Provenance{Delivery: delivery, Commit: h.ResultCommit, Task: t.PlanTaskID})
+	if _, err := s.runtime.store.ObserveArchitectureWorkspace(ctx, s.runtime.ProjectID(), accepted.Contract, observations); err != nil && !manual {
+		return out, err
+	}
+	if manual {
+		for _, part := range emptied {
+			drift = append(drift, archconform.Finding{Kind: "emptied_part", Part: part})
+		}
+		_ = s.runtime.recordArchitectureDrift(ctx, drift, t.PlanTaskID, h.ResultCommit, "hand-in", true)
+	} else if len(emptied) > 0 {
+		emptiedFindings := make([]archconform.Finding, 0, len(emptied))
+		for _, part := range emptied {
+			emptiedFindings = append(emptiedFindings, archconform.Finding{Kind: "emptied_part", Part: part})
+		}
+		if err := s.runtime.recordArchitectureDrift(ctx, emptiedFindings, t.PlanTaskID, h.ResultCommit, "hand-in", false); err != nil {
+			return out, err
+		}
+	}
+	return out, nil
 }
 
 // taskArchitectureParts are the parts a task builds: its declared
@@ -178,8 +252,6 @@ const (
 	conformanceFindingLimit = 30
 	conformanceByteLimit    = 512 << 10
 )
-
-var conformanceCode = map[string]bool{".go": true, ".js": true, ".jsx": true, ".mjs": true, ".cjs": true, ".ts": true, ".tsx": true, ".mts": true, ".cts": true, ".vue": true, ".svelte": true, ".py": true}
 
 // ArchitectureConformance checks every tracked file at a commit: parts with
 // no file at all, files that belong to no part, and code that uses another
@@ -361,16 +433,9 @@ func ancestorsOf(c projectcontext.Contract, id string) []string {
 	return chain
 }
 
-func pathExt(p string) string {
-	i := strings.LastIndexByte(p, '.')
-	if i < 0 || strings.ContainsRune(p[i:], '/') {
-		return ""
-	}
-	return p[i:]
-}
-
-// Tests, fixtures and documentation are advisory when unowned. Source extensions
-// match the conformance scanner; test naming conventions are excluded.
+// Tests, fixtures and documentation are advisory when unowned. Source is
+// any language the ownership rule holds (archconform.Language), with or
+// without an import reader; test naming conventions are excluded.
 func architectureProductionSource(file string) bool {
 	if strings.HasPrefix(file, ".marshal/") {
 		return false
@@ -386,5 +451,6 @@ func architectureProductionSource(file string) bool {
 	if strings.HasSuffix(name, "_test.go") || strings.HasPrefix(name, "test_") || strings.HasSuffix(name, "_test.py") || strings.Contains(name, ".test.") || strings.Contains(name, ".spec.") {
 		return false
 	}
-	return conformanceCode[pathExt(lower)]
+	language, _ := archconform.Language(lower)
+	return language != ""
 }

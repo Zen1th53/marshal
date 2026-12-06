@@ -114,9 +114,11 @@ comment or a string is not a use.
 New contract drafts carry `explicit_dependencies: true`. Each component's
 `dependencies` list is then its complete allow-list, and an empty list means
 the component may use no other component. Contracts accepted before this
-field are legacy. If a legacy contract declares no dependency at all, its
-dependency rule is not enforced: undeclared uses are recorded but never
-return a task. The next revision you accept makes the lists explicit.
+field are legacy. If a legacy contract declares no dependency at all, a
+hand-in, merge or delivery that adds a use of another component is still
+returned, but uses already in the code are only recorded and keep the
+whole-tree check PARTIAL. The next revision you accept makes the lists
+explicit.
 
 `marshal architecture check [--commit REV]` checks a whole commit (`HEAD` by
 default). It reads the code from Git objects, not from the working tree, and
@@ -141,9 +143,9 @@ an anchor that names no file, and a legacy contract with undeclared uses.
 The `marshal_architecture_conformance` tool returns the same state with its
 lists capped for display and the rest counted.
 
-When the architecture reviewer cites a file line such as `calc.py:2`, the
-citation counts as evidence only if that file and line exist in the reviewed
-commit.
+When the architecture reviewer cites a file line such as `calc.py:2`, that
+file and line must exist in the reviewed commit. A cite that does not resolve
+refuses the review, and only resolved cites count as evidence.
 
 Each worker receives one valid JSON slice of the architecture for its task.
 The slice contains the task's components with the components inside them,
@@ -159,7 +161,24 @@ split it into narrower tasks. Manual work is not refused. The required
 project context packet for a task also carries only the task's components,
 the components containing them and those they may use, and names the rest.
 
-Hand-in conformance, architecture reviewer mismatches, and design critiques are
+The current workspace carries a live drift badge. **DRIFTED** means the
+whole-tree check of the checked commit failed a rule (the same DRIFTED that
+`marshal architecture check` reports: an undeclared use of another part,
+source that belongs to no part, or an anchor that does not resolve), or a
+Manual run recorded drift that is not closed yet. A legacy contract's
+undeclared uses are undecided, not failures, so they do not raise it.
+**PENDING** means the code could not be checked. **PARTIAL** means no drift
+was found; it is not a full verification, because imports are read from
+source text and not every rule is checked yet. The badge never says VERIFIED,
+and saved revisions carry none. Manual drift clears when you close its
+findings with evidence.
+
+A handed-in or merged file whose imports cannot be read (a comment, string or
+template literal that never ends) is never a pass: what it uses is unknown.
+In Auto the hand-in or merge is returned; Manual records it and carries on.
+
+Hand-in, merge and delivery conformance, architecture reviewer mismatches, and
+design critiques are
 stored as local findings when produced. Stable delivery identities deduplicate
 retries and retain provenance, including candidate commits and review delivery
 identities. Free-form design critique remains advisory on the whole-map scope;

@@ -13,7 +13,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/archconform"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
-	"github.com/Zen1th53/marshal/internal/store"
 )
 
 // checkRuntime is conformanceRuntime with every part implemented and the
@@ -187,21 +186,6 @@ func TestNewDraftsGetExplicitDependencies(t *testing.T) {
 	if draft := r.ExplicitDependencyDraft(t.Context(), next); !draft.ExplicitDependencies {
 		t.Fatal("a new revision kept the legacy dependency rule")
 	}
-}
-
-// Fault injection: a reviewer cites a file line that does not exist. Only
-// citations that hold in the reviewed commit are passed on as evidence.
-func TestReviewerCitationsAreResolvedAtTheReviewedHead(t *testing.T) {
-	r, dir := checkRuntime(t, explicitWith(true))
-	head := gitTest(t, dir, "rev-parse", "HEAD")
-	got := resolveArchitectureCites(t.Context(), dir, head, []store.ProjectArchitectureAssessment{
-		{EvidenceRefs: []string{"internal/store/s.go:1", "internal/store/s.go:4", "internal/store/s.go:2-4", "workspace:tree"}},
-		{EvidenceRefs: []string{"internal/store/s.go:5", "internal/store/invented.go:1", "internal/store:1", "internal/store/s.go:1"}},
-	})
-	if strings.Join(got, " ") != "internal/store/s.go:1 internal/store/s.go:2-4 internal/store/s.go:4" {
-		t.Fatalf("resolved = %v", got)
-	}
-	_ = r
 }
 
 // A task whose architecture rules do not fit whole is not dispatched with

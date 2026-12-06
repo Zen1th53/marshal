@@ -6,12 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
-	"sort"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/archconform"
 	"github.com/Zen1th53/marshal/internal/execution"
-	"github.com/Zen1th53/marshal/internal/hostgit"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
@@ -203,6 +200,14 @@ func (r *Runtime) produceRequiredArchitectureReview(ctx context.Context, cli *Ma
 	if err = inputFiles.verify(); err != nil {
 		return zero, err
 	}
+	cites := make([][]string, 0, len(verdict.Assessments))
+	for _, assessment := range verdict.Assessments {
+		cites = append(cites, assessment.EvidenceRefs)
+	}
+	resolvedCites, err := verifyArchitectureCites(ctx, workspace, head, cites)
+	if err != nil {
+		return zero, err
+	}
 	capture, err := cli.takeRequiredMarshalTurnCapture(r)
 	if err != nil {
 		return zero, err
@@ -222,7 +227,7 @@ func (r *Runtime) produceRequiredArchitectureReview(ctx context.Context, cli *Ma
 	for _, assessment := range verdict.Assessments {
 		observation.Assessments = append(observation.Assessments, store.ProjectArchitectureAssessment{ObligationID: assessment.ObligationID, Status: assessment.Status, Reason: assessment.Reason, EvidenceRefs: assessment.EvidenceRefs})
 	}
-	observation.ResolvedCites = resolveArchitectureCites(ctx, workspace, head, observation.Assessments)
+	observation.ResolvedCites = resolvedCites
 	release, err := admitRunControlLifecycle(r)
 	if err != nil {
 		return zero, err
@@ -269,38 +274,4 @@ func (r *Runtime) runRequiredArchitectureReview(ctx context.Context, verificatio
 	cli := freshRoleCLI(provider, "")
 	cli.runtime, cli.ProjectID = r, r.ProjectIdentity()
 	return r.runRequiredArchitectureReviewWithCLI(ctx, cli, verificationID, envelope)
-}
-
-// resolveArchitectureCites are the reviewer's file-line citations that hold
-// in the reviewed source: the file exists at head and contains the cited
-// lines. The store counts no other citation as evidence.
-func resolveArchitectureCites(ctx context.Context, root, head string, assessments []store.ProjectArchitectureAssessment) []string {
-	if head == "" {
-		return nil
-	}
-	checked := map[string]bool{}
-	var resolved []string
-	for _, a := range assessments {
-		for _, ref := range a.EvidenceRefs {
-			if checked[ref] {
-				continue
-			}
-			checked[ref] = true
-			cite, ok := archconform.ParseCite(ref)
-			if !ok || cite.Start == 0 {
-				continue
-			}
-			// The exact blob bytes: a trimmed reply would drop trailing lines.
-			var text []byte
-			cmd, err := hostgit.Command(ctx, root, "cat-file", "blob", head+":"+cite.Path)
-			if err == nil {
-				text, err = cmd.Output()
-			}
-			if cite.Resolve(string(text), err == nil) == "" {
-				resolved = append(resolved, ref)
-			}
-		}
-	}
-	sort.Strings(resolved)
-	return resolved
 }

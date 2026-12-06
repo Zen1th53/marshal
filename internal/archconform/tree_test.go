@@ -181,6 +181,7 @@ func TestParseCite(t *testing.T) {
 		"bundle-entry:a:b":     {},
 		"internal/api/":        {},
 		"pkg/../secret.go:1":   {},
+		"/etc/x.go:1":          {},
 		"calc.go:1-4 package":  {},
 		"calc.go:1-4, package": {},
 	} {

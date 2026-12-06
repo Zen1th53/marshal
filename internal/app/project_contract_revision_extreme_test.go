@@ -85,3 +85,39 @@ func TestProjectBaselineUsesGitIgnores(t *testing.T) {
 		t.Fatalf("unreadable source directory: %v", err)
 	}
 }
+
+// Coverage is required on every revision, not only the first: a revision
+// cannot leave source files outside the architecture, and removing the part
+// that covers code leaves that code uncovered.
+func TestProjectContractRevisionMustStillCoverTheProject(t *testing.T) {
+	r, dir := conformanceRuntime(t, true)
+	accepted, err := r.store.ReadAcceptedProjectContract(t.Context(), r.ProjectContractBinding())
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := accepted.Contract
+	next.Components = append([]projectcontext.Component(nil), accepted.Contract.Components...)
+	next.Revision++
+	next.SupersedesDigest = accepted.Digest
+	next.RevisionReason = "coverage"
+	if err := r.ValidateProjectContractSubmission(t.Context(), next); err != nil {
+		t.Fatalf("a covering revision was refused: %v", err)
+	}
+	writeRepoFile(t, dir, "cmd/tool/main.go", "package main\n")
+	err = r.ValidateProjectContractSubmission(t.Context(), next)
+	if err == nil || !strings.Contains(err.Error(), "every architecture revision must cover the whole project") || !strings.Contains(err.Error(), "cmd/tool") {
+		t.Fatalf("uncovered code passed a revision: %v", err)
+	}
+	next.Components = append(next.Components, projectcontext.Component{ID: "tool", Responsibility: "CLI", Paths: []string{"cmd/tool"}})
+	if err := r.ValidateProjectContractSubmission(t.Context(), next); err != nil {
+		t.Fatalf("covering the new code was refused: %v", err)
+	}
+	for i := range next.Components {
+		if next.Components[i].ID == "store" {
+			next.Components[i].Removed = true
+		}
+	}
+	if err := r.ValidateProjectContractSubmission(t.Context(), next); err == nil || !strings.Contains(err.Error(), "internal/store") {
+		t.Fatalf("removing the part that covers code passed: %v", err)
+	}
+}

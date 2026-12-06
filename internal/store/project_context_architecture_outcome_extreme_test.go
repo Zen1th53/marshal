@@ -37,7 +37,7 @@ func TestArchitectureOutcomeIgnoresUnofferedCitations(t *testing.T) {
 	if err != nil || outcome != "COMPATIBLE" {
 		t.Fatalf("file-line citations into the offered workspace refused: %q %v", outcome, err)
 	}
-	for _, refs := range [][]string{{"obligation:component:calc"}, {"file:invented"}, {"../etc/passwd:1x"}} {
+	for _, refs := range [][]string{{"obligation:component:calc"}, {"file:invented"}, {"../etc/passwd:1x"}, {"pkg/../../etc/x.go:1"}, {"pkg//x.go:1"}, {"calc.py:0"}, {"calc.py:7-3"}} {
 		if _, err = projectArchitectureOutcome(input, observation(refs, []string{"evidence:runtime-check"})); err == nil {
 			t.Fatalf("an assessment citing only %v qualified", refs)
 		}

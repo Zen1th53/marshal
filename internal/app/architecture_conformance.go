@@ -13,6 +13,11 @@ type conformanceOutcome struct {
 	Findings  []string
 	Omitted   bool
 	Mandatory bool
+	// RecordOnly is a Manual run: drift is recorded and flagged, never
+	// returned. NoArchitecture is a project with no accepted architecture
+	// yet, so there was nothing to check.
+	RecordOnly     bool
+	NoArchitecture bool
 }
 
 // EffectiveConformancePolicy returns the conformance policy in force for run
@@ -38,6 +43,25 @@ func (s *MarshalService) architectureHandInForRun(ctx context.Context, run marsh
 		return conformanceOutcome{Policy: run.EffectiveReviewPolicy().Conformance}, nil
 	}
 	return s.architectureHandInForRunEdition(ctx, run, t, h)
+}
+
+// architectureMergeGate checks a staged merge candidate against the
+// accepted architecture over the whole run (its base to the candidate), so
+// lanes that only together break the architecture are caught. refusal
+// returns the task; err publishes nothing.
+func (s *MarshalService) architectureMergeGate(ctx context.Context, run marshal.Run, t marshal.Task, in *marshal.MergeIntent) (refusal string, err error) {
+	gate, refusal, err := s.architectureMergeGateEdition(ctx, run, t, in.Candidate)
+	if err != nil || refusal != "" {
+		return refusal, err
+	}
+	in.ArchitectureContract, in.ArchitectureReceipt = gate.ContractDigest, gate.Receipt
+	return "", nil
+}
+
+// architectureDeliveryGate checks the head about to be delivered the same
+// way, before any verification turn and before the target branch moves.
+func (s *MarshalService) architectureDeliveryGate(ctx context.Context, run marshal.Run, head string) error {
+	return s.architectureDeliveryGateEdition(ctx, run, head)
 }
 
 // checkArchitectureReview refuses incomplete reviews and converts mismatches to returns.

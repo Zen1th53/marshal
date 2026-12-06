@@ -57,6 +57,11 @@ Choose Manual on Home or set `/marshal settings work-mode manual` before beginni
 Requirements, design and architecture are optional in Manual. To order work
 directly, save the goal (`/goal create <what to do>`), then run `/marshal tasks`,
 `/marshal approve` and `/marshal build <task>`. Nothing starts between commands.
+When the project has an accepted architecture, Manual work is still checked
+against it, but only to record: drift never returns a task, never stops a merge
+or delivery, and is never added to the chat. It shows on the Web Board's
+Architecture view as finding rows and a **DRIFTED** badge until you close
+those findings.
 
 In the default edition you can also simply tell the Marshal chat what to change.
 Each order becomes one task and its build starts at once; no architecture or
@@ -164,7 +169,10 @@ When the independent verifier confirms that all tests and criteria pass:
 Task changes follow an enforced transition table: invalid moves are refused,
 including attempts to skip review or reopen terminal work without an authorized
 plan amendment. Interrupted merges and closes recover from durable evidence;
-a changed target or incomplete checkout is checked before recovery continues.
+a changed target or incomplete checkout is checked before recovery continues,
+and a merge not yet published is not published once the accepted architecture
+changed: the run pauses like any interrupted merge, and every later merge is
+checked against the current architecture.
 
 ## Architecture lifecycle
 
@@ -188,4 +196,6 @@ Comment on the drawing, choose builders if available, and select **Accept archit
 
 After a run, components whose paths were changed can show **built**. A failed conformance check marks them **differs from the architecture**, so you can see where the implementation needs attention. These marks appear when the run supplies conformance results.
 
-In the default edition, each worker receives a quoted JSON slice of the accepted architecture: its parts, responsibilities, owned paths, allowed dependencies, interfaces, consumers and a map of the other parts. A large slice leaves out whole descriptive sections and names them; it is never cut, and an Auto task whose rules alone do not fit is refused so it can be split (see [Architecture workspace](architecture-workspace.md)). Every hand-in is checked against that architecture. Both the Marshal and independent reviewer must explicitly report conformance or file:part mismatches; an incomplete review cannot accept, and mismatches return the task. New unowned production source files return the task; existing unowned files, documentation and tests remain advisory. The governed edition has no accepted-contract store.
+In the default edition, each worker receives a quoted JSON slice of the accepted architecture: its parts, responsibilities, owned paths, allowed dependencies, interfaces, consumers and a map of the other parts. A large slice leaves out whole descriptive sections and names them; it is never cut, and an Auto task whose rules alone do not fit is refused so it can be split (see [Architecture workspace](architecture-workspace.md)). Every hand-in is checked against that architecture. Both the Marshal and independent reviewer must explicitly report conformance or file:part mismatches; an incomplete review cannot accept, and mismatches return the task. New unowned production source files return the task; existing unowned files, documentation and tests remain advisory. A task that names no part may write only files no part owns, and a change that leaves a part with no file returns the task. Code that uses another part without a declared dependency returns the task. When an architecture accepted before explicit dependency lists declares no dependency at all, only uses the task adds return it; uses already in the code stay recorded findings. Set `architecture-conformance` to `warn` to only record new uses too while the architecture is revised. The check fails closed: when the accepted architecture or the handed-in code cannot be read, or a handed-in file's imports cannot be read, the hand-in is returned instead of passing. A project with no accepted architecture yet has nothing to check.
+
+In Auto mode the same check runs again on every staged merge and before delivery, over the whole run from its approved base. It reports only what the run introduced, so drift already in the code does not stop unrelated work, and it catches two tasks that only together use a part they may not (for example one adds `go.mod`, the other an import that only then names the project's own package). A merge that fails returns the task; a delivery that fails stops before the target branch moves and says why. A check that cannot run publishes nothing. Each merge records the digest of the architecture it was checked against, and a journaled merge is not finished under a different one. The final architecture review cites source lines; every `file:line` cite must name an existing line of the reviewed source, or the review is refused. Every architecture revision, not only the first, must still cover all the project's source files. The governed edition has no accepted-contract store.

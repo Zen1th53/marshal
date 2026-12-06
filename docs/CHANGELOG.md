@@ -166,15 +166,63 @@
   without that state the command says Marshal is not set up and exits 2.
 - **An empty dependency list means no dependency.** New contract drafts mark
   their dependency lists as complete allow-lists, so a part with no
-  dependency may use no other part. A contract accepted earlier that declares
-  no dependency keeps recording undeclared uses without returning tasks until
-  its next revision.
+  dependency may use no other part. For a contract accepted earlier that
+  declares no dependency, a task that adds a use of another part is returned;
+  uses already in the code stay recorded findings and keep the whole-tree
+  check PARTIAL until the next revision.
 - **Every architecture revision must cover the project.** Coverage of the
   existing source is checked on each revision, not only the first. Source
   anchors that start with a path must name a file and lines that exist.
   Source in languages whose imports Marshal does not read yet (such as Rust,
   Java, C and C++) must belong to a part too.
 
+- **The architecture check no longer passes what it cannot read.** In Auto,
+  a hand-in is returned when the accepted architecture or the handed-in code
+  cannot be read, instead of passing with no findings. A handed-in or merged
+  file whose imports cannot be read (a comment, string or template literal
+  that never ends) is returned too. A project with no accepted architecture
+  yet still has nothing to check.
+- **Every merge and the delivery are checked against the architecture.** In
+  Auto, each staged merge and the delivered head are checked over the whole
+  run, so two tasks that only together use a part they may not are caught
+  before either is published. Only drift the run introduced counts; drift
+  already in the code does not stop unrelated work. A failed delivery check
+  stops before the target branch moves and says why.
+- **An architecture with no dependencies no longer lets every import
+  pass.** A task that adds a use of another part without a declared
+  dependency is now returned even when an earlier architecture declares
+  none. In such an architecture, uses already in the code stay recorded
+  findings, so legacy code does not return every task that touches it. To
+  only record new uses too while the architecture is revised, set
+  `architecture-conformance` to `warn`.
+- **Tasks keep their write limit.** A task that names no part may write only
+  files no part owns, and a change that leaves a part with no file returns
+  the task.
+- **The Architecture view's badge follows the whole-tree check.** It reads
+  **DRIFTED** exactly when `marshal architecture check` would (or Manual drift
+  is open), so a legacy contract's undeclared uses keep it **PARTIAL**.
+- **Manual drift is recorded, never blocking.** Manual work is checked
+  against the accepted architecture only to record it: drift shows as
+  findings and a **DRIFTED** badge on the Web Board's Architecture view, and
+  is never returned, never stops a merge or delivery, and never goes into the
+  chat or a review turn. Files outside a task's parts are a scope matter, not
+  drift, so they never raise the badge. The badge reads **PARTIAL** when no
+  drift is found, because the check is not a full verification yet, and
+  **PENDING** when it could not run.
+- **The final architecture review's line cites are checked.** A `file:line`
+  cite that is not a line of the reviewed source refuses the review.
+- **Large docs no longer fail a Marshal turn or a dispatch.** When the
+  project's documentation is too large for one context packet, the Marshal's
+  turn and the worker's brief go without it and are told to read the parts
+  they need.
+- **An interrupted merge is not published against a changed architecture.**
+  If the accepted architecture changed before an interrupted merge was
+  published, recovery publishes nothing and pauses the run like any other
+  interrupted merge; every later merge is checked against the current
+  architecture. A merge already published is acknowledged as it is.
+- **A lost architecture record is reported.** When a merge or delivery cannot
+  be bound to the accepted architecture, the merge or close record says why
+  and the project keeps an event of it.
 - **Plain-word Manual results.** Build, review, merge, check and close answer
   with what happened and the next step, never a bare code.
 - **Help lists the Manual keys.** `?` lists Shift+A / Shift+M and the Manual

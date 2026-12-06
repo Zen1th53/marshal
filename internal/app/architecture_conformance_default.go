@@ -26,3 +26,20 @@ func (s *MarshalService) architectureHandInForRunEdition(_ context.Context, run 
 func (r *Runtime) ArchitectureCheck(context.Context, string) (archconform.Report, error) {
 	return archconform.Report{Status: archconform.Unchecked, Reason: "the governed edition has no accepted-architecture store"}, nil
 }
+
+// architectureGate is empty in the governed edition: it checks no change.
+type architectureGate struct {
+	ContractDigest, Receipt string
+}
+
+func (s *MarshalService) architectureMergeGateEdition(context.Context, marshal.Run, marshal.Task, string) (architectureGate, string, error) {
+	return architectureGate{}, "", nil
+}
+
+func (s *MarshalService) architectureDeliveryGateEdition(context.Context, marshal.Run, string) error {
+	return nil
+}
+
+func (s *MarshalService) architectureIntentCurrentEdition(context.Context, *marshal.MergeIntent) string {
+	return ""
+}
