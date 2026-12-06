@@ -47,6 +47,9 @@ func newReviewFixture(t *testing.T, manual bool) *reviewFixture {
 	t.Cleanup(func() {
 		architectureContractReviewStart, architectureSessionIsCurrent, architectureSessionShown, architectureSessionAccept, architecturePrepareRetry = origStart, origCurrent, origShown, origAccept, origRetry
 	})
+	// Registered last, so it runs first: no background try reads a seam
+	// while it is being put back.
+	t.Cleanup(w.Close)
 	architecturePrepareRetry = 30 * time.Millisecond
 	architectureContractReviewStart = func(_ *Workspace, ctx context.Context, _ *app.Runtime, digest string) (*app.ArchitectureReviewSession, error) {
 		f.mu.Lock()
@@ -101,17 +104,18 @@ func (f *reviewFixture) submit(t *testing.T, rev int64, digest string) {
 	f.w.refreshGates(t.Context())
 }
 
-// pane paints the Board and returns the open card's text.
-func (f *reviewFixture) pane() string {
+// boardPane paints the Board and returns its text with the open card.
+func boardPane(w *Workspace) string {
 	v := boardVisual{theme: NewTheme(ThemeNoColor, true, true), now: time.Now()}
-	return strings.Join(f.w.paintHome(v, 200, 60), "\n")
+	return strings.Join(w.paintHome(v, 200, 60), "\n")
 }
 
-func (f *reviewFixture) wait(t *testing.T, what string, ok func(pane string) bool) string {
+// waitBoardPane paints the Board until ok accepts what it shows.
+func waitBoardPane(t *testing.T, w *Workspace, what string, ok func(pane string) bool) string {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(15 * time.Second)
 	for {
-		pane := f.pane()
+		pane := boardPane(w)
 		if ok(pane) {
 			return pane
 		}
@@ -122,24 +126,36 @@ func (f *reviewFixture) wait(t *testing.T, what string, ok func(pane string) boo
 	}
 }
 
+// boardEnterTwice is the owner's Accept on the open card: Enter, then Enter
+// again a moment later, read from the terminal.
+func boardEnterTwice(t *testing.T, w *Workspace) {
+	t.Helper()
+	at := time.Now()
+	for _, when := range []time.Time{at, at.Add(2 * confirmPause)} {
+		ev := KeyEvent{Type: KeyEnter, At: when}
+		w.countKey(ev)
+		if !w.handleBoardKey(ev) {
+			t.Fatalf("the card did not take Enter: %q", dvOutput(w))
+		}
+	}
+}
+
+func (f *reviewFixture) pane() string { return boardPane(f.w) }
+
+func (f *reviewFixture) wait(t *testing.T, what string, ok func(pane string) bool) string {
+	t.Helper()
+	return waitBoardPane(t, f.w, what, ok)
+}
+
 func (f *reviewFixture) counts() (started, accepted []string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]string(nil), f.started...), append([]string(nil), f.accepted...)
 }
 
-// enterTwice is the owner's Accept on the open card: Enter, then Enter
-// again a moment later, read from the terminal.
 func (f *reviewFixture) enterTwice(t *testing.T) {
 	t.Helper()
-	at := time.Now()
-	for _, when := range []time.Time{at, at.Add(2 * confirmPause)} {
-		ev := KeyEvent{Type: KeyEnter, At: when}
-		f.w.countKey(ev)
-		if !f.w.handleBoardKey(ev) {
-			t.Fatalf("the card did not take Enter: %q", dvOutput(f.w))
-		}
-	}
+	boardEnterTwice(t, f.w)
 }
 
 func (f *reviewFixture) waitAccepted(t *testing.T, digest string) {

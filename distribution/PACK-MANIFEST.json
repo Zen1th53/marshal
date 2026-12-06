@@ -1291,8 +1291,8 @@
     },
     {
       "path": "internal/app/architecture_conformance.go",
-      "sha256": "d9026c401af15fa185316a869569127094ce1458e93836fd537e206c7bb4ee6b",
-      "bytes": 5666
+      "sha256": "cd34f2b3bc9cca2cbd9264e4db6c52601d5912299c5b447cda47b63d8376170c",
+      "bytes": 5808
     },
     {
       "path": "internal/app/architecture_conformance_default.go",
@@ -1451,8 +1451,8 @@
     },
     {
       "path": "internal/app/architecture_return_reason_extreme_test.go",
-      "sha256": "fbd0cd8e211f36a92994e2ca91285a7e11dc648c3dab7820a09b5eb950fbeafb",
-      "bytes": 5526
+      "sha256": "0b4b360d5eaac7ba577d8533baf519dd355ff8484c9f5db942ade7951a53fda1",
+      "bytes": 5970
     },
     {
       "path": "internal/app/architecture_server.go",
@@ -13731,8 +13731,13 @@
     },
     {
       "path": "internal/tui/architecture_review_ready_extreme_test.go",
-      "sha256": "f9a84da29c1aec1b6bcaf315491d62ee9b34556f4a0a217f4ce6c3f75082359d",
-      "bytes": 11928
+      "sha256": "be19f20931e956c7c936839fa3f5c49a94e8e3089151fb1a4c2f3618068b81f5",
+      "bytes": 12434
+    },
+    {
+      "path": "internal/tui/architecture_review_ready_live_extreme_test.go",
+      "sha256": "a3ff33d945eb979813c38d85854224e00d50960410e58b6bc25057c0ad4ebee4",
+      "bytes": 5258
     },
     {
       "path": "internal/tui/architecture_terminal_accept.go",

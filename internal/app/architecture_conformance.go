@@ -58,12 +58,15 @@ const (
 // has no link for; ok is false for any other reason.
 func architectureReturnFindings(reasons []string) (findings string, missingLink, ok bool) {
 	for _, reason := range reasons {
-		rest, found := strings.CutPrefix(reason, architectureMismatch)
-		if !found {
-			continue
+		// Several refusals of one hand-in are joined line by line.
+		for _, line := range strings.Split(reason, "\n") {
+			rest, found := strings.CutPrefix(strings.TrimSpace(line), architectureMismatch)
+			if !found {
+				continue
+			}
+			findings, advice, _ := strings.Cut(rest, architectureWhatNext)
+			return findings, strings.Contains(advice, architectureMissingLinkAdvice), true
 		}
-		findings, advice, _ := strings.Cut(rest, architectureWhatNext)
-		return findings, strings.Contains(advice, architectureMissingLinkAdvice), true
 	}
 	return "", false, false
 }

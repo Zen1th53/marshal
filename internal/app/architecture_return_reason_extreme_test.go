@@ -3,6 +3,7 @@
 package app
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -41,6 +42,10 @@ func TestArchitectureReturnReasonNamesTheUseAndWhatRewritingCannotFix(t *testing
 	}
 	if findings, missingLink, ok := architectureReturnFindings([]string{"tests failed", reason}); !ok || !missingLink || !strings.HasPrefix(findings, "bin/run.js in part cli uses part count-words") || strings.Contains(findings, "What to do") {
 		t.Fatalf("findings read back from the reason = %q, missing link %v, ok %v", findings, missingLink, ok)
+	}
+	// Another refusal of the same hand-in is joined in front of it.
+	if findings, missingLink, ok := architectureReturnFindings([]string{errors.Join(errors.New("the hand-in names no test"), errors.New(reason)).Error()}); !ok || !missingLink || !strings.HasPrefix(findings, "bin/run.js in part cli uses part count-words") {
+		t.Fatalf("findings read back from a joined reason = %q, missing link %v, ok %v", findings, missingLink, ok)
 	}
 
 	// A file outside the task is the worker's to undo: no talk of a link.
