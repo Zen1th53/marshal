@@ -333,7 +333,7 @@ const agyMarshalToolsNote = "The marshal MCP server is attached to this session 
 // tools to the Marshal's hidden instructions.
 func withProviderToolsNote(provider, protocol string) string {
 	if marshalMCPProvider(provider) == "antigravity" && !strings.Contains(protocol, agyMarshalToolsNote) {
-		return protocol + "\n\n" + agyMarshalToolsNote
+		return strings.TrimRight(protocol, " \t\r\n") + "\n\n" + agyMarshalToolsNote
 	}
 	return protocol
 }
