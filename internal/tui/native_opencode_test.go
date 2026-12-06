@@ -34,7 +34,9 @@ func TestNativeOpenCodeHistoryImportsVisibleExportFields(t *testing.T) {
 	if len(captured) != 2 || captured[0].Content != "visible request" || captured[1].Content != "visible answer" {
 		t.Fatalf("captured = %+v", captured)
 	}
-	if len(commands) != 2 || commands[1] != "export ses-1" {
+	// OpenCode 2.4's `session export` is asked first; a CLI without it
+	// (this one answers with a session list) falls back to `export`.
+	if len(commands) != 3 || commands[1] != "session export ses-1" || commands[2] != "export ses-1" {
 		t.Fatalf("commands = %q", commands)
 	}
 	commands = nil

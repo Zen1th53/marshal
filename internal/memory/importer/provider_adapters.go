@@ -346,7 +346,67 @@ type openCodeToolState struct {
 	Error  json.RawMessage `json:"error"`
 }
 
+// openCodeExportV2 is `opencode session export` of OpenCode 2.4 and later:
+// the directory moved under info.location, and each message carries its
+// own type ("user" with text, "assistant" with content parts).
+type openCodeExportV2 struct {
+	Info struct {
+		ID       string `json:"id"`
+		Location struct {
+			Directory string `json:"directory"`
+		} `json:"location"`
+		Time struct {
+			Created int64 `json:"created"`
+		} `json:"time"`
+	} `json:"info"`
+	Messages []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+		Time struct {
+			Created int64 `json:"created"`
+		} `json:"time"`
+		Content []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+	} `json:"messages"`
+}
+
+// decodeOpenCodeExportV2 reads the conversation text of a 2.4 export;
+// reasoning is never read. ok is false for an export of the older shape.
+func decodeOpenCodeExportV2(data []byte) (SessionTranscript, bool) {
+	var exported openCodeExportV2
+	if err := json.Unmarshal(data, &exported); err != nil || exported.Info.Location.Directory == "" {
+		return SessionTranscript{}, false
+	}
+	tr := SessionTranscript{
+		SessionID: exported.Info.ID,
+		Provider:  "opencode",
+		CWD:       exported.Info.Location.Directory,
+		Timestamp: unixMillis(exported.Info.Time.Created),
+	}
+	for _, m := range exported.Messages {
+		stamp := unixMillis(m.Time.Created)
+		switch m.Type {
+		case "user":
+			if strings.TrimSpace(m.Text) != "" {
+				tr.Messages = append(tr.Messages, Message{Role: "user", Content: m.Text, Timestamp: stamp})
+			}
+		case "assistant":
+			for _, part := range m.Content {
+				if part.Type == "text" && strings.TrimSpace(part.Text) != "" {
+					tr.Messages = append(tr.Messages, Message{Role: "assistant", Content: part.Text, Timestamp: stamp})
+				}
+			}
+		}
+	}
+	return tr, true
+}
+
 func decodeOpenCodeExport(data []byte, captureTools bool) (SessionTranscript, error) {
+	if tr, ok := decodeOpenCodeExportV2(data); ok {
+		return tr, nil
+	}
 	var exported openCodeExport
 	if err := json.Unmarshal(data, &exported); err != nil {
 		return SessionTranscript{}, fmt.Errorf("parse OpenCode export: %w", err)

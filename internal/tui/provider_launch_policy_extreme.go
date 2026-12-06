@@ -232,6 +232,11 @@ func pruneCodexTrustProfiles(home, keep string) {
 	}
 }
 
+// chatTrustDefaultsToYes: a provider's first-run trust prompt in a window
+// MARSHAL launched highlights the trusting choice (trust_default.go); the
+// owner still confirms it.
+const chatTrustDefaultsToYes = true
+
 // codexMarshalConfineEnforced: with approval_policy "never" a Codex write
 // outside the Marshal's directories is refused, never offered for approval.
 const codexMarshalConfineEnforced = true

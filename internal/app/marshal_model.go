@@ -153,6 +153,9 @@ func (m *MarshalCLI) turn(ctx context.Context, prompt, schema string, out any) e
 	switch m.Provider {
 	case "claude":
 		args = []string{"-p", prompt, "--output-format", "json", "--json-schema", schema, "--restricted"}
+		if id := m.turnModel(ctx); id != "" {
+			args = append(args, "--model", id)
+		}
 		if m.ConversationID != "" {
 			args = append(args, "--resume", m.ConversationID)
 		}
@@ -192,10 +195,14 @@ func (m *MarshalCLI) turn(ctx context.Context, prompt, schema string, out any) e
 		if err = file.Close(); err != nil {
 			return err
 		}
+		var modelFlag []string
+		if id := m.turnModel(ctx); id != "" {
+			modelFlag = []string{"-m", id}
+		}
 		if m.ConversationID == "" {
-			args = []string{"exec", "--json", "-s", "read-only", "--output-schema", file.Name(), "-"}
+			args = append(append([]string{"exec"}, modelFlag...), "--json", "-s", "read-only", "--output-schema", file.Name(), "-")
 		} else {
-			args = []string{"exec", "resume", "--json", "-c", `sandbox_mode="read-only"`, "--output-schema", file.Name(), m.ConversationID, "-"}
+			args = append(append([]string{"exec", "resume"}, modelFlag...), "--json", "-c", `sandbox_mode="read-only"`, "--output-schema", file.Name(), m.ConversationID, "-")
 		}
 	default:
 		var ok bool
@@ -988,8 +995,19 @@ func (m *MarshalCLI) turnModel(ctx context.Context) string {
 			return id
 		}
 	}
-	if m.Provider == "opencode" {
+	switch m.Provider {
+	case "opencode":
 		return m.runtime.OpenCodeModel(ctx)
+	case "claude":
+		// The owner's chosen model, as the chat runs it, for a surface that
+		// names none.
+		if pref, err := m.runtime.ClaudeModelPreference(ctx); err == nil {
+			return strings.TrimSpace(pref.Model)
+		}
+	case "codex":
+		if pref, err := m.runtime.CodexModelPreference(ctx); err == nil {
+			return strings.TrimSpace(pref.Model)
+		}
 	}
 	return ""
 }

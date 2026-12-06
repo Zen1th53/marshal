@@ -285,10 +285,7 @@ func (w *Workspace) launchNativeChat(ctx context.Context, provider, root, binary
 		opening = ""
 	}
 	saved := loadChatBinding(root)
-	resume := ""
-	if canonicalNeutralProvider(saved.Provider) == provider {
-		resume = saved.SessionID
-	}
+	resume, _ := saved.sessionFor(provider)
 	if watch != nil {
 		if _, err := w.prepareChatHistoryWatch(root, watch, resume); err != nil {
 			w.RecordActivity("Marshal chat history: " + err.Error())

@@ -1,6 +1,7 @@
 package nativehistory
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -88,7 +89,7 @@ func (w *Capture) syncOpenCode(ctx context.Context) error {
 		if w.seen[session.ID] == stamp {
 			continue
 		}
-		exported, err := w.openCodeRun(ctx, "export", session.ID)
+		exported, err := w.exportOpenCodeSession(ctx, session.ID)
 		if err != nil {
 			failures = append(failures, fmt.Errorf("export %s: %w", session.ID, err))
 			continue
@@ -98,7 +99,7 @@ func (w *Capture) syncOpenCode(ctx context.Context) error {
 			// OpenCode can finish replacing a large export just after the command
 			// returns. Retry once so a transient partial JSON document does not
 			// leave an otherwise healthy session permanently behind.
-			exported, retryErr := w.openCodeRun(ctx, "export", session.ID)
+			exported, retryErr := w.exportOpenCodeSession(ctx, session.ID)
 			if retryErr != nil {
 				failures = append(failures, fmt.Errorf("retry export %s: %w", session.ID, retryErr))
 				continue
@@ -130,6 +131,17 @@ func (w *Capture) syncOpenCode(ctx context.Context) error {
 		}
 	}
 	return errors.Join(append(failures, w.saveIndexIfChanged())...)
+}
+
+// exportOpenCodeSession exports one session: `opencode session export` on
+// OpenCode 2.4 and later, which dropped the top-level `export`, else
+// `opencode export`.
+func (w *Capture) exportOpenCodeSession(ctx context.Context, id string) ([]byte, error) {
+	out, err := w.openCodeRun(ctx, "session", "export", id)
+	if err == nil && len(bytes.TrimSpace(out)) > 0 && bytes.TrimSpace(out)[0] == '{' {
+		return out, nil
+	}
+	return w.openCodeRun(ctx, "export", id)
 }
 
 func (w *Capture) primeOpenCode(ctx context.Context) error {
