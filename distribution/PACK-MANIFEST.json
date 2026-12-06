@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "dd92830b516e749208809e33300e952a9505516753388240646d8b583948a3b7",
-      "bytes": 74337
+      "sha256": "80f0211496fbe833a3867fe56625eb20505065dc49be8c62a6962d701cc5965a",
+      "bytes": 75424
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -531,8 +531,8 @@
     },
     {
       "path": "docs/board-and-keys.md",
-      "sha256": "581a77e344f6b35a6973bbd400219158d8b63713c8183a7fb505aa5c0a26f65b",
-      "bytes": 35622
+      "sha256": "19caf409154f62472b90101f3fa419d5d5533f1aa0efbcebaab2729ae41deaeb",
+      "bytes": 35722
     },
     {
       "path": "docs/configuration.md",
@@ -556,8 +556,8 @@
     },
     {
       "path": "docs/how-it-works.md",
-      "sha256": "417bffe10a1e325f746ad4eb0df72babcd2b29ab2391388b5f7db646ec9d7f79",
-      "bytes": 22137
+      "sha256": "dbf264afe1fefd06a407f2944c2c3204bd5a7b96d0b651688afc3b746893078c",
+      "bytes": 22520
     },
     {
       "path": "docs/index.md",
@@ -2306,8 +2306,8 @@
     },
     {
       "path": "internal/app/handin_identity_test.go",
-      "sha256": "e200eac6bf4bca382217ce30e5d9dddcb19df85025bce17fa5e78df023a1be53",
-      "bytes": 5828
+      "sha256": "bd8c15529447f06097d856c09ac3297658044ebb608a6ac0cbdbfdcd05c2cc55",
+      "bytes": 5882
     },
     {
       "path": "internal/app/handin_not_recorded_extreme_test.go",
@@ -2571,13 +2571,13 @@
     },
     {
       "path": "internal/app/host_proposal_extreme.go",
-      "sha256": "82695693e933946aa85ed101b9438fb755cf12c396a5291d2a8c808fd644ce26",
-      "bytes": 12931
+      "sha256": "fc6d9fb3d99a2b55cf8a2addbff877a04a4776d2e90421b6bc71a7a047ccbf65",
+      "bytes": 13476
     },
     {
       "path": "internal/app/host_proposal_extreme_test.go",
-      "sha256": "662ffd1216deb46e399ff96255047776cf321d32dd8d62ac7624571c95c484c9",
-      "bytes": 8051
+      "sha256": "ad9c8c89ddebd28bf6da59bf094ee630040e3ac9a791529706641f153960c818",
+      "bytes": 9650
     },
     {
       "path": "internal/app/host_proposal_journal.go",
@@ -3236,8 +3236,8 @@
     },
     {
       "path": "internal/app/marshal_integration_order.go",
-      "sha256": "5711d0f0cfea738096ab21243319cfb93f47eeb7edba06338f0035141e7df7d0",
-      "bytes": 15949
+      "sha256": "9871914d3e537ecd302af2b1ef6cfba6a04a3b416c408f425f15cbd2404a93a6",
+      "bytes": 16278
     },
     {
       "path": "internal/app/marshal_integration_order_test.go",
@@ -3296,8 +3296,8 @@
     },
     {
       "path": "internal/app/marshal_lifecycle.go",
-      "sha256": "87b9488c4e18d9c7a7c90f4394a2f6a69160a95267f51764c79106c4f2bb296d",
-      "bytes": 125157
+      "sha256": "d1d1eab36e8621cac87bb6423a39139ae94bf094f6af052ab5f1658104f17024",
+      "bytes": 125685
     },
     {
       "path": "internal/app/marshal_limit_paths_default_test.go",
@@ -3361,8 +3361,8 @@
     },
     {
       "path": "internal/app/marshal_manual_run.go",
-      "sha256": "8648779e93fe1cb7e5d6f0a920085caed15b7daa9d994f0a2caefcf5dfa15542",
-      "bytes": 19976
+      "sha256": "6a35955ee29654bedd3b7aa12eed590d2f017815530fa5d069b0969af9c7f60a",
+      "bytes": 22406
     },
     {
       "path": "internal/app/marshal_manual_test.go",
@@ -3751,8 +3751,8 @@
     },
     {
       "path": "internal/app/marshal_task_base.go",
-      "sha256": "8ee56eea70651752f104779d6583dd12a720265165b8bf693a42598abcec667c",
-      "bytes": 43208
+      "sha256": "262f3c87a16667010371d5fca64685698d2854a57db7471a7886124ffbc4de93",
+      "bytes": 44731
     },
     {
       "path": "internal/app/marshal_task_base_test.go",
@@ -7086,8 +7086,8 @@
     },
     {
       "path": "internal/constitution/marshal_manual_protocol_extreme_test.go",
-      "sha256": "1851129eb3680e5a0dbe95fa98c405d58cf80619f165b10dfefbd5f777bc80ab",
-      "bytes": 1664
+      "sha256": "6455f979d9586f23f1904d138cea53c2ec58d110531dfda008676d1ce57d90c9",
+      "bytes": 1894
     },
     {
       "path": "internal/constitution/marshal_manual_protocol_governed_test.go",
@@ -7146,8 +7146,8 @@
     },
     {
       "path": "internal/constitution/protocol_extreme.go",
-      "sha256": "0ae99ff0eb3277ef0b916cd0456b7e7492530ed080174d484dff5cdd62fa471b",
-      "bytes": 14924
+      "sha256": "a15c20c3fa272c1f9e391ce0f3418b0da01e62f17392f9678b9988eb836c106e",
+      "bytes": 15070
     },
     {
       "path": "internal/constitution/protocol_extreme_test.go",
@@ -14121,8 +14121,8 @@
     },
     {
       "path": "internal/tui/board_home.go",
-      "sha256": "9b80acd7134add5aee82b3e49b052c65415ec3e20322bcce84d1ebceefad6bd6",
-      "bytes": 24392
+      "sha256": "dd613f7259c387f254f4e6c85643a804ae7da402476a991cde57f11c65784317",
+      "bytes": 24711
     },
     {
       "path": "internal/tui/board_home_test.go",
@@ -15881,13 +15881,13 @@
     },
     {
       "path": "internal/tui/marshal_manual_turn.go",
-      "sha256": "c847333cfd0c60b0b02be30985591b171084fbc20ccc748a9402e00a81465945",
-      "bytes": 14009
+      "sha256": "9b98470e7e0b64dfbfc06b06bb7af1d243df1601cf4ec8b7af672fe6ee189573",
+      "bytes": 14995
     },
     {
       "path": "internal/tui/marshal_manual_turn_test.go",
-      "sha256": "2aea15ff7c9318f55856194f3d9b2541f8cb07fcec450ffd195406b61168096d",
-      "bytes": 8276
+      "sha256": "a38397aa261982d8f0590e209f58b03091b41164f4c90036d8e5134c30a363e5",
+      "bytes": 9702
     },
     {
       "path": "internal/tui/marshal_mcp.go",
@@ -16836,8 +16836,8 @@
     },
     {
       "path": "internal/tui/proposal_mcp_extreme.go",
-      "sha256": "bfecd3543fb3de54e496746bb73d72d781cda8f8f3b8dc93cc5d425cb2e8f5db",
-      "bytes": 33242
+      "sha256": "efc3c8f3c03ba81bdec193ccab8ec52c3f539ebf1cc7fbc2804576760d448a46",
+      "bytes": 33203
     },
     {
       "path": "internal/tui/proposal_mcp_extreme_test.go",
@@ -19781,8 +19781,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "1d935b217282a7f603d6c05b3151e85a0d928b110dede03287e9587da0d46ce6",
-      "bytes": 574327
+      "sha256": "f6ac21188b103dab0caff12a53a77eb1a079a674ef7dd6f418deee42b8554b02",
+      "bytes": 575910
     },
     {
       "path": "tools/extreme/prq/main_default.go",

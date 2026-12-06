@@ -4,6 +4,23 @@
 
 ### Fixed
 
+- **A Manual task built again keeps the work already merged.** After a
+  merge refused it (another task changed the same file), a review sent it
+  back, or it moved to another worker, its new build resumed its old copy:
+  the change looked like it deleted the merged work and the merge failed
+  again. It now starts from the run's merged work.
+- **A Manual merge that sends a task back says why.** It answered "the run
+  on the Board says why" with nothing there, or failed outright for a
+  hand-in nobody reviewed; it now names the reason (for example the file
+  another task also changed) and the next step.
+- **Asking the Marshal chat for tasks only plans them.** It could turn the
+  request into orders that started building at once.
+- **One `y` builds again after a Git identity pause.** Once `user.name` and
+  `user.email` are set, `y` on the Board builds the task; it used to resume
+  the run first and need a second `y`.
+- **Accepted Marshal proposals are no longer recorded as rejected.** A
+  committed memory or contract decision showed as rejected in its receipt
+  and audit.
 - **Plain words typed on the Board no longer stop or change anything.** Every
   letter on the Board is a key, so a sentence typed while the Board had the
   keys acted on its first letter: "qani natija?" quit Marshal and closed the

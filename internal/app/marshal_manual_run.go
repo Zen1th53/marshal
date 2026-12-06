@@ -329,12 +329,26 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 			return fmt.Sprintf("%s is merged.", taskID), nil
 		}
 		if i := taskIndex(after, taskID); i >= 0 && after.Tasks[i].State != marshal.Merged {
-			return fmt.Sprintf("%s was not merged: the task is now %s; the run on the Board says why.", taskID, after.Tasks[i].State), nil
+			why := s.manualReturnReason(ctx, runID, taskID)
+			if why == "" {
+				why = "the task is now " + string(after.Tasks[i].State)
+			}
+			next := ""
+			if st := after.Tasks[i].State; st == marshal.Returned || st == marshal.Reassigned {
+				next = fmt.Sprintf(" Build it again (%s): the new build starts from the work already merged.", manualNext("build", taskID))
+			}
+			return fmt.Sprintf("%s was not merged: %s.%s", taskID, why, next), nil
 		}
 		if after.State == marshal.Verifying && standaloneManualRun(after) {
 			// A default-edition merge lands on the owner's branch: the run is
 			// delivered at once, with no separate close the owner must give.
 			if err := s.closeManualRun(ctx, runID, actor); err != nil {
+				var stop *DeliveryStopError
+				if errors.As(err, &stop) && strings.Contains(stop.Next, "redo the order") {
+					// A conflict with the branch: the plain reason and both ways
+					// on, without git's own output.
+					return fmt.Sprintf("%s is merged, but putting it on your branch stopped: %s %s Or take back that change on your branch and merge it again (%s).", taskID, strings.TrimSpace(stop.Reason), strings.TrimSpace(stop.Next), manualNext("merge", taskID)), nil
+				}
 				return fmt.Sprintf("%s is merged, but putting it on your branch stopped: %s Once that is fixed, merge it again to deliver it (%s).", taskID, strings.TrimSuffix(strings.TrimSpace(err.Error()), ".")+".", manualNext("merge", taskID)), nil
 			}
 			return fmt.Sprintf("%s is merged and delivered: the work is on your branch.", taskID), nil
@@ -518,4 +532,51 @@ func manualStageReady(run marshal.Run, stage, taskID string) error {
 		}
 	}
 	return nil
+}
+
+// manualReturnReason is why taskID was last sent back, in plain words, or
+// "" when no return names a reason. A merge that sends a task back records
+// the refusal on its return event (returnUnmergeable).
+func (s *MarshalService) manualReturnReason(ctx context.Context, runID, taskID string) string {
+	history, err := s.Store.MarshalDecisions(ctx, runID)
+	if err != nil {
+		return ""
+	}
+	for i := len(history) - 1; i >= 0; i-- {
+		e := history[i]
+		if e.TaskID != taskID || e.Type != events.EventTypeMarshalTaskReturned {
+			continue
+		}
+		reasons, _ := e.Data["return_reasons"].([]any)
+		if len(reasons) == 0 {
+			if r, ok := e.Data["reason"].(string); ok {
+				reasons = []any{r}
+			}
+		}
+		var out []string
+		for _, r := range reasons {
+			if text, ok := r.(string); ok && strings.TrimSpace(text) != "" {
+				out = append(out, plainMergeRefusal(text))
+			}
+		}
+		return strings.Join(out, "; ")
+	}
+	return ""
+}
+
+// plainMergeRefusal words a merge refusal for the owner: no internal codes.
+func plainMergeRefusal(reason string) string {
+	reason = strings.TrimSpace(reason)
+	reason = strings.TrimPrefix(reason, "merge refused: ")
+	reason = strings.TrimPrefix(reason, ErrStaleBase.Error()+": ")
+	if _, file, ok := strings.Cut(reason, "the integration head also changed "); ok {
+		return "a task merged before it also changed " + file + ", so the two changes conflict"
+	}
+	if strings.Contains(reason, "is not in the integration history") {
+		return "it was built on work that is no longer in this run's merged work"
+	}
+	if r := []rune(reason); len(r) > 400 {
+		reason = string(r[:400]) + "…"
+	}
+	return strings.TrimSuffix(reason, ".")
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/hostgit"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
+	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
@@ -79,11 +80,18 @@ func (s *MarshalService) returnUnmergeable(ctx context.Context, runID string, ru
 	run.Tasks[i].BaseCommit = head
 	run.State = marshal.Reviewing
 	attempt := 1 + run.Tasks[i].EvidenceAttemptBase + taskReturns(run.Tasks[i])
+	var review marshal.Review
 	stored, err := s.Store.GetMarshalReview(ctx, runID, run.Tasks[i].PlanTaskID, attempt)
-	if err != nil {
+	switch {
+	case err == nil:
+		review = stored.Value
+	case errors.Is(err, model.ErrNotFound):
+		// A hand-in the owner's merge order accepted has no review (default
+		// edition Manual): the refusal itself is the return's record.
+		review = marshal.Review{Verdict: marshal.VerdictReturn}
+	default:
 		return err
 	}
-	review := stored.Value
 	review.Reasons = append(review.Reasons, reason)
 	if data == nil {
 		data = map[string]any{}
