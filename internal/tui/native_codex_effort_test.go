@@ -52,8 +52,8 @@ func TestPrepareMarshalLaunchCodexEffort(t *testing.T) {
 			if !slices.Contains(args, `model_reasoning_effort="`+effort+`"`) {
 				t.Fatalf("launch lost effort %q: %q", effort, args)
 			}
-			if !resume && args[len(args)-1] != marshalKickoff {
-				t.Fatalf("opening cue moved: %q", args)
+			if turn := openingTurnArg(args); turn != "" {
+				t.Fatalf("launch carries an opening turn %q: %q", turn, args)
 			}
 		}
 	}

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -65,8 +66,13 @@ func TestExtremeMarshalMCPLaunchConfig(t *testing.T) {
 				if cfgFile == "" {
 					t.Fatalf("claude args missing --mcp-config: %v", args)
 				}
-				if len(args) < 4 || args[len(args)-3] != cfgFile || args[len(args)-2] != "--" || args[len(args)-1] != "Hello." {
-					t.Fatalf("claude opening was consumed by variadic --mcp-config: %v", args)
+				// --mcp-config is variadic: only another option, or nothing,
+				// may follow its file, and the launch carries no opening turn.
+				if at := slices.Index(args, cfgFile); at+1 < len(args) && !strings.HasPrefix(args[at+1], "--") {
+					t.Fatalf("variadic --mcp-config would consume %q: %v", args[at+1], args)
+				}
+				if turn := openingTurnArg(args); turn != "" {
+					t.Fatalf("claude launch carries an opening turn %q: %v", turn, args)
 				}
 				data, err := os.ReadFile(cfgFile)
 				if err != nil {
@@ -157,8 +163,11 @@ func TestExtremeClaudeMCPConfigPreservesSavedIntakeOpening(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(args) < 4 || args[len(args)-4] != "--mcp-config" || args[len(args)-2] != "--" || args[len(args)-1] != "Hello again." {
-		t.Fatalf("saved intake opening was consumed by variadic --mcp-config: %v", args)
+	// A saved intake adds no opening turn; --mcp-config is still present
+	// and followed only by another option or nothing.
+	at := slices.Index(args, "--mcp-config")
+	if at < 0 || at+1 >= len(args) || (at+2 < len(args) && !strings.HasPrefix(args[at+2], "--")) || openingTurnArg(args) != "" {
+		t.Fatalf("saved intake launch argv: %v", args)
 	}
 }
 
@@ -294,8 +303,13 @@ func TestExtremeMCPWithFakeProviderCLIs(t *testing.T) {
 		if dir != nil {
 			dir.remove()
 		}
-		if len(args) == 0 {
+		// OpenCode takes everything through its environment and config
+		// and opens with no prompt, so its argv is empty.
+		if len(args) == 0 && provider != "opencode" {
 			t.Fatalf("%s args empty", provider)
+		}
+		if turn := openingTurnArg(args); turn != "" {
+			t.Fatalf("%s launch carries an opening turn %q", provider, turn)
 		}
 
 		wArgs, wEnv, cleanup, err := ConfigureWorkerMCP(provider, root, "TASK-123", nil, nil)

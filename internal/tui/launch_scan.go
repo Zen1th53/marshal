@@ -91,8 +91,8 @@ var languageByExt = map[string]string{
 var launchScanPartTimeout = 5 * time.Second
 
 // launchActiveRuns records, per project root, whether the launch scan found a
-// non-closed run in the store. marshalOpening reads it so a resumed project
-// opens with Continue even before any intake is saved.
+// non-closed run in the store, for the launch steps that treat a project
+// with work in flight differently from a fresh one.
 var launchActiveRuns sync.Map // root (string) -> bool
 
 func setLaunchActiveRun(root string, active bool) {

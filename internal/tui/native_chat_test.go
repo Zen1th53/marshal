@@ -398,16 +398,18 @@ func TestChatProcessEnvHidesTmuxClient(t *testing.T) {
 	}
 }
 
+// A launch saved by an earlier version ends in its opening cue behind a "--":
+// the native chat drops both and sends nothing in their place.
 func TestStripMarshalKickoff(t *testing.T) {
 	root := t.TempDir()
-	k := marshalKickoffArgs("claude", root)[0]
-	args, opening := stripMarshalKickoff("claude", root, []string{"--append-system-prompt", "x", "--mcp-config", "/c.json", "--", k})
-	if opening != k || strings.Join(args, " ") != "--append-system-prompt x --mcp-config /c.json" {
-		t.Fatalf("args %q opening %q", args, opening)
+	k := legacyCueArgs("claude", root)[0]
+	args := dropMarshalCue("claude", []string{"--append-system-prompt", "x", "--mcp-config", "/c.json", "--", k})
+	if strings.Join(args, " ") != "--append-system-prompt x --mcp-config /c.json" {
+		t.Fatalf("args %q", args)
 	}
-	args, opening = stripMarshalKickoff("claude", root, []string{"--model", "m"})
-	if opening != "" || len(args) != 2 {
-		t.Fatal("args without a kickoff changed")
+	args = dropMarshalCue("claude", []string{"--model", "m"})
+	if len(args) != 2 {
+		t.Fatal("args without a cue changed")
 	}
 }
 

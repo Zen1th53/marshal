@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
@@ -15,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
@@ -57,57 +55,22 @@ const (
 	injectOff injectChannel = "off"
 )
 
-// marshalKickoff is the one conversation turn that starts a Marshal whose
-// protocol was delivered outside the conversation. No supported CLI starts a
-// model turn without a user message (Codex and Claude Code both wait at an
-// empty prompt), so the cue cannot be avoided; it is worded as the person
-// would greet, because the CLI prints it as their first message. Neither cue
-// holds a quote character, so every launch script quotes it the same way.
+// marshalKickoff and marshalKickoffContinue are the opening turns earlier
+// Marshal versions sent in the person's name to start a chat. No launch sends
+// an opening turn any more: the chat opens empty and waits for the person,
+// and the protocol reaches the model through the provider's hidden channel.
+// The cues stay recognised so a chat record or a history written by such a
+// version is read for what it was (trailingMarshalCue, isOpeningCue).
 const marshalKickoff = "Hello."
 
-// marshalKickoffContinue is the conversation turn used when a saved intake
-// exists, delivered through the hidden instruction channel.
 const marshalKickoffContinue = "Hello again."
 
-// legacyMarshalCues are the opening cues earlier versions appended. A saved
-// argv from such a version is still recognised, so a resume strips the old
-// cue instead of sending it as a fresh turn.
+// legacyMarshalCues are the opening cues still earlier versions appended.
 var legacyMarshalCues = []string{"Start.", "Continue."}
 
-// marshalOpening is the single opening cue for one launch. It is Continue when
-// the project already carries saved intake or the launch scan found an active
-// run, and Start otherwise. A launch computes it once, where the cue is
-// appended; later steps read that cue back from argv (trailingMarshalCue).
-func marshalOpening(root string) string {
-	if root == "" {
-		return marshalKickoff
-	}
-	if launchActiveRun(root) {
-		return marshalKickoffContinue
-	}
-	data, err := os.ReadFile(filepath.Join(root, statepath.DirName, "marshal-intake.json"))
-	var intake marshalIntake
-	if err == nil && json.Unmarshal(data, &intake) == nil && strings.TrimSpace(intake.Language) != "" {
-		return marshalKickoffContinue
-	}
-	return marshalKickoff
-}
-
-// marshalKickoffArgs are the arguments that give each CLI its opening turn in
-// an interactive session.
-func marshalKickoffArgs(provider string, roots ...string) []string {
-	opening := marshalKickoff
-	if len(roots) > 0 {
-		opening = marshalOpening(roots[0])
-	}
-	return marshalCueArgs(provider, opening)
-}
-
-// marshalCueArgs is the argv form of one opening cue for provider.
-// Antigravity loads the hidden briefing from --add-dir before any turn and has
-// no hidden-turn flag; passing --prompt-interactive "Hello." would run an
-// automatic turn (reading files and prompting the owner) before the owner has
-// said anything, so Antigravity opens with no automatic turn.
+// marshalCueArgs is the argv form an earlier version gave one opening cue
+// for provider. Antigravity never took one after its --prompt-interactive
+// days (trailingMarshalCue recognises that shape too).
 func marshalCueArgs(provider, opening string) []string {
 	switch marshalMCPProvider(provider) {
 	case "opencode":
@@ -119,10 +82,10 @@ func marshalCueArgs(provider, opening string) []string {
 	}
 }
 
-// trailingMarshalCue is the opening cue this launch already appended to args,
-// or nil. The steps that insert provider options before the cue or strip it
-// read it back from argv instead of recomputing it, so an intake saved or a
-// scan finished mid-launch can never make them disagree with what was sent.
+// trailingMarshalCue is the opening cue an earlier version left at the end
+// of args, or nil. The steps that insert provider options before such a cue
+// or strip it read it back from argv, so a saved launch of that version is
+// still compared and resumed correctly.
 func trailingMarshalCue(provider string, args []string) []string {
 	for _, opening := range append([]string{marshalKickoff, marshalKickoffContinue}, legacyMarshalCues...) {
 		if k := marshalCueArgs(provider, opening); len(k) > 0 && len(args) >= len(k) && slices.Equal(args[len(args)-len(k):], k) {
@@ -141,8 +104,9 @@ func trailingMarshalCue(provider string, args []string) []string {
 	return nil
 }
 
-// dropMarshalCue is args without the opening cue this launch appended, and
-// without the separator that was inserted only to keep that cue positional.
+// dropMarshalCue is args without the opening cue an earlier version
+// appended, and without the separator that was inserted only to keep that
+// cue positional.
 func dropMarshalCue(provider string, args []string) []string {
 	k := trailingMarshalCue(provider, args)
 	if k == nil {
@@ -250,9 +214,10 @@ func (w *Workspace) noteMarshalStartCause(err error) bool {
 	return true
 }
 
-// prepareMarshalLaunch delivers mandatory instructions separately from the
-// opening turn. Every fresh launch and resume must rebuild this delivery;
-// saved argv may belong to an older version that exposed the protocol.
+// prepareMarshalLaunch delivers mandatory instructions through the provider's
+// hidden channel and gives the chat no opening turn. Every fresh launch and
+// resume must rebuild this delivery; saved argv may belong to an older
+// version that exposed the protocol or sent an opening cue.
 //
 // rights are the project's execution rights: unless they are small-tasks the
 // launch is confined so the CLI cannot write project files (confineMarshalChat);
@@ -263,7 +228,9 @@ func prepareMarshalLaunch(provider, root string, args []string, protocol string,
 
 // prepareMarshalLaunchFor is prepareMarshalLaunch under a whole policy: a
 // free Manual chat (policy.ManualFree) gets none of the read-only settings.
-func prepareMarshalLaunchFor(provider, root string, args []string, protocol string, resume bool, policy marshalChatPolicy) ([]string, []string, *briefingDir, error) {
+// Whether the launch resumes a saved conversation no longer changes argv
+// here (the caller adds the provider's resume flags).
+func prepareMarshalLaunchFor(provider, root string, args []string, protocol string, _ bool, policy marshalChatPolicy) ([]string, []string, *briefingDir, error) {
 	channel := hiddenChannel(provider)
 	if channel == injectOff || strings.TrimSpace(protocol) == "" {
 		return nil, nil, nil, marshalNotStarted(provider, fmt.Errorf("%s has no usable hidden instruction channel", providerDisplayName(provider)))
@@ -273,19 +240,10 @@ func prepareMarshalLaunchFor(provider, root string, args []string, protocol stri
 	if err := scrubMarshalInboxes(root); err != nil {
 		return nil, nil, nil, marshalNotStarted(provider, fmt.Errorf("retained briefing cleanup failed: %w", err))
 	}
-	// A resumed conversation already carries its own history; appending a cue
-	// would spend a fresh user turn, so resume delivers only the instructions.
+	// No opening turn is appended, fresh or resumed: a turn the person did
+	// not type would show as theirs and spend a model call. The chat opens
+	// empty and waits for them.
 	args = append([]string(nil), args...)
-	if !resume {
-		opening := marshalOpening(root)
-		// An active-goal handoff means this Marshal is continuing existing work
-		// (for example after a provider switch), so open with the neutral resume
-		// cue rather than a fresh-project greeting.
-		if strings.Contains(protocol, app.MarshalGoalHandoffHeader) {
-			opening = marshalKickoffContinue
-		}
-		args = append(args, marshalCueArgs(provider, opening)...)
-	}
 	args, err := confineMarshalChatFor(provider, root, args, policy)
 	if err != nil {
 		return nil, nil, nil, marshalNotStarted(provider, fmt.Errorf("read-only launch settings failed: %w", err))

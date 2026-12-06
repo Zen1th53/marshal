@@ -123,11 +123,10 @@ func TestMarshalProviderSwitchCarriesActiveGoalHandoff(t *testing.T) {
 	if chat == nil || chat.provider != "codex" {
 		t.Fatalf("expected new codex Marshal chat, got %+v", chat)
 	}
-	// The visible opening cue stays neutral ("Hello again.") and never leaks
-	// the handoff or protocol text into the conversation turn.
-	visible := chat.args[len(chat.args)-1]
-	if visible != marshalKickoffContinue {
-		t.Fatalf("visible opening = %q, want %q", visible, marshalKickoffContinue)
+	// The switched chat opens with no turn of its own: the handoff reaches
+	// the new Marshal through the hidden briefing only.
+	if turn := openingTurnArg(chat.args); turn != "" {
+		t.Fatalf("switched chat carries an opening turn %q: %q", turn, chat.args)
 	}
 
 	// Extract Codex's hidden developer_instructions briefing.
