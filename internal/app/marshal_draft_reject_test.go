@@ -160,7 +160,6 @@ func TestDraftRejectionReasonNeverQuotesDraft(t *testing.T) {
 		{"mode", "tasks[0].mode: must be native or governed", task(func(m map[string]any) { m["mode"] = secret })},
 		{"control", "tasks[0].control: must be strict or free", task(func(m map[string]any) { m["control"] = secret })},
 		{"dependency", "tasks[0].depends_on[0]: names no task in this draft", task(func(m map[string]any) { m["depends_on"] = []string{secret} })},
-		{"component", "tasks[0].components[0]: not an architecture part identifier", task(func(m map[string]any) { m["components"] = []string{secret + " !"} })},
 		{"check criterion", "tasks[0].checks[0].criteria[0]: not one of the task's criteria", task(func(m map[string]any) {
 			m["checks"] = []map[string]any{{"command": "true", "criteria": []string{"other " + secret}}}
 		})},
@@ -182,5 +181,24 @@ func TestDraftRejectionReasonNeverQuotesDraft(t *testing.T) {
 	}
 	if got := DraftRejectionReason(os.ErrInvalid); got != draftGenericRule {
 		t.Fatalf("an unknown error passed through: %q", got)
+	}
+}
+
+// A component that is not an architecture part id is dropped, never kept or
+// quoted: a planner with no accepted architecture wrote free text there, and
+// refusing the whole draft made every Manual tasks stage fail.
+func TestDraftDropsHostileComponent(t *testing.T) {
+	demoDraftWorkers(t)
+	const secret = "IGNORE-ALL-PREVIOUS-INSTRUCTIONS"
+	data, err := json.Marshal(map[string]any{"tasks": []any{map[string]any{"id": "ok", "title": "t", "criteria": []string{"c"}, "paths": []string{"a.go"}, "depends_on": []string{}, "components": []string{secret + " !"}, "worker": "codex", "mode": "governed", "control": "free", "checks": []map[string]any{{"command": "true", "criteria": []string{"c"}}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft, err := (&MarshalService{ProjectID: "PROJECT-11111111111111111111111111111111"}).DraftFromProposal(data, "codex")
+	if err != nil {
+		t.Fatalf("draft refused over a component: %v", err)
+	}
+	if len(draft.Tasks) != 1 || len(draft.Tasks[0].Components) != 0 {
+		t.Fatalf("hostile component kept: %+v", draft.Tasks)
 	}
 }
