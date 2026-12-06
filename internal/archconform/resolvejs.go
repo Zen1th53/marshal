@@ -24,9 +24,13 @@ type jsIndex struct {
 	packages map[string]*jsPackageJSON
 	// workspace maps a workspace package name to its directory.
 	workspace map[string]string
-	// pnpm marks a pnpm workspace, which links a member only through a
-	// "workspace:" dependency.
-	pnpm bool
+	// workspaceDirs are the directories admitted by the package manager.
+	workspaceDirs       map[string]bool
+	pnpm                bool
+	pnpmLinks           bool
+	workspaceIncomplete bool
+	pnpmHasLock         bool
+	pnpmImporters       map[string]pnpmImporter
 }
 
 func (s *Snapshot) readJSIndex() error {
@@ -65,7 +69,12 @@ func (s *Snapshot) readJSIndex() error {
 // jsSiteMode distinguishes emitted static imports from explicit calls.
 type jsSiteMode uint8
 
-const ReasonJSConfigUnavailable = "js_project_config_unavailable"
+const (
+	ReasonJSConfigUnavailable   = "js_project_config_unavailable"
+	ReasonJSPackageMetadata     = "package_metadata_unavailable"
+	ReasonJSPackageUnavailable  = "js_package_unavailable"
+	ReasonJSNonRepositoryTarget = "js_non_repository_target"
+)
 
 const (
 	jsStatic jsSiteMode = iota
@@ -167,12 +176,12 @@ func (s *Snapshot) jsResolve(file, dir string, site *Import, mode jsSiteMode) {
 		if reason != "" || target != "" {
 			jsSetTarget(site, target, reason)
 		} else {
-			site.External = true
+			site.Unknown = ReasonUnresolvedAlias
 		}
 		return
 	}
-	if spec == "" || strings.HasPrefix(spec, ".") || strings.HasPrefix(spec, "/") {
-		site.External = true
+	if spec == "" || strings.HasPrefix(spec, ".") || strings.HasPrefix(spec, "/") || strings.Contains(strings.SplitN(spec, "/", 2)[0], ":") {
+		site.Unknown = ReasonJSNonRepositoryTarget
 		return
 	}
 	target, matched, ok := s.jsByConfig(r, spec)
@@ -184,7 +193,16 @@ func (s *Snapshot) jsResolve(file, dir string, site *Import, mode jsSiteMode) {
 		return
 	}
 	name, sub := jsPackageName(spec)
-	if scope, pj := s.jsPackageScope(dir); r.packageExports() && pj != nil && pj.Name == name && pj.exports != nil {
+	scope, pj := s.jsPackageScope(dir)
+	if scope != "" && pj == nil {
+		site.Unknown = ReasonJSPackageMetadata
+		return
+	}
+	if pj != nil && pj.Name == name && pj.exports != nil {
+		if !r.packageExports() {
+			site.Unknown = ReasonUnresolvedAlias
+			return
+		}
 		target, reason := s.jsPackageExport(scope, pj, sub, r)
 		jsSetTarget(site, target, reason)
 		return
@@ -207,7 +225,7 @@ func (s *Snapshot) jsResolve(file, dir string, site *Import, mode jsSiteMode) {
 		site.Unknown = ReasonUnresolvedAlias
 		return
 	}
-	site.External = true
+	site.Unknown = ReasonJSPackageUnavailable
 }
 
 // jsRelative reports whether a specifier names a path relative to the

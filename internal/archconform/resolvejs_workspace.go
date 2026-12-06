@@ -10,6 +10,7 @@ import (
 // jsPackageJSON is what Marshal reads from a package.json.
 type jsPackageJSON struct {
 	Type             string          `json:"type"`
+	Version          string          `json:"version"`
 	Name             string          `json:"name"`
 	Workspaces       json.RawMessage `json:"workspaces"`
 	Exports          json.RawMessage `json:"exports"`
@@ -48,6 +49,7 @@ func (s *Snapshot) readJSWorkspaces() error {
 	js := s.js
 	js.packages = map[string]*jsPackageJSON{}
 	js.workspace = map[string]string{}
+	js.workspaceDirs = map[string]bool{}
 	if s.read == nil {
 		return nil
 	}
@@ -58,12 +60,12 @@ func (s *Snapshot) readJSWorkspaces() error {
 		}
 	}
 	extra := []string{}
-	for _, f := range []string{"lerna.json", "pnpm-workspace.yaml"} {
+	for _, f := range []string{"lerna.json", "pnpm-workspace.yaml", ".npmrc", "pnpm-lock.yaml"} {
 		if s.isFile[f] {
 			extra = append(extra, f)
 		}
 	}
-	texts, err := s.read(append(append([]string{}, manifests...), extra...))
+	texts, err := readAll(s.read, append(extra, manifests...))
 	if err != nil {
 		return err
 	}
@@ -93,14 +95,17 @@ func (s *Snapshot) readJSWorkspaces() error {
 			globs = append(globs, lerna.Packages...)
 		}
 	}
-	if text, ok := texts["pnpm-workspace.yaml"]; ok {
+	if s.isFile["pnpm-workspace.yaml"] {
 		js.pnpm = true
-		globs = append(globs, pnpmPackages(text)...)
-	} else if s.isFile["pnpm-workspace.yaml"] {
-		js.pnpm = true
+		globs = s.jsPNPMConfig(texts)
+		js.workspaceDirs["."] = true
 	}
 	var include, exclude []*regexp.Regexp
 	for _, g := range globs {
+		if strings.ContainsAny(g, "[]{}()") {
+			js.workspaceIncomplete = true
+			continue
+		}
 		if neg, ok := strings.CutPrefix(g, "!"); ok {
 			exclude = append(exclude, workspaceGlob(neg))
 		} else {
@@ -118,36 +123,20 @@ func (s *Snapshot) readJSWorkspaces() error {
 	for _, f := range manifests {
 		dir := path.Dir(f)
 		pj := js.packages[dir]
-		if pj == nil || pj.Name == "" || !matches(dir, include) || matches(dir, exclude) {
+		if !js.workspaceDirs[dir] && (!matches(dir, include) || matches(dir, exclude)) {
 			continue
 		}
-		if _, dup := js.workspace[pj.Name]; !dup {
+		js.workspaceDirs[dir] = true
+		if pj == nil || pj.Name == "" {
+			continue
+		}
+		if _, dup := js.workspace[pj.Name]; dup {
+			js.workspace[pj.Name] = ""
+		} else {
 			js.workspace[pj.Name] = dir
 		}
 	}
 	return nil
-}
-
-var pnpmItem = regexp.MustCompile(`^\s*-\s*['"]?([^'"#]+?)['"]?\s*(#.*)?$`)
-
-// pnpmPackages reads the "packages" list of a pnpm-workspace.yaml.
-func pnpmPackages(text string) []string {
-	var out []string
-	in := false
-	for _, line := range strings.Split(text, "\n") {
-		line = strings.TrimRight(line, "\r")
-		if strings.HasPrefix(line, "packages") && strings.HasPrefix(strings.TrimSpace(strings.TrimPrefix(line, "packages")), ":") {
-			in = true
-			continue
-		}
-		if in && line != "" && line[0] != ' ' && line[0] != '\t' && line[0] != '-' {
-			in = false
-		}
-		if m := pnpmItem.FindStringSubmatch(line); in && m != nil {
-			out = append(out, m[1])
-		}
-	}
-	return out
 }
 
 // workspaceGlob compiles a workspace glob: "*" is one path segment, "**"
@@ -186,31 +175,25 @@ func (s *Snapshot) jsPackageScope(dir string) (string, *jsPackageJSON) {
 	}
 }
 
-// jsDeclaredDep is the version range the nearest package.json above a file
-// that declares a dependency on name gives it.
-func (s *Snapshot) jsDeclaredDep(file, name string) (string, bool) {
-	for dir := path.Dir(file); ; dir = path.Dir(dir) {
-		if pj := s.js.packages[dir]; pj != nil {
-			for _, deps := range pj.Deps {
-				if v, ok := deps[name]; ok {
-					return v, true
-				}
-			}
-		}
-		if dir == "." || dir == "/" || dir == "" {
-			return "", false
-		}
-	}
-}
+const ReasonWorkspaceLinkUnverified = "workspace_link_unverified"
 
 // jsWorkspace resolves the package a workspace links by name.
 func (s *Snapshot) jsWorkspace(file, name, sub string, r jsRequest) (string, string) {
 	dir, member := s.js.workspace[name]
-	if !member {
+	if s.js.pnpm {
+		var state jsWorkspaceLink
+		dir, state = s.jsPNPMLink(path.Dir(file), name)
+		switch state {
+		case jsLinkUnrelated:
+			return "", ""
+		case jsLinkUnverified:
+			return "", ReasonWorkspaceLinkUnverified
+		}
+	} else if !member {
 		return "", ""
 	}
-	if dep, declared := s.jsDeclaredDep(file, name); s.js.pnpm && declared && !strings.HasPrefix(dep, "workspace:") {
-		return "", ""
+	if dir == "" || s.js.workspaceIncomplete {
+		return "", ReasonWorkspaceLinkUnverified
 	}
 	pj := s.js.packages[dir]
 	if pj.exports != nil {

@@ -99,6 +99,18 @@ func reasonText(reason string) string {
 		return "it names a workspace package whose entry file is not built in the tree"
 	case ReasonDynamicImport:
 		return "its name is computed at run time"
+	case ReasonJSPackageMetadata:
+		return "the package manifest is unavailable or invalid"
+	case ReasonJSConfigUnavailable:
+		return "the TypeScript project settings cannot be determined"
+	case ReasonJSPackageUnavailable:
+		return "the tree does not establish which installed package provides it"
+	case ReasonJSNonRepositoryTarget:
+		return "the specifier cannot be resolved to a file from this tree"
+	case ReasonWorkspaceLinkUnverified:
+		return "the tree does not establish a link to a workspace member"
+	case ReasonPackageNotExported:
+		return "the package does not export that subpath for this request"
 	}
 	return reason
 }

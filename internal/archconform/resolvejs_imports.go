@@ -75,9 +75,12 @@ func readOrdered(dec *json.Decoder) (*jsOrdered, error) {
 const ReasonPackageNotExported = "package_subpath_not_exported"
 
 func (s *Snapshot) jsImportsMap(dir, spec string, r jsRequest) (string, string) {
-	dir, pj := s.jsPackageScope(dir)
+	scope, pj := s.jsPackageScope(dir)
+	if scope != "" && pj == nil {
+		return "", ReasonJSPackageMetadata
+	}
 	if pj == nil || pj.imports == nil {
-		return "", ""
+		return "", ReasonUnresolvedAlias
 	}
 	entry, star, found := orderedMatch(pj.imports, spec)
 	if !found {
@@ -90,7 +93,7 @@ func (s *Snapshot) jsImportsMap(dir, spec string, r jsRequest) (string, string) 
 	if status != jsTargetSelected {
 		return "", ReasonUnresolvedAlias
 	}
-	target, _ := s.jsMappedFile(dir, p, r)
+	target, _ := s.jsMappedFile(scope, p, r)
 	return target, ReasonUnresolvedAlias
 }
 

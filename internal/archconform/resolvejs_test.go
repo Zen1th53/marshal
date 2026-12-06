@@ -64,10 +64,10 @@ func TestJSTsconfigPathsNearestAndExtends(t *testing.T) {
 		"ext/other/a.ts":              "import * as v from 'vscode'\n",
 	}
 	wantTargets(t, jsTargets(t, files, "src/main.ts"), map[string]string{
-		"@app/util": "src/app/util/index.ts", "src/lib": "src/lib.ts", "gone": "?unresolved_alias", "lodash": "external",
+		"@app/util": "src/app/util/index.ts", "src/lib": "src/lib.ts", "gone": "?unresolved_alias", "lodash": "?js_package_unavailable",
 	})
 	wantTargets(t, jsTargets(t, files, "ext/copilot/.dev/x/main.ts"), map[string]string{"vscode": "ext/copilot/shims/vscode.ts"})
-	wantTargets(t, jsTargets(t, files, "ext/other/a.ts"), map[string]string{"vscode": "external"})
+	wantTargets(t, jsTargets(t, files, "ext/other/a.ts"), map[string]string{"vscode": "?js_package_unavailable"})
 }
 
 // Workspace packages resolve declared entry points and real subpaths. An
@@ -93,7 +93,7 @@ func TestJSWorkspacePackages(t *testing.T) {
 		"@x/core": "packages/core/src/main.ts", "plain": "packages/plain/index.js", "unbuilt": "?workspace_entry_unbuilt",
 	})
 	pnpm := map[string]string{
-		"pnpm-workspace.yaml": "packages:\n  - 'libs/*'\n",
+		"pnpm-workspace.yaml": "packages:\n  - 'libs/*'\n  - app\n  - tool\n",
 		"libs/a/package.json": `{"name": "a"}`,
 		"libs/a/index.ts":     "",
 		"app/package.json":    `{"dependencies": {"a": "^1.0.0"}}`,
@@ -101,7 +101,7 @@ func TestJSWorkspacePackages(t *testing.T) {
 		"tool/package.json":   `{"dependencies": {"a": "workspace:*"}}`,
 		"tool/x.ts":           "import 'a'\n",
 	}
-	wantTargets(t, jsTargets(t, pnpm, "app/x.ts"), map[string]string{"a": "external"})
+	wantTargets(t, jsTargets(t, pnpm, "app/x.ts"), map[string]string{"a": "?workspace_link_unverified"})
 	wantTargets(t, jsTargets(t, pnpm, "tool/x.ts"), map[string]string{"a": "libs/a/index.ts"})
 }
 
@@ -132,8 +132,8 @@ func TestJSClassicResolution(t *testing.T) {
 		"cjs/tsconfig.json": `{"extends": "../base.json"}`,
 		"cjs/katex.ts":      "import 'katex'\n",
 	}
-	wantTargets(t, jsTargets(t, files, "nb/katex.ts"), map[string]string{"katex": "nb/katex.ts", "shared": "shared.d.ts", "lodash": "external"})
-	wantTargets(t, jsTargets(t, files, "cjs/katex.ts"), map[string]string{"katex": "external"})
+	wantTargets(t, jsTargets(t, files, "nb/katex.ts"), map[string]string{"katex": "nb/katex.ts", "shared": "shared.d.ts", "lodash": "?js_package_unavailable"})
+	wantTargets(t, jsTargets(t, files, "cjs/katex.ts"), map[string]string{"katex": "?js_package_unavailable"})
 }
 
 // require.resolve and template literals are read; a computed name is a
@@ -178,7 +178,7 @@ func TestJSPackageImportsMap(t *testing.T) {
 		"old/main.ts":       "import '#util'\n",
 	}
 	wantTargets(t, jsTargets(t, files, "pkg/src/main.ts"), map[string]string{
-		"#util": "pkg/src/util.ts", "#lib/a": "pkg/src/lib/a.ts", "#gone": "?unresolved_alias", "#other": "external",
+		"#util": "pkg/src/util.ts", "#lib/a": "pkg/src/lib/a.ts", "#gone": "?unresolved_alias", "#other": "?unresolved_alias",
 	})
 	wantTargets(t, jsTargets(t, files, "old/main.ts"), map[string]string{"#util": "?unresolved_alias"})
 }

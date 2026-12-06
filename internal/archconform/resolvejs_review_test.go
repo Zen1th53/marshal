@@ -1,6 +1,7 @@
 package archconform
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -86,6 +87,17 @@ func TestJSReviewWorkspaceBuildGuess(t *testing.T) {
 	wantTargets(t, jsTargets(t, files, "app.cjs"), map[string]string{"p": "?workspace_entry_unbuilt"})
 }
 
+func TestJSReviewPnpmSemverLink(t *testing.T) {
+	files := map[string]string{
+		"pnpm-workspace.yaml":     "packages:\n  - app\n  - packages/*\nlinkWorkspacePackages: true\n",
+		"app/package.json":        `{"dependencies":{"p":"^1.0.0"}}`,
+		"packages/p/package.json": `{"name":"p","version":"1.1.0","main":"index.js"}`,
+		"packages/p/index.js":     "",
+		"app/main.ts":             "import 'p'\n",
+	}
+	wantTargets(t, jsTargets(t, files, "app/main.ts"), map[string]string{"p": "packages/p/index.js"})
+}
+
 func TestJSReviewCommonJSMain(t *testing.T) {
 	files := map[string]string{
 		"package.json": `{"main":"./entry.cjs"}`,
@@ -104,6 +116,24 @@ func TestJSReviewLocalImportsRemap(t *testing.T) {
 		"src/lib.mts":   "",
 	}
 	wantTargets(t, jsTargets(t, files, "src/app.mts"), map[string]string{"#lib": "src/lib.mts"})
+}
+
+func TestJSReviewUnreadManifest(t *testing.T) {
+	files := map[string]string{
+		"tsconfig.json": `{"compilerOptions":{"module":"nodenext"}}`,
+		"package.json":  strings.Repeat(" ", 512<<10) + `{"imports":{"#lib":"./lib.mts"}}`,
+		"app.mts":       "import '#lib'\n",
+		"lib.mts":       "",
+	}
+	tree := memoryTree(files, "package.json") // Metadata exceeding the commit reader's limit is omitted.
+	snap, err := NewSnapshot(tree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := snap.ExtractFile("app.mts", files["app.mts"], ExtractOptions{}).Imports
+	if len(got) != 1 || got[0].Line != 1 || got[0].Unknown != "package_metadata_unavailable" {
+		t.Fatalf("got %+v, want an unavailable package metadata unknown at line 1", got)
+	}
 }
 
 func TestJSReviewSymlinkLoop(t *testing.T) {
