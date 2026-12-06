@@ -2,6 +2,7 @@ package projectcontext
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -78,6 +79,15 @@ func TestCompiledMarkIsCanonical(t *testing.T) {
 // of the same pair.
 func TestConnectionKinds(t *testing.T) {
 	c := shopContract()
+	// A legacy contract holds no kind: every connection of it describes a
+	// declared dependency, as before the field existed.
+	for _, kind := range []string{ConnectionImport, ConnectionRuntime} {
+		c.Connections = []Connection{{From: "api", To: "store", Carries: "rows", Kind: kind}}
+		if _, err := c.Canonical(); err == nil || !strings.Contains(err.Error(), "only a compiled contract") {
+			t.Fatalf("a legacy contract took kind %q: %v", kind, err)
+		}
+	}
+	c.Compiled = &Compiled{Engine: 1}
 	c.Connections = []Connection{
 		{From: "api", To: "store", Carries: "rows", Kind: ConnectionImport},
 		{From: "api", To: "store", Carries: "a queue of jobs", Kind: ConnectionRuntime},
@@ -158,5 +168,145 @@ func TestHierarchyWithSelectors(t *testing.T) {
 		if p := HierarchyProblem(components); !strings.Contains(p, "not inside any path") {
 			t.Errorf("case %d passed: %q", i, p)
 		}
+	}
+}
+
+// Planned dependencies belong to a compiled contract: they name another
+// active component that is neither inside nor around the planning one, and
+// never repeat a dependency. They are part of the canonical contract, so the
+// owner accepts them with it.
+func TestPlannedDependencies(t *testing.T) {
+	c := shopContract()
+	c.Components[2].PlannedDependencies = []string{"store", "api"} // web will use store and api
+	if _, err := c.Canonical(); err == nil || !strings.Contains(err.Error(), "only a compiled contract") {
+		t.Fatalf("a legacy contract took planned dependencies: %v", err)
+	}
+	c.Compiled = &Compiled{Engine: 1}
+	n, err := c.Canonical()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var web Component
+	for _, v := range n.Components {
+		if v.ID == "web" {
+			web = v
+		}
+	}
+	if strings.Join(web.PlannedDependencies, ",") != "api,store" || strings.Join(web.Uses(), ",") != "api,store" {
+		t.Fatalf("planned = %v uses = %v", web.PlannedDependencies, web.Uses())
+	}
+	plain, _ := shopCompiled().CanonicalDigest()
+	planned, _ := c.CanonicalDigest()
+	if plain == planned {
+		t.Fatal("a planned dependency is not part of the accepted digest")
+	}
+	bad := map[string]func(c *Contract){
+		"itself":              func(c *Contract) { c.Components[2].PlannedDependencies = []string{"web"} },
+		"an undeclared part":  func(c *Contract) { c.Components[2].PlannedDependencies = []string{"ghost"} },
+		"a part inside it":    func(c *Contract) { c.Components[2].PlannedDependencies = []string{"login"} },
+		"the part around it":  func(c *Contract) { c.Components[3].PlannedDependencies = []string{"web"} },
+		"a dependency it has": func(c *Contract) { c.Components[0].PlannedDependencies = []string{"store"} },
+		"a removed part": func(c *Contract) {
+			c.Components[1].Removed = true
+			c.Components[0].Dependencies = nil
+			c.Connections = nil
+			c.Components[2].PlannedDependencies = []string{"store"}
+		},
+		"from a removed part": func(c *Contract) {
+			c.Components[3].Removed = true
+			c.Components[3].PlannedDependencies = []string{"api"}
+		},
+	}
+	for name, change := range bad {
+		broken := shopCompiled()
+		broken.Components = append([]Component(nil), broken.Components...)
+		change(&broken)
+		if _, err := broken.Canonical(); err == nil {
+			t.Errorf("a planned dependency on %s passed", name)
+		}
+	}
+}
+
+func shopCompiled() Contract {
+	c := shopContract()
+	c.Compiled = &Compiled{Engine: 1}
+	return c
+}
+
+// The scope of a task reads planned uses as it reads dependencies: a part
+// the task's part will use is in reach, and a part that will use it is a
+// consumer.
+func TestScopeReadsPlannedUses(t *testing.T) {
+	c := shopCompiled()
+	c.Components[2].PlannedDependencies = []string{"store"}
+	s := ScopeOf(c, []string{"web"})
+	if strings.Join(s.Dependencies, ",") != "store" {
+		t.Fatalf("dependencies = %v", s.Dependencies)
+	}
+	if s = ScopeOf(c, []string{"store"}); strings.Join(s.Consumers, ",") != "api,web" {
+		t.Fatalf("consumers = %v", s.Consumers)
+	}
+}
+
+// A compiled contract draws one connection per pair and says where it comes
+// from: extracted from the code (with the model's words when it stated the
+// pair too), planned, or only stated. A legacy contract draws as before.
+func TestCompiledConnectionsAreDrawnOncePerPair(t *testing.T) {
+	c := shopCompiled()
+	c.Components[2].Dependencies = []string{"api"}
+	c.Components[2].PlannedDependencies = []string{"store"}
+	c.Connections = []Connection{
+		{From: "api", To: "store", Carries: "DB, Open", Protocol: "import", Kind: ConnectionImport},
+		{From: "api", To: "store", Carries: "rows", Protocol: "SQL", Access: "RW", Kind: ConnectionRuntime},
+		{From: "web", To: "api", Carries: "Serve", Protocol: "import", Kind: ConnectionImport},
+		{From: "web", To: "store", Carries: "cached pages", Kind: ConnectionRuntime},
+		{From: "store", To: "web", Carries: "change events over a queue", Protocol: "queue", Kind: ConnectionRuntime},
+	}
+	if _, err := c.Canonical(); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range ContractConnections(c) {
+		got = append(got, fmt.Sprintf("%s %s kind=%s carries=%q imports=%q", e.ID(), e.Origin, e.Kind, e.Carries, e.Imports))
+	}
+	want := []string{
+		`api--store extracted kind=runtime carries="rows" imports="DB, Open"`,
+		`store--web stated kind=runtime carries="change events over a queue" imports=""`,
+		`web--api extracted kind=import carries="Serve" imports="Serve"`,
+		`web--store planned kind=runtime carries="cached pages" imports=""`,
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("drawn connections:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	// Between two compiled revisions a planned connection that the code now
+	// has is a changed connection; adopting the compiled rules is not.
+	built := shopCompiled()
+	built.Revision++
+	built.Components = append([]Component(nil), c.Components...)
+	built.Components[2].Dependencies, built.Components[2].PlannedDependencies = []string{"api", "store"}, nil
+	built.Connections = append(append([]Connection(nil), c.Connections...), Connection{From: "web", To: "store", Carries: "Open", Protocol: "import", Kind: ConnectionImport})
+	changed := map[string]Change{}
+	for _, e := range ContractChanges(c, built).Connections {
+		changed[e.ID()] = e.Change
+	}
+	if changed["web--store"] != ChangeChanged || changed["api--store"] != ChangeExisting || changed["store--web"] != ChangeExisting {
+		t.Fatalf("changes = %v", changed)
+	}
+	legacy := shopContract()
+	adopted := shopCompiled()
+	adopted.Revision++
+	adopted.Connections = []Connection{
+		{From: "api", To: "store", Carries: "DB, Open", Protocol: "import", Kind: ConnectionImport},
+		{From: "api", To: "store", Carries: "rows", Protocol: "SQL", Access: "RW", Kind: ConnectionRuntime},
+	}
+	for _, e := range ContractChanges(legacy, adopted).Connections {
+		if e.Change != ChangeExisting {
+			t.Fatalf("adopting the compiled rules changed %s: %s", e.ID(), e.Change)
+		}
+	}
+	// The legacy view is the stored entry, byte for byte.
+	raw, _ := json.Marshal(ContractConnections(legacy))
+	if string(raw) != `[{"from":"api","to":"store","carries":"rows","protocol":"SQL","access":"RW"}]` {
+		t.Fatalf("legacy view = %s", raw)
 	}
 }

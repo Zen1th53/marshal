@@ -31,8 +31,9 @@ type slicePart struct {
 	ID     string   `json:"id"`
 	Parent string   `json:"parent,omitempty"`
 	Paths  []string `json:"paths"`
-	// MayUse is every part this part may use: its own dependencies and those
-	// of the parts containing it. It is a rule and is never left out.
+	// MayUse is every part this part may use: its own dependencies, planned
+	// ones included, and, in a legacy contract, those of the parts
+	// containing it. It is a rule and is never left out.
 	MayUse []string `json:"may_use"`
 	// Notes below are descriptive and are the last thing left out.
 	Responsibility string                      `json:"responsibility,omitempty"`
@@ -131,8 +132,14 @@ func TaskSlice(c projectcontext.Contract, parts []string) (string, error) {
 		v := byID[id]
 		p := slicePart{ID: v.ID, Parent: v.Parent, Paths: v.Paths, MayUse: []string{}, Responsibility: v.Responsibility, Covers: v.Covers}
 		seen := map[string]bool{}
-		for _, a := range m.ancestors(v.ID) {
-			for _, d := range byID[a].Dependencies {
+		// A compiled contract allows exactly the pairs it declares; a
+		// legacy one also lets a part use what the parts containing it use.
+		grants := m.ancestors(v.ID)
+		if m.exact {
+			grants = []string{v.ID}
+		}
+		for _, a := range grants {
+			for _, d := range byID[a].Uses() {
 				if !seen[d] {
 					seen[d] = true
 					p.MayUse = append(p.MayUse, d)

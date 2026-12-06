@@ -4,9 +4,11 @@ import (
 	"go/parser"
 	"go/token"
 	"path"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // Reasons an import site is undecided. Each is reported per site, with the
@@ -118,9 +120,29 @@ func (s *Snapshot) Extract(opt ExtractOptions) (*Extraction, error) {
 		if err != nil {
 			return nil, err
 		}
-		for _, f := range chunk {
-			facts := s.fileFacts(f, texts, opt)
-			x.Files[f] = &facts
+		// Each file is read on its own against the same snapshot, so the
+		// files of a chunk are extracted side by side; the result does not
+		// depend on the order.
+		facts := make([]FileFacts, len(chunk))
+		var wg sync.WaitGroup
+		workers := min(runtime.GOMAXPROCS(0), 8, len(chunk))
+		next := make(chan int)
+		for w := 0; w < workers; w++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for i := range next {
+					facts[i] = s.fileFacts(chunk[i], texts, opt)
+				}
+			}()
+		}
+		for i := range chunk {
+			next <- i
+		}
+		close(next)
+		wg.Wait()
+		for i, f := range chunk {
+			x.Files[f] = &facts[i]
 		}
 	}
 	return x, nil
@@ -249,7 +271,7 @@ func (s *Snapshot) goFacts(file, text string, opt ExtractOptions, facts *FileFac
 	constraint := goConstraint(file, text)
 	var names map[string][]string
 	if opt.Names {
-		names = goUsedNames(file, text, f.Imports, fset)
+		names = goUsedNames(file, text)
 	}
 	for _, spec := range f.Imports {
 		p, unquoteErr := strconv.Unquote(spec.Path.Value)

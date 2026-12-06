@@ -73,6 +73,23 @@ func memoryChild(t *testing.T, root string, cfg *proposalmcp.Config) *memoryTest
 	return memoryChildWithConfigPath(t, root, path)
 }
 
+// submitContractDraft sends a contract draft through the submit tool and
+// returns the digest of the contract Marshal journaled for it: the draft with
+// the facts Marshal wrote into it (its dependencies, source-file counts and
+// the snapshot they were read from).
+func submitContractDraft(t *testing.T, child *memoryTestChild, submission string, draft any) string {
+	t.Helper()
+	var receipt struct {
+		Contract struct {
+			Digest string `json:"digest"`
+		} `json:"contract"`
+	}
+	if err := json.Unmarshal([]byte(child.call(t, "marshal_project_contract_submit", map[string]any{"submission_id": submission, "proposal": draft}, true)), &receipt); err != nil || receipt.Contract.Digest == "" {
+		t.Fatalf("the submit answer names no contract digest: %v", err)
+	}
+	return receipt.Contract.Digest
+}
+
 func memoryChildWithConfigPath(t *testing.T, root, path string) *memoryTestChild {
 	t.Helper()
 	c := &memoryTestChild{cmd: exec.Command(os.Args[0], "-test.run=^TestPrivateMCPMemoryChildProcess$")}

@@ -26,9 +26,12 @@ open the classic drawing. Custom workspace areas use durable member records.
 
 Each active dependency uses `components[].dependencies` and a
 `connections[]` entry with `from`, `to`, and `carries`. The arrow points
-from the dependent component to its dependency. New drafts also give each
-connection a `protocol` (transport or call mechanism) and `access` (the
-source's operations on the target). Access values are `R` (read), `W`
+from the dependent component to its dependency. In a new draft Marshal
+writes both from the code (see
+[Marshal writes the dependencies](#marshal-writes-the-dependencies)); a
+model states only the connections that do not show in imports. New drafts
+also give each stated connection a `protocol` (transport or call mechanism)
+and `access` (the source's operations on the target). Access values are `R` (read), `W`
 (write), `X` (execute or call), `RW`, `RX`, `WX`, and `RWX`. Connection
 labels display these details when present. Both fields are optional in stored
 contracts. The contract MCP accepts an empty access string as omitted.
@@ -157,6 +160,50 @@ made from.
   path's mode. A link to a file of the tree is read through; any other link
   and a submodule are unread, with the reason.
 
+### Marshal writes the dependencies
+
+A model groups the code into parts, names them and explains them. It never
+writes a dependency or an import connection: Marshal reads the code and
+writes them into every draft when it is submitted. One plain function does
+this (`archconform.Compile`); it runs no model and no project code, and the
+same draft over the same files always compiles the same.
+
+- **What Marshal writes.** For the submitted grouping over the working
+  tree: each part's `dependencies` as the exact set of uses between parts
+  that the imports show; one `connections` entry of kind `import` per use
+  (protocol `import`, and `carries` lists the imported names used most);
+  `source_files` per part; and `compiled.snapshot`, a digest of every path
+  with its mode and object ID.
+- **What a draft types is replaced.** A typed dependency with no import
+  behind it is dropped and a use the draft left out is added. The submit
+  answer says so under `compiled`: how many were added and dropped, and the
+  first of each. This composes the draft and refuses nothing, in Auto and in
+  Manual alike.
+- **Connections a model states** are kept as kind `runtime`: HTTP, a queue,
+  a database, a subprocess, or what a dependency carries in plain words. A
+  stated connection needs no dependency. The text rule (a non-empty
+  `carries`) applies to stated connections only.
+- **Planned uses.** `planned_dependencies` names a part that the goal's work
+  will use and the code does not use yet. It allows exactly that pair, so
+  the work can be built, and Marshal makes it a dependency once the import
+  exists.
+- **Exact grants.** In a compiled architecture a dependency allows exactly
+  the pair it names. A dependency between two areas does not allow the parts
+  inside them.
+- **Self-check.** Marshal checks the compiled draft against the same
+  snapshot before it is kept, so a freshly submitted architecture never
+  reads DRIFTED for a dependency. What the check could not decide is counted
+  in the answer.
+- **Accept compiles again.** If the files changed since the draft was
+  submitted and the facts differ (a new use, a use that is gone, a part's
+  source-file count), activation is refused and the differences are listed.
+  Submit the architecture again.
+- **Size.** A compiled architecture over the 64 KiB cap is refused with a
+  message that asks for fewer, coarser parts.
+- **Labels.** The Board's architecture view and the review page mark what
+  Marshal read as **Extracted from code** and a model's words as **Stated by
+  a model**; a planned use is marked planned.
+
 ### Legacy architectures
 
 An architecture accepted before the compiled mark keeps the rules it was
@@ -170,8 +217,9 @@ project's own code and is not resolved is counted once per file as
 it must give each path one owner and cover the source the exact scope adds.
 
 New contract drafts carry `explicit_dependencies: true`. Each component's
-`dependencies` list is then its complete allow-list, and an empty list means
-the component may use no other component. A contract accepted before this
+`dependencies` list, which Marshal writes, is then its complete allow-list
+(with its `planned_dependencies`), and an empty list means the component may
+use no other component. A contract accepted before this
 field keeps its earlier dependency rule: if it declares no dependency at
 all, a hand-in, merge or delivery that adds a use of another component is
 still returned, but uses already in the code are only recorded and keep the

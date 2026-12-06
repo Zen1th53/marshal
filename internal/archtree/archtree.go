@@ -10,8 +10,12 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha1"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"io/fs"
 	"os"
@@ -204,14 +208,41 @@ var walkSkips = map[string]bool{".git": true, "node_modules": true, "__pycache__
 // untracked file Git's standard ignores do not hide (every file, when the
 // directory is not a Git repository). Files are read from disk; a symbolic
 // link is listed as one and never followed outside the tree.
+//
+// Every entry carries an object ID, so the snapshot's digest changes when
+// any file's content does: a tracked file Git reports unmodified keeps the
+// ID the index holds for it, and every other file is hashed here the way
+// Git hashes a blob. A clean checkout with no untracked file therefore has
+// the digest of its commit.
 func WorkingTree(ctx context.Context, root string) (archconform.Tree, error) {
-	names, err := workingFiles(ctx, root)
+	names, inGit, err := workingFiles(ctx, root)
 	if err != nil {
 		return archconform.Tree{}, err
 	}
+	index := map[string]indexEntry{}
+	modified := map[string]bool{}
+	if inGit {
+		if index, err = indexEntries(ctx, root); err != nil {
+			return archconform.Tree{}, err
+		}
+		if modified, err = modifiedFiles(ctx, root); err != nil {
+			return archconform.Tree{}, err
+		}
+	}
+	newHash := sha1.New
+	for _, e := range index {
+		if len(e.blob) == sha256.Size*2 {
+			newHash = sha256.New
+		}
+		break
+	}
 	entries := make([]archconform.TreeEntry, 0, len(names))
 	for _, rel := range names {
-		info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(rel)))
+		if err := ctx.Err(); err != nil {
+			return archconform.Tree{}, err
+		}
+		full := filepath.Join(root, filepath.FromSlash(rel))
+		info, err := os.Lstat(full)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue // still in the index, deleted on disk
 		}
@@ -229,7 +260,35 @@ func WorkingTree(ctx context.Context, root string) (archconform.Tree, error) {
 		case info.Mode()&0o111 != 0:
 			mode = "100755"
 		}
-		entries = append(entries, archconform.TreeEntry{Path: rel, Mode: mode})
+		entry := archconform.TreeEntry{Path: rel, Mode: mode}
+		tracked, known := index[rel]
+		sameKind := known && (tracked.mode == mode || (strings.HasPrefix(tracked.mode, "100") && strings.HasPrefix(mode, "100")))
+		switch {
+		case mode == "160000":
+			// A submodule is named by the commit the index pins.
+			if known {
+				entry.Blob = tracked.blob
+			}
+		case sameKind && !modified[rel]:
+			entry.Mode, entry.Blob = tracked.mode, tracked.blob
+		case mode == "120000":
+			target, err := os.Readlink(full)
+			if err != nil {
+				return archconform.Tree{}, err
+			}
+			entry.Blob = blobID(newHash(), int64(len(target)), strings.NewReader(filepath.ToSlash(target)))
+		default:
+			file, err := os.Open(full)
+			if err != nil {
+				// A file that cannot be opened is listed and stays
+				// unread; its ID says so, and nothing is guessed.
+				entry.Blob = "unreadable"
+				break
+			}
+			entry.Blob = blobID(newHash(), info.Size(), file)
+			file.Close()
+		}
+		entries = append(entries, entry)
 	}
 	files := make([]string, 0, len(entries))
 	modes := make(map[string]string, len(entries))
@@ -290,8 +349,91 @@ func WorkingTree(ctx context.Context, root string) (archconform.Tree, error) {
 		}}, nil
 }
 
-// workingFiles lists the working tree's files as slash paths.
-func workingFiles(ctx context.Context, root string) ([]string, error) {
+// blobID is the ID Git gives a blob of this content: the hash of a short
+// header and the bytes. The content is streamed, never held whole.
+func blobID(h hash.Hash, size int64, content io.Reader) string {
+	fmt.Fprintf(h, "blob %d\x00", size)
+	if _, err := io.Copy(h, content); err != nil {
+		return "unreadable"
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+type indexEntry struct{ mode, blob string }
+
+// indexEntries reads the mode and object ID the index holds for every
+// tracked file. A path with a merge conflict has no single ID and is left
+// out, so it is hashed from disk.
+func indexEntries(ctx context.Context, root string) (map[string]indexEntry, error) {
+	raw, err := gitOutput(ctx, root, "ls-files", "-z", "--stage")
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]indexEntry{}
+	conflicted := map[string]bool{}
+	for _, record := range strings.Split(raw, "\x00") {
+		if record == "" {
+			continue
+		}
+		meta, name, ok := strings.Cut(record, "\t")
+		fields := strings.Fields(meta)
+		if !ok || len(fields) != 3 {
+			return nil, fmt.Errorf("unexpected index listing from git: %q", record)
+		}
+		if fields[2] != "0" {
+			conflicted[name] = true
+			continue
+		}
+		out[name] = indexEntry{mode: fields[0], blob: fields[1]}
+	}
+	for name := range conflicted {
+		delete(out, name)
+	}
+	return out, nil
+}
+
+// modifiedFiles are the tracked files whose content or mode on disk differs
+// from the index, as Git itself decides it (it compares content where the
+// file's times alone cannot tell).
+func modifiedFiles(ctx context.Context, root string) (map[string]bool, error) {
+	raw, err := gitOutput(ctx, root, "ls-files", "-z", "--modified")
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for _, name := range strings.Split(raw, "\x00") {
+		if name != "" {
+			out[name] = true
+		}
+	}
+	return out, nil
+}
+
+// gitOutput runs one read-only git command in root and returns its output.
+func gitOutput(ctx context.Context, root string, args ...string) (string, error) {
+	cmd, err := hostgit.Command(ctx, root, args...)
+	if err != nil {
+		return "", err
+	}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	output, err := cmd.Output()
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	if err != nil {
+		if detail := strings.TrimSpace(stderr.String()); detail != "" {
+			return "", errors.New(detail)
+		}
+		return "", err
+	}
+	return string(output), nil
+}
+
+// workingFiles lists the working tree's files as slash paths, and reports
+// whether Git listed them (false when the directory is not a repository and
+// was walked instead).
+func workingFiles(ctx context.Context, root string) ([]string, bool, error) {
 	cmd, err := hostgit.ListFilesCommand(ctx, root)
 	var output []byte
 	var stderr bytes.Buffer
@@ -300,21 +442,22 @@ func workingFiles(ctx context.Context, root string) ([]string, error) {
 		output, err = cmd.Output()
 	}
 	if ctx.Err() != nil {
-		return nil, ctx.Err()
+		return nil, false, ctx.Err()
 	}
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, exec.ErrNotFound) || strings.Contains(stderr.String(), "not a git repository") {
-			return walkFiles(ctx, root)
+			names, err := walkFiles(ctx, root)
+			return names, false, err
 		}
 		if detail := strings.TrimSpace(stderr.String()); detail != "" {
-			return nil, errors.New(detail)
+			return nil, false, errors.New(detail)
 		}
-		return nil, err
+		return nil, false, err
 	}
 	// Git exits successfully even when an unreadable directory makes its
 	// untracked-file list incomplete. Keep its diagnostic, including the path.
 	if detail := strings.TrimSpace(stderr.String()); detail != "" {
-		return nil, errors.New(detail)
+		return nil, false, errors.New(detail)
 	}
 	var out []string
 	for _, rel := range strings.Split(string(output), "\x00") {
@@ -322,7 +465,7 @@ func workingFiles(ctx context.Context, root string) ([]string, error) {
 			out = append(out, rel)
 		}
 	}
-	return out, nil
+	return out, true, nil
 }
 
 func walkFiles(ctx context.Context, root string) ([]string, error) {

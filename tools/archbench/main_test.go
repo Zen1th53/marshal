@@ -214,3 +214,38 @@ func TestAdmitNamesWhatSubmitRefuses(t *testing.T) {
 		t.Fatalf("the covering partition was refused: %+v %v", full, err)
 	}
 }
+
+// TestSubmitCompilesEveryFixture compiles the covering partition of every
+// fixture as submit does: typed dependencies are replaced, the result agrees
+// with the check on every use, and it never reads DRIFTED at its own tree.
+func TestSubmitCompilesEveryFixture(t *testing.T) {
+	for _, name := range fixtureNames() {
+		t.Run(name, func(t *testing.T) {
+			_, tree := fixtureTree(t, name)
+			x, err := archconform.Extract(tree, archconform.ExtractOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			draft := PartitionContract(x.Snapshot().Sources())
+			draft.Compiled, draft.ExplicitDependencies = nil, false
+			// A model types one dependency nothing in the code backs.
+			if len(draft.Components) > 1 {
+				draft.Components[0].Dependencies = []string{draft.Components[len(draft.Components)-1].ID}
+			}
+			out, compiled, err := submitContract(draft, tree)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !out.Admitted || out.Unbacked != 0 || out.Missing != 0 || out.Precision != 1 || out.Recall != 1 {
+				t.Fatalf("compiled draft disagrees with the check: %+v", out)
+			}
+			if out.Status == archconform.Drifted || compiled.Compiled == nil || compiled.Compiled.Snapshot != out.Snapshot {
+				t.Fatalf("status %s, mark %+v", out.Status, compiled.Compiled)
+			}
+			again, _, err := submitContract(compiled, tree)
+			if err != nil || again.Added != 0 || again.Dropped != 0 || again.Bytes != out.Bytes {
+				t.Fatalf("compiling again changed the draft: %+v %v", again, err)
+			}
+		})
+	}
+}

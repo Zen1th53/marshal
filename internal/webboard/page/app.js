@@ -1072,16 +1072,29 @@
     var kind = (logic.kinds || {})[id] || (part && part.kind) || (connection ? "connection" : isArea ? "area" : "");
     if (kind) rows.push(["Kind", kind]);
     if ((logic.actors || {})[id]) rows.push(["Lane", logic.actors[id]]);
-    if (part && part.purpose) rows.push(["Purpose", part.purpose]);
+    // A compiled architecture says where each statement comes from: Marshal
+    // extracted it from the code, or a model (or the owner) stated it.
+    var compiled = !!(part && part.compiled);
+    if (part && part.purpose) rows.push([compiled ? "Purpose · stated by a model" : "Purpose", part.purpose]);
     if (connection) {
       rows.push(["From", connection.from], ["To", connection.to]);
-      if (connection.carries || connection.protocol) rows.push(["Carries", [connection.carries, connection.protocol].filter(Boolean).join(" · ")]);
+      var said = [connection.carries, connection.protocol].filter(Boolean).join(" · ");
+      if (connection.origin === "extracted") rows.push(["Extracted from code", connection.imports ? "imports " + connection.imports : "an import"]);
+      if (connection.origin === "planned") rows.push(["Planned", "stated as planned; the code does not have this use yet"]);
+      if (said) rows.push([connection.stated ? "Stated by a model" : "Carries", said]);
     } else if ((logic.ends || {})[id]) {
       rows.push(["From", name(logic.ends[id][0])], ["To", name(logic.ends[id][1])]);
     } else if (!isArea) {
-      var pairs = awLinks(id).pairs, uses = [], usedBy = [];
-      Object.keys(pairs).forEach(function (k) { if (pairs[k][0] === id) uses.push(name(pairs[k][1])); if (pairs[k][1] === id) usedBy.push(name(pairs[k][0])); });
-      if (uses.length || usedBy.length || part) { rows.push(["Depends on", uses.join(", ") || "none"], ["Used by", usedBy.join(", ") || "none"]); }
+      var pairs = awLinks(id).pairs, uses = [], usedBy = [], planned = [], stated = [];
+      Object.keys(pairs).forEach(function (k) {
+        var origin = ((awSnapshot.connections || {})[k] || {}).origin;
+        if (pairs[k][0] === id) (compiled && origin === "planned" ? planned : compiled && origin === "stated" ? stated : uses).push(name(pairs[k][1]));
+        if (pairs[k][1] === id) usedBy.push(name(pairs[k][0]));
+      });
+      if (uses.length || usedBy.length || part) { rows.push([compiled ? "Depends on · extracted from code" : "Depends on", uses.join(", ") || "none"], ["Used by", usedBy.join(", ") || "none"]); }
+      if (planned.length) rows.push(["Planned uses", planned.join(", ")]);
+      if (stated.length) rows.push(["Connects to · stated by a model", stated.join(", ")]);
+      if (compiled && part.source_files) rows.push(["Source files · extracted from code", String(part.source_files)]);
     }
     if (part && part.files && part.files.length) rows.push(["Files", part.files.slice(0, 20).join(", ") + (part.files.length > 20 ? " +" + (part.files.length - 20) + " more" : "")]);
     return rows;

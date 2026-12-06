@@ -196,3 +196,46 @@ func TestValidateContractQualityRefusesMissingComponentResponsibility(t *testing
 		})
 	}
 }
+
+// In a compiled contract Marshal writes the dependencies and their import
+// connections, so the connection rule holds only what a model states: a
+// stated connection needs no dependency, joins two different components, is
+// stated once and says what it carries.
+func TestValidateContractQualityOfACompiledContract(t *testing.T) {
+	c := projectcontext.Contract{Compiled: &projectcontext.Compiled{Engine: 1}, Components: []projectcontext.Component{
+		{ID: "api", Responsibility: "HTTP", Paths: []string{"internal/api"}, Dependencies: []string{"store"}},
+		{ID: "store", Responsibility: "Data", Paths: []string{"internal/store"}},
+		{ID: "web", Responsibility: "Pages", Paths: []string{"web"}, PlannedDependencies: []string{"api"}},
+	}}
+	// A dependency Marshal has not described yet and a planned one need no
+	// connection from the model.
+	if err := ValidateContractQuality(c, nil); err != nil {
+		t.Fatalf("a compiled contract without stated connections was refused: %v", err)
+	}
+	c.Connections = []projectcontext.Connection{
+		{From: "api", To: "store", Carries: "X", Protocol: "import", Kind: projectcontext.ConnectionImport},
+		{From: "api", To: "store", Carries: "rows", Protocol: "SQL", Kind: projectcontext.ConnectionRuntime},
+		{From: "store", To: "web", Carries: "change events over a queue"},
+	}
+	if err := ValidateContractQuality(c, nil); err != nil {
+		t.Fatalf("an import and a stated connection on one pair, and a stated one with no dependency, were refused: %v", err)
+	}
+	for want, connections := range map[string][]projectcontext.Connection{
+		"does not say what it carries":           {{From: "web", To: "api", Carries: "  "}},
+		"stated more than once":                  {{From: "web", To: "api", Carries: "a"}, {From: "web", To: "api", Carries: "b", Kind: projectcontext.ConnectionRuntime}},
+		"must join two different components":     {{From: "web", To: "ghost", Carries: "a"}},
+		`"web" -> "web" must join two different`: {{From: "web", To: "web", Carries: "a"}},
+	} {
+		c.Connections = connections
+		if err := ValidateContractQuality(c, nil); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("want %q, got %v", want, err)
+		}
+	}
+	// The same draft without the mark keeps the rule it always had.
+	c.Compiled = nil
+	c.Components[2].PlannedDependencies = nil
+	c.Connections = nil
+	if err := ValidateContractQuality(c, nil); err == nil || !strings.Contains(err.Error(), `connection "api" -> "store" does not say what it carries`) {
+		t.Fatalf("legacy rule changed: %v", err)
+	}
+}

@@ -19,6 +19,11 @@ import (
 // A component kept with removed:true leaves the drawing with its connections,
 // so its dependencies need no carries and its covers deliver nothing.
 //
+// In a compiled contract Marshal writes the dependencies and their import
+// connections itself, so rule 2 holds only the connections a model states:
+// each joins two different components, is stated once and says what it
+// carries. It needs no dependency behind it.
+//
 // No minimum component count is imposed: coverage determines whether the
 // components address the goal.
 func ValidateContractQuality(c projectcontext.Contract, requirements []string) error {
@@ -47,8 +52,24 @@ func ValidateContractQuality(c projectcontext.Contract, requirements []string) e
 
 	carriesByEdge := map[string]string{}
 	seenConn := map[string]bool{}
+	compiled := c.Compiled != nil
 	for _, conn := range c.Connections {
 		key := conn.From + "\x00" + conn.To
+		if compiled {
+			if conn.Kind == projectcontext.ConnectionImport {
+				continue // Marshal's own; it describes an extracted dependency
+			}
+			switch {
+			case seenConn[key]:
+				problems = append(problems, fmt.Sprintf("connection %q -> %q is stated more than once in contract.connections", conn.From, conn.To))
+			case !known[conn.From] || !known[conn.To] || conn.From == conn.To:
+				problems = append(problems, fmt.Sprintf("connection %q -> %q must join two different components of this contract", conn.From, conn.To))
+			case missingContractText(conn.Carries):
+				problems = append(problems, fmt.Sprintf("connection %q -> %q does not say what it carries; set carries to what flows over this connection, or leave the connection out", conn.From, conn.To))
+			}
+			seenConn[key] = true
+			continue
+		}
 		if seenConn[key] {
 			problems = append(problems, fmt.Sprintf("connection %q -> %q is listed more than once in contract.connections", conn.From, conn.To))
 			continue
@@ -67,6 +88,9 @@ func ValidateContractQuality(c projectcontext.Contract, requirements []string) e
 		removed[v.ID] = v.Removed
 	}
 	for _, v := range c.Components {
+		if compiled {
+			break // every dependency has the import connection Marshal wrote
+		}
 		for _, dep := range v.Dependencies {
 			if !known[dep] || dep == v.ID || removed[v.ID] || removed[dep] {
 				continue

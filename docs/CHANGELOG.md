@@ -21,6 +21,24 @@
   `dist`, `third_party`, `testdata` and dot-directories are in scope. Submit
   coverage, the check, the gates and the Web code view use one scope
   function.
+- **Marshal writes an architecture's dependencies.** A model now only
+  groups, names and explains the parts. At submit Marshal reads the code and
+  writes each part's dependencies, one import connection per dependency with
+  the imported names, the source-file count per part and a digest of the
+  files it read. A dependency a draft types is replaced, and the submit
+  answer says what was added and what was dropped. A freshly submitted
+  architecture therefore never reads DRIFTED for a dependency, and Accept
+  refuses an architecture whose facts the code no longer matches.
+- **Connections a model states are kept apart.** HTTP, queue, database and
+  subprocess connections are kind `runtime` and need no dependency. The
+  Board and the review page label what Marshal read "Extracted from code"
+  and a model's words "Stated by a model".
+- **Planned dependencies.** `planned_dependencies` names a part the goal's
+  work will use before the code does. It allows exactly that pair, and
+  becomes a dependency when the import exists.
+- **A dependency allows exactly the pair it names** in a compiled
+  architecture. A dependency between two areas no longer allows the parts
+  inside them.
 - **The check lists a declared path that matches no file** (`missing_path`),
   and reads a symbolic link through to a file of the tree.
 - **`tools/archbench`**, a development tool that dumps what the architecture

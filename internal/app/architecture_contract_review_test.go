@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Zen1th53/marshal/internal/architectureworkspace"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
 
@@ -322,5 +324,88 @@ func TestContractReviewMarksACompiledContract(t *testing.T) {
 	mark, _ := graphOf(c)["compiled"].(map[string]any)
 	if mark["engine"] != float64(1) || mark["snapshot"] != "sha256:abc" {
 		t.Fatalf("compiled mark on the page = %v", mark)
+	}
+}
+
+// One compiled contract with an import and a stated connection on the same
+// pair, a planned dependency and a stated connection with no dependency goes
+// through every reader: the quality rule, the canonical form, the change
+// comparison, the review page and the workspace details. Each pair is drawn
+// once and says where it comes from.
+func TestCompiledContractIsDrawnWithItsOrigins(t *testing.T) {
+	c := projectcontext.Contract{FormatVersion: projectcontext.FormatVersion, ID: "shop", Revision: 2, Purpose: "Sell things",
+		Project: projectcontext.ProjectBinding{CanonicalID: "shop", StorageID: "shop"},
+		Components: []projectcontext.Component{
+			{ID: "api", Responsibility: "HTTP", Paths: []string{"internal/api"}, Dependencies: []string{"store"}, SourceFiles: 3},
+			{ID: "store", Responsibility: "Data", Paths: []string{"internal/store"}, SourceFiles: 2},
+			{ID: "web", Responsibility: "Pages", Paths: []string{"web"}, PlannedDependencies: []string{"api"}},
+		},
+		Connections: []projectcontext.Connection{
+			{From: "api", To: "store", Carries: "DB, Open", Protocol: "import", Kind: projectcontext.ConnectionImport},
+			{From: "api", To: "store", Carries: "rows", Protocol: "SQL", Access: "RW", Kind: projectcontext.ConnectionRuntime},
+			{From: "store", To: "web", Carries: "change events", Protocol: "queue", Kind: projectcontext.ConnectionRuntime},
+		},
+		Invariants: []string{"standard library only"}, ExplicitDependencies: true, Compiled: &projectcontext.Compiled{Engine: 1, Snapshot: "sha256:abc"}}
+	if err := ValidateContractQuality(c, nil); err != nil {
+		t.Fatalf("quality: %v", err)
+	}
+	if _, err := c.Canonical(); err != nil {
+		t.Fatalf("canonical: %v", err)
+	}
+	if err := ValidateContractDrawable(c); err != nil {
+		t.Fatalf("drawable: %v", err)
+	}
+	seed, err := contractReviewSeedFor(c, "digest", "English")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var graph struct {
+		Components []struct {
+			ID      string   `json:"id"`
+			Planned []string `json:"planned_dependencies"`
+			Sources int      `json:"source_files"`
+		} `json:"components"`
+		Connections []struct {
+			ID, Source, Target, Label, Protocol, Access, Origin, Imports string
+			Stated                                                       bool
+		} `json:"connections"`
+	}
+	if err := json.Unmarshal(seed.Architecture, &graph); err != nil {
+		t.Fatal(err)
+	}
+	var drawn []string
+	for _, e := range graph.Connections {
+		drawn = append(drawn, fmt.Sprintf("%s origin=%s label=%q protocol=%q imports=%q stated=%v", e.ID, e.Origin, e.Label, e.Protocol, e.Imports, e.Stated))
+	}
+	want := []string{
+		`api--store origin=extracted label="rows" protocol="SQL" imports="DB, Open" stated=true`,
+		`store--web origin=stated label="change events" protocol="queue" imports="" stated=true`,
+		`web--api origin=planned label="planned" protocol="" imports="" stated=false`,
+	}
+	if strings.Join(drawn, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("review page connections:\n%s\nwant\n%s", strings.Join(drawn, "\n"), strings.Join(want, "\n"))
+	}
+	for _, v := range graph.Components {
+		if v.ID == "web" && strings.Join(v.Planned, ",") != "api" || v.ID == "api" && v.Sources != 3 {
+			t.Fatalf("component %s = %+v", v.ID, v)
+		}
+	}
+	// The accepted architecture's details panel keeps Marshal's words apart
+	// from the model's.
+	snapshot, err := architectureworkspace.Project(c, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := snapshot.Connections["api--store"]; got.Origin != "extracted" || got.Imports != "DB, Open" || got.Carries != "rows" || !got.Stated {
+		t.Fatalf("api--store detail = %+v", got)
+	}
+	if got := snapshot.Connections["web--api"]; got.Origin != "planned" || got.Stated || got.Carries != "" {
+		t.Fatalf("web--api detail = %+v", got)
+	}
+	if got := snapshot.Connections["store--web"]; got.Origin != "stated" || !got.Stated || got.Imports != "" {
+		t.Fatalf("store--web detail = %+v", got)
+	}
+	if len(snapshot.Connections) != 3 {
+		t.Fatalf("connections drawn = %d", len(snapshot.Connections))
 	}
 }

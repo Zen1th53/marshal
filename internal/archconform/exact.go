@@ -64,6 +64,25 @@ func (m *Map) siteOwners(s *Snapshot, site Import) []string {
 	return nil
 }
 
+// fileUses calls visit for every use of another part the imports of one
+// file make, once per import site and used part. A part and the parts inside
+// it are one area, so a use between them is none. It is the one routine that
+// turns import sites into uses: the check reports the ones no dependency
+// allows, and the compile step writes all of them down as dependencies.
+func (m *Map) fileUses(s *Snapshot, owner string, facts *FileFacts, visit func(site Import, used string)) {
+	if facts == nil {
+		return
+	}
+	for _, site := range facts.Imports {
+		for _, used := range m.siteOwners(s, site) {
+			if used == owner || m.Contains(owner, used) || m.Contains(used, owner) {
+				continue
+			}
+			visit(site, used)
+		}
+	}
+}
+
 // fileFindings are the undeclared uses and the undecided import sites of
 // one file owned by owner.
 func (m *Map) fileFindings(s *Snapshot, file, owner string, facts *FileFacts) (edges, unknowns []Finding) {
@@ -75,20 +94,19 @@ func (m *Map) fileFindings(s *Snapshot, file, owner string, facts *FileFacts) (e
 		problem.Part = owner
 		unknowns = append(unknowns, problem)
 	}
-	seen := map[string]bool{}
 	for _, site := range facts.Imports {
 		if site.Unknown != "" {
 			unknowns = append(unknowns, Finding{Kind: KindUnresolvedImport, File: file, Part: owner, Import: site.Spec, Line: site.Line, Reason: site.Unknown})
-			continue
-		}
-		for _, used := range m.siteOwners(s, site) {
-			if used == owner || seen[used] || m.Allowed(owner, used) {
-				continue
-			}
-			seen[used] = true
-			edges = append(edges, Finding{Kind: KindUndeclaredDependency, File: file, Part: owner, Uses: used, Import: site.Spec, Line: site.Line})
 		}
 	}
+	seen := map[string]bool{}
+	m.fileUses(s, owner, facts, func(site Import, used string) {
+		if seen[used] || m.Allowed(owner, used) {
+			return
+		}
+		seen[used] = true
+		edges = append(edges, Finding{Kind: KindUndeclaredDependency, File: file, Part: owner, Uses: used, Import: site.Spec, Line: site.Line})
+	})
 	return edges, unknowns
 }
 

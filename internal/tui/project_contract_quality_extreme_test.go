@@ -51,7 +51,7 @@ func TestProjectContractSubmitQualityRefusesBeforeOwnerReview(t *testing.T) {
 		mutate func(*projectcontext.Contract)
 		want   []string
 	}{
-		{"missing-connection", func(c *projectcontext.Contract) { c.Connections = nil }, []string{"architecturereview", "architecturecodec", "carries", "contract.connections"}},
+		{"connection-to-no-component", func(c *projectcontext.Contract) { c.Connections[0].To = "ghost" }, []string{"architecturereview", "ghost", "must join two different components"}},
 		{"blank-carries", func(c *projectcontext.Contract) { c.Connections[0].Carries = " \t" }, []string{"does not say what it carries"}},
 		{"missing-responsibility", func(c *projectcontext.Contract) { c.Components[1].Responsibility = " \n" }, []string{"architecturecodec", "has no responsibility"}},
 		{"uncovered-criteria", func(c *projectcontext.Contract) { c.Components[0].Covers = c.Components[0].Covers[3:] }, criteria},
@@ -82,6 +82,16 @@ func TestProjectContractSubmitQualityRefusesBeforeOwnerReview(t *testing.T) {
 	}
 	if receipt.Accepted || receipt.State != "pending_permission" {
 		t.Fatalf("quality pass bypassed owner review: %+v", receipt)
+	}
+	// Marshal wrote the dependencies itself: the one the draft typed has no
+	// import behind it, so it was dropped and the answer says so. A draft
+	// that states no connection at all is admitted too.
+	if c := receipt.Compiled; c == nil || c.Dropped != 1 || len(c.DroppedFirst) != 1 || c.DroppedFirst[0] != "architecturereview -> architecturecodec" || c.Dependencies != 0 || !strings.Contains(c.Note, "planned_dependencies") {
+		t.Fatalf("submit answer does not say what Marshal wrote: %+v", receipt.Compiled)
+	}
+	pending, err := w.store.PendingMarshalProposals(t.Context(), w.projectID)
+	if err != nil || len(pending) != 1 || !strings.Contains(pending[0].Line, `"compiled":{"engine":1,"snapshot":"sha256:`) || strings.Contains(pending[0].Line, `"dependencies"`) {
+		t.Fatalf("the journaled draft is not the compiled one: %+v %v", pending, err)
 	}
 }
 

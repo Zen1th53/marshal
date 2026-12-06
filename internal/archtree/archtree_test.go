@@ -154,3 +154,115 @@ func TestWorkingTreeWithoutGit(t *testing.T) {
 		t.Fatalf("entries:\n%s", got)
 	}
 }
+
+func digest(t *testing.T, tree archconform.Tree) string {
+	t.Helper()
+	snap, err := archconform.NewSnapshot(tree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return snap.Digest()
+}
+
+// The working tree's digest is the digest of its commit while nothing has
+// changed, and changes with any content: an edit that keeps a file's size,
+// an untracked file, a retargeted link, a deleted file. Marshal's own state
+// folder never counts.
+func TestWorkingTreeDigestFollowsContent(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init", "-q")
+	write(t, root, "main.go", "package main\n\nvar a = 1\n")
+	write(t, root, "lib/x.py", "import os\n")
+	if err := os.Symlink("x.py", filepath.Join(root, "lib", "link.py")); err != nil {
+		t.Fatal(err)
+	}
+	git(t, root, "add", "-A")
+	git(t, root, "commit", "-q", "-m", "base")
+	ctx := context.Background()
+	committed, err := Commit(ctx, root, git(t, root, "rev-parse", "HEAD"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func() string {
+		t.Helper()
+		tree, err := WorkingTree(ctx, root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range tree.Entries {
+			if e.Blob == "" {
+				t.Fatalf("%s has no object ID", e.Path)
+			}
+		}
+		return digest(t, tree)
+	}
+	clean := read()
+	if want := digest(t, committed); clean != want {
+		t.Fatalf("a clean working tree reads %s, its commit %s", clean, want)
+	}
+	seen := map[string]string{clean: "clean"}
+	step := func(name string, change func()) {
+		t.Helper()
+		change()
+		got := read()
+		if earlier, dup := seen[got]; dup {
+			t.Fatalf("%s: the digest is the one of %q", name, earlier)
+		}
+		seen[got] = name
+	}
+	write(t, root, ".marshal/state.json", "{}")
+	if read() != clean {
+		t.Fatal("Marshal's state folder changed the digest")
+	}
+	step("same-size edit", func() { write(t, root, "main.go", "package main\n\nvar a = 2\n") })
+	step("untracked file", func() { write(t, root, "new.ts", "export {}\n") })
+	step("untracked file edited", func() { write(t, root, "new.ts", "export  {}\n") })
+	step("link retargeted", func() {
+		if err := os.Remove(filepath.Join(root, "lib", "link.py")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("../main.go", filepath.Join(root, "lib", "link.py")); err != nil {
+			t.Fatal(err)
+		}
+	})
+	step("file deleted", func() {
+		if err := os.Remove(filepath.Join(root, "lib", "x.py")); err != nil {
+			t.Fatal(err)
+		}
+	})
+	// Putting everything back gives the first digest again.
+	git(t, root, "checkout", "-q", "--", ".")
+	if err := os.Remove(filepath.Join(root, "new.ts")); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); got != clean {
+		t.Fatalf("restored tree reads %s, want %s", got, clean)
+	}
+}
+
+// A directory that is not a Git repository still gets a content digest.
+func TestWorkingTreeDigestWithoutGit(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "a.py", "import b\n")
+	write(t, root, "b.py", "x = 1\n")
+	ctx := context.Background()
+	first, err := WorkingTree(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, "b.py", "x = 2\n")
+	second, err := WorkingTree(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if digest(t, first) == digest(t, second) {
+		t.Fatal("an edit did not change the digest")
+	}
+	// The same bytes hash as Git hashes a blob.
+	want := git(t, root, "hash-object", "--no-filters", "a.py")
+	for _, e := range first.Entries {
+		if e.Path == "a.py" && e.Blob != want {
+			t.Fatalf("blob id = %q, git says %q", e.Blob, want)
+		}
+	}
+}

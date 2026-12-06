@@ -158,6 +158,11 @@ func NewMap(c projectcontext.Contract) *Map {
 		for _, d := range v.Dependencies {
 			m.deps[v.ID][d] = true
 		}
+		// A planned dependency allows the use exactly as a dependency
+		// does, so the work that builds it passes.
+		for _, d := range v.PlannedDependencies {
+			m.deps[v.ID][d] = true
+		}
 	}
 	sort.Slice(m.ties, func(i, j int) bool {
 		if m.ties[i].Path != m.ties[j].Path {
@@ -270,11 +275,16 @@ func (m *Map) Contains(container, id string) bool {
 }
 
 // Allowed reports whether part from may use part to: the same part, one
-// inside the other, or a dependency declared by from (or a part containing
-// it) on to (or a part containing it).
+// inside the other, or a declared dependency. A compiled contract allows
+// exactly the pair a dependency names; a legacy contract also lets a
+// dependency declared by a part containing from, on a part containing to,
+// stand for the parts inside them.
 func (m *Map) Allowed(from, to string) bool {
 	if from == to || m.Contains(from, to) || m.Contains(to, from) {
 		return true
+	}
+	if m.exact {
+		return m.deps[from][to]
 	}
 	for _, a := range m.ancestors(from) {
 		for _, b := range m.ancestors(to) {

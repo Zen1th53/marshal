@@ -210,8 +210,10 @@ var contractSubmission = func() *node {
 	component := obj(map[string]*node{
 		"id": str(), "responsibility": str(), "paths": strs(), "dependencies": strs(),
 		"parent": str(), "removed": boolean(), "covers": strs(),
-		// Marshal writes source_files; a typed value is replaced.
-		"source_files": integer(i64(0), nil),
+		// Marshal writes dependencies and source_files; typed values are
+		// replaced. planned_dependencies are a model's or the owner's: uses
+		// the code does not have yet.
+		"source_files": integer(i64(0), nil), "planned_dependencies": strs(),
 	}, "id", "responsibility", "paths")
 	step := obj(map[string]*node{
 		"id": str(), "label": str(), "kind": enum("step", "state"), "lane": str(), "order": integer(i64(0), nil),
@@ -243,6 +245,8 @@ var contractSubmission = func() *node {
 		"action":           enum("project-contract"),
 		"expected_version": integer(i64(0), nil),
 		"contract":         contract,
+		// Marshal writes draft_digest; a typed value is replaced.
+		"draft_digest": str(),
 	}, "action", "expected_version", "contract")
 }()
 

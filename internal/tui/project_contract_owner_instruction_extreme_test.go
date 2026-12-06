@@ -75,7 +75,7 @@ func TestExtremeBrowserAcceptLetsMarshalAcceptContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	draft := store.ProjectContractSubmission{Action: "project-contract", Contract: projectcontext.Contract{FormatVersion: projectcontext.FormatVersion, Project: w.runtime.ProjectContractBinding(), ID: "ARCH-owner", Revision: 1, Purpose: "Accept on the owner's browser Accept", Components: []projectcontext.Component{{ID: "core", Responsibility: "Core", Paths: []string{"src"}}}, Invariants: []string{"Owner instruction precedes acceptance"}, Required: []projectcontext.MemoryRef{}, ReviewedInventoryDigest: inventory.CompletenessDigest}}
-	child.call(t, "marshal_project_contract_submit", map[string]any{"submission_id": "owner-contract", "proposal": draft}, true)
+	digest := submitContractDraft(t, child, "owner-contract", draft)
 	// The refused Accept is never bound to the new draft, and the old chat
 	// phrase records nothing any more.
 	ownerTypes(t, w, "accept architecture", time.Now().UTC().Add(time.Millisecond))
@@ -87,8 +87,6 @@ func TestExtremeBrowserAcceptLetsMarshalAcceptContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	draft.Contract.ExplicitDependencies = true // the submit tool marks every new draft explicit
-	digest, _ := draft.Contract.CanonicalDigest()
 	if !regexp.MustCompile(`instruction_ref=browser:[0-9a-f]+; contract_id=ARCH-owner; revision=1; digest=` + digest).Match(raw) {
 		t.Fatalf("instruction binding not delivered to the Marshal: %s", raw)
 	}

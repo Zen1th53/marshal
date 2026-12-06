@@ -310,3 +310,17 @@ setTimeout(()=>{
  const pop=zoomed.children.at(-1),box=pop.children[0];
  assert.equal(pop.tag,'foreignObject');assert.equal(box.style.transform,'scale(0.5)');assert.equal(box.style.width,pop.attrs.width*2+'px');
 }, 1);
+
+// ---- A compiled architecture labels what Marshal extracted and what a model stated.
+// It runs after the viewport checks above, which redraw on a timer.
+setTimeout(()=>{
+context.snapshot={title:'shop',notice:'',layouts:{},findings:{},areas:{},members:{},
+ parts:{web:{kind:'component',purpose:'Serve pages',files:['web/'],compiled:true,source_files:3},store:{kind:'component',purpose:'Keep orders',files:['store/'],compiled:true,source_files:2},mail:{kind:'component',purpose:'Send receipts',files:['mail/'],compiled:true}},
+ connections:{'web--store':{from:'web',to:'store',origin:'extracted',imports:'SaveOrder, Order'},'store--mail':{from:'store',to:'mail',origin:'stated',stated:true,carries:'receipt requests',protocol:'queue'},'web--mail':{from:'web',to:'mail',origin:'planned'}}};
+const labelled=id=>Object.fromEntries(vm.runInContext('awSnapshot=snapshot;awDetails('+JSON.stringify(id)+',false)',context));
+assert.deepEqual({...labelled('web--store')},{'Kind':'connection','From':'web','To':'store','Extracted from code':'imports SaveOrder, Order'});
+assert.deepEqual({...labelled('store--mail')},{'Kind':'connection','From':'store','To':'mail','Stated by a model':'receipt requests · queue'});
+assert.deepEqual({...labelled('web--mail')},{'Kind':'connection','From':'web','To':'mail','Planned':'stated as planned; the code does not have this use yet'});
+assert.deepEqual({...labelled('web')},{'Kind':'component','Purpose · stated by a model':'Serve pages','Depends on · extracted from code':'store','Used by':'none','Planned uses':'mail','Source files · extracted from code':'3','Files':'web/'});
+assert.deepEqual({...labelled('store')},{'Kind':'component','Purpose · stated by a model':'Keep orders','Depends on · extracted from code':'none','Used by':'web','Connects to · stated by a model':'mail','Source files · extracted from code':'2','Files':'store/'});
+}, 20);

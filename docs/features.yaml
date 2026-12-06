@@ -297,8 +297,19 @@ features:
       - internal/archconform/source.go
       - internal/archconform/tree.go
       - internal/archconform/brief.go
+      - internal/archconform/exact.go
+      - internal/archconform/extract.go
+      - internal/archconform/snapshot.go
+      - internal/archconform/scope.go
+      - internal/archtree/archtree.go
       - internal/cli/architecture_check.go
     tests:
+      - internal/archconform.TestTiesNameBothPartsAndThePath
+      - internal/archconform.TestMissingTargetIsNeverChargedToAnAncestor
+      - internal/archconform.TestScopeByEvidence
+      - internal/archconform.TestLegacyContractKeepsItsRules
+      - internal/archtree.TestCommitAndWorkingTreeAgree
+      - internal/app.TestCompiledArchitectureGatesUseTheExactRules
       - internal/app.TestHandInThatUsesAnUndeclaredPartIsReturned
       - internal/app.TestExplicitEmptyDependencyListBlocksACrossPartImport
       - internal/app.TestArchitectureCheckStatuses
@@ -4061,8 +4072,19 @@ features:
       - internal/app/architecture_commits_extreme.go
       - internal/constitution/project_architecture.go
       - internal/architectureworkspace/logic.go
+      - internal/architectureworkspace/projection.go
+      - internal/archconform/compile.go
+      - internal/architecturereview/review.html
       - internal/webboard/page/app.js
     tests:
+      - internal/archconform.TestCompileWritesTheFactsFromTheCode
+      - internal/archconform.TestCompileAgreesWithTheCheckOnRandomGroupings
+      - internal/archconform.TestCompiledContractDoesNotWidenThroughAncestors
+      - internal/app.TestSubmitCompilesTheDraftFromTheCode
+      - internal/app.TestAcceptanceHoldsACompiledArchitectureToItsFacts
+      - internal/app.TestSubmitAnswerSaysWhatMarshalWrote
+      - internal/architectureworkspace.TestCompiledDetailsKeepTheirLabelsThroughRedaction
+      - internal/architecturereview.TestPageLabelsExtractedAndStatedText
       - internal/app.TestProjectBaselineUsesGitIgnores
       - internal/proposalmcp.TestContractSubmissionSchemaNamesFields
       - internal/app.TestProjectContractReadPagesRichArchitecture

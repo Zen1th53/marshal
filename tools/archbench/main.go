@@ -10,6 +10,11 @@
 //	archbench check <repo> <contract.json> [commit] whole-tree check of a contract
 //	archbench admit <repo> <contract.json> [commit] what submit would refuse: paths listed
 //	                                                twice, source no part owns
+//	archbench submit <repo> <draft.json> <out.json> [commit]
+//	                                                compile a draft as submit does: Marshal
+//	                                                writes the dependencies; the result is
+//	                                                checked and compared with the check's
+//	                                                own view of the code
 //	archbench fixture <name> <dir>                  write a fixture of the built-in corpus
 //	archbench fixtures                              list the built-in corpus
 package main
@@ -43,6 +48,8 @@ func main() {
 		err = check(args[0], args[1], optional(args, 2, "HEAD"))
 	case cmd == "admit" && (len(args) == 2 || len(args) == 3):
 		err = admit(args[0], args[1], optional(args, 2, "HEAD"))
+	case cmd == "submit" && (len(args) == 3 || len(args) == 4):
+		err = submit(args[0], args[1], args[2], optional(args, 3, "HEAD"))
 	case cmd == "fixture" && len(args) == 2:
 		err = writeFixture(args[0], args[1])
 	case cmd == "fixtures" && len(args) == 0:
@@ -59,7 +66,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: archbench dump <repo> <out.json> [commit] | check <repo> <contract.json> [commit] | admit <repo> <contract.json> [commit] | fixture <name> <dir> | fixtures")
+	fmt.Fprintln(os.Stderr, "usage: archbench dump <repo> <out.json> [commit] | check <repo> <contract.json> [commit] | admit <repo> <contract.json> [commit] | submit <repo> <draft.json> <out.json> [commit] | fixture <name> <dir> | fixtures")
 	os.Exit(2)
 }
 
@@ -297,6 +304,129 @@ func admitContract(c projectcontext.Contract, tree archconform.Tree) (admitOut, 
 	}
 	out.Admitted = len(out.Problems) == 0
 	return out, nil
+}
+
+// submitOut is what compiling a draft gave, and how the dependencies Marshal
+// wrote compare with the uses the check itself reports for the same grouping
+// when nothing is declared.
+type submitOut struct {
+	Admitted bool     `json:"admitted"`
+	Problems []string `json:"problems"`
+	// Typed is how many dependencies the draft typed.
+	Typed        int      `json:"typed_dependencies"`
+	Dependencies int      `json:"dependencies"`
+	Added        int      `json:"added"`
+	Dropped      int      `json:"dropped"`
+	DroppedFirst []string `json:"dropped_first"`
+	Planned      int      `json:"planned"`
+	// Against the check: dependencies with no use behind them (unbacked)
+	// and uses with no dependency (missing). Both are 0 by construction.
+	TruePositive int     `json:"true_positive"`
+	Unbacked     int     `json:"unbacked"`
+	Missing      int     `json:"missing"`
+	Precision    float64 `json:"precision"`
+	Recall       float64 `json:"recall"`
+	// Bytes is the compiled contract as JSON; Limit the submission cap.
+	Bytes         int                `json:"bytes"`
+	Limit         int                `json:"limit"`
+	OverLimit     bool               `json:"over_limit"`
+	Status        archconform.Status `json:"status"`
+	Failures      map[string]int     `json:"failures"`
+	UnknownCounts map[string]int     `json:"unknown_counts"`
+	Snapshot      string             `json:"snapshot"`
+	Seconds       float64            `json:"seconds"`
+}
+
+func submit(repo, draftPath, outPath, commit string) error {
+	c, err := readContract(draftPath)
+	if err != nil {
+		return err
+	}
+	tree, err := commitTree(context.Background(), repo, commit)
+	if err != nil {
+		return err
+	}
+	out, compiled, err := submitContract(c, tree)
+	if err != nil {
+		return err
+	}
+	raw, err := json.Marshal(compiled)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(outPath, raw, 0o644); err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(out)
+}
+
+func submitContract(c projectcontext.Contract, tree archconform.Tree) (submitOut, projectcontext.Contract, error) {
+	started := time.Now()
+	x, err := archconform.Extract(tree, archconform.ExtractOptions{Names: true})
+	if err != nil {
+		return submitOut{}, c, err
+	}
+	compilation, err := archconform.CompileExtraction(c, x)
+	if err != nil {
+		return submitOut{}, c, err
+	}
+	out := submitOut{Problems: compilation.Admission.Problems(), Dependencies: compilation.Dependencies, Added: len(compilation.Added), Dropped: len(compilation.Dropped), DroppedFirst: []string{},
+		Planned: len(compilation.Planned), Bytes: compilation.Bytes, Limit: projectcontext.MaximumContractSubmissionBytes, Status: compilation.Report.Status,
+		Failures: map[string]int{}, UnknownCounts: compilation.Report.UnknownCounts, Snapshot: x.Snapshot().Digest()}
+	out.Admitted, out.OverLimit = len(out.Problems) == 0, out.Bytes > out.Limit
+	for _, v := range c.Components {
+		if !v.Removed {
+			out.Typed += len(v.Dependencies)
+		}
+	}
+	for _, p := range compilation.Dropped[:min(8, len(compilation.Dropped))] {
+		out.DroppedFirst = append(out.DroppedFirst, p.String())
+	}
+	for _, f := range compilation.Report.Findings {
+		out.Failures[f.Kind]++
+	}
+	// The check's own view: the same grouping with nothing declared reports
+	// every use as undeclared.
+	bare := compilation.Contract
+	bare.Components = append([]projectcontext.Component(nil), bare.Components...)
+	for i := range bare.Components {
+		bare.Components[i].Dependencies, bare.Components[i].PlannedDependencies = nil, nil
+	}
+	report, err := archconform.CheckExtraction(bare, x)
+	if err != nil {
+		return out, compilation.Contract, err
+	}
+	seen := map[archconform.Pair]bool{}
+	for _, f := range report.Edges {
+		seen[archconform.Pair{From: f.Part, To: f.Uses}] = true
+	}
+	declared := map[archconform.Pair]bool{}
+	for _, v := range compilation.Contract.Components {
+		for _, d := range v.Dependencies {
+			declared[archconform.Pair{From: v.ID, To: d}] = true
+		}
+	}
+	for p := range declared {
+		if seen[p] {
+			out.TruePositive++
+		} else {
+			out.Unbacked++
+		}
+	}
+	for p := range seen {
+		if !declared[p] {
+			out.Missing++
+		}
+	}
+	out.Precision, out.Recall = 1, 1
+	if n := out.TruePositive + out.Unbacked; n > 0 {
+		out.Precision = float64(out.TruePositive) / float64(n)
+	}
+	if n := out.TruePositive + out.Missing; n > 0 {
+		out.Recall = float64(out.TruePositive) / float64(n)
+	}
+	out.Seconds = time.Since(started).Seconds()
+	return out, compilation.Contract, nil
 }
 
 func checkContract(c projectcontext.Contract, tree archconform.Tree) (checkOut, error) {

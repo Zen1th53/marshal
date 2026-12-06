@@ -135,6 +135,11 @@ type ProjectContractSubmission struct {
 	Action          string                  `json:"action"`
 	ExpectedVersion int64                   `json:"expected_version"`
 	Contract        projectcontext.Contract `json:"contract"`
+	// DraftDigest identifies the draft as it was submitted, before Marshal
+	// wrote the structural facts into it, so the same submission sent again
+	// is recognised without compiling it a second time. Marshal writes it;
+	// a draft journaled before this field has none.
+	DraftDigest string `json:"draft_digest,omitempty"`
 }
 type ProjectContractApprovalBinding struct {
 	ProposalDigest  string `json:"proposal_digest"`

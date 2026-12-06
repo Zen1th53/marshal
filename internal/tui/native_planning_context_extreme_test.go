@@ -529,7 +529,10 @@ func TestNativePlanningCompleteLargeContextReadAndOversizeRefusal(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	padding := 11717 - len(base.Context)
+	// The accepted contract carries the facts Marshal wrote into it; its
+	// quotes are escaped once more on the wire, so the context that still
+	// fits one page is a little under the page size.
+	padding := 11680 - len(base.Context)
 	if padding <= 0 {
 		t.Fatalf("fixture baseline unexpectedly large: %d", len(base.Context))
 	}

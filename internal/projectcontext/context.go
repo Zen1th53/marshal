@@ -75,6 +75,32 @@ type Component struct {
 	// a value a model types is replaced. Omitting it preserves the digest of
 	// contracts accepted before this field.
 	SourceFiles int `json:"source_files,omitempty"`
+	// PlannedDependencies are parts this component will use once planned
+	// work is built, and does not use in the code yet. A model or the owner
+	// states them, in a compiled contract only; they allow the use exactly
+	// as a dependency does, so the work can be built, and are never checked
+	// against the code. Marshal moves one to Dependencies when the code has
+	// the import. Omitting it preserves the digest of contracts accepted
+	// before this field.
+	PlannedDependencies []string `json:"planned_dependencies,omitempty"`
+}
+
+// Uses are the parts a component may use: its dependencies and the planned
+// ones, each once, in order.
+func (v Component) Uses() []string {
+	if len(v.PlannedDependencies) == 0 {
+		return v.Dependencies
+	}
+	seen := map[string]bool{}
+	out := make([]string, 0, len(v.Dependencies)+len(v.PlannedDependencies))
+	for _, d := range append(append([]string(nil), v.Dependencies...), v.PlannedDependencies...) {
+		if !seen[d] {
+			seen[d] = true
+			out = append(out, d)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // Connection describes what flows over a declared component dependency.
@@ -451,6 +477,10 @@ func (c Contract) Canonical() (Contract, error) {
 		if v.SourceFiles < 0 {
 			return c, ErrInvalid
 		}
+		v.PlannedDependencies = canonicalSet(v.PlannedDependencies)
+		if len(v.PlannedDependencies) > 0 && c.Compiled == nil {
+			return c, fmt.Errorf("%w: component %q states planned_dependencies, which only a compiled contract holds", ErrInvalid, v.ID)
+		}
 	}
 	if c.Compiled != nil {
 		if c.Compiled.Engine < 1 || !utf8.ValidString(c.Compiled.Snapshot) || strings.ContainsRune(c.Compiled.Snapshot, 0) {
@@ -472,11 +502,27 @@ func (c Contract) Canonical() (Contract, error) {
 			depEdges[v.ID+"\x00"+dep] = true
 		}
 	}
+	for _, v := range c.Components {
+		for _, dep := range v.PlannedDependencies {
+			switch {
+			case v.Removed || !activeComponents[dep] || dep == v.ID:
+				return c, fmt.Errorf("%w: component %q planned dependency %q must name another active component", ErrInvalid, v.ID, dep)
+			case depEdges[v.ID+"\x00"+dep]:
+				return c, fmt.Errorf("%w: component %q lists %q as a dependency and as a planned dependency", ErrInvalid, v.ID, dep)
+			}
+		}
+	}
 	if len(c.Connections) > 0 {
 		c.Connections = append([]Connection(nil), c.Connections...)
 		seenConn := map[string]bool{}
 		for _, conn := range c.Connections {
 			key := conn.From + "\x00" + conn.To
+			// Only a compiled contract tells its connections apart by kind.
+			// A legacy contract keeps the rule it was accepted under: every
+			// connection describes a declared dependency.
+			if conn.Kind != "" && c.Compiled == nil {
+				return c, fmt.Errorf("%w: connection %q has kind %q, which only a compiled contract holds", ErrInvalid, conn.ID(), conn.Kind)
+			}
 			switch conn.Kind {
 			case "", ConnectionImport:
 				// A connection without a kind, or an import connection,
@@ -908,7 +954,7 @@ func HierarchyProblem(components []Component) string {
 		return false
 	}
 	for _, v := range components {
-		for _, dep := range v.Dependencies {
+		for _, dep := range append(append([]string(nil), v.Dependencies...), v.PlannedDependencies...) {
 			if dep != v.ID && (contains(dep, v.ID) || contains(v.ID, dep)) {
 				return fmt.Sprintf("component %q depends on %q, which contains it or is inside it; dependencies join separate parts", v.ID, dep)
 			}

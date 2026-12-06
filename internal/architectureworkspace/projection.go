@@ -94,6 +94,12 @@ type PartDetail struct {
 	Purpose string   `json:"purpose,omitempty"`
 	Files   []string `json:"files,omitempty"`
 	Parent  string   `json:"parent,omitempty"`
+	// Compiled marks a part of a compiled architecture: its dependencies
+	// and its source-file count are Marshal's own, read from the code, and
+	// its purpose is a model's or the owner's words. SourceFiles is that
+	// count.
+	Compiled    bool `json:"compiled,omitempty"`
+	SourceFiles int  `json:"source_files,omitempty"`
 }
 
 // ConnectionDetail is one accepted connection as the diagram details panel shows it.
@@ -102,6 +108,28 @@ type ConnectionDetail struct {
 	To       string `json:"to"`
 	Carries  string `json:"carries,omitempty"`
 	Protocol string `json:"protocol,omitempty"`
+	// Origin and Imports are a compiled architecture's: where the
+	// connection comes from (extracted from the code, planned, or stated)
+	// and the imported names Marshal read. Stated is true when Carries and
+	// Protocol are a model's or the owner's words and not Marshal's.
+	Origin  string `json:"origin,omitempty"`
+	Imports string `json:"imports,omitempty"`
+	Stated  bool   `json:"stated,omitempty"`
+}
+
+// connectionDetail is the details-panel view of one drawn connection. What
+// Marshal extracted is kept apart from what a model stated, so the panel can
+// label each.
+func connectionDetail(edge projectcontext.ContractConnection) ConnectionDetail {
+	d := ConnectionDetail{From: edge.From, To: edge.To, Carries: edge.Carries, Protocol: edge.Protocol, Origin: edge.Origin, Imports: edge.Imports}
+	if edge.Origin != "" && edge.Kind != projectcontext.ConnectionImport {
+		d.Stated = edge.Carries != "" || edge.Protocol != ""
+	}
+	if edge.Origin == projectcontext.OriginExtracted && edge.Kind == projectcontext.ConnectionImport {
+		// Marshal's own words are shown once, as the extracted line.
+		d.Carries, d.Protocol = "", ""
+	}
+	return d
 }
 
 func Project(c projectcontext.Contract, observations []Finding) (Snapshot, error) {
@@ -155,10 +183,14 @@ func (s *Snapshot) RedactDetails(redact func(string) string) {
 		for i, f := range p.Files {
 			files[i] = redact(f)
 		}
-		s.Parts[id] = PartDetail{Kind: p.Kind, Purpose: redact(p.Purpose), Files: files, Parent: redact(p.Parent)}
+		p.Purpose, p.Files, p.Parent = redact(p.Purpose), files, redact(p.Parent)
+		s.Parts[id] = p
 	}
 	for id, c := range s.Connections {
-		s.Connections[id] = ConnectionDetail{From: redact(c.From), To: redact(c.To), Carries: redact(c.Carries), Protocol: redact(c.Protocol)}
+		// Imported names come from the code and are redacted like any
+		// other text; where a connection comes from is not text.
+		c.From, c.To, c.Carries, c.Protocol, c.Imports = redact(c.From), redact(c.To), redact(c.Carries), redact(c.Protocol), redact(c.Imports)
+		s.Connections[id] = c
 	}
 	s.Layouts = redactCaptions(s.Layouts, redact)
 	if s.Logic != nil {
@@ -216,8 +248,8 @@ func ProjectDiagram(c projectcontext.Contract, observations []Finding) Snapshot 
 		_, from := parents[edge.From]
 		_, to := parents[edge.To]
 		if from && to {
-			edges[edge.ID()] = edge
-			out.Connections[edge.ID()] = ConnectionDetail{From: edge.From, To: edge.To, Carries: edge.Carries, Protocol: edge.Protocol}
+			edges[edge.ID()] = edge.Connection
+			out.Connections[edge.ID()] = connectionDetail(edge)
 		}
 	}
 	for _, part := range c.Components {
@@ -228,7 +260,7 @@ func ProjectDiagram(c projectcontext.Contract, observations []Finding) Snapshot 
 		if areaIDs[part.ID] {
 			kind = "area"
 		}
-		out.Parts[part.ID] = PartDetail{Kind: kind, Purpose: part.Responsibility, Files: part.Paths, Parent: part.Parent}
+		out.Parts[part.ID] = PartDetail{Kind: kind, Purpose: part.Responsibility, Files: part.Paths, Parent: part.Parent, Compiled: c.Compiled != nil, SourceFiles: part.SourceFiles}
 	}
 	for id, parent := range parents {
 		out.Members[parent] = append(out.Members[parent], id)
