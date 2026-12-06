@@ -72,7 +72,8 @@ func retryArmStatus(b boardmodel.Board, id string) string {
 	if row, ok := taskRow(b, id); ok {
 		title = row.Title
 	}
-	return "Retry " + cleanBoard(id) + " “" + cleanBoard(title) + "” in a fresh session? Enter retries · any other key cancels"
+	// The keys before the title, which can be long.
+	return "Retry " + cleanBoard(id) + " in a fresh session? Enter retries · any other key cancels. “" + cleanBoard(title) + "”"
 }
 
 // handleRetryKey takes the next key once r has armed a stuck task's retry:

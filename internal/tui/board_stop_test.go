@@ -13,15 +13,23 @@ import (
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
 
-// A stopped execution (the panel's "stopped: …" note) is a stop too.
+// A stopped execution (the panel's "stopped: …" note) is a stop too. The
+// home's notice names no Enter: Enter opens the chat there, and From you
+// names the key that moves the run on. A one-row footer (the views) names
+// the key before the reason.
 func TestBoardRunStoppedNotice(t *testing.T) {
 	w, _ := boardWorkspace(t)
 	p := newMarshalPanel("R-7f3a", "codex", fakeRun(), "stopped: worker codex exited 2")
 	p.Stopped = true
 	w.setMarshalPanel(p)
 	got := plainFrame(w, 170, 45)
-	if !strings.Contains(got, "paused") || !strings.Contains(got, "▮ stopped · The run stopped unexpectedly. · Enter: try again") || strings.Contains(got, "worker codex exited 2") {
+	if !strings.Contains(got, "paused") || !strings.Contains(got, "▮ stopped · The run stopped unexpectedly.") || strings.Contains(got, "Enter: try again") || strings.Contains(got, "worker codex exited 2") {
 		t.Fatalf("stopped notice:\n%s", got)
+	}
+	v := w.stopVisual(p)
+	stop, ok := v.stopNotice()
+	if line := StripANSI(v.stopLine(stop)); !ok || line != "▮ stopped · Enter: try again · The run stopped unexpectedly." {
+		t.Fatalf("footer stop line = %q", line)
 	}
 }
 

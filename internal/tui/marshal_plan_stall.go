@@ -105,9 +105,8 @@ func (w *Workspace) stallSince(key, reason string, now time.Time) *planStall {
 	return &planStall{since: s.since, reason: reason}
 }
 
-// stallAsk is the owner's line for an overdue stall; the Board keeps an
-// ask within 72 characters, so the reason is a short sentence with the
-// time in it.
+// stallAsk is the owner's line for an overdue stall: a short sentence with
+// the time in it.
 func stallAsk(s *planStall, now time.Time) string {
 	return fmt.Sprintf(s.reason, goalElapsed(now.Sub(s.since))) + ": open the Marshal chat"
 }

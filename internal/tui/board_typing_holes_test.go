@@ -233,7 +233,7 @@ func TestBoardYesAsksBeforeItsStep(t *testing.T) {
 	if got := log.String(); got != "" {
 		t.Fatalf("y acted without asking: %s", got)
 	}
-	if !strings.Contains(quitOutput(w), "⏎ does it") {
+	if !strings.Contains(quitOutput(w), "Wait a moment, then ⏎ to ") {
 		t.Fatalf("y did not ask: %q", quitOutput(w))
 	}
 	w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter, At: c.now.Add(100 * time.Millisecond)})
@@ -283,7 +283,7 @@ func TestStaleStepNotesClearWhenFromYouChanges(t *testing.T) {
 	if before == "" {
 		t.Fatal("the Board showed no From-you line")
 	}
-	prompt := "Merge T1? Wait a moment, then ⏎ does it · any other key: nothing is done"
+	prompt := keyStepAsk("merge T1")
 	w.setOutput(prompt, false)
 	w.typing.ask = &keyAsk{label: "merge T1", act: func() { t.Fatal("the old step ran") }, prompt: prompt}
 	w.renderFullView()

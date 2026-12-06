@@ -106,7 +106,7 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 			s.mu.Lock()
 			s.planArmed, s.archArmed, s.planArm = d.key, shown, w.armKey(event)
 			s.mu.Unlock()
-			w.memoryAnswer("Press Enter again a moment later to accept this architecture as the card shows it. Any other key cancels.", false)
+			w.memoryAnswer(acceptArchitectureAsk, false)
 			w.requestRepaint()
 			return true
 		case isRune(event, 'a'):
@@ -130,7 +130,7 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 			s.mu.Lock()
 			s.planArmed, s.planArm = d.key, w.armKey(event)
 			s.mu.Unlock()
-			w.memoryAnswer("Press Enter again a moment later to send “"+d.gate.reply+"” to the Marshal as your reply. Any other key cancels.", false)
+			w.memoryAnswer(sendReplyAsk(d.gate.reply), false)
 			return true
 		case isRune(event, '7'):
 			if !w.switchBodyView(event) {
@@ -195,7 +195,7 @@ func (w *Workspace) handleV2PauseKey(event KeyEvent, z v2Pause) bool {
 func (w *Workspace) armRunStop(event KeyEvent) {
 	ui := &w.boardUI
 	ui.decisionStop, ui.stopArm = true, w.armKey(event)
-	w.setOutput("Stop the run? Press Enter a moment later to stop it (the run and its work are kept, and /marshal resume continues it). Any other key cancels.", false)
+	w.setOutput(stopRunAsk, false)
 }
 
 // runPauseAction is shared by terminal controls and named web actions; the
@@ -286,3 +286,15 @@ func (w *Workspace) copyCardLink(link string) {
 }
 
 func isRune(event KeyEvent, r rune) bool { return event.Type == KeyRune && event.Rune == r }
+
+// The questions a card's key asks. Each names its key before the detail, so
+// a pane that cuts the line still shows what to press.
+const (
+	acceptArchitectureAsk = "Press Enter again a moment later to accept this architecture as the card shows it. Any other key cancels."
+	stopRunAsk            = "Stop the run? Press Enter a moment later to stop it (the run and its work are kept, and /marshal resume continues it). Any other key cancels."
+)
+
+// sendReplyAsk is the question before a card sends reply to the Marshal.
+func sendReplyAsk(reply string) string {
+	return "Press Enter again a moment later to send “" + reply + "” to the Marshal as your reply. Any other key cancels."
+}

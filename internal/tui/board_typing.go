@@ -63,7 +63,7 @@ const (
 )
 
 // boardTypedNote is the footer while typed text is dropped.
-const boardTypedNote = "Typing does nothing on the Board, and nothing was done: s opens the line to the Marshal, then type."
+const boardTypedNote = "Typing does nothing on the Board: press s, then type to the Marshal. Nothing was done."
 
 // boardTyping is what the Board knows of recent keys; the input loop alone
 // reads and writes it.
@@ -447,8 +447,8 @@ type paletteStop struct {
 // as their keys do (q, s, Enter), so a filter typed into the palette and an
 // Enter never stop anything. Ctrl+X asks too: a second Ctrl+X stops.
 var paletteStops = map[string]string{
-	"/quit":     "Stop everything? The Marshal, its chat, every worker and the Web Board end. Wait a moment, then ⏎ stops everything · any other key stays",
-	"/stop all": "Stop all workers? The Marshal, its chat and the run stay. Wait a moment, then ⏎ stops them · any other key keeps them",
+	"/quit":     stopEverythingAsk,
+	"/stop all": "Stop all workers? Wait a moment, then ⏎ stops them · any other key keeps them. The Marshal, its chat and the run stay.",
 }
 
 // askPaletteStop asks before a stop chosen in the palette with event (its
@@ -511,9 +511,16 @@ func (w *Workspace) askKeyStep(event KeyEvent, label string, act func()) {
 	if label == "" {
 		label = "do the step From you names"
 	}
-	prompt := strings.ToUpper(label[:1]) + label[1:] + "? Wait a moment, then ⏎ does it · any other key: nothing is done"
+	prompt := keyStepAsk(label)
 	w.typing.ask = &keyAsk{arm: keyArm{armed: true, at: event.At.Add(keySettle), keys: w.typing.keys}, label: label, act: act, prompt: prompt}
 	w.setOutput(prompt, false)
+}
+
+// keyStepAsk is the question before the step label names. The key comes
+// first: a long label ("tell the Marshal what to change") pushed it past the
+// edge of a 90-column pane.
+func keyStepAsk(label string) string {
+	return "Wait a moment, then ⏎ to " + label + " · any other key: nothing is done"
 }
 
 // handleKeyAsk answers the step a key asked about: a deliberate Enter does

@@ -26,14 +26,21 @@ func TestBoardModeReportsEffectiveTierSeparately(t *testing.T) {
 		t.Fatal(m.Reasons)
 	}
 	text := homeMode(m)
-	for _, want := range []string{Edition(), "effective ultra", "recorded standard", "plan serial", "cap 1"} {
+	// Plain words only: none of the internal field names a v0.4.12 trial
+	// could not read ("entitlement active · preference on · effective ultra").
+	for _, jargon := range []string{"entitlement", "preference", "effective", "delegation", "request", "recorded", "unknown"} {
+		if strings.Contains(text, jargon) {
+			t.Fatalf("the Execution line says %q: %s", jargon, text)
+		}
+	}
+	for _, want := range []string{"parallel workers on, one at a time in this run", "this plan runs one task at a time", "this run started with one worker at a time"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q: %s", want, text)
 		}
 	}
 	v := boardVisual{theme: NewTheme(ThemeNoColor, true, false)}
 	rendered := strings.Join(renderHome(v, b, homePrimary{}, 132, 24), "\n")
-	for _, want := range []string{"Execution:", "effective ultra", "plan serial", "approved plan requires serial work"} {
+	for _, want := range []string{"Execution:", "parallel workers on", "this plan runs one task at a time", "approved plan requires serial work"} {
 		if !strings.Contains(rendered, want) {
 			t.Fatalf("missing %q on home: %s", want, rendered)
 		}

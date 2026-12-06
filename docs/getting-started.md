@@ -98,7 +98,7 @@ The top line changes to `PLANNING` and *Now* says what the Marshal is doing. The
 
 ## 5. Confirm the requirements and accept the architecture
 
-The Marshal reads your repository, asks questions only where the answer changes the plan, and fills a **requirements card** on the Web Board. Confirm all answers there, or press `y` on the Board (not `Enter`, which opens the chat); `e` then a line's letter edits one line. The *From you* line shows both keys: `requirements … — y confirm all · e edits a line`.
+The Marshal reads your repository, asks questions only where the answer changes the plan, and fills a **requirements card** on the Web Board. Confirm all answers there, or press `y` on the Board (not `Enter`, which opens the chat); `e` then a line's letter edits one line. The *From you* line shows both keys: `requirements … — y confirm all · e edits a line`. Typing `confirm all` in the Marshal chat confirms the same card: the Board closes it and does not ask again.
 
 Then it drafts the architecture. The top line says `YOUR TURN` and *From you* says `architecture waits for your Accept — open the web to decide (w) · o decides here`. On the Board's architecture card (`o`) or the Web Board's **Accept architecture** card:
 
@@ -158,7 +158,7 @@ When all tasks pass review and verification:
 - The top line says `DONE`.
 - The chat receives a `[Marshal] The run closed: …` message.
 - You can review the completed commits with standard Git commands (`git log`, `git diff HEAD~1`).
-- Press `q`, `Ctrl+C` twice, or type `/exit` in the command line to leave the Board. While work still runs, a run is open, the Marshal chat is open, or another terminal shows the Board, `q` asks first: `Enter` detaches this terminal and everything keeps running (run `marshal` to return); `s`, then `Enter` a moment later, stops everything. Text typed on the Board while the line to the Marshal is closed never runs as keys. Closing the terminal window also leaves Marshal running in the background.
+- Press `q`, `Ctrl+C` twice, or type `/exit` in the command line to leave the Board. While work still runs, a run is open, the Marshal chat is open, or another terminal shows the Board, `q` asks first: `Enter` detaches this terminal and everything keeps running (the shell then prints the command that returns: `marshal` in this folder, or the full path of the program you started); `s`, then `Enter` a moment later, stops everything. Text typed on the Board while the line to the Marshal is closed never runs as keys. Closing the terminal window also leaves Marshal running in the background.
 
 All keys and screens: [The Board and keys](board-and-keys.md).
 
