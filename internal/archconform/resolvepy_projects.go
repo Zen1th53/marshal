@@ -13,40 +13,79 @@ type pyWorkspace struct {
 	Exclude []string
 }
 
-type pyHatchEnvironment struct {
-	Workspace struct {
-		Members []any
-		Exclude []string
-	}
+func (p *pyProject) readWorkspace(raw any) {
+	view := pyTOMLView{raw: raw}
+	workspace := pyWorkspace{Members: view.strings("members"), Exclude: view.strings("exclude")}
+	p.addWorkspace(workspace, view.opaque)
 }
 
-func pyHatchWorkspace(envs map[string]pyHatchEnvironment) pyWorkspace {
-	selected := envs["default"].Workspace
-	if len(selected.Members) == 0 {
-		for _, env := range envs {
-			if len(env.Workspace.Members) == 0 {
-				continue
+func (p *pyProject) readHatchWorkspace(raw any) {
+	if raw == nil {
+		return
+	}
+	envs, ok := raw.(*pyTOMLTable)
+	if !ok {
+		p.opaqueWorkspace = true
+		return
+	}
+	read := func(raw any) (pyWorkspace, bool) {
+		env := pyTOMLView{raw: raw}
+		view := pyTOMLView{raw: env.get("workspace")}
+		workspace := pyWorkspace{Exclude: view.strings("exclude")}
+		for _, entry := range view.array("members") {
+			switch member := entry.(type) {
+			case string:
+				workspace.Members = append(workspace.Members, member)
+			case *pyTOMLTable:
+				path := pyTOMLView{raw: member}
+				if dir := path.string("path"); dir != "" {
+					workspace.Members = append(workspace.Members, dir)
+				} else {
+					view.opaque = true
+				}
+			default:
+				view.opaque = true
 			}
-			if len(selected.Members) != 0 {
-				// Without a default, several distinct environments do not
-				// establish one shared search path for this project.
-				return pyWorkspace{}
-			}
-			selected = env.Workspace
+		}
+		return workspace, env.opaque || view.opaque
+	}
+	if workspace, opaque := read(envs.fields["default"]); len(workspace.Members) != 0 || opaque {
+		p.addWorkspace(workspace, opaque)
+		return
+	}
+	var selected pyWorkspace
+	var ambiguous bool
+	for name, env := range envs.fields {
+		if name == "default" {
+			continue
+		}
+		workspace, opaque := read(env)
+		ambiguous = ambiguous || opaque
+		if len(workspace.Members) == 0 {
+			continue
+		}
+		if len(selected.Members) != 0 {
+			ambiguous = true
+			break
+		}
+		selected = workspace
+	}
+	p.addWorkspace(selected, ambiguous)
+}
+
+func (p *pyProject) addWorkspace(workspace pyWorkspace, opaque bool) {
+	for _, patterns := range [][]string{workspace.Members, workspace.Exclude} {
+		for _, pattern := range patterns {
+			_, err := path.Match(pattern, "")
+			opaque = opaque || err != nil || pattern == "" || path.IsAbs(pattern) ||
+				path.Clean(pattern) == ".." || strings.HasPrefix(path.Clean(pattern), "../")
 		}
 	}
-	workspace := pyWorkspace{Exclude: selected.Exclude}
-	for _, member := range selected.Members {
-		switch entry := member.(type) {
-		case string:
-			workspace.Members = append(workspace.Members, entry)
-		case map[string]any:
-			if dir, ok := entry["path"].(string); ok {
-				workspace.Members = append(workspace.Members, dir)
-			}
-		}
+	if opaque {
+		p.opaqueWorkspace = true
+	} else if len(workspace.Members) > 0 {
+		p.workspaces = append(p.workspaces, workspace)
 	}
-	return workspace
 }
 
 // A repository path may leave an individual project, but cannot leave the
@@ -113,6 +152,7 @@ func (s *Snapshot) pyLinkProjects() {
 	projects := s.py.projects
 	links := make(map[*pyProject][]*pyProject)
 	for _, project := range projects {
+		s.py.hasOpaqueWorkspace = s.py.hasOpaqueWorkspace || project.opaqueWorkspace
 		for _, rel := range project.dependencies {
 			if dep := projects[pyRepositoryPath(project.dir, rel)]; dep != nil {
 				links[project] = append(links[project], dep)
@@ -151,6 +191,9 @@ func (s *Snapshot) pyLinkProjects() {
 			}
 			seen[dep] = true
 			project.installed = append(project.installed, dep.pyInstallRoots()...)
+			if dep.opaqueRoots || dep.opaqueDependencies || dep.opaqueWorkspace || len(dep.opaqueNames) != 0 {
+				project.linkedOpaque = append(project.linkedOpaque, dep)
+			}
 			queue = append(queue, links[dep]...)
 		}
 	}
@@ -182,4 +225,54 @@ func (p *pyProject) pyInstallRoots() []pySearchRoot {
 		}
 	}
 	return p.roots
+}
+
+func (p *pyProject) addOpaqueName(name string) {
+	if name == "" {
+		return
+	}
+	if p.opaqueNames == nil {
+		p.opaqueNames = map[string]bool{}
+	}
+	p.opaqueNames[name] = true
+}
+
+func (py *pyIndex) metadataMayExpose(p *pyProject, cfg pyTestConfig, name string) bool {
+	owners := py.potential[name]
+	mayExpose := func(project *pyProject) bool {
+		return project.opaqueNames[name] ||
+			len(owners) > 0 && project.opaqueDependencies ||
+			project.opaqueRoots && slices.Contains(owners, project.dir)
+	}
+	if mayExpose(p) || cfg.opaque && len(owners) > 0 {
+		return true
+	}
+	for _, dep := range p.linkedOpaque {
+		if mayExpose(dep) || dep.opaqueWorkspace && pyWorkspaceContains(owners, dep.dir) {
+			return true
+		}
+	}
+	if len(owners) != 0 && py.hasOpaqueWorkspace {
+		for dir := p.dir; ; dir = path.Dir(dir) {
+			if workspace := py.projects[dir]; workspace != nil && workspace.opaqueWorkspace && pyWorkspaceContains(owners, dir) {
+				return true
+			}
+			if dir == "." {
+				break
+			}
+		}
+	}
+	return false
+}
+
+func pyWorkspaceContains(owners []string, dir string) bool {
+	if dir == "." {
+		return len(owners) > 0
+	}
+	for _, owner := range owners {
+		if owner == dir || strings.HasPrefix(owner, dir+"/") {
+			return true
+		}
+	}
+	return false
 }

@@ -10,11 +10,12 @@ import (
 type pyTestOptions struct {
 	Pythonpath  any
 	Addopts     any
-	PythonFiles any `toml:"python_files"`
+	PythonFiles any
 	Testpaths   any
 }
 
 type pyTestConfig struct {
+	opaque   bool
 	priority int
 	paths    []string
 	mode     string
@@ -60,27 +61,35 @@ func (s *Snapshot) pyReadTestINI(dir, filename, text string) {
 		}
 	}
 	if found || filename == "pytest.ini" || filename == ".pytest.ini" {
-		s.pyAddTestConfig(dir, pyTestOptions{values["pythonpath"], values["addopts"], values["python_files"], values["testpaths"]}, priority)
+		s.pyAddTestConfig(dir, pyTestOptions{values["pythonpath"], values["addopts"], values["python_files"], values["testpaths"]}, priority, false)
 	}
 }
 
-func (s *Snapshot) pyAddTestConfig(dir string, options pyTestOptions, priority int) {
+func (s *Snapshot) pyAddTestConfig(dir string, options pyTestOptions, priority int, opaque bool) {
 	if current, ok := s.py.testConfigs[dir]; ok && current.priority > priority {
 		return
 	}
-	cfg := pyTestConfig{priority: priority, mode: "prepend", patterns: pyTestWords(options.PythonFiles)}
-	for _, rel := range pyTestWords(options.Pythonpath) {
+	patterns, patternsOK := pyTestWords(options.PythonFiles)
+	paths, pathsOK := pyTestWords(options.Pythonpath)
+	testpaths, testpathsOK := pyTestWords(options.Testpaths)
+	args, argsOK := pyTestWords(options.Addopts)
+	cfg := pyTestConfig{
+		priority: priority,
+		mode:     "prepend",
+		patterns: patterns,
+		opaque:   opaque || !patternsOK || !pathsOK || !testpathsOK || !argsOK,
+	}
+	for _, rel := range paths {
 		root := pyRepositoryPath(dir, rel)
 		if root != "" && s.py.dirs[root] && !slices.Contains(cfg.paths, root) {
 			cfg.paths = append(cfg.paths, root)
 		}
 	}
-	for _, rel := range pyTestWords(options.Testpaths) {
+	for _, rel := range testpaths {
 		if entry := pyRepositoryPath(dir, rel); entry != "" {
 			cfg.testDirs = append(cfg.testDirs, entry)
 		}
 	}
-	args := pyTestWords(options.Addopts)
 	for i, arg := range args {
 		if mode, ok := strings.CutPrefix(arg, "--import-mode="); ok {
 			cfg.mode = mode
@@ -91,16 +100,12 @@ func (s *Snapshot) pyAddTestConfig(dir string, options pyTestOptions, priority i
 	s.py.testConfigs[dir] = cfg
 }
 
-func pyTestWords(raw any) []string {
+func pyTestWords(raw any) ([]string, bool) {
 	switch value := raw.(type) {
+	case nil:
+		return nil, true
 	case []any:
-		var words []string
-		for _, entry := range value {
-			if word, ok := entry.(string); ok {
-				words = append(words, word)
-			}
-		}
-		return words
+		return pyTOMLStrings(value)
 	case string:
 		var words []string
 		var word strings.Builder
@@ -131,14 +136,14 @@ func pyTestWords(raw any) []string {
 			}
 		}
 		if quote != 0 || escaped {
-			return nil
+			return nil, false
 		}
 		if word.Len() > 0 {
 			words = append(words, word.String())
 		}
-		return words
+		return words, true
 	}
-	return nil
+	return nil, false
 }
 
 func (s *Snapshot) pyTestBase(file string) string {

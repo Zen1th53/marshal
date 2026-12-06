@@ -65,7 +65,7 @@ func (s *Snapshot) pyScanLiteralPaths(file, text string, tokens []pyToken, impor
 	bindings := map[string]string{}
 	values := map[string]pyLiteralPath{}
 	if len(facts.bindings["__file__"]) == 0 && len(facts.bindings["*"]) == 0 {
-		values["__file__"] = pyLiteralPath{file, true}
+		values["__file__"] = pyLiteralPath{dir: file, anchored: true}
 	}
 	if len(facts.bindings["str"]) == 0 && len(facts.bindings["*"]) == 0 {
 		bindings["str"] = "str"
@@ -131,6 +131,10 @@ func (s *Snapshot) pyScanLiteralPaths(file, text string, tokens []pyToken, impor
 			if sphinx && !value.anchored {
 				value.dir = pyRepositoryPath(path.Dir(file), value.dir)
 			}
+			if value.pathObject {
+				// The import machinery reads string entries from sys.path.
+				continue
+			}
 			if (value.anchored || sphinx) && s.py.dirs[value.dir] && s.py.owners[value.dir] == p.dir {
 				change.dir, change.opaque = value.dir, false
 			} else if value.dir != "" && (value.anchored || sphinx) {
@@ -139,16 +143,15 @@ func (s *Snapshot) pyScanLiteralPaths(file, text string, tokens []pyToken, impor
 				continue
 			}
 		}
-		if !change.opaque {
-			changes = append(changes, change)
-		}
+		changes = append(changes, change)
 	}
 	return changes
 }
 
 type pyLiteralPath struct {
-	dir      string
-	anchored bool
+	dir        string
+	anchored   bool
+	pathObject bool
 }
 
 func pyPositionalArgs(tokens []pyToken, list pyArgument) ([]pyArgument, bool) {
@@ -174,10 +177,10 @@ func pyEvalPath(src string, tokens []pyToken, expr pyArgument, aliases map[strin
 		if parent.dir == "" || child.dir == "" || child.anchored || path.IsAbs(child.dir) {
 			return pyLiteralPath{}
 		}
-		return pyLiteralPath{path.Join(parent.dir, child.dir), parent.anchored}
+		return pyLiteralPath{dir: path.Join(parent.dir, child.dir), anchored: parent.anchored}
 	}
 	if value, ok := pyArgumentString(src, tokens, expr); ok && !path.IsAbs(value) && !strings.ContainsAny(value, "\x00\\") {
-		return pyLiteralPath{path.Clean(value), false}
+		return pyLiteralPath{dir: path.Clean(value)}
 	}
 	if expr.end-expr.start == 1 {
 		return values[pyWordAt(src, tokens, expr.start)]
@@ -194,7 +197,11 @@ func pyEvalPath(src string, tokens []pyToken, expr pyArgument, aliases map[strin
 			if part.start == expr.start {
 				current = eval(part)
 			} else {
+				if !current.pathObject {
+					return pyLiteralPath{}
+				}
 				current = join(current, eval(part))
+				current.pathObject = true
 			}
 			if current.dir == "" {
 				break
@@ -203,8 +210,9 @@ func pyEvalPath(src string, tokens []pyToken, expr pyArgument, aliases map[strin
 		return current
 	}
 	if tokens[expr.end-2].kind == '.' && pyWordAt(src, tokens, expr.end-1) == "parent" {
-		if base := eval(pyArgument{expr.start, expr.end - 2}); base.dir != "" {
-			return pyLiteralPath{path.Dir(base.dir), base.anchored}
+		if base := eval(pyArgument{expr.start, expr.end - 2}); base.dir != "" && base.pathObject {
+			base.dir = path.Dir(base.dir)
+			return base
 		}
 	}
 	fn, list, ok := pyCall(tokens, expr)
@@ -227,18 +235,30 @@ func pyEvalPath(src string, tokens []pyToken, expr pyArgument, aliases map[strin
 	case "os.path.dirname":
 		if len(args) == 1 {
 			if base := eval(args[0]); base.dir != "" {
-				return pyLiteralPath{path.Dir(base.dir), base.anchored}
+				return pyLiteralPath{dir: path.Dir(base.dir), anchored: base.anchored}
 			}
 		}
-	case "os.path.abspath", "os.path.realpath", "os.path.normpath", "os.fspath", "pathlib.Path", "str":
+	case "os.path.abspath", "os.path.realpath", "os.path.normpath", "os.fspath", "str":
 		if len(args) == 1 {
-			return eval(args[0])
+			value := eval(args[0])
+			value.pathObject = false
+			return value
+		}
+	case "pathlib.Path":
+		if len(args) == 1 {
+			value := eval(args[0])
+			value.pathObject = value.dir != ""
+			return value
 		}
 	default:
 		if len(args) == 0 && fn.end-fn.start > 2 && tokens[fn.end-2].kind == '.' {
 			switch pyWordAt(src, tokens, fn.end-1) {
 			case "resolve", "absolute", "as_posix":
-				return eval(pyArgument{fn.start, fn.end - 2})
+				value := eval(pyArgument{fn.start, fn.end - 2})
+				if value.pathObject {
+					value.pathObject = tokens[fn.end-1].text(src) != "as_posix"
+					return value
+				}
 			}
 		}
 	}

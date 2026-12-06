@@ -3,8 +3,6 @@ package archconform
 import (
 	"path"
 	"strings"
-
-	"github.com/pelletier/go-toml/v2"
 )
 
 func (s *Snapshot) pyPackaging(file, text string) {
@@ -26,113 +24,192 @@ func (s *Snapshot) pyPackaging(file, text string) {
 		if s.isFile[local+".py"] || s.pyIsPackage(local) {
 			return
 		}
-		if dir, found, _ := pySetupScriptRoot(text); found {
+		dir, found, opaque := pySetupScriptRoot(text)
+		if found {
 			add(dir)
 		}
+		p.opaqueRoots = p.opaqueRoots || opaque
 		return
 	}
-	var cfg struct {
-		Project struct{ Dependencies []string }
-		Envs    map[string]pyHatchEnvironment
-		Tool    struct {
-			UV     struct{ Workspace pyWorkspace }
-			Pytest struct {
-				Options *pyTestOptions `toml:"ini_options"`
-			}
-			Setuptools struct {
-				PackageDir map[string]string `toml:"package-dir"`
-				Packages   any               `toml:"packages"`
-			}
-			Poetry struct {
-				Packages     []struct{ Include, From, To string }
-				Dependencies map[string]any
-			}
-			Hatch struct {
-				Envs  map[string]pyHatchEnvironment
-				Build struct {
-					PyHatchPaths
-					Targets struct{ Wheel PyHatchPaths }
-				}
-			}
-			PDM struct {
-				Workspace pyWorkspace
-				Build     struct {
-					PackageDir string `toml:"package-dir"`
-				}
-			}
-		}
-	}
-	if err := toml.Unmarshal([]byte(text), &cfg); err != nil {
+	root, ok := pyParseTOML(text)
+	if !ok {
+		s.pyUnreadMetadata(file)
 		return
 	}
 	if base == "hatch.toml" {
-		p.workspaces = append(p.workspaces, pyHatchWorkspace(cfg.Envs))
+		p.readHatchWorkspace(root.lookup("envs"))
+		s.pyReadHatchPaths(p, root.lookup("build"))
+		s.pyReadHatchPaths(p, root.lookup("build", "targets", "wheel"))
 		return
 	}
-	if cfg.Tool.Pytest.Options != nil {
-		s.pyAddTestConfig(dir, *cfg.Tool.Pytest.Options, 2)
+	if options := root.lookup("tool", "pytest", "ini_options"); options != nil {
+		view := pyTOMLView{raw: options}
+		opts := pyTestOptions{
+			Pythonpath:  view.get("pythonpath"),
+			Addopts:     view.get("addopts"),
+			PythonFiles: view.get("python_files"),
+			Testpaths:   view.get("testpaths"),
+		}
+		s.pyAddTestConfig(dir, opts, 2, view.opaque)
 	}
-	p.workspaces = append(p.workspaces, cfg.Tool.UV.Workspace, cfg.Tool.PDM.Workspace, pyHatchWorkspace(cfg.Tool.Hatch.Envs))
-	for _, dep := range cfg.Tool.Poetry.Dependencies {
-		if options, ok := dep.(map[string]any); ok {
-			if rel, ok := options["path"].(string); ok && options["markers"] == nil && options["optional"] != true && options["python"] == nil && options["platform"] == nil {
-				p.dependencies = append(p.dependencies, rel)
+	p.readWorkspace(root.lookup("tool", "uv", "workspace"))
+	p.readWorkspace(root.lookup("tool", "pdm", "workspace"))
+	p.readHatchWorkspace(root.lookup("tool", "hatch", "envs"))
+	p.readDependencies(root)
+	s.pyReadSetuptools(p, root.lookup("tool", "setuptools"))
+	s.pyReadPoetryPackages(p, root.lookup("tool", "poetry"))
+	for _, keys := range [][]string{{"tool", "hatch", "build"}, {"tool", "hatch", "build", "targets", "wheel"}} {
+		s.pyReadHatchPaths(p, root.lookup(keys...))
+	}
+	pdm := pyTOMLView{raw: root.lookup("tool", "pdm", "build")}
+	if dir := pdm.string("package-dir"); dir != "" {
+		add(dir)
+	}
+	p.opaqueRoots = p.opaqueRoots || pdm.opaque
+}
+
+func (s *Snapshot) pyUnreadMetadata(file string) {
+	dir := path.Dir(file)
+	p := s.py.projects[dir]
+	switch path.Base(file) {
+	case "hatch.toml":
+		p.opaqueRoots, p.opaqueWorkspace = true, true
+	case "pyproject.toml":
+		p.opaqueRoots, p.opaqueDependencies, p.opaqueWorkspace = true, true, true
+		s.pyAddTestConfig(dir, pyTestOptions{}, 2, true)
+	case "setup.py", "setup.cfg":
+		p.opaqueRoots = true
+	case "pytest.ini", ".pytest.ini":
+		s.pyAddTestConfig(dir, pyTestOptions{}, 3, true)
+	case "tox.ini":
+		s.pyAddTestConfig(dir, pyTestOptions{}, 1, true)
+	}
+}
+
+func (s *Snapshot) pyReadSetuptools(p *pyProject, raw any) {
+	view := pyTOMLView{raw: raw}
+	dirs := view.table("package-dir")
+	for name, entry := range dirs {
+		dir, ok := entry.(string)
+		if name == "" {
+			if ok {
+				p.addRoot(s.py, dir, "", true)
+			} else {
+				view.opaque = true
 			}
+			continue
+		}
+		// The normal search model can express a mapping whose package
+		// keeps its directory name. Renames require a finder mapping.
+		if ok && pyIdent.MatchString(name) && path.Base(dir) == name && !path.IsAbs(dir) {
+			s.pySelectedRoot(p, path.Dir(dir), name)
+		} else {
+			first, _, _ := strings.Cut(name, ".")
+			p.addOpaqueName(first)
 		}
 	}
-	for _, dep := range cfg.Project.Dependencies {
+	switch packages := view.get("packages").(type) {
+	case nil:
+	case []any:
+		// Explicit package names do not declare an additional root.
+		_, ok := pyTOMLStrings(packages)
+		view.opaque = view.opaque || !ok
+	case *pyTOMLTable:
+		find := pyTOMLView{raw: packages.lookup("find")}
+		for _, dir := range find.strings("where") {
+			p.addRoot(s.py, dir, "", true)
+		}
+		view.opaque = view.opaque || find.opaque
+	default:
+		view.opaque = true
+	}
+	p.opaqueRoots = p.opaqueRoots || view.opaque
+}
+
+func (s *Snapshot) pyReadPoetryPackages(p *pyProject, raw any) {
+	view := pyTOMLView{raw: raw}
+	for _, item := range view.array("packages") {
+		entry := pyTOMLView{raw: item}
+		include, from, to := entry.string("include"), entry.string("from"), entry.string("to")
+		name := strings.TrimSuffix(include, ".py")
+		if !entry.opaque && to == "" && pyIdent.MatchString(name) {
+			s.pySelectedRoot(p, from, include)
+		} else if pyIdent.MatchString(name) && to == "" {
+			p.addOpaqueName(name)
+		} else {
+			// A glob or relocated package does not establish a literal
+			// search root in this model.
+			if first, _, _ := strings.Cut(to, "/"); pyIdent.MatchString(first) {
+				p.addOpaqueName(first)
+			}
+			view.opaque = true
+		}
+	}
+	p.opaqueRoots = p.opaqueRoots || view.opaque
+}
+
+func (s *Snapshot) pyReadHatchPaths(p *pyProject, raw any) {
+	view := pyTOMLView{raw: raw}
+	for _, pkg := range view.strings("packages") {
+		s.pySelectedRoot(p, path.Dir(pkg), path.Base(pkg))
+	}
+	switch sources := view.get("sources").(type) {
+	case nil:
+	case []any:
+		if dirs, ok := pyTOMLStrings(sources); ok {
+			for _, dir := range dirs {
+				p.addRoot(s.py, dir, "", true)
+			}
+		} else {
+			view.opaque = true
+		}
+	case *pyTOMLTable:
+		for prefix, dest := range sources.fields {
+			if dest == "" {
+				p.addRoot(s.py, prefix, "", true)
+			} else if name, ok := dest.(string); ok {
+				first, _, _ := strings.Cut(name, "/")
+				p.addOpaqueName(first)
+			} else {
+				view.opaque = true
+			}
+		}
+	default:
+		view.opaque = true
+	}
+	p.opaqueRoots = p.opaqueRoots || view.opaque
+}
+
+func (p *pyProject) readDependencies(root *pyTOMLTable) {
+	project := pyTOMLView{raw: root.lookup("project")}
+	for _, dep := range project.strings("dependencies") {
 		if rel := pyLocalRequirement(dep); rel != "" {
 			p.dependencies = append(p.dependencies, rel)
 		}
 	}
-	if dir, ok := cfg.Tool.Setuptools.PackageDir[""]; ok {
-		add(dir)
-	}
-	if packages, ok := cfg.Tool.Setuptools.Packages.(map[string]any); ok {
-		if find, ok := packages["find"].(map[string]any); ok {
-			if where, ok := find["where"].([]any); ok {
-				for _, entry := range where {
-					if dir, ok := entry.(string); ok {
-						add(dir)
-					}
-				}
+	poetry := pyTOMLView{raw: root.lookup("tool", "poetry")}
+	for _, dep := range poetry.table("dependencies") {
+		switch options := dep.(type) {
+		case string:
+		case *pyTOMLTable:
+			view := pyTOMLView{raw: options}
+			if rel := view.string("path"); rel != "" &&
+				view.get("markers") == nil && view.get("optional") != true && view.get("python") == nil && view.get("platform") == nil {
+				p.dependencies = append(p.dependencies, rel)
 			}
-		}
-	}
-	for _, entry := range cfg.Tool.Poetry.Packages {
-		if entry.To == "" && path.Base(entry.Include) == entry.Include {
-			s.pySelectedRoot(p, entry.From, entry.Include)
-		}
-	}
-	hatch := cfg.Tool.Hatch.Build
-	for _, paths := range []PyHatchPaths{hatch.PyHatchPaths, hatch.Targets.Wheel} {
-		for _, pkg := range paths.Packages {
-			s.pySelectedRoot(p, path.Dir(pkg), path.Base(pkg))
-		}
-		switch sources := paths.Sources.(type) {
+			poetry.opaque = poetry.opaque || view.opaque
 		case []any:
-			for _, prefix := range sources {
-				if dir, ok := prefix.(string); ok {
-					add(dir)
+			for _, item := range options {
+				view := pyTOMLView{raw: item}
+				if view.get("path") != nil || view.opaque {
+					poetry.opaque = true
 				}
 			}
-		case map[string]any:
-			for prefix, dest := range sources {
-				if dest == "" {
-					add(prefix)
-				}
-			}
+		default:
+			poetry.opaque = true
 		}
 	}
-	if dir := cfg.Tool.PDM.Build.PackageDir; dir != "" {
-		add(dir)
-	}
-}
-
-// PyHatchPaths mirrors Hatch wheel file selection and path rewriting.
-type PyHatchPaths struct {
-	Packages []string
-	Sources  any
+	p.opaqueDependencies = p.opaqueDependencies || project.opaque || poetry.opaque
 }
 
 func (s *Snapshot) pySelectedRoot(p *pyProject, dir, entry string) {

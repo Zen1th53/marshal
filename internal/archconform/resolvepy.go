@@ -7,14 +7,16 @@ import (
 )
 
 type pyIndex struct {
-	dirs        map[string]bool   // directories containing Python source
-	owners      map[string]string // nearest project owning a source directory
-	projects    map[string]*pyProject
-	exports     map[string]pyPackageExports
-	candidates  map[string]bool // top-level names available under a plausible search root
-	testConfigs map[string]pyTestConfig
-	conftests   map[string]string // directory to pytest's import base
-	sphinx      map[string][]pyPathChange
+	dirs               map[string]bool   // directories containing Python source
+	owners             map[string]string // nearest project owning a source directory
+	projects           map[string]*pyProject
+	exports            map[string]pyPackageExports
+	candidates         map[string]bool     // top-level names available under a plausible search root
+	potential          map[string][]string // tracked names that opaque metadata could expose, by owner
+	testConfigs        map[string]pyTestConfig
+	conftests          map[string]string // directory to pytest's import base
+	sphinx             map[string][]pyPathChange
+	hasOpaqueWorkspace bool
 }
 
 type pyProject struct {
@@ -25,6 +27,12 @@ type pyProject struct {
 	dependencies []string
 	installed    []pySearchRoot
 	sharedTest   []string
+
+	opaqueRoots        bool
+	opaqueWorkspace    bool
+	opaqueDependencies bool
+	opaqueNames        map[string]bool
+	linkedOpaque       []*pyProject
 }
 
 type pySearchRoot struct {
@@ -96,6 +104,8 @@ func (s *Snapshot) readPyIndex() error {
 		for _, f := range chunk {
 			if text, ok := texts[f]; ok {
 				s.pyPackaging(f, text)
+			} else {
+				s.pyUnreadMetadata(f)
 			}
 		}
 	}
@@ -110,6 +120,7 @@ func (s *Snapshot) readPyIndex() error {
 func (s *Snapshot) pyIndexCandidates() {
 	roots := map[string]bool{}
 	names := map[string]bool{}
+	potential := map[string][]string{}
 	for _, cfg := range s.py.testConfigs {
 		for _, dir := range cfg.paths {
 			roots[dir] = true
@@ -120,10 +131,15 @@ func (s *Snapshot) pyIndexCandidates() {
 	}
 	for _, changes := range s.py.sphinx {
 		for _, change := range changes {
-			roots[change.dir] = true
+			if !change.opaque {
+				roots[change.dir] = true
+			}
 		}
 	}
 	for _, p := range s.py.projects {
+		for name := range p.opaqueNames {
+			potential[name] = append(potential[name], p.dir)
+		}
 		for _, r := range p.roots {
 			if r.name == "" {
 				roots[r.dir] = true
@@ -147,31 +163,48 @@ func (s *Snapshot) pyIndexCandidates() {
 		}
 	}
 	for dir := range s.py.dirs {
-		if dir != "." && roots[path.Dir(dir)] {
-			names[path.Base(dir)] = true
+		if dir != "." {
+			name := path.Base(dir)
+			potential[name] = append(potential[name], s.py.owners[dir])
+			if roots[path.Dir(dir)] {
+				names[name] = true
+			}
 		}
 	}
 	for _, file := range s.files {
 		ext := path.Ext(file)
-		if (ext == ".py" || ext == ".pyi") && roots[path.Dir(file)] {
-			names[strings.TrimSuffix(path.Base(file), ext)] = true
+		if (ext == ".py" || ext == ".pyi") && s.modes[file] != modeSubmodule {
+			dir, name := path.Dir(file), strings.TrimSuffix(path.Base(file), ext)
+			potential[name] = append(potential[name], s.py.owner(dir))
+			if roots[dir] {
+				names[name] = true
+			}
 		}
 		if path.Base(file) == "__init__.pyi" && roots[path.Dir(path.Dir(file))] {
 			names[path.Base(path.Dir(file))] = true
 		}
 	}
-	s.py.candidates = names
+	s.py.candidates, s.py.potential = names, potential
 }
 
 func (py *pyIndex) owner(dir string) string {
-	if owner, ok := py.owners[dir]; ok {
-		return owner
+	ancestor := dir
+	var owner string
+	for {
+		if cached, ok := py.owners[ancestor]; ok {
+			owner = cached
+			break
+		}
+		if py.projects[ancestor] != nil {
+			owner = ancestor
+			break
+		}
+		ancestor = path.Dir(ancestor)
 	}
-	owner := dir
-	if py.projects[dir] == nil {
-		owner = py.owner(path.Dir(dir))
+	py.owners[ancestor] = owner
+	for d := dir; d != ancestor; d = path.Dir(d) {
+		py.owners[d] = owner
 	}
-	py.owners[dir] = owner
 	return owner
 }
 
@@ -310,6 +343,7 @@ func (s *Snapshot) pyAbsolute(file, name string, changes []pyPathChange, line in
 		}
 	}
 	var after []string
+	opaquePrepend, opaqueAppend := -1, false
 	if len(sphinx) > 0 && !inherited {
 		changes = nil // the indexed conf.py includes paths relative to its cwd
 	}
@@ -318,9 +352,17 @@ func (s *Snapshot) pyAbsolute(file, name string, changes []pyPathChange, line in
 			if change.line >= line && !(i == 0 && inherited) {
 				continue
 			}
-			if change.prepend {
+			switch {
+			case change.opaque && change.prepend:
+				opaquePrepend = 0
+			case change.opaque:
+				opaqueAppend = true
+			case change.prepend:
 				roots = slices.Insert(roots, 0, change.dir)
-			} else {
+				if opaquePrepend >= 0 {
+					opaquePrepend++
+				}
+			default:
 				after = append(after, change.dir)
 			}
 		}
@@ -350,6 +392,20 @@ func (s *Snapshot) pyAbsolute(file, name string, changes []pyPathChange, line in
 		after = append(after, testBases...)
 	}
 	m := s.pyFind(roots, first, ordered)
+	if len(s.py.potential[first]) != 0 {
+		if opaquePrepend >= 0 && s.pyFind(roots[:opaquePrepend], first, opaquePrepend).target == "" ||
+			opaqueAppend && m.target == "" && !pyStdlib[first] {
+			return pyModule{unknown: ReasonPythonImportPath}
+		}
+	}
+	if m.unknown == "" && s.py.metadataMayExpose(p, cfg, first) {
+		// An earlier literal runner path can settle the lookup before
+		// packaging paths participate. Unknown pytest options can change
+		// the ordered paths themselves.
+		if cfg.opaque || ordered == 0 || s.pyFind(roots[:ordered], first, ordered).target == "" {
+			return pyModule{unknown: ReasonPythonImportPath}
+		}
+	}
 	if m.target == "" && m.unknown == "" {
 		// A namespace portion without an initializer cannot shadow the
 		// standard library, which precedes appended paths.
@@ -380,6 +436,10 @@ func (s *Snapshot) pyAbsolute(file, name string, changes []pyPathChange, line in
 }
 
 func (s *Snapshot) pyRelative(file string, level int, name string) pyModule {
+	p, _ := s.pyContext(file)
+	if level > 1 && p.opaqueRoots {
+		return pyModule{unknown: ReasonPythonImportPath}
+	}
 	root := s.pyPackageRoot(file)
 	dir := path.Dir(file)
 	if dir == root {
