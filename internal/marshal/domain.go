@@ -375,8 +375,8 @@ type Task struct {
 	// names OpenScopeExcluded keeps out. Files then lists the project's
 	// top-level names for the record only.
 	OpenScope bool `json:",omitempty"`
-	Criteria            []string
-	DependsOn           []string
+	Criteria  []string
+	DependsOn []string
 	// Components are the accepted-architecture part IDs the task builds;
 	// the owner's builder choice for those parts selects its worker.
 	Components          []string `json:",omitempty"`
