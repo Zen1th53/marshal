@@ -769,48 +769,6 @@ const runGrantSource = "run grant; operator inbox action=A"
 // grant. It is never the owner's own answer to the ask it decides.
 const sessionGrantSource = "session grant; operator inbox action=A"
 
-// sessionGrantKey is what one Manual session grant covers: the tool, and
-// for a shell tool the command's first two words (as the provider CLI's
-// own "always allow" keys a command by its prefix), so allowing
-// "go test ./a" also allows "go test ./b" but not "rm -rf".
-func sessionGrantKey(ask chattransport.PermissionAsk) string {
-	tool := strings.TrimSpace(ask.ToolName)
-	if !isShellPermissionTool(tool) {
-		return tool
-	}
-	command, _ := askShellCommand(ask)
-	fields := strings.Fields(command)
-	return tool + "\x00" + strings.Join(fields[:min(2, len(fields))], " ")
-}
-
-// sessionGrantable reports whether a Manual session grant may be made
-// from, or decide, this ask: never a shell command that chains or wraps
-// others (operators, substitutions, redirects, several lines, sh -c, env,
-// sudo, xargs and the like), whose first two words say nothing about what
-// it runs. The command is read from the tool's raw input, never from the
-// one-line summary, which folds lines and is cut short.
-func sessionGrantable(ask chattransport.PermissionAsk) bool {
-	if !isShellPermissionTool(ask.ToolName) {
-		return true
-	}
-	s, ok := askShellCommand(ask)
-	if !ok {
-		return false
-	}
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return false
-	}
-	if strings.ContainsAny(s, ";|&`<>\n\r") || strings.Contains(s, "$(") {
-		return false
-	}
-	switch first := strings.ToLower(strings.Fields(s)[0]); first {
-	case "sh", "bash", "zsh", "fish", "dash", "ksh", "env", "sudo", "doas", "xargs", "eval", "exec", "nohup", "time", "command", "builtin", "nice", "timeout", "watch", "python", "python3", "perl", "ruby", "node", "osascript":
-		return false
-	}
-	return true
-}
-
 // askShellCommand is a shell ask's command exactly as the provider will run
 // it, from the tool input's "command" field.
 func askShellCommand(ask chattransport.PermissionAsk) (string, bool) {
@@ -838,13 +796,14 @@ func askShellCommand(ask chattransport.PermissionAsk) (string, bool) {
 }
 
 // askIsGitWrite reports a Git write in the ask's summary or, for a shell
-// tool, in its full command.
+// tool, in its full command (manualGrantGitWrite). Only the Manual session
+// grants ask it.
 func askIsGitWrite(ask chattransport.PermissionAsk) bool {
-	if isGitWriteOrCommitTool(ask.ToolName, ask.Summary) {
+	if manualGrantGitWrite(ask.ToolName, ask.Summary) {
 		return true
 	}
 	command, ok := askShellCommand(ask)
-	return ok && isGitWriteOrCommitTool(ask.ToolName, command)
+	return ok && manualGrantGitWrite(ask.ToolName, command)
 }
 
 func isShellPermissionTool(tool string) bool {
@@ -869,9 +828,10 @@ func (w *Workspace) routeChatAsk(ask chattransport.PermissionAsk) {
 		return
 	}
 	w.chat.asks[key] = ask
-	if manualFree && sessionGrantable(ask) && w.chat.sessionGrants[sessionGrantKey(ask)] && !askIsGitWrite(ask) {
-		// Manual: the owner's earlier "always allow" for this tool decides
-		// it, as the provider's own CLI would; a Git write still asks.
+	if scope := sessionGrantFor(ask, w.chat.root); manualFree && scope.once == "" && w.chat.sessionGrants[scope.key] {
+		// Manual: the owner's earlier "always allow" for a call like this
+		// one decides it, as the provider's own CLI would. What the grant
+		// does not cover (session_grant.go) asks again.
 		w.chat.view.Append(chat.Entry{Role: chat.Note, At: time.Now(), Text: req.Object + " allowed for this chat session."})
 		w.chat.mu.Unlock()
 		source := fmt.Sprintf("%s; tool=%s", sessionGrantSource, chattransport.OneLine(ask.ToolName, 40))
@@ -925,19 +885,16 @@ func (w *Workspace) answerNativeChatAsk(ctx context.Context, req permission.Requ
 	// A is "allow for run": later asks for this tool in this run are
 	// decided by the grant (and still audited one by one). In the default
 	// edition's Manual mode it is "allow for this chat session" instead,
-	// as the provider CLI's own "always allow" (sessionGrantKey).
+	// as the provider CLI's own "always allow" (sessionGrantFor).
 	if ok && allow && strings.Contains(source, "; action=A;") {
 		if manualFree {
-			switch {
-			case askIsGitWrite(ask):
-				verb = "allowed once (a Git write asks each time)"
-			case !sessionGrantable(ask):
-				verb = "allowed once (a chained or wrapped command asks each time)"
-			default:
+			if scope := sessionGrantFor(ask, w.chat.root); scope.once != "" {
+				verb = "allowed once (" + scope.once + ")"
+			} else {
 				if w.chat.sessionGrants == nil {
 					w.chat.sessionGrants = map[string]bool{}
 				}
-				w.chat.sessionGrants[sessionGrantKey(ask)] = true
+				w.chat.sessionGrants[scope.key] = true
 				verb = "allowed for this chat session"
 			}
 		} else if req.RunID != "" {

@@ -354,11 +354,20 @@ on your branch (a review first is optional)", and the Web Board offers
 undo changed files, and decision requests wait in the Board inbox instead of
 being typed into the chat. For the docked chat's permission asks, **A** (allow
 for the run) means allow for this chat session in Manual, like the provider's
-own "always allow": later asks for the same tool, or for a shell command with
-the same first two words, are allowed without asking again until the chat
-restarts; a Git commit, push or history change, and a command that chains or
-wraps others (`;`, `&&`, `|`, `$(…)`, a redirect, several lines, `sh -c`,
-`env`, `sudo` and the like), still ask each time. The
+own "always allow": later asks like it are allowed without asking again until
+the chat restarts. "Like it" is never wider than what you saw: a shell command
+with the same first two words (`go test ./a` covers `go test ./b`); a file tool
+for files inside the project; a web fetch for the same host; an MCP tool by
+its name. These still ask each time: every Git command that is not a plain
+read (commit, push, `clean`, `restore`, `pull`, a branch or tag change, a
+config change, also behind `git -C`); a command that chains or wraps others
+(`;`, `&&`, `|`, `$(…)`, a redirect, several lines, `sh -c` in any spelling,
+`env`, `sudo`, `find`, `ssh`, `docker`, an interpreter and the like); a file
+outside the project, in MARSHAL's state folder, or an agent, tool or hook
+configuration file. A command whose second word is an option, or that runs
+whatever comes after it (`go run`, `npx`), is covered only when the same
+command comes again. A grant never refuses anything: what it does not cover
+is asked. The
 Marshal's tool call waits a bounded time for the outcome and otherwise answers
 that the step still runs; the result then appears in the Activity. An order
 whose build could not start still keeps its task: the Marshal is told why and

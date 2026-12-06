@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -531,6 +532,36 @@ func TestManualSessionGrantDecidesLaterAsksButNotGitWrites(t *testing.T) {
 	w.commandWG.Wait()
 	if decided("c2") {
 		t.Fatal("a Git write was decided without the owner")
+	}
+	// A grant for a Git read does not decide a Git write spelled with a
+	// global option, nor a subcommand that throws work away.
+	w.routeChatAsk(bash("g1", "git -C . status"))
+	answerA("g1")
+	for i, command := range []string{"git -C . clean -fdx", "git -C . restore --source=HEAD~9 .", "git -C . config core.hooksPath /tmp/h"} {
+		id := fmt.Sprintf("g%d", i+2)
+		w.routeChatAsk(bash(id, command))
+		w.commandWG.Wait()
+		if decided(id) {
+			t.Fatalf("a grant for git status decided %q", command)
+		}
+	}
+	// A grant for a file tool covers the project's files, not a file
+	// outside it or an agent's settings.
+	write := func(id, path string) chattransport.PermissionAsk {
+		input, _ := json.Marshal(map[string]string{"file_path": path, "content": "x"})
+		return chattransport.PermissionAsk{ID: id, Provider: "claude", ToolName: "Write", Input: input, Summary: chattransport.OneLine(path, 160)}
+	}
+	w.routeChatAsk(write("f1", filepath.Join(root, "README.md")))
+	answerA("f1")
+	w.routeChatAsk(write("f2", filepath.Join(root, "docs", "guide.md")))
+	orderWaitFor(t, "the session grant for a project file", func() bool { return decided("f2") })
+	for i, path := range []string{filepath.Join(t.TempDir(), "authorized_keys"), filepath.Join(root, ".claude", "settings.json"), filepath.Join(root, ".githooks", "pre-commit")} {
+		id := fmt.Sprintf("f%d", i+3)
+		w.routeChatAsk(write(id, path))
+		w.commandWG.Wait()
+		if decided(id) {
+			t.Fatalf("a grant for README.md decided a write to %s", path)
+		}
 	}
 	// At the permission boundary a standing grant (run or session) is not
 	// the owner's answer to a Git write.
