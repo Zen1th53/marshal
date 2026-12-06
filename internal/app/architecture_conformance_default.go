@@ -10,10 +10,6 @@ import (
 )
 
 // The governed edition has no project contract to check against.
-func (s *MarshalService) architectureHandInEdition(context.Context, marshal.Task, marshal.HandIn) error {
-	return nil
-}
-
 func (s *MarshalService) hasMandatoryArchitectureObligation(context.Context, marshal.Run) bool {
 	return false
 }
@@ -40,6 +36,10 @@ func (s *MarshalService) architectureDeliveryGateEdition(context.Context, marsha
 	return nil
 }
 
-func (s *MarshalService) architectureIntentCurrentEdition(context.Context, *marshal.MergeIntent) string {
+func (s *MarshalService) architectureIntentCurrentEdition(context.Context, marshal.Run, *marshal.MergeIntent) string {
+	return ""
+}
+
+func (s *MarshalService) architectureReceiptCurrentEdition(context.Context, marshal.Run, *marshal.MergeIntent) string {
 	return ""
 }

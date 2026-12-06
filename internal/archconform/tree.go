@@ -147,23 +147,9 @@ func CheckTree(c projectcontext.Contract, t Tree) (Report, error) {
 	m := NewMap(c)
 	files := append([]string(nil), t.Files...)
 	sort.Strings(files)
-	modules := GoModules{}
-	var gomods []string
-	for _, f := range files {
-		if path.Base(f) == "go.mod" && treeFile(f) {
-			gomods = append(gomods, f)
-		}
-	}
-	if len(gomods) > 0 {
-		texts, err := t.Read(gomods)
-		if err != nil {
-			return r, err
-		}
-		for _, f := range gomods {
-			if module := GoModule(texts[f]); module != "" {
-				modules[module] = path.Dir(f)
-			}
-		}
+	modules, err := ReadGoModules(files, t.Read)
+	if err != nil {
+		return r, err
 	}
 	used := map[string]bool{}
 	var queue []string
@@ -261,6 +247,39 @@ func CheckTree(c projectcontext.Contract, t Tree) (Report, error) {
 	}
 	r.Status = StatusOf(r.Findings, r.Unknown)
 	return r, nil
+}
+
+// GoModFiles are the go.mod files among a tree's files that resolve its Go
+// imports: every one outside the skipped directories.
+func GoModFiles(files []string) []string {
+	var out []string
+	for _, f := range files {
+		if path.Base(f) == "go.mod" && treeFile(f) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// ReadGoModules reads every go.mod among files (see GoModFiles) and maps
+// each module path to its directory. The whole-tree check and the gates
+// resolve Go imports by this same map.
+func ReadGoModules(files []string, read func([]string) (map[string]string, error)) (GoModules, error) {
+	modules := GoModules{}
+	gomods := GoModFiles(files)
+	if len(gomods) == 0 {
+		return modules, nil
+	}
+	texts, err := read(gomods)
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range gomods {
+		if module := GoModule(texts[f]); module != "" {
+			modules[module] = path.Dir(f)
+		}
+	}
+	return modules, nil
 }
 
 // StatusOf is DRIFTED with any failure, else PARTIAL with any unknown, else

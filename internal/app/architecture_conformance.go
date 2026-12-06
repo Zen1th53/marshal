@@ -29,15 +29,9 @@ func (s *MarshalService) EffectiveConformancePolicy(ctx context.Context, run mar
 	return run.EffectiveReviewPolicy().Conformance, false
 }
 
-// architectureHandIn returns a hand-in whose code disagrees with the
-// accepted architecture (see architectureHandInEdition).
-func (s *MarshalService) architectureHandIn(ctx context.Context, t marshal.Task, h marshal.HandIn) error {
-	if s == nil || s.runtime == nil || s.runtime.store == nil {
-		return nil
-	}
-	return s.architectureHandInEdition(ctx, t, h)
-}
-
+// architectureHandInForRun checks a hand-in against the accepted
+// architecture under the run's mode and policy: Auto returns drift, Manual
+// and warn only record it (see architectureHandInForRunEdition).
 func (s *MarshalService) architectureHandInForRun(ctx context.Context, run marshal.Run, t marshal.Task, h marshal.HandIn) (conformanceOutcome, error) {
 	if s == nil || s.runtime == nil || s.runtime.store == nil {
 		return conformanceOutcome{Policy: run.EffectiveReviewPolicy().Conformance}, nil

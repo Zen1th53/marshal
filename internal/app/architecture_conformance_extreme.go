@@ -3,14 +3,11 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 
-	"github.com/Zen1th53/marshal/internal/hostgit"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 
 	"github.com/Zen1th53/marshal/internal/archconform"
@@ -64,30 +61,19 @@ func formatArchitectureConformanceError(blocking []string) error {
 		". Change the code to fit the architecture; if the architecture itself must change, the Marshal submits a revised project contract and a new part or dependency waits for the owner's Accept in the browser")
 }
 
-// architectureHandInEdition checks the files a hand-in changed against the
-// accepted project contract: a task writes only inside its parts (and the
-// parts inside them), a task that names no part writes no part's files, code
-// uses another part only through a declared dependency, a newly added
-// production source file has an owning part, and no part is left without a
-// file. With no accepted contract there is nothing to check; a contract or
-// code that cannot be read is an error, never a pass.
-func (s *MarshalService) architectureHandInEdition(ctx context.Context, t marshal.Task, h marshal.HandIn) error {
-	check, err := s.architectureHandInCheck(ctx, t, h, false)
-	if err != nil {
-		return err
-	}
-	if len(check.Blocking) == 0 {
-		return nil
-	}
-	return formatArchitectureConformanceError(check.Blocking)
-}
-
 // architectureHandInResult is one hand-in's check.
 type architectureHandInResult struct {
 	NoArchitecture bool
 	Blocking       []string
 }
 
+// architectureHandInCheck checks the files a hand-in changed against the
+// accepted project contract: a task writes only inside its parts (and the
+// parts inside them), a task that names no part writes no part's files, code
+// uses another part only through a declared dependency, newly added source
+// held to the ownership rule has an owning part, and no part is left without
+// a file. With no accepted contract there is nothing to check; a contract or
+// code that cannot be read is an error, never a pass.
 func (s *MarshalService) architectureHandInCheck(ctx context.Context, t marshal.Task, h marshal.HandIn, manual bool) (architectureHandInResult, error) {
 	var out architectureHandInResult
 	accepted, err := s.runtime.store.ReadAcceptedProjectContract(ctx, s.runtime.ProjectContractBinding())
@@ -107,11 +93,15 @@ func (s *MarshalService) architectureHandInCheck(ctx context.Context, t marshal.
 	for _, f := range h.FilesTouched {
 		touched = append(touched, architecturePath(f))
 	}
-	sources, err := commitSources(ctx, s.Repository, h.ResultCommit, append([]string{"go.mod"}, architectureCodeFiles(touched)...))
-	if err != nil {
-		return out, fmt.Errorf("architecture: cannot read the handed-in code: %w", err)
+	code := architectureCodeFiles(touched)
+	// Go imports resolve by every go.mod at the handed-in commit, read only
+	// when a handed-in file is Go.
+	modules := archconform.GoModules{}
+	if len(architectureGoFiles(code)) > 0 {
+		if _, modules, err = architectureCommitModules(ctx, s.Repository, h.ResultCommit); err != nil {
+			return out, fmt.Errorf("architecture: cannot read the handed-in code: %w", err)
+		}
 	}
-	read := func(p string) (string, bool) { text, ok := sources[p]; return text, ok }
 	base := t.BaseCommit
 	if base == "" {
 		base = h.BaseCommit
@@ -129,10 +119,13 @@ func (s *MarshalService) architectureHandInCheck(ctx context.Context, t marshal.
 	if limit == nil && len(accepted.Contract.Components) > 0 {
 		limit = []string{}
 	}
-	findings, unknowns := archconform.CheckFiles(m, touched, limit, architectureGoModules(sources["go.mod"]), read)
+	findings, unknowns, err := architectureCheckFiles(ctx, s.Repository, m, h.ResultCommit, touched, limit, modules)
+	if err != nil {
+		return out, fmt.Errorf("architecture: cannot read the handed-in code: %w", err)
+	}
 	var emptied []string
-	if base != "" && len(changes.sorted("D")) > 0 {
-		if emptied, err = architectureEmptiedParts(ctx, s.Repository, accepted.Contract, m, base, h.ResultCommit); err != nil {
+	if deleted := changes.sorted("D"); base != "" && len(deleted) > 0 {
+		if emptied, err = architectureEmptiedParts(ctx, s.Repository, accepted.Contract, m, h.ResultCommit, deleted); err != nil {
 			return out, err
 		}
 	}
@@ -141,7 +134,13 @@ func (s *MarshalService) architectureHandInCheck(ctx context.Context, t marshal.
 	// not return every task that touches it; a use the task adds blocks.
 	var introduced map[string]bool
 	if m.Legacy() && base != "" {
-		added, _, err := architectureIntroducedUses(ctx, s.Repository, m, base, h.ResultCommit, architectureCodeFiles(touched))
+		before := modules
+		if changes.changedGoMod() {
+			if _, before, err = architectureCommitModules(ctx, s.Repository, base); err != nil {
+				return out, fmt.Errorf("architecture: cannot read the handed-in code: %w", err)
+			}
+		}
+		added, _, err := architectureIntroducedUses(ctx, s.Repository, m, base, h.ResultCommit, code, before, modules)
 		if err != nil {
 			return out, fmt.Errorf("architecture: cannot read the handed-in code: %w", err)
 		}
@@ -157,7 +156,7 @@ func (s *MarshalService) architectureHandInCheck(ctx context.Context, t marshal.
 			continue
 		}
 		switch {
-		case f.Kind == "unowned" && changes.status[f.File] == "A" && architectureProductionSource(f.File):
+		case f.Kind == "unowned" && changes.status[f.File] == "A" && archconform.InScope(f.File):
 			out.Blocking = append(out.Blocking, f.String()+"; place it inside a declared owning part, or ask the Marshal to revise the architecture")
 			drift = append(drift, f)
 		case f.Kind == "outside_task" && len(limit) == 0:
@@ -174,9 +173,9 @@ func (s *MarshalService) architectureHandInCheck(ctx context.Context, t marshal.
 	for _, part := range emptied {
 		out.Blocking = append(out.Blocking, architectureEmptiedText(part))
 	}
-	// A handed-in file whose imports cannot be read is never a pass: what
+	// A handed-in file whose imports cannot be decided is never a pass: what
 	// it uses is unknown. It is not drift, so Manual only records it.
-	out.Blocking = append(out.Blocking, architectureUnparsedText(unknowns)...)
+	out.Blocking = append(out.Blocking, architectureUndecidedText(unknowns)...)
 	if undeclared && m.Legacy() {
 		out.Blocking = append(out.Blocking, architectureLegacyHint)
 	}
@@ -359,98 +358,10 @@ func (r *Runtime) checkArchitectureConformance(ctx context.Context, contract pro
 	return out, nil
 }
 
-// gitBlobs reads files at a commit with one git cat-file process per call.
-// A file over the byte limit, or a path that is not a blob, is left out of
-// the result, which the caller reports as unread.
+// gitBlobs reads files at a commit with one streaming git cat-file process
+// per call. A file over the byte limit, or a path that is not a blob, is
+// left out of the result, which the caller reports as unread.
 func (r *Runtime) gitBlobs(ctx context.Context, dir, commit string, files []string) (map[string]string, error) {
-	texts := map[string]string{}
-	if len(files) == 0 {
-		return texts, nil
-	}
-	cmd, err := hostgit.Command(ctx, dir, "cat-file", "--batch")
-	if err != nil {
-		return nil, err
-	}
-	// A name with a line break cannot be asked for on a line of its own; it
-	// stays unread instead of shifting every later reply.
-	asked := files[:0:0]
-	for _, f := range files {
-		if !strings.ContainsAny(f, "\r\n") {
-			asked = append(asked, f)
-		}
-	}
-	files = asked
-	if len(files) == 0 {
-		return texts, nil
-	}
-	var input strings.Builder
-	for _, f := range files {
-		input.WriteString(commit + ":" + f + "\n")
-	}
-	cmd.Stdin = strings.NewReader(input.String())
-	raw, err := cmd.Output()
-	if err != nil {
-		return nil, err
-	}
-	rest := raw
-	for _, f := range files {
-		nl := bytes.IndexByte(rest, '\n')
-		if nl < 0 {
-			return nil, fmt.Errorf("git cat-file ended before %s", f)
-		}
-		line := string(rest[:nl])
-		rest = rest[nl+1:]
-		if strings.HasSuffix(line, " missing") || strings.HasSuffix(line, " ambiguous") {
-			continue
-		}
-		header := strings.Fields(line)
-		if len(header) != 3 {
-			return nil, fmt.Errorf("git cat-file: unexpected reply for %s", f)
-		}
-		size, err := strconv.Atoi(header[2])
-		if err != nil || size+1 > len(rest) {
-			return nil, fmt.Errorf("git cat-file: short object for %s", f)
-		}
-		if header[1] == "blob" && size <= conformanceByteLimit {
-			texts[f] = string(rest[:size])
-		}
-		rest = rest[size+1:]
-	}
-	return texts, nil
-}
-
-func ancestorsOf(c projectcontext.Contract, id string) []string {
-	parent := map[string]string{}
-	for _, v := range c.Components {
-		parent[v.ID] = v.Parent
-	}
-	var chain []string
-	seen := map[string]bool{}
-	for x := id; x != "" && !seen[x]; x = parent[x] {
-		chain = append(chain, x)
-		seen[x] = true
-	}
-	return chain
-}
-
-// Tests, fixtures and documentation are advisory when unowned. Source is
-// any language the ownership rule holds (archconform.Language), with or
-// without an import reader; test naming conventions are excluded.
-func architectureProductionSource(file string) bool {
-	if strings.HasPrefix(file, ".marshal/") {
-		return false
-	}
-	lower := strings.ToLower(file)
-	for _, segment := range strings.Split(lower, "/") {
-		switch segment {
-		case "docs", "test", "tests", "testdata", "__tests__", "fixtures":
-			return false
-		}
-	}
-	name := lower[strings.LastIndex(lower, "/")+1:]
-	if strings.HasSuffix(name, "_test.go") || strings.HasPrefix(name, "test_") || strings.HasSuffix(name, "_test.py") || strings.Contains(name, ".test.") || strings.Contains(name, ".spec.") {
-		return false
-	}
-	language, _ := archconform.Language(lower)
-	return language != ""
+	blobs, err := readArchitectureBlobs(ctx, dir, commit, files, conformanceByteLimit)
+	return blobs.Texts, err
 }

@@ -58,7 +58,7 @@ func TestHandInFailsClosedOnUnreadableArchitecture(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "cannot be read") {
 		t.Fatalf("unreadable architecture passed an Auto hand-in: %v", err)
 	}
-	if err := s.architectureHandIn(t.Context(), task, handIn); err == nil {
+	if err := autoHandIn(t, s, task, handIn); err == nil {
 		t.Fatal("unreadable architecture passed the plain hand-in check")
 	}
 	for name, run := range map[string]marshal.Run{"warn": warnRun(), "manual": manualRun()} {
@@ -106,7 +106,7 @@ func TestEmptyDependencyContractBlocksCrossPartImport(t *testing.T) {
 	head := gitTest(t, dir, "rev-parse", "HEAD")
 	task := marshal.Task{Components: []string{"api"}}
 	handIn := marshal.HandIn{ResultCommit: head, FilesTouched: []string{"internal/api/h.go"}}
-	err := s.architectureHandIn(t.Context(), task, handIn)
+	err := autoHandIn(t, s, task, handIn)
 	if err == nil || !strings.Contains(err.Error(), "part api uses part store") || !strings.Contains(err.Error(), "declares no dependency between its parts") {
 		t.Fatalf("cross-part import in a legacy contract: %v", err)
 	}
@@ -131,14 +131,14 @@ func TestLegacyContractReturnsOnlyAddedCrossPartUses(t *testing.T) {
 	gitTest(t, dir, "commit", "-am", "unrelated edit beside an old use")
 	edited := gitTest(t, dir, "rev-parse", "HEAD")
 	task := marshal.Task{Components: []string{"api"}, BaseCommit: base}
-	if err := s.architectureHandIn(t.Context(), task, marshal.HandIn{ResultCommit: edited, FilesTouched: []string{"internal/api/h.go"}}); err != nil {
+	if err := autoHandIn(t, s, task, marshal.HandIn{ResultCommit: edited, FilesTouched: []string{"internal/api/h.go"}}); err != nil {
 		t.Fatalf("an old use returned the task: %v", err)
 	}
 	writeRepoFile(t, dir, "internal/store/s.go", "package store\nimport \"example.com/shop/internal/api\"\nvar X = 1\nvar _ = api.Y\n")
 	gitTest(t, dir, "commit", "-am", "store starts using api")
 	added := gitTest(t, dir, "rev-parse", "HEAD")
 	task = marshal.Task{Components: []string{"store"}, BaseCommit: edited}
-	err = s.architectureHandIn(t.Context(), task, marshal.HandIn{ResultCommit: added, FilesTouched: []string{"internal/store/s.go"}})
+	err = autoHandIn(t, s, task, marshal.HandIn{ResultCommit: added, FilesTouched: []string{"internal/store/s.go"}})
 	if err == nil || !strings.Contains(err.Error(), "part store uses part api") {
 		t.Fatalf("an added use passed: %v", err)
 	}
@@ -225,11 +225,11 @@ func TestHandInTaskWithNoPartCannotWritePartFiles(t *testing.T) {
 	gitTest(t, dir, "commit", "-m", "edit")
 	head := gitTest(t, dir, "rev-parse", "HEAD")
 	task := marshal.Task{PlanTaskID: "loose", BaseCommit: base, Files: []string{"NOTES.md"}}
-	err := s.architectureHandIn(t.Context(), task, marshal.HandIn{ResultCommit: head, FilesTouched: []string{"internal/api/h.go", "NOTES.md"}})
+	err := autoHandIn(t, s, task, marshal.HandIn{ResultCommit: head, FilesTouched: []string{"internal/api/h.go", "NOTES.md"}})
 	if err == nil || !strings.Contains(err.Error(), "internal/api/h.go belongs to part api, but this task names no part") {
 		t.Fatalf("partless task wrote a part's file: %v", err)
 	}
-	if err := s.architectureHandIn(t.Context(), task, marshal.HandIn{ResultCommit: head, FilesTouched: []string{"NOTES.md"}}); err != nil {
+	if err := autoHandIn(t, s, task, marshal.HandIn{ResultCommit: head, FilesTouched: []string{"NOTES.md"}}); err != nil {
 		t.Fatalf("partless task refused an unowned file: %v", err)
 	}
 }
@@ -244,28 +244,28 @@ func TestHandInThatEmptiesAPartIsReturned(t *testing.T) {
 	gitTest(t, dir, "commit", "-m", "drop store")
 	head := gitTest(t, dir, "rev-parse", "HEAD")
 	task := marshal.Task{PlanTaskID: "drop", BaseCommit: base, Components: []string{"store"}}
-	err := s.architectureHandIn(t.Context(), task, marshal.HandIn{ResultCommit: head, FilesTouched: []string{"internal/store/s.go"}})
+	err := autoHandIn(t, s, task, marshal.HandIn{ResultCommit: head, FilesTouched: []string{"internal/store/s.go"}})
 	if err == nil || !strings.Contains(err.Error(), "part store has no file left") {
 		t.Fatalf("emptied part passed: %v", err)
 	}
 }
 
-// twoLaneFixture is a run base with no go.mod and two lanes from it: lane
-// "mod" adds go.mod, lane "use" makes store import api by module path. Each
-// passes its own hand-in (without go.mod no import is the project's own);
-// together they form the forbidden store -> api use.
+// twoLaneFixture is a run base whose go.mod names another module path, and
+// two lanes from it: lane "mod" moves the module path to example.com/shop,
+// lane "use" makes store import api by that path. Each passes its own
+// production hand-in check (before the move, the import is not the
+// project's own); together they form the forbidden store -> api use.
 func twoLaneFixture(t *testing.T) (*Runtime, *MarshalService, marshal.Run, string) {
 	t.Helper()
 	r, dir := conformanceRuntime(t, true)
-	gitTest(t, dir, "rm", "-q", "go.mod")
-	gitTest(t, dir, "commit", "-m", "base without module")
+	writeRepoFile(t, dir, "go.mod", "module example.com/old\n\ngo 1.26\n")
+	gitTest(t, dir, "commit", "-am", "base under another module path")
 	base := gitTest(t, dir, "rev-parse", "HEAD")
 	writeRepoFile(t, dir, "go.mod", "module example.com/shop\n\ngo 1.26\n")
-	gitTest(t, dir, "add", "go.mod")
-	gitTest(t, dir, "commit", "-m", "lane mod")
+	gitTest(t, dir, "commit", "-am", "lane mod")
 	mod := gitTest(t, dir, "rev-parse", "HEAD")
 	gitTest(t, dir, "reset", "-q", "--hard", base)
-	writeRepoFile(t, dir, "internal/store/s.go", "package store\nimport \"example.com/shop/internal/api\"\nvar X = 1\nvar _ = api.Y\n")
+	writeRepoFile(t, dir, "internal/store/s.go", storeUsesAPI)
 	gitTest(t, dir, "commit", "-am", "lane use")
 	use := gitTest(t, dir, "rev-parse", "HEAD")
 	gitTest(t, dir, "reset", "-q", "--hard", base)
@@ -277,7 +277,7 @@ func twoLaneFixture(t *testing.T) (*Runtime, *MarshalService, marshal.Run, strin
 	run.Settings.ReviewPolicy.CrossReview = marshal.CrossReviewOff
 	for i, task := range run.Tasks {
 		h := marshal.HandIn{BaseCommit: base, ResultCommit: task.ResultCommit, FilesTouched: []string{map[int]string{0: "go.mod", 1: "internal/store/s.go"}[i]}}
-		if err := s.architectureHandIn(t.Context(), task, h); err != nil {
+		if _, err := s.architectureHandInForRun(t.Context(), run, task, h); err != nil {
 			t.Fatalf("lane %s alone must pass its hand-in: %v", task.PlanTaskID, err)
 		}
 	}
@@ -297,7 +297,10 @@ func TestStagedMergeCatchesTwoLanesFormingForbiddenUse(t *testing.T) {
 		if in.ArchitectureContract == "" || in.ArchitectureReceipt == "" {
 			t.Fatalf("merge intent carries no architecture binding: %+v", in)
 		}
-		if reason := s.architectureIntentCurrentEdition(t.Context(), in); reason != "" {
+		if reason := s.architectureIntentCurrentEdition(t.Context(), run, in); reason != "" {
+			t.Fatalf("fresh intent is not current: %s", reason)
+		}
+		if reason := s.architectureReceiptCurrentEdition(t.Context(), run, in); reason != "" {
 			t.Fatalf("fresh intent is not current: %s", reason)
 		}
 		run.Tasks[first].State = marshal.Merged
@@ -374,13 +377,27 @@ func TestStagedMergeFailsClosedWhenTheCheckCannotRun(t *testing.T) {
 // A journaled merge checked against one architecture is not current once
 // another architecture is accepted.
 func TestMergeIntentNamesTheArchitectureItWasCheckedAgainst(t *testing.T) {
-	_, s, _, _ := twoLaneFixture(t)
+	_, s, run, _ := twoLaneFixture(t)
 	in := &marshal.MergeIntent{ArchitectureContract: "sha256:another"}
-	if reason := s.architectureIntentCurrentEdition(t.Context(), in); reason != "the accepted architecture changed" {
+	if reason := s.architectureIntentCurrentEdition(t.Context(), run, in); reason != "the accepted architecture changed" {
 		t.Fatalf("reason = %q", reason)
 	}
-	if reason := s.architectureIntentCurrentEdition(t.Context(), &marshal.MergeIntent{}); reason != "" {
-		t.Fatalf("an intent from an earlier build: %q", reason)
+	// An intent staged with no architecture (or by an earlier build) is
+	// stale in an Auto run under enforce once an architecture is accepted;
+	// Manual, off and warn bound nothing and stay current.
+	if reason := s.architectureIntentCurrentEdition(t.Context(), run, &marshal.MergeIntent{}); reason != "the accepted architecture changed" {
+		t.Fatalf("an unbound Auto intent: %q", reason)
+	}
+	off := run
+	off.Settings.ReviewPolicy.Conformance = marshal.ConformanceOff
+	for name, r := range map[string]marshal.Run{"manual": manualRun(), "warn": warnRun(), "off": off} {
+		if reason := s.architectureIntentCurrentEdition(t.Context(), r, &marshal.MergeIntent{}); reason != "" {
+			t.Fatalf("%s: an unbound intent is stale: %q", name, reason)
+		}
+	}
+	// A receipt that the check no longer gives is stale too.
+	if reason := s.architectureReceiptCurrentEdition(t.Context(), run, &marshal.MergeIntent{Candidate: run.Tasks[0].ResultCommit, ArchitectureReceipt: "sha256:forged"}); reason == "" {
+		t.Fatal("a forged receipt was current")
 	}
 }
 

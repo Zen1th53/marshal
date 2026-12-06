@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Zen1th53/marshal/internal/archconform"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
@@ -70,17 +71,17 @@ func TestHandInThatUsesAnUndeclaredPartIsReturned(t *testing.T) {
 	gitTest(t, dir, "commit", "-am", "store uses api")
 	head := gitTest(t, dir, "rev-parse", "HEAD")
 	task := marshal.Task{Components: []string{"store"}}
-	err := s.architectureHandIn(t.Context(), task, marshal.HandIn{ResultCommit: head, FilesTouched: []string{"internal/store/s.go", "go.mod"}})
+	err := autoHandIn(t, s, task, marshal.HandIn{ResultCommit: head, FilesTouched: []string{"internal/store/s.go", "go.mod"}})
 	if err == nil || !strings.Contains(err.Error(), "part store uses part api") || !strings.Contains(err.Error(), "owner's Accept") {
 		t.Fatalf("err = %v", err)
 	}
 	// Writing another part's file is outside the task.
-	err = s.architectureHandIn(t.Context(), marshal.Task{Components: []string{"login"}}, marshal.HandIn{ResultCommit: head, FilesTouched: []string{"internal/api/h.go"}})
+	err = autoHandIn(t, s, marshal.Task{Components: []string{"login"}}, marshal.HandIn{ResultCommit: head, FilesTouched: []string{"internal/api/h.go"}})
 	if err == nil || !strings.Contains(err.Error(), "outside this task's parts (login)") {
 		t.Fatalf("err = %v", err)
 	}
 	// A declared dependency inside the task's own part passes.
-	if err := s.architectureHandIn(t.Context(), marshal.Task{Components: []string{"api"}}, marshal.HandIn{ResultCommit: head, FilesTouched: []string{"internal/api/h.go"}}); err != nil {
+	if err := autoHandIn(t, s, marshal.Task{Components: []string{"api"}}, marshal.HandIn{ResultCommit: head, FilesTouched: []string{"internal/api/h.go"}}); err != nil {
 		t.Fatalf("declared use refused: %v", err)
 	}
 }
@@ -92,7 +93,7 @@ func TestUndeclaredUseIsReportedWithoutAnyDeclaredDependency(t *testing.T) {
 	r, dir := conformanceRuntime(t, false)
 	s := &MarshalService{runtime: r, Repository: dir}
 	head := gitTest(t, dir, "rev-parse", "HEAD")
-	if err := s.architectureHandIn(t.Context(), marshal.Task{Components: []string{"api"}}, marshal.HandIn{ResultCommit: head, FilesTouched: []string{"internal/api/h.go"}}); err == nil {
+	if err := autoHandIn(t, s, marshal.Task{Components: []string{"api"}}, marshal.HandIn{ResultCommit: head, FilesTouched: []string{"internal/api/h.go"}}); err == nil {
 		t.Fatal("a contract with no dependencies let an undeclared use pass")
 	}
 	report, err := r.ArchitectureConformance(t.Context(), "HEAD")
@@ -110,11 +111,15 @@ func TestUndeclaredUseIsReportedWithoutAnyDeclaredDependency(t *testing.T) {
 	}
 }
 
+// A new unowned file is returned exactly when the whole-tree check holds it
+// to the ownership rule (archconform.InScope): tests and examples are
+// source like any other; vendored and fixture trees and non-source files
+// are not.
 func TestArchitectureNewUnownedSource(t *testing.T) {
 	r, dir := conformanceRuntime(t, true)
 	s := &MarshalService{runtime: r, Repository: dir}
 	base := gitTest(t, dir, "rev-parse", "HEAD")
-	files := []string{"new/service.go", "docs/example.go", "new/service_test.go", "tests/helper.py", "go.sum"}
+	files := []string{"new/service.go", "docs/example.go", "new/service_test.go", "tests/helper.py", "go.sum", "pkg/testdata/fixture.go", "vendor/lib/v.go"}
 	for _, f := range files {
 		writeRepoFile(t, dir, f, "// example\n")
 	}
@@ -123,8 +128,8 @@ func TestArchitectureNewUnownedSource(t *testing.T) {
 	head := gitTest(t, dir, "rev-parse", "HEAD")
 	task := marshal.Task{BaseCommit: base, Components: []string{"api"}}
 	for _, f := range files {
-		err := s.architectureHandIn(t.Context(), task, marshal.HandIn{ResultCommit: head, FilesTouched: []string{f}})
-		if (err != nil) != (f == "new/service.go") {
+		err := autoHandIn(t, s, task, marshal.HandIn{ResultCommit: head, FilesTouched: []string{f}})
+		if (err != nil) != archconform.InScope(f) {
 			t.Errorf("%s: %v", f, err)
 		}
 	}
@@ -133,7 +138,7 @@ func TestArchitectureNewUnownedSource(t *testing.T) {
 	writeRepoFile(t, dir, "new/service.go", "package service\nvar Changed = true\n")
 	gitTest(t, dir, "commit", "-am", "modify existing unowned source")
 	head = gitTest(t, dir, "rev-parse", "HEAD")
-	if err := s.architectureHandIn(t.Context(), task, marshal.HandIn{ResultCommit: head, FilesTouched: []string{"new/service.go"}}); err != nil {
+	if err := autoHandIn(t, s, task, marshal.HandIn{ResultCommit: head, FilesTouched: []string{"new/service.go"}}); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -68,7 +68,7 @@ func TestExplicitEmptyDependencyListBlocksACrossPartImport(t *testing.T) {
 	r, dir := checkRuntime(t, explicitWith(false))
 	s := &MarshalService{runtime: r, Repository: dir}
 	head := gitTest(t, dir, "rev-parse", "HEAD")
-	err := s.architectureHandIn(t.Context(), marshal.Task{Components: []string{"api"}}, marshal.HandIn{ResultCommit: head, FilesTouched: []string{"internal/api/h.go"}})
+	err := autoHandIn(t, s, marshal.Task{Components: []string{"api"}}, marshal.HandIn{ResultCommit: head, FilesTouched: []string{"internal/api/h.go"}})
 	if err == nil || !strings.Contains(err.Error(), "part api uses part store") {
 		t.Fatalf("an import across an empty allow-list was not returned: %v", err)
 	}

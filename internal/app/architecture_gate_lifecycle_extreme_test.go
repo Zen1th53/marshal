@@ -319,3 +319,43 @@ func conformingReviewStub(t *testing.T) {
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+"/usr/bin"+string(os.PathListSeparator)+"/bin")
 }
+
+// Fault injection: an architecture accepted after the candidate was staged
+// and checked, but before it is published, stops the normal merge path with
+// nothing published; merging again checks the task against the current
+// architecture.
+func TestMergeDoesNotPublishAgainstAnArchitectureAcceptedAfterStaging(t *testing.T) {
+	r, s := reviewedFixture(t)
+	s.lifecycleBoundary = func(kind, boundary string) error {
+		if kind == "merge" && boundary == "worktree" {
+			allowStoreToUseAPI(t, r, false, "forbid")
+		}
+		return nil
+	}
+	err := s.Merge(t.Context(), "run-arch", "s1")
+	if err == nil || !strings.Contains(err.Error(), "was not published") || !strings.Contains(err.Error(), "the accepted architecture changed") {
+		t.Fatalf("merge against a changed architecture: %v", err)
+	}
+	s.lifecycleBoundary = nil
+	run, _, err := s.load(t.Context(), "run-arch")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.Operation != nil || run.Tasks[taskIndex(run, "s1")].State != marshal.Accepted {
+		t.Fatalf("the abandoned merge left %+v, task %s", run.Operation, run.Tasks[taskIndex(run, "s1")].State)
+	}
+	integration := filepath.Join(s.Worktrees, integrationTaskID("run-arch", run))
+	if head, err := gitMarshal(t.Context(), integration, "rev-parse", "HEAD"); err == nil && head != run.BaseCommit {
+		t.Fatalf("the integration checkout moved to %s", head)
+	}
+	if err := s.Merge(t.Context(), "run-arch", "s1"); err != nil {
+		t.Fatal(err)
+	}
+	run, _, err = s.load(t.Context(), "run-arch")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state := run.Tasks[taskIndex(run, "s1")].State; state == marshal.Merged {
+		t.Fatal("the merge published a use the current architecture forbids")
+	}
+}

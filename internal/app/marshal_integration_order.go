@@ -388,7 +388,10 @@ func (s *MarshalService) recoverMergeIntent(ctx context.Context, runID string, r
 		// against; one already published is acknowledged as it is. When the
 		// architecture changed, nothing is published: the run pauses and a
 		// fresh merge checks the task against the current architecture.
-		if reason := s.architectureIntentCurrentEdition(ctx, in); reason != "" {
+		if reason := s.architectureIntentCurrentEdition(ctx, run, in); reason != "" {
+			return false, nil
+		}
+		if reason := s.architectureReceiptCurrentEdition(ctx, run, in); reason != "" {
 			return false, nil
 		}
 		if err := s.publishMergeCandidate(ctx, in, op.Target); err != nil {

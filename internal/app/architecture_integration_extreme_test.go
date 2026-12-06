@@ -28,7 +28,7 @@ func TestUnreadableImportsBlockAutoHandInOnly(t *testing.T) {
 	head := gitTest(t, dir, "rev-parse", "HEAD")
 	task := marshal.Task{PlanTaskID: "q", Components: []string{"store"}, BaseCommit: base}
 	handIn := marshal.HandIn{BaseCommit: base, ResultCommit: head, FilesTouched: []string{"internal/store/q.py"}}
-	err := s.architectureHandIn(t.Context(), task, handIn)
+	err := autoHandIn(t, s, task, handIn)
 	if err == nil || !strings.Contains(err.Error(), "internal/store/q.py: imports could not be read") {
 		t.Fatalf("an unreadable import section passed an Auto hand-in: %v", err)
 	}
@@ -51,23 +51,65 @@ func TestUnreadableImportsBlockAutoHandInOnly(t *testing.T) {
 	writeRepoFile(t, dir, "internal/store/q.py", "X = 1\nfrom internal.api import h\n")
 	gitTest(t, dir, "commit", "-am", "readable")
 	fixed := gitTest(t, dir, "rev-parse", "HEAD")
-	err = s.architectureHandIn(t.Context(), task, marshal.HandIn{BaseCommit: base, ResultCommit: fixed, FilesTouched: []string{"internal/store/q.py"}})
+	err = autoHandIn(t, s, task, marshal.HandIn{BaseCommit: base, ResultCommit: fixed, FilesTouched: []string{"internal/store/q.py"}})
 	if err == nil || !strings.Contains(err.Error(), "part store uses part api") || strings.Contains(err.Error(), "could not be read") {
 		t.Fatalf("readable file: %v", err)
 	}
 }
 
 // The gates read the same languages as the engine, whatever the case of the
-// extension.
+// extension, and skip the trees the whole-tree check skips.
 func TestGatesReadEveryEngineLanguage(t *testing.T) {
-	got := architectureCodeFiles([]string{"web/App.TSX", "web/x.svelte", "a/b.MTS", "docs/x.md", "lib/y.rs", ".marshal/z.go"})
+	got := architectureCodeFiles([]string{"web/App.TSX", "web/x.svelte", "a/b.MTS", "docs/x.md", "lib/y.rs", ".marshal/z.go", "pkg/testdata/broken.go", "vendor/v/v.go", "web/node_modules/m/i.js", ".github/x.py", "build/gen.ts"})
 	if strings.Join(got, ",") != "a/b.MTS,web/App.TSX,web/x.svelte" {
 		t.Fatalf("code files = %v", got)
 	}
-	for file, want := range map[string]bool{"src/lib.rs": true, "web/App.TSX": true, "docs/x.go": false, "src/lib_test.go": false, "README.md": false} {
-		if architectureProductionSource(file) != want {
-			t.Errorf("production source %s = %v", file, !want)
+}
+
+// The gates and the whole-tree check hold the same files to the ownership
+// rule: what a merge lets through leaves no new unowned failure in the tree,
+// and what the tree skips (a broken parser fixture under testdata) does not
+// return the work.
+func TestGateAndTreeAgreeOnOwnership(t *testing.T) {
+	r, dir := conformanceRuntime(t, true)
+	base := gitTest(t, dir, "rev-parse", "HEAD")
+	tree := func(commit string) int {
+		report, err := r.ArchitectureCheck(t.Context(), commit)
+		if err != nil {
+			t.Fatal(err)
 		}
+		n := 0
+		for _, f := range report.Findings {
+			if f.Kind == archconform.KindUnowned {
+				n++
+			}
+		}
+		return n
+	}
+	before := tree(base)
+	writeRepoFile(t, dir, "internal/api/h_test.go", "package api\n")
+	writeRepoFile(t, dir, "internal/api/testdata/broken.go", "package broken\nimport (\n")
+	writeRepoFile(t, dir, "vendor/x/x.go", "package x\n")
+	gitTest(t, dir, "add", "-A", "internal", "vendor")
+	gitTest(t, dir, "commit", "-m", "tests and fixtures")
+	clean := gitTest(t, dir, "rev-parse", "HEAD")
+	gate, err := r.checkArchitectureChange(t.Context(), dir, base, clean)
+	if err != nil || len(gate.Blocking) != 0 {
+		t.Fatalf("owned test and skipped fixtures blocked: %+v %v", gate.Blocking, err)
+	}
+	if got := tree(clean); got != before {
+		t.Fatalf("a passing change left %d new unowned failures in the tree", got-before)
+	}
+	writeRepoFile(t, dir, "tests/helper.py", "X = 1\n")
+	gitTest(t, dir, "add", "tests/helper.py")
+	gitTest(t, dir, "commit", "-m", "unowned helper")
+	unowned := gitTest(t, dir, "rev-parse", "HEAD")
+	gate, err = r.checkArchitectureChange(t.Context(), dir, base, unowned)
+	if err != nil || !strings.Contains(strings.Join(gate.Blocking, "\n"), "tests/helper.py belongs to no part") {
+		t.Fatalf("an unowned helper the tree fails on passed the gate: %+v %v", gate.Blocking, err)
+	}
+	if tree(unowned) != before+1 {
+		t.Fatal("the tree does not hold the helper to the ownership rule either")
 	}
 }
 

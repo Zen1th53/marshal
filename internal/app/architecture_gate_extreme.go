@@ -3,18 +3,15 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"path"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/archconform"
 	aw "github.com/Zen1th53/marshal/internal/architectureworkspace"
-	"github.com/Zen1th53/marshal/internal/hostgit"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
@@ -46,9 +43,10 @@ func architectureRecordOnly(run marshal.Run) bool {
 
 // checkArchitectureChange compares the candidate with the run's base under
 // the accepted architecture and reports only what the change introduced:
-// uses of another part without a declared dependency, new production
-// source that belongs to no part, and parts left with no file. Drift already
-// present at the base is not the change's. It reads Git objects only.
+// uses of another part without a declared dependency, new source held to the
+// ownership rule that belongs to no part, changed files whose imports could
+// not be decided, and parts left with no file. Drift already present at the
+// base is not the change's. It reads Git objects only.
 func (r *Runtime) checkArchitectureChange(ctx context.Context, dir, base, candidate string) (architectureGate, error) {
 	var out architectureGate
 	accepted, err := r.store.ReadAcceptedProjectContract(ctx, r.ProjectContractBinding())
@@ -73,23 +71,35 @@ func (r *Runtime) checkArchitectureChange(ctx context.Context, dir, base, candid
 		return out, err
 	}
 	var code []string
-	if changes.status["go.mod"] != "" {
-		// A changed module path changes which imports are the project's
-		// own, so every Go file is read again on both sides.
-		for _, commit := range []string{base, candidate} {
-			listed, err := architectureTreeFiles(ctx, dir, commit)
-			if err != nil {
-				return out, err
-			}
-			code = append(code, listed...)
-		}
-	} else {
-		for file := range changes.status {
+	for file, status := range changes.status {
+		if status != "D" {
 			code = append(code, file)
 		}
 	}
 	code = architectureCodeFiles(code)
-	findings, unparsed, err := architectureIntroducedUses(ctx, dir, m, base, candidate, code)
+	// Go imports resolve by every go.mod of the commit. The map is read only
+	// when Go is involved; when a go.mod changed and the map differs, which
+	// imports are the project's own changed, so every Go file is read again
+	// on both sides.
+	before, after := archconform.GoModules{}, archconform.GoModules{}
+	if changes.touchesGo() {
+		afterFiles, modules, err := architectureCommitModules(ctx, dir, candidate)
+		if err != nil {
+			return out, err
+		}
+		after, before = modules, modules
+		if changes.changedGoMod() {
+			beforeFiles, modules, err := architectureCommitModules(ctx, dir, base)
+			if err != nil {
+				return out, err
+			}
+			before = modules
+			if !before.Equal(after) {
+				code = architectureCodeFiles(append(code, architectureGoFiles(append(beforeFiles, afterFiles...))...))
+			}
+		}
+	}
+	findings, unknowns, err := architectureIntroducedUses(ctx, dir, m, base, candidate, code, before, after)
 	if err != nil {
 		return out, err
 	}
@@ -97,24 +107,24 @@ func (r *Runtime) checkArchitectureChange(ctx context.Context, dir, base, candid
 		out.Blocking = append(out.Blocking, f.String())
 	}
 	out.Findings = append(out.Findings, findings...)
-	// A changed file whose imports cannot be read at the candidate is never
-	// a pass; an unchanged one read only because go.mod changed is not the
-	// run's.
+	// A changed file whose imports cannot be decided at the candidate is
+	// never a pass; an unchanged one read only because a module moved is not
+	// the run's.
 	var changed []archconform.Finding
-	for _, f := range unparsed {
-		if changes.status[f.File] != "" {
+	for _, f := range unknowns {
+		if status := changes.status[f.File]; status != "" && status != "D" {
 			changed = append(changed, f)
 		}
 	}
-	out.Blocking = append(out.Blocking, architectureUnparsedText(changed)...)
+	out.Blocking = append(out.Blocking, architectureUndecidedText(changed)...)
 	for _, file := range changes.sorted("A") {
-		if m.Owner(file) == "" && architectureProductionSource(file) {
+		if m.Owner(file) == "" && archconform.InScope(file) {
 			out.Blocking = append(out.Blocking, file+" belongs to no part of the architecture; place it inside a declared owning part, or ask the Marshal to revise the architecture")
-			out.Findings = append(out.Findings, archconform.Finding{Kind: "unowned", File: file})
+			out.Findings = append(out.Findings, archconform.Finding{Kind: archconform.KindUnowned, File: file})
 		}
 	}
-	if len(changes.sorted("D")) > 0 {
-		emptied, err := architectureEmptiedParts(ctx, dir, accepted.Contract, m, base, candidate)
+	if deleted := changes.sorted("D"); len(deleted) > 0 {
+		emptied, err := architectureEmptiedParts(ctx, dir, accepted.Contract, m, candidate, deleted)
 		if err != nil {
 			return out, err
 		}
@@ -137,26 +147,50 @@ func architectureEmptiedText(part string) string {
 	return "part " + part + " has no file left; restore its code, or ask the Marshal to remove the part in a revised architecture"
 }
 
+// architectureCommitModules lists a commit's files and reads every go.mod
+// among them, the same module map the whole-tree check builds.
+func architectureCommitModules(ctx context.Context, dir, commit string) ([]string, archconform.GoModules, error) {
+	files, err := architectureTreeFiles(ctx, dir, commit)
+	if err != nil {
+		return nil, nil, err
+	}
+	modules, err := archconform.ReadGoModules(files, func(paths []string) (map[string]string, error) {
+		blobs, err := readArchitectureBlobs(ctx, dir, commit, paths, conformanceByteLimit)
+		if err != nil {
+			return nil, fmt.Errorf("architecture: cannot read go.mod at %s: %w", commit, err)
+		}
+		return blobs.Texts, nil
+	})
+	return files, modules, err
+}
+
+// architectureGoFiles are the Go files held to the rules.
+func architectureGoFiles(files []string) []string {
+	var out []string
+	for _, f := range files {
+		if strings.HasSuffix(strings.ToLower(f), ".go") {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 // architectureIntroducedUses are the undeclared uses in files at candidate
 // that the same files did not have at base, and the files at candidate whose
-// imports could not be read (so what they use is unknown).
-func architectureIntroducedUses(ctx context.Context, dir string, m *archconform.Map, base, candidate string, files []string) (introduced, unparsed []archconform.Finding, err error) {
+// imports could not be decided (unknowns). Each side resolves Go imports by
+// its own module map.
+func architectureIntroducedUses(ctx context.Context, dir string, m *archconform.Map, base, candidate string, files []string, before, after archconform.GoModules) (introduced, unknowns []archconform.Finding, err error) {
 	key := func(f archconform.Finding) string { return f.File + "\x00" + f.Part + "\x00" + f.Uses }
-	uses := func(commit string) (map[string]archconform.Finding, []string, []archconform.Finding, error) {
-		sources, err := commitSources(ctx, dir, commit, append([]string{"go.mod"}, files...))
+	uses := func(commit string, modules archconform.GoModules) (map[string]archconform.Finding, []string, []archconform.Finding, error) {
+		found := map[string]archconform.Finding{}
+		if len(files) == 0 {
+			return found, nil, nil, nil
+		}
+		findings, unknowns, err := architectureCheckFiles(ctx, dir, m, commit, files, nil, modules)
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		var present []string
-		for _, f := range files {
-			if _, ok := sources[f]; ok {
-				present = append(present, f)
-			}
-		}
-		read := func(p string) (string, bool) { text, ok := sources[p]; return text, ok }
-		found := map[string]archconform.Finding{}
 		var order []string
-		findings, unknowns := archconform.CheckFiles(m, present, nil, architectureGoModules(sources["go.mod"]), read)
 		for _, f := range findings {
 			if f.Kind == archconform.KindUndeclaredDependency {
 				if _, dup := found[key(f)]; !dup {
@@ -167,78 +201,118 @@ func architectureIntroducedUses(ctx context.Context, dir string, m *archconform.
 		}
 		return found, order, unknowns, nil
 	}
-	before, _, _, err := uses(base)
+	old, _, _, err := uses(base, before)
 	if err != nil {
 		return nil, nil, err
 	}
-	after, order, unknowns, err := uses(candidate)
+	now, order, unknowns, err := uses(candidate, after)
 	if err != nil {
 		return nil, nil, err
 	}
 	for _, k := range order {
-		if _, old := before[k]; !old {
-			introduced = append(introduced, after[k])
+		if _, seen := old[k]; !seen {
+			introduced = append(introduced, now[k])
 		}
 	}
-	for _, f := range unknowns {
-		if f.Kind == archconform.KindUnparsed {
-			unparsed = append(unparsed, f)
+	return introduced, unknowns, nil
+}
+
+// architectureCheckFiles reads files at commit (bounded, streamed) and checks
+// them. A file that exists at commit but could not be read is an unread
+// unknown, never a file with no imports; a file absent there is left out.
+func architectureCheckFiles(ctx context.Context, dir string, m *archconform.Map, commit string, files, taskParts []string, modules archconform.GoModules) (findings, unknowns []archconform.Finding, err error) {
+	var code []string
+	for _, f := range files {
+		if _, adapter := archconform.Language(f); adapter && archconform.InScope(f) {
+			code = append(code, f)
 		}
 	}
-	return introduced, unparsed, nil
-}
-
-// architectureGoModules resolves Go imports by the root go.mod, the one file
-// the gates read for the module path.
-func architectureGoModules(gomod string) archconform.GoModules {
-	modules := archconform.GoModules{}
-	if module := archconform.GoModule(gomod); module != "" {
-		modules[module] = "."
+	blobs, err := readArchitectureBlobs(ctx, dir, commit, code, conformanceByteLimit)
+	if err != nil {
+		return nil, nil, fmt.Errorf("architecture: cannot read files at %s: %w", commit, err)
 	}
-	return modules
+	read := func(p string) (string, bool) { text, ok := blobs.Texts[p]; return text, ok }
+	findings, unknowns = archconform.CheckFiles(m, files, taskParts, modules, read)
+	for _, f := range code {
+		if why, unread := blobs.Unread[f]; unread {
+			unknowns = append(unknowns, archconform.Finding{Kind: archconform.KindUnread, File: f, Part: m.Owner(f), Reason: why})
+		}
+	}
+	return findings, unknowns, nil
 }
 
-// architectureUnparsedText are the return reasons for handed-in or merged
-// files whose imports could not be read.
-func architectureUnparsedText(unknowns []archconform.Finding) []string {
+// architectureBlockingUnknown reports whether an undecided rule on a changed
+// file returns the work in Auto: the file is in a language Marshal reads and
+// what it uses could not be decided. Languages with no reader and imports
+// Marshal does not resolve yet only keep the tree PARTIAL.
+func architectureBlockingUnknown(f archconform.Finding) bool {
+	switch f.Kind {
+	case archconform.KindUnparsed, archconform.KindNoGoModule, archconform.KindUnread:
+		return true
+	}
+	return false
+}
+
+// architectureUndecidedText are the return reasons for handed-in or merged
+// files whose imports could not be decided.
+func architectureUndecidedText(unknowns []archconform.Finding) []string {
 	var out []string
 	for _, f := range unknowns {
-		if f.Kind == archconform.KindUnparsed {
+		if !architectureBlockingUnknown(f) {
+			continue
+		}
+		switch f.Kind {
+		case archconform.KindNoGoModule:
+			out = append(out, f.String()+"; what it uses cannot be checked, so place it inside a Go module")
+		case archconform.KindUnread:
+			out = append(out, f.String()+"; what it uses cannot be checked, so split the file or make it a regular file")
+		default:
 			out = append(out, f.String()+"; what it uses cannot be checked, so fix the file so its imports can be read")
 		}
 	}
 	return out
 }
 
-// architectureEmptiedParts are the active parts that own a file (directly or
-// through a part inside them) at base and none at candidate.
-func architectureEmptiedParts(ctx context.Context, dir string, c projectcontext.Contract, m *archconform.Map, base, candidate string) ([]string, error) {
-	owned := func(commit string) (map[string]bool, error) {
-		files, err := architectureTreeFiles(ctx, dir, commit)
-		if err != nil {
-			return nil, err
+// architectureEmptiedParts are the active parts that owned a deleted file
+// (directly or through a part inside them) and own no file at candidate.
+// Only those parts are looked at, and only under their own paths: a file
+// there counts for a part only when the part (or a part inside it) owns it.
+func architectureEmptiedParts(ctx context.Context, dir string, c projectcontext.Contract, m *archconform.Map, candidate string, deleted []string) ([]string, error) {
+	suspects := map[string]bool{}
+	for _, f := range deleted {
+		if owner := m.Owner(f); owner != "" {
+			for _, x := range m.Ancestors(owner) {
+				suspects[x] = true
+			}
 		}
-		used := map[string]bool{}
-		for _, f := range files {
-			if owner := m.Owner(f); owner != "" {
-				for _, x := range ancestorsOf(c, owner) {
-					used[x] = true
+	}
+	var emptied []string
+	for part := range suspects {
+		var paths []string
+		for _, v := range c.Components {
+			if !v.Removed && m.Contains(part, v.ID) {
+				for _, p := range v.Paths {
+					paths = append(paths, architecturePath(p))
 				}
 			}
 		}
-		return used, nil
-	}
-	before, err := owned(base)
-	if err != nil {
-		return nil, err
-	}
-	after, err := owned(candidate)
-	if err != nil {
-		return nil, err
-	}
-	var emptied []string
-	for part := range before {
-		if !after[part] {
+		left := false
+		if len(paths) > 0 {
+			listing, err := gitMarshalStdout(ctx, dir, append([]string{"ls-tree", "-r", "--full-tree", "--name-only", "-z", candidate, "--"}, paths...)...)
+			if err != nil {
+				return nil, fmt.Errorf("architecture: cannot list the files of %s: %w", candidate, err)
+			}
+			for _, f := range strings.Split(listing, "\x00") {
+				if f == "" || strings.HasPrefix(f, ".marshal/") {
+					continue
+				}
+				if owner := m.Owner(f); owner != "" && m.Contains(part, owner) {
+					left = true
+					break
+				}
+			}
+		}
+		if !left {
 			emptied = append(emptied, part)
 		}
 	}
@@ -247,6 +321,26 @@ func architectureEmptiedParts(ctx context.Context, dir string, c projectcontext.
 }
 
 type architectureChanges struct{ status map[string]string }
+
+// touchesGo reports whether a Go file or a go.mod changed.
+func (c architectureChanges) touchesGo() bool {
+	for f := range c.status {
+		if strings.HasSuffix(strings.ToLower(f), ".go") || path.Base(f) == "go.mod" {
+			return true
+		}
+	}
+	return false
+}
+
+// changedGoMod reports whether any go.mod changed.
+func (c architectureChanges) changedGoMod() bool {
+	for f := range c.status {
+		if path.Base(f) == "go.mod" {
+			return true
+		}
+	}
+	return false
+}
 
 func (c architectureChanges) sorted(status string) []string {
 	var files []string
@@ -296,13 +390,16 @@ func architectureTreeFiles(ctx context.Context, dir, commit string) ([]string, e
 	return files, nil
 }
 
-// architectureCodeFiles keeps the distinct files whose imports are read.
+// architectureCodeFiles keeps the distinct files whose imports are read:
+// source in a language Marshal reads, held to the ownership rule. Vendored,
+// generated and fixture trees (testdata, dot-directories) are left out, as
+// the whole-tree check leaves them out.
 func architectureCodeFiles(files []string) []string {
 	seen := map[string]bool{}
 	var out []string
 	for _, f := range files {
 		f = architecturePath(f)
-		if _, adapter := archconform.Language(f); !seen[f] && adapter && !strings.HasPrefix(f, ".marshal/") {
+		if _, adapter := archconform.Language(f); !seen[f] && adapter && archconform.InScope(f) && !strings.HasPrefix(f, ".marshal/") {
 			seen[f] = true
 			out = append(out, f)
 		}
@@ -315,59 +412,6 @@ func architectureCodeFiles(files []string) []string {
 func architecturePath(p string) string {
 	p = path.Clean(strings.TrimPrefix(strings.TrimSpace(p), "./"))
 	return strings.TrimSuffix(p, "/")
-}
-
-// commitSources reads files at commit in one git cat-file process, whole.
-// A file absent at commit (deleted, a directory or a submodule) is left
-// out; anything else that fails is an error, never a file read as empty.
-func commitSources(ctx context.Context, dir, commit string, files []string) (map[string]string, error) {
-	texts := map[string]string{}
-	if len(files) == 0 {
-		return texts, nil
-	}
-	var input strings.Builder
-	for _, f := range files {
-		if strings.ContainsAny(f, "\n\r") {
-			return nil, fmt.Errorf("architecture: cannot read a path with a line break: %q", f)
-		}
-		input.WriteString(commit + ":" + f + "\n")
-	}
-	cmd, err := hostgit.Command(ctx, dir, "cat-file", "--batch")
-	if err != nil {
-		return nil, err
-	}
-	cmd.Stdin = strings.NewReader(input.String())
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	raw, err := cmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("architecture: cannot read files at %s: %w: %s", commit, err, strings.TrimSpace(stderr.String()))
-	}
-	rest := raw
-	for _, f := range files {
-		nl := bytes.IndexByte(rest, '\n')
-		if nl < 0 {
-			return nil, fmt.Errorf("architecture: incomplete read of %s at %s", f, commit)
-		}
-		header := string(rest[:nl])
-		rest = rest[nl+1:]
-		if strings.HasSuffix(header, " missing") {
-			continue
-		}
-		fields := strings.Fields(header)
-		if len(fields) != 3 {
-			return nil, fmt.Errorf("architecture: unexpected read of %s at %s: %s", f, commit, header)
-		}
-		size, err := strconv.Atoi(fields[2])
-		if err != nil || size < 0 || size+1 > len(rest) {
-			return nil, fmt.Errorf("architecture: incomplete read of %s at %s", f, commit)
-		}
-		if fields[1] == "blob" {
-			texts[f] = string(rest[:size])
-		}
-		rest = rest[size+1:]
-	}
-	return texts, nil
 }
 
 // architectureObservations records gate findings on the Board. Manual drift
@@ -464,21 +508,59 @@ func limitArchitectureText(blocking []string) []string {
 	return append(append([]string(nil), blocking[:architectureFindingLimit]...), fmt.Sprintf("and %d more", len(blocking)-architectureFindingLimit))
 }
 
-// architectureIntentCurrentEdition reports why a journaled merge no longer
-// matches the accepted architecture it was checked against, or "".
-func (s *MarshalService) architectureIntentCurrentEdition(ctx context.Context, in *marshal.MergeIntent) string {
-	if in.ArchitectureContract == "" {
+// architectureIntentCurrentEdition reports why a staged merge may no longer
+// publish under the accepted architecture, or "". A Manual run and an off
+// policy bind nothing, so any intent of theirs is current. Otherwise the
+// intent must name the architecture accepted now: one staged against another
+// architecture is stale, and so is one staged when none was accepted (or by
+// an earlier build) once one is, under enforce. A warn run's failed check
+// bound nothing and never blocks.
+func (s *MarshalService) architectureIntentCurrentEdition(ctx context.Context, run marshal.Run, in *marshal.MergeIntent) string {
+	if s == nil || s.runtime == nil || s.runtime.store == nil {
+		if in.ArchitectureContract == "" {
+			return ""
+		}
+		return "the accepted architecture cannot be read"
+	}
+	mode, _ := s.EffectiveConformancePolicy(ctx, run)
+	if architectureRecordOnly(run) || mode == marshal.ConformanceOff {
 		return ""
 	}
-	if s == nil || s.runtime == nil || s.runtime.store == nil {
-		return "the accepted architecture cannot be read"
-	}
 	accepted, err := s.runtime.store.ReadAcceptedProjectContract(ctx, s.runtime.ProjectContractBinding())
-	if err != nil {
-		return "the accepted architecture cannot be read"
-	}
-	if accepted.Digest != in.ArchitectureContract {
+	switch {
+	case errors.Is(err, projectcontext.ErrReviewPending):
+		if in.ArchitectureContract == "" {
+			return ""
+		}
 		return "the accepted architecture changed"
+	case err != nil:
+		if in.ArchitectureContract == "" && mode != marshal.ConformanceEnforce {
+			return ""
+		}
+		return "the accepted architecture cannot be read"
+	case accepted.Digest == in.ArchitectureContract:
+		return ""
+	case in.ArchitectureContract == "" && mode != marshal.ConformanceEnforce:
+		return ""
+	}
+	return "the accepted architecture changed"
+}
+
+// architectureReceiptCurrentEdition re-runs the check a journaled merge was
+// staged with and reports why its receipt no longer holds, or "". Only an
+// intent that carries a receipt is checked; recovery calls it before it
+// publishes, so a crash between staging and publishing never publishes a
+// result the check would not give again.
+func (s *MarshalService) architectureReceiptCurrentEdition(ctx context.Context, run marshal.Run, in *marshal.MergeIntent) string {
+	if in.ArchitectureReceipt == "" || s == nil || s.runtime == nil || s.runtime.store == nil {
+		return ""
+	}
+	gate, err := s.runtime.checkArchitectureChange(ctx, s.Repository, run.BaseCommit, in.Candidate)
+	if err != nil {
+		return "the staged candidate cannot be checked again: " + err.Error()
+	}
+	if gate.Receipt != in.ArchitectureReceipt {
+		return "the architecture check of the staged candidate no longer matches its receipt"
 	}
 	return ""
 }

@@ -1973,6 +1973,12 @@ func (s *MarshalService) Merge(ctx context.Context, runID, taskID string) (retEr
 	if err = s.checkIntegrationCheckout(ctx, intent, op.Target, before, ""); err != nil {
 		return err
 	}
+	// The candidate publishes only under the architecture it was checked
+	// against. An architecture accepted since staging abandons the merge with
+	// nothing published; merging again stages and checks it afresh.
+	if reason := s.architectureIntentCurrentEdition(ctx, run, intent); reason != "" {
+		return fmt.Errorf("merge of %s was not published: %s since the candidate was checked; merge it again to check it against the current architecture", taskID, reason)
+	}
 	// From here the checkout may have moved: the journal is held for
 	// recovery rather than abandoned.
 	effectCompleted = true

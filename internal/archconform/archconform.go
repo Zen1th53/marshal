@@ -212,6 +212,31 @@ type Source func(path string) (text string, ok bool)
 // its go.mod ("." for the root).
 type GoModules map[string]string
 
+// Equal reports whether two maps name the same modules in the same places.
+func (g GoModules) Equal(o GoModules) bool {
+	if len(g) != len(o) {
+		return false
+	}
+	for module, dir := range g {
+		if d, ok := o[module]; !ok || d != dir {
+			return false
+		}
+	}
+	return true
+}
+
+// encloses reports whether a go.mod of the map lies in file's directory or
+// above it, so the file's imports are resolved by a module.
+func (g GoModules) encloses(file string) bool {
+	file = clean(file)
+	for _, dir := range g {
+		if dir = clean(dir); dir == "." || strings.HasPrefix(file, dir+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 // resolve maps a Go import path to a repository path by the longest module
 // path that prefixes it.
 func (g GoModules) resolve(spec string) (string, bool) {
@@ -317,7 +342,7 @@ func imports(file, text string, modules GoModules) (out []importTarget, problem 
 	dir := path.Dir(file)
 	switch ext := strings.ToLower(path.Ext(file)); ext {
 	case ".go":
-		if len(modules) == 0 {
+		if !modules.encloses(file) {
 			return nil, &Finding{Kind: KindNoGoModule, File: file}
 		}
 		specs, ok := goImports(file, text)

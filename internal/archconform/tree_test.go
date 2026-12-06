@@ -104,6 +104,13 @@ func TestCheckTreeUnknownIsNeverAPass(t *testing.T) {
 			return nil
 		},
 	}
+	// Go source outside every module of the tree is undecided too, even
+	// when another (nested) module exists.
+	cases[KindNoGoModule+" outside the nested module"] = func(_ *projectcontext.Contract, files map[string]string) []string {
+		delete(files, "go.mod")
+		files["internal/store/go.mod"] = "module example.com/store\n"
+		return nil
+	}
 	for kind, inject := range cases {
 		c, files := shopContract(true), shopFiles()
 		unreadable := inject(&c, files)
@@ -111,7 +118,7 @@ func TestCheckTreeUnknownIsNeverAPass(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if r.Status != Partial || r.UnknownCounts[kind] == 0 {
+		if r.Status != Partial || r.UnknownCounts[strings.Fields(kind)[0]] == 0 {
 			t.Errorf("%s: status %s, unknown %v", kind, r.Status, r.UnknownCounts)
 		}
 	}
