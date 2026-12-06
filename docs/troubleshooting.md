@@ -8,7 +8,7 @@ This guide addresses common questions, error messages, and operational situation
 
 ### The Error
 
-Opening `marshal` in a Git project sets Marshal up there by itself, as `marshal init` would, and says which files it committed. Other commands, such as `marshal status`, may instead print:
+Opening `marshal` in a Git project that is not set up yet shows what setup will do and asks "Set up Marshal here? [y/N]". After `y` it sets the project up, as `marshal init` would, and says which files it committed. Other commands, such as `marshal status`, may instead print:
 
 ```text
 Marshal isn't set up in this project yet. Run `marshal` here and it sets the project up.
@@ -36,7 +36,7 @@ Marshal requires an initialized, valid Git project before launching the runtime 
    git init
    git commit --allow-empty -m "Initial commit"
    ```
-3. **Open Marshal**. In a Git repository, first open sets up the project automatically and reports any files committed:
+3. **Open Marshal**. In a Git repository, first open asks before it sets up the project, then reports the files it committed:
    ```bash
    marshal
    ```
@@ -60,9 +60,9 @@ Marshal requires an initialized, valid Git project before launching the runtime 
 
 1. **Verify native CLI authentication**:
    Make sure you are logged into the relevant provider CLI on your host machine:
-   - For Claude Code: run `claude` or `claude login`
-   - For Codex: run `codex`
-   - For OpenCode: verify API keys in your environment (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, etc.)
+   - For Claude Code: run `claude` and sign in (`/login`)
+   - For Codex: run `codex login`
+   - For OpenCode: run `opencode auth login`
    - For Antigravity: run `agy` once and sign in
 2. **Probe providers**:
    ```bash
@@ -89,7 +89,7 @@ Marshal requires an initialized, valid Git project before launching the runtime 
 
 ### What Happens When a Run Stops
 
-If Marshal is interrupted (e.g. terminal closed, machine rebooted, or workers stopped with `Ctrl+X`), work is not lost:
+Closing the terminal window does not stop a run: Marshal keeps running in its tmux session, and `marshal` returns to it. If Marshal really is interrupted (for example the machine rebooted, you stopped everything, or you stopped the workers with `Ctrl+X` twice on the Board), work is not lost:
 - Tasks that already merged remain in their respective Git commits.
 - Task outputs, events, and candidate memories are preserved in `.marshal/state.db`.
 - Unfinished task branches remain in their temporary worktrees.
@@ -111,7 +111,7 @@ To resume where you left off:
    marshal
    ```
 2. Marshal automatically detects the latest unfinished run in `.marshal/state.db` and reloads the Board.
-3. If the run was waiting for you, its card opens again on the Web Board (`YOUR TURN` on the Board's top line, and *From you* names it). Reply as requested; for the architecture, press **`o`**, then `Enter`, and `Enter` again a moment later, to accept it on the Board, or **`a`** to open it in your browser and accept it there.
+3. If the run was waiting for you, its card waits again (`YOUR TURN` on the Board's top line, and *From you* names it; `o` opens it in the terminal, `w` opens the Web Board). Reply as requested; for the architecture, press **`o`**, then `Enter`, and `Enter` again a moment later, to accept it on the Board, or **`a`** to open it in your browser and accept it there.
 4. If workers were stopped while dispatching, Marshal releases stale leases, reschedules incomplete tasks, and resumes execution.
 
 ---
@@ -134,21 +134,65 @@ marshal logs <TASK-ID>
 marshal status
 ```
 
+`marshal doctor` prints one verdict for the project and one row per check:
+
+```text
+MARSHAL Doctor Verdict: DEGRADED
+========================================
+[PASS]     git              Git is available
+[DEGRADED] execution.readiness Choose your planner: run `/provider use <name>`.
+[PASS]     permissions      runtime directory mode is 0700 and every entry in it is private to you
+[NOT_RUN]  codex            optional provider probe not run
+```
+
+- `PASS`: the check is fine.
+- `DEGRADED`: Marshal opens, but something is not set up yet (for example no
+  Marshal chosen, or a provider not checked). The row says what to do.
+- `FAIL`: something is wrong. The row names the cause and what fixes it.
+- `NOT_RUN`: a provider probe that only runs with `--probe-providers`.
+- `OPTIONAL` and `WARN`: an add-on you do not need, or advice (for example low
+  memory). They never block.
+
+The doctor reports what it saw and nothing more: a provider whose Marshal chat
+has answered is not called "not checked", and the `permissions` row names every
+entry it could not inspect instead of passing. It only reports; it changes
+nothing. `marshal doctor`, `marshal status`, `marshal version` and `marshal help`
+send no telemetry.
+
+### State folder repair
+
+Marshal keeps its state in `.marshal/` inside your project, private to your
+account. If something opened it to other users (most often a recursive `chmod`
+on the project), the doctor says so:
+
+```text
+[FAIL]     permissions      11 entries in Marshal's state folder are open to other users: .marshal, .marshal/artifacts, .marshal/project.json, .marshal/state.db, and 7 more. Opening Marshal (marshal, or marshal status) makes them owner-only again.
+```
+
+You do not repair this by hand. Run `marshal` (or `marshal status`) in the
+project: Marshal makes its own state private again and says what it restored,
+for example "Marshal's state folder was readable by others; restored 9 entries
+to owner-only: …". Run `marshal doctor` again and the row passes. Never run a
+recursive `chmod` on `.marshal`; if a launch is blocked on the folder itself,
+`chmod 700 .marshal` is enough. The details, and what to do with a file another
+account owns, are in
+[The Provider Couldn't Reconnect to Marshal](#the-provider-couldnt-reconnect-to-marshal).
+
 `marshal status` and `marshal tasks` read the project directly. `marshal logs`, `marshal events`, `marshal artifacts`, `marshal agents`, `marshal run`, `marshal verify`, `marshal reconcile`, `marshal cancel` and `marshal task show|claim|release|import` work only through Marshal's background service: start it with `marshal daemon` in another terminal in the project first. If Marshal is already open for the project in another window, use that window instead.
 
-`marshal serve` owns the project lifecycle independently of a terminal.
-`marshal tui --serve-host` starts or attaches to that host; closing the TUI leaves
-it running. Board decisions, `marshal board` link issuance and socket mutations
-require the operator token. In the governed edition they also require worker
-socket exclusion to be proven at startup. A failed proof leaves the host
-observation-only and the refusal identifies the failed check. On governed Linux,
-`worker reached non-allowlisted socket` means an owner broker outside the masked
-tmux and operator directories is still accessible by pathname; a private network
-namespace excludes host abstract sockets but cannot exclude filesystem Unix
-sockets by itself. Do not treat successful sandbox startup or direct credential
-file exclusion as proof that detached decisions are safe. A stored run is
-displayed without being resumed automatically. Stop a
-foreground service with Ctrl-C in its terminal.
+`marshal serve` starts a host that runs the project by itself, with no Board
+open. `marshal tui --serve-host` starts that host or attaches to it; closing
+that Board leaves the host running. Board buttons and the links `marshal board`
+makes need a local secret, which Marshal creates by itself; you do nothing. In
+the governed edition they also stay off until Marshal has tested, when the host
+starts, that workers cannot reach its control sockets. If that test fails, you
+can still watch the run, and the refusal names the check that failed. On
+governed Linux, `worker reached non-allowlisted socket` in that reason means
+the test worker could connect to a local socket it must not reach, so buttons
+stay off. A worker that starts, or a secret file a worker cannot read, does
+not by itself show that Board buttons are safe: only the passed test turns
+them on. A saved run is shown but not resumed by itself. Stop a host that
+runs in a terminal with `Ctrl-C` there.
 
 `marshal run` and `marshal task claim` need a registered agent; register one with `marshal agent register --name NAME --role developer` (also through the background service).
 
@@ -156,25 +200,105 @@ foreground service with Ctrl-C in its terminal.
 
 `marshal egm status` reports whether the optional EGM design-review plugin is installed for each provider, and `marshal egm install --provider PROVIDER` prints its install steps; without it Marshal uses its built-in design review.
 
-## Governed Workers on macOS or Linux arm64
+## Governed Workers on macOS
 
 ### Symptom
 
-The run stops with **"This computer (…) cannot run governed workers (…). They need Linux amd64; run Marshal there to execute this plan."**
+In the governed edition (`-tags governed`), the run stops with **"This computer (…) cannot run governed workers (…). They need Linux amd64; run Marshal there to execute this plan."**
 
 ### Why
 
-The pause names Linux amd64 only when the refusal itself requires it: governed workers in the governed edition run inside Linux confinement (bubblewrap and a socket supervisor built for amd64), which macOS and Linux arm64 do not have, so every worker would fail the same way. Earlier versions reported this as a network problem, retried and cooled the providers down; it is now named at once.
+Governed workers run inside Marshal's Linux confinement (bubblewrap and a program that controls which sockets a worker may reach). It is built for Linux on amd64 and on arm64. macOS does not have it, so every governed worker would fail the same way there, and the run stops at once instead of retrying.
+
+The pause says "Linux amd64" only. The reason shown in the parentheses is the full one: "socket confinement requires Linux amd64 or arm64". The confinement is built for Linux arm64 as well, so governed workers are meant to run there too.
 
 Any other platform refusal reads **"This computer (…) cannot run … workers: Marshal could not start them here (…)"** with the actual cause. Earlier the default edition on macOS stopped this way with "worker terminal transport unavailable on this platform", wrongly worded as a Linux amd64 requirement; Marshal now hosts worker terminals on macOS.
 
 ### How to Fix It
 
-For a Linux amd64 requirement, open the project with Marshal on a Linux amd64 machine (a server, a cloud VM, or an x86_64 VM). Planning, requirements and the architecture review work on any platform. For any other cause, update Marshal and press Enter to retry.
+For this requirement, open the project with Marshal on a Linux machine, amd64 or arm64 (a server, a cloud VM, or a local VM). Planning, requirements and the architecture review work on any platform. For any other cause, update Marshal and press Enter to retry.
 
 ## Marshal Was Updated but Still Behaves the Old Way
 
-The control centre keeps running in its own tmux session after you close the terminal, so an update is not loaded until it restarts. When you start `marshal` after an update it now asks **"Restart it now to load the update? [Y/n]"**. Without a terminal it prints how to do it: type `/quit` in the control centre, then run `marshal` again.
+The Board keeps running in its own tmux session after you close the terminal, so an update is not loaded until it restarts. When you start `marshal` after an update it now asks **"Restart it now to load the update? [Y/n]"**. Without a terminal it prints how to do it: type `/quit` on the Board, then run `marshal` again.
+
+## Known Issues in 0.4.12
+
+Both are fixed in 0.4.13. Update with `marshal update install`.
+
+### In Auto, a task comes back from the architecture check because of a test file
+
+In Auto, every hand-in is checked against the accepted architecture. The check
+reads every file the task changed, test files included. When a file uses a
+module (imports a package) that the architecture did not link to the task's
+part, the task is returned to its worker. The worker then tries again, up to
+the rework limit.
+
+In 0.4.12 a file that several parts name was read as belonging to the first of
+them only. A task that only added the test of a function in such a file was
+returned again and again, and the run paused. From 0.4.13 the file belongs to
+each part that names it, so a link to any one of them allows the use. A use
+with no link to any of them is still returned: the reason names the file, the
+use and the missing link, and says that rewriting cannot fix a link the
+architecture does not have. Tell the Marshal what to change then: the task is
+done without that use, or the Marshal revises the architecture and you accept
+the revision.
+
+The `architecture-conformance` setting does not switch this off for a plan
+that requires the accepted architecture: such a plan always enforces the check.
+
+### The Marshal chat opens with a greeting you did not type
+
+In 0.4.12, when a new Marshal chat started, Marshal sent one opening message
+(`Hello.`, or `Hello again.` when the project already had saved work), and the
+Marshal answered with a short greeting. From 0.4.13 Marshal sends nothing: the
+chat opens empty and waits for your first message.
+
+## I Typed on the Board and Nothing Happened
+
+Every letter and digit on the Board is a key. From 0.4.12, text typed while the
+Board has the keyboard is dropped as a whole: it never stops, quits or switches
+anything, and the footer says "Typing does nothing on the Board, and nothing
+was done: s opens the line to the Marshal, then type."
+
+- To write to the Marshal, press `s` first and then type, or open the chat
+  (`Enter` or `F11`) and type there.
+- A single key still works. It acts a moment after you press it; `Esc` or
+  `Backspace` in that moment takes it back.
+
+## A Stop or an Accept Did Not Happen
+
+Every stop and every Accept asks first and takes only `Enter` as its answer,
+pressed on its own a moment later. If the footer says "That Enter came too
+soon", start again: the key, a short wait, then `Enter`.
+
+| You want to | Press |
+|---|---|
+| Stop everything | `q`, `s`, then `Enter` a moment later |
+| Stop a paused run | `x` on the paused card (`o` opens it), then `Enter` a moment later |
+| Stop all workers | `Ctrl+X`, then `Ctrl+X` again a moment later (within ten seconds) |
+| Do the step *From you* names | `y`, then `Enter` a moment later |
+| Accept the architecture in the terminal | `o`, then `Enter`, then `Enter` again a moment later |
+
+`Ctrl+X` typed in the Marshal chat or a worker window stays in that window (it
+is OpenCode's own key); it stops workers only on the Board. Everything each
+stop ends is listed in
+[Stop, pause, detach](board-and-keys.md#stop-pause-detach-what-each-one-ends).
+
+## No Browser Tab Opened
+
+That is the 0.4.12 default: Marshal opens no browser tab by itself, at start or
+when the architecture is ready. Press `w` for the Web Board and `a` for the
+architecture. To have the Web Board open at start again, set
+`/marshal settings web-auto-open on` or `MARSHAL_WEB_OPEN=1`.
+
+## The Marshal Chat Looks Different After the Update
+
+From 0.4.11 the Marshal chat opens in the provider's own interface (Claude Code, Codex, Antigravity or OpenCode) by default. To use Marshal's own chat again (where Marshal shows the messages and replies itself), type `/view chat native` on the Board; `native` here means Marshal's own chat, not the provider's interface. It starts when the provider qualifies; if it does not, the provider's interface stays and Marshal says so. `/view chat tmux` switches back to the provider's interface.
+
+## Codex Fails as the Marshal on macOS with `sandbox_apply: Operation not permitted`
+
+macOS refuses a sandbox inside a sandbox. Before 0.4.10, the default edition wrapped Codex in Marshal's own sandbox, so Codex failed at start. Update Marshal (`F10`, `marshal update install`, or the installer): the default edition now leaves sandboxing to Codex itself.
 
 ## The Architecture Was Refused When the Marshal Sent It
 
@@ -208,7 +332,7 @@ Every Marshal chat is bound to the run it was started for. A restarted chat is a
 ### How to Fix It
 
 - **0.3.5 or newer**: a restarted or resumed Marshal chat is rebound to the run by itself, and open requests carry over. Activity says `Marshal chat restarted and rebound to this project: N open requests re-sent, …`, and the CHAT pane shows `restarts` and `rebound`. An answer the old chat gave but the Board had not applied yet is asked again under the same request.
-- **If it stays `not bound`**, or on an older version: type `/quit` in the control centre and run `marshal` again in the project. The Board starts a new chat bound to the run; open decisions come back in the inbox.
+- **If it stays `not bound`**, or on an older version: type `/quit` on the Board and run `marshal` again in the project. The Board starts a new chat bound to the run; open decisions come back in the inbox.
 
 ## The Provider Couldn't Reconnect to Marshal
 
@@ -294,7 +418,7 @@ The readiness list shows `Workers · agy is installed but not signed in` with th
 ### How to Fix It
 
 1. When *From you* says agy is not signed in, press `g`: agy opens in a new tmux window in the project; sign in there and close it. (Or run `agy` once in any terminal.)
-2. Back on the Board, *From you* says `agy is not checked yet`: press `y` to check it again (one model call), or use the Providers view (`4`, `v`, `Enter`). The readiness row turns to `ready`.
-3. If a run paused for it, press `y` to do what the paused card says (retry, or move the tasks to another provider), or use the Web Board's card.
+2. Back on the Board, *From you* says `agy is not checked yet`: press `y`, then `Enter` a moment later, to check it again (one model call), or use the Providers view (`4`, `v`, `Enter`). The readiness row turns to `ready`.
+3. If a run paused for it, press `y`, then `Enter` a moment later, to do what the paused card says (retry, or move the tasks to another provider), or use the Web Board's card.
 
 The same applies to the other providers: run `claude` and sign in, run `codex login`, or run `opencode auth login`.

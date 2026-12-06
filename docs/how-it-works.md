@@ -3,32 +3,43 @@
 Marshal coordinates multiple AI coding agents to complete software engineering goals reliably. Instead of relying on one model to plan, code, review, and test everything, Marshal divides responsibility into a five-stage lifecycle:
 
 ```text
-[Goal] ──> [1. Plan] ──> [2. Workers] ──> [3. Cross-Review] ──> [4. Independent Verifier] ──> [5. Close to Main]
+[Goal] ──> [1. Plan] ──> [2. Workers] ──> [3. Cross-Review] ──> [4. Final Check] ──> [5. Delivery to Your Branch]
 ```
 
+Each project runs in one of two work modes, chosen once before the first goal.
+**Auto** drives these stages for you and keeps every check. In **Manual**
+nothing starts on its own and, in the default edition, nothing is forced: each
+stage waits for your command or your order in the Marshal chat, and the chat
+does plain orders itself (see [Manual planning](#manual-planning); a
+step-by-step start is in [Working in Manual](getting-started.md#working-in-manual)).
+
 > [!WARNING]
-> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. Worktrees isolate Git changes, not system calls or process execution. The Marshal plans and approves the work itself; accepting the architecture is your one gate, so review it before you accept, and stop the workers at any time with `Ctrl+X` on the Board (press it twice).
+> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. A worker has its own copy of the code (a Git worktree), but it runs as you and can read and change other files on this computer. In Auto, the Marshal plans and approves the work itself; accepting the architecture is your one gate, so review it before you accept, and stop the workers at any time with `Ctrl+X` on the Board (press it twice).
 
 ---
 
 ## Host mode
 
-By default the runtime lives inside the TUI process: closing the terminal or quitting the TUI stops the run. `marshal serve` starts a detached host that owns the project lifecycle independently of any terminal. `marshal tui --serve-host` attaches to that host as a client; closing the client leaves the host, runs and Web Board running, and Board decisions continue. Operator mutations and one-use Board links are enabled only after the runtime worker-socket exclusion proof passes; if the proof fails, observation still works but mutations and links are refused. The legacy in-TUI mode remains the default; `--execution-host` selects a shared execution host inside that legacy mode.
+By default, plain `marshal` runs everything inside the Board's own process, and the Board always runs in a tmux session. Closing the terminal window does not stop the run: it is a detach. The Marshal, its chat and the workers keep running, and `marshal` returns to them. Only stopping everything (`q`, `s`, then `Enter`, or `/quit`) ends the work in progress; what was done so far is kept.
+
+`marshal serve` starts a host that runs the project by itself, with no Board open. `marshal tui --serve-host` attaches a Board to that host; closing that Board leaves the host, the runs and the Web Board running, and Board decisions continue.
+
+Board buttons and one-use Board links under `marshal serve` need a local secret. Marshal creates it by itself, in a private file in your home folder; you do nothing. In the governed edition they also stay off until Marshal has tested at start that workers cannot reach its control sockets. If that test fails, you can still watch the run, but buttons and links are refused, with the reason.
 
 ---
 
 ## 1. Plan (Drafting Phase)
 
-A run begins when you provide a goal—either by pressing `s` on the Board or typing into the docked chat pane. The Marshal fills a requirements card; confirm all on the Web Board or with `y` on the Board, or press `e` and a line's letter to edit an answer.
+A run begins when you provide a goal—either by pressing `s` on the Board or typing into the docked chat pane. The Marshal fills a requirements card; confirm all on the Web Board, or press `y` on the Board and then `Enter` a moment later (`y` asks first). Press `e` and a line's letter to edit an answer.
 
 1. **Clarification**: The model acting as the **Marshal** analyzes your repository structure, asks clarifying questions if requirements are ambiguous, and aligns on technical constraints.
-2. **Architecture Contract**: The Marshal drafts an architectural proposal and project contract. The **Accept architecture** card opens on the Board (`YOUR TURN`); press `a` (or `y`) to open the architecture in your browser and accept it there, or press `o` and then `Enter` twice to accept it on the Board (the same Accept). The card always shows the review's link as text. The Marshal is never asked to decide the architecture: your Accept applies it. This is the owner gate.
+2. **Architecture Contract**: The Marshal drafts an architectural proposal and project contract. The **Accept architecture** card waits on the Board (`YOUR TURN`); no browser tab opens by itself. Press `a` to open the architecture in your browser and accept it there, or press `o`, then `Enter`, and `Enter` again a moment later, to accept it on the Board (the same Accept). The card always shows the review's link as text. The Marshal is never asked to decide the architecture: your Accept applies it. This is the owner gate.
 3. **Task Decomposition**: The Marshal breaks the architecture down into small, discrete tasks. Each task specifies:
    - Target files or directories.
    - Assigned worker provider.
    - Objective acceptance criteria.
    - Executable verification checks (e.g., unit test commands, linter runs).
-4. **Plan Approval**: The Marshal checks and approves its own plan; there is no plan approval popup. You can read the plan on view `7` after a run starts and stop workers at any time with `Ctrl+X`.
+4. **Plan Approval**: In Auto, the Marshal checks and approves its own plan; there is no plan approval popup. You can read the plan on view `7` after a run starts and stop workers at any time with `Ctrl+X` on the Board (it asks; a second `Ctrl+X` stops them).
 
 Marshal reserves the task IDs `integration` and `r<number>-integration` (for
 example `r2-integration`) for its integration worktrees, regardless of
@@ -38,7 +49,7 @@ that refer to it.
 
 ### Manual planning
 
-Choose Manual on Home or set `/marshal settings work-mode manual` before beginning a goal. Marshal stops after each action and waits for your next command.
+Choose Manual on Home (on a new project, `Shift+M` on the terminal Board; **Manual** on the Web Board) or set `/marshal settings work-mode manual` before beginning a goal. Marshal stops after each action and waits for your next command.
 
 | Owner action | Terminal Board | Web Board |
 | --- | --- | --- |
@@ -96,7 +107,7 @@ Edits to instruction, CI, policy or agent-settings files (`CLAUDE.md`,
 an order's build, merge or close in Manual. Review and `/marshal close` are optional. A function asked for on an
 order whose build, review or merge still runs answers at once that the step is
 still running instead of waiting. While a run waits for you, the Board shows YOUR TURN and
-names the next step; `y` on Home does it (build, merge).
+names the next step; `y` on Home, then `Enter` a moment later, does it (build, merge).
 
 A task the review sends back is your turn too: **From you** offers to build it
 again, and the Board never calls it a stopped run. A task built again (sent
@@ -107,7 +118,7 @@ says why in plain words. Asking for tasks only plans them: nothing is built
 until you ask for a build. Accepting an architecture in Manual mode starts
 nothing by itself. If a build waits because Git has no `user.name` or
 `user.email`, set both; the next build order (in the chat, `/marshal build`, or
-one `y` on the Board) then starts the build without a separate resume.
+one `y`, then `Enter`, on the Board) then starts the build without a separate resume.
 
 **Orders in the Marshal chat (default edition).** In Manual the Marshal chat
 is as free as the provider's own CLI (claude, codex, agy, opencode). Give it
@@ -127,11 +138,13 @@ this workspace can do this, and Auto mode refuses it. The Marshal never starts
 the next stage on its own; long functions run in the background and their result
 appears in the Activity and on the Board.
 
-In Manual (default edition) MARSHAL also types nothing into the chat on its
-own: no plan-only guard watches your or the chat's edits and commits, no
+A new chat opens empty and waits for your first message (0.4.12 sent a
+`Hello.` turn of its own; fixed in 0.4.13). In Manual (default edition)
+MARSHAL types nothing into the chat
+on its own: no plan-only guard watches your or the chat's edits and commits, no
 decision request or JSON is sent to the chat (requests the runtime does not
 settle itself wait in the Board inbox), a reopened run with a hand-in waits for
-your review command, closing a run shows only the What next card on the
+your review command, a closed run is only shown as done on the
 Board, and a setting or execution-preference change is noted in the Activity
 and the Marshal's inbox, not typed as a chat turn. What you ask for on the
 architecture page (a request, an Accept in the browser) is shown in the docked
@@ -178,11 +191,11 @@ Each action stops after its result is saved. Planning notes and architecture
 belong to the exact goal revision. Accepting that architecture records its
 revision, and reopening it shows the saved review in read-only mode. Opening
 a pending project contract from its approval card reviews that contract.
-Accepting it sends the bound contract instruction to the Marshal. Task
-generation may proceed without acceptance when the execution path has no
-architecture artifact dependency. A path requiring a canonical Process 04
-plan still uses that plan and its required evidence. Approval and binding
-leave tasks queued.
+Accepting it sends the bound contract instruction to the Marshal. Tasks
+can be made without an accepted architecture when the work does not depend
+on one. Work that needs an approved plan still uses that plan and the
+evidence it requires. Approving a plan, or binding an approved one, starts
+no task: the tasks stay queued.
 
 An explicitly imported task draft uses the usual task JSON inside a
 `draft` field, with `goal_id` and `goal_revision` alongside it. The
@@ -206,7 +219,7 @@ Once approved, tasks are dispatched to assigned worker agents (such as Claude Co
 
 ## 3. Independent Review (Reviewing Phase)
 
-By default, every hand-in is reviewed by **another agent with a fresh context**:
+In Auto, by default, every hand-in is reviewed by **another agent with a fresh context**. In Manual (default edition) a review runs only when you ask for one.
 
 - **No Self-Grading**: The reviewer runs in a session of its own, started clean: it shares no conversation with the worker and never resumes the worker's session. A provider other than the worker's is preferred (if Codex implemented a task, Claude Code or Antigravity reviews it). When no other provider is available, the worker's own provider reviews in a new session, and the review records that fallback and its session.
 - **Criteria Verification**: The reviewer inspects the Git diff against the plan's acceptance criteria, checking code quality, missing edge cases, and adherence to project invariants.
@@ -220,18 +233,19 @@ After the tasks finish, Marshal prepares for integration:
 
 - **Final check**: An independent check evaluates the integrated solution and reruns its checks.
 - **A fresh session, not necessarily another provider**: The checker runs in a new agent session with no shared conversation and no worker's session resumed. Marshal prefers a provider that did none of the run's tasks; when none can take the role, a provider that did tasks checks them in a fresh session, and the evidence records that session and the fallback. A checker that reuses a worker's session is refused.
-- **Provider policy**: Any qualified configured provider can check: it must be enabled, installed, reach the tools, and have capacity. A family different from the implementer is preferred. The owner can pin a family with `/marshal settings final-provider <any|codex|claude|opencode|agy>` for upcoming runs. The check must use a fresh session distinct from workers and reviewers. Attestation records the selected family and model observed in native process evidence, bound to the exact checked commit. Requested selectors and model claims in the answer never establish identity; missing or conflicting evidence blocks attestation. Codex identity comes from native thread metadata or its matching runtime rollout; other families require native model metadata.
+- **Which provider checks**: Any provider can check when it is switched on, installed, can reach its tools and has room in its limit. Marshal prefers a provider other than the one that built the work. To choose the provider yourself for upcoming runs, use `/marshal settings final-provider <any|codex|claude|opencode|agy>`. The check always runs in a fresh session, separate from the workers and reviewers.
+- **What is recorded**: Marshal records which provider and model ran the check, and for which commit. It takes the model's name from the provider's own records of the session, never from what was asked for or from what the model says about itself. If those records are missing or disagree, the check is not recorded.
 - **Objective Proof**: Completion is based on real execution status, process exit codes, and test outputs, not on model self-assertions.
 
 ---
 
-## 5. Close to Main (Merging & Closed)
+## 5. Delivery to Your Branch
 
-When the independent verifier confirms that all tests and criteria pass:
+When the final check confirms that all tests and criteria pass:
 
-1. **Merge**: Marshal integrates the task branches cleanly into your repository's `main` branch.
-2. **State Finalization**: Run metrics, completion proofs, and task history are durably written to `.marshal/state.db`.
-3. **Closure**: The run closes to `main`; the chat receives `[Marshal] The run closed: …`.
+1. **Merge**: Marshal merges the task branches into your project's branch. That is the branch the project was on when Marshal set it up (the setup screen names it), often `main`.
+2. **Records**: The run's figures, the record of the final check and the task history are saved in `.marshal/state.db`.
+3. **Close**: The run closes, and the chat receives `[Marshal] The run closed: …`, which names the branch.
 
 Task changes follow an enforced transition table: invalid moves are refused,
 including attempts to skip review or reopen terminal work without an authorized
@@ -252,9 +266,9 @@ The Marshal drafts each active dependency with what flows, the transport or call
 
 Standalone browser drafts also show nested parts, connection details, and sourced lifecycles. The governed edition uses these drafts and browser review without an accepted-project-contract store.
 
-Before drafting a contract revision, the default edition reads the accepted contract with `marshal_project_contract_read`. For reference pages, pass `next_after_id` as `after`. A large read returns a `contract_json` fragment instead. Pass `next_cursor` as `cursor` until it is absent, then concatenate the decoded fragments in order and parse the resulting contract JSON. Use the complete fragment read in place of any earlier reference pages. If the cursor becomes stale, restart the read.
+In the default edition, the Marshal reads the accepted architecture with its own tool (`marshal_project_contract_read`) before it drafts the next revision. It reads a large architecture in several pieces. You do nothing for this.
 
-Press **`a`** on the Board, or use **`/marshal architecture`**, to open the current architecture at any time. **`y`** opens a proposal waiting for your acceptance. The browser header shows `rev N → N+1 · proposed` while waiting and `rev N · current` after acceptance.
+Press **`a`** on the Board, or use **`/marshal architecture`**, to open the current architecture at any time. **`o`** opens the card of a proposal waiting for your acceptance. The browser header shows `rev N → N+1 · proposed` while waiting and `rev N · current` after acceptance.
 
 Thin grey borders and edges show current parts. Bold blue solid borders and edges show additions, with a “new” tag on parts. Changed parts have a solid amber outline and a “changed” tag; changed connections have an amber highlight. Open a part or connection to see its before and after fields. Removed parts are faded and struck through. Use **Only this goal’s changes** to focus on the proposal while keeping connected existing parts as context.
 
@@ -262,10 +276,12 @@ The wheel scrolls the drawing, Shift+wheel scrolls it sideways, and Ctrl or ⌘+
 
 To ask the Marshal about something, use the pencil, Shift-click (or Alt-click) a part or connection, or **Select area**. This works on every level, including the levels derived from code in Advanced view: packages, files, and the connections between them. For one file you can also name a declaration (`Runtime.Open`). The request then carries the exact place, by breadcrumb, kind and repository path, and is marked "derived from code, not reviewed". The server checks that every path is one drawn on that level, inside the project and not a symbolic link. A request about derived code never changes the architecture and never affects **Accept**: the Marshal only answers it. Open requests show as a dot on the element, and **History** lists every request with its path.
 
-Comment on the drawing, choose builders if available, and select **Accept architecture** when ready. The Marshal then plans the work and continues the run. **History** lists revisions with their date, goal, run, and who accepted them. Select a revision to inspect its drawing and changes against the preceding revision; return to the latest architecture to comment or accept.
+Comment on the drawing, choose builders if available, and select **Accept architecture** when ready. In Auto, the Marshal then plans the work and continues the run; in Manual, accepting records the architecture and nothing starts before your next order. **History** lists revisions with their date, goal, run, and who accepted them. Select a revision to inspect its drawing and changes against the preceding revision; return to the latest architecture to comment or accept.
 
 After a run, components whose paths were changed can show **built**. A failed conformance check marks them **differs from the architecture**, so you can see where the implementation needs attention. These marks appear when the run supplies conformance results.
 
-In the default edition, each worker receives a quoted JSON slice of the accepted architecture: its parts, responsibilities, owned paths, allowed dependencies, interfaces, consumers and a map of the other parts. A large slice leaves out whole descriptive sections and names them; it is never cut, and an Auto task whose rules alone do not fit is refused so it can be split (see [Architecture workspace](architecture-workspace.md)). Every hand-in is checked against that architecture. Both the Marshal and independent reviewer must explicitly report conformance or file:part mismatches; an incomplete review cannot accept, and mismatches return the task. New unowned production source files return the task; existing unowned files, documentation and tests remain advisory. A task that names no part may write only files no part owns, and a change that leaves a part with no file returns the task. Code that uses another part without a declared dependency returns the task. When an architecture accepted before explicit dependency lists declares no dependency at all, only uses the task adds return it; uses already in the code stay recorded findings. Set `architecture-conformance` to `warn` to only record new uses too while the architecture is revised. The check fails closed: when the accepted architecture or the handed-in code cannot be read, or a handed-in file's imports cannot be read, the hand-in is returned instead of passing. A project with no accepted architecture yet has nothing to check.
+In the default edition, each worker is given the parts of the accepted architecture its task belongs to: what each part is for, its files, what it depends on and what uses it, with a map of the other parts. A large slice leaves out whole descriptive sections and names them; it is never cut, and an Auto task whose rules alone do not fit is refused so it can be split (see [Architecture workspace](architecture-workspace.md)). In Auto, every hand-in is checked against that architecture. Both the Marshal and the independent reviewer must say whether the hand-in fits it, naming each file that does not fit and the part it should belong to. A review that leaves this out cannot accept the task, and a file that does not fit sends the task back to its worker. A new source file that belongs to no part also sends the task back. A change to an existing file that belongs to no part, to documentation or to tests is only pointed out. A task that names no part may write only files no part owns, and a change that leaves a part with no file returns the task. Code that uses another part without a declared dependency returns the task. When an architecture accepted before explicit dependency lists declares no dependency at all, only uses the task adds return it; uses already in the code stay recorded findings. Set `architecture-conformance` to `warn` to only record new uses too while the architecture is revised. The check fails closed: when the accepted architecture or the handed-in code cannot be read, or a handed-in file's imports cannot be read, the hand-in is returned instead of passing. A project with no accepted architecture yet has nothing to check.
 
-In Auto mode the same check runs again on every staged merge and before delivery, over the whole run from its approved base. It reports only what the run introduced, so drift already in the code does not stop unrelated work, and it catches two tasks that only together use a part they may not (for example one adds `go.mod`, the other an import that only then names the project's own package). A merge that fails returns the task; a delivery that fails stops before the target branch moves and says why. A check that cannot run publishes nothing. Each merge records the digest of the architecture it was checked against, and a journaled merge is not finished under a different one. The final architecture review cites source lines; every `file:line` cite must name an existing line of the reviewed source, or the review is refused. Every architecture revision, not only the first, must still cover all the project's source files. The governed edition has no accepted-contract store.
+In Auto mode the same check runs again on every staged merge and before delivery, over the whole run from its approved base. It reports only what the run introduced, so drift already in the code does not stop unrelated work, and it catches two tasks that only together use a part they may not (for example one adds `go.mod`, the other an import that only then names the project's own package). A merge that fails returns the task; a delivery that fails stops before the target branch moves and says why. A check that cannot run publishes nothing. Each merge records the digest of the architecture it was checked against, and a journaled merge is not finished under a different one. The final architecture review cites source lines; every `file:line` cite must name an existing line of the reviewed source, or the review is refused. Every architecture revision, not only the first, must still cover all the project's source files. The governed edition does not save the accepted architecture in this form.
+
+A file that several parts name belongs to each of them: a link to any one of them allows the use. A return names the file, the use and the missing link. 0.4.12 read such a file as belonging to one part only and could return a finished task for its test; that is fixed in 0.4.13 (see [Troubleshooting](troubleshooting.md#known-issues-in-0412)).

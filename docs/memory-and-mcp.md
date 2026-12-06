@@ -34,6 +34,12 @@ marshal mcp status
 marshal mcp status --endpoint 127.0.0.1:8080
 ```
 
+Marshal keeps its `.marshal/` folder and database private to your account.
+If a recursive permission change opened them to other users, Marshal sets them
+back to owner-only when it opens the project or starts its MCP server, so the
+Marshal chat's tools keep connecting. See
+[Troubleshooting](troubleshooting.md#the-provider-couldnt-reconnect-to-marshal).
+
 ### Authentication Tokens
 
 By default, the HTTP MCP server requires authentication using bearer tokens:

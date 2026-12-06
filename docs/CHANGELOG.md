@@ -293,6 +293,11 @@
   messages on one line and drops control characters, so a message with a
   carriage return or a Unicode line break cannot open a section that looks
   like the owner-confirmed project memory.
+
+## 0.4.13
+
+### Fixed
+
 - **A test of a function no longer fails the architecture check when the
   function shares its file.** In Auto, a task that only added the test of a
   new function was returned twice and the run paused, because the module's
@@ -316,8 +321,8 @@
   moment it says "the review is being prepared", then offers Enter by
   itself; if the review cannot be prepared it says why and tries again.
 - **The Marshal chat opens empty.** Marshal used to send "Hello." into a new
-  chat as if you had typed it, with Claude Code, Codex, Antigravity and
-  OpenCode alike. It now sends nothing: the chat waits for your first
+  chat as if you had typed it, with Claude Code, Codex and OpenCode
+  (Antigravity opened without it). It now sends nothing: the chat waits for your first
   message, in Auto and in Manual, on a first start, a restart and a resumed
   conversation. The Marshal's briefing still reaches it through the
   provider's own instruction channel.
