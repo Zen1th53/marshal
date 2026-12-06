@@ -4,10 +4,13 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -226,5 +229,94 @@ func TestManualOrderPlainLanguageDefaults(t *testing.T) {
 	}
 	if err := (ManualOrder{}).Validate(); err == nil {
 		t.Fatal("an empty order was accepted")
+	}
+}
+
+// An order left built and unmerged never blocks the owner: a second call on
+// its run while its worker runs answers at once, a later order is merged and
+// delivered past it, a new order after that starts a new goal while it is
+// still open, and it can still be merged at the end.
+func TestManualUnmergedOrderDoesNotBlockLaterOrders(t *testing.T) {
+	manualReviewStub(t)
+	ctx, r, service, first := manualOrderFixture(t, func() bool { return true })
+	release, holding := make(chan struct{}), make(chan struct{})
+	base := service.Drivers["codex"].(manualTestWorker).Governed
+	held := base
+	var once sync.Once
+	held.Run = func(ctx context.Context, req driver.Request) ([]marshal.CommandRecord, error) {
+		if req.Task.PlanTaskID == "order-1" {
+			once.Do(func() { close(holding) })
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		return base.Run(ctx, req)
+	}
+	service.Drivers = map[string]driver.Driver{"codex": manualTestWorker{held}}
+	stage := func(runID, name, task string) (string, error) {
+		t.Helper()
+		row, err := r.Store().GetMarshalRun(ctx, r.ProjectID(), runID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.ManualRunStage(ctx, service, runID, row.Revision, name, task)
+	}
+	built := make(chan error, 1)
+	go func() {
+		_, err := stage(first.RunID, "build", first.TaskID)
+		built <- err
+	}()
+	<-holding
+	// Asking again for order-1 while its worker runs answers promptly.
+	for _, name := range []string{"build", "merge"} {
+		answered := make(chan string, 1)
+		go func() {
+			reply, err := stage(first.RunID, name, first.TaskID)
+			answered <- fmt.Sprintf("%s|%v", reply, err)
+		}()
+		select {
+		case got := <-answered:
+			if !strings.Contains(got, ErrManualRunBusy.Error()) {
+				t.Fatalf("%s while order-1 builds = %q", name, got)
+			}
+		case <-time.After(30 * time.Second):
+			t.Fatalf("%s while order-1 builds did not answer", name)
+		}
+	}
+	close(release)
+	if err := <-built; err != nil {
+		t.Fatalf("order-1 build: %v", err)
+	}
+	envelope := CommandEnvelope{ProjectID: r.ProjectIdentity(), SessionID: "session", TargetID: "GOAL-order", IdempotencyKey: "GOAL-order"}
+	second, err := r.ManualOrder(ctx, service, envelope, first.RunID, "RUN-order-2", ManualOrder{Instructions: "Create order-2.txt.", Files: []string{"order-2.txt"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stage(second.RunID, "build.skip-tests", second.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	if reply, err := stage(second.RunID, "merge", second.TaskID); err != nil || !strings.Contains(reply, "merged and delivered") {
+		t.Fatalf("merge of order-2 past an unmerged order-1 = %q, %v", reply, err)
+	}
+	next := CommandEnvelope{ProjectID: r.ProjectIdentity(), SessionID: "session", TargetID: "GOAL-order-3", IdempotencyKey: "GOAL-order-3"}
+	third, err := r.ManualOrder(ctx, service, next, second.RunID, "RUN-order-3", ManualOrder{Instructions: "Create order-3.txt.", Files: []string{"order-3.txt"}})
+	if err != nil {
+		t.Fatalf("an order while order-1 is still open and unmerged = %v", err)
+	}
+	if _, err := stage(third.RunID, "build.skip-tests", third.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	if reply, err := stage(first.RunID, "merge", first.TaskID); err != nil || !strings.Contains(reply, "merged and delivered") {
+		t.Fatalf("late merge of order-1 = %q, %v", reply, err)
+	}
+	if reply, err := stage(third.RunID, "merge", third.TaskID); err != nil || !strings.Contains(reply, "merged and delivered") {
+		t.Fatalf("merge of order-3 = %q, %v", reply, err)
+	}
+	for _, name := range []string{"order-1.txt", "order-2.txt", "order-3.txt"} {
+		if _, err := os.Stat(filepath.Join(r.ProjectRoot(), name)); err != nil {
+			t.Fatalf("%s is not on the owner's branch: %v", name, err)
+		}
 	}
 }

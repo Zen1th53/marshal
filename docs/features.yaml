@@ -2591,10 +2591,12 @@ features:
       - internal/app.TestManualOrdersRunSideBySideAndMergeDelivers
       - internal/app.TestManualMergeDeliveryStopsOnConflictingBranch
       - internal/app.TestManualOrderPlainLanguageDefaults
+      - internal/app.TestManualUnmergedOrderDoesNotBlockLaterOrders
       - internal/app.TestManualBuildStartsWithoutAProviderCheck
       - internal/tui.TestManualChatProposalStagesAndOrders
       - internal/tui.TestManualOrderAdmittedWhileStagesAndBuildsRun
       - internal/tui.TestDetachedManualFunctionStaysStoppable
+      - internal/tui.TestManualMarshalTurnDefersMarshalSwitch
       - internal/tui.TestManualFunctionFindsTheTasksRun
     docs:
       - docs/how-it-works.md#manual-planning

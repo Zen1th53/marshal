@@ -84,6 +84,9 @@ type marshalSession struct {
 	// take no reservation (trackDetached): other orders and functions run
 	// beside them, and /marshal stop and shutdown still reach them.
 	detached map[string]context.CancelFunc
+	// marshalTurns counts the detached functions running on the Marshal's
+	// own model (marshalStepLocked).
+	marshalTurns int
 	// orders admits one default-edition Manual order at a time, so each gets
 	// its own task ID; it is held only while the order is saved.
 	orders      sync.Mutex
@@ -722,7 +725,7 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 	saved := loadChatBinding(w.providerRoot())
 	m := w.marshalSession()
 	m.mu.Lock()
-	if m.busy || m.hostRunning.Load() {
+	if m.marshalStepLocked() {
 		err := m.busyErrorLocked("chat")
 		m.mu.Unlock()
 		return "", err
@@ -948,7 +951,7 @@ func (w *Workspace) marshalSetModel(ctx context.Context, args []string) (string,
 	}
 	m.mu.Lock()
 	var busyErr error
-	if m.busy || m.hostRunning.Load() {
+	if m.marshalStepLocked() {
 		busyErr = m.busyErrorLocked("model")
 	}
 	m.mu.Unlock()
@@ -1386,13 +1389,13 @@ func (m *marshalSession) finishWithNativeTurn(cancel context.CancelFunc, nativeT
 	m.finishHolder("", cancel, nativeTurnWaiting)
 }
 
-// finishHolder releases the active reservation only when holderID matches the
-// current holder (or holderID is empty for legacy callers). A mismatched
-// holderID never clears another operation's reservation.
 // trackDetached keeps a default-edition Manual function's cancel, which
 // holds no reservation, reachable by /marshal stop and shutdown until the
-// returned done is called.
-func (m *marshalSession) trackDetached(cancel context.CancelFunc) (done func()) {
+// returned done is called. A function that runs on the Marshal's own model
+// (usesMarshal: a review or planning stage, not a build or merge) still counts
+// as a Marshal step, so a Marshal switch or chat restart waits for it and
+// applies when it finishes.
+func (m *marshalSession) trackDetached(cancel context.CancelFunc, usesMarshal bool) (done func()) {
 	m.mu.Lock()
 	if m.detached == nil {
 		m.detached = map[string]context.CancelFunc{}
@@ -1400,14 +1403,36 @@ func (m *marshalSession) trackDetached(cancel context.CancelFunc) (done func()) 
 	m.holderSeq++
 	key := fmt.Sprintf("manual-%d", m.holderSeq)
 	m.detached[key] = cancel
+	if usesMarshal {
+		m.marshalTurns++
+	}
 	m.mu.Unlock()
 	return func() {
 		m.mu.Lock()
 		delete(m.detached, key)
+		var drain func()
+		if usesMarshal {
+			m.marshalTurns--
+			if m.marshalTurns == 0 && !m.busy && (m.nextProvider != "" || len(m.nextTaskMoves) > 0 || len(m.nextStop) > 0) {
+				drain = m.onIdle
+			}
+		}
 		m.mu.Unlock()
+		if drain != nil {
+			drain()
+		}
 	}
 }
 
+// marshalStepLocked reports whether a step holds the Marshal: the reservation,
+// a hosted step, or a default-edition Manual function on the Marshal's model.
+func (m *marshalSession) marshalStepLocked() bool {
+	return m.busy || m.hostRunning.Load() || m.marshalTurns > 0
+}
+
+// finishHolder releases the active reservation only when holderID matches the
+// current holder (or holderID is empty for legacy callers). A mismatched
+// holderID never clears another operation's reservation.
 func (m *marshalSession) finishHolder(holderID string, cancel context.CancelFunc, nativeTurnWaiting bool) bool {
 	m.mu.Lock()
 	if holderID != "" && (m.holder == nil || m.holder.ID != holderID) {

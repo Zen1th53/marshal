@@ -457,7 +457,7 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 		if runCtx, cancel, err = w.manualOrderContext(ctx); err != nil {
 			return "", err
 		}
-		done := m.trackDetached(cancel)
+		done := m.trackDetached(cancel, !manualBuildStage(stage) && stage != "merge" && stage != "accept-unreviewed")
 		defer func() {
 			done()
 			if keepNativeTurn {

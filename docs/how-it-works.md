@@ -76,8 +76,10 @@ on your branch: it accepts a hand-in nobody reviewed (recorded as an acceptance
 without review) and delivers the run at once, onto your branch as it is now,
 even when it moved since the order started or has uncommitted changes Git can
 keep. A branch that changed the same files stops the delivery, says so and
-changes nothing. Review is optional; `/marshal close` is only needed to retry a
-stopped delivery. While a run waits for you, the Board shows YOUR TURN and
+changes nothing; once that is sorted out, merge the task again to retry the
+delivery. Review and `/marshal close` are optional. A function asked for on an
+order whose build, review or merge still runs answers at once that the step is
+still running instead of waiting. While a run waits for you, the Board shows YOUR TURN and
 names the next step; `y` on Home does it (build, merge).
 
 **Orders in the Marshal chat (default edition).** In Manual the Marshal chat

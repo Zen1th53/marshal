@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -122,7 +124,16 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		return "", model.ErrUnauthorized
 	}
 	writer := s.runWriter(runID)
-	writer.mu.Lock()
+	if marshal.ManualSafeguardsOptional {
+		// Default edition: functions take no session reservation, so a step
+		// on a run that is still busy (its build, review or merge) answers at
+		// once instead of waiting behind it.
+		if !lockManualRun(ctx, &writer.mu) {
+			return "", ErrManualRunBusy
+		}
+	} else {
+		writer.mu.Lock()
+	}
 	defer writer.mu.Unlock()
 	run, rev, err := s.load(ctx, runID)
 	if err != nil {
@@ -333,6 +344,25 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		return "Run delivered: the work is on your branch.", nil
 	default:
 		return "", model.ErrInvalid
+	}
+}
+
+// ErrManualRunBusy answers a Manual function asked for while another step on
+// the same run (its build, review or merge) still runs.
+var ErrManualRunBusy = errors.New("another step on this order's run is still running (for example its build); its result appears in the Activity. Ask again when it has finished")
+
+// lockManualRun takes the run's writer lock, waiting only briefly: a short
+// write by another step finishes in that time, a running build does not.
+func lockManualRun(ctx context.Context, mu *sync.Mutex) bool {
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		if mu.TryLock() {
+			return true
+		}
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			return false
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
 

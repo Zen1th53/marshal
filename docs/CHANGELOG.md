@@ -146,14 +146,17 @@
   their builds run side by side. A review, merge or other function on one
   order does not wait for another order's build or review either. Before, an
   order was refused until the previous one was reviewed or accepted, or while
-  a build ran. `/marshal stop` still stops them all.
+  a build ran. `/marshal stop` still stops them all. A step asked for on an
+  order whose own build or review still runs answers at once that it is still
+  running. A Marshal switch asked for during a review waits for it.
 - **Merge puts an order on your branch (default edition).** `/marshal merge
   <task>` (or "merge order-1" in the chat) accepts a hand-in nobody reviewed,
   records that acceptance as one without review, and delivers the run at once:
   review and `/marshal close` are optional. The delivery lands on your branch
   as it is now, even when it moved since the order started (your own commits,
   another order delivered first) or has uncommitted changes Git can keep; a
-  branch that changed the same files stops it, says so and changes nothing.
+  branch that changed the same files stops it, says so and changes nothing;
+  merging the task again retries it.
   The Board's **From you** line names the merge as a built order's next step,
   and the Web Board offers **Integrate** on a hand-in.
 - **Orders may be plain language (default edition).** Only what to do is
