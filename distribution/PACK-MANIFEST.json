@@ -1435,6 +1435,11 @@
       "bytes": 7126
     },
     {
+      "path": "internal/app/architecture_integration_extreme_test.go",
+      "sha256": "9ff1e1ba2de646629fa9a4ffe0088734d90a79621f97fc4b2991ecc3f0a2b315",
+      "bytes": 4734
+    },
+    {
       "path": "internal/app/architecture_language.go",
       "sha256": "70c995351dacfd3464213b63ec723146a9834b2b4fb82edd4ba7862570935799",
       "bytes": 3209
