@@ -9,15 +9,16 @@ import (
 
 // jsPackageJSON is what Marshal reads from a package.json.
 type jsPackageJSON struct {
-	Name       string          `json:"name"`
-	Workspaces json.RawMessage `json:"workspaces"`
-	Exports    json.RawMessage `json:"exports"`
-	Imports    json.RawMessage `json:"imports"`
-	Types      string          `json:"types"`
-	Typings    string          `json:"typings"`
-	Module     string          `json:"module"`
-	Main       string          `json:"main"`
-	Deps       [4]map[string]string
+	Type             string          `json:"type"`
+	Name             string          `json:"name"`
+	Workspaces       json.RawMessage `json:"workspaces"`
+	Exports          json.RawMessage `json:"exports"`
+	Imports          json.RawMessage `json:"imports"`
+	Types            string          `json:"types"`
+	Typings          string          `json:"typings"`
+	Main             string          `json:"main"`
+	imports, exports *jsOrdered
+	Deps             [4]map[string]string
 }
 
 func parsePackageJSON(text string) *jsPackageJSON {
@@ -32,6 +33,10 @@ func parsePackageJSON(text string) *jsPackageJSON {
 		return nil
 	}
 	out := pj.jsPackageJSON
+	out.imports = decodeOrdered(out.Imports)
+	if string(out.Exports) != "null" {
+		out.exports = decodeOrdered(out.Exports)
+	}
 	out.Deps = [4]map[string]string{pj.Dependencies, pj.DevDependencies, pj.PeerDependencies, pj.OptionalDependencies}
 	return &out
 }
@@ -48,7 +53,7 @@ func (s *Snapshot) readJSWorkspaces() error {
 	}
 	var manifests []string
 	for _, f := range s.files {
-		if path.Base(f) == "package.json" && !hasSegment(f, "node_modules") && s.modes[f] == "" {
+		if path.Base(f) == "package.json" && !hasSegment(f, "node_modules") {
 			manifests = append(manifests, f)
 		}
 	}
@@ -63,10 +68,9 @@ func (s *Snapshot) readJSWorkspaces() error {
 		return err
 	}
 	for _, f := range manifests {
-		if text, ok := texts[f]; ok {
-			if pj := parsePackageJSON(text); pj != nil {
-				js.packages[path.Dir(f)] = pj
-			}
+		js.packages[path.Dir(f)] = nil
+		if s.modes[f] == "" {
+			js.packages[path.Dir(f)] = parsePackageJSON(texts[f])
 		}
 	}
 	var globs []string
@@ -161,20 +165,25 @@ func workspaceGlob(g string) *regexp.Regexp {
 	return regexp.MustCompile("^" + strings.Join(parts, "/") + "$")
 }
 
-// jsWorkspaceSplit splits a specifier into a workspace package and the
-// subpath under it.
-func (s *Snapshot) jsWorkspaceSplit(spec string) (name, dir, sub string, ok bool) {
-	parts := strings.Split(spec, "/")
-	n := 1
-	if strings.HasPrefix(spec, "@") {
-		n = 2
+// jsPackageName splits a bare specifier into a name and an optional subpath.
+func jsPackageName(spec string) (name, sub string) {
+	name, sub, _ = strings.Cut(spec, "/")
+	if strings.HasPrefix(name, "@") {
+		pkg, rest, _ := strings.Cut(sub, "/")
+		name, sub = name+"/"+pkg, rest
 	}
-	if len(parts) < n {
-		return "", "", "", false
+	return name, sub
+}
+
+func (s *Snapshot) jsPackageScope(dir string) (string, *jsPackageJSON) {
+	for d := dir; ; d = path.Dir(d) {
+		if pj, exists := s.js.packages[d]; exists {
+			return d, pj
+		}
+		if d == "." || d == "/" || d == "" {
+			return "", nil
+		}
 	}
-	name = strings.Join(parts[:n], "/")
-	dir, ok = s.js.workspace[name]
-	return name, dir, strings.Join(parts[n:], "/"), ok
 }
 
 // jsDeclaredDep is the version range the nearest package.json above a file
@@ -194,79 +203,31 @@ func (s *Snapshot) jsDeclaredDep(file, name string) (string, bool) {
 	}
 }
 
-var buildOutputPrefix = regexp.MustCompile(`^(\./)?(dist|lib|build|out|esm|cjs)/`)
-
-// jsWorkspace resolves an import of a workspace package by name. registry
-// reports a pnpm package that installs the published copy, not the
-// workspace one.
-func (s *Snapshot) jsWorkspace(file, spec string) (target string, member, registry bool) {
-	name, dir, sub, ok := s.jsWorkspaceSplit(spec)
-	if !ok {
-		return "", false, false
+// jsWorkspace resolves the package a workspace links by name.
+func (s *Snapshot) jsWorkspace(file, name, sub string, r jsRequest) (string, string) {
+	dir, member := s.js.workspace[name]
+	if !member {
+		return "", ""
 	}
-	self := file == dir || strings.HasPrefix(file, dir+"/") || dir == "."
-	if dep, declared := s.jsDeclaredDep(file, name); !self && s.js.pnpm && declared && !strings.HasPrefix(dep, "workspace:") {
-		return "", true, true
-	}
-	if sub != "" {
-		if t, ok := s.jsFile(path.Join(dir, sub)); ok {
-			return t, true, false
-		}
-		if t, ok := s.jsFile(path.Join(dir, "src", sub)); ok {
-			return t, true, false
-		}
-		return "", true, false
+	if dep, declared := s.jsDeclaredDep(file, name); s.js.pnpm && declared && !strings.HasPrefix(dep, "workspace:") {
+		return "", ""
 	}
 	pj := s.js.packages[dir]
-	var cands []string
-	if pj != nil {
-		exp := jsExportsRoot(pj.Exports)
-		var push func(e any)
-		push = func(e any) {
-			switch v := e.(type) {
-			case string:
-				cands = append(cands, v)
-			case map[string]any:
-				for _, k := range []string{"types", "import", "require", "default", "node"} {
-					push(v[k])
-				}
-			}
+	if pj.exports != nil {
+		if r.mappedPackages() {
+			return s.jsPackageExport(dir, pj, sub, r)
 		}
-		push(exp)
-		for _, c := range []string{pj.Types, pj.Typings, pj.Module, pj.Main} {
-			if c != "" {
-				cands = append(cands, c)
-			}
+		// Legacy TypeScript resolution ignores exports. It cannot prove a
+		// runtime edge through a subpath the package might encapsulate.
+		return "", ReasonWorkspaceUnbuilt
+	}
+	var target string
+	if sub != "" {
+		if jsValidPackagePath(sub) {
+			target, _ = s.jsPath(path.Join(dir, sub), r)
 		}
+	} else {
+		target, _ = s.jsDirectory(dir, r, s.js.configs[s.js.configByDir[dir]])
 	}
-	for _, c := range cands {
-		for _, v := range []string{c, buildOutputPrefix.ReplaceAllString(c, "${1}src/")} {
-			if t, ok := s.jsFile(path.Join(dir, v)); ok {
-				return t, true, false
-			}
-		}
-	}
-	for _, v := range []string{"index", "src/index"} {
-		if t, ok := s.jsFile(path.Join(dir, v)); ok {
-			return t, true, false
-		}
-	}
-	return "", true, false
-}
-
-// jsExportsRoot is the "." entry of a package.json "exports" field.
-func jsExportsRoot(raw json.RawMessage) any {
-	if len(raw) == 0 {
-		return nil
-	}
-	var v any
-	if json.Unmarshal(raw, &v) != nil {
-		return nil
-	}
-	if m, ok := v.(map[string]any); ok {
-		if root, ok := m["."]; ok {
-			return root
-		}
-	}
-	return v
+	return target, ReasonWorkspaceUnbuilt
 }

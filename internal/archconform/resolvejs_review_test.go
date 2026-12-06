@@ -1,0 +1,98 @@
+package archconform
+
+import (
+	"testing"
+)
+
+func TestJSReviewWorkspaceExports(t *testing.T) {
+	files := map[string]string{
+		"package.json":            `{"workspaces":["packages/*"]}`,
+		"packages/p/package.json": `{"name":"p","exports":{".":{"default":"./default.js","import":"./esm.js"},"./api":"./public.js"}}`,
+		"packages/p/default.js":   "",
+		"packages/p/esm.js":       "",
+		"packages/p/public.js":    "",
+		"packages/p/private.js":   "",
+		"app.mjs":                 "import 'p'\nimport 'p/api'\nimport 'p/private.js'\n",
+	}
+	wantTargets(t, jsTargets(t, files, "app.mjs"), map[string]string{
+		"p": "packages/p/default.js", "p/api": "packages/p/public.js", "p/private.js": "?package_subpath_not_exported",
+	})
+}
+
+func TestJSReviewImportConditions(t *testing.T) {
+	files := map[string]string{
+		"tsconfig.json": `{"compilerOptions":{"module":"nodenext"}}`,
+		"package.json":  `{"imports":{"#driver":{"require":"./cjs.cjs","import":"./esm.mjs"}}}`,
+		"app.mts":       "import '#driver'\n",
+		"cjs.cjs":       "",
+		"esm.mjs":       "",
+	}
+	wantTargets(t, jsTargets(t, files, "app.mts"), map[string]string{"#driver": "esm.mjs"})
+}
+
+func TestJSReviewESMDirectory(t *testing.T) {
+	files := map[string]string{
+		"tsconfig.json": `{"compilerOptions":{"module":"nodenext"}}`,
+		"app.mts":       "import './lib'\n",
+		"lib/index.ts":  "",
+	}
+	wantTargets(t, jsTargets(t, files, "app.mts"), map[string]string{"./lib": "?missing_target"})
+}
+
+func TestJSReviewNodeJavaScript(t *testing.T) {
+	files := map[string]string{"app.mjs": "import './lib.js'\n", "lib.js": "", "lib.ts": ""}
+	wantTargets(t, jsTargets(t, files, "app.mjs"), map[string]string{"./lib.js": "lib.js"})
+}
+
+func TestJSReviewSelfReference(t *testing.T) {
+	files := map[string]string{
+		"package.json": `{"name":"p","exports":"./entry.js"}`,
+		"app.mjs":      "import 'p'\n",
+		"entry.js":     "",
+	}
+	wantTargets(t, jsTargets(t, files, "app.mjs"), map[string]string{"p": "entry.js"})
+}
+
+func TestJSReviewWorkspaceBuildGuess(t *testing.T) {
+	files := map[string]string{
+		"package.json":             `{"workspaces":["packages/*"]}`,
+		"packages/p/package.json":  `{"name":"p","main":"dist/widget.js"}`,
+		"packages/p/src/widget.js": "",
+		"app.cjs":                  "require('p')\n",
+	}
+	wantTargets(t, jsTargets(t, files, "app.cjs"), map[string]string{"p": "?workspace_entry_unbuilt"})
+}
+
+func TestJSReviewCommonJSMain(t *testing.T) {
+	files := map[string]string{
+		"package.json": `{"main":"./entry.cjs"}`,
+		"app.cjs":      "require('.')\n",
+		"index.js":     "",
+		"entry.cjs":    "",
+	}
+	wantTargets(t, jsTargets(t, files, "app.cjs"), map[string]string{".": "entry.cjs"})
+}
+
+func TestJSReviewLocalImportsRemap(t *testing.T) {
+	files := map[string]string{
+		"tsconfig.json": `{"compilerOptions":{"module":"nodenext","rootDir":"./src","outDir":"./dist"}}`,
+		"package.json":  `{"imports":{"#lib":"./dist/lib.mjs"}}`,
+		"src/app.mts":   "import '#lib'\n",
+		"src/lib.mts":   "",
+	}
+	wantTargets(t, jsTargets(t, files, "src/app.mts"), map[string]string{"#lib": "src/lib.mts"})
+}
+
+func TestJSReviewSymlinkLoop(t *testing.T) {
+	files := map[string]string{"app.mjs": "import './lib.mjs'\n", "lib.mjs": "loop.mjs", "loop.mjs": "lib.mjs"}
+	tree := memoryTree(files)
+	tree.Entries = []TreeEntry{{Path: "app.mjs"}, {Path: "lib.mjs", Mode: modeSymlink}, {Path: "loop.mjs", Mode: modeSymlink}}
+	snap, err := NewSnapshot(tree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := snap.ExtractFile("app.mjs", files["app.mjs"], ExtractOptions{}).Imports
+	if len(got) != 1 || got[0].Line != 1 || got[0].Unknown != ReasonMissingTarget || got[0].Target != "" {
+		t.Fatalf("got %+v, want an unknown at line 1", got)
+	}
+}

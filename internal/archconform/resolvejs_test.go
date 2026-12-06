@@ -70,23 +70,26 @@ func TestJSTsconfigPathsNearestAndExtends(t *testing.T) {
 	wantTargets(t, jsTargets(t, files, "ext/other/a.ts"), map[string]string{"vscode": "external"})
 }
 
-// Workspace packages by name: package.json entry with its src/ twin, a
-// subpath, index files; pnpm links only "workspace:" dependencies.
+// Workspace packages resolve declared entry points and real subpaths. An
+// output-only entry can be traced through the package’s compiler options.
 func TestJSWorkspacePackages(t *testing.T) {
 	files := map[string]string{
 		"package.json":                  `{"workspaces": ["packages/*"]}`,
 		"packages/common/package.json":  `{"name": "@x/common", "main": "dist/index.js", "types": "dist/index.d.ts"}`,
+		"packages/common/tsconfig.json": `{"compilerOptions":{"rootDir":"src","outDir":"dist"}}`,
 		"packages/common/src/index.ts":  "",
 		"packages/common/src/deep/a.ts": "",
 		"packages/core/package.json":    `{"name": "@x/core", "exports": {".": {"types": "./lib/main.d.ts", "default": "./lib/main.js"}}}`,
 		"packages/core/src/main.ts":     "",
+		"packages/core/tsconfig.json":   `{"compilerOptions":{"rootDir":"src","outDir":"lib"}}`,
+		"app/tsconfig.json":             `{"compilerOptions":{"moduleResolution":"bundler"}}`,
 		"packages/plain/package.json":   `{"name": "plain"}`,
 		"packages/plain/index.js":       "",
 		"packages/unbuilt/package.json": `{"name": "unbuilt", "main": "out/x.js"}`,
 		"app/a.ts":                      "import '@x/common'\nimport '@x/common/deep/a'\nimport '@x/core'\nimport 'plain'\nimport 'unbuilt'\n",
 	}
 	wantTargets(t, jsTargets(t, files, "app/a.ts"), map[string]string{
-		"@x/common": "packages/common/src/index.ts", "@x/common/deep/a": "packages/common/src/deep/a.ts",
+		"@x/common": "packages/common/src/index.ts", "@x/common/deep/a": "?workspace_entry_unbuilt",
 		"@x/core": "packages/core/src/main.ts", "plain": "packages/plain/index.js", "unbuilt": "?workspace_entry_unbuilt",
 	})
 	pnpm := map[string]string{
@@ -137,7 +140,7 @@ func TestJSClassicResolution(t *testing.T) {
 // counted unknown; a declaration named require is no import.
 func TestJSExtraSites(t *testing.T) {
 	files := map[string]string{
-		"lib/a.ts": "",
+		"lib/a.js": "",
 		"lib/b.js": "",
 		"x.js": "const p = require.resolve('./lib/a', { paths: [] })\n" +
 			"const b = require(`./lib/b`)\n" +
@@ -150,7 +153,7 @@ func TestJSExtraSites(t *testing.T) {
 	}
 	got := jsTargets(t, files, "x.js")
 	wantTargets(t, got, map[string]string{
-		"./lib/a": "lib/a.ts", "./lib/b": "lib/b.js", "`./lib/${name}`": "?dynamic_import", "name": "?dynamic_import",
+		"./lib/a": "lib/a.js", "./lib/b": "lib/b.js", "`./lib/${name}`": "?dynamic_import", "name": "?dynamic_import",
 	})
 	if len(got) != 4 {
 		t.Fatalf("sites = %v", got)

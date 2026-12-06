@@ -62,39 +62,101 @@ func (s *Snapshot) readJSIndex() error {
 	return nil
 }
 
-// jsDirectory resolves an import of a directory to its entry file.
-func (s *Snapshot) jsDirectory(dir string) (string, bool) { return s.jsIndexFile(dir) }
+// jsSiteMode distinguishes emitted static imports from explicit calls.
+type jsSiteMode uint8
+
+const (
+	jsStatic jsSiteMode = iota
+	jsImportCall
+	jsRequireCall
+)
+
+type jsRequest struct {
+	config         *jsConfig
+	kind           string
+	typed, require bool
+}
+
+func (s *Snapshot) jsRequest(file string, mode jsSiteMode) jsRequest {
+	config := s.jsConfigFor(path.Dir(file))
+	r := jsRequest{config: config, kind: config.kind(), typed: config != nil}
+	switch path.Ext(file) {
+	case ".ts", ".tsx", ".mts", ".cts", ".vue", ".svelte":
+		r.typed = true
+	}
+	if !r.typed {
+		r.kind = "node"
+	}
+	switch {
+	case mode == jsRequireCall:
+		r.require = true
+	case mode == jsImportCall || r.kind == "node" || r.kind == "bundler":
+	case r.kind == "node16":
+		switch path.Ext(file) {
+		case ".mjs", ".mts":
+		case ".cjs", ".cts":
+			r.require = true
+		default:
+			_, pj := s.jsPackageScope(path.Dir(file))
+			r.require = pj == nil || pj.Type != "module"
+		}
+	default:
+		r.require = r.kind == "node10"
+	}
+	return r
+}
+
+func (r jsRequest) exact() bool {
+	return !r.require && (r.kind == "node" || r.kind == "node16")
+}
+
+func (r jsRequest) mappedPackages() bool {
+	return r.kind == "node" || r.kind == "node16" || r.kind == "bundler"
+}
+
+func (r jsRequest) condition(key string) bool {
+	switch key {
+	case "default":
+		return true
+	case "node":
+		return r.kind != "bundler"
+	case "types":
+		return r.typed
+	case "require":
+		return r.require
+	case "import":
+		return !r.require
+	}
+	return false
+}
+
+func jsSetTarget(site *Import, target, reason string) {
+	if target == "" {
+		site.Unknown = reason
+		return
+	}
+	site.Target = target
+	language, _ := Language(target)
+	site.Asset = language == ""
+}
 
 // jsResolve decides what one JavaScript or TypeScript specifier names.
-func (s *Snapshot) jsResolve(file, dir string, site *Import) {
+func (s *Snapshot) jsResolve(file, dir string, site *Import, mode jsSiteMode) {
 	spec := site.Spec
+	r := s.jsRequest(file, mode)
 	if jsRelative(spec) {
-		target, ok := s.jsFile(path.Join(dir, spec))
-		if !ok {
-			site.Unknown = ReasonMissingTarget
-			return
+		var target string
+		if !r.exact() || spec != "." && spec != ".." && !strings.HasSuffix(spec, "/") {
+			target, _ = s.jsPath(path.Join(dir, spec), r)
 		}
-		site.Target = target
-		if language, _ := Language(target); language == "" {
-			site.Asset = true
-		}
+		jsSetTarget(site, target, ReasonMissingTarget)
 		return
 	}
 	if strings.HasPrefix(spec, "#") {
-		// Subpath imports: node16, nodenext and bundler resolution read
-		// the nearest package.json "imports"; node10 and classic do not,
-		// so the compiler treats the name as external there.
-		kind := s.jsConfigFor(dir).kind()
-		target, matched, ok := s.jsImportsMap(file, spec, kind)
-		switch {
-		case ok && (kind == "node16" || kind == "bundler"):
-			site.Target = target
-			if language, _ := Language(target); language == "" {
-				site.Asset = true
-			}
-		case matched:
-			site.Unknown = ReasonUnresolvedAlias
-		default:
+		target, reason := s.jsImportsMap(dir, spec, r)
+		if reason != "" || target != "" {
+			jsSetTarget(site, target, reason)
+		} else {
 			site.External = true
 		}
 		return
@@ -103,27 +165,22 @@ func (s *Snapshot) jsResolve(file, dir string, site *Import) {
 		site.External = true
 		return
 	}
-	// The compiler's order: paths and baseUrl of the nearest config, then
-	// node_modules (not in the tree), then a workspace package by name.
-	config := s.jsConfigFor(dir)
-	target, matched, ok := s.jsByConfig(config, spec)
-	if !ok && config.classic() {
+	target, matched, ok := s.jsByConfig(r, spec)
+	if !ok && r.config.classic() {
 		target, ok = s.jsClassic(dir, spec)
 	}
-	if !ok {
-		var member, registry bool
-		target, member, registry = s.jsWorkspace(file, spec)
-		ok = target != ""
-		if !ok && member && !registry {
-			site.Unknown = ReasonWorkspaceUnbuilt
-			return
-		}
-	}
 	if ok {
-		site.Target = target
-		if language, _ := Language(target); language == "" {
-			site.Asset = true
-		}
+		jsSetTarget(site, target, ReasonUnresolvedAlias)
+		return
+	}
+	name, sub := jsPackageName(spec)
+	if scope, pj := s.jsPackageScope(dir); r.mappedPackages() && pj != nil && pj.Name == name && pj.exports != nil {
+		target, reason := s.jsPackageExport(scope, pj, sub, r)
+		jsSetTarget(site, target, reason)
+		return
+	}
+	if target, reason := s.jsWorkspace(file, name, sub, r); target != "" || reason != "" {
+		jsSetTarget(site, target, reason)
 		return
 	}
 	if matched {
@@ -178,7 +235,11 @@ func (s *Snapshot) jsExtraSites(file, text, masked string, facts *FileFacts) {
 				continue // the specifier pattern reads it
 			case literal:
 				site = Import{Line: lineAt(text, j+1, &at, &line), Spec: strings.Clone(text[j+1 : k])}
-				s.jsResolve(file, dir, &site)
+				mode := jsImportCall
+				if callee != "import" {
+					mode = jsRequireCall
+				}
+				s.jsResolve(file, dir, &site, mode)
 			default:
 				site = jsComputedSite(text, masked, m[2], j, &at, &line)
 			}

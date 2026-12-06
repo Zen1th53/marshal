@@ -8,9 +8,10 @@ import (
 )
 
 // jsOrdered is a JSON value whose objects keep their key order, which
-// decides the condition a package.json "imports" entry picks.
+// decides which package.json condition is selected.
 type jsOrdered struct {
 	str  *string
+	kind byte
 	keys []string
 	vals []*jsOrdered
 	list []*jsOrdered
@@ -35,9 +36,9 @@ func readOrdered(dec *json.Decoder) (*jsOrdered, error) {
 	}
 	switch t := tok.(type) {
 	case string:
-		return &jsOrdered{str: &t}, nil
+		return &jsOrdered{str: &t, kind: 's'}, nil
 	case json.Delim:
-		v := &jsOrdered{}
+		v := &jsOrdered{kind: byte(t)}
 		if t == '{' {
 			for dec.More() {
 				k, err := dec.Token()
@@ -65,43 +66,85 @@ func readOrdered(dec *json.Decoder) (*jsOrdered, error) {
 		}
 		return v, nil
 	}
+	if tok == nil {
+		return &jsOrdered{kind: 'n'}, nil
+	}
 	return &jsOrdered{}, nil
 }
 
-// jsImportsMap resolves a "#name" specifier through the "imports" field of
-// the nearest package.json above the importing file. matched reports that
-// the field has an entry for it.
-func (s *Snapshot) jsImportsMap(file, spec, kind string) (target string, matched, ok bool) {
-	for dir := path.Dir(file); ; dir = path.Dir(dir) {
-		if pj := s.js.packages[dir]; pj != nil {
-			imports := decodeOrdered(pj.Imports)
-			if imports == nil || len(imports.keys) == 0 {
-				return "", false, false
+const ReasonPackageNotExported = "package_subpath_not_exported"
+
+func (s *Snapshot) jsImportsMap(dir, spec string, r jsRequest) (string, string) {
+	dir, pj := s.jsPackageScope(dir)
+	if pj == nil || pj.imports == nil {
+		return "", ""
+	}
+	entry, star, found := orderedMatch(pj.imports, spec)
+	if !found {
+		return "", ""
+	}
+	if !r.mappedPackages() {
+		return "", ReasonUnresolvedAlias
+	}
+	p, status := jsPackageTarget(entry, star, r)
+	if status != jsTargetSelected {
+		return "", ReasonUnresolvedAlias
+	}
+	target, _ := s.jsMappedFile(dir, p, r)
+	return target, ReasonUnresolvedAlias
+}
+
+func (s *Snapshot) jsPackageExport(dir string, pj *jsPackageJSON, sub string, r jsRequest) (string, string) {
+	entry := pj.exports
+	star := ""
+	if len(entry.keys) > 0 && strings.HasPrefix(entry.keys[0], ".") {
+		for _, key := range entry.keys {
+			if !strings.HasPrefix(key, ".") {
+				return "", ReasonUnresolvedAlias
 			}
-			entry, star, found := orderedMatch(imports, spec)
-			if !found {
-				return "", false, false
-			}
-			conditions := map[string]bool{"types": true, "import": true, "require": true, "default": true, "node": kind != "bundler"}
-			for _, t := range orderedTargets(entry, conditions) {
-				t = strings.ReplaceAll(t, "*", star)
-				if !strings.HasPrefix(t, "./") {
-					continue
-				}
-				if got, ok := s.jsFile(path.Join(dir, t)); ok {
-					return got, true, true
-				}
-			}
-			return "", true, false
 		}
-		if dir == "." || dir == "/" || dir == "" {
-			return "", false, false
+		spec := "."
+		if sub != "" {
+			spec = "./" + sub
+		}
+		var found bool
+		entry, star, found = orderedMatch(entry, spec)
+		if !found {
+			return "", ReasonPackageNotExported
+		}
+	} else if sub != "" {
+		return "", ReasonPackageNotExported
+	}
+	p, status := jsPackageTarget(entry, star, r)
+	switch status {
+	case jsTargetAbsent, jsTargetBlocked:
+		return "", ReasonPackageNotExported
+	case jsTargetInvalid:
+		return "", ReasonUnresolvedAlias
+	}
+	target, found := s.jsMappedFile(dir, p, r)
+	if !found {
+		target, _ = s.jsOutputSource(path.Join(dir, p), s.js.configs[s.js.configByDir[dir]])
+	}
+	return target, ReasonWorkspaceUnbuilt
+}
+
+// jsValidPackagePath rejects paths whose package URL semantics cannot be
+// represented by a plain path in the snapshot.
+func jsValidPackagePath(p string) bool {
+	if strings.ContainsAny(p, "\\%?#") {
+		return false
+	}
+	for segment := range strings.SplitSeq(p, "/") {
+		if segment == "" || segment == "." || segment == ".." || strings.EqualFold(segment, "node_modules") {
+			return false
 		}
 	}
+	return true
 }
 
 // orderedMatch finds the entry for a key: exact, else the pattern with the
-// longest prefix before its "*".
+// longest prefix before its "*", then the longest pattern.
 func orderedMatch(m *jsOrdered, spec string) (*jsOrdered, string, bool) {
 	for i, k := range m.keys {
 		if k == spec && !strings.Contains(k, "*") {
@@ -111,7 +154,11 @@ func orderedMatch(m *jsOrdered, spec string) (*jsOrdered, string, bool) {
 	best, bestLen, star := -1, -1, ""
 	for i, k := range m.keys {
 		prefix, suffix, wild := strings.Cut(k, "*")
-		if wild && len(spec) >= len(prefix)+len(suffix) && strings.HasPrefix(spec, prefix) && strings.HasSuffix(spec, suffix) && len(prefix) > bestLen {
+		if !wild || strings.Contains(suffix, "*") || len(spec) <= len(prefix)+len(suffix) ||
+			!strings.HasPrefix(spec, prefix) || !strings.HasSuffix(spec, suffix) {
+			continue
+		}
+		if len(prefix) > bestLen || len(prefix) == bestLen && len(k) > len(m.keys[best]) {
 			best, bestLen, star = i, len(prefix), spec[len(prefix):len(spec)-len(suffix)]
 		}
 	}
@@ -121,27 +168,57 @@ func orderedMatch(m *jsOrdered, spec string) (*jsOrdered, string, bool) {
 	return m.vals[best], star, true
 }
 
-// orderedTargets lists the target strings of an entry: the first condition
-// in key order that applies wins; an array is tried in order.
-func orderedTargets(v *jsOrdered, conditions map[string]bool) []string {
-	switch {
-	case v == nil:
-		return nil
-	case v.str != nil:
-		return []string{*v.str}
-	case len(v.list) > 0:
-		var out []string
-		for _, x := range v.list {
-			out = append(out, orderedTargets(x, conditions)...)
+type jsTargetStatus uint8
+
+const (
+	jsTargetAbsent jsTargetStatus = iota
+	jsTargetBlocked
+	jsTargetInvalid
+	jsTargetSelected
+)
+
+// jsPackageTarget selects a target before checking the filesystem. A missing
+// file at a selected path does not cause Node to try a later condition or
+// array entry.
+func jsPackageTarget(v *jsOrdered, star string, r jsRequest) (string, jsTargetStatus) {
+	switch v.kind {
+	case 's':
+		t := *v.str
+		if star != "" {
+			t = strings.ReplaceAll(t, "*", star)
 		}
-		return out
-	}
-	for i, k := range v.keys {
-		if conditions[k] {
-			if got := orderedTargets(v.vals[i], conditions); len(got) > 0 {
-				return got
+		if rest, ok := strings.CutPrefix(t, "./"); ok && jsValidPackagePath(rest) {
+			return t, jsTargetSelected
+		}
+		// An imports target may name an installed package. It can be
+		// selected, but cannot be resolved here.
+		if t != "" && !strings.HasPrefix(t, ".") && !strings.HasPrefix(t, "/") {
+			return "", jsTargetBlocked
+		}
+		return "", jsTargetInvalid
+	case 'n':
+		return "", jsTargetBlocked
+	case '[':
+		last := jsTargetBlocked
+		for _, item := range v.list {
+			p, status := jsPackageTarget(item, star, r)
+			switch status {
+			case jsTargetSelected:
+				return p, status
+			case jsTargetBlocked, jsTargetInvalid:
+				last = status
 			}
 		}
+		return "", last
+	case '{':
+		for i, key := range v.keys {
+			if r.condition(key) {
+				if p, status := jsPackageTarget(v.vals[i], star, r); status != jsTargetAbsent {
+					return p, status
+				}
+			}
+		}
+		return "", jsTargetAbsent
 	}
-	return nil
+	return "", jsTargetInvalid
 }

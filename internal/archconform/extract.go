@@ -281,75 +281,6 @@ func goToolIgnored(file string) string {
 
 // ---------------------------------------------------------------- JS/TS
 
-var jsSourceExts = []string{".ts", ".tsx", ".d.ts", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".vue", ".svelte", ".json"}
-
-// jsTwin lists the source files a compiled-output specifier may name: the
-// TypeScript module system writes "./x.js" for the file x.ts.
-func jsTwin(p string) []string {
-	switch {
-	case strings.HasSuffix(p, ".js"):
-		stem := strings.TrimSuffix(p, ".js")
-		return []string{stem + ".ts", stem + ".tsx", stem + ".d.ts"}
-	case strings.HasSuffix(p, ".jsx"):
-		return []string{strings.TrimSuffix(p, ".jsx") + ".tsx"}
-	case strings.HasSuffix(p, ".mjs"):
-		stem := strings.TrimSuffix(p, ".mjs")
-		return []string{stem + ".mts", stem + ".d.mts"}
-	case strings.HasSuffix(p, ".cjs"):
-		stem := strings.TrimSuffix(p, ".cjs")
-		return []string{stem + ".cts", stem + ".d.cts"}
-	}
-	return nil
-}
-
-// jsFile resolves a path a JavaScript or TypeScript import names to a file
-// of the tree, in this order: the TypeScript source or declaration of a
-// compiled-output name; the exact file; the path with a source extension added (a file wins
-// over a directory of the same stem); the index file of a directory.
-func (s *Snapshot) jsFile(p string) (string, bool) {
-	p = clean(p)
-	if p == ".." || strings.HasPrefix(p, "../") {
-		return "", false
-	}
-	// The compiler tries TypeScript and declaration files before
-	// JavaScript: "./x.js" names x.ts or x.d.ts when one exists beside x.js.
-	for _, twin := range jsTwin(p) {
-		if s.isFile[twin] {
-			return twin, true
-		}
-	}
-	if s.isFile[p] {
-		return p, true
-	}
-	if p != "." {
-		for _, ext := range jsSourceExts {
-			if s.isFile[p+ext] {
-				return p + ext, true
-			}
-		}
-	}
-	if s.isDir[p] {
-		if target, ok := s.jsDirectory(p); ok {
-			return target, true
-		}
-	}
-	return "", false
-}
-
-// jsIndexFile is the index file of a directory, if the tree has one.
-func (s *Snapshot) jsIndexFile(dir string) (string, bool) {
-	for _, ext := range jsSourceExts[:len(jsSourceExts)-1] {
-		candidate := "index" + ext
-		if dir != "." {
-			candidate = dir + "/index" + ext
-		}
-		if s.isFile[candidate] {
-			return candidate, true
-		}
-	}
-	return "", false
-}
-
 func lineAt(text string, offset int, at *int, line *int) int {
 	// Offsets only grow, so the line count continues from the last one.
 	if offset < *at {
@@ -389,7 +320,14 @@ func (s *Snapshot) jsFacts(file, ext, text string, opt ExtractOptions, facts *Fi
 		if opt.Names && group == 1 {
 			site.Names = jsClauseNames(masked[m[0]:m[2*group]])
 		}
-		s.jsResolve(file, dir, &site)
+		mode := jsStatic
+		switch group {
+		case 2:
+			mode = jsImportCall
+		case 3:
+			mode = jsRequireCall
+		}
+		s.jsResolve(file, dir, &site, mode)
 		facts.Imports = append(facts.Imports, site)
 	}
 	s.jsExtraSites(file, text, masked, facts)

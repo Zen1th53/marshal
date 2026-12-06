@@ -21,7 +21,8 @@ type jsConfig struct {
 	pathsBase string
 	// module, moduleResolution and target as the chain sets them, lower
 	// case; they decide whether the compiler uses classic resolution.
-	module, resolution, target string
+	module, resolution, target           string
+	dir, rootDir, outDir, declarationDir string
 }
 
 // classic reports whether the compiler resolves under this config with the
@@ -66,6 +67,9 @@ func (c *jsConfig) kind() string {
 type jsConfigRaw struct {
 	Extends         json.RawMessage `json:"extends"`
 	CompilerOptions struct {
+		RootDir          *string             `json:"rootDir"`
+		OutDir           *string             `json:"outDir"`
+		DeclarationDir   *string             `json:"declarationDir"`
 		BaseURL          *string             `json:"baseUrl"`
 		Paths            map[string][]string `json:"paths"`
 		Module           string              `json:"module"`
@@ -157,6 +161,19 @@ func (s *Snapshot) readJSConfigs() error {
 			}
 		}
 		dir := path.Dir(f)
+		c.dir = dir
+		for _, opt := range []struct {
+			value *string
+			dest  *string
+		}{
+			{raw.CompilerOptions.RootDir, &c.rootDir},
+			{raw.CompilerOptions.OutDir, &c.outDir},
+			{raw.CompilerOptions.DeclarationDir, &c.declarationDir},
+		} {
+			if opt.value != nil {
+				*opt.dest = jsConfigPath(dir, *opt.value)
+			}
+		}
 		if raw.CompilerOptions.BaseURL != nil {
 			c.baseURL, c.hasBase = clean(path.Join(dir, *raw.CompilerOptions.BaseURL)), true
 		}
@@ -251,6 +268,13 @@ func (s *Snapshot) nearestConfig(dir string) *jsConfig {
 	return c
 }
 
+func jsConfigPath(dir, value string) string {
+	if path.IsAbs(value) {
+		return value
+	}
+	return path.Join(dir, value)
+}
+
 // jsPathMatch finds the paths key that applies to a specifier, as the
 // compiler does: an exact key first, then the pattern with the longest
 // prefix. It returns the substitutions with the wildcard filled in.
@@ -289,7 +313,8 @@ func (c *jsConfig) jsPathMatch(spec string) ([]string, bool) {
 // jsByConfig resolves a non-relative specifier through the paths and
 // baseUrl of a config. matched reports that a paths key applied, so a
 // failure is an unresolved alias.
-func (s *Snapshot) jsByConfig(c *jsConfig, spec string) (target string, matched, ok bool) {
+func (s *Snapshot) jsByConfig(r jsRequest, spec string) (target string, matched, ok bool) {
+	c := r.config
 	if c == nil {
 		return "", false, false
 	}
@@ -299,14 +324,14 @@ func (s *Snapshot) jsByConfig(c *jsConfig, spec string) (target string, matched,
 			base = c.baseURL
 		}
 		for _, sub := range subs {
-			if t, ok := s.jsFile(path.Join(base, sub)); ok {
+			if t, ok := s.jsPath(path.Join(base, sub), r); ok {
 				return t, true, true
 			}
 		}
 		matched = true
 	}
 	if c.hasBase {
-		if t, ok := s.jsFile(path.Join(c.baseURL, spec)); ok {
+		if t, ok := s.jsPath(path.Join(c.baseURL, spec), r); ok {
 			return t, matched, true
 		}
 	}
@@ -332,8 +357,8 @@ func (s *Snapshot) jsClassic(dir, spec string) (string, bool) {
 				}
 			}
 			for _, ext := range exts {
-				if s.isFile[stem+ext] {
-					return stem + ext, true
+				if target, found := s.jsCandidate(stem + ext); found {
+					return target, true
 				}
 			}
 			if d == "." || d == "" || d == "/" {
