@@ -322,7 +322,28 @@ func (s *MarshalService) admitLaunchBase(ctx context.Context, runID string, run 
 			NextCommands:   []string{"/marshal amend", "/marshal use-plan"},
 		})
 	}
-	if deliveryHead != binding.BaseCommit {
+	standalone := standaloneManualRun(run)
+	if deliveryHead != binding.BaseCommit && standalone {
+		// Default-edition Manual: the owner's branch moves on its own (a
+		// plain order commits, another order delivers), as it would beside
+		// the owner's own git work. A worker still starts from the run's
+		// base, and the delivery brings the branch in
+		// (catchUpManualIntegration). Only a branch that no longer holds
+		// that base is refused, in the words the delivery would use.
+		if !gitIsAncestor(ctx, s.Repository, binding.BaseCommit, deliveryHead) {
+			return marshal.LaunchBasePin{}, newStaleBaseRefusal(marshal.EffectsNone, LaunchBaseRefusalError{
+				TaskID:         task.PlanTaskID,
+				ApprovedRef:    binding.TargetRef,
+				ApprovedCommit: binding.BaseCommit,
+				CurrentRef:     binding.TargetRef,
+				CurrentCommit:  deliveryHead,
+				IntegrationRef: integrationRef,
+				Route:          "ask the Marshal to redo the order on your branch as it is now",
+				Reason:         strings.TrimPrefix(binding.TargetRef, "refs/heads/") + " no longer contains the commit this order started from",
+				NextCommands:   []string{"/marshal status"},
+			})
+		}
+	} else if deliveryHead != binding.BaseCommit {
 		return marshal.LaunchBasePin{}, newStaleBaseRefusal(marshal.EffectsNone, LaunchBaseRefusalError{
 			TaskID:         task.PlanTaskID,
 			ApprovedRef:    binding.TargetRef,
@@ -352,7 +373,9 @@ func (s *MarshalService) admitLaunchBase(ctx context.Context, runID string, run 
 	}
 
 	// Verify current governing inputs and required context.
-	if run.GoverningDigest != "" {
+	// A default-edition Manual run has no governing baseline to hold: the
+	// owner edits instruction, CI and policy files freely (checkGoverningIntegrity).
+	if run.GoverningDigest != "" && !standalone {
 		digest, gErr := governingDigest(s.Repository)
 		if gErr != nil || digest != run.GoverningDigest {
 			return marshal.LaunchBasePin{}, newStaleBaseRefusal(marshal.EffectsNone, LaunchBaseRefusalError{
@@ -419,7 +442,15 @@ func (s *MarshalService) admitLaunchBase(ctx context.Context, runID string, run 
 
 	// Check against a saved launch intent pin when recovering or re-checking.
 	if expected != nil {
-		if err := verifyExpectedLaunchPin(expected, binding, deliveryHead, mergedDepHeads); err != nil {
+		pin := expected
+		if standalone && expected.DeliveryCommit != "" && expected.DeliveryCommit != deliveryHead && gitIsAncestor(ctx, s.Repository, expected.DeliveryCommit, deliveryHead) {
+			// The owner's branch moved on since the launch was saved: in
+			// default-edition Manual that is his own work, not a stale launch.
+			moved := *expected
+			moved.DeliveryCommit = deliveryHead
+			pin = &moved
+		}
+		if err := verifyExpectedLaunchPin(pin, binding, deliveryHead, mergedDepHeads); err != nil {
 			return marshal.LaunchBasePin{}, newStaleBaseRefusal(marshal.EffectsNone, LaunchBaseRefusalError{
 				TaskID:          task.PlanTaskID,
 				ApprovedRef:     binding.TargetRef,

@@ -227,6 +227,14 @@ func (s *MarshalService) checkGoverningIntegrity(ctx context.Context, runID stri
 	if run.GoverningDigest == "" {
 		return nil
 	} // Runs created before the baseline existed.
+	if standaloneManualRun(run) {
+		// Default-edition Manual: the owner (and the free chat on his plain
+		// orders) edits instruction, CI and policy files as with the
+		// provider's own CLI, so no baseline stops a build, merge or close,
+		// and the integrity monitor raises no alert for such a run. Auto and
+		// the governed edition keep the check.
+		return nil
+	}
 	digest, err := governingDigest(s.Repository)
 	if err == nil && digest == run.GoverningDigest {
 		return nil

@@ -78,7 +78,12 @@ without review) and delivers the run at once, onto your branch as it is now,
 even when it moved since the order started or has uncommitted changes Git can
 keep. A branch that changed the same files stops the delivery, says so and
 changes nothing; once that is sorted out, merge the task again to retry the
-delivery. Review and `/marshal close` are optional. A function asked for on an
+delivery. A build asked for after your branch moved (your own commit, or
+another order delivered) starts as well; only a branch rewritten so it no
+longer holds the commit the order started from is refused, with that reason.
+Edits to instruction, CI, policy or agent-settings files (`CLAUDE.md`,
+`AGENTS.md`, `.github/`, `.claude/` and the like), committed or not, never stop
+an order's build, merge or close in Manual. Review and `/marshal close` are optional. A function asked for on an
 order whose build, review or merge still runs answers at once that the step is
 still running instead of waiting. While a run waits for you, the Board shows YOUR TURN and
 names the next step; `y` on Home does it (build, merge).

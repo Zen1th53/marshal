@@ -4,6 +4,18 @@
 
 ### Fixed
 
+- **A Manual order builds after your branch moved (default edition).** A
+  build asked for after your own commit, or after another order delivered,
+  was refused with "approved delivery base changed"; this hit an order not yet
+  built, a rebuild, and the later tasks of a `/marshal tasks` run. It now
+  starts, and the merge brings your branch in. Only a branch that no longer
+  holds the order's starting commit is refused, in plain words. Auto and the
+  governed edition keep the check.
+- **Editing CLAUDE.md, a CI workflow or `.claude/` settings no longer blocks
+  Manual orders (default edition).** Every open order's build, merge and close
+  stopped with "governing files changed unexpectedly" until the file was put
+  back, and the integrity monitor raised an alert. In Manual these files are
+  yours to change; Auto and the governed edition keep the check.
 - **In Manual the Marshal chat is as free as the provider's own CLI (default
   edition).** It no longer starts read-only: Claude keeps its shell and its own
   permission prompts, Codex runs in the project with its own approval
