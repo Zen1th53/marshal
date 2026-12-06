@@ -60,7 +60,17 @@ func (s *MarshalService) briefContext(ctx context.Context, runID string, run mar
 
 func (s *MarshalService) briefContextFromTask(ctx context.Context, runID string, run marshal.Run, t marshal.Task, baseResolved bool) (BriefContext, error) {
 	bc := BriefContext{Control: run.TaskControl(t)}
-	if architecture, required := s.taskArchitecture(ctx, t); required {
+	architecture, required, err := s.taskArchitectureSlice(ctx, t)
+	if err != nil {
+		// A task whose architecture rules do not fit whole is not sent with
+		// part of them. Manual work stays as free as the provider's own CLI:
+		// it gets the refusal as its architecture text and carries on.
+		if run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
+			return bc, fmt.Errorf("task %s: %w", t.PlanTaskID, err)
+		}
+		architecture = "ARCHITECTURE FOR THIS TASK: refused: " + err.Error() + "\n"
+	}
+	if required {
 		bc.ArchitectureContext = architecture
 	}
 	if run.Pack != nil {

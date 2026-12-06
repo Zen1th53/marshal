@@ -39,6 +39,10 @@ type ProjectArchitectureObservation struct {
 	InputDigest         string
 	Invocation          ProjectArchitectureInvocation
 	Assessments         []ProjectArchitectureAssessment
+	// ResolvedCites are the file-line citations the runtime found in the
+	// reviewed source (the file exists at SourceHead and holds the cited
+	// lines). A citation outside this set is never evidence.
+	ResolvedCites []string `json:",omitempty"`
 }
 type ProjectArchitectureReviewInput struct {
 	Binding                                         verification.Binding
@@ -347,6 +351,10 @@ func projectArchitectureOutcome(input ProjectArchitectureReviewInput, observatio
 	for _, ref := range input.EvidenceRefs {
 		workspaceOffered = workspaceOffered || strings.HasPrefix(ref, "workspace:")
 	}
+	resolved := map[string]bool{}
+	for _, ref := range observation.ResolvedCites {
+		resolved[ref] = true
+	}
 	seen := map[string]bool{}
 	outcome := "COMPATIBLE"
 	for _, assessment := range observation.Assessments {
@@ -356,14 +364,16 @@ func projectArchitectureOutcome(input ProjectArchitectureReviewInput, observatio
 		seen[assessment.ObligationID] = true
 		// The assessment is bound to its obligation by obligation_id. Beside
 		// the offered references a reviewer may also cite file lines
-		// ("calc.py:2") or repeat one; those are ignored. An assessment with
-		// no concrete offered reference at all proves nothing and refuses.
+		// ("calc.py:2") or repeat one; unresolved ones are ignored. An
+		// assessment with no concrete reference at all proves nothing and
+		// refuses.
 		concrete := false
 		for _, ref := range assessment.EvidenceRefs {
 			// A file-line citation ("calc.py:2") points into the bound
-			// workspace the reviewer was given, so it counts when that
-			// workspace is among the offered references.
-			if evidence[ref] || workspaceOffered && architectureFileLine.MatchString(ref) {
+			// workspace the reviewer was given. It counts only when that
+			// workspace is offered and the runtime resolved the cited file
+			// and lines there: its shape alone proves nothing.
+			if evidence[ref] || workspaceOffered && architectureFileLine.MatchString(ref) && resolved[ref] {
 				concrete = true
 				break
 			}

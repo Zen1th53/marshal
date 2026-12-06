@@ -233,6 +233,7 @@ var contractSubmission = func() *node {
 		"reviewed_inventory_digest": str(),
 		"source_anchors":            strs(), "decision_refs": strs(),
 		"supersedes_digest": str(), "revision_reason": str(),
+		"explicit_dependencies": boolean(),
 	}, "format_version", "id", "revision", "purpose", "components", "invariants", "reviewed_inventory_digest")
 	return obj(map[string]*node{
 		"action":           enum("project-contract"),

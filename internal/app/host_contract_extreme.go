@@ -91,6 +91,9 @@ func (w *MCPService) ProjectContract(ctx context.Context, l MCPLaunch, method st
 		if sub.Contract.Project != binding {
 			return nil, fmt.Errorf("%w: proposal.contract.project: must be {\"canonical_id\":%q,\"storage_id\":%q}, the project in marshal_project_contract_inventory, or be left out", projectcontext.ErrInvalid, binding.CanonicalID, binding.StorageID)
 		}
+		// Every new draft has explicit dependency allow-lists: a part with
+		// no dependency may use no other part.
+		sub.Contract = w.runtime.ExplicitDependencyDraft(ctx, sub.Contract)
 		// A secret in the draft is removed before the draft is journaled, so
 		// registration never refuses it and the secret is never kept.
 		if err := RedactProjectContractSubmission(&sub); err != nil {

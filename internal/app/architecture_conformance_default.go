@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 
+	"github.com/Zen1th53/marshal/internal/archconform"
 	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
@@ -19,4 +20,9 @@ func (s *MarshalService) hasMandatoryArchitectureObligation(context.Context, mar
 
 func (s *MarshalService) architectureHandInForRunEdition(_ context.Context, run marshal.Run, _ marshal.Task, _ marshal.HandIn) (conformanceOutcome, error) {
 	return conformanceOutcome{Policy: run.EffectiveReviewPolicy().Conformance}, nil
+}
+
+// ArchitectureCheck has nothing to check in the governed edition.
+func (r *Runtime) ArchitectureCheck(context.Context, string) (archconform.Report, error) {
+	return archconform.Report{Status: archconform.Unchecked, Reason: "the governed edition has no accepted-architecture store"}, nil
 }

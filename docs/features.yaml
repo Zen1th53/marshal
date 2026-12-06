@@ -293,9 +293,24 @@ features:
     sources:
       - internal/app/architecture_conformance_extreme.go
       - internal/architecturereview/server.go
+      - internal/archconform/archconform.go
+      - internal/archconform/source.go
+      - internal/archconform/tree.go
+      - internal/archconform/brief.go
+      - internal/cli/architecture_check.go
     tests:
       - internal/app.TestHandInThatUsesAnUndeclaredPartIsReturned
-    docs: []
+      - internal/app.TestExplicitEmptyDependencyListBlocksACrossPartImport
+      - internal/app.TestArchitectureCheckStatuses
+      - internal/app.TestEveryRevisionMustCoverTheProjectAndResolveAnchors
+      - internal/app.TestTooBroadTaskSliceRefusesAutoDispatchOnly
+      - internal/archconform.TestImportsIgnoreCommentsAndStrings
+      - internal/archconform.TestCheckTreeUnknownIsNeverAPass
+      - internal/archconform.TestCheckTreeHasNoFileCap
+      - internal/archconform.TestTaskSliceLeavesOutWholeSectionsNeverCuts
+      - internal/cli.TestArchitectureCheckWithoutArchitectureIsUnchecked
+    docs:
+      - docs/architecture-workspace.md
     web: []
     tui: []
 

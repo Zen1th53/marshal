@@ -4,9 +4,11 @@ The Board Architecture page displays the accepted map, durable findings, areas,
 and owner notes. `/marshal architecture list` prints a read-only findings list
 grouped by area in the terminal.
 
-In the default edition, the first project contract covers tracked and untracked
-source outside Git-ignored folders and the usual dependency, build and fixture
-folders. If Git cannot read a folder it needs to scan, Marshal reports the
+In the default edition, every project contract revision, not only the first,
+covers tracked and untracked source outside Git-ignored folders and the usual
+dependency, build and fixture folders. Source means Go, JavaScript, TypeScript,
+Vue, Svelte and Python files, plus source in languages whose imports Marshal
+does not read yet (such as Rust, Java, C and C++). If Git cannot read a folder it needs to scan, Marshal reports the
 folder and the error. A live structured Marshal chat can open the review in
 your browser and receive the instruction recorded when you select **Accept**.
 
@@ -94,6 +96,64 @@ history; omitted parameters return the current workspace. Historical reads do no
 run observation producers. A warning discloses when HEAD moved. Evidence remains
 private/local unless explicitly exported. Append operations compare the exact
 parent digest and revision transactionally; this does not add acceptance commands.
+
+## Checking code against the architecture
+
+In the default edition, Marshal checks code against the accepted contract
+without running it. Each in-scope source file must belong to exactly one
+component. Code may use another component only through a declared
+dependency. Each active component needs at least one file. Each source anchor
+that starts with a path, such as `calc.go:1-4 package calc`, must name a file
+and lines that exist.
+
+Marshal reads imports from Go (with Go's own parser, resolving every `go.mod`
+in the repository), JavaScript, TypeScript, Vue, Svelte and Python. Comments
+and string literals are masked first, so an import that appears only in a
+comment or a string is not a use.
+
+New contract drafts carry `explicit_dependencies: true`. Each component's
+`dependencies` list is then its complete allow-list, and an empty list means
+the component may use no other component. Contracts accepted before this
+field are legacy. If a legacy contract declares no dependency at all, its
+dependency rule is not enforced: undeclared uses are recorded but never
+return a task. The next revision you accept makes the lists explicit.
+
+`marshal architecture check [--commit REV]` checks a whole commit (`HEAD` by
+default). It reads Git objects only and needs no model provider. Every file
+is checked; nothing stops at a file count. It prints one state:
+
+| State | Meaning | Exit status |
+|---|---|---|
+| VERIFIED | Every rule passed for this tree | 0 |
+| PARTIAL | No rule failed, but at least one could not be decided | 10 |
+| DRIFTED | At least one rule failed | 11 |
+| UNCHECKED | There is no accepted architecture, or this edition has none | 12 |
+
+A rule that cannot be decided is never a pass. Examples are a file over
+512 KiB, a Go import section that does not parse, Go source with no `go.mod`,
+source in a language whose imports are not read, a component with no file,
+an anchor that names no file, and a legacy contract with undeclared uses.
+`--json` prints the full report with every finding and every undecided rule.
+The `marshal_architecture_conformance` tool returns the same state with its
+lists capped for display and the rest counted.
+
+When the architecture reviewer cites a file line such as `calc.py:2`, the
+citation counts as evidence only if that file and line exist in the reviewed
+commit.
+
+Each worker receives one valid JSON slice of the architecture for its task.
+The slice contains the task's components with the components inside them,
+what each may use, the project's invariants and prohibited changes, the
+components it may use, the names of the components that use it, and a map of
+every other component. A slice over 24 KiB leaves out whole sections in a
+fixed order and names them in `omitted`: dependency notes and lifecycles,
+then dependency paths, then the system map and consumer names, then the
+task's own descriptions. Paths, allowed dependencies, invariants and
+prohibited changes are never left out. If they alone exceed 48 KiB, an Auto
+task is refused with `TASK_SCOPE_TOO_BROAD` and the size of each component;
+split it into narrower tasks. Manual work is not refused. The required
+project context packet for a task also carries only the task's components,
+the components containing them and those they may use, and names the rest.
 
 Hand-in conformance, architecture reviewer mismatches, and design critiques are
 stored as local findings when produced. Stable delivery identities deduplicate

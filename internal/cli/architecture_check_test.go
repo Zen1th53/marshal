@@ -1,0 +1,52 @@
+package cli
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/Zen1th53/marshal/internal/archconform"
+)
+
+// With no accepted architecture there is nothing to verify: the check says
+// so and exits with its own non-zero status, never 0.
+func TestArchitectureCheckWithoutArchitectureIsUnchecked(t *testing.T) {
+	t.Setenv("MARSHAL_CLOUD_ENDPOINT", "off")
+	root := cliRepo(t).Path()
+	if _, stderr, code := runCLI(t, root, "init"); code != 0 {
+		t.Fatalf("init exited %d: %s", code, stderr)
+	}
+	stdout, stderr, code := runCLI(t, root, "architecture", "check")
+	if code != architectureExitUnchecked || !strings.Contains(stdout, "Architecture UNCHECKED") || stderr != "" {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	stdout, _, code = runCLI(t, root, "--json", "architecture", "check")
+	var report archconform.Report
+	if code != architectureExitUnchecked || json.Unmarshal([]byte(stdout), &report) != nil || report.Status == "" {
+		t.Fatalf("json exit %d: %q", code, stdout)
+	}
+	if _, _, code = runCLI(t, root, "architecture", "check", "extra"); code != 2 {
+		t.Fatalf("an extra argument exited %d", code)
+	}
+}
+
+func TestArchitectureReportText(t *testing.T) {
+	r := archconform.Report{Status: archconform.Partial, Commit: "0123456789abcdef", Contract: "shop rev 3", InScope: 3, Checked: 2, Files: 5,
+		Languages:     map[string]archconform.LanguageCount{"Go": {Files: 2, Checked: 2, Adapter: true}, "Rust": {Files: 1}},
+		Findings:      []archconform.Finding{},
+		Unknown:       []archconform.Finding{{Kind: archconform.KindNoAdapter, File: "native/x.rs", Part: "native", Reason: "Rust"}},
+		UnknownCounts: map[string]int{archconform.KindNoAdapter: 1}, UnownedOther: 2}
+	text := architectureReportText(r)
+	for _, want := range []string{"Architecture PARTIAL at 0123456789ab (shop rev 3)", "Go 2/2", "Rust 1 (imports not read)", "Failed rules: 0", "no_adapter: 1", "native/x.rs", "not verified", "not a failure): 2"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in\n%s", want, text)
+		}
+	}
+	for i := 0; i < architectureShown+5; i++ {
+		r.Findings = append(r.Findings, archconform.Finding{Kind: archconform.KindUnowned, File: "x.go"})
+	}
+	r.Status = archconform.Drifted
+	if text = architectureReportText(r); !strings.Contains(text, "and 5 more") || !strings.Contains(text, "Failed rules: 25") || !strings.Contains(text, "does not match") {
+		t.Fatalf("drifted text:\n%s", text)
+	}
+}

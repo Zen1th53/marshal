@@ -4,6 +4,24 @@
 
 ### Fixed
 
+- **An import in a comment or a string is no longer a use of another part.**
+  The architecture check masks comments and string literals before it reads
+  JavaScript, TypeScript, Vue, Svelte and Python imports, and reads Go
+  imports with Go's own parser. Multi-line imports are now found too.
+- **The whole-project architecture check no longer stops at 4,000 files.**
+  Every file is checked. A file it cannot read or parse makes the result
+  PARTIAL instead of being skipped.
+- **A fabricated file-line citation is not evidence.** The architecture
+  reviewer's `path:line` citations count only when that file and line exist
+  in the reviewed commit.
+- **A worker's architecture slice is never cut mid-way.** It is always one
+  valid JSON document. A large slice leaves out whole descriptive sections
+  and names them. An Auto task whose rules alone do not fit is refused with
+  `TASK_SCOPE_TOO_BROAD` so it can be split.
+- **A task's required project context carries the task's own parts.** It
+  includes the parts the task works in and the parts they may use, and only
+  names the rest, instead of repeating the whole contract.
+
 - **A chat review that takes a while no longer fails in the Marshal.** A step
   you order in the Marshal chat (build, review, merge, plan and so on) now
   answers before its tool call times out: the Marshal hears that the step
@@ -139,6 +157,21 @@
   without styles.
 
 ### Changed
+
+- **`marshal architecture check`.** Checks a commit (`HEAD` by default)
+  against the accepted architecture without a model provider. It prints
+  VERIFIED, PARTIAL, DRIFTED or UNCHECKED and exits 0, 10, 11 or 12, so a
+  rule that could not be decided never passes as verified.
+- **An empty dependency list means no dependency.** New contract drafts mark
+  their dependency lists as complete allow-lists, so a part with no
+  dependency may use no other part. A contract accepted earlier that declares
+  no dependency keeps recording undeclared uses without returning tasks until
+  its next revision.
+- **Every architecture revision must cover the project.** Coverage of the
+  existing source is checked on each revision, not only the first. Source
+  anchors that start with a path must name a file and lines that exist.
+  Source in languages whose imports Marshal does not read yet (such as Rust,
+  Java, C and C++) must belong to a part too.
 
 - **Plain-word Manual results.** Build, review, merge, check and close answer
   with what happened and the next step, never a bare code.

@@ -93,10 +93,11 @@ func (s *MarshalService) architectureHandInFindings(ctx context.Context, t marsh
 		return text, err == nil
 	}
 	gomod, _ := read("go.mod")
-	// A contract that declares no dependency at all says nothing about how
-	// parts use each other yet; its imports are reported by
-	// marshal_architecture_conformance instead of returning tasks.
-	declares := m.DeclaresDependencies()
+	// An explicit contract's empty allow-list means no edge at all. Only a
+	// legacy contract (accepted before explicit allow-lists) that declares no
+	// dependency leaves edges unenforced; they are still recorded below and
+	// keep the whole-tree check PARTIAL.
+	declares := m.EnforcesDependencies()
 	var blocking []string
 	base := t.BaseCommit
 	if base == "" {
@@ -148,22 +149,32 @@ func taskArchitectureParts(m *archconform.Map, t marshal.Task) []string {
 }
 
 // ArchitectureConformance is how a whole commit compares with the accepted
-// architecture.
+// architecture. Status is decided over every file before any display cap:
+// Findings, Unknown and UnownedSample are capped for display only, with the
+// rest counted.
 type ArchitectureConformance struct {
 	Commit               string                `json:"commit"`
 	Contract             string                `json:"contract"`
+	Status               archconform.Status    `json:"status"`
 	DeclaresDependencies bool                  `json:"declares_dependencies"`
+	EnforcesDependencies bool                  `json:"enforces_dependencies"`
 	Findings             []archconform.Finding `json:"findings"`
 	MoreFindings         int                   `json:"more_findings,omitempty"`
+	Failures             int                   `json:"failures"`
+	Unknown              []archconform.Finding `json:"unknown,omitempty"`
+	UnknownCounts        map[string]int        `json:"unknown_counts,omitempty"`
+	MoreUnknown          int                   `json:"more_unknown,omitempty"`
 	UnimplementedParts   []string              `json:"unimplemented_parts"`
 	UnownedFiles         int                   `json:"unowned_files"`
 	UnownedSample        []string              `json:"unowned_sample,omitempty"`
+	InScopeFiles         int                   `json:"in_scope_files"`
 	CheckedFiles         int                   `json:"checked_files"`
-	Truncated            bool                  `json:"truncated,omitempty"`
+	// Truncated is kept for readers of older reports; the check no longer
+	// stops early, so it is always false.
+	Truncated bool `json:"truncated,omitempty"`
 }
 
 const (
-	conformanceFileLimit    = 4000
 	conformanceFindingLimit = 30
 	conformanceByteLimit    = 512 << 10
 )
@@ -184,82 +195,101 @@ func (r *Runtime) ArchitectureConformance(ctx context.Context, commit string) (A
 	return r.checkArchitectureConformance(ctx, accepted.Contract, commit)
 }
 
-func (r *Runtime) checkArchitectureConformance(ctx context.Context, contract projectcontext.Contract, commit string) (ArchitectureConformance, error) {
-	var out ArchitectureConformance
+// ArchitectureCheck is the whole-tree check of a commit against the accepted
+// architecture, with nothing capped. With no accepted architecture the
+// report is UNCHECKED.
+func (r *Runtime) ArchitectureCheck(ctx context.Context, commit string) (archconform.Report, error) {
+	if r == nil || r.store == nil {
+		return archconform.Report{}, errors.New("no project runtime")
+	}
+	accepted, err := r.store.ReadAcceptedProjectContract(ctx, r.ProjectContractBinding())
+	if err != nil {
+		reason := "no accepted architecture"
+		if !errors.Is(err, projectcontext.ErrReviewPending) {
+			reason += ": " + err.Error()
+		}
+		return archconform.Report{Status: archconform.Unchecked, Reason: reason}, nil
+	}
+	return r.architectureReport(ctx, accepted.Contract, commit)
+}
+
+func (r *Runtime) architectureReport(ctx context.Context, contract projectcontext.Contract, commit string) (archconform.Report, error) {
 	if commit == "" {
 		commit = "HEAD"
 	}
 	if !commitArgument.MatchString(commit) || strings.Contains(commit, "..") {
-		return out, errors.New("commit must be a commit id, branch, tag or HEAD expression")
+		return archconform.Report{}, errors.New("commit must be a commit id, branch, tag or HEAD expression")
 	}
 	root := r.ProjectRoot()
 	sha, err := gitMarshal(ctx, root, "rev-parse", "--verify", "--end-of-options", commit+"^{commit}")
 	if err != nil {
-		return out, errors.New("no such commit in this repository")
+		return archconform.Report{}, errors.New("no such commit in this repository")
 	}
 	listing, err := gitMarshal(ctx, root, "ls-tree", "-r", "--name-only", "-z", sha)
 	if err != nil {
-		return out, err
+		return archconform.Report{}, err
 	}
 	files := strings.Split(strings.TrimRight(listing, "\x00"), "\x00")
-	m := archconform.NewMap(contract)
-	out.Commit, out.Contract, out.DeclaresDependencies = sha, fmt.Sprintf("%s rev %d", contract.ID, contract.Revision), m.DeclaresDependencies()
-	used := map[string]bool{}
-	var code []string
-	for _, f := range files {
-		if f == "" || strings.HasPrefix(f, ".marshal/") {
-			continue
-		}
-		owner := m.Owner(f)
-		if owner == "" {
-			out.UnownedFiles++
-			if len(out.UnownedSample) < 12 {
-				out.UnownedSample = append(out.UnownedSample, f)
-			}
-			continue
-		}
-		for _, x := range ancestorsOf(contract, owner) {
-			used[x] = true
-		}
-		if conformanceCode[pathExt(f)] {
-			code = append(code, f)
-		}
-	}
-	for _, v := range contract.Components {
-		if v.Removed {
-			continue
-		}
-		if !used[v.ID] {
-			out.UnimplementedParts = append(out.UnimplementedParts, v.ID)
-		}
-	}
-	if len(code) > conformanceFileLimit {
-		code, out.Truncated = code[:conformanceFileLimit], true
-	}
-	texts, err := r.gitBlobs(ctx, root, sha, code)
+	return archconform.CheckTree(contract, archconform.Tree{Commit: sha, Files: files, Read: func(paths []string) (map[string]string, error) {
+		return r.gitBlobs(ctx, root, sha, paths)
+	}})
+}
+
+func (r *Runtime) checkArchitectureConformance(ctx context.Context, contract projectcontext.Contract, commit string) (ArchitectureConformance, error) {
+	report, err := r.architectureReport(ctx, contract, commit)
 	if err != nil {
-		return out, err
+		return ArchitectureConformance{}, err
 	}
-	gomod, _ := gitMarshal(ctx, root, "show", sha+":go.mod")
-	read := func(p string) (string, bool) { t, ok := texts[p]; return t, ok }
-	all := archconform.Check(m, code, nil, archconform.GoModule(gomod), read)
-	out.CheckedFiles = len(code)
-	out.Findings = []archconform.Finding{}
-	for _, f := range all {
-		if f.Kind != "undeclared_dependency" {
-			continue
+	m := archconform.NewMap(contract)
+	out := ArchitectureConformance{Commit: report.Commit, Contract: report.Contract, Status: report.Status,
+		DeclaresDependencies: m.DeclaresDependencies(), EnforcesDependencies: m.EnforcesDependencies(),
+		Findings: []archconform.Finding{}, Failures: report.Failures(), UnknownCounts: report.UnknownCounts,
+		UnimplementedParts: report.UnimplementedParts, InScopeFiles: report.InScope, CheckedFiles: report.Checked}
+	// Dependency findings keep their place in Findings; for a legacy
+	// contract they are shown as before but decide nothing.
+	shown := append([]archconform.Finding(nil), report.Edges...)
+	for _, f := range report.Findings {
+		if f.Kind != archconform.KindUndeclaredDependency && f.Kind != archconform.KindUnowned {
+			shown = append(shown, f)
 		}
+	}
+	for _, f := range shown {
 		if len(out.Findings) == conformanceFindingLimit {
 			out.MoreFindings++
 			continue
 		}
 		out.Findings = append(out.Findings, f)
 	}
+	for _, f := range report.Unknown {
+		if f.Kind == archconform.KindUndeclaredDependency {
+			continue // shown in Findings
+		}
+		if len(out.Unknown) == conformanceFindingLimit {
+			out.MoreUnknown++
+			continue
+		}
+		out.Unknown = append(out.Unknown, f)
+	}
+	for _, f := range report.Findings {
+		if f.Kind == archconform.KindUnowned {
+			out.UnownedFiles++
+			if len(out.UnownedSample) < 12 {
+				out.UnownedSample = append(out.UnownedSample, f.File)
+			}
+		}
+	}
+	out.UnownedFiles += report.UnownedOther
+	for _, f := range report.UnownedOtherSample {
+		if len(out.UnownedSample) < 12 {
+			out.UnownedSample = append(out.UnownedSample, f)
+		}
+	}
 	return out, nil
 }
 
-// gitBlobs reads files at a commit in one git cat-file process, skipping
-// files over the byte limit.
+// gitBlobs reads files at a commit with one git cat-file process per call.
+// A file over the byte limit, or a path that is not a blob, is left out of
+// the result, which the caller reports as unread.
 func (r *Runtime) gitBlobs(ctx context.Context, dir, commit string, files []string) (map[string]string, error) {
 	texts := map[string]string{}
 	if len(files) == 0 {
@@ -268,6 +298,18 @@ func (r *Runtime) gitBlobs(ctx context.Context, dir, commit string, files []stri
 	cmd, err := hostgit.Command(ctx, dir, "cat-file", "--batch")
 	if err != nil {
 		return nil, err
+	}
+	// A name with a line break cannot be asked for on a line of its own; it
+	// stays unread instead of shifting every later reply.
+	asked := files[:0:0]
+	for _, f := range files {
+		if !strings.ContainsAny(f, "\r\n") {
+			asked = append(asked, f)
+		}
+	}
+	files = asked
+	if len(files) == 0 {
+		return texts, nil
 	}
 	var input strings.Builder
 	for _, f := range files {
@@ -282,18 +324,22 @@ func (r *Runtime) gitBlobs(ctx context.Context, dir, commit string, files []stri
 	for _, f := range files {
 		nl := bytes.IndexByte(rest, '\n')
 		if nl < 0 {
-			break
+			return nil, fmt.Errorf("git cat-file ended before %s", f)
 		}
-		header := strings.Fields(string(rest[:nl]))
+		line := string(rest[:nl])
 		rest = rest[nl+1:]
-		if len(header) != 3 || header[1] != "blob" {
+		if strings.HasSuffix(line, " missing") || strings.HasSuffix(line, " ambiguous") {
 			continue
+		}
+		header := strings.Fields(line)
+		if len(header) != 3 {
+			return nil, fmt.Errorf("git cat-file: unexpected reply for %s", f)
 		}
 		size, err := strconv.Atoi(header[2])
 		if err != nil || size+1 > len(rest) {
-			break
+			return nil, fmt.Errorf("git cat-file: short object for %s", f)
 		}
-		if size <= conformanceByteLimit {
+		if header[1] == "blob" && size <= conformanceByteLimit {
 			texts[f] = string(rest[:size])
 		}
 		rest = rest[size+1:]

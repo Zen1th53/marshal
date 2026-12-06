@@ -139,7 +139,7 @@ func TestTaskArchitectureAcceptedSlice(t *testing.T) {
 	r, dir := conformanceRuntime(t, true)
 	s := &MarshalService{runtime: r, Repository: dir}
 	brief, required := s.taskArchitecture(t.Context(), marshal.Task{Files: []string{"internal/api/h.go"}})
-	for _, want := range []string{"ARCHITECTURE FOR THIS TASK", "HTTP", "internal/api", "store", "Dependencies"} {
+	for _, want := range []string{"ARCHITECTURE FOR THIS TASK", "HTTP", "internal/api", "store", "\"may_use\"", "\"dependencies\""} {
 		if !strings.Contains(brief, want) {
 			t.Errorf("missing %q: %s", want, brief)
 		}

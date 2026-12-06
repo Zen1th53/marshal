@@ -169,6 +169,12 @@ type Contract struct {
 	DecisionRefs            []string       `json:"decision_refs,omitempty"`
 	SupersedesDigest        string         `json:"supersedes_digest,omitempty"`
 	RevisionReason          string         `json:"revision_reason,omitempty"`
+	// ExplicitDependencies makes every component's dependencies its complete
+	// allow-list: an empty list means the component may use no other part.
+	// Contracts accepted before this field omit it and keep their digest;
+	// they are legacy contracts, whose dependency rule is not enforced while
+	// no component declares a dependency.
+	ExplicitDependencies bool `json:"explicit_dependencies,omitempty"`
 }
 
 // Bindings embedded into common plan/run/package structs MUST be nil pointers
@@ -571,6 +577,43 @@ func RenderWithPrefix(m Manifest, prefix string, capBytes int) (Packet, error) {
 		items = append(items, item{ref, r.Title, r.Body, r.Source})
 		loaded = append(loaded, LoadedReference{r.ID, r.ProjectID, r.Revision, r.ContentDigest, MemoryFingerprint(r)})
 	}
+	// A task selection carries its own parts, the parts containing them and
+	// the parts they may use in full; every other part is named only, so
+	// the packet honours the selection instead of repeating the whole
+	// contract. Planning and unscoped selections keep the whole contract.
+	components, connections, logic := c.Components, c.Connections, c.Logic
+	var scope []string
+	var others []ComponentRef
+	if m.Selection.Mode == "" && len(m.Selection.Components) > 0 {
+		if s := ScopeOf(c, m.Selection.Components); len(s.Own) > 0 && len(s.Others) > 0 {
+			scope = s.Own
+			components = nil
+			for _, v := range c.Components {
+				if !v.Removed && s.Reached(v.ID) {
+					components = append(components, v)
+				}
+			}
+			for _, id := range s.Others {
+				for _, v := range c.Components {
+					if v.ID == id {
+						others = append(others, ComponentRef{ID: v.ID, Parent: v.Parent})
+					}
+				}
+			}
+			connections = nil
+			for _, conn := range c.Connections {
+				if s.Reached(conn.From) || s.Reached(conn.To) {
+					connections = append(connections, conn)
+				}
+			}
+			logic = nil
+			for _, l := range c.Logic {
+				if s.Reached(l.Component) {
+					logic = append(logic, l)
+				}
+			}
+		}
+	}
 	binding := m.Binding
 	binding.FormatVersion = FormatVersion
 	binding.GoalID = m.Goal.ID
@@ -593,6 +636,10 @@ func RenderWithPrefix(m Manifest, prefix string, capBytes int) (Packet, error) {
 		Logic       []Lifecycle  `json:"logic,omitempty"`
 		Invariants  []string     `json:"invariants"`
 		Prohibited  []string     `json:"prohibited,omitempty"`
+		// Scope and OtherComponents are set only for a scoped task view.
+		Scope                []string       `json:"scope,omitempty"`
+		OtherComponents      []ComponentRef `json:"other_components,omitempty"`
+		ExplicitDependencies bool           `json:"explicit_dependencies,omitempty"`
 		// The source anchors and decision references are review obligations
 		// of the contract, so the packet must carry their text: a reviewer
 		// cannot judge an obligation whose claim it was never shown.
@@ -601,7 +648,7 @@ func RenderWithPrefix(m Manifest, prefix string, capBytes int) (Packet, error) {
 		Goal          Goal     `json:"goal"`
 		Memories      []item   `json:"memories"`
 		Bytes         int      `json:"bytes"`
-	}{"accepted_required_project_context", binding, c.Purpose, c.Components, c.Connections, c.Logic, c.Invariants, c.ProhibitedChanges, c.SourceAnchors, c.DecisionRefs, m.Goal, items, 0}
+	}{"accepted_required_project_context", binding, c.Purpose, components, connections, logic, c.Invariants, c.ProhibitedChanges, scope, others, c.ExplicitDependencies, c.SourceAnchors, c.DecisionRefs, m.Goal, items, 0}
 	marshal := func() ([]byte, error) { return json.Marshal(envelope) }
 	if security.RedactsSecrets {
 		// Extreme never refuses a packet because it carries a secret: the
@@ -684,7 +731,8 @@ func ApplicableContractDigest(c Contract, selection Selection) (string, error) {
 		Logic                                               []Lifecycle  `json:"Logic,omitempty"`
 		Invariants, Prohibited, SourceAnchors, DecisionRefs []string
 		Required                                            []MemoryRef
-	}{n.Project, n.ID, n.Purpose, n.Components, n.Connections, n.Logic, n.Invariants, n.ProhibitedChanges, n.SourceAnchors, n.DecisionRefs, refs}), nil
+		ExplicitDependencies                                bool `json:",omitempty"`
+	}{n.Project, n.ID, n.Purpose, n.Components, n.Connections, n.Logic, n.Invariants, n.ProhibitedChanges, n.SourceAnchors, n.DecisionRefs, refs, n.ExplicitDependencies}), nil
 }
 
 // Changed is ErrChanged naming the check that refused, so an operator or
