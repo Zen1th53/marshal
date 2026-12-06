@@ -21,7 +21,7 @@ func TestCommunityProviderLaunchesKeepProviderPrompts(t *testing.T) {
 	root := t.TempDir()
 	for _, provider := range []string{"codex", "claude", "opencode"} {
 		t.Run(provider, func(t *testing.T) {
-			kickoff := marshalKickoffArgs(provider, root)
+			kickoff := legacyCueArgs(provider, root)
 			args, _, dir, err := configureMarshalMCP(provider, root, kickoff, nil, nil, "marshal", "")
 			if err != nil {
 				t.Fatal(err)

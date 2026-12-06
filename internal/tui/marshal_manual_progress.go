@@ -214,7 +214,13 @@ func manualPlainError(err error) error {
 	case errors.Is(err, model.ErrNotFound) && strings.Contains(err.Error(), "marshal_runs"):
 		return plainSentence("There is no open run yet. Give an order first: MARSHAL adds it to a new run as a task.", err)
 	case errors.Is(err, projectcontext.ErrReviewPending):
-		return plainSentence("This run's review needs the project's accepted architecture, which is not accepted yet. Accept it on the Web Board (w), or accept the task without review.", err)
+		// Accepting without review exists only where Manual's safeguards
+		// are optional; the governed edition refuses it.
+		text := "This run's review needs the project's accepted architecture, which is not accepted yet. Accept it on the Web Board (w)"
+		if marshal.ManualSafeguardsOptional {
+			text += ", or accept the task without review"
+		}
+		return plainSentence(text+".", err)
 	}
 	text, _, _ := strings.Cut(err.Error(), "\n")
 	for _, prefix := range manualStageSentences {

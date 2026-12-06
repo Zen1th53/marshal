@@ -115,6 +115,9 @@ func TestManualChatReopeningPreservesPublishedDraft(t *testing.T) {
 	}
 }
 
+// A real chat launch of every provider, with and without saved intake, carries
+// no opening turn in its argv or in the saved chat record; the protocol and
+// the intake reach the model through the hidden channel only.
 func TestMarshalNativeLaunchDeliversIntakeCueAllProviders(t *testing.T) {
 	for _, provider := range []string{"codex", "claude", "opencode", "antigravity"} {
 		for _, saved := range []bool{false, true} {
@@ -128,12 +131,10 @@ func TestMarshalNativeLaunchDeliversIntakeCueAllProviders(t *testing.T) {
 				}
 				t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 				t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
-				want := "Hello."
 				if saved {
 					if err := w.saveMarshalIntake(marshalIntake{Language: "Uzbek"}); err != nil {
 						t.Fatal(err)
 					}
-					want = "Hello again."
 				}
 				protocol, err := marshalRoleBriefing([]string{"codex"}, marshal.DefaultSettings(), marshal.Standard)
 				if err != nil {
@@ -157,22 +158,16 @@ func TestMarshalNativeLaunchDeliversIntakeCueAllProviders(t *testing.T) {
 				w.tmuxMu.Lock()
 				a := copyAgentLocked(w.tmuxActiveWins["marshal-chat"])
 				w.tmuxMu.Unlock()
-				if a == nil || len(a.args) == 0 {
+				if a == nil {
 					t.Fatal("no Marshal launch")
 				}
-				if provider == "antigravity" {
-					for _, arg := range a.args {
-						if arg == "--prompt-interactive" || arg == marshalKickoff || arg == marshalKickoffContinue || containsMarshalProtocol(arg) {
-							t.Fatalf("antigravity carried an automatic turn or leaked protocol: %q", a.args)
-						}
-					}
-				} else {
-					visible := a.args[len(a.args)-1]
-					if visible != want || containsMarshalProtocol(visible) || strings.ContainsAny(visible, "{}") {
-						t.Fatalf("visible turn: %q", visible)
-					}
+				if turn := openingTurnArg(a.args); turn != "" {
+					t.Fatalf("%s launch carried an opening turn %q: %q", provider, turn, a.args)
 				}
-				hidden := strings.Join(a.args[:len(a.args)-1], "\n")
+				if record := loadChatBinding(w.providerRoot()); openingTurnArg(record.Args) != "" {
+					t.Fatalf("%s saved chat record carries an opening turn: %q", provider, record.Args)
+				}
+				hidden := strings.Join(a.args, "\n")
 				if provider == "opencode" || provider == "antigravity" {
 					if a.briefingDir == nil {
 						t.Fatal("no hidden briefing directory")
@@ -183,7 +178,7 @@ func TestMarshalNativeLaunchDeliversIntakeCueAllProviders(t *testing.T) {
 					}
 					hidden = string(data)
 				}
-				if !strings.Contains(hidden, strings.TrimSpace(protocol)) || !strings.Contains(hidden, `"Hello."`) || !strings.Contains(hidden, `"Hello again."`) {
+				if !strings.Contains(hidden, strings.TrimSpace(protocol)) || !strings.Contains(hidden, "How the chat opens") || strings.Contains(hidden, `"Hello."`) {
 					t.Fatal("hidden protocol lost in native launch")
 				}
 				if saved && !strings.Contains(hidden, `"language":"Uzbek"`) {

@@ -44,11 +44,14 @@ for every provider. What keeps it from changing your project differs:
 - **OpenCode and Antigravity** (default edition) start under their own
   permission modes. Marshal does **not** make them read-only: their edit and
   shell tools follow the provider's own settings and approval prompts. Marshal
-  only denies OpenCode its own subagents (`task`), and gives the agy chat
-  session settings (unless you pass your own `--settings`) that deny
-  `sqlite3`, `tmux` and Marshal's private state files (its database,
-  knowledge, backups and architecture folders) and ask before `ssh`, `scp`,
-  `sftp`, `rsync` and `sudo`. What stops a project change
+  only denies OpenCode its own subagents (`task`), and keeps both chats off
+  its own private state: `sqlite3`, `tmux` (the Board runs in a tmux pane) and
+  Marshal's private state files (its database, knowledge, backups and
+  architecture folders) are denied, to OpenCode in the launch's own
+  configuration and to agy in session settings (unless you pass your own
+  `--settings`), which also ask before `ssh`, `scp`, `sftp`, `rsync` and
+  `sudo`. That guard is the same in Manual and in Auto, and it is the only
+  one: nothing in your project is denied. What stops a project change
   there is the Marshal's instructions and, after the fact, the plan-only guard:
   while the chat is open and no run executes, a project file that changes is
   shown on the Board as a decision to keep or undo.

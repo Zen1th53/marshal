@@ -378,7 +378,9 @@ func (v boardVisual) onlyNextWaits() bool {
 	return v.next != nil && !rest.ownerWaits()
 }
 
-// stopLine is the footer's one-line notice and its Enter action.
+// stopLine is the footer's one-line notice and its Enter action. The key
+// comes before the reason, which can be long: a footer cut at the edge still
+// shows what to press.
 func (v boardVisual) stopLine(s runStop) string {
 	color, word := "failed", "stopped"
 	if s.waiting {
@@ -387,5 +389,5 @@ func (v boardVisual) stopLine(s runStop) string {
 	if v.stopArmed {
 		return v.fg("waiting", "Press Enter again to "+s.verb+". Any other key cancels.")
 	}
-	return v.fg(color, "▮ "+word) + v.fg("dim", " · ") + s.reason + v.fg("dim", " · Enter: ") + v.bold(s.verb)
+	return v.fg(color, "▮ "+word) + v.fg("dim", " · Enter: ") + v.bold(s.verb) + v.fg("dim", " · ") + s.reason
 }

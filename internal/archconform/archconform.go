@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -45,6 +46,11 @@ type Finding struct {
 	Import    string `json:"import,omitempty"`     // the import that uses it
 	TaskParts string `json:"task_parts,omitempty"` // for outside_task
 	Reason    string `json:"reason,omitempty"`     // for anchors and unknowns
+	// Shared names every part the used file belongs to when it holds more
+	// than one: the use is reported only when none of them may be used.
+	Shared []string `json:"shared,omitempty"`
+	// Target is the repository path the import names.
+	Target string `json:"target,omitempty"`
 }
 
 func (f Finding) String() string {
@@ -54,7 +60,11 @@ func (f Finding) String() string {
 	case KindOutsideTask:
 		return fmt.Sprintf("%s belongs to part %s, outside this task's parts (%s)", f.File, f.Part, f.TaskParts)
 	case KindUndeclaredDependency:
-		return fmt.Sprintf("%s in part %s uses part %s (%s), but the architecture declares no %s → %s dependency", f.File, f.Part, f.Uses, f.Import, f.Part, f.Uses)
+		text := fmt.Sprintf("%s in part %s uses part %s (%s), but the architecture declares no %s → %s dependency", f.File, f.Part, f.Uses, f.Import, f.Part, f.Uses)
+		if len(f.Shared) > 1 {
+			text += fmt.Sprintf("; %s is shared by parts %s, and %s depends on none of them", f.Target, strings.Join(f.Shared, ", "), f.Part)
+		}
+		return text
 	case KindMissingAnchor:
 		return fmt.Sprintf("source anchor %q does not resolve: %s", f.File, f.Reason)
 	case KindUnparsed:
@@ -84,21 +94,23 @@ type Map struct {
 	contract projectcontext.Contract
 	parent   map[string]string
 	deps     map[string]map[string]bool
-	// paths indexes every declared path of an active part to its owner, so
-	// Owner walks a file's directories instead of scanning every part.
-	paths map[string]string
+	// paths indexes every declared path of an active part to the parts that
+	// name it, in declaration order, so Owners walks a file's directories
+	// instead of scanning every part.
+	paths map[string][]string
 }
 
 func NewMap(c projectcontext.Contract) *Map {
-	m := &Map{contract: c, parent: map[string]string{}, deps: map[string]map[string]bool{}, paths: map[string]string{}}
+	m := &Map{contract: c, parent: map[string]string{}, deps: map[string]map[string]bool{}, paths: map[string][]string{}}
 	for _, v := range c.Components {
 		if v.Removed {
 			continue
 		}
 		for _, q := range v.Paths {
-			// The first part to declare a path keeps it.
-			if q = clean(q); m.paths[q] == "" {
-				m.paths[q] = v.ID
+			// Every part that declares a path owns it; the first declared
+			// is Owner.
+			if q = clean(q); !slices.Contains(m.paths[q], v.ID) {
+				m.paths[q] = append(m.paths[q], v.ID)
 			}
 		}
 		m.parent[v.ID] = v.Parent
@@ -110,31 +122,43 @@ func NewMap(c projectcontext.Contract) *Map {
 	return m
 }
 
-// Owner is the part with the most specific path that contains p, or "".
+// Owner is the part with the most specific path that contains p, or "". When
+// several parts name that same path it is the first one declared; Owners
+// has them all.
 func (m *Map) Owner(p string) string {
-	owner, _ := m.owner(p)
-	return owner
+	if owners, _ := m.owners(p); len(owners) > 0 {
+		return owners[0]
+	}
+	return ""
 }
 
-// owner is the owner of p and the length of the path that matched (0 for the
-// repository root "."), or "" and -1. It walks p and its directories up to
-// the root, so the most specific declared path wins.
-func (m *Map) owner(p string) (string, int) {
+// Owners are the parts with the most specific path that contains p, in the
+// order the architecture declares them. One file may hold several parts (a
+// module and the functions in it), and each of them owns it.
+func (m *Map) Owners(p string) []string {
+	owners, _ := m.owners(p)
+	return append([]string(nil), owners...)
+}
+
+// owners are the owners of p and the length of the path that matched (0 for
+// the repository root "."), or nil and -1. It walks p and its directories up
+// to the root, so the most specific declared path wins.
+func (m *Map) owners(p string) ([]string, int) {
 	for x := clean(p); ; x = path.Dir(x) {
-		if id := m.paths[x]; id != "" {
+		if ids := m.paths[x]; len(ids) > 0 {
 			if x == "." {
-				return id, 0
+				return ids, 0
 			}
-			return id, len(x)
+			return ids, len(x)
 		}
 		if x == "." || x == "/" || x == ".." {
 			break
 		}
 	}
-	if id := m.paths["."]; id != "" {
-		return id, 0
+	if ids := m.paths["."]; len(ids) > 0 {
+		return ids, 0
 	}
-	return "", -1
+	return nil, -1
 }
 
 // DeclaresDependencies reports whether any part declares a dependency.
@@ -158,16 +182,18 @@ func (m *Map) EnforcesDependencies() bool {
 // declares no dependency, so its dependency rule is not in force.
 func (m *Map) Legacy() bool { return !m.EnforcesDependencies() }
 
-// importOwner owns an import target; an extension-less module path also
-// matches a part declared by its file name, and the most specific match wins.
-func (m *Map) importOwner(p string) string {
-	best, length := m.owner(p)
+// importOwners own an import target; an extension-less module path also
+// matches a part declared by its file name, and the most specific match
+// wins. matched is the path that match was found for.
+func (m *Map) importOwners(p string) (owners []string, matched string) {
+	best, length := m.owners(p)
+	matched = p
 	for _, ext := range []string{".ts", ".tsx", ".js", ".jsx", ".mjs", ".vue", ".svelte", ".py", ".go"} {
-		if owner, l := m.owner(p + ext); l > length {
-			best, length = owner, l
+		if found, l := m.owners(p + ext); l > length {
+			best, length, matched = found, l, p+ext
 		}
 	}
-	return best
+	return best, matched
 }
 
 // ancestors is id followed by the parts that contain it.
@@ -266,6 +292,11 @@ func (g GoModules) resolve(spec string) (string, bool) {
 // module is the Go module path from go.mod ("" when there is none). Every
 // undeclared use is returned, whether or not the contract enforces
 // dependencies; see CheckFiles for the undecided rules.
+//
+// A file that several parts name belongs to each of them: it is inside the
+// task when one of them is, and code may use it when it may use one of
+// them. So a test that loads a module to reach the one function it tests
+// needs only the link to that function's part.
 func Check(m *Map, files []string, taskParts []string, module string, read Source) []Finding {
 	modules := GoModules{}
 	if module != "" {
@@ -398,10 +429,22 @@ func CheckFiles(m *Map, files []string, taskParts []string, modules GoModules, r
 // resolve yet, is also undecided.
 func CheckFilesIn(m *Map, files []string, taskParts []string, res Resolution, read Source) (findings, unknowns []Finding) {
 	modules := res.Modules
-	allowed := func(owner string) bool {
-		for _, p := range taskParts {
-			if m.Contains(p, owner) {
-				return true
+	inTask := func(owners []string) bool {
+		for _, owner := range owners {
+			for _, p := range taskParts {
+				if m.Contains(p, owner) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	mayUse := func(owners, used []string) bool {
+		for _, from := range owners {
+			for _, to := range used {
+				if m.Allowed(from, to) {
+					return true
+				}
 			}
 		}
 		return false
@@ -410,12 +453,13 @@ func CheckFilesIn(m *Map, files []string, taskParts []string, res Resolution, re
 	sort.Strings(sorted)
 	for _, f := range sorted {
 		f = clean(f)
-		owner := m.Owner(f)
-		if owner == "" {
+		owners := m.Owners(f)
+		if len(owners) == 0 {
 			findings = append(findings, Finding{Kind: KindUnowned, File: f})
 			continue
 		}
-		if taskParts != nil && !allowed(owner) {
+		owner := owners[0]
+		if taskParts != nil && !inTask(owners) {
 			findings = append(findings, Finding{Kind: KindOutsideTask, File: f, Part: owner, TaskParts: strings.Join(taskParts, ", ")})
 		}
 		language, adapter := Language(f)
@@ -458,12 +502,16 @@ func CheckFilesIn(m *Map, files []string, taskParts []string, res Resolution, re
 		}
 		seen := map[string]bool{}
 		for _, target := range targets {
-			used := m.importOwner(target.path)
-			if used == "" || seen[used] || m.Allowed(owner, used) {
+			used, matched := m.importOwners(target.path)
+			if len(used) == 0 || seen[used[0]] || mayUse(owners, used) {
 				continue
 			}
-			seen[used] = true
-			findings = append(findings, Finding{Kind: KindUndeclaredDependency, File: f, Part: owner, Uses: used, Import: target.spec})
+			seen[used[0]] = true
+			finding := Finding{Kind: KindUndeclaredDependency, File: f, Part: owner, Uses: used[0], Import: target.spec}
+			if len(used) > 1 {
+				finding.Shared, finding.Target = append([]string(nil), used...), matched
+			}
+			findings = append(findings, finding)
 		}
 	}
 	return findings, unknowns
@@ -546,7 +594,10 @@ func unresolvedImports(file string, jsSpecs []string, targets []importTarget, re
 			return nil // decided by the layout
 		}
 		for _, t := range targets {
-			if strings.HasPrefix(t.spec, ".") || m.importOwner(t.path) != "" {
+			if strings.HasPrefix(t.spec, ".") {
+				continue
+			}
+			if owners, _ := m.importOwners(t.path); len(owners) > 0 {
 				continue
 			}
 			first, _, _ := strings.Cut(t.spec, ".")

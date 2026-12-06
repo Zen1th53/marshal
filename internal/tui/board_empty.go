@@ -383,17 +383,14 @@ func (w *Workspace) providerChecked(provider string) {
 	w.firstUse.mu.Unlock()
 }
 
-// v2NextUnchecked is the first provider the v2 readiness checklist shows as
-// "not checked yet": the Marshal's provider, which it lists first, then each
-// installed worker provider in v2ProviderOrder.
-func v2NextUnchecked(in v2MarshalIn) string {
+// v2MarshalUnchecked is the Marshal's own provider when the v2 readiness
+// checklist shows it as "not checked yet", "" otherwise. Home offers a check
+// only for the provider the owner chose: another installed provider is the
+// owner's business on the Providers view until a worker order needs it, and
+// then that order names it (homeIn.mustCheck).
+func v2MarshalUnchecked(in v2MarshalIn) string {
 	if prov := in.marshalProvider(); prov != "" && in.marshalSide(prov).State == "unchecked" {
 		return prov
-	}
-	for _, name := range v2ProviderOrder {
-		if p := in.provider(name); p.Installed && p.State == "unchecked" {
-			return name
-		}
 	}
 	return ""
 }

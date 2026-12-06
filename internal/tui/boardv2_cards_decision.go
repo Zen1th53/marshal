@@ -269,7 +269,9 @@ func (w *Workspace) architectureDecision(g ownerGate, now time.Time) v2Decision 
 	if c.Summary == "" {
 		c.Summary = g.summary
 	}
-	d.link = w.architectureLink()
+	// The link of the review this card is accepted on: a revision's card
+	// never shows the link of the review of the revision before it.
+	d.link = w.architectureGateLink(g)
 	c.NoDisplay = headlessDisplay() || w.browserOpenFailed()
 	// The link is always on the card, as text the owner can copy by hand
 	// (over SSH, in tmux, with no browser here): the clipboard is not
@@ -289,7 +291,8 @@ func (w *Workspace) architectureDecision(g ownerGate, now time.Time) v2Decision 
 	}
 	c.Actions = nil
 	// Enter accepts only a review that is open: with none (a card from the
-	// Marshal's own request) the card offers a, not an Accept.
+	// Marshal's own request, or one whose review is still being prepared)
+	// the card offers a, not an Accept.
 	if boardAcceptsArchitecture && w.liveArchitectureReview(g) != nil {
 		label := "accept here (Enter, then again a moment later)"
 		if w.v2PlanArmed() == d.key {

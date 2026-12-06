@@ -306,7 +306,8 @@ func architectureUndecidedText(unknowns []archconform.Finding) []string {
 func architectureEmptiedParts(ctx context.Context, dir string, c projectcontext.Contract, m *archconform.Map, candidate string, deleted []string) ([]string, error) {
 	suspects := map[string]bool{}
 	for _, f := range deleted {
-		if owner := m.Owner(f); owner != "" {
+		// A file several parts name is each of theirs.
+		for _, owner := range m.Owners(f) {
 			for _, x := range m.Ancestors(owner) {
 				suspects[x] = true
 			}
@@ -332,8 +333,12 @@ func architectureEmptiedParts(ctx context.Context, dir string, c projectcontext.
 				if f == "" || strings.HasPrefix(f, ".marshal/") {
 					continue
 				}
-				if owner := m.Owner(f); owner != "" && m.Contains(part, owner) {
-					left = true
+				for _, owner := range m.Owners(f) {
+					if m.Contains(part, owner) {
+						left = true
+					}
+				}
+				if left {
 					break
 				}
 			}

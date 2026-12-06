@@ -49,23 +49,56 @@ func (s *MarshalService) architectureHandInForRunEdition(ctx context.Context, ru
 		return conformanceOutcome{Policy: marshal.ConformanceEnforce, Mandatory: mandatory}, err
 	}
 	if manual || mode == marshal.ConformanceWarn {
-		return conformanceOutcome{Policy: marshal.ConformanceWarn, Findings: check.Blocking, RecordOnly: manual, NoArchitecture: check.NoArchitecture}, nil
+		return conformanceOutcome{Policy: marshal.ConformanceWarn, Findings: blockingTexts(check.Blocking), RecordOnly: manual, NoArchitecture: check.NoArchitecture}, nil
 	}
 	if len(check.Blocking) == 0 {
 		return conformanceOutcome{Policy: mode, Mandatory: mandatory, NoArchitecture: check.NoArchitecture}, nil
 	}
-	return conformanceOutcome{Policy: marshal.ConformanceEnforce, Findings: check.Blocking, Mandatory: mandatory}, formatArchitectureConformanceError(check.Blocking)
+	return conformanceOutcome{Policy: marshal.ConformanceEnforce, Findings: blockingTexts(check.Blocking), Mandatory: mandatory}, formatArchitectureConformanceError(check.Blocking)
 }
 
-func formatArchitectureConformanceError(blocking []string) error {
-	return errors.New("architecture: the code does not match the accepted architecture: " + strings.Join(limitArchitectureText(blocking), "; ") +
-		". Change the code to fit the architecture; if the architecture itself must change, the Marshal submits a revised project contract and a new part or dependency waits for the owner's Accept in the browser")
+// architectureBlock is one finding that returns a hand-in: its sentence and
+// its kind (a finding kind such as unowned, outside_task or
+// undeclared_dependency, or emptied_part, undecided or hint).
+type architectureBlock struct{ text, kind string }
+
+func blockingTexts(blocking []architectureBlock) []string {
+	out := make([]string, len(blocking))
+	for i, b := range blocking {
+		out[i] = b.text
+	}
+	return out
+}
+
+// formatArchitectureConformanceError is the return reason of the
+// architecture check: every use or file that is not allowed, by name, then
+// what the worker can do about each kind. A use the architecture has no
+// link for cannot be fixed by writing the code another way, and the reason
+// says so: handing the same use in again only spends the task's returns.
+func formatArchitectureConformanceError(blocking []architectureBlock) error {
+	shown := limitArchitectureText(blockingTexts(blocking))
+	kinds := map[string]bool{}
+	for _, b := range blocking {
+		kinds[b.kind] = true
+	}
+	var next []string
+	if kinds["emptied_part"] || kinds["undecided"] {
+		next = append(next, "Change the code to fit the architecture.")
+	}
+	if kinds["undeclared_dependency"] {
+		next = append(next, architectureMissingLinkAdvice)
+	}
+	if kinds["outside_task"] {
+		next = append(next, "A file outside this task's parts is not this task's to change: undo that change, or say in the hand-in why the task cannot be done without it.")
+	}
+	next = append(next, "Only the Marshal can change the architecture: it submits a revised architecture, and a new part or link waits for the owner's Accept.")
+	return errors.New(architectureMismatch + strings.Join(shown, "; ") + architectureWhatNext + strings.Join(next, " "))
 }
 
 // architectureHandInResult is one hand-in's check.
 type architectureHandInResult struct {
 	NoArchitecture bool
-	Blocking       []string
+	Blocking       []architectureBlock
 }
 
 // architectureHandInCheck checks the files a hand-in changed against the
@@ -158,27 +191,29 @@ func (s *MarshalService) architectureHandInCheck(ctx context.Context, t marshal.
 		}
 		switch {
 		case f.Kind == "unowned" && changes.status[f.File] == "A" && archconform.InScope(f.File):
-			out.Blocking = append(out.Blocking, f.String()+"; place it inside a declared owning part, or ask the Marshal to revise the architecture")
+			out.Blocking = append(out.Blocking, architectureBlock{f.String() + "; place it inside a declared owning part, or ask the Marshal to revise the architecture", f.Kind})
 			drift = append(drift, f)
 		case f.Kind == "outside_task" && len(limit) == 0:
 			// A task's own scope, not the architecture: never Manual drift.
-			out.Blocking = append(out.Blocking, fmt.Sprintf("%s belongs to part %s, but this task names no part of the architecture; name the part in the plan, or ask the Marshal to revise the architecture", f.File, f.Part))
+			out.Blocking = append(out.Blocking, architectureBlock{fmt.Sprintf("%s belongs to part %s, but this task names no part of the architecture; name the part in the plan, or ask the Marshal to revise the architecture", f.File, f.Part), f.Kind})
 		case f.Kind == "outside_task":
-			out.Blocking = append(out.Blocking, f.String())
+			out.Blocking = append(out.Blocking, architectureBlock{f.String(), f.Kind})
 		case f.Kind == "undeclared_dependency":
-			out.Blocking = append(out.Blocking, f.String())
+			out.Blocking = append(out.Blocking, architectureBlock{f.String(), f.Kind})
 			drift = append(drift, f)
 			undeclared = true
 		}
 	}
 	for _, part := range emptied {
-		out.Blocking = append(out.Blocking, architectureEmptiedText(part))
+		out.Blocking = append(out.Blocking, architectureBlock{architectureEmptiedText(part), "emptied_part"})
 	}
 	// A handed-in file whose imports cannot be decided is never a pass: what
 	// it uses is unknown. It is not drift, so Manual only records it.
-	out.Blocking = append(out.Blocking, architectureUndecidedText(unknowns)...)
+	for _, text := range architectureUndecidedText(unknowns) {
+		out.Blocking = append(out.Blocking, architectureBlock{text, "undecided"})
+	}
 	if undeclared && m.Legacy() {
-		out.Blocking = append(out.Blocking, architectureLegacyHint)
+		out.Blocking = append(out.Blocking, architectureBlock{architectureLegacyHint, "hint"})
 	}
 	// Every finding is kept for the Board; a Manual run's drift is also
 	// flagged as Manual drift until the owner closes it.
@@ -228,9 +263,12 @@ func taskArchitectureParts(m *archconform.Map, t marshal.Task) []string {
 	seen := map[string]bool{}
 	var parts []string
 	for _, f := range t.Files {
-		if owner := m.Owner(f); owner != "" && !seen[owner] {
-			seen[owner] = true
-			parts = append(parts, owner)
+		// A file several parts name is every one of theirs.
+		for _, owner := range m.Owners(f) {
+			if !seen[owner] {
+				seen[owner] = true
+				parts = append(parts, owner)
+			}
 		}
 	}
 	return parts

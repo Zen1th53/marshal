@@ -611,7 +611,8 @@ func (m *marshalSession) heldSet() map[string]bool {
 // handleChangeKey is the change card's keys on the Board, taken after the ask
 // card and before the gate keys while a card is open and no body view or
 // inspector covers the Board: Enter applies the change, k keeps the current
-// goal. Other keys fall through to keep their meaning. While the change is
+// goal, each after its question when the key came from the terminal. Other
+// keys fall through to keep their meaning. While the change is
 // being applied the keys are swallowed except Enter, which retries after a
 // timeout.
 func (w *Workspace) handleChangeKey(event KeyEvent) bool {
@@ -636,6 +637,18 @@ func (w *Workspace) handleChangeKey(event KeyEvent) bool {
 		}
 		return false
 	}
+	// Both keys change the run and send the Marshal a message in the
+	// owner's name, so a key read from the terminal only asks: a deliberate
+	// Enter a moment later does it (askKeyStep). "ok" typed on the card, or
+	// a sentence that ends in Enter, used to keep the old goal or apply the
+	// change. A click or a key Marshal made itself acts at once.
+	still := func(act func()) func() {
+		return func() {
+			if now := w.currentChange(); now != nil && now.runID == card.runID && !now.ownerHold() {
+				act()
+			}
+		}
+	}
 	if event.Type == KeyEnter {
 		if applying && !timedOut {
 			return true
@@ -644,12 +657,12 @@ func (w *Workspace) handleChangeKey(event KeyEvent) bool {
 			// A stopped run leads the inbox: Enter is its key.
 			return false
 		}
-		w.changeApply()
+		w.askKeyStep(event, "apply this change", still(w.changeApply))
 		return true
 	}
 	if event.Type == KeyRune && event.Rune == 'k' {
 		if !applying || timedOut {
-			w.changeKeep()
+			w.askKeyStep(event, "keep the current goal and drop the change", still(w.changeKeep))
 		}
 		return true
 	}

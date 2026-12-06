@@ -18,7 +18,10 @@ import (
 //     a different letter close behind another (typingGap), a Space close
 //     behind a letter (typingSpaceGap), an Enter close behind a letter the
 //     Board took (typingSpaceGap: the Enter that ends a typed word, even one
-//     whose o focused a card), a paste, and every key while typing was just
+//     whose o focused a card), a letter close behind the o that focused a
+//     card (typingSpaceGap: "ok", "on it", which also closes that focus
+//     again, as any typed text right after the o does), a paste, and every
+//     key while typing was just
 //     seen (typingHold, which each further typed letter extends) are typed
 //     text: they are dropped, cancel anything armed, and the footer says so.
 //     A letter no key takes starts that hold too (strayBoardKey).
@@ -63,7 +66,7 @@ const (
 )
 
 // boardTypedNote is the footer while typed text is dropped.
-const boardTypedNote = "Typing does nothing on the Board, and nothing was done: s opens the line to the Marshal, then type."
+const boardTypedNote = "Typing does nothing on the Board: press s, then type to the Marshal. Nothing was done."
 
 // boardTyping is what the Board knows of recent keys; the input loop alone
 // reads and writes it.
@@ -86,6 +89,31 @@ type boardTyping struct {
 	ask *keyAsk
 	// fromYou is the From-you line the Board last showed (noteFromYou).
 	fromYou string
+	// focusAt is when an o read from the terminal put the focus on the
+	// waiting card (focusedByKey), until a key shows it was pressed on
+	// its own: a letter right behind it makes the o the first letter of
+	// a typed word, and the focus it opened closes again.
+	focusAt time.Time
+}
+
+// focusedByKey notes that event, an o read from the terminal, put the focus
+// on the waiting card.
+func (w *Workspace) focusedByKey(event KeyEvent) {
+	w.typing.focusAt = event.At
+}
+
+// closeTypedFocus closes the focus the first letter of typed text opened
+// ("ok go on", "open the plan"): the rest of the text is dropped, and an
+// Enter after it must not reach a card the owner never meant to open.
+func (w *Workspace) closeTypedFocus() {
+	g := &w.typing
+	if g.focusAt.IsZero() {
+		return
+	}
+	g.focusAt = time.Time{}
+	if w.boardUI.decisionFocus != "" {
+		w.closeDecisionFocus()
+	}
 }
 
 // keyAsk is the step a key asked about: when, what the question named, and
@@ -278,9 +306,16 @@ func (w *Workspace) boardTypingKey(event KeyEvent) bool {
 		if stamped && !g.lastAt.IsZero() {
 			gap = now.Sub(g.lastAt)
 		}
+		// A letter right behind the o that focused a card: "ok", "on it".
+		// The o was the first letter of a word, at any ordinary typing
+		// pace, and this letter is no key of the card it opened.
+		afterFocus := !g.focusAt.IsZero() && g.lastAt.Equal(g.focusAt) && gap >= 0 && gap < typingSpaceGap
 		// j or k right behind j or k (or alone) moves through a list.
 		nav := navigationKey(event.Rune) && (g.lastNav || g.lastOff || gap < 0 || gap >= typingSpaceGap)
-		typed = event.Burst || pending != nil
+		typed = event.Burst || pending != nil || afterFocus
+		if afterFocus {
+			nav = false
+		}
 		if gap >= 0 && !nav {
 			if event.Rune == ' ' && gap < typingSpaceGap || event.Rune != g.lastRune && gap < typingGap {
 				typed = true
@@ -308,8 +343,14 @@ func (w *Workspace) boardTypingKey(event KeyEvent) bool {
 		}
 	}
 	if !typed && !held {
+		if printable && stamped && !now.Equal(g.focusAt) {
+			// A key pressed on its own after the o: the focus stays.
+			g.focusAt = time.Time{}
+		}
 		return false
 	}
+	// Typed text: a focus its first letter opened closes with it.
+	w.closeTypedFocus()
 	if typed {
 		w.typedOnBoard(keyTime(event))
 	} else {
@@ -341,8 +382,10 @@ func (w *Workspace) keepSayOpener(event KeyEvent) {
 // holdBoardKey holds a letter or digit for the bare Board until keySettle
 // passed with no key after it, then hands it back to the Board, which acts
 // on it at once: the first letter of a typed word never acts (a digit
-// opened a view, r, i and c a page, d the diff, M chose Manual mode). It
-// reports whether it held event.
+// opened a view, r, i and c a page, d the diff, M chose Manual mode). On a
+// focused card a letter is not held: there every key that changes anything
+// asks first and takes a deliberate Enter. It reports whether it held
+// event.
 func (w *Workspace) holdBoardKey(ctx context.Context, event KeyEvent) bool {
 	if event.settled || event.At.IsZero() || event.Type != KeyRune {
 		return false
@@ -447,8 +490,8 @@ type paletteStop struct {
 // as their keys do (q, s, Enter), so a filter typed into the palette and an
 // Enter never stop anything. Ctrl+X asks too: a second Ctrl+X stops.
 var paletteStops = map[string]string{
-	"/quit":     "Stop everything? The Marshal, its chat, every worker and the Web Board end. Wait a moment, then ⏎ stops everything · any other key stays",
-	"/stop all": "Stop all workers? The Marshal, its chat and the run stay. Wait a moment, then ⏎ stops them · any other key keeps them",
+	"/quit":     stopEverythingAsk,
+	"/stop all": "Stop all workers? Wait a moment, then ⏎ stops them · any other key keeps them. The Marshal, its chat and the run stay.",
 }
 
 // askPaletteStop asks before a stop chosen in the palette with event (its
@@ -511,9 +554,16 @@ func (w *Workspace) askKeyStep(event KeyEvent, label string, act func()) {
 	if label == "" {
 		label = "do the step From you names"
 	}
-	prompt := strings.ToUpper(label[:1]) + label[1:] + "? Wait a moment, then ⏎ does it · any other key: nothing is done"
+	prompt := keyStepAsk(label)
 	w.typing.ask = &keyAsk{arm: keyArm{armed: true, at: event.At.Add(keySettle), keys: w.typing.keys}, label: label, act: act, prompt: prompt}
 	w.setOutput(prompt, false)
+}
+
+// keyStepAsk is the question before the step label names. The key comes
+// first: a long label ("tell the Marshal what to change") pushed it past the
+// edge of a 90-column pane.
+func keyStepAsk(label string) string {
+	return "Wait a moment, then ⏎ to " + label + " · any other key: nothing is done"
 }
 
 // handleKeyAsk answers the step a key asked about: a deliberate Enter does

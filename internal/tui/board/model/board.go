@@ -40,6 +40,10 @@ type Snapshot struct {
 	// WorkerSeen is the last time the caller knew a worker of the run to be
 	// alive, zero when unknown.
 	WorkerSeen time.Time
+	// Checking names the tasks whose worker the runtime saw end and that no
+	// later attempt works on: while the run is driven, the Marshal is
+	// checking their result before it is handed in.
+	Checking []string
 }
 
 // WorkerBeatGrace is how long a heartbeat worker may go without a beat
@@ -131,6 +135,25 @@ type RunHead struct {
 	// WorkerSeen is the snapshot's: the last time a worker of the run was
 	// known to be alive, zero when unknown.
 	WorkerSeen time.Time
+	// Checking is the snapshot's: the tasks whose worker ended and whose
+	// result the Marshal is checking.
+	Checking []string
+}
+
+// MarshalChecks reports whether the Marshal is checking the result of a
+// task its worker has finished: the run is driven, the snapshot still has
+// the task with its worker, and the runtime saw that worker end. No worker
+// is expected then, and the run is not stalled.
+func (b Board) MarshalChecks() bool {
+	if !b.Run.Driving {
+		return false
+	}
+	for _, t := range b.Tasks {
+		if t.State == TaskWorking && slices.Contains(b.Run.Checking, t.ID) && !b.Live(t.ID) {
+			return true
+		}
+	}
+	return false
 }
 
 // TaskState is the operator's word for where a task is. It folds the
@@ -207,6 +230,27 @@ type TaskRow struct {
 	// events would disagree with the run: operator retries record a return
 	// without charging rework, and reassignment charges the previous worker.
 	Returns, ReworkLimit int
+	// snap is the state the snapshot gave the task, kept from the first task
+	// event applied to it (handedIn), and snapSince when it entered it.
+	snap      TaskState
+	snapSince time.Time
+}
+
+// handedIn is the state a task shows once its newest task event is last: the
+// snapshot's state, except that a task the snapshot still has with its worker
+// is in review once its hand-in is recorded, and being merged once it is
+// accepted. The run publishes no snapshot between a hand-in and the end of
+// its review, so the events are the only word of it; a task dispatched again
+// records that after the hand-in, and an amendment re-queues it in the
+// snapshot, so neither is moved.
+func handedIn(snap, last TaskState) TaskState {
+	switch {
+	case snap == TaskWorking && last == TaskReview:
+		return TaskReview
+	case (snap == TaskWorking || snap == TaskReview) && last == TaskAccepted:
+		return TaskAccepted
+	}
+	return snap
 }
 
 // StateOf is the operator's word for a canonical task state, and whether
@@ -578,7 +622,7 @@ func runClosedDetail(data map[string]any) string {
 // Project builds the Board from a snapshot and the run's events in sequence
 // order. Project(s, a+b) equals Project(s, a).Tail(b) for any split.
 func Project(s Snapshot, evs []events.Event) Board {
-	b := Board{Run: RunHead{ID: s.RunID, State: s.Run.State, Total: len(s.Run.Tasks), TokenLimit: s.Run.Budget.Tokens.Plan, LaneCap: laneCap(s.Run.Settings), Driving: s.Driving, UserPaused: s.UserPaused, WorkerSeen: s.WorkerSeen}, PlanID: s.Run.PlanID, Budget: s.Run.Budget}
+	b := Board{Run: RunHead{ID: s.RunID, State: s.Run.State, Total: len(s.Run.Tasks), TokenLimit: s.Run.Budget.Tokens.Plan, LaneCap: laneCap(s.Run.Settings), Driving: s.Driving, UserPaused: s.UserPaused, WorkerSeen: s.WorkerSeen, Checking: slices.Clone(s.Checking)}, PlanID: s.Run.PlanID, Budget: s.Run.Budget}
 	if s.Run.State == marshal.AwaitingUser && s.Run.Pause != nil {
 		b.Run.Paused, b.Run.Next = s.Run.Pause.Reason, slices.Clone(s.Run.Pause.Resolutions)
 		if s.Run.Pause.Code == marshal.CodeVerificationStopped {
@@ -660,9 +704,10 @@ func (b Board) Tail(evs []events.Event) Board {
 	return b
 }
 
-// apply folds one event in place. Task state is the snapshot's and never
-// moves here: amendments re-queue tasks without a task event, so folding
-// events into state would resurrect states the run has left.
+// apply folds one event in place. Task state is the snapshot's: amendments
+// re-queue tasks without a task event, so folding events into state would
+// resurrect states the run has left. The one move the events make is a
+// hand-in the snapshot has not caught up with (handedIn).
 func (b *Board) apply(e events.Event) {
 	if e.Sequence <= b.Seq {
 		return
@@ -693,8 +738,20 @@ func (b *Board) apply(e events.Event) {
 	}
 	if state, ok := eventStates[e.Type]; ok && e.TaskID != "" {
 		for i := range b.Tasks {
-			if b.Tasks[i].ID == e.TaskID && b.Tasks[i].State == state {
-				b.Tasks[i].Since = e.At
+			t := &b.Tasks[i]
+			if t.ID != e.TaskID {
+				continue
+			}
+			if t.snap == "" {
+				t.snap, t.snapSince = t.State, t.Since
+			}
+			if state == t.snap {
+				t.snapSince = e.At
+			}
+			if t.State = handedIn(t.snap, state); t.State == t.snap {
+				t.Since = t.snapSince
+			} else {
+				t.Since = e.At
 			}
 		}
 	}

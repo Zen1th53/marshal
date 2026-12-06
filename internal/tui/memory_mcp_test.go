@@ -13,7 +13,7 @@ func TestNativeMemoryMCPUsesOneStdioSessionAndRevokes(t *testing.T) {
 	for _, provider := range []string{"claude", "codex", "opencode"} {
 		t.Run(provider, func(t *testing.T) {
 			root := t.TempDir()
-			kickoff := marshalKickoffArgs(provider, root)
+			kickoff := legacyCueArgs(provider, root)
 			args, env, dir, err := configureMarshalMCP(provider, root, kickoff, nil, nil, "session", "session-1")
 			if err != nil {
 				t.Fatal(err)

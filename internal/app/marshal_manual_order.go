@@ -252,7 +252,8 @@ func (r *Runtime) ManualOrder(ctx context.Context, s *MarshalService, goalEnvelo
 // manualOrderDraft materializes the order's task as written, with no model
 // turn. In the default edition the task ID is unique across the project's
 // runs, so a function the owner names by task finds its run, and an order
-// with no files may change any top-level file or folder of the project.
+// with no files may change any project file, new ones too, outside the
+// names marshal.OpenScopeExcluded keeps out.
 // skipChecks is true for an order given without a check.
 func (r *Runtime) manualOrderDraft(ctx context.Context, s *MarshalService, goal model.GoalContract, order ManualOrder, current *marshal.Run) (MarshalDraft, bool, error) {
 	taken := map[string]bool{}
@@ -281,7 +282,8 @@ func (r *Runtime) manualOrderDraft(ctx context.Context, s *MarshalService, goal 
 		return MarshalDraft{}, false, errors.New("no worker is available for the order")
 	}
 	files := append([]string(nil), order.Files...)
-	if len(files) == 0 {
+	openScope := len(files) == 0
+	if openScope {
 		var err error
 		if files, err = manualOrderScope(ctx, s.Repository); err != nil {
 			return MarshalDraft{}, false, err
@@ -305,26 +307,33 @@ func (r *Runtime) manualOrderDraft(ctx context.Context, s *MarshalService, goal 
 		m.Settings = settings.Value
 	}
 	draft, err := m.materializeWithMode(proposal, "", 1, workers, m.effectiveDraftPlanMode(ctx))
+	if err == nil && openScope {
+		for i := range draft.Tasks {
+			draft.Tasks[i].OpenScope = true
+		}
+	}
 	return draft, skipChecks, err
 }
 
-// manualOrderScope is the file scope of an order given without files: every
-// top-level file and folder the project tracks, except MARSHAL's own state.
-// A new file at the top level still has to be named in the order.
+// manualOrderScope lists the project's top-level files and folders for an
+// order given without files, except MARSHAL's own state and the names such
+// an order never takes. The order's real scope is wider (Task.OpenScope):
+// any project file, a new top-level one too, outside those names at any
+// depth. The list is read NUL-separated, so a name Git would quote (one
+// with non-ASCII letters) is kept as it is.
 func manualOrderScope(ctx context.Context, repo string) ([]string, error) {
-	out, err := gitMarshal(ctx, repo, "ls-tree", "--name-only", "HEAD")
+	out, err := gitMarshal(ctx, repo, "ls-tree", "-z", "--name-only", "HEAD")
 	if err != nil {
 		return nil, fmt.Errorf("the order names no files and the project's files could not be listed: %w", err)
 	}
 	var files []string
-	for _, name := range strings.Split(out, "\n") {
-		name = strings.TrimSpace(name)
+	for _, name := range strings.Split(out, "\x00") {
 		// MARSHAL's state, governance, CI and agent instruction files, and
 		// files the owner's tools or the free chat load and run (MCP,
 		// editor, hook and environment configuration) stay out unless the
 		// order names them: a worker's unreviewed merge must not plant
 		// what the next chat or tool session executes.
-		if name == "" || name == statepath.DirName || marshal.ReservedPath(name) || manualOrderUnnamedOnly(name) {
+		if name == "" || name == statepath.DirName || marshal.OpenScopeExcluded(name) {
 			continue
 		}
 		if clean, ok := canonicalScopePath(name); ok {
@@ -338,17 +347,8 @@ func manualOrderScope(ctx context.Context, repo string) ([]string, error) {
 }
 
 // manualOrderUnnamedOnly reports top-level names an order given without
-// files never takes: configuration that an agent CLI, editor, Git hook or
-// shell loads and runs when the owner or the Marshal chat next works in the
-// project. An order may still name them.
-func manualOrderUnnamedOnly(name string) bool {
-	switch strings.ToLower(name) {
-	case ".mcp.json", "opencode.json", "opencode.jsonc", ".opencode", ".vscode", ".idea",
-		".husky", ".githooks", ".envrc", ".env", ".gitmodules", ".gitattributes", ".gemini", ".agents", ".agent":
-		return true
-	}
-	return false
-}
+// files never takes (marshal.UnnamedOrderOnly). An order may still name them.
+func manualOrderUnnamedOnly(name string) bool { return marshal.UnnamedOrderOnly(name) }
 
 // manualOrderWorker prefers the Marshal's own provider, then the first wired
 // worker in the usual provider order.

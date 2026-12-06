@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -250,9 +251,49 @@ func (c *command) launchOrAttachTmux(ctx context.Context, root string, args []st
 	return tuiChildResult(root, attachErr)
 }
 
-// stillRunningNotice is printed when this terminal leaves a Marshal that
-// goes on running: a detach, or a quit question answered with detach.
-const stillRunningNotice = "Marshal keeps running — run `marshal` to return."
+// stillRunningLead opens the line printed when this terminal leaves a Marshal
+// that goes on running: a detach, or a quit question answered with detach.
+const stillRunningLead = "Marshal keeps running"
+
+// stillRunningNotice is that line: it names the command that returns, as
+// returnCommand finds it, and where to run it (the session belongs to this
+// project's folder).
+func stillRunningNotice(command string) string {
+	return stillRunningLead + " — run `" + command + "` in this folder to return."
+}
+
+// returnCommand is the command that brings a terminal back to the running
+// Marshal: the program this launch is. arg0 is how it was started and exe its
+// file. A bare name is repeated only when the shell's PATH leads to this same
+// file; a Marshal started by its path while another `marshal` is installed
+// (a build under test, say) is named by its full path, since the bare name
+// would open the other one.
+func returnCommand(arg0, exe string, lookPath func(string) (string, error)) string {
+	name := filepath.Base(strings.TrimSpace(arg0))
+	if name == "" || name == "." || name == string(filepath.Separator) {
+		name = "marshal"
+	}
+	if exe == "" {
+		return name
+	}
+	if found, err := lookPath(name); err == nil && sameProgram(found, exe) {
+		return name
+	}
+	if abs, err := filepath.Abs(exe); err == nil {
+		exe = abs
+	}
+	if strings.ContainsAny(exe, " \t'\"") {
+		return "'" + strings.ReplaceAll(exe, "'", `'\''`) + "'"
+	}
+	return exe
+}
+
+// sameProgram reports whether two paths are the same file, through links.
+func sameProgram(a, b string) bool {
+	x, errX := os.Stat(a)
+	y, errY := os.Stat(b)
+	return errX == nil && errY == nil && os.SameFile(x, y)
+}
 
 // noteStillRunning tells the operator, after the attach returned, that the
 // control centre goes on running without this terminal. A quit ends the
@@ -264,7 +305,8 @@ func (c *command) noteStillRunning(ctx context.Context, sessionName string, atta
 	if dead, err := tmux.IsPaneDead(ctx, controlCentreTarget(sessionName)); err != nil || dead {
 		return
 	}
-	fmt.Fprintln(c.stdout, stillRunningNotice)
+	exe, _ := os.Executable()
+	fmt.Fprintln(c.stdout, stillRunningNotice(returnCommand(os.Args[0], exe, exec.LookPath)))
 }
 
 // controlCentreTarget is the control centre window of sessionName, matched

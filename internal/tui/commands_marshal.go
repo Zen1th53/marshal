@@ -1521,7 +1521,11 @@ func (w *Workspace) marshalPublish(m *marshalSession, runID string, p *MarshalPa
 		// A run that has just closed opens the "what next?" card, compared
 		// against the previously published panel so a re-publish of the
 		// closed run does not re-open it (board_next.go).
-		w.noteRunClosed(w.marshalPanel(), p)
+		prev := w.marshalPanel()
+		w.noteRunClosed(prev, p)
+		// In Auto the Marshal chat is told when the run starts and when it
+		// pauses and why (marshal_run_notices.go).
+		w.noteRunMoved(prev, p)
 		w.setMarshalPanel(p)
 	}
 }

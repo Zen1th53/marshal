@@ -47,7 +47,7 @@ func (r *Runtime) architectureProgress(ctx context.Context) (json.RawMessage, er
 		}
 		owners := archconform.NewMap(accepted.Contract)
 		for _, path := range strings.Split(paths, "\x00") {
-			if owner := owners.Owner(path); owner != "" {
+			for _, owner := range owners.Owners(path) {
 				for _, part := range owners.Ancestors(owner) {
 					statuses[part] = "built"
 				}

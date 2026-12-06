@@ -81,17 +81,54 @@ func TestManualReturnedOrderRebuildsAfterTheBranchMoved(t *testing.T) {
 }
 
 // A branch rewritten so it no longer holds the order's starting commit (the
-// owner reset or rebased it) is said in plain words, the way the delivery
-// says it, with no Auto-mode amend or plan step to take.
-func TestManualOrderOnARewrittenBranchSaysWhy(t *testing.T) {
+// owner reset or rebased it) refuses no build: the worker starts from the
+// order's commit, and the merge puts the order's own work on top of the
+// branch as it is now.
+func TestManualOrderOnARewrittenBranchStillBuildsAndDelivers(t *testing.T) {
 	manualReviewStub(t)
 	ctx, r, service, first := manualOrderFixture(t, func() bool { return true })
 	root := r.ProjectRoot()
-	marshalGit(t, root, "reset", "--hard", "HEAD~1")
+	old := marshalGit(t, root, "rev-parse", "HEAD")
+	marshalGit(t, root, "commit", "--amend", "-m", "Add fixture metadata, reworded")
 	ownerCommit(t, root, "owner.txt", "rewritten history\n")
-	_, err := manualStageAt(t, ctx, r, service, first.RunID, "build", first.TaskID)
-	if err == nil || !strings.Contains(err.Error(), "no longer contains the commit this order started from") || strings.Contains(err.Error(), "/marshal use-plan") {
-		t.Fatalf("build on a rewritten branch = %v", err)
+	if reply, err := manualStageAt(t, ctx, r, service, first.RunID, "build", first.TaskID); err != nil || !strings.Contains(reply, "Build finished") {
+		t.Fatalf("build on a rewritten branch = %q, %v", reply, err)
+	}
+	reply, err := manualStageAt(t, ctx, r, service, first.RunID, "merge", first.TaskID)
+	if err != nil || !strings.Contains(reply, "merged and delivered") {
+		t.Fatalf("merge on a rewritten branch = %q, %v", reply, err)
+	}
+	for _, name := range []string{"owner.txt", "order-1.txt"} {
+		if _, err := os.Stat(filepath.Join(root, name)); err != nil {
+			t.Fatalf("%s is not on the owner's branch: %v", name, err)
+		}
+	}
+	if strings.Contains(marshalGit(t, root, "rev-list", "HEAD"), old) {
+		t.Fatal("the rewritten commit is back in the branch's history")
+	}
+}
+
+// Work that changes the same lines the rewrite changed does not fit: the
+// merge says so in plain words and the branch is untouched.
+func TestManualOrderOnARewrittenBranchSaysAConflict(t *testing.T) {
+	manualReviewStub(t)
+	ctx, r, service, first := manualOrderFixture(t, func() bool { return true })
+	root := r.ProjectRoot()
+	if _, err := manualStageAt(t, ctx, r, service, first.RunID, "build", first.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "order-1.txt"), []byte("the owner's own version\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	marshalGit(t, root, "add", "order-1.txt")
+	marshalGit(t, root, "commit", "--amend", "-m", "Add fixture metadata and my own order-1.txt")
+	before := marshalGit(t, root, "rev-parse", "HEAD")
+	reply, err := manualStageAt(t, ctx, r, service, first.RunID, "merge", first.TaskID)
+	if err != nil || !strings.Contains(reply, "was rewritten since this run started") || !strings.Contains(reply, "redo the order") || strings.Contains(reply, "exit status") {
+		t.Fatalf("merge of work that does not fit = %q, %v", reply, err)
+	}
+	if got := marshalGit(t, root, "rev-parse", "HEAD"); got != before {
+		t.Fatal("the branch moved although the delivery stopped")
 	}
 }
 

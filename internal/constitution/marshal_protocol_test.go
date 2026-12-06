@@ -48,7 +48,7 @@ func TestMarshalProtocolOrder(t *testing.T) {
 	protocol := strings.Join(strings.Fields(marshalProtocol), " ")
 	steps := []string{
 		"Before you start",
-		"Opening cues",
+		"How the chat opens",
 		"Rules for every step",
 		"How to propose",
 		"2. Hello and the goal",

@@ -207,8 +207,9 @@ func CheckTree(c projectcontext.Contract, t Tree) (Report, error) {
 		}
 		r.Files++
 		owner := m.Owner(f)
-		if owner != "" {
-			for _, x := range m.ancestors(owner) {
+		// A file several parts name implements each of them.
+		for _, o := range m.Owners(f) {
+			for _, x := range m.ancestors(o) {
 				used[x] = true
 			}
 		}

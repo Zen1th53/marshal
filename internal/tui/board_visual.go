@@ -41,6 +41,11 @@ type boardVisual struct {
 	// typing, an armed retry, or the last command's answer until the next
 	// key.
 	status string
+	// statusInput marks the status as the line being typed (its cursor is
+	// on it, so it stays one row); statusTone is the colour a wrapped
+	// status is drawn in ("failed" for an error), "" for none.
+	statusInput bool
+	statusTone  string
 	// indexing is the background project-knowledge indexing progress line,
 	// shown in the footer while initial indexing runs.
 	indexing string
