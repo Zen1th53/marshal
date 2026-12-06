@@ -15,6 +15,10 @@
 //	                                                writes the dependencies; the result is
 //	                                                checked and compared with the check's
 //	                                                own view of the code
+//	archbench uses <repo> <contract.json> [commit]  every use of another part under the
+//	                                                contract's grouping, with its import sites
+//	archbench symbols <repo> <commit> <file>...     the declarations a symbol anchor
+//	                                                (path#Symbol) can name, with their lines
 //	archbench fixture <name> <dir>                  write a fixture of the built-in corpus
 //	archbench fixtures                              list the built-in corpus
 package main
@@ -52,6 +56,10 @@ func main() {
 		err = submit(args[0], args[1], args[2], optional(args, 3, "HEAD"))
 	case cmd == "create" && (len(args) == 2 || len(args) == 3):
 		err = create(args[0], args[1], optional(args, 2, "HEAD"))
+	case cmd == "uses" && (len(args) == 2 || len(args) == 3):
+		err = uses(args[0], args[1], optional(args, 2, "HEAD"))
+	case cmd == "symbols" && len(args) >= 3:
+		err = symbols(args[0], args[1], args[2:])
 	case cmd == "fixture" && len(args) == 2:
 		err = writeFixture(args[0], args[1])
 	case cmd == "fixtures" && len(args) == 0:
@@ -68,7 +76,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: archbench dump <repo> <out.json> [commit] | check <repo> <contract.json> [commit] | admit <repo> <contract.json> [commit] | submit <repo> <draft.json> <out.json> [commit] | create <repo> <out.json> [commit] | fixture <name> <dir> | fixtures")
+	fmt.Fprintln(os.Stderr, "usage: archbench dump <repo> <out.json> [commit] | check <repo> <contract.json> [commit] | admit <repo> <contract.json> [commit] | submit <repo> <draft.json> <out.json> [commit] | create <repo> <out.json> [commit] | uses <repo> <contract.json> [commit] | symbols <repo> <commit> <file>... | fixture <name> <dir> | fixtures")
 	os.Exit(2)
 }
 
@@ -528,6 +536,48 @@ func createContract(tree archconform.Tree) (createOut, projectcontext.Contract, 
 	out.Precision, out.Recall = score.Precision, score.Recall
 	out.Seconds = time.Since(started).Seconds()
 	return out, c, nil
+}
+
+// uses prints every use of another part under a contract's grouping with
+// the import sites behind it, as the check and the compile step read them.
+func uses(repo, contractPath, commit string) error {
+	c, err := readContract(contractPath)
+	if err != nil {
+		return err
+	}
+	tree, err := commitTree(context.Background(), repo, commit)
+	if err != nil {
+		return err
+	}
+	x, err := archconform.Extract(tree, archconform.ExtractOptions{})
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(archconform.UseSites(c, x))
+}
+
+// symbols prints, for each file, the declarations a symbol anchor can name
+// and the line each is on. A file that is missing or in a language whose
+// declarations are not read has null.
+func symbols(repo, commit string, files []string) error {
+	tree, err := commitTree(context.Background(), repo, commit)
+	if err != nil {
+		return err
+	}
+	texts, err := tree.Read(files)
+	if err != nil {
+		return err
+	}
+	out := map[string]map[string]int{}
+	for _, f := range files {
+		out[f] = nil
+		if text, ok := texts[f]; ok {
+			if decls, known := archconform.Symbols(f, text); known {
+				out[f] = decls
+			}
+		}
+	}
+	return json.NewEncoder(os.Stdout).Encode(out)
 }
 
 func checkContract(c projectcontext.Contract, tree archconform.Tree) (checkOut, error) {

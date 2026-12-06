@@ -41,6 +41,11 @@ context.snapshot.drift.grouping={parts:12,largest_part:'<b>api</b>',largest_shar
 vm.runInContext('awDraw()',context);
 assert.equal($('aw-grouping').textContent,'12 parts · largest part (<b>api</b>) holds 21% of the source files · no use between directories was read');
 assert.equal($('aw-grouping').attrs['data-coarse'],'false');
+// Dependencies the code no longer uses are counted there, as out of date.
+context.snapshot.drift.sync=2;vm.runInContext('awDraw()',context);
+assert.ok($('aw-grouping').textContent.endsWith(' · 2 accepted dependencies are no longer used by the code (not a failure)'),$('aw-grouping').textContent);
+assert.equal($('aw-drift').attrs['data-state'],'PARTIAL','a sync item changed the state');
+delete context.snapshot.drift.sync;
 delete context.snapshot.drift;vm.runInContext('awDraw()',context);
 assert.equal($('aw-grouping').hidden,true,'grouping kept after the check went away');
 const svg=$('aw-views').children[0].children[0];assert.equal(svg.attrs.width,1200,'natural size shrank');

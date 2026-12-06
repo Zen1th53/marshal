@@ -100,5 +100,5 @@ func ExplainProjectContractSubmission(sub store.ProjectContractSubmission, err e
 	if len(problems) == 0 {
 		problems = append(problems, "a component path, dependency or required reference is malformed")
 	}
-	return fmt.Errorf("%w: %s; expected %s. Marshal writes dependencies and import connections itself. For a compound draft use parent on sub-blocks, protocol and access on the connections you state, and logic for sourced lifecycles", err, strings.Join(problems, "; "), projectContractSubmissionShape)
+	return fmt.Errorf("%w: %s; expected %s. Marshal writes dependencies and import connections itself. For a compound draft use parent on sub-blocks, protocol and access on the connections you state, and logic for sourced lifecycles. A lifecycle source and a source anchor name code that exists: path#Symbol (path#Type.Method for a method) or a file path", err, strings.Join(problems, "; "), projectContractSubmissionShape)
 }

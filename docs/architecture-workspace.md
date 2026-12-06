@@ -107,7 +107,8 @@ without running it. Each in-scope source file must belong to exactly one
 component. Code may use another component only through a declared
 dependency. Each active component needs at least one file. Each source anchor
 that starts with a path, such as `calc.go:1-4 package calc`, must name a file
-and lines that exist.
+and lines that exist. A compiled architecture names code by symbol instead
+(`calc.go#Add`); see "What the check notices after the code changes".
 
 Marshal reads imports from Go (with Go's own parser, resolving every `go.mod`
 in the repository), JavaScript, TypeScript, Vue, Svelte and Python. Comments
@@ -203,6 +204,49 @@ same draft over the same files always compiles the same.
 - **Labels.** The Board's architecture view and the review page mark what
   Marshal read as **Extracted from code** and a model's words as **Stated by
   a model**; a planned use is marked planned.
+
+### What the check notices after the code changes
+
+The check of a compiled architecture reads both directions: what the code
+does that the architecture does not allow, and what the architecture states
+that the code no longer does.
+
+- **A dependency the code no longer uses** is out of date, not wrong. It is
+  listed apart, as `unused_dependency`, in a sync list (`sync` in the JSON
+  report). It is never a failed rule and never an undecided one: the status
+  stays what it was and nothing is blocked, in Auto and in Manual alike.
+  `marshal architecture check` prints the list under "Out of date", and the
+  Board shows the count beside the status.
+- **An emptied part** is a failure, `emptied_part`: the part had source
+  files when the architecture was accepted and owns none now. A leftover
+  note or configuration file in its folder does not change that. A part
+  that never had a source file is planned, as before.
+- **Symbol anchors.** A source anchor or a lifecycle `source` names code as
+  `path#Symbol`, and a method as `path#Type.Method`
+  (`internal/store/db.go#DB.Query`). It holds while the file declares the
+  symbol, wherever in the file that is, so added or removed lines above it
+  change nothing. A renamed or deleted symbol, or a deleted file, is the
+  failure `missing_anchor`. Marshal stores no line for it; a line shown
+  beside it is read from the file at that moment. Go declarations are read
+  with Go's own parser (functions, methods, types with their fields and
+  interface methods, constants, variables). TypeScript, JavaScript and
+  Python are scanned with comments and strings masked: functions, classes
+  and their members, interfaces, types, enums, top-level values, values
+  assigned to a member (`app.handle = ...`), `def` and `class`. A symbol in
+  another language is refused at submit, because it cannot be checked.
+- **Submit refuses a reference that does not resolve, by name.** In a
+  compiled draft every source anchor and every lifecycle `source` must
+  start with `path#Symbol`, a `path:line` cite, or the path of a file or
+  directory of the project. An anchor that names no path, a file that is
+  not there, a symbol the file does not declare and a line past the end of
+  the file are each listed with the reason. A path written in backticks in
+  the purpose, a responsibility, an invariant, a prohibited change, a
+  stated connection or a lifecycle label must exist too; a path inside a
+  declared place where nothing is built yet is planned and is accepted.
+  Accept checks the references again.
+- **Legacy architectures** keep the rules they were accepted under: a
+  `path:line` cite must name lines that exist, any other anchor text is not
+  checked, and `#` has no meaning there.
 
 ### Marshal drafts the structure itself
 
@@ -318,8 +362,11 @@ JSON, so an outside scorer can compare Marshal's result with an independent
 truth (a language's own toolchain, run by the scorer, never by Marshal).
 `archbench dump <repo> <out.json>` extracts every import site of a commit
 and checks it under one part per directory; `archbench check <repo>
-<contract.json>` checks a contract; `archbench submit` compiles a draft and
-`archbench create <repo> <out.json>` drafts a structure-only architecture. It carries a small corpus of synthetic
+<contract.json>` checks a contract and prints the sync list; `archbench
+submit` compiles a draft; `archbench create <repo> <out.json>` drafts a
+structure-only architecture; `archbench uses` lists every use between parts
+with the import sites behind it; and `archbench symbols` lists the
+declarations a symbol anchor can name. It carries a small corpus of synthetic
 projects with a hand-written truth (`archbench fixtures`), and its tests hold
 the engine to that truth exactly: nothing wrong and nothing missed.
 

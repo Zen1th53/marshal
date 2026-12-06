@@ -139,6 +139,16 @@ func architectureReportText(r archconform.Report) string {
 			fmt.Fprintf(&b, "  - %s\n", f)
 		}
 	}
+	if len(r.Sync) > 0 {
+		fmt.Fprintf(&b, "Out of date (not a failure; the next revision drops them): %d\n", len(r.Sync))
+		for i, f := range r.Sync {
+			if i == architectureShown {
+				fmt.Fprintf(&b, "  and %d more\n", len(r.Sync)-architectureShown)
+				break
+			}
+			fmt.Fprintf(&b, "  %s: %s\n", f.Kind, f)
+		}
+	}
 	if r.UnownedOther > 0 {
 		fmt.Fprintf(&b, "Other files with no part (documentation, configuration; not a failure): %d\n", r.UnownedOther)
 	}

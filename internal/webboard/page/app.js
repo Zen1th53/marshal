@@ -1373,11 +1373,12 @@
     drift.setAttribute("data-state", driftState ? driftState.state : "");
     // Three figures beside the state, so a coarse grouping is seen for
     // what it is: one huge part, or parts that never meet, check little.
-    var grouping = $("aw-grouping"), g = driftState && driftState.grouping;
-    grouping.hidden = !g;
-    grouping.textContent = g ? [g.parts + (g.parts === 1 ? " part" : " parts"), "largest part" + (g.largest_part ? " (" + g.largest_part + ")" : "") + " holds " + g.largest_share + "% of the source files",
+    var grouping = $("aw-grouping"), g = driftState && driftState.grouping, unused = driftState && driftState.sync || 0;
+    grouping.hidden = !g && !unused;
+    grouping.textContent = (g ? [g.parts + (g.parts === 1 ? " part" : " parts"), "largest part" + (g.largest_part ? " (" + g.largest_part + ")" : "") + " holds " + g.largest_share + "% of the source files",
       g.directory_uses ? g.crossing_share + "% of uses between directories cross a part boundary" : "no use between directories was read",
-      g.structure_only ? "structure only: no part is described yet" : ""].filter(Boolean).join(" · ") : "";
+      g.structure_only ? "structure only: no part is described yet" : ""] : []).concat(
+      unused ? [unused + (unused === 1 ? " accepted dependency is" : " accepted dependencies are") + " no longer used by the code (not a failure)"] : []).filter(Boolean).join(" · ");
     grouping.setAttribute("data-coarse", g && (g.parts < 2 || g.largest_share >= 50) ? "true" : "false");
     var evidencePanel = $("aw-evidence"); evidencePanel.replaceChildren();
     if (awSnapshot.baseline) { var baseline = document.createElement("p"); baseline.textContent = "Baseline: " + awSnapshot.baseline.commit + " · dirty digest " + awSnapshot.baseline.dirty_digest + " · build tags " + (awSnapshot.baseline.build_tags || []).join(", "); evidencePanel.appendChild(baseline); }

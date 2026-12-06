@@ -85,7 +85,7 @@ func (m *Map) fileUses(s *Snapshot, owner string, facts *FileFacts, visit func(s
 
 // fileFindings are the undeclared uses and the undecided import sites of
 // one file owned by owner.
-func (m *Map) fileFindings(s *Snapshot, file, owner string, facts *FileFacts) (edges, unknowns []Finding) {
+func (m *Map) fileFindings(s *Snapshot, file, owner string, facts *FileFacts, observe func(used string)) (edges, unknowns []Finding) {
 	if facts == nil {
 		return nil, nil
 	}
@@ -101,6 +101,9 @@ func (m *Map) fileFindings(s *Snapshot, file, owner string, facts *FileFacts) (e
 	}
 	seen := map[string]bool{}
 	m.fileUses(s, owner, facts, func(site Import, used string) {
+		if observe != nil {
+			observe(used)
+		}
 		if seen[used] || m.Allowed(owner, used) {
 			return
 		}
@@ -146,7 +149,7 @@ func checkFilesExact(m *Map, files []string, taskParts []string, s *Snapshot, re
 			continue // deleted at the checked commit, or reported unread by the caller
 		}
 		facts := s.ExtractFile(f, text, ExtractOptions{})
-		edges, undecided := m.fileFindings(s, f, owner, &facts)
+		edges, undecided := m.fileFindings(s, f, owner, &facts, nil)
 		findings = append(findings, edges...)
 		unknowns = append(unknowns, undecided...)
 	}
@@ -218,7 +221,7 @@ func CheckChanged(m *Map, s *Snapshot, files, taskParts []string) (findings, unk
 			unknowns = append(unknowns, Finding{Kind: KindNoAdapter, File: f, Part: owner, Reason: language})
 			continue
 		}
-		edges, undecided := m.fileFindings(s, f, owner, facts[f])
+		edges, undecided := m.fileFindings(s, f, owner, facts[f], nil)
 		findings = append(findings, edges...)
 		unknowns = append(unknowns, undecided...)
 	}
@@ -257,6 +260,9 @@ func CheckExtraction(c projectcontext.Contract, x *Extraction) (Report, error) {
 	r := Report{Commit: s.commit, Contract: fmt.Sprintf("%s rev %d", c.ID, c.Revision), Snapshot: s.digest, Findings: []Finding{}, Unknown: []Finding{}, UnknownCounts: map[string]int{}, Languages: map[string]LanguageCount{}, UnimplementedParts: []string{}}
 	m := NewMap(c)
 	used := map[string]bool{}
+	// observed are the uses the code has; sources counts the source files
+	// each part owns, as the compile step counts them.
+	observed, sources := map[Pair]bool{}, map[string]int{}
 	for _, f := range s.files {
 		r.Files++
 		owner := m.Owner(f)
@@ -284,6 +290,7 @@ func CheckExtraction(c projectcontext.Contract, x *Extraction) (Report, error) {
 			r.Findings = append(r.Findings, Finding{Kind: KindUnowned, File: f})
 			continue
 		}
+		sources[owner]++
 		if !adapter {
 			r.Languages[language] = count
 			r.Unknown = append(r.Unknown, Finding{Kind: KindNoAdapter, File: f, Part: owner, Reason: language})
@@ -295,7 +302,7 @@ func CheckExtraction(c projectcontext.Contract, x *Extraction) (Report, error) {
 			r.Checked++
 		}
 		r.Languages[language] = count
-		edges, unknowns := m.fileFindings(s, f, owner, facts)
+		edges, unknowns := m.fileFindings(s, f, owner, facts, func(used string) { observed[Pair{owner, used}] = true })
 		r.Edges = append(r.Edges, edges...)
 		r.Unknown = append(r.Unknown, unknowns...)
 		if facts != nil && facts.Note != "" {
@@ -305,6 +312,19 @@ func CheckExtraction(c projectcontext.Contract, x *Extraction) (Report, error) {
 	r.Findings = append(r.Findings, r.Edges...)
 	for _, v := range c.Components {
 		if v.Removed {
+			continue
+		}
+		// A dependency the accepted architecture declares and no import
+		// uses any more is out of date, not wrong: it goes to the sync list.
+		for _, d := range v.Dependencies {
+			if !observed[Pair{v.ID, d}] {
+				r.Sync = append(r.Sync, Finding{Kind: KindUnusedDependency, Part: v.ID, Uses: d})
+			}
+		}
+		// A part that had source files when it was accepted and has none
+		// now was emptied, whatever other file is still there.
+		if v.SourceFiles > 0 && sources[v.ID] == 0 {
+			r.Findings = append(r.Findings, Finding{Kind: KindEmptiedPart, Part: v.ID, Reason: fmt.Sprintf("it had %d source file(s) when the architecture was accepted", v.SourceFiles)})
 			continue
 		}
 		if !used[v.ID] {
@@ -322,7 +342,13 @@ func CheckExtraction(c projectcontext.Contract, x *Extraction) (Report, error) {
 		}
 	}
 	if s.read != nil {
-		anchors, err := checkAnchors(c.SourceAnchors, s.files, s.read)
+		// A lifecycle's source is held like a source anchor: the file or
+		// the symbol it names must still be there.
+		cited := s.unresolvedAnchors(c.SourceAnchors)
+		for _, l := range c.Logic {
+			cited = append(cited, s.unresolvedAnchors([]string{l.Source})...)
+		}
+		anchors, err := checkAnchors(cited, s.files, s.read, true)
 		if err != nil {
 			return r, err
 		}
@@ -381,6 +407,10 @@ type Admission struct {
 	// code that is planned and not written yet, or a mistyped path. They
 	// are reported, never refused.
 	MissingPaths []string
+	// References are source anchors, lifecycle sources and paths quoted
+	// in the text that do not resolve in the tree. They are refused, each
+	// by name.
+	References []string
 }
 
 // Problems states every reason the contract is refused, or nil.
@@ -398,7 +428,11 @@ func (a Admission) Problems() []string {
 		}
 		out = append(out, fmt.Sprintf("%d source file(s) belong to no part: %s%s; add component paths covering %s", len(a.Unowned), strings.Join(show, ", "), more, strings.Join(coverageHints(a.Unowned), ", ")))
 	}
-	return out
+	show := a.References
+	if len(show) > 12 {
+		show = append(show[:12:12], fmt.Sprintf("and %d more references that do not resolve", len(a.References)-12))
+	}
+	return append(out, show...)
 }
 
 // coverageHints names, for unowned files, paths that would cover them: the
@@ -451,5 +485,10 @@ func Admit(c projectcontext.Contract, s *Snapshot) Admission {
 			a.Unowned = append(a.Unowned, f)
 		}
 	}
+	references, err := s.anchorProblems(c)
+	if err != nil {
+		references = []string{"the source anchors could not be read: " + err.Error()}
+	}
+	a.References = references
 	return a
 }

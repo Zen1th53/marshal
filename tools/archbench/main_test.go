@@ -205,6 +205,12 @@ func TestAdmitNamesWhatSubmitRefuses(t *testing.T) {
 	if got := strings.Join(out.Unowned, ","); got != "internal/text/testdata/sample.go,internal/text/text.go,third_party/forked/fork.go" {
 		t.Fatalf("unowned = %s", got)
 	}
+	// A reference that does not resolve is refused by name too.
+	c.SourceAnchors = []string{"tool.go#NoSuchSymbol", "doc/gen.go"}
+	if out, err = admitContract(c, tree); err != nil || !strings.Contains(strings.Join(out.Problems, "\n"), `source anchor "tool.go#NoSuchSymbol": tool.go declares no NoSuchSymbol`) || strings.Contains(strings.Join(out.Problems, "\n"), "doc/gen.go\"") {
+		t.Fatalf("problems = %v (%v)", out.Problems, err)
+	}
+	c.SourceAnchors = nil
 	x, err := archconform.Extract(tree, archconform.ExtractOptions{})
 	if err != nil {
 		t.Fatal(err)
@@ -278,6 +284,127 @@ func TestCreateDraftsEveryFixtureWithNoModel(t *testing.T) {
 			resubmitted, _, err := submitContract(draft, tree)
 			if err != nil || !resubmitted.Admitted || resubmitted.Added != 0 || resubmitted.Dropped != 0 || resubmitted.Bytes != out.Bytes {
 				t.Fatalf("submitting the draft changed it: %+v %v", resubmitted, err)
+			}
+		})
+	}
+}
+
+// TestCheckNoticesWhatStopsBeingTrueInEveryFixture is the mutation suite in
+// small: on every fixture the import sites behind each compiled dependency
+// are lines of the tree, removing them leaves that dependency in the sync
+// list and nothing else new, and deleting the source of a part is a failure
+// that names the part.
+func TestCheckNoticesWhatStopsBeingTrueInEveryFixture(t *testing.T) {
+	for _, name := range fixtureNames() {
+		t.Run(name, func(t *testing.T) {
+			_, tree := fixtureTree(t, name)
+			x, err := archconform.Extract(tree, archconform.ExtractOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, compiled, err := submitContract(PartitionContract(x.Snapshot().Sources()), tree)
+			if err != nil {
+				t.Fatal(err)
+			}
+			base, err := checkContract(compiled, tree)
+			if err != nil || len(base.Report.Sync) != 0 {
+				t.Fatalf("base: sync %v, %v", base.Report.Sync, err)
+			}
+			declared := map[archconform.Pair]bool{}
+			for _, v := range compiled.Components {
+				for _, d := range v.Dependencies {
+					declared[archconform.Pair{From: v.ID, To: d}] = true
+				}
+			}
+			uses := archconform.UseSites(compiled, x)
+			if len(uses) != len(declared) {
+				t.Fatalf("%d uses listed for %d dependencies", len(uses), len(declared))
+			}
+			texts, err := tree.Read(tree.Files)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, use := range uses {
+				if !declared[use.Pair] {
+					t.Fatalf("%s is listed and not declared", use.Pair)
+				}
+				// The tree without the import lines behind this use.
+				blank := map[string]map[int]bool{}
+				for _, site := range use.Sites {
+					lines := strings.Split(texts[site.File], "\n")
+					if site.Line < 1 || site.Line > len(lines) {
+						t.Fatalf("%s: site %+v is not a line of %s", use.Pair, site, site.File)
+					}
+					if blank[site.File] == nil {
+						blank[site.File] = map[int]bool{}
+					}
+					blank[site.File][site.Line] = true
+				}
+				mutated := tree
+				mutated.Read = func(paths []string) (map[string]string, error) {
+					out, err := tree.Read(paths)
+					for file, text := range out {
+						if drop := blank[file]; drop != nil {
+							lines := strings.Split(text, "\n")
+							for n := range drop {
+								lines[n-1] = ""
+							}
+							out[file] = strings.Join(lines, "\n")
+						}
+					}
+					return out, err
+				}
+				after, err := checkContract(compiled, mutated)
+				if err != nil {
+					t.Fatal(err)
+				}
+				found := false
+				for _, f := range after.Report.Sync {
+					found = found || f.Kind == archconform.KindUnusedDependency && f.Part == use.From && f.Uses == use.To
+				}
+				// A removed line may break a statement that spans lines; the
+				// file is then undecided, never silently clean.
+				if !found && after.Report.UnknownCounts[archconform.KindUnparsed] == base.Report.UnknownCounts[archconform.KindUnparsed] {
+					t.Errorf("%s: its imports were removed and it is not in the sync list: %+v", use.Pair, after.Report.Sync)
+				}
+				if len(after.Report.Findings) != len(base.Report.Findings) {
+					t.Errorf("%s: removing imports failed a rule: %+v", use.Pair, after.Report.Findings)
+				}
+			}
+			// Every source file of one part is gone.
+			var victim string
+			for _, v := range compiled.Components {
+				if v.SourceFiles > 0 {
+					victim = v.ID
+					break
+				}
+			}
+			if victim == "" {
+				return
+			}
+			m := archconform.NewMap(compiled)
+			emptied := tree
+			emptied.Files, emptied.Entries = nil, nil
+			for _, f := range tree.Files {
+				if m.Owner(f) != victim {
+					emptied.Files = append(emptied.Files, f)
+				}
+			}
+			for _, e := range tree.Entries {
+				if m.Owner(e.Path) != victim {
+					emptied.Entries = append(emptied.Entries, e)
+				}
+			}
+			after, err := checkContract(compiled, emptied)
+			if err != nil {
+				t.Fatal(err)
+			}
+			found := false
+			for _, f := range after.Report.Findings {
+				found = found || f.Kind == archconform.KindEmptiedPart && f.Part == victim
+			}
+			if !found || after.Report.Status != archconform.Drifted {
+				t.Fatalf("part %s was emptied: %s %+v", victim, after.Report.Status, after.Report.Findings)
 			}
 		})
 	}

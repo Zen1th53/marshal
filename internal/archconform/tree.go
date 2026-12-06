@@ -148,6 +148,11 @@ type Report struct {
 	// Grouping says how coarse the contract's grouping is (exact check
 	// only).
 	Grouping *Grouping `json:"grouping,omitempty"`
+	// Sync are accepted statements the code no longer needs, such as a
+	// dependency no import uses (exact check only). They are not failures
+	// and not unknowns: they never change the status and block nothing.
+	// The next revision drops them.
+	Sync []Finding `json:"sync,omitempty"`
 }
 
 // Failures counts the failed rules.
@@ -269,7 +274,7 @@ func CheckTree(c projectcontext.Contract, t Tree) (Report, error) {
 			r.Unknown = append(r.Unknown, Finding{Kind: KindUnimplemented, Part: v.ID})
 		}
 	}
-	anchors, err := checkAnchors(c.SourceAnchors, files, t.Read)
+	anchors, err := checkAnchors(c.SourceAnchors, files, t.Read, false)
 	if err != nil {
 		return r, err
 	}
@@ -537,7 +542,7 @@ const malformedAnchor = "the line reference is malformed (lines start at 1 and a
 
 // checkAnchors resolves each source anchor that names a path. An anchor that
 // names none is unknown, never a pass.
-func checkAnchors(anchors, files []string, read func([]string) (map[string]string, error)) ([]Finding, error) {
+func checkAnchors(anchors, files []string, read func([]string) (map[string]string, error), symbols bool) ([]Finding, error) {
 	if len(anchors) == 0 {
 		return nil, nil
 	}
@@ -547,7 +552,16 @@ func checkAnchors(anchors, files []string, read func([]string) (map[string]strin
 	}
 	var paths []string
 	cites := map[string]Cite{}
+	type symbolRef struct{ file, symbol string }
+	refs := map[string]symbolRef{}
 	for _, a := range anchors {
+		if file, symbol, ok := ParseSymbolAnchor(anchorHead(a)); ok && symbols {
+			refs[a] = symbolRef{file, symbol}
+			if present[file] {
+				paths = append(paths, file)
+			}
+			continue
+		}
 		if c, ok := AnchorCite(a); ok {
 			cites[a] = c
 			if present[c.Path] {
@@ -564,9 +578,18 @@ func checkAnchors(anchors, files []string, read func([]string) (map[string]strin
 	}
 	var out []Finding
 	for _, a := range anchors {
+		if ref, ok := refs[a]; ok {
+			text, readable := texts[ref.file]
+			if f := symbolFinding(a, ref.file, ref.symbol, text, present[ref.file], readable); f != nil {
+				out = append(out, *f)
+			}
+			continue
+		}
 		c, ok := cites[a]
 		if !ok {
-			if MalformedCite(anchorHead(a)) {
+			if symbols && malformedSymbol(anchorHead(a)) {
+				out = append(out, Finding{Kind: KindMissingAnchor, File: a, Reason: malformedSymbolAnchor})
+			} else if MalformedCite(anchorHead(a)) {
 				out = append(out, Finding{Kind: KindMissingAnchor, File: a, Reason: malformedAnchor})
 			} else {
 				out = append(out, Finding{Kind: KindUnverifiedAnchor, File: a})
@@ -586,7 +609,9 @@ func checkAnchors(anchors, files []string, read func([]string) (map[string]strin
 }
 
 // CheckAnchors resolves a contract's source anchors against one reader of
-// the files they name; exists reports whether a path is a file there.
+// the files they name; exists reports whether a path is a file there. It
+// reads the path:line form only: symbol anchors belong to a compiled
+// contract, whose admission and exact check resolve them.
 func CheckAnchors(anchors []string, read Source) (missing, unverified []Finding) {
 	for _, a := range anchors {
 		c, ok := AnchorCite(a)

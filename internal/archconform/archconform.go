@@ -36,6 +36,13 @@ const (
 	// KindMissingPath is a path an active part of a compiled contract
 	// declares that matches no file of the tree.
 	KindMissingPath = "missing_path"
+
+	// KindEmptiedPart is a failure: a part the accepted architecture
+	// counted source files in owns none now.
+	KindEmptiedPart = "emptied_part"
+	// KindUnusedDependency is a sync item, never a failure or an unknown:
+	// an accepted dependency no import uses any more.
+	KindUnusedDependency = "unused_dependency"
 )
 
 // Finding is one place where code and architecture disagree, or where a
@@ -73,6 +80,10 @@ func (f Finding) String() string {
 		return "the accepted architecture declares no dependency and predates explicit allow-lists: uses of another part already in the code are only recorded, a hand-in, merge or delivery that adds one is returned, and the next accepted revision makes the lists explicit"
 	case KindUnimplemented:
 		return fmt.Sprintf("part %s has no file", f.Part)
+	case KindEmptiedPart:
+		return fmt.Sprintf("part %s has no source file left: %s", f.Part, f.Reason)
+	case KindUnusedDependency:
+		return fmt.Sprintf("%s → %s is declared and no import uses it any more", f.Part, f.Uses)
 	case KindUnverifiedAnchor:
 		return fmt.Sprintf("source anchor %q names no file to check", f.File)
 	case KindUnresolvedImport:

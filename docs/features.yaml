@@ -4075,6 +4075,9 @@ features:
       - internal/architectureworkspace/projection.go
       - internal/archconform/compile.go
       - internal/archconform/skeleton.go
+      - internal/archconform/anchor.go
+      - internal/archconform/sites.go
+      - internal/cli/architecture_check.go
       - internal/app/architecture_create.go
       - internal/app/architecture_create_extreme.go
       - internal/tui/architecture_create_extreme.go
@@ -4090,6 +4093,17 @@ features:
       - internal/app.TestStructureDraftBecomesTheArchitectureWithNoModel
       - internal/cli.TestArchitectureCreatePrintsTheStructureDraft
       - internal/tui.TestStructureNamingMessageQuotesThePartsAsData
+      - internal/archconform.TestSymbolsOfEachLanguage
+      - internal/archconform.TestSymbolAnchorsFollowTheSymbolNotTheLine
+      - internal/archconform.TestSubmitRefusesReferencesThatDoNotResolve
+      - internal/archconform.TestUnusedDependencyIsASyncItemNeverAFailure
+      - internal/archconform.TestEmptiedPartIsAFailure
+      - internal/archconform.TestLifecycleSourcesAreCheckedAndLegacyContractsAreNot
+      - internal/archconform.TestUseSitesAreTheImportsBehindEveryCompiledDependency
+      - internal/app.TestSubmitRefusesReferencesThatDoNotResolveByName
+      - internal/app.TestUnusedDependencyIsCountedAndChangesNoStatus
+      - internal/app.TestEmptiedPartFailsTheWholeTreeCheck
+      - internal/cli.TestArchitectureReportText
       - internal/archconform.TestCompileWritesTheFactsFromTheCode
       - internal/archconform.TestCompileAgreesWithTheCheckOnRandomGroupings
       - internal/archconform.TestCompiledContractDoesNotWidenThroughAncestors

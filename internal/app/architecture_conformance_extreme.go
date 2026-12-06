@@ -270,6 +270,11 @@ type ArchitectureConformance struct {
 	// StructureOnly that no part is described yet.
 	Grouping      *archconform.Grouping `json:"grouping,omitempty"`
 	StructureOnly bool                  `json:"structure_only,omitempty"`
+	// Sync are accepted statements the code no longer needs, such as a
+	// dependency no import uses: out of date, never a failure. SyncCount
+	// counts all of them; Sync shows the first.
+	Sync      []archconform.Finding `json:"sync,omitempty"`
+	SyncCount int                   `json:"sync_count,omitempty"`
 }
 
 const (
@@ -358,7 +363,8 @@ func (r *Runtime) checkArchitectureConformance(ctx context.Context, contract pro
 		DeclaresDependencies: m.DeclaresDependencies(), EnforcesDependencies: m.EnforcesDependencies(),
 		Findings: []archconform.Finding{}, Failures: report.Failures(), UnknownCounts: report.UnknownCounts,
 		UnimplementedParts: report.UnimplementedParts, InScopeFiles: report.InScope, CheckedFiles: report.Checked, Legacy: report.Legacy,
-		Grouping: report.Grouping, StructureOnly: archconform.StructureOnly(contract)}
+		Grouping: report.Grouping, StructureOnly: archconform.StructureOnly(contract), SyncCount: len(report.Sync)}
+	out.Sync = report.Sync[:min(len(report.Sync), conformanceFindingLimit)]
 	// Dependency findings keep their place in Findings; for a legacy
 	// contract they are shown as before but decide nothing.
 	shown := append([]archconform.Finding(nil), report.Edges...)

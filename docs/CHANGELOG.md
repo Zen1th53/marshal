@@ -13,6 +13,25 @@
   as structure only; the Marshal is asked to name and describe the parts and
   may merge sibling parts. `marshal architecture create` prints the draft
   and `--register` makes it the pending architecture.
+- **The check reads both directions.** A dependency the accepted
+  architecture declares and no import uses any more is listed as
+  `unused_dependency` in a new sync list: out of date, never a failure. It
+  does not change the status and blocks nothing; `marshal architecture
+  check` prints it under "Out of date" and the Board shows the count. A
+  part that had source files when it was accepted and has none now is the
+  failure `emptied_part`, even when another file is left in its folder.
+- **Symbol anchors.** A source anchor or a lifecycle source of a new
+  architecture names code as `path#Symbol` (`path#Type.Method` for a
+  method). It follows the symbol, so lines added above it change nothing,
+  and a renamed or deleted symbol is the failure `missing_anchor`. Go is
+  read with Go's parser; TypeScript, JavaScript and Python declarations are
+  scanned with comments and strings masked.
+- **Submit refuses a reference that does not resolve, by name.** In a new
+  architecture an anchor that names no path, a file or symbol that is not
+  there, a lifecycle source that is neither, and a path in backticks that
+  does not exist are each listed with the reason. Before, an anchor that
+  named no path was dropped unchecked. Architectures accepted earlier keep
+  their `path:line` rules.
 - **Three figures show a coarse grouping.** The Board's architecture view
   and `marshal architecture check` show the number of parts, the share of
   the source files the largest part holds, and the share of the uses between

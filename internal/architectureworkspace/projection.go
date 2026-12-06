@@ -89,6 +89,9 @@ type Drift struct {
 	// Grouping is shown beside the state, so a coarse grouping is seen
 	// for what it is: a contract with one huge part checks little.
 	Grouping *Grouping `json:"grouping,omitempty"`
+	// Sync counts accepted statements the code no longer needs, such as a
+	// dependency no import uses. They are out of date, not failures.
+	Sync int `json:"sync,omitempty"`
 }
 
 // Grouping is three figures of the accepted architecture at the checked
