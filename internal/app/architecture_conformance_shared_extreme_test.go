@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Zen1th53/marshal/internal/archconform"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
@@ -102,6 +103,61 @@ func TestHandInThatUsesASharedFileWithNoLinkIsStillReturned(t *testing.T) {
 	err = s.architectureHandIn(t.Context(), marshal.Task{PlanTaskID: "top-words-test", BaseCommit: base, Files: []string{"test/topWords.test.js"}}, marshal.HandIn{ResultCommit: head, FilesTouched: []string{"bin/run.js"}})
 	if err == nil || !strings.Contains(err.Error(), "bin/run.js belongs to part cli, outside this task's parts (test-top-words)") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestCompiledArchitectureRefusesSharedFileAndPassesTheTestOnlyHandIn(t *testing.T) {
+	s, dir := wordCountRuntime(t)
+	ctx := t.Context()
+	accepted, err := s.runtime.store.ReadAcceptedProjectContract(ctx, s.runtime.ProjectContractBinding())
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := accepted.Contract
+	next.Revision++
+	next.SupersedesDigest = accepted.Digest
+	next.RevisionReason = "Compile the word-count architecture"
+	next = s.runtime.ExplicitDependencyDraft(ctx, next)
+	if err := s.runtime.ValidateProjectContractSubmission(ctx, next); err == nil ||
+		!strings.Contains(err.Error(), `path "index.js" is listed by two parts, "count-words" and "top-words"`) {
+		t.Fatalf("shared compiled path was not refused by name: %v", err)
+	}
+
+	// One part owns the module and another owns its tests. The tests'
+	// existing import gives the compiled contract the dependency it needs.
+	next.Components = append([]projectcontext.Component(nil), next.Components...)
+	for i := range next.Components {
+		part := &next.Components[i]
+		switch part.ID {
+		case "library", "tests":
+		default:
+			part.Removed = true
+			part.Dependencies = nil
+		}
+	}
+	compiled, compilation := compileDraft(t, s.runtime, next)
+	if err := s.runtime.ValidateCompiledProjectContract(ctx, compiled, compilation); err != nil {
+		t.Fatalf("equivalent compiled layout could not be submitted: %v", err)
+	}
+	acceptWatchContract(t, s.runtime, compiled, "compiled-word-count")
+	base := gitTest(t, dir, "rev-parse", "HEAD")
+	const testFile = "test/topWords.test.js"
+	writeRepoFile(t, dir, testFile, "const { topWords } = require('../index.js');\n")
+	gitTest(t, dir, "add", testFile)
+	gitTest(t, dir, "commit", "-m", "add the top-words test")
+	head := gitTest(t, dir, "rev-parse", "HEAD")
+	task := marshal.Task{PlanTaskID: "top-words-test", BaseCommit: base, Files: []string{testFile}}
+	h := marshal.HandIn{ResultCommit: head, FilesTouched: []string{testFile}}
+	if err := autoHandIn(t, s, task, h); err != nil {
+		t.Fatalf("Auto returned a test-only hand-in: %v", err)
+	}
+	gate, err := s.runtime.checkArchitectureChange(ctx, dir, base, head)
+	if err != nil || len(gate.Blocking) != 0 {
+		t.Fatalf("change gate = %v, %v", gate.Blocking, err)
+	}
+	report, err := s.runtime.ArchitectureConformance(ctx, head)
+	if err != nil || report.Legacy || report.Status != archconform.Verified {
+		t.Fatalf("compiled report = %+v, %v", report, err)
 	}
 }
 

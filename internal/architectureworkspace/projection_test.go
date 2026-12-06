@@ -209,3 +209,36 @@ func TestNestedAreasAndRootFallback(t *testing.T) {
 		}
 	}
 }
+
+// A compiled architecture's details say where each statement comes from:
+// what Marshal extracted and what a model stated. The labels pass through
+// redaction; the imported names are redacted like any other text.
+func TestCompiledDetailsKeepTheirLabelsThroughRedaction(t *testing.T) {
+	c := projectcontext.Contract{FormatVersion: projectcontext.FormatVersion, ID: "shop", Revision: 1, Purpose: "A shop", ExplicitDependencies: true,
+		Project:  projectcontext.ProjectBinding{CanonicalID: "repository", StorageID: "repository"},
+		Compiled: &projectcontext.Compiled{Engine: 1, Snapshot: "sha256:x"}, Invariants: []string{"orders are never lost"},
+		Components: []projectcontext.Component{
+			{ID: "web", Responsibility: "Serve pages", Paths: []string{"web"}, Dependencies: []string{"store"}, SourceFiles: 3},
+			{ID: "store", Responsibility: "Keep orders", Paths: []string{"store"}, SourceFiles: 2},
+			{ID: "mail", Responsibility: "Send receipts", Paths: []string{"mail"}, SourceFiles: 1},
+		},
+		Connections: []projectcontext.Connection{
+			{From: "web", To: "store", Carries: "SaveOrder, SECRET-VALUE", Protocol: "import", Kind: projectcontext.ConnectionImport},
+			{From: "store", To: "mail", Carries: "receipt requests", Protocol: "queue", Access: "W", Kind: projectcontext.ConnectionRuntime},
+		}}
+	c, err := c.Canonical()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := ProjectDiagram(c, nil)
+	s.RedactDetails(func(text string) string { return strings.ReplaceAll(text, "SECRET-VALUE", "[redacted]") })
+	if got := s.Connections["web--store"]; got.Origin != projectcontext.OriginExtracted || got.Imports != "SaveOrder, [redacted]" || got.Stated || got.Carries != "" {
+		t.Fatalf("extracted connection lost its label: %#v", got)
+	}
+	if got := s.Connections["store--mail"]; got.Origin != projectcontext.OriginStated || !got.Stated || got.Carries != "receipt requests" || got.Imports != "" {
+		t.Fatalf("stated connection lost its label: %#v", got)
+	}
+	if got := s.Parts["web"]; !got.Compiled || got.SourceFiles != 3 {
+		t.Fatalf("part lost the compiled mark: %#v", got)
+	}
+}

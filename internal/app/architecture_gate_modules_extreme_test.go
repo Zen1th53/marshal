@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/archconform"
+	"github.com/Zen1th53/marshal/internal/archtree"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
@@ -81,7 +82,7 @@ func TestGatesBlockAnOversizedChangedFile(t *testing.T) {
 	r, dir := conformanceRuntime(t, true)
 	s := &MarshalService{runtime: r, Repository: dir}
 	base := gitTest(t, dir, "rev-parse", "HEAD")
-	writeRepoFile(t, dir, "internal/store/big.go", storeUsesAPI+"// "+strings.Repeat("x", conformanceByteLimit)+"\n")
+	writeRepoFile(t, dir, "internal/store/big.go", storeUsesAPI+"// "+strings.Repeat("x", archtree.ImportByteLimit)+"\n")
 	gitTest(t, dir, "add", "internal/store/big.go")
 	gitTest(t, dir, "commit", "-m", "big")
 	head := gitTest(t, dir, "rev-parse", "HEAD")
@@ -97,6 +98,47 @@ func TestGatesBlockAnOversizedChangedFile(t *testing.T) {
 	blobs, err := readArchitectureBlobs(t.Context(), dir, head, []string{"internal/store/big.go", "internal/store/s.go", "internal/missing.go"}, conformanceByteLimit)
 	if err != nil || blobs.Unread["internal/store/big.go"] == "" || blobs.Texts["internal/store/s.go"] == "" || len(blobs.Texts) != 1 || len(blobs.Unread) != 1 {
 		t.Fatalf("blobs = %d texts %v unread, %v", len(blobs.Texts), blobs.Unread, err)
+	}
+}
+
+// Changed files above the ordinary text limit still contribute imports when
+// the legacy gate streams them. Each changed file is checked once.
+func TestGateReadsMultipleLargeChangedFiles(t *testing.T) {
+	r, dir := conformanceRuntime(t, true)
+	pad := "// " + strings.Repeat("x", conformanceByteLimit) + "\n"
+	files := []string{"internal/store/a.go", "internal/store/b.go", "internal/store/c.go", "internal/store/notes.txt", "outside/d.go"}
+	for _, f := range files[:3] {
+		writeRepoFile(t, dir, f, storeUsesAPI+pad)
+	}
+	writeRepoFile(t, dir, files[3], "notes\n")
+	writeRepoFile(t, dir, files[4], "package outside\n"+pad)
+	gitTest(t, dir, "add", "-A", "internal", "outside")
+	gitTest(t, dir, "commit", "-m", "three files use api")
+	head := gitTest(t, dir, "rev-parse", "HEAD")
+	accepted, err := r.store.ReadAcceptedProjectContract(t.Context(), r.ProjectContractBinding())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := archconform.NewMap(accepted.Contract)
+	_, modules, err := architectureCommitModules(t.Context(), dir, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	findings, unknowns, err := architectureCheckFiles(t.Context(), dir, m, head, files, nil, modules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(unknowns) != 0 || len(findings) != 4 {
+		t.Fatalf("findings = %v, unknowns = %v", findings, unknowns)
+	}
+	for i, file := range files[:3] {
+		f := findings[i]
+		if f.File != file || f.Kind != archconform.KindUndeclaredDependency || f.Uses != "api" {
+			t.Fatalf("unexpected dependency finding for %s: %v", file, f)
+		}
+	}
+	if f := findings[3]; f.File != files[4] || f.Kind != archconform.KindUnowned {
+		t.Fatalf("unexpected ownership finding: %v", f)
 	}
 }
 

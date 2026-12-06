@@ -12,7 +12,7 @@ import (
 
 // projectContractSubmissionShape is the exact proposal the runtime admits
 // through marshal_project_contract_submit, stated for the Marshal.
-const projectContractSubmissionShape = `{"action":"project-contract","expected_version":<current_version from marshal_project_contract_inventory>,"contract":{"format_version":1,"project":<project from the inventory>,"id":"<contract id>","revision":<expected_version+1>,"purpose":"...","components":[{"id":"...","responsibility":"...","paths":["<repo path>"],"dependencies":["<component id>"],"covers":["<goal success criterion or confirmed requirement text>"]}],"connections":[{"from":"<component id>","to":"<dependency id>","carries":"<what flows over this connection>"}],"invariants":["..."],"required":[<one ref per inventory entry that must stay mandatory, else []>],"reviewed_inventory_digest":"<completeness_digest from the last inventory page>"}}`
+const projectContractSubmissionShape = `{"action":"project-contract","expected_version":<current_version from marshal_project_contract_inventory>,"contract":{"format_version":1,"project":<project from the inventory>,"id":"<contract id>","revision":<expected_version+1>,"purpose":"...","components":[{"id":"...","responsibility":"...","paths":["<repo path no other component lists>"],"planned_dependencies":["<component id this one will use once the goal's work is built; leave out when there is none>"],"covers":["<goal success criterion or confirmed requirement text>"]}],"connections":[{"from":"<component id>","to":"<component id>","carries":"<what flows over this connection>"}],"invariants":["..."],"required":[<one ref per inventory entry that must stay mandatory, else []>],"reviewed_inventory_digest":"<completeness_digest from the last inventory page>"}}`
 
 // explainProjectContractSubmission names what makes a contract draft
 // inadmissible. A bare "required context invalid" left the Marshal guessing
@@ -80,6 +80,13 @@ func ExplainProjectContractSubmission(sub store.ProjectContractSubmission, err e
 				problems = append(problems, fmt.Sprintf("component %q depends on %q, which is not a component id in this contract", component.ID, dep))
 			}
 		}
+		for _, dep := range component.PlannedDependencies {
+			if dep == component.ID {
+				problems = append(problems, fmt.Sprintf("component %q cannot plan to depend on itself", component.ID))
+			} else if _, ok := ids[dep]; !ok {
+				problems = append(problems, fmt.Sprintf("component %q plans to use %q, which is not a component id in this contract", component.ID, dep))
+			}
+		}
 	}
 	if len(c.Invariants) == 0 {
 		problems = append(problems, "contract.invariants needs at least one invariant")
@@ -93,5 +100,5 @@ func ExplainProjectContractSubmission(sub store.ProjectContractSubmission, err e
 	if len(problems) == 0 {
 		problems = append(problems, "a component path, dependency or required reference is malformed")
 	}
-	return fmt.Errorf("%w: %s; expected %s. For a compound draft use parent on sub-blocks, protocol and access on connections, and logic for sourced lifecycles", err, strings.Join(problems, "; "), projectContractSubmissionShape)
+	return fmt.Errorf("%w: %s; expected %s. Marshal writes dependencies and import connections itself. For a compound draft use parent on sub-blocks, protocol and access on the connections you state, and logic for sourced lifecycles. A lifecycle source and a source anchor name code that exists: path#Symbol (path#Type.Method for a method) or a file path", err, strings.Join(problems, "; "), projectContractSubmissionShape)
 }

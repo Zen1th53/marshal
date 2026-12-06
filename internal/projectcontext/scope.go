@@ -71,7 +71,7 @@ func ScopeOf(c Contract, selected []string) Scope {
 	}
 	for id, v := range byID {
 		if own[id] || containers[id] {
-			for _, d := range v.Dependencies {
+			for _, d := range v.Uses() {
 				if _, ok := byID[d]; ok && !own[d] && !containers[d] {
 					deps[d] = true
 				}
@@ -82,7 +82,7 @@ func ScopeOf(c Contract, selected []string) Scope {
 		if own[id] {
 			continue
 		}
-		for _, d := range v.Dependencies {
+		for _, d := range v.Uses() {
 			for target := range own {
 				if contains(d, target) {
 					consumers[id] = true

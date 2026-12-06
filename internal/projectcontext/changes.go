@@ -21,9 +21,33 @@ type ComponentChange struct {
 	Before *Component `json:"before,omitempty"`
 }
 
-// ContractConnection is the drawing's view of a connection: a typed
-// Contract.Connections entry, or a bare dependency with empty Carries.
-type ContractConnection = Connection
+// ContractConnection is the drawing's view of the connection between two
+// parts, one per pair. In a legacy contract it is the typed
+// Contract.Connections entry, or a bare dependency with empty Carries. In a
+// compiled contract it joins what Marshal extracted for the pair with what a
+// model stated for it, and says which is which: the embedded Connection is
+// the model's statement when there is one (Kind runtime), else Marshal's
+// import connection.
+type ContractConnection struct {
+	Connection
+	// Origin says where a compiled contract's connection comes from; a
+	// legacy contract's connection has none.
+	Origin string `json:"origin,omitempty"`
+	// Imports is what Marshal extracted for the pair: the imported names
+	// the code uses most. Only an extracted connection has it.
+	Imports string `json:"imports,omitempty"`
+}
+
+const (
+	// OriginExtracted is a dependency Marshal read from the code's imports.
+	OriginExtracted = "extracted"
+	// OriginPlanned is a use stated as planned that the code does not have
+	// yet.
+	OriginPlanned = "planned"
+	// OriginStated is a runtime connection a model or the owner states;
+	// no import stands behind it.
+	OriginStated = "stated"
+)
 
 func (c Connection) ID() string { return c.From + "--" + c.To }
 
@@ -39,22 +63,63 @@ type Changes struct {
 	Connections  []ConnectionChange `json:"connections"`
 }
 
-// ContractConnections lists every drawn connection: each Contract.Connections
-// entry, plus each dependency that has none, with an empty (undescribed)
-// Carries so legacy contracts stay visible.
+// ContractConnections lists every drawn connection, one per pair of parts.
+// A legacy contract draws each Contract.Connections entry, plus each
+// dependency that has none, with an empty (undescribed) Carries so it stays
+// visible. A compiled contract draws every dependency Marshal extracted,
+// every planned dependency and every stated runtime connection.
 func ContractConnections(c Contract) []ContractConnection {
 	byID := map[string]ContractConnection{}
-	for _, edge := range c.Connections {
-		byID[edge.ID()] = edge
-	}
-	for _, part := range c.Components {
-		if part.Removed {
-			continue
+	if c.Compiled != nil {
+		stated, imports := map[string]Connection{}, map[string]Connection{}
+		for _, edge := range c.Connections {
+			if edge.Kind == ConnectionImport {
+				imports[edge.ID()] = edge
+			} else {
+				stated[edge.ID()] = edge
+			}
 		}
-		for _, dep := range part.Dependencies {
-			edge := ContractConnection{From: part.ID, To: dep}
-			if _, found := byID[edge.ID()]; !found {
-				byID[edge.ID()] = edge
+		draw := func(from, to, origin string) {
+			edge := ContractConnection{Connection: Connection{From: from, To: to}, Origin: origin}
+			if extracted, found := imports[edge.ID()]; found && origin == OriginExtracted {
+				edge.Connection, edge.Imports = extracted, extracted.Carries
+			}
+			if said, found := stated[edge.ID()]; found {
+				edge.Connection = said
+			}
+			byID[edge.ID()] = edge
+		}
+		for _, part := range c.Components {
+			if part.Removed {
+				continue
+			}
+			for _, dep := range part.Dependencies {
+				draw(part.ID, dep, OriginExtracted)
+			}
+			for _, dep := range part.PlannedDependencies {
+				if _, drawn := byID[Connection{From: part.ID, To: dep}.ID()]; !drawn {
+					draw(part.ID, dep, OriginPlanned)
+				}
+			}
+		}
+		for id, edge := range stated {
+			if _, drawn := byID[id]; !drawn {
+				byID[id] = ContractConnection{Connection: edge, Origin: OriginStated}
+			}
+		}
+	} else {
+		for _, edge := range c.Connections {
+			byID[edge.ID()] = ContractConnection{Connection: edge}
+		}
+		for _, part := range c.Components {
+			if part.Removed {
+				continue
+			}
+			for _, dep := range part.Dependencies {
+				edge := ContractConnection{Connection: Connection{From: part.ID, To: dep}}
+				if _, found := byID[edge.ID()]; !found {
+					byID[edge.ID()] = edge
+				}
 			}
 		}
 	}
@@ -112,7 +177,10 @@ func ContractChanges(accepted, proposed Contract) Changes {
 		entry := ConnectionChange{ContractConnection: edge, Change: ChangeNew}
 		if before, found := oldEdges[edge.ID()]; found {
 			entry.Change = ChangeExisting
-			if before.Carries != edge.Carries || before.Protocol != edge.Protocol || before.Access != edge.Access {
+			// Where a connection comes from is compared between two compiled
+			// revisions only: adopting the compiled rules changes no
+			// connection by itself.
+			if before.Carries != edge.Carries || before.Protocol != edge.Protocol || before.Access != edge.Access || (before.Origin != "" && edge.Origin != "" && before.Origin != edge.Origin) {
 				entry.Change, entry.Before = ChangeChanged, &before
 			}
 		}

@@ -155,6 +155,8 @@ func TestTeamCommandPayloadsCarryNoPath(t *testing.T) {
 		cmd("team/session.import.request", "0123456789abcdef", SettingPayload{}),
 		cmd("team/architecture.open", "architecture", SettingPayload{}),
 		cmd("team/telemetry.choose", "telemetry", SettingPayload{Value: "off"}),
+		cmd("team/architecture.sync", "architecture", SettingPayload{Value: "review"}),
+		cmd("team/architecture.sync", "architecture", SettingPayload{Value: "allow"}),
 	} {
 		if !validCommandTarget(c) || !validTeamPayload(c) {
 			t.Errorf("%s was refused", c.Op)
@@ -168,6 +170,9 @@ func TestTeamCommandPayloadsCarryNoPath(t *testing.T) {
 		cmd("team/provider.signin.start", "agy", SettingPayload{Provider: "agy", Value: "token"}),
 		cmd("team/architecture.open", "architecture", SettingPayload{Value: "http://127.0.0.1/?token=x"}),
 		cmd("team/telemetry.choose", "telemetry", SettingPayload{Value: "maybe"}),
+		cmd("team/architecture.sync", "architecture", SettingPayload{}),
+		cmd("team/architecture.sync", "architecture", SettingPayload{Value: "api:store"}),
+		cmd("team/architecture.sync", "architecture", SettingPayload{Value: "allow", Provider: "claude"}),
 		cmd("team/unknown", "x", SettingPayload{}),
 	} {
 		if validTeamPayload(c) {

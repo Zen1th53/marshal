@@ -30,7 +30,42 @@ assert.ok($('aw-drift').textContent.startsWith('DRIFTED · 1 drift finding'),$('
 context.snapshot.drift={state:'PARTIAL',reason:'No drift found.',head_findings:0,manual_findings:0};
 vm.runInContext('awDraw()',context);
 assert.equal($('aw-drift').attrs['data-state'],'PARTIAL');assert.ok(!/verified/i.test($('aw-drift').textContent.split(' · ')[0]));
+// Three figures beside the state show how coarse the grouping is.
+assert.equal($('aw-grouping').hidden,true,'grouping shown without figures');
+context.snapshot.drift.grouping={parts:14,largest_part:'store',largest_share:62,crossing_share:40,directory_uses:120,structure_only:true};
+vm.runInContext('awDraw()',context);
+assert.equal($('aw-grouping').hidden,false);
+assert.equal($('aw-grouping').textContent,'14 parts · largest part (store) holds 62% of the source files · 40% of uses between directories cross a part boundary · structure only: no part is described yet');
+assert.equal($('aw-grouping').attrs['data-coarse'],'true');
+context.snapshot.drift.grouping={parts:12,largest_part:'<b>api</b>',largest_share:21,crossing_share:0,directory_uses:0};
+vm.runInContext('awDraw()',context);
+assert.equal($('aw-grouping').textContent,'12 parts · largest part (<b>api</b>) holds 21% of the source files · no use between directories was read');
+assert.equal($('aw-grouping').attrs['data-coarse'],'false');
+// Dependencies the code no longer uses are counted there, as out of date.
+context.snapshot.drift.sync=2;vm.runInContext('awDraw()',context);
+assert.ok($('aw-grouping').textContent.endsWith(' · 2 accepted dependencies are no longer used by the code (not a failure)'),$('aw-grouping').textContent);
+assert.equal($('aw-drift').attrs['data-state'],'PARTIAL','a sync item changed the state');
+delete context.snapshot.drift.sync;
+// The offer of a generated revision says what it would settle; its buttons
+// come from the action the Board offers, and a new use stays the owner's.
+assert.equal($('aw-revision').hidden,true,'offer shown with nothing to settle');
+const offered=[];context.teamButton=(cap,label,value)=>{offered.push([cap.op,label,value]);return new Element('button');};
+context.snapshot.drift.revision={unused:2,emptied:1,unowned:3,anchors:1};vm.runInContext('awDraw()',context);
+assert.equal($('aw-revision').hidden,false);
+assert.equal($('aw-revision-text').textContent,'The code moved on from the accepted architecture. Marshal can write the next revision from the code, with no model: it keeps the grouping, names and texts and drops 2 dependencies no import uses any more, removes 1 part with no source file left, adds parts for 3 source files no part owns, marks 1 cited place that is gone for review. You review the revision before any Accept; nothing changes until then.');
+assert.equal($('aw-revision-acts').children.length,0,'a button with no action offered');
+vm.runInContext('awSyncCap={op:"team/architecture.sync",target:{kind:"team",id:"architecture"}};awDraw()',context);
+assert.deepEqual(offered,[['team/architecture.sync','Review generated revision','review']]);
+offered.length=0;context.snapshot.drift.revision={new_uses:2,unused:1};vm.runInContext('awDraw()',context);
+assert.ok($('aw-revision-text').textContent.includes("2 uses of another part are not allowed by the accepted architecture. That is your decision, not Marshal's: allow them in the revision, or return the change to the worker."),$('aw-revision-text').textContent);
+assert.deepEqual(offered,[['team/architecture.sync','List the new uses','review'],['team/architecture.sync','Allow them and review generated revision','allow']]);
+offered.length=0;context.snapshot.drift.revision={adoption:true};vm.runInContext('awDraw()',context);
+assert.ok($('aw-revision-text').textContent.startsWith('This architecture was accepted before Marshal held architectures to exact ownership.'),$('aw-revision-text').textContent);
+assert.deepEqual(offered,[['team/architecture.sync','Review generated revision','review']]);
+delete context.snapshot.drift.revision;vm.runInContext('awSyncCap=null;awDraw()',context);
+assert.equal($('aw-revision').hidden,true,'offer kept after the code matched again');
 delete context.snapshot.drift;vm.runInContext('awDraw()',context);
+assert.equal($('aw-grouping').hidden,true,'grouping kept after the check went away');
 const svg=$('aw-views').children[0].children[0];assert.equal(svg.attrs.width,1200,'natural size shrank');
 const group=svg.children[1].children[0];assert.equal(group.attrs.tabindex,0);
 group.onkeydown({key:'Enter',preventDefault(){},stopPropagation(){}});
@@ -310,3 +345,17 @@ setTimeout(()=>{
  const pop=zoomed.children.at(-1),box=pop.children[0];
  assert.equal(pop.tag,'foreignObject');assert.equal(box.style.transform,'scale(0.5)');assert.equal(box.style.width,pop.attrs.width*2+'px');
 }, 1);
+
+// ---- A compiled architecture labels what Marshal extracted and what a model stated.
+// It runs after the viewport checks above, which redraw on a timer.
+setTimeout(()=>{
+context.snapshot={title:'shop',notice:'',layouts:{},findings:{},areas:{},members:{},
+ parts:{web:{kind:'component',purpose:'Serve pages',files:['web/'],compiled:true,source_files:3},store:{kind:'component',purpose:'Keep orders',files:['store/'],compiled:true,source_files:2},mail:{kind:'component',purpose:'Send receipts',files:['mail/'],compiled:true}},
+ connections:{'web--store':{from:'web',to:'store',origin:'extracted',imports:'SaveOrder, Order'},'store--mail':{from:'store',to:'mail',origin:'stated',stated:true,carries:'receipt requests',protocol:'queue'},'web--mail':{from:'web',to:'mail',origin:'planned'}}};
+const labelled=id=>Object.fromEntries(vm.runInContext('awSnapshot=snapshot;awDetails('+JSON.stringify(id)+',false)',context));
+assert.deepEqual({...labelled('web--store')},{'Kind':'connection','From':'web','To':'store','Extracted from code':'imports SaveOrder, Order'});
+assert.deepEqual({...labelled('store--mail')},{'Kind':'connection','From':'store','To':'mail','Stated by a model':'receipt requests · queue'});
+assert.deepEqual({...labelled('web--mail')},{'Kind':'connection','From':'web','To':'mail','Planned':'stated as planned; the code does not have this use yet'});
+assert.deepEqual({...labelled('web')},{'Kind':'component','Purpose · stated by a model':'Serve pages','Depends on · extracted from code':'store','Used by':'none','Planned uses':'mail','Source files · extracted from code':'3','Files':'web/'});
+assert.deepEqual({...labelled('store')},{'Kind':'component','Purpose · stated by a model':'Keep orders','Depends on · extracted from code':'none','Used by':'web','Connects to · stated by a model':'mail','Source files · extracted from code':'2','Files':'store/'});
+}, 20);

@@ -1,0 +1,51 @@
+# Python imports resolved from the repository root and relatively: a
+# submodule imported by name, an attribute of a package, a relative import,
+# a module that is not there and standard-library names.
+-- app/__init__.py --
+VERSION = "1"
+-- app/main.py --
+import os
+import app.core.engine
+from app.core import engine, VERSION_INFO
+from app import util
+from . import util as u2
+from .core.engine import run
+from app.core import missing_module
+import app.absent.thing
+
+# import app.commented
+text = "import app.in_a_string"
+-- app/util.py --
+from app import VERSION
+-- app/core/__init__.py --
+VERSION_INFO = (1, 0)
+-- app/core/engine.py --
+from .. import util
+from . import VERSION_INFO
+
+
+def run():
+    return util, VERSION_INFO
+-- tests/test_main.py --
+from app.main import run
+import json
+-- EXPECT.json --
+{
+ "sources": ["app/__init__.py", "app/core/__init__.py", "app/core/engine.py", "app/main.py", "app/util.py", "tests/test_main.py"],
+ "uses": [
+  ["app/main.py", "app/core/engine.py"],
+  ["app/main.py", "app/core/__init__.py"],
+  ["app/main.py", "app/util.py"],
+  ["app/util.py", "app/__init__.py"],
+  ["app/core/engine.py", "app/util.py"],
+  ["app/core/engine.py", "app/core/__init__.py"],
+  ["tests/test_main.py", "app/main.py"]
+ ],
+ "unknown": [["app/main.py", "app.absent.thing", "missing_target"]],
+ "part_edges": [
+  ["app/main.py", "app/core"],
+  ["app/core/engine.py", "app"],
+  ["tests/test_main.py", "app"]
+ ],
+ "status": "DRIFTED"
+}

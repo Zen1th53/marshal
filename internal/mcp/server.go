@@ -253,7 +253,7 @@ func (s *Server) writeErrorWithStatus(w http.ResponseWriter, id any, status, cod
 }
 
 // memoryLimitsText is the shared description suffix of every memory submit tool.
-const memoryLimitsText = "(title<=256B, body<=16384B; kind: decision|requirement|preference|architecture|done|note)"
+const memoryLimitsText = "(title<=256B, body<=16384B)"
 
 func memoryKindSchema() map[string]any {
 	return map[string]any{"type": "string", "enum": []string{"decision", "requirement", "preference", "architecture", "done", "note"}}

@@ -35,9 +35,7 @@ func TestBrowserAcceptSurvivesChatRestartAndIdenticalResubmission(t *testing.T) 
 		t.Fatal(err)
 	}
 	draft := store.ProjectContractSubmission{Action: "project-contract", Contract: projectcontext.Contract{FormatVersion: projectcontext.FormatVersion, Project: w.runtime.ProjectContractBinding(), ID: "marshal-project-architecture", Revision: 1, Purpose: "Say hello", Components: []projectcontext.Component{{ID: "core", Responsibility: "Print the greeting", Paths: []string{"hello.py"}, Covers: []string{"hello.py prints Hello"}}}, Invariants: []string{"Print exactly once"}, Required: []projectcontext.MemoryRef{}, ReviewedInventoryDigest: inventory.CompletenessDigest}}
-	child.call(t, "marshal_project_contract_submit", map[string]any{"submission_id": "contract-1", "proposal": draft}, true)
-	draft.Contract.ExplicitDependencies = true // the submit tool marks every new draft explicit
-	digest, _ := draft.Contract.CanonicalDigest()
+	digest := submitContractDraft(t, child, "contract-1", draft)
 
 	// The owner accepts the contract-built page in the browser.
 	session, err := w.startArchitectureReviewSession(t.Context(), w.runtime, "codex", "")

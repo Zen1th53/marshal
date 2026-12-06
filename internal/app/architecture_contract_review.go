@@ -24,6 +24,10 @@ const contractNotGiven = "not given"
 // an older stored contract shows it.
 const contractConnectionNotDescribed = "not described"
 
+// contractConnectionPlanned labels a planned dependency nobody described:
+// the code does not have it yet, so Marshal has nothing to say about it.
+const contractConnectionPlanned = "planned"
+
 // contractReviewSource is the project contract a browser review was built
 // from, stored as the architecture's source_contract.
 type contractReviewSource struct {
@@ -76,8 +80,8 @@ func contractReviewSeedFor(c projectcontext.Contract, digest, language string, b
 		connection := contractReviewConnection(edge.ContractConnection)
 		connection["id"], connection["change"] = edge.ID(), edge.Change
 		if edge.Before != nil {
-			if edge.Protocol == "" && edge.Access == "" && edge.Before.Protocol == "" && edge.Before.Access == "" {
-				connection["before"] = edge.Before
+			if edge.Protocol == "" && edge.Access == "" && edge.Before.Protocol == "" && edge.Before.Access == "" && edge.Before.Origin == "" {
+				connection["before"] = edge.Before.Connection
 			} else {
 				connection["before"] = contractReviewConnection(*edge.Before)
 			}
@@ -89,6 +93,11 @@ func contractReviewSeedFor(c projectcontext.Contract, digest, language string, b
 	graph := map[string]any{"title": c.ID, "purpose": c.Purpose, "components": components, "connections": connections, "constraints": append([]string{}, c.Invariants...), "source_contract": source, "base_revision": changes.BaseRevision}
 	if len(c.ProhibitedChanges) > 0 {
 		graph["prohibited_changes"] = append([]string{}, c.ProhibitedChanges...)
+	}
+	// A compiled contract says so on the page: its structural facts are
+	// Marshal's own, and its parts are read under the exact scope.
+	if c.Compiled != nil {
+		graph["compiled"] = map[string]any{"engine": c.Compiled.Engine, "snapshot": c.Compiled.Snapshot}
 	}
 	architecture, err := json.Marshal(graph)
 	if err != nil {
@@ -104,20 +113,42 @@ func contractReviewSeedFor(c projectcontext.Contract, digest, language string, b
 	return &contractReviewSeed{Architecture: architecture, UI: ui, Source: source}, nil
 }
 
-func contractReviewConnection(edge projectcontext.Connection) map[string]any {
+// contractReviewConnection is one drawn connection. For a compiled contract
+// it also says where the connection comes from ("origin"), what Marshal
+// extracted for it ("imports") and whether its label is a model's statement
+// ("stated"), so the page can label each.
+func contractReviewConnection(edge projectcontext.ContractConnection) map[string]any {
 	label := edge.Carries
 	if label == "" {
 		label = contractConnectionNotDescribed
+		if edge.Origin == projectcontext.OriginPlanned {
+			label = contractConnectionPlanned
+		}
 	}
 	connection := map[string]any{"source": edge.From, "target": edge.To, "label": label, "protocol": edge.Protocol}
 	if edge.Access != "" {
 		connection["access"] = edge.Access
+	}
+	if edge.Origin != "" {
+		connection["origin"] = edge.Origin
+		if edge.Imports != "" {
+			connection["imports"] = edge.Imports
+		}
+		if edge.Kind != projectcontext.ConnectionImport && edge.Carries != "" {
+			connection["stated"] = true
+		}
 	}
 	return connection
 }
 
 func contractReviewComponent(v projectcontext.Component) map[string]any {
 	component := map[string]any{"id": v.ID, "name": v.ID, "responsibility": v.Responsibility, "technology": "", "files": append([]string{}, v.Paths...), "dependencies": append([]string{}, v.Dependencies...)}
+	if len(v.PlannedDependencies) > 0 {
+		component["planned_dependencies"] = append([]string{}, v.PlannedDependencies...)
+	}
+	if v.SourceFiles > 0 {
+		component["source_files"] = v.SourceFiles
+	}
 	if v.Parent != "" {
 		component["parent"] = v.Parent
 	}

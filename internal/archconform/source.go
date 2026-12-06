@@ -27,18 +27,16 @@ func blank(b []byte, from, to int) {
 // maskJS masks JavaScript and TypeScript source. ok is false when a block
 // comment or template literal never ends: the rest of the file is then
 // masked, so its imports could not all be read.
-func maskJS(src string) (string, bool) {
-	masked, ok, _ := maskJSSpans(src)
+func maskJS(src string) (string, bool) { return maskJSWithJSX(src, false) }
+
+func maskJSWithJSX(src string, jsx bool) (string, bool) {
+	masked, ok, _ := maskJSRegions(src, jsx, false, false)
 	return masked, ok
 }
 
-// maskJSSpans is maskJS that also returns the guessed spans: each regular
-// expression literal it masked and each quote it masked to the end of a line
-// without finding the closing quote. Whether "/" starts a regular expression
-// is a guess from the code before it, and a quote that never closes on its
-// line is JSX text (an apostrophe), not a string, so an import masked inside
-// such a span may be real; see jsImports.
-func maskJSSpans(src string) (string, bool, [][2]int) {
+// maskJSRegions can record guessed regular expressions and unterminated
+// quotes so the import readers can report any imports they may hide.
+func maskJSRegions(src string, jsx, legacy, trackGuesses bool) (string, bool, [][2]int) {
 	ok := true
 	b := []byte(src)
 	n := len(b)
@@ -46,12 +44,11 @@ func maskJSSpans(src string) (string, bool, [][2]int) {
 	// templates holds, for each open template expression, the brace depth
 	// at which its closing brace returns to the template text.
 	var templates []int
+	var elements []jsxFrame
 	depth := 0
 	prev := byte(0) // last significant code byte
-	// word is the last identifier or keyword, src[wordStart:wordEnd]. It is
-	// kept by offset: building it byte by byte would be quadratic in a long
-	// run of identifier bytes.
-	wordStart, wordEnd := 0, 0
+	word := ""      // last identifier or keyword
+	wordStart := 0
 	i := 0
 	scanTemplate := func(start int) int {
 		// start is just after the opening backtick or the closing brace of
@@ -79,8 +76,25 @@ func maskJSSpans(src string) (string, bool, [][2]int) {
 		return n
 	}
 	for i < n {
+		if top := len(elements) - 1; top >= 0 && elements[top].mode != jsxCode {
+			frame := &elements[top]
+			next, done, good := frame.mask(b, i, depth)
+			i = next
+			if done {
+				elements = elements[:top]
+				prev, word = ')', ""
+			} else if frame.mode == jsxCode {
+				depth++
+				prev, word = '{', ""
+			}
+			ok = ok && good
+			continue
+		}
 		c := b[i]
 		switch {
+		case jsx && c == '<' && regexAllowed(prev, word) && jsxStarts(src, i):
+			elements = append(elements, jsxFrame{mode: jsxText})
+			continue
 		case c == '/' && i+1 < n && b[i+1] == '/':
 			j := i
 			for j < n && b[j] != '\n' {
@@ -105,13 +119,16 @@ func maskJSSpans(src string) (string, bool, [][2]int) {
 			for j < n && b[j] != c && b[j] != '\n' {
 				if b[j] == '\\' {
 					j++
+					if j+1 < n && b[j] == '\r' && b[j+1] == '\n' {
+						j++
+					}
 				}
 				j++
 			}
 			if j > n {
 				j = n
 			}
-			if j >= n || b[j] == '\n' {
+			if trackGuesses && (j >= n || b[j] == '\n') {
 				// A quote left open on its line pairs the line's quotes
 				// wrongly (JSX text such as "Don't"), so the whole line up to
 				// here is a guess.
@@ -120,14 +137,15 @@ func maskJSSpans(src string) (string, bool, [][2]int) {
 			}
 			blank(b, i+1, j)
 			i = j + 1
-			prev, wordEnd = c, wordStart
+			prev, word = c, ""
 			continue
 		case c == '`':
 			i = scanTemplate(i + 1)
-			prev, wordEnd = '`', wordStart
+			prev, word = '`', ""
 			continue
-		case c == '/' && !(i+1 < n && b[i+1] == '>') && regexAllowed(prev, src[wordStart:wordEnd]):
-			// "/>" closes a JSX element, never a regular expression.
+		case c == '/' && regexAllowed(prev, word) &&
+			(!legacy || prev != '<' && prev != '}' && !(i+1 < n && b[i+1] == '>')):
+			// The legacy scan excludes JSX closing tags and division after a brace.
 			j, class := i+1, false
 			for j < n && b[j] != '\n' {
 				if b[j] == '\\' {
@@ -146,36 +164,43 @@ func maskJSSpans(src string) (string, bool, [][2]int) {
 			if j > n {
 				j = n
 			}
-			guessed = append(guessed, [2]int{i, j})
+			if trackGuesses {
+				guessed = append(guessed, [2]int{i, j})
+			}
 			blank(b, i+1, j)
 			i = j + 1
-			prev, wordEnd = '/', wordStart
+			prev, word = '/', ""
 			continue
 		case c == '{':
 			depth++
 		case c == '}':
 			depth--
+			if top := len(elements) - 1; top >= 0 && elements[top].braceDepth == depth {
+				elements[top].mode = elements[top].resume
+				i++
+				continue
+			}
 			if k := len(templates); k > 0 && templates[k-1] == depth {
 				templates = templates[:k-1]
 				i = scanTemplate(i + 1)
-				prev, wordEnd = '`', wordStart
+				prev, word = '`', ""
 				continue
 			}
 		}
 		switch {
 		case isIdentByte(c):
-			if !isIdentByte(prev) || i == 0 || !isIdentByte(b[i-1]) || wordEnd != i {
+			if !isIdentByte(prev) || i == 0 || !isIdentByte(b[i-1]) {
 				wordStart = i
 			}
-			wordEnd = i + 1
+			word = src[wordStart : i+1]
 			prev = c
 		case c == ' ' || c == '\t' || c == '\n' || c == '\r':
 		default:
-			prev, wordEnd = c, wordStart
+			prev, word = c, ""
 		}
 		i++
 	}
-	return string(b), ok && len(templates) == 0, guessed
+	return string(b), ok && len(templates) == 0 && len(elements) == 0, guessed
 }
 
 func isIdentByte(c byte) bool {
@@ -183,10 +208,7 @@ func isIdentByte(c byte) bool {
 }
 
 // regexAllowed reports whether a "/" after prev (and the word ending there)
-// starts a regular expression literal rather than a division. After "<" it
-// is a JSX closing tag ("</div>") and after "}" an object or JSX expression
-// is far more likely than a statement that starts with a regular expression,
-// so neither starts one.
+// starts a regular expression literal rather than a division.
 func regexAllowed(prev byte, word string) bool {
 	if word != "" && isIdentByte(prev) {
 		switch word {
@@ -195,19 +217,18 @@ func regexAllowed(prev byte, word string) bool {
 		}
 		return false
 	}
-	return prev == 0 || strings.IndexByte("(,=:[!&|?{;+-*%>~^", prev) >= 0
+	return prev == 0 || strings.IndexByte("(,=:[!&|?{};+-*%<>~^", prev) >= 0
 }
 
 // maskScripts masks a Vue or Svelte component: only the text inside its
 // <script> elements is code.
 func maskScripts(src string) (string, bool) {
-	masked, ok, _ := maskScriptsSpans(src)
+	masked, ok, _ := maskScriptsRegions(src, false, false)
 	return masked, ok
 }
 
-// maskScriptsSpans is maskScripts with the guessed spans of maskJSSpans,
-// at their offsets in the component.
-func maskScriptsSpans(src string) (string, bool, [][2]int) {
+// maskScriptsRegions reports guessed spans at their component offsets.
+func maskScriptsRegions(src string, legacy, trackGuesses bool) (string, bool, [][2]int) {
 	ok := true
 	var guessed [][2]int
 	b := []byte(src)
@@ -235,7 +256,7 @@ func maskScriptsSpans(src string) (string, bool, [][2]int) {
 		if closeAt >= 0 {
 			bodyEnd = bodyStart + closeAt
 		}
-		masked, scriptOK, spans := maskJSSpans(src[bodyStart:bodyEnd])
+		masked, scriptOK, spans := maskJSRegions(src[bodyStart:bodyEnd], false, legacy, trackGuesses)
 		copy(b[bodyStart:bodyEnd], masked)
 		for _, s := range spans {
 			guessed = append(guessed, [2]int{bodyStart + s[0], bodyStart + s[1]})
@@ -260,12 +281,9 @@ func asciiLower(s string) string {
 	return string(b)
 }
 
-// maskPython masks Python source: "#" comments and every string literal,
-// including triple-quoted ones. A backslash that continues a line of code is
-// blanked with its line break, so a continued statement reads as one line,
-// as Python reads it; the offsets stay the same. ok is false when a
-// triple-quoted string never ends.
-func maskPython(src string) (string, bool) {
+// maskPythonSymbols blanks comments and complete string tokens while
+// preserving physical line numbers. ok is false for an unclosed triple quote.
+func maskPythonSymbols(src string) (string, bool) {
 	ok := true
 	b := []byte(src)
 	n := len(b)
@@ -293,7 +311,7 @@ func maskPython(src string) (string, bool) {
 				if j >= n {
 					j, ok = n, false
 				}
-				blank(b, i+3, j)
+				blank(b, i, j+3)
 				i = j + 3
 				continue
 			}
@@ -307,14 +325,8 @@ func maskPython(src string) (string, bool) {
 			if j > n {
 				j = n
 			}
-			blank(b, i+1, j)
+			blank(b, i, j+1)
 			i = j + 1
-		case c == '\\' && i+1 < n && b[i+1] == '\n':
-			b[i], b[i+1] = maskFill, maskFill
-			i += 2
-		case c == '\\' && i+2 < n && b[i+1] == '\r' && b[i+2] == '\n':
-			b[i], b[i+1], b[i+2] = maskFill, maskFill, maskFill
-			i += 3
 		default:
 			i++
 		}

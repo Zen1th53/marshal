@@ -171,3 +171,26 @@ func TestPageViewerContract(t *testing.T) {
 		}
 	}
 }
+
+// A compiled architecture's page says where each statement comes from: a
+// connection Marshal extracted from the code, a connection or a description
+// a model stated, and a use that is only planned.
+func TestPageLabelsExtractedAndStatedText(t *testing.T) {
+	for _, want := range []string{
+		`origin_extracted:'Extracted from code'`,
+		`origin_stated:'Stated by a model'`,
+		`c.origin==='extracted'?t('origin_extracted')+(c.imports?': '+c.imports:'')`,
+		`c.stated?t('origin_stated')+': '+said:''`,
+		`state?.architecture?.compiled?' · '+t('origin_stated'):''`,
+		`shown.origin?connectionDetails(shown,shown.label||'')`,
+	} {
+		if !strings.Contains(reviewHTML, want) {
+			t.Errorf("review.html lost %q", want)
+		}
+	}
+	for _, key := range []string{"origin_extracted", "origin_stated", "origin_planned"} {
+		if !laterUIStringKeys[key] {
+			t.Errorf("%s must stay optional in a stored translation", key)
+		}
+	}
+}

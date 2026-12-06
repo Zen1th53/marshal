@@ -16,6 +16,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/archconform"
+	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
 
 // The code view is a read-only level the browser derives from the repository
@@ -53,8 +56,11 @@ type codeNode struct {
 type codeEdge struct{ source, target, label string }
 
 // confined turns a contract path into a clean slash path inside the root, or
-// "" when it escapes the root, is absolute or names a hidden element.
-func confined(p string) string {
+// "" when it escapes the root, is absolute, or names something the scope
+// never holds. Under the legacy scope that is any hidden element; under the
+// exact scope only the folders the scope leaves out by rule. A direct-files
+// selector ("dir/*", "*") is not a path of its own: see selected.
+func confined(p string, scope archconform.Scope) string {
 	p = strings.TrimSpace(p)
 	if p == "" || strings.ContainsRune(p, 0) || filepath.IsAbs(p) || strings.HasPrefix(p, "/") || strings.ContainsAny(p, "*?[") {
 		return ""
@@ -64,15 +70,40 @@ func confined(p string) string {
 		return ""
 	}
 	for _, element := range strings.Split(clean, "/") {
-		if strings.HasPrefix(element, ".") {
+		if element == ".git" || (scope.Legacy() && strings.HasPrefix(element, ".")) {
 			return ""
 		}
+	}
+	if !scope.Legacy() && (scope.SkipsDir(clean) || !scope.Holds(clean)) {
+		return ""
 	}
 	return clean
 }
 
-func skippedDir(name string) bool {
-	return strings.HasPrefix(name, ".") || name == "vendor" || name == "testdata" || name == "node_modules"
+// skips reports whether a walk below a part's path leaves a directory out.
+// The legacy scope decides by the directory's own name, as it always did;
+// the exact scope by the whole path, which a vendor tree's evidence needs.
+func (s *codeScan) skips(dir string) bool {
+	if s.scope.Legacy() {
+		return s.scope.SkipsDir(path.Base(dir))
+	}
+	return s.scope.SkipsDir(dir)
+}
+
+// selected is the directory whose direct files a selector path names
+// ("dir/*" names dir, "*" the repository root), confined like any path.
+func selected(p string, scope archconform.Scope) (dir string, ok bool) {
+	dir, ok = projectcontext.DirectFiles(strings.TrimSpace(p))
+	if !ok || scope.Legacy() {
+		return "", false
+	}
+	if dir == "." {
+		return ".", true
+	}
+	if dir = confined(dir, scope); dir == "" {
+		return "", false
+	}
+	return dir, true
 }
 
 // regular reports a regular file below root without following links.
@@ -96,6 +127,7 @@ func noLinks(root *os.Root, rel string) bool {
 
 type codeScan struct {
 	root     string
+	scope    archconform.Scope
 	fs       *os.Root // every read goes through it, so nothing leaves root
 	deadline time.Time
 	walked   int
@@ -109,7 +141,28 @@ func (s *codeScan) expired() bool { return time.Now().After(s.deadline) }
 func (s *codeScan) packages(paths []string) (dirs []string, files []string) {
 	seenDir, seenFile := map[string]bool{}, map[string]bool{}
 	for _, raw := range paths {
-		rel := confined(raw)
+		// The files directly in a directory: its Go package when it has Go
+		// files, else the files themselves.
+		if dir, ok := selected(raw, s.scope); ok {
+			if dir != "." && !noLinks(s.fs, dir) {
+				continue
+			}
+			names, gocode := s.goFiles(dir)
+			switch {
+			case gocode && !seenDir[dir] && len(dirs) < codeViewMaxPackages:
+				seenDir[dir] = true
+				dirs = append(dirs, dir)
+			case !gocode:
+				for _, name := range names {
+					if rel := path.Join(dir, name); !seenFile[rel] {
+						seenFile[rel] = true
+						files = append(files, rel)
+					}
+				}
+			}
+			continue
+		}
+		rel := confined(raw, s.scope)
 		if rel == "" || !noLinks(s.fs, rel) {
 			continue
 		}
@@ -134,7 +187,7 @@ func (s *codeScan) packages(paths []string) (dirs []string, files []string) {
 			}
 			s.walked++
 			if d.IsDir() {
-				if sub != rel && (skippedDir(d.Name()) || strings.Count(strings.TrimPrefix(sub, rel), "/") > codeViewMaxDepth) {
+				if sub != rel && (s.skips(sub) || strings.Count(strings.TrimPrefix(sub, rel), "/") > codeViewMaxDepth) {
 					return fs.SkipDir
 				}
 				return nil
@@ -372,8 +425,17 @@ func hasString(list []string, s string) bool {
 
 // DeriveCodeView builds the derived level of one part: its packages, or the
 // files of one of its packages when dir names it (or when it has only one).
-// dir must be one of the part's own packages.
+// dir must be one of the part's own packages. It reads the part under the
+// legacy scope; DeriveCodeViewIn reads a compiled architecture's part.
 func DeriveCodeView(ctx context.Context, root, part string, paths []string, dir string) (*CodeView, error) {
+	return DeriveCodeViewIn(ctx, root, part, paths, dir, false)
+}
+
+// DeriveCodeViewIn is DeriveCodeView under the scope the architecture is
+// checked with: the exact scope for a compiled architecture, the legacy
+// scope for any other. The scope function is archconform's, the one the
+// submit coverage rule and the check use.
+func DeriveCodeViewIn(ctx context.Context, root, part string, paths []string, dir string, compiled bool) (*CodeView, error) {
 	if !filepath.IsAbs(root) {
 		return nil, errors.New("code view needs an absolute project root")
 	}
@@ -386,7 +448,14 @@ func DeriveCodeView(ctx context.Context, root, part string, paths []string, dir 
 		return nil, err
 	}
 	defer rootFS.Close()
-	s := &codeScan{root: root, fs: rootFS, deadline: deadline}
+	scope := archconform.LegacyScope()
+	if compiled {
+		scope = archconform.ProbeScope(func(rel string) bool {
+			_, ok := regular(rootFS, rel)
+			return ok
+		})
+	}
+	s := &codeScan{root: root, scope: scope, fs: rootFS, deadline: deadline}
 	dirs, explicit := s.packages(paths)
 	view := &CodeView{Derived: true, Part: part, Dir: dir}
 	var nodes []codeNode

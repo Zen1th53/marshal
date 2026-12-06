@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/Zen1th53/marshal/internal/archconform"
 	"github.com/Zen1th53/marshal/internal/authz"
 	"github.com/Zen1th53/marshal/internal/memory/security"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -27,6 +29,85 @@ type MCPProjectContractReceipt struct {
 	Current      bool                       `json:"current"`
 	Contract     projectcontext.ContractRef `json:"contract"`
 	Reason       string                     `json:"reason,omitempty"`
+	// Compiled says what Marshal wrote into the draft from the code. Only
+	// the answer to the submission that was compiled carries it.
+	Compiled *MCPContractCompilation `json:"compiled,omitempty"`
+}
+
+// MCPContractCompilation is the difference between what a draft typed and
+// what Marshal extracted, as the submit answer states it. Each list is a
+// count and its first entries ("from -> to").
+type MCPContractCompilation struct {
+	Note         string `json:"note"`
+	Status       string `json:"status"`
+	Dependencies int    `json:"dependencies"`
+	// Added are dependencies the code has and the draft did not type.
+	Added      int      `json:"added"`
+	AddedFirst []string `json:"added_first,omitempty"`
+	// Dropped are dependencies the draft typed with no import behind them.
+	Dropped      int      `json:"dropped"`
+	DroppedFirst []string `json:"dropped_first,omitempty"`
+	// Planned are planned dependencies kept; Built are planned ones the
+	// code now has, which became dependencies.
+	Planned      int      `json:"planned"`
+	PlannedFirst []string `json:"planned_first,omitempty"`
+	Built        int      `json:"built"`
+	BuiltFirst   []string `json:"built_first,omitempty"`
+	// Unknown counts what the check could not decide, by kind.
+	Unknown map[string]int `json:"unknown,omitempty"`
+}
+
+// projectContractDraftDigest identifies a draft as it was submitted: the
+// hash of its JSON with keys in order and no insignificant space, so the same
+// draft sent again has the same digest however it was laid out.
+func projectContractDraftDigest(raw json.RawMessage) string {
+	var value any
+	normal := []byte(raw)
+	if err := json.Unmarshal(raw, &value); err == nil {
+		if again, err := json.Marshal(value); err == nil {
+			normal = again
+		}
+	}
+	sum := sha256.Sum256(normal)
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+const contractCompilationNote = "Marshal wrote the dependencies, one import connection for each, the source-file counts and the snapshot digest from the code. Dependencies and import connections in the draft were replaced; the connections you stated are kept as runtime connections. A dropped dependency has no import in the code: if the goal's work will add that use, state it in the component's planned_dependencies."
+
+// receiptWithCompilation adds the compilation to a submit receipt, with as
+// many first entries of each list as the answer's page bound leaves room for.
+func receiptWithCompilation(receipt json.RawMessage, c archconform.Compilation) (json.RawMessage, error) {
+	var r MCPProjectContractReceipt
+	if err := json.Unmarshal(receipt, &r); err != nil {
+		return nil, err
+	}
+	first := func(pairs []archconform.Pair, n int) []string {
+		out := make([]string, 0, min(n, len(pairs)))
+		for _, p := range pairs[:min(n, len(pairs))] {
+			out = append(out, p.String())
+		}
+		return out
+	}
+	for n := 6; ; n-- {
+		r.Compiled = &MCPContractCompilation{Note: contractCompilationNote, Status: string(c.Report.Status), Dependencies: c.Dependencies,
+			Added: len(c.Added), AddedFirst: first(c.Added, n), Dropped: len(c.Dropped), DroppedFirst: first(c.Dropped, n),
+			Planned: len(c.Planned), PlannedFirst: first(c.Planned, n), Built: len(c.Built), BuiltFirst: first(c.Built, n)}
+		if len(c.Report.UnknownCounts) > 0 && n >= 0 {
+			r.Compiled.Unknown = c.Report.UnknownCounts
+		}
+		raw, err := json.Marshal(r)
+		if err != nil {
+			return nil, err
+		}
+		if len(raw) <= projectContractPageBytes {
+			return raw, nil
+		}
+		if n < 0 {
+			// The counts alone do not fit beside an unusually long
+			// receipt: the receipt itself is the answer.
+			return receipt, nil
+		}
+	}
 }
 
 // Parent invocation holds proposalMCP.mu and has authenticated the native lease.
@@ -91,8 +172,20 @@ func (w *MCPService) ProjectContract(ctx context.Context, l MCPLaunch, method st
 		if sub.Contract.Project != binding {
 			return nil, fmt.Errorf("%w: proposal.contract.project: must be {\"canonical_id\":%q,\"storage_id\":%q}, the project in marshal_project_contract_inventory, or be left out", projectcontext.ErrInvalid, binding.CanonicalID, binding.StorageID)
 		}
-		// Every new draft has explicit dependency allow-lists: a part with
-		// no dependency may use no other part.
+		// The same submission sent again answers with its durable outcome:
+		// nothing is compiled, journaled or queued a second time. It is
+		// recognised by the draft as it was typed, since the journaled
+		// draft carries the facts Marshal wrote into it.
+		sub.DraftDigest = projectContractDraftDigest(args.Proposal)
+		if earlier, err := w.store.MCPProposal(ctx, w.runtime.ProjectID(), w.Occurrence(ctx, l, args.SubmissionID)); err == nil {
+			var journaled store.ProjectContractSubmission
+			if json.Unmarshal([]byte(earlier.Payload), &journaled) == nil && journaled.DraftDigest == sub.DraftDigest {
+				return w.ResumeProjectContract(ctx, l, earlier)
+			}
+		}
+		// Every new draft has explicit dependency allow-lists and is held
+		// to the exact rules: a part may use exactly the parts its
+		// dependencies name.
 		sub.Contract = w.runtime.ExplicitDependencyDraft(ctx, sub.Contract)
 		// A secret in the draft is removed before the draft is journaled, so
 		// registration never refuses it and the secret is never kept.
@@ -104,6 +197,29 @@ func (w *MCPService) ProjectContract(ctx context.Context, l MCPLaunch, method st
 		// then whether the requirements are covered.
 		if err := ValidateContractQuality(sub.Contract, nil); err != nil {
 			return nil, fmt.Errorf("%w: %v", model.ErrInvalid, err)
+		}
+		// Marshal writes the structural facts itself, from the code as it
+		// is on disk: the dependencies, one import connection for each,
+		// the source-file counts and the snapshot they were read from.
+		// What the draft typed for them is replaced. This composes the
+		// draft; it refuses nothing by itself.
+		compiled, compilation, err := w.runtime.CompileProjectContractDraft(ctx, sub.Contract)
+		if err != nil {
+			return nil, err
+		}
+		sub.Contract = compiled
+		if compilation != nil {
+			// A name copied from the code is redacted like any other text.
+			if err := RedactProjectContractSubmission(&sub); err != nil {
+				return nil, err
+			}
+			payload, err := json.Marshal(sub)
+			if err != nil {
+				return nil, err
+			}
+			if err := compilation.TooLarge(len(payload), projectcontext.MaximumContractSubmissionBytes); err != nil {
+				return nil, innerLimit(proposalmcp.LimitKindContract, len(payload), fmt.Errorf("%w: %v", projectcontext.ErrBudget, err))
+			}
 		}
 		// Refuse now, with the reason, what the owner could not open later.
 		if err := ValidateContractDrawable(sub.Contract); err != nil {
@@ -121,14 +237,18 @@ func (w *MCPService) ProjectContract(ctx context.Context, l MCPLaunch, method st
 		}
 		// Whole-project revision rules: the next revision keeps every accepted
 		// component, and a first contract describes the whole project.
-		if err := w.runtime.ValidateProjectContractSubmission(ctx, sub.Contract); err != nil {
+		if err := w.runtime.ValidateCompiledProjectContract(ctx, sub.Contract, compilation); err != nil {
 			return nil, err
 		}
 		p, _, err := w.store.AdmitMCPProjectContract(ctx, store.MCPProposal{ID: w.Occurrence(ctx, l, args.SubmissionID), Launch: l.ID, Owner: l.Owner, Provider: l.Provider, Submission: args.SubmissionID}, sub)
 		if err != nil {
 			return nil, ExplainProjectContractSubmission(sub, err)
 		}
-		return w.ResumeProjectContract(ctx, l, p)
+		receipt, err := w.ResumeProjectContract(ctx, l, p)
+		if err != nil || compilation == nil {
+			return receipt, err
+		}
+		return receiptWithCompilation(receipt, *compilation)
 	case "project_contract_receipt":
 		var args struct {
 			SubmissionID string `json:"submission_id"`

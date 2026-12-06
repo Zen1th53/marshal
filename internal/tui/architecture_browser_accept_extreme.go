@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/archconform"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 	"github.com/Zen1th53/marshal/internal/store"
@@ -26,6 +27,22 @@ func (w *Workspace) startArchitectureReviewSession(ctx context.Context, rt *app.
 		session, used, err := rt.StartArchitectureReviewFromContract(ctx, provider, w.sessionID, w.proposalLaunchID(), w.architectureReviewHooks())
 		if used || err != nil {
 			return session, err
+		}
+		// Nothing is accepted and nothing waits: Marshal drafts the
+		// structure from the code itself and shows that, with no model.
+		// The Marshal is asked to name the parts; the owner may accept the
+		// structure as it is. A project it cannot draft (no source file
+		// yet) keeps the summary request below.
+		if draft, registered, err := w.registerStructureDraft(ctx); err != nil {
+			if !errors.Is(err, archconform.ErrNoSource) {
+				w.logTUIError("draft the architecture's structure from the code", err)
+			}
+		} else if registered {
+			w.askMarshalToNameParts(draft)
+			session, used, err := rt.StartArchitectureReviewFromContract(ctx, provider, w.sessionID, w.proposalLaunchID(), w.architectureReviewHooks())
+			if used || err != nil {
+				return session, err
+			}
 		}
 	}
 	if provider == "" {
@@ -92,7 +109,7 @@ func (w *Workspace) architectureSessionCurrent(ctx context.Context, session *app
 
 // projectSummaryRequest asks the Marshal for the project contract the
 // architecture view is built from. It grants and accepts nothing.
-const projectSummaryRequest = marshalNotePrefix + "The owner asked to see the architecture, but no project summary is waiting. Read every marshal_project_contract_inventory page, then submit a compound baseline of the whole project with marshal_project_contract_submit: use top-level areas/planes and components[].parent for known sub-blocks; give every component a non-empty responsibility; give every dependency a contract.connections entry whose carries says what flows over it, with non-empty protocol and access (R/W/X combination); and cover every goal success criterion and confirmed requirement in at least one component's covers list (copy the full text of goal criteria, confirmed goal scope/constraints/do-not-do, and filled confirmed requirements card lines without their captions). Include sourced lifecycles in contract.logic where the behavior is known. If it is refused, the error says what to fix."
+const projectSummaryRequest = marshalNotePrefix + "The owner asked to see the architecture, but no project summary is waiting. Read every marshal_project_contract_inventory page, then submit a compound baseline of the whole project with marshal_project_contract_submit: use top-level areas/planes and components[].parent for known sub-blocks; give every component a non-empty responsibility and paths no other component lists; never write dependencies or import connections, MARSHAL extracts them from the code; give every connection you state in contract.connections a carries that says what flows over it, with non-empty protocol and access (R/W/X combination); and cover every goal success criterion and confirmed requirement in at least one component's covers list (copy the full text of goal criteria, confirmed goal scope/constraints/do-not-do, and filled confirmed requirements card lines without their captions). Include sourced lifecycles in contract.logic where the behavior is known. A lifecycle source and every entry of source_anchors name code that exists: write path#Symbol (path#Type.Method for a method) or a file path, never a line number. If it is refused, the error says what to fix."
 
 // askMarshalForProjectSummary sends projectSummaryRequest when a Marshal chat
 // is open, and reports whether it did. In Manual it is never typed into the

@@ -44,8 +44,8 @@ func architectureRecordOnly(run marshal.Run) bool {
 // checkArchitectureChange compares the candidate with the run's base under
 // the accepted architecture and reports only what the change introduced:
 // uses of another part without a declared dependency, new source held to the
-// ownership rule that belongs to no part, changed files whose imports could
-// not be decided, and parts left with no file. Drift already present at the
+// ownership rule that belongs to no part, newly undecided imports, and
+// parts left with no file. Drift already present at the
 // base is not the change's. It reads Git objects only.
 func (r *Runtime) checkArchitectureChange(ctx context.Context, dir, base, candidate string) (architectureGate, error) {
 	var out architectureGate
@@ -75,6 +75,16 @@ func (r *Runtime) checkArchitectureChange(ctx context.Context, dir, base, candid
 		if status != "D" {
 			code = append(code, file)
 		}
+	}
+	if m.Exact() {
+		if err := checkArchitectureChangeExact(ctx, dir, m, base, candidate, changes, code, &out); err != nil {
+			return out, err
+		}
+		out.Receipt = checksOnlyDigest(struct {
+			Contract, Base, Tree string
+			Blocking             []string
+		}{accepted.Digest, base, tree, out.Blocking})
+		return out, nil
 	}
 	code = architectureCodeFiles(code)
 	// Go imports resolve by every go.mod of the commit. The map is read only
@@ -116,7 +126,7 @@ func (r *Runtime) checkArchitectureChange(ctx context.Context, dir, base, candid
 			changed = append(changed, f)
 		}
 	}
-	out.Blocking = append(out.Blocking, architectureUndecidedText(changed)...)
+	out.Blocking = append(out.Blocking, architectureUndecidedText(changed, archconform.LegacyScope())...)
 	for _, file := range changes.sorted("A") {
 		if m.Owner(file) == "" && archconform.InScope(file) {
 			out.Blocking = append(out.Blocking, file+" belongs to no part of the architecture; place it inside a declared owning part, or ask the Marshal to revise the architecture")
@@ -141,6 +151,90 @@ func (r *Runtime) checkArchitectureChange(ctx context.Context, dir, base, candid
 		Blocking             []string
 	}{accepted.Digest, base, tree, out.Blocking})
 	return out, nil
+}
+
+// checkArchitectureChangeExact is the change check under the exact rules of
+// a compiled architecture: both sides are read in their own snapshot, so an
+// import is charged to the owner of a file that exists on that side.
+func checkArchitectureChangeExact(ctx context.Context, dir string, m *archconform.Map, base, candidate string, changes architectureChanges, changed []string, out *architectureGate) error {
+	after, err := architectureSnapshot(ctx, dir, candidate)
+	if err != nil {
+		return err
+	}
+	before, err := architectureSnapshot(ctx, dir, base)
+	if err != nil {
+		return err
+	}
+	touched := make(map[string]bool, len(changed))
+	for _, f := range changed {
+		touched[f] = true
+	}
+	if len(changes.status) > 0 {
+		oldLinks, err := before.SourceLinkTargets()
+		if err != nil {
+			return err
+		}
+		newLinks, err := after.SourceLinkTargets()
+		if err != nil {
+			return err
+		}
+		for link, target := range newLinks {
+			oldTarget := oldLinks[link]
+			if oldTarget != target || (target != "" && changes.status[target] != "") {
+				touched[link] = true
+			}
+		}
+	}
+
+	// A path can enter the ownership scope without itself changing. For
+	// example, deleting vendor/modules.txt exposes the remaining source.
+	added := changes.sorted("A")
+	for _, f := range after.Sources() {
+		if before.IsFile(f) && !before.Scope().InScope(f) {
+			touched[f] = true
+			added = append(added, f)
+		}
+	}
+	sort.Strings(added)
+	files := make([]string, 0, len(touched))
+	for f := range touched {
+		files = append(files, f)
+	}
+	sort.Strings(files)
+	// Either tree's resolution inputs, the set of paths, and Go build
+	// constraints can change what an untouched file uses.
+	resolutionChanged := changes.altersResolution(before, after)
+	if !resolutionChanged {
+		resolutionChanged, err = archconform.GoBuildsChanged(before, after, files)
+		if err != nil {
+			return fmt.Errorf("architecture: cannot compare Go build constraints at %s and %s: %w", base, candidate, err)
+		}
+	}
+	if resolutionChanged {
+		files = architectureAllSources(files, before, after)
+	}
+	findings, unknowns, err := architectureExactIntroduced(m, before, after, files, touched)
+	if err != nil {
+		return fmt.Errorf("architecture: cannot read files at %s: %w", candidate, err)
+	}
+	for _, f := range findings {
+		out.Blocking = append(out.Blocking, f.String())
+	}
+	out.Findings = append(out.Findings, findings...)
+	out.Blocking = append(out.Blocking, architectureUndecidedText(unknowns, after.Scope())...)
+	for _, file := range added {
+		if m.Owner(file) == "" && after.Scope().InScope(file) {
+			out.Blocking = append(out.Blocking, file+" belongs to no part of the architecture; place it inside a declared owning part, or ask the Marshal to revise the architecture")
+			out.Findings = append(out.Findings, archconform.Finding{Kind: archconform.KindUnowned, File: file})
+		}
+	}
+	if resolutionChanged {
+		for _, part := range m.EmptiedParts(before, after, changes.sorted("D")) {
+			out.Blocking = append(out.Blocking, architectureEmptiedText(part))
+			out.Findings = append(out.Findings, archconform.Finding{Kind: archconform.KindEmptiedPart, Part: part})
+		}
+	}
+	return nil
 }
 
 func architectureEmptiedText(part string) string {
@@ -217,11 +311,9 @@ func architectureIntroducedUses(ctx context.Context, dir string, m *archconform.
 	return introduced, unknowns, nil
 }
 
-// architectureCheckFiles reads files at commit (bounded, streamed, in chunks
-// of archconform.ReadChunk so no more than one chunk of sources is held at
-// once) and checks them. A file that exists at commit but could not be read
-// is an unread unknown, never a file with no imports; a file absent there is
-// left out.
+// architectureCheckFiles checks changed files and streams their imports one
+// source file at a time. Files that cannot be read carry an unread reason.
+// Files absent at commit are still held to the ownership and task rules.
 func architectureCheckFiles(ctx context.Context, dir string, m *archconform.Map, commit string, files, taskParts []string, modules archconform.GoModules) (findings, unknowns []archconform.Finding, err error) {
 	sorted := append([]string(nil), files...)
 	sort.Strings(sorted)
@@ -246,15 +338,32 @@ func architectureCheckFiles(ctx context.Context, dir string, m *archconform.Map,
 				code = append(code, f)
 			}
 		}
-		blobs, err := readArchitectureBlobs(ctx, dir, commit, code, conformanceByteLimit)
+		type fileCheck struct {
+			findings, unknowns []archconform.Finding
+			unread             string
+		}
+		checked := make(map[string]fileCheck, len(code))
+		err := visitArchitectureImportBlobs(ctx, dir, commit, code, func(file, text, unread string) {
+			f, u := archconform.CheckFilesIn(m, []string{file}, taskParts, res, func(p string) (string, bool) {
+				return text, p == file && unread == ""
+			})
+			checked[file] = fileCheck{findings: f, unknowns: u, unread: unread}
+		})
 		if err != nil {
 			return nil, nil, fmt.Errorf("architecture: cannot read files at %s: %w", commit, err)
 		}
-		read := func(p string) (string, bool) { text, ok := blobs.Texts[p]; return text, ok }
-		f, u := archconform.CheckFilesIn(m, chunk, taskParts, res, read)
-		findings, unknowns = append(findings, f...), append(unknowns, u...)
+		for _, file := range chunk {
+			check, ok := checked[file]
+			if !ok {
+				check.findings, check.unknowns = archconform.CheckFilesIn(m, []string{file}, taskParts, res, func(string) (string, bool) {
+					return "", false
+				})
+			}
+			findings = append(findings, check.findings...)
+			unknowns = append(unknowns, check.unknowns...)
+		}
 		for _, file := range code {
-			if why, unread := blobs.Unread[file]; unread {
+			if why := checked[file].unread; why != "" {
 				unknowns = append(unknowns, archconform.Finding{Kind: archconform.KindUnread, File: file, Part: m.Owner(file), Reason: why})
 			}
 		}
@@ -265,11 +374,10 @@ func architectureCheckFiles(ctx context.Context, dir string, m *archconform.Map,
 // architectureBlockingUnknown reports whether an undecided rule on a changed
 // file returns the work in Auto: the file is in a language Marshal reads,
 // held to the ownership rule, and what it uses could not be decided.
-// Languages with no reader, imports Marshal does not resolve yet, and files
-// in a build, dist, third_party or dot-directory (a committed bundle may be
-// large or minified) only keep the tree PARTIAL.
-func architectureBlockingUnknown(f archconform.Finding) bool {
-	if !archconform.InScope(f.File) {
+// Languages with no reader, unresolved imports and files outside the
+// contract's ownership scope only keep the tree PARTIAL.
+func architectureBlockingUnknown(f archconform.Finding, scope archconform.Scope) bool {
+	if !scope.InScope(f.File) {
 		return false
 	}
 	switch f.Kind {
@@ -281,10 +389,10 @@ func architectureBlockingUnknown(f archconform.Finding) bool {
 
 // architectureUndecidedText are the return reasons for handed-in or merged
 // files whose imports could not be decided.
-func architectureUndecidedText(unknowns []archconform.Finding) []string {
+func architectureUndecidedText(unknowns []archconform.Finding, scope archconform.Scope) []string {
 	var out []string
 	for _, f := range unknowns {
-		if !architectureBlockingUnknown(f) {
+		if !architectureBlockingUnknown(f, scope) {
 			continue
 		}
 		switch f.Kind {
@@ -367,6 +475,18 @@ func (c architectureChanges) touchesGo() bool {
 func (c architectureChanges) changedGoMod() bool {
 	for f := range c.status {
 		if path.Base(f) == "go.mod" {
+			return true
+		}
+	}
+	return false
+}
+
+// altersResolution reports whether the change can affect scope or the
+// imports of files it did not edit. A path can be an import candidate
+// regardless of its name, so additions, removals and type changes count.
+func (c architectureChanges) altersResolution(before, after *archconform.Snapshot) bool {
+	for f, status := range c.status {
+		if status == "A" || status == "D" || status == "T" || before.ResolutionInput(f) || after.ResolutionInput(f) {
 			return true
 		}
 	}

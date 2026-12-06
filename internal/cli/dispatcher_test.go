@@ -37,7 +37,7 @@ var sweepTree = map[string]string{
 	"mcp": "serve status stdio", "egm": "status install record", "events": "", "artifacts": "", "verify": "", "reconcile": "",
 	"memory": "status recall show list candidates promote confirm edit reject tombstone review-legacy audit remember write", "legal": "audit export",
 	"setup": "status", "update": "check status install apply",
-	"architecture": "serve draft feedback check",
+	"architecture": "serve draft feedback check create sync",
 	"help":         "", "auth": "token", "auth token": "create list revoke",
 	"state": "backup verify-backup restore", "serve": "", "daemon": "", "version": "", "tui": "",
 	"board": "",

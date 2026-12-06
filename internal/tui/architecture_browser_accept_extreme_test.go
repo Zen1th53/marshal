@@ -33,7 +33,7 @@ func TestBrowserAcceptRecordsContractInstruction(t *testing.T) {
 		t.Fatal(err)
 	}
 	draft := store.ProjectContractSubmission{Action: "project-contract", Contract: projectcontext.Contract{FormatVersion: projectcontext.FormatVersion, Project: w.runtime.ProjectContractBinding(), ID: "ARCH-browser", Revision: 1, Purpose: "Accepted in the browser", Components: []projectcontext.Component{{ID: "core", Responsibility: "Core", Paths: []string{"src"}}}, Invariants: []string{"Owner accepts in the browser"}, Required: []projectcontext.MemoryRef{}, ReviewedInventoryDigest: inventory.CompletenessDigest}}
-	child.call(t, "marshal_project_contract_submit", map[string]any{"submission_id": "browser-contract", "proposal": draft}, true)
+	digest := submitContractDraft(t, child, "browser-contract", draft)
 	if reason := w.browserAcceptBlocked()(); reason != "" {
 		t.Fatalf("Accept blocked with a pending contract: %q", reason)
 	}
@@ -46,8 +46,6 @@ func TestBrowserAcceptRecordsContractInstruction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	draft.Contract.ExplicitDependencies = true // the submit tool marks every new draft explicit
-	digest, _ := draft.Contract.CanonicalDigest()
 	for _, want := range []string{"The owner accepted architecture rev 1 in the browser.", "Builders: core=codex.", "instruction_ref=browser:", "contract_id=ARCH-browser; revision=1; digest=" + digest, "Continue: plan and launch now."} {
 		if !strings.Contains(string(raw), want) {
 			t.Fatalf("inbox lacks %q: %s", want, raw)
@@ -120,9 +118,7 @@ func testBrowserAcceptOnContractBuiltReview(t *testing.T, manual bool) {
 		t.Fatal(err)
 	}
 	draft := store.ProjectContractSubmission{Action: "project-contract", Contract: projectcontext.Contract{FormatVersion: projectcontext.FormatVersion, Project: w.runtime.ProjectContractBinding(), ID: "hello-uz", Revision: 1, Purpose: "Print Salom, NAME!", Components: []projectcontext.Component{{ID: "cli", Responsibility: "Print the greeting", Paths: []string{"main.go"}, Dependencies: []string{"greet"}}, {ID: "greet", Responsibility: "Format the greeting", Paths: []string{"greet.go"}}}, Connections: []projectcontext.Connection{{From: "cli", To: "greet", Carries: "the NAME to greet and the formatted greeting"}}, Invariants: []string{"standard library only"}, Required: []projectcontext.MemoryRef{}, ReviewedInventoryDigest: inventory.CompletenessDigest}}
-	child.call(t, "marshal_project_contract_submit", map[string]any{"submission_id": "contract-page", "proposal": draft}, true)
-	draft.Contract.ExplicitDependencies = true // the submit tool marks every new draft explicit
-	digest, _ := draft.Contract.CanonicalDigest()
+	digest := submitContractDraft(t, child, "contract-page", draft)
 
 	var link string
 	if manual {
@@ -496,8 +492,13 @@ func TestBrowserReviewShowsPendingRevisionOfAcceptedContract(t *testing.T) {
 	}
 	acceptInBrowser := func(draft store.ProjectContractSubmission, submission string) store.AcceptedProjectContract {
 		t.Helper()
-		draft.Contract.ExplicitDependencies = true // the submit tool marks every new draft explicit
-		digest, _ := draft.Contract.CanonicalDigest()
+		// The journaled contract is the draft with the facts Marshal wrote
+		// into it; its digest is the one the submit answer named.
+		var answer projectContractMCPReceipt
+		if err := json.Unmarshal([]byte(child.call(t, "marshal_project_contract_receipt", map[string]string{"submission_id": submission}, true)), &answer); err != nil || answer.Contract.Digest == "" {
+			t.Fatalf("no receipt for %s: %v", submission, err)
+		}
+		digest := answer.Contract.Digest
 		session, err := w.startArchitectureReviewSession(t.Context(), w.runtime, "codex", "")
 		if err != nil {
 			t.Fatal(err)

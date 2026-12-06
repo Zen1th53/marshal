@@ -45,6 +45,20 @@ func TestArchitectureReportText(t *testing.T) {
 			t.Errorf("missing %q in\n%s", want, text)
 		}
 	}
+	if strings.Contains(text, "Out of date") {
+		t.Fatalf("a report with nothing out of date says so:\n%s", text)
+	}
+	// A dependency no import uses any more is listed apart from the failed
+	// and the undecided rules.
+	r.Sync = []archconform.Finding{{Kind: archconform.KindUnusedDependency, Part: "api", Uses: "store"}}
+	r.Findings = []archconform.Finding{{Kind: archconform.KindEmptiedPart, Part: "tools", Reason: "it had 2 source file(s) when the architecture was accepted"}}
+	text = architectureReportText(r)
+	for _, want := range []string{"Out of date (not a failure; the next revision drops them): 1", "unused_dependency: api → store is declared and no import uses it any more", "Failed rules: 1", "emptied_part: part tools has no source file left: it had 2 source file(s)"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in\n%s", want, text)
+		}
+	}
+	r.Findings = []archconform.Finding{}
 	// VERIFIED names the limit the Board's badge names instead of claiming
 	// every possible rule passed.
 	verified := architectureReportText(archconform.Report{Status: archconform.Verified, Commit: "c", Contract: "shop rev 3"})

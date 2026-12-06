@@ -23,18 +23,18 @@ func TestProjectBaselineCoversExistingCode(t *testing.T) {
 		}
 	}
 	c := projectcontext.Contract{Components: []projectcontext.Component{{ID: "goal", Paths: []string{"internal/core/core.go"}}}}
-	err := validateProjectBaseline(t.Context(), root, c)
+	err := validateProjectBaseline(t.Context(), root, c, nil)
 	for _, part := range []string{"main.go", "internal/core", "internal/ui", "web"} {
 		if err == nil || !strings.Contains(err.Error(), part) {
 			t.Fatalf("missing %s from baseline refusal: %v", part, err)
 		}
 	}
 	c.Components = []projectcontext.Component{{ID: "app", Paths: []string{"main.go", "internal", "web"}}}
-	if err := validateProjectBaseline(t.Context(), root, c); err != nil {
+	if err := validateProjectBaseline(t.Context(), root, c, nil); err != nil {
 		t.Fatal(err)
 	}
 	c.Components[0].Removed = true
-	if err := validateProjectBaseline(t.Context(), root, c); err == nil {
+	if err := validateProjectBaseline(t.Context(), root, c, nil); err == nil {
 		t.Fatal("removed parts cannot cover the baseline")
 	}
 }
@@ -70,17 +70,17 @@ func TestProjectBaselineUsesGitIgnores(t *testing.T) {
 			}
 		})
 	}
-	if err := validateProjectBaseline(t.Context(), root, projectcontext.Contract{}); err == nil || !strings.Contains(err.Error(), "add component paths covering main.go") {
+	if err := validateProjectBaseline(t.Context(), root, projectcontext.Contract{}, nil); err == nil || !strings.Contains(err.Error(), "add component paths covering main.go") {
 		t.Fatalf("untracked file was not counted: %v", err)
 	}
 	c := projectcontext.Contract{Components: []projectcontext.Component{{ID: "app", Paths: []string{"main.go"}}}}
-	if err := validateProjectBaseline(t.Context(), root, c); err != nil {
+	if err := validateProjectBaseline(t.Context(), root, c, nil); err != nil {
 		t.Fatalf("ignored unreadable directory: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(root, ".gitignore"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	err := validateProjectBaseline(t.Context(), root, c)
+	err := validateProjectBaseline(t.Context(), root, c, nil)
 	if err == nil || !strings.Contains(err.Error(), "data/cache") || !strings.Contains(strings.ToLower(err.Error()), "permission denied") || strings.Contains(err.Error(), "chmod") {
 		t.Fatalf("unreadable source directory: %v", err)
 	}

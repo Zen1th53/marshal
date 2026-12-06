@@ -81,17 +81,115 @@ type Component struct {
 	// component is responsible for delivering. Omitting it preserves the digest
 	// of contracts accepted before this field.
 	Covers []string `json:"covers,omitempty"`
+	// SourceFiles is how many source files held to the ownership rule this
+	// component owned when Marshal compiled the contract. Marshal writes it;
+	// a value a model types is replaced. Omitting it preserves the digest of
+	// contracts accepted before this field.
+	SourceFiles int `json:"source_files,omitempty"`
+	// PlannedDependencies are parts this component will use once planned
+	// work is built, and does not use in the code yet. A model or the owner
+	// states them, in a compiled contract only; they allow the use exactly
+	// as a dependency does, so the work can be built, and are never checked
+	// against the code. Marshal moves one to Dependencies when the code has
+	// the import. Omitting it preserves the digest of contracts accepted
+	// before this field.
+	PlannedDependencies []string `json:"planned_dependencies,omitempty"`
+}
+
+// Uses are the parts a component may use: its dependencies and the planned
+// ones, each once, in order.
+func (v Component) Uses() []string {
+	if len(v.PlannedDependencies) == 0 {
+		return v.Dependencies
+	}
+	seen := map[string]bool{}
+	out := make([]string, 0, len(v.Dependencies)+len(v.PlannedDependencies))
+	for _, d := range append(append([]string(nil), v.Dependencies...), v.PlannedDependencies...) {
+		if !seen[d] {
+			seen[d] = true
+			out = append(out, d)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // Connection describes what flows over a declared component dependency.
 // Protocol and Access are optional so contracts accepted before these details
 // retain their original JSON and digest. Access uses R, W and X combinations.
+//
+// Kind says where a connection comes from. ConnectionImport is one Marshal
+// extracted from the code's imports: it follows a dependency and Marshal
+// writes it. ConnectionRuntime is one a model or the owner states (HTTP, a
+// queue, a database, a subprocess): it needs no dependency and is never
+// checked against code. Contracts accepted before this field omit it.
 type Connection struct {
 	From     string `json:"from"`
 	To       string `json:"to"`
 	Carries  string `json:"carries"`
 	Protocol string `json:"protocol,omitempty"`
 	Access   string `json:"access,omitempty"`
+	Kind     string `json:"kind,omitempty"`
+}
+
+const (
+	ConnectionImport  = "import"
+	ConnectionRuntime = "runtime"
+)
+
+// Compiled marks a contract whose structural facts Marshal wrote itself from
+// one snapshot of the project: every part's dependencies, the import
+// connections and the source-file counts. Such a contract is held to the
+// exact rules: no path is named by two active parts, an import is charged to
+// the owner of a file that exists, and a dependency allows exactly the pair
+// it names. A contract without the mark is a legacy contract and keeps the
+// rules it was accepted under.
+type Compiled struct {
+	// Engine is the version of the extraction rules.
+	Engine int `json:"engine"`
+	// Snapshot is the digest of the tree the facts were extracted from.
+	Snapshot string `json:"snapshot,omitempty"`
+}
+
+// DirectFiles reports whether a component path is a direct-files selector
+// and the directory it selects: "dir/*" is every file directly in dir, and
+// "*" every file directly in the repository root (dir "."). A selector never
+// reaches into a sub-directory.
+func DirectFiles(p string) (dir string, ok bool) {
+	if p == "*" {
+		return ".", true
+	}
+	if d, found := strings.CutSuffix(p, "/*"); found && d != "" {
+		return d, true
+	}
+	return "", false
+}
+
+// PathCovers reports whether a component path covers a repository path: the
+// path itself, anything below a directory, or a file directly in the
+// directory of a direct-files selector.
+func PathCovers(componentPath, p string) bool {
+	if dir, ok := DirectFiles(componentPath); ok {
+		return path.Dir(p) == dir && p != dir
+	}
+	return p == componentPath || strings.HasPrefix(p, strings.TrimSuffix(componentPath, "/")+"/")
+}
+
+// pathInside reports whether a child's component path lies inside a parent's.
+func pathInside(child, parent string, isDirectory func(string) bool) bool {
+	if parentDir, ok := DirectFiles(parent); ok {
+		if childDir, selector := DirectFiles(child); selector {
+			return childDir == parentDir
+		}
+		// A bare path without a file extension names a place. For a file
+		// path the tree can still disprove containment if it is a directory.
+		return path.Dir(child) == parentDir && path.Ext(child) != "" &&
+			(isDirectory == nil || !isDirectory(child))
+	}
+	if childDir, ok := DirectFiles(child); ok {
+		return childDir == parent || strings.HasPrefix(childDir, strings.TrimSuffix(parent, "/")+"/")
+	}
+	return child == parent || strings.HasPrefix(child, strings.TrimSuffix(parent, "/")+"/")
 }
 
 // validConnectionAccess reports whether access is absent for a legacy
@@ -186,6 +284,10 @@ type Contract struct {
 	// they are legacy contracts, whose dependency rule is not enforced while
 	// no component declares a dependency.
 	ExplicitDependencies bool `json:"explicit_dependencies,omitempty"`
+	// Compiled is set when Marshal wrote the structural facts itself; see
+	// Compiled. Contracts accepted before this field omit it and keep their
+	// digest: they are legacy contracts.
+	Compiled *Compiled `json:"compiled,omitempty"`
 }
 
 // Bindings embedded into common plan/run/package structs MUST be nil pointers
@@ -386,6 +488,20 @@ func (c Contract) Canonical() (Contract, error) {
 				return c, ErrInvalid
 			}
 		}
+		if v.SourceFiles < 0 {
+			return c, ErrInvalid
+		}
+		v.PlannedDependencies = canonicalSet(v.PlannedDependencies)
+		if len(v.PlannedDependencies) > 0 && c.Compiled == nil {
+			return c, fmt.Errorf("%w: component %q states planned_dependencies, which only a compiled contract holds", ErrInvalid, v.ID)
+		}
+	}
+	if c.Compiled != nil {
+		if c.Compiled.Engine < 1 || !utf8.ValidString(c.Compiled.Snapshot) || strings.ContainsRune(c.Compiled.Snapshot, 0) {
+			return c, fmt.Errorf("%w: compiled mark is malformed", ErrInvalid)
+		}
+		mark := *c.Compiled
+		c.Compiled = &mark
 	}
 	if HierarchyProblem(c.Components) != "" {
 		return c, ErrInvalid
@@ -400,12 +516,45 @@ func (c Contract) Canonical() (Contract, error) {
 			depEdges[v.ID+"\x00"+dep] = true
 		}
 	}
+	for _, v := range c.Components {
+		for _, dep := range v.PlannedDependencies {
+			switch {
+			case v.Removed || !activeComponents[dep] || dep == v.ID:
+				return c, fmt.Errorf("%w: component %q planned dependency %q must name another active component", ErrInvalid, v.ID, dep)
+			case depEdges[v.ID+"\x00"+dep]:
+				return c, fmt.Errorf("%w: component %q lists %q as a dependency and as a planned dependency", ErrInvalid, v.ID, dep)
+			}
+		}
+	}
 	if len(c.Connections) > 0 {
 		c.Connections = append([]Connection(nil), c.Connections...)
 		seenConn := map[string]bool{}
 		for _, conn := range c.Connections {
 			key := conn.From + "\x00" + conn.To
-			if seenConn[key] || !depEdges[key] || !textOK(conn.Carries) {
+			// Only a compiled contract tells its connections apart by kind.
+			// A legacy contract keeps the rule it was accepted under: every
+			// connection describes a declared dependency.
+			if conn.Kind != "" && c.Compiled == nil {
+				return c, fmt.Errorf("%w: connection %q has kind %q, which only a compiled contract holds", ErrInvalid, conn.ID(), conn.Kind)
+			}
+			switch conn.Kind {
+			case "", ConnectionImport:
+				// A connection without a kind, or an import connection,
+				// describes a declared dependency.
+				if !depEdges[key] {
+					return c, ErrInvalid
+				}
+			case ConnectionRuntime:
+				// A stated runtime connection joins two declared components
+				// and needs no dependency behind it.
+				if !componentIDs[conn.From] || !componentIDs[conn.To] || conn.From == conn.To {
+					return c, fmt.Errorf("%w: runtime connection %q must join two different declared components", ErrInvalid, conn.ID())
+				}
+				key += "\x00" + ConnectionRuntime
+			default:
+				return c, fmt.Errorf("%w: connection %q kind must be %q or %q", ErrInvalid, conn.ID(), ConnectionImport, ConnectionRuntime)
+			}
+			if seenConn[key] || !textOK(conn.Carries) {
 				return c, ErrInvalid
 			}
 			if conn.Protocol != "" && !textOK(conn.Protocol) {
@@ -416,8 +565,12 @@ func (c Contract) Canonical() (Contract, error) {
 			}
 			seenConn[key] = true
 		}
-		sort.Slice(c.Connections, func(i, j int) bool {
-			return c.Connections[i].From+"\x00"+c.Connections[i].To < c.Connections[j].From+"\x00"+c.Connections[j].To
+		sort.SliceStable(c.Connections, func(i, j int) bool {
+			a, b := c.Connections[i], c.Connections[j]
+			if a.From+"\x00"+a.To != b.From+"\x00"+b.To {
+				return a.From+"\x00"+a.To < b.From+"\x00"+b.To
+			}
+			return a.Kind < b.Kind
 		})
 	}
 	var err error
@@ -651,6 +804,7 @@ func RenderWithPrefix(m Manifest, prefix string, capBytes int) (Packet, error) {
 		Scope                []string       `json:"scope,omitempty"`
 		OtherComponents      []ComponentRef `json:"other_components,omitempty"`
 		ExplicitDependencies bool           `json:"explicit_dependencies,omitempty"`
+		Compiled             *Compiled      `json:"compiled,omitempty"`
 		// The source anchors and decision references are review obligations
 		// of the contract, so the packet must carry their text: a reviewer
 		// cannot judge an obligation whose claim it was never shown.
@@ -659,7 +813,7 @@ func RenderWithPrefix(m Manifest, prefix string, capBytes int) (Packet, error) {
 		Goal          Goal     `json:"goal"`
 		Memories      []item   `json:"memories"`
 		Bytes         int      `json:"bytes"`
-	}{"accepted_required_project_context", binding, c.Purpose, components, connections, logic, c.Invariants, c.ProhibitedChanges, scope, others, c.ExplicitDependencies, c.SourceAnchors, c.DecisionRefs, m.Goal, items, 0}
+	}{"accepted_required_project_context", binding, c.Purpose, components, connections, logic, c.Invariants, c.ProhibitedChanges, scope, others, c.ExplicitDependencies, c.Compiled, c.SourceAnchors, c.DecisionRefs, m.Goal, items, 0}
 	marshal := func() ([]byte, error) { return json.Marshal(envelope) }
 	if security.RedactsSecrets {
 		// Extreme never refuses a packet because it carries a secret: the
@@ -742,8 +896,9 @@ func ApplicableContractDigest(c Contract, selection Selection) (string, error) {
 		Logic                                               []Lifecycle  `json:"Logic,omitempty"`
 		Invariants, Prohibited, SourceAnchors, DecisionRefs []string
 		Required                                            []MemoryRef
-		ExplicitDependencies                                bool `json:",omitempty"`
-	}{n.Project, n.ID, n.Purpose, n.Components, n.Connections, n.Logic, n.Invariants, n.ProhibitedChanges, n.SourceAnchors, n.DecisionRefs, refs, n.ExplicitDependencies}), nil
+		ExplicitDependencies                                bool      `json:",omitempty"`
+		Compiled                                            *Compiled `json:",omitempty"`
+	}{n.Project, n.ID, n.Purpose, n.Components, n.Connections, n.Logic, n.Invariants, n.ProhibitedChanges, n.SourceAnchors, n.DecisionRefs, refs, n.ExplicitDependencies, n.Compiled}), nil
 }
 
 // Changed is ErrChanged naming the check that refused, so an operator or
@@ -770,6 +925,12 @@ func ValidPath(p string) bool { return validPath(p) }
 // nesting has no cycle, and every path of a child lies inside one of its
 // parent's paths.
 func HierarchyProblem(components []Component) string {
+	return HierarchyProblemInTree(components, nil)
+}
+
+// HierarchyProblemInTree also rejects paths known to be directories as
+// children of direct-files selectors.
+func HierarchyProblemInTree(components []Component, isDirectory func(string) bool) string {
 	byID := map[string]Component{}
 	for _, v := range components {
 		byID[v.ID] = v
@@ -782,6 +943,10 @@ func HierarchyProblem(components []Component) string {
 		if !ok || v.Parent == v.ID {
 			return fmt.Sprintf("component %q names parent %q, which is not another declared component", v.ID, v.Parent)
 		}
+		checkDirectory := isDirectory
+		if v.Removed || parent.Removed {
+			checkDirectory = nil
+		}
 		seen := map[string]bool{v.ID: true}
 		for up := v.Parent; up != ""; up = byID[up].Parent {
 			if seen[up] {
@@ -792,7 +957,7 @@ func HierarchyProblem(components []Component) string {
 		for _, p := range v.Paths {
 			inside := false
 			for _, q := range parent.Paths {
-				if p == q || strings.HasPrefix(p, strings.TrimSuffix(q, "/")+"/") {
+				if pathInside(p, q, checkDirectory) {
 					inside = true
 					break
 				}
@@ -813,7 +978,7 @@ func HierarchyProblem(components []Component) string {
 		return false
 	}
 	for _, v := range components {
-		for _, dep := range v.Dependencies {
+		for _, dep := range append(append([]string(nil), v.Dependencies...), v.PlannedDependencies...) {
 			if dep != v.ID && (contains(dep, v.ID) || contains(v.ID, dep)) {
 				return fmt.Sprintf("component %q depends on %q, which contains it or is inside it; dependencies join separate parts", v.ID, dep)
 			}

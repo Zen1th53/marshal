@@ -288,7 +288,7 @@ features:
 
   - id: F06
     status: unknown
-    name: Architecture conformance check on task hand-in
+    name: Architecture conformance and import resolution on task hand-in
     editions: [default]
     sources:
       - internal/app/architecture_conformance_extreme.go
@@ -297,8 +297,20 @@ features:
       - internal/archconform/source.go
       - internal/archconform/tree.go
       - internal/archconform/brief.go
+      - internal/archconform/exact.go
+      - internal/archconform/extract.go
+      - internal/archconform/snapshot.go
+      - internal/archconform/scope.go
+      - internal/archtree/archtree.go
       - internal/cli/architecture_check.go
     tests:
+      - internal/archconform.TestTiesNameBothPartsAndThePath
+      - internal/archconform.TestExactCheckRejectsDirectoryUnderDirectFilesSelector
+      - internal/archconform.TestMissingTargetIsNeverChargedToAnAncestor
+      - internal/archconform.TestScopeByEvidence
+      - internal/archconform.TestLegacyContractKeepsItsRules
+      - internal/archtree.TestCommitAndWorkingTreeAgree
+      - internal/app.TestCompiledArchitectureGatesUseTheExactRules
       - internal/app.TestHandInThatUsesAnUndeclaredPartIsReturned
       - internal/app.TestExplicitEmptyDependencyListBlocksACrossPartImport
       - internal/app.TestArchitectureCheckStatuses
@@ -2290,7 +2302,7 @@ features:
 
   - id: TUI-CARD-decision-architecture
     status: unknown
-    name: Architecture decision card and owner-only browser review link
+    name: Architecture decision card with owner acceptance and browser review
     editions: [default]
     sources:
       - internal/tui/boardv2_cards_keys.go
@@ -2310,9 +2322,8 @@ features:
         anchor: 'w.openArchitectureGate(d.gate)'
         kind: control
       - routeOrCommand: Enter
-        anchor: 'if !boardAcceptsArchitecture {'
-        kind: locked
-        reason: "Only you can accept the architecture, in the browser: a opens it, c copies its link."
+        anchor: 'w.memoryAnswer(acceptArchitectureAsk, false)'
+        kind: control
 
   - id: TUI-CARD-decision-web-only
     status: unknown
@@ -3322,7 +3333,7 @@ features:
 
   - id: architecture-owner-accept
     status: unknown
-    name: Owner-only acceptance from the Technical view for live structured and tmux chats, with Logic and Hybrid inspection
+    name: Owner-only acceptance from the terminal card or browser review, with Logic and Hybrid inspection
     editions: [default]
     sources:
       - internal/tui/boardv2_cards_keys.go
@@ -3346,6 +3357,7 @@ features:
       - internal/architecturecodec.TestRoomyRoutesHiddenEndpointsToDrawnAncestor
       - internal/tui.TestOpenArchitectureBrowserPreservesLink
       - internal/tui.TestNativeChatMCPArchitectureReviewAndBrowserAccept
+      - internal/tui.TestArchitectureRevisionIsAcceptedFromTheTerminal
     docs:
       - docs/board-and-keys.md
     web:
@@ -3355,9 +3367,8 @@ features:
         reason: "The map opens on its own review page in a new tab; Accept happens only there, never on this page."
     tui:
       - routeOrCommand: Enter
-        anchor: 'if !boardAcceptsArchitecture {'
-        kind: locked
-        reason: "Only you can accept the architecture, in the browser: a opens it, c copies its link."
+        anchor: 'w.memoryAnswer(acceptArchitectureAsk, false)'
+        kind: control
 
   - id: permission-decision-authority
     status: unknown
@@ -3474,6 +3485,7 @@ features:
     editions: [default]
     sources:
       - internal/app/architecture_gate_extreme.go
+      - internal/app/architecture_exact_extreme.go
       - internal/app/architecture_conformance_extreme.go
       - internal/app/marshal_integration_order.go
       - internal/app/marshal_lifecycle.go
@@ -3498,6 +3510,9 @@ features:
       - internal/app.TestOwnerAcceptRechecksCoverageAndAnchorsAtActivation
       - internal/app.TestMarshalAllowRechecksCoverageAtActivation
       - internal/app.TestEmptiedPartsFollowOwnership
+      - internal/app.TestArchitectureGateDetectsEmptiedSourcePartWithReadme
+      - internal/app.TestArchitectureGateRechecksResolutionInputs
+      - internal/app.TestArchitectureGateBlocksIntroducedUnknownsInUnchangedFiles
       - internal/app.TestUnreadableArchitectureFailsTheAutoBrief
       - internal/archconform.TestCheckTreeMarksUnresolvedOwnImports
       - internal/archconform.TestMaskScriptsKeepsOffsetsWithLongerLowercase
@@ -4254,8 +4269,87 @@ features:
       - internal/app/architecture_commits_extreme.go
       - internal/constitution/project_architecture.go
       - internal/architectureworkspace/logic.go
+      - internal/architectureworkspace/projection.go
+      - internal/archconform/compile.go
+      - internal/archconform/skeleton.go
+      - internal/archconform/anchor.go
+      - internal/archconform/sites.go
+      - internal/cli/architecture_check.go
+      - internal/app/architecture_create.go
+      - internal/app/architecture_create_extreme.go
+      - internal/tui/architecture_create_extreme.go
+      - internal/tui/architecture_browser_accept_extreme.go
+      - internal/cli/architecture_create.go
+      - internal/archconform/syncrev.go
+      - internal/app/architecture_sync.go
+      - internal/app/architecture_sync_extreme.go
+      - internal/app/architecture_gate_extreme.go
+      - internal/cli/architecture_sync.go
+      - internal/tui/architecture_sync_extreme.go
+      - internal/tui/webboard_team_revision.go
+      - internal/architecturereview/review.html
       - internal/webboard/page/app.js
+      - internal/archconform/resolvego.go
+      - internal/archconform/gomod.go
+      - internal/archtree/archtree.go
     tests:
+      - internal/archconform.TestGoConstraintLabelsTheUse
+      - internal/archconform.TestGoLocalReplacementManifest
+      - internal/archconform.TestGoRemoteReplacementWithInTreeNamesake
+      - internal/archconform.TestGoModulesResolveThroughReplaceAndWorkspace
+      - internal/archconform.TestGoFilesTheToolchainIgnores
+      - internal/archconform.TestGoIgnoresPrefixedBasenames
+      - internal/archconform.TestWholeTreeReadsLinksAndSubmodulesByMode
+      - internal/archconform.TestLargeGoFileKeepsItsUsesWithoutNames
+      - internal/archtree.TestLargeFileIsUnreadWithAReason
+      - internal/archtree.TestImportBlobsAreVisitedBeforeReadingTheNextBlob
+      - internal/archtree.TestLargeImportSources
+      - internal/app.TestGateReadsMultipleLargeChangedFiles
+      - internal/archconform.TestSkeletonDraftsTheWholeProjectFromTheTree
+      - internal/archconform.TestSkeletonIsTheSameEveryTime
+      - internal/archconform.TestSkeletonKeepsAPackageDirectoryInOnePart
+      - internal/archconform.TestGroupingShowsACoarseContract
+      - internal/app.TestStructureDraftBecomesTheArchitectureWithNoModel
+      - internal/cli.TestArchitectureCreatePrintsTheStructureDraft
+      - internal/tui.TestStructureNamingMessageQuotesThePartsAsData
+      - internal/archconform.TestSymbolsOfEachLanguage
+      - internal/archconform.TestSymbolAnchorsFollowTheSymbolNotTheLine
+      - internal/archconform.TestSubmitRefusesReferencesThatDoNotResolve
+      - internal/archconform.TestUnusedDependencyIsASyncItemNeverAFailure
+      - internal/archconform.TestEmptiedPartIsAFailure
+      - internal/archconform.TestLifecycleSourcesAreCheckedAndLegacyContractsAreNot
+      - internal/archconform.TestUseSitesAreTheImportsBehindEveryCompiledDependency
+      - internal/app.TestSubmitRefusesReferencesThatDoNotResolveByName
+      - internal/app.TestUnusedDependencyIsCountedAndChangesNoStatus
+      - internal/app.TestEmptiedPartFailsTheWholeTreeCheck
+      - internal/cli.TestArchitectureReportText
+      - internal/archconform.TestSyncOfAnUnchangedTreeChangesNothing
+      - internal/archconform.TestSyncDropsWhatTheCodeNoLongerUses
+      - internal/archconform.TestSyncLeavesANewUseToTheOwner
+      - internal/archconform.TestSyncRemovesAnEmptiedPartAndAddsOneForUnownedSource
+      - internal/archconform.TestSyncMarksSentencesWhoseCodeIsGone
+      - internal/archconform.TestSyncAdoptsALegacyArchitecture
+      - internal/archconform.TestSyncIsTheSameEveryTime
+      - internal/app.TestGeneratedRevisionBecomesTheArchitectureWithNoModel
+      - internal/app.TestGeneratedRevisionWithNoChat
+      - internal/app.TestGeneratedRevisionAdoptsALegacyArchitecture
+      - internal/app.TestRevisionOfferCountsWhatTheCheckFound
+      - internal/app.TestChangeGateNamesAUseANewFileCreatesInAnUnchangedFile
+      - internal/app.TestChangeGateNamesOnlyTheNewViolationOnADriftedTree
+      - internal/app.TestChangeGateNamesAUseAManifestOnlyChangeCreates
+      - internal/cli.TestArchitectureSyncText
+      - internal/cli.TestArchitectureSyncNeedsAnAcceptedArchitecture
+      - internal/tui.TestGeneratedRevisionActionRegistersAndLeavesNewUsesToTheOwner
+      - internal/tui.TestGeneratedRevisionAnswers
+      - internal/webboard.TestTeamCommandPayloadsCarryNoPath
+      - internal/archconform.TestCompileWritesTheFactsFromTheCode
+      - internal/archconform.TestCompileAgreesWithTheCheckOnRandomGroupings
+      - internal/archconform.TestCompiledContractDoesNotWidenThroughAncestors
+      - internal/app.TestSubmitCompilesTheDraftFromTheCode
+      - internal/app.TestAcceptanceHoldsACompiledArchitectureToItsFacts
+      - internal/app.TestSubmitAnswerSaysWhatMarshalWrote
+      - internal/architectureworkspace.TestCompiledDetailsKeepTheirLabelsThroughRedaction
+      - internal/architecturereview.TestPageLabelsExtractedAndStatedText
       - internal/app.TestProjectBaselineUsesGitIgnores
       - internal/proposalmcp.TestContractSubmissionSchemaNamesFields
       - internal/app.TestProjectContractReadPagesRichArchitecture

@@ -58,8 +58,7 @@ func TestGuessedLiteralHidingAnImportIsUnparsed(t *testing.T) {
 	}
 }
 
-// One long run of identifier bytes (the file size limit is 512 KiB) is
-// masked in linear time.
+// One long run of identifier bytes is masked in linear time.
 func TestMaskJSLongIdentifierIsLinear(t *testing.T) {
 	for _, run := range []string{strings.Repeat("a", 512<<10), strings.Repeat("é", 256<<10)} {
 		start := time.Now()

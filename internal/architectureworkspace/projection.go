@@ -86,6 +86,51 @@ type Drift struct {
 	HeadFindings   int    `json:"head_findings"`
 	ManualFindings int    `json:"manual_findings"`
 	Reason         string `json:"reason"`
+	// Grouping is shown beside the state, so a coarse grouping is seen
+	// for what it is: a contract with one huge part checks little.
+	Grouping *Grouping `json:"grouping,omitempty"`
+	// Sync counts accepted statements the code no longer needs, such as a
+	// dependency no import uses. They are out of date, not failures.
+	Sync int `json:"sync,omitempty"`
+	// Revision is set when a revision Marshal writes from the code would
+	// settle something the check found.
+	Revision *RevisionOffer `json:"revision,omitempty"`
+}
+
+// RevisionOffer is what a revision Marshal can write from the code, with no
+// model, would settle, as the check of the commit shows it. The owner
+// reviews and accepts that revision as any other; nothing here is forced.
+type RevisionOffer struct {
+	// Unused counts accepted dependencies no import uses any more,
+	// Unowned source files no part owns, Emptied parts with no source file
+	// left and Anchors cited places that are gone.
+	Unused  int `json:"unused,omitempty"`
+	Unowned int `json:"unowned,omitempty"`
+	Emptied int `json:"emptied,omitempty"`
+	Anchors int `json:"anchors,omitempty"`
+	// NewUses counts uses of another part the accepted architecture does
+	// not allow. Marshal does not decide them: the owner allows them in
+	// the revision or returns the change to the worker.
+	NewUses int `json:"new_uses,omitempty"`
+	// Adoption is set for an architecture accepted before the exact
+	// rules: the revision holds it to them.
+	Adoption bool `json:"adoption,omitempty"`
+}
+
+// Grouping is three figures of the accepted architecture at the checked
+// commit: how many parts own source, the share of the source files the
+// largest part holds, and the share of the uses between directories that
+// cross a part boundary. Shares are whole percentages.
+type Grouping struct {
+	Parts         int    `json:"parts"`
+	LargestPart   string `json:"largest_part,omitempty"`
+	LargestShare  int    `json:"largest_share"`
+	CrossingShare int    `json:"crossing_share"`
+	// DirectoryUses is how many uses between directories were counted; 0
+	// means the crossing share says nothing.
+	DirectoryUses int `json:"directory_uses"`
+	// StructureOnly is set when no part is described yet.
+	StructureOnly bool `json:"structure_only,omitempty"`
 }
 
 // PartDetail is one accepted component as the diagram details panel shows it.
@@ -94,6 +139,12 @@ type PartDetail struct {
 	Purpose string   `json:"purpose,omitempty"`
 	Files   []string `json:"files,omitempty"`
 	Parent  string   `json:"parent,omitempty"`
+	// Compiled marks a part of a compiled architecture: its dependencies
+	// and its source-file count are Marshal's own, read from the code, and
+	// its purpose is a model's or the owner's words. SourceFiles is that
+	// count.
+	Compiled    bool `json:"compiled,omitempty"`
+	SourceFiles int  `json:"source_files,omitempty"`
 }
 
 // ConnectionDetail is one accepted connection as the diagram details panel shows it.
@@ -102,6 +153,28 @@ type ConnectionDetail struct {
 	To       string `json:"to"`
 	Carries  string `json:"carries,omitempty"`
 	Protocol string `json:"protocol,omitempty"`
+	// Origin and Imports are a compiled architecture's: where the
+	// connection comes from (extracted from the code, planned, or stated)
+	// and the imported names Marshal read. Stated is true when Carries and
+	// Protocol are a model's or the owner's words and not Marshal's.
+	Origin  string `json:"origin,omitempty"`
+	Imports string `json:"imports,omitempty"`
+	Stated  bool   `json:"stated,omitempty"`
+}
+
+// connectionDetail is the details-panel view of one drawn connection. What
+// Marshal extracted is kept apart from what a model stated, so the panel can
+// label each.
+func connectionDetail(edge projectcontext.ContractConnection) ConnectionDetail {
+	d := ConnectionDetail{From: edge.From, To: edge.To, Carries: edge.Carries, Protocol: edge.Protocol, Origin: edge.Origin, Imports: edge.Imports}
+	if edge.Origin != "" && edge.Kind != projectcontext.ConnectionImport {
+		d.Stated = edge.Carries != "" || edge.Protocol != ""
+	}
+	if edge.Origin == projectcontext.OriginExtracted && edge.Kind == projectcontext.ConnectionImport {
+		// Marshal's own words are shown once, as the extracted line.
+		d.Carries, d.Protocol = "", ""
+	}
+	return d
 }
 
 func Project(c projectcontext.Contract, observations []Finding) (Snapshot, error) {
@@ -155,10 +228,14 @@ func (s *Snapshot) RedactDetails(redact func(string) string) {
 		for i, f := range p.Files {
 			files[i] = redact(f)
 		}
-		s.Parts[id] = PartDetail{Kind: p.Kind, Purpose: redact(p.Purpose), Files: files, Parent: redact(p.Parent)}
+		p.Purpose, p.Files, p.Parent = redact(p.Purpose), files, redact(p.Parent)
+		s.Parts[id] = p
 	}
 	for id, c := range s.Connections {
-		s.Connections[id] = ConnectionDetail{From: redact(c.From), To: redact(c.To), Carries: redact(c.Carries), Protocol: redact(c.Protocol)}
+		// Imported names come from the code and are redacted like any
+		// other text; where a connection comes from is not text.
+		c.From, c.To, c.Carries, c.Protocol, c.Imports = redact(c.From), redact(c.To), redact(c.Carries), redact(c.Protocol), redact(c.Imports)
+		s.Connections[id] = c
 	}
 	s.Layouts = redactCaptions(s.Layouts, redact)
 	if s.Logic != nil {
@@ -216,8 +293,8 @@ func ProjectDiagram(c projectcontext.Contract, observations []Finding) Snapshot 
 		_, from := parents[edge.From]
 		_, to := parents[edge.To]
 		if from && to {
-			edges[edge.ID()] = edge
-			out.Connections[edge.ID()] = ConnectionDetail{From: edge.From, To: edge.To, Carries: edge.Carries, Protocol: edge.Protocol}
+			edges[edge.ID()] = edge.Connection
+			out.Connections[edge.ID()] = connectionDetail(edge)
 		}
 	}
 	for _, part := range c.Components {
@@ -228,7 +305,7 @@ func ProjectDiagram(c projectcontext.Contract, observations []Finding) Snapshot 
 		if areaIDs[part.ID] {
 			kind = "area"
 		}
-		out.Parts[part.ID] = PartDetail{Kind: kind, Purpose: part.Responsibility, Files: part.Paths, Parent: part.Parent}
+		out.Parts[part.ID] = PartDetail{Kind: kind, Purpose: part.Responsibility, Files: part.Paths, Parent: part.Parent, Compiled: c.Compiled != nil, SourceFiles: part.SourceFiles}
 	}
 	for id, parent := range parents {
 		out.Members[parent] = append(out.Members[parent], id)

@@ -1260,6 +1260,9 @@ func writePrivate(path string, value any) error {
 func (r *Review) CodeView(ctx context.Context, part, dir string) (*CodeView, error) {
 	r.mu.Lock()
 	architecture, _ := r.state["architecture"].(map[string]any)
+	// A compiled architecture is read under the exact scope it is checked
+	// with.
+	_, compiled := architecture["compiled"].(map[string]any)
 	var paths []string
 	found, parent := false, false
 	for _, value := range architecture["components"].([]any) {
@@ -1293,7 +1296,7 @@ func (r *Review) CodeView(ctx context.Context, part, dir string) (*CodeView, err
 	if r.config.CodeRoot == "" {
 		return &CodeView{Derived: true, Part: part, Kind: "empty", Architecture: map[string]any{"title": part, "purpose": "Derived from code, not reviewed", "components": []any{}, "connections": []any{}}}, nil
 	}
-	view, err := DeriveCodeView(ctx, r.config.CodeRoot, part, paths, dir)
+	view, err := DeriveCodeViewIn(ctx, r.config.CodeRoot, part, paths, dir, compiled)
 	if err != nil {
 		return nil, err
 	}

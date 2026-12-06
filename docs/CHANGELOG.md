@@ -2,6 +2,163 @@
 
 ## Unreleased
 
+## 0.6.0
+
+### Added
+
+- **TypeScript and JavaScript module resolution.** Compiled architectures
+  use the settings of the importing file's TypeScript or JavaScript
+  project, including inherited settings and path aliases. Marshal reads
+  workspace packages and pnpm links, including multi-document lockfiles.
+  It applies package import and export conditions for each import or
+  require site and reads supported literal Vitest settings.
+- **Python import resolution.** Compiled architectures resolve imports
+  through repository-backed package and namespace layouts. Marshal
+  reads packaging and workspace settings, supported pytest paths, and
+  literal search-path changes it can scope. It checks initializer
+  bindings for `from … import …` and resolves supported literal import
+  calls. Computed names and search paths it cannot establish are
+  counted unknowns.
+- **Marshal drafts the architecture's structure itself.** In the default
+  edition, open the architecture review with the Marshal chat running.
+  If the project has source and no architecture is accepted or waiting,
+  Marshal drafts its structure from the working tree with no model.
+  It groups source by directory into at most 90 parts and 48 KiB,
+  extracts dependencies and labels each part **Not described**. You can
+  accept the structure as it is. The Marshal is asked to name and
+  describe the parts and may merge siblings. `marshal architecture
+  create` prints a draft in either edition. In the default edition,
+  `--register` makes it pending when none is accepted or waiting.
+- **Marshal writes the next revision from the code.** In the default
+  edition, `marshal architecture sync` uses the working tree with no
+  model. It keeps the grouping, names and descriptions, updates observed
+  dependencies and file counts, and keeps existing dependencies when
+  unread source or an unresolved import could hide a use. It marks a
+  formerly populated part as removed when it has no source or active
+  children, adds parts for unowned source and marks stale anchors
+  `needs review`. An anchor with that mark counts as
+  `unverified_anchor`. A use that needs your approval is listed with its
+  import sites. You can allow it with `--allow from:to` or return the
+  change to the worker. `--register` makes a changed revision pending
+  once it passes admission, all new uses are decided and no other
+  draft is waiting. When the Web Board offers a revision, choose
+  **Review generated revision**. If new uses need a decision, the
+  actions are **List the new uses** and **Allow them and review
+  generated revision**. You still accept the pending revision in the
+  review. Sync can also adopt the exact rules for a legacy architecture.
+- **The check reads both directions.** A proven unused dependency is
+  listed as `unused_dependency` under **Out of date**. It leaves the
+  status unchanged and blocks nothing. The Board shows the count.
+  Marshal keeps a dependency off this list if unread source or an
+  unknown import could hide a use. A part that had source when it was
+  accepted and owns none now fails with `emptied_part`, even if a
+  non-source file remains.
+- **Symbol anchors.** A source anchor or a lifecycle source of a new
+  architecture names code as `path#Symbol` (`path#Type.Method` for a
+  method). It follows the symbol across line shifts, including supported
+  multiline declarations. A renamed or deleted symbol is the failure
+  `missing_anchor`. Marshal parses Go and scans TypeScript, JavaScript
+  and Python with comments and strings masked.
+- **Submit names unresolved references.** In a compiled draft, submit
+  gives the reason for an unresolved source anchor or lifecycle source,
+  including blank or repository-root anchors and missing files, lines or
+  symbols. A lifecycle source must name a file, line or symbol. Submit
+  checks path references written in backticks in the draft text. A quoted
+  path under a declared location where nothing has been built yet is allowed.
+  Anchors marked `needs review` are admitted as counted unknowns.
+  Previously accepted architectures keep their earlier line-anchor rules.
+- **Three figures show the grouping.** For a compiled architecture,
+  the Board and `marshal architecture check` show how many parts own
+  source, the share of source files in the largest part, and the share
+  of resolved uses between directories that cross a part boundary.
+- **Exact ownership for new architectures.** Each submitted draft
+  uses the compiled rules. If two active parts list the same path,
+  submit refuses the tie, naming the path and both parts. The most
+  specific match owns the file. `dir/*` covers the files directly in
+  a directory and `*` covers the repository root's own files. A direct-files
+  selector cannot cover a child part's directory. Imports use the owners of
+  the files resolved by each language's rules.
+- **Unproven imports are counted.** The compiled check reports an
+  unresolved import at its file and line with a reason. Reasons
+  include `missing_target`, `dynamic_import`, an unverified search
+  path, and a workspace entry whose build output is absent. If text the
+  JavaScript scanner read as a literal may hide an import, the file
+  is reported as unparsed. A check with unknowns is PARTIAL when no
+  rule fails and DRIFTED when one does. VERIFIED requires zero failed
+  and zero undecided rules.
+- **Scope by evidence.** The compiled scope includes source under
+  `build`, `dist`, `third_party`, `testdata` and dot-directories.
+  It excludes Git's folder, Marshal's root state folder,
+  `node_modules`, `__pycache__` and Go vendor trees. A compiled
+  snapshot recognizes a Go vendor directory by an available regular
+  `vendor/modules.txt` entry. A symlink marker does not exclude source.
+- **Marshal writes an architecture's dependencies.** At submit Marshal
+  reads the working tree and writes dependencies, import connections,
+  source-file counts and a snapshot digest. The submit result reports
+  added and dropped dependencies and counts undecided rules. On
+  rechecking a compiled draft, Marshal keeps an existing dependency
+  when unread source or an unresolved import could hide its use.
+  Accept refuses the draft if its dependency pairs or file counts
+  have changed, or if it fails the path or reference checks.
+- **Connections a model states are kept apart.** HTTP, queue, database and
+  subprocess connections are kind `runtime` and need no dependency. The
+  Board and the review page label what Marshal read "Extracted from code"
+  and a model's words "Stated by a model".
+- **Planned dependencies.** `planned_dependencies` names a part the goal's
+  work will use before the code does. It allows exactly that pair, and
+  becomes a dependency when the import exists.
+- **A dependency allows exactly the pair it names** in a compiled
+  architecture. A dependency between two areas no longer allows the parts
+  inside them.
+- **Declared paths are checked.** A declared path that matches no
+  file is reported as `missing_path` when the part has other files.
+  A part with no files and no earlier source count is reported as
+  unimplemented.
+- **Architecture reads stay inside the repository.** Marshal follows
+  relative links that resolve to regular files in the same tree.
+  It reports broken or outside links, submodules, and indexed files
+  unavailable in the working tree as unread, with the reason. Import
+  extraction streams source files of up to 16 MiB. Larger source
+  files are counted as unread.
+- **Go module and build resolution.** Marshal uses the Go modules
+  selected by requirements, workspace membership and applicable
+  replacements. A local replacement uses the replaced module's
+  import path even when the replacement declares a different module
+  path. A replacement directory in the tree without a `go.mod` is
+  reported as `go_module_mismatch`. A remote replacement makes the import
+  external even when the tree has a module with the original name.
+  A Go import is charged to owners of files that can build with the
+  importer. Uses carry the importing file's build constraint. Unread or undecidable target
+  constraints are counted as unknowns when they could affect the
+  result. Malformed `//go:build` headers are reported as unparsed.
+  An import-section parse error in a Go-tool-ignored directory such
+  as `testdata` is listed as a note. Files whose names start with `_` or
+  `.` stay in ownership scope and are skipped for import resolution.
+- **`tools/archbench`**, a development tool that dumps what the architecture
+  engine extracts from a repository so an outside scorer can compare it with
+  an independent truth, with a small synthetic corpus held to exactly.
+
+### Changed
+
+- **An architecture accepted before this release is legacy.** It keeps the
+  released ownership and scope rules, including shared paths. The check,
+  the CLI and the Board show it as legacy. The next revision the Marshal
+  submits is held to the exact rules.
+
+### Fixed
+
+- **Auto compares both trees when resolution can change.** For a
+  compiled architecture, the full comparison runs when a change touches a
+  resolver or scope input recorded in either tree, changes a Go build
+  constraint, or adds, deletes or changes the type of any path. Inputs
+  include `pytest.ini`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `go.work`
+  and the other files the resolvers read. Newly undeclared uses and new
+  blocking unknowns (`unparsed`, `no_go_module`, `unread`) can return a
+  change even in untouched files. The check includes source links whose
+  targets changed or were edited and treats files newly in scope as added.
+  It also catches parts that lose their last source file while a README or
+  other non-source file remains.
+
 ## 0.5.0
 
 ### Added

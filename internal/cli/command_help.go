@@ -72,6 +72,8 @@ architecture serve [--proposal FILE] [--layout FILE] [--provider PROVIDER] [--no
 architecture draft [--request REQUEST] [--output FILE] [--provider PROVIDER]
 architecture feedback [--provider PROVIDER]
 architecture check [--commit REV]
+architecture create [--register]
+architecture sync [--allow FROM:TO]... [--register]
 help [COMMAND]
 auth token create --name NAME [--kind=KIND] [--capabilities LIST]
 auth token list

@@ -1072,16 +1072,29 @@
     var kind = (logic.kinds || {})[id] || (part && part.kind) || (connection ? "connection" : isArea ? "area" : "");
     if (kind) rows.push(["Kind", kind]);
     if ((logic.actors || {})[id]) rows.push(["Lane", logic.actors[id]]);
-    if (part && part.purpose) rows.push(["Purpose", part.purpose]);
+    // A compiled architecture says where each statement comes from: Marshal
+    // extracted it from the code, or a model (or the owner) stated it.
+    var compiled = !!(part && part.compiled);
+    if (part && part.purpose) rows.push([compiled ? "Purpose · stated by a model" : "Purpose", part.purpose]);
     if (connection) {
       rows.push(["From", connection.from], ["To", connection.to]);
-      if (connection.carries || connection.protocol) rows.push(["Carries", [connection.carries, connection.protocol].filter(Boolean).join(" · ")]);
+      var said = [connection.carries, connection.protocol].filter(Boolean).join(" · ");
+      if (connection.origin === "extracted") rows.push(["Extracted from code", connection.imports ? "imports " + connection.imports : "an import"]);
+      if (connection.origin === "planned") rows.push(["Planned", "stated as planned; the code does not have this use yet"]);
+      if (said) rows.push([connection.stated ? "Stated by a model" : "Carries", said]);
     } else if ((logic.ends || {})[id]) {
       rows.push(["From", name(logic.ends[id][0])], ["To", name(logic.ends[id][1])]);
     } else if (!isArea) {
-      var pairs = awLinks(id).pairs, uses = [], usedBy = [];
-      Object.keys(pairs).forEach(function (k) { if (pairs[k][0] === id) uses.push(name(pairs[k][1])); if (pairs[k][1] === id) usedBy.push(name(pairs[k][0])); });
-      if (uses.length || usedBy.length || part) { rows.push(["Depends on", uses.join(", ") || "none"], ["Used by", usedBy.join(", ") || "none"]); }
+      var pairs = awLinks(id).pairs, uses = [], usedBy = [], planned = [], stated = [];
+      Object.keys(pairs).forEach(function (k) {
+        var origin = ((awSnapshot.connections || {})[k] || {}).origin;
+        if (pairs[k][0] === id) (compiled && origin === "planned" ? planned : compiled && origin === "stated" ? stated : uses).push(name(pairs[k][1]));
+        if (pairs[k][1] === id) usedBy.push(name(pairs[k][0]));
+      });
+      if (uses.length || usedBy.length || part) { rows.push([compiled ? "Depends on · extracted from code" : "Depends on", uses.join(", ") || "none"], ["Used by", usedBy.join(", ") || "none"]); }
+      if (planned.length) rows.push(["Planned uses", planned.join(", ")]);
+      if (stated.length) rows.push(["Connects to · stated by a model", stated.join(", ")]);
+      if (compiled && part.source_files) rows.push(["Source files · extracted from code", String(part.source_files)]);
     }
     if (part && part.files && part.files.length) rows.push(["Files", part.files.slice(0, 20).join(", ") + (part.files.length > 20 ? " +" + (part.files.length - 20) + " more" : "")]);
     return rows;
@@ -1350,6 +1363,31 @@
     d.level.textContent = Math.round(next * 100) + "%";
     if (next !== before && awPopup && d.svg.contains && d.svg.contains(awPopup)) awClose();
   }
+  // The offer of a generated revision: what Marshal can write from the code
+  // with no model, and the one decision that stays the owner's. It forces
+  // nothing: the revision is reviewed and accepted like any other.
+  var awSyncCap = null;
+  function awRevisionText(o) {
+    var n = function (count, one, many) { return count + " " + (count === 1 ? one : many); };
+    var does = [o.unused ? "drops " + n(o.unused, "dependency", "dependencies") + " no import uses any more" : "",
+      o.emptied ? "removes " + n(o.emptied, "part", "parts") + " with no source file left" : "",
+      o.unowned ? "adds parts for " + n(o.unowned, "source file", "source files") + " no part owns" : "",
+      o.anchors ? "marks " + n(o.anchors, "cited place that is gone", "cited places that are gone") + " for review" : ""].filter(Boolean);
+    var text = o.adoption ? "This architecture was accepted before Marshal held architectures to exact ownership. Marshal can write the revision that holds it to the exact rules, from the code and with no model." :
+      "The code moved on from the accepted architecture. Marshal can write the next revision from the code, with no model: it keeps the grouping, names and texts" + (does.length ? " and " + does.join(", ") : "") + ".";
+    if (o.new_uses) text += " " + n(o.new_uses, "use of another part is", "uses of another part are") + " not allowed by the accepted architecture. That is your decision, not Marshal's: allow " + (o.new_uses === 1 ? "it" : "them") + " in the revision, or return the change to the worker.";
+    return text + " You review the revision before any Accept; nothing changes until then.";
+  }
+  function awRevision() {
+    var o = awSnapshot && awSnapshot.drift && awSnapshot.drift.revision, acts = $("aw-revision-acts");
+    $("aw-revision").hidden = !o; acts.replaceChildren();
+    $("aw-revision-text").textContent = o ? awRevisionText(o) : "";
+    if (!o || !awSyncCap) return;
+    if (o.new_uses) {
+      acts.appendChild(teamButton(awSyncCap, "List the new uses", "review"));
+      acts.appendChild(teamButton(awSyncCap, "Allow them and review generated revision", "allow"));
+    } else acts.appendChild(teamButton(awSyncCap, "Review generated revision", "review"));
+  }
   function awDraw() {
     awClose(); awUnselect(); var into = $("aw-views"); into.replaceChildren();
     if (!awSnapshot) return;
@@ -1358,6 +1396,16 @@
     var drift = $("aw-drift"), driftState = awSnapshot.drift;
     drift.hidden = !driftState; drift.textContent = driftState ? driftState.state + " · " + driftState.reason : "";
     drift.setAttribute("data-state", driftState ? driftState.state : "");
+    // Three figures beside the state, so a coarse grouping is seen for
+    // what it is: one huge part, or parts that never meet, check little.
+    var grouping = $("aw-grouping"), g = driftState && driftState.grouping, unused = driftState && driftState.sync || 0;
+    grouping.hidden = !g && !unused;
+    grouping.textContent = (g ? [g.parts + (g.parts === 1 ? " part" : " parts"), "largest part" + (g.largest_part ? " (" + g.largest_part + ")" : "") + " holds " + g.largest_share + "% of the source files",
+      g.directory_uses ? g.crossing_share + "% of uses between directories cross a part boundary" : "no use between directories was read",
+      g.structure_only ? "structure only: no part is described yet" : ""] : []).concat(
+      unused ? [unused + (unused === 1 ? " accepted dependency is" : " accepted dependencies are") + " no longer used by the code (not a failure)"] : []).filter(Boolean).join(" · ");
+    grouping.setAttribute("data-coarse", g && (g.parts < 2 || g.largest_share >= 50) ? "true" : "false");
+    awRevision();
     var evidencePanel = $("aw-evidence"); evidencePanel.replaceChildren();
     if (awSnapshot.baseline) { var baseline = document.createElement("p"); baseline.textContent = "Baseline: " + awSnapshot.baseline.commit + " · dirty digest " + awSnapshot.baseline.dirty_digest + " · build tags " + (awSnapshot.baseline.build_tags || []).join(", "); evidencePanel.appendChild(baseline); }
     (awSnapshot.coverage || []).forEach(function (c) { var p = document.createElement("p"); p.textContent = "Coverage: " + c.scope + " · " + c.status; evidencePanel.appendChild(p); });
@@ -2117,7 +2165,7 @@
   // credential is typed on this page.
   var teamLabels = {"team/provider.verify": "Recheck", "team/provider.route-around": "Route its tasks around it", "team/provider.signin.start": "Open its sign-in window", "team/session.import.request": "Load an earlier session source", "team/architecture.open": "Open the accepted architecture map (read only)"};
   function teamPayload(c, value) {
-    if (c.op === "team/telemetry.choose") return {value: value};
+    if (c.op === "team/telemetry.choose" || c.op === "team/architecture.sync") return {value: value};
     return c.op.indexOf("team/provider.") === 0 ? {provider: c.target.id} : {};
   }
   function teamButton(c, label, value) {
@@ -2130,7 +2178,11 @@
     if (!changed("team-acts", caps.map(function (c) { return [c.op, c.target.id, c.attemptId]; }))) return;
     var box = clear($("tm-acts")), open = clear($("ar-open")), n = 0;
     show("tm-acts-box", false);
+    // The generated revision's buttons sit beside its offer on the
+    // Architecture page.
+    awSyncCap = caps.filter(function (c) { return c.op === "team/architecture.sync"; })[0] || null; awRevision();
     caps.forEach(function (c) {
+      if (c.op === "team/architecture.sync") return;
       if (c.op === "team/architecture.open") { open.appendChild(teamButton(c, teamLabels[c.op] + (c.revision ? " · revision " + c.revision : ""))); return; }
       var row = el("div", "acts");
       if (c.op === "team/telemetry.choose") {

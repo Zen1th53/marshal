@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/archconform"
+	"github.com/Zen1th53/marshal/internal/archtree"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
@@ -96,7 +97,7 @@ func TestArchitectureCheckStatuses(t *testing.T) {
 		t.Fatalf("conformance = %+v %v", conformance, err)
 	}
 	// A file too large to read leaves its rules undecided: PARTIAL, not a pass.
-	writeRepoFile(t, dir, "internal/store/big.go", "package store\n\n"+strings.Repeat("// padding\n", 60000))
+	writeRepoFile(t, dir, "internal/store/big.go", "package store\n\n"+strings.Repeat("// padding\n", archtree.ImportByteLimit/11+1))
 	gitTest(t, dir, "add", "internal/store/big.go")
 	gitTest(t, dir, "commit", "-m", "big")
 	if report, err = r.ArchitectureCheck(t.Context(), "HEAD"); err != nil || report.Status != archconform.Partial || report.UnknownCounts[archconform.KindUnread] != 1 {

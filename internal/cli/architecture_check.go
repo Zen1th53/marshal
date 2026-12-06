@@ -89,7 +89,13 @@ func architectureReportText(r archconform.Report) string {
 		return b.String()
 	}
 	fmt.Fprintf(&b, "Architecture %s at %s (%s)\n", r.Status, shortCommit(r.Commit), r.Contract)
+	if r.Legacy {
+		b.WriteString("Rules: legacy. This architecture was accepted before Marshal held architectures to exact ownership, so it is checked under the earlier rules; the next accepted revision is held to the exact ones.\n")
+	}
 	fmt.Fprintf(&b, "Source files held to the ownership rule: %d; imports read: %d; files in the tree: %d\n", r.InScope, r.Checked, r.Files)
+	if text := r.Grouping.Text(); text != "" {
+		b.WriteString(text + "\n")
+	}
 	if len(r.Languages) > 0 {
 		var names []string
 		for name := range r.Languages {
@@ -133,11 +139,26 @@ func architectureReportText(r archconform.Report) string {
 			fmt.Fprintf(&b, "  - %s\n", f)
 		}
 	}
+	if len(r.Sync) > 0 {
+		fmt.Fprintf(&b, "Out of date (not a failure; the next revision drops them): %d\n", len(r.Sync))
+		for i, f := range r.Sync {
+			if i == architectureShown {
+				fmt.Fprintf(&b, "  and %d more\n", len(r.Sync)-architectureShown)
+				break
+			}
+			fmt.Fprintf(&b, "  %s: %s\n", f.Kind, f)
+		}
+	}
 	if r.UnownedOther > 0 {
 		fmt.Fprintf(&b, "Other files with no part (documentation, configuration; not a failure): %d\n", r.UnownedOther)
 	}
 	if r.SkippedSource > 0 {
-		fmt.Fprintf(&b, "Source files under build, dist, third_party or dot directories, not held to the ownership rule: %d\n", r.SkippedSource)
+		fmt.Fprintf(&b, "Source files not held to the ownership rule: %d\n", r.SkippedSource)
+		for _, note := range r.Notes {
+			if note.Kind == archconform.KindExcludedSource {
+				fmt.Fprintf(&b, "  - %s\n", note)
+			}
+		}
 	}
 	switch r.Status {
 	case archconform.Verified:

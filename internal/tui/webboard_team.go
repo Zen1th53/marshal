@@ -35,6 +35,9 @@ import (
 //	                             read only under the operator's read grant
 //	team/architecture.open       the accepted architecture on its read-only
 //	                             review, never the review that can Accept
+//	team/architecture.sync       the next revision Marshal writes from the
+//	                             code with no model, registered as the
+//	                             pending architecture; it accepts nothing
 //	team/telemetry.choose        the usage counts choice the terminal asks
 
 // webImportCandidate is one earlier-session source for this project.
@@ -53,6 +56,7 @@ var webTeamParts struct {
 	request    func(w *Workspace, provider, folder string)
 	accepted   func(ctx context.Context, w *Workspace) (int64, string)
 	openReview func(ctx context.Context, w *Workspace, digest string) error
+	generate   func(ctx context.Context, w *Workspace, allowNew bool) (app.GeneratedRevision, error)
 }
 
 // The defaults are set in init: a literal would be an initialization cycle
@@ -111,6 +115,9 @@ func init() {
 			return 0, ""
 		}
 		return w.runtime.AcceptedArchitecture(ctx)
+	}
+	webTeamParts.generate = func(ctx context.Context, w *Workspace, allowNew bool) (app.GeneratedRevision, error) {
+		return w.registerGeneratedRevision(ctx, allowNew)
 	}
 	webTeamParts.openReview = func(ctx context.Context, w *Workspace, digest string) error {
 		if w.runtime == nil {
@@ -241,6 +248,9 @@ func (w *Workspace) webTeamCapabilities(ctx context.Context) []webboard.SettingC
 	}
 	if rev, digest := webTeamParts.accepted(ctx, w); digest != "" {
 		add("team/architecture.open", "architecture", digest, rev)
+		// The next revision is written against the accepted one, whatever
+		// the code says by then: the owner reads it before any Accept.
+		add("team/architecture.sync", "architecture", teamDigest("sync", digest), rev, "review", "allow")
 	}
 	return caps
 }
@@ -416,6 +426,13 @@ func (w *Workspace) webTeamEffect(ctx context.Context, i store.WebIntent, p webb
 			return refused("The accepted architecture could not be opened: " + RedactContent(err.Error(), nil)), ""
 		}
 		return webboard.Result{Status: "done", Text: "Opened the accepted architecture, read only, in your browser."}, "architecture-review-opened"
+	case "team/architecture.sync":
+		revision, err := webTeamParts.generate(ctx, w, p.Value == "allow")
+		if err != nil {
+			return refused("The next revision could not be written from the code: " + RedactContent(err.Error(), nil)), ""
+		}
+		text, effect := generatedRevisionAnswer(revision)
+		return webboard.Result{Status: "done", Text: RedactContent(text, nil)}, effect
 	}
 	return refused("This team operation is unavailable."), ""
 }

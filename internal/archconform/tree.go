@@ -2,7 +2,9 @@ package archconform
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"path"
 	"regexp"
 	"sort"
@@ -130,9 +132,44 @@ type Tree struct {
 	// result could not be read (too large, or not a file) and is reported
 	// as unknown, never skipped.
 	Read func(paths []string) (map[string]string, error)
+	// ReadImports optionally visits source text for import extraction. It
+	// calls visit before reading the next file, in the supplied order.
+	// Files over the import limit and other unread files have a reason.
+	// Missing paths are omitted. The caller retains only extracted facts.
+	ReadImports func(paths []string, visit func(path, text, unread string)) error
+	// Entries are the same paths with their Git mode and object ID. When
+	// set, Files may be left empty. They let the exact check read through a
+	// symbolic link, name a submodule, and identify the snapshot.
+	Entries []TreeEntry
+	// Unread says why Read left a path out ("larger than 512 KiB"), or "".
+	// It is optional.
+	Unread func(path string) string
 }
 
-// ReadChunk is how many files CheckTree asks Read for at a time.
+func (t Tree) visitImports(paths []string, visit func(path, text, unread string)) error {
+	if len(paths) == 0 {
+		return nil
+	}
+	if t.ReadImports != nil {
+		return t.ReadImports(paths, visit)
+	}
+	texts, err := t.Read(paths)
+	if err != nil {
+		return err
+	}
+	for _, f := range paths {
+		if text, ok := texts[f]; ok {
+			visit(f, text, "")
+		} else if t.Unread != nil {
+			if why := t.Unread(f); why != "" {
+				visit(f, "", why)
+			}
+		}
+	}
+	return nil
+}
+
+// ReadChunk is how many paths the architecture engine asks for at a time.
 const ReadChunk = 512
 
 // LanguageCount is how many in-scope files of one language were seen and how
@@ -165,9 +202,25 @@ type Report struct {
 	// configuration, assets) that belong to no part. They are not failures.
 	UnownedOther       int      `json:"unowned_other"`
 	UnownedOtherSample []string `json:"unowned_other_sample,omitempty"`
-	// SkippedSource counts source files the ownership rule skips by a
-	// build, dist, third_party or dot-directory name (see SkippedSource).
-	// Any keeps the status PARTIAL: such a directory can hold real code.
+	// Legacy is set when the contract carries no compiled mark: the tree
+	// was checked under the rules the contract was accepted with.
+	Legacy bool `json:"legacy,omitempty"`
+	// Snapshot is the digest of the checked tree (exact check only).
+	Snapshot string `json:"snapshot,omitempty"`
+	// Notes are remarks that hold nothing, such as a file the language's
+	// own toolchain ignores and Marshal could not parse.
+	Notes []Finding `json:"notes,omitempty"`
+	// Grouping says how coarse the contract's grouping is (exact check
+	// only).
+	Grouping *Grouping `json:"grouping,omitempty"`
+	// Sync are accepted statements the code no longer needs, such as a
+	// dependency no import uses (exact check only). They are not failures
+	// and not unknowns: they never change the status and block nothing.
+	// The next revision drops them.
+	Sync []Finding `json:"sync,omitempty"`
+	// SkippedSource counts source files excluded by the compiled scope
+	// with a reason in Notes. For legacy scope it counts uncertain
+	// exclusions (see SkippedSource), which keep the status PARTIAL.
 	SkippedSource       int      `json:"skipped_source"`
 	SkippedSourceSample []string `json:"skipped_source_sample,omitempty"`
 }
@@ -181,9 +234,50 @@ func (r Report) Failures() int { return len(r.Findings) }
 // names a path resolves. Nothing is capped; what cannot be decided is
 // counted as unknown, so the status is never VERIFIED by omission.
 func CheckTree(c projectcontext.Contract, t Tree) (Report, error) {
-	r := Report{Commit: t.Commit, Contract: fmt.Sprintf("%s rev %d", c.ID, c.Revision), Findings: []Finding{}, Unknown: []Finding{}, UnknownCounts: map[string]int{}, Languages: map[string]LanguageCount{}, UnimplementedParts: []string{}}
+	if c.Compiled != nil {
+		if t.Read == nil {
+			return Report{Commit: t.Commit, Findings: []Finding{}, Unknown: []Finding{}, UnknownCounts: map[string]int{}, Languages: map[string]LanguageCount{}, UnimplementedParts: []string{}}, errNoReader
+		}
+		x, err := Extract(t, ExtractOptions{})
+		if err != nil {
+			return Report{Commit: t.Commit, Findings: []Finding{}, Unknown: []Finding{}, UnknownCounts: map[string]int{}, Languages: map[string]LanguageCount{}, UnimplementedParts: []string{}}, err
+		}
+		return CheckExtraction(c, x)
+	}
+	if len(t.Files) == 0 && len(t.Entries) > 0 {
+		for _, e := range t.Entries {
+			t.Files = append(t.Files, e.Path)
+		}
+	}
+	r := Report{Legacy: true, Commit: t.Commit, Contract: fmt.Sprintf("%s rev %d", c.ID, c.Revision), Findings: []Finding{}, Unknown: []Finding{}, UnknownCounts: map[string]int{}, Languages: map[string]LanguageCount{}, UnimplementedParts: []string{}}
 	if t.Read == nil {
 		return r, fmt.Errorf("archconform: tree has no reader")
+	}
+	// In a legacy check a symlink's blob text is not the referenced
+	// source. Keep links and submodules in the listing, but unread.
+	nonRegular := map[string]bool{}
+	for _, e := range t.Entries {
+		if e.Mode == modeSymlink || e.Mode == modeSubmodule {
+			nonRegular[e.Path] = true
+		}
+	}
+	regularPaths := func(paths []string) []string {
+		if len(nonRegular) == 0 {
+			return paths
+		}
+		regular := make([]string, 0, len(paths))
+		for _, p := range paths {
+			if !nonRegular[p] {
+				regular = append(regular, p)
+			}
+		}
+		return regular
+	}
+	if len(nonRegular) > 0 {
+		read := t.Read
+		t.Read = func(paths []string) (map[string]string, error) {
+			return read(regularPaths(paths))
+		}
 	}
 	m := NewMap(c)
 	files := append([]string(nil), t.Files...)
@@ -251,33 +345,45 @@ func CheckTree(c projectcontext.Contract, t Tree) (Report, error) {
 	}
 	for start := 0; start < len(queue); start += ReadChunk {
 		chunk := queue[start:min(start+ReadChunk, len(queue))]
-		texts, err := t.Read(chunk)
-		if err != nil {
-			return r, err
-		}
-		for _, f := range chunk {
-			if _, ok := texts[f]; !ok {
-				r.Unknown = append(r.Unknown, Finding{Kind: KindUnread, File: f, Part: m.Owner(f), Reason: "too large or not a regular file"})
+		seen := make(map[string]string, len(chunk))
+		var importUnknowns []Finding
+		err := t.visitImports(regularPaths(chunk), func(f, text, unread string) {
+			seen[f] = unread
+			if unread != "" {
+				return
 			}
-		}
-		findings, unknowns := CheckFilesIn(m, chunk, nil, res, func(p string) (string, bool) { text, ok := texts[p]; return text, ok })
-		r.Unknown = append(r.Unknown, unknowns...)
-		for _, f := range findings {
-			if f.Kind == KindUndeclaredDependency {
-				r.Edges = append(r.Edges, f)
-			} else {
-				r.Findings = append(r.Findings, f)
+			findings, unknowns := CheckFilesIn(m, []string{f}, nil, res, func(p string) (string, bool) { return text, p == f })
+			importUnknowns = append(importUnknowns, unknowns...)
+			for _, finding := range findings {
+				if finding.Kind == KindUndeclaredDependency {
+					r.Edges = append(r.Edges, finding)
+				} else {
+					r.Findings = append(r.Findings, finding)
+				}
 			}
-		}
-		for _, f := range chunk {
-			if _, ok := texts[f]; ok && !skipped[f] {
+			if !skipped[f] {
 				language, _ := Language(f)
 				count := r.Languages[language]
 				count.Checked++
 				r.Languages[language] = count
 				r.Checked++
 			}
+		})
+		if err != nil {
+			return r, err
 		}
+		for _, f := range chunk {
+			why, ok := seen[f]
+			if nonRegular[f] {
+				why = "not a regular file"
+			} else if !ok {
+				why = "too large or not a regular file"
+			}
+			if why != "" {
+				r.Unknown = append(r.Unknown, Finding{Kind: KindUnread, File: f, Part: m.Owner(f), Reason: why})
+			}
+		}
+		r.Unknown = append(r.Unknown, importUnknowns...)
 	}
 	if m.EnforcesDependencies() {
 		r.Findings = append(r.Findings, r.Edges...)
@@ -291,7 +397,7 @@ func CheckTree(c projectcontext.Contract, t Tree) (Report, error) {
 			r.Unknown = append(r.Unknown, Finding{Kind: KindUnimplemented, Part: v.ID})
 		}
 	}
-	anchors, err := checkAnchors(c.SourceAnchors, files, t.Read)
+	anchors, err := checkAnchors(c.SourceAnchors, files, t.Read, false)
 	if err != nil {
 		return r, err
 	}
@@ -411,7 +517,7 @@ func pathConfig(text string) (aliases []string, baseURL string) {
 			Paths   map[string]json.RawMessage `json:"paths"`
 		} `json:"compilerOptions"`
 	}
-	if json.Unmarshal(trailingCommas.ReplaceAll(stripJSONComments(text), []byte("$1")), &config) != nil {
+	if json.Unmarshal(stripJSONC(text), &config) != nil {
 		return nil, ""
 	}
 	for key := range config.CompilerOptions.Paths {
@@ -421,11 +527,8 @@ func pathConfig(text string) (aliases []string, baseURL string) {
 	return aliases, strings.TrimSpace(config.CompilerOptions.BaseURL)
 }
 
-var trailingCommas = regexp.MustCompile(`,(\s*[}\]])`)
-
-// stripJSONComments blanks // and /* */ comments outside JSON strings, in
-// one pass.
-func stripJSONComments(text string) []byte {
+// stripJSONC blanks comments and trailing commas outside JSON strings.
+func stripJSONC(text string) []byte {
 	b := []byte(text)
 	in := false
 	for i := 0; i < len(b); i++ {
@@ -453,6 +556,24 @@ func stripJSONComments(text string) []byte {
 			i = stop - 1
 		}
 	}
+	in = false
+	for i := 0; i < len(b); i++ {
+		switch c := b[i]; {
+		case in && c == '\\':
+			i++
+		case c == '"':
+			in = !in
+		case !in && c == ',':
+			next := i + 1
+			for next < len(b) && (b[next] == ' ' || b[next] == '\t' || b[next] == '\r' || b[next] == '\n') {
+				next++
+			}
+			if next < len(b) && (b[next] == '}' || b[next] == ']') {
+				b[i] = ' '
+			}
+		}
+	}
+
 	return b
 }
 
@@ -622,7 +743,7 @@ const malformedAnchor = "the line reference is malformed (lines start at 1 and a
 
 // checkAnchors resolves each source anchor that names a path. An anchor that
 // names none is unknown, never a pass.
-func checkAnchors(anchors, files []string, read func([]string) (map[string]string, error)) ([]Finding, error) {
+func checkAnchors(anchors, files []string, read func([]string) (map[string]string, error), symbols bool) ([]Finding, error) {
 	if len(anchors) == 0 {
 		return nil, nil
 	}
@@ -632,7 +753,16 @@ func checkAnchors(anchors, files []string, read func([]string) (map[string]strin
 	}
 	var paths []string
 	cites := map[string]Cite{}
+	type symbolRef struct{ file, symbol string }
+	refs := map[string]symbolRef{}
 	for _, a := range anchors {
+		if file, symbol, ok := ParseSymbolAnchor(anchorHead(a)); ok && symbols {
+			refs[a] = symbolRef{file, symbol}
+			if present[file] {
+				paths = append(paths, file)
+			}
+			continue
+		}
 		if c, ok := AnchorCite(a); ok {
 			cites[a] = c
 			if present[c.Path] {
@@ -649,9 +779,18 @@ func checkAnchors(anchors, files []string, read func([]string) (map[string]strin
 	}
 	var out []Finding
 	for _, a := range anchors {
+		if ref, ok := refs[a]; ok {
+			text, readable := texts[ref.file]
+			if f := symbolFinding(a, ref.file, ref.symbol, text, present[ref.file], readable); f != nil {
+				out = append(out, *f)
+			}
+			continue
+		}
 		c, ok := cites[a]
 		if !ok {
-			if MalformedCite(anchorHead(a)) {
+			if symbols && malformedSymbol(anchorHead(a)) {
+				out = append(out, Finding{Kind: KindMissingAnchor, File: a, Reason: malformedSymbolAnchor})
+			} else if MalformedCite(anchorHead(a)) {
 				out = append(out, Finding{Kind: KindMissingAnchor, File: a, Reason: malformedAnchor})
 			} else {
 				out = append(out, Finding{Kind: KindUnverifiedAnchor, File: a})
@@ -660,7 +799,7 @@ func checkAnchors(anchors, files []string, read func([]string) (map[string]strin
 		}
 		text, readable := texts[c.Path]
 		if present[c.Path] && !readable {
-			out = append(out, Finding{Kind: KindUnread, File: c.Path, Reason: "anchor file too large or not a regular file"})
+			out = append(out, Finding{Kind: KindUnread, File: c.Path, Reason: "anchor file is unavailable, too large or not a regular file"})
 			continue
 		}
 		if why := c.Resolve(text, present[c.Path]); why != "" {
@@ -670,23 +809,25 @@ func checkAnchors(anchors, files []string, read func([]string) (map[string]strin
 	return out, nil
 }
 
-// CheckAnchors resolves a contract's source anchors against one reader of
-// the files they name; exists reports whether a path is a file there.
-func CheckAnchors(anchors []string, read Source) (missing, unverified []Finding) {
+// CheckAnchors resolves legacy line anchors. The reader distinguishes
+// absent files (fs.ErrNotExist) from files whose contents are unavailable.
+func CheckAnchors(anchors []string, read func(string) (string, error)) (problems, unverified []Finding) {
 	for _, a := range anchors {
 		c, ok := AnchorCite(a)
 		if !ok {
 			if MalformedCite(anchorHead(a)) {
-				missing = append(missing, Finding{Kind: KindMissingAnchor, File: a, Reason: malformedAnchor})
+				problems = append(problems, Finding{Kind: KindMissingAnchor, File: a, Reason: malformedAnchor})
 			} else {
 				unverified = append(unverified, Finding{Kind: KindUnverifiedAnchor, File: a})
 			}
 			continue
 		}
-		text, exists := read(c.Path)
-		if why := c.Resolve(text, exists); why != "" {
-			missing = append(missing, Finding{Kind: KindMissingAnchor, File: a, Reason: why})
+		text, err := read(c.Path)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			problems = append(problems, Finding{Kind: KindUnread, File: c.Path, Reason: err.Error()})
+		} else if why := c.Resolve(text, err == nil); why != "" {
+			problems = append(problems, Finding{Kind: KindMissingAnchor, File: a, Reason: why})
 		}
 	}
-	return missing, unverified
+	return problems, unverified
 }

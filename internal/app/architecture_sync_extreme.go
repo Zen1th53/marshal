@@ -1,0 +1,163 @@
+//go:build !governed
+
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/Zen1th53/marshal/internal/archconform"
+	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/projectcontext"
+	"github.com/Zen1th53/marshal/internal/store"
+)
+
+// SyncLaunch names the launch, owner and provider of a generated revision
+// registered with no Marshal chat open.
+const SyncLaunch = "sync"
+
+// syncSubmission prefixes the submission ID of a generated revision.
+const syncSubmission = "sync-"
+
+// syncMemoryReason is why a generated revision makes no new memory binding.
+const syncMemoryReason = "Marshal wrote this revision from the code and classified no new memory entry"
+
+// ErrNoAcceptedArchitecture is returned when there is nothing to revise.
+var ErrNoAcceptedArchitecture = errors.New("no architecture is accepted yet: `marshal architecture create` drafts the first one from the code")
+
+// ProjectGeneratedRevision writes the next revision of the accepted
+// architecture from the working tree with no model. It keeps the accepted
+// grouping, names and text, writes the dependencies and counts the code
+// has, and leaves a use the accepted architecture does not allow to the
+// owner: allow names the ones the owner allows in this revision. Every
+// memory entry keeps the class the owner accepted; an entry added since is
+// kept as context only. It reads files and the store; it changes neither.
+func (r *Runtime) ProjectGeneratedRevision(ctx context.Context, owner string, allow []archconform.Pair) (GeneratedRevision, error) {
+	out, _, err := r.projectGeneratedRevision(ctx, owner, allow)
+	return out, err
+}
+
+func (r *Runtime) projectGeneratedRevision(ctx context.Context, owner string, allow []archconform.Pair) (GeneratedRevision, archconform.Sync, error) {
+	if r == nil || r.store == nil {
+		return GeneratedRevision{}, archconform.Sync{}, model.ErrUnavailable
+	}
+	if owner == "" {
+		owner = SyncLaunch
+	}
+	binding := r.ProjectContractBinding()
+	accepted, err := r.store.ReadAcceptedProjectContract(ctx, binding)
+	if errors.Is(err, projectcontext.ErrReviewPending) {
+		return GeneratedRevision{}, archconform.Sync{}, ErrNoAcceptedArchitecture
+	}
+	if err != nil {
+		return GeneratedRevision{}, archconform.Sync{}, err
+	}
+	audience, err := r.projectContractOwnerAudience(ctx, owner)
+	if err != nil {
+		return GeneratedRevision{}, archconform.Sync{}, err
+	}
+	inventory, digest, err := r.store.ProjectContractInventory(ctx, binding, audience)
+	if err != nil {
+		return GeneratedRevision{}, archconform.Sync{}, err
+	}
+	base := accepted.Contract
+	// The revision follows the stored version, whatever the contract says.
+	base.Revision = accepted.Version
+	classified := map[string]projectcontext.MemoryRef{}
+	for _, ref := range base.Required {
+		classified[ref.ID] = ref
+	}
+	base.Required, base.ReviewedInventoryDigest = nil, digest
+	added := 0
+	for _, m := range inventory {
+		ref, known := classified[m.ID]
+		if !known {
+			added++
+			ref = projectcontext.MemoryRef{Class: projectcontext.ContextOnly, Applies: projectcontext.Applicability{ProjectWide: true}, AcceptanceOccurrence: SyncLaunch, Reason: syncMemoryReason}
+		}
+		ref.Scope, ref.ScopeID, ref.ID, ref.ProjectID, ref.Revision = string(m.Scope), m.ScopeID, m.ID, m.ProjectID, m.Revision
+		ref.ContentDigest, ref.StateFingerprint = m.ContentDigest, projectcontext.MemoryFingerprint(m)
+		base.Required = append(base.Required, ref)
+	}
+	out, sync, err := generatedRevisionOf(ctx, r.ProjectRoot(), base, allow)
+	if err != nil {
+		return out, sync, err
+	}
+	// The stored digest is what the next revision supersedes.
+	out.Contract.SupersedesDigest = accepted.Digest
+	if out.Digest, err = out.Contract.CanonicalDigest(); err != nil {
+		return out, sync, err
+	}
+	out.NewMemory = added
+	return out, sync, nil
+}
+
+// RegisterProjectGeneratedRevision makes the generated revision the
+// pending architecture, with no Marshal chat: the owner sees it when the
+// architecture is opened and accepts it there as any other revision.
+// Registered is false when nothing changed, when a new use still waits for
+// the owner's decision, or when another architecture already waits.
+func (r *Runtime) RegisterProjectGeneratedRevision(ctx context.Context, allow []archconform.Pair) (GeneratedRevision, error) {
+	if r == nil || r.store == nil {
+		return GeneratedRevision{}, model.ErrUnavailable
+	}
+	if err := r.store.InitMCPProposals(ctx); err != nil {
+		return GeneratedRevision{}, err
+	}
+	out, _, _, err := r.admitGeneratedRevision(ctx, MCPLaunch{ID: SyncLaunch, Owner: SyncLaunch, Provider: SyncLaunch}, allow)
+	return out, err
+}
+
+// admitGeneratedRevision journals the generated revision as a submission
+// of launch l. fresh is false when nothing was journaled.
+func (r *Runtime) admitGeneratedRevision(ctx context.Context, l MCPLaunch, allow []archconform.Pair) (GeneratedRevision, store.MCPProposal, bool, error) {
+	binding := r.ProjectContractBinding()
+	out, sync, err := r.projectGeneratedRevision(ctx, l.Owner, allow)
+	if err != nil {
+		return out, store.MCPProposal{}, false, err
+	}
+	if !out.Changed || len(out.NewUses) > 0 || len(out.Problems) > 0 {
+		return out, store.MCPProposal{}, false, nil
+	}
+	if _, found, err := r.store.ReadPendingProjectContract(ctx, binding, ""); err != nil || found {
+		return out, store.MCPProposal{}, false, err
+	}
+	if err := ValidateContractDrawable(out.Contract); err != nil {
+		return out, store.MCPProposal{}, false, err
+	}
+	compilation := archconform.Compilation{Contract: out.Contract, Admission: sync.Admission, Report: sync.Report, Bytes: sync.Bytes}
+	if err := r.ValidateCompiledProjectContract(ctx, out.Contract, &compilation); err != nil {
+		return out, store.MCPProposal{}, false, err
+	}
+	accepted, err := r.store.ReadAcceptedProjectContract(ctx, binding)
+	if err != nil {
+		return out, store.MCPProposal{}, false, err
+	}
+	submission := syncSubmission + out.Digest[:32]
+	p, fresh, err := r.store.AdmitMCPProjectContract(ctx, store.MCPProposal{ID: occurrenceMCP(l.ID, submission), Launch: l.ID, Owner: l.Owner, Provider: l.Provider, Submission: submission},
+		store.ProjectContractSubmission{Action: "project-contract", ExpectedVersion: accepted.Version, Contract: out.Contract})
+	if err != nil {
+		return out, p, false, fmt.Errorf("register the generated revision: %w", err)
+	}
+	out.Registered = true
+	return out, p, fresh, nil
+}
+
+// RegisterGeneratedRevision makes the generated revision the pending
+// architecture of launch l, exactly as a submission of that launch would
+// be, so the owner's Accept binds to it. It runs no model. The caller holds
+// the launch's lease.
+func (w *MCPService) RegisterGeneratedRevision(ctx context.Context, l MCPLaunch, allow []archconform.Pair) (GeneratedRevision, bool, error) {
+	if w == nil || w.runtime == nil || w.store == nil || l.ID == "" || l.Owner == "" || l.Provider == "" {
+		return GeneratedRevision{}, false, model.ErrUnavailable
+	}
+	out, p, fresh, err := w.runtime.admitGeneratedRevision(ctx, l, allow)
+	if err != nil || !out.Registered {
+		return out, false, err
+	}
+	if _, err := w.ResumeProjectContract(ctx, l, p); err != nil {
+		return out, false, err
+	}
+	return out, fresh, nil
+}
