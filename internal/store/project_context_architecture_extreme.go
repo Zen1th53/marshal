@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -327,6 +328,36 @@ func readProjectArchitectureReviewTx(ctx context.Context, tx *sql.Tx, a ProjectC
 // range in the reviewed workspace, such as calc.py:2 or pkg/x.go:10-14.
 var architectureFileLine = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_./-]*\.[A-Za-z0-9]+:[0-9]+(-[0-9]+)?$`)
 
+// ArchitectureFileCite parses a reviewer's file-line citation ("calc.py:2",
+// "pkg/x.go:10-14"). ok is false for anything else, including a path with an
+// empty, "." or ".." segment and a range that is empty or starts at line 0.
+// The shape alone proves nothing: the runtime resolves every cite against
+// the reviewed source before the review is committed.
+func ArchitectureFileCite(ref string) (file string, start, end int, ok bool) {
+	if !architectureFileLine.MatchString(ref) {
+		return "", 0, 0, false
+	}
+	at := strings.LastIndexByte(ref, ':')
+	file, lines := ref[:at], ref[at+1:]
+	for _, segment := range strings.Split(file, "/") {
+		if segment == "" || segment == "." || segment == ".." {
+			return "", 0, 0, false
+		}
+	}
+	first, last, ranged := strings.Cut(lines, "-")
+	var err error
+	if start, err = strconv.Atoi(first); err != nil || start < 1 {
+		return "", 0, 0, false
+	}
+	end = start
+	if ranged {
+		if end, err = strconv.Atoi(last); err != nil || end < start {
+			return "", 0, 0, false
+		}
+	}
+	return file, start, end, true
+}
+
 func projectArchitectureOutcome(input ProjectArchitectureReviewInput, observation ProjectArchitectureObservation) (string, error) {
 	if len(observation.Assessments) != len(input.Obligations) {
 		return "", projectcontext.Changed("project_context_architecture_extreme.go:327")
@@ -363,7 +394,7 @@ func projectArchitectureOutcome(input ProjectArchitectureReviewInput, observatio
 			// A file-line citation ("calc.py:2") points into the bound
 			// workspace the reviewer was given, so it counts when that
 			// workspace is among the offered references.
-			if evidence[ref] || workspaceOffered && architectureFileLine.MatchString(ref) {
+			if _, _, _, cite := ArchitectureFileCite(ref); evidence[ref] || workspaceOffered && cite {
 				concrete = true
 				break
 			}

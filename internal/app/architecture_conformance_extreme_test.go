@@ -85,12 +85,15 @@ func TestHandInThatUsesAnUndeclaredPartIsReturned(t *testing.T) {
 	}
 }
 
-func TestUndeclaredUseIsReportedButNotReturnedWithoutAnyDeclaredDependency(t *testing.T) {
+// A contract that declares no dependency at all no longer lets undeclared
+// uses pass a hand-in (see TestEmptyDependencyContractBlocksCrossPartImport);
+// the whole-commit report still lists them.
+func TestUndeclaredUseIsReportedWithoutAnyDeclaredDependency(t *testing.T) {
 	r, dir := conformanceRuntime(t, false)
 	s := &MarshalService{runtime: r, Repository: dir}
 	head := gitTest(t, dir, "rev-parse", "HEAD")
-	if err := s.architectureHandIn(t.Context(), marshal.Task{Components: []string{"api"}}, marshal.HandIn{ResultCommit: head, FilesTouched: []string{"internal/api/h.go"}}); err != nil {
-		t.Fatalf("a contract with no dependencies must not return tasks: %v", err)
+	if err := s.architectureHandIn(t.Context(), marshal.Task{Components: []string{"api"}}, marshal.HandIn{ResultCommit: head, FilesTouched: []string{"internal/api/h.go"}}); err == nil {
+		t.Fatal("a contract with no dependencies let an undeclared use pass")
 	}
 	report, err := r.ArchitectureConformance(t.Context(), "HEAD")
 	if err != nil {

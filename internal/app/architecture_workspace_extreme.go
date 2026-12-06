@@ -5,6 +5,8 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 
 	"github.com/Zen1th53/marshal/internal/architectureworkspace"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
@@ -65,7 +67,51 @@ func (r *Runtime) ArchitectureWorkspace(ctx context.Context, reviewer ...archite
 		history, err = r.store.ArchitectureSetHistory(ctx, project)
 	}
 	snapshot.History = history
+	// The live badge is set after any saved revision was made from this
+	// view, so a saved revision never carries one.
+	snapshot.Drift = architectureDrift(report, checkErr, records)
 	return snapshot, err
+}
+
+// architectureDrift is the Board's badge: DRIFTED when the checked commit
+// uses a part without a declared dependency or a Manual run recorded drift
+// the owner has not closed, PENDING when the check could not run, otherwise
+// PARTIAL (no failure found, but not a full verification).
+func architectureDrift(report ArchitectureConformance, checkErr error, records architectureworkspace.Records) *architectureworkspace.Drift {
+	d := &architectureworkspace.Drift{Commit: report.Commit, HeadFindings: len(report.Findings) + report.MoreFindings}
+	for _, f := range records.Findings {
+		if f.Status != "open" && f.Status != "planned" && f.Status != "fixing" {
+			continue
+		}
+		for _, p := range f.Provenance {
+			if strings.HasPrefix(p.Delivery, architectureManualDrift+"-") {
+				d.ManualFindings++
+				break
+			}
+		}
+	}
+	switch {
+	case d.HeadFindings > 0 || d.ManualFindings > 0:
+		d.State = architectureworkspace.DriftDrifted
+		var parts []string
+		if d.HeadFindings > 0 {
+			parts = append(parts, fmt.Sprintf("%d undeclared use(s) of another part in the checked commit", d.HeadFindings))
+		}
+		if d.ManualFindings > 0 {
+			parts = append(parts, fmt.Sprintf("%d drift finding(s) recorded by Manual runs and not closed", d.ManualFindings))
+		}
+		d.Reason = strings.Join(parts, "; ") + "."
+	case checkErr != nil:
+		d.State = architectureworkspace.DriftPending
+		d.Reason = "The code could not be checked against the accepted architecture."
+	default:
+		d.State = architectureworkspace.DriftPartial
+		d.Reason = "No drift found. Imports are read from source text and not every rule is checked yet, so this is not a full verification."
+		if report.UnownedFiles > 0 {
+			d.Reason += fmt.Sprintf(" %d file(s) belong to no part.", report.UnownedFiles)
+		}
+	}
+	return d
 }
 
 func architectureObservations(report ArchitectureConformance) []architectureworkspace.Finding {

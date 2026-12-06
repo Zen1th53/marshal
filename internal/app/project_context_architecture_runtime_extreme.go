@@ -200,6 +200,13 @@ func (r *Runtime) produceRequiredArchitectureReview(ctx context.Context, cli *Ma
 	if err = inputFiles.verify(); err != nil {
 		return zero, err
 	}
+	cites := make([][]string, 0, len(verdict.Assessments))
+	for _, assessment := range verdict.Assessments {
+		cites = append(cites, assessment.EvidenceRefs)
+	}
+	if err = verifyArchitectureCites(workspace, cites); err != nil {
+		return zero, err
+	}
 	capture, err := cli.takeRequiredMarshalTurnCapture(r)
 	if err != nil {
 		return zero, err

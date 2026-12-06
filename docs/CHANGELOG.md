@@ -140,6 +140,40 @@
 
 ### Changed
 
+- **The architecture check no longer passes what it cannot read.** In Auto,
+  a hand-in is returned when the accepted architecture or the handed-in code
+  cannot be read, instead of passing with no findings. A project with no
+  accepted architecture yet still has nothing to check.
+- **Every merge and the delivery are checked against the architecture.** In
+  Auto, each staged merge and the delivered head are checked over the whole
+  run, so two tasks that only together use a part they may not are caught
+  before either is published. Only drift the run introduced counts; drift
+  already in the code does not stop unrelated work. A failed delivery check
+  stops before the target branch moves and says why.
+- **An architecture with no dependencies no longer lets every import
+  pass.** Using another part without a declared dependency now returns the
+  task even when the architecture declares none. To only record such uses
+  while the architecture is revised, set `architecture-conformance` to
+  `warn`.
+- **Tasks keep their write limit.** A task that names no part may write only
+  files no part owns, and a change that leaves a part with no file returns
+  the task.
+- **Manual drift is recorded, never blocking.** Manual work is checked
+  against the accepted architecture only to record it: drift shows as
+  findings and a **DRIFTED** badge on the Web Board's Architecture view, and
+  is never returned, never stops a merge or delivery, and never goes into the
+  chat. The badge reads **PARTIAL** when no drift is found, because the check
+  is not a full verification yet, and **PENDING** when it could not run.
+- **Architecture revisions must keep covering the project.** Every revision,
+  not only the first, must still cover all source files.
+- **The final architecture review's line cites are checked.** A `file:line`
+  cite that is not a line of the reviewed source refuses the review.
+- **Large docs no longer fail a Marshal turn.** When the project's
+  documentation is too large for one context packet, the Marshal's turn runs
+  without it and is told to read the parts it needs.
+- **A lost architecture record is reported.** When a merge or delivery cannot
+  be bound to the accepted architecture, the merge or close record says why
+  and the project keeps an event of it.
 - **Plain-word Manual results.** Build, review, merge, check and close answer
   with what happened and the next step, never a bare code.
 - **Help lists the Manual keys.** `?` lists Shift+A / Shift+M and the Manual

@@ -237,7 +237,9 @@ Before and after lifecycle comparisons identify steps by ID and lane order.
 Acceptance and change requests stay in the review. When recorded delivery and
 conformance results are available, component badges show **built** or
 **differs from the architecture**. Code merely being
-present does not prove that a run built it.
+present does not prove that a run built it. Above the diagram, the drift badge
+reads **DRIFTED**, **PARTIAL** or **PENDING** with its reason; drift recorded by
+Manual runs keeps it at **DRIFTED** until you close those findings.
 
 ### Moving around a diagram
 

@@ -28,7 +28,12 @@ func (r *Runtime) ValidateProjectContractSubmission(ctx context.Context, propose
 		if digest, err := proposed.CanonicalDigest(); err == nil && digest == accepted.Digest {
 			return nil
 		}
-		return projectcontext.ValidateContractRevision(accepted.Contract, proposed)
+		if err := projectcontext.ValidateContractRevision(accepted.Contract, proposed); err != nil {
+			return err
+		}
+		// Every revision, not only the first, must still cover the code
+		// that is here: a revision cannot drop files out of the architecture.
+		return validateProjectCoverage(ctx, r.ProjectRoot(), proposed, "a revised architecture must still cover the whole project")
 	}
 	if !errors.Is(err, projectcontext.ErrReviewPending) {
 		return err
@@ -45,6 +50,12 @@ func validateProjectBaseline(ctx context.Context, root string, proposed projectc
 			return fmt.Errorf("%w: a baseline describes the current project; component %s cannot already be removed", projectcontext.ErrInvalid, part.ID)
 		}
 	}
+	return validateProjectCoverage(ctx, root, proposed, "the first architecture must cover the whole project")
+}
+
+// validateProjectCoverage requires every source file of the project to lie
+// inside a path of an active component.
+func validateProjectCoverage(ctx context.Context, root string, proposed projectcontext.Contract, rule string) error {
 	missing := map[string]bool{}
 	err := projectBaselineFiles(ctx, root, func(rel string) {
 		for _, part := range proposed.Components {
@@ -73,7 +84,7 @@ func validateProjectBaseline(ctx context.Context, root string, proposed projectc
 			parts = append(parts, part)
 		}
 		sort.Strings(parts)
-		return fmt.Errorf("%w: the first architecture must cover the whole project; add component paths covering %s", projectcontext.ErrInvalid, strings.Join(parts, ", "))
+		return fmt.Errorf("%w: %s; add component paths covering %s", projectcontext.ErrInvalid, rule, strings.Join(parts, ", "))
 	}
 	return nil
 }

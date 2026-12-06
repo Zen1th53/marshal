@@ -819,6 +819,13 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 	if conformance.Omitted {
 		op.Event.Data["conformance_omitted"] = true
 	}
+	if conformance.RecordOnly {
+		// Manual drift is recorded and flagged on the Web Board only.
+		op.Event.Data["conformance_record_only"] = true
+	}
+	if conformance.NoArchitecture {
+		op.Event.Data["conformance_state"] = "no_architecture"
+	}
 	// The hand-in happened now, when the worker delivered it, not when the
 	// wait for it began at dispatch.
 	op.Event.At = s.clock()
@@ -1958,8 +1965,15 @@ func (s *MarshalService) Merge(ctx context.Context, runID, taskID string) (retEr
 	if err = s.publishMergeCandidate(ctx, intent, op.Target); err != nil {
 		return err
 	}
-	// The merge commit is made under the accepted architecture.
-	s.recordArchitectureCommit(ctx, dir, "", "merged", taskID)
+	// The merge commit is made under the accepted architecture. A binding
+	// that could not be recorded is named in the merge's own record.
+	if bindErr := s.recordArchitectureCommit(ctx, dir, "", "merged", taskID); bindErr != nil {
+		op.Event.Data["architecture_binding_error"] = bindErr.Error()
+	}
+	if intent.ArchitectureReceipt != "" {
+		op.Event.Data["architecture_contract"] = intent.ArchitectureContract
+		op.Event.Data["architecture_receipt"] = intent.ArchitectureReceipt
+	}
 	if err = s.afterOperationEffect(op); err != nil {
 		return err
 	}
@@ -2160,6 +2174,12 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string) (retErr err
 	}
 	if err := s.settleFinishedExecution(ctx, run); err != nil {
 		return closeVerificationStage(err)
+	}
+	// The delivered head is checked against the accepted architecture
+	// before any verification turn and before the target moves; checks-only
+	// delivery takes the same check. A Manual run only records drift.
+	if err := s.architectureDeliveryGate(ctx, run, head); err != nil {
+		return err
 	}
 	if s.requiredIntegrationSource != nil && !standaloneManualRun(run) {
 		if err := s.requiredIntegrationSource(ctx, runID, run, head); err != nil {
@@ -2368,14 +2388,17 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string) (retErr err
 		return err
 	}
 	effectCompleted = true
+	// The delivered commit is now the target branch's head. A binding that
+	// could not be recorded is named in the close's own record.
+	if bindErr := s.recordArchitectureCommit(ctx, s.Repository, head, "delivered", ""); bindErr != nil {
+		op.Event.Data["architecture_binding_error"] = bindErr.Error()
+	}
 	if err = s.afterOperationEffect(op); err != nil {
 		return err
 	}
 	if err = s.completeOperation(ctx, runID, rev, op); err != nil {
 		return err
 	}
-	// The delivered commit is now the target branch's head.
-	s.recordArchitectureCommit(ctx, s.Repository, head, "delivered", "")
 	// The run's own merged worktrees and branches are done with; a failure
 	// keeps them and never undoes the close.
 	_ = s.cleanupDeliveredRun(ctx, runID, next, target)

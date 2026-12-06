@@ -95,7 +95,15 @@ run observation producers. A warning discloses when HEAD moved. Evidence remains
 private/local unless explicitly exported. Append operations compare the exact
 parent digest and revision transactionally; this does not add acceptance commands.
 
-Hand-in conformance, architecture reviewer mismatches, and design critiques are
+The current workspace carries a live drift badge. **DRIFTED** means the checked
+commit uses a part without a declared dependency, or a Manual run recorded drift
+that is not closed yet. **PENDING** means the code could not be checked.
+**PARTIAL** means no drift was found; it is not a full verification, because
+imports are read from source text and not every rule is checked yet. No badge
+claims more than that, and saved revisions carry none. Manual drift clears when
+you close its findings with evidence.
+
+Hand-in, merge and delivery conformance, architecture reviewer mismatches, and design critiques are
 stored as local findings when produced. Stable delivery identities deduplicate
 retries and retain provenance, including candidate commits and review delivery
 identities. Free-form design critique remains advisory on the whole-map scope;

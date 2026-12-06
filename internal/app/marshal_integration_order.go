@@ -153,6 +153,12 @@ func (s *MarshalService) stageMergeCandidate(ctx context.Context, runID string, 
 		ApprovedChecksDigest: checksOnlyDigest(t.Checks), AcceptedEvidenceDigest: evidence,
 		Candidate: candidate, CandidateTree: tree, StagingRef: staging, Worktree: dir, CommonDir: common,
 	}
+	// Every staged candidate, not only a restaged one, is checked against
+	// the accepted architecture over the whole run, so two lanes that only
+	// together form a forbidden use are caught before either publishes.
+	if reason, err := s.architectureMergeGate(ctx, run, t, in); err != nil || reason != "" {
+		return nil, reason, err
+	}
 	if revalidate {
 		if reason, err := s.revalidateMergeCandidate(ctx, runID, run, i, in); err != nil || reason != "" {
 			return nil, reason, err
@@ -343,7 +349,7 @@ func (s *MarshalService) mergeIntentCurrent(ctx context.Context, runID string, r
 	if got, err := gitMarshal(ctx, s.Repository, "rev-parse", in.Candidate+"^{tree}"); err != nil || got != in.CandidateTree {
 		return "the staged candidate tree changed"
 	}
-	return ""
+	return s.architectureIntentCurrentEdition(ctx, in)
 }
 
 // recoverMergeIntent reconciles a journaled merge with its staged
