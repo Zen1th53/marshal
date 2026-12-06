@@ -320,6 +320,14 @@ type Workspace struct {
 		shownFor string
 		toldFor  string
 	}
+	// runTold is what the Marshal chat was told about the run's progress
+	// (marshal_run_notices.go): the run it was told started, and the pause
+	// it was told of last, so a re-published panel says nothing twice.
+	runTold struct {
+		mu      sync.Mutex
+		started string
+		paused  string
+	}
 	// guard is the plan-only guard's baseline and alert (board_guard.go);
 	// guardSource replaces git status and guardTell the delivery to the
 	// Marshal chat in tests.

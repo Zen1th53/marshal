@@ -95,7 +95,7 @@ func TestProposalMCPRolesAndRawWireAuthorization(t *testing.T) {
 			t.Fatalf("live action %s: error=%+v raw=%s", proposal, resp.Error, got)
 		}
 		content := resp.Result.(map[string]any)["content"].([]map[string]any)
-		if len(content) != 2 || content[0]["text"] != "Proposal received; it waits for the person's decision." || content[1]["text"] != `{"state":"admitted"}` {
+		if len(content) != 2 || content[0]["text"] != "Proposal received; MARSHAL has not applied it yet. Read marshal_proposal_receipt for the outcome before you tell the person it was applied or that it waits for them." || content[1]["text"] != `{"state":"admitted"}` {
 			t.Fatalf("transport changed admission into application: %+v", resp)
 		}
 	}
