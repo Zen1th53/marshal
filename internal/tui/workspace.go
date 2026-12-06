@@ -325,11 +325,13 @@ type Workspace struct {
 	// it was told of last, so a re-published panel says nothing twice; and
 	// how many times in a row the run paused for the same cause.
 	runTold struct {
-		mu      sync.Mutex
-		started string
-		paused  string
-		cause   string
-		times   int
+		mu        sync.Mutex
+		started   string
+		pausedRun string
+		paused    marshal.Pause
+		ranSince  bool
+		cause     string
+		times     int
 	}
 	// guard is the plan-only guard's baseline and alert (board_guard.go);
 	// guardSource replaces git status and guardTell the delivery to the

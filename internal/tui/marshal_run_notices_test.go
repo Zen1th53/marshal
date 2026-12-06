@@ -96,9 +96,8 @@ func TestAutoRunStartAndPauseReachTheMarshalChat(t *testing.T) {
 }
 
 // A run this TUI did not watch start or pause is not announced: after a
-// restart the chat opens empty and waits for the owner. A wait for the
-// Marshal's own go-ahead is not announced either.
-func TestRecoveredRunAndApprovalWaitTypeNothing(t *testing.T) {
+// restart the chat opens empty and waits for the owner.
+func TestRecoveredRunTypesNothing(t *testing.T) {
 	w, told := runNoticeFixture(t)
 	pause := &marshal.Pause{Reason: "Marshal could not review the handed-in work.", Code: marshal.CodeReviewFailed, NoticeID: "run:RUN-1:pause:1"}
 	w.noteRunMoved(nil, runNoticePanel("RUN-1", marshal.Dispatching, marshal.WorkModeAuto, nil))
@@ -114,10 +113,6 @@ func TestRecoveredRunAndApprovalWaitTypeNothing(t *testing.T) {
 	restored.draftTell = w.draftTell
 	restored.noteRunMoved(prev, runNoticePanel("RUN-1", marshal.AwaitingUser, marshal.WorkModeAuto, pause))
 	noRunNotice(t, told, "the pause was restored with the Board")
-
-	wait := &marshal.Pause{Reason: "A task is waiting for the Marshal's go-ahead.", Code: marshal.CodeApprovalWait, NoticeID: "run:RUN-1:pause:2"}
-	w.noteRunMoved(runNoticePanel("RUN-1", marshal.Dispatching, marshal.WorkModeAuto, nil), runNoticePanel("RUN-1", marshal.AwaitingUser, marshal.WorkModeAuto, wait))
-	noRunNotice(t, told, "the run waits for the Marshal's own answer")
 }
 
 // In Manual nothing is typed into the chat: a Manual run's start and pause
@@ -170,5 +165,47 @@ func TestRunPausedAgainForTheSameReasonStopsTheRetries(t *testing.T) {
 	w.noteRunMoved(running(), runNoticePanel("RUN-1", marshal.AwaitingUser, marshal.WorkModeAuto, other))
 	if got := nextRunNotice(t, told); strings.Contains(got, "again") || strings.Contains(got, "Do not resume") {
 		t.Fatalf("a pause for another reason was counted as a repeat: %q", got)
+	}
+}
+
+// A pause is known by its notice ID. One published without an ID is known by
+// what it says: the same pause published again with its ID is not told
+// twice, and the same failure met again after the run went on is told again.
+func TestPauseWithoutNoticeIDIsToldOncePerPause(t *testing.T) {
+	w, told := runNoticeFixture(t)
+	pause := func(id string) *marshal.Pause {
+		return &marshal.Pause{Reason: "Marshal could not review the handed-in work.", Code: marshal.CodeReviewFailed, TaskID: "top-words", NoticeID: id}
+	}
+	running := func() *MarshalPanel { return runNoticePanel("RUN-1", marshal.Reviewing, marshal.WorkModeAuto, nil) }
+	paused := func(id string) *MarshalPanel {
+		return runNoticePanel("RUN-1", marshal.AwaitingUser, marshal.WorkModeAuto, pause(id))
+	}
+	w.noteRunMoved(nil, running())
+
+	w.noteRunMoved(running(), paused(""))
+	if got := nextRunNotice(t, told); !strings.Contains(got, "The run paused: Marshal could not review the handed-in work.") {
+		t.Fatalf("pause notice: %q", got)
+	}
+	w.noteRunMoved(paused(""), paused(""))
+	w.noteRunMoved(paused(""), paused("run:RUN-1:pause:1"))
+	w.noteRunMoved(&MarshalPanel{RunID: "RUN-1", State: marshal.AwaitingUser, Note: "resume failed"}, paused("run:RUN-1:pause:1"))
+	noRunNotice(t, told, "the same pause was published again, then with its notice ID")
+
+	w.noteRunMoved(paused("run:RUN-1:pause:1"), running())
+	w.noteRunMoved(running(), paused(""))
+	if got := nextRunNotice(t, told); !strings.Contains(got, "paused again for the same reason (2 times in a row)") {
+		t.Fatalf("the run went on and paused again without a notice ID: %q", got)
+	}
+}
+
+// A wait for the Marshal's own go-ahead is a pause like any other: the chat
+// is told, so the Marshal decides instead of leaving the run waiting.
+func TestApprovalWaitPauseReachesTheMarshalChat(t *testing.T) {
+	w, told := runNoticeFixture(t)
+	wait := &marshal.Pause{Reason: "A task is waiting for the Marshal's go-ahead.", Code: marshal.CodeApprovalWait, NoticeID: "run:RUN-1:pause:2",
+		Resolutions: []string{"When the Marshal has decided, press Enter to continue."}}
+	w.noteRunMoved(runNoticePanel("RUN-1", marshal.Dispatching, marshal.WorkModeAuto, nil), runNoticePanel("RUN-1", marshal.AwaitingUser, marshal.WorkModeAuto, wait))
+	if got := nextRunNotice(t, told); !strings.Contains(got, "The run paused: A task is waiting for the Marshal's go-ahead.") {
+		t.Fatalf("approval wait notice: %q", got)
 	}
 }

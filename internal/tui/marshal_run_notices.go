@@ -88,26 +88,20 @@ func ownerStopped(p marshal.Pause) bool {
 	return strings.HasPrefix(p.Reason, "operator requested stop")
 }
 
-// pauseToldToMarshal reports whether a pause is one the chat is told about.
-// A wait for the Marshal's own go-ahead is not: the question it waits on
-// already reached the Marshal, and the run goes on once it is answered.
-func pauseToldToMarshal(p marshal.Pause) bool {
-	return p.Code != marshal.CodeApprovalWait
-}
-
 // pauseSame is what a pause says, without its own identity: two pauses of
 // one run with the same cause are the same failure met again.
 func pauseSame(p marshal.Pause) string {
 	return p.Code + "\x00" + p.TaskID + "\x00" + p.Reason
 }
 
-// pauseKey identifies one pause of a run, so a re-published pause is told
-// once: its notice ID, or what it says when it has none yet.
-func pauseKey(p marshal.Pause) string {
-	if p.NoticeID != "" {
-		return p.NoticeID
+// samePause reports whether a and b are one pause of a run. A saved pause
+// has a notice ID and is known by it. One published before it was saved, or
+// by a runtime that could not give it an ID, is known by what it says.
+func samePause(a, b marshal.Pause) bool {
+	if a.NoticeID != "" && b.NoticeID != "" {
+		return a.NoticeID == b.NoticeID
 	}
-	return pauseSame(p)
+	return pauseSame(a) == pauseSame(b)
 }
 
 // noteRunMoved compares the previously published panel with the new one and
@@ -133,9 +127,16 @@ func (w *Workspace) noteRunMoved(prev, cur *MarshalPanel) {
 			started = runStartedNotice(len(run.Tasks))
 		}
 	}
-	if run.State == marshal.AwaitingUser && run.Pause != nil && pauseToldToMarshal(*run.Pause) {
-		if key := cur.RunID + "\x00" + pauseKey(*run.Pause); w.runTold.paused != key {
-			w.runTold.paused = key
+	if runCarriedOut(run.State) {
+		w.runTold.ranSince = true
+	}
+	if run.State == marshal.AwaitingUser && run.Pause != nil {
+		// The pause told last is this one when it is the same pause of the
+		// same run; without notice IDs to compare, when it says the same
+		// and the run was not seen working in between.
+		known := w.runTold.pausedRun == cur.RunID && samePause(w.runTold.paused, *run.Pause) &&
+			(w.runTold.paused.NoticeID != "" && run.Pause.NoticeID != "" || !w.runTold.ranSince)
+		if !known {
 			if cause := cur.RunID + "\x00" + pauseSame(*run.Pause); w.runTold.cause == cause {
 				w.runTold.times++
 			} else {
@@ -143,10 +144,11 @@ func (w *Workspace) noteRunMoved(prev, cur *MarshalPanel) {
 			}
 			// Told only when this TUI saw the run before this pause: a panel
 			// restored at start already shows it (host_board.go).
-			if prev != nil && prev.RunID == cur.RunID && !(prev.run.Pause != nil && pauseKey(*prev.run.Pause) == pauseKey(*run.Pause)) {
+			if prev != nil && prev.RunID == cur.RunID && !(prev.run.Pause != nil && samePause(*prev.run.Pause, *run.Pause)) {
 				paused = runPausedNotice(*run.Pause, w.runTold.times)
 			}
 		}
+		w.runTold.pausedRun, w.runTold.paused, w.runTold.ranSince = cur.RunID, *run.Pause, false
 	}
 	w.runTold.mu.Unlock()
 	// In Manual the owner drives every step himself and nothing is typed
