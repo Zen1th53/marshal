@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "ae9d6fef9f80ae5a077c66a38ea2532ce15d526795b39bf380ac9a6e7ebbebfb",
-      "bytes": 68209
+      "sha256": "7b3026e08d8e2d1f19249449be35bce9e0dbc23e665e9f925888fdd6f9c918a5",
+      "bytes": 68254
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -531,8 +531,8 @@
     },
     {
       "path": "docs/board-and-keys.md",
-      "sha256": "8d2cda0c3b91627689400fc2602a1ffa4d0ce696920b9b12070bf0cceaf1e8e6",
-      "bytes": 31913
+      "sha256": "ea87a3a3dbb0d1db26076e05e27fb9405c21c9ba0a6f2e6f54b01ead9d4d2f9a",
+      "bytes": 32047
     },
     {
       "path": "docs/configuration.md",
@@ -15536,8 +15536,8 @@
     },
     {
       "path": "internal/tui/manual_chat_freedom_extreme_test.go",
-      "sha256": "d9ef018e1d217816c8d2cf46a8e9382f1445fc31f2b543a841da4135457c3378",
-      "bytes": 23202
+      "sha256": "4071a30d975d4e414e8c17c5e19577bc4d6d34323b64c45676e17f8aa0756913",
+      "bytes": 23794
     },
     {
       "path": "internal/tui/manual_chat_freedom_governed_test.go",
@@ -15626,8 +15626,8 @@
     },
     {
       "path": "internal/tui/marshal_confine.go",
-      "sha256": "1990f9bf3b80e7acdfdf6d679454fb27f25f65d9126474de67ffb064d59fbc93",
-      "bytes": 46448
+      "sha256": "a1bc198d954321597c5202d32fa4c2a671db4605b3649c7807815f1d01db6f4f",
+      "bytes": 46454
     },
     {
       "path": "internal/tui/marshal_confine_default_test.go",
@@ -16221,8 +16221,8 @@
     },
     {
       "path": "internal/tui/native_chat.go",
-      "sha256": "a53fca2757d376ce7032fc686b6dadf2385482987b6757f83c9daf8633dde0c8",
-      "bytes": 45743
+      "sha256": "11cda54500f96356b00ef465088f4fd7e850efc896bf77cb44067c99a21c0d3d",
+      "bytes": 47938
     },
     {
       "path": "internal/tui/native_chat_broker_default.go",
@@ -16796,8 +16796,8 @@
     },
     {
       "path": "internal/tui/proposal_order_extreme_test.go",
-      "sha256": "1df438f3bc7734d03661e2f259aef66819310ba5c3fadb1f877288e841da6b57",
-      "bytes": 16467
+      "sha256": "21aa5c3cce0876133a50b6c95538bf62e2bc778301e2b5bf1118ebd33c5f7abd",
+      "bytes": 16653
     },
     {
       "path": "internal/tui/proposal_rebind_extreme.go",
