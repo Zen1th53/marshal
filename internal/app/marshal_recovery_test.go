@@ -473,7 +473,10 @@ func TestMarshalOversizedEventRecoveryInvalidReference(t *testing.T) {
 					err = os.Chmod(path, 0400)
 				}
 			case "permissions":
-				err = os.Chmod(path, 0444)
+				// Owner-writable: startup's state-folder repair only takes
+				// group and other bits away, so it cannot quietly turn this
+				// back into the read-only 0400 the reference must have.
+				err = os.Chmod(path, 0600)
 			}
 			if err != nil {
 				t.Fatal(err)
