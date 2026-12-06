@@ -165,7 +165,7 @@ func (w *Workspace) closeQuitAsk() {
 // reports whether the question took the key and whether the workspace
 // exits.
 func (w *Workspace) handleQuitAskKey(ctx context.Context, event KeyEvent) (took, exit bool) {
-	kind, _ := w.quitAsking()
+	kind, hold := w.quitAsking()
 	if kind == quitAskNone {
 		return false, false
 	}
@@ -216,10 +216,29 @@ func (w *Workspace) handleQuitAskKey(ctx context.Context, event KeyEvent) (took,
 		// the Board says it once in Activity, never in the footer, which
 		// the next terminal to attach would find stale.
 		w.RecordActivity(quitDetachedNote)
+		w.keysBackToChat(ctx, hold)
 		return true, false
 	}
 	w.setOutput("Still here. Nothing was stopped.", false)
 	return true, false
+}
+
+// keysBackToChat gives the keys back to the open Marshal chat once the last
+// terminal has detached. q is a Board key, so the owner had to bring the keys
+// to the Board to leave; left there, the next `marshal` showed the chat but
+// sent what was typed to the Board, which drops it. With another terminal
+// still attached nothing moves: the focus is shared, and it is in use.
+func (w *Workspace) keysBackToChat(ctx context.Context, hold quitHold) {
+	if !hold.chat || hold.others > 0 {
+		return
+	}
+	if w.nativeChatShown() {
+		w.focusNativeChat(true)
+		return
+	}
+	if pane := w.dockedChat(); pane != "" {
+		_ = tmux.SelectPane(ctx, pane)
+	}
 }
 
 // workRunning reports whether quitting would stop work in progress: a
