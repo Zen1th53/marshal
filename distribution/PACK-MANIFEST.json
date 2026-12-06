@@ -6351,13 +6351,23 @@
     },
     {
       "path": "internal/archtree/archtree.go",
-      "sha256": "93efde18adb95a0e379f64acbc9b8416e0c6a91b8faaf51708e9f72fb4353d0d",
-      "bytes": 20819
+      "sha256": "e5163c12c1695b1ac214ceee9184b0aae71b4f9752802108546d553b036ad9fc",
+      "bytes": 20787
     },
     {
       "path": "internal/archtree/archtree_test.go",
-      "sha256": "e43a4d7f75e3791e27b227b77b1efa3b078802f9e4291f56e74d14e920a1df04",
-      "bytes": 21023
+      "sha256": "528bb1309cc22dfc5247d06fe9c23288356e7caf3d64677ee8731a0d44da3b42",
+      "bytes": 21681
+    },
+    {
+      "path": "internal/archtree/working_path_openat.go",
+      "sha256": "8095d48666474b5f4e48e7048e35aa81c81de4a6757cbecaf5bbe034ccc09c74",
+      "bytes": 1796
+    },
+    {
+      "path": "internal/archtree/working_path_other.go",
+      "sha256": "6c84ea01ca8a05f03ddc24dfd7d904b8009c12f98fecdcfc14ab310d8426c714",
+      "bytes": 760
     },
     {
       "path": "internal/artifact/gc_test.go",

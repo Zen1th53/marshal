@@ -597,6 +597,32 @@ func TestWorkingTreeRefusesToParseBytesOutsideItsDigest(t *testing.T) {
 	}
 }
 
+func TestWorkingTreeOpenRejectsParentReplacedAfterStat(t *testing.T) {
+	root := t.TempDir()
+	const rel = "pkg/a.go"
+	write(t, root, rel, "package a\n")
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	info, err := LstatWorkingPath(dir, rel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(root, "pkg"), filepath.Join(root, "other")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("other", filepath.Join(root, "pkg")); err != nil {
+		t.Fatal(err)
+	}
+	f, err := openWorkingFile(dir, rel, info)
+	if err == nil {
+		f.Close()
+		t.Fatal("opened the original inode through a replaced parent")
+	}
+}
+
 func TestWorkingTreeCopyStopsOnCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()

@@ -303,7 +303,7 @@ func WorkingTree(ctx context.Context, root string) (archconform.Tree, error) {
 			e.Unavailable = e.unread
 		case info.Mode()&os.ModeSymlink != 0:
 			e.Mode = "120000"
-			target, err := dir.Readlink(filepath.FromSlash(rel))
+			target, err := readWorkingLink(dir, rel)
 			if err != nil {
 				e.unread = "cannot read the symbolic link"
 				break
@@ -474,7 +474,7 @@ func LstatWorkingPath(root *os.Root, rel string) (fs.FileInfo, error) {
 }
 
 func openWorkingFile(root *os.Root, rel string, info fs.FileInfo) (*os.File, error) {
-	f, err := root.Open(filepath.FromSlash(rel))
+	f, err := openWorkingPath(root, rel)
 	if err != nil {
 		return nil, err
 	}
@@ -492,7 +492,7 @@ func readWorkingEntry(ctx context.Context, root *os.Root, e workingEntry, limit 
 		return "", err
 	}
 	if e.Mode == "120000" {
-		return root.Readlink(filepath.FromSlash(e.Path))
+		return readWorkingLink(root, e.Path)
 	}
 	if !info.Mode().IsRegular() || info.Size() != e.size {
 		return "", errors.New("the file's type or size changed")
