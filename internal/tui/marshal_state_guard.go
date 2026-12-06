@@ -30,7 +30,13 @@ import (
 //     and network setting), which the free Manual chat must not do.
 //   - Claude Code: Read and Edit deny rules and Bash(sqlite3:*) in the
 //     launch's --settings (claudeMarshalStateSettings). Claude applies a Read
-//     deny to its file tools and to shell reads of the file such as cat.
+//     deny to its file tools and to shell reads of the file such as cat. In
+//     the default edition's Manual mode the chat has its shell back, so these
+//     prefix rules are the only layer: python or perl opening state.db, a
+//     full-path or wrapped tmux, or curl to the loopback pages are held back
+//     only by the protocol rule and the owner's own Claude permissions.
+//     Command denies that would catch them ("curl localhost") would also
+//     refuse the owner's plain orders, so none are added.
 //   - OpenCode: nothing is added. Its permission schema could not be checked
 //     against an installed CLI, and an unknown key can refuse the whole
 //     configuration, so only the protocol rule holds there.
