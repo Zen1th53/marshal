@@ -10,6 +10,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/store"
+	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 	"github.com/Zen1th53/marshal/internal/usage"
 )
 
@@ -107,14 +108,7 @@ func (w *Workspace) v2MarshalInput(now time.Time) v2MarshalIn {
 		if in.Run {
 			in.Probe.Settings.ReviewPolicy = p.run.EffectiveReviewPolicy()
 		}
-		in.Lanes = map[string]int{}
-		for _, t := range p.Tasks {
-			if t.State == marshal.Dispatched {
-				if prov := providerOf(t.Worker); prov != "" {
-					in.Lanes[prov]++
-				}
-			}
-		}
+		in.Lanes = liveLanesByProvider(w.liveBoardLanes(p))
 	}
 	if m := w.milestone.Load(); m != nil {
 		in.Milestone = m.Now
@@ -665,4 +659,31 @@ func v2Defaults(in v2MarshalIn, limits map[string]int, globalCap int) [][2]strin
 	}
 	rows = append(rows, [2]string{"approval", approval})
 	return rows
+}
+
+// liveBoardLanes are the run's lanes as the Board projects them from the live
+// workers: the one source the header, the vitals row and the Run page's
+// providers count, so the three never disagree. A task the run still calls
+// dispatched whose worker is gone is no live lane.
+func (w *Workspace) liveBoardLanes(p *MarshalPanel) []boardmodel.Lane {
+	run := p.run
+	if run.State == "" {
+		run.State = p.State
+	}
+	b := boardmodel.Project(boardmodel.Snapshot{RunID: p.RunID, Run: run, Workers: w.boardWorkers(p.RunID), Now: boardNow()}, nil)
+	return b.Lanes
+}
+
+// liveLanesByProvider counts the live lanes (liveLane) per provider.
+func liveLanesByProvider(lanes []boardmodel.Lane) map[string]int {
+	out := map[string]int{}
+	for _, l := range lanes {
+		if !liveLane(l) {
+			continue
+		}
+		if prov := providerOf(firstSet(l.Provider, l.Worker)); prov != "" {
+			out[prov]++
+		}
+	}
+	return out
 }

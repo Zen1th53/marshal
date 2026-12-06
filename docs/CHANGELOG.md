@@ -22,6 +22,15 @@
   `y` asks before its step (`Enter` a moment later does it), and in a picker
   a digit only moves to its row and `Enter` chooses; typing there chooses
   nothing.
+- **The Board pane shows only this project's Board.** Every project shares
+  one tmux server, and some tmux commands named this project's session by a
+  name another session could match, or asked the server for "the current
+  pane", which is whichever terminal was used last: another project's Board
+  could appear in this one. Every target now names this project's session
+  exactly or an exact window or pane.
+- **Worker counts agree.** The Run page counted every task the run still
+  called dispatched, so a worker whose window was gone showed there while
+  the header said fewer workers; both now count the live workers.
 - **The doctor names what others can still write after a repair.** Opening
   Marshal tightened the state folder but skipped what is inside task
   checkouts and checkpoints, and a hard-linked file stayed writable, so
