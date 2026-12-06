@@ -55,17 +55,18 @@ type StructureDraft struct {
 
 // skeletonPart is one part of a draft in the making.
 type skeletonPart struct {
-	// paths are the paths the part lists: one directory, one direct-files
-	// selector, or the directories merged into the last part.
-	paths []string
+	// paths are the ownership paths the part lists. dir is the directory
+	// the part describes before its ownership paths are expressed.
+	paths  []string
+	dir    string
+	direct bool
 	// bottom is the directory whose children the part opens into.
 	bottom string
 	files  int
 	// opens reports whether opening the part gives more than one part.
 	opens bool
-	// merged marks the part that holds the smallest top-level directories
-	// of a tree with more of them than the draft may have parts.
-	merged bool
+	// merged counts the smallest top-level areas combined into the last part.
+	merged int
 }
 
 type skeletonTree struct {
@@ -138,7 +139,23 @@ func (t *skeletonTree) node(dir string) skeletonPart {
 		listed = dir
 	}
 	kids := len(t.kids[cur])
-	return skeletonPart{paths: []string{listed}, bottom: cur, files: t.total[dir], opens: kids > 1 || kids == 1 && t.direct[cur] > 0}
+	return skeletonPart{paths: t.directoryPaths(listed), dir: listed, bottom: cur, files: t.total[dir], opens: kids > 1 || kids == 1 && t.direct[cur] > 0}
+}
+
+// A directory whose last component is a literal "*" would be parsed as a
+// selector for its parent. List its direct files and children explicitly.
+func (t *skeletonTree) directoryPaths(dir string) []string {
+	if _, selector := projectcontext.DirectFiles(dir); !selector {
+		return []string{dir}
+	}
+	var paths []string
+	if t.direct[dir] > 0 {
+		paths = append(paths, dir+"/*")
+	}
+	for _, child := range t.kids[dir] {
+		paths = append(paths, t.directoryPaths(child)...)
+	}
+	return paths
 }
 
 // open is the parts a directory splits into: its direct files as one part,
@@ -150,7 +167,7 @@ func (t *skeletonTree) open(dir string) []skeletonPart {
 		if dir != "." {
 			selector = dir + "/*"
 		}
-		out = append(out, skeletonPart{paths: []string{selector}, files: n})
+		out = append(out, skeletonPart{paths: []string{selector}, dir: dir, direct: true, files: n})
 	}
 	for _, kid := range t.kids[dir] {
 		out = append(out, t.node(kid))
@@ -160,9 +177,6 @@ func (t *skeletonTree) open(dir string) []skeletonPart {
 
 // skeletonID is the identifier a path gives: a drawable one, with no slash.
 func skeletonID(p string) string {
-	if dir, ok := projectcontext.DirectFiles(p); ok {
-		p = dir
-	}
 	if p == "." || p == "" {
 		return "root"
 	}
@@ -212,8 +226,8 @@ func skeletonText(place string, files int, languages map[string]int) string {
 func (t *skeletonTree) components(parts []skeletonPart) []projectcontext.Component {
 	sorted := append([]skeletonPart(nil), parts...)
 	sort.Slice(sorted, func(i, j int) bool {
-		if sorted[i].merged != sorted[j].merged {
-			return sorted[j].merged
+		if (sorted[i].merged > 0) != (sorted[j].merged > 0) {
+			return sorted[j].merged > 0
 		}
 		return sorted[i].paths[0] < sorted[j].paths[0]
 	})
@@ -221,17 +235,17 @@ func (t *skeletonTree) components(parts []skeletonPart) []projectcontext.Compone
 	out := make([]projectcontext.Component, 0, len(sorted))
 	for _, p := range sorted {
 		id, text := "", ""
-		switch dir, direct := projectcontext.DirectFiles(p.paths[0]); {
-		case p.merged:
-			id, text = "rest", fmt.Sprintf("%s: %d files in %d smaller directories", NotDescribed, p.files, len(p.paths))
-		case direct:
-			place := "directly in " + dir
-			if dir == "." {
+		switch {
+		case p.merged > 0:
+			id, text = "rest", fmt.Sprintf("%s: %d files in %d smaller directories", NotDescribed, p.files, p.merged)
+		case p.direct:
+			place := "directly in " + p.dir
+			if p.dir == "." {
 				place = "at the top of the project"
 			}
-			id, text = skeletonID(p.paths[0]), skeletonText(place, p.files, t.directLanguages[dir])
+			id, text = skeletonID(p.dir), skeletonText(place, p.files, t.directLanguages[p.dir])
 		default:
-			id, text = skeletonID(p.paths[0]), skeletonText("in "+p.paths[0], p.files, t.languages[p.paths[0]])
+			id, text = skeletonID(p.dir), skeletonText("in "+p.dir, p.files, t.languages[p.dir])
 		}
 		// Two paths can give one identifier; the later one in path order
 		// takes the next free number.
@@ -397,7 +411,7 @@ func (b *skeletonBuild) merge(parts []skeletonPart) ([]skeletonPart, error) {
 		keep = 0
 	}
 	for {
-		rest := skeletonPart{merged: true}
+		rest := skeletonPart{merged: len(sorted) - keep}
 		for _, p := range sorted[keep:] {
 			rest.paths = append(rest.paths, p.paths...)
 			rest.files += p.files

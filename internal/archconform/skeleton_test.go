@@ -266,3 +266,19 @@ func TestGroupingShowsACoarseContract(t *testing.T) {
 		t.Fatalf("coarse grouping = %+v", coarse)
 	}
 }
+
+func TestSkeletonOwnsLiteralStarDirectory(t *testing.T) {
+	for _, f := range []string{"*/a.go", "a/*/p.go"} {
+		t.Run(f, func(t *testing.T) {
+			files := map[string]string{"go.mod": "module example.org/app\n", f: "package p\n"}
+			// A manifest at the nested directory makes it the listed build root.
+			if f == "a/*/p.go" {
+				files["a/*/go.mod"] = "module example.org/app/p\n"
+			}
+			d := skeletonOf(t, files, SkeletonOptions{})
+			if len(d.Contract.Components) != 1 || d.Contract.Components[0].SourceFiles != 1 || !strings.Contains(d.Contract.Components[0].Responsibility, path.Dir(f)) {
+				t.Fatalf("components %+v", d.Contract.Components)
+			}
+		})
+	}
+}
