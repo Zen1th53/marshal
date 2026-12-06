@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "bf3c9228df8d8d0b2adc8597dc869334713451483aeaecdd770f22878d5fe899",
-      "bytes": 88348
+      "sha256": "e12504b39842c733758e22a660393bf895bc13894f84126eefa53d1785fbbea8",
+      "bytes": 88361
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -551,8 +551,8 @@
     },
     {
       "path": "docs/getting-started.md",
-      "sha256": "8b1bba092fd9c8d2b4b0d975a916d1325059a41834339bf69fcea77e05d14232",
-      "bytes": 23799
+      "sha256": "ff868e24f881b824ea6ccaa0d048067943e95e3ca01c195df48e99de2565e257",
+      "bytes": 23835
     },
     {
       "path": "docs/how-it-works.md",
@@ -636,8 +636,8 @@
     },
     {
       "path": "docs/troubleshooting.md",
-      "sha256": "4f20d809a4f8cd3e67f33b97d72aac58164a342800563347e5349c9805b85073",
-      "bytes": 24287
+      "sha256": "425648ef721e702038d92725788df5d88eab244f696060bcda9b517fb0aaa25c",
+      "bytes": 24323
     },
     {
       "path": "docs/upgrading.md",
@@ -19426,8 +19426,8 @@
     },
     {
       "path": "release/RELEASE_NOTES_0.4.13.md",
-      "sha256": "59eb9c2a10eb68653287c8bf807bf97c28f743f9b74f204ad0101c7690669cb1",
-      "bytes": 5137
+      "sha256": "c708b59a297c042605df4c25ce7a074b9eaecc6febd0dcea29d68883b649bb27",
+      "bytes": 5114
     },
     {
       "path": "release/RELEASE_NOTES_0.4.2.md",

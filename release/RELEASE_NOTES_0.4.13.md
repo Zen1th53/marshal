@@ -1,7 +1,5 @@
 # v0.4.13
 
-A patch for 0.4.12: what its live trials and three reviews found.
-
 ## Fixed
 
 - **Auto no longer returns a finished task because of its test.** A task that
@@ -33,15 +31,17 @@ A patch for 0.4.12: what its live trials and three reviews found.
   branch", and on a branch with commits of its own every build was refused.
   The reply now names the branch. An order also survives an amend, a rebase
   or a `pull --rebase` on your branch; only a real conflict stops it.
-- **A Manual order without files may add new top-level files and folders**,
-  in folders with non-ASCII names too. A returned hand-in says why in the
-  build reply, and a merge stopped by a file of yours names that file.
+- **A Manual order without files may add new top-level files and folders.**
+  Folders with non-ASCII names are in its scope too. A returned hand-in says
+  why in the build reply, and a merge stopped by a file of yours names that
+  file.
 - Manual: nothing is asked after a merged order; requirements confirmed in
   the chat close their card on the Board.
 - Reopening Marshal after `q` and `Enter` puts the keys back in the open
   chat. The line printed after a detach names the command that returns. Home
   offers a provider check only for the provider you chose as the Marshal.
-  Activity shows the latest event.
+  Activity shows the latest event. The governed edition no longer suggests
+  accepting a task without review, which that edition refuses.
 
 ## Security
 
@@ -70,8 +70,7 @@ A patch for 0.4.12: what its live trials and three reviews found.
   are denied to it, as they are to the other providers' chats.
 - The trust-screen helper presses a key only on the trust question's own
   menu. Repairing the state folder never follows a link, also on Linux
-  kernels before 6.6. The governed edition no longer suggests accepting a
-  task without review.
+  kernels before 6.6.
 
 ## Still open
 

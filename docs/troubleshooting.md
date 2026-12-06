@@ -276,7 +276,7 @@ soon", start again: the key, a short wait, then `Enter`.
 |---|---|
 | Stop everything | `q`, `s`, then `Enter` a moment later |
 | Stop a paused run | `x` on the paused card (`o` opens it), then `Enter` a moment later |
-| Stop all workers | `Ctrl+X`, then `Ctrl+X` again |
+| Stop all workers | `Ctrl+X`, then `Ctrl+X` again a moment later (within ten seconds) |
 | Do the step *From you* names | `y`, then `Enter` a moment later |
 | Accept the architecture in the terminal | `o`, then `Enter`, then `Enter` again a moment later |
 
