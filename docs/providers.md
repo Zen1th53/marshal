@@ -70,8 +70,10 @@ for every provider. What it may do depends on the work mode.
 Marshal adds no read-only settings: Claude Code keeps its shell and its own
 permission prompts, Codex uses the approval and sandbox settings of your own
 Codex configuration, and OpenCode and Antigravity keep theirs. The chat does
-plain orders itself, and Marshal types nothing into it on its own. Permission
-prompts are the provider's own. With Marshal's structured chat
+plain orders itself. After the one opening turn a new chat starts with
+(`Hello.` or `Hello again.`, a known issue in 0.4.12; Antigravity opens
+without it), Marshal types nothing into it on its own. Permission
+prompts are the provider's own. With Marshal's own chat
 (`/view chat native`) they come to the Board inbox; there, **A** allows the
 tool for the rest of the chat session, but a Git commit, push or history
 change, and a command that chains or wraps others, still ask each time.
@@ -111,11 +113,13 @@ apply when the Marshal's provider is the only one that could run the final
 check and none is checked (doctor then still names the planner check), to an
 OpenCode Marshal in the governed edition (which does not read the Marshal's
 step log). It has not been tried with an Antigravity Marshal yet.
-`/view chat native` selects structured messages and correlated replies for the
-project when the provider qualifies. If structured chat fails to start, the
-chat falls back to terminal paste when available. The chat status shows which
-mode is active. Pending messages survive a restart without automatically
-resending an uncertain delivery.
+`/view chat native` selects Marshal's own chat for the project when the
+provider supports it: Marshal then shows the messages and replies itself. In
+this command `native` means Marshal's own chat, not the provider's interface.
+If Marshal's own chat fails to start, the chat goes back to the provider's own
+interface when it can. The chat header shows which form is active. A message
+that was not confirmed as delivered is kept across a restart and is not sent
+again by itself.
 
 ---
 
@@ -193,8 +197,10 @@ Marshal allows you to configure which models each provider uses:
 The Marshal chat, however it starts, and the Marshal's own review, planning
 and draft turns run the model you selected for the Marshal's provider (Claude
 Code `--model`, Codex `-m`, OpenCode through its launch configuration). With
-no selection the provider's own default applies. agy's Marshal always runs
-Gemini 4 Neon, the family its limit is judged on.
+no selection the provider's own default applies. agy's Marshal runs
+Gemini 4 Neon, the family its limit is judged on, when agy offers such a
+model. When agy lists none (or cannot list its models), the chat runs agy's
+own default model and the Activity says so.
 
 When you switch the Marshal to another provider (`m`) and later back, the
 chat resumes that provider's own earlier conversation. A provider that takes

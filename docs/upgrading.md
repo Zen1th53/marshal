@@ -3,9 +3,9 @@
 ## Upgrading to 0.4.12
 
 `marshal update install` shows both versions and asks before it installs; you
-can also run the installer again. The control centre keeps running the old
+can also run the installer again. The Board keeps running the old
 version until it restarts: when you start `marshal` after an update, it asks
-**"Restart it now to load the update? [Y/n]"**. Anything the control centre is
+**"Restart it now to load the update? [Y/n]"**. Anything the Board is
 running stops when it restarts.
 
 What changes when you come from 0.4.11:
@@ -57,8 +57,9 @@ What changes for an existing project:
   Auto and is not asked. Use `/marshal settings work-mode manual` between goals
   to switch to Manual.
 - **Marshal chat.** The chat now opens in the provider's own interface.
-  `/view chat native` brings back Marshal's structured chat for the project
-  when the provider qualifies; otherwise the provider's interface stays.
+  `/view chat native` brings back Marshal's own chat for the project when the
+  provider supports it; otherwise the provider's interface stays. (`native`
+  here means Marshal's own chat, not the provider's interface.)
 - **Sandboxes (from 0.4.10).** The default edition no longer wraps coding
   agents in Marshal's own OS sandbox; each provider uses its own sandbox and
   permission settings. The governed edition keeps Marshal's confinement.

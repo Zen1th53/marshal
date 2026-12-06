@@ -4,7 +4,9 @@
 
 You still use them, through their own CLIs. Marshal adds what a single agent
 session lacks: an architecture you accept, a separate worktree per task,
-independent review, a final check before merge, and one Board to watch it all.
+independent review, a final check before the result reaches your branch, and
+one Board to watch it all. In Auto these checks always run; in Manual (default
+edition) they run when you ask.
 Review and final checks use fresh sessions; another provider is preferred when
 available, but the same provider can be used in a new session.
 
@@ -44,8 +46,10 @@ open the chat with `Enter`. Stops ask first and need a deliberate `Enter`: see
 ## Does Marshal send my code anywhere?
 
 No. Your code goes only to the providers you choose, through their CLIs.
-Marshal's own anonymous telemetry sends a random installation ID, version,
-OS/architecture, mode and timestamps, never code, prompts, paths or commands.
+Marshal's own anonymous telemetry sends a random installation ID, a public
+signing key made on your computer, the version, OS/architecture, the run mode
+(`standard` or `ultra`), and start and heartbeat times, never code, prompts,
+paths or commands.
 Turn it off with `marshal telemetry disable` or `MARSHAL_CLOUD_ENDPOINT=off`.
 Exactly what telemetry sends, field by field, is on the [Telemetry](telemetry.md) page.
 
@@ -63,9 +67,10 @@ Windows build.
 
 In the standard release, workers run on your host in Git worktrees on Linux
 and macOS (amd64 and arm64). Antigravity (`agy`) workers run on Linux only.
-Builds compiled with `-tags governed` use Linux bubblewrap and an amd64 socket
-supervisor; their workers need Linux amd64. On macOS or Linux arm64 those
-builds can plan and review, but stop when a governed task would start.
+Builds compiled with `-tags governed` (the governed edition) add Marshal's own
+confinement around workers. It is built for Linux, on amd64 and arm64. On
+macOS those builds can plan and review, but stop when a governed task would
+start.
 
 ## Is it production-ready?
 

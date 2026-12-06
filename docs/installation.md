@@ -1,11 +1,11 @@
 # Installation
 
-Marshal is published as a standalone binary for Linux and macOS on x86_64 (`amd64`) and ARM64 (`arm64`). On Windows, use WSL2. In the standard release, workers run on your host in Git worktrees on Linux and macOS; Antigravity (`agy`) workers run on Linux only. Sandboxed, socket-confined workers require `-tags governed` and Linux amd64.
+Marshal is published as a standalone binary for Linux and macOS on x86_64 (`amd64`) and ARM64 (`arm64`). On Windows, use WSL2. In the standard release, workers run on your host in Git worktrees on Linux and macOS; Antigravity (`agy`) workers run on Linux only. The governed edition (`-tags governed`), which adds Marshal's own confinement around workers, runs its workers on Linux only (amd64 or arm64).
 
 Prefer to let your coding agent do it? Paste the [setup prompt](SETUP-PROMPT.md) into Claude Code or Codex.
 
 > [!WARNING]
-> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. Worktrees isolate Git changes, not process execution or network activity. In Auto, the Marshal plans and approves the work itself; accepting the architecture is your one gate, so review it before you accept, and stop the workers at any time with `Ctrl+X` on the Board (press it twice).
+> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. A worker has its own copy of the code (a Git worktree), but it runs as you and can read and change other files on this computer. In Auto, the Marshal plans and approves the work itself; accepting the architecture is your one gate, so review it before you accept, and stop the workers at any time with `Ctrl+X` on the Board (press it twice).
 
 ---
 
@@ -13,7 +13,7 @@ Prefer to let your coding agent do it? Paste the [setup prompt](SETUP-PROMPT.md)
 
 Before installing Marshal, make sure your system has:
 
-- **Linux or macOS**: amd64 or arm64 (Apple Silicon) architecture. Workers in `-tags governed` builds need Linux amd64.
+- **Linux or macOS**: amd64 or arm64 (Apple Silicon) architecture. Workers in `-tags governed` builds need Linux (amd64 or arm64).
 - **Git**: Required for project initialization, branch management, and worktree isolation.
 - **tmux 3.3a or newer**: Required by `marshal` and `marshal tui` for window management and the docked chat.
 - **Provider CLIs**: Install and log into the AI agent tools you plan to use:

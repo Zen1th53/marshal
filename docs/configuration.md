@@ -3,7 +3,7 @@
 Marshal provides project-level configuration files, in-session TUI settings, CLI flags, and environment variables.
 
 > [!WARNING]
-> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. Worktrees isolate Git changes, not system calls or process execution. In Auto, the Marshal plans and approves the work itself; accepting the architecture is your one gate, so review it before you accept, and stop the workers at any time with `Ctrl+X` on the Board (press it twice).
+> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. A worker has its own copy of the code (a Git worktree), but it runs as you and can read and change other files on this computer. In Auto, the Marshal plans and approves the work itself; accepting the architecture is your one gate, so review it before you accept, and stop the workers at any time with `Ctrl+X` on the Board (press it twice).
 
 ---
 
@@ -17,7 +17,7 @@ You can inspect and update orchestration settings directly from the Board comman
 /marshal settings
 ```
 
-Settings shows configured and effective values, units, scope, source, and when a change applies. The browser Settings page shows the same project rows and the latest 100 change records. Each project change commits its actor, old and new values, event ID, and revision with the settings revision check. Existing approved runs keep their approved snapshot. A key without a value shows usage and never writes.
+Settings shows configured and effective values, units, scope, source, and when a change applies. The browser Settings page shows the same project rows and the latest 100 change records. Every change to a project setting is recorded with who made it and the old and new value. A run that is already approved keeps the settings it was approved with. A key without a value shows usage and never writes.
 
 User defaults use `/marshal settings <key> <value>` too:
 
@@ -26,7 +26,7 @@ User defaults use `/marshal settings <key> <value>` too:
 - `thermal-window`: 1–60 seconds.
 - `display-theme`: `default|monochrome|high-contrast|no-color`.
 
-These defaults apply at the next launch and share one atomic user record with their change history. Explicit launch flags and environment preferences take precedence. `MARSHAL_NO_UPDATE_CHECK`, `MARSHAL_WEB_OPEN=0`, and `MARSHAL_CLOUD_ENDPOINT=off` retain their opt-outs.
+These defaults apply at the next launch, and their change history is saved with them. A flag given at launch or an environment variable wins over a saved default. `MARSHAL_NO_UPDATE_CHECK`, `MARSHAL_WEB_OPEN=0`, and `MARSHAL_CLOUD_ENDPOINT=off` retain their opt-outs.
 
 Project file preferences are `notifications` (`on|off`), `session-import` (`on|off`, applied at launch), and `memory-channel` (the same values as `/memory inject`). Session import never grants permission to read history. These files accept earlier one-line values and save value and audit history together. The fixed policy rows describe the current build and cannot be edited here.
 
@@ -152,7 +152,7 @@ Notes that apply to both tables:
 
 How many workers run at once depends on the edition.
 
-- **Default edition**: with ULTRA execution on, the caps are the per-provider limits (`claude-limit`, `codex-limit`, `agy-limit`, `opencode-limit`) and `global-cap`. With ULTRA execution off or not entitled, one worker runs at a time. `ultra-concurrency` is kept so older projects still load, but it does not set how many workers run: use the provider limits and `global-cap`. `antigravity-limit` is the same setting as `agy-limit`.
+- **Default edition**: ULTRA execution is the switch that lets more than one worker run at a time (`/ultra start` turns it on; see [Operating Mode and ULTRA](#operating-mode-and-ultra)). With ULTRA execution on, the caps are the per-provider limits (`claude-limit`, `codex-limit`, `agy-limit`, `opencode-limit`) and `global-cap`. With ULTRA execution off or not entitled, one worker runs at a time. `ultra-concurrency` is kept so older projects still load, but it does not set how many workers run: use the provider limits and `global-cap`. `antigravity-limit` is the same setting as `agy-limit`.
 - **Governed edition**: provider limits, `global-cap` and `failover-order` cannot be configured (`/marshal settings claude-limit 4` is refused as not configurable in this edition). `ultra-concurrency` (default 3) is the number of workers allowed at once while ULTRA execution is on (otherwise one at a time), and governed tasks of an approved plan dispatch one at a time.
 
 ```text
@@ -167,7 +167,7 @@ To run up to three workers on one OpenCode model in the default edition, sign in
 
 The provider limit is shared by every model on that provider, so three lanes on the same model use three slots. The same rule applies to Codex, Claude and, where available, Antigravity. The approved plan's settings, dependency and scope checks, provider cooldowns and usage limits still govern when a task can start.
 
-OpenCode can exit with status zero after reporting a failure in its JSON stream. Marshal recognizes structured quota errors and uses the provider’s reset time, including OpenCode 1.x retry headers, for cooldown or a quota pause according to the execution route and edition. Authentication failures and other stream errors do not trigger quota cooldown. When a native worker leaves a partial result after a non-quota, non-authentication stream failure, Marshal retains the hand-in and returns the task for an automatic retry from that commit. The run continues collecting workers and refilling available slots. For Process 05, failure details show the redacted structured provider message when available. Otherwise, the summary reports any recognized sign-in, provider limit, or lost Marshal tools connection and indicates other stderr errors without quoting provider output.
+OpenCode can exit with status zero after reporting a failure in its JSON stream. Marshal recognizes structured quota errors and uses the provider’s reset time, including OpenCode 1.x retry headers, for cooldown or a quota pause according to the execution route and edition. Authentication failures and other stream errors do not trigger quota cooldown. When a native worker leaves a partial result after a non-quota, non-authentication stream failure, Marshal retains the hand-in and returns the task for an automatic retry from that commit. The run continues collecting workers and refilling available slots. For a failed worker, the failure details show the provider's own error message, with secrets removed, when there is one. Otherwise, the summary reports any recognized sign-in, provider limit, or lost Marshal tools connection and indicates other stderr errors without quoting provider output.
 
 ### Budgets and Units
 
@@ -180,7 +180,9 @@ Other units: `rework-limit` counts attempts, and the thermal preferences above a
 
 ### Operating Mode and ULTRA
 
-`/mode` shows or sets the supervision mode (`manual`, `auto`, `ultra`); it grants no authority, and hard approvals always stay with you. ULTRA needs a verified entitlement. `/ultra status|start|stop` shows, turns on or turns off ULTRA execution for the project.
+`/mode` is not the work mode. The work mode (Auto or Manual, above) decides whether Marshal runs the stages for you, and is set with `/marshal settings work-mode <auto|manual>`. `/mode` shows or sets a separate label for this session (`manual`, `auto`, `ultra`). Marshal calls it a supervision preference: it grants no authority, it does not change the work mode, and hard approvals always stay with you.
+
+ULTRA execution lets more than one worker run at a time (see [Concurrency](#concurrency)). `/ultra status|start|stop` shows it, turns it on or turns it off for the project. It needs an entitlement: a permission for this installation that Marshal checks itself and that you cannot grant by typing a command. `/ultra status` says whether this installation has one; without it, `/ultra start` changes nothing and one worker runs at a time.
 
 ### Other Controls
 
@@ -249,45 +251,59 @@ marshal --json memory list
 
 ### Final-check provider
 
-`final-provider` defaults to `any`: choose any enabled, installed provider with
-tool access and capacity, preferring a family that did not implement the work.
-Pin a family with `/marshal settings final-provider <family>` for the next run.
-Every selection still needs a fresh session distinct from workers and reviewers,
-native model identity and evidence bound to the exact checked commit. If none
-qualifies, the run pauses with the reason. The final model check is required for
-canonical completion in both editions.
+`final-provider` defaults to `any`: Marshal picks a provider that is switched
+on, installed, can reach its tools and has room in its limit, and prefers one
+that did not build the work. To choose the provider yourself for the next run,
+use `/marshal settings final-provider <codex|claude|opencode|agy>`.
+Whichever provider checks, the check needs a fresh session, separate from the
+workers and reviewers, and a record, taken from the provider's own session records, of which model
+checked which commit. If no provider can do the check, the run pauses and says
+why. In both editions a run counts as verified only after the final check has
+passed. In Manual (default edition) you can deliver a run without it; such a
+run is never called verified.
 
 ### Chat transport
 
-The Marshal chat opens in the provider's own terminal interface by default for
-every provider. `/view chat native` selects structured chat for the project;
-Claude uses stream-json with the inbox permission broker, and Codex uses exec
-JSON events when runtime help advertises both exec and resume JSON support and
-the launch options are compatible. The chat header or dock status identifies
-the active mode. `/view chat tmux` selects the provider terminal explicitly. A
-failed structured process switches to paste when tmux is available.
+The Marshal chat has two forms. The chat header shows which one is active.
 
-Owner turns have persistent IDs and an outbox saved before dispatch.
-Replies are correlated to the one active turn. Repeated delivery of the same ID
-is suppressed, including after completion and restart. An interrupted turn is
-retained without automatic replay because provider acceptance may have preceded
-the interruption. `/view chat pending` shows its ID and text, including in paste
-mode. Check provider history, then `/view chat resolve <message-ID>` to acknowledge
-it without sending again. A new structured send while a turn is pending returns the text to
-the composer. Queued pastes also persist across restart; network errors never
-re-paste an uncertain message. Paste fallback uses terminal observation rather than provider reply
-IDs; its delivery status reflects that limitation.
+- **The provider's own interface** (the default, for every provider;
+  `/view chat tmux` selects it). The provider's own program runs in the docked
+  pane. What you send from the Board (for example with `s`) is typed into it.
+- **Marshal's own chat** (`/view chat native` selects it for the project).
+  Marshal shows the messages and replies itself and reads the provider's
+  answers as data. In this command `native` means Marshal's own chat, not the
+  provider's interface. Claude Code's permission asks then come to the Board
+  inbox. Codex can be used this way only when the installed Codex supports it.
+  If Marshal's own chat fails, the chat goes back to the provider's own
+  interface when tmux is available.
 
-`marshal tui --serve-host` starts or attaches to a detached `marshal serve` host
-and opens a client runtime that cannot take lifecycle ownership. Closing that
-client leaves the host and Board running. The operator socket requires a bearer
-token for mutations and Board links. Marshal removes operator credentials from
-provider environments in both editions. Governed also requires the service's
-worker confinement proof before accepting the token. A failed or unavailable
-proof keeps observation available and reports why mutations are disabled.
-The Board's **Approve delivery** control previews and confirms the exact run
-revision. The host rechecks verification and delivery bindings before moving the
-target branch. Reattaching a terminal observes the same host and final run.
+Each message you send is saved, with an ID, before it is sent, and each reply
+is matched to the message it answers. The same message is never delivered
+twice, also not after a restart. A message that was interrupted is kept and
+not sent again by itself, because the provider may already have received it.
+`/view chat pending` shows its ID and text, in both forms. Check the
+provider's own history, then use `/view chat resolve <message-ID>` to mark it
+as dealt with without sending it again. While a message is still pending, a
+new one typed in Marshal's own chat comes back to the input. Messages waiting
+to be typed into the provider's own interface are kept across a restart too,
+and a network error never types an uncertain message again. In the provider's
+own interface Marshal can only watch the terminal, so it is less sure whether
+a message arrived than in its own chat.
+
+`marshal tui --serve-host` starts a `marshal serve` host, or attaches to the
+one that is running, and opens a Board that only shows and steers that host:
+the host runs the project. Closing that Board leaves the host and the Web
+Board running. Board buttons and Board links need a local secret, which
+Marshal creates by itself in a private file in your home folder
+(`~/.marshal-operator/credential`); you do nothing. Marshal never passes that
+secret to a provider, in either edition. The governed edition also tests, when
+the host starts, that workers cannot reach its control sockets, and accepts
+the secret only after that test has passed. If the test fails or cannot run,
+you can still watch the run, and the host says why buttons are off.
+The Board's **Approve delivery** button first shows the exact run it will
+deliver and then asks you to confirm. Before it moves your project's branch,
+the host checks again that the final check and the delivery belong to that
+run. A terminal you attach later sees the same host and the same run.
 
 ## Provider sandboxes and governed confinement
 
@@ -297,7 +313,7 @@ plan output directory as its working directory and the proposal directory as
 its only additional writable root. It can read project source and write the
 plan pack, draft JSON, ready marker, and file proposals under `.marshal`.
 Codex workers use workspace-write rooted at the task worktree. Claude workers
-dispatched through Process 05 use Claude Code's `acceptEdits` permission mode.
+that build a run's tasks use Claude Code's `acceptEdits` permission mode.
 In Manual work mode the Marshal chat gets none of these: Codex runs with the
 `approval_policy` and `sandbox_mode` of your own Codex configuration, as when
 you start `codex` yourself. MARSHAL's private state under `.marshal` is then
@@ -381,9 +397,11 @@ add terminal or egress sockets to the worker allowlist.
 These boundaries apply to worker launches made through the service, not other
 programs the account starts independently; they do not isolate a compromised host
 or protect against the account owner or administrator.
-The default remains the in-terminal runtime;
-`--legacy-in-tui` selects it explicitly. `--execution-host` enables the shared
-execution host within that legacy mode.
+By default, plain `marshal` runs everything inside the Board's own process,
+in a tmux session. `marshal tui --legacy-in-tui` asks for that default by
+name (the flag keeps its older name). `marshal tui --execution-host` keeps the
+default and adds a host service inside the Board's process; the next
+paragraph says what it changes.
 
 With `--execution-host`, a major amendment is stored by the host as a pending
 preview. It survives terminal detach and host restart. `/marshal amend approve`

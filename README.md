@@ -6,7 +6,7 @@
 
 **Marshal is a free, open-source orchestrator for the coding agents you already use.
 Claude Code, Codex, OpenCode and Antigravity work as one team: one plans with you,
-others build in parallel Git worktrees, every hand-in is checked before it merges,
+others build in parallel Git worktrees, in Auto every hand-in is checked before it merges,
 and you follow and steer it all from a local Web Board.**
 
 [![CI](https://github.com/Zen1th53/marshal/actions/workflows/ci.yml/badge.svg)](https://github.com/Zen1th53/marshal/actions/workflows/ci.yml)
@@ -54,20 +54,29 @@ and you follow and steer it all from a local Web Board.**
 - **Parallel workers.** Codex, Claude Code and the others build separate tasks at the same time,
   each in its own Git worktree and branch. In the default edition, several workers can share one
   provider and model.
-- **Architecture carried into the work.** In the default edition, workers receive their parts of
-  the accepted architecture. Hand-ins go back with file locations for code outside those parts,
-  new source outside every part, or undeclared Go imports when the architecture declares dependencies.
-  Edits to existing unowned files are flagged, not returned.
-- **Checked before it merges.** Every hand-in is reviewed by the Marshal and its task's checks run
-  before it merges. By default, each hand-in also gets independent review. A final independent
-  check reruns the checks on the integrated result, using any qualified provider in a fresh
-  session with observed model identity and evidence bound to the checked commit.
+- **Architecture carried into the work.** The accepted architecture splits the project into
+  parts, and each part lists its files. In the default edition, a worker is given the parts its
+  task belongs to. A hand-in reviewed against the architecture is sent back to its worker, with
+  the file named, when it puts code outside those parts, adds a new source file that belongs
+  to no part, or (in Go, when the architecture says which parts use which) imports a package
+  the architecture did not link. A change to an existing file that belongs to no part is only
+  pointed out; the task is not sent back for it.
+- **Checked before it merges (Auto).** In Auto, every hand-in is reviewed by the Marshal and its
+  task's checks run before it merges. By default, each hand-in also gets an independent review.
+  At the end, a final check in a fresh session runs the checks again on the merged result; any
+  provider that is ready can do it, and Marshal records which model checked which commit. In
+  Manual (default edition), review and checks happen only when you ask: a merge puts a hand-in
+  on your branch even if nobody reviewed it.
 - **A Web Board as the cockpit.** A local page (127.0.0.1, opened with a one-use link) shows Home,
   Work, Architecture, Team, Activity and Settings. Inspect architecture findings on the
   diagram, filter them and open details in place. Zoom, pan and select in every architecture
-  diagram with the mouse, keyboard or touch. Decision buttons are bound to the card shown.
-- **Runs that outlive the terminal.** `marshal serve` hosts the project in the background: close
-  the TUI or the terminal and workers, reviews and Board decisions keep going. Reattach with
+  diagram with the mouse, keyboard or touch. A button works once, and only for the card the page
+  shows: if the card changed in the meantime, the click is refused and the page shows the Board
+  as it is now.
+- **Runs that outlive the terminal.** Plain `marshal` runs in a tmux session: close the terminal
+  window and the Marshal, its chat and the workers keep running, and `marshal` returns to them.
+  `marshal serve` goes one step further and hosts the project without a Board: workers, reviews
+  and Board decisions keep going after you close the Board too. Attach a Board with
   `marshal tui --serve-host`. [How →](#keep-runs-going-without-a-terminal)
 - **Limits you can see.** Each provider's limits per model group and window, with reset times;
   when one group is spent, the others keep working.
@@ -117,7 +126,7 @@ Rules for this job:
    - codex: run `codex login status`.
    - claude, opencode, agy: there is no read-only check. Report "installed, sign-in not checked" and tell me how to sign in: Claude Code: run `claude` and use /login. OpenCode: run `opencode auth login`. Antigravity: sign in inside the Antigravity app.
 
-6. Telemetry. Run `marshal telemetry status`. Tell me in one line: Marshal sends anonymous usage telemetry (a random install ID, the version, OS and CPU type, and timestamps; never code, prompts or file paths), and `marshal telemetry disable` turns it off. Do not change it yourself.
+6. Telemetry. Run `marshal telemetry status`. Tell me in one line: Marshal sends anonymous usage telemetry (a random install ID, a public signing key made on this computer, the version, OS and CPU type, the run mode (standard or ultra), and start and heartbeat times; never code, prompts or file paths), and `marshal telemetry disable` turns it off. Do not change it yourself.
 
 7. Report. Finish with this short report and nothing after it:
    Marshal: <version> at <path> (PATH: ok | added to <file> | needs fixing)
@@ -165,9 +174,16 @@ passing final check stay required. [Manual from zero →](docs/getting-started.m
 
 You need at least one coding agent CLI, installed and signed in ([requirements](#requirements)); Marshal has no model costs of its own.
 
-**Telemetry:** Marshal sends anonymous usage telemetry (a random install ID, version,
-OS/architecture, mode and timestamps; never code, prompts, paths or commands).
+**Telemetry:** Marshal sends anonymous usage telemetry (a random install ID, a public signing key
+made on your computer, the version, OS/architecture, the run mode (`standard` or `ultra`), and
+start and heartbeat times; never code, prompts, paths or commands).
 `marshal telemetry disable` turns it off. [Exactly what is sent →](docs/telemetry.md)
+
+**Known issues in 0.4.12**, both fixed in the next patch: in Auto, the architecture check can
+send a task back when its test file imports a package the architecture did not link to the
+task's part; and a new Marshal chat opens with one greeting turn you did not type (`Hello.`, or
+`Hello again.` when the project has saved work; Antigravity opens without it).
+[Details →](docs/troubleshooting.md#known-issues-in-0412)
 
 ---
 
@@ -188,7 +204,7 @@ OS/architecture, mode and timestamps; never code, prompts, paths or commands).
      review in a fresh agent session ──▶  independent verifier runs the checks
                    │
                    ▼
-            merged and closed to main
+         merged and closed to your branch
 ```
 
 1. **Plan together.** One agent is the *Marshal*. It reads the repository,
@@ -198,13 +214,14 @@ OS/architecture, mode and timestamps; never code, prompts, paths or commands).
    its files, acceptance criteria and a check command, and runs in its own Git
    worktree and branch, so parallel workers never overwrite each other.
 3. **Checked before it merges.** Hand-ins run their task checks and, by default,
-   receive independent review in a fresh session. The final model check is required
-   for canonical completion. Any qualified configured provider can perform it;
-   the checker needs a fresh session, observed model identity and evidence tied to
-   the exact integrated commit. If none qualifies, work pauses with the reason.
-4. **Delivery records the evidence.** Accepted tasks merge and the run closes to
-   the target branch with durable completion records. Recovery checks those records
-   after an interruption; invalid task transitions are refused.
+   receive independent review in a fresh session. Then a final check runs the checks
+   again on the merged result; the run is not delivered without it. Any provider
+   that is ready can do it, in a fresh session, and Marshal records which model
+   checked which commit. If no provider can, work pauses and says why.
+4. **Delivery to your branch.** Accepted tasks merge and the run closes to your
+   project's branch: the one Marshal was set up on, often `main`. The close message
+   names it. Marshal saves a record of the delivery and checks it again after an
+   interruption; a task cannot skip a step such as review.
 
 That is Auto. In Manual nothing starts on its own: each step waits for your order, and the
 planning stages are optional. In the default edition the Marshal chat also does plain orders
@@ -248,7 +265,9 @@ Marshal turns that into a process:
 
 `marshal` opens a tmux workspace: the Marshal chat docks on the left, the Board
 on the right. The chat opens in the provider's own interface (Claude Code, Codex,
-Antigravity or OpenCode); `/view chat native` picks Marshal's structured chat instead.
+Antigravity or OpenCode). `/view chat native` picks Marshal's own chat instead, where
+Marshal shows the messages and replies itself; `/view chat tmux` goes back. In this
+command `native` means Marshal's own chat, not the provider's interface.
 The terminal Board is one short screen; the **Web Board** is the
 full interface. No browser tab opens by itself: press `w` to open it.
 
@@ -291,12 +310,13 @@ full interface. No browser tab opens by itself: press `w` to open it.
 | `?` | Every key |
 
 The views (`2`–`8`) still open over the Board. `/task-model <id>` changes the model a task
-runs on. The final model check uses a qualified configured provider in a fresh session,
-independent of workers and reviewers. A different family from the implementer is preferred;
-the selected provider and observed model are recorded and bound to the checked commit.
-Use `/marshal settings final-provider <any|codex|claude|opencode|agy>` to pin a family
-for upcoming runs. Missing or conflicting native model evidence blocks attestation. The
-final check remains required for canonical completion. [All screens and keys →](docs/board-and-keys.md)
+runs on. The final check runs in a fresh session, separate from the workers and reviewers.
+Marshal prefers a provider other than the one that built the work, and records which
+provider and model checked which commit.
+`/marshal settings final-provider <any|codex|claude|opencode|agy>` chooses the provider
+for upcoming runs. If Marshal cannot tell from the provider's own records which model
+ran the check, the check is not recorded. In Auto and in the governed edition the run is
+not delivered without the final check. [All screens and keys →](docs/board-and-keys.md)
 
 ### Keep runs going without a terminal
 
@@ -307,11 +327,13 @@ marshal board                 # open the Web Board
 ```
 
 `marshal serve` owns the run: workers, reviews and Board decisions keep going after you
-close the TUI or the terminal it was opened from. Stop it with `Ctrl-C`. Board decisions and
-one-use Board links need the operator token. In the governed edition they are also enabled
-only after Marshal proves at start that workers cannot reach the host's sockets; if that check
-fails, the Board stays read-only and says why. Plain
-`marshal` still runs everything inside the TUI. [Details →](docs/getting-started.md)
+close the Board or the terminal it was opened from. Stop it with `Ctrl-C`. Board buttons and
+one-use Board links need a local secret that Marshal creates by itself; you do nothing. In
+the governed edition they also stay off until Marshal has tested at start that workers cannot
+reach its control sockets; if that test fails, the Board stays read-only and says why. Plain
+`marshal` runs everything inside the Board's own process, in a tmux session: closing the
+terminal window only detaches and the work goes on, but stopping everything (`q`, `s`, then
+`Enter`) ends the work in progress. [Details →](docs/getting-started.md#running-without-a-terminal-attached)
 
 ---
 
@@ -321,7 +343,8 @@ fails, the Board stays read-only and says why. Plain
   the installer inside your WSL2 Linux distribution.
 - In the standard release, workers run on your host in Git worktrees on Linux
   and macOS (amd64/arm64); Antigravity (`agy`) workers run on Linux only.
-  Sandboxed, socket-confined workers require `-tags governed` and Linux amd64.
+  The governed edition (`-tags governed`), which adds Marshal's own confinement around
+  workers, runs its workers on Linux only (amd64 or arm64).
 - Git and tmux 3.3a or newer
 - At least one provider CLI, installed and signed in:
   `claude` (Claude Code), `codex` (OpenAI Codex), `opencode` (OpenCode) or
@@ -338,9 +361,9 @@ go build -o marshal ./cmd/marshal && mkdir -p ~/.local/bin && install -m 755 mar
 ```
 
 > [!WARNING]
-> **Workers run on your machine, as you.** Worktrees isolate Git changes, not
-> processes: workers have your user's file and network access, within what
-> their provider allows. In the default edition each agent runs with its provider's own
+> **Workers run on your machine, as you.** A worker has its own copy of the code
+> (a Git worktree), but it runs as you: it can read and change other files on this
+> computer and use the network, within what its provider allows. In the default edition each agent runs with its provider's own
 > sandbox and permission settings; the governed edition adds Marshal's OS
 > confinement. Use a dedicated project directory and review the architecture
 > before you accept it; in Auto the Marshal approves the plan itself. Marshal

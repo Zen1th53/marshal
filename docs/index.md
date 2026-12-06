@@ -2,12 +2,14 @@
 
 Marshal helps you plan and supervise work done by local AI coding agents. A
 Marshal clarifies the goal, drafts an architecture and task plan, then workers
-implement the tasks in separate Git worktrees. Independent review and a final
-check happen before the result is merged.
+implement the tasks in separate Git worktrees. In Auto, independent review and
+a final check happen before the result reaches your branch; in Manual they run
+when you ask.
 
 > [!WARNING]
 > In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement.
-> Worktrees isolate Git changes, not system calls. Review the architecture before
+> A worker has its own copy of the code (a Git worktree), but it runs as you and
+> can read and change other files on this computer. Review the architecture before
 > accepting it, watch the run on the Board, and stop workers with `Ctrl+X` on
 > the Board if needed (it asks first; press it again to stop them).
 
@@ -32,7 +34,8 @@ repository unchanged; setup without a terminal needs explicit consent.
    Home. Auto runs every stage and keeps every check; in Manual nothing starts
    on its own.
 3. Press `Enter` to open the Marshal chat. It opens in the provider's own
-   interface; `/view chat native` picks Marshal's structured chat.
+   interface; `/view chat native` picks Marshal's own chat instead (`native`
+   here means Marshal's own chat, not the provider's interface).
 4. In Auto, describe your goal, confirm the requirements (`y`, then `Enter`),
    review the architecture and accept it: `o`, then `Enter` twice, on the Board,
    or `a` to open it in the browser and accept there. The Marshal then plans and
@@ -50,14 +53,14 @@ repository unchanged; setup without a terminal needs explicit consent.
    status shows whether work is built or differs from the architecture when
    results are available. Scroll, zoom and pan every diagram with the mouse,
    keyboard or touch ([controls](board-and-keys.md#moving-around-a-diagram)).
-6. A fresh session performs the final check. Any qualified provider can do it;
-   another implementing family is preferred. You can pin a family with
-   `/marshal settings final-provider <any|codex|claude|opencode|agy>`. If no
-   provider qualifies, the run pauses with the reason.
+6. A fresh session performs the final check. Any provider that is ready can do
+   it; Marshal prefers one that did not build the work. To choose the provider
+   yourself, use `/marshal settings final-provider <any|codex|claude|opencode|agy>`.
+   If no provider can do the check, the run pauses and says why.
 
 ## The Board
 
-The terminal Board is a compact control centre; the browser Web Board shows the
+The terminal Board is one short screen; the browser Web Board shows the
 plan, tasks, workers, activity, requests and readiness. Its navigation, cards,
 tables and controls share a consistent visual style, including on narrow
 screens. Typing a sentence on the Board never stops, quits or switches

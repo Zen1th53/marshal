@@ -89,7 +89,7 @@ Marshal requires an initialized, valid Git project before launching the runtime 
 
 ### What Happens When a Run Stops
 
-If Marshal is interrupted (e.g. terminal closed, machine rebooted, or workers stopped with `Ctrl+X` twice on the Board), work is not lost:
+Closing the terminal window does not stop a run: Marshal keeps running in its tmux session, and `marshal` returns to it. If Marshal really is interrupted (for example the machine rebooted, you stopped everything, or you stopped the workers with `Ctrl+X` twice on the Board), work is not lost:
 - Tasks that already merged remain in their respective Git commits.
 - Task outputs, events, and candidate memories are preserved in `.marshal/state.db`.
 - Unfinished task branches remain in their temporary worktrees.
@@ -180,19 +180,19 @@ account owns, are in
 
 `marshal status` and `marshal tasks` read the project directly. `marshal logs`, `marshal events`, `marshal artifacts`, `marshal agents`, `marshal run`, `marshal verify`, `marshal reconcile`, `marshal cancel` and `marshal task show|claim|release|import` work only through Marshal's background service: start it with `marshal daemon` in another terminal in the project first. If Marshal is already open for the project in another window, use that window instead.
 
-`marshal serve` owns the project lifecycle independently of a terminal.
-`marshal tui --serve-host` starts or attaches to that host; closing the TUI leaves
-it running. Board decisions, `marshal board` link issuance and socket mutations
-require the operator token. In the governed edition they also require worker
-socket exclusion to be proven at startup. A failed proof leaves the host
-observation-only and the refusal identifies the failed check. On governed Linux,
-`worker reached non-allowlisted socket` means an owner broker outside the masked
-tmux and operator directories is still accessible by pathname; a private network
-namespace excludes host abstract sockets but cannot exclude filesystem Unix
-sockets by itself. Do not treat successful sandbox startup or direct credential
-file exclusion as proof that detached decisions are safe. A stored run is
-displayed without being resumed automatically. Stop a
-foreground service with Ctrl-C in its terminal.
+`marshal serve` starts a host that runs the project by itself, with no Board
+open. `marshal tui --serve-host` starts that host or attaches to it; closing
+that Board leaves the host running. Board buttons and the links `marshal board`
+makes need a local secret, which Marshal creates by itself; you do nothing. In
+the governed edition they also stay off until Marshal has tested, when the host
+starts, that workers cannot reach its control sockets. If that test fails, you
+can still watch the run, and the refusal names the check that failed. On
+governed Linux, `worker reached non-allowlisted socket` in that reason means
+the test worker could connect to a local socket it must not reach, so buttons
+stay off. A worker that starts, or a secret file a worker cannot read, does
+not by itself show that Board buttons are safe: only the passed test turns
+them on. A saved run is shown but not resumed by itself. Stop a host that
+runs in a terminal with `Ctrl-C` there.
 
 `marshal run` and `marshal task claim` need a registered agent; register one with `marshal agent register --name NAME --role developer` (also through the background service).
 
@@ -200,25 +200,27 @@ foreground service with Ctrl-C in its terminal.
 
 `marshal egm status` reports whether the optional EGM design-review plugin is installed for each provider, and `marshal egm install --provider PROVIDER` prints its install steps; without it Marshal uses its built-in design review.
 
-## Governed Workers on macOS or Linux arm64
+## Governed Workers on macOS
 
 ### Symptom
 
-The run stops with **"This computer (…) cannot run governed workers (…). They need Linux amd64; run Marshal there to execute this plan."**
+In the governed edition (`-tags governed`), the run stops with **"This computer (…) cannot run governed workers (…). They need Linux amd64; run Marshal there to execute this plan."**
 
 ### Why
 
-The pause names Linux amd64 only when the refusal itself requires it: governed workers in the governed edition run inside Linux confinement (bubblewrap and a socket supervisor built for amd64), which macOS and Linux arm64 do not have, so every worker would fail the same way. Earlier versions reported this as a network problem, retried and cooled the providers down; it is now named at once.
+Governed workers run inside Marshal's Linux confinement (bubblewrap and a program that controls which sockets a worker may reach). It is built for Linux on amd64 and on arm64. macOS does not have it, so every governed worker would fail the same way there, and the run stops at once instead of retrying.
+
+The pause says "Linux amd64" only. The reason shown in the parentheses is the full one: "socket confinement requires Linux amd64 or arm64". The confinement is built for Linux arm64 as well, so governed workers are meant to run there too.
 
 Any other platform refusal reads **"This computer (…) cannot run … workers: Marshal could not start them here (…)"** with the actual cause. Earlier the default edition on macOS stopped this way with "worker terminal transport unavailable on this platform", wrongly worded as a Linux amd64 requirement; Marshal now hosts worker terminals on macOS.
 
 ### How to Fix It
 
-For a Linux amd64 requirement, open the project with Marshal on a Linux amd64 machine (a server, a cloud VM, or an x86_64 VM). Planning, requirements and the architecture review work on any platform. For any other cause, update Marshal and press Enter to retry.
+For this requirement, open the project with Marshal on a Linux machine, amd64 or arm64 (a server, a cloud VM, or a local VM). Planning, requirements and the architecture review work on any platform. For any other cause, update Marshal and press Enter to retry.
 
 ## Marshal Was Updated but Still Behaves the Old Way
 
-The control centre keeps running in its own tmux session after you close the terminal, so an update is not loaded until it restarts. When you start `marshal` after an update it now asks **"Restart it now to load the update? [Y/n]"**. Without a terminal it prints how to do it: type `/quit` in the control centre, then run `marshal` again.
+The Board keeps running in its own tmux session after you close the terminal, so an update is not loaded until it restarts. When you start `marshal` after an update it now asks **"Restart it now to load the update? [Y/n]"**. Without a terminal it prints how to do it: type `/quit` on the Board, then run `marshal` again.
 
 ## Known Issues in 0.4.12
 
@@ -283,7 +285,7 @@ architecture. To have the Web Board open at start again, set
 
 ## The Marshal Chat Looks Different After the Update
 
-From 0.4.11 the Marshal chat opens in the provider's own interface (Claude Code, Codex, Antigravity or OpenCode) by default. To use Marshal's structured chat again, type `/view chat native` on the Board. It starts when the provider qualifies; if it does not, the provider's interface stays and Marshal says so. `/view chat tmux` switches back to the provider's interface.
+From 0.4.11 the Marshal chat opens in the provider's own interface (Claude Code, Codex, Antigravity or OpenCode) by default. To use Marshal's own chat again (where Marshal shows the messages and replies itself), type `/view chat native` on the Board; `native` here means Marshal's own chat, not the provider's interface. It starts when the provider qualifies; if it does not, the provider's interface stays and Marshal says so. `/view chat tmux` switches back to the provider's interface.
 
 ## Codex Fails as the Marshal on macOS with `sandbox_apply: Operation not permitted`
 
@@ -321,7 +323,7 @@ Every Marshal chat is bound to the run it was started for. A restarted chat is a
 ### How to Fix It
 
 - **0.3.5 or newer**: a restarted or resumed Marshal chat is rebound to the run by itself, and open requests carry over. Activity says `Marshal chat restarted and rebound to this project: N open requests re-sent, …`, and the CHAT pane shows `restarts` and `rebound`. An answer the old chat gave but the Board had not applied yet is asked again under the same request.
-- **If it stays `not bound`**, or on an older version: type `/quit` in the control centre and run `marshal` again in the project. The Board starts a new chat bound to the run; open decisions come back in the inbox.
+- **If it stays `not bound`**, or on an older version: type `/quit` on the Board and run `marshal` again in the project. The Board starts a new chat bound to the run; open decisions come back in the inbox.
 
 ## The Provider Couldn't Reconnect to Marshal
 
