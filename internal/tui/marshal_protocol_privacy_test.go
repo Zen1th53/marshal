@@ -313,8 +313,19 @@ func TestMarshalHiddenInstructionsSurviveLastProviderOverride(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if args[1] != base[1] || !strings.HasPrefix(args[3], base[3]+"\n\nMARSHAL PROTOCOL\nmandatory") {
-				t.Fatal("protocol dropped behind last provider override")
+			// The edition may add its own launch settings around the
+			// provider's, so find the two overrides by value, not by place.
+			first, last := -1, -1
+			for i, arg := range args {
+				if arg == base[1] {
+					first = i
+				}
+				if strings.HasPrefix(arg, base[3]) {
+					last = i
+				}
+			}
+			if first < 0 || last < first || !strings.HasPrefix(args[last], base[3]+"\n\nMARSHAL PROTOCOL\nmandatory") {
+				t.Fatalf("protocol dropped behind last provider override: %q", args)
 			}
 		})
 	}
