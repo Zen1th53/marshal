@@ -510,7 +510,7 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 	if provider == "opencode" {
 		// OpenCode's TUI takes no --model: the model and the subagent
 		// refusal go in its per-launch config (openCodeLaunchEnv).
-		briefingEnv, err = w.openCodeSessionEnv(ctx, briefingEnv, argsNameModel(args))
+		briefingEnv, err = w.openCodeSessionEnv(ctx, briefingEnv, argsNameModel(args), len(marshalBrief) > 0)
 		args = openCodeOwnServerArgs(ctx, binary, args)
 		if err != nil {
 			if dir != nil {

@@ -407,7 +407,7 @@ func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) er
 	if err == nil && canonicalNeutralProvider(provider) == "opencode" {
 		// OpenCode's model and its subagents are set in its config, which
 		// only a private server reads.
-		env, err = w.openCodeSessionEnv(ctx, env, false)
+		env, err = w.openCodeSessionEnv(ctx, env, false, true)
 		args = openCodeOwnServerArgs(ctx, binary, args)
 	}
 	if err != nil {
@@ -627,7 +627,7 @@ func (w *Workspace) respawnMarshalChat(ctx context.Context, agent *activeTmuxAge
 		resumeArgs, env, dir, err = w.prepareMarshalChatMCP(provider, root, resumeArgs, env, dir)
 	}
 	if err == nil && canonicalNeutralProvider(provider) == "opencode" {
-		env, err = w.openCodeSessionEnv(ctx, env, false)
+		env, err = w.openCodeSessionEnv(ctx, env, false, true)
 		resumeArgs = openCodeOwnServerArgs(ctx, bin, resumeArgs)
 	}
 	if err != nil {
