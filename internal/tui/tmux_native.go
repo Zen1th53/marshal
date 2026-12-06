@@ -137,6 +137,13 @@ func (w *Workspace) InitTmux(root ...string) {
 			winID = id
 		}
 		pane, _ = tmux.CurrentPaneID(context.Background())
+		if pane != "" {
+			// The Board pane is this project's own, or none: a pane in
+			// another session would show another project's Board.
+			if s, err := tmux.PaneSession(context.Background(), pane); err == nil && s != "" && s != session {
+				pane = ""
+			}
+		}
 	}
 	w.tmuxMu.Lock()
 	w.tmuxPath, w.tmuxSession, w.tmuxMarshalWin, w.tmuxMarshalWinID, w.tmuxMarshalPaneID = bin, session, win, winID, pane
@@ -160,19 +167,39 @@ func (w *Workspace) InitTmux(root ...string) {
 	// ready with warnings): the protocol says the Marshal is started only once
 	// the doctor passed. afterLaunchCheck runs this once then, immediately if
 	// the check is already ready, and never while the project is blocked.
-	w.afterLaunchCheck(func() {
-		if w.runtime == nil {
-			w.ensureMarshalChatAuto(projectRoot)
-		}
-		if w.runtime != nil && tmux.IsInsideTmux() {
-			if _, err := w.marshalChat(context.WithValue(context.Background(), tmuxBackgroundLaunchKey{}, true)); err != nil && !isProviderAuthError(err) {
-				w.RecordActivity("Marshal chat: " + err.Error())
-				w.reportMarshalStartFailure(err)
-			}
-		}
-	})
+	// A new project's chat also waits for the work-mode choice, so it starts
+	// briefed for the mode the owner picks (afterWorkModeChoice).
+	w.afterLaunchCheck(func() { w.startChatAfterWorkModeChoice(projectRoot) })
 	if err := w.reconcileStartupDock(context.Background()); err != nil {
 		w.RecordActivity("Marshal dock: " + err.Error())
+	}
+}
+
+// startChatAfterWorkModeChoice starts the Marshal chat at launch, once a new
+// project's work mode is chosen.
+func (w *Workspace) startChatAfterWorkModeChoice(projectRoot string) {
+	w.afterWorkModeChoice(func() {
+		if launchChatAtStartForTest != nil {
+			launchChatAtStartForTest(w, projectRoot)
+			return
+		}
+		w.launchMarshalChatAtStart(projectRoot)
+	})
+}
+
+// launchChatAtStartForTest, when set, replaces the chat's start at launch.
+var launchChatAtStartForTest func(w *Workspace, projectRoot string)
+
+// launchMarshalChatAtStart is the chat's start at launch.
+func (w *Workspace) launchMarshalChatAtStart(projectRoot string) {
+	if w.runtime == nil {
+		w.ensureMarshalChatAuto(projectRoot)
+	}
+	if w.runtime != nil && tmux.IsInsideTmux() {
+		if _, err := w.marshalChat(context.WithValue(context.Background(), tmuxBackgroundLaunchKey{}, true)); err != nil && !isProviderAuthError(err) {
+			w.RecordActivity("Marshal chat: " + err.Error())
+			w.reportMarshalStartFailure(err)
+		}
 	}
 }
 
@@ -230,12 +257,12 @@ func (w *Workspace) recoverSurvivingWorkers(projectRoot string) {
 		var chatRecoveryErr error
 		hostOwnedChat := record.Role == "marshal-chat" && w.executionHost != nil && w.executionHost.NativeTransport().OwnsNativeWindow(p.PaneID, p.PID)
 		if record.Role == "marshal-chat" {
-			rights := w.marshalExecutionRights(agentCtx)
-			w.noteMarshalWrites(agent.provider, rights)
+			policy := w.marshalChatPolicy(agentCtx)
+			w.noteMarshalWritesFor(agent.provider, policy)
 			// A previous host has no current isolation proof. A launch owned by
 			// this host retains its proof when only the terminal is replaced.
 			if !hostOwnedChat {
-				decision := w.enforceMarshalLaunchConfinement(agentCtx, surfaceWorkspaceNativeReattach, agent.provider, projectRoot, rights)
+				decision := w.enforceMarshalLaunchConfinementFor(agentCtx, surfaceWorkspaceNativeReattach, agent.provider, projectRoot, policy)
 				if !decision.Allowed || decision.ToolOnlyFallback || decision.Mechanism == confinementOSBwrap {
 					_ = tmux.KillPane(agentCtx, agent.paneID)
 					cancel()
@@ -244,7 +271,16 @@ func (w *Workspace) recoverSurvivingWorkers(projectRoot string) {
 				}
 			}
 			saved = loadChatBinding(projectRoot)
-			checked, checkErr := confineMarshalChat(agent.provider, projectRoot, slices.Clone(saved.Args), rights)
+			// A chat saved with Marshal's read-only settings (Auto mode, or an
+			// earlier release) is not the free Manual chat: Manual starts it
+			// again with the provider's own permissions.
+			if policy.ManualFree && marshalChatArgsConfined(agent.provider, saved.Args) {
+				_ = tmux.KillPane(agentCtx, agent.paneID)
+				cancel()
+				w.RecordActivity("Previous chat retired; in Manual mode it starts again with the provider's own permissions.")
+				continue
+			}
+			checked, checkErr := confineMarshalChatFor(agent.provider, projectRoot, slices.Clone(saved.Args), policy)
 			if checkErr != nil || !slices.Equal(checked, saved.Args) {
 				_ = tmux.KillPane(agentCtx, agent.paneID)
 				cancel()
@@ -349,24 +385,30 @@ func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) er
 	// and a resumed conversation takes no opening cue, so it is read first.
 	saved := loadChatBinding(projectRoot)
 	if canonicalNeutralProvider(saved.Provider) != canonicalNeutralProvider(provider) {
-		saved.SessionID = ""
-		saved.HistoryPath = ""
+		// Switching back to a provider resumes the conversation it had.
+		saved.SessionID, saved.HistoryPath = saved.sessionFor(provider)
 		saved.HistoryBaseline = nil
 	}
 	resume := saved.SessionID != ""
-	rights := w.marshalExecutionRights(ctx)
+	policy := w.marshalChatPolicy(ctx)
 	base, err := w.marshalChatEffortArgs(ctx, provider, projectRoot, nil)
 	if err != nil {
 		return marshalNotStarted(provider, err)
 	}
-	args, env, dir, err := prepareMarshalLaunch(provider, projectRoot, base, w.marshalContinuityBriefing(projectRoot, brief), resume, rights)
+	args, env, dir, err := prepareMarshalLaunchFor(provider, projectRoot, base, w.marshalContinuityBriefing(projectRoot, brief)+chatHandoffBlock(projectRoot, provider), resume, policy)
 	if err == nil {
-		w.noteMarshalWrites(provider, rights)
-		decision := w.enforceMarshalLaunchConfinement(ctx, surfaceTmuxExecution, provider, projectRoot, rights)
+		w.noteMarshalWritesFor(provider, policy)
+		decision := w.enforceMarshalLaunchConfinementFor(ctx, surfaceTmuxExecution, provider, projectRoot, policy)
 		env = append(env, marshalConfinementEnv(decision)...)
 	}
 	if err == nil {
 		args, env, dir, err = w.prepareMarshalChatMCP(provider, projectRoot, args, env, dir)
+	}
+	if err == nil && canonicalNeutralProvider(provider) == "opencode" {
+		// OpenCode's model and its subagents are set in its config, which
+		// only a private server reads.
+		env, err = w.openCodeSessionEnv(ctx, env, false)
+		args = openCodeOwnServerArgs(ctx, binary, args)
 	}
 	if err != nil {
 		dir.remove()
@@ -406,7 +448,7 @@ func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) er
 	if err := saveChatBinding(projectRoot, chatBinding{Provider: provider, Binary: binary, Args: args, Env: env, SessionID: saved.SessionID, HistoryPath: saved.HistoryPath, RunID: runID, HistoryBaseline: baseline}); err != nil {
 		return err
 	}
-	cmd, err := confineMarshalCommand(ctx, provider, projectRoot, rights, marshalChatCommand(binary, args))
+	cmd, err := confineMarshalCommandFor(ctx, provider, projectRoot, policy, marshalChatCommand(binary, args))
 	if err != nil {
 		return marshalNotStarted(provider, fmt.Errorf("read-only launch settings failed: %w", err))
 	}
@@ -423,8 +465,8 @@ func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) er
 	// Notices that could not be delivered while the chat was closed are
 	// replayed now; each is admitted once by its event ID.
 	w.replayMarshalNotices(ctx)
-	_ = tmux.SetWindowOption(ctx, w.tmuxSession+":"+winName, "remain-on-exit", "on")
-	_ = tmux.SetPaneReadOnly(ctx, w.tmuxSession+":"+winName, false) // F3: normal operator input
+	_ = tmux.SetWindowOption(ctx, tmux.SessionWindow(w.tmuxSession, winName), "remain-on-exit", "on")
+	_ = tmux.SetPaneReadOnly(ctx, tmux.SessionWindow(w.tmuxSession, winName), false) // F3: normal operator input
 
 	paneID := winName
 	windowID := ""
@@ -574,15 +616,19 @@ func (w *Workspace) respawnMarshalChat(ctx context.Context, agent *activeTmuxAge
 	if err != nil {
 		return marshalNotStarted(provider, err)
 	}
-	rights := w.marshalExecutionRights(ctx)
-	resumeArgs, env, dir, err := prepareMarshalLaunch(provider, root, base, w.marshalContinuityBriefing(root, brief), sessionID != "", rights)
+	policy := w.marshalChatPolicy(ctx)
+	resumeArgs, env, dir, err := prepareMarshalLaunchFor(provider, root, base, w.marshalContinuityBriefing(root, brief)+chatHandoffBlock(root, provider), sessionID != "", policy)
 	if err == nil {
-		w.noteMarshalWrites(provider, rights)
-		decision := w.enforceMarshalLaunchConfinement(ctx, surfaceTmuxExecution, provider, root, rights)
+		w.noteMarshalWritesFor(provider, policy)
+		decision := w.enforceMarshalLaunchConfinementFor(ctx, surfaceTmuxExecution, provider, root, policy)
 		env = append(env, marshalConfinementEnv(decision)...)
 	}
 	if err == nil {
 		resumeArgs, env, dir, err = w.prepareMarshalChatMCP(provider, root, resumeArgs, env, dir)
+	}
+	if err == nil && canonicalNeutralProvider(provider) == "opencode" {
+		env, err = w.openCodeSessionEnv(ctx, env, false)
+		resumeArgs = openCodeOwnServerArgs(ctx, bin, resumeArgs)
 	}
 	if err != nil {
 		dir.remove()
@@ -617,7 +663,7 @@ func (w *Workspace) respawnMarshalChat(ctx context.Context, agent *activeTmuxAge
 	cmd = append(cmd, env...)
 	cmd = append(cmd, bin)
 	cmd = append(cmd, resumeArgs...)
-	cmd, err = confineMarshalCommand(ctx, provider, root, rights, cmd)
+	cmd, err = confineMarshalCommandFor(ctx, provider, root, policy, cmd)
 	if err != nil {
 		return marshalNotStarted(provider, fmt.Errorf("read-only launch settings failed: %w", err))
 	}
@@ -968,7 +1014,7 @@ func (w *Workspace) runNativeAgentInTmux(
 	if w.executionHost != nil {
 		request := app.NativeWindowRequest{Root: root, Session: w.tmuxSession, ID: agentID, Name: winName, Provider: provider, Binary: binary, Args: args, Env: briefingEnv, Origin: origin}
 		if isChat {
-			command, err := confineMarshalCommand(ctx, provider, root, w.marshalExecutionRights(ctx), marshalChatCommand(binary, args))
+			command, err := confineMarshalCommandFor(ctx, provider, root, w.marshalChatPolicy(ctx), marshalChatCommand(binary, args))
 			if err != nil {
 				return "", marshalNotStarted(provider, err)
 			}
@@ -982,7 +1028,7 @@ func (w *Workspace) runNativeAgentInTmux(
 	} else if isChat {
 		command := marshalChatCommand(binary, args)
 		var err error
-		command, err = confineMarshalCommand(ctx, provider, root, w.marshalExecutionRights(ctx), command)
+		command, err = confineMarshalCommandFor(ctx, provider, root, w.marshalChatPolicy(ctx), command)
 		if err != nil {
 			return "", marshalNotStarted(provider, err)
 		}
@@ -1155,6 +1201,7 @@ func (w *Workspace) monitorAgent(
 		// The title heuristic is read every few ticks: it runs a tmux
 		// command, and a monitor runs per agent window.
 		laneTicks := 0
+		trustMoves := 0
 		var titleHeld time.Time
 		for {
 			select {
@@ -1410,6 +1457,12 @@ func (w *Workspace) monitorAgent(
 					return
 				}
 
+				// The provider's first screen may be its folder-trust
+				// prompt: its highlight must not sit on the choice that
+				// exits (default edition). It is looked for in the frame
+				// this tick captures anyway, so the look adds no tmux
+				// command to a monitor that runs per agent window.
+				trustDue := trustMoves == 0 && time.Since(launchedAt) < trustWindow && snapshot.paneID != ""
 				if snapshot.paneID != "" && !shouldSkipAuthPreflight(nil, snapshot.args) {
 					capture := tmux.CaptureVisiblePane
 					if snapshot.role == "marshal-chat" {
@@ -1421,6 +1474,9 @@ func (w *Workspace) monitorAgent(
 						if snapshot.role == "marshal-chat" {
 							w.observeChatInput(snapshot.paneID, snapshot.provider, visible)
 							visible = StripANSI(visible)
+						}
+						if trustDue && moveTrustHighlightIn(agentCtx, snapshot.paneID, visible) {
+							trustMoves++
 						}
 						if confirmedChatAuthFailure(agentCtx, snapshot.provider, snapshot.binary, snapshot.env, visible) {
 							if !authReported {
@@ -1442,6 +1498,10 @@ func (w *Workspace) monitorAgent(
 							w.clearProviderAuthUnavailable(snapshot.provider)
 						}
 					}
+				} else if trustDue && moveTrustHighlight(agentCtx, snapshot.paneID) {
+					// A window whose screen is not captured above (a
+					// provider's own login or help) is captured for the look.
+					trustMoves++
 				}
 
 			}
@@ -1475,7 +1535,7 @@ func (w *Workspace) returnFromExitedAgent(ctx context.Context, agent *activeTmux
 	if session == "" || control == "" || agent.windowID == "" || agent.windowID == control {
 		return
 	}
-	_, _ = tmux.RunCommand(ctx, "if-shell", "-t", session+":"+agent.windowID, "-F", "#{window_active}", fmt.Sprintf("select-window -t %q", session+":"+control))
+	_, _ = tmux.RunCommand(ctx, "if-shell", "-t", tmux.SessionWindow(session, agent.windowID), "-F", "#{window_active}", fmt.Sprintf("select-window -t %q", tmux.SessionWindow(session, control)))
 }
 
 // RecordActivity records activity into workspace state and triggers a redraw if interactive.
@@ -1895,7 +1955,7 @@ func (w *Workspace) handleTakeoverCommand(ctx context.Context, args ...string) (
 	if !hasTarget {
 		return "", errors.New("select a worker pane or use /takeover <agent>; worker must have a pane target")
 	}
-	selected, _ := tmux.RunCommand(ctx, "display-message", "-p", "-t", w.tmuxSession, "#{pane_id}")
+	selected, _ := tmux.RunCommand(ctx, "display-message", "-p", "-t", tmux.ExactSession(w.tmuxSession)+":", "#{pane_id}")
 	w.tmuxMu.Lock()
 	var active *activeTmuxAgent
 	var candidates []*activeTmuxAgent
@@ -1943,7 +2003,7 @@ func (w *Workspace) handleTakeoverCommand(ctx context.Context, args ...string) (
 	// Selection hooks are not an input-readiness barrier: select-pane skips
 	// its hook when this pane is already active. Restore each attached
 	// client's table explicitly, and wait for those commands to complete.
-	clients, err := tmux.RunCommand(ctx, "list-clients", "-t", w.tmuxSession, "-F", "#{client_name}")
+	clients, err := tmux.RunCommand(ctx, "list-clients", "-t", tmux.ExactSession(w.tmuxSession), "-F", "#{client_name}")
 	if err != nil {
 		return "", err
 	}
@@ -2513,6 +2573,41 @@ type chatBinding struct {
 	SessionID       string   `json:"session_id"`
 	HistoryPath     string   `json:"history_path,omitempty"`
 	RunID           string   `json:"run_id"`
+	// Sessions keeps the last conversation of every provider the Marshal
+	// ran on, by provider: switching the Marshal back to a provider resumes
+	// its own conversation instead of starting a blank one.
+	Sessions map[string]chatProviderSession `json:"sessions,omitempty"`
+}
+
+// chatProviderSession is one provider's Marshal conversation.
+type chatProviderSession struct {
+	SessionID   string `json:"session_id"`
+	HistoryPath string `json:"history_path,omitempty"`
+}
+
+// sessionFor is the conversation a Marshal chat on provider resumes: the
+// binding's own when it is that provider's, else the one provider last had,
+// while its history is still on disk (a conversation the provider no longer
+// keeps would fail to resume, so the chat starts fresh with a handoff).
+func (b chatBinding) sessionFor(provider string) (id, history string) {
+	want := canonicalNeutralProvider(provider)
+	if canonicalNeutralProvider(b.Provider) == want {
+		return b.SessionID, b.HistoryPath
+	}
+	prev, ok := b.Sessions[want]
+	if !ok || prev.SessionID == "" {
+		return "", ""
+	}
+	if prev.HistoryPath != "" {
+		if _, err := os.Stat(prev.HistoryPath); err != nil {
+			return "", ""
+		}
+	} else if want != "opencode" {
+		// OpenCode keeps sessions in its own store and --session opens
+		// one by ID; the other CLIs are resumed only from a known file.
+		return "", ""
+	}
+	return prev.SessionID, prev.HistoryPath
 }
 
 func loadChatBinding(root string) chatBinding {
@@ -2539,6 +2634,22 @@ func saveChatBinding(root string, binding chatBinding) error {
 	binding.Namespace = statepath.DirName
 	if err := statepath.CheckPath(root, statepath.Path(root, "tmux-chat.json")); err != nil {
 		return err
+	}
+	// Every provider's last conversation is kept across saves: a binding
+	// built for the current provider carries only its own.
+	sessions := map[string]chatProviderSession{}
+	for k, v := range loadChatBinding(root).Sessions {
+		sessions[k] = v
+	}
+	for k, v := range binding.Sessions {
+		sessions[k] = v
+	}
+	if p := canonicalNeutralProvider(binding.Provider); p != "" && binding.SessionID != "" {
+		sessions[p] = chatProviderSession{SessionID: binding.SessionID, HistoryPath: binding.HistoryPath}
+	}
+	binding.Sessions = nil
+	if len(sessions) > 0 {
+		binding.Sessions = sessions
 	}
 	data, err := json.Marshal(binding)
 	if err != nil {
@@ -2710,10 +2821,15 @@ func (w *Workspace) prepareChatHistoryWatch(root string, watch *nativeHistoryWat
 		w.tmuxMu.Lock()
 		active := w.tmuxActiveWins["marshal-chat"]
 		bound := active != nil && active.sessionID != "" && active.sessionID == tr.SessionID
+		activeProvider := ""
+		if active != nil {
+			activeProvider = active.provider
+		}
 		w.tmuxMu.Unlock()
 		if bound {
 			w.observeAuthenticatedMarshalProposals(tr)
 			w.noteMarshalSaid(tr)
+			w.rememberChatTail(root, activeProvider, tr)
 		}
 		// Earlier or unbound conversations are never imported by this consumer.
 		if bound && (historyAuthorized == nil || historyAuthorized(watch.dir)) {

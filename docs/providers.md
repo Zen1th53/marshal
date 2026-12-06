@@ -32,7 +32,38 @@ if no provider qualifies, the run pauses with the reason.
 
 ## Marshal chat
 
-The Marshal chat opens in the provider's own terminal interface by default.
+The Marshal chat opens in the provider's own terminal interface by default,
+for every provider. What keeps it from changing your project differs:
+
+- **Codex and Claude Code** (default edition) start read-only unless you
+  gave the Marshal small-task rights: Marshal starts Codex with a read-only
+  permission profile and Claude Code in a permission mode that refuses, without
+  asking, every write it was not given, so the CLI itself refuses project
+  writes; only `.marshal/marshal` and `.marshal/proposals`, where the Marshal
+  writes its plan files, stay writable.
+- **OpenCode and Antigravity** (default edition) start under their own
+  permission modes. Marshal does **not** make them read-only: their edit and
+  shell tools follow the provider's own settings and approval prompts. Marshal
+  only denies OpenCode its own subagents (`task`), and gives the agy chat
+  session settings (unless you pass your own `--settings`) that deny
+  `sqlite3`, `tmux` and Marshal's private state files (its database,
+  knowledge, backups and architecture folders) and ask before `ssh`, `scp`,
+  `sftp`, `rsync` and `sudo`. What stops a project change
+  there is the Marshal's instructions and, after the fact, the plan-only guard:
+  while the chat is open and no run executes, a project file that changes is
+  shown on the Board as a decision to keep or undo.
+- The **governed edition** still starts a provider only when Marshal can
+  confine it to read-only access, and otherwise offers its CLI tools instead
+  of its chat.
+
+Marshal names a provider's working Marshal as working: once its chat has
+answered (or, for OpenCode, made its first MARSHAL tool call) within the last
+day, Home and `marshal doctor` no longer say its sign-in is not checked. Its
+workers still need one check (`y` on Home or `v` in Providers). This does not
+apply when the Marshal's provider is the only one that could run the final
+check and none is checked (doctor then still names the planner check), to an
+OpenCode Marshal in the governed edition (which does not read the Marshal's
+step log). It has not been tried with an Antigravity Marshal yet.
 `/view chat native` selects structured messages and correlated replies for the
 project when the provider qualifies. If structured chat fails to start, the
 chat falls back to terminal paste when available. The chat status shows which
@@ -112,6 +143,40 @@ Marshal allows you to configure which models each provider uses:
 /models
 ```
 
+The Marshal chat, however it starts, and the Marshal's own review, planning
+and draft turns run the model you selected for the Marshal's provider (Claude
+Code `--model`, Codex `-m`, OpenCode through its launch configuration). With
+no selection the provider's own default applies. agy's Marshal always runs
+Gemini 4 Neon, the family its limit is judged on.
+
+When you switch the Marshal to another provider (`m`) and later back, the
+chat resumes that provider's own earlier conversation. A provider that takes
+over gets the last few messages of the conversation in its hidden
+instructions, marked as information: it is never typed into the chat as your
+message, and it does not act on them until you ask.
+
+### OpenCode: choose the model
+
+OpenCode does not report which model it would use, and its terminal interface
+takes no `--model` flag. Choose one with `/model select opencode <provider/model>`
+(`/opencode models` lists what your OpenCode offers and marks the free ones);
+Marshal checks that OpenCode offers it and keeps the choice for the project.
+The Marshal chat and OpenCode sessions opened from the Board run it from their
+next start, set through OpenCode's own per-launch configuration (OpenCode 2.x
+reads that only on its own server, so these launches add `--standalone`), and the
+harness check probes it; workers run the model once it is checked. The
+Marshal's own review, planning and draft turns run it too, with the read-only
+Marshal MCP server. Without a
+choice, `MARSHAL_OPENCODE_MODEL` names the model, then the last checked one,
+then OpenCode's own configuration. Both pickers show the OpenCode row's model.
+
+In the Marshal chat and in OpenCode sessions opened from the Board, OpenCode's
+own subagents are turned off for that launch (`permission.task` is `deny`
+unless your own OpenCode configuration sets it), so a "tasks" order goes
+through Marshal's tasks, review and merge instead of OpenCode subagents in
+worktrees of their own. A plain OpenCode session opened from the Board is told
+that Marshal's functions run in the Marshal chat.
+
 ### Antigravity: name a need, not a model
 
 agy is never tied to one model. Give Marshal a selector and it picks the
@@ -166,6 +231,21 @@ file you own is never touched. The session also starts with session-only
 `ssh`, `scp`, `sftp`, `rsync` or `sudo`, and denies direct access to private
 Marshal state files and the `sqlite3` and `tmux` commands.
 
+agy's limits are per model family. The Marshal chat on agy runs Gemini 4 Neon
+at high effort (medium when your plan does not offer high), so the pickers judge
+agy by its Gemini quota: agy can lead while the "Claude and GPT" family is
+spent, and its row is labelled with the family (`Gemini 62% left`). When the
+Gemini family is spent too, the row says so (`Gemini out of limit until 14:00`).
+The Marshal's own review, planning and draft turns run the same Neon model.
+A provider-wide cooldown from a run on another family does not stop agy as the
+Marshal while a Gemini reading taken after it shows room; the pickers, the
+Board's readiness and the launch check (`marshal doctor`) all apply that rule,
+the last from the figures Marshal saved, without running agy. With no figures,
+agy cannot be the Marshal while its offer lists Gemini 4 as spent. If agy lists
+no Neon model, the chat runs agy's own default model and the Activity says so;
+while every agy model family is at its limit, that chat does not start and says
+why.
+
 ## Provider Limits on the Board
 
 The top row shows what each provider reports, never a guess:
@@ -176,5 +256,9 @@ The top row shows what each provider reports, never a guess:
 - **agy** — % left and reset time of each quota group (Gemini, Claude and GPT,
   Gemini 4 Argon; 5-hour and weekly), from `agy -p /usage`. When agy cannot
   answer, the row falls back to which model families it offers and which ones
-  your account had are spent (`ok: Flash, Claude · out: Gemini 4`); agy is
-  marked out of limit in the planner picker only when no family is offered.
+  your account had are spent (`ok: Flash, Claude · out: Gemini 4`). The
+  planner pickers judge agy by the family its Marshal runs (Gemini).
+
+Choosing a provider that is out of limit in either picker never does nothing
+silently: the picker stays open and says which provider cannot be chosen,
+why and until when, and its key line no longer offers to keep it.

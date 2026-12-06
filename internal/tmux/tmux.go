@@ -215,22 +215,25 @@ func CurrentSessionAndWindow(ctx context.Context) (session, winName, winID strin
 	return "", "", "", errors.New("empty display-message output")
 }
 
-// CurrentPaneID returns the calling terminal's immutable pane identifier.
-// Without TMUX_PANE it falls back to querying the selected pane.
+// CurrentPaneID returns the calling terminal's immutable pane identifier,
+// from TMUX_PANE. Without it there is no answer: asking the server for "the
+// current pane" names the pane of whichever client was active last, on a
+// server every project shares, so another project's Board.
 func CurrentPaneID(ctx context.Context) (string, error) {
 	if pane := os.Getenv("TMUX_PANE"); strings.HasPrefix(pane, "%") {
 		return pane, nil
 	}
-	out, err := RunCommand(ctx, "display-message", "-p", "#{pane_id}")
+	return "", errors.New("TMUX_PANE is not set: this terminal's pane is unknown")
+}
+
+// CurrentWindowID returns the unique tmux window identifier (e.g. @0) of the
+// calling terminal's window (TMUX_PANE).
+func CurrentWindowID(ctx context.Context) (string, error) {
+	pane, err := CurrentPaneID(ctx)
 	if err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(string(out)), nil
-}
-
-// CurrentWindowID returns the unique tmux window identifier (e.g. @0) for the active window.
-func CurrentWindowID(ctx context.Context) (string, error) {
-	out, err := RunCommand(ctx, "display-message", "-p", "#{window_id}")
+	out, err := RunCommand(ctx, "display-message", "-p", "-t", pane, "#{window_id}")
 	if err != nil {
 		return "", err
 	}
@@ -489,6 +492,40 @@ func requireTarget(targets ...string) error {
 	return nil
 }
 
+// ExactSession is the target that names session and nothing else. A bare
+// name also matches another session by prefix or pattern when this one is
+// gone; every project shares one tmux server, so a bare name could reach
+// another project's Board. IDs ($n, @n, %n) and names already exact (=…)
+// are kept.
+func ExactSession(session string) string {
+	if session == "" || strings.HasPrefix(session, "=") || strings.HasPrefix(session, "$") ||
+		strings.HasPrefix(session, "@") || strings.HasPrefix(session, "%") {
+		return session
+	}
+	return "=" + session
+}
+
+// SessionWindow is the target of window in session, both exact: window is a
+// window ID (@n) or a window name.
+func SessionWindow(session, window string) string {
+	if strings.HasPrefix(window, "@") {
+		return ExactSession(session) + ":" + window
+	}
+	return ExactSession(session) + ":=" + strings.TrimPrefix(window, "=")
+}
+
+// PaneSession is the name of the session target (a pane or window ID) is in.
+func PaneSession(ctx context.Context, target string) (string, error) {
+	if err := requireTarget(target); err != nil {
+		return "", err
+	}
+	out, err := RunCommand(ctx, "display-message", "-p", "-t", target, "#{session_name}")
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
 // resolvePane pins capture/kill to a resolved immutable ID. A successful
 // display-message with empty output is not proof that a pane exists.
 func resolvePane(ctx context.Context, target string) (string, error) {
@@ -517,7 +554,7 @@ func HasSession(ctx context.Context, session string) bool {
 	if err != nil {
 		return false
 	}
-	cmd := exec.CommandContext(ctx, bin, "has-session", "-t", session)
+	cmd := exec.CommandContext(ctx, bin, "has-session", "-t", ExactSession(session))
 	cmd.WaitDelay = 100 * time.Millisecond
 	if os.Getenv("TMUX_TMPDIR") == "" {
 		tmpDir := filepath.Join(os.TempDir(), fmt.Sprintf(statepath.Name+"-tmux-%d", os.Getuid()))
@@ -533,15 +570,48 @@ func NewSession(ctx context.Context, session, workDir, windowName string, comman
 	if err != nil {
 		return err
 	}
-	if err := NewOperatorSession(ctx, session, workDir, windowName, guarded); err != nil {
+	if err := NewOperatorSession(ctx, session, workDir, windowName, nil, guarded); err != nil {
 		cleanup()
 		return err
 	}
 	return nil
 }
 
-// NewOperatorSession starts the trusted terminal client. Worker callers use NewSession.
-func NewOperatorSession(ctx context.Context, session, workDir, windowName string, command []string) error {
+// LauncherEnvKeys are the opt-outs a person sets on the `marshal` command line:
+// the Community Cloud endpoint (cloud.EnvEndpoint) and the update check
+// (update.DisableEnv). A tmux server that is already running starts a new
+// session, window or respawned pane with its own global environment, not the
+// launching client's, so the control centre inside tmux silently dropped them
+// unless they are passed with -e.
+var LauncherEnvKeys = []string{"MARSHAL_CLOUD_ENDPOINT", "MARSHAL_NO_UPDATE_CHECK"}
+
+// LauncherEnv returns NAME=value for each LauncherEnvKeys variable this
+// process has, for the control centre's -e. An unset variable is left out:
+// tmux has no -e form that removes one.
+func LauncherEnv() []string {
+	var env []string
+	for _, key := range LauncherEnvKeys {
+		if value, ok := os.LookupEnv(key); ok {
+			env = append(env, key+"="+value)
+		}
+	}
+	return env
+}
+
+// envArgs is tmux's -e NAME=value pair for each entry.
+func envArgs(env []string) []string {
+	var args []string
+	for _, e := range env {
+		if e != "" {
+			args = append(args, "-e", e)
+		}
+	}
+	return args
+}
+
+// NewOperatorSession starts the trusted terminal client with env (NAME=value)
+// added to its environment. Worker callers use NewSession.
+func NewOperatorSession(ctx context.Context, session, workDir, windowName string, env, command []string) error {
 	ctx, cancel := context.WithTimeout(ctx, spawnTimeout)
 	defer cancel()
 	bin, err := FindBinary()
@@ -549,6 +619,7 @@ func NewOperatorSession(ctx context.Context, session, workDir, windowName string
 		return err
 	}
 	args := []string{"new-session", "-d", "-s", session, "-c", workDir, "-n", windowName}
+	args = append(args, envArgs(env)...)
 	for _, a := range InDir(workDir, command) {
 		args = append(args, EscapeTmuxArg(a))
 	}
@@ -571,7 +642,7 @@ func NewOperatorSession(ctx context.Context, session, workDir, windowName string
 	}
 	// MARSHAL paints its own header and inbox; tmux's status line only
 	// repeated alerts in a bar the operator asked not to see.
-	off := exec.CommandContext(ctx, bin, "set-option", "-t", session, "status", "off")
+	off := exec.CommandContext(ctx, bin, "set-option", "-t", ExactSession(session), "status", "off")
 	off.Env = cmd.Env
 	off.WaitDelay = cmd.WaitDelay
 	_ = off.Run()
@@ -614,7 +685,7 @@ func AttachSessionContext(ctx context.Context, session string, stdin io.Reader, 
 	if err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, bin, "attach-session", "-t", session)
+	cmd := exec.CommandContext(ctx, bin, "attach-session", "-t", ExactSession(session))
 	cmd.WaitDelay = 100 * time.Millisecond
 	if os.Getenv("TMUX_TMPDIR") == "" {
 		tmpDir := filepath.Join(os.TempDir(), fmt.Sprintf(statepath.Name+"-tmux-%d", os.Getuid()))
@@ -657,16 +728,17 @@ func RespawnPaneIn(ctx context.Context, target, workDir string, command []string
 
 // RespawnWindowIn is RespawnWindow starting in workDir.
 func RespawnWindowIn(ctx context.Context, target, workDir string, command []string) error {
-	return respawnWindowIn(ctx, target, workDir, command, false)
+	return respawnWindowIn(ctx, target, workDir, nil, command, false)
 }
 
-// RespawnOperatorWindowIn restarts the trusted terminal client. Worker respawns
-// must use RespawnWindowIn so the credential boundary is installed again.
-func RespawnOperatorWindowIn(ctx context.Context, target, workDir string, command []string) error {
-	return respawnWindowIn(ctx, target, workDir, command, true)
+// RespawnOperatorWindowIn restarts the trusted terminal client with env
+// (NAME=value) added to its environment. Worker respawns must use
+// RespawnWindowIn so the credential boundary is installed again.
+func RespawnOperatorWindowIn(ctx context.Context, target, workDir string, env, command []string) error {
+	return respawnWindowIn(ctx, target, workDir, env, command, true)
 }
 
-func respawnWindowIn(ctx context.Context, target, workDir string, command []string, operator bool) error {
+func respawnWindowIn(ctx context.Context, target, workDir string, env, command []string, operator bool) error {
 	if err := requireTarget(target); err != nil {
 		return err
 	}
@@ -674,6 +746,7 @@ func respawnWindowIn(ctx context.Context, target, workDir string, command []stri
 	if workDir != "" {
 		args = append(args, "-c", workDir)
 	}
+	args = append(args, envArgs(env)...)
 	if operator {
 		return runPreparedWindowCommand(ctx, args, InDir(workDir, command))
 	}
@@ -709,7 +782,7 @@ func RespawnWindow(ctx context.Context, target string, command []string) error {
 func ListWindows(ctx context.Context, session string) ([]string, error) {
 	args := []string{"list-windows"}
 	if session != "" {
-		args = append(args, "-t", session)
+		args = append(args, "-t", ExactSession(session))
 	}
 	args = append(args, "-F", "#{window_name}")
 	out, err := RunCommand(ctx, args...)
@@ -783,6 +856,13 @@ func NewOperatorWindow(ctx context.Context, targetSession, windowName, workDir s
 	return newWindow(ctx, targetSession, windowName, workDir, nil, command, true, paneID...)
 }
 
+// NewOperatorWindowWithEnv is NewOperatorWindow with env (NAME=value) added
+// to the client's environment; the control centre's launcher carries its
+// opt-outs this way.
+func NewOperatorWindowWithEnv(ctx context.Context, targetSession, windowName, workDir string, env, command []string, paneID ...*string) error {
+	return newWindow(ctx, targetSession, windowName, workDir, env, command, true, paneID...)
+}
+
 func newWindow(ctx context.Context, targetSession, windowName, workDir string, env []string, command []string, operator bool, paneID ...*string) error {
 	args := []string{"new-window", "-d"}
 	if targetSession != "" {
@@ -794,11 +874,7 @@ func newWindow(ctx context.Context, targetSession, windowName, workDir string, e
 	if workDir != "" {
 		args = append(args, "-c", workDir)
 	}
-	for _, e := range env {
-		if e != "" {
-			args = append(args, "-e", e)
-		}
-	}
+	args = append(args, envArgs(env)...)
 	if len(paneID) > 0 {
 		args = append(args, "-P", "-F", "#{pane_id}")
 	}
@@ -1153,11 +1229,20 @@ func UnbindKeyTable(ctx context.Context, table string) error {
 	return err
 }
 
+// UnbindKey removes key from a key table; a key the table lacks is fine.
+func UnbindKey(ctx context.Context, table, key string) error {
+	if strings.TrimSpace(table) == "" || strings.TrimSpace(key) == "" {
+		return errors.New("missing tmux key table or key")
+	}
+	_, err := RunCommand(ctx, "unbind-key", "-q", "-T", table, key)
+	return err
+}
+
 // SetStatusText updates the status-right text in the tmux status line.
 func SetStatusText(ctx context.Context, session, statusText string) error {
 	args := []string{"set-option"}
 	if session != "" {
-		args = append(args, "-t", session)
+		args = append(args, "-t", ExactSession(session))
 	}
 	args = append(args, "status-right", statusText)
 	_, err := RunCommand(ctx, args...)
@@ -1359,7 +1444,7 @@ type PaneInfo struct {
 func ListPanes(ctx context.Context, session string) ([]PaneInfo, error) {
 	args := []string{"list-panes"}
 	if session != "" {
-		args = append(args, "-s", "-t", session)
+		args = append(args, "-s", "-t", ExactSession(session))
 	} else {
 		args = append(args, "-a")
 	}

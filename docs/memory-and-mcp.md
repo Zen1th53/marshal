@@ -25,10 +25,13 @@ marshal mcp serve --stdio --role marshal
 
 ### Checking MCP Server Status
 
-Verify that the local MCP server is running and responding:
+`marshal mcp status` lists each provider's MCP connection. It probes an HTTP
+server only at the address you name, the one you gave `marshal mcp serve
+--listen`; it never probes a fixed port another program may own:
 
 ```bash
 marshal mcp status
+marshal mcp status --endpoint 127.0.0.1:8080
 ```
 
 ### Authentication Tokens

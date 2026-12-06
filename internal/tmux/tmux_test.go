@@ -153,7 +153,7 @@ esac
 	}
 
 	// 2. NewSession
-	if err := NewOperatorSession(ctx, "my-session", "/tmp", "marshal", []string{"marshal", "tui"}); err != nil {
+	if err := NewOperatorSession(ctx, "my-session", "/tmp", "marshal", nil, []string{"marshal", "tui"}); err != nil {
 		t.Fatalf("NewSession failed: %v", err)
 	}
 
@@ -238,11 +238,11 @@ esac
 	logStr := string(logData)
 
 	expectedCommands := []string{
-		"has-session -t my-session",
+		"has-session -t =my-session",
 		"new-session -d -s my-session -c /tmp -n marshal /bin/sh -c ",
 		" /tmp marshal tui",
 		"display-message -p #{session_name}\t#{window_name}\t#{window_id}",
-		"list-windows -t test-session -F #{window_name}",
+		"list-windows -t =test-session -F #{window_name}",
 		"select-window -t marshal-codex-12345678",
 		"new-window -d -t test-session -n marshal-claude -c /tmp -e FOO=bar ",
 		"__marshal_worker_environment",
@@ -254,7 +254,7 @@ esac
 		"select-pane -t marshal-codex-12345678 -d",
 		"join-pane -h -s marshal-codex-12345678 -t marshal",
 		"break-pane -s marshal-codex-12345678",
-		"set-option -t test-session status-right status-text",
+		"set-option -t =test-session status-right status-text",
 		"bind-key -T marshal-keys-test F11 if-shell -F",
 		"set-hook -t test-session after-select-window[805]",
 		"set-option -w -t marshal-codex-12345678 remain-on-exit on",

@@ -30,11 +30,19 @@ import (
 //     .marshal/marshal (plan pack and task list) and .marshal/proposals.
 //     It covers shell commands and Codex's own file edits (apply_patch).
 //   - Claude Code: see claudeMarshalConfineFlags (per edition).
-//   - Other providers require supported OS isolation before execution.
-//     When that is unavailable, project-bound launches are refused.
+//   - Other providers (OpenCode, Antigravity): in the governed edition they
+//     require supported OS isolation, and without it project-bound launches
+//     are refused. The default edition starts them under their own
+//     permission modes; the plan-only guard reports a project change.
 //
 // With execution rights small-tasks the owner lets the Marshal do small work
 // itself, and nothing is added.
+//
+// In the default edition's Manual work mode the Marshal chat is the owner's
+// own coding assistant: it starts like the provider's own CLI, under the
+// provider's own permission modes and in the project directory, whatever the
+// execution rights (marshalChatPolicy.ManualFree). Auto mode and the
+// governed edition keep the confinement above.
 //
 // Reading MARSHAL's private state (its state database and the files around
 // it) is a separate limit that holds whatever the rights: see
@@ -68,10 +76,51 @@ func marshalChatConfined(rights marshal.ExecutionRights) bool {
 	return rights != marshal.RightsSmallTasks
 }
 
+// marshalChatPolicy is what one Marshal chat launch is held to: the
+// project's execution rights, and whether the default edition's Manual work
+// mode leaves the chat as free as the provider's own CLI.
+type marshalChatPolicy struct {
+	Rights marshal.ExecutionRights
+	// ManualFree: the default edition in Manual mode. The chat is launched
+	// without Marshal's read-only settings, its permission asks are the
+	// owner's to answer, and the plan-only guard does not watch it.
+	ManualFree bool
+}
+
+// confined reports whether the launch gets Marshal's read-only settings.
+func (p marshalChatPolicy) confined() bool {
+	return !p.ManualFree && marshalChatConfined(p.Rights)
+}
+
+// manualChatFree reports whether the Marshal chat is free now: the default
+// edition (where Manual has no forced safeguards) with the project's saved
+// work mode Manual. It reads the same saved setting the chat's briefing is
+// chosen by, so the briefing and the launch never disagree. The governed
+// edition never frees the chat.
+func (w *Workspace) manualChatFree(ctx context.Context) bool {
+	if !marshal.ManualSafeguardsOptional {
+		return false
+	}
+	manual, err := w.manualMode(ctx)
+	return err == nil && manual
+}
+
+// marshalChatPolicy is the policy a Marshal chat launch, reattach or
+// permission answer is held to now.
+func (w *Workspace) marshalChatPolicy(ctx context.Context) marshalChatPolicy {
+	return marshalChatPolicy{Rights: w.marshalExecutionRights(ctx), ManualFree: w.manualChatFree(ctx)}
+}
+
 // marshalWritesFor is what stops a Marshal chat on provider writing project
 // files under rights.
 func marshalWritesFor(provider string, rights marshal.ExecutionRights) marshalWriteMode {
-	if !marshalChatConfined(rights) {
+	return marshalWritesForPolicy(provider, marshalChatPolicy{Rights: rights})
+}
+
+// marshalWritesForPolicy is what stops a Marshal chat on provider writing
+// project files under policy.
+func marshalWritesForPolicy(provider string, policy marshalChatPolicy) marshalWriteMode {
+	if !policy.confined() {
 		return marshalWritesAllowed
 	}
 	switch canonicalNeutralProvider(provider) {
@@ -91,7 +140,16 @@ func marshalWritesFor(provider string, rights marshal.ExecutionRights) marshalWr
 // Marshal chat launch, unless rights let the Marshal do small tasks itself.
 // A launch that already carries them (a rebuilt argv) is left as it is.
 func confineMarshalChat(provider, root string, args []string, rights marshal.ExecutionRights) ([]string, error) {
-	if !marshalChatConfined(rights) {
+	return confineMarshalChatFor(provider, root, args, marshalChatPolicy{Rights: rights})
+}
+
+// confineMarshalChatFor is confineMarshalChat under a whole policy. A free
+// Manual chat gets no read-only settings (freeManualChatArgs).
+func confineMarshalChatFor(provider, root string, args []string, policy marshalChatPolicy) ([]string, error) {
+	if policy.ManualFree {
+		return freeManualChatArgs(provider, root, args), nil
+	}
+	if !policy.confined() {
 		return args, nil
 	}
 	switch canonicalNeutralProvider(provider) {
@@ -149,6 +207,36 @@ func confineMarshalChat(provider, root string, args []string, rights marshal.Exe
 		return slices.Concat(args[:at], flags, args[at:]), nil
 	}
 	return args, nil
+}
+
+// freeManualChatArgs is a free Manual chat's launch: none of Marshal's
+// read-only settings, so the provider's own permission modes apply in the
+// project directory. For Codex no approval_policy or sandbox_mode is added
+// either, here or by the launch policy (configureMarshalMCPWith with
+// ownPermissions): the owner's own ~/.codex/config.toml decides them, as
+// when he runs codex himself.
+func freeManualChatArgs(_, _ string, args []string) []string {
+	return args
+}
+
+// marshalChatArgsConfined reports whether a saved Marshal chat launch
+// carries Marshal's read-only settings, so a reattach in Manual mode
+// retires it and the next launch is free.
+func marshalChatArgsConfined(provider string, args []string) bool {
+	switch canonicalNeutralProvider(provider) {
+	case "codex":
+		return codexConfigOverrides(args, codexPlannerSandboxConfig) || marshalConfigMatches(args, "default_permissions", fmt.Sprintf("%q", codexMarshalProfile))
+	case "claude":
+		for i, arg := range args {
+			if arg == "--" {
+				break
+			}
+			if arg == "--restricted" || (arg == "--permission-mode" && i+1 < len(args) && args[i+1] == "dontAsk") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 const codexPlannerSandboxConfig = "sandbox_workspace_write"
@@ -308,13 +396,13 @@ func (w *Workspace) marshalExecutionRights(ctx context.Context) marshal.Executio
 // project's execution rights and remembers what then stops it writing, for
 // the plan-only guard.
 func (w *Workspace) confineWorkspaceMarshalChat(ctx context.Context, provider, root string, args []string) ([]string, error) {
-	rights := w.marshalExecutionRights(ctx)
-	args, err := confineMarshalChat(provider, root, args, rights)
+	policy := w.marshalChatPolicy(ctx)
+	args, err := confineMarshalChatFor(provider, root, args, policy)
 	if err != nil {
 		return nil, err
 	}
-	w.noteMarshalWrites(provider, rights)
-	decision := w.enforceMarshalLaunchConfinement(ctx, surfaceWorkspaceNativeLaunch, provider, root, rights)
+	w.noteMarshalWritesFor(provider, policy)
+	decision := w.enforceMarshalLaunchConfinementFor(ctx, surfaceWorkspaceNativeLaunch, provider, root, policy)
 	if !decision.Allowed || decision.ToolOnlyFallback {
 		return nil, errors.New(decision.Reason)
 	}
@@ -324,8 +412,13 @@ func (w *Workspace) confineWorkspaceMarshalChat(ctx context.Context, provider, r
 // noteMarshalWrites remembers, for the plan-only guard, what stops the
 // Marshal chat just launched writing project files.
 func (w *Workspace) noteMarshalWrites(provider string, rights marshal.ExecutionRights) {
+	w.noteMarshalWritesFor(provider, marshalChatPolicy{Rights: rights})
+}
+
+// noteMarshalWritesFor is noteMarshalWrites under a whole policy.
+func (w *Workspace) noteMarshalWritesFor(provider string, policy marshalChatPolicy) {
 	w.guard.mu.Lock()
-	w.guard.marshalWrites = marshalWritesFor(provider, rights)
+	w.guard.marshalWrites = marshalWritesForPolicy(provider, policy)
 	w.guard.mu.Unlock()
 }
 
@@ -367,7 +460,15 @@ const (
 	confinementGovernedOperator marshalConfinementMechanism = "governed-operator-gate"
 	confinementSmallTasksScoped marshalConfinementMechanism = "small-tasks-scoped-worktree"
 	confinementToolOnlyRead     marshalConfinementMechanism = "tool-only-read"
-	confinementRefused          marshalConfinementMechanism = "refused"
+	// confinementProviderOwn is the default edition's launch of a provider
+	// with no proved read-only flags (OpenCode, Antigravity): its own
+	// permission modes apply and the plan-only guard watches the project.
+	confinementProviderOwn marshalConfinementMechanism = "provider-own-permissions"
+	// confinementManualOwn is the default edition's Manual chat: like the
+	// provider's own CLI, under its own permission modes; the owner answers
+	// its permission asks and no plan-only guard watches it.
+	confinementManualOwn marshalConfinementMechanism = "manual-provider-own"
+	confinementRefused   marshalConfinementMechanism = "refused"
 )
 
 // marshalConfinementRequest describes one out-of-run launch, permission or
@@ -382,9 +483,21 @@ type marshalConfinementRequest struct {
 	InRun                 bool
 	ExplicitOperatorGrant bool
 	ScopedWorktreeAuth    bool
-	ToolName              string
-	Command               string
-	TargetPath            string
+	// ManualFree: the Marshal chat runs in the default edition's Manual
+	// work mode (marshalChatPolicy.ManualFree). Only the chat's launch,
+	// reattach and permission surfaces read it, and only the default
+	// edition honours it.
+	ManualFree bool
+	// OwnerAnswer: the decision is the owner's own answer to this one ask
+	// (isExplicitOperatorPermissionSource). StandingGrant: it was taken by
+	// an earlier "allow for run" or Manual session grant instead. Only the
+	// Manual permission branch reads them; ExplicitOperatorGrant keeps its
+	// meaning for Auto and the governed edition.
+	OwnerAnswer   bool
+	StandingGrant bool
+	ToolName      string
+	Command       string
+	TargetPath    string
 }
 
 // marshalConfinementDecision records the evaluated boundary policy for one
@@ -625,6 +738,30 @@ func evaluateMarshalConfinement(req marshalConfinementRequest) marshalConfinemen
 		return d
 
 	case surfacePermissionAdapter:
+		if req.ManualFree && edition == "default" && req.OwnerAnswer {
+			// The owner's own answer to the chat's permission ask stands,
+			// as in the provider's own CLI: a commit, a project edit or a
+			// command he allowed is not refused for being outside a run.
+			d.Mechanism = confinementManualOwn
+			d.Allowed = true
+			d.AllowProjectExec = true
+			d.AllowProjectWrite = true
+			d.AllowGitWrite = true
+			d.Reason = "default edition Manual mode: the owner's permission answer stands"
+			return d
+		}
+		if req.ManualFree && edition == "default" && req.StandingGrant && !isGitWriteOrCommitTool(req.ToolName, req.Command) {
+			// A standing grant (the owner's earlier "allow" for this tool
+			// in this chat) decides a later ask like it, except a Git write:
+			// a commit, push or history change is the owner's answer each
+			// time. Any other answer keeps the checks below.
+			d.Mechanism = confinementManualOwn
+			d.Allowed = true
+			d.AllowProjectExec = true
+			d.AllowProjectWrite = true
+			d.Reason = "default edition Manual mode: the owner's standing grant for this tool"
+			return d
+		}
 		if !req.InRun {
 			if isGitWriteOrCommitTool(req.ToolName, req.Command) {
 				if rights != marshal.RightsSmallTasks {
@@ -692,6 +829,20 @@ func evaluateMarshalConfinement(req marshalConfinementRequest) marshalConfinemen
 		return d
 
 	case surfaceWorkspaceNativeLaunch, surfaceWorkspaceNativeReattach, surfaceTmuxExecution, surfaceCLIHeadlessStart:
+		if req.ManualFree && edition == "default" {
+			// Manual in the default edition: the chat is the provider's
+			// own CLI in the project, with its own permission modes,
+			// whatever the execution rights. Git detection stays
+			// independent; the plan-only guard does not watch.
+			d.Mechanism = confinementManualOwn
+			d.Allowed = true
+			d.AllowProjectExec = true
+			d.AllowProjectWrite = true
+			d.AllowGitWrite = true
+			d.ProtectsWorktreeAndGit = false
+			d.Reason = "default edition Manual mode: the provider's own permission modes apply, as in its own CLI"
+			return d
+		}
 		if rights == marshal.RightsSmallTasks {
 			if req.ScopedWorktreeAuth && (edition != "governed" || req.ExplicitOperatorGrant) {
 				d.Mechanism = confinementSmallTasksScoped
@@ -725,6 +876,18 @@ func evaluateMarshalConfinement(req marshalConfinementRequest) marshalConfinemen
 			d.Mechanism = confinementProviderVerified
 			d.Allowed = true
 			d.Reason = "verified provider read-only confinement protects worktree and Git metadata"
+			return d
+		}
+		if edition == "default" && providerOwnPermissionChat(provider) {
+			// The default edition wraps no agent in Marshal's own OS sandbox
+			// (0.4.10): OpenCode and Antigravity run under their own
+			// permission modes, as their workers do. The chat still opens in
+			// the provider's own interface; the plan-only guard reports any
+			// project change it makes (marshalWritesUnblocked), and Git
+			// detection stays independent.
+			d.Mechanism = confinementProviderOwn
+			d.Allowed = true
+			d.Reason = "default edition: the provider's own permission modes apply; the plan-only guard reports any project change"
 			return d
 		}
 		d.Mechanism = confinementToolOnlyRead
@@ -861,11 +1024,18 @@ func (w *Workspace) isMarshalRunExecuting() bool {
 // enforceMarshalLaunchConfinement evaluates and records the confinement policy
 // for a workspace launch or reattach and returns its boundary decision.
 func (w *Workspace) enforceMarshalLaunchConfinement(ctx context.Context, surface marshalBoundarySurface, provider, root string, rights marshal.ExecutionRights) marshalConfinementDecision {
+	return w.enforceMarshalLaunchConfinementFor(ctx, surface, provider, root, marshalChatPolicy{Rights: rights})
+}
+
+// enforceMarshalLaunchConfinementFor is enforceMarshalLaunchConfinement
+// under a whole policy.
+func (w *Workspace) enforceMarshalLaunchConfinementFor(ctx context.Context, surface marshalBoundarySurface, provider, root string, policy marshalChatPolicy) marshalConfinementDecision {
 	decision := evaluateMarshalConfinement(marshalConfinementRequest{
-		Surface:  surface,
-		Provider: provider,
-		Rights:   rights,
-		InRun:    w.isMarshalRunExecuting(),
+		Surface:    surface,
+		Provider:   provider,
+		Rights:     policy.Rights,
+		ManualFree: policy.ManualFree,
+		InRun:      w.isMarshalRunExecuting(),
 	})
 	w.guard.mu.Lock()
 	w.guard.confinement = decision
@@ -878,7 +1048,7 @@ func (w *Workspace) enforceMarshalLaunchConfinement(ctx context.Context, surface
 
 func isExplicitOperatorPermissionSource(source string) bool {
 	s := strings.ToLower(strings.TrimSpace(source))
-	if s == "" || s == "marshal" || strings.HasPrefix(s, strings.ToLower(runGrantSource)) {
+	if s == "" || s == "marshal" || strings.HasPrefix(s, strings.ToLower(runGrantSource)) || strings.HasPrefix(s, strings.ToLower(sessionGrantSource)) {
 		return false
 	}
 	return strings.HasPrefix(s, "operator ")
@@ -887,15 +1057,20 @@ func isExplicitOperatorPermissionSource(source string) bool {
 // evaluatePermissionToolBoundary enforces out-of-run confinement at the
 // permission adapter boundary (decidePermission).
 func (w *Workspace) evaluatePermissionToolBoundary(ctx context.Context, req permission.Request, source string) marshalConfinementDecision {
-	rights := w.marshalExecutionRights(ctx)
+	policy := w.marshalChatPolicy(ctx)
 	toolName, command := splitPermissionToolObject(req.Object)
 	inRun := w.isMarshalRunExecuting()
-	explicitGrant := isExplicitOperatorPermissionSource(source) || (req.RunID != "" && strings.HasPrefix(source, runGrantSource))
+	ownerAnswer := isExplicitOperatorPermissionSource(source)
+	explicitGrant := ownerAnswer || (req.RunID != "" && strings.HasPrefix(source, runGrantSource))
+	standing := strings.HasPrefix(source, runGrantSource) || strings.HasPrefix(source, sessionGrantSource)
 	return evaluateMarshalConfinement(marshalConfinementRequest{
 		Surface:               surfacePermissionAdapter,
-		Rights:                rights,
+		Rights:                policy.Rights,
+		ManualFree:            policy.ManualFree,
 		InRun:                 inRun,
 		ExplicitOperatorGrant: explicitGrant,
+		OwnerAnswer:           ownerAnswer,
+		StandingGrant:         standing,
 		ToolName:              toolName,
 		Command:               command,
 		TargetPath:            command,
@@ -947,7 +1122,12 @@ func codexConfigOverrides(args []string, key string) bool {
 // confineMarshalCommand applies the selected boundary to the actual executable.
 // Environment hints alone never establish isolation.
 func confineMarshalCommand(ctx context.Context, provider, root string, rights marshal.ExecutionRights, command []string) ([]string, error) {
-	d := evaluateMarshalConfinement(marshalConfinementRequest{Surface: surfaceTmuxExecution, Provider: provider, Rights: rights})
+	return confineMarshalCommandFor(ctx, provider, root, marshalChatPolicy{Rights: rights}, command)
+}
+
+// confineMarshalCommandFor is confineMarshalCommand under a whole policy.
+func confineMarshalCommandFor(ctx context.Context, provider, root string, policy marshalChatPolicy, command []string) ([]string, error) {
+	d := evaluateMarshalConfinement(marshalConfinementRequest{Surface: surfaceTmuxExecution, Provider: provider, Rights: policy.Rights, ManualFree: policy.ManualFree})
 	if !d.Allowed || d.ToolOnlyFallback {
 		return nil, errors.New(d.Reason)
 	}
@@ -995,4 +1175,16 @@ const claudeMarshalChatTools = "Read,Glob,Grep,Edit,Write"
 // release can be adopted; it only lacks the plan-writing tools.
 func claudeMarshalChatToolList(v string) bool {
 	return v == claudeMarshalChatTools || v == "Read,Glob,Grep"
+}
+
+// providerOwnPermissionChat reports whether provider is one whose Marshal chat
+// the default edition starts under the provider's own permission modes when
+// Marshal has no proved read-only flags for it: OpenCode and Antigravity. An
+// unknown provider is never started that way.
+func providerOwnPermissionChat(provider string) bool {
+	switch canonicalNeutralProvider(provider) {
+	case "opencode", "antigravity", "agy":
+		return true
+	}
+	return false
 }

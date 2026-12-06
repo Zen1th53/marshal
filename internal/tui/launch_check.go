@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/Zen1th53/marshal/internal/auth"
 	"github.com/Zen1th53/marshal/internal/doctor"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/tmux"
@@ -60,6 +61,9 @@ type launchState struct {
 	// finish ready; they run once then, and a later retry that turns ready
 	// runs any registered since.
 	pending []func()
+	// permissionNoted is set once opening's state-folder repair note is in
+	// Activity, so a retried check does not repeat it.
+	permissionNoted bool
 }
 
 // noteLaunchStep marks one named startup check as completed and repaints the
@@ -204,6 +208,15 @@ func (w *Workspace) runLaunchCheck(ctx context.Context) {
 	}
 	w.noteLaunchStep("git")
 
+	// Opening already restored the state folder's permissions; what it
+	// found is said here, since its notice went to a log nobody reads.
+	w.launch.mu.Lock()
+	noted := w.launch.permissionNoted
+	w.launch.permissionNoted = true
+	w.launch.mu.Unlock()
+	if note := w.runtime.StatePermissionNote(); note != "" && !noted {
+		w.RecordActivity(note)
+	}
 	opts := doctor.Options{OnProgress: w.noteDoctorProgress}
 	report := launchDoctor(checkCtx, root, opts)
 	if fixed := launchSafeFix(layout, report); len(fixed) > 0 {
@@ -305,10 +318,11 @@ func (w *Workspace) launchBlockers() []string {
 }
 
 // launchSafeFix applies the only two safe fixes the launch gate is allowed to
-// make: tightening the runtime and artifact directories to 0700 when the doctor
-// reports them FAIL. Each is applied only to a real directory the current user
-// owns, never a symlink or a directory owned by someone else. It returns a
-// plain-English line per fix made, for Activity.
+// make: making the state folder and what it holds owner-only, and the
+// artifact directory 0700, when the doctor reports them FAIL. Each is applied
+// only to a real directory the current user owns, never through a symlink or
+// to an entry owned by someone else. It returns a plain-English line per fix
+// made, for Activity.
 func launchSafeFix(layout project.Layout, report doctor.Report) (fixed []string) {
 	tighten := func(name, dir, note string) {
 		result := report.Check(name)
@@ -323,7 +337,17 @@ func launchSafeFix(layout project.Layout, report doctor.Report) (fixed []string)
 		}
 		fixed = append(fixed, note)
 	}
-	tighten("permissions", layout.RuntimeDir, "made the .marshal folder private to you")
+	if result := report.Check("permissions"); result != nil && result.Verdict != doctor.Pass && ownedRealDir(layout.RuntimeDir) {
+		// The whole state folder, as opening does: never through a link,
+		// never another user's entry (auth.RepairStatePermissions).
+		if repaired, err := auth.RepairStatePermissions(layout.RuntimeDir); err == nil && repaired.Changed() {
+			what := fmt.Sprintf("%d entries", len(repaired.Loose))
+			if len(repaired.Loose) == 1 {
+				what = "1 entry"
+			}
+			fixed = append(fixed, "made "+what+" in the .marshal folder private to you")
+		}
+	}
 	tighten("artifacts", layout.Artifacts, "made the artifacts folder private to you")
 	return fixed
 }
@@ -400,7 +424,13 @@ func launchTable(name string, layout project.Layout) (what, command string, ok b
 		// rewrite these files, but marshal init regenerates all of them.
 		return "MARSHAL's project files are missing or damaged", "marshal init", true
 	case "permissions":
-		return "the .marshal folder must be private to you", "chmod 700 " + layout.RuntimeDir, true
+		// Never a recursive chmod: the checkpoints' integrity digest covers
+		// each saved file's mode, so one would make every rollback fail.
+		// The folder alone is enough; reopening restores what it holds, and
+		// its notice (the same one marshal doctor shows) names the first
+		// entries Marshal cannot change. The line itself names no command
+		// (TestBlockedScreenHasNoJargon).
+		return "the .marshal folder must be private to you (reopening MARSHAL restores what it holds and names entries it cannot change)", "chmod 700 " + layout.RuntimeDir, true
 	case "artifacts":
 		return "the artifacts folder must be private to you", "chmod 700 " + layout.Artifacts, true
 	case "socket":

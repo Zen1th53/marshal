@@ -42,16 +42,23 @@ func TestBoardKeymapListsEveryKey(t *testing.T) {
 			t.Errorf("the keymap lacks %q", want)
 		}
 	}
+	// A help-only row (HelpOnly) is listed in the help, never the palette.
 	actions := boardPaletteActions(nil)
-	if len(actions) != len(boardKeymap) {
-		t.Fatalf("palette has %d key entries for %d keys", len(actions), len(boardKeymap))
+	inPalette := 0
+	for _, k := range boardKeymap {
+		if !k.HelpOnly {
+			inPalette++
+		}
+	}
+	if len(actions) != inPalette {
+		t.Fatalf("palette has %d key entries for %d keys", len(actions), inPalette)
 	}
 	shortcuts := map[string]bool{}
 	for _, a := range actions {
 		shortcuts[a.Shortcut] = true
 	}
 	for _, k := range boardKeymap {
-		if !shortcuts[k.Keys] {
+		if !k.HelpOnly && !shortcuts[k.Keys] {
 			t.Errorf("palette lacks key %q", k.Keys)
 		}
 	}
@@ -174,8 +181,8 @@ func TestBoardHelpOverlay(t *testing.T) {
 // Every registry row has a unique id, a Why wherever it gates itself, and
 // is reachable by that id.
 func TestBoardActionIDsUnique(t *testing.T) {
-	if len(boardKeymap) != 46 {
-		t.Fatalf("boardKeymap has %d rows, want 46", len(boardKeymap))
+	if len(boardKeymap) != 48 {
+		t.Fatalf("boardKeymap has %d rows, want 48", len(boardKeymap))
 	}
 	seen := map[string]bool{}
 	for _, k := range boardKeymap {

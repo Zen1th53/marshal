@@ -80,9 +80,19 @@ type marshalSession struct {
 	// context's cause.
 	stopSource    atomic.Pointer[string]
 	nativeCancels []context.CancelFunc
-	draftCancel   context.CancelFunc
-	draftDone     chan struct{}
-	busy          bool
+	// detached holds the cancels of default-edition Manual functions, which
+	// take no reservation (trackDetached): other orders and functions run
+	// beside them, and /marshal stop and shutdown still reach them.
+	detached map[string]context.CancelFunc
+	// marshalTurns counts the detached functions running on the Marshal's
+	// own model (marshalStepLocked).
+	marshalTurns int
+	// orders admits one default-edition Manual order at a time, so each gets
+	// its own task ID; it is held only while the order is saved.
+	orders      sync.Mutex
+	draftCancel context.CancelFunc
+	draftDone   chan struct{}
+	busy        bool
 	// holder names the active operation owning the reservation so busy
 	// refusals report who holds the lock and releases match by holder ID.
 	holder    *marshal.OperationHolder
@@ -112,14 +122,18 @@ type marshalSession struct {
 	nextStop []string
 	// onIdle runs after a reserved step finishes when a switch or a task move
 	// is queued.
-	onIdle                    func()
-	integrityAlertRunID       string
-	approving                 bool
-	amended                   bool
-	pending                   *marshalAmendment
-	approvals                 map[string]bool
-	architecture              *app.ArchitectureReviewSession
-	manualArchitectureGoal    model.GoalContract
+	onIdle                 func()
+	integrityAlertRunID    string
+	approving              bool
+	amended                bool
+	pending                *marshalAmendment
+	approvals              map[string]bool
+	architecture           *app.ArchitectureReviewSession
+	manualArchitectureGoal model.GoalContract
+	// manualArchitecture is the standalone Manual review the owner ordered
+	// (no project contract behind it) until it is accepted or closes: the
+	// Board's architecture card offers its Accept.
+	manualArchitecture        *app.ArchitectureReviewSession
 	manualArchitectureRequest string
 	architectureStarting      bool
 	architectureOccurrences   []string
@@ -372,7 +386,7 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 	}
 	usage := marshalUsage
 	if manual {
-		usage += "\n" + manualPlanningUsage
+		usage += "\n" + manualUsage()
 		if marshal.ManualSafeguardsOptional {
 			usage += "  /marshal build <task> --skip-tests   Build without running the task checks\n" +
 				"  /marshal accept-unreviewed <task>    Accept the hand-in without review\n"
@@ -564,6 +578,7 @@ func marshalRoleBriefing(workers []string, settings marshal.Settings, tier marsh
 		runAuthority.goal+
 		"- "+app.MarshalTaskDecomposition+"\n"+
 		"- "+app.MarshalCheckContract+"\n"+
+		"- A worker sees only its own brief (task, note, approved requirements), never this conversation: make each task self-contained, name where the relevant code lives and the contract it keeps, and use the project's own build, test and lint commands as its checks.\n"+
 		"- Architecture submissions revise the one project contract. Keep every existing component or mark it removed:true, describe every connection's carries, and map each requirement to a component; the first submission covers the whole project.\n"+
 		"- Write the plan pack to "+app.MarshalPackRelativePath+"/: REQUIREMENTS.md, 00_INDEX.md and tasks/<id>.md for every task id, each a non-empty Markdown file of at most 64 KiB. The runtime refuses a draft whose pack is missing a note or has a note for no task. A governed worker's worktree has no copy of the pack: the runtime delivers its own tasks/<id>.md text inside a brief of at most 4 KiB and refuses a draft whose governed task note does not fit, so keep each such note under 3.5 KiB and name in it every path the worker must write.\n"+
 		"- Write the task list to "+marshalDraftRelativePath+" as JSON of the form "+
@@ -710,7 +725,7 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 	saved := loadChatBinding(w.providerRoot())
 	m := w.marshalSession()
 	m.mu.Lock()
-	if m.busy || m.hostRunning.Load() {
+	if m.marshalStepLocked() {
 		err := m.busyErrorLocked("chat")
 		m.mu.Unlock()
 		return "", err
@@ -901,8 +916,15 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 
 // wakeRecoveredReview is called after the recovered chat and panel are ready.
 // A saved hand-in is not evidence that a reviewer survived process exit.
+// In the default edition's Manual mode a hand-in waits for the owner's own
+// review command: nothing is typed into the chat (the Board shows the task).
 func (w *Workspace) wakeRecoveredReview(runID string, run marshal.Run) {
 	if run.State != marshal.Reviewing || run.Pause != nil || run.Operation != nil || w.marshalDriving(runID) {
+		return
+	}
+	if run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+		// In Manual mode the review is the owner's own order: From you
+		// offers it, and the Marshal is never told to resume by itself.
 		return
 	}
 	for _, task := range run.Tasks {
@@ -936,7 +958,7 @@ func (w *Workspace) marshalSetModel(ctx context.Context, args []string) (string,
 	}
 	m.mu.Lock()
 	var busyErr error
-	if m.busy || m.hostRunning.Load() {
+	if m.marshalStepLocked() {
 		busyErr = m.busyErrorLocked("model")
 	}
 	m.mu.Unlock()
@@ -1151,7 +1173,7 @@ func (w *Workspace) marshalService(ctx context.Context, runID string) (*app.Mars
 		provider, note = w.chooseMarshalProvider(ctx)
 	}
 	var gate marshal.CapabilityGate = workspaceUltraGate{workspace: w}
-	service, err := w.runtime.MarshalWired(app.MarshalWiring{Provider: provider, Gate: gate, Approver: m.approver, SessionID: w.sessionID})
+	service, err := w.runtime.MarshalWired(app.MarshalWiring{Provider: provider, Gate: gate, Approver: m.approver, SessionID: w.sessionID, TurnModel: w.marshalTurnModel})
 	if err != nil {
 		return nil, "", "", err
 	}
@@ -1250,10 +1272,12 @@ func (m *marshalSession) currentBlocker() *marshal.OperationHolder {
 
 func (m *marshalSession) busyErrorLocked(_ string) error {
 	return marshal.NewRefusalError(marshal.RefusalReceipt{
-		Code:         marshal.RefusalCodeBusy,
-		Blocker:      m.currentBlockerLocked(),
-		Effects:      marshal.EffectsNone,
-		NextCommands: []string{"/marshal status", "/marshal stop"},
+		Code:    marshal.RefusalCodeBusy,
+		Blocker: m.currentBlockerLocked(),
+		Effects: marshal.EffectsNone,
+		// Wait, never stop: this refusal reaches the Marshal model too, and
+		// "/marshal stop" read as the next step stopped running work.
+		NextCommands: []string{"/marshal status"},
 		Message:      errMarshalBusy.Error(),
 	}, errMarshalBusy)
 }
@@ -1372,6 +1396,47 @@ func (m *marshalSession) finish(cancel context.CancelFunc) {
 
 func (m *marshalSession) finishWithNativeTurn(cancel context.CancelFunc, nativeTurnWaiting bool) {
 	m.finishHolder("", cancel, nativeTurnWaiting)
+}
+
+// trackDetached keeps a default-edition Manual function's cancel, which
+// holds no reservation, reachable by /marshal stop and shutdown until the
+// returned done is called. A function that runs on the Marshal's own model
+// (usesMarshal: a review or planning stage, not a build or merge) still counts
+// as a Marshal step, so a Marshal switch or chat restart waits for it and
+// applies when it finishes.
+func (m *marshalSession) trackDetached(cancel context.CancelFunc, usesMarshal bool) (done func()) {
+	m.mu.Lock()
+	if m.detached == nil {
+		m.detached = map[string]context.CancelFunc{}
+	}
+	m.holderSeq++
+	key := fmt.Sprintf("manual-%d", m.holderSeq)
+	m.detached[key] = cancel
+	if usesMarshal {
+		m.marshalTurns++
+	}
+	m.mu.Unlock()
+	return func() {
+		m.mu.Lock()
+		delete(m.detached, key)
+		var drain func()
+		if usesMarshal {
+			m.marshalTurns--
+			if m.marshalTurns == 0 && !m.busy && (m.nextProvider != "" || len(m.nextTaskMoves) > 0 || len(m.nextStop) > 0) {
+				drain = m.onIdle
+			}
+		}
+		m.mu.Unlock()
+		if drain != nil {
+			drain()
+		}
+	}
+}
+
+// marshalStepLocked reports whether a step holds the Marshal: the reservation,
+// a hosted step, or a default-edition Manual function on the Marshal's model.
+func (m *marshalSession) marshalStepLocked() bool {
+	return m.busy || m.hostRunning.Load() || m.marshalTurns > 0
 }
 
 // finishHolder releases the active reservation only when holderID matches the
@@ -2152,7 +2217,7 @@ const (
 func (w *Workspace) noteMarshalShutdown() {
 	m := w.marshalSession()
 	m.mu.Lock()
-	if m.cancel != nil || len(m.nativeCancels) > 0 {
+	if m.cancel != nil || len(m.nativeCancels) > 0 || len(m.detached) > 0 {
 		m.stopCause = marshalStopShutdown
 		m.storeStopSource(marshalStopShutdown)
 	}
@@ -2387,12 +2452,16 @@ func (w *Workspace) marshalStopFor(cause string) string {
 	m := w.marshalSession()
 	m.mu.Lock()
 	cancel := m.cancel
-	if (cancel != nil || len(m.nativeCancels) > 0) && m.stopCause == "" {
+	if (cancel != nil || len(m.nativeCancels) > 0 || len(m.detached) > 0) && m.stopCause == "" {
 		m.stopCause = cause
 		m.storeStopSource(cause)
 	}
 	waiting := m.nativeCancels
 	m.nativeCancels = nil
+	for _, stop := range m.detached {
+		waiting = append(waiting, stop)
+	}
+	m.detached = nil
 	// A stop's action queued behind the step is dropped with it.
 	m.nextStop = nil
 	m.mu.Unlock()
@@ -2884,6 +2953,7 @@ func (w *Workspace) marshalSettings(ctx context.Context, args []string) (string,
 		if active {
 			return "", marshal.ErrWorkModeLocked
 		}
+		w.releaseWorkModeHold()
 		return fmt.Sprintf("Work mode is set to %s.", next.EffectiveWorkMode()), nil
 	}
 	revision, changes, err := service.Store.CommitMarshalSettings(ctx, service.ProjectID, next, record.Revision, actor)
@@ -2896,6 +2966,8 @@ func (w *Workspace) marshalSettings(ctx context.Context, args []string) (string,
 		}
 	}
 	if key == "work-mode" {
+		// publishSettingChange started the held chat or restarted a live one
+		// (workModeChanged).
 		w.requestRepaint()
 		return fmt.Sprintf("Work mode set to %s.", next.EffectiveWorkMode()), nil
 	}

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
@@ -88,8 +89,11 @@ func TestQuitAsksWhileWorkRunsOutsideTmux(t *testing.T) {
 		t.Fatal("Esc left the quit question open")
 	}
 	w.handleTerminalKey(ctx, runeKey('q'))
-	if !w.handleTerminalKey(ctx, runeKey('s')) {
-		t.Fatal("s on the quit question did not stop everything")
+	if w.handleTerminalKey(ctx, runeKey('s')) {
+		t.Fatal("s alone stopped everything; it only asks again")
+	}
+	if !w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter}) {
+		t.Fatal("s then Enter on the quit question did not stop everything")
 	}
 }
 
@@ -118,8 +122,13 @@ func TestQuitDetachIsTheDefaultInTmux(t *testing.T) {
 		if !strings.Contains(got, "detach-client -t /dev/ttys001") || strings.Contains(got, "kill-") {
 			t.Fatalf("tmux calls:\n%s", got)
 		}
-		if quitOutput(w) != quitDetachedNote {
-			t.Fatalf("after detach %q", quitOutput(w))
+		// The detach is said once in Activity; the footer the next
+		// terminal finds on return holds no stale "Detached" line.
+		if !strings.Contains(quitOutput(w), quitDetachedNote) {
+			t.Fatalf("after detach Activity %q", quitOutput(w))
+		}
+		if a := quitAnswer(w); strings.Contains(a, "etach") {
+			t.Fatalf("after detach the footer says %q", a)
 		}
 		if w.commandExitRequested() {
 			t.Fatal("detach asked the workspace to exit")
@@ -165,6 +174,12 @@ func TestQuitQuestionCtrlCStays(t *testing.T) {
 	}
 }
 
+func quitAnswer(w *Workspace) string {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	return w.answer
+}
+
 func quitOutput(w *Workspace) string {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
@@ -182,5 +197,64 @@ func TestQuitQuestionIgnoresMouse(t *testing.T) {
 	}
 	if kind, _ := w.quitAsking(); kind == quitAskNone {
 		t.Fatal("a mouse report closed the quit question")
+	}
+}
+
+// A provider session the owner opened (F9 OpenCode) is not work: q asks,
+// since quitting closes it, but names it instead of "Work is still
+// running", which the owner read with 0 workers on the Board.
+func TestQuitNamesAnOpenProviderSessionNotWork(t *testing.T) {
+	w := quitTestWorkspace(t)
+	w.tmuxMu.Lock()
+	w.tmuxActiveWins["opencode"] = &activeTmuxAgent{id: "opencode", role: "worker", label: "OpenCode", provider: "opencode", launchOrigin: nativeLaunchOperator, paneID: "%9"}
+	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", paneID: "%1"}
+	w.tmuxMu.Unlock()
+	if w.workRunning() {
+		t.Fatal("an open provider session and the chat count as work running")
+	}
+	if w.handleTerminalKey(context.Background(), runeKey('q')) {
+		t.Fatal("q quit at once with an open provider session")
+	}
+	kind, hold := w.quitAsking()
+	s := quitAskStatus(kind, hold)
+	if strings.Contains(s, "Work is still running") || !strings.Contains(s, "Your OpenCode session is still open.") {
+		t.Fatalf("quit question %q", s)
+	}
+}
+
+// A run that only waits, its task queued with no worker on it, is not work
+// running, but it is open: q asks before it ends the run's Marshal chat, and
+// says the run waits instead of "Work is still running". A single q used to
+// end a Manual session whose task waited for review.
+func TestQuitAsksWhenTheRunOnlyWaits(t *testing.T) {
+	w := quitTestWorkspace(t)
+	w.mu.Lock()
+	w.state.Marshal = &MarshalPanel{RunID: "run-1", State: marshal.Approved, Tasks: []MarshalTaskRow{{ID: "order-1", State: marshal.Queued}}}
+	w.mu.Unlock()
+	if w.workRunning() {
+		t.Fatal("a queued task with no worker counts as work running")
+	}
+	if w.handleTerminalKey(context.Background(), runeKey('q')) {
+		t.Fatal("q quit at once while a run is open")
+	}
+	kind, hold := w.quitAsking()
+	if s := quitAskStatus(kind, hold); !hold.openRun || strings.Contains(s, "Work is still running") || !strings.Contains(s, "The run is open") {
+		t.Fatalf("quit question %q %+v", s, hold)
+	}
+	w.closeQuitAsk()
+	w.mu.Lock()
+	w.state.Marshal.State = marshal.Closed
+	w.mu.Unlock()
+	if !w.handleTerminalKey(context.Background(), runeKey('q')) {
+		t.Fatal("q with the run closed and nothing running did not quit")
+	}
+	w.mu.Lock()
+	w.state.Marshal.State = marshal.Approved
+	w.mu.Unlock()
+	w.mu.Lock()
+	w.state.Marshal.Tasks[0].State = marshal.Dispatched
+	w.mu.Unlock()
+	if !w.workRunning() {
+		t.Fatal("a task a worker holds is not work running")
 	}
 }

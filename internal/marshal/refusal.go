@@ -284,7 +284,10 @@ func ParseRefusalSummary(msg string) (RefusalReceipt, bool) {
 	case strings.Contains(clean, "a Marshal operation is already running"):
 		r.Code = RefusalCodeBusy
 		r.Effects = EffectsNone
-		r.NextCommands = []string{"/marshal status", "/marshal stop"}
+		// Busy means wait: the step finishes by itself. Naming /marshal
+		// stop here led a Marshal model to stop work the owner never asked
+		// it to stop when a plain follow-up order met a running step.
+		r.NextCommands = []string{"/marshal status"}
 	case strings.Contains(clean, "unfinished lifecycle operation"),
 		strings.Contains(clean, "unfinished merge "),
 		strings.Contains(clean, "unfinished close"):

@@ -33,6 +33,45 @@ type ArchitectureReviewSession struct {
 	// SourceContractDigest lets the workspace reopen when a new project
 	// revision replaces a view it already has open.
 	SourceContractDigest string
+	accept               func(context.Context, *ArchitectureView) (json.RawMessage, error)
+	shown                func() ArchitectureView
+}
+
+// ArchitectureView is what an architecture review shows at one moment (its
+// revision, digests and builders), so a terminal Accept armed on it accepts
+// exactly that.
+type ArchitectureView = architecturereview.AcceptView
+
+// Shown is what the review shows now; ok is false for a session that serves
+// no review here.
+func (s *ArchitectureReviewSession) Shown() (ArchitectureView, bool) {
+	if s == nil || s.shown == nil {
+		return ArchitectureView{}, false
+	}
+	return s.shown(), true
+}
+
+// Accept is the owner's Accept given in the terminal: the same approve the
+// page's Accept button sends, with the same checks, hooks and saved
+// approval. Only an owner key on the Board calls it; no proposal, command
+// or file reaches it.
+func (s *ArchitectureReviewSession) Accept(ctx context.Context) (json.RawMessage, error) {
+	return s.AcceptShown(ctx, nil)
+}
+
+// AcceptShown is Accept bound to shown, what the review showed when the
+// owner armed it (nil: what it shows now); a review that changed since is
+// refused (architecturereview.ErrChangedSinceShown).
+func (s *ArchitectureReviewSession) AcceptShown(ctx context.Context, shown *ArchitectureView) (json.RawMessage, error) {
+	if s == nil || s.accept == nil {
+		return nil, model.ErrUnavailable
+	}
+	select {
+	case <-s.Done:
+		return nil, model.ErrUnavailable
+	default:
+	}
+	return s.accept(ctx, shown)
 }
 
 // ArchitectureReviewHooks connect the browser's Accept to the workspace.
@@ -400,6 +439,18 @@ func (r *Runtime) startArchitectureReview(ctx context.Context, cli *MarshalCLI, 
 		BaseContext: func(net.Listener) context.Context { return serverCtx }}
 	done := make(chan struct{})
 	session := &ArchitectureReviewSession{URL: url, Done: done}
+	session.accept = func(ctx context.Context, shown *ArchitectureView) (json.RawMessage, error) {
+		mu.Lock()
+		if closed {
+			mu.Unlock()
+			return nil, model.ErrUnavailable
+		}
+		turns.Add(1)
+		mu.Unlock()
+		defer turns.Done()
+		return review.AcceptShown(ctx, shown)
+	}
+	session.shown = review.Shown
 	if seed != nil {
 		session.SourceContractDigest = seed.Source.Digest
 	}

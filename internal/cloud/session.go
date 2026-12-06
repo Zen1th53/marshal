@@ -108,6 +108,9 @@ func NewClient(endpoint, clientVersion string) (*Client, error) {
 		return nil, fmt.Errorf("%w: got %q", ErrInsecureEndpoint, parsed.Scheme)
 	}
 	var transport http.RoundTripper = &http.Transport{
+		// A machine that reaches the internet only through HTTP(S)_PROXY
+		// reaches the Cloud the same way; loopback is never proxied.
+		Proxy: http.ProxyFromEnvironment,
 		// TLS 1.2 is the floor. An impersonating endpoint that can only
 		// negotiate something older is refused rather than trusted.
 		TLSClientConfig:     &tls.Config{MinVersion: tls.VersionTLS12},
@@ -125,9 +128,15 @@ func NewClient(endpoint, clientVersion string) (*Client, error) {
 		http: &http.Client{
 			Timeout:   requestTimeout,
 			Transport: transport,
+			// A redirect is never followed: the signed body and the
+			// installation ID go only to the configured endpoint, not to
+			// wherever a captive portal or a moved site points.
+			CheckRedirect: noRedirects,
 		},
 	}, nil
 }
+
+func noRedirects(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 func isLoopbackHost(host string) bool {
 	return host == "localhost" || host == "127.0.0.1" || host == "::1"
@@ -162,6 +171,10 @@ func (c *Client) post(ctx context.Context, path string, in, out any) error {
 		return fmt.Errorf("%w: server returned 404", ErrUnknownInstallation)
 	case registrationRateLimited(path, resp.StatusCode):
 		return fmt.Errorf("%w: server returned 429; try again later", ErrRateLimited)
+	case resp.StatusCode >= 300 && resp.StatusCode < 400:
+		// The redirect was not followed. Something between here and the
+		// Cloud answered instead of it, which is an outage, not a refusal.
+		return fmt.Errorf("%w: server answered with redirect %d", ErrUnreachable, resp.StatusCode)
 	case resp.StatusCode >= 500:
 		// A server error is the Cloud failing, not the client being refused,
 		// so it degrades and retries rather than dropping the entitlement.

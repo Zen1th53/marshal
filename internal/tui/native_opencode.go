@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/opencodecli"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
@@ -24,6 +25,38 @@ func openCodeUsesModelPreference(args []string) bool {
 		}
 	}
 	return len(args) == 0 || args[0] == "--continue" || args[0] == "--session" || args[0] == "--fork"
+}
+
+// openCodeOffersStandalone reports whether the installed OpenCode runs a
+// private server with --standalone; tests replace it.
+var openCodeOffersStandalone = func(ctx context.Context, binary string) bool {
+	path, err := exec.LookPath(binary)
+	if err != nil {
+		return false
+	}
+	c, err := opencodecli.ProbeContract(ctx, path)
+	return err == nil && c.Standalone
+}
+
+// openCodeOwnServerArgs starts an interactive OpenCode on a private server
+// (--standalone) when the CLI offers one. Without it a 2.x TUI joins the
+// shared background service, which never reads this launch's
+// OPENCODE_CONFIG_CONTENT: the chat then ran the service's model instead of
+// the one chosen, and had no Marshal MCP tools or instructions. A launch
+// that names its own server or starts a subcommand is left as it is.
+func openCodeOwnServerArgs(ctx context.Context, binary string, args []string) []string {
+	for _, a := range args {
+		if a == "--standalone" || a == "--server" || strings.HasPrefix(a, "--server=") {
+			return args
+		}
+	}
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		return args
+	}
+	if !openCodeOffersStandalone(ctx, binary) {
+		return args
+	}
+	return append([]string{"--standalone"}, args...)
 }
 
 type openCodeSession struct {

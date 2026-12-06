@@ -291,15 +291,16 @@ func (r *Runtime) VerifyNativeAgyWorker(ctx context.Context, modelName string) (
 // durable project selection, a previously probed identity or native discovery.
 func (r *Runtime) harnessProbeModel(ctx context.Context, provider, modelName string) (string, error) {
 	modelName = strings.TrimSpace(modelName)
-	if modelName == "" && provider == "opencode" {
-		modelName = strings.TrimSpace(os.Getenv("MARSHAL_OPENCODE_MODEL"))
-	}
-	if modelName == "" && (provider == "codex" || provider == "claude" || provider == "agy") && r != nil && r.store != nil {
+	if modelName == "" && (provider == "codex" || provider == "claude" || provider == "agy" || provider == "opencode") && r != nil && r.store != nil {
 		preference, err := r.store.GetExecutionModelPreference(ctx, localProjectID, provider)
 		if err != nil && !errors.Is(err, model.ErrNotFound) {
 			return "", err
 		}
 		modelName = strings.TrimSpace(preference.Model)
+	}
+	if modelName == "" && provider == "opencode" {
+		// No saved choice: the model named for this launch.
+		modelName = strings.TrimSpace(os.Getenv("MARSHAL_OPENCODE_MODEL"))
 	}
 	if provider == "agy" && antigravity.IsSelector(modelName) {
 		// agy is asked for a need (auto, best, fast, a family), never a
@@ -347,7 +348,7 @@ func (r *Runtime) harnessProbeModel(ctx context.Context, provider, modelName str
 		modelName = strings.TrimSpace(os.Getenv("MARSHAL_OPENCODE_MODEL"))
 	}
 	if modelName == "" {
-		return "", fmt.Errorf("harness verification requires an explicit model; %s reported no current model: run /harness verify %s <model> or set MARSHAL_OPENCODE_MODEL", provider, provider)
+		return "", fmt.Errorf("harness verification requires an explicit model; %s reported no current model: run /harness verify %s <model> or /model select %s <model>", provider, provider, provider)
 	}
 	if err := validatePrivateAGYModel(provider, modelName); err != nil {
 		return "", err

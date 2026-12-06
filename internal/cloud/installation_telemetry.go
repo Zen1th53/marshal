@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -102,14 +103,26 @@ func (s *Store) SetTelemetryEnabled(ctx context.Context, enabled bool) (State, b
 			return err
 		}
 		if enabled {
-			shown := st.TelemetryNoticeShown
+			shown, pending := st.TelemetryNoticeShown, st.PendingOptOuts
+			if st.TelemetryOptOutPending && st.registered() {
+				// The old identity's opt-out did not reach its Cloud yet:
+				// keep it, so later starts deliver it after the swap.
+				pending = append(pending, PendingOptOut{InstallationID: st.InstallationID, Endpoint: st.RegisteredEndpoint})
+			}
 			st, err = NewInstallation()
 			if err != nil {
 				return err
 			}
 			st.TelemetryNoticeShown = shown
+			if len(pending) > maxPendingOptOuts {
+				pending = pending[len(pending)-maxPendingOptOuts:]
+			}
+			st.PendingOptOuts = pending
 		} else {
 			st.TelemetryDisabled = true
+			// Only a Cloud that registered this identity is told about the
+			// opt-out; an identity never sent anywhere stays unsent.
+			st.TelemetryOptOutPending = st.registered()
 		}
 		if err := s.Save(st); err != nil {
 			return err
@@ -120,12 +133,17 @@ func (s *Store) SetTelemetryEnabled(ctx context.Context, enabled bool) (State, b
 	return st, changed, err
 }
 
+// registered reports whether this identity was enrolled with a Cloud.
+func (st State) registered() bool {
+	return st.InstallationID != "" && st.RegisteredInstallationID == st.InstallationID && st.RegisteredEndpoint != ""
+}
+
 // SendOptOut makes exactly one bounded attempt, with precisely the five fields
 // required by CLIENT-CONTRACT.md. It bypasses the normal disabled-event guard.
-func (c *Client) SendOptOut(ctx context.Context, st State) {
+func (c *Client) SendOptOut(ctx context.Context, st State) error {
 	ctx, cancel := context.WithTimeout(ctx, telemetryTimeout)
 	defer cancel()
-	_ = c.post(ctx, "/v1/telemetry/events", []struct {
+	return c.post(ctx, "/v1/telemetry/events", []struct {
 		Kind           string `json:"kind"`
 		InstallationID string `json:"installation_id"`
 		ClientVersion  string `json:"client_version"`
@@ -134,14 +152,87 @@ func (c *Client) SendOptOut(ctx context.Context, st State) {
 	}{{"telemetry_opt_out", st.InstallationID, c.version, runtime.GOOS, runtime.GOARCH}}, nil)
 }
 
+// SendPendingOptOut delivers an opt-out the registering Cloud has not yet
+// received: one bounded attempt, and only to the endpoint that registered this
+// identity. Any answer from that Cloud settles it; an unreachable Cloud or a
+// "too many requests" answer leaves it pending for the next start.
+//
+// Opt-outs of earlier identities (PendingOptOuts, kept when telemetry was
+// enabled again before the opt-out was delivered) are retried the same way,
+// each alone and only to the endpoint that registered it, whatever the
+// current identity's choice.
+func SendPendingOptOut(ctx context.Context, cfg Config, dir, version string, timeout time.Duration) {
+	if !cfg.Enabled() {
+		return
+	}
+	store := NewStore(dir)
+	st, err := store.Load()
+	if err != nil {
+		return
+	}
+	client, err := NewClient(cfg.Endpoint, version)
+	if err != nil {
+		return
+	}
+	attempt, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	if st.TelemetryDisabled && st.TelemetryOptOutPending && client.Endpoint() == st.RegisteredEndpoint && optOutSettled(client.SendOptOut(attempt, st)) {
+		_ = store.withState(ctx, func() error {
+			latest, err := store.Load()
+			if err != nil || latest.InstallationID != st.InstallationID || !latest.TelemetryOptOutPending {
+				return err
+			}
+			latest.TelemetryOptOutPending = false
+			return store.Save(latest)
+		})
+	}
+	for _, earlier := range st.PendingOptOuts {
+		if earlier.InstallationID == "" || earlier.Endpoint != client.Endpoint() || attempt.Err() != nil {
+			continue
+		}
+		if !optOutSettled(client.SendOptOut(attempt, State{InstallationID: earlier.InstallationID})) {
+			continue
+		}
+		_ = store.withState(ctx, func() error {
+			latest, err := store.Load()
+			if err != nil {
+				return err
+			}
+			kept := latest.PendingOptOuts[:0]
+			for _, p := range latest.PendingOptOuts {
+				if p != earlier {
+					kept = append(kept, p)
+				}
+			}
+			latest.PendingOptOuts = kept
+			return store.Save(latest)
+		})
+	}
+}
+
+// optOutSettled reports whether an opt-out attempt settled it: any answer
+// from the Cloud does, except "too many requests"; an unreachable Cloud
+// leaves it pending.
+func optOutSettled(err error) bool {
+	if errors.Is(err, ErrUnreachable) || errors.Is(err, ErrRateLimited) {
+		return false
+	}
+	if refusal := (*RefusalError)(nil); errors.As(err, &refusal) && refusal.StatusCode == http.StatusTooManyRequests {
+		return false
+	}
+	return true
+}
+
 // StartInstallationTelemetry starts a single bounded background worker. Startup
 // and shutdown never wait for the network, including for one-shot commands.
-// Failures are silent drops; nothing is spooled to disk.
+// Failures are silent drops; nothing is spooled to disk. An opt-out that did
+// not reach the Cloud earlier gets one attempt within the start's own budget.
 func StartInstallationTelemetry(ctx context.Context, cfg Config, dir, version string, mode *ActiveMode) context.CancelFunc {
 	ctx, cancel := context.WithCancel(ctx)
 	if !cfg.Enabled() {
 		return cancel
 	}
+	SendPendingOptOut(ctx, cfg, dir, version, startupTelemetryTimeout)
 	store := NewStore(dir)
 	started := sendInstallationStart(ctx, cfg, store, version, mode)
 	go runInstallationTelemetry(ctx, cfg, store, version, mode, telemetryInterval, started)

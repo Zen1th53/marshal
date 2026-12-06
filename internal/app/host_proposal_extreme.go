@@ -128,10 +128,7 @@ func (s *MCPService) ReconcileProposalOutcome(ctx context.Context, occurrence st
 	if err != nil || outcome == "" {
 		return err
 	}
-	state := "rejected"
-	if outcome == "applied" {
-		state = "applied"
-	}
+	state := ProposalReceiptState(outcome)
 	reason := "canonical proposal outcome: " + outcome
 	if state == "rejected" {
 		if receipt, ok := s.runtime.LoadProposalRefusalReceipt(ctx, occurrence); ok {
@@ -139,6 +136,21 @@ func (s *MCPService) ReconcileProposalOutcome(ctx context.Context, occurrence st
 		}
 	}
 	return s.RecordProposalState(ctx, occurrence, state, reason)
+}
+
+// ProposalReceiptState is the MCP receipt state for a settled proposal
+// journal outcome. An accepted proposal is never recorded as rejected: a
+// memory or project-contract decision commits as "committed" (its receipt
+// is already that state, so nothing more is recorded), and an answered or
+// confirmed card counts as applied. A denial keeps its own state.
+func ProposalReceiptState(outcome string) string {
+	switch outcome {
+	case "applied", "answered", "confirmed", "accepted":
+		return "applied"
+	case "committed", "denied":
+		return outcome
+	}
+	return "rejected"
 }
 
 // ReadProposalReceipt resolves the durable submission identity, including a

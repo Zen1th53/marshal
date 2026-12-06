@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/url"
@@ -302,5 +303,63 @@ func TestMarshalWebCopy(t *testing.T) {
 	resp, _ = w.cmd.Handle(context.Background(), "/marshal web copy")
 	if webLink.FindString(resp) == "" || !strings.Contains(resp, "Could not reach the clipboard") {
 		t.Fatalf("with no clipboard: %q", resp)
+	}
+}
+
+// w opens the Web Board on one fresh one-use link and mints no other: the
+// footer names /marshal web copy for another screen and shows no link.
+// Before, w left a second, unspent link in the footer on every press, one
+// that never expired. When the browser cannot be opened, the footer shows
+// the link the opener could not spend, not a new one.
+func TestWebBoardKeyMintsOnlyTheLinkItOpens(t *testing.T) {
+	for _, fails := range []bool{false, true} {
+		opened := webBoardSeams(t)
+		if fails {
+			webBoardOpen = func(context.Context, string) error { return errors.New("no browser") }
+		}
+		origGOOS := v2GOOS
+		t.Cleanup(func() { v2GOOS = origGOOS })
+		v2GOOS = "darwin"
+		w := emptyBoardWorkspace(t)
+		var mu sync.Mutex
+		var minted []string
+		w.UseHostBoard(func(context.Context) (string, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			link := fmt.Sprintf("http://127.0.0.1:4242/?t=%043d", len(minted))
+			minted = append(minted, link)
+			return link, nil
+		})
+		w.endOpening()
+		w.openWebBoardKey()
+		answer := func() string {
+			w.mu.RLock()
+			defer w.mu.RUnlock()
+			return w.answer
+		}
+		deadline := time.Now().Add(3 * time.Second)
+		for time.Now().Before(deadline) && (!fails && len(opened()) == 0 || fails && !strings.Contains(answer(), "could not be opened")) {
+			time.Sleep(10 * time.Millisecond)
+		}
+		mu.Lock()
+		n := len(minted)
+		mu.Unlock()
+		if n != 1 {
+			t.Fatalf("fails=%v: w minted %d links, want 1", fails, n)
+		}
+		got := answer()
+		switch {
+		case !fails && (strings.Contains(got, "?t=") || !strings.Contains(got, "/marshal web copy")):
+			t.Fatalf("footer %q: want no link and a pointer to /marshal web copy", got)
+		case fails && !strings.Contains(got, minted[0]):
+			t.Fatalf("footer %q after a failed open: want the unspent link %q", got, minted[0])
+		}
+		// The link is on the owner's screen only: never in Activity.
+		for _, note := range w.noteList() {
+			if strings.Contains(note.Text, "?t=") {
+				t.Fatalf("the private link reached Activity: %q", note.Text)
+			}
+		}
+		w.Close()
 	}
 }

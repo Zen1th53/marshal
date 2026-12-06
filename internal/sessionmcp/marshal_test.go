@@ -82,14 +82,77 @@ func TestMarshalMCPInvocationConfiguration(t *testing.T) {
 	}
 }
 
-func TestMarshalProviderMatchesConfigureMarshal(t *testing.T) {
+func TestMarshalKnowledgeProviderMatchesConfigureMarshal(t *testing.T) {
 	t.Setenv("MARSHAL_MCP_BINARY", "/bin/sh")
 	for _, provider := range []string{"codex", "claude", "agy", "antigravity", "opencode", "unknown"} {
 		_, _, cleanup, err := ConfigureMarshal(provider, t.TempDir(), []string{"x"}, nil)
 		cleanup()
-		if (err == nil) != MarshalProvider(provider) {
-			t.Fatalf("%s: MarshalProvider=%v but ConfigureMarshal err=%v", provider, MarshalProvider(provider), err)
+		if (err == nil) != MarshalKnowledgeProvider(provider) {
+			t.Fatalf("%s: MarshalKnowledgeProvider=%v but ConfigureMarshal err=%v", provider, MarshalKnowledgeProvider(provider), err)
 		}
+	}
+}
+
+// OpenCode runs the Marshal's own turns with the read-only Marshal MCP
+// server, but that does not make it an eligible reviewer, verifier or final
+// checker: the role set stays as it was.
+func TestOpenCodeRunsMarshalTurnsWithoutBecomingARoleProvider(t *testing.T) {
+	if MarshalProvider("opencode") {
+		t.Fatal("OpenCode became a role provider")
+	}
+	for _, provider := range []string{"codex", "claude", "agy", "antigravity"} {
+		if !MarshalProvider(provider) || !MarshalKnowledgeProvider(provider) {
+			t.Fatalf("%s lost its Marshal MCP support", provider)
+		}
+	}
+}
+
+// The Marshal's OpenCode turn gets the marshal server in
+// OPENCODE_CONFIG_CONTENT, merged into the person's own configuration
+// (inherited from this process when the launch names none); args and the
+// project's own files are untouched.
+func TestOpenCodeMarshalMCPConfiguration(t *testing.T) {
+	t.Setenv("MARSHAL_MCP_BINARY", "/bin/sh")
+	binary, err := filepath.EvalSymlinks("/bin/sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	t.Setenv("OPENCODE_CONFIG_CONTENT", `{"model":"own/model","mcp":{"mine":{"type":"local","command":["true"]}}}`)
+	args, env, cleanup, err := ConfigureMarshal("opencode", root, []string{"run", "prompt"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	if strings.Join(args, " ") != "run prompt" {
+		t.Fatalf("args changed: %q", args)
+	}
+	if len(env) != 1 || !strings.HasPrefix(env[0], "OPENCODE_CONFIG_CONTENT=") {
+		t.Fatalf("env = %q", env)
+	}
+	var config struct {
+		Model string `json:"model"`
+		MCP   map[string]struct {
+			Type    string   `json:"type"`
+			Command []string `json:"command"`
+		} `json:"mcp"`
+	}
+	if err := json.Unmarshal([]byte(strings.TrimPrefix(env[0], "OPENCODE_CONFIG_CONTENT=")), &config); err != nil {
+		t.Fatal(err)
+	}
+	server := config.MCP["marshal"]
+	want := []string{binary, "mcp", "serve", "--stdio", "--project", root, "--role", "marshal"}
+	if config.Model != "own/model" || len(config.MCP["mine"].Command) == 0 || server.Type != "local" || strings.Join(server.Command, "\x00") != strings.Join(want, "\x00") {
+		t.Fatalf("config = %+v", config)
+	}
+	// A configuration the launch names itself wins over the inherited one.
+	_, env, _, err = ConfigureMarshal("opencode", root, nil, []string{`OPENCODE_CONFIG_CONTENT={"model":"named/model"}`, "KEEP=1"})
+	if err != nil || len(env) != 2 || env[0] != "KEEP=1" || !strings.Contains(env[1], `"named/model"`) || strings.Contains(env[1], "own/model") {
+		t.Fatalf("named configuration: %q %v", env, err)
+	}
+	t.Setenv("OPENCODE_CONFIG_CONTENT", "not json")
+	if _, _, _, err := ConfigureMarshal("opencode", root, nil, nil); err == nil {
+		t.Fatal("a malformed configuration was replaced silently")
 	}
 }
 

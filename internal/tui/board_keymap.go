@@ -35,6 +35,10 @@ type boardKey struct {
 	// Listed marks an entry whose Keys describes rather than names a key:
 	// it is typed into a confirmation another key opened.
 	Listed bool
+	// HelpOnly keeps an entry in the help and out of the palette: its Keys
+	// is a key chord the palette cannot send or a typed /command, which a
+	// palette row never shows.
+	HelpOnly bool
 	// Direct says why a confirm key acts at once instead of opening a
 	// confirmation: a key the Board's spec keeps unchanged, or a view key
 	// whose confirmation is still owed. TestBoardKeymapClasses pins the
@@ -100,16 +104,21 @@ var boardKeymap = []boardKey{
 	{Group: "VIEWS", Keys: "7", What: "plan: task graph and plan versions", View: "Plan", Press: pressRune('7'), Class: KeyOpen, ID: "view.plan", Hint: "plan", When: func(w *Workspace) bool { return w.planSrc() != nil && w.hasRun() }, Why: runViewOff("Plan", "There is no plan to show in this session.")},
 	{Group: "VIEWS", Keys: "8  b", What: "architecture and business process", View: "Architecture", Press: pressRune('8'), Class: KeyOpen, ID: "view.architecture", Hint: "architecture", When: func(w *Workspace) bool { return w.archSrc() != nil }, Why: reason("There is no architecture to show in this session.")},
 
-	{Group: "HOME", Keys: "Enter", What: "open the Marshal chat", Press: &KeyEvent{Type: KeyEnter}, Class: KeyOpen, ID: "home.chat", Hint: "chat", When: func(w *Workspace) bool { return w.boardVisible() && !w.anyBodyView() }, Why: reason("Leave the view first: Esc.")},
+	{Group: "HOME", Keys: "Enter", What: "open the Marshal chat", Press: &KeyEvent{Type: KeyEnter}, Class: KeyOpen, ID: "home.chat", Hint: "chat", When: func(w *Workspace) bool { return w.boardVisible() && !w.anyBodyView() && w.boardUI.homePage == "" }, Why: reason("Go home first: Esc. On a page, Enter shows the selected row.")},
 	{Group: "HOME", Keys: "y", What: "do the safe step From you names", Press: pressRune('y'), Class: KeyConfirm, ID: "task.retry", Hint: "yes", Core: true, CoreOrder: 3, CoreKey: "y", CoreLabel: "retry or continue", When: (*Workspace).homeYesReady, Why: reason("Nothing safe to continue now: decide a waiting card here (o) or on the Web Board (w).")},
-	{Group: "HOME", Keys: "w", What: "open the Web Board: every card", Press: pressRune('w'), Class: KeyOpen, ID: "home.web", Hint: "web", When: func(w *Workspace) bool { return w.boardVisible() && !w.anyBodyView() }, Why: reason("Leave the view first: Esc.")},
-	{Group: "HOME", Keys: "o", What: "decide the waiting card", Press: pressRune('o'), Class: KeyOpen, ID: "home.decide", When: (*Workspace).decisionFocusReady, Why: reason("No card waits for you.")},
+	{Group: "HOME", Keys: "w", What: "open the Web Board: every card", Press: pressRune('w'), Class: KeyOpen, ID: "home.web", Hint: "web", When: (*Workspace).boardVisible, Why: reason("The Board is not shown.")},
+	{Group: "HOME", Keys: "o", What: "decide the waiting card", Press: pressRune('o'), Class: KeyOpen, ID: "home.decide", When: func(w *Workspace) bool {
+		_, _, ok := w.decisionFocusTarget("")
+		return w.boardVisible() && ok
+	}, Why: reason("No card waits for you.")},
 	{Group: "HOME", Keys: "r", What: "run: stages, lanes, tasks, Activity", Press: pressRune('r'), Class: KeyOpen, ID: "home.run", Hint: "run", When: homeShown, Why: reason("Leave the view first: Esc.")},
 	{Group: "HOME", Keys: "i", What: "inbox: everything waiting for you", Press: pressRune('i'), Class: KeyOpen, ID: "home.inbox", Hint: "inbox", When: homeShown, Why: reason("Leave the view first: Esc.")},
 	{Group: "HOME", Keys: "c", What: "readiness: checks, providers, limits", Press: pressRune('c'), Class: KeyOpen, ID: "home.ready", Hint: "checks", When: homeShown, Why: reason("Leave the view first: Esc.")},
 	{Group: "HOME", Keys: "e", What: "requirements: edit a line", Press: pressRune('e'), Class: KeyOpen, ID: "home.reqedit", When: func(w *Workspace) bool { return w.currentReq() != nil }, Why: reason("No requirements wait for you.")},
 	{Group: "HOME", Keys: "q", What: "quit; asks first while work runs", Press: pressRune('q'), Class: KeyConfirm, ID: "home.quit", Hint: "quit"},
 	{Group: "HOME", Keys: "Esc", What: "close a view, help", Class: KeyOpen, ID: "board.close", Hint: "esc", When: func(w *Workspace) bool { return w.anyBodyView() || w.boardHelp.Load() }, Why: reason("Nothing is open to close.")},
+	{Group: "HOME", Keys: "Shift+A  Shift+M", What: "new project: Auto or Manual work", HelpOnly: true, Class: KeyConfirm, ID: "home.workmode"},
+	{Group: "MANUAL", Keys: "/marshal <step>", What: "Manual: build review merge close", Listed: true, HelpOnly: true, Command: "/marshal", Class: KeyOpen, ID: "manual.stages"},
 	{Group: "BOARD", Keys: "d", What: "project diff", Command: "/diff", Class: KeyOpen, ID: "task.diff", Hint: "diff"},
 	{Group: "BOARD", Keys: "a", What: "project architecture in the browser", Command: "/marshal architecture", Class: KeyOpen, ID: "architecture.browse", Core: true, CoreOrder: 2, CoreKey: "a", CoreLabel: "open the architecture"},
 
@@ -127,7 +136,7 @@ var boardKeymap = []boardKey{
 	{Group: "MARSHAL", Keys: "/", What: "command; /notify on|off alerts", Class: KeyOpen, ID: "command.line", Hint: "command"},
 	{ID: "palette", Group: "MARSHAL", Keys: "space  Ctrl+K", What: "all actions; type to filter", Hint: "actions", Class: KeyOpen},
 	{Group: "MARSHAL", Keys: "?", What: "this help", Press: pressRune('?'), Class: KeyOpen, ID: "help", Hint: "help", Core: true, CoreOrder: 8, CoreKey: "?", CoreLabel: "help"},
-	{Group: "MARSHAL", Keys: "Ctrl+X", What: "stop all workers; Marshal stays", Command: "/stop all", Class: KeyConfirm, Direct: "spec: ^X unchanged, one key stops all workers (Decision 9)", ID: "workers.stop", Core: true, CoreOrder: 6, CoreKey: "Ctrl+X", CoreLabel: "stop all workers"},
+	{Group: "MARSHAL", Keys: "Ctrl+X", What: "stop all workers (2×); Marshal stays", Command: "/stop all", Class: KeyConfirm, Direct: "spec: ^X on the Board asks once, a second ^X stops all workers; panes keep their own ^X", ID: "workers.stop", Core: true, CoreOrder: 6, CoreKey: "Ctrl+X", CoreLabel: "stop all workers"},
 	{Group: "MARSHAL", Keys: "Ctrl+C", What: "interrupt; twice to exit", Class: KeyConfirm, Direct: "spec: ^C unchanged, it interrupts; a second press exits", ID: "interrupt"},
 
 	{Group: "FUNCTION KEYS", Keys: "F1", What: "help overview", Command: "/help", Class: KeyOpen, ID: "fkey.help"},
@@ -214,6 +223,9 @@ func boardAction(id string) (boardKey, bool) {
 func boardPaletteActions(w *Workspace) []PaletteAction {
 	var views, keys []PaletteAction
 	for _, k := range boardKeymap {
+		if k.HelpOnly {
+			continue
+		}
 		a := k.action()
 		if w != nil {
 			if ok, why := k.available(w); !ok {
@@ -664,7 +676,9 @@ func (w *Workspace) handleBlockedBoardKey(event KeyEvent) (handled, exit bool) {
 		w.retryLaunchCheck()
 		return true, false
 	case event.Type == KeyRune && event.Rune == 'q':
-		return true, true
+		// A q read from the terminal asks first: a typed word never quits.
+		w.requestQuitKey(context.Background(), event)
+		return true, w.commandExitRequested()
 	case event.Type == KeyRune && event.Rune == '?', event.Type == KeyF1:
 		// Help keeps its normal meaning while blocked.
 		return false, false

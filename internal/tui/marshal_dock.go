@@ -601,7 +601,10 @@ func chatModelArg(args []string) string {
 func modelDisplayName(id string) (long, short string) {
 	var clean strings.Builder
 	for _, r := range id {
-		if clean.Len() < 40 && (r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '.') {
+		// '/' separates an OpenCode provider from its model
+		// ("opencode/deepseek-v4.1-flash-free"); dropping it ran the two
+		// names together.
+		if clean.Len() < 40 && (r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '.' || r == '/') {
 			clean.WriteRune(r)
 		}
 	}

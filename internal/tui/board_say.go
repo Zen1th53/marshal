@@ -146,8 +146,22 @@ func (w *Workspace) sayToMarshal(ctx context.Context, text string) int {
 
 // noticeToMarshal sends a message the runtime wrote itself (not the
 // owner's words) through the same path; Activity and the docked chat label
-// it as from the runtime, never as "you".
+// it as from the runtime, never as "you". In the default edition's Manual
+// mode nothing is sent: the chat is the owner's own CLI, and a turn the
+// runtime types there would read as his (in the provider's terminal every
+// turn counts as the owner's). The Activity, the Board and the Marshal's
+// inbox carry the information instead.
 func (w *Workspace) noticeToMarshal(ctx context.Context, text string) {
+	if w.manualChatFree(ctx) {
+		return
+	}
+	_ = w.sayAs(ctx, text, true)
+}
+
+// ownerNoticeToMarshal forwards something the owner just asked for on
+// another surface (the architecture page) to the Marshal chat. It is sent
+// in every mode: it is the owner's own request, worded by the runtime.
+func (w *Workspace) ownerNoticeToMarshal(ctx context.Context, text string) {
 	_ = w.sayAs(ctx, text, true)
 }
 
@@ -191,6 +205,12 @@ func (w *Workspace) sayAs(ctx context.Context, text string, runtime bool) int {
 	// being sent.
 	bg := w.workers.context()
 	if tr != nil {
+		if runtime && w.holdManualNotice(ctx, turn) {
+			// Sent when the running turn ends (releaseHeldNotice); it
+			// stays "sending" until then.
+			w.sayNote(echo)
+			return id
+		}
 		if durable, ok := tr.(*chattransport.Durable); ok && w.executionHost == nil {
 			if err := durable.Prepare(turn); err != nil {
 				echo.State, echo.Why = sayFailed, err.Error()

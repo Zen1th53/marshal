@@ -9,6 +9,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/auth"
@@ -41,13 +42,18 @@ func (w *Workspace) browserAccepted(state json.RawMessage) {
 	w.browserContract = nil
 	w.browserContractMu.Unlock()
 
+	// Where the owner pressed Accept: the Board's card or the page.
+	where := "in the browser"
+	if _, board := boardAccepts.LoadAndDelete(w); board {
+		where = "on the Board"
+	}
 	var b strings.Builder
 	if manual && (binding == nil || binding.Ref == "") {
 		w.manualBrowserAccepted(state)
 		return
 	}
 	if !manual {
-		fmt.Fprintf(&b, "The owner accepted architecture rev %d in the browser.\n", n)
+		fmt.Fprintf(&b, "The owner accepted architecture rev %d %s.\n", n, where)
 	}
 	if !manual && len(decoded.Builders) == 0 {
 		b.WriteString("Builders: Auto for every part.\n")
@@ -64,7 +70,22 @@ func (w *Workspace) browserAccepted(state json.RawMessage) {
 		fmt.Fprintf(&b, "Builders: %s.\n", strings.Join(parts, ", "))
 	}
 	if binding != nil && binding.Ref != "" {
-		fmt.Fprintf(&b, "Recorded owner instruction for the project contract. instruction_ref=%s; contract_id=%s; revision=%d; digest=%s. Answer the pending project-contract Decision for exactly this contract with allow.\n", binding.Ref, binding.ID, binding.Revision, binding.Digest)
+		// The owner's Accept applies the contract itself: the Marshal is
+		// never asked to decide what only the owner accepts.
+		ctx, cancel := context.WithTimeout(w.workers.context(), 30*time.Second)
+		applied, applyErr := w.applyOwnerAcceptedContract(ctx)
+		cancel()
+		fmt.Fprintf(&b, "Recorded owner instruction for the project contract. instruction_ref=%s; contract_id=%s; revision=%d; digest=%s. ", binding.Ref, binding.ID, binding.Revision, binding.Digest)
+		switch {
+		case applied:
+			b.WriteString("MARSHAL applied it: it is the accepted architecture now. No decision is needed from you.\n")
+		case applyErr != nil:
+			w.logTUIError("apply the owner's architecture Accept", applyErr)
+			w.RecordActivity("Your Accept is saved, but the architecture could not be applied yet: " + architectureCause(applyErr) + " MARSHAL tries again when the Marshal sends the summary again or Marshal restarts.")
+			b.WriteString("MARSHAL could not apply it yet. Read marshal_project_contract_receipt; resubmit the identical contract if it is not accepted. No decision is needed from you.\n")
+		default:
+			b.WriteString("MARSHAL applies it as soon as that exact draft is submitted. No decision is needed from you.\n")
+		}
 	}
 	if !manual {
 		b.WriteString("Continue: plan and launch now.\n")
@@ -88,7 +109,7 @@ func (w *Workspace) browserAccepted(state json.RawMessage) {
 	}
 	w.clearAnswer(architectureOpening)
 	w.clearAnswer(architectureOpened)
-	w.RecordActivity(fmt.Sprintf("Architecture accepted in the browser (rev %d).", n))
+	w.RecordActivity(fmt.Sprintf("Architecture accepted %s (rev %d).", where, n))
 	if !manual {
 		w.planning.Store(true)
 	}
@@ -132,7 +153,7 @@ const architectureOpening = "Opening the architecture in your browser…"
 
 // architectureOpened is the footer answer once the browser was asked to open
 // the page; it stays until the owner accepts or does something else.
-var architectureOpened = "The architecture is open in your browser. No page? Press a again to reopen it."
+var architectureOpened = "The architecture is open in your browser. No page? Press o: its card shows the link."
 
 // architectureNoBrowser is the footer answer when no browser could be opened.
 var architectureNoBrowser = "Your browser could not be opened. The architecture card shows the link: press c on it to copy it."
@@ -239,6 +260,11 @@ func architectureCause(err error) string {
 }
 
 func (w *Workspace) manualBrowserAccepted(_ json.RawMessage) {
+	// Accepted: the Board's card for it goes away.
+	m := w.marshalSession()
+	m.mu.Lock()
+	m.manualArchitecture = nil
+	m.mu.Unlock()
 	w.RecordActivity("Architecture accepted. Use /marshal tasks to prepare tasks.")
 	w.wakeArch()
 	w.requestRepaint()

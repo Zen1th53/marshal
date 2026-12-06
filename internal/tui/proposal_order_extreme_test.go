@@ -9,10 +9,12 @@ import (
 	"errors"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/architecturereview"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/marshal"
 )
@@ -94,7 +96,8 @@ func TestManualChatProposalStagesAndOrders(t *testing.T) {
 
 	// Architecture with no goal, requirements or design opens the review.
 	r := mustSubmitChat(t, w, l, architecture)
-	if r.State != "applied" || !strings.Contains(r.Reason, "architecture started") {
+	// The stage's own result comes back in the receipt when it is ready in time.
+	if r.State != "applied" || !strings.Contains(r.Reason, "Architecture review is ready") {
 		t.Fatalf("architecture stage receipt = %+v", r)
 	}
 	orderWaitFor(t, "the architecture review", func() bool {
@@ -114,10 +117,22 @@ func TestManualChatProposalStagesAndOrders(t *testing.T) {
 		t.Fatalf("duplicate stage = %+v", again)
 	}
 
-	// A code change ordered in chat becomes an approved task whose build starts.
-	r = mustSubmitChat(t, w, l, order)
-	if r.State != "applied" || !strings.Contains(r.Reason, "build started") {
+	// A code change ordered in chat becomes an approved task in a run of
+	// its own, and its build starts at once: no provider check (a model
+	// call nobody asked for) runs first. The reply names merge as the way
+	// onto the owner's branch, with review optional, never a required chain.
+	r, err := submitChat(t, w, l, order)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.State != "applied" || !strings.Contains(r.Reason, "added to a new run and a worker is building it now") || !strings.Contains(r.Reason, "a review first is optional") ||
+		strings.Contains(r.Reason, "could not be checked") || strings.Contains(r.Reason, "RUN-") || strings.Contains(r.Reason, "exit_code") || strings.Contains(r.Reason, "then merge it") {
 		t.Fatalf("order receipt = %+v", r)
+	}
+	// The proposal journal settles with the receipt: left pending, a later
+	// recovery pass recorded the applied order as rejected.
+	if outcome, err := w.store.MCPProposalLegacyOutcome(ctx, w.projectID, r.OccurrenceID); err != nil || outcome != "applied" {
+		t.Fatalf("order journal outcome = %q, %v; want applied", outcome, err)
 	}
 	m := w.marshalSession()
 	m.mu.Lock()
@@ -130,15 +145,27 @@ func TestManualChatProposalStagesAndOrders(t *testing.T) {
 	if err != nil || len(run.Tasks) != 1 || run.Tasks[0].PlanTaskID != "order-1" || run.State == marshal.Drafting {
 		t.Fatalf("order run = %+v, %v", run, err)
 	}
-	orderWaitFor(t, "the build to run", func() bool {
-		out := orderLastOutput(w)
-		return strings.Contains(out, "Order build order-1") || strings.Contains(out, "Build finished")
-	})
+	// The build ends on its own (the fake codex makes no change); its
+	// outcome reaches the Activity, and no provider check ever ran.
+	orderWaitFor(t, "the build's outcome", func() bool { return strings.Contains(orderLastOutput(w), "order-1") })
+	if out := orderLastOutput(w); strings.Contains(out, "Checking codex") {
+		t.Fatalf("activity = %q", out)
+	}
 
 	// A source that is not the bound live Marshal is refused.
 	w.revokeProposalLease(l)
 	if _, err := submitChat(t, w, l, strings.Replace(order, "order-1", "order-2", 1)); err == nil {
 		t.Fatal("unbound source placed an order")
+	}
+}
+
+// A build the chat asked for names merge as the way onto the owner's branch
+// and offers review only as optional, never as the required next step.
+func TestManualChatBuildReplyNamesMergeNotReview(t *testing.T) {
+	got := manualBuildStartedReply("order-1")
+	if !strings.Contains(got, `"stage":"merge","task_id":"order-1"`) || !strings.Contains(got, "a review first is optional") ||
+		strings.Contains(got, "review it (") || strings.Contains(got, `"stage":"review"`) {
+		t.Fatalf("build reply = %q", got)
 	}
 }
 
@@ -191,7 +218,9 @@ func TestManualChatOrderNeedsOwnerTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := mustSubmitChat(t, w, l, `{"submission_id":"own-1","proposal":{"action":"stage","stage":"check"}}`)
-	if r.State != "applied" || !strings.Contains(r.Reason, "check started") {
+	// The stage is taken and answered with its result, in plain words: here
+	// there is no run to check yet.
+	if r.State != "rejected" || !strings.Contains(r.Reason, "There is no open run yet") {
 		t.Fatalf("owner turn stage = %+v", r)
 	}
 
@@ -205,7 +234,15 @@ func TestManualChatOrderNeedsOwnerTurn(t *testing.T) {
 		t.Fatal("an undelivered notice ended the owner's turn")
 	}
 	tr.fail = false
-	w.noticeToMarshal(ctx, "Task T1 handed in.")
+	// In Manual the runtime types no notice of its own; a request the owner
+	// made on the architecture page is still forwarded, as a runtime turn.
+	w.ownerNoticeToMarshal(ctx, "The owner sent a request from the architecture page.")
+	// In Manual the notice waits for the owner's running turn to end
+	// (holdManualNotice), then starts a turn of its own.
+	if !w.marshalTurnFromOwner() {
+		t.Fatal("a notice took over the owner's running turn")
+	}
+	w.applyChatEvent(chattransport.Event{Kind: chattransport.EventResult})
 	orderWaitFor(t, "the notice turn", func() bool { return !w.marshalTurnFromOwner() })
 	refused("notice turn")
 }
@@ -224,3 +261,163 @@ func (r *recordingTransport) Send(context.Context, chattransport.Turn) error {
 
 func (r *recordingTransport) Close() error      { return nil }
 func (r *recordingTransport) SessionID() string { return "" }
+
+// A chat stage that outlasts its tool call still answers in time: the wait
+// ends before the call's own deadline, so the Marshal gets the "still runs"
+// receipt (not a transport error) while the stage carries on, and a retry
+// is answered from that receipt instead of running the stage again.
+func TestManualChatStageAnswersBeforeTheCallDeadline(t *testing.T) {
+	w, l := manualChatLease(t)
+	enableManualPlanningForTest(t, w)
+	calls := manualTestModel(t, w)
+	// The planning turn takes longer than the tool call may last.
+	slow := strings.TrimSuffix(calls, ".calls")
+	script, err := os.ReadFile(slow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	script = []byte(strings.Replace(string(script), "prompt=$(cat)\n", "prompt=$(cat)\nsleep 4\n", 1))
+	if err := os.WriteFile(slow, script, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	margin := chatCallMargin
+	chatCallMargin = time.Second
+	t.Cleanup(func() { chatCallMargin = margin })
+	w.noteMarshalTurn("owner-turn", true)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 2500*time.Millisecond)
+	defer cancel()
+	raw := `{"submission_id":"plan-slow","proposal":{"action":"stage","stage":"plan","value":"Document the interface"}}`
+	out, err := w.handleProposalMCP(ctx, l, "submit", json.RawMessage(raw))
+	if err != nil {
+		t.Fatalf("the call failed instead of answering that the stage still runs: %v", err)
+	}
+	if ctx.Err() != nil {
+		t.Fatal("the answer came after the call's deadline")
+	}
+	var r proposalMCPReceipt
+	if err := json.Unmarshal(out, &r); err != nil {
+		t.Fatal(err)
+	}
+	if r.State != "applied" || !strings.Contains(r.Reason, "still runs") {
+		t.Fatalf("receipt = %+v", r)
+	}
+	// The stage carries on and finishes in the background.
+	orderWaitFor(t, "the planning turn", func() bool {
+		got, _ := os.ReadFile(calls)
+		return string(got) == "plan\n"
+	})
+}
+
+func TestChatCallWaitFitsTheCallDeadline(t *testing.T) {
+	if got := chatCallWait(context.Background(), 45*time.Second); got != chatCallNoDeadlineWait {
+		t.Fatalf("no deadline: %v", got)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if got := chatCallWait(ctx, 45*time.Second); got > 30*time.Second-chatCallMargin || got < 20*time.Second {
+		t.Fatalf("30s call: %v", got)
+	}
+	if got := chatCallWait(ctx, time.Second); got != time.Second {
+		t.Fatalf("a shorter wait is kept: %v", got)
+	}
+	short, cancelShort := context.WithTimeout(context.Background(), time.Second)
+	defer cancelShort()
+	if got := chatCallWait(short, 45*time.Second); got != 0 {
+		t.Fatalf("a call shorter than the margin: %v", got)
+	}
+}
+
+// A Manual architecture ordered in the chat is prepared without a browser
+// and has no project contract behind it, yet the owner accepts it in the
+// terminal: its card is on the Board, o focuses it and Enter twice runs the
+// review's own Accept. Once accepted, the card goes away.
+func TestManualChatArchitectureIsAcceptedOnTheBoard(t *testing.T) {
+	w, l := manualChatLease(t)
+	enableManualPlanningForTest(t, w)
+	manualTestModel(t, w)
+	w.noteMarshalTurn("owner-turn", true)
+	r := mustSubmitChat(t, w, l, `{"submission_id":"arch-o","proposal":{"action":"stage","stage":"architecture","value":"Document the interface"}}`)
+	if r.State != "applied" || !strings.Contains(r.Reason, "Architecture review is ready") {
+		t.Fatalf("architecture stage receipt = %+v", r)
+	}
+	var gate ownerGate
+	orderWaitFor(t, "the architecture card", func() bool {
+		for _, g := range w.ownerGates(nil) {
+			if g.kind == decisionArchitecture {
+				gate = g
+				return true
+			}
+		}
+		return false
+	})
+	if gate.contractDigest != "" || !strings.HasPrefix(gate.key, "architecture:manual:") {
+		t.Fatalf("gate = %+v", gate)
+	}
+	var accepted atomic.Int32
+	orig := architectureSessionAccept
+	t.Cleanup(func() { architectureSessionAccept = orig })
+	architectureSessionAccept = func(_ context.Context, s *app.ArchitectureReviewSession, shown *app.ArchitectureView) (json.RawMessage, error) {
+		if s.URL != w.architectureLink() {
+			t.Errorf("accepted another review: %s", s.URL)
+		}
+		// Bound to what the review showed at the first Enter.
+		if now, ok := s.Shown(); shown == nil || !ok || *shown != now {
+			t.Errorf("the Accept is not bound to what the card showed: %v", shown)
+		}
+		accepted.Add(1)
+		w.manualBrowserAccepted(nil) // the review's own hook after a saved Accept
+		return nil, nil
+	}
+	// The Board is on screen.
+	w.mu.Lock()
+	w.screen = NewScreen(NewTerminal(strings.NewReader(""), &strings.Builder{}))
+	w.homeBoard = true
+	w.mu.Unlock()
+	if !w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: 'o'}) || w.boardUI.decisionFocus != focusDecision {
+		t.Fatalf("o did not focus the architecture card: %q", orderLastOutput(w))
+	}
+	w.handleBoardKey(KeyEvent{Type: KeyEnter})
+	if accepted.Load() != 0 {
+		t.Fatal("one Enter accepted")
+	}
+	w.handleBoardKey(KeyEvent{Type: KeyEnter})
+	orderWaitFor(t, "the Accept", func() bool { return accepted.Load() == 1 })
+	orderWaitFor(t, "the card to go", func() bool {
+		for _, g := range w.ownerGates(nil) {
+			if g.kind == decisionArchitecture {
+				return false
+			}
+		}
+		return true
+	})
+}
+
+// An Accept armed on one review is refused when another replaced it before
+// the second Enter: the owner accepts only what the card showed.
+func TestArmedArchitectureAcceptRefusesAReplacedReview(t *testing.T) {
+	w, l := manualChatLease(t)
+	enableManualPlanningForTest(t, w)
+	manualTestModel(t, w)
+	w.noteMarshalTurn("owner-turn", true)
+	mustSubmitChat(t, w, l, `{"submission_id":"arch-r","proposal":{"action":"stage","stage":"architecture","value":"Document the interface"}}`)
+	var gate ownerGate
+	orderWaitFor(t, "the architecture card", func() bool {
+		for _, g := range w.ownerGates(nil) {
+			if g.kind == decisionArchitecture {
+				gate = g
+				return true
+			}
+		}
+		return false
+	})
+	armed := w.armArchitecture(gate)
+	if armed == nil {
+		t.Fatal("nothing armed on the open review")
+	}
+	other := *armed
+	other.session = &app.ArchitectureReviewSession{}
+	if err := w.acceptArchitectureSession(t.Context(), gate, &other); !errors.Is(err, architecturereview.ErrChangedSinceShown) {
+		t.Fatalf("accept on a replaced review: %v", err)
+	}
+}

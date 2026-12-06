@@ -105,6 +105,22 @@ const fixtureArchitectureLink = "http://127.0.0.1:37667/?token=7964abcd462b"
 
 // withArchitectureLink gives w a live review session with a fixture link:
 // the link is held by the session only, never read from a file.
+// withShownArchitecture opens the fixture review for the architecture card
+// and makes it answer what it shows, so Enter can arm the Accept on it.
+func withShownArchitecture(t *testing.T, w *Workspace) {
+	t.Helper()
+	withArchitectureLink(w)
+	m := w.marshalSession()
+	m.mu.Lock()
+	m.architecture.SourceContractDigest = walkContract().Digest
+	m.mu.Unlock()
+	orig := architectureSessionShown
+	t.Cleanup(func() { architectureSessionShown = orig })
+	architectureSessionShown = func(*app.ArchitectureReviewSession) (app.ArchitectureView, bool) {
+		return app.ArchitectureView{}, true
+	}
+}
+
 func withArchitectureLink(w *Workspace) {
 	m := w.marshalSession()
 	m.mu.Lock()
@@ -118,8 +134,8 @@ func sketched(b vm.Board) bool { return b.Decision != nil && len(b.Decision.Node
 
 // The architecture waiting for the owner is the decision card: its title,
 // what the project covers, the parts this goal changes marked, and the keys
-// the authority rules allow. On a desktop the browser opens, so no link is
-// printed; Enter is not offered because only the browser accepts.
+// the authority rules allow. With no review page up there is no link yet,
+// and no Accept here: a opens the review first.
 func TestDecisionCardArchitectureWithDisplay(t *testing.T) {
 	displaySeams(t, "darwin", nil)
 	w := architectureWorkspace(t)
@@ -147,7 +163,7 @@ func TestDecisionCardArchitectureWithDisplay(t *testing.T) {
 		t.Fatalf("a desktop got the no-display link: %v %q", d.NoDisplay, d.Link)
 	}
 	// No review page is up yet, so there is no link to copy (no file holds
-	// one).
+	// one), and nothing shown that Enter could accept: a opens it first.
 	if got := keyNames(d.Actions); !slices.Equal(got, []string{"a open in browser", "k comment"}) {
 		t.Fatalf("actions %q", got)
 	}
@@ -205,13 +221,22 @@ func TestDecisionCardSaysTheSelfApprovalWasRefused(t *testing.T) {
 	}
 }
 
-// The architecture card's keys: a opens the browser, Enter never accepts
-// (the Board says where to), Esc puts it off until another decision waits.
+// The architecture card's keys: one Enter only arms the Accept and another
+// key cancels it, a opens the browser, Esc puts it off until another
+// decision waits.
 func TestDecisionCardKeys(t *testing.T) {
 	displaySeams(t, "darwin", nil)
 	w := architectureWorkspace(t)
-	if !w.handleV2CardKey(KeyEvent{Type: KeyEnter}) || !strings.Contains(lastOutput(w), "Only you can accept the architecture, in the browser") {
+	// With no review open, Enter arms nothing: nothing was shown.
+	if !w.handleV2CardKey(KeyEvent{Type: KeyEnter}) || !strings.Contains(lastOutput(w), "No architecture review is open") || w.v2PlanArmed() != "" {
+		t.Fatalf("Enter with no review: %q", lastOutput(w))
+	}
+	withShownArchitecture(t, w)
+	if !w.handleV2CardKey(KeyEvent{Type: KeyEnter}) || !strings.Contains(lastOutput(w), "Press Enter again a moment later to accept") {
 		t.Fatalf("Enter: %q", lastOutput(w))
+	}
+	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'x'}) || !strings.Contains(lastOutput(w), "Not accepted") {
+		t.Fatalf("another key did not cancel the armed Accept: %q", lastOutput(w))
 	}
 	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'a'}) || !strings.Contains(lastOutput(w), "architecture") || strings.Contains(lastOutput(w), "Only you") {
 		t.Fatalf("a did not open the architecture: %q", lastOutput(w))
@@ -350,8 +375,11 @@ func TestPausedCardRawErrorAndStop(t *testing.T) {
 	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'd'}) || lastOutput(w) != "Raw error: agy: RESOURCE_EXHAUSTED 429 quota" {
 		t.Fatalf("d: %q", lastOutput(w))
 	}
-	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'x'}) || !slices.Equal(*ran, []string{"/marshal stop"}) {
-		t.Fatalf("x ran %q", *ran)
+	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'x'}) || len(*ran) != 0 {
+		t.Fatalf("x ran %q before it asked", *ran)
+	}
+	if !w.handleV2CardKey(KeyEvent{Type: KeyEnter}) || !slices.Equal(*ran, []string{"/marshal stop"}) {
+		t.Fatalf("x then Enter ran %q", *ran)
 	}
 }
 

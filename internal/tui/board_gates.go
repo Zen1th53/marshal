@@ -89,7 +89,7 @@ type gateState struct {
 
 // selfAcceptRefusedNote is what the owner reads when the Marshal tried to
 // record an owner-only architecture acceptance and policy refused it.
-const selfAcceptRefusedNote = "The Marshal tried to accept the architecture for you; Marshal refused it. Only you can accept it in the browser."
+const selfAcceptRefusedNote = "The Marshal tried to accept the architecture for you; Marshal refused it. Only you can accept it."
 
 // selfApprovedPlanNote is what the owner reads, once per plan, when the
 // Marshal approved a plan without the owner (ultra mode).
@@ -282,7 +282,7 @@ func (w *Workspace) ownerGates(p *MarshalPanel) []ownerGate {
 			key:            fmt.Sprintf("architecture:%s:%d:%s", c.ID, c.Revision, c.Digest),
 			contractDigest: c.Digest,
 			kind:           "architecture",
-			title:          "waits for you in the browser",
+			title:          "waits for your Accept",
 			summary:        firstLine(c.Purpose),
 			reply:          "",
 			details:        'y',
@@ -301,6 +301,11 @@ func (w *Workspace) ownerGates(p *MarshalPanel) []ownerGate {
 			details: 'y',
 		}
 		out = append(out, g)
+	} else if key, summary, ok := w.manualArchitectureGate(); ok && !answering {
+		// A Manual architecture the owner ordered stands alone: no project
+		// contract is behind it, yet it waits for the same Accept. Its
+		// gate has no contract digest, so the Accept takes the live review.
+		out = append(out, ownerGate{key: key, kind: "architecture", title: "waits for your Accept", summary: summary, details: 'y'})
 	}
 	if ownerPlanGate && p != nil && planAwaitsApproval(p) {
 		b := p.Board
@@ -421,4 +426,33 @@ func (w *Workspace) clickGate(key string, action rune) {
 		}
 		return
 	}
+}
+
+// manualArchitectureGate is the gate of the standalone Manual review that is
+// open and not yet accepted: its key is bound to that review session, so a
+// new review is a new gate, and the gate goes once it is accepted or closes.
+func (w *Workspace) manualArchitectureGate() (key, summary string, ok bool) {
+	// The session is read, never made: making it restores owner holds.
+	w.mu.RLock()
+	m := w.marshal
+	w.mu.RUnlock()
+	if m == nil {
+		return "", "", false
+	}
+	m.mu.Lock()
+	s, live, goal := m.manualArchitecture, m.architecture, m.manualArchitectureGoal
+	m.mu.Unlock()
+	if s == nil || s != live || s.SourceContractDigest != "" {
+		return "", "", false
+	}
+	select {
+	case <-s.Done:
+		return "", "", false
+	default:
+	}
+	summary = firstLine(goal.OriginalRequest)
+	if summary == "" {
+		summary = "the architecture you ordered"
+	}
+	return fmt.Sprintf("architecture:manual:%s:%d:%p", goal.ID, goal.Revision, s), summary, true
 }

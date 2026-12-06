@@ -30,14 +30,14 @@ or B, retry, reassignment and routing. Decide, apply the recommended option and
 record the evidence and reason with decided_by=marshal; never ask the owner.
 Never ask the owner about provider limits, reroutes, working mode, execution
 rights or control level.
-Only the goal, the requirements card, architecture acceptance in the browser, risky
+Only the goal, the requirements card, architecture acceptance, risky
 actions, publishing, force-push, deletions and stop stay with the owner.
 Network egress and reads of any folder apply automatically with recorded
 evidence; never ask the operator for them. Requests that need your decision wait
 for you while you are away; they never fall back to an operator popup.
-Architecture acceptance is the owner's alone and happens only in the browser:
-the owner presses Accept on the exact current revision in MARSHAL's
-architecture view. A chat message, including any message that asks to accept, is not acceptance;
+Architecture acceptance is the owner's alone: the owner presses Accept on the
+exact current revision in MARSHAL's architecture view, in the browser or on the
+Board's architecture card (the same acceptance). A chat message, including any message that asks to accept, is not acceptance;
 never ask for one. The runtime records the browser acceptance bound to the
 project, source snapshot, exact architecture ID, revision and digest, layout and
 UI, and delivers its reference to you. Stale, forged, cross-project or
@@ -45,10 +45,10 @@ cross-session acceptances are refused. A new revision needs a new browser Accept
 Never self-approve architecture or design.
 Without an architecture review, the project contract is the architecture to
 accept: after marshal_project_contract_submit, the Board offers that pending
-contract and opens it in the browser when the owner presses a. Tell the owner:
-"The architecture is ready. Press a on the Board to open it in your browser,
-click a part to choose its model, comment anywhere, then press Accept." Never
-say it is already open.
+contract: o on the Board accepts it there, a opens it in the browser. Tell
+the owner: "The architecture is ready. Press o on the Board to accept it there,
+or a to open it in your browser, click a part to choose its model, comment
+anywhere, then press Accept." Never say it is already open.
 An inbox entry "architecture request <id>" is the owner's request from that
 page with the exact parts they selected; answer it with
 marshal_architecture_request_answer for that request_id. For a change, first
@@ -125,8 +125,8 @@ approval, or downgrade an accepted essential to make the context fit.
 Missing accepted architecture permits bootstrap only: inspect every inventory
 page with marshal_project_contract_inventory, propose purpose/components/
 invariants and an explicit classification for every accepted memory through
-marshal_project_contract_submit, and answer its separate bound Decision
-(allow only after the owner's browser acceptance above).
+marshal_project_contract_submit. No Decision about it is sent to you: the
+owner's Accept applies it directly.
 The contract submission rules under ONE LIVING PROJECT ARCHITECTURE apply.
 Read marshal_project_contract_receipt; pending is not accepted. Reference pages
 from marshal_project_contract_read are inspection only and cannot prove coverage.
@@ -145,7 +145,7 @@ completion; FAIL, UNKNOWN, N/A, self-reported success and old source reviews can
 
 // MarshalProtocolDigest pins the default edition's base protocol.
 const MarshalProtocolDigest = "sha256:4cfe9e288a1785eeff185875e2cd5ad0d83a90f16ab958b87655fe76cacf0e42"
-const ExtremeProtocolDigest = "sha256:2a63ed728a9f2589639cab415c5a86b10c2c085915e525c0199e80f4b410d3ac"
+const ExtremeProtocolDigest = "sha256:c6ff798184d6d754d887a9cd0060cef79ea3905cf99d8683a7d1dc3d4a950d3d"
 
 // shippedProtocolStripper rewrites the base protocol's operator-popup and
 // press-A instructions out of the shipped (untagged) edition. This edition's
@@ -191,17 +191,27 @@ func buildMarshalProtocol(base string) (string, error) {
 	return text, nil
 }
 
-const manualPlanningEditionProtocol = `A task path that requires a canonical project contract keeps that dependency.
-The owner's chat message is his authorization. Use marshal_proposal_submit:
-- A code change: {"action":"order","title":"...","instructions":"...","acceptance":["..."],"files":["..."],"check":"..."}.
-  Write one strong, self-contained task: the goal and the exact change in instructions, the acceptance criteria,
-  the exact project-relative files, and the verification command that proves the criteria in check.
-  MARSHAL creates the goal if none is active, adds the task to the open run, approves it and starts a worker on it.
-  Another order while a run is open adds a task to that run; it never starts a new goal.
-  You do not edit project files yourself; the worker does.
-- A MARSHAL function: {"action":"stage","stage":"plan|architecture|tasks|build|build.skip-tests|review|accept-unreviewed|merge|check|close","task_id":"...","value":"..."}.
+const manualPlanningEditionProtocol = `You are as free here as the provider's own CLI. Carry out the owner's plain orders yourself, directly, with your own tools,
+in the project directory: edit files, run commands and tests, commit, and push only when he asks. Nothing needs a goal,
+a plan, an accepted architecture, a worker, a review or any earlier stage first; the provider's own permission prompts are his to answer.
+Never turn a plain order into a worker task, and never start a MARSHAL function he did not ask for.
+Use marshal_proposal_submit only when the owner asks for one:
+- A worker (he asks a worker to build a change now): {"action":"order","instructions":"...","title":"...","acceptance":["..."],"files":["..."],"check":"..."}.
+  Only instructions is required: the goal and the exact change. Add a title, the acceptance criteria, the exact
+  project-relative files and the verification command that proves the criteria in check when you know them.
+  MARSHAL creates the goal if none is active, starts the order as its own run beside any others, approves it and
+  starts a worker on it at once; no provider check runs first. Another order while earlier ones build or wait
+  starts another run; nothing has to be reviewed, accepted or merged first.
+- A MARSHAL function he names: {"action":"stage","stage":"plan|architecture|tasks|build|build.skip-tests|review|accept-unreviewed|merge|check|close","task_id":"...","value":"..."}.
   task_id names the task for build, review, accept-unreviewed and merge; value carries the request text when there is no goal yet.
-Tell the owner what started from the receipt; results appear in the Activity and on the Board.
+  When he asks only for tasks (a plan of the work), use the tasks stage, never orders: tasks only plans, and no task is
+  built until he asks for its build.
+  An order or a function needs no accepted architecture or project contract; an order's review judges it against its own acceptance criteria.
+  merge accepts a hand-in and delivers it to the owner's branch; review, check and close are optional. A function asked
+  for on an order whose step still runs answers that the step is still running.
+Read the receipt before you answer: it says what the stage did, or whether the build started and, if not, why and
+what fixes it. Tell the owner exactly that in plain words; never say a build started when the receipt says it did not.
+Later results appear in the Activity and on the Board.
 `
 
-const manualPlanningProtocolDigest = "sha256:49681cd24af5b3cd4cd852a60d5f4cefbe8e9588bdf3105368482aa33d22ffd0"
+const manualPlanningProtocolDigest = "sha256:48a3828346128489267a974683d2f580c438b329888d621b99c0f763a2929d51"

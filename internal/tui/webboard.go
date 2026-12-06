@@ -86,10 +86,18 @@ var (
 )
 
 // webOpenAtStart reports whether the Board opens the browser on the Web
-// Board when it starts: yes, unless MARSHAL_WEB_OPEN=0 (the Web Board still
-// starts; w opens it).
+// Board when it starts. It does not, unless the owner asked for it: the
+// web-auto-open preference set to on, or MARSHAL_WEB_OPEN=1. A launch never
+// opens a tab in the owner's browser uninvited; the Web Board still starts
+// and w opens it.
 func webOpenAtStart() bool {
-	return strings.TrimSpace(v2Getenv("MARSHAL_WEB_OPEN")) != "0" && settingscatalog.UserPreference("web-auto-open") != "off"
+	switch strings.TrimSpace(v2Getenv("MARSHAL_WEB_OPEN")) {
+	case "0":
+		return false
+	case "1":
+		return true
+	}
+	return settingscatalog.UserPreference("web-auto-open") == "on"
 }
 
 // autoStartWebBoard starts the Web Board as the Board opens and, where
@@ -266,7 +274,7 @@ func (w *Workspace) marshalWeb() (string, error) {
 		return "", err
 	}
 	// The link comes first, so a narrow footer still shows it whole.
-	const what = " · Web Board: this computer only; the link works once and can act for you, keep it private"
+	const what = webLinkWarning
 	if headlessDisplay() {
 		return url + what + " · no display here: open the link in a browser on this computer", nil
 	}
@@ -319,9 +327,10 @@ func (w *Workspace) openWebBrowser(url, fallback string) (<-chan error, error) {
 var webOpenGrace = 300 * time.Millisecond
 
 // openWebBoardKey is the Board's w: it opens the Web Board in the browser
-// on a fresh one-use link. The private link is shown only where there is
-// no display to open (/marshal web's answer), never otherwise: the home
-// screen's Web line says where the Web Board is without it.
+// on a fresh one-use link, and mints no other. The private link is shown
+// only where no browser could take it: with no display (/marshal web's
+// answer), or when the opener failed, which left that same link unspent.
+// For another screen, /marshal web copy puts a fresh link on the clipboard.
 func (w *Workspace) openWebBoardKey() {
 	if headlessDisplay() {
 		resp, err := w.marshalWeb()
@@ -335,8 +344,14 @@ func (w *Workspace) openWebBoardKey() {
 	}
 	// Said before the opener runs: a failure it reports replaces this, and
 	// this never lands after the failure.
-	w.setOutput("Web Board: opening in your browser.", false)
-	if _, err := w.openWebBrowser(url, ""); err != nil {
+	w.setOutput(webOpeningText, false)
+	if _, err := w.openWebBrowser(url, url+webLinkWarning); err != nil {
 		w.recordCommandResult("/marshal web", "", err)
 	}
 }
+
+// webOpeningText is the footer while w opens the Web Board.
+const webOpeningText = "Web Board: opening in your browser. For another screen, /marshal web copy puts a fresh link on the clipboard."
+
+// webLinkWarning follows a printed Web Board link.
+const webLinkWarning = " · Web Board: this computer only; the link works once and can act for you, keep it private"

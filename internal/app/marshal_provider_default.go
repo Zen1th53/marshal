@@ -6,7 +6,7 @@ func marshalStructuredResultPrompt(_, prompt, _ string) string { return prompt }
 
 func MarshalProviders() []string { return []string{"codex", "claude", "agy"} }
 
-func buildMarshalTurn(provider, prompt, schema, session string) ([]string, bool) {
+func buildMarshalTurn(provider, binary, modelName, prompt, schema, session string) ([]string, bool) {
 	return nil, false
 }
 

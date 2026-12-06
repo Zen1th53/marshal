@@ -16,14 +16,26 @@ func (w *Workspace) handleBoardInboxKey(ctx context.Context, event KeyEvent) boo
 		case KeyBackspace:
 			w.inboxView.Backspace()
 		case KeyRune:
-			if event.Rune == 'x' && !w.inboxView.WantsText() {
+			if !w.inboxView.WantsText() {
 				// x cancels a confirmation that reads no text, as the help
-				// says; in a typed id or reason it is just a letter.
+				// says; any other letter there is typing and cancels it
+				// too, so a typed sentence never decides. In a typed id or
+				// reason it is just a letter.
 				w.inboxView.Cancel()
+				if event.Rune != 'x' {
+					w.setOutput("Not decided: a letter cancels the question. Press the decision's key, then Enter a moment later.", false)
+				}
 				break
 			}
 			w.inboxView.Input(string(event.Rune))
 		case KeyEnter:
+			if !w.inboxView.WantsText() && !w.deliberateConfirm(w.boardUI.inboxArm, event) {
+				// A decision that reads no text takes only a deliberate
+				// Enter: the next key, a moment after a or d.
+				w.inboxView.Cancel()
+				w.setOutput("Not decided: that Enter came right after the key. Press the decision's key, then Enter a moment later.", false)
+				break
+			}
 			if d, ok := w.inboxView.Confirm(); ok {
 				if err := w.decideInbox(ctx, d); err != nil {
 					w.setOutput("Permission decision failed: "+err.Error(), false)
@@ -54,6 +66,7 @@ func (w *Workspace) handleBoardInboxKey(ctx context.Context, event KeyEvent) boo
 			w.inboxView.Move(-1)
 		case 'a', 'A', 'd', 'i', 'r', 'x':
 			w.inboxView.Begin(event.Rune)
+			w.boardUI.inboxArm = w.armKey(event)
 		default:
 			return false
 		}

@@ -778,7 +778,10 @@ func TestOutOfRunWriterAndLaunchBoundaryMatrix(t *testing.T) {
 // fallback while Git detection remains independent.
 func TestUnsupportedConfinementFallsBackToToolOnly(t *testing.T) {
 	bFalse := false
-	for _, ed := range []string{"default", "governed"} {
+	// Only the governed edition refuses these providers without OS
+	// isolation; the default edition starts them under their own permission
+	// modes (TestDefaultEditionStartsUnprovedProviderChat).
+	for _, ed := range []string{"governed"} {
 		for _, platform := range []string{"linux", "darwin"} {
 			for _, provider := range []string{"opencode", "antigravity", "agy", "custom-unproved"} {
 				for _, surface := range []marshalBoundarySurface{
@@ -827,7 +830,10 @@ func TestUnsupportedConfinementFallsBackToToolOnly(t *testing.T) {
 	w.noteMarshalWrites("opencode", marshal.RightsReadOnly)
 	if runtime.GOOS != "linux" {
 		d := w.enforceMarshalLaunchConfinement(context.Background(), surfaceTmuxExecution, "opencode", root, marshal.RightsReadOnly)
-		if !d.ToolOnlyFallback || d.Mechanism != confinementToolOnlyRead {
+		switch {
+		case editionExtreme && (!d.Allowed || d.ToolOnlyFallback || d.Mechanism != confinementProviderOwn):
+			t.Fatalf("default-edition workspace launch was not started under the provider's own permissions: %+v", d)
+		case !editionExtreme && (!d.ToolOnlyFallback || d.Mechanism != confinementToolOnlyRead):
 			t.Fatalf("workspace launch did not record tool-only fallback: %+v", d)
 		}
 	}
@@ -847,6 +853,39 @@ func TestUnsupportedConfinementFallsBackToToolOnly(t *testing.T) {
 	alert, _, _, _ := w.guardPaint()
 	if alert == nil || len(alert.paths) != 1 || alert.paths[0] != "unexpected.go" || len(told) != 1 {
 		t.Fatalf("independent Git detection failed under tool-only fallback: alert=%+v told=%q", alert, told)
+	}
+}
+
+// TestDefaultEditionStartsUnprovedProviderChat: in the default edition (no
+// Marshal OS sandbox) the OpenCode and Antigravity Marshal chats open under the
+// provider's own permission modes instead of being refused for want of OS
+// isolation; they are still granted no project exec, write or Git write, and
+// the governed edition keeps refusing them.
+func TestDefaultEditionStartsUnprovedProviderChat(t *testing.T) {
+	bFalse := false
+	for _, platform := range []string{"linux", "darwin"} {
+		for _, provider := range []string{"opencode", "antigravity", "agy"} {
+			for _, surface := range []marshalBoundarySurface{surfaceWorkspaceNativeLaunch, surfaceWorkspaceNativeReattach, surfaceTmuxExecution, surfaceCLIHeadlessStart} {
+				d := evaluateMarshalConfinement(marshalConfinementRequest{Edition: "default", Platform: platform, OSSandboxAvailable: &bFalse, Surface: surface, Provider: provider, Rights: marshal.RightsReadOnly})
+				if !d.Allowed || d.ToolOnlyFallback || d.Mechanism != confinementProviderOwn {
+					t.Fatalf("default/%s/%s/%s: chat refused: %+v", platform, provider, surface, d)
+				}
+				if d.AllowProjectExec || d.AllowProjectWrite || d.AllowGitWrite || !d.GitDetectionIndependent {
+					t.Fatalf("default/%s/%s/%s: granted project rights: %+v", platform, provider, surface, d)
+				}
+				g := evaluateMarshalConfinement(marshalConfinementRequest{Edition: "governed", Platform: platform, OSSandboxAvailable: &bFalse, Surface: surface, Provider: provider, Rights: marshal.RightsReadOnly})
+				if !g.ToolOnlyFallback {
+					t.Fatalf("governed/%s/%s/%s: no longer refused: %+v", platform, provider, surface, g)
+				}
+			}
+		}
+	}
+	if editionExtreme {
+		// The executable the tmux chat runs is not refused either.
+		cmd, err := confineMarshalCommand(context.Background(), "opencode", t.TempDir(), marshal.RightsReadOnly, []string{"opencode"})
+		if err != nil || len(cmd) != 1 || cmd[0] != "opencode" {
+			t.Fatalf("default-edition OpenCode chat command refused: %q %v", cmd, err)
+		}
 	}
 }
 

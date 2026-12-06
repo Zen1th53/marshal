@@ -76,7 +76,8 @@ func (h *CommandHandler) handleOpenCode(ctx context.Context, args []string, line
 		return h.ws.runNativeAgent(ctx, "opencode", argv)
 	case "models":
 		if len(args) == 1 && !hasHelpFlag(args) {
-			return listNativeModels(ctx, "opencode", "OPENCODE"), nil
+			current := h.ws.openCodeModel(ctx)
+			return listNativeModelsSelected(ctx, "opencode", "OPENCODE", current) + openCodeModelsFooter(current), nil
 		}
 		argv, err := nativeArgs(strings.TrimSpace(line[len(strings.Fields(line)[0]):]))
 		if err != nil {

@@ -24,16 +24,20 @@ func closedRunBesideChat(t *testing.T) *Workspace {
 	return w
 }
 
-// Typing on the Board opens the message line ("to the Marshal ›") without s;
-// Esc closes that line too, dropping what was typed as it does after s.
+// A letter on the Board is never typed into the message line; s opens it
+// ("to the Marshal ›"), and Esc closes it, dropping what was typed.
 func TestBoardEscClosesTypedMessage(t *testing.T) {
 	w := closedRunBesideChat(t)
 	ctx := t.Context()
 	w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'n'})
-	w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter})
+	w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'x'})
+	if w.composing() {
+		t.Fatalf("a Board letter was typed into the message line: %q", w.composer.Text())
+	}
+	w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 's'})
 	w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'x'})
 	if !w.composing() || !strings.Contains(frameText(w, 80, 30), "to the Marshal › x") {
-		t.Fatalf("typing did not open the message line: composing=%v", w.composing())
+		t.Fatalf("s did not open the message line: composing=%v", w.composing())
 	}
 	w.handleTerminalKey(ctx, KeyEvent{Type: KeyEsc})
 	if w.composing() || w.composer.Text() != "" {

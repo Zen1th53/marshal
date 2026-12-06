@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -11,9 +12,16 @@ import (
 
 // Quitting ends the tmux session MARSHAL made (endOwnedSession): every
 // worker, the Marshal chat and every other terminal attached to it. While
-// work runs, or while another terminal shows this Board, q therefore asks
-// first and offers detaching this terminal instead, which leaves everything
-// running. With nothing running and no other terminal, q quits at once.
+// work runs, while a run is open (it waits for the owner's next step),
+// while the Marshal chat or a provider session is open, or while another
+// terminal shows this Board, q therefore asks first and offers detaching
+// this terminal instead, which leaves everything running. s there only asks
+// again: Enter, pressed on its own a moment later, stops everything
+// (board_typing.go), so a typed word holding "qs" stops nothing. With no
+// open run, nothing open and no other terminal, q read from the terminal
+// still asks (quitAskQuit): only Enter, pressed on its own a moment later,
+// quits, so a sentence whose q came slowly ("q", a pause, "ani natija?")
+// never quits. A q Marshal makes itself (a click) quits at once then.
 
 // quitAskKind is what the open quit question offers.
 type quitAskKind int32
@@ -25,43 +33,109 @@ const (
 	// quitAskStop is outside tmux, where nothing can keep running once
 	// this process ends: stop everything, or stay.
 	quitAskStop
+	// quitAskStopSure is s pressed on the question: Enter stops
+	// everything, any other key stays.
+	quitAskStopSure
+	// quitAskQuit is q read from the terminal with nothing open: Enter a
+	// moment later quits, any other key stays.
+	quitAskQuit
 )
 
-// quitDetachedNote is what the Board says after this terminal detached; it
-// is the first thing seen on return.
-const quitDetachedNote = "Detached. Marshal and the work kept running; run `marshal` in this project to return."
+// quitDetachedNote is the Activity line a detach leaves.
+const quitDetachedNote = "A terminal detached; Marshal and its work kept running."
 
-// quitHold is why q asks before quitting: work that is running and the
-// other terminals attached to this session.
+// quitHold is why q asks before quitting: work that is running, the
+// provider sessions the owner opened themselves (F7-F9, F12), and the other
+// terminals attached to this session.
 type quitHold struct {
-	working bool
-	others  int
+	working  bool
+	openRun  bool
+	sessions []string
+	others   int
+	// chat is a Marshal chat that is open: quitting ends it.
+	chat bool
 }
 
-func (h quitHold) any() bool { return h.working || h.others > 0 }
+func (h quitHold) any() bool {
+	return h.working || h.openRun || len(h.sessions) > 0 || h.others > 0 || h.chat
+}
 
-// quitAskStatus is the footer line of the open quit question.
+// quitAskStatus is the footer line of the open quit question. It says work
+// is running only when some is: an open provider session the owner started
+// is named as that, not as work.
 func quitAskStatus(kind quitAskKind, h quitHold) string {
-	what := "Work is still running."
-	if !h.working {
-		what = "Another terminal shows this Marshal."
+	what, keeps := "Work is still running.", "work keeps running"
+	switch {
+	case h.working:
+	case h.openRun:
+		what, keeps = "The run is open and waits for your next step.", "the run and its chat stay"
+	case len(h.sessions) > 0:
+		what, keeps = "Your "+joinAnd(h.sessions)+" "+pickWord(len(h.sessions), "session is", "sessions are")+" still open.", "everything stays open"
+	case h.others > 0:
+		what, keeps = "Another terminal shows this Marshal.", "everything keeps running"
+	default:
+		what, keeps = "The Marshal chat is open.", "it stays open"
 	}
-	if kind == quitAskStop {
+	switch kind {
+	case quitAskQuit:
+		return "Quit Marshal? Nothing is running. Wait a moment, then ⏎ quits · any other key stays"
+	case quitAskStopSure:
+		return "Stop everything? The Marshal, its chat, every worker and the Web Board end. Wait a moment, then ⏎ stops everything · any other key stays"
+	case quitAskStop:
 		return what + " Quitting stops it. s: stop everything · Esc: stay"
 	}
 	stop := "s: stop everything"
 	if h.others > 0 {
 		stop += " (closes the other terminal too)"
 	}
-	return what + " ⏎ or d: detach (work keeps running) · " + stop + " · Esc: stay"
+	return what + " ⏎ or d: detach (" + keeps + ") · " + stop + " · Esc: stay"
+}
+
+func joinAnd(xs []string) string {
+	switch len(xs) {
+	case 0:
+		return ""
+	case 1:
+		return xs[0]
+	}
+	return strings.Join(xs[:len(xs)-1], ", ") + " and " + xs[len(xs)-1]
+}
+
+func pickWord(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }
 
 // requestQuit is q: it quits at once when nothing would be lost, and opens
 // the quit question otherwise.
-func (w *Workspace) requestQuit(ctx context.Context) {
-	h := quitHold{working: w.workRunning(), others: w.otherClients(ctx)}
+func (w *Workspace) requestQuit(ctx context.Context) { w.askQuit(ctx, keyArm{}) }
+
+// requestQuitKey is q read from the terminal (or handed back after
+// keySettle): with nothing open it still asks, and a deliberate Enter quits.
+// A key Marshal made itself quits as requestQuit does.
+func (w *Workspace) requestQuitKey(ctx context.Context, event KeyEvent) {
+	if event.At.IsZero() {
+		w.requestQuit(ctx)
+		return
+	}
+	// The question shows once the key settled; the Enter counts from then.
+	w.askQuit(ctx, keyArm{armed: true, at: event.At.Add(keySettle), keys: w.typing.keys})
+}
+
+// askQuit opens the quit question, or quits at once when nothing would be
+// lost and arm is unset.
+func (w *Workspace) askQuit(ctx context.Context, arm keyArm) {
+	h := quitHold{working: w.workRunning(), openRun: w.runOpen(), sessions: w.openProviderSessions(), others: w.otherClients(ctx), chat: w.v2LiveChat().Live}
 	if !h.any() {
-		w.requestExit()
+		if !arm.armed {
+			w.requestExit()
+			return
+		}
+		w.mu.Lock()
+		w.quitAsk, w.quitAskHold, w.quitArm = quitAskQuit, h, arm
+		w.mu.Unlock()
 		return
 	}
 	kind := quitAskDetach
@@ -102,15 +176,46 @@ func (w *Workspace) handleQuitAskKey(ctx context.Context, event KeyEvent) (took,
 	}
 	w.closeQuitAsk()
 	switch {
+	case kind == quitAskStopSure:
+		// Only a deliberate Enter, the next key a moment after s, stops.
+		w.mu.RLock()
+		arm := w.quitArm
+		w.mu.RUnlock()
+		if w.deliberateConfirm(arm, event) {
+			w.requestExit()
+			return true, true
+		}
+		if event.Type == KeyEnter {
+			w.setOutput("Still here: that Enter came right after s, so nothing was stopped. To stop everything press q, s, wait a moment, then Enter.", false)
+			return true, false
+		}
+	case kind == quitAskQuit:
+		w.mu.RLock()
+		arm := w.quitArm
+		w.mu.RUnlock()
+		if w.deliberateConfirm(arm, event) {
+			w.requestExit()
+			return true, true
+		}
+		if w.tooSoonEnter(arm, event) {
+			w.setOutput(tooSoonNote("Marshal did not quit", "Press q, then Enter a moment later."), false)
+			return true, false
+		}
 	case isRune(event, 's'):
-		w.requestExit()
-		return true, true
+		// s asks once more: a typed word holding "qs" stops nothing.
+		w.mu.Lock()
+		w.quitAsk, w.quitArm = quitAskStopSure, w.armKey(event)
+		w.mu.Unlock()
+		return true, false
 	case kind == quitAskDetach && (event.Type == KeyEnter || isRune(event, 'd')):
 		if err := w.detachThisClient(ctx); err != nil {
 			w.setOutput("Could not detach: "+err.Error()+". Nothing was stopped; tmux's own detach key (Ctrl+B then d) also works.", true)
 			return true, false
 		}
-		w.setOutput(quitDetachedNote, false)
+		// The terminal that detached prints that Marshal keeps running;
+		// the Board says it once in Activity, never in the footer, which
+		// the next terminal to attach would find stale.
+		w.RecordActivity(quitDetachedNote)
 		return true, false
 	}
 	w.setOutput("Still here. Nothing was stopped.", false)
@@ -118,28 +223,68 @@ func (w *Workspace) handleQuitAskKey(ctx context.Context, event KeyEvent) (took,
 }
 
 // workRunning reports whether quitting would stop work in progress: a
-// command or Marshal step running here, a worker open, or a run that is
-// executing. It reads only in-memory state.
+// command or Marshal step running here, a worker open, or a task a worker
+// holds. A run that only waits (approved, with its tasks queued and no
+// worker on them) is not work running, and neither is the Marshal chat or a
+// provider session the owner opened (openProviderSessions). It reads only
+// in-memory state.
 func (w *Workspace) workRunning() bool {
 	if w.commandBusy.Load() || w.marshalStepRunning() {
 		return true
 	}
 	w.tmuxMu.Lock()
 	for _, a := range w.tmuxActiveWins {
-		if a != nil && a.role != "marshal-chat" {
+		if a != nil && a.role != "marshal-chat" && !a.operatorSession() {
 			w.tmuxMu.Unlock()
 			return true
 		}
 	}
 	w.tmuxMu.Unlock()
 	if p := w.marshalPanel(); p != nil && !p.Stopped {
-		switch p.State {
-		case "", marshal.Drafting, marshal.AwaitingUser, marshal.Closed:
-		default:
-			return true
+		for _, task := range p.Tasks {
+			if task.State == marshal.Dispatched {
+				return true
+			}
 		}
 	}
 	return false
+}
+
+// runOpen reports whether a run is open: it exists and is not closed. A run
+// that waits for the owner (a hand-in to review, an accepted task to merge,
+// a Manual run between orders) is not work running, but quitting at once
+// would still end its Marshal chat in the middle of it, so q asks.
+func (w *Workspace) runOpen() bool {
+	p := w.marshalPanel()
+	return p != nil && p.RunID != "" && p.State != "" && p.State != marshal.Closed
+}
+
+// operatorSession reports whether a is a provider's own interface the owner
+// opened (F7-F9, F12), not a worker on a task.
+func (a *activeTmuxAgent) operatorSession() bool {
+	return a.role == "worker" && a.taskID == "" && a.launchOrigin == nativeLaunchOperator
+}
+
+// openProviderSessions names the provider sessions the owner opened that
+// are still open, in a stable order.
+func (w *Workspace) openProviderSessions() []string {
+	w.tmuxMu.Lock()
+	defer w.tmuxMu.Unlock()
+	var names []string
+	for _, a := range w.tmuxActiveWins {
+		if a == nil || !a.operatorSession() {
+			continue
+		}
+		name := strings.TrimSpace(a.label)
+		if name == "" {
+			name = a.provider
+		}
+		if name != "" && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names
 }
 
 // tmuxClients is this session's attached terminals, most recently used

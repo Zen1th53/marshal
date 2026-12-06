@@ -19,9 +19,12 @@ import (
 const gitIdentityInstruction = "    git config --global user.name \"Your Name\"\n" +
 	"    git config --global user.email \"you@example.com\""
 
-// missingGitIdentity names the first of user.name and user.email that Git
-// cannot find for dir, the way the hand-in commit looks them up, or "".
+// missingGitIdentity names every one of user.name and user.email that Git
+// cannot find for dir, the way the hand-in commit looks them up, joined
+// with " and ", or "". Naming both at once spares the owner a second pause
+// for the email after setting only the name.
 func missingGitIdentity(ctx context.Context, dir string) (string, error) {
+	var missing []string
 	for _, key := range []string{"user.name", "user.email"} {
 		cmd, err := hostgit.Command(ctx, dir, "config", "--get", key)
 		if err != nil {
@@ -30,13 +33,14 @@ func missingGitIdentity(ctx context.Context, dir string) (string, error) {
 		out, err := cmd.Output()
 		var exit *exec.ExitError
 		if (errors.As(err, &exit) && exit.ExitCode() == 1) || (err == nil && strings.TrimSpace(string(out)) == "") {
-			return key, nil
+			missing = append(missing, key)
+			continue
 		}
 		if err != nil {
 			return "", err
 		}
 	}
-	return "", nil
+	return strings.Join(missing, " and "), nil
 }
 
 // refuseDispatchWithoutGitIdentity stops a task that will write files
@@ -52,7 +56,7 @@ func (s *MarshalService) refuseDispatchWithoutGitIdentity(ctx context.Context, r
 		// A repository Git cannot inspect is reported by the dispatch itself.
 		return nil
 	}
-	reason := fmt.Sprintf("Git has no %s here, so MARSHAL could not commit %s's work and did not start it. Set your name and email, then resume:\n%s", key, t.Worker, gitIdentityInstruction)
+	reason := fmt.Sprintf("Git has no %s here, so MARSHAL cannot commit %s's work and did not start it. Set your name and email, then resume:\n%s", key, t.Worker, gitIdentityInstruction)
 	resume := run.State
 	pauseMarshal(&run, marshal.Pause{Reason: reason, Detail: "git commit requires " + key, Code: marshal.CodeGitIdentity, Action: marshal.PauseResume, ResumeState: resume, TaskID: t.PlanTaskID, Resolutions: []string{"Set a Git user.name and user.email for this repository or globally, then resume."}})
 	if err := s.save(context.WithoutCancel(ctx), runID, run, rev); err != nil {

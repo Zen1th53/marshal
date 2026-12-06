@@ -31,6 +31,7 @@ case "$1" in
  new-session)
    rm -- %q
    shift 8
+   while [ "$1" = -e ]; do shift 2; done
    MARSHAL_TEST_TUI_PROCESS=1 TMUX=isolated MARSHAL_TEST_TMUX_BINARY="$0" "$@"
    exit 0 ;;
  select-window) exit %d ;;

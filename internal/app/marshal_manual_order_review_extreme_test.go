@@ -1,0 +1,217 @@
+//go:build !governed
+
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Zen1th53/marshal/internal/constitution"
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/marshal/driver"
+	"github.com/Zen1th53/marshal/internal/projectcontext"
+	"github.com/Zen1th53/marshal/internal/statepath"
+)
+
+// manualReviewStub puts a codex CLI on PATH that answers every model turn
+// with an accepting review citing the hand-in's diff, and counts its turns.
+// PATH holds only the stub and the system tools, so no installed provider is
+// ever called.
+func manualReviewStub(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	review, err := json.Marshal(map[string]any{"ArchitectureVerdict": "not applicable", "ArchitectureMismatches": []string{}, "Verdict": "accept", "Reviewer": "stub", "Reasons": []string{"the order criterion holds"}, "EvidenceRefs": []string{"diff"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	line, err := json.Marshal(map[string]any{"type": "item.completed", "item": map[string]string{"type": "agent_message", "text": string(review)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := fmt.Sprintf(`#!/bin/sh
+if [ "$1" = "--version" ]; then printf 'codex-cli 1.0.0\n'; exit 0; fi
+cat >/dev/null
+echo turn >> "$0.calls"
+printf '%%s\n' '{"type":"thread.started","thread_id":"stub-session"}'
+printf '%%s\n' '%s'
+`, line)
+	if err := os.WriteFile(filepath.Join(dir, "codex"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+"/usr/bin"+string(os.PathListSeparator)+"/bin")
+	return filepath.Join(dir, "codex.calls")
+}
+
+// manualOrderFixture is a default-edition Manual project with one chat
+// order queued in its run, wired like production except for the worker
+// (a fixture that writes the order's file) and the harness evidence, which
+// verified says.
+func manualOrderFixture(t *testing.T, verified func() bool) (context.Context, *Runtime, *MarshalService, ManualOrderResult) {
+	t.Helper()
+	ctx := t.Context()
+	root := runtimeRepo(t).Path()
+	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("/"+statepath.DirName+"/\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	marshalGit(t, root, "add", ".gitignore", "CAPABILITIES.yaml", "PACK-VERSION.yaml", "RUNTIME-VERSION.yaml")
+	marshalGit(t, root, "commit", "-m", "Add fixture metadata")
+	if _, err := Bootstrap(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+	r, err := Open(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close() })
+	settings := marshal.DefaultSettings()
+	settings.WorkMode = marshal.WorkModeManual
+	if _, _, err := r.Store().CommitMarshalSettings(ctx, r.ProjectID(), settings, 0, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	local, err := r.OpenLocalControl(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx = local.Context(ctx)
+	service, err := r.MarshalWired(MarshalWiring{Provider: "codex", Approver: func(context.Context, string, string) (string, error) { return "owner", nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.GateState = func(context.Context, string, string) (constitution.RuntimeState, error) {
+		governance := constitution.GovernanceVerified
+		if !verified() {
+			governance = constitution.GovernanceUnverified
+		}
+		return constitution.RuntimeState{SandboxAvailable: true, NetworkEnforced: true, AuthorizedActor: true, EvidencePresent: true, EvidenceFresh: true, HarnessGovernance: governance}, nil
+	}
+	service.Drivers = map[string]driver.Driver{"codex": manualTestWorker{driver.Governed{Provider: "codex",
+		Run: func(_ context.Context, req driver.Request) ([]marshal.CommandRecord, error) {
+			return nil, os.WriteFile(filepath.Join(req.Worktree, req.Task.PlanTaskID+".txt"), []byte("done\n"), 0o600)
+		},
+		Check: func(ctx context.Context, _ driver.Request, dir, command string) marshal.CommandRecord {
+			return fixtureCheckRunner(ctx, "", "", "", dir, command)
+		}}}}
+	order := ManualOrder{Title: "Write the order file", Instructions: "Create order-1.txt.", Acceptance: []string{"file order-1.txt exists"}, Files: []string{"order-1.txt"}, Check: "test -f order-1.txt"}
+	result, err := r.ManualOrder(ctx, service, CommandEnvelope{ProjectID: r.ProjectIdentity(), SessionID: "session", TargetID: "GOAL-order", IdempotencyKey: "GOAL-order"}, "", "RUN-order", order)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ctx, r, service, result
+}
+
+// A chat order in the default edition's Manual mode is built, reviewed by the
+// real Marshal and cross-review model turns, merged and closed with no
+// project contract: the review judges the order against its own acceptance
+// criteria instead of refusing with REQUIRED_CONTEXT_REVIEW_PENDING.
+func TestManualOrderReviewsAndMergesWithoutProjectContract(t *testing.T) {
+	calls := manualReviewStub(t)
+	ctx, r, service, result := manualOrderFixture(t, func() bool { return true })
+	if _, err := r.store.ReadAcceptedProjectContract(ctx, r.ProjectContractBinding()); err == nil {
+		t.Fatal("fixture has an accepted project contract; the test needs none")
+	}
+	stage := func(name, task string) string {
+		t.Helper()
+		row, err := r.Store().GetMarshalRun(ctx, r.ProjectID(), result.RunID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reply, err := r.ManualRunStage(ctx, service, result.RunID, row.Revision, name, task)
+		if err != nil {
+			t.Fatalf("%s %s: %v", name, task, err)
+		}
+		return reply
+	}
+	if reply := stage("build", result.TaskID); !strings.Contains(reply, "Build finished") {
+		t.Fatalf("build reply %q", reply)
+	}
+	reply := stage("review", result.TaskID)
+	if !strings.Contains(reply, "Review passed: order-1 is accepted") || !strings.Contains(reply, "merge order-1") {
+		t.Fatalf("review reply %q", reply)
+	}
+	if got, _ := os.ReadFile(calls); strings.Count(string(got), "turn") != 2 {
+		t.Fatalf("model turns = %q; want the Marshal review and the cross-review", got)
+	}
+	if reply := stage("merge", result.TaskID); !strings.Contains(reply, "order-1 is merged and delivered: the work is on your branch") {
+		t.Fatalf("merge reply %q", reply)
+	}
+	run, err := service.Snapshot(ctx, result.RunID)
+	if err != nil || run.State != marshal.Closed || run.Tasks[0].State != marshal.Merged {
+		t.Fatalf("order did not land: %+v, %v", run, err)
+	}
+	if _, err := os.Stat(filepath.Join(r.ProjectRoot(), "order-1.txt")); err != nil {
+		t.Fatalf("the order's change is not on the main branch: %v", err)
+	}
+}
+
+// Outside a standalone Manual stage the same review turn still needs the
+// accepted project contract.
+func TestRequiredReviewTurnStillNeedsContractOutsideManualStage(t *testing.T) {
+	manualReviewStub(t)
+	r := browserContextRuntime(t)
+	local, err := r.OpenLocalControl(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := &MarshalCLI{Provider: "codex", Dir: r.ProjectRoot(), ProjectID: r.ProjectIdentity(), runtime: r}
+	ctx := context.WithValue(local.Context(t.Context()), localControlKey{}, r)
+	var out marshal.Review
+	if err := m.turn(ctx, "Review the hand-in", marshalReviewSchema, &out); !errors.Is(err, projectcontext.ErrReviewPending) {
+		t.Fatalf("a review turn with no accepted project contract = %v", err)
+	}
+	if _, _, finish, err := m.prepareRequiredMarshalModelTurn(withStandaloneManualTurn(ctx), "Review the hand-in"); err != nil {
+		t.Fatalf("standalone Manual review turn = %v", err)
+	} else if finish == nil {
+		t.Fatal("no finish for the standalone turn")
+	}
+}
+
+// The owner's bar: a worker order builds the way the provider's own CLI
+// runs, with no step the owner did not ask for. A worker provider MARSHAL
+// never checked no longer costs a model call before the build (the earlier
+// automatic check) nor refuses it: the build starts in reduced mode, the
+// decision says so, and the owner sees a notice naming the provider.
+func TestManualBuildStartsWithoutAProviderCheck(t *testing.T) {
+	manualReviewStub(t)
+	ctx, r, service, result := manualOrderFixture(t, func() bool { return false })
+	var started int
+	var notes []string
+	hooked := WithManualBuildHooks(ctx, func() { started++ }, func(note string) { notes = append(notes, note) })
+	row, err := r.Store().GetMarshalRun(ctx, r.ProjectID(), result.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply, err := r.ManualRunStage(hooked, service, result.RunID, row.Revision, "build", result.TaskID)
+	if err != nil || !strings.Contains(reply, "Build finished") {
+		t.Fatalf("build with an unchecked provider = %q, %v", reply, err)
+	}
+	// No check ran, and the owner is told once that the provider builds
+	// unchecked and how to check it.
+	if started != 1 || len(notes) != 1 || !strings.Contains(notes[0], "codex") || !strings.Contains(notes[0], "has not been checked") || !strings.Contains(notes[0], "Providers (4)") {
+		t.Fatalf("started=%d notes=%q; want the build to start with no check and one notice", started, notes)
+	}
+	// The waiver is only that one finding, only for a standalone Manual run.
+	degrade := DecideResult{Verdict: constitution.Verdict{Outcome: constitution.OutcomeDegrade, Findings: []constitution.Finding{{Invariant: constitution.InvNativeConfigSubordinate, Outcome: constitution.OutcomeDegrade}}}}
+	run, err := service.Snapshot(ctx, result.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !uncheckedManualWorkerAdmitted(run, result.TaskID, degrade) {
+		t.Fatal("standalone Manual run refused the unchecked-provider finding")
+	}
+	other := degrade
+	other.Verdict.Findings = append(other.Verdict.Findings, constitution.Finding{Invariant: constitution.InvRollbackTruthful, Outcome: constitution.OutcomeDegrade})
+	if uncheckedManualWorkerAdmitted(run, result.TaskID, other) {
+		t.Fatal("another finding was waived with the provider check")
+	}
+	auto := run
+	auto.Settings.WorkMode = marshal.WorkModeAuto
+	if uncheckedManualWorkerAdmitted(auto, result.TaskID, degrade) {
+		t.Fatal("an Auto run waived the provider check")
+	}
+}

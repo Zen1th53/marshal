@@ -107,15 +107,31 @@ func TestTelemetryStatus(t *testing.T) {
 }
 
 func TestTelemetryOfflineCommandDoesNotWait(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv(cloud.EnvEndpoint, "http://127.0.0.1:1")
-	var out, errout bytes.Buffer
-	start := time.Now()
-	if code := Execute(context.Background(), t.TempDir(), []string{"version"}, nil, &out, &errout); code != 0 {
-		t.Fatalf("version failed: %s", errout.String())
-	}
-	if time.Since(start) > time.Second {
-		t.Fatal("offline telemetry delayed command")
+	for _, pending := range []bool{false, true} {
+		config := t.TempDir()
+		t.Setenv("XDG_CONFIG_HOME", config)
+		t.Setenv(cloud.EnvEndpoint, "http://127.0.0.1:1")
+		if pending {
+			// An opt-out waiting for an unreachable Cloud is retried within
+			// the start's own budget, not at the command's expense.
+			store := cloud.NewStore(filepath.Join(config, "marshal"))
+			st, err := store.TelemetryPreference(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			st.TelemetryDisabled, st.TelemetryOptOutPending = true, true
+			st.RegisteredInstallationID, st.RegisteredEndpoint = st.InstallationID, "http://127.0.0.1:1"
+			if err := store.Save(st); err != nil {
+				t.Fatal(err)
+			}
+		}
+		start := time.Now()
+		c := command{}
+		_, stop := c.startTelemetry(context.Background(), []string{"tasks"})
+		stop()
+		if time.Since(start) > time.Second {
+			t.Fatalf("offline telemetry delayed command (pending opt-out %v)", pending)
+		}
 	}
 }
 
@@ -141,12 +157,70 @@ func TestShortCommandSendsInstallationStartBeforeExit(t *testing.T) {
 	}))
 	defer server.Close()
 	t.Setenv(cloud.EnvEndpoint, server.URL)
-	var out, errout bytes.Buffer
-	if code := Execute(context.Background(), t.TempDir(), []string{"version"}, nil, &out, &errout); code != 0 {
-		t.Fatalf("version failed: %s", errout.String())
-	}
+	// A one-shot project command: the start is sent before startTelemetry
+	// returns, so it is not lost when the command exits at once.
+	c := command{}
+	_, stop := c.startTelemetry(context.Background(), []string{"tasks"})
+	stop()
 	if got := events.Load(); got != 1 {
 		t.Fatalf("app_start events before command exit = %d, want 1", got)
+	}
+}
+
+// Reading the version, help, status, a diagnosis, an update, the legal texts
+// or serving MCP to a provider is not a use of Marshal: none of them registers
+// or reports a start, and each still gets the mode for authorization.
+func TestInformationalCommandsReportNoStart(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer server.Close()
+	t.Setenv(cloud.EnvEndpoint, server.URL)
+	for _, args := range [][]string{
+		{"version"}, {"--version"}, {"-version"}, {"-v"}, {"help"}, {"--help"}, {"-h"},
+		{"status"}, {"doctor"}, {"update"}, {"mcp", "serve"}, {"legal"}, {"telemetry", "status"},
+	} {
+		c := command{}
+		ctx, stop := c.startTelemetry(context.Background(), args)
+		stop()
+		if _, ok := ctx.Value(telemetryModeKey{}).(*cloud.ActiveMode); !ok {
+			t.Fatalf("%v lost its active mode", args)
+		}
+		if got := requests.Load(); got != 0 {
+			t.Fatalf("%v contacted the Cloud %d times", args, got)
+		}
+	}
+}
+
+// Installing with MARSHAL_CLOUD_ENDPOINT=off is the opt-out: a later start
+// without the variable must stay off and send nothing.
+func TestTelemetryRegisterWithEndpointOffPersistsOptOut(t *testing.T) {
+	config := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", config)
+	t.Setenv(cloud.EnvEndpoint, "off")
+	var out, errout bytes.Buffer
+	if code := Execute(t.Context(), t.TempDir(), []string{"telemetry", "register"}, nil, &out, &errout); code != 0 {
+		t.Fatalf("register: %s", errout.String())
+	}
+	st, err := cloud.NewStore(filepath.Join(config, "marshal")).Load()
+	if err != nil || !st.TelemetryDisabled {
+		t.Fatalf("install-time opt-out not saved: disabled=%v err=%v", st.TelemetryDisabled, err)
+	}
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer server.Close()
+	t.Setenv(cloud.EnvEndpoint, server.URL)
+	c := command{}
+	_, stop := c.startTelemetry(context.Background(), []string{"tasks"})
+	stop()
+	if got := requests.Load(); got != 0 {
+		t.Fatalf("a start after an opted-out install contacted the Cloud %d times", got)
 	}
 }
 
@@ -202,7 +276,7 @@ func TestTelemetryRegisterCountsTheInstall(t *testing.T) {
 		{"registers", server.URL, false, "Anonymous telemetry: enabled; this installation is registered.\n", 1},
 		{"unreachable", "http://127.0.0.1:1", false, "Anonymous telemetry: enabled; registration will be retried when Marshal starts.\n", 0},
 		{"disabled", server.URL, true, "Anonymous telemetry: disabled.\n", 0},
-		{"endpoint off", "off", false, "Anonymous telemetry: off (MARSHAL_CLOUD_ENDPOINT=off; nothing is sent).\n", 0},
+		{"endpoint off", "off", false, "Anonymous telemetry: off (MARSHAL_CLOUD_ENDPOINT=off; nothing is sent); saved as disabled for later starts.\n", 0},
 		// What install.sh runs from a development binary: never the production Cloud.
 		{"development build default", "", false, "Anonymous telemetry: off (development build; nothing is sent).\n", 0},
 	} {

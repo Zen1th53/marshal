@@ -3,7 +3,7 @@
 This guide walks you through your first complete multi-agent engineering run with Marshal: from a fresh Git repository to merged code in `main`.
 
 > [!WARNING]
-> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. Worktrees isolate Git changes, not operating system calls. The Marshal plans and approves the work itself; accepting the architecture is your one gate, so review it before you accept, and stop the run at any time with `Ctrl+X`.
+> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. Worktrees isolate Git changes, not operating system calls. The Marshal plans and approves the work itself; accepting the architecture is your one gate, so review it before you accept, and stop the workers at any time with `Ctrl+X` on the Board (press it twice).
 
 ---
 
@@ -20,7 +20,7 @@ git commit --allow-empty -m "Initial commit"
 
 A Git repository must have at least one commit so Marshal can establish a clean baseline for worker branches and merges.
 
-Opening `marshal` in a Git repository that is not set up first shows what setup will do and asks: the files it commits as `Initialize MARSHAL project` and on which branch, the commit workers start from, how many uncommitted files they will not see, that workers run as you using their provider's sandbox settings, and whether anonymous telemetry is on (you can turn it off there). Answer `n` and nothing is changed; run `marshal` again or `marshal init` when you are ready. With no terminal to ask on, opening stops with that explanation; run `marshal init` or set `MARSHAL_ACCEPT_SETUP=1` to accept. In a folder outside a Git repository, Marshal can create a project repository for that folder; it leaves files that look like secrets untracked. It will not use your home folder or `/` itself as a project.
+Opening `marshal` in a Git repository that is not set up first shows what setup will do and asks: the files it commits as `Initialize MARSHAL project` and on which branch, the commit workers start from, how many uncommitted files they will not see, that workers run as you using their provider's sandbox settings, and whether anonymous telemetry is on (you can turn it off there; by then the installer has registered this install and this start has been reported, so to send nothing at all, install with `MARSHAL_CLOUD_ENDPOINT=off` or run `marshal telemetry disable` first). Answer `n` and nothing is changed; run `marshal` again or `marshal init` when you are ready. With no terminal to ask on, opening stops with that explanation; run `marshal init` or set `MARSHAL_ACCEPT_SETUP=1` to accept. In a folder outside a Git repository, Marshal can create a project repository for that folder; it leaves files that look like secrets untracked. It will not use your home folder or `/` itself as a project.
 
 ---
 
@@ -100,13 +100,13 @@ The top line changes to `PLANNING` and *Now* says what the Marshal is doing. The
 
 The Marshal reads your repository, asks questions only where the answer changes the plan, and fills a **requirements card** on the Web Board. Confirm all answers there, or press `y` on the Board (not `Enter`, which opens the chat); `e` then a line's letter edits one line. The *From you* line shows both keys: `requirements … — y confirm all · e edits a line`.
 
-Then it drafts the architecture. The top line says `YOUR TURN` and *From you* says `architecture waits for you in the browser — open the web to decide (w)`. On the Web Board's **Accept architecture** card:
+Then it drafts the architecture. The top line says `YOUR TURN` and *From you* says `architecture waits for your Accept — open the web to decide (w) · o decides here`. On the Board's architecture card (`o`) or the Web Board's **Accept architecture** card:
 
 1. Select **Open in browser** (or press `a` on the Board). The architecture opens in your browser.
-2. Review it and select **Accept architecture** there. Only you can accept, and only in the browser: if the Marshal tries to accept for you, the card says it was refused. **Accepting starts the work**: the Marshal writes the task plan, approves it itself and starts the workers; you are not asked again before they start (`Ctrl+X` stops them).
+2. Review it and select **Accept architecture** there, or accept it in the terminal: press `o` on the Board, then `Enter` twice on the architecture card. Both are the same Accept, with the same checks and record. Only you can accept: the Marshal is never asked to, and if it tries, the card says it was refused. **Accepting starts the work**: the Marshal writes the task plan, approves it itself and starts the workers; you are not asked again before they start (`Ctrl+X` stops them).
 3. To ask for changes, comment in the browser, or tell the Marshal (`s`) what to change.
 
-**No browser here (SSH, a server without a display):** the Web Board's card shows the review's link. The link is kept in memory only, never in a file. Over SSH, the address is local to the remote machine: forward its port first (for example `ssh -L 37667:127.0.0.1:37667 you@server`, with the port from the link), then open the link in your local browser.
+**No browser here (SSH, a server without a display):** accept on the Board (`o`, then `Enter` twice), or open the review from its link: the architecture card (`o`) always shows it as text. The link is kept in memory only, never in a file. Over SSH, the address is local to the remote machine: forward its port first (for example `ssh -L 37667:127.0.0.1:37667 you@server`, with the port from the link), then open the link in your local browser.
 
 The accepted architecture becomes the binding contract for all subsequent tasks.
 
@@ -158,7 +158,7 @@ When all tasks pass review and verification:
 - The top line says `DONE`.
 - The chat receives a `[Marshal] The run closed: …` message.
 - You can review the completed commits with standard Git commands (`git log`, `git diff HEAD~1`).
-- Press `q`, `Ctrl+C` twice, or type `/exit` in the command line to leave the Board. While work still runs, or another terminal shows the Board, `q` asks first: `Enter` detaches this terminal and everything keeps running (run `marshal` to return), `s` stops everything. Closing the terminal window also leaves Marshal running in the background.
+- Press `q`, `Ctrl+C` twice, or type `/exit` in the command line to leave the Board. While work still runs, a run is open, the Marshal chat is open, or another terminal shows the Board, `q` asks first: `Enter` detaches this terminal and everything keeps running (run `marshal` to return); `s`, then `Enter` a moment later, stops everything. Text typed on the Board while the line to the Marshal is closed never runs as keys. Closing the terminal window also leaves Marshal running in the background.
 
 All keys and screens: [The Board and keys](board-and-keys.md).
 

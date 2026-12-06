@@ -18,12 +18,11 @@ import (
 	"github.com/Zen1th53/marshal/internal/store"
 )
 
-// The live run: the Marshal submits the architecture, the owner accepts it
-// in the browser, the Marshal chat restarts (a new launch), the restarted
-// chat resubmits the identical contract and allows it. The owner's Accept of
-// that exact revision and digest covers the identical copy: no second
-// owner Accept is asked, the allow applies it, and the Board and
-// marshal_project_contract_context agree it is accepted.
+// The live run: the Marshal submits the architecture and the owner accepts
+// it in the browser. The Accept applies it at once (the Marshal is never
+// asked to decide it); the Marshal chat restarts (a new launch) and
+// resubmits the identical contract. No second owner Accept is asked, and
+// the Board and marshal_project_contract_context agree it is accepted.
 func TestBrowserAcceptSurvivesChatRestartAndIdenticalResubmission(t *testing.T) {
 	w, first, cfg := liveMCPFixture(t)
 	goal := model.GoalContract{ID: "GOAL-restart", SessionID: w.sessionID, ProjectID: w.runtime.ProjectIdentity(), OriginalRequest: "Create hello.py", ConstitutionVersion: constitution.Current.String(), DesiredOutcome: "Create hello.py", ExpectedArtifact: "hello.py", SuccessCriteria: []string{"hello.py prints Hello"}, Risk: model.R0, AuthoritySource: "operator", Confirmation: model.ConfirmationApproved, Assessment: map[string]string{"complexity": "LOW", "ambiguity": "LOW", "blast_radius": "LOW", "privilege": "LOW", "reversibility": "LOW", "external_effects": "LOW", "data_sensitivity": "LOW", "dependency_depth": "LOW", "verification_difficulty": "LOW", "operational_criticality": "LOW"}}
@@ -85,8 +84,14 @@ func TestBrowserAcceptSurvivesChatRestartAndIdenticalResubmission(t *testing.T) 
 	if !strings.Contains(inbox, "digest="+digest) {
 		t.Fatalf("Accept did not bind the contract: %s", inbox)
 	}
-	// The Marshal never answers in this chat: the queued request is lost.
-	w.permissions.queue.Take(false)
+	// No Marshal decision is needed: the owner's Accept applied the contract,
+	// and the Board reads it as accepted at once.
+	status, err := w.runtime.ArchitectureReviewStatus(t.Context())
+	if err != nil || !status.Accepted || status.OwnerAccepted {
+		t.Fatalf("Board status right after the Accept: %+v %v", status, err)
+	}
+	// The queued request asks nobody and is released.
+	authorizeTestMemory(t, w, cfg, true)
 
 	// The Board restarts the Marshal chat: a new launch.
 	w.retireProposalMCPForResume(w.tmuxActiveWins["marshal-chat"])
@@ -96,47 +101,28 @@ func TestBrowserAcceptSurvivesChatRestartAndIdenticalResubmission(t *testing.T) 
 	if live == nil || live.id == first.id {
 		t.Fatal("no new launch")
 	}
-	// What the old chat left open is not answered either.
-	w.permissions.queue.Take(false)
-	w.permissions.mu.Lock()
-	clear(w.permissions.outstanding)
-	w.permissions.mu.Unlock()
 
-	// Before anything applies, the Board and the context agree: not
-	// accepted; the owner's part is done and nothing asks the owner again.
-	status, err := w.runtime.ArchitectureReviewStatus(t.Context())
-	if err != nil || status.Accepted || !status.OwnerAccepted {
-		t.Fatalf("Board status before the allow: %+v %v", status, err)
-	}
-
-	// The Marshal's context says the same: not applied, owner already accepted.
-	w.proposalMCP.mu.Lock()
-	before, err := w.readNativePlanningMCP(t.Context(), w.proposalMCP.active)
-	w.proposalMCP.mu.Unlock()
-	if err != nil || !strings.Contains(string(before), `"missing":"architecture"`) || !strings.Contains(string(before), "already accepted the architecture in the browser") {
-		t.Fatalf("context before the allow: %s %v", before, err)
-	}
-
-	// The restarted chat resubmits the identical contract and allows it.
+	// The restarted chat resubmits the identical contract: the owner is not
+	// asked again and the accepted contract stays the owner's.
 	child = memoryChild(t, w.runtime.ProjectRoot(), &cfg)
 	child.call(t, "marshal_project_contract_submit", map[string]any{"submission_id": "contract-again", "proposal": draft}, true)
 	if c, err := w.readPendingContract(t.Context()); err != nil || c != nil {
 		t.Fatalf("the identical resubmission asks the owner again: %+v %v", c, err)
 	}
-	authorizeTestMemory(t, w, cfg, true)
+	if !w.permissions.queue.Empty() {
+		authorizeTestMemory(t, w, cfg, true)
+	}
 	current, err := w.store.ReadAcceptedProjectContract(t.Context(), draft.Contract.Project)
 	if err != nil || current.Digest != digest {
-		t.Fatalf("the Marshal's allow of the identical resubmission: %+v %v", current, err)
+		t.Fatalf("the accepted contract after the restart: %+v %v", current, err)
 	}
 	instruction, _, err := w.store.ProjectContractInstructionReceipt(t.Context(), w.projectID, draft.Contract.ID, 1)
 	if err != nil || !strings.HasPrefix(instruction.Ref, "browser:") || instruction.Launch != first.id {
 		t.Fatalf("acceptance is not the owner's browser Accept: %+v %v", instruction, err)
 	}
-
-	// The Board and the Marshal's context now both read it as accepted.
 	status, err = w.runtime.ArchitectureReviewStatus(t.Context())
 	if err != nil || !status.Accepted || status.OwnerAccepted {
-		t.Fatalf("Board status after the allow: %+v %v", status, err)
+		t.Fatalf("Board status after the restart: %+v %v", status, err)
 	}
 	w.proposalMCP.mu.Lock()
 	raw, err := w.readNativePlanningMCP(t.Context(), w.proposalMCP.active)
@@ -152,6 +138,6 @@ func TestBrowserAcceptSurvivesChatRestartAndIdenticalResubmission(t *testing.T) 
 		Contract projectcontext.ContractRef `json:"contract"`
 	}
 	if err := json.Unmarshal(raw, &got); err != nil || got.Missing != "" || got.ReadID == "" || got.Contract.Digest != digest {
-		t.Fatalf("marshal_project_contract_context after the allow: %s %v", raw, err)
+		t.Fatalf("marshal_project_contract_context after the restart: %s %v", raw, err)
 	}
 }

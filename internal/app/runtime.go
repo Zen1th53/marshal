@@ -55,8 +55,11 @@ import (
 const localProjectID = "PROJECT-local"
 
 type Runtime struct {
-	noticeDeliveryMu  sync.Mutex
-	proposalJournalMu sync.Mutex
+	// statePermissionNote is what opening repaired in the state folder's
+	// permissions, "" for nothing (StatePermissionNote).
+	statePermissionNote string
+	noticeDeliveryMu    sync.Mutex
+	proposalJournalMu   sync.Mutex
 	// projectIdentity* cache ProjectIdentity for projectIdentityTTL.
 	projectIdentityMu    sync.Mutex
 	projectIdentityAt    time.Time
@@ -348,12 +351,25 @@ func BootstrapWithOptions(ctx context.Context, root string, options BootstrapOpt
 	// A failure here does not fail setup: the project is usable, and the
 	// identity will be established on first open instead.
 	_, _ = projectid.Adopt(ctx, nil, layout.Root, layout.RuntimeDir)
+	// Setup may run under a permissive umask: what it made is private
+	// before anything reads it, so the first open has nothing to report.
+	_, _ = auth.RepairStatePermissions(layout.RuntimeDir)
 	if !options.DeferKnowledgeIndex {
 		if err := ensureProjectKnowledge(ctx, layout); err != nil {
 			return project.Layout{}, err
 		}
 	}
 	return layout, nil
+}
+
+// StatePermissionNote is the line opening wrote about the state folder's
+// permissions: what it restored to owner-only and what it had to leave. ""
+// when every entry was already private.
+func (r *Runtime) StatePermissionNote() string {
+	if r == nil {
+		return ""
+	}
+	return r.statePermissionNote
 }
 
 func Open(ctx context.Context, root string) (*Runtime, error) {
@@ -365,7 +381,10 @@ func OpenWithOptions(ctx context.Context, root string, options Options) (*Runtim
 	if notice == nil {
 		notice = os.Stderr
 	}
-	layout, err := validateProject(ctx, root, notice)
+	// The repair notice is kept as well, for the Board's Activity: the
+	// writer is a terminal the owner may never see (a TUI child's log).
+	var repaired strings.Builder
+	layout, err := validateProject(ctx, root, io.MultiWriter(notice, &repaired))
 	if err != nil {
 		return nil, err
 	}
@@ -425,6 +444,7 @@ func OpenWithOptions(ctx context.Context, root string, options Options) (*Runtim
 		return nil, err
 	}
 	rt := &Runtime{
+		statePermissionNote:     strings.TrimSpace(repaired.String()),
 		ownerLock:               ownerLock,
 		layout:                  layout,
 		admittedProjectIdentity: admission.Identity,

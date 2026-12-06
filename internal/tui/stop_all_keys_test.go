@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-func TestStopAllKeyTargetsControlFromEveryMarshalPane(t *testing.T) {
+func TestStopAllKeyStaysWithEveryPaneAndStopsOnlyWorkers(t *testing.T) {
 	fake, log := setupFakeTmux(t)
 	w := NewWorkspace(nil, "project", "session")
 	w.tmuxPath = fake
@@ -45,8 +45,10 @@ func TestStopAllKeyTargetsControlFromEveryMarshalPane(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Count(string(data), "C-x if-shell") != 3 || strings.Count(string(data), "send-keys -t %0 C-x") != 6 {
-		t.Fatalf("stop key did not route to control: %s", data)
+	// Ctrl+X and Alt+X stay with the pane they are typed in (OpenCode's
+	// leader key is Ctrl+X); each table unbinds what earlier builds bound.
+	if strings.Contains(string(data), "C-x if-shell") || strings.Contains(string(data), "send-keys -t %0 C-x") || strings.Count(string(data), " C-x\n") != 3 {
+		t.Fatalf("a pane still forwards the stop key: %s", data)
 	}
 	if !strings.Contains(string(data), "kill-pane -t %2") || strings.Contains(string(data), "kill-pane -t %1") || strings.Contains(string(data), "kill-pane -t %0") {
 		t.Fatalf("wrong panes stopped: %s", data)

@@ -278,6 +278,14 @@ const (
 )
 
 func configureMarshalMCP(provider, root string, args, env []string, dir *briefingDir, role, taskID string) ([]string, []string, *briefingDir, error) {
+	return configureMarshalMCPWith(provider, root, args, env, dir, role, taskID, false)
+}
+
+// configureMarshalMCPWith is configureMarshalMCP for a launch that keeps the
+// provider's own permission settings (ownPermissions: the default
+// edition's free Manual chat), so the launch policy adds no approval or
+// sandbox override of its own.
+func configureMarshalMCPWith(provider, root string, args, env []string, dir *briefingDir, role, taskID string, ownPermissions bool) ([]string, []string, *briefingDir, error) {
 	// The Marshal chat stays the Marshal chat when its MCP role is narrowed.
 	marshalChat := role == "marshal"
 	if !nativeMarshalAuthority && role == "marshal" {
@@ -350,7 +358,7 @@ func configureMarshalMCP(provider, root string, args, env []string, dir *briefin
 			return nil, nil, dir, err
 		}
 	}
-	args, env, err = applyProviderLaunchPolicy(canonical, root, args, env, role)
+	args, env, err = applyProviderLaunchPolicy(canonical, root, args, env, role, ownPermissions)
 	if err != nil {
 		return nil, nil, dir, err
 	}

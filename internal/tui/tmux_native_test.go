@@ -919,6 +919,9 @@ func TestF2TaskWindowRunsRealWorker(t *testing.T) {
 func TestF3MarshalChatAutoStartProtectedRestartResume(t *testing.T) {
 	_, logFile, _ := setupFakeTmuxWithDeadFile(t)
 	t.Setenv("TMUX", "/tmp/tmux-1000/default,1234,0")
+	// Inside tmux the Board's own pane is TMUX_PANE; the server is never
+	// asked for "the current pane" (tmux.CurrentPaneID).
+	t.Setenv("TMUX_PANE", "%0")
 	t.Setenv("MARSHAL_TEST_FORCE_TMUX", "1")
 
 	workDir := t.TempDir()
@@ -958,12 +961,18 @@ func TestF3MarshalChatAutoStartProtectedRestartResume(t *testing.T) {
 	if !strings.Contains(logStr, "new-window -d -t "+ws.tmuxSession+" -n "+chatWin) {
 		t.Fatalf("missing chat new-window call:\n%s", logStr)
 	}
-	if !strings.Contains(logStr, "select-pane -t "+ws.tmuxSession+":"+chatWin+" -e") {
+	// The chat window is named in this project's session exactly (tmux.SessionWindow).
+	if !strings.Contains(logStr, "select-pane -t "+tmux.SessionWindow(ws.tmuxSession, chatWin)+" -e") {
 		t.Fatalf("chat pane was not given operator input (-e):\n%s", logStr)
 	}
-	// Verify main MARSHAL window remains focused
+	// Verify main MARSHAL window remains focused: it is selected, and the
+	// chat opening after it (detached) does not take the selection.
 	if !strings.Contains(logStr, "select-window -t "+ws.tmuxSession+":@0") {
 		t.Fatalf("marshal workspace was not re-selected after opening chat:\n%s", logStr)
+	}
+	selected, err := os.ReadFile(filepath.Join(filepath.Dir(logFile), "tmux_windows.log.selected"))
+	if err != nil || strings.TrimSpace(string(selected)) != ws.tmuxSession+":@0" {
+		t.Fatalf("selected window after the chat opened = %q (%v), want the control centre", selected, err)
 	}
 
 	// 2. Verify StopAllWorkers NEVER stops the Marshal chat (F3 & Decision 9)
@@ -1178,6 +1187,11 @@ func TestRuntimeTmuxStartupKeepsControlCentreSelected(t *testing.T) {
 	_, ws, _ := acceptanceWorkspace(t)
 	cleanupTmuxWorkspace(t, ws)
 	fixtureTmuxNamespace(t, ws.runtime.ProjectRoot())
+	// The work mode is chosen; a new project holds the chat's first start
+	// until the choice (afterWorkModeChoice).
+	if _, err := ws.marshalSettings(t.Context(), []string{"work-mode", "auto"}); err != nil {
+		t.Fatal(err)
+	}
 	readyLaunch(ws)
 	ws.InitTmux(ws.runtime.ProjectRoot())
 	ws.tmuxMu.Lock()

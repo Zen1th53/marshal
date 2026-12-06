@@ -72,7 +72,8 @@ var proposalFields = map[string]*node{
 	"target_worker": strMax(100),
 	"fresh_session": boolean(),
 	"criteria":      str(),
-	// order fields: one owner order in Manual work mode.
+	// order fields: one owner order in Manual work mode. Which are required
+	// is per edition (orderActionKeys).
 	"title":        strMax(200),
 	"instructions": strMax(3500),
 	"acceptance":   arr(strMax(500), 8),
@@ -114,7 +115,7 @@ var actionKeys = map[string][]string{
 	"harness-verify": {"provider", "model?"},
 	"goal":           {"value", "criteria?"},
 	"approve-task":   {"id"},
-	"order":          {"title", "instructions", "acceptance", "files", "check"},
+	"order":          orderActionKeys,
 	"stage":          {"stage", "task_id?", "value?"},
 }
 

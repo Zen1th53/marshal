@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/auth"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/testutil/testgit"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
@@ -282,6 +283,64 @@ func successfulProbe(_ context.Context, path string, args ...string) (string, er
 	return filepath.Base(path) + " 1.0", nil
 }
 
+// Doctor checks the whole state folder, not only its top: after
+// `chmod -R go+rwX .marshal` and a start that restored only the folder and
+// state.db, it said PASS while the knowledge index and the MCP tools failed.
+func TestDoctorPermissionsCheckWholeStateTree(t *testing.T) {
+	repo := doctorRepo(t)
+	layout, err := app.Bootstrap(context.Background(), repo.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	knowledge := filepath.Join(layout.RuntimeDir, "knowledge")
+	if err := os.Chmod(knowledge, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	check := func() *Result {
+		t.Helper()
+		report := Check(context.Background(), repo.Path(), Options{Readiness: healthyReadiness(), Lookup: availableTools, Run: successfulProbe})
+		result := report.Check("permissions")
+		if result == nil {
+			t.Fatal("no permissions check")
+		}
+		return result
+	}
+	// Inside a private folder a loose entry is out of everyone else's
+	// reach: the row passes, and still names it.
+	if got := check(); got.Verdict != Pass || !strings.Contains(got.Detail, "/knowledge") || !strings.Contains(got.Detail, "no other user can reach") {
+		t.Fatalf("loose knowledge folder in a private state folder: %#v, want PASS naming it", got)
+	}
+	// A folder others can write is reported even inside a private state
+	// folder: a recursive chmod leaves it so.
+	if err := os.Chmod(knowledge, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if got := check(); got.Verdict != Fail || !strings.Contains(got.Detail, "/knowledge") {
+		t.Fatalf("knowledge folder writable by others: %#v, want FAIL naming it", got)
+	}
+	// After a recursive chmod the folder itself lets others in: FAIL, naming
+	// the folder and what is open inside it.
+	if err := os.Chmod(layout.RuntimeDir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if got := check(); got.Verdict != Fail || !strings.Contains(got.Detail, "/knowledge") || !strings.Contains(got.Detail, "open to other users") {
+		t.Fatalf("state folder open to others: %#v, want FAIL naming it", got)
+	}
+	info, err := os.Lstat(knowledge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o777 {
+		t.Fatal("doctor changed a mode; it only reports")
+	}
+	if _, err := auth.RepairStatePermissions(layout.RuntimeDir); err != nil {
+		t.Fatal(err)
+	}
+	if got := check(); got.Verdict != Pass {
+		t.Fatalf("after repair: %#v, want PASS", got)
+	}
+}
+
 func doctorRepo(t *testing.T) *testgit.Repository {
 	t.Helper()
 	repo := testgit.New(t)
@@ -521,5 +580,73 @@ func TestDoctorPlannerNotChosenIsDegraded(t *testing.T) {
 	row := report.Check("execution.readiness")
 	if row == nil || row.Verdict != Degraded || !strings.Contains(row.Detail, "/provider use <name>") || report.Verdict != Degraded {
 		t.Fatalf("%+v", report)
+	}
+}
+
+// The permissions row blocks a launch (FAIL) only for what makes the folder
+// unsafe or unusable. An entry Marshal never changes inside a private folder
+// (another account's, hard-linked) or a part of the folder it could not
+// inspect is DEGRADED and named, and the row never says every entry is
+// private when it did not see them all.
+func TestDoctorPermissionsVerdicts(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		setup   func(t *testing.T, dir string)
+		verdict Verdict
+		want    string
+	}{
+		{"private", func(*testing.T, string) {}, Pass, "every entry in it is private to you"},
+		{"loose inside a private folder", func(t *testing.T, dir string) {
+			mustDo(t, os.Mkdir(filepath.Join(dir, "k"), 0o755), os.Chmod(filepath.Join(dir, "k"), 0o755))
+		}, Pass, "no other user can reach"},
+		{"folder without owner bits", func(t *testing.T, dir string) {
+			mustDo(t, os.Chmod(dir, 0o500))
+			t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+		}, Fail, "0500"},
+		{"read-only entry Marshal does not change", func(t *testing.T, dir string) {
+			outside := filepath.Join(t.TempDir(), "f")
+			mustDo(t, os.WriteFile(outside, nil, 0o644), os.Chmod(outside, 0o644), os.Link(outside, filepath.Join(dir, "hard")))
+		}, Degraded, "your account as its owner"},
+		{"writable entry Marshal does not change", func(t *testing.T, dir string) {
+			outside := filepath.Join(t.TempDir(), "f")
+			mustDo(t, os.WriteFile(outside, nil, 0o666), os.Chmod(outside, 0o666), os.Link(outside, filepath.Join(dir, "hard")))
+		}, Fail, "your account as its owner"},
+		{"writable checkpoint Marshal keeps", func(t *testing.T, dir string) {
+			cp := filepath.Join(dir, "checkpoints", "cp-1")
+			mustDo(t, os.MkdirAll(cp, 0o700), os.Chmod(filepath.Join(dir, "checkpoints"), 0o700),
+				os.WriteFile(filepath.Join(cp, "f"), nil, 0o600), os.Chmod(filepath.Join(cp, "f"), 0o666))
+		}, Degraded, "Still writable by group or others"},
+		{"writable worktree file", func(t *testing.T, dir string) {
+			wt := filepath.Join(dir, "worktrees", "task-1")
+			mustDo(t, os.MkdirAll(wt, 0o700), os.Chmod(filepath.Join(dir, "worktrees"), 0o700),
+				os.WriteFile(filepath.Join(wt, "main.go"), nil, 0o600), os.Chmod(filepath.Join(wt, "main.go"), 0o666))
+		}, Fail, ".marshal/worktrees/task-1/main.go"},
+		{"folder it cannot open", func(t *testing.T, dir string) {
+			closed := filepath.Join(dir, "closed")
+			mustDo(t, os.Mkdir(closed, 0o700), os.Chmod(closed, 0o000))
+			t.Cleanup(func() { _ = os.Chmod(closed, 0o700) })
+		}, Degraded, "Could not inspect"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), ".marshal")
+			mustDo(t, os.Mkdir(dir, 0o700), os.Chmod(dir, 0o700))
+			tc.setup(t, dir)
+			got := statePermissions(dir)
+			if got.Verdict != tc.verdict || !strings.Contains(got.Detail, tc.want) {
+				t.Fatalf("%s: %#v, want %s with %q", tc.name, got, tc.verdict, tc.want)
+			}
+			if tc.verdict != Pass && strings.Contains(got.Detail, "every entry in it is private") {
+				t.Fatalf("claims every entry is private: %q", got.Detail)
+			}
+		})
+	}
+}
+
+func mustDo(t *testing.T, errs ...error) {
+	t.Helper()
+	for _, err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 }

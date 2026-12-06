@@ -19,8 +19,9 @@ import (
 // it showed: when the card changes, the pane closes instead of acting on
 // the new one. Enter opens the chat on the Home and acts only here. Keys
 // are routed in this order: the editor, an inbox confirmation, an armed
-// reply or stop, the card's own keys, then the global keys. No key accepts
-// the architecture; its review is opened or copied from the card.
+// reply or stop, the card's own keys, then the global keys. Enter, then
+// Enter again a moment later, on the architecture card is the owner's
+// Accept (the browser's own).
 
 // The cards decision focus rests on.
 const (
@@ -55,6 +56,11 @@ func (w *Workspace) decisionFocusReady() bool {
 func (w *Workspace) decisionFocusTarget(want string) (kind, rev string, ok bool) {
 	now := time.Now()
 	d, dok := w.v2DecisionNow(now)
+	if dok && d.kind == decisionArchitecture && w.boardV2().Decision == nil {
+		// The Board does not draw this card now (the Marshal's question
+		// in the chat comes first): no key may act on a card not shown.
+		dok = false
+	}
 	z, zok := w.v2PauseNow(now)
 	if want == focusPaused && zok || !dok && zok {
 		return focusPaused, pausedRevision(z), true
@@ -67,6 +73,14 @@ func (w *Workspace) decisionFocusTarget(want string) (kind, rev string, ok bool)
 
 // openDecisionFocus puts decision focus on the waiting card.
 func (w *Workspace) openDecisionFocus(want string) bool {
+	return w.openDecisionFocusOn(want, "")
+}
+
+// openDecisionFocusOn puts decision focus on the card of decision key when
+// it waits ("" for the first in line), so o acts on the item the owner
+// selected rather than whatever comes first.
+func (w *Workspace) openDecisionFocusOn(want, key string) bool {
+	w.setPreferredDecision(key)
 	kind, rev, ok := w.decisionFocusTarget(want)
 	if !ok {
 		w.setOutput("Nothing waits for you in a card.", false)
@@ -78,9 +92,23 @@ func (w *Workspace) openDecisionFocus(want string) bool {
 	ui.decisionKey = ""
 	if d, ok := w.v2DecisionNow(time.Now()); ok && kind == focusDecision {
 		ui.decisionKey = d.key
+		w.prepareArchitectureLink(d)
 	}
 	w.requestRepaint()
 	return true
+}
+
+// prepareArchitectureLink makes the review of an architecture card ready,
+// without a browser, so the card shows its link as text. Only a review built
+// from the pending project contract is prepared: it needs no model turn.
+func (w *Workspace) prepareArchitectureLink(d v2Decision) {
+	if d.kind != decisionArchitecture || d.link != "" || d.gate.contractDigest == "" {
+		return
+	}
+	ctx := withoutBrowser(w.workers.context())
+	if _, err := w.marshalArchitectureBound(ctx, "", "", d.gate.contractDigest); err != nil {
+		w.logTUIError("prepare the architecture review", err)
+	}
 }
 
 // dropDecisionFocus leaves focus without touching a confirmation; a key sent
@@ -88,12 +116,38 @@ func (w *Workspace) openDecisionFocus(want string) bool {
 func (w *Workspace) dropDecisionFocus() {
 	ui := &w.boardUI
 	ui.decisionFocus, ui.decisionRev, ui.decisionStop = "", "", false
+	w.setPreferredDecision("")
 }
+
+// setPreferredDecision makes key the decision the card shows while it waits.
+func (w *Workspace) setPreferredDecision(key string) {
+	s := w.v2CardState()
+	s.mu.Lock()
+	s.preferred = key
+	s.mu.Unlock()
+}
+
+// focusedCardGone reports whether decision focus rests on a card the Board
+// no longer has: it was settled (in the browser, by the Marshal, on the Web
+// Board) or stepped aside.
+func focusedCardGone(focus string, b vm.Board) bool {
+	switch focus {
+	case focusDecision:
+		return b.Decision == nil
+	case focusPaused:
+		return b.Paused == nil
+	}
+	return false
+}
+
+// cardGoneNote is the footer once the Board left a card that was settled.
+const cardGoneNote = "That card is settled; back on Home."
 
 // closeDecisionFocus leaves decision focus and cancels what it armed.
 func (w *Workspace) closeDecisionFocus() {
 	ui := &w.boardUI
 	ui.decisionFocus, ui.decisionRev, ui.decisionStop = "", "", false
+	w.setPreferredDecision("")
 	if w.inboxView.Confirming() {
 		w.inboxView.Cancel()
 	}
@@ -172,13 +226,8 @@ func (w *Workspace) handleDecisionFocusKey(event KeyEvent) bool {
 	}
 	z, _ := w.v2PauseNow(now)
 	if ui.decisionStop {
-		ui.decisionStop = false
-		if event.Type == KeyEnter || isRune(event, 'x') {
-			w.stopPausedRun(ctx)
-			w.closeDecisionFocus()
-		} else {
-			w.setOutput("Run not stopped.", false)
-		}
+		// The armed stop takes the next key first (handleV2PauseKey).
+		w.handleV2PauseKey(event, z)
 		return true
 	}
 	switch {
@@ -191,10 +240,6 @@ func (w *Workspace) handleDecisionFocusKey(event KeyEvent) bool {
 			w.setReqEditing(false)
 			w.openDecisionFocus(focusDecision)
 		}
-		return true
-	case isRune(event, 'x'):
-		ui.decisionStop = true
-		w.setOutput("Press x or Enter again to stop the run; the run and its work are kept, and /marshal resume continues it. Any other key cancels.", false)
 		return true
 	}
 	return w.handleV2PauseKey(event, z)
@@ -220,7 +265,9 @@ func (w *Workspace) paintDecisionPane(v boardVisual, b vm.Board, cols, rows int)
 	case ui.decisionFocus == focusPaused && b.Paused != nil:
 		body = pausedPaneLines(*b.Paused, ui.decisionRev, ui.decisionStop)
 	default:
-		body = []string{"That card is gone; Esc goes back."}
+		// paintHome leaves a settled card for Home before it draws; this
+		// stays for a card that went between that check and this line.
+		body = []string{cardGoneNote}
 	}
 	both := b.Decision != nil && b.Paused != nil
 	keys := "Esc back"
@@ -287,6 +334,8 @@ func decisionPaneLines(d vm.Decision, confirming bool) []string {
 	}
 	if d.Link != "" {
 		out = append(out, "Review link: "+d.Link)
+	} else if d.Kind == decisionArchitecture {
+		out = append(out, "Review link: not ready yet; it shows here once the review is prepared.")
 	}
 	out = append(out, "", "CHOICES")
 	enter := "nothing here; use a key below"
@@ -308,7 +357,11 @@ func decisionPaneLines(d vm.Decision, confirming bool) []string {
 		out = append(out, keyLine(vm.Key{Key: "r", Label: c.Label}, c.ID))
 	}
 	if d.Kind == decisionArchitecture {
-		out = append(out, "Only you accept the architecture, in the browser: a opens its private review, c copies the link.")
+		if slices.ContainsFunc(d.Actions, func(k vm.Key) bool { return k.Key == "⏎" }) {
+			out = append(out, "Only you accept the architecture: Enter, then Enter again a moment later, accepts it here; a opens the same review in your browser, where Accept does the same.")
+		} else {
+			out = append(out, "Only you accept the architecture: no review is open yet, so nothing here accepts it. Press a to open the review in your browser and accept it there, or come back here and press Enter, then Enter again a moment later.")
+		}
 	}
 	if confirming {
 		out = append(out, "", "A confirmation is open: Enter confirms, Esc cancels.")
@@ -358,7 +411,7 @@ func pausedPaneLines(p vm.Paused, rev string, stopArmed bool) []string {
 		out = append(out, keyLine(vm.Key{Key: k.Key, Label: label}, ""))
 	}
 	if stopArmed {
-		out = append(out, "", "Press x or Enter again to stop the run. Any other key cancels.")
+		out = append(out, "", "Press Enter a moment later to stop the run. Any other key cancels.")
 	}
 	out = append(out, "", "Bound to "+rev)
 	if len(p.Tasks) > 0 {
@@ -374,4 +427,68 @@ func pausedPaneLines(p vm.Paused, rev string, stopArmed bool) []string {
 		out = append(out, "Run: "+p.Run)
 	}
 	return out
+}
+
+// homeDecideKey is o on Home or on a page: decision focus on the card of the
+// selected Inbox row, else on the first waiting card; with no card, it says
+// so instead of typing the letter into the say line.
+func (w *Workspace) homeDecideKey() {
+	ui := &w.boardUI
+	if !w.boardVisible() || w.anyBodyView() {
+		w.setOutput("o decides a card on the Board; this view has none.", false)
+		return
+	}
+	key := ""
+	if ui.homePage == homePageInbox {
+		key = w.selectedInboxDecision()
+	}
+	// The chosen row's decision is the card first, so its card is there
+	// even where another one (the chat's question) would come first.
+	w.setPreferredDecision(key)
+	if _, _, ok := w.decisionFocusTarget(""); !ok {
+		w.setPreferredDecision("")
+		w.setOutput(noCardNote(w.boardV2()), false)
+		return
+	}
+	w.openDecisionFocusOn("", key)
+}
+
+// noCardNote says why o has no card to open: what waits instead, if
+// anything does.
+func noCardNote(b vm.Board) string {
+	n := b.NowLine
+	if !n.FromYouOK && n.FromYou != "" && !n.ChatAsked {
+		return "Nothing to decide on a card. Waiting: " + n.FromYou + "."
+	}
+	if n.ChatAsked {
+		return "The Marshal asked you something in its chat: Enter opens it."
+	}
+	return "Nothing waits for you to decide."
+}
+
+// selectedInboxDecision is the decision key of the Inbox row the owner
+// selected, "" when the row names no decision card.
+func (w *Workspace) selectedInboxDecision() string {
+	st := &w.boardUI.homePageState
+	var i int
+	if _, err := fmt.Sscanf(st.sel, "inbox:%d:", &i); err != nil {
+		return ""
+	}
+	b := w.boardV2()
+	if i < 0 || i >= len(b.Inbox.Refs) {
+		return ""
+	}
+	ref := b.Inbox.Refs[i]
+	switch {
+	case strings.HasPrefix(ref, v2RefGate):
+		return strings.TrimPrefix(ref, v2RefGate)
+	case strings.HasPrefix(ref, v2RefInbox):
+		want := strings.TrimPrefix(ref, v2RefInbox)
+		for _, it := range w.boardInbox() {
+			if it.Request.Key() == want {
+				return inboxDecision(it).key
+			}
+		}
+	}
+	return ""
 }

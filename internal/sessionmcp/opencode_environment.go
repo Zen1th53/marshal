@@ -5,6 +5,8 @@ package sessionmcp
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"slices"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/proposalmcp"
@@ -83,4 +85,37 @@ func openCodeEnvironmentConfig(env []string) (map[string]json.RawMessage, []stri
 		}
 	}
 	return config, retained, nil
+}
+
+// openCodeMarshalEnvironment adds the read-only marshal MCP server (command)
+// to the OpenCode configuration a Marshal turn launches with. The source is
+// env's own OPENCODE_CONFIG_CONTENT, else the one this process inherited, as
+// the Marshal chat's launch keeps the person's own: the turn's process
+// environment is this one's plus the returned entries, and the returned
+// configuration replaces the inherited one.
+func openCodeMarshalEnvironment(env, command []string) ([]string, error) {
+	source := env
+	if !slices.ContainsFunc(env, func(e string) bool { return strings.HasPrefix(e, openCodeConfigPrefix) }) {
+		if inherited := os.Getenv("OPENCODE_CONFIG_CONTENT"); strings.TrimSpace(inherited) != "" {
+			source = append(slices.Clone(env), openCodeConfigPrefix+inherited)
+		}
+	}
+	config, out, err := openCodeEnvironmentConfig(source)
+	if err != nil {
+		return nil, err
+	}
+	servers, err := openCodeMCPServers(config)
+	if err != nil {
+		return nil, err
+	}
+	servers["marshal"], _ = json.Marshal(map[string]any{"type": "local", "command": command})
+	config["mcp"], _ = json.Marshal(servers)
+	data, err := json.Marshal(config)
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxOpenCodeConfigBytes {
+		return nil, fmt.Errorf("OpenCode Marshal configuration exceeds bound")
+	}
+	return append(out, openCodeConfigPrefix+string(data)), nil
 }

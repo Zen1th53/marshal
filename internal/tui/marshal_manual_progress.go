@@ -8,6 +8,8 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/projectcontext"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
 
@@ -164,6 +166,11 @@ const manualNextStep = "the next step is yours: /marshal plan, /marshal architec
 // otherwise the owner's turn, never "the Marshal is reading your goal".
 func (w *Workspace) applyManualFlow(in *flowIn) {
 	in.manual = w.manualModeSeen.Load()
+	if in.hasRun && in.panel != nil {
+		// A Manual run moves only on the owner's command: with nothing
+		// running, the next command is the owner's turn, never "running".
+		in.manualTurn = w.manualTurnNow(in.panel.RunID, in.run, in.v)
+	}
 	if !in.manual || in.hasRun || !in.goalGiven && !in.planning {
 		return
 	}
@@ -187,13 +194,27 @@ func (w *Workspace) applyManualFlow(in *flowIn) {
 // manualStageSentences are the Manual stage refusals the runtime already
 // writes for people. They are long or name a /marshal command, so the
 // generic rule would have hidden them behind the log file.
-var manualStageSentences = []string{"the worker stopped without changes", "the hand-in of ", "merge all tasks", "task has no hand-in", "task checks are required", "task review is required"}
+var manualStageSentences = []string{"the worker stopped without changes", "the hand-in of ", "merge all tasks", "task has no hand-in", "task checks are required", "task review is required", "task ", "merge every task", "there is no task "}
 
 // manualPlainError shows a Manual stage's own refusal on screen: its first
 // line, at most 300 characters, with the full error kept as the logged cause.
 func manualPlainError(err error) error {
 	if err == nil {
 		return nil
+	}
+	var plain *plainSentenceError
+	if errors.As(err, &plain) {
+		return err
+	}
+	var unchecked *app.ProviderNotCheckedError
+	switch {
+	case errors.As(err, &unchecked):
+		// Already a sentence naming the provider and the key that checks it.
+		return plainSentence(unchecked.Error(), err)
+	case errors.Is(err, model.ErrNotFound) && strings.Contains(err.Error(), "marshal_runs"):
+		return plainSentence("There is no open run yet. Give an order first: MARSHAL adds it to a new run as a task.", err)
+	case errors.Is(err, projectcontext.ErrReviewPending):
+		return plainSentence("This run's review needs the project's accepted architecture, which is not accepted yet. Accept it on the Web Board (w), or accept the task without review.", err)
 	}
 	text, _, _ := strings.Cut(err.Error(), "\n")
 	for _, prefix := range manualStageSentences {

@@ -2,6 +2,441 @@
 
 ## Unreleased
 
+## 0.4.12
+
+### Fixed
+
+- **A Manual task built again keeps the work already merged.** After a
+  merge refused it (another task changed the same file), a review sent it
+  back, or it moved to another worker, its new build resumed its old copy:
+  the change looked like it deleted the merged work and the merge failed
+  again. It now starts from the run's merged work.
+- **A Manual merge that sends a task back says why.** It answered "the run
+  on the Board says why" with nothing there, or failed outright for a
+  hand-in nobody reviewed; it now names the reason (for example the file
+  another task also changed) and the next step.
+- **Asking the Marshal chat for tasks only plans them.** It could turn the
+  request into orders that started building at once.
+- **One `y` builds again after a Git identity pause.** Once `user.name` and
+  `user.email` are set, `y` on the Board builds the task; it used to resume
+  the run first and need a second `y`.
+- **Accepted Marshal proposals are no longer recorded as rejected.** An
+  order or function the Marshal chat ran in Manual mode, and a committed
+  memory or contract decision, could show as rejected in the proposal
+  record after a restart.
+- **The Marshal runs the model you chose on Claude Code and Codex
+  everywhere.** A model chosen with `/model select` (or `/claude model`,
+  `/codex model`) reached the chat you open, but not a chat Marshal started
+  or restarted by itself, nor the Marshal's own review and planning turns,
+  which ran the provider's default. They now run the chosen model too.
+- **An OpenCode Marshal chat gets its model, its Marshal tools and its
+  instructions.** OpenCode 2.x joined its shared background service, which
+  ignores the launch's configuration: the chat ran another model and had no
+  Marshal tools. It now runs on its own server. Marshal also reads OpenCode
+  2.4's new session export again, so the chat's conversation is kept.
+- **Switching the Marshal back keeps the conversation.** Switching the
+  Marshal to another provider and back resumes the earlier conversation of
+  that provider, and a provider that takes over is told the last messages
+  in its hidden instructions, never as your message.
+- **Claude Code's first "trust this folder" screen no longer has "No, exit"
+  ready.** In the default edition Marshal moves the highlight to "Yes" in the
+  windows it opens; you still confirm with Enter.
+- **`marshal mcp status` no longer probes port 8080.** Another program may
+  own that port, and the status then reported its answer as Marshal's. It now
+  lists the provider connections and probes an HTTP server only at the
+  address you give with `--endpoint`.
+- **Plain words typed on the Board no longer stop or change anything.** Every
+  letter on the Board is a key, so a sentence typed while the Board had the
+  keys acted on its first letter: "quick question?" quit Marshal and closed the
+  Marshal chat, "make the architecture" changed the Marshal, a sentence
+  starting with `y` did the From-you step, a digit opened a view. Every
+  letter and digit on the Board now waits a moment; when more typing
+  follows, no key acts and the Board says how to write to the Marshal (`s`,
+  then type). A sentence typed straight after `s` keeps its `s`. A single
+  key works as before, a moment later; `Esc` or `Backspace` in that moment
+  takes it back.
+- **A slow first letter no longer acts on the Board either.** A sentence
+  whose first letter came slowly ("q", a pause, "uick question?") could still
+  quit, `y` then more text merged or resumed, and typing in the "Who
+  plans?" or the first-run picker chose a Marshal ("ok", Enter; "2 more").
+  A sentence starting with a space opened the action palette and its Enter
+  ran the entry its words matched; `w` on the paused card set the run to
+  resume. Now `q` always asks (with nothing open, `Enter` a moment later
+  quits), `y` and `w` on the paused card ask before their step (`Enter` a
+  moment later does it), `Space` opens the palette a moment after it is
+  pressed (`Ctrl+K` at once), and in a picker a digit only moves to its row
+  and `Enter` chooses; typing there chooses nothing.
+- **The Board pane shows only this project's Board.** Every project shares
+  one tmux server, and some tmux commands named this project's session by a
+  name another session could match, or asked the server for "the current
+  pane", which is whichever terminal was used last: another project's Board
+  could appear in this one. Those targets now name this project's session
+  exactly, and a pane is used as the Board's only when it is in this
+  project's session.
+- **A question about a step goes when the step does.** When From you moved
+  on to the next step, a question `y` asked about the old one stayed open in
+  the footer; it now clears.
+- **Worker counts agree.** The Run page counted every task the run still
+  called dispatched, so a worker whose window was gone showed there while
+  the header said fewer workers; both now count the live workers.
+- **The doctor names what others can still write after a repair.** Opening
+  Marshal tightened the state folder but never looked inside task checkouts
+  and checkpoints, so entries there could stay writable by other users while
+  the doctor said nothing. Now the write bits of others are taken off task
+  checkouts too (their other modes stay), and the doctor names anything
+  still writable that Marshal keeps as it is (a checkpoint's modes are part
+  of its digest; a hard-linked file may live outside the folder).
+- **`q` asks before ending an open run.** While a run is open, even when it
+  only waits for you (a task to review or merge, a Manual run between
+  orders), `q` asks first: `Enter` or `d` detaches, `s` then `Enter` stops
+  everything, `Esc` stays.
+- **`Ctrl+X` in the Marshal chat belongs to the chat.** It is OpenCode's own
+  leader key, and pressing it (or `Alt+X`) in the chat or a worker window
+  stopped every worker at once. Those keys now stay in the window they are
+  typed in. On the Board, `Ctrl+X` asks first; a second `Ctrl+X` stops all
+  workers.
+- **Manual mode no longer says the run stopped when a review sends a task
+  back.** A returned task is your turn (From you offers to build it again),
+  not a stopped or stalled run. After a restart the Marshal is no longer told
+  to resume a review by itself.
+- **A refusal while a step runs no longer suggests `/marshal stop`.** It now
+  says to wait (`/marshal status`); the Marshal read the old hint as its next
+  step and stopped work nobody asked to stop.
+- **The Manual tasks stage saves its task list.** It failed every time with
+  "invalid architecture part" when no architecture was accepted. A name in
+  a task's architecture parts that is not a part id is now dropped, and the
+  planner is told what that field holds.
+- **A step started from the Marshal chat that fails later says why.** The
+  reason now goes to `.marshal/logs/tui-errors.log` and the Activity instead
+  of the step just going quiet. Nothing is typed into your Manual chat.
+- **The final check on agy can read its evidence.** It failed every time with
+  "read_file permission denied", so finished work never reached `main`. agy
+  now gets the evidence folder as Claude already did.
+- **A missing Git identity is reported once.** The pause names both
+  `user.name` and `user.email` when both are missing. In Manual mode a build
+  ordered after you set them (in the chat or with `/marshal build`) starts
+  the build; no separate resume is needed.
+- **The Manual architecture card no longer promises automatic work.**
+  Accepting records the architecture; nothing starts before your next order.
+- **An Antigravity Marshal knows its Marshal tools are attached.** It no
+  longer refuses the first order saying the tools are missing.
+- **The chat title keeps the slash in an OpenCode model name**
+  (`opencode/deepseek-v4.1-flash-free`).
+- **From you names the next merge after the first one.** After a merge in a
+  Manual run, accepted tasks waiting to merge showed "From you: nothing".
+- **Board times are in local time.** The Run view no longer mixes UTC and
+  local times.
+- **Switching from Manual to Auto never leaves the free chat running
+  unconfined.** A chat whose MCP connection was down, or that was restarting
+  or still starting, was not restarted; a launch in flight during the switch
+  could keep the Manual settings; and a chat whose pane could not be closed
+  kept running free. Every such chat is now restarted, and one that cannot be
+  stopped gets no more messages and is watched by the plan-only guard until it
+  starts again.
+- **Codex in Manual keeps your own approval and sandbox settings (default
+  edition).** The Manual Marshal chat started Codex with `approval_policy` set
+  to on-request and `sandbox_mode` to workspace-write, overriding your
+  `~/.codex/config.toml`. It now adds neither, so it asks and runs exactly as
+  `codex` does when you start it yourself. Auto and the governed edition are
+  unchanged.
+- **The docked chat's A answer works outside a run in Manual (default
+  edition).** It was recorded as "allowed once", so every later tool call
+  asked again. It now allows the tool (a shell command by its first two words)
+  for the rest of the chat session, like the provider's own "always allow".
+  A Git commit, push or history change, and a command that chains or wraps
+  others, still ask each time: an earlier "allow for run" no longer lets
+  later commits through without you. Grants end when the chat restarts.
+- **Manual no longer types setting changes into the chat (default
+  edition).** A changed setting or execution preference started a model turn
+  you did not type (in the provider's terminal such a turn counts as yours). It
+  now goes only to the Activity and the Marshal's inbox; no runtime notice
+  reaches a Manual chat. Requests from the architecture page are still
+  forwarded.
+- **A Manual build with an unchecked worker provider says so (default
+  edition).** The build still starts with no check first, and the Activity
+  now names the provider that runs unchecked and how to check it.
+- **An order without files leaves tool configuration alone (default
+  edition).** Its default scope no longer takes `.mcp.json`, `opencode.json`,
+  `.vscode`, `.husky`, `.githooks`, `.envrc` and similar files that the next
+  chat, editor or Git hook loads and runs; name them in the order to change
+  them.
+- **A Manual order builds after your branch moved (default edition).** A
+  build asked for after your own commit, or after another order delivered,
+  was refused with "approved delivery base changed"; this hit an order not yet
+  built, a rebuild, and the later tasks of a `/marshal tasks` run. It now
+  starts, and the merge brings your branch in. Only a branch that no longer
+  holds the order's starting commit is refused, in plain words. Auto and the
+  governed edition keep the check.
+- **Editing CLAUDE.md, a CI workflow or `.claude/` settings no longer blocks
+  Manual orders (default edition).** Every open order's build, merge and close
+  stopped with "governing files changed unexpectedly" until the file was put
+  back, and the integrity monitor raised an alert. In Manual these files are
+  yours to change; Auto and the governed edition keep the check.
+- **In Manual the Marshal chat is as free as the provider's own CLI (default
+  edition).** It no longer starts read-only: Claude keeps its shell and its own
+  permission prompts, Codex runs in the project with its own approval
+  prompts, and OpenCode and agy keep theirs. Plain orders ("fix this line",
+  "run the tests", "commit", "push") are done by the chat itself; a worker,
+  task or MARSHAL function is used only when you ask for one. A commit or edit
+  you allow is no longer refused for being outside a run. Auto mode and the
+  governed edition stay confined as before.
+- **Manual no longer types instructions into the chat (default edition).**
+  The plan-only guard does not watch in Manual (no "do not implement" notice,
+  no keep/undo card), decision requests wait in the Board inbox instead of the
+  chat, a reopened run with a hand-in no longer sends a JSON "resume" nudge,
+  and closing a run shows only the What next card. A close without the final
+  check is no longer called "verified".
+- **Your next step in the same docked-chat turn is no longer refused.** A
+  notice that arrives while your own turn runs now waits for it to end, so a
+  "merge and close, then check" request no longer stops halfway with an
+  owner-authority refusal.
+- **Ctrl+C clears what you typed before it stops a running command.** With
+  text in the composer or an overlay open, Ctrl+C clears or closes that; only
+  the next press stops the running build, review or merge, and Activity says
+  so.
+- **A chat review that takes a while no longer fails in the Marshal.** A step
+  you order in the Marshal chat (build, review, merge, plan and so on) now
+  answers before its tool call times out: the Marshal hears that the step
+  still runs instead of a connection error, and the step carries on.
+- **An order whose build could not start is not added twice.** Its task is
+  saved, so the order now counts as done: the Marshal is told why the build
+  did not start and to build that task, instead of ordering it again.
+- **OpenCode as the Marshal can review and plan.** Every review, planning,
+  task-draft and architecture turn failed with "unsupported Marshal MCP
+  provider" before OpenCode started. They now run with Marshal's read-only
+  tools. Which providers may review, verify or run the final check is
+  unchanged.
+- **The Marshal reviews on the model it chats on.** The model you chose for an
+  OpenCode Marshal, and Gemini 4 Neon for an agy Marshal, now also run its
+  review, planning and draft turns, not the CLI's own default.
+- **An architecture ordered in the chat can be accepted on the Board.** It now
+  has an Accept architecture card: `o`, then `Enter`, and `Enter` again a
+  moment later.
+- **The terminal Accept accepts what you saw.** If the architecture changed
+  between the two presses of `Enter` (a new revision, a builder chosen in the
+  page, a changed design review), the Accept is refused and you press `Enter`
+  again. The design digest recorded is the one shown at the first `Enter`.
+  With no review open at the first `Enter` (a card from the Marshal's own
+  request to open the architecture), nothing is armed and nothing is
+  accepted: the Accept no longer prepares a review itself and approves it
+  unseen, and the card offers no `Enter` until a review is open. Press `a`
+  to open it, then `Enter`, and `Enter` again a moment later.
+- **The Blocked screen no longer suggests a recursive `chmod`.** For the
+  `.marshal` permissions it now prints `chmod 700 .marshal`. A recursive
+  `chmod` changed the saved checkpoints and made every rollback fail.
+- **A file Marshal cannot change no longer blocks the project.** An entry in
+  `.marshal` owned by another account (for example from an earlier `sudo` run)
+  or hard-linked, that nobody else can write, now makes the permissions check
+  DEGRADED with a fix that works, instead of blocking every launch.
+  `marshal doctor` also names parts of `.marshal` it could not inspect, fails
+  when the folder's own mode is not exactly `0700`, and a socket left `0777`
+  is restored to `0600`.
+- **agy as the Marshal: one limit rule everywhere.** When a Gemini reading
+  taken after agy's cooldown shows room, the Board and the launch check no
+  longer call agy limited while the picker offers it. A cached reading now
+  keeps the time it was read, so an old reading cannot outweigh a newer limit.
+  With no figures, agy is not offered as the Marshal while Gemini 4 is spent.
+  When agy offers no Gemini 4 Neon model, the Activity says the chat runs
+  agy's own default model, and the chat does not start while every agy model
+  family is at its limit.
+- **Re-enabling telemetry while offline keeps the old opt-out.** It is sent at
+  a later start, on its own, to the Cloud that registered the old identity.
+- **Choosing the work mode on a new project.** The first Shift+A or Shift+M
+  now sets the mode at once, even while the "Who plans?" picker is open.
+- **The chat starts in the mode you chose.** On a new project the Marshal chat
+  waits for the work-mode choice and starts briefed for it. Choosing or
+  changing the mode restarts a running chat with the new briefing; the change
+  is no longer typed into the chat as if you had written it.
+- **Manual orders reach your branch without an architecture.** In Manual mode
+  (default edition) an order can be built, reviewed against its own
+  acceptance criteria, merged and delivered without an accepted architecture
+  or project contract. Reviews no longer stop with a pending-context code or
+  an empty result.
+- **A build that cannot start says why.** When anything stops the build, the
+  Marshal is told the reason and what fixes it, and the Board names it under
+  From you, with `y` doing the fix. While a Manual run
+  waits for you, the Board says YOUR TURN and names the next step (build,
+  review, merge or close) instead of "nothing" or "unknown".
+- **Accept the architecture from the terminal.** The architecture card (`o` on
+  the Board) now accepts with `Enter` pressed twice. It is the browser's own
+  Accept, with the same checks and the same record, so an owner over SSH, in
+  tmux or without a browser is no longer stuck. The card always shows the
+  review link as text.
+- **The Marshal is no longer asked to decide the architecture.** Only you
+  accept it, so the request is no longer typed into the Marshal chat as a raw
+  "Decision request", is not sent again and again, and is never recorded as
+  "declined" when you declined nothing. Your Accept applies it directly.
+- **A decision is not pasted into the chat again and again.** When the
+  Marshal has not answered a request yet, it gets a one-line reminder under
+  the same id instead of a new copy of the whole request (the last try
+  repeats the request in full, under that same id).
+- **`o` always acts on the Board.** It opens the card of the Inbox row you
+  selected, and with no card it says so; it no longer types "o" into the say
+  line. *From you* offers "o decides here" only when there is a card to decide.
+- **No more "That card is gone; Esc goes back."** When a card you were
+  looking at is settled elsewhere, the Board goes back to Home by itself.
+- **OpenCode and Antigravity open as the Marshal in their own interface.** In
+  the default edition their Marshal chat no longer fails with "read-only launch
+  settings failed"; it starts under the provider's own permission modes.
+  In Auto, unlike Codex and Claude Code, Marshal does not make these two
+  read-only: their edits and shell commands follow the provider's own
+  settings, and the plan-only guard shows any project change afterwards as a
+  decision to keep or undo. The governed edition keeps its read-only
+  requirement.
+- **Antigravity can lead while one model family is spent.** agy's limits are
+  per family. The pickers now judge agy by Gemini, the family its Marshal runs
+  (Gemini 4 Neon, high effort, medium when high is not offered), and label the
+  row with the family. agy is no longer shown out of limit because "Claude and
+  GPT" is spent.
+- **A refused choice says why.** Choosing an out-of-limit provider in the
+  launch picker or the `m` picker keeps the picker open with the reason and the
+  reset time, and the key line no longer offers to keep that provider.
+- **OpenCode runs the model you chose.** OpenCode's terminal interface takes no
+  `--model` flag, so the model now goes in OpenCode's per-launch configuration.
+  `MARSHAL_OPENCODE_MODEL` now reaches the Board that `marshal` starts.
+- **The working Marshal is not "not checked yet".** Once the Marshal's chat
+  has answered on a provider, Home and `marshal doctor` no longer call that
+  provider unchecked (OpenCode: in the default edition, once it has called a
+  MARSHAL tool). A final check that waits only for a provider you have not
+  checked yet is now a setup step (DEGRADED), not a failure that stops the
+  Board from opening.
+- **An older provider cooldown no longer hides agy's Gemini room.** A newer
+  Gemini reading with room keeps agy choosable as the Marshal; a newer
+  cooldown is shown as agy's own limit and reset, not as Gemini's.
+- **Loose permissions on `.marshal` are fully repaired.** After a recursive
+  `chmod` made the state folder readable by others, opening Marshal restored
+  only the folder and its database, so the Marshal's tools failed to connect
+  and the architecture card disappeared. Marshal now makes its own state in
+  `.marshal` private again (task checkouts and checkpoints keep their modes),
+  without following links or touching other users' files, and says in
+  Activity what it restored. `marshal doctor` checks
+  the whole folder and names what is open to others, instead of passing.
+- **Stop everything stops everything.** `q` then `s` could leave the Marshal,
+  its chat and a provider window you opened (such as `F9` OpenCode) running.
+  They now all close.
+- **Quit says what is really running.** `q` says "Work is still running" only
+  when a worker or command runs. An open provider window you started is named
+  as such, and a run whose tasks only wait no longer counts as work.
+- **No stale "Detached" line.** After a detach and a return, the Board's footer
+  no longer shows the old detach message; Activity notes the detach once.
+- **Board keys act on the Board.** A letter is never typed into the line to the
+  Marshal unless `s` opened it. `o`, `q` and `w` work from the views too, and a
+  key that does nothing where you are says so.
+- **`w` leaves no spare Web Board link.** `w` showed a second one-use link in
+  the footer on every press, one that stayed valid until used. It now makes
+  only the link your browser opens; the footer names `/marshal web copy` for
+  another screen, and shows the link only when the browser could not take it.
+- **The `.marshal` permissions notice prints names safely.** A file name in
+  `.marshal` holding a terminal escape, a carriage return, a direction
+  override or bytes that are not UTF-8 is shown quoted with escapes and cut
+  when long, in the Board's notice and in `marshal doctor`; the notice no
+  longer offers a `sudo` command to paste.
+- **A sentence typed on the Board stops nothing.** Text typed or pasted while
+  the line to the Marshal is closed ran letter by letter as Board keys: `q`
+  quit or asked, the next `s` stopped everything, `x` stopped a paused run.
+  Now only a single, deliberate key press acts: typed text is dropped and
+  cancels any question a key asked, and `y` and `q` do nothing when a letter
+  follows at once; so do `a`, `w`, `m`, `t`, `g`, a letter answering the
+  Marshal's question and `x` releasing a hold. Every stop and accept takes
+  only `Enter` as its answer, pressed a moment later: stop everything is `q`,
+  `s`, `Enter`; stop the run is `x`, `Enter` (a second `x` no longer stops
+  it); an inbox allow or deny is `a` or `d`, then `Enter`; the guard's undo is
+  `u`, `Enter`; and the palette's quit and stop-all-workers ask first. An
+  `Enter` that comes too soon says so instead of a bare "Not accepted", and
+  the prompts say to wait a moment. The `Enter` that ends a word typed on
+  the Board is typed too: "do" then `Enter` no longer focuses the paused
+  card with its `o` and runs the card's action. `j` and `k` pressed quickly
+  are navigation, not typing, and never keep the Board's keys locked. A
+  key that acts a moment after you press it no longer acts after `Esc`, an
+  arrow, a click or a change of view. With the Marshal chat open, `q` asks
+  before it ends the chat. `/` still opens the command line when a command
+  is typed in one go.
+- **Enter on a page row shows the row.** On the Run, Inbox and Readiness pages,
+  Enter shows the selected task, worker, approval or check in full instead of
+  moving the keys to the chat unseen.
+- **Readiness rows select one at a time, and `v` checks.** Rows that share a
+  label (one Workers row per provider) were all selected at once; `v` now
+  checks the provider on the selected row, as the row says.
+- **Telemetry opt-outs are kept.** `MARSHAL_CLOUD_ENDPOINT=off` and
+  `MARSHAL_NO_UPDATE_CHECK` set when you run `marshal` now reach the control
+  centre inside tmux, even when a tmux server was already running. Installing
+  with `MARSHAL_CLOUD_ENDPOINT=off` now saves telemetry as disabled, so later
+  starts stay off. Turning telemetry off no longer sends an installation that
+  was never registered, and an opt-out that could not reach the Cloud is sent
+  at a later start instead of being lost.
+- **The Board's Docs link opens the docs index** (`/docs/`) instead of a page
+  without styles.
+
+### Changed
+
+- **Manual worker orders no longer wait for each other (default edition).**
+  Each order the Marshal chat places is its own run, so the next order is
+  taken while earlier ones build, wait for you or were never reviewed, and
+  their builds run side by side. A review, merge or other function on one
+  order does not wait for another order's build or review either. Before, an
+  order was refused until the previous one was reviewed or accepted, or while
+  a build ran. `/marshal stop` still stops them all. A step asked for on an
+  order whose own build or review still runs answers at once that it is still
+  running. A Marshal switch asked for during a review waits for it.
+- **Merge puts an order on your branch (default edition).** `/marshal merge
+  <task>` (or "merge order-1" in the chat) accepts a hand-in nobody reviewed,
+  records that acceptance as one without review, and delivers the run at once:
+  review and `/marshal close` are optional. The delivery lands on your branch
+  as it is now, even when it moved since the order started (your own commits,
+  another order delivered first) or has uncommitted changes Git can keep; a
+  branch that changed the same files stops it, says so and changes nothing;
+  merging the task again retries it.
+  The Board's **From you** line names the merge as a built order's next step,
+  and the Web Board offers **Integrate** on a hand-in.
+- **Orders may be plain language (default edition).** Only what to do is
+  required. A missing title, acceptance criterion or check is filled in; an
+  order without files may change any top-level file or folder the project
+  tracks except governance, CI and agent instruction files; an order without
+  a check builds without running one instead of an invented check.
+- **No provider check before an order's build (default edition).** A worker
+  provider MARSHAL never checked no longer costs a model call before the
+  build, nor refuses it: the build starts in reduced mode, as the provider's
+  own CLI would, and the decision record says so. The governed edition and
+  Auto mode keep their checks and gates.
+- **Plain-word Manual results.** Build, review, merge, check and close answer
+  with what happened and the next step, never a bare code.
+- **Help lists the Manual keys.** `?` lists Shift+A / Shift+M and the Manual
+  commands; `/marshal` in Manual lists `/marshal close` and `y`, and the
+  Marshal suggests only commands that exist.
+- **No browser tab opens by itself.** The Board no longer opens the Web Board
+  in your browser at start (turn it on with `/marshal settings web-auto-open
+  on` or `MARSHAL_WEB_OPEN=1`), and when the Marshal prepares the
+  architecture it no longer opens it either: `a` opens it, `o` accepts it.
+  `w` opens the Web Board.
+- **Choose OpenCode's model from Marshal.** `/model select opencode <model>`
+  saves the model for the project after checking that OpenCode offers it.
+  `/opencode models` marks the free models and shows the model in use, and both
+  pickers show it on the OpenCode row.
+- **"Tasks" in OpenCode go through Marshal.** In the Marshal chat and in
+  OpenCode sessions opened from the Board, OpenCode's own subagents are off
+  for that launch unless your own OpenCode configuration allows them. A plain
+  OpenCode session is told that Marshal's functions run in the Marshal chat.
+- **Fewer telemetry contacts.** `marshal version`, `help`, `status`, `doctor`,
+  `update`, `legal` and the MCP server that providers start no longer report a
+  start. The Cloud client uses `HTTPS_PROXY`/`HTTP_PROXY` when set and never
+  follows a redirect.
+- **Workers get clearer task instructions.** Each worker is told to run the
+  task's checks itself before it finishes and not to call the task done while
+  one fails. It is told to stop and say what blocks it instead of guessing, to
+  stay inside its own worktree and away from secrets, and to end with a short
+  report: files changed, checks run, how each criterion is met, and what is
+  not done.
+- **Rework starts from the real failure.** When a task comes back, its worker
+  now sees the output of the checks that failed on the last attempt, not only
+  the reviewer's summary.
+- **Reviews look for defects.** Reviewers check every criterion against the
+  diff and the check results, and each reason for returning work names the
+  file and line or the check, what is wrong, and which criterion it breaks.
+- **Plans name what workers need.** The Marshal is told that a worker sees
+  only its own task, so each task must say where the code lives, which
+  contract it keeps, and use the project's own build, test and lint commands
+  as its checks.
+
 ## 0.4.11
 
 ### Added

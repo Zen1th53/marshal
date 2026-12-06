@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -213,7 +214,10 @@ func TestProjectContractSeparateChildDraftDecisionReceiptAndReopen(t *testing.T)
 	}
 }
 
-func TestProjectContractDeniedDraftCannotBecomeCurrent(t *testing.T) {
+// The Marshal is never asked to decide the project contract, so it cannot
+// deny it either: a draft the owner has not accepted stays pending, is not
+// current, and nothing records a decline the owner never made.
+func TestProjectContractDraftWithoutOwnerAcceptStaysPending(t *testing.T) {
 	w, _, cfg := liveMCPFixture(t)
 	child := memoryChild(t, w.runtime.ProjectRoot(), &cfg)
 	var inventory store.ProjectContractInventoryPage
@@ -223,20 +227,23 @@ func TestProjectContractDeniedDraftCannotBecomeCurrent(t *testing.T) {
 	draft := store.ProjectContractSubmission{Action: "project-contract", Contract: projectcontext.Contract{FormatVersion: projectcontext.FormatVersion, Project: w.runtime.ProjectContractBinding(), ID: "ARCH-denied", Revision: 1, Purpose: "A draft requiring an independent acceptance decision", Components: []projectcontext.Component{{ID: "core", Responsibility: "Project core", Paths: []string{"src"}}}, Invariants: []string{"Preserve history"}, Required: []projectcontext.MemoryRef{}, ReviewedInventoryDigest: inventory.CompletenessDigest}}
 	args := map[string]any{"submission_id": "deny-contract", "proposal": draft}
 	child.call(t, "marshal_project_contract_submit", args, true)
-	authorizeTestMemory(t, w, cfg, false)
-	var denied projectContractMCPReceipt
-	if err := json.Unmarshal([]byte(child.call(t, "marshal_project_contract_receipt", map[string]string{"submission_id": "deny-contract"}, true)), &denied); err != nil {
+	authorizeTestMemory(t, w, cfg, true) // routed: it waits for the owner
+	var waiting projectContractMCPReceipt
+	if err := json.Unmarshal([]byte(child.call(t, "marshal_project_contract_receipt", map[string]string{"submission_id": "deny-contract"}, true)), &waiting); err != nil {
 		t.Fatal(err)
 	}
-	if denied.Accepted || denied.Current || denied.State != "denied" {
-		t.Fatal("denied draft claimed acceptance")
+	if waiting.Accepted || waiting.Current || waiting.State != "pending_permission" {
+		t.Fatalf("a draft the owner did not accept was settled: %+v", waiting)
 	}
 	if _, err := w.store.ReadAcceptedProjectContract(t.Context(), draft.Contract.Project); !errors.Is(err, projectcontext.ErrReviewPending) {
-		t.Fatalf("denial changed active contract: %v", err)
+		t.Fatalf("an unaccepted draft changed the active contract: %v", err)
+	}
+	if raw, _ := os.ReadFile(inboxPath(w.runtime.ProjectRoot(), "marshal")); strings.Contains(string(raw), "declined") {
+		t.Fatalf("a decline was recorded: %s", raw)
 	}
 	child.call(t, "marshal_project_contract_submit", args, true)
 	if !w.permissions.queue.Empty() {
-		t.Fatal("denied replay created another decision")
+		t.Fatal("the replay created another decision")
 	}
 }
 

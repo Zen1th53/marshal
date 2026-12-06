@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
@@ -49,8 +50,14 @@ var homeKeyBars = []string{
 // the From-you line and what it does.
 type homePrimary struct {
 	label string
-	kind  string // paused, requirements, retry, verify, telemetry
+	kind  string // paused, requirements, retry, verify, telemetry, manual
 	task  string // the task a retry retries, the provider a verify checks
+	// manual is the Manual run's next command y runs (kind manual).
+	manual *manualTurn
+	// leads is set on a verify of the provider the live Marshal chat runs
+	// on: it is working, so it is never called "not checked yet"; only its
+	// workers need the check.
+	leads bool
 }
 
 // homeIn is what the home screen's From you reads besides the view model:
@@ -59,6 +66,13 @@ type homeIn struct {
 	retry, verify string
 	// mustCheck is the provider whose missing check refused work.
 	mustCheck string
+	// manual is the owner's next command in a Manual run with nothing
+	// running, nil for none (marshal_manual_turn.go).
+	manual *manualTurn
+	// leading is the provider the live Marshal chat runs on, "" when no
+	// chat is live: working as the Marshal, it is never offered as "not
+	// checked yet".
+	leading string
 }
 
 // homePrimaryOf is b's safe action: the paused card's Enter (retry, move
@@ -73,19 +87,32 @@ func homePrimaryOf(b vm.Board, in homeIn) homePrimary {
 		}
 		return homePrimary{}
 	case b.Paused != nil:
+		if in.manual != nil && in.manual.afterPause {
+			// A Manual build that stopped for a missing Git identity: y
+			// builds it again, which clears the pause (one press, not a
+			// resume and then the build).
+			return homePrimary{label: in.manual.label(), kind: "manual", task: in.manual.task, manual: in.manual}
+		}
 		if l := cardEnterLabel(b.Paused.Actions); l != "" {
 			return homePrimary{label: l, kind: "paused"}
 		}
 		return homePrimary{}
 	case in.retry != "":
 		return homePrimary{label: "retry " + in.retry, kind: "retry", task: in.retry}
+	case in.manual != nil && !b.NowLine.ChatAsked && b.NowLine.FromYou == homeAskLine(in.manual.ask()):
+		// The From-you line is the Manual run's next command: y runs it,
+		// or the check that lets a refused build start.
+		if in.manual.check != "" {
+			return homePrimary{label: "check " + in.manual.check + " (one model call)", kind: "verify", task: in.manual.check}
+		}
+		return homePrimary{label: in.manual.label(), kind: "manual", task: in.manual.task, manual: in.manual}
 	case !b.NowLine.FromYouOK || b.NowLine.ChatAsked:
 		return homePrimary{}
 	case in.mustCheck != "":
-		return homePrimary{label: "check " + in.mustCheck + " (one model call)", kind: "verify", task: in.mustCheck}
+		return homePrimary{label: "check " + in.mustCheck + " (one model call)", kind: "verify", task: in.mustCheck, leads: in.mustCheck == in.leading}
 	case b.Ready.TelemetryAsk:
 		return homePrimary{label: "keep them on · t turns them off", kind: "telemetry"}
-	case in.verify != "" && b.Top.Run == "":
+	case in.verify != "" && in.verify != in.leading && b.Top.Run == "":
 		return homePrimary{label: "check " + in.verify + " (one model call)", kind: "verify", task: in.verify}
 	}
 	return homePrimary{}
@@ -129,7 +156,7 @@ func homeNow(b vm.Board) string {
 		doing = "waiting for a goal"
 	}
 	// Some states already read as a whole sentence ("the architecture is
-	// ready for you to accept in the browser"); do not prefix those.
+	// ready for you to accept"); do not prefix those.
 	if strings.HasPrefix(doing, "the ") || strings.Contains(doing, " is ") || strings.Contains(doing, " are ") {
 		return doing
 	}
@@ -148,6 +175,9 @@ func homeFromYou(b vm.Board, p homePrimary) (string, bool) {
 		case "retry":
 			return p.task + " is stuck — y " + p.label, true
 		case "verify":
+			if p.leads {
+				return p.task + " runs the Marshal; its workers need one check — y " + p.label, true
+			}
 			return p.task + " is not checked yet — y " + p.label, true
 		case "":
 			if homeSignIn(b) {
@@ -164,8 +194,12 @@ func homeFromYou(b vm.Board, p homePrimary) (string, bool) {
 		return what + " — y " + p.label + " · e edits a line", true
 	case p.label != "":
 		return what + " — y " + p.label, true
-	case !n.FromYouOK:
+	case !n.FromYouOK && (b.Decision != nil || b.Paused != nil):
 		return what + " — open the web to decide (w) · o decides here", true
+	case !n.FromYouOK:
+		// Nothing on a card to decide: o has nothing to open, so the line
+		// does not promise it.
+		return what, true
 	}
 	return what, false
 }
@@ -256,7 +290,7 @@ func (v boardVisual) homeHeader(t vm.TopBar, cols int) string {
 	}
 	parts = append(parts, countOf(t.Workers, "worker"))
 	if !t.Clock.IsZero() {
-		parts = append(parts, t.Clock.Format("15:04"))
+		parts = append(parts, t.Clock.Local().Format("15:04"))
 	}
 	line := " " + strings.Join(parts, sep)
 	for len(parts) > 2 && VisibleLen(line) > cols {
@@ -285,6 +319,18 @@ func (w *Workspace) paintHome(v boardVisual, cols, rows int) []string {
 	w.noteWebRetry()
 	if b.Top.Clock.IsZero() {
 		b.Top.Clock = v.now
+	}
+	if w.noteFromYou(b.NowLine.FromYou) && w.footerShowsAnswer() {
+		// The step changed: the footer said something about the old one.
+		v.status = ""
+	}
+	if ui := &w.boardUI; ui.decisionFocus != "" && focusedCardGone(ui.decisionFocus, b) {
+		// The focused card was settled or went away: the Board goes back
+		// to Home by itself and says so, never leaving the owner on an
+		// empty card.
+		w.closeDecisionFocus()
+		w.memoryAnswer(cardGoneNote, false)
+		v.status = cardGoneNote
 	}
 	if ui := &w.boardUI; ui.decisionFocus != "" {
 		return w.paintDecisionPane(v, b, cols, rows)
@@ -389,12 +435,13 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int) []stri
 }
 
 // handleHomeKey is a key on the home screen; it reports whether it took it.
-// Enter opens the Marshal chat, always; y runs the one safe action named on
-// the From-you line; w opens the Web Board; s writes to the Marshal; q
-// quits; r, i and c open the Run, Inbox and Readiness pages; the digits and
-// b and h open the views. Any other key goes on to
-// the palette, the shortcuts and the composer: no key acts on a card the
-// screen does not draw.
+// Enter opens the Marshal chat from the home itself (a page shows its
+// selected row instead); y runs the one safe action named on the From-you
+// line; w opens the Web Board; s writes to the Marshal; q quits; r, i and c
+// open the Run, Inbox and Readiness pages; the digits and b and h open the
+// views. Any other key goes on to the palette and the shortcuts; a letter
+// nothing takes is never typed into the line to the Marshal
+// (strayBoardKey): no key acts on a card the screen does not draw.
 func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 	ctx := context.Background()
 	if w.handleHomePageKey(event) {
@@ -413,15 +460,13 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 	if c := w.currentReq(); c != nil && c.editing {
 		return w.handleRequirementsKey(event)
 	}
-	if (event.Rune == 'A' || event.Rune == 'M') && w.workModeChoicePending(ctx) {
-		// A new project's first choice: Shift+A and Shift+M pick the work mode while
-		// the prompt is on screen, so a (architecture) and m (Marshal) keep their keys.
-		w.chooseWorkMode(ctx, map[rune]string{'A': "auto", 'M': "manual"}[event.Rune])
+	if w.handleWorkModeKey(event) {
 		return true
 	}
 	switch event.Rune {
 	case 'y':
-		w.homeYes(ctx)
+		// y waits out keySettle: in a typed word it does nothing.
+		w.settleKey(event, func() { w.homeYesKey(ctx, event) })
 		return true
 	case 't', 'g', 'e':
 		// Each acts only while its prompt is on the From-you line.
@@ -431,9 +476,9 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 		}
 		switch event.Rune {
 		case 't':
-			w.chooseTelemetry(ctx, false)
+			w.settleKey(event, func() { w.chooseTelemetry(ctx, false) })
 		case 'g':
-			w.openAgySignIn(ctx)
+			w.settleKey(event, func() { w.openAgySignIn(ctx) })
 		case 'e':
 			return w.handleRequirementsKey(event)
 		}
@@ -443,31 +488,35 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 		w.openHomePage(homePageKey(event.Rune))
 		return true
 	case 'w':
-		w.openWebBoardKey()
+		w.settleKey(event, w.openWebBoardKey)
 		return true
 	case 'o':
-		// Explicit decision focus: the waiting card's own keys.
-		if !w.decisionFocusReady() {
-			return false
-		}
-		return w.openDecisionFocus("")
+		// Explicit decision focus: the waiting card's own keys, on the
+		// Inbox row the owner selected. o is always the Board's: it never
+		// types into the say line.
+		w.homeDecideKey()
+		return true
 	case 's':
 		w.openSay()
 		return true
 	case 'q':
-		// Asks first while work runs or another terminal shows the Board.
-		w.requestQuit(ctx)
+		// Asks first while work runs, the Marshal chat is open or another
+		// terminal shows the Board; in a typed word it does nothing.
+		w.settleKey(event, func() { w.requestQuitKey(ctx, event) })
 		return true
 	case 'a':
 		// The project architecture in the browser; it never accepts one.
-		if w.manualPlanningVisible() {
-			w.runCommandFunc(ctx, "/marshal architecture", func(ctx context.Context) (string, error) {
-				return w.marshalArchitecture(ctx, "", "")
-			})
-			return true
-		}
-		response, err := w.marshalArchitecture(ctx, "", "")
-		w.recordCommandResult("/marshal architecture", response, err)
+		// It waits out keySettle: in a typed word it does nothing.
+		w.settleKey(event, func() {
+			if w.manualPlanningVisible() {
+				w.runCommandFunc(ctx, "/marshal architecture", func(ctx context.Context) (string, error) {
+					return w.marshalArchitecture(ctx, "", "")
+				})
+				return
+			}
+			response, err := w.marshalArchitecture(ctx, "", "")
+			w.recordCommandResult("/marshal architecture", response, err)
+		})
 		return true
 	}
 	return w.openViewKey(event)
@@ -489,12 +538,23 @@ func (w *Workspace) homeIn() homeIn {
 	w.firstUse.mu.Lock()
 	in.mustCheck = w.firstUse.needCheck
 	w.firstUse.mu.Unlock()
+	if p := w.GetUIState().Marshal; p != nil {
+		in.manual = w.manualTurnNow(p.RunID, p.run, w.stopVisual(p))
+	}
+	if chat := w.v2LiveChat(); chat.Live {
+		in.leading = providerWorker(chat.Provider)
+	}
 	return in
+}
+
+// homeAskLine is an owner ask as the From-you line shows it (ownerAsks).
+func homeAskLine(line string) string {
+	return Truncate(strings.TrimSpace(cleanBoard(line)), 72)
 }
 
 // homeKeyShown reports whether a home key's prompt is on the From-you line
 // now: t only with the usage counts, g only with agy's sign-in, e only with
-// the requirements. A key whose prompt is not drawn types into the composer.
+// the requirements. A key whose prompt is not drawn does nothing.
 func homeKeyShown(b vm.Board, p homePrimary, r rune) bool {
 	switch r {
 	case 't':
@@ -515,6 +575,25 @@ func (w *Workspace) homeYesReady() bool {
 	return homePrimaryOf(w.boardV2(), w.homeIn()).kind != ""
 }
 
+// homeYesKey is y read from the terminal: it asks before the step the
+// From-you line names, and only a deliberate Enter does it, so a sentence
+// whose y came slowly ("y", a pause, "axshi") merges or resumes nothing.
+// With no step, y only says where the decision is made, at once.
+func (w *Workspace) homeYesKey(ctx context.Context, event KeyEvent) {
+	p := homePrimaryOf(w.boardV2(), w.homeIn())
+	if p.kind == "" || event.At.IsZero() {
+		w.homeYes(ctx)
+		return
+	}
+	w.askKeyStep(event, p.label, func() {
+		if now := homePrimaryOf(w.boardV2(), w.homeIn()); now.kind != p.kind || now.label != p.label {
+			w.setOutput("That changed on the Board, so nothing was done; look again.", false)
+			return
+		}
+		w.homeYes(ctx)
+	})
+}
+
 // homeYes is y: the safe action the From-you line names, once. A second y
 // within homeYesQuiet does nothing more; with no safe action y says where
 // the decision is made.
@@ -531,8 +610,10 @@ func (w *Workspace) homeYes(ctx context.Context) {
 		switch {
 		case b.NowLine.ChatAsked:
 			w.setOutput("The Marshal asked you something in its chat: Enter opens it.", false)
-		case !b.NowLine.FromYouOK:
+		case !b.NowLine.FromYouOK && (b.Decision != nil || b.Paused != nil):
 			w.setOutput("Decide this here (o) or on the Web Board (w).", false)
+		case !b.NowLine.FromYouOK:
+			w.setOutput(noCardNote(b), false)
 		default:
 			w.setOutput("Nothing waits for you.", false)
 		}
@@ -543,6 +624,9 @@ func (w *Workspace) homeYes(ctx context.Context) {
 	case "telemetry":
 		ui.homeYesAt = now
 		w.chooseTelemetry(ctx, true)
+	case "manual":
+		ui.homeYesAt = now
+		w.runManualTurn(ctx, p.manual)
 	case "verify":
 		ui.homeYesAt = now
 		w.firstUse.mu.Lock()
@@ -601,6 +685,64 @@ func (w *Workspace) workModeChoicePending(ctx context.Context) bool {
 	}
 	pending, err := rt.Store().ProjectNeedsWorkModeChoice(ctx, rt.ProjectID())
 	return err == nil && pending
+}
+
+// handleWorkModeKey is Shift+A and Shift+M while a new project's work-mode
+// prompt is on screen: the first press sets the mode, even while the launch
+// picker ("Who plans?") is open, so a (architecture) and m (Marshal) keep
+// their keys and the picker keeps its own. It reports whether it took the key.
+func (w *Workspace) handleWorkModeKey(event KeyEvent) bool {
+	if event.Type != KeyRune || event.Rune != 'A' && event.Rune != 'M' {
+		return false
+	}
+	ctx := context.Background()
+	if !w.workModeChoicePending(ctx) {
+		return false
+	}
+	w.chooseWorkMode(ctx, map[rune]string{'A': "auto", 'M': "manual"}[event.Rune])
+	return true
+}
+
+// workModeHold keeps the Marshal chat's first start until a new project's
+// work mode is chosen, so the chat is briefed for the mode the owner picks
+// and is never told of it afterwards as if the owner had typed it.
+type workModeHold struct {
+	mu      sync.Mutex
+	pending []func()
+}
+
+// afterWorkModeChoice runs fn now when no work-mode choice is pending, else
+// once the owner chose it.
+func (w *Workspace) afterWorkModeChoice(fn func()) {
+	if fn == nil {
+		return
+	}
+	if !w.workModeChoicePending(context.Background()) {
+		fn()
+		return
+	}
+	w.workModeHold.mu.Lock()
+	w.workModeHold.pending = append(w.workModeHold.pending, fn)
+	w.workModeHold.mu.Unlock()
+	// The choice may have been saved between the check and the queueing.
+	if !w.workModeChoicePending(context.Background()) {
+		w.releaseWorkModeHold()
+	}
+}
+
+// releaseWorkModeHold runs what waited for the work-mode choice, once it is
+// made.
+func (w *Workspace) releaseWorkModeHold() {
+	if w.workModeChoicePending(context.Background()) {
+		return
+	}
+	w.workModeHold.mu.Lock()
+	ready := w.workModeHold.pending
+	w.workModeHold.pending = nil
+	w.workModeHold.mu.Unlock()
+	for _, fn := range ready {
+		fn()
+	}
 }
 
 // chooseWorkMode saves the owner's first-start choice through the same

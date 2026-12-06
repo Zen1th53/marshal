@@ -123,7 +123,9 @@ func TestControlPaneIdentityDoesNotFollowNativeChat(t *testing.T) {
 		}
 	}
 	data, _ := os.ReadFile(log)
-	if strings.Count(string(data), "send-keys -t %control C-x") != 6 || strings.Contains(string(data), "set-hook -t $0 after-new-window") || strings.Contains(string(data), "set-hook -t $0 after-split-window") {
+	// Ctrl+X and Alt+X are no longer forwarded from any pane: each pane's
+	// table unbinds them instead.
+	if strings.Contains(string(data), "send-keys -t %control C-x") || strings.Count(string(data), " C-x\n") != 3 || strings.Count(string(data), " M-x\n") != 3 || strings.Contains(string(data), "set-hook -t $0 after-new-window") || strings.Contains(string(data), "set-hook -t $0 after-split-window") {
 		t.Fatalf("wrong control routing or creation hooks: %s", data)
 	}
 }

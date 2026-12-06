@@ -521,6 +521,60 @@ func TestIdleWorkspaceMonitorPollCountAndGoroutinesStayBounded(t *testing.T) {
 	}
 }
 
+// The monitor captures a pane's visible screen once a tick; the look for a
+// provider's trust prompt reads that frame, so it adds no tmux command of its
+// own, and it ends once the highlight was moved off the choice that exits.
+// The governed edition leaves the prompt as the provider draws it.
+func TestTrustPromptLookAddsNoMonitorPoll(t *testing.T) {
+	w := NewWorkspace(nil, "test", "test")
+	w.workDir = t.TempDir()
+	path := filepath.Join(t.TempDir(), "tmux")
+	log := filepath.Join(t.TempDir(), "calls")
+	frame := filepath.Join(t.TempDir(), "frame")
+	if err := os.WriteFile(frame, []byte(claudeTrustFrame), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MARSHAL_POLL_LOG", log)
+	t.Setenv("MARSHAL_TRUST_FRAME", frame)
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$MARSHAL_POLL_LOG\"\n" +
+		"case \"$1\" in capture-pane) cat \"$MARSHAL_TRUST_FRAME\"; exit 0;; send-keys) exit 0;; esac\n" +
+		"case \"$*\" in *'#{pane_id}'*) printf '%%1\\n'; exit 0;; esac\nprintf '0 0\\n'\n"
+	if err := os.WriteFile(path, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	tmux.SetBinaryPath(path)
+	t.Cleanup(tmux.ResetBinaryPath)
+	w.tmuxPath, w.tmuxSession = path, "test"
+	oldPipe, oldStop := tapPipe, tapStop
+	tapPipe = func(context.Context, string, string) error { return nil }
+	tapStop = func(context.Context, string) error { return nil }
+	t.Cleanup(func() { tapPipe, tapStop = oldPipe, oldStop })
+	a := &activeTmuxAgent{id: "worker", role: "worker", paneID: "%1", doneChan: make(chan struct{})}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	w.monitorAgent(ctx, a, w.workDir, nil, nil, nil, nil, nil)
+	// Two ticks: the prompt is still on the screen at the second.
+	time.Sleep(2500 * time.Millisecond)
+	cancel()
+	w.tmuxMonitors.Wait()
+	data, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := string(data)
+	polls, captures, moves := strings.Count(calls, "#{pane_dead}"), strings.Count(calls, "capture-pane "), strings.Count(calls, "send-keys -t %1 Down\n")
+	want := 0
+	if chatTrustDefaultsToYes {
+		want = 1
+	}
+	if polls < 2 || moves != want {
+		t.Fatalf("in %d ticks the highlight was moved %d times, want %d:\n%s", polls, moves, want, calls)
+	}
+	if captures > polls {
+		t.Fatalf("%d captures in %d ticks: the trust look captured the pane again:\n%s", captures, polls, calls)
+	}
+}
+
 func TestFailedTmuxPollDoesNotDeclareWorkerDead(t *testing.T) {
 	w := NewWorkspace(nil, "test", "test")
 	w.workDir = t.TempDir()

@@ -164,10 +164,17 @@ type Workspace struct {
 	// it, so a stray interrupt never closes the workspace on its own.
 	interruptArmed bool
 	exitRequested  bool
+	// typing is what the Board knows of recent keys, so typed text never
+	// runs as Board keys (board_typing.go); the input loop alone uses it.
+	typing boardTyping
+	// paletteStop is a stop chosen in the palette that waits for its
+	// confirming Enter (board_typing.go); the input loop alone uses it.
+	paletteStop paletteStop
 	// quitAsk is the open quit question (quit_ask.go) and quitAskHold what
 	// it was opened for; guarded by mu.
 	quitAsk               quitAskKind
 	quitAskHold           quitHold
+	quitArm               keyArm
 	nativeOnStart         *[]string
 	nativeStartupProvider string
 	// nativeProvider records which agent a session last opened. It is an
@@ -248,6 +255,12 @@ type Workspace struct {
 	// manualStage is the Manual planning stage this process runs now, nil
 	// for none; a second press of the same command is refused meanwhile.
 	manualStage atomic.Pointer[manualStageMark]
+	// manualRefused is the last Manual build that did not start, nil for
+	// none: the Board names its reason until the task builds.
+	manualRefused atomic.Pointer[manualRefusal]
+	// workModeHold keeps the chat's first start until a new project's work
+	// mode is chosen (board_home.go).
+	workModeHold workModeHold
 	// manualModeSeen is the work mode the last Board frame read: Manual.
 	manualModeSeen atomic.Bool
 	// v2m is the Board v2 Marshal collector's cache of off-paint probes.
@@ -255,6 +268,9 @@ type Workspace struct {
 	// say carries what the operator types to the Marshal from the Board's
 	// composer into the chat.
 	say sayState
+	// stopAsk is set while the Board asks whether Ctrl+X should stop all
+	// workers; a second Ctrl+X stops them, any other key keeps them.
+	stopAsk atomic.Bool
 	// notes is what happened in the background (re-deliveries, alerts,
 	// verify results) as the Board's Activity shows it.
 	notes boardNotes
@@ -1277,12 +1293,19 @@ func (w *Workspace) runRawTerminal(ctx context.Context) error {
 	}
 }
 
+// stopAskNote is the question the Board's first Ctrl+X asks.
+const stopAskNote = "Stop all workers? Ctrl+X again stops them (the Marshal and the run stay). Any other key keeps them."
+
 // handleTerminalKey routes one key the way the raw terminal loop does:
 // overlays first, then the Board, the inbox, navigation, the palette and
 // finally the composer, painting after each. It reports whether the key
 // asked the workspace to exit. Tests drive the Board through it so they
 // take exactly the branches the loop takes.
 func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit bool) {
+	// Every key counts, the ones the chat or Ctrl+C take too: a key that
+	// waits out keySettle, or a question a key asked, sees that another
+	// key came (board_typing.go).
+	w.countKey(event)
 	// The native Marshal chat owns typing while its composer is focused.
 	if w.handleNativeChatKey(ctx, event) {
 		w.renderFullView()
@@ -1298,17 +1321,6 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 			w.closeQuitAsk()
 			w.setOutput("Still here. Nothing was stopped.", false)
 			w.renderFullView()
-			return false
-		}
-		if w.commandBusy.Load() {
-			dropped := w.clearCommandQueue()
-			w.cancelCommand()
-			switch {
-			case dropped == 1:
-				w.RecordActivity("Cancelled the running command; 1 queued command was dropped.")
-			case dropped > 1:
-				w.RecordActivity(fmt.Sprintf("Cancelled the running command; %d queued commands were dropped.", dropped))
-			}
 			return false
 		}
 		if w.palette.IsOpen() {
@@ -1341,6 +1353,22 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 			w.renderFullView()
 			return false
 		}
+		// Only with nothing left to unwind does Ctrl+C stop the running
+		// command (a Manual build, review or merge among them), and it
+		// always says so.
+		if w.commandBusy.Load() {
+			dropped := w.clearCommandQueue()
+			w.cancelCommand()
+			switch {
+			case dropped == 1:
+				w.RecordActivity("Cancelled the running command; 1 queued command was dropped.")
+			case dropped > 1:
+				w.RecordActivity(fmt.Sprintf("Cancelled the running command; %d queued commands were dropped.", dropped))
+			default:
+				w.RecordActivity("Cancelled the running command (Ctrl+C).")
+			}
+			return false
+		}
 		if !w.interruptArmed {
 			w.interruptArmed = true
 			w.renderFullView()
@@ -1354,6 +1382,41 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 	if w.interruptArmed {
 		w.interruptArmed = false
 		w.renderFullView()
+	}
+
+	// Any key but a second Ctrl+X answers the stop question with "keep".
+	if event.Type != KeyCtrlX && event.Type != KeyMouse && event.Type != KeyUnknown && w.stopAsk.Swap(false) {
+		w.setOutput("Still here. Nothing was stopped.", false)
+		w.renderFullView()
+		return false
+	}
+
+	// Typed text on the Board is never run as Board keys, and it cancels
+	// any question a key asked (board_typing.go).
+	if w.boardTypingKey(event) {
+		w.renderFullView()
+		return false
+	}
+	// A letter or digit for the bare Board waits a moment first.
+	if w.holdBoardKey(ctx, event) {
+		w.renderFullView()
+		return false
+	}
+
+	// A stop chosen in the palette takes the next key (board_typing.go).
+	if took, exit := w.handlePaletteStopKey(ctx, event); took {
+		if exit {
+			w.clearTerminal()
+			return true
+		}
+		w.renderFullView()
+		return false
+	}
+
+	// A step y asked about takes the next key (board_typing.go).
+	if w.handleKeyAsk(event) {
+		w.renderFullView()
+		return false
 	}
 
 	// The quit question q opened takes the next key (quit_ask.go).
@@ -1422,7 +1485,15 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		return false
 	}
 	if event.Type == KeyCtrlX {
-		// One key stops all workers but never the Marshal (Decision 9)
+		// Stop all workers, never the Marshal. The first Ctrl+X asks and a
+		// second one stops: a single press typed by habit (it is OpenCode's
+		// leader key) used to stop every worker at once.
+		if !w.stopAsk.Swap(true) {
+			w.setOutput(stopAskNote, false)
+			w.renderFullView()
+			return false
+		}
+		w.stopAsk.Store(false)
 		w.runCommand(ctx, "/stop all")
 		return false
 	}
@@ -1486,6 +1557,10 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 	if w.palette.IsOpen() {
 		action, executed := w.palette.HandleKey(event)
 		if executed && action != nil {
+			if w.askPaletteStop(event, *action) {
+				w.renderFullView()
+				return false
+			}
 			w.runPaletteAction(ctx, *action)
 		}
 		w.renderFullView()
@@ -1653,6 +1728,12 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		w.renderFullView()
 		return false
 	}
+	// On the Board a letter reaches the line editor only once s, /, or a
+	// reply the Board placed there has given it the keyboard.
+	if w.strayBoardKey(event) {
+		w.renderFullView()
+		return false
+	}
 	// Pass key to composer line editor
 	cmd, submitted := w.composer.HandleKey(event)
 	// The menu follows the buffer rather than being summoned: typing a
@@ -1724,7 +1805,9 @@ func (w *Workspace) handleShortcut(ctx context.Context, event KeyEvent) bool {
 			if !w.boardVisible() || w.inboxView.Confirming() || w.inboxView.Inspecting() {
 				return false
 			}
-			w.openMarshalPicker(ctx)
+			// In a typed word it does nothing (board_typing.go): the
+			// picker's Enter would choose a Marshal.
+			w.settleKey(event, func() { w.openMarshalPicker(ctx) })
 			return true
 		case 'd':
 			w.runCommand(ctx, "/diff")
@@ -1767,6 +1850,9 @@ func priorityCommand(cmd string) bool {
 // printed directly, so a command response cannot scroll the screen or leave
 // chrome behind in scrollback.
 func (w *Workspace) runCommand(ctx context.Context, cmd string) {
+	if commandSeen != nil {
+		commandSeen(cmd)
+	}
 	if w.uiEvents != nil && priorityCommand(cmd) {
 		// Safety and navigation must remain available while ordinary work runs.
 		// They own neither the ordinary lane nor its cancellation token.
@@ -1795,12 +1881,18 @@ func (w *Workspace) runCommand(ctx context.Context, cmd string) {
 // directly. A command that arrives while another runs waits in a bounded
 // queue and runs, in order, when the lane frees (see queueCommand).
 func (w *Workspace) runCommandFunc(ctx context.Context, label string, do func(context.Context) (string, error)) {
+	if commandSeen != nil {
+		commandSeen(label)
+	}
 	if !w.commandBusy.CompareAndSwap(false, true) {
 		w.queueCommand(ctx, label, do)
 		return
 	}
 	w.startCommand(ctx, label, do)
 }
+
+// commandSeen, when set (tests), sees every command a key or the line runs.
+var commandSeen func(cmd string)
 
 // commandTimeout bounds an ordinary command on the lane. A Manual stage
 // ignores it (ownerStop) and its result is still delivered after it.

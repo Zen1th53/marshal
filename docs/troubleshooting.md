@@ -111,7 +111,7 @@ To resume where you left off:
    marshal
    ```
 2. Marshal automatically detects the latest unfinished run in `.marshal/state.db` and reloads the Board.
-3. If the run was waiting for you, its card opens again on the Web Board (`YOUR TURN` on the Board's top line, and *From you* names it). Reply as requested; for the architecture, press **`a`** to open it in your browser and accept it there.
+3. If the run was waiting for you, its card opens again on the Web Board (`YOUR TURN` on the Board's top line, and *From you* names it). Reply as requested; for the architecture, press **`o`**, then `Enter`, and `Enter` again a moment later, to accept it on the Board, or **`a`** to open it in your browser and accept it there.
 4. If workers were stopped while dispatching, Marshal releases stale leases, reschedules incomplete tasks, and resumes execution.
 
 ---
@@ -218,12 +218,47 @@ startup error. A recursive permission change such as `chmod a+rX` can make
 the project's `.marshal` folder and database readable by other users.
 
 When Marshal opens the project, opens local controls, or starts its MCP server,
-it restores owner-only permissions on the state it owns. The folder is set to
-`0700` and the database and its companion files are set to `0600` if their
-permissions were too broad. Marshal prints a single notice when it makes a
-repair. It refuses state owned by another account or reached through a symbolic
-link. If the MCP server still can't start, its error appears in the provider's
-MCP log. After resolving the error, reopen the Marshal chat.
+it restores owner-only permissions on everything in `.marshal` that it owns, not
+only the folder and the database: the knowledge index, the architecture review,
+the chat briefings and the rest. Folders are set to `0700`; files lose their
+group and other permissions (a read-only file stays read-only). The files in
+`.marshal/worktrees`, `.marshal/branches` (task checkouts of your project) and
+`.marshal/checkpoints` (snapshots that restore each file's mode) keep their
+modes; those folders themselves become `0700`, so nobody else can reach them. A
+socket becomes `0600`. Marshal never follows
+a symbolic link, and never changes an entry owned by another account or a file
+with a second hard link; it names those so you can fix them yourself: take an
+entry another account owns (for example one an earlier `sudo` run created) back
+with `sudo chown $(id -un) <path>` and then `chmod go-rwx <path>`, or remove it.
+Type each path yourself after `ls -l .marshal`: the notice prints a name that
+holds a space, a quote, a control character or bytes that are not UTF-8 as a
+quoted string with escapes (and cuts a long one), so it is not a shell word to
+paste.
+It refuses a state folder or database owned by another account or reached
+through a symbolic link.
+
+Never run a recursive `chmod` on `.marshal` to fix this. The checkpoints'
+integrity check covers each saved file's mode, so a recursive `chmod` makes
+every saved checkpoint fail it and rollback is refused. If the launch is
+blocked on permissions, `chmod 700 .marshal` is enough: reopening Marshal
+restores the rest.
+
+The Board's Activity says what was restored, for example `Marshal's state folder
+was readable by others; restored 46 entries to owner-only: …`. `marshal doctor`
+checks the whole folder too: when the folder lets other users in, or an entry
+inside it is writable by others (as a recursive `chmod` leaves it), its
+`permissions` row fails and names the entries that are open to others, and it
+passes once they are private again. Marshal itself makes some folders inside
+with the usual `0755`; while the state folder is `0700` nobody else can reach
+them, so the row passes and names them, and Marshal tightens them quietly
+when it opens. The row also fails when the folder's own mode is not exactly
+`0700`. An entry Marshal does not change inside a private folder, when no other
+user can write it, does not block the launch: the row is `DEGRADED` and names
+it with the fix. So is a part of the folder Marshal could not inspect (a folder
+it cannot open, or one past its depth or entry limit): the row names it rather
+than saying every entry is private. If the MCP
+server still can't start, its error appears in the provider's MCP log. After
+resolving the error, reopen the Marshal chat.
 
 ## The Architecture Could Not Be Opened
 
@@ -248,7 +283,7 @@ The card shows the review's private link:
 
 1. Press `c` on the card to copy the link (it uses your terminal's clipboard, which works over SSH where the terminal supports it). The link is kept in memory only, never in a file: it carries the key that accepts the architecture, so nothing else running on the machine can read it from disk.
 2. The address is local to the machine Marshal runs on. Over SSH, forward its port first, for example `ssh -L 37667:127.0.0.1:37667 you@server` with the port from the link, then open the link in your local browser.
-3. Accept the architecture in the browser. The Board moves on by itself.
+3. Accept the architecture (in the browser, or `o`, then `Enter` and `Enter` again a moment later, on the Board). The Board moves on by itself.
 
 ## Antigravity (`agy`) Is Not Signed In
 

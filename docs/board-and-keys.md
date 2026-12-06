@@ -56,21 +56,23 @@ The terminal Run page and the Web Board's Lanes table show one row per worker in
 | Key | Action |
 |---|---|
 | `Enter` | Open the Marshal chat, start it if closed, or retry it after a failure. On Board Home, `Enter` never decides anything. |
-| `A` / `M` (Shift) | On a new project, before the first goal: choose the Auto or Manual work mode. Home shows `Work mode: [A] Auto · [M] Manual` and the header says "choose mode" until you pick. Afterwards the keys keep their usual meaning. |
+| `A` / `M` (Shift) | On a new project, before the first goal: choose the Auto or Manual work mode. The first press sets it, even while the "Who plans?" picker is open. Home shows `Work mode: [A] Auto · [M] Manual` and the header says "choose mode" until you pick; the Marshal chat starts on its own once you have chosen, briefed for that mode (a chat you open earlier restarts with that briefing). Afterwards the keys keep their usual meaning. |
 | `F11` | Switch between chat and the Board. From the Board, F11 opens chat or retries a failed chat. In tmux, `Alt+←` moves to the chat and `Alt+→` to the Board. |
-| `y` | Do the safe step **From you** names. |
+| `y` | Do the safe step **From you** names. In a Manual run waiting for you, that is the next step: build, review, merge or close (or check a provider a build needs); after a build stopped for a missing Git identity, one `y` builds it again once the identity is set. `y` asks first ("…? Wait a moment, then ⏎ does it"); only `Enter`, pressed a moment later, does the step, and any other key does nothing. |
 | `w` | Open the Web Board in your browser. With no display, the answer shows its link (as `/marshal web` does). |
 | `s` | Say something to the Marshal: opens the composer; type and press `Enter`. |
 | `a` | Open the current architecture in your browser (also `/marshal architecture`). |
-| `m` | Choose the Marshal's provider and model. An explicit `/marshal model <provider>` choice also settles the startup picker. |
+| `m` | Choose the Marshal's provider and model. In the picker `↑`/`↓` (or `j`/`k`) and a digit move to a row and `Enter`, a moment later, chooses it; typing there chooses nothing and closes the picker. An explicit `/marshal model <provider>` choice also settles the startup picker. |
 | `e` | With the requirements waiting: edit a line (then its letter). |
 | `r`, `i`, `c` | Open the Run, Inbox or Readiness page. |
-| `Space` or `Ctrl+K` | Open the action palette. |
+| `Space` or `Ctrl+K` | Open the action palette. `Space` opens it a moment after you press it (a sentence that starts with a space opens nothing); `Ctrl+K` opens it at once. |
 | `/` | Type a command, such as `/marshal settings` or `/task-model T03` (the model a task runs on). Every setting, its default in each edition and when it applies is in the [settings reference](configuration.md#settings-reference). |
 | `?` | Every key. |
-| `q` | Quit. While work runs, or while another terminal shows this Board, it asks first: `Enter` or `d` **detaches** this terminal (the default: the Marshal, the workers and the run keep running), `s` **stops everything**, `Esc` stays. With nothing running and no other terminal, `q` quits at once. |
-| `Ctrl+X` | Stop all workers. The Marshal, its chat and the run stay; the run waits for you. |
-| `Ctrl+C` | Interrupt; press it twice to leave. |
+| `q` | Quit, from the home, a page or a view. While a worker or command runs, while a run is open (even one that only waits for you), while the Marshal chat or a provider window you opened yourself (`F7`-`F9`, `F12`) is open, or while another terminal shows this Board, it asks first and says which: `Enter` or `d` **detaches** this terminal (the default: everything keeps running), `s` asks whether to **stop everything** and `Enter`, pressed a moment later, stops it; `Esc` or any other key stays. It says "Work is still running" only when a worker or command really runs; a run whose tasks only wait is not work running. With no open run, nothing open and no other terminal, `q` still asks ("Quit Marshal? Nothing is running"), and `Enter`, pressed a moment later, quits. |
+| `Ctrl+X` | Stop all workers: the first press asks, a second `Ctrl+X` stops them. The Marshal, its chat and the run stay; the run waits for you. `Ctrl+X` and `Alt+X` typed in the Marshal chat or a worker window stay there (`Ctrl+X` is OpenCode's own leader key). |
+| `Ctrl+C` | Interrupt, innermost first: it closes an open overlay (palette, help, picker, diff) or clears typed text before it stops a running command (a Manual build, review or merge among them), and Activity says when it stopped one. With nothing left to interrupt, press it twice to leave. |
+
+**Typing a sentence on the Board.** Every letter and digit on the Board is a key, so each waits a moment before it acts. When more typing follows at once, no key acts: the text is dropped and the footer says how to write to the Marshal (`s`, then type). A sentence typed straight after `s` keeps its `s` in the line to the Marshal. A single key acts a moment later, as before; `Esc` or `Backspace` in that moment takes it back. `j` and `k` (moving through a list), `o` and `s` act at once.
 
 ### Stop, pause, detach: what each one ends
 
@@ -78,13 +80,17 @@ The terminal Run page and the Web Board's Lanes table show one row per worker in
 |---|---|---|
 | Detach (`q` then `Enter`, or tmux's `Ctrl+B` `d`) | Nothing: only this terminal leaves | The Marshal, its chat, every worker, the run and the Web Board. Run `marshal` in the project to return. |
 | Pause everything (`p` in the palette, `/pause all`) | The run pauses: no new task starts | The Marshal, its chat and the worker windows; `/resume all` continues |
-| Stop all workers (`Ctrl+X`, `/stop all`) | Every worker | The Marshal, its chat and the run, which waits for you |
-| Stop the run (`x` on the paused card, `/marshal stop`) | The run | The Marshal and its chat; the run's work is kept and `/marshal resume` continues it |
-| Stop everything (`q` then `s`, `/quit`) | The Marshal, its chat, every worker and the Web Board, in every terminal showing this Board | Nothing; the run's work and the session's records are kept |
+| Stop all workers (`Ctrl+X` twice, `/stop all`) | Every worker | The Marshal, its chat and the run, which waits for you |
+| Stop the run (`x` on the paused card, then `Enter`; `/marshal stop`) | The run | The Marshal and its chat; the run's work is kept and `/marshal resume` continues it |
+| Stop everything (`q`, `s`, then `Enter`; `/quit`) | The Marshal, its chat, every worker, every provider window you opened and the Web Board, in every terminal showing this Board | Nothing; the run's work and the session's records are kept |
 
-Closing the terminal window is a detach: Marshal keeps running in the background, and `marshal` returns to it. After a detach from `q`, the terminal gets its shell back with the line "Marshal keeps running — run `marshal` to return."
+Closing the terminal window is a detach: Marshal keeps running in the background, and `marshal` returns to it. After a detach from `q`, the terminal gets its shell back with the line "Marshal keeps running — run `marshal` to return." The Board notes the detach once in Activity; when you return, its footer is clear.
 
-A letter that is not a Board key starts a message to the Marshal (`to the Marshal › …`); `Esc` cancels it.
+Board keys act on the Board and are never typed into the line to the Marshal. That line takes typing only after `s` opens it (`to the Marshal › …`); `/` starts a command. A letter that is not a key where you are does nothing, and the footer says so. `Esc` closes the line and drops what was typed.
+
+Only a single, deliberate key press acts on the Board. Text you type or paste while the line to the Marshal is closed is dropped as a whole, not run letter by letter: letters that arrive together or quickly one after another, a `Space` right after a letter, an `Enter` within a second of a letter the Board took (the `Enter` that ends a typed word, even when its `o` focused a card), a paste, and every key for a second after such typing or after a letter that is not a key do nothing, cancel any question a key asked, and the footer says "Typing does nothing on the Board". `j` and `k` move through lists: pressed quickly one after another, or followed at once by `Enter` while no card has the focus, they are not typing, and inside that second they do not make it longer. Every other letter and digit on the Board, and the keys that act at once on a card or a page (`y`, `q`, `a`, `w`, `m`, `t`, `g`, a letter that answers the Marshal's question, `x` that releases your hold on a change), act a moment after you press them, and not at all when a letter follows at once; any other key (`Esc`, an arrow, `Ctrl+C`), a click or a change of what the Board shows in that moment cancels them too, and `Esc` or `Backspace` says "Nothing was done." Every stop and accept asks first and takes only `Enter` as its answer, pressed as the next key a moment later: stop everything (`q`, `s`, `Enter`), stop the run (`x`, `Enter` on the paused card), the architecture Accept and the plan reply (`Enter`, then `Enter` again), an inbox allow or deny (`a` or `d`, then `Enter`), the plan-only guard's undo (`u`, `Enter`), and the palette's *quit Marshal and stop everything* and *stop all workers* (then `Enter`). A second `x`, an `Enter` typed at once after the key, or any letter cancels the question; an `Enter` that came too soon says so ("That Enter came too soon…"), and you start again: the key, then `Enter` a moment later. `Ctrl+X` asks first and a second `Ctrl+X` stops all workers; any other key, typed text included, keeps them. Keys pressed slowly, about a second apart, are single presses: `q`, `s`, `Enter` typed that way is the stop itself. A slow first letter followed by more text changes nothing either: `q`, `y` and `w` on the paused card only ask, and the next letter cancels the question; in a picker the text closes it, and `Enter` there chooses only when it comes a moment after the last letter, digit, `j` or `k` (the arrows move at once). `/` still opens the command line when you type a command in one go (`/view classic`, `Enter`), and what you type after it goes there; a command typed there, such as `/quit`, runs as typed.
+
+On the Run, Inbox and Readiness pages, `Enter` shows the selected row in full (a task's state, title, writer and reviewer, and why it waits) and `Esc` closes it; it never moves the keys to the chat. Press `Esc` to go home, where `Enter` opens the chat. On the Readiness page, `v` checks the provider on the selected row that says "v checks it" (one model call).
 
 The first-run **Marshal picker** owns the keyboard until you answer it, even when text was left in the composer.
 
@@ -123,8 +129,8 @@ After three consecutive PTY exits within 30 seconds of their respective launches
 
 The Web Board is the Board as a simple web page. It updates live (at most four times a second) and works at phone width, so you can follow and steer a run from a phone through your own remote desktop to this computer.
 
-- It starts with the Board and opens in your browser where there is a display (`MARSHAL_WEB_OPEN=0` keeps the browser closed). `w`, the palette entry **Open the Board in the browser** or `/marshal web` open it again, each time on a fresh one-use link. Where there is a display the footer names only the address, never the link. On a computer with no display (`/marshal web`, or `w`), or when `/marshal web` cannot open the browser, the footer shows the link, and you open it in a browser on that computer.
-- It runs inside the open Board and stops when the Board stops (`q` then `s`, or `/quit`); a detach leaves it running. `/marshal web copy` puts a fresh one-use link on the clipboard (with `pbcopy` on macOS), for a browser other than the one the Board opened. It listens on `127.0.0.1` only, at a random port, and never on the network.
+- It starts with the Board but does not open a browser tab by itself: `w`, the palette entry **Open the Board in the browser** or `/marshal web` open it, each time on a fresh one-use link. To have it open at start, set `/marshal settings web-auto-open on` or `MARSHAL_WEB_OPEN=1`. When `w` opens your browser, it makes only the one link the browser takes, and the footer shows no link: for another screen, `/marshal web copy` puts a fresh link on the clipboard; `/marshal web` names only the address. On a computer with no display (`/marshal web`, or `w`), or when `w` or `/marshal web` cannot open the browser, the footer shows the link the browser did not take, and you open it in a browser on that computer.
+- It runs inside the open Board and stops when the Board stops (`q`, `s`, `Enter`, or `/quit`); a detach leaves it running. `/marshal web copy` puts a fresh one-use link on the clipboard (with `pbcopy` on macOS), for a browser other than the one the Board opened. It listens on `127.0.0.1` only, at a random port, and never on the network.
 - The link carries a private, random secret (`http://127.0.0.1:PORT/?t=…`) that works once. The page takes it out of the address bar and the history at once and trades it for the page's own secret, which it keeps for that browser tab only (a reload still works) and sends with each request. No cookie is used. A copy of the link left anywhere else (the footer, the browser's history, the command that opened the browser) is worthless once your page has opened; run `/marshal web` again for a new link, for example for a second tab. If a link was already used by something else when your page opens it, the Web Board shuts every page out and says so: open a new link. Without a link the page shows no data and can do nothing; a link from an earlier Board no longer works. **Do not share the link: anyone on this computer who has it can act for you on the Board.** It never goes to Activity, the Marshal chat or any file the Marshal reads.
 
 ### What the page shows
@@ -147,9 +153,9 @@ the displayed card and its decision. A stale or repeated action is refused.
 | **Raw error** (omitted when the card has more than three actions) | `d`: the answer shows on the page |
 | **Stop the run** (two clicks: the first only asks) | `x` on the paused card (`/marshal stop`; the run and its work are kept) |
 | A decision card's buttons | its keys: the plan's reply and the inbox's allow or deny ask for a second click (**Confirm …**), as `Enter` does after the first key in the terminal; a hard gate asks you to type its id |
-| **Open in browser** on the architecture card | `a`: the review opens on this computer, and the page shows the review link. The architecture is accepted only in its own review page, never from the Board |
+| **Open in browser** on the architecture card | `a`: the review opens on this computer, and the page shows the review link. Accept it there, or in the terminal: `o` on the Board, then `Enter`, and `Enter` again a moment later, on the architecture card (the same Accept). The second `Enter` accepts what the review showed at the first, its design review included; if it changed in between (a new revision, a builder chosen in the page, a changed design), it is refused and you press `Enter` again. With no review open yet (for example when the Marshal only proposed one), the card offers no `Enter` and `Enter` accepts nothing and says so: press `a` to open it, then `Enter`, and `Enter` again a moment later |
 | **Comment** | moves you to the **Tell the Marshal…** box |
-| **Retry T03** with no card shown (two clicks), offered only while a task is stuck | `y` on the home screen: the task starts again in a fresh session and the run continues |
+| **Retry T03** with no card shown (two clicks), offered only while a task is stuck | `y`, then `Enter` a moment later, on the home screen: the task starts again in a fresh session and the run continues |
 | **Stop all workers** with no card shown, during a run (two clicks) | `Ctrl+X` (`/stop all`): every worker stops, never the Marshal |
 | **Tell the Marshal…** + **Send** (at most 2000 characters) | `s` on the Board: opens or retries the chat as needed and sends the message as yours, even when it starts with `/` |
 | Every other card button (allow, deny, gates, the plan's reply, changed files, a change of goal, the question card, "what next?") | the card's own key; the terminal home only says `open the web to decide (w)` |
@@ -337,9 +343,28 @@ Choose Auto or Manual before your first goal. Both Boards show the current
 mode and expose the owner actions for the active Manual goal. See
 [Manual planning](how-it-works.md#manual-planning) for the command and button
 names. In the default edition you can also give orders in the Marshal chat
-(F11 or Enter on the Board): a code change starts a worker on a new task, and a
-named function such as architecture, review or merge runs on its own. Results
-appear in the Activity. The Web Board offers goal intake before a run exists and links to the
+(F11 or Enter on the Board): it does plain orders itself (edit, run commands
+and tests, commit, push when asked) like the provider's own CLI. A worker order
+you ask for starts a worker on a new task in its own run, even while other
+orders build, and a named function such as architecture, review or merge runs
+on its own. A merge puts the order's work on your branch; review and close are
+optional. A built order's **From you** line reads "is built: merge it to put it
+on your branch (a review first is optional)", and the Web Board offers
+**Integrate** on a hand-in too. In Manual no guard card asks you to keep or
+undo changed files, and decision requests wait in the Board inbox instead of
+being typed into the chat. For the docked chat's permission asks, **A** (allow
+for the run) means allow for this chat session in Manual, like the provider's
+own "always allow": later asks for the same tool, or for a shell command with
+the same first two words, are allowed without asking again until the chat
+restarts; a Git commit, push or history change, and a command that chains or
+wraps others (`;`, `&&`, `|`, `$(…)`, a redirect, several lines, `sh -c`,
+`env`, `sudo` and the like), still ask each time. The
+Marshal's tool call waits a bounded time for the outcome and otherwise answers
+that the step still runs; the result then appears in the Activity. An order
+whose build could not start still keeps its task: the Marshal is told why and
+to build that task, not to order it again. An architecture you order in the
+chat gets an Accept architecture card on the Board: `o`, then `Enter` and
+`Enter` again a moment later accepts it in the terminal, or `a` opens it in the browser. The Web Board offers goal intake before a run exists and links to the
 goal's separate browser review for architecture acceptance. On Terminal
 Home, `a` prepares the goal review in the background. The Architecture view
 shows the saved review for the active goal revision, and **Open** reopens it.

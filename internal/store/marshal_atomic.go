@@ -125,7 +125,13 @@ func (s *Store) SaveMarshalPlanState(ctx context.Context, projectID, runID strin
 			return err
 		}
 		if expectedRun == 0 {
-			if len(manual) != 1 || manual[0] == nil || *manual[0] != binding {
+			if len(manual) != 1 || manual[0] == nil {
+				return model.ErrUnauthorized
+			}
+			want := *manual[0]
+			parallel := want.Parallel
+			want.Parallel = false
+			if want != binding {
 				return model.ErrUnauthorized
 			}
 			var exists bool
@@ -136,7 +142,9 @@ func (s *Store) SaveMarshalPlanState(ctx context.Context, projectID, runID strin
 				binding.ProjectID, binding.ID, binding.Revision).Scan(&exists); err != nil {
 				return err
 			}
-			if exists {
+			// A parallel plan (a default-edition Manual order) runs beside
+			// the goal's open plan instead of replacing it.
+			if exists && !parallel {
 				return plan.ErrPlanConflict
 			}
 		}

@@ -192,12 +192,21 @@ func readAgy(now time.Time, seenFile string) Quota {
 	// The figures agy itself reports, when it answers: every family's
 	// 5-hour and weekly percent left and reset time. A signed-out agy has
 	// none: it is not signed in, never at its limit.
-	windows, signedOut := agyUsageWindows(now)
+	windows, signedOut, at := agyUsageWindows(now)
 	if signedOut {
 		q.Reason = ReasonNotSignedIn
 		return q
 	}
 	if len(windows) > 0 {
+		// The figures are as old as the read that produced them, not as
+		// old as this call: a cached reading must not look newer than a
+		// limit hit after it was taken.
+		q.AsOf = at
+		q.Stale = now.Sub(at) >= FreshFor
+		if seenFile != "" && at.Equal(now) {
+			// Just read: saved for processes that must not run agy.
+			saveAgyReading(agyReadingFile(seenFile), at, windows)
+		}
 		q.Windows = windows
 		for _, w := range windows {
 			if w.Known() {
@@ -215,14 +224,14 @@ var agyUsage struct {
 	signedOut bool
 }
 
-// agyUsageWindows is agy's /usage figures, and whether agy asked for
-// authentication instead. The output itself is never kept: a sign-in prompt
-// carries an OAuth URL with a state token.
-func agyUsageWindows(now time.Time) ([]Window, bool) {
+// agyUsageWindows is agy's /usage figures, whether agy asked for
+// authentication instead, and when the figures were read. The output itself
+// is never kept: a sign-in prompt carries an OAuth URL with a state token.
+func agyUsageWindows(now time.Time) ([]Window, bool, time.Time) {
 	agyUsage.Lock()
 	defer agyUsage.Unlock()
 	if !agyUsage.at.IsZero() && now.Sub(agyUsage.at) < agyOfferEvery {
-		return slices.Clone(agyUsage.windows), agyUsage.signedOut
+		return slices.Clone(agyUsage.windows), agyUsage.signedOut, agyUsage.at
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -230,10 +239,57 @@ func agyUsageWindows(now time.Time) ([]Window, bool) {
 	out, err := agyUsageLister(ctx)
 	agyUsage.windows, agyUsage.signedOut = nil, agyAsksToSignIn(out)
 	if err != nil || agyUsage.signedOut {
-		return nil, agyUsage.signedOut
+		return nil, agyUsage.signedOut, agyUsage.at
 	}
 	agyUsage.windows = parseAgyUsage(out, now)
-	return slices.Clone(agyUsage.windows), false
+	return slices.Clone(agyUsage.windows), false, agyUsage.at
+}
+
+// agyReading is agy's last figures as saved for another Marshal process
+// (startup readiness, doctor) that must not run agy itself.
+type agyReading struct {
+	At      time.Time `json:"at"`
+	Windows []Window  `json:"windows"`
+}
+
+// agyReadingFile is where agy's last figures are kept, beside the families
+// file seenFile.
+func agyReadingFile(seenFile string) string {
+	return filepath.Join(filepath.Dir(seenFile), "agy-usage.json")
+}
+
+func saveAgyReading(path string, at time.Time, windows []Window) {
+	if os.MkdirAll(filepath.Dir(path), 0o700) != nil {
+		return
+	}
+	if data, err := json.Marshal(agyReading{At: at, Windows: windows}); err == nil {
+		_ = os.WriteFile(path, data, 0o600)
+	}
+}
+
+// CachedAgy is agy's last known figures without running agy: this
+// process's own reading, else the one saved beside seenFile by any Marshal
+// process. AsOf is when they were read; ok is false when there are none.
+func CachedAgy(now time.Time, seenFile string) (Quota, bool) {
+	agyUsage.Lock()
+	at, windows := agyUsage.at, slices.Clone(agyUsage.windows)
+	agyUsage.Unlock()
+	if len(windows) == 0 && seenFile != "" {
+		var saved agyReading
+		if data, err := os.ReadFile(agyReadingFile(seenFile)); err == nil && json.Unmarshal(data, &saved) == nil {
+			at, windows = saved.At, saved.Windows
+		}
+	}
+	if len(windows) == 0 || at.IsZero() || at.After(now) {
+		return Quota{}, false
+	}
+	q := Quota{Provider: "agy", Windows: windows, AsOf: at, Stale: now.Sub(at) >= FreshFor}
+	for _, w := range windows {
+		if w.Known() && w.ResetsAt.After(now) {
+			q.Known = true
+		}
+	}
+	return q, q.Known
 }
 
 // OfferedNone reports whether a provider with a model offer can run nothing.

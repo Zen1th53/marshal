@@ -626,7 +626,12 @@ func (w *Workspace) handleChangeKey(event KeyEvent) bool {
 		// The owner's own hold: x releases it; Enter and k keep their
 		// ordinary meaning, so no stray key ends the hold.
 		if event.Type == KeyRune && event.Rune == 'x' && !w.inboxView.Confirming() {
-			w.releaseOwnerHold()
+			// In a typed word x does nothing (board_typing.go).
+			w.settleKey(event, func() {
+				if now := w.currentChange(); now != nil && now.runID == card.runID && now.ownerHold() {
+					w.releaseOwnerHold()
+				}
+			})
 			return true
 		}
 		return false
@@ -843,7 +848,7 @@ func (w *Workspace) marshalBusy() bool {
 	m := w.marshalSession()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.busy || m.hostRunning.Load()
+	return m.marshalStepLocked()
 }
 
 // defaultChangeAmend runs the amendment through the same code marshalAmend

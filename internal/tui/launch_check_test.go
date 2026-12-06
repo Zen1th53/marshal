@@ -209,7 +209,9 @@ func TestLaunchSafeFixRefusesSymlink(t *testing.T) {
 		t.Fatalf("symlink target mode = %o, want 755 (unchanged)", info.Mode().Perm())
 	}
 	blockers, _ := launchLines(report, lay)
-	if len(blockers) != 1 || !strings.Contains(blockers[0], "chmod 700 "+link) {
+	// Never a recursive chmod: it would change the saved checkpoints'
+	// modes, which their integrity digest covers.
+	if len(blockers) != 1 || !strings.Contains(blockers[0], "chmod 700 "+link) || strings.Contains(blockers[0], "-R") {
 		t.Fatalf("blockers = %#v, want a chmod 700 %s line", blockers, link)
 	}
 }

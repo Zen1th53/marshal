@@ -20,6 +20,12 @@ const (
 // listNativeModels lists the models the provider's installed CLI offers, as
 // its registered Provider.Models reads them, without opening a terminal.
 func listNativeModels(ctx context.Context, provider, title string) string {
+	return listNativeModelsSelected(ctx, provider, title, "")
+}
+
+// listNativeModelsSelected is listNativeModels with the owner's selection
+// marked.
+func listNativeModelsSelected(ctx context.Context, provider, title, selected string) string {
 	d := app.ObserveProviderDialect(ctx, provider)
 	if d.Binary == "" {
 		return fmt.Sprintf("%s MODELS: %s is not installed, so there are no models to list. Install it, then run /models %s again.", title, provider, provider)
@@ -48,7 +54,7 @@ func listNativeModels(ctx context.Context, provider, title string) string {
 	if len(catalog.Models) == 0 {
 		return fmt.Sprintf("%s MODELS: %s reported no models. Sign in with /login %s and try again.", title, provider, provider)
 	}
-	return renderProviderCatalog(title, provider, catalog, "")
+	return renderProviderCatalog(title, provider, catalog, selected)
 }
 
 // renderProviderCatalog is one view of a provider's catalog for every
@@ -81,6 +87,10 @@ func renderProviderCatalog(title, provider string, catalog providers.Catalog, se
 		if m.Default {
 			line += " (default)"
 		}
+		if provider == "opencode" && openCodeFreeModel(m.ID) {
+			// OpenCode's free models cost nothing to run.
+			line += " free"
+		}
 		if selected != "" && m.ID == selected {
 			line += " [SELECTED]"
 		}
@@ -90,4 +100,20 @@ func renderProviderCatalog(title, provider string, catalog providers.Catalog, se
 		fmt.Fprintf(&b, "  … and %d more (run %s models in a terminal for the full list)\n", more, provider)
 	}
 	return strings.TrimRight(b.String(), "\n")
+}
+
+// openCodeFreeModel reports whether OpenCode names id as a free model (its
+// free models end in "-free").
+func openCodeFreeModel(id string) bool {
+	return strings.HasSuffix(strings.ToLower(strings.TrimSpace(id)), "-free")
+}
+
+// openCodeModelsFooter says how to choose OpenCode's model, and which one
+// runs now: OpenCode reports none itself.
+func openCodeModelsFooter(current string) string {
+	now := "none chosen: OpenCode's own configuration decides"
+	if current != "" {
+		now = current
+	}
+	return "\nOpenCode model now: " + now + ".\nChoose one with /model select opencode <model> (free ones are marked free); the Marshal chat and OpenCode sessions use it from their next start."
 }

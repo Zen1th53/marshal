@@ -27,7 +27,7 @@ func TestMCPServeRestoresStatePermissions(t *testing.T) {
 	if code != 0 || !strings.Contains(stdout.String(), `"serverInfo"`) {
 		t.Fatalf("mcp serve exit = %d, stdout = %q, stderr = %q", code, stdout.String(), stderr.String())
 	}
-	if want := "Marshal's state folder was readable by others; restored it to owner-only\n"; stderr.String() != want {
+	if want := "Marshal's state folder was readable by others; restored 2 entries to owner-only: .marshal, .marshal/state.db.\n"; stderr.String() != want {
 		t.Errorf("stderr = %q, want %q", stderr.String(), want)
 	}
 	for path, want := range map[string]os.FileMode{layout.RuntimeDir: 0o700, layout.Database: 0o600} {

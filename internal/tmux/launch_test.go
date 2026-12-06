@@ -28,7 +28,7 @@ func TestRespawnSeparatesOperatorAndWorkerAuthority(t *testing.T) {
 	defer ResetBinaryPath()
 	t.Setenv("MARSHAL_OPERATOR_TOKEN", "server-canary")
 	operator := []string{"/bin/sh", "-c", `test -r "$1" && test "$MARSHAL_OPERATOR_TOKEN" = server-canary`, "operator", credential}
-	if err := RespawnOperatorWindowIn(t.Context(), "%1", dir, operator); err != nil {
+	if err := RespawnOperatorWindowIn(t.Context(), "%1", dir, nil, operator); err != nil {
 		t.Fatalf("trusted client lost operator authority: %v", err)
 	}
 	worker := []string{"/bin/sh", "-c", `test -z "$MARSHAL_OPERATOR_TOKEN" && { [ "$2" = false ] || test ! -r "$1"; }`, "worker", credential, strconv.FormatBool(workerlaunch.OSConfinement)}

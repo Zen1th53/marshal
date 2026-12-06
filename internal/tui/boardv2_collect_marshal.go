@@ -10,6 +10,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/store"
+	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 	"github.com/Zen1th53/marshal/internal/usage"
 )
 
@@ -107,14 +108,7 @@ func (w *Workspace) v2MarshalInput(now time.Time) v2MarshalIn {
 		if in.Run {
 			in.Probe.Settings.ReviewPolicy = p.run.EffectiveReviewPolicy()
 		}
-		in.Lanes = map[string]int{}
-		for _, t := range p.Tasks {
-			if t.State == marshal.Dispatched {
-				if prov := providerOf(t.Worker); prov != "" {
-					in.Lanes[prov]++
-				}
-			}
-		}
+		in.Lanes = liveLanesByProvider(w.liveBoardLanes(p))
 	}
 	if m := w.milestone.Load(); m != nil {
 		in.Milestone = m.Now
@@ -317,6 +311,31 @@ type v2Provider struct {
 }
 
 func (in v2MarshalIn) provider(name string) v2Provider {
+	return in.providerRunning(name, in.workerModelID(name))
+}
+
+// marshalSide is provider for the Marshal's own role: its limit is judged on
+// the model the Marshal chat runs (agy: Gemini 4 Neon, marshalChatModelID),
+// not the worker's model, so an agy whose "Claude and GPT" family is spent
+// still leads on Gemini as the picker and the chat launch say.
+func (in v2MarshalIn) marshalSide(name string) v2Provider {
+	model := marshalChatModelID(name)
+	if model == "" {
+		return in.provider(name)
+	}
+	p := in.providerRunning(name, model)
+	// With no figures, the offer is all there is: the Marshal's own family
+	// not offered means the Marshal cannot run, as the picker says.
+	if q, ok := in.Quotas[name]; ok && p.Left < 0 && (p.State == "ready" || p.State == "in use" || p.State == "unchecked") {
+		if offered, listed := q.FamilyOffered(model); listed && !offered {
+			p.State, p.Reason = "limit", name+" offers no "+usage.OfferFamily(model)+" model now"
+		}
+	}
+	return p
+}
+
+// providerRunning is provider with its limit judged on modelID.
+func (in v2MarshalIn) providerRunning(name, modelID string) v2Provider {
 	p := v2Provider{Name: name, Left: -1, Lanes: in.Lanes[name]}
 	installed := in.Probe.Installed
 	if !in.Probed {
@@ -327,7 +346,7 @@ func (in v2MarshalIn) provider(name string) v2Provider {
 	}
 	q, hasQuota := in.Quotas[name]
 	st, listed := in.Providers[name]
-	p.ModelID = in.workerModelID(name)
+	p.ModelID = modelID
 	if win, ok := modelBinding(q, p.ModelID); ok {
 		p.Left, p.Window = usageLeft(win), win
 	}
@@ -359,7 +378,7 @@ func (in v2MarshalIn) provider(name string) v2Provider {
 	p.SignedIn = live || in.SignedIn[name] || (listed && !st.VerifiedAt.IsZero() && !st.Expired) ||
 		(hasQuota && q.Known && !q.Stale) || anyOffered(q)
 	switch {
-	case listed && providerInLimit(st, in.Now):
+	case listed && providerInLimit(st, in.Now) && !usage.FamilyRoomAfter(q, modelID, st.LastLimitAt, in.Now):
 		p.State, p.Until = "limit", st.LimitUntil
 		p.Reason = fmt.Sprintf("%s is at its limit until %s", name, providerUntil(st.LimitUntil, in.Now))
 	case p.Left == 0 || q.OfferedNone():
@@ -467,7 +486,7 @@ func buildV2Ready(in v2MarshalIn) vm.Readiness {
 			add(vm.Check{Mark: "bad", Label: "Marshal", Text: "no Marshal provider chosen yet", Tag: "choose", Hint: "m picks the provider the Marshal runs on"})
 		}
 	} else {
-		p := in.provider(prov)
+		p := in.marshalSide(prov)
 		name := prov
 		if model := buildV2Marshal(in).Model; model != "" {
 			name += " · " + model
@@ -640,4 +659,31 @@ func v2Defaults(in v2MarshalIn, limits map[string]int, globalCap int) [][2]strin
 	}
 	rows = append(rows, [2]string{"approval", approval})
 	return rows
+}
+
+// liveBoardLanes are the run's lanes as the Board projects them from the live
+// workers: the one source the header, the vitals row and the Run page's
+// providers count, so the three never disagree. A task the run still calls
+// dispatched whose worker is gone is no live lane.
+func (w *Workspace) liveBoardLanes(p *MarshalPanel) []boardmodel.Lane {
+	run := p.run
+	if run.State == "" {
+		run.State = p.State
+	}
+	b := boardmodel.Project(boardmodel.Snapshot{RunID: p.RunID, Run: run, Workers: w.boardWorkers(p.RunID), Now: boardNow()}, nil)
+	return b.Lanes
+}
+
+// liveLanesByProvider counts the live lanes (liveLane) per provider.
+func liveLanesByProvider(lanes []boardmodel.Lane) map[string]int {
+	out := map[string]int{}
+	for _, l := range lanes {
+		if !liveLane(l) {
+			continue
+		}
+		if prov := providerOf(firstSet(l.Provider, l.Worker)); prov != "" {
+			out[prov]++
+		}
+	}
+	return out
 }

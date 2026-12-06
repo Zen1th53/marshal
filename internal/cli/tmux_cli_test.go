@@ -110,18 +110,18 @@ esac
 
 	expectedSession := tmux.SessionName(repo.Path())
 
-	if !strings.Contains(logStr, "has-session -t "+expectedSession) {
+	if !strings.Contains(logStr, "has-session -t ="+expectedSession) {
 		t.Fatalf("missing has-session call for %s:\n%s", expectedSession, logStr)
 	}
 	if !strings.Contains(logStr, "new-session -d -s "+expectedSession) {
 		t.Fatalf("missing new-session call for %s:\n%s", expectedSession, logStr)
 	}
 	selectAt := strings.Index(logStr, "select-window -t "+expectedSession+":="+statepath.Name)
-	attachAt := strings.Index(logStr, "attach-session -t "+expectedSession)
+	attachAt := strings.Index(logStr, "attach-session -t ="+expectedSession)
 	if selectAt < 0 || selectAt >= attachAt {
 		t.Fatalf("startup must select control centre before attaching:\n%s", logStr)
 	}
-	if !strings.Contains(logStr, "attach-session -t "+expectedSession) {
+	if !strings.Contains(logStr, "attach-session -t ="+expectedSession) {
 		t.Fatalf("missing attach-session call for %s:\n%s", expectedSession, logStr)
 	}
 }
@@ -329,7 +329,7 @@ esac
 	if !strings.Contains(logStr, "new-window -d -t "+sess+" -n marshal") {
 		t.Fatalf("expected new-window for dead marshal:\n%s", logStr)
 	}
-	if !strings.Contains(logStr, "attach-session -t "+sess) {
+	if !strings.Contains(logStr, "attach-session -t ="+sess) {
 		t.Fatalf("expected attach-session:\n%s", logStr)
 	}
 }
@@ -392,7 +392,7 @@ esac
 	log := string(data)
 	sess := tmux.SessionName(dir)
 	selectAt := strings.Index(log, "select-window -t "+sess+":="+statepath.Name)
-	attachAt := strings.Index(log, "attach-session -t "+sess)
+	attachAt := strings.Index(log, "attach-session -t ="+sess)
 	if selectAt < 0 || selectAt >= attachAt {
 		t.Fatalf("re-attach must select control centre before attaching:\n%s", log)
 	}

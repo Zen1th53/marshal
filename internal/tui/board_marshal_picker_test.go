@@ -75,12 +75,12 @@ func TestMarshalPickerRowsAndKeys(t *testing.T) {
 		t.Fatalf("Esc answered %q", got)
 	}
 
-	// Choosing the out-of-limit provider answers the out-of-limit text.
+	// Choosing the out-of-limit provider says why and keeps the picker open.
 	if !w.handleShortcut(ctx, KeyEvent{Type: KeyRune, Rune: 'm'}) {
 		t.Fatal("m did not reopen the picker")
 	}
 	w.handleMarshalPickerKey(ctx, KeyEvent{Type: KeyRune, Rune: '3'})
-	if got := pickerLastOutput(w); got != "OpenCode is out of limit until 15:40." {
+	if got := pickerLastOutput(w); got != "OpenCode cannot be chosen: out of limit until 15:40. Pick another." || !w.marshalPickerOpen() {
 		t.Fatalf("out-of-limit answer %q", got)
 	}
 }

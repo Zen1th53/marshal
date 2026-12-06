@@ -48,6 +48,9 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 	if rt == nil {
 		return "", errors.New("the MARSHAL runtime is not attached; open an initialized project")
 	}
+	// Only the owner's own key or command opens a browser; the Marshal's
+	// request, and the Board's Accept, only prepare the review.
+	wanted := architectureBrowserWanted(ctx, occurrence)
 	m := w.marshalSession()
 	m.mu.Lock()
 	open := m.architectureBrowser
@@ -87,6 +90,13 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 			m.mu.Unlock()
 			if strings.TrimSpace(goal) != "" {
 				return "", errors.New("architecture already exists; submit a selected change request in its browser view")
+			}
+			if !wanted {
+				w.resolveArchitectureProposal(occurrence, nil)
+				for _, id := range w.clearDeferredArchitecture() {
+					w.resolveArchitectureProposal(id, nil)
+				}
+				return architectureReadyNote, nil
 			}
 			if !w.startBackground(w.workers.context(), func(workerCtx context.Context) {
 				err := open(workerCtx, url)
@@ -147,7 +157,7 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 		if err == nil && session == nil {
 			err = errors.New("architecture review session was not created")
 		}
-		if err == nil && session != nil {
+		if err == nil && session != nil && wanted {
 			err = open(workerCtx, session.URL)
 		}
 		m.mu.Lock()
@@ -199,10 +209,15 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 			}
 			// The page is up but no browser opened: where its link is.
 			w.RecordActivity(architectureFailedNote(url))
-		} else {
+		} else if wanted {
 			w.RecordActivity(architectureOpenedNote(url))
+		} else if len(occurrences) > 0 {
+			// The Marshal asked for it: the owner reads where it is.
+			w.RecordActivity(architectureReadyNote)
 		}
-		w.architectureOpenResult(err)
+		if wanted {
+			w.architectureOpenResult(err)
+		}
 		if session == nil {
 			return
 		}
@@ -224,8 +239,15 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 		m.mu.Unlock()
 		return "", errors.New("workspace is closing")
 	}
+	if !wanted {
+		return "Marshal is preparing the architecture review. " + architectureReadyNote, nil
+	}
 	return "Marshal is preparing a view-only architecture diagram; it opens in your browser when ready.", nil
 }
+
+// architectureReadyNote says where a review prepared without a browser is:
+// the owner accepts it on the Board or opens it in the browser.
+const architectureReadyNote = "The architecture is ready: o on the Board accepts it there, a opens it in your browser."
 
 func (w *Workspace) resolveArchitectureProposal(id string, err error) {
 	if id == "" || w.store == nil {
@@ -346,6 +368,7 @@ func (w *Workspace) openManualArchitecture(turn context.Context, m *marshalSessi
 	m.mu.Lock()
 	m.architecture = session
 	m.manualArchitectureGoal = goal
+	m.manualArchitecture = session
 	m.mu.Unlock()
 	if !w.startBackground(viewCtx, func(ctx context.Context) {
 		defer cancel()
@@ -368,6 +391,10 @@ func (w *Workspace) openManualArchitecture(turn context.Context, m *marshalSessi
 }
 
 func (w *Workspace) openManualReviewBrowser(ctx context.Context, m *marshalSession, url string) {
+	if !architectureBrowserWanted(ctx, "") {
+		w.RecordActivity(architectureReadyNote)
+		return
+	}
 	m.mu.Lock()
 	open := m.architectureBrowser
 	m.mu.Unlock()

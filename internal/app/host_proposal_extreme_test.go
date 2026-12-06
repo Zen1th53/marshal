@@ -87,6 +87,41 @@ func TestMCPProposalApplicationKeepsTypedCommitReceipt(t *testing.T) {
 	}
 }
 
+// An accepted (committed) proposal is never recorded as rejected when its
+// journal outcome is reconciled into the receipt and its audit.
+func TestReconciledCommittedProposalIsNotRecordedRejected(t *testing.T) {
+	r := architectureServerRuntime(t)
+	ctx := t.Context()
+	if err := r.store.InitMCPProposals(ctx); err != nil {
+		t.Fatal(err)
+	}
+	p, _, err := r.store.AdmitMCPProposal(ctx, r.ProjectID(), store.MCPProposal{ID: "mcp:kept", Launch: "launch-one", Owner: "owner-one", Provider: "codex", Submission: "kept", Payload: `{}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = r.store.SetMCPProposalState(ctx, r.ProjectID(), p.ID, "committed", "canonical memory decision committed"); err != nil {
+		t.Fatal(err)
+	}
+	if err = r.store.ResolveMarshalProposal(ctx, r.ProjectID(), p.ID, "committed"); err != nil {
+		t.Fatal(err)
+	}
+	if outcome, err := r.store.MCPProposalLegacyOutcome(ctx, r.ProjectID(), p.ID); err != nil || outcome != "committed" {
+		t.Fatalf("journal outcome = %q, %v", outcome, err)
+	}
+	if err = r.MCPService(nil).ReconcileProposalOutcome(ctx, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := r.store.MCPProposal(ctx, r.ProjectID(), p.ID)
+	if err != nil || saved.State != "committed" {
+		t.Fatalf("accepted proposal receipt = %+v, %v", saved, err)
+	}
+	for outcome, want := range map[string]string{"applied": "applied", "answered": "applied", "committed": "committed", "denied": "denied", "superseded": "rejected", "failed": "rejected"} {
+		if got := ProposalReceiptState(outcome); got != want {
+			t.Errorf("ProposalReceiptState(%q) = %q, want %q", outcome, got, want)
+		}
+	}
+}
+
 func TestMCPDecisionJournalKeepsReviewedBindingAcrossServiceReplacement(t *testing.T) {
 	r := architectureServerRuntime(t)
 	ctx := t.Context()

@@ -244,11 +244,6 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 			watch.consume, peerCapture = w.sessionMemoryConsume(ctx, authority.runtime, len(marshalBrief) > 0, &imported)
 		}
 	}
-	if provider == "opencode" && openCodeUsesModelPreference(args) {
-		if selected := strings.TrimSpace(os.Getenv("MARSHAL_OPENCODE_MODEL")); selected != "" {
-			args = append([]string{"--model", selected}, args...)
-		}
-	}
 	if watch.consume == nil {
 		return "", fmt.Errorf("native %s memory capture requires an attached runtime; open marshal tui in an initialized project (marshal init), then retry", label)
 	}
@@ -419,6 +414,8 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 		inboxNote := inboxBriefingNote(root, provider)
 		if len(marshalBrief) > 0 {
 			inboxNote += marshalInboxBriefingNote()
+		} else {
+			inboxNote += plainSessionBriefingNote(provider)
 		}
 		briefing, err := w.crossAgentBriefing(ctx, provider)
 		switch {
@@ -459,7 +456,7 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 		if err := scrubMarshalInboxes(root); err != nil {
 			return "", marshalNotStarted(provider, fmt.Errorf("retained briefing cleanup failed: %w", err))
 		}
-		continuity := w.marshalContinuityBriefing(root, marshalBrief[0])
+		continuity := w.marshalContinuityBriefing(root, marshalBrief[0]) + chatHandoffBlock(root, provider)
 		note, err := deliver(continuity, hiddenChannel(provider))
 		if err != nil {
 			return "", marshalNotStarted(provider, fmt.Errorf("hidden instruction delivery failed: %w", err))
@@ -489,7 +486,10 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 		return "", fmt.Errorf("Session not started: hidden instruction delivery failed: %s", RedactContent(err.Error(), nil))
 	}
 	if len(marshalBrief) > 0 {
-		args, briefingEnv, dir, err = configureMarshalMCP(provider, root, args, briefingEnv, dir, "marshal", "")
+		// A free Manual chat keeps the owner's own Codex approval and
+		// sandbox settings (freeManualChatArgs).
+		own := w.manualChatFree(ctx) && !marshalChatArgsConfined(provider, args)
+		args, briefingEnv, dir, err = configureMarshalMCPWith(provider, root, args, briefingEnv, dir, "marshal", "", own)
 		if err == nil && w.isTmuxActive() {
 			args, briefingEnv, dir, err = w.prepareMarshalChatMCP(provider, root, args, briefingEnv, dir)
 		}
@@ -508,6 +508,18 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 				dir.remove()
 			}
 			return "", fmt.Errorf("session MCP configuration: %w", err)
+		}
+	}
+	if provider == "opencode" {
+		// OpenCode's TUI takes no --model: the model and the subagent
+		// refusal go in its per-launch config (openCodeLaunchEnv).
+		briefingEnv, err = w.openCodeSessionEnv(ctx, briefingEnv, argsNameModel(args))
+		args = openCodeOwnServerArgs(ctx, binary, args)
+		if err != nil {
+			if dir != nil {
+				dir.remove()
+			}
+			return "", fmt.Errorf("OpenCode launch configuration: %w", err)
 		}
 	}
 
@@ -540,9 +552,11 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 		if isChat && watch != nil {
 			saved := loadChatBinding(root)
 			if canonicalNeutralProvider(saved.Provider) != canonicalNeutralProvider(provider) {
+				// Switching the Marshal back to a provider resumes the
+				// conversation it had (runNativeAgentInTmux adds the
+				// resume arguments for the session saved here).
+				saved.SessionID, saved.HistoryPath = saved.sessionFor(provider)
 				saved.Provider = provider
-				saved.SessionID = ""
-				saved.HistoryPath = ""
 				saved.HistoryBaseline = nil
 			}
 			baseline, err := w.prepareChatHistoryWatch(root, watch, saved.SessionID)
@@ -633,7 +647,7 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 
 	command := append([]string{binary}, args...)
 	if len(marshalBrief) > 0 {
-		command, err = confineMarshalCommand(ctx, provider, root, w.marshalExecutionRights(ctx), command)
+		command, err = confineMarshalCommandFor(ctx, provider, root, w.marshalChatPolicy(ctx), command)
 		if err != nil {
 			return "", marshalNotStarted(provider, err)
 		}
@@ -864,6 +878,35 @@ func marshalChatEffortArgs(provider, root string, args []string, effort string) 
 }
 
 func (w *Workspace) marshalChatEffortArgs(ctx context.Context, provider, root string, args []string) ([]string, error) {
+	// The chat runs the model the owner chose for this provider, the one the
+	// Board names: before this, a chosen Claude or Codex model reached the
+	// label only and the chat ran the CLI's own default. OpenCode takes its
+	// model through its launch config (openCodeSessionEnv). A launch that
+	// names a model or a Codex profile keeps it.
+	switch canonicalNeutralProvider(provider) {
+	case "claude", "codex":
+		if chosen := w.ownerMarshalModel(ctx, provider); chosen != "" && !argsNameModel(args) && !(canonicalNeutralProvider(provider) == "codex" && codexArgsHave(args, "-p", "--profile")) {
+			args = insertBeforeKickoff(provider, root, args, []string{"--model", chosen})
+		}
+	}
+	if canonicalNeutralProvider(provider) == "agy" {
+		// The agy Marshal runs Gemini 4 Neon (marshal_chat_model.go).
+		out, defaulted := withAgyMarshalModel(ctx, root, args)
+		if defaulted {
+			// Which family agy's own default runs is unknown, but a current
+			// reading with every family spent covers it too: refuse rather
+			// than start a chat that fails at its first turn.
+			if qs, ok := w.usageQuotas(); ok {
+				for _, q := range qs {
+					if q.Provider == "agy" && agyEveryFamilySpent(q, time.Now()) {
+						return nil, errors.New(agyDefaultModelSpent)
+					}
+				}
+			}
+			w.RecordActivity(agyDefaultModelNote)
+		}
+		return out, nil
+	}
 	if canonicalNeutralProvider(provider) != "codex" || codexConfigOverrides(args, "model_reasoning_effort") || codexArgsHave(args, "-p", "--profile") {
 		return args, nil
 	}

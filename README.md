@@ -45,7 +45,8 @@ and you follow and steer it all from a local Web Board.**
 ## What you get
 
 - **Agree before anything is built.** The Marshal turns your goal into a requirements card you
-  confirm, then proposes the project's architecture, which only you can accept in the browser.
+  confirm, then proposes the project's architecture, which only you can accept (on the Board or
+  in the browser).
 - **Parallel workers.** Codex, Claude Code and the others build separate tasks at the same time,
   each in its own Git worktree and branch.
 - **Architecture carried into the work.** In the default edition, workers receive their parts of
@@ -131,7 +132,7 @@ Or install it yourself (Linux, macOS, Windows via WSL2; checksum-verified, no su
 curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | sh
 ```
 
-The installer counts the install anonymously. To install without being counted, run the installer with telemetry off: `curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | MARSHAL_CLOUD_ENDPOINT=off sh`. `marshal telemetry disable` keeps it off afterwards.
+The installer counts the install anonymously. To install without being counted, run the installer with telemetry off: `curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | MARSHAL_CLOUD_ENDPOINT=off sh`. The installer then saves telemetry as disabled, so it stays off afterwards (`marshal telemetry enable` turns it back on).
 
 Then, in a Git repository of yours, run `marshal`. The first time, it shows what it will commit
 (three small config files, on your current branch) and how many uncommitted files workers will
@@ -139,7 +140,8 @@ not see, and asks before it changes anything. Choose who plans, check the readin
 list (sign in to any provider it marks), and say what you want built with `s` or in the
 Marshal chat. Confirm the requirements card with `y` on the Board (or edit an answer with `e`
 then the line's letter); the *From you* line shows both keys. When the **Accept architecture**
-card opens, press `a` to open the architecture in your browser and accept it there. That is the
+card opens, press `a` to open the architecture in your browser and accept it there, or press `o`
+and then `Enter` twice to accept it on the Board. That is the
 owner gate, and accepting starts the work: the Marshal then writes the task plan, approves it
 itself (you are not asked again), starts the workers, and runs a final independent check. You
 need at least one coding agent CLI, installed and signed in ([requirements](#requirements)); Marshal has no model costs of its own.
@@ -243,8 +245,9 @@ full interface, and it opens in your browser as the Board starts:
   run) says `open the web to decide (w)`. When the Marshal asked you something in its chat,
   it says so: `Enter` opens the chat.
 - **Web**: where the Web Board is. Its private link is never on screen: `/marshal web` (or
-  `w` on a computer with no display) shows it. `MARSHAL_WEB_OPEN=0` keeps the browser closed
-  at start.
+  `w` on a computer with no display) shows it, and `w` also prints a fresh link when it opens the
+  browser. No browser tab opens at start unless you set `MARSHAL_WEB_OPEN=1` or
+  `/marshal settings web-auto-open on`.
 - The Web Board shows the plan, lanes, tasks, workers, activity, the Marshal's steps and
   requests, the readiness checklist and every card with its buttons.
 
@@ -257,8 +260,8 @@ full interface, and it opens in your browser as the Board starts:
 | `a` | Open the architecture in your browser (where you accept it) |
 | `m` | Change the Marshal's model or provider |
 | `Space` or `Ctrl+K` | Action palette |
-| `Ctrl+X` | Stop all workers; the Marshal, its chat and the run stay |
-| `q` | Quit. While work runs it asks: `Enter` detaches (work keeps running; `marshal` returns), `s` stops everything |
+| `Ctrl+X` | Stop all workers (press twice on the Board); the Marshal, its chat and the run stay. In the chat or a worker window it stays there |
+| `q` | Quit. It always asks first; with nothing open, `Enter` a moment later quits. While work runs, a run is open or the Marshal chat is open: `Enter` detaches (work keeps running; `marshal` returns), `s` then `Enter` stops everything. Text typed on the Board never runs as keys |
 | `?` | Every key |
 
 The views (`2`–`8`) still open over the Board. `/task-model <id>` changes the model a task

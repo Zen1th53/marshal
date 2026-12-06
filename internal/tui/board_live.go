@@ -504,11 +504,16 @@ type boardUI struct {
 	// decisionKey is the key of the decision card the focus is bound to.
 	decisionKey  string
 	decisionStop bool
-	task         string // selected task
-	lane         string // selected lane's worker
-	ack          string // command answer already seen; the footer stops showing it
-	ackSeq       uint64 // output sequence when ack was taken: a repeated answer is new
-	note         string // run note last painted
+	// stopArm is when the armed stop was asked, and inboxArm when a
+	// permission decision was (board_typing.go).
+	stopArm, inboxArm keyArm
+	// guardArm is when u asked to undo the plan-only guard's files.
+	guardArm keyArm
+	task     string // selected task
+	lane     string // selected lane's worker
+	ack      string // command answer already seen; the footer stops showing it
+	ackSeq   uint64 // output sequence when ack was taken: a repeated answer is new
+	note     string // run note last painted
 	// hostScroll is how far the Host view is scrolled down; hostMax is
 	// the furthest it could go at the last paint.
 	hostScroll, hostMax int
@@ -872,7 +877,11 @@ func (w *Workspace) handleBoardKey(event KeyEvent) bool {
 	// The launch Marshal picker is modal while it is open: it must be
 	// answered before the chat starts, and it owns the keys even over a
 	// draft left in the composer or its completion menu. Function keys and
-	// Ctrl chords go on to the global keys.
+	// Ctrl chords go on to the global keys. Only a new project's work-mode
+	// keys (Shift+A, Shift+M) act past it: that prompt is answered first.
+	if w.pickerOpen() && w.handleWorkModeKey(event) {
+		return true
+	}
 	if w.pickerOpen() {
 		if w.completionOpen {
 			w.closeCompletion()
@@ -919,23 +928,70 @@ func (w *Workspace) handleBoardKey(event KeyEvent) bool {
 		w.openSay()
 		return true
 	}
+	took := false
 	switch {
 	case w.archView.Load():
-		return w.handleArchKey(event)
+		took = w.handleArchKey(event)
 	case w.planView.Load():
-		return w.handlePlanKey(event)
+		took = w.handlePlanKey(event)
 	case w.secView.Load():
-		return w.handleSecurityKey(event)
+		took = w.handleSecurityKey(event)
 	case w.verView.Load():
-		return w.handleVerifyKey(event)
+		took = w.handleVerifyKey(event)
 	case w.provView.Load():
-		return w.handleProviderKey(event)
+		took = w.handleProviderKey(event)
 	case w.memView.Load():
-		return w.handleMemoryKey(event)
+		took = w.handleMemoryKey(event)
 	case w.hostView.Load():
-		return w.handleHostKey(event)
+		took = w.handleHostKey(event)
+	}
+	return took || w.handleBoardWideKey(event)
+}
+
+// handleBoardWideKey is a key the footer and help promise everywhere on the
+// Board, taken in a view that does not use it itself: q quits (asking first
+// while work runs), o puts focus on the waiting decision, w opens the Web
+// Board. Before, these were typed into the line to the Marshal from a view.
+func (w *Workspace) handleBoardWideKey(event KeyEvent) bool {
+	if event.Type != KeyRune {
+		return false
+	}
+	switch event.Rune {
+	case 'q':
+		// q waits out keySettle: in a typed word it does nothing.
+		w.settleKey(event, func() { w.requestQuitKey(context.Background(), event) })
+		return true
+	case 'o':
+		if _, _, ok := w.decisionFocusTarget(""); !ok {
+			w.setOutput("Nothing waits for you in a card.", false)
+			return true
+		}
+		w.closeBodyViews()
+		return w.openDecisionFocus("")
+	case 'w':
+		w.settleKey(event, w.openWebBoardKey)
+		return true
 	}
 	return false
+}
+
+// strayBoardKey takes a letter no Board key used, so it is never typed into
+// the line to the Marshal: that line takes typing only once s (or a reply
+// the Board puts there) has opened it, and a command line only from /.
+// The footer says what the key did, which is nothing.
+func (w *Workspace) strayBoardKey(event KeyEvent) bool {
+	if event.Type != KeyRune || event.Rune == '/' || !w.boardVisible() || w.composing() || w.completionOpen ||
+		w.palette.IsOpen() || w.pickerOpen() || w.inboxView.Confirming() || w.inboxView.Inspecting() {
+		return false
+	}
+	key := string(event.Rune)
+	if event.Rune == ' ' {
+		key = "Space"
+	}
+	// The letters after it are the rest of a typed word, not keys.
+	w.holdAfterStray(event)
+	w.setOutput(key+" does nothing here. s writes to the Marshal; ? lists the keys.", false)
+	return true
 }
 
 // openViewKey opens a view from the home screen by its key: 2 or h the

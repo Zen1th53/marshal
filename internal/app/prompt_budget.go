@@ -65,7 +65,8 @@ func (m *MarshalCLI) validateRequiredMarshalModelEnvelope(prompt, schema string)
 // compacting optional context sections first, each with a visible notice naming
 // what was omitted and how to fetch it. Required task instructions, criteria,
 // scope, checks, approved task note, architecture slice and the newest return
-// reason are never cut; if they alone exceed capBytes, dispatch refuses with
+// reason are never cut; failing check output is cut last, to a pointer to
+// the stored hand-in. If the required sections alone exceed capBytes, dispatch refuses with
 // a typed limit.
 func fitWorkerBrief(t marshal.Task, bc BriefContext, builder MarshalBrief, capBytes int) (string, error) {
 	brief := builder(t, bc)
@@ -108,6 +109,21 @@ func fitWorkerBrief(t marshal.Task, bc BriefContext, builder MarshalBrief, capBy
 			if brief = builder(t, trimmed); len(brief) <= capBytes {
 				return brief, nil
 			}
+		}
+	}
+	// 5. Failing check output from the last attempt moves to the hand-in.
+	if len(trimmed.FailedChecks) > 0 {
+		count := trimmed.FailedCheckCount
+		if count <= 0 {
+			for _, failed := range trimmed.FailedChecks {
+				if failed != failedCheckMoreNote {
+					count++
+				}
+			}
+		}
+		trimmed.FailedChecks = []string{fmt.Sprintf("[omitted: output of %d failing checks; inspect task %s's newest stored hand-in]", count, t.PlanTaskID)}
+		if brief = builder(t, trimmed); len(brief) <= capBytes {
+			return brief, nil
 		}
 	}
 	return "", model.NewLimitError(
@@ -158,4 +174,20 @@ func trimUTF8Prefix(s string, maxBytes int) string {
 		}
 	}
 	return s[:maxBytes]
+}
+
+// trimUTF8Suffix returns the longest suffix of s of at most maxBytes bytes
+// that starts on a rune boundary.
+func trimUTF8Suffix(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	if maxBytes <= 0 {
+		return ""
+	}
+	start := len(s) - maxBytes
+	for start < len(s) && !utf8.RuneStart(s[start]) {
+		start++
+	}
+	return s[start:]
 }

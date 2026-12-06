@@ -258,11 +258,18 @@ func (w *Workspace) noteMarshalStartCause(err error) bool {
 // launch is confined so the CLI cannot write project files (confineMarshalChat);
 // "" stands for the default, read-only.
 func prepareMarshalLaunch(provider, root string, args []string, protocol string, resume bool, rights marshal.ExecutionRights) ([]string, []string, *briefingDir, error) {
+	return prepareMarshalLaunchFor(provider, root, args, protocol, resume, marshalChatPolicy{Rights: rights})
+}
+
+// prepareMarshalLaunchFor is prepareMarshalLaunch under a whole policy: a
+// free Manual chat (policy.ManualFree) gets none of the read-only settings.
+func prepareMarshalLaunchFor(provider, root string, args []string, protocol string, resume bool, policy marshalChatPolicy) ([]string, []string, *briefingDir, error) {
 	channel := hiddenChannel(provider)
 	if channel == injectOff || strings.TrimSpace(protocol) == "" {
 		return nil, nil, nil, marshalNotStarted(provider, fmt.Errorf("%s has no usable hidden instruction channel", providerDisplayName(provider)))
 	}
 	protocol = appendMarshalIntake(root, protocol)
+	protocol = withProviderToolsNote(provider, protocol)
 	if err := scrubMarshalInboxes(root); err != nil {
 		return nil, nil, nil, marshalNotStarted(provider, fmt.Errorf("retained briefing cleanup failed: %w", err))
 	}
@@ -279,7 +286,7 @@ func prepareMarshalLaunch(provider, root string, args []string, protocol string,
 		}
 		args = append(args, marshalCueArgs(provider, opening)...)
 	}
-	args, err := confineMarshalChat(provider, root, args, rights)
+	args, err := confineMarshalChatFor(provider, root, args, policy)
 	if err != nil {
 		return nil, nil, nil, marshalNotStarted(provider, fmt.Errorf("read-only launch settings failed: %w", err))
 	}
@@ -291,7 +298,7 @@ func prepareMarshalLaunch(provider, root string, args []string, protocol string,
 		if err != nil {
 			return nil, nil, nil, marshalNotStarted(provider, fmt.Errorf("hidden instruction delivery failed: %w", err))
 		}
-		args, env, dir, err := configureMarshalMCP(provider, root, updated, nil, nil, "marshal", "")
+		args, env, dir, err := configureMarshalMCPWith(provider, root, updated, nil, nil, "marshal", "", policy.ManualFree)
 		if err != nil {
 			if dir != nil {
 				dir.remove()
@@ -312,7 +319,7 @@ func prepareMarshalLaunch(provider, root string, args []string, protocol string,
 		dir.remove()
 		return nil, nil, nil, marshalNotStarted(provider, fmt.Errorf("hidden instruction delivery failed: %w", err))
 	}
-	args, env, dir, err = configureMarshalMCP(provider, root, args, env, dir, "marshal", "")
+	args, env, dir, err = configureMarshalMCPWith(provider, root, args, env, dir, "marshal", "", policy.ManualFree)
 	if err != nil {
 		if dir != nil {
 			dir.remove()
@@ -320,6 +327,21 @@ func prepareMarshalLaunch(provider, root string, args []string, protocol string,
 		return nil, nil, nil, marshalNotStarted(provider, fmt.Errorf("MCP delivery failed: %w", err))
 	}
 	return args, env, dir, nil
+}
+
+// agyMarshalToolsNote corrects Antigravity's own documentation, which names
+// only global and plugin MCP files: an agy Marshal read it and told the owner
+// the marshal tools were not attached, and refused the first order, while
+// /mcp showed them loaded.
+const agyMarshalToolsNote = "The marshal MCP server is attached to this session by Marshal itself (/mcp lists it as marshal). Its tools, marshal_proposal_submit among them, load lazily on first use: call them directly. Never conclude from Antigravity's documentation about MCP config file locations that they are missing."
+
+// withProviderToolsNote adds the provider-specific line about the marshal
+// tools to the Marshal's hidden instructions.
+func withProviderToolsNote(provider, protocol string) string {
+	if marshalMCPProvider(provider) == "antigravity" && !strings.Contains(protocol, agyMarshalToolsNote) {
+		return strings.TrimRight(protocol, " \t\r\n") + "\n\n" + agyMarshalToolsNote
+	}
+	return protocol
 }
 
 // scrubMarshalInboxes prevents old visible kickoffs from being reintroduced

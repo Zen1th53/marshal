@@ -249,15 +249,20 @@ func TestManualPlanningStagesStopAtTheirBoundaries(t *testing.T) {
 	}
 	assertState(marshal.Accepted, marshal.Reviewing)
 	requireStage("merge", "a")
-	assertState(marshal.Merged, marshal.Verifying)
-	if !marshal.ManualSafeguardsOptional {
+	if marshal.ManualSafeguardsOptional {
+		// The default edition's merge of the last task delivers the run:
+		// close is optional and, asked again, only says so.
+		assertState(marshal.Merged, marshal.Closed)
+		requireStage("close", "")
+	} else {
+		assertState(marshal.Merged, marshal.Verifying)
 		if err := stage("close", ""); err == nil || !strings.Contains(err.Error(), "/marshal check") {
 			t.Fatalf("governed run delivered before the final check: %v", err)
 		}
 		requireStage("check", "")
 		assertState(marshal.Merged, marshal.Verifying)
+		requireStage("close", "")
 	}
-	requireStage("close", "")
 	assertState(marshal.Merged, marshal.Closed)
 	if active, err := r.Store().HasActiveGoalOrRun(ctx, r.ProjectID()); err != nil || active {
 		t.Fatalf("closed Manual goal kept the mode locked: %t, %v", active, err)
@@ -390,5 +395,22 @@ func TestManualBindApprovedPlanStopsBeforeBuild(t *testing.T) {
 	}
 	if _, err := s.Execute(ctx, "bound-manual", MarshalTaskBrief, nil); !errors.Is(err, ErrManualStageRequiresOwner) {
 		t.Fatalf("automatic execution of bound plan = %v", err)
+	}
+}
+
+// Manual stage replies say what happened and the next step in plain words,
+// never a bare verdict or decision code.
+func TestManualStageRepliesArePlain(t *testing.T) {
+	back := manualReviewReply("order-1", marshal.VerdictReturn, marshal.Returned, []string{"the test does not cover zero"})
+	if !strings.Contains(back, "sent order-1 back") || !strings.Contains(back, "the test does not cover zero") || !strings.Contains(back, "build order-1") {
+		t.Fatalf("return reply %q", back)
+	}
+	if got := manualReviewReply("order-1", marshal.VerdictAccept, marshal.Accepted, nil); !strings.Contains(got, "/marshal merge order-1") || strings.Contains(got, "accept.") {
+		t.Fatalf("accept reply %q", got)
+	}
+	for decision, words := range manualCheckWords {
+		if words == "" || strings.Contains(words, string(decision)) {
+			t.Fatalf("check outcome %s reads %q", decision, words)
+		}
 	}
 }

@@ -468,7 +468,7 @@ func MarshalPlanningMilestone(h MarshalGoalHandoff) (PlanningMilestone, bool) {
 	case h.ArchitectureAccepted:
 		return PlanningMilestone{Step: 4, Now: "planning the tasks"}, true
 	case h.ArchitecturePending:
-		return PlanningMilestone{Step: 3, Now: "the architecture is ready for you to accept in the browser", OwnerTurn: true}, true
+		return PlanningMilestone{Step: 3, Now: "the architecture is ready for you to accept", OwnerTurn: true}, true
 	case h.ArchitectureApplying:
 		return PlanningMilestone{Step: 3, Now: "applying the architecture you accepted", Applying: true}, true
 	case h.DesignApproved:

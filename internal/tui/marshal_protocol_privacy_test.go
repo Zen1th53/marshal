@@ -93,11 +93,12 @@ func TestMarshalLaunchHiddenProtocolMatrix(t *testing.T) {
 					}
 				case "antigravity":
 					// The test project has no .agents/mcp_config.json of its
-					// own, so the session attaches MARSHAL's server there.
-					wantHidden += "\n\n" + antigravityWorkspaceMCPNote
+					// own, so the session attaches MARSHAL's server there;
+					// the agy Marshal is also told its tools load lazily.
+					wantHidden += "\n\n" + agyMarshalToolsNote + "\n\n" + antigravityWorkspaceMCPNote
 				}
 				if hidden != wantHidden {
-					t.Fatal("hidden channel lost or changed protocol")
+					t.Fatalf("hidden channel lost or changed protocol:\nGOT  %q\nWANT %q", hidden, wantHidden)
 				}
 				if resumed && !strings.Contains(strings.Join(args, "\x00"), "bound-session") {
 					t.Fatal("resume binding lost")
@@ -209,7 +210,10 @@ func TestMarshalRestartRebuildsHiddenDelivery(t *testing.T) {
 				w.tmuxSession = fixtureTmuxNamespace(t, root)
 				a := &activeTmuxAgent{provider: provider, binary: provider, paneID: "%chat", window: "chat", sessionID: "bound-session", args: []string{"MARSHAL PROTOCOL\nlegacy visible kickoff"}}
 				restartErr := w.restartMarshalChat(t.Context(), a, root)
-				if provider == "opencode" || provider == "antigravity" {
+				if (provider == "opencode" || provider == "antigravity") && !editionExtreme {
+					// The governed edition needs OS confinement for these
+					// chats; the default edition starts them under their own
+					// permission modes and checks them below like the others.
 					if _, ok := probeMarshalOSSandbox(t.Context()); !ok {
 						if cause := marshalStartCause(restartErr); cause == nil || !strings.Contains(cause.Error(), "falling back to scoped tool-only read") {
 							t.Fatalf("restart without OS confinement: %v (%v)", restartErr, cause)

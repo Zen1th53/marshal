@@ -143,7 +143,7 @@ func TestExtremeDecisionWaitsWhileTheMarshalWorks(t *testing.T) {
 	working := true
 	marshalChatWorkingOverride = func() bool { return working }
 	t.Cleanup(func() { marshalChatWorkingOverride = nil })
-	req := permission.Request{ProposalID: "contract", Kind: "project-contract", Object: "architecture-review-fixes", Who: "Marshal", Reason: "Review"}
+	req := permission.Request{ProposalID: "setting", Kind: "marshal-command", Object: "/marshal settings control strict", Who: "Marshal", Reason: "Review"}
 	w.permissions.build.pending = map[string]*buildPendingDecision{"waiting": {request: req, deadline: time.Now().Add(-time.Second), provider: "agy"}}
 	if !w.routeBuildPermission(t.Context(), req) {
 		t.Fatal("not handled")

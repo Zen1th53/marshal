@@ -226,6 +226,8 @@ func buildPrompt(request adapter.Request) ([]byte, error) {
 			"Do not push, rewrite history, deploy, upload externally, or access secrets.",
 			"Do not issue QA or AppSec approval.",
 			"Prepare reviewable changes; the runtime creates the task commit.",
+			"Run each evidence_required command before finishing and report its result; never report work as done while one fails.",
+			"If the task cannot be done as given, stop and report exactly what blocks you instead of guessing.",
 		},
 	}
 	payload, err := json.MarshalIndent(envelope, "", "  ")

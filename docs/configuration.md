@@ -3,7 +3,7 @@
 Marshal provides project-level configuration files, in-session TUI settings, CLI flags, and environment variables.
 
 > [!WARNING]
-> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. Worktrees isolate Git changes, not system calls or process execution. The Marshal plans and approves the work itself; accepting the architecture is your one gate, so review it before you accept, and stop the run at any time with `Ctrl+X`.
+> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. Worktrees isolate Git changes, not system calls or process execution. The Marshal plans and approves the work itself; accepting the architecture is your one gate, so review it before you accept, and stop the workers at any time with `Ctrl+X` on the Board (press it twice).
 
 ---
 
@@ -21,7 +21,7 @@ Settings shows configured and effective values, units, scope, source, and when a
 
 User defaults use `/marshal settings <key> <value>` too:
 
-- `update-check`, `web-auto-open`, `thermal-enabled`, `display-animation`: `on|off`.
+- `update-check`, `web-auto-open`, `thermal-enabled`, `display-animation`: `on|off`. `web-auto-open` is `off` by default: the Board never opens a browser tab at start unless you turn it on.
 - `thermal-trigger` and `thermal-release`: degrees Celsius; release must be below trigger.
 - `thermal-window`: 1–60 seconds.
 - `display-theme`: `default|monochrome|high-contrast|no-color`.
@@ -54,7 +54,7 @@ If an admitted standalone worker fails during MCP setup in the governed edition,
 
 Use `/marshal draft discard stored` to abandon the current stored draft. Marshal keeps the draft and plan history and prevents approval of the discarded plan. A separate active goal still holds the lock until it ends. Use `/marshal draft discard` to remove draft files that have yet to be imported.
 
-A new project (no saved settings and no goal or run history) asks for the work mode before the first goal. Until you choose, the header says "choose mode". In the terminal, Home shows `Work mode: [A] Auto · [M] Manual`: press Shift+A or Shift+M. The Web Board's Home shows Auto and Manual buttons. `/marshal settings work-mode <auto|manual>` sets it too. Existing projects keep Auto and are not asked. In Manual mode each stage waits for its command (`/marshal plan`, `/marshal tasks`, `/marshal build <task>`, `/marshal review <task>`, `/marshal merge <task>`, `/marshal check`, `/marshal close`).
+A new project (no saved settings and no goal or run history) asks for the work mode before the first goal. Until you choose, the header says "choose mode". In the terminal, Home shows `Work mode: [A] Auto · [M] Manual`: press Shift+A or Shift+M. The Web Board's Home shows Auto and Manual buttons. `/marshal settings work-mode <auto|manual>` sets it too. Existing projects keep Auto and are not asked. In Manual mode each stage waits for its command (`/marshal plan`, `/marshal tasks`, `/marshal build <task>`, `/marshal review <task>`, `/marshal merge <task>`, `/marshal check`, `/marshal close`); `y` on Home runs the next one. A chat that is running when you change the mode restarts with the new mode's briefing.
 
 ### Settings Reference
 
@@ -144,7 +144,7 @@ The tables below are generated from the settings catalogue (`go run ./tools/feat
 
 Notes that apply to both tables:
 
-- `execution-rights` accepts `none` as an older spelling; it is stored and behaves as `read-only`. `small-tasks` lets the Marshal make small changes itself.
+- `execution-rights` accepts `none` as an older spelling; it is stored and behaves as `read-only`. `small-tasks` is meant to let the Marshal make small changes itself in a scoped worktree; this build does not yet provide that worktree, so in Auto (and in the governed edition) a Marshal chat with `small-tasks` does not start, and a running one is stopped when it is reattached. Keep `read-only` for Auto. In the default edition's Manual work mode the Marshal chat is not confined by this setting: it starts like the provider's own CLI whatever `execution-rights` says.
 - `acceptance-mode` defaults to `marshal` in the default edition and to `marshal-then-user` in the governed edition.
 - A value locked by the edition is shown in its row and refused with the reason.
 
@@ -240,10 +240,10 @@ marshal --json memory list
 | `MARSHAL_NO_MODIFY_PATH` | `1` stops `install.sh` from adding the install folder to a shell startup file. |
 | `MARSHAL_INSTALL_DEPS` | `0` stops `install.sh` from installing a missing Git or tmux; it only reports them. |
 | `MARSHAL_INSTALL_YES` | `1` answers yes to `install.sh`'s questions (sudo still needs a terminal). |
-| `MARSHAL_WEB_OPEN` | `0` keeps the browser closed when the Board starts: the Web Board still starts, and `w` or `/marshal web` opens it. Unset (the default) opens it in your browser where there is a display. |
+| `MARSHAL_WEB_OPEN` | `1` opens the Web Board in your browser when the Board starts; `0` keeps it closed whatever `web-auto-open` says. Unset (the default) follows `web-auto-open`, which is `off`: the Web Board still starts, and `w` or `/marshal web` opens it. |
 | `MARSHAL_NO_USAGE_PROBES` | Any non-empty value stops Marshal from probing provider usage; admission usage is then unknown, and unknown usage never bypasses quota. |
 | `MARSHAL_REDUCED_MOTION` | Any value other than empty or `0` turns Board animation off. |
-| `MARSHAL_OPENCODE_MODEL` | The model Marshal uses for OpenCode, including its harness verification. |
+| `MARSHAL_OPENCODE_MODEL` | The model Marshal uses for OpenCode, including its harness verification, the Marshal chat and OpenCode sessions opened from the Board, when no model was chosen with `/model select opencode`. It reaches the Board started by `marshal`. |
 | `MARSHAL_CODEX_TRUST_PROFILE` | Default edition: `off` stops Marshal from adding its trust profile to Codex launches. |
 | `BOARD_TRUECOLOR` | `1` draws the Board in 24-bit colour, as `COLORTERM=truecolor` or `24bit` does, for a terminal that takes 24-bit colour but does not set `COLORTERM`. |
 
@@ -298,6 +298,16 @@ its only additional writable root. It can read project source and write the
 plan pack, draft JSON, ready marker, and file proposals under `.marshal`.
 Codex workers use workspace-write rooted at the task worktree. Claude workers
 dispatched through Process 05 use Claude Code's `acceptEdits` permission mode.
+In Manual work mode the Marshal chat gets none of these: Codex runs with the
+`approval_policy` and `sandbox_mode` of your own Codex configuration, as when
+you start `codex` yourself. MARSHAL's private state under `.marshal` is then
+protected for Codex only by the Marshal's protocol, not by a sandbox rule: a
+Codex permission profile that could deny those paths would replace your own
+sandbox settings. Claude keeps deny rules for reading and editing those files
+and for `sqlite3` and `tmux` commands, but with its shell back they are the
+only layer: a command that reaches them another way (another program opening
+the database, a full path to `tmux`, `curl` to the local review page) is held
+back only by the protocol and by your own Claude permission settings.
 Antigravity and OpenCode use their provider-specific permission settings.
 Marshal Doctor does not require bubblewrap or Seatbelt in the default edition.
 

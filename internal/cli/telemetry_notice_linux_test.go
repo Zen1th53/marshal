@@ -35,7 +35,7 @@ func TestTelemetryFirstRunNotice(t *testing.T) {
 			if !c.isInteractiveTerminal() {
 				t.Fatal("test requires an interactive terminal")
 			}
-			_, stop := c.startTelemetry(t.Context(), []string{"version"})
+			_, stop := c.startTelemetry(t.Context(), []string{"tasks"})
 			stop()
 			if got := strings.Contains(errout.String(), "Anonymous telemetry is on:"); got != tc.want {
 				t.Fatalf("notice shown = %v, want %v: %s", got, tc.want, errout.String())
