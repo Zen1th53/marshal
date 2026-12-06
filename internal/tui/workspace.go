@@ -261,6 +261,12 @@ type Workspace struct {
 	// say carries what the operator types to the Marshal from the Board's
 	// composer into the chat.
 	say sayState
+	// typed is the Board letter the key loop holds until it knows whether
+	// it starts a sentence (board_typing.go).
+	typed typedHold
+	// stopAsk is set while the Board asks whether Ctrl+X should stop all
+	// workers; a second Ctrl+X stops them, any other key keeps them.
+	stopAsk atomic.Bool
 	// notes is what happened in the background (re-deliveries, alerts,
 	// verify results) as the Board's Activity shows it.
 	notes boardNotes
@@ -1276,6 +1282,14 @@ func (w *Workspace) runRawTerminal(ctx context.Context) error {
 				return fmt.Errorf("read terminal input: %w", err)
 			}
 
+			// A letter typed on the Board waits a moment: a sentence goes to
+			// the line to the Marshal, never to the Board's keys.
+			if took, exit := w.routeTypedKey(ctx, event); took {
+				if exit {
+					return nil
+				}
+				continue
+			}
 			if w.handleTerminalKey(ctx, event) {
 				return nil
 			}
@@ -1288,6 +1302,9 @@ func (w *Workspace) runRawTerminal(ctx context.Context) error {
 // finally the composer, painting after each. It reports whether the key
 // asked the workspace to exit. Tests drive the Board through it so they
 // take exactly the branches the loop takes.
+// stopAskNote is the question the Board's first Ctrl+X asks.
+const stopAskNote = "Stop all workers? Ctrl+X again stops them (the Marshal and the run stay). Any other key keeps them."
+
 func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit bool) {
 	// The native Marshal chat owns typing while its composer is focused.
 	if w.handleNativeChatKey(ctx, event) {
@@ -1362,6 +1379,13 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		w.renderFullView()
 	}
 
+	// Any key but a second Ctrl+X answers the stop question with "keep".
+	if event.Type != KeyCtrlX && event.Type != KeyMouse && event.Type != KeyUnknown && w.stopAsk.Swap(false) {
+		w.setOutput("Still here. Nothing was stopped.", false)
+		w.renderFullView()
+		return false
+	}
+
 	// The quit question q opened takes the next key (quit_ask.go).
 	if took, exit := w.handleQuitAskKey(ctx, event); took {
 		if exit {
@@ -1428,7 +1452,15 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		return false
 	}
 	if event.Type == KeyCtrlX {
-		// One key stops all workers but never the Marshal (Decision 9)
+		// Stop all workers, never the Marshal. The first Ctrl+X asks and a
+		// second one stops: a single press typed by habit (it is OpenCode's
+		// leader key) used to stop every worker at once.
+		if !w.stopAsk.Swap(true) {
+			w.setOutput(stopAskNote, false)
+			w.renderFullView()
+			return false
+		}
+		w.stopAsk.Store(false)
 		w.runCommand(ctx, "/stop all")
 		return false
 	}

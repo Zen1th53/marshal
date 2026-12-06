@@ -100,6 +100,13 @@ func (w *Workspace) runStall(p *MarshalPanel) (runStop, bool) {
 	case "", marshal.Drafting, marshal.AwaitingUser, marshal.Closed:
 		return runStop{}, false
 	}
+	if p.run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+		// A Manual run moves only on the owner's next order: a task sent
+		// back or moved with nothing working on it is the owner's turn
+		// (From you offers "build" it again), never a stopped or stalled
+		// run that needs a resume.
+		return runStop{}, false
+	}
 	// Only lock-free reads here: stopNotice runs on the paint path, and the
 	// runtime's owner lock is held for the whole of a run-control call.
 	if w.marshalStepRunning() {

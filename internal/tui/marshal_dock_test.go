@@ -187,7 +187,8 @@ func TestMarshalDockJoinsFollowsResizeAndUndocks(t *testing.T) {
 	for _, line := range strings.Split(log, "\n") {
 		if strings.HasPrefix(line, "bind-key") {
 			fields := strings.Fields(line)
-			allowed := []string{"F7", "F8", "F9", "F11", "F12", "C-x", "M-x"}
+			// Ctrl+X and Alt+X stay with the chat (OpenCode's leader key).
+			allowed := []string{"F7", "F8", "F9", "F11", "F12"}
 			if fields[2] == dock {
 				allowed = append(allowed, "M-Right")
 			} else {

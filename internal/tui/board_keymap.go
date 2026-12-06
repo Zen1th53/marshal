@@ -136,7 +136,7 @@ var boardKeymap = []boardKey{
 	{Group: "MARSHAL", Keys: "/", What: "command; /notify on|off alerts", Class: KeyOpen, ID: "command.line", Hint: "command"},
 	{ID: "palette", Group: "MARSHAL", Keys: "space  Ctrl+K", What: "all actions; type to filter", Hint: "actions", Class: KeyOpen},
 	{Group: "MARSHAL", Keys: "?", What: "this help", Press: pressRune('?'), Class: KeyOpen, ID: "help", Hint: "help", Core: true, CoreOrder: 8, CoreKey: "?", CoreLabel: "help"},
-	{Group: "MARSHAL", Keys: "Ctrl+X", What: "stop all workers; Marshal stays", Command: "/stop all", Class: KeyConfirm, Direct: "spec: ^X unchanged, one key stops all workers (Decision 9)", ID: "workers.stop", Core: true, CoreOrder: 6, CoreKey: "Ctrl+X", CoreLabel: "stop all workers"},
+	{Group: "MARSHAL", Keys: "Ctrl+X", What: "stop all workers (press twice); Marshal stays", Command: "/stop all", Class: KeyConfirm, Direct: "spec: ^X on the Board asks once, a second ^X stops all workers; panes keep their own ^X", ID: "workers.stop", Core: true, CoreOrder: 6, CoreKey: "Ctrl+X", CoreLabel: "stop all workers"},
 	{Group: "MARSHAL", Keys: "Ctrl+C", What: "interrupt; twice to exit", Class: KeyConfirm, Direct: "spec: ^C unchanged, it interrupts; a second press exits", ID: "interrupt"},
 
 	{Group: "FUNCTION KEYS", Keys: "F1", What: "help overview", Command: "/help", Class: KeyOpen, ID: "fkey.help"},

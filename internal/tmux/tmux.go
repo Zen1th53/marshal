@@ -1192,6 +1192,15 @@ func UnbindKeyTable(ctx context.Context, table string) error {
 	return err
 }
 
+// UnbindKey removes key from a key table; a key the table lacks is fine.
+func UnbindKey(ctx context.Context, table, key string) error {
+	if strings.TrimSpace(table) == "" || strings.TrimSpace(key) == "" {
+		return errors.New("missing tmux key table or key")
+	}
+	_, err := RunCommand(ctx, "unbind-key", "-q", "-T", table, key)
+	return err
+}
+
 // SetStatusText updates the status-right text in the tmux status line.
 func SetStatusText(ctx context.Context, session, statusText string) error {
 	args := []string{"set-option"}

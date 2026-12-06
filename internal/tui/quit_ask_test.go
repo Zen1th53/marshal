@@ -220,8 +220,10 @@ func TestQuitNamesAnOpenProviderSessionNotWork(t *testing.T) {
 }
 
 // A run that only waits, its task queued with no worker on it, is not work
-// running: q with only the chat open quits at once.
-func TestQuitAtOnceWhenTheRunOnlyWaits(t *testing.T) {
+// running, but it is open: q asks before it ends the run's Marshal chat, and
+// says the run waits instead of "Work is still running". A single q used to
+// end a Manual session whose task waited for review.
+func TestQuitAsksWhenTheRunOnlyWaits(t *testing.T) {
 	w := quitTestWorkspace(t)
 	w.mu.Lock()
 	w.state.Marshal = &MarshalPanel{RunID: "run-1", State: marshal.Approved, Tasks: []MarshalTaskRow{{ID: "order-1", State: marshal.Queued}}}
@@ -229,9 +231,23 @@ func TestQuitAtOnceWhenTheRunOnlyWaits(t *testing.T) {
 	if w.workRunning() {
 		t.Fatal("a queued task with no worker counts as work running")
 	}
-	if !w.handleTerminalKey(context.Background(), runeKey('q')) {
-		t.Fatal("q with nothing running did not quit")
+	if w.handleTerminalKey(context.Background(), runeKey('q')) {
+		t.Fatal("q quit at once while a run is open")
 	}
+	kind, hold := w.quitAsking()
+	if s := quitAskStatus(kind, hold); !hold.openRun || strings.Contains(s, "Work is still running") || !strings.Contains(s, "The run is open") {
+		t.Fatalf("quit question %q %+v", s, hold)
+	}
+	w.closeQuitAsk()
+	w.mu.Lock()
+	w.state.Marshal.State = marshal.Closed
+	w.mu.Unlock()
+	if !w.handleTerminalKey(context.Background(), runeKey('q')) {
+		t.Fatal("q with the run closed and nothing running did not quit")
+	}
+	w.mu.Lock()
+	w.state.Marshal.State = marshal.Approved
+	w.mu.Unlock()
 	w.mu.Lock()
 	w.state.Marshal.Tasks[0].State = marshal.Dispatched
 	w.mu.Unlock()

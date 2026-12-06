@@ -12,9 +12,10 @@ import (
 
 // Quitting ends the tmux session MARSHAL made (endOwnedSession): every
 // worker, the Marshal chat and every other terminal attached to it. While
-// work runs, or while another terminal shows this Board, q therefore asks
-// first and offers detaching this terminal instead, which leaves everything
-// running. With nothing running and no other terminal, q quits at once.
+// work runs, while a run is open (it waits for the owner's next step), or
+// while another terminal shows this Board, q therefore asks first and offers
+// detaching this terminal instead, which leaves everything running. With no
+// open run, nothing running and no other terminal, q quits at once.
 
 // quitAskKind is what the open quit question offers.
 type quitAskKind int32
@@ -36,11 +37,12 @@ const quitDetachedNote = "A terminal detached; Marshal and its work kept running
 // terminals attached to this session.
 type quitHold struct {
 	working  bool
+	openRun  bool
 	sessions []string
 	others   int
 }
 
-func (h quitHold) any() bool { return h.working || len(h.sessions) > 0 || h.others > 0 }
+func (h quitHold) any() bool { return h.working || h.openRun || len(h.sessions) > 0 || h.others > 0 }
 
 // quitAskStatus is the footer line of the open quit question. It says work
 // is running only when some is: an open provider session the owner started
@@ -49,6 +51,8 @@ func quitAskStatus(kind quitAskKind, h quitHold) string {
 	what, keeps := "Work is still running.", "work keeps running"
 	switch {
 	case h.working:
+	case h.openRun:
+		what, keeps = "The run is open and waits for your next step.", "the run and its chat stay"
 	case len(h.sessions) > 0:
 		what, keeps = "Your "+joinAnd(h.sessions)+" "+pickWord(len(h.sessions), "session is", "sessions are")+" still open.", "everything stays open"
 	default:
@@ -84,7 +88,7 @@ func pickWord(n int, one, many string) string {
 // requestQuit is q: it quits at once when nothing would be lost, and opens
 // the quit question otherwise.
 func (w *Workspace) requestQuit(ctx context.Context) {
-	h := quitHold{working: w.workRunning(), sessions: w.openProviderSessions(), others: w.otherClients(ctx)}
+	h := quitHold{working: w.workRunning(), openRun: w.runOpen(), sessions: w.openProviderSessions(), others: w.otherClients(ctx)}
 	if !h.any() {
 		w.requestExit()
 		return
@@ -171,6 +175,15 @@ func (w *Workspace) workRunning() bool {
 		}
 	}
 	return false
+}
+
+// runOpen reports whether a run is open: it exists and is not closed. A run
+// that waits for the owner (a hand-in to review, an accepted task to merge,
+// a Manual run between orders) is not work running, but quitting at once
+// would still end its Marshal chat in the middle of it, so q asks.
+func (w *Workspace) runOpen() bool {
+	p := w.marshalPanel()
+	return p != nil && p.RunID != "" && p.State != "" && p.State != marshal.Closed
 }
 
 // operatorSession reports whether a is a provider's own interface the owner

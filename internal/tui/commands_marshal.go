@@ -910,6 +910,11 @@ func (w *Workspace) wakeRecoveredReview(runID string, run marshal.Run) {
 	if run.State != marshal.Reviewing || run.Pause != nil || run.Operation != nil || w.marshalDriving(runID) {
 		return
 	}
+	if run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+		// In Manual mode the review is the owner's own order: From you
+		// offers it, and the Marshal is never told to resume by itself.
+		return
+	}
 	for _, task := range run.Tasks {
 		if task.State == marshal.HandedIn {
 			w.tellMarshal(marshalNotePrefix + fmt.Sprintf("Recovered run %s has a handed-in task %s waiting for review. No review is running in this process. Resume the run now with the proposal {\"action\":\"resume\"} through your proposal channel so the runtime retries the pending review and continues the queue.", runID, task.PlanTaskID))
@@ -1258,7 +1263,9 @@ func (m *marshalSession) busyErrorLocked(_ string) error {
 		Code:         marshal.RefusalCodeBusy,
 		Blocker:      m.currentBlockerLocked(),
 		Effects:      marshal.EffectsNone,
-		NextCommands: []string{"/marshal status", "/marshal stop"},
+		// Wait, never stop: this refusal reaches the Marshal model too, and
+		// "/marshal stop" read as the next step stopped running work.
+		NextCommands: []string{"/marshal status"},
 		Message:      errMarshalBusy.Error(),
 	}, errMarshalBusy)
 }
