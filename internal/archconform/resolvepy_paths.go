@@ -45,6 +45,10 @@ func (s *Snapshot) pyLiteralPaths(file, text string, sphinx bool) []pyPathChange
 	if !pyHasPathCalls(text) {
 		return nil
 	}
+	text, problem := pySourceText(file, text)
+	if problem != nil {
+		return nil
+	}
 	tokens, imports, why := pyParseImports(text)
 	if why != "" {
 		return nil

@@ -45,7 +45,7 @@ func pyLex(src string) ([]pyToken, string) {
 	if !utf8.ValidString(src) {
 		return nil, "Python source is not UTF-8"
 	}
-	if problem := l.code(false); problem != "" {
+	if problem := l.code(false, false); problem != "" {
 		return nil, problem
 	}
 	return l.tokens, ""
@@ -78,7 +78,7 @@ func (l *pyLexer) comment() {
 	}
 }
 
-func (l *pyLexer) code(field bool) string {
+func (l *pyLexer) code(field, rawFormat bool) string {
 	base := len(l.stack)
 	for l.at < len(l.src) {
 		start, line := l.at, l.line
@@ -121,7 +121,7 @@ func (l *pyLexer) code(field bool) string {
 			l.tokens[open].match = close
 		case field && len(l.stack) == base && c == ':':
 			l.at++
-			return l.format()
+			return l.format(rawFormat)
 		case c == '\'' || c == '"':
 			if why := l.quoted(start, line, ""); why != "" {
 				return why
@@ -178,6 +178,7 @@ func (l *pyLexer) quoted(start, line int, prefix string) string {
 	}
 	l.at += len(quote)
 	interpolated := strings.ContainsAny(prefix, "ft")
+	raw := strings.Contains(prefix, "r")
 	open := -1
 	if interpolated {
 		open = l.token(pyInterpolated, start, line)
@@ -196,20 +197,8 @@ func (l *pyLexer) quoted(start, line int, prefix string) string {
 			}
 			return ""
 		case c == '\\':
-			l.at++
-			if l.newline() || l.at == len(l.src) {
-				continue
-			}
-			if interpolated && strings.HasPrefix(l.src[l.at:], "N{") && !strings.Contains(prefix, "r") {
-				stop := strings.IndexAny(l.src[l.at+2:], "}\r\n")
-				if stop >= 0 && l.src[l.at+2+stop] == '}' {
-					l.at += stop + 3
-					continue
-				}
-				return "invalid Python Unicode name escape"
-			}
-			if !interpolated || l.src[l.at] != '{' && l.src[l.at] != '}' {
-				l.at++
+			if why := l.stringEscape(interpolated, raw); why != "" {
+				return why
 			}
 		case c == '\n' || c == '\r':
 			if len(quote) == 1 {
@@ -224,7 +213,7 @@ func (l *pyLexer) quoted(start, line int, prefix string) string {
 			if c == '}' {
 				return "unmatched Python format delimiter"
 			}
-			if why := l.field(); why != "" {
+			if why := l.field(raw); why != "" {
 				return why
 			}
 		default:
@@ -234,7 +223,28 @@ func (l *pyLexer) quoted(start, line int, prefix string) string {
 	return "unclosed Python string literal"
 }
 
-func (l *pyLexer) field() string {
+// A Unicode name escape in interpolated text owns its braces. The
+// same escape can appear in either the literal text or a format specifier.
+func (l *pyLexer) stringEscape(interpolated, raw bool) string {
+	l.at++ // backslash
+	if l.newline() || l.at == len(l.src) {
+		return ""
+	}
+	if interpolated && !raw && strings.HasPrefix(l.src[l.at:], "N{") {
+		stop := strings.IndexAny(l.src[l.at+2:], "}\r\n")
+		if stop >= 0 && l.src[l.at+2+stop] == '}' {
+			l.at += stop + 3
+			return ""
+		}
+		return "invalid Python Unicode name escape"
+	}
+	if !interpolated || l.src[l.at] != '{' && l.src[l.at] != '}' {
+		l.at++
+	}
+	return ""
+}
+
+func (l *pyLexer) field(raw bool) string {
 	if len(l.stack) >= pyMaxNesting {
 		return "too many nested Python delimiters"
 	}
@@ -242,7 +252,7 @@ func (l *pyLexer) field() string {
 	l.at++
 	open := l.token('{', start, line)
 	l.stack = append(l.stack, open)
-	if why := l.code(true); why != "" {
+	if why := l.code(true, raw); why != "" {
 		return why
 	}
 	start, line = l.at, l.line
@@ -253,13 +263,17 @@ func (l *pyLexer) field() string {
 	return ""
 }
 
-func (l *pyLexer) format() string {
+func (l *pyLexer) format(raw bool) string {
 	for l.at < len(l.src) {
 		switch l.src[l.at] {
 		case '}':
 			return ""
+		case '\\':
+			if why := l.stringEscape(true, raw); why != "" {
+				return why
+			}
 		case '{':
-			if why := l.field(); why != "" {
+			if why := l.field(raw); why != "" {
 				return why
 			}
 		default:

@@ -445,6 +445,11 @@ func jsClauseNames(clause string) []string {
 // ---------------------------------------------------------------- Python
 
 func (s *Snapshot) pyFacts(file, text string, facts *FileFacts) {
+	text, problem := pySourceText(file, text)
+	if problem != nil {
+		facts.Problem = problem
+		return
+	}
 	tokens, statements, why := pyParseImports(text)
 	if why != "" {
 		facts.Problem = &Finding{Kind: KindUnparsed, File: file, Reason: why}

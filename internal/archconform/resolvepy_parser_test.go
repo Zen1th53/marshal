@@ -77,6 +77,35 @@ func TestPythonTokenizerIndentation(t *testing.T) {
 	}, "app.py", "pkg=pkg.py")
 }
 
+func TestPythonFStringFormatUnicodeEscape(t *testing.T) {
+	assertPythonSites(t, map[string]string{
+		"pkg.py": "",
+		"app.py": "import pkg\ntext = f\"{x:\\N{CJK UNIFIED IDEOGRAPH-3A00}}\"",
+	}, "app.py", "pkg=pkg.py")
+}
+
+func TestPythonSourceCodingDeclaration(t *testing.T) {
+	assertPythonSites(t, map[string]string{
+		"café.py": "",
+		"app.py":  "#!/usr/bin/env python\r\n# coding: iso-8859-1\r\nimport caf\xe9",
+	}, "app.py", "café=café.py")
+	assertPythonSites(t, map[string]string{
+		"pkg.py": "",
+		"app.py": "# coding: windows-1252\ntext = '\x80'\nimport pkg",
+	}, "app.py", "pkg=pkg.py")
+	assertPythonUnparsed(t, "import pkg\n# coding: latin-1\ntext = '\xe9'")
+	facts, err := Extract(memoryTree(map[string]string{
+		"app.py": "# coding: shift_jis\ntext = '\x82\xa0'\nimport other",
+	}), ExtractOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := facts.Files["app.py"]
+	if file.Problem == nil || file.Problem.Kind != KindUnread || len(file.Imports) != 0 {
+		t.Fatalf("unsupported encoding: problem=%v imports=%+v", file.Problem, file.Imports)
+	}
+}
+
 func TestPythonOpaqueScriptPaths(t *testing.T) {
 	assertPythonSites(t, map[string]string{
 		"setup.py":               "from setuptools import setup\nsetup(**options())",

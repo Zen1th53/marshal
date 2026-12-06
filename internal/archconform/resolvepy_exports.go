@@ -84,6 +84,10 @@ func (s *Snapshot) pyReadPackageExports(initializers []string) error {
 }
 
 func (s *Snapshot) pyInitializerExports(file, text string) pyPackageExports {
+	text, problem := pySourceText(file, text)
+	if problem != nil {
+		return pyPackageExports{opaque: true, pathOpaque: true}
+	}
 	tokens, statements, why := pyParseImports(text)
 	if why != "" {
 		return pyPackageExports{opaque: true, pathOpaque: true}

@@ -8,6 +8,10 @@ func pySetupScriptRoot(text string) (root string, found, opaque bool) {
 	if !strings.Contains(text, "setuptools") {
 		return "", false, false
 	}
+	text, problem := pySourceText("setup.py", text)
+	if problem != nil {
+		return "", false, true
+	}
 	tokens, imports, why := pyParseImports(text)
 	if why != "" {
 		return "", false, true

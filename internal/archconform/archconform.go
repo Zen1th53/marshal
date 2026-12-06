@@ -561,6 +561,10 @@ func imports(file, text string, modules GoModules) (out []importTarget, problem 
 			}
 		}
 	case ".py":
+		text, problem = pySourceText(file, text)
+		if problem != nil {
+			return nil, problem
+		}
 		_, statements, why := pyParseImports(text)
 		if why != "" {
 			return nil, &Finding{Kind: KindUnparsed, File: file, Reason: why}
