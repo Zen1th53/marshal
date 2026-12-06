@@ -228,7 +228,7 @@ func (w *Workspace) webSay(text string) webboard.Result {
 		if w.runtime == nil {
 			return refused("No Marshal chat is open. Start Marshal in an initialized project to send this message.")
 		}
-		if err := w.ensureMarshalChat(context.WithValue(w.workers.context(), firstOwnerChatTurnKey{}, true)); err != nil {
+		if err := w.ensureMarshalChat(w.workers.context()); err != nil {
 			return refused("Marshal chat could not open: " + w.webSecret(err.Error()))
 		}
 	}

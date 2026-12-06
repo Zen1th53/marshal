@@ -407,7 +407,7 @@ func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) er
 	if err == nil && canonicalNeutralProvider(provider) == "opencode" {
 		// OpenCode's model and its subagents are set in its config, which
 		// only a private server reads.
-		env, err = w.openCodeSessionEnv(ctx, env, false)
+		env, err = w.openCodeSessionEnv(ctx, env, false, true)
 		args = openCodeOwnServerArgs(ctx, binary, args)
 	}
 	if err != nil {
@@ -627,7 +627,7 @@ func (w *Workspace) respawnMarshalChat(ctx context.Context, agent *activeTmuxAge
 		resumeArgs, env, dir, err = w.prepareMarshalChatMCP(provider, root, resumeArgs, env, dir)
 	}
 	if err == nil && canonicalNeutralProvider(provider) == "opencode" {
-		env, err = w.openCodeSessionEnv(ctx, env, false)
+		env, err = w.openCodeSessionEnv(ctx, env, false, true)
 		resumeArgs = openCodeOwnServerArgs(ctx, bin, resumeArgs)
 	}
 	if err != nil {
@@ -1002,8 +1002,9 @@ func (w *Workspace) runNativeAgentInTmux(
 	if isChat {
 		saved := loadChatBinding(root)
 		if canonicalNeutralProvider(saved.Provider) == canonicalNeutralProvider(provider) && saved.SessionID != "" {
-			// A resumed conversation already carries its history; the cue
-			// this launch appended would spend a fresh user turn.
+			// A resumed conversation already carries its history. No launch
+			// appends an opening cue; one left by an earlier version's argv
+			// is dropped rather than sent as a fresh turn.
 			args = append(marshalResumeArgs(provider, saved.SessionID), dropMarshalCue(provider, args)...)
 		}
 	}
@@ -2829,6 +2830,7 @@ func (w *Workspace) prepareChatHistoryWatch(root string, watch *nativeHistoryWat
 		if bound {
 			w.observeAuthenticatedMarshalProposals(tr)
 			w.noteMarshalSaid(tr)
+			w.noteRequirementsConfirmedInChat(tr)
 			w.rememberChatTail(root, activeProvider, tr)
 		}
 		// Earlier or unbound conversations are never imported by this consumer.

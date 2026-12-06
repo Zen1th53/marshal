@@ -13,6 +13,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/adapter/antigravity"
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
 	"github.com/Zen1th53/marshal/internal/usage"
@@ -258,7 +259,7 @@ func TestOpenCodeLaunchConfig(t *testing.T) {
 		}
 		return config
 	}
-	env, err := openCodeLaunchEnv([]string{"A=1", `OPENCODE_CONFIG_CONTENT={"instructions":["brief.md"],"mcp":{"marshal":{"type":"local"}}}`}, "opencode/some-free")
+	env, err := openCodeLaunchEnv([]string{"A=1", `OPENCODE_CONFIG_CONTENT={"instructions":["brief.md"],"mcp":{"marshal":{"type":"local"}}}`}, "opencode/some-free", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -266,7 +267,7 @@ func TestOpenCodeLaunchConfig(t *testing.T) {
 	if config["model"] != "opencode/some-free" || config["permission"].(map[string]any)["task"] != "deny" || config["mcp"] == nil || len(config["instructions"].([]any)) != 1 || env[0] != "A=1" || len(env) != 2 {
 		t.Fatalf("config = %v (env %q)", config, env)
 	}
-	env, err = openCodeLaunchEnv([]string{`OPENCODE_CONFIG_CONTENT={"model":"mine/model","permission":{"task":"allow","edit":"ask"}}`}, "opencode/some-free")
+	env, err = openCodeLaunchEnv([]string{`OPENCODE_CONFIG_CONTENT={"model":"mine/model","permission":{"task":"allow","edit":"ask"}}`}, "opencode/some-free", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,11 +275,37 @@ func TestOpenCodeLaunchConfig(t *testing.T) {
 	if perm := config["permission"].(map[string]any); config["model"] != "mine/model" || perm["task"] != "allow" || perm["edit"] != "ask" {
 		t.Fatalf("person's config overwritten: %v", config)
 	}
-	if config := decode(must(openCodeLaunchEnv(nil, ""))); config["model"] != nil || config["permission"].(map[string]any)["task"] != "deny" {
+	if config := decode(must(openCodeLaunchEnv(nil, "", false))); config["model"] != nil || config["permission"].(map[string]any)["task"] != "deny" {
 		t.Fatalf("no model known: %v", config)
 	}
-	if _, err := openCodeLaunchEnv([]string{"OPENCODE_CONFIG_CONTENT=[1]"}, ""); err == nil {
+	if _, err := openCodeLaunchEnv([]string{"OPENCODE_CONFIG_CONTENT=[1]"}, "", false); err == nil {
 		t.Fatal("a config that is not a JSON object was accepted")
+	}
+	// The Marshal chat is also kept off MARSHAL's private state and the
+	// Board's tmux, in every mode; nothing else is denied or asked, and what
+	// the person set stays. A session opened from the Board gets none of it.
+	chat := decode(must(openCodeLaunchEnv([]string{`OPENCODE_CONFIG_CONTENT={"permission":{"edit":"ask","bash":{"git push *":"ask","tmux *":"allow"}}}`}, "", true)))
+	perm := chat["permission"].(map[string]any)
+	bash, edit, read := perm["bash"].(map[string]any), perm["edit"].(map[string]any), perm["read"].(map[string]any)
+	state := "*" + statepath.DirName + "/state.db*"
+	if bash["sqlite3 *"] != "deny" || bash[state] != "deny" || bash["*"+statepath.DirName+"/architecture/*"] != "deny" || bash["git push *"] != "ask" || bash["tmux *"] != "allow" || bash["*"] != nil {
+		t.Fatalf("Marshal chat shell rules = %v", bash)
+	}
+	if edit["*"] != "ask" || edit[state] != "deny" || edit["*"+statepath.DirName+"/knowledge/*"] != "deny" || read[state] != "deny" || read["*"+statepath.DirName+"/backups/*"] != "deny" || read["*"] != nil || perm["task"] != "deny" {
+		t.Fatalf("Marshal chat file rules: edit %v, read %v", edit, read)
+	}
+	for tool, rules := range map[string]map[string]any{"bash": bash, "edit": edit, "read": read} {
+		for pattern, action := range rules {
+			if action == "deny" && pattern != "sqlite3 *" && !strings.HasPrefix(pattern, "*"+statepath.DirName+"/") {
+				t.Fatalf("%s denies %q, which is not MARSHAL's private state", tool, pattern)
+			}
+		}
+	}
+	if plain := decode(must(openCodeLaunchEnv(nil, "", true)))["permission"].(map[string]any); plain["bash"].(map[string]any)["tmux *"] != "deny" || len(plain) != 4 {
+		t.Fatalf("Marshal chat without a config of the person's: %v", plain)
+	}
+	if session := decode(must(openCodeLaunchEnv(nil, "", false)))["permission"].(map[string]any); len(session) != 1 {
+		t.Fatalf("a plain session got the Marshal chat's rules: %v", session)
 	}
 	if !strings.Contains(plainSessionBriefingNote("opencode"), "runs in the Marshal") || plainSessionBriefingNote("codex") != "" {
 		t.Fatal("plain OpenCode session note")

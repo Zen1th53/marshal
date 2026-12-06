@@ -628,11 +628,11 @@ func TestReadOnlyMarshalCannotCommitFromChat(t *testing.T) {
 	// Path 2: Verified provider confinement path protects worktree and Git metadata.
 	bFalse := false
 	for _, provider := range []string{"codex", "claude"} {
-		args, err := confineMarshalChat(provider, root, marshalKickoffArgs(provider), marshal.RightsReadOnly)
+		args, err := confineMarshalChat(provider, root, legacyCueArgs(provider), marshal.RightsReadOnly)
 		if err != nil {
 			t.Fatalf("confineMarshalChat(%s): %v", provider, err)
 		}
-		if len(args) <= len(marshalKickoffArgs(provider)) {
+		if len(args) <= len(legacyCueArgs(provider)) {
 			t.Fatalf("%s read-only confinement added no flags: %q", provider, args)
 		}
 		d := evaluateMarshalConfinement(marshalConfinementRequest{

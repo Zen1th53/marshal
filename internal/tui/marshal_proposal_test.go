@@ -705,17 +705,6 @@ func TestMarshalIntakeFilesPersistValidatedPreferences(t *testing.T) {
 		t.Fatal("intake conferred permission authority")
 	}
 	for _, provider := range []string{"codex", "claude", "opencode", "antigravity"} {
-		args := marshalKickoffArgs(provider, rt.ProjectRoot())
-		if provider == "antigravity" {
-			if len(args) != 0 {
-				t.Fatalf("%s marshalKickoffArgs = %q, want no automatic turn", provider, args)
-			}
-		} else {
-			opening := args[len(args)-1]
-			if opening != marshalKickoffContinue || strings.Contains(opening, `"language":"English"`) || strings.Contains(opening, "Do not repeat") {
-				t.Fatalf("%s reopened/switched opening leaked file intake into chat: %s", provider, opening)
-			}
-		}
 		pArgs, _, dir, err := prepareMarshalLaunch(provider, rt.ProjectRoot(), nil, "protocol", false, "")
 		if dir != nil {
 			defer dir.remove()
@@ -723,14 +712,10 @@ func TestMarshalIntakeFilesPersistValidatedPreferences(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s prepareMarshalLaunch failed: %v", provider, err)
 		}
-		if provider == "antigravity" {
-			for _, a := range pArgs {
-				if a == "--prompt-interactive" || a == marshalKickoff || a == marshalKickoffContinue {
-					t.Fatalf("%s prepareMarshalLaunch carried an automatic turn: %q", provider, pArgs)
-				}
-			}
-		} else if pArgs[len(pArgs)-1] != marshalKickoffContinue {
-			t.Fatalf("%s prepareMarshalLaunch opening = %q, want %q", provider, pArgs[len(pArgs)-1], marshalKickoffContinue)
+		// A reopened or switched chat with saved intake opens with no
+		// automatic turn; the intake never reaches the conversation.
+		if turn := openingTurnArg(pArgs); turn != "" {
+			t.Fatalf("%s prepareMarshalLaunch carried an automatic turn %q: %q", provider, turn, pArgs)
 		}
 	}
 	if other := fresh.marshalContinuityBriefing(t.TempDir(), "protocol"); other != "protocol" {

@@ -45,7 +45,7 @@ func TestConfineMarshalChatArgsPerProvider(t *testing.T) {
 		confined := rights != marshal.RightsSmallTasks
 		for _, provider := range []string{"codex", "claude", "opencode", "antigravity", "agy"} {
 			root := t.TempDir()
-			cue := marshalKickoffArgs(provider)
+			cue := legacyCueArgs(provider)
 			args, err := confineMarshalChat(provider, root, slices.Clone(cue), rights)
 			if err != nil {
 				t.Fatalf("%s %q: %v", provider, rights, err)
@@ -111,14 +111,14 @@ func TestPrepareMarshalLaunchCodexUsesPlannerSandbox(t *testing.T) {
 		if !confined && codexMarshalConfineEnforced && !workspaceWrite {
 			t.Fatalf("small-tasks lost its workspace-write sandbox: %q", args)
 		}
-		if args[len(args)-1] != "Hello." {
-			t.Fatalf("%q: cue not last: %q", rights, args)
+		if turn := openingTurnArg(args); turn != "" {
+			t.Fatalf("%q: launch carries an opening turn %q: %q", rights, turn, args)
 		}
 	}
 }
 
-// Claude's confined launch keeps its options ahead of the "--" that keeps
-// the cue positional.
+// Claude's confined launch carries its options and no opening turn: nothing
+// positional follows them, and no "--" is needed to keep one positional.
 func TestPrepareMarshalLaunchClaudeConfined(t *testing.T) {
 	t.Setenv("MARSHAL_MCP_BINARY", "/bin/marshal")
 	root := t.TempDir()
@@ -136,9 +136,8 @@ func TestPrepareMarshalLaunchClaudeConfined(t *testing.T) {
 	if !hasPair(args, "--settings", want) || strings.Count(strings.Join(args, " "), "--settings") != 1 {
 		t.Fatalf("settings %q missing or doubled: %q", want, args)
 	}
-	sep := slices.Index(args, "--")
 	at := slices.Index(args, "--permission-mode")
-	if at < 0 || args[at+1] != mode || sep < 0 || at > sep || args[len(args)-1] != "Hello." {
+	if at < 0 || args[at+1] != mode || openingTurnArg(args) != "" {
 		t.Fatalf("claude argv %q", args)
 	}
 }
@@ -237,7 +236,7 @@ func TestGuardNeutralWhenTheMarshalCannotWrite(t *testing.T) {
 // Claude reads them as prompt text and starts without MARSHAL's tools.
 func TestConfinedClaudeChatKeepsMCPFlagsBeforeSeparator(t *testing.T) {
 	root := t.TempDir()
-	args, err := confineMarshalChat("claude", root, marshalKickoffArgs("claude"), marshal.RightsReadOnly)
+	args, err := confineMarshalChat("claude", root, legacyCueArgs("claude"), marshal.RightsReadOnly)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +260,7 @@ func TestConfinedClaudeChatKeepsMCPFlagsBeforeSeparator(t *testing.T) {
 	if n := strings.Count(strings.Join(got, "\x00"), "\x00--\x00"); n != 1 {
 		t.Fatalf("want exactly one separator, got %d: %q", n, got)
 	}
-	if !slices.Equal(got[sep+1:], marshalKickoffArgs("claude")[len(marshalKickoffArgs("claude"))-1:]) {
+	if !slices.Equal(got[sep+1:], legacyCueArgs("claude")[len(legacyCueArgs("claude"))-1:]) {
 		t.Fatalf("cue is not the only positional argument: %q", got[sep+1:])
 	}
 }
@@ -269,7 +268,7 @@ func TestConfinedClaudeChatKeepsMCPFlagsBeforeSeparator(t *testing.T) {
 // The Marshal saves its plan pack under .marshal/marshal, so a confined Claude
 // chat keeps Edit and Write but never the shell.
 func TestConfinedClaudeChatCanWritePlanFilesButHasNoShell(t *testing.T) {
-	args, err := confineMarshalChat("claude", t.TempDir(), marshalKickoffArgs("claude"), marshal.RightsReadOnly)
+	args, err := confineMarshalChat("claude", t.TempDir(), legacyCueArgs("claude"), marshal.RightsReadOnly)
 	if err != nil {
 		t.Fatal(err)
 	}

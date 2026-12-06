@@ -46,15 +46,16 @@ func TestIntakeLanguageOnlyAccepted(t *testing.T) {
 	}
 
 	for _, provider := range []string{"codex", "claude", "opencode", "antigravity"} {
-		args := marshalKickoffArgs(provider, rt.ProjectRoot())
-		if provider == "antigravity" {
-			if len(args) != 0 {
-				t.Fatalf("%s marshalKickoffArgs = %v, want no automatic turn", provider, args)
-			}
-			continue
+		// A saved intake adds no opening turn to any provider's launch.
+		args, _, briefing, err := prepareMarshalLaunch(provider, rt.ProjectRoot(), nil, "protocol", false, "")
+		if briefing != nil {
+			defer briefing.remove()
 		}
-		if len(args) == 0 || args[len(args)-1] != marshalKickoffContinue {
-			t.Fatalf("%s marshalKickoffArgs = %v, want last element %q", provider, args, marshalKickoffContinue)
+		if err != nil {
+			t.Fatalf("%s prepareMarshalLaunch failed: %v", provider, err)
+		}
+		if turn := openingTurnArg(args); turn != "" {
+			t.Fatalf("%s launch carried an automatic turn %q: %v", provider, turn, args)
 		}
 	}
 

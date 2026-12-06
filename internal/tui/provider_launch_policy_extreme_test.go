@@ -57,7 +57,7 @@ func TestExtremeCodexMarshalLaunchApprovesOwnToolsKeepsSandboxAndTrustsProject(t
 	}
 	for _, role := range []string{"marshal", "session"} {
 		t.Run(role, func(t *testing.T) {
-			kickoff := marshalKickoffArgs("codex", root)
+			kickoff := legacyCueArgs("codex", root)
 			args, _, dir, err := configureMarshalMCP("codex", root, kickoff, nil, nil, role, "session-1")
 			if err != nil {
 				t.Fatal(err)
@@ -150,7 +150,7 @@ func TestExtremeClaudeLaunchPreAllowsMarshalMCPTools(t *testing.T) {
 	root := t.TempDir()
 	for _, role := range []string{"marshal", "session"} {
 		t.Run(role, func(t *testing.T) {
-			kickoff := marshalKickoffArgs("claude", root)
+			kickoff := legacyCueArgs("claude", root)
 			args, _, dir, err := configureMarshalMCP("claude", root, kickoff, nil, nil, role, "s")
 			if err != nil {
 				t.Fatal(err)
@@ -179,7 +179,7 @@ func TestExtremeClaudeLaunchPreAllowsMarshalMCPTools(t *testing.T) {
 func TestExtremeOpenCodeLaunchRunsStandaloneOnTwoX(t *testing.T) {
 	root := t.TempDir()
 	withOpenCodeContract(t, opencodecli.Contract{Version: "2.1.4", Run: true, FormatJSON: true, Model: true, Standalone: true}, true)
-	kickoff := marshalKickoffArgs("opencode", root)
+	kickoff := legacyCueArgs("opencode", root)
 	args, env, dir, err := configureMarshalMCP("opencode", root, kickoff, nil, nil, "marshal", "")
 	if err != nil {
 		t.Fatal(err)

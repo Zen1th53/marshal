@@ -186,16 +186,18 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 	}
 	if run.State == marshal.Closed && standaloneManualRun(run) && (stage == "close" || stage == "merge") {
 		// A merge already delivered this run; asking again changes nothing.
-		return "This run is already delivered: its work is on your branch.", nil
+		return "This run is already delivered: " + s.manualDeliveredWhere(ctx, run) + ".", nil
 	}
 	if stage == "merge" && run.State == marshal.Verifying && standaloneManualRun(run) {
 		if i := taskIndex(run, taskID); i >= 0 && run.Tasks[i].State == marshal.Merged {
 			// The task is merged but its delivery stopped: merging it again
 			// retries the delivery, whichever order the Board shows now.
-			if err := s.closeManualRun(ctx, runID, actor); err != nil {
+			reply, err := s.deliverMergedManual(ctx, runID, taskID, actor, "is delivered")
+			var stop *DeliveryStopError
+			if err != nil && !errors.As(err, &stop) {
 				return "", err
 			}
-			return fmt.Sprintf("%s is delivered: the work is on your branch.", taskID), nil
+			return reply, nil
 		}
 	}
 	if err := unfinishedMarshalOperation(run); err != nil {
@@ -243,7 +245,13 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		}
 		if after, err := s.Snapshot(ctx, runID); err == nil {
 			if i := taskIndex(after, taskID); i >= 0 && after.Tasks[i].State != marshal.HandedIn {
-				return "", fmt.Errorf("the hand-in of %s was not kept (task is %s)%s; rebuild it with /marshal build %s", taskID, after.Tasks[i].State, workerReason(h), taskID)
+				// Say why it was sent back: a bare "was not kept" left the
+				// owner rebuilding into the same return.
+				why := ""
+				if reason := s.manualReturnReason(ctx, runID, taskID); reason != "" {
+					why = ": " + reason
+				}
+				return "", fmt.Errorf("the hand-in of %s was not kept (task is %s)%s%s; rebuild it with /marshal build %s", taskID, after.Tasks[i].State, why, workerReason(h), taskID)
 			}
 		}
 		next := fmt.Sprintf("Next: review it (%s).", manualNext("review", taskID))
@@ -342,16 +350,8 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		if after.State == marshal.Verifying && standaloneManualRun(after) {
 			// A default-edition merge lands on the owner's branch: the run is
 			// delivered at once, with no separate close the owner must give.
-			if err := s.closeManualRun(ctx, runID, actor); err != nil {
-				var stop *DeliveryStopError
-				if errors.As(err, &stop) && strings.Contains(stop.Next, "redo the order") {
-					// A conflict with the branch: the plain reason and both ways
-					// on, without git's own output.
-					return fmt.Sprintf("%s is merged, but putting it on your branch stopped: %s %s Or take back that change on your branch and merge it again (%s).", taskID, strings.TrimSpace(stop.Reason), strings.TrimSpace(stop.Next), manualNext("merge", taskID)), nil
-				}
-				return fmt.Sprintf("%s is merged, but putting it on your branch stopped: %s Once that is fixed, merge it again to deliver it (%s).", taskID, strings.TrimSuffix(strings.TrimSpace(err.Error()), ".")+".", manualNext("merge", taskID)), nil
-			}
-			return fmt.Sprintf("%s is merged and delivered: the work is on your branch.", taskID), nil
+			reply, _ := s.deliverMergedManual(ctx, runID, taskID, actor, "is merged and delivered")
+			return reply, nil
 		}
 		next := ""
 		if after.State == marshal.Verifying {
@@ -378,7 +378,7 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		if err := s.closeManualRun(ctx, runID, actor); err != nil {
 			return "", err
 		}
-		return "Run delivered: the work is on your branch.", nil
+		return "Run delivered: " + s.manualDeliveredWhere(ctx, run) + ".", nil
 	default:
 		return "", model.ErrInvalid
 	}
@@ -417,6 +417,63 @@ func (s *MarshalService) closeManualRun(ctx context.Context, runID, actor string
 		return actor, nil
 	}
 	return approved.Close(ctx, runID)
+}
+
+// deliverMergedManual delivers a default-edition Manual run whose task is
+// merged and answers for the chat: done says what happened when it worked
+// ("is merged and delivered"), and a delivery that stopped says why in plain
+// words, with what to do next. The task stays merged, so asking for the
+// merge again tries the delivery again. The error is the stop itself, for a
+// caller that tells a known stop from a failure.
+func (s *MarshalService) deliverMergedManual(ctx context.Context, runID, taskID, actor, done string) (string, error) {
+	err := s.closeManualRun(ctx, runID, actor)
+	if err == nil {
+		where := "the work is delivered"
+		if after, err := s.Snapshot(ctx, runID); err == nil {
+			where = s.manualDeliveredWhere(ctx, after)
+		}
+		return fmt.Sprintf("%s %s: %s.", taskID, done, where), nil
+	}
+	return manualDeliveryStopReply(taskID, err), err
+}
+
+// manualDeliveryStopReply words a delivery that stopped after the merge. A
+// known stop gives its plain reason and the files in the way; Git's own
+// output and the Board's "press Enter" are left out, since the chat has no
+// such key.
+func manualDeliveryStopReply(taskID string, err error) string {
+	again := manualNext("merge", taskID)
+	var stop *DeliveryStopError
+	if !errors.As(err, &stop) {
+		return fmt.Sprintf("%s is merged, but putting it on your branch stopped: %s Once that is fixed, merge it again to deliver it (%s).", taskID, strings.TrimSuffix(strings.TrimSpace(err.Error()), ".")+".", again)
+	}
+	reason := strings.TrimSpace(stop.Reason)
+	if strings.Contains(stop.Next, "redo the order") {
+		// A conflict with the branch: the plain reason and both ways on.
+		return fmt.Sprintf("%s is merged, but putting it on your branch stopped: %s %s Or take back that change on your branch and merge it again (%s).", taskID, reason, strings.TrimSpace(stop.Next), again)
+	}
+	if stop.Cause != nil {
+		if names := gitFilesInTheWay(stop.Cause.Error()); names != "" {
+			return fmt.Sprintf("%s is merged, but putting it on your branch stopped: files in your checkout are in the way of the delivered ones (%s). Commit, move or remove them, then merge it again to deliver it (%s).", taskID, names, again)
+		}
+	}
+	return fmt.Sprintf("%s is merged, but putting it on your branch stopped: %s Once that is fixed, merge it again to deliver it (%s).", taskID, strings.TrimSuffix(reason, ".")+".", again)
+}
+
+// gitFilesInTheWay names the files Git listed when it refused to overwrite
+// uncommitted or untracked files (the tab-indented lines of its message),
+// at most maxDirtyNames of them.
+func gitFilesInTheWay(output string) string {
+	var names []string
+	for _, line := range strings.Split(output, "\n") {
+		if name, ok := strings.CutPrefix(line, "\t"); ok && strings.TrimSpace(name) != "" {
+			names = append(names, strings.TrimSpace(name))
+		}
+	}
+	if len(names) > maxDirtyNames {
+		return strings.Join(names[:maxDirtyNames], ", ") + fmt.Sprintf(" and %d more", len(names)-maxDirtyNames)
+	}
+	return strings.Join(names, ", ")
 }
 
 // manualNext names the owner's next Manual step in plain words: the Marshal
@@ -494,6 +551,15 @@ func manualStageReady(run marshal.Run, stage, taskID string) error {
 		return out
 	}
 	switch stage {
+	case "build", "build.skip-tests":
+		// A merged task has nothing left to build: say so, and what is
+		// left to do, instead of a bare "dispatch is paused".
+		if i := taskIndex(run, taskID); i >= 0 && run.Tasks[i].State == marshal.Merged {
+			if run.State == marshal.Verifying && standaloneManualRun(run) {
+				return fmt.Errorf("task %s is already built and merged; only its delivery is left: merge it again to put it on your branch (/marshal merge %s)", taskID, taskID)
+			}
+			return fmt.Errorf("task %s is already built and merged", taskID)
+		}
 	case "review", "accept-unreviewed", "merge":
 		i := taskIndex(run, taskID)
 		if i < 0 {

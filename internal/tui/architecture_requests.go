@@ -73,16 +73,24 @@ func (w *Workspace) forwardArchitectureRequest(ctx context.Context, req app.Arch
 	if err != nil {
 		return app.ArchitectureAnswer{}, fmt.Errorf("the request could not reach the Marshal: %w", err)
 	}
+	unanswered := errArchitectureRequestUnanswered
 	if w.sayPane() != "" || w.nativeChatShown() {
-		w.ownerNoticeToMarshal(w.workers.context(), architectureRequestNudge)
+		if !w.ownerNoticeToMarshal(w.workers.context(), architectureRequestNudge) && w.manualChatFree(w.workers.context()) {
+			w.RecordActivity(manualNotTypedNote("Your request from the architecture page"))
+			unanswered = errArchitectureRequestWaitsInManual
+		}
 	}
 	select {
 	case answer := <-ch:
 		return answer, nil
 	case <-ctx.Done():
-		return app.ArchitectureAnswer{}, errArchitectureRequestUnanswered
+		return app.ArchitectureAnswer{}, unanswered
 	}
 }
+
+// errArchitectureRequestWaitsInManual fails a page request that was left in
+// the inbox because nothing is typed into the owner's Manual chat.
+var errArchitectureRequestWaitsInManual = errors.New("The Marshal has not seen this request yet: in Manual, Marshal types nothing into your chat. Send the request again and, while the page waits, tell the Marshal in its chat to read its inbox.")
 
 // architectureRequestMessage is the inbox entry for one page request. The
 // selection is quoted exactly, as JSON, so the Marshal never has to guess

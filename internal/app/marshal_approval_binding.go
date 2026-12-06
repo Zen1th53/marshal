@@ -65,7 +65,7 @@ func (s *MarshalService) PlanApprovalSnapshot(ctx context.Context, runID string)
 		return PlanApprovalSnapshot{}, errors.New("project target branch is missing")
 	}
 	snapshot := PlanApprovalSnapshot{PackDigest: packDigest(pack), Repository: repo,
-		BaseCommit: run.BaseCommit, TargetRef: "refs/heads/" + project.DefaultBranch,
+		BaseCommit: run.BaseCommit, TargetRef: "refs/heads/" + s.orderDeliveryBranch(ctx, run, project),
 		PlanVersion: run.PlanVersion, Revision: rev}
 	p, err := s.Store.GetPlan(ctx, run.PlanID, run.PlanVersion)
 	if err != nil {
@@ -154,7 +154,8 @@ func (s *MarshalService) resolveApprovedDeliveryBinding(ctx context.Context, run
 	if project.DefaultBranch == "" {
 		return approvedDeliveryBinding{}, errors.New("project target branch is missing")
 	}
-	projectTargetRef := "refs/heads/" + project.DefaultBranch
+	// A default-edition Manual order is bound to the branch it was given on.
+	projectTargetRef := "refs/heads/" + deliveryBranch(run, project)
 	if run.BaseCommit == "" {
 		return approvedDeliveryBinding{}, errors.New("approved delivery destination changed; review and approve again")
 	}

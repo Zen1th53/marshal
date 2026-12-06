@@ -143,6 +143,37 @@ func flowTop(in flowIn) vm.TopBar {
 	return t
 }
 
+// marshalOwnStep is the step the Marshal itself runs on the tasks of b, with
+// no worker in it: a hand-in under review ("top-words in review"), an
+// accepted task being merged, or a finished worker's result being checked.
+// One task is named; several are counted. Empty when there is none.
+func marshalOwnStep(b boardmodel.Board) string {
+	var steps, checking []string
+	for _, t := range b.Tasks {
+		switch t.State {
+		case boardmodel.TaskReview:
+			steps = append(steps, cleanBoard(t.ID)+" in review")
+		case boardmodel.TaskAccepted:
+			steps = append(steps, cleanBoard(t.ID)+" accepted, merging")
+		case boardmodel.TaskWorking:
+			if b.Run.Driving && slices.Contains(b.Run.Checking, t.ID) && !b.Live(t.ID) {
+				checking = append(checking, cleanBoard(t.ID))
+			}
+		}
+	}
+	switch {
+	case len(steps) == 1:
+		return steps[0]
+	case len(steps) > 1:
+		return fmt.Sprintf("%d in review", len(steps))
+	case len(checking) == 1:
+		return "checking " + checking[0]
+	case len(checking) > 1:
+		return fmt.Sprintf("checking %d results", len(checking))
+	}
+	return ""
+}
+
 // flowState is the top bar's state word and its tone. With a run it is the
 // classic header's run word (board_stop.go runWord) in capitals.
 func flowState(in flowIn) (string, vm.Tone) {
@@ -302,6 +333,9 @@ func flowWork(in flowIn) string {
 	if in.lastRun {
 		c := countTasks(in.v.board.Tasks)
 		result := fmt.Sprintf("Last run: done · %d of %d merged", c.merged, c.total)
+		if manualUnverifiedDelivery(in.run) {
+			result += " (not verified)"
+		}
 		if c.cancelled > 0 {
 			result += fmt.Sprintf(" · %d cancelled", c.cancelled)
 		}
@@ -323,7 +357,8 @@ func flowWork(in flowIn) string {
 		parts = append(parts, fmt.Sprintf("%d running", c.working))
 	}
 	if c.review > 0 {
-		parts = append(parts, fmt.Sprintf("%d in review", c.review))
+		// One task in the Marshal's hands is named: "top-words in review".
+		parts = append(parts, marshalOwnStep(in.v.board))
 	}
 	if c.queued > 0 {
 		parts = append(parts, fmt.Sprintf("%d queued", c.queued))
@@ -335,6 +370,11 @@ func flowWork(in flowIn) string {
 		return strings.Join(parts, " · ")
 	}
 	if c.total > 0 && c.merged == c.total-c.cancelled {
+		if manualUnverifiedDelivery(in.run) {
+			// Closed by the owner without the final check (Manual): the
+			// Board never calls that work verified.
+			return fmt.Sprintf("all %d merged (not verified)", c.merged)
+		}
 		return fmt.Sprintf("all %d merged", c.merged)
 	}
 	return "none running"
@@ -363,13 +403,20 @@ func ownerAsks(in flowIn) []ownerAsk {
 	ref := ""
 	add := func(inbox bool, line string) {
 		if line = strings.TrimSpace(cleanBoard(line)); line != "" {
-			out = append(out, ownerAsk{line: Truncate(line, 72), inbox: inbox, ref: ref})
+			out = append(out, ownerAsk{line: Truncate(line, askCells), inbox: inbox, ref: ref})
 		}
 		ref = ""
 	}
 	for _, it := range v.board.Inbox {
 		ref = v2RefInbox + it.Request.Key()
-		add(true, inboxAskLine(it))
+		line := inboxAskLine(it)
+		if in.manual && marshal.ManualSafeguardsOptional && it.Kind == boardmodel.InboxMemory {
+			// Manual (default edition): the owner asked for no memory
+			// decision, and nothing waits on it. It is offered, never
+			// presented as a step the owner owes.
+			line = "optional: " + line
+		}
+		add(true, line)
 	}
 	for _, g := range v.gates {
 		if !g.sent {
@@ -827,6 +874,10 @@ func flowTasks(in flowIn) []vm.Task {
 			row.State, row.Note = "review", "merging"
 		case boardmodel.TaskWorking:
 			row.State = "building"
+			if b.Run.Driving && slices.Contains(b.Run.Checking, t.ID) && !b.Live(t.ID) {
+				// Its worker has finished: the Marshal checks the result.
+				row.Note = "worker done, checking the result"
+			}
 		case boardmodel.TaskRework:
 			row.State, row.Note = "building", fmt.Sprintf("rework %d", max(1, t.Returns))
 		case boardmodel.TaskParked:

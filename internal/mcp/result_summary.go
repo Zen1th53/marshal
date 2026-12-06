@@ -237,7 +237,10 @@ func runDigestSummary(v map[string]any) string {
 func proposalReceiptSummary(state string) string {
 	switch state {
 	case "admitted":
-		return "Proposal received; it waits for the person's decision."
+		// Admitted says only that MARSHAL took the proposal. Whether it then
+		// applies on its own (a plan approval in Auto does) or waits for the
+		// person is not known yet, so the sentence claims neither.
+		return "Proposal received; MARSHAL has not applied it yet. This does not mean it waits for the person: MARSHAL may apply it on its own. Tell the person neither until marshal_proposal_receipt shows the outcome or a [Marshal] note reports it."
 	case "applied":
 		return "Proposal applied."
 	case "rejected":

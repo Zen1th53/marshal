@@ -60,9 +60,19 @@ func (h quitHold) any() bool {
 	return h.working || h.openRun || len(h.sessions) > 0 || h.others > 0 || h.chat
 }
 
+// stillHereAfterStop answers any key but Enter on the stop-everything
+// question: nothing was stopped, and which keys stop.
+const stillHereAfterStop = "Still here. Nothing was stopped. To stop everything: q, s, wait a moment, then Enter."
+
+// stopEverythingAsk is the question s (on the quit question) and /quit ask.
+// Like every question here its keys come before the detail, so a narrow pane
+// that cuts the line still shows the key that answers it.
+const stopEverythingAsk = "Stop everything? Wait a moment, then ⏎ stops everything · any other key stays. The Marshal, its chat, every worker and the Web Board end."
+
 // quitAskStatus is the footer line of the open quit question. It says work
 // is running only when some is: an open provider session the owner started
-// is named as that, not as work.
+// is named as that, not as work. The keys come first: the line is cut at the
+// pane's edge wherever it does not wrap.
 func quitAskStatus(kind quitAskKind, h quitHold) string {
 	what, keeps := "Work is still running.", "work keeps running"
 	switch {
@@ -78,17 +88,17 @@ func quitAskStatus(kind quitAskKind, h quitHold) string {
 	}
 	switch kind {
 	case quitAskQuit:
-		return "Quit Marshal? Nothing is running. Wait a moment, then ⏎ quits · any other key stays"
+		return "Quit Marshal? Wait a moment, then ⏎ quits · any other key stays. Nothing is running."
 	case quitAskStopSure:
-		return "Stop everything? The Marshal, its chat, every worker and the Web Board end. Wait a moment, then ⏎ stops everything · any other key stays"
+		return stopEverythingAsk
 	case quitAskStop:
-		return what + " Quitting stops it. s: stop everything · Esc: stay"
+		return "s: stop everything · Esc: stay. " + what + " Quitting stops it."
 	}
 	stop := "s: stop everything"
 	if h.others > 0 {
 		stop += " (closes the other terminal too)"
 	}
-	return what + " ⏎ or d: detach (" + keeps + ") · " + stop + " · Esc: stay"
+	return "⏎ or d: detach (" + keeps + ") · " + stop + " · Esc: stay. " + what
 }
 
 func joinAnd(xs []string) string {
@@ -165,7 +175,7 @@ func (w *Workspace) closeQuitAsk() {
 // reports whether the question took the key and whether the workspace
 // exits.
 func (w *Workspace) handleQuitAskKey(ctx context.Context, event KeyEvent) (took, exit bool) {
-	kind, _ := w.quitAsking()
+	kind, hold := w.quitAsking()
 	if kind == quitAskNone {
 		return false, false
 	}
@@ -189,6 +199,10 @@ func (w *Workspace) handleQuitAskKey(ctx context.Context, event KeyEvent) (took,
 			w.setOutput("Still here: that Enter came right after s, so nothing was stopped. To stop everything press q, s, wait a moment, then Enter.", false)
 			return true, false
 		}
+		// Another key (a second s, say) keeps everything: say which keys
+		// would have stopped, for an owner who could not read them.
+		w.setOutput(stillHereAfterStop, false)
+		return true, false
 	case kind == quitAskQuit:
 		w.mu.RLock()
 		arm := w.quitArm
@@ -216,10 +230,29 @@ func (w *Workspace) handleQuitAskKey(ctx context.Context, event KeyEvent) (took,
 		// the Board says it once in Activity, never in the footer, which
 		// the next terminal to attach would find stale.
 		w.RecordActivity(quitDetachedNote)
+		w.keysBackToChat(ctx, hold)
 		return true, false
 	}
 	w.setOutput("Still here. Nothing was stopped.", false)
 	return true, false
+}
+
+// keysBackToChat gives the keys back to the open Marshal chat once the last
+// terminal has detached. q is a Board key, so the owner had to bring the keys
+// to the Board to leave; left there, the next `marshal` showed the chat but
+// sent what was typed to the Board, which drops it. With another terminal
+// still attached nothing moves: the focus is shared, and it is in use.
+func (w *Workspace) keysBackToChat(ctx context.Context, hold quitHold) {
+	if !hold.chat || hold.others > 0 {
+		return
+	}
+	if w.nativeChatShown() {
+		w.focusNativeChat(true)
+		return
+	}
+	if pane := w.dockedChat(); pane != "" {
+		_ = tmux.SelectPane(ctx, pane)
+	}
 }
 
 // workRunning reports whether quitting would stop work in progress: a

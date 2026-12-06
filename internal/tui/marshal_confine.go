@@ -750,7 +750,7 @@ func evaluateMarshalConfinement(req marshalConfinementRequest) marshalConfinemen
 			d.Reason = "default edition Manual mode: the owner's permission answer stands"
 			return d
 		}
-		if req.ManualFree && edition == "default" && req.StandingGrant && !isGitWriteOrCommitTool(req.ToolName, req.Command) {
+		if req.ManualFree && edition == "default" && req.StandingGrant && !manualGrantGitWrite(req.ToolName, req.Command) {
 			// A standing grant (the owner's earlier "allow" for this tool
 			// in this chat) decides a later ask like it, except a Git write:
 			// a commit, push or history change is the owner's answer each

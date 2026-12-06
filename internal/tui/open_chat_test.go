@@ -48,6 +48,52 @@ func TestTrustPromptHighlightLeavesTheExitChoice(t *testing.T) {
 	}
 }
 
+// Text the pane only shows (a file, the model's words) that mentions trust
+// and quotes an exit choice, above a different menu, moves nothing: the key
+// would land on a choice of a menu the owner is reading, such as "don't ask
+// again".
+func TestTrustHighlightIgnoresPrintedTrustTextAboveAnotherMenu(t *testing.T) {
+	for name, frame := range map[string]string{
+		"a quoted exit line above a permission menu": ` The README says: to trust this folder choose yes.
+ > No, exit
+ Bash command
+   rm -rf build
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and don't ask again for rm commands in /tmp/project
+   3. No, and tell Claude what to do differently (esc)
+`,
+		"printed trust text and a menu that highlights its own exit": ` Do you trust the files in this folder? (from the docs)
+ Some other tool asks:
+ Overwrite the release branch?
+   1. Yes, overwrite
+ ❯ 2. No, exit
+`,
+		"an exit choice highlighted with another prompt line below": claudeTrustFrame + "> \n",
+		"a Yes that is not in the exit choice's menu": ` Do you trust the files in this folder?
+ Yes, said the note above.
+ Pick one:
+ ❯ No, exit
+   Maybe later
+`,
+	} {
+		if key, ok := trustExitHighlighted(frame); ok {
+			t.Errorf("%s: Marshal would press %s", name, key)
+		}
+	}
+	// The real prompt with numbered choices and a third option still moves.
+	numbered := ` Do you trust the files in this folder?
+ /tmp/project
+   1. Yes, proceed
+   2. Yes, and remember this folder
+ ❯ 3. No, exit
+ Enter to confirm · Esc to cancel
+`
+	if key, ok := trustExitHighlighted(numbered); !ok || key != "Up" {
+		t.Fatalf("a numbered trust prompt: want Up, got %q %v", key, ok)
+	}
+}
+
 func TestSwitchingTheMarshalBackResumesThatProvidersConversation(t *testing.T) {
 	root := t.TempDir()
 	history := filepath.Join(t.TempDir(), "claude-1.jsonl")

@@ -292,6 +292,140 @@
   messages on one line and drops control characters, so a message with a
   carriage return or a Unicode line break cannot open a section that looks
   like the owner-confirmed project memory.
+- **A test of a function no longer fails the architecture check when the
+  function shares its file.** In Auto, a task that only added the test of a
+  new function was returned twice and the run paused, because the module's
+  file was read as belonging to the first part that names it. A file that
+  several parts name now belongs to each of them, so a link to any one of
+  them allows the use. A use with no link to any of them is still returned.
+- **A return by the architecture check says what is not allowed and what
+  to do.** The reason names the file, the use and the missing link, and
+  says that rewriting cannot fix a link the architecture does not have.
+  A run that stops after such returns says so on the Board ("the
+  architecture check returned task … 2 times: …") instead of only
+  "reached its rework limit", and its first next step is to tell the
+  Marshal.
+- **An architecture revision can be accepted from the terminal.** The card
+  of revision 2 kept the review of revision 1, so `o`, Enter, Enter never
+  accepted it. Each revision's card now gets its own review and shows only
+  that review's link.
+- **The architecture card no longer says both "press Enter" and "Enter:
+  nothing here".** The card prepares its review whenever it is open, also
+  when it took the place of the requirements card. While that takes a
+  moment it says "the review is being prepared", then offers Enter by
+  itself; if the review cannot be prepared it says why and tries again.
+- **The Marshal chat opens empty.** Marshal used to send "Hello." into a new
+  chat as if you had typed it, with Claude Code, Codex, Antigravity and
+  OpenCode alike. It now sends nothing: the chat waits for your first
+  message, in Auto and in Manual, on a first start, a restart and a resumed
+  conversation. The Marshal's briefing still reaches it through the
+  provider's own instruction channel.
+- **In Auto the Marshal chat keeps up with the run.** The chat could go on
+  saying that no worker had started and that a plan decision was waiting for
+  you while the Board showed workers running, and it said nothing when the
+  run paused. The Marshal is now told when the run starts and when it
+  pauses and why, and says so in the chat. The receipt for a plan approval
+  no longer reads as "waits for the person's decision" when the plan was
+  approved automatically. A run that pauses again for the same reason after
+  the Marshal resumed it tells the Marshal to stop resuming and come to you,
+  also when the pause counts its returns ("2 times", then "3 times"). In
+  Manual nothing is typed into your chat, as before.
+- **Reopening Marshal puts the keys back in the chat.** After leaving with
+  `q` and Enter, the next `marshal` showed the chat but sent what you typed
+  to the Board, which drops it. The keys now return to the open chat.
+- **Home no longer asks you to check a provider you did not choose.** With
+  Codex chosen as the Marshal, "From you" could ask for a Claude check, then
+  for each other installed provider in turn. It now offers the check only
+  for the provider you chose; a worker order that really needs another
+  provider checked still says so.
+- **Every question on the Board shows its keys.** In a 90-column pane
+  "Stop everything?" was cut before the key that confirms it. Each quit,
+  stop, retry and `y` question now names its keys first, and on the home, a
+  page and a focused card a long line wraps onto up to three rows instead of
+  being cut. A wrong key on the stop question says which keys do stop.
+- **A review is not a stall.** While the Marshal reviewed or checked a task
+  whose worker had finished, the Board said "NOT RUNNING · 0 workers" and
+  advised a stop and resume for minutes. The header and Now name the step
+  ("REVIEWING · top-words in review" in place of "0 workers"), the task row
+  says when a result is being checked, and the stall hint waits until no
+  Marshal-owned step runs.
+- **Manual: nothing is asked after a merged order.** The Board kept "the run
+  is done: choose what is next" on From you; a closed Manual run is now shown
+  as done and From you says nothing (Auto and the governed edition keep
+  their "what next?" card). A memory the Marshal offers to keep is marked
+  optional in Manual.
+- **Activity shows the latest event.** The home's Activity line showed the
+  oldest remembered event (the setup note) through build and merge, and the
+  Run page listed the oldest six.
+- **Long home lines are read whole.** The Manual next-step line was cut at 72
+  characters, the Execution line used internal words, and a paused run's
+  footer named an Enter that opens the chat on the home. They are written out
+  in plain words.
+- **The line after a detach names the command that works.** It said bare
+  `marshal` even when that name leads to another installed copy; it now names
+  the program you started (its full path when `PATH` leads elsewhere) and
+  says to run it in the project folder.
+- **Requirements are confirmed once.** After "confirm all" typed in the
+  Marshal chat, the Board still showed the same card and its key sent the
+  confirmation again. A confirmation in the chat now closes the card.
+- **A Manual order is delivered to the branch you are on.** It went to the
+  branch that was checked out when the project was set up, while the reply
+  said "the work is on your branch"; on a branch with commits of its own
+  every build was refused. The order now belongs to the branch your checkout
+  is on when you give it, and the reply names that branch (and says so when
+  your checkout has moved elsewhere since).
+- **A Manual order survives an amend, a rebase or a pull --rebase.** A built
+  and merged order could never be delivered once the branch no longer held
+  the commit it started from. Its work is now put on top of the branch as it
+  is; only a real conflict stops it, and none of the replaced commits comes
+  back. Asking to build a task that is already merged says what is left
+  instead of "dispatch is paused".
+- **A Manual order without files may add new top-level files and folders.**
+  A new `Dockerfile` or package folder was returned as out of scope, and the
+  reply did not say why. The order now covers the whole project. The one
+  thing left out, in any folder, is what configures agents and tools
+  (`CLAUDE.md`, `AGENTS.md`, `.mcp.json`, hook and CI folders and the like):
+  name such a file in the order to have it changed. A returned hand-in now
+  says why in the build reply. Folders with non-ASCII names are in scope too.
+- **A Manual merge stopped by a file of yours says which file.** The reply
+  carried Auto's "Press Enter to try again" and Git's raw output; it now
+  names the files in the way in a plain sentence, also when asked again.
+- **"Allow for this session" in the Manual chat covers what you saw.** One
+  `A` on a file write allowed every later write anywhere, one fetch every
+  host, and `/bin/sh -c`, `env`, `find` or `go run` every later payload. A
+  grant now covers a file tool inside the project only (never agent or tool
+  configuration), a fetch on that host only, and a plain command by its
+  name and subcommand; wrappers and interpreters in any spelling ask each
+  time, and so does every Git command that is not a read (`git clean`,
+  `git restore`, `git pull`, `git -C … push` included).
+- **Typing on the Board cannot run a card.** A sentence that starts with
+  `o` focused a waiting card, and an Enter a moment later ran it; "ok"
+  dropped a waiting change. The focus that `o` opened now closes when more
+  text follows, and the paused card's Enter and the change card's Enter and
+  `k` ask first and take a deliberate Enter as the answer.
+- **The second `Ctrl+X` must be deliberate.** A held key or a double tap
+  stopped every worker, and the question stayed armed without limit. The
+  second press now counts only a moment after the first, within ten seconds
+  and while the question is still shown; a click answers "keep".
+- **Manual: requests from the architecture page are not typed into your
+  chat.** A browser Accept, a request from the page and the request for the
+  project summary were typed into the provider's own terminal as if you had
+  written them. They now wait in the Marshal's inbox, and Activity says the
+  Marshal takes them up when you next speak to it. Auto still forwards them.
+- **An OpenCode Marshal chat is kept off Marshal's own state.** Like the
+  other providers' chats, it is now denied `sqlite3`, `tmux` and Marshal's
+  database, knowledge, backups and architecture folders. Nothing in your
+  project is denied, in Manual or Auto.
+- **The trust-screen helper acts only on the trust screen.** Text shown in
+  an agent window that mentioned trust and quoted "No, exit" could make
+  Marshal press an arrow key on another menu. It now moves the highlight
+  only on the trust question's own menu.
+- **Repairing the state folder never follows a link.** On Linux kernels
+  before 6.6 the repair changed an entry's mode by name; an entry swapped
+  for a link in that moment could change a file outside the folder. It now
+  changes the entry through its own descriptor or leaves and names it.
+- **The governed edition no longer suggests accepting a task without
+  review**, which that edition refuses.
 
 ## 0.4.12
 
