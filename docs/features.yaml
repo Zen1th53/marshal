@@ -661,6 +661,10 @@ features:
       - internal/cli.TestMemoryTombstoneOfOwnerMemoryNeedsTheTerminalGate
       - internal/cli.TestMemoryOwnerGateRefusalClaimsNoOwnerPresence
       - internal/cli.TestMemoryGateDocsSayItIsNotABoundary
+      - internal/cli.TestMemoryConsentPromptStripsTerminalControl
+      - internal/cli.TestMemoryEditRefusalNamesTheEditCommand
+      - internal/cli.TestMemoryTombstoneRefusesAnUntombstonableRecordBeforeThePrompt
+      - internal/cli.TestMemoryDocsInjectOffDoesNotCoverMarshalChat
       - internal/cli.TestMemoryTombstoneCLIReasonAndDryRun
       - internal/cli.TestMemoryRememberCLIHoldsEditLimits
       - internal/app.TestOwnerConfirmAndEditSayWhenWorkersAreNotBound

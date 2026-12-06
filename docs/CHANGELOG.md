@@ -47,7 +47,9 @@
   one line for the same reason. It skips rejected records and the Marshal's
   role-turn stubs. Marshal passes the briefing to Claude Code and Codex as a
   command-line argument, so while such a session runs other local accounts
-  can read its confirmed memory with `ps`; see Memory and MCP.
+  can read its confirmed memory with `ps`; see Memory and MCP. `/memory
+  inject off` removes only that briefing: the Marshal chat's instructions,
+  with a handoff's confirmed-memory titles, stay on the command line.
 - **The provider-switch handoff lists confirmed project memory.**
 - **Workers keep confirmed memory.** Owner-confirmed decisions,
   requirements and preferences are never dropped for optional recall,
@@ -69,7 +71,8 @@
   directly. The Board and the Web Board prove at most the same OS user; the
   real boundary is the OS account.
 - **`marshal memory tombstone` needs `--reason`**, as the Web Board does, and
-  its `--dry-run` reads the record and makes the same checks.
+  its `--dry-run` reads the record and makes the same checks. A record that
+  cannot be tombstoned is refused for that reason before any prompt.
 - **`memory status` says `saved_candidates` and `mandatory_estimate`.** The
   share is an estimate from raw text bytes.
 - **The governed edition puts confirmed decisions, requirements and
@@ -108,11 +111,14 @@
 - **Agent memory in a worker brief could pose as owner memory.** A
   multi-line title or body kept its line breaks and could open a section
   that looked like the binding owner-confirmed one. Each entry is now one
-  line, and a quoted owner-confirmed heading is replaced.
+  line, and a quoted owner-confirmed heading is replaced, also when
+  invisible characters, Unicode dashes or Unicode spaces split its words.
 - **`marshal memory list`, `review-legacy`, `candidates`, `show` and
   `recall` printed agent-written titles raw**, escape sequences and line
   breaks included. They now print each row on one line without control
-  characters.
+  characters. The terminal prompt of the owner commands prints the ID and
+  title on one line too, and drops escape sequences, bidi overrides and
+  zero-width characters from the body.
 - **An imported session branch with a line break** is no longer kept.
 
 ## 0.4.11

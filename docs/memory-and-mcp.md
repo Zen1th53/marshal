@@ -210,8 +210,11 @@ The governed edition has no project contract, so these changes never make a cont
   or `/proc/<pid>/cmdline` unless `/proc` is mounted with `hidepid`. Memory restricted to one
   reader never enters the briefing. OpenCode and Antigravity read the briefing from a file Marshal
   writes with owner-only permissions (folder `0700`, file `0600`) under `.marshal/briefing/`, so
-  it is not on their command line unless you choose the `prompt` channel. On a machine you share
-  with other accounts, keep secrets out of memory you confirm, or set `/memory inject off`.
+  it is not on their command line unless you choose the `prompt` channel. `/memory inject off`
+  removes only the native-session briefing from the command line: the Marshal chat's instructions,
+  including a handoff's list of confirmed-memory titles, always travel on the command line for
+  Claude Code and Codex. On a machine you share with other accounts, the only full protection is to
+  keep secrets out of memory you confirm, titles included.
 - **A provider switch** hands the new Marshal a goal handoff. It includes a **Confirmed project
   memory** list (category, title and ID) before the open decisions. When the goal leaves no room
   for that list, or some confirmed entries cannot be listed, one line still points to
