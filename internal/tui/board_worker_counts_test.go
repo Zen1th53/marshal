@@ -1,0 +1,42 @@
+package tui
+
+import (
+	"testing"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/marshal"
+)
+
+// The header, the vitals row and the Run page's providers count the same
+// workers: the live lanes. The Run page counted every task the run still
+// called dispatched, so a worker whose window was gone showed as a lane there
+// while the header said fewer workers.
+func TestWorkerCountsAgreeBetweenHeaderAndRunPage(t *testing.T) {
+	w := quitTestWorkspace(t)
+	run := marshal.Run{State: marshal.Dispatching, PlanID: "PLAN-1", Tasks: []marshal.Task{
+		{PlanTaskID: "T1", Title: "one", Worker: "claude", State: marshal.Dispatched},
+		{PlanTaskID: "T2", Title: "two", Worker: "codex", State: marshal.Dispatched},
+		{PlanTaskID: "T3", Title: "three", Worker: "codex", State: marshal.Merged},
+	}}
+	p := newMarshalPanel("R-1", "claude", run, "")
+	w.setMarshalPanel(p)
+	w.tmuxMu.Lock()
+	// Only T1 has a worker; T2's window is gone.
+	w.tmuxActiveWins["task-T1"] = &activeTmuxAgent{id: "task-T1", role: "task", runID: "R-1", taskID: "T1", provider: "claude", paneID: "%5", state: "working"}
+	w.tmuxMu.Unlock()
+
+	header := 0
+	for _, l := range w.projectBoard(w.marshalPanel(), nil).Lanes {
+		if liveLane(l) {
+			header++
+		}
+	}
+	byProvider := w.v2MarshalInput(time.Now()).Lanes
+	total := 0
+	for _, n := range byProvider {
+		total += n
+	}
+	if header != 1 || total != header || byProvider["claude"] != 1 || byProvider["codex"] != 0 {
+		t.Fatalf("header counts %d workers, the Run page %v", header, byProvider)
+	}
+}

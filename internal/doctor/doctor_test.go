@@ -611,6 +611,16 @@ func TestDoctorPermissionsVerdicts(t *testing.T) {
 			outside := filepath.Join(t.TempDir(), "f")
 			mustDo(t, os.WriteFile(outside, nil, 0o666), os.Chmod(outside, 0o666), os.Link(outside, filepath.Join(dir, "hard")))
 		}, Fail, "your account as its owner"},
+		{"writable checkpoint Marshal keeps", func(t *testing.T, dir string) {
+			cp := filepath.Join(dir, "checkpoints", "cp-1")
+			mustDo(t, os.MkdirAll(cp, 0o700), os.Chmod(filepath.Join(dir, "checkpoints"), 0o700),
+				os.WriteFile(filepath.Join(cp, "f"), nil, 0o600), os.Chmod(filepath.Join(cp, "f"), 0o666))
+		}, Degraded, "Still writable by group or others"},
+		{"writable worktree file", func(t *testing.T, dir string) {
+			wt := filepath.Join(dir, "worktrees", "task-1")
+			mustDo(t, os.MkdirAll(wt, 0o700), os.Chmod(filepath.Join(dir, "worktrees"), 0o700),
+				os.WriteFile(filepath.Join(wt, "main.go"), nil, 0o600), os.Chmod(filepath.Join(wt, "main.go"), 0o666))
+		}, Fail, ".marshal/worktrees/task-1/main.go"},
 		{"folder it cannot open", func(t *testing.T, dir string) {
 			closed := filepath.Join(dir, "closed")
 			mustDo(t, os.Mkdir(closed, 0o700), os.Chmod(closed, 0o000))

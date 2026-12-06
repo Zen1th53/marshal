@@ -379,8 +379,8 @@ func TestPasteOnTheBoardIsDropped(t *testing.T) {
 }
 
 // y and q wait out keySettle on the real timer and act on the input loop
-// through uiEvents, as the raw loop runs them: a lone q quits, a q with a
-// letter right after it does nothing.
+// through uiEvents, as the raw loop runs them: a lone q asks and a
+// deliberate Enter quits, a q with a letter right after it does nothing.
 func TestSettledKeysRunOnTheInputLoop(t *testing.T) {
 	ctx := context.Background()
 	run := func(w *Workspace, wait time.Duration) {
@@ -402,8 +402,11 @@ func TestSettledKeysRunOnTheInputLoop(t *testing.T) {
 		t.Fatal("q acted before keySettle passed")
 	}
 	run(w, keySettle+300*time.Millisecond)
-	if !w.commandExitRequested() {
-		t.Fatal("a lone q with nothing open did not quit once keySettle passed")
+	if kind, _ := w.quitAsking(); kind != quitAskQuit || w.commandExitRequested() {
+		t.Fatalf("a lone q with nothing open did not ask once keySettle passed: %v", kind)
+	}
+	if !w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter, At: time.Now().Add(confirmPause)}) {
+		t.Fatal("a deliberate Enter on the quit question did not quit")
 	}
 
 	w = quitTestWorkspace(t)
@@ -614,15 +617,29 @@ func TestSettledKeyCancelledByAnyKeyOrMove(t *testing.T) {
 			}
 		})
 	}
-	// Alone, q still quits once keySettle passed.
+	// Alone, q asks once keySettle passed, even with nothing open: an Enter
+	// too soon stays, a deliberate one quits.
 	w := quitTestWorkspace(t)
 	c := newTypingClock(t)
 	at := c.now.Add(time.Second)
 	c.advance(at)
 	w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'q', At: at})
+	c.advance(at.Add(keySettle + 100*time.Millisecond))
+	if w.commandExitRequested() {
+		t.Fatal("a lone q quit without asking")
+	}
+	if w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter, At: c.now}) || w.commandExitRequested() {
+		t.Fatal("an Enter right after the question quit")
+	}
+	if !strings.Contains(quitOutput(w), "too soon") {
+		t.Fatalf("footer %q", quitOutput(w))
+	}
+	at = c.now.Add(time.Second)
+	c.advance(at)
+	w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'q', At: at})
 	c.advance(at.Add(2 * time.Second))
-	if !w.commandExitRequested() {
-		t.Fatal("a lone q did not quit")
+	if !w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter, At: c.now}) {
+		t.Fatal("a deliberate Enter on the quit question did not quit")
 	}
 }
 

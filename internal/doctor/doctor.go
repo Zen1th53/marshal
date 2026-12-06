@@ -586,7 +586,7 @@ func statePermissions(dir string) Result {
 	if err != nil {
 		return failure("permissions", method, "could not check the state folder's permissions: "+err.Error())
 	}
-	if len(found.Loose) == 0 && len(found.Left) == 0 && len(found.Incomplete) == 0 {
+	if len(found.Loose) == 0 && len(found.Left) == 0 && len(found.Incomplete) == 0 && len(found.Writable) == 0 {
 		return success("permissions", method, "runtime directory mode is 0700 and every entry in it is private to you")
 	}
 	detail := found.Notice(statepath.DirName)
@@ -596,7 +596,7 @@ func statePermissions(dir string) Result {
 	switch {
 	case found.FolderMode != 0o700 || found.Exposed || found.LeftWritable:
 		return failure("permissions", method, detail)
-	case len(found.Left) > 0 || len(found.Incomplete) > 0:
+	case len(found.Left) > 0 || len(found.Incomplete) > 0 || len(found.Writable) > 0:
 		// The folder is 0700 and nothing inside is writable by others: the
 		// launch is safe, but these entries are not Marshal's to fix.
 		return Result{Name: "permissions", Verdict: Degraded, Method: method, Capability: "some entries in the state folder are not private or not checked", Detail: "runtime directory mode is 0700. " + detail}

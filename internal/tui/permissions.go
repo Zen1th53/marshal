@@ -137,7 +137,7 @@ func (w *Workspace) permissionBusy() bool {
 	if path == "" || session == "" {
 		return false
 	}
-	out, err := tmux.RunCommand(context.Background(), "display-message", "-p", "-t", session, "#{pane_id}")
+	out, err := tmux.RunCommand(context.Background(), "display-message", "-p", "-t", tmux.ExactSession(session)+":", "#{pane_id}")
 	if err != nil {
 		return true
 	}

@@ -15,10 +15,11 @@ func (w *Workspace) marshalTarget() string {
 	if w.tmuxMarshalWinID != "" {
 		return w.tmuxMarshalWinID
 	}
-	if strings.HasPrefix(w.tmuxMarshalWin, w.tmuxSession+":") {
-		return w.tmuxMarshalWin
+	if win, ok := strings.CutPrefix(w.tmuxMarshalWin, w.tmuxSession+":"); ok {
+		return tmux.SessionWindow(w.tmuxSession, win)
 	}
-	return w.tmuxSession + ":" + w.tmuxMarshalWin
+	// Exact session and window: a bare name may match another project's.
+	return tmux.SessionWindow(w.tmuxSession, w.tmuxMarshalWin)
 }
 func (w *Workspace) bindWorkspaceKeys(ctx context.Context, pane, root string) error {
 	if pane == "" {

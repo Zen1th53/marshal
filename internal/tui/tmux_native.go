@@ -137,6 +137,13 @@ func (w *Workspace) InitTmux(root ...string) {
 			winID = id
 		}
 		pane, _ = tmux.CurrentPaneID(context.Background())
+		if pane != "" {
+			// The Board pane is this project's own, or none: a pane in
+			// another session would show another project's Board.
+			if s, err := tmux.PaneSession(context.Background(), pane); err == nil && s != "" && s != session {
+				pane = ""
+			}
+		}
 	}
 	w.tmuxMu.Lock()
 	w.tmuxPath, w.tmuxSession, w.tmuxMarshalWin, w.tmuxMarshalWinID, w.tmuxMarshalPaneID = bin, session, win, winID, pane
@@ -458,8 +465,8 @@ func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) er
 	// Notices that could not be delivered while the chat was closed are
 	// replayed now; each is admitted once by its event ID.
 	w.replayMarshalNotices(ctx)
-	_ = tmux.SetWindowOption(ctx, w.tmuxSession+":"+winName, "remain-on-exit", "on")
-	_ = tmux.SetPaneReadOnly(ctx, w.tmuxSession+":"+winName, false) // F3: normal operator input
+	_ = tmux.SetWindowOption(ctx, tmux.SessionWindow(w.tmuxSession, winName), "remain-on-exit", "on")
+	_ = tmux.SetPaneReadOnly(ctx, tmux.SessionWindow(w.tmuxSession, winName), false) // F3: normal operator input
 
 	paneID := winName
 	windowID := ""
@@ -1523,7 +1530,7 @@ func (w *Workspace) returnFromExitedAgent(ctx context.Context, agent *activeTmux
 	if session == "" || control == "" || agent.windowID == "" || agent.windowID == control {
 		return
 	}
-	_, _ = tmux.RunCommand(ctx, "if-shell", "-t", session+":"+agent.windowID, "-F", "#{window_active}", fmt.Sprintf("select-window -t %q", session+":"+control))
+	_, _ = tmux.RunCommand(ctx, "if-shell", "-t", tmux.SessionWindow(session, agent.windowID), "-F", "#{window_active}", fmt.Sprintf("select-window -t %q", tmux.SessionWindow(session, control)))
 }
 
 // RecordActivity records activity into workspace state and triggers a redraw if interactive.
@@ -1943,7 +1950,7 @@ func (w *Workspace) handleTakeoverCommand(ctx context.Context, args ...string) (
 	if !hasTarget {
 		return "", errors.New("select a worker pane or use /takeover <agent>; worker must have a pane target")
 	}
-	selected, _ := tmux.RunCommand(ctx, "display-message", "-p", "-t", w.tmuxSession, "#{pane_id}")
+	selected, _ := tmux.RunCommand(ctx, "display-message", "-p", "-t", tmux.ExactSession(w.tmuxSession)+":", "#{pane_id}")
 	w.tmuxMu.Lock()
 	var active *activeTmuxAgent
 	var candidates []*activeTmuxAgent
@@ -1991,7 +1998,7 @@ func (w *Workspace) handleTakeoverCommand(ctx context.Context, args ...string) (
 	// Selection hooks are not an input-readiness barrier: select-pane skips
 	// its hook when this pane is already active. Restore each attached
 	// client's table explicitly, and wait for those commands to complete.
-	clients, err := tmux.RunCommand(ctx, "list-clients", "-t", w.tmuxSession, "-F", "#{client_name}")
+	clients, err := tmux.RunCommand(ctx, "list-clients", "-t", tmux.ExactSession(w.tmuxSession), "-F", "#{client_name}")
 	if err != nil {
 		return "", err
 	}

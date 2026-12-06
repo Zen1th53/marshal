@@ -38,6 +38,11 @@ type StatePermissions struct {
 	Incomplete []string
 	// FolderMode is the state folder's own permission bits as found.
 	FolderMode os.FileMode
+	// Writable are entries group or others can still write that the walk
+	// keeps as they are: inside checkpoints, whose integrity digest covers
+	// each file's mode, or another account's entry there. Left entries
+	// writable by others set LeftWritable instead.
+	Writable []string
 	// Fixed reports that Loose was tightened to owner-only. A report-only
 	// walk (InspectStatePermissions) never sets it.
 	Fixed bool
@@ -89,8 +94,15 @@ type stateWalk struct {
 	uid     uint32
 	fix     bool
 	entries int
-	report  StatePermissions
+	// kept counts the entries keptFolder looked at, apart from entries.
+	kept   int
+	report StatePermissions
 }
+
+// keptWalkMaxEntries bounds keptFolder: past it the checkouts are not
+// looked through further, and the report does not call that incomplete
+// (what matters there, a recursive chmod, shows in the first entries).
+var keptWalkMaxEntries = 50_000
 
 func walkStatePermissions(path string, fix bool) (StatePermissions, error) {
 	path = filepath.Clean(path)
@@ -315,6 +327,11 @@ func (w *stateWalk) directory(parent int, name, rel string, depth int, stat *uni
 		w.report.Loose = append(w.report.Loose, rel)
 	}
 	if depth == 1 && slices.Contains(keptModeFolders, name) {
+		// Their modes stay, but nothing in them may be writable by others:
+		// Git keeps no write bits, so in worktrees and branches a repair
+		// clears them; a checkpoint's digest covers its modes, so there
+		// they are only named.
+		w.keptFolder(dir, rel, depth, name != "checkpoints")
 		return
 	}
 	if depth >= stateWalkMaxDepth {
@@ -331,6 +348,68 @@ func (w *stateWalk) directory(parent int, name, rel string, depth int, stat *uni
 	}
 }
 
+// keptFolder walks a keptModeFolders folder for entries group or others can
+// write. With clear (worktrees, branches) a repair takes those write bits
+// off the owner's own folders and singly linked files and keeps every other
+// bit; an entry it cannot or may not change (another account's, a
+// hard-linked file, a checkpoint's) is named in Writable. Links are never
+// followed. It stops quietly at its own bound (keptWalkMaxEntries).
+func (w *stateWalk) keptFolder(dir *os.File, rel string, depth int, clear bool) {
+	if depth >= stateWalkMaxDepth {
+		return
+	}
+	names, err := dir.Readdirnames(-1)
+	if err != nil {
+		return
+	}
+	fd := int(dir.Fd())
+	for _, name := range names {
+		w.kept++
+		if w.kept > keptWalkMaxEntries {
+			return
+		}
+		child := rel + "/" + name
+		var stat unix.Stat_t
+		if err := unix.Fstatat(fd, name, &stat, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+			continue
+		}
+		kind := uint32(stat.Mode) & unix.S_IFMT
+		if kind != unix.S_IFDIR && kind != unix.S_IFREG && kind != unix.S_IFSOCK {
+			continue
+		}
+		own := stat.Uid == w.uid
+		if uint32(stat.Mode)&0o022 != 0 {
+			switch {
+			case !clear || !own || kind == unix.S_IFREG && stat.Nlink != 1:
+				w.report.Writable = append(w.report.Writable, child)
+			case !w.fix:
+				w.othersWrite(&stat)
+				w.report.Loose = append(w.report.Loose, child)
+			case w.chmodEntryMode(fd, name, &stat, uint32(stat.Mode)&0o7777&^0o022) == nil:
+				w.othersWrite(&stat)
+				w.report.Loose = append(w.report.Loose, child)
+			default:
+				w.report.Writable = append(w.report.Writable, child)
+			}
+		}
+		if kind != unix.S_IFDIR || !own {
+			continue
+		}
+		sub, err := unix.Openat(fd, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+		if err != nil {
+			continue
+		}
+		subDir := os.NewFile(uintptr(sub), child)
+		var opened unix.Stat_t
+		if err := unix.Fstat(sub, &opened); err != nil || opened.Dev != stat.Dev || opened.Ino != stat.Ino {
+			subDir.Close()
+			continue
+		}
+		w.keptFolder(subDir, child, depth+1, clear)
+		subDir.Close()
+	}
+}
+
 // chmodEntry clears the group and other bits of a file without following a
 // link; a socket becomes 0600, the one mode its clients accept (a socket a
 // recursive chmod left 0777 would otherwise stay 0700). Where the kernel has
@@ -342,6 +421,11 @@ func (w *stateWalk) chmodEntry(dir int, name string, stat *unix.Stat_t) error {
 	if uint32(stat.Mode)&unix.S_IFMT == unix.S_IFSOCK {
 		mode = 0o600
 	}
+	return w.chmodEntryMode(dir, name, stat, mode)
+}
+
+// chmodEntryMode sets mode on the entry stat describes, as chmodEntry does.
+func (w *stateWalk) chmodEntryMode(dir int, name string, stat *unix.Stat_t, mode uint32) error {
 	err := unix.Fchmodat(dir, name, mode, unix.AT_SYMLINK_NOFOLLOW)
 	if errors.Is(err, unix.EOPNOTSUPP) {
 		var again unix.Stat_t
@@ -415,6 +499,10 @@ func (p StatePermissions) Notice(dirName string) string {
 	if n := len(p.Left); n > 0 {
 		parts = append(parts, fmt.Sprintf("Left %s open to others that Marshal does not change (another account's, hard-linked or unreadable): %s. Look at each yourself (ls -l in .marshal): one another account owns (from an earlier sudo run) needs your account as its owner again and no group or other permissions; anything else you can remove, as Marshal recreates what it needs.",
 			countEntries(n), statePermissionNames(dirName, p.Left)))
+	}
+	if n := len(p.Writable); n > 0 {
+		parts = append(parts, fmt.Sprintf("Still writable by group or others, and kept as %s (a checkpoint's digest covers each file's mode, a hard link may be a file outside the folder, or another account owns %s): %s. Remove a checkpoint you no longer need, or give it back to your account; the state folder itself is private, so no other user can reach %s.",
+			pick(n, "it is", "they are"), pick(n, "it", "them"), countEntries(n)+": "+statePermissionNames(dirName, p.Writable), pick(n, "it", "them")))
 	}
 	if n := len(p.Incomplete); n > 0 {
 		parts = append(parts, fmt.Sprintf("Could not inspect %s: %s.", pick(n, "this part of the folder", "these parts of the folder"), statePermissionNames(dirName, p.Incomplete)))
