@@ -209,7 +209,8 @@ hand-in keeps it as a warning and carries on. An edit to a `go.mod` that
 keeps its module path reads only the changed files; one that moves a module
 reads every Go file of the run again.
 
-A merge publishes only under the architecture it was checked against. If
+In Auto under the enforce policy, a merge publishes only under the
+architecture it was checked against. If
 another architecture is accepted after the check and before the publish, the
 merge publishes nothing and is checked again on the next try. Recovery of an
 interrupted merge checks it again and publishes it only if the result

@@ -11,10 +11,11 @@ import (
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
 
-// The read-only open `marshal architecture check` uses never runs lifecycle
-// recovery: a journaled merge stays journaled and unpublished, where an
-// owning open would publish it.
-func TestReadOnlyCheckNeverPublishesAJournaledMerge(t *testing.T) {
+// The open `marshal architecture check` uses (ClientOnly, KnowledgeReadOnly)
+// takes no lifecycle ownership, the only condition under which opening runs
+// recovery, and a check through it leaves a journaled merge journaled and
+// unpublished.
+func TestReadOnlyOpenTakesNoOwnershipAndLeavesAJournaledMerge(t *testing.T) {
 	r, s := reviewedFixture(t)
 	crash := injectKillPoint(s, "merge", "worktree")
 	if err := s.Merge(t.Context(), "run-arch", "s1"); !errors.Is(err, crash) {

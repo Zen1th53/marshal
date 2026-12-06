@@ -8,6 +8,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/archconform"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
 
 // autoHandIn runs the production hand-in check of an Auto run and returns
@@ -113,4 +114,41 @@ func TestGoModEditWithTheSameModuleStaysNarrow(t *testing.T) {
 	if err != nil || len(gate.Blocking) != 0 {
 		t.Fatalf("a dependency edit blocked: %+v %v", gate.Blocking, err)
 	}
+}
+
+// Emptied parts are judged by ownership, not by paths alone: a file left
+// under a part's path that a more specific, unrelated part owns does not
+// keep it, and a root part (".") is emptied only when no file it owns is
+// left.
+func TestEmptiedPartsFollowOwnership(t *testing.T) {
+	r, dir := conformanceRuntime(t, true)
+	c := projectcontext.Contract{Components: []projectcontext.Component{
+		{ID: "root", Paths: []string{"."}},
+		{ID: "outer", Paths: []string{"internal"}},
+		{ID: "inner", Paths: []string{"internal/api"}},
+	}}
+	m := archconform.NewMap(c)
+	writeRepoFile(t, dir, "internal/own.go", "package internal\n")
+	writeRepoFile(t, dir, "top.go", "package top\n")
+	gitTest(t, dir, "add", "internal/own.go", "top.go")
+	gitTest(t, dir, "commit", "-m", "outer and root files")
+	gitTest(t, dir, "rm", "-q", "internal/own.go", "internal/store/s.go")
+	gitTest(t, dir, "commit", "-m", "outer loses its own files")
+	head := gitTest(t, dir, "rev-parse", "HEAD")
+	emptied, err := architectureEmptiedParts(t.Context(), dir, c, m, head, []string{"internal/own.go", "internal/store/s.go"})
+	if err != nil || strings.Join(emptied, ",") != "outer" {
+		t.Fatalf("emptied = %v %v; internal/api/h.go belongs to inner, not outer", emptied, err)
+	}
+	gitTest(t, dir, "rm", "-q", "top.go", "go.mod")
+	gitTest(t, dir, "commit", "-m", "root loses its own files")
+	head = gitTest(t, dir, "rev-parse", "HEAD")
+	if emptied, err = architectureEmptiedParts(t.Context(), dir, c, m, head, []string{"top.go"}); err != nil || strings.Join(emptied, ",") != "root" {
+		t.Fatalf("root emptied = %v %v", emptied, err)
+	}
+	gitTest(t, dir, "revert", "--no-edit", "HEAD")
+	head = gitTest(t, dir, "rev-parse", "HEAD")
+	if emptied, err = architectureEmptiedParts(t.Context(), dir, c, m, head, []string{"internal/own.go"}); err != nil || strings.Join(emptied, ",") != "outer" {
+		t.Fatalf("a root part with files left was emptied: %v %v", emptied, err)
+	}
+	_ = r
 }

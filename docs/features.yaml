@@ -3272,10 +3272,10 @@ features:
         kind: control
 
   - id: architecture-drift-gates
-    # partial: the P0 gates are in place. Not done yet: a cache of per-file
-    # results by blob for the rescan each merge makes of the run so far, and
-    # a --base/--candidate change check for CI, which needs the architecture
-    # to live in the repository (P2).
+    # partial: hand-in, merge and delivery gates are in place. Not done yet:
+    # a cache of per-file results by blob for the rescan each merge makes of
+    # the run so far, and a --base/--candidate change check for CI, which
+    # needs the architecture to live in the repository.
     status: partial
     name: Architecture drift gates at hand-in, merge and delivery, with Manual drift recorded on the Web Board
     editions: [default]
@@ -3300,9 +3300,11 @@ features:
       - internal/app.TestMergeDoesNotPublishAgainstAnArchitectureAcceptedAfterStaging
       - internal/app.TestMergeIntentNamesTheArchitectureItWasCheckedAgainst
       - internal/app.TestCloseFailsClosedOnAnUnreadableArchitecture
-      - internal/app.TestReadOnlyCheckNeverPublishesAJournaledMerge
+      - internal/app.TestReadOnlyOpenTakesNoOwnershipAndLeavesAJournaledMerge
       - internal/app.TestWholeTreeChecksAreKeptByCommitAndContract
       - internal/app.TestOwnerAcceptRechecksCoverageAndAnchorsAtActivation
+      - internal/app.TestMarshalAllowRechecksCoverageAtActivation
+      - internal/app.TestEmptiedPartsFollowOwnership
       - internal/app.TestUnreadableArchitectureFailsTheAutoBrief
       - internal/archconform.TestCheckTreeMarksUnresolvedOwnImports
       - internal/archconform.TestMaskScriptsKeepsOffsetsWithLongerLowercase

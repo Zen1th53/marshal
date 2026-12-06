@@ -298,12 +298,12 @@ func (r *Runtime) architectureReport(ctx context.Context, contract projectcontex
 	}
 	// The same commit under the same contract always checks the same, so a
 	// Board request on an unchanged HEAD reads nothing again.
-	digest, err := contract.CanonicalDigest()
-	if err != nil {
-		return archconform.Report{}, err
+	// A draft that does not canonicalise is checked, just not kept.
+	key := ""
+	if digest, err := contract.CanonicalDigest(); err == nil {
+		key = sha + "\x00" + digest
 	}
-	key := sha + "\x00" + digest
-	if report, ok := r.architectureReports.get(key); ok {
+	if report, ok := r.architectureReports.get(key); key != "" && ok {
 		return report, nil
 	}
 	listing, err := gitMarshal(ctx, root, "ls-tree", "-r", "--name-only", "-z", sha)
@@ -317,7 +317,9 @@ func (r *Runtime) architectureReport(ctx context.Context, contract projectcontex
 	if err != nil {
 		return report, err
 	}
-	r.architectureReports.put(key, report)
+	if key != "" {
+		r.architectureReports.put(key, report)
+	}
 	return report, nil
 }
 

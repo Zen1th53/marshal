@@ -217,25 +217,33 @@ func architectureIntroducedUses(ctx context.Context, dir string, m *archconform.
 	return introduced, unknowns, nil
 }
 
-// architectureCheckFiles reads files at commit (bounded, streamed) and checks
-// them. A file that exists at commit but could not be read is an unread
-// unknown, never a file with no imports; a file absent there is left out.
+// architectureCheckFiles reads files at commit (bounded, streamed, in chunks
+// of archconform.ReadChunk so no more than one chunk of sources is held at
+// once) and checks them. A file that exists at commit but could not be read
+// is an unread unknown, never a file with no imports; a file absent there is
+// left out.
 func architectureCheckFiles(ctx context.Context, dir string, m *archconform.Map, commit string, files, taskParts []string, modules archconform.GoModules) (findings, unknowns []archconform.Finding, err error) {
-	var code []string
-	for _, f := range files {
-		if _, adapter := archconform.Language(f); adapter && archconform.InScope(f) {
-			code = append(code, f)
+	sorted := append([]string(nil), files...)
+	sort.Strings(sorted)
+	for start := 0; start < len(sorted); start += archconform.ReadChunk {
+		chunk := sorted[start:min(start+archconform.ReadChunk, len(sorted))]
+		var code []string
+		for _, f := range chunk {
+			if _, adapter := archconform.Language(f); adapter && archconform.InScope(f) {
+				code = append(code, f)
+			}
 		}
-	}
-	blobs, err := readArchitectureBlobs(ctx, dir, commit, code, conformanceByteLimit)
-	if err != nil {
-		return nil, nil, fmt.Errorf("architecture: cannot read files at %s: %w", commit, err)
-	}
-	read := func(p string) (string, bool) { text, ok := blobs.Texts[p]; return text, ok }
-	findings, unknowns = archconform.CheckFiles(m, files, taskParts, modules, read)
-	for _, f := range code {
-		if why, unread := blobs.Unread[f]; unread {
-			unknowns = append(unknowns, archconform.Finding{Kind: archconform.KindUnread, File: f, Part: m.Owner(f), Reason: why})
+		blobs, err := readArchitectureBlobs(ctx, dir, commit, code, conformanceByteLimit)
+		if err != nil {
+			return nil, nil, fmt.Errorf("architecture: cannot read files at %s: %w", commit, err)
+		}
+		read := func(p string) (string, bool) { text, ok := blobs.Texts[p]; return text, ok }
+		f, u := archconform.CheckFiles(m, chunk, taskParts, modules, read)
+		findings, unknowns = append(findings, f...), append(unknowns, u...)
+		for _, file := range code {
+			if why, unread := blobs.Unread[file]; unread {
+				unknowns = append(unknowns, archconform.Finding{Kind: archconform.KindUnread, File: file, Part: m.Owner(file), Reason: why})
+			}
 		}
 	}
 	return findings, unknowns, nil
@@ -506,12 +514,11 @@ func limitArchitectureText(blocking []string) []string {
 }
 
 // architectureIntentCurrentEdition reports why a staged merge may no longer
-// publish under the accepted architecture, or "". A Manual run and an off
-// policy bind nothing, so any intent of theirs is current. Otherwise the
-// intent must name the architecture accepted now: one staged against another
-// architecture is stale, and so is one staged when none was accepted (or by
-// an earlier build) once one is, under enforce. A warn run's failed check
-// bound nothing and never blocks.
+// publish under the accepted architecture, or "". A Manual run and the off
+// and warn policies never block, so any intent of theirs is current. Under
+// enforce the intent must name the architecture accepted now: one staged
+// against another architecture is stale, and so is one staged when none was
+// accepted (or by an earlier build) once one is.
 func (s *MarshalService) architectureIntentCurrentEdition(ctx context.Context, run marshal.Run, in *marshal.MergeIntent) string {
 	if s == nil || s.runtime == nil || s.runtime.store == nil {
 		if in.ArchitectureContract == "" {
@@ -520,7 +527,8 @@ func (s *MarshalService) architectureIntentCurrentEdition(ctx context.Context, r
 		return "the accepted architecture cannot be read"
 	}
 	mode, _ := s.EffectiveConformancePolicy(ctx, run)
-	if architectureRecordOnly(run) || mode == marshal.ConformanceOff {
+	// Manual, off and warn never block, so they bind nothing a publish needs.
+	if architectureRecordOnly(run) || mode != marshal.ConformanceEnforce {
 		return ""
 	}
 	accepted, err := s.runtime.store.ReadAcceptedProjectContract(ctx, s.runtime.ProjectContractBinding())
@@ -531,13 +539,8 @@ func (s *MarshalService) architectureIntentCurrentEdition(ctx context.Context, r
 		}
 		return "the accepted architecture changed"
 	case err != nil:
-		if in.ArchitectureContract == "" && mode != marshal.ConformanceEnforce {
-			return ""
-		}
 		return "the accepted architecture cannot be read"
 	case accepted.Digest == in.ArchitectureContract:
-		return ""
-	case in.ArchitectureContract == "" && mode != marshal.ConformanceEnforce:
 		return ""
 	}
 	return "the accepted architecture changed"
