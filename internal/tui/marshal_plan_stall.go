@@ -105,9 +105,8 @@ func (w *Workspace) stallSince(key, reason string, now time.Time) *planStall {
 	return &planStall{since: s.since, reason: reason}
 }
 
-// stallAsk is the owner's line for an overdue stall; the Board keeps an
-// ask within 72 characters, so the reason is a short sentence with the
-// time in it.
+// stallAsk is the owner's line for an overdue stall: a short sentence with
+// the time in it.
 func stallAsk(s *planStall, now time.Time) string {
 	return fmt.Sprintf(s.reason, goalElapsed(now.Sub(s.since))) + ": open the Marshal chat"
 }
@@ -131,7 +130,11 @@ func (w *Workspace) afterPlanImported(runID string, tasks int) string {
 			_ = view.trim()
 		}
 	}
-	w.tellMarshal(notice)
+	// In Manual (default edition) the approval JSON is never typed into
+	// the owner's chat; the inbox note and the Board carry it.
+	if !w.manualChatFree(w.workers.context()) {
+		w.tellMarshal(notice)
+	}
 	return planReadyActivity(tasks, false)
 }
 
@@ -141,6 +144,11 @@ func (w *Workspace) afterPlanImported(runID string, tasks int) string {
 // Without an open chat the inbox note waits for the Marshal's next turn.
 // draftTell replaces the delivery in tests.
 func (w *Workspace) tellMarshal(text string) {
+	if w.manualChatFree(context.Background()) {
+		// Manual (default edition): nothing typed into the owner's chat
+		// on the runtime's own initiative (noticeToMarshal).
+		return
+	}
 	if w.draftTell != nil {
 		w.draftTell(text)
 		return

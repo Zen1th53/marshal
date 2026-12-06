@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
@@ -71,19 +72,28 @@ type manualTurn struct {
 	runID, task, step string
 	refused, check    string
 	stopped           bool
+	// built marks a merge step on a hand-in nobody reviewed (default
+	// edition): the merge accepts and delivers it.
+	built bool
+	// afterPause marks the build of the task whose build stopped because
+	// Git had no identity: y builds it again, and that build clears the
+	// pause, so it is y's action over the pause card's resume.
+	afterPause bool
 }
 
 // ask is the From-you line for the step.
 func (t *manualTurn) ask() string {
 	switch {
 	case t.refused != "" && t.stopped:
-		return t.task + " build stopped: " + t.refused
+		return t.task + " build ended without a result: " + t.refused
 	case t.refused != "":
 		return t.task + " build did not start: " + t.refused
 	case t.step == "build":
 		return t.task + " is ready to build"
 	case t.step == "review":
 		return t.task + " is built: review it"
+	case t.step == "merge" && t.built:
+		return t.task + " is built: merge it to put it on your branch (a review first is optional)"
 	case t.step == "merge":
 		return t.task + " is accepted: merge it"
 	case t.step == "check":
@@ -106,7 +116,7 @@ func (t *manualTurn) label() string {
 // waiting is the task row's reason while the step is the owner's.
 func (t *manualTurn) waiting() string {
 	if t.refused != "" && t.stopped {
-		return "build stopped: " + t.refused + " · y builds it again"
+		return "build ended without a result: " + t.refused + " · y builds it again"
 	}
 	if t.refused != "" {
 		return "build did not start: " + t.refused
@@ -121,12 +131,21 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 	if runID == "" || run.Settings.EffectiveWorkMode() != marshal.WorkModeManual || len(run.Tasks) == 0 {
 		return nil
 	}
+	// A build that stopped because Git had no identity paused the run; the
+	// owner's next build clears that pause once the identity is set (the
+	// dispatch does it), so y builds the task again in one press.
+	identityPause := run.State == marshal.AwaitingUser && run.Pause != nil && run.Pause.Code == marshal.CodeGitIdentity && run.Pause.TaskID != ""
 	switch run.State {
-	case marshal.Approved, marshal.Dispatching, marshal.Reviewing, marshal.Verifying:
+	// Merging is where a run waits after a merge while other tasks are
+	// still to merge: From you used to say "nothing" there, with accepted
+	// tasks waiting for the owner's merge.
+	case marshal.Approved, marshal.Dispatching, marshal.Reviewing, marshal.Merging, marshal.Verifying:
 	default:
-		return nil
+		if !identityPause {
+			return nil
+		}
 	}
-	if run.Pause != nil || v.board.Run.UserPaused || v.liveLanes() > 0 {
+	if run.Pause != nil && !identityPause || v.board.Run.UserPaused || v.liveLanes() > 0 {
 		return nil
 	}
 	if w.manualBuildRunning(runID) || w.manualStage.Load() != nil {
@@ -148,18 +167,37 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 		return true
 	}
 	var turn *manualTurn
-	for _, want := range []struct {
+	if identityPause {
+		for _, t := range run.Tasks {
+			if t.PlanTaskID == run.Pause.TaskID && (t.State == marshal.Queued || t.State == marshal.Returned || t.State == marshal.Reassigned) && ready(t) {
+				turn = &manualTurn{runID: runID, task: t.PlanTaskID, step: "build", afterPause: true}
+			}
+		}
+		if turn == nil {
+			return nil
+		}
+	}
+	steps := []struct {
 		step   string
 		states []marshal.TaskState
 	}{
 		{"review", []marshal.TaskState{marshal.HandedIn}},
 		{"merge", []marshal.TaskState{marshal.Accepted}},
 		{"build", []marshal.TaskState{marshal.Queued, marshal.Returned, marshal.Reassigned}},
-	} {
+	}
+	if marshal.ManualSafeguardsOptional {
+		// Review is optional in the default edition: a hand-in's next step
+		// is its merge, which delivers it.
+		steps[0].step = "merge"
+	}
+	for _, want := range steps {
+		if turn != nil {
+			break
+		}
 		for _, t := range run.Tasks {
 			for _, s := range want.states {
 				if t.State == s && (want.step != "build" || ready(t)) {
-					turn = &manualTurn{runID: runID, task: t.PlanTaskID, step: want.step}
+					turn = &manualTurn{runID: runID, task: t.PlanTaskID, step: want.step, built: s == marshal.HandedIn && want.step == "merge"}
 					break
 				}
 			}
@@ -246,7 +284,7 @@ func (w *Workspace) startManualBuild(ctx context.Context, runID, task string, ru
 		bg = app.WithManualBuildHooks(bg, func() {
 			once.Do(func() { close(up) })
 			w.clearManualRefusal(runID, task)
-		}, func(note string) { w.RecordActivity(note) })
+		}, nil) // runManualRunStage records the build's notes in Activity.
 		reply, err := run(bg)
 		if err != nil {
 			began := false
@@ -256,7 +294,7 @@ func (w *Workspace) startManualBuild(ctx context.Context, runID, task string, ru
 			default:
 			}
 			if began {
-				w.RecordActivity(task + " build stopped: " + err.Error())
+				w.RecordActivity(task + " build ended without a result: " + err.Error())
 			} else {
 				w.RecordActivity(task + " build did not start: " + err.Error())
 			}
@@ -295,13 +333,28 @@ func (w *Workspace) runManualChatStage(ctx context.Context, stage string, start 
 		err   error
 	}
 	out := make(chan result, 1)
+	// late is set once the call stopped waiting: the Marshal's tool result
+	// already said the stage still runs, so a failure after that must reach
+	// the chat and the error log too, or the owner sees it just stop.
+	var late atomic.Bool
+	var mu sync.Mutex
 	bound := context.WithoutCancel(ctx)
 	if !w.startBackground(bound, func(bg context.Context) {
 		reply, err := start(app.WithMarshalChatOrder(bg))
+		mu.Lock()
+		defer mu.Unlock()
 		if err != nil {
-			w.RecordActivity("MARSHAL " + stage + " stopped: " + err.Error())
+			plain := manualPlainError(err)
+			w.RecordActivity("MARSHAL " + stage + " stopped: " + plain.Error())
+			w.logTUIError("MARSHAL "+stage+" (from the Marshal chat)", err)
+			if late.Load() {
+				w.tellMarshal(marshalNotePrefix + "MARSHAL " + stage + " stopped: " + plain.Error() + " Tell the owner this reason; nothing was saved by this " + stage + ".")
+			}
 		} else {
 			w.RecordActivity(strings.TrimSpace(reply))
+			if late.Load() {
+				w.tellMarshal(marshalNotePrefix + "MARSHAL " + stage + " finished: " + strings.TrimSpace(reply) + " Tell the owner; start nothing else unless the owner orders it.")
+			}
 		}
 		out <- result{reply, err}
 	}) {
@@ -315,6 +368,15 @@ func (w *Workspace) runManualChatStage(ctx context.Context, stage string, start 
 	case <-timer.C:
 	case <-ctx.Done():
 	}
+	mu.Lock()
+	defer mu.Unlock()
+	select {
+	case r := <-out:
+		// It finished while the wait ended: report it here.
+		return r.reply, true, r.err
+	default:
+	}
+	late.Store(true)
 	return "", false, nil
 }
 
@@ -343,6 +405,9 @@ func manualTaskWaiting(in flowIn, t boardmodel.TaskRow, deps []string, state map
 			}
 		}
 		step = "review"
+		if marshal.ManualSafeguardsOptional {
+			step = "merge" // the merge accepts and delivers it; review is optional
+		}
 	case boardmodel.TaskAccepted:
 		step = "merge"
 	default:

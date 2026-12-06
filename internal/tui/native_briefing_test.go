@@ -317,8 +317,8 @@ func TestCodexBriefingsJoinInOneDeveloperInstruction(t *testing.T) {
 	}
 }
 
-// Each CLI gets its opening turn in the form it accepts; Antigravity loads the
-// hidden briefing from --add-dir and opens with no automatic turn.
+// The cue an earlier version appended is still known in each CLI's argv form,
+// so a saved launch of that version is recognised; Antigravity never took one.
 func TestMarshalKickoffArgsPerProvider(t *testing.T) {
 	for provider, want := range map[string][]string{
 		"codex":       {marshalKickoff},
@@ -327,110 +327,63 @@ func TestMarshalKickoffArgsPerProvider(t *testing.T) {
 		"antigravity": nil,
 		"agy":         nil,
 	} {
-		if got := marshalKickoffArgs(provider); strings.Join(got, "\x00") != strings.Join(want, "\x00") {
-			t.Errorf("%s kickoff = %q, want %q", provider, got, want)
+		if got := legacyCueArgs(provider); strings.Join(got, "\x00") != strings.Join(want, "\x00") {
+			t.Errorf("%s legacy cue = %q, want %q", provider, got, want)
 		}
 	}
 }
 
-// An active run found by the launch scan opens with Continue even when no
-// intake is saved, and every call site agrees because each computes the cue
-// from marshalOpening for the same root. Antigravity still opens with no
-// automatic turn.
-func TestOpeningContinueOnActiveRun(t *testing.T) {
-	root := t.TempDir()
-	// No intake file written: the only reason to continue is the active run.
-	if got := marshalOpening(root); got != marshalKickoff {
-		t.Fatalf("without an active run marshalOpening = %q, want %q", got, marshalKickoff)
-	}
-	setLaunchActiveRun(root, true)
-	if got := marshalOpening(root); got != marshalKickoffContinue {
-		t.Fatalf("with an active run marshalOpening = %q, want %q", got, marshalKickoffContinue)
-	}
-	// The four call sites all route through marshalKickoffArgs(provider, root),
-	// so they share the one cue for each provider.
-	for provider, want := range map[string][]string{
-		"codex":       {marshalKickoffContinue},
-		"claude":      {marshalKickoffContinue},
-		"opencode":    {"--prompt", marshalKickoffContinue},
-		"antigravity": nil,
-	} {
-		if got := marshalKickoffArgs(provider, root); strings.Join(got, "\x00") != strings.Join(want, "\x00") {
-			t.Errorf("%s kickoff = %q, want %q", provider, got, want)
-		}
-	}
-}
-
-// A resumed launch (sessionID != "") appends no opening cue, matching the
-// native chat, even when the project would otherwise open with Continue.
+// No launch carries an opening turn: not a fresh one, not a resumed one, and
+// not one in a project with an active run, where an earlier version sent
+// "Hello again." in the person's name.
 func TestResumeLaunchHasNoCue(t *testing.T) {
 	protocol, err := marshalRoleBriefing([]string{"claude"}, marshal.DefaultSettings(), marshal.Standard)
 	if err != nil {
 		t.Fatal(err)
 	}
 	root := t.TempDir()
-	setLaunchActiveRun(root, true) // a fresh launch here would add Continue.
-
-	resumeArgs, _, dir, err := prepareMarshalLaunch("claude", root, nil, protocol, true, "")
-	if dir != nil {
-		defer dir.remove()
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, a := range resumeArgs {
-		if a == marshalKickoff || a == marshalKickoffContinue {
-			t.Fatalf("resume launch carried a cue %q: %q", a, resumeArgs)
+	setLaunchActiveRun(root, true)
+	t.Cleanup(func() { setLaunchActiveRun(root, false) })
+	for _, resume := range []bool{true, false} {
+		args, _, dir, err := prepareMarshalLaunch("claude", root, nil, protocol, resume, "")
+		if dir != nil {
+			defer dir.remove()
 		}
-	}
-
-	// The control: a non-resume launch with the same root does add the cue.
-	freshArgs, _, dir2, err := prepareMarshalLaunch("claude", root, nil, protocol, false, "")
-	if dir2 != nil {
-		defer dir2.remove()
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	if freshArgs[len(freshArgs)-1] != marshalKickoffContinue {
-		t.Fatalf("fresh launch opening = %q, want %q", freshArgs[len(freshArgs)-1], marshalKickoffContinue)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if turn := openingTurnArg(args); turn != "" {
+			t.Fatalf("resume=%v launch carried an opening turn %q: %q", resume, turn, args)
+		}
 	}
 }
 
-// The cue is chosen once, when a launch appends it. An intake saved after that
-// must not stop later steps recognising it: options still go before it and
-// stripping still finds it.
+// A saved launch of an earlier version still ends in its cue. An intake saved
+// since must not stop later steps recognising it: options still go before it
+// and dropping it still finds it.
 func TestKickoffRecognisedAfterIntakeChangesMidLaunch(t *testing.T) {
 	for _, provider := range []string{"codex", "claude", "opencode", "antigravity"} {
 		root := t.TempDir()
-		cue := marshalKickoffArgs(provider, root)
+		cue := legacyCueArgs(provider, root)
 		if provider == "antigravity" {
 			// Earlier Marshal versions launched agy with --prompt-interactive;
 			// a saved argv carrying that cue is still recognised.
 			cue = []string{"--prompt-interactive", marshalKickoff}
 		}
-		args := append([]string{"-x"}, cue...) // Start.
+		args := append([]string{"-x"}, cue...)
 		if err := os.MkdirAll(filepath.Join(root, statepath.DirName), 0700); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(filepath.Join(root, statepath.DirName, "marshal-intake.json"), []byte(`{"language":"English"}`), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if marshalOpening(root) != marshalKickoffContinue {
-			t.Fatal("fixture: intake did not change the opening")
-		}
 		got := insertBeforeKickoff(provider, root, args, []string{"--flag", "v"})
 		want := append([]string{"-x", "--flag", "v"}, cue...)
 		if strings.Join(got, "\x00") != strings.Join(want, "\x00") {
 			t.Fatalf("%s insert = %q, want %q", provider, got, want)
 		}
-		stripped, opening := stripMarshalKickoff(provider, root, args)
-		if len(cue) == 1 {
-			if opening != marshalKickoff || strings.Join(stripped, "\x00") != "-x" {
-				t.Fatalf("%s strip = %q %q", provider, stripped, opening)
-			}
-		} else if opening != "" {
-			t.Fatalf("%s strip removed a two-part cue: %q", provider, opening)
+		if stripped := dropMarshalCue(provider, args); strings.Join(stripped, "\x00") != "-x" {
+			t.Fatalf("%s drop = %q", provider, stripped)
 		}
 	}
 }
@@ -456,33 +409,28 @@ func TestMarshalSavedIntakeOpeningAllProviders(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if provider == "antigravity" {
+		// A saved intake reaches the model through the hidden channel only:
+		// no provider's launch carries an opening turn for it.
+		if turn := openingTurnArg(args); turn != "" {
+			t.Fatalf("%s launch carried an opening turn %q: %q", provider, turn, args)
+		}
+		if provider == "opencode" || provider == "antigravity" {
 			for _, a := range args {
-				if a == "--prompt-interactive" || a == marshalKickoff || a == marshalKickoffContinue || strings.Contains(a, "Uzbek") || strings.Contains(a, "MARSHAL PROTOCOL") {
-					t.Fatalf("antigravity launch carried an automatic turn or leaked intake: %q", args)
+				if strings.Contains(a, "Uzbek") || strings.Contains(a, "MARSHAL PROTOCOL") {
+					t.Fatalf("%s launch leaked intake or protocol into argv: %q", provider, args)
 				}
-			}
-		} else {
-			opening := args[len(args)-1]
-			if opening != marshalKickoffContinue {
-				t.Fatalf("%s opening = %q, want %q", provider, opening, marshalKickoffContinue)
-			}
-			if strings.Contains(opening, "Uzbek") || strings.Contains(opening, "{") || strings.Contains(opening, "MARSHAL PROTOCOL") {
-				t.Fatalf("%s visible opening leaked intake: %s", provider, opening)
 			}
 		}
 		var hidden string
 		switch provider {
 		case "codex":
-			if len(args) < 2 || args[0] != "-c" || !strings.HasPrefix(args[1], "developer_instructions=") {
+			if hidden = hiddenInstructionArg(provider, args); hidden == "" {
 				t.Fatalf("%s missing developer instructions: %q", provider, args)
 			}
-			hidden = strings.TrimPrefix(args[1], "developer_instructions=")
 		case "claude":
-			if len(args) < 2 || args[0] != "--append-system-prompt" {
+			if hidden = hiddenInstructionArg(provider, args); hidden == "" {
 				t.Fatalf("%s missing system prompt: %q", provider, args)
 			}
-			hidden = args[1]
 		default:
 			if dir == nil {
 				t.Fatalf("%s missing briefing directory", provider)
@@ -521,16 +469,9 @@ func TestMarshalLaunchWithSavedIntakeRefusesMissingProtocol(t *testing.T) {
 	}
 }
 
-// The opening cue is the person's first visible message in the provider's
-// own CLI, so it reads as a greeting, holds no quote character a launch
-// script must escape, and a saved argv from an older version, which ended
-// in "Start." or "Continue.", still has its cue recognised and stripped.
+// A saved argv from an older version, which ended in "Hello.", "Hello
+// again.", "Start." or "Continue.", still has its cue recognised and dropped.
 func TestOpeningCueIsPlainAndLegacyCuesAreRecognised(t *testing.T) {
-	for _, cue := range []string{marshalKickoff, marshalKickoffContinue} {
-		if strings.ContainsAny(cue, `'"\`) || strings.Contains(cue, "Start") || len(cue) > 20 {
-			t.Fatalf("opening cue %q", cue)
-		}
-	}
 	for _, provider := range []string{"codex", "claude", "opencode", "antigravity"} {
 		for _, legacy := range append([]string{marshalKickoff, marshalKickoffContinue}, legacyMarshalCues...) {
 			cue := marshalCueArgs(provider, legacy)
@@ -567,16 +508,16 @@ func TestRuntimeNotesCarryTheMarshalLabel(t *testing.T) {
 // launches are unchanged.
 func TestMarshalChatViewArgsTurnOffCodexTips(t *testing.T) {
 	root := t.TempDir()
-	args := append([]string{"-c", "model=x"}, marshalKickoffArgs("codex", root)...)
+	args := append([]string{"-c", "model=x"}, legacyCueArgs("codex", root)...)
 	got := marshalChatViewArgs("codex", root, args)
-	want := append([]string{"-c", "model=x", "-c", codexMarshalChatTips}, marshalKickoffArgs("codex", root)...)
+	want := append([]string{"-c", "model=x", "-c", codexMarshalChatTips}, legacyCueArgs("codex", root)...)
 	if !slices.Equal(got, want) {
 		t.Fatalf("codex view args %q, want %q", got, want)
 	}
 	if again := marshalChatViewArgs("codex", root, got); !slices.Equal(again, got) {
 		t.Fatalf("view args added twice: %q", again)
 	}
-	claude := append([]string{"--model", "x"}, marshalKickoffArgs("claude", root)...)
+	claude := append([]string{"--model", "x"}, legacyCueArgs("claude", root)...)
 	if got := marshalChatViewArgs("claude", root, claude); !slices.Equal(got, claude) {
 		t.Fatalf("claude args changed: %q", got)
 	}
@@ -584,7 +525,7 @@ func TestMarshalChatViewArgsTurnOffCodexTips(t *testing.T) {
 	if dir != nil {
 		defer dir.remove()
 	}
-	if err != nil || !codexConfigOverrides(launched, "tui.show_tooltips") || launched[len(launched)-1] != marshalKickoff {
+	if err != nil || !codexConfigOverrides(launched, "tui.show_tooltips") || openingTurnArg(launched) != "" {
 		t.Fatalf("codex Marshal launch %q err=%v", launched, err)
 	}
 }

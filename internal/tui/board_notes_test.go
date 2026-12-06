@@ -96,8 +96,14 @@ func TestFirstUseVerifyResultIsAChipAndOneActivityLine(t *testing.T) {
 	lookPath = func(string) (string, error) { return "/bin/true", nil }
 	defer func() { lookPath = execLookPath }()
 	w.loadFirstUse(context.Background())
-	if in := w.homeIn(); in.verify == "" {
-		t.Fatal("no provider waits for its check")
+	// The owner chose codex as the Marshal and it was never checked: Home
+	// offers a check of that provider, and of no other.
+	w.v2m.mu.Lock()
+	w.v2m.probe = v2Probe{Lead: "codex", Installed: map[string]bool{"codex": true, "claude": true}}
+	w.v2m.at, w.v2m.key = now, "\x00"
+	w.v2m.mu.Unlock()
+	if in := w.homeIn(); in.verify != "codex" {
+		t.Fatalf("Home offers a check of %q, want the Marshal's own codex", in.verify)
 	}
 	w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: 'y'})
 	select {

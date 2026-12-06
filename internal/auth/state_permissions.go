@@ -6,8 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
+	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
 )
@@ -35,6 +38,11 @@ type StatePermissions struct {
 	Incomplete []string
 	// FolderMode is the state folder's own permission bits as found.
 	FolderMode os.FileMode
+	// Writable are entries group or others can still write that the walk
+	// keeps as they are: inside checkpoints, whose integrity digest covers
+	// each file's mode, or another account's entry there. Left entries
+	// writable by others set LeftWritable instead.
+	Writable []string
 	// Fixed reports that Loose was tightened to owner-only. A report-only
 	// walk (InspectStatePermissions) never sets it.
 	Fixed bool
@@ -86,8 +94,15 @@ type stateWalk struct {
 	uid     uint32
 	fix     bool
 	entries int
-	report  StatePermissions
+	// kept counts the entries keptFolder looked at, apart from entries.
+	kept   int
+	report StatePermissions
 }
+
+// keptWalkMaxEntries bounds keptFolder: past it the checkouts are not
+// looked through further, and the report does not call that incomplete
+// (what matters there, a recursive chmod, shows in the first entries).
+var keptWalkMaxEntries = 50_000
 
 func walkStatePermissions(path string, fix bool) (StatePermissions, error) {
 	path = filepath.Clean(path)
@@ -312,6 +327,11 @@ func (w *stateWalk) directory(parent int, name, rel string, depth int, stat *uni
 		w.report.Loose = append(w.report.Loose, rel)
 	}
 	if depth == 1 && slices.Contains(keptModeFolders, name) {
+		// Their modes stay, but nothing in them may be writable by others:
+		// Git keeps no write bits, so in worktrees and branches a repair
+		// clears them; a checkpoint's digest covers its modes, so there
+		// they are only named.
+		w.keptFolder(dir, rel, depth, name != "checkpoints")
 		return
 	}
 	if depth >= stateWalkMaxDepth {
@@ -328,29 +348,134 @@ func (w *stateWalk) directory(parent int, name, rel string, depth int, stat *uni
 	}
 }
 
+// keptFolder walks a keptModeFolders folder for entries group or others can
+// write. With clear (worktrees, branches) a repair takes those write bits
+// off the owner's own folders and singly linked files and keeps every other
+// bit; an entry it cannot or may not change (another account's, a
+// hard-linked file, a checkpoint's) is named in Writable. Links are never
+// followed. It stops quietly at its own bound (keptWalkMaxEntries).
+func (w *stateWalk) keptFolder(dir *os.File, rel string, depth int, clear bool) {
+	if depth >= stateWalkMaxDepth {
+		return
+	}
+	names, err := dir.Readdirnames(-1)
+	if err != nil {
+		return
+	}
+	fd := int(dir.Fd())
+	for _, name := range names {
+		w.kept++
+		if w.kept > keptWalkMaxEntries {
+			return
+		}
+		child := rel + "/" + name
+		var stat unix.Stat_t
+		if err := unix.Fstatat(fd, name, &stat, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+			continue
+		}
+		kind := uint32(stat.Mode) & unix.S_IFMT
+		if kind != unix.S_IFDIR && kind != unix.S_IFREG && kind != unix.S_IFSOCK {
+			continue
+		}
+		own := stat.Uid == w.uid
+		if uint32(stat.Mode)&0o022 != 0 {
+			switch {
+			case !clear || !own || kind == unix.S_IFREG && stat.Nlink != 1:
+				w.report.Writable = append(w.report.Writable, child)
+			case !w.fix:
+				w.othersWrite(&stat)
+				w.report.Loose = append(w.report.Loose, child)
+			case w.chmodEntryMode(fd, name, &stat, uint32(stat.Mode)&0o7777&^0o022) == nil:
+				w.othersWrite(&stat)
+				w.report.Loose = append(w.report.Loose, child)
+			default:
+				w.report.Writable = append(w.report.Writable, child)
+			}
+		}
+		if kind != unix.S_IFDIR || !own {
+			continue
+		}
+		sub, err := unix.Openat(fd, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+		if err != nil {
+			continue
+		}
+		subDir := os.NewFile(uintptr(sub), child)
+		var opened unix.Stat_t
+		if err := unix.Fstat(sub, &opened); err != nil || opened.Dev != stat.Dev || opened.Ino != stat.Ino {
+			subDir.Close()
+			continue
+		}
+		w.keptFolder(subDir, child, depth+1, clear)
+		subDir.Close()
+	}
+}
+
 // chmodEntry clears the group and other bits of a file without following a
 // link; a socket becomes 0600, the one mode its clients accept (a socket a
-// recursive chmod left 0777 would otherwise stay 0700). Where the kernel has
-// no no-follow chmod, the entry is checked again and changed by name: its
-// parent is private to the owner by now, so only the owner's own processes
-// could have replaced it.
+// recursive chmod left 0777 would otherwise stay 0700).
 func (w *stateWalk) chmodEntry(dir int, name string, stat *unix.Stat_t) error {
 	mode := uint32(stat.Mode) & 0o7777 &^ 0o077
 	if uint32(stat.Mode)&unix.S_IFMT == unix.S_IFSOCK {
 		mode = 0o600
 	}
-	err := unix.Fchmodat(dir, name, mode, unix.AT_SYMLINK_NOFOLLOW)
+	return w.chmodEntryMode(dir, name, stat, mode)
+}
+
+// fchmodatNoFollow is the kernel's no-follow chmod; a test replaces it to
+// stand in for a kernel that has none.
+var fchmodatNoFollow = func(dir int, name string, mode uint32) error {
+	return unix.Fchmodat(dir, name, mode, unix.AT_SYMLINK_NOFOLLOW)
+}
+
+// chmodEntryMode sets mode on the entry stat describes, as chmodEntry does.
+// Where the kernel has no no-follow chmod (Linux before 6.6), the entry is
+// opened without following a link and changed through that descriptor, only
+// when the opened entry is still the one stat describes. It is never changed
+// by name: a checkout below worktrees or branches is written by workers, and
+// an entry swapped for a link between the check and a by-name chmod would
+// change the file the link points to, outside the folder.
+func (w *stateWalk) chmodEntryMode(dir int, name string, stat *unix.Stat_t, mode uint32) error {
+	err := fchmodatNoFollow(dir, name, mode)
 	if errors.Is(err, unix.EOPNOTSUPP) {
-		var again unix.Stat_t
-		if err = unix.Fstatat(dir, name, &again, unix.AT_SYMLINK_NOFOLLOW); err != nil {
-			return ignoreMissingStateFile(err)
-		}
-		if again.Dev != stat.Dev || again.Ino != stat.Ino || uint32(again.Mode)&unix.S_IFMT != uint32(stat.Mode)&unix.S_IFMT || again.Uid != w.uid {
-			return errLocalOwnerRefused
-		}
-		err = unix.Fchmodat(dir, name, mode, 0)
+		err = chmodEntryDescriptor(dir, name, stat, mode, w.uid)
 	}
 	return ignoreMissingStateFile(err)
+}
+
+// chmodEntryDescriptor changes the mode of the entry stat describes through
+// a descriptor opened without following a link. An entry that is no longer
+// that one (another inode, kind or owner, a file that gained a hard link, a
+// link put in its place) is refused and left as it is.
+func chmodEntryDescriptor(dir int, name string, stat *unix.Stat_t, mode, uid uint32) error {
+	same := func(fd int) error {
+		var opened unix.Stat_t
+		if err := unix.Fstat(fd, &opened); err != nil {
+			return err
+		}
+		kind := uint32(opened.Mode) & unix.S_IFMT
+		if opened.Dev != stat.Dev || opened.Ino != stat.Ino || kind != uint32(stat.Mode)&unix.S_IFMT || opened.Uid != uid || kind == unix.S_IFREG && opened.Nlink != 1 {
+			return errLocalOwnerRefused
+		}
+		return nil
+	}
+	fd, err := unix.Openat(dir, name, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_NOCTTY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err == nil {
+		defer unix.Close(fd)
+		if err := same(fd); err != nil {
+			return err
+		}
+		return unix.Fchmod(fd, mode)
+	}
+	if errors.Is(err, unix.ELOOP) || errors.Is(err, unix.EMLINK) {
+		// A link stands where the entry was.
+		return errLocalOwnerRefused
+	}
+	if errors.Is(err, unix.ENOENT) {
+		return err
+	}
+	// A socket, or a file its owner cannot read, cannot be opened for
+	// reading: the platform's path descriptor, where there is one.
+	return chmodPathDescriptor(dir, name, mode, same)
 }
 
 func chmodStateFileDescriptor(dir int, name string, uid uint32) error {
@@ -410,8 +535,12 @@ func (p StatePermissions) Notice(dirName string) string {
 		}
 	}
 	if n := len(p.Left); n > 0 {
-		parts = append(parts, fmt.Sprintf("Left %s open to others that Marshal does not change (another account's, hard-linked or unreadable): %s. For each: when it belongs to another account (an earlier sudo run), take it back with sudo chown $(id -un) <path>, then chmod go-rwx <path>; otherwise remove it, as Marshal recreates what it needs.",
+		parts = append(parts, fmt.Sprintf("Left %s open to others that Marshal does not change (another account's, hard-linked or unreadable): %s. Look at each yourself (ls -l in .marshal): one another account owns (from an earlier sudo run) needs your account as its owner again and no group or other permissions; anything else you can remove, as Marshal recreates what it needs.",
 			countEntries(n), statePermissionNames(dirName, p.Left)))
+	}
+	if n := len(p.Writable); n > 0 {
+		parts = append(parts, fmt.Sprintf("Still writable by group or others, and kept as %s (a checkpoint's digest covers each file's mode, a hard link may be a file outside the folder, or another account owns %s): %s. Remove a checkpoint you no longer need, or give it back to your account; the state folder itself is private, so no other user can reach %s.",
+			pick(n, "it is", "they are"), pick(n, "it", "them"), countEntries(n)+": "+statePermissionNames(dirName, p.Writable), pick(n, "it", "them")))
 	}
 	if n := len(p.Incomplete); n > 0 {
 		parts = append(parts, fmt.Sprintf("Could not inspect %s: %s.", pick(n, "this part of the folder", "these parts of the folder"), statePermissionNames(dirName, p.Incomplete)))
@@ -420,7 +549,7 @@ func (p StatePermissions) Notice(dirName string) string {
 }
 
 // statePermissionNames lists up to four entries under dirName, then how
-// many more.
+// many more. Each name is safe to print (stateEntryName).
 func statePermissionNames(dirName string, rel []string) string {
 	const shown = 4
 	names := make([]string, 0, shown+1)
@@ -430,12 +559,50 @@ func statePermissionNames(dirName string, rel []string) string {
 			break
 		}
 		if r == "." {
-			names = append(names, dirName)
+			names = append(names, stateEntryName(dirName))
 		} else {
-			names = append(names, dirName+"/"+r)
+			names = append(names, stateEntryName(dirName+"/"+r))
 		}
 	}
 	return strings.Join(names, ", ")
+}
+
+// stateEntryNameMax caps a printed entry name, in runes.
+const stateEntryNameMax = 120
+
+// stateEntryName is a file name found in the state folder as the notice
+// prints it to the owner's terminal and to marshal doctor: anything in
+// .marshal may name a file (the Marshal chat writes in two of its folders),
+// so a name is cut to stateEntryNameMax runes and, when it holds a space, a
+// quote, a control or format character (a terminal escape, a carriage
+// return, a direction override) or bytes that are not UTF-8, printed as a
+// Go-quoted string whose escapes show those bytes instead of sending them.
+func stateEntryName(name string) string {
+	cut := ""
+	if utf8.RuneCountInString(name) > stateEntryNameMax {
+		n := 0
+		for i := range name {
+			if n == stateEntryNameMax {
+				name = name[:i]
+				break
+			}
+			n++
+		}
+		cut = "…"
+	}
+	plain := utf8.ValidString(name)
+	for _, r := range name {
+		if !plain {
+			break
+		}
+		if r == ' ' || r == '"' || r == '\\' || r == '\'' || !strconv.IsGraphic(r) || unicode.Is(unicode.Cf, r) {
+			plain = false
+		}
+	}
+	if !plain {
+		name = strconv.Quote(name)
+	}
+	return name + cut
 }
 
 func countEntries(n int) string {

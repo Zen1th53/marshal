@@ -89,8 +89,11 @@ func TestQuitAsksWhileWorkRunsOutsideTmux(t *testing.T) {
 		t.Fatal("Esc left the quit question open")
 	}
 	w.handleTerminalKey(ctx, runeKey('q'))
-	if !w.handleTerminalKey(ctx, runeKey('s')) {
-		t.Fatal("s on the quit question did not stop everything")
+	if w.handleTerminalKey(ctx, runeKey('s')) {
+		t.Fatal("s alone stopped everything; it only asks again")
+	}
+	if !w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter}) {
+		t.Fatal("s then Enter on the quit question did not stop everything")
 	}
 }
 
@@ -130,6 +133,55 @@ func TestQuitDetachIsTheDefaultInTmux(t *testing.T) {
 		if w.commandExitRequested() {
 			t.Fatal("detach asked the workspace to exit")
 		}
+	}
+}
+
+// Leaving with q and Enter while the Marshal chat is open gives the keys back
+// to the chat, after the detach: q is a Board key, so the keys were on the
+// Board, and the next `marshal` used to find them there with the chat on
+// screen. With another terminal still attached the shared focus stays put.
+func TestQuitDetachReturnsKeysToTheOpenChat(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		clients string
+		chat    bool
+		want    bool
+	}{
+		{"chat open, last terminal", `100\t/dev/ttys001\n`, true, true},
+		{"chat open, another terminal stays", `100\t/dev/ttys001\n300\t/dev/ttys002\n`, true, false},
+		{"no chat", `100\t/dev/ttys001\n`, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := quitTestWorkspace(t)
+			log := quitFakeTmux(t, w, tc.clients)
+			addQuitTestWorker(w)
+			if tc.chat {
+				w.tmuxMu.Lock()
+				w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", provider: "codex", paneID: "%7", state: "working"}
+				w.tmuxMu.Unlock()
+				w.dock.mu.Lock()
+				w.dock.pane, w.dock.board = "%7", "%1"
+				w.dock.mu.Unlock()
+			}
+			ctx := context.Background()
+			w.handleTerminalKey(ctx, runeKey('q'))
+			if kind, _ := w.quitAsking(); kind != quitAskDetach {
+				t.Fatalf("quit question %v, want detach", kind)
+			}
+			w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter})
+			got := readLog(t, log)
+			detach := strings.Index(got, "detach-client -t ")
+			focus := strings.Index(got, "select-pane -t %7")
+			if detach < 0 {
+				t.Fatalf("no detach:\n%s", got)
+			}
+			if tc.want && focus < detach {
+				t.Fatalf("the keys were not returned to the chat after the detach:\n%s", got)
+			}
+			if !tc.want && strings.Contains(got, "select-pane") {
+				t.Fatalf("the focus moved:\n%s", got)
+			}
+		})
 	}
 }
 
@@ -220,8 +272,10 @@ func TestQuitNamesAnOpenProviderSessionNotWork(t *testing.T) {
 }
 
 // A run that only waits, its task queued with no worker on it, is not work
-// running: q with only the chat open quits at once.
-func TestQuitAtOnceWhenTheRunOnlyWaits(t *testing.T) {
+// running, but it is open: q asks before it ends the run's Marshal chat, and
+// says the run waits instead of "Work is still running". A single q used to
+// end a Manual session whose task waited for review.
+func TestQuitAsksWhenTheRunOnlyWaits(t *testing.T) {
 	w := quitTestWorkspace(t)
 	w.mu.Lock()
 	w.state.Marshal = &MarshalPanel{RunID: "run-1", State: marshal.Approved, Tasks: []MarshalTaskRow{{ID: "order-1", State: marshal.Queued}}}
@@ -229,9 +283,23 @@ func TestQuitAtOnceWhenTheRunOnlyWaits(t *testing.T) {
 	if w.workRunning() {
 		t.Fatal("a queued task with no worker counts as work running")
 	}
-	if !w.handleTerminalKey(context.Background(), runeKey('q')) {
-		t.Fatal("q with nothing running did not quit")
+	if w.handleTerminalKey(context.Background(), runeKey('q')) {
+		t.Fatal("q quit at once while a run is open")
 	}
+	kind, hold := w.quitAsking()
+	if s := quitAskStatus(kind, hold); !hold.openRun || strings.Contains(s, "Work is still running") || !strings.Contains(s, "The run is open") {
+		t.Fatalf("quit question %q %+v", s, hold)
+	}
+	w.closeQuitAsk()
+	w.mu.Lock()
+	w.state.Marshal.State = marshal.Closed
+	w.mu.Unlock()
+	if !w.handleTerminalKey(context.Background(), runeKey('q')) {
+		t.Fatal("q with the run closed and nothing running did not quit")
+	}
+	w.mu.Lock()
+	w.state.Marshal.State = marshal.Approved
+	w.mu.Unlock()
 	w.mu.Lock()
 	w.state.Marshal.Tasks[0].State = marshal.Dispatched
 	w.mu.Unlock()

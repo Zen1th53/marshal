@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -34,7 +35,7 @@ func TestAE1SourceDiscoveryIsReadOnlyAndBounded(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 0; i < 129; i++ {
-		if err := os.WriteFile(filepath.Join(root, string(rune('A'+i))+".txt"), nil, 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(root, fmt.Sprintf("entry-%03d.txt", i)), nil, 0600); err != nil {
 			t.Fatal(err)
 		}
 	}

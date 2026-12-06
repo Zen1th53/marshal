@@ -126,7 +126,7 @@ func (m *MarshalCLI) turn(ctx context.Context, prompt, schema string, out any) e
 	// Resolve and record outside folders before the sealed turn starts: the
 	// evidence write must not happen inside the required-context window.
 	var outsideArgs []string
-	if m.Provider == "claude" {
+	if m.Provider == "claude" || m.Provider == "agy" {
 		outsideArgs = m.outsideReadDirArgs(ctx, base)
 	}
 	var finishContext func() error
@@ -164,6 +164,9 @@ func (m *MarshalCLI) turn(ctx context.Context, prompt, schema string, out any) e
 	switch m.Provider {
 	case "claude":
 		args = []string{"-p", prompt, "--output-format", "json", "--json-schema", schema, "--restricted"}
+		if id := m.turnModel(ctx); id != "" {
+			args = append(args, "--model", id)
+		}
 		if m.ConversationID != "" {
 			args = append(args, "--resume", m.ConversationID)
 		}
@@ -184,6 +187,12 @@ func (m *MarshalCLI) turn(ctx context.Context, prompt, schema string, out any) e
 		if m.ConversationID != "" {
 			args = append(args, "--conversation", m.ConversationID)
 		}
+		// The final check's proof files sit in a temporary folder outside
+		// the project. agy's headless mode denies read_file outside its
+		// workspace, so every final check on agy failed with "read_file
+		// permission denied"; the folders the prompt names are added to
+		// its workspace, as for Claude.
+		args = append(args, agyAddDirArgs(outsideArgs)...)
 	case "codex":
 		file, err := os.CreateTemp("", "marshal-model-schema-*.json")
 		if err != nil {
@@ -197,10 +206,14 @@ func (m *MarshalCLI) turn(ctx context.Context, prompt, schema string, out any) e
 		if err = file.Close(); err != nil {
 			return err
 		}
+		var modelFlag []string
+		if id := m.turnModel(ctx); id != "" {
+			modelFlag = []string{"-m", id}
+		}
 		if m.ConversationID == "" {
-			args = []string{"exec", "--json", "-s", "read-only", "--output-schema", file.Name(), "-"}
+			args = append(append([]string{"exec"}, modelFlag...), "--json", "-s", "read-only", "--output-schema", file.Name(), "-")
 		} else {
-			args = []string{"exec", "resume", "--json", "-c", `sandbox_mode="read-only"`, "--output-schema", file.Name(), m.ConversationID, "-"}
+			args = append(append([]string{"exec", "resume"}, modelFlag...), "--json", "-c", `sandbox_mode="read-only"`, "--output-schema", file.Name(), m.ConversationID, "-")
 		}
 	default:
 		var ok bool
@@ -480,7 +493,7 @@ func (m *MarshalCLI) draft(ctx context.Context, goal, planningContext string) (M
 		planningContext = "\n" + planningContext
 	}
 	var proposal marshalTaskProposal
-	err := m.turn(ctx, "Return JSON tasks for this goal. Use only worker names from "+strings.Join(offered, ", ")+". "+MarshalTaskDecomposition+marshalDraftTaskPolicy()+" Each task declares type change, inspection, or verification. Change tasks must produce a change; inspection and verification may have an unchanged result only with complete passing evidence. Each task needs a unique short id, precise acceptance criteria, exact files to change, dependencies, and executable checks with explicit command and criteria fields: copy each criterion string verbatim from the task criteria into the checks that prove it; cover every criterion without paraphrasing. "+MarshalCheckContract+"Instructions must refer to the runtime-assigned worktree, never hardcode this checkout path; file tools may use absolute paths inside that assigned worktree, and must carry instructions (purpose, approach, what to leave alone) and an expected output. A worker sees only its own task, never this goal or conversation: make each task self-contained, naming where the relevant code lives and the contract it must keep, and use the project's own build, test and lint commands as its checks. Each task sets control strict when the worker must follow its instructions exactly, otherwise free. Draft the tasks only; do not perform them. Keep tasks small. Goal: "+goal+planningContext, marshalDraftSchema, &proposal)
+	err := m.turn(ctx, "Return JSON tasks for this goal. Use only worker names from "+strings.Join(offered, ", ")+". "+MarshalTaskDecomposition+marshalDraftTaskPolicy()+" Each task declares type change, inspection, or verification. Change tasks must produce a change; inspection and verification may have an unchanged result only with complete passing evidence. Each task needs a unique short id, precise acceptance criteria, exact files to change, dependencies, components (the ids of the accepted architecture parts the task builds, exactly as the architecture spells them; [] when there is no accepted architecture or no part fits), and executable checks with explicit command and criteria fields: copy each criterion string verbatim from the task criteria into the checks that prove it; cover every criterion without paraphrasing. "+MarshalCheckContract+"Instructions must refer to the runtime-assigned worktree, never hardcode this checkout path; file tools may use absolute paths inside that assigned worktree, and must carry instructions (purpose, approach, what to leave alone) and an expected output. A worker sees only its own task, never this goal or conversation: make each task self-contained, naming where the relevant code lives and the contract it must keep, and use the project's own build, test and lint commands as its checks. Each task sets control strict when the worker must follow its instructions exactly, otherwise free. Draft the tasks only; do not perform them. Keep tasks small. Goal: "+goal+planningContext, marshalDraftSchema, &proposal)
 	if err != nil {
 		return MarshalDraft{}, err
 	}
@@ -572,6 +585,30 @@ type marshalProposedCheck struct {
 // assign tasks to.
 func MarshalWorkers(provider string) []string {
 	return (&MarshalCLI{Provider: provider}).assignableWorkers()
+}
+
+// agyAddDirArgs turns the "--add-dir=<folder>" form used for Claude into
+// agy's "--add-dir <folder>" pairs.
+func agyAddDirArgs(claudeStyle []string) []string {
+	var args []string
+	for _, arg := range claudeStyle {
+		if dir, ok := strings.CutPrefix(arg, "--add-dir="); ok && dir != "" {
+			args = append(args, "--add-dir", dir)
+		}
+	}
+	return args
+}
+
+// draftComponentIDs keeps the architecture part ids of a proposed task's
+// components, in order and once each, and drops anything else.
+func draftComponentIDs(components []string) []string {
+	var kept []string
+	for _, id := range components {
+		if marshalIdentifier(id) && !slices.Contains(kept, id) {
+			kept = append(kept, id)
+		}
+	}
+	return kept
 }
 
 // AGYAssignable reports whether the Marshal may give a task to agy in this
@@ -795,13 +832,13 @@ func (m *MarshalCLI) materializeWithMode(proposal marshalTaskProposal, planID st
 			}
 			return MarshalDraft{}, rejectDraft(err, at("checks"), "required: give at least one executable check")
 		}
-		componentSeen := make(map[string]bool, len(item.Components))
-		for j, id := range item.Components {
-			if !marshalIdentifier(id) || componentSeen[id] {
-				return MarshalDraft{}, rejectDraft(fmt.Errorf("invalid architecture part %q in task %q", id, item.ID), at(fmt.Sprintf("components[%d]", j)), "not an architecture part identifier, or repeated")
-			}
-			componentSeen[id] = true
-		}
+		// components names accepted architecture parts by id. A planner
+		// with no accepted architecture filled it with free text such as
+		// "todo JSON persistence", and refusing the whole draft for that
+		// made every Manual tasks stage fail. A name that is not a part id,
+		// or a repeat, is dropped: the task is then tied to the parts that
+		// own its files, as a task with no components always was.
+		item.Components = draftComponentIDs(item.Components)
 		mode := item.Mode
 		if mode == "" {
 			mode = marshal.Native
@@ -969,8 +1006,19 @@ func (m *MarshalCLI) turnModel(ctx context.Context) string {
 			return id
 		}
 	}
-	if m.Provider == "opencode" {
+	switch m.Provider {
+	case "opencode":
 		return m.runtime.OpenCodeModel(ctx)
+	case "claude":
+		// The owner's chosen model, as the chat runs it, for a surface that
+		// names none.
+		if pref, err := m.runtime.ClaudeModelPreference(ctx); err == nil {
+			return strings.TrimSpace(pref.Model)
+		}
+	case "codex":
+		if pref, err := m.runtime.CodexModelPreference(ctx); err == nil {
+			return strings.TrimSpace(pref.Model)
+		}
 	}
 	return ""
 }

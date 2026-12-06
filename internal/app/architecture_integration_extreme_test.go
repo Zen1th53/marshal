@@ -49,6 +49,10 @@ func TestUnreadableImportsBlockAutoHandInOnly(t *testing.T) {
 	}
 	// Once the file reads, the hidden import is an ordinary forbidden use.
 	writeRepoFile(t, dir, "internal/store/q.py", "X = 1\nfrom internal.api import h\n")
+	// The import names a Python module the commit holds; a Python import of
+	// a directory with no Python in it is not a use.
+	writeRepoFile(t, dir, "internal/api/h.py", "")
+	gitTest(t, dir, "add", "internal/api/h.py")
 	gitTest(t, dir, "commit", "-am", "readable")
 	fixed := gitTest(t, dir, "rev-parse", "HEAD")
 	err = autoHandIn(t, s, task, marshal.HandIn{BaseCommit: base, ResultCommit: fixed, FilesTouched: []string{"internal/store/q.py"}})
@@ -58,10 +62,11 @@ func TestUnreadableImportsBlockAutoHandInOnly(t *testing.T) {
 }
 
 // The gates read the same languages as the engine, whatever the case of the
-// extension, and skip the trees the whole-tree check skips.
+// extension, and skip the non-source trees the whole-tree check skips. A
+// build or dot-directory can hold real code, so its imports are read.
 func TestGatesReadEveryEngineLanguage(t *testing.T) {
 	got := architectureCodeFiles([]string{"web/App.TSX", "web/x.svelte", "a/b.MTS", "docs/x.md", "lib/y.rs", ".marshal/z.go", "pkg/testdata/broken.go", "vendor/v/v.go", "web/node_modules/m/i.js", ".github/x.py", "build/gen.ts"})
-	if strings.Join(got, ",") != "a/b.MTS,web/App.TSX,web/x.svelte" {
+	if strings.Join(got, ",") != ".github/x.py,a/b.MTS,build/gen.ts,web/App.TSX,web/x.svelte" {
 		t.Fatalf("code files = %v", got)
 	}
 }

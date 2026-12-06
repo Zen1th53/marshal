@@ -5,6 +5,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"github.com/Zen1th53/marshal/internal/projectcontext"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -104,7 +105,7 @@ func TestProjectContractMCPMeasuresCompleteEscapedResponse(t *testing.T) {
 	if len(result) >= 3072 {
 		t.Fatal("fixture must fit raw parent projection but overflow escaped stdio")
 	}
-	params := json.RawMessage(`{"name":"marshal_project_contract_inventory","arguments":{"limit":1}}`)
+	params := json.RawMessage(`{"name":"marshal_project_contract_read","arguments":{"limit":1}}`)
 	response := srv.handleStdioRequest(t.Context(), jsonRPCRequest{ID: "unicode-\u4e16\u754c", Method: "tools/call", Params: params})
 	if response.Error == nil || response.Result != nil {
 		t.Fatal("escaped oversized inspection was returned as success")
@@ -147,10 +148,22 @@ func TestNativePlanningMCPAloneUsesCompleteContextWireBudget(t *testing.T) {
 	if err != nil || response.Error != nil || len(frame)+1 <= 4096 || len(frame)+1 > 32<<10 {
 		t.Fatalf("complete native context did not pass bounded wire: bytes=%d err=%v rpc=%+v", len(frame)+1, err, response.Error)
 	}
-	inventoryParams := json.RawMessage(`{"name":"marshal_project_contract_inventory","arguments":{"limit":1}}`)
-	response = srv.handleStdioRequest(t.Context(), jsonRPCRequest{ID: "large-context", Method: "tools/call", Params: inventoryParams})
+	readParams := json.RawMessage(`{"name":"marshal_project_contract_read","arguments":{"limit":1}}`)
+	response = srv.handleStdioRequest(t.Context(), jsonRPCRequest{ID: "large-context", Method: "tools/call", Params: readParams})
 	if response.Error == nil || response.Result != nil {
 		t.Fatal("shared contract page budget was widened")
+	}
+	// The inventory has its own page wire bound: a page this size fits it,
+	// and one past projectcontext.InventoryWireBytes does not.
+	inventoryParams := json.RawMessage(`{"name":"marshal_project_contract_inventory","arguments":{"limit":1}}`)
+	response = srv.handleStdioRequest(t.Context(), jsonRPCRequest{ID: "large-context", Method: "tools/call", Params: inventoryParams})
+	if response.Error != nil || response.Result == nil {
+		t.Fatalf("inventory page within its wire bound refused: %+v", response.Error)
+	}
+	result, _ = json.Marshal(map[string]string{"context": strings.Repeat("x", projectcontext.InventoryWireBytes)})
+	response = srv.handleStdioRequest(t.Context(), jsonRPCRequest{ID: "large-context", Method: "tools/call", Params: inventoryParams})
+	if response.Error == nil || response.Result != nil {
+		t.Fatal("inventory page past its wire bound returned as success")
 	}
 	result, _ = json.Marshal(map[string]string{"context": strings.Repeat("x", 33<<10)})
 	response = srv.handleStdioRequest(t.Context(), jsonRPCRequest{ID: "large-context", Method: "tools/call", Params: contextParams})

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/Zen1th53/marshal/internal/memory/importer"
 )
 
 // Requirements cards: the a–h project requirements the Marshal fills from the
@@ -254,16 +256,66 @@ func (w *Workspace) confirmRequirements() {
 		w.setOutput("Answer the blank lines first; the Marshal asks them one at a time.", false)
 		return
 	}
-	texts := reqTexts(card.Lines)
+	w.settleRequirements(reqTexts(card.Lines))
+	w.sayToMarshal(w.workers.context(), "confirm all")
+	w.RecordActivity("You confirmed the requirements.")
+	w.offerDeferredArchitecture()
+}
+
+// settleRequirements records texts as the requirements the owner confirmed
+// and closes the card.
+func (w *Workspace) settleRequirements(texts [8]string) {
 	w.req.mu.Lock()
 	w.req.confirmed = &texts
 	w.req.mu.Unlock()
 	w.recordRequirementsConfirmed(texts)
 	w.recordProposalCardLatest("requirements")
 	w.clearReq()
-	w.sayToMarshal(w.workers.context(), "confirm all")
-	w.RecordActivity("You confirmed the requirements.")
+}
+
+// noteRequirementsConfirmedInChat closes the open requirements card when
+// the owner confirmed it in the Marshal chat: the Marshal asks there for
+// the words "confirm all", the same words the card's own Enter sends. A
+// live trial confirmed in the chat and was then asked again by the card,
+// whose Enter sent "confirm all" a second time. The bound chat's consumer
+// calls it with a transcript or a batch of new messages; a transcript read
+// again whole confirms nothing new, since only an owner turn written after
+// the card was shown counts, and only for a card with every line filled.
+// Nothing is sent to the chat: the owner already said it there.
+func (w *Workspace) noteRequirementsConfirmedInChat(tr importer.SessionTranscript) {
+	card := w.currentReq()
+	if card == nil || card.filled() < 8 {
+		return
+	}
+	said := false
+	for _, m := range tr.Messages {
+		if m.Role == "user" && (m.Kind == "" || m.Kind == importer.MessageKindText) && m.Timestamp.After(card.At) && saysConfirmAll(m.Content) {
+			said = true
+			break
+		}
+	}
+	if !said {
+		return
+	}
+	texts := reqTexts(card.Lines)
+	// The card may have been replaced since it was read: only the card the
+	// owner answered is settled.
+	w.req.mu.Lock()
+	same := w.req.card != nil && reqTexts(w.req.card.Lines) == texts && w.req.card.At.Equal(card.At)
+	w.req.mu.Unlock()
+	if !same {
+		return
+	}
+	w.settleRequirements(texts)
+	w.RecordActivity("You confirmed the requirements in the chat.")
 	w.offerDeferredArchitecture()
+}
+
+// saysConfirmAll reports whether an owner turn is the confirmation the
+// requirements card asks for: the words "confirm all" and nothing else.
+func saysConfirmAll(text string) bool {
+	text = strings.ToLower(strings.Join(strings.Fields(text), " "))
+	return strings.TrimRight(text, ".! ") == "confirm all"
 }
 
 // beginRequirementsEdit prefills the composer with the chosen line's current

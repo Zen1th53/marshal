@@ -1,5 +1,5 @@
 // Marshal Web Board: the owner's interface to the Board, in sections (Home,
-// Work, Architecture, Team, Activity, Settings) behind hash routes, so Back
+// Work, Architecture, Memory, Team, Activity, Settings) behind hash routes, so Back
 // and deep links (#work/<task>) work. When the Board waits for the owner, the
 // card with its buttons is at the top of Home and the "From you" pill links
 // to it; a click presses that button on the Board (POST /api/act with the
@@ -156,7 +156,7 @@
   }
 
   // ---- routes -------------------------------------------------------------
-  var sections = ["home", "work", "architecture", "team", "activity", "settings"];
+  var sections = ["home", "work", "architecture", "memory", "team", "activity", "settings"];
   var route = { name: "home", task: "" };
   function readRoute() {
     var h = decodeURIComponent((location.hash || "").replace(/^#/, ""));
@@ -170,7 +170,7 @@
     Array.prototype.forEach.call(document.querySelectorAll("a.nav"), function (a) {
       if (a.dataset.route === route.name) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
     });
-    var titles = { home: "Home", work: "Work", architecture: "Architecture", team: "Team", activity: "Activity", settings: "Settings" };
+    var titles = { home: "Home", work: "Work", architecture: "Architecture", memory: "Memory", team: "Team", activity: "Activity", settings: "Settings" };
     titleRoute = titles[route.name];
     if (frame) render(frame);
     if (focus) {
@@ -1756,6 +1756,241 @@
     });
   }
 
+  // ---- Memory ------------------------------------------------------------------
+  // The owner's project memory: read through GET /api/memory and
+  // /api/memory/record, changed only through the previewed and confirmed
+  // memory/* commands. Record text is untrusted: it is written with
+  // textContent only.
+  var memCategories = ["decision", "requirement", "preference", "architecture", "done", "note"];
+  var memState = { category: "", view: "active", q: "", entries: [], next: "", counts: null, selected: "", record: null, shown: false, seq: 0, timer: null };
+  var memLabels = { confirm: "Confirm as owner memory", edit: "Edit", reject: "Reject", tombstone: "Tombstone" };
+  var memChurn = "Changing confirmed memory makes the accepted project contract out of date; the Marshal resubmits it and you accept it again before work continues.";
+  var memBodyMax = 16384, memTitleMax = 256, memReasonMax = 2000;
+  function memBytes(text) { return new TextEncoder().encode(String(text || "")).length; }
+  function memStatus(e) {
+    if (e.lifecycle === "candidate") return { text: "Candidate", tone: "info" };
+    if (e.lifecycle === "durable" || e.lifecycle === "verified") {
+      if (e.authority === "operator" || e.authority === "policy") return { text: "Confirmed", tone: "ok" };
+      return { text: "Awaiting", tone: "warn" };
+    }
+    return { text: cap(e.lifecycle || "unknown"), tone: "muted" };
+  }
+  function memBadge(text, tone) { var b = el("span", "chip mem-badge" + (tone ? " " + toneClass(tone) : ""), text); return b; }
+  function memCapability(op) {
+    return ((frame && frame.settingsActions || {}).capabilities || []).find(function (c) { return c.target.kind === "memory" && c.target.id === "project" && c.op === op; });
+  }
+  function memQuery(after) {
+    var p = ["view=" + encodeURIComponent(memState.view), "limit=25"];
+    if (memState.category) p.push("category=" + encodeURIComponent(memState.category));
+    if (memState.q) p.push("q=" + encodeURIComponent(memState.q));
+    if (after) p.push("after=" + encodeURIComponent(after));
+    return "/api/memory?" + p.join("&");
+  }
+  function memLoad(more) {
+    var seq = ++memState.seq;
+    setText("mem-notice", more ? "Reading more…" : "Reading project memory…");
+    return evGet(memQuery(more ? memState.next : "")).then(function (r) {
+      if (seq !== memState.seq) return;
+      if (!r.ok) {
+        setText("mem-notice", r.code === 503 ? "Project memory is not available in this session." : r.code === 401 ? "This Board session has expired; open a new link." : "Project memory could not be read.");
+        return;
+      }
+      setText("mem-notice", "");
+      memState.entries = more ? memState.entries.concat(r.d.entries || []) : (r.d.entries || []);
+      memState.next = r.d.next || "";
+      memState.counts = r.d.counts || null;
+      memDrawCounts(); memDrawList();
+    }).catch(function () { if (seq === memState.seq) setText("mem-notice", "Project memory could not be read."); });
+  }
+  function memDrawCounts() {
+    var c = memState.counts;
+    if (!c) { setText("mem-counts", ""); show("mem-warn", false); return; }
+    var m = c.mandatory || {};
+    setText("mem-counts", plural(c.confirmed || 0, "confirmed record") + " · " + (c.awaiting_confirmation || 0) + " awaiting your confirmation · " +
+      plural(c.candidates || 0, "saved candidate") + " (one still waiting for its decision card on the Board is not counted) · owner-confirmed memory uses about " + (m.percent || 0) + "% of what one plan can carry (estimate)" + (c.healthy === false ? " · not healthy" : ""));
+    var warn = (c.warnings || []).concat(c.problems || []);
+    setText("mem-warn", warn.join(" "));
+    show("mem-warn", warn.length > 0);
+    var awaiting = c.awaiting_confirmation || 0;
+    setText("n-memory-count", awaiting ? String(awaiting) : "");
+    $("n-memory").querySelector(".dot").hidden = !awaiting;
+    setText("mem-sum", awaiting ? plural(awaiting, "record waits", "records wait") + " for your confirmation" : "");
+    var cats = clear($("mem-cats"));
+    [""].concat(memCategories).forEach(function (name) {
+      var b = el("button", "", name ? cap(name) : "All"); b.type = "button";
+      b.setAttribute("aria-pressed", String(memState.category === name));
+      var n = name ? ((c.by_category || {})[name] || 0) : null;
+      if (n !== null) b.appendChild(el("span", "n", String(n)));
+      b.onclick = function () { memState.category = name; memLoad(false); };
+      cats.appendChild(b);
+    });
+  }
+  function memDrawList() {
+    var list = clear($("mem-list"));
+    memState.entries.forEach(function (e) {
+      var li = el("li", "mem-row" + (e.id === memState.selected ? " sel" : ""));
+      var b = el("button", "mem-open"); b.type = "button";
+      b.setAttribute("aria-label", "Open " + e.id + ": " + e.title);
+      var head = el("span", "mem-head");
+      head.appendChild(el("b", "", e.title || e.id));
+      var st = memStatus(e);
+      head.appendChild(memBadge(e.category || "note"));
+      head.appendChild(memBadge(st.text, st.tone));
+      if (e.mandatory) head.appendChild(memBadge("mandatory", "vio"));
+      b.appendChild(head);
+      if (e.snippet) b.appendChild(el("span", "mem-snip muted", e.snippet));
+      b.appendChild(el("span", "faint", e.id + " · " + ago(e.updatedAt)));
+      b.onclick = function () { memOpen(e.id); };
+      li.appendChild(b); list.appendChild(li);
+    });
+    show("mem-empty", memState.entries.length === 0);
+    show("mem-more", !!memState.next);
+  }
+  function memOpen(id) {
+    memState.selected = id;
+    memDrawList();
+    setText("mem-notice", "Reading " + id + "…");
+    return evGet("/api/memory/record?id=" + encodeURIComponent(id)).then(function (r) {
+      if (memState.selected !== id) return;
+      if (!r.ok) { setText("mem-notice", r.code === 404 ? id + " is gone or not visible to you." : "The record could not be read."); memState.record = null; show("mem-detail", false); return; }
+      setText("mem-notice", "");
+      memState.record = r.d;
+      memDrawRecord();
+    }).catch(function () { setText("mem-notice", "The record could not be read."); });
+  }
+  function memDrawRecord() {
+    var rec = memState.record;
+    show("mem-detail", !!rec);
+    if (!rec) return;
+    setText("mem-title", rec.title || rec.id);
+    var badges = clear($("mem-badges")), st = memStatus(rec);
+    badges.appendChild(memBadge(rec.category || "note"));
+    badges.appendChild(memBadge(st.text, st.tone));
+    if (rec.mandatory) badges.appendChild(memBadge("mandatory" + (rec.mandatoryClass ? " · " + rec.mandatoryClass : ""), "vio"));
+    badges.appendChild(el("span", "faint", " " + rec.id + " · revision " + rec.revision + " · " + plural(rec.bodyBytes || memBytes(rec.body), "byte")));
+    $("mem-body").textContent = rec.body || "";
+    var dl = clear($("mem-prov"));
+    kv(dl, "Source", [rec.sourceKind, rec.sourceReference].filter(Boolean).join(" · "));
+    kv(dl, "Provider", rec.provider);
+    kv(dl, "Session", rec.sessionId);
+    kv(dl, "Run", rec.runId);
+    kv(dl, "Commit", [rec.headCommit, rec.branchName].filter(Boolean).join(" · "));
+    kv(dl, "Created", when(rec.createdAt));
+    kv(dl, "Observed", when(rec.observedAt));
+    kv(dl, "Verified", when(rec.lastVerifiedAt));
+    kv(dl, "Confirmed by", rec.confirmedBy);
+    kv(dl, "Evidence", plural(rec.evidenceCount || 0, "reference"));
+    kv(dl, "Supersedes", (rec.supersedes || []).join(", "));
+    kv(dl, "Superseded by", (rec.supersededBy || []).join(", "));
+    kv(dl, "Tombstone reason", rec.tombstoneReason);
+    var acts = clear($("mem-acts"));
+    clear($("mem-form"));
+    (rec.actions || []).forEach(function (op) {
+      var c = memCapability("memory/" + op);
+      if (!c) return;
+      var b = el("button", op === "reject" || op === "tombstone" ? "ghost danger" : "ghost", memLabels[op] || op); b.type = "button";
+      b.onclick = function () { memForm(op, c, rec); };
+      acts.appendChild(b);
+    });
+    if (!acts.firstChild && (rec.actions || []).length) acts.appendChild(el("p", "muted", "Changing memory needs the local owner's authority, which this Board session does not have."));
+  }
+  // memBindingHint says which confirmed categories reach workers as binding
+  // memory, before the owner confirms or edits.
+  var memBindingHint = "Workers get decisions, requirements and preferences in their brief as binding owner memory. A confirmed note, done item or architecture record is not sent to them that way; choose decision, requirement or preference to bind workers.";
+  function memCategorySelect(current, label) {
+    var sel = el("select"); sel.setAttribute("aria-label", label);
+    var keep = el("option", "", "Keep " + (current || "note")); keep.value = ""; sel.appendChild(keep);
+    memCategories.forEach(function (name) { if (name === current) return; var o = el("option", "", cap(name)); o.value = name; sel.appendChild(o); });
+    return sel;
+  }
+  // memoryRequest is the bound memory/* command for one record: the record's
+  // revision and digest are its compare-and-set.
+  function memoryRequest(c, rec, extra) {
+    var body = newSettingRequest(c, "");
+    body.payload = Object.assign({ key: rec.id, memoryRevision: rec.revision, memoryDigest: rec.contentDigest }, extra);
+    Object.keys(body.payload).forEach(function (k) { if (body.payload[k] === "" || body.payload[k] === undefined) delete body.payload[k]; });
+    return body;
+  }
+  function memoryConfirm(c, rec, category, rationale) {
+    previewSetting(memoryRequest(c, rec, { category: category, reason: rationale }));
+  }
+  function memForm(op, c, rec) {
+    var form = clear($("mem-form")), confirmed = memState.counts && memState.counts.confirmed > 0;
+    clear($("memory-confirm"));
+    form.appendChild(el("h3", "lbl", memLabels[op] || op));
+    if ((rec.mandatory || confirmed) && op !== "reject") form.appendChild(el("p", "tone-warn", memChurn));
+    var go = el("button", "", "Preview"); go.type = "button";
+    if (op === "confirm" || op === "edit") form.appendChild(el("p", "muted", memBindingHint));
+    if (op === "confirm") {
+      var cat = memCategorySelect(rec.category, "Category"); form.appendChild(cat);
+      var why = el("input"); why.placeholder = "Why (optional)"; why.maxLength = memReasonMax; why.setAttribute("aria-label", "Confirm rationale"); form.appendChild(why);
+      go.onclick = function () { memoryConfirm(c, rec, cat.value, why.value.trim()); };
+    } else if (op === "edit") {
+      var title = el("input"); title.value = rec.title || ""; title.maxLength = memTitleMax; title.setAttribute("aria-label", "Title"); form.appendChild(title);
+      var text = el("textarea"); text.value = rec.body || ""; text.maxLength = memBodyMax; text.rows = 12; text.setAttribute("aria-label", "Body"); form.appendChild(text);
+      var counter = el("p", "faint");
+      var count = function () {
+        var n = memBytes(text.value), t = memBytes(title.value);
+        counter.textContent = n + " / " + memBodyMax + " bytes" + (t > memTitleMax ? " · title too long" : "");
+        counter.className = n > memBodyMax || t > memTitleMax ? "tone-bad" : "faint";
+        go.disabled = n > memBodyMax || t > memTitleMax || !text.value.trim() || !title.value.trim();
+      };
+      text.oninput = count; title.oninput = count;
+      form.appendChild(counter);
+      var ecat = memCategorySelect(rec.category, "Category"); form.appendChild(ecat);
+      var ewhy = el("input"); ewhy.placeholder = "Why (optional)"; ewhy.maxLength = memReasonMax; ewhy.setAttribute("aria-label", "Edit rationale"); form.appendChild(ewhy);
+      form.appendChild(el("p", "muted", "An edit saves a new owner-confirmed record that supersedes " + rec.id + "."));
+      go.onclick = function () { previewSetting(memoryRequest(c, rec, { title: title.value.trim(), body: text.value.trim(), category: ecat.value, reason: ewhy.value.trim() })); };
+      count();
+    } else {
+      var reason = el("input"); reason.maxLength = memReasonMax;
+      reason.placeholder = op === "tombstone" ? "Reason (required)" : "Reason (optional)";
+      reason.setAttribute("aria-label", op === "tombstone" ? "Tombstone reason" : "Reject reason"); form.appendChild(reason);
+      go.onclick = function () {
+        if (op === "tombstone" && !reason.value.trim()) { feedback("bad", "Say why this memory is tombstoned."); return; }
+        previewSetting(memoryRequest(c, rec, { reason: reason.value.trim() }));
+      };
+    }
+    form.appendChild(go);
+  }
+  function memSummary(body) {
+    var p = body.payload || {}, what = body.op.replace("memory/", "");
+    var rec = memState.record && memState.record.id === p.key ? memState.record : null;
+    var parts = [cap(what) + " " + p.key + (rec ? " (" + rec.title + ")" : "")];
+    if (p.category) parts.push("as " + p.category);
+    if (p.title) parts.push("title: " + p.title);
+    if (p.body) parts.push(plural(memBytes(p.body), "byte") + " of text");
+    if (p.reason) parts.push("reason: " + p.reason);
+    return parts.join(" · ");
+  }
+  // memAfterReceipt shows an applied memory command's answer (the contract
+  // notice) and reads the list and the open record again; after an edit the
+  // old record shows the one that superseded it.
+  function memAfterReceipt(r) {
+    if (r.status !== "applied") return;
+    var panel = $("memory-confirm");
+    if (r.result) panel.appendChild(el("p", "tone-ok", r.result));
+    clear($("mem-form"));
+    memLoad(false);
+    if (memState.selected) memOpen(memState.selected);
+  }
+  function renderMemory(f) {
+    // Read again each time the tab opens; a closed tab reads nothing.
+    if (route.name !== "memory") { memState.shown = false; return; }
+    if (!memState.shown) { memState.shown = true; memLoad(false); }
+    var caps = ((f.settingsActions || {}).capabilities || []).filter(function (c) { return c.target.kind === "memory"; }).map(function (c) { return c.op; });
+    if (changed("memory-caps", caps) && memState.record) memDrawRecord();
+  }
+  $("mem-view").onchange = function () { memState.view = this.value; memLoad(false); };
+  $("mem-search").oninput = function () {
+    var v = this.value;
+    clearTimeout(memState.timer);
+    memState.timer = setTimeout(function () { memState.q = v.trim(); memLoad(false); }, 300);
+  };
+  $("mem-more").onclick = function () { memLoad(true); };
+  $("mem-reload").onclick = function () { memLoad(false); if (memState.selected) memOpen(memState.selected); };
+  // ---- end Memory --------------------------------------------------------------
+
   // ---- Settings ------------------------------------------------------------------
   function renderSettings(f) {
     var r = f.ready;
@@ -1787,7 +2022,7 @@
     var about = false;
     var controls = clear($("settings-controls"));
     ((f.settingsActions || {}).capabilities || []).forEach(function (cap) {
-      if (cap.op !== "settings/ultra.request") return;
+      if (cap.target.kind === "memory" || cap.op !== "settings/ultra.request") return;
       var requestButton = el("button", "", "Request ULTRA entitlement"); requestButton.type = "button";
       requestButton.onclick = function () { previewSetting(newSettingRequest(cap, "")); };
       controls.appendChild(requestButton);
@@ -1962,9 +2197,9 @@
     });
     show("tm-acts-box", !!box.firstChild);
   }
-  function commandPanel(body) { return $(body && body.target.kind === "architecture-element" ? "architecture-confirm" : body && body.target.kind === "team" ? "team-confirm" : body && (body.target.kind === "run" || body.op.indexOf("manual/") === 0) ? "run-confirm" : body && (body.target.kind === "task" || body.target.kind === "lane") ? "work-confirm" : "settings-confirm"); }
+  function commandPanel(body) { return $(body && body.target.kind === "memory" ? "memory-confirm" : body && body.target.kind === "architecture-element" ? "architecture-confirm" : body && body.target.kind === "team" ? "team-confirm" : body && (body.target.kind === "run" || body.op.indexOf("manual/") === 0) ? "run-confirm" : body && (body.target.kind === "task" || body.target.kind === "lane") ? "work-confirm" : "settings-confirm"); }
   function settingCapability(f, key) {
-    return ((f.settingsActions || {}).capabilities || []).find(function (c) { return c.target.id === key && c.target.kind !== "task" && c.target.kind !== "lane" && c.target.kind !== "run" && c.target.kind !== "team"; });
+    return ((f.settingsActions || {}).capabilities || []).find(function (c) { return c.target.id === key && c.target.kind !== "task" && c.target.kind !== "lane" && c.target.kind !== "run" && c.target.kind !== "team" && c.target.kind !== "memory"; });
   }
   function newSettingRequest(cap, value) {
     var bytes = new Uint8Array(16); crypto.getRandomValues(bytes);
@@ -1972,8 +2207,17 @@
     return {action: "cmd", requestId: id, target: cap.target, op: cap.op, projectId: frame.settingsActions.projectId,
       revision: cap.revision, payload: cap.op === "settings/ultra.request" ? {} : cap.op === "settings/ultra.set" ? {enabled: value === "on"} : {key: cap.target.id, value: value}};
   }
+  // memDraft is the whole memory request (title, body, reason) of this page.
+  // Browser storage keeps only its identity, revision and digest: the
+  // owner's draft never leaves the page before the server sees it.
+  var memDraft = null;
   function rememberSetting(body) {
     var saved = Object.assign({}, body); delete saved.token; delete saved.preview;
+    if (saved.target && saved.target.kind === "memory") {
+      memDraft = saved;
+      var p = saved.payload || {};
+      saved = Object.assign({}, saved, {payload: {key: p.key, memoryRevision: p.memoryRevision, memoryDigest: p.memoryDigest}});
+    }
     sessionStorage.setItem(settingStorage, JSON.stringify(saved));
   }
   function settingPost(body) {
@@ -2004,6 +2248,7 @@
       link.href = r.link; link.target = "_blank"; link.rel = "noopener noreferrer";
       $("run-confirm").appendChild(link);
     }
+    if (body && body.target.kind === "memory") memAfterReceipt(r);
     if (r.status === "interrupted") {
       var panel = clear(commandPanel(body));
       var check = el("button", "", "Check previous outcome"); check.type = "button"; check.onclick = recoverSetting; panel.appendChild(check);
@@ -2022,7 +2267,7 @@
         var panel = clear(commandPanel(body));
         var work = body.target.kind === "architecture-element" || body.target.kind === "task" || body.target.kind === "lane" || body.target.kind === "run" || body.target.kind === "team" || body.op.indexOf("manual/") === 0;
         var detail = work ? JSON.stringify(body.payload) : (body.payload.value === undefined ? (body.payload.enabled ? "on" : "off") : body.payload.value);
-        panel.appendChild(el("p", "", "Confirm " + body.op + " for " + body.target.id + ": " + detail + ". This preview expires in one minute."));
+        panel.appendChild(el("p", "", body.target.kind === "memory" ? memSummary(body) + ". This preview expires in one minute." : "Confirm " + body.op + " for " + body.target.id + ": " + detail + ". This preview expires in one minute."));
         var button = el("button", "", "Confirm change"); button.type = "button"; panel.appendChild(button);
         button.onclick = function () {
           button.disabled = true;
@@ -2039,8 +2284,15 @@
   function recoverSetting() {
     var body; try { body = JSON.parse(sessionStorage.getItem(settingStorage)); } catch (e) { return; }
     if (!body) return;
+    if (body.target && body.target.kind === "memory") body = memDraft && memDraft.requestId === body.requestId ? memDraft : Object.assign(body, {draftLost: true});
     settingReceipt(body).then(function (r) {
       if (r) { showSettingReceipt(r); return; }
+      if (body.draftLost) {
+        // The server never saw it and the draft stayed in the closed page.
+        sessionStorage.removeItem(settingStorage + "-submitted"); sessionStorage.removeItem(settingStorage);
+        feedback("bad", "A previous memory change was never applied; open the record and make it again.");
+        return;
+      }
       var panel = clear(commandPanel(body));
       panel.appendChild(el("p", "", "A previous settings change has no receipt. Preview it again to retry with the same request identity."));
       var button = el("button", "", "Preview previous change"); button.type = "button"; button.onclick = function () { previewSetting(body); }; panel.appendChild(button);
@@ -2052,7 +2304,7 @@
   function render(f) {
     if (!f) return;
     if (!settingsRecovered) { settingsRecovered = true; recoverSetting(); }
-    renderTop(f); renderCard(f); renderInbox(f); renderHome(f); renderWork(f); renderArchitecture(f);
+    renderTop(f); renderCard(f); renderInbox(f); renderHome(f); renderWork(f); renderArchitecture(f); renderMemory(f);
     renderTeam(f); renderTeamActions(f); renderActivity(f); renderSettings(f); renderRunControls(f); renderManualPlanning(f);
   }
 

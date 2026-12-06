@@ -324,7 +324,7 @@ func TestLiveMCPMemoryDenialRevocationFirewallAndBounds(t *testing.T) {
 	}
 	w.permissions.queue.Take(false)
 	for _, bad := range []map[string]any{
-		{"title": "oversize", "body": strings.Repeat("x", 4097)},
+		{"title": "oversize", "body": strings.Repeat("x", model.MemoryBodyMaxBytes+1)},
 		{"title": "scope", "body": "harmless", "project_id": "foreign"},
 		{"title": "forged", "body": "harmless", "authority": "operator"},
 	} {
@@ -602,7 +602,7 @@ func TestLiveMCPMemoryRefusalNamesFieldAndTrimsPadding(t *testing.T) {
 	if msg := c.call(t, "memory_remember", map[string]any{"title": "line one\nline two", "body": "b"}, false); !strings.Contains(msg, "title") {
 		t.Fatalf("title refusal not named: %s", msg)
 	}
-	if msg := c.call(t, "memory_remember", map[string]any{"title": "t", "body": strings.Repeat("x", 4097)}, false); !strings.Contains(msg, "body") {
+	if msg := c.call(t, "memory_remember", map[string]any{"title": "t", "body": strings.Repeat("x", model.MemoryBodyMaxBytes+1)}, false); !strings.Contains(msg, "body") {
 		t.Fatalf("body refusal not named: %s", msg)
 	}
 	c.call(t, "memory_remember", map[string]any{"submission_id": "padded", "title": "  padded title\n", "body": "\nnote body\n"}, true)

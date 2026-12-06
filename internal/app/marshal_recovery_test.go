@@ -473,7 +473,10 @@ func TestMarshalOversizedEventRecoveryInvalidReference(t *testing.T) {
 					err = os.Chmod(path, 0400)
 				}
 			case "permissions":
-				err = os.Chmod(path, 0444)
+				// Owner-writable: startup's state-folder repair only takes
+				// group and other bits away, so it cannot quietly turn this
+				// back into the read-only 0400 the reference must have.
+				err = os.Chmod(path, 0600)
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -503,6 +506,50 @@ func TestMarshalOversizedEventRecoveryInvalidReference(t *testing.T) {
 				t.Fatalf("failed recovery wrote history: %v", err)
 			}
 		})
+	}
+}
+
+// TestMarshalOversizedEventRecoveryRepairsGroupReadableReference: a
+// reference opened up to group and others (0444) is tightened back to 0400 by
+// startup's state-folder repair, and recovery then reads it.
+func TestMarshalOversizedEventRecoveryRepairsGroupReadableReference(t *testing.T) {
+	repo := runtimeRepo(t)
+	if _, err := Bootstrap(t.Context(), repo.Path()); err != nil {
+		t.Fatal(err)
+	}
+	rt, err := Open(t.Context(), repo.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := rt.Marshal()
+	event, err := s.decisionEvent("bad", "a", events.EventTypeMarshalTaskDispatched, map[string]any{"brief": oversizedEventBrief(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.boundMarshalEvent(&event); err != nil {
+		t.Fatal(err)
+	}
+	run := marshal.Run{PlanID: "bad-plan", PlanVersion: 1, Settings: marshal.DefaultSettings(), State: marshal.Approved, Tasks: []marshal.Task{{PlanTaskID: "a", State: marshal.Queued}}, Operation: &marshal.LifecycleOperation{ID: event.ID, Kind: "launch", TaskID: "a", Event: event}}
+	if _, err := s.Store.SetMarshalRun(t.Context(), s.ProjectID, "bad", run, 0); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(filepath.Dir(s.Worktrees), "event-artifacts", artifactReferenceName(t, event))
+	if err := os.Chmod(path, 0444); err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(t.Context(), repo.Path())
+	if reopened != nil {
+		defer reopened.Close()
+	}
+	if err != nil {
+		t.Fatalf("startup refused a reference its own repair should have tightened: %v", err)
+	}
+	info, statErr := os.Stat(path)
+	if statErr != nil || info.Mode().Perm() != 0400 {
+		t.Fatalf("reference mode after startup = %v, %v; want 0400", info.Mode().Perm(), statErr)
 	}
 }
 

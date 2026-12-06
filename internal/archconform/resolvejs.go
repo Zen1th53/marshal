@@ -37,7 +37,8 @@ func (s *Snapshot) readJSIndex() error {
 		return err
 	}
 	for _, f := range configs {
-		s.js.aliases = append(s.js.aliases, pathAliases(texts[f])...)
+		aliases, _ := pathConfig(texts[f])
+		s.js.aliases = append(s.js.aliases, aliases...)
 	}
 	return nil
 }

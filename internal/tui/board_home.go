@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
 // The terminal home is one simple screen: what is happening, the one thing
@@ -87,6 +88,12 @@ func homePrimaryOf(b vm.Board, in homeIn) homePrimary {
 		}
 		return homePrimary{}
 	case b.Paused != nil:
+		if in.manual != nil && in.manual.afterPause {
+			// A Manual build that stopped for a missing Git identity: y
+			// builds it again, which clears the pause (one press, not a
+			// resume and then the build).
+			return homePrimary{label: in.manual.label(), kind: "manual", task: in.manual.task, manual: in.manual}
+		}
 		if l := cardEnterLabel(b.Paused.Actions); l != "" {
 			return homePrimary{label: l, kind: "paused"}
 		}
@@ -246,6 +253,64 @@ func (v boardVisual) homeLines(label, value string, cols int, tone string, most 
 	return out
 }
 
+// statusMost is how many rows a question or an answer may take at the
+// bottom of the home, its pages and a focused card.
+const statusMost = 3
+
+// statusRows is the status line as the rows it takes at the bottom of a
+// screen cols wide and rows high: wrapped at words onto at most statusMost
+// rows (fewer on a short screen), so the key a question names is never cut
+// off. The line being typed stays one row, where its cursor is. nil for no
+// status.
+func (v boardVisual) statusRows(cols, rows int) []string {
+	status := v.status
+	if status == "" {
+		status = v.inboxPrompt
+	}
+	if status == "" || cols <= 1 {
+		return nil
+	}
+	if v.statusInput && v.status != "" {
+		return []string{PadCell(" "+Truncate(status, cols-1), cols)}
+	}
+	return v.wrapRows(StripANSI(status), v.statusTone, cols, rows)
+}
+
+// wrapRows is text wrapped for the bottom of a cols x rows screen, in tone:
+// at most statusMost rows, the last cut to fit, and never more than leave
+// the header, one row of the body and the key bar in view.
+func (v boardVisual) wrapRows(text, tone string, cols, rows int) []string {
+	most := max(1, min(statusMost, rows-3))
+	parts := wrapWords(text, cols-1)
+	if len(parts) > most {
+		parts = append(parts[:most-1], strings.Join(parts[most-1:], " "))
+	}
+	out := make([]string, len(parts))
+	for i, p := range parts {
+		p = Truncate(p, cols-1)
+		if tone != "" {
+			p = v.fg(tone, p)
+		}
+		out[i] = PadCell(" "+p, cols)
+	}
+	return out
+}
+
+// homeStopRows is the stopped or waiting run's notice at the bottom of the
+// home: what happened, wrapped. It names no key: on the home Enter opens
+// the chat, and the From-you line names the key that moves the run on.
+func (v boardVisual) homeStopRows(cols, rows int) []string {
+	s, ok := v.stopNotice()
+	if !ok {
+		return nil
+	}
+	tone, word := "failed", "stopped"
+	if s.waiting {
+		tone, word = "waiting", "waits for you"
+	}
+	return v.wrapRows("▮ "+word+" · "+s.reason, tone, cols, rows)
+}
+
 // toneColor is a view-model tone as the theme's colour name.
 func toneColor(t vm.Tone) string {
 	switch t {
@@ -264,6 +329,9 @@ func toneColor(t vm.Tone) string {
 }
 
 // homeHeader is row 0: " MARSHAL · project · STATE · N workers · clock".
+// While no worker runs and the Marshal itself reviews, merges or checks a
+// task, that step stands where "0 workers" would: "REVIEWING · top-words in
+// review".
 func (v boardVisual) homeHeader(t vm.TopBar, cols int) string {
 	sep := v.fg("dim", " · ")
 	parts := []string{v.bold(v.fg("accent", "MARSHAL"))}
@@ -282,9 +350,23 @@ func (v boardVisual) homeHeader(t vm.TopBar, cols int) string {
 	if t.State != "" {
 		parts = append(parts, v.bold(v.fg(toneColor(t.StateTone), t.State)))
 	}
-	parts = append(parts, countOf(t.Workers, "worker"))
+	step := ""
+	if t.Workers == 0 {
+		switch t.State {
+		case "RUNNING", "REVIEWING", "MERGING", "FINAL CHECK":
+			// No worker runs and the run waits for nobody: the header names
+			// the step the Marshal itself runs, so it, the Now line and the
+			// worker count say one thing.
+			step = marshalOwnStep(v.board)
+		}
+	}
+	if step != "" {
+		parts = append(parts, step)
+	} else {
+		parts = append(parts, countOf(t.Workers, "worker"))
+	}
 	if !t.Clock.IsZero() {
-		parts = append(parts, t.Clock.Format("15:04"))
+		parts = append(parts, t.Clock.Local().Format("15:04"))
 	}
 	line := " " + strings.Join(parts, sep)
 	for len(parts) > 2 && VisibleLen(line) > cols {
@@ -313,6 +395,10 @@ func (w *Workspace) paintHome(v boardVisual, cols, rows int) []string {
 	w.noteWebRetry()
 	if b.Top.Clock.IsZero() {
 		b.Top.Clock = v.now
+	}
+	if w.noteFromYou(b.NowLine.FromYou) && w.footerShowsAnswer() {
+		// The step changed: the footer said something about the old one.
+		v.status = ""
 	}
 	if ui := &w.boardUI; ui.decisionFocus != "" && focusedCardGone(ui.decisionFocus, b) {
 		// The focused card was settled or went away: the Board goes back
@@ -363,8 +449,9 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int) []stri
 	if b.Marshal.Provider != "" {
 		content = append(content, v.homeLine("Marshal:", homeMarshal(b.Marshal), cols, ""))
 	}
-	if n := len(b.Activity); n > 0 {
-		content = append(content, v.homeLine("Activity:", eventText(b.Activity[n-1]), cols, ""))
+	if len(b.Activity) > 0 {
+		// The latest event: Activity is newest first (flowActivity).
+		content = append(content, v.homeLine("Activity:", eventText(b.Activity[0]), cols, ""))
 	}
 	if b.Mode.Edition != "" {
 		content = append(content, v.homeLines("Execution:", homeMode(b.Mode), cols, "", 4)...)
@@ -388,9 +475,21 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int) []stri
 			keys = "keys go to the chat - F11 for the Board"
 		}
 	}
-	bottom := 1 // the status row
+	// The status rows: a question or an answer, wrapped so its keys stay in
+	// view; else the stopped run's notice; else the run's note.
+	status := v.statusRows(cols, rows)
+	if status == nil {
+		status = v.homeStopRows(cols, rows)
+	}
+	if status == nil {
+		if lead := strings.TrimSpace(v.footerLead(cols)); lead != "" {
+			status = []string{PadCell(" "+Truncate(lead, cols-1), cols)}
+		}
+	}
+	under := max(1, len(status)) // the status rows
+	bottom := under
 	if rows >= 4 {
-		bottom = 2 // and the key bar
+		bottom++ // and the key bar
 	}
 	if room := rows - bottom; len(content) > room {
 		content = append(content[:1], content[2:]...)
@@ -403,21 +502,14 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int) []stri
 	for i, s := range content {
 		lines[i] = PadCell(s, cols)
 	}
-	if bottom == 2 {
+	if bottom > under {
 		tone := "dim"
 		if v.chatKeys {
 			tone = "white"
 		}
-		lines[rows-2] = PadCell(v.fg(tone, " "+Truncate(keys, cols-1)), cols)
+		lines[rows-bottom] = PadCell(v.fg(tone, " "+Truncate(keys, cols-1)), cols)
 	}
-	if v.status == "" {
-		v.status = v.inboxPrompt
-	}
-	if v.status != "" {
-		lines[rows-1] = PadCell(" "+Truncate(v.status, cols-1), cols)
-	} else if lead := strings.TrimSpace(v.footerLead(cols)); lead != "" {
-		lines[rows-1] = PadCell(" "+Truncate(lead, cols-1), cols)
-	}
+	copy(lines[rows-under:], status)
 	if !v.unicode() {
 		return v.ascii(lines, cols)
 	}
@@ -455,7 +547,8 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 	}
 	switch event.Rune {
 	case 'y':
-		w.homeYes(ctx)
+		// y waits out keySettle: in a typed word it does nothing.
+		w.settleKey(event, func() { w.homeYesKey(ctx, event) })
 		return true
 	case 't', 'g', 'e':
 		// Each acts only while its prompt is on the From-you line.
@@ -465,9 +558,9 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 		}
 		switch event.Rune {
 		case 't':
-			w.chooseTelemetry(ctx, false)
+			w.settleKey(event, func() { w.chooseTelemetry(ctx, false) })
 		case 'g':
-			w.openAgySignIn(ctx)
+			w.settleKey(event, func() { w.openAgySignIn(ctx) })
 		case 'e':
 			return w.handleRequirementsKey(event)
 		}
@@ -477,31 +570,38 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 		w.openHomePage(homePageKey(event.Rune))
 		return true
 	case 'w':
-		w.openWebBoardKey()
+		w.settleKey(event, w.openWebBoardKey)
 		return true
 	case 'o':
 		// Explicit decision focus: the waiting card's own keys, on the
 		// Inbox row the owner selected. o is always the Board's: it never
 		// types into the say line.
 		w.homeDecideKey()
+		if w.boardUI.decisionFocus != "" {
+			w.focusedByKey(event)
+		}
 		return true
 	case 's':
 		w.openSay()
 		return true
 	case 'q':
-		// Asks first while work runs or another terminal shows the Board.
-		w.requestQuit(ctx)
+		// Asks first while work runs, the Marshal chat is open or another
+		// terminal shows the Board; in a typed word it does nothing.
+		w.settleKey(event, func() { w.requestQuitKey(ctx, event) })
 		return true
 	case 'a':
 		// The project architecture in the browser; it never accepts one.
-		if w.manualPlanningVisible() {
-			w.runCommandFunc(ctx, "/marshal architecture", func(ctx context.Context) (string, error) {
-				return w.marshalArchitecture(ctx, "", "")
-			})
-			return true
-		}
-		response, err := w.marshalArchitecture(ctx, "", "")
-		w.recordCommandResult("/marshal architecture", response, err)
+		// It waits out keySettle: in a typed word it does nothing.
+		w.settleKey(event, func() {
+			if w.manualPlanningVisible() {
+				w.runCommandFunc(ctx, "/marshal architecture", func(ctx context.Context) (string, error) {
+					return w.marshalArchitecture(ctx, "", "")
+				})
+				return
+			}
+			response, err := w.marshalArchitecture(ctx, "", "")
+			w.recordCommandResult("/marshal architecture", response, err)
+		})
 		return true
 	}
 	return w.openViewKey(event)
@@ -509,14 +609,15 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 
 // homeIn is the stuck task y would retry (retryTarget) and, with no run,
 // the provider y would check: the one whose check the agy sign-in armed,
-// or the readiness checklist's next "not checked yet".
+// or the Marshal's own while the readiness checklist shows it as "not
+// checked yet". A provider the owner did not choose is never offered here.
 func (w *Workspace) homeIn() homeIn {
 	var in homeIn
 	if id, why := retryTarget(w); why == "" {
 		in.retry = id
 	}
 	if w.marshalPanel() == nil {
-		in.verify = firstSet(w.firstUseArmed(), v2NextUnchecked(w.v2MarshalInput(time.Now())))
+		in.verify = firstSet(w.firstUseArmed(), v2MarshalUnchecked(w.v2MarshalInput(time.Now())))
 	}
 	// A provider that refused work for want of a check is the one to check,
 	// with or without a run: Home names it, never another unchecked one.
@@ -534,8 +635,14 @@ func (w *Workspace) homeIn() homeIn {
 
 // homeAskLine is an owner ask as the From-you line shows it (ownerAsks).
 func homeAskLine(line string) string {
-	return Truncate(strings.TrimSpace(cleanBoard(line)), 72)
+	return Truncate(strings.TrimSpace(cleanBoard(line)), askCells)
 }
+
+// askCells is how long one owner ask may be. The home wraps the From-you
+// line onto three rows, so a sentence of ordinary length is shown whole; 72
+// cells cut "order-1 is built: merge it … (a review first is optional)" in
+// the middle. A line with room for one row cuts it to its own width.
+const askCells = 160
 
 // homeKeyShown reports whether a home key's prompt is on the From-you line
 // now: t only with the usage counts, g only with agy's sign-in, e only with
@@ -558,6 +665,25 @@ func (w *Workspace) homeYesReady() bool {
 		return false
 	}
 	return homePrimaryOf(w.boardV2(), w.homeIn()).kind != ""
+}
+
+// homeYesKey is y read from the terminal: it asks before the step the
+// From-you line names, and only a deliberate Enter does it, so a sentence
+// whose y came slowly ("y", a pause, "axshi") merges or resumes nothing.
+// With no step, y only says where the decision is made, at once.
+func (w *Workspace) homeYesKey(ctx context.Context, event KeyEvent) {
+	p := homePrimaryOf(w.boardV2(), w.homeIn())
+	if p.kind == "" || event.At.IsZero() {
+		w.homeYes(ctx)
+		return
+	}
+	w.askKeyStep(event, p.label, func() {
+		if now := homePrimaryOf(w.boardV2(), w.homeIn()); now.kind != p.kind || now.label != p.label {
+			w.setOutput("That changed on the Board, so nothing was done; look again.", false)
+			return
+		}
+		w.homeYes(ctx)
+	})
 }
 
 // homeYes is y: the safe action the From-you line names, once. A second y
@@ -608,32 +734,38 @@ func (w *Workspace) homeYes(ctx context.Context) {
 	}
 }
 
+// homeMode is the home's Execution line in plain words: whether workers run
+// in parallel, how many at once, and what this plan and this run allow. The
+// Why line under it gives the reasons; /ultra reports the licence
+// and request behind them.
 func homeMode(m vm.Mode) string {
-	flag := func(v *bool) string {
-		if v == nil {
-			return "unknown"
-		}
-		if *v {
-			return "on"
-		}
-		return "off"
+	parallel := m.EffectiveTier == string(marshal.Ultra)
+	var parts []string
+	switch {
+	case parallel && m.EffectiveCap != nil && *m.EffectiveCap <= 1:
+		parts = append(parts, "parallel workers on, one at a time in this run")
+	case parallel && m.EffectiveCap != nil:
+		parts = append(parts, fmt.Sprintf("parallel workers on, up to %d at once", *m.EffectiveCap))
+	case parallel:
+		parts = append(parts, "parallel workers on")
+	default:
+		parts = append(parts, "one worker at a time")
 	}
-	number := func(v *int) string {
-		if v == nil {
-			return "unknown"
-		}
-		return fmt.Sprint(*v)
-	}
-	plan := "unknown"
 	if m.PlanParallel != nil {
 		if *m.PlanParallel {
-			plan = "parallel"
+			parts = append(parts, "this plan allows parallel tasks")
 		} else {
-			plan = "serial"
+			parts = append(parts, "this plan runs one task at a time")
 		}
 	}
-	return fmt.Sprintf("%s · entitlement %s · preference %s · effective %s · active %s / cap %s · plan %s · recorded %s · delegation %s · request %s",
-		m.Edition, m.Entitlement, flag(m.ExecutionEnabled), firstSet(m.EffectiveTier, "unknown"), number(m.Active), number(m.EffectiveCap), plan, firstSet(m.RecordedRunTier, "unknown"), flag(m.Delegation), firstSet(m.RequestStatus, "unknown"))
+	if m.RecordedRunTier != "" && m.RecordedRunTier != m.EffectiveTier {
+		if m.RecordedRunTier == string(marshal.Ultra) {
+			parts = append(parts, "this run started with parallel workers")
+		} else {
+			parts = append(parts, "this run started with one worker at a time")
+		}
+	}
+	return strings.Join(parts, " · ")
 }
 
 // workModePrompt is the focused first-start choice on Home.

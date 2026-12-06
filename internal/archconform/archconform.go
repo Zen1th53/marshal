@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -32,6 +33,7 @@ const (
 	KindUnimplemented      = "unimplemented"       // an active part has no file
 	KindUnverifiedAnchor   = "unverified_anchor"   // a source anchor that names no path
 	KindUnresolvedImport   = "unresolved_import"   // an import that may name the project's own code but is not resolved yet
+	KindSkippedSource      = "skipped_source"      // source under a build, dist, third_party or dot directory, not held to the ownership rule
 
 	// KindMissingPath is a path an active part of a compiled contract
 	// declares that matches no file of the tree.
@@ -56,6 +58,11 @@ type Finding struct {
 	TaskParts string `json:"task_parts,omitempty"` // for outside_task
 	Reason    string `json:"reason,omitempty"`     // for anchors and unknowns
 	Line      int    `json:"line,omitempty"`       // the line of an import site
+	// Shared names every part the used file belongs to when it holds more
+	// than one: the use is reported only when none of them may be used.
+	Shared []string `json:"shared,omitempty"`
+	// Target is the repository path the import names.
+	Target string `json:"target,omitempty"`
 }
 
 func (f Finding) String() string {
@@ -65,7 +72,11 @@ func (f Finding) String() string {
 	case KindOutsideTask:
 		return fmt.Sprintf("%s belongs to part %s, outside this task's parts (%s)", f.File, f.Part, f.TaskParts)
 	case KindUndeclaredDependency:
-		return fmt.Sprintf("%s in part %s uses part %s (%s), but the architecture declares no %s → %s dependency", f.File, f.Part, f.Uses, f.Import, f.Part, f.Uses)
+		text := fmt.Sprintf("%s in part %s uses part %s (%s), but the architecture declares no %s → %s dependency", f.File, f.Part, f.Uses, f.Import, f.Part, f.Uses)
+		if len(f.Shared) > 1 {
+			text += fmt.Sprintf("; %s is shared by parts %s, and %s depends on none of them", f.Target, strings.Join(f.Shared, ", "), f.Part)
+		}
+		return text
 	case KindMissingAnchor:
 		return fmt.Sprintf("source anchor %q does not resolve: %s", f.File, f.Reason)
 	case KindUnparsed:
@@ -96,6 +107,8 @@ func (f Finding) String() string {
 		return fmt.Sprintf("%s: Marshal does not resolve %s yet", f.File, f.Reason)
 	case KindMissingPath:
 		return fmt.Sprintf("part %s declares path %q, which matches no file", f.Part, f.File)
+	case KindSkippedSource:
+		return fmt.Sprintf("%s under build, dist, third_party or dot directories (such as %s) not held to the ownership rule; uses of another part are still read where a part owns the file", f.Reason, f.File)
 	}
 	return f.Kind + " " + f.File
 }
@@ -122,12 +135,11 @@ type Map struct {
 	contract projectcontext.Contract
 	parent   map[string]string
 	deps     map[string]map[string]bool
-	// paths indexes every declared path of an active part to its owner, so
-	// Owner walks a file's directories instead of scanning every part.
-	paths map[string]string
+	// paths indexes the parts that declare each path, in declaration order.
+	paths map[string][]string
 	// stars indexes every direct-files selector ("dir/*", "*") of an active
 	// part by its directory ("." for the repository root).
-	stars map[string]string
+	stars map[string][]string
 	// exact is set for a compiled contract, which is held to the exact
 	// rules.
 	exact bool
@@ -135,8 +147,7 @@ type Map struct {
 }
 
 // Tie is one path that two active parts both name. In a compiled contract
-// it is refused when the contract is submitted; a legacy contract keeps the
-// rule it was accepted under, where the first part to name the path owns it.
+// it is refused when the contract is submitted.
 type Tie struct {
 	Path   string
 	First  string
@@ -148,7 +159,7 @@ func (t Tie) String() string {
 }
 
 func NewMap(c projectcontext.Contract) *Map {
-	m := &Map{contract: c, parent: map[string]string{}, deps: map[string]map[string]bool{}, paths: map[string]string{}, stars: map[string]string{}, exact: c.Compiled != nil}
+	m := &Map{contract: c, parent: map[string]string{}, deps: map[string]map[string]bool{}, paths: map[string][]string{}, stars: map[string][]string{}, exact: c.Compiled != nil}
 	for _, v := range c.Components {
 		if v.Removed {
 			continue
@@ -156,16 +167,18 @@ func NewMap(c projectcontext.Contract) *Map {
 		for _, q := range v.Paths {
 			q = clean(q)
 			index, key := m.paths, q
-			if dir, selector := projectcontext.DirectFiles(q); selector {
+			if dir, selector := projectcontext.DirectFiles(q); m.exact && selector {
 				index, key = m.stars, dir
 			}
-			// The first part to declare a path keeps it.
-			switch first := index[key]; {
-			case first == "":
-				index[key] = v.ID
-			case first != v.ID:
-				m.ties = append(m.ties, Tie{Path: q, First: first, Second: v.ID})
+			owners := index[key]
+			if slices.Contains(owners, v.ID) {
+				continue
 			}
+			if m.exact && len(owners) > 0 {
+				m.ties = append(m.ties, Tie{Path: q, First: owners[0], Second: v.ID})
+				continue
+			}
+			index[key] = append(owners, v.ID)
 		}
 		m.parent[v.ID] = v.Parent
 		m.deps[v.ID] = map[string]bool{}
@@ -194,42 +207,50 @@ func (m *Map) Exact() bool { return m.exact }
 // Ties are the paths two active parts both name, in path order.
 func (m *Map) Ties() []Tie { return m.ties }
 
-// Owner is the part with the most specific path that contains p, or "".
+// Owner is the part with the most specific path that contains p, or "". When
+// several parts name that same path it is the first one declared; Owners
+// has them all.
 func (m *Map) Owner(p string) string {
-	owner, _ := m.owner(p)
-	return owner
+	if owners, _ := m.owners(p); len(owners) > 0 {
+		return owners[0]
+	}
+	return ""
 }
 
-// owner is the owner of p and how specific the match was (0 for the
-// repository root "."), or "" and -1. The most specific declared path wins:
-// p itself, then the direct-files selector of p's directory, then p's
-// directories up to the root.
-func (m *Map) owner(p string) (string, int) {
+// Owners are the parts with the most specific path that contains p, in the
+// order the architecture declares them. In a legacy contract each part
+// naming that path owns the file.
+func (m *Map) Owners(p string) []string {
+	owners, _ := m.owners(p)
+	return append([]string(nil), owners...)
+}
+
+// owners returns the owners of the most specific match and its specificity
+// (0 for the repository root), or nil and -1. Exact paths come first,
+// followed by the directory's direct-files selector and then ancestors.
+func (m *Map) owners(p string) ([]string, int) {
 	x := clean(p)
-	if id := m.paths[x]; id != "" {
-		if x == "." {
-			return id, 0
+	if x != "." && x != "/" && x != ".." {
+		if ids := m.paths[x]; len(ids) > 0 {
+			return ids, len(x)
 		}
-		return id, len(x)
-	}
-	if len(m.stars) > 0 && x != "." && x != "/" && x != ".." {
-		if dir := path.Dir(x); m.stars[dir] != "" {
+		if dir := path.Dir(x); len(m.stars[dir]) > 0 {
 			return m.stars[dir], len(dir) + 1
 		}
-	}
-	for x != "." && x != "/" && x != ".." {
 		x = path.Dir(x)
-		if id := m.paths[x]; id != "" {
-			if x == "." {
-				return id, 0
-			}
-			return id, len(x)
+	}
+	for ; x != "." && x != "/" && x != ".."; x = path.Dir(x) {
+		if ids := m.paths[x]; len(ids) > 0 {
+			return ids, len(x)
 		}
 	}
-	if id := m.paths["."]; id != "" {
-		return id, 0
+	if ids := m.paths[x]; len(ids) > 0 && x != "." {
+		return ids, len(x)
 	}
-	return "", -1
+	if ids := m.paths["."]; len(ids) > 0 {
+		return ids, 0
+	}
+	return nil, -1
 }
 
 // DeclaresDependencies reports whether any part declares a dependency.
@@ -253,16 +274,18 @@ func (m *Map) EnforcesDependencies() bool {
 // declares no dependency, so its dependency rule is not in force.
 func (m *Map) Legacy() bool { return !m.EnforcesDependencies() }
 
-// importOwner owns an import target; an extension-less module path also
-// matches a part declared by its file name, and the most specific match wins.
-func (m *Map) importOwner(p string) string {
-	best, length := m.owner(p)
+// importOwners own an import target; an extension-less module path also
+// matches a part declared by its file name, and the most specific match
+// wins. matched is the path that match was found for.
+func (m *Map) importOwners(p string) (owners []string, matched string) {
+	best, length := m.owners(p)
+	matched = p
 	for _, ext := range []string{".ts", ".tsx", ".js", ".jsx", ".mjs", ".vue", ".svelte", ".py", ".go"} {
-		if owner, l := m.owner(p + ext); l > length {
-			best, length = owner, l
+		if found, l := m.owners(p + ext); l > length {
+			best, length, matched = found, l, p+ext
 		}
 	}
-	return best
+	return best, matched
 }
 
 // ancestors is id followed by the parts that contain it.
@@ -366,6 +389,11 @@ func (g GoModules) resolve(spec string) (string, bool) {
 // module is the Go module path from go.mod ("" when there is none). Every
 // undeclared use is returned, whether or not the contract enforces
 // dependencies; see CheckFiles for the undecided rules.
+//
+// A file that several parts name belongs to each of them: it is inside the
+// task when one of them is, and code may use it when it may use one of
+// them. So a test that loads a module to reach the one function it tests
+// needs only the link to that function's part.
 func Check(m *Map, files []string, taskParts []string, module string, read Source) []Finding {
 	modules := GoModules{}
 	if module != "" {
@@ -376,23 +404,116 @@ func Check(m *Map, files []string, taskParts []string, module string, read Sourc
 }
 
 // Resolution is what a check knows about how the repository names its own
-// code beyond relative paths: every Go module, and, for the whole-tree
-// check, the repository's top-level directories, the packages directly
-// under a src or lib directory, and the path alias keys of a root
-// tsconfig.json or jsconfig.json. The last three only mark imports Marshal
-// does not resolve yet (unresolved_import); they never decide a use.
+// code beyond relative paths: every Go module, the tree's Python layout, and,
+// for the whole-tree check, the repository's top-level directories, the
+// packages directly under a src or lib directory, the path alias keys and
+// base-URL names of every tsconfig or jsconfig, and the names of the tree's
+// own package.json packages. Those last ones only mark imports Marshal does
+// not resolve yet (unresolved_import); they never decide a use.
 type Resolution struct {
 	Modules GoModules
 	// Roots are top-level directory names ("src", "packages").
 	Roots map[string]bool
 	// PythonRoots are packages or modules directly under src/ or lib/.
 	PythonRoots map[string]bool
-	// Aliases are path alias keys such as "@/*" or "~lib".
-	Aliases []string
 	// Snapshot is the tree the files are checked in. With it, and a
 	// compiled contract, the files are held to the exact rules: an import
 	// is charged to the owner of a file that exists in the snapshot.
 	Snapshot *Snapshot
+	// Configs are the path settings of each tsconfig or jsconfig file.
+	Configs []PathConfig
+	// Packages are the names of the tree's own package.json packages
+	// ("@acme/ui"), which its other packages may import by name.
+	Packages map[string]bool
+	// Python is which Python modules and packages the tree holds. nil when
+	// the caller has no listing of the tree: every absolute import then
+	// resolves as a path from the repository root.
+	Python *PythonLayout
+}
+
+// PathConfig is what one tsconfig or jsconfig says about the files under
+// its directory: its path alias keys ("@/*") and, with a baseUrl, the names
+// directly under the base that a bare specifier may start with.
+type PathConfig struct {
+	Dir       string
+	Aliases   []string
+	BaseNames map[string]bool
+}
+
+// PythonLayout is the Python code a tree holds, so an absolute import is
+// counted as a use of a part only when it names the project's own module,
+// never a standard-library or installed one that shares a directory's name.
+type PythonLayout struct {
+	// modules are "a/b" for a/b.py and for a/b/__init__.py.
+	modules map[string]bool
+	// dirs are directories with Python source somewhere below them.
+	dirs map[string]bool
+	// nested are the trailing paths, two segments or more, of every module
+	// and directory below the root: "app/b/y" for backend/app/b/y.py, which
+	// an import resolves when backend is on the import path.
+	nested map[string]bool
+}
+
+// NewPythonLayout reads the Python layout of a tree's tracked files.
+func NewPythonLayout(files []string) *PythonLayout {
+	l := &PythonLayout{modules: map[string]bool{}, dirs: map[string]bool{}, nested: map[string]bool{}}
+	addNested := func(p string) {
+		parts := strings.Split(p, "/")
+		for i := 1; i+2 <= len(parts); i++ {
+			l.nested[strings.Join(parts[i:], "/")] = true
+		}
+	}
+	for _, f := range files {
+		f = clean(f)
+		if !strings.HasSuffix(strings.ToLower(f), ".py") || strings.HasPrefix(f, ".marshal/") {
+			continue
+		}
+		module := f[:len(f)-len(".py")]
+		if path.Base(module) == "__init__" {
+			module = path.Dir(module)
+		}
+		if !l.modules[module] {
+			l.modules[module] = true
+			addNested(module)
+		}
+		for d := path.Dir(f); d != "." && d != "/" && !l.dirs[d]; d = path.Dir(d) {
+			l.dirs[d] = true
+			addNested(d)
+		}
+	}
+	return l
+}
+
+type pythonTarget int
+
+const (
+	pythonExternal  pythonTarget = iota // not the project's code: ignored
+	pythonUse                           // a module or package of the tree
+	pythonUndecided                     // may be the project's code: unresolved
+)
+
+// classify decides an absolute import target. A target is a use when the
+// tree holds it as a module (a.py) or a regular package (a/__init__.py),
+// which an import from the repository root finds before any installed
+// module, or as a folder of Python source two levels deep or more
+// (internal/api), a namespace package no installed top-level module shares.
+// A top-level folder that only holds Python source is a namespace package
+// that a standard-library or installed module of the same name shadows
+// ("import platform"), and a module found only below a sub-directory needs
+// that sub-directory on the import path: both are undecided. Anything else
+// is not the project's code.
+func (l *PythonLayout) classify(target string, res Resolution) pythonTarget {
+	nested := strings.Contains(target, "/")
+	switch {
+	case l.modules[target], nested && l.dirs[target]:
+		return pythonUse
+	case l.dirs[target], nested && l.nested[target]:
+		return pythonUndecided
+	}
+	if first, _, _ := strings.Cut(target, "/"); res.PythonRoots[first] && !res.Roots[first] {
+		return pythonUndecided
+	}
+	return pythonExternal
 }
 
 // CheckFiles is Check with every Go module of the repository, and it also
@@ -404,17 +525,30 @@ func CheckFiles(m *Map, files []string, taskParts []string, modules GoModules, r
 }
 
 // CheckFilesIn is CheckFiles under a full Resolution: an import that may
-// name the project's own code through an alias, a base URL or a src layout,
-// and that Marshal does not resolve yet, is also undecided.
+// name the project's own code through an alias, a base URL, a workspace
+// package or a Python package below the root, and that Marshal does not
+// resolve yet, is also undecided.
 func CheckFilesIn(m *Map, files []string, taskParts []string, res Resolution, read Source) (findings, unknowns []Finding) {
 	if m.exact && res.Snapshot != nil {
 		return checkFilesExact(m, files, taskParts, res.Snapshot, read)
 	}
 	modules := res.Modules
-	allowed := func(owner string) bool {
-		for _, p := range taskParts {
-			if m.Contains(p, owner) {
-				return true
+	inTask := func(owners []string) bool {
+		for _, owner := range owners {
+			for _, p := range taskParts {
+				if m.Contains(p, owner) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	mayUse := func(owners, used []string) bool {
+		for _, from := range owners {
+			for _, to := range used {
+				if m.Allowed(from, to) {
+					return true
+				}
 			}
 		}
 		return false
@@ -423,12 +557,13 @@ func CheckFilesIn(m *Map, files []string, taskParts []string, res Resolution, re
 	sort.Strings(sorted)
 	for _, f := range sorted {
 		f = clean(f)
-		owner := m.Owner(f)
-		if owner == "" {
+		owners := m.Owners(f)
+		if len(owners) == 0 {
 			findings = append(findings, Finding{Kind: KindUnowned, File: f})
 			continue
 		}
-		if taskParts != nil && !allowed(owner) {
+		owner := owners[0]
+		if taskParts != nil && !inTask(owners) {
 			findings = append(findings, Finding{Kind: KindOutsideTask, File: f, Part: owner, TaskParts: strings.Join(taskParts, ", ")})
 		}
 		language, adapter := Language(f)
@@ -443,23 +578,44 @@ func CheckFilesIn(m *Map, files []string, taskParts []string, res Resolution, re
 		if !ok {
 			continue // deleted at the checked commit
 		}
-		targets, problem := imports(f, text, modules)
+		targets, problem, jsSpecs := readImports(f, text, modules)
 		if problem != nil {
 			unknowns = append(unknowns, *problem)
 		}
-		seen := map[string]bool{}
-		unresolved := unresolvedImports(f, text, targets, res, m)
+		var unresolved []string
+		if res.Python != nil && strings.EqualFold(path.Ext(f), ".py") {
+			kept := targets[:0:0]
+			for _, t := range targets {
+				if strings.HasPrefix(t.spec, ".") {
+					kept = append(kept, t)
+					continue
+				}
+				switch res.Python.classify(t.path, res) {
+				case pythonUse:
+					kept = append(kept, t)
+				case pythonUndecided:
+					unresolved = append(unresolved, t.spec)
+				}
+			}
+			targets = kept
+		}
+		unresolved = append(unresolved, unresolvedImports(f, jsSpecs, targets, res, m)...)
 		if len(unresolved) > 0 {
-			reason := fmt.Sprintf("%d import(s) such as %q (a path alias, base URL or src layout)", len(unresolved), unresolved[0])
+			reason := fmt.Sprintf("%d import(s) such as %q (a path alias, base URL, workspace package or Python package below the repository root)", len(unresolved), unresolved[0])
 			unknowns = append(unknowns, Finding{Kind: KindUnresolvedImport, File: f, Part: owner, Reason: reason})
 		}
+		seen := map[string]bool{}
 		for _, target := range targets {
-			used := m.importOwner(target.path)
-			if used == "" || seen[used] || m.Allowed(owner, used) {
+			used, matched := m.importOwners(target.path)
+			if len(used) == 0 || seen[used[0]] || mayUse(owners, used) {
 				continue
 			}
-			seen[used] = true
-			findings = append(findings, Finding{Kind: KindUndeclaredDependency, File: f, Part: owner, Uses: used, Import: target.spec})
+			seen[used[0]] = true
+			finding := Finding{Kind: KindUndeclaredDependency, File: f, Part: owner, Uses: used[0], Import: target.spec}
+			if len(used) > 1 {
+				finding.Shared, finding.Target = append([]string(nil), used...), matched
+			}
+			findings = append(findings, finding)
 		}
 	}
 	return findings, unknowns
@@ -467,58 +623,85 @@ func CheckFilesIn(m *Map, files []string, taskParts []string, res Resolution, re
 
 type importTarget struct{ spec, path string }
 
-// jsSpecifiers are every import specifier of a JavaScript-family file,
-// relative or not, read the same way imports reads them.
-func jsSpecifiers(file, text string) []string {
-	ext := strings.ToLower(path.Ext(file))
-	masked := ""
-	if ext == ".vue" || ext == ".svelte" {
-		masked, _ = maskScripts(text)
+// jsImports reads every import specifier of a JavaScript-family file, relative
+// or not, from its masked text. ok is false when a comment or template
+// literal never ends. hidden is a relative specifier found only when the
+// guessed spans of the masking (see maskJSSpans) are read unmasked: text
+// taken for a regular expression or a string may have hidden a real import,
+// so the file's imports are not decided.
+func jsImports(file, text string) (specs []string, ok bool, hidden string) {
+	var masked string
+	var guessed [][2]int
+	if ext := strings.ToLower(path.Ext(file)); ext == ".vue" || ext == ".svelte" {
+		masked, ok, guessed = maskScriptsSpans(text)
 	} else {
-		masked, _ = maskJS(text)
+		masked, ok, guessed = maskJSSpans(text)
 	}
-	var out []string
+	found := map[int]bool{}
 	for _, m := range jsImport.FindAllStringSubmatchIndex(masked, -1) {
 		for g := 1; g <= 4; g++ {
 			if m[2*g] >= 0 {
-				out = append(out, text[m[2*g]:m[2*g+1]])
+				specs = append(specs, text[m[2*g]:m[2*g+1]])
+				found[m[2*g]] = true
 			}
 		}
 	}
-	return out
+	if len(guessed) == 0 {
+		return specs, ok, ""
+	}
+	alt := []byte(masked)
+	for _, s := range guessed {
+		copy(alt[s[0]:s[1]], text[s[0]:s[1]])
+	}
+	for _, m := range jsImport.FindAllStringSubmatchIndex(string(alt), -1) {
+		for g := 1; g <= 4; g++ {
+			at := m[2*g]
+			if at < 0 || found[at] {
+				continue
+			}
+			spec := text[at:m[2*g+1]]
+			if !strings.HasPrefix(spec, "./") && !strings.HasPrefix(spec, "../") {
+				continue
+			}
+			for _, s := range guessed {
+				if m[0] < s[1] && s[0] < m[1] {
+					return specs, ok, spec
+				}
+			}
+		}
+	}
+	return specs, ok, ""
 }
 
-// unresolvedImports are the imports of file that may name the project's own
-// code but that Marshal does not resolve yet: a JavaScript or TypeScript
-// specifier matching a path alias or starting with a top-level directory,
-// and a Python absolute import of a package under src/ or lib/ that the
-// repository root does not resolve. It is a heuristic until real resolvers
-// read tsconfig and Python packaging, so it only marks the file undecided.
-func unresolvedImports(file, text string, targets []importTarget, res Resolution, m *Map) []string {
-	if len(res.Roots) == 0 && len(res.PythonRoots) == 0 && len(res.Aliases) == 0 {
-		return nil
-	}
+// unresolvedImports are the JavaScript or TypeScript imports of file that
+// may name the project's own code but that Marshal does not resolve yet: a
+// specifier matching a path alias or a base-URL name of a config above the
+// file, naming one of the tree's own packages, or starting with a top-level
+// directory. Without a Python layout, a Python absolute import of a package
+// under src/ or lib/ that the repository root does not resolve is one too.
+// It is a heuristic until real resolvers read tsconfig, workspaces and Python
+// packaging, so it only marks the file undecided.
+func unresolvedImports(file string, jsSpecs []string, targets []importTarget, res Resolution, m *Map) []string {
 	var out []string
 	switch strings.ToLower(path.Ext(file)) {
 	case ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".vue", ".svelte":
-		for _, spec := range jsSpecifiers(file, text) {
+		for _, spec := range jsSpecs {
 			if spec == "" || strings.HasPrefix(spec, ".") || strings.HasPrefix(spec, "/") {
 				continue
 			}
-			matched := false
-			for _, alias := range res.Aliases {
-				if prefix, wild := strings.CutSuffix(alias, "*"); wild && prefix != "" && strings.HasPrefix(spec, prefix) || !wild && spec == alias {
-					matched = true
-					break
-				}
-			}
-			if first, _, nested := strings.Cut(spec, "/"); matched || nested && res.Roots[first] {
+			if jsUnresolved(file, spec, res) {
 				out = append(out, spec)
 			}
 		}
 	case ".py":
+		if res.Python != nil {
+			return nil // decided by the layout
+		}
 		for _, t := range targets {
-			if strings.HasPrefix(t.spec, ".") || m.importOwner(t.path) != "" {
+			if strings.HasPrefix(t.spec, ".") {
+				continue
+			}
+			if owners, _ := m.importOwners(t.path); len(owners) > 0 {
 				continue
 			}
 			first, _, _ := strings.Cut(t.spec, ".")
@@ -528,6 +711,38 @@ func unresolvedImports(file, text string, targets []importTarget, res Resolution
 		}
 	}
 	return out
+}
+
+// jsUnresolved reports whether a bare specifier may name the project's own
+// code; see unresolvedImports.
+func jsUnresolved(file, spec string, res Resolution) bool {
+	first, rest, nested := strings.Cut(spec, "/")
+	if nested && res.Roots[first] {
+		return true
+	}
+	name := first
+	if strings.HasPrefix(spec, "@") && nested {
+		scoped, _, _ := strings.Cut(rest, "/")
+		name = first + "/" + scoped
+	}
+	if res.Packages[name] {
+		return true
+	}
+	file = clean(file)
+	for _, c := range res.Configs {
+		if c.Dir != "." && !strings.HasPrefix(file, c.Dir+"/") {
+			continue
+		}
+		for _, alias := range c.Aliases {
+			if prefix, wild := strings.CutSuffix(alias, "*"); wild && prefix != "" && strings.HasPrefix(spec, prefix) || !wild && spec == alias {
+				return true
+			}
+		}
+		if c.BaseNames[first] {
+			return true
+		}
+	}
+	return false
 }
 
 var (
@@ -544,11 +759,18 @@ var (
 // Python (resolved as directories from the repository root or relatively).
 // problem is set when the imports could not all be read.
 func imports(file, text string, modules GoModules) (out []importTarget, problem *Finding) {
+	out, problem, _ = readImports(file, text, modules)
+	return out, problem
+}
+
+// readImports is imports that also returns every JavaScript-family
+// specifier, relative or not, for unresolvedImports.
+func readImports(file, text string, modules GoModules) (out []importTarget, problem *Finding, jsSpecs []string) {
 	dir := path.Dir(file)
 	switch ext := strings.ToLower(path.Ext(file)); ext {
 	case ".go":
 		if !modules.encloses(file) {
-			return nil, &Finding{Kind: KindNoGoModule, File: file}
+			return nil, &Finding{Kind: KindNoGoModule, File: file}, nil
 		}
 		specs, ok := goImports(file, text)
 		if !ok {
@@ -560,22 +782,15 @@ func imports(file, text string, modules GoModules) (out []importTarget, problem 
 			}
 		}
 	case ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".vue", ".svelte":
-		masked, ok := "", true
-		if ext == ".vue" || ext == ".svelte" {
-			masked, ok = maskScripts(text)
-		} else {
-			masked, ok = maskJS(text)
-		}
-		if !ok {
+		specs, ok, hidden := jsImports(file, text)
+		switch {
+		case !ok:
 			problem = &Finding{Kind: KindUnparsed, File: file, Reason: "a comment or template literal never ends"}
+		case hidden != "":
+			problem = &Finding{Kind: KindUnparsed, File: file, Reason: fmt.Sprintf("the import %q may be hidden by text read as a regular expression or a string", hidden)}
 		}
-		for _, m := range jsImport.FindAllStringSubmatchIndex(masked, -1) {
-			spec := ""
-			for g := 1; g <= 4; g++ {
-				if m[2*g] >= 0 {
-					spec = text[m[2*g]:m[2*g+1]]
-				}
-			}
+		jsSpecs = specs
+		for _, spec := range specs {
 			if strings.HasPrefix(spec, "./") || strings.HasPrefix(spec, "../") {
 				out = append(out, importTarget{spec, clean(path.Join(dir, spec))})
 			}
@@ -625,7 +840,7 @@ func imports(file, text string, modules GoModules) (out []importTarget, problem 
 			}
 		}
 	}
-	return out, problem
+	return out, problem, jsSpecs
 }
 
 func clean(p string) string {

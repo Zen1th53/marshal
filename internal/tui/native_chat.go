@@ -66,6 +66,10 @@ type nativeChatState struct {
 	// tool name. Like the run egress allowlist they are keyed by the run and
 	// die with it; a later run asks again.
 	runGrants map[string]bool
+	// sessionGrants are the owner's A answers in the default edition's
+	// Manual mode, keyed by sessionGrantKey: like the provider CLI's own
+	// "always allow", they last for this chat session only.
+	sessionGrants map[string]bool
 
 	wanted atomic.Bool // /view chat native, cached from the project setting
 
@@ -75,7 +79,13 @@ type nativeChatState struct {
 	// request, notice or wake the runtime sent never authorizes one.
 	turnID    string
 	turnOwner bool
-	loaded    atomic.Bool
+	// turnRunning: a turn was sent to the provider and has not ended (no
+	// result or exit event yet). held are the runtime notices waiting for
+	// it to end in Manual mode, so a notice never takes over the owner's
+	// running turn (holdManualNotice).
+	turnRunning bool
+	held        []chattransport.Turn
+	loaded      atomic.Bool
 }
 
 // Seams: tests replace the probe and the transport with fakes so no real
@@ -167,21 +177,6 @@ func (w *Workspace) nativeChatAsker() chatAsker {
 	return a
 }
 
-// stripMarshalKickoff removes the opening turn runNativeAgent appended for
-// the interactive CLI; the native chat sends it as its first message.
-func stripMarshalKickoff(provider, _ string, args []string) ([]string, string) {
-	// The cue was chosen once, when the launch appended it; read it back.
-	k := trailingMarshalCue(provider, args)
-	if len(k) != 1 {
-		return args, ""
-	}
-	args = slices.Clone(args[:len(args)-1])
-	if n := len(args); n > 0 && args[n-1] == "--" {
-		args = args[:n-1]
-	}
-	return args, k[0]
-}
-
 // setClaudeMCPServerEnv sets (or with value "" removes) one variable of the
 // MARSHAL MCP server in this launch's Claude MCP configuration.
 func setClaudeMCPServerEnv(dir *briefingDir, key, value string) error {
@@ -223,8 +218,6 @@ func setClaudeMCPServerEnv(dir *briefingDir, key, value string) error {
 // tmux client variables (the Marshal must never reach MARSHAL's tmux), plus
 // the launch's briefing variables.
 func chatProcessEnv(extra []string) []string { return app.NativeChatProcessEnv(extra) }
-
-type firstOwnerChatTurnKey struct{}
 
 // launchNativeChat starts the native chat with the launch runNativeAgent
 // prepared. An ErrUnqualified error means nothing was changed and the
@@ -270,25 +263,20 @@ func (w *Workspace) launchNativeChat(ctx context.Context, provider, root, binary
 		closeBroker()
 		return "", marshalNotStarted(provider, fmt.Errorf("the tmux chat could not be closed: %w", err))
 	}
-	args, opening := stripMarshalKickoff(provider, root, args)
-	if ctx.Value(firstOwnerChatTurnKey{}) != nil {
-		opening = ""
-	}
+	// The chat opens with no turn of its own: an opening cue a saved launch
+	// of an earlier version still carries is dropped, never sent.
+	args = dropMarshalCue(provider, args)
 	saved := loadChatBinding(root)
-	resume := ""
-	if canonicalNeutralProvider(saved.Provider) == provider {
-		resume = saved.SessionID
-	}
+	resume, _ := saved.sessionFor(provider)
 	if watch != nil {
 		if _, err := w.prepareChatHistoryWatch(root, watch, resume); err != nil {
 			w.RecordActivity("Marshal chat history: " + err.Error())
 		}
 	}
 	var durable *chattransport.Durable
-	fresh := true
 	if w.executionHost != nil {
 		cleanup := func() { closeBroker(); dir.remove() }
-		durable, fresh, err = w.executionHost.NativeTransport().LaunchNativeChat(ctx, provider, tr, chattransport.Session{Binary: binary, Dir: root, Args: args, Env: chatProcessEnv(env), SessionID: resume}, cleanup)
+		durable, _, err = w.executionHost.NativeTransport().LaunchNativeChat(ctx, provider, tr, chattransport.Session{Binary: binary, Dir: root, Args: args, Env: chatProcessEnv(env), SessionID: resume}, cleanup)
 	} else {
 		if err := tr.Start(ctx, chattransport.Session{Binary: binary, Dir: root, Args: args, Env: chatProcessEnv(env), SessionID: resume}); err != nil {
 			_ = setClaudeMCPServerEnv(dir, key, "")
@@ -321,21 +309,17 @@ func (w *Workspace) launchNativeChat(ctx context.Context, provider, root, binary
 	history := loadNativeChatHistory(root, resume, 200)
 
 	note := ""
-	switch {
-	case resume != "":
+	if resume != "" {
 		note = "Session " + shortID(resume) + " resumed."
-	case opening != "":
+	} else {
 		note = "Session opened."
 	}
 	w.clearChatFailure()
-	w.attachNativeChat(tr, root, dir, watch, closeBroker, history, note, resume == "" && opening != "" && durable.Pending() == nil, provider)
+	// Nothing is sent on the person's behalf: the model's first turn is the
+	// answer to the first message they type.
+	w.attachNativeChat(tr, root, dir, watch, closeBroker, history, note, false, provider)
 	w.notePendingNativeChat(durable)
 	w.activateNativeProposalMCP(dir)
-	if fresh && resume == "" && opening != "" && durable.Pending() == nil {
-		if err := tr.Send(ctx, chattransport.NewTurn(opening)); err != nil {
-			w.chatNote(chat.Error, err.Error())
-		}
-	}
 	runID := saved.RunID
 	if m := w.marshalSession(); m != nil {
 		m.mu.Lock()
@@ -396,6 +380,7 @@ func (w *Workspace) attachNativeChat(tr chattransport.Transport, root string, di
 	w.chat.launch = fmt.Sprintf("%s:%d", instance, w.chat.launchGeneration)
 	w.chat.tr, w.chat.provider, w.chat.root, w.chat.dir = tr, provider, root, dir
 	w.chat.turnID, w.chat.turnOwner = "", false
+	w.chat.turnRunning, w.chat.held = false, nil
 	w.chat.hostSend = nil
 	w.chat.hostDecide = nil
 	w.chat.cleanup, w.chat.cancel, w.chat.watch = cleanup, cancel, watch
@@ -522,6 +507,7 @@ func (w *Workspace) applyChatEvent(e chattransport.Event) {
 			v.Append(chat.Entry{Role: chat.Error, At: now, Text: e.Text})
 		}
 		turnEnded = true
+		w.chat.turnRunning = false
 	case chattransport.EventError:
 		w.chat.status = "provider error; /view chat tmux for paste fallback"
 		v.Append(chat.Entry{Role: chat.Error, At: now, Text: e.Text})
@@ -533,10 +519,20 @@ func (w *Workspace) applyChatEvent(e chattransport.Event) {
 		}
 		v.Append(chat.Entry{Role: chat.Note, At: now, Text: e.Text + "; the next message resumes the session."})
 		turnEnded = true
+		w.chat.turnRunning = false
+	}
+	var release *chattransport.Turn
+	if turnEnded && len(w.chat.held) > 0 {
+		next := w.chat.held[0]
+		w.chat.held = w.chat.held[1:]
+		release = &next
 	}
 	changed := v.Version() != before
 	root, watch, provider, tr := w.chat.root, w.chat.watch, w.chat.provider, w.chat.tr
 	w.chat.mu.Unlock()
+	if release != nil {
+		w.releaseHeldNotice(tr, *release)
+	}
 	if e.IsError && (e.Kind == chattransport.EventExit || e.Kind == chattransport.EventResult) {
 		if durable, ok := tr.(*chattransport.Durable); ok {
 			if pending := durable.Pending(); pending != nil && pending.ID == e.TurnID && pending.Owner {
@@ -688,6 +684,49 @@ func (w *Workspace) noteMarshalTurn(id string, owner bool) (revert func()) {
 	}
 }
 
+// noteNativeTurnRunning records that a turn reached the provider and runs
+// until its result or exit event.
+func (w *Workspace) noteNativeTurnRunning() {
+	w.chat.mu.Lock()
+	w.chat.turnRunning = true
+	w.chat.mu.Unlock()
+}
+
+// holdManualNotice keeps a runtime notice for the docked chat while a turn
+// runs, in the default edition's Manual mode: sent at once it would become
+// the chat's current turn (noteMarshalTurn) while the owner's turn is still
+// running, and his next order or MARSHAL function in that same turn would be
+// refused as not his. The notice is sent when the running turn ends
+// (releaseHeldNotice), as the tmux chat waits for its idle prompt. It
+// reports whether the notice was held.
+func (w *Workspace) holdManualNotice(ctx context.Context, turn chattransport.Turn) bool {
+	if turn.Owner || !w.manualChatFree(ctx) {
+		return false
+	}
+	w.chat.mu.Lock()
+	defer w.chat.mu.Unlock()
+	if !w.chat.turnRunning {
+		return false
+	}
+	w.chat.held = append(w.chat.held, turn)
+	return true
+}
+
+// releaseHeldNotice sends one held runtime notice once the turn before it
+// ended. A send that fails is reported like any notice the chat did not
+// take.
+func (w *Workspace) releaseHeldNotice(tr chattransport.Transport, turn chattransport.Turn) {
+	if tr == nil {
+		return
+	}
+	w.startBackground(w.workers.context(), func(ctx context.Context) {
+		if err := w.sendNativeTurn(ctx, tr, turn); err != nil {
+			w.nativeChatSendFailed(tr)
+			w.memoryAnswer("The Marshal chat did not take Marshal's notice: "+err.Error(), true)
+		}
+	})
+}
+
 // marshalTurnFromOwner reports whether the owner's own message started the
 // Marshal's current turn. It is false until one is seen.
 func (w *Workspace) marshalTurnFromOwner() bool {
@@ -726,6 +765,55 @@ func runGrantKey(runID, tool string) string { return runID + "\x00" + tool }
 // runGrantSource marks a decision taken by an earlier "allow for run".
 const runGrantSource = "run grant; operator inbox action=A"
 
+// sessionGrantSource marks a decision taken by an earlier Manual session
+// grant. It is never the owner's own answer to the ask it decides.
+const sessionGrantSource = "session grant; operator inbox action=A"
+
+// askShellCommand is a shell ask's command exactly as the provider will run
+// it, from the tool input's "command" field.
+func askShellCommand(ask chattransport.PermissionAsk) (string, bool) {
+	var input struct {
+		Command any `json:"command"`
+	}
+	if json.Unmarshal(ask.Input, &input) != nil {
+		return "", false
+	}
+	switch c := input.Command.(type) {
+	case string:
+		return c, true
+	case []any:
+		parts := make([]string, 0, len(c))
+		for _, p := range c {
+			s, ok := p.(string)
+			if !ok {
+				return "", false
+			}
+			parts = append(parts, s)
+		}
+		return strings.Join(parts, " "), len(parts) > 0
+	}
+	return "", false
+}
+
+// askIsGitWrite reports a Git write in the ask's summary or, for a shell
+// tool, in its full command (manualGrantGitWrite). Only the Manual session
+// grants ask it.
+func askIsGitWrite(ask chattransport.PermissionAsk) bool {
+	if manualGrantGitWrite(ask.ToolName, ask.Summary) {
+		return true
+	}
+	command, ok := askShellCommand(ask)
+	return ok && manualGrantGitWrite(ask.ToolName, command)
+}
+
+func isShellPermissionTool(tool string) bool {
+	switch strings.ToLower(strings.TrimSpace(tool)) {
+	case "bash", "shell", "exec_command", "local_shell", "run_shell_command", "run_terminal_command", "terminal":
+		return true
+	}
+	return false
+}
+
 // routeChatAsk puts a provider permission ask in the Board inbox. It never
 // goes through the permission queue, so it can never become a popup. A tool
 // the operator allowed for this run is decided at once through the same
@@ -733,13 +821,29 @@ const runGrantSource = "run grant; operator inbox action=A"
 func (w *Workspace) routeChatAsk(ask chattransport.PermissionAsk) {
 	req := w.chatAskRequest(ask)
 	key := req.Key()
+	manualFree := w.manualChatFree(context.Background())
 	w.chat.mu.Lock()
 	if w.chat.tr == nil {
 		w.chat.mu.Unlock()
 		return
 	}
 	w.chat.asks[key] = ask
-	if req.RunID != "" && w.chat.runGrants[runGrantKey(req.RunID, ask.ToolName)] {
+	if scope := sessionGrantFor(ask, w.chat.root); manualFree && scope.once == "" && w.chat.sessionGrants[scope.key] {
+		// Manual: the owner's earlier "always allow" for a call like this
+		// one decides it, as the provider's own CLI would. What the grant
+		// does not cover (session_grant.go) asks again.
+		w.chat.view.Append(chat.Entry{Role: chat.Note, At: time.Now(), Text: req.Object + " allowed for this chat session."})
+		w.chat.mu.Unlock()
+		source := fmt.Sprintf("%s; tool=%s", sessionGrantSource, chattransport.OneLine(ask.ToolName, 40))
+		w.startBackground(context.Background(), func(ctx context.Context) {
+			if err := w.decidePermission(ctx, req, true, source); err != nil {
+				w.chatNote(chat.Error, "Session grant not applied: "+err.Error())
+			}
+		})
+		w.requestRepaint()
+		return
+	}
+	if !manualFree && req.RunID != "" && w.chat.runGrants[runGrantKey(req.RunID, ask.ToolName)] {
 		w.chat.view.Append(chat.Entry{Role: chat.Note, At: time.Now(), Text: req.Object + " allowed for this run."})
 		w.chat.mu.Unlock()
 		source := fmt.Sprintf("%s; run=%s; tool=%s", runGrantSource, req.RunID, chattransport.OneLine(ask.ToolName, 40))
@@ -769,6 +873,7 @@ func (w *Workspace) routeChatAsk(ask chattransport.PermissionAsk) {
 // answerNativeChatAsk sends an inbox decision, already recorded by
 // decidePermission, back to the provider.
 func (w *Workspace) answerNativeChatAsk(ctx context.Context, req permission.Request, allow bool, source string) error {
+	manualFree := w.manualChatFree(ctx)
 	w.chat.mu.Lock()
 	ask, ok := w.chat.asks[req.Key()]
 	delete(w.chat.asks, req.Key())
@@ -778,9 +883,21 @@ func (w *Workspace) answerNativeChatAsk(ctx context.Context, req permission.Requ
 		verb = "allowed"
 	}
 	// A is "allow for run": later asks for this tool in this run are
-	// decided by the grant (and still audited one by one).
+	// decided by the grant (and still audited one by one). In the default
+	// edition's Manual mode it is "allow for this chat session" instead,
+	// as the provider CLI's own "always allow" (sessionGrantFor).
 	if ok && allow && strings.Contains(source, "; action=A;") {
-		if req.RunID != "" {
+		if manualFree {
+			if scope := sessionGrantFor(ask, w.chat.root); scope.once != "" {
+				verb = "allowed once (" + scope.once + ")"
+			} else {
+				if w.chat.sessionGrants == nil {
+					w.chat.sessionGrants = map[string]bool{}
+				}
+				w.chat.sessionGrants[scope.key] = true
+				verb = "allowed for this chat session"
+			}
+		} else if req.RunID != "" {
 			if w.chat.runGrants == nil {
 				w.chat.runGrants = map[string]bool{}
 			}
@@ -790,7 +907,7 @@ func (w *Workspace) answerNativeChatAsk(ctx context.Context, req permission.Requ
 			verb = "allowed once (no run is open to scope it to)"
 		}
 	}
-	if ok && !strings.HasPrefix(source, runGrantSource) {
+	if ok && !strings.HasPrefix(source, runGrantSource) && !strings.HasPrefix(source, sessionGrantSource) {
 		w.chat.view.Append(chat.Entry{Role: chat.Note, At: time.Now(), Text: chattransport.OneLine(ask.ToolName, 40) + " " + verb + " in the inbox."})
 	}
 	w.chat.mu.Unlock()
@@ -819,6 +936,9 @@ func (w *Workspace) closeNativeChat(detach bool) {
 		keys[k] = true
 	}
 	w.chat.tr, w.chat.cancel, w.chat.cleanup, w.chat.dir, w.chat.watch, w.chat.asks = nil, nil, nil, nil, nil, nil
+	// Grants die with the chat that was given them: a restarted chat (a
+	// work-mode switch, a provider change) asks again.
+	w.chat.runGrants, w.chat.sessionGrants = nil, nil
 	if detach && w.executionHost != nil {
 		// Keep the non-owning receiver projection for Board answers. The host
 		// retains transport ownership; only this terminal's observers stop.

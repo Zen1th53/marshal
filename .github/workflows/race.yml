@@ -38,11 +38,28 @@ jobs:
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: 'go.mod'
+          cache: false
 
+      # The latest cache CI saved on main for this edition: its modules and
+      # the uninstrumented packages. Restored only, so the weekly race run does
+      # not crowd CI's entries out of the repository's cache.
+      - name: Restore Go build and module cache
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-test-${{ runner.os }}-${{ matrix.edition }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-test-${{ runner.os }}-${{ matrix.edition }}-${{ hashFiles('go.mod', 'go.sum') }}-
+            go-test-${{ runner.os }}-${{ matrix.edition }}-
+
+      # The image's package index normally resolves these; it is refreshed
+      # only when the first install attempt fails.
       - name: Install system dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y bubblewrap socat libevent-core-2.1-7
+          pkgs="bubblewrap socat libevent-core-2.1-7"
+          sudo apt-get install -y $pkgs || { sudo apt-get update && sudo apt-get install -y $pkgs; }
 
       - name: Cache tmux 3.4
         id: tmux-cache
@@ -54,6 +71,7 @@ jobs:
       - name: Build tmux 3.4
         if: steps.tmux-cache.outputs.cache-hit != 'true'
         run: |
+          sudo apt-get update
           sudo apt-get install -y libevent-dev ncurses-dev build-essential bison pkg-config
           curl -fsSL https://github.com/tmux/tmux/releases/download/3.4/tmux-3.4.tar.gz -o /tmp/tmux-3.4.tar.gz
           tar -xzf /tmp/tmux-3.4.tar.gz -C /tmp

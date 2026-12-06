@@ -2,15 +2,12 @@ name: CI
 
 on:
   pull_request:
+  # Every push to main runs, documentation included: a release may only ship a
+  # commit that has a successful CI run of its own, and the pack manifest
+  # covers the Markdown files too.
   push:
     branches:
       - main
-    # Keep YAML inventories in the required gate, including docs/features.yaml.
-    # Prose documentation still has its own workflow.
-    paths-ignore:
-      - '**/*.md'
-      - 'mkdocs.yml'
-      - 'scripts/docs-*'
 
 env:
   MARSHAL_CLOUD_ENDPOINT: 'off'
@@ -18,13 +15,23 @@ env:
 permissions:
   contents: read
 
+# A newer push to a pull request cancels the run it supersedes. Pushes to main
+# are grouped by commit instead, so each one runs to the end and never waits
+# behind or cancels another: any of them may be tagged for a release, and the
+# release requires that commit's own successful run.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # The race-instrumented suite in one job took about fifty minutes. Tests now
 # run in parallel shards for both editions, and the slower race run lives in
 # race.yml (weekly and on demand).
+#
+# Go caches: setup-go keys its cache on go.sum alone, so its first save is
+# never refreshed and the build cache goes stale. Each job kind below restores
+# its own cache instead, keyed by commit, and only pushes to main save one, so
+# pull requests start from the latest main build and never fill the cache with
+# entries no other branch can read.
 
 jobs:
   checks:
@@ -44,6 +51,125 @@ jobs:
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: 'go.mod'
+          cache: false
+
+      - name: Restore Go build and module cache
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-checks-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-checks-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-
+            go-checks-${{ runner.os }}-
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.11'
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install cryptography==49.0.0
+
+      # The runner image's package index normally resolves these already; the
+      # index is refreshed only when the first install attempt fails.
+      - name: Install system dependencies
+        run: |
+          pkgs="bubblewrap socat"
+          sudo apt-get install -y $pkgs || { sudo apt-get update && sudo apt-get install -y $pkgs; }
+          bwrap --version
+          command -v socat
+
+      # The race jobs test the instrumented build; this proves the ordinary one
+      # still compiles, which no test run here would otherwise check. Vetting
+      # the governed edition also compiles its test files, so a governed-only
+      # compile error fails pull requests, which run no governed test shards.
+      - name: Build and vet
+        run: |
+          go build ./...
+          go vet ./...
+          go build -tags governed ./...
+          go vet -tags governed ./...
+
+      # The release gate runs the same scanner; running it here finds a
+      # vulnerable dependency before a commit is tagged.
+      - name: Scan for known vulnerabilities
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.7.0
+          "$(go env GOPATH)/bin/govulncheck" ./...
+
+      # tools/feature-inventory/main_test.go requires both runs, unconditionally,
+      # in a job the required "Runtime & Pack Verification" job depends on.
+      - name: Validate feature inventory in both editions
+        run: |
+          go test ./tools/feature-inventory/
+          go test -tags governed ./tools/feature-inventory/
+
+      # tools/tests runs in its own job, "Tool tests", in parallel.
+      - name: Validate pack and run Python test suites
+        run: |
+          python3 conformance/runner.py validate-pack
+          python3 -m unittest discover -s conformance/tests -v
+          python3 -m unittest discover -s tools/tests_v6 -v
+          python3 tools/release_verify.py . distribution/PACK-MANIFEST.json
+
+      - name: Validate diff whitespace
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git diff --check origin/${{ github.base_ref }}...HEAD
+          else
+            git diff --check HEAD~1...HEAD || true
+          fi
+
+      - name: Save Go build and module cache
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-checks-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
+
+  # tools/tests, split out of "Build, vet & pack" so it runs beside it. The
+  # release-build and board-walk tests take most of the suite's time, so each
+  # runs in a job of its own; tools/ci/tool_tests.py puts every other test file
+  # in "rest" and checks that the groups together hold the whole suite.
+  tools:
+    name: Tool tests — ${{ matrix.group }}
+    # Ubuntu 24.04 hosted runners restrict the user namespaces required by bwrap.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [release-build, board-walk, rest]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: 'go.mod'
+          cache: false
+
+      - name: Restore Go build and module cache
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-tools-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-tools-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-
+            go-tools-${{ runner.os }}-
 
       - name: Set up Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
@@ -60,44 +186,33 @@ jobs:
       # non-zero, so this job needs it as much as the execution tests do.
       - name: Install system dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y bubblewrap socat
+          pkgs="bubblewrap socat"
+          sudo apt-get install -y $pkgs || { sudo apt-get update && sudo apt-get install -y $pkgs; }
           bwrap --version
           command -v socat
 
-      # The race jobs test the instrumented build; this proves the ordinary one
-      # still compiles, which no test run here would otherwise check.
-      - name: Build and vet
-        run: |
-          go build ./...
-          go vet ./...
-          go build -tags governed ./...
+      - name: Check the groups cover the whole tools suite
+        run: python3 tools/ci/tool_tests.py --check
 
-      - name: Validate feature inventory in both editions
-        run: |
-          go test ./tools/feature-inventory/
-          go test -tags governed ./tools/feature-inventory/
+      - name: Run tools test group
+        run: python3 tools/ci/tool_tests.py ${{ matrix.group }}
 
-      - name: Validate pack and run Python test suites
-        run: |
-          python3 conformance/runner.py validate-pack
-          python3 -m unittest discover -s conformance/tests -v
-          python3 -m unittest discover -s tools/tests -v
-          python3 -m unittest discover -s tools/tests_v6 -v
-          python3 tools/release_verify.py . distribution/PACK-MANIFEST.json
+      # The release-build group cross-compiles every release target, the most
+      # Go work of the three, so it saves the cache the others restore.
+      - name: Save Go build and module cache
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.group == 'release-build' }}
+        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-tools-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
 
-      - name: Validate diff whitespace
-        run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            git diff --check origin/${{ github.base_ref }}...HEAD
-          else
-            git diff --check HEAD~1...HEAD || true
-          fi
-
-  # Tests are split by a stable hash of the test name (tools/ci/test-shard.sh),
-  # so the gate takes about as long as one shard instead of the whole suite.
-  # Pushes and pull requests run the ordinary build of both editions; the race
-  # detector is three to five times slower and runs weekly and on demand.
+  # Tests are split by a stable hash of the test name (tools/ci/test-shard.sh,
+  # planned by tools/ci/shard_plan.py), so the gate takes about as long as one
+  # shard instead of the whole suite. Pushes and pull requests run the ordinary
+  # build; the race detector is three to five times slower and runs weekly and
+  # on demand.
   test:
     name: Test — ${{ matrix.edition }} ${{ matrix.shard }}/6
     # Ubuntu 24.04 hosted runners restrict the user namespaces required by bwrap.
@@ -109,6 +224,7 @@ jobs:
         # Pull requests test the public build; the governed build is tested
         # on pushes to main, which halves PR runner time.
         edition: ${{ github.event_name == 'pull_request' && fromJSON('["default"]') || fromJSON('["default", "governed"]') }}
+        # Keep in step with the shard count passed to test-shard.sh below.
         shard: [0, 1, 2, 3, 4, 5]
 
     steps:
@@ -121,11 +237,25 @@ jobs:
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: 'go.mod'
+          cache: false
+
+      # Every shard compiles every test binary of its edition while listing
+      # the tests, so all shards of an edition share one cache.
+      - name: Restore Go build and module cache
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-test-${{ runner.os }}-${{ matrix.edition }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-test-${{ runner.os }}-${{ matrix.edition }}-${{ hashFiles('go.mod', 'go.sum') }}-
+            go-test-${{ runner.os }}-${{ matrix.edition }}-
 
       - name: Install system dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y bubblewrap socat libevent-core-2.1-7
+          pkgs="bubblewrap socat libevent-core-2.1-7"
+          sudo apt-get install -y $pkgs || { sudo apt-get update && sudo apt-get install -y $pkgs; }
           bwrap --version
           command -v socat
 
@@ -141,6 +271,7 @@ jobs:
       - name: Build tmux 3.4
         if: steps.tmux-cache.outputs.cache-hit != 'true'
         run: |
+          sudo apt-get update
           sudo apt-get install -y libevent-dev ncurses-dev build-essential bison pkg-config
           curl -fsSL https://github.com/tmux/tmux/releases/download/3.4/tmux-3.4.tar.gz -o /tmp/tmux-3.4.tar.gz
           tar -xzf /tmp/tmux-3.4.tar.gz -C /tmp
@@ -163,6 +294,16 @@ jobs:
           GO_TEST_TAGS: ${{ matrix.edition == 'governed' && 'governed' || '' }}
         run: tools/ci/test-shard.sh ${{ matrix.shard }} 6 -count=1 -timeout=35m
 
+      # One shard per edition saves; listing already compiled every package.
+      - name: Save Go build and module cache
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.shard == 0 }}
+        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-test-${{ runner.os }}-${{ matrix.edition }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
+
   verify:
     # The name branch protection requires. It carries no work of its own: it
     # fails if any job above failed, so the required check still means "the
@@ -170,7 +311,7 @@ jobs:
     name: Runtime & Pack Verification
     runs-on: ubuntu-22.04
     timeout-minutes: 5
-    needs: [checks, test]
+    needs: [checks, tools, test]
     if: always()
 
     steps:
@@ -179,11 +320,13 @@ jobs:
       - name: Report the gate
         env:
           CHECKS: ${{ needs.checks.result }}
+          TOOLS: ${{ needs.tools.result }}
           TESTS: ${{ needs.test.result }}
         run: |
           echo "checks: $CHECKS"
+          echo "tools:  $TOOLS"
           echo "tests:  $TESTS"
-          if [ "$CHECKS" != "success" ] || [ "$TESTS" != "success" ]; then
+          if [ "$CHECKS" != "success" ] || [ "$TOOLS" != "success" ] || [ "$TESTS" != "success" ]; then
             echo "::error::one or more verification jobs did not pass"
             exit 1
           fi

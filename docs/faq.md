@@ -4,15 +4,52 @@
 
 You still use them, through their own CLIs. Marshal adds what a single agent
 session lacks: an architecture you accept, a separate worktree per task,
-independent review, a final check before merge, and one Board to watch it all.
+independent review, a final check before the result reaches your branch, and
+one Board to watch it all. In Auto these checks always run; in Manual (default
+edition) they run when you ask.
 Review and final checks use fresh sessions; another provider is preferred when
 available, but the same provider can be used in a new session.
+
+## Can I just tell it what to do, without the whole pipeline?
+
+Yes. Choose **Manual** when the project asks for the work mode (`Shift+M`).
+In the default edition the Marshal chat is then as free as plain Claude Code or
+Codex: it keeps the provider's own tools and permission prompts and does plain
+orders itself ("fix this line", "run the tests", "commit"). Ask for a worker
+when you want one; each worker order is its own run, and several build side by
+side. "merge order-1" puts an order on your branch. Asking for one function
+(architecture, tasks, build, review, merge, final check, close) runs just that.
+Nothing is forced, and nothing is pushed unless you ask. See
+[Working in Manual](getting-started.md#working-in-manual). Auto mode and the
+governed edition keep their checks.
+
+## Which agent can be the Marshal?
+
+Any of Claude Code, Codex, Antigravity and OpenCode, each in its own interface.
+Choose at first start, or press `m` on the Board later. Choose the model with
+`/model select <provider> <model>`. See [Providers](providers.md#choosing-the-marshal).
+
+## Do I need a browser?
+
+No. No browser tab opens by itself. The terminal Board shows the run, and you
+can accept the architecture there: `o`, then `Enter`, and `Enter` again a
+moment later. `w` opens the Web Board and `a` opens the architecture when you
+want them.
+
+## I typed on the Board and nothing happened. Why?
+
+Every letter on the Board is a key, so typed text is dropped: a sentence never
+stops, quits or switches anything. Press `s` first to write to the Marshal, or
+open the chat with `Enter`. Stops ask first and need a deliberate `Enter`: see
+[Stop, pause, detach](board-and-keys.md#stop-pause-detach-what-each-one-ends).
 
 ## Does Marshal send my code anywhere?
 
 No. Your code goes only to the providers you choose, through their CLIs.
-Marshal's own anonymous telemetry sends a random installation ID, version,
-OS/architecture, mode and timestamps, never code, prompts, paths or commands.
+Marshal's own anonymous telemetry sends a random installation ID, a public
+signing key made on your computer, the version, OS/architecture, the run mode
+(`standard` or `ultra`), and start and heartbeat times, never code, prompts,
+paths or commands.
 Turn it off with `marshal telemetry disable` or `MARSHAL_CLOUD_ENDPOINT=off`.
 Exactly what telemetry sends, field by field, is on the [Telemetry](telemetry.md) page.
 
@@ -30,12 +67,13 @@ Windows build.
 
 In the standard release, workers run on your host in Git worktrees on Linux
 and macOS (amd64 and arm64). Antigravity (`agy`) workers run on Linux only.
-Builds compiled with `-tags governed` use Linux bubblewrap and an amd64 socket
-supervisor; their workers need Linux amd64. On macOS or Linux arm64 those
-builds can plan and review, but stop when a governed task would start.
+Builds compiled with `-tags governed` (the governed edition) add Marshal's own
+confinement around workers. It is built for Linux, on amd64 and arm64. On
+macOS those builds can plan and review, but stop when a governed task would
+start.
 
 ## Is it production-ready?
 
-It is still early (v0.4.4). Expect rough edges, read what you accept, and
+It is still early (v0.4.13). Expect rough edges, read what you accept, and
 [open an issue](https://github.com/Zen1th53/marshal/issues) when something
 breaks.

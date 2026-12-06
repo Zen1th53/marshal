@@ -14,7 +14,7 @@ func TestMarshalResultStartsWithPlainSummary(t *testing.T) {
 		{"run_digest", digest, "The run is drafting: 1 of 2 tasks done."},
 		{"run_digest", `{"close_authorized":false,"tasks":[],"no_run":true}`, "No run yet."},
 		{"run_digest", `{"run_id":"RUN-1","state":"awaiting_user","paused":"budget","tasks":[{"id":"a","state":"accepted"}]}`, "The run is paused: 0 of 1 task done."},
-		{"marshal_proposal_submit", `{"occurrence_id":"mcp:07638b9e","state":"admitted"}`, "Proposal received; it waits for the person's decision."},
+		{"marshal_proposal_submit", `{"occurrence_id":"mcp:07638b9e","state":"admitted"}`, "Proposal received; MARSHAL has not applied it yet. This does not mean it waits for the person: MARSHAL may apply it on its own. Tell the person neither until marshal_proposal_receipt shows the outcome or a [Marshal] note reports it."},
 		{"marshal_proposal_receipt", `{"occurrence_id":"mcp:07638b9e","state":"applied"}`, "Proposal applied."},
 		{"marshal_memory_receipt", `{"occurrence_id":"mcp:1","memory_id":"MEM-1","state":"committed"}`, "Memory candidate saved."},
 		{"task_get", `{"id":"TASK-9","title":"Add square","status":"in_progress"}`, `Task "Add square" is in progress.`},
@@ -24,7 +24,9 @@ func TestMarshalResultStartsWithPlainSummary(t *testing.T) {
 		{"verification_status", `{"exit_status":0}`, "Verification passed."},
 		{"verification_status", `{"exit_status":2}`, "Verification failed with exit status 2."},
 		{"task_claim", `{"id":"TASK-1","lease":"L-1"}`, "Task claimed."},
-		{"memory_status", `{"healthy":true,"records":3}`, "Memory status: healthy, 3 records."},
+		{"memory_status", `{"healthy":true,"total":3}`, "Memory status: healthy, 3 records."},
+		{"memory_status", `{"healthy":false,"total":3,"problems":["Owner-confirmed memory uses 120% of what one plan can carry"]}`, "Memory status: not healthy. Owner-confirmed memory uses 120% of what one plan can carry."},
+		{"memory_status", `{"healthy":false,"total":3}`, "Memory status: not healthy."},
 	} {
 		s := &Server{role: "marshal"}
 		content := s.marshalResultContent(tc.name, tc.text)

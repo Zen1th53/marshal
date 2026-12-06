@@ -15,10 +15,11 @@ func (w *Workspace) marshalTarget() string {
 	if w.tmuxMarshalWinID != "" {
 		return w.tmuxMarshalWinID
 	}
-	if strings.HasPrefix(w.tmuxMarshalWin, w.tmuxSession+":") {
-		return w.tmuxMarshalWin
+	if win, ok := strings.CutPrefix(w.tmuxMarshalWin, w.tmuxSession+":"); ok {
+		return tmux.SessionWindow(w.tmuxSession, win)
 	}
-	return w.tmuxSession + ":" + w.tmuxMarshalWin
+	// Exact session and window: a bare name may match another project's.
+	return tmux.SessionWindow(w.tmuxSession, w.tmuxMarshalWin)
 }
 func (w *Workspace) bindWorkspaceKeys(ctx context.Context, pane, root string) error {
 	if pane == "" {
@@ -70,7 +71,7 @@ const (
 
 // bindDockKeys gives the docked chat pane its own table: F11 and Alt+Right
 // select the Board pane beside it instead of switching windows, and the
-// provider and stop keys reach the Board as they do from any agent pane.
+// provider keys reach the Board as they do from any agent pane.
 // Every other key is unbound in the table and so reaches the chat.
 func (w *Workspace) bindDockKeys(ctx context.Context, chat, board, root string) error {
 	table := dockKeyTable(root)
@@ -91,8 +92,12 @@ func (w *Workspace) bindBoardDockKeys(ctx context.Context, board, chat, root str
 	return tmux.BindWindowKey(ctx, board, table, dockToChat, "select-pane", "-t", chat)
 }
 
+// forwardedStopKeys are the keys earlier builds forwarded from every agent
+// and chat pane to the Board as stop all workers.
+var forwardedStopKeys = []string{"C-x", "M-x"}
+
 // bindKeyTable binds the control-centre keys of pane in table: the provider
-// keys not yet open and the stop keys are sent to target, F11 runs f11. The
+// keys not yet open are sent to target, F11 runs f11. The
 // server's mouse bindings are copied in, so a click still selects a pane and
 // the wheel still scrolls while the table is the client's.
 func (w *Workspace) bindKeyTable(ctx context.Context, pane, table, target string, f11 ...string) error {
@@ -110,11 +115,15 @@ func (w *Workspace) bindKeyTable(ctx context.Context, pane, table, target string
 	if err := tmux.BindWindowKey(ctx, pane, table, dockToggleKey, f11...); err != nil {
 		return err
 	}
-	if err := tmux.BindWindowKey(ctx, pane, table, "C-x", "send-keys", "-t", target, "C-x"); err != nil {
-		return err
-	}
-	if err := tmux.BindWindowKey(ctx, pane, table, "M-x", "send-keys", "-t", target, "C-x"); err != nil {
-		return err
+	// Ctrl+X and Alt+X belong to the pane they are typed in: OpenCode's
+	// leader key is Ctrl+X, and forwarding it stopped every worker while the
+	// owner used OpenCode's own shortcuts in the Marshal chat. Stop all
+	// workers is the Board's own Ctrl+X, which asks once. A table kept from
+	// an earlier Marshal still forwards them, so they are unbound here.
+	for _, key := range forwardedStopKeys {
+		if err := tmux.UnbindKey(ctx, table, key); err != nil {
+			return err
+		}
 	}
 	return tmux.BindMouseKeys(ctx, table)
 }

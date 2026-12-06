@@ -207,7 +207,9 @@ func assemble(ctx context.Context, req Request, id identity, observed, reported 
 	if err != nil {
 		return marshal.HandIn{}, err
 	}
-	names, err := git(ctx, wt, "diff", "--no-ext-diff", "--no-textconv", "--name-only", req.Task.BaseCommit, result)
+	// -z: without it Git quotes a name with non-ASCII bytes ("a/m\303\263dulo.py"),
+	// which is not a path at the result and would skip every check of it.
+	names, err := git(ctx, wt, "diff", "--no-ext-diff", "--no-textconv", "--name-only", "-z", req.Task.BaseCommit, result)
 	if limit, ok := model.LimitOf(err); ok {
 		limit.Kind = "git_paths"
 		limit.Subject = "list of changed paths"
@@ -241,7 +243,7 @@ func assemble(ctx context.Context, req Request, id identity, observed, reported 
 		BaseCommit:      req.Task.BaseCommit,
 		ResultCommit:    result,
 		Diff:            diff,
-		FilesTouched:    lines(names),
+		FilesTouched:    nulPaths(names),
 		Worker:          id.worker,
 		Provider:        id.provider,
 		Model:           id.model,
@@ -417,11 +419,13 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 	return stdout.buf.String(), nil
 }
 
-func lines(s string) []string {
+// nulPaths splits a NUL-separated path listing, keeping each name as Git
+// wrote it.
+func nulPaths(s string) []string {
 	var out []string
-	for _, line := range strings.Split(s, "\n") {
-		if line = strings.TrimSpace(line); line != "" {
-			out = append(out, line)
+	for _, p := range strings.Split(s, "\x00") {
+		if p != "" {
+			out = append(out, p)
 		}
 	}
 	return out

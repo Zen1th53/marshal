@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
@@ -15,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
@@ -57,57 +55,22 @@ const (
 	injectOff injectChannel = "off"
 )
 
-// marshalKickoff is the one conversation turn that starts a Marshal whose
-// protocol was delivered outside the conversation. No supported CLI starts a
-// model turn without a user message (Codex and Claude Code both wait at an
-// empty prompt), so the cue cannot be avoided; it is worded as the person
-// would greet, because the CLI prints it as their first message. Neither cue
-// holds a quote character, so every launch script quotes it the same way.
+// marshalKickoff and marshalKickoffContinue are the opening turns earlier
+// Marshal versions sent in the person's name to start a chat. No launch sends
+// an opening turn any more: the chat opens empty and waits for the person,
+// and the protocol reaches the model through the provider's hidden channel.
+// The cues stay recognised so a chat record or a history written by such a
+// version is read for what it was (trailingMarshalCue, isOpeningCue).
 const marshalKickoff = "Hello."
 
-// marshalKickoffContinue is the conversation turn used when a saved intake
-// exists, delivered through the hidden instruction channel.
 const marshalKickoffContinue = "Hello again."
 
-// legacyMarshalCues are the opening cues earlier versions appended. A saved
-// argv from such a version is still recognised, so a resume strips the old
-// cue instead of sending it as a fresh turn.
+// legacyMarshalCues are the opening cues still earlier versions appended.
 var legacyMarshalCues = []string{"Start.", "Continue."}
 
-// marshalOpening is the single opening cue for one launch. It is Continue when
-// the project already carries saved intake or the launch scan found an active
-// run, and Start otherwise. A launch computes it once, where the cue is
-// appended; later steps read that cue back from argv (trailingMarshalCue).
-func marshalOpening(root string) string {
-	if root == "" {
-		return marshalKickoff
-	}
-	if launchActiveRun(root) {
-		return marshalKickoffContinue
-	}
-	data, err := os.ReadFile(filepath.Join(root, statepath.DirName, "marshal-intake.json"))
-	var intake marshalIntake
-	if err == nil && json.Unmarshal(data, &intake) == nil && strings.TrimSpace(intake.Language) != "" {
-		return marshalKickoffContinue
-	}
-	return marshalKickoff
-}
-
-// marshalKickoffArgs are the arguments that give each CLI its opening turn in
-// an interactive session.
-func marshalKickoffArgs(provider string, roots ...string) []string {
-	opening := marshalKickoff
-	if len(roots) > 0 {
-		opening = marshalOpening(roots[0])
-	}
-	return marshalCueArgs(provider, opening)
-}
-
-// marshalCueArgs is the argv form of one opening cue for provider.
-// Antigravity loads the hidden briefing from --add-dir before any turn and has
-// no hidden-turn flag; passing --prompt-interactive "Hello." would run an
-// automatic turn (reading files and prompting the owner) before the owner has
-// said anything, so Antigravity opens with no automatic turn.
+// marshalCueArgs is the argv form an earlier version gave one opening cue
+// for provider. Antigravity never took one after its --prompt-interactive
+// days (trailingMarshalCue recognises that shape too).
 func marshalCueArgs(provider, opening string) []string {
 	switch marshalMCPProvider(provider) {
 	case "opencode":
@@ -119,10 +82,10 @@ func marshalCueArgs(provider, opening string) []string {
 	}
 }
 
-// trailingMarshalCue is the opening cue this launch already appended to args,
-// or nil. The steps that insert provider options before the cue or strip it
-// read it back from argv instead of recomputing it, so an intake saved or a
-// scan finished mid-launch can never make them disagree with what was sent.
+// trailingMarshalCue is the opening cue an earlier version left at the end
+// of args, or nil. The steps that insert provider options before such a cue
+// or strip it read it back from argv, so a saved launch of that version is
+// still compared and resumed correctly.
 func trailingMarshalCue(provider string, args []string) []string {
 	for _, opening := range append([]string{marshalKickoff, marshalKickoffContinue}, legacyMarshalCues...) {
 		if k := marshalCueArgs(provider, opening); len(k) > 0 && len(args) >= len(k) && slices.Equal(args[len(args)-len(k):], k) {
@@ -141,8 +104,9 @@ func trailingMarshalCue(provider string, args []string) []string {
 	return nil
 }
 
-// dropMarshalCue is args without the opening cue this launch appended, and
-// without the separator that was inserted only to keep that cue positional.
+// dropMarshalCue is args without the opening cue an earlier version
+// appended, and without the separator that was inserted only to keep that
+// cue positional.
 func dropMarshalCue(provider string, args []string) []string {
 	k := trailingMarshalCue(provider, args)
 	if k == nil {
@@ -250,36 +214,37 @@ func (w *Workspace) noteMarshalStartCause(err error) bool {
 	return true
 }
 
-// prepareMarshalLaunch delivers mandatory instructions separately from the
-// opening turn. Every fresh launch and resume must rebuild this delivery;
-// saved argv may belong to an older version that exposed the protocol.
+// prepareMarshalLaunch delivers mandatory instructions through the provider's
+// hidden channel and gives the chat no opening turn. Every fresh launch and
+// resume must rebuild this delivery; saved argv may belong to an older
+// version that exposed the protocol or sent an opening cue.
 //
 // rights are the project's execution rights: unless they are small-tasks the
 // launch is confined so the CLI cannot write project files (confineMarshalChat);
 // "" stands for the default, read-only.
 func prepareMarshalLaunch(provider, root string, args []string, protocol string, resume bool, rights marshal.ExecutionRights) ([]string, []string, *briefingDir, error) {
+	return prepareMarshalLaunchFor(provider, root, args, protocol, resume, marshalChatPolicy{Rights: rights})
+}
+
+// prepareMarshalLaunchFor is prepareMarshalLaunch under a whole policy: a
+// free Manual chat (policy.ManualFree) gets none of the read-only settings.
+// Whether the launch resumes a saved conversation no longer changes argv
+// here (the caller adds the provider's resume flags).
+func prepareMarshalLaunchFor(provider, root string, args []string, protocol string, _ bool, policy marshalChatPolicy) ([]string, []string, *briefingDir, error) {
 	channel := hiddenChannel(provider)
 	if channel == injectOff || strings.TrimSpace(protocol) == "" {
 		return nil, nil, nil, marshalNotStarted(provider, fmt.Errorf("%s has no usable hidden instruction channel", providerDisplayName(provider)))
 	}
 	protocol = appendMarshalIntake(root, protocol)
+	protocol = withProviderToolsNote(provider, protocol)
 	if err := scrubMarshalInboxes(root); err != nil {
 		return nil, nil, nil, marshalNotStarted(provider, fmt.Errorf("retained briefing cleanup failed: %w", err))
 	}
-	// A resumed conversation already carries its own history; appending a cue
-	// would spend a fresh user turn, so resume delivers only the instructions.
+	// No opening turn is appended, fresh or resumed: a turn the person did
+	// not type would show as theirs and spend a model call. The chat opens
+	// empty and waits for them.
 	args = append([]string(nil), args...)
-	if !resume {
-		opening := marshalOpening(root)
-		// An active-goal handoff means this Marshal is continuing existing work
-		// (for example after a provider switch), so open with the neutral resume
-		// cue rather than a fresh-project greeting.
-		if strings.Contains(protocol, app.MarshalGoalHandoffHeader) {
-			opening = marshalKickoffContinue
-		}
-		args = append(args, marshalCueArgs(provider, opening)...)
-	}
-	args, err := confineMarshalChat(provider, root, args, rights)
+	args, err := confineMarshalChatFor(provider, root, args, policy)
 	if err != nil {
 		return nil, nil, nil, marshalNotStarted(provider, fmt.Errorf("read-only launch settings failed: %w", err))
 	}
@@ -291,7 +256,7 @@ func prepareMarshalLaunch(provider, root string, args []string, protocol string,
 		if err != nil {
 			return nil, nil, nil, marshalNotStarted(provider, fmt.Errorf("hidden instruction delivery failed: %w", err))
 		}
-		args, env, dir, err := configureMarshalMCP(provider, root, updated, nil, nil, "marshal", "")
+		args, env, dir, err := configureMarshalMCPWith(provider, root, updated, nil, nil, "marshal", "", policy.ManualFree)
 		if err != nil {
 			if dir != nil {
 				dir.remove()
@@ -312,7 +277,7 @@ func prepareMarshalLaunch(provider, root string, args []string, protocol string,
 		dir.remove()
 		return nil, nil, nil, marshalNotStarted(provider, fmt.Errorf("hidden instruction delivery failed: %w", err))
 	}
-	args, env, dir, err = configureMarshalMCP(provider, root, args, env, dir, "marshal", "")
+	args, env, dir, err = configureMarshalMCPWith(provider, root, args, env, dir, "marshal", "", policy.ManualFree)
 	if err != nil {
 		if dir != nil {
 			dir.remove()
@@ -320,6 +285,21 @@ func prepareMarshalLaunch(provider, root string, args []string, protocol string,
 		return nil, nil, nil, marshalNotStarted(provider, fmt.Errorf("MCP delivery failed: %w", err))
 	}
 	return args, env, dir, nil
+}
+
+// agyMarshalToolsNote corrects Antigravity's own documentation, which names
+// only global and plugin MCP files: an agy Marshal read it and told the owner
+// the marshal tools were not attached, and refused the first order, while
+// /mcp showed them loaded.
+const agyMarshalToolsNote = "The marshal MCP server is attached to this session by Marshal itself (/mcp lists it as marshal). Its tools, marshal_proposal_submit among them, load lazily on first use: call them directly. Never conclude from Antigravity's documentation about MCP config file locations that they are missing."
+
+// withProviderToolsNote adds the provider-specific line about the marshal
+// tools to the Marshal's hidden instructions.
+func withProviderToolsNote(provider, protocol string) string {
+	if marshalMCPProvider(provider) == "antigravity" && !strings.Contains(protocol, agyMarshalToolsNote) {
+		return strings.TrimRight(protocol, " \t\r\n") + "\n\n" + agyMarshalToolsNote
+	}
+	return protocol
 }
 
 // scrubMarshalInboxes prevents old visible kickoffs from being reintroduced
@@ -468,11 +448,16 @@ type briefingSession struct {
 	branch    string
 	latest    time.Time
 	lines     []briefingLine
+	// episodes are whole-session records; they render as a head and tail
+	// excerpt instead of per-message lines.
+	episodes []model.MemoryRecordV2
 }
 
-// crossAgentBriefing compiles what every provider other than the one starting
-// has done in this project. Records carry no verified status, so the briefing
-// labels them as observations rather than presenting them as established fact.
+// crossAgentBriefing compiles the briefing a native session starts with. It
+// opens with the owner-confirmed project memory (decisions, requirements and
+// preferences), then what every provider other than the one starting has done
+// in this project. Session records carry no verified status, so that part is
+// labelled as observations rather than presented as established fact.
 func (w *Workspace) crossAgentBriefing(ctx context.Context, provider string) (string, error) {
 	w.mu.RLock()
 	st := w.store
@@ -482,7 +467,29 @@ func (w *Workspace) crossAgentBriefing(ctx context.Context, provider string) (st
 		return "", nil
 	}
 
-	records, err := st.ListMemoryV2(ctx, store.MemoryQueryFilter{
+	// The owner-confirmed set is read on its own: the newest-created window
+	// below would drop an old decision once newer project rows pile up.
+	confirmedRecords, err := st.ListMemoryV2(ctx, store.MemoryQueryFilter{
+		ProjectID:      projectID,
+		Scope:          model.ScopeProject,
+		OwnerConfirmed: true,
+		Limit:          briefingScanLimit,
+	})
+	if err != nil {
+		return "", err
+	}
+	memorySection := projectMemorySection(confirmedRecords, briefingProjectMemoryBytes)
+
+	projectRecords, err := st.ListMemoryV2(ctx, store.MemoryQueryFilter{
+		ProjectID: projectID,
+		Scope:     model.ScopeProject,
+		Limit:     briefingScanLimit,
+	})
+	if err != nil {
+		return "", err
+	}
+
+	sessionRecords, err := st.ListMemoryV2(ctx, store.MemoryQueryFilter{
 		ProjectID: projectID,
 		Scope:     model.ScopeSession,
 		Limit:     briefingScanLimit,
@@ -490,9 +497,20 @@ func (w *Workspace) crossAgentBriefing(ctx context.Context, provider string) (st
 	if err != nil {
 		return "", err
 	}
+	// An approved episode moves to project scope; it is still another agent's
+	// session and belongs in the cross-agent part.
+	records := sessionRecords
+	for _, rec := range projectRecords {
+		if briefingEpisode(rec) {
+			records = append(records, rec)
+		}
+	}
 
 	sessions := map[string]*briefingSession{}
 	for _, rec := range records {
+		if !briefingSessionRecord(rec) {
+			continue
+		}
 		other, _ := rec.ExtMeta["provider"].(string)
 		other = strings.TrimSpace(strings.ToLower(other))
 		if other == "" || other == provider {
@@ -510,10 +528,19 @@ func (w *Workspace) crossAgentBriefing(ctx context.Context, provider string) (st
 		if rec.ObservedAt.After(session.latest) {
 			session.latest = rec.ObservedAt
 		}
+		if briefingEpisode(rec) {
+			session.episodes = append(session.episodes, rec)
+			continue
+		}
 		session.lines = append(session.lines, briefingLine{at: rec.ObservedAt, text: hideMarshalProtocol(rec.Body)})
 	}
 	if len(sessions) == 0 {
-		return "", nil
+		if memorySection == "" {
+			return "", nil
+		}
+		// The owner's confirmed memory travels even before any other agent
+		// has worked here.
+		return memorySection + "\n" + briefingHeader + "\n(No other provider has recorded work in this project yet.)\n", nil
 	}
 
 	ordered := make([]*briefingSession, 0, len(sessions))
@@ -528,43 +555,67 @@ func (w *Workspace) crossAgentBriefing(ctx context.Context, provider string) (st
 		return ordered[i].latest.After(ordered[j].latest)
 	})
 
+	// The session budget applies to the cross-agent part only; the project
+	// memory section has its own cap.
 	var b strings.Builder
 	b.WriteString(briefingHeader)
 
 	truncated := 0
 	for _, session := range ordered {
-		short := session.sessionID
-		if len(short) > 8 {
-			short = short[:8]
-		}
-		header := fmt.Sprintf("\n### %s · %s", session.provider, short)
+		// Provider, session ID and branch come from another provider's
+		// history file: each is flattened to one short line, so none can end
+		// the heading and open a section of its own (a forged "## Project
+		// memory", say).
+		short := briefingUTF8Prefix(briefingOneLine(session.sessionID, 0), 8)
+		header := fmt.Sprintf("\n### %s · %s", briefingOneLine(session.provider, 40), short)
 		if !session.latest.IsZero() {
 			header += " · " + session.latest.UTC().Format("2006-01-02 15:04Z")
 		}
-		if session.branch != "" {
-			header += " · " + session.branch
+		if branch := briefingOneLine(session.branch, 120); branch != "" {
+			header += " · " + branch
 		}
 		header += "\n"
 
-		// Records arrive newest-first from the store; a session reads forward.
-		// Equal timestamps keep their store order, which is stable enough to
-		// avoid shuffling a session's messages between launches.
-		sort.SliceStable(session.lines, func(i, j int) bool {
-			return session.lines[i].at.Before(session.lines[j].at)
-		})
-		lines := session.lines
-		dropped := 0
-		if len(lines) > briefingMaxLines {
-			dropped = len(lines) - briefingMaxLines
-			lines = lines[len(lines)-briefingMaxLines:]
+		block := header
+		if len(session.episodes) > 0 {
+			// Parts of one session read forward; the excerpt keeps how it
+			// started and where it ended.
+			sort.SliceStable(session.episodes, func(i, j int) bool {
+				pi, pj := episodePart(session.episodes[i]), episodePart(session.episodes[j])
+				if pi != pj {
+					return pi < pj
+				}
+				return session.episodes[i].ObservedAt.Before(session.episodes[j].ObservedAt)
+			})
+			bodies := make([]string, 0, len(session.episodes))
+			for _, rec := range session.episodes {
+				bodies = append(bodies, rec.Body)
+			}
+			block += episodeExcerpt(strings.Join(bodies, "\n"))
 		}
-		rendered := make([]string, 0, len(lines))
-		for _, line := range lines {
-			rendered = append(rendered, line.String())
-		}
-		block := header + strings.Join(rendered, "\n") + "\n"
-		if dropped > 0 {
-			block += fmt.Sprintf("(%d earlier message(s) omitted)\n", dropped)
+
+		if len(session.lines) > 0 {
+			// Records arrive newest-first from the store; a session reads
+			// forward. Equal timestamps keep their store order, which is
+			// stable enough to avoid shuffling a session's messages between
+			// launches.
+			sort.SliceStable(session.lines, func(i, j int) bool {
+				return session.lines[i].at.Before(session.lines[j].at)
+			})
+			lines := session.lines
+			dropped := 0
+			if len(lines) > briefingMaxLines {
+				dropped = len(lines) - briefingMaxLines
+				lines = lines[len(lines)-briefingMaxLines:]
+			}
+			rendered := make([]string, 0, len(lines))
+			for _, line := range lines {
+				rendered = append(rendered, line.String())
+			}
+			block += strings.Join(rendered, "\n") + "\n"
+			if dropped > 0 {
+				block += fmt.Sprintf("(%d earlier message(s) omitted)\n", dropped)
+			}
 		}
 		if b.Len()+len(block) > briefingMaxBytes {
 			truncated++
@@ -575,7 +626,10 @@ func (w *Workspace) crossAgentBriefing(ctx context.Context, provider string) (st
 	if truncated > 0 {
 		fmt.Fprintf(&b, "\n(%d older session(s) omitted to stay within the briefing budget)\n", truncated)
 	}
-	return b.String(), nil
+	if memorySection == "" {
+		return b.String(), nil
+	}
+	return memorySection + "\n" + b.String(), nil
 }
 
 // briefingLine renders one stored message compactly. The stored body already

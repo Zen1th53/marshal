@@ -113,6 +113,12 @@ func (w *Workspace) manualOrderMCP(ctx context.Context, l *proposalMCPLease, raw
 		if err := w.store.SetMCPProposalState(context.WithoutCancel(ctx), w.projectID, id, state, reason); err != nil {
 			return nil, true, err
 		}
+		// Settle the proposal journal too: left pending, the next recovery
+		// pass recorded an applied order or stage as rejected (Manual
+		// refuses those actions as chat proposals).
+		if err := w.store.ResolveMarshalProposal(context.WithoutCancel(ctx), w.projectID, id, state); err != nil {
+			return nil, true, err
+		}
 	}
 	p, err = w.store.MCPProposal(ctx, w.projectID, id)
 	if err != nil {
@@ -177,7 +183,7 @@ func (w *Workspace) manualChatStage(stage, taskID, value string) (func(context.C
 			if !started {
 				return "MARSHAL build of " + taskID + " is still starting; its result appears in the Activity and on the Board.", nil
 			}
-			return "A worker is building " + taskID + " now; its result appears in the Activity and on the Board. When it finishes, review it (" + manualStageCall("review", taskID) + ").", nil
+			return manualBuildStartedReply(taskID), nil
 		}
 		reply, done, err := w.runManualChatStage(ctx, stage, start, chatCallWait(ctx, manualChatStageWait))
 		if err != nil {
@@ -188,6 +194,13 @@ func (w *Workspace) manualChatStage(stage, taskID, value string) (func(context.C
 		}
 		return reply, nil
 	}, nil
+}
+
+// manualBuildStartedReply is the chat's answer once a build it asked for has
+// its worker. Merge puts the work on the owner's branch; a review is offered
+// as optional, never as a required next step.
+func manualBuildStartedReply(taskID string) string {
+	return "A worker is building " + taskID + " now; its result appears in the Activity and on the Board. When the owner wants the work on his branch, merge it (" + manualStageCall("merge", taskID) + "); a review first is optional, only if he asks."
 }
 
 // ownerDrivesTmuxChat reports whether the Marshal chat is the provider's own

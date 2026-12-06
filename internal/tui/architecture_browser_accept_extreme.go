@@ -60,6 +60,10 @@ func (w *Workspace) startArchitectureReviewSession(ctx context.Context, rt *app.
 			if w.askMarshalForProjectSummary() {
 				return nil, fmt.Errorf("%w; it was asked to send it now, then open the architecture again", errArchitectureAwaitsSummary)
 			}
+			if w.manualChatFree(ctx) && w.sayPane() != "" {
+				// Manual: nothing is typed into the owner's own chat.
+				return nil, fmt.Errorf("%w; ask the Marshal in its chat to prepare the architecture, then open it again (in Manual, Marshal types nothing into your chat)", errArchitectureAwaitsSummary)
+			}
 			return nil, fmt.Errorf("%w; open the Marshal chat so it can send it, then open the architecture again", errArchitectureAwaitsSummary)
 		}
 	}
@@ -108,13 +112,13 @@ func (w *Workspace) architectureSessionCurrent(ctx context.Context, session *app
 const projectSummaryRequest = marshalNotePrefix + "The owner asked to see the architecture, but no project summary is waiting. Read every marshal_project_contract_inventory page, then submit a compound baseline of the whole project with marshal_project_contract_submit: use top-level areas/planes and components[].parent for known sub-blocks; give every component a non-empty responsibility and paths no other component lists; never write dependencies or import connections, MARSHAL extracts them from the code; give every connection you state in contract.connections a carries that says what flows over it, with non-empty protocol and access (R/W/X combination); and cover every goal success criterion and confirmed requirement in at least one component's covers list (copy the full text of goal criteria, confirmed goal scope/constraints/do-not-do, and filled confirmed requirements card lines without their captions). Include sourced lifecycles in contract.logic where the behavior is known. A lifecycle source and every entry of source_anchors name code that exists: write path#Symbol (path#Type.Method for a method) or a file path, never a line number. If it is refused, the error says what to fix."
 
 // askMarshalForProjectSummary sends projectSummaryRequest when a Marshal chat
-// is open, and reports whether it did.
+// is open, and reports whether it did. In Manual it is never typed into the
+// provider's own terminal (ownerNoticeToMarshal).
 func (w *Workspace) askMarshalForProjectSummary() bool {
 	if w.sayPane() == "" && !w.nativeChatShown() {
 		return false
 	}
-	w.noticeToMarshal(w.workers.context(), projectSummaryRequest)
-	return true
+	return w.ownerNoticeToMarshal(w.workers.context(), projectSummaryRequest)
 }
 
 // browserAcceptNudge wakes an idle Marshal after a recorded browser Accept.
@@ -129,7 +133,9 @@ func (w *Workspace) wakeMarshalAfterAccept() {
 	if w.sayPane() == "" && !w.nativeChatShown() {
 		return
 	}
-	w.noticeToMarshal(w.workers.context(), browserAcceptNudge)
+	if !w.ownerNoticeToMarshal(w.workers.context(), browserAcceptNudge) && w.manualChatFree(w.workers.context()) {
+		w.RecordActivity(manualNotTypedNote("Your Accept of the architecture"))
+	}
 }
 
 // browserContractChanged refuses an Accept of a page built from a contract

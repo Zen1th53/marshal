@@ -1,9 +1,9 @@
 # Getting Started
 
-This guide walks you through your first complete multi-agent engineering run with Marshal: from a fresh Git repository to merged code in `main`.
+This guide walks you through your first project with Marshal: from a fresh Git repository to merged code. Sections 1 to 3 are the same for everyone. Then you choose a work mode: sections 4 to 9 follow an **Auto** run, and [Working in Manual](#working-in-manual) follows **Manual** from zero.
 
 > [!WARNING]
-> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. Worktrees isolate Git changes, not operating system calls. The Marshal plans and approves the work itself; accepting the architecture is your one gate, so review it before you accept, and stop the run at any time with `Ctrl+X`.
+> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. A worker has its own copy of the code (a Git worktree), but it runs as you and can read and change other files on this computer. In Auto, the Marshal plans and approves the work itself; accepting the architecture is your one gate, so review it before you accept, and stop the workers at any time with `Ctrl+X` on the Board (press it twice).
 
 ---
 
@@ -20,7 +20,7 @@ git commit --allow-empty -m "Initial commit"
 
 A Git repository must have at least one commit so Marshal can establish a clean baseline for worker branches and merges.
 
-Opening `marshal` in a Git repository that is not set up first shows what setup will do and asks: the files it commits as `Initialize MARSHAL project` and on which branch, the commit workers start from, how many uncommitted files they will not see, that workers run as you using their provider's sandbox settings, and whether anonymous telemetry is on (you can turn it off there; by then the installer has registered this install and this start has been reported, so to send nothing at all, install with `MARSHAL_CLOUD_ENDPOINT=off` or run `marshal telemetry disable` first). Answer `n` and nothing is changed; run `marshal` again or `marshal init` when you are ready. With no terminal to ask on, opening stops with that explanation; run `marshal init` or set `MARSHAL_ACCEPT_SETUP=1` to accept. In a folder outside a Git repository, Marshal can create a project repository for that folder; it leaves files that look like secrets untracked. It will not use your home folder or `/` itself as a project.
+Opening `marshal` in a Git repository that is not set up first shows what setup will do and asks "Set up Marshal here? [y/N]". It shows: the files it commits as `Initialize MARSHAL project` and on which branch, the commit workers start from, how many uncommitted files they will not see, that workers run as you using their provider's sandbox settings, and whether anonymous telemetry is on (after `y` it asks "Keep anonymous telemetry on? [Y/n]", so you can turn it off there; by then the installer has registered this install and this start has been reported, so to send nothing at all, install with `MARSHAL_CLOUD_ENDPOINT=off` or run `marshal telemetry disable` first). Answer `n` to the first question and nothing is changed; run `marshal` again or `marshal init` when you are ready. With no terminal to ask on, opening stops with that explanation; run `marshal init` or set `MARSHAL_ACCEPT_SETUP=1` to accept. In a folder outside a Git repository, Marshal can create a project repository for that folder; it leaves files that look like secrets untracked. It will not use your home folder or `/` itself as a project.
 
 ---
 
@@ -42,7 +42,7 @@ Keep `.marshal/` and the former `.marshal-extreme/` directory local. Marshal ref
 
 ---
 
-Marshal opens inside a managed tmux environment displaying **the Board**, and the **Web Board** (the full interface) opens in your browser. On a computer with no display, `/marshal web` shows its private link to open. To open the Board in another browser, `/marshal web copy` copies a fresh one-use link to the clipboard (with `pbcopy` on macOS).
+Marshal opens inside a managed tmux environment displaying **the Board**. The **Web Board** (the full interface) starts with it, but no browser tab opens by itself: press `w` to open it. On a computer with no display, `w` or `/marshal web` shows its private link to open. To open the Board in another browser, `/marshal web copy` copies a fresh one-use link to the clipboard (with `pbcopy` on macOS).
 
 ## 3. Choose who plans and check readiness
 
@@ -53,31 +53,67 @@ Who plans?  ⬡ codex 11% left · ✳ claude limit unknown · ◆ agy out of lim
 [Enter] keep codex · [↑↓] or click to change · [1-3] pick
 ```
 
-Press `Enter` to keep the suggestion, or choose another with the arrows or its number. You can change it later with `m`.
+Press `Enter` to keep the suggestion. To choose another, move to its row with the arrows or its number, then press `Enter`. A provider that is out of limit cannot be chosen; the picker says why and until when.
+
+**Changing the Marshal later.** Any of Claude Code, Codex, Antigravity and OpenCode can be the Marshal, each in its own interface.
+
+- Provider: press `m` on the Board, move to a row, and press `Enter` a moment later (`Esc` keeps the current one). `/marshal model <provider>` does the same. When you switch back to a provider, its chat continues its earlier conversation.
+- Model: `/model select claude <model>`, `/model select codex <model>` or `/model select opencode <provider/model>`. `/model show` shows the choices and `/opencode models` lists what your OpenCode offers. The Marshal chat runs the chosen model from its next start. Antigravity's Marshal runs Gemini 4 Neon when agy offers it; otherwise agy's own default model, and the Activity says so. Details: [Providers](providers.md#model-selection-and-configuration).
 
 The Board shows `CHECKING` until the first probe finishes. It shows `READY` only
-when readiness checks pass; otherwise it names the blocker. A ready home screen looks like this:
+when readiness checks pass; otherwise it names the blocker. A ready home screen looks like this
+(after you chose Auto):
 
 ```text
- MARSHAL · my-project · READY · 0 workers · 18:22
+ MARSHAL · my-project · Auto · READY · 0 workers · 18:22
 
  Now:       the Marshal is waiting for a goal
- From you:  nothing · next ask: architecture review
- Web:       opened in your browser (w opens it again)
- ⏎ chat   w web   s say to the Marshal   q quit
+ From you:  nothing
+ Web:       open with w
+ ⏎ chat   w web   s say   r run   i inbox   c checks   ? keys   q quit
 ```
 
-The readiness checklist (the Marshal's provider, the workers, the platform, the repository, the browser) is on the Web Board. If something needs you there:
+After you press `w`, the Web line says `opened in your browser (w opens it again)`. Once you
+give a goal, *From you* also names what you will be asked next, for example
+`nothing · next ask: architecture review`.
+
+The readiness checklist (the Marshal's provider, the workers, the platform, the repository, the browser) is on the Readiness page (`c`) and on the Web Board. If something needs you there:
 
 - **A provider that is not signed in**: for agy, *From you* says so and `g` opens agy in a new tmux window to sign in (or run `agy` in any terminal). For Claude Code run `claude` and sign in; for Codex run `codex login`; for OpenCode run `opencode auth login`.
-- **A provider that is not checked yet**: open the Providers view (`4`), press `v`, then `Enter`. The check costs one model call.
+- **A provider that is not checked yet**: when *From you* names it, press `y`, then `Enter` a moment later. Or open the Providers view (`4`), press `v`, then `Enter`. The check costs one model call.
 - **Repo** with changes: workers start from the last commit, so commit what they should see.
 
-On a first open, *From you* says that anonymous usage counts are on (install and version counts to marshal.blackhat.uz, never code, prompts or file names). Press `y` to keep them on or `t` to turn them off; `marshal telemetry disable` turns them off later. [Exactly what is sent →](telemetry.md)
+On a first open, *From you* says that anonymous usage counts are on (install and version counts to marshal.blackhat.uz, never code, prompts or file names). Press `y`, then `Enter` a moment later, to keep them on, or `t` to turn them off; `marshal telemetry disable` turns them off later. [Exactly what is sent →](telemetry.md)
 
 At least one provider has to be ready. Reviews prefer another available provider;
 otherwise they use a fresh session of the same provider. Unknown capacity or tool
 access does not count as ready.
+
+### Choose Auto or Manual
+
+A new project asks once how Marshal runs your goals. Home shows a
+`Work mode:` line that starts `[A] Auto · [M] Manual`, and the header says
+"choose mode" until you pick. Press `Shift+A` or `Shift+M`, or use the Auto and
+Manual buttons on the Web Board's Home. `/marshal settings work-mode <auto|manual>`
+sets it too. The first press sets the mode, even while the "Who plans?" picker
+is still open. The header then shows `Auto` or `Manual`, and the Marshal chat
+starts by itself, briefed for that mode.
+
+- **Auto** runs every stage for you: requirements, architecture, tasks, build,
+  review, merge, final check and close. You accept the architecture; Marshal's
+  checks do the rest. Sections 4 to 9 below follow an Auto run.
+- **Manual**: nothing starts on its own and nothing is forced. In the default
+  edition the Marshal chat is as free as plain Claude Code or Codex. See
+  [Working in Manual](#working-in-manual).
+
+A project that already has saved settings, goals or runs keeps Auto and is not
+asked. You can change the mode between goals.
+
+**Keys on the Board are single presses.** Every letter on the Board is a key. If
+you type a sentence while the Board has the keyboard, nothing stops, quits or
+switches: the text is dropped and the footer says "Typing does nothing on the
+Board, and nothing was done: s opens the line to the Marshal, then type." To
+write to the Marshal, press `s` first, or work in the chat (`Enter` or `F11`).
 
 ---
 
@@ -86,8 +122,9 @@ access does not count as ready.
 To start work, describe what you want built:
 
 - **From the Board**: press `s`. The composer opens at the bottom of the Board (`to the Marshal › …`). Type your goal and press `Enter`.
-- **In the chat**: press `Enter` (or `F11`) to open the Marshal chat beside the Board. Type your goal there. Qualified providers use structured chat; terminal paste is
-  the fallback, shown in the chat header. `F11` or `Alt+→` brings the keyboard back to the Board.
+- **In the chat**: press `Enter` (or `F11`) to open the Marshal chat beside the Board. Type your goal there. The chat opens in the provider's own interface (Claude Code, Codex, Antigravity or OpenCode). `/view chat native` picks Marshal's own chat instead, where Marshal shows the messages and replies itself, and `/view chat tmux` goes back; the chat header shows which one is active. In this command `native` means Marshal's own chat, not the provider's interface. `F11` or `Alt+→` brings the keyboard back to the Board.
+
+The chat opens empty and waits for your first message. (0.4.12 sent a `Hello.` turn of its own; that is fixed in 0.4.13.)
 
 Example goal:
 > "Add a health check HTTP endpoint at /healthz that returns JSON with status ok and current server uptime. Include unit tests."
@@ -98,17 +135,28 @@ The top line changes to `PLANNING` and *Now* says what the Marshal is doing. The
 
 ## 5. Confirm the requirements and accept the architecture
 
-The Marshal reads your repository, asks questions only where the answer changes the plan, and fills a **requirements card** on the Web Board. Confirm all answers there, or press `y` on the Board (not `Enter`, which opens the chat); `e` then a line's letter edits one line. The *From you* line shows both keys: `requirements … — y confirm all · e edits a line`.
+The Marshal reads your repository, asks questions only where the answer changes the plan, and fills a **requirements card** on the Web Board. Confirm all answers there, or press `y` on the Board: it asks first, and `Enter` a moment later confirms. `e` then a line's letter edits one line. The *From you* line shows both keys: `requirements … — y confirm all · e edits a line`. Typing `confirm all` in the Marshal chat confirms the same card: the Board closes it and does not ask again.
 
-Then it drafts the architecture. The top line says `YOUR TURN` and *From you* says `architecture waits for your Accept — open the web to decide (w) · o decides here`. On the Board's architecture card (`o`) or the Web Board's **Accept architecture** card:
+Then it drafts the architecture. No browser tab opens by itself. The top line says `YOUR TURN` and *From you* says `architecture waits for your Accept — open the web to decide (w) · o decides here`. You can accept in two places; both are the same Accept, with the same checks and the same record.
 
-1. Select **Open in browser** (or press `a` on the Board). The architecture opens in your browser.
-2. Review it and select **Accept architecture** there, or accept it in the terminal: press `o` on the Board, then `Enter` twice on the architecture card. Both are the same Accept, with the same checks and record. Only you can accept: the Marshal is never asked to, and if it tries, the card says it was refused. **Accepting starts the work**: the Marshal writes the task plan, approves it itself and starts the workers; you are not asked again before they start (`Ctrl+X` stops them).
-3. To ask for changes, comment in the browser, or tell the Marshal (`s`) what to change.
+**In the terminal:**
 
-**No browser here (SSH, a server without a display):** accept on the Board (`o`, then `Enter` twice), or open the review from its link: the architecture card (`o`) always shows it as text. The link is kept in memory only, never in a file. Over SSH, the address is local to the remote machine: forward its port first (for example `ssh -L 37667:127.0.0.1:37667 you@server`, with the port from the link), then open the link in your local browser.
+1. Press `o` on the Board. The **Accept architecture** card opens. It shows a short summary and the review link as text.
+2. Press `Enter`. The footer says "Press Enter again a moment later to accept this architecture as the card shows it. Any other key cancels."
+3. Wait a moment, then press `Enter` again. The architecture is accepted.
 
-The accepted architecture becomes the binding contract for all subsequent tasks.
+If the card does not offer `Enter`, no review is open yet: press `a` to open it, then `Enter`, and `Enter` again a moment later. If the architecture changed between your two presses, the Accept is refused and you press `Enter` again. An `Enter` pressed too soon is refused too, and the footer says so.
+
+**In the browser:**
+
+1. Press `a` on the Board (or select **Open in browser** on the Web Board's card). The architecture opens in your browser.
+2. Review it and select **Accept architecture** there.
+
+Only you can accept: the Marshal is never asked to. **In Auto, accepting starts the work**: the Marshal writes the task plan, approves it itself and starts the workers; you are not asked again before they start (`Ctrl+X` twice on the Board stops them). To ask for changes, comment in the browser, press `k` on the card, or tell the Marshal (`s`) what to change.
+
+**No browser here (SSH, tmux on a server without a display):** accept in the terminal as above. To read the drawing first, open the review from its link: the architecture card (`o`) always shows it as text. The link is kept in memory only, never in a file. Over SSH, the address is local to the remote machine: forward its port first (for example `ssh -L 37667:127.0.0.1:37667 you@server`, with the port from the link), then open the link in your local browser.
+
+From then on the tasks follow the accepted architecture: each worker is given the parts its task belongs to, and a hand-in that goes outside them is sent back to its worker.
 
 ---
 
@@ -119,7 +167,7 @@ Next, the Marshal decomposes the architecture into discrete, small tasks. Each t
 - Scope of files to create or modify.
 - Concrete check criteria (e.g. `go test -v ./...` or `npm test`).
 
-In the shipped build the Marshal approves the plan itself and starts the workers; there is no plan approval popup. Press `7` to read the plan once the run exists. You can stop the workers at any time with `Ctrl+X`.
+In Auto the Marshal approves the plan itself and starts the workers; there is no plan approval popup. Press `7` to read the plan once the run exists. You can stop the workers at any time: press `Ctrl+X` on the Board, then `Ctrl+X` again when it asks.
 
 ---
 
@@ -132,9 +180,11 @@ What happens on its own:
 1. **Dispatch**: each task runs in a separate Git worktree, so workers never overwrite each other's changes.
 2. **Execution**: the worker implements the changes and hands them in.
 3. **Review**: for every plan, another agent with a fresh context (a different provider when one is available) checks the diff against the task's criteria. If it finds problems, the task goes back for rework.
-4. **Final check**: an independent check, in a fresh session of its own, reruns the checks on the integrated result. The final check accepts any qualified configured provider in a fresh session, with native model identity and exact commit binding. The owner can pin a family with `/marshal settings final-provider <any|codex|claude|opencode|agy>`. If none qualifies, the run pauses with the reason until a provider becomes available.
+4. **Final check**: an independent check, in a fresh session of its own, reruns the checks on the integrated result. Any provider that is switched on, installed, can reach its tools and has room in its limit can do it, and Marshal records which model checked which commit. To choose the provider yourself, use `/marshal settings final-provider <any|codex|claude|opencode|agy>`. If no provider can do the check, the run pauses and says why until one becomes available.
 
-To look closer, open the Web Board (`w`). If a task gets stuck, *From you* names it: `y` retries it in a fresh session (the Web Board's **Retry** does the same). `/task-model T03` changes the model a task runs on. `Ctrl+X` stops all workers.
+To look closer, press `r` for the Run page or open the Web Board (`w`). If a task gets stuck, *From you* names it: `y`, then `Enter` a moment later, retries it in a fresh session (the Web Board's **Retry** does the same). `/task-model T03` changes the model a task runs on. `Ctrl+X` asks, and a second `Ctrl+X` stops all workers; the Marshal, its chat and the run stay.
+
+In Auto, the architecture check can return a task to its worker; the reason names the file, the use and the link the architecture does not have. 0.4.12 also returned a finished task whose test used a part that shares a file with other parts; that is fixed in 0.4.13. See [Troubleshooting](troubleshooting.md#known-issues-in-0412).
 
 ---
 
@@ -146,25 +196,151 @@ If workers stop (a provider hits its limit, is not signed in, a lane was interru
  From you:  run paused: agy Gemini 5h limit — y move T06 and T09 to claude
 ```
 
-- `y` does what the paused card's main button says (move the tasks to a provider with room, retry them in fresh sessions, or resume), once.
+- `y`, then `Enter` a moment later, does what the paused card's main button says (move the tasks to a provider with room, retry them in fresh sessions, or resume), once.
 - On the Web Board's paused card: **Wait until …** waits for the limit reset, **Raw error** shows it, **Stop the run** stops it (the work is kept and `/marshal resume` continues it).
+- In the terminal, `o` opens the paused card: `Enter`, then `Enter` again a moment later, does what it says; `w`, then `Enter` a moment later, waits for the reset; `d` shows the raw error; and `x`, then `Enter` a moment later, stops the run.
 
 ---
 
-## 9. Result closed to main
+## 9. The result on your branch
 
-When all tasks pass review and verification:
-- Marshal merges the task branches cleanly into your project's `main` branch.
+When all tasks pass review and the final check:
+- Marshal merges the task branches into your project's branch: the one Marshal was set up on (the setup screen named it), often `main`.
 - The top line says `DONE`.
-- The chat receives a `[Marshal] The run closed: …` message.
+- The chat receives a `[Marshal] The run closed: …` message that names the branch.
 - You can review the completed commits with standard Git commands (`git log`, `git diff HEAD~1`).
-- Press `q`, `Ctrl+C` twice, or type `/exit` in the command line to leave the Board. While work still runs, or another terminal shows the Board, `q` asks first: `Enter` detaches this terminal and everything keeps running (run `marshal` to return), `s` stops everything. Closing the terminal window also leaves Marshal running in the background.
+- Press `q` to leave the Board. It always asks first. While work still runs, a run is open, the Marshal chat is open, or another terminal shows the Board: `Enter` (or `d`) detaches this terminal and everything keeps running (the shell then prints the command that returns: `marshal` in this folder, or the full path of the program you started); `s`, then `Enter` a moment later, stops everything; `Esc` stays. With nothing open, the footer says "Quit Marshal? Wait a moment, then ⏎ quits" and `Enter` a moment later quits. `/quit` typed in the command line stops everything at once. Closing the terminal window also leaves Marshal running in the background.
 
 All keys and screens: [The Board and keys](board-and-keys.md).
 
+## Working in Manual
+
+In Manual, nothing starts on its own and nothing is forced: no architecture,
+review, merge, push or close happens unless you ask for it. This section is for
+the default edition and starts from zero. The governed edition is described at
+the end.
+
+### 1. Start and choose Manual
+
+```bash
+cd my-project
+marshal
+```
+
+Answer the setup question, keep or choose who plans (section 3), then press
+`Shift+M`. The header shows `Manual`, and the Marshal chat starts, briefed for
+Manual. Press `Enter` (or `F11`) to open it: it docks on the left, in the
+provider's own interface (Claude Code, Codex, Antigravity or OpenCode). `F11`
+switches between the chat and the Board.
+
+The first time Claude Code runs in a folder, it asks whether you trust the
+folder. The highlight is on "Yes"; press `Enter`. The chat then opens empty
+and waits for your first message.
+
+### 2. Give a plain order
+
+Type in the chat, in plain words, in any language:
+
+> add a div function to calc.py and run the tests
+
+The Marshal does it itself, in your project folder, with the provider's own
+tools, as plain Claude Code or Codex would. The provider's own permission
+prompts appear in the chat, and you answer them there (with Marshal's own chat,
+`/view chat native`, they come to the Board's inbox instead). No goal, plan, worker or review is
+created. "commit this" commits. Nothing is pushed unless you say "push".
+
+Marshal types nothing into your chat on its own in Manual.
+
+### 3. Ask for a worker
+
+When you want the work done in a separate copy of the project, by another
+agent, ask for a worker:
+
+> have a worker add a --json flag to the export command
+
+The Marshal writes one task from your order. Only what to do is required; a
+missing title, criterion, file list or check is filled in. The order becomes
+its own run with one task, named `order-1`, and a worker starts on it at once
+in its own Git worktree. Ask again and `order-2` builds side by side: orders
+never wait for each other.
+
+Press `F11` to go to the Board and watch: `r` opens the Run page with one row
+per worker. No provider check runs before the build. If a build cannot start,
+the chat's answer and the Board's *From you* line say why and what fixes it.
+
+### 4. Merge the order
+
+When the worker has handed in, the top line says `YOUR TURN`. *From you* says
+"order-1 is built: merge it to put it on your branch (a review first is
+optional)" and names the key: `y merge order-1`. The Board cuts a long line
+with `…`.
+
+Do one of these:
+
+- In the chat, say `merge order-1`.
+- On the Board, press `y`. The footer asks "Merge order-1? Wait a moment, then
+  ⏎ does it". Press `Enter` a moment later.
+- Type `/marshal merge order-1` on the Board.
+
+The merge puts the order's work on your branch as it is now, even if you
+committed in the meantime. If your branch changed the same files, the merge
+stops, says so and changes nothing; sort that out and merge again. Nothing is
+pushed. A review first is optional: say `review order-1`. A task the review
+sends back is your turn again, and *From you* offers to build it again.
+
+### 5. Ask for one function at a time
+
+You can also ask for any single Marshal function, in the chat or as a command.
+No earlier stage is needed.
+
+| You say in the chat | Command on the Board |
+|---|---|
+| "requirements and design" | `/marshal plan` |
+| "make the architecture" | `/marshal architecture` |
+| "make tasks" | `/marshal tasks` |
+| "build order-1" | `/marshal build <task>` |
+| "review order-1" | `/marshal review <task>` |
+| "merge order-1" | `/marshal merge <task>` |
+| "final check" | `/marshal check` |
+| "deliver" | `/marshal close` |
+
+Asking for tasks only plans them: nothing is built until you ask for a build.
+An architecture you order in the chat gets an **Accept architecture** card on
+the Board. Accept it as in section 5 above (`o`, then `Enter`, and `Enter`
+again a moment later); in Manual, accepting records it and starts nothing.
+`/marshal stop` stops every order. Every command and Web Board button is listed
+in [Manual planning](how-it-works.md#manual-planning).
+
+### 6. Quit and come back
+
+Go to the Board (`F11`) and press `q`. It asks first:
+
+- `Enter` (or `d`) **detaches**: only this terminal leaves. The Marshal, its
+  chat and every worker keep running. The terminal prints "Marshal keeps
+  running — run `marshal` to return."
+- `s`, then `Enter` a moment later, **stops everything**: the Marshal, its
+  chat, every worker and the Web Board. The work and the records are kept.
+- `Esc` stays.
+
+To come back, run `marshal` in the project folder again. After a detach you
+are back on the same Board and chat. After a stop, Marshal opens the project
+again: an order that was built still waits for your merge, and the chat
+continues its saved conversation when the provider kept one.
+
+### The governed edition
+
+The governed edition (`-tags governed`) keeps the read-only Marshal chat and
+has no chat functions: the Marshal tells you which command to type, each order
+stays in the goal's open run, and review and a passing final check stay
+required before delivery.
+
 ## Running without a terminal attached
 
-`marshal serve` starts a detached host that owns the project lifecycle, so runs and the Web Board keep going when no terminal is open. `marshal tui --serve-host` attaches to that host; closing the TUI leaves the host running and Board decisions continue. Operator mutations and one-use Board links are enabled only after the runtime worker-socket exclusion proof passes; if the proof fails, observation still works but mutations and links are refused. The default `marshal` still runs everything inside the TUI process; `--execution-host` enables a shared execution host inside that legacy mode.
+Plain `marshal` already survives a closed terminal: the Board runs in a tmux session, so closing the terminal window only detaches, and `marshal` returns to the same Board, chat and workers. What ends the work in progress is stopping everything (`q`, `s`, then `Enter`, or `/quit`), because the Board's own process runs it.
+
+`marshal serve` goes one step further. It starts a host that runs the project by itself, so runs and the Web Board keep going with no Board open at all. `marshal tui --serve-host` attaches a Board to that host; closing that Board leaves the host running, and Board decisions continue. `marshal board` opens the Web Board. Stop the host with `Ctrl-C` in its terminal.
+
+Board buttons and one-use Board links under `marshal serve` need a local secret. Marshal creates it by itself, in a private file in your home folder; you do nothing. In the governed edition they also stay off until Marshal has tested at start that workers cannot reach its control sockets. If that test fails, you can still watch the run, but buttons and links are refused, with the reason.
 
 ## Updating
 

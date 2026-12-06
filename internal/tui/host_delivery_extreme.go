@@ -57,6 +57,11 @@ func (w *Workspace) sendNativeTurn(ctx context.Context, tr chattransport.Transpo
 			revert()
 		}
 	}()
+	defer func() {
+		if err == nil {
+			w.noteNativeTurnRunning()
+		}
+	}()
 	if w.executionClient == nil {
 		return tr.Send(ctx, turn)
 	}

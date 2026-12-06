@@ -1726,8 +1726,12 @@ func (w *Workspace) recordAutomaticProposalRefusal(ctx context.Context, runID, t
 	if saveErr != nil {
 		w.RecordActivity("Marshal refusal journal write failed: " + saveErr.Error())
 	}
-	if escalatedNow {
+	// In Manual (default edition) the escalation stays on the Board and in
+	// the Activity: nothing is typed into the owner's chat.
+	if escalatedNow && !w.manualChatFree(ctx) {
 		w.tellMarshal(automaticRefusalEscalationChatNotice(key, escReceipt))
+	}
+	if escalatedNow {
 		w.RecordActivity("Escalated repeated Marshal refusal (" + escReceipt.EscalationID + "): " + RedactContent(escReceipt.Summary(), nil))
 	}
 	return outErr

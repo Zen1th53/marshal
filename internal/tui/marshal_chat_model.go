@@ -10,6 +10,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/adapter/antigravity"
 	"github.com/Zen1th53/marshal/internal/project"
+	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/usage"
 	"github.com/Zen1th53/marshal/internal/worker"
 )
@@ -129,9 +130,39 @@ func agyEveryFamilySpent(q usage.Quota, now time.Time) bool {
 // task drafts, architecture) run on provider: the model its chat runs, so a
 // Marshal that chats on the chosen model never reviews on another one.
 func (w *Workspace) marshalTurnModel(ctx context.Context, provider string) string {
+	if chosen := w.ownerMarshalModel(ctx, provider); chosen != "" {
+		return chosen
+	}
 	switch providerWorker(provider) {
 	case "agy":
 		return agyMarshalModel(ctx)
+	case "opencode":
+		return w.openCodeModel(ctx)
+	}
+	return ""
+}
+
+// ownerMarshalModel is the model the owner chose for provider with /model
+// select (or /claude model, /codex model): the Marshal chat and the
+// Marshal's own turns on provider run it. "" when the owner chose none, and
+// the provider's own default applies. agy is not read here: its Marshal runs
+// Gemini 4 Neon, the family the pickers and readiness judge it on.
+func (w *Workspace) ownerMarshalModel(ctx context.Context, provider string) string {
+	if w == nil || w.runtime == nil {
+		if providerWorker(provider) == "opencode" {
+			return w.openCodeModel(ctx)
+		}
+		return ""
+	}
+	switch providerWorker(provider) {
+	case "claude":
+		if pref, err := w.runtime.ClaudeModelPreference(ctx); err == nil {
+			return strings.TrimSpace(pref.Model)
+		}
+	case "codex":
+		if pref, err := w.runtime.CodexModelPreference(ctx); err == nil {
+			return strings.TrimSpace(pref.Model)
+		}
 	case "opencode":
 		return w.openCodeModel(ctx)
 	}
@@ -154,7 +185,10 @@ func (w *Workspace) openCodeModel(ctx context.Context) string {
 // and merges go through Marshal's tools, never through subagents in
 // worktrees of OpenCode's own that merge onto main unreviewed. A permission
 // the person set for task in their own OPENCODE_CONFIG_CONTENT is kept.
-func openCodeLaunchEnv(env []string, modelName string) ([]string, error) {
+//
+// For the Marshal chat (marshalChat) it also denies MARSHAL's private state
+// (openCodeMarshalStateDeny), in every mode.
+func openCodeLaunchEnv(env []string, modelName string, marshalChat bool) ([]string, error) {
 	existing, at := "", -1
 	for i, e := range env {
 		if v, ok := strings.CutPrefix(e, "OPENCODE_CONFIG_CONTENT="); ok {
@@ -172,12 +206,15 @@ func openCodeLaunchEnv(env []string, modelName string) ([]string, error) {
 			config["model"] = m
 		}
 	}
-	switch perm := config["permission"].(type) {
-	case nil:
-		config["permission"] = map[string]any{"task": "deny"}
-	case map[string]any:
+	if config["permission"] == nil {
+		config["permission"] = map[string]any{}
+	}
+	if perm, ok := config["permission"].(map[string]any); ok {
 		if _, set := perm["task"]; !set {
 			perm["task"] = "deny"
+		}
+		if marshalChat {
+			openCodeMarshalStateDeny(perm)
 		}
 	}
 	data, err := json.Marshal(config)
@@ -193,14 +230,69 @@ func openCodeLaunchEnv(env []string, modelName string) ([]string, error) {
 	return append(out, entry), nil
 }
 
+// openCodeMarshalDenyCommands are the commands the OpenCode Marshal chat may
+// never run, as the Claude and agy chats may not: sqlite3 reads MARSHAL's
+// state database behind its tools, and tmux reads or types into the owner's
+// Board pane.
+var openCodeMarshalDenyCommands = []string{"sqlite3 *", "tmux *"}
+
+// openCodeMarshalStateDeny adds to an OpenCode permission block the rules
+// that keep the Marshal chat off MARSHAL's private state: its file tools
+// (read, edit) and its shell (bash) are denied every path in
+// marshalPrivateStatePaths, and the shell sqlite3 and tmux. Nothing else is
+// denied or asked: the project, Git and every other command stay under the
+// provider's own permission modes, in Manual as in Auto.
+//
+// The schema was checked against OpenCode 2.4.1 (`opencode debug agents
+// --standalone` with this block): bash, read and edit each take an action
+// or an object of pattern to action, a pattern's * matches any run of
+// characters, and a later rule wins over an earlier one. A rule is added
+// only where the person's own block has none for that pattern; an action
+// they set for the whole tool ("edit": "ask") stays as its "*" rule, which
+// sorts before every pattern added here.
+func openCodeMarshalStateDeny(perm map[string]any) {
+	var paths []string
+	for _, rel := range marshalPrivateStatePaths() {
+		// The leading * takes the path in any form: absolute, relative,
+		// or inside a longer shell command; the trailing one takes the
+		// database's journal files and everything below a folder.
+		if strings.HasPrefix(rel, "state.db-") {
+			continue
+		}
+		paths = append(paths, "*"+statepath.DirName+"/"+rel+"*")
+	}
+	deny := func(tool string, patterns []string) {
+		var rules map[string]any
+		switch v := perm[tool].(type) {
+		case nil:
+			rules = map[string]any{}
+		case string:
+			rules = map[string]any{"*": v}
+		case map[string]any:
+			rules = v
+		default:
+			return
+		}
+		for _, pattern := range patterns {
+			if _, set := rules[pattern]; !set {
+				rules[pattern] = "deny"
+			}
+		}
+		perm[tool] = rules
+	}
+	deny("read", paths)
+	deny("edit", paths)
+	deny("bash", append(append([]string(nil), openCodeMarshalDenyCommands...), paths...))
+}
+
 // openCodeSessionEnv is openCodeLaunchEnv for a launch from this workspace:
 // the model comes from openCodeModel unless the launch named one (named).
-func (w *Workspace) openCodeSessionEnv(ctx context.Context, env []string, named bool) ([]string, error) {
+func (w *Workspace) openCodeSessionEnv(ctx context.Context, env []string, named, marshalChat bool) ([]string, error) {
 	modelName := ""
 	if !named {
 		modelName = w.openCodeModel(ctx)
 	}
-	return openCodeLaunchEnv(env, modelName)
+	return openCodeLaunchEnv(env, modelName, marshalChat)
 }
 
 // plainSessionBriefingNote tells an OpenCode session opened from the Board

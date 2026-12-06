@@ -126,7 +126,7 @@ func (r *Runtime) checkArchitectureChange(ctx context.Context, dir, base, candid
 			changed = append(changed, f)
 		}
 	}
-	out.Blocking = append(out.Blocking, architectureUndecidedText(changed)...)
+	out.Blocking = append(out.Blocking, architectureUndecidedText(changed, archconform.LegacyScope())...)
 	for _, file := range changes.sorted("A") {
 		if m.Owner(file) == "" && archconform.InScope(file) {
 			out.Blocking = append(out.Blocking, file+" belongs to no part of the architecture; place it inside a declared owning part, or ask the Marshal to revise the architecture")
@@ -191,7 +191,7 @@ func checkArchitectureChangeExact(ctx context.Context, dir string, m *archconfor
 			undecided = append(undecided, f)
 		}
 	}
-	out.Blocking = append(out.Blocking, architectureUndecidedText(undecided)...)
+	out.Blocking = append(out.Blocking, architectureUndecidedText(undecided, after.Scope())...)
 	for _, file := range changes.sorted("A") {
 		if m.Owner(file) == "" && after.Scope().InScope(file) {
 			out.Blocking = append(out.Blocking, file+" belongs to no part of the architecture; place it inside a declared owning part, or ask the Marshal to revise the architecture")
@@ -287,11 +287,24 @@ func architectureIntroducedUses(ctx context.Context, dir string, m *archconform.
 func architectureCheckFiles(ctx context.Context, dir string, m *archconform.Map, commit string, files, taskParts []string, modules archconform.GoModules) (findings, unknowns []archconform.Finding, err error) {
 	sorted := append([]string(nil), files...)
 	sort.Strings(sorted)
+	res := archconform.Resolution{Modules: modules}
+	// A Python absolute import names the project's code only when the commit
+	// holds that module; the listing is read only when Python is involved.
+	for _, f := range sorted {
+		if strings.HasSuffix(strings.ToLower(f), ".py") && archconform.ReadsImports(f) {
+			listing, err := architectureTreeFiles(ctx, dir, commit)
+			if err != nil {
+				return nil, nil, err
+			}
+			res.Python = archconform.NewPythonLayout(listing)
+			break
+		}
+	}
 	for start := 0; start < len(sorted); start += archconform.ReadChunk {
 		chunk := sorted[start:min(start+archconform.ReadChunk, len(sorted))]
 		var code []string
 		for _, f := range chunk {
-			if _, adapter := archconform.Language(f); adapter && archconform.InScope(f) {
+			if archconform.ReadsImports(f) {
 				code = append(code, f)
 			}
 		}
@@ -300,7 +313,7 @@ func architectureCheckFiles(ctx context.Context, dir string, m *archconform.Map,
 			return nil, nil, fmt.Errorf("architecture: cannot read files at %s: %w", commit, err)
 		}
 		read := func(p string) (string, bool) { text, ok := blobs.Texts[p]; return text, ok }
-		f, u := archconform.CheckFiles(m, chunk, taskParts, modules, read)
+		f, u := archconform.CheckFilesIn(m, chunk, taskParts, res, read)
 		findings, unknowns = append(findings, f...), append(unknowns, u...)
 		for _, file := range code {
 			if why, unread := blobs.Unread[file]; unread {
@@ -312,10 +325,14 @@ func architectureCheckFiles(ctx context.Context, dir string, m *archconform.Map,
 }
 
 // architectureBlockingUnknown reports whether an undecided rule on a changed
-// file returns the work in Auto: the file is in a language Marshal reads and
-// what it uses could not be decided. Languages with no reader and imports
-// Marshal does not resolve yet only keep the tree PARTIAL.
-func architectureBlockingUnknown(f archconform.Finding) bool {
+// file returns the work in Auto: the file is in a language Marshal reads,
+// held to the ownership rule, and what it uses could not be decided.
+// Languages with no reader, unresolved imports and files outside the
+// contract's ownership scope only keep the tree PARTIAL.
+func architectureBlockingUnknown(f archconform.Finding, scope archconform.Scope) bool {
+	if !scope.InScope(f.File) {
+		return false
+	}
 	switch f.Kind {
 	case archconform.KindUnparsed, archconform.KindNoGoModule, archconform.KindUnread:
 		return true
@@ -325,10 +342,10 @@ func architectureBlockingUnknown(f archconform.Finding) bool {
 
 // architectureUndecidedText are the return reasons for handed-in or merged
 // files whose imports could not be decided.
-func architectureUndecidedText(unknowns []archconform.Finding) []string {
+func architectureUndecidedText(unknowns []archconform.Finding, scope archconform.Scope) []string {
 	var out []string
 	for _, f := range unknowns {
-		if !architectureBlockingUnknown(f) {
+		if !architectureBlockingUnknown(f, scope) {
 			continue
 		}
 		switch f.Kind {
@@ -350,7 +367,8 @@ func architectureUndecidedText(unknowns []archconform.Finding) []string {
 func architectureEmptiedParts(ctx context.Context, dir string, c projectcontext.Contract, m *archconform.Map, candidate string, deleted []string) ([]string, error) {
 	suspects := map[string]bool{}
 	for _, f := range deleted {
-		if owner := m.Owner(f); owner != "" {
+		// A file several parts name is each of theirs.
+		for _, owner := range m.Owners(f) {
 			for _, x := range m.Ancestors(owner) {
 				suspects[x] = true
 			}
@@ -376,8 +394,12 @@ func architectureEmptiedParts(ctx context.Context, dir string, c projectcontext.
 				if f == "" || strings.HasPrefix(f, ".marshal/") {
 					continue
 				}
-				if owner := m.Owner(f); owner != "" && m.Contains(part, owner) {
-					left = true
+				for _, owner := range m.Owners(f) {
+					if m.Contains(part, owner) {
+						left = true
+					}
+				}
+				if left {
 					break
 				}
 			}
@@ -482,15 +504,16 @@ func architectureTreeFiles(ctx context.Context, dir, commit string) ([]string, e
 }
 
 // architectureCodeFiles keeps the distinct files whose imports are read:
-// source in a language Marshal reads, held to the ownership rule. Vendored,
-// generated and fixture trees (testdata, dot-directories) are left out, as
-// the whole-tree check leaves them out.
+// source in a language Marshal reads, outside vendored, installed, cache and
+// fixture trees (archconform.ReadsImports), as the whole-tree check reads
+// them. Source in a build, dist, third_party or dot-directory is read too:
+// such a directory can hold real code.
 func architectureCodeFiles(files []string) []string {
 	seen := map[string]bool{}
 	var out []string
 	for _, f := range files {
 		f = architecturePath(f)
-		if _, adapter := archconform.Language(f); !seen[f] && adapter && archconform.InScope(f) && !strings.HasPrefix(f, ".marshal/") {
+		if !seen[f] && archconform.ReadsImports(f) && !strings.HasPrefix(f, ".marshal/") {
 			seen[f] = true
 			out = append(out, f)
 		}

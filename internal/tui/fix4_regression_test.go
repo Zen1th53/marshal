@@ -24,22 +24,17 @@ func TestNativeMarshalOpeningKeepsProtocolHidden(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, provider := range []string{"codex", "claude", "opencode", "antigravity"} {
-		args := marshalKickoffArgs(provider)
-		if provider == "antigravity" {
-			if len(args) != 0 {
-				t.Fatalf("antigravity expected no automatic opening turn, got %q", args)
-			}
-			continue
+		// No provider's launch carries a visible opening turn at all; the
+		// protocol travels only through the hidden channel.
+		args, _, dir, err := prepareMarshalLaunch(provider, t.TempDir(), nil, brief, false, "")
+		if dir != nil {
+			defer dir.remove()
 		}
-		prompt := args[len(args)-1]
-		if containsMarshalProtocol(prompt) || strings.Contains(prompt, brief) {
-			t.Fatalf("%s exposed compiled protocol", provider)
+		if err != nil {
+			t.Fatalf("%s launch: %v", provider, err)
 		}
-		if prompt != marshalKickoff {
-			t.Fatalf("%s visible opening = %q, want %q", provider, prompt, marshalKickoff)
-		}
-		if strings.Contains(prompt, "Ask the language question") || strings.Contains(prompt, "ask about earlier work") || strings.Contains(prompt, "Begin at step 1.") {
-			t.Fatalf("%s exposed protocol in visible opening", provider)
+		if turn := openingTurnArg(args); turn != "" {
+			t.Fatalf("%s launch carried an opening turn %q", provider, turn)
 		}
 		hello := strings.Index(brief, "2. Hello and the goal")
 		if !(hello >= 0 && strings.Index(brief, "3. Overlaps") > hello) {
@@ -123,7 +118,9 @@ func TestControlPaneIdentityDoesNotFollowNativeChat(t *testing.T) {
 		}
 	}
 	data, _ := os.ReadFile(log)
-	if strings.Count(string(data), "send-keys -t %control C-x") != 6 || strings.Contains(string(data), "set-hook -t $0 after-new-window") || strings.Contains(string(data), "set-hook -t $0 after-split-window") {
+	// Ctrl+X and Alt+X are no longer forwarded from any pane: each pane's
+	// table unbinds them instead.
+	if strings.Contains(string(data), "send-keys -t %control C-x") || strings.Count(string(data), " C-x\n") != 3 || strings.Count(string(data), " M-x\n") != 3 || strings.Contains(string(data), "set-hook -t $0 after-new-window") || strings.Contains(string(data), "set-hook -t $0 after-split-window") {
 		t.Fatalf("wrong control routing or creation hooks: %s", data)
 	}
 }
@@ -150,13 +147,12 @@ func TestAutomaticNativeMarshalLaunchUsesCompiledOpening(t *testing.T) {
 	a := copyAgentLocked(w.tmuxActiveWins["marshal-chat"])
 	w.tmuxMu.Unlock()
 	if a == nil || len(a.args) == 0 {
-		t.Fatal("automatic native Marshal has no launch prompt")
+		t.Fatal("automatic native Marshal has no launch")
 	}
-	opening := a.args[len(a.args)-1]
-	if containsMarshalProtocol(opening) || opening != marshalKickoff {
-		t.Fatalf("automatic launch has unsafe opening: %q", opening)
+	if turn := openingTurnArg(a.args); turn != "" {
+		t.Fatalf("automatic launch carries an opening turn %q: %q", turn, a.args)
 	}
-	if !strings.Contains(strings.Join(a.args[:len(a.args)-1], "\n"), "MARSHAL PROTOCOL") {
+	if !strings.Contains(strings.Join(a.args, "\n"), "MARSHAL PROTOCOL") {
 		t.Fatal("automatic launch lost hidden instructions")
 	}
 }

@@ -105,6 +105,22 @@ const fixtureArchitectureLink = "http://127.0.0.1:37667/?token=7964abcd462b"
 
 // withArchitectureLink gives w a live review session with a fixture link:
 // the link is held by the session only, never read from a file.
+// withShownArchitecture opens the fixture review for the architecture card
+// and makes it answer what it shows, so Enter can arm the Accept on it.
+func withShownArchitecture(t *testing.T, w *Workspace) {
+	t.Helper()
+	withArchitectureLink(w)
+	m := w.marshalSession()
+	m.mu.Lock()
+	m.architecture.SourceContractDigest = walkContract().Digest
+	m.mu.Unlock()
+	orig := architectureSessionShown
+	t.Cleanup(func() { architectureSessionShown = orig })
+	architectureSessionShown = func(*app.ArchitectureReviewSession) (app.ArchitectureView, bool) {
+		return app.ArchitectureView{}, true
+	}
+}
+
 func withArchitectureLink(w *Workspace) {
 	m := w.marshalSession()
 	m.mu.Lock()
@@ -114,12 +130,22 @@ func withArchitectureLink(w *Workspace) {
 	m.mu.Unlock()
 }
 
+// withContractReviewLink is withArchitectureLink for the review built from
+// the card's own project contract: the card shows only that review's link.
+func withContractReviewLink(w *Workspace) {
+	withArchitectureLink(w)
+	m := w.marshalSession()
+	m.mu.Lock()
+	m.architecture.SourceContractDigest = walkContract().Digest
+	m.mu.Unlock()
+}
+
 func sketched(b vm.Board) bool { return b.Decision != nil && len(b.Decision.Nodes) > 0 }
 
 // The architecture waiting for the owner is the decision card: its title,
 // what the project covers, the parts this goal changes marked, and the keys
-// the authority rules allow. With no review page up there is no link yet;
-// Enter (twice) accepts here, the browser's own Accept.
+// the authority rules allow. With no review page up there is no link yet,
+// and no Accept here: a opens the review first.
 func TestDecisionCardArchitectureWithDisplay(t *testing.T) {
 	displaySeams(t, "darwin", nil)
 	w := architectureWorkspace(t)
@@ -147,8 +173,8 @@ func TestDecisionCardArchitectureWithDisplay(t *testing.T) {
 		t.Fatalf("a desktop got the no-display link: %v %q", d.NoDisplay, d.Link)
 	}
 	// No review page is up yet, so there is no link to copy (no file holds
-	// one). Enter twice accepts here, as the browser's Accept does.
-	if got := keyNames(d.Actions); !slices.Equal(got, []string{"⏎ accept here (press twice)", "a open in browser", "k comment"}) {
+	// one), and nothing shown that Enter could accept: a opens it first.
+	if got := keyNames(d.Actions); !slices.Equal(got, []string{"a open in browser", "k comment"}) {
 		t.Fatalf("actions %q", got)
 	}
 	if d.SelfApproval != "" {
@@ -166,7 +192,13 @@ func TestDecisionCardArchitectureWithoutDisplay(t *testing.T) {
 	displaySeams(t, "linux", map[string]string{"TERM": "xterm"})
 	w := architectureWorkspace(t)
 	waitCards(t, w, "the sketch", sketched)
+	// The review of another architecture (an earlier revision, a draft) is
+	// not this card's: its link is not shown on it.
 	withArchitectureLink(w)
+	if d := cardsFrame(w).Decision; d == nil || d.Link != "" {
+		t.Fatalf("the card shows the link of a review that is not its own: %+v", d)
+	}
+	withContractReviewLink(w)
 	d := cardsFrame(w).Decision
 	if d == nil || !d.NoDisplay || d.Link != fixtureArchitectureLink {
 		t.Fatalf("no-display card: %v %q", d.NoDisplay, d.Link)
@@ -211,7 +243,13 @@ func TestDecisionCardSaysTheSelfApprovalWasRefused(t *testing.T) {
 func TestDecisionCardKeys(t *testing.T) {
 	displaySeams(t, "darwin", nil)
 	w := architectureWorkspace(t)
-	if !w.handleV2CardKey(KeyEvent{Type: KeyEnter}) || !strings.Contains(lastOutput(w), "Press Enter again to accept") {
+	// With no review open, Enter arms nothing: nothing was shown. The card
+	// of a submitted architecture says its review is being prepared.
+	if !w.handleV2CardKey(KeyEvent{Type: KeyEnter}) || lastOutput(w) != architecturePreparing || w.v2PlanArmed() != "" {
+		t.Fatalf("Enter with no review: %q", lastOutput(w))
+	}
+	withShownArchitecture(t, w)
+	if !w.handleV2CardKey(KeyEvent{Type: KeyEnter}) || !strings.Contains(lastOutput(w), "Press Enter again a moment later to accept") {
 		t.Fatalf("Enter: %q", lastOutput(w))
 	}
 	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'x'}) || !strings.Contains(lastOutput(w), "Not accepted") {
@@ -354,8 +392,11 @@ func TestPausedCardRawErrorAndStop(t *testing.T) {
 	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'd'}) || lastOutput(w) != "Raw error: agy: RESOURCE_EXHAUSTED 429 quota" {
 		t.Fatalf("d: %q", lastOutput(w))
 	}
-	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'x'}) || !slices.Equal(*ran, []string{"/marshal stop"}) {
-		t.Fatalf("x ran %q", *ran)
+	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'x'}) || len(*ran) != 0 {
+		t.Fatalf("x ran %q before it asked", *ran)
+	}
+	if !w.handleV2CardKey(KeyEvent{Type: KeyEnter}) || !slices.Equal(*ran, []string{"/marshal stop"}) {
+		t.Fatalf("x then Enter ran %q", *ran)
 	}
 }
 
@@ -509,7 +550,7 @@ func TestCopyLinkClaimsOnlyWhatWasDone(t *testing.T) {
 	displaySeams(t, "darwin", nil)
 	w := architectureWorkspace(t)
 	waitCards(t, w, "the sketch", sketched)
-	withArchitectureLink(w)
+	withContractReviewLink(w)
 	orig := v2ClipboardWrite
 	t.Cleanup(func() { v2ClipboardWrite = orig })
 

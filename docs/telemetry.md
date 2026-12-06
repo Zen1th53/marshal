@@ -2,7 +2,7 @@
 
 Marshal includes lightweight, anonymous telemetry to help the development team understand version adoption, operating system distribution, and runtime stability.
 
-Telemetry is **anonymous** and **opt-out**. It is sent to the Community Cloud authority at:
+Telemetry is **anonymous** and **opt-out**. It is sent to Marshal's server at:
 
 ```text
 https://marshal.blackhat.uz
@@ -16,9 +16,9 @@ When telemetry is enabled, Marshal sends periodic heartbeat and startup events c
 
 - A randomly generated local installation identifier (e.g. `inst-xxxx`)
 - A public signing key generated locally (the private key never leaves your machine)
-- The Marshal binary version (e.g. `0.2.0`)
+- The Marshal binary version (e.g. `0.4.13`)
 - Operating system and architecture (e.g. `linux/amd64`)
-- The run mode Marshal is in
+- The run mode Marshal is in (`standard` or `ultra`)
 - Timestamp of app start and background heartbeat intervals
 
 ---
@@ -26,7 +26,7 @@ When telemetry is enabled, Marshal sends periodic heartbeat and startup events c
 ## Exactly What Is Sent, on the Wire
 
 Normal telemetry uses registration and event requests over HTTPS. Disabling it
-sends one bounded opt-out event to the Cloud that registered this installation;
+sends one small opt-out event to the server that registered this installation;
 its fields are listed below too. Requests go through `HTTPS_PROXY`/`HTTP_PROXY`
 when those are set, and Marshal never follows a redirect to another address.
 
@@ -41,7 +41,7 @@ telemetry as disabled, so later starts without the variable stay off too:
 {
   "installation_id": "inst-xxxxxxxxxxxxxxxx",
   "public_key": "b3zH1Qc9ukE2y0rW...",
-  "client_version": "0.4.0",
+  "client_version": "0.4.13",
   "os": "linux",
   "arch": "amd64"
 }
@@ -65,7 +65,7 @@ heartbeat:
   {
     "kind": "app_start",
     "installation_id": "inst-xxxxxxxxxxxxxxxx",
-    "client_version": "0.4.0",
+    "client_version": "0.4.13",
     "os": "linux",
     "arch": "amd64",
     "mode": "standard",
@@ -78,7 +78,7 @@ heartbeat:
 |---|---|---|
 | `kind` | yes | `registration`, `app_start`, `heartbeat`, `mode_change`, `activation_success`, `activation_failure`, `renewal_success`, `renewal_failure`, `error_class`, `telemetry_opt_out` |
 | `installation_id` | yes | the random ID above |
-| `client_version`, `os`, `arch` | yes | e.g. `0.4.0`, `linux`, `amd64` |
+| `client_version`, `os`, `arch` | yes | e.g. `0.4.13`, `linux`, `amd64` |
 | `mode` | when known | `standard` or `ultra` |
 | `occurred_at` | yes (except `telemetry_opt_out`) | RFC 3339 UTC timestamp |
 | `session_id` | optional | random per-run ID (`sess-…`) |
@@ -126,6 +126,17 @@ When using `--json`, the command returns `{ "enabled": true }` or `{ "enabled": 
 
 You can disable telemetry at any time using either the CLI or an environment variable.
 
+In short:
+
+| You want | Do this |
+|---|---|
+| Turn it off for good on this machine | `marshal telemetry disable` |
+| Never be counted, not even at install | install with `MARSHAL_CLOUD_ENDPOINT=off` (see [Installation](installation.md)) |
+| Turn it off for one shell or CI job | `export MARSHAL_CLOUD_ENDPOINT=off` |
+| Also stop the update check | `export MARSHAL_NO_UPDATE_CHECK=1` |
+| Turn it off when a project is first set up | answer `n` to "Keep anonymous telemetry on? [Y/n]" |
+| Turn it off from the Board on first use | `t` when *From you* names the usage counts |
+
 ### Option 1: Via the Marshal CLI
 
 Disable telemetry with a single command:
@@ -136,13 +147,13 @@ marshal telemetry disable
 
 Marshal turns telemetry off for this installation. The command does not send project content.
 If this installation was registered, disabling also sends one opt-out event with only
-`kind`, `installation_id`, `client_version`, `os`, and `arch`, to the Cloud that
+`kind`, `installation_id`, `client_version`, `os`, and `arch`, to the server that
 registered it. An installation that was never registered sends nothing. If that
-Cloud cannot be reached, the opt-out is kept and sent at a later start.
+server cannot be reached, the opt-out is kept and sent at a later start.
 Re-enabling creates a new anonymous installation identity and keypair. If the
-old identity's opt-out has still not reached its Cloud by then, Marshal keeps
+old identity's opt-out has still not reached its server by then, Marshal keeps
 it and keeps retrying at later starts, sending it on its own (never together
-with the new identity) and only to the Cloud that registered the old one.
+with the new identity) and only to the server that registered the old one.
 
 To verify:
 
@@ -153,15 +164,21 @@ marshal telemetry status
 
 ### Option 2: Via Environment Variable
 
-You can switch off the Community Cloud connection, and with it telemetry, by setting `MARSHAL_CLOUD_ENDPOINT=off` in your shell environment:
+You can switch off the connection to Marshal's server, and with it telemetry, by setting `MARSHAL_CLOUD_ENDPOINT=off` in your shell environment:
 
 ```bash
 export MARSHAL_CLOUD_ENDPOINT=off
 ```
 
-You can add this line to your `~/.bashrc`, `~/.zshrc`, or CI environment. When set to `off`, `none`, `disabled`, `0`, or `false`, Marshal makes no connection to the Community Cloud: nothing is registered or reported. Marshal passes the setting on to the control centre it starts inside tmux, even when a tmux server was already running. A control centre that is already running keeps the setting it started with; quit it (`/quit`) and run `marshal` again. The value also stays with that project's Marshal tmux session until the session ends, so removing the variable later does not turn the connection back on there. The variable only covers the Community Cloud: the update check still asks GitHub for the latest release unless you also set `MARSHAL_NO_UPDATE_CHECK=1` (carried into tmux the same way), and your coding agents still connect to their own providers.
+With the variable set, `marshal telemetry status` prints:
 
-The variable applies to the processes that see it. To keep telemetry off for every later start, run `marshal telemetry disable`, or install with `MARSHAL_CLOUD_ENDPOINT=off`, which saves that choice for you. `marshal telemetry disable` is also the way to turn telemetry off for a Marshal that is already running: its control centre reads the saved choice before every report, while setting the variable when you attach to it again does not reach it.
+```text
+Anonymous telemetry: off (MARSHAL_CLOUD_ENDPOINT=off; nothing is sent).
+```
+
+You can add the `export` line to your `~/.bashrc`, `~/.zshrc`, or CI environment. When set to `off`, `none`, `disabled`, `0`, or `false`, Marshal makes no connection to its server: nothing is registered or reported. Marshal passes the setting on to the Board it starts inside tmux, even when a tmux server was already running. A Board that is already running keeps the setting it started with; stop it (`/quit`) and run `marshal` again. The value also stays with that project's Marshal tmux session until the session ends, so removing the variable later does not turn the connection back on there. The variable only covers Marshal's server: the update check still asks GitHub for the latest release unless you also set `MARSHAL_NO_UPDATE_CHECK=1` (carried into tmux the same way), and your coding agents still connect to their own providers.
+
+The variable applies to the processes that see it. To keep telemetry off for every later start, run `marshal telemetry disable`, or install with `MARSHAL_CLOUD_ENDPOINT=off`, which saves that choice for you. `marshal telemetry disable` is also the way to turn telemetry off for a Marshal that is already running: its Board reads the saved choice before every report, while setting the variable when you attach to it again does not reach it.
 
 ---
 

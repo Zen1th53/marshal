@@ -519,7 +519,7 @@ func (v boardVisual) hostNet(s hostSnapshot, w int) []string {
 		label := "today"
 		day := time.Date(s.Net.Since.Year(), s.Net.Since.Month(), s.Net.Since.Day(), 0, 0, 0, 0, s.Net.Since.Location())
 		if s.Net.Since.Sub(day) > time.Minute {
-			label = "since " + s.Net.Since.Format("15:04")
+			label = "since " + s.Net.Since.Local().Format("15:04")
 		}
 		out = append(out, v.kv(label, fmt.Sprintf("↓ %s · ↑ %s", decimalSize(s.Net.Rx), decimalSize(s.Net.Tx)), w))
 	}

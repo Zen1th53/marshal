@@ -3,8 +3,10 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"sort"
 	"strings"
 
@@ -45,7 +47,7 @@ func verifyArchitectureCites(ctx context.Context, workspace, head string, refs [
 	if head == "" {
 		return nil, fmt.Errorf("architecture review cites %s, but there is no reviewed commit to resolve it in", order[0])
 	}
-	texts := map[string]string{}
+	lines := map[string]int{}
 	regular := map[string]bool{}
 	for _, ref := range order {
 		file := cites[ref].Path
@@ -65,24 +67,67 @@ func verifyArchitectureCites(ctx context.Context, workspace, head string, refs [
 		if name != file || len(fields) != 3 || fields[1] != "blob" || (fields[0] != "100644" && fields[0] != "100755") {
 			continue
 		}
-		cmd, err := hostgit.Command(ctx, workspace, "cat-file", "blob", fields[2])
-		if err != nil {
-			return nil, err
-		}
-		// The exact blob bytes: a trimmed reply would drop trailing lines.
-		text, err := cmd.Output()
+		// The lines are counted as the blob streams, never held whole: a
+		// cite may name a file of any size.
+		count, err := architectureBlobLines(ctx, workspace, fields[2])
 		if err != nil {
 			return nil, fmt.Errorf("architecture review: the reviewed source cannot be read: %w", err)
 		}
-		regular[file], texts[file] = true, string(text)
+		regular[file], lines[file] = true, count
 	}
 	for _, ref := range order {
 		cite := cites[ref]
-		if why := cite.Resolve(texts[cite.Path], regular[cite.Path]); why != "" {
+		if why := cite.ResolveLines(lines[cite.Path], regular[cite.Path]); why != "" {
 			return nil, fmt.Errorf("architecture review cites %s, which is not a line of the reviewed source: %s", ref, why)
 		}
 		resolved = append(resolved, ref)
 	}
 	sort.Strings(resolved)
 	return resolved, nil
+}
+
+// architectureBlobLines counts a blob's lines as git cat-file streams it; a
+// last line with no line break counts.
+func architectureBlobLines(ctx context.Context, workspace, blob string) (int, error) {
+	cmd, err := hostgit.Command(ctx, workspace, "cat-file", "blob", blob)
+	if err != nil {
+		return 0, err
+	}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	pipe, err := cmd.StdoutPipe()
+	if err != nil {
+		return 0, err
+	}
+	if err := cmd.Start(); err != nil {
+		return 0, err
+	}
+	lines, last, total := 0, byte('\n'), 0
+	buf := make([]byte, 64<<10)
+	var readErr error
+	for {
+		n, err := pipe.Read(buf)
+		if n > 0 {
+			lines += bytes.Count(buf[:n], []byte{'\n'})
+			last, total = buf[n-1], total+n
+		}
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			readErr = err
+			_, _ = io.Copy(io.Discard, pipe)
+			break
+		}
+	}
+	if err := cmd.Wait(); err != nil {
+		return 0, fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	if readErr != nil {
+		return 0, readErr
+	}
+	if total > 0 && last != '\n' {
+		lines++
+	}
+	return lines, nil
 }

@@ -100,6 +100,13 @@ func (w *Workspace) runStall(p *MarshalPanel) (runStop, bool) {
 	case "", marshal.Drafting, marshal.AwaitingUser, marshal.Closed:
 		return runStop{}, false
 	}
+	if p.run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+		// A Manual run moves only on the owner's next order: a task sent
+		// back or moved with nothing working on it is the owner's turn
+		// (From you offers "build" it again), never a stopped or stalled
+		// run that needs a resume.
+		return runStop{}, false
+	}
 	// Only lock-free reads here: stopNotice runs on the paint path, and the
 	// runtime's owner lock is held for the whole of a run-control call.
 	if w.marshalStepRunning() {
@@ -371,7 +378,9 @@ func (v boardVisual) onlyNextWaits() bool {
 	return v.next != nil && !rest.ownerWaits()
 }
 
-// stopLine is the footer's one-line notice and its Enter action.
+// stopLine is the footer's one-line notice and its Enter action. The key
+// comes before the reason, which can be long: a footer cut at the edge still
+// shows what to press.
 func (v boardVisual) stopLine(s runStop) string {
 	color, word := "failed", "stopped"
 	if s.waiting {
@@ -380,5 +389,5 @@ func (v boardVisual) stopLine(s runStop) string {
 	if v.stopArmed {
 		return v.fg("waiting", "Press Enter again to "+s.verb+". Any other key cancels.")
 	}
-	return v.fg(color, "▮ "+word) + v.fg("dim", " · ") + s.reason + v.fg("dim", " · Enter: ") + v.bold(s.verb)
+	return v.fg(color, "▮ "+word) + v.fg("dim", " · Enter: ") + v.bold(s.verb) + v.fg("dim", " · ") + s.reason
 }

@@ -190,7 +190,7 @@ func TestBusyReceiptNamesHolderWithoutEffects(t *testing.T) {
 			if receipt.Effects != marshal.EffectsNone {
 				t.Fatalf("%s effects = %q, want %q", tc.name, receipt.Effects, marshal.EffectsNone)
 			}
-			if want := []string{"/marshal status", "/marshal stop"}; !slices.Equal(receipt.NextCommands, want) {
+			if want := []string{"/marshal status"}; !slices.Equal(receipt.NextCommands, want) {
 				t.Fatalf("%s nextCommands = %q, want %q", tc.name, receipt.NextCommands, want)
 			}
 			stored, readErr := service.Store.GetMarshalRun(t.Context(), service.ProjectID, runID)
@@ -408,7 +408,7 @@ func TestBusyAndPreApplyRefusalMatrix(t *testing.T) {
 			if receipt.Blocker == nil || receipt.Blocker.ID != "op-matrix-1" || receipt.Blocker.Title != "Reviewing T-2" {
 				t.Fatalf("%s: blocker = %+v", tc.name, receipt.Blocker)
 			}
-			if want := []string{"/marshal status", "/marshal stop"}; !slices.Equal(receipt.NextCommands, want) {
+			if want := []string{"/marshal status"}; !slices.Equal(receipt.NextCommands, want) {
 				t.Fatalf("%s: nextCommands = %q, want %q", tc.name, receipt.NextCommands, want)
 			}
 			assertNoMutation(t, rev)
@@ -451,7 +451,7 @@ func TestBusyAndPreApplyRefusalMatrix(t *testing.T) {
 		if res.Blocker == nil || res.Blocker.ID != "op-matrix-1" || res.Blocker.Title != "Reviewing T-2" {
 			t.Fatalf("web paused Enter blocker = %+v", res.Blocker)
 		}
-		if want := []string{"/marshal status", "/marshal stop"}; !slices.Equal(res.NextCommands, want) {
+		if want := []string{"/marshal status"}; !slices.Equal(res.NextCommands, want) {
 			t.Fatalf("web paused Enter nextCommands = %q, want %q", res.NextCommands, want)
 		}
 		rawRes, encErr := json.Marshal(res)

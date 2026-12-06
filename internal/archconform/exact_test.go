@@ -277,10 +277,11 @@ func TestLegacyContractKeepsItsRules(t *testing.T) {
 	c := projectcontext.Contract{ID: "shop", Revision: 1, ExplicitDependencies: true, Components: []projectcontext.Component{
 		part("api", "internal/api"), part("store", "internal/store"), part("dup", "internal/api"),
 	}}
-	// Under the legacy rules the first part to name a path keeps it, so
-	// "dup" owns nothing; fixture and dot-directories are out of scope.
+	// Under the released legacy rules both parts own internal/api.
+	// Fixtures are out of scope and skipped dot-directory source is reported.
 	legacy := exactReport(t, c, files)
-	if !legacy.Legacy || legacy.Status != Partial || legacy.InScope != 3 || len(legacy.Findings) != 0 || unknownList(legacy) != "unimplemented" {
+	if !legacy.Legacy || legacy.Status != Partial || legacy.InScope != 3 || len(legacy.Findings) != 0 ||
+		len(legacy.UnimplementedParts) != 0 || legacy.UnknownCounts[KindSkippedSource] != 1 {
 		t.Fatalf("legacy report = %+v", legacy)
 	}
 	c.Compiled = &projectcontext.Compiled{Engine: EngineVersion}

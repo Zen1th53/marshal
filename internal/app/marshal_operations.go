@@ -457,7 +457,7 @@ func (s *MarshalService) cleanupClosedRuns(ctx context.Context) {
 	}
 	for id, record := range runs {
 		if record.Value.State == marshal.Closed {
-			_ = s.cleanupDeliveredRun(ctx, id, record.Value, "refs/heads/"+project.DefaultBranch)
+			_ = s.cleanupDeliveredRun(ctx, id, record.Value, "refs/heads/"+deliveryBranch(record.Value, project))
 		}
 	}
 }

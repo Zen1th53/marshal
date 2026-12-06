@@ -44,9 +44,62 @@ func TestNoteStillRunningAfterDetach(t *testing.T) {
 			var out bytes.Buffer
 			cmd := &command{stdout: &out}
 			cmd.noteStillRunning(context.Background(), "marshal-test", c.attachErr)
-			if got := strings.Contains(out.String(), stillRunningNotice); got != c.want {
+			if got := strings.Contains(out.String(), stillRunningLead) && strings.Contains(out.String(), "` in this folder to return."); got != c.want {
 				t.Fatalf("notice printed %v, want %v: %q", got, c.want, out.String())
 			}
 		})
+	}
+}
+
+// A v0.4.12 trial ran a Marshal by its full path while another `marshal`
+// was installed; the detach hint said to run bare `marshal`, which would
+// have opened the other one. The hint names the command that returns.
+func TestReturnCommandNamesTheProgramThatWasStarted(t *testing.T) {
+	dir := t.TempDir()
+	mine := filepath.Join(dir, "build", "marshal")
+	other := filepath.Join(dir, "bin", "marshal")
+	for _, p := range []string{mine, other} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(dir, "link", "marshal")
+	if err := os.MkdirAll(filepath.Dir(link), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(mine, link); err != nil {
+		t.Fatal(err)
+	}
+	onPath := func(found string) func(string) (string, error) {
+		return func(name string) (string, error) {
+			if found == "" || name != "marshal" {
+				return "", errors.New("not found")
+			}
+			return found, nil
+		}
+	}
+	for _, c := range []struct {
+		name, arg0, exe, path, want string
+	}{
+		{"the installed marshal, by name", "marshal", mine, mine, "marshal"},
+		{"installed through a link", "marshal", mine, link, "marshal"},
+		{"by full path, another marshal on PATH", mine, mine, other, mine},
+		{"by full path, none on PATH", mine, mine, "", mine},
+		{"by full path, the same one on PATH", mine, mine, mine, "marshal"},
+		{"unknown program file", "marshal", "", other, "marshal"},
+	} {
+		if got := returnCommand(c.arg0, c.exe, onPath(c.path)); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+	spaced := filepath.Join(dir, "my builds", "marshal")
+	if got := returnCommand(spaced, spaced, onPath("")); got != "'"+spaced+"'" {
+		t.Errorf("a path with a space is not quoted: %q", got)
+	}
+	if got := stillRunningNotice(mine); got != "Marshal keeps running — run `"+mine+"` in this folder to return." {
+		t.Errorf("notice = %q", got)
 	}
 }

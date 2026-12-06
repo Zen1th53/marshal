@@ -85,6 +85,13 @@ func (f *fakeMemory) ReviewMemory(_ context.Context, id string, keep bool) (stri
 	return "Memory decision recorded: " + id, nil
 }
 
+func (f *fakeMemory) ConfirmMemory(_ context.Context, it store.MemoryReviewQueueItem) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.reviews = append(f.reviews, "confirm "+it.ID)
+	return "Confirmed " + it.ID + " as owner memory.", nil
+}
+
 func (f *fakeMemory) calls() (int, []string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

@@ -70,6 +70,10 @@ func TestDispatchWithoutGitIdentityPausesBeforeTheWorker(t *testing.T) {
 	if !strings.Contains(run.Pause.Reason, "git config --global user.name") {
 		t.Fatalf("pause reason %q gives no instruction", run.Pause.Reason)
 	}
+	// Both missing fields are named at once, not the email after the name.
+	if !strings.Contains(run.Pause.Reason, "Git has no user.name and user.email here") || !strings.Contains(run.Pause.Detail, "user.name and user.email") {
+		t.Fatalf("pause %q / %q does not name both missing fields", run.Pause.Reason, run.Pause.Detail)
+	}
 	if task := run.Tasks[taskIndex(run, "a")]; task.State != marshal.Queued {
 		t.Fatalf("task %s after refusal, want queued", task.State)
 	}
@@ -81,6 +85,58 @@ func TestDispatchWithoutGitIdentityPausesBeforeTheWorker(t *testing.T) {
 	d, err := s.Dispatch(ctx, "run", "a", "write file")
 	if err != nil {
 		t.Fatalf("dispatch after setting an identity: %v", err)
+	}
+	if _, err := s.CollectHandIn(ctx, "run", d); err != nil {
+		t.Fatalf("hand-in after setting an identity: %v", err)
+	}
+	if n := launches.Load(); n != 1 {
+		t.Fatalf("worker launched %d times, want 1", n)
+	}
+}
+
+// In Manual mode the owner's build order after setting the identity clears
+// the identity pause and builds; no separate resume is needed. Before, the
+// build was refused with "dispatch is paused" until the owner resumed on the
+// Board, and the Marshal chat could not resume at all.
+func TestManualBuildAfterIdentityFixClearsThePause(t *testing.T) {
+	ctx := context.Background()
+	s, repo := marshalFixture(t, 1)
+	var launches atomic.Int32
+	s.Drivers["worker"] = driver.Governed{Provider: "test", Run: func(_ context.Context, req driver.Request) ([]marshal.CommandRecord, error) {
+		launches.Add(1)
+		return nil, os.WriteFile(filepath.Join(req.Worktree, req.Task.PlanTaskID+".txt"), []byte("done\n"), 0o600)
+	}}
+	if _, err := s.StartPlanning(ctx, "run", "write files", marshal.Budget{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Approve(ctx, "run"); err != nil {
+		t.Fatal(err)
+	}
+	// The run is a Manual run (its protocol follows its work mode).
+	run, rev, err := s.load(ctx, "run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run.Settings.WorkMode = marshal.WorkModeManual
+	if run.Compatibility != nil {
+		run.Compatibility.ProtocolVersion = marshalProtocolForMode(marshal.WorkModeManual)
+	}
+	if err := s.save(ctx, "run", run, rev); err != nil {
+		t.Fatal(err)
+	}
+	clearGitIdentity(t, repo)
+	if _, err := s.Dispatch(ctx, "run", "a", "write file"); err == nil {
+		t.Fatal("dispatch without an identity was not refused")
+	}
+	// Still paused while the identity is missing.
+	if _, err := s.Dispatch(ctx, "run", "a", "write file"); err == nil || !strings.Contains(err.Error(), "Git still has no") || launches.Load() != 0 {
+		t.Fatalf("dispatch with the identity still missing: %v, launches %d", err, launches.Load())
+	}
+	marshalGit(t, repo, "config", "user.name", "Owner")
+	marshalGit(t, repo, "config", "user.email", "owner@example.invalid")
+	d, err := s.Dispatch(ctx, "run", "a", "write file")
+	if err != nil {
+		t.Fatalf("Manual build after setting an identity: %v", err)
 	}
 	if _, err := s.CollectHandIn(ctx, "run", d); err != nil {
 		t.Fatalf("hand-in after setting an identity: %v", err)

@@ -318,10 +318,18 @@ func (w *MCPService) ProjectContract(ctx context.Context, l MCPLaunch, method st
 		// proven by the digest and the cursor. A missing, zero or negative
 		// limit reads as the default page and a larger one as the largest, so
 		// the page size a model naturally asks for is never a failed call.
-		if args.Limit < 1 {
-			args.Limit = 4
+		if method == "project_contract_inventory" {
+			// One page carries a full eligible-memory classification batch.
+			if args.Limit < 1 {
+				args.Limit = projectcontext.InventoryPageMaximum
+			}
+			args.Limit = min(args.Limit, projectcontext.InventoryPageMaximum)
+		} else {
+			if args.Limit < 1 {
+				args.Limit = 4
+			}
+			args.Limit = min(args.Limit, 8)
 		}
-		args.Limit = min(args.Limit, 8)
 		if len(args.After) > 256 || strings.ContainsRune(args.After, 0) {
 			return nil, fmt.Errorf("%w: after must be empty or the next_after_id from the previous page", model.ErrInvalid)
 		}
@@ -342,7 +350,7 @@ func (w *MCPService) ProjectContract(ctx context.Context, l MCPLaunch, method st
 				if err != nil {
 					return nil, err
 				}
-				raw, err := BoundedProjectContractJSON(page)
+				raw, err := BoundedProjectContractInventoryJSON(page)
 				if !errors.Is(err, projectcontext.ErrBudget) || args.Limit == 1 {
 					return raw, err
 				}
@@ -482,20 +490,30 @@ func (w *MCPService) projectContractFragment(ctx context.Context, principal auth
 const projectContractPageBytes = 3072
 
 func BoundedProjectContractJSON(v any) (json.RawMessage, error) {
+	return boundedProjectContractJSON(v, projectContractPageBytes)
+}
+
+// BoundedProjectContractInventoryJSON bounds one inventory page; a page of
+// projectcontext.InventoryPageMaximum entries fits its larger byte cap.
+func BoundedProjectContractInventoryJSON(v any) (json.RawMessage, error) {
+	return boundedProjectContractJSON(v, projectcontext.InventoryPageBytes)
+}
+
+func boundedProjectContractJSON(v any, bound int) (json.RawMessage, error) {
 	raw, err := json.Marshal(v)
 	if err != nil {
 		return nil, err
 	}
 	// Bound the local inspection projection. The MCP child MUST separately
 	// measure the entire escaped JSON-RPC response, including its actual ID.
-	if len(raw) > projectContractPageBytes {
+	if len(raw) > bound {
 		return nil, model.NewLimitError(
-			fmt.Errorf("%w: inspection page is too large; reduce limit (%d bytes, page bound %d)", projectcontext.ErrBudget, len(raw), projectContractPageBytes),
+			fmt.Errorf("%w: inspection page is too large; reduce limit (%d bytes, page bound %d)", projectcontext.ErrBudget, len(raw), bound),
 			model.Limit{
 				Kind:        "contract_page",
 				Subject:     "project contract inspection page",
 				ActualBytes: int64(len(raw)),
-				CapBytes:    projectContractPageBytes,
+				CapBytes:    int64(bound),
 				Action:      "Read a smaller page of the same revision: pass a lower limit, or a component, and continue with the returned cursor.",
 			},
 		)

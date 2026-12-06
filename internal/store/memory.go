@@ -385,6 +385,10 @@ type MemoryQueryFilter struct {
 	ValidAsOf time.Time
 	KnownAt   time.Time
 	Limit     int
+	// OwnerConfirmed selects only owner-confirmed rows (durable or verified,
+	// operator or policy authority), newest updated first. Confirming keeps a
+	// record's created_at, so a created_at window would drop old decisions.
+	OwnerConfirmed bool
 }
 
 // ListAuthorizedMemoryIDs returns only IDs from the caller's already-granted
@@ -546,7 +550,11 @@ func (s *Store) ListMemoryV2(ctx context.Context, filter MemoryQueryFilter) ([]m
 		args = append(args, asOfStr, asOfStr)
 	}
 
-	query += " ORDER BY created_at DESC"
+	if filter.OwnerConfirmed {
+		query += " AND lifecycle IN ('durable','verified') AND authority IN ('operator','policy') ORDER BY updated_at DESC, memory_id ASC"
+	} else {
+		query += " ORDER BY created_at DESC"
+	}
 	if filter.Limit > 0 {
 		query += " LIMIT ?"
 		args = append(args, filter.Limit)

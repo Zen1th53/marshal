@@ -32,6 +32,10 @@ import (
 // Detection is one git status per guardEvery, only while the Marshal chat
 // is open and no run executes; the baseline is retaken whenever watching
 // starts, so files already changed before are never reported.
+//
+// In the default edition's Manual work mode the guard does not watch at
+// all: the Marshal chat is the owner's own coding assistant there, and his
+// edits, commits and the chat's are his to make (guardLook).
 
 // guardEvery is how often the guard looks at the main working tree.
 var guardEvery = 4 * time.Second
@@ -306,7 +310,33 @@ func (w *Workspace) followGuard(ctx context.Context) {
 			return
 		case <-t.C:
 		}
-		w.guardTick(ctx, w.guardWatching())
+		w.guardLook(ctx)
+	}
+}
+
+// guardLook is one guard look. In the default edition's Manual work mode
+// it stands down instead: no baseline, no alert, no Activity line, no
+// HEAD-moved evidence and no notice to the chat, and an alert left from
+// before the switch is dropped so no stale undo/keep decision stays on the
+// Board.
+func (w *Workspace) guardLook(ctx context.Context) {
+	if w.manualChatFree(ctx) {
+		w.guardStandDown()
+		w.guardTick(ctx, false)
+		return
+	}
+	w.guardTick(ctx, w.guardWatching())
+}
+
+// guardStandDown drops a pending guard alert and its armed undo.
+func (w *Workspace) guardStandDown() {
+	g := &w.guard
+	g.mu.Lock()
+	had := g.alert != nil
+	g.alert, g.armed = nil, false
+	g.mu.Unlock()
+	if had {
+		w.requestRepaint()
 	}
 }
 
@@ -494,11 +524,17 @@ func (w *Workspace) handleGuardKey(event KeyEvent) bool {
 		return false
 	}
 	if armed {
-		if event.Type == KeyEnter {
+		// Undo changes files: only a deliberate Enter, the next key a
+		// moment after u, runs it (board_typing.go).
+		if w.deliberateConfirm(w.boardUI.guardArm, event) {
 			w.guardUndoNow()
 			return true
 		}
 		w.guardDisarm()
+		if w.tooSoonEnter(w.boardUI.guardArm, event) {
+			w.memoryAnswer(tooSoonNote("nothing was undone", "Press u, then Enter a moment later."), false)
+			return true
+		}
 		w.memoryAnswer("Undo cancelled; nothing changed.", false)
 		return true
 	}
@@ -507,6 +543,7 @@ func (w *Workspace) handleGuardKey(event KeyEvent) bool {
 	}
 	switch event.Rune {
 	case 'u':
+		w.boardUI.guardArm = w.armKey(event)
 		w.guardArm()
 		return true
 	case 'K':

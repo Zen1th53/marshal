@@ -73,7 +73,7 @@ func TestNativeChatLaunchResumesBoundSession(t *testing.T) {
 	if err := saveChatBinding(root, chatBinding{Provider: "claude", SessionID: "sess-old", RunID: "RUN-1"}); err != nil {
 		t.Fatal(err)
 	}
-	kick := marshalKickoffArgs("claude", root)[0]
+	kick := legacyCueArgs("claude", root)[0]
 	out, err := w.launchNativeChat(t.Context(), "claude", root, "/opt/claude", []string{"--mcp-config", filepath.Join(dir.path, "claude_mcp.json"), "--", kick}, []string{"MARSHAL_X=1"}, dir, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -115,18 +115,39 @@ func TestNativeChatLaunchResumesBoundSession(t *testing.T) {
 	}
 }
 
-func TestNativeChatFreshSessionSendsOpening(t *testing.T) {
-	w, root, dir, tr := nativeChatLaunchFixture(t)
-	kick := marshalKickoffArgs("claude", root)[0]
-	if _, err := w.launchNativeChat(t.Context(), "claude", root, "/opt/claude", []string{"--", kick}, nil, dir, nil); err != nil {
-		t.Fatal(err)
-	}
-	if tr.session.SessionID != "" {
-		t.Fatal("a fresh chat resumed something")
-	}
-	chatWaitFor(t, "the opening turn", func() bool { return len(tr.sentTurns()) == 1 })
-	if tr.sentTurns()[0] != kick {
-		t.Fatalf("opening %q", tr.sentTurns())
+// A fresh native chat opens empty: no turn is sent on the owner's behalf,
+// with a plain launch or with a launch an earlier version saved with its
+// opening cue, and the chat does not show the model as thinking.
+func TestNativeChatFreshSessionSendsNoOpening(t *testing.T) {
+	for name, args := range map[string][]string{
+		"plain":      nil,
+		"legacy cue": {"--", legacyCueArgs("claude")[0]},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, root, dir, tr := nativeChatLaunchFixture(t)
+			if _, err := w.launchNativeChat(t.Context(), "claude", root, "/opt/claude", args, nil, dir, nil); err != nil {
+				t.Fatal(err)
+			}
+			if tr.session.SessionID != "" {
+				t.Fatal("a fresh chat resumed something")
+			}
+			if turn := openingTurnArg(tr.session.Args); turn != "" {
+				t.Fatalf("opening turn %q left in argv: %q", turn, tr.session.Args)
+			}
+			time.Sleep(150 * time.Millisecond)
+			if sent := tr.sentTurns(); len(sent) != 0 {
+				t.Fatalf("a fresh chat was sent a turn the owner did not type: %q", sent)
+			}
+			w.chat.mu.Lock()
+			thinking := w.chat.view.Thinking()
+			w.chat.mu.Unlock()
+			if thinking {
+				t.Fatal("an empty chat shows the model as thinking")
+			}
+			if record := loadChatBinding(root); openingTurnArg(record.Args) != "" {
+				t.Fatalf("saved chat record carries an opening turn: %q", record.Args)
+			}
+		})
 	}
 }
 
@@ -269,7 +290,7 @@ func TestNativeChatHostReattachDoesNotLaunchOrSendAgain(t *testing.T) {
 	w.AttachExecutionHost(host)
 	calls := 0
 	nativeChatTransport = func(string) (chattransport.Transport, error) { calls++; return tr, nil }
-	args := []string{"--mcp-config", filepath.Join(dir.path, "claude_mcp.json"), "--", marshalKickoffArgs("claude", root)[0]}
+	args := []string{"--mcp-config", filepath.Join(dir.path, "claude_mcp.json"), "--", legacyCueArgs("claude", root)[0]}
 	if _, err := w.launchNativeChat(t.Context(), "claude", root, "/provider", args, []string{"EXTRA=value"}, dir, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +298,7 @@ func TestNativeChatHostReattachDoesNotLaunchOrSendAgain(t *testing.T) {
 	tr.mu.Lock()
 	closed, sent := tr.closed, len(tr.sent)
 	tr.mu.Unlock()
-	if closed || sent != 1 {
+	if closed || sent != 0 {
 		t.Fatalf("detach closed transport=%v, sends=%d", closed, sent)
 	}
 	replacement := NewWorkspace(w.runtime.Store(), w.runtime.ProjectID(), "replacement-session")
@@ -291,7 +312,7 @@ func TestNativeChatHostReattachDoesNotLaunchOrSendAgain(t *testing.T) {
 	tr.mu.Lock()
 	closed, sent = tr.closed, len(tr.sent)
 	tr.mu.Unlock()
-	if calls != 1 || closed || sent != 1 {
+	if calls != 1 || closed || sent != 0 {
 		t.Fatalf("reattach: launches=%d, closed=%v, sends=%d", calls, closed, sent)
 	}
 }

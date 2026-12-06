@@ -78,6 +78,7 @@ type Server struct {
 	previews       map[string]Confirmation
 	details        detailsPointer
 	architecture   architecturePointer
+	memory         memoryPointer
 
 	listener net.Listener
 	http     *http.Server
@@ -358,7 +359,7 @@ func (s *Server) Handler() http.Handler {
 			s.serveFile(w, f.name, f.contentType)
 			return
 		}
-		if q.URL.Path != "/api/architecture" && q.URL.Path != "/api/board" && q.URL.Path != "/api/events" && q.URL.Path != "/api/details" && q.URL.Path != "/api/details/page" {
+		if q.URL.Path != "/api/architecture" && q.URL.Path != "/api/board" && q.URL.Path != "/api/events" && q.URL.Path != "/api/details" && q.URL.Path != "/api/details/page" && q.URL.Path != "/api/memory" && q.URL.Path != "/api/memory/record" {
 			deny(w, http.StatusNotFound, "Not found.")
 			return
 		}
@@ -369,6 +370,14 @@ func (s *Server) Handler() http.Handler {
 		}
 		if q.URL.Path == "/api/architecture" {
 			s.serveArchitecture(w, q)
+			return
+		}
+		if q.URL.Path == "/api/memory" {
+			s.serveMemory(w, q)
+			return
+		}
+		if q.URL.Path == "/api/memory/record" {
+			s.serveMemoryRecord(w, q)
 			return
 		}
 		if q.URL.Path == "/api/events" {

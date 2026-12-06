@@ -146,9 +146,38 @@ func (w *Workspace) sayToMarshal(ctx context.Context, text string) int {
 
 // noticeToMarshal sends a message the runtime wrote itself (not the
 // owner's words) through the same path; Activity and the docked chat label
-// it as from the runtime, never as "you".
+// it as from the runtime, never as "you". In the default edition's Manual
+// mode nothing is sent: the chat is the owner's own CLI, and a turn the
+// runtime types there would read as his (in the provider's terminal every
+// turn counts as the owner's). The Activity, the Board and the Marshal's
+// inbox carry the information instead.
 func (w *Workspace) noticeToMarshal(ctx context.Context, text string) {
+	if w.manualChatFree(ctx) {
+		return
+	}
 	_ = w.sayAs(ctx, text, true)
+}
+
+// ownerNoticeToMarshal forwards something the owner just asked for on
+// another surface (the architecture page) to the Marshal chat, worded by
+// the runtime, and reports whether it was sent. The docked chat shows it as
+// a note from the runtime, in every mode. In the default edition's Manual
+// mode it is never typed into the provider's own terminal: there every turn
+// reads as the owner's, and this one is not his words. The Marshal's inbox
+// already holds the request; the caller tells the owner that the Marshal
+// reads it when he next speaks to it.
+func (w *Workspace) ownerNoticeToMarshal(ctx context.Context, text string) bool {
+	if w.manualChatFree(ctx) && !w.nativeChatShown() {
+		return false
+	}
+	return w.sayAs(ctx, text, true) != 0
+}
+
+// manualNotTypedNote is what the owner is told when a request he made on
+// another surface was left in the Marshal's inbox instead of being typed
+// into his Manual chat.
+func manualNotTypedNote(what string) string {
+	return what + " waits in the Marshal's inbox. In Manual, Marshal types nothing into your chat: say so to the Marshal there (for example \"read your inbox\") and it takes it up."
 }
 
 // sayAs returns the message's echo id, 0 when nothing was taken.
@@ -191,6 +220,12 @@ func (w *Workspace) sayAs(ctx context.Context, text string, runtime bool) int {
 	// being sent.
 	bg := w.workers.context()
 	if tr != nil {
+		if runtime && w.holdManualNotice(ctx, turn) {
+			// Sent when the running turn ends (releaseHeldNotice); it
+			// stays "sending" until then.
+			w.sayNote(echo)
+			return id
+		}
 		if durable, ok := tr.(*chattransport.Durable); ok && w.executionHost == nil {
 			if err := durable.Prepare(turn); err != nil {
 				echo.State, echo.Why = sayFailed, err.Error()

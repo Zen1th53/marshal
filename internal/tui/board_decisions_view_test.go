@@ -171,12 +171,17 @@ func TestPausedCardAllActionsReachable(t *testing.T) {
 		t.Fatalf("Enter ran %q", *ran)
 	}
 	*ran = nil
-	// x asks again; a second x stops the run and keeps its work.
+	// x asks again; a second x does not stop (a held key repeats it),
+	// Enter stops the run and keeps its work.
 	if !dvKey(w, 'x') || len(*ran) != 0 || !w.boardUI.decisionStop {
 		t.Fatalf("x ran %q before it asked again", *ran)
 	}
-	if !dvKey(w, 'x') || !slices.Equal(*ran, []string{"/marshal stop"}) || w.boardUI.decisionFocus != "" {
-		t.Fatalf("second x ran %q focus %q", *ran, w.boardUI.decisionFocus)
+	if !dvKey(w, 'x') || len(*ran) != 0 || w.boardUI.decisionStop {
+		t.Fatalf("second x ran %q or left the stop armed", *ran)
+	}
+	dvKey(w, 'x')
+	if !w.handleBoardKey(KeyEvent{Type: KeyEnter}) || !slices.Equal(*ran, []string{"/marshal stop"}) || w.boardUI.decisionFocus != "" {
+		t.Fatalf("Enter after x ran %q focus %q", *ran, w.boardUI.decisionFocus)
 	}
 }
 

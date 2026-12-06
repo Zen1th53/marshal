@@ -133,10 +133,19 @@ func toolResultSummary(name, text string) string {
 		return "Routing trust read."
 	case "memory_status":
 		if healthy, _ := obj["healthy"].(bool); healthy {
-			if records, ok := obj["records"].(float64); ok {
-				return fmt.Sprintf("Memory status: healthy, %s.", countPhrase(int(records), "record"))
+			if total, ok := obj["total"].(float64); ok {
+				return fmt.Sprintf("Memory status: healthy, %s.", countPhrase(int(total), "record"))
 			}
 			return "Memory status: healthy."
+		}
+		if _, present := obj["healthy"]; present {
+			// One line is all the Marshal may read: say the first problem.
+			if problems, _ := obj["problems"].([]any); len(problems) > 0 {
+				if first, ok := problems[0].(string); ok && strings.TrimSpace(first) != "" {
+					return "Memory status: not healthy. " + strings.TrimRight(strings.TrimSpace(first), ".") + "."
+				}
+			}
+			return "Memory status: not healthy."
 		}
 		return "Memory status read."
 	case "task_memory_set":
@@ -228,7 +237,10 @@ func runDigestSummary(v map[string]any) string {
 func proposalReceiptSummary(state string) string {
 	switch state {
 	case "admitted":
-		return "Proposal received; it waits for the person's decision."
+		// Admitted says only that MARSHAL took the proposal. Whether it then
+		// applies on its own (a plan approval in Auto does) or waits for the
+		// person is not known yet, so the sentence claims neither.
+		return "Proposal received; MARSHAL has not applied it yet. This does not mean it waits for the person: MARSHAL may apply it on its own. Tell the person neither until marshal_proposal_receipt shows the outcome or a [Marshal] note reports it."
 	case "applied":
 		return "Proposal applied."
 	case "rejected":

@@ -5,9 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/model"
@@ -119,6 +122,28 @@ func TestMCPStatusCLI(t *testing.T) {
 	code = Execute(context.Background(), ".", []string{"mcp", "status"}, strings.NewReader(""), &stdout, &stderr)
 	if code != 0 || !strings.Contains(stdout.String(), "Provider connections:") {
 		t.Fatalf("mcp status text should include Provider connections: code=%d stdout=%s", code, stdout.String())
+	}
+}
+
+// TestMCPStatusProbesNoFixedPort: with no address named, mcp status probes
+// nothing (a fixed port such as 8080 may belong to another program); with
+// one, it probes exactly that address.
+func TestMCPStatusProbesNoFixedPort(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	var stdout, stderr bytes.Buffer
+	code := Execute(context.Background(), ".", []string{"mcp", "status"}, strings.NewReader(""), &stdout, &stderr)
+	if code != 0 || !strings.Contains(stdout.String(), "not checked") || strings.Contains(stdout.String(), "8080") {
+		t.Fatalf("mcp status without an address must probe nothing: code=%d stdout=%s", code, stdout.String())
+	}
+	stdout.Reset()
+	code = Execute(context.Background(), ".", []string{"mcp", "status", "--endpoint", srv.Listener.Addr().String()}, strings.NewReader(""), &stdout, &stderr)
+	if code != 0 || hits.Load() != 1 || !strings.Contains(stdout.String(), "ONLINE") {
+		t.Fatalf("mcp status --endpoint must probe that address: code=%d hits=%d stdout=%s", code, hits.Load(), stdout.String())
 	}
 }
 

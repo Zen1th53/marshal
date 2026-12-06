@@ -8,9 +8,11 @@ In the default edition, every project contract revision, not only the first,
 covers tracked and untracked source outside Git-ignored folders and the usual
 dependency, build and fixture folders. Source means Go, JavaScript, TypeScript,
 Vue, Svelte and Python files, plus source in languages whose imports Marshal
-does not read yet (such as Rust, Java, C and C++). If Git cannot read a folder it needs to scan, Marshal reports the
-folder and the error. A live structured Marshal chat can open the review in
-your browser and receive the instruction recorded when you select **Accept**.
+does not read yet (such as Rust, Java, C and C++). If Git cannot read a folder
+it needs to scan, Marshal reports the folder and the error. When the Marshal
+chat runs as Marshal's own chat (`/view chat native`), it can open the review
+in your browser and receive the instruction recorded when you select
+**Accept**.
 
 The project contract models top-level areas or planes as components with no
 `parent`. A child sets `components[].parent` to another component's ID, and
@@ -23,6 +25,13 @@ see its children, or search for any part to jump directly to its level. The
 review keeps translated labels, revision styling, and **Only this goal’s
 changes** available in the overview. Existing links with `layout=classic`
 open the classic drawing. Custom workspace areas use durable member records.
+
+Every diagram, on the Board and in the review, scrolls with the wheel and
+sideways with Shift+wheel, zooms from 25% to 400% with Ctrl/⌘+wheel or a
+pinch, and pans by dragging. The −, +, **Fit** and **100%** buttons and the
+keys (arrows, `+`, `-`, `0`, `1`) do the same. Click an element to select it
+and see its details; `Esc` or a click on empty space clears it. See
+[Moving around a diagram](board-and-keys.md#moving-around-a-diagram).
 
 Each active dependency uses `components[].dependencies` and a
 `connections[]` entry with `from`, `to`, and `carries`. The arrow points
@@ -362,15 +371,40 @@ never meet, can be VERIFIED and still check little.
 
 ### Legacy architectures
 
-An architecture accepted before the compiled mark keeps the rules it was
-accepted under, and the check, the CLI and the Board say **legacy**: the
-first part to list a path owns it, an import is charged to the nearest part
-at or above its path, and source under `vendor`, `node_modules`,
-`third_party`, `dist`, `build`, `testdata`, `__pycache__` and directories
-whose name starts with `.` is out of scope. An import that may name the
-project's own code and is not resolved is counted once per file as
-`unresolved_import`. The next revision the Marshal submits is compiled, so
-it must give each path one owner and cover the source the exact scope adds.
+An architecture accepted before the compiled mark keeps the released rules,
+and the check, the CLI and the Board say **legacy**. When several parts name
+the same most-specific path, each owns the file. A file is in a task if any
+owner is in that task, and an import is allowed if any pair of owners is
+allowed. Import targets are matched to the nearest declared part at or
+above the target, with file extensions also tried.
+
+The legacy ownership rule covers every source file
+in a language Marshal knows, tests and examples included, except under
+`vendor`, `node_modules`, `third_party`, `dist`, `build`, `testdata`,
+`__pycache__` and directories whose name starts with `.`. Of those,
+`vendor`, `node_modules`, `testdata` and `__pycache__` never hold the
+project's own code and are not read at all. A `build`, `dist`,
+`third_party` or dot-directory can hold real code (a Go package named
+`build`, for example). Its source is not held to the ownership rule, but its
+imports are read at hand-in, merge and delivery and in the whole-tree check
+wherever a component owns the file. The whole-tree check counts that source
+as `skipped_source` and stays PARTIAL while there is any. A file there that
+cannot be read or parsed keeps the tree PARTIAL but does not return work.
+
+A Python absolute import counts as a use when the checked commit has the
+module (`a/b.py`), regular package (`a/b/__init__.py`) or a folder of Python
+files below the top level (`a/b/`). A standard-library module that shares a
+top-level folder's name is not a use. Python reads a backslash-continued
+statement as one line. The legacy whole-tree check reports
+`unresolved_import` once per file for imports it cannot resolve that may
+name project code, such as a path alias or base-URL path in an enclosing
+`tsconfig` or `jsconfig`, a workspace package by name, or a Python package
+that needs another directory on the import path. If a guessed regular
+expression or string may hide a relative import, the file counts as
+unparsed. A committed symbolic link or submodule counts as unread.
+
+The next revision Marshal submits is compiled. It must give each path one
+owner and cover the additional source in the exact scope.
 
 New contract drafts carry `explicit_dependencies: true`. Each component's
 `dependencies` list, which Marshal writes, is then its complete allow-list
@@ -399,7 +433,7 @@ Every file is checked; nothing stops at a file count. It prints one state:
 
 | State | Meaning | Exit status |
 |---|---|---|
-| VERIFIED | Every rule passed for this tree | 0 |
+| VERIFIED | Every rule Marshal checks passed for this tree | 0 |
 | PARTIAL | No rule failed, but at least one could not be decided | 10 |
 | DRIFTED | At least one rule failed | 11 |
 | UNCHECKED | There is no accepted architecture, or this edition has none | 12 |
@@ -407,16 +441,19 @@ Every file is checked; nothing stops at a file count. It prints one state:
 A rule that cannot be decided is never a pass. Examples are a file over
 512 KiB, a Go import section that does not parse, Go source that no `go.mod`
 covers, source in a language whose imports are not read, an import Marshal
-does not resolve yet or whose target is not in the tree, a declared path
-that matches no file, a component with no file, an anchor that names no
-file, and a legacy contract with undeclared uses. An anchor whose line
+does not resolve yet, a component with no file, an anchor that names no
+file, and a legacy contract with undeclared uses or with source under a
+`build`, `dist`, `third_party` or dot-directory. VERIFIED covers the rules
+above for imports read from source text. Resolution available only to a
+build tool may reveal other uses. An anchor whose line
 reference is malformed (`calc.go:0`, `calc.go:8-2`) fails.
 `--json` prints the full report with every finding and every undecided rule.
 The `marshal_architecture_conformance` tool returns the same state with its
 lists capped for display and the rest counted.
 
 When the architecture reviewer cites a file line such as `calc.py:2`, that
-file and line must exist in the reviewed commit. A cite that does not
+file and line must exist in the reviewed commit. The lines are counted as
+the file is read, so a cite into a large file is never loaded whole. A cite that does not
 resolve, or that is malformed (`calc.py:0`), refuses the review, and only
 resolved cites count as evidence.
 

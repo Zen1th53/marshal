@@ -622,14 +622,21 @@ features:
 
   - id: F20
     status: unknown
-    name: Memory review queue, candidate decisions and retention view
+    name: Memory review queue, owner confirm queue, candidate decisions and retention view
     editions: [default, governed]
     sources:
       - internal/tui/board_keymap.go
+      - internal/tui/memory_view.go
       - internal/tui/memory_view_live.go
       - internal/tui/memory_review_extreme.go
     tests:
       - internal/app.TestOperatorMemoryReadCannotBeForgedTransferredOrExpired
+      - internal/tui.TestMemoryViewConfirmQueue
+      - internal/tui.TestMemoryViewConfirmScrollsTheWholeRecord
+      - internal/tui.TestMemoryViewListsConfirmedMemory
+      - internal/tui.TestMemoryViewFooterOffersRejectOnlyForCandidates
+      - internal/tui.TestMemoryConfirmOverlaySaysNotesDoNotBindWorkers
+      - internal/store.TestMemoryOverviewConfirmQueue
     docs:
       - docs/board-and-keys.md
       - docs/memory-and-mcp.md
@@ -639,7 +646,142 @@ features:
         anchor: 'What: "memory: review queue"'
         kind: view
       - routeOrCommand: a
-        anchor: 'What: "memory: keep, reject, evidence"'
+        anchor: 'What: "memory: keep/confirm reject evidence"'
+        kind: control
+
+  - id: memory-owner-confirm
+    status: unknown
+    name: Owner confirm, edit, reject and tombstone of project memory, with categories and contract churn notices
+    editions: [default, governed]
+    sources:
+      - internal/tui/board_keymap.go
+      - internal/tui/memory_view_live.go
+      - internal/tui/webboard_memory.go
+      - internal/model/memory_category.go
+      - internal/store/memory_owner.go
+      - internal/app/memory_owner.go
+      - internal/app/memory_owner_extreme.go
+      - internal/app/memory_owner_default.go
+      - internal/cli/memory_cli.go
+      - internal/webboard/memory.go
+    tests:
+      - internal/model.TestMemoryCategoryOfFallbacks
+      - internal/store.TestOwnerMemoryCategorySQLMatchesModel
+      - internal/store.TestReviseMemoryIsAtomicAndCAS
+      - internal/store.TestConfirmedMarshalMemoryEntersContractInventory
+      - internal/store.TestUnconfirmedRequiredRefusalNamesOwnerConfirm
+      - internal/app.TestCommandConfirmMemoryPromotesAgentRecordToOperator
+      - internal/app.TestCommandConfirmMemoryRefusesStaleRevisionOrDigest
+      - internal/app.TestCommandConfirmMemoryRequiresLocalOwner
+      - internal/app.TestCommandEditMemorySupersedesWithNewRevision
+      - internal/app.TestCommandEditMemoryReportsRebindForRequiredRecord
+      - internal/app.TestCommandTombstoneAndRejectMemory
+      - internal/app.TestMemoryStatusReportCountsHonestly
+      - internal/app.TestSubmitMemoryCategoryAndSixteenKiBBody
+      - internal/app.TestSubmitMemoryDigestUnchangedWithoutCategory
+      - internal/app.TestContractInventoryPageOf32
+      - internal/proposalmcp.TestMemoryFrameFitsSixteenKiBBody
+      - internal/mcp.TestMemoryStatusReportsLifecycleAndAuthority
+      - internal/cli.TestMemoryConfirmEditReviewLegacyCLI
+      - internal/cli.TestMemoryOwnerCommandsNeedTheOwnerAtATerminal
+      - internal/cli.TestMemoryTombstoneOfOwnerMemoryNeedsTheTerminalGate
+      - internal/cli.TestMemoryOwnerGateRefusalClaimsNoOwnerPresence
+      - internal/cli.TestMemoryGateDocsSayItIsNotABoundary
+      - internal/cli.TestMemoryConsentPromptStripsTerminalControl
+      - internal/cli.TestMemoryEditRefusalNamesTheEditCommand
+      - internal/cli.TestMemoryTombstoneRefusesAnUntombstonableRecordBeforeThePrompt
+      - internal/cli.TestMemoryDocsInjectOffDoesNotCoverMarshalChat
+      - internal/cli.TestMemoryTombstoneCLIReasonAndDryRun
+      - internal/cli.TestMemoryRememberCLIHoldsEditLimits
+      - internal/app.TestOwnerConfirmAndEditSayWhenWorkersAreNotBound
+      - internal/app.TestOwnerMemoryRebindNoticeForRequiredAgentRecord
+      - internal/app.TestOwnerMemoryReasonIsScreenedForSecrets
+      - internal/app.TestConfirmScreensRationaleBeforeApprovingAPendingCandidate
+      - internal/app.TestRejectPendingCandidateKeepsReasonAndReplays
+      - internal/app.TestOwnerMemoryRequestCommitted
+      - internal/app.TestOwnerMemoryActionsMatchCommandScopeChecks
+      - internal/constitution.TestProtocolNamesMemoryKindsAndOwnerConfirm
+      - internal/tui.TestMemoryViewConfirmQueue
+      - internal/tui.TestWebMemoryConfirmRunsOwnerCommand
+    docs:
+      - docs/memory-and-mcp.md#confirming-memory
+      - docs/memory-and-mcp.md#changes-to-confirmed-memory-and-the-project-contract
+    web:
+      - routeOrCommand: "#memory"
+        anchor: 'function memoryConfirm('
+        kind: control
+    tui:
+      - routeOrCommand: a
+        anchor: 'What: "memory: keep/confirm reject evidence"'
+        kind: control
+
+  - id: web-memory-tab
+    status: unknown
+    name: Web Board Memory tab with categories, search, record detail and previewed memory actions
+    editions: [default, governed]
+    sources:
+      - internal/tui/board_keymap.go
+      - internal/tui/webboard_memory.go
+      - internal/webboard/memory.go
+      - internal/webboard/page/app.js
+      - internal/webboard/page/index.html
+      - internal/store/web_settings.go
+    tests:
+      - internal/webboard.TestMemoryListAndRecordRequireBearer
+      - internal/webboard.TestMemoryEndpointsRejectBadParams
+      - internal/webboard.TestMemoryCommandPayloadValidation
+      - internal/webboard.TestMemoryCommandsAdmittedAndReceipted
+      - internal/webboard.TestPageHasMemoryRouteAndNoTerminalOnlyMemoryLine
+      - internal/webboard.TestMemoryPageBindsRecordRevisionAndDigest
+      - internal/webboard.TestMemoryListRefusedCursorIsBadRequest
+      - internal/tui.TestWebMemoryConfirmRunsOwnerCommand
+      - internal/store.TestAdmitWebSettingAcceptsMemoryOps
+    docs:
+      - docs/memory-and-mcp.md
+      - docs/board-and-keys.md
+    web:
+      - routeOrCommand: "#memory"
+        anchor: 'function renderMemory('
+        kind: view
+    tui:
+      - routeOrCommand: "3"
+        anchor: 'What: "memory: review queue"'
+        kind: view
+
+  - id: memory-briefing-project-section
+    status: unknown
+    name: Confirmed project memory first in the native-session briefing, provider handoff and worker brief
+    editions: [default, governed]
+    sources:
+      - internal/tui/commands_expanded.go
+      - internal/tui/native_briefing_memory.go
+      - internal/tui/native_briefing.go
+      - internal/app/marshal_handoff.go
+      - internal/app/prompt_budget.go
+      - internal/app/marshal_brief.go
+      - internal/memory/importer/session_importer.go
+    tests:
+      - internal/tui.TestCrossAgentBriefingProjectMemoryFirst
+      - internal/tui.TestCrossAgentBriefingSkipsRejectedAndRoleTurnStubs
+      - internal/tui.TestCrossAgentBriefingEpisodeHeadAndTail
+      - internal/tui.TestCrossAgentBriefingProjectMemoryWithoutSessions
+      - internal/tui.TestCrossAgentBriefingHeaderFieldsCannotOpenASection
+      - internal/app.TestMarshalHandoffIncludesConfirmedLiveMemory
+      - internal/app.TestWorkerBriefKeepsMandatoryMemoryUnderCap
+      - internal/app.TestWorkerInvocationCarriesConfirmedMandatoryMemory
+      - internal/app.TestWorkerRecallExcludesBoundMandatoryIDs
+      - internal/app.TestWorkerBriefAgentMemoryCannotImitateOwnerSection
+      - internal/memory/importer.TestClaudeJSONLDropsBranchWithControlCharacters
+      - internal/constitution.TestProtocolNamesMemoryKindsAndOwnerConfirm
+    docs:
+      - docs/memory-and-mcp.md#recall-and-briefing
+    web:
+      - routeOrCommand: "#memory"
+        anchor: '<option value="confirmed">Confirmed</option>'
+        kind: view
+    tui:
+      - routeOrCommand: /memory inject
+        anchor: 'func (h *CommandHandler) handleMemoryInject('
         kind: control
 
   - id: F21
@@ -950,6 +1092,7 @@ features:
     tests:
       - internal/webboard.TestStartBindsLoopbackWithStrongToken
       - internal/webboard.TestLinkWorksOnceAndASecondUseShutsPagesOut
+      - internal/tui.TestWebBoardKeyMintsOnlyTheLinkItOpens
     docs:
       - docs/board-and-keys.md
     web:
@@ -1777,7 +1920,7 @@ features:
 
   - id: TUI-CMD-memory
     status: unknown
-    name: List, search, review, promote and configure project memory (/memory)
+    name: List, search, review, promote, confirm, edit, reject, tombstone, review-legacy and configure project memory (/memory, marshal memory)
     editions: [default, governed]
     sources:
       - internal/tui/commands.go
@@ -1789,6 +1932,7 @@ features:
       - internal/cli.TestMemoryListOmitsTombstonedUnlessRequested
       - internal/cli.TestMemoryRememberInvalidKindListsValidKinds
       - internal/cli.TestDocumentedMemoryRecallExample
+      - internal/cli.TestMemoryHumanOutputStripsTerminalControl
     docs:
       - docs/memory-and-mcp.md
     web: []
@@ -1960,7 +2104,7 @@ features:
         anchor: 'w.homeYes(ctx)'
         kind: control
       - routeOrCommand: w
-        anchor: 'w.openWebBoardKey()'
+        anchor: 'w.settleKey(event, w.openWebBoardKey)'
         kind: control
       - routeOrCommand: s
         anchor: 'w.openSay()'
@@ -2607,12 +2751,23 @@ features:
       - internal/app/marshal_manual_order.go
       - internal/app/marshal_manual_run.go
       - internal/tui/marshal_manual_order.go
+      - internal/tui/marshal_manual.go
+      - internal/app/marshal_delivery.go
       - internal/tui/proposal_order_extreme.go
       - internal/proposalmcp/schema.go
       - internal/constitution/protocol_extreme.go
     tests:
       - internal/app.TestManualOrderStartsBuildAndFollowUpJoinsRun
+      - internal/app.TestManualOrdersRunSideBySideAndMergeDelivers
+      - internal/app.TestManualMergeDeliveryStopsOnConflictingBranch
+      - internal/app.TestManualOrderPlainLanguageDefaults
+      - internal/app.TestManualUnmergedOrderDoesNotBlockLaterOrders
+      - internal/app.TestManualBuildStartsWithoutAProviderCheck
       - internal/tui.TestManualChatProposalStagesAndOrders
+      - internal/tui.TestManualOrderAdmittedWhileStagesAndBuildsRun
+      - internal/tui.TestDetachedManualFunctionStaysStoppable
+      - internal/tui.TestManualMarshalTurnDefersMarshalSwitch
+      - internal/tui.TestManualFunctionFindsTheTasksRun
     docs:
       - docs/how-it-works.md#manual-planning
       - docs/board-and-keys.md#manual-planning-controls
@@ -2623,6 +2778,44 @@ features:
     tui:
       - routeOrCommand: F11
         anchor: 'const manualOrderStage = "order"'
+        kind: control
+
+  - id: manual-chat-freedom
+    status: partial
+    name: Manual Marshal chat as free as the provider's own CLI, with no guard, decision or resume text typed into it
+    editions: [default]
+    sources:
+      - internal/tui/marshal_confine.go
+      - internal/tui/tmux_native.go
+      - internal/tui/native_briefing.go
+      - internal/tui/board_guard.go
+      - internal/tui/board_next.go
+      - internal/tui/authority_extreme.go
+      - internal/tui/native_chat.go
+      - internal/tui/board_say.go
+      - internal/tui/marshal_plan_stall.go
+      - internal/constitution/protocol_extreme.go
+    tests:
+      - internal/tui.TestManualChatLaunchHasNoReadOnlySettings
+      - internal/tui.TestManualChatWorkspaceLaunchIsFree
+      - internal/tui.TestManualOwnerApprovedCommitReachesProvider
+      - internal/tui.TestGuardStandsDownInManual
+      - internal/tui.TestRecoveredManualReviewSendsNoChatNudge
+      - internal/tui.TestManualRunCloseSendsNoChatNotice
+      - internal/tui.TestManualNoticeWaitsForTheOwnersTurn
+      - internal/tui.TestManualDecisionRequestGoesToTheBoard
+      - internal/tui.TestManualPlanImportSendsNoApprovalNudge
+      - internal/constitution.TestManualProtocolLetsTheChatActDirectly
+    docs:
+      - docs/how-it-works.md#manual-planning
+      - docs/board-and-keys.md#manual-planning-controls
+    web:
+      - routeOrCommand: "#work"
+        anchor: '"run/chat.send": "Message the Marshal"'
+        kind: control
+    tui:
+      - routeOrCommand: F11
+        anchor: 'func (w *Workspace) manualChatFree('
         kind: control
 
   - id: manual-planning-architecture
@@ -4258,7 +4451,7 @@ features:
     web: []
     tui:
       - routeOrCommand: q
-        anchor: 'w.requestQuit(ctx)'
+        anchor: 'w.requestQuitKey(ctx, event)'
         kind: control
 
   - id: L11

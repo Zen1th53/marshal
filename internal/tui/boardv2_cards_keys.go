@@ -16,8 +16,9 @@ import (
 // (sendGate), the inbox's own decision keys (handleBoardInboxKey), the stop
 // commands the inbox's stop entry runs (actOnStop), the quota card's
 // auto-resume (armQuotaResume) and the classic owner cards' own key
-// handlers (handleV2OwnerKey). Enter twice on the architecture card is the
-// owner's Accept, the browser's own (acceptArchitectureHere).
+// handlers (handleV2OwnerKey). Enter, then Enter again a moment later, on
+// the architecture card is the owner's Accept, the browser's own
+// (acceptArchitectureHere).
 
 // handleV2CardKey is a key while a Board v2 card is shown; it reports
 // whether a card took it.
@@ -42,15 +43,17 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 	if d.kind == decisionArchitecture {
 		if armed := w.v2PlanArmed(); armed != "" {
 			s.mu.Lock()
-			s.planArmed = ""
+			shown, arm := s.archArmed, s.planArm
+			s.planArmed, s.archArmed, s.planArm = "", nil, keyArm{}
 			s.mu.Unlock()
-			if armed == d.key && event.Type == KeyEnter {
-				s.mu.Lock()
-				shown := s.archArmed
-				s.archArmed = nil
-				s.mu.Unlock()
+			// The second Enter is deliberate: the very next key, not
+			// typed text, and not at once after the first.
+			switch {
+			case armed == d.key && shown != nil && w.deliberateConfirm(arm, event):
 				w.acceptArchitectureHere(d.gate, shown)
-			} else {
+			case armed == d.key && w.tooSoonEnter(arm, event):
+				w.memoryAnswer(tooSoonNote("nothing was accepted", "Press Enter, then Enter again a moment later."), false)
+			default:
 				w.memoryAnswer("Not accepted.", false)
 			}
 			w.requestRepaint()
@@ -60,11 +63,15 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 	if d.kind == decisionPlan {
 		if armed := w.v2PlanArmed(); armed != "" {
 			s.mu.Lock()
-			s.planArmed = ""
+			arm := s.planArm
+			s.planArmed, s.planArm = "", keyArm{}
 			s.mu.Unlock()
-			if armed == d.key && event.Type == KeyEnter {
+			switch {
+			case armed == d.key && w.deliberateConfirm(arm, event):
 				w.sendGate(ctx, d.gate)
-			} else {
+			case armed == d.key && w.tooSoonEnter(arm, event):
+				w.memoryAnswer(tooSoonNote("the reply was not sent", "Press Enter, then Enter again a moment later."), false)
+			default:
 				w.memoryAnswer("Reply not sent.", false)
 			}
 			return true
@@ -87,19 +94,33 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 				w.memoryAnswer("Only you can accept the architecture, in the browser: a opens it, c copies its link.", false)
 				return true
 			}
-			// What the review shows now is what the second Enter accepts.
+			// What the review shows now is what the second Enter accepts;
+			// with no review open nothing was shown, so nothing is armed
+			// (the Accept never prepares a review to approve unseen).
 			shown := w.armArchitecture(d.gate)
+			if shown == nil {
+				if d.gate.contractDigest != "" {
+					// The review of a submitted architecture is prepared
+					// here, with no browser; the card then offers Enter.
+					w.ensureArchitectureReview(d.gate, true)
+					w.memoryAnswer(architecturePreparing, false)
+				} else {
+					w.memoryAnswer(architectureNotShown, false)
+				}
+				w.requestRepaint()
+				return true
+			}
 			s.mu.Lock()
-			s.planArmed, s.archArmed = d.key, shown
+			s.planArmed, s.archArmed, s.planArm = d.key, shown, w.armKey(event)
 			s.mu.Unlock()
-			w.memoryAnswer("Press Enter again to accept this architecture as the card shows it. Any other key cancels.", false)
+			w.memoryAnswer(acceptArchitectureAsk, false)
 			w.requestRepaint()
 			return true
 		case isRune(event, 'a'):
 			w.openArchitectureGate(d.gate)
 			return true
 		case isRune(event, 'c'):
-			w.copyCardLink(w.architectureLink())
+			w.copyCardLink(w.architectureGateLink(d.gate))
 			return true
 		case isRune(event, 'k'):
 			w.openSay()
@@ -114,9 +135,9 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 				return true
 			}
 			s.mu.Lock()
-			s.planArmed = d.key
+			s.planArmed, s.planArm = d.key, w.armKey(event)
 			s.mu.Unlock()
-			w.memoryAnswer("Press Enter again to send “"+d.gate.reply+"” to the Marshal as your reply. Any other key cancels.", false)
+			w.memoryAnswer(sendReplyAsk(d.gate.reply), false)
 			return true
 		case isRune(event, '7'):
 			if !w.switchBodyView(event) {
@@ -136,8 +157,25 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 }
 
 // handleV2PauseKey is the paused card's keys: Enter does what the card says,
-// w waits for the reset, d shows the raw error, x stops the run.
+// w waits for the reset, d shows the raw error, x asks to stop the run.
 func (w *Workspace) handleV2PauseKey(event KeyEvent, z v2Pause) bool {
+	if ui := &w.boardUI; ui.decisionStop {
+		ui.decisionStop = false
+		// Only a deliberate Enter stops the run: not x again (a held key
+		// repeats it), not an Enter typed right after it.
+		switch {
+		case w.deliberateConfirm(ui.stopArm, event):
+			w.stopPausedRun(w.workers.context())
+			if ui.decisionFocus != "" {
+				w.closeDecisionFocus()
+			}
+		case w.tooSoonEnter(ui.stopArm, event):
+			w.setOutput(tooSoonNote("the run was not stopped", "Press x, then Enter a moment later."), false)
+		default:
+			w.setOutput("Run not stopped.", false)
+		}
+		return true
+	}
 	key := ""
 	switch {
 	case event.Type == KeyEnter:
@@ -145,10 +183,44 @@ func (w *Workspace) handleV2PauseKey(event KeyEvent, z v2Pause) bool {
 	case event.Type == KeyRune:
 		key = string(event.Rune)
 	}
+	if webboard.PauseOp(key) == "pause/stop" {
+		// x only asks; a deliberate Enter stops (handleDecisionFocusKey),
+		// as the Web Board asks before its own stop.
+		w.armRunStop(event)
+		return true
+	}
+	if op := webboard.PauseOp(key); op == "pause/wait" && !event.At.IsZero() {
+		// w read from the terminal asks before it sets the run to resume:
+		// "wait for me" typed on the card used to arm it.
+		w.askKeyStep(event, "resume the run by itself when the limit resets", func() { w.runPauseAction(op, z) })
+		return true
+	}
+	if op := webboard.PauseOp(key); op == "pause/continue" && !event.At.IsZero() {
+		// Enter read from the terminal asks before it moves tasks to
+		// another provider or resumes the run: a sentence typed on the
+		// card and ended with Enter a moment later used to do it.
+		w.askKeyStep(event, enterLabel(z), func() {
+			now, ok := w.v2PauseNow(time.Now())
+			if !ok || pausedRevision(now) != pausedRevision(z) {
+				w.setOutput("That card changed; look at it again before deciding (o).", false)
+				return
+			}
+			w.runPauseAction(op, now)
+		})
+		return true
+	}
 	return w.runPauseAction(webboard.PauseOp(key), z)
 }
 
-// runPauseAction is shared by terminal controls and named web actions.
+// armRunStop is x on the paused card: it asks before the run stops.
+func (w *Workspace) armRunStop(event KeyEvent) {
+	ui := &w.boardUI
+	ui.decisionStop, ui.stopArm = true, w.armKey(event)
+	w.setOutput(stopRunAsk, false)
+}
+
+// runPauseAction is shared by terminal controls and named web actions; the
+// Web Board's stop comes here only after its own confirmation.
 func (w *Workspace) runPauseAction(op string, z v2Pause) bool {
 	ctx := w.workers.context()
 	switch op {
@@ -235,3 +307,15 @@ func (w *Workspace) copyCardLink(link string) {
 }
 
 func isRune(event KeyEvent, r rune) bool { return event.Type == KeyRune && event.Rune == r }
+
+// The questions a card's key asks. Each names its key before the detail, so
+// a pane that cuts the line still shows what to press.
+const (
+	acceptArchitectureAsk = "Press Enter again a moment later to accept this architecture as the card shows it. Any other key cancels."
+	stopRunAsk            = "Stop the run? Press Enter a moment later to stop it (the run and its work are kept, and /marshal resume continues it). Any other key cancels."
+)
+
+// sendReplyAsk is the question before a card sends reply to the Marshal.
+func sendReplyAsk(reply string) string {
+	return "Press Enter again a moment later to send “" + reply + "” to the Marshal as your reply. Any other key cancels."
+}

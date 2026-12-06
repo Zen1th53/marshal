@@ -155,11 +155,17 @@ func TestBoardHintRows(t *testing.T) {
 }
 
 // goldenHints is the hint bar a golden's bare visual paints: boardHints with
-// nothing armed or typed and every action available — the open view's keys,
-// the first-use card's or the Board's own lead, then the tail.
+// nothing armed or typed and every action the painted state allows — the open
+// view's keys, the first-use card's or the Board's own lead, then the tail.
 // TestBoardHintsFollowState checks the live list against a workspace.
 func goldenHints(v boardVisual) []string {
 	lead := v.viewHints()
+	if v.memView {
+		// The painted Memory view selects a REVIEW QUEUE candidate, and
+		// availableHints offers a as keep for a candidate and as confirm
+		// only for a record awaiting confirmation: the bar shows a once.
+		lead = slices.DeleteFunc(slices.Clone(lead), func(id string) bool { return id == "memory.confirm" })
+	}
 	switch {
 	case lead != nil:
 	case waitingGates(v.gates) > 0:

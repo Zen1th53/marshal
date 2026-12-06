@@ -70,6 +70,27 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 			}
 		}
 	}
+	if run.State == marshal.AwaitingUser && run.Pause != nil && run.Pause.Code == marshal.CodeGitIdentity &&
+		run.Settings.EffectiveWorkMode() == marshal.WorkModeManual && s.Repository != "" {
+		// In Manual mode the owner's build order is the go-ahead: once Git
+		// has the identity this pause asked for, the order clears the pause
+		// and builds. The owner used to need a resume and then the build
+		// again, and the Marshal chat could not resume at all.
+		if key, idErr := missingGitIdentity(ctx, s.Repository); idErr == nil && key != "" {
+			// Still missing: say so, not a bare "dispatch is paused".
+			return MarshalDispatch{}, fmt.Errorf("Git still has no %s here, so MARSHAL cannot commit the work and did not start it. Set your name and email, then build again:\n%s", key, gitIdentityInstruction)
+		} else if idErr == nil && key == "" {
+			resume := run.Pause.ResumeState
+			if resume == "" || resume == marshal.AwaitingUser || resume == marshal.Drafting || resume == marshal.Closed {
+				resume = marshal.Approved
+			}
+			run.State, run.Pause = resume, nil
+			if err := s.save(ctx, runID, run, rev); err != nil {
+				return MarshalDispatch{}, err
+			}
+			rev++
+		}
+	}
 	if run.State != marshal.Approved && run.State != marshal.Dispatching && run.State != marshal.Reviewing && run.State != marshal.Merging {
 		return MarshalDispatch{}, errors.New("dispatch is paused")
 	}
@@ -174,7 +195,10 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	// A reassigned worker starts from the task's base, not from the work the
 	// previous worker had returned twice; so does a task lane rework (Extreme).
 	brief = providerFailoverBrief(*t, brief)
-	fresh := (t.State == marshal.Reassigned || reworkInTaskLane(run, *t)) && (t.ResultCommit != "" || t.FailedAttemptCommit != "")
+	// A Manual rework starts over from the run's merged work, so it never
+	// undoes what merged since its earlier attempt (manualReworkFromHead).
+	_, manualRework := s.manualReworkFromHead(ctx, runID, run, *t)
+	fresh := (t.State == marshal.Reassigned || reworkInTaskLane(run, *t) || manualRework) && (t.ResultCommit != "" || t.FailedAttemptCommit != "")
 	prevTaskBase := t.BaseCommit
 	pin, err := s.admitLaunchBase(ctx, runID, run, *t, nil)
 	if err != nil {
@@ -1304,6 +1328,8 @@ func (s *MarshalService) finishMarshalReturn(ctx context.Context, runID string, 
 		}
 	}
 	pauseReturnedProcess05Task(&run, *t)
+	// A stop after returns by the architecture check names that cause.
+	explainArchitectureReturnPause(&run, *t, review.Reasons)
 	if review.Verdict == "" {
 		review.Verdict = marshal.VerdictReturn
 	}
@@ -2180,10 +2206,26 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string) (retErr err
 	}
 	// A checkout that would refuse the delivery says so before verification
 	// runs again, so each retry costs nothing until it can succeed.
-	if err = s.deliveryPrecheck(ctx, project.DefaultBranch); err != nil {
+	// A default-edition Manual run delivers like the owner's own git merge:
+	// onto the branch as it is now, beside uncommitted changes Git can keep.
+	standalone := standaloneManualRun(run)
+	// A default-edition Manual order delivers to the branch it was given on
+	// (deliveryBranch); every other run to the project's branch.
+	branch := deliveryBranch(run, project)
+	if standalone {
+		if _, err := gitMarshal(ctx, s.Repository, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch+"^{commit}"); err != nil {
+			return &DeliveryStopError{Reason: fmt.Sprintf("The branch %s, where this order was given, is no longer there.", branch), Next: "Ask the Marshal to redo the order on your branch as it is now."}
+		}
+	}
+	if err = s.deliveryPrecheck(ctx, branch, standalone); err != nil {
 		return err
 	}
 	dir := filepath.Join(s.Worktrees, integrationTaskID(runID, run))
+	if standalone {
+		if err := s.catchUpManualIntegration(ctx, runID, run, dir, branch); err != nil {
+			return err
+		}
+	}
 	head, err := gitMarshal(ctx, dir, "rev-parse", "HEAD")
 	if err != nil {
 		return closeVerificationStage(err)
@@ -2253,13 +2295,13 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string) (retErr err
 	// before the target moves, so the close is undone by moving the target
 	// back to it. A checkpoint ID with nothing behind it would satisfy the
 	// mutating-domain rule on paper only.
-	target := "refs/heads/" + project.DefaultBranch
+	target := "refs/heads/" + branch
 	old, err := gitMarshal(ctx, s.Repository, "rev-parse", target)
 	if err != nil {
 		return err
 	}
-	if old != run.BaseCommit {
-		return &DeliveryStopError{Reason: fmt.Sprintf("%s has new commits since this run was approved, so its work cannot be delivered as approved.", project.DefaultBranch), Next: "Ask the Marshal to redo the work on top of them.", Cause: errors.New("approved delivery base changed; review and approve again")}
+	if old != run.BaseCommit && !(standalone && gitIsAncestor(ctx, s.Repository, old, head)) {
+		return &DeliveryStopError{Reason: fmt.Sprintf("%s has new commits since this run was approved, so its work cannot be delivered as approved.", branch), Next: "Ask the Marshal to redo the work on top of them.", Cause: errors.New("approved delivery base changed; review and approve again")}
 	}
 	if err = s.validateDelivery(ctx, run); err != nil {
 		return err
@@ -2270,7 +2312,7 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string) (retErr err
 	}
 	next := run
 	next.State = marshal.Closed
-	op := &marshal.LifecycleOperation{Kind: "close", Before: old, After: head, Target: target, Next: &next, Event: events.Event{Type: events.EventTypeMarshalRunClosed, Data: map[string]any{"target": project.DefaultBranch, "commit": head, "checkpoint": checkpoint, "previous_commit": old}}}
+	op := &marshal.LifecycleOperation{Kind: "close", Before: old, After: head, Target: target, Next: &next, Event: events.Event{Type: events.EventTypeMarshalRunClosed, Data: map[string]any{"target": branch, "commit": head, "checkpoint": checkpoint, "previous_commit": old}}}
 	if manual && run.ManualVerificationCommit != head {
 		next.DeliveryKind = "manual_unverified"
 		op.Event.Data["delivery_kind"] = next.DeliveryKind
@@ -2365,7 +2407,7 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string) (retErr err
 		// A checkout of the target moves with it only when Git can do so
 		// without touching uncommitted work; otherwise the stop says what is
 		// in the way and nothing changes.
-		checkedOut, err := s.deliveryCheckout(ctx, project.DefaultBranch, target, old)
+		checkedOut, err := s.deliveryCheckout(ctx, branch, target, old, standalone)
 		if err != nil {
 			return err
 		}
@@ -2381,7 +2423,7 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string) (retErr err
 			// together and refuses divergence and worktree conflicts; hooks
 			// stay disabled by gitMarshal.
 			if _, err = gitMarshal(ctx, checkedOut, "merge", "--ff-only", "--no-edit", "--no-overwrite-ignore", head); err != nil {
-				return &DeliveryStopError{Reason: fmt.Sprintf("Git could not move your checkout of %s forward.", project.DefaultBranch), Next: "Press Enter to try again.", Cause: fmt.Errorf("target fast-forward failed: %w", err)}
+				return &DeliveryStopError{Reason: fmt.Sprintf("Git could not move your checkout of %s forward.", branch), Next: "Press Enter to try again.", Cause: fmt.Errorf("target fast-forward failed: %w", err)}
 			}
 			if after, err := gitMarshal(ctx, checkedOut, "rev-parse", "HEAD"); err != nil || after != head {
 				return errors.New("the target branch moved during close")
@@ -3099,15 +3141,17 @@ func marshalSetsMergeDriver(ctx context.Context, dir, branch string) (bool, erro
 
 // marshalSetsMergeDriverFrom is marshalSetsMergeDriver against base.
 func marshalSetsMergeDriverFrom(ctx context.Context, dir, base, branch string) (bool, error) {
-	names, err := gitMarshal(ctx, dir, "diff", "--no-ext-diff", "--no-textconv", "--name-only", base+"..."+branch)
+	// -z: without it Git quotes a path with non-ASCII bytes, and a
+	// .gitattributes in such a folder would not be recognised.
+	names, err := gitMarshal(ctx, dir, "diff", "--no-ext-diff", "--no-textconv", "--name-only", "-z", base+"..."+branch)
 	if err != nil {
 		return false, err
 	}
-	for _, name := range strings.Split(names, "\n") {
-		if filepath.Base(strings.TrimSpace(name)) != ".gitattributes" {
+	for _, name := range strings.Split(names, "\x00") {
+		if filepath.Base(name) != ".gitattributes" || strings.ContainsAny(name, "\r\n") {
 			continue
 		}
-		content, err := gitMarshal(ctx, dir, "show", branch+":"+strings.TrimSpace(name))
+		content, err := gitMarshal(ctx, dir, "show", branch+":"+name)
 		if err != nil {
 			continue // deleted in the hand-in
 		}

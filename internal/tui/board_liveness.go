@@ -14,8 +14,10 @@ import (
 // noWorkerFor reports how long a run the header would call running has had
 // no live worker, once that is longer than model.WorkerBeatGrace. A run is
 // running only while a worker runs it: a governed worker that heartbeats or
-// a worker window. While the Marshal itself reviews, merges or checks, or a
-// decision waits in the inbox, no worker is expected and nothing is said.
+// a worker window. While the Marshal itself reviews, merges or checks (a
+// hand-in the events record, an accepted task, a finished worker's result
+// being checked), or a decision waits in the inbox, no worker is expected
+// and nothing is said.
 func (v boardVisual) noWorkerFor() (time.Duration, bool) {
 	b := v.board
 	if b.Run.WorkerSeen.IsZero() || v.now.IsZero() || b.Run.UserPaused || len(b.Inbox) > 0 {
@@ -26,7 +28,7 @@ func (v boardVisual) noWorkerFor() (time.Duration, bool) {
 	default:
 		return 0, false
 	}
-	if v.liveLanes() > 0 {
+	if v.liveLanes() > 0 || b.MarshalChecks() {
 		return 0, false
 	}
 	for _, t := range b.Tasks {

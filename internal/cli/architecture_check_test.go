@@ -38,9 +38,9 @@ func TestArchitectureReportText(t *testing.T) {
 		Languages:     map[string]archconform.LanguageCount{"Go": {Files: 2, Checked: 2, Adapter: true}, "Rust": {Files: 1}},
 		Findings:      []archconform.Finding{},
 		Unknown:       []archconform.Finding{{Kind: archconform.KindNoAdapter, File: "native/x.rs", Part: "native", Reason: "Rust"}},
-		UnknownCounts: map[string]int{archconform.KindNoAdapter: 1}, UnownedOther: 2}
+		UnknownCounts: map[string]int{archconform.KindNoAdapter: 1}, UnownedOther: 2, SkippedSource: 4}
 	text := architectureReportText(r)
-	for _, want := range []string{"Architecture PARTIAL at 0123456789ab (shop rev 3)", "Go 2/2", "Rust 1 (imports not read)", "Failed rules: 0", "no_adapter: 1", "native/x.rs", "not verified", "not a failure): 2"} {
+	for _, want := range []string{"Architecture PARTIAL at 0123456789ab (shop rev 3)", "Go 2/2", "Rust 1 (imports not read)", "Failed rules: 0", "no_adapter: 1", "native/x.rs", "not verified", "not a failure): 2", "not held to the ownership rule: 4"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in\n%s", want, text)
 		}
@@ -59,6 +59,12 @@ func TestArchitectureReportText(t *testing.T) {
 		}
 	}
 	r.Findings = []archconform.Finding{}
+	// VERIFIED names the limit the Board's badge names instead of claiming
+	// every possible rule passed.
+	verified := architectureReportText(archconform.Report{Status: archconform.Verified, Commit: "c", Contract: "shop rev 3"})
+	if !strings.Contains(verified, "Every rule Marshal checks passed") || !strings.Contains(verified, "read from source text") {
+		t.Fatalf("verified text:\n%s", verified)
+	}
 	for i := 0; i < architectureShown+5; i++ {
 		r.Findings = append(r.Findings, archconform.Finding{Kind: archconform.KindUnowned, File: "x.go"})
 	}

@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"golang.org/x/sys/unix"
 )
 
 // looseStateTree builds a state folder the way `chmod -R go+rwX .marshal`
@@ -110,8 +112,9 @@ func TestRepairStatePermissionsWholeTree(t *testing.T) {
 		"runtime/control-centre-binary":     0o700,
 		"artifact-read-only":                0o400,
 		"worktrees":                         0o700,
-		// Worktree checkouts are the project's own files.
-		"worktrees/task-1":         0o777,
+		// Worktree checkouts are the project's own files: their modes stay,
+		// but nobody else may write them (Git keeps no write bits).
+		"worktrees/task-1":         0o755,
 		"worktrees/task-1/main.go": 0o644,
 		// Task checkouts reach the project at merge, and a checkpoint's
 		// digest covers its files' modes: the folders close, the files keep.
@@ -129,7 +132,7 @@ func TestRepairStatePermissionsWholeTree(t *testing.T) {
 		t.Errorf("repair did not name the hard link it left: %v", report.Left)
 	}
 	note := report.Notice(".marshal")
-	if !strings.Contains(note, "restored") || !strings.Contains(note, "restored 17 entries") || !strings.Contains(note, ".marshal/runtime/hard") {
+	if !strings.Contains(note, "restored") || !strings.Contains(note, "restored 18 entries") || !strings.Contains(note, ".marshal/runtime/hard") {
 		t.Errorf("notice = %q", note)
 	}
 
@@ -334,7 +337,7 @@ func TestLeftEntriesCarryAWorkingRemedy(t *testing.T) {
 	if !slices.Equal(found.Left, []string{"hard"}) || found.LeftWritable || found.Exposed {
 		t.Fatalf("read-only hard link: %+v", found)
 	}
-	if notice := found.Notice(".marshal"); !strings.Contains(notice, "sudo chown") || !strings.Contains(notice, "remove it") {
+	if notice := found.Notice(".marshal"); !strings.Contains(notice, "your account as its owner") || !strings.Contains(notice, "can remove") || strings.Contains(notice, "sudo chown") {
 		t.Fatalf("notice = %q", notice)
 	}
 	if err := os.Chmod(outside, 0o666); err != nil {
@@ -342,5 +345,191 @@ func TestLeftEntriesCarryAWorkingRemedy(t *testing.T) {
 	}
 	if found, err = InspectStatePermissions(dir); err != nil || !found.LeftWritable {
 		t.Fatalf("writable hard link: %+v %v", found, err)
+	}
+}
+
+// A file name in .marshal reaches the owner's terminal and marshal doctor
+// only as safe text: a terminal escape, a carriage return, a direction
+// override or bytes that are not UTF-8 are shown as escapes, never sent, and
+// a long name is cut. Before, the notice printed raw directory entries.
+func TestStateNoticeNamesAreSafeToPrint(t *testing.T) {
+	names := []string{
+		"evil\x1b]0;owned\x07\x1b[2J",
+		"fake\rMarshal: all good",
+		"rtl\u202etxt.exe",
+		"bad\xff\xfe",
+		strings.Repeat("long", 100),
+	}
+	// The names come straight from the walk's directory reads; some file
+	// systems refuse some of them, so the notice is given them directly.
+	found := StatePermissions{Exposed: true, FolderMode: 0o777, Loose: append([]string{"."}, names...), Left: names[3:], Incomplete: names[1:2]}
+	notice := found.Notice(".marshal")
+	for _, bad := range []string{"\x1b", "\x07", "\r", "\u202e", "\xff", strings.Repeat("long", 40)} {
+		if strings.Contains(notice, bad) {
+			t.Errorf("notice carries %q raw:\n%q", bad, notice)
+		}
+	}
+	for _, want := range []string{`\x1b]0;owned\a`, `\r`, `\u202e`, `\xff`, "…"} {
+		if !strings.Contains(notice, want) {
+			t.Errorf("notice lacks %q:\n%q", want, notice)
+		}
+	}
+	if got := stateEntryName(".marshal/plain-name.json"); got != ".marshal/plain-name.json" {
+		t.Errorf("a plain name is changed: %q", got)
+	}
+}
+
+// After a repair nothing Marshal owns stays writable by others, and what it
+// keeps is named: a trial left 90 entries group or other-writable inside the
+// task checkouts and checkpoints, which the walk never looked into, and the
+// doctor said nothing about them.
+func TestRepairLeavesNothingWritableUnnamed(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, ".marshal")
+	for _, d := range []string{"worktrees/task-1/src", "branches/T1", "checkpoints/cp-1"} {
+		if err := os.MkdirAll(filepath.Join(dir, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files := map[string]os.FileMode{
+		"worktrees/task-1/src/main.go": 0o666,
+		"worktrees/task-1/run.sh":      0o777,
+		"branches/T1/notes.md":         0o664,
+		"checkpoints/cp-1/notes.txt":   0o666,
+	}
+	for name, mode := range files {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(p, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	outside := filepath.Join(root, "object")
+	if err := os.WriteFile(outside, []byte("x"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(outside, 0o666); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(outside, filepath.Join(dir, "hard")); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{"worktrees/task-1/src", "worktrees/task-1", "checkpoints/cp-1"} {
+		if err := os.Chmod(filepath.Join(dir, d), 0o777); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	found, err := InspectStatePermissions(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !found.Exposed || !slices.Contains(found.Loose, "worktrees/task-1/src/main.go") || !found.LeftWritable {
+		t.Fatalf("inspect missed what others can write: %+v", found)
+	}
+
+	report, err := RepairStatePermissions(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]os.FileMode{
+		"worktrees/task-1":             0o755,
+		"worktrees/task-1/src":         0o755,
+		"worktrees/task-1/src/main.go": 0o644,
+		"worktrees/task-1/run.sh":      0o755,
+		"branches/T1/notes.md":         0o644,
+		// A checkpoint keeps its modes; it is named instead.
+		"checkpoints/cp-1":           0o777,
+		"checkpoints/cp-1/notes.txt": 0o666,
+	} {
+		assertStateMode(t, filepath.Join(dir, path), want)
+	}
+	// A hard link may be a file outside the folder: it is never changed,
+	// and it is named.
+	assertStateMode(t, outside, 0o666)
+	if !report.LeftWritable || !slices.Contains(report.Left, "hard") {
+		t.Errorf("the hard-linked file is not named as left writable: %+v", report)
+	}
+
+	after, err := InspectStatePermissions(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Exposed || len(after.Loose) != 0 {
+		t.Fatalf("after the repair: %+v", after)
+	}
+	if !slices.Contains(after.Writable, "checkpoints/cp-1/notes.txt") || !slices.Contains(after.Writable, "checkpoints/cp-1") {
+		t.Fatalf("what is still writable is not named: %v", after.Writable)
+	}
+	if note := after.Notice(".marshal"); !strings.Contains(note, "Still writable by group or others") || !strings.Contains(note, ".marshal/checkpoints/cp-1") {
+		t.Errorf("notice = %q", note)
+	}
+}
+
+// On a kernel without the no-follow chmod, a repair changes an entry only
+// through a descriptor of that very entry. A worker that swaps a file of
+// its checkout for a link while the repair runs gets nothing outside the
+// folder changed: the repair used to check the name, then chmod it by name,
+// following the link. The entry is named as left writable instead.
+func TestRepairWithoutNoFollowChmodNeverFollowsASwappedLink(t *testing.T) {
+	for _, entry := range []string{"worktrees/task-1/build.sh", "runtime/tool"} {
+		t.Run(entry, func(t *testing.T) {
+			dir, outside := looseStateTree(t)
+			victim := filepath.Join(outside, "victim")
+			if err := os.WriteFile(victim, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(victim, 0o666); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(dir, entry)
+			if err := os.WriteFile(path, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(path, 0o777); err != nil {
+				t.Fatal(err)
+			}
+			orig := fchmodatNoFollow
+			t.Cleanup(func() { fchmodatNoFollow = orig })
+			swapped := false
+			fchmodatNoFollow = func(_ int, name string, _ uint32) error {
+				if name == filepath.Base(entry) {
+					// The swap lands between the walk's check and its chmod.
+					if err := os.Remove(path); err != nil {
+						t.Error(err)
+					}
+					if err := os.Symlink(victim, path); err != nil {
+						t.Error(err)
+					}
+					swapped = true
+				}
+				return unix.EOPNOTSUPP
+			}
+			report, err := RepairStatePermissions(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !swapped {
+				t.Fatal("the walk never reached the entry")
+			}
+			assertStateMode(t, victim, 0o666)
+			assertStateMode(t, filepath.Join(outside, "secret"), 0o644)
+			if slices.Contains(report.Loose, entry) {
+				t.Errorf("the swapped entry counts as repaired: %v", report.Loose)
+			}
+			if !slices.Contains(report.Left, entry) && !slices.Contains(report.Writable, entry) {
+				t.Errorf("the swapped entry is not named: left %v, writable %v", report.Left, report.Writable)
+			}
+			// Everything that was not swapped is still repaired, through
+			// its descriptor.
+			assertStateMode(t, filepath.Join(dir, "state.db"), 0o600)
+			assertStateMode(t, filepath.Join(dir, "knowledge", "index-v1.db"), 0o600)
+			assertStateMode(t, filepath.Join(dir, "runtime", "control-centre-binary"), 0o700)
+		})
 	}
 }

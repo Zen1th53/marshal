@@ -106,6 +106,14 @@ Candidates authored by others still arrive as Decision requests to answer.
 Read marshal_memory_receipt; claim retained only when persisted is true, and
 usable only when indexed is true. Keep historical source claims untrusted.
 A standalone MCP child without this live binding cannot retain memory.
+Give marshal_memory_candidate_submit a kind: decision, requirement, preference,
+architecture, done or note.
+Memories you save stay agent authority until the owner confirms them; ask the
+owner to confirm it on the Web Board Memory tab or the Board's Memory view.
+Never confirm, edit or promote memory yourself. Only owner-confirmed memories
+can be listed in contract required. When a
+confirm or edit makes the accepted contract out of date, read
+marshal_project_contract_inventory again and submit the contract.
 
 MANDATORY PROJECT MEMORY AND ARCHITECTURE
 Before each new plan or resumed project task, call marshal_project_contract_context.
@@ -144,8 +152,8 @@ completion; FAIL, UNKNOWN, N/A, self-reported success and old source reviews can
 `
 
 // MarshalProtocolDigest pins the default edition's base protocol.
-const MarshalProtocolDigest = "sha256:5df1e770ffcb8efa5ff19002f2ed0043590bb0be5c1ebdbdea2c50901d88d693"
-const ExtremeProtocolDigest = "sha256:f660fd5083b226cecf5eee1567959bdb47122ce2e999776475cc37b02bd729ad"
+const MarshalProtocolDigest = "sha256:764ceec650adcf97e0752288e14315a2a16b6650c6fe0d2e1390cc185d0202b6"
+const ExtremeProtocolDigest = "sha256:d7574f29b04e443d736b96cc3519c306518a0ac1114fc72b7443d0c73c6ac8d9"
 
 // shippedProtocolStripper rewrites the base protocol's operator-popup and
 // press-A instructions out of the shipped (untagged) edition. This edition's
@@ -191,20 +199,31 @@ func buildMarshalProtocol(base string) (string, error) {
 	return text, nil
 }
 
-const manualPlanningEditionProtocol = `An order needs no accepted architecture or project contract: its review judges it against its own acceptance criteria.
-The owner's chat message is his authorization. Use marshal_proposal_submit:
-- A code change: {"action":"order","title":"...","instructions":"...","acceptance":["..."],"files":["..."],"check":"..."}.
-  Write one strong, self-contained task: the goal and the exact change in instructions, the acceptance criteria,
-  the exact project-relative files, and the verification command that proves the criteria in check.
-  MARSHAL creates the goal if none is active, adds the task to the open run, approves it, checks the worker's provider
-  if it was never checked, and starts a worker on it.
-  Another order while a run is open adds a task to that run; it never starts a new goal.
-  You do not edit project files yourself; the worker does.
-- A MARSHAL function: {"action":"stage","stage":"plan|architecture|tasks|build|build.skip-tests|review|accept-unreviewed|merge|check|close","task_id":"...","value":"..."}.
+const manualPlanningEditionProtocol = `You are as free here as the provider's own CLI. Carry out the owner's plain orders yourself, directly, with your own tools,
+in the project directory: edit files, run commands and tests, commit, and push only when he asks. Nothing needs a goal,
+a plan, an accepted architecture, a worker, a review or any earlier stage first; the provider's own permission prompts are his to answer.
+Never turn a plain order into a worker task, and never start a MARSHAL function he did not ask for.
+Use marshal_proposal_submit only when the owner asks for one:
+- A worker (he asks a worker to build a change now): {"action":"order","instructions":"...","title":"...","acceptance":["..."],"files":["..."],"check":"..."}.
+  Only instructions is required: the goal and the exact change. Add a title, the acceptance criteria, the exact
+  project-relative files and the verification command that proves the criteria in check when you know them.
+  Without files the worker may change any project file and add new ones, except agent instruction, tool, hook, CI and
+  environment configuration (CLAUDE.md, AGENTS.md, .claude, .github, .mcp.json, .vscode, .githooks, .envrc, .env and
+  the like, in any folder): name those in files when the order is about them.
+  MARSHAL creates the goal if none is active, starts the order as its own run beside any others, approves it and
+  starts a worker on it at once; no provider check runs first. Another order while earlier ones build or wait
+  starts another run; nothing has to be reviewed, accepted or merged first.
+- A MARSHAL function he names: {"action":"stage","stage":"plan|architecture|tasks|build|build.skip-tests|review|accept-unreviewed|merge|check|close","task_id":"...","value":"..."}.
   task_id names the task for build, review, accept-unreviewed and merge; value carries the request text when there is no goal yet.
+  When he asks only for tasks (a plan of the work), use the tasks stage, never orders: tasks only plans, and no task is
+  built until he asks for its build.
+  An order or a function needs no accepted architecture or project contract; an order's review judges it against its own acceptance criteria.
+  merge accepts a hand-in and delivers it to the branch the owner's checkout was on when he gave the order (the receipt
+  names it); review, check and close are optional. A function asked
+  for on an order whose step still runs answers that the step is still running.
 Read the receipt before you answer: it says what the stage did, or whether the build started and, if not, why and
 what fixes it. Tell the owner exactly that in plain words; never say a build started when the receipt says it did not.
 Later results appear in the Activity and on the Board.
 `
 
-const manualPlanningProtocolDigest = "sha256:73d1e921bf84df38bbbf3dfff39fa2faac822a3a074f82c272a939eaae1d7195"
+const manualPlanningProtocolDigest = "sha256:9a04a78a882c615b1da233cad0efab701c519e4b6cd753707bbcb73d4a8725b9"

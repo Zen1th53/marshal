@@ -35,6 +35,17 @@ const (
 	// It stays below Linux's 128 KiB single-argument limit, because some
 	// providers receive the packet as one command-line argument.
 	MaximumPacketBytes = 112 << 10
+	// MaximumRequiredMemoryRefs bounds eligible contract inventory entries.
+	MaximumRequiredMemoryRefs = 256
+	// InventoryPageMaximum is the largest marshal_project_contract_inventory page.
+	InventoryPageMaximum = 32
+	// InventoryPageBytes bounds one inventory page's JSON (32 entries fit).
+	InventoryPageBytes = 15 << 10
+	// InventoryWireBytes bounds the complete MCP response frame of one page.
+	InventoryWireBytes = 24 << 10
+	// MandatoryWarnPercent is the status warning threshold for the
+	// eligible-memory count and byte budgets.
+	MandatoryWarnPercent = 80
 	// Classification is a one-time bounded proposal input. Inspection replies
 	// keep their separate 4 KiB wire cap, and provider context keeps its own cap.
 	MaximumContractSubmissionBytes = 64 << 10

@@ -22,6 +22,8 @@ func validCommandTarget(c Command) bool {
 		}
 	}
 	switch c.Target.Kind {
+	case "memory":
+		return c.Target.ID == "project" && c.RunID == "" && c.AttemptID == "" && strings.HasPrefix(c.Op, "memory/")
 	case "architecture-element":
 		return c.Target.ID != "" && c.RunID == "" && c.AttemptID == "" && (c.Op == "architecture/note.add" || c.Op == "architecture/finding.status")
 	case "setting", "entitlement-request":
@@ -38,6 +40,9 @@ func validCommandTarget(c Command) bool {
 
 func validWorkPayload(c Command) bool {
 	p := c.Payload
+	if !memoryFieldsEmpty(p) {
+		return false
+	}
 	if IsManualOp(c.Op) {
 		if p.Key != "" || p.Value != "" || p.Enabled != nil || p.Reason != "" || p.Provider != "" || p.Model != "" || p.ApprovalID != "" {
 			return false
@@ -91,7 +96,7 @@ func IsTeamOp(op string) bool {
 // value is never part of a team action.
 func validTeamPayload(c Command) bool {
 	p := c.Payload
-	if p.Key != "" || p.Model != "" || p.ApprovalID != "" || len(p.Reason) > 2000 || len(p.Provider) > 128 {
+	if !memoryFieldsEmpty(p) || p.Key != "" || p.Model != "" || p.ApprovalID != "" || len(p.Reason) > 2000 || len(p.Provider) > 128 {
 		return false
 	}
 	switch c.Op {

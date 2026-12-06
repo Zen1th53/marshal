@@ -76,7 +76,7 @@ Commands:
   artifacts
   verify [-- command args...]
   reconcile --file-state state.json
-  memory status | recall | show | list | candidates | promote | tombstone | audit | remember | write
+  memory status | recall | show | list | candidates | promote | confirm | edit | reject | tombstone | review-legacy | audit | remember | write
   legal audit [--json] | legal export --output PATH
   setup | setup status
   update [install]
@@ -823,9 +823,12 @@ func (c command) mcp(ctx context.Context, args []string) error {
 	case "status":
 		flags := flag.NewFlagSet("mcp status", flag.ContinueOnError)
 		flags.SetOutput(c.stderr)
-		endpoint := flags.String("endpoint", "127.0.0.1:8080", "MCP server endpoint address to probe (host:port or URL)")
-		flags.StringVar(endpoint, "listen", "127.0.0.1:8080", "alias for --endpoint")
-		flags.StringVar(endpoint, "addr", "127.0.0.1:8080", "alias for --endpoint")
+		// No default address: a fixed port such as 8080 may belong to another
+		// program, so an HTTP server is probed only at the address the person
+		// names (the one they gave marshal mcp serve --listen).
+		endpoint := flags.String("endpoint", "", "MCP server endpoint address to probe (host:port or URL); nothing is probed without it")
+		flags.StringVar(endpoint, "listen", "", "alias for --endpoint")
+		flags.StringVar(endpoint, "addr", "", "alias for --endpoint")
 		token := flags.String("token", "", "bearer token for authenticated probe")
 		timeout := flags.Duration("timeout", 1*time.Second, "probe timeout")
 		if err := flags.Parse(args[1:]); err != nil {
@@ -833,6 +836,25 @@ func (c command) mcp(ctx context.Context, args []string) error {
 		}
 		if len(flags.Args()) > 0 {
 			*endpoint = flags.Arg(0)
+		}
+		if strings.TrimSpace(*endpoint) == "" {
+			var authMgr *auth.Manager
+			if layout, layoutErr := project.Discover(c.root); layoutErr == nil && layout.RuntimeDir != "" {
+				authMgr = auth.NewManager(layout.RuntimeDir)
+			}
+			providerStates := mcp.CheckProviderStates(authMgr)
+			var sb strings.Builder
+			sb.WriteString("MCP HTTP server: not checked. Marshal's chats and workers reach Marshal through their own MCP connection; to check a server started with marshal mcp serve, give its address: marshal mcp status --endpoint 127.0.0.1:<port>\nProvider connections:\n")
+			for _, p := range []string{"claude", "codex", "opencode", "antigravity"} {
+				ps := providerStates[p]
+				sb.WriteString(fmt.Sprintf("  %-12s %s - %s\n", p+":", strings.ToUpper(ps.Status), ps.Detail))
+			}
+			return c.print(map[string]any{
+				"status":           "not_checked",
+				"protocol_version": mcp.ProtocolVersion2026,
+				"reason":           "no endpoint given; nothing was probed",
+				"providers":        providerStates,
+			}, strings.TrimRight(sb.String(), "\n"))
 		}
 
 		addr := *endpoint
