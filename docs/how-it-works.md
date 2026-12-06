@@ -64,7 +64,9 @@ worker, the order is its own run with one task, and its build starts at once; no
 architecture or project contract is needed. An order may be plain language:
 only what to do is required. A missing title, acceptance criterion, file list
 or check is filled in (an order without files may change any top-level file or
-folder the project tracks, except governance, CI and agent instruction files; a
+folder the project tracks, except governance, CI and agent instruction files
+and tool configuration the next session loads (`.mcp.json`, `opencode.json`,
+`.vscode`, `.husky`, `.githooks`, `.envrc` and the like), which an order must name; a
 new top-level file must be named; an order without
 a check builds without running one). Orders never wait for each other: you can
 give the next order while earlier ones build or wait, their builds run side

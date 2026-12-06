@@ -246,3 +246,35 @@ func TestAutoBuildStillRefusesGoverningFileEdits(t *testing.T) {
 		t.Fatalf("Auto dispatch after a governing edit = %v", err)
 	}
 }
+
+// An order given without files never takes the configuration the owner's
+// tools or the free chat load and run; an order may still name it.
+func TestManualOrderDefaultScopeLeavesToolConfigurationOut(t *testing.T) {
+	_, r, _, _ := manualOrderFixture(t, func() bool { return true })
+	root := r.ProjectRoot()
+	for _, name := range []string{".mcp.json", ".envrc", "opencode.json", ".vscode/settings.json", ".husky/pre-commit", ".githooks/pre-push", "notes.md"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, name), []byte("x\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		marshalGit(t, root, "add", "-f", name)
+	}
+	marshalGit(t, root, "commit", "-m", "tool configuration")
+	files, err := manualOrderScope(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		if manualOrderUnnamedOnly(f) {
+			t.Fatalf("default scope takes %q", f)
+		}
+	}
+	if !strings.Contains(strings.Join(files, ","), "notes.md") {
+		t.Fatalf("default scope lost an ordinary file: %q", files)
+	}
+	if err := (ManualOrder{Instructions: "Add the MCP server.", Files: []string{".mcp.json"}}).Validate(); err != nil {
+		t.Fatalf("an order naming .mcp.json = %v", err)
+	}
+}

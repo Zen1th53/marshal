@@ -4,6 +4,11 @@
 
 ### Fixed
 
+- **An order without files leaves tool configuration alone (default
+  edition).** Its default scope no longer takes `.mcp.json`, `opencode.json`,
+  `.vscode`, `.husky`, `.githooks`, `.envrc` and similar files that the next
+  chat, editor or Git hook loads and runs; name them in the order to change
+  them.
 - **A Manual order builds after your branch moved (default edition).** A
   build asked for after your own commit, or after another order delivered,
   was refused with "approved delivery base changed"; this hit an order not yet

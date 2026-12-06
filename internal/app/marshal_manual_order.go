@@ -319,10 +319,12 @@ func manualOrderScope(ctx context.Context, repo string) ([]string, error) {
 	var files []string
 	for _, name := range strings.Split(out, "\n") {
 		name = strings.TrimSpace(name)
-		// MARSHAL's state and governance, CI and agent instruction files
-		// stay out unless the order names them: a delivered change to them
-		// would stop every other open order's merge.
-		if name == "" || name == statepath.DirName || marshal.ReservedPath(name) {
+		// MARSHAL's state, governance, CI and agent instruction files, and
+		// files the owner's tools or the free chat load and run (MCP,
+		// editor, hook and environment configuration) stay out unless the
+		// order names them: a worker's unreviewed merge must not plant
+		// what the next chat or tool session executes.
+		if name == "" || name == statepath.DirName || marshal.ReservedPath(name) || manualOrderUnnamedOnly(name) {
 			continue
 		}
 		if clean, ok := canonicalScopePath(name); ok {
@@ -333,6 +335,19 @@ func manualOrderScope(ctx context.Context, repo string) ([]string, error) {
 		return nil, errors.New("the order names no files and the project has none yet; name the files to create")
 	}
 	return files, nil
+}
+
+// manualOrderUnnamedOnly reports top-level names an order given without
+// files never takes: configuration that an agent CLI, editor, Git hook or
+// shell loads and runs when the owner or the Marshal chat next works in the
+// project. An order may still name them.
+func manualOrderUnnamedOnly(name string) bool {
+	switch strings.ToLower(name) {
+	case ".mcp.json", "opencode.json", "opencode.jsonc", ".opencode", ".vscode", ".idea",
+		".husky", ".githooks", ".envrc", ".env", ".gitmodules", ".gitattributes", ".gemini", ".agents", ".agent":
+		return true
+	}
+	return false
 }
 
 // manualOrderWorker prefers the Marshal's own provider, then the first wired
