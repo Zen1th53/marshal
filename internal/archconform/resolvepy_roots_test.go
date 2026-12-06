@@ -78,6 +78,17 @@ func TestPythonFromlistPackageAttribute(t *testing.T) {
 	assertPythonSites(t, files, "pkg/__init__.py", ".sub=pkg/sub.py")
 }
 
+func TestPythonPackagePathEvidence(t *testing.T) {
+	files := map[string]string{
+		"pkg/__init__.py": "def discover(other):\n    walk(other.__path__, prefix='other.')\n",
+		"pkg/sub.py":      "",
+		"app.py":          "import pkg.sub",
+	}
+	assertPythonSites(t, files, "app.py", "pkg.sub=pkg/sub.py")
+	files["pkg/__init__.py"] = "__path__ = []"
+	assertPythonSites(t, files, "app.py", "pkg.sub=?py_import_path")
+}
+
 func TestPythonSetuptoolsSearchRoots(t *testing.T) {
 	for _, c := range []struct{ name, file, config string }{
 		{"inline", "pyproject.toml", "[tool.setuptools]\npackage-dir = {\"\" = \"python\"}"},

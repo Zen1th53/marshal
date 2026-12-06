@@ -132,8 +132,10 @@ func pyPathMayChange(text string, tokens []pyToken, at int) bool {
 	}
 	next := at + 1
 	switch tokens[next].kind {
-	case '.', ',', ')':
+	case '.':
 		return true
+	case ',', ')':
+		return at == 0 || tokens[at-1].kind != '.'
 	case '[':
 		if at > 0 && tokens[at-1].text(text) == "del" {
 			return true
