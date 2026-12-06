@@ -298,7 +298,7 @@ var (
 // problem is set when the imports could not all be read.
 func imports(file, text string, modules GoModules) (out []importTarget, problem *Finding) {
 	dir := path.Dir(file)
-	switch ext := path.Ext(file); ext {
+	switch ext := strings.ToLower(path.Ext(file)); ext {
 	case ".go":
 		if len(modules) == 0 {
 			return nil, &Finding{Kind: KindNoGoModule, File: file}
@@ -313,11 +313,14 @@ func imports(file, text string, modules GoModules) (out []importTarget, problem 
 			}
 		}
 	case ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".vue", ".svelte":
-		masked := ""
+		masked, ok := "", true
 		if ext == ".vue" || ext == ".svelte" {
-			masked = maskScripts(text)
+			masked, ok = maskScripts(text)
 		} else {
-			masked = maskJS(text)
+			masked, ok = maskJS(text)
+		}
+		if !ok {
+			problem = &Finding{Kind: KindUnparsed, File: file, Reason: "a comment or template literal never ends"}
 		}
 		for _, m := range jsImport.FindAllStringSubmatchIndex(masked, -1) {
 			spec := ""
@@ -331,7 +334,10 @@ func imports(file, text string, modules GoModules) (out []importTarget, problem 
 			}
 		}
 	case ".py":
-		masked := maskPython(text)
+		masked, ok := maskPython(text)
+		if !ok {
+			problem = &Finding{Kind: KindUnparsed, File: file, Reason: "a triple-quoted string never ends"}
+		}
 		for _, m := range pyFrom.FindAllStringSubmatch(masked, -1) {
 			dots, name := m[1], m[2]
 			base := ""

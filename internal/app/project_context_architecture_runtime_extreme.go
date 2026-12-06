@@ -222,7 +222,7 @@ func (r *Runtime) produceRequiredArchitectureReview(ctx context.Context, cli *Ma
 	for _, assessment := range verdict.Assessments {
 		observation.Assessments = append(observation.Assessments, store.ProjectArchitectureAssessment{ObligationID: assessment.ObligationID, Status: assessment.Status, Reason: assessment.Reason, EvidenceRefs: assessment.EvidenceRefs})
 	}
-	observation.ResolvedCites = resolveArchitectureCites(ctx, r.ProjectRoot(), head, observation.Assessments)
+	observation.ResolvedCites = resolveArchitectureCites(ctx, workspace, head, observation.Assessments)
 	release, err := admitRunControlLifecycle(r)
 	if err != nil {
 		return zero, err
@@ -275,6 +275,9 @@ func (r *Runtime) runRequiredArchitectureReview(ctx context.Context, verificatio
 // in the reviewed source: the file exists at head and contains the cited
 // lines. The store counts no other citation as evidence.
 func resolveArchitectureCites(ctx context.Context, root, head string, assessments []store.ProjectArchitectureAssessment) []string {
+	if head == "" {
+		return nil
+	}
 	checked := map[string]bool{}
 	var resolved []string
 	for _, a := range assessments {

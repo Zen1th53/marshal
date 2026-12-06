@@ -24,8 +24,11 @@ func blank(b []byte, from, to int) {
 	}
 }
 
-// maskJS masks JavaScript and TypeScript source.
-func maskJS(src string) string {
+// maskJS masks JavaScript and TypeScript source. ok is false when a block
+// comment or template literal never ends: the rest of the file is then
+// masked, so its imports could not all be read.
+func maskJS(src string) (string, bool) {
+	ok := true
 	b := []byte(src)
 	n := len(b)
 	// templates holds, for each open template expression, the brace depth
@@ -46,7 +49,7 @@ func maskJS(src string) string {
 				j += 2
 				continue
 			case b[j] == '`':
-				blank(b, start, j)
+				blank(b, start, min(j, n))
 				return j + 1
 			case b[j] == '$' && j+1 < n && b[j+1] == '{':
 				blank(b, start, j)
@@ -57,6 +60,7 @@ func maskJS(src string) string {
 			j++
 		}
 		blank(b, start, n)
+		ok = false
 		return n
 	}
 	for i < n {
@@ -75,6 +79,8 @@ func maskJS(src string) string {
 			j := n
 			if end >= 0 {
 				j = i + 2 + end + 2
+			} else {
+				ok = false
 			}
 			blank(b, i, j)
 			i = j
@@ -145,7 +151,7 @@ func maskJS(src string) string {
 		}
 		i++
 	}
-	return string(b)
+	return string(b), ok && len(templates) == 0
 }
 
 func isIdentByte(c byte) bool {
@@ -167,7 +173,8 @@ func regexAllowed(prev byte, word string) bool {
 
 // maskScripts masks a Vue or Svelte component: only the text inside its
 // <script> elements is code.
-func maskScripts(src string) string {
+func maskScripts(src string) (string, bool) {
+	ok := true
 	b := []byte(src)
 	blankAll := func(from, to int) { blank(b, from, to) }
 	lower := strings.ToLower(src)
@@ -191,18 +198,22 @@ func maskScripts(src string) string {
 		if closeAt >= 0 {
 			bodyEnd = bodyStart + closeAt
 		}
-		copy(b[bodyStart:bodyEnd], maskJS(src[bodyStart:bodyEnd]))
+		masked, scriptOK := maskJS(src[bodyStart:bodyEnd])
+		copy(b[bodyStart:bodyEnd], masked)
+		ok = ok && scriptOK
 		pos = bodyEnd
 		if closeAt < 0 {
 			break
 		}
 	}
-	return string(b)
+	return string(b), ok
 }
 
 // maskPython masks Python source: "#" comments and every string literal,
-// including triple-quoted ones.
-func maskPython(src string) string {
+// including triple-quoted ones. ok is false when a triple-quoted string
+// never ends.
+func maskPython(src string) (string, bool) {
+	ok := true
 	b := []byte(src)
 	n := len(b)
 	i := 0
@@ -226,8 +237,8 @@ func maskPython(src string) string {
 					}
 					j++
 				}
-				if j > n {
-					j = n
+				if j >= n {
+					j, ok = n, false
 				}
 				blank(b, i+3, j)
 				i = j + 3
@@ -249,7 +260,7 @@ func maskPython(src string) string {
 			i++
 		}
 	}
-	return string(b)
+	return string(b), ok
 }
 
 // goImports reads a Go file's import paths with the Go parser, which never

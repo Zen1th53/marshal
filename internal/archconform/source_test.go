@@ -29,6 +29,9 @@ func TestImportsIgnoreCommentsAndStrings(t *testing.T) {
 		{"web/a.vue", "<template><p>Don't import x from '../markup'</p></template>\n<script setup>\nimport Real from '../real'\n// import Hidden from '../hidden'\n</script>\n", "../real"},
 		{"pkg/a.py", "# from internal.hidden import x\nimport os, internal.api.client as c\ns = \"\"\"\nfrom internal.docstring import y\nimport internal.docstring2\n\"\"\"\nt = 'from internal.single import z'\nfrom internal.store import db\n", "internal.store os internal.api.client"},
 		{"pkg/a.py", "x = r'\\'' ; y = '#'\nfrom .sibling import q  # import internal.comment\n", ".sibling"},
+		{"web/a.tsx", "export const A = () => <p>Don't panic, it's fine</p>\nimport b from '../after-jsx-text'\n", "../after-jsx-text"},
+		{"web/A.TSX", "import b from '../upper-case-extension'\n", "../upper-case-extension"},
+		{"web/a.svelte", "<script>\nimport Real from './real.svelte'\n/* import Hidden from './hidden' */\n</script>\n<p>import Markup from './markup'</p>\n", "./real.svelte"},
 		{"cmd/a.go", "package main\n\n// import \"example.com/shop/internal/hidden\"\nimport (\n\t\"fmt\"\n\tapi \"example.com/shop/internal/api\"\n)\n\nconst s = `import \"example.com/shop/internal/raw\"`\nvar r = '\"'\n", "example.com/shop/internal/api"},
 	}
 	for _, c := range cases {
@@ -42,7 +45,9 @@ func TestImportsIgnoreCommentsAndStrings(t *testing.T) {
 // from the original text at the same place.
 func TestMaskKeepsOffsets(t *testing.T) {
 	for _, src := range []string{"a = '1'\n// c\nb = `x${y}z`\n", "s = \"\"\"\nq\n\"\"\" # c\n", "const r = /a\\/b/; x\n"} {
-		for _, masked := range []string{maskJS(src), maskPython(src)} {
+		js, _ := maskJS(src)
+		py, _ := maskPython(src)
+		for _, masked := range []string{js, py} {
 			if len(masked) != len(src) || strings.Count(masked, "\n") != strings.Count(src, "\n") {
 				t.Fatalf("mask moved offsets: %q -> %q", src, masked)
 			}
@@ -74,5 +79,40 @@ func TestGoModulesResolveByLongestPrefix(t *testing.T) {
 	}
 	if _, ok := g.resolve("example.com/shopping/x"); ok {
 		t.Fatal("a module path matched a longer name")
+	}
+}
+
+// A comment, template literal or triple-quoted string that never ends hides
+// the rest of the file, so the file is reported as unparsed, never as a file
+// whose imports were all read.
+func TestUnterminatedLiteralIsUnparsed(t *testing.T) {
+	for file, text := range map[string]string{
+		"web/a.ts":  "import a from '../a'\n/* never closed\nimport b from '../b'\n",
+		"web/b.ts":  "const t = `never closed\nimport b from '../b'\n",
+		"web/c.ts":  "const t = `${ never closed\n",
+		"web/d.vue": "<script>\nconst t = `open\n</script>\n",
+		"pkg/a.py":  "s = \"\"\"never closed\nfrom internal.store import db\n",
+		"pkg/b.py":  "s = '''never closed\n",
+	} {
+		if _, problem := imports(file, text, nil); problem == nil || problem.Kind != KindUnparsed {
+			t.Errorf("%s: problem = %+v", file, problem)
+		}
+	}
+}
+
+// Masking never panics and never moves an offset, whatever prefix of a
+// source file it is given.
+func TestMaskTruncatedInputs(t *testing.T) {
+	src := "import a from '../a' // c\nconst s = \"x\\\"y\" + `t${u + `v${w}`}` + /re[/]x/g\n/* b */ r = 'q'\ns = \"\"\"doc\nmore\"\"\" # c\nx = r'\\'' \n<script>\n</script>\n"
+	for i := 0; i <= len(src); i++ {
+		prefix := src[:i]
+		js, _ := maskJS(prefix)
+		py, _ := maskPython(prefix)
+		vue, _ := maskScripts(prefix)
+		for _, masked := range []string{js, py, vue} {
+			if len(masked) != len(prefix) || strings.Count(masked, "\n") != strings.Count(prefix, "\n") {
+				t.Fatalf("prefix %d: %q -> %q", i, prefix, masked)
+			}
+		}
 	}
 }

@@ -87,6 +87,7 @@ func TestExtremeBrowserAcceptLetsMarshalAcceptContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	draft.Contract.ExplicitDependencies = true // the submit tool marks every new draft explicit
 	digest, _ := draft.Contract.CanonicalDigest()
 	if !regexp.MustCompile(`instruction_ref=browser:[0-9a-f]+; contract_id=ARCH-owner; revision=1; digest=` + digest).Match(raw) {
 		t.Fatalf("instruction binding not delivered to the Marshal: %s", raw)

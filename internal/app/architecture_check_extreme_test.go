@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strconv"
 	"strings"
@@ -232,3 +233,25 @@ func TestTooBroadTaskSliceRefusesAutoDispatchOnly(t *testing.T) {
 }
 
 func itoa(i int) string { return strconv.Itoa(i) }
+
+// The conformance tool answer lists fewer items until it fits its cap; the
+// status and the counts stay whole.
+func TestConformanceToolAnswerFitsByListingFewer(t *testing.T) {
+	report := ArchitectureConformance{Status: archconform.Drifted, Failures: 40, UnknownCounts: map[string]int{archconform.KindUnread: 30}}
+	for i := 0; i < conformanceFindingLimit; i++ {
+		long := strings.Repeat("deep/", 20) + strconv.Itoa(i) + ".go"
+		report.Findings = append(report.Findings, archconform.Finding{Kind: archconform.KindUndeclaredDependency, File: long, Part: "api", Uses: "store", Import: "example.com/shop/" + long})
+		report.Unknown = append(report.Unknown, archconform.Finding{Kind: archconform.KindUnread, File: long, Part: "api", Reason: "too large or not a regular file"})
+	}
+	raw, err := boundedConformanceJSON(report)
+	if err != nil || len(raw) > 10<<10 {
+		t.Fatalf("answer of %d bytes: %v", len(raw), err)
+	}
+	var got ArchitectureConformance
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != archconform.Drifted || got.Failures != 40 || len(got.Findings)+got.MoreFindings != conformanceFindingLimit || len(got.Unknown)+got.MoreUnknown != conformanceFindingLimit {
+		t.Fatalf("answer = %+v", got)
+	}
+}
