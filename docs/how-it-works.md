@@ -117,9 +117,11 @@ your review command, closing a run shows only the What next card on the
 Board, and a setting or execution-preference change is noted in the Activity
 and the Marshal's inbox, not typed as a chat turn. Only what you ask for on the
 architecture page is forwarded to the chat. In the docked chat a notice that arrives while your turn is running
-waits for that turn to end. Switching the work mode restarts an open chat;
+waits for that turn to end. Switching the work mode restarts an open chat
+(also one that is starting, restarting or lost its MCP connection);
 Manual starts it without Marshal's read-only launch settings, and Auto starts
-it confined again. The governed edition keeps the read-only Marshal chat and
+it confined again; a chat that cannot be stopped on the way to Auto gets no more
+messages until it starts again. The governed edition keeps the read-only Marshal chat and
 has no chat functions; the Marshal tells you which command to type.
 
 In the default edition, use `/marshal build <task> --skip-tests` to omit task

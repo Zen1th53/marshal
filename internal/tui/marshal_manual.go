@@ -512,10 +512,14 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 // choice starts now, briefed for it, and a chat that was already running
 // restarts with the new mode's briefing. It runs off the caller's loop.
 func (w *Workspace) workModeChanged(mode string) {
-	// Only a chat that ran before the change is restarted; the held launch
-	// below already starts with the new briefing.
-	tmuxLive, nativeLive := w.liveMarshalChat()
 	w.startBackground(context.Background(), func(ctx context.Context) {
+		// Only a chat that ran before the change is restarted; the held
+		// launch released below already starts with the new briefing. The
+		// chat is looked at under the launch lock, so a launch in flight
+		// (which read the old mode) registers first and is restarted too.
+		w.chatBinding.launchMu.Lock()
+		tmuxLive, nativeLive := w.liveMarshalChat()
+		w.chatBinding.launchMu.Unlock()
 		w.releaseWorkModeHold()
 		if tmuxLive || nativeLive {
 			w.rebriefMarshalChatForMode(ctx, mode, tmuxLive)
@@ -523,14 +527,39 @@ func (w *Workspace) workModeChanged(mode string) {
 	})
 }
 
-// liveMarshalChat reports a running provider-terminal chat and a running
-// docked chat.
+// liveMarshalChat reports a provider-terminal chat whose pane may still run
+// (any state but finished or failed, so also one whose MCP is unavailable
+// or that is restarting) and a running docked chat.
 func (w *Workspace) liveMarshalChat() (tmuxLive, nativeLive bool) {
 	w.tmuxMu.Lock()
 	agent := w.tmuxActiveWins["marshal-chat"]
-	tmuxLive = agent != nil && agent.state == "working" && agent.paneID != ""
+	tmuxLive = agent != nil && agent.paneID != "" && !marshalChatStateEnded(agent.state)
 	w.tmuxMu.Unlock()
 	return tmuxLive, w.nativeChatActive()
+}
+
+func marshalChatStateEnded(state string) bool {
+	return state == "done" || state == "failed" || state == "completed"
+}
+
+// retireChatForMode is the fail-closed end of a work-mode restart that
+// could not stop the old chat: when the new mode confines the chat, the old
+// (free) chat gets no more turns (sayPane skips a failed chat) and the
+// plan-only guard watches its writes, until it is started again.
+func (w *Workspace) retireChatForMode(ctx context.Context, provider string, cause error) {
+	if w.manualChatFree(ctx) {
+		w.RecordActivity("The Marshal chat keeps its earlier briefing until it restarts: " + cause.Error())
+		return
+	}
+	w.tmuxMu.Lock()
+	if a := w.tmuxActiveWins["marshal-chat"]; a != nil {
+		a.state = "failed"
+	}
+	w.tmuxMu.Unlock()
+	w.guard.mu.Lock()
+	w.guard.marshalWrites = marshalWritesUnblocked
+	w.guard.mu.Unlock()
+	w.RecordActivity("The Marshal chat could not be restarted confined for the new work mode, so it gets no more messages until it starts again (press Enter on the Board): " + cause.Error())
 }
 
 // rebriefMarshalChatForMode restarts a running Marshal chat the way a
@@ -556,11 +585,12 @@ func (w *Workspace) rebriefMarshalChatForMode(ctx context.Context, mode string, 
 			select {
 			case <-chat.doneChan:
 			case <-ctx.Done():
+				w.retireChatForMode(context.WithoutCancel(ctx), chat.provider, ctx.Err())
 				return
 			}
 		}
 		if err := tmux.KillPane(ctx, chat.paneID); err != nil {
-			w.RecordActivity("The Marshal chat keeps its earlier briefing until it restarts: " + err.Error())
+			w.retireChatForMode(context.WithoutCancel(ctx), chat.provider, err)
 			return
 		}
 		w.tmuxMu.Lock()

@@ -4,6 +4,13 @@
 
 ### Fixed
 
+- **Switching from Manual to Auto never leaves the free chat running
+  unconfined.** A chat whose MCP connection was down, or that was restarting
+  or still starting, was not restarted; a launch in flight during the switch
+  could keep the Manual settings; and a chat whose pane could not be closed
+  kept running free. Every such chat is now restarted, and one that cannot be
+  stopped gets no more messages and is watched by the plan-only guard until it
+  starts again.
 - **Codex in Manual keeps your own approval and sandbox settings (default
   edition).** The Manual Marshal chat started Codex with `approval_policy` set
   to on-request and `sandbox_mode` to workspace-write, overriding your
