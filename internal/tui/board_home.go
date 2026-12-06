@@ -284,7 +284,7 @@ func (v boardVisual) homeHeader(t vm.TopBar, cols int) string {
 	}
 	parts = append(parts, countOf(t.Workers, "worker"))
 	if !t.Clock.IsZero() {
-		parts = append(parts, t.Clock.Format("15:04"))
+		parts = append(parts, t.Clock.Local().Format("15:04"))
 	}
 	line := " " + strings.Join(parts, sep)
 	for len(parts) > 2 && VisibleLen(line) > cols {

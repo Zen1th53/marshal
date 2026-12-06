@@ -307,7 +307,7 @@ func waitText(w vm.Waiting, now time.Time) string {
 		more = append(more, "on "+w.BlockerID)
 	}
 	if !w.RetryAt.IsZero() {
-		more = append(more, "until "+w.RetryAt.Format("15:04")+" (in "+compactDur(w.RetryAt.Sub(now))+")")
+		more = append(more, "until "+w.RetryAt.Local().Format("15:04")+" (in "+compactDur(w.RetryAt.Sub(now))+")")
 	}
 	if len(more) > 0 {
 		s += " (" + strings.Join(more, ", ") + ")"
@@ -446,7 +446,7 @@ func inboxPageLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 		}
 		exp := ""
 		if !a.ExpiresAt.IsZero() {
-			exp = "expires " + a.ExpiresAt.Format("15:04") + " (in " + compactDur(a.ExpiresAt.Sub(now)) + ")"
+			exp = "expires " + a.ExpiresAt.Local().Format("15:04") + " (in " + compactDur(a.ExpiresAt.Sub(now)) + ")"
 		}
 		var keys []string
 		for _, k := range a.Actions {
@@ -705,7 +705,7 @@ func clock(t time.Time) string {
 	if t.IsZero() {
 		return ""
 	}
-	return t.Format("15:04")
+	return t.Local().Format("15:04")
 }
 
 // compactDur is "12s", "4m", "1h05m", "" for none.
