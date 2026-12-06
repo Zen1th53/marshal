@@ -35,8 +35,9 @@ const architectureShown = 20
 
 // architectureCheck runs the whole-tree check of a commit (HEAD by default)
 // against the accepted architecture. It reads the code from Git objects,
-// needs no provider and changes no code; it opens the project's Marshal
-// state like other commands, since the accepted architecture lives there.
+// needs no provider and changes nothing: it opens the project's Marshal
+// state read-only, as a client, since the accepted architecture lives there.
+// That state is local, so this is a local check, not a CI gate.
 func (c *command) architectureCheck(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("architecture check", flag.ContinueOnError)
 	flags.SetOutput(c.stderr)
@@ -47,11 +48,18 @@ func (c *command) architectureCheck(ctx context.Context, args []string) error {
 	if flags.NArg() != 0 {
 		return fmt.Errorf("%w: unexpected architecture check arguments", model.ErrInvalid)
 	}
+	// A bad revision is refused before anything is opened.
+	if !app.ValidCommitArgument(*commit) {
+		return fmt.Errorf("%w: --commit must be a commit id, branch, tag or HEAD expression", model.ErrInvalid)
+	}
 	root, err := c.projectRoot(ctx)
 	if err != nil {
 		return err
 	}
-	rt, err := app.Open(ctx, root)
+	// The check only reads: it never takes lifecycle ownership, so it never
+	// runs recovery (which could publish a journaled merge) and never
+	// rebuilds the knowledge index.
+	rt, err := app.OpenWithOptions(ctx, root, app.Options{ClientOnly: true, KnowledgeReadOnly: true})
 	if err != nil {
 		return err
 	}

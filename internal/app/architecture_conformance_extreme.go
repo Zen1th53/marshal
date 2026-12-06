@@ -296,14 +296,29 @@ func (r *Runtime) architectureReport(ctx context.Context, contract projectcontex
 	if err != nil {
 		return archconform.Report{}, errors.New("no such commit in this repository")
 	}
+	// The same commit under the same contract always checks the same, so a
+	// Board request on an unchanged HEAD reads nothing again.
+	digest, err := contract.CanonicalDigest()
+	if err != nil {
+		return archconform.Report{}, err
+	}
+	key := sha + "\x00" + digest
+	if report, ok := r.architectureReports.get(key); ok {
+		return report, nil
+	}
 	listing, err := gitMarshal(ctx, root, "ls-tree", "-r", "--name-only", "-z", sha)
 	if err != nil {
 		return archconform.Report{}, err
 	}
 	files := strings.Split(strings.TrimRight(listing, "\x00"), "\x00")
-	return archconform.CheckTree(contract, archconform.Tree{Commit: sha, Files: files, Read: func(paths []string) (map[string]string, error) {
+	report, err := archconform.CheckTree(contract, archconform.Tree{Commit: sha, Files: files, Read: func(paths []string) (map[string]string, error) {
 		return r.gitBlobs(ctx, root, sha, paths)
 	}})
+	if err != nil {
+		return report, err
+	}
+	r.architectureReports.put(key, report)
+	return report, nil
 }
 
 func (r *Runtime) checkArchitectureConformance(ctx context.Context, contract projectcontext.Contract, commit string) (ArchitectureConformance, error) {

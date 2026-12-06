@@ -68,3 +68,19 @@ func TestArchitectureCheckWithoutMarshalState(t *testing.T) {
 		t.Fatalf("the check created Marshal state: %v", err)
 	}
 }
+
+// A revision that is not a commit name is refused before anything is
+// opened, even in a project with no Marshal state.
+func TestArchitectureCheckRefusesABadRevisionFirst(t *testing.T) {
+	t.Setenv("MARSHAL_CLOUD_ENDPOINT", "off")
+	root := cliRepo(t).Path()
+	for _, bad := range []string{"--output=x", "HEAD..main", "-p"} {
+		_, stderr, code := runCLI(t, root, "architecture", "check", "--commit", bad)
+		if code != 2 || !strings.Contains(stderr, "--commit must be a commit id") {
+			t.Fatalf("%s: exit %d, stderr %q", bad, code, stderr)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, statepath.DirName)); !os.IsNotExist(err) {
+		t.Fatalf("the check created Marshal state: %v", err)
+	}
+}

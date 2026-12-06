@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/projectcontext"
@@ -67,8 +66,6 @@ type ArchitectureAt struct {
 	Contract    *projectcontext.Contract   `json:"contract,omitempty"`
 	Reason      string                     `json:"reason,omitempty"`
 }
-
-var commitArgument = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._/~^@{}-]{0,199}$`)
 
 // architectureSearchDepth bounds the first-parent walk.
 const architectureSearchDepth = 5000
