@@ -4,6 +4,8 @@
 # import of a file that is not there.
 -- package.json --
 {"name": "fixture", "private": true}
+-- tsconfig.json --
+{"compilerOptions": {"allowJs": true, "module": "commonjs", "moduleResolution": "node10"}}
 -- src/app.ts --
 import { start } from './server.js';
 import { log } from './lib/log';

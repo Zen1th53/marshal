@@ -4,11 +4,9 @@ import (
 	"go/parser"
 	"go/token"
 	"path"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 )
 
 // Reasons an import site is undecided. Each is reported per site, with the
@@ -114,119 +112,94 @@ func (s *Snapshot) Extract(opt ExtractOptions) (*Extraction, error) {
 	if len(queue) > 0 && s.read == nil {
 		return nil, errNoReader
 	}
-	for start := 0; start < len(queue); start += ReadChunk {
-		chunk := queue[start:min(start+ReadChunk, len(queue))]
-		texts, err := s.readSources(chunk)
-		if err != nil {
-			return nil, err
-		}
-		// Each file is read on its own against the same snapshot, so the
-		// files of a chunk are extracted side by side; the result does not
-		// depend on the order.
-		facts := make([]FileFacts, len(chunk))
-		var wg sync.WaitGroup
-		workers := min(runtime.GOMAXPROCS(0), 8, len(chunk))
-		next := make(chan int)
-		for w := 0; w < workers; w++ {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				for i := range next {
-					facts[i] = s.fileFacts(chunk[i], texts, opt)
-				}
-			}()
-		}
-		for i := range chunk {
-			next <- i
-		}
-		close(next)
-		wg.Wait()
-		for i, f := range chunk {
-			x.Files[f] = &facts[i]
-		}
+	if err := s.readSourceFacts(queue, opt, x.Files); err != nil {
+		return nil, err
 	}
 	return x, nil
 }
 
-// readSources reads source files, following a symbolic link whose target is
-// a regular file of the tree.
-func (s *Snapshot) readSources(paths []string) (map[string]string, error) {
-	var ask []string
-	seen := map[string]bool{}
-	for _, f := range paths {
-		if s.modes[f] == modeSubmodule {
-			continue
+func (s *Snapshot) readSourceFacts(paths []string, opt ExtractOptions, facts map[string]*FileFacts) error {
+	for start := 0; start < len(paths); start += ReadChunk {
+		if err := s.readSourceChunk(paths[start:min(start+ReadChunk, len(paths))], opt, facts); err != nil {
+			return err
 		}
-		if !seen[f] {
-			seen[f] = true
+	}
+	return nil
+}
+
+// readSourceChunk extracts each file as it is read. A symbolic link is read
+// through when its target is a regular file in this tree.
+func (s *Snapshot) readSourceChunk(paths []string, opt ExtractOptions, facts map[string]*FileFacts) error {
+	var ask, links []string
+	direct := make(map[string]bool, len(paths))
+	for _, f := range paths {
+		switch s.modes[f] {
+		case modeSubmodule:
+		case modeSymlink:
+			links = append(links, f)
+		default:
+			direct[f] = true
 			ask = append(ask, f)
 		}
 	}
-	texts, err := s.read(ask)
-	if err != nil {
-		return nil, err
-	}
-	// A symbolic link's blob is its target path: read the file it names.
-	var follow []string
-	link := map[string]string{}
-	for _, f := range paths {
-		if s.modes[f] != modeSymlink {
-			continue
-		}
-		text, ok := texts[f]
-		delete(texts, f)
-		if !ok {
-			continue
-		}
-		target := strings.TrimSpace(text)
-		if target == "" || path.IsAbs(target) {
-			continue
-		}
-		resolved := path.Join(path.Dir(f), target)
-		if resolved == ".." || strings.HasPrefix(resolved, "../") || !s.isFile[resolved] || s.modes[resolved] != "" {
-			continue
-		}
-		link[f] = resolved
-		follow = append(follow, resolved)
-	}
-	if len(follow) > 0 {
-		more, err := s.read(follow)
+	aliases := map[string][]string{}
+	if len(links) > 0 {
+		texts, err := s.read(links)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		for f, target := range link {
-			if text, ok := more[target]; ok {
-				texts[f] = text
+		for _, f := range links {
+			target := strings.TrimSpace(texts[f])
+			if target == "" || path.IsAbs(target) {
+				continue
 			}
+			resolved := path.Join(path.Dir(f), target)
+			if resolved == ".." || strings.HasPrefix(resolved, "../") || !s.isFile[resolved] || s.modes[resolved] != "" {
+				continue
+			}
+			if !direct[resolved] && len(aliases[resolved]) == 0 {
+				ask = append(ask, resolved)
+			}
+			aliases[resolved] = append(aliases[resolved], f)
 		}
 	}
-	return texts, nil
-}
-
-// unreadReason says why a file's text is missing from a read.
-func (s *Snapshot) unreadReason(f string) string {
-	switch s.modes[f] {
-	case modeSubmodule:
-		return "submodule"
-	case modeSymlink:
-		return "a symbolic link whose target is not a file of this tree"
-	}
-	if s.unread != nil {
-		if why := s.unread(f); why != "" {
-			return why
+	record := func(f, text, unread string) {
+		if unread != "" {
+			facts[f] = unreadFacts(f, unread)
+			return
 		}
+		one := s.ExtractFile(f, text, opt)
+		facts[f] = &one
 	}
-	return "too large or not a regular file"
+	if err := s.readImports(ask, func(f, text, unread string) {
+		if direct[f] {
+			record(f, text, unread)
+		}
+		for _, alias := range aliases[f] {
+			record(alias, text, unread)
+		}
+	}); err != nil {
+		return err
+	}
+	for _, f := range paths {
+		if facts[f] != nil {
+			continue
+		}
+		why := "too large or not a regular file"
+		switch s.modes[f] {
+		case modeSubmodule:
+			why = "submodule"
+		case modeSymlink:
+			why = "a symbolic link whose target is not a file of this tree"
+		}
+		facts[f] = unreadFacts(f, why)
+	}
+	return nil
 }
 
-func (s *Snapshot) fileFacts(f string, texts map[string]string, opt ExtractOptions) FileFacts {
+func unreadFacts(f, why string) *FileFacts {
 	language, _ := Language(f)
-	text, ok := texts[f]
-	if !ok {
-		return FileFacts{Language: language, Imports: []Import{}, Problem: &Finding{Kind: KindUnread, File: f, Reason: s.unreadReason(f)}}
-	}
-	facts := s.ExtractFile(f, text, opt)
-	return facts
+	return &FileFacts{Language: language, Imports: []Import{}, Problem: &Finding{Kind: KindUnread, File: f, Reason: why}}
 }
 
 // ExtractFile reads the import sites of one file's text and resolves them
@@ -308,73 +281,6 @@ func goToolIgnored(file string) string {
 
 // ---------------------------------------------------------------- JS/TS
 
-var jsSourceExts = []string{".ts", ".tsx", ".d.ts", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".vue", ".svelte", ".json"}
-
-// jsTwin lists the source files a compiled-output specifier may name: the
-// TypeScript module system writes "./x.js" for the file x.ts.
-func jsTwin(p string) []string {
-	switch {
-	case strings.HasSuffix(p, ".js"):
-		stem := strings.TrimSuffix(p, ".js")
-		return []string{stem + ".ts", stem + ".tsx", stem + ".d.ts"}
-	case strings.HasSuffix(p, ".jsx"):
-		return []string{strings.TrimSuffix(p, ".jsx") + ".tsx"}
-	case strings.HasSuffix(p, ".mjs"):
-		stem := strings.TrimSuffix(p, ".mjs")
-		return []string{stem + ".mts", stem + ".d.mts"}
-	case strings.HasSuffix(p, ".cjs"):
-		stem := strings.TrimSuffix(p, ".cjs")
-		return []string{stem + ".cts", stem + ".d.cts"}
-	}
-	return nil
-}
-
-// jsFile resolves a path a JavaScript or TypeScript import names to a file
-// of the tree, in this order: the exact file; the TypeScript source of a
-// compiled-output name; the path with a source extension added (a file wins
-// over a directory of the same stem); the index file of a directory.
-func (s *Snapshot) jsFile(p string) (string, bool) {
-	p = clean(p)
-	if p == ".." || strings.HasPrefix(p, "../") {
-		return "", false
-	}
-	if s.isFile[p] {
-		return p, true
-	}
-	for _, twin := range jsTwin(p) {
-		if s.isFile[twin] {
-			return twin, true
-		}
-	}
-	if p != "." {
-		for _, ext := range jsSourceExts {
-			if s.isFile[p+ext] {
-				return p + ext, true
-			}
-		}
-	}
-	if s.isDir[p] {
-		if target, ok := s.jsDirectory(p); ok {
-			return target, true
-		}
-	}
-	return "", false
-}
-
-// jsIndexFile is the index file of a directory, if the tree has one.
-func (s *Snapshot) jsIndexFile(dir string) (string, bool) {
-	for _, ext := range jsSourceExts[:len(jsSourceExts)-1] {
-		candidate := "index" + ext
-		if dir != "." {
-			candidate = dir + "/index" + ext
-		}
-		if s.isFile[candidate] {
-			return candidate, true
-		}
-	}
-	return "", false
-}
-
 func lineAt(text string, offset int, at *int, line *int) int {
 	// Offsets only grow, so the line count continues from the last one.
 	if offset < *at {
@@ -386,37 +292,20 @@ func lineAt(text string, offset int, at *int, line *int) int {
 }
 
 func (s *Snapshot) jsFacts(file, ext, text string, opt ExtractOptions, facts *FileFacts) {
-	masked, ok := "", true
-	if ext == ".vue" || ext == ".svelte" {
-		masked, ok = maskScripts(text)
-	} else {
-		masked, ok = maskJS(text)
-	}
+	masked, ok := jsMask(ext, text)
 	if !ok {
-		facts.Problem = &Finding{Kind: KindUnparsed, File: file, Reason: "a comment or template literal never ends"}
+		facts.Problem = &Finding{Kind: KindUnparsed, File: file, Reason: "a JavaScript literal or comment never ends"}
 	}
 	dir := path.Dir(file)
-	at, line := 0, 1
-	for _, m := range jsImport.FindAllStringSubmatchIndex(masked, -1) {
-		group := 0
-		for g := 1; g <= 4; g++ {
-			if m[2*g] >= 0 {
-				group = g
-			}
+	jsScanSites(file, text, masked, func(site Import, mode jsSiteMode, clause string) {
+		if opt.Names && clause != "" {
+			site.Names = jsClauseNames(clause)
 		}
-		if group == 0 {
-			continue
+		if site.Unknown == "" {
+			s.jsResolve(file, dir, &site, mode)
 		}
-		spec := text[m[2*group]:m[2*group+1]]
-		site := Import{Line: lineAt(text, m[2*group], &at, &line), Spec: spec}
-		if opt.Names && group == 1 {
-			site.Names = jsClauseNames(masked[m[0]:m[2*group]])
-		}
-		s.jsResolve(file, dir, &site)
 		facts.Imports = append(facts.Imports, site)
-	}
-	s.jsExtraSites(file, text, masked, facts)
-	sort.SliceStable(facts.Imports, func(i, j int) bool { return facts.Imports[i].Line < facts.Imports[j].Line })
+	})
 }
 
 // jsClauseNames reads the names an import or export clause lists:
@@ -438,7 +327,7 @@ func jsClauseNames(clause string) []string {
 			name = strings.TrimSpace(name[:i])
 		}
 		if name != "" && name != "*" && pyIdent.MatchString(strings.ReplaceAll(name, "$", "_")) {
-			names = append(names, name)
+			names = append(names, strings.Clone(name))
 		}
 	}
 	if open := strings.IndexByte(clause, '{'); open >= 0 {
@@ -474,7 +363,7 @@ func (s *Snapshot) pyFacts(file, text string, opt ExtractOptions, facts *FileFac
 	dir := path.Dir(file)
 	at, line := 0, 1
 	for _, m := range pyFrom.FindAllStringSubmatchIndex(masked, -1) {
-		dots, name := group(masked, m, 1), group(masked, m, 2)
+		dots, name := strings.Clone(group(masked, m, 1)), strings.Clone(group(masked, m, 2))
 		start := m[0]
 		if m[4] >= 0 {
 			start = m[4]
@@ -493,7 +382,7 @@ func (s *Snapshot) pyFacts(file, text string, opt ExtractOptions, facts *FileFac
 			case n == "*":
 				star = true
 			case pyIdent.MatchString(n):
-				imported = append(imported, n)
+				imported = append(imported, strings.Clone(n))
 			}
 		}
 		s.pyFromSites(file, dir, dots, name, imported, star, ln, facts)
@@ -507,6 +396,7 @@ func (s *Snapshot) pyFacts(file, text string, opt ExtractOptions, facts *FileFac
 				name = name[:i] // "a.b as c"
 			}
 			if pyName.MatchString(name) {
+				name = strings.Clone(name)
 				site := Import{Line: ln, Spec: name}
 				s.pyResolveAbsolute(file, name, &site)
 				facts.Imports = append(facts.Imports, site)

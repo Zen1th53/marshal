@@ -1,7 +1,10 @@
 package archtree
 
 import (
+	"bufio"
 	"context"
+	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/archconform"
+	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
 
 func write(t *testing.T, root, name, text string) {
@@ -134,6 +138,120 @@ func TestLargeFileIsUnreadWithAReason(t *testing.T) {
 		if why := tree.Unread("small.go"); why != "" {
 			t.Fatalf("%s: a read file has a reason: %q", name, why)
 		}
+	}
+}
+
+func TestLargeImportSources(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init", "-q")
+	const big, tooBig, small = "src/big.ts", "src/too-big.ts", "src/z-small.ts"
+	const target = "lib/value.ts"
+	const statement = "\nexport { value } from '../lib/value.js'"
+	write(t, root, big, "//"+strings.Repeat("x", ByteLimit+1-2-len(statement))+statement)
+	write(t, root, tooBig, statement)
+	if err := os.Truncate(filepath.Join(root, tooBig), ImportByteLimit+1); err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, small, statement)
+	write(t, root, target, "export const value = 1;\n")
+	if err := os.Symlink("big.ts", filepath.Join(root, "src/link.ts")); err != nil {
+		t.Fatal(err)
+	}
+	git(t, root, "add", "-A")
+	git(t, root, "commit", "-q", "-m", "base")
+	committed, err := Commit(t.Context(), root, git(t, root, "rev-parse", "HEAD"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	working, err := WorkingTree(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tree := range map[string]archconform.Tree{"commit": committed, "working tree": working} {
+		t.Run(name, func(t *testing.T) {
+			texts, err := tree.Read([]string{big, small})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := texts[big]; ok || tree.Unread(big) != "larger than 512 KiB" || texts[small] != statement {
+				t.Fatalf("ordinary read returned %d files with large file reason %q", len(texts), tree.Unread(big))
+			}
+			x, err := archconform.Extract(tree, archconform.ExtractOptions{Names: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, file := range []string{big, "src/link.ts", small} {
+				facts := x.Files[file]
+				if facts == nil || !facts.Read || facts.Problem != nil || len(facts.Imports) != 1 || facts.Imports[0].Target != target || facts.Imports[0].Line != 2 {
+					t.Fatalf("%s: %+v", file, facts)
+				}
+			}
+			const reason = "larger than 16 MiB"
+			facts := x.Files[tooBig]
+			if facts == nil || facts.Read || facts.Problem == nil || facts.Problem.Kind != archconform.KindUnread || facts.Problem.Reason != reason || len(facts.Imports) != 0 {
+				t.Fatalf("%s: %+v", tooBig, facts)
+			}
+			contract := projectcontext.Contract{ExplicitDependencies: true,
+				Components: []projectcontext.Component{{ID: "src", Paths: []string{"src"}}, {ID: "lib", Paths: []string{"lib"}}},
+				Compiled:   &projectcontext.Compiled{Engine: archconform.EngineVersion},
+			}
+			report, err := archconform.CheckExtraction(contract, x)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if report.UnknownCounts[archconform.KindUnread] != 1 || len(report.Edges) != 3 {
+				t.Fatalf("whole-tree edges = %v, unknowns = %v", report.Edges, report.Unknown)
+			}
+			findings, unknowns, err := archconform.CheckChanged(archconform.NewMap(contract), x.Snapshot(), []string{big, tooBig}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(findings) != 1 || findings[0].File != big || findings[0].Kind != archconform.KindUndeclaredDependency ||
+				len(unknowns) != 1 || unknowns[0].File != tooBig || unknowns[0].Kind != archconform.KindUnread || unknowns[0].Reason != reason {
+				t.Fatalf("changed-file findings = %v, unknowns = %v", findings, unknowns)
+			}
+			contract.Compiled = nil
+			report, err = archconform.CheckTree(contract, tree)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if report.UnknownCounts[archconform.KindUnread] != 2 || len(report.Edges) != 2 ||
+				report.Unknown[0].File != "src/link.ts" || report.Unknown[0].Reason != "not a regular file" ||
+				report.Unknown[1].File != tooBig || report.Unknown[1].Reason != reason {
+				t.Fatalf("legacy whole-tree edges = %v, unknowns = %v", report.Edges, report.Unknown)
+			}
+		})
+	}
+}
+
+type readerFunc func([]byte) (int, error)
+
+func (f readerFunc) Read(p []byte) (int, error) { return f(p) }
+
+func TestImportBlobsAreVisitedBeforeReadingTheNextBlob(t *testing.T) {
+	files := []string{"a.ts", "b.ts", "c.ts"}
+	const size = ByteLimit + 1
+	object := fmt.Sprintf("oid blob %d\n%s\n", size, strings.Repeat("x", size))
+	visited := 0
+	var readers []io.Reader
+	for i, file := range files {
+		body := strings.NewReader(object)
+		readers = append(readers, readerFunc(func(p []byte) (int, error) {
+			if body.Len() > 0 && visited != i {
+				t.Fatalf("reading %s after visiting %d files, want %d", file, visited, i)
+			}
+			return body.Read(p)
+		}))
+	}
+	stream := bufio.NewReaderSize(io.MultiReader(readers...), 64<<10)
+	err := scanBlobs(stream, files, ImportByteLimit, func(path, text, unread string) {
+		if path != files[visited] || len(text) != size || unread != "" {
+			t.Fatalf("visit %d: path %q, size %d, unread %q", visited, path, len(text), unread)
+		}
+		visited++
+	})
+	if err != nil || visited != len(files) {
+		t.Fatalf("visited %d files: %v", visited, err)
 	}
 }
 

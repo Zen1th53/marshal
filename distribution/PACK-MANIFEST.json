@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "dba986189e7c47a002dae895794f3fb0568436d7694ffef22c9131a41680e791",
-      "bytes": 113853
+      "sha256": "a2bd17246127b870d7d653809b8bbd51f4b6340a4796e0e81696e388eedec849",
+      "bytes": 114088
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -521,8 +521,8 @@
     },
     {
       "path": "docs/architecture-workspace.md",
-      "sha256": "3a397ef329e4080f83329415eab15398c10d3f8df8b9ffec2b19f4d67fa5b20a",
-      "bytes": 33381
+      "sha256": "e6eaf6e1e1cc79ad95180d8cf28f7a686b728e48e3c87df6373e6342ec04d694",
+      "bytes": 33730
     },
     {
       "path": "docs/assets/marshal-tui.png",
@@ -5856,8 +5856,8 @@
     },
     {
       "path": "internal/archconform/archconform.go",
-      "sha256": "1b4a53f4e31acd41282bd3a13691b54e754e73b5d9142aa656bf971aec12b319",
-      "bytes": 31029
+      "sha256": "43600ef9e875ccbac83aeec885011a5b5548263ae4606cd99bd57517cc42e3be",
+      "bytes": 31700
     },
     {
       "path": "internal/archconform/archconform_test.go",
@@ -5886,8 +5886,8 @@
     },
     {
       "path": "internal/archconform/exact.go",
-      "sha256": "d63c7cc15847b5475137921298211f958e01ed1c14117b0a2e83d0d0fe181da4",
-      "bytes": 15683
+      "sha256": "2025d2262a48581a32be81629ab8f03f5d7cf6c15fb9b073a6a8fc6a7c1cea2a",
+      "bytes": 15484
     },
     {
       "path": "internal/archconform/exact_test.go",
@@ -5896,8 +5896,8 @@
     },
     {
       "path": "internal/archconform/extract.go",
-      "sha256": "e48834d8bbbc5a6bcfc60a44c1fb4802ad1cfc968bff0c3e1d0e29bd23a5735a",
-      "bytes": 18901
+      "sha256": "c4cf84d32cf18362f192df1a7744d036585cd35b15591d81b25bd4a50524e32f",
+      "bytes": 16136
     },
     {
       "path": "internal/archconform/gomod.go",
@@ -5916,8 +5916,63 @@
     },
     {
       "path": "internal/archconform/resolvejs.go",
-      "sha256": "e0bec5843a779a366c98607f9e7aa02b8e9e2dc236d9e90b5f8882d7dab96e8d",
-      "bytes": 2238
+      "sha256": "041ea35e9b7add1c20f6d4e209a1eb6ad0ea0fc5ce388219406e1df1caf46169",
+      "bytes": 7245
+    },
+    {
+      "path": "internal/archconform/resolvejs_config.go",
+      "sha256": "f52e0a488eb44fa5f5ffde07d967875cdd45230f887d94f72c6fb339a19887f3",
+      "bytes": 15643
+    },
+    {
+      "path": "internal/archconform/resolvejs_imports.go",
+      "sha256": "6a0ed7b1d9d37c3bad2060d6f71eacd43d70f550bcbd8d7d3cbcedf10c15b642",
+      "bytes": 6549
+    },
+    {
+      "path": "internal/archconform/resolvejs_paths.go",
+      "sha256": "862b51a19930c0bf58aae6e5ab26487acd73facd843ef3ccd126a4990fca8a29",
+      "bytes": 5595
+    },
+    {
+      "path": "internal/archconform/resolvejs_pnpm.go",
+      "sha256": "92f50af69c0d4efec5de8690ae59b872b310c91fff6c46c8595857f4ff8be015",
+      "bytes": 7241
+    },
+    {
+      "path": "internal/archconform/resolvejs_review_test.go",
+      "sha256": "a0d0de273e70e1b10a959be047424850b81f73265f4fee0b40b35374938134e0",
+      "bytes": 12664
+    },
+    {
+      "path": "internal/archconform/resolvejs_round2_test.go",
+      "sha256": "5de592db3d070f30b964883b6e3d11fb56a35058c29ec5e3812fe3848dd98caa",
+      "bytes": 3054
+    },
+    {
+      "path": "internal/archconform/resolvejs_scan.go",
+      "sha256": "951aada0c1c1d3d95f4494edf92020ea39ea1c64c1194a1aec84da5067009ebb",
+      "bytes": 8848
+    },
+    {
+      "path": "internal/archconform/resolvejs_test.go",
+      "sha256": "5dc60a2e6adbd7c232b12ee87601eef247c2b702818b94071f2eb1f7d104ee6b",
+      "bytes": 10286
+    },
+    {
+      "path": "internal/archconform/resolvejs_vitest.go",
+      "sha256": "53bce453921049f36b8dafdc54169830bf9cf2a2a2d7c6ccb720108e28dbdcaf",
+      "bytes": 5426
+    },
+    {
+      "path": "internal/archconform/resolvejs_vitest_test.go",
+      "sha256": "f27c2416b640080f83bfcc4a902d6b49d1609ed1ac6cbf8ca2f1cd0a79eb4fd4",
+      "bytes": 2638
+    },
+    {
+      "path": "internal/archconform/resolvejs_workspace.go",
+      "sha256": "c42c2d695fec08f74baf26fd250490174d709ed9afc7d1cd614748c8950d6324",
+      "bytes": 7048
     },
     {
       "path": "internal/archconform/resolvepy.go",
@@ -5956,18 +6011,23 @@
     },
     {
       "path": "internal/archconform/snapshot.go",
-      "sha256": "64a39f41937db178fedd0be63f74d0b322f8982bde4aa896479bac2645185446",
-      "bytes": 7382
+      "sha256": "7db16d7ae1a3075e062a39b32a43f1dfb9e49dcc57aaba2948c472b63aecddd0",
+      "bytes": 7455
     },
     {
       "path": "internal/archconform/source.go",
-      "sha256": "67d0340c038f76e4750c18dcf65e31d088be79d63204ace78a95b66d23f2b734",
-      "bytes": 9056
+      "sha256": "f9d2a87fbaa7dd859375e83f26f4dbfbebca47b24730d04abeeea4607f878e0d",
+      "bytes": 9393
     },
     {
       "path": "internal/archconform/source_test.go",
       "sha256": "34d4a22403a802c4fc80b47b5fb3556f7b4eaa501f256df8b894a3d7727a02e2",
       "bytes": 8198
+    },
+    {
+      "path": "internal/archconform/sourcejsx.go",
+      "sha256": "f9327b54a18edf6757f3c0b56ddb562a37898d4cced19fe29bd4e2edb34c1c3d",
+      "bytes": 3993
     },
     {
       "path": "internal/archconform/syncrev.go",
@@ -5981,8 +6041,8 @@
     },
     {
       "path": "internal/archconform/tree.go",
-      "sha256": "fa134824bcf92d2eee1a034c80de453bcf16a6a0e2900d15d0ea27cf2a1ef9b9",
-      "bytes": 25573
+      "sha256": "8d8f18c10469d797ca2946ec6a3b55812e3af998e5d0066d9f71a77393288806",
+      "bytes": 27082
     },
     {
       "path": "internal/archconform/tree_test.go",
@@ -6286,13 +6346,13 @@
     },
     {
       "path": "internal/archtree/archtree.go",
-      "sha256": "4fd8cb9934fe3de2df6c2e3338b08d1bda3cff2a5f2231b051d4124da28ed45f",
-      "bytes": 14830
+      "sha256": "66def7f99f8d24026ab2e394acdd423fabf8c67cb616425ca9771442c4705356",
+      "bytes": 16807
     },
     {
       "path": "internal/archtree/archtree_test.go",
-      "sha256": "9c714272de59d6edefbda2347c44ac29eaabcff367ee8c65d3465398016fa7e2",
-      "bytes": 8393
+      "sha256": "f796a64834f955d3256a535db8a2d16b645e519eab115ecb9ebe9467ae98688e",
+      "bytes": 13154
     },
     {
       "path": "internal/artifact/gc_test.go",
@@ -20356,8 +20416,8 @@
     },
     {
       "path": "tools/archbench/corpus/js-relative.txt",
-      "sha256": "0ef9b4a63d0eb66ed75f527925236f7646cd99552aa5ba4c856cd74ded2fccd6",
-      "bytes": 2105
+      "sha256": "7eba00fb94d7496da16fcbf062003497a4d72b30c290b9d8703733ce3eb6fd19",
+      "bytes": 2216
     },
     {
       "path": "tools/archbench/corpus/py-root.txt",
@@ -20376,8 +20436,8 @@
     },
     {
       "path": "tools/archbench/main_test.go",
-      "sha256": "f91a21bbebbd4e53c226fa1d87b7d8a29a7370c8edd161d575d68b5d666b458d",
-      "bytes": 17000
+      "sha256": "f3c41500565367e24490932801a215ab0c9126cbd79d3fe2058dca7b61de3bb6",
+      "bytes": 17033
     },
     {
       "path": "tools/build_extreme.sh",
@@ -20486,8 +20546,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "231b003b6fdbd5225b2f74c04a3bab701e3272acbb4616603fa9153e204c258c",
-      "bytes": 599462
+      "sha256": "679fc00183b8dc89d87fb4b81d963396385d4c9210d732cbde449da81a62d196",
+      "bytes": 599330
     },
     {
       "path": "tools/extreme/prq/main_default.go",

@@ -4,6 +4,10 @@
 
 ### Added
 
+- **TypeScript and JavaScript module resolution.** Compiled architectures
+  read TypeScript project settings, workspace packages, and package import
+  and export maps. The import checker reads source up to 16 MiB one file
+  at a time.
 - **Marshal drafts the architecture's structure itself.** When you open the
   architecture and none is accepted or waiting, Marshal drafts one from the
   code and shows it at once, with no model: parts are directories (the

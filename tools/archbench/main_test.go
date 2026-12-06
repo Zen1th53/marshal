@@ -341,18 +341,17 @@ func TestCheckNoticesWhatStopsBeingTrueInEveryFixture(t *testing.T) {
 					blank[site.File][site.Line] = true
 				}
 				mutated := tree
-				mutated.Read = func(paths []string) (map[string]string, error) {
-					out, err := tree.Read(paths)
-					for file, text := range out {
+				mutated.ReadImports = func(paths []string, visit func(file, text, unread string)) error {
+					return tree.ReadImports(paths, func(file, text, unread string) {
 						if drop := blank[file]; drop != nil {
 							lines := strings.Split(text, "\n")
 							for n := range drop {
 								lines[n-1] = ""
 							}
-							out[file] = strings.Join(lines, "\n")
+							text = strings.Join(lines, "\n")
 						}
-					}
-					return out, err
+						visit(file, text, unread)
+					})
 				}
 				after, err := checkContract(compiled, mutated)
 				if err != nil {

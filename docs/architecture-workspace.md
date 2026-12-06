@@ -122,10 +122,10 @@ and lines that exist. A compiled architecture names code by symbol instead
 Marshal reads imports from Go (with Go's own parser, resolving every `go.mod`
 in the repository), JavaScript, TypeScript, Vue, Svelte and Python. Comments
 and string literals are masked first, so an import that appears only in a
-comment or a string is not a use. JavaScript and TypeScript imports count
-when they are relative (`./`, `../`); Python imports resolve from the
-repository root or relatively, and `from . import name` also reaches the
-module `name`.
+comment or a string is not a use. Legacy architectures resolve JavaScript
+and TypeScript imports relative to the importing file. Python imports
+resolve from the repository root or relatively, and `from . import name`
+also reaches the module `name`.
 
 ### Exact rules for a compiled architecture
 
@@ -149,6 +149,9 @@ made from.
   the repository root's own package included. A JavaScript, TypeScript or
   Python import must name a file of the tree; a file is tried before a
   directory of the same name, and `./x.js` finds `x.ts`.
+- **JavaScript and TypeScript resolution uses project settings.** Marshal
+  reads TypeScript path aliases and base URLs, package import and export
+  maps, workspace packages and Vitest aliases when resolving import sites.
 - **A target that is not there is undecided.** An import of the project's
   own code that matches no file (generated code, a moved file, a typo) is an
   `unresolved_import` with the reason `missing_target`, listed with its file
@@ -438,8 +441,8 @@ Every file is checked; nothing stops at a file count. It prints one state:
 | DRIFTED | At least one rule failed | 11 |
 | UNCHECKED | There is no accepted architecture, or this edition has none | 12 |
 
-A rule that cannot be decided is never a pass. Examples are a file over
-512 KiB, a Go import section that does not parse, Go source that no `go.mod`
+A rule that cannot be decided is never a pass. Examples are source over
+16 MiB, a Go import section that does not parse, Go source that no `go.mod`
 covers, source in a language whose imports are not read, an import Marshal
 does not resolve yet, a component with no file, an anchor that names no
 file, and a legacy contract with undeclared uses or with source under a
@@ -509,8 +512,10 @@ findings with evidence.
 A handed-in or merged file whose imports cannot be decided is never a pass:
 what it uses is unknown. That is a file whose imports cannot be read (a
 comment, string or template literal that never ends), a Go file that no
-`go.mod` covers, and a file over 512 KiB, which is skipped as it is read,
-never loaded whole. In Auto the hand-in or merge is returned; a Manual
+`go.mod` covers, or a file over the import read limit. The compiled
+hand-in and change checks stream source one file at a time up to 16 MiB.
+The legacy hand-in and change checks read source up to 512 KiB.
+In Auto the hand-in or merge is returned; a Manual
 hand-in keeps it as a warning and carries on. An edit to a `go.mod` that
 keeps its module path reads only the changed files; one that moves a module
 reads every Go file of the run again.

@@ -126,6 +126,20 @@ func reasonText(reason string) string {
 		return "it names a workspace package whose entry file is not built in the tree"
 	case ReasonDynamicImport:
 		return "its name is computed at run time"
+	case ReasonJSPackageMetadata:
+		return "the package manifest is unavailable or invalid"
+	case ReasonJSConfigUnavailable:
+		return "the TypeScript project settings cannot be determined"
+	case ReasonJSPackageUnavailable:
+		return "the tree does not establish which installed package provides it"
+	case ReasonJSNonRepositoryTarget:
+		return "the specifier cannot be resolved to a file from this tree"
+	case ReasonJSRequireResolvePaths:
+		return "require.resolve has options that may change its search paths"
+	case ReasonWorkspaceLinkUnverified:
+		return "the tree does not establish a link to a workspace member"
+	case ReasonPackageNotExported:
+		return "the package does not export that subpath for this request"
 	}
 	return reason
 }
@@ -611,7 +625,7 @@ func CheckFilesIn(m *Map, files []string, taskParts []string, res Resolution, re
 				continue
 			}
 			seen[used[0]] = true
-			finding := Finding{Kind: KindUndeclaredDependency, File: f, Part: owner, Uses: used[0], Import: target.spec}
+			finding := Finding{Kind: KindUndeclaredDependency, File: f, Part: owner, Uses: used[0], Import: strings.Clone(target.spec)}
 			if len(used) > 1 {
 				finding.Shared, finding.Target = append([]string(nil), used...), matched
 			}
@@ -623,37 +637,41 @@ func CheckFilesIn(m *Map, files []string, taskParts []string, res Resolution, re
 
 type importTarget struct{ spec, path string }
 
-// jsImports reads every import specifier of a JavaScript-family file, relative
-// or not, from its masked text. ok is false when a comment or template
-// literal never ends. hidden is a relative specifier found only when the
-// guessed spans of the masking (see maskJSSpans) are read unmasked: text
-// taken for a regular expression or a string may have hidden a real import,
-// so the file's imports are not decided.
+// jsGuessedImport recognizes relative import syntax exposed by unmasking
+// a guessed literal. jsScanSites reads the actual imports.
+var jsGuessedImport = regexp.MustCompile(`(?m)\b(?:import|export)\s[^'"` + "`" + `;()]*?\bfrom\s*['"]([^'"\n]*)['"]|\bimport\s*\(\s*['"]([^'"\n]*)['"]\s*\)|\brequire\s*\(\s*['"]([^'"\n]*)['"]\s*\)|(?:^|[;{}])\s*import\s*['"]([^'"\n]*)['"]`)
+
+// jsImports reads literal specifiers and reports a relative import that
+// the legacy masking may have hidden in a guessed span.
 func jsImports(file, text string) (specs []string, ok bool, hidden string) {
 	var masked string
 	var guessed [][2]int
 	if ext := strings.ToLower(path.Ext(file)); ext == ".vue" || ext == ".svelte" {
-		masked, ok, guessed = maskScriptsSpans(text)
+		masked, ok, guessed = maskScriptsRegions(text, true)
 	} else {
-		masked, ok, guessed = maskJSSpans(text)
+		masked, ok, guessed = maskJSRegions(text, false, true)
+	}
+	jsScanSites(file, text, masked, func(site Import, _ jsSiteMode, _ string) {
+		if site.Unknown == "" {
+			specs = append(specs, site.Spec)
+		}
+	})
+	if len(guessed) == 0 {
+		return specs, ok, ""
 	}
 	found := map[int]bool{}
-	for _, m := range jsImport.FindAllStringSubmatchIndex(masked, -1) {
+	for _, m := range jsGuessedImport.FindAllStringSubmatchIndex(masked, -1) {
 		for g := 1; g <= 4; g++ {
 			if m[2*g] >= 0 {
-				specs = append(specs, text[m[2*g]:m[2*g+1]])
 				found[m[2*g]] = true
 			}
 		}
-	}
-	if len(guessed) == 0 {
-		return specs, ok, ""
 	}
 	alt := []byte(masked)
 	for _, s := range guessed {
 		copy(alt[s[0]:s[1]], text[s[0]:s[1]])
 	}
-	for _, m := range jsImport.FindAllStringSubmatchIndex(string(alt), -1) {
+	for _, m := range jsGuessedImport.FindAllStringSubmatchIndex(string(alt), -1) {
 		for g := 1; g <= 4; g++ {
 			at := m[2*g]
 			if at < 0 || found[at] {
@@ -746,7 +764,6 @@ func jsUnresolved(file, spec string, res Resolution) bool {
 }
 
 var (
-	jsImport = regexp.MustCompile(`(?m)\b(?:import|export)\s[^'"` + "`" + `;()]*?\bfrom\s*['"]([^'"\n]*)['"]|\bimport\s*\(\s*['"]([^'"\n]*)['"]\s*\)|\brequire\s*\(\s*['"]([^'"\n]*)['"]\s*\)|(?:^|[;{}])\s*import\s*['"]([^'"\n]*)['"]`)
 	pyFrom   = regexp.MustCompile(`(?m)(?:^|[;:])[ \t]*from\s+(\.*)([A-Za-z_][\w.]*)?\s+import\b[ \t]*(\([^)]*\)|[^\n;]*)`)
 	pyImport = regexp.MustCompile(`(?m)(?:^|[;:])[ \t]*import[ \t]+([^\n;]+)`)
 	pyName   = regexp.MustCompile(`^[A-Za-z_][\w.]*$`)
@@ -791,7 +808,7 @@ func readImports(file, text string, modules GoModules) (out []importTarget, prob
 		}
 		jsSpecs = specs
 		for _, spec := range specs {
-			if strings.HasPrefix(spec, "./") || strings.HasPrefix(spec, "../") {
+			if jsRelative(spec) {
 				out = append(out, importTarget{spec, clean(path.Join(dir, spec))})
 			}
 		}
