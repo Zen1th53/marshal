@@ -1,5 +1,7 @@
 # v0.5.0
 
+v0.5.0 includes every fix of v0.4.13; see its release notes.
+
 ## Added
 
 - **Project memory you confirm.** Marshal keeps what the Marshal and workers
