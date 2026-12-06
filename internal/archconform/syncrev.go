@@ -186,7 +186,7 @@ func SyncExtraction(accepted projectcontext.Contract, x *Extraction, opt SyncOpt
 	// Sentences whose code is gone.
 	if s.read != nil {
 		for i, a := range next.SourceAnchors {
-			marked, why, err := s.reviewMark(a)
+			marked, why, err := s.reviewMark(a, true)
 			if err != nil {
 				return out, err
 			}
@@ -201,7 +201,7 @@ func SyncExtraction(accepted projectcontext.Contract, x *Extraction, opt SyncOpt
 				out.NeedsReview = append(out.NeedsReview, fmt.Sprintf("lifecycle %s belonged to the removed part %s and leaves with it", l.ID, l.Component))
 				continue
 			}
-			marked, why, err := s.reviewMark(l.Source)
+			marked, why, err := s.reviewMark(l.Source, false)
 			if err != nil {
 				return out, err
 			}
@@ -485,8 +485,8 @@ func syncPropose(next *projectcontext.Contract, s *Snapshot) []ProposedPart {
 // reviewMark marks an anchor or a lifecycle source that no longer resolves
 // and says why. An anchor that resolves, or is marked already, comes back
 // with no reason.
-func (s *Snapshot) reviewMark(anchor string) (marked, why string, err error) {
-	if strings.HasPrefix(anchor, NeedsReview) || len(s.unresolvedAnchors([]string{anchor})) == 0 {
+func (s *Snapshot) reviewMark(anchor string, allowDirectory bool) (marked, why string, err error) {
+	if !s.anchorNeedsCheck(anchor, allowDirectory) {
 		return anchor, "", nil
 	}
 	findings, err := checkAnchors([]string{anchor}, s.files, s.readAnchorFiles, true)
@@ -495,7 +495,7 @@ func (s *Snapshot) reviewMark(anchor string) (marked, why string, err error) {
 	}
 	for _, f := range findings {
 		switch f.Kind {
-		case KindMissingAnchor:
+		case KindMissingAnchor, KindUnread:
 			why = f.Reason
 		case KindUnverifiedAnchor:
 			why = "it names no path"

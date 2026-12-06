@@ -313,17 +313,27 @@ func (s *Snapshot) quoted(text string) [][2]string {
 // never as a pass.
 const NeedsReview = "needs review: "
 
-// unresolvedAnchors leaves out the anchors that start with a file or a
-// directory of the tree: they name a path that exists, and nothing more
-// about them can be checked. An anchor marked NeedsReview is left out too;
-// the check lists it on its own.
+// anchorNeedsCheck reports whether a reference still needs to be resolved.
+// A bare file path can anchor any claim. A bare directory can anchor a
+// source claim, while a lifecycle source must identify a file.
+func (s *Snapshot) anchorNeedsCheck(anchor string, allowDirectory bool) bool {
+	if strings.HasPrefix(anchor, NeedsReview) {
+		return false
+	}
+	head := clean(anchorHead(anchor))
+	if head == "." {
+		return true
+	}
+	if allowDirectory && s.isDir[head] {
+		return false
+	}
+	return !s.isFile[head] || s.modes[head] != "" || s.unavailable[head] != ""
+}
+
 func (s *Snapshot) unresolvedAnchors(anchors []string) []string {
 	var out []string
 	for _, a := range anchors {
-		if strings.HasPrefix(a, NeedsReview) {
-			continue
-		}
-		if head := clean(anchorHead(a)); !s.isFile[head] && !s.isDir[head] {
+		if s.anchorNeedsCheck(a, true) {
 			out = append(out, a)
 		}
 	}
@@ -382,7 +392,7 @@ func (s *Snapshot) anchorProblems(c projectcontext.Contract) ([]string, error) {
 	}
 	describe("source anchor", findings)
 	for _, l := range c.Logic {
-		if s.isFile[clean(anchorHead(l.Source))] || strings.HasPrefix(l.Source, NeedsReview) {
+		if !s.anchorNeedsCheck(l.Source, false) {
 			continue
 		}
 		findings, err := checkAnchors([]string{l.Source}, s.files, s.readAnchorFiles, true)

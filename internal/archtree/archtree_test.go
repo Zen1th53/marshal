@@ -640,3 +640,42 @@ func TestWorkingTreeCopyStopsOnCancellation(t *testing.T) {
 		t.Fatalf("copied %d bytes in %d reads, err=%v", n, calls, err)
 	}
 }
+
+func TestTreeAnchorsUseGoSymlinkTargetContents(t *testing.T) {
+	for _, tc := range []struct {
+		target, text, cite string
+		want               archconform.Status
+	}{
+		{"empty.go", "", ":1", archconform.Drifted},
+		{"real.go", "package pkg\n" + strings.Repeat("\n", 18) + "func Run() {}\n", ":20", archconform.Verified},
+		{"real.go", "package pkg\n" + strings.Repeat("\n", 18) + "func Run() {}\n", "#Run", archconform.Verified},
+	} {
+		t.Run(tc.target+tc.cite, func(t *testing.T) {
+			root := t.TempDir()
+			git(t, root, "init", "-q")
+			write(t, root, "go.mod", "module example.com/app\n")
+			write(t, root, "pkg/"+tc.target, tc.text)
+			if err := os.Symlink(tc.target, filepath.Join(root, "pkg", "link.go")); err != nil {
+				t.Fatal(err)
+			}
+			git(t, root, "add", "-A")
+			git(t, root, "commit", "-qm", "track anchor and target")
+			commit, err := Commit(t.Context(), root, "HEAD")
+			if err != nil {
+				t.Fatal(err)
+			}
+			working, err := WorkingTree(t.Context(), root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := exactFixture("pkg")
+			c.SourceAnchors = []string{"pkg/link.go" + tc.cite}
+			for name, tree := range map[string]archconform.Tree{"commit": commit, "working": working} {
+				report, err := archconform.CheckTree(c, tree)
+				if err != nil || report.Status != tc.want {
+					t.Errorf("%s anchor = %s, want %s, findings=%v unknown=%v, %v", name, report.Status, tc.want, report.Findings, report.Unknown, err)
+				}
+			}
+		})
+	}
+}

@@ -400,7 +400,9 @@ func CheckExtraction(c projectcontext.Contract, x *Extraction) (Report, error) {
 		// the symbol it names must still be there.
 		cited := s.unresolvedAnchors(c.SourceAnchors)
 		for _, l := range c.Logic {
-			cited = append(cited, s.unresolvedAnchors([]string{l.Source})...)
+			if s.anchorNeedsCheck(l.Source, false) {
+				cited = append(cited, l.Source)
+			}
 		}
 		anchors, err := checkAnchors(cited, s.files, s.readAnchorFiles, true)
 		if err != nil {

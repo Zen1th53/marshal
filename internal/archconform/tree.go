@@ -2,7 +2,9 @@ package archconform
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"path"
 	"regexp"
 	"sort"
@@ -807,25 +809,25 @@ func checkAnchors(anchors, files []string, read func([]string) (map[string]strin
 	return out, nil
 }
 
-// CheckAnchors resolves a contract's source anchors against one reader of
-// the files they name; exists reports whether a path is a file there. It
-// reads the path:line form only: symbol anchors belong to a compiled
-// contract, whose admission and exact check resolve them.
-func CheckAnchors(anchors []string, read Source) (missing, unverified []Finding) {
+// CheckAnchors resolves legacy line anchors. The reader distinguishes
+// absent files (fs.ErrNotExist) from files whose contents are unavailable.
+func CheckAnchors(anchors []string, read func(string) (string, error)) (problems, unverified []Finding) {
 	for _, a := range anchors {
 		c, ok := AnchorCite(a)
 		if !ok {
 			if MalformedCite(anchorHead(a)) {
-				missing = append(missing, Finding{Kind: KindMissingAnchor, File: a, Reason: malformedAnchor})
+				problems = append(problems, Finding{Kind: KindMissingAnchor, File: a, Reason: malformedAnchor})
 			} else {
 				unverified = append(unverified, Finding{Kind: KindUnverifiedAnchor, File: a})
 			}
 			continue
 		}
-		text, exists := read(c.Path)
-		if why := c.Resolve(text, exists); why != "" {
-			missing = append(missing, Finding{Kind: KindMissingAnchor, File: a, Reason: why})
+		text, err := read(c.Path)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			problems = append(problems, Finding{Kind: KindUnread, File: c.Path, Reason: err.Error()})
+		} else if why := c.Resolve(text, err == nil); why != "" {
+			problems = append(problems, Finding{Kind: KindMissingAnchor, File: a, Reason: why})
 		}
 	}
-	return missing, unverified
+	return problems, unverified
 }

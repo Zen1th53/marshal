@@ -128,13 +128,12 @@ func validateProjectCoverage(ctx context.Context, root string, proposed projectc
 	if err := validateLegacyCoverage(ctx, root, proposed, rule); err != nil {
 		return err
 	}
-	missingAnchors, _ := archconform.CheckAnchors(proposed.SourceAnchors, func(rel string) (string, bool) {
-		text, err := archtree.ReadWorkingBlob(ctx, root, rel)
-		return text, err == nil
+	anchorProblems, _ := archconform.CheckAnchors(proposed.SourceAnchors, func(rel string) (string, error) {
+		return archtree.ReadWorkingBlob(ctx, root, rel)
 	})
-	if len(missingAnchors) > 0 {
+	if len(anchorProblems) > 0 {
 		var names []string
-		for _, f := range missingAnchors {
+		for _, f := range anchorProblems {
 			names = append(names, f.String())
 		}
 		return fmt.Errorf("%w: %s", projectcontext.ErrInvalid, strings.Join(names, "; "))
