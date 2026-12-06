@@ -51,18 +51,46 @@ func (s *MarshalService) architectureHandInForRunEdition(ctx context.Context, ru
 		return conformanceOutcome{Policy: mode, Mandatory: mandatory}, nil
 	}
 	if mode == marshal.ConformanceWarn {
-		return conformanceOutcome{Policy: marshal.ConformanceWarn, Findings: blocking}, nil
+		return conformanceOutcome{Policy: marshal.ConformanceWarn, Findings: blockingTexts(blocking)}, nil
 	}
-	return conformanceOutcome{Policy: marshal.ConformanceEnforce, Findings: blocking, Mandatory: mandatory}, formatArchitectureConformanceError(blocking)
+	return conformanceOutcome{Policy: marshal.ConformanceEnforce, Findings: blockingTexts(blocking), Mandatory: mandatory}, formatArchitectureConformanceError(blocking)
 }
 
-func formatArchitectureConformanceError(blocking []string) error {
-	shown := blocking
+// architectureBlock is one finding that returns a hand-in: its sentence and
+// its kind (unowned, outside_task or undeclared_dependency).
+type architectureBlock struct{ text, kind string }
+
+func blockingTexts(blocking []architectureBlock) []string {
+	out := make([]string, len(blocking))
+	for i, b := range blocking {
+		out[i] = b.text
+	}
+	return out
+}
+
+// formatArchitectureConformanceError is the return reason of the
+// architecture check: every use or file that is not allowed, by name, then
+// what the worker can do about each kind. A use the architecture has no
+// link for cannot be fixed by writing the code another way, and the reason
+// says so: handing the same use in again only spends the task's returns.
+func formatArchitectureConformanceError(blocking []architectureBlock) error {
+	shown := blockingTexts(blocking)
 	if len(shown) > architectureFindingLimit {
 		shown = append(append([]string(nil), shown[:architectureFindingLimit]...), fmt.Sprintf("and %d more", len(blocking)-architectureFindingLimit))
 	}
-	return errors.New("architecture: the code does not match the accepted architecture: " + strings.Join(shown, "; ") +
-		". Change the code to fit the architecture; if the architecture itself must change, the Marshal submits a revised project contract and a new part or dependency waits for the owner's Accept in the browser")
+	kinds := map[string]bool{}
+	for _, b := range blocking {
+		kinds[b.kind] = true
+	}
+	var next []string
+	if kinds["undeclared_dependency"] {
+		next = append(next, architectureMissingLinkAdvice)
+	}
+	if kinds["outside_task"] {
+		next = append(next, "A file outside this task's parts is not this task's to change: undo that change, or say in the hand-in why the task cannot be done without it.")
+	}
+	next = append(next, "Only the Marshal can change the architecture: it submits a revised architecture, and a new part or link waits for the owner's Accept.")
+	return errors.New(architectureMismatch + strings.Join(shown, "; ") + architectureWhatNext + strings.Join(next, " "))
 }
 
 // architectureHandInEdition checks the files a hand-in changed against the
@@ -81,7 +109,7 @@ func (s *MarshalService) architectureHandInEdition(ctx context.Context, t marsha
 	return formatArchitectureConformanceError(blocking)
 }
 
-func (s *MarshalService) architectureHandInFindings(ctx context.Context, t marshal.Task, h marshal.HandIn) ([]string, error) {
+func (s *MarshalService) architectureHandInFindings(ctx context.Context, t marshal.Task, h marshal.HandIn) ([]architectureBlock, error) {
 	accepted, err := s.runtime.store.ReadAcceptedProjectContract(ctx, s.runtime.ProjectContractBinding())
 	if err != nil || h.ResultCommit == "" || len(h.FilesTouched) == 0 {
 		return nil, nil
@@ -97,7 +125,7 @@ func (s *MarshalService) architectureHandInFindings(ctx context.Context, t marsh
 	// parts use each other yet; its imports are reported by
 	// marshal_architecture_conformance instead of returning tasks.
 	declares := m.DeclaresDependencies()
-	var blocking []string
+	var blocking []architectureBlock
 	base := t.BaseCommit
 	if base == "" {
 		base = h.BaseCommit
@@ -120,10 +148,10 @@ func (s *MarshalService) architectureHandInFindings(ctx context.Context, t marsh
 	}
 	for _, f := range findings {
 		if f.Kind == "unowned" && added[f.File] && architectureProductionSource(f.File) {
-			blocking = append(blocking, f.String()+"; place it inside a declared owning part, or ask the Marshal to revise the architecture")
+			blocking = append(blocking, architectureBlock{f.String() + "; place it inside a declared owning part, or ask the Marshal to revise the architecture", f.Kind})
 		}
 		if f.Kind == "outside_task" || (f.Kind == "undeclared_dependency" && declares) {
-			blocking = append(blocking, f.String())
+			blocking = append(blocking, architectureBlock{f.String(), f.Kind})
 		}
 	}
 	return blocking, nil

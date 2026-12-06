@@ -1312,6 +1312,8 @@ func (s *MarshalService) finishMarshalReturn(ctx context.Context, runID string, 
 		}
 	}
 	pauseReturnedProcess05Task(&run, *t)
+	// A stop after returns by the architecture check names that cause.
+	explainArchitectureReturnPause(&run, *t, review.Reasons)
 	if review.Verdict == "" {
 		review.Verdict = marshal.VerdictReturn
 	}

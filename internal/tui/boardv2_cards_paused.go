@@ -60,6 +60,10 @@ func pauseCause(pause *marshal.Pause) string {
 		return pauseQuota
 	case pause.Code == marshal.CodeWorkerAuth || strings.Contains(text, "not signed in"):
 		return pauseAuth
+	case pause.Code == marshal.CodeGovernedRework || pause.Code == marshal.CodeReworkLimit:
+		// A stop after returns names the task and what returned it (a file,
+		// a part): those words are not a cause to guess from.
+		return pauseOther
 	case strings.Contains(text, "orphan task lane") || strings.Contains(text, "earlier attempt was interrupted"):
 		return pauseOrphan
 	case strings.Contains(text, "task time ran out") || strings.Contains(text, "lease expired") || strings.Contains(text, "lease lost") || strings.Contains(text, "lease was lost"):

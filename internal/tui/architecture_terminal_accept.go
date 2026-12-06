@@ -336,6 +336,10 @@ func (w *Workspace) architecturePrepared(digest string, session *app.Architectur
 	if failed != "" && failed != was {
 		w.logTUIError("prepare the architecture review", err)
 	}
+	if errors.Is(err, model.ErrConflict) {
+		// The card may still name a contract another one replaced.
+		w.refreshGatesSoon()
+	}
 	w.requestRepaint()
 	if !waiting || session != nil {
 		return
