@@ -144,7 +144,7 @@ The tables below are generated from the settings catalogue (`go run ./tools/feat
 
 Notes that apply to both tables:
 
-- `execution-rights` accepts `none` as an older spelling; it is stored and behaves as `read-only`. `small-tasks` lets the Marshal make small changes itself. In the default edition's Manual work mode the Marshal chat is not confined by this setting: it starts like the provider's own CLI whatever `execution-rights` says.
+- `execution-rights` accepts `none` as an older spelling; it is stored and behaves as `read-only`. `small-tasks` is meant to let the Marshal make small changes itself in a scoped worktree; this build does not yet provide that worktree, so in Auto (and in the governed edition) a Marshal chat with `small-tasks` does not start, and a running one is stopped when it is reattached. Keep `read-only` for Auto. In the default edition's Manual work mode the Marshal chat is not confined by this setting: it starts like the provider's own CLI whatever `execution-rights` says.
 - `acceptance-mode` defaults to `marshal` in the default edition and to `marshal-then-user` in the governed edition.
 - A value locked by the edition is shown in its row and refused with the reason.
 
