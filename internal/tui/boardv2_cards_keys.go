@@ -16,8 +16,9 @@ import (
 // (sendGate), the inbox's own decision keys (handleBoardInboxKey), the stop
 // commands the inbox's stop entry runs (actOnStop), the quota card's
 // auto-resume (armQuotaResume) and the classic owner cards' own key
-// handlers (handleV2OwnerKey). Enter twice on the architecture card is the
-// owner's Accept, the browser's own (acceptArchitectureHere).
+// handlers (handleV2OwnerKey). Enter, then Enter again a moment later, on
+// the architecture card is the owner's Accept, the browser's own
+// (acceptArchitectureHere).
 
 // handleV2CardKey is a key while a Board v2 card is shown; it reports
 // whether a card took it.
@@ -47,9 +48,12 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 			s.mu.Unlock()
 			// The second Enter is deliberate: the very next key, not
 			// typed text, and not at once after the first.
-			if armed == d.key && shown != nil && w.deliberateConfirm(arm, event) {
+			switch {
+			case armed == d.key && shown != nil && w.deliberateConfirm(arm, event):
 				w.acceptArchitectureHere(d.gate, shown)
-			} else {
+			case armed == d.key && w.tooSoonEnter(arm, event):
+				w.memoryAnswer(tooSoonNote("nothing was accepted", "Press Enter, then Enter again a moment later."), false)
+			default:
 				w.memoryAnswer("Not accepted.", false)
 			}
 			w.requestRepaint()
@@ -62,9 +66,12 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 			arm := s.planArm
 			s.planArmed, s.planArm = "", keyArm{}
 			s.mu.Unlock()
-			if armed == d.key && w.deliberateConfirm(arm, event) {
+			switch {
+			case armed == d.key && w.deliberateConfirm(arm, event):
 				w.sendGate(ctx, d.gate)
-			} else {
+			case armed == d.key && w.tooSoonEnter(arm, event):
+				w.memoryAnswer(tooSoonNote("the reply was not sent", "Press Enter, then Enter again a moment later."), false)
+			default:
 				w.memoryAnswer("Reply not sent.", false)
 			}
 			return true
@@ -99,7 +106,7 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 			s.mu.Lock()
 			s.planArmed, s.archArmed, s.planArm = d.key, shown, w.armKey(event)
 			s.mu.Unlock()
-			w.memoryAnswer("Press Enter again to accept this architecture as the card shows it. Any other key cancels.", false)
+			w.memoryAnswer("Press Enter again a moment later to accept this architecture as the card shows it. Any other key cancels.", false)
 			w.requestRepaint()
 			return true
 		case isRune(event, 'a'):
@@ -123,7 +130,7 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 			s.mu.Lock()
 			s.planArmed, s.planArm = d.key, w.armKey(event)
 			s.mu.Unlock()
-			w.memoryAnswer("Press Enter again to send “"+d.gate.reply+"” to the Marshal as your reply. Any other key cancels.", false)
+			w.memoryAnswer("Press Enter again a moment later to send “"+d.gate.reply+"” to the Marshal as your reply. Any other key cancels.", false)
 			return true
 		case isRune(event, '7'):
 			if !w.switchBodyView(event) {
@@ -149,12 +156,15 @@ func (w *Workspace) handleV2PauseKey(event KeyEvent, z v2Pause) bool {
 		ui.decisionStop = false
 		// Only a deliberate Enter stops the run: not x again (a held key
 		// repeats it), not an Enter typed right after it.
-		if w.deliberateConfirm(ui.stopArm, event) {
+		switch {
+		case w.deliberateConfirm(ui.stopArm, event):
 			w.stopPausedRun(w.workers.context())
 			if ui.decisionFocus != "" {
 				w.closeDecisionFocus()
 			}
-		} else {
+		case w.tooSoonEnter(ui.stopArm, event):
+			w.setOutput(tooSoonNote("the run was not stopped", "Press x, then Enter a moment later."), false)
+		default:
 			w.setOutput("Run not stopped.", false)
 		}
 		return true
@@ -179,7 +189,7 @@ func (w *Workspace) handleV2PauseKey(event KeyEvent, z v2Pause) bool {
 func (w *Workspace) armRunStop(event KeyEvent) {
 	ui := &w.boardUI
 	ui.decisionStop, ui.stopArm = true, w.armKey(event)
-	w.setOutput("Stop the run? Enter stops it (the run and its work are kept, and /marshal resume continues it). Any other key cancels.", false)
+	w.setOutput("Stop the run? Press Enter a moment later to stop it (the run and its work are kept, and /marshal resume continues it). Any other key cancels.", false)
 }
 
 // runPauseAction is shared by terminal controls and named web actions; the

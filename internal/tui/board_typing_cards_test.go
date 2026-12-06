@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -45,6 +46,9 @@ func TestGuardUndoNeedsADeliberateEnter(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(top, "x.py")); err != nil {
 		t.Fatalf("an Enter typed right after u undid x.py: %v", err)
+	}
+	if !strings.Contains(dvOutput(w), "That Enter came too soon, so nothing was undone") {
+		t.Fatalf("an Enter right after u: answer %q", dvOutput(w))
 	}
 
 	at = at.Add(5 * time.Second)

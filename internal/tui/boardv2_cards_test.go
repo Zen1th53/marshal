@@ -134,8 +134,8 @@ func sketched(b vm.Board) bool { return b.Decision != nil && len(b.Decision.Node
 
 // The architecture waiting for the owner is the decision card: its title,
 // what the project covers, the parts this goal changes marked, and the keys
-// the authority rules allow. With no review page up there is no link yet;
-// Enter (twice) accepts here, the browser's own Accept.
+// the authority rules allow. With no review page up there is no link yet,
+// and no Accept here: a opens the review first.
 func TestDecisionCardArchitectureWithDisplay(t *testing.T) {
 	displaySeams(t, "darwin", nil)
 	w := architectureWorkspace(t)
@@ -163,8 +163,8 @@ func TestDecisionCardArchitectureWithDisplay(t *testing.T) {
 		t.Fatalf("a desktop got the no-display link: %v %q", d.NoDisplay, d.Link)
 	}
 	// No review page is up yet, so there is no link to copy (no file holds
-	// one). Enter twice accepts here, as the browser's Accept does.
-	if got := keyNames(d.Actions); !slices.Equal(got, []string{"⏎ accept here (press twice)", "a open in browser", "k comment"}) {
+	// one), and nothing shown that Enter could accept: a opens it first.
+	if got := keyNames(d.Actions); !slices.Equal(got, []string{"a open in browser", "k comment"}) {
 		t.Fatalf("actions %q", got)
 	}
 	if d.SelfApproval != "" {
@@ -232,7 +232,7 @@ func TestDecisionCardKeys(t *testing.T) {
 		t.Fatalf("Enter with no review: %q", lastOutput(w))
 	}
 	withShownArchitecture(t, w)
-	if !w.handleV2CardKey(KeyEvent{Type: KeyEnter}) || !strings.Contains(lastOutput(w), "Press Enter again to accept") {
+	if !w.handleV2CardKey(KeyEvent{Type: KeyEnter}) || !strings.Contains(lastOutput(w), "Press Enter again a moment later to accept") {
 		t.Fatalf("Enter: %q", lastOutput(w))
 	}
 	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'x'}) || !strings.Contains(lastOutput(w), "Not accepted") {

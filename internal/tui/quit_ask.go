@@ -66,7 +66,7 @@ func quitAskStatus(kind quitAskKind, h quitHold) string {
 	}
 	switch kind {
 	case quitAskStopSure:
-		return "Stop everything? The Marshal, its chat, every worker and the Web Board end. ⏎ stops everything · any other key stays"
+		return "Stop everything? The Marshal, its chat, every worker and the Web Board end. Wait a moment, then ⏎ stops everything · any other key stays"
 	case quitAskStop:
 		return what + " Quitting stops it. s: stop everything · Esc: stay"
 	}

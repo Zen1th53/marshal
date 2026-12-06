@@ -15,16 +15,25 @@ import (
 //     except a / that starts it (it opens the command line, which the rest
 //     is typed into),
 //     a different letter close behind another (typingGap), a Space close
-//     behind a letter (typingSpaceGap), a paste, and every key while typing
-//     was just seen (typingHold, which each such key extends) are typed
+//     behind a letter (typingSpaceGap), an Enter close behind a letter the
+//     Board took (typingSpaceGap: the Enter that ends a typed word, even one
+//     whose o focused a card), a paste, and every key while typing was just
+//     seen (typingHold, which each further typed letter extends) are typed
 //     text: they are dropped, cancel anything armed, and the footer says so.
 //     A letter no key takes starts that hold too (strayBoardKey).
-//   - y and q, the keys that act at once, wait keySettle before acting; a
-//     letter in that time is typing, and the key does nothing.
+//   - j and k are navigation: one right behind another, or a Space or an
+//     Enter right behind them, is not typing, and one dropped inside the
+//     hold does not extend it, so moving fast through a list never locks
+//     the Board's keys.
+//   - The keys that act at once (y, q, a, w, m, t, g, an ask letter, x on a
+//     hold) wait keySettle before acting; a letter in that time is typing,
+//     and the key does nothing. Any other key, a click or a change of what
+//     the Board shows in that time also cancels it.
 //   - Every stop and every Accept asks first, and only Enter answers it, at
 //     least confirmPause after it was asked, with no key in between
 //     (deliberateConfirm): a burst of letters, or a sentence that ends in
-//     Enter, never confirms one.
+//     Enter, never confirms one. An Enter that came too soon is refused
+//     and the footer says so (tooSoonEnter).
 //
 // Only keys read from the terminal carry an arrival time (KeyEvent.At); a key
 // Marshal makes itself (a click's key, a test) is a deliberate press.
@@ -54,19 +63,44 @@ type boardTyping struct {
 	// keys counts every key the loop handled (not mouse reports).
 	keys uint64
 	// lastAt and lastRune are the last letter read from the terminal;
-	// lastOff marks that it went to a text field, not to the Board.
+	// lastOff marks that it went to a text field, not to the Board, and
+	// lastNav that it was j or k moving through a list (navigationKey).
 	lastAt   time.Time
 	lastRune rune
 	lastOff  bool
+	lastNav  bool
 	// holdUntil ends the typing hold.
 	holdUntil time.Time
 	// settle is the y or q waiting out keySettle.
 	settle *settledKey
 }
 
-// settledKey is a key that acts once keySettle passed with no letter.
+// settledKey is a key that acts once keySettle passed with no letter: the
+// key count and the place it was pressed on, both unchanged when it acts.
 type settledKey struct {
-	at time.Time
+	at    time.Time
+	keys  uint64
+	place boardPlace
+}
+
+// boardPlace is what the Board shows: a settled key acts only where it was
+// pressed.
+type boardPlace struct {
+	visible, composing, palette, picker, marshalPicker, inbox, diff bool
+	host, mem, prov, ver, sec, plan, arch                           bool
+	homePage, decisionFocus, decisionRev                            string
+}
+
+// boardPlaceNow is what the Board shows now.
+func (w *Workspace) boardPlaceNow() boardPlace {
+	return boardPlace{
+		visible: w.boardVisible(), composing: w.composing(), palette: w.palette.IsOpen(),
+		picker: w.pickerOpen(), marshalPicker: w.marshalPickerOpen(),
+		inbox: w.inboxView.Confirming(), diff: w.diffViewer.IsOpen(),
+		host: w.hostView.Load(), mem: w.memView.Load(), prov: w.provView.Load(),
+		ver: w.verView.Load(), sec: w.secView.Load(), plan: w.planView.Load(), arch: w.archView.Load(),
+		homePage: w.boardUI.homePage, decisionFocus: w.boardUI.decisionFocus, decisionRev: w.boardUI.decisionRev,
+	}
 }
 
 // keyArm is a question a key asked (stop the run, stop everything, accept):
@@ -88,8 +122,11 @@ func keyTime(event KeyEvent) time.Time {
 	return time.Now()
 }
 
-// countKey counts event as handled.
+// countKey counts event as handled; a mouse press cancels a settling key.
 func (w *Workspace) countKey(event KeyEvent) {
+	if event.Type == KeyMouse && !event.MouseRelease && event.MouseButton&32 == 0 {
+		w.typing.settle = nil
+	}
 	if event.Type == KeyMouse || event.Type == KeyUnknown {
 		return
 	}
@@ -116,6 +153,42 @@ func (w *Workspace) deliberateConfirm(a keyArm, event KeyEvent) bool {
 	}
 	return event.At.Sub(a.at) >= confirmPause
 }
+
+// tooSoonEnter reports whether event failed deliberateConfirm only because
+// it came less than confirmPause after the question: the owner pressed the
+// right key, too quickly, and the footer says so.
+func (w *Workspace) tooSoonEnter(a keyArm, event KeyEvent) bool {
+	return event.Type == KeyEnter && !event.Burst && a.armed && w.typing.keys-a.keys <= 1 &&
+		!event.At.IsZero() && event.At.Sub(a.at) < confirmPause
+}
+
+// tooSoonNote is the footer for an Enter that came too soon: what was not
+// done, and how to do it.
+func tooSoonNote(notDone, again string) string {
+	return "That Enter came too soon, so " + notDone + ". " + again
+}
+
+// keyQuestionOpen reports whether a key asked a question that only a
+// deliberate Enter answers: that Enter is judged by deliberateConfirm,
+// which refuses one that came too soon and says so.
+func (w *Workspace) keyQuestionOpen() bool {
+	if kind, _ := w.quitAsking(); kind != quitAskNone {
+		return true
+	}
+	if w.paletteStop.command != "" || w.boardUI.decisionStop || w.v2PlanArmed() != "" {
+		return true
+	}
+	if w.inboxView.Confirming() && !w.inboxView.WantsText() {
+		return true
+	}
+	g := &w.guard
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.armed
+}
+
+// navigationKey reports whether r moves through a list: j and k.
+func navigationKey(r rune) bool { return r == 'j' || r == 'k' }
 
 // boardTypingApplies reports whether Board keys have the keyboard: the line
 // to the Marshal is closed and no picker, palette or text field is open.
@@ -145,41 +218,63 @@ func (w *Workspace) boardTypingKey(event KeyEvent) bool {
 	}
 	now := event.At
 	stamped := !now.IsZero()
-	typing := false
+	held := stamped && now.Before(g.holdUntil)
+	// typed: the key itself is typed text; held: it only falls in the hold.
+	typed := false
 	switch event.Type {
 	case KeyPaste:
-		typing = true
+		typed = true
 	case KeyRune:
 		if event.Rune == '/' {
 			// / opens the command line, where the text after it goes: a
 			// command typed in one go, or right after text written to the
 			// Marshal, reaches it. Close behind a key the Board took (j/quit)
 			// or inside text typed on the Board (the hold) it is typed.
-			typing = pending != nil || stamped && now.Before(g.holdUntil) ||
+			typed = pending != nil || held ||
 				stamped && !g.lastOff && !g.lastAt.IsZero() && now.Sub(g.lastAt) < typingGap
-			g.lastAt, g.lastRune, g.lastOff = event.At, event.Rune, false
+			g.lastAt, g.lastRune, g.lastOff, g.lastNav = event.At, event.Rune, false, false
 			break
 		}
-		typing = event.Burst || pending != nil
-		if stamped {
-			if now.Before(g.holdUntil) {
-				typing = true
-			}
-			if !g.lastAt.IsZero() {
-				gap := now.Sub(g.lastAt)
-				if event.Rune == ' ' && gap < typingSpaceGap || event.Rune != g.lastRune && gap < typingGap {
-					typing = true
-				}
+		gap := time.Duration(-1)
+		if stamped && !g.lastAt.IsZero() {
+			gap = now.Sub(g.lastAt)
+		}
+		// j or k right behind j or k (or alone) moves through a list; a
+		// Space right behind it is not a word's either.
+		nav := navigationKey(event.Rune) && (g.lastNav || g.lastOff || gap < 0 || gap >= typingSpaceGap)
+		typed = event.Burst || pending != nil
+		if gap >= 0 && !nav && !(event.Rune == ' ' && g.lastNav) {
+			if event.Rune == ' ' && gap < typingSpaceGap || event.Rune != g.lastRune && gap < typingGap {
+				typed = true
 			}
 		}
-		g.lastAt, g.lastRune, g.lastOff = event.At, event.Rune, false
+		if held && !typed && !navigationKey(event.Rune) {
+			// A letter inside the hold is more of the text: it keeps the
+			// hold; j or k there is dropped without extending it.
+			typed = true
+		}
+		g.lastAt, g.lastRune, g.lastOff, g.lastNav = event.At, event.Rune, false, nav
 	case KeyEnter:
-		typing = event.Burst || pending != nil || stamped && now.Before(g.holdUntil)
+		typed = event.Burst || pending != nil
+		// The Enter that ends a word typed on the Board: close behind a
+		// letter the Board took, not j or k. While a key's question is
+		// open, deliberateConfirm judges it instead and says why it was
+		// refused.
+		if stamped && !g.lastOff && !g.lastNav && !g.lastAt.IsZero() && now.Sub(g.lastAt) < typingSpaceGap &&
+			!w.keyQuestionOpen() {
+			typed = true
+		}
 	}
-	if !typing {
+	if !typed && !held {
 		return false
 	}
-	w.typedOnBoard(keyTime(event))
+	if typed {
+		w.typedOnBoard(keyTime(event))
+	} else {
+		// j, k or an Enter inside the hold: dropped, the hold not
+		// extended.
+		w.droppedOnBoard()
+	}
 	return true
 }
 
@@ -187,6 +282,12 @@ func (w *Workspace) boardTypingKey(event KeyEvent) bool {
 // typingHold, cancels every question a key asked, and says so.
 func (w *Workspace) typedOnBoard(at time.Time) {
 	w.typing.holdUntil = at.Add(typingHold)
+	w.droppedOnBoard()
+}
+
+// droppedOnBoard drops a key inside the hold: it cancels every question a
+// key asked, and says so.
+func (w *Workspace) droppedOnBoard() {
 	w.typing.settle = nil
 	w.cancelKeyQuestions()
 	w.setOutput(boardTypedNote, false)
@@ -211,13 +312,15 @@ func (w *Workspace) cancelKeyQuestions() {
 }
 
 // settleKey runs act for event once keySettle passed with no letter after
-// it, on the input loop; a key Marshal made itself acts at once.
+// it, on the input loop; a key Marshal made itself acts at once. Any other
+// key (Esc, an arrow, Tab), a click, or a change of what the Board shows in
+// that time cancels it: the key acts only where it was pressed.
 func (w *Workspace) settleKey(event KeyEvent, act func()) {
 	if event.At.IsZero() {
 		act()
 		return
 	}
-	p := &settledKey{at: event.At}
+	p := &settledKey{at: event.At, keys: w.typing.keys, place: w.boardPlaceNow()}
 	w.typing.settle = p
 	keySettleAfter(keySettle, func() {
 		w.postUI(w.workers.context(), func() {
@@ -225,6 +328,9 @@ func (w *Workspace) settleKey(event KeyEvent, act func()) {
 				return
 			}
 			w.typing.settle = nil
+			if w.typing.keys != p.keys || w.boardPlaceNow() != p.place {
+				return
+			}
 			act()
 		})
 	})
@@ -240,8 +346,8 @@ type paletteStop struct {
 // as their keys do (q, s, Enter), so a filter typed into the palette and an
 // Enter never stop anything. Ctrl+X itself stays one key: no text types it.
 var paletteStops = map[string]string{
-	"/quit":     "Stop everything? The Marshal, its chat, every worker and the Web Board end. ⏎ stops everything · any other key stays",
-	"/stop all": "Stop all workers? The Marshal, its chat and the run stay. ⏎ stops them · any other key keeps them",
+	"/quit":     "Stop everything? The Marshal, its chat, every worker and the Web Board end. Wait a moment, then ⏎ stops everything · any other key stays",
+	"/stop all": "Stop all workers? The Marshal, its chat and the run stay. Wait a moment, then ⏎ stops them · any other key keeps them",
 }
 
 // askPaletteStop asks before a stop chosen in the palette with event (its
@@ -266,6 +372,10 @@ func (w *Workspace) handlePaletteStopKey(ctx context.Context, event KeyEvent) (t
 	}
 	w.paletteStop = paletteStop{}
 	if !w.deliberateConfirm(p.arm, event) {
+		if w.tooSoonEnter(p.arm, event) {
+			w.setOutput(tooSoonNote("nothing was stopped", "Choose it in the palette again, then press Enter a moment later."), false)
+			return true, false
+		}
 		w.setOutput("Nothing was stopped.", false)
 		return true, false
 	}

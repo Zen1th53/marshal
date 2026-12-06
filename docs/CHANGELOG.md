@@ -20,7 +20,8 @@
   OpenCode Marshal, and Gemini 4 Neon for an agy Marshal, now also run its
   review, planning and draft turns, not the CLI's own default.
 - **An architecture ordered in the chat can be accepted on the Board.** It now
-  has an Accept architecture card: `o`, then `Enter` twice.
+  has an Accept architecture card: `o`, then `Enter`, and `Enter` again a
+  moment later.
 - **The terminal Accept accepts what you saw.** If the architecture changed
   between the two presses of `Enter` (a new revision, a builder chosen in the
   page, a changed design review), the Accept is refused and you press `Enter`
@@ -28,7 +29,8 @@
   With no review open at the first `Enter` (a card from the Marshal's own
   request to open the architecture), nothing is armed and nothing is
   accepted: the Accept no longer prepares a review itself and approves it
-  unseen. Press `a` to open it, then `Enter` twice.
+  unseen, and the card offers no `Enter` until a review is open. Press `a`
+  to open it, then `Enter`, and `Enter` again a moment later.
 - **The Blocked screen no longer suggests a recursive `chmod`.** For the
   `.marshal` permissions it now prints `chmod 700 .marshal`. A recursive
   `chmod` changed the saved checkpoints and made every rollback fail.
@@ -149,9 +151,16 @@
   only `Enter` as its answer, pressed a moment later: stop everything is `q`,
   `s`, `Enter`; stop the run is `x`, `Enter` (a second `x` no longer stops
   it); an inbox allow or deny is `a` or `d`, then `Enter`; the guard's undo is
-  `u`, `Enter`; and the palette's quit and stop-all-workers ask first. With
-  the Marshal chat open, `q` asks before it ends the chat. `/` still opens
-  the command line when a command is typed in one go.
+  `u`, `Enter`; and the palette's quit and stop-all-workers ask first. An
+  `Enter` that comes too soon says so instead of a bare "Not accepted", and
+  the prompts say to wait a moment. The `Enter` that ends a word typed on
+  the Board is typed too: "do" then `Enter` no longer focuses the paused
+  card with its `o` and runs the card's action. `j` and `k` pressed quickly
+  are navigation, not typing, and never keep the Board's keys locked. A
+  key that acts a moment after you press it no longer acts after `Esc`, an
+  arrow, a click or a change of view. With the Marshal chat open, `q` asks
+  before it ends the chat. `/` still opens the command line when a command
+  is typed in one go.
 - **Enter on a page row shows the row.** On the Run, Inbox and Readiness pages,
   Enter shows the selected task, worker, approval or check in full instead of
   moving the keys to the chat unseen.

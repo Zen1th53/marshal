@@ -278,10 +278,12 @@ func (w *Workspace) architectureDecision(g ownerGate, now time.Time) v2Decision 
 		c.Lines = append(c.Lines, vm.CardLine{Text: architectureAcceptStarts, Tone: vm.ToneMuted})
 	}
 	c.Actions = nil
-	if boardAcceptsArchitecture {
-		label := "accept here (press twice)"
+	// Enter accepts only a review that is open: with none (a card from the
+	// Marshal's own request) the card offers a, not an Accept.
+	if boardAcceptsArchitecture && w.liveArchitectureReview(g) != nil {
+		label := "accept here (Enter, then again a moment later)"
 		if w.v2PlanArmed() == d.key {
-			label = "accept: press Enter again"
+			label = "accept: press Enter again a moment later"
 		}
 		c.Actions = append(c.Actions, vm.Key{Key: "⏎", Label: label})
 	}

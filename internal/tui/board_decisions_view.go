@@ -19,8 +19,9 @@ import (
 // it showed: when the card changes, the pane closes instead of acting on
 // the new one. Enter opens the chat on the Home and acts only here. Keys
 // are routed in this order: the editor, an inbox confirmation, an armed
-// reply or stop, the card's own keys, then the global keys. Enter twice on
-// the architecture card is the owner's Accept (the browser's own).
+// reply or stop, the card's own keys, then the global keys. Enter, then
+// Enter again a moment later, on the architecture card is the owner's
+// Accept (the browser's own).
 
 // The cards decision focus rests on.
 const (
@@ -356,7 +357,11 @@ func decisionPaneLines(d vm.Decision, confirming bool) []string {
 		out = append(out, keyLine(vm.Key{Key: "r", Label: c.Label}, c.ID))
 	}
 	if d.Kind == decisionArchitecture {
-		out = append(out, "Only you accept the architecture: Enter twice accepts it here; a opens the same review in your browser, where Accept does the same.")
+		if slices.ContainsFunc(d.Actions, func(k vm.Key) bool { return k.Key == "⏎" }) {
+			out = append(out, "Only you accept the architecture: Enter, then Enter again a moment later, accepts it here; a opens the same review in your browser, where Accept does the same.")
+		} else {
+			out = append(out, "Only you accept the architecture: no review is open yet, so nothing here accepts it. Press a to open the review in your browser and accept it there, or come back here and press Enter, then Enter again a moment later.")
+		}
 	}
 	if confirming {
 		out = append(out, "", "A confirmation is open: Enter confirms, Esc cancels.")
@@ -406,7 +411,7 @@ func pausedPaneLines(p vm.Paused, rev string, stopArmed bool) []string {
 		out = append(out, keyLine(vm.Key{Key: k.Key, Label: label}, ""))
 	}
 	if stopArmed {
-		out = append(out, "", "Press Enter to stop the run. Any other key cancels.")
+		out = append(out, "", "Press Enter a moment later to stop the run. Any other key cancels.")
 	}
 	out = append(out, "", "Bound to "+rev)
 	if len(p.Tasks) > 0 {

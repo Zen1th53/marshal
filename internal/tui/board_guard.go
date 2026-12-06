@@ -501,6 +501,10 @@ func (w *Workspace) handleGuardKey(event KeyEvent) bool {
 			return true
 		}
 		w.guardDisarm()
+		if w.tooSoonEnter(w.boardUI.guardArm, event) {
+			w.memoryAnswer(tooSoonNote("nothing was undone", "Press u, then Enter a moment later."), false)
+			return true
+		}
 		w.memoryAnswer("Undo cancelled; nothing changed.", false)
 		return true
 	}

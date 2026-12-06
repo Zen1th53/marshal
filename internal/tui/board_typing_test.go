@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -98,17 +99,22 @@ var typingGaps = []time.Duration{0, 90 * time.Millisecond, 300 * time.Millisecon
 // chat open, not on a paused run's card. Before, q opened the quit question
 // and the next s stopped everything; with only the chat open one q quit;
 // and on the paused card x armed the stop and a second x (or Enter) ran it.
+// Typed at up to a key every 600 ms it also runs no card action at all and
+// leaves no palette open (TestTypedWordOfBoardKeysRunsNoCardAction has the
+// short words of Board keys).
 func TestTypedSentencesNeverStopOrQuit(t *testing.T) {
 	type setup struct {
 		name string
-		make func(t *testing.T) (*Workspace, func() string)
+		// make returns the workspace and what it ran: stops only, or (all)
+		// any command.
+		make func(t *testing.T) (*Workspace, func(all bool) string)
 	}
 	setups := []setup{
-		{"work running in tmux", func(t *testing.T) (*Workspace, func() string) {
+		{"work running in tmux", func(t *testing.T) (*Workspace, func(bool) string) {
 			w := quitTestWorkspace(t)
 			log := quitFakeTmux(t, w, `100\t/dev/ttys001\n`)
 			addQuitTestWorker(w)
-			return w, func() string {
+			return w, func(bool) string {
 				got := readLog(t, log)
 				if strings.Contains(got, "kill-") {
 					return "tmux: " + got
@@ -116,7 +122,7 @@ func TestTypedSentencesNeverStopOrQuit(t *testing.T) {
 				return ""
 			}
 		}},
-		{"only the Marshal chat open", func(t *testing.T) (*Workspace, func() string) {
+		{"only the Marshal chat open", func(t *testing.T) (*Workspace, func(bool) string) {
 			w := quitTestWorkspace(t)
 			// A sentence that starts with s writes to the Marshal; its
 			// delivery runs as a worker, stopped with the test so it does
@@ -125,9 +131,9 @@ func TestTypedSentencesNeverStopOrQuit(t *testing.T) {
 			w.tmuxMu.Lock()
 			w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", provider: "codex", paneID: "%3", state: "running"}
 			w.tmuxMu.Unlock()
-			return w, func() string { return "" }
+			return w, func(bool) string { return "" }
 		}},
-		{"paused run, card in focus", func(t *testing.T) (*Workspace, func() string) {
+		{"paused run, card in focus", func(t *testing.T) (*Workspace, func(bool) string) {
 			ran := dvStopRecorder(t)
 			w, _ := dvPausedWorkspace(t)
 			w.terminal = NewTerminal(strings.NewReader(""), &strings.Builder{})
@@ -140,8 +146,8 @@ func TestTypedSentencesNeverStopOrQuit(t *testing.T) {
 			if !dvKey(w, 'o') || w.boardUI.decisionFocus != focusPaused {
 				t.Fatalf("o did not focus the paused card: %q", w.boardUI.decisionFocus)
 			}
-			return w, func() string {
-				if slices.Contains(*ran, "/marshal stop") {
+			return w, func(all bool) string {
+				if slices.Contains(*ran, "/marshal stop") || all && len(*ran) > 0 {
 					return "ran " + strings.Join(*ran, ", ")
 				}
 				return ""
@@ -167,11 +173,18 @@ func TestTypedSentencesNeverStopOrQuit(t *testing.T) {
 					if typeOnBoard(w, c, text, gap) {
 						t.Fatalf("typing %q quit Marshal", text)
 					}
-					if why := stopped(); why != "" {
+					// Up to a key every 600 ms nothing runs at all, except y:
+					// alone for keySettle it is the From-you line's one-key
+					// safe action, by design.
+					all := gap < typingSpaceGap && !(gap >= keySettle && strings.ContainsRune(text, 'y'))
+					if why := stopped(all); why != "" {
 						t.Fatalf("typing %q stopped work: %s", text, why)
 					}
 					if kind, _ := w.quitAsking(); kind == quitAskStopSure {
 						t.Fatalf("typing %q left stop everything armed", text)
+					}
+					if gap < typingSpaceGap && w.palette.IsOpen() {
+						t.Fatalf("typing %q opened the palette", text)
 					}
 				})
 			}
@@ -193,6 +206,7 @@ func TestQuitStopEverythingNeedsADeliberateEnter(t *testing.T) {
 		{"Enter at once", 100 * time.Millisecond, KeyEvent{Type: KeyEnter}, false},
 		{"a letter", 2 * time.Second, runeKey('a'), false},
 		{"s again", 2 * time.Second, runeKey('s'), false},
+		{"Enter 900 ms later", 900 * time.Millisecond, KeyEvent{Type: KeyEnter}, true},
 		{"Enter a moment later", 2 * time.Second, KeyEvent{Type: KeyEnter}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -246,11 +260,15 @@ func TestPausedStopNeedsADeliberateEnter(t *testing.T) {
 		key   KeyEvent
 		after time.Duration
 		stops bool
+		says  string
 	}{
-		{"x again", runeKey('x'), 2 * time.Second, false},
-		{"Enter at once", KeyEvent{Type: KeyEnter}, 200 * time.Millisecond, false},
-		{"Enter in a burst", KeyEvent{Type: KeyEnter, Burst: true}, 2 * time.Second, false},
-		{"Enter a moment later", KeyEvent{Type: KeyEnter}, 2 * time.Second, true},
+		{"x again", runeKey('x'), 2 * time.Second, false, "Run not stopped"},
+		{"Enter at once", KeyEvent{Type: KeyEnter}, 200 * time.Millisecond, false, "That Enter came too soon, so the run was not stopped"},
+		{"Enter in a burst", KeyEvent{Type: KeyEnter, Burst: true}, 2 * time.Second, false, "Typing does nothing"},
+		// Within a second of x, but past confirmPause: the stop's own
+		// question judges it, not the typed-word rule.
+		{"Enter 900 ms later", KeyEvent{Type: KeyEnter}, 900 * time.Millisecond, true, ""},
+		{"Enter a moment later", KeyEvent{Type: KeyEnter}, 2 * time.Second, true, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ran := dvStopRecorder(t)
@@ -270,6 +288,9 @@ func TestPausedStopNeedsADeliberateEnter(t *testing.T) {
 			w.handleTerminalKey(ctx, ev)
 			if got := slices.Contains(*ran, "/marshal stop"); got != tc.stops {
 				t.Fatalf("%s: stopped=%v (ran %q), want %v", tc.name, got, *ran, tc.stops)
+			}
+			if !strings.Contains(dvOutput(w), tc.says) {
+				t.Fatalf("%s: answer %q, want %q", tc.name, dvOutput(w), tc.says)
 			}
 		})
 	}
@@ -429,6 +450,9 @@ func TestPaletteStopAsksFirst(t *testing.T) {
 			if got := w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter, At: at.Add(tc.after)}); got != tc.stops {
 				t.Fatalf("%s: stopped=%v, want %v", tc.name, got, tc.stops)
 			}
+			if !tc.stops && !strings.Contains(quitAnswer(w)+quitOutput(w), "That Enter came too soon") {
+				t.Fatalf("%s: answer %q", tc.name, quitAnswer(w)+quitOutput(w))
+			}
 		})
 	}
 }
@@ -456,5 +480,139 @@ func TestSlashStartsACommandTypedInOneGo(t *testing.T) {
 	w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'h', At: at, Burst: true})
 	if !w.boardTypingKey(KeyEvent{Type: KeyRune, Rune: '/', At: at.Add(50 * time.Millisecond), Burst: true}) {
 		t.Fatal("a / inside typed text was not typed")
+	}
+}
+
+// A short word of keys the Board takes, ended by Enter, runs nothing: o
+// focused the waiting card and the Enter ending the word ran its action
+// ("do" then Enter reassigned a paused run's tasks and resumed it).
+func TestTypedWordOfBoardKeysRunsNoCardAction(t *testing.T) {
+	for _, gap := range []time.Duration{0, 90 * time.Millisecond, 160 * time.Millisecond, 300 * time.Millisecond, 600 * time.Millisecond} {
+		for _, text := range []string{"do\n", "o\n", "d\n", "ok\n", "go\n", "xo\n"} {
+			for _, focused := range []bool{false, true} {
+				name := fmt.Sprintf("%s/%s/focused=%v", gap, strings.TrimSpace(text), focused)
+				t.Run(name, func(t *testing.T) {
+					ran := dvStopRecorder(t)
+					w, _ := dvPausedWorkspace(t)
+					w.terminal = NewTerminal(strings.NewReader(""), &strings.Builder{})
+					w.tmuxMu.Lock()
+					w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", provider: "codex", paneID: "%3", state: "running"}
+					w.tmuxMu.Unlock()
+					dvWaitPaused(t, w)
+					if focused && (!dvKey(w, 'o') || w.boardUI.decisionFocus != focusPaused) {
+						t.Fatalf("o did not focus the paused card: %q", w.boardUI.decisionFocus)
+					}
+					c := newTypingClock(t)
+					c.advance(c.now.Add(5 * time.Second))
+					if typeOnBoard(w, c, text, gap) {
+						t.Fatalf("typing %q quit Marshal", text)
+					}
+					if len(*ran) != 0 {
+						t.Fatalf("typing %q ran %q", text, *ran)
+					}
+				})
+			}
+		}
+	}
+}
+
+// j and k move through a list: one right behind another, or a Space or an
+// Enter right behind them, is not typing, and one inside the hold does not
+// extend it. Before, j then k 120 ms apart locked the Board's keys for a
+// second, and each further key pressed in that second extended it.
+func TestNavigationKeysAreNotTyping(t *testing.T) {
+	at := time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)
+	key := func(r rune, d time.Duration) KeyEvent { return KeyEvent{Type: KeyRune, Rune: r, At: at.Add(d)} }
+	w := quitTestWorkspace(t)
+	for i, ev := range []KeyEvent{key('j', 0), key('k', 120*time.Millisecond), key('j', 200*time.Millisecond), key(' ', 500*time.Millisecond)} {
+		if w.boardTypingKey(ev) {
+			t.Fatalf("navigation key %d (%q) was taken as typing", i, ev.Rune)
+		}
+	}
+	w = quitTestWorkspace(t)
+	w.boardTypingKey(key('j', 0))
+	if w.boardTypingKey(KeyEvent{Type: KeyEnter, At: at.Add(150 * time.Millisecond)}) {
+		t.Fatal("Enter right after j was taken as typing")
+	}
+
+	// A word that ends in k is still a word: its Enter is typed.
+	w = quitTestWorkspace(t)
+	w.boardTypingKey(key('o', 0))
+	w.boardTypingKey(key('k', 300*time.Millisecond))
+	if !w.boardTypingKey(KeyEvent{Type: KeyEnter, At: at.Add(600 * time.Millisecond)}) {
+		t.Fatal("the Enter ending \"ok\" was not typed")
+	}
+
+	// Typed text holds the keys for typingHold after the last typed
+	// letter; j and k inside it are dropped and do not extend it.
+	w = quitTestWorkspace(t)
+	w.boardTypingKey(key('h', 0))
+	if !w.boardTypingKey(key('e', 50*time.Millisecond)) {
+		t.Fatal("a letter right behind another was not typed")
+	}
+	hold := w.typing.holdUntil
+	for _, d := range []time.Duration{300, 500, 700, 900} {
+		if !w.boardTypingKey(key('j', d*time.Millisecond)) {
+			t.Fatalf("j at %dms inside the hold was not dropped", d)
+		}
+	}
+	if !w.typing.holdUntil.Equal(hold) {
+		t.Fatalf("j inside the hold extended it from %v to %v", hold, w.typing.holdUntil)
+	}
+	if w.boardTypingKey(key('j', 1100*time.Millisecond)) {
+		t.Fatal("j after the hold ended was still dropped")
+	}
+	// A letter inside the hold is more text: it extends it.
+	w = quitTestWorkspace(t)
+	w.boardTypingKey(key('h', 0))
+	w.boardTypingKey(key('e', 50*time.Millisecond))
+	w.boardTypingKey(key('l', 600*time.Millisecond))
+	if want := at.Add(1600 * time.Millisecond); !w.typing.holdUntil.Equal(want) {
+		t.Fatalf("a letter inside the hold left it at %v, want %v", w.typing.holdUntil, want)
+	}
+}
+
+// A settled key acts only where it was pressed: any other key in
+// keySettle (Esc, an arrow), a click, or a change of what the Board shows
+// cancels it. Before, q then Esc still quit.
+func TestSettledKeyCancelledByAnyKeyOrMove(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name string
+		then func(w *Workspace, at time.Time)
+	}{
+		{"Esc", func(w *Workspace, at time.Time) { w.handleTerminalKey(ctx, KeyEvent{Type: KeyEsc, At: at}) }},
+		{"an arrow", func(w *Workspace, at time.Time) { w.handleTerminalKey(ctx, KeyEvent{Type: KeyDown, At: at}) }},
+		{"a click", func(w *Workspace, at time.Time) {
+			w.handleTerminalKey(ctx, KeyEvent{Type: KeyMouse, MouseButton: 0, MouseColumn: 1, MouseRow: 1, At: at})
+		}},
+		{"another page", func(w *Workspace, at time.Time) { w.boardUI.homePage = "run" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := quitTestWorkspace(t)
+			c := newTypingClock(t)
+			at := c.now.Add(time.Second)
+			c.advance(at)
+			if w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'q', At: at}) {
+				t.Fatal("q quit at once")
+			}
+			at = at.Add(100 * time.Millisecond)
+			c.advance(at)
+			tc.then(w, at)
+			c.advance(at.Add(2 * time.Second))
+			if w.commandExitRequested() {
+				t.Fatalf("q then %s quit", tc.name)
+			}
+		})
+	}
+	// Alone, q still quits once keySettle passed.
+	w := quitTestWorkspace(t)
+	c := newTypingClock(t)
+	at := c.now.Add(time.Second)
+	c.advance(at)
+	w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'q', At: at})
+	c.advance(at.Add(2 * time.Second))
+	if !w.commandExitRequested() {
+		t.Fatal("a lone q did not quit")
 	}
 }

@@ -11,7 +11,7 @@ import (
 )
 
 // The owner's Accept of the architecture, given on the Board's architecture
-// card (o, then Enter twice). It is the browser's Accept, not a copy of it:
+// card (o, then Enter, and Enter again a moment later). It is the browser's Accept, not a copy of it:
 // the review page's own approve action runs in process
 // (ArchitectureReviewSession.Accept), so the same checks refuse it, the same
 // hooks record the owner's instruction for the pending project contract and
@@ -23,11 +23,11 @@ const architectureAccepting = "Accepting the architecture…"
 
 // architectureNotShown answers Enter on an architecture card with no review
 // open: there is nothing shown to accept.
-const architectureNotShown = "No architecture review is open, so nothing here can be accepted yet: press a to open it, read it, then press Enter twice."
+const architectureNotShown = "No architecture review is open, so nothing here can be accepted yet: press a to open it, read it, then press Enter, and Enter again a moment later."
 
 // errArchitectureNotShown refuses an Accept that was not armed on an open
 // review.
-var errArchitectureNotShown = errors.New("no architecture review was open when you pressed Enter, so nothing was accepted; press a to open it, then Enter twice")
+var errArchitectureNotShown = errors.New("no architecture review was open when you pressed Enter, so nothing was accepted; press a to open it, then Enter, and Enter again a moment later")
 
 // architectureSessionAccept runs the review's own Accept, bound to shown
 // when the owner armed it on an open review; tests replace it.
@@ -47,10 +47,10 @@ type armedArchitecture struct {
 	shown   app.ArchitectureView
 }
 
-// armArchitecture captures what the open review for gate g shows now, nil
-// when none is open: the second Enter accepts exactly that, and a revision
-// or builder change in between is refused rather than accepted unseen.
-func (w *Workspace) armArchitecture(g ownerGate) *armedArchitecture {
+// liveArchitectureReview is the live review for gate g, nil when none is
+// open: only then can Enter on its card arm the Accept. It is read, never
+// made, and cheap enough for every paint of the card.
+func (w *Workspace) liveArchitectureReview(g ownerGate) *app.ArchitectureReviewSession {
 	w.mu.RLock()
 	m := w.marshal
 	w.mu.RUnlock()
@@ -67,6 +67,17 @@ func (w *Workspace) armArchitecture(g ownerGate) *armedArchitecture {
 	case <-s.Done:
 		return nil
 	default:
+	}
+	return s
+}
+
+// armArchitecture captures what the open review for gate g shows now, nil
+// when none is open: the second Enter accepts exactly that, and a revision
+// or builder change in between is refused rather than accepted unseen.
+func (w *Workspace) armArchitecture(g ownerGate) *armedArchitecture {
+	s := w.liveArchitectureReview(g)
+	if s == nil {
+		return nil
 	}
 	shown, ok := architectureSessionShown(s)
 	if !ok {

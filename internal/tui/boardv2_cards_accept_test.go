@@ -22,16 +22,16 @@ func TestArchitectureCardOffersAcceptAndShowsTheLink(t *testing.T) {
 	displaySeams(t, "darwin", nil)
 	w := architectureWorkspace(t)
 	waitCards(t, w, "the sketch", sketched)
-	withArchitectureLink(w)
+	withShownArchitecture(t, w)
 	d := cardsFrame(w).Decision
 	if d == nil || d.Link != fixtureArchitectureLink {
 		t.Fatalf("a desktop card hides the link: %+v", d)
 	}
-	if got := keyNames(d.Actions); !slices.Equal(got, []string{"⏎ accept here (press twice)", "a open in browser", "c copy link", "k comment"}) {
+	if got := keyNames(d.Actions); !slices.Equal(got, []string{"⏎ accept here (Enter, then again a moment later)", "a open in browser", "c copy link", "k comment"}) {
 		t.Fatalf("actions %q", got)
 	}
 	lines := strings.Join(decisionPaneLines(*d, false), "\n")
-	for _, want := range []string{"Review link: " + fixtureArchitectureLink, "Enter twice accepts it here"} {
+	for _, want := range []string{"Review link: " + fixtureArchitectureLink, "Enter, then Enter again a moment later, accepts it here"} {
 		if !strings.Contains(lines, want) {
 			t.Fatalf("pane misses %q:\n%s", want, lines)
 		}
