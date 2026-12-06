@@ -5991,8 +5991,8 @@
     },
     {
       "path": "internal/archconform/resolvejs_scan.go",
-      "sha256": "83ca6a4102cc2f524f39b9f42d6dd7e97fa09641144492f3f9c7cd54ef04f653",
-      "bytes": 8891
+      "sha256": "55d325c7d78a56e7cbef622f0d644e3fbb5002a9b24017a1605c51af1d8c79ea",
+      "bytes": 8930
     },
     {
       "path": "internal/archconform/resolvejs_test.go",
@@ -6021,7 +6021,7 @@
     },
     {
       "path": "internal/archconform/resolvepy_dynamic.go",
-      "sha256": "5a752d136648736e4fca1f4d7d9ca1713d9b637034b2d51720be079887c6e15a",
+      "sha256": "cfdbf72f1802de39ab6931490227c01a93c8cfea0420e9d02ce12ccf8620c7f8",
       "bytes": 13601
     },
     {

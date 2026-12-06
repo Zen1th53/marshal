@@ -480,7 +480,7 @@ func pyDecodeString(raw string, out *strings.Builder) bool {
 				return false
 			}
 			value, err := strconv.ParseUint(body[i+1:i+width+1], 16, 32)
-			if err != nil || !utf8.ValidRune(rune(value)) || value > utf8.MaxRune {
+			if err != nil || value > utf8.MaxRune || !utf8.ValidRune(rune(value)) {
 				return false
 			}
 			out.WriteRune(rune(value))

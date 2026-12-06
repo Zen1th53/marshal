@@ -345,5 +345,8 @@ func jsHexEscape(s string, i int) (rune, int, bool) {
 		return 0, len(s), false
 	}
 	n, err := strconv.ParseUint(s[hex:end], 16, 32)
-	return rune(n), finish, err == nil && n <= utf8.MaxRune
+	if err != nil || n > utf8.MaxRune {
+		return 0, finish, false
+	}
+	return rune(n), finish, true
 }
