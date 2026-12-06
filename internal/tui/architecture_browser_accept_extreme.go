@@ -96,7 +96,7 @@ func (w *Workspace) askMarshalForProjectSummary() bool {
 	if w.sayPane() == "" && !w.nativeChatShown() {
 		return false
 	}
-	w.noticeToMarshal(w.workers.context(), projectSummaryRequest)
+	w.ownerNoticeToMarshal(w.workers.context(), projectSummaryRequest)
 	return true
 }
 
@@ -112,7 +112,7 @@ func (w *Workspace) wakeMarshalAfterAccept() {
 	if w.sayPane() == "" && !w.nativeChatShown() {
 		return
 	}
-	w.noticeToMarshal(w.workers.context(), browserAcceptNudge)
+	w.ownerNoticeToMarshal(w.workers.context(), browserAcceptNudge)
 }
 
 // browserContractChanged refuses an Accept of a page built from a contract

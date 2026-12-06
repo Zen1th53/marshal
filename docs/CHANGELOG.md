@@ -4,6 +4,12 @@
 
 ### Fixed
 
+- **Manual no longer types setting changes into the chat (default
+  edition).** A changed setting or execution preference started a model turn
+  you did not type (in the provider's terminal such a turn counts as yours). It
+  now goes only to the Activity and the Marshal's inbox; no runtime notice
+  reaches a Manual chat. Requests from the architecture page are still
+  forwarded.
 - **A Manual build with an unchecked worker provider says so (default
   edition).** The build still starts with no check first, and the Activity
   now names the provider that runs unchecked and how to check it.

@@ -145,6 +145,11 @@ func (w *Workspace) afterPlanImported(runID string, tasks int) string {
 // Without an open chat the inbox note waits for the Marshal's next turn.
 // draftTell replaces the delivery in tests.
 func (w *Workspace) tellMarshal(text string) {
+	if w.manualChatFree(context.Background()) {
+		// Manual (default edition): nothing typed into the owner's chat
+		// on the runtime's own initiative (noticeToMarshal).
+		return
+	}
 	if w.draftTell != nil {
 		w.draftTell(text)
 		return

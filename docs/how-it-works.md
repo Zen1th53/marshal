@@ -113,8 +113,10 @@ In Manual (default edition) MARSHAL also types nothing into the chat on its
 own: no plan-only guard watches your or the chat's edits and commits, no
 decision request or JSON is sent to the chat (requests the runtime does not
 settle itself wait in the Board inbox), a reopened run with a hand-in waits for
-your review command, and closing a run shows only the What next card on the
-Board. In the docked chat a notice that arrives while your turn is running
+your review command, closing a run shows only the What next card on the
+Board, and a setting or execution-preference change is noted in the Activity
+and the Marshal's inbox, not typed as a chat turn. Only what you ask for on the
+architecture page is forwarded to the chat. In the docked chat a notice that arrives while your turn is running
 waits for that turn to end. Switching the work mode restarts an open chat;
 Manual starts it without Marshal's read-only launch settings, and Auto starts
 it confined again. The governed edition keeps the read-only Marshal chat and

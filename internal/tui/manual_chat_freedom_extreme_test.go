@@ -14,6 +14,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/permission"
+	"github.com/Zen1th53/marshal/internal/store"
 )
 
 // claudeArgsConfined reports Marshal's read-only Claude settings on argv.
@@ -329,7 +330,7 @@ func TestManualNoticeWaitsForTheOwnersTurn(t *testing.T) {
 	if err := w.sendNativeTurn(ctx, tr, owner); err != nil {
 		t.Fatal(err)
 	}
-	w.noticeToMarshal(ctx, "The owner accepted the architecture in the browser.")
+	w.ownerNoticeToMarshal(ctx, "The owner accepted the architecture in the browser.")
 	if !w.marshalTurnFromOwner() || len(tr.sent()) != 1 {
 		t.Fatalf("a notice took over the owner's running turn: owner=%v sent=%d", w.marshalTurnFromOwner(), len(tr.sent()))
 	}
@@ -374,4 +375,45 @@ func TestManualDecisionRequestGoesToTheBoard(t *testing.T) {
 	if pending != 0 {
 		t.Fatalf("Manual decision request is waiting for the Marshal: %d", pending)
 	}
+}
+
+// In Manual MARSHAL types no turn of its own into the chat: a setting
+// change, an execution-preference change or any other runtime notice stays
+// in the Activity and the inbox. What the owner asked for on the
+// architecture page is still forwarded. Auto still tells the chat.
+func TestManualTypesNoRuntimeTurnIntoTheChat(t *testing.T) {
+	w, _ := receiptTestWorkspace(t, "SESSION-manual-no-runtime-turn")
+	ctx := t.Context()
+	var told []string
+	w.draftTell = func(s string) { told = append(told, s) }
+	change := store.SettingChange{ID: "chg-1", Revision: 3, Key: "global-cap", Old: "2", New: "3", Actor: "owner"}
+	w.publishSettingChange(change)
+	w.tellMarshal("Execution preference updated: Standard.")
+	if len(told) != 2 {
+		t.Fatalf("Auto: runtime notices = %q", told)
+	}
+	setWorkModeQuietly(t, w, marshal.WorkModeManual)
+	told = nil
+	change.ID, change.Revision = "chg-2", 4
+	w.publishSettingChange(change)
+	w.tellMarshal("Execution preference updated: Standard.")
+	if len(told) != 0 {
+		t.Fatalf("Manual: runtime notices typed into the chat: %q", told)
+	}
+	tr := &textTransport{}
+	w.chat.mu.Lock()
+	w.chat.tr = tr
+	w.chat.mu.Unlock()
+	t.Cleanup(func() {
+		w.chat.mu.Lock()
+		w.chat.tr = nil
+		w.chat.mu.Unlock()
+	})
+	w.noticeToMarshal(ctx, "A runtime notice.")
+	w.commandWG.Wait()
+	if sent := tr.sent(); len(sent) != 0 {
+		t.Fatalf("Manual: a runtime notice reached the chat: %+v", sent)
+	}
+	w.ownerNoticeToMarshal(ctx, architectureRequestNudge)
+	orderWaitFor(t, "the owner's architecture request", func() bool { return len(tr.sent()) == 1 })
 }
