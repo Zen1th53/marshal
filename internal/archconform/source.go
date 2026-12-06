@@ -27,13 +27,16 @@ func blank(b []byte, from, to int) {
 // maskJS masks JavaScript and TypeScript source. ok is false when a block
 // comment or template literal never ends: the rest of the file is then
 // masked, so its imports could not all be read.
-func maskJS(src string) (string, bool) {
+func maskJS(src string) (string, bool) { return maskJSWithJSX(src, false) }
+
+func maskJSWithJSX(src string, jsx bool) (string, bool) {
 	ok := true
 	b := []byte(src)
 	n := len(b)
 	// templates holds, for each open template expression, the brace depth
 	// at which its closing brace returns to the template text.
 	var templates []int
+	var elements []jsxFrame
 	depth := 0
 	prev := byte(0) // last significant code byte
 	word := ""      // last identifier or keyword
@@ -65,8 +68,25 @@ func maskJS(src string) (string, bool) {
 		return n
 	}
 	for i < n {
+		if top := len(elements) - 1; top >= 0 && elements[top].mode != jsxCode {
+			frame := &elements[top]
+			next, done, good := frame.mask(b, i, depth)
+			i = next
+			if done {
+				elements = elements[:top]
+				prev, word = ')', ""
+			} else if frame.mode == jsxCode {
+				depth++
+				prev, word = '{', ""
+			}
+			ok = ok && good
+			continue
+		}
 		c := b[i]
 		switch {
+		case jsx && c == '<' && regexAllowed(prev, word) && jsxStarts(src, i):
+			elements = append(elements, jsxFrame{mode: jsxText})
+			continue
 		case c == '/' && i+1 < n && b[i+1] == '/':
 			j := i
 			for j < n && b[j] != '\n' {
@@ -135,6 +155,11 @@ func maskJS(src string) (string, bool) {
 			depth++
 		case c == '}':
 			depth--
+			if top := len(elements) - 1; top >= 0 && elements[top].braceDepth == depth {
+				elements[top].mode = elements[top].resume
+				i++
+				continue
+			}
 			if k := len(templates); k > 0 && templates[k-1] == depth {
 				templates = templates[:k-1]
 				i = scanTemplate(i + 1)
@@ -155,7 +180,7 @@ func maskJS(src string) (string, bool) {
 		}
 		i++
 	}
-	return string(b), ok && len(templates) == 0
+	return string(b), ok && len(templates) == 0 && len(elements) == 0
 }
 
 func isIdentByte(c byte) bool {

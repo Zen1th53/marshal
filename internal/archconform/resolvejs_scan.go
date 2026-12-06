@@ -11,7 +11,7 @@ func jsMask(ext, text string) (string, bool) {
 	if ext == ".vue" || ext == ".svelte" {
 		return maskScripts(text)
 	}
-	return maskJS(text)
+	return maskJSWithJSX(text, ext == ".tsx" || ext == ".jsx")
 }
 
 func jsSpace(c byte) bool {
