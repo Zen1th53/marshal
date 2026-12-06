@@ -465,6 +465,59 @@ func TestManualTypesNoRuntimeTurnIntoTheChat(t *testing.T) {
 	orderWaitFor(t, "the owner's architecture request", func() bool { return len(tr.sent()) == 1 })
 }
 
+// In Manual, with the chat in the provider's own terminal, a request the
+// owner made on another surface (a to see the architecture, a browser
+// Accept, a request from the architecture page) is not typed into his chat:
+// there it would read as his own turn and start work he did not word. The
+// inbox holds it, and the Activity says the Marshal takes it up when he
+// next speaks to it. Auto still forwards it.
+func TestManualOwnerNoticeIsNotTypedIntoTheProvidersTerminal(t *testing.T) {
+	// An empty tmux server of the test's own: nothing can be pasted.
+	t.Setenv("TMUX_TMPDIR", t.TempDir())
+	t.Setenv("TMUX", "")
+	t.Setenv("TMUX_PANE", "")
+	w, _ := receiptTestWorkspace(t, "SESSION-manual-owner-notice")
+	ctx := t.Context()
+	w.tmuxMu.Lock()
+	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", paneID: "%4242", provider: "claude", state: "working"}
+	w.tmuxMu.Unlock()
+	if w.sayPane() == "" || w.nativeChatShown() {
+		t.Fatal("the fixture's chat is not in the provider's own terminal")
+	}
+	echoes := func() int {
+		w.say.mu.Lock()
+		defer w.say.mu.Unlock()
+		return len(w.say.echo)
+	}
+	setWorkModeQuietly(t, w, marshal.WorkModeManual)
+	for _, text := range []string{projectSummaryRequest, browserAcceptNudge, architectureRequestNudge} {
+		if w.ownerNoticeToMarshal(ctx, text) || echoes() != 0 {
+			t.Fatalf("Manual: %q was typed into the owner's chat", text[:40])
+		}
+	}
+	if w.askMarshalForProjectSummary() {
+		t.Fatal("Manual: the project summary request was typed into the owner's chat")
+	}
+	w.wakeMarshalAfterAccept()
+	if echoes() != 0 {
+		t.Fatal("Manual: the browser Accept nudge was typed into the owner's chat")
+	}
+	told := false
+	for _, n := range w.noteList() {
+		if strings.Contains(n.Text, "Your Accept of the architecture waits in the Marshal's inbox") {
+			told = true
+		}
+	}
+	if !told {
+		t.Fatalf("Manual: the owner was not told the Accept waits for the Marshal's next turn: %+v", w.noteList())
+	}
+	setWorkModeQuietly(t, w, marshal.WorkModeAuto)
+	if !w.ownerNoticeToMarshal(ctx, architectureRequestNudge) || echoes() != 1 {
+		t.Fatal("Auto: the owner's request was not forwarded to the chat")
+	}
+	w.commandWG.Wait()
+}
+
 // In Manual the docked chat's A answer is the provider CLI's own "always
 // allow": later asks for the same tool (a shell command by its first two
 // words) in this chat session are decided without asking again. A Git

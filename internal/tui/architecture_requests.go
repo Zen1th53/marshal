@@ -74,7 +74,9 @@ func (w *Workspace) forwardArchitectureRequest(ctx context.Context, req app.Arch
 		return app.ArchitectureAnswer{}, fmt.Errorf("the request could not reach the Marshal: %w", err)
 	}
 	if w.sayPane() != "" || w.nativeChatShown() {
-		w.ownerNoticeToMarshal(w.workers.context(), architectureRequestNudge)
+		if !w.ownerNoticeToMarshal(w.workers.context(), architectureRequestNudge) && w.manualChatFree(w.workers.context()) {
+			w.RecordActivity(manualNotTypedNote("Your request from the architecture page"))
+		}
 	}
 	select {
 	case answer := <-ch:

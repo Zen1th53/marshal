@@ -159,10 +159,25 @@ func (w *Workspace) noticeToMarshal(ctx context.Context, text string) {
 }
 
 // ownerNoticeToMarshal forwards something the owner just asked for on
-// another surface (the architecture page) to the Marshal chat. It is sent
-// in every mode: it is the owner's own request, worded by the runtime.
-func (w *Workspace) ownerNoticeToMarshal(ctx context.Context, text string) {
-	_ = w.sayAs(ctx, text, true)
+// another surface (the architecture page) to the Marshal chat, worded by
+// the runtime, and reports whether it was sent. The docked chat shows it as
+// a note from the runtime, in every mode. In the default edition's Manual
+// mode it is never typed into the provider's own terminal: there every turn
+// reads as the owner's, and this one is not his words. The Marshal's inbox
+// already holds the request; the caller tells the owner that the Marshal
+// reads it when he next speaks to it.
+func (w *Workspace) ownerNoticeToMarshal(ctx context.Context, text string) bool {
+	if w.manualChatFree(ctx) && !w.nativeChatShown() {
+		return false
+	}
+	return w.sayAs(ctx, text, true) != 0
+}
+
+// manualNotTypedNote is what the owner is told when a request he made on
+// another surface was left in the Marshal's inbox instead of being typed
+// into his Manual chat.
+func manualNotTypedNote(what string) string {
+	return what + " waits in the Marshal's inbox. In Manual, Marshal types nothing into your chat: say so to the Marshal there (for example \"read your inbox\") and it takes it up."
 }
 
 // sayAs returns the message's echo id, 0 when nothing was taken.
