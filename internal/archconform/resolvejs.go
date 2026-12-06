@@ -8,11 +8,6 @@ import (
 // jsIndex is what the tree says about how JavaScript and TypeScript name
 // the project's own code beyond relative paths.
 type jsIndex struct {
-	// aliases are the path alias keys of a root tsconfig.json or
-	// jsconfig.json.
-	aliases []string
-	// roots are the tree's top-level directory names.
-	roots map[string]bool
 	// configByDir maps a directory to its tsconfig.json or jsconfig.json.
 	configByDir map[string]string
 	// configs are the effective configs by file.
@@ -34,36 +29,11 @@ type jsIndex struct {
 }
 
 func (s *Snapshot) readJSIndex() error {
-	s.js = &jsIndex{roots: map[string]bool{}}
-	var configs []string
-	for _, f := range s.files {
-		if !s.scope.Holds(f) {
-			continue
-		}
-		if i := strings.IndexByte(f, '/'); i > 0 {
-			s.js.roots[f[:i]] = true
-		}
-		if f == "tsconfig.json" || f == "jsconfig.json" {
-			configs = append(configs, f)
-		}
-	}
+	s.js = &jsIndex{}
 	if err := s.readJSConfigs(); err != nil {
 		return err
 	}
-	if err := s.readJSWorkspaces(); err != nil {
-		return err
-	}
-	if len(configs) == 0 || s.read == nil {
-		return nil
-	}
-	texts, err := s.read(configs)
-	if err != nil {
-		return err
-	}
-	for _, f := range configs {
-		s.js.aliases = append(s.js.aliases, pathAliases(texts[f])...)
-	}
-	return nil
+	return s.readJSWorkspaces()
 }
 
 // jsSiteMode distinguishes emitted static imports from explicit calls.
@@ -158,12 +128,19 @@ func jsSetTarget(site *Import, target, reason string) {
 // jsResolve decides what one JavaScript or TypeScript specifier names.
 func (s *Snapshot) jsResolve(file, dir string, site *Import, mode jsSiteMode) {
 	spec := site.Spec
-	r := s.jsRequest(file, mode)
-	if c := r.config; c != nil && (c.incomplete || c.moduleSuffixes != nil || jsRelative(spec) && len(c.rootDirs) != 0) {
-		site.Unknown = ReasonJSConfigUnavailable
+	relative := jsRelative(spec)
+	if !relative && (spec == "" || strings.HasPrefix(spec, ".") || strings.HasPrefix(spec, "/") ||
+		strings.Contains(strings.SplitN(spec, "/", 2)[0], ":")) {
+		site.External = true
 		return
 	}
-	if jsRelative(spec) {
+	r := s.jsRequest(file, mode)
+	configUnverified := r.config != nil && (r.config.incomplete || r.config.moduleSuffixes != nil)
+	if relative {
+		if configUnverified || r.config != nil && len(r.config.rootDirs) != 0 {
+			site.Unknown = ReasonJSConfigUnavailable
+			return
+		}
 		var target string
 		if !r.exact() || spec != "." && spec != ".." && !strings.HasSuffix(spec, "/") {
 			target, _ = s.jsPath(path.Join(dir, spec), r)
@@ -171,29 +148,34 @@ func (s *Snapshot) jsResolve(file, dir string, site *Import, mode jsSiteMode) {
 		jsSetTarget(site, target, ReasonMissingTarget)
 		return
 	}
-	if spec == "" || strings.HasPrefix(spec, ".") || strings.HasPrefix(spec, "/") || strings.Contains(strings.SplitN(spec, "/", 2)[0], ":") {
-		site.Unknown = ReasonJSNonRepositoryTarget
-		return
+	target, matched, found := s.jsByConfig(r, spec)
+	if !found && r.config.classic() {
+		target, found = s.jsClassic(dir, spec)
 	}
-	target, matched, ok := s.jsByConfig(r, spec)
-	if !ok && r.config.classic() {
-		target, ok = s.jsClassic(dir, spec)
-	}
-	if ok {
-		jsSetTarget(site, target, ReasonUnresolvedAlias)
+	if found {
+		if configUnverified {
+			site.Unknown = ReasonJSConfigUnavailable
+		} else {
+			jsSetTarget(site, target, ReasonUnresolvedAlias)
+		}
 		return
 	}
 	if strings.HasPrefix(spec, "#") {
 		target, reason := s.jsImportsMap(dir, spec, r)
-		jsSetTarget(site, target, reason)
+		switch {
+		case configUnverified && (matched || target != ""):
+			site.Unknown = ReasonJSConfigUnavailable
+		case target != "" || reason != "":
+			jsSetTarget(site, target, reason)
+		case matched:
+			site.Unknown = ReasonUnresolvedAlias
+		default:
+			site.External = true
+		}
 		return
 	}
-	if jsNodeBuiltin(spec) {
-		site.Unknown = ReasonJSNonRepositoryTarget
-		return
-	}
-	if strings.HasSuffix(spec, "/") {
-		site.Unknown = ReasonUnresolvedAlias
+	if !matched && jsNodeBuiltin(spec) {
+		site.External = true
 		return
 	}
 	name, sub := jsPackageName(spec)
@@ -202,30 +184,32 @@ func (s *Snapshot) jsResolve(file, dir string, site *Import, mode jsSiteMode) {
 		site.Unknown = ReasonJSPackageMetadata
 		return
 	}
-	if pj != nil && pj.Name == name && pj.exports != nil && r.packageExports() {
+	selfReference := pj != nil && pj.Name == name && pj.exports != nil
+	if selfReference && r.packageExports() {
+		if configUnverified {
+			site.Unknown = ReasonJSConfigUnavailable
+			return
+		}
 		target, reason := s.jsPackageExport(scope, pj, sub, r)
 		jsSetTarget(site, target, reason)
 		return
 	}
 	if target, reason := s.jsWorkspace(file, name, sub, r); target != "" || reason != "" {
-		jsSetTarget(site, target, reason)
-		return
-	}
-	if matched {
-		site.Unknown = ReasonUnresolvedAlias
-		return
-	}
-	for _, alias := range s.js.aliases {
-		if prefix, wild := strings.CutSuffix(alias, "*"); wild && prefix != "" && strings.HasPrefix(spec, prefix) || !wild && spec == alias {
-			site.Unknown = ReasonUnresolvedAlias
-			return
+		if configUnverified && target != "" {
+			site.Unknown = ReasonJSConfigUnavailable
+		} else {
+			jsSetTarget(site, target, reason)
 		}
-	}
-	if first, _, nested := strings.Cut(spec, "/"); nested && s.js.roots[first] {
-		site.Unknown = ReasonUnresolvedAlias
 		return
 	}
-	site.Unknown = ReasonJSPackageUnavailable
+	switch {
+	case configUnverified && matched:
+		site.Unknown = ReasonJSConfigUnavailable
+	case matched || selfReference:
+		site.Unknown = ReasonUnresolvedAlias
+	default:
+		site.External = true
+	}
 }
 
 // jsRelative reports whether a specifier names a path relative to the

@@ -64,10 +64,10 @@ func TestJSTsconfigPathsNearestAndExtends(t *testing.T) {
 		"ext/other/a.ts":              "import * as v from 'vscode'\n",
 	}
 	wantTargets(t, jsTargets(t, files, "src/main.ts"), map[string]string{
-		"@app/util": "src/app/util/index.ts", "src/lib": "src/lib.ts", "gone": "?unresolved_alias", "lodash": "?js_package_unavailable",
+		"@app/util": "src/app/util/index.ts", "src/lib": "src/lib.ts", "gone": "?unresolved_alias", "lodash": "external",
 	})
 	wantTargets(t, jsTargets(t, files, "ext/copilot/.dev/x/main.ts"), map[string]string{"vscode": "ext/copilot/shims/vscode.ts"})
-	wantTargets(t, jsTargets(t, files, "ext/other/a.ts"), map[string]string{"vscode": "?js_package_unavailable"})
+	wantTargets(t, jsTargets(t, files, "ext/other/a.ts"), map[string]string{"vscode": "external"})
 }
 
 // Workspace packages resolve declared entry points and real subpaths. An
@@ -132,8 +132,8 @@ func TestJSClassicResolution(t *testing.T) {
 		"cjs/tsconfig.json": `{"extends": "../base.json"}`,
 		"cjs/katex.ts":      "import 'katex'\n",
 	}
-	wantTargets(t, jsTargets(t, files, "nb/katex.ts"), map[string]string{"katex": "nb/katex.ts", "shared": "shared.d.ts", "lodash": "?js_package_unavailable"})
-	wantTargets(t, jsTargets(t, files, "cjs/katex.ts"), map[string]string{"katex": "?js_package_unavailable"})
+	wantTargets(t, jsTargets(t, files, "nb/katex.ts"), map[string]string{"katex": "nb/katex.ts", "shared": "shared.d.ts", "lodash": "external"})
+	wantTargets(t, jsTargets(t, files, "cjs/katex.ts"), map[string]string{"katex": "external"})
 }
 
 // require.resolve and template literals are read; a computed name is a
@@ -178,7 +178,31 @@ func TestJSPackageImportsMap(t *testing.T) {
 		"old/main.ts":       "import '#util'\n",
 	}
 	wantTargets(t, jsTargets(t, files, "pkg/src/main.ts"), map[string]string{
-		"#util": "pkg/src/util.ts", "#lib/a": "pkg/src/lib/a.ts", "#gone": "?unresolved_alias", "#other": "?unresolved_alias",
+		"#util": "pkg/src/util.ts", "#lib/a": "pkg/src/lib/a.ts", "#gone": "?unresolved_alias", "#other": "external",
 	})
 	wantTargets(t, jsTargets(t, files, "old/main.ts"), map[string]string{"#util": "?unresolved_alias"})
+}
+
+func TestJSExternalWithoutRepositoryEvidence(t *testing.T) {
+	// Nest's Babel sample imports rxjs. Copilot's vscode shim does not
+	// apply to sibling extensions.
+	files := map[string]string{
+		"package.json":                               `{"imports":{"#local/*":"./src/*.js"}}`,
+		"sample/09-babel-example/jsconfig.json":      `{"compilerOptions":{"target":"ES6"}}`,
+		"sample/09-babel-example/src/main.js":        "import 'rxjs'\nimport 'stream'\nimport 'node:assert'\nimport 'https://example.org/mod.js'\nimport '#unmapped'\nimport '#local/missing'\nimport 'src/unmapped'\n",
+		"src/other.ts":                               "",
+		"extensions/copilot/tsconfig.json":           `{"compilerOptions":{"paths":{"vscode":["./shim.ts"],"missing/*":["./src/*"]}}}`,
+		"extensions/copilot/shim.ts":                 "",
+		"extensions/copilot/src/a.ts":                "import 'missing/api'\n",
+		"extensions/json-language-features/index.ts": "import 'vscode'\n",
+		"sample/06-mongoose/package.json":            `{"name":"mongoose","dependencies":{"mongoose":"9.0.0"}}`,
+		"sample/06-mongoose/src/cat.schema.ts":       "import { Schema } from 'mongoose';\n",
+	}
+	wantTargets(t, jsTargets(t, files, "sample/09-babel-example/src/main.js"), map[string]string{
+		"rxjs": "external", "stream": "external", "node:assert": "external", "https://example.org/mod.js": "external",
+		"#unmapped": "external", "#local/missing": "?unresolved_alias", "src/unmapped": "external",
+	})
+	wantTargets(t, jsTargets(t, files, "extensions/json-language-features/index.ts"), map[string]string{"vscode": "external"})
+	wantTargets(t, jsTargets(t, files, "sample/06-mongoose/src/cat.schema.ts"), map[string]string{"mongoose": "external"})
+	wantTargets(t, jsTargets(t, files, "extensions/copilot/src/a.ts"), map[string]string{"missing/api": "?unresolved_alias"})
 }

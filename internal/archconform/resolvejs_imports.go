@@ -87,11 +87,11 @@ func (s *Snapshot) jsImportsMap(dir, spec string, r jsRequest) (string, string) 
 		return "", ReasonJSPackageMetadata
 	}
 	if pj == nil || pj.imports == nil {
-		return "", ReasonUnresolvedAlias
+		return "", ""
 	}
 	entry, star, found := orderedMatch(pj.imports, spec)
 	if !found {
-		return "", ReasonUnresolvedAlias
+		return "", ""
 	}
 	if !r.mappedPackages() || r.config != nil && r.config.resolveImports != nil && !*r.config.resolveImports {
 		return "", ReasonUnresolvedAlias
