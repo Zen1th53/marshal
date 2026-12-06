@@ -245,7 +245,13 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		}
 		if after, err := s.Snapshot(ctx, runID); err == nil {
 			if i := taskIndex(after, taskID); i >= 0 && after.Tasks[i].State != marshal.HandedIn {
-				return "", fmt.Errorf("the hand-in of %s was not kept (task is %s)%s; rebuild it with /marshal build %s", taskID, after.Tasks[i].State, workerReason(h), taskID)
+				// Say why it was sent back: a bare "was not kept" left the
+				// owner rebuilding into the same return.
+				why := ""
+				if reason := s.manualReturnReason(ctx, runID, taskID); reason != "" {
+					why = ": " + reason
+				}
+				return "", fmt.Errorf("the hand-in of %s was not kept (task is %s)%s%s; rebuild it with /marshal build %s", taskID, after.Tasks[i].State, why, workerReason(h), taskID)
 			}
 		}
 		next := fmt.Sprintf("Next: review it (%s).", manualNext("review", taskID))

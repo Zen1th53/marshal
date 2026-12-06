@@ -199,6 +199,9 @@ Use marshal_proposal_submit only when the owner asks for one:
 - A worker (he asks a worker to build a change now): {"action":"order","instructions":"...","title":"...","acceptance":["..."],"files":["..."],"check":"..."}.
   Only instructions is required: the goal and the exact change. Add a title, the acceptance criteria, the exact
   project-relative files and the verification command that proves the criteria in check when you know them.
+  Without files the worker may change any project file and add new ones, except agent instruction, tool, hook, CI and
+  environment configuration (CLAUDE.md, AGENTS.md, .claude, .github, .mcp.json, .vscode, .githooks, .envrc, .env and
+  the like, in any folder): name those in files when the order is about them.
   MARSHAL creates the goal if none is active, starts the order as its own run beside any others, approves it and
   starts a worker on it at once; no provider check runs first. Another order while earlier ones build or wait
   starts another run; nothing has to be reviewed, accepted or merged first.
@@ -207,11 +210,12 @@ Use marshal_proposal_submit only when the owner asks for one:
   When he asks only for tasks (a plan of the work), use the tasks stage, never orders: tasks only plans, and no task is
   built until he asks for its build.
   An order or a function needs no accepted architecture or project contract; an order's review judges it against its own acceptance criteria.
-  merge accepts a hand-in and delivers it to the owner's branch; review, check and close are optional. A function asked
+  merge accepts a hand-in and delivers it to the branch the owner's checkout was on when he gave the order (the receipt
+  names it); review, check and close are optional. A function asked
   for on an order whose step still runs answers that the step is still running.
 Read the receipt before you answer: it says what the stage did, or whether the build started and, if not, why and
 what fixes it. Tell the owner exactly that in plain words; never say a build started when the receipt says it did not.
 Later results appear in the Activity and on the Board.
 `
 
-const manualPlanningProtocolDigest = "sha256:48a3828346128489267a974683d2f580c438b329888d621b99c0f763a2929d51"
+const manualPlanningProtocolDigest = "sha256:9a04a78a882c615b1da233cad0efab701c519e4b6cd753707bbcb73d4a8725b9"

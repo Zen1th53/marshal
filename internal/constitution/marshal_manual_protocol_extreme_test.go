@@ -27,7 +27,12 @@ func TestManualProtocolLetsTheChatActDirectly(t *testing.T) {
 		"starts the order as its own run beside any others",
 		"no provider check runs first",
 		"nothing has to be reviewed, accepted or merged first",
-		"merge accepts a hand-in and delivers it to the owner's branch; review, check and close are optional",
+		"merge accepts a hand-in and delivers it to the branch the owner's checkout was on when he gave the order",
+		"review, check and close are optional",
+		// An order without files covers the project, new files too, but
+		// not agent or tool configuration.
+		"Without files the worker may change any project file and add new ones",
+		"name those in files when the order is about them",
 		// Asking for tasks only plans: it never becomes orders that build.
 		"When he asks only for tasks (a plan of the work), use the tasks stage, never orders",
 		"no task is\n  built until he asks for its build",
@@ -41,7 +46,7 @@ func TestManualProtocolLetsTheChatActDirectly(t *testing.T) {
 			t.Errorf("default Manual protocol still forces %q", forced)
 		}
 	}
-	if manualPlanningProtocolDigest != "sha256:48a3828346128489267a974683d2f580c438b329888d621b99c0f763a2929d51" {
+	if manualPlanningProtocolDigest != "sha256:9a04a78a882c615b1da233cad0efab701c519e4b6cd753707bbcb73d4a8725b9" {
 		t.Fatalf("default Manual protocol digest = %s", manualPlanningProtocolDigest)
 	}
 }

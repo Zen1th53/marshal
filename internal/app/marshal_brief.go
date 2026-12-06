@@ -36,7 +36,9 @@ func MarshalTaskBrief(t marshal.Task, bc BriefContext) string {
 			b.WriteString("- " + c + "\n")
 		}
 	}
-	if len(t.Files) > 0 {
+	if t.OpenScope {
+		b.WriteString("You may change any file of the project and add new ones, except MARSHAL's state folder and agent instruction, tool, hook, CI and environment configuration files (such as CLAUDE.md, AGENTS.md, .claude, .github, .mcp.json, .vscode, .githooks, .envrc, .env), at the top level or in any folder. A change to one of those gets your work returned.\n")
+	} else if len(t.Files) > 0 {
 		b.WriteString("You may change only these files: " + strings.Join(t.Files, ", ") + ". A change to any other file gets your work returned.\n")
 	}
 	if len(t.Checks) > 0 {
