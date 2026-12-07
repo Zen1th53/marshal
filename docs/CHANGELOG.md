@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+## 0.6.4
+
+### Added
+
+- **Limits:** live limits for every provider in the Web Board header, Team page and TUI, with source and age; a Refresh limits button; Codex exact limits on demand, at most every five minutes per home, shared across Marshal processes.
+- **Provider checks:** version and sign-in state read automatically.
+
+### Fixed
+
+- Reset windows, per-model Codex buckets, signed-out providers, Team card reasons, and the TUI host sampler.
+- **Manual:** make tasks works standalone; a stale architecture card offers a fresh draft; no unrequested reqs/design ticks.
+
+## 0.6.3
+
+### Fixed
+
+- **Marshal start:** a file touched without a content change no longer stops the Marshal; fresh reads with retries; the full reason shows in Activity, F6 and the Web Board.
+- **Codex stalls:** Marshal answers MCP discovery at once, skips the database writer on close and bounds every wait between Codex and the Board.
+- **Update:** confirming installs the exact release shown, after its SHA-256 check, with telemetry on or off.
+
 ## 0.6.2
 
 ### Added

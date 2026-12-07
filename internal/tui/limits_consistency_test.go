@@ -14,14 +14,16 @@ import (
 // TestLimitsSameQuantityEverywhere: one provider reading (codex, 35% left
 // in its weekly window, as Codex itself reports it) reads the same way in
 // the launch picker, the vitals row, the chat title and the Providers view:
-// as "35% left", never as the 65% used, and the bar shows what is left.
+// as "35% left", never as the 65% used, and the vitals bar shows what is
+// left. The vitals row names the window before the figure ("wk 35% left");
+// the Providers view names it after ("35% left · wk").
 func TestLimitsSameQuantityEverywhere(t *testing.T) {
 	now := vitalsNow
 	codex := usage.Quota{Provider: "codex", Known: true, AsOf: now.Add(-time.Minute),
 		Windows: []usage.Window{{Label: "wk", LeftPercent: 35, ResetsAt: now.Add(2*24*time.Hour + time.Hour)}}}
 	th := NewTheme(ThemeNoColor, true, false)
 
-	left, known, _ := providerLeft(codex)
+	left, known, _ := providerLeft(codex, now)
 	pv := boardVisual{theme: th, now: now}
 	pv.pick = pickerView{cands: []pickerCand{{provider: "codex", left: left, known: known}}, sel: 0}
 	picker := StripANSI(pv.pickerBody(120, 6, 0)[0])
@@ -46,11 +48,11 @@ func TestLimitsSameQuantityEverywhere(t *testing.T) {
 		}
 	}
 	for name, got := range map[string]string{"vitals": vitals} {
-		if !strings.Contains(got, "▓░░ 35% left") {
+		if !strings.Contains(got, "▓░░ wk 35% left") {
 			t.Errorf("%s bar does not show what is left: %q", name, got)
 		}
 	}
-	if !strings.Contains(providers, "▓░░ 35% left · wk") || strings.Contains(providers, "65%") {
+	if !strings.Contains(providers, "35% left · wk") || strings.Contains(providers, "65%") {
 		t.Errorf("Providers view shows the used percent: %s", providers)
 	}
 }
@@ -87,8 +89,10 @@ func TestLimitsUnknownWordAndGlyphs(t *testing.T) {
 
 // TestLimitsStaleReadingSameAgeEverywhere: one codex reading 2 hours old reads
 // "32% left · read 2h ago" in the launch picker, the same age in the Marshal
-// (m) and task (w) pickers that share its candidates, and "(read 2h ago)" in
-// vitals; a reading only 10 minutes old carries no age in any of them.
+// (m) and task (w) pickers that share its candidates, and "Stale · updated
+// 2h00m ago" in vitals; a reading only 10 minutes old carries no age in the
+// pickers, and vitals, which always says how old its reading is, says
+// "updated 10m ago" without "Stale".
 func TestLimitsStaleReadingSameAgeEverywhere(t *testing.T) {
 	installPickerStubs(t, "codex")
 	th := NewTheme(ThemeNoColor, true, false)
@@ -121,15 +125,18 @@ func TestLimitsStaleReadingSameAgeEverywhere(t *testing.T) {
 			if !strings.Contains(m, "32% left · read 2h ago") {
 				t.Errorf("m picker = %q, want the reading's age", m)
 			}
-			if !strings.Contains(vitals, "(read 2h ago)") {
+			if !strings.Contains(vitals, "wk ~32% left ·2d · Stale · updated 2h00m ago") {
 				t.Errorf("vitals = %q, want the reading's age", vitals)
 			}
 			continue
 		}
-		for name, got := range map[string]string{"launch": launch, "m": m, "vitals": vitals} {
+		for name, got := range map[string]string{"launch": launch, "m": m} {
 			if strings.Contains(got, "ago") {
 				t.Errorf("%s shows an age for a 10-minute reading: %q", name, got)
 			}
+		}
+		if !strings.Contains(vitals, "wk 32% left ·2d · updated 10m ago") || strings.Contains(vitals, "Stale") || strings.Contains(vitals, "~") {
+			t.Errorf("vitals for a 10-minute reading = %q, want its age and no Stale mark", vitals)
 		}
 	}
 }

@@ -488,14 +488,13 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 		own := w.manualChatFree(ctx) && !marshalChatArgsConfined(provider, args)
 		args, briefingEnv, dir, err = configureMarshalMCPWith(provider, root, args, briefingEnv, dir, "marshal", "", own)
 		if err == nil && w.isTmuxActive() {
-			args, briefingEnv, dir, err = w.prepareMarshalChatMCP(provider, root, args, briefingEnv, dir)
+			args, briefingEnv, dir, err = w.prepareMarshalChatMCP(ctx, provider, root, args, briefingEnv, dir)
 		}
 		if err != nil {
 			if dir != nil {
 				dir.remove()
 			}
-			w.noteMCPFailure("The Marshal could not start: its MCP connection failed (" + RedactContent(err.Error(), nil) + ").")
-			return "", marshalNotStarted(provider, fmt.Errorf("MCP delivery failed: %w", redactedCause{err}))
+			return "", w.marshalMCPLaunchFailed(provider, err)
 		}
 	}
 	if len(marshalBrief) == 0 {
@@ -522,10 +521,11 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 
 	if len(marshalBrief) > 0 && w.nativeChatWanted() {
 		if !w.isTmuxActive() {
-			args, briefingEnv, dir, err = w.prepareMarshalChatMCP(provider, root, args, briefingEnv, dir)
+			args, briefingEnv, dir, err = w.prepareMarshalChatMCP(ctx, provider, root, args, briefingEnv, dir)
 			if err != nil {
-				w.noteMCPFailure("The Marshal could not start: its MCP connection failed (" + RedactContent(err.Error(), nil) + ").")
-				return "", marshalNotStarted(provider, fmt.Errorf("MCP delivery failed: %w", redactedCause{err}))
+				dir.remove()
+				dir = nil
+				return "", w.marshalMCPLaunchFailed(provider, err)
 			}
 		}
 		out, err := w.launchNativeChat(ctx, provider, root, binary, args, briefingEnv, dir, watch)
@@ -670,6 +670,9 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 	for {
 		select {
 		case runErr := <-done:
+			if runErr == nil && isAuthLoginSubcommand(operatorArgs) {
+				w.providerSignInCompleted(provider)
+			}
 			if err := watch.sync(); err != nil {
 				syncErr = err
 			}

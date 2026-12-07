@@ -12,6 +12,10 @@ import (
 // Repair Git's reciprocal links, which live in the repository metadata outside
 // state. Project files in worktrees and checkpoints are never rewritten.
 func repairWorktrees(root, state string) error {
+	return repairWorktreesContext(context.Background(), root, state)
+}
+
+func repairWorktreesContext(ctx context.Context, root, state string) error {
 	for _, container := range []string{"worktrees", "branches"} {
 		base := filepath.Join(state, container)
 		if _, err := os.Stat(base); os.IsNotExist(err) {
@@ -20,6 +24,9 @@ func repairWorktrees(root, state string) error {
 			return err
 		}
 		err := filepath.WalkDir(base, func(path string, entry fs.DirEntry, walkErr error) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			if walkErr != nil {
 				return walkErr
 			}
@@ -32,7 +39,7 @@ func repairWorktrees(root, state string) error {
 			if entry.IsDir() {
 				return filepath.SkipDir
 			}
-			cmd, err := hostgit.Command(context.Background(), root, "worktree", "repair", filepath.Dir(path))
+			cmd, err := hostgit.Command(ctx, root, "worktree", "repair", filepath.Dir(path))
 			if err != nil {
 				return err
 			}

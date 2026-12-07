@@ -341,7 +341,7 @@ func readProjectContract(ctx context.Context, tx *sql.Tx, project projectcontext
 		return projectcontext.Contract{}, 0, "", err
 	}
 	if storage != project.StorageID || state != "accepted" {
-		return projectcontext.Contract{}, 0, "", projectcontext.Changed("project_context_extreme.go:326")
+		return projectcontext.Contract{}, 0, "", projectcontext.ChangedBecause("project_context_extreme.go:326", "the saved architecture belongs to a different project or is no longer accepted")
 	}
 	var c projectcontext.Contract
 	if err = json.Unmarshal([]byte(raw), &c); err != nil {
@@ -349,7 +349,7 @@ func readProjectContract(ctx context.Context, tx *sql.Tx, project projectcontext
 	}
 	actual, err := c.CanonicalDigest()
 	if err != nil || actual != digest || c.Project != project {
-		return c, 0, "", projectcontext.Changed("project_context_extreme.go:334")
+		return c, 0, "", projectcontext.ChangedBecause("project_context_extreme.go:334", "the saved architecture does not match its accepted project or content")
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT ref_json FROM extreme_project_contract_required_refs WHERE project_id=? AND contract_id=? AND contract_revision=? ORDER BY memory_project_id,memory_id`, project.CanonicalID, c.ID, c.Revision)
 	if err != nil {
@@ -379,7 +379,7 @@ func readProjectContract(ctx context.Context, tx *sql.Tx, project projectcontext
 		expected = []projectcontext.MemoryRef{}
 	}
 	if !reflect.DeepEqual(refs, expected) {
-		return c, 0, "", projectcontext.Changed("project_context_extreme.go:364")
+		return c, 0, "", projectcontext.ChangedBecause("project_context_extreme.go:364", "the saved architecture and its required memory list disagree")
 	}
 	return c, version, digest, nil
 }
@@ -618,18 +618,18 @@ func validateProjectEvidence(ctx context.Context, tx *sql.Tx, r model.MemoryReco
 	for _, id := range r.EvidenceIDs {
 		var typ, state, digest, raw string
 		if err := tx.QueryRowContext(ctx, `SELECT node_type,state,digest,metadata_json FROM evidence_nodes WHERE node_id=?`, id).Scan(&typ, &state, &digest, &raw); err != nil {
-			return projectcontext.Changed("project_context_extreme.go:560")
+			return projectcontext.ChangedBecause("project_context_extreme.go:560", "evidence for a required memory could not be read")
 		}
 		if state != string(evidence.StateStored) && state != string(evidence.StateLinked) {
-			return projectcontext.Changed("project_context_extreme.go:563")
+			return projectcontext.ChangedBecause("project_context_extreme.go:563", "evidence for a required memory is no longer available")
 		}
 		var metadata map[string]string
 		if json.Unmarshal([]byte(raw), &metadata) != nil {
-			return projectcontext.Changed("project_context_extreme.go:567")
+			return projectcontext.ChangedBecause("project_context_extreme.go:567", "evidence for a required memory could not be decoded")
 		}
 		actual, err := evidence.CanonicalDigest(evidence.NodeType(typ), metadata)
 		if err != nil || actual != digest {
-			return projectcontext.Changed("project_context_extreme.go:571")
+			return projectcontext.ChangedBecause("project_context_extreme.go:571", "evidence for a required memory differs from its saved content")
 		}
 	}
 	return nil
@@ -973,7 +973,7 @@ func projectEvidenceFingerprint(ctx context.Context, tx *sql.Tx, r model.MemoryR
 	for _, id := range r.EvidenceIDs {
 		var typ, state, digest string
 		if err := tx.QueryRowContext(ctx, `SELECT node_type,state,digest FROM evidence_nodes WHERE node_id=?`, id).Scan(&typ, &state, &digest); err != nil {
-			return "", projectcontext.Changed("project_context_extreme.go:915")
+			return "", projectcontext.ChangedBecause("project_context_extreme.go:915", "evidence for a required memory could not be read")
 		}
 		proofs = append(proofs, projectcontext.Digest("marshal.project.current-evidence.v1", []string{id, typ, state, digest}))
 	}

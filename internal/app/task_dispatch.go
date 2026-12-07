@@ -143,6 +143,14 @@ func (p *observedTaskProvider) Run(ctx context.Context, request adapter.Request)
 	result, err := p.Adapter.Run(context.WithValue(ctx, providerTurnKey{}, true), request)
 	// Release before recording observations (which use the same SQLite store).
 	execution.AcknowledgeWorkerLaunch(ctx)
+	if err != nil || result.ExitCode != 0 || result.Status == adapter.StatusFailure {
+		failure := openCodeFailure(result.Events)
+		if isProviderAuthFailure(fmt.Sprint(err)+"\n"+string(result.Stderr)+"\n"+string(result.Stdout)) || (failure != nil && isProviderAuthFailure(failure.Message)) {
+			p.runtime.NoteProviderAuthFailure(p.provider)
+		}
+	} else if result.Status == adapter.StatusSuccess {
+		p.runtime.noteProviderSessionSucceeded(p.provider)
+	}
 	if p.provider == "opencode" && (err != nil || result.ExitCode != 0 || result.Status == adapter.StatusFailure) {
 		p.noteOpenCodeLimit(result, err)
 	}

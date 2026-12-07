@@ -72,7 +72,7 @@ func TestAgyAsksForAuthentication(t *testing.T) {
 		return []byte(prompt), context.DeadlineExceeded
 	}
 	now, _ := time.Parse(time.RFC3339, "2026-11-21T16:37:00Z")
-	q := readAgy(now, filepath.Join(t.TempDir(), "seen.json"))
+	q := readAgy(now, filepath.Join(t.TempDir(), "private", "seen.json"))
 	if q.Reason != ReasonNotSignedIn || q.Known || len(q.Windows) != 0 || q.Source() != "not signed in" {
 		t.Fatalf("signed-out agy = %+v", q)
 	}
@@ -82,5 +82,108 @@ func TestAgyAsksForAuthentication(t *testing.T) {
 	// The cached answer says the same, still without the URL.
 	if q2 := readAgy(now.Add(time.Minute), ""); q2.Reason != ReasonNotSignedIn {
 		t.Fatalf("cached = %+v", q2)
+	}
+}
+
+func TestAgyWindowLabelsAndExpiredRows(t *testing.T) {
+	out := "Gemini Models\t5-Hour Limit Remaining\t0.9%\t2026-11-21T16:38:00Z\n" +
+		"Gemini Models\tWeekly Limit Remaining\t20%\t2026-11-28T12:52:41Z\n" +
+		"Gemini Models\tMonthly Model Budget\t32%\t2026-12-01T00:00:00Z\n" +
+		"Gemini Models\tDaily Limit Remaining\t0%\t2026-11-21T16:37:00Z\n" +
+		"Gemini Models\tUnknown Limit\tNaN\t2026-12-01T00:00:00Z\n"
+	now := time.Date(2026, 11, 21, 16, 37, 0, 0, time.UTC)
+	q := Quota{Provider: "agy", Known: true, Windows: parseAgyUsage([]byte(out), now)}
+	if len(q.Windows) != 4 || q.Windows[3].Known() || q.Windows[0].Label != "Gemini 5h" || q.Windows[0].LeftShown() != "0.9" ||
+		q.Windows[1].Label != "Gemini wk" {
+		t.Fatalf("parsed windows = %+v", q.Windows)
+	}
+	windows, ok := q.ModelWindows("gemini-4-neon-high")
+	if !ok || len(windows) != 4 || windows[3].Known() {
+		t.Fatalf("model windows = %+v", windows)
+	}
+	if family, kind := SplitLabel(windows[2].Label); family != "Gemini" || kind != "Monthly Model Budget" {
+		t.Fatalf("unfamiliar window label = %q, split as %q / %q", windows[2].Label, family, kind)
+	}
+}
+
+func TestAgyCachedReadingsBlankExpiredWindows(t *testing.T) {
+	t.Setenv("MARSHAL_NO_USAGE_PROBES", "")
+	modelsLister, usageLister := agyModelsLister, agyUsageLister
+	t.Cleanup(func() { agyModelsLister, agyUsageLister = modelsLister, usageLister; resetAgyOffer() })
+	resetAgyOffer()
+	agyModelsLister = agyListing("gemini-4-neon-high")
+	now := time.Date(2026, 11, 21, 16, 37, 0, 0, time.UTC)
+	short, long := now.Add(30*time.Second), now.Add(time.Minute)
+	reads := 0
+	agyUsageLister = func(context.Context) ([]byte, error) {
+		reads++
+		return fmt.Appendf(nil, "Gemini Models\tFive Hour Limit\t0.9%%\t%s\nGemini Models\tWeekly Limit\t64%%\t%s\n",
+			short.Format(time.RFC3339), long.Format(time.RFC3339)), nil
+	}
+	seen := filepath.Join(t.TempDir(), "private", "seen.json")
+	if q := ReadAgy(now, seen); !q.Known || len(q.Windows) != 2 {
+		t.Fatalf("initial reading = %+v", q)
+	}
+	wantWeekly := func(q Quota, ok bool) {
+		t.Helper()
+		if !ok || !q.Known || !q.AsOf.Equal(now) || len(q.Windows) != 2 || q.Windows[0].Known() || q.Windows[1].Label != "Gemini wk" || !q.Windows[1].Known() {
+			t.Fatalf("after the short reset = %+v (ok %v)", q, ok)
+		}
+	}
+	wantWeekly(CachedAgy(short, seen))
+	wantWeekly(ReadAgy(short, seen), true)
+	if q := ReadAgy(long, seen); q.Known || len(q.Windows) != 2 || reads != 1 {
+		t.Fatalf("after both resets = %+v, %d live reads", q, reads)
+	}
+	resetAgyOffer()
+	wantWeekly(CachedAgy(short, seen))
+	if q, ok := CachedAgy(long, seen); !ok || q.Known || len(q.Windows) != 2 {
+		t.Fatalf("persisted quota survived both resets = %+v (ok %v)", q, ok)
+	}
+}
+
+func TestCachedAgyDoesNotWaitDuringCLIRefresh(t *testing.T) {
+	resetAgyOffer()
+	t.Cleanup(resetAgyOffer)
+	at := time.Date(2026, 11, 8, 12, 0, 0, 0, time.UTC)
+	agyUsage.Lock()
+	agyUsage.at = at
+	agyUsage.windows = []Window{{Label: "Gemini 5h", LeftPercent: 42, ResetsAt: at.Add(time.Hour)}}
+	agyUsage.Unlock()
+
+	old := agyUsageLister
+	t.Cleanup(func() { agyUsageLister = old })
+	started, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	agyUsageLister = func(context.Context) ([]byte, error) {
+		close(started)
+		<-release
+		return nil, nil
+	}
+	go func() {
+		defer close(done)
+		_, _, _ = agyUsageWindows(t.Context(), at.Add(3*time.Minute))
+	}()
+	defer func() {
+		close(release)
+		<-done
+	}()
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("agy refresh did not start")
+	}
+
+	got := make(chan Quota, 1)
+	go func() {
+		q, _ := CachedAgy(at.Add(3*time.Minute), "")
+		got <- q
+	}()
+	select {
+	case q := <-got:
+		if !q.Known || len(q.Windows) != 1 || q.Windows[0].LeftPercent != 42 {
+			t.Fatalf("cached agy limits = %+v", q)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("cached agy limits waited for the CLI")
 	}
 }

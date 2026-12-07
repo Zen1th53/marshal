@@ -46,12 +46,12 @@ type tuiReport struct {
 	report    bugreport.Report
 	security  bool
 	previewed []byte
-	// confirm is "g" or "c" while that step waits for its confirm; any
-	// other command clears it.
-	confirm string
+	// Only the command immediately following this offer can confirm it.
+	confirm         string
+	confirmSequence uint64
 }
 
-func (h *CommandHandler) handleReport(ctx context.Context, args []string) (string, error) {
+func (h *CommandHandler) handleReport(ctx context.Context, args []string, sequence uint64) (string, error) {
 	step := ""
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		step = strings.ToLower(args[0])
@@ -68,6 +68,9 @@ func (h *CommandHandler) handleReport(ctx context.Context, args []string) (strin
 		return reportTUIUsage, nil
 	}
 	wanted := pending.confirm
+	if pending.confirmSequence+1 != sequence {
+		wanted = ""
+	}
 	pending.confirm = ""
 	var current []byte
 	var changedPreview strings.Builder
@@ -97,6 +100,7 @@ func (h *CommandHandler) handleReport(ctx context.Context, args []string) (strin
 		}
 		if !confirmed || wanted != "g" {
 			pending.confirm = "g"
+			pending.confirmSequence = sequence
 			return changedPreview.String() + reportbuild.IssueDisclosure(parsed.ID) + "\nType /report g confirm to open the issue form in your browser. Any other command cancels.", nil
 		}
 		answer := fmt.Sprintf("Issue form:\n  %s\nAttach:\n  %s", link, pending.path)
@@ -110,6 +114,7 @@ func (h *CommandHandler) handleReport(ctx context.Context, args []string) (strin
 	case "c":
 		if !confirmed || wanted != "c" {
 			pending.confirm = "c"
+			pending.confirmSequence = sequence
 			return changedPreview.String() + reportbuild.CopyWarning + "\nType /report c confirm to copy it. Any other command cancels.", nil
 		}
 		write := reportClipboard

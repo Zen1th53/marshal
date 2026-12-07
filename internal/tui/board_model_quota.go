@@ -2,6 +2,7 @@ package tui
 
 import (
 	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/usage"
 )
@@ -10,30 +11,50 @@ import (
 // model of a provider, from the last local reading, and whether it is known.
 // For a provider with one limit per model family (agy) it is the family's
 // most-constrained known window; for any other provider the same figure as
-// providerLeft. A model no family covers is unknown, so the dispatcher keeps
-// its provider-level rule for it.
-func (w *Workspace) providerModelLeft(provider, model string) (int, bool) {
-	qs, ok := w.usageQuotas()
-	if !ok {
-		return 0, false
+// providerLeft. When a matching bucket has reset, scoped distinguishes it
+// from a model whose provider-level quota still applies.
+func (w *Workspace) providerModelLeft(provider, model string) (left int, known, scoped bool) {
+	qs, _ := w.usageQuotas()
+	q, _ := activeQuota(qs, provider)
+	q = w.quotaAfterAuth(q)
+	if win, ok := q.ModelBindingAt(model, time.Now()); ok {
+		return usageLeft(win), true, q.HasModelSpecificWindows(model)
 	}
-	return modelLeftIn(qs, provider, model)
+	return 0, false, q.HasModelSpecificWindows(model)
 }
 
-// modelLeftIn is providerModelLeft on a reading.
-func modelLeftIn(qs []usage.Quota, provider, model string) (int, bool) {
-	key := quotaProviderKey(provider)
-	for _, q := range qs {
-		if q.Provider != key {
-			continue
-		}
-		win, known := q.ModelBinding(model)
-		if !known {
-			return 0, false
-		}
+// modelLeftIn is providerModelLeft on a reading at now: a window that has
+// reset by now no longer counts.
+func modelLeftIn(qs []usage.Quota, provider, model string, now time.Time) (int, bool) {
+	q, _ := activeQuota(qs, provider)
+	if win, known := q.ModelBindingAt(model, now); known {
 		return usageLeft(win), true
 	}
 	return 0, false
+}
+
+// activeQuota selects the default account when present and otherwise the
+// first account the Board, auto-resume and dispatch can all use.
+func activeQuota(qs []usage.Quota, provider string) (usage.Quota, bool) {
+	key := quotaProviderKey(provider)
+	var selected usage.Quota
+	found := false
+	for _, q := range qs {
+		if q.Provider == key && (!found || q.Account == "") {
+			selected, found = q, true
+		}
+	}
+	return selected, found
+}
+
+func (w *Workspace) quotaAfterAuth(q usage.Quota) usage.Quota {
+	if q.Provider != "codex" {
+		return q
+	}
+	w.mu.RLock()
+	rt := w.runtime
+	w.mu.RUnlock()
+	return quotaAfterCodexAuth(q, rt.ProviderCheckSnapshot("codex"), time.Now())
 }
 
 // quotaProviderKey is a worker or provider name as the limits reader names it.

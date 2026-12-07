@@ -3,6 +3,7 @@ package usage
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,20 +16,14 @@ import (
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
-// agy writes no quota figures locally and its CLI reports none, but it drops
-// a model family from `agy models` while that family's quota is spent (the
-// Gemini 4 family vanished, Flash, Claude and GPT-OSS stayed). The offer is
-// therefore the most exact thing that can be said: which families can run
-// now, and which ones that this account had before are gone.
-
 // ModelGroup is one family of models agy offers.
 type ModelGroup struct {
 	Name    string
 	Offered bool
 }
 
-// agyOfferEvery bounds how often `agy models` runs.
-const agyOfferEvery = 2 * time.Minute
+// AgyQuotaEvery is the minimum interval between agy CLI quota reads.
+const AgyQuotaEvery = 2 * time.Minute
 
 var agyOffer struct {
 	sync.Mutex
@@ -45,11 +40,9 @@ var agyUsageLister = func(ctx context.Context) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, path, "-p", "/usage")
-	cmd.Env = append(os.Environ(), "NO_COLOR=1", "TERM=dumb", "CI=1")
 	// Both streams: a signed-out agy asks for authentication on either and
 	// then waits until the bound; what it printed is still returned.
-	return workerlaunch.CombinedOutput(cmd)
+	return workerlaunch.ReadProvider(ctx, nil, true, path, "-p", "/usage")
 }
 
 // parseAgyUsage reads agy's /usage records into windows labelled by group
@@ -62,7 +55,7 @@ func parseAgyUsage(out []byte, now time.Time) []Window {
 			continue
 		}
 		pct, err := strconv.ParseFloat(strings.TrimSuffix(strings.TrimSpace(f[2]), "%"), 64)
-		if err != nil || pct < 0 || pct > 100 {
+		if err != nil || math.IsNaN(pct) || pct < 0 || pct > 100 {
 			continue
 		}
 		resets, err := time.Parse(time.RFC3339, strings.TrimSpace(f[3]))
@@ -71,17 +64,23 @@ func parseAgyUsage(out []byte, now time.Time) []Window {
 		}
 		group := strings.TrimSuffix(strings.TrimSpace(f[0]), " Models")
 		group = strings.TrimSuffix(group, " models")
-		kind := "wk"
-		if strings.Contains(strings.ToLower(f[1]), "five hour") {
-			kind = "5h"
-		}
-		w := Window{Label: group + " " + kind, LeftPercent: pct}
-		if resets.After(now) {
-			w.ResetsAt = resets
-		}
-		windows = append(windows, w)
+		windows = append(windows, Window{Label: agyWindowLabel(group, strings.TrimSpace(f[1])), LeftPercent: pct, ResetsAt: resets})
 	}
-	return windows
+	return liveAgyWindows(windows, now)
+}
+
+func agyWindowLabel(group, label string) string {
+	kind := strings.ToLower(strings.Join(strings.Fields(strings.ReplaceAll(label, "-", " ")), " "))
+	kind = strings.TrimPrefix(kind, strings.ToLower(group)+" ")
+	kind = strings.TrimSuffix(strings.TrimSuffix(kind, " remaining"), " limit")
+	switch kind {
+	case "5h", "5 hour", "five hour":
+		return group + " 5h"
+	case "wk", "week", "weekly", "7 day", "seven day":
+		return group + " wk"
+	default:
+		return group + windowLabelSeparator + label
+	}
 }
 
 // agyModelsLister runs `agy models`; tests replace it.
@@ -90,9 +89,7 @@ var agyModelsLister = func(ctx context.Context) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, path, "models")
-	cmd.Env = append(os.Environ(), "NO_COLOR=1", "TERM=dumb", "CI=1")
-	return workerlaunch.Output(cmd)
+	return workerlaunch.ReadProvider(ctx, nil, false, path, "models")
 }
 
 // agyGroup names the family of a model ID.
@@ -117,13 +114,13 @@ func agyGroup(id string) string {
 }
 
 // agyOfferedGroups lists the families `agy models` offers now.
-func agyOfferedGroups(now time.Time) ([]string, bool) {
+func agyOfferedGroups(ctx context.Context, now time.Time) ([]string, bool) {
 	agyOffer.Lock()
 	defer agyOffer.Unlock()
-	if !agyOffer.at.IsZero() && now.Sub(agyOffer.at) < agyOfferEvery {
+	if !agyOffer.at.IsZero() && now.Sub(agyOffer.at) < AgyQuotaEvery {
 		return slices.Clone(agyOffer.groups), !agyOffer.err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	out, err := agyModelsLister(ctx)
 	agyOffer.at = now
@@ -156,16 +153,22 @@ func AgySeenGroupsFile() string {
 }
 
 func readAgy(now time.Time, seenFile string) Quota {
-	q := Quota{Provider: "agy"}
+	return ReadAgyContext(context.Background(), now, seenFile)
+}
+
+// ReadAgyContext is ReadAgy with cancellation for both CLI reads.
+func ReadAgyContext(ctx context.Context, now time.Time, seenFile string) Quota {
+	q := Quota{Provider: "agy", ReadAt: now}
 	// Tests that count every provider call turn the background listing off,
 	// as they turn off the update check.
 	if os.Getenv("MARSHAL_NO_USAGE_PROBES") != "" {
 		q.Reason = NotExposed
 		return q
 	}
-	offered, ok := agyOfferedGroups(now)
+	offered, ok := agyOfferedGroups(ctx, now)
 	if !ok {
 		q.Reason = NotExposed
+		q.Err = "Could not read the agy model list."
 		return q
 	}
 	var seen []string
@@ -180,9 +183,9 @@ func readAgy(now time.Time, seenFile string) Quota {
 			seen, changed = append(seen, g), true
 		}
 	}
-	if changed && seenFile != "" && os.MkdirAll(filepath.Dir(seenFile), 0o700) == nil {
+	if changed && seenFile != "" {
 		if data, err := json.Marshal(seen); err == nil {
-			_ = os.WriteFile(seenFile, data, 0o600)
+			_ = writeProviderCache(seenFile, data)
 		}
 	}
 	for _, g := range seen {
@@ -192,7 +195,7 @@ func readAgy(now time.Time, seenFile string) Quota {
 	// The figures agy itself reports, when it answers: every family's
 	// 5-hour and weekly percent left and reset time. A signed-out agy has
 	// none: it is not signed in, never at its limit.
-	windows, signedOut, at := agyUsageWindows(now)
+	windows, signedOut, at := agyUsageWindows(ctx, now)
 	if signedOut {
 		q.Reason = ReasonNotSignedIn
 		return q
@@ -207,15 +210,14 @@ func readAgy(now time.Time, seenFile string) Quota {
 			// Just read: saved for processes that must not run agy.
 			saveAgyReading(agyReadingFile(seenFile), at, windows)
 		}
-		q.Windows = windows
-		for _, w := range windows {
-			if w.Known() {
-				q.Known = true
-			}
-		}
+		setAgyWindows(&q, windows)
 	}
 	return q
 }
+
+// A command serializes with other refreshes. CachedAgy needs only the last
+// published data and can read it while a refresh is on the wire.
+var agyUsageRead sync.Mutex
 
 var agyUsage struct {
 	sync.Mutex
@@ -227,22 +229,27 @@ var agyUsage struct {
 // agyUsageWindows is agy's /usage figures, whether agy asked for
 // authentication instead, and when the figures were read. The output itself
 // is never kept: a sign-in prompt carries an OAuth URL with a state token.
-func agyUsageWindows(now time.Time) ([]Window, bool, time.Time) {
+func agyUsageWindows(ctx context.Context, now time.Time) ([]Window, bool, time.Time) {
+	agyUsageRead.Lock()
+	defer agyUsageRead.Unlock()
 	agyUsage.Lock()
-	defer agyUsage.Unlock()
-	if !agyUsage.at.IsZero() && now.Sub(agyUsage.at) < agyOfferEvery {
-		return slices.Clone(agyUsage.windows), agyUsage.signedOut, agyUsage.at
+	at, cached, signedOut := agyUsage.at, slices.Clone(agyUsage.windows), agyUsage.signedOut
+	agyUsage.Unlock()
+	if !at.IsZero() && now.Sub(at) < AgyQuotaEvery {
+		return liveAgyWindows(cached, now), signedOut, at
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	agyUsage.at = now
 	out, err := agyUsageLister(ctx)
-	agyUsage.windows, agyUsage.signedOut = nil, agyAsksToSignIn(out)
-	if err != nil || agyUsage.signedOut {
-		return nil, agyUsage.signedOut, agyUsage.at
+	signedOut = agyAsksToSignIn(out)
+	var windows []Window
+	if err == nil && !signedOut {
+		windows = parseAgyUsage(out, now)
 	}
-	agyUsage.windows = parseAgyUsage(out, now)
-	return slices.Clone(agyUsage.windows), false, agyUsage.at
+	agyUsage.Lock()
+	agyUsage.at, agyUsage.windows, agyUsage.signedOut = now, windows, signedOut
+	agyUsage.Unlock()
+	return slices.Clone(windows), signedOut, now
 }
 
 // agyReading is agy's last figures as saved for another Marshal process
@@ -259,11 +266,8 @@ func agyReadingFile(seenFile string) string {
 }
 
 func saveAgyReading(path string, at time.Time, windows []Window) {
-	if os.MkdirAll(filepath.Dir(path), 0o700) != nil {
-		return
-	}
 	if data, err := json.Marshal(agyReading{At: at, Windows: windows}); err == nil {
-		_ = os.WriteFile(path, data, 0o600)
+		_ = writeProviderCache(path, data)
 	}
 }
 
@@ -274,22 +278,36 @@ func CachedAgy(now time.Time, seenFile string) (Quota, bool) {
 	agyUsage.Lock()
 	at, windows := agyUsage.at, slices.Clone(agyUsage.windows)
 	agyUsage.Unlock()
+	windows = liveAgyWindows(windows, now)
 	if len(windows) == 0 && seenFile != "" {
 		var saved agyReading
 		if data, err := os.ReadFile(agyReadingFile(seenFile)); err == nil && json.Unmarshal(data, &saved) == nil {
-			at, windows = saved.At, saved.Windows
+			at, windows = saved.At, liveAgyWindows(saved.Windows, now)
 		}
 	}
 	if len(windows) == 0 || at.IsZero() || at.After(now) {
 		return Quota{}, false
 	}
-	q := Quota{Provider: "agy", Windows: windows, AsOf: at, Stale: now.Sub(at) >= FreshFor}
-	for _, w := range windows {
-		if w.Known() && w.ResetsAt.After(now) {
-			q.Known = true
+	q := Quota{Provider: "agy", AsOf: at, ReadAt: now, Stale: now.Sub(at) >= FreshFor}
+	setAgyWindows(&q, windows)
+	return q, true
+}
+
+func liveAgyWindows(windows []Window, now time.Time) []Window {
+	for i, w := range windows {
+		if !w.ResetsAt.After(now) {
+			windows[i].LeftPercent, windows[i].ResetsAt = 0, time.Time{}
 		}
 	}
-	return q, q.Known
+	return windows
+}
+
+func setAgyWindows(q *Quota, windows []Window) {
+	q.Windows, q.From = windows, "agy /usage"
+	q.Known = slices.ContainsFunc(windows, Window.Known)
+	if !q.Known {
+		q.Reason, q.Stale = ReasonReset, false
+	}
 }
 
 // OfferedNone reports whether a provider with a model offer can run nothing.

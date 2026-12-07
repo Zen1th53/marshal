@@ -79,6 +79,7 @@ type Runtime struct {
 	permissionMu               sync.Mutex
 	process05WorkerMu          sync.Mutex
 	harnessReverifyCancel      context.CancelFunc
+	providerChecks             *providerChecks
 	marshalLive                sync.Map
 	boundCredentials           boundCredentialState
 	readGrants                 map[string]bool
@@ -146,6 +147,10 @@ type Runtime struct {
 	// knowledge tracks deferred background project knowledge indexing when
 	// opened with Options{DeferKnowledgeIndex: true}.
 	knowledge *knowledgeIndexState
+
+	knowledgeLeaseMu      sync.Mutex
+	knowledgeLeasesIssued bool
+	knowledgeLeasesClosed bool
 }
 
 // AttachULTRA wires the canonical ULTRA gate into the runtime.
@@ -209,15 +214,18 @@ type Options struct {
 	// OpenWithOptions so interactive UIs can paint first and build the index in
 	// the background via StartKnowledgeIndex.
 	DeferKnowledgeIndex bool
-	Adapters            map[string]adapter.Adapter
-	EvidenceAuthorizer  evidence.Authorizer
-	EvidenceSanitizer   evidence.Sanitizer
-	Metrics             *evidence.MetricsRecorder
-	RuntimePolicy       *RuntimePolicyConfig
-	SecretBroker        secrets.Broker
-	GateEngine          *gate.Engine
-	AuthorityPrincipal  *authz.Principal
-	ProcessAuthority    authz.Authority
+	// DeferMemoryProjections builds the derived memory indexes on first recall.
+	DeferMemoryProjections bool
+
+	Adapters           map[string]adapter.Adapter
+	EvidenceAuthorizer evidence.Authorizer
+	EvidenceSanitizer  evidence.Sanitizer
+	Metrics            *evidence.MetricsRecorder
+	RuntimePolicy      *RuntimePolicyConfig
+	SecretBroker       secrets.Broker
+	GateEngine         *gate.Engine
+	AuthorityPrincipal *authz.Principal
+	ProcessAuthority   authz.Authority
 }
 
 type Status struct {
@@ -379,6 +387,22 @@ func Open(ctx context.Context, root string) (*Runtime, error) {
 	return OpenWithOptions(ctx, root, Options{})
 }
 
+// An attached runtime can check the migration ledger alongside a WAL writer.
+// BEGIN IMMEDIATE would block it even when there are no migrations to apply.
+func verifyAttachedRuntimeSchema(ctx context.Context, database *store.Store) error {
+	version, err := database.SchemaVersion(ctx)
+	if err != nil {
+		return fmt.Errorf("%w: cannot confirm current database schema: %w", ErrRuntimeOwned, err)
+	}
+	if !store.SchemaVersionSupported(version) {
+		return fmt.Errorf("database schema version %d is newer than supported version %d", version, store.LatestSchemaVersion)
+	}
+	if version < store.LatestSchemaVersion {
+		return fmt.Errorf("%w: pending database schema upgrade %d to %d requires lifecycle ownership", ErrRuntimeOwned, version, store.LatestSchemaVersion)
+	}
+	return ctx.Err()
+}
+
 func OpenWithOptions(ctx context.Context, root string, options Options) (*Runtime, error) {
 	notice := options.StatePermissionNotice
 	if notice == nil {
@@ -504,18 +528,21 @@ func OpenWithOptions(ctx context.Context, root string, options Options) (*Runtim
 	}
 	rt.memoryService = NewMemoryService(database)
 	rt.memoryService.propose = rt.proposeMemory
-	if err := rt.memoryService.RebuildProjections(ctx, localProjectID); err != nil {
-		return nil, err
+	if options.DeferMemoryProjections {
+		rt.memoryService.pendingProjectionProject = localProjectID
+	} else {
+		if err := rt.memoryService.RebuildProjections(ctx, localProjectID); err != nil {
+			return nil, err
+		}
 	}
-	if service := rt.Marshal(); ownerLock != nil && service != nil {
+	if ownerLock != nil {
+		service := rt.marshalService(identity.ID)
 		if err := database.PauseIncompatibleMarshalRuns(ctx, service.ProjectID); err != nil {
 			return nil, err
 		}
 		if err := service.RecoverPendingOperations(ctx); err != nil {
 			return nil, err
 		}
-	}
-	if ownerLock != nil {
 		_ = rt.ReconcileStartup(ctx)
 		// A browser Accept the Marshal never applied (a chat restart lost
 		// its allow) is applied now, by the owner's exact acceptance only.
@@ -523,6 +550,10 @@ func OpenWithOptions(ctx context.Context, root string, options Options) (*Runtim
 		loopCtx, cancel := context.WithCancel(context.Background())
 		rt.harnessReverifyCancel = cancel
 		rt.startHarnessReverifyLoop(loopCtx)
+		if os.Getenv("MARSHAL_NO_USAGE_PROBES") == "" {
+			rt.providerChecks = newProviderChecks(rt.ProjectRoot(), os.Getenv)
+			rt.providerChecks.start(loopCtx)
+		}
 	}
 	opened = true
 	return rt, nil
@@ -956,10 +987,11 @@ func (r *Runtime) Close() error {
 			r.harnessReverifyCancel()
 			r.harnessReverifyCancel = nil
 		}
-		r.stopKnowledgeIndex()
-		if r.store != nil {
-			r.closeErr = errors.Join(r.closeErr, r.store.RevokeRuntimeKnowledgeReadLeases(context.Background(), r.runtimeInstanceID))
+		if r.providerChecks != nil {
+			r.providerChecks.done.Wait()
 		}
+		r.stopKnowledgeIndex()
+		r.closeErr = errors.Join(r.closeErr, r.closeKnowledgeReadLeases())
 		if r.ownerLock != nil {
 			lock := r.ownerLock
 			r.ownerLock = nil
@@ -2482,7 +2514,11 @@ func (r *Runtime) Marshal() *MarshalService {
 	if err != nil {
 		return nil
 	}
-	service := &MarshalService{runtime: r, Store: r.store, ProjectID: project.ID, Repository: r.layout.Root, Worktrees: r.layout.Worktrees}
+	return r.marshalService(project.ID)
+}
+
+func (r *Runtime) marshalService(projectID string) *MarshalService {
+	service := &MarshalService{runtime: r, Store: r.store, ProjectID: projectID, Repository: r.layout.Root, Worktrees: r.layout.Worktrees}
 	configureWorkerMemory(service, r)
 	service.process05Paused = r.process05Paused
 	service.process05RootRunning = r.process05RootRunning

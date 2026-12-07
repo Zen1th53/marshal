@@ -19,6 +19,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
+	"github.com/Zen1th53/marshal/internal/usage"
 )
 
 // Version is the frame format version, the "v" field of every frame.
@@ -109,6 +110,7 @@ type System struct {
 	Notice          string `json:"notice"`
 	UpdateAvailable string `json:"updateAvailable"`
 	MCPFailed       bool   `json:"mcpFailed"`
+	MCPFailure      string `json:"mcpFailure,omitempty"`
 }
 
 type TopBar struct {
@@ -281,39 +283,59 @@ type Task struct {
 }
 
 type Worker struct {
-	Provider  string `json:"provider"`
-	Glyph     string `json:"glyph"`
-	LeftPct   int    `json:"leftPct"`
-	Tag       string `json:"tag"`
-	TagTone   string `json:"tagTone"`
-	Detail    string `json:"detail"`
-	SignedIn  bool   `json:"signedIn"`
-	Installed bool   `json:"installed"`
-	Reason    string `json:"reason"`
+	Provider  string         `json:"provider"`
+	Glyph     string         `json:"glyph"`
+	LeftPct   int            `json:"leftPct"`
+	Tag       string         `json:"tag"`
+	TagTone   string         `json:"tagTone"`
+	Detail    string         `json:"detail"`
+	SignedIn  bool           `json:"signedIn"`
+	Installed bool           `json:"installed"`
+	Reason    string         `json:"reason"`
+	Facts     *ProviderFacts `json:"facts,omitempty"`
+}
+
+type ProviderFacts struct {
+	Installation string `json:"installation"`
+	Version      string `json:"version,omitempty"`
+	SignIn       string `json:"signIn"`
+	AuthSource   string `json:"authSource,omitempty"`
+	VerifiedAt   string `json:"verifiedAt,omitempty"`
+	VerifiedTill string `json:"verifiedTill,omitempty"`
 }
 
 // ProviderLimits is one provider's limits. State is "usable", "out", "not
 // signed in", "not checked" or "not installed"; the rows with drives set
 // decide it.
 type ProviderLimits struct {
-	Provider string     `json:"provider"`
-	Model    string     `json:"model"`
-	State    string     `json:"state"`
-	Reason   string     `json:"reason"`
-	Rows     []LimitRow `json:"rows"`
+	Provider    string     `json:"provider"`
+	Model       string     `json:"model"`
+	State       string     `json:"state"`
+	Reason      string     `json:"reason"`
+	Rows        []LimitRow `json:"rows"`
+	Account     string     `json:"account,omitempty"`
+	From        string     `json:"from,omitempty"`
+	AsOf        string     `json:"asOf,omitempty"`
+	ReadAt      string     `json:"readAt,omitempty"`
+	Err         string     `json:"err,omitempty"`
+	Stale       bool       `json:"stale,omitempty"`
+	FreshForSec int64      `json:"freshForSec,omitempty"`
 }
 
 // LimitRow is one limit window. percentLeft is -1 when the provider does not
 // report it (source says why): the page draws no bar for it. resetsAt and
 // observedAt are RFC 3339 with their zone, "" when unknown.
 type LimitRow struct {
-	Family      string `json:"family"`
-	Window      string `json:"window"`
-	PercentLeft int    `json:"percentLeft"`
-	ResetsAt    string `json:"resetsAt"`
-	ObservedAt  string `json:"observedAt"`
-	Source      string `json:"source"`
-	Drives      bool   `json:"drives"`
+	Family      string   `json:"family"`
+	Window      string   `json:"window"`
+	PercentLeft int      `json:"percentLeft"`
+	ResetsAt    string   `json:"resetsAt"`
+	ObservedAt  string   `json:"observedAt"`
+	Source      string   `json:"source"`
+	Drives      bool     `json:"drives"`
+	Label       string   `json:"label,omitempty"`
+	ExactLeft   *float64 `json:"exactLeft,omitempty"`
+	Duration    int64    `json:"durationSec,omitempty"`
 }
 
 type Inbox struct {
@@ -533,9 +555,17 @@ func limits(in []vm.ProviderLimits) []ProviderLimits {
 	out := make([]ProviderLimits, 0, len(in))
 	for _, p := range in {
 		l := ProviderLimits{Provider: p.Provider, Model: p.Model, State: string(p.State), Reason: p.Reason, Rows: make([]LimitRow, 0, len(p.Rows))}
+		l.Account, l.From, l.AsOf, l.ReadAt, l.Err, l.Stale = plain(p.Account, DetailChars), plain(p.From, DetailChars), stamp(p.AsOf), stamp(p.ReadAt), plain(p.Err, DetailChars), p.Stale
+		if l.AsOf != "" {
+			l.FreshForSec = secs(usage.FreshFor)
+		}
 		for _, r := range p.Rows {
-			l.Rows = append(l.Rows, LimitRow{Family: r.Family, Window: r.Window, PercentLeft: r.PercentLeft, ResetsAt: stamp(r.ResetsAt),
-				ObservedAt: stamp(r.ObservedAt), Source: r.Source, Drives: r.Drives})
+			percent, exact := r.PercentLeft, r.ExactLeft
+			if exact != nil && !(*exact >= 0 && *exact <= 100) {
+				percent, exact = -1, nil
+			}
+			l.Rows = append(l.Rows, LimitRow{Family: r.Family, Window: r.Window, PercentLeft: percent, ResetsAt: stamp(r.ResetsAt),
+				ObservedAt: stamp(r.ObservedAt), Source: r.Source, Drives: r.Drives, Label: r.Label, ExactLeft: exact, Duration: secs(r.Duration)})
 		}
 		out = append(out, l)
 	}
@@ -576,7 +606,7 @@ func FromBoard(b vm.Board) Frame {
 		Keys: keys(b.Keys),
 		System: System{CPUPct: b.System.CPUPct, MemPct: b.System.MemPct, DiskPct: b.System.DiskPct, TempC: b.System.TempC,
 			LowDisk: b.System.LowDisk, ThermalGuard: b.System.ThermalGuard, ThermalCap: b.System.ThermalCap, Notice: b.System.Notice,
-			UpdateAvailable: b.System.UpdateAvailable, MCPFailed: b.System.MCPFailed},
+			UpdateAvailable: b.System.UpdateAvailable, MCPFailed: b.System.MCPFailed, MCPFailure: plain(b.System.MCPFailure, DetailChars)},
 		MarshalSays: marshalSays(b.MarshalSays),
 	}
 	for _, s := range b.Plan.Stages {
@@ -592,8 +622,13 @@ func FromBoard(b vm.Board) Frame {
 		f.Tasks = append(f.Tasks, Task{ID: t.ID, Title: t.Title, Files: t.Files, Writer: t.Writer, Reviewer: t.Reviewer, State: t.State, Note: t.Note, Provider: plain(t.Provider, DetailChars), Waiting: waiting(t.Waiting)})
 	}
 	for _, w := range b.Workers {
-		f.Workers = append(f.Workers, Worker{Provider: w.Provider, Glyph: w.Glyph, LeftPct: w.LeftPct, Tag: w.Tag, TagTone: string(w.TagTone),
-			Detail: w.Detail, SignedIn: w.SignedIn, Installed: w.Installed, Reason: w.Reason})
+		row := Worker{Provider: w.Provider, Glyph: w.Glyph, LeftPct: w.LeftPct, Tag: w.Tag, TagTone: string(w.TagTone),
+			Detail: w.Detail, SignedIn: w.SignedIn, Installed: w.Installed, Reason: w.Reason}
+		if facts := w.Facts; facts != nil {
+			row.Facts = &ProviderFacts{Installation: facts.Installation, Version: plain(facts.Version, DetailChars),
+				SignIn: facts.SignIn, AuthSource: plain(facts.AuthSource, DetailChars), VerifiedAt: stamp(facts.VerifiedAt), VerifiedTill: stamp(facts.VerifiedTill)}
+		}
+		f.Workers = append(f.Workers, row)
 	}
 	for _, e := range b.Activity {
 		f.Activity = append(f.Activity, Event{At: stamp(e.At), Kind: e.Kind, Text: e.Text, Tone: string(e.Tone), Count: e.Count, Last: stamp(e.Last)})

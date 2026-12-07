@@ -23,7 +23,7 @@ func TestHostReadProposalBoardUsesHostDelivery(t *testing.T) {
 	}
 	defer host.Shutdown(context.Background())
 	w.AttachExecutionHost(host)
-	_, _, dir, err = w.prepareProposalMCP("claude", root, nil, nil, dir)
+	_, _, dir, err = w.prepareProposalMCP(t.Context(), "claude", root, nil, nil, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestHostSettingProposalBoardUsesHostDelivery(t *testing.T) {
 	}
 	defer host.Shutdown(context.Background())
 	w.AttachExecutionHost(host)
-	_, _, dir, err = w.prepareProposalMCP("claude", root, nil, nil, dir)
+	_, _, dir, err = w.prepareProposalMCP(t.Context(), "claude", root, nil, nil, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestHostSettingDecisionFromReplacementBoard(t *testing.T) {
 	}
 	defer host.Shutdown(context.Background())
 	w.AttachExecutionHost(host)
-	_, _, dir, err = w.prepareProposalMCP("claude", root, nil, nil, dir)
+	_, _, dir, err = w.prepareProposalMCP(t.Context(), "claude", root, nil, nil, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +207,7 @@ func TestHostHarnessProposalBoardUsesHostDelivery(t *testing.T) {
 			}
 			defer host.Shutdown(context.Background())
 			w.AttachExecutionHost(host)
-			_, _, dir, err = w.prepareProposalMCP("claude", root, nil, nil, dir)
+			_, _, dir, err = w.prepareProposalMCP(t.Context(), "claude", root, nil, nil, dir)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -334,7 +334,7 @@ func TestHostNativeDecisionSubmitsWithoutLocalFallback(t *testing.T) {
 	}
 	defer host.Shutdown(context.Background())
 	w.AttachExecutionHost(host)
-	_, _, dir, err = w.prepareProposalMCP("claude", root, nil, nil, dir)
+	_, _, dir, err = w.prepareProposalMCP(t.Context(), "claude", root, nil, nil, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -367,7 +367,7 @@ func TestHostProposalDecisionFromReplacementBoard(t *testing.T) {
 			}
 			defer host.Shutdown(context.Background())
 			w.AttachExecutionHost(host)
-			_, _, dir, err = w.prepareProposalMCP("claude", root, nil, nil, dir)
+			_, _, dir, err = w.prepareProposalMCP(t.Context(), "claude", root, nil, nil, dir)
 			if err != nil {
 				t.Fatal(err)
 			}

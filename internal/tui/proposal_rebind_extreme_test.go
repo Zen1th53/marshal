@@ -71,7 +71,7 @@ func TestRestartedMarshalChatRebindsOpenRequests(t *testing.T) {
 	if _, err := decideMCP(oldCfg, "stale", "open-before-restart"); err == nil {
 		t.Fatal("the retired chat answered")
 	}
-	_, foreignEnv, foreignDir, err := w.prepareProposalMCP("codex", w.runtime.ProjectRoot(), nil, nil, nil)
+	_, foreignEnv, foreignDir, err := w.prepareProposalMCP(t.Context(), "codex", w.runtime.ProjectRoot(), nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

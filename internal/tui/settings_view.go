@@ -166,6 +166,7 @@ func (w *Workspace) addSessionSettings(view *settingscatalog.Snapshot) {
 	goal := w.state.Goal
 	panel := w.state.Marshal
 	theme := w.theme
+	conformance := w.boardSettings.conformance
 	w.mu.RUnlock()
 	for i := range view.Rows {
 		if view.Rows[i].Key == "ultra-execution" {
@@ -175,12 +176,9 @@ func (w *Workspace) addSessionSettings(view *settingscatalog.Snapshot) {
 	if panel != nil && panel.run.State != "" && panel.run.State != marshal.Closed {
 		runSettings := panel.run.Settings
 		runSettings.ReviewPolicy = panel.run.EffectiveReviewPolicy()
-		conformanceLocked := false
-		if w.runtime != nil && w.runtime.Marshal() != nil {
-			if mode, locked := w.runtime.Marshal().EffectiveConformancePolicy(context.Background(), panel.run); locked {
-				runSettings.ReviewPolicy.Conformance = mode
-				conformanceLocked = true
-			}
+		conformanceLocked := conformance.locked && conformance.planID == panel.run.PlanID && conformance.version == panel.run.PlanVersion
+		if conformanceLocked {
+			runSettings.ReviewPolicy.Conformance = conformance.mode
 		}
 		for i := range view.Rows {
 			r := &view.Rows[i]

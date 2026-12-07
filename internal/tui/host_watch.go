@@ -164,7 +164,7 @@ func (h *hostWatcher) step(ctx context.Context) {
 
 // observe applies an app-owned host sample and its already-evaluated policy
 // edges to the TUI projection. It does not sample hardware or evaluate policy.
-func (h *hostWatcher) observe(ctx context.Context, observation hostwatch.Sample, state hostwatch.State, actions []hostwatch.Action) {
+func (h *hostWatcher) observe(ctx context.Context, observation hostwatch.Sample, state hostwatch.State, actions []hostwatch.Action, reconcile bool) {
 	h.mu.Lock()
 	if !h.observedAt.IsZero() && !observation.At.After(h.observedAt) {
 		h.mu.Unlock()
@@ -183,7 +183,19 @@ func (h *hostWatcher) observe(ctx context.Context, observation hostwatch.Sample,
 	h.mu.Unlock()
 	window := h.window()
 	for _, action := range actions {
-		h.act(action, window)
+		if !reconcile || action.Rule != ruleThermal {
+			h.act(action, window)
+		}
+	}
+	if reconcile && h.guard != nil {
+		active := state.ActiveRules[ruleThermal]
+		if active != h.guard.view().Active {
+			kind := hostwatch.ActionRelease
+			if active {
+				kind = hostwatch.ActionTrigger
+			}
+			h.act(hostwatch.Action{Rule: ruleThermal, Kind: kind}, window)
+		}
 	}
 	key := h.snapshot().vitalsKey()
 	h.mu.Lock()
@@ -556,9 +568,12 @@ func shortDur(d time.Duration) string {
 	return d.String()
 }
 
-// startHostWatch starts the screen's host watcher on the live host.
+// startHostWatch starts the screen's host watcher on the live host. It
+// follows the polling service's host samples only when that service takes
+// them; a quota-only collector (the default TUI) leaves sampling, the
+// thermal repair and the lane guard to this watcher.
 func (w *Workspace) startHostWatch(ctx context.Context) {
-	if w.polling != nil {
+	if w.polling.PublishesHost() {
 		h := newHostWatcher(nil)
 		h.facts = func() hostFacts { return readHostFacts(liveHostRoots, time.Now()) }
 		h.cacheSize = goBuildCacheSize
@@ -567,7 +582,7 @@ func (w *Workspace) startHostWatch(ctx context.Context) {
 		if latest, ok := w.polling.Latest(); ok && latest.Host != nil {
 			h.noteThermalRepair(latest.Host.ThermalNotice)
 			if !latest.Host.Sample.At.IsZero() {
-				h.observe(ctx, latest.Host.Sample, latest.Host.State, latest.Host.Actions)
+				h.observe(ctx, latest.Host.Sample, latest.Host.State, latest.Host.Actions, true)
 			}
 		}
 		return

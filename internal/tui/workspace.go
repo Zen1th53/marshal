@@ -261,7 +261,8 @@ type Workspace struct {
 	// workModeHold keeps the chat's first start until a new project's work
 	// mode is chosen (board_home.go).
 	workModeHold workModeHold
-	// manualModeSeen is the work mode the last Board frame read: Manual.
+	// Board settings are observed off the paint path.
+	boardSettings  boardSettings
 	manualModeSeen atomic.Bool
 	// v2m is the Board v2 Marshal collector's cache of off-paint probes.
 	v2m v2MarshalState
@@ -388,7 +389,7 @@ type Workspace struct {
 	// before then. Set once, before its goroutine starts.
 	hostWatch atomic.Pointer[hostWatcher]
 	// mcpFault is why MCP last failed (mcp_fault.go); nil while it works.
-	mcpFault atomic.Pointer[string]
+	mcpFault atomic.Pointer[mcpFault]
 	// marshalSaid is the bound Marshal chat's last turn to the owner, for
 	// the Web Board (marshal_says.go); nil until it said something.
 	marshalSaid atomic.Pointer[marshalSaid]
@@ -923,6 +924,8 @@ func (w *Workspace) RefreshState(ctx context.Context) error {
 		w.state.PendingApprovals = state.PendingApprovals
 	}()
 
+	w.refreshBoardSettings(ctx)
+
 	// 1. Live Git status
 	state.GitStatus = ProbeGitStatus(workDir)
 	w.noteRunControl(ctx)
@@ -1091,12 +1094,13 @@ func (w *Workspace) ExecuteCommand(ctx context.Context, line string) (string, er
 func (w *Workspace) Run(ctx context.Context, in io.Reader, out io.Writer) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	w.startAttention(ctx)
 	if w.polling == nil {
 		w.startUsage(ctx)
 	} else {
 		w.startBackground(ctx, w.observePolling)
 	}
+	w.startAttention(ctx)
+	w.startBackground(ctx, w.observeInboxApprovals)
 	defer w.Close()
 	w.out = out
 	if w.terminal != nil && w.terminal.IsTerminal() && in == os.Stdin && out == os.Stdout {
@@ -2508,6 +2512,7 @@ func (w *Workspace) lastOperationRefusal() (marshal.RefusalReceipt, bool) {
 // screens still render, and every action refuses with the reason — which is
 // the truthful behaviour for a workspace that cannot reach an authority.
 func (w *Workspace) AttachRuntime(runtime *app.Runtime, identity projectid.ID) {
+	defer w.refreshBoardSettings(context.Background())
 	unlockWeb := w.lockWebSettingsTarget()
 	defer unlockWeb()
 	releaseMemoryReads := w.cmd.prepareOperatorMemoryRuntimeAttach()
@@ -2517,6 +2522,7 @@ func (w *Workspace) AttachRuntime(runtime *app.Runtime, identity projectid.ID) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.webAuthority++
+	w.resetBoardSettingsLocked()
 	w.runtime = runtime
 	w.beatRuntime.Store(runtime)
 	w.projectIdentity = identity
@@ -2837,6 +2843,7 @@ func (w *Workspace) controlSource() *ControlSource {
 				w.mu.Lock()
 				defer w.mu.Unlock()
 				w.webAuthority++
+				w.resetBoardSettingsLocked()
 				w.runtime = reopened
 				w.beatRuntime.Store(reopened)
 				reopened.SetEgressAlertSink(w.deliverEgressAlert)

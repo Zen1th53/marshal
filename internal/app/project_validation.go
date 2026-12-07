@@ -24,8 +24,11 @@ func ValidateProject(ctx context.Context, root string) (project.Layout, error) {
 }
 
 func validateProject(ctx context.Context, root string, statePermissionNotice io.Writer) (project.Layout, error) {
-	layout, err := project.Discover(root)
+	layout, err := project.DiscoverContext(ctx, root)
 	if err != nil {
+		if ctx.Err() != nil {
+			return project.Layout{}, ctx.Err()
+		}
 		// A folder whose repository is the home folder or / is told why in
 		// plain words; the refused root itself gets the refusal.
 		var refused *statepath.RefusedRootError

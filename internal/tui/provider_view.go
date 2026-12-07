@@ -177,24 +177,29 @@ func (v boardVisual) providerLines(m providerPaint, w int) ([]string, int) {
 			hasQuota = true
 		}
 		limit, resets := v.fg("dim", limitUnknown), v.fg("dim", "—")
+		win, known := tightestLimit(q, v.now)
 		switch {
+		case known:
+			pct := usageLeft(win)
+			text := limitPercent(win.LeftPercent) + " left"
+			colour := limitColour(pct)
+			if quotaStale(q, v.now) || !win.ResetsAt.After(v.now) {
+				text += " · Stale"
+				colour = "dim"
+			}
+			if label := cleanBoard(win.Label); VisibleLen(text+" · "+label) <= c.limit && label != "" {
+				text += " · " + label
+			}
+			limit = v.fg(colour, text)
+			resets = providerUntil(win.ResetsAt, v.now)
+			if !win.ResetsAt.After(v.now) {
+				resets = "reset time passed"
+			}
+		case q.Err != "":
+			limit = v.fg("dim", limitUnknown+" · Stale")
 		case st == "limit":
 			limit = v.fg("failed", cleanBoard(p.LastLimitReason))
 			resets = providerUntil(p.LimitUntil, v.now)
-		case q.Known:
-			if win, ok := q.Binding(); ok {
-				pct := usageLeft(win)
-				text := limitBar(pct, v.unicode()) + " " + fmt.Sprintf("%d%% left · %s", pct, win.Label)
-				colour := limitColour(pct)
-				if q.Stale {
-					if age := readAgo(q, v.now); age != "" {
-						text += " · " + age
-					}
-					colour = "dim"
-				}
-				limit = v.fg(colour, text)
-				resets = providerUntil(win.ResetsAt, v.now)
-			}
 		case !p.LastLimitAt.IsZero():
 			limit = v.fg("dim", cleanBoard(p.LastLimitReason))
 			resets = v.fg("dim", "was "+hostAgo(v.now.Sub(p.LastLimitAt)))
@@ -231,6 +236,9 @@ func (v boardVisual) providerLines(m providerPaint, w int) ([]string, int) {
 	case "limit":
 		keys = v.fg("dim", "[v] verify harness · waits for the limit to end") + "  " + v.bg("rule", "[r]") + " route around"
 		note = fmt.Sprintf("running %s lanes finish; new work waits for %s or a ready one.", cleanBoard(p.Provider), providerUntil(p.LimitUntil, v.now))
+		if reason := cleanBoard(p.LastLimitReason); reason != "" {
+			note += " " + reason + "."
+		}
 	case "unverified":
 		note = fmt.Sprintf("%s is installed but not verified yet; [v] verifies it (one model call) before new lanes go to it.", cleanBoard(p.Provider))
 	case "re-verify":
@@ -241,12 +249,27 @@ func (v boardVisual) providerLines(m providerPaint, w int) ([]string, int) {
 			note = cleanBoard(p.Provider) + " is ready."
 		}
 	}
-	if !q.Known {
+	if win, ok := tightestLimit(q, v.now); ok {
+		details := []string{cleanBoard(win.Label), limitPercent(win.LeftPercent) + " left", q.Source()}
+		if age := limitAge(q, v.now); age != "" {
+			details = append(details, age)
+		}
+		if quotaStale(q, v.now) || !win.ResetsAt.After(v.now) {
+			details = append(details, "Stale")
+		}
+		if q.Account != "" {
+			details = append(details, "Account "+cleanBoard(q.Account))
+		}
+		note += " " + strings.Join(details, " · ") + "."
+	} else {
 		if hasQuota {
 			note += " " + limitReason(q) + "."
 		} else {
 			note += " usage limits have not been read in this session."
 		}
+	}
+	if q.Err != "" {
+		note += " Limit read failed. " + cleanBoard(q.Err)
 	}
 	switch {
 	case m.Busy != "":

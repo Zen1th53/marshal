@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
@@ -189,6 +190,7 @@ func (b *boundedDiagnostics) Write(p []byte) (int, error) {
 
 func (ExecRunner) Start(ctx context.Context, binary, dir string, args, env []string) (Process, error) {
 	cmd := exec.CommandContext(ctx, binary, args...)
+	cmd.WaitDelay = time.Second
 	cmd.Dir = dir
 	cmd.Env = env
 	cleanup, err := workerlaunch.Prepare(cmd)
@@ -222,6 +224,7 @@ func (ExecRunner) Start(ctx context.Context, binary, dir string, args, env []str
 
 func (ExecRunner) Output(ctx context.Context, binary string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, binary, args...)
+	cmd.WaitDelay = 100 * time.Millisecond
 	return workerlaunch.Output(cmd)
 }
 
@@ -351,7 +354,8 @@ func Probe(ctx context.Context, provider, binary string, runner Runner) error {
 		runner = ExecRunner{}
 	}
 	if provider == "codex" {
-		return probeCodex(ctx, binary, runner)
+		_, err := probeCodex(ctx, binary, runner)
+		return err
 	}
 	if provider != "claude" {
 		_, err := New(provider, runner)

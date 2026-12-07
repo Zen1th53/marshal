@@ -228,11 +228,15 @@ func (w *Workspace) marshalSession() *marshalSession {
 // the goroutine that runs the plan.
 func (w *Workspace) setMarshalPanel(p *MarshalPanel) {
 	w.mu.Lock()
+	prior := w.state.Marshal
 	w.state.Marshal = p
 	// Under w.mu so two publishers reach the animator in the order they
 	// reached the state.
 	w.animate(p)
 	w.mu.Unlock()
+	if editionExtreme && p != nil && (prior == nil || prior.run.PlanID != p.run.PlanID || prior.run.PlanVersion != p.run.PlanVersion) {
+		w.startBackground(context.Background(), w.refreshBoardSettings)
+	}
 	w.notePlanLimits(p)
 	w.wakeBoard()
 	w.requestRepaint()
@@ -404,7 +408,7 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 		case "plan":
 			return w.manualPlanningCommand(ctx, sub, strings.Join(args[1:], " "), nil)
 		case "tasks":
-			if len(args) > 2 || len(args) == 2 && args[1] != "import" {
+			if !marshal.ManualSafeguardsOptional && (len(args) > 2 || len(args) == 2 && args[1] != "import") {
 				return "", errors.New("usage: /marshal tasks [import]")
 			}
 			return w.manualPlanningCommand(ctx, sub, strings.Join(args[1:], " "), nil)
@@ -695,6 +699,7 @@ func consumeMarshalDraft(root string) ([]byte, bool, error) {
 func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 	w.chatBinding.launchMu.Lock()
 	defer w.chatBinding.launchMu.Unlock()
+	retryingMCP := w.marshalMCPLaunchFailure() != ""
 	manual, err := w.manualMode(ctx)
 	if err != nil {
 		return "", err
@@ -827,10 +832,16 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 		}
 	}
 	m.mu.Lock()
+	priorRunID := m.runID
 	m.runID = runID
 	m.mu.Unlock()
 	result, sessionErr := w.runNativeAgent(ctx, marshalChatProvider(provider), nil, briefing)
 	if sessionErr != nil {
+		m.mu.Lock()
+		if m.runID == runID {
+			m.runID = priorRunID
+		}
+		m.mu.Unlock()
 		return result, sessionErr
 	}
 	m.mu.Lock()
@@ -868,8 +879,11 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 		return result, err
 	}
 	if !exists {
-		if w.isTmuxActive() {
+		if w.nativeChatActive() || w.isTmuxActive() {
 			w.watchMarshalDraft(m, runID, root, provider, note)
+		}
+		if retryingMCP {
+			w.resumePlanningAfterChatRetry(ctx)
 		}
 		return result, nil
 	}
@@ -877,7 +891,7 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 	// picks up the Marshal's corrected draft without another owner command.
 	imported := false
 	defer func() {
-		if !imported && w.isTmuxActive() {
+		if !imported && (w.nativeChatActive() || w.isTmuxActive()) {
 			w.watchMarshalDraft(m, runID, root, provider, note)
 		}
 	}()

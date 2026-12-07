@@ -227,18 +227,7 @@ func (r *Runtime) ManualOrder(ctx context.Context, s *MarshalService, goalEnvelo
 		}
 	}
 	// The owner's order is the plan approval: nothing else is in the plan.
-	approved := *s
-	approved.ApprovalActor = func(_ context.Context, id, purpose string) (string, error) {
-		if id != result.RunID || purpose != "plan" {
-			return "", model.ErrUnauthorized
-		}
-		return actor, nil
-	}
-	snapshot, err := s.PlanApprovalSnapshot(ctx, result.RunID)
-	if err != nil {
-		return result, err
-	}
-	if _, err := approved.Approve(ctx, result.RunID, snapshot); err != nil {
+	if err := s.approveManualDraft(ctx, result.RunID, actor); err != nil {
 		return result, err
 	}
 	record, err := s.Store.GetMarshalRun(ctx, s.ProjectID, result.RunID)
@@ -247,6 +236,22 @@ func (r *Runtime) ManualOrder(ctx context.Context, s *MarshalService, goalEnvelo
 	}
 	result.Revision = record.Revision
 	return result, nil
+}
+
+func (s *MarshalService) approveManualDraft(ctx context.Context, runID, actor string) error {
+	approved := *s
+	approved.ApprovalActor = func(_ context.Context, id, purpose string) (string, error) {
+		if id != runID || purpose != "plan" {
+			return "", model.ErrUnauthorized
+		}
+		return actor, nil
+	}
+	snapshot, err := s.PlanApprovalSnapshot(ctx, runID)
+	if err != nil {
+		return err
+	}
+	_, err = approved.Approve(ctx, runID, snapshot)
+	return err
 }
 
 // manualOrderDraft materializes the order's task as written, with no model

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"regexp"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -165,21 +164,8 @@ func (w *Workspace) providerLeft(provider string) (int, bool) {
 	if !ok {
 		return 0, false
 	}
-	key := strings.ToLower(strings.TrimSpace(provider))
-	switch key {
-	case "antigravity":
-		key = "agy"
-	case "claude-code":
-		key = "claude"
-	}
-	for _, q := range qs {
-		if q.Provider != key {
-			continue
-		}
-		win, known := q.Binding()
-		if !known {
-			return 0, false
-		}
+	q, _ := activeQuota(qs, provider)
+	if win, known := w.quotaAfterAuth(q).BindingAt(time.Now()); known {
 		return usageLeft(win), true
 	}
 	return 0, false

@@ -33,6 +33,9 @@ func TestMarshalMCPInvocationConfiguration(t *testing.T) {
 			}
 			var config string
 			if provider == "codex" {
+				if !strings.Contains(strings.Join(args, " "), "mcp_servers.marshal.startup_timeout_sec=8") {
+					t.Fatal("Codex has no invocation-local Marshal MCP startup deadline")
+				}
 				if args[len(args)-1] != "prompt" {
 					t.Fatal("MCP flags replaced the prompt")
 				}

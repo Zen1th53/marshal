@@ -1,9 +1,6 @@
 package tui
 
 import (
-	"context"
-	"time"
-
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/cloud"
@@ -15,23 +12,10 @@ import (
 func (w *Workspace) boardV2() vm.Board {
 	var b vm.Board
 	w.mu.RLock()
-	rt := w.runtime
+	settings := w.boardSettings
 	w.mu.RUnlock()
-	var workMode string
-	var chooseWorkMode bool
-	if rt != nil {
-		ctx := context.Background()
-		if record, err := rt.Store().GetMarshalSettings(ctx, rt.ProjectID()); err == nil {
-			workMode = string(record.Value.EffectiveWorkMode())
-			chooseWorkMode, _ = rt.Store().ProjectNeedsWorkModeChoice(ctx, rt.ProjectID())
-		}
-	}
-	// The flow reads the mode from memory: Manual runs nothing on its own.
-	w.manualModeSeen.Store(workMode == string(marshal.WorkModeManual))
 	w.collectV2Flow(&b)
-	if rt != nil {
-		b.Top.WorkMode, b.Top.ChooseWorkMode = workMode, chooseWorkMode
-	}
+	b.Top.WorkMode, b.Top.ChooseWorkMode = settings.workMode, settings.chooseWorkMode
 	w.collectV2Marshal(&b)
 	w.collectV2Chat(&b)
 	w.collectV2Cards(&b)
@@ -57,13 +41,11 @@ func (w *Workspace) collectV2Mode(b *vm.Board) {
 	}
 	delegation := gate.Capability(cloud.CapabilityDelegation)
 	m.Delegation = &delegation
-	// The frame is built often; a slow request store must not stall it.
-	readCtx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
-	observation, found, err := w.readUltraRequest(readCtx)
-	cancel()
-	if err == nil && found {
-		m.RequestStatus = requestPresentation(observation, found).State
+	w.mu.RLock()
+	if w.boardSettings.requestStatus != "" {
+		m.RequestStatus = w.boardSettings.requestStatus
 	}
+	w.mu.RUnlock()
 	run := marshal.Run{Settings: marshal.DefaultSettings()}
 	if p := state.Marshal; p != nil && p.run.State != "" {
 		run = p.run

@@ -40,6 +40,7 @@ func (w *Workspace) collectV2Flow(b *vm.Board) {
 func (w *Workspace) flowInputs() flowIn {
 	state := w.GetUIState()
 	in := flowIn{now: boardNow(), version: w.buildVersion(), project: filepath.Base(w.providerRoot())}
+	in.chatStartFailed = w.marshalMCPLaunchFailure() != ""
 	p := state.Marshal
 	in.hasRun = p != nil
 	if p == nil {

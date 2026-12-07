@@ -725,7 +725,8 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	v.plan = w.planSrc() != nil
 	v.planView = v.plan && w.planView.Load()
 	v.viewNoRun = w.currentRunID() == ""
-	v.mcpFailed = w.mcpFailed()
+	v.mcpFailure = w.mcpFailure()
+	v.mcpFailed = v.mcpFailure != ""
 	v.arch = w.archSrc() != nil
 	v.archView = v.arch && w.archView.Load()
 	if w.inboxView.Confirming() || w.inboxView.Inspecting() {

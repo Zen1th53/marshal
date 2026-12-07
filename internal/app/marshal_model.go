@@ -434,6 +434,7 @@ type manualPlanningInput struct {
 	Goal         model.GoalContract
 	Notes        store.ManualPlanNotes
 	Architecture json.RawMessage
+	TaskRequest  string
 }
 
 func (i manualPlanningInput) prompt() string {
@@ -463,7 +464,11 @@ func (m *MarshalCLI) DraftManualTasks(ctx context.Context, input manualPlanningI
 	cli := *m
 	cli.manualPlanning, cli.ConversationID = true, ""
 	cli.ProjectContext = cli.runtime.MarshalArchitectureDiscoveryContext
-	return cli.draft(ctx, input.Goal.DesiredOutcome, input.prompt())
+	outcome := input.Goal.DesiredOutcome
+	if input.TaskRequest != "" {
+		outcome = input.TaskRequest
+	}
+	return cli.draft(ctx, outcome, input.prompt())
 }
 
 func (m *MarshalCLI) Draft(ctx context.Context, goal string) (MarshalDraft, error) {
@@ -479,7 +484,12 @@ func (m *MarshalCLI) draft(ctx context.Context, goal, planningContext string) (M
 	if len(offered) == 0 {
 		return MarshalDraft{}, errors.New("no worker CLI is available")
 	}
-	if requestsGovernedWork(goal) {
+	standalone := m.manualPlanning && marshal.ManualSafeguardsOptional
+	taskPolicy := marshalDraftTaskPolicy()
+	if standalone {
+		taskPolicy = "Use native mode for each task. Return at least one task for the request. Prior planning material provides context for the request."
+	}
+	if !standalone && requestsGovernedWork(goal) {
 		m.AllowedModes = []marshal.WorkerMode{marshal.Governed}
 		m.AllowNativeException = allowsNativeException(goal)
 	} else {
@@ -487,13 +497,13 @@ func (m *MarshalCLI) draft(ctx context.Context, goal, planningContext string) (M
 		m.AllowNativeException = false
 	}
 	if m.manualPlanning {
-		if m.service != nil && m.service.requiresCanonicalGovernedApproval() && !requestsGovernedWork(goal) {
+		if !standalone && m.service != nil && m.service.requiresCanonicalGovernedApproval() && !requestsGovernedWork(goal) {
 			planningContext += "\nUse native task mode for this task graph."
 		}
 		planningContext = "\n" + planningContext
 	}
 	var proposal marshalTaskProposal
-	err := m.turn(ctx, "Return JSON tasks for this goal. Use only worker names from "+strings.Join(offered, ", ")+". "+MarshalTaskDecomposition+marshalDraftTaskPolicy()+" Each task declares type change, inspection, or verification. Change tasks must produce a change; inspection and verification may have an unchanged result only with complete passing evidence. Each task needs a unique short id, precise acceptance criteria, exact files to change, dependencies, components (the ids of the accepted architecture parts the task builds, exactly as the architecture spells them; [] when there is no accepted architecture or no part fits), and executable checks with explicit command and criteria fields: copy each criterion string verbatim from the task criteria into the checks that prove it; cover every criterion without paraphrasing. "+MarshalCheckContract+"Instructions must refer to the runtime-assigned worktree, never hardcode this checkout path; file tools may use absolute paths inside that assigned worktree, and must carry instructions (purpose, approach, what to leave alone) and an expected output. A worker sees only its own task, never this goal or conversation: make each task self-contained, naming where the relevant code lives and the contract it must keep, and use the project's own build, test and lint commands as its checks. Each task sets control strict when the worker must follow its instructions exactly, otherwise free. Draft the tasks only; do not perform them. Keep tasks small. Goal: "+goal+planningContext, marshalDraftSchema, &proposal)
+	err := m.turn(ctx, "Return JSON tasks for this goal. Use only worker names from "+strings.Join(offered, ", ")+". "+MarshalTaskDecomposition+taskPolicy+" Each task declares type change, inspection, or verification. Change tasks must produce a change; inspection and verification may have an unchanged result only with complete passing evidence. Each task needs a unique short id, precise acceptance criteria, exact files to change, dependencies, components (the ids of the accepted architecture parts the task builds, exactly as the architecture spells them; [] when there is no accepted architecture or no part fits), and executable checks with explicit command and criteria fields: copy each criterion string verbatim from the task criteria into the checks that prove it; cover every criterion without paraphrasing. "+MarshalCheckContract+"Instructions must refer to the runtime-assigned worktree, never hardcode this checkout path; file tools may use absolute paths inside that assigned worktree, and must carry instructions (purpose, approach, what to leave alone) and an expected output. A worker sees only its own task, never this goal or conversation: make each task self-contained, naming where the relevant code lives and the contract it must keep, and use the project's own build, test and lint commands as its checks. Each task sets control strict when the worker must follow its instructions exactly, otherwise free. Draft the tasks only; do not perform them. Keep tasks small. Goal: "+goal+planningContext, marshalDraftSchema, &proposal)
 	if err != nil {
 		return MarshalDraft{}, err
 	}

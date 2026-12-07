@@ -307,7 +307,7 @@ func (r *Runtime) ExpireApproval(ctx context.Context, marshalRunID, approvalID s
 	if r == nil || r.Execution() == nil || r.Execution().Engine() == nil {
 		return nil, false, model.ErrUnavailable
 	}
-	after, changed, err := r.Execution().Engine().ApprovalManager().Expire(approvalID, now)
+	after, changed, err := r.Execution().Engine().ApprovalManager().ExpireContext(ctx, approvalID, now)
 	if err != nil {
 		return after, false, err
 	}

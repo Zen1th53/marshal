@@ -314,11 +314,11 @@ type requiredProjectGroundingBudget struct {
 func requiredProjectFreshnessInputsBounded(root, head string, rec model.MemoryRecordV2, budget *requiredProjectGroundingBudget) (MemoryReconcileRequest, error) {
 	req := MemoryReconcileRequest{ProjectID: rec.ProjectID, CurrentHead: head, CanonicalHead: head, CurrentFileHashes: map[string]string{}}
 	if rec.WorktreeID != "" || rec.BranchName != "" && rec.HeadCommit != head {
-		return req, projectcontext.Changed("project_context_resolver_extreme.go:317")
+		return req, projectcontext.ChangedBecause("project_context_resolver_extreme.go:317", "a required memory is tied to a different checkout or commit")
 	}
 	rootHandle, err := os.OpenRoot(root)
 	if err != nil {
-		return req, projectcontext.Changed("project_context_resolver_extreme.go:321")
+		return req, projectcontext.ChangedBecause("project_context_resolver_extreme.go:321", "the project folder could not be opened to check required memories")
 	}
 	defer rootHandle.Close()
 	paths := map[string]bool{}
@@ -335,7 +335,7 @@ func requiredProjectFreshnessInputsBounded(root, head string, rec model.MemoryRe
 			VerifiedTests   []string          `json:"verified_tests"`
 		}
 		if json.Unmarshal(raw, &metadata) != nil || len(metadata.Symbols) > 0 || len(metadata.VerifiedTests) > 0 {
-			return req, projectcontext.Changed("project_context_resolver_extreme.go:338")
+			return req, projectcontext.ChangedBecause("project_context_resolver_extreme.go:338", "source evidence for a required memory could not be verified")
 		}
 		if metadata.FilePath != "" {
 			paths[metadata.FilePath] = true
@@ -350,7 +350,7 @@ func requiredProjectFreshnessInputsBounded(root, head string, rec model.MemoryRe
 		// Unknown file support must not pass the evaluator's skipped checks.
 		for path := range paths {
 			if metadata.FileHashes[path] == "" {
-				return req, projectcontext.Changed("project_context_resolver_extreme.go:353")
+				return req, projectcontext.ChangedBecause("project_context_resolver_extreme.go:353", "a required memory is missing a saved content hash for a referenced file")
 			}
 		}
 	}
@@ -359,7 +359,7 @@ func requiredProjectFreshnessInputsBounded(root, head string, rec model.MemoryRe
 	}
 	for relative := range paths {
 		if relative == "" || filepath.IsAbs(relative) || filepath.Clean(relative) != relative || relative == ".." || strings.HasPrefix(relative, "../") || strings.Contains(relative, "\\") {
-			return req, projectcontext.Changed("project_context_resolver_extreme.go:362")
+			return req, projectcontext.ChangedBecause("project_context_resolver_extreme.go:362", "a required memory refers to a file outside the project or uses an invalid path")
 		}
 		if hash, ok := budget.Hashes[relative]; ok {
 			req.CurrentFileHashes[relative] = hash
@@ -371,13 +371,13 @@ func requiredProjectFreshnessInputsBounded(root, head string, rec model.MemoryRe
 		file := filepath.Join(root, relative)
 		resolved, err := filepath.EvalSymlinks(file)
 		if err != nil || resolved != file {
-			return req, projectcontext.Changed("project_context_resolver_extreme.go:374")
+			return req, projectcontext.ChangedBecause("project_context_resolver_extreme.go:374", "a file referenced by a required memory was moved, removed or redirected")
 		}
 		// OpenRoot enforces confinement even if a symlink changes after the
 		// inspection above; read-then-check alone would leak an escaped file.
 		f, err := rootHandle.Open(relative)
 		if err != nil {
-			return req, projectcontext.Changed("project_context_resolver_extreme.go:380")
+			return req, projectcontext.ChangedBecause("project_context_resolver_extreme.go:380", "a file referenced by a required memory could not be opened")
 		}
 		info, err := f.Stat()
 		if err != nil || !info.Mode().IsRegular() || info.Size() > 8<<20 {

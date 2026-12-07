@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -51,9 +52,14 @@ type v2MarshalIn struct {
 	SignedOut map[string]string
 	SignedIn  map[string]bool
 	// Current is the model each provider's CLI said it would use.
-	Current   map[string]string
-	Quotas    map[string]usage.Quota
-	Providers map[string]store.ProviderStatus
+	Current       map[string]string
+	Quotas        map[string]usage.Quota
+	QuotaAccounts []usage.Quota
+	Providers     map[string]store.ProviderStatus
+	Checks        map[string]app.ProviderCheck
+	// ChecksOff is set when no provider metadata check will run, so
+	// installation comes from the PATH lookup instead of "Checking".
+	ChecksOff bool
 	// Installed is the first-use lookup, used until the first probe.
 	Installed map[string]bool
 	Run       bool
@@ -69,10 +75,16 @@ func (w *Workspace) v2MarshalInput(now time.Time) v2MarshalIn {
 	in.Probe, in.Probed, signedOut, in.Current = w.v2MarshalSnapshot(now, in.Chat)
 	in.SignedOut = map[string]string{}
 	in.SignedIn = map[string]bool{}
+	w.mu.RLock()
+	rt := w.runtime
+	w.mu.RUnlock()
+	in.Checks = make(map[string]app.ProviderCheck, len(v2ProviderOrder))
+	in.ChecksOff = !rt.ProviderChecksRun()
 	for p := range w.v2AuthUnavailable() {
 		in.SignedOut[p] = notSignedInReason(p)
 	}
 	for _, p := range v2ProviderOrder {
+		in.Checks[p] = rt.ProviderCheckSnapshot(p)
 		if obs, ok := GetAuthPreflightObservation(p, 0); ok {
 			switch obs.Status {
 			case "NOT_SIGNED_IN":
@@ -86,9 +98,12 @@ func (w *Workspace) v2MarshalInput(now time.Time) v2MarshalIn {
 		in.SignedOut[p] = reason
 	}
 	if qs, ok := w.usageQuotas(); ok {
+		in.QuotaAccounts = qs
 		in.Quotas = map[string]usage.Quota{}
-		for _, q := range qs {
-			in.Quotas[q.Provider] = q
+		for _, name := range v2ProviderOrder {
+			if q, found := activeQuota(qs, name); found {
+				in.Quotas[name] = q
+			}
 		}
 	}
 	if snap := w.prov.paint().Snap; snap.Loaded {
@@ -142,6 +157,10 @@ func (in v2MarshalIn) liveSession() usage.Session {
 // before the chat runs the model its harness was verified on, then what the
 // usage reading or the provider CLI said.
 func (in v2MarshalIn) marshalModel(prov string) string {
+	return v2ModelName(prov, in.marshalModelID(prov))
+}
+
+func (in v2MarshalIn) marshalModelID(prov string) string {
 	// The configured model wins: the chat's own arguments or record, then
 	// the model its harness was verified on. The probed session is only a
 	// fallback, because the provider's newest session may be a worker's or
@@ -151,8 +170,7 @@ func (in v2MarshalIn) marshalModel(prov string) string {
 	if session := in.liveSession().Model; id == "" && !internalReviewModel(session) {
 		id = session
 	}
-	id = firstNonEmpty(id, in.Quotas[prov].Model, in.Current[prov])
-	return v2ModelName(prov, id)
+	return firstNonEmpty(id, in.Quotas[prov].Model, in.Current[prov])
 }
 
 // internalReviewModel reports a provider's own reviewer model, which never
@@ -217,13 +235,13 @@ func chatEffortArg(args []string) string {
 
 // windowLeft is the least percent left of the quota's known windows whose
 // label ends in suffix ("5h", "wk"), with that window; -1 when none is known.
-func windowLeft(q usage.Quota, suffix string) (int, usage.Window) {
+func windowLeft(q usage.Quota, suffix string, now time.Time) (int, usage.Window) {
 	left, at := -1, usage.Window{}
 	if !q.Known {
 		return -1, at
 	}
 	for _, win := range q.Windows {
-		if !win.Known() || !strings.HasSuffix(win.Label, suffix) {
+		if !win.ResetsAt.After(now) || !strings.HasSuffix(win.Label, suffix) {
 			continue
 		}
 		if pct := usageLeft(win); left < 0 || pct < left {
@@ -244,7 +262,8 @@ func buildV2Marshal(in v2MarshalIn) vm.Marshal {
 		return m
 	}
 	session := in.liveSession()
-	q := in.Quotas[prov]
+	q, _ := in.quota(prov)
+	q = modelQuota(q, firstNonEmpty(in.marshalModelID(prov), marshalChatModelID(prov)))
 	m.Model = in.marshalModel(prov)
 	m.Effort = firstNonEmpty(session.Effort, chatEffortArg(in.Chat.Args))
 	if session.ContextUsed > 0 {
@@ -254,8 +273,8 @@ func buildV2Marshal(in v2MarshalIn) vm.Marshal {
 			m.ContextPct = min(100, session.ContextUsed*100/session.ContextWindow)
 		}
 	}
-	m.Limit5hPct, _ = windowLeft(q, "5h")
-	m.WeeklyPct, _ = windowLeft(q, "wk")
+	m.Limit5hPct, _ = windowLeft(q, "5h", in.Now)
+	m.WeeklyPct, _ = windowLeft(q, "wk", in.Now)
 	m.Doing = v2Doing(in)
 	return m
 }
@@ -344,10 +363,10 @@ func (in v2MarshalIn) providerRunning(name, modelID string) v2Provider {
 	if installed != nil {
 		p.Installed, p.InstalledKnown = installed[name], true
 	}
-	q, hasQuota := in.Quotas[name]
+	q, hasQuota := in.quota(name)
 	st, listed := in.Providers[name]
 	p.ModelID = modelID
-	if win, ok := modelBinding(q, p.ModelID); ok {
+	if win, ok := modelBinding(q, p.ModelID, in.Now); ok {
 		p.Left, p.Window = usageLeft(win), win
 	}
 	p.Model = v2ModelName(name, firstNonEmpty(st.Model, q.Model))
@@ -365,17 +384,22 @@ func (in v2MarshalIn) providerRunning(name, modelID string) v2Provider {
 		p.State, p.Reason = "not installed", name+" is not installed: put its CLI on PATH, then press v"
 		return p
 	}
-	if reason, out := in.SignedOut[name]; out && !live {
+	signIn, _ := in.providerAuth(name)
+	if signIn == "No" {
+		p.State, p.Reason = "not signed in", notSignedInReason(name)
+		return p
+	}
+	if reason, out := in.SignedOut[name]; out && !live && signIn != "Yes" {
 		p.State, p.Reason = "not signed in", reason
 		return p
 	}
-	if q.Reason == usage.ReasonNotSignedIn && !live {
+	if q.Reason == usage.ReasonNotSignedIn && !live && signIn != "Yes" {
 		// agy's limits report asked for authentication: signed out, not
 		// at a limit. Only the plain reason is shown, never its sign-in URL.
 		p.State, p.Reason = "not signed in", notSignedInReason(name)
 		return p
 	}
-	p.SignedIn = live || in.SignedIn[name] || (listed && !st.VerifiedAt.IsZero() && !st.Expired) ||
+	p.SignedIn = live || signIn == "Yes" || in.SignedIn[name] || (listed && !st.VerifiedAt.IsZero() && !st.Expired) ||
 		(hasQuota && q.Known && !q.Stale) || anyOffered(q)
 	switch {
 	case listed && providerInLimit(st, in.Now) && !usage.FamilyRoomAfter(q, modelID, st.LastLimitAt, in.Now):
@@ -417,6 +441,7 @@ func buildV2Workers(in v2MarshalIn) []vm.Worker {
 	for _, name := range v2ProviderOrder {
 		p := in.provider(name)
 		row := vm.Worker{Provider: name, Glyph: providerGlyph(name, true), LeftPct: p.Left, Installed: p.Installed, SignedIn: p.SignedIn, Reason: p.Reason, Detail: p.Model}
+		row.Facts = in.providerFacts(name)
 		switch {
 		case p.Lanes > 0 && p.Installed:
 			row.Tag, row.TagTone = fmt.Sprintf("%d lanes", p.Lanes), vm.ToneOK
@@ -444,7 +469,8 @@ func buildV2Workers(in v2MarshalIn) []vm.Worker {
 			row.Tag, row.TagTone = "checking", vm.ToneMuted
 		}
 		if p.State != "limit" && p.Installed {
-			if wk, _ := windowLeft(modelQuota(in.Quotas[name], p.ModelID), "wk"); wk >= 0 && wk <= 30 {
+			q, _ := in.quota(name)
+			if wk, _ := windowLeft(modelQuota(q, p.ModelID), "wk", in.Now); wk >= 0 && wk <= 30 {
 				row.Detail = fmt.Sprintf("wk %d%%", wk)
 				if row.TagTone == vm.ToneOK || row.TagTone == vm.ToneMuted {
 					row.TagTone = vm.ToneWarn
@@ -454,6 +480,98 @@ func buildV2Workers(in v2MarshalIn) []vm.Worker {
 		out = append(out, row)
 	}
 	return out
+}
+
+func (in v2MarshalIn) providerFacts(name string) *vm.ProviderFacts {
+	check := in.Checks[name]
+	facts := &vm.ProviderFacts{Installation: "Checking", SignIn: "Unknown"}
+	if !check.CheckedAt.IsZero() {
+		facts.Installation = "No"
+		if check.Installed {
+			facts.Installation, facts.Version = "Yes", check.Version
+			if check.Version == "" {
+				facts.Version = "Version unavailable"
+			}
+		}
+	} else if in.ChecksOff {
+		// No check will run: say what the PATH lookup found, and that the
+		// version check is off.
+		facts.Installation = "Unknown"
+		if p := in.provider(name); p.InstalledKnown {
+			facts.Installation = "No"
+			if p.Installed {
+				facts.Installation, facts.Version = "Yes", "Version check off"
+			}
+		}
+	}
+	facts.SignIn, facts.AuthSource = in.providerAuth(name)
+	profile := in.Providers[name]
+	if !profile.VerifiedAt.IsZero() && !profile.ExpiresAt.IsZero() {
+		facts.VerifiedAt, facts.VerifiedTill = profile.VerifiedAt, profile.ExpiresAt
+	}
+	return facts
+}
+
+func (in v2MarshalIn) providerAuth(name string) (signIn, source string) {
+	q := in.Quotas[name]
+	auth := in.Checks[name].Auth
+	profile := in.Providers[name]
+	switch {
+	case name != "codex" && q.Reason == usage.ReasonNotSignedIn && (auth.ObservedAt.IsZero() || q.ReadAt.After(auth.ObservedAt)):
+		return "No", "Provider limit report"
+	case auth.Status == app.AuthStatusNotSignedIn && (name == "codex" || !q.AsOf.After(auth.ObservedAt) || quotaStale(q, in.Now)):
+		return "No", auth.Source
+	case auth.Status == app.AuthStatusSignedIn && auth.IsFresh(usage.FreshFor, in.Now):
+		return "Yes", auth.Source
+	case name != "codex" && !q.AsOf.IsZero() && !quotaStale(q, in.Now) && (q.Known || anyOffered(q)):
+		return "Yes", q.Source()
+	case name == "claude" && in.Chat.Provider == name && !in.liveSession().AsOf.IsZero() && in.Now.Sub(in.liveSession().AsOf) < usage.FreshFor:
+		return "Yes", "Recent Claude session"
+	case name != "codex" && !profile.VerifiedAt.IsZero() && !profile.ExpiresAt.IsZero() && in.Now.Before(profile.ExpiresAt):
+		return "Unknown", "Recent successful harness check"
+	case name == "codex" && (auth.Status == app.AuthStatusError || auth.Status == app.AuthStatusTimeout || auth.Status == app.AuthStatusUnsupported):
+		return "Unknown", "Codex could not confirm sign-in"
+	}
+	return "Unknown", ""
+}
+
+func (in v2MarshalIn) quota(name string) (usage.Quota, bool) {
+	q, ok := in.Quotas[name]
+	if name == "codex" {
+		q = quotaAfterCodexAuth(q, in.Checks[name], in.Now)
+	}
+	return q, ok
+}
+
+func quotaAfterCodexAuth(q usage.Quota, check app.ProviderCheck, now time.Time) usage.Quota {
+	if check.Auth.Status == app.AuthStatusNotSignedIn {
+		q.Windows, q.Known, q.Stale, q.Err = nil, false, false, ""
+		q.Reason = usage.ReasonNotSignedIn
+		return q
+	}
+	if check.SignedOutAt.IsZero() {
+		return q
+	}
+	q.Windows = slices.Clone(q.Windows)
+	q.Known, q.Stale = false, false
+	for i, w := range q.Windows {
+		observed := w.ObservedAt
+		if observed.IsZero() && w.From == "" {
+			observed = q.AsOf
+		}
+		if !observed.After(check.SignedOutAt) {
+			// Keep the bucket identity so a model cannot inherit the
+			// main account's new quota while its own is still unknown.
+			q.Windows[i].LeftPercent, q.Windows[i].ResetsAt = 0, time.Time{}
+		} else if w.Known() {
+			q.Known = true
+			q.Stale = q.Stale || q.Err != "" || now.Sub(observed) >= usage.FreshFor
+		}
+	}
+	if !q.Known && !q.AsOf.After(check.SignedOutAt) {
+		q.Reason, q.Err = usage.ReasonNotReported, ""
+	}
+	return q
 }
 
 // buildV2Ready is the first-open checklist: the Marshal, each installed
@@ -524,7 +642,8 @@ func buildV2Ready(in v2MarshalIn) vm.Readiness {
 		if n := limits[name]; n > 0 {
 			head += fmt.Sprintf(" · up to %d at once", n)
 		}
-		wk, wkWin := windowLeft(modelQuota(in.Quotas[name], p.ModelID), "wk")
+		q, _ := in.quota(name)
+		wk, wkWin := windowLeft(modelQuota(q, p.ModelID), "wk", in.Now)
 		switch {
 		case p.State == "not signed in":
 			add(vm.Check{Mark: "warn", Label: "Workers", Text: name + " is installed but not signed in", Tag: "action", Hint: signInHint(name)})

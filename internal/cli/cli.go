@@ -852,11 +852,17 @@ func (c command) mcp(ctx context.Context, args []string) error {
 		if flags.NArg() != 0 {
 			return model.ErrInvalid
 		}
-		runtime, err := app.Open(ctx, *root)
+		startupCtx, cancelStartup := context.WithTimeout(ctx, stdioMCPStartupTimeout)
+		runtime, err := c.openStdioMCPRuntime(startupCtx, *root, "session")
+		startupErr := startupCtx.Err()
+		cancelStartup()
 		if err != nil {
 			return err
 		}
 		defer runtime.Close()
+		if startupErr != nil {
+			return fmt.Errorf("start stdio MCP: %w", startupErr)
+		}
 		return mcp.NewSessionServer(runtime, auth.NewManager(filepath.Join(runtime.ProjectRoot(), projectid.StateDirName))).ServeStdio(ctx, c.stdin, c.stdout)
 
 	case "status":

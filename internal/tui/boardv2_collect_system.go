@@ -9,8 +9,7 @@ import (
 // collectV2System fills b.System: the host figures the vitals row shows,
 // the thermal guard, a newer release and whether MCP failed. Everything is
 // in memory (the host watcher's ring, the update check's tag, the MCP
-// fault); nothing is probed here. The MCP failure's text stays in the
-// terminal (F6): only the fact that it failed is sent.
+// fault); nothing is probed here.
 func (w *Workspace) collectV2System(b *vm.Board) {
 	s := vm.System{CPUPct: -1, MemPct: -1, DiskPct: -1, TempC: -1}
 	if h := w.hostWatch.Load(); h != nil {
@@ -37,6 +36,7 @@ func (w *Workspace) collectV2System(b *vm.Board) {
 	w.mu.RLock()
 	s.UpdateAvailable = w.state.UpdateAvailable
 	w.mu.RUnlock()
-	s.MCPFailed = w.mcpFailed()
+	s.MCPFailure = w.webSecret(w.mcpFailure())
+	s.MCPFailed = s.MCPFailure != ""
 	b.System = s
 }

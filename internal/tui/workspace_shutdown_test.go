@@ -4,6 +4,9 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/usage"
 )
 
 func TestWorkspaceCloseCancelsAndJoinsWorkers(t *testing.T) {
@@ -67,5 +70,40 @@ func TestWorkspaceMarshalTurnContextLivesUntilClose(t *testing.T) {
 	w.Close()
 	if err := turn.Err(); err != context.Canceled {
 		t.Fatalf("native turn context after shutdown = %v", err)
+	}
+}
+
+func TestWorkspaceCloseJoinsOwnedQuotaRefresh(t *testing.T) {
+	w := NewWorkspace(nil, "test", "test")
+	started, canceled, release, closed := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
+	p := app.NewPollingServiceWithOptions(app.PollingOptions{QuotaJobs: []app.QuotaJob{{
+		Provider: "codex",
+		Read:     func(context.Context, time.Time) usage.Quota { return usage.Quota{} },
+		Refresh: func(ctx context.Context, _ time.Time) (bool, error) {
+			close(started)
+			<-ctx.Done()
+			close(canceled)
+			<-release
+			return false, ctx.Err()
+		},
+	}}})
+	w.startQuotaPolling(t.Context(), p)
+	t.Cleanup(func() {
+		close(release)
+		p.Stop()
+		select {
+		case <-closed:
+		case <-time.After(time.Second):
+			t.Error("workspace did not close after refresh cleanup")
+		}
+	})
+	p.RefreshLimits()
+	<-started
+	go func() { w.Close(); close(closed) }()
+	<-canceled
+	select {
+	case <-closed:
+		t.Fatal("workspace closed before the refresh was cleaned up")
+	case <-time.After(100 * time.Millisecond):
 	}
 }

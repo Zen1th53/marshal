@@ -70,7 +70,7 @@ func manualTasksFixture(t *testing.T) (context.Context, *Runtime, *MarshalServic
 	service := r.Marshal()
 	service.Model = &manualPlanningSpy{draft: draft, MarshalModel: fixture.Model, direct: true}
 	service.ApprovalActor = func(context.Context, string, string) (string, error) { return "owner", nil }
-	if _, err := r.ManualTasks(ctx, service, "two", goal, nil); err != nil {
+	if _, err := r.ManualTasks(ctx, service, "two", goal, "", nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := service.Approve(ctx, "two"); err != nil {
@@ -98,6 +98,35 @@ func manualTasksFixture(t *testing.T) (context.Context, *Runtime, *MarshalServic
 	}}
 	service.Drivers = map[string]driver.Driver{draft.Tasks[0].Worker: manualTestWorker{worker}}
 	return ctx, r, service
+}
+
+func TestManualTasksCanDraftAlongsideAnOrderWithoutCanonicalApproval(t *testing.T) {
+	ctx, r, service, _ := manualOrderFixture(t, func() bool { return false })
+	goal, err := r.ManualGoal(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture, _ := marshalFixture(t, 1)
+	draft := fixture.Model.(marshalFakeModel).draft
+	draft.Plan.ProjectID = projectid.ID(r.ProjectIdentity())
+	draft.Tasks[0].Mode = marshal.Governed
+	draft.Tasks[0].Worker = "codex"
+	service.Model = &manualPlanningSpy{draft: draft, direct: true}
+	run, err := r.ManualTasks(ctx, service, "tasks-next", goal, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.State != marshal.Drafting || len(run.Tasks) != 1 || run.Tasks[0].Mode != marshal.Native || run.Tasks[0].State != marshal.Queued {
+		t.Fatalf("standalone draft = %+v", run)
+	}
+	reply, err := manualStageAt(t, ctx, r, service, "tasks-next", "build", run.Tasks[0].PlanTaskID)
+	if err != nil || !strings.Contains(reply, "Build finished") {
+		t.Fatalf("explicit build without separate approval = %q, %v", reply, err)
+	}
+	run, err = service.Snapshot(ctx, "tasks-next")
+	if err != nil || run.Tasks[0].State != marshal.HandedIn {
+		t.Fatalf("explicit build advanced past hand-in: %+v, %v", run, err)
+	}
 }
 
 // The owner's bar: a Manual task that could not merge because another task

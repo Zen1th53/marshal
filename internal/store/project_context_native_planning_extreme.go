@@ -28,7 +28,12 @@ type NativePlanningFence struct {
 type nativePlanningFenceKey struct{}
 
 func (s *Store) PrepareNativePlanningFence(ctx context.Context, request ProjectPlanningContextRequest, authorityRequests []ProjectContextAuthorityRequest) (ProjectPlanningContextSnapshot, *NativePlanningFence, error) {
-	view, err := s.ReadProjectPlanningContext(ctx, request)
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return ProjectPlanningContextSnapshot{}, nil, err
+	}
+	defer tx.Rollback()
+	view, err := readProjectPlanningContext(ctx, tx, request)
 	if err != nil {
 		return ProjectPlanningContextSnapshot{}, nil, err
 	}
@@ -41,10 +46,10 @@ func (s *Store) PrepareNativePlanningFence(ctx context.Context, request ProjectP
 	for _, ar := range authorityRequests {
 		b := ar.Binding
 		if ar.Purpose != ProjectContextAuthorityPlanning || b.Project != view.Binding.Project || b.Session != view.Binding.Session || b.GoalID != view.Binding.GoalID || b.GoalRevision != view.Binding.GoalRevision || b.TaskID != "" || b.CanonicalTaskID != "" || b.Principal == "" || seen[b.Principal] {
-			return ProjectPlanningContextSnapshot{}, nil, projectcontext.Changed("project_context_native_planning_extreme.go:44")
+			return ProjectPlanningContextSnapshot{}, nil, projectcontext.ChangedBecause("project_context_native_planning_extreme.go:44", "the planning permissions do not match the current goal and project")
 		}
 		seen[b.Principal] = true
-		observed, e := s.ReadProjectContextAuthority(ctx, ar, time.Now().UTC())
+		observed, e := readProjectContextAuthorityTx(ctx, tx, ar, request.Now)
 		if e != nil {
 			return ProjectPlanningContextSnapshot{}, nil, e
 		}
@@ -54,6 +59,9 @@ func (s *Store) PrepareNativePlanningFence(ctx context.Context, request ProjectP
 	audience := request.Audience
 	audience.ScopeIDs = append([]string(nil), audience.ScopeIDs...)
 	token := &NativePlanningFence{store: s, authority: authority, authorityDigest: projectcontext.Digest("marshal.native.planning.authority.v1", digests), binding: view.Binding, audience: audience, goalDigest: projectcontext.Digest("marshal.native.planning.goal.v1", view.Goal)}
+	if err := tx.Commit(); err != nil {
+		return ProjectPlanningContextSnapshot{}, nil, err
+	}
 	return view, token, nil
 }
 

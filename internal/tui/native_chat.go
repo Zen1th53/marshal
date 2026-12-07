@@ -227,6 +227,7 @@ func (w *Workspace) launchNativeChat(ctx context.Context, provider, root, binary
 	if w.executionHost != nil {
 		if existing, err := w.executionHost.NativeTransport().NativeChat(provider); err == nil {
 			sessionID := existing.SessionID()
+			w.clearChatFailure()
 			w.attachNativeChat(existing, root, dir, watch, nil, loadNativeChatHistory(root, sessionID, 200), "Session "+shortID(sessionID)+" resumed.", false, provider)
 			w.notePendingNativeChat(existing)
 			w.kickDock()

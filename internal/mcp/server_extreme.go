@@ -15,6 +15,11 @@ import (
 
 // NewExtremeServer creates an MCP server with extreme role authorization and optional worker task scoping.
 func NewExtremeServer(runtime *app.Runtime, role, workerTaskID string) *Server {
+	return NewExtremeServerContext(context.Background(), runtime, role, workerTaskID)
+}
+
+// NewExtremeServerContext bounds the lookup that captures a worker's binding.
+func NewExtremeServerContext(ctx context.Context, runtime *app.Runtime, role, workerTaskID string) *Server {
 	server := &Server{
 		runtime:            runtime,
 		rateLimiter:        ratelimit.NewRateLimiter(50, 100, 10*time.Minute),
@@ -24,7 +29,7 @@ func NewExtremeServer(runtime *app.Runtime, role, workerTaskID string) *Server {
 		scopedKnowledge:    false,
 	}
 	if role == "worker" {
-		server.workerBinding, server.workerBindingErr = runtime.BindWorkerKnowledge(context.Background(), workerTaskID)
+		server.workerBinding, server.workerBindingErr = runtime.BindWorkerKnowledge(ctx, workerTaskID)
 	}
 	return server
 }

@@ -319,7 +319,7 @@ func TestNativeChatHostReattachDoesNotLaunchOrSendAgain(t *testing.T) {
 
 func TestNativeChatMCPArchitectureReviewAndBrowserAccept(t *testing.T) {
 	w, root, dir, _ := nativeChatLaunchFixture(t)
-	args, env, _, err := w.prepareProposalMCP("claude", root, nil, nil, dir)
+	args, env, _, err := w.prepareProposalMCP(t.Context(), "claude", root, nil, nil, dir)
 	if err != nil {
 		t.Fatal(err)
 	}

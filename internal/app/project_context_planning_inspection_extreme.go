@@ -4,6 +4,10 @@ package app
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -36,12 +40,7 @@ func (r *Runtime) InspectProjectPlanningContext(ctx context.Context, principal a
 	if err != nil {
 		return zero, err
 	}
-	head, err := runtimeProofGit(ctx, r.ProjectRoot(), "rev-parse", "HEAD")
-	if err != nil {
-		return zero, err
-	}
-	head = strings.TrimSpace(head)
-	tree, err := execution.WorkspaceTreeDigest(r.ProjectRoot())
+	head, tree, err := r.readPlanningSource(ctx)
 	if err != nil {
 		return zero, err
 	}
@@ -54,26 +53,92 @@ func (r *Runtime) InspectProjectPlanningContext(ctx context.Context, principal a
 	if err != nil {
 		return zero, err
 	}
-	if err := security.NewFirewall(security.FirewallConfig{}).ScanText(view.Packet.Text); err != nil {
+	if err := r.validatePlanningMemory(view); err != nil {
 		return zero, err
+	}
+	if err := r.validatePlanningSource(ctx, head, tree); err != nil {
+		return zero, err
+	}
+	return planningInspection(view), nil
+}
+
+func (r *Runtime) validatePlanningMemory(view store.ProjectPlanningContextSnapshot) error {
+	if err := security.NewFirewall(security.FirewallConfig{}).ScanText(view.Packet.Text); err != nil {
+		return err
 	}
 	grounding := &requiredProjectGroundingBudget{Hashes: map[string]string{}}
 	for _, rec := range view.Snapshot.Records {
-		inputs, err := requiredProjectFreshnessInputsBounded(r.ProjectRoot(), head, rec, grounding)
+		inputs, err := requiredProjectFreshnessInputsBounded(r.ProjectRoot(), view.Binding.Base, rec, grounding)
 		if err != nil {
-			return zero, err
+			return err
 		}
-		if r.memoryService.EvaluateFreshness(rec, inputs).Classification != FreshnessFresh {
-			return zero, projectcontext.Changed("project_context_planning_inspection_extreme.go:67")
+		if check := r.memoryService.EvaluateFreshness(rec, inputs); check.Classification != FreshnessFresh {
+			return projectcontext.ChangedBecause("project_context_planning_inspection_extreme.go:67", fmt.Sprintf("required memory %s needs to be checked again (%s)", rec.ID, check.Reason))
 		}
 	}
-	afterHead, err := runtimeProofGit(ctx, r.ProjectRoot(), "rev-parse", "HEAD")
-	if err != nil || strings.TrimSpace(afterHead) != head {
-		return zero, projectcontext.Changed("project_context_planning_inspection_extreme.go:72")
+	return nil
+}
+
+func (r *Runtime) validatePlanningSource(ctx context.Context, head, tree string) error {
+	afterTree, err := r.readPlanningTree(ctx)
+	if err != nil {
+		return err
 	}
-	afterTree, err := execution.WorkspaceTreeDigest(r.ProjectRoot())
-	if err != nil || afterTree != tree {
-		return zero, projectcontext.Changed("project_context_planning_inspection_extreme.go:76")
+	afterHead, err := r.readPlanningHead(ctx)
+	if err != nil {
+		return err
 	}
-	return ProjectPlanningInspection{Context: view.Packet.Text, Contract: view.Snapshot.CurrentContract, GoalID: goal.ID, GoalRevision: goal.Revision, PacketDigest: view.Packet.Digest, RequiredCount: len(view.Packet.Loaded)}, nil
+	if afterHead != head {
+		return projectcontext.ChangedBecause("project_context_planning_inspection_extreme.go:72", "the checked-out Git commit changed while the planning context was being read")
+	}
+	if afterTree != tree {
+		return projectcontext.ChangedBecause("project_context_planning_inspection_extreme.go:76", "project files changed while the planning context was being read")
+	}
+	return nil
+}
+
+func planningInspection(view store.ProjectPlanningContextSnapshot) ProjectPlanningInspection {
+	return ProjectPlanningInspection{Context: view.Packet.Text, Contract: view.Snapshot.CurrentContract, GoalID: view.Goal.ID, GoalRevision: view.Goal.Revision, PacketDigest: view.Packet.Digest, RequiredCount: len(view.Packet.Loaded)}
+}
+
+func (r *Runtime) readPlanningSource(ctx context.Context) (head, tree string, err error) {
+	head, err = r.readPlanningHead(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	tree, err = r.readPlanningTree(ctx)
+	return head, tree, err
+}
+
+func (r *Runtime) readPlanningHead(ctx context.Context) (string, error) {
+	head, err := runtimeProofGit(ctx, r.ProjectRoot(), "rev-parse", "HEAD")
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", projectcontext.ChangedBecause("planning Git read", "the checked-out Git commit could not be read"), err)
+	}
+	return strings.TrimSpace(head), nil
+}
+
+func (r *Runtime) readPlanningTree(ctx context.Context) (string, error) {
+	tree, err := execution.WorkspaceTreeDigest(r.ProjectRoot())
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	if err != nil {
+		reason := "the project files could not be read consistently"
+		var changed *execution.WorkspaceFileChanged
+		var pathErr *os.PathError
+		switch {
+		case errors.As(err, &changed):
+			reason = fmt.Sprintf("project file %q changed while it was being read", changed.Path)
+		case errors.As(err, &pathErr):
+			if relative, relErr := filepath.Rel(r.ProjectRoot(), pathErr.Path); relErr == nil {
+				reason = fmt.Sprintf("project path %q could not be read consistently", relative)
+			}
+		}
+		return "", fmt.Errorf("%w: %v", projectcontext.ChangedBecause("planning file read", reason), err)
+	}
+	return tree, nil
 }
