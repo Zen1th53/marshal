@@ -159,7 +159,9 @@
   var sections = ["home", "work", "architecture", "memory", "team", "activity", "settings"];
   var route = { name: "home", task: "" };
   function readRoute() {
-    var h = decodeURIComponent((location.hash || "").replace(/^#/, ""));
+    var h;
+    try { h = decodeURIComponent((location.hash || "").replace(/^#/, "")); }
+    catch (_) { return { name: "home", task: "" }; }
     var parts = h.split("/");
     var name = h.indexOf("arch-") === 0 ? "architecture" : sections.indexOf(parts[0]) >= 0 ? parts[0] : "home";
     return { name: name, task: name === "work" && parts[1] ? parts[1] : "" };
@@ -219,7 +221,7 @@
     return null;
   }
   function bucket(t) {
-    if (t.state === "merged") return "merged";
+    if (t.state === "merged" || t.state === "review" || t.state === "cancelled") return t.state;
     if (rework(t)) return "sentback";
     if (t.state === "building") return "building";
     if (t.state === "waiting") return "waiting";
@@ -580,16 +582,13 @@
         });
       }
     }
-    var m = f.mode || {};
-    var flag = function (v) { return v == null ? "unknown" : v ? "on" : "off"; };
-    var number = function (v) { return v == null ? "unknown" : String(v); };
-    setText("execution-mode", (m.edition || "unknown") + " · entitlement " + (m.entitlement || "unknown") +
-      " · preference " + flag(m.executionEnabled) + " · effective " + (m.effectiveTier || "unknown") +
-      " · active " + number(m.active) + " / cap " + number(m.effectiveCap) +
-      " · plan " + (m.planParallel == null ? "unknown" : m.planParallel ? "parallel" : "serial") +
-      " · recorded " + (m.recordedRunTier || "unknown") + " · delegation " + flag(m.delegation) +
-      " · request " + (m.requestStatus || "unknown"));
-    setText("execution-reasons", (m.reasons || []).join("; "));
+    var ph = phase(f), m = f.mode || {}, execution = "";
+    if (ph === "run" || ph === "paused") {
+      if (m.effectiveTier === "standard" || m.effectiveTier === "ultra" && m.effectiveCap === 1) execution = "One worker at a time.";
+      else if (m.effectiveTier === "ultra") execution = m.effectiveCap > 1 ? "Up to " + m.effectiveCap + " workers at a time." : "Workers can run in parallel.";
+    }
+    setText("execution-mode", execution);
+    show("execution-mode", !!execution);
     var p = f.plan, nums = clear($("nums"));
     var bits = [];
     if (p.total) bits.push([p.done + " of " + p.total, " merged"]);
@@ -607,7 +606,6 @@
     show("home-bar-row", p.total > 0);
     if (p.total) setBar($("home-bar"), Math.round(100 * p.done / p.total), "ok");
 
-    var ph = phase(f);
     $("home-empty").hidden = true;
     if (ph === "norun" && !f.decision) firstRun(f);
     else if (ph === "planning" && !f.decision) emptyBox("home-empty", "The Marshal is planning", "Tasks appear in Work once the plan is ready. Its steps are in Activity.");
@@ -618,44 +616,41 @@
         ". What next? Tell the Marshal below; the run's own branch and its final review are in the terminal Board.");
     }
     renderSummary(f, ph);
-    renderSays(f);
-    renderLatest(f);
+    renderSays(f, ph);
+    show("evidence", ph !== "norun" || (f.system && f.system.mcpFailed) || (f.marshalSays && f.marshalSays.text));
+    renderLatest(f, ph);
   }
   // renderSays is the Marshal's last chat turn to the owner, above the box
   // that answers it.
-  function renderSays(f) {
-    var m = f.marshalSays || {};
-    if (!changed("says", [m, asksOwner(f)])) return;
+  function renderSays(f, ph) {
+    var m = f.marshalSays || {}, asks = asksOwner(f);
     var has = !!m.text;
+    show("marshal-says", ph !== "norun" || has || asks);
+    if (!changed("says", [m, asks])) return;
     setText("says-text", has ? m.text : "");
-    show("says-empty", !has);
+    show("says-empty", !has && !asks);
     var meta = [];
     if (m.at) meta.push("said " + when(m.at));
-    if (asksOwner(f)) meta.push("asks you; answer in “Tell the Marshal” below");
+    if (asks) meta.push("Reply in “Tell the Marshal” below.");
     else if (m.answered) meta.push("answered");
     setText("says-meta", meta.join(" · "));
-    $("says-meta").className = asksOwner(f) ? "tone-warn" : "muted";
+    $("says-meta").className = asks ? "tone-warn" : "muted";
     show("says-more", !!m.truncated);
   }
-  // firstRun says plainly what must still be finished in the terminal and
-  // why: those prompts belong to the CLIs themselves, which this page
-  // cannot reach.
+  // firstRun lists readiness checks that still need attention.
   function firstRun(f) {
+    var todo = f.ready.checks.filter(function (c) { return c.mark !== "ok"; });
+    if (!todo.length) return;
     var box = clear($("home-empty"));
     box.hidden = false;
-    box.appendChild(el("b", "", "No run yet"));
-    box.appendChild(el("p", "", "Tell the Marshal what to build below. A few first steps happen only in the terminal, because they are the provider CLIs' own prompts and this page cannot answer them for you:"));
+    box.appendChild(el("b", "", "Set up your team"));
     var ul = el("ul", "plain");
-    var todo = f.ready.checks.filter(function (c) { return c.mark !== "ok"; });
     todo.forEach(function (c) {
       var li = el("li");
       li.appendChild(el("b", "", (c.mark === "bad" ? "✗ " : "! ") + c.label + ": "));
       li.appendChild(document.createTextNode(c.text + (c.hint ? " (" + c.hint.replace(/\s+/g, " ").trim() + ")" : "")));
       ul.appendChild(li);
     });
-    ["Choosing the Marshal: the picker when the Board first opens.",
-      "A provider CLI's own questions, such as trusting this folder.",
-      "Signing in to a provider (agy, claude, codex) in its own window."].forEach(function (t) { ul.appendChild(el("li", "muted", t)); });
     box.appendChild(ul);
     box.appendChild(link("#team", "See the team's readiness"));
   }
@@ -693,8 +688,9 @@
     li.appendChild(el("span", "count", e.count > 1 ? "×" + e.count + (e.last ? " · last " + hm(e.last) : "") : ""));
     return li;
   }
-  function renderLatest(f) {
+  function renderLatest(f, ph) {
     var list = f.activity.filter(meaningful).slice(0, 3);
+    show("home-latest", ph !== "norun" || list.length > 0);
     if (!changed("latest", list)) return;
     var ol = clear($("latest"));
     list.forEach(function (e) { ol.appendChild(eventRow(e)); });
@@ -703,7 +699,7 @@
 
   // ---- Work ------------------------------------------------------------------
   var filter = "all";
-  var filters = [["all", "All"], ["building", "Building"], ["sentback", "Sent back"], ["waiting", "Waiting"], ["merged", "Merged"]];
+  var filters = [["all", "All"], ["building", "Building"], ["review", "In review"], ["sentback", "Sent back"], ["waiting", "Waiting"], ["merged", "Merged"], ["cancelled", "Cancelled"], ["other", "Other"]];
   function renderWork(f) {
     var p = f.plan, ph = phase(f);
     setText("work-sum", f.lastRun ? f.nowLine.work + " · read-only" : p.total ? p.done + " of " + p.total + " merged" + (p.title ? " · " + p.title : "") : p.title);
@@ -752,11 +748,15 @@
     box.hidden = !box.firstChild;
   }
   function renderFilters(f) {
-    var counts = { all: f.tasks.length, building: 0, sentback: 0, waiting: 0, merged: 0 };
-    f.tasks.forEach(function (t) { var b = bucket(t); if (counts[b] !== undefined) counts[b]++; });
+    var counts = {};
+    filters.forEach(function (x) { counts[x[0]] = 0; });
+    counts.all = f.tasks.length;
+    f.tasks.forEach(function (t) { counts[bucket(t)]++; });
+    if (filter === "other" && !counts.other) filter = "all";
     if (!changed("filters", [counts, filter])) return;
     var box = clear($("filters"));
     filters.forEach(function (x) {
+      if (x[0] === "other" && !counts.other) return;
       var b = el("button", "", x[1]);
       b.type = "button";
       b.setAttribute("aria-pressed", String(filter === x[0]));
@@ -954,6 +954,7 @@
   // place, so a focused button or its age survives a new frame.
   function renderInbox(f) {
     var ib = f.inbox || { lines: [] }, aps = f.approvals || [];
+    show("inbox", ib.lines.length > 0 || aps.length > 0 || !!f.waiting || !!ib.next);
     setText("ib-count", (ib.count || 0) + aps.filter(function (a) { return a.status === "requested"; }).length || "");
     var rw = $("run-wait");
     rw.hidden = !f.waiting;
@@ -963,7 +964,6 @@
       ib.lines.forEach(function (l) { ul.appendChild(el("li", "", l)); });
       setText("ib-next", ib.next ? "Next ask: " + ib.next : "");
     }
-    show("ib-empty", ib.lines.length === 0 && aps.length === 0 && !f.waiting && f.nowLine.fromYouOK);
     // Rows that left go first, so the rows that stay are not moved and
     // keep their focus.
     var box = $("ib-approvals"), have = {}, ids = {};
@@ -2101,10 +2101,15 @@
     return body;
   }
   function renderWorkControls(f, id, box) {
-    var labels = {"task/retry": "Retry", "task/retry.debug": "Retry in a fresh session with diagnostics", "task/reassign": "Reassign", "task/model.set": "Change task model", "task/skip": "Skip and require a revised plan", "task/accept": "Accept task", "task/return": "Return for rework", "task/approve-task": "Approve task", "lane/nudge": "Request worker status", "lane/restart": "Restart this worker"};
-    workCapabilities(f, id).forEach(function (c) {
+    var labels = {"task/retry": "Retry in a fresh session", "task/retry.debug": "Retry in a fresh session", "task/reassign": "Change task provider", "task/model.set": "Change task provider", "task/skip": "Skip and require a revised plan", "task/accept": "Accept task", "task/return": "Return for rework", "task/approve-task": "Approve task", "lane/nudge": "Request worker status", "lane/restart": "Restart this worker"};
+    var caps = workCapabilities(f, id);
+    var hasRetry = caps.some(function (c) { return c.op === "task/retry"; });
+    var hasReassign = caps.some(function (c) { return c.op === "task/reassign"; });
+    caps.forEach(function (c) {
+      if (c.op === "task/retry.debug" && hasRetry || c.op === "task/model.set" && hasReassign) return;
       var row = el("div", "acts"), provider, reason;
-      if (c.op === "task/reassign" || c.op === "task/model.set") {
+      var changesProvider = c.op === "task/reassign" || c.op === "task/model.set";
+      if (changesProvider) {
         provider = el("input"); provider.placeholder = "Provider"; provider.setAttribute("aria-label", "Task provider"); row.appendChild(provider);
       }
       if (c.op === "task/return" || c.op === "task/reassign") {
@@ -2147,19 +2152,21 @@
     if (op && Array.prototype.some.call(sel.options, function (o) { return o.value === op; })) sel.value = op;
     $("say-text").focus();
   }
-  // Run-wide controls sit above every route, so they stay reachable with a
+  // Run-wide controls sit above Home and Work, so they stay reachable with a
   // card or a drawer open; each one previews and confirms its bound request.
   function renderRunControls(f) {
     var labels = {"run/pause": "Pause the run", "run/stop": "Stop the run", "run/resume": "Resume the run", "run/close": "Approve delivery", "run/stop-workers": "Stop the run's workers", "run/amend.deny": "Deny the amendment"};
     renderComposerScopes(f);
-    var caps = runCapabilities(f), box = $("run-controls");
+    var caps = runCapabilities(f).filter(function (c) { return labels[c.op]; }), box = $("run-controls");
+    box.hidden = !caps.length || route.name !== "home" && route.name !== "work";
     if (!changed("run-controls", caps.map(function (c) { return [c.op, c.revision, c.attemptId]; }))) return;
-    clear(box); box.hidden = !caps.length;
+    clear(box);
     if (!caps.length) return;
     var reason = el("input"); reason.placeholder = "Reason (optional)"; reason.maxLength = 2000; reason.setAttribute("aria-label", "Run action reason");
     box.appendChild(reason);
     caps.forEach(function (c) {
-      var b = el("button", c.op === "run/resume" ? "ghost" : "ghost danger", labels[c.op] || c.op); b.type = "button";
+      var style = c.op === "run/close" ? "primary" : c.op === "run/resume" ? "ghost" : "ghost danger";
+      var b = el("button", style, labels[c.op]); b.type = "button";
       b.onclick = function () { var payload = {}; if (reason.value.trim()) payload.reason = reason.value.trim(); previewSetting(newWorkRequest(c, payload), b); };
       box.appendChild(b);
     });
@@ -2174,7 +2181,7 @@
       goal = el("textarea");
       goal.placeholder = "Describe the goal";
       goal.setAttribute("aria-label", "Goal outcome");
-      goal.maxLength = 4000;
+      goal.maxLength = $("say-text").maxLength;
       box.appendChild(goal);
     }
     caps.forEach(function (c) {
@@ -2803,6 +2810,10 @@
     $("docs-link").href = docsURL;
     applyRoute(false);
     window.addEventListener("hashchange", function () { applyRoute(true); });
+    document.querySelector(".skip").addEventListener("click", function (e) {
+      e.preventDefault();
+      $("main").focus();
+    });
     // The pill leads to what waits: the card's main button on Home.
     $("you-pill").addEventListener("click", function () {
       setTimeout(function () {
