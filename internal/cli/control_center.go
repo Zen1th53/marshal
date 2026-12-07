@@ -11,6 +11,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/bugreport"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/sandbox"
 	"github.com/Zen1th53/marshal/internal/startup"
@@ -23,11 +24,11 @@ import (
 func (c *command) controlCenter(ctx context.Context, args []string) error {
 	if _, err := tmux.FindBinary(); err != nil {
 		if err != tmux.ErrTmuxMissing {
-			return err
+			return bugreport.Reportable(bugreport.KindStartFailed, "start.tmux_unusable", err)
 		}
 		hint := tmux.DetectInstallCommand()
 		fmt.Fprintf(c.stderr, "tmux is required to run the MARSHAL TUI.\nInstall tmux with:\n  %s\n", hint)
-		return fmt.Errorf("tmux is required to run the MARSHAL TUI; install with: %s", hint)
+		return bugreport.Reportable(bugreport.KindStartFailed, "start.tmux_missing", fmt.Errorf("tmux is required to run the MARSHAL TUI; install with: %s", hint))
 	}
 
 	// A dedicated folder without a repository of its own gets one, and then
@@ -80,13 +81,13 @@ func (c *command) controlCenter(ctx context.Context, args []string) error {
 	if !assessment.ControlCenterOpens() {
 		landing := startup.BuildLanding(assessment)
 		fmt.Fprint(c.stderr, landing.Render())
-		return errCoreFailure
+		return bugreport.Reportable(bugreport.KindStartFailed, "start.core_failure", errCoreFailure)
 	}
 
 	// Provider setup must not hide the control center needed to fix it.
 	if !assessment.ExecutionPermitted() && !onlyReadinessBlocks(assessment) {
 		fmt.Fprint(c.stderr, startup.BuildLanding(assessment).Render())
-		return fmt.Errorf("MARSHAL project %q cannot start; run `marshal doctor` for details", canonicalRoot)
+		return bugreport.Reportable(bugreport.KindStartFailed, "start.blocked", fmt.Errorf("MARSHAL project %q cannot start; run `marshal doctor` for details", canonicalRoot))
 	}
 
 	// Decision 1: The MARSHAL TUI ALWAYS runs inside tmux.
@@ -109,9 +110,13 @@ func (c *command) controlCenter(ctx context.Context, args []string) error {
 		return c.launchOrAttachTmux(ctx, canonicalRoot, args)
 	}
 
+	// The workspace runs in this process from here on: it is long-lived, so
+	// its fatal errors also go to the shared crash file.
+	stopCrashCapture := captureCrashes("tui", canonicalRoot)
+	defer stopCrashCapture()
 	runtime, err := openWorkspaceRuntime(ctx, canonicalRoot, args)
 	if err != nil {
-		return fmt.Errorf("open MARSHAL project %q: %w; run `marshal doctor` for details", canonicalRoot, err)
+		return bugreport.Reportable(bugreport.KindStartFailed, "start.runtime_open", fmt.Errorf("open MARSHAL project %q: %w; run `marshal doctor` for details", canonicalRoot, err))
 	}
 	defer runtime.Close()
 	werr := c.runWorkspace(ctx, runtime, args)

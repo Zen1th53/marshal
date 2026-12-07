@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/bugreport"
 	"github.com/Zen1th53/marshal/internal/store"
 
 	"github.com/Zen1th53/marshal/internal/model"
@@ -103,7 +104,7 @@ func (c command) update(ctx context.Context, args []string) error {
 	if err != nil {
 		// The binary in place was not touched, and saying so is the part the
 		// user needs: a failed update leaves a working MARSHAL behind.
-		return fmt.Errorf("update failed, and %s was left in place: %w", Version, err)
+		return bugreport.Reportable(bugreport.KindUpdateFailed, "update.install", fmt.Errorf("update failed, and %s was left in place: %w", Version, err))
 	}
 	return c.print(map[string]any{
 		"current":   Version,
