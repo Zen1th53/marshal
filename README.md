@@ -4,14 +4,14 @@
 
 **An open-source orchestrator for Claude Code, Codex, OpenCode, and Antigravity.**
 
-Plan with one agent, approve the architecture, and have workers build in parallel Git
+Plan with one agent, approve the architecture, and have workers build in separate Git
 worktrees. Follow reviews and checks on a local Web Board.
 
 [![CI](https://github.com/Zen1th53/marshal/actions/workflows/ci.yml/badge.svg)](https://github.com/Zen1th53/marshal/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Zen1th53/marshal?color=blue)](https://github.com/Zen1th53/marshal/releases)
 [![Go Version](https://img.shields.io/github/go-mod/go-version/Zen1th53/marshal)](https://go.dev)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL--3.0--only-blue.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows%20(WSL)-informational)](#requirements)
+[![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows%20(WSL2)-informational)](#requirements)
 [![Status: early release](https://img.shields.io/badge/status-early%20release-orange.svg)](https://marshal.blackhat.uz)
 
 **[Quick start](#quick-start) · [Architecture in v0.6.0](#architecture-from-code-in-v060) · [Documentation](https://marshal.blackhat.uz/docs/)**
@@ -24,8 +24,9 @@ in both directions, with exact import resolution for TypeScript, JavaScript, Pyt
 
 ## Quick start
 
-Start with a Git repository that has at least one commit and an installed, signed-in coding
-agent. [Requirements](#requirements) · [Supported agents](docs/providers.md#supported-providers)
+Start with a Git repository that has at least one commit and an installed coding-agent CLI
+with a usable model. Sign in if your provider requires it.
+[Requirements](#requirements) · [Supported agents](docs/providers.md#supported-providers)
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | sh
@@ -41,6 +42,30 @@ The installer verifies the release checksum. If it prints a PATH command, run it
    want done. Press `w` from the terminal Board to open the Web Board.
 
 [First-run walkthrough](docs/getting-started.md)
+
+### Safety
+
+In the default edition, workers run as your OS user with their provider's sandbox settings.
+Those settings can let workers read or change files outside the worktree and use the network.
+Use a dedicated project directory. Marshal refuses `/` and `$HOME` as project roots.
+
+On the terminal Board, press `Ctrl+X` twice with a short pause to stop all workers and keep
+the chat and run. In tmux with a chat or run open, press `q` then `Enter` to detach and keep
+work running. To stop everything, press `q`, then `s`, wait a moment, and press `Enter`.
+
+<details>
+<summary>Essential terminal Board keys</summary>
+
+| Keys | Action |
+| --- | --- |
+| `s`, then type and press `Enter` | Send a goal or message to the Marshal. The Board drops typed sentences and pasted text outside input fields. |
+| `F11` | Switch between chat and the Board. |
+| `y`, then `Enter` after a short pause | Confirm requirements when prompted. |
+| `a` | Open the architecture in the browser, where you can review and accept it. |
+| `o`, then `Enter` twice with a short pause between presses | Open the waiting card. With an architecture review open, accept it in the terminal. |
+| `m` / `?` | Choose the Marshal's provider / show all keys. |
+
+</details>
 
 <details>
 <summary>Set up Marshal with Claude Code or Codex</summary>
@@ -100,7 +125,7 @@ Rules for this job:
 </details>
 
 <p align="center">
-  <img src=".github/assets/web-work.png" alt="Marshal Web Board showing run stages, four tasks building in parallel, and live Codex and Claude Code worker activity." width="100%">
+  <img src=".github/assets/web-work.png" alt="Marshal Web Board showing run stages, four tasks marked building, and three active Codex and Claude Code workers." width="100%">
 </p>
 
 ## Architecture from code in v0.6.0
@@ -115,9 +140,9 @@ Rules for this job:
   a use and `--register` to submit a changed, valid revision once all new uses are decided and no
   draft is waiting. You still accept the revision in review.
 - **Check both directions.** In the default edition, `marshal architecture check` checks a commit
-  against the accepted architecture without a model. Undeclared uses and formerly populated
-  parts that lose their last source file are drift. Proven unused dependencies appear under
-  **Out of date** and leave the check status unchanged. Symbol anchors survive line shifts and
+  against the accepted architecture without a model. Under the compiled rules, undeclared uses
+  and parts that lose their last owned source file are drift. Proven unused dependencies appear
+  under **Out of date** and leave the check status unchanged. Symbol anchors survive line shifts and
   flag renamed or deleted symbols.
 
 New drafts and revisions use exact import resolution for **TypeScript and JavaScript**
@@ -151,17 +176,23 @@ checks. [v0.6.0 release notes](release/RELEASE_NOTES_0.6.0.md)
 
 Marshal runs the agent CLIs you already use. If you coordinate agents across terminals, Marshal
 manages the worktrees and keeps the task plan, reviews, and verification tied to the run.
+Marshal only pushes when you ask.
 
 ### Auto
 
-1. **Agree on the scope.** Give the planning agent, called the *Marshal*, your goal. Confirm
-   the requirements card and accept the architecture. The Marshal then approves its own task
-   plan and starts the workers.
-2. **Build in parallel.** Each task has a file scope, acceptance criteria, and a check.
-   Workers build in separate Git worktrees and branches and hand in their changes.
+1. **Agree on the scope.** Give the planning agent, called the *Marshal*, your goal. In the
+   default edition, confirm requirements and accept the architecture. By default, the Marshal
+   then approves its task plan and starts workers. In the governed edition, you approve the plan.
+2. **Build in worktrees.** Each task has a file scope, acceptance criteria, and a check.
+   Workers hand in changes from separate Git worktrees and branches. The default edition grants
+   ULTRA locally and enables it on new projects, so eligible tasks can run in parallel within
+   provider and global limits. With ULTRA off, dispatch is serial. Approved plan tasks in the
+   governed edition run one at a time.
 3. **Review and verify.** Before a hand-in can merge, its task checks must pass and the Marshal
-   must review it. By default, a separate agent session also reviews the diff. A fresh session
-   checks the integrated result before delivery, and Marshal records the provider, model, and commit.
+   must review it. By default, a separate session reviews the diff and a fresh session checks
+   the integrated result. Marshal records the final verifier's provider and commit, plus the
+   observed model in the default edition. An approved checks-only policy in the default edition
+   reruns the approved checks on the integrated commit before delivery.
 4. **Deliver to your branch.** Marshal delivers the result to the project's base branch.
    In the default edition with architecture enforcement enabled, drift introduced by the
    run can block hand-in, merge, or delivery.
@@ -172,14 +203,17 @@ builder and can fall back to a fresh session of the same provider. [Run lifecycl
 ### Manual
 
 In the default edition, give the Marshal direct orders in chat or ask it to start a worker
-in its own worktree. Request architecture, review, merge, and final checks as needed. The
+in its own worktree. Request architecture, review, merge, and final checks as needed. Merging
+the last hand-in can put unreviewed work on your branch without a separate final check. The
 governed edition uses explicit commands and requires review and a passing final check before
 delivery. [Working in Manual](docs/getting-started.md#working-in-manual)
 
 ## Features
 
 - **Project memory.** Owner-confirmed decisions, requirements, and preferences carry across
-  sessions and bind workers. Agents can recall relevant context over local MCP.
+  sessions. In the default edition, the accepted project contract decides which records bind
+  workers. The governed edition puts these records in the binding worker brief. Agents can
+  recall relevant context over local MCP.
   [Memory and MCP](docs/memory-and-mcp.md)
 - **Provider limits.** The Web Board's Team view shows reported quota by model group and
   time window, with reset times when available. If a limit pauses work, the Board shows
@@ -217,7 +251,8 @@ workers keep running. Run `marshal` again from the same repository to return.
 
 Use `marshal serve` to host the project independently of either Board. From another terminal
 in the same project, attach the terminal Board with `marshal tui --serve-host` or get a Web
-Board link with `marshal board`. Work continues while the host runs, even with both Boards closed.
+Board link with `marshal board`. A governed host issues links only after its worker socket
+isolation test passes. Work continues while the host runs, even with both Boards closed.
 [Host mode](docs/getting-started.md#running-without-a-terminal-attached)
 
 ## Requirements
@@ -226,17 +261,29 @@ Board link with `marshal board`. Work continues while the host runs, even with b
 | --- | --- |
 | Platform | Linux or macOS on amd64 or arm64. On Windows, install and run inside WSL2. |
 | Tools | Git and tmux 3.3a or newer. |
-| Coding agent | At least one installed and signed-in CLI on PATH. Marshal uses your existing provider accounts. Antigravity workers require Linux. |
+| Coding agent | At least one installed CLI with a usable model. Antigravity workers require Linux and the default edition. |
 
-In the default edition, workers run under your OS account with their provider's sandbox
-and permission settings. The governed edition adds OS confinement and runs workers on
-Linux. [Installation, diagnostics, and source builds](docs/installation.md)
+Marshal is free and uses your own provider accounts where required. It keeps project state
+in `.marshal/`, which setup adds to `.git/info/exclude`.
+
+Run `marshal doctor` in your project to check local setup. To verify a provider with a model
+call, press `4` on the Board, select the provider, then press `v` and `Enter`.
+
+From the source checkout, run `go build -o marshal ./cmd/marshal` for the default edition
+or `go build -tags governed -o marshal ./cmd/marshal` for the governed edition. The governed
+edition adds OS confinement and runs workers on Linux. [Installation and source builds](docs/installation.md)
 
 ### Telemetry
 
-Anonymous install and usage telemetry is enabled by default. Run `marshal telemetry disable`
-to opt out, or pass `MARSHAL_CLOUD_ENDPOINT=off` to the installer shell to skip install
-registration and save telemetry as disabled. [Telemetry fields and controls](docs/telemetry.md)
+Published releases enable anonymous install and usage telemetry by default. Source builds
+skip the production endpoint by default. Run `marshal telemetry disable` to opt out, or use
+this command to skip install registration and keep telemetry off.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | MARSHAL_CLOUD_ENDPOINT=off sh
+```
+
+Telemetry sends a random install ID, a locally generated public signing key, version, OS, architecture, run mode, and event metadata such as start and heartbeat times. It never sends code, prompts, paths, or commands. [Telemetry fields and controls](docs/telemetry.md)
 
 ## Documentation
 
