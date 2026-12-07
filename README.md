@@ -4,8 +4,8 @@
 
 **An open-source orchestrator for Claude Code, Codex, OpenCode, and Antigravity.**
 
-Plan with one agent, approve the architecture, and have workers build in separate Git
-worktrees. Follow reviews and checks on a local Web Board.
+Plan with one agent, approve the architecture, and have workers build in parallel, each in its
+own Git worktree. Follow reviews and checks on a local Web Board.
 
 [![CI](https://github.com/Zen1th53/marshal/actions/workflows/ci.yml/badge.svg)](https://github.com/Zen1th53/marshal/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Zen1th53/marshal?color=blue)](https://github.com/Zen1th53/marshal/releases)
