@@ -24,5 +24,5 @@ Before opening a support issue, please consult:
 
 ## Release Support Life Cycle
 
-- **Latest release (`0.x`)**: Active maintenance and security fixes. Fixes ship in the next release, not as patches to older ones; update with `marshal update`.
+- **Latest release (`0.x`)**: Active maintenance and security fixes. Update with `marshal update`.
 - **Historical Releases (`v0.4.0` and earlier)**: Archived under historical Apache-2.0 grants; security patches backported for critical flaws upon request.

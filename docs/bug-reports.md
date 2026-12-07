@@ -117,7 +117,9 @@ do not get an id.
 
 ## Automatic crash reports
 
-When Marshal crashes, the next start asks you once:
+When Marshal fails, the next start asks you once whether to send anonymous
+crash reports: on the Board's home (`y` always · `t` this time · `n` never),
+or in the terminal:
 
 ```
 Marshal hit a problem last time (MR-ABCD2345). Send anonymous crash reports so it can be fixed?
@@ -125,13 +127,15 @@ Marshal hit a problem last time (MR-ABCD2345). Send anonymous crash reports so i
 ```
 
 - **Always** sends this report and every later one without asking.
-- **This time** sends only this one and asks again next time.
+- **This time** sends only the reports it asked about and asks again at the
+  next crash.
 - **Never** sends nothing and does not ask again.
 - **Enter** sends nothing now.
 
-Marshal remembers **Always** and **Never**. This choice is separate from
-telemetry: turning telemetry on or off does not change it, and it does not
-change telemetry.
+Marshal remembers **Always** and **Never**. Nothing is asked or sent without
+a terminal, on `--json` or MCP paths, or while the question is unanswered.
+This choice is separate from telemetry: turning telemetry on or off does not
+answer it, and answering it does not change telemetry.
 
 An automatic report holds only fixed fields: the report id, signature, kind
 and class of the failure, the Marshal version, commit, build date, edition
@@ -140,11 +144,14 @@ terminal program name, the provider names with their version and sign-in
 state, the names of Marshal's own functions on the stack, and the time
 rounded to the minute. It never holds paths, error messages, code, prompts,
 transcripts, environment values, command arguments or your installation id.
-The exact format is [crash-report-schema.json](crash-report-schema.json).
+The exact format is [crash-report-schema.json](crash-report-schema.json), and
+[Telemetry](telemetry.md) shows a full example. The report id is the one
+`marshal report` shows, so a report you also share by hand can be matched to
+it.
 
-Reports go to the Marshal Community Cloud. It files one private issue per
-signature for the maintainers, and counts repeats by version and OS. Nothing
-is published.
+Reports go to the Marshal Community Cloud in the background. It files one
+private issue per signature for the maintainers and counts repeats by version
+and OS. Nothing is published.
 
 ### Turn automatic crash reports off
 
@@ -153,7 +160,8 @@ Any of these stops them:
 - answer **Never** at the question;
 - in the terminal Board, run `/marshal settings crash-reports never`
   (`always` sends them, `ask` asks again at the next crash);
-- on the Web Board, change **crash-reports** on the Settings page;
+- on the Web Board, open **Team** and choose **Never send** under Crash
+  reports;
 - set `MARSHAL_CLOUD_ENDPOINT=off`, which turns off every connection to the
   Marshal Community Cloud, telemetry included.
 
