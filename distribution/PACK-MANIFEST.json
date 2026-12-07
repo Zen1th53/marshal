@@ -546,8 +546,8 @@
     },
     {
       "path": "docs/features.yaml",
-      "sha256": "5b57d899eca7bcfbc11facb5e9531d9ed192d8bcd5ec4109eb8d71aa87bc8ab9",
-      "bytes": 170825
+      "sha256": "741c05eb1d6134ce28477c66661344d4e41bea22cc2926d989b4a111a04d5d7c",
+      "bytes": 170878
     },
     {
       "path": "docs/getting-started.md",
@@ -16406,8 +16406,8 @@
     },
     {
       "path": "internal/tui/limits_accounts_test.go",
-      "sha256": "5f1cc5588684a7d3291b5e12ddb2b668f8949ae3a402d26352e6d407f88e7881",
-      "bytes": 9605
+      "sha256": "f1ba9b9e8dcb732f0327ec6fbe69f2f9b8a9428d04db956bcac0c2a9bedf5f24",
+      "bytes": 10666
     },
     {
       "path": "internal/tui/limits_consistency_test.go",

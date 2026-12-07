@@ -460,6 +460,7 @@ features:
       - internal/app.TestExtraHomeNeverStandsInForDispatch
       - internal/tui.TestProvidersViewNamesAccountWithoutWindow
       - internal/tui.TestVitalsShowDispatchPlan
+      - internal/tui.TestExtraHomeAloneIsNotDispatch
     docs:
       - docs/board-and-keys.md
       - docs/providers.md

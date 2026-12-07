@@ -88,6 +88,35 @@ func TestDispatchReadersIgnoreExtraHomes(t *testing.T) {
 	}
 }
 
+// Before the dispatch home's first read only an extra home has published:
+// the dispatch readers say codex is unknown, and the extra home is never
+// marked as the account workers run with.
+func TestExtraHomeAloneIsNotDispatch(t *testing.T) {
+	qs := dispatchAndExtra()[:1]
+	w := usageWorkspaceAccounts(qs)
+	if left, ok := w.providerLeft("codex"); ok {
+		t.Errorf("providerLeft = %d from the extra home", left)
+	}
+	if _, ok := quotaForDisplay(qs, "codex", accountsNow); ok {
+		t.Error("quotaForDisplay used the extra home")
+	}
+	in := v2MarshalIn{Now: accountsNow, Quotas: map[string]usage.Quota{}, QuotaAccounts: qs}
+	for _, q := range usage.DispatchQuotas(qs) {
+		in.Quotas[q.Provider] = q
+	}
+	for _, l := range buildV2Limits(in) {
+		if l.Provider != "codex" {
+			continue
+		}
+		if l.Dispatch && (l.Account != "" || l.Plan != "" || len(l.Rows) != 1 || l.Rows[0].PercentLeft != -1) {
+			t.Errorf("dispatch row shows another account: %+v", l)
+		}
+		if l.Account == "~/.codex-2" && l.Dispatch {
+			t.Errorf("the extra home is marked dispatch: %+v", l)
+		}
+	}
+}
+
 func usageWorkspaceAccounts(qs []usage.Quota) *Workspace {
 	w := &Workspace{}
 	w.usage.quotas, w.usage.read = qs, true
