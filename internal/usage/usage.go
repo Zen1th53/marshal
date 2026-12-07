@@ -20,6 +20,14 @@ type Window struct {
 	// Duration is the window's length when the provider states it (Codex:
 	// windowDurationMins); zero when it does not.
 	Duration time.Duration
+	// LimitID names the limit bucket the window belongs to when the
+	// provider reports more than one (Codex rateLimitsByLimitId); "" is the
+	// provider's main limit, the only one Binding reads.
+	LimitID string
+	// LimitModel is the model a named bucket limits (Codex
+	// normalModelSlug); "" when it names none, and then the bucket limits
+	// no model Marshal runs.
+	LimitModel string
 }
 
 // Known reports whether the window's percent can be shown.
@@ -96,16 +104,18 @@ func (q Quota) BindingAt(now time.Time) (Window, bool) {
 	if !q.Known {
 		return Window{}, false
 	}
-	return tightest(q.Windows, now)
+	return tightest(q.Windows, now, false)
 }
 
 // tightest is the known window with the least left that has not reset by
-// now (any, when now is zero).
-func tightest(wins []Window, now time.Time) (Window, bool) {
+// now (any, when now is zero). Unless named is set, a window of a named
+// limit bucket (LimitID) is not considered: it limits one model, not the
+// provider.
+func tightest(wins []Window, now time.Time, named bool) (Window, bool) {
 	var best Window
 	found := false
 	for _, w := range wins {
-		if !w.Known() || (!now.IsZero() && !w.ResetsAt.After(now)) {
+		if !w.Known() || (!now.IsZero() && !w.ResetsAt.After(now)) || (!named && w.LimitID != "") {
 			continue
 		}
 		if !found || w.LeftPercent < best.LeftPercent ||

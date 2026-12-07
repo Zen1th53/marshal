@@ -115,6 +115,11 @@ func codexLogReport(now time.Time, line []byte) (Quota, bool) {
 	if reason != "" {
 		return q, false
 	}
+	if id, _ := limits["limit_id"].(string); id != "" && id != "codex" {
+		// A model with its own bucket (Codex-Spark): not Codex's main limit.
+		q.Reason = ReasonNotReported
+		return q, false
+	}
 	firstReason := ""
 	valid := false
 	for _, key := range []string{"primary", "secondary"} {

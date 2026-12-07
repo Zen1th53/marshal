@@ -80,8 +80,8 @@ exec /bin/sleep 30
 			t.Errorf("window %d = %+v, want %+v", i, got, expected)
 		}
 	}
-	if _, ok := q.ModelBinding("gpt-5.5-codex"); !ok {
-		t.Fatal("named Codex buckets must not break model quota lookup")
+	if win, ok := q.ModelBinding("gpt-5.5-codex"); !ok || win.LeftPercent != 70 || win.LimitID != "" {
+		t.Fatalf("gpt-5.5-codex binds %+v %v, want the main bucket's weekly 70%%, not the Special model bucket", win, ok)
 	}
 	data, err := os.ReadFile(filepath.Join(home, "server.pid"))
 	if err != nil {
@@ -144,5 +144,35 @@ func TestCodexAppServerDeadlineWithInheritedPipe(t *testing.T) {
 	}
 	if q.Known || q.Err != "Codex app-server quota read timed out" {
 		t.Fatalf("timed-out quota = %+v", q)
+	}
+}
+
+// A per-model Codex bucket limits only its own model; every other model and
+// the provider as a whole are limited by the main "codex" bucket.
+func TestCodexModelBucketsBindOnlyTheirModel(t *testing.T) {
+	used := func(p float64) *float64 { return &p }
+	reset := now.Add(time.Hour).Unix()
+	r := codexRateLimitsResponse{ByLimitID: map[string]codexRateLimitSnapshot{
+		"codex": {LimitID: "codex", Primary: &codexAppRateWindow{UsedPercent: used(20), Minutes: 300, ResetsAt: reset},
+			Secondary: &codexAppRateWindow{UsedPercent: used(10), Minutes: 10080, ResetsAt: reset + 3600}},
+		"codex_bengalfox": {LimitID: "codex_bengalfox", LimitName: "GPT-5.3-Codex-Spark", NormalModelSlug: "gpt-5.3-codex-spark",
+			Primary: &codexAppRateWindow{UsedPercent: used(100), Minutes: 300, ResetsAt: reset}},
+		"metered": {LimitID: "metered", LimitName: "Metered feature",
+			Primary: &codexAppRateWindow{UsedPercent: used(100), Minutes: 300, ResetsAt: reset}},
+	}}
+	wins, known, _ := r.windows(now)
+	q := Quota{Provider: "codex", Known: known, Windows: wins}
+	if win, ok := q.Binding(); !ok || win.LeftPercent != 80 || win.LimitID != "" {
+		t.Fatalf("provider binding = %+v %v, want the main bucket's 80%%", win, ok)
+	}
+	for _, model := range []string{"gpt-5.5", "gpt-5.3-codex", "openai/gpt-5.3-codex-spark-x"} {
+		if win, ok := q.ModelBinding(model); !ok || win.LeftPercent != 80 {
+			t.Errorf("%s binds %+v %v, want the main bucket's 80%%", model, win, ok)
+		}
+	}
+	for _, model := range []string{"gpt-5.3-codex-spark", "openai/GPT-5.3-Codex-Spark"} {
+		if win, ok := q.ModelBinding(model); !ok || win.LeftPercent != 0 || win.LimitModel != "gpt-5.3-codex-spark" {
+			t.Errorf("%s binds %+v %v, want its own spent bucket", model, win, ok)
+		}
 	}
 }

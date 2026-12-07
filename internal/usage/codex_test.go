@@ -2,6 +2,7 @@ package usage
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -295,5 +296,21 @@ func TestCodexModel(t *testing.T) {
 	}
 	if m := lastModel(path); m != "" {
 		t.Fatalf("unsafe model kept: %q", m)
+	}
+}
+
+// A session that ran a model with its own Codex bucket logs that bucket's
+// figures; they are not the provider's main limit.
+func TestCodexSessionLogSkipsOtherBuckets(t *testing.T) {
+	dir := t.TempDir()
+	reset := now.Add(time.Hour).Unix()
+	main := fmt.Sprintf(`{"timestamp":%q,"type":"event_msg","payload":{"type":"token_count","rate_limits":{"limit_id":"codex","primary":{"used_percent":20,"window_minutes":300,"resets_at":%d}}}}`,
+		now.Add(-2*time.Minute).Format(time.RFC3339Nano), reset)
+	spark := fmt.Sprintf(`{"timestamp":%q,"type":"event_msg","payload":{"type":"token_count","rate_limits":{"limit_id":"codex_bengalfox","primary":{"used_percent":100,"window_minutes":300,"resets_at":%d}}}}`,
+		now.Add(-time.Minute).Format(time.RFC3339Nano), reset)
+	place(t, dir, "2026/11/08", "rollout-a.jsonl", []byte(main+"\n"+spark+"\n"), now)
+	q := readCodex(now, dir)
+	if win, ok := q.Binding(); !ok || win.LeftPercent != 80 {
+		t.Fatalf("session log binding = %+v %v (%+v), want the main bucket's 80%%", win, ok, q)
 	}
 }

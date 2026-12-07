@@ -99,7 +99,7 @@ func (q Quota) grouped() bool {
 // (or model is ""): the windows then say nothing about it.
 func (q Quota) ModelWindows(model string) (wins []Window, matched bool) {
 	if !q.grouped() {
-		return append([]Window(nil), q.Windows...), true
+		return q.bucketWindows(model), true
 	}
 	best := 0
 	for _, w := range q.Windows {
@@ -116,6 +116,37 @@ func (q Quota) ModelWindows(model string) (wins []Window, matched bool) {
 		}
 	}
 	return wins, true
+}
+
+// bucketWindows is, for a provider whose limits are buckets (Codex), the
+// windows of the bucket whose model is model, else the main bucket's. A
+// bucket's model matches only exactly: gpt-5.3-codex never takes the
+// gpt-5.3-codex-spark bucket, nor the reverse.
+func (q Quota) bucketWindows(model string) []Window {
+	var own, main []Window
+	slug := modelSlug(model)
+	for _, w := range q.Windows {
+		switch {
+		case w.LimitID == "":
+			main = append(main, w)
+		case w.LimitModel != "" && slug != "" && modelSlug(w.LimitModel) == slug:
+			own = append(own, w)
+		}
+	}
+	if len(own) > 0 {
+		return own
+	}
+	return main
+}
+
+// modelSlug is a model id compared across providers: lower case, without a
+// vendor/ prefix.
+func modelSlug(model string) string {
+	m := strings.ToLower(strings.TrimSpace(model))
+	if i := strings.LastIndex(m, "/"); i >= 0 {
+		m = m[i+1:]
+	}
+	return m
 }
 
 // ModelBinding is the known window closest to its limit among the windows
@@ -135,7 +166,7 @@ func (q Quota) ModelBindingAt(model string, now time.Time) (Window, bool) {
 	if !matched {
 		return Window{}, false
 	}
-	return tightest(wins, now)
+	return tightest(wins, now, true)
 }
 
 // SourceNotReported is the source of a limit the provider's CLI does not

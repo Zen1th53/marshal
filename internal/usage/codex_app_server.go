@@ -179,10 +179,11 @@ type codexRateLimitsResponse struct {
 }
 
 type codexRateLimitSnapshot struct {
-	LimitID   string              `json:"limitId"`
-	LimitName string              `json:"limitName"`
-	Primary   *codexAppRateWindow `json:"primary"`
-	Secondary *codexAppRateWindow `json:"secondary"`
+	LimitID         string              `json:"limitId"`
+	LimitName       string              `json:"limitName"`
+	NormalModelSlug string              `json:"normalModelSlug"`
+	Primary         *codexAppRateWindow `json:"primary"`
+	Secondary       *codexAppRateWindow `json:"secondary"`
 }
 
 type codexAppRateWindow struct {
@@ -232,7 +233,10 @@ func (r codexRateLimitsResponse) windows(now time.Time) ([]Window, bool, string)
 			label := []string{"primary", "secondary"}[i]
 			window, why := raw.window(now, label)
 			if name != "" {
+				// A named bucket keeps its identity: it limits only the
+				// model it names, never Codex as a whole.
 				window.Label = name + windowLabelSeparator + window.Label
+				window.LimitID, window.LimitModel = id, strings.TrimSpace(bucket.NormalModelSlug)
 			}
 			windows = append(windows, window)
 			known = known || window.Known()
