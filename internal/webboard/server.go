@@ -106,6 +106,10 @@ type Server struct {
 	settingsReadMu sync.Mutex
 	settingsRead   *frameSettingsRead
 
+	// detached counts the frame builds and settings reads that run off a
+	// request; Close waits for them, bounded, so no Source call outlives it.
+	detached sync.WaitGroup
+
 	subMu   sync.Mutex
 	subs    map[chan struct{}]struct{}
 	running bool
@@ -194,11 +198,28 @@ func (s *Server) Close() {
 		_ = s.http.Shutdown(ctx)
 		_ = s.listener.Close()
 		<-s.done
+		// After this no frame build starts (frame checks closed under
+		// frameMu), and a settings read starts only inside a build.
 		s.frameMu.Lock()
 		s.closed = true
 		s.frameMu.Unlock()
+		joined := make(chan struct{})
+		go func() {
+			s.detached.Wait()
+			close(joined)
+		}()
+		timer := time.NewTimer(closeJoinWait)
+		defer timer.Stop()
+		select {
+		case <-joined:
+		case <-timer.C:
+		}
 	})
 }
+
+// closeJoinWait bounds how long Close waits for a frame build or settings
+// read still running, so a source stuck on a lock cannot hold shutdown.
+const closeJoinWait = time.Second
 
 // maxLinks bounds the links handed out and not yet opened, and the links
 // remembered as spent; the oldest-by-chance is dropped past it.
@@ -443,7 +464,12 @@ func (s *Server) frame(ctx context.Context) ([]byte, uint64, error) {
 		}
 		if s.frameBuild == nil {
 			s.frameBuild = &frameBuild{done: make(chan struct{})}
-			go s.refreshFrame(s.frameBuild, s.frameRev, s.epoch)
+			build, revision, epoch := s.frameBuild, s.frameRev, s.epoch
+			s.detached.Add(1)
+			go func() {
+				defer s.detached.Done()
+				s.refreshFrame(build, revision, epoch)
+			}()
 		}
 		build := s.frameBuild
 		s.frameMu.Unlock()
