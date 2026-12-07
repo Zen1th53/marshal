@@ -8716,13 +8716,13 @@
     },
     {
       "path": "internal/execution/tree_digest.go",
-      "sha256": "cd1a7543ef0530354034ca94d80d8cf10c998d124582e14da0abbd69c1b7ccbe",
-      "bytes": 3827
+      "sha256": "388829c8333e7da106018c077c26e31a2e61ef5f9a15fb1236215eaefdad4e11",
+      "bytes": 4112
     },
     {
       "path": "internal/execution/tree_digest_test.go",
-      "sha256": "9f5dda46d92e041b17bf0a0c90e79aca6f7e1193e9465506014e5377560be91b",
-      "bytes": 4747
+      "sha256": "aeddb2c8bf5939c3a26555a1fb6a1d23b3c22831c5b53e07a1e309e586340857",
+      "bytes": 4872
     },
     {
       "path": "internal/execution/types.go",
