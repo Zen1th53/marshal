@@ -29,3 +29,9 @@ and providers checked automatically.
 - The Team card shows each worker's reason and its sign-in tag again.
 - The TUI keeps sampling host health and its heat guard when limits
   are collected in the background.
+- **Manual: make tasks works on its own.** Asking the Marshal chat to make
+  tasks, or `/marshal tasks`, no longer demands a contract or an approved
+  plan; it uses what the project has. A stale architecture card says its
+  goal is no longer current and offers a fresh draft instead of a revision
+  conflict. The Run view no longer ticks requirements and design you never
+  asked for.

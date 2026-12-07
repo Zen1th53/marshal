@@ -12,6 +12,7 @@
 ### Fixed
 
 - Reset windows, per-model Codex buckets, signed-out providers, Team card reasons, and the TUI host sampler.
+- **Manual:** make tasks works standalone; a stale architecture card offers a fresh draft; no unrequested reqs/design ticks.
 
 ## 0.6.3
 
