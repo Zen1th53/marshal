@@ -35,6 +35,8 @@ type ArchitectureReviewSession struct {
 	SourceContractDigest string
 	accept               func(context.Context, *ArchitectureView) (json.RawMessage, error)
 	shown                func() ArchitectureView
+	requestControl       func() architecturereview.RequestControl
+	actOnRequest         func(context.Context, string, string) error
 }
 
 // ArchitectureView is what an architecture review shows at one moment (its
@@ -49,6 +51,20 @@ func (s *ArchitectureReviewSession) Shown() (ArchitectureView, bool) {
 		return ArchitectureView{}, false
 	}
 	return s.shown(), true
+}
+
+func (s *ArchitectureReviewSession) RequestControl() architecturereview.RequestControl {
+	if s == nil || s.requestControl == nil {
+		return architecturereview.RequestControl{}
+	}
+	return s.requestControl()
+}
+
+func (s *ArchitectureReviewSession) ActOnRequest(ctx context.Context, action, id string) error {
+	if s == nil || s.actOnRequest == nil {
+		return model.ErrUnavailable
+	}
+	return s.actOnRequest(ctx, action, id)
 }
 
 // Accept is the owner's Accept given in the terminal: the same approve the
@@ -81,7 +97,9 @@ type ArchitectureReviewHooks struct {
 	BeforeAccept  func(context.Context, json.RawMessage) error
 	AcceptBlocked func() string
 	Accepted      func(json.RawMessage)
+	Changed       func()
 	KnownSecrets  func() []string
+	BuilderLimits func() map[string]string
 	// Forward hands an owner's request on a contract-built page to the live
 	// Marshal chat and waits for its answer. Without it such requests stay
 	// closed.
@@ -226,6 +244,7 @@ func (r *Runtime) startArchitectureReview(ctx context.Context, cli *MarshalCLI, 
 	config.WorkspaceEvidence = r.architectureReviewEvidence
 	config.KnownSecrets = hooks.KnownSecrets
 	config.Builders = r.architectureBuilders()
+	config.BuilderLimits = hooks.BuilderLimits
 	config.CodeRoot = r.ProjectRoot()
 	language, err := r.ApprovedMarshalLanguage()
 	if err != nil {
@@ -312,11 +331,12 @@ func (r *Runtime) startArchitectureReview(ctx context.Context, cli *MarshalCLI, 
 	}
 	config.AcceptBlocked = hooks.AcceptBlocked
 	config.OnAccepted = hooks.Accepted
+	config.OnChange = hooks.Changed
 	config.Design = hooks.design
 	var turns sync.WaitGroup
 	var mu sync.Mutex
 	closed := false
-	config.Feedback = func(_ context.Context, envelope json.RawMessage) (json.RawMessage, error) {
+	config.Feedback = func(turnCtx context.Context, envelope json.RawMessage) (json.RawMessage, error) {
 		mu.Lock()
 		if closed {
 			mu.Unlock()
@@ -325,8 +345,6 @@ func (r *Runtime) startArchitectureReview(ctx context.Context, cli *MarshalCLI, 
 		turns.Add(1)
 		mu.Unlock()
 		defer turns.Done()
-		turnCtx, turnCancel := context.WithTimeout(serverCtx, 600*time.Second)
-		defer turnCancel()
 		if hooks.manualGoal != nil {
 			if err := r.store.CheckManualGoal(turnCtx, r.ProjectID(), *hooks.manualGoal); err != nil {
 				return nil, err
@@ -357,7 +375,7 @@ func (r *Runtime) startArchitectureReview(ctx context.Context, cli *MarshalCLI, 
 		result["session_id"], _ = json.Marshal(cli.MarshalConversationID())
 		return json.Marshal(result)
 	}
-	config.Localize = func(_ context.Context, language string, architecture json.RawMessage) (json.RawMessage, error) {
+	config.Localize = func(ctx context.Context, language string, architecture json.RawMessage) (json.RawMessage, error) {
 		mu.Lock()
 		if closed {
 			mu.Unlock()
@@ -366,7 +384,7 @@ func (r *Runtime) startArchitectureReview(ctx context.Context, cli *MarshalCLI, 
 		turns.Add(1)
 		mu.Unlock()
 		defer turns.Done()
-		turnCtx, turnCancel := context.WithTimeout(serverCtx, 600*time.Second)
+		turnCtx, turnCancel := context.WithTimeout(ctx, 600*time.Second)
 		defer turnCancel()
 		return cli.GenerateArchitectureUI(turnCtx, language, architecture)
 	}
@@ -379,7 +397,7 @@ func (r *Runtime) startArchitectureReview(ctx context.Context, cli *MarshalCLI, 
 		// The owner's selected request goes to the live Marshal chat; a change
 		// comes back as the revised pending contract. No hidden model turn runs.
 		forward := contractFeedback(hooks.Forward, hooks.pendingContract)
-		config.Feedback = func(_ context.Context, envelope json.RawMessage) (json.RawMessage, error) {
+		config.Feedback = func(turnCtx context.Context, envelope json.RawMessage) (json.RawMessage, error) {
 			mu.Lock()
 			if closed {
 				mu.Unlock()
@@ -388,8 +406,6 @@ func (r *Runtime) startArchitectureReview(ctx context.Context, cli *MarshalCLI, 
 			turns.Add(1)
 			mu.Unlock()
 			defer turns.Done()
-			turnCtx, turnCancel := context.WithTimeout(serverCtx, 600*time.Second)
-			defer turnCancel()
 			return forward(turnCtx, envelope)
 		}
 		config.Localize = func(_ context.Context, language string, architecture json.RawMessage) (json.RawMessage, error) {
@@ -451,6 +467,18 @@ func (r *Runtime) startArchitectureReview(ctx context.Context, cli *MarshalCLI, 
 		return review.AcceptShown(ctx, shown)
 	}
 	session.shown = review.Shown
+	session.requestControl = review.RequestControl
+	session.actOnRequest = func(ctx context.Context, action, id string) error {
+		mu.Lock()
+		if closed {
+			mu.Unlock()
+			return model.ErrUnavailable
+		}
+		turns.Add(1)
+		mu.Unlock()
+		defer turns.Done()
+		return review.ActOnRequest(ctx, action, id)
+	}
 	if seed != nil {
 		session.SourceContractDigest = seed.Source.Digest
 	}

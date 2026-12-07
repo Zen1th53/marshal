@@ -71,6 +71,7 @@ type sayItem struct {
 	text       string
 	at         time.Time
 	runtime    bool
+	delivery   context.Context
 }
 
 // sayEchoes is how many messages Activity remembers.
@@ -186,12 +187,22 @@ func (w *Workspace) sayAs(ctx context.Context, text string, runtime bool) int {
 	if text == "" {
 		return 0
 	}
+	turn := chattransport.NewTurn(text)
+	turn.Owner = !runtime
+	return w.sayTurn(ctx, turn, nil)
+}
+
+// sayTurn can bind a request notice to the lifetime of the waiting request.
+// Ordinary owner messages and notices stay in the workspace queue.
+func (w *Workspace) sayTurn(ctx context.Context, turn chattransport.Turn, delivery context.Context) int {
+	if delivery != nil && delivery.Err() != nil {
+		return 0
+	}
+	text, runtime := turn.Text, !turn.Owner
 	w.say.mu.Lock()
 	w.say.next++
 	id := w.say.next
 	w.say.mu.Unlock()
-	turn := chattransport.NewTurn(text)
-	turn.Owner = !runtime
 	now := time.Now()
 	echo := sayEcho{id: id, turnID: turn.ID, At: now, Text: text, State: saySending, Runtime: runtime}
 	role := chat.You
@@ -220,7 +231,7 @@ func (w *Workspace) sayAs(ctx context.Context, text string, runtime bool) int {
 	// being sent.
 	bg := w.workers.context()
 	if tr != nil {
-		if runtime && w.holdManualNotice(ctx, turn) {
+		if runtime && w.holdNativeNotice(ctx, turn, delivery) {
 			// Sent when the running turn ends (releaseHeldNotice); it
 			// stays "sending" until then.
 			w.sayNote(echo)
@@ -242,6 +253,9 @@ func (w *Workspace) sayAs(ctx context.Context, text string, runtime bool) int {
 		echo.State = saySent
 		w.sayNote(echo)
 		w.startBackground(bg, func(ctx context.Context) {
+			if delivery != nil && delivery.Err() != nil {
+				return
+			}
 			if err := w.sendNativeTurn(ctx, tr, turn); err != nil {
 				w.nativeChatSendFailed(tr)
 				if turn.Owner {
@@ -283,7 +297,7 @@ func (w *Workspace) sayAs(ctx context.Context, text string, runtime bool) int {
 	}
 	w.sayNote(echo)
 	w.say.mu.Lock()
-	w.say.pending = append(w.say.pending, sayItem{id: id, messageID: turn.ID, outboxPath: outboxPath, text: text, at: now, runtime: runtime})
+	w.say.pending = append(w.say.pending, sayItem{id: id, messageID: turn.ID, outboxPath: outboxPath, text: text, at: now, runtime: runtime, delivery: delivery})
 	start := !w.say.running
 	w.say.running = true
 	w.say.mu.Unlock()
@@ -375,6 +389,10 @@ func (w *Workspace) deliverSaid(ctx context.Context) {
 				w.say.pending = w.say.pending[1:]
 			}
 			w.say.mu.Unlock()
+		}
+		if item.delivery != nil && item.delivery.Err() != nil {
+			pop()
+			continue
 		}
 		pane := w.sayPane()
 		frame, idle := "", false
@@ -484,6 +502,7 @@ func (w *Workspace) deliverSaid(ctx context.Context) {
 					if err := completePasteIntent(watch.item); err != nil {
 						w.RecordActivity("Chat outbox: " + err.Error())
 					}
+					w.architectureRequests.turnEnded(watch.item.messageID)
 				}
 				watch = nil
 				errTold = ""
@@ -505,6 +524,10 @@ func (w *Workspace) deliverSaid(ctx context.Context) {
 			trustPending = false
 		}
 		if idle && watch == nil && pausedFrame == "" && !trustPending {
+			if item.delivery != nil && item.delivery.Err() != nil {
+				pop()
+				continue
+			}
 			revert := w.noteMarshalTurn(item.messageID, !item.runtime)
 			before, err = w.typeIntoChat(ctx, pane, item.text)
 			if err != nil {

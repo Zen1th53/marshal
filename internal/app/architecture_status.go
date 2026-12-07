@@ -88,13 +88,14 @@ func (r *Runtime) ArchitectureReviewStatus(ctx context.Context) (ArchitectureSta
 		return ArchitectureStatus{}, err
 	}
 	for _, c := range raw.Comments {
+		if c.Resolved {
+			continue
+		}
 		if c.Status == "queued" || c.Status == "running" {
 			status.Answering = true
 			continue
 		}
-		if !c.Resolved {
-			status.Open++
-		}
+		status.Open++
 	}
 	return status, nil
 }

@@ -4,6 +4,8 @@ package tui
 
 import (
 	"context"
+	"errors"
+
 	"os"
 	"strings"
 	"sync"
@@ -626,5 +628,40 @@ func TestNativeRuntimeRequestIsHumanReadableAndIdleResume(t *testing.T) {
 		if strings.Contains(entry.Text, "untrusted description") || strings.Contains(entry.Text, "{") || strings.Contains(entry.Text, "MARSHAL runtime:") {
 			t.Fatal("raw runtime note shown")
 		}
+	}
+}
+
+func TestUnansweredArchitectureRequestGetsOneReminder(t *testing.T) {
+	w, _, tr := boardWithNativeChat(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := w.forwardArchitectureRequest(ctx, app.ArchitectureRequest{ID: "fixture-request", Type: "comment", Revision: "1", Text: "What does this part do?"})
+		done <- err
+	}()
+	chatWaitFor(t, "architecture request", func() bool { return len(tr.sentTurns()) == 1 })
+	end := func() {
+		w.chat.mu.Lock()
+		id := w.chat.turnID
+		w.chat.mu.Unlock()
+		tr.events <- chattransport.Event{Kind: chattransport.EventResult, TurnID: id}
+	}
+	end()
+	chatWaitFor(t, "architecture request reminder", func() bool { return len(tr.sentTurns()) == 2 })
+	if reminder := tr.sentTurns()[1]; !strings.Contains(reminder, "fixture-request") || !strings.Contains(reminder, "marshal_architecture_request_answer") {
+		t.Fatalf("unclear reminder: %q", reminder)
+	}
+	end()
+	select {
+	case err := <-done:
+		if !errors.Is(err, errArchitectureRequestUnanswered) || ctx.Err() != nil {
+			t.Fatalf("request did not stop at the second turn: %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("request still waiting after the second turn")
+	}
+	if len(tr.sentTurns()) != 2 {
+		t.Fatalf("sent %d messages, want exactly two", len(tr.sentTurns()))
 	}
 }

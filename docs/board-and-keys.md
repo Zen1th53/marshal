@@ -257,6 +257,20 @@ source. **Classic layout** provides area selection.
 **Roomy layout** switches back. If the roomy drawing fails to load, the page
 reports the error and displays the classic drawing.
 
+The **Builder** picker uses the same provider limit readings as the Web Board
+header and **Team**. Open the part to see the latest reported figure.
+
+The review shows the Marshal's reply in the part panel. If its chat turn ends
+without a reply to the review, Marshal sends one reminder. If the next turn
+also ends without a reply, the review says **The Marshal did not answer this
+request.** Use **Retry request** to send the same request again or **Withdraw
+request** to clear it and keep it in **History**. Both actions are available
+while the request is running. History also offers these actions for area
+requests and other selections you have closed. Withdrawing frees **Submit
+to Marshal** and removes that request's block on **Accept architecture**.
+On the terminal architecture card, press **`r`** to retry or **`x`** to
+withdraw, then **Enter** to confirm.
+
 In Technical and Hybrid modes, **!** marks findings on the relevant block,
 connection, or area. The badge colour shows the highest severity, and area
 headers count findings using the proposal’s current hierarchy. A finding that
