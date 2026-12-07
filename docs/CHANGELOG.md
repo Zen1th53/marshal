@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.6.1
+
+### Fixed
+
+- **Web Board:** the Review generated revision offer appears; the Architecture page loads on entry and refreshes after changes; confirmations are bound to the card you saw and read as plain questions with Cancel; every Manual task button works; an interrupted action no longer blocks the tab; Home drops the raw mode line; Work adds In review and Cancelled filters; labels say what each action does.
+
 ## 0.6.0
 
 ### Added
