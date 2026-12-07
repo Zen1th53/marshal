@@ -1,0 +1,189 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Zen1th53/marshal/blob/main/docs/crash-report-schema.json",
+  "title": "Marshal automatic crash report, version 1",
+  "description": "Body of POST {endpoint}/v1/crash-reports (Content-Type application/json, at most 16384 bytes, no auth header, no cookies). Only structured fields and Marshal function names: never paths, message text, code, prompts, transcripts, environment values, arguments or installation ids. sig is the first 16 lowercase hex characters of sha256(kind + \"|\" + error_class + \"|\" + the first 8 stack entries joined by \"|\"). The server answers 202 {\"id\":\"MR-...\",\"status\":\"accepted\"}, or 400/413/429 with a short JSON error; unknown fields are 400. Source of truth: internal/bugreport/payload.go.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "report_id",
+    "sig",
+    "kind",
+    "error_class",
+    "version",
+    "commit",
+    "build_date",
+    "edition",
+    "schema_version",
+    "os",
+    "arch",
+    "wsl",
+    "go_version",
+    "tmux_version",
+    "term_program",
+    "providers",
+    "stack",
+    "occurred_at"
+  ],
+  "properties": {
+    "schema": {
+      "const": 1
+    },
+    "report_id": {
+      "type": "string",
+      "pattern": "^MR-[A-Z2-7]{8}$",
+      "description": "MR- and 8 RFC 4648 base32 characters (A-Z, 2-7)."
+    },
+    "sig": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{16}$"
+    },
+    "kind": {
+      "enum": [
+        "panic",
+        "tui_exit",
+        "update_failed",
+        "start_failed",
+        "marshal_start_failed"
+      ]
+    },
+    "error_class": {
+      "type": "string",
+      "pattern": "^[a-z0-9_.-]{1,48}$"
+    },
+    "version": {
+      "type": "string",
+      "maxLength": 32,
+      "pattern": "^[A-Za-z0-9._+-]*$"
+    },
+    "commit": {
+      "type": "string",
+      "pattern": "^([0-9a-f]{1,40})?$"
+    },
+    "build_date": {
+      "type": "string",
+      "description": "RFC 3339 or empty.",
+      "anyOf": [
+        {
+          "const": ""
+        },
+        {
+          "format": "date-time"
+        }
+      ]
+    },
+    "edition": {
+      "enum": [
+        "default",
+        "governed"
+      ]
+    },
+    "schema_version": {
+      "type": "string",
+      "maxLength": 16,
+      "pattern": "^[A-Za-z0-9._+-]*$"
+    },
+    "os": {
+      "enum": [
+        "darwin",
+        "linux",
+        "windows",
+        "other"
+      ]
+    },
+    "arch": {
+      "enum": [
+        "amd64",
+        "arm64",
+        "other"
+      ]
+    },
+    "wsl": {
+      "type": "boolean"
+    },
+    "go_version": {
+      "type": "string",
+      "maxLength": 16,
+      "pattern": "^[A-Za-z0-9._+-]*$"
+    },
+    "tmux_version": {
+      "type": "string",
+      "maxLength": 16,
+      "pattern": "^[A-Za-z0-9._+-]*$"
+    },
+    "term_program": {
+      "enum": [
+        "Apple_Terminal",
+        "iTerm.app",
+        "vscode",
+        "WezTerm",
+        "ghostty",
+        "kitty",
+        "Alacritty",
+        "WarpTerminal",
+        "Hyper",
+        "Tabby",
+        "rio",
+        "tmux",
+        "screen",
+        "Konsole",
+        "gnome-terminal",
+        "xterm",
+        "Windows_Terminal",
+        "none",
+        "other"
+      ]
+    },
+    "providers": {
+      "type": "array",
+      "maxItems": 4,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "version",
+          "login"
+        ],
+        "properties": {
+          "name": {
+            "enum": [
+              "claude",
+              "codex",
+              "agy",
+              "opencode"
+            ]
+          },
+          "version": {
+            "type": "string",
+            "maxLength": 32,
+            "pattern": "^[A-Za-z0-9._+-]*$"
+          },
+          "login": {
+            "enum": [
+              "logged_in",
+              "logged_out",
+              "unknown"
+            ]
+          }
+        }
+      }
+    },
+    "stack": {
+      "type": "array",
+      "maxItems": 40,
+      "items": {
+        "type": "string",
+        "pattern": "^github\\.com/Zen1th53/marshal/[A-Za-z0-9_./*()\\[\\]-]{1,160}$"
+      },
+      "description": "Marshal function names only, innermost first; no file paths, line numbers or arguments."
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:00Z$",
+      "description": "UTC, truncated to the minute."
+    }
+  }
+}

@@ -1,0 +1,174 @@
+package bugreport
+
+import (
+	"errors"
+	"runtime"
+	"strings"
+)
+
+// Crash is one panic or fatal error parsed from Go traceback text. Only the
+// fixed error class and Marshal function names survive parsing: the panic
+// message, file paths, line numbers and arguments are dropped.
+type Crash struct {
+	ErrorClass string
+	Stack      []string
+}
+
+// panicClasses maps the start of a Go runtime panic message to its class.
+// The order matters: the first match wins.
+var panicClasses = []struct{ prefix, class string }{
+	{"runtime error: invalid memory address or nil pointer dereference", "runtime.nil_deref"},
+	{"runtime error: index out of range", "runtime.index_out_of_range"},
+	{"runtime error: slice bounds out of range", "runtime.slice_bounds"},
+	{"runtime error: integer divide by zero", "runtime.divide_by_zero"},
+	{"runtime error: makeslice", "runtime.makeslice"},
+	{"runtime error: hash of unhashable type", "runtime.unhashable"},
+	{"runtime error: comparing uncomparable type", "runtime.uncomparable"},
+	{"runtime error:", "runtime.other"},
+	{"assignment to entry in nil map", "runtime.nil_map_write"},
+	{"interface conversion", "runtime.type_assertion"},
+	{"send on closed channel", "runtime.send_on_closed_channel"},
+	{"close of closed channel", "runtime.close_closed_channel"},
+	{"close of nil channel", "runtime.close_nil_channel"},
+}
+
+var fatalClasses = []struct{ prefix, class string }{
+	{"concurrent map", "fatal.concurrent_map"},
+	{"out of memory", "fatal.out_of_memory"},
+	{"runtime: out of memory", "fatal.out_of_memory"},
+	{"all goroutines are asleep", "fatal.deadlock"},
+	{"stack overflow", "fatal.stack_overflow"},
+	{"unexpected signal", "fatal.signal"},
+	{"fault", "fatal.signal"},
+}
+
+// classifyPanicMessage maps a panic message to a fixed class. Text that
+// matches no runtime pattern is "panic.value": the message itself is never
+// kept, because it can carry paths or user data.
+func classifyPanicMessage(message string) string {
+	message = strings.TrimSpace(message)
+	for _, c := range panicClasses {
+		if strings.HasPrefix(message, c.prefix) {
+			return c.class
+		}
+	}
+	return "panic.value"
+}
+
+func classifyFatalMessage(message string) string {
+	message = strings.TrimSpace(message)
+	for _, c := range fatalClasses {
+		if strings.HasPrefix(message, c.prefix) {
+			return c.class
+		}
+	}
+	return "fatal.other"
+}
+
+// ClassifyRecovered maps a value recovered from panic to a fixed class.
+func ClassifyRecovered(value any) string {
+	var runtimeErr runtime.Error
+	if err, ok := value.(error); ok && errors.As(err, &runtimeErr) {
+		return classifyPanicMessage(runtimeErr.Error())
+	}
+	switch value.(type) {
+	case error:
+		return "panic.error"
+	case string:
+		return "panic.string"
+	}
+	return "panic.value"
+}
+
+// ParseCrashes finds every panic and fatal error in Go traceback text (a
+// crash file or a captured stderr) and keeps, for each, its class and the
+// Marshal frames of the goroutine that failed.
+func ParseCrashes(text string) []Crash {
+	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	var crashes []Crash
+	for i := 0; i < len(lines); i++ {
+		line := lines[i]
+		var class string
+		switch {
+		case strings.HasPrefix(line, "panic: "):
+			class = classifyPanicMessage(strings.TrimPrefix(line, "panic: "))
+		case strings.HasPrefix(line, "fatal error: "):
+			class = classifyFatalMessage(strings.TrimPrefix(line, "fatal error: "))
+		default:
+			continue
+		}
+		// The trace is the first goroutine block after the header.
+		j := i + 1
+		for j < len(lines) && !strings.HasPrefix(lines[j], "goroutine ") {
+			if strings.HasPrefix(lines[j], "panic: ") || strings.HasPrefix(lines[j], "fatal error: ") {
+				break
+			}
+			j++
+		}
+		var block []string
+		if j < len(lines) && strings.HasPrefix(lines[j], "goroutine ") {
+			k := j + 1
+			for k < len(lines) && strings.TrimSpace(lines[k]) != "" {
+				block = append(block, lines[k])
+				k++
+			}
+			i = k
+		}
+		crashes = append(crashes, Crash{ErrorClass: class, Stack: StackFromTrace(strings.Join(block, "\n"))})
+	}
+	return crashes
+}
+
+// StackFromTrace returns the Marshal function names of one goroutine's
+// frames, innermost first. Frames before the last runtime panic frame (the
+// recover machinery) are skipped; argument lists, file:line rows and frames
+// outside the Marshal module are dropped.
+func StackFromTrace(trace string) []string {
+	var names []string
+	for _, line := range strings.Split(trace, "\n") {
+		if line == "" || strings.HasPrefix(line, "\t") || strings.HasPrefix(line, " ") || strings.HasPrefix(line, "goroutine ") {
+			continue
+		}
+		name := frameName(line)
+		if name == "" {
+			continue
+		}
+		if name == "panic" || name == "runtime.gopanic" {
+			names = names[:0]
+			continue
+		}
+		names = append(names, name)
+	}
+	return FilterStack(names)
+}
+
+// FilterStack keeps the names the contract allows, in order, up to 40.
+func FilterStack(names []string) []string {
+	out := []string{}
+	for _, name := range names {
+		if ValidStackEntry(name) && len(out) < maxStack {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// frameName extracts the function name from one traceback frame line.
+func frameName(line string) string {
+	line = strings.TrimSpace(line)
+	if rest, ok := strings.CutPrefix(line, "created by "); ok {
+		if i := strings.Index(rest, " in goroutine "); i >= 0 {
+			rest = rest[:i]
+		}
+		return rest
+	}
+	if strings.HasPrefix(line, "...") || strings.HasPrefix(line, "[") {
+		return ""
+	}
+	if strings.HasSuffix(line, ")") {
+		if i := strings.LastIndex(line, "("); i > 0 {
+			return line[:i]
+		}
+	}
+	return ""
+}
