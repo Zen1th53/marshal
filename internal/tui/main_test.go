@@ -19,6 +19,16 @@ func TestMain(m *testing.M) {
 		// every provider call must not see it.
 		_ = os.Setenv("MARSHAL_NO_USAGE_PROBES", "1")
 	}
+	// /report saves into a temporary folder, never the tester's
+	// ~/Library/Logs/Marshal; the PTY binaries inherit it.
+	if os.Getenv("MARSHAL_TEST_REPORT_DIR") == "" {
+		reports, err := os.MkdirTemp("", "marshal-tui-reports-")
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "TUI test report isolation failed:", err)
+			os.Exit(1)
+		}
+		_ = os.Setenv("MARSHAL_TEST_REPORT_DIR", reports)
+	}
 	if os.Getenv("MARSHAL_NO_UPDATE_CHECK") == "" {
 		_ = os.Setenv("MARSHAL_NO_UPDATE_CHECK", "1")
 	}
