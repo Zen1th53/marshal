@@ -162,6 +162,15 @@ func (w *Workspace) openPickerFor(cfg pickerFor) {
 // Board. With a single installed provider there is nothing to change, so it
 // says so instead; with none it says so too.
 func (w *Workspace) openMarshalPicker(ctx context.Context) {
+	if w.marshalMCPLaunchFailure() != "" {
+		if err := w.ensureMarshalChat(ctx); err != nil {
+			w.setOutput(plainCommandError("/marshal chat", err), true)
+		} else {
+			w.clearChatFailure()
+			w.focusChatFromBoard(ctx)
+		}
+		return
+	}
 	cands := boardMarshalCandidates(w, ctx)
 	switch len(cands) {
 	case 0:

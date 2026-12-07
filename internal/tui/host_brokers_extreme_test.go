@@ -132,7 +132,7 @@ func TestHostNativeLeaseSurvivesTUIDetach(t *testing.T) {
 	}
 	defer host.Shutdown(context.Background())
 	w.AttachExecutionHost(host)
-	_, _, dir, err = w.prepareProposalMCP("claude", root, nil, nil, dir)
+	_, _, dir, err = w.prepareProposalMCP(t.Context(), "claude", root, nil, nil, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +187,7 @@ func TestHostOwnerAnswerFromReplacementBoard(t *testing.T) {
 	}
 	defer host.Shutdown(context.Background())
 	w.AttachExecutionHost(host)
-	_, _, dir, err = w.prepareProposalMCP("claude", root, nil, nil, dir)
+	_, _, dir, err = w.prepareProposalMCP(t.Context(), "claude", root, nil, nil, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -383,7 +383,7 @@ func TestHostAskAnswerAfterTUIDetach(t *testing.T) {
 	}
 	defer host.Shutdown(context.Background())
 	w.AttachExecutionHost(host)
-	_, _, dir, err = w.prepareProposalMCP("claude", root, nil, nil, dir)
+	_, _, dir, err = w.prepareProposalMCP(t.Context(), "claude", root, nil, nil, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -441,7 +441,7 @@ func TestHostPermissionPromptAfterTUIDetach(t *testing.T) {
 	}
 	defer host.Shutdown(context.Background())
 	w.AttachExecutionHost(host)
-	_, _, dir, err = w.prepareProposalMCP("claude", root, nil, nil, dir)
+	_, _, dir, err = w.prepareProposalMCP(t.Context(), "claude", root, nil, nil, dir)
 	if err != nil {
 		t.Fatal(err)
 	}

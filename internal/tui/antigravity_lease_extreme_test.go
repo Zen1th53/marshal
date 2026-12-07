@@ -21,7 +21,7 @@ func TestAntigravityMarshalGetsAProposalLease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	args, env, dir, err = w.prepareProposalMCP("antigravity", root, args, env, dir)
+	args, env, dir, err = w.prepareProposalMCP(t.Context(), "antigravity", root, args, env, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestAntigravityMarshalLeaseAfterAPlainSessionWroteTheFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, env, dir, err = w.prepareProposalMCP("antigravity", root, args, env, dir)
+	_, env, dir, err = w.prepareProposalMCP(t.Context(), "antigravity", root, args, env, dir)
 	if err != nil {
 		t.Fatal(err)
 	}

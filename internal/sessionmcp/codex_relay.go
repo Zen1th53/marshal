@@ -3,6 +3,7 @@ package sessionmcp
 import (
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -42,19 +43,23 @@ func StartCodexRelay(binary string, args, env []string) (string, func(), error) 
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		var children sync.WaitGroup
+		defer children.Wait()
+		active := make(chan struct{}, 4)
 		for {
 			conn, err := listener.AcceptUnix()
 			if err != nil {
 				return
 			}
-			stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
-			cmd := exec.CommandContext(ctx, binary, args...)
-			cmd.Env = append(os.Environ(), env...)
-			cmd.Stdin, cmd.Stdout = conn, conn
-			cmd.WaitDelay = time.Second
-			_ = workerlaunch.Run(cmd)
-			stop()
-			_ = conn.Close()
+			select {
+			case active <- struct{}{}:
+				children.Go(func() {
+					defer func() { <-active }()
+					serveCodexRelay(ctx, conn, binary, args, env)
+				})
+			default:
+				_ = conn.Close()
+			}
 		}
 	}()
 	return path, sync.OnceFunc(func() {
@@ -64,6 +69,46 @@ func StartCodexRelay(binary string, args, env []string) (string, func(), error) 
 		<-done
 		_ = os.RemoveAll(dir)
 	}), nil
+}
+
+func serveCodexRelay(ctx context.Context, conn *net.UnixConn, binary string, args, env []string) {
+	defer conn.Close()
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
+	cmd := exec.CommandContext(ctx, binary, args...)
+	cmd.Env = append(os.Environ(), env...)
+	cmd.Stdout = codexRelayOutput{conn}
+	cmd.WaitDelay = time.Second
+	input, err := cmd.StdinPipe()
+	if err != nil {
+		return
+	}
+	defer input.Close()
+	cleanup, err := workerlaunch.Start(cmd)
+	if err != nil {
+		return
+	}
+	defer cleanup()
+	// Own the input copier so Wait can observe an exited server even while
+	// Codex is still waiting for a reply with its write side open.
+	copied := make(chan struct{})
+	go func() {
+		defer close(copied)
+		defer input.Close()
+		_, _ = io.Copy(input, conn)
+	}()
+	_ = cmd.Wait()
+	_ = conn.Close()
+	<-copied
+}
+
+type codexRelayOutput struct{ conn *net.UnixConn }
+
+func (out codexRelayOutput) Write(p []byte) (int, error) {
+	if err := out.conn.SetWriteDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		return 0, err
+	}
+	return out.conn.Write(p)
 }
 
 // CodexMCPRelayEnv carries only the session's existing Marshal MCP scope

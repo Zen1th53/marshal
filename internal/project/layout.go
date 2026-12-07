@@ -128,6 +128,11 @@ type Layout struct {
 }
 
 func Discover(start string) (Layout, error) {
+	return DiscoverContext(context.Background(), start)
+}
+
+// DiscoverContext lets callers bound the Git work needed to open a project.
+func DiscoverContext(ctx context.Context, start string) (Layout, error) {
 	if err := statepath.ValidateRoot(start); err != nil {
 		return Layout{}, err
 	}
@@ -139,17 +144,17 @@ func Discover(start string) (Layout, error) {
 	if err != nil {
 		return Layout{}, fmt.Errorf("resolve repository root: %w", err)
 	}
-	branch, err := gitOutput(root, "symbolic-ref", "--quiet", "--short", "HEAD")
+	branch, err := gitOutput(ctx, root, "symbolic-ref", "--quiet", "--short", "HEAD")
 	if err != nil {
 		return Layout{}, fmt.Errorf("discover branch: %w", err)
 	}
-	head, err := gitOutput(root, "rev-parse", "HEAD")
+	head, err := gitOutput(ctx, root, "rev-parse", "HEAD")
 	if err != nil {
 		return Layout{}, fmt.Errorf("discover HEAD: %w", err)
 	}
 	// Check both namespaces before Prepare can import legacy state. Include
 	// HEAD so a staged removal cannot make committed state look local.
-	tracked, err := gitOutput(root, "ls-files", "-z", "--with-tree="+head, "--",
+	tracked, err := gitOutput(ctx, root, "ls-files", "-z", "--with-tree="+head, "--",
 		":(icase,literal)"+statepath.DirName, ":(icase,literal)"+statepath.OtherDirName)
 	if err != nil {
 		return Layout{}, fmt.Errorf("%w: could not check for tracked runtime files: %w", ErrStatePreparation, err)
@@ -157,7 +162,7 @@ func Discover(start string) (Layout, error) {
 	if tracked != "" {
 		return Layout{}, fmt.Errorf("%w: Git tracks files in a Marshal runtime directory. Remove the tracked runtime files from Git before opening or initializing this project", ErrStatePreparation)
 	}
-	if err := statepath.Prepare(root, repairWorktrees); err != nil {
+	if err := statepath.Prepare(root, func(root, state string) error { return repairWorktreesContext(ctx, root, state) }); err != nil {
 		return Layout{}, fmt.Errorf("%w: %w", ErrStatePreparation, err)
 	}
 	if err := statepath.Validate(root); err != nil {
@@ -204,8 +209,8 @@ func (l Layout) Ensure() error {
 	return nil
 }
 
-func gitOutput(dir string, args ...string) (string, error) {
-	cmd, err := hostgit.Command(context.Background(), dir, args...)
+func gitOutput(ctx context.Context, dir string, args ...string) (string, error) {
+	cmd, err := hostgit.Command(ctx, dir, args...)
 	if err != nil {
 		return "", err
 	}

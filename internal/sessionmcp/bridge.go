@@ -318,7 +318,7 @@ func Relay(ctx context.Context, requests, responses string, in io.Reader, out io
 		// a read after an idle poll is safe and is how macOS reveals EOF.
 		n, err := unix.Read(outputFD, buffer)
 		if n > 0 {
-			if _, writeErr := out.Write(buffer[:n]); writeErr != nil {
+			if writeErr := WriteStdio(ctx, out, buffer[:n]); writeErr != nil {
 				readErr = writeErr
 				break
 			}

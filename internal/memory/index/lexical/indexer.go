@@ -163,9 +163,12 @@ func (idx *LexicalIndex) Rebuild(ctx context.Context, records []model.MemoryReco
 	idx.mu.Lock()
 	defer idx.mu.Unlock()
 
-	idx.docs = make(map[string]IndexedDocument)
-	idx.postings = make(map[string]*postingList)
+	docs := make(map[string]IndexedDocument)
+	postings := make(map[string]*postingList)
 	for _, rec := range records {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if rec.Lifecycle == model.MemoryTombstoned || rec.Lifecycle == model.MemoryRejected {
 			continue
 		}
@@ -174,7 +177,7 @@ func (idx *LexicalIndex) Rebuild(ctx context.Context, records []model.MemoryReco
 		for _, tok := range tokenize(fullText) {
 			tokenMap[tok]++
 		}
-		idx.docs[rec.ID] = IndexedDocument{
+		docs[rec.ID] = IndexedDocument{
 			MemoryID:  rec.ID,
 			ProjectID: rec.ProjectID,
 			Title:     rec.Title,
@@ -184,12 +187,16 @@ func (idx *LexicalIndex) Rebuild(ctx context.Context, records []model.MemoryReco
 			Tokens:    tokenMap,
 		}
 		for token := range tokenMap {
-			if idx.postings[token] == nil {
-				idx.postings[token] = &postingList{}
+			if postings[token] == nil {
+				postings[token] = &postingList{}
 			}
-			idx.postings[token].add(rec.ID)
+			postings[token].add(rec.ID)
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	idx.docs, idx.postings = docs, postings
 	return nil
 }
 

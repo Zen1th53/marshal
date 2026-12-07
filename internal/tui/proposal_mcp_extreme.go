@@ -117,12 +117,12 @@ func occurrenceMCP(launch, submission string) string {
 	sum := sha256.Sum256([]byte(launch + "\x00" + submission))
 	return "mcp:" + hex.EncodeToString(sum[:])
 }
-func (w *Workspace) prepareProposalMCP(provider, root string, args, env []string, dir *briefingDir) ([]string, []string, *briefingDir, error) {
+func (w *Workspace) prepareProposalMCP(ctx context.Context, provider, root string, args, env []string, dir *briefingDir) ([]string, []string, *briefingDir, error) {
 	if (provider == "agy" || provider == "antigravity") && !antigravityWorkspaceMCPReady(dir) {
 		// Without MARSHAL's server attached (the project has its own
 		// .agents/mcp_config.json), agy cannot call the proposal tools.
 		var err error
-		args, err = w.prepareUnleasedNativePlanningLaunch(context.Background(), provider, root, args, dir)
+		args, err = w.prepareUnleasedNativePlanningLaunch(ctx, provider, root, args, dir)
 		return args, env, dir, err
 	}
 	if w.store == nil || w.projectID == "" || w.runtime == nil {
@@ -140,7 +140,7 @@ func (w *Workspace) prepareProposalMCP(provider, root string, args, env []string
 	if actual != expected || w.runtime.ProjectID() != w.projectID || w.runtime.StateDirectory() != statepath.Path(expected) {
 		return nil, nil, dir, errors.New("proposal MCP project binding differs")
 	}
-	if err := w.store.InitMCPProposals(context.Background()); err != nil {
+	if err := w.store.InitMCPProposals(ctx); err != nil {
 		return nil, nil, dir, err
 	}
 	if dir == nil {
@@ -159,7 +159,7 @@ func (w *Workspace) prepareProposalMCP(provider, root string, args, env []string
 		return nil, nil, dir, err
 	}
 	lease := &proposalMCPLease{id: id, owner: owner, provider: canonicalNeutralProvider(provider), dir: dir}
-	args, err = w.prepareNativePlanningLaunch(context.Background(), lease, root, args, dir)
+	args, err = w.prepareNativePlanningLaunch(ctx, lease, root, args, dir)
 	if err != nil {
 		return nil, nil, dir, err
 	}
