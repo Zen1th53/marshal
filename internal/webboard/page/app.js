@@ -1684,6 +1684,13 @@
     });
     return best;
   }
+  // accountText names a provider account: its label ("~/.codex-2"), plan
+  // and masked email, as "~/.codex-2 · Team · dev…@example.com"; "" when the
+  // provider reported none. The TUI's accountLine is its twin.
+  function accountText(quota) { return [quota.label, quota.plan, quota.email].filter(Boolean).join(" · "); }
+  // dispatchAccount is the account Marshal's workers run with: the one
+  // marked dispatch, else the first.
+  function dispatchAccount(accounts) { return accounts.filter(function (q) { return q.dispatch; })[0] || accounts[0]; }
   function groupLimits(limits) {
     var groups = new Map();
     (limits || []).forEach(function (quota) {
@@ -1698,20 +1705,27 @@
     var strip = clear($("t-limits"));
     headerLimitClocks = [];
     groupLimits(f.limits).forEach(function (accounts, provider) {
+      // One cell per provider, with the figure of the account its workers
+      // run with; every account is listed in the cell's title.
+      var main = dispatchAccount(accounts);
       var cell = link("#team", "", "top-limit");
       cell.appendChild(el("b", "", provider));
+      if (main.plan) cell.appendChild(el("span", "plan muted", main.plan));
       var figure = el("span", "num");
       cell.appendChild(figure);
       strip.appendChild(cell);
       headerLimitClocks.push(function (now) {
-        var best = tightestLimit(accounts, now);
-        var stale = best ? best.expired || quotaStale(best.quota, now) :
-          accounts.some(function (quota) { return quotaStale(quota, now); });
+        var best = tightestLimit([main], now);
+        var stale = best ? best.expired || quotaStale(best.quota, now) : quotaStale(main, now);
         var words = best ? percentLeftText(best.pct) : provider === "opencode" ? "Not exposed" : "Limits unknown";
         figure.textContent = words + (stale ? " · Stale" : "");
         figure.className = "num " + (stale ? "tone-warn" : best ? toneClass(leftTone(best.pct)) : "muted");
-        cell.title = best ? [limitLabel(best.row), best.quota.account, best.quota.err].filter(Boolean).join(" · ") :
-          provider === "opencode" ? limitsNotExposed : accounts.map(function (quota) { return quota.err; }).filter(Boolean).join(" · ");
+        cell.title = provider === "opencode" && !best ? limitsNotExposed : accounts.map(function (quota) {
+          var tight = tightestLimit([quota], now);
+          var line = (accountText(quota) || quota.account || provider) + " — " +
+            (tight ? percentLeftText(tight.pct) + " · " + limitLabel(tight.row) : "Limits unknown");
+          return line + (quota.err ? " · " + quota.err : "");
+        }).join("\n");
       });
     });
     tickLimits(Date.now());
@@ -1723,7 +1737,8 @@
   function limitRows(quota, who) {
     var box = el("div", "quota");
     var info = el("p", "quota-info muted");
-    if (quota.account) info.appendChild(el("span", "", "Account " + quota.account));
+    var account = accountText(quota) || (quota.account ? "Account " + quota.account : "");
+    if (account) info.appendChild(el("span", "", account));
     if (quota.from) info.appendChild(el("span", "", quota.from));
     var stale = el("span");
     chip(stale, "Stale", "warn");
@@ -1776,7 +1791,7 @@
     else box.appendChild(ul);
     teamLimitClocks.push(function (now) {
       stale.hidden = !(quotaStale(quota, now) || rows.some(function (row) { return limitExpired(row, now); }));
-      info.hidden = !quota.account && !quota.from && stale.hidden;
+      info.hidden = !account && !quota.from && stale.hidden;
     });
     if (quota.readAt) info.title = "Last checked " + when(quota.readAt);
     return box;
@@ -1794,7 +1809,7 @@
         if (quotaStale(quota, now)) return false;
         return (quota.rows || []).some(function (row) { return limitPercent(row) >= 0 && !limitExpired(row, now); });
       });
-      var last = tightestLimit(accounts, now);
+      var last = tightestLimit(accounts.length ? [dispatchAccount(accounts)] : [], now);
       readable.textContent = current ? "Yes" : worker.provider === "opencode" ? "Not exposed" :
         last ? "Stale" : accounts.some(function (quota) { return quota.err; }) ? "Read failed" : "Unknown";
       var until = facts && Date.parse(facts.verifiedTill);
@@ -1817,7 +1832,7 @@
     li.appendChild(head);
     if (w.detail) li.appendChild(el("p", "muted", w.detail));
     li.appendChild(teamProviderFacts(w, accounts));
-    var pl = accounts[0], stated = !!pl && (pl.state === "usable" || pl.state === "out");
+    var pl = accounts.length ? dispatchAccount(accounts) : undefined, stated = !!pl && (pl.state === "usable" || pl.state === "out");
     if (stated) {
       var dp = el("p");
       dp.appendChild(el("b", "", cap(pl.state)));
@@ -1825,7 +1840,10 @@
       if (why) dp.appendChild(document.createTextNode(" · " + why));
       li.appendChild(dp);
     }
-    (accounts.length ? accounts : [{}]).forEach(function (quota) { li.appendChild(limitRows(quota, w.provider)); });
+    // The dispatch account first, then every other account (each Codex
+    // home) with its own limits.
+    var ordered = pl ? [pl].concat(accounts.filter(function (quota) { return quota !== pl; })) : [{}];
+    ordered.forEach(function (quota) { li.appendChild(limitRows(quota, w.provider)); });
     if (w.reason && !(stated && pl.reason === w.reason)) li.appendChild(el("p", "reason", "⚠ " + w.reason));
     return li;
   }

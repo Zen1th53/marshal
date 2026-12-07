@@ -324,6 +324,10 @@ type ProviderLimits struct {
 	Reason   string // the plain cause of State; "" when usable and nothing to add
 	Rows     []LimitRow
 	Account  string
+	Label    string // the account for a person ("~/.codex-2"); "" when the provider has one
+	Plan     string // the account's plan ("Team"); "" not reported locally
+	Email    string // the account email, already masked ("dev…@example.com")
+	Dispatch bool   // the account Marshal's workers run with
 	From     string
 	AsOf     time.Time
 	ReadAt   time.Time
