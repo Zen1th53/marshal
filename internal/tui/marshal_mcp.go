@@ -98,8 +98,7 @@ func attachCodexMarshalRelay(provider, root string, args, env []string, dir *bri
 		return nil, nil, dir, err
 	}
 	dir.closeRelay = cleanup
-	data, _ := json.Marshal([]string{"-U", path})
-	flags := []string{"-c", `mcp_servers.marshal.command="/usr/bin/nc"`, "-c", "mcp_servers.marshal.args=" + string(data)}
+	flags := sessionmcp.CodexServerFlags("/usr/bin/nc", []string{"-U", path})
 	return replaceCodexMarshalMCP(root, args, flags), env, dir, nil
 }
 
@@ -122,7 +121,7 @@ func replaceCodexMarshalMCP(root string, args, flags []string) []string {
 			}
 			key, _, _ := strings.Cut(value, "=")
 			switch strings.TrimSpace(key) {
-			case "mcp_servers.marshal.command", "mcp_servers.marshal.args":
+			case "mcp_servers.marshal.command", "mcp_servers.marshal.args", "mcp_servers.marshal.startup_timeout_sec":
 				continue
 			}
 		}
@@ -134,12 +133,7 @@ func replaceCodexMarshalMCP(root string, args, flags []string) []string {
 func configureCodexMCP(root string, args []string, role, taskID string) []string {
 	bin := marshalMCPBinary()
 	serverArgs := marshalMCPServerArgs(root, role, taskID)
-	argsJSON, _ := json.Marshal(serverArgs)
-	flags := []string{
-		"-c", fmt.Sprintf("mcp_servers.marshal.command=%q", bin),
-		"-c", fmt.Sprintf("mcp_servers.marshal.args=%s", string(argsJSON)),
-	}
-	return insertBeforeKickoff("codex", root, args, flags)
+	return insertBeforeKickoff("codex", root, args, sessionmcp.CodexServerFlags(bin, serverArgs))
 }
 
 func configureClaudeMCP(dir *briefingDir, root string, args []string, role, taskID string) ([]string, error) {

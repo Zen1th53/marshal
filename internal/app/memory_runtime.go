@@ -199,6 +199,8 @@ type MemoryService struct {
 	sessionImporter  *importer.SessionImporter
 	providers        []CandidateProvider
 	mu               sync.RWMutex
+
+	pendingProjectionProject string
 }
 
 func NewMemoryService(st *store.Store) *MemoryService {
@@ -237,24 +239,31 @@ func (s *MemoryService) RebuildProjections(ctx context.Context, projectID string
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.rebuildProjectionsLocked(ctx, projectID)
+}
 
+func (s *MemoryService) rebuildProjectionsLocked(ctx context.Context, projectID string) error {
 	records, err := s.store.ListMemoryV2(ctx, store.MemoryQueryFilter{ProjectID: projectID})
 	if err != nil {
 		return fmt.Errorf("list canonical records for index rebuild: %w", err)
 	}
 
 	// 1. Rebuild lexical
-	if err := s.lexicalIndex.Rebuild(ctx, records); err != nil {
+	lexicalIndex := lexical.NewLexicalIndex()
+	if err := lexicalIndex.Rebuild(ctx, records); err != nil {
 		return fmt.Errorf("rebuild lexical index: %w", err)
 	}
 
 	// 2. Rebuild graph
-	s.graphIndex = graph.NewGraphIndex()
+	graphIndex := graph.NewGraphIndex()
 	for _, r := range records {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if r.Lifecycle == model.MemoryTombstoned || r.Lifecycle == model.MemoryRejected {
 			continue
 		}
-		if err := s.graphIndex.AddNode(ctx, graph.GraphNode{
+		if err := graphIndex.AddNode(ctx, graph.GraphNode{
 			ID:      r.ID,
 			Kind:    string(r.Kind),
 			ScopeID: r.ScopeID,
@@ -263,7 +272,7 @@ func (s *MemoryService) RebuildProjections(ctx context.Context, projectID string
 			return fmt.Errorf("rebuild graph node %s: %w", r.ID, err)
 		}
 		for _, evID := range r.EvidenceIDs {
-			if err := s.graphIndex.AddEdge(ctx, graph.GraphEdge{
+			if err := graphIndex.AddEdge(ctx, graph.GraphEdge{
 				FromID:     r.ID,
 				ToID:       evID,
 				Relation:   "evidenced_by",
@@ -274,7 +283,7 @@ func (s *MemoryService) RebuildProjections(ctx context.Context, projectID string
 			}
 		}
 		for _, supID := range r.SupersedesID {
-			if err := s.graphIndex.AddEdge(ctx, graph.GraphEdge{
+			if err := graphIndex.AddEdge(ctx, graph.GraphEdge{
 				FromID:     r.ID,
 				ToID:       supID,
 				Relation:   "supersedes",
@@ -295,8 +304,27 @@ func (s *MemoryService) RebuildProjections(ctx context.Context, projectID string
 	}
 
 	// 4. Purge cache
+	s.lexicalIndex, s.graphIndex = lexicalIndex, graphIndex
 	s.cache.Purge()
+	if s.pendingProjectionProject == projectID {
+		s.pendingProjectionProject = ""
+	}
 	return nil
+}
+
+func (s *MemoryService) ensureProjections(ctx context.Context) error {
+	s.mu.RLock()
+	pending := s.pendingProjectionProject
+	s.mu.RUnlock()
+	if pending == "" {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.pendingProjectionProject == "" {
+		return nil
+	}
+	return s.rebuildProjectionsLocked(ctx, s.pendingProjectionProject)
 }
 
 func (s *MemoryService) InvalidateRecord(ctx context.Context, projectID, memoryID, scopeID string) error {
@@ -1213,6 +1241,9 @@ func (s *MemoryService) Recall(ctx context.Context, principal authz.Principal, r
 		queryTermSet[term] = struct{}{}
 	}
 	minimumTerms := recallMinimumTerms(len(queryTerms))
+	if err := s.ensureProjections(ctx); err != nil {
+		return RecallResponse{}, err
+	}
 	s.mu.RLock()
 	lexicalIndex := s.lexicalIndex
 	graphIndex := s.graphIndex

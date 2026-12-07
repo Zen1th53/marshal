@@ -459,6 +459,8 @@ type briefingSession struct {
 // in this project. Session records carry no verified status, so that part is
 // labelled as observations rather than presented as established fact.
 func (w *Workspace) crossAgentBriefing(ctx context.Context, provider string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
 	w.mu.RLock()
 	st := w.store
 	projectID := w.state.ProjectID
