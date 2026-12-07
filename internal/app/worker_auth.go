@@ -89,6 +89,7 @@ func (s *MarshalService) pauseWorkerAuth(ctx context.Context, runID, taskID, cau
 		return model.ErrNotFound
 	}
 	t := &run.Tasks[i]
+	s.runtime.NoteProviderAuthFailure(t.Worker)
 	reason := adapter.DiagnosticSummary(cause, 1000)
 	plain := fmt.Sprintf("%s is not signed in for workers: %s. %s", t.Worker, workerSigninInstruction(t.Worker), reason)
 	retireWorkerAuthLane(run, t)

@@ -51,9 +51,11 @@ type v2MarshalIn struct {
 	SignedOut map[string]string
 	SignedIn  map[string]bool
 	// Current is the model each provider's CLI said it would use.
-	Current   map[string]string
-	Quotas    map[string]usage.Quota
-	Providers map[string]store.ProviderStatus
+	Current       map[string]string
+	Quotas        map[string]usage.Quota
+	QuotaAccounts []usage.Quota
+	Providers     map[string]store.ProviderStatus
+	Checks        map[string]app.ProviderCheck
 	// Installed is the first-use lookup, used until the first probe.
 	Installed map[string]bool
 	Run       bool
@@ -69,10 +71,15 @@ func (w *Workspace) v2MarshalInput(now time.Time) v2MarshalIn {
 	in.Probe, in.Probed, signedOut, in.Current = w.v2MarshalSnapshot(now, in.Chat)
 	in.SignedOut = map[string]string{}
 	in.SignedIn = map[string]bool{}
+	w.mu.RLock()
+	rt := w.runtime
+	w.mu.RUnlock()
+	in.Checks = make(map[string]app.ProviderCheck, len(v2ProviderOrder))
 	for p := range w.v2AuthUnavailable() {
 		in.SignedOut[p] = notSignedInReason(p)
 	}
 	for _, p := range v2ProviderOrder {
+		in.Checks[p] = rt.ProviderCheckSnapshot(p)
 		if obs, ok := GetAuthPreflightObservation(p, 0); ok {
 			switch obs.Status {
 			case "NOT_SIGNED_IN":
@@ -86,9 +93,12 @@ func (w *Workspace) v2MarshalInput(now time.Time) v2MarshalIn {
 		in.SignedOut[p] = reason
 	}
 	if qs, ok := w.usageQuotas(); ok {
+		in.QuotaAccounts = qs
 		in.Quotas = map[string]usage.Quota{}
 		for _, q := range qs {
-			in.Quotas[q.Provider] = q
+			if _, found := in.Quotas[q.Provider]; !found || q.Account == "" {
+				in.Quotas[q.Provider] = q
+			}
 		}
 	}
 	if snap := w.prov.paint().Snap; snap.Loaded {
@@ -417,6 +427,7 @@ func buildV2Workers(in v2MarshalIn) []vm.Worker {
 	for _, name := range v2ProviderOrder {
 		p := in.provider(name)
 		row := vm.Worker{Provider: name, Glyph: providerGlyph(name, true), LeftPct: p.Left, Installed: p.Installed, SignedIn: p.SignedIn, Reason: p.Reason, Detail: p.Model}
+		row.Facts = in.providerFacts(name)
 		switch {
 		case p.Lanes > 0 && p.Installed:
 			row.Tag, row.TagTone = fmt.Sprintf("%d lanes", p.Lanes), vm.ToneOK
@@ -454,6 +465,43 @@ func buildV2Workers(in v2MarshalIn) []vm.Worker {
 		out = append(out, row)
 	}
 	return out
+}
+
+func (in v2MarshalIn) providerFacts(name string) *vm.ProviderFacts {
+	check := in.Checks[name]
+	facts := &vm.ProviderFacts{Installation: "Checking", SignIn: "Unknown"}
+	if !check.CheckedAt.IsZero() {
+		facts.Installation = "No"
+		if check.Installed {
+			facts.Installation, facts.Version = "Yes", check.Version
+			if check.Version == "" {
+				facts.Version = "Version unavailable"
+			}
+		}
+	}
+	q := in.Quotas[name]
+	auth := check.Auth
+	profile := in.Providers[name]
+	switch {
+	case name != "codex" && q.Reason == usage.ReasonNotSignedIn && (auth.ObservedAt.IsZero() || q.ReadAt.After(auth.ObservedAt)):
+		facts.SignIn, facts.AuthSource = "No", "Provider limit report"
+	case auth.Status == app.AuthStatusNotSignedIn && (name == "codex" || !q.AsOf.After(auth.ObservedAt) || quotaStale(q, in.Now)):
+		facts.SignIn, facts.AuthSource = "No", auth.Source
+	case auth.Status == app.AuthStatusSignedIn && auth.IsFresh(usage.FreshFor, in.Now):
+		facts.SignIn, facts.AuthSource = "Yes", auth.Source
+	case name != "codex" && !q.AsOf.IsZero() && !quotaStale(q, in.Now) && (q.Known || anyOffered(q)):
+		facts.SignIn, facts.AuthSource = "Yes", q.Source()
+	case name == "claude" && in.Chat.Provider == name && !in.liveSession().AsOf.IsZero() && in.Now.Sub(in.liveSession().AsOf) < usage.FreshFor:
+		facts.SignIn, facts.AuthSource = "Yes", "Recent Claude session"
+	case name != "codex" && !profile.VerifiedAt.IsZero() && !profile.ExpiresAt.IsZero() && in.Now.Before(profile.ExpiresAt):
+		facts.AuthSource = "Recent successful harness check"
+	case name == "codex" && (auth.Status == app.AuthStatusError || auth.Status == app.AuthStatusTimeout || auth.Status == app.AuthStatusUnsupported):
+		facts.AuthSource = "Codex could not confirm sign-in"
+	}
+	if !profile.VerifiedAt.IsZero() && !profile.ExpiresAt.IsZero() {
+		facts.VerifiedAt, facts.VerifiedTill = profile.VerifiedAt, profile.ExpiresAt
+	}
+	return facts
 }
 
 // buildV2Ready is the first-open checklist: the Marshal, each installed

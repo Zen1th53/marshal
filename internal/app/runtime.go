@@ -79,6 +79,7 @@ type Runtime struct {
 	permissionMu               sync.Mutex
 	process05WorkerMu          sync.Mutex
 	harnessReverifyCancel      context.CancelFunc
+	providerChecks             *providerChecks
 	marshalLive                sync.Map
 	boundCredentials           boundCredentialState
 	readGrants                 map[string]bool
@@ -523,6 +524,10 @@ func OpenWithOptions(ctx context.Context, root string, options Options) (*Runtim
 		loopCtx, cancel := context.WithCancel(context.Background())
 		rt.harnessReverifyCancel = cancel
 		rt.startHarnessReverifyLoop(loopCtx)
+		if os.Getenv("MARSHAL_NO_USAGE_PROBES") == "" {
+			rt.providerChecks = newProviderChecks(rt.ProjectRoot(), os.Getenv)
+			rt.providerChecks.start(loopCtx)
+		}
 	}
 	opened = true
 	return rt, nil
@@ -955,6 +960,9 @@ func (r *Runtime) Close() error {
 		if r.harnessReverifyCancel != nil {
 			r.harnessReverifyCancel()
 			r.harnessReverifyCancel = nil
+		}
+		if r.providerChecks != nil {
+			r.providerChecks.done.Wait()
 		}
 		r.stopKnowledgeIndex()
 		if r.store != nil {

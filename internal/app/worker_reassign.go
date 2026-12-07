@@ -68,6 +68,9 @@ const providerLimitWindow = time.Hour
 // noteProviderLimit records that provider reported its own quota or rate
 // limit; it returns false when the text names no such limit.
 func (r *Runtime) noteProviderLimit(provider, text string) bool {
+	if isProviderAuthFailure(text) {
+		r.NoteProviderAuthFailure(provider)
+	}
 	reason := providerLimitReason([]byte(text))
 	if r == nil || provider == "" || reason == "" {
 		return false
@@ -253,6 +256,7 @@ func (r *Runtime) reviewProviderFault(provider string, err error) (string, bool)
 	lower := strings.ToLower(text)
 	switch {
 	case isProviderAuthFailure(text):
+		r.NoteProviderAuthFailure(provider)
 		return "authentication required", true
 	case r.noteProviderLimit(provider, text):
 		return "quota or rate limit", true

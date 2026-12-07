@@ -86,20 +86,8 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 	// Left block: each installed, profiled or read provider's glyph and usage.
 	var left []vitalsLeft
 	for _, p := range []string{"claude", "codex", "agy", "opencode"} {
-		var q usage.Quota
-		found := false
-		for _, x := range v.vitals.quotas {
-			if x.Provider == p {
-				q, found = x, true
-				break
-			}
-		}
-		known := false
-		if found {
-			if _, ok := q.Binding(); ok {
-				known = true
-			}
-		}
+		q, found := quotaForDisplay(v.vitals.quotas, p, v.now)
+		win, known := tightestLimit(q, v.now)
 		if !v.vitals.installed[p] && v.health[p] == "" && !known {
 			continue
 		}
@@ -120,36 +108,54 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 			full := mk + v.fg("dim", p) + " " + v.fg(colour, text)
 			left = append(left, vitalsLeft{"limit:" + p, full, full, mk + v.fg(colour, short), false, 0})
 		case !known:
-			full := mk + v.fg("dim", p+" "+limitUnknown)
+			status := p + " " + limitUnknown
+			if p == "opencode" && q.Reason == usage.NotExposed {
+				status = limitReason(q)
+			}
+			short := "?"
+			if quotaStale(q, v.now) {
+				status += " · Stale"
+				short = "? Stale"
+			}
+			if q.Err != "" {
+				status += " · " + cleanBoard(q.Err)
+			}
+			full := mk + v.fg("dim", status)
 			// Every provider whose limit cannot be read says so the same
 			// way: "limit unknown" in full, "?" when the row is narrow.
-			left = append(left, vitalsLeft{"limit:" + p, full, full, mk + v.fg("dim", "?"), true, 0})
+			left = append(left, vitalsLeft{"limit:" + p, full, full, mk + v.fg("dim", short), true, 0})
 		default:
 			fig, pct, _ := limitFigure(q, v.now)
 			bar := limitBar(pct, v.unicode())
 			figColor := limitColour(pct)
 			barColor := figColor
-			suffix := ""
-			if q.Stale {
+			var details []string
+			age := limitAge(q, v.now)
+			if age != "" {
+				details = append(details, age)
+			}
+			badge := ""
+			if quotaStale(q, v.now) || !win.ResetsAt.After(v.now) {
 				figColor, barColor = "dim", "dim"
-				if age := readAgo(q, v.now); age != "" {
-					suffix = v.fg("dim", " ("+age+")")
-				}
+				badge = v.fg("dim", " · Stale")
 			}
-			full := mk + v.fg("dim", p) + " " + v.fg(barColor, bar) + " " + v.fg(figColor, fig) + suffix
-			if win, _ := q.Binding(); pct < lowLimitPercent {
-				// A low window says which one it is and when it resets, as
-				// its Activity note does: "Claude and GPT 5h: 12% left ·
-				// resets 14:32" (board_limits.go).
-				low := strings.TrimPrefix(lowWindowText(q, win, v.now), p+" ")
-				full = mk + v.fg("dim", p) + " " + v.fg(barColor, bar) + " " + v.fg(figColor, low) + suffix
+			if q.Err != "" {
+				details = append(details, cleanBoard(q.Err))
 			}
+			suffix := badge
+			if len(details) > 0 {
+				suffix += v.fg("dim", " · "+strings.Join(details, " · "))
+			}
+			full := mk + v.fg("dim", p) + " " + v.fg(barColor, bar) + " " + v.fg(figColor, cleanBoard(win.Label)+" "+fig) + suffix
 			// The narrower forms keep the "left" label: the reset goes
 			// first, then the name and the bar, so a narrow row still says
 			// which quantity it shows.
 			shortFig, _, _ := strings.Cut(fig, " ·")
-			mid := mk + v.fg("dim", p) + " " + v.fg(barColor, bar) + " " + v.fg(figColor, shortFig) + suffix
-			short := mk + v.fg(figColor, shortFig) + suffix
+			mid := mk + v.fg("dim", p) + " " + v.fg(barColor, bar) + " " + v.fg(figColor, shortFig) + badge
+			if age != "" {
+				mid += v.fg("dim", " · "+strings.TrimPrefix(age, "updated "))
+			}
+			short := mk + v.fg(figColor, shortFig) + badge
 			left = append(left, vitalsLeft{"limit:" + p, full, mid, short, false, 0})
 		}
 	}

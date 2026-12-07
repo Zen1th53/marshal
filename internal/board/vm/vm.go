@@ -290,6 +290,16 @@ type Worker struct {
 	SignedIn  bool
 	Installed bool
 	Reason    string // plain cause when not usable: "not signed in: run agy once"
+	Facts     *ProviderFacts
+}
+
+type ProviderFacts struct {
+	Installation string
+	Version      string
+	SignIn       string
+	AuthSource   string
+	VerifiedAt   time.Time
+	VerifiedTill time.Time
 }
 
 // LimitState is whether the dispatcher sends a provider work, as its limits
@@ -312,6 +322,12 @@ type ProviderLimits struct {
 	State    LimitState
 	Reason   string // the plain cause of State; "" when usable and nothing to add
 	Rows     []LimitRow
+	Account  string
+	From     string
+	AsOf     time.Time
+	ReadAt   time.Time
+	Err      string
+	Stale    bool
 }
 
 // LimitRow is one limit window as the provider reported it. Nothing is
@@ -325,6 +341,9 @@ type LimitRow struct {
 	ObservedAt  time.Time // when the provider wrote the figure; zero unknown
 	Source      string    // "codex session log", "agy /usage", "agy models", "not reported by the CLI", "not checked"
 	Drives      bool      // this row decides State: the tightest window of the model the provider runs, or one at 0%
+	Label       string
+	ExactLeft   *float64
+	Duration    time.Duration
 }
 
 // Inbox is the Inbox pane.

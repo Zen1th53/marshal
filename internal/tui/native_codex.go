@@ -670,6 +670,9 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 	for {
 		select {
 		case runErr := <-done:
+			if runErr == nil && isAuthLoginSubcommand(operatorArgs) {
+				w.providerSignInCompleted(provider)
+			}
 			if err := watch.sync(); err != nil {
 				syncErr = err
 			}

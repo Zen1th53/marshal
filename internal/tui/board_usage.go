@@ -133,7 +133,7 @@ func usageKey(qs []usage.Quota, now time.Time) string {
 		if !ok {
 			fig = q.Reason
 		}
-		fmt.Fprintf(&b, "%s|%s|%v;", q.Provider, fig, q.Stale)
+		fmt.Fprintf(&b, "%s|%s|%s|%v|%s|%s;", q.Provider, q.Account, fig, quotaStale(q, now), q.AsOf, q.Err)
 	}
 	return b.String()
 }

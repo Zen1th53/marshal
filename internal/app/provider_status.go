@@ -5,19 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
-	"os"
-	"os/exec"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/adapter"
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/project"
-	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 // ProviderAuthStatus represents the evidenced authentication state of a provider.
@@ -241,8 +237,15 @@ func (r *Runtime) ProviderStatusDetails(ctx context.Context) ([]ProviderStatusDe
 			AllowanceReason: "no provider exposes a machine-readable temporary or promotional allowance through a supported interface",
 		}
 
-		// Auth observation: check recorded observation first, else run read-only check if supported.
-		detail.Auth = r.getOrProbeAuth(ctx, canonical, d.Found, d.Path, now, tracker)
+		if r != nil && r.providerChecks != nil {
+			check := r.ProviderCheckSnapshot(canonical)
+			detail.Version, detail.Auth = check.Version, check.Auth
+			if detail.Auth.Status == "" {
+				detail.Auth = ProviderAuthObservation{Provider: canonical, Status: AuthStatusUnknown, Reason: "No sign-in evidence available"}
+			}
+		} else {
+			detail.Auth = r.getOrProbeAuth(ctx, canonical, d.Found, d.Path, now, tracker)
+		}
 
 		// Usage observation: check recorded usage for this provider/session.
 		detail.Usage = r.getUsageObservation(canonical, tracker, now)
@@ -376,27 +379,17 @@ func probeCodexAuthReadOnly(ctx context.Context, binary string, now time.Time) P
 		binary = resolved
 	}
 
+	return probeCodexAuthIn(ctx, "", providerCheckKey{provider: "codex"}, binary, now)
+}
+
+func probeCodexAuthIn(ctx context.Context, root string, key providerCheckKey, binary string, now time.Time) ProviderAuthObservation {
 	probeCtx, cancel := context.WithTimeout(ctx, defaultAuthProbeTimeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(probeCtx, binary, "login", "status")
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error {
-		if cmd.Process != nil && cmd.Process.Pid > 1 {
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		}
-		if cmd.Process != nil {
-			return cmd.Process.Kill()
-		}
-		return nil
-	}
-	cmd.WaitDelay = 50 * time.Millisecond
-	cmd.Env = append(os.Environ(), "NO_COLOR=1")
-
-	out, err := workerlaunch.CombinedOutput(cmd)
-	text := string(out)
-
-	if err == nil {
+	text, err := providerMetadataOutput(probeCtx, root, key, binary, "login", "status")
+	lower := strings.ToLower(text)
+	if err == nil && (strings.Contains(lower, "logged in") || strings.Contains(lower, "signed in")) &&
+		!strings.Contains(lower, "not logged in") && !strings.Contains(lower, "not signed in") {
 		return ProviderAuthObservation{
 			Provider:   "codex",
 			Status:     AuthStatusSignedIn,
@@ -416,7 +409,6 @@ func probeCodexAuthReadOnly(ctx context.Context, binary string, now time.Time) P
 		}
 	}
 
-	lower := strings.ToLower(text)
 	if strings.Contains(lower, "not logged in") || strings.Contains(lower, "not signed in") ||
 		strings.Contains(lower, "invalid api key") || strings.Contains(lower, "sign in with chatgpt") {
 		return ProviderAuthObservation{
@@ -443,7 +435,7 @@ func probeCodexAuthReadOnly(ctx context.Context, binary string, now time.Time) P
 	return ProviderAuthObservation{
 		Provider:   "codex",
 		Status:     AuthStatusError,
-		Reason:     strings.TrimSpace(text),
+		Reason:     "Codex did not report whether it is signed in",
 		Source:     "codex login status",
 		ObservedAt: now,
 	}
