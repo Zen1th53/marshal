@@ -17,7 +17,30 @@ REPO="Zen1th53/marshal"
 INSTALL_DIR="${MARSHAL_INSTALL_DIR:-$HOME/.local/bin}"
 
 info() { printf '%s\n' "$*" >&2; }
-die() { printf 'marshal: %s\n' "$*" >&2; exit 1; }
+
+# step names what the installer was doing, for the issue link a failure
+# prints. The link carries only this machine's uname, the release tag and
+# the step: never the error text, which can name local paths.
+step="detect platform"
+tag="${MARSHAL_VERSION:-}"
+
+# urlpart keeps letters, digits, dots, hyphens, underscores and spaces, and
+# encodes the spaces, so a value cannot change the link's shape.
+urlpart() { printf '%s\n' "$1" | sed -e 's/[^A-Za-z0-9._ -]//g' -e 's/^\(.\{64\}\).*/\1/' -e 's/ /%20/g'; }
+
+issue_link() {
+    platform=$(urlpart "$(uname -s 2>/dev/null) $(uname -m 2>/dev/null)")
+    target=$(urlpart "${tag:-latest}")
+    what=$(urlpart "$step")
+    printf 'https://github.com/%s/issues/new?template=bug_report.yml&labels=bug&title=%%5BInstall%%5D%%3A%%20%s%%20failed%%20%%28%s%%29&environment=%s&version=%s&logs=install.sh%%20failed%%20at%%20step%%3A%%20%s%%20%%28target%%20%s%%2C%%20%s%%29\n' \
+        "$REPO" "$what" "$target" "$platform" "$target" "$what" "$target" "$platform"
+}
+
+die() {
+    printf 'marshal: %s\n' "$*" >&2
+    printf 'If this looks like a bug in Marshal, report it (the link holds only your OS and architecture, the version and this step):\n  %s\n' "$(issue_link)" >&2
+    exit 1
+}
 
 need() {
     command -v "$1" >/dev/null 2>&1 || die "this installer needs $1, which is not on PATH"
@@ -39,6 +62,7 @@ case $(uname -m) in
     *) die "no release binary for $(uname -m); Marshal publishes amd64 and arm64" ;;
 esac
 
+step="check tools"
 need curl
 need tar
 need install
@@ -64,7 +88,7 @@ fetch() {
         --retry 3 --retry-delay 2 "$@"
 }
 
-tag="${MARSHAL_VERSION:-}"
+step="resolve release"
 if [ -z "$tag" ]; then
     info "Resolving the latest Marshal release..."
     tag=$(fetch --max-time 30 "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null |
@@ -88,21 +112,25 @@ tmp=$(mktemp -d)
 # Leave nothing behind, including when the download or verification fails.
 trap 'rm -rf "$tmp"' EXIT INT TERM
 
+step="download"
 info "Downloading Marshal $tag for $os/$arch..."
 fetch -o "$tmp/$archive" "$base/$archive" ||
     die "could not download $archive from release $tag"
 fetch --max-time 60 -o "$tmp/checksums.txt" "$base/checksums.txt" ||
     die "release $tag publishes no checksums.txt; refusing to install unverified"
 
+step="verify checksum"
 info "Verifying checksum..."
 (cd "$tmp" && grep " $archive\$" checksums.txt > expected.txt &&
     $checksum_cmd -c expected.txt >/dev/null 2>&1) ||
     die "checksum verification failed for $archive; the download was not installed"
 
+step="extract"
 tar -xzf "$tmp/$archive" -C "$tmp" ||
     die "could not extract $archive"
 [ -f "$tmp/marshal" ] || die "$archive does not contain a marshal binary"
 
+step="install binary"
 { mkdir -p "$INSTALL_DIR" &&
     install -m 755 "$tmp/marshal" "$INSTALL_DIR/marshal"; } ||
     die "could not install to $INSTALL_DIR; set MARSHAL_INSTALL_DIR to a writable directory"
