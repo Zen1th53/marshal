@@ -1,11 +1,13 @@
 """Exercise the real installer with local release fixtures and an isolated PATH and HOME."""
 import hashlib
 import pathlib
+import re
 import shutil
 import subprocess
 import tarfile
 import tempfile
 import unittest
+import urllib.parse
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -205,6 +207,11 @@ class InstallFailureTests(unittest.TestCase):
         self.assertIn("environment=Linux%20x86_64", link)
         self.assertIn("version=v0.0.5", link)
         self.assertIn("step%3A%20download%20", link)
+        # Every prefilled key is a field of the bug form; GitHub drops others.
+        form = (ROOT / ".github" / "ISSUE_TEMPLATE" / "bug_report.yml").read_text(encoding="utf-8")
+        ids = set(re.findall(r"(?m)^    id: (\S+)$", form))
+        keys = set(urllib.parse.parse_qs(urllib.parse.urlsplit(link).query)) - {"template", "labels", "title"}
+        self.assertTrue(keys and keys <= ids, (keys, ids))
 
     def test_unresolved_release_names_latest(self):
         out, link = self.fail_install(version=None)
