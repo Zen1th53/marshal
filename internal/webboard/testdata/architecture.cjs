@@ -378,8 +378,8 @@ async function testWorkspaceFreshness() {
   auth: () => ({Authorization:'Bearer test'}),
   fetch: (path, options) => new Promise((resolve, reject) => requests.push({path, options, resolve, reject})),
   commandPanel: () => node('architecture-confirm'),
-  settingReceiptTimer: null, settingStorage: 'saved-request', sessionStorage: {
-   getItem: () => JSON.stringify(board.savedRequest), removeItem(){}
+  settingReceiptTimer: null, settingStorage: 'saved-request', settingSubmitted: 'saved-request-submitted', submittedComposer: null, sessionStorage: {
+   getItem: key => key === 'saved-request' ? JSON.stringify(board.savedRequest) : null, setItem(){}, removeItem(){}
   }
  });
  for (const [start,end] of [
@@ -387,7 +387,7 @@ async function testWorkspaceFreshness() {
   ['  var sigs', '  // ---- the frame'],
   ['  // ---- Accepted architecture workspace', '  // ---- Team ---'],
   ['  function teamCapabilities(', '  // Team actions:'],
-  ['  function showSettingReceipt(', '  function previewSetting('],
+  ['  function savedSetting(', '  function commandQuestion('],
   ['  function evGet(', '  function evStatus(']
  ]) vm.runInContext(source.slice(source.indexOf(start), source.indexOf(end)), board);
 
@@ -396,7 +396,7 @@ async function testWorkspaceFreshness() {
  const render = () => board.renderArchitecture(board.frame);
  const receive = (op, status) => {
   board.savedRequest = {requestId:'change', op, target:{kind:op.startsWith('team/') ? 'team' : 'architecture-element'}};
-  return board.showSettingReceipt({requestId:'change', status, result:'Done', revision:2});
+  return board.showSettingReceipt(board.savedRequest, {requestId:'change', status, result:'Done', revision:2});
  };
  const take = (path = '/api/architecture') => {
   assert.equal(requests.length, 1, `expected one request to ${path}`);
