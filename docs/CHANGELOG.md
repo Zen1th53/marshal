@@ -2,9 +2,17 @@
 
 ## Unreleased
 
+## 0.6.6
+
 ### Added
 
-- **Limits:** each account's plan and half-masked email (`dev…@example.com`), and every signed-in Codex home (`~/.codex-*`) with its own limits; the header and vitals show the account workers run with.
+- Limits show each account's plan and half-masked email (`dev…@example.com`) when available. Each signed-in Codex account has its own limits row. The header and readiness checks use the account workers run with.
+
+### Fixed
+
+- Large folders no longer freeze Marshal. Marshal chat finishes its setup before the provider starts and shows the reason if setup fails.
+- An unanswered architecture request no longer leaves the review page stuck. Retry it or withdraw it to submit another request or accept the architecture. The Builder picker shows live provider limits.
+- Limits show local reset times and dates, matching countdowns, whole percentages without decimals, and a stale mark on the terminal Home page. Readiness lists Antigravity's model families and marks disabled limits. Claude and OpenCode explain why figures are missing. Codex plan updates keep the age of the last limit reading accurate. Refresh limits reports the result for each account.
 
 ## 0.6.5
 
