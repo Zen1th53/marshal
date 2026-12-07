@@ -218,6 +218,9 @@ func (w *Workspace) webBoardServer() (*webboard.Server, error) {
 		return nil, err
 	}
 	srv.ConfigureDetails(w.webDetailsSource())
+	// The Team page asks for an explicit limits read when it opens and on
+	// Refresh limits; the polling service runs it off this request.
+	srv.ConfigureLimitsRefresh(func() { w.polling.RefreshLimits() })
 	srv.ConfigureArchitecture(func(ctx context.Context) (architectureworkspace.Snapshot, error) {
 		var observations []architectureworkspace.Finding
 		service, runID, run := w.webDetailRun(ctx)

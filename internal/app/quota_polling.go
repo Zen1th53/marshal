@@ -12,9 +12,9 @@ import (
 )
 
 const (
-	fileQuotaTimeout  = 5 * time.Second
-	codexQuotaTimeout = 10 * time.Second // app-server plus local log fallback
-	agyQuotaTimeout   = 55 * time.Second // 20 seconds for models, 30 for /usage, plus cleanup
+	fileQuotaTimeout    = 5 * time.Second
+	codexRefreshTimeout = 15 * time.Second // one app-server read, plus cleanup
+	agyQuotaTimeout     = 55 * time.Second // 20 seconds for models, 30 for /usage, plus cleanup
 )
 
 // QuotaJob reads one provider account. Each account has its own schedule and
@@ -25,6 +25,10 @@ type QuotaJob struct {
 	Every    time.Duration
 	Timeout  time.Duration
 	Read     func(context.Context, time.Time) usage.Quota
+	// Refresh, when set, is a costlier read run only on an explicit
+	// refresh (RefreshLimits), never on the schedule; Read then picks up
+	// what it found.
+	Refresh func(context.Context, time.Time) error
 }
 
 func providerQuotaJobs(root string) []QuotaJob {
@@ -39,13 +43,20 @@ func providerQuotaJobs(root string) []QuotaJob {
 		}
 		switch job.Provider {
 		case "codex":
+			// Every 30 seconds: the session log Codex writes and the last
+			// app-server read cached for this home, read from disk. The
+			// app-server itself starts only on an explicit refresh.
 			home, homeErr := provider.Spec().StateDirIn(nil, root)
-			job.Timeout = codexQuotaTimeout
-			job.Read = func(ctx context.Context, _ time.Time) usage.Quota {
+			job.Read = func(_ context.Context, now time.Time) usage.Quota {
 				if homeErr != nil {
 					return usage.Quota{Reason: usage.ReasonNoFile, Err: "Could not find the configured Codex home."}
 				}
-				return usage.ReadCodexAppServer(ctx, home)
+				return usage.ReadCodexLimits(now, home)
+			}
+			if homeErr == nil {
+				job.Refresh = func(ctx context.Context, now time.Time) error {
+					return usage.RefreshCodexLimits(ctx, home, now)
+				}
 			}
 		case "agy":
 			job.Every, job.Timeout = usage.AgyQuotaEvery, agyQuotaTimeout
@@ -84,8 +95,37 @@ func (s *PollingService) runQuotaPoller(ctx context.Context, index int, job Quot
 			next.Stop()
 			return
 		case <-next.C:
+		case <-s.kicks[index]:
+			// An explicit refresh runs here, on the account's own poller,
+			// so it never overlaps this account's reads and Stop joins it.
+			next.Stop()
+			s.refreshQuota(ctx, job)
 		}
 	}
+}
+
+// RefreshLimits asks every account with a refresh-only read (Codex's
+// app-server) to run it now. It returns at once; a refresh already asked
+// for and not yet run is not asked twice.
+func (s *PollingService) RefreshLimits() {
+	if s == nil {
+		return
+	}
+	for i, job := range s.quotaJobs {
+		if job.Refresh == nil {
+			continue
+		}
+		select {
+		case s.kicks[i] <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func (s *PollingService) refreshQuota(ctx context.Context, job QuotaJob) {
+	refreshCtx, cancel := context.WithTimeout(ctx, codexRefreshTimeout)
+	defer cancel()
+	_ = job.Refresh(refreshCtx, s.now())
 }
 
 func (s *PollingService) readQuota(ctx context.Context, index int, job QuotaJob) {

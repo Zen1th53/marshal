@@ -168,6 +168,7 @@
   }
   function applyRoute(focus) {
     route = readRoute();
+    if (route.name !== "team") teamLimitsAsked = false;
     sections.forEach(function (s) { $("s-" + s).hidden = s !== route.name; });
     Array.prototype.forEach.call(document.querySelectorAll("a.nav"), function (a) {
       if (a.dataset.route === route.name) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
@@ -1571,6 +1572,7 @@
   $("aw-mode").onchange = function () { awMode=this.value; awDraw(); };
   $("aw-logic-view").onchange = function () { awLogicView=this.value; awDraw(); };
   $("aw-load").onclick = awLoad;
+  $("team-refresh-limits").onclick = function () { refreshLimits(true); };
   $("aw-revision").onchange = awLoad;
   ["", "error", "warning", "info"].forEach(function (severity) {
     var chip = $("aw-severity-" + (severity || "all"));
@@ -2711,8 +2713,24 @@
 
   // ---- render ------------------------------------------------------------------
   var settingsRecovered = false;
+  // refreshLimits asks the providers for an explicit limits read: Codex's
+  // app-server, which runs at most every five minutes per Codex home however
+  // often this is pressed. The new figures arrive with a later frame.
+  var teamLimitsAsked = false;
+  function refreshLimits(byHand) {
+    var headers = auth(); headers["Content-Type"] = "application/json";
+    if (byHand) setText("team-refresh-note", "Asking…");
+    return fetch("/api/act", {method: "POST", headers: headers, credentials: "omit", cache: "no-store",
+      body: JSON.stringify({action: "refresh-limits"})}).then(function (r) {
+      return r.json().then(function (res) {
+        if (byHand) setText("team-refresh-note", r.ok ? "Asked. Codex is read at most every 5 minutes; new figures show within seconds." : (res.text || "The refresh was refused."));
+      });
+    }).catch(function () { if (byHand) setText("team-refresh-note", "The Board is not answering."); });
+  }
+
   function render(f) {
     if (!f) return;
+    if (route.name === "team" && !teamLimitsAsked) { teamLimitsAsked = true; refreshLimits(false); }
     if (!settingsRecovered) { settingsRecovered = true; recoverSetting(); }
     renderTop(f); renderHeaderLimits(f); renderCard(f); renderInbox(f); renderHome(f); renderWork(f); renderArchitecture(f); renderMemory(f);
     renderTeam(f); renderTeamActions(f); renderActivity(f); renderSettings(f); renderRunControls(f); renderManualPlanning(f);

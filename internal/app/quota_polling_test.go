@@ -1,6 +1,8 @@
 package app
 
 import (
+	"context"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -69,5 +71,49 @@ func TestPublishQuotaPublishesProviderStatesAsTheyAre(t *testing.T) {
 	service.publishQuota(0, job, usage.Quota{Reason: usage.ReasonMalformed}, now.Add(time.Minute))
 	if q := service.Quotas()[0]; !q.Known || !q.Stale || q.Err == "" {
 		t.Fatalf("a malformed report dropped the last good figures: %+v", q)
+	}
+}
+
+// A refresh-only read (Codex's app-server) never runs on the schedule; it
+// runs once per RefreshLimits, on the account's own poller, before a read.
+func TestRefreshLimitsRunsTheRefreshOnlyWhenAsked(t *testing.T) {
+	var refreshes, reads atomic.Int64
+	refreshed := make(chan struct{}, 4)
+	job := QuotaJob{Provider: "codex", Every: 5 * time.Millisecond,
+		Read: func(context.Context, time.Time) usage.Quota {
+			reads.Add(1)
+			return usage.Quota{Reason: usage.ReasonNoFile}
+		},
+		Refresh: func(context.Context, time.Time) error {
+			refreshes.Add(1)
+			refreshed <- struct{}{}
+			return nil
+		}}
+	service := NewPollingServiceWithOptions(PollingOptions{QuotaJobs: []QuotaJob{job, {Provider: "claude", Every: time.Hour,
+		Read: func(context.Context, time.Time) usage.Quota { return usage.Quota{Reason: usage.ReasonNoFile} }}}})
+	service.Start(t.Context())
+	t.Cleanup(service.Stop)
+	deadline := time.Now().Add(time.Second)
+	for reads.Load() < 5 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if reads.Load() < 5 || refreshes.Load() != 0 {
+		t.Fatalf("scheduled reads %d, refreshes %d: the refresh must not run on the schedule", reads.Load(), refreshes.Load())
+	}
+	service.RefreshLimits()
+	select {
+	case <-refreshed:
+	case <-time.After(time.Second):
+		t.Fatal("RefreshLimits did not run the refresh")
+	}
+	before := reads.Load()
+	for reads.Load() == before && time.Now().Before(deadline.Add(time.Second)) {
+		time.Sleep(time.Millisecond)
+	}
+	if reads.Load() == before {
+		t.Fatal("no read followed the refresh")
+	}
+	if refreshes.Load() != 1 {
+		t.Fatalf("refreshes = %d, want 1", refreshes.Load())
 	}
 }

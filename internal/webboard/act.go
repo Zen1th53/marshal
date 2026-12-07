@@ -290,6 +290,10 @@ func (s *Server) serveAct(w http.ResponseWriter, q *http.Request) {
 		refuse(w, http.StatusBadRequest, "The action could not be read.")
 		return
 	}
+	if req.Action == refreshLimitsAction {
+		s.serveLimitsRefresh(w, req)
+		return
+	}
 	if s.sink == nil {
 		refuse(w, http.StatusForbidden, "This Board is read-only.")
 		return

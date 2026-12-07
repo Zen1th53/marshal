@@ -24,48 +24,29 @@ const (
 	maxWindowMinutes      = int64((1<<63 - 1) / time.Minute)
 )
 
-// ReadCodexAppServer reads quota for codexHome, falling back to that home's
-// session log if the quota request fails. An empty home uses the default
-// CLI configuration, including CODEX_HOME.
-func ReadCodexAppServer(ctx context.Context, codexHome string) Quota {
-	return readCodexAppServer(ctx, codexHome, time.Now)
-}
-
-func readCodexAppServer(ctx context.Context, codexHome string, clock func() time.Time) Quota {
-	readAt := clock()
+// codexHomeDir is codexHome as an absolute path; an empty codexHome is the
+// CLI's default home, CODEX_HOME included.
+func codexHomeDir(codexHome string) (string, error) {
 	home := strings.TrimSpace(codexHome)
-	var err error
 	if home == "" {
-		home, _, err = providerspec.Must("codex").StateDir(nil)
-	}
-	q := Quota{Provider: "codex", Account: codexHome, From: "codex app-server", ReadAt: readAt}
-	if err != nil {
-		q.Reason, q.Err = ReasonNotReported, "Codex home could not be found"
-		return q
-	}
-	home, err = filepath.Abs(home)
-	if err != nil {
-		q.Reason, q.Err = ReasonNotReported, "Codex home could not be resolved"
-		return q
-	}
-
-	if os.Getenv("MARSHAL_NO_USAGE_PROBES") == "" {
-		var result codexRateLimitsResponse
-		result, err = fetchCodexRateLimits(ctx, home)
-		if err == nil {
-			q.AsOf = clock()
-			q.Windows, q.Known, q.Reason = result.windows(q.AsOf)
-			return q
+		var err error
+		if home, _, err = providerspec.Must("codex").StateDir(nil); err != nil {
+			return "", errors.New("Codex home could not be found")
 		}
 	}
-	q = readCodex(clock(), filepath.Join(home, "sessions"))
-	q.Account, q.ReadAt = codexHome, readAt
-	if !q.Known && err != nil {
-		q.Err = err.Error()
+	home, err := filepath.Abs(home)
+	if err != nil {
+		return "", errors.New("Codex home could not be resolved")
 	}
-	return q
+	return home, nil
 }
 
+// fetchCodexRateLimits starts `codex app-server` for one Codex home and asks
+// it for its limits. It sends exactly two requests, initialize and
+// account/rateLimits/read, then kills the server. Starting the server may
+// create or update Codex's own state under the home (its SQLite databases,
+// installation id, system skills), so it runs only on an explicit refresh,
+// at most every CodexAppServerEvery per home (RefreshCodexLimits).
 func fetchCodexRateLimits(ctx context.Context, home string) (codexRateLimitsResponse, error) {
 	var result codexRateLimitsResponse
 	ctx, cancel := context.WithTimeout(ctx, codexAppServerTimeout)

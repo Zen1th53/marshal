@@ -55,14 +55,13 @@ printf '%%s\n' '{"id":2,"method":"server/request","params":{}}'
 printf '%%s\n' '{"id":2,"result":{"accountId":"provider-account-id","rateLimits":{"limitId":"codex","primary":{"usedPercent":20,"windowDurationMins":300,"resetsAt":%d},"secondary":{"usedPercent":30,"windowDurationMins":10080,"resetsAt":%d}},"rateLimitsByLimitId":{"special":{"limitName":"Special model","primary":{"usedPercent":99.1,"windowDurationMins":60,"resetsAt":%d}},"codex":{"primary":{"usedPercent":25,"windowDurationMins":300,"resetsAt":%d}}}}}'
 exec /bin/sleep 30
 `, short.Unix(), long.Unix(), short.Unix(), short.Unix()))
-	clock := now
-	q := readCodexAppServer(context.Background(), home, func() time.Time {
-		at := clock
-		clock = clock.Add(time.Second)
-		return at
-	})
-	if !q.Known || q.Stale || q.Source() != "codex app-server" || q.Account != home ||
-		!q.AsOf.Equal(now.Add(time.Second)) || !q.ReadAt.Equal(now) || q.Reason != "" || q.Err != "" {
+	result, err := fetchCodexRateLimits(context.Background(), home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wins, known, reason := result.windows(now)
+	q := Quota{Provider: "codex", Known: known, Windows: wins, Reason: reason}
+	if !q.Known || q.Reason != "" {
 		t.Fatalf("app-server quota = %+v", q)
 	}
 	want := []Window{
@@ -104,32 +103,22 @@ func TestCodexAppServerAcceptsLegacyView(t *testing.T) {
 [ "$CODEX_HOME" = "$EXPECTED_CODEX_HOME" ] || exit 14
 printf '%%s\n' '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":10,"resetsAt":%d},"secondary":{"usedPercent":90,"windowDurationMins":10080,"resetsAt":%d}},"rateLimitsByLimitId":null}}'
 `, now.Add(time.Hour).Unix(), now.Unix()))
-	q := readCodexAppServer(context.Background(), "", func() time.Time { return now })
-	if !q.Known || q.Account != "" || len(q.Windows) != 2 || q.Windows[0].Label != "primary" ||
-		q.Windows[0].LeftPercent != 90 || q.Windows[0].Duration != 0 || q.Windows[1].Known() {
-		t.Fatalf("legacy-only quota = %+v", q)
+	result, err := fetchCodexRateLimits(context.Background(), home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wins, known, _ := result.windows(now)
+	if !known || len(wins) != 2 || wins[0].Label != "primary" ||
+		wins[0].LeftPercent != 90 || wins[0].Duration != 0 || wins[1].Known() {
+		t.Fatalf("legacy-only windows = %+v", wins)
 	}
 }
 
-func TestCodexAppServerFallsBackToConfiguredHome(t *testing.T) {
-	home, other := t.TempDir(), t.TempDir()
-	t.Setenv("CODEX_HOME", other)
-	place(t, filepath.Join(home, "sessions"), "2026/11/08", "rollout-a.jsonl", fixture(t, "model.jsonl"), now)
+func TestCodexAppServerErrorIsAFailedRead(t *testing.T) {
 	fakeCodexAppServer(t, `printf '%s\n' '{"id":2,"error":{"code":5,"message":"private diagnostic"}}'`+"\n")
-	clock := func() time.Time { return now }
-	q := readCodexAppServer(context.Background(), home, clock)
-	if !q.Known || q.Account != home || q.Err != "" || q.Model != "gpt-6.1-sol" ||
-		q.Source() != "codex session log" || !q.AsOf.Equal(now.Add(-40*time.Minute)) {
-		t.Fatalf("fallback = %+v", q)
-	}
-	q = readCodexAppServer(context.Background(), "", clock)
-	if q.Known || q.Account != "" || q.Reason != ReasonNoFile || q.Err != "Codex app-server quota request failed" {
-		t.Fatalf("unknown fallback = %+v", q)
-	}
-	t.Setenv("MARSHAL_NO_USAGE_PROBES", "1")
-	q = readCodexAppServer(context.Background(), home, clock)
-	if !q.Known || q.Source() != "codex session log" || q.Err != "" {
-		t.Fatalf("log-only quota = %+v", q)
+	if _, err := fetchCodexRateLimits(context.Background(), t.TempDir()); err == nil ||
+		err.Error() != "Codex app-server quota request failed" {
+		t.Fatalf("error reply = %v", err)
 	}
 }
 
@@ -138,12 +127,12 @@ func TestCodexAppServerDeadlineWithInheritedPipe(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	q := ReadCodexAppServer(ctx, t.TempDir())
+	_, err := fetchCodexRateLimits(ctx, t.TempDir())
 	if elapsed := time.Since(start); elapsed >= 3*time.Second {
 		t.Fatalf("server exceeded deadline by %s", elapsed-200*time.Millisecond)
 	}
-	if q.Known || q.Err != "Codex app-server quota read timed out" {
-		t.Fatalf("timed-out quota = %+v", q)
+	if err == nil || err.Error() != "Codex app-server quota read timed out" {
+		t.Fatalf("timed-out read = %v", err)
 	}
 }
 

@@ -50,6 +50,8 @@ type PollingService struct {
 
 	quotaMu sync.Mutex
 	quotas  []usage.Quota
+	// kicks asks each account's poller for an explicit refresh.
+	kicks []chan struct{}
 
 	mu      sync.Mutex
 	cancel  context.CancelFunc
@@ -139,7 +141,12 @@ func NewPollingServiceWithOptions(options PollingOptions) *PollingService {
 	if policy.PackageTempWindowSeconds <= 0 || policy.PackageTempWindowSeconds > 60 {
 		policy.PackageTempWindowSeconds = defaults.PackageTempWindowSeconds
 	}
+	kicks := make([]chan struct{}, len(options.QuotaJobs))
+	for i := range kicks {
+		kicks[i] = make(chan struct{}, 1)
+	}
 	return &PollingService{
+		kicks:     kicks,
 		quotaJobs: slices.Clone(options.QuotaJobs),
 		quotas:    make([]usage.Quota, len(options.QuotaJobs)),
 		host:      options.Host,

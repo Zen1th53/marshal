@@ -84,6 +84,7 @@ type Server struct {
 	details        detailsPointer
 	architecture   architecturePointer
 	memory         memoryPointer
+	limitsRefresh  limitsRefreshPointer
 
 	listener net.Listener
 	http     *http.Server

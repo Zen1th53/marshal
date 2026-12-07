@@ -220,6 +220,7 @@ func TestQuotaPollerDoesNotQueueAnotherReadDuringAStall(t *testing.T) {
 func TestProviderQuotaJobsUseConfiguredCodexHomeAndReadOnlyQuota(t *testing.T) {
 	root, bin := t.TempDir(), t.TempDir()
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("PATH", bin)
 	t.Setenv("CODEX_HOME", "selected-codex")
 	t.Setenv("MARSHAL_NO_USAGE_PROBES", "")
@@ -242,7 +243,18 @@ printf '%s\n' '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":35,"wind
 	for _, job := range providerQuotaJobs(root) {
 		switch job.Provider {
 		case "codex":
-			quota := job.Read(t.Context(), time.Time{})
+			now := time.Now()
+			// The scheduled read never starts the app-server.
+			if quota := job.Read(t.Context(), now); quota.Known || quota.Source() == "codex app-server" {
+				t.Fatalf("Codex scheduled read got %+v before any refresh", quota)
+			}
+			if job.Refresh == nil {
+				t.Fatal("Codex job has no explicit refresh")
+			}
+			if err := job.Refresh(t.Context(), now); err != nil {
+				t.Fatal(err)
+			}
+			quota := job.Read(t.Context(), now)
 			if !quota.Known || quota.From != "codex app-server" || len(quota.Windows) != 1 || quota.Windows[0].LeftPercent != 65 {
 				t.Fatalf("Codex collector job got %+v", quota)
 			}
