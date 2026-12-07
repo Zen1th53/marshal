@@ -137,6 +137,14 @@ func Execute(ctx context.Context, root string, args []string, stdin io.Reader, s
 		return 0
 	}
 	args, c.json = globalJSON(args)
+	// Automatic crash reports: the failure hook queues a new record under
+	// always. It is registered before the recover below so a recovered
+	// panic's record is queued too.
+	crashReports := c.crashSender()
+	if crashReports != nil {
+		defer crashReports.Install()()
+		defer crashReports.Wait(crashFlushWait)
+	}
 	// A panic in this goroutine is recorded (and gets its report hint)
 	// before it is raised again unchanged.
 	defer func() {
@@ -159,6 +167,7 @@ func Execute(ctx context.Context, root string, args []string, stdin io.Reader, s
 	}
 	if !c.machineFacing(args) && startsSession(args) {
 		c.crashNotices()
+		c.startCrashReports(ctx, crashReports, args)
 	}
 	ctx, stopTelemetry := c.startTelemetry(ctx, args)
 	c.stopTelemetry = sync.OnceFunc(stopTelemetry)
