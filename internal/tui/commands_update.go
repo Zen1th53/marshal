@@ -19,6 +19,9 @@ import (
 // feed that is slow is not worth waiting on: the workspace has already opened.
 const updateCheckTimeout = 8 * time.Second
 
+// newUpdateChecker lets tests supply release fixtures and a disposable binary.
+var newUpdateChecker = update.NewChecker
+
 // handleUpdate implements /update.
 //
 //	/update           check, and say what is available
@@ -41,8 +44,15 @@ func (h *CommandHandler) handleUpdate(ctx context.Context, args []string) (strin
 	if !update.IsRelease(h.ws.buildVersion()) {
 		return update.DevGuidance, nil
 	}
-	checker := update.NewChecker()
+	checker := newUpdateChecker()
 	current := h.ws.buildVersion()
+	offered := h.pendingUpdate.Load()
+	if install && offered != nil && len(args) >= 3 && args[1] == "confirm" &&
+		args[2] == offered.Tag && h.pendingUpdate.CompareAndSwap(offered, nil) {
+		// Confirm the release shown to the operator. The release feed can
+		// go down or advance while the operator is answering the prompt.
+		return h.installUpdate(ctx, checker, current, *offered), nil
+	}
 
 	checkCtx, cancel := context.WithTimeout(ctx, updateCheckTimeout)
 	defer cancel()
@@ -70,14 +80,13 @@ func (h *CommandHandler) handleUpdate(ctx context.Context, args []string) (strin
 		return b.String(), nil
 	}
 
-	confirmed := len(args) >= 3 && args[1] == "confirm" && args[2] == release.Tag && h.pendingUpdate == release.Tag
-	if !confirmed {
-		h.pendingUpdate = release.Tag
-		return fmt.Sprintf("Confirm update: from %s → to %s\nReplace this binary? Type /update install confirm %s\nAny other command cancels.", current, release.Tag, release.Tag), nil
-	}
-	h.pendingUpdate = ""
+	h.pendingUpdate.Store(&release)
+	return fmt.Sprintf("Confirm update: from %s → to %s\nReplace this binary? Type /update install confirm %s\nAny other command cancels.", current, release.Tag, release.Tag), nil
+}
+
+func (h *CommandHandler) installUpdate(ctx context.Context, checker *update.Checker, current string, release update.Release) string {
 	if err := update.ValidateInstall(current, release, store.LatestSchemaVersion); err != nil {
-		return err.Error(), nil
+		return err.Error()
 	}
 
 	// The download is given its own, longer window: a release archive is not a
@@ -86,11 +95,11 @@ func (h *CommandHandler) handleUpdate(ctx context.Context, args []string) (strin
 	defer cancelInstall()
 	path, err := checker.Install(installCtx, release)
 	if err != nil {
-		return fmt.Sprintf("Update failed: %v\nThe binary in place was not changed; you are still running %s.", err, current), nil
+		return fmt.Sprintf("Update failed: %v\nThe binary in place was not changed; you are still running %s.", err, current)
 	}
 	h.ws.setUpdateAvailable("")
 	return fmt.Sprintf("MARSHAL %s installed to %s.\nThis session keeps running %s: exit and start MARSHAL again to use it.",
-		release.Tag, path, current), nil
+		release.Tag, path, current)
 }
 
 // checkForUpdateInBackground looks the release feed up once, off the input
