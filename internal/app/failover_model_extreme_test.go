@@ -55,15 +55,15 @@ func agyRouteFixture(t *testing.T, model string) (*MarshalService, marshal.Run, 
 		w, _ := q.Binding()
 		return 100 - w.UsedShown(), true
 	}
-	fx.ModelQuotaLeft = func(provider, model string) (int, bool) {
+	fx.ModelQuotaLeft = func(provider, model string) (int, bool, bool) {
 		if provider != "agy" {
-			return 50, true
+			return 50, true, false
 		}
 		w, ok := q.ModelBinding(model)
 		if !ok {
-			return 0, false
+			return 0, false, q.HasModelSpecificWindows(model)
 		}
-		return 100 - w.UsedShown(), true
+		return 100 - w.UsedShown(), true, true
 	}
 	return fx, run, rev
 }
@@ -142,5 +142,16 @@ func TestAdmissionUnplacedModelKeepsProviderRule(t *testing.T) {
 	}
 	if run.Tasks[0].Worker != "codex" {
 		t.Fatalf("worker = %s; an unplaced model reads the provider's worst window", run.Tasks[0].Worker)
+	}
+}
+
+func TestAdmissionDoesNotUseAnotherFamilysQuotaAfterReset(t *testing.T) {
+	fx, run, rev := agyRouteFixture(t, "gemini-4-argon-high")
+	fx.ModelQuotaLeft = func(string, string) (int, bool, bool) { return 0, false, true }
+	if _, err := fx.admitProviderDispatch(t.Context(), "run", &run, rev, 0, "brief"); err != nil {
+		t.Fatal(err)
+	}
+	if run.Tasks[0].Worker != "agy" {
+		t.Fatalf("worker = %s; another family's quota forced failover", run.Tasks[0].Worker)
 	}
 }

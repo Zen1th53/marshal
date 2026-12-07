@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/usage"
@@ -256,7 +257,7 @@ func TestResetWindowNeverDecidesDispatch(t *testing.T) {
 	if left, ok := w.providerLeft("codex"); !ok || left != 60 {
 		t.Fatalf("providerLeft = %d %v, want 60: the 0%% window reset", left, ok)
 	}
-	if left, ok := w.providerModelLeft("codex", "gpt-5.5"); !ok || left != 60 {
+	if left, ok, _ := w.providerModelLeft("codex", "gpt-5.5"); !ok || left != 60 {
 		t.Fatalf("providerModelLeft = %d %v, want 60", left, ok)
 	}
 	in := liveLimitsIn("gemini-4-argon-high")
@@ -283,5 +284,103 @@ func TestProviderFactsWithoutChecksUsePathLookup(t *testing.T) {
 	in.ChecksOff = false
 	if f := in.providerFacts("codex"); f.Installation != "Checking" {
 		t.Fatalf("a check that will run still reads %q before it ends", f.Installation)
+	}
+}
+
+func TestBoardLeavesResetSparkLimitUnknown(t *testing.T) {
+	in := liveLimitsIn("")
+	q := in.Quotas["codex"]
+	q.Windows = []usage.Window{
+		{Label: "5h", ResetsAt: in.Now.Add(time.Hour)},
+		{Label: "Spark · 5h", LimitID: "spark", LimitModel: "gpt-5.3-codex-spark", ResetsAt: in.Now},
+	}
+	in.Quotas["codex"] = q
+	if p := in.providerRunning("codex", "gpt-5.3-codex-spark"); p.Left != -1 || p.State == "limit" {
+		t.Fatalf("Spark inherited the main limit: %+v", p)
+	}
+}
+
+func TestQuotaLookupsUseTheBoardAccount(t *testing.T) {
+	w := &Workspace{}
+	now := time.Now()
+	w.usage.read = true
+	w.usage.quotas = []usage.Quota{
+		{Provider: "codex", Account: "named", Known: true, Windows: []usage.Window{{Label: "5h", ResetsAt: now.Add(time.Hour)}}},
+		{Provider: "codex", Known: true, Windows: []usage.Window{{Label: "5h", ResetsAt: now.Add(time.Hour), LeftPercent: 80}}},
+	}
+	for _, left := range []func() (int, bool){
+		func() (int, bool) { return w.providerLeft("codex") },
+		func() (int, bool) {
+			left, known, _ := w.providerModelLeft("codex", "gpt-5.5-codex")
+			return left, known
+		},
+	} {
+		if n, ok := left(); !ok || n != 80 {
+			t.Errorf("quota lookup = %d, %v, want default account's 80%%", n, ok)
+		}
+	}
+}
+
+func TestBoardCodexSignOutInvalidatesEarlierQuota(t *testing.T) {
+	in := liveLimitsIn("")
+	in.Checks = map[string]app.ProviderCheck{"codex": {Auth: app.ProviderAuthObservation{
+		Status: app.AuthStatusNotSignedIn, Source: "Codex login status", ObservedAt: in.Now,
+	}}}
+	if p := in.provider("codex"); p.State != "not signed in" || p.SignedIn || p.Left != -1 {
+		t.Errorf("signed-out provider = %+v", p)
+	}
+	if got := in.providerFacts("codex"); got.SignIn != "No" {
+		t.Errorf("signed-out facts = %+v", got)
+	}
+	for _, row := range limitsFor(t, buildV2Limits(in), "codex").Rows {
+		if row.PercentLeft >= 0 {
+			t.Errorf("signed-out quota still has figures: %+v", row)
+		}
+	}
+	// A later sign-in and a new main report do not bring back the old
+	// session's separately reported Spark bucket.
+	signedOutAt := in.Now
+	in.Now = in.Now.Add(time.Minute)
+	in.Checks["codex"] = app.ProviderCheck{SignedOutAt: signedOutAt, Auth: app.ProviderAuthObservation{
+		Status: app.AuthStatusSignedIn, Source: "Codex login status", ObservedAt: in.Now,
+	}}
+	q := in.Quotas["codex"]
+	q.AsOf = in.Now
+	q.Windows = []usage.Window{
+		{Label: "5h", LeftPercent: 80, ObservedAt: in.Now, ResetsAt: in.Now.Add(time.Hour)},
+		{Label: "Spark · 5h", LimitID: "spark", LimitModel: "gpt-5.3-codex-spark", ObservedAt: signedOutAt.Add(-time.Minute), ResetsAt: in.Now.Add(time.Hour)},
+	}
+	in.Quotas["codex"] = q
+	if p := in.providerRunning("codex", "gpt-5.3-codex-spark"); p.State != "ready" || p.Left != -1 {
+		t.Errorf("sign-in revived an earlier Spark figure: %+v", p)
+	}
+
+}
+
+func TestCodexNamedBucketDoesNotOverrideProviderCooldown(t *testing.T) {
+	in := liveLimitsIn("")
+	status := in.Providers["codex"]
+	status.LastLimitAt, status.LimitUntil = in.Now.Add(-time.Hour), in.Now.Add(time.Hour)
+	in.Providers["codex"] = status
+	q := in.Quotas["codex"]
+	q.Windows = []usage.Window{{Label: "Spark · 5h", LimitID: "spark", LimitModel: "gpt-5.3-codex-spark", LeftPercent: 80, ResetsAt: in.Now.Add(time.Hour)}}
+	in.Quotas["codex"] = q
+	if p := in.providerRunning("codex", "gpt-5.3-codex-spark"); p.State != "limit" || !p.Until.Equal(status.LimitUntil) {
+		t.Fatalf("Spark quota lifted the Codex cooldown: %+v", p)
+	}
+}
+
+func TestMarshalShowsItsOwnUnexpiredCodexWindows(t *testing.T) {
+	in := liveLimitsIn("")
+	in.Probe.Lead = "codex"
+	q := in.Quotas["codex"]
+	q.Windows = []usage.Window{
+		{Label: "5h", LeftPercent: 80, ResetsAt: in.Now.Add(time.Hour)},
+		{Label: "Spark · 5h", LimitID: "spark", LimitModel: "gpt-5.3-codex-spark", ResetsAt: in.Now.Add(time.Hour)},
+		{Label: "wk", LeftPercent: 20, ResetsAt: in.Now},
+	}
+	in.Quotas["codex"] = q
+	if m := buildV2Marshal(in); m.Limit5hPct != 80 || m.WeeklyPct != -1 {
+		t.Fatalf("Marshal limits = %+v", m)
 	}
 }

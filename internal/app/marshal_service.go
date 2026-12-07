@@ -108,7 +108,8 @@ type MarshalService struct {
 	// whether it is known. When set and the model a task runs on is known,
 	// admission and failover decide on that model's limits instead of the
 	// provider's worst window (failover_model_extreme.go).
-	ModelQuotaLeft func(provider, model string) (left int, known bool)
+	// Scoped reports whether an unknown figure still has its own bucket.
+	ModelQuotaLeft func(provider, model string) (left int, known, scoped bool)
 	// LaneCap is the global lane cap new admissions use given the
 	// configured one, lower while a temporary host lane cap holds. Nil
 	// keeps the configured cap.

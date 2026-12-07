@@ -12,6 +12,10 @@ import (
 
 // webSettingsState advertises only project settings with a ready local writer.
 func (w *Workspace) webSettingsState() webboard.SettingsState {
+	return w.webSettingsStateContext(context.Background())
+}
+
+func (w *Workspace) webSettingsStateContext(ctx context.Context) webboard.SettingsState {
 	w.mu.RLock()
 	project, st, rt := w.ultraProjectLocked(), w.store, w.runtime
 	state := webboard.SettingsState{ProjectID: project, Fence: w.webSettingsFenceLocked(), Capabilities: []webboard.SettingCapability{}}
@@ -19,7 +23,7 @@ func (w *Workspace) webSettingsState() webboard.SettingsState {
 	if st == nil {
 		return state
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+	ctx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
 	defer cancel()
 	rec, err := st.GetMarshalSettings(ctx, project)
 	if err != nil {

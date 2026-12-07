@@ -606,7 +606,9 @@ func (w *Workspace) approvalRequestExpiredOrSettled(ctx context.Context, req per
 	if rt == nil || rt.Execution() == nil || rt.Execution().Engine() == nil {
 		return false
 	}
-	a, err := rt.Execution().Engine().ApprovalManager().GetApproval(id)
+	expireCtx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+	defer cancel()
+	a, err := rt.Execution().Engine().ApprovalManager().GetApprovalContext(expireCtx, id)
 	if err != nil {
 		return false
 	}
@@ -615,8 +617,6 @@ func (w *Workspace) approvalRequestExpiredOrSettled(ctx context.Context, req per
 	}
 	now := time.Now().UTC()
 	if a.ExpiresAt != nil && !now.Before(*a.ExpiresAt) {
-		expireCtx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
-		defer cancel()
 		if _, _, err := rt.ExpireApproval(expireCtx, req.RunID, id, now); err != nil {
 			w.logTUIError("approval expiry notice", err)
 		}

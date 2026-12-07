@@ -38,88 +38,90 @@ const (
 // readCodex reads the newest rate-limit report in the tails of recent
 // rollouts under dir (dir/YYYY/MM/DD/rollout-*.jsonl).
 func readCodex(now time.Time, dir string) Quota {
-	q := Quota{Provider: "codex", From: "codex session log", ReadAt: now, Reason: ReasonNoFile}
-	var best, undated Quota
-	var bestPath, undatedPath string
-	for _, f := range rollouts(dir) {
-		report, valid, err := readCodexRollout(now, f)
-		if err != nil {
-			continue
-		}
-		if valid {
-			if report.AsOf.IsZero() {
-				if undatedPath == "" {
-					undated, undatedPath = report, f.path
-				}
-			} else if bestPath == "" || report.AsOf.After(best.AsOf) {
-				best, bestPath = report, f.path
-			}
-		} else if q.Reason == ReasonNoFile || q.Reason == ReasonNotReported {
-			q.Reason, q.Windows = report.Reason, report.Windows
-		}
-	}
-	if bestPath == "" {
-		best, bestPath = undated, undatedPath
-	}
-	if bestPath == "" {
-		return q
-	}
-	q.Windows, q.Known, q.Reason, q.AsOf, q.Stale = best.Windows, best.Known, best.Reason, best.AsOf, best.Stale
-	if q.Known {
-		q.Model = lastModel(bestPath)
-	}
+	q, _ := readCodexReports(now, dir)
 	return q
 }
 
-func readCodexRollout(now time.Time, file rolloutFile) (Quota, bool, error) {
+func readCodexReports(now time.Time, dir string) (Quota, map[string]Quota) {
+	q := Quota{Provider: "codex", From: "codex session log", ReadAt: now, Reason: ReasonNoFile}
+	reports := make(map[string]Quota)
+	var mainPath string
+	for _, f := range rollouts(dir) {
+		fileReports, diagnostic, err := readCodexRollout(now, f)
+		if err != nil {
+			continue
+		}
+		for id, report := range fileReports {
+			if best, found := reports[id]; !found || report.AsOf.After(best.AsOf) {
+				reports[id] = report
+				if id == "" {
+					mainPath = f.path
+				}
+			}
+		}
+		if q.Reason == ReasonNoFile || q.Reason == ReasonNotReported {
+			q.Reason, q.Windows = diagnostic.Reason, diagnostic.Windows
+		}
+	}
+	if best, found := reports[""]; found {
+		q.Windows, q.Known, q.Reason, q.AsOf, q.Stale = best.Windows, best.Known, best.Reason, best.AsOf, best.Stale
+		if q.Known {
+			q.Model = lastModel(mainPath)
+		}
+	}
+	return q, reports
+}
+
+func readCodexRollout(now time.Time, file rolloutFile) (map[string]Quota, Quota, error) {
 	diagnostic := Quota{Reason: ReasonNotReported}
-	var dated, undated Quota
+	reports := make(map[string]Quota)
 	_, err := lastLineWith(file.path, `"rate_limits"`, func(line []byte) bool {
-		report, valid := codexLogReport(now, line)
+		id, report, valid := codexLogReport(now, line)
 		switch {
 		case !valid:
-			if diagnostic.Reason == ReasonNotReported {
+			if id == "" && diagnostic.Reason == ReasonNotReported {
 				diagnostic = report
 			}
-		case report.AsOf.IsZero():
-			if undated.Reason == "" && !undated.Known {
-				undated = report
+		case report.AsOf.IsZero() && (now.Before(file.mod) || now.Sub(file.mod) >= staleAfter):
+			if id == "" && diagnostic.Reason == ReasonNotReported {
+				diagnostic = Quota{Reason: ReasonStale}
 			}
-		case report.AsOf.After(dated.AsOf):
-			dated = report
+		default:
+			if best, found := reports[id]; !found || report.AsOf.After(best.AsOf) {
+				reports[id] = report
+			}
 		}
 		return false // A prior line may carry the newest timestamp.
 	})
-	if !dated.AsOf.IsZero() {
-		if now.Sub(dated.AsOf) >= staleAfter {
-			dated = Quota{Reason: ReasonStale, AsOf: dated.AsOf}
+	for id, report := range reports {
+		if !report.AsOf.IsZero() && now.Sub(report.AsOf) >= staleAfter {
+			report.Reason, report.Known, report.Stale = ReasonStale, false, false
+			if id == "" {
+				report.Windows = nil
+			} else {
+				for i := range report.Windows {
+					report.Windows[i].LeftPercent, report.Windows[i].ResetsAt = 0, time.Time{}
+				}
+			}
+			reports[id] = report
 		}
-		return dated, true, err
 	}
-	if undated.Known || undated.Reason != "" {
-		// Older records with no timestamp can be displayed as old with an
-		// unknown observation time. File age only bounds this legacy case.
-		if age := now.Sub(file.mod); age < 0 || age >= staleAfter {
-			return Quota{Reason: ReasonStale}, false, err
-		}
-		return undated, true, err
-	}
-	return diagnostic, false, err
+	return reports, diagnostic, err
 }
 
 // A structurally valid report can supersede older figures even after it resets.
 // Null or malformed data cannot.
-func codexLogReport(now time.Time, line []byte) (Quota, bool) {
+func codexLogReport(now time.Time, line []byte) (string, Quota, bool) {
 	limits, asOf, reason := decodeRateLimits(line)
 	q := Quota{AsOf: asOf, Reason: reason}
 	if reason != "" {
-		return q, false
+		return "", q, false
 	}
-	if id, _ := limits["limit_id"].(string); id != "" && id != "codex" {
-		// A model with its own bucket (Codex-Spark): not Codex's main limit.
-		q.Reason = ReasonNotReported
-		return q, false
+	id, _ := limits["limit_id"].(string)
+	if id == "codex" {
+		id = ""
 	}
+	model, _ := limits["normal_model_slug"].(string)
 	firstReason := ""
 	valid := false
 	for _, key := range []string{"primary", "secondary"} {
@@ -128,6 +130,9 @@ func codexLogReport(now time.Time, line []byte) (Quota, bool) {
 			continue
 		}
 		win, why := codexWindow(now, key, raw)
+		if id != "" {
+			win = codexNamedWindow(win, id, model)
+		}
 		q.Windows = append(q.Windows, win)
 		valid = valid || why == "" || why == ReasonReset
 		if win.Known() {
@@ -139,11 +144,16 @@ func codexLogReport(now time.Time, line []byte) (Quota, bool) {
 	switch {
 	case len(q.Windows) == 0:
 		q.Reason = ReasonNotReported
+	case !q.Known && valid:
+		q.Reason = ReasonReset
 	case !q.Known:
 		q.Reason = firstReason
 	}
 	q.Stale = q.Known && (asOf.IsZero() || now.Sub(asOf) >= FreshFor)
-	return q, valid
+	if id != "" && len(q.Windows) > 0 {
+		id = q.Windows[0].LimitID
+	}
+	return id, q, valid
 }
 
 // lastModel is the model of the newest turn_context in the tail of the
@@ -164,13 +174,8 @@ func lastModel(path string) string {
 		return ""
 	}
 	m := rec.Payload.Model
-	if len(m) == 0 || len(m) > 64 {
+	if !safeCodexIdentifier(m) {
 		return ""
-	}
-	for _, c := range m {
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == '.') {
-			return ""
-		}
 	}
 	return m
 }
