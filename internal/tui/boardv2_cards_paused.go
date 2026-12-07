@@ -220,7 +220,7 @@ func (w *Workspace) quotaPause(z *v2Pause, c *vm.Paused, qs []usage.Quota, now t
 		if q.Provider != provider {
 			continue
 		}
-		if win, ok := q.Binding(); ok {
+		if win, ok := q.BindingAt(now); ok {
 			window = windowName(win.Label)
 			if z.until.IsZero() {
 				z.until = win.ResetsAt
@@ -247,7 +247,7 @@ func (w *Workspace) quotaPause(z *v2Pause, c *vm.Paused, qs []usage.Quota, now t
 			if q.Provider != p {
 				continue
 			}
-			if win, ok := q.Binding(); ok && usageLeft(win) > 0 && (z.target == "" || usageLeft(win) > w.leftOf(qs, z.target)) {
+			if win, ok := q.BindingAt(now); ok && usageLeft(win) > 0 && (z.target == "" || usageLeft(win) > w.leftOf(qs, z.target, now)) {
 				z.target = p
 			}
 		}
@@ -271,11 +271,11 @@ func (w *Workspace) quotaPause(z *v2Pause, c *vm.Paused, qs []usage.Quota, now t
 	}
 }
 
-// leftOf is provider's percent left in qs, 0 when unknown.
-func (w *Workspace) leftOf(qs []usage.Quota, provider string) int {
+// leftOf is provider's percent left in qs at now, 0 when unknown.
+func (w *Workspace) leftOf(qs []usage.Quota, provider string, now time.Time) int {
 	for _, q := range qs {
 		if q.Provider == provider {
-			if win, ok := q.Binding(); ok {
+			if win, ok := q.BindingAt(now); ok {
 				return usageLeft(win)
 			}
 		}

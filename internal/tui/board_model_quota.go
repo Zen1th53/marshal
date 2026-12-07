@@ -2,6 +2,7 @@ package tui
 
 import (
 	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/usage"
 )
@@ -17,17 +18,18 @@ func (w *Workspace) providerModelLeft(provider, model string) (int, bool) {
 	if !ok {
 		return 0, false
 	}
-	return modelLeftIn(qs, provider, model)
+	return modelLeftIn(qs, provider, model, time.Now())
 }
 
-// modelLeftIn is providerModelLeft on a reading.
-func modelLeftIn(qs []usage.Quota, provider, model string) (int, bool) {
+// modelLeftIn is providerModelLeft on a reading at now: a window that has
+// reset by now no longer counts.
+func modelLeftIn(qs []usage.Quota, provider, model string, now time.Time) (int, bool) {
 	key := quotaProviderKey(provider)
 	for _, q := range qs {
 		if q.Provider != key {
 			continue
 		}
-		win, known := q.ModelBinding(model)
+		win, known := q.ModelBindingAt(model, now)
 		if !known {
 			return 0, false
 		}

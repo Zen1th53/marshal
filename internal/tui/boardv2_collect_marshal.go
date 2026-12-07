@@ -357,7 +357,7 @@ func (in v2MarshalIn) providerRunning(name, modelID string) v2Provider {
 	q, hasQuota := in.Quotas[name]
 	st, listed := in.Providers[name]
 	p.ModelID = modelID
-	if win, ok := modelBinding(q, p.ModelID); ok {
+	if win, ok := modelBinding(q, p.ModelID, in.Now); ok {
 		p.Left, p.Window = usageLeft(win), win
 	}
 	p.Model = v2ModelName(name, firstNonEmpty(st.Model, q.Model))

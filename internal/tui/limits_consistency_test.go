@@ -21,7 +21,7 @@ func TestLimitsSameQuantityEverywhere(t *testing.T) {
 		Windows: []usage.Window{{Label: "wk", LeftPercent: 35, ResetsAt: now.Add(2*24*time.Hour + time.Hour)}}}
 	th := NewTheme(ThemeNoColor, true, false)
 
-	left, known, _ := providerLeft(codex)
+	left, known, _ := providerLeft(codex, now)
 	pv := boardVisual{theme: th, now: now}
 	pv.pick = pickerView{cands: []pickerCand{{provider: "codex", left: left, known: known}}, sel: 0}
 	picker := StripANSI(pv.pickerBody(120, 6, 0)[0])

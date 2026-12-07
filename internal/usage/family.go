@@ -1,6 +1,9 @@
 package usage
 
-import "strings"
+import (
+	"strings"
+	"time"
+)
 
 const windowLabelSeparator = " · "
 
@@ -119,11 +122,20 @@ func (q Quota) ModelWindows(model string) (wins []Window, matched bool) {
 // that limit model, as Binding is for every window. ok is false when the
 // quota is not known, no window limits model, or none of those is known.
 func (q Quota) ModelBinding(model string) (Window, bool) {
+	return q.ModelBindingAt(model, time.Time{})
+}
+
+// ModelBindingAt is ModelBinding among the windows that have not reset by
+// now; a zero now skips no window.
+func (q Quota) ModelBindingAt(model string, now time.Time) (Window, bool) {
+	if !q.Known {
+		return Window{}, false
+	}
 	wins, matched := q.ModelWindows(model)
 	if !matched {
 		return Window{}, false
 	}
-	return Quota{Known: q.Known, Windows: wins}.Binding()
+	return tightest(wins, now)
 }
 
 // SourceNotReported is the source of a limit the provider's CLI does not

@@ -519,14 +519,15 @@ func defaultScanLimits(ctx context.Context, w *Workspace) ([]scanLimit, error) {
 	if w == nil {
 		return nil, nil
 	}
-	quotas := w.readUsage(time.Now())
+	now := time.Now()
+	quotas := w.readUsage(now)
 	limits := make([]scanLimit, 0, len(quotas))
 	for _, q := range quotas {
 		if !q.Known {
 			limits = append(limits, scanLimit{Provider: q.Provider, Known: false})
 			continue
 		}
-		win, ok := q.Binding()
+		win, ok := q.BindingAt(now)
 		if !ok || !win.Known() {
 			limits = append(limits, scanLimit{Provider: q.Provider, Known: false})
 			continue

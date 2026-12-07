@@ -176,7 +176,7 @@ func (w *Workspace) providerLeft(provider string) (int, bool) {
 		if q.Provider != key {
 			continue
 		}
-		win, known := q.Binding()
+		win, known := q.BindingAt(time.Now())
 		if !known {
 			return 0, false
 		}

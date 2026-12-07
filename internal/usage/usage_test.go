@@ -94,3 +94,21 @@ func TestQuotaPreservesFractionalRoom(t *testing.T) {
 		t.Fatalf("String = %q", got)
 	}
 }
+
+func TestBindingAtSkipsWindowsThatHaveReset(t *testing.T) {
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	q := Quota{Provider: "codex", Known: true, Windows: []Window{
+		{Label: "5h", LeftPercent: 0, ResetsAt: now.Add(-time.Minute)},
+		{Label: "wk", LeftPercent: 60, ResetsAt: now.Add(48 * time.Hour)},
+	}}
+	if win, ok := q.BindingAt(now); !ok || win.Label != "wk" {
+		t.Fatalf("BindingAt = %+v %v, want the weekly window: the 5h one reset", win, ok)
+	}
+	if win, ok := q.ModelBindingAt("gpt-5.5", now); !ok || win.Label != "wk" {
+		t.Fatalf("ModelBindingAt = %+v %v, want the weekly window", win, ok)
+	}
+	q.Windows[1].ResetsAt = now
+	if win, ok := q.BindingAt(now); ok {
+		t.Fatalf("BindingAt = %+v, want none: every window reset", win)
+	}
+}

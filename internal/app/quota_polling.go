@@ -122,10 +122,12 @@ func (s *PollingService) publishQuota(index int, job QuotaJob, next usage.Quota,
 	if next.ReadAt.IsZero() {
 		next.ReadAt = readAt
 	}
-	if !next.Known && next.Err == "" && next.Reason != usage.NotExposed {
-		next.Err = next.Reason
-		if next.Err == "" {
-			next.Err = "The provider did not report limits."
+	if !next.Known && next.Err == "" && !quotaState(next.Reason) {
+		// No figures and no state the provider reported: the read failed
+		// (a parse failure, or a CLI that answered with nothing usable).
+		next.Err = "The provider did not report limits."
+		if next.Reason != "" {
+			next.Err = "The limit report could not be read (" + next.Reason + ")."
 		}
 	}
 	s.quotaMu.Lock()
@@ -135,10 +137,12 @@ func (s *PollingService) publishQuota(index int, job QuotaJob, next usage.Quota,
 		next.Err = "The provider returned an older limit report."
 	}
 	if next.Err != "" && previous.Known && (!next.Known || next.AsOf.Before(previous.AsOf)) {
+		// Only a failed read keeps the last good figures, marked stale.
 		at, err := next.ReadAt, next.Err
 		next = previous
 		next.ReadAt, next.Err, next.Stale = at, err, true
 	}
+	expireWindows(&next, readAt)
 	if next.Known && next.Err != "" {
 		next.Stale = true
 	}
@@ -151,6 +155,42 @@ func (s *PollingService) publishQuota(index int, job QuotaJob, next usage.Quota,
 	next.Windows, next.Offer = slices.Clone(next.Windows), slices.Clone(next.Offer)
 	s.quotas[index] = next
 	s.hub.PublishObservation(control.Observation{Quotas: s.quotaSnapshotLocked()})
+}
+
+// quotaState reports whether a reading with no figures and no error is the
+// provider's state (signed out, reset, no report yet, too old, not exposed)
+// rather than a failed read. A state replaces the old figures.
+func quotaState(reason string) bool {
+	switch reason {
+	case usage.NotExposed, usage.ReasonNotSignedIn, usage.ReasonReset, usage.ReasonNoFile,
+		usage.ReasonNotReported, usage.ReasonStale:
+		return true
+	}
+	return false
+}
+
+// expireWindows blanks every window whose reset time is not after now, as
+// the readers do, so a retained snapshot never reports a window that has
+// already reset. A quota left with no known window is no longer known.
+func expireWindows(q *usage.Quota, now time.Time) {
+	if !q.Known || now.IsZero() {
+		return
+	}
+	known := false
+	q.Windows = slices.Clone(q.Windows)
+	for i, w := range q.Windows {
+		if w.Known() && !w.ResetsAt.After(now) {
+			q.Windows[i].LeftPercent, q.Windows[i].ResetsAt = 0, time.Time{}
+			continue
+		}
+		known = known || w.Known()
+	}
+	if !known {
+		q.Known, q.Stale = false, false
+		if q.Reason == "" {
+			q.Reason = usage.ReasonReset
+		}
+	}
 }
 
 // Quotas returns the currently published account snapshots without waiting

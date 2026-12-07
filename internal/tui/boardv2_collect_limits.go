@@ -146,11 +146,12 @@ func (in v2MarshalIn) workerModelID(name string) string {
 // the model's tightest known window, or, when no window can be placed for
 // that model, the provider's tightest — the rule dispatch applies
 // (app.MarshalService.ModelQuotaLeft falls back to QuotaLeft the same way).
-func modelBinding(q usage.Quota, model string) (usage.Window, bool) {
-	if win, ok := q.ModelBinding(model); ok {
+// Windows that have reset by now never decide it.
+func modelBinding(q usage.Quota, model string, now time.Time) (usage.Window, bool) {
+	if win, ok := q.ModelBindingAt(model, now); ok {
 		return win, true
 	}
-	return q.Binding()
+	return q.BindingAt(now)
 }
 
 // modelQuota is q with only the windows that limit model, when its model

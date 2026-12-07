@@ -209,19 +209,19 @@ func TestModelLeftInPerFamily(t *testing.T) {
 	for _, q := range liveQuotas() {
 		qs = append(qs, q)
 	}
-	if left, ok := modelLeftIn(qs, "antigravity", "gemini-4-argon-high"); !ok || left != 99 {
+	if left, ok := modelLeftIn(qs, "antigravity", "gemini-4-argon-high", limitsLiveNow); !ok || left != 99 {
 		t.Fatalf("gemini = %d %v", left, ok)
 	}
-	if left, ok := modelLeftIn(qs, "agy", "claude-opus-5-5-high"); !ok || left != 0 {
+	if left, ok := modelLeftIn(qs, "agy", "claude-opus-5-5-high", limitsLiveNow); !ok || left != 0 {
 		t.Fatalf("claude family = %d %v", left, ok)
 	}
-	if _, ok := modelLeftIn(qs, "agy", "mystery-model"); ok {
+	if _, ok := modelLeftIn(qs, "agy", "mystery-model", limitsLiveNow); ok {
 		t.Fatal("a model no family covers is unknown")
 	}
-	if left, ok := modelLeftIn(qs, "codex", "gpt-5.5-codex"); !ok || left != 8 {
+	if left, ok := modelLeftIn(qs, "codex", "gpt-5.5-codex", limitsLiveNow); !ok || left != 8 {
 		t.Fatalf("codex = %d %v", left, ok)
 	}
-	if _, ok := modelLeftIn(qs, "claude", "claude-opus-5-5"); ok {
+	if _, ok := modelLeftIn(qs, "claude", "claude-opus-5-5", limitsLiveNow); ok {
 		t.Fatal("claude's limit is not reported")
 	}
 }
@@ -239,5 +239,30 @@ func TestLimitsAgyNotSignedIn(t *testing.T) {
 		if w.Provider == "agy" && w.Tag != "not signed in" {
 			t.Fatalf("agy worker row = %+v", w)
 		}
+	}
+}
+
+// A retained reading whose 0% window has already reset must not keep the
+// provider out: not in dispatch's hooks, not in the Board's state.
+func TestResetWindowNeverDecidesDispatch(t *testing.T) {
+	now := time.Now()
+	q := usage.Quota{Provider: "codex", Known: true, Stale: true, Err: "The provider limit read timed out.",
+		AsOf: now.Add(-2 * time.Hour), Windows: []usage.Window{
+			{Label: "5h", LeftPercent: 0, ResetsAt: now.Add(-time.Minute)},
+			{Label: "wk", LeftPercent: 60, ResetsAt: now.Add(48 * time.Hour)},
+		}}
+	w := &Workspace{}
+	w.usage.quotas, w.usage.read = []usage.Quota{q}, true
+	if left, ok := w.providerLeft("codex"); !ok || left != 60 {
+		t.Fatalf("providerLeft = %d %v, want 60: the 0%% window reset", left, ok)
+	}
+	if left, ok := w.providerModelLeft("codex", "gpt-5.5"); !ok || left != 60 {
+		t.Fatalf("providerModelLeft = %d %v, want 60", left, ok)
+	}
+	in := liveLimitsIn("gemini-4-argon-high")
+	in.Now = now
+	in.Quotas["codex"] = q
+	if p := in.provider("codex"); p.State == "limit" || p.Left != 60 {
+		t.Fatalf("codex state %q left %d, want usable at 60%%", p.State, p.Left)
 	}
 }

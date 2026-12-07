@@ -87,14 +87,25 @@ type Quota struct {
 // Binding is the known window closest to its limit: the highest used
 // percent, and of equal ones the one that resets first. It returns
 // (Window{}, false) when the quota is not known or no window is known.
-func (q Quota) Binding() (Window, bool) {
+func (q Quota) Binding() (Window, bool) { return q.BindingAt(time.Time{}) }
+
+// BindingAt is Binding among the windows that have not reset by now, so a
+// retained or cached reading never reports a window that already reset. A
+// zero now skips no window.
+func (q Quota) BindingAt(now time.Time) (Window, bool) {
 	if !q.Known {
 		return Window{}, false
 	}
+	return tightest(q.Windows, now)
+}
+
+// tightest is the known window with the least left that has not reset by
+// now (any, when now is zero).
+func tightest(wins []Window, now time.Time) (Window, bool) {
 	var best Window
 	found := false
-	for _, w := range q.Windows {
-		if !w.Known() {
+	for _, w := range wins {
+		if !w.Known() || (!now.IsZero() && !w.ResetsAt.After(now)) {
 			continue
 		}
 		if !found || w.LeftPercent < best.LeftPercent ||

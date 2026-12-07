@@ -165,8 +165,10 @@ func TestQuotaPollerKeepsLastGoodPerAccountAndPublishesOnlyChanges(t *testing.T)
 	afterReset := now.Add(2 * time.Hour)
 	service.publishQuota(0, jobs[0], bad, afterReset)
 	historical := service.Quotas()
-	if len(historical[0].Windows) != 1 {
-		t.Fatal("a failed read discarded the previous figures")
+	// The window reset before this failed read: it is kept as a label but
+	// blanked, so it no longer counts as a figure anywhere.
+	if len(historical[0].Windows) != 1 || historical[0].Windows[0].Known() || historical[0].Known {
+		t.Fatalf("a window past its reset survived a failed read: %+v", historical[0])
 	}
 	if notes := service.LowQuotaNotes(historical, nil, afterReset); len(notes) != 0 {
 		t.Fatalf("historical figures warned about a finished window: %v", notes)
