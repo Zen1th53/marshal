@@ -183,7 +183,16 @@ func (w *Workspace) startChatAfterWorkModeChoice(projectRoot string) {
 			launchChatAtStartForTest(w, projectRoot)
 			return
 		}
-		w.startBackground(w.workers.context(), func(ctx context.Context) {
+		ctx := w.workers.context()
+		// Before an input loop is running, finish ready startup work as part
+		// of initialization. The briefing reads only the stored planning intake.
+		if w.uiEvents == nil {
+			if ctx.Err() == nil {
+				w.launchMarshalChatAtStart(ctx, projectRoot)
+			}
+			return
+		}
+		w.startBackground(ctx, func(ctx context.Context) {
 			w.launchMarshalChatAtStart(ctx, projectRoot)
 		})
 	})
