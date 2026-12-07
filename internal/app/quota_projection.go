@@ -46,8 +46,12 @@ func QuotaLowWindowText(q usage.Quota, win usage.Window, now time.Time) string {
 
 // LowQuotaNotes projects low provider windows and their waiting-work context.
 // warned is updated in place so repeated observations do not repeat warnings.
+//
+// Only the accounts dispatch runs with count: an extra Codex home is shown,
+// never warned about.
 func LowQuotaNotes(qs []usage.Quota, waitingByProvider map[string]int, warned map[string]LimitWarned, now time.Time) []string {
 	var notes []string
+	qs = usage.DispatchQuotas(qs)
 	for _, q := range qs {
 		if !q.Known {
 			continue
@@ -89,13 +93,11 @@ func waitingText(qs []usage.Quota, provider string, n int, now time.Time) string
 		if name == provider {
 			continue
 		}
-		for _, q := range qs {
-			if q.Provider == name {
-				live := q
-				live.Windows = slices.DeleteFunc(slices.Clone(q.Windows), func(win usage.Window) bool { return !win.ResetsAt.After(now) })
-				if win, ok := live.Binding(); ok && QuotaLeft(win) > bestLeft {
-					best, bestLeft = name, QuotaLeft(win)
-				}
+		if q, ok := usage.DispatchQuota(qs, name); ok {
+			live := q
+			live.Windows = slices.DeleteFunc(slices.Clone(q.Windows), func(win usage.Window) bool { return !win.ResetsAt.After(now) })
+			if win, ok := live.Binding(); ok && QuotaLeft(win) > bestLeft {
+				best, bestLeft = name, QuotaLeft(win)
 			}
 		}
 	}
@@ -109,12 +111,7 @@ func waitingText(qs []usage.Quota, provider string, n int, now time.Time) string
 func PlanQuotaText(qs []usage.Quota, providers []string, tasks int, now time.Time) (text string, low bool) {
 	var parts, lows []string
 	for _, provider := range providers {
-		var quota usage.Quota
-		for _, candidate := range qs {
-			if candidate.Provider == provider {
-				quota = candidate
-			}
-		}
+		quota, _ := usage.DispatchQuota(qs, provider)
 		var windows []usage.Window
 		if quota.Known {
 			for _, win := range quota.Windows {

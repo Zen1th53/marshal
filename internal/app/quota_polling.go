@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"os"
 	"reflect"
 	"slices"
 	"time"
@@ -22,9 +23,12 @@ const (
 type QuotaJob struct {
 	Provider string
 	Account  string
-	Every    time.Duration
-	Timeout  time.Duration
-	Read     func(context.Context, time.Time) usage.Quota
+	// Label names the account for a person ("~/.codex-2"); a reading that
+	// names none (a timeout) keeps it.
+	Label   string
+	Every   time.Duration
+	Timeout time.Duration
+	Read    func(context.Context, time.Time) usage.Quota
 	// Refresh, when set, is a costlier read run only on an explicit
 	// refresh (RefreshLimits), never on the schedule; Read then picks up
 	// what it found.
@@ -32,6 +36,24 @@ type QuotaJob struct {
 }
 
 func providerQuotaJobs(root string) []QuotaJob {
+	return providerQuotaJobsIn(root, userHomeDir())
+}
+
+// userHomeDir is the user's home directory, "" when unknown.
+func userHomeDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return home
+}
+
+// providerQuotaJobsIn is one job per provider account. Codex has one per
+// home: the home its workers use (CODEX_HOME, else ~/.codex) with Account
+// "", then every other signed-in ~/.codex-* home under userHome, each keyed
+// by its label and shown only; dispatch never reads them. The homes are
+// listed once, here: a home signed in later shows after a restart.
+func providerQuotaJobsIn(root, userHome string) []QuotaJob {
 	input := providers.QuotaInput{Root: root, MarshalRecords: true}
 	var jobs []QuotaJob
 	for _, provider := range providers.All() {
@@ -46,18 +68,32 @@ func providerQuotaJobs(root string) []QuotaJob {
 			// Every 30 seconds: the session log Codex writes and the last
 			// app-server read cached for this home, read from disk. The
 			// app-server itself starts only on an explicit refresh.
-			home, homeErr := provider.Spec().StateDirIn(nil, root)
-			job.Read = func(_ context.Context, now time.Time) usage.Quota {
-				if homeErr != nil {
+			// Each home has its own reads, throttle and lock; a refresh
+			// asks every home.
+			active, homeErr := provider.Spec().StateDirIn(nil, root)
+			if homeErr != nil {
+				job.Read = func(context.Context, time.Time) usage.Quota {
 					return usage.Quota{Reason: usage.ReasonNoFile, Err: "Could not find the configured Codex home."}
 				}
-				return usage.ReadCodexLimits(now, home)
+				break
 			}
-			if homeErr == nil {
-				job.Refresh = func(ctx context.Context, now time.Time) error {
-					return usage.RefreshCodexLimits(ctx, home, now)
+			for _, h := range usage.CodexHomes(userHome, active) {
+				h := h
+				account := ""
+				if !h.Active {
+					account = h.Label
 				}
+				jobs = append(jobs, QuotaJob{Provider: job.Provider, Account: account, Label: h.Label,
+					Read: func(_ context.Context, now time.Time) usage.Quota {
+						q := usage.ReadCodexLimits(now, h.Dir)
+						q.Label = h.Label
+						return q
+					},
+					Refresh: func(ctx context.Context, now time.Time) error {
+						return usage.RefreshCodexLimits(ctx, h.Dir, now)
+					}})
 			}
+			continue
 		case "agy":
 			job.Every, job.Timeout = usage.AgyQuotaEvery, agyQuotaTimeout
 			job.Read = func(ctx context.Context, now time.Time) usage.Quota {
@@ -158,7 +194,12 @@ func (s *PollingService) readQuota(ctx context.Context, index int, job QuotaJob)
 }
 
 func (s *PollingService) publishQuota(index int, job QuotaJob, next usage.Quota, readAt time.Time) {
+	// Account comes from the job; Label, Plan, PlanAsOf and Email from the
+	// read, which only the job's label backs.
 	next.Provider, next.Account = job.Provider, job.Account
+	if next.Label == "" {
+		next.Label = job.Label
+	}
 	if next.ReadAt.IsZero() {
 		next.ReadAt = readAt
 	}
