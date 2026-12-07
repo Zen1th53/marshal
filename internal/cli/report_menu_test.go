@@ -99,7 +99,7 @@ func TestReportMenuPreviewEditCopyAndIssue(t *testing.T) {
 		t.Fatalf("opened %v", opened)
 	}
 	u, _ := url.Parse(opened[0])
-	if u.Host != "github.com" || !strings.Contains(u.Query().Get("logs"), failure.ID) || strings.Contains(opened[0], "broke") {
+	if u.Host != "github.com" || !strings.Contains(u.Query().Get("report"), failure.ID) || strings.Contains(opened[0], "broke") {
 		t.Fatalf("issue link %s", opened[0])
 	}
 	if hits.Load() != 0 {

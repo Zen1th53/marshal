@@ -345,7 +345,7 @@ func TestIssueURLCarriesOnlyAllowedFields(t *testing.T) {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	if !reflect.DeepEqual(keys, []string{"environment", "labels", "logs", "template", "title", "version"}) {
+	if !reflect.DeepEqual(keys, []string{"environment", "labels", "report", "template", "title", "version"}) {
 		t.Fatalf("keys %v", keys)
 	}
 	for _, leak := range []string{"stderr", "stack", "Workspace", "tmux", report.Env.GoVersion} {
@@ -354,8 +354,8 @@ func TestIssueURLCarriesOnlyAllowedFields(t *testing.T) {
 		}
 	}
 	for _, want := range []string{report.ID, report.Sig, "runtime.nil_deref"} {
-		if !strings.Contains(u.Query().Get("logs"), want) {
-			t.Fatalf("logs lacks %q", want)
+		if !strings.Contains(u.Query().Get("report"), want) {
+			t.Fatalf("report field lacks %q", want)
 		}
 	}
 	// Edited values that break their pattern are not carried.

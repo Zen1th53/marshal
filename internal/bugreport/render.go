@@ -303,7 +303,7 @@ func IssueURL(r Report) (string, error) {
 	q.Set("title", title)
 	q.Set("version", fmt.Sprintf("{\"version\": %q, \"edition\": %q}", version, edition))
 	q.Set("environment", platform)
-	q.Set("logs", ref)
+	q.Set("report", ref)
 	return issueRepository + "/issues/new?" + q.Encode(), nil
 }
 

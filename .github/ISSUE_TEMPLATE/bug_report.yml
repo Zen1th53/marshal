@@ -6,8 +6,17 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting! Please remove secrets, tokens and private code from anything you paste.
-        Security problems go to the private channel in [SECURITY.md](https://github.com/Zen1th53/marshal/blob/main/.github/SECURITY.md), not here.
+        **First, run `marshal report` in a terminal.** It works even when the TUI will not open, from any folder and offline. It saves a scrubbed report (secrets, paths and names removed), shows you every byte, and can open this form prefilled. Read the file, then attach it below.
+
+        Remove secrets, tokens and private code from anything you paste. Security problems go to the private channel in [SECURITY.md](https://github.com/Zen1th53/marshal/blob/main/.github/SECURITY.md) (`marshal report --security`), not here.
+  - type: textarea
+    id: report
+    attributes:
+      label: Problem report
+      description: Drag the file `marshal report` saved (marshal-report-MR-….md) here, or paste its contents. Optional, but it answers most of the questions below. [What a report holds](https://github.com/Zen1th53/marshal/blob/main/docs/bug-reports.md).
+      placeholder: "Marshal report MR-ABCD2345, signature 1dfdee75003cd87a, kind panic."
+    validations:
+      required: false
   - type: textarea
     id: description
     attributes:
@@ -28,11 +37,21 @@ body:
         4. Pressed y on NEEDS YOU …
     validations:
       required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - macOS
+        - Linux
+        - WSL2
+    validations:
+      required: true
   - type: textarea
     id: version
     attributes:
       label: Marshal version
-      description: Paste the output of `marshal --json version`.
+      description: Paste the output of `marshal --json version`. If the install failed, write the version you tried to install.
       render: json
     validations:
       required: true
@@ -61,8 +80,8 @@ body:
     id: environment
     attributes:
       label: Environment
-      description: Linux distribution, tmux version (`tmux -V`), terminal, and provider CLI versions if known.
-      placeholder: "Arch Linux, tmux 3.5a, kitty, codex 0.167.0, claude 2.x"
+      description: Architecture, Linux distribution, tmux version (`tmux -V`), terminal, and provider CLI versions if known. The problem report already has these.
+      placeholder: "linux/amd64, Arch Linux, tmux 3.5a, kitty, codex 0.167.0, claude 2.x"
     validations:
       required: true
   - type: textarea
@@ -74,5 +93,5 @@ body:
     id: logs
     attributes:
       label: Logs
-      description: Relevant output from `marshal doctor` and, if the TUI misbehaved, `.marshal/logs/tui-child.stderr`. Remove secrets first.
+      description: Anything the problem report does not have, such as `marshal doctor` output. Remove secrets first.
       render: text
