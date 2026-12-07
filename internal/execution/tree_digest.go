@@ -35,7 +35,12 @@ func workspaceTreeDigest(ctx context.Context, root string, limits workspaceLimit
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	_, err := os.Lstat(filepath.Join(root, ".git"))
+	workspace, err := os.OpenRoot(root)
+	if err != nil {
+		return "", err
+	}
+	_, err = workspace.Lstat(".git")
+	workspace.Close()
 	if err != nil && !os.IsNotExist(err) {
 		return "", err
 	}
