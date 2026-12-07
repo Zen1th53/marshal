@@ -14,11 +14,13 @@ import (
 )
 
 // writeFakeCodexHome makes a signed-in Codex home under dir whose newest
-// session log leaves left percent, with a fake id_token naming email and
-// plan and placeholder tokens a leak check can find.
+// session log leaves left percent, with a fake id_token naming email, plan
+// and a user id made from the email, and placeholder tokens a leak check
+// can find.
 func writeFakeCodexHome(t *testing.T, dir, email, plan string, left float64, now time.Time) {
 	t.Helper()
-	claims, _ := json.Marshal(map[string]any{"email": email, "https://api.openai.com/auth": map[string]any{"chatgpt_plan_type": plan}})
+	claims, _ := json.Marshal(map[string]any{"email": email, "https://api.openai.com/auth": map[string]any{
+		"chatgpt_plan_type": plan, "chatgpt_user_id": "user-" + email, "chatgpt_account_id": "ws-" + email}})
 	auth, _ := json.Marshal(map[string]any{"auth_mode": "chatgpt", "OPENAI_API_KEY": nil, "last_refresh": now.Add(-time.Hour).UTC().Format(time.RFC3339),
 		"tokens": map[string]any{"access_token": "tok-LEAKCHECK-a", "refresh_token": "tok-LEAKCHECK-r",
 			"id_token": "eyJhbGciOiJub25lIn0." + base64.RawURLEncoding.EncodeToString(claims) + ".sig"}})
@@ -125,5 +127,58 @@ func TestDispatchOnlyProjections(t *testing.T) {
 		if strings.HasPrefix(n, "codex") {
 			t.Fatalf("an extra home's spent limit warned: %q", n)
 		}
+	}
+}
+
+// A copy of the active home (same account, same refresh token) is not a
+// job, so Refresh limits never starts codex app-server in it.
+func TestProviderQuotaJobsSkipCopiedCodexHome(t *testing.T) {
+	home := isolateCodexHomes(t)
+	now := time.Now()
+	writeFakeCodexHome(t, filepath.Join(home, ".codex"), "developer@example.com", "team", 80, now)
+	writeFakeCodexHome(t, filepath.Join(home, ".codex-backup"), "developer@example.com", "team", 10, now)
+	writeFakeCodexHome(t, filepath.Join(home, ".codex-2"), "dev@example.com", "plus", 50, now)
+	// A sign-in whose id_token names no user cannot be told apart from a
+	// copy: it is shown, but never refreshed.
+	noid := filepath.Join(home, ".codex-noid")
+	writeFakeCodexHome(t, noid, "dev@example.com", "plus", 50, now)
+	claims, _ := json.Marshal(map[string]any{"email": "dev@example.com"})
+	auth, _ := json.Marshal(map[string]any{"auth_mode": "chatgpt", "tokens": map[string]any{
+		"refresh_token": "tok-LEAKCHECK-r", "id_token": "eyJhbGciOiJub25lIn0." + base64.RawURLEncoding.EncodeToString(claims) + ".sig"}})
+	if err := os.WriteFile(filepath.Join(noid, "auth.json"), auth, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, job := range providerQuotaJobsIn(t.TempDir(), home) {
+		if job.Provider == "codex" {
+			got = append(got, fmt.Sprintf("%s refresh=%v", job.Label, job.Refresh != nil))
+		}
+	}
+	if want := "~/.codex refresh=true|~/.codex-2 refresh=true|~/.codex-noid refresh=false"; strings.Join(got, "|") != want {
+		t.Fatalf("codex jobs = %q, want %q", got, want)
+	}
+}
+
+// A home named after its account shows that email half-masked in the job's
+// label and account key and in every read, never whole.
+func TestProviderQuotaJobsMaskEmailHomeName(t *testing.T) {
+	home := isolateCodexHomes(t)
+	now := time.Now()
+	writeFakeCodexHome(t, filepath.Join(home, ".codex"), "developer@example.com", "team", 80, now)
+	writeFakeCodexHome(t, filepath.Join(home, ".codex-dev.user@example.com"), "dev.user@example.com", "plus", 50, now)
+	var extra *QuotaJob
+	jobs := providerQuotaJobsIn(t.TempDir(), home)
+	for i := range jobs {
+		if jobs[i].Provider == "codex" && jobs[i].Account != "" {
+			extra = &jobs[i]
+		}
+	}
+	if extra == nil {
+		t.Fatal("the email-named home is not listed")
+	}
+	q := extra.Read(t.Context(), now)
+	text := fmt.Sprintf("%+v %+v", *extra, q)
+	if strings.Contains(text, "dev.user@") || extra.Label != "~/.codex-dev…@example.com" || extra.Account != extra.Label || q.Label != extra.Label {
+		t.Fatalf("job %+v read %+v", *extra, q)
 	}
 }

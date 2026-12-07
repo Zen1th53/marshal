@@ -50,9 +50,11 @@ func userHomeDir() string {
 
 // providerQuotaJobsIn is one job per provider account. Codex has one per
 // home: the home its workers use (CODEX_HOME, else ~/.codex) with Account
-// "", then every other signed-in ~/.codex-* home under userHome, each keyed
-// by its label and shown only; dispatch never reads them. The homes are
-// listed once, here: a home signed in later shows after a restart.
+// "", then every other signed-in ~/.codex-* home under userHome (one per
+// account), each keyed by its label and shown only; dispatch never reads
+// them. Only a home usage.CodexHomes marks Refresh gets the app-server
+// refresh. The homes are listed once, here: a home signed in later shows
+// after a restart.
 func providerQuotaJobsIn(root, userHome string) []QuotaJob {
 	input := providers.QuotaInput{Root: root, MarshalRecords: true}
 	var jobs []QuotaJob
@@ -83,15 +85,20 @@ func providerQuotaJobsIn(root, userHome string) []QuotaJob {
 				if !h.Active {
 					account = h.Label
 				}
-				jobs = append(jobs, QuotaJob{Provider: job.Provider, Account: account, Label: h.Label,
+				codexJob := QuotaJob{Provider: job.Provider, Account: account, Label: h.Label,
 					Read: func(_ context.Context, now time.Time) usage.Quota {
 						q := usage.ReadCodexLimits(now, h.Dir)
 						q.Label = h.Label
 						return q
-					},
-					Refresh: func(ctx context.Context, now time.Time) error {
+					}}
+				// A home Marshal cannot tell apart from another (no user in
+				// its sign-in) is read only: app-server never starts there.
+				if h.Refresh {
+					codexJob.Refresh = func(ctx context.Context, now time.Time) error {
 						return usage.RefreshCodexLimits(ctx, h.Dir, now)
-					}})
+					}
+				}
+				jobs = append(jobs, codexJob)
 			}
 			continue
 		case "agy":
