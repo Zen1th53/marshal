@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 0.6.4
+
+### Added
+
+- **Limits:** live limits for every provider in the Web Board header, Team page and TUI, with source and age; a Refresh limits button; Codex exact limits on demand, at most every five minutes per home, shared across Marshal processes.
+- **Provider checks:** version and sign-in state read automatically.
+
+### Fixed
+
+- Reset windows, per-model Codex buckets, signed-out providers, Team card reasons, and the TUI host sampler.
+
 ## 0.6.3
 
 ### Fixed
