@@ -438,6 +438,16 @@ var retained = map[string]string{
 	"Decision.hasLink":   "the review opens from the Architecture page",
 	"Decision.noDisplay": "the review opens from the Architecture page",
 	"Link.both":          "drawn as a two-way arrow only where links are listed",
+	// Earlier pages read these fields. Home now summarizes worker capacity.
+	"Mode.edition":          "edition is part of the existing mode frame",
+	"Mode.entitlement":      "entitlement is part of the existing mode frame",
+	"Mode.requestStatus":    "request status is part of the existing mode frame",
+	"Mode.delegation":       "delegation is part of the existing mode frame",
+	"Mode.executionEnabled": "the effective tier already reflects the execution preference",
+	"Mode.recordedRunTier":  "Home reports current capacity",
+	"Mode.planParallel":     "the effective cap already reflects plan limits",
+	"Mode.active":           "Home shows task and worker counts separately",
+	"Mode.reasons":          "the diagnostics remain available in the mode frame",
 }
 
 // A field sent to the browser is drawn by the page or listed in retained

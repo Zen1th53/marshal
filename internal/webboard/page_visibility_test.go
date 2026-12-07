@@ -3,6 +3,7 @@ package webboard
 import (
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -40,6 +41,16 @@ func TestWorkControlsPreserveTypedBindings(t *testing.T) {
 	}
 	if output, err := exec.Command(node, "testdata/commands.cjs").CombinedOutput(); err != nil {
 		t.Fatalf("work controls: %v\n%s", err, output)
+	}
+}
+
+func TestHomeAndWorkPage(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is needed for page interaction checks")
+	}
+	if out, err := exec.Command(node, "testdata/home-work.cjs", strconv.Itoa(SayMax)).CombinedOutput(); err != nil {
+		t.Fatalf("Home and Work: %v\n%s", err, out)
 	}
 }
 

@@ -36,17 +36,18 @@ func (w *Workspace) webManualCapabilities(ctx context.Context) []webboard.Settin
 	}
 	if goal.ID == "" {
 		add("goal")
-	}
-	add("plan")
-	add("architecture")
-	if goal.ID != "" {
+	} else {
+		add("plan")
+		add("architecture")
 		p, err := w.store.GetActivePlan(ctx, projectid.ID(w.runtime.ProjectIdentity()))
 		hasTaskPlan := p.Goal.GoalID == goal.ID && p.Goal.Revision == goal.Revision &&
 			(p.State == plan.StateReady || p.State == plan.StateApproved)
 		switch {
 		case errors.Is(err, plan.ErrPlanNotFound) || err == nil && !hasTaskPlan:
 			add("tasks")
-			add("tasks.import")
+			if marshalDraftReady(w.runtime.ProjectRoot()) {
+				add("tasks.import")
+			}
 		case err == nil && p.State == plan.StateApproved && p.Goal.Matches(goal) && len(p.Routes) > 0:
 			add("use-plan")
 			caps[len(caps)-1].AttemptID = webBindingHash(binding, p.ID, fmt.Sprint(p.Version))

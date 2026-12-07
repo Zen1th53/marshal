@@ -89,18 +89,16 @@
 
     <!-- The inbox: what waits for the owner, and every approval with its
          age. Drawn apart from the card above, keyed by approval id. -->
-    <section id="inbox" class="panel" aria-labelledby="h-inbox">
+    <section id="inbox" class="panel" aria-labelledby="h-inbox" hidden>
       <h2 id="h-inbox" class="lbl">Inbox <span id="ib-count" class="ncount"></span></h2>
       <p id="run-wait" class="muted" hidden></p>
       <ul id="ib-lines" class="plain"></ul>
-      <p id="ib-empty" class="muted">Nothing waits for you.</p>
       <p id="ib-next" class="muted"></p>
       <ul id="ib-approvals" class="plain approvals" aria-label="Approvals"></ul>
     </section>
 
     <p id="now" class="now">Connecting to the Board…</p>
-    <p id="execution-mode" class="muted"></p>
-    <p id="execution-reasons" class="muted"></p>
+    <p id="execution-mode" class="muted" hidden></p>
     <p id="nums" class="nums"></p>
     <div id="home-bar-row" class="barrow" hidden>
       <div id="home-bar" class="bar" role="progressbar" aria-label="Tasks merged" aria-valuemin="0" aria-valuemax="100"><span></span></div>
@@ -112,7 +110,7 @@
 
     <!-- The Marshal's last chat turn to the owner: its prose only, scrubbed
          and capped by the server. -->
-    <section id="marshal-says" class="panel says" aria-labelledby="h-says">
+    <section id="marshal-says" class="panel says" aria-labelledby="h-says" hidden>
       <h2 id="h-says" class="lbl">The Marshal says</h2>
       <p id="says-text" class="saystext"></p>
       <p id="says-empty" class="muted">The Marshal has not written to you yet.</p>
@@ -121,7 +119,7 @@
     </section>
 
     <!-- Retained evidence: read on demand, plain text only. -->
-    <section id="evidence" class="panel" aria-labelledby="h-evidence">
+    <section id="evidence" class="panel" aria-labelledby="h-evidence" hidden>
       <h2 id="h-evidence" class="lbl">Run details</h2>
       <p class="muted">Why the run stopped, what failed, what the reviews found, and the retained diff and conversation.</p>
       <button id="ev-load" type="button">Show run details</button>
@@ -138,7 +136,7 @@
       </div>
     </div>
 
-    <section class="latest" aria-labelledby="h-latest">
+    <section id="home-latest" class="latest" aria-labelledby="h-latest" hidden>
       <h2 id="h-latest" class="lbl">Latest</h2>
       <ol id="latest" class="events"></ol>
       <p id="latest-empty" class="muted" hidden>Nothing has happened yet.</p>

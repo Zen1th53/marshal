@@ -113,22 +113,49 @@ func TestManualWebTaskActionsFollowActivePlan(t *testing.T) {
 	w, rt := receiptTestWorkspace(t, "manual-task-capabilities")
 	ctx := t.Context()
 	enableManualPlanningForTest(t, w)
+	mustRunCapability(t, w, "manual/goal")
+	for _, op := range []string{"manual/plan", "manual/architecture"} {
+		if cap, ok := runCapability(w, op); ok {
+			t.Fatalf("before a goal is saved, unexpected planning capability: %+v", cap)
+		}
+	}
 	if _, err := w.ExecuteCommand(ctx, "/goal create Document the interface"); err != nil {
 		t.Fatal(err)
 	}
+	mustRunCapability(t, w, "manual/plan")
+	mustRunCapability(t, w, "manual/architecture")
 	goal, err := w.manualGoal(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertTaskActions := func(want bool) {
+	assertTaskActions := func(generate, importDraft bool) {
 		t.Helper()
-		for _, op := range []string{"manual/tasks", "manual/tasks.import"} {
+		for op, want := range map[string]bool{"manual/tasks": generate, "manual/tasks.import": importDraft} {
 			if _, ok := runCapability(w, op); ok != want {
 				t.Fatalf("%s offered = %t, want %t", op, ok, want)
 			}
 		}
 	}
-	assertTaskActions(true)
+	assertTaskActions(true, false)
+	draft := filepath.Join(rt.ProjectRoot(), marshalDraftRelativePath)
+	if err := os.MkdirAll(filepath.Dir(draft), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(draft, []byte(manualTestTasks), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	assertTaskActions(true, false)
+	if err := os.WriteFile(draft+".ready", []byte("ready\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	assertTaskActions(true, true)
+	if err := os.Remove(draft); err != nil {
+		t.Fatal(err)
+	}
+	assertTaskActions(true, false)
+	if err := os.WriteFile(draft, []byte(manualTestTasks), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	p := plan.ExecutionPlan{
 		ID: "PLAN-manual", ProjectID: rt.Marshal().CanonicalPlanProjectID(), Version: 1,
 		State: plan.StateReady, Mode: plan.ModeStandard, Goal: plan.BindGoal(goal),
@@ -136,13 +163,13 @@ func TestManualWebTaskActionsFollowActivePlan(t *testing.T) {
 	if err := w.store.SavePlan(ctx, p, 0); err != nil {
 		t.Fatal(err)
 	}
-	assertTaskActions(false)
+	assertTaskActions(false, false)
 	p.Version, p.State = 2, plan.StateApproved
 	p.Routes = map[string]plan.Route{"docs": {Provider: "codex"}}
 	if err := w.store.SavePlan(ctx, p, 1); err != nil {
 		t.Fatal(err)
 	}
-	assertTaskActions(false)
+	assertTaskActions(false, false)
 	mustRunCapability(t, w, "manual/use-plan")
 
 	session := w.marshalSession()
@@ -223,8 +250,7 @@ func TestManualPlanningOnBothBoards(t *testing.T) {
 			t.Fatalf("model turns = %q, want %q: %v", got, want, err)
 		}
 	}
-	// Before intake, the architecture action only saves the goal.
-	intake := browser("architecture", webboard.SettingPayload{Text: "Document the interface"})
+	intake := browser("goal", webboard.SettingPayload{Text: "Document the interface"})
 	if intake.Code != "applied" || !strings.HasPrefix(intake.Result, "Goal saved.") || w.webManualArchitectureLink(intake) != "" {
 		t.Fatalf("goal intake opened an architecture review: %+v", intake)
 	}
