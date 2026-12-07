@@ -43,6 +43,16 @@ func TestWorkControlsPreserveTypedBindings(t *testing.T) {
 	}
 }
 
+func TestActionConfirmationAndReceiptInteractions(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is needed for page interaction checks")
+	}
+	if output, err := exec.Command(node, "testdata/actions.cjs").CombinedOutput(); err != nil {
+		t.Fatalf("action interactions: %v\n%s", err, output)
+	}
+}
+
 // A decision card draws every typed choice it offers and sends each by its
 // own id; the server mints one token per choice.
 func TestDecisionRendersAllAvailableActions(t *testing.T) {

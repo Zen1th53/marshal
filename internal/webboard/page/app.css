@@ -379,8 +379,11 @@ input[type="checkbox"], input[type="radio"] { min-height:auto; accent-color:var(
 #settings-controls { display:grid; gap:var(--space-3); }
 #settings-controls:empty { display:none; }
 #run-controls:not([hidden]), #run-confirm:not(:empty), #team-confirm:not(:empty) { margin:var(--space-4) var(--space-5) 0; }
-[id$="-confirm"]:not(:empty) { padding:var(--space-4); background:var(--panel); border:1px solid var(--amber-line); border-radius:var(--radius); overflow-wrap:anywhere; }
-[id$="-confirm"] button { margin:var(--space-2) var(--space-2) 0 0; }
+[id$="-confirm"]:not(:empty), .command-confirm, #command-recovery:not(:empty) { padding:var(--space-4); background:var(--panel); border:1px solid var(--amber-line); border-radius:var(--radius); overflow-wrap:anywhere; }
+[id$="-confirm"] button, .command-confirm button, #command-recovery button { margin:var(--space-2) var(--space-2) 0 0; }
+.command-confirm { flex:1 0 100%; margin-block:var(--space-2); }
+.command-text { white-space:pre-wrap; }
+.sayrow:has(.command-confirm) { flex-wrap:wrap; }
 .feedback { border-color:var(--line-2); box-shadow:0 8px 24px #0002; }
 
 /* Node-like surfaces and zone-label headings. */

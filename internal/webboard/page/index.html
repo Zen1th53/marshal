@@ -59,6 +59,8 @@
 
 <main id="main" tabindex="-1">
   <p id="feedback" class="feedback" role="status" aria-live="polite" hidden></p>
+  <div id="command-recovery" role="status"></div>
+  <div id="command-receipts" aria-live="polite"></div>
   <p id="review" class="review" hidden><a id="review-link" href="#" target="_blank" rel="noopener noreferrer">Open the architecture review</a> <span class="faint">(opens in a new tab; Accept happens only there)</span></p>
 
   <!-- Home -->
@@ -73,6 +75,7 @@
       <p id="card-summary"></p>
       <p id="card-will" class="muted"></p>
       <dl id="card-lines" class="kv"></dl>
+      <p id="card-confirm-prompt" role="status" hidden></p>
       <div class="acts">
         <button id="primary" type="button" class="primary"></button>
         <input id="confirm-text" class="confirm-text" type="text" autocomplete="off" spellcheck="false" aria-label="Type what the Board asks for" hidden>
