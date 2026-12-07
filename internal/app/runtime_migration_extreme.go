@@ -5,7 +5,6 @@ package app
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"github.com/Zen1th53/marshal/internal/store"
 )
@@ -17,17 +16,7 @@ func migrateRuntimeStore(ctx context.Context, database *store.Store, ownsLifecyc
 	if ownsLifecycle {
 		return database.Migrate(ctx)
 	}
-	version, err := database.SchemaVersion(ctx)
-	if err != nil {
-		return fmt.Errorf("%w: cannot confirm current database schema: %v", ErrRuntimeOwned, err)
-	}
-	if !store.SchemaVersionSupported(version) {
-		return fmt.Errorf("database schema version %d is newer than supported version %d", version, store.LatestSchemaVersion)
-	}
-	if version < store.LatestSchemaVersion {
-		return fmt.Errorf("%w: pending database schema upgrade %d to %d requires lifecycle ownership", ErrRuntimeOwned, version, store.LatestSchemaVersion)
-	}
-	return ctx.Err()
+	return verifyAttachedRuntimeSchema(ctx, database)
 }
 
 // Bootstrap holds a temporary owner lock through migration only. Setup's other

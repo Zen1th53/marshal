@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"sync"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
@@ -16,10 +15,16 @@ import (
 	"github.com/Zen1th53/marshal/internal/buildversion"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/ratelimit"
+	"github.com/Zen1th53/marshal/internal/sessionmcp"
 )
 
 // NewScopedServer creates a local MCP server with a fixed role and worker lease binding.
 func NewScopedServer(runtime *app.Runtime, role, workerTaskID string) *Server {
+	return NewScopedServerContext(context.Background(), runtime, role, workerTaskID)
+}
+
+// NewScopedServerContext bounds the lookup that captures a worker's binding.
+func NewScopedServerContext(ctx context.Context, runtime *app.Runtime, role, workerTaskID string) *Server {
 	server := &Server{
 		runtime:            runtime,
 		rateLimiter:        ratelimit.NewRateLimiter(50, 100, 10*time.Minute),
@@ -29,7 +34,7 @@ func NewScopedServer(runtime *app.Runtime, role, workerTaskID string) *Server {
 		scopedKnowledge:    true,
 	}
 	if role == "worker" {
-		server.workerBinding, server.workerBindingErr = runtime.BindWorkerKnowledge(context.Background(), workerTaskID)
+		server.workerBinding, server.workerBindingErr = runtime.BindWorkerKnowledge(ctx, workerTaskID)
 	}
 	return server
 }
@@ -50,7 +55,6 @@ func (s *Server) ServeStdio(ctx context.Context, in io.Reader, out io.Writer) er
 	}
 	scanner := bufio.NewScanner(in)
 	scanner.Buffer(make([]byte, 64*1024), 16*1024*1024)
-	var outMu sync.Mutex
 
 	for scanner.Scan() {
 		select {
@@ -71,9 +75,9 @@ func (s *Server) ServeStdio(ctx context.Context, in io.Reader, out io.Writer) er
 				Error:   &rpcErr{Code: -32700, Message: "Parse error: " + err.Error()},
 			}
 			data, _ := json.Marshal(resp)
-			outMu.Lock()
-			_, _ = out.Write(append(data, '\n'))
-			outMu.Unlock()
+			if err := sessionmcp.WriteStdio(ctx, out, append(data, '\n')); err != nil {
+				return err
+			}
 			continue
 		}
 
@@ -94,18 +98,12 @@ func (s *Server) ServeStdio(ctx context.Context, in io.Reader, out io.Writer) er
 			return ctx.Err()
 		}
 		if err == nil {
-			outMu.Lock()
-			n, writeErr := out.Write(append(data, '\n'))
-			outMu.Unlock()
-			if nativePlanningContextRequest(req) && (writeErr != nil || n != len(data)+1) {
+			err = sessionmcp.WriteStdio(ctx, out, append(data, '\n'))
+		}
+		if err != nil {
+			if nativePlanningContextRequest(req) {
 				s.abortNativePlanningDelivery(req, resp)
-				if writeErr != nil {
-					return writeErr
-				}
-				return io.ErrShortWrite
 			}
-		} else if nativePlanningContextRequest(req) {
-			s.abortNativePlanningDelivery(req, resp)
 			return err
 		}
 
@@ -119,6 +117,8 @@ func (s *Server) handleStdioRequest(ctx context.Context, req jsonRPCRequest) jso
 		ID:      req.ID,
 	}
 	if s.workerCaller != nil && req.Method != "tools/call" {
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
 		if s.workerValidate == nil || s.workerValidate(ctx) != nil {
 			resp.Error = &rpcErr{Code: -32000, Message: "worker host binding is no longer active"}
 			return resp
@@ -166,6 +166,11 @@ func (s *Server) handleStdioRequest(ctx context.Context, req jsonRPCRequest) jso
 		if err := json.Unmarshal(req.Params, &params); err != nil {
 			resp.Error = &rpcErr{Code: -32602, Message: "Invalid params: " + err.Error()}
 			return resp
+		}
+		if isKnowledgeTool(params.Name) || params.Name == "memory_recall" {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
+			defer cancel()
 		}
 		caller := s.defaultCaller()
 		if s.role == "session" {

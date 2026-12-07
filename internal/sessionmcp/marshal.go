@@ -58,8 +58,7 @@ func ConfigureMarshal(provider, root string, args, env []string) ([]string, []st
 			}
 			binary, serverArgs, cleanup = "/usr/bin/nc", []string{"-U", socket}, closeRelay
 		}
-		data, _ := json.Marshal(serverArgs)
-		flags := []string{"-c", fmt.Sprintf("mcp_servers.marshal.command=%q", binary), "-c", "mcp_servers.marshal.args=" + string(data)}
+		flags := CodexServerFlags(binary, serverArgs)
 		at := len(args)
 		if at > 0 {
 			at--
@@ -100,5 +99,15 @@ func ConfigureMarshal(provider, root string, args, env []string) ([]string, []st
 		return args, append(out, "MARSHAL_KNOWLEDGE_MCP="+string(data)), noop, nil
 	default:
 		return nil, nil, noop, fmt.Errorf("unsupported Marshal MCP provider")
+	}
+}
+
+// CodexServerFlags configures only the Marshal server for this invocation.
+func CodexServerFlags(command string, args []string) []string {
+	data, _ := json.Marshal(args)
+	return []string{
+		"-c", fmt.Sprintf("mcp_servers.marshal.command=%q", command),
+		"-c", "mcp_servers.marshal.args=" + string(data),
+		"-c", "mcp_servers.marshal.startup_timeout_sec=8",
 	}
 }

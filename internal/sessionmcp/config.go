@@ -87,8 +87,7 @@ func Configure(ctx context.Context, provider string, args, env []string) ([]stri
 		b.env = []string{"MARSHAL_KNOWLEDGE_MCP=" + string(command)}
 		env = append(env, b.env...)
 	case "codex":
-		data, _ := json.Marshal(serverArgs)
-		flags := []string{"-c", fmt.Sprintf("mcp_servers.marshal.command=%q", binary), "-c", "mcp_servers.marshal.args=" + string(data)}
+		flags := CodexServerFlags(binary, serverArgs)
 		if len(args) > 0 && args[len(args)-1] == "-" {
 			prefix := append([]string(nil), args[:len(args)-1]...)
 			args = append(append(prefix, flags...), "-")
