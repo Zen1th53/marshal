@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.6.2
+
+### Added
+
+- **Web Board:** review evidence (verdict, reasons, checks, files, tinted diff) in the task drawer; System, Dark and Light themes.
+
+### Changed
+
+- **Web Board:** Home groups the conversation; Memory shows records beside details; Architecture hides idle controls and keeps status filters in one menu; the demo board and browser smoke cover the current pages.
+
 ## 0.6.1
 
 ### Fixed

@@ -18,10 +18,15 @@ class Element {
 const nodes=new Map(), events={};const $=id=>{if(!nodes.has(id))nodes.set(id,new Element('div'));return nodes.get(id);};
 const document={createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag),addEventListener:(k,f)=>events[k]=f};
 const source=fs.readFileSync('page/app.js','utf8');
+const html=fs.readFileSync('page/index.html','utf8');
 const context=vm.createContext({document,$,Set,setTimeout,window:{innerWidth:320,innerHeight:500,addEventListener(){}},evGet:()=>Promise.resolve({ok:true,d:{}})});
 vm.runInContext(source.slice(source.indexOf('  // ---- Accepted architecture workspace'),source.indexOf('  // ---- Architecture ---')),context);
 context.snapshot={notice:'HEAD',layouts:{architecture:{width:1200,height:700,nodes:[{id:'api',x:10,y:10,width:200,height:100}],edges:[]}}, findings:{api:[{title:'<script>unsafe</script>',severity:'error',source:'conformance',status:'open',evidence:'api.go:3'}]},areas:{}};
 vm.runInContext('awSnapshot=snapshot;awDraw()',context);
+assert.match(html, /id="aw-toolbar"[^>]* hidden/);
+assert.equal($('aw-toolbar').hidden,false,'toolbar appears when the diagram is available');
+assert.equal($('aw-lifecycle').hidden,true,'lifecycle picker is only useful in Logic mode');
+assert.match(html, /id="aw-load" class="ghost"/);
 // No live check: no badge. A drifted workspace shows its state and reason,
 // and no state ever reads as verified.
 assert.equal($('aw-drift').hidden,true,'badge shown without a check');
@@ -59,9 +64,12 @@ assert.equal($('aw-revision-text').textContent,'The code moved on from the accep
 assert.equal($('aw-revision-acts').children.length,0,'a button with no action offered');
 vm.runInContext('awSyncCap={op:"team/architecture.sync",target:{kind:"team",id:"architecture"}};awDraw()',context);
 assert.deepEqual(offered,[['team/architecture.sync','Review generated revision','review']]);
+assert.equal($('aw-revision-acts').children[0].className,'primary');
 offered.length=0;context.snapshot.drift.revision={new_uses:2,unused:1};vm.runInContext('awDraw()',context);
 assert.ok($('aw-revision-text').textContent.includes("2 uses of another part are not allowed by the accepted architecture. That is your decision, not Marshal's: allow them in the revision, or return the change to the worker."),$('aw-revision-text').textContent);
 assert.deepEqual(offered,[['team/architecture.sync','List the new uses','review'],['team/architecture.sync','Allow them and review generated revision','allow']]);
+assert.equal($('aw-revision-acts').children[0].className,'primary','inspect the new uses first');
+assert.notEqual($('aw-revision-acts').children[1].className,'primary','allowing new uses is secondary');
 offered.length=0;context.snapshot.drift.revision={adoption:true};vm.runInContext('awDraw()',context);
 assert.ok($('aw-revision-text').textContent.startsWith('This architecture was accepted before Marshal held architectures to exact ownership.'),$('aw-revision-text').textContent);
 assert.deepEqual(offered,[['team/architecture.sync','Review generated revision','review']]);
@@ -222,8 +230,14 @@ assert.equal(opened,true);
 
 $("aw-kind-functions").onclick();assert.equal(vm.runInContext("awKind",context),"functions");assert.equal($("aw-kind-functions").attrs["aria-pressed"],"true");
 $("aw-kind-all").onclick();
-$("aw-status-verified").onclick();assert.equal(vm.runInContext("awStatus",context),"verified");assert.equal($("aw-status-open").attrs["aria-pressed"],"false");
-$("aw-status-all").onclick();
+const statusSelect=html.match(/<select id="aw-status">([\s\S]*?)<\/select>/);
+assert.ok(statusSelect,'a single status select replaces the status pills');
+const statusValues=[...statusSelect[1].matchAll(/<option value="([^"]*)"/g)].map(m=>m[1]);
+assert.deepEqual(statusValues,['','open','planned','fixing','fixed','verified','works','partial','stub','dead','unknown']);
+for (const value of [...statusValues.slice(1), '']) {
+ const select=$('aw-status');select.value=value;select.onchange();
+ assert.equal(vm.runInContext('awStatus',context),value);
+}
 // Frozen revisions expose evidence and suppress all owner mutation controls.
 context.snapshot.read_only=true;
 context.snapshot.baseline={commit:'abc123',dirty_digest:'clean',build_tags:[]};
@@ -240,6 +254,7 @@ context.snapshot={notice:'logic',layouts:{architecture:{width:900,height:300,nod
 vm.runInContext('awSnapshot=snapshot;awMode="hybrid";awOnly=false;awSeverity="";awSearch="";awStatus="";awDraw()',context);
 $('aw-views').children[0].children[0].children[1].children[0].onclick({stopPropagation(){}});
 assert.equal(vm.runInContext('awMode',context),'logic');
+assert.equal($('aw-lifecycle').hidden,false);
 assert.equal($('aw-views').children[0].children[0].attrs.width,1400);
 for (const [view,key] of [['lanes','step'],['machine','state'],['machine','transition']]) {
  context.view=view;vm.runInContext('awLogicView=view;awDraw()',context);

@@ -244,6 +244,13 @@ func TestPageIsSelfContained(t *testing.T) {
 		// SVG arrowheads reference definitions in the same document; they do not
 		// load external resources. Keep rejecting every other url() reference.
 		s = regexp.MustCompile(`url\(#aw-arrow-`).ReplaceAllString(s, "local-arrow(")
+		// Only the theme preference belongs in storage shared across tabs.
+		if name == "page/app.js" {
+			s = strings.NewReplacer(
+				`localStorage.getItem("marshal-board-theme")`, "",
+				`localStorage.setItem("marshal-board-theme", setting.value)`, "",
+			).Replace(s)
+		}
 		for _, bad := range []string{`src="http`, `href="http`, "src='http", "//cdn", "googleapis", "@import", "url(", "innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function", "localStorage"} {
 			if strings.Contains(s, bad) {
 				t.Errorf("%s contains %q", name, bad)

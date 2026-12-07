@@ -46,6 +46,13 @@
   <a id="you-pill" class="pill" href="#home"><span class="lbl">From you</span> <span id="you">–</span></a>
   <span class="grow"></span>
   <span id="t-live" class="chip tone-muted" role="status" aria-live="polite">connecting…</span>
+  <label class="theme-picker">Theme
+    <select id="theme">
+      <option value="system">System</option>
+      <option value="dark">Dark</option>
+      <option value="light">Light</option>
+    </select>
+  </label>
   <time id="t-clock" class="clock"></time>
   <a class="gear" href="#settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg></a>
 </header>
@@ -101,24 +108,42 @@
     </section>
 
     <p id="now" class="now">Connecting to the Board…</p>
+    <section id="choose-work-mode" class="panel" aria-labelledby="h-work-mode" hidden>
+      <h2 id="h-work-mode">Choose how to run your first goal</h2>
+      <div id="work-mode-options" class="mode-options"></div>
+    </section>
+    <div id="home-empty" class="empty" hidden></div>
+
+    <section id="conversation" class="panel" aria-label="Conversation with the Marshal">
+      <!-- The last message is scrubbed and capped by the server. -->
+      <div id="marshal-says" class="says" hidden>
+        <h2 class="lbl">The Marshal says</h2>
+        <p id="says-text" class="saystext"></p>
+        <p id="says-more" class="muted" hidden>Read the rest in the terminal chat.</p>
+        <p id="says-meta" class="muted"></p>
+      </div>
+      <div class="say">
+        <label for="say-text" class="lbl">Tell the Marshal</label>
+        <select id="say-scope" aria-label="What the message is about" hidden></select>
+        <div class="sayrow">
+          <textarea id="say-text" rows="2" placeholder="Write a message…" maxlength="2000"></textarea>
+          <button id="say-send" type="button" class="send">Send</button>
+        </div>
+      </div>
+    </section>
+
     <p id="execution-mode" class="muted" hidden></p>
     <p id="nums" class="nums"></p>
     <div id="home-bar-row" class="barrow" hidden>
       <div id="home-bar" class="bar" role="progressbar" aria-label="Tasks merged" aria-valuemin="0" aria-valuemax="100"><span></span></div>
     </div>
-    <div id="choose-work-mode" class="acts" hidden></div>
-    <div id="home-empty" class="empty" hidden></div>
-
     <ul id="sum-cards" class="sumcards" aria-label="Summary"></ul>
 
-    <!-- The Marshal's last chat turn to the owner: its prose only, scrubbed
-         and capped by the server. -->
-    <section id="marshal-says" class="panel says" aria-labelledby="h-says" hidden>
-      <h2 id="h-says" class="lbl">The Marshal says</h2>
-      <p id="says-text" class="saystext"></p>
-      <p id="says-empty" class="muted">The Marshal has not written to you yet.</p>
-      <p id="says-more" class="muted" hidden>Cut short here: read the rest in the terminal chat.</p>
-      <p id="says-meta" class="muted"></p>
+    <section id="home-latest" class="latest" aria-labelledby="h-latest" hidden>
+      <h2 id="h-latest" class="lbl">Latest</h2>
+      <ol id="latest" class="events"></ol>
+      <p id="latest-empty" class="muted" hidden>Nothing has happened yet.</p>
+      <p><a href="#activity">All activity</a></p>
     </section>
 
     <!-- Retained evidence: read on demand, plain text only. -->
@@ -128,22 +153,6 @@
       <button id="ev-load" type="button">Show run details</button>
       <p id="ev-status" class="muted" role="status" aria-live="polite"></p>
       <div id="ev-body"></div>
-    </section>
-
-    <div class="say">
-      <label for="say-text" class="lbl">Tell the Marshal</label>
-      <select id="say-scope" aria-label="What the message is about" hidden></select>
-      <div class="sayrow">
-        <textarea id="say-text" rows="2" placeholder="Tell the Marshal…" maxlength="2000"></textarea>
-        <button id="say-send" type="button" class="send">Send</button>
-      </div>
-    </div>
-
-    <section id="home-latest" class="latest" aria-labelledby="h-latest" hidden>
-      <h2 id="h-latest" class="lbl">Latest</h2>
-      <ol id="latest" class="events"></ol>
-      <p id="latest-empty" class="muted" hidden>Nothing has happened yet.</p>
-      <p><a href="#activity">All activity</a></p>
     </section>
   </section>
 
@@ -171,6 +180,11 @@
           <div id="dr-acts" class="acts"></div>
           <div id="work-confirm" role="status"></div>
           <p id="dr-note" class="muted"></p>
+          <section id="dr-evidence" aria-labelledby="dr-evidence-title" hidden>
+            <h3 id="dr-evidence-title" class="lbl">Review evidence</h3>
+            <p id="dr-evidence-status" class="muted" role="status"></p>
+            <div id="dr-evidence-body"></div>
+          </section>
         </aside>
       </div>
     </div>
@@ -199,13 +213,16 @@
   <!-- Architecture -->
   <section id="s-architecture" class="sect" aria-labelledby="h-arch" hidden>
     <div class="sect-head"><h1 id="h-arch">Architecture</h1></div>
+    <div id="ar-acts" class="acts"></div>
     <section class="panel" aria-label="NOW architecture diagram">
       <h2>NOW architecture diagram</h2>
-      <div class="aw-toolbar">
+      <div id="aw-revision-offer" class="aw-revision" hidden><p id="aw-revision-text"></p><div id="aw-revision-acts" class="acts"></div></div>
+      <div id="architecture-confirm" role="status"></div>
+      <div id="aw-toolbar" class="aw-toolbar" hidden>
         <label>Mode <select id="aw-mode"><option value="technical">Technical</option><option value="logic">Logic</option><option value="hybrid">Hybrid</option></select></label>
-        <label>Lifecycle <select id="aw-logic-view"></select></label>
+        <label id="aw-lifecycle" hidden>Lifecycle <select id="aw-logic-view"></select></label>
         <label>Revision <select id="aw-revision"><option value="">Current workspace</option></select></label>
-        <button id="aw-load" class="primary" type="button">Refresh diagram</button>
+        <button id="aw-load" class="ghost" type="button">Refresh diagram</button>
         <div class="filters" role="group" aria-label="Finding severity">
           <button id="aw-severity-all" type="button" aria-pressed="true">All</button>
           <button id="aw-severity-error" type="button" aria-pressed="false">Error</button>
@@ -214,22 +231,35 @@
         </div>
         <div class="filters">
           <div class="aw-filter-group" role="group" aria-label="Kind"><span class="aw-filter-label">Kind</span><button id="aw-kind-all" type="button" aria-pressed="true">All</button><button id="aw-kind-problems" type="button" aria-pressed="false">Problems</button><button id="aw-kind-functions" type="button" aria-pressed="false">Functions</button></div>
-          <div class="aw-filter-group" role="group" aria-label="Status"><span class="aw-filter-label">Status</span><button id="aw-status-all" type="button" aria-pressed="true">All</button><button id="aw-status-open" type="button" aria-pressed="false">Open</button><button id="aw-status-planned" type="button" aria-pressed="false">Planned</button><button id="aw-status-fixing" type="button" aria-pressed="false">Fixing</button><button id="aw-status-fixed" type="button" aria-pressed="false">Fixed</button><button id="aw-status-verified" type="button" aria-pressed="false">Verified</button><button id="aw-status-works" type="button" aria-pressed="false">Works</button><button id="aw-status-partial" type="button" aria-pressed="false">Partial</button><button id="aw-status-stub" type="button" aria-pressed="false">Stub</button><button id="aw-status-dead" type="button" aria-pressed="false">Dead</button><button id="aw-status-unknown" type="button" aria-pressed="false">Unknown</button></div>
-          <label>Search <input id="aw-search" type="search" placeholder="Findings, functions, members"></label>
+          <label>Status <select id="aw-status">
+            <option value="">All statuses</option>
+            <optgroup label="Findings">
+              <option value="open">Open</option>
+              <option value="planned">Planned</option>
+              <option value="fixing">Fixing</option>
+              <option value="fixed">Fixed</option>
+              <option value="verified">Verified</option>
+            </optgroup>
+            <optgroup label="Functions">
+              <option value="works">Works</option>
+              <option value="partial">Partial</option>
+              <option value="stub">Stub</option>
+              <option value="dead">Dead</option>
+              <option value="unknown">Unknown</option>
+            </optgroup>
+          </select></label>
+          <label>Search <input id="aw-search" type="search"></label>
         </div>
         <div class="filters"><button id="aw-only" type="button" aria-pressed="false">Only problem places</button></div>
       </div>
       <p id="aw-drift" class="aw-drift" role="status" hidden></p>
       <p id="aw-grouping" class="aw-grouping" hidden></p>
-      <div id="aw-revision-offer" class="aw-revision" hidden><p id="aw-revision-text"></p><div id="aw-revision-acts" class="acts"></div></div>
       <p id="aw-notice" role="status"></p>
-      <p id="aw-help" class="muted">Wheel scrolls · Shift+wheel scrolls sideways · Ctrl or ⌘+wheel or pinch zooms · drag to pan · click an element for its details · arrows pan, + and − zoom, 0 fits, 1 is 100% · Esc clears</p>
-      <div id="architecture-confirm" role="status"></div>
-      <details><summary>Revision baseline, coverage and evidence</summary><div id="aw-evidence"></div></details>
+      <p id="aw-help" class="muted" hidden>Wheel scrolls · Shift+wheel scrolls sideways · Ctrl or ⌘+wheel or pinch zooms · drag to pan · click an element for its details · arrows pan, + and − zoom, 0 fits, 1 is 100% · Esc clears</p>
+      <details id="aw-evidence-panel" hidden><summary>Revision baseline, coverage and evidence</summary><div id="aw-evidence"></div></details>
         <div id="aw-views"></div>
     </section>
     <dl id="ar-facts" class="kv big"></dl>
-    <div id="ar-acts" class="acts"></div>
     <div id="ar-open" class="acts"></div>
     <p id="ar-note" class="muted"></p>
     <section id="ar-parts" class="panel" aria-labelledby="h-parts" hidden>
@@ -240,35 +270,38 @@
 
   <!-- Memory -->
   <section id="s-memory" class="sect" aria-labelledby="h-memory" hidden>
-    <div class="sect-head"><h1 id="h-memory">Memory</h1><span id="mem-sum" class="muted"></span></div>
-    <p id="mem-counts" class="muted" role="status"></p>
+    <h1 id="h-memory">Memory</h1>
+    <div id="mem-counts" role="status"></div>
     <p id="mem-warn" class="tone-warn" role="alert" hidden></p>
-    <section class="panel" aria-label="Project memory">
-      <div class="mem-toolbar">
-        <div id="mem-cats" class="filters" role="group" aria-label="Category"></div>
-        <label>View <select id="mem-view">
-          <option value="active">Active</option>
-          <option value="awaiting">Awaiting confirmation</option>
-          <option value="candidate">Candidates</option>
-          <option value="confirmed">Confirmed</option>
-          <option value="all">All</option>
-        </select></label>
-        <label>Search <input id="mem-search" type="search" maxlength="256" placeholder="Title or text"></label>
-        <button id="mem-reload" class="ghost" type="button">Refresh</button>
-      </div>
-      <p id="mem-notice" role="status"></p>
-      <ul id="mem-list" class="mem-list" aria-label="Memory records"></ul>
-      <p id="mem-empty" class="empty" hidden>No memory matches this view.</p>
-      <div class="acts"><button id="mem-more" class="ghost" type="button" hidden>More</button></div>
-    </section>
-    <section id="mem-detail" class="panel" aria-labelledby="mem-title" hidden>
-      <h2 id="mem-title"></h2>
-      <p id="mem-badges"></p>
-      <pre id="mem-body" class="mem-body"></pre>
-      <dl id="mem-prov" class="kv"></dl>
-      <div id="mem-acts" class="acts"></div>
-      <div id="mem-form" class="mem-form"></div>
-    </section>
+    <div class="memory-grid">
+      <section class="panel" aria-label="Project memory">
+        <div class="mem-toolbar">
+          <div id="mem-cats" class="filters" role="group" aria-label="Category"></div>
+          <label>View <select id="mem-view">
+            <option value="active">Active</option>
+            <option value="awaiting">Awaiting confirmation</option>
+            <option value="candidate">Candidates</option>
+            <option value="confirmed">Confirmed</option>
+            <option value="all">All</option>
+          </select></label>
+          <label>Search <input id="mem-search" type="search" maxlength="256" placeholder="Title or text"></label>
+          <button id="mem-reload" class="ghost" type="button">Refresh</button>
+        </div>
+        <p id="mem-notice" role="status"></p>
+        <ul id="mem-list" class="mem-list" aria-label="Memory records"></ul>
+        <p id="mem-empty" class="empty" hidden></p>
+        <div class="acts"><button id="mem-more" class="ghost" type="button" hidden>More</button></div>
+      </section>
+      <section id="mem-detail" class="panel" aria-labelledby="mem-title" hidden>
+        <h2 id="mem-title" tabindex="-1"></h2>
+        <p id="mem-badges"></p>
+        <pre id="mem-body" class="mem-body"></pre>
+        <dl id="mem-prov" class="kv"></dl>
+        <div id="mem-acts" class="acts"></div>
+        <div id="mem-form" class="mem-form"></div>
+      </section>
+      <p id="mem-prompt" class="empty" hidden>Select a record to read it.</p>
+    </div>
     <div id="memory-confirm" role="status"></div>
   </section>
 
@@ -332,7 +365,6 @@
       <h2 id="h-notyet" class="lbl">In the terminal Board only, for now</h2>
       <ul id="set-notyet" class="plain muted">
         <li>Changing machine and user preferences</li>
-        <li>Raw error text, MCP failure details and worker evidence</li>
         <li>The security and verify views</li>
       </ul>
     </section>

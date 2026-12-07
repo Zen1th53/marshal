@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "eb7c8ee70833c96aa95ad22d17606a7132ac4876d139b920c03f38bb3ec62ae2",
-      "bytes": 117214
+      "sha256": "e5293b9a8300340152bf8317492276456f59b8b9842eb2710380cd76d81baac3",
+      "bytes": 117594
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -546,8 +546,8 @@
     },
     {
       "path": "docs/features.yaml",
-      "sha256": "cf71f7bc32dd643fb0538f06cc2be8c27d57c36c03a7565597d2f2e503d63a45",
-      "bytes": 167835
+      "sha256": "9695d5906ea4c7c1ab12fec8ad5731256b761226762cb44ba17e3f77d2325a7e",
+      "bytes": 168915
     },
     {
       "path": "docs/getting-started.md",
@@ -19461,8 +19461,8 @@
     },
     {
       "path": "internal/webboard/demo_test.go",
-      "sha256": "19898d6754ea42ebf3b5023adeaefe9ea68e55622a218b851ec672df1032ac7b",
-      "bytes": 4878
+      "sha256": "37a702a6ef670aafc579a055ad9eebe0f18facc424cd07a4b93286962b7cc1e6",
+      "bytes": 19054
     },
     {
       "path": "internal/webboard/details.go",
@@ -19481,8 +19481,8 @@
     },
     {
       "path": "internal/webboard/fixture_test.go",
-      "sha256": "c72055098aad9f81f274bcf28b5d027ff2566ab20c6ee5a1c224852b4417d5e4",
-      "bytes": 18108
+      "sha256": "efb6d68c3b96d81dcf2cf29edd4d3465b23ab884f1a254561fa682fd314afa26",
+      "bytes": 26926
     },
     {
       "path": "internal/webboard/frame.go",
@@ -19511,18 +19511,18 @@
     },
     {
       "path": "internal/webboard/page/app.css",
-      "sha256": "cb03302e66cf208dbe7467f8b78a4b721586ab32fef8c2ee9e94bdd7c6515686",
-      "bytes": 35707
+      "sha256": "71f80d6b10f2076919c2c306b639c965a39c070382c8085743f8c415d7702cf1",
+      "bytes": 38642
     },
     {
       "path": "internal/webboard/page/app.js",
-      "sha256": "12c45bca33db5ff1b354bcff9244e551721d1eb1237be14297a8b413f2d6c8da",
-      "bytes": 164864
+      "sha256": "e4b15d0006ac914795f9fb84d2c436f553d91bd7f70b2b2af3f90bc1f4e1c58d",
+      "bytes": 170958
     },
     {
       "path": "internal/webboard/page/index.html",
-      "sha256": "6cfbf479feeec9c6b632f53f5ba597e682f9cc2421849222fcc47df98d67e0fb",
-      "bytes": 20536
+      "sha256": "b8adb699fc072285ef76a6e2741a8ce2a0d2c67561c4e2d74450b1a30b82566c",
+      "bytes": 20983
     },
     {
       "path": "internal/webboard/page_visibility_test.go",
@@ -19536,8 +19536,8 @@
     },
     {
       "path": "internal/webboard/server_test.go",
-      "sha256": "c381d56b5481fc329d7ca52e5cde2c4d818c9ee1adeb9e8cd1863e9f1ea5f516",
-      "bytes": 13860
+      "sha256": "1b78b4fa7fbf3c5aadae28a1719f50c2ca0c56dda1686990c2236d2b513d20c9",
+      "bytes": 14132
     },
     {
       "path": "internal/webboard/settings.go",
@@ -19561,8 +19561,8 @@
     },
     {
       "path": "internal/webboard/testdata/architecture.cjs",
-      "sha256": "c0cc61134e3b9a757709730e27efccaa535cb0dfdbc06a751e3c3c27d55966ee",
-      "bytes": 37247
+      "sha256": "f921c9feca0b9e07c93b3eeb666b720096c8db5e4086c1b9cef619e6422f91c3",
+      "bytes": 38265
     },
     {
       "path": "internal/webboard/testdata/card.cjs",
@@ -19581,8 +19581,8 @@
     },
     {
       "path": "internal/webboard/testdata/home-work.cjs",
-      "sha256": "446f59fd2716ab51f448bc1daa20654d3967af3f4a28080ff43118d1088f7a3d",
-      "bytes": 10823
+      "sha256": "4bc594493f32ef124c3e9e946f4dfe69fe2da8162dd03b6a1324b9c2431bd302",
+      "bytes": 23356
     },
     {
       "path": "internal/webboard/testdata/liveness.cjs",
@@ -20245,6 +20245,11 @@
       "bytes": 1811
     },
     {
+      "path": "release/RELEASE_NOTES_0.6.2.md",
+      "sha256": "cd68fcd42cadc48fe9a4eaaddd135e22d2cf1a7c96733d558f663b98a7673ec2",
+      "bytes": 1103
+    },
+    {
       "path": "release/archive/RELEASE_NOTES_0.0.2.md",
       "sha256": "60da76751a5ad983b797e0ecae6816bdd0b60286c8d6ab508211c0a754d3bbf0",
       "bytes": 2823
@@ -20726,8 +20731,8 @@
     },
     {
       "path": "tools/e2e/webboard_smoke.mjs",
-      "sha256": "6ae6f5970d1cd6a4ecd7e71bec9fb713dc16fe87ae594ddc9aff41c09b9bb8df",
-      "bytes": 26104
+      "sha256": "ad476012eee432323b214a0cfd55db6a865891b287226b3a891a5c1de38916ae",
+      "bytes": 14517
     },
     {
       "path": "tools/effect-inventory/detection.go",
