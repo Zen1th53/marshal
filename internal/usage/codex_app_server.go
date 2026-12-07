@@ -1,0 +1,268 @@
+package usage
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
+)
+
+const (
+	codexAppServerTimeout = 5 * time.Second
+	maxWindowMinutes      = int64((1<<63 - 1) / time.Minute)
+)
+
+// ReadCodexAppServer reads quota for codexHome, falling back to that home's
+// session log if the quota request fails. An empty home uses the default
+// CLI configuration, including CODEX_HOME.
+func ReadCodexAppServer(ctx context.Context, codexHome string) Quota {
+	return readCodexAppServer(ctx, codexHome, time.Now)
+}
+
+func readCodexAppServer(ctx context.Context, codexHome string, clock func() time.Time) Quota {
+	readAt := clock()
+	home := strings.TrimSpace(codexHome)
+	var err error
+	if home == "" {
+		home, _, err = providerspec.Must("codex").StateDir(nil)
+	}
+	q := Quota{Provider: "codex", Account: codexHome, From: "codex app-server", ReadAt: readAt}
+	if err != nil {
+		q.Reason, q.Err = ReasonNotReported, "Codex home could not be found"
+		return q
+	}
+	home, err = filepath.Abs(home)
+	if err != nil {
+		q.Reason, q.Err = ReasonNotReported, "Codex home could not be resolved"
+		return q
+	}
+
+	if os.Getenv("MARSHAL_NO_USAGE_PROBES") == "" {
+		var result codexRateLimitsResponse
+		result, err = fetchCodexRateLimits(ctx, home)
+		if err == nil {
+			q.AsOf = clock()
+			q.Windows, q.Known, q.Reason = result.windows(q.AsOf)
+			return q
+		}
+	}
+	q = readCodex(clock(), filepath.Join(home, "sessions"))
+	q.Account, q.ReadAt = codexHome, readAt
+	if !q.Known && err != nil {
+		q.Err = err.Error()
+	}
+	return q
+}
+
+func fetchCodexRateLimits(ctx context.Context, home string) (codexRateLimitsResponse, error) {
+	var result codexRateLimitsResponse
+	ctx, cancel := context.WithTimeout(ctx, codexAppServerTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "codex", "app-server")
+	if cmd.Err != nil {
+		return result, errors.New("Codex executable was not found on PATH")
+	}
+	cmd.Env = append(os.Environ(), "CODEX_HOME="+home)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		if errors.Is(err, syscall.ESRCH) {
+			return os.ErrProcessDone
+		}
+		return err
+	}
+	cmd.WaitDelay = 100 * time.Millisecond
+
+	// Own both pipes so cancellation can unblock the protocol even if another
+	// process inherited the server descriptors.
+	serverInput, input, err := os.Pipe()
+	if err != nil {
+		return result, errors.New("Could not open Codex app-server pipes")
+	}
+	defer serverInput.Close()
+	defer input.Close()
+	output, serverOutput, err := os.Pipe()
+	if err != nil {
+		return result, errors.New("Could not open Codex app-server pipes")
+	}
+	defer output.Close()
+	defer serverOutput.Close()
+	cmd.Stdin, cmd.Stdout = serverInput, serverOutput
+	cleanup, err := workerlaunch.Start(cmd)
+	if err != nil {
+		return result, errors.New("Could not start Codex app-server")
+	}
+	defer cleanup()
+	_ = serverInput.Close()
+	_ = serverOutput.Close()
+	stop := context.AfterFunc(ctx, func() {
+		_ = input.Close()
+		_ = output.Close()
+	})
+	defer func() {
+		_ = input.Close()
+		_ = cmd.Cancel()
+		_ = cmd.Wait()
+		stop()
+	}()
+
+	data, err := readCodexRateLimits(input, output)
+	switch {
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return result, errors.New("Codex app-server quota read timed out")
+	case ctx.Err() != nil:
+		return result, errors.New("Codex app-server quota read was canceled")
+	case err != nil:
+		return result, err
+	}
+	if json.Unmarshal(data, &result) != nil || (result.RateLimits == nil && len(result.ByLimitID) == 0) {
+		return result, errors.New("Codex app-server returned an invalid quota report")
+	}
+	return result, nil
+}
+
+func readCodexRateLimits(input io.Writer, output io.Reader) (json.RawMessage, error) {
+	const initialize = "{\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"marshal\",\"version\":\"1\"}}}\n"
+	const read = "{\"method\":\"initialized\"}\n" +
+		"{\"id\":2,\"method\":\"account/rateLimits/read\",\"params\":{\"excludeResetCreditDetails\":true}}\n"
+	scanner := bufio.NewScanner(output)
+	scanner.Buffer(make([]byte, 4096), 1<<20)
+	if _, err := io.WriteString(input, initialize); err != nil {
+		return nil, errors.New("Could not initialize Codex app-server")
+	}
+	if _, ok := codexRPCResult(scanner, "1"); !ok {
+		return nil, errors.New("Could not initialize Codex app-server")
+	}
+	if _, err := io.WriteString(input, read); err != nil {
+		return nil, errors.New("Codex app-server quota request failed")
+	}
+	if result, ok := codexRPCResult(scanner, "2"); ok {
+		return result, nil
+	}
+	return nil, errors.New("Codex app-server quota request failed")
+}
+
+func codexRPCResult(scanner *bufio.Scanner, id string) (json.RawMessage, bool) {
+	for scanner.Scan() {
+		var reply struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+			Result json.RawMessage `json:"result"`
+			Error  json.RawMessage `json:"error"`
+		}
+		if json.Unmarshal(scanner.Bytes(), &reply) != nil {
+			return nil, false
+		}
+		if reply.Method == "" && string(reply.ID) == id {
+			return reply.Result, len(reply.Result) > 0 && string(reply.Result) != "null" &&
+				(len(reply.Error) == 0 || string(reply.Error) == "null")
+		}
+	}
+	return nil, false
+}
+
+type codexRateLimitsResponse struct {
+	RateLimits *codexRateLimitSnapshot           `json:"rateLimits"`
+	ByLimitID  map[string]codexRateLimitSnapshot `json:"rateLimitsByLimitId"`
+}
+
+type codexRateLimitSnapshot struct {
+	LimitID   string              `json:"limitId"`
+	LimitName string              `json:"limitName"`
+	Primary   *codexAppRateWindow `json:"primary"`
+	Secondary *codexAppRateWindow `json:"secondary"`
+}
+
+type codexAppRateWindow struct {
+	UsedPercent *float64 `json:"usedPercent"`
+	Minutes     int64    `json:"windowDurationMins"`
+	ResetsAt    int64    `json:"resetsAt"`
+}
+
+func (r codexRateLimitsResponse) windows(now time.Time) ([]Window, bool, string) {
+	buckets := maps.Clone(r.ByLimitID)
+	if buckets == nil {
+		buckets = make(map[string]codexRateLimitSnapshot)
+	}
+	if legacy := r.RateLimits; legacy != nil {
+		id := legacy.LimitID
+		if id == "" {
+			id = "codex"
+		}
+		bucket := buckets[id]
+		if bucket.Primary == nil {
+			bucket.Primary = legacy.Primary
+		}
+		if bucket.Secondary == nil {
+			bucket.Secondary = legacy.Secondary
+		}
+		if bucket.LimitName == "" {
+			bucket.LimitName = legacy.LimitName
+		}
+		buckets[id] = bucket
+	}
+	var windows []Window
+	known := false
+	reason := ReasonNotReported
+	for _, id := range slices.Sorted(maps.Keys(buckets)) {
+		bucket := buckets[id]
+		name := ""
+		if id != "codex" {
+			name = strings.TrimSpace(bucket.LimitName)
+			if name == "" {
+				name = id
+			}
+		}
+		for i, raw := range []*codexAppRateWindow{bucket.Primary, bucket.Secondary} {
+			if raw == nil {
+				continue
+			}
+			label := []string{"primary", "secondary"}[i]
+			window, why := raw.window(now, label)
+			if name != "" {
+				window.Label = name + windowLabelSeparator + window.Label
+			}
+			windows = append(windows, window)
+			known = known || window.Known()
+			if why != "" && reason == ReasonNotReported {
+				reason = why
+			}
+		}
+	}
+	if known {
+		reason = ""
+	}
+	return windows, known, reason
+}
+
+func (r codexAppRateWindow) window(now time.Time, label string) (Window, string) {
+	w := Window{Label: label}
+	if r.Minutes > 0 && r.Minutes <= maxWindowMinutes {
+		w.Label = windowLabel(r.Minutes)
+		w.Duration = time.Duration(r.Minutes) * time.Minute
+	}
+	if r.UsedPercent == nil || r.ResetsAt <= 0 {
+		return w, ReasonMissing
+	}
+	if *r.UsedPercent < 0 || *r.UsedPercent > 100 {
+		return w, ReasonOutOfRange
+	}
+	reset := time.Unix(r.ResetsAt, 0)
+	if !reset.After(now) {
+		return w, ReasonReset
+	}
+	w.LeftPercent, w.ResetsAt = 100-*r.UsedPercent, reset
+	return w, ""
+}

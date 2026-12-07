@@ -57,3 +57,40 @@ func TestQuotaBinding(t *testing.T) {
 		t.Fatal("no known window must not bind")
 	}
 }
+
+func TestQuotaPreservesFractionalRoom(t *testing.T) {
+	for _, tc := range []struct {
+		left  float64
+		shown string
+		used  int
+	}{
+		{0, "0", 100},
+		{0.01, "<0.1", 99},
+		{0.9, "0.9", 99},
+		{1, "1.0", 99},
+		{9.8, "9.8", 91},
+		{12.5, "12", 88},
+	} {
+		w := Window{LeftPercent: tc.left}
+		if w.LeftShown() != tc.shown || w.UsedShown() != tc.used {
+			t.Errorf("%g%% left shown as %s%% left, %d%% used, want %s%% left, %d%% used", tc.left, w.LeftShown(), w.UsedShown(), tc.shown, tc.used)
+		}
+	}
+	q := Quota{Provider: "agy", Known: true, AsOf: now, Windows: []Window{
+		{Label: "Gemini 5h", LeftPercent: 1, ResetsAt: now.Add(time.Minute)},
+		{Label: "Gemini wk", LeftPercent: 0.9, ResetsAt: now.Add(time.Hour)},
+	}}
+	if w, ok := q.Binding(); !ok || w.Label != "Gemini wk" {
+		t.Fatalf("binding must compare the original percentages: %+v", w)
+	}
+	if !FamilyRoomAfter(q, "gemini-4-neon-high", now.Add(-time.Minute), now) {
+		t.Fatal("0.9% still leaves room in the family")
+	}
+	q.Windows[1].ResetsAt = now
+	if FamilyRoomAfter(q, "gemini-4-neon-high", now.Add(-time.Minute), now) {
+		t.Fatal("a reset window cannot establish room in the family")
+	}
+	if got := q.String(); got != "agy Gemini 5h 1.0% Gemini wk 0.9% left" {
+		t.Fatalf("String = %q", got)
+	}
+}

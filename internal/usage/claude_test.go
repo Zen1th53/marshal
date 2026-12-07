@@ -1,9 +1,11 @@
 package usage
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func claudeFrom(t *testing.T, name string) Quota {
@@ -91,6 +93,21 @@ func TestClaudePartialWindows(t *testing.T) {
 	q = claudeFrom(t, "out-of-range.json")
 	if !q.Known || q.Windows[0].Known() {
 		t.Fatalf("out-of-range 5h window must be unknown: %+v", q)
+	}
+}
+
+func TestClaudeConfigFutureSkew(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ".claude.json")
+	for _, skew := range []time.Duration{claudeClockSkew, claudeClockSkew + time.Millisecond} {
+		data := fmt.Appendf(nil, `{"cachedUsageUtilization":{"fetchedAtMs":%d,"utilization":{"five_hour":{"utilization":10,"resets_at":%q}}}}`,
+			now.Add(skew).UnixMilli(), now.Add(time.Hour).Format(time.RFC3339Nano))
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		q := readClaude(now, path)
+		if q.Known != (skew <= claudeClockSkew) || q.Stale {
+			t.Errorf("skew %v: %+v", skew, q)
+		}
 	}
 }
 

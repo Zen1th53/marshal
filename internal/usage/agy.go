@@ -3,6 +3,7 @@ package usage
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,12 +15,6 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
-
-// agy writes no quota figures locally and its CLI reports none, but it drops
-// a model family from `agy models` while that family's quota is spent (the
-// Gemini 4 family vanished, Flash, Claude and GPT-OSS stayed). The offer is
-// therefore the most exact thing that can be said: which families can run
-// now, and which ones that this account had before are gone.
 
 // ModelGroup is one family of models agy offers.
 type ModelGroup struct {
@@ -62,26 +57,32 @@ func parseAgyUsage(out []byte, now time.Time) []Window {
 			continue
 		}
 		pct, err := strconv.ParseFloat(strings.TrimSuffix(strings.TrimSpace(f[2]), "%"), 64)
-		if err != nil || pct < 0 || pct > 100 {
+		if err != nil || math.IsNaN(pct) || pct < 0 || pct > 100 {
 			continue
 		}
 		resets, err := time.Parse(time.RFC3339, strings.TrimSpace(f[3]))
-		if err != nil {
+		if err != nil || !resets.After(now) {
 			continue
 		}
 		group := strings.TrimSuffix(strings.TrimSpace(f[0]), " Models")
 		group = strings.TrimSuffix(group, " models")
-		kind := "wk"
-		if strings.Contains(strings.ToLower(f[1]), "five hour") {
-			kind = "5h"
-		}
-		w := Window{Label: group + " " + kind, LeftPercent: pct}
-		if resets.After(now) {
-			w.ResetsAt = resets
-		}
-		windows = append(windows, w)
+		windows = append(windows, Window{Label: agyWindowLabel(group, strings.TrimSpace(f[1])), LeftPercent: pct, ResetsAt: resets})
 	}
 	return windows
+}
+
+func agyWindowLabel(group, label string) string {
+	kind := strings.ToLower(strings.Join(strings.Fields(strings.ReplaceAll(label, "-", " ")), " "))
+	kind = strings.TrimPrefix(kind, strings.ToLower(group)+" ")
+	kind = strings.TrimSuffix(strings.TrimSuffix(kind, " remaining"), " limit")
+	switch kind {
+	case "5h", "5 hour", "five hour":
+		return group + " 5h"
+	case "wk", "week", "weekly", "7 day", "seven day":
+		return group + " wk"
+	default:
+		return group + windowLabelSeparator + label
+	}
 }
 
 // agyModelsLister runs `agy models`; tests replace it.
@@ -156,7 +157,7 @@ func AgySeenGroupsFile() string {
 }
 
 func readAgy(now time.Time, seenFile string) Quota {
-	q := Quota{Provider: "agy"}
+	q := Quota{Provider: "agy", ReadAt: now}
 	// Tests that count every provider call turn the background listing off,
 	// as they turn off the update check.
 	if os.Getenv("MARSHAL_NO_USAGE_PROBES") != "" {
@@ -207,12 +208,7 @@ func readAgy(now time.Time, seenFile string) Quota {
 			// Just read: saved for processes that must not run agy.
 			saveAgyReading(agyReadingFile(seenFile), at, windows)
 		}
-		q.Windows = windows
-		for _, w := range windows {
-			if w.Known() {
-				q.Known = true
-			}
-		}
+		q.Windows, q.Known, q.From = windows, true, "agy /usage"
 	}
 	return q
 }
@@ -231,7 +227,7 @@ func agyUsageWindows(now time.Time) ([]Window, bool, time.Time) {
 	agyUsage.Lock()
 	defer agyUsage.Unlock()
 	if !agyUsage.at.IsZero() && now.Sub(agyUsage.at) < agyOfferEvery {
-		return slices.Clone(agyUsage.windows), agyUsage.signedOut, agyUsage.at
+		return liveAgyWindows(slices.Clone(agyUsage.windows), now), agyUsage.signedOut, agyUsage.at
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -274,22 +270,23 @@ func CachedAgy(now time.Time, seenFile string) (Quota, bool) {
 	agyUsage.Lock()
 	at, windows := agyUsage.at, slices.Clone(agyUsage.windows)
 	agyUsage.Unlock()
+	windows = liveAgyWindows(windows, now)
 	if len(windows) == 0 && seenFile != "" {
 		var saved agyReading
 		if data, err := os.ReadFile(agyReadingFile(seenFile)); err == nil && json.Unmarshal(data, &saved) == nil {
-			at, windows = saved.At, saved.Windows
+			at, windows = saved.At, liveAgyWindows(saved.Windows, now)
 		}
 	}
 	if len(windows) == 0 || at.IsZero() || at.After(now) {
 		return Quota{}, false
 	}
-	q := Quota{Provider: "agy", Windows: windows, AsOf: at, Stale: now.Sub(at) >= FreshFor}
-	for _, w := range windows {
-		if w.Known() && w.ResetsAt.After(now) {
-			q.Known = true
-		}
-	}
-	return q, q.Known
+	return Quota{Provider: "agy", From: "agy /usage", Windows: windows, Known: true, AsOf: at, ReadAt: now, Stale: now.Sub(at) >= FreshFor}, true
+}
+
+func liveAgyWindows(windows []Window, now time.Time) []Window {
+	return slices.DeleteFunc(windows, func(w Window) bool {
+		return !w.ResetsAt.After(now)
+	})
 }
 
 // OfferedNone reports whether a provider with a model offer can run nothing.

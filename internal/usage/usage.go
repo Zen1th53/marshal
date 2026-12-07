@@ -1,11 +1,9 @@
-// Package usage reads the usage quota a provider CLI has itself written to
-// local files. It never estimates: a provider whose quota is not written
-// locally, or whose last report is too old or has reset, is unknown and
-// says why.
+// Package usage reads quota reported by provider CLIs and their local files.
 package usage
 
 import (
 	"math"
+	"strconv"
 	"time"
 )
 
@@ -27,9 +25,29 @@ type Window struct {
 // Known reports whether the window's percent can be shown.
 func (w Window) Known() bool { return !w.ResetsAt.IsZero() }
 
-// UsedShown is the percent used as shown: the percent left rounded down,
-// so a figure never shows less used than the provider reported.
-func (w Window) UsedShown() int { return min(100, max(0, 100-int(math.Floor(w.LeftPercent)))) }
+// UsedShown is whole percent used for callers that take an integer. Only
+// a spent window returns 100, even when less than 1 percent remains.
+func (w Window) UsedShown() int {
+	if w.LeftPercent <= 0 {
+		return 100
+	}
+	return 100 - int(min(100, max(1, math.Floor(w.LeftPercent))))
+}
+
+// LeftShown is percent left as display text, without the percent sign.
+func (w Window) LeftShown() string {
+	left := min(100, max(0, w.LeftPercent))
+	switch {
+	case left == 0:
+		return "0"
+	case left < 0.05:
+		return "<0.1"
+	case left < 10:
+		return strconv.FormatFloat(left, 'f', 1, 64)
+	default:
+		return strconv.FormatFloat(math.Floor(left), 'f', 0, 64)
+	}
+}
 
 // Quota is one provider's quota as last reported. Known is false when no
 // window can be shown; Reason then says why.
@@ -79,9 +97,8 @@ func (q Quota) Binding() (Window, bool) {
 		if !w.Known() {
 			continue
 		}
-		if !found ||
-			w.UsedShown() > best.UsedShown() ||
-			(w.UsedShown() == best.UsedShown() && w.ResetsAt.Before(best.ResetsAt)) {
+		if !found || w.LeftPercent < best.LeftPercent ||
+			(w.LeftPercent == best.LeftPercent && w.ResetsAt.Before(best.ResetsAt)) {
 			best, found = w, true
 		}
 	}
@@ -116,6 +133,9 @@ func readClaudeWithEvents(now time.Time, file, events string) Quota {
 	q := readClaude(now, file)
 	ev, ok := readClaudeEvents(now, events)
 	if ok && (!q.Known || ev.AsOf.After(q.AsOf)) {
+		return ev
+	}
+	if !q.Known && ev.Reason == ReasonReset {
 		return ev
 	}
 	return q

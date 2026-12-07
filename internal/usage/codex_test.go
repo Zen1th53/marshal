@@ -51,15 +51,18 @@ func TestCodexFresh(t *testing.T) {
 	if !q.Known || q.Reason != "" || len(q.Windows) != 2 {
 		t.Fatalf("fresh = %+v", q)
 	}
+	if want := now.Add(-40 * time.Minute); !q.AsOf.Equal(want) || q.From != "codex session log" || !q.ReadAt.Equal(now) {
+		t.Fatalf("fresh metadata = %+v, want event time %v", q, want)
+	}
 	// The last complete report wins: not the earlier 5/40, and not the
 	// unterminated 99 line still being written.
 	want := []Window{
-		{Label: "5h", LeftPercent: 82, ResetsAt: time.Unix(1794164929, 0)},
-		{Label: "wk", LeftPercent: 49, ResetsAt: time.Unix(1794665063, 0)},
+		{Label: "5h", LeftPercent: 82, ResetsAt: time.Unix(1794164929, 0), Duration: 5 * time.Hour},
+		{Label: "wk", LeftPercent: 49, ResetsAt: time.Unix(1794665063, 0), Duration: 7 * 24 * time.Hour},
 	}
 	for i, w := range want {
 		got := q.Windows[i]
-		if got.Label != w.Label || got.LeftPercent != w.LeftPercent || !got.ResetsAt.Equal(w.ResetsAt) || !got.Known() {
+		if got.Label != w.Label || got.LeftPercent != w.LeftPercent || !got.ResetsAt.Equal(w.ResetsAt) || got.Duration != w.Duration || !got.Known() {
 			t.Fatalf("window %d = %+v, want %+v", i, got, w)
 		}
 	}
@@ -74,12 +77,9 @@ func TestCodexUnknown(t *testing.T) {
 		mod        time.Time
 		reason     string
 	}{
-		{"stale mtime", "fresh.jsonl", now.Add(-25 * time.Hour), ReasonStale},
-		{"just stale", "fresh.jsonl", now.Add(-24 * time.Hour), ReasonStale},
 		{"reset passed", "reset-passed.jsonl", now.Add(-time.Minute), ReasonReset},
 		{"out of range", "out-of-range.jsonl", now.Add(-time.Minute), ReasonOutOfRange},
 		{"missing field", "missing-field.jsonl", now.Add(-time.Minute), ReasonMissing},
-		{"malformed", "malformed.jsonl", now.Add(-time.Minute), ReasonMalformed},
 		{"trailing data", "trailing.jsonl", now.Add(-time.Minute), ReasonMalformed},
 		{"null limits", "null-limits.jsonl", now.Add(-time.Minute), ReasonNotReported},
 	} {
@@ -160,7 +160,7 @@ func TestCodexNewestRollout(t *testing.T) {
 
 func TestCodexCutLine(t *testing.T) {
 	report := func(used string) string {
-		return `{"type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":` + used + `,"window_minutes":300,"resets_at":1794164929}}}}` + "\n"
+		return `{"timestamp":"2026-11-08T18:00:00Z","type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":` + used + `,"window_minutes":300,"resets_at":1794164929}}}}` + "\n"
 	}
 	pad := strings.Repeat("x", tailBytes)
 	// The huge line mentions rate_limits and is valid JSON, but the tail
@@ -194,13 +194,56 @@ func TestCodexCutLine(t *testing.T) {
 }
 
 func TestCodexStaleMark(t *testing.T) {
-	stale := codexFrom(t, "fresh.jsonl", now.Add(-45*time.Minute))
-	if !stale.Known || !stale.Stale || !stale.AsOf.Equal(now.Add(-45*time.Minute)) {
-		t.Fatalf("45m old must be Known and Stale: %+v", stale)
+	for _, age := range []time.Duration{time.Minute, 30 * time.Minute, 24 * time.Hour} {
+		dir := t.TempDir()
+		at := now.Add(-age)
+		data := bytes.ReplaceAll(fixture(t, "fresh.jsonl"), []byte("2026-11-08T17:20:00.000Z"), []byte(at.Format(time.RFC3339Nano)))
+		// Use a single recorded event so its date determines freshness.
+		line := bytes.Split(data, []byte("\n"))[2]
+		place(t, dir, "2026/11/08", "rollout-a.jsonl", append(line, '\n'), now)
+		q := readCodex(now, dir)
+		if !q.AsOf.Equal(at) || q.Known != (age < staleAfter) || q.Stale != (age >= FreshFor && age < staleAfter) {
+			t.Errorf("report age %v, mtime now: %+v", age, q)
+		}
+		if age >= staleAfter && q.Reason != ReasonStale {
+			t.Errorf("report age %v: reason = %q, want stale", age, q.Reason)
+		}
 	}
-	fresh := codexFrom(t, "fresh.jsonl", now.Add(-time.Minute))
-	if !fresh.Known || fresh.Stale || !fresh.AsOf.Equal(now.Add(-time.Minute)) {
-		t.Fatalf("1m old must be Known, not Stale: %+v", fresh)
+}
+
+func TestCodexUndatedLegacyReportDoesNotClaimFreshness(t *testing.T) {
+	dir := t.TempDir()
+	line := `{"type":"event_msg","payload":{"rate_limits":{"primary":{"used_percent":18,"window_minutes":300,"resets_at":1794164929}}}}` + "\n"
+	path := place(t, dir, "2026/11/08", "rollout-a.jsonl", []byte(line), now.Add(-time.Minute))
+	q := ReadCodex(now, dir)
+	if !q.Known || !q.Stale || !q.AsOf.IsZero() {
+		t.Fatalf("undated report = %+v", q)
+	}
+	old := now.Add(-24 * time.Hour)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if q := ReadCodex(now, dir); q.Known || q.Reason != ReasonStale {
+		t.Fatalf("old undated report = %+v", q)
+	}
+}
+
+func TestCodexInvalidLaterRecordsAndUnrelatedAppends(t *testing.T) {
+	dir := t.TempDir()
+	good := fixture(t, "fresh.jsonl")
+	good = good[:bytes.LastIndexByte(good, '\n')+1]
+	data := append(good, []byte(
+		`{"timestamp":"2026-11-08T17:35:00Z","payload":{"rate_limits":null}}`+"\n"+
+			`{"timestamp":"2026-11-08T17:36:00Z","payload":{"rate_limits":{"primary":{"used_percent":"40"}}}}`+"\n"+
+			`{"timestamp":"2026-11-08T17:37:00Z","payload":{"rate_limits":`+"\n"+
+			`{"timestamp":"invalid","payload":{"rate_limits":{"primary":{"used_percent":99,"window_minutes":300,"resets_at":1794164929}}}}`+"\n")...)
+	place(t, dir, "2026/11/08", "rollout-a.jsonl", data, now.Add(-time.Minute))
+	older := bytes.ReplaceAll(good, []byte("2026-11-08T17:20:00.000Z"), []byte("2026-11-08T17:15:00.000Z"))
+	place(t, dir, "2026/11/08", "rollout-b.jsonl", older, now)
+	place(t, dir, "2026/11/08", "rollout-c.jsonl", fixture(t, "null-limits.jsonl"), now)
+	q := readCodex(now, dir)
+	if !q.Known || !q.Stale || !q.AsOf.Equal(now.Add(-40*time.Minute)) || q.Windows[0].LeftPercent != 82 {
+		t.Fatalf("fallback report = %+v", q)
 	}
 }
 
@@ -225,7 +268,7 @@ func TestCodexNewSessionKeepsTheLastReport(t *testing.T) {
 	place(t, dir, "2026/11/08", "rollout-earlier.jsonl", fixture(t, "fresh.jsonl"), now.Add(-10*time.Minute))
 	place(t, dir, "2026/11/08", "rollout-new.jsonl", []byte("{\"type\":\"session_meta\"}\n"), now.Add(-time.Second))
 	q := readCodex(now, dir)
-	if !q.Known || q.Windows[0].LeftPercent != 82 || !q.AsOf.Equal(now.Add(-10*time.Minute)) {
+	if !q.Known || q.Windows[0].LeftPercent != 82 || !q.AsOf.Equal(now.Add(-40*time.Minute)) {
 		t.Fatalf("new session = %+v", q)
 	}
 	// A newer report that is unknown still wins: it is the last word.
