@@ -139,6 +139,11 @@ func (check *providerCheck) signal(provider string, status ProviderAuthStatus, s
 	}
 }
 
+// ProviderChecksRun reports whether this runtime checks provider metadata at
+// all: not with MARSHAL_NO_USAGE_PROBES set, nor in a process without the
+// owner lock.
+func (r *Runtime) ProviderChecksRun() bool { return r != nil && r.providerChecks != nil }
+
 // ProviderCheckSnapshot is a memory-only read for presentation.
 func (r *Runtime) ProviderCheckSnapshot(provider string) ProviderCheck {
 	if r == nil || r.providerChecks == nil {

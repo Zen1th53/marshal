@@ -266,3 +266,22 @@ func TestResetWindowNeverDecidesDispatch(t *testing.T) {
 		t.Fatalf("codex state %q left %d, want usable at 60%%", p.State, p.Left)
 	}
 }
+
+// With no provider check running (MARSHAL_NO_USAGE_PROBES, or a process
+// without the owner lock) installation comes from the PATH lookup the Board
+// already has, never "Checking" forever.
+func TestProviderFactsWithoutChecksUsePathLookup(t *testing.T) {
+	in := liveLimitsIn("gemini-4-argon-high")
+	in.Installed["opencode"] = false
+	in.ChecksOff = true
+	if f := in.providerFacts("codex"); f.Installation != "Yes" || !strings.Contains(f.Version, "off") {
+		t.Fatalf("codex facts %+v, want installed with the metadata check off", f)
+	}
+	if f := in.providerFacts("opencode"); f.Installation != "No" {
+		t.Fatalf("opencode facts %+v, want not installed", f)
+	}
+	in.ChecksOff = false
+	if f := in.providerFacts("codex"); f.Installation != "Checking" {
+		t.Fatalf("a check that will run still reads %q before it ends", f.Installation)
+	}
+}

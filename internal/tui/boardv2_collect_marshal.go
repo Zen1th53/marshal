@@ -56,6 +56,9 @@ type v2MarshalIn struct {
 	QuotaAccounts []usage.Quota
 	Providers     map[string]store.ProviderStatus
 	Checks        map[string]app.ProviderCheck
+	// ChecksOff is set when no provider metadata check will run, so
+	// installation comes from the PATH lookup instead of "Checking".
+	ChecksOff bool
 	// Installed is the first-use lookup, used until the first probe.
 	Installed map[string]bool
 	Run       bool
@@ -75,6 +78,7 @@ func (w *Workspace) v2MarshalInput(now time.Time) v2MarshalIn {
 	rt := w.runtime
 	w.mu.RUnlock()
 	in.Checks = make(map[string]app.ProviderCheck, len(v2ProviderOrder))
+	in.ChecksOff = !rt.ProviderChecksRun()
 	for p := range w.v2AuthUnavailable() {
 		in.SignedOut[p] = notSignedInReason(p)
 	}
@@ -476,6 +480,16 @@ func (in v2MarshalIn) providerFacts(name string) *vm.ProviderFacts {
 			facts.Installation, facts.Version = "Yes", check.Version
 			if check.Version == "" {
 				facts.Version = "Version unavailable"
+			}
+		}
+	} else if in.ChecksOff {
+		// No check will run: say what the PATH lookup found, and that the
+		// version check is off.
+		facts.Installation = "Unknown"
+		if p := in.provider(name); p.InstalledKnown {
+			facts.Installation = "No"
+			if p.Installed {
+				facts.Installation, facts.Version = "Yes", "Version check off"
 			}
 		}
 	}
