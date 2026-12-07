@@ -126,6 +126,11 @@ func (s *MCPService) ReadPlanning(ctx context.Context, l MCPLaunch, sessionID st
 		return nil, model.ErrUnavailable
 	}
 	ownerCtx := s.LocalControl.Context(ctx)
+	if manual, err := s.runtime.ManualWorkMode(ownerCtx); err != nil {
+		return nil, err
+	} else if manual {
+		return s.manualPlanningContext(ownerCtx)
+	}
 	principal := authz.Principal{ID: l.Owner, Role: authz.Role{Name: "marshal", Authorities: []authz.Authority{authz.AuthorityPolicyAdmin}}}
 	view, token, err := s.runtime.PrepareNativePlanningRead(ownerCtx, principal, sessionID, NativePlanningMaximumBytes)
 	if err != nil {

@@ -404,7 +404,7 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 		case "plan":
 			return w.manualPlanningCommand(ctx, sub, strings.Join(args[1:], " "), nil)
 		case "tasks":
-			if len(args) > 2 || len(args) == 2 && args[1] != "import" {
+			if !marshal.ManualSafeguardsOptional && (len(args) > 2 || len(args) == 2 && args[1] != "import") {
 				return "", errors.New("usage: /marshal tasks [import]")
 			}
 			return w.manualPlanningCommand(ctx, sub, strings.Join(args[1:], " "), nil)

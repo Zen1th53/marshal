@@ -489,7 +489,7 @@ func (s *MarshalService) startPlanningFromDraft(ctx context.Context, runID, goal
 	if err := validateDraft(d); err != nil {
 		return marshal.Run{}, err
 	}
-	if requestsGovernedWork(goal) && !allowsNativeException(goal) {
+	if (manual == nil || !marshal.ManualSafeguardsOptional) && requestsGovernedWork(goal) && !allowsNativeException(goal) {
 		for _, task := range d.Tasks {
 			if task.Mode == marshal.Native {
 				return marshal.Run{}, fmt.Errorf("governed request refuses native task %s without explicit exception", task.PlanTaskID)

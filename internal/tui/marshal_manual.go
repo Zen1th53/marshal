@@ -30,7 +30,7 @@ const manualPlanningUsage = `  /marshal plan [<goal>]           Save requirement
 // manualFreeUsage is the default edition's Manual usage: a merge accepts and
 // delivers, so review, check and close are optional.
 const manualFreeUsage = `  /marshal plan [<goal>]           Save requirements and design for the goal
-  /marshal tasks [import]          Generate tasks or import the bound draft
+  /marshal tasks [<request>|import]  Generate tasks or import the bound draft
   /marshal build <task>            Build one task and collect its hand-in
   /marshal review <task>           Review one hand-in (optional)
   /marshal merge <task>            Put the task's work on your branch (accepts it)
@@ -157,6 +157,7 @@ func (w *Workspace) runManualPlanning(ctx context.Context, stage, text, sessionI
 		return w.runManualOrder(ctx, text, sessionID, goalID, hosted)
 	}
 	text = strings.TrimSpace(text)
+	importTasks := stage == "tasks" && text == "import" && (!fromChat || !marshal.ManualSafeguardsOptional)
 	if stage == "goal" && goal.ID != "" {
 		return "", model.ErrGoalConflict
 	}
@@ -164,7 +165,10 @@ func (w *Workspace) runManualPlanning(ctx context.Context, stage, text, sessionI
 		if text == "" && fromChat {
 			return "", errors.New("say what the work is for: there is no goal yet, so the request text becomes the goal")
 		}
-		if text == "" || stage == "tasks" && !fromChat {
+		if stage == "tasks" && marshal.ManualSafeguardsOptional && (text == "" || importTasks) {
+			return "", plainSentence("Describe the work with /marshal tasks <request> to save a goal and draft its tasks.", nil)
+		}
+		if text == "" || stage == "tasks" && !fromChat && !marshal.ManualSafeguardsOptional {
 			return "", errors.New("create a goal with /goal create <outcome> first")
 		}
 		if goalID == "" {
@@ -181,7 +185,7 @@ func (w *Workspace) runManualPlanning(ctx context.Context, stage, text, sessionI
 		w.state.Goal = goal
 		w.mu.Unlock()
 		w.requestRepaint()
-		if !fromChat {
+		if stage == "goal" || !fromChat && !marshal.ManualSafeguardsOptional {
 			return "Goal saved. Use /marshal plan to draft requirements and design.", nil
 		}
 	} else if !fromChat && stage != "tasks" && text != "" && text != goal.DesiredOutcome && text != goal.OriginalRequest {
@@ -221,7 +225,7 @@ func (w *Workspace) runManualPlanning(ctx context.Context, stage, text, sessionI
 		return "Architecture review is ready at " + architectureShownURL(session.URL) + ".", nil
 	case "tasks":
 		var data []byte
-		if text == "import" {
+		if importTasks {
 			var found bool
 			data, found, err = consumeMarshalDraft(service.Repository)
 			if err != nil {
@@ -230,9 +234,13 @@ func (w *Workspace) runManualPlanning(ctx context.Context, stage, text, sessionI
 			if !found {
 				return "", errors.New("there is no published task draft to import")
 			}
+			text = ""
 		}
-		run, err := w.runtime.ManualTasks(runCtx, service, runID, goal, data)
+		run, err := w.runtime.ManualTasks(runCtx, service, runID, goal, text, data)
 		if err != nil {
+			if marshal.ManualSafeguardsOptional {
+				return "", w.manualTasksError(err)
+			}
 			return "", err
 		}
 		if hosted != nil {
@@ -245,10 +253,25 @@ func (w *Workspace) runManualPlanning(ctx context.Context, stage, text, sessionI
 		m.runID, m.service, m.provider, m.amended, m.pending = runID, service, provider, false, nil
 		m.approvals = nil
 		m.mu.Unlock()
+		if marshal.ManualSafeguardsOptional {
+			w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "tasks saved"))
+			return "Tasks saved. Build a task when you want it to start.", nil
+		}
 		w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "tasks saved · /marshal approve"))
 		return "Tasks saved for the active goal. Use /marshal approve to record approval.", nil
 	}
 	return "", model.ErrInvalid
+}
+
+func (w *Workspace) manualTasksError(err error) error {
+	var rejected *app.DraftRejection
+	if errors.As(err, &rejected) {
+		return plainSentence("Could not save tasks. "+rejected.Reason()+".", err)
+	}
+	w.mu.RLock()
+	cause := RedactContent(err.Error(), w.state.KnownSecrets)
+	w.mu.RUnlock()
+	return plainSentence("Could not save tasks. "+architectureCause(errors.New(cause)), err)
 }
 
 func (w *Workspace) submitManualPlanning(ctx context.Context, e app.CommandEnvelope, stage, text string) (control.ManualPlanningResult, error) {

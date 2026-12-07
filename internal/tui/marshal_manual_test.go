@@ -28,6 +28,10 @@ import (
 const manualTestTasks = `{"tasks":[{"id":"docs","title":"Document example","criteria":["readme exists"],"paths":["README.md"],"worker":"codex","mode":"native","checks":[{"command":"test -f README.md","criteria":["readme exists"]}],"instructions":"Write a usage example.","control":"free","expected_output":"Usage example"}]}`
 
 func manualTestModel(t *testing.T, w *Workspace) string {
+	return manualTestModelWithTasks(t, w, manualTestTasks, "")
+}
+
+func manualTestModelWithTasks(t *testing.T, w *Workspace, tasks, requiredPrompt string) string {
 	t.Helper()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "codex")
@@ -50,7 +54,12 @@ case "$prompt" in
   *"Prepare a precise architecture DRAFT"*) echo architecture >> "$0.calls"
 ` + result(architecture) + `;;
   *"Return JSON tasks for this goal"*) echo tasks >> "$0.calls"
-` + result(manualTestTasks) + `;;
+    case "$prompt" in
+      *"` + requiredPrompt + `"*)
+` + result(tasks) + `;;
+      *)
+` + result(`{"tasks":[]}`) + `;;
+    esac;;
   *) echo unexpected >> "$0.calls"; exit 1;;
 esac
 `
@@ -81,12 +90,18 @@ func TestManualGoalIntakeStopsBeforePlanning(t *testing.T) {
 			enableManualPlanningForTest(t, w)
 			calls := manualTestModel(t, w)
 			const outcome = "Document the interface"
-			for _, cmd := range []string{"/marshal tasks " + outcome, "/marshal tasks", "/marshal tasks import", "/marshal " + outcome} {
+			refused := []string{"/marshal tasks", "/marshal tasks import", "/marshal " + outcome}
+			intake := "/goal create " + outcome
+			if !marshal.ManualSafeguardsOptional {
+				refused = append(refused, "/marshal tasks "+outcome)
+				intake = "/marshal " + stage + " " + outcome
+			}
+			for _, cmd := range refused {
 				if _, err := w.ExecuteCommand(ctx, cmd); err == nil {
 					t.Fatalf("%q accepted before goal intake", cmd)
 				}
 			}
-			if result, err := w.ExecuteCommand(ctx, "/marshal "+stage+" "+outcome); err != nil || !strings.HasPrefix(result, "Goal saved.") {
+			if result, err := w.ExecuteCommand(ctx, intake); err != nil || !strings.HasPrefix(result, "Goal saved.") {
 				t.Fatalf("goal intake = %q, %v", result, err)
 			}
 			goal, err := w.manualGoal(ctx)
@@ -163,13 +178,13 @@ func TestManualWebTaskActionsFollowActivePlan(t *testing.T) {
 	if err := w.store.SavePlan(ctx, p, 0); err != nil {
 		t.Fatal(err)
 	}
-	assertTaskActions(false, false)
+	assertTaskActions(marshal.ManualSafeguardsOptional, marshal.ManualSafeguardsOptional)
 	p.Version, p.State = 2, plan.StateApproved
 	p.Routes = map[string]plan.Route{"docs": {Provider: "codex"}}
 	if err := w.store.SavePlan(ctx, p, 1); err != nil {
 		t.Fatal(err)
 	}
-	assertTaskActions(false, false)
+	assertTaskActions(marshal.ManualSafeguardsOptional, marshal.ManualSafeguardsOptional)
 	mustRunCapability(t, w, "manual/use-plan")
 
 	session := w.marshalSession()
@@ -414,10 +429,10 @@ func TestDetachedManualPlanningUsesAuthenticatedHost(t *testing.T) {
 	}
 	terminal.executionClient = authenticatedManualClient{Client: host, local: local}
 	for _, step := range []struct{ command, want string }{
-		{"/marshal plan Document the interface", "Goal saved."},
+		{"/goal create Document the interface", "Goal saved."},
 		{"/marshal plan", "Requirements and design saved."},
 		{"/marshal architecture", "Architecture review is ready"},
-		{"/marshal tasks", "Tasks saved for the active goal."},
+		{"/marshal tasks", "Tasks saved"},
 	} {
 		result, err := terminal.ExecuteCommand(ctx, step.command)
 		if err != nil || !strings.Contains(result, step.want) {
