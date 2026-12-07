@@ -359,6 +359,7 @@ func decisionPaneLinesFor(d vm.Decision, confirming bool, review archReviewState
 	enter := "nothing here; use a key below"
 	if d.Kind == decisionArchitecture && !accepts {
 		switch {
+		case review.ready:
 		case review.contract && review.failed != "":
 			enter = "tries to prepare the review again"
 		case review.contract:
@@ -385,11 +386,11 @@ func decisionPaneLinesFor(d vm.Decision, confirming bool, review archReviewState
 		out = append(out, keyLine(vm.Key{Key: "r", Label: c.Label}, c.ID))
 	}
 	if d.Kind == decisionArchitecture {
-		// One of four states, and never two at once: the card either
-		// offers Enter or says what it waits for.
+		// The card offers Enter or says what it waits for.
 		switch {
 		case accepts:
 			out = append(out, "Only you accept the architecture: Enter, then Enter again a moment later, accepts it here; a opens the same review in your browser, where Accept does the same.")
+		case review.ready:
 		case review.contract && review.failed != "":
 			out = append(out, "Only you accept the architecture. The review could not be prepared: "+strings.TrimRight(review.failed, ". ")+". Marshal tries again by itself while this card is open, and Enter tries at once; a opens the review in your browser.")
 		case review.contract:

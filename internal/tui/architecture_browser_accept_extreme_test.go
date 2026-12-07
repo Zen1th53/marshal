@@ -152,6 +152,10 @@ func testBrowserAcceptOnContractBuiltReview(t *testing.T, manual bool) {
 		}
 		t.Cleanup(func() { _ = session.Close() })
 		link = session.URL
+		m := w.marshalSession()
+		m.mu.Lock()
+		m.architecture = session
+		m.mu.Unlock()
 	}
 	if _, err := os.Stat(marker); err == nil {
 		t.Fatal("opening the contract-built review ran a model turn")
@@ -191,6 +195,9 @@ func testBrowserAcceptOnContractBuiltReview(t *testing.T, manual bool) {
 	}
 	if _, blocked := state["accept_blocked"]; blocked || state["approved"] != false {
 		t.Fatalf("Accept is not available on the contract-built page: %v %v", state["accept_blocked"], state["approved"])
+	}
+	if !manual {
+		testArchitectureCardRequestActions(t, w, digest, state, call)
 	}
 	accepted, status := call(map[string]any{"protocol_version": architecturereview.Version, "action": "approve", "revision": state["revision"], "digest": state["digest"], "ui_digest": state["ui_digest"], "language": state["language"], "builders_digest": state["builders_digest"]})
 	if status != http.StatusOK || accepted["approved"] != true {
@@ -610,5 +617,55 @@ func TestBrowserAcceptBindsLiveChatWithoutCapturedSession(t *testing.T) {
 	err = ownerPressesAccept(t, w)
 	if err == nil || !strings.Contains(err.Error(), "neither its conversation ID nor a live proposal connection") {
 		t.Fatalf("unbound chat Accept: %v", err)
+	}
+}
+
+func testArchitectureCardRequestActions(t *testing.T, w *Workspace, digest string, state map[string]any, call func(map[string]any) (map[string]any, int)) {
+	t.Helper()
+	var diagram string
+	var version any
+	for id, value := range state["layouts"].(map[string]any) {
+		layout := value.(map[string]any)
+		for _, node := range layout["nodes"].([]any) {
+			if node.(map[string]any)["id"] == "cli" {
+				diagram, version = id, layout["version"]
+			}
+		}
+	}
+	if diagram == "" {
+		t.Fatal("review has no drawing of the CLI")
+	}
+	submitted, status := call(map[string]any{
+		"protocol_version": architecturereview.Version, "action": "submit",
+		"revision": state["revision"], "digest": state["digest"], "ui_digest": state["ui_digest"], "language": state["language"],
+		"target":       map[string]any{"kind": "component", "id": "cli", "diagram_id": diagram, "layout_version": version},
+		"request_type": "comment", "comment": "How does the CLI use greet?",
+	})
+	if status != http.StatusOK {
+		t.Fatalf("submit architecture request: %d %v", status, submitted)
+	}
+	gate := ownerGate{key: "architecture:fixture", kind: decisionArchitecture, contractDigest: digest}
+	press := func(key KeyEvent) {
+		t.Helper()
+		if !w.handleV2DecisionKey(key, w.architectureDecision(gate, time.Now())) {
+			t.Fatalf("architecture card did not take key %+v", key)
+		}
+	}
+	session := w.liveArchitectureReview(gate)
+	initial := session.RequestControl()
+	if !initial.Withdraw || !initial.Retry || !initial.BlocksAccept {
+		t.Fatalf("running request's card controls: %+v", initial)
+	}
+	press(KeyEvent{Type: KeyRune, Rune: 'r'})
+	if session.RequestControl().ID != initial.ID {
+		t.Fatal("retry ran without confirmation")
+	}
+	press(KeyEvent{Type: KeyEnter})
+	chatWaitFor(t, "retried architecture request", func() bool { return session.RequestControl().ID != initial.ID })
+	press(KeyEvent{Type: KeyRune, Rune: 'x'})
+	press(KeyEvent{Type: KeyEnter})
+	chatWaitFor(t, "withdrawn architecture request", func() bool { return !session.RequestControl().BlocksAccept })
+	if req := session.RequestControl(); req.Withdraw || req.Status != "withdrawn" {
+		t.Fatalf("withdrawn request's card controls: %+v", req)
 	}
 }

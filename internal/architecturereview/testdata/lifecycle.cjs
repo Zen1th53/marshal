@@ -599,4 +599,65 @@ async function checkRoomy(fail){
  assert.equal(posts.at(-1).digest,'replacement-digest');
  assert.equal(get('accepted-banner').hidden,false);
 }
-checkRoomy(false).then(()=>checkRoomy(true)).catch(e=>{console.error(e);process.exit(1);});
+async function checkRequestControls(){
+ const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);};
+ const doc={...document,getElementById:get,querySelector:get,body:new Element(),documentElement:{}};
+ const context=pageContext(doc,'?layout=classic');
+ vm.runInContext(script,context);
+ const run=code=>vm.runInContext(code,context);
+ const saved=JSON.parse(JSON.stringify(fixture));
+ saved.comments=[{id:'running-request',revision:saved.revision,digest:saved.digest,
+   target:{kind:'component',id:'current'},request_type:'comment',comment:'What does this do?',status:'running',resolved:false}];
+ const picker={supported:true,options:[
+   {id:'claude',glyph:'✳',available:true,limit:'72% left'},
+   {id:'codex',glyph:'⬡',available:true,limit:'2.5% left'},
+   {id:'agy',glyph:'◆',available:false,limit:'55% left · Stale',reason:'not installed'},
+   {id:'opencode',glyph:'●',available:true,limit:'Not exposed'}
+ ]};
+ context.requestState=saved;
+ const actions=[];
+ context.fetch=async (url,opt)=>{
+  if(url==='/api/builders')return {ok:true,json:async()=>picker};
+  assert.equal(url,'/api/review');
+  const body=JSON.parse(opt.body);actions.push(body.action);
+  assert.equal(body.request_id,body.action==='retry'?'running-request':'retry-request');
+  if(body.action==='retry'){
+   saved.approved=false;
+   const original=saved.comments[0];
+   saved.comments=[{...original,withdrawn:true,resolved:true,superseded_by:'retry-request'},
+      {...original,id:'retry-request',retry_of:original.id,status:'running',withdrawn:false,resolved:false}];
+  }else{
+   saved.comments[1]={...saved.comments[1],withdrawn:true,resolved:true};
+  }
+  return {ok:true,json:async()=>saved};
+ };
+ run("state=requestState;draw();openElement('component','current')");
+ await run('loadBuilders()');
+ run("renderBuilders('current')");
+ assert.deepEqual(get('builder-options').children.map(label=>label.children[2].textContent),
+  ['72% left','2.5% left','55% left · Stale · unavailable · not installed','Not exposed']);
+ assert.equal(get('withdraw').hidden,false);
+ assert.equal(get('retry').hidden,false);
+ assert.equal(get('submit').disabled,true);
+ assert.equal(get('approve').disabled,true);
+ saved.comments[0].status='not_answered';
+ run('draw();showResults()');
+ assert.equal(get('result').textContent,'The Marshal did not answer this request.');
+ assert.equal(get('submit').disabled,false);
+ assert.equal(get('approve').disabled,true);
+ // Retrying a withdrawn request reopens an accepted architecture with confirmation.
+ saved.comments[0].withdrawn=saved.comments[0].resolved=saved.approved=true;
+ run('draw();showResults()');
+ context.confirm=()=>false;
+ await get('retry').onclick();
+ assert.deepEqual(actions,[]);
+ context.confirm=()=>true;
+ await get('retry').onclick();
+ assert.equal(get('submit').disabled,true);
+ await get('withdraw').onclick();
+ assert.deepEqual(actions,['retry','withdraw']);
+ assert.equal(get('submit').disabled,false);
+ assert.equal(get('approve').disabled,false);
+ assert.equal(get('busy').textContent,'');
+}
+checkRoomy(false).then(()=>checkRoomy(true)).then(checkRequestControls).catch(e=>{console.error(e);process.exit(1);});

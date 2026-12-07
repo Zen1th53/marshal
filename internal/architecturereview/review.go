@@ -31,10 +31,12 @@ type Config struct {
 	Feedback                          func(context.Context, json.RawMessage) (json.RawMessage, error)
 	OnApprove                         func(json.RawMessage) error
 	Builders                          func(context.Context) []BuilderOption
+	BuilderLimits                     func() map[string]string
 	// AcceptBlocked, when it returns a non-empty reason, is shown on the page
 	// and refuses Accept. OnAccepted runs after an acceptance was saved.
 	AcceptBlocked func() string
 	OnAccepted    func(json.RawMessage)
+	OnChange      func()
 	// Design reads the design review of the current goal (nil = none). Its
 	// result is untrusted model-written memory and is normalised strictly.
 	Design func(context.Context) (json.RawMessage, error)
@@ -71,6 +73,7 @@ type Review struct {
 	layoutDigest string
 	writeFile    func(string, any) error
 	work         sync.WaitGroup
+	requests     map[string]context.CancelFunc
 	optionsAt    time.Time
 	options      []BuilderOption
 	changes      map[string]any
@@ -248,9 +251,11 @@ func New(config Config) (*Review, error) {
 			return nil, errors.New("invalid stored feedback identity")
 		}
 		if entry["status"] == "queued" || entry["status"] == "running" {
-			entry["status"] = "failed"
+			if entry["resolved"] == true {
+				continue
+			}
+			entry["status"] = "not_answered"
 			entry["resolved"] = false
-			entry["error"] = "Server restarted before the model result was verified"
 		}
 	}
 	if previous, exists := r.state["layout_digest"]; exists && previous != r.layoutDigest {
@@ -320,6 +325,10 @@ func (r *Review) publicState() (json.RawMessage, error) {
 		return nil, err
 	}
 	state["layouts"] = r.layouts
+	language, _ := state["language"].(string)
+	if words, localized := architecturecodec.RequestUIStrings(language); localized {
+		state["request_strings"] = words
+	}
 	if r.config.AllowUntranslatedUI && state["language"] != approvedLanguage(r.config.Language) {
 		state["translation_notice"] = "Marshal could not translate this review. You can review it with English controls and the original architecture text."
 	}
@@ -358,6 +367,9 @@ func (r *Review) commit(next map[string]any) error {
 		return err
 	}
 	r.state = next
+	if r.config.OnChange != nil {
+		r.config.OnChange()
+	}
 	return nil
 }
 
@@ -744,7 +756,7 @@ func (r *Review) Apply(ctx context.Context, raw json.RawMessage) (json.RawMessag
 		return nil, errors.New("architecture revision changed; select the target again")
 	}
 	action, _ := q["action"].(string)
-	if action != "withdraw" {
+	if action != "withdraw" && action != "retry" {
 		if _, ok := q["request_id"]; ok {
 			return nil, errors.New("request ID is server-owned")
 		}
@@ -770,8 +782,8 @@ func (r *Review) Apply(ctx context.Context, raw json.RawMessage) (json.RawMessag
 		}
 		for _, value := range next["comments"].([]any) {
 			// A question about derived code never takes part in acceptance.
-			if entry := value.(map[string]any); entry["resolved"] != true && entry["derived"] == nil {
-				return nil, errors.New("unresolved feedback prevents approval")
+			if entry := value.(map[string]any); openFeedback(entry) && entry["derived"] == nil {
+				return nil, r.requestError("accept_open_request")
 			}
 		}
 		_, designDigest, _ := r.designFresh(ctx)
@@ -803,24 +815,32 @@ func (r *Review) Apply(ctx context.Context, raw json.RawMessage) (json.RawMessag
 	if action == "withdraw" {
 		id, _ := q["request_id"].(string)
 		entry := findEntry(next, id)
-		if !requestIDPattern.MatchString(id) || entry == nil || entry["resolved"] == true || (entry["status"] != "failed" && entry["status"] != "needs_clarification") {
-			return nil, errors.New("only an open stopped request can be withdrawn")
+		if !requestIDPattern.MatchString(id) || !openFeedback(entry) {
+			return nil, r.requestError("request_already_closed")
 		}
 		reason, ok := q["reason"].(string)
 		if !ok || strings.TrimSpace(reason) == "" || utf8.RuneCountInString(reason) > 5000 {
 			return nil, errors.New("withdrawal reason is invalid")
 		}
-		entry["resolved"] = true
-		entry["withdrawn"] = true
-		entry["closed_reason"] = reason
-		entry["closed_by"] = "browser_operator"
-		entry["closed_at"] = now()
+		for openFeedback(entry) {
+			entry["resolved"] = true
+			entry["withdrawn"] = true
+			entry["closed_reason"] = reason
+			entry["closed_by"] = "browser_operator"
+			entry["closed_at"] = now()
+			parent, _ := entry["followup_to"].(string)
+			if parent == "" {
+				break
+			}
+			entry = findEntry(next, parent)
+		}
 		if err = r.commit(next); err != nil {
 			return nil, err
 		}
+		r.cancelRequest(id)
 		return r.publicState()
 	}
-	if action != "submit" {
+	if action != "submit" && action != "retry" {
 		return nil, errors.New("view mode permits only explicit feedback submission")
 	}
 	if r.config.Feedback == nil {
@@ -829,11 +849,15 @@ func (r *Review) Apply(ctx context.Context, raw json.RawMessage) (json.RawMessag
 	if err = r.config.Context.Err(); err != nil {
 		return nil, err
 	}
+	retryID, _ := q["request_id"].(string)
 	for _, value := range next["comments"].([]any) {
 		entry := value.(map[string]any)
-		if entry["status"] == "queued" || entry["status"] == "running" {
-			return nil, errors.New("wait for the previous Marshal reply")
+		if activeFeedback(entry) && (action != "retry" || entry["id"] != retryID) {
+			return nil, r.requestError("accept_wait_reply")
 		}
+	}
+	if action == "retry" {
+		return r.retryRequest(next, retryID)
 	}
 	comment, ok := q["comment"].(string)
 	if !ok || strings.TrimSpace(comment) == "" || utf8.RuneCountInString(comment) > 5000 {
@@ -861,11 +885,11 @@ func (r *Review) Apply(ctx context.Context, raw json.RawMessage) (json.RawMessag
 	if hasFollowup {
 		id, ok := followup.(string)
 		previous := findEntry(next, id)
-		if !ok || !requestIDPattern.MatchString(id) || previous == nil || previous["resolved"] == true || (previous["status"] != "failed" && previous["status"] != "needs_clarification") {
+		if !ok || !requestIDPattern.MatchString(id) || !openFeedback(previous) || activeFeedback(previous) {
 			return nil, errors.New("previous feedback is not open for a followup")
 		}
 		for _, v := range next["comments"].([]any) {
-			if v.(map[string]any)["followup_to"] == id {
+			if child := v.(map[string]any); child["followup_to"] == id && child["superseded_by"] == nil {
 				return nil, errors.New("continue the most recent followup; branching is forbidden")
 			}
 		}
@@ -901,16 +925,11 @@ func (r *Review) Apply(ctx context.Context, raw json.RawMessage) (json.RawMessag
 			cursor = findEntry(next, ancestor)
 		}
 	}
-	var nonce [12]byte
-	if _, err = rand.Read(nonce[:]); err != nil {
-		return nil, err
-	}
-	id := hex.EncodeToString(nonce[:])
-	entry := map[string]any{"id": id, "revision": next["revision"], "digest": next["digest"], "target": target, "request_type": kind, "comment": comment, "status": "queued", "resolved": false, "submitted_at": now()}
+	entry := map[string]any{"revision": next["revision"], "digest": next["digest"], "target": target, "request_type": kind, "comment": comment}
 	if hasFollowup {
 		entry["followup_to"] = followup
 	}
-	envelope := map[string]any{"protocol_version": Version, "request_id": id, "project": next["project"], "architecture_id": next["architecture_id"], "revision": next["revision"], "digest": next["digest"], "architecture": architecture, "selection": selection, "request_type": kind, "request": comment}
+	envelope := map[string]any{"protocol_version": Version, "project": next["project"], "architecture_id": next["architecture_id"], "revision": next["revision"], "digest": next["digest"], "architecture": architecture, "selection": selection, "request_type": kind, "request": comment}
 	envelope["language"] = next["language"]
 	envelope["ui_digest"] = next["ui_digest"]
 	envelope["display"] = displayFor(next["ui"].(map[string]any))
@@ -921,30 +940,53 @@ func (r *Review) Apply(ctx context.Context, raw json.RawMessage) (json.RawMessag
 		entry["derived"] = derived
 		envelope["derived"] = derived
 	}
-	if err = r.writeFile(filepath.Join(r.config.StateDir, "requests", id+".json"), envelope); err != nil {
+	return r.queueRequest(next, entry, envelope, nil)
+}
+
+func (r *Review) queueRequest(next, entry, envelope, previous map[string]any) (json.RawMessage, error) {
+	var nonce [12]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return nil, err
+	}
+	id := hex.EncodeToString(nonce[:])
+	entry["id"], entry["status"], entry["resolved"], entry["submitted_at"] = id, "queued", false, now()
+	envelope["request_id"] = id
+	if previous != nil {
+		previous["resolved"], previous["superseded_by"] = true, id
+	}
+	if err := r.writeFile(filepath.Join(r.config.StateDir, "requests", id+".json"), envelope); err != nil {
 		return nil, err
 	}
 	next["comments"] = append(next["comments"].([]any), entry)
-	if derived == nil {
+	if entry["derived"] == nil {
 		next["approved"] = false
 		delete(next, "approval")
 	}
-	if err = r.commit(next); err != nil {
+	if err := r.commit(next); err != nil {
 		return nil, err
 	}
-	result, err := r.publicState()
-	if err != nil {
-		return nil, err
+	if previous != nil {
+		r.cancelRequest(previous["id"].(string))
 	}
+	ctx, cancel := context.WithTimeout(r.config.Context, 600*time.Second)
+	if r.requests == nil {
+		r.requests = make(map[string]context.CancelFunc)
+	}
+	r.requests[id] = cancel
 	r.work.Add(1)
 	go func() {
 		defer r.work.Done()
-		r.process(id, envelope)
+		defer func() {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.cancelRequest(id)
+		}()
+		r.process(ctx, id, envelope)
 	}()
-	return result, nil
+	return r.publicState()
 }
 
-func (r *Review) process(id string, envelope map[string]any) {
+func (r *Review) process(ctx context.Context, id string, envelope map[string]any) {
 	fail := func(err error) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
@@ -953,12 +995,15 @@ func (r *Review) process(id string, envelope map[string]any) {
 			return
 		}
 		entry := findEntry(next, id)
-		if entry == nil {
+		if !activeFeedback(entry) {
 			return
 		}
-		entry["status"] = "failed"
-		entry["resolved"] = false
-		entry["error"] = err.Error()
+		if errors.Is(err, ErrNotAnswered) {
+			entry["status"] = "not_answered"
+		} else {
+			entry["status"] = "failed"
+			entry["error"] = err.Error()
+		}
 		_ = r.commit(next)
 	}
 	r.mu.Lock()
@@ -967,6 +1012,9 @@ func (r *Review) process(id string, envelope map[string]any) {
 		entry := findEntry(next, id)
 		if entry == nil {
 			err = errors.New("queued request disappeared")
+		} else if !activeFeedback(entry) {
+			r.mu.Unlock()
+			return
 		} else {
 			entry["status"] = "running"
 			err = r.commit(next)
@@ -977,8 +1025,6 @@ func (r *Review) process(id string, envelope map[string]any) {
 		fail(err)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.config.Context, 600*time.Second)
-	defer cancel()
 	rawEnvelope, err := canonicalJSON(envelope)
 	if err != nil {
 		fail(err)
@@ -986,6 +1032,10 @@ func (r *Review) process(id string, envelope map[string]any) {
 	}
 	raw, err := r.config.Feedback(ctx, rawEnvelope)
 	if err != nil {
+		fail(err)
+		return
+	}
+	if err := ctx.Err(); err != nil {
 		fail(err)
 		return
 	}
@@ -1015,6 +1065,9 @@ func (r *Review) process(id string, envelope map[string]any) {
 }
 
 func (r *Review) applyResult(id string, envelope, result map[string]any) error {
+	if !activeFeedback(findEntry(r.state, id)) {
+		return nil
+	}
 	if !equalJSON(r.state["revision"], envelope["revision"]) || r.state["digest"] != envelope["digest"] || r.state["ui_digest"] != envelope["ui_digest"] || r.state["language"] != envelope["language"] {
 		return errors.New("Marshal response belongs to a stale architecture revision")
 	}

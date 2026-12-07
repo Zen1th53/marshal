@@ -14,7 +14,7 @@ import (
 func TestArchitectureRequestAnswerMCP(t *testing.T) {
 	w := &Workspace{}
 	lease := &proposalMCPLease{id: "launch-1", provider: "claude", session: "sess-1"}
-	ch := w.architectureRequests.open("req-1")
+	ch := w.architectureRequests.open(t.Context(), "req-1").answer
 	for _, bad := range []string{
 		`{"request_id":"req-1","status":"maybe","reply":"x"}`,
 		`{"request_id":"req-1","status":"answered","reply":""}`,

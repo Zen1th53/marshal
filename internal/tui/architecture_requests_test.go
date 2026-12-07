@@ -15,7 +15,7 @@ func TestArchitectureRequestBoxDeliversOnlyToAWaitingRequest(t *testing.T) {
 	if box.deliver("r1", app.ArchitectureAnswer{Status: "answered"}) {
 		t.Fatal("an answer to no waiting request must be refused")
 	}
-	ch := box.open("r1")
+	ch := box.open(t.Context(), "r1").answer
 	if !box.deliver("r1", app.ArchitectureAnswer{Status: "answered", Reply: "ok"}) {
 		t.Fatal("the waiting request did not get its answer")
 	}
@@ -30,7 +30,7 @@ func TestArchitectureRequestBoxDeliversOnlyToAWaitingRequest(t *testing.T) {
 	if box.deliver("r1", app.ArchitectureAnswer{Status: "answered"}) {
 		t.Fatal("a request is answered once")
 	}
-	box.open("r2")
+	box.open(t.Context(), "r2")
 	box.close("r2")
 	if box.deliver("r2", app.ArchitectureAnswer{Status: "answered"}) {
 		t.Fatal("a withdrawn or timed-out request takes no answer")
@@ -59,7 +59,7 @@ func TestArchitectureRequestMessageQuotesTheExactSelection(t *testing.T) {
 
 func TestForwardedRequestTimesOutWithAPlainReason(t *testing.T) {
 	var box architectureRequestBox
-	ch := box.open("r")
+	ch := box.open(t.Context(), "r").answer
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer cancel()
 	select {

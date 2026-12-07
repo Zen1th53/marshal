@@ -36,7 +36,7 @@ func (w *Workspace) sendNativeTurn(ctx context.Context, tr chattransport.Transpo
 	if key == "" {
 		key = chattransport.NewTurn("").ID
 	}
-	revert := w.noteMarshalTurn(key, turn.Owner)
+	revert := w.noteNativeTurn(key, turn.Owner)
 	defer func() {
 		if err != nil {
 			revert()

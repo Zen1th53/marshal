@@ -320,3 +320,40 @@ func TestHTTPBuildersEndpoint(t *testing.T) {
 		}
 	})
 }
+
+func TestReviewBuilderPickerUsesLiveBoardLimits(t *testing.T) {
+	builders := func(ctx context.Context) []BuilderOption {
+		options := allAvailableBuilders(ctx)
+		for i := range options {
+			options[i].Limit = "limit unknown"
+		}
+		options[2].Available = false
+		options[2].Reason = "not installed"
+		return options
+	}
+	r := builderReview(t, filepath.Join(t.TempDir(), "state"), builders, nil)
+	board := map[string]string{"claude": "72% left", "codex": "2.5% left", "agy": "55% left · Stale", "opencode": "Not exposed"}
+	r.config.BuilderLimits = func() map[string]string { return board }
+	const token = "fixture-token-with-more-than-sixteen-characters"
+	read := func() {
+		t.Helper()
+		request := httptest.NewRequest(http.MethodGet, "http://localhost/api/builders", nil)
+		request.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		r.Handler(token).ServeHTTP(rec, request)
+		var result struct {
+			Options []struct{ ID, Limit string }
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil || rec.Code != http.StatusOK || len(result.Options) != 5 {
+			t.Fatalf("builder response %d: %v, %s", rec.Code, err, rec.Body)
+		}
+		for _, option := range result.Options {
+			if option.Limit != board[option.ID] {
+				t.Errorf("%s shows %q, want %q", option.ID, option.Limit, board[option.ID])
+			}
+		}
+	}
+	read()
+	board["codex"] = "62% left"
+	read() // availability is still cached, but the quota reading has changed.
+}

@@ -9,24 +9,34 @@ import (
 	"sync"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/architecturereview"
+	"github.com/Zen1th53/marshal/internal/chattransport"
 )
 
 // architectureRequestBox holds the owner's requests from the architecture
 // page that wait for the Marshal chat's answer, by request id.
 type architectureRequestBox struct {
 	mu      sync.Mutex
-	waiting map[string]chan app.ArchitectureAnswer
+	waiting map[string]*waitingArchitectureRequest
 }
 
-func (b *architectureRequestBox) open(id string) chan app.ArchitectureAnswer {
+type waitingArchitectureRequest struct {
+	ctx      context.Context
+	answer   chan app.ArchitectureAnswer
+	ended    chan struct{}
+	turnID   string
+	attempts int
+}
+
+func (b *architectureRequestBox) open(ctx context.Context, id string) *waitingArchitectureRequest {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.waiting == nil {
-		b.waiting = map[string]chan app.ArchitectureAnswer{}
+		b.waiting = make(map[string]*waitingArchitectureRequest)
 	}
-	ch := make(chan app.ArchitectureAnswer, 1)
-	b.waiting[id] = ch
-	return ch
+	req := &waitingArchitectureRequest{ctx: ctx, answer: make(chan app.ArchitectureAnswer, 1), ended: make(chan struct{}, 1)}
+	b.waiting[id] = req
+	return req
 }
 
 func (b *architectureRequestBox) close(id string) {
@@ -40,18 +50,47 @@ func (b *architectureRequestBox) close(id string) {
 func (b *architectureRequestBox) deliver(id string, answer app.ArchitectureAnswer) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	ch, ok := b.waiting[id]
-	if !ok {
+	req := b.waiting[id]
+	if req == nil || req.ctx.Err() != nil {
 		return false
 	}
 	delete(b.waiting, id)
-	ch <- answer
+	req.answer <- answer
 	return true
 }
 
-// errArchitectureRequestUnanswered fails a page request the Marshal did not
-// answer while the page waited.
-var errArchitectureRequestUnanswered = errors.New("The Marshal did not answer this request in time. Open the Marshal chat, then send the request again or withdraw it.")
+func (b *architectureRequestBox) track(id, turnID string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	req := b.waiting[id]
+	if req == nil || req.ctx.Err() != nil {
+		return false
+	}
+	req.attempts++
+	req.turnID = turnID
+	return true
+}
+
+func (b *architectureRequestBox) turnEnded(turnID string) {
+	if turnID == "" {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for id, req := range b.waiting {
+		if req.turnID != turnID {
+			continue
+		}
+		req.turnID = ""
+		if req.attempts == 2 {
+			delete(b.waiting, id)
+		}
+		req.ended <- struct{}{}
+		return
+	}
+}
+
+var errArchitectureRequestUnanswered = architecturereview.ErrNotAnswered
 
 // architectureRequestNudge wakes an idle Marshal; the request itself is only
 // in the inbox.
@@ -64,8 +103,10 @@ func (w *Workspace) forwardArchitectureRequest(ctx context.Context, req app.Arch
 	if w.runtime == nil {
 		return app.ArchitectureAnswer{}, errNoRuntime
 	}
-	ch := w.architectureRequests.open(req.ID)
+	waiting := w.architectureRequests.open(ctx, req.ID)
 	defer w.architectureRequests.close(req.ID)
+	delivery, cancel := context.WithCancel(ctx)
+	defer cancel()
 	view, err := openMarshalInbox(w.runtime.ProjectRoot())
 	if err == nil {
 		err = view.write(architectureRequestMessage(req))
@@ -74,17 +115,33 @@ func (w *Workspace) forwardArchitectureRequest(ctx context.Context, req app.Arch
 		return app.ArchitectureAnswer{}, fmt.Errorf("the request could not reach the Marshal: %w", err)
 	}
 	unanswered := errArchitectureRequestUnanswered
-	if w.sayPane() != "" || w.nativeChatShown() {
-		if !w.ownerNoticeToMarshal(w.workers.context(), architectureRequestNudge) && w.manualChatFree(w.workers.context()) {
-			w.RecordActivity(manualNotTypedNote("Your request from the architecture page"))
-			unanswered = errArchitectureRequestWaitsInManual
+	if w.sayPane() != "" && w.manualChatFree(ctx) && !w.nativeChatShown() {
+		w.RecordActivity(manualNotTypedNote("Your request from the architecture page"))
+		unanswered = errArchitectureRequestWaitsInManual
+	} else if w.sayPane() != "" || w.nativeChatShown() {
+		w.sendArchitectureRequestNotice(delivery, req.ID, architectureRequestNudge+" Reply to request "+req.ID+" with marshal_architecture_request_answer.")
+	}
+	for attempt := 0; ; attempt++ {
+		select {
+		case answer := <-waiting.answer:
+			return answer, nil
+		case <-ctx.Done():
+			return app.ArchitectureAnswer{}, unanswered
+		case <-waiting.ended:
+			if attempt == 1 {
+				return app.ArchitectureAnswer{}, errArchitectureRequestUnanswered
+			}
+			reminder := marshalNotePrefix + "Architecture request " + req.ID + " is still waiting for your answer. Read it in " + marshalInboxFile + " and send the reply with marshal_architecture_request_answer using that request ID. A reply in chat alone does not reach the Board."
+			w.sendArchitectureRequestNotice(delivery, req.ID, reminder)
 		}
 	}
-	select {
-	case answer := <-ch:
-		return answer, nil
-	case <-ctx.Done():
-		return app.ArchitectureAnswer{}, unanswered
+}
+
+func (w *Workspace) sendArchitectureRequestNotice(ctx context.Context, id, text string) {
+	turn := chattransport.NewTurn(text)
+	turn.Owner = false
+	if w.architectureRequests.track(id, turn.ID) {
+		w.sayTurn(ctx, turn, ctx)
 	}
 }
 

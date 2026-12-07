@@ -384,3 +384,22 @@ func TestMarshalShowsItsOwnUnexpiredCodexWindows(t *testing.T) {
 		t.Fatalf("Marshal limits = %+v", m)
 	}
 }
+
+func TestArchitectureBuilderLimitsUseTheBoardReading(t *testing.T) {
+	w := &Workspace{}
+	w.v2m.at = time.Now()
+	w.v2m.key = "\x00"
+	w.usage.read = true
+	for _, q := range liveQuotas() {
+		q.AsOf = time.Now()
+		for i := range q.Windows {
+			q.Windows[i].ResetsAt = q.AsOf.Add(time.Hour)
+			q.Windows[i].ObservedAt = q.AsOf
+		}
+		w.usage.quotas = append(w.usage.quotas, q)
+	}
+	limits := w.architectureReviewHooks().BuilderLimits()
+	if limits["codex"] != "8.0% left" || limits["agy"] != "0.0% left" || limits["opencode"] != "Not exposed" {
+		t.Fatalf("picker limits from the Board's snapshot: %v", limits)
+	}
+}
