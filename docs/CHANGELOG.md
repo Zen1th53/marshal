@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.6.5
+
+### Added
+
+- Build a scrubbed local problem report with `marshal report`, `/report` in the terminal Board, or **Settings → Report a problem** in the Web Board. Review it before sharing it yourself.
+- After the first crash, Marshal asks whether to send automatic crash reports. Choose **Always**, **This time**, or **Never**. Reports stay local when the cloud endpoint is off or `crash-reports` is set to `never`.
+
 ## 0.6.4
 
 ### Added

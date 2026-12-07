@@ -362,6 +362,24 @@
     <div id="settings-controls"></div>
             <div id="settings-confirm" role="status"></div>
             <dl id="set-facts" class="kv big"></dl>
+    <section class="panel" id="report-panel" aria-labelledby="h-report">
+      <h2 id="h-report" class="lbl">Report a problem</h2>
+      <p class="muted">Builds the same local report as <code>marshal report</code>: Marshal version, platform, settings and the last failure, with secrets, paths and names removed. Nothing is sent; you read it, then download it and share it yourself.</p>
+      <div class="acts">
+        <button id="report-build" type="button">Build report</button>
+        <button id="report-download" type="button" hidden>Download</button>
+      </div>
+      <p id="report-notice" role="status"></p>
+      <dl id="report-summary" class="kv" hidden></dl>
+      <div id="report-check-box" hidden>
+        <p class="lbl">Check these before you share it</p>
+        <ul id="report-check" class="plain"></ul>
+      </div>
+      <details id="report-full" hidden>
+        <summary>Show the full report</summary>
+        <pre id="report-text" class="ev-pre"></pre>
+      </details>
+    </section>
     <p><a id="docs-link" href="#settings" target="_blank" rel="noopener noreferrer">Marshal documentation</a> <span class="faint">(opens in a new tab)</span></p>
     <section class="panel" aria-labelledby="h-notyet">
       <h2 id="h-notyet" class="lbl">In the terminal Board only, for now</h2>

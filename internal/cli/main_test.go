@@ -3,15 +3,34 @@ package cli
 import (
 	"context"
 	"fmt"
-	"github.com/Zen1th53/marshal/internal/tmux"
 	"os"
+	"path/filepath"
 	"testing"
+
+	"github.com/Zen1th53/marshal/internal/crashsend"
+	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
 // TestMain keeps tests off the production Community Cloud: commands that open
 // a session would otherwise register a new installation with the live service
 // from every scratch project. A test that needs a Cloud sets its own endpoint.
 func TestMain(m *testing.M) {
+	// Failure records, the crash file and reports never go to the real
+	// home folder from a test.
+	reports, err := os.MkdirTemp("", "marshal-cli-reports-")
+	if err != nil {
+		panic(err)
+	}
+	bugReportDir = func() (string, error) { return reports, nil }
+	// The crash report choice is read from a temporary preferences file:
+	// on macOS the user config folder ignores XDG_CONFIG_HOME, and a
+	// developer's own "always" must not make tests send crash reports.
+	crashPrefs := filepath.Join(reports, "preferences.json")
+	crashSenderFor = func(dir string) *crashsend.Sender {
+		s := crashsend.New(dir, cloudClientVersion(Version))
+		s.PreferencesPath = func() (string, error) { return crashPrefs, nil }
+		return s
+	}
 	// Subprocess fixture for the real tmux child command line.
 	if os.Getenv("MARSHAL_TEST_TUI_PROCESS") == "1" {
 		tmux.SetBinaryPath(os.Getenv("MARSHAL_TEST_TMUX_BINARY"))
@@ -33,5 +52,6 @@ func TestMain(m *testing.M) {
 	code := m.Run()
 	cleanup()
 	_ = os.RemoveAll(config)
+	_ = os.RemoveAll(reports)
 	os.Exit(code)
 }

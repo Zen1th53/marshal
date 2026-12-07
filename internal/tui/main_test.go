@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"testing"
+
+	"github.com/Zen1th53/marshal/internal/crashsend"
 )
 
 // TestMain keeps tests off the production Community Cloud. The PTY tests run
@@ -11,6 +13,9 @@ import (
 // the default endpoint each of them registered a new installation with the
 // live service. A test that needs a Cloud sets its own endpoint.
 func TestMain(m *testing.M) {
+	// No automatic crash report question from the developer's own failure
+	// records or preferences; crash_reports_test.go sets its own sender.
+	crashAskParts.sender = func() *crashsend.Sender { return nil }
 	if os.Getenv("MARSHAL_CLOUD_ENDPOINT") == "" {
 		_ = os.Setenv("MARSHAL_CLOUD_ENDPOINT", "off")
 	}
@@ -18,6 +23,16 @@ func TestMain(m *testing.M) {
 		// The Board lists agy's models in the background; tests that count
 		// every provider call must not see it.
 		_ = os.Setenv("MARSHAL_NO_USAGE_PROBES", "1")
+	}
+	// /report saves into a temporary folder, never the tester's
+	// ~/Library/Logs/Marshal; the PTY binaries inherit it.
+	if os.Getenv("MARSHAL_TEST_REPORT_DIR") == "" {
+		reports, err := os.MkdirTemp("", "marshal-tui-reports-")
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "TUI test report isolation failed:", err)
+			os.Exit(1)
+		}
+		_ = os.Setenv("MARSHAL_TEST_REPORT_DIR", reports)
 	}
 	if os.Getenv("MARSHAL_NO_UPDATE_CHECK") == "" {
 		_ = os.Setenv("MARSHAL_NO_UPDATE_CHECK", "1")

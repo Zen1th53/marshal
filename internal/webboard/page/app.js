@@ -2279,6 +2279,63 @@
     kv(dl, "This page", "private link for this computer only · frame format " + f.v);
   }
 
+  // ---- Report a problem ------------------------------------------------------
+  // GET /api/report builds the report in memory. Every value goes into the
+  // page as a text node; the full text is put in only when the owner opens
+  // it, and Download saves exactly those bytes.
+  var reportState = { view: null, seq: 0 };
+  function reportShow(view) {
+    var dl = clear($("report-summary"));
+    (view.summary || []).forEach(function (f) { kv(dl, f.name, f.value); });
+    show("report-summary", true);
+    var check = clear($("report-check"));
+    (view.check || []).forEach(function (c) { check.appendChild(el("li", "", c)); });
+    show("report-check-box", check.firstChild !== null);
+    clear($("report-text"));
+    $("report-full").open = false;
+    show("report-full", true);
+    show("report-download", true);
+    setText("report-notice", view.public
+      ? "Read the full report before you share it. Then attach the downloaded file to an issue at github.com/Zen1th53/marshal/issues, or run marshal report in a terminal for a prefilled issue form."
+      : "Read the full report, then give the downloaded file to your administrator.");
+  }
+  $("report-full").addEventListener("toggle", function () {
+    var pre = $("report-text");
+    if ($("report-full").open && reportState.view && !pre.firstChild) pre.textContent = reportState.view.text;
+  });
+  $("report-build").onclick = function () {
+    var seq = ++reportState.seq, button = $("report-build");
+    button.disabled = true;
+    setText("report-notice", "Building the report…");
+    evGet("/api/report").then(function (r) {
+      if (seq !== reportState.seq) return;
+      button.disabled = false;
+      if (!r.ok || !r.d.text) {
+        reportState.view = null;
+        show("report-download", false); show("report-summary", false); show("report-full", false); show("report-check-box", false);
+        setText("report-notice", r.code === 401 ? "This Board session has expired; open a new link." : (r.d.text || "The report could not be built; run marshal report in a terminal."));
+        return;
+      }
+      reportState.view = r.d;
+      button.textContent = "Build again";
+      reportShow(r.d);
+    }).catch(function () {
+      if (seq !== reportState.seq) return;
+      button.disabled = false;
+      setText("report-notice", "Marshal is not answering; run marshal report in a terminal.");
+    });
+  };
+  $("report-download").onclick = function () {
+    var view = reportState.view;
+    if (!view) return;
+    var url = URL.createObjectURL(new Blob([view.text], { type: "text/markdown;charset=utf-8" }));
+    var a = el("a");
+    a.href = url; a.download = view.fileName; a.hidden = true;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    setText("report-notice", "Saved " + view.fileName + " to your downloads. Marshal sent nothing.");
+  };
+
   var settingStorage = "marshal-board-setting-request";
   var settingSubmitted = settingStorage + "-submitted";
   var interruptedStorage = settingStorage + "-interrupted";
@@ -2399,7 +2456,7 @@
   // credential is typed on this page.
   var teamLabels = {"team/provider.verify": "Recheck", "team/provider.route-around": "Route its tasks around it", "team/provider.signin.start": "Open its sign-in window", "team/session.import.request": "Load an earlier session source", "team/architecture.open": "Open the accepted architecture map (read only)"};
   function teamPayload(c, value) {
-    if (c.op === "team/telemetry.choose" || c.op === "team/architecture.sync") return {value: value};
+    if (c.op === "team/telemetry.choose" || c.op === "team/crash-reports.choose" || c.op === "team/architecture.sync") return {value: value};
     return c.op.indexOf("team/provider.") === 0 ? {provider: c.target.id} : {};
   }
   function teamButton(c, label, value) {
@@ -2422,6 +2479,9 @@
       if (c.op === "team/telemetry.choose") {
         row.appendChild(el("span", "", "Usage counts"));
         row.appendChild(teamButton(c, "Keep usage counts on", "keep")); row.appendChild(teamButton(c, "Turn them off", "off"));
+      } else if (c.op === "team/crash-reports.choose") {
+        row.appendChild(el("span", "", "Crash reports"));
+        row.appendChild(teamButton(c, "Always send", "always")); row.appendChild(teamButton(c, "Never send", "never")); row.appendChild(teamButton(c, "Ask at the next crash", "ask"));
       } else {
         var what = c.op === "team/session.import.request" ? "Earlier sessions " + (++n) : c.target.id;
         row.appendChild(el("span", "", what));
@@ -2591,13 +2651,20 @@
       "team/architecture.sync": p.value === "allow" ? "Draft an architecture revision that allows the new dependencies" :
         "Draft an architecture revision for review",
       "team/telemetry.choose": p.value === "keep" ? "Keep usage counts on" : "Turn usage counts off",
+      "team/crash-reports.choose": p.value === "always" ? "Send anonymous crash reports automatically" :
+        p.value === "never" ? "Never send crash reports" : "Ask at the next crash before sending a crash report",
       "architecture/note.add": "Save this note on " + id,
       "architecture/finding.status": "Mark this finding " + p.value,
       "settings/set": "Set " + id.replace(/-/g, " ") + " to " + p.value,
       "settings/ultra.set": "Turn ULTRA execution " + (p.enabled ? "on" : "off"),
       "settings/ultra.request": "Request access to ULTRA execution"
     };
-    return (body.target.kind === "memory" ? memSummary(body) : questions[body.op] || "Apply this change") + "?";
+    var question = (body.target.kind === "memory" ? memSummary(body) : questions[body.op] || "Apply this change") + "?";
+    if ((body.op === "team/crash-reports.choose" || (body.op === "settings/set" && id === "crash-reports")) && p.value === "always") {
+      var row = ((frame.settings || {}).rows || []).find(function (r) { return r.key === "crash-reports"; });
+      return question + " " + (row && row.help || "See crash-reports in Settings for what will be sent.");
+    }
+    return question;
   }
   function closeCommandPreview() {
     if (commandPreview && commandPreview.panel) commandPreview.panel.remove();

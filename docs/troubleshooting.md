@@ -200,6 +200,56 @@ runs in a terminal with `Ctrl-C` there.
 
 `marshal egm status` reports whether the optional EGM design-review plugin is installed for each provider, and `marshal egm install --provider PROVIDER` prints its install steps; without it Marshal uses its built-in design review.
 
+## The TUI Will Not Open
+
+### Symptoms
+
+`marshal` returns to the shell at once, the screen flashes and the shell is
+back, or Marshal prints an error ending in a line like
+`Error MR-ABCD2345. To report it: marshal report`.
+
+### How to Fix It
+
+1. Read the lines Marshal printed above the error id. They name the cause:
+   - **tmux is required**: install tmux with the command shown, then run
+     `marshal` again. Check it with `tmux -V`.
+   - **cannot start; run `marshal doctor`**: run `marshal doctor` in the
+     project and fix the `FAIL` rows it lists.
+   - **open MARSHAL project … failed**: another Marshal may still hold the
+     project, or `.marshal/` is damaged. Run `marshal doctor`, and see
+     [State folder repair](#state-folder-repair).
+2. If the Board opened inside tmux and closed again, its error output is kept
+   in `.marshal/logs/tui-child.stderr` in the project. Its last lines usually
+   name the cause.
+3. If Marshal itself crashed, the next start asks once whether to send an
+   anonymous crash report. See
+   [Problem reports and crash reports](bug-reports.md#automatic-crash-reports).
+4. If none of this helps, build a problem report (below). It works even
+   when the TUI will not open.
+
+## How to Report a Problem
+
+Run this in a terminal, in the project or any other folder:
+
+```sh
+marshal report
+```
+
+It needs no tmux, daemon, network or open Board, and works with telemetry
+off. Marshal saves a scrubbed Markdown report, prints its exact bytes, and
+asks what to do: `g` opens a prefilled GitHub issue in your browser, `c`
+copies the report, `f` keeps the file, `e` checks your edits again. Marshal
+sends nothing itself; you attach the file to the issue after reading it.
+
+- To report a particular failure, pass its id: `marshal report --id MR-ABCD2345`.
+- For a security problem, use `marshal report --security`. It never offers
+  a public issue and points you to the private advisory form instead.
+- In the terminal Board, `/report` does the same. On the Web Board, open
+  Settings → **Report a problem**.
+
+What a report contains, what it never contains and where it is saved:
+[Problem reports and crash reports](bug-reports.md).
+
 ## Governed Workers on macOS
 
 ### Symptom

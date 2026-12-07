@@ -191,3 +191,71 @@ marshal telemetry enable
 ```
 
 Re-enabling creates a fresh, random installation identity and keypair.
+
+---
+
+## Automatic Crash Reports
+
+Crash reports are a separate choice from telemetry. Turning telemetry off does
+not answer it, and answering it does not change telemetry.
+
+The first time Marshal fails after this version is installed, it asks once, at
+the next start: on the Board's home ("From you": `y` always · `t` this time ·
+`n` never), or in the terminal for `marshal init`, `marshal setup` and
+`marshal run` (`[a] always [t] this time [n] never`, Enter for not now). When
+the Board itself fails to start or ends abnormally, the terminal that started
+it asks right away.
+`always` and `never` are remembered; `this time` sends the reports it was asked
+about and asks again at the next crash. Nothing is asked, and nothing is sent,
+without a terminal, on `--json` or MCP paths, or while the choice is unanswered.
+
+Change the choice at any time with `/marshal settings crash-reports
+always|never|ask` in the TUI, or under **Team** on the Web Board (Crash reports).
+`MARSHAL_CLOUD_ENDPOINT=off` sends nothing whatever the choice.
+
+### Exactly What a Crash Report Holds
+
+One HTTPS `POST` to `https://marshal.blackhat.uz/v1/crash-reports` per failure,
+with only a `Content-Type` header (no installation identity, no authorization,
+no cookies), at most 16 KiB:
+
+```json
+{
+  "schema": 1,
+  "report_id": "MR-ABCDEFGH",
+  "sig": "1dfdee75003cd87a",
+  "kind": "panic",
+  "error_class": "runtime.nil_deref",
+  "version": "0.7.0",
+  "commit": "c323f7ca",
+  "build_date": "2026-12-07T00:00:00Z",
+  "edition": "default",
+  "schema_version": "112",
+  "os": "darwin",
+  "arch": "arm64",
+  "wsl": false,
+  "go_version": "go1.26.0",
+  "tmux_version": "3.5a",
+  "term_program": "iTerm.app",
+  "providers": [{"name": "claude", "version": "2.1.0", "login": "logged_in"}],
+  "stack": [
+    "github.com/Zen1th53/marshal/internal/cli.(*command).tui",
+    "github.com/Zen1th53/marshal/internal/cli.Execute"
+  ],
+  "occurred_at": "2026-12-07T12:30:00Z"
+}
+```
+
+The stack holds only the names of Marshal's own functions. A report never holds
+file paths, error or panic text, code, prompts, transcripts, environment
+variables, command arguments or the telemetry installation ID. The full schema
+is [crash-report-schema.json](https://github.com/Zen1th53/marshal/blob/main/docs/crash-report-schema.json).
+The same report id (`MR-…`) is what `marshal report` shows, so a report you also
+share by hand can be matched to it.
+
+Reports are sent in the background and never hold up the Board or a command. If
+Marshal's server cannot be reached they wait in a small queue in Marshal's
+problem-report folder (at most 20, retried with growing pauses for up to 14
+days) and each report is sent at most once. The server groups reports of the
+same failure, so the Marshal team sees one entry per kind of crash with counts,
+versions and operating systems.

@@ -3881,6 +3881,68 @@ features:
         anchor: 'w.chooseTelemetry(ctx, false)'
         kind: control
 
+  - id: problem-report
+    status: works
+    name: Problem reports you read and share yourself (marshal report, /report, Web Board Report a problem)
+    editions: [default, governed]
+    sources:
+      - internal/reportbuild/reportbuild.go
+      - internal/cli/report.go
+      - internal/tui/commands_report.go
+      - internal/tui/webboard_report.go
+      - internal/webboard/report.go
+      - internal/webboard/page/app.js
+      - internal/bugreport/render.go
+    tests:
+      - internal/reportbuild.TestBuildWithoutSaveWritesNothing
+      - internal/cli.TestReportRunsFromHomeWithoutTmuxDaemonOrNetwork
+      - internal/tui.TestReportIssueAsksThenOpensTheLink
+      - internal/tui.TestWebReportSourceBuildsInMemory
+      - internal/webboard.TestReportServesTheBuiltView
+      - internal/webboard.TestReportPanelInteractions
+      - internal/bugreport.TestIssueURLFieldsExistInTheIssueTemplate
+    docs:
+      - docs/bug-reports.md
+    web:
+      - routeOrCommand: "#settings"
+        anchor: '$("report-build").onclick'
+        kind: control
+    tui:
+      - routeOrCommand: /report
+        anchor: 'func (h *CommandHandler) handleReport('
+        kind: control
+
+  - id: automatic-crash-reports
+    status: unknown
+    name: Automatic crash reports with a one-time consent question (crash-reports always|never|ask)
+    editions: [default, governed]
+    sources:
+      - internal/tui/crash_reports.go
+      - internal/tui/board_home.go
+      - internal/tui/webboard_team.go
+      - internal/webboard/page/app.js
+      - internal/cli/crash_reports.go
+      - internal/crashsend/crashsend.go
+      - internal/cloud/crash_report.go
+      - internal/settingscatalog/crash_reports.go
+    tests:
+      - internal/crashsend.TestUnsetConsentAsksOnceAndSendsNothingUntilAnswered
+      - internal/crashsend.TestEndpointOffNeitherAsksQueuesNorSends
+      - internal/cloud.TestSendCrashReportOutcomes
+      - internal/cli.TestCrashReportQuestionAlwaysIsSavedAndSent
+      - internal/tui.TestCrashAskAnswers
+      - internal/tui.TestCrashReportsSettingAndWebChoice
+    docs:
+      - docs/telemetry.md#automatic-crash-reports
+    web:
+      - routeOrCommand: "#team"
+        anchor: 'c.op === "team/crash-reports.choose"'
+        kind: control
+    tui:
+      - routeOrCommand: y / t / n on the crash report question; /marshal settings crash-reports
+        anchor: 'func (w *Workspace) chooseCrashReports('
+        kind: control
+
   - id: update-check
     status: unknown
     name: Background release update check and install (MARSHAL_NO_UPDATE_CHECK, /update, F10)

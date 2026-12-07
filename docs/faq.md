@@ -53,6 +53,11 @@ paths or commands.
 Turn it off with `marshal telemetry disable` or `MARSHAL_CLOUD_ENDPOINT=off`.
 Exactly what telemetry sends, field by field, is on the [Telemetry](telemetry.md) page.
 
+After a crash, Marshal asks once whether to send anonymous crash reports.
+They hold only the kind of failure, versions, OS and the names of Marshal's
+own functions, never code, paths or messages, and they are separate from
+telemetry. See [Problem reports and crash reports](bug-reports.md).
+
 ## What does it cost?
 
 Marshal is free. Agents run on your existing provider accounts and plans.
@@ -74,6 +79,16 @@ start.
 
 ## Is it production-ready?
 
-It is still early (v0.4.13). Expect rough edges, read what you accept, and
-[open an issue](https://github.com/Zen1th53/marshal/issues) when something
-breaks.
+It is still early: releases are 0.x. Expect rough edges and read what you
+accept. When something breaks, run `marshal report` and attach the file to
+an issue; see [How do I report a problem?](#how-do-i-report-a-problem)
+
+## How do I report a problem?
+
+Run `marshal report` in a terminal. It works even when the Board will not
+open, from any folder, offline and with telemetry off. It saves a scrubbed
+Markdown report, shows you every byte, then opens a prefilled GitHub issue
+(`g`), copies it (`c`) or just keeps the file (`f`). Marshal sends nothing
+itself. In the Board, `/report` does the same; on the Web Board it is
+Settings → Report a problem. What is in a report and what never is:
+[Problem reports and crash reports](bug-reports.md).

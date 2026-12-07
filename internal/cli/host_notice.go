@@ -17,7 +17,7 @@ func usesProject(args []string) bool {
 		return true
 	}
 	switch args[0] {
-	case "version", "--version", "-version", "-v", "telemetry", "update", "help", "--help", "-h":
+	case "version", "--version", "-version", "-v", "telemetry", "update", "help", "--help", "-h", "report":
 		return false
 	}
 	return true

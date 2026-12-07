@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -107,6 +108,9 @@ func checkVersion(binary string, args ...string) error {
 		return fmt.Errorf("cannot determine tmux version: %w", err)
 	}
 	version := strings.TrimSpace(strings.TrimPrefix(string(out), "tmux "))
+	if len(args) == 1 && args[0] == "-V" {
+		lastVersion.Store(version)
+	}
 	parts := regexp.MustCompile(`^(?:next-)?([0-9]+)\.([0-9]+)([a-z]*)$`).FindStringSubmatch(version)
 	if len(parts) == 4 {
 		major, _ := strconv.Atoi(parts[1])
@@ -116,6 +120,16 @@ func checkVersion(binary string, args ...string) error {
 		}
 	}
 	return fmt.Errorf("MARSHAL requires tmux 3.3a or newer (found %q); Ubuntu 22.04 ships 3.2a - use Ubuntu 24.04+, Debian 12+, or build tmux from source", version)
+}
+
+// lastVersion is the version the last executable check read.
+var lastVersion atomic.Value
+
+// CachedVersion is the tmux version FindBinary last read, or "" when this
+// process has not checked tmux. It never runs tmux.
+func CachedVersion() string {
+	version, _ := lastVersion.Load().(string)
+	return version
 }
 
 // IsInsideTmux reports whether the current process is running inside tmux ($TMUX is set).
