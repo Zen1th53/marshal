@@ -65,6 +65,7 @@ func readCodex(now time.Time, dir string) Quota {
 		return q
 	}
 	q.Windows, q.Known, q.Reason, q.AsOf, q.Stale = best.Windows, best.Known, best.Reason, best.AsOf, best.Stale
+	q.Plan, q.PlanAsOf = best.Plan, best.PlanAsOf
 	if q.Known {
 		q.Model = lastModel(bestPath)
 	}
@@ -92,7 +93,8 @@ func readCodexRollout(now time.Time, file rolloutFile) (Quota, bool, error) {
 	})
 	if !dated.AsOf.IsZero() {
 		if now.Sub(dated.AsOf) >= staleAfter {
-			dated = Quota{Reason: ReasonStale, AsOf: dated.AsOf}
+			// Too old for its figures, but the plan it names stays dated.
+			dated = Quota{Reason: ReasonStale, AsOf: dated.AsOf, Plan: dated.Plan, PlanAsOf: dated.PlanAsOf}
 		}
 		return dated, true, err
 	}
@@ -114,6 +116,10 @@ func codexLogReport(now time.Time, line []byte) (Quota, bool) {
 	q := Quota{AsOf: asOf, Reason: reason}
 	if reason != "" {
 		return q, false
+	}
+	if plan, _ := limits["plan_type"].(string); strings.TrimSpace(plan) != "" {
+		// The raw plan; ReadCodexLimits makes it a label.
+		q.Plan, q.PlanAsOf = strings.TrimSpace(plan), asOf
 	}
 	if id, _ := limits["limit_id"].(string); id != "" && id != "codex" {
 		// A model with its own bucket (Codex-Spark): not Codex's main limit.

@@ -35,35 +35,56 @@ var (
 )
 
 // codexLimitsRecord is the last app-server read of one Codex home, shared by
-// every Marshal process through the user cache. It holds the figures and when
-// they were read, never the server's raw answer or any account id.
+// every Marshal process through the user cache. It holds the figures, the
+// plan the server named as its raw value ("team") and when they were read,
+// never the server's raw answer, any account id, email or token.
 type codexLimitsRecord struct {
 	Home      string    `json:"home"`
 	AttemptAt time.Time `json:"attemptAt"`
 	Err       string    `json:"err,omitempty"`
 	AsOf      time.Time `json:"asOf"`
 	Windows   []Window  `json:"windows,omitempty"`
+	Plan      string    `json:"plan,omitempty"`
 }
 
 // ReadCodexLimits is Codex's quota for codexHome without starting anything:
 // the newest of the session log Codex writes as it runs and the last
 // app-server read any Marshal process cached for that home. An empty
 // codexHome is the CLI's default home.
+//
+// Its Plan is the newest-dated of the plan the app-server named, the one
+// the newest session log report names and the id_token's (dated by
+// last_refresh, and only while its subscription is active), whichever
+// source gave the figures. Its Email is the home's sign-in, masked. Account
+// and Label are left to the caller: never the home's path.
 func ReadCodexLimits(now time.Time, codexHome string) Quota {
 	home, err := codexHomeDir(codexHome)
 	if err != nil {
-		return Quota{Provider: "codex", Account: codexHome, ReadAt: now, Reason: ReasonNoFile, Err: err.Error()}
+		return Quota{Provider: "codex", ReadAt: now, Reason: ReasonNoFile, Err: err.Error()}
 	}
 	q := readCodex(now, filepath.Join(home, "sessions"))
-	q.Account, q.ReadAt = codexHome, now
-	rec, ok := loadCodexLimits(home)
-	if !ok {
-		return q
+	q.ReadAt = now
+	rollout := planCand{q.Plan, q.PlanAsOf}
+	var server planCand
+	if rec, ok := loadCodexLimits(home); ok {
+		cached := rec.quota(now)
+		server = planCand{cached.Plan, cached.PlanAsOf}
+		if cached.Known && (!q.Known || cached.AsOf.After(q.AsOf)) {
+			cached.ReadAt, cached.Model = now, q.Model
+			q = cached
+		}
 	}
-	cached := rec.quota(now)
-	if cached.Known && (!q.Known || cached.AsOf.After(q.AsOf)) {
-		cached.Account, cached.ReadAt, cached.Model = codexHome, now, q.Model
-		return cached
+	acct := readCodexAccount(home)
+	token := planCand{acct.Plan, acct.PlanAt}
+	if !acct.ActiveUntil.IsZero() && !acct.ActiveUntil.After(now) {
+		// The subscription the token names has ended: its plan is no
+		// longer current, and no older source's is either.
+		token.plan = ""
+	}
+	raw, at := pickPlan(server, rollout, token)
+	q.Plan, q.PlanAsOf, q.Email = PlanLabel("codex", raw), at, acct.Email
+	if q.Plan == "" {
+		q.PlanAsOf = time.Time{}
 	}
 	return q
 }
@@ -112,6 +133,7 @@ func RefreshCodexLimits(ctx context.Context, codexHome string, now time.Time) er
 	} else {
 		rec.Err, rec.AsOf = "", now
 		rec.Windows, _, _ = result.windows(now)
+		rec.Plan = result.plan()
 	}
 	if saveErr := saveCodexLimits(path, rec); err == nil {
 		err = saveErr
@@ -123,6 +145,9 @@ func RefreshCodexLimits(ctx context.Context, codexHome string, now time.Time) er
 // now is blank, as the readers leave it.
 func (r codexLimitsRecord) quota(now time.Time) Quota {
 	q := Quota{Provider: "codex", From: "codex app-server", AsOf: r.AsOf, Reason: ReasonNotReported}
+	if r.Plan != "" && !r.AsOf.IsZero() {
+		q.Plan, q.PlanAsOf = r.Plan, r.AsOf
+	}
 	for _, w := range r.Windows {
 		if !w.ResetsAt.After(now) {
 			w.LeftPercent, w.ResetsAt = 0, time.Time{}

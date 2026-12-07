@@ -52,7 +52,7 @@ func TestCodexRefreshIsThrottledPerHomeAndShared(t *testing.T) {
 		t.Fatalf("refresh = %v, calls %d", err, calls.Load())
 	}
 	q := ReadCodexLimits(now.Add(time.Second), home)
-	if win, ok := q.Binding(); !ok || win.LeftPercent != 65 || q.Source() != "codex app-server" || !q.AsOf.Equal(now) || q.Account != home {
+	if win, ok := q.Binding(); !ok || win.LeftPercent != 65 || q.Source() != "codex app-server" || !q.AsOf.Equal(now) || q.Account != "" || q.Label != "" {
 		t.Fatalf("after refresh = %+v", q)
 	}
 	_ = RefreshCodexLimits(context.Background(), home, now.Add(CodexAppServerEvery-time.Second))
