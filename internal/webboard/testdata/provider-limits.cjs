@@ -1,0 +1,73 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+class Element {
+  constructor(text = '') {
+    this.textContent = text;
+    this.children = [];
+    this.hidden = false;
+    this.attributes = {};
+    this.classList = { toggle: (name, value) => { this[name] = value; } };
+  }
+  appendChild(child) { this.children.push(child); return child; }
+  get firstChild() { return this.children[0]; }
+  setAttribute(name, value) { this.attributes[name] = value; }
+}
+const header = new Element();
+const start = Date.parse('2026-12-01T12:00:00Z');
+let now = start;
+const context = vm.createContext({
+  Date: class extends Date { static now() { return now; } },
+  $: () => header,
+  clear: node => { node.children = []; return node; },
+  changed: () => true,
+  link: (_, text) => new Element(text),
+  el: (_, __, text) => new Element(text),
+  chip: (node, text) => { node.textContent = text; },
+  when: iso => iso,
+  toneClass: x => x,
+  leftTone: () => '',
+  newBar: (_, pct) => new Element('bar ' + pct),
+  kv: (list, label, value) => { list.appendChild(new Element(label)); list.appendChild(typeof value === 'string' ? new Element(value) : value); }
+});
+const js = fs.readFileSync('page/app.js', 'utf8');
+vm.runInContext(js.slice(js.indexOf('  var windowName'), js.indexOf('  function renderTeam(f)')), context);
+const text = node => node.hidden ? '' : [node.textContent, ...node.children.map(text)].join(' ');
+const at = seconds => new Date(start + seconds * 1000).toISOString();
+assert.equal(context.percentLeftText(100 - 99.7), '0.3% left');
+const codex = {provider: 'codex', account: 'work', from: 'codex app-server', asOf: at(-1798), readAt: at(0), freshForSec: 1800, rows: [
+  {label: 'Daily', percentLeft: 0, exactLeft: 0.9, resetsAt: at(4), durationSec: 86400},
+  {label: 'Weekly', percentLeft: 27, exactLeft: 27.4, resetsAt: at(900)}
+]};
+const secondAccount = {provider: 'codex', account: 'personal', asOf: at(0), rows: [
+  {label: 'Monthly', percentLeft: 3, exactLeft: 3.4, resetsAt: at(3000)}
+]};
+const opencode = {provider: 'opencode', rows: []};
+const card = context.limitRows(codex, 'codex');
+const facts = context.teamProviderFacts({provider: 'codex', facts: {installation: 'Yes', version: '1.2.3', signIn: 'No', verifiedAt: at(-1), verifiedTill: at(3)}}, [codex]);
+context.renderHeaderLimits({limits: [codex, secondAccount, opencode]});
+assert.match(fs.readFileSync('page/index.html', 'utf8'), /<header[\s\S]*id="t-limits"[\s\S]*<\/header>/);
+assert.match(text(card), /Account work.*codex app-server.*Daily.*0\.9% left.*bar 0\.9.*Resets in 4s.*updated 1798s ago.*Window 1d/);
+assert.match(text(card), /Weekly.*27% left/);
+assert.match(text(header), /codex 0\.9% left.*opencode Not exposed/);
+assert.match(text(facts), /Installed Yes · 1\.2\.3 Signed in No Limits readable Yes Verified Harness profile current/);
+assert.match(text(context.limitRows(opencode, 'opencode')), /Limits not exposed by opencode/);
+
+now += 2000;
+context.tickLimits(now);
+assert.match(text(card), /Stale.*Daily.*Resets in 2s.*updated 1800s ago/);
+assert.match(text(header), /0\.9% left · Stale/);
+assert.match(text(facts), /Limits readable Stale/);
+now += 2000;
+context.tickLimits(now);
+assert.match(text(card), /Daily.*Reset time passed/);
+assert.match(text(header), /codex 3\.4% left/);
+assert.match(text(facts), /Harness profile expired/);
+
+const failed = context.limitRows({...codex, asOf: at(0), err: 'Codex did not respond'}, 'codex');
+context.tickLimits(start);
+assert.match(text(failed), /Stale.*Limit read failed\. Codex did not respond.*0\.9% left/);
+const legacy = context.limitRows({rows: [{window: '5h', percentLeft: 22, observedAt: at(-3), resetsAt: at(30)}]}, 'claude');
+context.tickLimits(start);
+assert.match(text(legacy), /5-hour window.*22% left.*Resets in 30s.*updated 3s ago/);

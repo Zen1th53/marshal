@@ -264,6 +264,10 @@ func (w *Workspace) startAgySignIn(ctx context.Context) (answer string, started,
 // readiness probe runs again and, on the readiness screen, the verify of
 // agy is armed (Enter runs it, one model call; v arms it too).
 func (w *Workspace) agySignInClosed() {
+	w.mu.RLock()
+	rt := w.runtime
+	w.mu.RUnlock()
+	rt.RecheckProviderSignIn("agy")
 	w.v2m.mu.Lock()
 	w.v2m.at = time.Time{}
 	w.v2m.mu.Unlock()

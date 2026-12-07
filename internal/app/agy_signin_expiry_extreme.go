@@ -32,6 +32,7 @@ func (r *Runtime) noteAgySigninExpiry(ctx context.Context, task execution.TaskEx
 	if !classifyAgySigninExpiry(runErr, result.ExitCode, result.Stdout, result.Stderr, result.EndedAt.Sub(result.StartedAt)) {
 		return false, nil
 	}
+	r.NoteProviderAuthFailure("agy")
 	now := time.Now()
 	agySigninEpisode.Lock()
 	ongoing := agySigninEpisode.runID == task.RunID && now.Before(agySigninEpisode.until)

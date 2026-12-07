@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -420,11 +421,19 @@ func shouldSkipAuthPreflight(requestedArgs, launchArgs []string) bool {
 }
 
 func isAuthLoginSubcommand(args []string) bool {
-	sub, rest := firstProviderPositional(args)
-	if sub == "login" {
-		return true
+	if end := slices.Index(args, "--"); end >= 0 {
+		args = args[:end]
 	}
-	return sub == "auth" && len(rest) > 0 && strings.EqualFold(rest[0], "login")
+	if hasHelpFlag(args) || slices.ContainsFunc(args, func(arg string) bool {
+		return oneOf(arg, "--version", "-V", "-v", "--prompt") || strings.HasPrefix(arg, "--prompt=")
+	}) {
+		return false
+	}
+	sub, rest := firstProviderPositional(args)
+	if sub == "auth" && len(rest) > 0 {
+		sub, rest = strings.ToLower(rest[0]), rest[1:]
+	}
+	return sub == "login" && (len(rest) == 0 || !strings.EqualFold(rest[0], "status"))
 }
 
 func firstProviderPositional(args []string) (string, []string) {
@@ -582,7 +591,12 @@ func (w *Workspace) preflightProviderAuth(ctx context.Context, provider, binary 
 				ObservedAt: time.Now().UTC(),
 			})
 		}
-		w.clearProviderAuthUnavailable(provider)
+		if w.clearProviderAuthUnavailable(provider) {
+			w.mu.RLock()
+			rt := w.runtime
+			w.mu.RUnlock()
+			rt.RecheckProviderSignIn(canonicalAuthProvider(provider))
+		}
 		return nil
 	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
@@ -641,7 +655,9 @@ func (w *Workspace) markProviderAuthUnavailable(provider, msg string) {
 	w.mu.RLock()
 	sessionID := w.sessionID
 	workDir := w.workDir
+	rt := w.runtime
 	w.mu.RUnlock()
+	rt.NoteProviderAuthFailure(canonical)
 	root := w.providerRoot()
 
 	keys := authWorkspaceKeys(sessionID, workDir, root)
@@ -692,9 +708,9 @@ func (w *Workspace) markProviderAuthUnavailable(provider, msg string) {
 	w.requestRepaint()
 }
 
-func (w *Workspace) clearProviderAuthUnavailable(provider string) {
+func (w *Workspace) clearProviderAuthUnavailable(provider string) bool {
 	if w == nil {
-		return
+		return false
 	}
 	canonical := canonicalAuthProvider(provider)
 	if canonical == "" {
@@ -733,7 +749,7 @@ func (w *Workspace) clearProviderAuthUnavailable(provider string) {
 	w.tmuxMu.Unlock()
 
 	if !wasUnavailable && !hadAlert {
-		return
+		return false
 	}
 
 	installed := isProviderBinaryInstalled(canonical)
@@ -753,6 +769,15 @@ func (w *Workspace) clearProviderAuthUnavailable(provider string) {
 		w.updateTmuxStatusLine(context.Background())
 	}
 	w.requestRepaint()
+	return true
+}
+
+func (w *Workspace) providerSignInCompleted(provider string) {
+	w.mu.RLock()
+	rt := w.runtime
+	w.mu.RUnlock()
+	rt.NoteProviderSignedIn(canonicalAuthProvider(provider), "Provider CLI sign-in")
+	w.clearProviderAuthUnavailable(provider)
 }
 
 func isProviderBinaryInstalled(canonical string) bool {

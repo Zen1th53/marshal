@@ -95,6 +95,9 @@ func (r *Runtime) recordHarnessVerifyFailure(ctx context.Context, provider, mode
 		return
 	}
 	reason := cause.Error()
+	if isProviderAuthFailure(reason) {
+		r.NoteProviderAuthFailure(provider)
+	}
 	if len(reason) > 1000 {
 		reason = reason[:1000]
 	}

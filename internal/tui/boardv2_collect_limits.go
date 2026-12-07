@@ -3,6 +3,7 @@ package tui
 import (
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/usage"
+	"time"
 )
 
 // buildV2Limits is every provider's limits as rows, one per model family and
@@ -18,7 +19,8 @@ func buildV2Limits(in v2MarshalIn) []vm.ProviderLimits {
 	for _, name := range v2ProviderOrder {
 		p := in.provider(name)
 		q, read := in.Quotas[name]
-		l := vm.ProviderLimits{Provider: name, Model: p.ModelID, Reason: p.Reason, Rows: limitRows(q, read)}
+		l := providerLimits(name, q, read, in.Now)
+		l.Model, l.Reason = p.ModelID, p.Reason
 		switch p.State {
 		case "in use", "ready":
 			l.State = vm.LimitUsable
@@ -35,8 +37,22 @@ func buildV2Limits(in v2MarshalIn) []vm.ProviderLimits {
 		}
 		markDrivingRows(&l, p, q)
 		out = append(out, l)
+		for _, account := range in.QuotaAccounts {
+			if account.Provider == name && account.Account != q.Account {
+				out = append(out, providerLimits(name, account, true, in.Now))
+			}
+		}
 	}
 	return out
+}
+
+func providerLimits(name string, q usage.Quota, read bool, now time.Time) vm.ProviderLimits {
+	result := vm.ProviderLimits{Provider: name, Rows: limitRows(q, read), Account: q.Account, AsOf: q.AsOf,
+		ReadAt: q.ReadAt, Err: q.Err, Stale: quotaStale(q, now)}
+	if read {
+		result.From = q.Source()
+	}
+	return result
 }
 
 // limitRows is a quota as rows. read is false before the first reading.
@@ -44,15 +60,17 @@ func limitRows(q usage.Quota, read bool) []vm.LimitRow {
 	if !read {
 		return []vm.LimitRow{{PercentLeft: -1, Source: usage.SourceNotChecked}}
 	}
-	if q.Reason == usage.ReasonNotSignedIn {
+	if q.Reason == usage.ReasonNotSignedIn && len(q.Windows) == 0 {
 		return []vm.LimitRow{{PercentLeft: -1, Source: q.Source()}}
 	}
 	var rows []vm.LimitRow
 	for _, win := range q.Windows {
 		family, kind := usage.SplitLabel(win.Label)
-		row := vm.LimitRow{Family: family, Window: usage.KindName(kind), PercentLeft: -1, ObservedAt: q.AsOf, Source: usage.SourceNotReported}
-		if q.Known && win.Known() {
+		row := vm.LimitRow{Family: family, Window: usage.KindName(kind), PercentLeft: -1, ObservedAt: q.AsOf, Source: usage.SourceNotReported,
+			Label: win.Label, Duration: win.Duration}
+		if q.Known && reportedLimitWindow(win) {
 			row.PercentLeft, row.ResetsAt, row.Source = usageLeft(win), win.ResetsAt, q.Source()
+			row.ExactLeft = &win.LeftPercent
 		} else if !q.Known {
 			row.Source = q.Source()
 		}
