@@ -317,15 +317,24 @@
   }
 
   var armedStop = null, confirmStep = null, armed = null, pending = false;
+  var cardChanged = "The card changed. Look it over and choose the action again.";
+  function cardBinding(f) {
+    var d = f.decision;
+    return {card: f.act && f.act.card, cardRevision: d ? d.revision : "", planDigest: d && d.plan ? d.plan.digest : ""};
+  }
+  function sameCardBinding(f, binding) {
+    var current = cardBinding(f);
+    return current.card === binding.card && current.cardRevision === binding.cardRevision && current.planDigest === binding.planDigest;
+  }
   function twoStep(cls, key, label) {
     if (key === "r" && frame) {
       var retry = workCapabilities(frame, retryTask(frame)).find(function (c) { return c.op === "task/retry"; });
-      if (retry) { var typed = el("button", cls, label); typed.type = "button"; typed.onclick = function () { previewSetting(newWorkRequest(retry, {})); }; return typed; }
+      if (retry) { var typed = el("button", cls, label); typed.type = "button"; typed.onclick = function () { previewSetting(newWorkRequest(retry, {}), typed); }; return typed; }
     }
     if (key === "ctrl+x" && frame) {
       // The screen's stop key takes the same bound request as the run control.
       var workers = runCapabilities(frame).find(function (c) { return c.op === "run/stop-workers"; });
-      if (workers) { var bound = el("button", cls, label); bound.type = "button"; bound.onclick = function () { previewSetting(newWorkRequest(workers, {})); }; return bound; }
+      if (workers) { var bound = el("button", cls, label); bound.type = "button"; bound.onclick = function () { previewSetting(newWorkRequest(workers, {}), bound); }; return bound; }
     }
     return null;
   }
@@ -342,7 +351,10 @@
   function renderCard(f) {
     var card = $("card"), d = f.decision, p = f.paused;
     var cardID = f.act ? f.act.card : "";
-    if (confirmStep && confirmStep.card !== cardID && !pending) confirmStep = null;
+    if (confirmStep && !sameCardBinding(f, confirmStep.binding)) {
+      confirmStep = null;
+      feedback("bad", cardChanged);
+    }
     if (!changed("card", [cardID, !!f.act, d, p, pending, confirmStep, armedStop, planOpen, !!editing])) return;
     if ((!d && !p) || (asksOwner(f) && d && d.kind === "architecture")) { card.hidden = true; confirmStep = null; return; }
     card.hidden = false;
@@ -402,20 +414,27 @@
     prim = fresh;
     prim.className = "primary";
     prim.disabled = pending || !f.act;
-    if (confirmStep) {
-      prim.textContent = confirmStep.label || "Confirm";
-      typed.hidden = !confirmStep.text;
+    var step = confirmStep;
+    show("card-confirm-prompt", !!step);
+    setText("card-confirm-prompt", step && step.prompt);
+    if (step) {
+      prim.hidden = false;
+      prim.textContent = "Confirm";
+      typed.hidden = !step.text;
       prim.addEventListener("click", function () {
-        var text = confirmStep.text ? typed.value.trim() : "";
-        if (confirmStep.text && !text) { feedback("bad", "Type what the Board asks for first."); typed.focus(); return; }
-        if (confirmStep.choice) { decide(confirmStep.choice, { confirmed: true, text: text }, "Confirm"); return; }
-        feedback("bad", "Refresh the page and choose the action again.");
+        if (confirmStep !== step) return;
+        var text = step.text ? typed.value.trim() : "";
+        if (step.text && !text) { feedback("bad", "Type what the Board asks for first."); typed.focus(); return; }
+        return act(Object.assign({action: "decide", choice: step.choice, value: step.value, confirmed: true, text: text}, step.binding), "Confirm");
       });
-      if (frame && frame.act && frame.act.tokens.esc) {
-        sec.appendChild(button("linkbtn", "Cancel", function () { confirmStep = null; act({ action: "decide", choice: "card/dismiss", value: "", cardRevision: frame.act.card }, "Cancel"); }));
-      } else {
-        sec.appendChild(button("linkbtn", "Cancel", function () { confirmStep = null; sigs.card = ""; render(frame); }));
-      }
+      sec.appendChild(button("linkbtn", "Cancel", function () {
+        if (confirmStep !== step) return;
+        confirmStep = null;
+        if (frame.act && frame.act.tokens["choice:card/dismiss/"]) {
+          return act(Object.assign({action: "decide", choice: "card/dismiss", value: ""}, step.binding), "Cancel");
+        }
+        render(frame);
+      }));
       return;
     }
     typed.hidden = true;
@@ -556,7 +575,7 @@
         choice.values.forEach(function (mode) {
           var button = el("button", "ghost", cap(mode));
           button.type = "button";
-          button.onclick = function () { location.hash = "#settings"; previewSetting(newSettingRequest(choice, mode)); };
+          button.onclick = function () { previewSetting(newSettingRequest(choice, mode), button); };
           modes.appendChild(button);
         });
       }
@@ -1151,7 +1170,7 @@
       save.onclick = function () {
         var cap = ((frame.settingsActions || {}).capabilities || []).find(function (c) { return c.op === "architecture/note.add" && c.target.id === element.id; });
         if (!cap || cap.revision !== records.revision) {feedback("bad", "Refresh architecture before adding a note."); return;}
-        var body = newSettingRequest(cap, ""); body.payload = {text: input.value}; previewSetting(body);
+        var body = newSettingRequest(cap, ""); body.payload = {text: input.value}; previewSetting(body, save);
       };
       }
     }
@@ -1171,7 +1190,7 @@
           ["open", "planned", "fixing", "fixed", "verified"].forEach(function (s) { var option = document.createElement("option"); option.value=s; option.textContent=s; choose.appendChild(option); }); choose.value=f.status;
           var evidence = document.createElement("input"); evidence.placeholder="Closure evidence"; evidence.setAttribute("aria-label", "Closure evidence");
           var update = document.createElement("button"); update.textContent="Preview status";
-          update.onclick=function () { var body=newSettingRequest(statusCap, ""); body.payload={value:choose.value,text:evidence.value}; previewSetting(body); };
+          update.onclick=function () { var body=newSettingRequest(statusCap, ""); body.payload={value:choose.value,text:evidence.value}; previewSetting(body, update); };
           article.appendChild(choose); article.appendChild(evidence); article.appendChild(update);
         }
       }
@@ -1922,8 +1941,8 @@
     Object.keys(body.payload).forEach(function (k) { if (body.payload[k] === "" || body.payload[k] === undefined) delete body.payload[k]; });
     return body;
   }
-  function memoryConfirm(c, rec, category, rationale) {
-    previewSetting(memoryRequest(c, rec, { category: category, reason: rationale }));
+  function memoryConfirm(c, rec, category, rationale, button) {
+    previewSetting(memoryRequest(c, rec, { category: category, reason: rationale }), button);
   }
   function memForm(op, c, rec) {
     var form = clear($("mem-form")), confirmed = memState.counts && memState.counts.confirmed > 0;
@@ -1935,7 +1954,7 @@
     if (op === "confirm") {
       var cat = memCategorySelect(rec.category, "Category"); form.appendChild(cat);
       var why = el("input"); why.placeholder = "Why (optional)"; why.maxLength = memReasonMax; why.setAttribute("aria-label", "Confirm rationale"); form.appendChild(why);
-      go.onclick = function () { memoryConfirm(c, rec, cat.value, why.value.trim()); };
+      go.onclick = function () { memoryConfirm(c, rec, cat.value, why.value.trim(), go); };
     } else if (op === "edit") {
       var title = el("input"); title.value = rec.title || ""; title.maxLength = memTitleMax; title.setAttribute("aria-label", "Title"); form.appendChild(title);
       var text = el("textarea"); text.value = rec.body || ""; text.maxLength = memBodyMax; text.rows = 12; text.setAttribute("aria-label", "Body"); form.appendChild(text);
@@ -1951,7 +1970,7 @@
       var ecat = memCategorySelect(rec.category, "Category"); form.appendChild(ecat);
       var ewhy = el("input"); ewhy.placeholder = "Why (optional)"; ewhy.maxLength = memReasonMax; ewhy.setAttribute("aria-label", "Edit rationale"); form.appendChild(ewhy);
       form.appendChild(el("p", "muted", "An edit saves a new owner-confirmed record that supersedes " + rec.id + "."));
-      go.onclick = function () { previewSetting(memoryRequest(c, rec, { title: title.value.trim(), body: text.value.trim(), category: ecat.value, reason: ewhy.value.trim() })); };
+      go.onclick = function () { previewSetting(memoryRequest(c, rec, { title: title.value.trim(), body: text.value.trim(), category: ecat.value, reason: ewhy.value.trim() }), go); };
       count();
     } else {
       var reason = el("input"); reason.maxLength = memReasonMax;
@@ -1959,7 +1978,7 @@
       reason.setAttribute("aria-label", op === "tombstone" ? "Tombstone reason" : "Reject reason"); form.appendChild(reason);
       go.onclick = function () {
         if (op === "tombstone" && !reason.value.trim()) { feedback("bad", "Say why this memory is tombstoned."); return; }
-        previewSetting(memoryRequest(c, rec, { reason: reason.value.trim() }));
+        previewSetting(memoryRequest(c, rec, { reason: reason.value.trim() }), go);
       };
     }
     form.appendChild(go);
@@ -2035,7 +2054,7 @@
     ((f.settingsActions || {}).capabilities || []).forEach(function (cap) {
       if (cap.target.kind === "memory" || cap.op !== "settings/ultra.request") return;
       var requestButton = el("button", "", "Request ULTRA entitlement"); requestButton.type = "button";
-      requestButton.onclick = function () { previewSetting(newSettingRequest(cap, "")); };
+      requestButton.onclick = function () { previewSetting(newSettingRequest(cap, ""), requestButton); };
       controls.appendChild(requestButton);
     });
     (settings.rows || []).forEach(function (row) {
@@ -2055,7 +2074,7 @@
         input.value = row.key === "ultra-execution" ? (row.next === "on" || row.next === "true" ? "on" : "off") : row.value;
         label.appendChild(input); group.appendChild(label);
         var button = el("button", "", "Preview change"); button.type = "button";
-        button.onclick = function () { previewSetting(newSettingRequest(cap, input.value)); };
+        button.onclick = function () { previewSetting(newSettingRequest(cap, input.value), button); };
         group.appendChild(button); controls.appendChild(group);
       }
     });
@@ -2067,7 +2086,10 @@
   }
 
   var settingStorage = "marshal-board-setting-request";
+  var settingSubmitted = settingStorage + "-submitted";
+  var interruptedStorage = settingStorage + "-interrupted";
   var settingReceiptTimer = null;
+  var commandPreview = null, submittedComposer = null, interrupted = null;
   function workCapabilities(f, id) {
     return ((f.settingsActions || {}).capabilities || []).filter(function (c) {
       return c.target.kind === "task" && c.target.id === id || c.target.kind === "lane" && c.taskId === id;
@@ -2094,7 +2116,7 @@
         if (provider) payload.provider = provider.value.trim();
         if (reason) payload.reason = reason.value.trim();
         if (c.approvalId) payload.approvalId = c.approvalId;
-        previewSetting(newWorkRequest(c, payload));
+        previewSetting(newWorkRequest(c, payload), button);
       };
       row.appendChild(button); box.appendChild(row);
     });
@@ -2138,14 +2160,14 @@
     box.appendChild(reason);
     caps.forEach(function (c) {
       var b = el("button", c.op === "run/resume" ? "ghost" : "ghost danger", labels[c.op] || c.op); b.type = "button";
-      b.onclick = function () { var payload = {}; if (reason.value.trim()) payload.reason = reason.value.trim(); previewSetting(newWorkRequest(c, payload)); };
+      b.onclick = function () { var payload = {}; if (reason.value.trim()) payload.reason = reason.value.trim(); previewSetting(newWorkRequest(c, payload), b); };
       box.appendChild(b);
     });
   }
   function renderManualPlanning(f) {
     var labels = {"manual/goal": "Save goal", "manual/plan": "Draft requirements and design", "manual/architecture": "Open architecture review", "manual/tasks": "Generate tasks", "manual/tasks.import": "Import published tasks", "manual/approve": "Approve plan", "manual/use-plan": "Bind approved plan", "manual/build": "Build", "manual/build.skip-tests": "Build without tests", "manual/review": "Review", "manual/accept-unreviewed": "Accept without review", "manual/merge": "Integrate", "manual/check": "Final check", "manual/close": "Deliver run"};
     var caps = ((f.settingsActions || {}).capabilities || []).filter(function (c) { return labels[c.op]; });
-    if (!changed("manual-planning-controls", caps.map(function (c) { return [c.op, c.target.id, c.revision, c.attemptId]; }))) return;
+    if (!changed("manual-planning-controls", caps.map(function (c) { return [c.op, c.target, c.runId, c.revision, c.attemptId, c.approvalId]; }))) return;
     var box = clear($("manual-planning-controls")), goal;
     box.hidden = !caps.length;
     if (caps.some(function (c) { return c.target.kind === "project"; })) {
@@ -2163,7 +2185,7 @@
           payload.text = goal.value.trim();
           if (!payload.text) { goal.focus(); return; }
         }
-        previewSetting(newWorkRequest(c, payload));
+        previewSetting(newWorkRequest(c, payload), button);
       };
       box.appendChild(button);
     });
@@ -2181,7 +2203,7 @@
   }
   function teamButton(c, label, value) {
     var b = el("button", "ghost", label); b.type = "button";
-    b.onclick = function () { previewSetting(newWorkRequest(c, teamPayload(c, value))); };
+    b.onclick = function () { previewSetting(newWorkRequest(c, teamPayload(c, value)), b); };
     return b;
   }
   function renderTeamActions(f) {
@@ -2232,12 +2254,21 @@
     sessionStorage.setItem(settingStorage, JSON.stringify(saved));
   }
   function settingPost(body) {
-    var cap = ((frame.settingsActions || {}).capabilities || []).find(function (c) { return c.target.id === body.target.id && c.target.kind === body.target.kind && c.op === body.op; });
-    if (!cap || cap.op !== body.op || cap.revision !== body.revision || (cap.runId || "") !== (body.runId || "") || (cap.attemptId || "") !== (body.attemptId || "") || frame.settingsActions.projectId !== body.projectId) return Promise.reject(new Error("The project or settings changed. Refresh and preview again."));
+    var cap = commandCapability(body);
+    if (!cap) return Promise.reject(new Error("This action changed. Look it over and preview it again."));
     var headers = auth(); headers["Content-Type"] = "application/json";
     return fetch("/api/act", {method: "POST", headers: headers, credentials: "omit", cache: "no-store",
       body: JSON.stringify(Object.assign({}, body, {token: cap.token}))}).then(function (r) {
       return r.json().then(function (result) { if (!r.ok) throw new Error(result.text || "The change was refused."); return result; });
+    });
+  }
+  function commandCapability(body) {
+    var settings = frame && frame.settingsActions;
+    if (!settings || settings.projectId !== body.projectId) return;
+    return (settings.capabilities || []).find(function (c) {
+      return c.op === body.op && c.target.kind === body.target.kind && c.target.id === body.target.id &&
+        c.revision === body.revision && (c.runId || "") === (body.runId || "") &&
+        (c.attemptId || "") === (body.attemptId || "") && (c.approvalId || "") === (body.payload.approvalId || "");
     });
   }
   function settingReceipt(body) {
@@ -2247,69 +2278,237 @@
       return r.json();
     });
   }
-  function showSettingReceipt(r) {
-    var body; try { body = JSON.parse(sessionStorage.getItem(settingStorage)); } catch (e) {}
-    feedback(r.status === "applied" ? "ok" : r.status === "queued" || r.status === "applying" ? "wait" : "bad",
-      r.status + ": " + (r.result || r.code) + " · revision " + r.revision);
+  function savedSetting() {
+    try { return JSON.parse(sessionStorage.getItem(settingStorage)); } catch (e) { return null; }
+  }
+  function interruptedReceipts() {
+    if (interrupted === null) {
+      try { interrupted = JSON.parse(sessionStorage.getItem(interruptedStorage)) || []; } catch (e) { interrupted = []; }
+    }
+    return interrupted;
+  }
+  function saveInterruptedReceipt(body, r) {
+    interrupted = interruptedReceipts().filter(function (entry) {
+      return entry.requestId !== body.requestId || entry.projectId !== body.projectId;
+    });
+    interrupted.push({requestId: body.requestId, projectId: body.projectId, status: r.status, result: r.result});
+    try { sessionStorage.setItem(interruptedStorage, JSON.stringify(interrupted)); } catch (e) { /* Keep the receipt on this page. */ }
+    renderInterruptedReceipts();
+  }
+  function receiptMessage(r) {
+    var labels = {applied: "Done.", refused: "The action was refused.", interrupted: "The action stopped before its outcome was known.",
+      queued: "Waiting to start…", applying: "Working on it…"};
+    return r.result || labels[r.status] || "The outcome is unavailable.";
+  }
+  function renderInterruptedReceipts() {
+    var settings = frame && frame.settingsActions;
+    var receipts = interruptedReceipts().filter(function (entry) { return settings && entry.projectId === settings.projectId; });
+    if (!changed("interrupted-receipts", receipts)) return;
+    var list = clear($("command-receipts"));
+    receipts.forEach(function (entry) {
+      var row = el("div", "command-confirm");
+      row.appendChild(el("p", "", receiptMessage(entry)));
+      if (entry.status !== "applied" && entry.status !== "refused") {
+        var check = el("button", "", "Check previous outcome"); check.type = "button";
+        check.onclick = function () {
+          check.disabled = true;
+          return settingReceipt(entry).then(function (r) {
+            if (r) saveInterruptedReceipt(entry, r);
+            else feedback("bad", "The previous outcome is still unavailable.");
+          }).catch(function () {
+            feedback("bad", "Could not check the previous outcome. Try again when connected.");
+          }).finally(function () { check.disabled = false; });
+        };
+        row.appendChild(check);
+      }
+      list.appendChild(row);
+    });
+  }
+  function forgetSetting() {
     clearTimeout(settingReceiptTimer);
-    if (r.status === "queued" || r.status === "applying") settingReceiptTimer = setTimeout(recoverSetting, 1000);
-    if (r.status === "applied" || r.status === "refused") { sessionStorage.removeItem(settingStorage + "-submitted"); sessionStorage.removeItem(settingStorage); clear(commandPanel(body)); }
+    sessionStorage.removeItem(settingSubmitted);
+    sessionStorage.removeItem(settingStorage);
+    clear($("command-recovery"));
+  }
+  function showSettingReceipt(body, r) {
+    var waiting = r.status === "queued" || r.status === "applying";
+    if (r.status === "interrupted") saveInterruptedReceipt(body, r);
+    feedback(r.status === "applied" ? "ok" : waiting ? "wait" : "bad", receiptMessage(r));
+    var saved = savedSetting();
+    if (saved && saved.requestId === body.requestId) {
+      clearTimeout(settingReceiptTimer);
+      if (waiting) settingReceiptTimer = setTimeout(recoverSetting, 1000);
+      else forgetSetting();
+    }
+    if (!waiting && submittedComposer && submittedComposer.requestId === body.requestId) {
+      if (r.status === "applied") submittedComposer.clearDraft();
+      submittedComposer = null;
+    }
     if (r.link && r.code === "manual-architecture-ready") {
       var link = el("a", "", "Open architecture review");
       link.href = r.link; link.target = "_blank"; link.rel = "noopener noreferrer";
-      $("run-confirm").appendChild(link);
+      clear($("run-confirm")).appendChild(link);
     }
-    if (body && body.target.kind === "memory") memAfterReceipt(r);
     if (route.name === "architecture" && r.status === "applied" && body && body.requestId === r.requestId &&
         (body.op.indexOf("architecture/") === 0 || body.op === "team/architecture.sync")) awLoad();
-    if (r.status === "interrupted") {
-      var panel = clear(commandPanel(body));
-      var check = el("button", "", "Check previous outcome"); check.type = "button"; check.onclick = recoverSetting; panel.appendChild(check);
-    }
+    if (body.target.kind === "memory") memAfterReceipt(r);
     return refresh();
   }
-  function previewSetting(body) {
-    var unresolved = sessionStorage.getItem(settingStorage + "-submitted");
-    if (unresolved && unresolved !== body.requestId) { feedback("bad", "Check the previous settings receipt before starting another change."); recoverSetting(); return; }
-    try { rememberSetting(body); } catch (e) { feedback("bad", "Browser storage is unavailable; enable it before changing settings."); return; }
-    feedback("wait", "Preparing confirmation…");
-    settingReceipt(body).then(function (r) {
-      if (r) return showSettingReceipt(r);
-      return refresh().then(function () { return settingPost(Object.assign({}, body, {preview: true, confirmation: undefined})); }).then(function (r) {
-        body.confirmation = r.confirmation; rememberSetting(body);
-        var panel = clear(commandPanel(body));
-        var work = body.target.kind === "architecture-element" || body.target.kind === "task" || body.target.kind === "lane" || body.target.kind === "run" || body.target.kind === "team" || body.op.indexOf("manual/") === 0;
-        var detail = work ? JSON.stringify(body.payload) : (body.payload.value === undefined ? (body.payload.enabled ? "on" : "off") : body.payload.value);
-        panel.appendChild(el("p", "", body.target.kind === "memory" ? memSummary(body) + ". This preview expires in one minute." : "Confirm " + body.op + " for " + body.target.id + ": " + detail + ". This preview expires in one minute."));
-        var button = el("button", "", "Confirm change"); button.type = "button"; panel.appendChild(button);
-        button.onclick = function () {
-          button.disabled = true;
-          sessionStorage.setItem(settingStorage + "-submitted", body.requestId);
-          refresh().then(function () { return settingPost(body); }).then(showSettingReceipt).catch(function (e) {
-            feedback("wait", "Checking the receipt…");
-            settingReceipt(body).then(function (r) { if (r) return showSettingReceipt(r); feedback("bad", e.message + " Preview again to retry this same request."); }).catch(function () { feedback("bad", "Outcome unknown. Check this request before retrying."); });
-          });
-        };
-        feedback("ok", "Preview ready; no change has been made.");
-      });
-    }).catch(function (e) { feedback("bad", e.message); });
+  function commandQuestion(body) {
+    var p = body.payload, id = body.target.id, capability = commandCapability(body);
+    var task = "task " + (capability && capability.taskId || id);
+    var questions = {
+      "task/retry": "Retry " + task + " in a fresh session",
+      "task/retry.debug": "Retry " + task + " in a fresh session with diagnostics",
+      "task/reassign": "Reassign " + task + " to " + p.provider,
+      "task/model.set": "Move " + task + " to " + p.provider,
+      "task/skip": "Skip " + task + " and require a revised plan",
+      "task/accept": "Accept " + task,
+      "task/return": "Return " + task + " for rework",
+      "task/approve-task": "Approve " + task,
+      "lane/nudge": "Ask " + id + " for a progress update",
+      "lane/restart": "Restart worker " + id,
+      "run/pause": "Pause the run", "run/stop": "Stop the run", "run/resume": "Resume the run",
+      "run/close": "Approve delivery for this run", "run/stop-workers": "Stop all workers for this run",
+      "run/amend.deny": "Deny the proposed change",
+      "run/chat.send": "Send this message to the Marshal",
+      "run/plan.comment": "Send this comment on the plan",
+      "run/architecture.comment": "Send this comment on the architecture",
+      "run/goal.intake": "Send these goal details to the Marshal",
+      "run/goal.amend.propose": "Propose this change to the goal",
+      "manual/goal": "Save this goal", "manual/plan": "Draft requirements and design",
+      "manual/architecture": "Open an architecture review", "manual/tasks": "Generate tasks for the goal",
+      "manual/tasks.import": "Import the published tasks", "manual/approve": "Approve the plan",
+      "manual/use-plan": "Use the approved plan for this run",
+      "manual/build": "Build " + task, "manual/build.skip-tests": "Build " + task + " without tests",
+      "manual/review": "Review " + task, "manual/accept-unreviewed": "Accept " + task + " without review",
+      "manual/merge": "Integrate " + task, "manual/check": "Run the final check", "manual/close": "Deliver the run",
+      "team/provider.verify": "Recheck " + id, "team/provider.route-around": "Move pending tasks away from " + id,
+      "team/provider.signin.start": "Open the sign-in window for " + id,
+      "team/session.import.request": "Request access to this earlier session",
+      "team/architecture.open": "Open the accepted architecture map",
+      "team/architecture.sync": p.value === "allow" ? "Draft an architecture revision that allows the new dependencies" :
+        "Draft an architecture revision for review",
+      "team/telemetry.choose": p.value === "keep" ? "Keep usage counts on" : "Turn usage counts off",
+      "architecture/note.add": "Save this note on " + id,
+      "architecture/finding.status": "Mark this finding " + p.value,
+      "settings/set": "Set " + id.replace(/-/g, " ") + " to " + p.value,
+      "settings/ultra.set": "Turn ULTRA execution " + (p.enabled ? "on" : "off"),
+      "settings/ultra.request": "Request access to ULTRA execution"
+    };
+    return (body.target.kind === "memory" ? memSummary(body) : questions[body.op] || "Apply this change") + "?";
   }
-  function recoverSetting() {
-    var body; try { body = JSON.parse(sessionStorage.getItem(settingStorage)); } catch (e) { return; }
+  function closeCommandPreview() {
+    if (commandPreview && commandPreview.panel) commandPreview.panel.remove();
+    commandPreview = null;
+  }
+  function placeCommandPreview(preview) {
+    if (preview.trigger && preview.trigger.isConnected) preview.trigger.after(preview.panel);
+    else if (preview.anchor && preview.anchor.isConnected) preview.anchor.after(preview.panel);
+    else commandPanel(preview.body).appendChild(preview.panel);
+  }
+  function checkCommandPreview() {
+    var preview = commandPreview;
+    if (!preview) return;
+    if (preview.route.name !== route.name || preview.route.task !== route.task) {
+      closeCommandPreview();
+      feedback("", "");
+    } else if (!commandCapability(preview.body)) {
+      closeCommandPreview();
+      feedback("bad", "This action changed. Look it over and preview it again.");
+    } else if (preview.panel && !preview.panel.isConnected) {
+      placeCommandPreview(preview);
+    }
+  }
+  function previewSetting(body, trigger, clearDraft) {
+    var unresolved = sessionStorage.getItem(settingSubmitted);
+    if (unresolved && unresolved !== body.requestId) {
+      feedback("wait", "Checking the previous action…");
+      return recoverSetting();
+    }
+    closeCommandPreview();
+    var preview = {body: body, trigger: trigger, anchor: trigger && trigger.parentElement.closest("[id]"), route: route};
+    feedback("wait", "Preparing confirmation…");
+    commandPreview = preview;
+    return settingReceipt(body).then(function (receipt) {
+      if (commandPreview !== preview) return;
+      if (receipt) { closeCommandPreview(); return showSettingReceipt(body, receipt); }
+      return refresh().then(function () {
+        if (commandPreview !== preview) return;
+        return settingPost(Object.assign({}, body, {preview: true, confirmation: undefined})).then(function (r) {
+          if (commandPreview !== preview) return;
+          body.confirmation = r.confirmation;
+          var panel = preview.panel = el("div", "command-confirm");
+          panel.appendChild(el("p", "", commandQuestion(body)));
+          if (body.payload.text) panel.appendChild(el("p", "command-text", body.payload.text));
+          if (body.payload.reason && body.target.kind !== "memory") panel.appendChild(el("p", "command-text", body.payload.reason));
+          var confirm = el("button", "primary", "Confirm"), cancel = el("button", "", "Cancel");
+          confirm.type = cancel.type = "button";
+          panel.appendChild(confirm); panel.appendChild(cancel);
+          placeCommandPreview(preview);
+          feedback("", "");
+          confirm.focus();
+          cancel.onclick = function () {
+            if (commandPreview !== preview) return;
+            closeCommandPreview();
+            if (trigger && trigger.isConnected) trigger.focus();
+          };
+          confirm.onclick = function () {
+            if (commandPreview !== preview) return;
+            confirm.disabled = true;
+            feedback("wait", "Sending the action…");
+            return refresh().then(function () {
+              checkCommandPreview();
+              if (commandPreview !== preview) return;
+              try {
+                rememberSetting(body);
+                sessionStorage.setItem(settingSubmitted, body.requestId);
+              } catch (e) {
+                confirm.disabled = false;
+                feedback("bad", "Browser storage is unavailable. Enable it before confirming.");
+                return;
+              }
+              if (clearDraft) submittedComposer = {requestId: body.requestId, clearDraft: clearDraft};
+              closeCommandPreview();
+              return settingPost(body).then(function (receipt) {
+                return showSettingReceipt(body, receipt);
+              }).catch(function (e) { return recoverSetting(e.message); });
+            });
+          };
+        });
+      });
+    }).catch(function (e) {
+      if (commandPreview !== preview) return;
+      closeCommandPreview();
+      feedback("bad", e.message);
+    });
+  }
+  function recoverSetting(error) {
+    var body = savedSetting();
     if (!body) return;
     if (body.target && body.target.kind === "memory") body = memDraft && memDraft.requestId === body.requestId ? memDraft : Object.assign(body, {draftLost: true});
-    settingReceipt(body).then(function (r) {
-      if (r) { showSettingReceipt(r); return; }
+    return settingReceipt(body).then(function (r) {
+      var current = savedSetting();
+      if (!current || current.requestId !== body.requestId) return;
+      if (r) return showSettingReceipt(body, r);
       if (body.draftLost) {
         // The server never saw it and the draft stayed in the closed page.
-        sessionStorage.removeItem(settingStorage + "-submitted"); sessionStorage.removeItem(settingStorage);
+        forgetSetting();
         feedback("bad", "A previous memory change was never applied; open the record and make it again.");
         return;
       }
-      var panel = clear(commandPanel(body));
-      panel.appendChild(el("p", "", "A previous settings change has no receipt. Preview it again to retry with the same request identity."));
-      var button = el("button", "", "Preview previous change"); button.type = "button"; button.onclick = function () { previewSetting(body); }; panel.appendChild(button);
-    }).catch(function () { feedback("bad", "A previous settings outcome is unknown; reconnect to check its receipt."); });
+      var panel = clear($("command-recovery"));
+      panel.appendChild(el("p", "", error || "There is no outcome yet for the previous action."));
+      var button = el("button", "", "Preview previous action"); button.type = "button";
+      button.onclick = function () { previewSetting(body, button); };
+      panel.appendChild(button);
+    }).catch(function () {
+      var panel = clear($("command-recovery"));
+      panel.appendChild(el("p", "", "The previous outcome is unknown."));
+      var check = el("button", "", "Check previous outcome"); check.type = "button";
+      check.onclick = function () { recoverSetting(); };
+      panel.appendChild(check);
+    });
   }
 
   // ---- render ------------------------------------------------------------------
@@ -2319,6 +2518,8 @@
     if (!settingsRecovered) { settingsRecovered = true; recoverSetting(); }
     renderTop(f); renderCard(f); renderInbox(f); renderHome(f); renderWork(f); renderArchitecture(f); renderMemory(f);
     renderTeam(f); renderTeamActions(f); renderActivity(f); renderSettings(f); renderRunControls(f); renderManualPlanning(f);
+    renderInterruptedReceipts();
+    checkCommandPreview();
   }
 
   function feedback(kind, text) {
@@ -2340,10 +2541,17 @@
   function act(body, label) {
     if (pending) return Promise.resolve();
     if (!frame || !frame.act) { feedback("bad", "Not connected to the Board yet."); return Promise.resolve(); }
+    var binding = cardBinding(frame);
+    if (body.card && !sameCardBinding(frame, body)) {
+      confirmStep = null;
+      feedback("bad", cardChanged);
+      render(frame);
+      return Promise.resolve(false);
+    }
     var name = body.action === "say" ? "say" : body.action === "decide" ? "choice:" + body.choice + "/" + body.value : body.key;
     var tok = frame.act.tokens[name];
     if (!tok) { feedback("bad", "Refused: that button is not on the Board now."); return Promise.resolve(); }
-    body.card = frame.act.card;
+    body.card = binding.card;
     body.token = tok;
     pending = true;
     render(frame);
@@ -2361,8 +2569,12 @@
         if (x.code === 401) { feedback("bad", "Refused: this link has expired. Run /marshal web in the Board for a new one."); return false; }
         if (x.code === 409) { confirmStep = null; feedback("bad", "Refused: " + (text || "the Board changed.")); return false; }
         if (x.code !== 200 || res.status === "refused") { feedback("bad", "Refused: " + (text || "the Board answered " + x.code + ".")); return false; }
-        confirmStep = res.confirm ? { label: res.confirm.label, text: !!res.confirm.text, card: frame.act.card, choice: body.action === "decide" ? { id: body.choice, value: body.value } : null } : null;
-        if (body.action === "decide" && body.choice === "plan.read" && frame.decision && frame.decision.plan) planOpen = frame.decision.plan.digest;
+        confirmStep = null;
+        if (res.confirm && body.action === "decide") {
+          if (!sameCardBinding(frame, binding)) { feedback("bad", cardChanged); return false; }
+          confirmStep = {prompt: res.confirm.prompt || text, text: !!res.confirm.text, binding: binding, choice: body.choice, value: body.value};
+        }
+        if (body.action === "decide" && body.choice === "plan.read") planOpen = binding.planDigest;
         if (body.action === "decide" && body.choice === "requirements.edit") editing = null;
         var word = res.status === "sent" ? "Sent" : res.status === "queued" ? "Queued" : res.status === "started" ? "Started" : "Done";
         feedback("ok", !text ? word + "." : text.indexOf(word) === 0 ? text : word + ": " + text);
@@ -2374,9 +2586,8 @@
       })
       .catch(function () { feedback("bad", "Not sent: the Board is not answering."); return false; })
       .then(function (ok) {
-        pending = false;
         return refresh().then(function () {
-          if (confirmStep && frame && frame.act) confirmStep.card = frame.act.card;
+          pending = false;
           render(frame);
           return ok;
         });
@@ -2384,13 +2595,14 @@
   }
 
   function send() {
-    var box = $("say-text"), text = box.value.trim();
+    var box = $("say-text"), draft = box.value, text = draft.trim();
     if (!text) { box.focus(); return; }
     var max = frame && frame.act ? frame.act.sayMax : 2000;
     if (text.length > max) { feedback("bad", "Too long: at most " + max + " characters."); return; }
     var sel = $("say-scope"), cap = sel && !sel.hidden && composerCapabilities(frame).find(function (c) { return c.op === sel.value; });
-    if (cap) { previewSetting(newWorkRequest(cap, {text: text})); return; }
-    act({ action: "say", text: text }, "Send").then(function (ok) { if (ok) box.value = ""; });
+    var clearDraft = function () { if (box.value === draft) box.value = ""; };
+    if (cap) return previewSetting(newWorkRequest(cap, {text: text}), $("say-send"), clearDraft);
+    return act({ action: "say", text: text }, "Send").then(function (ok) { if (ok) clearDraft(); });
   }
 
   function tick() {
