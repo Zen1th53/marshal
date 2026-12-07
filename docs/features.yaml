@@ -419,11 +419,28 @@ features:
       - internal/tui/board_keymap.go
       - internal/webboard/page/app.js
       - internal/tui/boardv2_collect_limits.go
+      - internal/app/quota_polling.go
+      - internal/usage/codex_limits.go
+      - internal/usage/codex_homes.go
+      - internal/usage/codex_account.go
+      - internal/usage/account.go
     tests:
       - internal/webboard.TestEncodeLimits
       - internal/webboard.TestFrameCarriesLimitsAndSystem
+      - internal/webboard.TestEncodeLimitsAccountIdentity
+      - internal/usage.TestMaskEmail
+      - internal/usage.TestReadCodexAccount
+      - internal/usage.TestCodexHomes
+      - internal/usage.TestCodexPlanPrecedence
+      - internal/usage.TestReadClaudeAccountPlan
+      - internal/usage.TestDispatchQuota
+      - internal/app.TestProviderQuotaJobsOneJobPerCodexHome
+      - internal/app.TestDispatchOnlyProjections
+      - internal/tui.TestLimitRowsCarryAccountIdentity
+      - internal/tui.TestLimitsFrameLeaksNoSecret
     docs:
       - docs/board-and-keys.md
+      - docs/providers.md
     web:
       - routeOrCommand: "#team"
         anchor: 'function limitRows(quota, who)'

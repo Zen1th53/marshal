@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **Limits:** each account's plan and half-masked email (`dev…@example.com`), and every signed-in Codex home (`~/.codex-*`) with its own limits; the header and vitals show the account workers run with.
+
 ## 0.6.4
 
 ### Added
