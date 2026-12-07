@@ -295,3 +295,28 @@ func TestWebReportSourceBuildsInMemory(t *testing.T) {
 		t.Fatalf("the Web Board build saved %v", matches)
 	}
 }
+
+// TestReportAnswerShowsPathAndStepsAtBothEnds renders the answer as the
+// Board's overlay does (from its top) and checks the classic screen's view
+// (its end): both show the file's path and the next steps without scrolling.
+func TestReportAnswerShowsPathAndStepsAtBothEnds(t *testing.T) {
+	needsPublicSharing(t)
+	r := newReportTUI(t, "darwin")
+	out := r.run(t, "/report")
+	path := savedReport(t, r.dir)
+
+	v := boardVisual{theme: NewTheme(ThemeNoColor, true, false)}
+	page, more := v.answerOverlay(out, false, 400, 12, 0)
+	if more == 0 {
+		t.Fatal("the report fits one page; the test needs a long answer")
+	}
+	top := strings.Join(page, "\n")
+	if !strings.Contains(top, path) || !strings.Contains(top, "/report g issue") {
+		t.Fatalf("the overlay's first page lacks the path or the steps:\n%s", top)
+	}
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	tail := strings.Join(lines[len(lines)-2:], "\n")
+	if !strings.Contains(tail, path) || !strings.Contains(tail, "/report g open a prefilled GitHub issue") {
+		t.Fatalf("the answer's end lacks the path or the steps:\n%s", tail)
+	}
+}

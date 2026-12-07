@@ -135,8 +135,9 @@ func (h *CommandHandler) handleReport(ctx context.Context, args []string) (strin
 		if !parsed {
 			b.WriteString("The marshal-report block no longer parses; /report g is unavailable until you restore it or run /report again.\n")
 		}
+		b.WriteString(reportNextLine(pending.security))
 		reportbuild.Preview(&b, pending.path, data, r, "To change the file again, edit it and run /report e.")
-		b.WriteString(reportKeys(pending.security))
+		b.WriteString(reportKeys(pending.security, pending.path))
 		return b.String(), nil
 	}
 	return reportTUIUsage, nil
@@ -173,20 +174,35 @@ func (h *CommandHandler) reportBuild(ctx context.Context, args []string) (string
 		return reportbuild.GovernedNotice(built.Report.ID, built.Path), nil
 	}
 	var b strings.Builder
+	b.WriteString(reportNextLine(security))
 	reportbuild.Preview(&b, built.Path, built.Data, built.Report, "To change the file, edit it and run /report e.")
 	if security {
 		b.WriteString("\n" + reportbuild.SecurityNotice() + "\n")
 	}
-	b.WriteString(reportKeys(security))
+	b.WriteString(reportKeys(security, built.Path))
 	return b.String(), nil
 }
 
-// reportKeys is the menu line: the CLI's letters as /report subcommands.
-func reportKeys(security bool) string {
+// The answer is long: the Board's overlay opens at its top and the classic
+// screen shows its end, so the file's path and the next steps are at both.
+
+// reportNextLine opens the answer.
+func reportNextLine(security bool) string {
+	steps := "/report g issue · c copy · f keep · e re-check"
 	if security {
-		return "\n/report c copy the report · /report f keep the file · /report e I edited the file"
+		steps = "/report c copy · f keep · e re-check"
 	}
-	return "\n/report g open a prefilled GitHub issue · /report c copy the report · /report f keep the file · /report e I edited the file"
+	return "Read the whole report below (j/k or PgUp/PgDn scrolls), then: " + steps + ". The full list is at the end.\n\n"
+}
+
+// reportKeys closes the answer: where the file is and the CLI's letters as
+// /report subcommands.
+func reportKeys(security bool, path string) string {
+	keys := "/report g open a prefilled GitHub issue · /report c copy the report · /report f keep the file · /report e I edited the file"
+	if security {
+		keys = "/report c copy the report · /report f keep the file · /report e I edited the file"
+	}
+	return "\nThe report is at " + path + "\n" + keys
 }
 
 // reportRoot is the folder the workspace runs in.
