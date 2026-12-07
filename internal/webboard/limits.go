@@ -22,7 +22,7 @@ func (s *Server) ConfigureLimitsRefresh(fn LimitsRefresh) { s.limitsRefresh.Stor
 // home every five minutes at most), so it needs no action token.
 const refreshLimitsAction = "refresh-limits"
 
-func (s *Server) serveLimitsRefresh(w http.ResponseWriter, req actRequest) {
+func (s *Server) serveLimitsRefresh(w http.ResponseWriter, q *http.Request, req actRequest) {
 	if !reflect.DeepEqual(req, actRequest{Action: refreshLimitsAction}) {
 		refuse(w, http.StatusBadRequest, "The action could not be read.")
 		return
@@ -32,6 +32,13 @@ func (s *Server) serveLimitsRefresh(w http.ResponseWriter, req actRequest) {
 		refuse(w, http.StatusNotFound, "This Board cannot refresh provider limits.")
 		return
 	}
+	s.actMu.Lock()
+	if s.ctx.Err() != nil || !s.authorized(q) {
+		s.actMu.Unlock()
+		refuse(w, http.StatusUnauthorized, "Reopen the Board to authenticate.")
+		return
+	}
 	(*fn)()
+	s.actMu.Unlock()
 	writeJSON(w, http.StatusOK, Result{Status: "done", Text: "Asked the providers for their limits."})
 }

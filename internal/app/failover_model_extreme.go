@@ -50,7 +50,8 @@ func (s *MarshalService) taskModel(ctx context.Context, run marshal.Run, t marsh
 // nothing. Otherwise the provider-level rule applies and out is false.
 func (s *MarshalService) markKnownEmptyFor(provider, model string, now time.Time) (out bool) {
 	if model != "" && s.ModelQuotaLeft != nil {
-		if left, known := s.ModelQuotaLeft(provider, model); known {
+		left, known, scoped := s.ModelQuotaLeft(provider, model)
+		if known {
 			if left > 0 {
 				return modelLimited(provider, model, now)
 			}
@@ -58,6 +59,9 @@ func (s *MarshalService) markKnownEmptyFor(provider, model string, now time.Time
 				markModelLimited(provider, model, "no limit left for "+model, now.Add(defaultCooldown))
 			}
 			return true
+		}
+		if scoped {
+			return false
 		}
 	}
 	s.markKnownEmpty(provider, now)

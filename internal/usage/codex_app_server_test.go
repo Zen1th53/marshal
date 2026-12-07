@@ -67,7 +67,7 @@ exec /bin/sleep 30
 	want := []Window{
 		{Label: "5h", LeftPercent: 75, Duration: 5 * time.Hour, ResetsAt: short},
 		{Label: "wk", LeftPercent: 70, Duration: 7 * 24 * time.Hour, ResetsAt: long},
-		{Label: "Special model · 60m", LeftPercent: 0.9, Duration: time.Hour, ResetsAt: short},
+		{Label: "Other Codex limit · 60m", LeftPercent: 0.9, Duration: time.Hour, ResetsAt: short},
 	}
 	if len(q.Windows) != len(want) {
 		t.Fatalf("buckets = %+v, want %+v", q.Windows, want)

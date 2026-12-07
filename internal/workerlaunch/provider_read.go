@@ -37,19 +37,7 @@ func ReadProvider(ctx context.Context, env []string, combined bool, binary strin
 	if combined {
 		bounded.Stderr = &output
 	}
-	cleanup, err := Prepare(bounded)
-	if err != nil {
-		return nil, err
-	}
-	defer cleanup()
-	configureProviderGroup(bounded)
-	err = bounded.Run()
-	// WaitDelay also fires when the leader exited and a descendant kept a
-	// pipe. The process group can still exist in that case. An exit error
-	// takes precedence over ErrWaitDelay in os/exec.
-	if err != nil && bounded.Process != nil {
-		_ = bounded.Cancel()
-	}
+	err := RunProviderProbe(bounded)
 	if output.full {
 		return output.buffer.Bytes(), ErrProviderOutputLimit
 	}
@@ -57,6 +45,22 @@ func ReadProvider(ctx context.Context, env []string, combined bool, binary strin
 		return output.buffer.Bytes(), ctx.Err()
 	}
 	return output.buffer.Bytes(), err
+}
+
+// RunProviderProbe runs a short-lived probe and cleans up its process group
+// even when the leader exits successfully with helpers still running.
+func RunProviderProbe(cmd *exec.Cmd) error {
+	configureProviderGroup(cmd)
+	cleanup, err := Start(cmd)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	err = cmd.Wait()
+	if cmd.Cancel != nil {
+		_ = cmd.Cancel()
+	}
+	return err
 }
 
 type providerOutput struct {

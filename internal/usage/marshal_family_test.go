@@ -24,7 +24,7 @@ func TestAgyReadingKeepsItsObservationTime(t *testing.T) {
 		return []byte(agyWorkstationUsage), nil
 	}
 	read, _ := time.Parse(time.RFC3339, "2026-11-21T16:37:00Z")
-	seen := filepath.Join(t.TempDir(), "seen.json")
+	seen := filepath.Join(t.TempDir(), "private", "seen.json")
 	if q := readAgy(read, seen); !q.Known || !q.AsOf.Equal(read) {
 		t.Fatalf("first read = %+v", q)
 	}

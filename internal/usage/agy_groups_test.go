@@ -72,7 +72,7 @@ func TestAgyAsksForAuthentication(t *testing.T) {
 		return []byte(prompt), context.DeadlineExceeded
 	}
 	now, _ := time.Parse(time.RFC3339, "2026-11-21T16:37:00Z")
-	q := readAgy(now, filepath.Join(t.TempDir(), "seen.json"))
+	q := readAgy(now, filepath.Join(t.TempDir(), "private", "seen.json"))
 	if q.Reason != ReasonNotSignedIn || q.Known || len(q.Windows) != 0 || q.Source() != "not signed in" {
 		t.Fatalf("signed-out agy = %+v", q)
 	}
@@ -93,12 +93,12 @@ func TestAgyWindowLabelsAndExpiredRows(t *testing.T) {
 		"Gemini Models\tUnknown Limit\tNaN\t2026-12-01T00:00:00Z\n"
 	now := time.Date(2026, 11, 21, 16, 37, 0, 0, time.UTC)
 	q := Quota{Provider: "agy", Known: true, Windows: parseAgyUsage([]byte(out), now)}
-	if len(q.Windows) != 3 || q.Windows[0].Label != "Gemini 5h" || q.Windows[0].LeftShown() != "0.9" ||
+	if len(q.Windows) != 4 || q.Windows[3].Known() || q.Windows[0].Label != "Gemini 5h" || q.Windows[0].LeftShown() != "0.9" ||
 		q.Windows[1].Label != "Gemini wk" {
 		t.Fatalf("parsed windows = %+v", q.Windows)
 	}
 	windows, ok := q.ModelWindows("gemini-4-neon-high")
-	if !ok || len(windows) != 3 {
+	if !ok || len(windows) != 4 || windows[3].Known() {
 		t.Fatalf("model windows = %+v", windows)
 	}
 	if family, kind := SplitLabel(windows[2].Label); family != "Gemini" || kind != "Monthly Model Budget" {
@@ -106,7 +106,7 @@ func TestAgyWindowLabelsAndExpiredRows(t *testing.T) {
 	}
 }
 
-func TestAgyCachedReadingsOnlyReturnLiveWindows(t *testing.T) {
+func TestAgyCachedReadingsBlankExpiredWindows(t *testing.T) {
 	t.Setenv("MARSHAL_NO_USAGE_PROBES", "")
 	modelsLister, usageLister := agyModelsLister, agyUsageLister
 	t.Cleanup(func() { agyModelsLister, agyUsageLister = modelsLister, usageLister; resetAgyOffer() })
@@ -120,24 +120,24 @@ func TestAgyCachedReadingsOnlyReturnLiveWindows(t *testing.T) {
 		return fmt.Appendf(nil, "Gemini Models\tFive Hour Limit\t0.9%%\t%s\nGemini Models\tWeekly Limit\t64%%\t%s\n",
 			short.Format(time.RFC3339), long.Format(time.RFC3339)), nil
 	}
-	seen := filepath.Join(t.TempDir(), "seen.json")
+	seen := filepath.Join(t.TempDir(), "private", "seen.json")
 	if q := ReadAgy(now, seen); !q.Known || len(q.Windows) != 2 {
 		t.Fatalf("initial reading = %+v", q)
 	}
 	wantWeekly := func(q Quota, ok bool) {
 		t.Helper()
-		if !ok || !q.Known || !q.AsOf.Equal(now) || len(q.Windows) != 1 || q.Windows[0].Label != "Gemini wk" {
+		if !ok || !q.Known || !q.AsOf.Equal(now) || len(q.Windows) != 2 || q.Windows[0].Known() || q.Windows[1].Label != "Gemini wk" || !q.Windows[1].Known() {
 			t.Fatalf("after the short reset = %+v (ok %v)", q, ok)
 		}
 	}
 	wantWeekly(CachedAgy(short, seen))
 	wantWeekly(ReadAgy(short, seen), true)
-	if q := ReadAgy(long, seen); q.Known || len(q.Windows) != 0 || reads != 1 {
+	if q := ReadAgy(long, seen); q.Known || len(q.Windows) != 2 || reads != 1 {
 		t.Fatalf("after both resets = %+v, %d live reads", q, reads)
 	}
 	resetAgyOffer()
 	wantWeekly(CachedAgy(short, seen))
-	if q, ok := CachedAgy(long, seen); ok || len(q.Windows) != 0 {
+	if q, ok := CachedAgy(long, seen); !ok || q.Known || len(q.Windows) != 2 {
 		t.Fatalf("persisted quota survived both resets = %+v (ok %v)", q, ok)
 	}
 }

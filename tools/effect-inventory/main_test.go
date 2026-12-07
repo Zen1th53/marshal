@@ -18,6 +18,10 @@ func TestLegacyMigrationAndExclusivePublishBoundariesAreDiscovered(t *testing.T)
 		{"InitializeAndApplyLegacyMemoryMigration(ctx,root,kind,digest)", "record-write-wrapper"},
 		{"store.RollbackLegacyMemoryMigration(ctx,root,digest)", "record-write-wrapper"},
 		{"unix.Renameat2(a,stage,b,target,flags)", "filesystem"},
+		{"unix.Renameat(dir,temp,dir,dest)", "filesystem"},
+		{"unix.Unlinkat(dir,temp,0)", "filesystem"},
+		{"unix.Openat(dir,name,flags|unix.O_NOFOLLOW,mode)", "filesystem"},
+		{"unix.Openat(dir,name,unix.O_RDONLY|unix.O_NOFOLLOW,0)", ""},
 	} {
 		expr, err := parser.ParseExpr(test.expr)
 		if err != nil {

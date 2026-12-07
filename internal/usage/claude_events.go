@@ -61,13 +61,7 @@ func recordClaudeRateLimitAt(line []byte, now time.Time, path string) {
 	if err != nil {
 		return
 	}
-	if os.MkdirAll(filepath.Dir(path), 0o700) != nil {
-		return
-	}
-	temp := path + ".tmp"
-	if os.WriteFile(temp, data, 0o600) == nil {
-		_ = os.Rename(temp, path)
-	}
+	_ = writeProviderCache(path, data)
 }
 
 // readClaudeEvents is the quota from the recorded rate_limit_event, with
@@ -97,7 +91,8 @@ func readClaudeEvents(now time.Time, path string) (Quota, bool) {
 			q.Reason = ReasonReset
 			continue
 		}
-		left := 100 * (1 - min(1, e.Utilization))
+		used := float64(100 * min(1, e.Utilization)) // Round before subtracting, including on architectures with fused multiply-add.
+		left := 100 - used
 		q.Windows = append(q.Windows, Window{Label: kl.label, LeftPercent: left, ResetsAt: resets})
 		q.Known = true
 	}
