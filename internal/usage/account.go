@@ -18,8 +18,9 @@ const (
 )
 
 // MaskEmail is email half-masked for display: the first 3 characters of
-// the local part (1 when the local part has 4 or fewer), "…", then the
-// whole domain in lower case. Anything that is not exactly one non-empty
+// the local part (1 when the local part has 4 or fewer, none when it has
+// only 1, so the whole address never shows), "…", then the whole domain in
+// lower case. Anything that is not exactly one non-empty
 // local part, one "@" and a non-empty domain gives "" — never the input.
 func MaskEmail(email string) string {
 	email = strings.TrimSpace(email)
@@ -36,6 +37,7 @@ func MaskEmail(email string) string {
 	if n >= maskLongLocal {
 		keep = maskKeepLong
 	}
+	keep = max(0, min(keep, n-1))
 	return string([]rune(local)[:keep]) + "…@" + domain
 }
 
@@ -123,27 +125,20 @@ func pickPlan(cands ...planCand) (string, time.Time) {
 }
 
 // DispatchQuota is provider's quota for the account its workers use: the
-// one with Account "", else the first for provider.
+// one with Account "". An extra account never stands in for it; found is
+// false until the dispatch account has been read.
 func DispatchQuota(qs []Quota, provider string) (Quota, bool) {
-	var first Quota
-	found := false
 	for _, q := range qs {
-		if q.Provider != provider {
-			continue
-		}
-		if q.Account == "" {
+		if q.Provider == provider && q.Account == "" {
 			return q, true
 		}
-		if !found {
-			first, found = q, true
-		}
 	}
-	return first, found
+	return Quota{}, false
 }
 
 // DispatchQuotas is qs without the extra accounts (Account != ""): the
-// accounts dispatch runs with. A provider with no "" account keeps its
-// first one.
+// accounts dispatch runs with, one per provider, in the order each provider
+// first appears. A provider whose dispatch account is not read yet has none.
 func DispatchQuotas(qs []Quota) []Quota {
 	var out []Quota
 	seen := map[string]bool{}
@@ -151,9 +146,10 @@ func DispatchQuotas(qs []Quota) []Quota {
 		if seen[q.Provider] {
 			continue
 		}
-		d, _ := DispatchQuota(qs, q.Provider)
 		seen[q.Provider] = true
-		out = append(out, d)
+		if d, ok := DispatchQuota(qs, q.Provider); ok {
+			out = append(out, d)
+		}
 	}
 	return out
 }

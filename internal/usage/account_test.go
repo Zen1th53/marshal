@@ -19,7 +19,8 @@ func TestMaskEmail(t *testing.T) {
 		"devon@example.com":     "dev…@example.com",
 		"test@example.com":      "t…@example.com",
 		"dev@example.com":       "d…@example.com",
-		"a@example.com":         "a…@example.com",
+		"ab@example.com":        "a…@example.com",
+		"a@example.com":         "…@example.com",
 		" Dev@Example.COM ":     "d…@example.com",
 		"ünïcode@example.com":   "ünï…@example.com",
 		"":                      "",
@@ -436,14 +437,15 @@ func TestDispatchQuota(t *testing.T) {
 	if q, ok := DispatchQuota(qs, "codex"); !ok || q.Account != "" || q.Plan != "Team" {
 		t.Fatalf("codex dispatch = %+v", q)
 	}
-	if q, ok := DispatchQuota(qs, "agy"); !ok || q.Account != "other" {
+	// An extra account never stands in for the dispatch account.
+	if q, ok := DispatchQuota(qs, "agy"); ok {
 		t.Fatalf("agy dispatch = %+v", q)
 	}
 	if _, ok := DispatchQuota(qs, "opencode"); ok {
 		t.Fatal("opencode has no quota")
 	}
 	got := DispatchQuotas(qs)
-	if len(got) != 3 || got[0].Provider != "codex" || got[0].Account != "" || got[1].Provider != "claude" || got[2].Account != "other" {
+	if len(got) != 2 || got[0].Provider != "codex" || got[0].Account != "" || got[0].Plan != "Team" || got[1].Provider != "claude" {
 		t.Fatalf("dispatch quotas = %+v", got)
 	}
 }

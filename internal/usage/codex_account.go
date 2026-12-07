@@ -2,6 +2,7 @@ package usage
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"os"
@@ -46,6 +47,11 @@ type codexAccount struct {
 	Plan             string    // raw chatgpt_plan_type
 	PlanAt           time.Time // last_refresh
 	ActiveUntil      time.Time // chatgpt_subscription_active_until; zero unknown
+	// identity is a digest of the id_token's user and workspace ids, ""
+	// when the token names no user. It only tells two homes signed in as
+	// the same account apart in memory; it is never shown, logged or kept.
+	identity [sha256.Size]byte
+	hasID    bool
 }
 
 // readCodexAccount reads home's auth.json: the sign-in mode, and from the
@@ -83,6 +89,7 @@ func readCodexAccount(home string) codexAccount {
 	acct.Email = MaskEmail(claims.Email)
 	acct.Plan = strings.TrimSpace(claims.Auth.Plan)
 	acct.ActiveUntil = codexUntil(claims.Auth.Until)
+	acct.identity, acct.hasID = claims.identity()
 	if at, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(auth.LastRefresh)); err == nil {
 		acct.PlanAt = at
 	}
@@ -91,11 +98,32 @@ func readCodexAccount(home string) codexAccount {
 
 // codexIDClaims are the only id_token claims read.
 type codexIDClaims struct {
-	Email string `json:"email"`
-	Auth  struct {
-		Plan  string          `json:"chatgpt_plan_type"`
-		Until json.RawMessage `json:"chatgpt_subscription_active_until"`
+	Email   string `json:"email"`
+	Subject string `json:"sub"`
+	Auth    struct {
+		Plan      string          `json:"chatgpt_plan_type"`
+		Until     json.RawMessage `json:"chatgpt_subscription_active_until"`
+		UserID    string          `json:"chatgpt_user_id"`
+		OldUserID string          `json:"user_id"`
+		AccountID string          `json:"chatgpt_account_id"`
 	} `json:"https://api.openai.com/auth"`
+}
+
+// identity is a digest of who the token signs in as: the user (the ChatGPT
+// user id, else the subject) and the workspace. ok is false when the token
+// names no user, so two unnamed sign-ins never count as the same.
+func (c codexIDClaims) identity() ([sha256.Size]byte, bool) {
+	user := strings.TrimSpace(c.Auth.UserID)
+	if user == "" {
+		user = strings.TrimSpace(c.Auth.OldUserID)
+	}
+	if user == "" {
+		user = strings.TrimSpace(c.Subject)
+	}
+	if user == "" {
+		return [sha256.Size]byte{}, false
+	}
+	return sha256.Sum256([]byte("codex-account\x00" + user + "\x00" + strings.TrimSpace(c.Auth.AccountID))), true
 }
 
 // decodeCodexIDToken decodes the middle segment of a three-part token. Nothing

@@ -1,9 +1,11 @@
 package usage
 
 import (
+	"crypto/sha256"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -13,8 +15,12 @@ const maxCodexHomes = 16
 // CodexHome is one Codex home Marshal shows limits for.
 type CodexHome struct {
 	Dir    string // resolved absolute dir (EvalSymlinks); key, never displayed
-	Label  string // "~/.codex-2"; base name if outside userHome
+	Label  string // "~/.codex-2"; base name if outside userHome; emails half-masked
 	Active bool   // the home workers use (CODEX_HOME or ~/.codex)
+	// Refresh is whether Marshal may start codex app-server in this home:
+	// the active home, or another signed in as an account no other listed
+	// home is. A home whose account cannot be told apart is read only.
+	Refresh bool
 }
 
 // CodexHomes is the active home first, then every other signed-in
@@ -27,16 +33,30 @@ type CodexHome struct {
 // ChatGPT sign-in. Marshal's own Codex homes (~/.marshal/codex_appserver
 // and the credential broker's scratch homes) are not under "~/.codex*", so
 // the pattern never lists them.
+//
+// Each account is listed once: a home whose id_token names the same user
+// and workspace as a home already listed (a copy of ~/.codex holds the same
+// refresh token) is skipped. Labels are unique: two that mask alike get
+// " (2)", " (3)" ….
 func CodexHomes(userHome, active string) []CodexHome {
 	var homes []CodexHome
 	seen := map[string]bool{}
+	accounts := map[[sha256.Size]byte]bool{}
+	labels := map[string]bool{}
+	add := func(h CodexHome) {
+		h.Label = uniqueLabel(labels, h.Label)
+		seen[h.Dir] = true
+		homes = append(homes, h)
+	}
 	if strings.TrimSpace(active) == "" && userHome != "" {
 		active = filepath.Join(userHome, ".codex")
 	}
 	if strings.TrimSpace(active) != "" {
 		dir := resolvedDir(active)
-		homes = append(homes, CodexHome{Dir: dir, Label: codexHomeLabel(userHome, active, dir), Active: true})
-		seen[dir] = true
+		if acct := readCodexAccount(active); acct.SignedIn && acct.hasID {
+			accounts[acct.identity] = true
+		}
+		add(CodexHome{Dir: dir, Label: codexHomeLabel(userHome, active, dir), Active: true, Refresh: true})
 	}
 	if userHome == "" {
 		return homes
@@ -45,7 +65,11 @@ func CodexHomes(userHome, active string) []CodexHome {
 	if err != nil {
 		return homes
 	}
-	var extras []CodexHome
+	type extra struct {
+		home CodexHome
+		acct codexAccount
+	}
+	var extras []extra
 	for _, e := range entries {
 		name := e.Name()
 		if name != ".codex" && !strings.HasPrefix(name, ".codex-") {
@@ -55,24 +79,45 @@ func CodexHomes(userHome, active string) []CodexHome {
 		if info, err := os.Stat(literal); err != nil || !info.IsDir() {
 			continue
 		}
-		if acct := readCodexAccount(literal); !acct.SignedIn {
+		acct := readCodexAccount(literal)
+		if !acct.SignedIn {
 			continue
 		}
 		dir := resolvedDir(literal)
-		extras = append(extras, CodexHome{Dir: dir, Label: codexHomeLabel(userHome, literal, dir)})
+		extras = append(extras, extra{CodexHome{Dir: dir, Label: codexHomeLabel(userHome, literal, dir)}, acct})
 	}
-	sort.SliceStable(extras, func(i, j int) bool { return extras[i].Label < extras[j].Label })
-	for _, h := range extras {
+	sort.SliceStable(extras, func(i, j int) bool { return extras[i].home.Label < extras[j].home.Label })
+	for _, x := range extras {
 		if len(homes) >= maxCodexHomes {
 			break
 		}
-		if seen[h.Dir] {
+		if seen[x.home.Dir] {
 			continue
 		}
-		seen[h.Dir] = true
-		homes = append(homes, h)
+		// The same account in two homes (a copy of a home, or a second
+		// sign-in) is listed once, first by label: a copy holds the same
+		// refresh token, and a refresh there could spend the active home's.
+		if x.acct.hasID {
+			if accounts[x.acct.identity] {
+				continue
+			}
+			accounts[x.acct.identity] = true
+		}
+		x.home.Refresh = x.acct.hasID
+		add(x.home)
 	}
 	return homes
+}
+
+// uniqueLabel is label, or label with " (2)", " (3)" … when a listed home
+// already has it (two homes whose names mask alike); it records the result.
+func uniqueLabel(used map[string]bool, label string) string {
+	out := label
+	for n := 2; used[out]; n++ {
+		out = label + " (" + strconv.Itoa(n) + ")"
+	}
+	used[out] = true
+	return out
 }
 
 // resolvedDir is dir made absolute with its symlinks resolved, or cleaned
@@ -89,8 +134,39 @@ func resolvedDir(dir string) string {
 
 // codexHomeLabel names a home for a person: "~/" and its path under
 // userHome, as given (literal) or resolved; otherwise its base name. It is
-// never an absolute path.
+// never an absolute path, and an email in a directory name is half-masked
+// (maskLabelEmails).
 func codexHomeLabel(userHome, literal, resolved string) string {
+	return maskLabelEmails(rawCodexHomeLabel(userHome, literal, resolved))
+}
+
+// maskLabelEmails is label with every path part holding an "@" half-masked
+// by MaskEmail, after its ".codex-" (or ".") prefix: ".codex-dev.user@
+// example.com" is ".codex-dev…@example.com". A part MaskEmail cannot read
+// becomes "…", so no full address is ever shown.
+func maskLabelEmails(label string) string {
+	parts := strings.Split(label, "/")
+	for i, part := range parts {
+		if !strings.Contains(part, "@") {
+			continue
+		}
+		prefix := ""
+		switch {
+		case strings.HasPrefix(part, ".codex-"):
+			prefix = ".codex-"
+		case strings.HasPrefix(part, "."):
+			prefix = "."
+		}
+		masked := MaskEmail(part[len(prefix):])
+		if masked == "" {
+			masked = "…"
+		}
+		parts[i] = prefix + masked
+	}
+	return strings.Join(parts, "/")
+}
+
+func rawCodexHomeLabel(userHome, literal, resolved string) string {
 	if userHome != "" {
 		bases := []string{filepath.Clean(userHome)}
 		if real, err := filepath.EvalSymlinks(userHome); err == nil {
