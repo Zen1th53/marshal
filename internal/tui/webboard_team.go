@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/crashsend"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
@@ -39,6 +40,9 @@ import (
 //	                             code with no model, registered as the
 //	                             pending architecture; it accepts nothing
 //	team/telemetry.choose        the usage counts choice the terminal asks
+//	team/crash-reports.choose    the automatic crash report preference
+//	                             (always, never or ask), as /marshal settings
+//	                             crash-reports sets it
 
 // webImportCandidate is one earlier-session source for this project.
 type webImportCandidate struct {
@@ -242,6 +246,12 @@ func (w *Workspace) webTeamCapabilities(ctx context.Context) []webboard.SettingC
 	if probed && telemetry && !told {
 		add("team/telemetry.choose", "telemetry", teamDigest("telemetry"), 0, "keep", "off")
 	}
+	if crashsend.AutoReports {
+		// Bound to the saved value: a choice made elsewhere meanwhile
+		// refuses the stale one.
+		current := settingscatalog.UserPreference(settingscatalog.CrashReportsKey)
+		add("team/crash-reports.choose", settingscatalog.CrashReportsKey, teamDigest("crash-reports", current), 0, settingscatalog.CrashReportsValues...)
+	}
 	project := w.webProjectID()
 	for _, c := range webTeamParts.candidates(ctx, w) {
 		add("team/session.import.request", webCandidateID(project, c), teamDigest("import", c.Provider, c.Folder, fmt.Sprint(c.Granted)), 0)
@@ -397,6 +407,12 @@ func (w *Workspace) webTeamEffect(ctx context.Context, i store.WebIntent, p webb
 			return refused("Could not save the usage counts choice: " + RedactContent(err.Error(), nil)), ""
 		}
 		return webboard.Result{Status: "done", Text: "Usage counts choice saved: " + p.Value + "."}, "telemetry-choice"
+	case "team/crash-reports.choose":
+		answer, err := w.applyUserSetting(settingscatalog.CrashReportsKey, p.Value, "owner")
+		if err != nil {
+			return refused("Could not save the crash report choice: " + RedactContent(err.Error(), nil)), ""
+		}
+		return webboard.Result{Status: "done", Text: answer}, "crash-reports-choice"
 	case "team/session.import.request":
 		project := w.webProjectID()
 		for _, c := range webTeamParts.candidates(ctx, w) {

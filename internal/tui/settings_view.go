@@ -97,10 +97,13 @@ func userSettingUsage(key string) (string, bool) {
 			if key == "display-theme" {
 				values = "default|monochrome|high-contrast|no-color"
 			}
+			if key == settingscatalog.CrashReportsKey {
+				values = strings.Join(settingscatalog.CrashReportsValues, "|")
+			}
 			if r.Units != "" {
 				values = "number in " + r.Units
 			}
-			return fmt.Sprintf("usage: /marshal settings %s <%s> · user · next launch", key, values), true
+			return fmt.Sprintf("usage: /marshal settings %s <%s> · user · %s", key, values, r.Applies), true
 		}
 	}
 	return "", false
@@ -120,6 +123,11 @@ func (w *Workspace) applyUserSetting(key, value, actor string) (string, error) {
 		return "", err
 	}
 	c := next.Changes[len(next.Changes)-1]
+	if key == settingscatalog.CrashReportsKey {
+		w.crashReportsChosen(value)
+		w.publishSettingChange(store.SettingChange{ID: c.ID, Revision: c.Revision, Key: c.Key, Old: c.Old, New: c.New, Actor: c.Actor, At: c.At, Scope: "user", Applies: "next crash"})
+		return fmt.Sprintf("%s set to %s.", key, value), nil
+	}
 	w.publishSettingChange(store.SettingChange{ID: c.ID, Revision: c.Revision, Key: c.Key, Old: c.Old, New: c.New, Actor: c.Actor, At: c.At, Scope: "user", Applies: "next launch"})
 	return fmt.Sprintf("%s set to %s for the next launch.", key, value), nil
 }
