@@ -79,6 +79,10 @@ type Server struct {
 	details        detailsPointer
 	architecture   architecturePointer
 	memory         memoryPointer
+	// report builds the Settings view's problem report; reportBusy lets
+	// one build run at a time.
+	report     reportPointer
+	reportBusy sync.Mutex
 
 	listener net.Listener
 	http     *http.Server
@@ -359,7 +363,7 @@ func (s *Server) Handler() http.Handler {
 			s.serveFile(w, f.name, f.contentType)
 			return
 		}
-		if q.URL.Path != "/api/architecture" && q.URL.Path != "/api/board" && q.URL.Path != "/api/events" && q.URL.Path != "/api/details" && q.URL.Path != "/api/details/page" && q.URL.Path != "/api/memory" && q.URL.Path != "/api/memory/record" {
+		if q.URL.Path != "/api/architecture" && q.URL.Path != "/api/board" && q.URL.Path != "/api/events" && q.URL.Path != "/api/details" && q.URL.Path != "/api/details/page" && q.URL.Path != "/api/memory" && q.URL.Path != "/api/memory/record" && q.URL.Path != "/api/report" {
 			deny(w, http.StatusNotFound, "Not found.")
 			return
 		}
@@ -378,6 +382,10 @@ func (s *Server) Handler() http.Handler {
 		}
 		if q.URL.Path == "/api/memory/record" {
 			s.serveMemoryRecord(w, q)
+			return
+		}
+		if q.URL.Path == "/api/report" {
+			s.serveReport(w, q)
 			return
 		}
 		if q.URL.Path == "/api/events" {

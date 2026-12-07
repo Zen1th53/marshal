@@ -2128,6 +2128,60 @@
     kv(dl, "This page", "private link for this computer only · frame format " + f.v);
   }
 
+  // ---- Report a problem ------------------------------------------------------
+  // GET /api/report builds the report in memory. Every value goes into the
+  // page as a text node; the full text is put in only when the owner opens
+  // it, and Download saves exactly those bytes.
+  var reportState = { view: null, seq: 0 };
+  function reportShow(view) {
+    var dl = clear($("report-summary"));
+    (view.summary || []).forEach(function (f) { kv(dl, f.name, f.value); });
+    show("report-summary", true);
+    clear($("report-text"));
+    $("report-full").open = false;
+    show("report-full", true);
+    show("report-download", true);
+    setText("report-notice", view.public
+      ? "Read the full report before you share it. Then attach the downloaded file to an issue at github.com/Zen1th53/marshal/issues, or run marshal report in a terminal for a prefilled issue form."
+      : "Read the full report, then give the downloaded file to your administrator.");
+  }
+  $("report-full").addEventListener("toggle", function () {
+    var pre = $("report-text");
+    if ($("report-full").open && reportState.view && !pre.firstChild) pre.textContent = reportState.view.text;
+  });
+  $("report-build").onclick = function () {
+    var seq = ++reportState.seq, button = $("report-build");
+    button.disabled = true;
+    setText("report-notice", "Building the report…");
+    evGet("/api/report").then(function (r) {
+      if (seq !== reportState.seq) return;
+      button.disabled = false;
+      if (!r.ok || !r.d.text) {
+        reportState.view = null;
+        show("report-download", false); show("report-summary", false); show("report-full", false);
+        setText("report-notice", r.code === 401 ? "This Board session has expired; open a new link." : (r.d.text || "The report could not be built; run marshal report in a terminal."));
+        return;
+      }
+      reportState.view = r.d;
+      button.textContent = "Build again";
+      reportShow(r.d);
+    }).catch(function () {
+      if (seq !== reportState.seq) return;
+      button.disabled = false;
+      setText("report-notice", "Marshal is not answering; run marshal report in a terminal.");
+    });
+  };
+  $("report-download").onclick = function () {
+    var view = reportState.view;
+    if (!view) return;
+    var url = URL.createObjectURL(new Blob([view.text], { type: "text/markdown;charset=utf-8" }));
+    var a = el("a");
+    a.href = url; a.download = view.fileName; a.hidden = true;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    setText("report-notice", "Saved " + view.fileName + " to your downloads. Marshal sent nothing.");
+  };
+
   var settingStorage = "marshal-board-setting-request";
   var settingSubmitted = settingStorage + "-submitted";
   var interruptedStorage = settingStorage + "-interrupted";

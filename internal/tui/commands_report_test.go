@@ -271,3 +271,27 @@ func TestReportWithoutPublicSharingOnlySavesTheFile(t *testing.T) {
 		t.Fatalf("governed build shared: opened %v copied %d", r.opened, len(r.copied))
 	}
 }
+
+func TestWebReportSourceBuildsInMemory(t *testing.T) {
+	r := newReportTUI(t, "darwin")
+	view, err := r.w.webReportSource()(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bugreport.ValidReportID(view.ID) || view.FileName != "marshal-report-"+view.ID+".md" {
+		t.Fatalf("id %q file %q", view.ID, view.FileName)
+	}
+	parsed, err := bugreport.ParseReport([]byte(view.Text))
+	if err != nil || parsed.ID != view.ID {
+		t.Fatalf("the text is not the rendered report: %v", err)
+	}
+	if view.Public != bugreport.PublicSharing || len(view.Summary) == 0 || view.Summary[0].Value != view.ID {
+		t.Fatalf("view %+v", view)
+	}
+	if strings.Contains(view.Text, r.project) {
+		t.Fatal("the report holds the project folder")
+	}
+	if matches, _ := filepath.Glob(filepath.Join(r.dir, "reports", "*")); len(matches) != 0 {
+		t.Fatalf("the Web Board build saved %v", matches)
+	}
+}
