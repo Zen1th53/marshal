@@ -19,6 +19,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/statepath"
+	"github.com/Zen1th53/marshal/internal/usage"
 )
 
 type projectScan struct {
@@ -520,7 +521,7 @@ func defaultScanLimits(ctx context.Context, w *Workspace) ([]scanLimit, error) {
 		return nil, nil
 	}
 	now := time.Now()
-	quotas := w.readUsage(now)
+	quotas := usage.DispatchQuotas(w.readUsage(now))
 	limits := make([]scanLimit, 0, len(quotas))
 	for _, q := range quotas {
 		if !q.Known {

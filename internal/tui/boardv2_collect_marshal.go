@@ -100,10 +100,8 @@ func (w *Workspace) v2MarshalInput(now time.Time) v2MarshalIn {
 	if qs, ok := w.usageQuotas(); ok {
 		in.QuotaAccounts = qs
 		in.Quotas = map[string]usage.Quota{}
-		for _, name := range v2ProviderOrder {
-			if q, found := activeQuota(qs, name); found {
-				in.Quotas[name] = q
-			}
+		for _, q := range usage.DispatchQuotas(qs) {
+			in.Quotas[q.Provider] = q
 		}
 	}
 	if snap := w.prov.paint().Snap; snap.Loaded {
@@ -188,7 +186,7 @@ func (w *Workspace) v2MarshalModelIn(now time.Time) v2MarshalIn {
 	in.Probe, in.Probed, _, in.Current = w.v2MarshalSnapshot(now, in.Chat)
 	if qs, ok := w.usageQuotas(); ok {
 		in.Quotas = map[string]usage.Quota{}
-		for _, q := range qs {
+		for _, q := range usage.DispatchQuotas(qs) {
 			in.Quotas[q.Provider] = q
 		}
 	}
@@ -275,6 +273,7 @@ func buildV2Marshal(in v2MarshalIn) vm.Marshal {
 	}
 	m.Limit5hPct, _ = windowLeft(q, "5h", in.Now)
 	m.WeeklyPct, _ = windowLeft(q, "wk", in.Now)
+	m.LimitsStale = quotaStale(q, in.Now)
 	m.Doing = v2Doing(in)
 	return m
 }

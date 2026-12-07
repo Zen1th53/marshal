@@ -146,6 +146,7 @@ type Marshal struct {
 	ContextWindow int
 	Limit5hPct    int // -1 unknown; percent left
 	WeeklyPct     int // -1 unknown; percent left
+	LimitsStale   bool
 	ChatBound     bool
 	InputClear    bool
 	// InputKnown is set once the chat's input box was looked at; until
@@ -324,6 +325,10 @@ type ProviderLimits struct {
 	Reason   string // the plain cause of State; "" when usable and nothing to add
 	Rows     []LimitRow
 	Account  string
+	Label    string // the account for a person ("~/.codex-2"); "" when the provider has one
+	Plan     string // the account's plan ("Team"); "" not reported locally
+	Email    string // the account email, already masked ("dev…@example.com")
+	Dispatch bool   // the account Marshal's workers run with
 	From     string
 	AsOf     time.Time
 	ReadAt   time.Time

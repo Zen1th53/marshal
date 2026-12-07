@@ -17,6 +17,8 @@ type Window struct {
 	Label       string
 	LeftPercent float64
 	ResetsAt    time.Time
+	// Disabled is an explicit provider state without a percentage or reset time.
+	Disabled bool `json:",omitempty"`
 	// Duration is the window's length when the provider states it (Codex:
 	// windowDurationMins); zero when it does not.
 	Duration time.Duration
@@ -35,7 +37,7 @@ type Window struct {
 }
 
 // Known reports whether the window's percent can be shown.
-func (w Window) Known() bool { return !w.ResetsAt.IsZero() }
+func (w Window) Known() bool { return !w.Disabled && !w.ResetsAt.IsZero() }
 
 // UsedShown is whole percent used for callers that take an integer. Only
 // a spent window returns 100, even when less than 1 percent remains.
@@ -50,8 +52,8 @@ func (w Window) UsedShown() int {
 func (w Window) LeftShown() string {
 	left := min(100, max(0, w.LeftPercent))
 	switch {
-	case left == 0:
-		return "0"
+	case left == math.Trunc(left):
+		return strconv.FormatFloat(left, 'f', 0, 64)
 	case left < 0.05:
 		return "<0.1"
 	case left < 10:
@@ -82,8 +84,20 @@ type Quota struct {
 	// been offered and whether it is offered now.
 	Offer []ModelGroup
 	// Account names the provider account the figures belong to (a Codex
-	// home, for example); "" is the provider's default account.
+	// home, for example); "" is the provider's default account, the one
+	// its workers run with. An extra Codex home is keyed by its Label.
 	Account string
+	// Label names the account for a person: a Codex home as "~/.codex-2"
+	// (or its base name when outside the home directory); "" when the
+	// provider has one account. Never an absolute path.
+	Label string
+	// Plan is the account's plan as a display label ("Team", "Plus", "Max"),
+	// "" when the provider reports none locally.
+	Plan string
+	// PlanAsOf is when the source that gave Plan was written; zero unknown.
+	PlanAsOf time.Time
+	// Email is the account email already masked by MaskEmail; never raw.
+	Email string
 	// From, when set, says where the figures came from, in words a person reads
 	// ("codex app-server", "codex session log", "claude config",
 	// "agy /usage").
@@ -135,7 +149,15 @@ const NotExposed = "not exposed"
 
 // ReadCodex is the quota Codex last wrote under its sessions directory dir;
 // an empty dir is unknown.
-func ReadCodex(now time.Time, dir string) Quota { return readCodex(now, dir) }
+// The plan is the one the newest report names, as a label.
+func ReadCodex(now time.Time, dir string) Quota {
+	q := readCodex(now, dir)
+	q.Plan = PlanLabel("codex", q.Plan)
+	if q.Plan == "" {
+		q.PlanAsOf = time.Time{}
+	}
+	return q
+}
 
 // ReadClaude is Claude's quota from its .claude.json file, or from the last
 // rate_limit_event MARSHAL recorded in events when that is newer or the file
@@ -154,14 +176,14 @@ func Unexposed(provider string) Quota { return Quota{Provider: provider, Reason:
 
 // readClaudeWithEvents is Claude's quota from .claude.json, or from the last
 // rate_limit_event MARSHAL recorded when that is newer or the file has none.
+// Whichever gives the figures, the account's plan and masked email come
+// from the file's oauthAccount (readClaudeAccount).
 func readClaudeWithEvents(now time.Time, file, events string) Quota {
 	q := readClaude(now, file)
 	ev, ok := readClaudeEvents(now, events)
 	if ok && (!q.Known || ev.AsOf.After(q.AsOf)) {
-		return ev
+		q = ev
 	}
-	if !q.Known && ev.Reason == ReasonReset {
-		return ev
-	}
+	q.Email, q.Plan, q.PlanAsOf = readClaudeAccount(file)
 	return q
 }

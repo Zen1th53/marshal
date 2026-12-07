@@ -168,7 +168,7 @@ func TestLimitRowsClaudeNotReported(t *testing.T) {
 		t.Fatalf("claude = %+v", l)
 	}
 	r := l.Rows[0]
-	if r.PercentLeft != -1 || r.Source != "not reported by the CLI" || !r.ResetsAt.IsZero() || r.Drives || r.Window != "" {
+	if r.PercentLeft != -1 || r.Source != "Claude has not reported limits" || !r.ResetsAt.IsZero() || r.Drives || r.Window != "" {
 		t.Fatalf("claude row = %+v; a limit not reported is -1, never a number", r)
 	}
 	if l.State != vm.LimitUsable {
@@ -176,10 +176,10 @@ func TestLimitRowsClaudeNotReported(t *testing.T) {
 	}
 }
 
-func TestLimitRowsOpencodeNotChecked(t *testing.T) {
+func TestLimitRowsOpencodeNotExposed(t *testing.T) {
 	in := liveLimitsIn("gemini-4-argon-high")
 	l := limitsFor(t, buildV2Limits(in), "opencode")
-	if l.State != vm.LimitNotChecked || len(l.Rows) != 1 || l.Rows[0].PercentLeft != -1 || l.Rows[0].Source != "not checked" {
+	if l.State != vm.LimitNotChecked || len(l.Rows) != 1 || l.Rows[0].PercentLeft != -1 || l.Rows[0].Source != "Limits not exposed by opencode" {
 		t.Fatalf("opencode = %+v", l)
 	}
 	// Before the first reading every provider's limits are not checked.
@@ -382,5 +382,25 @@ func TestMarshalShowsItsOwnUnexpiredCodexWindows(t *testing.T) {
 	in.Quotas["codex"] = q
 	if m := buildV2Marshal(in); m.Limit5hPct != 80 || m.WeeklyPct != -1 {
 		t.Fatalf("Marshal limits = %+v", m)
+	}
+}
+
+func TestArchitectureBuilderLimitsUseTheBoardReading(t *testing.T) {
+	w := &Workspace{}
+	w.v2m.at = time.Now()
+	w.v2m.key = "\x00"
+	w.usage.read = true
+	w.usage.quotas = append(w.usage.quotas, dispatchAndExtra()[0])
+	for _, q := range liveQuotas() {
+		q.AsOf = time.Now()
+		for i := range q.Windows {
+			q.Windows[i].ResetsAt = q.AsOf.Add(time.Hour)
+			q.Windows[i].ObservedAt = q.AsOf
+		}
+		w.usage.quotas = append(w.usage.quotas, q)
+	}
+	limits := w.architectureReviewHooks().BuilderLimits()
+	if limits["codex"] != "8% left" || limits["agy"] != "0% left" || limits["opencode"] != usage.OpencodeLimitsNotExposed {
+		t.Fatalf("picker limits from the Board's snapshot: %v", limits)
 	}
 }

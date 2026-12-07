@@ -214,6 +214,9 @@ func (w *Workspace) quotaPause(z *v2Pause, c *vm.Paused, qs []usage.Quota, now t
 			limited[p] = true
 		}
 	}
+	// Only the accounts dispatch runs with: an extra Codex home is shown,
+	// never paused on or routed to.
+	qs = usage.DispatchQuotas(qs)
 	provider := pausedProvider(z.tasks)
 	window := ""
 	for _, q := range qs {

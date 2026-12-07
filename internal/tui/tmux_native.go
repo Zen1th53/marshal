@@ -183,7 +183,18 @@ func (w *Workspace) startChatAfterWorkModeChoice(projectRoot string) {
 			launchChatAtStartForTest(w, projectRoot)
 			return
 		}
-		w.launchMarshalChatAtStart(projectRoot)
+		ctx := w.workers.context()
+		// Before an input loop is running, finish ready startup work as part
+		// of initialization. The briefing reads only the stored planning intake.
+		if w.uiEvents == nil {
+			if ctx.Err() == nil {
+				w.launchMarshalChatAtStart(ctx, projectRoot)
+			}
+			return
+		}
+		w.startBackground(ctx, func(ctx context.Context) {
+			w.launchMarshalChatAtStart(ctx, projectRoot)
+		})
 	})
 }
 
@@ -191,12 +202,12 @@ func (w *Workspace) startChatAfterWorkModeChoice(projectRoot string) {
 var launchChatAtStartForTest func(w *Workspace, projectRoot string)
 
 // launchMarshalChatAtStart is the chat's start at launch.
-func (w *Workspace) launchMarshalChatAtStart(projectRoot string) {
+func (w *Workspace) launchMarshalChatAtStart(ctx context.Context, projectRoot string) {
 	if w.runtime == nil {
 		w.ensureMarshalChatAuto(projectRoot)
 	}
 	if w.runtime != nil && tmux.IsInsideTmux() {
-		if _, err := w.marshalChat(context.WithValue(context.Background(), tmuxBackgroundLaunchKey{}, true)); err != nil && !isProviderAuthError(err) {
+		if _, err := w.marshalChat(context.WithValue(ctx, tmuxBackgroundLaunchKey{}, true)); err != nil && ctx.Err() == nil && !isProviderAuthError(err) {
 			w.RecordActivity("Marshal chat: " + err.Error())
 			w.reportMarshalStartFailure(err)
 		}
@@ -348,7 +359,7 @@ func (w *Workspace) ensureMarshalChatAuto(projectRoot string) {
 		return
 	}
 	chatWin := tmux.ChatWindowName(projectRoot)
-	ctx := context.Background()
+	ctx := w.workers.context()
 	exists, _ := tmux.WindowExists(ctx, w.tmuxSession, chatWin)
 	if exists {
 		w.recoverSurvivingWorkers(projectRoot)
@@ -359,7 +370,7 @@ func (w *Workspace) ensureMarshalChatAuto(projectRoot string) {
 			return
 		}
 	}
-	if err := w.startMarshalChat(ctx, projectRoot); err != nil && !isProviderAuthError(err) {
+	if err := w.startMarshalChat(ctx, projectRoot); err != nil && ctx.Err() == nil && !isProviderAuthError(err) {
 		w.RecordActivity(err.Error())
 		w.reportMarshalStartFailure(err)
 	}
@@ -404,7 +415,7 @@ func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) er
 	if err == nil {
 		args, env, dir, err = w.prepareMarshalChatMCP(ctx, provider, projectRoot, args, env, dir)
 		if err != nil {
-			err = w.marshalMCPLaunchFailed(provider, err)
+			err = w.marshalMCPLaunchFailed(ctx, provider, err)
 		}
 	}
 	if err == nil && canonicalNeutralProvider(provider) == "opencode" {
@@ -629,7 +640,7 @@ func (w *Workspace) respawnMarshalChat(ctx context.Context, agent *activeTmuxAge
 	if err == nil {
 		resumeArgs, env, dir, err = w.prepareMarshalChatMCP(ctx, provider, root, resumeArgs, env, dir)
 		if err != nil {
-			err = w.marshalMCPLaunchFailed(provider, err)
+			err = w.marshalMCPLaunchFailed(ctx, provider, err)
 		}
 	}
 	if err == nil && canonicalNeutralProvider(provider) == "opencode" {

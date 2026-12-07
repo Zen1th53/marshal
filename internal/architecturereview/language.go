@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/Zen1th53/marshal/internal/architecturecodec"
 )
 
 // EnglishUIStrings is the code-owned fallback. Approved languages are supplied
@@ -44,15 +46,26 @@ func EnglishUIStrings() map[string]string {
 		"comment": "Comment", "change": "Change request", "request_label": "Write to Marshal", "placeholder": "Comment or request a precise change here…",
 		"submit": "Submit to Marshal", "withdraw": "Withdraw request", "close": "Close", "pencil_prefix": "Comment:", "version": "Revision",
 		"selected_area": "Selected area", "empty_area": "This area contains no architecture elements.", "connection": "Connection",
-		"request_failed": "Request failed", "waiting": "Waiting for Marshal…", "discard_prompt": "There is an unsent request. Close this panel?",
+		"request_retry":            "Retry request",
+		"request_not_answered":     "The Marshal did not answer this request.",
+		"request_answered":         "Answered",
+		"request_clarification":    "Marshal asked for more detail.",
+		"request_already_closed":   "This request is already closed.",
+		"request_retry_stale":      "Select the part again to send a request on this revision.",
+		"request_retry_latest":     "Retry the latest request in this conversation.",
+		"request_retried":          "Request sent again.",
+		"request_confirm_withdraw": "Press Enter to withdraw this request.",
+		"request_confirm_retry":    "Press Enter to send this request again.",
+		"request_action_cancelled": "Request left as it was.",
+		"request_failed":           "Request failed", "waiting": "Waiting for Marshal…", "discard_prompt": "There is an unsent request. Close this panel?",
 		"request_empty": "Write a comment or request first.", "stale_selection": "The diagram changed. Select the target again.",
 		"submitted": "Submitted to Marshal.", "pending_text": "There is an unsent request.", "approved_notice": "Accepted — the run continues in your terminal.",
-		"updated_notice": "Marshal prepared a new proposal. Select again for a new request.", "withdrawn": "Request withdrawn; history retained.",
+		"updated_notice": "Marshal prepared a new proposal. Select again for a new request.", "withdrawn": "Request withdrawn. It is still in History.",
 		"what_it_does": "What it does", "files": "Files", "no_files": "No files listed yet.", "files_more": "+{n} more", "builder": "Builder",
 		"builder_auto": "Auto (Marshal picks)", "builder_unavailable": "unavailable", "builder_saved": "Builder saved.",
 		"builder_locked": "Accepted — builders are fixed for this run.", "comment_on_part": "Comment on this part",
 		"accept_summary": "{parts} parts · {builders} builders chosen · {open} open comments", "accept_summary_plain": "{parts} parts · {open} open comments",
-		"accept_wait_reply": "Wait for the Marshal to answer your request.", "accept_open_request": "Answer or withdraw the open request first.",
+		"accept_wait_reply": "Wait for the Marshal or withdraw the request.", "accept_open_request": "Continue or withdraw the open request before accepting.",
 		"accept_unsent":    "Send or clear the text you typed first.",
 		"accept_technical": "Return to Technical to accept the architecture.", "accept_loading": "Wait for the Technical drawing to load.",
 		"accepted_banner": "Accepted — the run continues in your terminal.",
@@ -113,7 +126,7 @@ func EnglishUIStrings() map[string]string {
 
 // laterUIStringKeys were added after translations were cached; a translation
 // without them stays valid and the page shows them in English.
-var laterUIStringKeys = map[string]bool{"origin_extracted": true, "origin_stated": true, "origin_planned": true, "accept_technical": true, "accept_loading": true, "revision_proposed": true, "revision_current": true, "only_changes": true, "legend_current": true, "legend_new": true, "legend_removed": true, "legend_changed": true, "history": true, "history_empty": true, "history_live": true, "history_unavailable": true, "history_readonly": true, "before": true, "after": true, "before_unavailable": true, "built": true, "differs": true, "goal": true, "run": true, "accepted_by": true, "date": true, "open_sub": true, "parts_inside": true, "key_current": true, "key_new": true, "key_removed": true, "key_changed": true, "tag_new": true, "tag_removed": true, "nav_hint": true, "zoom_in": true, "zoom_out": true, "zoom_fit": true, "zoom_actual": true, "search": true, "search_none": true, "covers": true, "incoming": true, "outgoing": true, "no_links": true, "layer_first": true, "layer_last": true, "layer_n": true, "bundle_n": true, "overview": true, "role_interfaces": true, "role_services": true, "role_planning": true, "role_domain": true, "role_storage": true, "advanced": true, "open_part": true, "derived_note": true, "derived_short": true, "code_empty": true, "code_loading": true, "code_truncated": true, "click_to_open": true, "decl_label": true, "history_requests": true, "kind_part": true, "kind_package": true, "kind_file": true, "kind_declaration": true, "kind_connection": true}
+var laterUIStringKeys = map[string]bool{"request_retry": true, "request_not_answered": true, "request_answered": true, "request_clarification": true, "request_already_closed": true, "request_retry_stale": true, "request_retry_latest": true, "request_retried": true, "request_confirm_withdraw": true, "request_confirm_retry": true, "request_action_cancelled": true, "origin_extracted": true, "origin_stated": true, "origin_planned": true, "accept_technical": true, "accept_loading": true, "revision_proposed": true, "revision_current": true, "only_changes": true, "legend_current": true, "legend_new": true, "legend_removed": true, "legend_changed": true, "history": true, "history_empty": true, "history_live": true, "history_unavailable": true, "history_readonly": true, "before": true, "after": true, "before_unavailable": true, "built": true, "differs": true, "goal": true, "run": true, "accepted_by": true, "date": true, "open_sub": true, "parts_inside": true, "key_current": true, "key_new": true, "key_removed": true, "key_changed": true, "tag_new": true, "tag_removed": true, "nav_hint": true, "zoom_in": true, "zoom_out": true, "zoom_fit": true, "zoom_actual": true, "search": true, "search_none": true, "covers": true, "incoming": true, "outgoing": true, "no_links": true, "layer_first": true, "layer_last": true, "layer_n": true, "bundle_n": true, "overview": true, "role_interfaces": true, "role_services": true, "role_planning": true, "role_domain": true, "role_storage": true, "advanced": true, "open_part": true, "derived_note": true, "derived_short": true, "code_empty": true, "code_loading": true, "code_truncated": true, "click_to_open": true, "decl_label": true, "history_requests": true, "kind_part": true, "kind_package": true, "kind_file": true, "kind_declaration": true, "kind_connection": true}
 
 // legacyUIStringKeys is the interface label set that existed before the browser
 // v2 keys were added. A stored translation covering exactly these keys stays
@@ -372,4 +385,10 @@ func bindUI(state map[string]any, ui map[string]any) error {
 
 func displayFor(ui map[string]any) map[string]any {
 	return map[string]any{"language": ui["language"], "components": ui["components"], "connections": ui["connections"]}
+}
+
+// RequestUIStrings is shared by the review page and the terminal card.
+func RequestUIStrings(language string) map[string]string {
+	words, _ := architecturecodec.RequestUIStrings(language)
+	return words
 }

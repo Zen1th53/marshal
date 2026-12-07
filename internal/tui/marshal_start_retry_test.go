@@ -79,7 +79,7 @@ func TestMarshalMStartsFreshCodexChatAfterMCPFailure(t *testing.T) {
 	defer func() { nativeChatProbe, nativeChatTransport = oldProbe, oldTransport }()
 
 	w.planning.Store(true)
-	w.marshalMCPLaunchFailed("codex", projectcontext.ChangedBecause("planning file read", "project files changed while the planning context was being read"))
+	w.marshalMCPLaunchFailed(t.Context(), "codex", projectcontext.ChangedBecause("planning file read", "project files changed while the planning context was being read"))
 	if !w.handleShortcut(ctx, KeyEvent{Type: KeyRune, Rune: 'm'}) {
 		t.Fatal("the Board did not handle m")
 	}

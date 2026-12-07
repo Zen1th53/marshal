@@ -80,11 +80,10 @@ type nativeChatState struct {
 	turnID    string
 	turnOwner bool
 	// turnRunning: a turn was sent to the provider and has not ended (no
-	// result or exit event yet). held are the runtime notices waiting for
-	// it to end in Manual mode, so a notice never takes over the owner's
-	// running turn (holdManualNotice).
+	// result or exit event yet). held contains Manual notices and review
+	// requests waiting for that turn to end.
 	turnRunning bool
-	held        []chattransport.Turn
+	held        []heldNativeNotice
 	loaded      atomic.Bool
 }
 
@@ -522,17 +521,23 @@ func (w *Workspace) applyChatEvent(e chattransport.Event) {
 		turnEnded = true
 		w.chat.turnRunning = false
 	}
-	var release *chattransport.Turn
-	if turnEnded && len(w.chat.held) > 0 {
+	var release *heldNativeNotice
+	for turnEnded && len(w.chat.held) > 0 {
 		next := w.chat.held[0]
 		w.chat.held = w.chat.held[1:]
-		release = &next
+		if next.delivery == nil || next.delivery.Err() == nil {
+			release = &next
+			break
+		}
 	}
 	changed := v.Version() != before
 	root, watch, provider, tr := w.chat.root, w.chat.watch, w.chat.provider, w.chat.tr
 	w.chat.mu.Unlock()
 	if release != nil {
 		w.releaseHeldNotice(tr, *release)
+	}
+	if turnEnded {
+		w.architectureRequests.turnEnded(e.TurnID)
 	}
 	if e.IsError && (e.Kind == chattransport.EventExit || e.Kind == chattransport.EventResult) {
 		if durable, ok := tr.(*chattransport.Durable); ok {
@@ -685,23 +690,32 @@ func (w *Workspace) noteMarshalTurn(id string, owner bool) (revert func()) {
 	}
 }
 
-// noteNativeTurnRunning records that a turn reached the provider and runs
-// until its result or exit event.
-func (w *Workspace) noteNativeTurnRunning() {
+// noteNativeTurn records the turn before Send, since a fast result can
+// arrive before Send returns.
+func (w *Workspace) noteNativeTurn(id string, owner bool) (revert func()) {
 	w.chat.mu.Lock()
-	w.chat.turnRunning = true
+	prevID, prevOwner, prevRunning := w.chat.turnID, w.chat.turnOwner, w.chat.turnRunning
+	w.chat.turnID, w.chat.turnOwner, w.chat.turnRunning = id, owner, true
 	w.chat.mu.Unlock()
+	return func() {
+		w.chat.mu.Lock()
+		if w.chat.turnID == id {
+			w.chat.turnID, w.chat.turnOwner, w.chat.turnRunning = prevID, prevOwner, prevRunning
+		}
+		w.chat.mu.Unlock()
+	}
 }
 
-// holdManualNotice keeps a runtime notice for the docked chat while a turn
-// runs, in the default edition's Manual mode: sent at once it would become
-// the chat's current turn (noteMarshalTurn) while the owner's turn is still
-// running, and his next order or MARSHAL function in that same turn would be
-// refused as not his. The notice is sent when the running turn ends
-// (releaseHeldNotice), as the tmux chat waits for its idle prompt. It
-// reports whether the notice was held.
-func (w *Workspace) holdManualNotice(ctx context.Context, turn chattransport.Turn) bool {
-	if turn.Owner || !w.manualChatFree(ctx) {
+type heldNativeNotice struct {
+	turn     chattransport.Turn
+	delivery context.Context
+}
+
+// holdNativeNotice keeps a runtime notice for the docked chat while a turn
+// runs, for Manual mode or an architecture request. The notice is sent
+// when the running turn ends, as the tmux chat waits for its idle prompt.
+func (w *Workspace) holdNativeNotice(ctx context.Context, turn chattransport.Turn, delivery context.Context) bool {
+	if turn.Owner || delivery == nil && !w.manualChatFree(ctx) {
 		return false
 	}
 	w.chat.mu.Lock()
@@ -709,19 +723,22 @@ func (w *Workspace) holdManualNotice(ctx context.Context, turn chattransport.Tur
 	if !w.chat.turnRunning {
 		return false
 	}
-	w.chat.held = append(w.chat.held, turn)
+	w.chat.held = append(w.chat.held, heldNativeNotice{turn: turn, delivery: delivery})
 	return true
 }
 
 // releaseHeldNotice sends one held runtime notice once the turn before it
 // ended. A send that fails is reported like any notice the chat did not
 // take.
-func (w *Workspace) releaseHeldNotice(tr chattransport.Transport, turn chattransport.Turn) {
+func (w *Workspace) releaseHeldNotice(tr chattransport.Transport, notice heldNativeNotice) {
 	if tr == nil {
 		return
 	}
 	w.startBackground(w.workers.context(), func(ctx context.Context) {
-		if err := w.sendNativeTurn(ctx, tr, turn); err != nil {
+		if notice.delivery != nil && notice.delivery.Err() != nil {
+			return
+		}
+		if err := w.sendNativeTurn(ctx, tr, notice.turn); err != nil {
 			w.nativeChatSendFailed(tr)
 			w.memoryAnswer("The Marshal chat did not take Marshal's notice: "+err.Error(), true)
 		}

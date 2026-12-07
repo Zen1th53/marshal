@@ -1,15 +1,22 @@
 package webboard
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"reflect"
+	"strings"
 	"sync/atomic"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/usage"
 )
 
 // LimitsRefresh asks the provider limit readers for an explicit refresh
-// (Codex's app-server read). It must return at once; the new figures reach
-// the page with a later frame.
-type LimitsRefresh func()
+// (Codex’s app-server read). It returns the pending requests at once.
+type LimitsRefresh func() []app.LimitRefresh
 
 type limitsRefreshPointer struct{ atomic.Pointer[LimitsRefresh] }
 
@@ -38,7 +45,84 @@ func (s *Server) serveLimitsRefresh(w http.ResponseWriter, q *http.Request, req 
 		refuse(w, http.StatusUnauthorized, "Reopen the Board to authenticate.")
 		return
 	}
-	(*fn)()
+	requests := (*fn)()
 	s.actMu.Unlock()
-	writeJSON(w, http.StatusOK, Result{Status: "done", Text: "Asked the providers for their limits."})
+	ctx, cancel := context.WithTimeout(q.Context(), actWait)
+	defer cancel()
+	writeJSON(w, http.StatusOK, Result{Status: "done", Text: limitsRefreshText(ctx, requests)})
+}
+
+func limitsRefreshText(ctx context.Context, requests []app.LimitRefresh) string {
+	if len(requests) == 0 {
+		return "There are no accounts that can refresh limits on demand."
+	}
+	lines := make([]string, 0, len(requests))
+	for _, request := range requests {
+		status := "limits refresh is queued or still running."
+		select {
+		case result := <-request.Result:
+			cooldown, throttled := errors.AsType[*usage.CodexLimitsCooldown](result.Err)
+			switch {
+			case throttled:
+				status = "throttled. Next read allowed " + cooldown.NextRead.Local().Format("Jan 2 15:04:05") + "."
+			case errors.Is(result.Err, usage.ErrCodexLimitsBusy):
+				status = "a limits read is already in progress."
+			case result.Err != nil:
+				status = "limits read failed."
+			case result.Queued:
+				status = "a limits read is already queued."
+			case result.Changed:
+				status = "limits read completed."
+			default:
+				status = "no limits read started."
+			}
+		case <-ctx.Done():
+		}
+		lines = append(lines, request.Label+": "+status)
+	}
+	return strings.Join(lines, " ")
+}
+
+// LimitLabels projects the same limits as the Web Board header for the
+// architecture review picker, which is served on a separate local address.
+func LimitLabels(snapshot []vm.ProviderLimits, now time.Time) map[string]string {
+	accounts := make(map[string]vm.ProviderLimits)
+	for _, quota := range snapshot {
+		if current, ok := accounts[quota.Provider]; !ok || quota.Dispatch && !current.Dispatch {
+			accounts[quota.Provider] = quota
+		}
+	}
+	labels := make(map[string]string, len(accounts))
+	for provider, quota := range accounts {
+		stale := quota.Stale || quota.Err != "" || !quota.AsOf.IsZero() && now.Sub(quota.AsOf) >= usage.FreshFor
+		words := "Limits unknown"
+		if provider == "opencode" {
+			words = usage.OpencodeLimitsNotExposed
+		}
+		bestPct := -1.0
+		var bestReset time.Time
+		var bestExpired bool
+		for _, row := range quota.Rows {
+			pct := float64(row.PercentLeft)
+			if row.ExactLeft != nil {
+				pct = *row.ExactLeft
+			}
+			if !(pct >= 0 && pct <= 100) {
+				continue
+			}
+			expired := !row.ResetsAt.IsZero() && !row.ResetsAt.After(now)
+			earlier := !row.ResetsAt.IsZero() && (bestReset.IsZero() || row.ResetsAt.Before(bestReset))
+			if bestPct < 0 || bestExpired && !expired || bestExpired == expired && (pct < bestPct || pct == bestPct && earlier) {
+				bestPct, bestReset, bestExpired = pct, row.ResetsAt, expired
+			}
+		}
+		if bestPct >= 0 {
+			words = (usage.Window{LeftPercent: bestPct}).LeftShown() + "% left"
+		}
+		if stale || bestExpired {
+			words += " · Stale"
+		}
+		labels[provider] = words
+	}
+	return labels
 }

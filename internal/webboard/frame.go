@@ -314,6 +314,10 @@ type ProviderLimits struct {
 	Reason      string     `json:"reason"`
 	Rows        []LimitRow `json:"rows"`
 	Account     string     `json:"account,omitempty"`
+	Label       string     `json:"label,omitempty"`
+	Plan        string     `json:"plan,omitempty"`
+	Email       string     `json:"email,omitempty"` // masked
+	Dispatch    bool       `json:"dispatch,omitempty"`
 	From        string     `json:"from,omitempty"`
 	AsOf        string     `json:"asOf,omitempty"`
 	ReadAt      string     `json:"readAt,omitempty"`
@@ -556,6 +560,7 @@ func limits(in []vm.ProviderLimits) []ProviderLimits {
 	for _, p := range in {
 		l := ProviderLimits{Provider: p.Provider, Model: p.Model, State: string(p.State), Reason: p.Reason, Rows: make([]LimitRow, 0, len(p.Rows))}
 		l.Account, l.From, l.AsOf, l.ReadAt, l.Err, l.Stale = plain(p.Account, DetailChars), plain(p.From, DetailChars), stamp(p.AsOf), stamp(p.ReadAt), plain(p.Err, DetailChars), p.Stale
+		l.Label, l.Plan, l.Email, l.Dispatch = plain(p.Label, 80), plain(p.Plan, 40), plain(p.Email, 120), p.Dispatch
 		if l.AsOf != "" {
 			l.FreshForSec = secs(usage.FreshFor)
 		}

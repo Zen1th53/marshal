@@ -494,7 +494,7 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 			if dir != nil {
 				dir.remove()
 			}
-			return "", w.marshalMCPLaunchFailed(provider, err)
+			return "", w.marshalMCPLaunchFailed(ctx, provider, err)
 		}
 	}
 	if len(marshalBrief) == 0 {
@@ -525,7 +525,7 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 			if err != nil {
 				dir.remove()
 				dir = nil
-				return "", w.marshalMCPLaunchFailed(provider, err)
+				return "", w.marshalMCPLaunchFailed(ctx, provider, err)
 			}
 		}
 		out, err := w.launchNativeChat(ctx, provider, root, binary, args, briefingEnv, dir, watch)

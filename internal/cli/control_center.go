@@ -23,6 +23,18 @@ import (
 // controlCenter validates the project before creating a tmux session or opening
 // the execution runtime. Setup and doctor remain available for diagnostics.
 func (c *command) controlCenter(ctx context.Context, args []string) error {
+	confirmed := false
+	if len(args) > 0 && args[0] == workspaceConfirmedArg {
+		confirmed, args = true, args[1:]
+	}
+	if len(args) > 0 && args[0] == workspaceNoticeArg {
+		c.workspaceNotice, args = nonGitWorkspaceNote, args[1:]
+	}
+	proceed, confirmed, err := c.checkWorkspaceFolder(ctx, confirmed)
+	if err != nil || !proceed {
+		return err
+	}
+
 	if _, err := tmux.FindBinary(); err != nil {
 		if err != tmux.ErrTmuxMissing {
 			return bugreport.Reportable(bugreport.KindStartFailed, "start.tmux_unusable", err)
@@ -107,6 +119,12 @@ func (c *command) controlCenter(ctx context.Context, args []string) error {
 		// does not land on the terminal the in-tmux TUI child then takes over.
 		if h, ok := assessment.Check("env.harness"); ok && h.Status == startup.StatusMissing {
 			fmt.Fprintf(c.stderr, "Warning: %s\n  %s\n  Run `marshal doctor` for details.\n", h.Impact, h.Remedy)
+		}
+		if c.workspaceNotice != "" {
+			args = append([]string{workspaceNoticeArg}, args...)
+		}
+		if confirmed {
+			args = append([]string{workspaceConfirmedArg}, args...)
 		}
 		return c.launchOrAttachTmux(ctx, canonicalRoot, args)
 	}

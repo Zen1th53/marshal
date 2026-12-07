@@ -45,7 +45,7 @@ Three pages show the rest of what the Web Board shows, in the terminal; `Esc` or
 
 - `r` **Run**: the stages, progress, ETA, merges per hour, rework, token total and throughput; every lane with its provider, model, task, step, elapsed time, last signal and why it waits; every task with its writer, reviewer and why it waits (code, blocker, until when); Activity; the Marshal, its steps and requests with their answers; and the chat's health (bound, answers, restarts, rebinds, resends). At 120 columns or more Activity and the Marshal sit beside the work.
 - `i` **Inbox**: the From-you line, the decision and paused cards, every queued item, each approval with its age, expiry and actions, and what each waiting task waits for. Decide on the Web Board (`w`), or press `o` to open the selected row's card in the terminal.
-- `c` **Readiness**: the readiness checks with their hints, the defaults, the provider caps and limits (percent left, window, reset) and the host.
+- `c` **Readiness**: the readiness checks with their hints, the defaults, the provider caps and limits (percent left, window, reset; the readiness check reads the account workers run with, and every other account, such as each Codex home, is listed with its label, plan and masked email) and the host.
 
 The terminal Run page and the Web Board's Lanes table show one row per worker invocation. Three workers on the same OpenCode model have separate rows such as `opencode-1`, `opencode-2` and `opencode-3`, each with its task and assigned model. See [Concurrency](configuration.md#concurrency) to set the number of lanes.
 
@@ -110,7 +110,7 @@ The first-run **Marshal picker** owns the keyboard until you answer it, even whe
 
 ### The action palette
 
-`Space` opens the palette with the eight core actions first: say to the Marshal (`s`), open the architecture (`a`), retry or continue (`y`), change model or provider (`m`), pause everything (`p`, the same as `/pause all`; `/resume all` continues), stop all workers (`Ctrl+X`), limits and workers (`l`, the Providers view) and help (`?`). Type a word to search the rest. An action that cannot run now shows why. The inbox's allow and deny are on the Web Board, not in the palette.
+`Space` opens the palette with the eight core actions first: say to the Marshal (`s`), open the architecture (`a`), retry or continue (`y`), change model or provider (`m`), pause everything (`p`, the same as `/pause all`; `/resume all` continues), stop all workers (`Ctrl+X`), limits and workers (`l`, the Providers view, which names each account by label, plan and masked email) and help (`?`). Type a word to search the rest. An action that cannot run now shows why. The inbox's allow and deny are on the Web Board, not in the palette.
 
 ### Views
 
@@ -256,6 +256,20 @@ its transitions and see its kind, lane, incoming and outgoing transitions and
 source. **Classic layout** provides area selection.
 **Roomy layout** switches back. If the roomy drawing fails to load, the page
 reports the error and displays the classic drawing.
+
+The **Builder** picker uses the same provider limit readings as the Web Board
+header and **Team**. Open the part to see the latest reported figure.
+
+The review shows the Marshal's reply in the part panel. If its chat turn ends
+without a reply to the review, Marshal sends one reminder. If the next turn
+also ends without a reply, the review says **The Marshal did not answer this
+request.** Use **Retry request** to send the same request again or **Withdraw
+request** to clear it and keep it in **History**. Both actions are available
+while the request is running. History also offers these actions for area
+requests and other selections you have closed. Withdrawing frees **Submit
+to Marshal** and removes that request's block on **Accept architecture**.
+On the terminal architecture card, press **`r`** to retry or **`x`** to
+withdraw, then **Enter** to confirm.
 
 In Technical and Hybrid modes, **!** marks findings on the relevant block,
 connection, or area. The badge colour shows the highest severity, and area

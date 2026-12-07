@@ -25,7 +25,9 @@ var tuiErrorLog = []string{"logs", "tui-errors.log"}
 // .marshal/logs/tui-errors.log, so the screen can stay plain while the
 // detail is kept. Only err.Error() is written; failures to log are ignored.
 func (w *Workspace) logTUIError(what string, err error) {
-	if w == nil || err == nil {
+	var launch *marshalStartError
+	if w == nil || err == nil || err == context.Canceled || errors.Is(err, errProposalWorkspaceClosed) ||
+		(errors.Is(err, context.Canceled) && errors.As(err, &launch)) {
 		return
 	}
 	root := w.providerRoot()

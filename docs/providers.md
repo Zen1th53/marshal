@@ -317,6 +317,49 @@ The top row shows what each provider reports, never a guess:
   your account had are spent (`ok: Flash, Claude · out: Gemini 4`). The
   planner pickers judge agy by the family its Marshal runs (Gemini).
 
+### Accounts, plans and every Codex home
+
+Each account is named by its label, its plan and its email, half-masked
+(`~/.codex-2 · Team · dev…@example.com`). The full email is never shown,
+logged or stored, and no token is read. A home whose directory name holds an
+email shows it half-masked too (`~/.codex-dev…@example.com`), and a local
+part of one character shows none of it (`…@example.com`).
+
+- **Every Codex home.** The home Codex workers use (`CODEX_HOME`, else
+  `~/.codex`) is the dispatch account. Every other `~/.codex` or `~/.codex-*`
+  directory signed in with ChatGPT gets its own row with its own limits, up to
+  16 homes. A home signed in with an API key, signed out or unreadable is not
+  listed, unless it is the one workers use. Each account is listed once: a
+  home signed in as the same ChatGPT user and workspace as one already listed
+  (a copy of `~/.codex`, say) is skipped, so Marshal never refreshes a copied
+  sign-in. Homes are found when the Board starts: a home signed in later
+  shows after a restart. Each home's app-server read keeps its own 5-minute
+  limit; **Refresh limits** asks every home, except an extra home whose
+  sign-in names no user, which is read from its session log only.
+- **Before the first read.** Until the home workers use has been read, its
+  limits are unknown; another home's figures never stand in for it.
+- **Display only.** Only the dispatch account pauses, reroutes or warns. The
+  header, the vitals row and the Readiness page show its figure and plan, and
+  the Team page's "Limits readable" speaks for it alone. The header's
+  tooltip, the Team page, the `l` Providers view and the Readiness page's
+  `limits` lines list every account.
+- **Codex plan.** The newest of three local sources: the plan
+  `codex app-server` named on the last refresh, the `plan_type` in the newest
+  session log, and the `chatgpt_plan_type` in the home's sign-in (dated by its
+  last refresh, and only while its subscription is active). The email comes
+  from that sign-in, masked as it is read; the access and refresh tokens are
+  never read. The limits cache keeps the plan as Codex names it (`team`),
+  never an email or a token.
+- **Claude plan.** From `.claude.json`'s `oauthAccount`: `planDisplayName`,
+  else the organization type (`claude_max` is `Max`), else the rate-limit
+  tier. The email is masked as it is read. No name, organization name,
+  credential or Keychain entry is read.
+- **agy and OpenCode** report no plan or email locally, so none is shown. agy
+  keeps no plan in a file, and its email appears only in internal logs.
+  OpenCode keeps its email beside its tokens.
+- When no limits collector runs (a one-off read), Codex limits come from the
+  default home only, with the plan its session log names.
+
 Choosing a provider that is out of limit in either picker never does nothing
 silently: the picker stays open and says which provider cannot be chosen,
 why and until when, and its key line no longer offers to keep it.

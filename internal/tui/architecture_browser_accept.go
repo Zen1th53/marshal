@@ -14,11 +14,21 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/auth"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
 // architectureReviewHooks connect the browser's Accept to this workspace.
 func (w *Workspace) architectureReviewHooks() app.ArchitectureReviewHooks {
-	return app.ArchitectureReviewHooks{BeforeAccept: w.beforeBrowserAccept(), AcceptBlocked: w.browserAcceptBlocked(), Accepted: w.browserAccepted, Forward: w.forwardArchitectureRequest, KnownSecrets: func() []string { return w.GetUIState().KnownSecrets }}
+	return app.ArchitectureReviewHooks{
+		BeforeAccept: w.beforeBrowserAccept(), AcceptBlocked: w.browserAcceptBlocked(), Accepted: w.browserAccepted,
+		Forward: w.forwardArchitectureRequest, KnownSecrets: func() []string { return w.GetUIState().KnownSecrets },
+		BuilderLimits: w.architectureBuilderLimits, Changed: w.requestRepaint,
+	}
+}
+
+func (w *Workspace) architectureBuilderLimits() map[string]string {
+	now := time.Now()
+	return webboard.LimitLabels(buildV2Limits(w.v2MarshalInput(now)), now)
 }
 
 // browserAccepted runs after the owner's browser Accept was saved. It tells

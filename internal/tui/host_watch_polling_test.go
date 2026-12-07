@@ -13,6 +13,8 @@ import (
 // The default TUI attaches a quota-only collector. It publishes no host
 // samples, so the screen keeps its own sampler, thermal repair and lane guard.
 func TestQuotaOnlyCollectorKeepsTheScreensHostSampler(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CODEX_HOME", "")
 	w := &Workspace{}
 	w.SetPollingService(app.NewQuotaPollingService(""))
 	ctx, cancel := context.WithCancel(context.Background())

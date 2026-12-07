@@ -32,8 +32,12 @@ type providerSnapshot struct {
 // providerPaint is what one frame of the Providers view needs.
 type providerPaint struct {
 	Snap providerSnapshot
-	// Quotas are the latest locally reported usage limits, keyed by provider.
+	// Quotas are the latest locally reported usage limits, keyed by provider:
+	// the account its workers run with.
 	Quotas map[string]usage.Quota
+	// Accounts are every account's limits (each Codex home), listed under
+	// the selected provider's note.
+	Accounts []usage.Quota
 	// Selected is the provider the verify key acts on.
 	Selected string
 	// Busy is the provider whose harness is being verified; Routing the
@@ -150,7 +154,16 @@ func (v boardVisual) providerLines(m providerPaint, w int) ([]string, int) {
 	c := providerColumns(w)
 	cell := func(s string, n int) string { return PadCell(s, n) }
 	row := func(dot, prov, model, verified, lanes, limit, resets, state string) string {
-		return strings.Join([]string{cell(dot, 1), cell(prov, c.prov), cell(model, c.model), cell(verified, c.verified), fmt.Sprintf("%*s", c.lanes, lanes), cell(limit, c.limit), cell(resets, c.resets), cell(state, c.state)}, " ")
+		limitCells := cell(limit, c.limit) + " " + cell(resets, c.resets)
+		stateWidth := c.state
+		if resets == "" {
+			width := c.limit + 1 + c.resets
+			extra := min(max(0, VisibleLen(limit)-width), c.state-5)
+			limitCells = cell(limit, width+extra)
+			stateWidth -= extra
+		}
+		return strings.Join([]string{cell(dot, 1), cell(prov, c.prov), cell(model, c.model), cell(verified, c.verified),
+			fmt.Sprintf("%*s", c.lanes, lanes), limitCells, cell(state, stateWidth)}, " ")
 	}
 	out = append(out, v.fg("dim", PadCell(row("", "provider", "model", "verified", "lanes", "limit", "resets", "state"), w)))
 	rows := s.rows()
@@ -195,6 +208,10 @@ func (v boardVisual) providerLines(m providerPaint, w int) ([]string, int) {
 			if !win.ResetsAt.After(v.now) {
 				resets = "reset time passed"
 			}
+		case q.Provider == "opencode" && q.Reason == usage.NotExposed, q.Provider == "claude" && q.Source() == usage.ClaudeLimitsNotReported:
+			limit, resets = v.fg("dim", limitReason(q)), ""
+		case q.Reason == usage.ReasonDisabled:
+			limit = v.fg("dim", usage.ReasonDisabled)
 		case q.Err != "":
 			limit = v.fg("dim", limitUnknown+" · Stale")
 		case st == "limit":
@@ -257,15 +274,25 @@ func (v boardVisual) providerLines(m providerPaint, w int) ([]string, int) {
 		if quotaStale(q, v.now) || !win.ResetsAt.After(v.now) {
 			details = append(details, "Stale")
 		}
-		if q.Account != "" {
-			details = append(details, "Account "+cleanBoard(q.Account))
+		if account := dispatchAccountText(q); account != "" {
+			details = append(details, account)
 		}
 		note += " " + strings.Join(details, " · ") + "."
 	} else {
 		if hasQuota {
-			note += " " + limitReason(q) + "."
+			note += " " + limitReason(q)
+			// The account is named even before it has a known window.
+			if account := dispatchAccountText(q); account != "" {
+				note += " · " + account
+			}
+			note += "."
 		} else {
 			note += " usage limits have not been read in this session."
+		}
+	}
+	for _, win := range q.Windows {
+		if win.Disabled {
+			note += " " + cleanBoard(win.Label) + " disabled."
 		}
 	}
 	if q.Err != "" {
@@ -285,5 +312,45 @@ func (v boardVisual) providerLines(m providerPaint, w int) ([]string, int) {
 	for _, line := range wrapWords(note, w-2) {
 		out = append(out, v.fg("dim", PadCell("  "+line, w)))
 	}
+	for _, other := range otherAccountLines(m.Accounts, providerOf(p.Provider), q.Account, v.now) {
+		for _, line := range wrapWords(other, w-4) {
+			out = append(out, v.fg("dim", PadCell("    "+line, w)))
+		}
+	}
 	return out, sel
+}
+
+// dispatchAccountText names the account workers run with: its label, plan
+// and masked email, else its account key, else "".
+func dispatchAccountText(q usage.Quota) string {
+	if account := cleanBoard(accountLine(q.Label, q.Plan, q.Email)); account != "" {
+		return account
+	}
+	if q.Account != "" {
+		return "Account " + cleanBoard(q.Account)
+	}
+	return ""
+}
+
+// otherAccountLines is one line per account of provider other than the one
+// its workers run with (dispatch): its label, plan and masked email, then
+// its tightest limit or why it has none. They are shown only.
+func otherAccountLines(accounts []usage.Quota, provider, dispatch string, now time.Time) []string {
+	var out []string
+	for _, a := range accounts {
+		if a.Provider != provider || a.Account == dispatch {
+			continue
+		}
+		text := firstSet(cleanBoard(accountLine(a.Label, a.Plan, a.Email)), "Account "+cleanBoard(a.Account))
+		if win, ok := tightestLimit(a, now); ok {
+			text += " · " + cleanBoard(win.Label) + " " + limitPercent(win.LeftPercent) + " left"
+			if quotaStale(a, now) || !win.ResetsAt.After(now) {
+				text += " · Stale"
+			}
+		} else {
+			text += " · " + limitReason(a)
+		}
+		out = append(out, text+" (shown only; workers do not use it).")
+	}
+	return out
 }

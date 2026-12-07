@@ -566,11 +566,8 @@ func dockStripFill(s dockStrip, provider string, args []string, qs []usage.Quota
 	if s.model == "" && s.provider == dockTitleText(provider) {
 		id := chatModelArg(args)
 		if id == "" && read {
-			for _, q := range qs {
-				if q.Provider == s.provider {
-					id = q.Model
-					break
-				}
+			if q, ok := usage.DispatchQuota(qs, s.provider); ok {
+				id = q.Model
 			}
 		}
 		_, s.model = modelDisplayName(id)

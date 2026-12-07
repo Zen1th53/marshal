@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/architecturereview"
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
@@ -41,6 +43,9 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 	ctx := w.workers.context()
 	s := w.v2CardState()
 	if d.kind == decisionArchitecture {
+		if w.confirmArchitectureRequest(event, d) {
+			return true
+		}
 		if armed := w.v2PlanArmed(); armed != "" {
 			s.mu.Lock()
 			shown, arm := s.archArmed, s.planArm
@@ -90,6 +95,10 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 	case decisionArchitecture:
 		switch {
 		case event.Type == KeyEnter:
+			if d.feedback.BlocksAccept {
+				w.memoryAnswer(architecturereview.RequestUIStrings(d.feedback.Language)["accept_open_request"], false)
+				return true
+			}
 			if !boardAcceptsArchitecture {
 				w.memoryAnswer("Only you can accept the architecture, in the browser: a opens it, c copies its link.", false)
 				return true
@@ -121,6 +130,12 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 			return true
 		case isRune(event, 'c'):
 			w.copyCardLink(w.architectureGateLink(d.gate))
+			return true
+		case isRune(event, 'x') && d.feedback.Withdraw:
+			w.armArchitectureRequest(event, d, "withdraw")
+			return true
+		case isRune(event, 'r') && d.feedback.Retry:
+			w.armArchitectureRequest(event, d, "retry")
 			return true
 		case isRune(event, 'k'):
 			w.openSay()
@@ -154,6 +169,53 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 		}
 	}
 	return false
+}
+
+type armedArchitectureRequest struct {
+	key, action, id, language string
+	session                   *app.ArchitectureReviewSession
+	arm                       keyArm
+}
+
+func (w *Workspace) armArchitectureRequest(event KeyEvent, d v2Decision, action string) {
+	req := d.feedback
+	session := w.liveArchitectureReview(d.gate)
+	s := w.v2CardState()
+	s.mu.Lock()
+	s.archRequestArmed = &armedArchitectureRequest{key: d.key, action: action, id: req.ID, language: req.Language, session: session, arm: w.armKey(event)}
+	s.mu.Unlock()
+	words := architecturereview.RequestUIStrings(req.Language)
+	prompt := words["request_confirm_"+action]
+	if action == "retry" && req.Reopens {
+		prompt = words["reopen_prompt"] + " " + prompt
+	}
+	w.memoryAnswer(prompt, false)
+}
+
+func (w *Workspace) confirmArchitectureRequest(event KeyEvent, d v2Decision) bool {
+	s := w.v2CardState()
+	s.mu.Lock()
+	armed := s.archRequestArmed
+	s.archRequestArmed = nil
+	s.mu.Unlock()
+	if armed == nil {
+		return false
+	}
+	words := architecturereview.RequestUIStrings(armed.language)
+	if armed.key != d.key || armed.session == nil || armed.session != w.liveArchitectureReview(d.gate) || !w.deliberateConfirm(armed.arm, event) {
+		w.memoryAnswer(words["request_action_cancelled"], false)
+		return true
+	}
+	w.startBackground(w.workers.context(), func(ctx context.Context) {
+		if err := armed.session.ActOnRequest(ctx, armed.action, armed.id); err != nil {
+			w.memoryAnswer(err.Error(), true)
+		} else if armed.action == "retry" {
+			w.memoryAnswer(words["request_retried"], false)
+		} else {
+			w.memoryAnswer(words["withdrawn"], false)
+		}
+	})
+	return true
 }
 
 // handleV2PauseKey is the paused card's keys: Enter does what the card says,

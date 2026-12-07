@@ -30,8 +30,17 @@ func (l *workerLifecycle) context() context.Context {
 
 // bind preserves caller cancellation while also ending detached work on shutdown.
 func (l *workerLifecycle) bind(ctx context.Context) context.Context {
-	ctx, cancel := context.WithCancel(ctx)
+	return l.bindUntilClose(ctx, false)
+}
+
+// An execution host keeps answering new broker calls after the Board detaches.
+func (l *workerLifecycle) bindUntilClose(ctx context.Context, survivesDetach bool) context.Context {
 	l.mu.Lock()
+	if l.closed && survivesDetach {
+		l.mu.Unlock()
+		return ctx
+	}
+	ctx, cancel := context.WithCancel(ctx)
 	if l.closed {
 		cancel()
 	} else {
@@ -100,13 +109,13 @@ func (w *Workspace) startMarshalBackground(ctx context.Context, fn func(context.
 // or store. Native tmux sessions remain open; only their local observers stop.
 // Close is safe to call repeatedly. A closed workspace cannot start new work.
 func (w *Workspace) Close() {
+	w.noteMarshalShutdown()
+	w.workers.stop()
 	w.cmd.closeOperatorMemoryReads()
 	w.closeNativeChat(true)
 	w.closeProposalMCP()
 	w.closeWebBoard()
 	w.closeWebTeamReview()
-	w.noteMarshalShutdown()
-	w.workers.stop()
 	w.marshalStopFor(marshalStopShutdown)
 	w.clearCommandQueue()
 	w.cancelCommand()

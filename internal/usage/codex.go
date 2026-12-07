@@ -65,6 +65,7 @@ func readCodexReports(now time.Time, dir string) (Quota, map[string]Quota) {
 	}
 	if best, found := reports[""]; found {
 		q.Windows, q.Known, q.Reason, q.AsOf, q.Stale = best.Windows, best.Known, best.Reason, best.AsOf, best.Stale
+		q.Plan, q.PlanAsOf = best.Plan, best.PlanAsOf
 		if q.Known {
 			q.Model = lastModel(mainPath)
 		}
@@ -116,6 +117,10 @@ func codexLogReport(now time.Time, line []byte) (string, Quota, bool) {
 	q := Quota{AsOf: asOf, Reason: reason}
 	if reason != "" {
 		return "", q, false
+	}
+	if plan, _ := limits["plan_type"].(string); strings.TrimSpace(plan) != "" {
+		// The raw plan; ReadCodexLimits makes it a label.
+		q.Plan, q.PlanAsOf = strings.TrimSpace(plan), asOf
 	}
 	id, _ := limits["limit_id"].(string)
 	if id == "codex" {

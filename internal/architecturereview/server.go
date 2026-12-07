@@ -154,10 +154,16 @@ func (r *Review) Handler(token string) http.Handler {
 			r.mu.Unlock()
 			list := []any{}
 			if options != nil {
+				var limits map[string]string
+				if r.config.BuilderLimits != nil {
+					limits = r.config.BuilderLimits()
+				}
 				list = append(list, map[string]any{"id": "auto", "glyph": "", "available": true})
 				for _, option := range options {
 					entry := map[string]any{"id": option.ID, "glyph": option.Glyph, "available": option.Available}
-					if option.Limit != "" {
+					if limit := limits[option.ID]; limit != "" {
+						entry["limit"] = limit
+					} else if option.Limit != "" {
 						entry["limit"] = option.Limit
 					}
 					if option.Reason != "" {

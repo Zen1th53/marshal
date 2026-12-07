@@ -8,6 +8,8 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
@@ -38,8 +40,9 @@ func ClaudeConfigFile() string {
 	return filepath.Join(home, ".claude.json")
 }
 
-// readClaude reads the usage figures Claude Code last wrote to path. Only
-// cachedUsageUtilization is read; no account field is ever touched.
+// readClaude reads the usage figures Claude Code last wrote to path from
+// cachedUsageUtilization. The account's plan and masked email are read
+// apart, by readClaudeAccount; no other account field is read.
 func readClaude(now time.Time, path string) Quota {
 	q := Quota{Provider: "claude", ReadAt: now}
 	if path == "" {
@@ -174,4 +177,57 @@ func claudeWindow(now time.Time, label string, raw any) (Window, string) {
 	}
 	win.LeftPercent, win.ResetsAt = 100-used, resets
 	return win, ""
+}
+
+// claudeAccountFile is the part of .claude.json readClaudeAccount reads:
+// five oauthAccount fields and nothing else. No name, organization name or
+// credential is read; the Keychain and the credentials file never are.
+type claudeAccountFile struct {
+	OAuth *struct {
+		Email           string          `json:"emailAddress"`
+		PlanDisplayName string          `json:"planDisplayName"`
+		OrgType         string          `json:"organizationType"`
+		Tier            string          `json:"organizationRateLimitTier"`
+		FetchedAt       json.RawMessage `json:"profileFetchedAt"`
+	} `json:"oauthAccount"`
+}
+
+// readClaudeAccount reads only oauthAccount's emailAddress, planDisplayName,
+// organizationType, organizationRateLimitTier and profileFetchedAt. The
+// email is masked here, at once; the plan is planDisplayName, else the
+// organization type, else its rate-limit tier, as a label; planAt is
+// profileFetchedAt (epoch ms), zero unknown.
+func readClaudeAccount(path string) (email, plan string, planAt time.Time) {
+	if path == "" {
+		return "", "", time.Time{}
+	}
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > claudeMaxBytes {
+		return "", "", time.Time{}
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || len(data) > claudeMaxBytes {
+		return "", "", time.Time{}
+	}
+	var f claudeAccountFile
+	if json.Unmarshal(data, &f) != nil || f.OAuth == nil {
+		return "", "", time.Time{}
+	}
+	email = MaskEmail(f.OAuth.Email)
+	plan = sanitizePlan(f.OAuth.PlanDisplayName)
+	if strings.EqualFold(plan, "unknown") {
+		plan = ""
+	}
+	if plan == "" {
+		plan = PlanLabel("claude", f.OAuth.OrgType)
+	}
+	if plan == "" {
+		plan = PlanLabel("claude", f.OAuth.Tier)
+	}
+	if plan != "" {
+		if ms, err := strconv.ParseFloat(strings.TrimSpace(string(f.OAuth.FetchedAt)), 64); err == nil && ms > 0 && ms < 1e14 {
+			planAt = time.UnixMilli(int64(ms))
+		}
+	}
+	return email, plan, planAt
 }

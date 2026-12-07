@@ -17,7 +17,17 @@ class Element {
 const header = new Element();
 const start = Date.parse('2026-12-01T12:00:00Z');
 let now = start;
+const refreshNote = new Element();
+let actions = 0;
 const context = vm.createContext({
+  auth: () => ({}),
+  setText: (id, value) => { assert.equal(id, 'team-refresh-note'); refreshNote.textContent = value; },
+  fetch: async (url, opts) => {
+    assert.equal(url, '/api/act');
+    assert.equal(opts.body, '{"action":"refresh-limits"}');
+    actions++;
+    return { ok: true, json: async () => ({status: 'done', text: '~/.codex: throttled. Next read allowed Dec 1, 12:05.'}) };
+  },
   Date: class extends Date { static now() { return now; } },
   $: () => header,
   clear: node => { node.children = []; return node; },
@@ -38,6 +48,11 @@ vm.runInContext(js.slice(js.indexOf('  var windowName'), js.indexOf('  function 
 const text = node => node.hidden ? '' : [node.textContent, ...node.children.map(text)].join(' ');
 const at = seconds => new Date(start + seconds * 1000).toISOString();
 assert.equal(context.percentLeftText(100 - 99.7), '0.3% left');
+assert.equal(context.percentLeftText(0), '0% left');
+assert.equal(context.percentLeftText(3), '3% left');
+const nearReset = context.limitRows({rows: [{window: '5h', percentLeft: 0, resetsAt: at(115 * 60)}]}, 'codex');
+context.tickLimits(start);
+assert.match(text(nearReset), /0% left.*Resets in 2h$/);
 const codex = {provider: 'codex', account: 'work', from: 'codex app-server', asOf: at(-1798), readAt: at(0), freshForSec: 1800, rows: [
   {label: 'Daily', percentLeft: 0, exactLeft: 0.9, resetsAt: at(4), durationSec: 86400},
   {label: 'Weekly', percentLeft: 27, exactLeft: 27.4, resetsAt: at(900)}
@@ -52,7 +67,7 @@ context.renderHeaderLimits({limits: [codex, secondAccount, opencode]});
 assert.match(fs.readFileSync('page/index.html', 'utf8'), /<header[\s\S]*id="t-limits"[\s\S]*<\/header>/);
 assert.match(text(card), /Account work.*codex app-server.*Daily.*0\.9% left.*bar 0\.9.*Resets in 4s.*updated 1798s ago.*Window 1d/);
 assert.match(text(card), /Weekly.*27% left/);
-assert.match(text(header), /codex 0\.9% left.*opencode Not exposed/);
+assert.match(text(header), /codex 0\.9% left.*opencode Limits not exposed by opencode/);
 assert.match(text(facts), /Installed Yes · 1\.2\.3 Signed in No Limits readable Yes Verified Harness profile current/);
 assert.match(text(context.limitRows(opencode, 'opencode')), /Limits not exposed by opencode/);
 
@@ -64,7 +79,10 @@ assert.match(text(facts), /Limits readable Stale/);
 now += 2000;
 context.tickLimits(now);
 assert.match(text(card), /Daily.*Reset time passed/);
-assert.match(text(header), /codex 3\.4% left/);
+// The header keeps the dispatch account's figure (the first here: neither
+// is marked); the other account's window never moves it.
+assert.match(text(header), /codex 27% left/);
+assert.doesNotMatch(text(header), /3\.4% left/);
 assert.match(text(facts), /Harness profile expired/);
 
 const failed = context.limitRows({...codex, asOf: at(0), err: 'Codex did not respond'}, 'codex');
@@ -89,3 +107,44 @@ assert.match(text(unchecked), /not checked.*v checks it \(one model call\)/);
 const out = context.teamWorkerCard({provider: 'codex', tag: 'at limit', reason: 'codex has no quota left'},
   [{provider: 'codex', state: 'out', model: 'gpt-5.5', reason: 'codex has no quota left', rows: []}]);
 assert.equal((text(out).match(/codex has no quota left/g) || []).length, 1, 'the reason is said once: ' + text(out));
+
+// Every Codex home is its own account: the header names the dispatch
+// account's plan and lists each account, with its plan and masked email,
+// in its title; the Team card shows the dispatch account first.
+now = start;
+const homeA = {provider: 'codex', account: '~/.codex-2', label: '~/.codex-2', plan: 'Team', email: 'dev…@example.com', asOf: at(0), rows: [
+  {label: '5h', percentLeft: 12, exactLeft: 12, resetsAt: at(600)}
+]};
+const homeMain = {provider: 'codex', label: '~/.codex', plan: 'Plus', email: 'd…@example.com', dispatch: true, state: 'usable', asOf: at(0), rows: [
+  {label: '5h', percentLeft: 42, exactLeft: 42, resetsAt: at(600)}
+]};
+context.renderHeaderLimits({limits: [homeA, homeMain]});
+assert.match(text(header), /codex Plus 42% left/);
+assert.doesNotMatch(text(header), /12% left/);
+const title = header.children[0].title;
+assert.match(title, /~\/\.codex-2 · Team · dev…@example\.com — 12% left/);
+assert.match(title, /~\/\.codex · Plus · d…@example\.com — 42% left/);
+assert.equal(title.split('\n').length, 2, 'one title line per account: ' + title);
+assert.match(text(context.limitRows(homeA, 'codex')), /~\/\.codex-2 · Team · dev…@example\.com/);
+const team = context.teamWorkerCard({provider: 'codex', tag: 'ready'}, [homeA, homeMain]);
+assert.match(text(team), /Usable.*~\/\.codex · Plus · d…@example\.com.*42% left.*~\/\.codex-2 · Team · dev…@example\.com.*12% left/);
+assert.doesNotMatch(text(team) + title, /developer@/);
+
+// "Limits readable" is about the account workers run with: an extra home's
+// fresh figures or failed read never speaks for it.
+const unread = {provider: 'codex', label: '~/.codex', dispatch: true, rows: [{percentLeft: -1, source: 'not checked'}]};
+const readable = context.teamProviderFacts({provider: 'codex'}, [homeA, unread]);
+context.tickLimits(start);
+assert.match(text(readable), /Limits readable Unknown/);
+const extraFailed = context.teamProviderFacts({provider: 'codex'}, [{...homeA, rows: [], err: 'Codex did not respond'}, unread]);
+context.tickLimits(start);
+assert.match(text(extraFailed), /Limits readable Unknown/);
+const dispatchFailed = context.teamProviderFacts({provider: 'codex'}, [homeA, {...unread, err: 'Codex did not respond'}]);
+context.tickLimits(start);
+assert.match(text(dispatchFailed), /Limits readable Read failed/);
+
+vm.runInContext(js.slice(js.indexOf('  var teamLimitsAsked'), js.indexOf('  function render(f)')), context);
+context.refreshLimits(true).then(() => {
+  assert.equal(actions, 1);
+  assert.match(refreshNote.textContent, /~\/.codex: throttled\. Next read allowed Dec 1, 12:05/);
+}).catch(err => { console.error(err); process.exitCode = 1; });

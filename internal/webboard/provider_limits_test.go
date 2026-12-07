@@ -21,6 +21,7 @@ func TestProviderLimitWireCompatibility(t *testing.T) {
 			VerifiedAt: now.Add(-time.Hour), VerifiedTill: now.Add(23 * time.Hour),
 		}}},
 		Limits: []vm.ProviderLimits{{Provider: "codex", From: "codex app-server", Account: "work",
+			Label: "~/.codex-2", Plan: "Team", Email: "dev…@example.com", Dispatch: true,
 			AsOf: now.Add(-time.Minute), ReadAt: now, Err: "Codex did not respond", Stale: true,
 			Rows: []vm.LimitRow{
 				{Label: "Daily", PercentLeft: 0, ExactLeft: &left, ResetsAt: now.Add(time.Minute),
@@ -46,6 +47,7 @@ func TestProviderLimitWireCompatibility(t *testing.T) {
 		`"from":"codex app-server"`, `"account":"work"`, `"asOf":"2026-12-01T10:29:00+05:00"`,
 		`"readAt":"2026-12-01T10:30:00+05:00"`, `"err":"Codex did not respond"`, `"stale":true`, `"freshForSec":1800`,
 		`"exactLeft":0.9`, `"label":"Daily"`, `"durationSec":86400`, `"resetsAt":"2026-12-01T10:31:00+05:00"`,
+		`"label":"~/.codex-2"`, `"plan":"Team"`, `"email":"dev…@example.com"`, `"dispatch":true`,
 		`"installation":"Yes"`, `"signIn":"No"`, `"verifiedTill":"2026-12-02T09:30:00+05:00"`,
 	} {
 		if !strings.Contains(string(data), field) {

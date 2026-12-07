@@ -332,3 +332,34 @@ func TestHostPlanningAdaptersWithoutTerminal(t *testing.T) {
 		t.Fatal("missing gate notification")
 	}
 }
+
+func TestPlanningLaunchPointerDoesNotReadWorkspace(t *testing.T) {
+	r, binding, _, _ := requiredContextFixture(t, true)
+	local, err := r.OpenLocalControl(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := r.MCPService(nil)
+	service.LocalControl = local
+	// Make source inspection fail while the saved goal and architecture are
+	// still available. A launch pointer has no need to inspect the files.
+	git := filepath.Join(r.ProjectRoot(), ".git")
+	moved := filepath.Join(t.TempDir(), "git")
+	if err := os.Rename(git, moved); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := os.Rename(moved, git); err != nil {
+			t.Error(err)
+		}
+	}()
+	text, err := service.PlanningLaunchContext(t.Context(), binding.Principal, binding.Session, true)
+	if err != nil || !strings.Contains(text, binding.GoalID) || !strings.Contains(text, "mandatory memories apply") {
+		t.Fatalf("launch pointer = %q, %v", text, err)
+	}
+	launch := MCPLaunch{ID: "scan", Owner: binding.Principal, Provider: "codex", Session: "native"}
+	var read *NativePlanningLeaseRead
+	if _, err := service.ReadPlanning(t.Context(), launch, binding.Session, &read); err == nil || read != nil {
+		t.Fatalf("explicit planning read qualified a missing Git source: %v", err)
+	}
+}

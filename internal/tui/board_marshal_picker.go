@@ -163,12 +163,7 @@ func (w *Workspace) openPickerFor(cfg pickerFor) {
 // says so instead; with none it says so too.
 func (w *Workspace) openMarshalPicker(ctx context.Context) {
 	if w.marshalMCPLaunchFailure() != "" {
-		if err := w.ensureMarshalChat(ctx); err != nil {
-			w.setOutput(plainCommandError("/marshal chat", err), true)
-		} else {
-			w.clearChatFailure()
-			w.focusChatFromBoard(ctx)
-		}
+		w.openChatFromBoard(ctx)
 		return
 	}
 	cands := boardMarshalCandidates(w, ctx)

@@ -153,6 +153,11 @@ because there it would read as your own message: it waits in the Marshal's
 inbox, and Activity says the Marshal takes it up when you next speak to it.
 In the docked chat a notice that arrives while your turn is running
 waits for that turn to end.
+An architecture request has a reply on the review page. If the chat finishes
+without posting one there, Marshal sends one reminder to the chat. The review
+then shows if the request went unanswered, and the owner can retry or withdraw
+it from the review or the terminal architecture card. In Manual's provider
+terminal, ask the Marshal to read its inbox.
 
 Two guards stay in Manual, and only these. Marshal's own private state: the
 chat is kept off Marshal's database, knowledge, backups and architecture

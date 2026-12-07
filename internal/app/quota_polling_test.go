@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -143,4 +144,62 @@ func TestQuotaRefreshWithoutChangeDoesNotReread(t *testing.T) {
 		t.Fatal("refresh on cooldown triggered an unscheduled file read")
 	case <-time.After(50 * time.Millisecond):
 	}
+}
+
+// An extra Codex home that publishes before the active one never stands in
+// for the account workers run with: until the active home's read lands,
+// dispatch reads codex as unknown.
+func TestExtraHomeNeverStandsInForDispatch(t *testing.T) {
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	release := make(chan struct{})
+	t.Cleanup(func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	})
+	active := QuotaJob{Provider: "codex", Label: "~/.codex", Every: time.Hour, Timeout: time.Hour,
+		Read: func(ctx context.Context, _ time.Time) usage.Quota {
+			select {
+			case <-release:
+			case <-ctx.Done():
+			}
+			return usage.Quota{Known: true, AsOf: now, Windows: []usage.Window{{Label: "5h", LeftPercent: 80, ResetsAt: now.Add(time.Hour)}}}
+		}}
+	extra := QuotaJob{Provider: "codex", Account: "~/.codex-2", Label: "~/.codex-2", Every: time.Hour,
+		Read: func(context.Context, time.Time) usage.Quota {
+			return usage.Quota{Known: true, AsOf: now, Windows: []usage.Window{{Label: "5h", LeftPercent: 0, ResetsAt: now.Add(time.Hour)}}}
+		}}
+	service := NewPollingServiceWithOptions(PollingOptions{QuotaJobs: []QuotaJob{active, extra}, Now: func() time.Time { return now }})
+	service.Start(t.Context())
+	t.Cleanup(service.Stop)
+	deadline := time.Now().Add(2 * time.Second)
+	for len(service.Quotas()) == 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	qs := service.Quotas()
+	if len(qs) != 1 || qs[0].Account != "~/.codex-2" {
+		t.Fatalf("snapshot = %+v", qs)
+	}
+	if q, ok := usage.DispatchQuota(qs, "codex"); ok {
+		t.Fatalf("dispatch quota is extra account %q (%v)", q.Account, q.Windows)
+	}
+	if got := usage.DispatchQuotas(qs); len(got) != 0 {
+		t.Fatalf("dispatch quotas = %+v", got)
+	}
+	if text, low := PlanQuotaText(qs, []string{"codex"}, 1, now); low || !strings.Contains(text, "codex limit unknown") {
+		t.Fatalf("plan text = %q, low %v", text, low)
+	}
+	if notes := LowQuotaNotes(qs, map[string]int{"codex": 2}, map[string]LimitWarned{}, now); len(notes) != 0 {
+		t.Fatalf("warned about the extra home: %q", notes)
+	}
+	close(release)
+	for time.Now().Before(deadline) {
+		if q, ok := usage.DispatchQuota(service.Quotas(), "codex"); ok && q.Account == "" {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("the active home's read never became the dispatch quota")
 }

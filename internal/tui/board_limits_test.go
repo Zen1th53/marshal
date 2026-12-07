@@ -122,7 +122,7 @@ func TestVitalsLowWindowNamed(t *testing.T) {
 		{Label: "Claude and GPT 5h", LeftPercent: 12, ResetsAt: vitalsNow.Add(2*time.Hour + 32*time.Minute)},
 	}}
 	line, _ := v.vitalsLine(200)
-	if got := StripANSI(line); !strings.Contains(got, "◆ agy ▓░░ Claude and GPT 5h 12% left ·2h") {
+	if got := StripANSI(line); !strings.Contains(got, "◆ agy ▓░░ Claude and GPT 5h 12% left ·3h") {
 		t.Fatalf("wide row: %q", got)
 	}
 	line, _ = v.vitalsLine(100)

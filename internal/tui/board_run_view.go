@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/usage"
 )
 
 // The home screen's pages: the Run view (r), the Inbox view (i) and the
@@ -551,21 +552,51 @@ func readyPageLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 	}
 	for _, l := range b.Limits {
 		var rows []string
-		for _, row := range l.Rows {
-			pct := "unknown"
-			if row.PercentLeft >= 0 {
-				pct = fmt.Sprintf("%d%% left", row.PercentLeft)
+		if l.Provider == "opencode" {
+			rows = append(rows, usage.OpencodeLimitsNotExposed)
+		} else {
+			for _, row := range l.Rows {
+				label := strings.TrimSpace(row.Family + " " + row.Window)
+				var text string
+				switch {
+				case row.PercentLeft >= 0:
+					text = fmt.Sprintf("%d%% left", row.PercentLeft)
+				case row.Source == usage.ReasonDisabled || row.Source == usage.ClaudeLimitsNotReported:
+					text = row.Source
+				default:
+					text = "unknown"
+					label = firstSet(label, "window")
+				}
+				if !row.ResetsAt.IsZero() {
+					text += " resets " + readinessResetClock(row.ResetsAt, now)
+				}
+				rows = append(rows, strings.TrimSpace(label+" "+text))
 			}
-			s := strings.TrimSpace(firstSet(row.Window, "window") + " " + pct)
-			if !row.ResetsAt.IsZero() {
-				s += " resets " + row.ResetsAt.Format("Mon 15:04")
-			}
-			rows = append(rows, s)
 		}
-		out = append(out, pageLine{text: "limits " + joinDot(strings.Trim(l.Provider+" "+l.Model, " "), string(l.State), l.Reason, strings.Join(rows, " · "))})
+		who := l.Provider
+		if account := cleanBoard(accountLine(firstSet(l.Label, l.Account), l.Plan, l.Email)); account != "" {
+			who += " " + account
+		}
+		heading := "limits " + joinDot(strings.Trim(who+" "+l.Model, " "), string(l.State), l.Reason)
+		if l.Provider == "agy" && len(rows) > 1 {
+			// Several families and dates won't fit side by side on a terminal row.
+			out = append(out, pageLine{text: heading})
+			for _, row := range rows {
+				out = append(out, pageLine{text: "    " + row})
+			}
+		} else {
+			out = append(out, pageLine{text: joinDot(heading, strings.Join(rows, " · "))})
+		}
 	}
 	out = append(out, pageLine{}, v.section("HOST"), pageLine{text: hostText(b.System)})
 	return out
+}
+
+func readinessResetClock(at, now time.Time) string {
+	if until := at.Sub(now); until >= 0 && until < 24*time.Hour {
+		return at.In(now.Location()).Format("15:04")
+	}
+	return providerUntil(at, now)
 }
 
 // hostText is the host's state with the keys that reach more: 2 the Host
@@ -709,7 +740,11 @@ func homeMarshal(m vm.Marshal) string {
 		if p < 0 {
 			return ""
 		}
-		return fmt.Sprintf("%s %d%%", w, p)
+		prefix := ""
+		if m.LimitsStale {
+			prefix = "~"
+		}
+		return fmt.Sprintf("%s %s%d%%", w, prefix, p)
 	}
 	return joinDot(strings.TrimSpace(m.Provider+" "+m.Model+" "+m.Effort), ctx, quota("5h", m.Limit5hPct), quota("weekly", m.WeeklyPct))
 }

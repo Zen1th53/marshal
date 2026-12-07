@@ -293,7 +293,7 @@ func (r *Runtime) validateRequiredIntegrationSource(ctx context.Context, source 
 			}
 		}
 	}
-	tree, err := execution.WorkspaceTreeDigest(source.workspace)
+	tree, err := execution.WorkspaceTreeDigestContext(ctx, source.workspace)
 	if err != nil {
 		return err
 	}

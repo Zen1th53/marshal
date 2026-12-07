@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestStoredArchitectureContextNeverAcceptsForgedApproval(t *testing.T) {
@@ -378,5 +379,97 @@ func TestGenericGeometrySupportsSelfLoopAndEmptyEdges(t *testing.T) {
 		if err = validateLayouts(a, views); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestWithdrawRunningRequestUnblocksSubmitAndAccept(t *testing.T) {
+	started := make(chan json.RawMessage, 2)
+	r := newFixture(t, func(ctx context.Context, envelope json.RawMessage) (json.RawMessage, error) {
+		started <- envelope
+		<-ctx.Done()
+		// Even a successful late answer must leave withdrawn history intact.
+		return resultFixture(envelope, "answered", false), nil
+	})
+	for range 2 {
+		if err := applyFixture(t, r, requestFixture(t, r, "submit")); err != nil {
+			t.Fatal(err)
+		}
+		envelope, err := decodeObject(<-started)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := applyFixture(t, r, requestFixture(t, r, "approve")); err == nil {
+			t.Fatal("accepted with a running request")
+		}
+		q := requestFixture(t, r, "withdraw")
+		q["request_id"], q["reason"] = envelope["request_id"], "Owner withdrew the request"
+		if err := applyFixture(t, r, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	done := make(chan struct{})
+	go func() { r.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("withdrawal did not cancel the running requests")
+	}
+	for _, value := range stateFixture(t, r)["comments"].([]any) {
+		entry := value.(map[string]any)
+		if entry["status"] == "answered" || entry["withdrawn"] != true {
+			t.Fatalf("withdrawn request was changed by a late answer: %v", entry)
+		}
+	}
+	if err := applyFixture(t, r, requestFixture(t, r, "approve")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRetryUnansweredRequestResendsExactSelection(t *testing.T) {
+	for _, mode := range []string{"running", "not_answered", "withdrawn"} {
+		t.Run(mode, func(t *testing.T) {
+			envelopes := make(chan json.RawMessage, 2)
+			first := true
+			r := newFixture(t, func(ctx context.Context, envelope json.RawMessage) (json.RawMessage, error) {
+				isFirst := first
+				first = false
+				envelopes <- envelope
+				if isFirst {
+					if mode != "not_answered" {
+						<-ctx.Done()
+					}
+					return nil, ErrNotAnswered
+				}
+				return resultFixture(envelope, "answered", false), nil
+			})
+			if err := applyFixture(t, r, requestFixture(t, r, "submit")); err != nil {
+				t.Fatal(err)
+			}
+			original, _ := decodeObject(<-envelopes)
+			id := original["request_id"].(string)
+			if mode == "not_answered" {
+				waitFixture(t, r, "not_answered")
+			}
+			if mode == "withdrawn" {
+				if err := r.ActOnRequest(t.Context(), "withdraw", id); err != nil {
+					t.Fatal(err)
+				}
+				if err := applyFixture(t, r, requestFixture(t, r, "approve")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := r.ActOnRequest(t.Context(), "retry", id); err != nil {
+				t.Fatal(err)
+			}
+			again, _ := decodeObject(<-envelopes)
+			if again["request_id"] == id || !equalJSON(again["selection"], original["selection"]) || again["request"] != original["request"] || again["request_type"] != original["request_type"] {
+				t.Fatalf("retry did not resend the exact request under a fresh ID: %v", again)
+			}
+			waitFixture(t, r, "answered")
+			if err := applyFixture(t, r, requestFixture(t, r, "approve")); err != nil {
+				t.Fatal(err)
+			}
+			r.Wait()
+		})
 	}
 }

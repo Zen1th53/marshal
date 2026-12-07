@@ -255,7 +255,7 @@ func TestReviewPersistsPrivateStateAndRecoversInterruptedRequest(t *testing.T) {
 	}
 	s := stateFixture(t, reopened)
 	entry := s["comments"].([]any)[0].(map[string]any)
-	if entry["status"] != "failed" || entry["resolved"] != false {
+	if entry["status"] != "not_answered" || entry["resolved"] != false {
 		t.Fatal("restart credited unfinished work")
 	}
 	info, err := os.Stat(file)

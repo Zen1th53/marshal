@@ -419,11 +419,51 @@ features:
       - internal/tui/board_keymap.go
       - internal/webboard/page/app.js
       - internal/tui/boardv2_collect_limits.go
+      - internal/app/quota_polling.go
+      - internal/usage/codex_limits.go
+      - internal/usage/codex_homes.go
+      - internal/usage/codex_account.go
+      - internal/usage/account.go
+      - internal/usage/claude.go
+      - internal/webboard/frame.go
+      - internal/tui/provider_view.go
+      - internal/tui/board_vitals.go
     tests:
       - internal/webboard.TestEncodeLimits
+      - internal/webboard.TestProviderLimitsTickBetweenFrames
+      - internal/webboard.TestProviderLimitWireCompatibility
       - internal/webboard.TestFrameCarriesLimitsAndSystem
+      - internal/webboard.TestEncodeLimitsAccountIdentity
+      - internal/usage.TestMaskEmail
+      - internal/usage.TestReadCodexAccount
+      - internal/usage.TestReadCodexAccountRejects
+      - internal/usage.TestCodexHomes
+      - internal/usage.TestCodexHomesActiveOverride
+      - internal/usage.TestCodexPlanPrecedence
+      - internal/usage.TestCodexRolloutPlanSurvivesStale
+      - internal/usage.TestRefreshCodexLimitsCachesPlanOnly
+      - internal/usage.TestReadCodexLimitsNoPathInAccount
+      - internal/usage.TestReadClaudeAccountPlan
+      - internal/usage.TestDispatchQuota
+      - internal/app.TestProviderQuotaJobsOneJobPerCodexHome
+      - internal/app.TestPublishQuotaKeepsAccountIdentity
+      - internal/app.TestDispatchOnlyProjections
+      - internal/tui.TestLimitRowsCarryAccountIdentity
+      - internal/tui.TestDispatchReadersIgnoreExtraHomes
+      - internal/tui.TestProvidersViewShowsMaskedAccount
+      - internal/tui.TestUsageKeyChangesWithPlan
+      - internal/tui.TestLimitsFrameLeaksNoSecret
+      - internal/usage.TestCodexHomesMaskEmailInLabel
+      - internal/usage.TestCodexHomesSkipSameAccount
+      - internal/app.TestProviderQuotaJobsSkipCopiedCodexHome
+      - internal/app.TestProviderQuotaJobsMaskEmailHomeName
+      - internal/app.TestExtraHomeNeverStandsInForDispatch
+      - internal/tui.TestProvidersViewNamesAccountWithoutWindow
+      - internal/tui.TestVitalsShowDispatchPlan
+      - internal/tui.TestExtraHomeAloneIsNotDispatch
     docs:
       - docs/board-and-keys.md
+      - docs/providers.md
     web:
       - routeOrCommand: "#team"
         anchor: 'function limitRows(quota, who)'

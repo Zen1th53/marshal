@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/architecturereview"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
@@ -41,7 +42,8 @@ type v2Decision struct {
 	card vm.Decision
 	gate ownerGate
 	// link is the review's private address, "" when not known.
-	link string
+	link     string
+	feedback architecturereview.RequestControl
 }
 
 // v2Getenv is the environment the display check reads; tests replace it.
@@ -290,10 +292,33 @@ func (w *Workspace) architectureDecision(g ownerGate, now time.Time) v2Decision 
 		c.Lines = append(c.Lines, vm.CardLine{Text: line, Tone: vm.ToneMuted})
 	}
 	c.Actions = nil
+	session := w.liveArchitectureReview(g)
+	d.feedback = session.RequestControl()
+	if req := d.feedback; req.ID != "" {
+		words := architecturereview.RequestUIStrings(req.Language)
+		status := words["waiting"]
+		switch req.Status {
+		case "failed":
+			status = words["request_failed"]
+		case "needs_clarification":
+			status = words["request_clarification"]
+		case "not_answered":
+			status = words["request_not_answered"]
+		case "withdrawn":
+			status = words["withdrawn"]
+		}
+		c.Lines = append(c.Lines, vm.CardLine{Text: status, Note: cleanBoard(firstLine(req.Text))})
+		if req.Withdraw {
+			c.Actions = append(c.Actions, vm.Key{Key: "x", Label: words["withdraw"]})
+		}
+		if req.Retry {
+			c.Actions = append(c.Actions, vm.Key{Key: "r", Label: words["request_retry"]})
+		}
+	}
 	// Enter accepts only a review that is open: with none (a card from the
 	// Marshal's own request, or one whose review is still being prepared)
 	// the card offers a, not an Accept.
-	if boardAcceptsArchitecture && w.liveArchitectureReview(g) != nil {
+	if boardAcceptsArchitecture && session != nil && !d.feedback.BlocksAccept {
 		label := "accept here (Enter, then again a moment later)"
 		if w.v2PlanArmed() == d.key {
 			label = "accept: press Enter again a moment later"

@@ -15,7 +15,7 @@ import (
 // from a model whose provider-level quota still applies.
 func (w *Workspace) providerModelLeft(provider, model string) (left int, known, scoped bool) {
 	qs, _ := w.usageQuotas()
-	q, _ := activeQuota(qs, provider)
+	q, _ := usage.DispatchQuota(qs, quotaProviderKey(provider))
 	q = w.quotaAfterAuth(q)
 	if win, ok := q.ModelBindingAt(model, time.Now()); ok {
 		return usageLeft(win), true, q.HasModelSpecificWindows(model)
@@ -26,25 +26,15 @@ func (w *Workspace) providerModelLeft(provider, model string) (left int, known, 
 // modelLeftIn is providerModelLeft on a reading at now: a window that has
 // reset by now no longer counts.
 func modelLeftIn(qs []usage.Quota, provider, model string, now time.Time) (int, bool) {
-	q, _ := activeQuota(qs, provider)
-	if win, known := q.ModelBindingAt(model, now); known {
-		return usageLeft(win), true
+	q, found := usage.DispatchQuota(qs, quotaProviderKey(provider))
+	if !found {
+		return 0, false
 	}
-	return 0, false
-}
-
-// activeQuota selects the default account when present and otherwise the
-// first account the Board, auto-resume and dispatch can all use.
-func activeQuota(qs []usage.Quota, provider string) (usage.Quota, bool) {
-	key := quotaProviderKey(provider)
-	var selected usage.Quota
-	found := false
-	for _, q := range qs {
-		if q.Provider == key && (!found || q.Account == "") {
-			selected, found = q, true
-		}
+	win, known := q.ModelBindingAt(model, now)
+	if !known {
+		return 0, false
 	}
-	return selected, found
+	return usageLeft(win), true
 }
 
 func (w *Workspace) quotaAfterAuth(q usage.Quota) usage.Quota {

@@ -5,6 +5,10 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/usage"
 )
 
 // The Team page's Refresh limits reaches the limit readers behind the same
@@ -17,7 +21,14 @@ func TestRefreshLimitsAction(t *testing.T) {
 		t.Fatalf("unconfigured refresh: %d %+v", r.StatusCode, res)
 	}
 	var asked atomic.Int64
-	s.ConfigureLimitsRefresh(func() { asked.Add(1) })
+	nextRead := time.Date(2026, 12, 7, 12, 5, 0, 0, time.Local)
+	s.ConfigureLimitsRefresh(func() []app.LimitRefresh {
+		asked.Add(1)
+		throttled, completed := make(chan app.LimitRefreshResult, 1), make(chan app.LimitRefreshResult, 1)
+		throttled <- app.LimitRefreshResult{Err: &usage.CodexLimitsCooldown{NextRead: nextRead}}
+		completed <- app.LimitRefreshResult{Changed: true}
+		return []app.LimitRefresh{{Label: "~/.codex", Result: throttled}, {Label: "~/.codex-2", Result: completed}}
+	})
 	for _, c := range []struct {
 		name   string
 		body   []byte
@@ -39,6 +50,12 @@ func TestRefreshLimitsAction(t *testing.T) {
 	r, res := post(t, s, body, nil)
 	if r.StatusCode != http.StatusOK || res.Status != "done" || !strings.Contains(res.Text, "limits") || asked.Load() != 1 {
 		t.Fatalf("refresh: %d %+v, asked %d", r.StatusCode, res, asked.Load())
+	}
+	for _, want := range []string{"~/.codex: throttled. Next read allowed Dec 7 12:05:00.",
+		"~/.codex-2: limits read completed."} {
+		if !strings.Contains(res.Text, want) {
+			t.Errorf("refresh text = %q, want %q", res.Text, want)
+		}
 	}
 	if got := log.taken(); len(got) != 0 {
 		t.Fatalf("a limits refresh reached the action sink: %+v", got)

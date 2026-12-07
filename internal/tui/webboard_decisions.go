@@ -47,6 +47,9 @@ func (w *Workspace) decisionRevision(d v2Decision) string {
 	if d.kind == decisionPlan && d.card.Plan != nil {
 		return d.key + ":" + d.card.Plan.Digest
 	}
+	if d.kind == decisionArchitecture && d.feedback.ID != "" {
+		return d.key + ":" + d.feedback.ID
+	}
 	return d.key
 }
 

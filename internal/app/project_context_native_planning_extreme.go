@@ -53,22 +53,10 @@ func (r *Runtime) PrepareNativePlanningRead(ctx context.Context, principal authz
 	if err != nil {
 		return zero, nil, err
 	}
+	if view := nativePlanningIntake(goal, accepted.Contract); view.Bootstrap {
+		return view, nil, nil
+	}
 	architecture := planningArchitectureSummary(accepted.Contract)
-	if goal.ID == "" || goal.Confirmation == model.ConfirmationCancelled {
-		view := nativePlanningBootstrap()
-		view.architecture = architecture
-		return view, nil, nil
-	}
-	if !goal.Confirmation.Settled() {
-		view := nativePlanningBootstrapForGoal(goal, false)
-		view.architecture = architecture
-		return view, nil, nil
-	}
-	if accepted.Contract.ID == "" {
-		view := nativePlanningBootstrapForGoal(goal, true)
-		view.architecture = architecture
-		return view, nil, nil
-	}
 	head, tree, err := r.readPlanningSource(ctx)
 	if err != nil {
 		return zero, nil, err
@@ -125,6 +113,23 @@ func (r *Runtime) PrepareNativePlanningRead(ctx context.Context, principal authz
 	principal.Role.Authorities = append([]authz.Authority(nil), principal.Role.Authorities...)
 	token := &NativePlanningRead{runtime: r, fence: fence, principal: principal, session: session, goalID: goal.ID, goalRevision: goal.Revision, goalDigest: digest, packetDigest: snapshot.Packet.Digest, maxBytes: maxBytes}
 	return NativePlanningInspection{ProjectPlanningInspection: planningInspection(snapshot), architecture: architecture}, token, nil
+}
+
+// nativePlanningIntake is the launch briefing's source. The planning read
+// separately qualifies the recorded goal and architecture against live files.
+func nativePlanningIntake(goal model.GoalContract, contract projectcontext.Contract) NativePlanningInspection {
+	var view NativePlanningInspection
+	switch {
+	case goal.ID == "" || goal.Confirmation == model.ConfirmationCancelled:
+		view = nativePlanningBootstrap()
+	case !goal.Confirmation.Settled() || contract.ID == "":
+		view = nativePlanningBootstrapForGoal(goal, goal.Confirmation.Settled())
+	default:
+		view.GoalID, view.GoalRevision = goal.ID, goal.Revision
+		view.RequiredCount = len(contract.Required)
+	}
+	view.architecture = planningArchitectureSummary(contract)
+	return view
 }
 
 func nativePlanningBootstrap() NativePlanningInspection {

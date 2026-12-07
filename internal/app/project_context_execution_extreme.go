@@ -77,7 +77,7 @@ func (r *Runtime) requiredExecutionContextWithAdmission(ctx context.Context, adm
 		if err != nil {
 			return err
 		}
-		tree, err := execution.WorkspaceTreeDigest(task.WorktreePath)
+		tree, err := execution.WorkspaceTreeDigestContext(ctx, task.WorktreePath)
 		if err != nil {
 			return err
 		}
@@ -134,7 +134,7 @@ func (r *Runtime) requiredExecutionContextWithAdmission(ctx context.Context, adm
 			if err != nil {
 				return requiredProjectWorkspaceState{}, err
 			}
-			currentTree, err := execution.WorkspaceTreeDigest(task.WorktreePath)
+			currentTree, err := execution.WorkspaceTreeDigestContext(readCtx, task.WorktreePath)
 			if err != nil {
 				return requiredProjectWorkspaceState{}, err
 			}
