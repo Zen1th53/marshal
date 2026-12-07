@@ -28,14 +28,15 @@ type CrashOutcome int
 const (
 	// CrashAccepted is a 202: the server has the report.
 	CrashAccepted CrashOutcome = iota
-	// CrashRejected is a 400 or 413 (or another 4xx): the server will never
-	// take this body, so it is dropped rather than retried.
+	// CrashRejected is a 400 or 413: the server will never take this body,
+	// so it is dropped rather than retried.
 	CrashRejected
 	// CrashRateLimited is a 429: try again later, after RetryAfter when the
 	// server gave one.
 	CrashRateLimited
-	// CrashUnavailable is a transport failure, a redirect or a 5xx: the
-	// server could not be reached properly, so the report is retried.
+	// CrashUnavailable is a transport failure, a redirect, a 5xx or another
+	// 4xx (a server without the route yet answers 404): the report is
+	// retried.
 	CrashUnavailable
 )
 
@@ -100,12 +101,12 @@ func (c *Client) SendCrashReport(ctx context.Context, body []byte) (CrashResult,
 	case resp.StatusCode >= 300 && resp.StatusCode < 400:
 		result.Outcome = CrashUnavailable
 		return result, fmt.Errorf("%w: server answered with redirect %d", ErrUnreachable, resp.StatusCode)
-	case resp.StatusCode >= 500:
-		result.Outcome = CrashUnavailable
-		return result, fmt.Errorf("%w: server returned %d", ErrUnreachable, resp.StatusCode)
-	default:
+	case resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusRequestEntityTooLarge:
 		result.Outcome = CrashRejected
 		return result, fmt.Errorf("%w: server returned %d", ErrRefused, resp.StatusCode)
+	default:
+		result.Outcome = CrashUnavailable
+		return result, fmt.Errorf("%w: server returned %d", ErrUnreachable, resp.StatusCode)
 	}
 }
 

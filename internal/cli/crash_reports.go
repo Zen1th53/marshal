@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/bugreport"
 	"github.com/Zen1th53/marshal/internal/crashsend"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 )
@@ -39,14 +40,32 @@ func (c *command) crashSender() *crashsend.Sender {
 // prepare work. Under always it queues what no hook could (a crash the
 // runtime wrote) and sends the queue in the background. Under ask, a
 // terminal is asked once about a new failure, except when the control centre
-// is starting: the TUI asks there. Without a terminal nothing is asked and
-// nothing is sent.
+// is starting: the TUI asks on its home, or afterFailure asks here when it
+// does not start. Without a terminal nothing is asked and nothing is sent.
 func (c *command) startCrashReports(ctx context.Context, s *crashsend.Sender, args []string) {
 	if s == nil || !s.Enabled() {
 		return
 	}
 	_, _ = s.Catchup()
 	if !startsControlCenter(args) && crashPromptTerminal(c) {
+		c.askCrashReports(s)
+	}
+	s.FlushAsync(ctx)
+}
+
+// afterFailure runs after a reportable failure was recorded. A control
+// centre that failed to start, or whose TUI ended abnormally, cannot ask on
+// its home, so the launcher's terminal asks now. Under always the hook has
+// queued the record; it is sent in the background, and Execute waits for it
+// at most crashFlushWait.
+func (c *command) afterFailure(ctx context.Context, s *crashsend.Sender, args []string, err error) {
+	if s == nil || c.tuiChild || c.machineFacing(args) {
+		return
+	}
+	if _, ok := bugreport.AsReportable(err); !ok || !s.Enabled() {
+		return
+	}
+	if startsControlCenter(args) && crashPromptTerminal(c) {
 		c.askCrashReports(s)
 	}
 	s.FlushAsync(ctx)

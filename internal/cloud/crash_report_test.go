@@ -26,6 +26,8 @@ func TestSendCrashReportOutcomes(t *testing.T) {
 		{status: http.StatusTooManyRequests, want: CrashRateLimited, wantErr: true},
 		{status: http.StatusInternalServerError, want: CrashUnavailable, wantErr: true},
 		{status: http.StatusBadGateway, want: CrashUnavailable, wantErr: true},
+		{status: http.StatusNotFound, want: CrashUnavailable, wantErr: true},
+		{status: http.StatusForbidden, want: CrashUnavailable, wantErr: true},
 		{status: http.StatusFound, want: CrashUnavailable, wantErr: true},
 	}
 	for _, tc := range cases {

@@ -202,7 +202,9 @@ not answer it, and answering it does not change telemetry.
 The first time Marshal fails after this version is installed, it asks once, at
 the next start: on the Board's home ("From you": `y` always · `t` this time ·
 `n` never), or in the terminal for `marshal init`, `marshal setup` and
-`marshal run` (`[a] always [t] this time [n] never`, Enter for not now).
+`marshal run` (`[a] always [t] this time [n] never`, Enter for not now). When
+the Board itself fails to start or ends abnormally, the terminal that started
+it asks right away.
 `always` and `never` are remembered; `this time` sends the reports it was asked
 about and asks again at the next crash. Nothing is asked, and nothing is sent,
 without a terminal, on `--json` or MCP paths, or while the choice is unanswered.

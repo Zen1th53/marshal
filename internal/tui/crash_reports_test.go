@@ -186,3 +186,24 @@ func TestCrashReportsSettingAndWebChoice(t *testing.T) {
 		t.Fatalf("never: %v %q", err, sender.Consent())
 	}
 }
+
+// The home's keys reach the question: n answers never (y and t share the
+// same path through homeYes and chooseCrashReports).
+func TestCrashAskHomeKeys(t *testing.T) {
+	_, sender, rec := crashTUIFixture(t)
+	w := emptyBoardWorkspace(t)
+	defer w.Close()
+	w.endOpening()
+	w.frameLines(80, 24)
+	waitFor(t, "the question", func() bool { return w.crashAskNow() == rec.ID })
+	if p := homePrimaryOf(w.boardV2(), w.homeIn()); p.kind != "crash" {
+		t.Skipf("the home holds another prompt here: %+v", p)
+	}
+	if !w.handleHomeKey(KeyEvent{Type: KeyRune, Rune: 'n'}) {
+		t.Fatal("n was not taken while the question is shown")
+	}
+	waitFor(t, "never", func() bool { return sender.Consent() == settingscatalog.CrashReportsNever })
+	if w.handleHomeKey(KeyEvent{Type: KeyRune, Rune: 'n'}) {
+		t.Fatal("n was taken with no question shown")
+	}
+}

@@ -130,7 +130,7 @@ func TestCrashReportNotAskedWithoutTerminalOrOnMachinePaths(t *testing.T) {
 	}
 
 	g := newCrashFixture(t, true, true)
-	for _, args := range [][]string{{"--json", "run"}, {"mcp", "status"}, {"tui"}, {"status"}} {
+	for _, args := range [][]string{{"--json", "run"}, {"--json", "tui"}, {"mcp", "status"}, {"status"}} {
 		if out := g.run(t, "a\n", args...); strings.Contains(out, "Send anonymous crash reports") {
 			t.Fatalf("%v asked:\n%s", args, out)
 		}
@@ -205,5 +205,23 @@ func TestReadLineStopsAtNewline(t *testing.T) {
 	n, _ := r.Read(rest)
 	if string(rest[:n]) != "rest" {
 		t.Fatalf("readLine took more than its line: %q", rest[:n])
+	}
+}
+
+func TestCrashReportAskedWhenTheControlCentreFailsToStart(t *testing.T) {
+	// No tmux here, so the control centre fails to start: its home never
+	// draws, and the launcher's terminal asks instead.
+	f := newCrashFixture(t, true, true)
+	out := f.run(t, "t\n", "tui")
+	if !strings.Contains(out, "Send anonymous crash reports") || f.hits.Load() != 1 {
+		t.Fatalf("sent %d:\n%s", f.hits.Load(), out)
+	}
+	if f.consent() != settingscatalog.CrashReportsAsk {
+		t.Fatalf("this time was saved: %q", f.consent())
+	}
+	// Without a terminal the launcher neither asks nor sends.
+	g := newCrashFixture(t, true, false)
+	if out := g.run(t, "a\n", "tui"); strings.Contains(out, "Send anonymous crash reports") || g.hits.Load() != 0 {
+		t.Fatalf("non-TTY launcher: sent %d\n%s", g.hits.Load(), out)
 	}
 }

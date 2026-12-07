@@ -185,13 +185,14 @@ func Sendable(rec bugreport.FailureRecord) bool {
 	return !(rec.Kind == bugreport.KindStartFailed && rec.ErrorClass == "start.tmux_missing")
 }
 
-// entry is one queued report.
+// entry is one queued report. The payload is kept as a string so the bytes
+// sent are exactly the bytes bugreport validated and encoded.
 type entry struct {
-	ID       string          `json:"id"`
-	Payload  json.RawMessage `json:"payload"`
-	Attempts int             `json:"attempts"`
-	AddedAt  time.Time       `json:"added_at"`
-	NextAt   time.Time       `json:"next_at"`
+	ID       string    `json:"id"`
+	Payload  string    `json:"payload"`
+	Attempts int       `json:"attempts"`
+	AddedAt  time.Time `json:"added_at"`
+	NextAt   time.Time `json:"next_at"`
 }
 
 // state is the whole queue file.
@@ -323,7 +324,7 @@ func (s *Sender) Enqueue(records ...bugreport.FailureRecord) (int, error) {
 			if slices.Contains(st.Handled, b.id) || slices.Contains(st.Sent, b.id) || slices.ContainsFunc(st.Queue, func(e entry) bool { return e.ID == b.id }) {
 				continue
 			}
-			st.Queue = append(st.Queue, entry{ID: b.id, Payload: json.RawMessage(b.body), AddedAt: now, NextAt: now})
+			st.Queue = append(st.Queue, entry{ID: b.id, Payload: string(b.body), AddedAt: now, NextAt: now})
 			st.Handled = append(st.Handled, b.id)
 			added++
 		}
@@ -347,8 +348,12 @@ func (s *Sender) markHandled(ids []string) error {
 	})
 }
 
-// Purge drops every queued report (the preference became never).
+// Purge drops every queued report (the preference became never). An empty
+// queue is left as it is.
 func (s *Sender) Purge() error {
+	if st, err := s.load(); err == nil && len(st.Queue) == 0 {
+		return nil
+	}
 	return s.update(func(st *state) { st.Queue = nil })
 }
 
@@ -480,6 +485,10 @@ func (s *Sender) client(endpoint string) (Client, error) {
 // maxPerFlush attempts of attemptTimeout each. It never sleeps, and only one
 // process flushes at a time (the others skip).
 func (s *Sender) Flush(ctx context.Context) FlushResult {
+	if st, err := s.load(); err != nil || len(st.Queue) == 0 {
+		// Nothing queued: nothing is read further or written.
+		return FlushResult{Skipped: true}
+	}
 	if s.Consent() == settingscatalog.CrashReportsNever {
 		_ = s.Purge()
 		return FlushResult{Skipped: true}
@@ -535,7 +544,7 @@ func (s *Sender) Flush(ctx context.Context) FlushResult {
 			break
 		}
 		attempt, cancelAttempt := context.WithTimeout(ctx, attemptTimeout)
-		result, _ := client.SendCrashReport(attempt, e.Payload)
+		result, _ := client.SendCrashReport(attempt, []byte(e.Payload))
 		cancelAttempt()
 		outcomes = append(outcomes, outcome{id: e.ID, result: result})
 		if result.Outcome == cloud.CrashRateLimited {

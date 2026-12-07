@@ -186,6 +186,7 @@ func Execute(ctx context.Context, root string, args []string, stdin io.Reader, s
 		if err := c.relaunchSession(c.controlCenter(ctx, nil), nil); err != nil {
 			fmt.Fprintln(stderr, err)
 			c.reportFailure(args, err)
+			c.afterFailure(ctx, crashReports, args, err)
 			return exitCode(err)
 		}
 		return 0
@@ -296,6 +297,7 @@ func Execute(ctx context.Context, root string, args []string, stdin io.Reader, s
 			fmt.Fprintln(stderr, err)
 		}
 		c.reportFailure(args, err)
+		c.afterFailure(ctx, crashReports, args, err)
 		return exitCode(err)
 	}
 	return 0

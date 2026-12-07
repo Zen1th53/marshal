@@ -1,6 +1,7 @@
 package crashsend
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -146,6 +147,10 @@ func TestAlwaysQueuesAndSendsTheV1PayloadOnce(t *testing.T) {
 	res := s.Flush(context.Background())
 	if res.Sent != 1 || f.count() != 1 {
 		t.Fatalf("flush = %+v, requests %d", res, f.count())
+	}
+	wantBytes, _ := bugreport.AutoPayload(rec)
+	if encoded, _ := wantBytes.Marshal(); !bytes.Equal(f.bodies[0], encoded) {
+		t.Fatalf("the bytes sent are not the bytes validated:\n%s\n%s", f.bodies[0], encoded)
 	}
 	got, err := bugreport.DecodePayload(f.bodies[0])
 	if err != nil {
@@ -391,6 +396,23 @@ func TestCatchupQueuesUnhandledRecordsUnderAlways(t *testing.T) {
 	}
 	if n, _ := s.Catchup(); n != 0 {
 		t.Fatal("caught up twice")
+	}
+}
+
+func TestFlushWithAnEmptyQueueWritesNothing(t *testing.T) {
+	f := newFakeCloud(t, http.StatusAccepted)
+	for _, consent := range []string{settingscatalog.CrashReportsAsk, settingscatalog.CrashReportsNever, settingscatalog.CrashReportsAlways} {
+		s, _ := testSender(t, f.srv.URL)
+		setConsent(t, s, consent)
+		if res := s.Flush(context.Background()); !res.Skipped {
+			t.Fatalf("%s: %+v", consent, res)
+		}
+		if _, err := os.Stat(filepath.Join(s.Dir, "crash-send.json")); !os.IsNotExist(err) {
+			t.Fatalf("%s: an empty flush wrote the queue file (%v)", consent, err)
+		}
+	}
+	if f.count() != 0 {
+		t.Fatal("an empty flush sent")
 	}
 }
 
