@@ -1800,6 +1800,32 @@
     });
     return list;
   }
+  // teamWorkerCard is one worker provider's Team card: its dispatch tag
+  // (not signed in and not installed included), its facts, its limits and,
+  // whenever the limits line does not already say it, the dispatcher's reason
+  // with its fix.
+  function teamWorkerCard(w, accounts) {
+    var li = el("li"), head = el("div", "tc-head");
+    head.appendChild(el("b", "", (w.glyph ? w.glyph + " " : "") + w.provider));
+    head.appendChild(el("span", "tc-role", "Worker"));
+    var c = el("span");
+    chip(c, w.tag || (w.signedIn ? "signed in" : w.installed ? "not signed in" : "not installed"), w.tagTone);
+    head.appendChild(c);
+    li.appendChild(head);
+    if (w.detail) li.appendChild(el("p", "muted", w.detail));
+    li.appendChild(teamProviderFacts(w, accounts));
+    var pl = accounts[0], stated = !!pl && (pl.state === "usable" || pl.state === "out");
+    if (stated) {
+      var dp = el("p");
+      dp.appendChild(el("b", "", cap(pl.state)));
+      var why = [pl.model && "runs " + pl.model, pl.reason].filter(Boolean).join(" · ");
+      if (why) dp.appendChild(document.createTextNode(" · " + why));
+      li.appendChild(dp);
+    }
+    (accounts.length ? accounts : [{}]).forEach(function (quota) { li.appendChild(limitRows(quota, w.provider)); });
+    if (w.reason && !(stated && pl.reason === w.reason)) li.appendChild(el("p", "reason", "⚠ " + w.reason));
+    return li;
+  }
   function renderTeam(f) {
     var m = f.marshal;
     if (!changed("team", [m, f.workers, f.limits, f.lanes.limits, f.ready, f.chat, Math.floor(Date.now() / 60000)])) return;
@@ -1834,29 +1860,7 @@
       li.appendChild(el("p", bound ? "muted" : "reason", bound ? "Chat bound" + (f.chat.restarts ? " · " + plural(f.chat.restarts, "restart") : "") : "⚠ Chat not bound"));
       ul.appendChild(li);
     }
-    f.workers.forEach(function (w) {
-      var li = el("li"), head = el("div", "tc-head");
-      head.appendChild(el("b", "", (w.glyph ? w.glyph + " " : "") + w.provider));
-      head.appendChild(el("span", "tc-role", "Worker"));
-      if (w.tag && w.tag !== "not signed in" && w.tag !== "not installed") {
-        var c = el("span"); chip(c, w.tag, w.tagTone); head.appendChild(c);
-      }
-      li.appendChild(head);
-      if (w.detail) li.appendChild(el("p", "muted", w.detail));
-      var accounts = limitsOf.get(w.provider) || [];
-      li.appendChild(teamProviderFacts(w, accounts));
-      var pl = accounts[0];
-      if (pl && (pl.state === "usable" || pl.state === "out")) {
-        var dp = el("p");
-        dp.appendChild(el("b", "", cap(pl.state)));
-        var why = [pl.model && "runs " + pl.model, pl.reason].filter(Boolean).join(" · ");
-        if (why) dp.appendChild(document.createTextNode(" · " + why));
-        li.appendChild(dp);
-      }
-      (accounts.length ? accounts : [{}]).forEach(function (quota) { li.appendChild(limitRows(quota, w.provider)); });
-      if (w.reason && !pl) li.appendChild(el("p", "reason", w.reason));
-      ul.appendChild(li);
-    });
+    f.workers.forEach(function (w) { ul.appendChild(teamWorkerCard(w, limitsOf.get(w.provider) || [])); });
     if (!ul.firstChild) {
       var e = el("li", "empty");
       e.appendChild(el("b", "", "No provider reported yet"));

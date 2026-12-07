@@ -29,6 +29,8 @@ const context = vm.createContext({
   toneClass: x => x,
   leftTone: () => '',
   newBar: (_, pct) => new Element('bar ' + pct),
+  cap: s => String(s || '').charAt(0).toUpperCase() + String(s || '').slice(1),
+  document: { createTextNode: t => new Element(t) },
   kv: (list, label, value) => { list.appendChild(new Element(label)); list.appendChild(typeof value === 'string' ? new Element(value) : value); }
 });
 const js = fs.readFileSync('page/app.js', 'utf8');
@@ -71,3 +73,19 @@ assert.match(text(failed), /Stale.*Limit read failed\. Codex did not respond.*0\
 const legacy = context.limitRows({rows: [{window: '5h', percentLeft: 22, observedAt: at(-3), resetsAt: at(30)}]}, 'claude');
 context.tickLimits(start);
 assert.match(text(legacy), /5-hour window.*22% left.*Resets in 30s.*updated 3s ago/);
+
+// The worker card keeps the dispatcher's tag and reason for a provider that
+// is not usable: a sign-out or a missing CLI is never hidden.
+const signedOut = context.teamWorkerCard({provider: 'agy', tag: 'not signed in', tagTone: 'warn', installed: true,
+  reason: 'agy is not signed in: run agy once'},
+  [{provider: 'agy', state: 'not signed in', reason: 'agy is not signed in: run agy once', rows: [{percentLeft: -1, source: 'not signed in'}]}]);
+assert.match(text(signedOut), /agy Worker not signed in.*agy is not signed in: run agy once/);
+const missing = context.teamWorkerCard({provider: 'opencode', tag: 'not installed', installed: false,
+  reason: 'opencode is not installed: put its CLI on PATH, then press v'}, [{provider: 'opencode', state: 'not installed', rows: []}]);
+assert.match(text(missing), /opencode Worker not installed.*put its CLI on PATH, then press v/);
+const unchecked = context.teamWorkerCard({provider: 'claude', tag: 'not checked', installed: true,
+  reason: 'claude has not been checked yet: v checks it (one model call)'}, [{provider: 'claude', state: 'not checked', rows: []}]);
+assert.match(text(unchecked), /not checked.*v checks it \(one model call\)/);
+const out = context.teamWorkerCard({provider: 'codex', tag: 'at limit', reason: 'codex has no quota left'},
+  [{provider: 'codex', state: 'out', model: 'gpt-5.5', reason: 'codex has no quota left', rows: []}]);
+assert.equal((text(out).match(/codex has no quota left/g) || []).length, 1, 'the reason is said once: ' + text(out));
