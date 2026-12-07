@@ -69,6 +69,11 @@ func WorkspaceTreeDigest(root string) (string, error) {
 		return "", err
 	}
 	sort.Strings(paths)
+	workspace, err := os.OpenRoot(abs)
+	if err != nil {
+		return "", err
+	}
+	defer workspace.Close()
 	h := sha256.New()
 	for _, rel := range paths {
 		path := filepath.Join(abs, rel)
@@ -84,7 +89,7 @@ func WorkspaceTreeDigest(root string) (string, error) {
 			}
 			io.WriteString(h, target)
 		} else if info.Mode().IsRegular() {
-			if err := hashWorkspaceFile(h, path, rel, info); err != nil {
+			if err := hashWorkspaceFile(h, workspace, rel, info); err != nil {
 				return "", err
 			}
 		}
@@ -93,8 +98,10 @@ func WorkspaceTreeDigest(root string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-func hashWorkspaceFile(tree io.Writer, path, relative string, info os.FileInfo) error {
-	f, err := os.Open(path)
+func hashWorkspaceFile(tree io.Writer, workspace *os.Root, relative string, info os.FileInfo) error {
+	// Opened through the workspace root, so a path can never leave the
+	// workspace even if a directory is swapped for a link mid-walk.
+	f, err := workspace.Open(relative)
 	if err != nil {
 		return err
 	}
@@ -111,7 +118,7 @@ func hashWorkspaceFile(tree io.Writer, path, relative string, info os.FileInfo) 
 	if err != nil {
 		return err
 	}
-	after, err := os.Lstat(path)
+	after, err := workspace.Lstat(relative)
 	if err != nil {
 		return err
 	}
@@ -131,7 +138,7 @@ func hashWorkspaceFile(tree io.Writer, path, relative string, info os.FileInfo) 
 	if err != nil && err != io.EOF {
 		return err
 	}
-	current, err := os.Lstat(path)
+	current, err := workspace.Lstat(relative)
 	if err != nil {
 		return err
 	}

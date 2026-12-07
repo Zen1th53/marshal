@@ -19,7 +19,13 @@ func TestWorkspaceDigestTouchDuringRead(t *testing.T) {
 		rewrite bool
 	}{{"timestamp only", false}, {"different bytes", true}} {
 		t.Run(tc.name, func(t *testing.T) {
-			file := filepath.Join(t.TempDir(), "project.txt")
+			dir := t.TempDir()
+			file := filepath.Join(dir, "project.txt")
+			workspace, err := os.OpenRoot(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer workspace.Close()
 			original := []byte("first version")
 			if err := os.WriteFile(file, original, 0600); err != nil {
 				t.Fatal(err)
@@ -40,7 +46,7 @@ func TestWorkspaceDigestTouchDuringRead(t *testing.T) {
 					return 0, err
 				}
 				return read.Write(p)
-			}), file, "project.txt", info)
+			}), workspace, "project.txt", info)
 			if tc.rewrite {
 				var changed *WorkspaceFileChanged
 				if !errors.As(err, &changed) || changed.Path != "project.txt" {
