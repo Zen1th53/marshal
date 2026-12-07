@@ -321,18 +321,26 @@ The top row shows what each provider reports, never a guess:
 
 Each account is named by its label, its plan and its email, half-masked
 (`~/.codex-2 · Team · dev…@example.com`). The full email is never shown,
-logged or stored, and no token is read.
+logged or stored, and no token is read. A home whose directory name holds an
+email shows it half-masked too (`~/.codex-dev…@example.com`), and a local
+part of one character shows none of it (`…@example.com`).
 
 - **Every Codex home.** The home Codex workers use (`CODEX_HOME`, else
   `~/.codex`) is the dispatch account. Every other `~/.codex` or `~/.codex-*`
   directory signed in with ChatGPT gets its own row with its own limits, up to
   16 homes. A home signed in with an API key, signed out or unreadable is not
-  listed, unless it is the one workers use. Homes are found when the Board
-  starts: a home signed in later shows after a restart. Each home's
-  app-server read keeps its own 5-minute limit; **Refresh limits** asks every
-  home.
+  listed, unless it is the one workers use. Each account is listed once: a
+  home signed in as the same ChatGPT user and workspace as one already listed
+  (a copy of `~/.codex`, say) is skipped, so Marshal never refreshes a copied
+  sign-in. Homes are found when the Board starts: a home signed in later
+  shows after a restart. Each home's app-server read keeps its own 5-minute
+  limit; **Refresh limits** asks every home, except an extra home whose
+  sign-in names no user, which is read from its session log only.
+- **Before the first read.** Until the home workers use has been read, its
+  limits are unknown; another home's figures never stand in for it.
 - **Display only.** Only the dispatch account pauses, reroutes or warns. The
-  header, the vitals row and the Readiness page show its figure. The header's
+  header, the vitals row and the Readiness page show its figure and plan, and
+  the Team page's "Limits readable" speaks for it alone. The header's
   tooltip, the Team page, the `l` Providers view and the Readiness page's
   `limits` lines list every account.
 - **Codex plan.** The newest of three local sources: the plan
