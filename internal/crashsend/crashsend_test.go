@@ -328,7 +328,7 @@ func TestUnsetConsentAsksOnceAndSendsNothingUntilAnswered(t *testing.T) {
 	if err != nil || len(pending) != 1 || pending[0].ID != first.ID {
 		t.Fatalf("pending = %+v, %v", pending, err)
 	}
-	if q := Question(pending); !strings.Contains(q, first.ID) || !strings.Contains(q, "never paths") {
+	if q := Question(pending); !strings.Contains(q, first.ID) || !strings.Contains(q, "Never file paths") {
 		t.Fatalf("question = %q", q)
 	}
 
@@ -488,5 +488,129 @@ func TestParseAnswer(t *testing.T) {
 		if got := ParseAnswer(in); got != want {
 			t.Errorf("ParseAnswer(%q) = %s, want %s", in, got, want)
 		}
+	}
+}
+
+type countingCrashClient int
+
+func (c *countingCrashClient) SendCrashReport(context.Context, []byte) (cloud.CrashResult, error) {
+	*c = *c + 1
+	return cloud.CrashResult{Outcome: cloud.CrashAccepted}, nil
+}
+
+func TestCatchupNeverSendsCrashesRecordedUnderOptOut(t *testing.T) {
+	for _, optOut := range []string{"never", "endpoint_off"} {
+		t.Run(optOut, func(t *testing.T) {
+			s, clock := testSender(t, "https://crashes.example.test")
+			var client countingCrashClient
+			s.NewClient = func(string) (Client, error) { return &client, nil }
+			if optOut == "never" {
+				setConsent(t, s, settingscatalog.CrashReportsNever)
+			} else {
+				setConsent(t, s, settingscatalog.CrashReportsAlways)
+				s.Config = func() cloud.Config { return cloud.Config{} }
+			}
+			rec := record(t, clock.now(), "runtime.nil_deref")
+			writeRing(t, s, rec)
+			s.OnRecord(rec)
+			clock.advance(48 * time.Hour)
+			setConsent(t, s, settingscatalog.CrashReportsAsk)
+			s.Config = func() cloud.Config { return cloud.Config{Endpoint: "https://crashes.example.test"} }
+			pending, err := s.Pending()
+			if err != nil || len(pending) > 0 {
+				t.Errorf("pending = %+v, %v", pending, err)
+			}
+			setConsent(t, s, settingscatalog.CrashReportsAlways)
+			n, err := s.Catchup()
+			res := s.Flush(context.Background())
+			if err != nil || n != 0 || res.Sent != 0 || client != 0 {
+				t.Fatalf("catchup = %d, %v, flush = %+v, sends = %d", n, err, res, client)
+			}
+		})
+	}
+}
+
+func TestCrashQuestionDisclosesPayloadCategories(t *testing.T) {
+	question := Question([]bugreport.FailureRecord{record(t, time.Now(), "runtime.nil_deref")})
+	for _, want := range []string{"error class", "commit", "build date", "edition", "state schema", "CPU", "WSL", "Go and tmux", "terminal", "provider CLIs", "signed-in", "Marshal function", "time to the minute"} {
+		if !strings.Contains(question, want) {
+			t.Errorf("question omits %q", want)
+		}
+	}
+}
+
+func TestDelayedCrashImportUsesOriginalOptOut(t *testing.T) {
+	for _, optOut := range []string{"never", "endpoint_off", "eligible"} {
+		t.Run(optOut, func(t *testing.T) {
+			s, c := testSender(t, "https://crashes.example.test")
+			c.t = time.Now().UTC()
+			var client countingCrashClient
+			s.NewClient = func(string) (Client, error) { return &client, nil }
+			initial := settingscatalog.CrashReportsAsk
+			if optOut == "never" {
+				initial = settingscatalog.CrashReportsNever
+			}
+			setConsent(t, s, initial)
+			prefsPath, _ := s.preferencesPath()
+			prefs, err := settingscatalog.ReadPreferences(prefsPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			exited := c.now().Truncate(time.Minute).Add(-time.Minute)
+			for i := range prefs.Changes {
+				prefs.Changes[i].At = exited.Add(-time.Minute)
+			}
+			data, err := json.Marshal(prefs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(prefsPath, data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			setConsent(t, s, settingscatalog.CrashReportsAlways)
+			path := filepath.Join(s.Dir, "crash-fake.log")
+			trace := "--- marshal-crash {\"kind\":\"serve\",\"reports_enabled\":" +
+				map[bool]string{true: "true", false: "false"}[optOut != "endpoint_off"] + "}\n" +
+				"panic: fake private message\n\ngoroutine 1 [running]:\n" +
+				"github.com/Zen1th53/marshal/internal/cli.Execute(...)\n\t/fake/path.go:10\n"
+			if err := os.WriteFile(path, []byte(trace), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chtimes(path, exited, exited); err != nil {
+				t.Fatal(err)
+			}
+			ring := &bugreport.Ring{Dir: s.Dir}
+			records, err := ring.ImportCrashes()
+			if err != nil || len(records) != 1 {
+				t.Fatalf("import = %+v, %v", records, err)
+			}
+			n, err := s.Catchup()
+			res := s.Flush(context.Background())
+			want := 0
+			if optOut == "eligible" {
+				want = 1
+			}
+			if err != nil || n != want || res.Sent != want || int(client) != want {
+				t.Fatalf("catchup = %d, %v, flush = %+v, sends = %d; want %d", n, err, res, client, want)
+			}
+		})
+	}
+}
+
+func TestCatchupKeepsOldRecordsWithoutOptOutProvenanceLocal(t *testing.T) {
+	s, c := testSender(t, "https://crashes.example.test")
+	setConsent(t, s, settingscatalog.CrashReportsAlways)
+	rec := record(t, c.now(), "runtime.nil_deref")
+	data, err := json.Marshal([]bugreport.FailureRecord{rec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = bytes.Replace(data, []byte(`,"auto_report_blocked":false`), nil, 1)
+	if err := os.WriteFile(filepath.Join(s.Dir, "failures.json"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	n, err := s.Catchup()
+	if err != nil || n != 0 {
+		t.Fatalf("catchup = %d, %v", n, err)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"runtime/debug"
 
 	"github.com/Zen1th53/marshal/internal/bugreport"
+	"github.com/Zen1th53/marshal/internal/settingscatalog"
 )
 
 // bugReportDir is where failure records, the crash file and saved reports
@@ -38,16 +39,16 @@ func firstArg(args []string) string {
 
 // reportFailure records a reportable failure and prints its hint. Other
 // errors are left alone. A record that cannot be written costs only the id.
-func (c *command) reportFailure(args []string, err error) {
+func (c *command) reportFailure(args []string, err error) bool {
 	failure, ok := bugreport.AsReportable(err)
 	if !ok || c.tuiChild {
 		// The launcher of an in-tmux control centre records its failed
 		// exit with the kept stderr; a second record would double count.
-		return
+		return false
 	}
 	ring, ringErr := bugRing()
 	if ringErr != nil {
-		return
+		return false
 	}
 	code := failure.ExitCode
 	if code == 0 {
@@ -57,14 +58,25 @@ func (c *command) reportFailure(args []string, err error) {
 	if source == "" {
 		source = bugreport.SourceError
 	}
-	record, recordErr := ring.Record(bugreport.Failure{
-		Kind: failure.Kind, ErrorClass: failure.ErrorClass, Command: firstArg(args),
-		ExitCode: code, Source: source, Stack: failure.Stack, ProjectRoot: c.root,
-	})
-	if recordErr != nil || c.machineFacing(args) {
-		return
+	root := failure.ProjectRoot
+	if root == "" {
+		root = c.root
 	}
-	fmt.Fprintf(c.stderr, failureHint+"\n", record.ID)
+	blocked := failure.AutoReportBlocked
+	if failure.At.IsZero() {
+		blocked = blocked || c.crashReportOptOut()
+	}
+	record, added, recordErr := ring.RecordWithStatus(bugreport.Failure{
+		Kind: failure.Kind, ErrorClass: failure.ErrorClass, Command: firstArg(args),
+		ExitCode: code, Source: source, Stack: failure.Stack, ProjectRoot: root, At: failure.At, AutoReportBlocked: blocked,
+	})
+	if recordErr != nil {
+		return false
+	}
+	if !c.machineFacing(args) && (added || source != bugreport.SourceTUIChild) {
+		fmt.Fprintf(c.stderr, failureHint+"\n", record.ID)
+	}
+	return added
 }
 
 // reportPanic records a panic recovered at the CLI entry before it is
@@ -78,6 +90,7 @@ func (c *command) reportPanic(args []string, value any) {
 	record, err := ring.Record(bugreport.Failure{
 		Kind: bugreport.KindPanic, ErrorClass: bugreport.ClassifyRecovered(value), Command: firstArg(args),
 		ExitCode: 2, Source: bugreport.SourceRecover, Stack: bugreport.StackFromTrace(string(debug.Stack())), ProjectRoot: c.root,
+		AutoReportBlocked: c.crashReportOptOut(),
 	})
 	if err != nil || c.machineFacing(args) {
 		return
@@ -114,14 +127,20 @@ func (c *command) crashNotices() {
 	}
 }
 
+func (c *command) crashReportOptOut() bool {
+	sender := c.crashSender()
+	return sender == nil || !sender.Enabled() || sender.Consent() == settingscatalog.CrashReportsNever
+}
+
 // captureCrashes sends a long-lived process's fatal errors to the shared
 // crash file. Only the control centre and `marshal serve` call it.
-func captureCrashes(kind, root string) func() {
+func (c *command) captureCrashes(kind, root string) func() {
 	dir, err := bugReportDir()
 	if err != nil {
 		return func() {}
 	}
-	stop, err := bugreport.EnableCrashOutput(dir, kind, root)
+	sender := c.crashSender()
+	stop, err := bugreport.EnableCrashOutput(dir, kind, root, sender != nil && sender.Enabled())
 	if err != nil {
 		return func() {}
 	}

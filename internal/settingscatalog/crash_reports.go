@@ -20,12 +20,15 @@ const (
 // CrashReportsValues are the values the setting takes.
 var CrashReportsValues = []string{CrashReportsAlways, CrashReportsNever, CrashReportsAsk}
 
+// CrashReportsPayload describes the data shared with the Cloud.
+const CrashReportsPayload = "Reports include a report ID and signature, the failure kind and error class, " +
+	"the Marshal version, commit, build date, edition and state schema version, OS, CPU type and WSL status, " +
+	"Go and tmux versions, the terminal name, installed provider CLIs and their versions and signed-in status when known, " +
+	"Marshal function names from the stack, and the time to the minute. Never file paths, error or panic text, code, " +
+	"prompts, transcripts, environment variables, command arguments or the telemetry installation ID."
+
 // CrashReportsHelp says exactly what an automatic crash report holds.
-const CrashReportsHelp = "When Marshal crashes it can send an anonymous crash report to the Marshal Community Cloud: " +
-	"the kind of failure and its error class, the Marshal version, commit, build date and edition, OS, CPU type, " +
-	"Go and tmux versions, the terminal's name, the provider CLIs' versions and signed-in state, and the names of " +
-	"the Marshal functions on the stack, with the time to the minute. Never file paths, error or panic text, code, " +
-	"prompts, transcripts, environment, command arguments or the telemetry installation ID. " +
+const CrashReportsHelp = "Marshal can send anonymous crash reports to the Marshal Community Cloud. " + CrashReportsPayload + " " +
 	"always sends them, never sends none, ask asks once at the next crash. MARSHAL_CLOUD_ENDPOINT=off sends nothing."
 
 // CrashReportsEndpointOff reports whether MARSHAL_CLOUD_ENDPOINT's value

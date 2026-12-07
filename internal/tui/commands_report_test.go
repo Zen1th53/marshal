@@ -155,7 +155,7 @@ func TestReportCopyAsksThenCopiesTheEditedFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := r.run(t, "/report c")
-	if !strings.Contains(out, "Clipboard history") || len(r.copied) != 0 {
+	if !strings.Contains(out, "Clipboard history") || !strings.Contains(out, edited) || len(r.copied) != 0 {
 		t.Fatalf("copy warning: %q, copied %d", out, len(r.copied))
 	}
 	out = r.run(t, "/report c confirm")

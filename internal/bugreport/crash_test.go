@@ -18,7 +18,7 @@ func TestCrashCaptureChild(t *testing.T) {
 	if dir == "" {
 		t.Skip("crash child only")
 	}
-	if _, err := EnableCrashOutput(dir, "tui", "/projects/"+fakeProject); err != nil {
+	if _, err := EnableCrashOutput(dir, "tui", "/projects/"+fakeProject, true); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan struct{})
@@ -39,16 +39,32 @@ func TestCrashOutputIsImportedOnceWithoutText(t *testing.T) {
 	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "assignment to entry in nil map") {
 		t.Fatalf("child did not crash: %v\n%s", err, out)
 	}
-	raw, err := os.ReadFile(filepath.Join(dir, "crash.log"))
+	captures, err := filepath.Glob(filepath.Join(dir, "crash-*.log"))
+	if err != nil || len(captures) != 1 {
+		t.Fatalf("captures = %v, %v", captures, err)
+	}
+	raw, err := os.ReadFile(captures[0])
 	if err != nil || !strings.Contains(string(raw), "panic: assignment to entry in nil map") || !strings.Contains(string(raw), crashHeaderPrefix) {
 		t.Fatalf("crash file %q %v", raw, err)
 	}
+	crashAt := time.Date(2026, 12, 7, 11, 58, 0, 0, time.UTC)
+	if err := os.Chtimes(captures[0], crashAt, crashAt); err != nil {
+		t.Fatal(err)
+	}
+	stop, err := EnableCrashOutput(dir, "serve", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
 	ring := &Ring{Dir: dir, Now: func() time.Time { return time.Now() }}
 	records, err := ring.ImportCrashes()
 	if err != nil || len(records) != 1 {
 		t.Fatalf("%+v %v", records, err)
 	}
 	rec := records[0]
+	if !rec.OccurredAt.Equal(crashAt) || rec.AutoReportBlocked {
+		t.Fatalf("capture time or endpoint changed after the next process started: %+v", rec)
+	}
 	if rec.Kind != KindPanic || rec.ErrorClass != "runtime.nil_map_write" || rec.Source != SourceCrashFile || rec.Command != "tui" || rec.ProjectRoot != "/projects/"+fakeProject {
 		t.Fatalf("%+v", rec)
 	}
@@ -70,29 +86,57 @@ func TestCrashOutputIsImportedOnceWithoutText(t *testing.T) {
 	}
 }
 
-func TestCrashFileRotatesAndTruncationRestarts(t *testing.T) {
+func TestLegacyCrashFileTruncationRestarts(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "crash.log")
-	if err := os.WriteFile(path, []byte(strings.Repeat("x\n", crashFileCap)), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	stop, err := EnableCrashOutput(dir, "serve", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	stop()
-	info, err := os.Stat(path)
-	if err != nil || info.Size() > 1024 {
-		t.Fatalf("not rotated: %v %v", info, err)
-	}
-	if _, err := os.Stat(path + ".1"); err != nil {
-		t.Fatal("rotated file missing")
-	}
 	ring := &Ring{Dir: dir}
 	os.WriteFile(filepath.Join(dir, "crash.offset"), []byte(`{"size":99999999}`), 0o600)
 	os.WriteFile(path, []byte(crashHeaderPrefix+`{"kind":"serve"}`+"\n"+panicTrace), 0o600)
 	records, err := ring.ImportCrashes()
 	if err != nil || len(records) != 1 || records[0].Command != "serve" {
 		t.Fatalf("after truncation %+v %v", records, err)
+	}
+}
+
+func TestLaterCrashHeaderDoesNotRetimeOrDuplicateEarlierCrash(t *testing.T) {
+	for _, alreadyRecorded := range []bool{false, true} {
+		t.Run(map[bool]string{false: "first_import", true: "duplicate"}[alreadyRecorded], func(t *testing.T) {
+			dir := t.TempDir()
+			root := "/projects/fake-birch"
+			start := time.Date(2026, 12, 7, 11, 55, 0, 0, time.UTC)
+			exited := start.Add(10 * time.Minute)
+			restart := start.Add(30 * time.Minute)
+			ring := &Ring{Dir: dir, Now: func() time.Time { return restart }}
+			var prior FailureRecord
+			if alreadyRecorded {
+				crash := ParseCrashes(panicTrace)[0]
+				var err error
+				prior, err = ring.Record(Failure{Kind: KindPanic, ErrorClass: crash.ErrorClass, Stack: crash.Stack,
+					Source: SourceTUIChild, ProjectRoot: root, At: exited})
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			log := crashHeaderPrefix + `{"kind":"tui","pid":42,"root":"` + root + `","start":"` + start.Format(time.RFC3339) + `"}` + "\n" +
+				panicTrace + "\n" + crashHeaderPrefix + `{"kind":"serve","pid":55,"start":"` + restart.Format(time.RFC3339) + `"}` + "\n"
+			path := filepath.Join(dir, "crash.log")
+			if err := os.WriteFile(path, []byte(log), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chtimes(path, restart, restart); err != nil {
+				t.Fatal(err)
+			}
+			records, err := ring.ImportCrashes()
+			if err != nil || len(records) != 1 {
+				t.Fatalf("imported %+v, %v", records, err)
+			}
+			if alreadyRecorded {
+				if records[0].ID != prior.ID || !records[0].OccurredAt.Equal(exited) {
+					t.Fatalf("duplicate or retimed crash: %+v, original %+v", records[0], prior)
+				}
+			} else if !records[0].OccurredAt.Equal(start) {
+				t.Fatalf("legacy timestamp = %v, want section's lower bound %v", records[0].OccurredAt, start)
+			}
+		})
 	}
 }

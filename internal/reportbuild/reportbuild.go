@@ -231,6 +231,11 @@ func IssueLink(path string) (string, bugreport.Report, error) {
 	if err != nil {
 		return "", bugreport.Report{}, fmt.Errorf("read the report again: %w", err)
 	}
+	return IssueLinkFromBytes(current)
+}
+
+// IssueLinkFromBytes uses the same bytes the caller previewed.
+func IssueLinkFromBytes(current []byte) (string, bugreport.Report, error) {
 	parsed, err := bugreport.ParseReport(current)
 	if err != nil {
 		return "", bugreport.Report{}, fmt.Errorf("%w: the file's marshal-report block is damaged (%v), so no link can be built from it; run the report again, or attach the file yourself", ErrDamaged, err)

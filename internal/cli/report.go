@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -117,8 +118,8 @@ func (c *command) report(ctx context.Context, args []string) error {
 }
 
 // reportMenu shows the exact bytes of the saved file and lets the person
-// choose what happens next. Every outbound step reads the file again, so an
-// edit is what is shared.
+// choose what happens next. Changes to the file are previewed before
+// confirmation.
 func (c *command) reportMenu(ctx context.Context, path string, data []byte, report bugreport.Report, security bool) error {
 	out := c.stdout
 	reader := bufio.NewReader(c.stdin)
@@ -132,6 +133,12 @@ func (c *command) reportMenu(ctx context.Context, path string, data []byte, repo
 		return strings.ToLower(strings.TrimSpace(line)), true
 	}
 	preview(out, path, data, report)
+	previewChanged := func(current []byte, parsed bugreport.Report) {
+		if !bytes.Equal(data, current) {
+			preview(out, path, current, parsed)
+			data = current
+		}
+	}
 	if security {
 		fmt.Fprintf(out, "\n%s\n", reportbuild.SecurityNotice())
 	}
@@ -165,6 +172,7 @@ func (c *command) reportMenu(ctx context.Context, path string, data []byte, repo
 				fmt.Fprintln(out, err)
 				continue
 			}
+			previewChanged(current, parsed)
 			fmt.Fprintf(out, "\n%s\n", reportbuild.IssueDisclosure(parsed.ID))
 			answer, ok := ask("Open the issue form in your browser? [y/N] ")
 			if !ok || (answer != "y" && answer != "yes") {
@@ -180,6 +188,7 @@ func (c *command) reportMenu(ctx context.Context, path string, data []byte, repo
 			if err != nil {
 				return fmt.Errorf("read the report again: %w", err)
 			}
+			previewChanged(current, report)
 			answer, ok := ask(reportbuild.CopyWarning + " Copy? [y/N] ")
 			if !ok || (answer != "y" && answer != "yes") {
 				fmt.Fprintln(out, "Not copied.")
@@ -211,6 +220,7 @@ func (c *command) reportMenu(ctx context.Context, path string, data []byte, repo
 				parsed = report
 			}
 			preview(out, path, clean, parsed)
+			data, report = clean, parsed
 		case "f", "q", "":
 			fmt.Fprintf(out, "The report stays at:\n  %s\nMarshal sent nothing.\n", path)
 			return nil

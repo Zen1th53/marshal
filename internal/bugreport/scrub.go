@@ -21,13 +21,6 @@ type ScrubCounts struct {
 	Anonymised   int `json:"anonymised"`
 }
 
-func (c *ScrubCounts) add(o ScrubCounts) {
-	c.KnownSecrets += o.KnownSecrets
-	c.Redacted += o.Redacted
-	c.LinesDropped += o.LinesDropped
-	c.Anonymised += o.Anonymised
-}
-
 // droppedLine replaces a line the secret detector still flags.
 const droppedLine = "[line removed: it may hold a secret]"
 
@@ -236,8 +229,8 @@ func wordPattern(name string) string {
 
 var (
 	// absolutePath matches a Unix or Windows absolute path that starts a
-	// token. A URL's "//host/…" is not a path: the character before it is ':'.
-	absolutePath = regexp.MustCompile(`(^|[\s"'=(\[{,;|` + "`" + `])((?:[A-Za-z]:\\|/)[^\s"'<>|;,)\]}` + "`" + `]*)`)
+	// token, or a home-relative path. The path pass leaves URL schemes intact.
+	absolutePath = regexp.MustCompile(`(^|[\s"':=(\[{,;|` + "`" + `])((?:[A-Za-z]:\\|~?/)[^\s"'<>|;,)\]}` + "`" + `]*)`)
 	sessionName  = regexp.MustCompile(`\bmarshal-[A-Za-z0-9_.-]*-[0-9a-f]{8}\b`)
 	emailAddress = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
 	ipv4Address  = regexp.MustCompile(`\b(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\b`)
@@ -258,7 +251,12 @@ func (a *Anonymiser) Apply(text string) (string, int) {
 	text = absolutePath.ReplaceAllStringFunc(text, func(m string) string {
 		sub := absolutePath.FindStringSubmatch(m)
 		lead, path := sub[1], sub[2]
-		replaced := a.path(path)
+		if path == "~/" {
+			// The regexp stops at the '<' in an existing ~/<path>.
+			return m
+		}
+		bare := strings.TrimSuffix(path, ":")
+		replaced := a.path(bare) + strings.TrimPrefix(path, bare)
 		if replaced != path {
 			n++
 		}
@@ -297,6 +295,9 @@ func (a *Anonymiser) Apply(text string) (string, int) {
 func (a *Anonymiser) path(p string) string {
 	if p == "/" || strings.HasPrefix(p, "//") {
 		return p
+	}
+	if strings.HasPrefix(p, "~/") {
+		return "~/<path>"
 	}
 	normal := strings.ReplaceAll(p, `\`, "/")
 	for _, pre := range a.prefixes {

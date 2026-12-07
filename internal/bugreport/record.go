@@ -35,23 +35,39 @@ type Failure struct {
 	ProjectRoot string
 	// At is when it happened; zero means now.
 	At time.Time
+	// AutoReportBlocked keeps an opted-out or unverified failure local.
+	AutoReportBlocked bool
+	// before bounds the time of a crash imported from an older shared log.
+	before time.Time
 }
 
 // FailureRecord is one stored failure. It holds only structured fields; the
 // error text, stderr and panic message are never stored.
 type FailureRecord struct {
-	ID          string      `json:"id"`
-	Sig         string      `json:"sig"`
-	Kind        string      `json:"kind"`
-	ErrorClass  string      `json:"error_class"`
-	Command     string      `json:"command"`
-	ExitCode    int         `json:"exit_code"`
-	Source      string      `json:"source"`
-	Stack       []string    `json:"stack"`
-	OccurredAt  time.Time   `json:"occurred_at"`
-	Env         Environment `json:"env"`
-	ProjectRoot string      `json:"project_root,omitempty"`
-	Noticed     bool        `json:"noticed,omitempty"`
+	ID                string      `json:"id"`
+	Sig               string      `json:"sig"`
+	Kind              string      `json:"kind"`
+	ErrorClass        string      `json:"error_class"`
+	Command           string      `json:"command"`
+	ExitCode          int         `json:"exit_code"`
+	Source            string      `json:"source"`
+	Stack             []string    `json:"stack"`
+	OccurredAt        time.Time   `json:"occurred_at"`
+	Env               Environment `json:"env"`
+	ProjectRoot       string      `json:"project_root,omitempty"`
+	Noticed           bool        `json:"noticed,omitempty"`
+	AutoReportBlocked bool        `json:"auto_report_blocked"`
+}
+
+// UnmarshalJSON keeps old records local when they lack opt-out provenance.
+func (r *FailureRecord) UnmarshalJSON(data []byte) error {
+	type record FailureRecord
+	decoded := record{AutoReportBlocked: true}
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	*r = FailureRecord(decoded)
+	return nil
 }
 
 // knownCommands are the top-level commands a record may name.
@@ -87,9 +103,12 @@ type Error struct {
 	// ExitCode, when non-zero, is the failed child's status.
 	ExitCode int
 	// Source is where the failure was seen; empty means SourceError.
-	Source string
-	Stack  []string
-	Err    error
+	Source            string
+	Stack             []string
+	At                time.Time
+	AutoReportBlocked bool
+	ProjectRoot       string
+	Err               error
 }
 
 func (e *Error) Error() string { return e.Err.Error() }
@@ -237,17 +256,18 @@ func (r *Ring) normalise(f Failure) FailureRecord {
 		root = filepath.Clean(f.ProjectRoot)
 	}
 	return FailureRecord{
-		ID:          NewReportID(),
-		Sig:         Sig(kind, class, stack),
-		Kind:        kind,
-		ErrorClass:  class,
-		Command:     CommandName(f.Command),
-		ExitCode:    f.ExitCode,
-		Source:      source,
-		Stack:       stack,
-		OccurredAt:  at.UTC().Truncate(time.Second),
-		Env:         CurrentEnvironment(),
-		ProjectRoot: root,
+		ID:                NewReportID(),
+		Sig:               Sig(kind, class, stack),
+		Kind:              kind,
+		ErrorClass:        class,
+		Command:           CommandName(f.Command),
+		ExitCode:          f.ExitCode,
+		Source:            source,
+		Stack:             stack,
+		OccurredAt:        at.UTC().Truncate(time.Second),
+		Env:               CurrentEnvironment(),
+		ProjectRoot:       root,
+		AutoReportBlocked: f.AutoReportBlocked,
 	}
 }
 
@@ -255,11 +275,20 @@ func (r *Ring) normalise(f Failure) FailureRecord {
 // as one stored in the last five minutes is the same failure seen twice; the
 // earlier record is returned and nothing is added.
 func (r *Ring) Record(f Failure) (FailureRecord, error) {
+	record, _, err := r.RecordWithStatus(f)
+	return record, err
+}
+
+// RecordWithStatus also reports whether a new record was added.
+func (r *Ring) RecordWithStatus(f Failure) (FailureRecord, bool, error) {
 	record := r.normalise(f)
 	added := false
 	err := r.update(func(records []FailureRecord) []FailureRecord {
 		for _, existing := range records {
-			if existing.Sig == record.Sig && absDuration(existing.OccurredAt.Sub(record.OccurredAt)) <= dedupeWindow {
+			if existing.Sig != record.Sig {
+				continue
+			}
+			if absDuration(existing.OccurredAt.Sub(record.OccurredAt)) <= dedupeWindow || sameLegacyCrash(existing, record, f.before) {
 				record = existing
 				return records
 			}
@@ -268,12 +297,20 @@ func (r *Ring) Record(f Failure) (FailureRecord, error) {
 		return append(records, record)
 	})
 	if err != nil {
-		return record, err
+		return record, false, err
 	}
 	if added {
 		notifyRecorded(record)
 	}
-	return record, nil
+	return record, added, nil
+}
+
+// sameLegacyCrash matches a panic already observed by the launcher or
+// recovery path during the shared log section's lifetime.
+func sameLegacyCrash(existing, imported FailureRecord, before time.Time) bool {
+	return !before.IsZero() && existing.Command == imported.Command && existing.ProjectRoot == imported.ProjectRoot &&
+		(existing.Source == SourceTUIChild || existing.Source == SourceRecover) &&
+		!existing.OccurredAt.Before(imported.OccurredAt) && existing.OccurredAt.Before(before)
 }
 
 // TakeNotices returns the crashes found by the runtime's crash file that no

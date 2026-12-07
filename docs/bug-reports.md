@@ -32,7 +32,7 @@ Markdown file, prints its exact bytes, and asks what to do next:
 Before `g` opens anything, Marshal says exactly what the link carries: the
 Marshal version and edition, OS and architecture, WSL, the error kind and
 class, the report id and its signature. The report text is not in the link.
-`g` and `c` read the file again, so your edits are what you share.
+`g` and `c` preview any changes to the file before asking you to confirm.
 
 Other ways to build the same report:
 
@@ -76,7 +76,7 @@ your administrator.
   command name, exit code, which part of Marshal saw it, when, and the names
   of Marshal's own functions on the stack.
 - If the terminal Board's process ended badly: its exit status and the
-  Marshal stack lines from its error output.
+  Go panic or fatal error class and Marshal function names from its stack.
 - Any part that could not be read, as one line each.
 
 ## What is never collected
@@ -122,7 +122,7 @@ crash reports: on the Board's home (`y` always · `t` this time · `n` never),
 or in the terminal:
 
 ```
-Marshal hit a problem last time (MR-ABCD2345). Send anonymous crash reports so it can be fixed?
+Marshal hit a problem last time (MR-ABCD2345). Send anonymous crash reports to the Marshal Community Cloud?
 [a] always  [t] this time  [n] never
 ```
 
@@ -165,4 +165,5 @@ Any of these stops them:
 - set `MARSHAL_CLOUD_ENDPOINT=off`, which turns off every connection to the
   Marshal Community Cloud, telemetry included.
 
-`marshal report` keeps working with all of these off.
+Crashes that occur with **Never** set or with the Cloud endpoint switched
+off stay local even if you enable reports later. `marshal report` still works.

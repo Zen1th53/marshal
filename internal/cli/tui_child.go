@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -19,7 +21,15 @@ func tuiChildPaths(root string) (string, string) {
 // tmux attach's status (which is zero even when the pane failed). The shell
 // records status before the pane exits, so attach returning after [exited]
 // cannot race the report. Keep it across detach for the next attachment.
-func prepareTUIChild(root string, argv []string) ([]string, error) {
+func (c *command) prepareTUIChild(ctx context.Context, root string, argv []string) ([]string, error) {
+	sender := c.crashSender()
+	if c.reportFailure([]string{"tui"}, tuiChildResult(root, nil)) && sender != nil {
+		sender.FlushAsync(ctx)
+	}
+	return prepareTUIChild(root, argv, sender != nil && sender.Enabled())
+}
+
+func prepareTUIChild(root string, argv []string, reportsEnabled bool) ([]string, error) {
 	reason, status := tuiChildPaths(root)
 	if err := os.MkdirAll(filepath.Dir(reason), 0700); err != nil {
 		return nil, err
@@ -32,14 +42,18 @@ func prepareTUIChild(root string, argv []string) ([]string, error) {
 			return nil, fmt.Errorf("keep TUI child report: %w", err)
 		}
 	}
+	reporting := "reports-disabled"
+	if reportsEnabled {
+		reporting = "reports-enabled"
+	}
 	// Pass every path and argument as a positional parameter, never shell text.
 	return append([]string{"/bin/sh", "-c", `umask 077
-reason=$1; status=$2; shift 2
+reason=$1; status=$2; reporting=$3; shift 3
 "$@" 2>"$reason"
 code=$?
-printf '%s\n' "$code" >"$status.tmp"
+printf '%s\n%s\n' "$code" "$reporting" >"$status.tmp"
 mv -f -- "$status.tmp" "$status"
-exit "$code"`, "marshal-tui-child", reason, status}, argv...), nil
+exit "$code"`, "marshal-tui-child", reason, status, reporting}, argv...), nil
 }
 
 // keepTUIChildGenerations shifts path to path.1 and path.1 to path.2,
@@ -62,19 +76,11 @@ func keepTUIChildGenerations(path string) error {
 	return nil
 }
 
-// userEndedTUIChild are the statuses of a child ended by a hangup, an
-// interrupt or a termination signal (128+n): the person closed it, which is
-// not a failure to report.
-var userEndedTUIChild = map[int]bool{129: true, 130: true, 143: true}
-
 // reportableTUIChild marks a failed control-centre exit for a problem
 // report: a Go panic in its stderr is a panic with its class and Marshal
 // frames, anything else is an abnormal exit. The stderr text itself is not
 // recorded.
-func reportableTUIChild(code int, reason []byte, err error) error {
-	if userEndedTUIChild[code] {
-		return err
-	}
+func reportableTUIChild(code int, reason []byte, err error) *bugreport.Error {
 	if crashes := bugreport.ParseCrashes(string(reason)); len(crashes) > 0 {
 		return &bugreport.Error{Kind: bugreport.KindPanic, ErrorClass: crashes[0].ErrorClass, ExitCode: code, Source: bugreport.SourceTUIChild, Stack: crashes[0].Stack, Err: err}
 	}
@@ -83,7 +89,7 @@ func reportableTUIChild(code int, reason []byte, err error) error {
 
 func tuiChildResult(root string, attachErr error) error {
 	reasonPath, statusPath := tuiChildPaths(root)
-	data, err := os.ReadFile(statusPath)
+	status, err := os.Open(statusPath)
 	if os.IsNotExist(err) {
 		// A user may detach while the child is still running.
 		return attachErr
@@ -91,7 +97,12 @@ func tuiChildResult(root string, attachErr error) error {
 	if err != nil {
 		return fmt.Errorf("read TUI child status: %w", err)
 	}
-	code, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	defer status.Close()
+	data, err := io.ReadAll(io.LimitReader(status, 128))
+	if err != nil {
+		return fmt.Errorf("read TUI child status: %w", err)
+	}
+	code, reportsEnabled, err := bugreport.ParseTUIChildStatus(data)
 	if err != nil {
 		return fmt.Errorf("invalid TUI child status %q", data)
 	}
@@ -99,11 +110,23 @@ func tuiChildResult(root string, attachErr error) error {
 		return attachErr
 	}
 	reason, err := os.ReadFile(reasonPath)
-	if err != nil {
-		return reportableTUIChild(code, nil, fmt.Errorf("MARSHAL TUI child exited with status %d; read failure reason: %w", code, err))
+	var exitErr error
+	switch {
+	case err != nil:
+		exitErr = fmt.Errorf("MARSHAL TUI child exited with status %d; read failure reason: %w", code, err)
+	case strings.TrimSpace(string(reason)) != "":
+		exitErr = fmt.Errorf("MARSHAL TUI child exited with status %d: %s", code, strings.TrimSpace(string(reason)))
+	default:
+		exitErr = fmt.Errorf("MARSHAL TUI child exited with status %d in %q; run `marshal doctor` for details", code, root)
 	}
-	if detail := strings.TrimSpace(string(reason)); detail != "" {
-		return reportableTUIChild(code, reason, fmt.Errorf("MARSHAL TUI child exited with status %d: %s", code, detail))
+	if !bugreport.FailedTUIChildExit(code) {
+		return exitErr
 	}
-	return reportableTUIChild(code, reason, fmt.Errorf("MARSHAL TUI child exited with status %d in %q; run `marshal doctor` for details", code, root))
+	failure := reportableTUIChild(code, reason, exitErr)
+	failure.ProjectRoot = root
+	if info, err := status.Stat(); err == nil {
+		failure.At = info.ModTime()
+	}
+	failure.AutoReportBlocked = !reportsEnabled || failure.At.IsZero()
+	return failure
 }

@@ -59,7 +59,7 @@ func crashTUIFixture(t *testing.T) (*atomic.Int64, *crashsend.Sender, bugreport.
 	return &hits, newSender(), rec
 }
 
-func waitFor(t *testing.T, what string, ok func() bool) {
+func waitForCrashReport(t *testing.T, what string, ok func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for !ok() {
@@ -77,7 +77,7 @@ func TestHomeAsksAboutCrashReports(t *testing.T) {
 		t.Fatalf("primary = %+v", p)
 	}
 	line, needs := homeFromYou(ready, p)
-	if !needs || !strings.Contains(line, "MR-ABCDEFGH") || !strings.Contains(line, "y always send them · t this time · n never") || !strings.Contains(line, "never paths") {
+	if !needs || !strings.Contains(line, "MR-ABCDEFGH") || !strings.Contains(line, "y always send them · t this time · n never") || !strings.Contains(line, "Details in /marshal settings") {
 		t.Fatalf("From you = %q", line)
 	}
 	for _, r := range "tn" {
@@ -101,7 +101,7 @@ func TestCrashAskLoadsPendingInTheBackground(t *testing.T) {
 	_, _, rec := crashTUIFixture(t)
 	w := emptyBoardWorkspace(t)
 	defer w.Close()
-	waitFor(t, "the question", func() bool { return w.crashAskNow() == rec.ID })
+	waitForCrashReport(t, "the question", func() bool { return w.crashAskNow() == rec.ID })
 }
 
 func TestCrashAskNotShownWithEndpointOff(t *testing.T) {
@@ -134,12 +134,12 @@ func TestCrashAskAnswers(t *testing.T) {
 			hits, sender, rec := crashTUIFixture(t)
 			w := emptyBoardWorkspace(t)
 			defer w.Close()
-			waitFor(t, "the question", func() bool { return w.crashAskNow() == rec.ID })
+			waitForCrashReport(t, "the question", func() bool { return w.crashAskNow() == rec.ID })
 			w.chooseCrashReports(context.Background(), tc.choice)
 			if w.crashAskNow() != "" {
 				t.Fatal("the question stayed on the line")
 			}
-			waitFor(t, "the choice", func() bool { return sender.Consent() == tc.consent && hits.Load() == tc.sent })
+			waitForCrashReport(t, "the choice", func() bool { return sender.Consent() == tc.consent && hits.Load() == tc.sent })
 			if p, _ := sender.Pending(); len(p) != 0 {
 				t.Fatalf("asked again: %+v", p)
 			}
@@ -164,7 +164,7 @@ func TestCrashReportsSettingAndWebChoice(t *testing.T) {
 	if offered == nil || strings.Join(offered.Values, ",") != "always,never,ask" || offered.Target.ID != settingscatalog.CrashReportsKey {
 		t.Fatalf("capability = %+v", offered)
 	}
-	waitFor(t, "the question", func() bool { return w.crashAskNow() == rec.ID })
+	waitForCrashReport(t, "the question", func() bool { return w.crashAskNow() == rec.ID })
 	res, effect := w.webTeamEffect(context.Background(), store.WebIntent{Op: "team/crash-reports.choose", Key: settingscatalog.CrashReportsKey}, webboard.SettingPayload{Value: "always"})
 	if res.Status != "done" || effect != "crash-reports-choice" {
 		t.Fatalf("web choice = %+v %q", res, effect)
@@ -172,7 +172,7 @@ func TestCrashReportsSettingAndWebChoice(t *testing.T) {
 	if sender.Consent() != settingscatalog.CrashReportsAlways || w.crashAskNow() != "" {
 		t.Fatalf("consent %q, question %q", sender.Consent(), w.crashAskNow())
 	}
-	waitFor(t, "the report", func() bool { return hits.Load() == 1 })
+	waitForCrashReport(t, "the report", func() bool { return hits.Load() == 1 })
 	// The binding follows the saved value: the old offer is gone.
 	for _, c := range w.webTeamCapabilities(context.Background()) {
 		if c.Op == "team/crash-reports.choose" && c.AttemptID == offered.AttemptID {
@@ -195,15 +195,21 @@ func TestCrashAskHomeKeys(t *testing.T) {
 	defer w.Close()
 	w.endOpening()
 	w.frameLines(80, 24)
-	waitFor(t, "the question", func() bool { return w.crashAskNow() == rec.ID })
+	waitForCrashReport(t, "the question", func() bool { return w.crashAskNow() == rec.ID })
 	if p := homePrimaryOf(w.boardV2(), w.homeIn()); p.kind != "crash" {
 		t.Skipf("the home holds another prompt here: %+v", p)
 	}
 	if !w.handleHomeKey(KeyEvent{Type: KeyRune, Rune: 'n'}) {
 		t.Fatal("n was not taken while the question is shown")
 	}
-	waitFor(t, "never", func() bool { return sender.Consent() == settingscatalog.CrashReportsNever })
+	waitForCrashReport(t, "never", func() bool { return sender.Consent() == settingscatalog.CrashReportsNever })
 	if w.handleHomeKey(KeyEvent{Type: KeyRune, Rune: 'n'}) {
 		t.Fatal("n was taken with no question shown")
+	}
+}
+
+func TestCrashAskLinePointsToPayloadDisclosure(t *testing.T) {
+	if line := crashAskLine("MR-ABCDEFGH"); !strings.Contains(line, "/marshal settings") {
+		t.Fatalf("question omits the payload details location: %s", line)
 	}
 }

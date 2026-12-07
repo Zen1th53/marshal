@@ -113,7 +113,7 @@ func TestTUIChildKeepsThreeGenerationsAndReportsFailures(t *testing.T) {
 	root := t.TempDir()
 	reason, status := tuiChildPaths(root)
 	for i := 0; i < 4; i++ {
-		if _, err := prepareTUIChild(root, []string{"true"}); err != nil {
+		if _, err := prepareTUIChild(root, []string{"true"}, false); err != nil {
 			t.Fatal(err)
 		}
 		os.WriteFile(reason, []byte{byte('a' + i)}, 0o600)
@@ -159,5 +159,38 @@ func TestTUIChildLeavesFailureRecordToItsLauncher(t *testing.T) {
 	ring, _ := bugRing()
 	if records, _ := ring.List(); len(records) != 0 || stderr.Len() != 0 {
 		t.Fatalf("child recorded %+v %s", records, stderr.String())
+	}
+}
+
+func TestRelaunchRecordsDetachedTUIExitOnce(t *testing.T) {
+	root, dir := t.TempDir(), t.TempDir()
+	original := bugReportDir
+	bugReportDir = func() (string, error) { return dir, nil }
+	t.Cleanup(func() { bugReportDir = original })
+
+	var stderr bytes.Buffer
+	c := &command{root: root, stderr: &stderr}
+	reason, status := tuiChildPaths(root)
+	if _, err := c.prepareTUIChild(context.Background(), root, []string{"true"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(reason, []byte("fake reason from detached child"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(status, []byte("1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ring, _ := bugRing()
+	for i := 0; i < 2; i++ {
+		if _, err := c.prepareTUIChild(context.Background(), root, []string{"true"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	records, err := ring.List()
+	if err != nil || len(records) != 1 || records[0].Kind != bugreport.KindTUIExit || records[0].ExitCode != 1 {
+		t.Fatalf("records = %+v, %v", records, err)
+	}
+	if strings.Count(stderr.String(), records[0].ID) != 1 {
+		t.Fatalf("expected one report hint: %s", stderr.String())
 	}
 }

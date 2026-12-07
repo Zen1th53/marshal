@@ -22,3 +22,8 @@ func lockFile(path string) (func(), error) {
 		file.Close()
 	}, nil
 }
+
+// tryLockCrashFile prevents import while the runtime still owns the capture.
+func tryLockCrashFile(file *os.File) error {
+	return syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+}

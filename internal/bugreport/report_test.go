@@ -105,12 +105,12 @@ func TestCredentialEnvValues(t *testing.T) {
 func TestReduceTracebackKeepsOnlyMarshalFrames(t *testing.T) {
 	lines := ReduceTraceback("starting control centre\n" + panicTrace + "after the crash\n")
 	got := strings.Join(lines, "\n")
-	for _, leak := range []string{"/Users/alice", "0x14000123400", "golang.org/x/term", "main.main", "nil pointer dereference", ".go:"} {
+	for _, leak := range []string{"/Users/alice", "0x14000123400", "golang.org/x/term", "main.main", "nil pointer dereference", ".go:", "starting control centre", "after the crash"} {
 		if strings.Contains(got, leak) {
 			t.Fatalf("kept %q:\n%s", leak, got)
 		}
 	}
-	for _, keep := range []string{"starting control centre", "panic: <runtime.nil_deref>", "  github.com/Zen1th53/marshal/internal/tui.(*Workspace).handleKey", "after the crash"} {
+	for _, keep := range []string{"panic: <runtime.nil_deref>", "  github.com/Zen1th53/marshal/internal/tui.(*Workspace).handleKey"} {
 		if !strings.Contains(got, keep) {
 			t.Fatalf("lost %q:\n%s", keep, got)
 		}
@@ -175,13 +175,10 @@ func TestCollectAndRenderPlantedSecretsGolden(t *testing.T) {
 	if report.Project.Found != true || report.Project.Database != "missing" {
 		t.Fatalf("project %+v", report.Project)
 	}
-	if report.Scrub.KnownSecrets == 0 || report.Scrub.Redacted == 0 || report.Scrub.Anonymised == 0 {
-		t.Fatalf("scrub counts %+v", report.Scrub)
-	}
 	if len(out) > MaxReportBytes {
 		t.Fatalf("%d bytes", len(out))
 	}
-	for _, want := range []string{"<project>/.marshal/state.db", "<user>@<host>", "panic: <runtime.nil_deref>", "| Telemetry | off |", "| Cloud endpoint | off |"} {
+	for _, want := range []string{"panic: <runtime.nil_deref>", "| Telemetry | off |", "| Cloud endpoint | off |"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q:\n%s", want, text)
 		}
@@ -415,5 +412,78 @@ func TestStderrFenceCannotCloseTheBlock(t *testing.T) {
 	}
 	if strings.Count(string(out), "```") != strings.Count(string(Render(Report{Schema: 1, ID: report.ID, TUIChild: &TUIChild{}, Failure: report.Failure})), "```") {
 		t.Fatal("stderr added a code fence to the human section")
+	}
+}
+
+func TestShareableReportOmitsTUIStderrText(t *testing.T) {
+	in, project := plantedSetup(t)
+	stderr := []string{
+		"push to https://github.com/fake-birch-team/fake-ledger.git failed",
+		"remote: fake-person@example.test:fake-birch-team/fake-ledger.git",
+		"branch feature/fake-merger",
+		"task failed: prompt was rewrite billing for Fake Birch",
+		"panic: fake first line",
+		"fake panic continuation with customer details",
+		"",
+		"goroutine 1 [running]:",
+		"github.com/Zen1th53/marshal/internal/tui.(*Workspace).handleKey(0x1)",
+		"\t/fake/path/keys.go:42",
+	}
+	path := TUIChildGenerations(project)[0].Stderr
+	if err := os.WriteFile(path, []byte(strings.Join(stderr, "\n")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out := string(Render(Collect(context.Background(), in)))
+	for _, leak := range []string{"fake-birch-team", "fake-ledger", "fake-merger", "rewrite billing", "fake first line", "fake panic continuation", "/fake/path"} {
+		if strings.Contains(out, leak) {
+			t.Errorf("report contains %q", leak)
+		}
+	}
+	for _, want := range []string{"panic: <panic.value>", "(*Workspace).handleKey"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("report lacks %q", want)
+		}
+	}
+}
+
+func TestReportPrefersFailedTUIExitOverNewerRun(t *testing.T) {
+	for _, live := range []bool{true, false} {
+		t.Run(map[bool]string{true: "live", false: "clean_exit"}[live], func(t *testing.T) {
+			in, project := plantedSetup(t)
+			current, previous := TUIChildGenerations(project)[0], TUIChildGenerations(project)[1]
+			for from, to := range map[string]string{current.Stderr: previous.Stderr, current.Status: previous.Status} {
+				if err := os.Rename(from, to); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.WriteFile(current.Stderr, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if !live {
+				if err := os.WriteFile(current.Status, []byte("0\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			child := Collect(context.Background(), in).TUIChild
+			if child == nil || child.Status != "2" || !strings.Contains(strings.Join(child.Stderr, "\n"), "panic: <runtime.nil_deref>") {
+				t.Fatalf("child = %+v", child)
+			}
+		})
+	}
+}
+
+func TestRescrubAnonymisesColonAndHomePaths(t *testing.T) {
+	in := fakeAnon("/Users/"+fakeUser, "/work/"+fakeProject)
+	text := "open data:/Users/" + fakeUser + "/clients/fake-birch/contract.pdf: denied\n" +
+		"config at ~/clients/fake-birch/contract.pdf\n" +
+		"see https://github.com/Zen1th53/marshal/issues"
+	want := "open data:~/<path>: denied\nconfig at ~/<path>\nsee https://github.com/Zen1th53/marshal/issues"
+	got, _ := Rescrub([]byte(text), in, nil)
+	if string(got) != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	again, counts := Rescrub(got, in, nil)
+	if string(again) != want || counts != (ScrubCounts{}) {
+		t.Fatalf("second scrub = %q, %+v", again, counts)
 	}
 }

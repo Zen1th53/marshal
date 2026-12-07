@@ -127,7 +127,7 @@ func render(r Report) []byte {
 	if r.TUIChild != nil {
 		w("\n## Control centre's last exit\n\nExit status: %s\n\n```text\n", r.TUIChild.Status)
 		if len(r.TUIChild.Stderr) == 0 {
-			w("(no stderr)\n")
+			w("(no Go traceback)\n")
 		}
 		for _, line := range r.TUIChild.Stderr {
 			w("%s\n", line)

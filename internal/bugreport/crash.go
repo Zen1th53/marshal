@@ -8,80 +8,157 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"sort"
 	"strings"
 	"sync"
 	"time"
 )
 
-// crashFileCap is the size past which the shared crash file is rotated when
-// a process opens it. The Go runtime writes to the file directly, so the cap
-// is enforced at open, not at write.
+// crashFileCap bounds how much of a runtime crash to read.
 const crashFileCap = 1 << 20
 
 const crashHeaderPrefix = "--- marshal-crash "
+const crashFilePrefix = "crash-"
 
-// crashHeader opens one process's section of the shared crash file. It is
-// local only: the importer reads the kind and root from it, and nothing in
-// it is sent or rendered.
+// crashHeader stores local crash provenance. Older logs shared one file
+// across processes.
 type crashHeader struct {
-	Kind  string `json:"kind"`
-	PID   int    `json:"pid"`
-	Root  string `json:"root,omitempty"`
-	Start string `json:"start"`
+	Kind           string `json:"kind"`
+	PID            int    `json:"pid"`
+	Root           string `json:"root,omitempty"`
+	Start          string `json:"start"`
+	ReportsEnabled bool   `json:"reports_enabled,omitempty"`
 }
 
 var crashMu sync.Mutex
 
 // EnableCrashOutput sends this process's fatal panics and runtime errors to
-// the shared crash file in dir, in addition to stderr. Only long-lived
+// a process-specific file in dir, in addition to stderr. Only long-lived
 // processes call it (the control centre and `marshal serve`): an MCP relay,
 // hook or one-shot command does not. kind is "tui" or "serve"; root is the
 // project folder, kept locally so a report from ~ finds the project.
 //
 // The returned func stops the capture (tests and orderly shutdown).
-func EnableCrashOutput(dir, kind, root string) (func(), error) {
+func EnableCrashOutput(dir, kind, root string, reportsEnabled bool) (func(), error) {
 	crashMu.Lock()
 	defer crashMu.Unlock()
 	if err := ensureDir(dir); err != nil {
 		return func() {}, err
 	}
-	path := filepath.Join(dir, "crash.log")
-	if info, err := os.Stat(path); err == nil && info.Size() > crashFileCap {
-		// Rotate; the importer starts again from the top of the new file.
-		_ = os.Rename(path, path+".1")
-		_ = os.Remove(filepath.Join(dir, "crash.offset"))
-	}
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	file, err := os.CreateTemp(dir, "."+crashFilePrefix+"*.log")
 	if err != nil {
 		return func() {}, err
 	}
-	defer file.Close() // SetCrashOutput keeps its own duplicate.
+	capturePath := file.Name()
+	discard := func() {
+		_ = os.Remove(capturePath)
+		_ = file.Close()
+	}
+	if err := tryLockCrashFile(file); err != nil {
+		discard()
+		return func() {}, err
+	}
 	if !filepath.IsAbs(root) {
 		root = ""
 	}
-	header, _ := json.Marshal(crashHeader{Kind: CommandName(kind), PID: os.Getpid(), Root: root, Start: time.Now().UTC().Format(time.RFC3339)})
+	header, _ := json.Marshal(crashHeader{Kind: CommandName(kind), PID: os.Getpid(), Root: root, Start: time.Now().UTC().Format(time.RFC3339), ReportsEnabled: reportsEnabled})
 	if _, err := fmt.Fprintf(file, "%s%s\n", crashHeaderPrefix, header); err != nil {
+		discard()
 		return func() {}, err
 	}
+	published := filepath.Join(dir, strings.TrimPrefix(filepath.Base(capturePath), "."))
+	if err := os.Rename(capturePath, published); err != nil {
+		discard()
+		return func() {}, err
+	}
+	capturePath = published
 	if err := debug.SetCrashOutput(file, debug.CrashOptions{}); err != nil {
+		discard()
 		return func() {}, err
 	}
-	return func() {
+	return sync.OnceFunc(func() {
 		crashMu.Lock()
 		defer crashMu.Unlock()
 		_ = debug.SetCrashOutput(nil, debug.CrashOptions{})
-	}, nil
+		discard()
+	}), nil
 }
 
 type crashOffset struct {
-	Size int64 `json:"size"`
+	Size   int64       `json:"size"`
+	Header crashHeader `json:"header"`
 }
 
-// ImportCrashes reads what the crash file gained since the last import and
-// stores each panic or fatal error as a failure record (source crash_file).
-// Only the class and Marshal frames are kept; the raw text stays in the
-// local file.
+// ImportCrashes records completed runtime crashes. Each capture has its own
+// file, so another process starting cannot change its timestamp or provenance.
 func (r *Ring) ImportCrashes() ([]FailureRecord, error) {
+	records, err := r.importLegacyCrashes()
+	if err != nil {
+		return records, err
+	}
+	entries, err := os.ReadDir(r.Dir)
+	if os.IsNotExist(err) {
+		return records, nil
+	}
+	if err != nil {
+		return records, err
+	}
+	var captures []os.FileInfo
+	for _, entry := range entries {
+		if !entry.Type().IsRegular() || !strings.HasPrefix(entry.Name(), crashFilePrefix) || !strings.HasSuffix(entry.Name(), ".log") {
+			continue
+		}
+		if info, err := entry.Info(); err == nil {
+			captures = append(captures, info)
+		}
+	}
+	sort.SliceStable(captures, func(i, j int) bool { return captures[i].ModTime().Before(captures[j].ModTime()) })
+	for _, capture := range captures {
+		imported, err := r.importCrashCapture(filepath.Join(r.Dir, capture.Name()))
+		records = append(records, imported...)
+		if err != nil {
+			return records, err
+		}
+	}
+	return records, nil
+}
+
+func (r *Ring) importCrashCapture(path string) ([]FailureRecord, error) {
+	file, err := os.Open(path)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	if err := tryLockCrashFile(file); err != nil {
+		// The capture is still open in its process or another importer.
+		return nil, nil
+	}
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	data, err := io.ReadAll(io.LimitReader(file, crashFileCap))
+	if err != nil {
+		return nil, err
+	}
+	var records []FailureRecord
+	for _, section := range splitCrashSections(string(data), crashHeader{}) {
+		imported, err := r.recordCrashSection(section, info.ModTime(), time.Time{}, !section.header.ReportsEnabled)
+		records = append(records, imported...)
+		if err != nil {
+			return records, err
+		}
+	}
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return records, err
+	}
+	return records, nil
+}
+
+func (r *Ring) importLegacyCrashes() ([]FailureRecord, error) {
 	path := filepath.Join(r.Dir, "crash.log")
 	offsetPath := filepath.Join(r.Dir, "crash.offset")
 	file, err := os.Open(path)
@@ -92,6 +169,11 @@ func (r *Ring) ImportCrashes() ([]FailureRecord, error) {
 		return nil, err
 	}
 	defer file.Close()
+	unlock, err := lockFile(filepath.Join(r.Dir, "crash-import.lock"))
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	info, err := file.Stat()
 	if err != nil {
 		return nil, err
@@ -101,7 +183,7 @@ func (r *Ring) ImportCrashes() ([]FailureRecord, error) {
 		_ = json.Unmarshal(data, &offset)
 	}
 	if offset.Size > info.Size() || offset.Size < 0 {
-		offset.Size = 0 // truncated or replaced
+		offset = crashOffset{} // truncated or replaced
 	}
 	if offset.Size == info.Size() {
 		return nil, nil
@@ -114,22 +196,44 @@ func (r *Ring) ImportCrashes() ([]FailureRecord, error) {
 		return nil, err
 	}
 	var records []FailureRecord
-	for _, section := range splitCrashSections(string(data)) {
-		for _, crash := range ParseCrashes(section.text) {
-			record, err := r.Record(Failure{
-				Kind: KindPanic, ErrorClass: crash.ErrorClass, Command: section.header.Kind,
-				Source: SourceCrashFile, Stack: crash.Stack, ProjectRoot: section.header.Root,
-				At: info.ModTime(),
-			})
-			if err != nil {
-				return records, err
+	sections := splitCrashSections(string(data), offset.Header)
+	for i, section := range sections {
+		at := info.ModTime()
+		var before time.Time
+		start, _ := time.Parse(time.RFC3339, section.header.Start)
+		if i+1 < len(sections) && !start.IsZero() {
+			next, _ := time.Parse(time.RFC3339, sections[i+1].header.Start)
+			if next.After(start) {
+				at, before = start, next
 			}
-			records = append(records, record)
 		}
+		imported, err := r.recordCrashSection(section, at, before, true)
+		records = append(records, imported...)
+		if err != nil {
+			return records, err
+		}
+		offset.Header = section.header
 	}
-	next, _ := json.Marshal(crashOffset{Size: offset.Size + int64(len(data))})
+	offset.Size += int64(len(data))
+	next, _ := json.Marshal(offset)
 	if err := writeFileAtomic(offsetPath, next); err != nil {
 		return records, err
+	}
+	return records, nil
+}
+
+func (r *Ring) recordCrashSection(section crashSection, at, before time.Time, blocked bool) ([]FailureRecord, error) {
+	var records []FailureRecord
+	for _, crash := range ParseCrashes(section.text) {
+		record, err := r.Record(Failure{
+			Kind: KindPanic, ErrorClass: crash.ErrorClass, Command: section.header.Kind,
+			Source: SourceCrashFile, Stack: crash.Stack, ProjectRoot: section.header.Root,
+			At: at, before: before, AutoReportBlocked: blocked,
+		})
+		if err != nil {
+			return records, err
+		}
+		records = append(records, record)
 	}
 	return records, nil
 }
@@ -139,12 +243,12 @@ type crashSection struct {
 	text   string
 }
 
-func splitCrashSections(data string) []crashSection {
+func splitCrashSections(data string, header crashHeader) []crashSection {
 	var sections []crashSection
-	current := crashSection{}
+	current := crashSection{header: header}
 	var body strings.Builder
 	flush := func() {
-		if body.Len() > 0 {
+		if body.Len() > 0 || current.header.Kind != "" {
 			current.text = body.String()
 			sections = append(sections, current)
 		}

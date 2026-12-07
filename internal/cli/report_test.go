@@ -147,3 +147,29 @@ func TestReportRunsOutsideProjectsAndWithoutTelemetry(t *testing.T) {
 		t.Fatalf("%s", out.String())
 	}
 }
+
+func TestReportCopyPreviewsChangedBytes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "report.md")
+	edited := []byte("Fake notes added after preview.\n")
+	if err := os.WriteFile(path, edited, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	originalCopy := reportCopy
+	t.Cleanup(func() { reportCopy = originalCopy })
+	var out bytes.Buffer
+	var copied []byte
+	reportCopy = func(_ *command, data []byte) error {
+		if !bytes.Contains(out.Bytes(), data) {
+			t.Error("clipboard received bytes before they were previewed")
+		}
+		copied = data
+		return nil
+	}
+	c := &command{stdin: strings.NewReader("c\ny\nq\n"), stdout: &out}
+	if err := c.reportMenu(context.Background(), path, []byte("Original preview.\n"), bugreport.Report{}, false); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(copied, edited) {
+		t.Fatalf("copied = %q, want %q", copied, edited)
+	}
+}

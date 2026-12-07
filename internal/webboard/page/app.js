@@ -2329,8 +2329,6 @@
         row.appendChild(el("span", "", "Usage counts"));
         row.appendChild(teamButton(c, "Keep usage counts on", "keep")); row.appendChild(teamButton(c, "Turn them off", "off"));
       } else if (c.op === "team/crash-reports.choose") {
-        // Anonymous crash reports: Marshal function names, version and OS
-        // only (settings help lists every field).
         row.appendChild(el("span", "", "Crash reports"));
         row.appendChild(teamButton(c, "Always send", "always")); row.appendChild(teamButton(c, "Never send", "never")); row.appendChild(teamButton(c, "Ask at the next crash", "ask"));
       } else {
@@ -2502,7 +2500,7 @@
       "team/architecture.sync": p.value === "allow" ? "Draft an architecture revision that allows the new dependencies" :
         "Draft an architecture revision for review",
       "team/telemetry.choose": p.value === "keep" ? "Keep usage counts on" : "Turn usage counts off",
-      "team/crash-reports.choose": p.value === "always" ? "Send anonymous crash reports automatically (Marshal function names, version and OS; never paths, text or code)" :
+      "team/crash-reports.choose": p.value === "always" ? "Send anonymous crash reports automatically" :
         p.value === "never" ? "Never send crash reports" : "Ask at the next crash before sending a crash report",
       "architecture/note.add": "Save this note on " + id,
       "architecture/finding.status": "Mark this finding " + p.value,
@@ -2510,7 +2508,12 @@
       "settings/ultra.set": "Turn ULTRA execution " + (p.enabled ? "on" : "off"),
       "settings/ultra.request": "Request access to ULTRA execution"
     };
-    return (body.target.kind === "memory" ? memSummary(body) : questions[body.op] || "Apply this change") + "?";
+    var question = (body.target.kind === "memory" ? memSummary(body) : questions[body.op] || "Apply this change") + "?";
+    if ((body.op === "team/crash-reports.choose" || (body.op === "settings/set" && id === "crash-reports")) && p.value === "always") {
+      var row = ((frame.settings || {}).rows || []).find(function (r) { return r.key === "crash-reports"; });
+      return question + " " + (row && row.help || "See crash-reports in Settings for what will be sent.");
+    }
+    return question;
   }
   function closeCommandPreview() {
     if (commandPreview && commandPreview.panel) commandPreview.panel.remove();

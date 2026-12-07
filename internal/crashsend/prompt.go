@@ -4,11 +4,11 @@ import (
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/bugreport"
+	"github.com/Zen1th53/marshal/internal/settingscatalog"
 )
 
-// WhatIsSent is the one-sentence answer to "what would be sent", for the
-// prompt. settingscatalog.CrashReportsHelp is the full list.
-const WhatIsSent = "Only the kind of failure, the Marshal version, OS and the names of Marshal functions on the stack go to the Marshal Community Cloud; never paths, messages, code, prompts or your installation ID."
+// WhatIsSent is the automatic payload description shown before consent.
+const WhatIsSent = settingscatalog.CrashReportsPayload
 
 // Question is the prompt about records: the newest id, how many there are,
 // and what would be sent.
@@ -21,7 +21,7 @@ func Question(records []bugreport.FailureRecord) string {
 	if len(records) > 1 {
 		what = "Marshal hit problems recently (" + id + " and earlier)"
 	}
-	return what + ". Send anonymous crash reports so it can be fixed? " + WhatIsSent
+	return what + ". Send anonymous crash reports to the Marshal Community Cloud? " + WhatIsSent
 }
 
 // TerminalChoices is the answer line the CLI prompt shows.

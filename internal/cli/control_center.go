@@ -12,6 +12,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/bugreport"
+	"github.com/Zen1th53/marshal/internal/cloud"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/sandbox"
 	"github.com/Zen1th53/marshal/internal/startup"
@@ -112,7 +113,7 @@ func (c *command) controlCenter(ctx context.Context, args []string) error {
 
 	// The workspace runs in this process from here on: it is long-lived, so
 	// its fatal errors also go to the shared crash file.
-	stopCrashCapture := captureCrashes("tui", canonicalRoot)
+	stopCrashCapture := c.captureCrashes("tui", canonicalRoot)
 	defer stopCrashCapture()
 	runtime, err := openWorkspaceRuntime(ctx, canonicalRoot, args)
 	if err != nil {
@@ -188,6 +189,10 @@ func (c *command) launchOrAttachTmux(ctx context.Context, root string, args []st
 	// go to the child explicitly: a tmux server already running would start
 	// it with the server's environment and drop them.
 	env := tmux.LauncherEnv()
+	if _, set := os.LookupEnv(cloud.EnvEndpoint); !set {
+		// Clear any value inherited from an earlier tmux launcher.
+		env = append(env, cloud.EnvEndpoint+"=")
+	}
 
 	if !tmux.HasSession(ctx, sessionName) {
 		// An older control centre for this project may still run on another
@@ -197,7 +202,7 @@ func (c *command) launchOrAttachTmux(ctx context.Context, root string, args []st
 		if attached, err := c.olderControlCentreElsewhere(ctx, root, sessionName); attached {
 			return err
 		}
-		cmd, err = prepareTUIChild(root, cmd)
+		cmd, err = c.prepareTUIChild(ctx, root, cmd)
 		if err != nil {
 			return err
 		}
@@ -212,7 +217,7 @@ func (c *command) launchOrAttachTmux(ctx context.Context, root string, args []st
 		// (marshal-codex-…), respawned that and then could not select the
 		// control centre at all.
 		if exists, _ := tmux.WindowExists(ctx, sessionName, statepath.Name); !exists {
-			cmd, err = prepareTUIChild(root, cmd)
+			cmd, err = c.prepareTUIChild(ctx, root, cmd)
 			if err == nil {
 				err = tmux.NewOperatorWindowWithEnv(ctx, sessionName, statepath.Name, root, env, cmd)
 			}
@@ -221,7 +226,7 @@ func (c *command) launchOrAttachTmux(ctx context.Context, root string, args []st
 			}
 			recordControlCentreBinary(root, exe)
 		} else if dead, _ := tmux.IsPaneDead(ctx, controlCentreTarget(sessionName)); dead {
-			cmd, err = prepareTUIChild(root, cmd)
+			cmd, err = c.prepareTUIChild(ctx, root, cmd)
 			if err == nil {
 				err = tmux.RespawnOperatorWindowIn(ctx, controlCentreTarget(sessionName), root, env, cmd)
 			}
@@ -234,7 +239,7 @@ func (c *command) launchOrAttachTmux(ctx context.Context, root string, args []st
 			// an updated Marshal was never loaded: relaunching re-attached
 			// to the old one.
 			if c.isInteractiveTerminal() && c.confirmRestartUpdated() {
-				if cmd, err = prepareTUIChild(root, cmd); err == nil {
+				if cmd, err = c.prepareTUIChild(ctx, root, cmd); err == nil {
 					err = tmux.RespawnOperatorWindowIn(ctx, controlCentreTarget(sessionName), root, env, cmd)
 				}
 				if err != nil {

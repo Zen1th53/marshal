@@ -122,5 +122,5 @@ func (w *Workspace) crashReportsChosen(value string) {
 
 // crashAskLine is the From-you line while the question is open.
 func crashAskLine(id string) string {
-	return "Marshal hit a problem last time (" + id + "): send anonymous crash reports? Only Marshal function names, version and OS; never paths, text or code"
+	return "Crash " + id + ". Send reports? Details in /marshal settings"
 }

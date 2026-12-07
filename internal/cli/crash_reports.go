@@ -29,6 +29,9 @@ var crashSenderFor = func(dir string) *crashsend.Sender {
 
 // crashSender is this process's sender, nil when there is no folder.
 func (c *command) crashSender() *crashsend.Sender {
+	if c.crashReports != nil {
+		return c.crashReports
+	}
 	dir, err := bugReportDir()
 	if err != nil {
 		return nil

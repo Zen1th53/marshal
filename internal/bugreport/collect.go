@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -51,7 +52,7 @@ type FailureSummary struct {
 	Stack      []string `json:"stack"`
 }
 
-// TUIChild is the in-tmux control centre's last exit, scrubbed.
+// TUIChild is a kept control-centre exit and its structured traceback.
 type TUIChild struct {
 	Status string   `json:"status"`
 	Stderr []string `json:"stderr"`
@@ -205,16 +206,12 @@ func Collect(ctx context.Context, in Inputs) Report {
 	})
 	if selected == nil || selected.Kind == KindTUIExit || selected.Kind == KindPanic || selected.Kind == KindStartFailed {
 		run("tui child", func(context.Context) (func(), error) {
-			local := &Scrubber{knownSecrets: scrub.knownSecrets, anon: scrub.anon}
-			child, err := readTUIChild(projectRoot, local)
-			return func() {
-				report.TUIChild = child
-				scrub.Counts.add(local.Counts)
-			}, err
+			child := readTUIChild(projectRoot)
+			return func() { report.TUIChild = child }, nil
 		})
 	}
 
-	// Collector problems are free text from errors: scrub them too.
+	// Collector problems contain only collector names and fixed categories.
 	report.Problems = scrub.Lines(report.Problems)
 	report.Scrub = scrub.Counts
 	return report
@@ -255,16 +252,23 @@ func runCollector(ctx context.Context, timeout time.Duration, fn func(context.Co
 	case result := <-done:
 		return result.apply, result.err
 	case <-ctx.Done():
-		return nil, fmt.Errorf("timed out after %s", timeout)
+		return nil, fmt.Errorf("timed out after %s: %w", timeout, ctx.Err())
 	}
 }
 
 func collectorProblem(err error) string {
-	text := err.Error()
-	if len(text) > 200 {
-		text = text[:200] + "…"
+	switch {
+	case errors.Is(err, errNotFound), errors.Is(err, os.ErrNotExist):
+		return "not found"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timed out"
+	case errors.Is(err, context.Canceled):
+		return "cancelled"
+	case errors.Is(err, os.ErrPermission):
+		return "permission denied"
+	default:
+		return "could not read"
 	}
-	return text
 }
 
 func normaliseSettings(s Settings) Settings {
@@ -329,32 +333,56 @@ const (
 	tuiChildMaxBytes = 64 << 10
 )
 
-// readTUIChild reads the newest kept control-centre generation: its exit
-// status and its stderr, scrubbed, with Go tracebacks reduced to Marshal
-// function names (no file:line rows, arguments or other modules' frames).
-func readTUIChild(root string, scrub *Scrubber) (*TUIChild, error) {
-	if !filepath.IsAbs(root) {
-		return nil, nil
+// ParseTUIChildStatus accepts the original numeric status file and the
+// current status with a second line identifying an enabled report endpoint.
+func ParseTUIChildStatus(data []byte) (code int, endpointEnabled bool, err error) {
+	line, metadata, _ := strings.Cut(strings.TrimSpace(string(data)), "\n")
+	code, err = strconv.Atoi(line)
+	if err == nil && (code < 0 || code > 255) {
+		err = errors.New("invalid exit status")
 	}
+	return code, metadata == "reports-enabled", err
+}
+
+// FailedTUIChildExit excludes success and user hangup, interrupt and terminate signals.
+func FailedTUIChildExit(code int) bool {
+	return code != 0 && code != 129 && code != 130 && code != 143
+}
+
+// readTUIChild prefers the newest failed run, then the newest clean exit.
+// A running generation has no status file.
+func readTUIChild(root string) *TUIChild {
+	if !filepath.IsAbs(root) {
+		return nil
+	}
+	var clean *TUIChild
 	for _, generation := range TUIChildGenerations(root) {
-		status, statusErr := os.ReadFile(generation.Status)
-		stderr, stderrErr := readCapped(generation.Stderr, tuiChildMaxBytes)
-		if statusErr != nil && stderrErr != nil {
+		status, err := os.ReadFile(generation.Status)
+		if err != nil {
 			continue
 		}
-		child := &TUIChild{Status: token(strings.TrimSpace(string(status)), 8), Stderr: []string{}}
-		if child.Status == "" {
-			child.Status = "unknown"
+		code, _, err := ParseTUIChildStatus(status)
+		if err != nil {
+			continue
 		}
-		// A code fence in stderr must not close the human section's block.
-		lines := ReduceTraceback(strings.ReplaceAll(string(stderr), "```", "'''"))
-		if len(lines) > tuiChildLines {
-			lines = lines[len(lines)-tuiChildLines:]
+		if !FailedTUIChildExit(code) {
+			if clean == nil {
+				clean = tuiChildSummary(generation, code)
+			}
+			continue
 		}
-		child.Stderr = scrub.Lines(lines)
-		return child, nil
+		return tuiChildSummary(generation, code)
 	}
-	return nil, nil
+	return clean
+}
+
+func tuiChildSummary(generation TUIChildGeneration, code int) *TUIChild {
+	stderr, _ := readCapped(generation.Stderr, tuiChildMaxBytes)
+	lines := ReduceTraceback(string(stderr))
+	if len(lines) > tuiChildLines {
+		lines = lines[len(lines)-tuiChildLines:]
+	}
+	return &TUIChild{Status: strconv.Itoa(code), Stderr: lines}
 }
 
 func readCapped(path string, limit int64) ([]byte, error) {
@@ -393,50 +421,17 @@ func TUIChildGenerations(root string) []TUIChildGeneration {
 // TUIChildKeep is how many control-centre runs keep their stderr and status.
 const TUIChildKeep = 3
 
-// ReduceTraceback keeps ordinary lines and, inside a Go traceback, only the
-// Marshal function-name lines: file:line rows, argument lists and frames of
-// other modules are dropped, and the panic message is replaced by its class.
+// ReduceTraceback renders only classified failures and Marshal frames.
 func ReduceTraceback(text string) []string {
-	var out []string
-	inTrace := false
-	for _, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
-		switch {
-		case strings.HasPrefix(line, "panic: "):
-			out = append(out, "panic: <"+classifyPanicMessage(strings.TrimPrefix(line, "panic: "))+">")
-			inTrace = true
-			continue
-		case strings.HasPrefix(line, "fatal error: "):
-			out = append(out, "fatal error: <"+classifyFatalMessage(strings.TrimPrefix(line, "fatal error: "))+">")
-			inTrace = true
-			continue
-		case strings.HasPrefix(line, "goroutine ") && strings.HasSuffix(line, ":"):
-			out = append(out, "goroutine:")
-			inTrace = true
-			continue
+	out := []string{}
+	for _, crash := range ParseCrashes(text) {
+		kind := "panic"
+		if strings.HasPrefix(crash.ErrorClass, "fatal.") {
+			kind = "fatal error"
 		}
-		if inTrace {
-			if strings.TrimSpace(line) == "" {
-				continue
-			}
-			if strings.HasPrefix(line, "\t") || strings.HasPrefix(line, "[") || strings.HasPrefix(line, "\tpanic: ") {
-				continue
-			}
-			name := frameName(line)
-			if name == "" {
-				// Text after a trace that is not a frame ends the trace.
-				if !strings.HasPrefix(line, "...") {
-					inTrace = false
-					out = append(out, line)
-				}
-				continue
-			}
-			if ValidStackEntry(name) {
-				out = append(out, "  "+name)
-			}
-			continue
-		}
-		if strings.TrimSpace(line) != "" {
-			out = append(out, line)
+		out = append(out, kind+": <"+crash.ErrorClass+">")
+		for _, frame := range crash.Stack {
+			out = append(out, "  "+frame)
 		}
 	}
 	return out

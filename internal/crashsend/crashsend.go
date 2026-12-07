@@ -179,7 +179,7 @@ func (s *Sender) SetConsent(value, actor string) error {
 // for. A missing tmux is the person's setup, with its own install hint, not
 // a fault in Marshal.
 func Sendable(rec bugreport.FailureRecord) bool {
-	if !bugreport.ValidKind(rec.Kind) || !bugreport.ValidReportID(rec.ID) {
+	if rec.AutoReportBlocked || !bugreport.ValidKind(rec.Kind) || !bugreport.ValidReportID(rec.ID) {
 		return false
 	}
 	return !(rec.Kind == bugreport.KindStartFailed && rec.ErrorClass == "start.tmux_missing")
@@ -295,6 +295,9 @@ func writeAtomic(path string, data []byte) error {
 // and marks them handled. It returns how many were queued. A record whose
 // payload does not validate is marked handled and skipped.
 func (s *Sender) Enqueue(records ...bugreport.FailureRecord) (int, error) {
+	if !s.Enabled() || s.Consent() == settingscatalog.CrashReportsNever {
+		return 0, nil
+	}
 	now := s.now()
 	type built struct {
 		id   string
@@ -303,7 +306,7 @@ func (s *Sender) Enqueue(records ...bugreport.FailureRecord) (int, error) {
 	var ready []built
 	var skipped []string
 	for _, rec := range records {
-		if !Sendable(rec) {
+		if !s.sendable(rec) {
 			continue
 		}
 		p, err := bugreport.AutoPayload(rec)
@@ -393,7 +396,7 @@ func (s *Sender) unhandled() ([]bugreport.FailureRecord, error) {
 	now := s.now()
 	var out []bugreport.FailureRecord
 	for _, rec := range records {
-		if !Sendable(rec) || slices.Contains(st.Handled, rec.ID) || slices.Contains(st.Sent, rec.ID) {
+		if !s.sendable(rec) || slices.Contains(st.Handled, rec.ID) || slices.Contains(st.Sent, rec.ID) {
 			continue
 		}
 		if now.Sub(rec.OccurredAt) > maxPendingAge {
@@ -447,13 +450,59 @@ func (s *Sender) Catchup() (int, error) {
 	return s.Enqueue(records...)
 }
 
-// OnRecord is the bugreport failure hook: under always it queues the new
-// record. It only writes the queue; sending is Flush's.
+// sendable also checks the saved consent at the time of delayed failures.
+func (s *Sender) sendable(rec bugreport.FailureRecord) bool {
+	if !Sendable(rec) {
+		return false
+	}
+	if rec.Source != bugreport.SourceCrashFile && rec.Source != bugreport.SourceTUIChild {
+		return true
+	}
+	path, err := s.preferencesPath()
+	if err != nil {
+		return false
+	}
+	prefs, err := settingscatalog.ReadPreferences(path)
+	if err != nil {
+		return false
+	}
+	value := settingscatalog.Preference(prefs, settingscatalog.CrashReportsKey)
+	// OccurredAt is stored to the second. If the setting changed within
+	// that second, treat either side of a change to/from never as a veto.
+	for _, change := range slices.Backward(prefs.Changes) {
+		if change.At.Before(rec.OccurredAt) {
+			break
+		}
+		if change.Key != settingscatalog.CrashReportsKey {
+			continue
+		}
+		if change.At.Before(rec.OccurredAt.Add(time.Second)) &&
+			(change.Old == settingscatalog.CrashReportsNever || change.New == settingscatalog.CrashReportsNever) {
+			return false
+		}
+		value = change.Old
+	}
+	// An older consent change may have fallen off the bounded audit.
+	if len(prefs.Changes) > 0 && prefs.Changes[0].Revision > 1 && rec.OccurredAt.Before(prefs.Changes[0].At) {
+		return false
+	}
+	return value != settingscatalog.CrashReportsNever
+}
+
+// OnRecord handles a failure once. Opted-out failures stay out of catchup
+// and pending consent prompts. Sending is left to Flush.
 func (s *Sender) OnRecord(rec bugreport.FailureRecord) {
-	if !Sendable(rec) || !s.Enabled() || s.Consent() != settingscatalog.CrashReportsAlways {
+	if !Sendable(rec) {
 		return
 	}
-	_, _ = s.Enqueue(rec)
+	consent := s.Consent()
+	if consent == settingscatalog.CrashReportsNever || !s.Enabled() || !s.sendable(rec) {
+		_ = s.markHandled([]string{rec.ID})
+		return
+	}
+	if consent == settingscatalog.CrashReportsAlways {
+		_, _ = s.Enqueue(rec)
+	}
 }
 
 // Install registers s as the bugreport failure hook. The returned func

@@ -20,6 +20,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/auth"
 	"github.com/Zen1th53/marshal/internal/bugreport"
 	"github.com/Zen1th53/marshal/internal/buildversion"
+	"github.com/Zen1th53/marshal/internal/crashsend"
 	"github.com/Zen1th53/marshal/internal/doctor"
 	"github.com/Zen1th53/marshal/internal/httpsrv"
 	"github.com/Zen1th53/marshal/internal/legal"
@@ -112,6 +113,7 @@ type command struct {
 	// stopTelemetry ends this process's telemetry; a session relaunch
 	// calls it before the exec that skips the deferred call.
 	stopTelemetry func()
+	crashReports  *crashsend.Sender
 	// startedRepository is the "Started a new Git repository …" line this
 	// launch printed, for the control centre's first Activity line: the
 	// terminal line is covered by the TUI as soon as it opens.
@@ -141,6 +143,7 @@ func Execute(ctx context.Context, root string, args []string, stdin io.Reader, s
 	// always. It is registered before the recover below so a recovered
 	// panic's record is queued too.
 	crashReports := c.crashSender()
+	c.crashReports = crashReports
 	if crashReports != nil {
 		defer crashReports.Install()()
 		defer crashReports.Wait(crashFlushWait)
@@ -353,7 +356,7 @@ func (c command) doctor(ctx context.Context, args []string) int {
 
 func (c command) daemon(ctx context.Context) error {
 	// The host is long-lived: its fatal errors also go to the crash file.
-	stopCrashCapture := captureCrashes("serve", c.root)
+	stopCrashCapture := c.captureCrashes("serve", c.root)
 	defer stopCrashCapture()
 	var readyMu sync.Mutex
 	var bound int

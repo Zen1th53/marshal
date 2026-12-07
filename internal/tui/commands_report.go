@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -21,8 +22,8 @@ import (
 //	/report f   keep the file and stop
 //	/report e   I edited the file: scrub it again and preview it
 //
-// Marshal sends nothing itself. Every outbound step reads the saved file
-// again, so an edit is what is shared.
+// Marshal sends nothing itself. Changes to the file are previewed before
+// confirmation.
 
 const reportTUIUsage = "Usage: /report [--security] [--id MR-XXXXXXXX] · then /report g|c|f|e"
 
@@ -41,9 +42,10 @@ var (
 
 // tuiReport is the report /report built last in this workspace.
 type tuiReport struct {
-	path     string
-	report   bugreport.Report
-	security bool
+	path      string
+	report    bugreport.Report
+	security  bool
+	previewed []byte
 	// confirm is "g" or "c" while that step waits for its confirm; any
 	// other command clears it.
 	confirm string
@@ -67,21 +69,35 @@ func (h *CommandHandler) handleReport(ctx context.Context, args []string) (strin
 	}
 	wanted := pending.confirm
 	pending.confirm = ""
-	switch step {
-	case "g":
+	var current []byte
+	var changedPreview strings.Builder
+	if step == "g" || step == "c" {
 		if !bugreport.PublicSharing {
 			return reportbuild.GovernedNotice(pending.report.ID, pending.path), nil
 		}
-		if pending.security {
+		if step == "g" && pending.security {
 			return "A security problem is never opened as a public issue.\n" + reportbuild.SecurityNotice(), nil
 		}
-		link, parsed, err := reportbuild.IssueLink(pending.path)
+		var err error
+		current, err = os.ReadFile(pending.path)
+		if err != nil {
+			return fmt.Sprintf("Could not read the report again (%v).", err), nil
+		}
+		if !bytes.Equal(pending.previewed, current) {
+			pending.previewed = current
+			wanted = ""
+			reportbuild.Preview(&changedPreview, pending.path, current, pending.report, "To scrub the file again, run /report e.")
+		}
+	}
+	switch step {
+	case "g":
+		link, parsed, err := reportbuild.IssueLinkFromBytes(current)
 		if err != nil {
 			return err.Error(), nil
 		}
 		if !confirmed || wanted != "g" {
 			pending.confirm = "g"
-			return reportbuild.IssueDisclosure(parsed.ID) + "\nType /report g confirm to open the issue form in your browser. Any other command cancels.", nil
+			return changedPreview.String() + reportbuild.IssueDisclosure(parsed.ID) + "\nType /report g confirm to open the issue form in your browser. Any other command cancels.", nil
 		}
 		answer := fmt.Sprintf("Issue form:\n  %s\nAttach:\n  %s", link, pending.path)
 		if headlessDisplay() {
@@ -92,16 +108,9 @@ func (h *CommandHandler) handleReport(ctx context.Context, args []string) (strin
 		}
 		return answer + "\nOpened in your browser. Marshal sent nothing else.", nil
 	case "c":
-		if !bugreport.PublicSharing {
-			return reportbuild.GovernedNotice(pending.report.ID, pending.path), nil
-		}
 		if !confirmed || wanted != "c" {
 			pending.confirm = "c"
-			return reportbuild.CopyWarning + "\nType /report c confirm to copy it. Any other command cancels.", nil
-		}
-		current, err := os.ReadFile(pending.path)
-		if err != nil {
-			return fmt.Sprintf("Could not read the report again (%v).", err), nil
+			return changedPreview.String() + reportbuild.CopyWarning + "\nType /report c confirm to copy it. Any other command cancels.", nil
 		}
 		write := reportClipboard
 		if write == nil {
@@ -130,6 +139,7 @@ func (h *CommandHandler) handleReport(ctx context.Context, args []string) (strin
 			return err.Error(), nil
 		}
 		pending.report = r
+		pending.previewed = data
 		var b strings.Builder
 		b.WriteString(said + "\n")
 		if !parsed {
@@ -169,7 +179,7 @@ func (h *CommandHandler) reportBuild(ctx context.Context, args []string) (string
 	if err != nil {
 		return "Could not save the problem report: " + err.Error(), nil
 	}
-	h.report = &tuiReport{path: built.Path, report: built.Report, security: security}
+	h.report = &tuiReport{path: built.Path, report: built.Report, security: security, previewed: built.Data}
 	if !bugreport.PublicSharing {
 		return reportbuild.GovernedNotice(built.Report.ID, built.Path), nil
 	}
