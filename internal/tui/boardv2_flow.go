@@ -542,6 +542,9 @@ func fromYou(in flowIn) (string, bool) {
 // when the owner accepts tasks, and the final review before merge unless
 // the owner already authorized the close.
 func nextAsk(in flowIn) string {
+	if marshal.ManualSafeguardsOptional && in.manual {
+		return ""
+	}
 	if !in.hasRun {
 		switch m := in.milestone; {
 		case m != nil && m.Step < stageArch:
@@ -1357,16 +1360,16 @@ func flowApprovals(in flowIn) []vm.Approval {
 }
 
 // manualStageSkipped reports whether a Manual run passed stage i without
-// the owner asking for it: no architecture was drafted, or, once a run
-// exists, it carries no requirements (reqs) or design review (design).
+// the owner asking for it, using the saved planning material or run.
 func manualStageSkipped(in flowIn, i int) bool {
 	switch i {
 	case stageArch:
 		return in.archRev == 0
 	case 1:
-		return in.hasRun && (in.run.Pack == nil || strings.TrimSpace(in.run.Pack.Requirements) == "")
+		return (in.hasRun || marshal.ManualSafeguardsOptional) &&
+			(in.run.Pack == nil || strings.TrimSpace(in.run.Pack.Requirements) == "")
 	case 2:
-		return in.hasRun && in.run.DesignReview == nil
+		return (in.hasRun || marshal.ManualSafeguardsOptional) && in.run.DesignReview == nil
 	}
 	return false
 }

@@ -8,13 +8,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/testutil/processcheck"
 )
 
 func TestMarshalRoleTurnTimeoutEnv(t *testing.T) {
@@ -40,35 +39,37 @@ func TestMarshalRoleTurnTimeoutEnv(t *testing.T) {
 // stalledMarshalProvider writes a provider stub that never answers. It starts
 // a helper that inherits the output pipe, so only a kill of the whole process
 // group lets the turn return before exec's WaitDelay.
-func stalledMarshalProvider(t *testing.T) (binary, helperPIDFile string) {
+func stalledMarshalProvider(t *testing.T) (string, *processcheck.LifetimePipe) {
 	t.Helper()
 	dir := t.TempDir()
-	helperPIDFile = filepath.Join(codexFixtureLog(t), "helper.pid")
+	t.Setenv("CODEX_HOME", t.TempDir())
+	helper := processcheck.NewLifetimePipe(t, "stalled provider helper")
+	t.Setenv("HELPER_LIFETIME_PIPE", helper.Path)
 	sleep, err := exec.LookPath("sleep")
 	if err != nil {
 		t.Skip("sleep is unavailable")
 	}
-	stub := "#!/bin/sh\n'" + sleep + "' 60 &\necho $! > '" + helperPIDFile + "'\n'" + sleep + "' 60\n"
-	binary = filepath.Join(dir, "codex")
+	t.Setenv("FIXTURE_SLEEP", sleep)
+	stub := `#!/bin/sh
+set -eu
+exec 3>"$HELPER_LIFETIME_PIPE"
+"$FIXTURE_SLEEP" 60 &
+printf x >&3
+exec 3>&-
+"$FIXTURE_SLEEP" 60
+`
+	binary := filepath.Join(dir, "codex")
 	if err := os.WriteFile(binary, []byte(stub), 0700); err != nil {
 		t.Fatal(err)
 	}
-	return binary, helperPIDFile
-}
-
-func processGone(pid int) bool {
-	if syscall.Kill(pid, 0) != nil {
-		return true
-	}
-	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
-	return err == nil && strings.Contains(string(b), ") Z ")
+	return binary, helper
 }
 
 // A stalled provider must not hold a review forever: the turn ends with a
 // timeout that says so, and the provider's helpers die with it.
 func TestMarshalCLIReviewTurnTimesOutAndKillsProviderGroup(t *testing.T) {
 	t.Setenv(marshalRoleTurnTimeoutEnv, "300ms")
-	binary, helperPIDFile := stalledMarshalProvider(t)
+	binary, helper := stalledMarshalProvider(t)
 	cli := &MarshalCLI{Provider: "codex", Binary: binary, Dir: filepath.Dir(binary)}
 	task := marshal.Task{PlanTaskID: "a", Criteria: []string{"c"}}
 	started := time.Now()
@@ -90,20 +91,8 @@ func TestMarshalCLIReviewTurnTimesOutAndKillsProviderGroup(t *testing.T) {
 	if elapsed > 4*time.Second {
 		t.Fatalf("stalled turn took %s to stop", elapsed)
 	}
-	b, readErr := os.ReadFile(helperPIDFile)
-	if readErr != nil {
-		t.Fatal(readErr)
-	}
-	pid, _ := strconv.Atoi(strings.TrimSpace(string(b)))
-	if pid <= 1 {
-		t.Fatalf("helper pid %q", b)
-	}
-	for deadline := time.Now().Add(3 * time.Second); !processGone(pid); time.Sleep(20 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			_ = syscall.Kill(pid, syscall.SIGKILL)
-			t.Fatalf("provider helper %d survived the timed-out turn", pid)
-		}
-	}
+	helper.WaitStarted(t, 0)
+	helper.WaitExited(t, 3*time.Second)
 }
 
 // stallOnceModel runs the first review through a real Marshal CLI turn whose

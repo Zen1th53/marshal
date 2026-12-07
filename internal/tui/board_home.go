@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/crashsend"
 	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
@@ -74,6 +75,9 @@ type homeIn struct {
 	// chat is live: working as the Marshal, it is never offered as "not
 	// checked yet".
 	leading string
+	// crashAsk is the failure the automatic crash report question is
+	// about, "" when there is no question (crash_reports.go).
+	crashAsk string
 }
 
 // homePrimaryOf is b's safe action: the paused card's Enter (retry, move
@@ -111,6 +115,8 @@ func homePrimaryOf(b vm.Board, in homeIn) homePrimary {
 		return homePrimary{}
 	case in.mustCheck != "":
 		return homePrimary{label: "check " + in.mustCheck + " (one model call)", kind: "verify", task: in.mustCheck, leads: in.mustCheck == in.leading}
+	case in.crashAsk != "":
+		return homePrimary{label: "always send them · t this time · n never", kind: "crash", task: in.crashAsk}
 	case b.Ready.TelemetryAsk:
 		return homePrimary{label: "keep them on · t turns them off", kind: "telemetry"}
 	case in.verify != "" && in.verify != in.leading && b.Top.Run == "":
@@ -173,6 +179,8 @@ func homeFromYou(b vm.Board, p homePrimary) (string, bool) {
 		switch p.kind {
 		case "telemetry":
 			return "anonymous usage counts are on (docs/telemetry.md) — y " + p.label, true
+		case "crash":
+			return crashAskLine(p.task) + " — y " + p.label, true
 		case "retry":
 			return p.task + " is stuck — y " + p.label, true
 		case "verify":
@@ -558,15 +566,22 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 		// y waits out keySettle: in a typed word it does nothing.
 		w.settleKey(event, func() { w.homeYesKey(ctx, event) })
 		return true
-	case 't', 'g', 'e':
+	case 't', 'g', 'e', 'n':
 		// Each acts only while its prompt is on the From-you line.
 		b := w.boardV2()
-		if !homeKeyShown(b, homePrimaryOf(b, w.homeIn()), event.Rune) {
+		p := homePrimaryOf(b, w.homeIn())
+		if !homeKeyShown(b, p, event.Rune) {
 			return false
 		}
 		switch event.Rune {
 		case 't':
+			if p.kind == "crash" {
+				w.settleKey(event, func() { w.chooseCrashReports(ctx, crashsend.ChoiceOnce) })
+				break
+			}
 			w.settleKey(event, func() { w.chooseTelemetry(ctx, false) })
+		case 'n':
+			w.settleKey(event, func() { w.chooseCrashReports(ctx, crashsend.ChoiceNever) })
 		case 'g':
 			w.settleKey(event, func() { w.openAgySignIn(ctx) })
 		case 'e':
@@ -638,6 +653,7 @@ func (w *Workspace) homeIn() homeIn {
 	if chat := w.v2LiveChat(); chat.Live {
 		in.leading = providerWorker(chat.Provider)
 	}
+	in.crashAsk = w.crashAskNow()
 	return in
 }
 
@@ -658,7 +674,9 @@ const askCells = 160
 func homeKeyShown(b vm.Board, p homePrimary, r rune) bool {
 	switch r {
 	case 't':
-		return p.kind == "telemetry"
+		return p.kind == "telemetry" || p.kind == "crash"
+	case 'n':
+		return p.kind == "crash"
 	case 'g':
 		return p.kind == "" && b.NowLine.FromYouOK && homeSignIn(b)
 	case 'e':
@@ -724,6 +742,9 @@ func (w *Workspace) homeYes(ctx context.Context) {
 	case "telemetry":
 		ui.homeYesAt = now
 		w.chooseTelemetry(ctx, true)
+	case "crash":
+		ui.homeYesAt = now
+		w.chooseCrashReports(ctx, crashsend.ChoiceAlways)
 	case "manual":
 		ui.homeYesAt = now
 		w.runManualTurn(ctx, p.manual)

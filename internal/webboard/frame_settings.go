@@ -20,7 +20,9 @@ func (s *Server) settingsForFrame() *SettingsState {
 		return nil
 	}
 	if read.done == nil {
-		if s.ctx.Err() != nil {
+		s.frameMu.Lock()
+		if s.closed || s.ctx.Err() != nil {
+			s.frameMu.Unlock()
 			// Closing: no new store read starts.
 			state := read.state
 			s.settingsReadMu.Unlock()
@@ -31,9 +33,10 @@ func (s *Server) settingsForFrame() *SettingsState {
 		}
 		read.done = make(chan struct{})
 		// Only a frame build, which Close already counts, starts a read.
-		s.detached.Add(1)
+		s.startDetached()
+		s.frameMu.Unlock()
 		go func() {
-			defer s.detached.Done()
+			defer s.finishDetached()
 			s.refreshFrameSettings(read)
 		}()
 	}
@@ -68,6 +71,6 @@ func (s *Server) refreshFrameSettings(read *frameSettingsRead) {
 		close(read.done)
 		read.done = nil
 	}()
-	next := read.config.Source()
+	next := read.config.readState(s.ctx)
 	state = &next
 }

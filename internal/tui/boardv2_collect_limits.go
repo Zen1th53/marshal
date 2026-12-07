@@ -18,7 +18,7 @@ func buildV2Limits(in v2MarshalIn) []vm.ProviderLimits {
 	out := make([]vm.ProviderLimits, 0, len(v2ProviderOrder))
 	for _, name := range v2ProviderOrder {
 		p := in.provider(name)
-		q, read := in.Quotas[name]
+		q, read := in.quota(name)
 		l := providerLimits(name, q, read, in.Now)
 		l.Model, l.Reason = p.ModelID, p.Reason
 		switch p.State {
@@ -67,10 +67,14 @@ func limitRows(q usage.Quota, read bool) []vm.LimitRow {
 	var rows []vm.LimitRow
 	for _, win := range q.Windows {
 		family, kind := usage.SplitLabel(win.Label)
-		row := vm.LimitRow{Family: family, Window: usage.KindName(kind), PercentLeft: -1, ObservedAt: q.AsOf, Source: usage.SourceNotReported,
+		observed := win.ObservedAt
+		if observed.IsZero() && win.From == "" {
+			observed = q.AsOf
+		}
+		row := vm.LimitRow{Family: family, Window: usage.KindName(kind), PercentLeft: -1, ObservedAt: observed, Source: usage.SourceNotReported,
 			Label: win.Label, Duration: win.Duration}
 		if q.Known && reportedLimitWindow(win) {
-			row.PercentLeft, row.ResetsAt, row.Source = usageLeft(win), win.ResetsAt, q.Source()
+			row.PercentLeft, row.ResetsAt, row.Source = usageLeft(win), win.ResetsAt, firstNonEmpty(win.From, q.Source())
 			row.ExactLeft = &win.LeftPercent
 		} else if !q.Known {
 			row.Source = q.Source()
@@ -143,26 +147,20 @@ func (in v2MarshalIn) workerModelID(name string) string {
 	return firstNonEmpty(in.Providers[name].Model, in.Quotas[name].Model, in.Current[name])
 }
 
-// modelBinding is the window that decides whether a provider can run model:
-// the model's tightest known window, or, when no window can be placed for
-// that model, the provider's tightest — the rule dispatch applies
-// (app.MarshalService.ModelQuotaLeft falls back to QuotaLeft the same way).
-// Windows that have reset by now never decide it.
+// modelBinding uses the applicable model windows whenever the quota
+// identifies them, including when those windows have already reset.
 func modelBinding(q usage.Quota, model string, now time.Time) (usage.Window, bool) {
-	if win, ok := q.ModelBindingAt(model, now); ok {
-		return win, true
+	if _, matched := q.ModelWindows(model); matched {
+		return q.ModelBindingAt(model, now)
 	}
 	return q.BindingAt(now)
 }
 
-// modelQuota is q with only the windows that limit model, when its model
-// binding can be placed (the rule modelBinding applies); q otherwise. The
-// Workers row's "wk N%" and the readiness check read it, so a spent family
-// the workers do not run is not shown as their weekly figure.
+// modelQuota narrows a quota to the windows that apply to the model, even
+// if the currently reported windows for that model have reset.
 func modelQuota(q usage.Quota, model string) usage.Quota {
-	if _, ok := q.ModelBinding(model); !ok {
-		return q
+	if windows, matched := q.ModelWindows(model); matched {
+		q.Windows = windows
 	}
-	q.Windows, _ = q.ModelWindows(model)
 	return q
 }

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/google/uuid"
 	"os"
@@ -289,9 +290,16 @@ func (am *ApprovalManager) Deny(approvalID, decider, reason string, now time.Tim
 // has elapsed to EXPIRED. If another terminal transition or approval decision
 // already won, it returns the existing state unchanged with transitioned=false.
 func (am *ApprovalManager) Expire(approvalID string, now time.Time) (*RuntimeApproval, bool, error) {
-	am.mu.Lock()
+	return am.ExpireContext(context.Background(), approvalID, now)
+}
+
+// ExpireContext allows a caller to cancel while waiting for approval storage.
+func (am *ApprovalManager) ExpireContext(ctx context.Context, approvalID string, now time.Time) (*RuntimeApproval, bool, error) {
+	if err := am.lockContext(ctx); err != nil {
+		return nil, false, err
+	}
 	defer am.mu.Unlock()
-	unlock, err := am.lockStorage()
+	unlock, err := am.lockStorageContext(ctx)
 	if err != nil {
 		return nil, false, err
 	}
@@ -588,9 +596,16 @@ func (am *ApprovalManager) ValidateAndConsume(approvalID, currentActionDigest, c
 
 // GetApproval retrieves an approval by ID.
 func (am *ApprovalManager) GetApproval(approvalID string) (*RuntimeApproval, error) {
-	am.mu.Lock()
+	return am.GetApprovalContext(context.Background(), approvalID)
+}
+
+// GetApprovalContext allows a caller to cancel while waiting for approval storage.
+func (am *ApprovalManager) GetApprovalContext(ctx context.Context, approvalID string) (*RuntimeApproval, error) {
+	if err := am.lockContext(ctx); err != nil {
+		return nil, err
+	}
 	defer am.mu.Unlock()
-	unlock, err := am.lockStorage()
+	unlock, err := am.lockStorageContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -699,9 +714,36 @@ func (am *ApprovalManager) DenyContext(ctx context.Context, id, actor, reason st
 	return err
 }
 
+func waitApprovalLock(ctx context.Context, try func() (bool, error)) error {
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for ctx.Err() == nil {
+		if locked, err := try(); locked || err != nil {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+		case <-ticker.C:
+		}
+	}
+	return ctx.Err()
+}
+
+func (am *ApprovalManager) lockContext(ctx context.Context) error {
+	if ctx.Done() == nil {
+		am.mu.Lock()
+		return nil
+	}
+	return waitApprovalLock(ctx, func() (bool, error) { return am.mu.TryLock(), nil })
+}
+
 // Serialize file decisions across Runtime instances, then refresh under the
 // lock so a second process cannot decide or consume a cached pending record.
 func (am *ApprovalManager) lockStorage() (func(), error) {
+	return am.lockStorageContext(context.Background())
+}
+
+func (am *ApprovalManager) lockStorageContext(ctx context.Context) (func(), error) {
 	if am.dir == "" {
 		return func() {}, nil
 	}
@@ -709,7 +751,18 @@ func (am *ApprovalManager) lockStorage() (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX); err != nil {
+	if ctx.Done() == nil {
+		err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX)
+	} else {
+		err = waitApprovalLock(ctx, func() (bool, error) {
+			err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+			if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EINTR) {
+				return false, nil
+			}
+			return err == nil, err
+		})
+	}
+	if err != nil {
 		file.Close()
 		return nil, err
 	}

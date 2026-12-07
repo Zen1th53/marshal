@@ -1,11 +1,13 @@
 """Exercise the real installer with local release fixtures and an isolated PATH and HOME."""
 import hashlib
 import pathlib
+import re
 import shutil
 import subprocess
 import tarfile
 import tempfile
 import unittest
+import urllib.parse
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -166,6 +168,63 @@ esac''')
         self.assertIn("No coding agent found", out)
         out, _, _ = self.install(None, ("git", "tmux", "claude", "codex"))
         self.assertIn("Coding agents: claude codex", out)
+
+
+class InstallFailureTests(unittest.TestCase):
+    """A failed install prints a prefilled issue link with only uname, the tag and the step."""
+
+    def fail_install(self, version="v0.0.5", curl_exit=22):
+        directory = tempfile.mkdtemp(prefix="marshal-install-fail-")
+        self.addCleanup(shutil.rmtree, directory, True)
+        root = pathlib.Path(directory)
+        home = root / "home-of-someone"
+        home.mkdir()
+        commands = root / "commands"
+        commands.mkdir()
+        for name in ("tar", "gzip", "install", "sha256sum", "mktemp", "rm", "grep", "mkdir", "sed", "head"):
+            (commands / name).symlink_to(shutil.which(name))
+        for name, body in (("uname", 'case "$1" in -s) echo Linux;; -m) echo x86_64;; esac'),
+                           ("curl", f"exit {curl_exit}")):
+            (commands / name).write_text("#!/bin/sh\n" + body + "\n")
+            (commands / name).chmod(0o755)
+        environment = {"PATH": str(commands), "HOME": str(home), "MARSHAL_INSTALL_NONINTERACTIVE": "1",
+                       "MARSHAL_INSTALL_DIR": str(root / "installed")}
+        if version is not None:
+            environment["MARSHAL_VERSION"] = version
+        result = subprocess.run(["/bin/sh", str(ROOT / "install.sh")], env=environment,
+                                capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        links = [line.strip() for line in result.stderr.splitlines() if "issues/new?" in line]
+        self.assertEqual(len(links), 1, result.stderr)
+        self.assertNotIn(str(home), links[0])
+        self.assertNotIn("someone", links[0])
+        return result.stderr, links[0]
+
+    def test_download_failure_prints_a_prefilled_issue_link(self):
+        out, link = self.fail_install()
+        self.assertIn("could not download marshal_0.0.5_linux_amd64.tar.gz", out)
+        self.assertTrue(link.startswith("https://github.com/Zen1th53/marshal/issues/new?template=bug_report.yml&labels=bug&"), link)
+        self.assertIn("environment=Linux%20x86_64", link)
+        self.assertIn("version=v0.0.5", link)
+        self.assertIn("step%3A%20download%20", link)
+        # Every prefilled key is a field of the bug form; GitHub drops others.
+        form = (ROOT / ".github" / "ISSUE_TEMPLATE" / "bug_report.yml").read_text(encoding="utf-8")
+        ids = set(re.findall(r"(?m)^    id: (\S+)$", form))
+        keys = set(urllib.parse.parse_qs(urllib.parse.urlsplit(link).query)) - {"template", "labels", "title"}
+        self.assertTrue(keys and keys <= ids, (keys, ids))
+
+    def test_unresolved_release_names_latest(self):
+        out, link = self.fail_install(version=None)
+        self.assertIn("could not resolve the latest release", out)
+        self.assertIn("version=latest", link)
+        self.assertIn("step%3A%20resolve%20release%20", link)
+
+    def test_a_hostile_version_cannot_change_the_link(self):
+        _, link = self.fail_install(version='v1"&title=x <script>/' + "a" * 100)
+        self.assertEqual(link.count("&title="), 1, link)
+        self.assertNotIn("<", link)
+        self.assertNotIn('"', link)
+        self.assertNotIn("a" * 70, link)
 
 
 if __name__ == "__main__":

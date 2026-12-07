@@ -263,7 +263,7 @@ func TestCodexPlanPrecedence(t *testing.T) {
 		home := t.TempDir()
 		writeCodexAuth(t, home, "dev@example.com", "plus", "2026-11-26T00:00:00Z", time.Date(2026, 11, 26, 0, 0, 0, 0, time.UTC))
 		placeRollout(t, home, day(5), rolloutLine(day(5), 10, day(5).Add(time.Hour), "free"))
-		if err := RefreshCodexLimits(context.Background(), home, at); err != nil {
+		if _, err := RefreshCodexLimits(context.Background(), home, at); err != nil {
 			t.Fatal(err)
 		}
 		if q := ReadCodexLimits(at, home); q.Plan != "Pro" || !q.PlanAsOf.Equal(at) {
@@ -318,7 +318,7 @@ func TestRefreshCodexLimitsCachesPlanOnly(t *testing.T) {
 	})
 	home := t.TempDir()
 	writeCodexAuth(t, home, "developer@example.com", "plus", nil, now.Add(-time.Hour))
-	if err := RefreshCodexLimits(context.Background(), home, now); err != nil {
+	if _, err := RefreshCodexLimits(context.Background(), home, now); err != nil {
 		t.Fatal(err)
 	}
 	abs, _ := codexHomeDir(home)
@@ -393,11 +393,11 @@ func TestReadClaudeAccountPlan(t *testing.T) {
 		return path
 	}
 	fetched := now.Add(-time.Hour).Truncate(time.Millisecond)
-	account := map[string]any{"emailAddress": "fixture@example.invalid", "planDisplayName": "Max",
+	account := map[string]any{"emailAddress": "fixture@example.com", "planDisplayName": "Max",
 		"organizationType": "claude_pro", "organizationRateLimitTier": "default_claude_max_20x",
 		"profileFetchedAt": fetched.UnixMilli(), "displayName": "Fixture Person", "organizationName": "Fixture Org"}
 	path := write(t, map[string]any{"oauthAccount": account})
-	if email, plan, at := readClaudeAccount(path); email != "fix…@example.invalid" || plan != "Max" || !at.Equal(fetched) {
+	if email, plan, at := readClaudeAccount(path); email != "fix…@example.com" || plan != "Max" || !at.Equal(fetched) {
 		t.Fatalf("account = %q %q %v", email, plan, at)
 	}
 	delete(account, "planDisplayName")
@@ -416,10 +416,10 @@ func TestReadClaudeAccountPlan(t *testing.T) {
 	// and the quota still names the plan and the masked email.
 	account["planDisplayName"] = "Max"
 	file := write(t, map[string]any{"oauthAccount": account})
-	events := filepath.Join(t.TempDir(), "claude-rate-limit.json")
+	events := filepath.Join(t.TempDir(), "private", "claude-rate-limit.json")
 	recordClaudeRateLimitAt([]byte(fmt.Sprintf(`{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":{"utilization":0.4,"resetsAt":%d}}}}`, now.Add(time.Hour).Unix())), now.Add(-time.Minute), events)
 	q := readClaudeWithEvents(now, file, events)
-	if !q.Known || q.Plan != "Max" || q.Email != "fix…@example.invalid" {
+	if !q.Known || q.Plan != "Max" || q.Email != "fix…@example.com" {
 		t.Fatalf("quota = %+v", q)
 	}
 	assertNoString(t, reflect.ValueOf(q), "fixture@", "Fixture Person", "Fixture Org")

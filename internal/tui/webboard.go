@@ -250,8 +250,9 @@ func (w *Workspace) webBoardServer() (*webboard.Server, error) {
 	if rt != nil {
 		srv.ConfigureMemory(w.webMemorySource())
 	}
+	srv.ConfigureReport(w.webReportSource())
 	if st != nil {
-		if err := srv.ConfigureSettings(webboard.SettingsConfig{Source: w.webSettingsState, Store: st, CurrentStore: func() *store.Store { w.mu.RLock(); defer w.mu.RUnlock(); return w.store }, Reconcile: w.reconcileWebRequests, ManualArchitectureLink: w.webManualArchitectureLink}); err != nil {
+		if err := srv.ConfigureSettings(webboard.SettingsConfig{SourceContext: w.webSettingsStateContext, Store: st, CurrentStore: func() *store.Store { w.mu.RLock(); defer w.mu.RUnlock(); return w.store }, Reconcile: w.reconcileWebRequests, ManualArchitectureLink: w.webManualArchitectureLink}); err != nil {
 			srv.Close()
 			return nil, err
 		}

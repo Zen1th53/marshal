@@ -149,6 +149,16 @@ func modelSlug(model string) string {
 	return m
 }
 
+// HasModelSpecificWindows reports whether the model has a family or a
+// named bucket of its own, including when its figures have reset.
+func (q Quota) HasModelSpecificWindows(model string) bool {
+	windows, matched := q.ModelWindows(model)
+	if q.grouped() {
+		return matched
+	}
+	return len(windows) > 0 && windows[0].LimitID != ""
+}
+
 // ModelBinding is the known window closest to its limit among the windows
 // that limit model, as Binding is for every window. ok is false when the
 // quota is not known, no window limits model, or none of those is known.

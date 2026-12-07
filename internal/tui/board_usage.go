@@ -47,9 +47,7 @@ func (w *Workspace) startUsage(ctx context.Context) {
 		if w.runtime != nil {
 			root = w.runtime.ProjectRoot()
 		}
-		w.SetPollingService(app.NewQuotaPollingService(root))
-		w.polling.Start(w.workers.bind(ctx))
-		w.startBackground(ctx, w.observePolling)
+		w.startQuotaPolling(ctx, app.NewQuotaPollingService(root))
 		return
 	}
 	if every <= 0 {
@@ -74,6 +72,15 @@ func (w *Workspace) startUsage(ctx context.Context) {
 			}
 		}
 	}()
+}
+
+func (w *Workspace) startQuotaPolling(ctx context.Context, service *app.PollingService) {
+	w.SetPollingService(service)
+	w.startBackground(ctx, func(ctx context.Context) {
+		service.Start(ctx)
+		defer service.Stop()
+		w.observePolling(ctx)
+	})
 }
 
 // readUsage is the launch check's direct reading if the poller has no snapshot.

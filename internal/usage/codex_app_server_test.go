@@ -2,16 +2,16 @@ package usage
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"math"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
-	"syscall"
+	"runtime"
 	"testing"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/testutil/processcheck"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 func fakeCodexAppServer(t *testing.T, body string) {
@@ -44,12 +44,15 @@ esac
 
 func TestCodexAppServerBucketsAndShutdown(t *testing.T) {
 	home := t.TempDir()
+	server := processcheck.NewLifetimePipe(t, "Codex app-server")
 	t.Setenv("CODEX_HOME", t.TempDir())
 	t.Setenv("EXPECTED_CODEX_HOME", home)
+	t.Setenv("SERVER_LIFETIME_PIPE", server.Path)
 	short, long := now.Add(time.Hour), now.Add(7*24*time.Hour)
 	fakeCodexAppServer(t, fmt.Sprintf(`
 [ "$CODEX_HOME" = "$EXPECTED_CODEX_HOME" ] || exit 14
-printf '%%s\n' "$$" > "$CODEX_HOME/server.pid"
+exec 3>"$SERVER_LIFETIME_PIPE"
+printf x >&3
 printf '%%s\n' '{"method":"account/rateLimits/updated","params":{"rateLimits":{}}}'
 printf '%%s\n' '{"id":2,"method":"server/request","params":{}}'
 printf '%%s\n' '{"id":2,"result":{"accountId":"provider-account-id","rateLimits":{"limitId":"codex","primary":{"usedPercent":20,"windowDurationMins":300,"resetsAt":%d},"secondary":{"usedPercent":30,"windowDurationMins":10080,"resetsAt":%d}},"rateLimitsByLimitId":{"special":{"limitName":"Special model","primary":{"usedPercent":99.1,"windowDurationMins":60,"resetsAt":%d}},"codex":{"primary":{"usedPercent":25,"windowDurationMins":300,"resetsAt":%d}}}}}'
@@ -67,7 +70,7 @@ exec /bin/sleep 30
 	want := []Window{
 		{Label: "5h", LeftPercent: 75, Duration: 5 * time.Hour, ResetsAt: short},
 		{Label: "wk", LeftPercent: 70, Duration: 7 * 24 * time.Hour, ResetsAt: long},
-		{Label: "Special model · 60m", LeftPercent: 0.9, Duration: time.Hour, ResetsAt: short},
+		{Label: "Other Codex limit · 60m", LeftPercent: 0.9, Duration: time.Hour, ResetsAt: short},
 	}
 	if len(q.Windows) != len(want) {
 		t.Fatalf("buckets = %+v, want %+v", q.Windows, want)
@@ -82,17 +85,13 @@ exec /bin/sleep 30
 	if win, ok := q.ModelBinding("gpt-5.5-codex"); !ok || win.LeftPercent != 70 || win.LimitID != "" {
 		t.Fatalf("gpt-5.5-codex binds %+v %v, want the main bucket's weekly 70%%, not the Special model bucket", win, ok)
 	}
-	data, err := os.ReadFile(filepath.Join(home, "server.pid"))
-	if err != nil {
-		t.Fatal(err)
+	server.WaitStarted(t, 0)
+	var shutdownWait time.Duration
+	if workerlaunch.OSConfinement && runtime.GOOS == "linux" {
+		// Wait reaps bubblewrap. The namespace processes can still be exiting.
+		shutdownWait = time.Second
 	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
-		t.Fatalf("server still exists after the read: %v", err)
-	}
+	server.WaitExited(t, shutdownWait)
 }
 
 func TestCodexAppServerAcceptsLegacyView(t *testing.T) {

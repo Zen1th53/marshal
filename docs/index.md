@@ -84,6 +84,7 @@ existing binary.
 - [Memory and MCP](memory-and-mcp.md)
 - [Configuration](configuration.md)
 - [Telemetry](telemetry.md)
+- [Problem reports and crash reports](bug-reports.md)
 - [FAQ](faq.md)
 - [Troubleshooting](troubleshooting.md)
 - [Upgrading](upgrading.md)

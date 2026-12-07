@@ -358,6 +358,15 @@ func (w *MCPService) ProjectContract(ctx context.Context, l MCPLaunch, method st
 			}
 		}
 		accepted, err := w.store.ReadAcceptedProjectContract(ctx, w.runtime.ProjectContractBinding())
+		if errors.Is(err, projectcontext.ErrReviewPending) && method == "project_contract_read" && args.Cursor == "" && args.After == "" {
+			manual, modeErr := w.runtime.ManualWorkMode(ctx)
+			if modeErr != nil {
+				return nil, modeErr
+			}
+			if manual {
+				return w.manualPlanningContext(ownerContext)
+			}
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -371,6 +380,40 @@ func (w *MCPService) ProjectContract(ctx context.Context, l MCPLaunch, method st
 	default:
 		return nil, errors.New("unknown project contract method")
 	}
+}
+
+// manualPlanningContext is a read of optional planning material. It grants
+// no admission to an Auto plan and works before any planning stage has run.
+func (w *MCPService) manualPlanningContext(ctx context.Context) (json.RawMessage, error) {
+	reply := struct {
+		State        string          `json:"state"`
+		GoalID       string          `json:"goal_id,omitempty"`
+		GoalRevision int64           `json:"goal_revision,omitempty"`
+		Architecture json.RawMessage `json:"architecture,omitempty"`
+		Next         string          `json:"next"`
+	}{
+		State: "manual",
+		Next:  "Manual stages run on the owner's request. An accepted architecture or project contract is optional.",
+	}
+	goal, err := w.runtime.ManualGoal(ctx)
+	if errors.Is(err, model.ErrGoalNotFound) {
+		return BoundedProjectContractJSON(reply)
+	}
+	if err != nil {
+		return nil, err
+	}
+	reply.GoalID, reply.GoalRevision = goal.ID, goal.Revision
+	reply.Architecture, err = w.runtime.manualAcceptedArchitecture(goal)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := BoundedProjectContractJSON(reply)
+	if !errors.Is(err, projectcontext.ErrBudget) {
+		return raw, err
+	}
+	reply.Architecture = nil
+	reply.Next += " The accepted Manual architecture is available on the Board."
+	return BoundedProjectContractJSON(reply)
 }
 
 // ProjectContractReadPage preserves reference paging when the architecture fits.

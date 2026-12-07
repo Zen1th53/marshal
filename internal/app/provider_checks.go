@@ -3,12 +3,11 @@ package app
 import (
 	"bytes"
 	"context"
-	"errors"
 	"math/rand/v2"
 	"os/exec"
+	"regexp"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
@@ -25,10 +24,11 @@ const (
 // ProviderCheck holds metadata from the last background check and the newest
 // sign-in evidence observed by Marshal for the configured account.
 type ProviderCheck struct {
-	CheckedAt time.Time
-	Installed bool
-	Version   string
-	Auth      ProviderAuthObservation
+	CheckedAt   time.Time
+	Installed   bool
+	Version     string
+	Auth        ProviderAuthObservation
+	SignedOutAt time.Time
 }
 
 type providerCheckKey struct {
@@ -47,6 +47,8 @@ type providerCheck struct {
 	wake          chan struct{}
 	snapshot      ProviderCheck
 	evidence      ProviderAuthObservation
+	lastAuth      ProviderAuthObservation
+	signedOutAt   time.Time
 	signInPending bool
 	retry         time.Duration
 }
@@ -108,6 +110,12 @@ func (check *providerCheck) finish(snapshot ProviderCheck, transient bool, jitte
 	check.mu.Lock()
 	defer check.mu.Unlock()
 	check.snapshot = snapshot
+	if snapshot.Auth.Status == AuthStatusSignedIn || snapshot.Auth.Status == AuthStatusNotSignedIn {
+		check.lastAuth = snapshot.Auth
+	}
+	if snapshot.Auth.Status == AuthStatusNotSignedIn && snapshot.Auth.ObservedAt.After(check.signedOutAt) {
+		check.signedOutAt = snapshot.Auth.ObservedAt
+	}
 	if snapshot.Auth.Status == AuthStatusSignedIn && !snapshot.Auth.ObservedAt.Before(check.evidence.ObservedAt) {
 		check.evidence = ProviderAuthObservation{}
 	}
@@ -126,6 +134,9 @@ func (check *providerCheck) signal(provider string, status ProviderAuthStatus, s
 	defer check.mu.Unlock()
 	if status == AuthStatusNotSignedIn && check.evidence.Status == status {
 		return
+	}
+	if status == AuthStatusNotSignedIn {
+		check.signedOutAt = now
 	}
 	if status != "" {
 		check.evidence = ProviderAuthObservation{Provider: provider, Status: status, Source: source, ObservedAt: now}
@@ -157,9 +168,13 @@ func (r *Runtime) ProviderCheckSnapshot(provider string) ProviderCheck {
 	check.mu.RLock()
 	defer check.mu.RUnlock()
 	row := check.snapshot
-	evidence := check.evidence
-	if !evidence.ObservedAt.IsZero() && (evidence.ObservedAt.After(row.Auth.ObservedAt) || row.Auth.Status == AuthStatusTimeout || row.Auth.Status == AuthStatusError) {
-		row.Auth = evidence
+	row.SignedOutAt = check.signedOutAt
+	if !check.lastAuth.ObservedAt.IsZero() {
+		row.Auth = check.lastAuth
+	}
+	if check.evidence.ObservedAt.After(row.Auth.ObservedAt) || (!check.evidence.ObservedAt.IsZero() &&
+		(row.Auth.Status == AuthStatusTimeout || row.Auth.Status == AuthStatusError)) {
+		row.Auth = check.evidence
 	}
 	return row
 }
@@ -216,7 +231,7 @@ func readProviderCheck(ctx context.Context, root string, key providerCheckKey) (
 	out, err := providerMetadataOutput(cmdCtx, root, key, binary, "--version")
 	cancel()
 	if err == nil {
-		row.Version = strings.TrimSpace(strings.SplitN(out, "\n", 2)[0])
+		row.Version = checkedProviderVersion(out)
 	}
 	transient := row.Version == ""
 	if key.provider == "codex" {
@@ -227,33 +242,35 @@ func readProviderCheck(ctx context.Context, root string, key providerCheckKey) (
 	return row, transient
 }
 
+// Known CLI decorations are allowed around a bounded version number.
+var providerVersionLine = regexp.MustCompile(`^(codex-cli )?v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?( \(Claude Code\))?$`)
+
+func checkedProviderVersion(output string) string {
+	for _, line := range strings.Split(output, "\n") {
+		line = strings.TrimSpace(line)
+		if len(line) <= 80 && providerVersionLine.MatchString(line) {
+			return line
+		}
+	}
+	return ""
+}
+
 // Metadata output is bounded even if a CLI writes without limit or leaves
 // its pipes open in a child process.
 func providerMetadataOutput(ctx context.Context, root string, key providerCheckKey, binary string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, binary, args...)
 	cmd.Dir = root
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error {
-		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		if errors.Is(err, syscall.ESRCH) {
-			return nil
-		}
-		return err
-	}
 	cmd.WaitDelay = 50 * time.Millisecond
 	cmd.Env = append(cmd.Environ(), "NO_COLOR=1")
 	if key.provider == "codex" && key.home != "" {
 		cmd.Env = append(cmd.Env, "CODEX_HOME="+key.home)
 	}
 	var output providerMetadataBuffer
-	cmd.Stdout, cmd.Stderr = &output, &output
-	err := workerlaunch.Run(cmd)
-	if err != nil && cmd.Process != nil {
-		// Any failure, not only ErrWaitDelay: when the CLI exits non-zero
-		// while a child still holds its pipes, Wait reports the exit and
-		// the child would outlive the read.
-		_ = cmd.Cancel()
+	cmd.Stdout = &output
+	if len(args) > 0 && args[0] != "--version" {
+		cmd.Stderr = &output
 	}
+	err := workerlaunch.RunProviderProbe(cmd)
 	return output.buf.String(), err
 }
 

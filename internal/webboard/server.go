@@ -73,10 +73,11 @@ type Server struct {
 	sink   Sink
 	// actKey signs the action tokens; epoch counts the actions taken, so a
 	// token works once.
-	actKey       []byte
-	actMu        sync.Mutex
-	settings     settingsPointer
-	commandSpent map[string]int64
+	actKey             []byte
+	actMu              sync.Mutex
+	settingsGeneration uint64
+	settings           settingsPointer
+	commandSpent       map[string]int64
 	// settingsTokens caches minted settings action tokens by binding.
 	settingsTokMu  sync.Mutex
 	settingsTokens map[string]cachedSettingsToken
@@ -85,6 +86,10 @@ type Server struct {
 	architecture   architecturePointer
 	memory         memoryPointer
 	limitsRefresh  limitsRefreshPointer
+	// report builds the Settings view's problem report; reportBusy lets
+	// one build run at a time.
+	report     reportPointer
+	reportBusy sync.Mutex
 
 	listener net.Listener
 	http     *http.Server
@@ -106,9 +111,9 @@ type Server struct {
 	settingsReadMu sync.Mutex
 	settingsRead   *frameSettingsRead
 
-	// detached counts the frame builds and settings reads that run off a
-	// request; Close waits for them, bounded, so no Source call outlives it.
-	detached sync.WaitGroup
+	// frameMu guards detached frame and settings work and its completion.
+	detached     int
+	detachedDone chan struct{}
 
 	subMu   sync.Mutex
 	subs    map[chan struct{}]struct{}
@@ -190,31 +195,45 @@ func (s *Server) Close() {
 		return
 	}
 	s.closeOnce.Do(func() {
-		s.actMu.Lock()
 		s.cancel()
-		s.actMu.Unlock()
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		_ = s.http.Shutdown(ctx)
-		_ = s.listener.Close()
-		<-s.done
-		// After this no frame build starts (frame checks closed under
-		// frameMu), and a settings read starts only inside a build.
 		s.frameMu.Lock()
 		s.closed = true
+		joined := s.detachedDone
 		s.frameMu.Unlock()
-		joined := make(chan struct{})
-		go func() {
-			s.detached.Wait()
-			close(joined)
-		}()
-		timer := time.NewTimer(closeJoinWait)
-		defer timer.Stop()
-		select {
-		case <-joined:
-		case <-timer.C:
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if err := s.http.Shutdown(ctx); err != nil {
+			_ = s.http.Close()
+		}
+		_ = s.listener.Close()
+		<-s.done
+		if joined != nil {
+			timer := time.NewTimer(closeJoinWait)
+			defer timer.Stop()
+			select {
+			case <-joined:
+			case <-timer.C:
+			}
 		}
 	})
+}
+
+// startDetached requires frameMu and a live server.
+func (s *Server) startDetached() {
+	if s.detached == 0 {
+		s.detachedDone = make(chan struct{})
+	}
+	s.detached++
+}
+
+func (s *Server) finishDetached() {
+	s.frameMu.Lock()
+	defer s.frameMu.Unlock()
+	s.detached--
+	if s.detached == 0 {
+		close(s.detachedDone)
+		s.detachedDone = nil
+	}
 }
 
 // closeJoinWait bounds how long Close waits for a frame build or settings
@@ -391,7 +410,7 @@ func (s *Server) Handler() http.Handler {
 			s.serveFile(w, f.name, f.contentType)
 			return
 		}
-		if q.URL.Path != "/api/architecture" && q.URL.Path != "/api/board" && q.URL.Path != "/api/events" && q.URL.Path != "/api/details" && q.URL.Path != "/api/details/page" && q.URL.Path != "/api/memory" && q.URL.Path != "/api/memory/record" {
+		if q.URL.Path != "/api/architecture" && q.URL.Path != "/api/board" && q.URL.Path != "/api/events" && q.URL.Path != "/api/details" && q.URL.Path != "/api/details/page" && q.URL.Path != "/api/memory" && q.URL.Path != "/api/memory/record" && q.URL.Path != "/api/report" {
 			deny(w, http.StatusNotFound, "Not found.")
 			return
 		}
@@ -410,6 +429,10 @@ func (s *Server) Handler() http.Handler {
 		}
 		if q.URL.Path == "/api/memory/record" {
 			s.serveMemoryRecord(w, q)
+			return
+		}
+		if q.URL.Path == "/api/report" {
+			s.serveReport(w, q)
 			return
 		}
 		if q.URL.Path == "/api/events" {
@@ -465,9 +488,9 @@ func (s *Server) frame(ctx context.Context) ([]byte, uint64, error) {
 		if s.frameBuild == nil {
 			s.frameBuild = &frameBuild{done: make(chan struct{})}
 			build, revision, epoch := s.frameBuild, s.frameRev, s.epoch
-			s.detached.Add(1)
+			s.startDetached()
 			go func() {
-				defer s.detached.Done()
+				defer s.finishDetached()
 				s.refreshFrame(build, revision, epoch)
 			}()
 		}

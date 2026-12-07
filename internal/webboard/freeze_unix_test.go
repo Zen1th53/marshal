@@ -10,14 +10,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
-	"syscall"
 	"testing"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/testutil/processcheck"
 	"github.com/Zen1th53/marshal/internal/usage"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
@@ -25,11 +23,18 @@ import (
 func TestHungProviderAndBusySQLiteDoNotFreezeBoard(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
-	pidFile := filepath.Join(dir, "pids")
+	provider := processcheck.NewLifetimePipe(t, "hung provider")
+	child := processcheck.NewLifetimePipe(t, "hung provider child")
 	binary := filepath.Join(dir, "provider")
 	if err := os.WriteFile(binary, []byte(`#!/bin/sh
-/bin/sleep 300 &
-printf '%s %s\n' "$$" "$!" > "$1"
+set -eu
+(
+  exec 3>"$2"
+  printf x >&3
+  exec /bin/sleep 30
+) &
+exec 3>"$1"
+printf x >&3
 wait
 `), 0o700); err != nil {
 		t.Fatal(err)
@@ -42,7 +47,7 @@ wait
 		Now: func() time.Time { return now },
 		QuotaJobs: []app.QuotaJob{
 			{Provider: "agy", Every: time.Hour, Timeout: deadline, Read: func(ctx context.Context, _ time.Time) usage.Quota {
-				_, err := workerlaunch.ReadProvider(ctx, nil, true, binary, pidFile)
+				_, err := workerlaunch.ReadProvider(ctx, nil, true, binary, provider.Path, child.Path)
 				finished <- err
 				return usage.Quota{}
 			}},
@@ -107,13 +112,8 @@ wait
 	began := time.Now()
 	poller.Start(t.Context())
 	defer poller.Stop()
-	group, child := freezeProviderPIDs(t, pidFile)
-	cleanupGroup := true
-	t.Cleanup(func() {
-		if cleanupGroup {
-			_ = syscall.Kill(-group, syscall.SIGKILL)
-		}
-	})
+	provider.WaitStarted(t, time.Second)
+	child.WaitStarted(t, time.Second)
 	_, stream := openStream(t, h.s, h.s.token)
 	var frame Frame
 	first, ok := nextBoard(t, stream, time.Second)
@@ -167,10 +167,8 @@ wait
 	case <-time.After(deadline + time.Second):
 		t.Fatal("inherited provider pipe prevented the read from returning")
 	}
-	for _, pid := range []int{group, child} {
-		waitFreezeProcessGone(t, pid)
-	}
-	cleanupGroup = false
+	provider.WaitExited(t, time.Second)
+	child.WaitExited(t, time.Second)
 }
 
 func freezeFrameHasClaude(frame Frame) bool {
@@ -180,38 +178,4 @@ func freezeFrameHasClaude(frame Frame) bool {
 		}
 	}
 	return false
-}
-
-func freezeProviderPIDs(t *testing.T, path string) (int, int) {
-	t.Helper()
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		raw, _ := os.ReadFile(path)
-		if parts := strings.Fields(string(raw)); len(parts) == 2 && strings.HasSuffix(string(raw), "\n") {
-			parent, parentErr := strconv.Atoi(parts[0])
-			child, childErr := strconv.Atoi(parts[1])
-			if parentErr == nil && childErr == nil && parent > 1 && child > 1 {
-				return parent, child
-			}
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	t.Fatal("fake provider did not start")
-	return 0, 0
-}
-
-func waitFreezeProcessGone(t *testing.T, pid int) {
-	t.Helper()
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		if errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
-			return
-		}
-		// Linux may leave a killed orphan as a zombie until PID 1 reaps it.
-		if raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat"); err == nil && strings.Contains(string(raw), ") Z ") {
-			return
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	t.Fatalf("provider process %d survived the deadline", pid)
 }

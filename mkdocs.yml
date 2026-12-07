@@ -80,6 +80,7 @@ nav:
   - Memory and MCP: memory-and-mcp.md
   - Configuration: configuration.md
   - Telemetry: telemetry.md
+  - Problem reports: bug-reports.md
   - FAQ: faq.md
   - Upgrading: upgrading.md
   - Troubleshooting: troubleshooting.md

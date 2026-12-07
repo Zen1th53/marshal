@@ -55,3 +55,8 @@ context.frame.settingsActions.capabilities = caps.filter(c => c.target.id === 's
 assert.equal(vm.runInContext('retryTask(frame)',context),'');
 
 context.frame.settingsActions.capabilities = caps;
+
+vm.runInContext(script.slice(script.indexOf('  function commandQuestion('), script.indexOf('  function closeCommandPreview(')), context);
+context.frame.settings = {rows: [{key: 'crash-reports', help: 'Reports include the terminal and installed provider CLIs.'}]};
+context.crashChoice = {op: 'team/crash-reports.choose', target: {kind: 'team', id: 'crash-reports'}, payload: {value: 'always'}};
+assert.match(vm.runInContext('commandQuestion(crashChoice)', context), /terminal and installed provider CLIs/);

@@ -32,7 +32,7 @@ type QuotaJob struct {
 	// Refresh, when set, is a costlier read run only on an explicit
 	// refresh (RefreshLimits), never on the schedule; Read then picks up
 	// what it found.
-	Refresh func(context.Context, time.Time) error
+	Refresh func(context.Context, time.Time) (changed bool, err error)
 }
 
 func providerQuotaJobs(root string) []QuotaJob {
@@ -94,7 +94,7 @@ func providerQuotaJobsIn(root, userHome string) []QuotaJob {
 				// A home Marshal cannot tell apart from another (no user in
 				// its sign-in) is read only: app-server never starts there.
 				if h.Refresh {
-					codexJob.Refresh = func(ctx context.Context, now time.Time) error {
+					codexJob.Refresh = func(ctx context.Context, now time.Time) (bool, error) {
 						return usage.RefreshCodexLimits(ctx, h.Dir, now)
 					}
 				}
@@ -130,19 +130,22 @@ func (s *PollingService) runQuotaPoller(ctx context.Context, index int, job Quot
 	if job.Timeout <= 0 {
 		job.Timeout = fileQuotaTimeout
 	}
+	next := time.NewTimer(job.Every)
+	defer next.Stop()
+	s.readQuota(ctx, index, job)
 	for ctx.Err() == nil {
-		next := time.NewTimer(job.Every)
-		s.readQuota(ctx, index, job)
 		select {
 		case <-ctx.Done():
-			next.Stop()
 			return
 		case <-next.C:
+			next.Reset(job.Every)
+			s.readQuota(ctx, index, job)
 		case <-s.kicks[index]:
-			// An explicit refresh runs here, on the account's own poller,
-			// so it never overlaps this account's reads and Stop joins it.
-			next.Stop()
-			s.refreshQuota(ctx, job)
+			// Refresh and periodic reads share one account's poller. A
+			// throttled refresh leaves the periodic schedule alone.
+			if s.refreshQuota(ctx, job) {
+				s.readQuota(ctx, index, job)
+			}
 		}
 	}
 }
@@ -165,10 +168,11 @@ func (s *PollingService) RefreshLimits() {
 	}
 }
 
-func (s *PollingService) refreshQuota(ctx context.Context, job QuotaJob) {
+func (s *PollingService) refreshQuota(ctx context.Context, job QuotaJob) bool {
 	refreshCtx, cancel := context.WithTimeout(ctx, codexRefreshTimeout)
 	defer cancel()
-	_ = job.Refresh(refreshCtx, s.now())
+	changed, _ := job.Refresh(refreshCtx, s.now())
+	return changed
 }
 
 func (s *PollingService) readQuota(ctx context.Context, index int, job QuotaJob) {

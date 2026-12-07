@@ -38,7 +38,29 @@ func codexHomeDir(codexHome string) (string, error) {
 	if err != nil {
 		return "", errors.New("Codex home could not be resolved")
 	}
-	return home, nil
+	return resolveCodexHome(home)
+}
+
+func resolveCodexHome(home string) (string, error) {
+	resolved, err := filepath.EvalSymlinks(home)
+	if err == nil {
+		return resolved, nil
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		if target, readErr := os.Readlink(home); readErr == nil {
+			if !filepath.IsAbs(target) {
+				target = filepath.Join(filepath.Dir(home), target)
+			}
+			return resolveCodexHome(target)
+		}
+		parent := filepath.Dir(home)
+		if parent != home {
+			resolvedParent, err := resolveCodexHome(parent)
+			return filepath.Join(resolvedParent, filepath.Base(home)), err
+		}
+		return home, nil
+	}
+	return "", errors.New("Codex home could not be resolved")
 }
 
 // fetchCodexRateLimits starts `codex app-server` for one Codex home and asks
@@ -209,8 +231,8 @@ func (r codexRateLimitsResponse) windows(now time.Time) ([]Window, bool, string)
 		if bucket.Secondary == nil {
 			bucket.Secondary = legacy.Secondary
 		}
-		if bucket.LimitName == "" {
-			bucket.LimitName = legacy.LimitName
+		if bucket.NormalModelSlug == "" {
+			bucket.NormalModelSlug = legacy.NormalModelSlug
 		}
 		buckets[id] = bucket
 	}
@@ -219,24 +241,21 @@ func (r codexRateLimitsResponse) windows(now time.Time) ([]Window, bool, string)
 	reason := ReasonNotReported
 	for _, id := range slices.Sorted(maps.Keys(buckets)) {
 		bucket := buckets[id]
-		name := ""
-		if id != "codex" {
-			name = strings.TrimSpace(bucket.LimitName)
-			if name == "" {
-				name = id
-			}
-		}
+
 		for i, raw := range []*codexAppRateWindow{bucket.Primary, bucket.Secondary} {
 			if raw == nil {
 				continue
 			}
 			label := []string{"primary", "secondary"}[i]
 			window, why := raw.window(now, label)
-			if name != "" {
-				// A named bucket keeps its identity: it limits only the
-				// model it names, never Codex as a whole.
-				window.Label = name + windowLabelSeparator + window.Label
-				window.LimitID, window.LimitModel = id, strings.TrimSpace(bucket.NormalModelSlug)
+			if id != "codex" {
+				window = codexNamedWindow(window, id, bucket.NormalModelSlug)
+			}
+			if why != "" && why != ReasonReset {
+				if reason == ReasonNotReported {
+					reason = why
+				}
+				continue
 			}
 			windows = append(windows, window)
 			known = known || window.Known()
@@ -249,6 +268,39 @@ func (r codexRateLimitsResponse) windows(now time.Time) ([]Window, bool, string)
 		reason = ""
 	}
 	return windows, known, reason
+}
+
+// Keep a safe identity for each bucket. Free-form names from the provider
+// may contain account data and are never used for labels.
+func codexNamedWindow(w Window, id, model string) Window {
+	name := "Other Codex limit"
+	if id == "codex_bengalfox" {
+		name = "GPT-5.3-Codex-Spark"
+		if model == "" {
+			model = "gpt-5.3-codex-spark"
+		}
+	}
+	if !safeCodexIdentifier(id) {
+		id = "other-" + codexDigest(id)
+	}
+	if !safeCodexIdentifier(model) {
+		model = ""
+	}
+	w.Label = name + windowLabelSeparator + w.Label
+	w.LimitID, w.LimitModel = id, model
+	return w
+}
+
+func safeCodexIdentifier(value string) bool {
+	if len(value) == 0 || len(value) > 64 {
+		return false
+	}
+	for _, c := range value {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == '.') {
+			return false
+		}
+	}
+	return true
 }
 
 func (r codexAppRateWindow) window(now time.Time, label string) (Window, string) {

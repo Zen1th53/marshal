@@ -5,6 +5,8 @@ package workerlaunch
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -25,5 +27,19 @@ printf '%s %s %s %s' "$TERM" "$CI" "$NO_COLOR" "$GIT_TERMINAL_PROMPT" >&2`)
 	out, err = ReadProvider(ctx, nil, true, "/bin/sh", "-c", `while :; do printf '%1024s' x; done`)
 	if !errors.Is(err, ErrProviderOutputLimit) || len(out) != providerOutputLimit || !strings.Contains(string(out), "x") {
 		t.Fatalf("output bound: bytes=%d err=%v", len(out), err)
+	}
+}
+
+func TestReadProviderCleansUpHelpersAfterSuccess(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "survived")
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if _, err := ReadProvider(ctx, nil, true, "/bin/sh", "-c",
+		`(/bin/sleep 0.1; : > "$1") </dev/null >/dev/null 2>&1 & exit 0`, "fixture", marker); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(250 * time.Millisecond)
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("helper survived successful provider read: %v", err)
 	}
 }

@@ -169,6 +169,22 @@ func scanFile(rel, path string) ([]site, error) {
 	return sites, nil
 }
 
+// Unknown flags can include O_CREAT or write access.
+func readOnlyOpenatFlags(expr ast.Expr) bool {
+	switch flags := expr.(type) {
+	case *ast.BinaryExpr:
+		return flags.Op == token.OR && readOnlyOpenatFlags(flags.X) && readOnlyOpenatFlags(flags.Y)
+	case *ast.ParenExpr:
+		return readOnlyOpenatFlags(flags.X)
+	case *ast.SelectorExpr:
+		switch flags.Sel.Name {
+		case "O_RDONLY", "O_PATH", "O_DIRECTORY", "O_NOFOLLOW", "O_CLOEXEC", "O_NONBLOCK", "O_NOCTTY":
+			return true
+		}
+	}
+	return false
+}
+
 func classify(call *ast.CallExpr, imports map[string]string, file string) string {
 	selector, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok {
@@ -195,7 +211,13 @@ func classify(call *ast.CallExpr, imports map[string]string, file string) string
 		if name == "Exec" || name == "ForkExec" || name == "StartProcess" {
 			return "program"
 		}
-		if name == "Renameat2" {
+		switch name {
+		case "Renameat", "Renameat2", "Unlinkat":
+			return "filesystem"
+		case "Openat":
+			if len(call.Args) > 2 && readOnlyOpenatFlags(call.Args[2]) {
+				return ""
+			}
 			return "filesystem"
 		}
 	case "os":

@@ -266,6 +266,9 @@ type Workspace struct {
 	manualModeSeen atomic.Bool
 	// v2m is the Board v2 Marshal collector's cache of off-paint probes.
 	v2m v2MarshalState
+	// crashAsk is the one-time automatic crash report question
+	// (crash_reports.go).
+	crashAsk crashAskState
 	// say carries what the operator types to the Marshal from the Board's
 	// composer into the chat.
 	say sayState
@@ -719,7 +722,7 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 			"/effort", "/ultra", "/marshal", "/backup", "/fingerprint", "/runtime", "/store", "/export",
 			"/blind", "/reinjection", "/alignment", "/optimization", "/verification", "/notify", "/diff", "/review",
 			"/codex", "/claude", "/opencode", "/agy", "/antigravity", "/mcp", "/plugin", "/plugins", "/apply", "/sessions", "/fork",
-			"/permission", "/continue", "/egress", "/roster", "/say", "/learning", "/memory-search", "/memory-stale", "/provenance", "/trust", "/fingerprints", "/playbooks", "/replay-index", "/approvals", "/approval", "/termination", "/context", "/update", "/?", "/exit",
+			"/permission", "/continue", "/egress", "/roster", "/say", "/learning", "/memory-search", "/memory-stale", "/provenance", "/trust", "/fingerprints", "/playbooks", "/replay-index", "/approvals", "/approval", "/termination", "/context", "/update", "/report", "/?", "/exit",
 			"/search", "/features", "/skill", "/skills", "/login", "/logout", "/help", "/quit",
 			"/view", "/focus", "/takeover", "/take-over", "/stop", "/task-model",
 		},
@@ -730,6 +733,7 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 	compCtx.Subcommands["/view"] = []string{"board", "classic", "chat", "focus", "side-by-side", "worker", "show", "hide", "follow", "readonly", "takeover"}
 	compCtx.Subcommands["/view show"] = []string{"codex", "claude", "opencode", "agy", "marshal"}
 	compCtx.Subcommands["/stop"] = []string{"all", "workers"}
+	compCtx.Subcommands["/report"] = []string{"g", "c", "f", "e", "--security"}
 	compCtx.Subcommands["/store"] = []string{"check", "counts"}
 	compCtx.Subcommands["/store check"] = []string{"quick", "full"}
 	compCtx.Subcommands["/mode"] = []string{"manual", "auto", "ultra"}

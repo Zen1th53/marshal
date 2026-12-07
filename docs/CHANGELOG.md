@@ -6,6 +6,13 @@
 
 - **Limits:** each account's plan and half-masked email (`dev…@example.com`), and every signed-in Codex home (`~/.codex-*`) with its own limits; the header and vitals show the account workers run with.
 
+## 0.6.5
+
+### Added
+
+- Build a scrubbed local problem report with `marshal report`, `/report` in the terminal Board, or **Settings → Report a problem** in the Web Board. Review it before sharing it yourself.
+- After the first crash, Marshal asks whether to send automatic crash reports. Choose **Always**, **This time**, or **Never**. Reports stay local when the cloud endpoint is off or `crash-reports` is set to `never`.
+
 ## 0.6.4
 
 ### Added
@@ -16,6 +23,7 @@
 ### Fixed
 
 - Reset windows, per-model Codex buckets, signed-out providers, Team card reasons, and the TUI host sampler.
+- **Manual:** make tasks works standalone; a stale architecture card offers a fresh draft; no unrequested reqs/design ticks.
 
 ## 0.6.3
 

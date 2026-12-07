@@ -11,14 +11,16 @@ import (
 // model of a provider, from the last local reading, and whether it is known.
 // For a provider with one limit per model family (agy) it is the family's
 // most-constrained known window; for any other provider the same figure as
-// providerLeft. A model no family covers is unknown, so the dispatcher keeps
-// its provider-level rule for it.
-func (w *Workspace) providerModelLeft(provider, model string) (int, bool) {
-	qs, ok := w.usageQuotas()
-	if !ok {
-		return 0, false
+// providerLeft. When a matching bucket has reset, scoped distinguishes it
+// from a model whose provider-level quota still applies.
+func (w *Workspace) providerModelLeft(provider, model string) (left int, known, scoped bool) {
+	qs, _ := w.usageQuotas()
+	q, _ := usage.DispatchQuota(qs, quotaProviderKey(provider))
+	q = w.quotaAfterAuth(q)
+	if win, ok := q.ModelBindingAt(model, time.Now()); ok {
+		return usageLeft(win), true, q.HasModelSpecificWindows(model)
 	}
-	return modelLeftIn(qs, provider, model, time.Now())
+	return 0, false, q.HasModelSpecificWindows(model)
 }
 
 // modelLeftIn is providerModelLeft on a reading at now: a window that has
@@ -33,6 +35,16 @@ func modelLeftIn(qs []usage.Quota, provider, model string, now time.Time) (int, 
 		return 0, false
 	}
 	return usageLeft(win), true
+}
+
+func (w *Workspace) quotaAfterAuth(q usage.Quota) usage.Quota {
+	if q.Provider != "codex" {
+		return q
+	}
+	w.mu.RLock()
+	rt := w.runtime
+	w.mu.RUnlock()
+	return quotaAfterCodexAuth(q, rt.ProviderCheckSnapshot("codex"), time.Now())
 }
 
 // quotaProviderKey is a worker or provider name as the limits reader names it.

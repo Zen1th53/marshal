@@ -251,7 +251,7 @@ printf '%s\n' '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":35,"wind
 			if job.Refresh == nil {
 				t.Fatal("Codex job has no explicit refresh")
 			}
-			if err := job.Refresh(t.Context(), now); err != nil {
+			if _, err := job.Refresh(t.Context(), now); err != nil {
 				t.Fatal(err)
 			}
 			quota := job.Read(t.Context(), now)

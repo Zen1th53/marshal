@@ -809,6 +809,12 @@ func registerAllCapabilities(r *CapabilityRegistry) {
 		TUISurface: "/update", KeyboardPath: "F10", PalettePath: "update release install version",
 	})
 	r.Register(Capability{
+		ID: "report.problem", Category: "SYSTEM", Name: "Report a problem",
+		Description: "Build a scrubbed local problem report, preview it, then open a prefilled GitHub issue, copy it or keep the file",
+		Access:      AccessWrite, CLISurface: "marshal report",
+		TUISurface: "/report", PalettePath: "report problem bug issue crash",
+	})
+	r.Register(Capability{
 		ID: "doctor.run", Category: "SYSTEM", Name: "System Diagnostics",
 		Description: "Run full doctor suite checking database, harnesses, sandbox, and git",
 		Access:      AccessRead, CLISurface: "marshal doctor",

@@ -25,7 +25,7 @@ func MarshalFamilyModel(provider string) string {
 // provider's cooldown for a role that runs only that family. A stale
 // reading, one taken before the limit, or one with no room never does.
 func FamilyRoomAfter(q Quota, modelID string, limitAt, now time.Time) bool {
-	if modelID == "" || limitAt.IsZero() || !q.Known || q.Stale || q.AsOf.IsZero() || now.Sub(q.AsOf) >= FreshFor || !q.AsOf.After(limitAt) {
+	if MarshalFamilyModel(q.Provider) == "" || modelID == "" || limitAt.IsZero() || !q.Known || q.Stale || q.AsOf.IsZero() || now.Sub(q.AsOf) >= FreshFor || !q.AsOf.After(limitAt) {
 		return false
 	}
 	win, ok := q.ModelBinding(modelID)

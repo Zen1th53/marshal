@@ -113,8 +113,8 @@ func TestStoreUsageWritesLowLimitNoteOnce(t *testing.T) {
 	}
 }
 
-// The vitals row names a low window and when it resets; narrower, it keeps
-// the percent left.
+// The vitals row names a low window (the tightest one) and when it resets;
+// narrower, it keeps the percent left.
 func TestVitalsLowWindowNamed(t *testing.T) {
 	v := vitalsFixture(NewTheme(ThemeNoColor, true, false))
 	v.vitals.quotas[2] = usage.Quota{Provider: "agy", Known: true, Windows: []usage.Window{
@@ -122,7 +122,7 @@ func TestVitalsLowWindowNamed(t *testing.T) {
 		{Label: "Claude and GPT 5h", LeftPercent: 12, ResetsAt: vitalsNow.Add(2*time.Hour + 32*time.Minute)},
 	}}
 	line, _ := v.vitalsLine(200)
-	if got := StripANSI(line); !strings.Contains(got, "◆ agy ▓░░ Claude and GPT 5h: 12% left · resets 14:32") {
+	if got := StripANSI(line); !strings.Contains(got, "◆ agy ▓░░ Claude and GPT 5h 12% left ·2h") {
 		t.Fatalf("wide row: %q", got)
 	}
 	line, _ = v.vitalsLine(100)
@@ -162,7 +162,16 @@ func TestNotePlanLimitsOncePerPlan(t *testing.T) {
 	if n := w.noteList(); len(n) != 0 {
 		t.Fatalf("noted before a reading: %+v", n)
 	}
-	w.usage.quotas, w.usage.read = limitsQuotas(50), true
+	// notePlanLimits reads the wall clock, and a window whose reset has
+	// passed is no longer counted: the reading moves to now, as a live one.
+	qs := limitsQuotas(50)
+	shift := time.Now().Sub(limitsNow)
+	for i := range qs {
+		for j := range qs[i].Windows {
+			qs[i].Windows[j].ResetsAt = qs[i].Windows[j].ResetsAt.Add(shift)
+		}
+	}
+	w.usage.quotas, w.usage.read = qs, true
 	w.notePlanLimits(p)
 	w.notePlanLimits(p)
 	notes := w.noteList()

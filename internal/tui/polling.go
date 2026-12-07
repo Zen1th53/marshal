@@ -3,6 +3,8 @@ package tui
 import (
 	"context"
 
+	"github.com/Zen1th53/marshal/internal/app"
+
 	"github.com/Zen1th53/marshal/internal/app/control"
 )
 
@@ -13,43 +15,36 @@ func (w *Workspace) observePolling(ctx context.Context) {
 	if service == nil {
 		return
 	}
-	cursor := service.Cursor()
-	sub, err := service.Subscribe(ctx, cursor)
-	if err != nil {
-		return
+	for ctx.Err() == nil {
+		sub, err := service.Subscribe(ctx, service.Cursor())
+		if err != nil {
+			return
+		}
+		w.consumePolling(ctx, service, sub)
+		sub.Close()
 	}
-	defer sub.Close()
-	w.applyPollingObservation(ctx)
+}
+
+func (w *Workspace) consumePolling(ctx context.Context, service *app.PollingService, sub control.Subscription) {
+	if observation, ok := service.Latest(); ok {
+		w.applyObservation(ctx, observation, true)
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case event, ok := <-sub.Events():
-			if !ok {
+			if !ok || event.Kind == control.ResyncRequired {
 				return
 			}
 			if event.Kind == control.ObservationPublished && event.Observation != nil {
-				w.applyObservation(ctx, *event.Observation)
-				continue
-			}
-			if event.Kind == control.ResyncRequired {
-				w.applyPollingObservation(ctx)
+				w.applyObservation(ctx, *event.Observation, false)
 			}
 		}
 	}
 }
 
-func (w *Workspace) applyPollingObservation(ctx context.Context) {
-	if w.polling == nil {
-		return
-	}
-	observation, ok := w.polling.Latest()
-	if ok {
-		w.applyObservation(ctx, observation)
-	}
-}
-
-func (w *Workspace) applyObservation(ctx context.Context, observation control.Observation) {
+func (w *Workspace) applyObservation(ctx context.Context, observation control.Observation, reconcile bool) {
 	if observation.Quotas != nil {
 		w.storeUsage(observation.Quotas)
 		if w.dock.docked.Load() {
@@ -60,7 +55,7 @@ func (w *Workspace) applyObservation(ctx context.Context, observation control.Ob
 		if watcher := w.hostWatch.Load(); watcher != nil {
 			watcher.noteThermalRepair(observation.Host.ThermalNotice)
 			if !observation.Host.Sample.At.IsZero() {
-				watcher.observe(ctx, observation.Host.Sample, observation.Host.State, observation.Host.Actions)
+				watcher.observe(ctx, observation.Host.Sample, observation.Host.State, observation.Host.Actions, reconcile)
 			}
 		}
 	}

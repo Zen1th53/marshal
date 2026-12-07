@@ -85,10 +85,10 @@ func TestRefreshLimitsRunsTheRefreshOnlyWhenAsked(t *testing.T) {
 			reads.Add(1)
 			return usage.Quota{Reason: usage.ReasonNoFile}
 		},
-		Refresh: func(context.Context, time.Time) error {
+		Refresh: func(context.Context, time.Time) (bool, error) {
 			refreshes.Add(1)
 			refreshed <- struct{}{}
-			return nil
+			return true, nil
 		}}
 	service := NewPollingServiceWithOptions(PollingOptions{QuotaJobs: []QuotaJob{job, {Provider: "claude", Every: time.Hour,
 		Read: func(context.Context, time.Time) usage.Quota { return usage.Quota{Reason: usage.ReasonNoFile} }}}})
@@ -116,6 +116,33 @@ func TestRefreshLimitsRunsTheRefreshOnlyWhenAsked(t *testing.T) {
 	}
 	if refreshes.Load() != 1 {
 		t.Fatalf("refreshes = %d, want 1", refreshes.Load())
+	}
+}
+
+func TestQuotaRefreshWithoutChangeDoesNotReread(t *testing.T) {
+	reads, refreshed := make(chan struct{}, 4), make(chan struct{}, 4)
+	service := NewPollingServiceWithOptions(PollingOptions{QuotaJobs: []QuotaJob{{
+		Provider: "codex", Every: time.Hour,
+		Read: func(context.Context, time.Time) usage.Quota {
+			reads <- struct{}{}
+			return usage.Quota{Reason: usage.ReasonNoFile}
+		},
+		Refresh: func(context.Context, time.Time) (bool, error) {
+			refreshed <- struct{}{}
+			return false, nil
+		},
+	}}})
+	service.Start(t.Context())
+	t.Cleanup(service.Stop)
+	<-reads
+	for range 2 {
+		service.RefreshLimits()
+		<-refreshed
+	}
+	select {
+	case <-reads:
+		t.Fatal("refresh on cooldown triggered an unscheduled file read")
+	case <-time.After(50 * time.Millisecond):
 	}
 }
 

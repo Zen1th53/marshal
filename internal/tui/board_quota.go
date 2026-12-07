@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"regexp"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -166,23 +165,11 @@ func (w *Workspace) providerLeft(provider string) (int, bool) {
 	if !ok {
 		return 0, false
 	}
-	key := strings.ToLower(strings.TrimSpace(provider))
-	switch key {
-	case "antigravity":
-		key = "agy"
-	case "claude-code":
-		key = "claude"
+	q, _ := usage.DispatchQuota(qs, quotaProviderKey(provider))
+	if win, known := w.quotaAfterAuth(q).BindingAt(time.Now()); known {
+		return usageLeft(win), true
 	}
-	// The account workers run with; an extra Codex home is shown only.
-	q, found := usage.DispatchQuota(qs, key)
-	if !found {
-		return 0, false
-	}
-	win, known := q.BindingAt(time.Now())
-	if !known {
-		return 0, false
-	}
-	return usageLeft(win), true
+	return 0, false
 }
 
 // handleQuotaKey is the quota card's keys: r arms auto-resume, s stops here.

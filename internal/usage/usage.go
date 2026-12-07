@@ -20,6 +20,10 @@ type Window struct {
 	// Duration is the window's length when the provider states it (Codex:
 	// windowDurationMins); zero when it does not.
 	Duration time.Duration
+	// ObservedAt is the report time when buckets in a quota were read separately.
+	ObservedAt time.Time `json:"-"`
+	// From identifies the report when buckets came from different sources.
+	From string `json:"-"`
 	// LimitID names the limit bucket the window belongs to when the
 	// provider reports more than one (Codex rateLimitsByLimitId); "" is the
 	// provider's main limit, the only one Binding reads.

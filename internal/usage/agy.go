@@ -59,14 +59,14 @@ func parseAgyUsage(out []byte, now time.Time) []Window {
 			continue
 		}
 		resets, err := time.Parse(time.RFC3339, strings.TrimSpace(f[3]))
-		if err != nil || !resets.After(now) {
+		if err != nil {
 			continue
 		}
 		group := strings.TrimSuffix(strings.TrimSpace(f[0]), " Models")
 		group = strings.TrimSuffix(group, " models")
 		windows = append(windows, Window{Label: agyWindowLabel(group, strings.TrimSpace(f[1])), LeftPercent: pct, ResetsAt: resets})
 	}
-	return windows
+	return liveAgyWindows(windows, now)
 }
 
 func agyWindowLabel(group, label string) string {
@@ -183,9 +183,9 @@ func ReadAgyContext(ctx context.Context, now time.Time, seenFile string) Quota {
 			seen, changed = append(seen, g), true
 		}
 	}
-	if changed && seenFile != "" && os.MkdirAll(filepath.Dir(seenFile), 0o700) == nil {
+	if changed && seenFile != "" {
 		if data, err := json.Marshal(seen); err == nil {
-			_ = os.WriteFile(seenFile, data, 0o600)
+			_ = writeProviderCache(seenFile, data)
 		}
 	}
 	for _, g := range seen {
@@ -210,7 +210,7 @@ func ReadAgyContext(ctx context.Context, now time.Time, seenFile string) Quota {
 			// Just read: saved for processes that must not run agy.
 			saveAgyReading(agyReadingFile(seenFile), at, windows)
 		}
-		q.Windows, q.Known, q.From = windows, true, "agy /usage"
+		setAgyWindows(&q, windows)
 	}
 	return q
 }
@@ -266,11 +266,8 @@ func agyReadingFile(seenFile string) string {
 }
 
 func saveAgyReading(path string, at time.Time, windows []Window) {
-	if os.MkdirAll(filepath.Dir(path), 0o700) != nil {
-		return
-	}
 	if data, err := json.Marshal(agyReading{At: at, Windows: windows}); err == nil {
-		_ = os.WriteFile(path, data, 0o600)
+		_ = writeProviderCache(path, data)
 	}
 }
 
@@ -291,13 +288,26 @@ func CachedAgy(now time.Time, seenFile string) (Quota, bool) {
 	if len(windows) == 0 || at.IsZero() || at.After(now) {
 		return Quota{}, false
 	}
-	return Quota{Provider: "agy", From: "agy /usage", Windows: windows, Known: true, AsOf: at, ReadAt: now, Stale: now.Sub(at) >= FreshFor}, true
+	q := Quota{Provider: "agy", AsOf: at, ReadAt: now, Stale: now.Sub(at) >= FreshFor}
+	setAgyWindows(&q, windows)
+	return q, true
 }
 
 func liveAgyWindows(windows []Window, now time.Time) []Window {
-	return slices.DeleteFunc(windows, func(w Window) bool {
-		return !w.ResetsAt.After(now)
-	})
+	for i, w := range windows {
+		if !w.ResetsAt.After(now) {
+			windows[i].LeftPercent, windows[i].ResetsAt = 0, time.Time{}
+		}
+	}
+	return windows
+}
+
+func setAgyWindows(q *Quota, windows []Window) {
+	q.Windows, q.From = windows, "agy /usage"
+	q.Known = slices.ContainsFunc(windows, Window.Known)
+	if !q.Known {
+		q.Reason, q.Stale = ReasonReset, false
+	}
 }
 
 // OfferedNone reports whether a provider with a model offer can run nothing.

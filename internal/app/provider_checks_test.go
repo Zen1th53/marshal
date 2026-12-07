@@ -5,11 +5,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/testutil/processcheck"
 )
 
 func TestProviderMetadataCommands(t *testing.T) {
@@ -188,8 +188,15 @@ func TestProviderMetadataLoopRunsAtStartAndAfterSignIn(t *testing.T) {
 func TestProviderMetadataKillsLeftoverChildAfterAFailedExit(t *testing.T) {
 	root := t.TempDir()
 	binary := filepath.Join(t.TempDir(), "codex")
-	pidFile := filepath.Join(root, "child.pid")
-	script := "#!/bin/sh\n/bin/sleep 30 &\necho $! > " + pidFile + "\nexit 3\n"
+	child := processcheck.NewLifetimePipe(t, "provider metadata child")
+	t.Setenv("CHILD_LIFETIME_PIPE", child.Path)
+	script := `#!/bin/sh
+set -eu
+exec 3>"$CHILD_LIFETIME_PIPE"
+/bin/sleep 30 &
+printf x >&3
+exit 3
+`
 	if err := os.WriteFile(binary, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -197,20 +204,40 @@ func TestProviderMetadataKillsLeftoverChildAfterAFailedExit(t *testing.T) {
 	if _, err := providerMetadataOutput(context.Background(), root, key, binary, "login", "status"); err == nil {
 		t.Fatal("a non-zero exit returned no error")
 	}
-	data, err := os.ReadFile(pidFile)
-	if err != nil {
+	child.WaitStarted(t, 0)
+	child.WaitExited(t, 2*time.Second)
+}
+
+func TestProviderVersionIgnoresAccountDiagnostics(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	path := filepath.Join(dir, "claude")
+	for _, tc := range []struct{ script, want string }{
+		{"printf 'Account: user@example.test\n' >&2; printf '2.1.3 (Claude Code)\n'", "2.1.3 (Claude Code)"},
+		{"printf 'Account: user@example.test\n'; printf '2.1.3 (Claude Code)\n'", "2.1.3 (Claude Code)"},
+		{"printf '2.1.3 user@example.test\n'", ""},
+	} {
+		if err := os.WriteFile(path, []byte("#!/bin/sh\n"+tc.script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		row, _ := readProviderCheck(t.Context(), dir, providerCheckKey{provider: "claude"})
+		if row.Version != tc.want {
+			t.Errorf("version = %q, want %q", row.Version, tc.want)
+		}
+	}
+}
+
+func TestProviderMetadataCleansUpHelpersAfterSuccess(t *testing.T) {
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "survived")
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if _, err := providerMetadataOutput(ctx, dir, providerCheckKey{}, "/bin/sh", "-c",
+		`(/bin/sleep 0.1; : > "$1") </dev/null >/dev/null 2>&1 & exit 0`, "fixture", marker); err != nil {
 		t.Fatal(err)
 	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
-	deadline := time.Now().Add(2 * time.Second)
-	for syscall.Kill(pid, 0) == nil && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
-		t.Fatalf("the CLI's child %d still runs after the read: %v", pid, err)
+	time.Sleep(250 * time.Millisecond)
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("helper survived successful metadata probe: %v", err)
 	}
 }

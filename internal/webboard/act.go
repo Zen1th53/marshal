@@ -291,7 +291,7 @@ func (s *Server) serveAct(w http.ResponseWriter, q *http.Request) {
 		return
 	}
 	if req.Action == refreshLimitsAction {
-		s.serveLimitsRefresh(w, req)
+		s.serveLimitsRefresh(w, q, req)
 		return
 	}
 	if s.sink == nil {

@@ -98,16 +98,19 @@ func TestLiveProposalFrameLimitAtCap(t *testing.T) {
 			if spool {
 				refuseSocket(t, cfg)
 			}
+			// Both submissions are built before the deadline starts: the
+			// search for an exact frame size takes seconds, more on a busy
+			// machine, and must not use up the calls' time.
+			atCap := argsOfFrame(t, cfg, MaxFrameBytes)
+			over := argsOfFrame(t, cfg, MaxFrameBytes+1)
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			atCap := argsOfFrame(t, cfg, MaxFrameBytes)
 			if _, err := Call(ctx, cfg, "submit", atCap); err != nil {
 				t.Fatalf("frame at the cap refused: %v", err)
 			}
 			if calls := rec.list(); len(calls) != 1 || calls[0] != "submit "+string(atCap) {
 				t.Fatalf("frame at the cap not served whole: %d calls", len(calls))
 			}
-			over := argsOfFrame(t, cfg, MaxFrameBytes+1)
 			_, err = Call(ctx, cfg, "submit", over)
 			limit, ok := model.LimitOf(err)
 			if !ok || limit.Kind != LimitKindFrame || limit.ActualBytes != MaxFrameBytes+1 || limit.CapBytes != MaxFrameBytes || limit.Action != FrameLimitAction {
