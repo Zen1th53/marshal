@@ -93,7 +93,8 @@ type System struct {
 	ThermalCap              int    // temporary lane cap the owner approved for the guard; 0 none
 	Notice                  string // the host watcher's notice: "host: thermal guard · …"
 	UpdateAvailable         string // tag of a newer release; "" none or not checked
-	MCPFailed               bool   // MCP failed in this session (the reason stays in the terminal, F6)
+	MCPFailed               bool
+	MCPFailure              string
 }
 
 // TopBar is row 0 on every screen.

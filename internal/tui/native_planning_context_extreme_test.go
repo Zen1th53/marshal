@@ -69,6 +69,16 @@ func nativePlanningVerifiedCodex(t *testing.T, w *Workspace) {
 	}
 }
 
+func TestNativePlanningRetryWakesAcceptedGoalWithCurrentContext(t *testing.T) {
+	w, _, _, _, _ := nativePlanningFixture(t)
+	var notice string
+	w.draftTell = func(text string) { notice = text }
+	w.resumePlanningAfterChatRetry(t.Context())
+	if !strings.HasPrefix(notice, marshalNotePrefix) || !strings.Contains(notice, "Read marshal_project_contract_context") {
+		t.Fatalf("accepted goal did not wake the resumed chat to read current context: %q", notice)
+	}
+}
+
 // assertArchitecturePointerOnly checks a launch's hidden text: it names the
 // accepted revision and the tool to read it with, and carries none of the
 // contract body or mandatory memory bodies.
@@ -101,7 +111,7 @@ func TestNativePlanningLaunchAndResumeCarryOnlyArchitecturePointer(t *testing.T)
 				}
 				args, env, dir, err := prepareMarshalLaunch(provider, root, base, brief, false, "")
 				if err == nil {
-					args, _, dir, err = w.prepareProposalMCP(provider, root, args, env, dir)
+					args, _, dir, err = w.prepareProposalMCP(t.Context(), provider, root, args, env, dir)
 				}
 				if err != nil {
 					t.Fatal(err)
@@ -125,7 +135,7 @@ func TestNativePlanningLaunchAndResumeCarryOnlyArchitecturePointer(t *testing.T)
 func TestNativePlanningLaunchPacketCannotReplaceFreshMCPRead(t *testing.T) {
 	w, _, _, _, goal := nativePlanningFixture(t)
 	root := w.runtime.ProjectRoot()
-	_, env, dir, err := w.prepareProposalMCP("codex", root, nil, nil, nil)
+	_, env, dir, err := w.prepareProposalMCP(t.Context(), "codex", root, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -478,7 +488,7 @@ func TestNativePlanningActualHostProcessReceivesCompiledHiddenPacket(t *testing.
 	for _, base := range [][]string{nil, marshalResumeArgs("codex", "owned-fixture-session")} {
 		args, env, dir, err := prepareMarshalLaunch("codex", w.runtime.ProjectRoot(), base, brief, false, "")
 		if err == nil {
-			args, env, dir, err = w.prepareProposalMCP("codex", w.runtime.ProjectRoot(), args, env, dir)
+			args, env, dir, err = w.prepareProposalMCP(t.Context(), "codex", w.runtime.ProjectRoot(), args, env, dir)
 		}
 		if err != nil {
 			t.Fatal(err)
@@ -673,7 +683,7 @@ func nativePlanningLaunchWithGoalPadding(t *testing.T, provider, padding string)
 	}
 	args, env, dir, err := prepareMarshalLaunch(provider, root, nil, brief, false, "")
 	if err == nil {
-		args, _, dir, err = w.prepareProposalMCP(provider, root, args, env, dir)
+		args, _, dir, err = w.prepareProposalMCP(t.Context(), provider, root, args, env, dir)
 	}
 	if err != nil {
 		t.Fatalf("Marshal launch refused (%d-byte Goal): %v", len(padding), err)

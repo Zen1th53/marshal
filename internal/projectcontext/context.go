@@ -654,13 +654,13 @@ func EligibleAcceptedRecord(r model.MemoryRecordV2) bool {
 }
 func ValidateRequiredRecord(r model.MemoryRecordV2, ref MemoryRef, now time.Time) error {
 	if r.ID != ref.ID || r.ProjectID != ref.ProjectID || r.Scope != ref.Scope || r.ScopeID != ref.ScopeID || r.Revision != ref.Revision || r.ContentDigest != ref.ContentDigest || r.CanonicalDigest() != r.ContentDigest || MemoryFingerprint(r) != ref.StateFingerprint {
-		return Changed("context.go:411")
+		return ChangedBecause("context.go:411", "a required memory differs from the accepted project contract")
 	}
 	if r.Lifecycle != model.MemoryDurable && r.Lifecycle != model.MemoryVerified {
-		return Changed("context.go:414")
+		return ChangedBecause("context.go:414", "a required memory is no longer durable or verified")
 	}
 	if len(r.ConflictIDs) > 0 || len(r.SupersededBy) > 0 || now.Before(r.ValidFrom) || r.ValidTo != nil && !now.Before(*r.ValidTo) {
-		return Changed("context.go:417")
+		return ChangedBecause("context.go:417", "a required memory is conflicted, superseded or outside its validity period")
 	}
 	if ref.Class == Policy || ref.Class == Constraint || ref.Class == CriticalDecision {
 		if !EligibleAcceptedRecord(r) {
@@ -668,10 +668,10 @@ func ValidateRequiredRecord(r model.MemoryRecordV2, ref MemoryRef, now time.Time
 		}
 	}
 	if ref.EvidenceRequired && (r.Confidence != model.ConfidenceVerified || len(r.EvidenceIDs) == 0) {
-		return Changed("context.go:425")
+		return ChangedBecause("context.go:425", "a required memory no longer has verified evidence")
 	}
 	if ref.MaxVerificationAgeSeconds > 0 && (r.LastVerifiedAt == nil || now.Before(*r.LastVerifiedAt) || !now.Before(r.LastVerifiedAt.Add(time.Duration(ref.MaxVerificationAgeSeconds)*time.Second))) {
-		return Changed("context.go:428")
+		return ChangedBecause("context.go:428", "a required memory is outside its allowed verification period")
 	}
 	return nil
 }
@@ -707,7 +707,7 @@ func RenderWithPrefix(m Manifest, prefix string, capBytes int) (Packet, error) {
 		return Packet{}, err
 	}
 	if m.Binding.Project != c.Project || m.Binding.Contract != (ContractRef{ID: c.ID, Revision: c.Revision, Digest: contractDigest}) || m.Goal.ID == "" || m.Goal.Revision < 1 || m.Goal.Outcome == "" {
-		return Packet{}, Changed("context.go:464")
+		return Packet{}, ChangedBecause("context.go:464", "the accepted project contract and active goal could not be matched to the planning context")
 	}
 	records := map[string]model.MemoryRecordV2{}
 	for _, r := range m.Records {
@@ -736,7 +736,7 @@ func RenderWithPrefix(m Manifest, prefix string, capBytes int) (Packet, error) {
 			return Packet{}, ErrInvalid
 		}
 		if r.ProjectID != ref.ProjectID || r.Revision != ref.Revision || r.ContentDigest != ref.ContentDigest || r.CanonicalDigest() != r.ContentDigest || MemoryFingerprint(r) != ref.StateFingerprint {
-			return Packet{}, Changed("context.go:493")
+			return Packet{}, ChangedBecause("context.go:493", "a required memory differs from the accepted project contract")
 		}
 		items = append(items, item{ref, r.Title, r.Body, r.Source})
 		loaded = append(loaded, LoadedReference{r.ID, r.ProjectID, r.Revision, r.ContentDigest, MemoryFingerprint(r)})
@@ -904,6 +904,22 @@ func ApplicableContractDigest(c Contract, selection Selection) (string, error) {
 // Changed is ErrChanged naming the check that refused, so an operator or
 // the Marshal can see which binding moved. errors.Is still matches it.
 func Changed(where string) error { return fmt.Errorf("%w (%s)", ErrChanged, where) }
+
+type changeError struct{ where, reason string }
+
+func (e *changeError) Error() string { return Changed(e.where).Error() + ": " + e.reason }
+func (*changeError) Unwrap() error   { return ErrChanged }
+
+// ChangedBecause records the diagnostic site and a separate operator-facing reason.
+func ChangedBecause(where, reason string) error { return &changeError{where, reason} }
+
+func ChangeReason(err error) string {
+	var change *changeError
+	if errors.As(err, &change) {
+		return change.reason
+	}
+	return ""
+}
 
 // RequiredMemoryDetail opens the detail of a refusal that names one required
 // memory reference. A tool error shows such a detail to the Marshal; other

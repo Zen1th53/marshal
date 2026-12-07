@@ -194,6 +194,9 @@ func (w *Workspace) ensureMarshalChat(ctx context.Context) error {
 		}
 	}
 	_, err := w.marshalChat(context.WithValue(context.WithValue(ctx, tmuxBackgroundLaunchKey{}, true), retryMarshalChatKey{}, true))
+	if err != nil {
+		w.reportMarshalStartFailure(err)
+	}
 	return err
 }
 

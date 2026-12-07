@@ -24,7 +24,7 @@ import (
 func manualChatLease(t *testing.T) (*Workspace, *proposalMCPLease) {
 	t.Helper()
 	w, _ := receiptTestWorkspace(t, "SESSION-manual-chat")
-	_, _, dir, err := w.prepareProposalMCP("codex", w.runtime.ProjectRoot(), nil, nil, nil)
+	_, _, dir, err := w.prepareProposalMCP(t.Context(), "codex", w.runtime.ProjectRoot(), nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

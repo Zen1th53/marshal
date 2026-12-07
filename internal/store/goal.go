@@ -250,7 +250,13 @@ func readGoalContract(ctx context.Context, reader interface {
 
 // GetActiveGoalContract returns the current active revision for a session.
 func (s *Store) GetActiveGoalContract(ctx context.Context, sessionID string) (model.GoalContract, error) {
-	row := s.db.QueryRowContext(ctx, `
+	return readActiveGoalContract(ctx, s.db, sessionID)
+}
+
+func readActiveGoalContract(ctx context.Context, reader interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, sessionID string) (model.GoalContract, error) {
+	row := reader.QueryRowContext(ctx, `
 		SELECT
 			g.goal_id, g.session_id, g.revision, g.desired_outcome, g.expected_artifact,
 			g.scope_json, g.constraints_json, g.do_not_do_json, g.success_criteria_json,

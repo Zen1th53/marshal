@@ -1,23 +1,43 @@
 package tui
 
-import "context"
+import (
+	"context"
+	"fmt"
+)
 
 // MCP is machinery: while it works the owner never sees it. mcpFault is the
-// one place a failure of it is kept, a plain sentence the Memory view shows
-// as its MCP line and F6 opens. Nothing reads it to decide anything.
+// one place a failure of it is kept. A launch failure also gives the
+// operator a way to retry the chat.
+type mcpFault struct {
+	text   string
+	launch bool
+}
 
 // noteMCPFailure records why MCP failed, replacing an older reason.
 func (w *Workspace) noteMCPFailure(why string) {
 	if why == "" {
 		return
 	}
-	w.mcpFault.Store(&why)
+	w.mcpFault.Store(&mcpFault{text: why})
+}
+
+func (w *Workspace) marshalMCPLaunchFailed(provider string, cause error) error {
+	err := marshalNotStarted(provider, fmt.Errorf("MCP delivery failed: %w", redactedCause{cause}))
+	w.mcpFault.Store(&mcpFault{text: err.Error(), launch: true})
+	return err
+}
+
+func (w *Workspace) marshalMCPLaunchFailure() string {
+	if fault := w.mcpFault.Load(); fault != nil && fault.launch {
+		return fault.text
+	}
+	return ""
 }
 
 // mcpFailure is the last MCP failure, or "" while MCP works.
 func (w *Workspace) mcpFailure() string {
 	if p := w.mcpFault.Load(); p != nil {
-		return *p
+		return p.text
 	}
 	return ""
 }
@@ -31,7 +51,7 @@ const mcpNoFailure = "MCP is working; there is no failure to show."
 // showMCPFailure is F6: the MCP failure's detail, or that there is none.
 func (w *Workspace) showMCPFailure(context.Context) {
 	if why := w.mcpFailure(); why != "" {
-		w.setOutput(why, true)
+		w.setOutput("MCP failure\n"+why, true)
 		return
 	}
 	w.setOutput(mcpNoFailure, false)

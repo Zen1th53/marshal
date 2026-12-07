@@ -8,9 +8,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 	"github.com/Zen1th53/marshal/internal/statepath"
+	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
 // Every command failure becomes one plain sentence: what failed and the one
@@ -249,5 +251,53 @@ func TestMarshalStartFailureReportedOutsideCommands(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("Activity lacks the cause: %+v", ws.noteList())
+	}
+}
+
+func TestMarshalPlanningChangeReasonVisibleInActivityHostAndWeb(t *testing.T) {
+	w := NewWorkspace(nil, "project", "session")
+	defer w.Close()
+	w.workDir = t.TempDir()
+	w.planning.Store(true)
+	reason := "the content of project file planning-notes.md changed while the planning context was being read"
+	err := w.marshalMCPLaunchFailed("codex", projectcontext.ChangedBecause("planning file read", reason))
+	w.recordCommandResult("/marshal chat", "", err)
+	if !strings.Contains(err.Error(), reason) || strings.Contains(err.Error(), "REQUIRED_CONTEXT") {
+		t.Fatalf("launch notice: %v", err)
+	}
+	b := w.boardV2()
+	f := webboard.FromBoard(b)
+	if f.Top.State != "YOUR TURN" || f.System.MCPFailure != err.Error() {
+		t.Fatalf("web planning failure: state %q, MCP %q", f.Top.State, f.System.MCPFailure)
+	}
+	event := marshalStartActivityPrefix + reason
+	if len(f.Activity) == 0 || f.Activity[0].Text != event {
+		t.Fatalf("web Activity: %+v", f.Activity)
+	}
+	v := boardVisual{theme: NewTheme(ThemeNoColor, true, false), mcpFailure: w.mcpFailure()}
+	for name, lines := range map[string][]string{
+		"Run Activity": renderHomePage(v, b, homePageRun, &pageState{}, 78, 55),
+		"Host":         v.hostLines(hostSnapshot{}, 46, 40),
+	} {
+		rendered := strings.Join(strings.Fields(StripANSI(strings.Join(lines, "\n"))), " ")
+		if !strings.Contains(rendered, reason) {
+			t.Fatalf("%s lost the full reason:\n%s", name, strings.Join(lines, "\n"))
+		}
+	}
+	w.showMCPFailure(t.Context())
+	if answer := w.boardAnswerText(); !strings.Contains(answer, reason) {
+		t.Fatalf("F6 did not open the full reason: %q", answer)
+	}
+	w.clearChatFailure()
+	if w.boardV2().Top.State != "PLANNING" || w.mcpFailure() != "" {
+		t.Fatal("successful relaunch did not clear the launch fault")
+	}
+	w.setMarshalPanel(newMarshalPanel("RUN-retry", "codex", marshal.Run{State: marshal.Reviewing}, ""))
+	if state := w.boardV2().Top.State; state != "REVIEWING" {
+		t.Fatalf("run state after planning progressed: %s", state)
+	}
+	data, err := os.ReadFile(statepath.Path(w.workDir, "logs", "tui-errors.log"))
+	if err != nil || !strings.Contains(string(data), "REQUIRED_CONTEXT_CHANGED (planning file read)") {
+		t.Fatalf("missing technical diagnostic: %s, %v", data, err)
 	}
 }

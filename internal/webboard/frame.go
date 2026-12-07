@@ -109,6 +109,7 @@ type System struct {
 	Notice          string `json:"notice"`
 	UpdateAvailable string `json:"updateAvailable"`
 	MCPFailed       bool   `json:"mcpFailed"`
+	MCPFailure      string `json:"mcpFailure,omitempty"`
 }
 
 type TopBar struct {
@@ -576,7 +577,7 @@ func FromBoard(b vm.Board) Frame {
 		Keys: keys(b.Keys),
 		System: System{CPUPct: b.System.CPUPct, MemPct: b.System.MemPct, DiskPct: b.System.DiskPct, TempC: b.System.TempC,
 			LowDisk: b.System.LowDisk, ThermalGuard: b.System.ThermalGuard, ThermalCap: b.System.ThermalCap, Notice: b.System.Notice,
-			UpdateAvailable: b.System.UpdateAvailable, MCPFailed: b.System.MCPFailed},
+			UpdateAvailable: b.System.UpdateAvailable, MCPFailed: b.System.MCPFailed, MCPFailure: plain(b.System.MCPFailure, DetailChars)},
 		MarshalSays: marshalSays(b.MarshalSays),
 	}
 	for _, s := range b.Plan.Stages {

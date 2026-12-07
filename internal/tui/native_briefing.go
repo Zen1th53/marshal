@@ -148,6 +148,9 @@ func marshalStartReason(cause error) string {
 	case errors.Is(cause, projectcontext.ErrBudget):
 		return "the project's planning context is too large to hand over"
 	case errors.Is(cause, projectcontext.ErrChanged):
+		if reason := projectcontext.ChangeReason(cause); reason != "" {
+			return cleanBoard(hideMarshalProtocol(RedactContent(reason, nil)))
+		}
 		return "the project changed while its planning context was being read"
 	case errors.Is(cause, projectcontext.ErrReviewPending):
 		return "the project's context is waiting for your review"
@@ -210,9 +213,15 @@ func (w *Workspace) noteMarshalStartCause(err error) bool {
 	if cause == nil {
 		return false
 	}
-	w.RecordActivity("Why the Marshal didn't start: " + cause.Error())
+	reason := cause.Error()
+	if errors.Is(cause, projectcontext.ErrChanged) {
+		reason = marshalStartReason(cause)
+	}
+	w.RecordActivity(marshalStartActivityPrefix + reason)
 	return true
 }
+
+const marshalStartActivityPrefix = "Why the Marshal didn't start: "
 
 // prepareMarshalLaunch delivers mandatory instructions through the provider's
 // hidden channel and gives the chat no opening turn. Every fresh launch and
