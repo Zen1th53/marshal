@@ -57,6 +57,7 @@ func (c *command) runWorkspace(ctx context.Context, runtime *app.Runtime, args [
 		workspace.SetPollingService(runtime.StartPollingService(ctx))
 	}
 	workspace.SetTheme(options.theme, options.animation)
+	workspace.SetWorkspaceNotice(c.workspaceNotice)
 	// The terminal line about a repository Marshal just started is covered by
 	// the TUI at once; its first Activity line says it again.
 	if started := cmp.Or(options.startedRepository, c.startedRepository); started != "" {

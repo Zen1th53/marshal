@@ -99,7 +99,7 @@ func (r *Runtime) providerConstraintPrompt(ctx context.Context, admitted executi
 	if err != nil || head != b.Head {
 		return "", execution.ErrApprovalTOCTOUViolation
 	}
-	tree, err := execution.WorkspaceTreeDigest(b.Worktree)
+	tree, err := execution.WorkspaceTreeDigestContext(ctx, b.Worktree)
 	if err != nil || tree != b.Tree {
 		return "", execution.ErrApprovalTOCTOUViolation
 	}

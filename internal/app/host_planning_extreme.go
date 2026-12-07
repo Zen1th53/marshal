@@ -377,8 +377,11 @@ func (s *MCPService) PlanningLaunchContext(ctx context.Context, owner, session s
 	}
 	principal := authz.Principal{ID: owner, Role: authz.Role{Name: "marshal", Authorities: []authz.Authority{authz.AuthorityPolicyAdmin}}}
 	return readPlanningLaunch(ctx, tools, func() (NativePlanningInspection, error) {
-		view, _, err := s.runtime.PrepareNativePlanningRead(ctx, principal, session, NativePlanningMaximumBytes)
-		return view, err
+		if err := s.runtime.authorizeProjectContractInspection(ctx, principal); err != nil {
+			return NativePlanningInspection{}, err
+		}
+		goal, accepted, err := s.store.ReadNativePlanningIntake(ctx, session, s.runtime.ProjectContractBinding())
+		return nativePlanningIntake(goal, accepted.Contract), err
 	})
 }
 

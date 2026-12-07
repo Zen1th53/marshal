@@ -201,11 +201,32 @@ func (w *Workspace) ensureMarshalChat(ctx context.Context) error {
 }
 
 func (w *Workspace) openChatFromBoard(ctx context.Context) {
-	if err := w.ensureMarshalChat(ctx); err != nil {
-		w.setOutput(err.Error(), true)
+	finish := func(err error) {
+		if err != nil {
+			w.setOutput(err.Error(), true)
+			return
+		}
+		w.clearChatFailure()
+		w.focusChatFromBoard(ctx)
+	}
+	// A standalone provider that takes over the terminal needs exclusive
+	// input. Its launch briefing does not scan the workspace.
+	if w.uiEvents == nil || w.directTerminalCommand("/marshal chat") {
+		finish(w.ensureMarshalChat(ctx))
 		return
 	}
-	w.focusChatFromBoard(ctx)
+	if !w.chatBinding.boardOpen.CompareAndSwap(false, true) {
+		return
+	}
+	if !w.startBackground(ctx, func(workerCtx context.Context) {
+		defer w.chatBinding.boardOpen.Store(false)
+		err := w.ensureMarshalChat(workerCtx)
+		if workerCtx.Err() == nil {
+			w.postUI(workerCtx, func() { finish(err) })
+		}
+	}) {
+		w.chatBinding.boardOpen.Store(false)
+	}
 }
 
 func (w *Workspace) focusChatFromBoard(ctx context.Context) {

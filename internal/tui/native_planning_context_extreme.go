@@ -82,6 +82,38 @@ func (w *Workspace) readNativePlanningMCP(ctx context.Context, l *proposalMCPLea
 	return w.memoryBroker().ReadPlanning(ctx, brokerLaunch(l), w.sessionID, &l.planning)
 }
 
+// The caller holds the lease lock. The read is provisional until the same
+// launch is validated again, so file IO cannot hold up Board or chat input.
+func (w *Workspace) readPlanningWithoutLeaseLock(ctx context.Context, l *proposalMCPLease, read func(context.Context, app.MCPLaunch, string, **nativePlanningLeaseRead) (json.RawMessage, error)) (json.RawMessage, error) {
+	if l.planningCancel != nil {
+		return nil, errors.New("The Marshal is already reading the project files. Wait for that read to finish.")
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	l.planningCancel = cancel
+	l.planning = nil
+	launch := brokerLaunch(l)
+	var result *nativePlanningLeaseRead
+	w.proposalMCP.mu.Unlock()
+	raw, err := read(ctx, launch, w.sessionID, &result)
+	w.proposalMCP.mu.Lock()
+	l.planningCancel = nil
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := w.validateProposalLease(l); err != nil {
+		return nil, err
+	}
+	if brokerLaunch(l) != launch {
+		return nil, projectcontext.Changed("planning launch binding")
+	}
+	l.planning = result
+	return raw, nil
+}
+
 func (w *Workspace) withNativePlanningDraftRead(ctx context.Context, provider, goalID string, revision int64, effect func(context.Context) error) error {
 	w.proposalMCP.mu.Lock()
 	defer w.proposalMCP.mu.Unlock()

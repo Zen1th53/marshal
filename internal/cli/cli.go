@@ -113,6 +113,7 @@ type command struct {
 	// launch printed, for the control centre's first Activity line: the
 	// terminal line is covered by the TUI as soon as it opens.
 	startedRepository string
+	workspaceNotice   string
 }
 
 func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -134,6 +135,9 @@ func Execute(ctx context.Context, root string, args []string, stdin io.Reader, s
 	if usesProject(args) {
 		if err := statepath.ValidateRoot(root); err != nil {
 			fmt.Fprintln(stderr, err)
+			if len(args) == 0 || args[0] == "tui" {
+				_, _ = tui.ShowWorkspaceLaunchWarning(ctx, stdin, stdout, err.Error(), false)
+			}
 			return 1
 		}
 		if showsHostNotice(args) {

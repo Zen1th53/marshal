@@ -20,6 +20,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/proposalmcp"
@@ -55,6 +56,7 @@ type proposalMCPLease struct {
 	// event ID (proposal_limit_extreme.go).
 	limitNotices                 map[string]bool
 	planning                     *nativePlanningLeaseRead
+	planningCancel               context.CancelFunc
 	id, owner, provider, session string
 	dir                          *briefingDir
 	active, revoked              bool
@@ -163,6 +165,9 @@ func (w *Workspace) prepareProposalMCP(ctx context.Context, provider, root strin
 	if err != nil {
 		return nil, nil, dir, err
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, nil, dir, err
+	}
 	ready := make(chan struct{})
 	defer close(ready)
 	handler := func(ctx context.Context, method string, raw json.RawMessage) (json.RawMessage, error) {
@@ -191,7 +196,7 @@ func (w *Workspace) prepareProposalMCP(ctx context.Context, provider, root strin
 	if w.proposalMCP.closed {
 		w.proposalMCP.mu.Unlock()
 		lease.cleanup()
-		return nil, nil, dir, errors.New("workspace closed")
+		return nil, nil, dir, errProposalWorkspaceClosed
 	}
 	if w.proposalMCP.leases == nil {
 		w.proposalMCP.leases = map[*briefingDir]*proposalMCPLease{}
@@ -276,6 +281,9 @@ func (w *Workspace) revokeProposalLease(l *proposalMCPLease) {
 		return
 	}
 	l.planning = nil
+	if l.planningCancel != nil {
+		l.planningCancel()
+	}
 	for _, job := range l.designReviews {
 		job.cancel()
 	}
@@ -375,12 +383,19 @@ func (w *Workspace) validateProposalLease(l *proposalMCPLease) error {
 // released, whatever it answers. A call on a lease that is not live is
 // refused and noted nowhere.
 func (w *Workspace) handleProposalMCP(ctx context.Context, l *proposalMCPLease, method string, raw json.RawMessage) (json.RawMessage, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	ctx = w.workers.bindUntilClose(ctx, w.executionHost != nil)
 	if method == proposalmcp.NoticeMethod {
 		return w.handleLimitNotice(ctx, l, raw)
 	}
 	runID := w.currentRunID()
 	out, live, err := w.serveProposalMCP(ctx, l, method, raw)
 	if live {
+		var limit *execution.WorkspaceScanLimit
+		if errors.As(err, &limit) {
+			w.RecordActivity(limit.Error() + " Open Marshal in your project folder.")
+		}
 		inner := w.noteInnerLimit(ctx, l, method, raw, runID, err)
 		w.noteBrokerStep(l.id, l.provider, method, raw, out, err)
 		if err != nil && !inner {
@@ -405,6 +420,14 @@ func (w *Workspace) serveProposalMCP(ctx context.Context, l *proposalMCPLease, m
 func (w *Workspace) serveLiveProposalMCP(ctx context.Context, l *proposalMCPLease, method string, raw json.RawMessage) (json.RawMessage, error) {
 	if method == "design_review" {
 		return w.designReviewMCP(ctx, l, raw)
+	}
+	if method == "project_contract_context" {
+		broker := w.contractBroker(l)
+		read := w.memoryBroker().ReadPlanning
+		broker.PlanningRead = func(ctx context.Context) (json.RawMessage, error) {
+			return w.readPlanningWithoutLeaseLock(ctx, l, read)
+		}
+		return broker.ProjectContract(ctx, brokerLaunch(l), method, raw)
 	}
 	if strings.HasPrefix(method, "project_contract_") {
 		return w.projectContractMCP(ctx, l, method, raw)
@@ -732,6 +755,20 @@ func (w *Workspace) nativeProposalLaunchID() string {
 func (w *Workspace) liveProposalLaunchID(nativeOnly bool) string {
 	w.proposalMCP.mu.Lock()
 	defer w.proposalMCP.mu.Unlock()
+	return w.liveProposalLaunchIDLocked(nativeOnly)
+}
+
+func (w *Workspace) boardProposalLaunchID() string {
+	// A draft submission can recheck the tree under the lease lock. Board
+	// reads can wait for the next refresh without delaying terminal input.
+	if !w.proposalMCP.mu.TryLock() {
+		return ""
+	}
+	defer w.proposalMCP.mu.Unlock()
+	return w.liveProposalLaunchIDLocked(false)
+}
+
+func (w *Workspace) liveProposalLaunchIDLocked(nativeOnly bool) string {
 	l := w.proposalMCP.active
 	if l != nil && (!nativeOnly || l.native) && w.validateProposalLease(l) == nil {
 		return l.id

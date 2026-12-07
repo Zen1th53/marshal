@@ -186,7 +186,7 @@ func (e redactedCause) Unwrap() error { return e.err }
 // err is not one.
 func marshalStartCause(err error) error {
 	var start *marshalStartError
-	if !errors.As(err, &start) {
+	if errors.Is(err, context.Canceled) || errors.Is(err, errProposalWorkspaceClosed) || !errors.As(err, &start) {
 		return nil
 	}
 	if start.cause == nil {

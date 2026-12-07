@@ -109,7 +109,7 @@ func (r *Runtime) reviewProviderTransport(ctx context.Context, task execution.Ta
 	if err != nil {
 		return ctx, nil, err
 	}
-	tree, err := execution.WorkspaceTreeDigest(worktree)
+	tree, err := execution.WorkspaceTreeDigestContext(ctx, worktree)
 	if err != nil {
 		return ctx, nil, err
 	}
@@ -281,7 +281,7 @@ func (r *Runtime) consumeReviewedProviderTransport(ctx context.Context, endpoint
 	if err != nil || string(canonical.Risk) != b.Risk {
 		return execution.ErrApprovalTOCTOUViolation
 	}
-	tree, err := execution.WorkspaceTreeDigest(b.Worktree)
+	tree, err := execution.WorkspaceTreeDigestContext(ctx, b.Worktree)
 	if err != nil || tree != b.Tree {
 		return execution.ErrApprovalTOCTOUViolation
 	}

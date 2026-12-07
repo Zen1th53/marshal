@@ -193,7 +193,7 @@ func requiredProjectWorkspaceCurrent(ctx context.Context, b projectcontext.Bindi
 	if err != nil || strings.TrimSpace(head) != s.Head {
 		return projectcontext.Changed("project_context_resolver_extreme.go:194")
 	}
-	tree, err := execution.WorkspaceTreeDigest(s.Workspace)
+	tree, err := execution.WorkspaceTreeDigestContext(ctx, s.Workspace)
 	if err != nil || tree != s.Tree {
 		return projectcontext.Changed("project_context_resolver_extreme.go:198")
 	}

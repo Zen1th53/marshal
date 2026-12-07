@@ -35,6 +35,7 @@ import (
 
 // Workspace encapsulates the live Terminal TUI Control Plane over canonical runtime state.
 type Workspace struct {
+	workspaceNotice  string
 	executionHost    *app.ExecutionHost
 	hostTaskObserver sync.Once
 	hostTaskIDs      map[string]bool
@@ -1250,6 +1251,12 @@ func (w *Workspace) runRawTerminal(ctx context.Context) error {
 	readerCtx, readerCancel := context.WithCancel(ctx)
 	readerStopped := make(chan struct{})
 	defer func() { close(readerDone); readerCancel(); <-readerStopped }()
+	// Signal scans before waiting for terminal and dock cleanup.
+	defer func() {
+		loopCancel()
+		w.noteMarshalShutdown()
+		w.workers.stop()
+	}()
 
 	go func() {
 		defer close(readerStopped)

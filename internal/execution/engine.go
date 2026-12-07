@@ -1352,7 +1352,7 @@ func (e *Engine) AssembleProcess06Bundle(ctx context.Context, runID string) (*Pr
 	}
 	// Bind the handoff to the exact committed tree. An empty or guessed tree
 	// would let Process 06 certify a different checkout than Process 05 ran.
-	finalGitTree, err := WorkspaceTreeDigest(e.cfg.ProjectRoot)
+	finalGitTree, err := WorkspaceTreeDigestContext(ctx, e.cfg.ProjectRoot)
 	if err != nil {
 		return nil, fmt.Errorf("%w: resolve final workspace tree for Process 06: %v", ErrIsolationCompromised, err)
 	}
