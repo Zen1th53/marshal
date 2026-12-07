@@ -7,12 +7,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/authz"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/projectcontext"
+	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
 func TestHostPlanningReadSurvivesServiceReplacementWithoutTUI(t *testing.T) {
@@ -172,6 +178,106 @@ func TestHostPlanningLaunchInspectionWithoutTerminal(t *testing.T) {
 	cancel()
 	if _, err := service.PlanningLaunchContext(ctx, binding.Principal, binding.Session, true); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled inspection: %v", err)
+	}
+}
+
+func TestPlanningLaunchReReadsAfterConcurrentProjectEdit(t *testing.T) {
+	r, binding, _, _ := requiredContextFixture(t)
+	local, err := r.OpenLocalControl(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := local.Context(t.Context())
+	principal := authz.Principal{ID: binding.Principal, Role: authz.Role{Authorities: []authz.Authority{authz.AuthorityPolicyAdmin}}}
+	head, tree, err := r.readPlanningSource(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	goal, err := r.store.GetActiveGoalContract(ctx, binding.Session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	text, err := readPlanningLaunch(ctx, true, func() (NativePlanningInspection, error) {
+		calls++
+		if calls == 1 {
+			if err := os.WriteFile(filepath.Join(r.ProjectRoot(), "new.txt"), []byte("owner edit"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			goal.SuccessCriteria = []string{"The edited criterion"}
+			if err := r.store.SaveGoalContract(ctx, goal, goal.Revision); err != nil {
+				t.Fatal(err)
+			}
+			err := r.validatePlanningSource(ctx, head, tree)
+			if !errors.Is(err, projectcontext.ErrChanged) || !strings.HasPrefix(projectcontext.ChangeReason(err), "project files changed") {
+				t.Fatalf("source guard: %v", err)
+			}
+			return NativePlanningInspection{architecture: "discard this partial attempt"}, err
+		}
+		view, _, err := r.PrepareNativePlanningRead(ctx, principal, binding.Session, NativePlanningMaximumBytes)
+		return view, err
+	})
+	if err != nil || calls != 2 || strings.Contains(text, "discard this") || !strings.Contains(text, fmt.Sprintf("Active Goal %s revision %d.", goal.ID, goal.Revision+1)) {
+		t.Fatalf("fresh context after %d reads = %s, %v", calls, text, err)
+	}
+}
+
+func TestPlanningLaunchBoundsRetriesAndHonorsCancellation(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		err    error
+		cancel bool
+		want   error
+		calls  int
+	}{
+		{"continuous changes", projectcontext.ErrChanged, false, projectcontext.ErrChanged, 3},
+		{"permanent budget refusal", projectcontext.ErrBudget, false, projectcontext.ErrBudget, 1},
+		{"canceled during retry", projectcontext.ErrChanged, true, context.Canceled, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			calls := 0
+			text, err := readPlanningLaunch(ctx, true, func() (NativePlanningInspection, error) {
+				calls++
+				if tc.cancel {
+					cancel()
+				}
+				return NativePlanningInspection{architecture: "partial context"}, tc.err
+			})
+			if text != "" || calls != tc.calls || !errors.Is(err, tc.want) {
+				t.Fatalf("after %d reads got %q, %v", calls, text, err)
+			}
+		})
+	}
+}
+
+func TestPlanningSourceIgnoresRuntimeAndIndexWrites(t *testing.T) {
+	r, _, _, _ := requiredContextFixture(t)
+	ctx := t.Context()
+	root := r.ProjectRoot()
+	head, tree, err := r.readPlanningSource(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{"briefing/launch", "marshal/runs/run/plan", "memory", "worktrees/worker"} {
+		path := statepath.Path(root, dir)
+		if err := os.MkdirAll(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(path, "test"), []byte(dir), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.CommandContext(ctx, "git", "-C", root, "update-index", "--refresh")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("refresh Git index: %s, %v", out, err)
+	}
+	if err := r.store.InitMCPProposals(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.validatePlanningSource(ctx, head, tree); err != nil {
+		t.Fatal(err)
 	}
 }
 

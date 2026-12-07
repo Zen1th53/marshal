@@ -23,7 +23,7 @@ func bindWorkspaceMCP(t *testing.T, w *Workspace) proposalmcp.Config {
 	if a := w.tmuxActiveWins["marshal-chat"]; a != nil && a.provider != "" {
 		provider = a.provider
 	}
-	_, env, dir, err := w.prepareProposalMCP(provider, w.runtime.ProjectRoot(), nil, nil, nil)
+	_, env, dir, err := w.prepareProposalMCP(t.Context(), provider, w.runtime.ProjectRoot(), nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +267,7 @@ func TestLiveMCPNativeProviderExplicitChildEnvironmentBinding(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			args, env, dir, err = w.prepareProposalMCP(provider, w.runtime.ProjectRoot(), args, env, dir)
+			args, env, dir, err = w.prepareProposalMCP(t.Context(), provider, w.runtime.ProjectRoot(), args, env, dir)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -305,7 +305,7 @@ func TestLiveMCPNativeProviderExplicitChildEnvironmentBinding(t *testing.T) {
 			}
 			// A replacement launch mints a different path and revokes the old transport.
 			old := cfg
-			newArgs, newEnv, newDir, err := w.prepareProposalMCP(provider, w.runtime.ProjectRoot(), nil, nil, nil)
+			newArgs, newEnv, newDir, err := w.prepareProposalMCP(t.Context(), provider, w.runtime.ProjectRoot(), nil, nil, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -346,7 +346,7 @@ func TestLiveMCPCodexBindingNotAddedWithoutAttachedMarshal(t *testing.T) {
 			}
 			defer owned.remove()
 		}
-		args, env, dir, err := w.prepareProposalMCP(provider, root, []string{"Hello."}, nil, owned)
+		args, env, dir, err := w.prepareProposalMCP(t.Context(), provider, root, []string{"Hello."}, nil, owned)
 		if err != nil {
 			t.Fatal(err)
 		}

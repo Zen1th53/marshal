@@ -1,17 +1,25 @@
 package execution
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"github.com/Zen1th53/marshal/internal/hostgit"
-	"github.com/Zen1th53/marshal/internal/statepath"
 	"io"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/Zen1th53/marshal/internal/hostgit"
+	"github.com/Zen1th53/marshal/internal/statepath"
 )
+
+type WorkspaceFileChanged struct{ Path string }
+
+func (e *WorkspaceFileChanged) Error() string {
+	return fmt.Sprintf("workspace file %q changed while it was being read", e.Path)
+}
 
 // WorkspaceTreeDigest binds verification to the bytes Process 05 actually
 // leaves behind, including dirty and untracked files. Metadata owned by Git
@@ -61,6 +69,11 @@ func WorkspaceTreeDigest(root string) (string, error) {
 		return "", err
 	}
 	sort.Strings(paths)
+	workspace, err := os.OpenRoot(abs)
+	if err != nil {
+		return "", err
+	}
+	defer workspace.Close()
 	h := sha256.New()
 	for _, rel := range paths {
 		path := filepath.Join(abs, rel)
@@ -76,29 +89,61 @@ func WorkspaceTreeDigest(root string) (string, error) {
 			}
 			io.WriteString(h, target)
 		} else if info.Mode().IsRegular() {
-			f, err := os.Open(path)
-			if err != nil {
+			if err := hashWorkspaceFile(h, workspace, rel, info); err != nil {
 				return "", err
-			}
-			opened, err := f.Stat()
-			if err != nil || !os.SameFile(info, opened) || !opened.Mode().IsRegular() {
-				_ = f.Close()
-				return "", fmt.Errorf("workspace entry changed during digest: %s", rel)
-			}
-			_, copyErr := io.Copy(h, f)
-			after, statErr := f.Stat()
-			closeErr := f.Close()
-			if copyErr != nil {
-				return "", copyErr
-			}
-			if statErr != nil || after.Size() != opened.Size() || !after.ModTime().Equal(opened.ModTime()) {
-				return "", fmt.Errorf("workspace entry mutated during digest: %s", rel)
-			}
-			if closeErr != nil {
-				return "", closeErr
 			}
 		}
 		h.Write([]byte{0})
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func hashWorkspaceFile(tree io.Writer, workspace *os.Root, relative string, info os.FileInfo) error {
+	// Opened through the workspace root, so a path can never leave the
+	// workspace even if a directory is swapped for a link mid-walk.
+	f, err := workspace.Open(relative)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(info, opened) || info.Mode() != opened.Mode() {
+		return &WorkspaceFileChanged{Path: relative}
+	}
+	content := sha256.New()
+	size, err := io.Copy(io.MultiWriter(tree, content), f)
+	if err != nil {
+		return err
+	}
+	after, err := workspace.Lstat(relative)
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(opened, after) || opened.Mode() != after.Mode() || size != after.Size() {
+		return &WorkspaceFileChanged{Path: relative}
+	}
+	if opened.ModTime().Equal(after.ModTime()) && opened.Size() == after.Size() {
+		return nil
+	}
+	// A touch during the read can leave the bytes intact. Compare another
+	// read of the same file before accepting the bytes already hashed.
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	reread := sha256.New()
+	n, err := io.CopyN(reread, f, size+1)
+	if err != nil && err != io.EOF {
+		return err
+	}
+	current, err := workspace.Lstat(relative)
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(after, current) || after.Mode() != current.Mode() || n != size || current.Size() != size || !bytes.Equal(content.Sum(nil), reread.Sum(nil)) {
+		return &WorkspaceFileChanged{Path: relative}
+	}
+	return nil
 }

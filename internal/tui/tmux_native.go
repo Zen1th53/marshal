@@ -402,7 +402,10 @@ func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) er
 		env = append(env, marshalConfinementEnv(decision)...)
 	}
 	if err == nil {
-		args, env, dir, err = w.prepareMarshalChatMCP(provider, projectRoot, args, env, dir)
+		args, env, dir, err = w.prepareMarshalChatMCP(ctx, provider, projectRoot, args, env, dir)
+		if err != nil {
+			err = w.marshalMCPLaunchFailed(provider, err)
+		}
 	}
 	if err == nil && canonicalNeutralProvider(provider) == "opencode" {
 		// OpenCode's model and its subagents are set in its config, which
@@ -624,7 +627,10 @@ func (w *Workspace) respawnMarshalChat(ctx context.Context, agent *activeTmuxAge
 		env = append(env, marshalConfinementEnv(decision)...)
 	}
 	if err == nil {
-		resumeArgs, env, dir, err = w.prepareMarshalChatMCP(provider, root, resumeArgs, env, dir)
+		resumeArgs, env, dir, err = w.prepareMarshalChatMCP(ctx, provider, root, resumeArgs, env, dir)
+		if err != nil {
+			err = w.marshalMCPLaunchFailed(provider, err)
+		}
 	}
 	if err == nil && canonicalNeutralProvider(provider) == "opencode" {
 		env, err = w.openCodeSessionEnv(ctx, env, false, true)
@@ -725,6 +731,7 @@ func (w *Workspace) respawnMarshalChat(ctx context.Context, agent *activeTmuxAge
 	original.paneID, original.windowID, original.pid, original.pgid = agent.paneID, agent.windowID, agent.pid, agent.pgid
 	original.state, original.readOnly = agent.state, agent.readOnly
 	w.tmuxMu.Unlock()
+	w.clearChatFailure()
 	w.activateProposalMCP(original)
 	_ = w.bindWorkspaceKeys(ctx, agent.paneID, root)
 	w.tmuxMu.Lock()
@@ -2209,7 +2216,8 @@ func (w *Workspace) watchMarshalDraft(m *marshalSession, runID, root, provider, 
 					w.tmuxMu.Lock()
 					_, chatAlive := w.tmuxActiveWins["marshal-chat"]
 					w.tmuxMu.Unlock()
-					if !chatAlive {
+					_, nativeAlive := w.nativeChatDecisionTarget()
+					if !chatAlive && !nativeAlive {
 						return
 					}
 					continue

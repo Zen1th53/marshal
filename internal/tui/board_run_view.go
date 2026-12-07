@@ -70,6 +70,11 @@ func renderHomePage(v boardVisual, b vm.Board, page string, st *pageState, cols,
 	// Wide: work on the left, Activity and the Marshal on the right.
 	// Narrow: one column, the side sections under the work.
 	wide := cols >= 120 && len(right) > 0
+	activityWidth := cols
+	if wide {
+		activityWidth = cols - cols*3/5 - 1
+	}
+	right = wrapStartActivity(right, activityWidth)
 	if !wide {
 		left = append(left, right...)
 		right = nil
@@ -361,6 +366,28 @@ func eventText(e vm.Event) string {
 		s += fmt.Sprintf(" ×%d", e.Count)
 	}
 	return s
+}
+
+func wrapStartActivity(lines []pageLine, width int) []pageLine {
+	var out []pageLine
+	for _, line := range lines {
+		if strings.Contains(line.text, marshalStartActivityPrefix) {
+			for _, part := range wrapBoardDetail(line.text, width) {
+				out = append(out, pageLine{text: part})
+			}
+		} else {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+func wrapBoardDetail(text string, width int) []string {
+	var lines []string
+	for _, line := range wrapWords(cleanBoard(text), width) {
+		lines = append(lines, wrapMemoryReviewLine(line, width)...)
+	}
+	return lines
 }
 
 // marshalText is the Marshal's identity, context and quota.

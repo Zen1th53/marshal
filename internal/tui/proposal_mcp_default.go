@@ -11,7 +11,7 @@ import (
 
 type proposalMCPState struct{}
 
-func (w *Workspace) prepareProposalMCP(provider, root string, args, env []string, dir *briefingDir) ([]string, []string, *briefingDir, error) {
+func (w *Workspace) prepareProposalMCP(_ context.Context, provider, root string, args, env []string, dir *briefingDir) ([]string, []string, *briefingDir, error) {
 	return args, env, dir, nil
 }
 func (w *Workspace) activateProposalMCP(*activeTmuxAgent) {}

@@ -2,13 +2,28 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/mcp"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/sessionmcp"
 )
+
+const stdioMCPStartupTimeout = 5 * time.Second
+
+func (c command) openStdioMCPRuntime(ctx context.Context, root, role string) (*app.Runtime, error) {
+	return app.OpenWithOptions(ctx, root, app.Options{
+		ClientOnly:             role != "marshal",
+		KnowledgeReadOnly:      role == "worker",
+		DeferKnowledgeIndex:    true,
+		DeferMemoryProjections: true,
+		StatePermissionNotice:  c.stderr,
+	})
+}
 
 func (c command) handleMCPServeStdio(ctx context.Context, args []string) (bool, error) {
 	hasStdio := false
@@ -42,26 +57,46 @@ func (c command) handleMCPServeStdio(ctx context.Context, args []string) (bool, 
 		root = c.root
 	}
 
-	runtime, err := app.OpenWithOptions(ctx, root, app.Options{
-		KnowledgeReadOnly:     *role == "worker",
-		StatePermissionNotice: c.stderr,
-	})
+	startupCtx, cancelStartup := context.WithTimeout(ctx, stdioMCPStartupTimeout)
+	defer cancelStartup()
+	runtime, err := c.openStdioMCPRuntime(startupCtx, root, *role)
 	if err != nil {
 		return true, err
 	}
 	defer runtime.Close()
 
-	srv, err := newStdioMCPServer(runtime, *role, *task)
+	srv, err := newStdioMCPServer(startupCtx, runtime, *role, *task)
 	if err != nil {
 		return true, err
 	}
-	if *role == "worker" && *lease != "" {
-		if err := srv.RequireWorkerLease(ctx, *lease); err != nil {
+	if *role == "marshal" {
+		if err := bindStdioMarshalRun(startupCtx, runtime, srv); err != nil {
+			return true, err
+		}
+	} else if *lease != "" {
+		if err := srv.RequireWorkerLease(startupCtx, *lease); err != nil {
 			return true, err
 		}
 	}
+	if err := startupCtx.Err(); err != nil {
+		return true, fmt.Errorf("start stdio MCP: %w", err)
+	}
+	cancelStartup()
 	err = srv.ServeStdio(ctx, c.stdin, c.stdout)
 	return true, err
+}
+
+func bindStdioMarshalRun(ctx context.Context, runtime *app.Runtime, srv *mcp.Server) error {
+	project, err := runtime.Store().Project(ctx)
+	if err != nil {
+		return err
+	}
+	id, _, err := runtime.Store().LatestMarshalRun(ctx, project.ID)
+	if err != nil && !errors.Is(err, model.ErrNotFound) {
+		return err
+	}
+	srv.SetBoundRunID(id)
+	return nil
 }
 
 func (c command) handleMCPRelay(ctx context.Context, args []string) error {

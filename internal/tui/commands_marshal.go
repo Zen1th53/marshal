@@ -699,6 +699,7 @@ func consumeMarshalDraft(root string) ([]byte, bool, error) {
 func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 	w.chatBinding.launchMu.Lock()
 	defer w.chatBinding.launchMu.Unlock()
+	retryingMCP := w.marshalMCPLaunchFailure() != ""
 	manual, err := w.manualMode(ctx)
 	if err != nil {
 		return "", err
@@ -831,10 +832,16 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 		}
 	}
 	m.mu.Lock()
+	priorRunID := m.runID
 	m.runID = runID
 	m.mu.Unlock()
 	result, sessionErr := w.runNativeAgent(ctx, marshalChatProvider(provider), nil, briefing)
 	if sessionErr != nil {
+		m.mu.Lock()
+		if m.runID == runID {
+			m.runID = priorRunID
+		}
+		m.mu.Unlock()
 		return result, sessionErr
 	}
 	m.mu.Lock()
@@ -872,8 +879,11 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 		return result, err
 	}
 	if !exists {
-		if w.isTmuxActive() {
+		if w.nativeChatActive() || w.isTmuxActive() {
 			w.watchMarshalDraft(m, runID, root, provider, note)
+		}
+		if retryingMCP {
+			w.resumePlanningAfterChatRetry(ctx)
 		}
 		return result, nil
 	}
@@ -881,7 +891,7 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 	// picks up the Marshal's corrected draft without another owner command.
 	imported := false
 	defer func() {
-		if !imported && w.isTmuxActive() {
+		if !imported && (w.nativeChatActive() || w.isTmuxActive()) {
 			w.watchMarshalDraft(m, runID, root, provider, note)
 		}
 	}()

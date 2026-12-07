@@ -55,6 +55,9 @@ func (w *Workspace) clearChatFailure() {
 	w.chatBinding.mu.Lock()
 	w.chatBinding.failure = ""
 	w.chatBinding.mu.Unlock()
+	if fault := w.mcpFault.Load(); fault != nil && fault.launch {
+		w.mcpFault.CompareAndSwap(fault, nil)
+	}
 }
 
 // chatRequestRecord is one request the Board sent to the Marshal chat.

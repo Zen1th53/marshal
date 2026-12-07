@@ -127,6 +127,9 @@ func (v boardVisual) hostLines(s hostSnapshot, w, h int) []string {
 		out = append(out, lines...)
 	}
 	add(v.hostTop(s, w))
+	if v.mcpFailure != "" {
+		add(append([]string{v.fg("failed", "MCP failure")}, wrapBoardDetail(v.mcpFailure, w)...))
+	}
 	if w >= layout.TwoColumns {
 		lw := (w - 2) / 2
 		rw := w - 2 - lw

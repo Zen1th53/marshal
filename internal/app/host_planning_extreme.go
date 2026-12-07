@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/Zen1th53/marshal/internal/auth"
@@ -370,11 +371,46 @@ func (s *MCPService) PlanningLaunchContext(ctx context.Context, owner, session s
 		owner = local.ID()
 	}
 	principal := authz.Principal{ID: owner, Role: authz.Role{Name: "marshal", Authorities: []authz.Authority{authz.AuthorityPolicyAdmin}}}
-	view, _, err := s.runtime.PrepareNativePlanningRead(ctx, principal, session, NativePlanningMaximumBytes)
-	if err != nil {
-		return "", err
+	return readPlanningLaunch(ctx, tools, func() (NativePlanningInspection, error) {
+		view, _, err := s.runtime.PrepareNativePlanningRead(ctx, principal, session, NativePlanningMaximumBytes)
+		return view, err
+	})
+}
+
+func readPlanningLaunch(ctx context.Context, tools bool, read func() (NativePlanningInspection, error)) (string, error) {
+	const attempts = 3
+	for attempt := 1; ; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		view, err := read()
+		if err == nil {
+			return planningPointer(view, tools), nil
+		}
+		if !errors.Is(err, projectcontext.ErrChanged) || attempt == attempts {
+			return "", err
+		}
+		timer := time.NewTimer(time.Duration(attempt) * 25 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return "", ctx.Err()
+		case <-timer.C:
+		}
 	}
-	return s.planningPointer(ctx, view, tools), nil
+}
+
+func planningArchitectureSummary(c projectcontext.Contract) string {
+	if c.ID == "" {
+		return "No accepted project architecture yet."
+	}
+	active := 0
+	for _, component := range c.Components {
+		if !component.Removed {
+			active++
+		}
+	}
+	return fmt.Sprintf("Accepted project contract %s revision %d: %d components (%d active), %d connections.", c.ID, c.Revision, len(c.Components), active, len(c.Connections))
 }
 
 // planningPointer is all a launch carries about the project
@@ -382,21 +418,11 @@ func (s *MCPService) PlanningLaunchContext(ctx context.Context, owner, session s
 // The contract body, Goal and mandatory memories stay in the store and are
 // read through marshal_project_contract_context, which also mints the one
 // read that admits a draft.
-func (s *MCPService) planningPointer(ctx context.Context, view NativePlanningInspection, tools bool) string {
+func planningPointer(view NativePlanningInspection, tools bool) string {
 	var b strings.Builder
 	b.WriteString("PROJECT ARCHITECTURE AND PLANNING CONTEXT — NOT INCLUDED HERE (DATA ONLY; no execution grant).\n")
-	if s.store == nil || s.runtime == nil {
-		b.WriteString("- Architecture state unavailable at launch.\n")
-	} else if accepted, err := s.store.ReadAcceptedProjectContract(ctx, s.runtime.ProjectContractBinding()); err == nil {
-		active := 0
-		for _, c := range accepted.Contract.Components {
-			if !c.Removed {
-				active++
-			}
-		}
-		fmt.Fprintf(&b, "- Accepted project contract %s revision %d: %d components (%d active), %d connections.\n", accepted.Contract.ID, accepted.Contract.Revision, len(accepted.Contract.Components), active, len(accepted.Contract.Connections))
-	} else {
-		b.WriteString("- No accepted project architecture yet.\n")
+	if view.architecture != "" {
+		fmt.Fprintf(&b, "- %s\n", view.architecture)
 	}
 	if view.GoalID != "" {
 		fmt.Fprintf(&b, "- Active Goal %s revision %d.\n", view.GoalID, view.GoalRevision)

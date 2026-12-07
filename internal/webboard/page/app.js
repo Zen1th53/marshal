@@ -701,7 +701,8 @@
     var li = el("li");
     li.appendChild(el("time", "", hm(e.at)));
     li.appendChild(el("span", "kind " + toneClass(e.tone), e.kind));
-    li.appendChild(el("span", "text", plainText(e.text)));
+    var text = e.kind === "error" && (e.text || "").startsWith("Why the Marshal didn't start: ") ? e.text : plainText(e.text);
+    li.appendChild(el("span", "text", text));
     li.appendChild(el("span", "count", e.count > 1 ? "×" + e.count + (e.last ? " · last " + hm(e.last) : "") : ""));
     return li;
   }
@@ -2228,7 +2229,7 @@
     kv(dl, "Host load", host);
     kv(dl, "Thermal cap", s.thermalGuard ? "on: the host runs hot" + (s.thermalCap ? "; temporary lane cap " + s.thermalCap + " for new lanes" : "") : "off", s.thermalGuard ? "tone-warn" : "");
     if (s.notice) kv(dl, "Host note", s.notice);
-    kv(dl, "MCP", s.mcpFailed ? "failed in this session · F6 in the terminal shows why" : "working", s.mcpFailed ? "tone-bad" : "");
+    kv(dl, "MCP", s.mcpFailure || (s.mcpFailed ? "failed in this session" : "working"), s.mcpFailed ? "tone-bad" : "");
     var approval = "";
     r.defaults.forEach(function (d) { if (d.name === "approval") approval = d.value; });
     kv(dl, "Approval mode", approval || "not reported to this page yet");

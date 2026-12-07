@@ -19,3 +19,5 @@ func (*Workspace) persistNativePlanningDraft(ctx context.Context, _ string, serv
 func (*Workspace) prepareUnleasedNativePlanningLaunch(_ context.Context, _, _ string, args []string, _ *briefingDir) ([]string, error) {
 	return args, nil
 }
+
+func (*Workspace) resumePlanningAfterChatRetry(context.Context) {}

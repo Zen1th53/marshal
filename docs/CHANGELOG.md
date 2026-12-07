@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.6.3
+
+### Fixed
+
+- **Marshal start:** a file touched without a content change no longer stops the Marshal; fresh reads with retries; the full reason shows in Activity, F6 and the Web Board.
+- **Codex stalls:** Marshal answers MCP discovery at once, skips the database writer on close and bounds every wait between Codex and the Board.
+- **Update:** confirming installs the exact release shown, after its SHA-256 check, with telemetry on or off.
+
 ## 0.6.2
 
 ### Added

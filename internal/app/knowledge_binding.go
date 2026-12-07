@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"os"
 	"strings"
 	"time"
 
@@ -121,6 +122,32 @@ func (r *Runtime) WorkerKnowledgeLease(ctx context.Context, taskID, leaseID stri
 	return b, nil
 }
 
+func (r *Runtime) createKnowledgeReadLease(ctx context.Context, lease store.KnowledgeReadLease) error {
+	r.knowledgeLeaseMu.Lock()
+	defer r.knowledgeLeaseMu.Unlock()
+	if r.knowledgeLeasesClosed {
+		return os.ErrClosed
+	}
+	if err := r.store.CreateKnowledgeReadLease(ctx, lease); err != nil {
+		return err
+	}
+	r.knowledgeLeasesIssued = true
+	return nil
+}
+
+func (r *Runtime) closeKnowledgeReadLeases() error {
+	r.knowledgeLeaseMu.Lock()
+	r.knowledgeLeasesClosed = true
+	issued := r.knowledgeLeasesIssued
+	r.knowledgeLeaseMu.Unlock()
+	if !issued {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), store.DiagnosticTimeout)
+	defer cancel()
+	return r.store.RevokeRuntimeKnowledgeReadLeases(ctx, r.runtimeInstanceID)
+}
+
 func (r *Runtime) openKnowledgeReadLease(ctx context.Context, taskID, root string) (KnowledgeBinding, func(), error) {
 	noop := func() {}
 	index, err := projectknowledge.OpenWorktree(root, r.layout.Root, r.layout.RuntimeDir)
@@ -139,7 +166,7 @@ func (r *Runtime) openKnowledgeReadLease(ctx context.Context, taskID, root strin
 		return KnowledgeBinding{}, noop, err
 	}
 	l := store.KnowledgeReadLease{ID: id, ProjectID: project.ID, ProjectIdentity: r.ProjectIdentity(), TaskID: taskID, PrincipalID: id, Worktree: root, RuntimeID: r.runtimeInstanceID, ExpiresAt: time.Now().UTC().Add(15 * time.Minute)}
-	if err = r.store.CreateKnowledgeReadLease(ctx, l); err != nil {
+	if err = r.createKnowledgeReadLease(ctx, l); err != nil {
 		return KnowledgeBinding{}, noop, err
 	}
 	b, err := r.knowledgeReadBinding(ctx, id)
