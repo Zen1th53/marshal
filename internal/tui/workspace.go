@@ -1090,12 +1090,13 @@ func (w *Workspace) ExecuteCommand(ctx context.Context, line string) (string, er
 func (w *Workspace) Run(ctx context.Context, in io.Reader, out io.Writer) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	w.startAttention(ctx)
 	if w.polling == nil {
 		w.startUsage(ctx)
 	} else {
 		w.startBackground(ctx, w.observePolling)
 	}
+	w.startAttention(ctx)
+	w.startBackground(ctx, w.observeInboxApprovals)
 	defer w.Close()
 	w.out = out
 	if w.terminal != nil && w.terminal.IsTerminal() && in == os.Stdin && out == os.Stdout {

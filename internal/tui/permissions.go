@@ -15,6 +15,7 @@ import (
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/inbox"
 	"github.com/google/uuid"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -29,6 +30,7 @@ type permissionState struct {
 	runProposals           map[string]marshalProposal
 	queue                  permission.Queue
 	inbox                  []permission.Request
+	inactiveApprovals      map[string]bool
 	mu                     sync.Mutex
 	ready                  bool
 	running                bool
@@ -329,9 +331,12 @@ func (w *Workspace) pendingInboxRequests() []permission.Request {
 
 func (w *Workspace) boardInbox() []boardmodel.InboxItem {
 	requests := w.pendingInboxRequests()
+	w.permissions.mu.Lock()
+	inactive := w.permissions.inactiveApprovals
+	w.permissions.mu.Unlock()
 	items := make([]boardmodel.InboxItem, 0, len(requests))
 	for _, req := range requests {
-		if w.approvalRequestExpiredOrSettled(context.Background(), req) {
+		if inactive[req.Key()] {
 			continue
 		}
 		items = append(items, boardmodel.NewInboxItem(req))
@@ -346,6 +351,40 @@ func (w *Workspace) boardInbox() []boardmodel.InboxItem {
 		return cmp.Compare(inboxBlastRank(b.Request.Scope), inboxBlastRank(a.Request.Scope))
 	})
 	return items
+}
+
+// observeInboxApprovals keeps the filesystem and expiry transaction off the
+// frame path. Action admission still validates the approval before writing.
+func (w *Workspace) observeInboxApprovals(ctx context.Context) {
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for ctx.Err() == nil {
+		w.refreshInboxApprovals(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func (w *Workspace) refreshInboxApprovals(ctx context.Context) {
+	inactive := make(map[string]bool)
+	for _, req := range w.pendingInboxRequests() {
+		if ctx.Err() != nil {
+			return
+		}
+		if w.approvalRequestExpiredOrSettled(ctx, req) {
+			inactive[req.Key()] = true
+		}
+	}
+	w.permissions.mu.Lock()
+	changed := !maps.Equal(w.permissions.inactiveApprovals, inactive)
+	w.permissions.inactiveApprovals = inactive
+	w.permissions.mu.Unlock()
+	if changed {
+		w.requestRepaint()
+	}
 }
 
 func inboxBlastRank(scope string) int {
@@ -557,22 +596,28 @@ func (w *Workspace) decidePermission(ctx context.Context, req permission.Request
 }
 
 func (w *Workspace) approvalRequestExpiredOrSettled(ctx context.Context, req permission.Request) bool {
-	if req.Kind != "marshal-command" || w.runtime == nil || w.runtime.Execution() == nil || w.runtime.Execution().Engine() == nil {
-		return false
-	}
 	id, ok := strings.CutPrefix(req.Object, "/marshal approve-task ")
-	if !ok || id == "" {
+	if req.Kind != "marshal-command" || !ok || id == "" {
 		return false
 	}
-	a, err := w.runtime.Execution().Engine().ApprovalManager().GetApproval(id)
+	w.mu.RLock()
+	rt := w.runtime
+	w.mu.RUnlock()
+	if rt == nil || rt.Execution() == nil || rt.Execution().Engine() == nil {
+		return false
+	}
+	a, err := rt.Execution().Engine().ApprovalManager().GetApproval(id)
 	if err != nil {
 		return false
 	}
 	if a.Status != execution.ApprovalRequested {
 		return true
 	}
-	if a.ExpiresAt != nil && !time.Now().UTC().Before(*a.ExpiresAt) {
-		if _, _, err := w.runtime.ExpireApproval(ctx, req.RunID, id, time.Now().UTC()); err != nil {
+	now := time.Now().UTC()
+	if a.ExpiresAt != nil && !now.Before(*a.ExpiresAt) {
+		expireCtx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+		defer cancel()
+		if _, _, err := rt.ExpireApproval(expireCtx, req.RunID, id, now); err != nil {
 			w.logTUIError("approval expiry notice", err)
 		}
 		return true

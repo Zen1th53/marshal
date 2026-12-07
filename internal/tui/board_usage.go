@@ -48,7 +48,7 @@ func (w *Workspace) startUsage(ctx context.Context) {
 			root = w.runtime.ProjectRoot()
 		}
 		w.SetPollingService(app.NewQuotaPollingService(root))
-		w.polling.Start(ctx)
+		w.polling.Start(w.workers.bind(ctx))
 		w.startBackground(ctx, w.observePolling)
 		return
 	}
