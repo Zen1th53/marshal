@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.7.0
+
+- Final release in this repository; the repository is archived after it. The code is the same as 0.6.6.
+
 ## 0.6.6
 
 ### Added

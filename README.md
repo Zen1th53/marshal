@@ -1,3 +1,6 @@
+> [!NOTE]
+> This repository is archived. v0.7.0 is the final release, and the project receives no further updates.
+
 <div align="center">
 
 # Marshal

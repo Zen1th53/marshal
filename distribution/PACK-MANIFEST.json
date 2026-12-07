@@ -166,8 +166,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "cc17f7d62222dbb4f319b0e5227e96ddc9736edb045b8d12e578972164647ac2",
-      "bytes": 19516
+      "sha256": "d9823ef92377f10cd4750e45bb31cbaf63b33fca66eb195b423fa81130d6a90f",
+      "bytes": 19632
     },
     {
       "path": "RUNTIME-VERSION.yaml",
@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "cd88fffdf29a356999863bb53b39ef495d246d3876a11611b85f433b84824b88",
-      "bytes": 120019
+      "sha256": "2e918bd24784e9b2312784d380b90009df5bf04a6d379304ad6978714c837445",
+      "bytes": 120134
     },
     {
       "path": "docs/SETUP-PROMPT.md",
