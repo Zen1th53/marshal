@@ -49,13 +49,13 @@ func (c *command) startTelemetry(ctx context.Context, args []string) (context.Co
 
 // reportsStart tells whether a command counts as using Marshal. Preference
 // commands must not race an app_start against disable; reading the version,
-// help, status, a diagnosis, an update, the legal texts or serving MCP to a
-// provider does not use Marshal, and an MCP server starts once per provider
-// session, which would count every agent as a start.
+// help, status, a diagnosis, an update, the legal texts, a problem report
+// or serving MCP to a provider does not use Marshal, and an MCP server starts
+// once per provider session, which would count every agent as a start.
 func reportsStart(command string) bool {
 	switch command {
 	case "telemetry", "version", "--version", "-version", "-v", "help", "--help", "-h",
-		"status", "doctor", "update", "mcp", "legal":
+		"status", "doctor", "update", "mcp", "legal", "report":
 		return false
 	}
 	return true

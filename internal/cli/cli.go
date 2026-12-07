@@ -18,6 +18,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/api"
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/auth"
+	"github.com/Zen1th53/marshal/internal/bugreport"
 	"github.com/Zen1th53/marshal/internal/buildversion"
 	"github.com/Zen1th53/marshal/internal/doctor"
 	"github.com/Zen1th53/marshal/internal/httpsrv"
@@ -49,12 +50,14 @@ func init() {
 	Version, Commit, BuildDate = fillBuildIdentity(Version, Commit, BuildDate, currentVCSStamp())
 	tui.BuildVersion = Version
 	buildversion.Version = Version
+	bugreport.SetBuild(bugreport.BuildInfo{Version: Version, Commit: Commit, BuildDate: BuildDate})
 }
 
 const usage = `Usage: marshal [--json] <command> [arguments]
 
 Commands:
   telemetry status | disable | enable | register
+  report [--output PATH] [--id MR-XXXXXXXX] [--security]
   init
   doctor [--probe-providers] [--deep]
   board
@@ -113,6 +116,9 @@ type command struct {
 	// launch printed, for the control centre's first Activity line: the
 	// terminal line is covered by the TUI as soon as it opens.
 	startedRepository string
+	// tuiChild is the in-tmux control centre a launcher started; its
+	// launcher records a failed exit, so the child does not record it again.
+	tuiChild bool
 }
 
 func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -131,6 +137,14 @@ func Execute(ctx context.Context, root string, args []string, stdin io.Reader, s
 		return 0
 	}
 	args, c.json = globalJSON(args)
+	// A panic in this goroutine is recorded (and gets its report hint)
+	// before it is raised again unchanged.
+	defer func() {
+		if r := recover(); r != nil {
+			c.reportPanic(args, r)
+			panic(r)
+		}
+	}()
 	if usesProject(args) {
 		if err := statepath.ValidateRoot(root); err != nil {
 			fmt.Fprintln(stderr, err)
@@ -143,11 +157,15 @@ func Execute(ctx context.Context, root string, args []string, stdin io.Reader, s
 			}
 		}
 	}
+	if !c.machineFacing(args) && startsSession(args) {
+		c.crashNotices()
+	}
 	ctx, stopTelemetry := c.startTelemetry(ctx, args)
 	c.stopTelemetry = sync.OnceFunc(stopTelemetry)
 	defer c.stopTelemetry()
 	if len(args) > 1 && args[0] == "tui" && args[1] == telemetryChildFlag {
 		args = append(args[:1], args[2:]...)
+		c.tuiChild = true
 		// The in-tmux control centre ends with its pane (SIGHUP or a dead
 		// parent shell) instead of holding the project and the Web port.
 		var stopLifeline func()
@@ -158,6 +176,7 @@ func Execute(ctx context.Context, root string, args []string, stdin io.Reader, s
 		// No arguments follows the same validated startup path as `marshal tui`.
 		if err := c.relaunchSession(c.controlCenter(ctx, nil), nil); err != nil {
 			fmt.Fprintln(stderr, err)
+			c.reportFailure(args, err)
 			return exitCode(err)
 		}
 		return 0
@@ -166,6 +185,8 @@ func Execute(ctx context.Context, root string, args []string, stdin io.Reader, s
 	switch args[0] {
 	case "telemetry":
 		err = c.telemetry(ctx, args[1:])
+	case "report":
+		err = c.report(ctx, args[1:])
 	case "version", "--version", "-version", "-v":
 		versionLine := fmt.Sprintf("Marshal %s (commit: %s, build date: %s, schema: v%d, constitution: %s)",
 			Version, Commit, BuildDate, store.LatestSchemaVersion, constitutionVersionString())
@@ -265,6 +286,7 @@ func Execute(ctx context.Context, root string, args []string, stdin io.Reader, s
 		} else {
 			fmt.Fprintln(stderr, err)
 		}
+		c.reportFailure(args, err)
 		return exitCode(err)
 	}
 	return 0
@@ -319,6 +341,9 @@ func (c command) doctor(ctx context.Context, args []string) int {
 }
 
 func (c command) daemon(ctx context.Context) error {
+	// The host is long-lived: its fatal errors also go to the crash file.
+	stopCrashCapture := captureCrashes("serve", c.root)
+	defer stopCrashCapture()
 	var readyMu sync.Mutex
 	var bound int
 	var exclusionWarning string
