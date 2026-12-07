@@ -1,7 +1,11 @@
 package webboard
 
 import (
+	"bytes"
 	"context"
+	"encoding/xml"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
@@ -10,7 +14,44 @@ import (
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/architectureworkspace"
+	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
+
+func TestPageIDsAreUnique(t *testing.T) {
+	page, err := pageFS.ReadFile("page/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// RawToken accepts the page's HTML void elements without matching end tags.
+	html := xml.NewDecoder(bytes.NewReader(page))
+	html.Strict = false
+	html.Entity = xml.HTMLEntity
+	seen := map[string]int{}
+	for {
+		line, _ := html.InputPos()
+		token, err := html.RawToken()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		tag, ok := token.(xml.StartElement)
+		if !ok {
+			continue
+		}
+		for _, attr := range tag.Attr {
+			if attr.Name.Space != "" || !strings.EqualFold(attr.Name.Local, "id") {
+				continue
+			}
+			if first, exists := seen[attr.Value]; exists {
+				t.Errorf("index.html:%d: duplicate id %q (first at line %d)", line, attr.Value, first)
+			} else {
+				seen[attr.Value] = line
+			}
+		}
+	}
+}
 
 func TestArchitectureEndpointAuthorization(t *testing.T) {
 	s := &Server{addr: "127.0.0.1:12345", port: "12345", token: "secret"}
@@ -53,6 +94,39 @@ func TestArchitecturePageInteractions(t *testing.T) {
 	}
 	if out, err := exec.Command(node, "testdata/architecture.cjs").CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
+	}
+}
+
+func TestArchitectureWorkspaceAvailability(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		source ArchitectureSource
+		want   int
+	}{
+		{"unconfigured", nil, http.StatusServiceUnavailable},
+		{"nothing accepted", func(context.Context) (architectureworkspace.Snapshot, error) {
+			return architectureworkspace.Snapshot{}, projectcontext.ErrReviewPending
+		}, http.StatusNotFound},
+		{"failed read", func(context.Context) (architectureworkspace.Snapshot, error) {
+			return architectureworkspace.Snapshot{}, errors.New("private database error")
+		}, http.StatusServiceUnavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &Server{addr: "127.0.0.1:12345", port: "12345", token: "secret"}
+			if tc.source != nil {
+				s.ConfigureArchitecture(tc.source)
+			}
+			req := httptest.NewRequest("GET", "http://127.0.0.1:12345/api/architecture", nil)
+			req.Header.Set("Authorization", "Bearer secret")
+			res := httptest.NewRecorder()
+			s.Handler().ServeHTTP(res, req)
+			if res.Code != tc.want {
+				t.Errorf("status = %d, want %d", res.Code, tc.want)
+			}
+			if strings.Contains(res.Body.String(), "private database error") {
+				t.Error("response exposes the internal error")
+			}
+		})
 	}
 }
 

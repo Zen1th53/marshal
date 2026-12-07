@@ -986,7 +986,7 @@
   }
 
   // ---- Accepted architecture workspace ----------------------------------------
-  var awRequested = false;
+  var awShown = false, awRequest = 0;
   var awMode = "technical", awLogicView = "";
   var awSnapshot = null, awPopup = null, awReturnFocus = null, awSeverity = "", awOnly = false, awKind = "", awStatus = "", awSearch = "";
   // Zoom per drawing survives a redraw; the selection lights one element and its links.
@@ -1380,7 +1380,7 @@
   }
   function awRevision() {
     var o = awSnapshot && awSnapshot.drift && awSnapshot.drift.revision, acts = $("aw-revision-acts");
-    $("aw-revision").hidden = !o; acts.replaceChildren();
+    $("aw-revision-offer").hidden = !o; acts.replaceChildren();
     $("aw-revision-text").textContent = o ? awRevisionText(o) : "";
     if (!o || !awSyncCap) return;
     if (o.new_uses) {
@@ -1390,10 +1390,8 @@
   }
   function awDraw() {
     awClose(); awUnselect(); var into = $("aw-views"); into.replaceChildren();
-    if (!awSnapshot) return;
-    $("aw-notice").textContent = awSnapshot.notice;
     // The live drift badge: DRIFTED, PARTIAL or PENDING, never "verified".
-    var drift = $("aw-drift"), driftState = awSnapshot.drift;
+    var drift = $("aw-drift"), driftState = awSnapshot && awSnapshot.drift;
     drift.hidden = !driftState; drift.textContent = driftState ? driftState.state + " · " + driftState.reason : "";
     drift.setAttribute("data-state", driftState ? driftState.state : "");
     // Three figures beside the state, so a coarse grouping is seen for
@@ -1407,6 +1405,8 @@
     grouping.setAttribute("data-coarse", g && (g.parts < 2 || g.largest_share >= 50) ? "true" : "false");
     awRevision();
     var evidencePanel = $("aw-evidence"); evidencePanel.replaceChildren();
+    if (!awSnapshot) return;
+    $("aw-notice").textContent = awSnapshot.notice;
     if (awSnapshot.baseline) { var baseline = document.createElement("p"); baseline.textContent = "Baseline: " + awSnapshot.baseline.commit + " · dirty digest " + awSnapshot.baseline.dirty_digest + " · build tags " + (awSnapshot.baseline.build_tags || []).join(", "); evidencePanel.appendChild(baseline); }
     (awSnapshot.coverage || []).forEach(function (c) { var p = document.createElement("p"); p.textContent = "Coverage: " + c.scope + " · " + c.status; evidencePanel.appendChild(p); });
     (awSnapshot.evidence_refs || []).forEach(function (e) { var p = document.createElement("p"); p.textContent = "Evidence: " + e.source + " · " + e.digest; evidencePanel.appendChild(p); });
@@ -1492,17 +1492,24 @@
     });
   }
   function awLoad() {
-    $("aw-notice").textContent = "Reading accepted architecture…";
-    var selected = $("aw-revision").value;
+    var selector = $("aw-revision"), selected = selector.value, request = ++awRequest;
+    awSnapshot = null;
+    awDraw();
+    $("aw-notice").textContent = "Reading architecture…";
     var query = selected ? "?kind=" + encodeURIComponent(selected.split(":")[0]) + "&revision=" + encodeURIComponent(selected.split(":")[1]) : "";
     evGet("/api/architecture" + query).then(function (r) {
-      if (!r.ok) {$("aw-notice").textContent = "No accepted architecture is available, or this Board session has expired.";return;}
+      if (request !== awRequest) return;
+      if (r.code === 401) { $("aw-notice").textContent = "This Board session expired. Open a new Board link."; return; }
+      if (r.code === 404 && !selected) { $("aw-notice").textContent = "No architecture has been accepted yet."; return; }
+      if (!r.ok || typeof r.d.notice !== "string") { $("aw-notice").textContent = "Could not load the architecture."; return; }
       awSnapshot = r.d;
-      var selector = $("aw-revision"); selector.replaceChildren();
+      selector.replaceChildren();
       var current = document.createElement("option"); current.value = ""; current.textContent = "Current workspace"; selector.appendChild(current);
       (r.d.history || []).forEach(function (rev) { var option = document.createElement("option"); option.value = rev.kind + ":" + rev.revision; option.textContent = rev.kind + ", rev " + rev.revision; selector.appendChild(option); });
       selector.value = selected; awDraw(); awDeepLink();
-    }).catch(function () {$("aw-notice").textContent = "Architecture could not be loaded.";});
+    }).catch(function () {
+      if (request === awRequest) $("aw-notice").textContent = "Could not load the architecture.";
+    });
   }
   [["kind", ["", "problems", "functions"]], ["status", ["", "open", "planned", "fixing", "fixed", "verified", "works", "partial", "stub", "dead", "unknown"]]].forEach(function (group) {
     var name = group[0], values = group[1];
@@ -1540,10 +1547,14 @@
 
   // ---- Architecture ------------------------------------------------------------
   function renderArchitecture(f) {
-    if (!awRequested) {awRequested = true; awLoad();}
+    if (route.name !== "architecture") { awShown = false; return; }
     var d = f.decision && f.decision.kind === "architecture" ? f.decision : null;
     var arch = null;
     f.plan.stages.forEach(function (s) { if (s.name === "arch") arch = s; });
+    var accepted = teamCapabilities(f).find(function (c) { return c.op === "team/architecture.open"; });
+    var revision = accepted ? [accepted.revision, accepted.attemptId] : arch && /^rev \d+/.exec(arch.note);
+    if (changed("arch-workspace", [f.top.run, f.plan.accepted, revision, d]) || !awShown) awLoad();
+    awShown = true;
     var rev = "";
     var m = /rev(?:ision)?\s*(\d+)/i.exec((d && d.title) || (arch && arch.note) || f.plan.accepted || "");
     if (m) rev = "revision " + m[1];
@@ -2249,6 +2260,8 @@
       $("run-confirm").appendChild(link);
     }
     if (body && body.target.kind === "memory") memAfterReceipt(r);
+    if (route.name === "architecture" && r.status === "applied" && body && body.requestId === r.requestId &&
+        (body.op.indexOf("architecture/") === 0 || body.op === "team/architecture.sync")) awLoad();
     if (r.status === "interrupted") {
       var panel = clear(commandPanel(body));
       var check = el("button", "", "Check previous outcome"); check.type = "button"; check.onclick = recoverSetting; panel.appendChild(check);

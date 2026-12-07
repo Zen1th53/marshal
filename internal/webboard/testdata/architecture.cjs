@@ -8,6 +8,8 @@ class Element {
  get classList() {const self=this;return {toggle(name,on){const names=new Set(String(self.attrs.class||'').split(' ').filter(Boolean));if(on)names.add(name);else names.delete(name);self.attrs.class=[...names].join(' ');}};}
  querySelectorAll(selector) {const keys=selector.split(',').map(s=>s.trim().slice(1,-1));const out=[];const walk=n=>n.children.forEach(c=>{if(keys.some(k=>c.attrs[k]!==undefined))out.push(c);walk(c);});walk(this);return out;}
  getBoundingClientRect() {return {left:0,top:0,right:320,bottom:500,width:320,height:500};}
+ get firstChild() {return this.children[0];}
+ removeChild(n) {this.children.splice(this.children.indexOf(n),1);}
  replaceChildren() {this.children=[];}
  remove() {this.removed=true;}
  focus() {this.focused=true;}
@@ -48,10 +50,11 @@ assert.equal($('aw-drift').attrs['data-state'],'PARTIAL','a sync item changed th
 delete context.snapshot.drift.sync;
 // The offer of a generated revision says what it would settle; its buttons
 // come from the action the Board offers, and a new use stays the owner's.
-assert.equal($('aw-revision').hidden,true,'offer shown with nothing to settle');
+$('aw-revision').hidden=false;
+assert.equal($('aw-revision-offer').hidden,true,'offer shown with nothing to settle');
 const offered=[];context.teamButton=(cap,label,value)=>{offered.push([cap.op,label,value]);return new Element('button');};
 context.snapshot.drift.revision={unused:2,emptied:1,unowned:3,anchors:1};vm.runInContext('awDraw()',context);
-assert.equal($('aw-revision').hidden,false);
+assert.equal($('aw-revision-offer').hidden,false);
 assert.equal($('aw-revision-text').textContent,'The code moved on from the accepted architecture. Marshal can write the next revision from the code, with no model: it keeps the grouping, names and texts and drops 2 dependencies no import uses any more, removes 1 part with no source file left, adds parts for 3 source files no part owns, marks 1 cited place that is gone for review. You review the revision before any Accept; nothing changes until then.');
 assert.equal($('aw-revision-acts').children.length,0,'a button with no action offered');
 vm.runInContext('awSyncCap={op:"team/architecture.sync",target:{kind:"team",id:"architecture"}};awDraw()',context);
@@ -63,7 +66,8 @@ offered.length=0;context.snapshot.drift.revision={adoption:true};vm.runInContext
 assert.ok($('aw-revision-text').textContent.startsWith('This architecture was accepted before Marshal held architectures to exact ownership.'),$('aw-revision-text').textContent);
 assert.deepEqual(offered,[['team/architecture.sync','Review generated revision','review']]);
 delete context.snapshot.drift.revision;vm.runInContext('awSyncCap=null;awDraw()',context);
-assert.equal($('aw-revision').hidden,true,'offer kept after the code matched again');
+assert.equal($('aw-revision-offer').hidden,true,'offer kept after the code matched again');
+assert.equal($('aw-revision').hidden,false,'the history picker stays visible without an offer');
 delete context.snapshot.drift;vm.runInContext('awDraw()',context);
 assert.equal($('aw-grouping').hidden,true,'grouping kept after the check went away');
 const svg=$('aw-views').children[0].children[0];assert.equal(svg.attrs.width,1200,'natural size shrank');
@@ -359,3 +363,124 @@ assert.deepEqual({...labelled('web--mail')},{'Kind':'connection','From':'web','T
 assert.deepEqual({...labelled('web')},{'Kind':'component','Purpose · stated by a model':'Serve pages','Depends on · extracted from code':'store','Used by':'none','Planned uses':'mail','Source files · extracted from code':'3','Files':'web/'});
 assert.deepEqual({...labelled('store')},{'Kind':'component','Purpose · stated by a model':'Keep orders','Depends on · extracted from code':'none','Used by':'web','Connects to · stated by a model':'mail','Source files · extracted from code':'2','Files':'store/'});
 }, 20);
+
+async function testWorkspaceFreshness() {
+ const nodes = new Map(), requests = [];
+ const node = id => {
+  if (!nodes.has(id)) nodes.set(id, new Element(id === 'aw-revision' ? 'select' : 'div'));
+  return nodes.get(id);
+ };
+ const board = vm.createContext({
+  $: node, document: {...document, querySelectorAll: () => []},
+  location: {hash:''}, window: {addEventListener(){}}, setTimeout, clearTimeout,
+  frame: {top:{run:''}, plan:{accepted:'', stages:[]}, requests:[]},
+  render: f => board.renderArchitecture(f), pending:false, cap: text => text, kv(){}, feedback(){}, refresh: () => Promise.resolve(),
+  auth: () => ({Authorization:'Bearer test'}),
+  fetch: (path, options) => new Promise((resolve, reject) => requests.push({path, options, resolve, reject})),
+  commandPanel: () => node('architecture-confirm'),
+  settingReceiptTimer: null, settingStorage: 'saved-request', sessionStorage: {
+   getItem: () => JSON.stringify(board.savedRequest), removeItem(){}
+  }
+ });
+ for (const [start,end] of [
+  ['  function el(', '  function toneClass('],
+  ['  var sigs', '  // ---- the frame'],
+  ['  // ---- Accepted architecture workspace', '  // ---- Team ---'],
+  ['  function teamCapabilities(', '  // Team actions:'],
+  ['  function showSettingReceipt(', '  function previewSetting('],
+  ['  function evGet(', '  function evStatus(']
+ ]) vm.runInContext(source.slice(source.indexOf(start), source.indexOf(end)), board);
+
+ const picker = node('aw-revision'), notice = node('aw-notice');
+ const navigate = hash => { board.location.hash = hash; board.applyRoute(false); };
+ const render = () => board.renderArchitecture(board.frame);
+ const receive = (op, status) => {
+  board.savedRequest = {requestId:'change', op, target:{kind:op.startsWith('team/') ? 'team' : 'architecture-element'}};
+  return board.showSettingReceipt({requestId:'change', status, result:'Done', revision:2});
+ };
+ const take = (path = '/api/architecture') => {
+  assert.equal(requests.length, 1, `expected one request to ${path}`);
+  const request = requests.shift();
+  assert.equal(request.path, path);
+  assert.equal(request.options.headers.Authorization, 'Bearer test');
+  return request;
+ };
+ const settle = () => new Promise(resolve => setImmediate(resolve));
+ const finish = async (request, status, data) => {
+  request.resolve({status, ok:status === 200, json: () => data === undefined ? Promise.reject(new Error('not JSON')) : Promise.resolve(data)});
+  await settle();
+ };
+ const history = [{kind:'NOW', revision:1}, {kind:'THEN', revision:2}];
+ const snapshot = (text, readOnly = false) => ({notice:text, layouts:{}, history, read_only:readOnly});
+ const accepted = {op:'team/architecture.open', target:{kind:'team', id:'architecture'}, revision:1, attemptId:'accepted-1'};
+
+ render();
+ assert.equal(requests.length, 0, 'the first Home frame must not read Architecture');
+ navigate('#architecture');
+ await finish(take(), 404);
+ assert.equal(notice.textContent, 'No architecture has been accepted yet.');
+ navigate('#home');
+ board.frame.settingsActions = {capabilities:[accepted]};
+ render();
+ assert.equal(requests.length, 0, 'a frame change while on Home must not read Architecture');
+ navigate('#architecture');
+ await finish(take(), 200, snapshot('Accepted revision 1'));
+ assert.equal(notice.textContent, 'Accepted revision 1');
+ assert.deepEqual(picker.children.map(n => n.value), ['', 'NOW:1', 'THEN:2']);
+
+ board.frame.plan.done = 5;
+ accepted.token = 'new token';
+ board.frame.decision = {kind:'ask'};
+ render();
+ assert.equal(requests.length, 0, 'unrelated frame changes must not read Architecture');
+
+ accepted.revision = 2;
+ render();
+ const old = take();
+ board.frame.plan.accepted = 'accepted rev 3';
+ render();
+ await finish(take(), 200, snapshot('Latest plan'));
+ await finish(old, 200, snapshot('Old revision'));
+ assert.equal(notice.textContent, 'Latest plan');
+
+ board.frame.decision = {kind:'architecture', revision:'draft:3', nodes:[]};
+ render();
+ const beforeHistory = take();
+ picker.value = 'THEN:2';
+ picker.onchange();
+ const historyPath = '/api/architecture?kind=THEN&revision=2';
+ await finish(take(historyPath), 200, snapshot('Selected revision', true));
+ await finish(beforeHistory, 503);
+ assert.equal(notice.textContent, 'Selected revision');
+ assert.equal(picker.value, 'THEN:2');
+ assert.equal(board.awSnapshot.read_only, true);
+ assert.equal(node('aw-revision-offer').hidden, true);
+
+ delete board.frame.decision;
+ render();
+ await finish(take(historyPath), 200, snapshot('Selected revision', true));
+ for (const op of ['architecture/note.add', 'architecture/finding.status', 'team/architecture.sync']) {
+  await receive(op, 'applied');
+  await finish(take(historyPath), 200, snapshot('Selected revision', true));
+  assert.equal(picker.value, 'THEN:2');
+ }
+ await receive('architecture/note.add', 'refused');
+ await receive('team/provider.verify', 'applied');
+ assert.equal(requests.length, 0, 'other receipts must not read Architecture');
+
+ picker.value = '';
+ picker.onchange();
+ await finish(take(), 401);
+ assert.equal(notice.textContent, 'This Board session expired. Open a new Board link.');
+ node('aw-load').onclick();
+ await finish(take(), 503);
+ assert.equal(notice.textContent, 'Could not load the architecture.');
+ node('aw-load').onclick();
+ await finish(take(), 200);
+ assert.equal(notice.textContent, 'Could not load the architecture.', 'invalid response was treated as a diagram');
+ node('aw-load').onclick();
+ take().reject(new Error('network'));
+ await settle();
+ assert.equal(notice.textContent, 'Could not load the architecture.');
+}
+testWorkspaceFreshness().catch(error => { console.error(error); process.exitCode = 1; });
