@@ -260,7 +260,7 @@ func TestMarshalPlanningChangeReasonVisibleInActivityHostAndWeb(t *testing.T) {
 	w.workDir = t.TempDir()
 	w.planning.Store(true)
 	reason := "the content of project file planning-notes.md changed while the planning context was being read"
-	err := w.marshalMCPLaunchFailed("codex", projectcontext.ChangedBecause("planning file read", reason))
+	err := w.marshalMCPLaunchFailed(t.Context(), "codex", projectcontext.ChangedBecause("planning file read", reason))
 	w.recordCommandResult("/marshal chat", "", err)
 	if !strings.Contains(err.Error(), reason) || strings.Contains(err.Error(), "REQUIRED_CONTEXT") {
 		t.Fatalf("launch notice: %v", err)

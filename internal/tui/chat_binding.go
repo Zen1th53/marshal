@@ -3,6 +3,7 @@ package tui
 import (
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/permission"
@@ -14,6 +15,7 @@ import (
 // nothing else is locked while it is held.
 type chatBindingState struct {
 	launchMu  sync.Mutex
+	boardOpen atomic.Bool
 	mu        sync.Mutex
 	failure   string
 	restarts  int

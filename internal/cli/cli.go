@@ -118,6 +118,7 @@ type command struct {
 	// launch printed, for the control centre's first Activity line: the
 	// terminal line is covered by the TUI as soon as it opens.
 	startedRepository string
+	workspaceNotice   string
 	// tuiChild is the in-tmux control centre a launcher started; its
 	// launcher records a failed exit, so the child does not record it again.
 	tuiChild bool
@@ -159,6 +160,9 @@ func Execute(ctx context.Context, root string, args []string, stdin io.Reader, s
 	if usesProject(args) {
 		if err := statepath.ValidateRoot(root); err != nil {
 			fmt.Fprintln(stderr, err)
+			if len(args) == 0 || args[0] == "tui" {
+				_, _ = tui.ShowWorkspaceLaunchWarning(ctx, stdin, stdout, err.Error(), false)
+			}
 			return 1
 		}
 		if showsHostNotice(args) {

@@ -65,6 +65,9 @@ func (w *Workspace) takeRebindSourceLocked(l *proposalMCPLease) (superseded *pro
 	}
 	if old := w.proposalMCP.active; old != nil && old != l {
 		old.planning = nil
+		if old.planningCancel != nil {
+			old.planningCancel()
+		}
 		old.active = false
 		old.revoked = true
 		superseded = old
@@ -175,3 +178,5 @@ func (w *Workspace) liveOccurrenceMCP(ctx context.Context, l *proposalMCPLease, 
 // chatAuthorityBound reports whether a live Marshal lease is bound to this
 // project's chat: only then can the chat answer the Board's requests.
 func (w *Workspace) chatAuthorityBound() bool { return w.proposalLaunchID() != "" }
+
+func (w *Workspace) boardChatAuthorityBound() bool { return w.boardProposalLaunchID() != "" }

@@ -2,11 +2,16 @@ package execution
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
 type writeDuringDigest func([]byte) (int, error)
@@ -35,7 +40,8 @@ func TestWorkspaceDigestTouchDuringRead(t *testing.T) {
 				t.Fatal(err)
 			}
 			var read bytes.Buffer
-			err = hashWorkspaceFile(writeDuringDigest(func(p []byte) (int, error) {
+			scan := workspaceFiles{ctx: t.Context(), root: workspace, limits: defaultWorkspaceLimits}
+			err = scan.hashFile(writeDuringDigest(func(p []byte) (int, error) {
 				if tc.rewrite {
 					if err := os.WriteFile(file, []byte("other version"), 0600); err != nil {
 						return 0, err
@@ -46,7 +52,7 @@ func TestWorkspaceDigestTouchDuringRead(t *testing.T) {
 					return 0, err
 				}
 				return read.Write(p)
-			}), workspace, "project.txt", info)
+			}), "project.txt", info)
 			if tc.rewrite {
 				var changed *WorkspaceFileChanged
 				if !errors.As(err, &changed) || changed.Path != "project.txt" {
@@ -157,5 +163,171 @@ func TestWorkspaceTreeDigestSkipsInterpreterCaches(t *testing.T) {
 	}
 	if real, _ := WorkspaceTreeDigest(root); real == after {
 		t.Fatal("a source file beside a cache was ignored")
+	}
+}
+
+func TestWorkspaceTreeDigestStopsAtCaps(t *testing.T) {
+	root := t.TempDir()
+	for i := range 4 {
+		if err := os.WriteFile(filepath.Join(root, strconv.Itoa(i)), []byte("1234"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, limits := range []workspaceLimits{{entries: 3, bytes: 100}, {entries: 10, bytes: 15}} {
+		digest, err := workspaceTreeDigest(t.Context(), root, limits)
+		var limit *WorkspaceScanLimit
+		if digest != "" || !errors.As(err, &limit) {
+			t.Fatalf("limits %+v returned %q, %v", limits, digest, err)
+		}
+	}
+}
+
+func TestWorkspaceTreeDigestLargeSparseFileUsesMetadata(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "archive.zip")
+	size := int64(workspaceLargeFile + 1)
+	makeSparse := func(path string) {
+		t.Helper()
+		f, err := os.Create(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if err := f.Truncate(size); err != nil {
+			t.Fatal(err)
+		}
+	}
+	makeSparse(path)
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := func() string {
+		t.Helper()
+		got, err := workspaceTreeDigest(t.Context(), root, workspaceLimits{entries: 2, bytes: 0})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	before := digest()
+	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.WriteAt([]byte{42}, size-1)
+	if closeErr := f.Close(); closeErr != nil || err != nil {
+		t.Fatalf("write sparse file: %v, %v", err, closeErr)
+	}
+	if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if after := digest(); after != before {
+		t.Fatal("large-file bytes changed the digest with metadata held constant")
+	}
+	stamp := info.ModTime().Add(2 * time.Second)
+	if err := os.Chtimes(path, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	touched := digest()
+	if touched == before {
+		t.Fatal("large-file timestamp was ignored")
+	}
+	replacement := filepath.Join(root, "replacement")
+	makeSparse(replacement)
+	if err := os.Chtimes(replacement, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(replacement, path); err != nil {
+		t.Fatal(err)
+	}
+	if digest() == touched {
+		t.Fatal("replacement inode was ignored")
+	}
+}
+
+func TestWorkspaceFileReadCancelsBetweenChunks(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	root := t.TempDir()
+	file := "source"
+	data := bytes.Repeat([]byte{'a'}, 256<<10)
+	if err := os.WriteFile(filepath.Join(root, file), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	workspace, err := os.OpenRoot(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer workspace.Close()
+	info, err := workspace.Lstat(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scan := workspaceFiles{ctx: ctx, limits: defaultWorkspaceLimits, root: workspace}
+	var n int
+	err = scan.hashFile(writeDuringDigest(func(p []byte) (int, error) {
+		n += len(p)
+		cancel()
+		return len(p), nil
+	}), file, info)
+	if !errors.Is(err, context.Canceled) || n == 0 || n >= len(data) {
+		t.Fatalf("read %d of %d bytes, got %v", n, len(data), err)
+	}
+}
+
+func TestWorkspaceTreeDigestUsesGitPaths(t *testing.T) {
+	root := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Dir = root
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	write := func(name, data string) {
+		t.Helper()
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	digest := func() string {
+		t.Helper()
+		got, err := WorkspaceTreeDigestContext(t.Context(), root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	git("init", "-q")
+	write(".gitignore", "ignored/\n")
+	write("ignored/tracked", "tracked")
+	git("add", "-f", "ignored/tracked")
+	first := digest()
+	write("ignored/untracked", "ignored")
+	write(statepath.Path(".", "cache"), "reserved")
+	if digest() != first {
+		t.Fatal("ignored or reserved files entered the digest")
+	}
+	write("ignored/tracked", "modified")
+	second := digest()
+	if second == first {
+		t.Fatal("an ignored but tracked file was dropped")
+	}
+	write("untracked\nfile", "new source")
+	third := digest()
+	if third == second {
+		t.Fatal("an untracked source file was dropped")
+	}
+	if err := os.Remove(filepath.Join(root, "ignored", "tracked")); err != nil {
+		t.Fatal(err)
+	}
+	if fourth := digest(); fourth == third {
+		t.Fatal("a tracked deletion did not change the digest")
 	}
 }

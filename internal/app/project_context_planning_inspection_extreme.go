@@ -122,15 +122,18 @@ func (r *Runtime) readPlanningHead(ctx context.Context) (string, error) {
 }
 
 func (r *Runtime) readPlanningTree(ctx context.Context) (string, error) {
-	tree, err := execution.WorkspaceTreeDigest(r.ProjectRoot())
+	tree, err := execution.WorkspaceTreeDigestContext(ctx, r.ProjectRoot())
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}
 	if err != nil {
 		reason := "the project files could not be read consistently"
+		var limit *execution.WorkspaceScanLimit
 		var changed *execution.WorkspaceFileChanged
 		var pathErr *os.PathError
 		switch {
+		case errors.As(err, &limit):
+			return "", err
 		case errors.As(err, &changed):
 			reason = fmt.Sprintf("project file %q changed while it was being read", changed.Path)
 		case errors.As(err, &pathErr):

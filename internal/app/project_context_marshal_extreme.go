@@ -79,7 +79,7 @@ func (m *MarshalCLI) prepareRequiredMarshalModelTurn(ctx context.Context, prompt
 	if err != nil {
 		return nil, "", nil, err
 	}
-	tree, err := execution.WorkspaceTreeDigest(m.Dir)
+	tree, err := execution.WorkspaceTreeDigestContext(ctx, m.Dir)
 	if err != nil {
 		return nil, "", nil, err
 	}
@@ -111,7 +111,7 @@ func (m *MarshalCLI) prepareRequiredMarshalModelTurn(ctx context.Context, prompt
 		if err != nil {
 			return requiredProjectWorkspaceState{}, err
 		}
-		currentTree, err := execution.WorkspaceTreeDigest(m.Dir)
+		currentTree, err := execution.WorkspaceTreeDigestContext(readCtx, m.Dir)
 		if err != nil {
 			return requiredProjectWorkspaceState{}, err
 		}

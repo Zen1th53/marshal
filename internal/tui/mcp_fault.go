@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 )
 
@@ -21,7 +22,12 @@ func (w *Workspace) noteMCPFailure(why string) {
 	w.mcpFault.Store(&mcpFault{text: why})
 }
 
-func (w *Workspace) marshalMCPLaunchFailed(provider string, cause error) error {
+var errProposalWorkspaceClosed = errors.New("workspace closed")
+
+func (w *Workspace) marshalMCPLaunchFailed(ctx context.Context, provider string, cause error) error {
+	if errors.Is(ctx.Err(), context.Canceled) || errors.Is(cause, errProposalWorkspaceClosed) {
+		return context.Canceled
+	}
 	err := marshalNotStarted(provider, fmt.Errorf("MCP delivery failed: %w", redactedCause{cause}))
 	w.mcpFault.Store(&mcpFault{text: err.Error(), launch: true})
 	return err

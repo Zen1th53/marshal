@@ -23,7 +23,7 @@ func (w *Workspace) collectV2Chat(b *vm.Board) {
 	w.tmuxMu.Unlock()
 	_, native := w.nativeChatDecisionTarget()
 	live := state == "working" || pane == "" && native
-	bound := live && w.chatAuthorityBound()
+	bound := live && w.boardChatAuthorityBound()
 
 	inputClear, inputKnown := false, false
 	if pane != "" {
