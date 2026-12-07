@@ -61,6 +61,7 @@ features:
     sources:
       - internal/architectureworkspace/functions.go
       - internal/webboard/page/app.js
+      - internal/webboard/page/index.html
       - internal/tui/webboard_architecture.go
       - internal/store/architecture_workspace.go
     tests:
@@ -69,11 +70,15 @@ features:
       - internal/store.TestWorkspaceFindingLifecycleCASAndReobservation
       - internal/tui.TestWebArchitectureFindingStatusReceipt
       - internal/webboard.TestFindingStatusPayload
+      - internal/webboard.TestArchitecturePageInteractions
     docs:
       - docs/architecture-workspace.md
     web:
       - routeOrCommand: "#architecture"
         anchor: 'function awFunctions('
+        kind: control
+      - routeOrCommand: "#architecture"
+        anchor: '<select id="aw-status">'
         kind: control
     tui:
       - routeOrCommand: /marshal architecture list
@@ -2351,11 +2356,17 @@ features:
       - internal/tui/board_live.go
       - internal/webboard/page/app.js
       - internal/tui/board_mouse.go
-    tests: []
+      - internal/webboard/details.go
+    tests:
+      - internal/webboard.TestHomeAndWorkPage
+      - internal/webboard.TestDiffAndTranscriptPageBindings
     docs: []
     web:
       - routeOrCommand: "#work"
         anchor: 'function renderDrawer(f)'
+        kind: view
+      - routeOrCommand: "#work"
+        anchor: 'function renderDrawerEvidence('
         kind: view
     tui: []
 
@@ -4585,6 +4596,27 @@ features:
         kind: control
       - routeOrCommand: /marshal settings session-import
         anchor: 'func projectFileSetting('
+        kind: control
+
+  - id: board-display-theme
+    status: unknown
+    name: Board display theme preferences, including a system default on the web
+    editions: [default, governed]
+    sources:
+      - internal/webboard/page/app.js
+      - internal/webboard/page/app.css
+      - internal/webboard/page/index.html
+      - internal/tui/settings_view.go
+    tests:
+      - internal/webboard.TestHomeAndWorkPage
+    docs: []
+    web:
+      - routeOrCommand: "#home"
+        anchor: 'function setupTheme()'
+        kind: control
+    tui:
+      - routeOrCommand: /marshal settings display-theme
+        anchor: 'func userSettingUsage('
         kind: control
 
   - id: bound-browser-run-controls

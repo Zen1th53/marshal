@@ -21,9 +21,12 @@ function eventTarget() {
   };
 }
 
-function page(hash = '#home') {
+function page(hash = '#home', arg = {}) {
+  const fetch = typeof arg === 'function' ? arg : undefined;
+  const { light = false, storage = new Map(), readMemory } = typeof arg === 'function' ? {} : arg;
   const document = eventTarget();
-  const window = { ...eventTarget(), scrollTo() {} };
+  const system = { ...eventTarget(), matches: light };
+  const window = { ...eventTarget(), matchMedia: () => system, scrollTo() {} };
   const location = { hash, search: '' };
   class Element {
     constructor(tag, attrs = '') {
@@ -44,8 +47,10 @@ function page(hash = '#home') {
     set textContent(text) { this.text = text; this.children = []; }
     get firstChild() { return this.children[0]; }
     get options() { return this.children; }
-    appendChild(child) { this.children.push(child); return child; }
+    appendChild(child) { child.parentNode = this; this.children.push(child); return child; }
     removeChild(child) { this.children.splice(this.children.indexOf(child), 1); }
+    remove() { this.parentNode.removeChild(this); }
+    replaceChildren() { this.children = []; this.text = ''; }
     insertBefore(child, sibling) {
       if (this.children.includes(child)) this.removeChild(child);
       this.children.splice(sibling ? this.children.indexOf(sibling) : this.children.length, 0, child);
@@ -54,31 +59,173 @@ function page(hash = '#home') {
     setAttribute(key, value) { this.attrs.set(key, value); }
     removeAttribute(key) { this.attrs.delete(key); }
     focus() { document.activeElement = this; }
+    scrollIntoView(options) { this.scrollOptions = options; }
   }
   const nodes = new Map();
   for (const [, tag, attrs, id] of html.matchAll(/<(\w+)([^>]*\bid="([^"]+)"[^>]*)>/g)) {
     if (!nodes.has(id)) nodes.set(id, new Element(tag, attrs));
   }
+  new Element('div').appendChild(nodes.get('drawer'));
+  const memoryDot = new Element('span', 'hidden');
+  memoryDot.className = 'dot';
+  nodes.get('n-memory').appendChild(memoryDot);
   const skip = new Element('a');
   Object.assign(document, {
-    body: new Element('body'), getElementById: id => nodes.get(id),
+    documentElement: new Element('html'), body: new Element('body'), getElementById: id => nodes.get(id),
     querySelector: selector => selector === '.skip' ? skip : undefined,
     querySelectorAll: () => [], createElement: tag => new Element(tag),
     createTextNode(text) { const node = new Element('#text'); node.textContent = text; return node; }
   });
-  const context = vm.createContext({ document, window, location, performance, setInterval() {}, setTimeout() {} });
+  const sessionStorage = { getItem: key => key === 'marshal-board-session' && fetch ? 'test-session' : null };
+  const read = (path, options) => path === '/api/events' ? new Promise(() => {}) : fetch(path, options);
+  const previews = [];
+  const context = vm.createContext({
+    document, window, location, performance, previews, readMemory, Node: Element, TextEncoder, setInterval() {}, setTimeout() {},
+    fetch: read, sessionStorage,
+    localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
+    crypto: require('node:crypto').webcrypto
+  });
   vm.runInContext(script.replace(/\}\)\(\);\s*$/, `
-    globalThis.board = { renderHome, renderInbox, renderFilters, renderTasks,
-      renderRunControls, renderManualPlanning, renderWorkControls };
+    previewSetting = (...args) => globalThis.previews.push(args);
+    if (globalThis.readMemory) evGet = globalThis.readMemory;
+    globalThis.board = { renderHome, renderInbox, renderFilters, renderTasks, renderDrawer, renderArchitecture,
+      renderRunControls, renderManualPlanning, renderWorkControls, memLoad, memOpen,
+      setFrame(value) { frame = value; } };
   })();`), context);
   document.dispatch('DOMContentLoaded');
-  return { ...context.board, location, document, window, skip, get: document.getElementById };
+  return { ...context.board, location, document, window, skip, system, previews, get: document.getElementById };
 }
 
 function firstRunFrame() {
   return { screen: 'ready', top: {}, nowLine: {}, plan: { stages: [] }, ready: { checks: [] },
     tasks: [], lanes: { items: [] }, activity: [], workers: [] };
 }
+
+test('Theme follows system changes, and the header can persist or clear an override', () => {
+  const storage = new Map();
+  const p = page('#home', { light: true, storage });
+  const theme = p.get('theme');
+  assert.match(html, /<header\b[^>]*>[\s\S]*?<label class="theme-picker">Theme\s*<select id="theme">[\s\S]*?<\/header>/);
+  const applied = p => p.document.documentElement.dataset.theme;
+  assert.equal(theme.value, 'system');
+  assert.equal(applied(p), 'light');
+  p.system.matches = false;
+  p.system.dispatch('change');
+  assert.equal(applied(p), 'dark');
+
+  theme.value = 'light';
+  theme.dispatch('change');
+  assert.equal(applied(p), 'light');
+  p.system.dispatch('change');
+  assert.equal(applied(p), 'light');
+  assert.equal(applied(page('#settings', { storage })), 'light', 'override survives reload');
+
+  theme.value = 'dark';
+  theme.dispatch('change');
+  p.system.matches = true;
+  p.system.dispatch('change');
+  assert.equal(applied(p), 'dark');
+  assert.equal(applied(page('#home', { light: true, storage })), 'dark');
+
+  theme.value = 'system';
+  theme.dispatch('change');
+  assert.equal(applied(p), 'light');
+  assert.equal(applied(page('#home', { storage })), 'dark');
+});
+
+test('Home puts the last Marshal message and reply in one card ahead of Run details', () => {
+  const card = html.match(/<section id="conversation"[^>]*>([\s\S]*?)<\/section>/);
+  assert.ok(card);
+  assert.match(card[1], /id="marshal-says"[\s\S]*?for="say-text"/);
+  assert.ok(card.index + card[0].length < html.indexOf('id="evidence"'));
+  const p = page();
+  const frame = firstRunFrame();
+  frame.screen = 'run';
+  frame.top.run = 'Example';
+  p.renderHome(frame);
+  assert.equal(p.get('marshal-says').hidden, true, 'no empty reply area on a running board');
+  frame.nowLine.chatAsked = true;
+  p.renderHome(frame);
+  assert.equal(p.get('marshal-says').hidden, false);
+  assert.match(p.get('says-meta').textContent, /Reply/);
+});
+
+test('Auto and Manual use the existing settings preview from Home and survive a token refresh', () => {
+  for (const mode of ['auto', 'manual']) {
+    const p = page();
+    const frame = firstRunFrame();
+    const choice = { op: 'settings/set', revision: 3, token: 'before', values: ['auto', 'manual'],
+      target: { kind: 'setting', id: 'work-mode' } };
+    frame.top.chooseWorkMode = true;
+    frame.settingsActions = { projectId: 'fixture', capabilities: [choice] };
+    p.setFrame(frame);
+    p.renderHome(frame);
+    const options = p.get('work-mode-options');
+    const button = options.children[choice.values.indexOf(mode)];
+    assert.match(button.textContent, mode === 'auto' ? /Auto/ : /Manual/);
+    choice.token = 'after';
+    p.renderHome(frame);
+    assert.equal(options.children[choice.values.indexOf(mode)], button);
+    button.onclick();
+    const [[request, trigger]] = p.previews;
+    assert.equal(request.op, 'settings/set');
+    assert.equal(request.revision, 3);
+    assert.equal(request.projectId, 'fixture');
+    assert.equal(request.payload.key, 'work-mode');
+    assert.equal(request.payload.value, mode);
+    assert.equal(trigger, button);
+    assert.equal(p.location.hash, '#home');
+  }
+});
+
+test('Memory places the record beside the list and exposes it when selected on a phone', async () => {
+  const start = html.indexOf('class="memory-grid"');
+  assert.ok(start >= 0);
+  assert.match(html.slice(start), /id="mem-list"[\s\S]*?id="mem-detail"[\s\S]*?id="mem-title" tabindex="-1"/);
+  assert.match(css, /\.memory-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0,[^)]+\)\s+minmax\(0,[^)]+\)/);
+  assert.match(css, /@media \(max-width:\s*1000px\)\s*\{\s*\.memory-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s*;/);
+  const title = '<Repo text>';
+  const p = page('#memory', {
+    readMemory: async () => ({ ok: true, d: { id: 'MEM-1', title, body: 'Keep the tests.' } })
+  });
+  p.system.matches = true;
+  await p.memOpen('MEM-1', true);
+  assert.equal(p.get('mem-detail').hidden, false);
+  assert.equal(p.get('mem-title').textContent, title);
+  assert.equal(p.document.activeElement, p.get('mem-title'));
+  assert.equal(p.get('mem-detail').scrollOptions.block, 'start');
+});
+
+test('Memory shows compact status chips and clears the nav badge when the queue empties', async () => {
+  const counts = { confirmed: 12, awaiting_confirmation: 2, candidates: 3, mandatory: { percent: 19 } };
+  const p = page('#memory', { readMemory: async () => ({ ok: true, d: { counts } }) });
+  const nav = p.get('n-memory');
+  assert.equal(nav.querySelector('.dot').hidden, true, 'no badge before the first list read');
+  await p.memLoad(false);
+  assert.deepEqual(p.get('mem-counts').children.map(chip => chip.textContent),
+    ['12 confirmed', '2 awaiting confirmation', '3 candidates', '~19% of plan memory limit']);
+  assert.equal(p.get('n-memory-count').textContent, '2');
+  assert.equal(nav.querySelector('.dot').hidden, false);
+  assert.match(nav.attrs.get('aria-label'), /2 records awaiting confirmation/);
+  counts.awaiting_confirmation = 0;
+  await p.memLoad(false);
+  assert.equal(nav.querySelector('.dot').hidden, true);
+  assert.equal(nav.attrs.has('aria-label'), false);
+});
+
+test('A late Memory response cannot replace the record reopened since that request', async () => {
+  const reads = [];
+  const p = page('#memory', { readMemory: () => new Promise(resolve => reads.push(resolve)) });
+  const first = p.memOpen('MEM-1', true);
+  const second = p.memOpen('MEM-2', true);
+  const latest = p.memOpen('MEM-1', true);
+  reads[2]({ ok: true, d: { id: 'MEM-1', title: 'New version' } });
+  await latest;
+  reads[1]({ ok: true, d: { id: 'MEM-2', title: 'Other record' } });
+  reads[0]({ ok: true, d: { id: 'MEM-1', title: 'Old version' } });
+  await Promise.all([first, second]);
+  assert.equal(p.get('mem-title').textContent, 'New version');
+});
 
 test('Home hides empty first-run panels and gives a plain execution summary for an active run', () => {
   const p = page();
@@ -235,4 +382,116 @@ test('Task actions merge identical effects and keep provider changes available o
   box.textContent = '';
   p.renderWorkControls(capabilities('task', 'T2', 'task/model.set'), 'T2', box);
   assert.deepEqual(labels(), ['Change task provider']);
+});
+
+const response = (d, status = 200) => ({ ok: status === 200, status, json: async () => d });
+const settle = () => new Promise(resolve => setImmediate(resolve));
+
+function taskFrame() {
+  const f = firstRunFrame();
+  f.top.run = 'Example';
+  f.tasks = [
+    { id: 'T1', title: 'Add settings', state: 'review', note: 'rework 1' },
+    { id: 'T2', title: 'Add tests', state: 'queued' }
+  ];
+  return f;
+}
+
+test('Opening a task loads its review, with a safe, bounded and pageable diff', async () => {
+  const requests = [];
+  const diff = ['diff --git a/file b/file', '--- a/file', '+++ b/file', '@@ -1 +1 @@',
+    '--- before', '+<img src=x onerror=alert(1)>', ...Array(150).fill(' unchanged'), '+last'];
+  const p = page('#work', async (path, options) => {
+    requests.push(path);
+    assert.equal(options.headers.Authorization, 'Bearer test-session');
+    assert.equal(options.credentials, 'omit');
+    if (path === '/api/details?run=run%2F1') return response({ tasks: [
+      { task: 'T2', reasons: ['Wrong task'] },
+      { task: 'T1', verdict: 'return', reasons: ['<b>Missing coverage</b>'], checks: ['go test — failed'],
+        changed: ['file.go'], diffId: 'signed first' }
+    ] });
+    if (path === '/api/details/page?id=signed%20first') return response({ text: diff.join('\n'), next: 'signed next' });
+    assert.equal(path, '/api/details/page?id=signed%20next');
+    return response({ text: '+next file' });
+  });
+  const f = taskFrame();
+  f.settingsActions = capabilities('task', 'T1', 'task/return').settingsActions;
+  f.settingsActions.capabilities[0].runId = 'run/1';
+  p.renderDrawer(f);
+  assert.deepEqual(requests, []);
+  p.location.hash = '#work/T1';
+  p.window.dispatch('hashchange');
+  p.renderDrawer(f);
+  assert.equal(p.get('dr-evidence-status').textContent, 'Loading review details…');
+  await settle();
+  assert.deepEqual(requests, ['/api/details?run=run%2F1', '/api/details/page?id=signed%20first']);
+  const evidence = p.get('dr-evidence-body');
+  assert.match(evidence.textContent, /Sent back.*<b>Missing coverage<\/b>.*go test — failed.*file\.go/);
+  assert.doesNotMatch(evidence.textContent, /Wrong task|last/);
+  assert.doesNotMatch(p.get('dr-facts').textContent, /terminal Board/);
+  assert.doesNotMatch(html, /Raw error text, MCP failure details and worker evidence/);
+  const diffBody = evidence.children.find(n => n.className === 'dr-diff').children.at(-1);
+  const pre = diffBody.children.find(n => n.tag === 'pre');
+  assert.deepEqual(pre.children.slice(0, 6).map(n => n.className), [
+    'diff-meta', 'diff-meta', 'diff-meta', 'diff-meta', 'diff-removed', 'diff-added'
+  ]);
+  assert.equal(pre.children[5].textContent.trimEnd(), diff[5]);
+  diffBody.children.find(n => n.textContent === 'Show all').dispatch('click');
+  assert.equal(pre.textContent, diff.join('\n'));
+  p.renderDrawer(f);
+  assert.equal(pre.textContent, diff.join('\n'), 'an unchanged frame keeps the expanded diff');
+  diffBody.children.find(n => n.textContent === 'Next files').dispatch('click');
+  await settle();
+  assert.equal(diffBody.children.find(n => n.tag === 'pre').textContent, '+next file');
+  assert.equal(requests.length, 3);
+});
+
+test('Missing review details are quiet and a late response cannot fill another drawer', async () => {
+  let finishFirst;
+  let calls = 0;
+  const p = page('#work/T1', path => {
+    assert.equal(path, '/api/details');
+    calls++;
+    if (calls === 1) return new Promise(resolve => { finishFirst = resolve; });
+    if (calls === 2) return Promise.resolve(response({ tasks: [{ task: 'T2', scope: ['future.go'] }] }));
+    return Promise.resolve(response({ text: 'Internal details' }, 404));
+  });
+  const f = taskFrame();
+  p.renderDrawer(f);
+  p.location.hash = '#work/T2';
+  p.window.dispatch('hashchange');
+  p.renderDrawer(f);
+  await settle();
+  finishFirst(response({ tasks: [{ task: 'T1', verdict: 'accept', diffId: 'old diff' }] }));
+  await settle();
+  assert.equal(calls, 2);
+  assert.equal(p.get('dr-evidence-status').textContent, 'No review details yet.');
+  assert.equal(p.get('dr-evidence-body').textContent, '');
+  p.location.hash = '#work';
+  p.window.dispatch('hashchange');
+  p.renderDrawer(f);
+  assert.equal(p.get('dr-evidence').hidden, true);
+  p.location.hash = '#work/T2';
+  p.window.dispatch('hashchange');
+  p.renderDrawer(f);
+  await settle();
+  assert.equal(p.get('dr-evidence-status').textContent, 'Review details are unavailable.');
+});
+
+test('The architecture proposal offers a primary map button above the empty diagram', async () => {
+  const p = page('#architecture', async () => response({}, 404));
+  const f = firstRunFrame();
+  f.requests = [];
+  f.decision = { kind: 'architecture', title: 'Revision 1', nodes: [],
+    choices: [{ id: 'architecture.open', label: 'Open architecture review' }] };
+  f.act = { tokens: { 'choice:architecture.open/': 'named-token' } };
+  p.renderArchitecture(f);
+  await settle();
+  assert.equal(p.get('aw-toolbar').hidden, true);
+  assert.equal(p.get('aw-help').hidden, true);
+  assert.equal(p.get('aw-notice').textContent, 'No architecture has been accepted yet.');
+  const [open] = p.get('ar-acts').children;
+  assert.equal(open.textContent, 'Open the architecture map');
+  assert.equal(open.className, 'primary');
+  assert.ok(html.indexOf('id="ar-acts"') < html.indexOf('id="aw-toolbar"'));
 });

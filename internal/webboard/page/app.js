@@ -524,6 +524,22 @@
   }
 
   // ---- header and nav ------------------------------------------------------
+  function setupTheme() {
+    var setting = $("theme"), system = window.matchMedia("(prefers-color-scheme: light)");
+    var saved;
+    try { saved = localStorage.getItem("marshal-board-theme"); } catch (e) { /* Follow the system. */ }
+    setting.value = saved === "dark" || saved === "light" ? saved : "system";
+    function apply() {
+      document.documentElement.dataset.theme = setting.value === "system" ? (system.matches ? "light" : "dark") : setting.value;
+    }
+    system.addEventListener("change", apply);
+    setting.addEventListener("change", function () {
+      apply();
+      try { localStorage.setItem("marshal-board-theme", setting.value); } catch (e) { /* Keep the choice for this page. */ }
+    });
+    apply();
+  }
+
   function renderTop(f) {
     var t = f.top;
     setText("t-version", t.version);
@@ -569,14 +585,15 @@
   function renderHome(f) {
     setText("now", heroSentence(f));
     var choice = f.top.chooseWorkMode && settingCapability(f, "work-mode");
-    if (changed("choose-work-mode", choice && [choice.revision, choice.token])) {
-      var modes = clear($("choose-work-mode"));
-      modes.hidden = !choice;
+    if (changed("choose-work-mode", choice && [choice.revision, choice.values])) {
+      var modes = clear($("work-mode-options"));
+      show("choose-work-mode", !!choice);
       if (choice) {
-        modes.appendChild(el("span", "", "Choose how to run your first goal"));
         choice.values.forEach(function (mode) {
-          var button = el("button", "ghost", cap(mode));
+          var button = el("button", "ghost");
           button.type = "button";
+          button.appendChild(el("b", "", cap(mode)));
+          button.appendChild(el("span", "muted", mode === "auto" ? "The Marshal guides the run." : "You start each step."));
           button.onclick = function () { previewSetting(newSettingRequest(choice, mode), button); };
           modes.appendChild(button);
         });
@@ -616,19 +633,18 @@
         ". What next? Tell the Marshal below; the run's own branch and its final review are in the terminal Board.");
     }
     renderSummary(f, ph);
-    renderSays(f, ph);
+    renderSays(f);
     show("evidence", ph !== "norun" || (f.system && f.system.mcpFailed) || (f.marshalSays && f.marshalSays.text));
     renderLatest(f, ph);
   }
   // renderSays is the Marshal's last chat turn to the owner, above the box
   // that answers it.
-  function renderSays(f, ph) {
+  function renderSays(f) {
     var m = f.marshalSays || {}, asks = asksOwner(f);
     var has = !!m.text;
-    show("marshal-says", ph !== "norun" || has || asks);
+    show("marshal-says", has || asks);
     if (!changed("says", [m, asks])) return;
     setText("says-text", has ? m.text : "");
-    show("says-empty", !has && !asks);
     var meta = [];
     if (m.at) meta.push("said " + when(m.at));
     if (asks) meta.push("Reply in “Tell the Marshal” below.");
@@ -797,10 +813,13 @@
     if (!t && id && f.paused) f.paused.tasks.forEach(function (x) { if (x.title.indexOf(id + " ") === 0 || x.title === id) pt = x; });
     var dr = $("drawer");
     $("drawer").parentNode.className = "workgrid" + ((t || pt || id) ? " open" : "");
+    var caps = id ? workCapabilities(f, id) : [];
+    var runCap = caps.find(function (c) { return c.runId; });
+    renderDrawerEvidence(id, f.top.run, t || pt, runCap && runCap.runId);
     if (!id) { dr.hidden = true; sigs.drawer = ""; return; }
     var l = t ? laneFor(f, t.id) : null, rl = t ? reviewLaneFor(f, t.id) : null;
     var rt = retryTask(f);
-    if (!changed("drawer", [id, t, pt, l && [l.lane.name, l.lane.model, l.lane.step, l.lane.process, l.lane.note, l.lane.signal.state], rl && rl.lane.name, rt, armed, pending, f.act && f.act.card, !!f.paused, workCapabilities(f, id)])) return;
+    if (!changed("drawer", [id, t, pt, l && [l.lane.name, l.lane.model, l.lane.step, l.lane.process, l.lane.note, l.lane.signal.state], rl && rl.lane.name, rt, armed, pending, f.act && f.act.card, !!f.paused, caps])) return;
     dr.hidden = false;
     var facts = clear($("dr-facts")), acts = clear($("dr-acts"));
     setText("dr-note", "");
@@ -835,7 +854,6 @@
     kv(facts, "Reviewer", [t.reviewer, rl && "reviewing now on " + rl.lane.name].filter(Boolean).join(" · "));
     var n = rework(t);
     kv(facts, "Attempt", n ? "attempt " + (n + 1) + ": the reviewer sent it back " + plural(n, "time") : t.state === "building" || t.state === "review" ? "first attempt" : "");
-    if (n) kv(facts, "Why sent back", "The reviewer's reason is not sent to this page yet; the terminal Board's task inspector shows it.", "muted");
     if (t.note && !n) kv(facts, "Note", t.note);
     if (t.waiting) kv(facts, "Waits", waitText(t.waiting) + " (" + (t.waiting.code === "unknown" ? "cause unknown, from " : "from ") + t.waiting.source + ")");
     renderWorkControls(f, t.id, acts);
@@ -1402,10 +1420,12 @@
     $("aw-revision-offer").hidden = !o; acts.replaceChildren();
     $("aw-revision-text").textContent = o ? awRevisionText(o) : "";
     if (!o || !awSyncCap) return;
+    var review = teamButton(awSyncCap, o.new_uses ? "List the new uses" : "Review generated revision", "review");
+    if (!$("ar-acts").firstChild) review.className = "primary";
+    acts.appendChild(review);
     if (o.new_uses) {
-      acts.appendChild(teamButton(awSyncCap, "List the new uses", "review"));
       acts.appendChild(teamButton(awSyncCap, "Allow them and review generated revision", "allow"));
-    } else acts.appendChild(teamButton(awSyncCap, "Review generated revision", "review"));
+    }
   }
   function awDraw() {
     awClose(); awUnselect(); var into = $("aw-views"); into.replaceChildren();
@@ -1424,7 +1444,10 @@
     grouping.setAttribute("data-coarse", g && (g.parts < 2 || g.largest_share >= 50) ? "true" : "false");
     awRevision();
     var evidencePanel = $("aw-evidence"); evidencePanel.replaceChildren();
+    $("aw-evidence-panel").hidden = !awSnapshot;
+    $("aw-help").hidden = !awSnapshot;
     if (!awSnapshot) return;
+    $("aw-toolbar").hidden = false;
     $("aw-notice").textContent = awSnapshot.notice;
     if (awSnapshot.baseline) { var baseline = document.createElement("p"); baseline.textContent = "Baseline: " + awSnapshot.baseline.commit + " · dirty digest " + awSnapshot.baseline.dirty_digest + " · build tags " + (awSnapshot.baseline.build_tags || []).join(", "); evidencePanel.appendChild(baseline); }
     (awSnapshot.coverage || []).forEach(function (c) { var p = document.createElement("p"); p.textContent = "Coverage: " + c.scope + " · " + c.status; evidencePanel.appendChild(p); });
@@ -1434,7 +1457,8 @@
     var chooser = $("aw-logic-view"); chooser.replaceChildren();
     logicNames.forEach(function (name) {var option=document.createElement("option");option.value=name;option.textContent=name;chooser.appendChild(option);});
     if (logicNames.indexOf(awLogicView)<0) awLogicView=logicNames[0] || "";
-    chooser.value=awLogicView; chooser.disabled=awMode !== "logic";
+    chooser.value=awLogicView;
+    $("aw-lifecycle").hidden = awMode !== "logic" || !logicNames.length;
     if (awMode === "logic") $("aw-notice").textContent = (logic.sources || {})[awLogicView] || logic.source || "Behavior coverage unknown.";
     if (awMode === "hybrid") $("aw-notice").textContent = (awSnapshot.notice || "") + " · Select a block to open its lifecycle; select a marker for findings.";
     var layouts = awMode === "logic" ? logic.layouts : awSnapshot.layouts;
@@ -1519,7 +1543,11 @@
     evGet("/api/architecture" + query).then(function (r) {
       if (request !== awRequest) return;
       if (r.code === 401) { $("aw-notice").textContent = "This Board session expired. Open a new Board link."; return; }
-      if (r.code === 404 && !selected) { $("aw-notice").textContent = "No architecture has been accepted yet."; return; }
+      if (r.code === 404 && !selected) {
+        $("aw-toolbar").hidden = true;
+        $("aw-notice").textContent = "No architecture has been accepted yet.";
+        return;
+      }
       if (!r.ok || typeof r.d.notice !== "string") { $("aw-notice").textContent = "Could not load the architecture."; return; }
       awSnapshot = r.d;
       selector.replaceChildren();
@@ -1530,17 +1558,14 @@
       if (request === awRequest) $("aw-notice").textContent = "Could not load the architecture.";
     });
   }
-  [["kind", ["", "problems", "functions"]], ["status", ["", "open", "planned", "fixing", "fixed", "verified", "works", "partial", "stub", "dead", "unknown"]]].forEach(function (group) {
-    var name = group[0], values = group[1];
-    values.forEach(function (value) {
-      $("aw-" + name + "-" + (value || "all")).onclick = function () {
-        if (name === "kind") awKind = value;
-        else awStatus = value;
-        values.forEach(function (v) { $("aw-" + name + "-" + (v || "all")).setAttribute("aria-pressed", String(v === value)); });
-        awDraw();
-      };
-    });
+  ["all", "problems", "functions"].forEach(function (kind, i, kinds) {
+    $("aw-kind-" + kind).onclick = function () {
+      awKind = kind === "all" ? "" : kind;
+      kinds.forEach(function (k) { $("aw-kind-" + k).setAttribute("aria-pressed", String(k === kind)); });
+      awDraw();
+    };
   });
+  $("aw-status").onchange = function () { awStatus = this.value; awDraw(); };
   $("aw-search").oninput = function () { awSearch = this.value.toLowerCase().trim(); awDraw(); };
   window.addEventListener("hashchange", function () { setTimeout(awDeepLink, 0); });
   $("aw-mode").onchange = function () { awMode=this.value; awDraw(); };
@@ -1578,7 +1603,8 @@
     var m = /rev(?:ision)?\s*(\d+)/i.exec((d && d.title) || (arch && arch.note) || f.plan.accepted || "");
     if (m) rev = "revision " + m[1];
     var pendingReq = f.requests.filter(function (r) { return r.answer === "pending"; }).length;
-    var canOpen = !!(d && f.act && f.act.tokens.a);
+    var openChoice = d && (d.choices || []).find(function (c) { return c.id === "architecture.open"; });
+    var canOpen = !!(openChoice && f.act && f.act.tokens["choice:architecture.open/" + (openChoice.value || "")]);
     if (!changed("arch", [d, arch, f.plan.accepted, pendingReq, canOpen, pending, f.screen])) return;
     var dl = clear($("ar-facts"));
     kv(dl, "Revision", rev || "no architecture yet");
@@ -1589,12 +1615,13 @@
     kv(dl, "Open requests to the Marshal", String(pendingReq));
     var acts = clear($("ar-acts"));
     if (canOpen) {
-      acts.appendChild(button("primary", "Open the architecture map", function () { decide({ id: "architecture.open", value: "" }); }));
+      acts.appendChild(button("primary", "Open the architecture map", function () { decide(openChoice, null, "Open the architecture map"); }));
       setText("ar-note", "The map opens on its own review page in a new tab; Accept happens only there, never on this page.");
     } else {
       setText("ar-note", d ? "The review page opens from the card on Home." :
         "The architecture map opens from here while the Marshal proposes a revision. Accept happens only on its review page.");
     }
+    if (changed("arch-open", canOpen)) awRevision();
     var parts = d ? d.nodes : [];
     show("ar-parts", parts.length > 0);
     var ol = clear($("ar-nodes"));
@@ -1792,7 +1819,7 @@
   // memory/* commands. Record text is untrusted: it is written with
   // textContent only.
   var memCategories = ["decision", "requirement", "preference", "architecture", "done", "note"];
-  var memState = { category: "", view: "active", q: "", entries: [], next: "", counts: null, selected: "", record: null, shown: false, seq: 0, timer: null };
+  var memState = { category: "", view: "active", q: "", entries: [], next: "", counts: null, selected: "", record: null, shown: false, seq: 0, recordSeq: 0, timer: null };
   var memLabels = { confirm: "Confirm as owner memory", edit: "Edit", reject: "Reject", tombstone: "Tombstone" };
   var memChurn = "Changing confirmed memory makes the accepted project contract out of date; the Marshal resubmits it and you accept it again before work continues.";
   var memBodyMax = 16384, memTitleMax = 256, memReasonMax = 2000;
@@ -1834,17 +1861,20 @@
   }
   function memDrawCounts() {
     var c = memState.counts;
-    if (!c) { setText("mem-counts", ""); show("mem-warn", false); return; }
-    var m = c.mandatory || {};
-    setText("mem-counts", plural(c.confirmed || 0, "confirmed record") + " · " + (c.awaiting_confirmation || 0) + " awaiting your confirmation · " +
-      plural(c.candidates || 0, "saved candidate") + " (one still waiting for its decision card on the Board is not counted) · owner-confirmed memory uses about " + (m.percent || 0) + "% of what one plan can carry (estimate)" + (c.healthy === false ? " · not healthy" : ""));
+    var counts = clear($("mem-counts")), nav = $("n-memory");
+    var awaiting = c && c.awaiting_confirmation || 0;
+    setText("n-memory-count", awaiting ? String(awaiting) : "");
+    nav.querySelector(".dot").hidden = !awaiting;
+    if (awaiting) nav.setAttribute("aria-label", "Memory, " + plural(awaiting, "record") + " awaiting confirmation");
+    else nav.removeAttribute("aria-label");
+    if (!c) { show("mem-warn", false); return; }
+    counts.appendChild(memBadge((c.confirmed || 0) + " confirmed", "ok"));
+    counts.appendChild(memBadge(awaiting + " awaiting confirmation", awaiting ? "warn" : ""));
+    counts.appendChild(memBadge(plural(c.candidates || 0, "candidate")));
+    if (c.mandatory) counts.appendChild(memBadge("~" + c.mandatory.percent + "% of plan memory limit"));
     var warn = (c.warnings || []).concat(c.problems || []);
     setText("mem-warn", warn.join(" "));
     show("mem-warn", warn.length > 0);
-    var awaiting = c.awaiting_confirmation || 0;
-    setText("n-memory-count", awaiting ? String(awaiting) : "");
-    $("n-memory").querySelector(".dot").hidden = !awaiting;
-    setText("mem-sum", awaiting ? plural(awaiting, "record waits", "records wait") + " for your confirmation" : "");
     var cats = clear($("mem-cats"));
     [""].concat(memCategories).forEach(function (name) {
       var b = el("button", "", name ? cap(name) : "All"); b.type = "button";
@@ -1861,6 +1891,7 @@
       var li = el("li", "mem-row" + (e.id === memState.selected ? " sel" : ""));
       var b = el("button", "mem-open"); b.type = "button";
       b.setAttribute("aria-label", "Open " + e.id + ": " + e.title);
+      if (e.id === memState.selected) b.setAttribute("aria-current", "true");
       var head = el("span", "mem-head");
       head.appendChild(el("b", "", e.title || e.id));
       var st = memStatus(e);
@@ -1870,23 +1901,35 @@
       b.appendChild(head);
       if (e.snippet) b.appendChild(el("span", "mem-snip muted", e.snippet));
       b.appendChild(el("span", "faint", e.id + " · " + ago(e.updatedAt)));
-      b.onclick = function () { memOpen(e.id); };
+      b.onclick = function () { memOpen(e.id, true); };
       li.appendChild(b); list.appendChild(li);
     });
+    setText("mem-empty", memState.counts && memState.counts.healthy && memState.counts.total === 0 ?
+      "No saved memory yet. The Marshal can save decisions and preferences during a run." : "No memory matches this view.");
     show("mem-empty", memState.entries.length === 0);
+    show("mem-prompt", memState.entries.length > 0);
     show("mem-more", !!memState.next);
   }
-  function memOpen(id) {
+  function memOpen(id, focus) {
+    var seq = ++memState.recordSeq;
     memState.selected = id;
+    if (memState.record && memState.record.id !== id) {
+      memState.record = null;
+      memDrawRecord();
+    }
     memDrawList();
     setText("mem-notice", "Reading " + id + "…");
     return evGet("/api/memory/record?id=" + encodeURIComponent(id)).then(function (r) {
-      if (memState.selected !== id) return;
+      if (seq !== memState.recordSeq) return;
       if (!r.ok) { setText("mem-notice", r.code === 404 ? id + " is gone or not visible to you." : "The record could not be read."); memState.record = null; show("mem-detail", false); return; }
       setText("mem-notice", "");
       memState.record = r.d;
       memDrawRecord();
-    }).catch(function () { setText("mem-notice", "The record could not be read."); });
+      if (focus && route.name === "memory") {
+        $("mem-title").focus({ preventScroll: true });
+        if (window.matchMedia("(max-width: 1000px)").matches) $("mem-detail").scrollIntoView({ block: "start" });
+      }
+    }).catch(function () { if (seq === memState.recordSeq) setText("mem-notice", "The record could not be read."); });
   }
   function memDrawRecord() {
     var rec = memState.record;
@@ -2725,6 +2768,94 @@
     box.appendChild(ul);
     return box;
   }
+  var drawerEvidenceRequest = 0;
+  function renderDrawerEvidence(id, run, task, runId) {
+    if (!changed("drawer-evidence", task ? [id, run, runId, task.state, task.note, task.kept] : [])) return;
+    var request = ++drawerEvidenceRequest;
+    var out = clear($("dr-evidence-body"));
+    show("dr-evidence", !!task);
+    if (!task) return;
+    setText("dr-evidence-status", "Loading review details…");
+    evGet("/api/details" + (runId ? "?run=" + encodeURIComponent(runId) : "")).then(function (x) {
+      if (request !== drawerEvidenceRequest) return;
+      if (!x.ok) { setText("dr-evidence-status", "Review details are unavailable."); return; }
+      var evidence = (x.d.tasks || []).find(function (t) { return t.task === id; });
+      if (!evidence || !(evidence.verdict || evidence.reasons || evidence.checks || evidence.changed || evidence.diffId)) {
+        setText("dr-evidence-status", "No review details yet.");
+        return;
+      }
+      setText("dr-evidence-status", "");
+      if (evidence.verdict) {
+        var verdict = { accept: "Accepted", return: "Sent back", reassign: "Reassigned", escalate: "Needs your attention" };
+        kv(out.appendChild(el("dl", "kv")), "Verdict", verdict[evidence.verdict] || "Review recorded");
+      }
+      [["Reasons", evidence.reasons], ["Checks", evidence.checks], ["Changed files", evidence.changed]].forEach(function (item) {
+        if (item[1] && item[1].length) out.appendChild(evList(item[0], item[1]));
+      });
+      if (evidence.diffId) drawerDiff(evidence.diffId, out, request);
+    }).catch(function () {
+      if (request === drawerEvidenceRequest) setText("dr-evidence-status", "Review details are unavailable.");
+    });
+  }
+  function drawerDiff(id, into, request) {
+    var section = into.appendChild(el("div", "dr-diff"));
+    section.appendChild(el("h4", null, "Reviewed diff"));
+    var status = section.appendChild(el("p", "muted"));
+    status.setAttribute("role", "status");
+    var body = section.appendChild(el("div"));
+    function load(page, trigger) {
+      status.textContent = "Loading diff…";
+      if (trigger) trigger.disabled = true;
+      function unavailable() {
+        if (request !== drawerEvidenceRequest) return;
+        status.textContent = "The diff is unavailable. Reopen the task to try again.";
+        if (trigger) trigger.disabled = false;
+      }
+      evGet("/api/details/page?id=" + encodeURIComponent(page)).then(function (x) {
+        if (request !== drawerEvidenceRequest) return;
+        if (!x.ok) { unavailable(); return; }
+        clear(body);
+        var d = x.d;
+        status.textContent = d.note || (d.text ? "" : "No diff was saved.");
+        if (d.text) {
+          var pre = body.appendChild(el("pre", "dr-diff-text"));
+          pre.setAttribute("tabindex", "0");
+          pre.setAttribute("aria-label", "Reviewed diff");
+          var preview = d.text.slice(0, 16000).split("\n", 120).join("\n");
+          drawDiffLines(pre, preview);
+          if (preview.length < d.text.length) {
+            var all = body.appendChild(el("button", "ghost", "Show all"));
+            all.type = "button";
+            all.addEventListener("click", function () {
+              drawDiffLines(pre, d.text);
+              all.remove();
+              pre.focus();
+            });
+          }
+          if (trigger) pre.focus();
+        }
+        if (d.next) {
+          var next = body.appendChild(el("button", "ghost", "Next files"));
+          next.type = "button";
+          next.addEventListener("click", function () { load(d.next, next); });
+          if (trigger && !d.text) next.focus();
+        }
+      }).catch(unavailable);
+    }
+    load(id);
+  }
+  function drawDiffLines(pre, text) {
+    clear(pre);
+    var lines = text.split("\n"), inHunk = false;
+    lines.forEach(function (line, i) {
+      if (line.indexOf("diff --git ") === 0) inHunk = false;
+      var hunkHeader = line.indexOf("@@") === 0;
+      if (hunkHeader) inHunk = true;
+      var cls = hunkHeader || (!inHunk && /^(diff --git |index |--- |\+\+\+ )/.test(line)) ? "diff-meta" :
+        line[0] === "+" ? "diff-added" : line[0] === "-" ? "diff-removed" : "";
+      pre.appendChild(el("span", cls, line + (i < lines.length - 1 ? "\n" : "")));
+    });
+  }
   function evMore(label, id, into, draw) {
     var b = el("button", null, label);
     b.type = "button";
@@ -2807,6 +2938,7 @@
   }
 
   document.addEventListener("DOMContentLoaded", function () {
+    setupTheme();
     $("docs-link").href = docsURL;
     applyRoute(false);
     window.addEventListener("hashchange", function () { applyRoute(true); });

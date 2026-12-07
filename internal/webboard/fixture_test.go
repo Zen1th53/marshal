@@ -1,9 +1,21 @@
 package webboard
 
 import (
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/archconform"
+	"github.com/Zen1th53/marshal/internal/architectureworkspace"
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/buildversion"
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
 
 // The fixtures are the Board v2 golden fixtures (internal/tui/board/v2),
@@ -32,40 +44,39 @@ func fixtureRunning() vm.Board {
 	return vm.Board{
 		Screen:  vm.ScreenRunning,
 		Now:     at(19, 31),
-		Top:     vm.TopBar{Version: "v0.3.5", Project: "marshal-work", Run: "review-fixes", State: "RUNNING", StateTone: vm.ToneInfo, Workers: 8, Clock: at(19, 31)},
-		NowLine: vm.NowLine{Marshal: "claude Opus · watching reviews", Work: "8 running · 4 queued", FromYou: vm.ChatAskedLine, ChatAsked: true},
+		Top:     vm.TopBar{Version: buildversion.Version, Project: demoProject, Run: "Shared lists", State: "RUNNING", StateTone: vm.ToneInfo, Workers: 7, Clock: at(19, 31)},
+		NowLine: vm.NowLine{Marshal: "claude Opus · watching reviews", Work: "7 active · 3 waiting", FromYou: vm.ChatAskedLine, ChatAsked: true},
 		Marshal: marshalClaude("high"),
 		Plan: vm.Plan{Title: "12 tasks · 18 requirements", Accepted: "accepted rev 1 · 18:52",
 			Stages: []vm.Stage{{Name: "goal", State: "done"}, {Name: "reqs", State: "done"}, {Name: "design", State: "done"}, {Name: "arch", State: "done"},
-				{Name: "tasks", State: "done"}, {Name: "build", State: "current", Note: "5/12"}, {Name: "review", State: "todo"}, {Name: "merge", State: "todo"}},
-			Done: 5, Active: 6, Waiting: 5, Total: 12, ETA: 45 * mn, Throughput: []int{0, 1, 2, 4, 5, 6, 6, 7, 6, 5, 6, 7}, MergedPerHr: 5, Tokens: 1_900_000},
+				{Name: "tasks", State: "done"}, {Name: "build", State: "current", Note: "2/12"}, {Name: "review", State: "todo"}, {Name: "merge", State: "todo"}},
+			Done: 2, Active: 7, Waiting: 3, Total: 12, ETA: 45 * mn, Throughput: []int{0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0}, MergedPerHr: 2, Tokens: 1_900_000},
 		Lanes: vm.Lanes{Limits: "limit claude 4 · agy 4 · total 12", Items: []vm.Lane{
-			lane("claude-1", "sonnet-5.5", "T03 sub-view external links", "tests", 14*mn, 8*sec, false, false, true),
-			lane("claude-2", "sonnet-5.5", "T05 request panel overlap", "editing", 11*mn, 4*sec, false, false, false),
-			lane("claude-3", "sonnet-5.5", "T07 legend keyboard focus", "editing", 6*mn, 12*sec, false, false, false),
+			lane("claude-1", "sonnet-5.5", "T03 link to a shared list", "tests", 14*mn, 8*sec, false, false, true),
+			lane("claude-2", "sonnet-5.5", "T05 fix the add-task form on mobile", "editing", 11*mn, 4*sec, false, false, false),
+			lane("claude-3", "sonnet-5.5", "T07 restore focus after closing a task", "editing", 6*mn, 12*sec, false, false, false),
 			lane("claude-4", "sonnet-5.5", "review T02 (by agy-1)", "reviewing", 2*mn, 3*sec, true, false, false),
-			lane("agy-1", "gemini-3.8", "T04 codec round-trip test", "tests", 9*mn, 6*sec, false, false, false),
-			lane("agy-2", "gemini-3.8", "T06 history paging", "editing", 8*mn, 9*sec, false, false, false),
-			lane("agy-3", "gemini-3.8", "review T01 (by claude-2)", "reviewing", 3*mn, 2*sec, true, false, false),
-			lane("agy-4", "gemini-3.8", "T09 dashed-change styles", "editing", 7*mn, 100*sec, false, true, false),
+			lane("agy-1", "gemini-3.8", "T04 test list import and export", "tests", 9*mn, 6*sec, false, false, false),
+			lane("agy-2", "gemini-3.8", "T06 page task history", "editing", 8*mn, 9*sec, false, false, false),
+			lane("agy-4", "gemini-3.8", "T09 show completed tasks clearly", "editing", 7*mn, 100*sec, false, true, false),
 		}},
 		Tasks: []vm.Task{
-			{ID: "T01", Title: "stale target refusal message", Files: "review.go", Writer: "claude", Reviewer: "agy", State: "merged"},
-			{ID: "T02", Title: "digest-bound review requests", Files: "codec.go", Writer: "agy", Reviewer: "claude", State: "review"},
-			{ID: "T03", Title: "sub-view external links", Files: "review.html", Writer: "claude", Reviewer: "agy", State: "building"},
-			{ID: "T05", Title: "request panel overlap", Files: "review.html", Writer: "claude", Reviewer: "agy", State: "building"},
-			{ID: "T12", Title: "regression matrix sign-off", Files: "matrix.md", Writer: "claude", Reviewer: "agy", State: "waiting", Note: "waits T03"},
-			{ID: "T04", Title: "codec round-trip test", Files: "codec_test.go", Writer: "agy", Reviewer: "claude", State: "building", Note: "rework 1"},
-			{ID: "T06", Title: "history paging", Files: "history.go", Writer: "agy", Reviewer: "claude", State: "building"},
-			{ID: "T07", Title: "legend keyboard focus", Files: "legend.js", Writer: "claude", Reviewer: "agy", State: "building"},
-			{ID: "T08", Title: "review page empty state", Files: "review.html", Writer: "claude", Reviewer: "agy", State: "merged"},
-			{ID: "T09", Title: "dashed-change styles", Files: "review.css", Writer: "agy", Reviewer: "claude", State: "building"},
-			{ID: "T10", Title: "request panel copy", Files: "review.html", Writer: "", State: "waiting", Note: "waits T05"},
-			{ID: "T11", Title: "codec error messages", Files: "codec.go", Writer: "", State: "waiting", Note: "queued"},
+			{ID: "T01", Title: "reject blank task titles", Files: "tasks/task.go", Writer: "claude", Reviewer: "agy", State: "merged"},
+			{ID: "T02", Title: "check permissions on list edits", Files: "sharing/access.go", Writer: "agy", Reviewer: "claude", State: "review"},
+			{ID: "T03", Title: "link to a shared list", Files: "web/index.html", Writer: "claude", Reviewer: "agy", State: "building"},
+			{ID: "T05", Title: "fix the add-task form on mobile", Files: "web/index.html", Writer: "claude", Reviewer: "agy", State: "building"},
+			{ID: "T12", Title: "run shared-list regression tests", Files: "docs/testing.md", Writer: "claude", Reviewer: "agy", State: "waiting", Note: "waits T03"},
+			{ID: "T04", Title: "test list import and export", Files: "transfer/csv_test.go", Writer: "agy", Reviewer: "claude", State: "building", Note: "rework 1"},
+			{ID: "T06", Title: "page task history", Files: "history/query.go", Writer: "agy", Reviewer: "claude", State: "building"},
+			{ID: "T07", Title: "restore focus after closing a task", Files: "web/tasks.js", Writer: "claude", Reviewer: "agy", State: "building"},
+			{ID: "T08", Title: "add an empty-list message", Files: "web/index.html", Writer: "claude", Reviewer: "agy", State: "merged"},
+			{ID: "T09", Title: "show completed tasks clearly", Files: "web/tasks.css", Writer: "agy", Reviewer: "claude", State: "building"},
+			{ID: "T10", Title: "clarify the add-task form labels", Files: "web/index.html", Writer: "", State: "waiting", Note: "waits T05"},
+			{ID: "T11", Title: "clarify import errors", Files: "transfer/csv.go", Writer: "", State: "waiting", Note: "queued"},
 		},
 		Workers: []vm.Worker{
 			{Provider: "claude", Glyph: "✳", LeftPct: 58, Tag: "4 lanes", TagTone: vm.ToneOK, Detail: "sonnet", SignedIn: true, Installed: true},
-			{Provider: "agy", Glyph: "◆", LeftPct: 71, Tag: "4 lanes", TagTone: vm.ToneOK, Detail: "gemini-3.8", SignedIn: true, Installed: true},
+			{Provider: "agy", Glyph: "◆", LeftPct: 71, Tag: "3 lanes", TagTone: vm.ToneOK, Detail: "gemini-3.8", SignedIn: true, Installed: true},
 			{Provider: "codex", Glyph: "⬡", LeftPct: 11, Tag: "spare", TagTone: vm.ToneWarn, Detail: "wk 11%", SignedIn: true, Installed: true,
 				Reason: "weekly limit low: kept as the fallback only"},
 		},
@@ -89,14 +100,14 @@ func fixtureRunning() vm.Board {
 			{At: at(19, 30), Kind: "merge", Text: "T08 merged after agy review", Tone: vm.ToneOK},
 			{At: at(19, 28), Kind: "review", Text: "T02 review on claude-4", Tone: vm.ToneVio},
 			{At: at(19, 22), Kind: "signal", Text: "agy-4 slow heartbeat", Tone: vm.ToneWarn, Count: 3, Last: at(19, 29)},
-			{At: at(18, 52), Kind: "plan", Text: "12 tasks · 8 workers", Tone: vm.ToneInfo},
+			{At: at(18, 52), Kind: "plan", Text: "12 tasks · 7 workers", Tone: vm.ToneInfo},
 			{At: at(18, 44), Kind: "arch", Text: "rev 1 accepted in browser", Tone: vm.ToneOK},
 			{At: at(18, 41), Kind: "memory", Text: "old chat memory skipped", Tone: vm.ToneMuted, Count: 6},
-			{At: at(18, 40), Kind: "note", Text: "Marshal decision requested: decision-8a8d3f0c91b2e4d7a6c5 project-contract hello-uz", Tone: vm.ToneInfo},
+			{At: at(18, 40), Kind: "note", Text: "Marshal decision requested: decision-8a8d3f0c91b2e4d7a6c5 project-contract tasklist", Tone: vm.ToneInfo},
 			{At: at(18, 39), Kind: "note", Text: "Marshal decision requested: decision-1f2e3d4c5b6a79880011 memory MEM-IMPORT-3111ee9093dfae48", Tone: vm.ToneInfo, Count: 2},
 		},
 		Steps: vm.Steps{Items: []vm.Step{
-			{At: at(19, 29), Kind: "check", Text: "T02 review verdict: changes requested"},
+			{At: at(19, 29), Kind: "check", Text: "T04 review verdict: changes requested"},
 			{At: at(19, 25), Kind: "assign", Text: "T07 to claude-3"},
 		}, Quiet: 42 * sec, Model: "claude Opus 5.5"},
 		Requests: []vm.Request{
@@ -110,9 +121,8 @@ func fixtureRunning() vm.Board {
 			Defaults: [][2]string{{"workers", "claude 4 · agy 4"}, {"fallback", "codex"}, {"review", "other provider"}, {"approval", "you: architecture · tasks: Marshal, then you"}}},
 		System: vm.System{CPUPct: 64, MemPct: 71, DiskPct: 58, TempC: 83, ThermalGuard: true, ThermalCap: 6,
 			Notice: "host: thermal guard · asked owner: lane cap 12 → 6 (inbox)", UpdateAvailable: "v0.3.9"},
-		MarshalSays: vm.MarshalSays{At: at(19, 27), Text: "T02 came back from review with two changes requested: the digest check " +
-			"runs before the stale-target check, and one test name is wrong. I sent it back to agy-1 with both points.\n\n" +
-			"T12 is stuck on a flaky matrix run. Should I retry it from scratch, or wait for T03 to merge first?"},
+		MarshalSays: vm.MarshalSays{At: at(19, 27), Text: "T02 came back to the reviewer after the worker checked permissions on shared lists.\n\n" +
+			"The worker on T12 stopped before finishing the shared-list tests. Should I retry it from scratch?"},
 	}
 }
 
@@ -124,17 +134,17 @@ func fixtureReady() vm.Board {
 	return vm.Board{
 		Screen:  vm.ScreenReady,
 		System:  hostUnknown,
-		Top:     vm.TopBar{Version: "v0.3.5", Project: "marshal-work", State: "READY", StateTone: vm.ToneOK, Clock: at(18, 22)},
-		NowLine: vm.NowLine{Marshal: "claude Opus · ready", Work: "no run yet", FromYou: "sign in to agy, then ⏎ say the goal"},
+		Top:     vm.TopBar{Version: buildversion.Version, Project: "tasklist", State: "READY", StateTone: vm.ToneOK, Clock: at(18, 22)},
+		NowLine: vm.NowLine{Marshal: "claude Opus · ready", Work: "no run yet", FromYou: "sign in to agy, then share your goal"},
 		Marshal: marshalClaude("high"),
 		Ready: vm.Readiness{Ready: 5, Total: 7, Checked: at(18, 22), TelemetryAsk: true, TelemetryOn: true,
 			Checks: []vm.Check{
 				{Mark: "ok", Label: "Marshal", Text: "claude · Opus 5.5 · signed in", Tag: "in use"},
 				{Mark: "ok", Label: "Workers", Text: "claude Sonnet 5.5 · up to 4 at once", Tag: "ready"},
-				{Mark: "warn", Label: "Workers", Text: "agy is installed but not signed in", Tag: "action", Hint: "run  agy  once in any terminal and sign in · g opens it here"},
+				{Mark: "warn", Label: "Workers", Text: "agy is installed but not signed in", Tag: "action", Hint: "Open agy in a terminal and sign in"},
 				{Mark: "warn", Label: "Fallback", Text: "codex signed in · weekly 11% · resets 21 Nov", Tag: "low"},
 				{Mark: "ok", Label: "Platform", Text: "Linux amd64 · workers can run here", Tag: "ready"},
-				{Mark: "ok", Label: "Repo", Text: "clean · main @ abb617e · 2 earlier Codex sessions", Tag: "ready"},
+				{Mark: "ok", Label: "Repo", Text: "clean · main", Tag: "ready"},
 				{Mark: "ok", Label: "Browser", Text: "no display: links are shown on the Board", Tag: "ready"},
 			},
 			Defaults: [][2]string{{"workers", "claude 4 · agy 4"}, {"fallback", "codex"}, {"review", "other provider"}, {"approval", "you: architecture, merge"}},
@@ -153,17 +163,17 @@ func fixturePlanning() vm.Board {
 	return vm.Board{
 		Screen:  vm.ScreenPlanning,
 		System:  hostUnknown,
-		Top:     vm.TopBar{Version: "v0.3.5", Project: "marshal-work", State: "PLANNING", StateTone: vm.ToneVio, Clock: at(18, 47)},
+		Top:     vm.TopBar{Version: buildversion.Version, Project: "tasklist", State: "PLANNING", StateTone: vm.ToneVio, Clock: at(18, 47)},
 		NowLine: vm.NowLine{Marshal: "claude Opus · tasks · 6m", Work: "none yet", FromYou: "nothing · plan in ≈ 5m", FromYouOK: true},
 		Marshal: marshalClaude("high"),
 		Plan: vm.Plan{Stages: []vm.Stage{{Name: "goal", State: "done"}, {Name: "reqs", State: "done"}, {Name: "design", State: "done"},
 			{Name: "arch", State: "done", Note: "rev 1"}, {Name: "tasks", State: "current", Note: "6m"}, {Name: "build"}, {Name: "review"}, {Name: "merge"}}},
 		Steps: vm.Steps{Items: []vm.Step{
-			{At: at(18, 47), Kind: "draft", Text: "12 tasks · review.html edits ordered in 3 waves"},
+			{At: at(18, 47), Kind: "draft", Text: "12 tasks · shared-list work in 3 groups"},
 			{At: at(18, 46), Kind: "assign", Text: "4 claude sonnet · 4 agy gemini-3.8 · review on other"},
-			{At: at(18, 45), Kind: "check", Text: "old branch dogfood/review-page-fixes: none · use main"},
-			{At: at(18, 43), Kind: "read", Text: "requirements.md · design.md · 18-row regression matrix"},
-			{At: at(18, 41), Kind: "read", Text: "architecture rev 1 · 14 parts · 37 links · 2 pages"},
+			{At: at(18, 45), Kind: "check", Text: "use main as the starting point"},
+			{At: at(18, 43), Kind: "read", Text: "requirements.md · design.md · shared-list test plan"},
+			{At: at(18, 41), Kind: "read", Text: "architecture rev 1 · 10 parts"},
 			{At: at(18, 41), Kind: "start", Text: "planning on claude Opus 5.5 (plan model)"},
 		}},
 		Requests: []vm.Request{
@@ -179,17 +189,19 @@ func fixtureDecision() vm.Board {
 	b := fixturePlanning()
 	b.Screen = vm.ScreenDecision
 	b.Top.State, b.Top.StateTone, b.Top.Inbox, b.Top.Clock = "YOUR TURN", vm.ToneWarn, 1, at(18, 42)
-	b.NowLine = vm.NowLine{Marshal: "waiting on you", Work: "none yet", FromYou: "accept architecture rev 1 · a"}
+	b.NowLine = vm.NowLine{Marshal: "waiting on you", Work: "none yet", FromYou: "review architecture revision 1"}
 	b.Decision = &vm.Decision{
 		Kind:  "architecture",
-		Title: "Accept architecture · rev 1", Summary: "14 parts · 37 links · covers R1–R18", ChangedNote: "5 parts changed by this goal (dashed)",
-		Nodes: []vm.Node{{Name: "Board", Sub: "owner UI"}, {Name: "Runtime", Sub: "runs · leases"}, {Name: "Workers", Sub: "claude · agy"}, {Name: "architecture-review", Sub: "18 fixes", Changed: true},
-			{Name: "Marshal chat", Sub: "MCP tools"}, {Name: "SQLite state", Sub: "revisions"}, {Name: "architecturecodec", Sub: "digests", Changed: true}, {Name: "review tests", Sub: "18 regressions", Changed: true}},
+		Title: "Accept architecture · rev 1", Summary: "10 parts · shared lists and task history", ChangedNote: "3 parts change for shared lists",
+		Nodes: []vm.Node{{Name: "Web", Sub: "list and task screens"}, {Name: "API", Sub: "task requests"}, {Name: "Tasks", Sub: "task rules"}, {Name: "Sharing", Sub: "access to shared lists", Changed: true},
+			{Name: "Lists", Sub: "list names and members"}, {Name: "Store", Sub: "saved tasks and lists"}, {Name: "History", Sub: "recent changes", Changed: true}, {Name: "Transfer", Sub: "CSV import and export", Changed: true}},
 		Links: []vm.Link{{From: 0, To: 1}, {From: 1, To: 2}, {From: 2, To: 3, Changed: true}, {From: 4, To: 5, Both: true}},
-		Lines: []vm.CardLine{{Key: "a", Label: "scope", Text: "the review page only", Note: "R1", Ref: "secret-ref"}},
+		Lines: []vm.CardLine{{Key: "a", Label: "scope", Text: "shared lists and task history", Note: "R1", Ref: "secret-ref"}},
 		Link:  "http://127.0.0.1:37667/?token=7964deadbeef462b", NoDisplay: true,
 		SelfApproval: "The Marshal tried to accept this for you at 18:40. Refused: only you can accept.",
 		Actions:      kv("a", "open in browser", "c", "copy link", "k", "comment"),
+		Revision:     "architecture:tasklist:1",
+		Choices:      []vm.Choice{{ID: "architecture.open", Key: "a", Label: "open the architecture map"}, {ID: "architecture.comment", Key: "k", Label: "comment", Local: true}},
 		Refs:         []string{"secret-ref"},
 	}
 	return b
@@ -199,8 +211,8 @@ func fixturePaused() vm.Board {
 	return vm.Board{
 		Screen:  vm.ScreenPaused,
 		System:  hostUnknown,
-		Top:     vm.TopBar{Version: "v0.3.5", Project: "marshal-work", Run: "review-fixes", State: "2 PAUSED", StateTone: vm.ToneBad, Inbox: 1, Clock: at(20, 5)},
-		NowLine: vm.NowLine{Marshal: "waiting on your choice", Work: "6 running · 2 paused", FromYou: "press ⏎ to move 2 tasks to claude"},
+		Top:     vm.TopBar{Version: buildversion.Version, Project: "tasklist", Run: "Shared lists", State: "2 PAUSED", StateTone: vm.ToneBad, Inbox: 1, Clock: at(20, 5)},
+		NowLine: vm.NowLine{Marshal: "waiting on your choice", Work: "6 running · 2 paused", FromYou: "move 2 tasks to claude"},
 		Marshal: marshalClaude("high"),
 		Plan:    vm.Plan{Done: 7, Active: 1, Total: 12},
 		Workers: []vm.Worker{
@@ -247,7 +259,7 @@ func fixtureBareDecision() vm.Board {
 	b := fixtureRunning()
 	b.Screen = vm.ScreenDecision
 	b.Top.State, b.Top.StateTone, b.Top.Inbox = "YOUR TURN", vm.ToneWarn, 1
-	b.NowLine.FromYou, b.NowLine.FromYouOK = "approve the project contract · ⏎", false
+	b.NowLine.FromYou, b.NowLine.FromYouOK = "approve the project contract", false
 	b.Decision = &vm.Decision{Kind: "project-contract", Title: "Approve the project contract", Actions: kv("⏎", "allow", "x", "deny")}
 	return b
 }
@@ -270,4 +282,182 @@ func fixture(name string) (vm.Board, bool) {
 		return fixturePaused(), true
 	}
 	return vm.Board{}, false
+}
+
+// The demo compiles an in-memory tasklist source tree with the same extractor
+// used by the live architecture workspace. The next tree has one new package.
+func fixtureArchitecture() (projectcontext.Contract, projectcontext.Contract, architectureworkspace.Snapshot, error) {
+	const module = "example.invalid/tasklist"
+	parts := []struct {
+		id, purpose, code string
+	}{
+		{"server", "Start the HTTP server and connect its routes.", `import ("%s/api"; "%s/web")
+var _ = api.Routes
+var _ = web.Pages`},
+		{"api", "Read and update tasks over HTTP.", `import ("%s/tasks"; "%s/lists"; "%s/session")
+var Routes = []string{tasks.Rules, lists.Members, session.Owner}`},
+		{"web", "Render lists and task forms.", `const Pages = "lists and tasks"`},
+		{"session", "Identify the owner of a request.", `const Owner = "owner"`},
+		{"tasks", "Validate task titles and completion.", `import ("%s/store"; "%s/history")
+var Rules = store.Tables + history.Changes`},
+		{"lists", "Manage lists and their members.", `import ("%s/store"; "%s/sharing")
+var Members = store.Tables + sharing.Access`},
+		{"sharing", "Check access to shared lists.", `const Access = "member"`},
+		{"history", "Keep a record of changes.", `import "%s/store"
+var Changes = store.Tables`},
+		{"transfer", "Import and export task lists as CSV.", `import ("%s/tasks"; "%s/lists")
+var Columns = tasks.Rules + lists.Members`},
+		{"store", "Save tasks, lists and history in SQLite.", `const Tables = "tasks, lists, history"`},
+	}
+	draft := projectcontext.Contract{
+		FormatVersion: 1, ID: "tasklist", Revision: 1,
+		Project: projectcontext.ProjectBinding{CanonicalID: "tasklist", StorageID: "tasklist"},
+		Purpose: "Keep and share task lists.", Invariants: []string{"Only list members can change a shared list."},
+	}
+	files := map[string]string{"go.mod": "module " + module + "\n\ngo 1.26\n"}
+	for _, part := range parts {
+		path := "internal/" + part.id
+		draft.Components = append(draft.Components, projectcontext.Component{ID: part.id, Responsibility: part.purpose, Paths: []string{path}})
+		files[path+"/"+part.id+".go"] = "package " + part.id + "\n" + strings.ReplaceAll(part.code, "%s/", module+"/internal/") + "\n"
+	}
+	commit := "5fbd542"
+	tree := func(commit string) archconform.Tree {
+		return archconform.Tree{Commit: commit, Files: slices.Sorted(maps.Keys(files)), Read: func(paths []string) (map[string]string, error) {
+			out := make(map[string]string, len(paths))
+			for _, path := range paths {
+				out[path] = files[path]
+			}
+			return out, nil
+		}}
+	}
+	compiled, err := archconform.Compile(draft, tree(commit))
+	if err != nil {
+		return draft, draft, architectureworkspace.Snapshot{}, err
+	}
+	accepted := compiled.Contract
+	view, err := architectureworkspace.Project(accepted, nil)
+	if err != nil {
+		return accepted, draft, view, err
+	}
+	files["internal/reminders/reminders.go"] = "package reminders\nconst DefaultHour = 9\n"
+	head := "b4cd06a"
+	generated, err := archconform.SyncRevision(accepted, tree(head), archconform.SyncOptions{})
+	if err != nil {
+		return accepted, draft, view, err
+	}
+	view.Baseline = &architectureworkspace.Baseline{Commit: commit}
+	view.Drift = &architectureworkspace.Drift{
+		State: architectureworkspace.DriftDrifted, Commit: head, HeadFindings: len(generated.Proposed),
+		Reason:   "One source file sits outside the accepted architecture.",
+		Grouping: &architectureworkspace.Grouping{Parts: len(view.Parts), LargestPart: "api", LargestShare: 10, CrossingShare: 100, DirectoryUses: len(view.Connections)},
+		Revision: &architectureworkspace.RevisionOffer{Unowned: len(generated.Proposed)},
+	}
+	return accepted, generated.Contract, view, nil
+}
+
+func fixtureMemory(now time.Time) MemorySource {
+	records := []MemoryRecord{
+		{MemoryEntry: MemoryEntry{ID: "MEM-TASKLIST-4", Title: "Show completed tasks last", Category: "preference"}, Body: "Keep completed tasks below open tasks in shared lists so the next action is easy to find.", Provider: "claude", SourceReference: "Shared-list review"},
+		{MemoryEntry: MemoryEntry{ID: "MEM-TASKLIST-3", Title: "Keep titles short", Category: "preference"}, Body: "Use short task titles. Put the extra context in the task notes."},
+		{MemoryEntry: MemoryEntry{ID: "MEM-TASKLIST-2", Title: "Keep private lists private", Category: "requirement"}, Body: "Only list members can see or change tasks in a shared list."},
+		{MemoryEntry: MemoryEntry{ID: "MEM-TASKLIST-1", Title: "Use SQLite for local storage", Category: "decision"}, Body: "Store tasks and lists in SQLite. Provide CSV export so owners can take a copy."},
+	}
+	counts := MemoryCounts{
+		ProjectID: "tasklist", Version: buildversion.Version, SchemaVersion: 2, Healthy: true, Total: len(records),
+		Confirmed: 3, AwaitingConfirmation: 1, ByLifecycle: map[string]int{"durable": len(records)},
+		ByAuthority: map[string]int{"operator": 3, "agent": 1}, ByCategory: map[string]int{},
+		Mandatory: MemoryMandatory{Records: 3, RecordCap: projectcontext.MaximumRequiredMemoryRefs, ByteCap: projectcontext.MaximumPacketBytes},
+	}
+	for i := range records {
+		r := &records[i]
+		r.Revision, r.Scope, r.Lifecycle = 1, "project", string(model.MemoryDurable)
+		r.Kind, r.BodyBytes, r.Snippet = r.Category, len(r.Body), r.Body
+		r.ContentDigest = fmt.Sprintf("%x", sha256.Sum256([]byte(r.Body)))
+		r.UpdatedAt = now.Add(-time.Duration(11+i) * time.Minute)
+		r.ObservedAt, r.CreatedAt = r.UpdatedAt, r.UpdatedAt
+		r.SourceKind, r.Authority = "live_mcp", string(model.AuthorityAgent)
+		if i > 0 {
+			r.SourceKind, r.Authority, r.ConfirmedBy = "owner", string(model.AuthorityOperator), "owner"
+			r.Mandatory, r.MandatoryClass = true, r.Category
+			counts.Mandatory.Bytes += r.BodyBytes
+		}
+		counts.ByCategory[r.Category]++
+	}
+	counts.Mandatory.Percent = counts.Mandatory.Records * 100 / counts.Mandatory.RecordCap
+	return MemorySource{
+		List: func(_ context.Context, q MemoryQuery) (MemoryList, error) {
+			out := MemoryList{Counts: counts}
+			query := strings.ToLower(q.Query)
+			after := q.After
+			for _, r := range records {
+				if q.View == "candidate" || q.View == "awaiting" && r.ConfirmedBy != "" || q.View == "confirmed" && r.ConfirmedBy == "" ||
+					q.Category != "" && r.Category != q.Category || !strings.Contains(strings.ToLower(r.Title+" "+r.Body), query) {
+					continue
+				}
+				if after != "" {
+					if r.ID == after {
+						after = ""
+					}
+					continue
+				}
+				if len(out.Entries) == q.Limit {
+					out.Next = out.Entries[len(out.Entries)-1].ID
+					break
+				}
+				out.Entries = append(out.Entries, r.MemoryEntry)
+			}
+			if after != "" {
+				return MemoryList{}, model.ErrInvalid
+			}
+			return out, nil
+		},
+		Record: func(_ context.Context, id string) (MemoryRecord, error) {
+			for _, r := range records {
+				if r.ID == id {
+					return r, nil
+				}
+			}
+			return MemoryRecord{}, model.ErrNotFound
+		},
+	}
+}
+
+const fixtureTaskDiff = `diff --git a/tasks/task.go b/tasks/task.go
+--- a/tasks/task.go
++++ b/tasks/task.go
+@@ -14,2 +14,5 @@ func New(title string) (Task, error) {
++	if strings.TrimSpace(title) == "" {
++		return Task{}, errors.New("enter a task title")
++	}
+     return Task{Title: title}, nil
+ }
+`
+
+func fixtureDetails(b vm.Board) RunDetails {
+	if b.Top.Run == "" {
+		return RunDetails{}
+	}
+	details := RunDetails{Run: b.Top.Run, Scope: "shared-lists:1"}
+	if b.Paused != nil {
+		details.Paused = &PausedDetail{Kind: "quota", Reason: b.Paused.Cause, Resolutions: []string{"Move the two tasks to claude.", "Wait for the limit to reset."}}
+	}
+	for _, task := range b.Tasks {
+		evidence := TaskEvidence{Task: task.ID, Title: task.Title, State: task.State}
+		switch task.ID {
+		case "T01":
+			evidence.Verdict, evidence.Reviewer = string(marshal.VerdictAccept), "agy"
+			evidence.Reasons = []string{"Blank titles are rejected before a task can be saved."}
+			evidence.Checks = []string{"Task validation tests passed."}
+			evidence.Changed = []string{"tasks/task.go", "tasks/task_test.go"}
+			evidence.DiffSubject = "T01@5fbd542"
+		case "T04":
+			evidence.Verdict, evidence.Reviewer = string(marshal.VerdictReturn), "claude"
+			evidence.Reasons = []string{"Cover empty lists and task names with commas in the CSV round-trip test.", "Check that exporting and importing preserves completed tasks."}
+			evidence.Changed = []string{"transfer/csv_test.go"}
+		default:
+			continue
+		}
+		details.Tasks = append(details.Tasks, evidence)
+	}
+	return details
 }
