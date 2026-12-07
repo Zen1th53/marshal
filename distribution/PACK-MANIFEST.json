@@ -166,8 +166,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "5c27ac1a162cc7c896ab35fbb49fd638f3c387a26aec147f5d819bbe261ee12b",
-      "bytes": 26549
+      "sha256": "cc0997ebbe7731e19765c87ae78bbf4bbcce9372d6ba23853028f0ef0aca74df",
+      "bytes": 19379
     },
     {
       "path": "RUNTIME-VERSION.yaml",
