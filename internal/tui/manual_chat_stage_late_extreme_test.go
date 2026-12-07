@@ -58,6 +58,9 @@ func TestManualChatStageLateFailureStaysOutOfTheFreeChat(t *testing.T) {
 	if !found {
 		t.Fatal("the Activity has no line for the late failure")
 	}
+	orderWaitFor(t, "the task failure on the Board", func() bool {
+		return strings.Contains(orderLastOutput(w), "late part")
+	})
 	select {
 	case told := <-tells:
 		t.Fatalf("a late failure was typed into the free Manual chat: %q", told)

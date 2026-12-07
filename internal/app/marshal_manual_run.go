@@ -218,6 +218,15 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		if skip && !marshal.ManualSafeguardsOptional {
 			return "", errors.New("task checks are required in this edition")
 		}
+		if standaloneManualRun(run) && run.State == marshal.Drafting && p.RequiredProjectContract == nil {
+			if taskIndex(run, taskID) < 0 {
+				return "", fmt.Errorf("there is no task %q in this run", taskID)
+			}
+			// The explicit build order authorizes dispatch from this draft.
+			if err := s.approveManualDraft(ctx, runID, actor); err != nil {
+				return "", err
+			}
+		}
 		admission, release := reserveExecution(s.Gate)
 		release()
 		ctx = context.WithValue(ctx, admissionGateKey{}, admission)

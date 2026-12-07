@@ -137,10 +137,10 @@ func TestManualPlanningStagesStopAtTheirBoundaries(t *testing.T) {
 		t.Fatalf("planning notes created tasks: tasks=%d err=%v", spy.tasks, err)
 	}
 
-	if _, err := r.ManualTasks(ctx, service, "stale", goal, []byte(`{"goal_id":"GOAL-doc","goal_revision":1,"draft":{}}`)); !errors.Is(err, model.ErrGoalConflict) {
+	if _, err := r.ManualTasks(ctx, service, "stale", goal, "", []byte(`{"goal_id":"GOAL-doc","goal_revision":1,"draft":{}}`)); !errors.Is(err, model.ErrGoalConflict) {
 		t.Fatalf("stale file = %v", err)
 	}
-	run, err := r.ManualTasks(ctx, service, "manual", goal, nil)
+	run, err := r.ManualTasks(ctx, service, "manual", goal, "", nil)
 	if err != nil || run.State != marshal.Drafting || len(run.Tasks) != 1 {
 		t.Fatalf("manual tasks = %+v, %v", run, err)
 	}
@@ -297,7 +297,7 @@ func TestManualDirectOrderSkipsPlanningGates(t *testing.T) {
 	service := r.Marshal()
 	service.Model = spy
 	service.ApprovalActor = func(context.Context, string, string) (string, error) { return "owner", nil }
-	run, err := r.ManualTasks(ctx, service, "direct", goal, nil)
+	run, err := r.ManualTasks(ctx, service, "direct", goal, "", nil)
 	if err != nil || run.State != marshal.Drafting || spy.tasks != 1 || spy.plans != 0 {
 		t.Fatalf("direct order tasks = %+v, %v, model=%+v", run, err, spy)
 	}

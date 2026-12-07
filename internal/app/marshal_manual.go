@@ -116,7 +116,7 @@ func (r *Runtime) ManualPlan(ctx context.Context, s *MarshalService, goal model.
 
 // ManualTasks is the sole admission for a generated or owner-imported task draft.
 // Persistence rechecks the binding in the same transaction as the plan and run.
-func (r *Runtime) ManualTasks(ctx context.Context, s *MarshalService, runID string, goal model.GoalContract, data []byte) (marshal.Run, error) {
+func (r *Runtime) ManualTasks(ctx context.Context, s *MarshalService, runID string, goal model.GoalContract, request string, data []byte) (marshal.Run, error) {
 	input, err := r.manualPlanningInput(ctx, goal)
 	if err != nil {
 		return marshal.Run{}, err
@@ -125,6 +125,12 @@ func (r *Runtime) ManualTasks(ctx context.Context, s *MarshalService, runID stri
 		return marshal.Run{}, model.ErrUnauthorized
 	}
 	binding := manualGoalBinding(goal)
+	binding.Parallel = marshal.ManualSafeguardsOptional
+	outcome := input.Goal.DesiredOutcome
+	if marshal.ManualSafeguardsOptional && request != "" {
+		input.TaskRequest = request
+		outcome = request
+	}
 	var draft MarshalDraft
 	if data != nil {
 		draft, err = s.DraftFromProposal(data, s.ModelProvider, binding)
@@ -142,16 +148,20 @@ func (r *Runtime) ManualTasks(ctx context.Context, s *MarshalService, runID stri
 		return marshal.Run{}, err
 	}
 	draft.Plan.Goal = plan.BindGoal(input.Goal)
-	for _, task := range draft.Tasks {
-		if task.Mode == marshal.Governed && s.requiresCanonicalGovernedApproval() {
+	for i := range draft.Tasks {
+		if draft.Tasks[i].Mode != marshal.Governed || !s.requiresCanonicalGovernedApproval() {
+			continue
+		}
+		if !marshal.ManualSafeguardsOptional {
 			return marshal.Run{}, errors.New("this execution path needs a canonical project contract and approved plan; bind it with /marshal use-plan")
 		}
+		draft.Tasks[i].Mode = marshal.Native
 	}
 	settings, err := s.Store.GetMarshalSettings(ctx, s.ProjectID)
 	if err != nil {
 		return marshal.Run{}, err
 	}
-	return s.startPlanningFromDraft(ctx, runID, input.Goal.DesiredOutcome, draft, settings.Value.Budget, &binding)
+	return s.startPlanningFromDraft(ctx, runID, outcome, draft, settings.Value.Budget, &binding)
 }
 
 // ManualArchitecture opens the goal revision's review. An accepted review is
@@ -174,10 +184,22 @@ func (r *Runtime) ManualArchitecture(ctx context.Context, s *MarshalService, goa
 	binding := manualGoalBinding(goal)
 	hooks.manualGoal = &binding
 	hooks.BeforeAccept = func(ctx context.Context, _ json.RawMessage) error {
-		return r.store.CheckManualGoal(ctx, r.ProjectID(), binding)
+		err := r.store.CheckManualGoal(ctx, r.ProjectID(), binding)
+		if marshal.ManualSafeguardsOptional && errors.Is(err, model.ErrGoalConflict) {
+			return &manualArchitectureGoalChanged{cause: err}
+		}
+		return err
 	}
 	return r.startArchitectureReview(ctx, &reviewModel, input.prompt(), hooks)
 }
+
+type manualArchitectureGoalChanged struct{ cause error }
+
+func (e *manualArchitectureGoalChanged) Error() string {
+	return "this draft's goal is no longer current. Run /marshal architecture for a fresh draft. Include a request if there is no active goal"
+}
+
+func (e *manualArchitectureGoalChanged) Unwrap() error { return e.cause }
 
 func manualArchitectureKey(goal store.ManualGoalBinding) string {
 	return fmt.Sprintf("manual-%x", sha256.Sum256([]byte(fmt.Sprintf("%s/%d", goal.ID, goal.Revision))))
