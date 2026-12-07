@@ -19,6 +19,9 @@ type Window struct {
 	Label       string
 	LeftPercent float64
 	ResetsAt    time.Time
+	// Duration is the window's length when the provider states it (Codex:
+	// windowDurationMins); zero when it does not.
+	Duration time.Duration
 }
 
 // Known reports whether the window's percent can be shown.
@@ -48,6 +51,19 @@ type Quota struct {
 	// family while its quota is spent (agy), every family this account has
 	// been offered and whether it is offered now.
 	Offer []ModelGroup
+	// Account names the provider account the figures belong to (a Codex
+	// home, for example); "" is the provider's default account.
+	Account string
+	// From, when set, says where the figures came from, in words a person reads
+	// ("codex app-server", "codex session log", "claude config",
+	// "agy /usage").
+	From string
+	// ReadAt is when Marshal last tried to read this quota, whatever the
+	// outcome; AsOf stays the time of the figures shown.
+	ReadAt time.Time
+	// Err is the last read's failure in plain words; the last good figures
+	// stay in Windows, marked Stale, while it is set.
+	Err string
 }
 
 // Binding is the known window closest to its limit: the highest used

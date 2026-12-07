@@ -128,6 +128,9 @@ const SourceNotChecked = "not checked"
 // Source is where the quota's figures came from, in a few words; for a quota
 // with no figures, why there are none.
 func (q Quota) Source() string {
+	if q.Known && q.From != "" {
+		return q.From
+	}
 	if q.Known {
 		switch q.Provider {
 		case "codex":
