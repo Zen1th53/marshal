@@ -17,6 +17,8 @@ import (
 	"github.com/Zen1th53/marshal/internal/architecturereview"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/plan"
 )
 
 // manualChatLease binds a live Marshal chat lease without the socket
@@ -391,6 +393,153 @@ func TestManualChatArchitectureIsAcceptedOnTheBoard(t *testing.T) {
 		}
 		return true
 	})
+}
+
+func TestManualTasksFromChatAndBoardWithoutCanonicalPlan(t *testing.T) {
+	for _, tc := range []struct {
+		name, prompt string
+		chat, accept bool
+	}{
+		{name: "pending architecture from chat", chat: true},
+		{name: "pending architecture from Board"},
+		{name: "accepted architecture and new chat request", chat: true, accept: true, prompt: "Add a mod operation"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, lease := manualChatLease(t)
+			enableManualPlanningForTest(t, w)
+			tasks := strings.Replace(manualTestTasks, `"mode":"native"`, `"mode":"governed"`, 1)
+			calls := manualTestModelWithTasks(t, w, tasks, tc.prompt)
+			w.noteMarshalTurn("owner-turn", true)
+			r := mustSubmitChat(t, w, lease, `{"submission_id":"arch-tasks","proposal":{"action":"stage","stage":"architecture","value":"Document the interface"}}`)
+			if !strings.Contains(r.Reason, "Architecture review is ready") {
+				t.Fatalf("architecture: %+v", r)
+			}
+			m := w.marshalSession()
+			if tc.accept {
+				m.mu.Lock()
+				review := m.architecture
+				m.mu.Unlock()
+				if _, err := review.Accept(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, method := range []string{"project_contract_context", "project_contract_read"} {
+				raw, err := w.handleProposalMCP(t.Context(), lease, method, json.RawMessage(`{}`))
+				if err != nil || !strings.Contains(string(raw), `"state":"manual"`) || strings.Contains(string(raw), "read_id") {
+					t.Fatalf("%s = %s, %v", method, raw, err)
+				}
+				if got := strings.Contains(string(raw), `"architecture":`); got != tc.accept {
+					t.Fatalf("%s returned accepted architecture = %t, want %t", method, got, tc.accept)
+				}
+			}
+			var reply string
+			if tc.chat {
+				r, err := submitChat(t, w, lease, `{"submission_id":"tasks","proposal":{"action":"stage","stage":"tasks","value":"Add a mod operation"}}`)
+				if err != nil {
+					t.Fatal(err)
+				}
+				reply = r.Reason
+			} else {
+				var err error
+				reply, err = w.ExecuteCommand(t.Context(), "/marshal tasks")
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !strings.Contains(reply, "Tasks saved") {
+				t.Fatalf("tasks result = %q", reply)
+			}
+			m.mu.Lock()
+			id, service := m.runID, m.service
+			m.mu.Unlock()
+			run, err := service.Snapshot(t.Context(), id)
+			if err != nil || run.State != marshal.Drafting || run.ExecutionID != "" ||
+				len(run.Tasks) != 1 || run.Tasks[0].Mode != marshal.Native || run.Tasks[0].State != marshal.Queued {
+				t.Fatalf("tasks advanced or require governed context: %+v, %v", run, err)
+			}
+			if got, _ := os.ReadFile(calls); string(got) != "architecture\ntasks\n" {
+				t.Fatalf("model turns = %q", got)
+			}
+		})
+	}
+}
+
+func TestManualArchitectureCardExplainsGoalRetiredByMerge(t *testing.T) {
+	w, lease := manualChatLease(t)
+	enableManualPlanningForTest(t, w)
+	manualTestModel(t, w)
+	w.noteMarshalTurn("owner-turn", true)
+	r := mustSubmitChat(t, w, lease, `{"submission_id":"arch-retired","proposal":{"action":"stage","stage":"architecture","value":"Document the interface"}}`)
+	if !strings.Contains(r.Reason, "Architecture review is ready") {
+		t.Fatalf("architecture: %+v", r)
+	}
+	ctx := t.Context()
+	goal, err := w.manualGoal(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The order uses the architecture's goal. Its merge stores a closed run.
+	p := plan.ExecutionPlan{ID: "PLAN-order", ProjectID: w.runtime.Marshal().CanonicalPlanProjectID(), Version: 1,
+		State: plan.StateReady, Mode: plan.ModeStandard, Goal: plan.BindGoal(goal)}
+	if err := w.store.SavePlan(ctx, p, 0); err != nil {
+		t.Fatal(err)
+	}
+	settings := marshal.DefaultSettings()
+	settings.WorkMode = marshal.WorkModeManual
+	if _, err := w.store.SetMarshalRun(ctx, w.projectID, "RUN-order", marshal.Run{
+		PlanID: p.ID, PlanVersion: p.Version, Settings: settings, State: marshal.Closed,
+	}, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.manualGoal(ctx); !errors.Is(err, model.ErrGoalNotFound) {
+		t.Fatalf("closed order goal is still active: %v", err)
+	}
+	w.mu.Lock()
+	w.screen = NewScreen(NewTerminal(strings.NewReader(""), &strings.Builder{}))
+	w.homeBoard = true
+	w.mu.Unlock()
+	if !w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: 'o'}) || w.boardUI.decisionFocus != focusDecision {
+		t.Fatalf("o did not focus the architecture card: %q", orderLastOutput(w))
+	}
+	w.handleBoardKey(KeyEvent{Type: KeyEnter})
+	w.handleBoardKey(KeyEvent{Type: KeyEnter})
+	orderWaitFor(t, "the architecture refusal", func() bool {
+		return strings.Contains(orderLastOutput(w), "The architecture was not accepted")
+	})
+	if got := orderLastOutput(w); !strings.Contains(got, "goal is no longer current") || !strings.Contains(got, "fresh draft") {
+		t.Fatalf("the Board did not explain how to recover: %q", got)
+	}
+	if reply, err := w.ExecuteCommand(ctx, "/marshal architecture Document the interface"); err != nil || !strings.Contains(reply, "Architecture review is ready") {
+		t.Fatalf("fresh draft = %q, %v", reply, err)
+	}
+	if current, err := w.manualGoal(ctx); err != nil || current.ID == goal.ID {
+		t.Fatalf("fresh goal = %+v, %v", current, err)
+	}
+}
+
+func TestManualBoardTasksStartWithOnlyTheRequest(t *testing.T) {
+	w, _ := receiptTestWorkspace(t, "manual-board-tasks")
+	enableManualPlanningForTest(t, w)
+	calls := manualTestModelWithTasks(t, w, manualTestTasks, "Add a mod operation")
+	reply, err := w.ExecuteCommand(t.Context(), "/marshal tasks Add a mod operation")
+	if err != nil || !strings.Contains(reply, "Tasks saved") {
+		t.Fatalf("tasks = %q, %v", reply, err)
+	}
+	if got, _ := os.ReadFile(calls); string(got) != "tasks\n" {
+		t.Fatalf("model turns = %q, want just tasks", got)
+	}
+}
+
+func TestManualBoardShowsEmptyTaskDraftReason(t *testing.T) {
+	w, _ := receiptTestWorkspace(t, "manual-empty-tasks")
+	enableManualPlanningForTest(t, w)
+	manualTestModelWithTasks(t, w, `{"tasks":[]}`, "")
+	const cmd = "/marshal tasks Add a mod operation"
+	reply, err := w.ExecuteCommand(t.Context(), cmd)
+	w.recordCommandResult(cmd, reply, err)
+	if got := orderLastOutput(w); !strings.Contains(got, "at least one task is required") {
+		t.Fatalf("Board output = %q", got)
+	}
 }
 
 // An Accept armed on one review is refused when another replaced it before

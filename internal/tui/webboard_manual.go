@@ -42,13 +42,13 @@ func (w *Workspace) webManualCapabilities(ctx context.Context) []webboard.Settin
 		p, err := w.store.GetActivePlan(ctx, projectid.ID(w.runtime.ProjectIdentity()))
 		hasTaskPlan := p.Goal.GoalID == goal.ID && p.Goal.Revision == goal.Revision &&
 			(p.State == plan.StateReady || p.State == plan.StateApproved)
-		switch {
-		case errors.Is(err, plan.ErrPlanNotFound) || err == nil && !hasTaskPlan:
+		if errors.Is(err, plan.ErrPlanNotFound) || err == nil && (!hasTaskPlan || marshal.ManualSafeguardsOptional) {
 			add("tasks")
 			if marshalDraftReady(w.runtime.ProjectRoot()) {
 				add("tasks.import")
 			}
-		case err == nil && p.State == plan.StateApproved && p.Goal.Matches(goal) && len(p.Routes) > 0:
+		}
+		if err == nil && p.State == plan.StateApproved && p.Goal.Matches(goal) && len(p.Routes) > 0 {
 			add("use-plan")
 			caps[len(caps)-1].AttemptID = webBindingHash(binding, p.ID, fmt.Sprint(p.Version))
 		}
@@ -66,6 +66,13 @@ func (w *Workspace) webManualCapabilities(ctx context.Context) []webboard.Settin
 				switch run.State {
 				case marshal.Drafting:
 					addRun("approve", "")
+					if marshal.ManualSafeguardsOptional && p.RequiredProjectContract == nil {
+						for _, task := range run.Tasks {
+							if task.State == marshal.Queued && len(task.DependsOn) == 0 {
+								addRun("build", task.PlanTaskID)
+							}
+						}
+					}
 				case marshal.Approved, marshal.Dispatching, marshal.Reviewing, marshal.Merging:
 					if run.Operation == nil {
 						for _, task := range run.Tasks {

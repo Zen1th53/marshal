@@ -199,6 +199,14 @@ func TestManualGoalNowLineAndRepeatedPress(t *testing.T) {
 // Stages a Manual run passed without the owner asking show as skipped (–),
 // not done (✓); Auto keeps them done.
 func TestManualSkippedStages(t *testing.T) {
+	if marshal.ManualSafeguardsOptional {
+		pending := flowIn{manual: true, goalGiven: true, archRev: 1,
+			milestone: &planningMark{PlanningMilestone: app.PlanningMilestone{Step: stageArch, OwnerTurn: true}}}
+		stages := flowStages(pending, taskCounts{})
+		if stages[1].State == "done" || stages[2].State == "done" || nextAsk(pending) != "" {
+			t.Fatalf("waiting Manual architecture inferred other stages: %+v, next %q", stages, nextAsk(pending))
+		}
+	}
 	run := marshal.Run{State: marshal.Approved, Tasks: []marshal.Task{{PlanTaskID: "T1", State: marshal.Queued}}}
 	in := flowIn{hasRun: true, run: run, manual: true}
 	stages := flowStages(in, taskCounts{queued: 1, total: 1})

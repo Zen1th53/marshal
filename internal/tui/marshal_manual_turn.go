@@ -136,6 +136,10 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 	// dispatch does it), so y builds the task again in one press.
 	identityPause := run.State == marshal.AwaitingUser && run.Pause != nil && run.Pause.Code == marshal.CodeGitIdentity && run.Pause.TaskID != ""
 	switch run.State {
+	case marshal.Drafting:
+		if !marshal.ManualSafeguardsOptional || run.Process05Bound {
+			return nil
+		}
 	// Merging is where a run waits after a merge while other tasks are
 	// still to merge: From you used to say "nothing" there, with accepted
 	// tasks waiting for the owner's merge.
@@ -347,6 +351,9 @@ func (w *Workspace) runManualChatStage(ctx context.Context, stage string, start 
 			plain := manualPlainError(err)
 			w.RecordActivity("MARSHAL " + stage + " stopped: " + plain.Error())
 			w.logTUIError("MARSHAL "+stage+" (from the Marshal chat)", err)
+			if marshal.ManualSafeguardsOptional && stage == "tasks" {
+				w.memoryAnswer(plain.Error(), true)
+			}
 			if late.Load() {
 				w.tellMarshal(marshalNotePrefix + "MARSHAL " + stage + " stopped: " + plain.Error() + " Tell the owner this reason; nothing was saved by this " + stage + ".")
 			}
