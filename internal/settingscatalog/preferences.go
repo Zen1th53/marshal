@@ -76,6 +76,8 @@ func preferenceDefault(key string) (string, bool) {
 		return "85", true
 	case "thermal-window":
 		return "30", true
+	case CrashReportsKey:
+		return CrashReportsAsk, true
 	}
 	return "", false
 }
@@ -133,6 +135,10 @@ func applyPreferenceRecord(path, key, value, actor string, expected int64, p Pre
 	if key == "memory-channel" {
 		if !strings.Contains("|auto|off|system-prompt|project-doc|prompt|developer-instructions|marshal-dir|", "|"+value+"|") {
 			return p, fmt.Errorf("invalid memory channel")
+		}
+	} else if key == CrashReportsKey {
+		if value != CrashReportsAsk && value != CrashReportsAlways && value != CrashReportsNever {
+			return p, fmt.Errorf("%s needs %s|%s|%s", key, CrashReportsAlways, CrashReportsNever, CrashReportsAsk)
 		}
 	} else if key == "display-theme" {
 		if value != "default" && value != "no-color" && value != "monochrome" && value != "high-contrast" {
@@ -223,7 +229,7 @@ func UserPreference(key string) string {
 
 func UserRows(p Preferences, getenv func(string) string) []Row {
 	out := []Row{}
-	for _, key := range []string{"update-check", "web-auto-open", "thermal-enabled", "thermal-trigger", "thermal-release", "thermal-window", "display-theme", "display-animation"} {
+	for _, key := range []string{"update-check", "web-auto-open", "thermal-enabled", "thermal-trigger", "thermal-release", "thermal-window", "display-theme", "display-animation", CrashReportsKey} {
 		raw := Preference(p, key)
 		eff, source := raw, "user default"
 		if _, ok := p.Values[key]; ok {
@@ -241,6 +247,14 @@ func UserRows(p Preferences, getenv func(string) string) []Row {
 		if key == "display-theme" && getenv("NO_COLOR") != "" {
 			eff, source = "no-color", "launch environment"
 		}
+		help := "Launch opt-outs remain effective."
+		applies := "next launch"
+		if key == CrashReportsKey {
+			help, applies = CrashReportsHelp, "next crash"
+			if CrashReportsEndpointOff(getenv("MARSHAL_CLOUD_ENDPOINT")) {
+				eff, source = "off", "launch environment"
+			}
+		}
 
 		units := ""
 		if key == "thermal-trigger" || key == "thermal-release" {
@@ -249,7 +263,7 @@ func UserRows(p Preferences, getenv func(string) string) []Row {
 		if key == "thermal-window" {
 			units = "seconds"
 		}
-		out = append(out, Row{Key: key, Value: raw, Effective: eff, Next: raw, Source: source, Scope: "user", Units: units, Applies: "next launch", Help: "Launch opt-outs remain effective."})
+		out = append(out, Row{Key: key, Value: raw, Effective: eff, Next: raw, Source: source, Scope: "user", Units: units, Applies: applies, Help: help})
 	}
 	return out
 }
