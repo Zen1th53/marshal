@@ -475,6 +475,7 @@ func (w *Workspace) paintProviders(l layout.Layout, th *Theme, v boardVisual) []
 	m := w.prov.paint()
 	if qs, ok := w.usageQuotas(); ok {
 		m.Quotas = make(map[string]usage.Quota, len(qs))
+		m.Accounts = qs
 		for _, name := range v2ProviderOrder {
 			if q, found := quotaForDisplay(qs, name, v.now); found {
 				m.Quotas[name] = q

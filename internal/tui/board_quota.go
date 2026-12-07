@@ -12,6 +12,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
+	"github.com/Zen1th53/marshal/internal/usage"
 )
 
 // rerouteActivityRE matches the one plain reroute line the Marshal records,
@@ -172,17 +173,16 @@ func (w *Workspace) providerLeft(provider string) (int, bool) {
 	case "claude-code":
 		key = "claude"
 	}
-	for _, q := range qs {
-		if q.Provider != key {
-			continue
-		}
-		win, known := q.BindingAt(time.Now())
-		if !known {
-			return 0, false
-		}
-		return usageLeft(win), true
+	// The account workers run with; an extra Codex home is shown only.
+	q, found := usage.DispatchQuota(qs, key)
+	if !found {
+		return 0, false
 	}
-	return 0, false
+	win, known := q.BindingAt(time.Now())
+	if !known {
+		return 0, false
+	}
+	return usageLeft(win), true
 }
 
 // handleQuotaKey is the quota card's keys: r arms auto-resume, s stops here.

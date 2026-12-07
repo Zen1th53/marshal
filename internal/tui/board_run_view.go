@@ -562,7 +562,11 @@ func readyPageLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 			}
 			rows = append(rows, s)
 		}
-		out = append(out, pageLine{text: "limits " + joinDot(strings.Trim(l.Provider+" "+l.Model, " "), string(l.State), l.Reason, strings.Join(rows, " · "))})
+		who := l.Provider
+		if account := cleanBoard(accountLine(firstSet(l.Label, l.Account), l.Plan, l.Email)); account != "" {
+			who += " " + account
+		}
+		out = append(out, pageLine{text: "limits " + joinDot(strings.Trim(who+" "+l.Model, " "), string(l.State), l.Reason, strings.Join(rows, " · "))})
 	}
 	out = append(out, pageLine{}, v.section("HOST"), pageLine{text: hostText(b.System)})
 	return out

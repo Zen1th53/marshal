@@ -65,10 +65,13 @@ func TestLiveProviderLimitPresentation(t *testing.T) {
 			t.Errorf("Providers view missing %q: %s", phrase, text)
 		}
 	}
+	// The vitals show the account workers run with (the first, as neither
+	// is the "" account): its windows passing never moves the figure to
+	// another account's.
 	visual.now = now.Add(time.Hour + time.Second)
 	line, _ = visual.vitalsLine(175)
-	if !strings.Contains(StripANSI(line), "Monthly") || !strings.Contains(StripANSI(line), "5.3% left") {
-		t.Errorf("vitals did not move to next active window: %s", StripANSI(line))
+	if strings.Contains(StripANSI(line), "Monthly") || strings.Contains(StripANSI(line), "5.3% left") {
+		t.Errorf("vitals moved to another account's window: %s", StripANSI(line))
 	}
 }
 

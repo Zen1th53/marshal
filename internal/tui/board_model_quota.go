@@ -24,18 +24,15 @@ func (w *Workspace) providerModelLeft(provider, model string) (int, bool) {
 // modelLeftIn is providerModelLeft on a reading at now: a window that has
 // reset by now no longer counts.
 func modelLeftIn(qs []usage.Quota, provider, model string, now time.Time) (int, bool) {
-	key := quotaProviderKey(provider)
-	for _, q := range qs {
-		if q.Provider != key {
-			continue
-		}
-		win, known := q.ModelBindingAt(model, now)
-		if !known {
-			return 0, false
-		}
-		return usageLeft(win), true
+	q, found := usage.DispatchQuota(qs, quotaProviderKey(provider))
+	if !found {
+		return 0, false
 	}
-	return 0, false
+	win, known := q.ModelBindingAt(model, now)
+	if !known {
+		return 0, false
+	}
+	return usageLeft(win), true
 }
 
 // quotaProviderKey is a worker or provider name as the limits reader names it.

@@ -36,6 +36,7 @@ func buildV2Limits(in v2MarshalIn) []vm.ProviderLimits {
 			l.State = vm.LimitNotChecked
 		}
 		markDrivingRows(&l, p, q)
+		l.Dispatch = true
 		out = append(out, l)
 		for _, account := range in.QuotaAccounts {
 			if account.Provider == name && account.Account != q.Account {
@@ -47,8 +48,8 @@ func buildV2Limits(in v2MarshalIn) []vm.ProviderLimits {
 }
 
 func providerLimits(name string, q usage.Quota, read bool, now time.Time) vm.ProviderLimits {
-	result := vm.ProviderLimits{Provider: name, Rows: limitRows(q, read), Account: q.Account, AsOf: q.AsOf,
-		ReadAt: q.ReadAt, Err: q.Err, Stale: quotaStale(q, now)}
+	result := vm.ProviderLimits{Provider: name, Rows: limitRows(q, read), Account: q.Account, Label: q.Label, Plan: q.Plan,
+		Email: q.Email, AsOf: q.AsOf, ReadAt: q.ReadAt, Err: q.Err, Stale: quotaStale(q, now)}
 	if read {
 		result.From = q.Source()
 	}

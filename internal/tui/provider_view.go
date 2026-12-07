@@ -32,8 +32,12 @@ type providerSnapshot struct {
 // providerPaint is what one frame of the Providers view needs.
 type providerPaint struct {
 	Snap providerSnapshot
-	// Quotas are the latest locally reported usage limits, keyed by provider.
+	// Quotas are the latest locally reported usage limits, keyed by provider:
+	// the account its workers run with.
 	Quotas map[string]usage.Quota
+	// Accounts are every account's limits (each Codex home), listed under
+	// the selected provider's note.
+	Accounts []usage.Quota
 	// Selected is the provider the verify key acts on.
 	Selected string
 	// Busy is the provider whose harness is being verified; Routing the
@@ -257,7 +261,9 @@ func (v boardVisual) providerLines(m providerPaint, w int) ([]string, int) {
 		if quotaStale(q, v.now) || !win.ResetsAt.After(v.now) {
 			details = append(details, "Stale")
 		}
-		if q.Account != "" {
+		if account := cleanBoard(accountLine(q.Label, q.Plan, q.Email)); account != "" {
+			details = append(details, account)
+		} else if q.Account != "" {
 			details = append(details, "Account "+cleanBoard(q.Account))
 		}
 		note += " " + strings.Join(details, " · ") + "."
@@ -285,5 +291,33 @@ func (v boardVisual) providerLines(m providerPaint, w int) ([]string, int) {
 	for _, line := range wrapWords(note, w-2) {
 		out = append(out, v.fg("dim", PadCell("  "+line, w)))
 	}
+	for _, other := range otherAccountLines(m.Accounts, providerOf(p.Provider), q.Account, v.now) {
+		for _, line := range wrapWords(other, w-4) {
+			out = append(out, v.fg("dim", PadCell("    "+line, w)))
+		}
+	}
 	return out, sel
+}
+
+// otherAccountLines is one line per account of provider other than the one
+// its workers run with (dispatch): its label, plan and masked email, then
+// its tightest limit or why it has none. They are shown only.
+func otherAccountLines(accounts []usage.Quota, provider, dispatch string, now time.Time) []string {
+	var out []string
+	for _, a := range accounts {
+		if a.Provider != provider || a.Account == dispatch {
+			continue
+		}
+		text := firstSet(cleanBoard(accountLine(a.Label, a.Plan, a.Email)), "Account "+cleanBoard(a.Account))
+		if win, ok := tightestLimit(a, now); ok {
+			text += " · " + cleanBoard(win.Label) + " " + limitPercent(win.LeftPercent) + " left"
+			if quotaStale(a, now) || !win.ResetsAt.After(now) {
+				text += " · Stale"
+			}
+		} else {
+			text += " · " + limitReason(a)
+		}
+		out = append(out, text+" (shown only; workers do not use it).")
+	}
+	return out
 }

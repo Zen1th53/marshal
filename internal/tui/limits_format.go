@@ -88,18 +88,24 @@ func tighterLimit(win, best usage.Window, now time.Time) bool {
 	return win.LeftPercent < best.LeftPercent || (win.LeftPercent == best.LeftPercent && win.ResetsAt.Before(best.ResetsAt))
 }
 
-func quotaForDisplay(quotas []usage.Quota, provider string, now time.Time) (best usage.Quota, found bool) {
-	var bestWin usage.Window
-	for _, q := range quotas {
-		if q.Provider != provider {
-			continue
-		}
-		win, known := tightestLimit(q, now)
-		if !found || (known && (!bestWin.Known() || tighterLimit(win, bestWin, now))) {
-			best, bestWin, found = q, win, true
+// quotaForDisplay is provider's quota for the account its workers run with
+// (the vitals and the Providers view show it); the other accounts are
+// listed in the Providers view and the PROVIDERS limit lines.
+func quotaForDisplay(quotas []usage.Quota, provider string, now time.Time) (usage.Quota, bool) {
+	return usage.DispatchQuota(quotas, provider)
+}
+
+// accountLine names a provider account for a person: its label, plan and
+// already masked email, as "~/.codex-2 · Team · dev…@example.com"; "" when
+// none is known. The Web Board's accountText is its twin.
+func accountLine(label, plan, email string) string {
+	var parts []string
+	for _, p := range []string{label, plan, email} {
+		if p = strings.TrimSpace(p); p != "" {
+			parts = append(parts, p)
 		}
 	}
-	return best, found
+	return strings.Join(parts, " · ")
 }
 
 func quotaStale(q usage.Quota, now time.Time) bool {
