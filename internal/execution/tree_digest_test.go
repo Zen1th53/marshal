@@ -1,10 +1,57 @@
 package execution
 
 import (
+	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
+
+type writeDuringDigest func([]byte) (int, error)
+
+func (w writeDuringDigest) Write(p []byte) (int, error) { return w(p) }
+
+func TestWorkspaceDigestTouchDuringRead(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		rewrite bool
+	}{{"timestamp only", false}, {"different bytes", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "project.txt")
+			original := []byte("first version")
+			if err := os.WriteFile(file, original, 0600); err != nil {
+				t.Fatal(err)
+			}
+			info, err := os.Stat(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var read bytes.Buffer
+			err = hashWorkspaceFile(writeDuringDigest(func(p []byte) (int, error) {
+				if tc.rewrite {
+					if err := os.WriteFile(file, []byte("other version"), 0600); err != nil {
+						return 0, err
+					}
+				}
+				stamp := info.ModTime().Add(2 * time.Second)
+				if err := os.Chtimes(file, stamp, stamp); err != nil {
+					return 0, err
+				}
+				return read.Write(p)
+			}), file, "project.txt", info)
+			if tc.rewrite {
+				var changed *WorkspaceFileChanged
+				if !errors.As(err, &changed) || changed.Path != "project.txt" {
+					t.Fatalf("same-size rewrite during read accepted: %v", err)
+				}
+			} else if err != nil || !bytes.Equal(read.Bytes(), original) {
+				t.Fatalf("timestamp-only update changed the snapshot: %q, %v", &read, err)
+			}
+		})
+	}
+}
 
 func TestWorkspaceTreeDigestBindsDirtyFilesAndDoesNotFollowSymlinks(t *testing.T) {
 	root := t.TempDir()
@@ -15,7 +62,15 @@ func TestWorkspaceTreeDigestBindsDirtyFilesAndDoesNotFollowSymlinks(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "a"), []byte("two"), 0600); err != nil {
+	path := filepath.Join(root, "a")
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("two"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
 		t.Fatal(err)
 	}
 	second, _ := WorkspaceTreeDigest(root)

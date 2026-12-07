@@ -4,10 +4,7 @@ package app
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"github.com/Zen1th53/marshal/internal/execution"
-	"github.com/Zen1th53/marshal/internal/store"
 	"strings"
 	"sync"
 	"time"
@@ -17,6 +14,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
+	"github.com/Zen1th53/marshal/internal/store"
 )
 
 // NativePlanningMaximumBytes is the packet maximum: a native Marshal reads
@@ -25,7 +23,8 @@ const NativePlanningMaximumBytes = projectcontext.MaximumPacketBytes
 
 type NativePlanningInspection struct {
 	ProjectPlanningInspection
-	Bootstrap bool `json:"bootstrap"`
+	Bootstrap    bool `json:"bootstrap"`
+	architecture string
 }
 
 // NativePlanningRead is an in-process read proof, not an execution grant.
@@ -50,38 +49,27 @@ func (r *Runtime) PrepareNativePlanningRead(ctx context.Context, principal authz
 	if err := r.authorizeProjectContractInspection(ctx, principal); err != nil {
 		return zero, nil, err
 	}
-	goal, err := r.store.GetActiveGoalContract(ctx, session)
-	if errors.Is(err, model.ErrGoalNotFound) {
-		return nativePlanningBootstrap(), nil, nil
-	}
+	goal, accepted, err := r.store.ReadNativePlanningIntake(ctx, session, r.ProjectContractBinding())
 	if err != nil {
 		return zero, nil, err
+	}
+	architecture := planningArchitectureSummary(accepted.Contract)
+	if goal.ID == "" || goal.Confirmation == model.ConfirmationCancelled {
+		view := nativePlanningBootstrap()
+		view.architecture = architecture
+		return view, nil, nil
 	}
 	if !goal.Confirmation.Settled() {
-		if goal.Confirmation == model.ConfirmationCancelled {
-			return nativePlanningBootstrap(), nil, nil
-		}
-		return nativePlanningBootstrapForGoal(goal, false), nil, nil
+		view := nativePlanningBootstrapForGoal(goal, false)
+		view.architecture = architecture
+		return view, nil, nil
 	}
-	if _, err = r.store.ReadAcceptedProjectContract(ctx, r.ProjectContractBinding()); errors.Is(err, projectcontext.ErrReviewPending) {
-		return nativePlanningBootstrapForGoal(goal, true), nil, nil
-	} else if err != nil {
-		return zero, nil, err
+	if accepted.Contract.ID == "" {
+		view := nativePlanningBootstrapForGoal(goal, true)
+		view.architecture = architecture
+		return view, nil, nil
 	}
-	view, err := r.InspectProjectPlanningContext(ctx, principal, session, maxBytes)
-	if err != nil {
-		return zero, nil, err
-	}
-	after, err := r.store.GetActiveGoalContract(ctx, session)
-	digest := projectcontext.Digest("marshal.native.planning.goal.v1", goal)
-	if err != nil || projectcontext.Digest("marshal.native.planning.goal.v1", after) != digest || view.GoalID != goal.ID || view.GoalRevision != goal.Revision {
-		return zero, nil, projectcontext.Changed("project_context_native_planning_extreme.go:74")
-	}
-	head, err := runtimeProofGit(ctx, r.ProjectRoot(), "rev-parse", "HEAD")
-	if err != nil {
-		return zero, nil, err
-	}
-	tree, err := execution.WorkspaceTreeDigest(r.ProjectRoot())
+	head, tree, err := r.readPlanningSource(ctx)
 	if err != nil {
 		return zero, nil, err
 	}
@@ -89,7 +77,7 @@ func (r *Runtime) PrepareNativePlanningRead(ctx context.Context, principal authz
 	if err != nil {
 		return zero, nil, err
 	}
-	binding := projectcontext.Binding{FormatVersion: projectcontext.FormatVersion, Project: r.ProjectContractBinding(), Principal: principal.ID, Session: session, GoalID: goal.ID, GoalRevision: goal.Revision, Base: strings.TrimSpace(head), Tree: tree}
+	binding := projectcontext.Binding{FormatVersion: projectcontext.FormatVersion, Project: r.ProjectContractBinding(), Principal: principal.ID, Session: session, GoalID: goal.ID, GoalRevision: goal.Revision, Base: head, Tree: tree}
 	owner, ok := auth.LocalFromContext(ctx)
 	if !ok {
 		return zero, nil, authz.ErrDenied
@@ -108,18 +96,35 @@ func (r *Runtime) PrepareNativePlanningRead(ctx context.Context, principal authz
 		}
 		authorityRequests = append(authorityRequests, request)
 	}
-	snapshot, fence, err := r.store.PrepareNativePlanningFence(ctx, store.ProjectPlanningContextRequest{Binding: binding, Audience: audience, ByteCap: maxBytes, Now: time.Now().UTC()}, authorityRequests)
+	binding.Contract = projectcontext.ContractRef{ID: accepted.Contract.ID, Revision: accepted.Contract.Revision, Digest: accepted.Digest}
+	request := store.ProjectPlanningContextRequest{Binding: binding, Audience: audience, ByteCap: maxBytes, Now: time.Now().UTC()}
+	first, err := r.store.ReadProjectPlanningContext(ctx, request)
 	if err != nil {
 		return zero, nil, err
 	}
-	if snapshot.Packet.Digest != view.PacketDigest || projectcontext.Digest("marshal.native.planning.goal.v1", snapshot.Goal) != digest {
-		return zero, nil, projectcontext.Changed("project_context_native_planning_extreme.go:112")
+	if err := r.validatePlanningMemory(first); err != nil {
+		return zero, nil, err
+	}
+	request.Now = time.Now().UTC()
+	snapshot, fence, err := r.store.PrepareNativePlanningFence(ctx, request, authorityRequests)
+	if err != nil {
+		return zero, nil, err
+	}
+	digest := projectcontext.Digest("marshal.native.planning.goal.v1", goal)
+	if projectcontext.Digest("marshal.native.planning.goal.v1", snapshot.Goal) != digest || projectcontext.Digest("marshal.native.planning.goal.v1", first.Goal) != digest {
+		return zero, nil, projectcontext.ChangedBecause("project_context_native_planning_extreme.go:74", "the active goal changed while the planning context was being read")
+	}
+	if snapshot.Packet.Digest != first.Packet.Digest {
+		return zero, nil, projectcontext.ChangedBecause("project_context_native_planning_extreme.go:112", "the required memory or its evidence changed while the planning context was being read")
+	}
+	if err := r.validatePlanningSource(ctx, head, tree); err != nil {
+		return zero, nil, err
 	}
 	// Detach caller-owned authority slices; later mutation cannot alter this read.
 	principal.Role.Capabilities = append([]string(nil), principal.Role.Capabilities...)
 	principal.Role.Authorities = append([]authz.Authority(nil), principal.Role.Authorities...)
-	token := &NativePlanningRead{runtime: r, fence: fence, principal: principal, session: session, goalID: goal.ID, goalRevision: goal.Revision, goalDigest: digest, packetDigest: view.PacketDigest, maxBytes: maxBytes}
-	return NativePlanningInspection{ProjectPlanningInspection: view}, token, nil
+	token := &NativePlanningRead{runtime: r, fence: fence, principal: principal, session: session, goalID: goal.ID, goalRevision: goal.Revision, goalDigest: digest, packetDigest: snapshot.Packet.Digest, maxBytes: maxBytes}
+	return NativePlanningInspection{ProjectPlanningInspection: planningInspection(snapshot), architecture: architecture}, token, nil
 }
 
 func nativePlanningBootstrap() NativePlanningInspection {

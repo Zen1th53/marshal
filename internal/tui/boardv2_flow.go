@@ -30,6 +30,7 @@ type flowIn struct {
 	// run word, the inbox count, the stop) are reused so both Boards agree.
 	v                   boardVisual
 	planning, goalGiven bool
+	chatStartFailed     bool
 	goalSince           time.Time
 	goalText            string // the goal the Marshal works on, before a run
 	milestone           *planningMark
@@ -180,6 +181,9 @@ func flowState(in flowIn) (string, vm.Tone) {
 	if in.lastRun {
 		return "READY", vm.ToneMuted
 	}
+	if in.chatBlocksPlanning() {
+		return "YOUR TURN", vm.ToneWarn
+	}
 	if in.fixingPlan() {
 		if in.draftRejected.overdue(in.now) {
 			return "YOUR TURN", vm.ToneWarn
@@ -237,6 +241,10 @@ func flowState(in flowIn) (string, vm.Tone) {
 	return "RUNNING", vm.ToneOK
 }
 
+func (in flowIn) chatBlocksPlanning() bool {
+	return in.chatStartFailed && (!in.hasRun || runState(in.run, in.v.board) == marshal.Drafting && !in.v.board.Run.UserPaused)
+}
+
 // flowNowLine is the NOW row. FromYou is never empty.
 func flowNowLine(in flowIn) vm.NowLine {
 	n := vm.NowLine{Marshal: firstSet(marshalModelLabel(in.marshalProvider, firstSet(in.marshalModel, in.chatModel)), "Marshal")}
@@ -251,6 +259,9 @@ func flowNowLine(in flowIn) vm.NowLine {
 
 // flowDoing is what the Marshal does now, in a few words.
 func flowDoing(in flowIn) string {
+	if in.chatBlocksPlanning() {
+		return "chat couldn't start"
+	}
 	if in.lastRun {
 		return "waiting for a new goal"
 	}
@@ -505,6 +516,9 @@ func inboxAskLine(it boardmodel.InboxItem) string {
 // fromYou is the NOW row's "from you": the first thing that waits for the
 // owner (and how many more), or "nothing" with the next expected ask.
 func fromYou(in flowIn) (string, bool) {
+	if in.chatBlocksPlanning() {
+		return "retry the Marshal chat with m in the terminal", false
+	}
 	asks := ownerAsks(in)
 	if in.chatAsked && in.chatBlocked == 0 {
 		// A direct question from the Marshal takes priority over cached cards.
@@ -1012,7 +1026,7 @@ func activityEvent(l boardmodel.ActivityLine) (vm.Event, bool) {
 
 // noteKind sorts a background note into an Activity kind.
 func noteKind(n foldedNote) (string, vm.Tone) {
-	if n.Err {
+	if n.Err || strings.HasPrefix(n.Text, marshalStartActivityPrefix) {
 		return "error", vm.ToneBad
 	}
 	low := strings.ToLower(n.Text)

@@ -67,8 +67,8 @@ func insertBeforeKickoff(provider, _ string, args, flags []string) []string {
 
 // prepareMarshalChatMCP keeps the existing role and proposal binding when
 // the macOS filesystem sandbox moves outside Codex and its MCP subprocesses.
-func (w *Workspace) prepareMarshalChatMCP(provider, root string, args, env []string, dir *briefingDir) ([]string, []string, *briefingDir, error) {
-	args, env, dir, err := w.prepareProposalMCP(provider, root, args, env, dir)
+func (w *Workspace) prepareMarshalChatMCP(ctx context.Context, provider, root string, args, env []string, dir *briefingDir) ([]string, []string, *briefingDir, error) {
+	args, env, dir, err := w.prepareProposalMCP(ctx, provider, root, args, env, dir)
 	if err != nil {
 		return args, env, dir, err
 	}

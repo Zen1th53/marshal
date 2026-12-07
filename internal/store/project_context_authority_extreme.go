@@ -115,7 +115,7 @@ func authorityInt(r projectAuthorityRow, k string) int64   { value, _ := r[k].(i
 func authorityTime(r projectAuthorityRow, k string) (time.Time, error) {
 	t, err := time.Parse(time.RFC3339Nano, authorityText(r, k))
 	if err != nil || t.IsZero() {
-		return time.Time{}, projectcontext.Changed("project_context_authority_extreme.go:118")
+		return time.Time{}, projectcontext.ChangedBecause("project_context_authority_extreme.go:118", "a saved planning permission has an invalid timestamp")
 	}
 	return t.UTC(), nil
 }
@@ -160,14 +160,14 @@ func readProjectContextAuthorityTx(ctx context.Context, tx *sql.Tx, req ProjectC
 	var goalID string
 	var revision int64
 	if err := tx.QueryRowContext(ctx, `SELECT active_goal_id,active_revision FROM goal_active WHERE session_id=?`, b.Session).Scan(&goalID, &revision); err != nil || goalID != b.GoalID || revision != b.GoalRevision {
-		return o, projectcontext.Changed("project_context_authority_extreme.go:163")
+		return o, projectcontext.ChangedBecause("project_context_authority_extreme.go:163", "the active goal changed or could not be read while checking planning permissions")
 	}
 	goal, err := readGoalContract(ctx, tx, goalID, revision)
 	if err != nil {
 		return o, err
 	}
 	if goal.ProjectID != b.Project.CanonicalID && goal.ProjectID != b.Project.StorageID {
-		return o, projectcontext.Changed("project_context_authority_extreme.go:170")
+		return o, projectcontext.ChangedBecause("project_context_authority_extreme.go:170", "the active goal belongs to a different project")
 	}
 
 	state := map[string]any{"request": req}
@@ -181,11 +181,11 @@ func readProjectContextAuthorityTx(ctx context.Context, tx *sql.Tx, req ProjectC
 	if len(agents) > 0 {
 		a := agents[0]
 		if authorityText(a, "project_id") != b.Project.StorageID || authorityText(a, "status") == "disabled" || (req.Purpose == ProjectContextAuthorityWorker && authorityText(a, "provider") != b.Provider) {
-			return o, projectcontext.Changed("project_context_authority_extreme.go:184")
+			return o, projectcontext.ChangedBecause("project_context_authority_extreme.go:184", "an account used for planning was disabled or belongs to a different project")
 		}
 		var caps []string
 		if json.Unmarshal([]byte(authorityText(a, "capabilities_json")), &caps) != nil || !model.Role(authorityText(a, "role")).Valid() || authorityInt(a, "revision") < 0 {
-			return o, projectcontext.Changed("project_context_authority_extreme.go:188")
+			return o, projectcontext.ChangedBecause("project_context_authority_extreme.go:188", "an account used for planning has invalid role or capability data")
 		}
 		sort.Strings(caps)
 		a["capabilities_json"] = caps
@@ -260,7 +260,7 @@ func readProjectContextAuthorityTx(ctx context.Context, tx *sql.Tx, req ProjectC
 		}
 		role := authz.RoleBinding{ID: authorityText(r, "binding_id"), PrincipalID: b.Principal, Role: authorityText(r, "role"), ScopeID: authorityText(r, "scope_id"), BoundBy: authorityText(r, "bound_by"), BoundAt: bound, PolicyDigest: authorityText(r, "policy_digest")}
 		if role.Validate() != nil {
-			return o, projectcontext.Changed("project_context_authority_extreme.go:263")
+			return o, projectcontext.ChangedBecause("project_context_authority_extreme.go:263", "a saved planning role is invalid")
 		}
 		active := !now.Before(bound)
 		r["active"] = active
@@ -283,11 +283,11 @@ func readProjectContextAuthorityTx(ctx context.Context, tx *sql.Tx, req ProjectC
 		}
 		expires, e := authorityTime(r, "expires_at")
 		if e != nil || !now.Before(expires) {
-			return o, projectcontext.Changed("project_context_authority_extreme.go:286")
+			return o, projectcontext.ChangedBecause("project_context_authority_extreme.go:286", "a planning permission expired or has an invalid expiry time")
 		}
 		g := capability.Grant{ID: capability.GrantID(authorityText(r, "id")), Subject: capability.SubjectID(b.Principal), TaskID: capability.TaskID(authorityText(r, "task_id")), Kind: capability.CapabilityKind(authorityText(r, "kind")), Scope: capability.Scope{Resource: authorityText(r, "resource")}, Issuer: capability.SubjectID(authorityText(r, "issuer")), IssuedAt: issued, ExpiresAt: expires, PolicyDigest: authorityText(r, "policy_digest"), IdempotencyKey: authorityText(r, "idempotency_key")}
 		if json.Unmarshal([]byte(authorityText(r, "actions_json")), &g.Scope.Actions) != nil || json.Unmarshal([]byte(authorityText(r, "constraints_json")), &g.Scope.Constraints) != nil || g.Validate() != nil || (g.PolicyDigest != "" && policy.PolicyDigest(g.PolicyDigest).Validate() != nil) {
-			return o, projectcontext.Changed("project_context_authority_extreme.go:290")
+			return o, projectcontext.ChangedBecause("project_context_authority_extreme.go:290", "a saved planning permission has invalid capability data")
 		}
 		sort.Strings(g.Scope.Actions)
 		r["actions_json"], r["constraints_json"] = g.Scope.Actions, g.Scope.Constraints
@@ -309,7 +309,7 @@ func readProjectContextAuthorityTx(ctx context.Context, tx *sql.Tx, req ProjectC
 	for _, r := range sessions {
 		start, e := authorityTime(r, "started_at")
 		if e != nil || !model.Role(authorityText(r, "role")).Valid() {
-			return o, projectcontext.Changed("project_context_authority_extreme.go:312")
+			return o, projectcontext.ChangedBecause("project_context_authority_extreme.go:312", "a planning session has an invalid role or start time")
 		}
 		active := !now.Before(start)
 		r["active"] = active
@@ -324,20 +324,20 @@ func readProjectContextAuthorityTx(ctx context.Context, tx *sql.Tx, req ProjectC
 		return o, err
 	}
 	if len(policies) > 1 || (req.RuntimePolicyID != "" && len(policies) != 1) {
-		return o, projectcontext.Changed("project_context_authority_extreme.go:327")
+		return o, projectcontext.ChangedBecause("project_context_authority_extreme.go:327", "the active project policy is missing or ambiguous")
 	}
 	for _, r := range policies {
 		p, e := policy.Parse([]byte(authorityText(r, "normalized_rules")))
 		if e != nil {
-			return o, projectcontext.Changed("project_context_authority_extreme.go:332")
+			return o, projectcontext.ChangedBecause("project_context_authority_extreme.go:332", "the active project policy could not be read")
 		}
 		canonical, e := p.CanonicalJSON()
 		digest, de := p.Digest()
 		if e != nil || de != nil || string(canonical) != authorityText(r, "normalized_rules") || string(digest) != authorityText(r, "digest") || string(p.ID) != authorityText(r, "policy_id") || int64(p.Version) != authorityInt(r, "version") || authorityInt(r, "generation") < 0 || len(authorityText(r, "source_ref")) > 1024 {
-			return o, projectcontext.Changed("project_context_authority_extreme.go:337")
+			return o, projectcontext.ChangedBecause("project_context_authority_extreme.go:337", "the active project policy does not match its saved content")
 		}
 		if req.RuntimePolicyID != "" && (authorityText(r, "policy_id") != req.RuntimePolicyID || authorityInt(r, "version") != req.RuntimePolicyVersion) {
-			return o, projectcontext.Changed("project_context_authority_extreme.go:340")
+			return o, projectcontext.ChangedBecause("project_context_authority_extreme.go:340", "the active project policy changed since the runtime loaded it")
 		}
 		if authorityText(r, "activated_at") != "" {
 			start, e := authorityTime(r, "activated_at")

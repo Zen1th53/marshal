@@ -222,8 +222,8 @@ func (v boardVisual) homeLine(label, value string, cols int, tone string) string
 	return v.homeLines(label, value, cols, tone, 1)[0]
 }
 
-// homeLines is a labelled value wrapped onto at most most rows under its
-// first, the last cut to fit: the From-you line keeps its key in view.
+// homeLines wraps a labelled value under its first row. A positive limit
+// clips the last row so other Board content keeps its place.
 func (v boardVisual) homeLines(label, value string, cols int, tone string, most int) []string {
 	head := " " + label
 	head += strings.Repeat(" ", max(1, 12-VisibleLen(head)))
@@ -232,10 +232,13 @@ func (v boardVisual) homeLines(label, value string, cols int, tone string, most 
 		return []string{Truncate(head, cols)}
 	}
 	parts := wrapWords(value, room)
+	if most == 0 {
+		parts = wrapBoardDetail(value, room)
+	}
 	if len(parts) == 0 {
 		parts = []string{""}
 	}
-	if len(parts) > most {
+	if most > 0 && len(parts) > most {
 		parts = append(parts[:most-1], strings.Join(parts[most-1:], " "))
 	}
 	out := make([]string, len(parts))
@@ -451,7 +454,12 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int) []stri
 	}
 	if len(b.Activity) > 0 {
 		// The latest event: Activity is newest first (flowActivity).
-		content = append(content, v.homeLine("Activity:", eventText(b.Activity[0]), cols, ""))
+		activity := b.Activity[0]
+		if strings.HasPrefix(activity.Text, marshalStartActivityPrefix) {
+			content = append(content, v.homeLines("Activity:", eventText(activity), cols, "", 0)...)
+		} else {
+			content = append(content, v.homeLine("Activity:", eventText(activity), cols, ""))
+		}
 	}
 	if b.Mode.Edition != "" {
 		content = append(content, v.homeLines("Execution:", homeMode(b.Mode), cols, "", 4)...)
