@@ -261,15 +261,18 @@ func (v boardVisual) providerLines(m providerPaint, w int) ([]string, int) {
 		if quotaStale(q, v.now) || !win.ResetsAt.After(v.now) {
 			details = append(details, "Stale")
 		}
-		if account := cleanBoard(accountLine(q.Label, q.Plan, q.Email)); account != "" {
+		if account := dispatchAccountText(q); account != "" {
 			details = append(details, account)
-		} else if q.Account != "" {
-			details = append(details, "Account "+cleanBoard(q.Account))
 		}
 		note += " " + strings.Join(details, " · ") + "."
 	} else {
 		if hasQuota {
-			note += " " + limitReason(q) + "."
+			note += " " + limitReason(q)
+			// The account is named even before it has a known window.
+			if account := dispatchAccountText(q); account != "" {
+				note += " · " + account
+			}
+			note += "."
 		} else {
 			note += " usage limits have not been read in this session."
 		}
@@ -297,6 +300,18 @@ func (v boardVisual) providerLines(m providerPaint, w int) ([]string, int) {
 		}
 	}
 	return out, sel
+}
+
+// dispatchAccountText names the account workers run with: its label, plan
+// and masked email, else its account key, else "".
+func dispatchAccountText(q usage.Quota) string {
+	if account := cleanBoard(accountLine(q.Label, q.Plan, q.Email)); account != "" {
+		return account
+	}
+	if q.Account != "" {
+		return "Account " + cleanBoard(q.Account)
+	}
+	return ""
 }
 
 // otherAccountLines is one line per account of provider other than the one

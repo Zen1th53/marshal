@@ -1804,14 +1804,17 @@
     var readable = el("span"), verified = el("span");
     kv(list, "Limits readable", readable);
     kv(list, "Verified", verified);
+    // Only the account workers run with counts: an extra home's figures or
+    // failed read never answer for it.
+    var mine = accounts.length ? [dispatchAccount(accounts)] : [];
     teamLimitClocks.push(function (now) {
-      var current = accounts.some(function (quota) {
+      var current = mine.some(function (quota) {
         if (quotaStale(quota, now)) return false;
         return (quota.rows || []).some(function (row) { return limitPercent(row) >= 0 && !limitExpired(row, now); });
       });
-      var last = tightestLimit(accounts.length ? [dispatchAccount(accounts)] : [], now);
+      var last = tightestLimit(mine, now);
       readable.textContent = current ? "Yes" : worker.provider === "opencode" ? "Not exposed" :
-        last ? "Stale" : accounts.some(function (quota) { return quota.err; }) ? "Read failed" : "Unknown";
+        last ? "Stale" : mine.some(function (quota) { return quota.err; }) ? "Read failed" : "Unknown";
       var until = facts && Date.parse(facts.verifiedTill);
       verified.textContent = until ? now < until ? "Harness profile current" : "Harness profile expired" : "No harness verification recorded";
       if (facts && facts.verifiedAt) verified.title = "Harness verified " + when(facts.verifiedAt) + " · Expires " + when(facts.verifiedTill);

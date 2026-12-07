@@ -123,6 +123,35 @@ func TestProvidersViewShowsMaskedAccount(t *testing.T) {
 	}
 }
 
+// The selected provider's own account is named even when it has no known
+// window yet: Claude on Max before it has reported its usage.
+func TestProvidersViewNamesAccountWithoutWindow(t *testing.T) {
+	claude := usage.Quota{Provider: "claude", Plan: "Max", Email: "dev…@example.com", Reason: usage.ReasonNotReported}
+	visual := boardVisual{now: accountsNow, theme: NewTheme(ThemeNoColor, true, true)}
+	rows, _ := visual.providerLines(providerPaint{
+		Snap:     providerSnapshot{Loaded: true, Providers: []viewdata.ProviderStatus{{Provider: "claude"}}},
+		Quotas:   map[string]usage.Quota{"claude": claude},
+		Accounts: []usage.Quota{claude},
+		Selected: "claude",
+	}, 160)
+	text := StripANSI(strings.Join(rows, "\n"))
+	if !strings.Contains(text, "Max · dev…@example.com") {
+		t.Fatalf("Providers view lost the account without a window:\n%s", text)
+	}
+}
+
+// The vitals row names the dispatch account's plan, as the Web header does.
+func TestVitalsShowDispatchPlan(t *testing.T) {
+	qs := dispatchAndExtra()
+	visual := boardVisual{now: accountsNow, theme: NewTheme(ThemeNoColor, true, true), vitals: vitalsData{
+		read: true, quotas: qs, installed: map[string]bool{"codex": true},
+	}}
+	line, _ := visual.vitalsLine(175)
+	if text := StripANSI(line); !strings.Contains(text, "codex Plus ") || strings.Contains(text, "Team") {
+		t.Fatalf("vitals miss the dispatch plan: %s", text)
+	}
+}
+
 func TestUsageKeyChangesWithPlan(t *testing.T) {
 	qs := dispatchAndExtra()
 	before := usageKey(qs, accountsNow)
@@ -142,7 +171,8 @@ func TestLimitsFrameLeaksNoSecret(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("MARSHAL_NO_USAGE_PROBES", "1")
 	now := time.Now()
-	for _, name := range []string{".codex", ".codex-2"} {
+	// A home named after its account must show that email half-masked.
+	for _, name := range []string{".codex", ".codex-2", ".codex-dev.user@example.com"} {
 		writeLeakCheckCodexHome(t, filepath.Join(home, name), now)
 	}
 	service := app.NewQuotaPollingService(t.TempDir())
@@ -160,7 +190,7 @@ func TestLimitsFrameLeaksNoSecret(t *testing.T) {
 				codex++
 			}
 		}
-		if codex == 2 {
+		if codex == 3 {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -174,11 +204,12 @@ func TestLimitsFrameLeaksNoSecret(t *testing.T) {
 		t.Fatal(err)
 	}
 	frame := string(data)
-	if !strings.Contains(frame, "dev…@example.com") || !strings.Contains(frame, `"label":"~/.codex-2"`) || !strings.Contains(frame, `"plan":"Team"`) {
+	if !strings.Contains(frame, "dev…@example.com") || !strings.Contains(frame, `"label":"~/.codex-2"`) || !strings.Contains(frame, `"plan":"Team"`) ||
+		!strings.Contains(frame, `"label":"~/.codex-dev…@example.com"`) || !strings.Contains(frame, `"account":"~/.codex-dev…@example.com"`) {
 		t.Fatalf("frame lacks the account identity: %s", frame)
 	}
 	real, _ := filepath.EvalSymlinks(home)
-	for _, leak := range []string{"tok-LEAKCHECK", "developer@", "eyJ", home, real} {
+	for _, leak := range []string{"tok-LEAKCHECK", "developer@", "dev.user@", "eyJ", home, real} {
 		if strings.Contains(frame, leak) {
 			t.Fatalf("frame holds %q: %s", leak, frame)
 		}

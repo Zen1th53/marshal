@@ -114,3 +114,16 @@ assert.match(text(context.limitRows(homeA, 'codex')), /~\/\.codex-2 · Team · d
 const team = context.teamWorkerCard({provider: 'codex', tag: 'ready'}, [homeA, homeMain]);
 assert.match(text(team), /Usable.*~\/\.codex · Plus · d…@example\.com.*42% left.*~\/\.codex-2 · Team · dev…@example\.com.*12% left/);
 assert.doesNotMatch(text(team) + title, /developer@/);
+
+// "Limits readable" is about the account workers run with: an extra home's
+// fresh figures or failed read never speaks for it.
+const unread = {provider: 'codex', label: '~/.codex', dispatch: true, rows: [{percentLeft: -1, source: 'not checked'}]};
+const readable = context.teamProviderFacts({provider: 'codex'}, [homeA, unread]);
+context.tickLimits(start);
+assert.match(text(readable), /Limits readable Unknown/);
+const extraFailed = context.teamProviderFacts({provider: 'codex'}, [{...homeA, rows: [], err: 'Codex did not respond'}, unread]);
+context.tickLimits(start);
+assert.match(text(extraFailed), /Limits readable Unknown/);
+const dispatchFailed = context.teamProviderFacts({provider: 'codex'}, [homeA, {...unread, err: 'Codex did not respond'}]);
+context.tickLimits(start);
+assert.match(text(dispatchFailed), /Limits readable Read failed/);

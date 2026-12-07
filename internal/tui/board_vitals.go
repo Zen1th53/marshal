@@ -146,12 +146,18 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 			if len(details) > 0 {
 				suffix += v.fg("dim", " · "+strings.Join(details, " · "))
 			}
-			full := mk + v.fg("dim", p) + " " + v.fg(barColor, bar) + " " + v.fg(figColor, cleanBoard(win.Label)+" "+fig) + suffix
+			// The full and mid forms name the dispatch account's plan, as
+			// the Web Board header does ("codex Plus 42% left").
+			name := p
+			if plan := cleanBoard(q.Plan); plan != "" {
+				name += " " + plan
+			}
+			full := mk + v.fg("dim", name) + " " + v.fg(barColor, bar) + " " + v.fg(figColor, cleanBoard(win.Label)+" "+fig) + suffix
 			// The narrower forms keep the "left" label: the reset goes
 			// first, then the name and the bar, so a narrow row still says
 			// which quantity it shows.
 			shortFig, _, _ := strings.Cut(fig, " ·")
-			mid := mk + v.fg("dim", p) + " " + v.fg(barColor, bar) + " " + v.fg(figColor, shortFig) + badge
+			mid := mk + v.fg("dim", name) + " " + v.fg(barColor, bar) + " " + v.fg(figColor, shortFig) + badge
 			if age != "" {
 				mid += v.fg("dim", " · "+strings.TrimPrefix(age, "updated "))
 			}
