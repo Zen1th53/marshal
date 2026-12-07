@@ -426,7 +426,7 @@ features:
       - docs/board-and-keys.md
     web:
       - routeOrCommand: "#team"
-        anchor: 'function limitRows(rows, who)'
+        anchor: 'function limitRows(quota, who)'
         kind: view
     tui:
       - routeOrCommand: "4"
