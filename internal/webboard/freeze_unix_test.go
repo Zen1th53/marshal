@@ -108,7 +108,23 @@ wait
 	poller.Start(t.Context())
 	defer poller.Stop()
 	group, child := freezeProviderPIDs(t, pidFile)
-	t.Cleanup(func() { _ = syscall.Kill(-group, syscall.SIGKILL) })
+	cleanupGroup := true
+	t.Cleanup(func() {
+		if cleanupGroup {
+			_ = syscall.Kill(-group, syscall.SIGKILL)
+		}
+	})
+	_, stream := openStream(t, h.s, h.s.token)
+	var frame Frame
+	first, ok := nextBoard(t, stream, time.Second)
+	if !ok || json.Unmarshal([]byte(first.data), &frame) != nil || freezeFrameHasClaude(frame) {
+		t.Fatalf("no initial frame before the healthy read: %+v", first)
+	}
+	select {
+	case <-attempted:
+	default:
+		t.Fatal("no frame capability read attempted under the SQLite lock")
+	}
 	close(releaseHealthy)
 	select {
 	case event := <-sub.Events():
@@ -117,6 +133,11 @@ wait
 		}
 	case <-time.After(time.Second):
 		t.Fatal("the healthy provider waited for the hung provider")
+	}
+
+	event, ok := nextBoard(t, stream, time.Second)
+	if !ok || event.id == first.id || json.Unmarshal([]byte(event.data), &frame) != nil || !freezeFrameHasClaude(frame) {
+		t.Fatalf("no healthy provider update in the stream: %+v", event)
 	}
 
 	client := &http.Client{Timeout: time.Second}
@@ -130,19 +151,8 @@ wait
 		t.Fatalf("GET /api/board did not answer within one second: %v", err)
 	}
 	defer response.Body.Close()
-	var frame Frame
 	if err := json.NewDecoder(response.Body).Decode(&frame); response.StatusCode != http.StatusOK || err != nil || !freezeFrameHasClaude(frame) {
 		t.Fatalf("GET /api/board status %d, limits %+v, error %v", response.StatusCode, frame.Limits, err)
-	}
-	select {
-	case <-attempted:
-	default:
-		t.Fatal("no frame capability read attempted under the SQLite lock")
-	}
-	_, stream := openStream(t, h.s, h.s.token)
-	event, ok := nextBoard(t, stream, time.Second)
-	if !ok || json.Unmarshal([]byte(event.data), &frame) != nil || !freezeFrameHasClaude(frame) {
-		t.Fatalf("no healthy provider frame in the stream: %+v", event)
 	}
 	select {
 	case err := <-finished:
@@ -160,6 +170,7 @@ wait
 	for _, pid := range []int{group, child} {
 		waitFreezeProcessGone(t, pid)
 	}
+	cleanupGroup = false
 }
 
 func freezeFrameHasClaude(frame Frame) bool {

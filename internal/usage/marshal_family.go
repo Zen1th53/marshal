@@ -29,13 +29,13 @@ func FamilyRoomAfter(q Quota, modelID string, limitAt, now time.Time) bool {
 		return false
 	}
 	win, ok := q.ModelBinding(modelID)
-	if !ok {
+	if !ok || !win.ResetsAt.After(now) {
 		return false
 	}
 	if family, _ := SplitLabel(win.Label); family == "" {
 		return false
 	}
-	return win.UsedShown() < 100
+	return win.LeftPercent > 0
 }
 
 // FamilyOffered reports, for a provider that lists its model offer (agy),

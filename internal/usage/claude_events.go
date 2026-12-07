@@ -73,7 +73,7 @@ func recordClaudeRateLimitAt(line []byte, now time.Time, path string) {
 // readClaudeEvents is the quota from the recorded rate_limit_event, with
 // ok false when there is none.
 func readClaudeEvents(now time.Time, path string) (Quota, bool) {
-	q := Quota{Provider: "claude"}
+	q := Quota{Provider: "claude", ReadAt: now}
 	if path == "" {
 		return q, false
 	}
@@ -82,7 +82,7 @@ func readClaudeEvents(now time.Time, path string) (Quota, bool) {
 		return q, false
 	}
 	var rec claudeRateLimitRecord
-	if json.Unmarshal(data, &rec) != nil || rec.RecordedAt.IsZero() {
+	if json.Unmarshal(data, &rec) != nil || rec.RecordedAt.IsZero() || rec.RecordedAt.After(now.Add(claudeClockSkew)) {
 		return q, false
 	}
 	for _, kl := range []struct{ key, label string }{{"five_hour", "5h"}, {"seven_day", "wk"}} {
@@ -94,19 +94,17 @@ func readClaudeEvents(now time.Time, path string) (Quota, bool) {
 		if !resets.After(now) {
 			// The window reset since it was read: its figure no longer holds.
 			q.Windows = append(q.Windows, Window{Label: kl.label})
+			q.Reason = ReasonReset
 			continue
 		}
 		left := 100 * (1 - min(1, e.Utilization))
 		q.Windows = append(q.Windows, Window{Label: kl.label, LeftPercent: left, ResetsAt: resets})
-	}
-	for _, w := range q.Windows {
-		if w.Known() {
-			q.Known = true
-		}
+		q.Known = true
 	}
 	if !q.Known {
 		return q, false
 	}
+	q.From, q.Reason = "claude usage report", ""
 	q.AsOf = rec.RecordedAt
 	q.Stale = now.Sub(rec.RecordedAt) >= FreshFor
 	return q, true

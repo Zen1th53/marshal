@@ -50,6 +50,26 @@ func TestClaudeLimitsFromRateLimitEvent(t *testing.T) {
 	if q.Windows[0].Known() || !q.Windows[1].Known() || !q.Stale {
 		t.Fatalf("after reset: %+v", q)
 	}
+	q = readClaudeWithEvents(time.Unix(1795370400, 0), claudeJSON, cache)
+	if q.Known || q.Reason != ReasonReset {
+		t.Fatalf("at final reset: %+v", q)
+	}
+	if _, ok := q.Binding(); ok {
+		t.Fatalf("an expired event still binds: %+v", q)
+	}
+}
+
+func TestClaudeEventFutureSkew(t *testing.T) {
+	cache := filepath.Join(t.TempDir(), "events.json")
+	now := time.Unix(1794990000, 0)
+	recordClaudeRateLimitAt([]byte(claudeEvent), now.Add(claudeClockSkew), cache)
+	if q, ok := readClaudeEvents(now, cache); !ok || !q.Known || q.Stale {
+		t.Fatalf("small clock skew = %+v (ok %v)", q, ok)
+	}
+	recordClaudeRateLimitAt([]byte(claudeEvent), now.Add(claudeClockSkew+time.Second), cache)
+	if q, ok := readClaudeEvents(now, cache); ok || q.Known {
+		t.Fatalf("future event = %+v (ok %v)", q, ok)
+	}
 }
 
 func agyListing(lines ...string) func(context.Context) ([]byte, error) {

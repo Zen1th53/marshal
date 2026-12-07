@@ -17,8 +17,7 @@ import (
 const (
 	// tailBytes is how much of the end of a rollout file is read.
 	tailBytes = 256 << 10
-	// staleAfter is how old a rollout file may be before its report is
-	// no longer trusted.
+	// staleAfter is how old a report may be before it is no longer trusted.
 	staleAfter = 24 * time.Hour
 	// dayFolders is how many newest non-empty day folders are searched for
 	// the newest rollout, so a session begun the day before still counts.
@@ -36,53 +35,88 @@ const (
 	ReasonMissing     = "missing field"
 )
 
-// readCodex reads the rate limits Codex last reported in its newest rollout
-// file under dir (dir/YYYY/MM/DD/rollout-*.jsonl). A session that has not
-// reported yet (a chat just started, before its first turn) holds no report,
-// so the newest file that does is read: the last report Codex wrote.
+// readCodex reads the newest rate-limit report in the tails of recent
+// rollouts under dir (dir/YYYY/MM/DD/rollout-*.jsonl).
 func readCodex(now time.Time, dir string) Quota {
-	q := Quota{Provider: "codex"}
-	files := rollouts(dir)
-	if len(files) == 0 {
-		q.Reason = ReasonNoFile
-		return q
-	}
-	var line []byte
-	var mod time.Time
-	var from string
-	readable := false
-	for _, f := range files {
-		if now.Sub(f.mod) >= staleAfter {
-			if !readable {
-				q.Reason = ReasonStale
-				return q
-			}
-			break
-		}
-		l, err := lastRateLimitLine(f.path)
+	q := Quota{Provider: "codex", From: "codex session log", ReadAt: now, Reason: ReasonNoFile}
+	var best, undated Quota
+	var bestPath, undatedPath string
+	for _, f := range rollouts(dir) {
+		report, valid, err := readCodexRollout(now, f)
 		if err != nil {
 			continue
 		}
-		readable = true
-		if l != nil {
-			line, mod, from = l, f.mod, f.path
-			break
+		if valid {
+			if report.AsOf.IsZero() {
+				if undatedPath == "" {
+					undated, undatedPath = report, f.path
+				}
+			} else if bestPath == "" || report.AsOf.After(best.AsOf) {
+				best, bestPath = report, f.path
+			}
+		} else if q.Reason == ReasonNoFile || q.Reason == ReasonNotReported {
+			q.Reason, q.Windows = report.Reason, report.Windows
 		}
 	}
-	if !readable {
-		q.Reason = ReasonNoFile
+	if bestPath == "" {
+		best, bestPath = undated, undatedPath
+	}
+	if bestPath == "" {
 		return q
 	}
-	if line == nil {
-		q.Reason = ReasonNotReported
-		return q
+	q.Windows, q.Known, q.Reason, q.AsOf, q.Stale = best.Windows, best.Known, best.Reason, best.AsOf, best.Stale
+	if q.Known {
+		q.Model = lastModel(bestPath)
 	}
-	limits, reason := decodeRateLimits(line)
+	return q
+}
+
+func readCodexRollout(now time.Time, file rolloutFile) (Quota, bool, error) {
+	diagnostic := Quota{Reason: ReasonNotReported}
+	var dated, undated Quota
+	_, err := lastLineWith(file.path, `"rate_limits"`, func(line []byte) bool {
+		report, valid := codexLogReport(now, line)
+		switch {
+		case !valid:
+			if diagnostic.Reason == ReasonNotReported {
+				diagnostic = report
+			}
+		case report.AsOf.IsZero():
+			if undated.Reason == "" && !undated.Known {
+				undated = report
+			}
+		case report.AsOf.After(dated.AsOf):
+			dated = report
+		}
+		return false // A prior line may carry the newest timestamp.
+	})
+	if !dated.AsOf.IsZero() {
+		if now.Sub(dated.AsOf) >= staleAfter {
+			dated = Quota{Reason: ReasonStale, AsOf: dated.AsOf}
+		}
+		return dated, true, err
+	}
+	if undated.Known || undated.Reason != "" {
+		// Older records with no timestamp can be displayed as old with an
+		// unknown observation time. File age only bounds this legacy case.
+		if age := now.Sub(file.mod); age < 0 || age >= staleAfter {
+			return Quota{Reason: ReasonStale}, false, err
+		}
+		return undated, true, err
+	}
+	return diagnostic, false, err
+}
+
+// A structurally valid report can supersede older figures even after it resets.
+// Null or malformed data cannot.
+func codexLogReport(now time.Time, line []byte) (Quota, bool) {
+	limits, asOf, reason := decodeRateLimits(line)
+	q := Quota{AsOf: asOf, Reason: reason}
 	if reason != "" {
-		q.Reason = reason
-		return q
+		return q, false
 	}
 	firstReason := ""
+	valid := false
 	for _, key := range []string{"primary", "secondary"} {
 		raw, present := limits[key]
 		if !present || raw == nil {
@@ -90,6 +124,7 @@ func readCodex(now time.Time, dir string) Quota {
 		}
 		win, why := codexWindow(now, key, raw)
 		q.Windows = append(q.Windows, win)
+		valid = valid || why == "" || why == ReasonReset
 		if win.Known() {
 			q.Known = true
 		} else if firstReason == "" {
@@ -102,19 +137,15 @@ func readCodex(now time.Time, dir string) Quota {
 	case !q.Known:
 		q.Reason = firstReason
 	}
-	if q.Known {
-		q.AsOf = mod
-		q.Stale = now.Sub(mod) >= FreshFor
-		q.Model = lastModel(from)
-	}
-	return q
+	q.Stale = q.Known && (asOf.IsZero() || now.Sub(asOf) >= FreshFor)
+	return q, valid
 }
 
 // lastModel is the model of the newest turn_context in the tail of the
 // rollout at path, or "" when the tail names none. Only that one field is
 // decoded, and only a plain model id is kept.
 func lastModel(path string) string {
-	line, err := lastLineWith(path, `"turn_context"`)
+	line, err := lastLineWith(path, `"turn_context"`, nil)
 	if err != nil || line == nil {
 		return ""
 	}
@@ -153,10 +184,11 @@ func codexWindow(now time.Time, key string, raw any) (Window, string) {
 			return win, ReasonMalformed
 		}
 		minutes, err := n.Int64()
-		if err != nil || minutes <= 0 {
+		if err != nil || minutes <= 0 || minutes > maxWindowMinutes {
 			return win, ReasonMalformed
 		}
 		win.Label = windowLabel(minutes)
+		win.Duration = time.Duration(minutes) * time.Minute
 	} else {
 		return win, ReasonMissing
 	}
@@ -215,29 +247,41 @@ func windowLabel(minutes int64) string {
 }
 
 // decodeRateLimits decodes one JSONL line strictly and finds its
-// rate_limits object.
-func decodeRateLimits(line []byte) (map[string]any, string) {
+// rate_limits object and event timestamp.
+func decodeRateLimits(line []byte) (map[string]any, time.Time, string) {
 	dec := json.NewDecoder(bytes.NewReader(line))
 	dec.UseNumber()
-	var v any
+	var v map[string]any
 	if err := dec.Decode(&v); err != nil {
-		return nil, ReasonMalformed
+		return nil, time.Time{}, ReasonMalformed
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return nil, ReasonMalformed
+		return nil, time.Time{}, ReasonMalformed
 	}
 	raw, found := findKey(v, "rate_limits")
 	if !found {
-		return nil, ReasonMalformed
+		return nil, time.Time{}, ReasonMalformed
 	}
 	if raw == nil {
-		return nil, ReasonNotReported
+		return nil, time.Time{}, ReasonNotReported
 	}
 	limits, ok := raw.(map[string]any)
 	if !ok {
-		return nil, ReasonMalformed
+		return nil, time.Time{}, ReasonMalformed
 	}
-	return limits, ""
+	var at time.Time
+	if timestamp, exists := v["timestamp"]; exists {
+		value, ok := timestamp.(string)
+		if !ok {
+			return nil, time.Time{}, ReasonMalformed
+		}
+		var err error
+		at, err = time.Parse(time.RFC3339Nano, value)
+		if err != nil || at.IsZero() {
+			return nil, time.Time{}, ReasonMalformed
+		}
+	}
+	return limits, at, ""
 }
 
 // findKey is the first value under key, depth first, in object key order.
@@ -267,16 +311,9 @@ func findKey(v any, key string) (any, bool) {
 	return nil, false
 }
 
-// lastRateLimitLine is the last complete line in the file's last tailBytes
-// that mentions rate_limits, or nil when there is none. A first line cut by
-// the tail window and a last line without its newline are skipped.
-func lastRateLimitLine(path string) ([]byte, error) {
-	return lastLineWith(path, `"rate_limits"`)
-}
-
 // lastLineWith is the last complete line in the tail of path that contains
-// marker, or nil when none does.
-func lastLineWith(path, marker string) ([]byte, error) {
+// marker and passes accept (if set), or nil when none does.
+func lastLineWith(path, marker string, accept func([]byte) bool) ([]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -312,7 +349,10 @@ func lastLineWith(path, marker string) ([]byte, error) {
 		start := bytes.LastIndexByte(buf, '\n') + 1
 		line := buf[start:]
 		if bytes.Contains(line, []byte(marker)) {
-			return bytes.TrimRight(line, "\r"), nil
+			line = bytes.TrimRight(line, "\r")
+			if accept == nil || accept(line) {
+				return line, nil
+			}
 		}
 		if start == 0 {
 			break
@@ -423,7 +463,7 @@ func (q Quota) String() string {
 	parts := make([]string, len(q.Windows))
 	for i, w := range q.Windows {
 		if w.Known() {
-			parts[i] = fmt.Sprintf("%s %g%%", w.Label, w.LeftPercent)
+			parts[i] = fmt.Sprintf("%s %s%%", w.Label, w.LeftShown())
 		} else {
 			parts[i] = w.Label + " unknown"
 		}

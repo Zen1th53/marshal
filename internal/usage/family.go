@@ -2,6 +2,8 @@ package usage
 
 import "strings"
 
+const windowLabelSeparator = " · "
+
 // Some providers report one limit per model family (agy: "Gemini",
 // "Claude and GPT", "Gemini 4 Argon", each with a 5-hour and a weekly
 // window); others one limit for every model (codex, claude: "5h", "wk").
@@ -13,6 +15,9 @@ import "strings"
 // SplitLabel is a window label as its family and its kind: "Claude and GPT
 // wk" is ("Claude and GPT", "wk"), "5h" is ("", "5h").
 func SplitLabel(label string) (family, kind string) {
+	if name, window, ok := strings.Cut(label, windowLabelSeparator); ok {
+		return name, window
+	}
 	if sp := strings.LastIndex(label, " "); sp >= 0 {
 		return label[:sp], label[sp+1:]
 	}
@@ -70,6 +75,10 @@ func familyMatch(family, model string) int {
 
 // grouped reports whether the quota's windows are per family.
 func (q Quota) grouped() bool {
+	if q.Provider == "codex" {
+		// A named Codex bucket is not an agy-style model family.
+		return false
+	}
 	for _, w := range q.Windows {
 		if f, _ := SplitLabel(w.Label); f != "" {
 			return true

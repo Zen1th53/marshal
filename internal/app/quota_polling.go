@@ -12,9 +12,9 @@ import (
 )
 
 const (
-	fileQuotaTimeout = 5 * time.Second
-	agyQuotaEvery    = 2 * time.Minute
-	agyQuotaTimeout  = 55 * time.Second // 20 seconds for models, 30 for /usage, plus cleanup
+	fileQuotaTimeout  = 5 * time.Second
+	codexQuotaTimeout = 10 * time.Second // app-server plus local log fallback
+	agyQuotaTimeout   = 55 * time.Second // 20 seconds for models, 30 for /usage, plus cleanup
 )
 
 // QuotaJob reads one provider account. Each account has its own schedule and
@@ -37,8 +37,18 @@ func providerQuotaJobs(root string) []QuotaJob {
 				return provider.Quota(now, input)
 			},
 		}
-		if job.Provider == "agy" {
-			job.Every, job.Timeout = agyQuotaEvery, agyQuotaTimeout
+		switch job.Provider {
+		case "codex":
+			home, homeErr := provider.Spec().StateDirIn(nil, root)
+			job.Timeout = codexQuotaTimeout
+			job.Read = func(ctx context.Context, _ time.Time) usage.Quota {
+				if homeErr != nil {
+					return usage.Quota{Reason: usage.ReasonNoFile, Err: "Could not find the configured Codex home."}
+				}
+				return usage.ReadCodexAppServer(ctx, home)
+			}
+		case "agy":
+			job.Every, job.Timeout = usage.AgyQuotaEvery, agyQuotaTimeout
 			job.Read = func(ctx context.Context, now time.Time) usage.Quota {
 				seen := usage.AgySeenGroupsFile()
 				if seen == "" {
@@ -121,6 +131,9 @@ func (s *PollingService) publishQuota(index int, job QuotaJob, next usage.Quota,
 	s.quotaMu.Lock()
 	defer s.quotaMu.Unlock()
 	previous := s.quotas[index]
+	if next.Known && previous.Known && !next.AsOf.IsZero() && next.AsOf.Before(previous.AsOf) && next.Err == "" {
+		next.Err = "The provider returned an older limit report."
+	}
 	if next.Err != "" && previous.Known && (!next.Known || next.AsOf.Before(previous.AsOf)) {
 		at, err := next.ReadAt, next.Err
 		next = previous

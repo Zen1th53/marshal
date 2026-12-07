@@ -399,11 +399,11 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		body, _, err := s.frame(q.Context())
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(frameWriteTimeout))
 		if err != nil {
 			deny(w, http.StatusServiceUnavailable, "The Board frame could not be built.")
 			return
 		}
-		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(frameWriteTimeout))
 		h.Set("Content-Type", "application/json; charset=utf-8")
 		_, _ = w.Write(body)
 	})

@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -135,6 +137,12 @@ func TestQuotaPollerKeepsLastGoodPerAccountAndPublishesOnlyChanges(t *testing.T)
 	service.publishQuota(1, jobs[1], good, now)
 	bad := usage.Quota{Err: "Could not read the limits."}
 	later := now.Add(30 * time.Second)
+	older := good
+	older.AsOf = now.Add(-time.Minute)
+	service.publishQuota(0, jobs[0], older, later)
+	if stale := service.Quotas()[0]; !stale.Stale || stale.AsOf != now || stale.Err == "" {
+		t.Fatalf("an older fallback replaced a newer reading: %+v", stale)
+	}
 	service.publishQuota(0, jobs[0], bad, later)
 	qs := service.Quotas()
 	if len(qs) != 2 || !qs[0].Known || !qs[0].Stale || qs[0].Err != bad.Err || qs[0].ReadAt != later ||
@@ -203,6 +211,47 @@ func TestQuotaPollerDoesNotQueueAnotherReadDuringAStall(t *testing.T) {
 	case <-time.After(30 * time.Millisecond):
 		if calls.Load() != 1 {
 			t.Fatalf("concurrent reads = %d, want 1", calls.Load())
+		}
+	}
+}
+
+func TestProviderQuotaJobsUseConfiguredCodexHomeAndReadOnlyQuota(t *testing.T) {
+	root, bin := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("PATH", bin)
+	t.Setenv("CODEX_HOME", "selected-codex")
+	t.Setenv("MARSHAL_NO_USAGE_PROBES", "")
+	t.Setenv("EXPECTED_CODEX_HOME", filepath.Join(root, "selected-codex"))
+	binary := `#!/bin/sh
+set -eu
+[ "$1" = app-server ] && [ "$CODEX_HOME" = "$EXPECTED_CODEX_HOME" ]
+IFS= read -r request
+case "$request" in *'"method":"initialize"'*) ;; *) exit 1 ;; esac
+printf '%s\n' '{"id":1,"result":{}}'
+IFS= read -r request
+[ "$request" = '{"method":"initialized"}' ]
+IFS= read -r request
+case "$request" in *'"method":"account/rateLimits/read"'*) ;; *) exit 1 ;; esac
+printf '%s\n' '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":35,"windowDurationMins":300,"resetsAt":4102444800}}}}'
+`
+	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(binary), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, job := range providerQuotaJobs(root) {
+		switch job.Provider {
+		case "codex":
+			quota := job.Read(t.Context(), time.Time{})
+			if !quota.Known || quota.From != "codex app-server" || len(quota.Windows) != 1 || quota.Windows[0].LeftPercent != 65 {
+				t.Fatalf("Codex collector job got %+v", quota)
+			}
+		case "agy":
+			if job.Every < 2*time.Minute {
+				t.Fatalf("agy collector cadence %s exceeds the CLI cache", job.Every)
+			}
+		case "opencode":
+			if quota := job.Read(t.Context(), time.Time{}); quota.Known || quota.Reason != usage.NotExposed {
+				t.Fatalf("OpenCode collector job got %+v", quota)
+			}
 		}
 	}
 }
