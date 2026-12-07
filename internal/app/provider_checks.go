@@ -248,7 +248,10 @@ func providerMetadataOutput(ctx context.Context, root string, key providerCheckK
 	var output providerMetadataBuffer
 	cmd.Stdout, cmd.Stderr = &output, &output
 	err := workerlaunch.Run(cmd)
-	if errors.Is(err, exec.ErrWaitDelay) {
+	if err != nil && cmd.Process != nil {
+		// Any failure, not only ErrWaitDelay: when the CLI exits non-zero
+		// while a child still holds its pipes, Wait reports the exit and
+		// the child would outlive the read.
 		_ = cmd.Cancel()
 	}
 	return output.buf.String(), err

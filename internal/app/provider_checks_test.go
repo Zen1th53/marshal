@@ -5,7 +5,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -177,5 +179,38 @@ func TestProviderMetadataLoopRunsAtStartAndAfterSignIn(t *testing.T) {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("metadata loop did not stop")
+	}
+}
+
+// A CLI that exits non-zero while a child it started still holds the output
+// pipes: Wait reports the exit, not ErrWaitDelay, and the child must still be
+// killed with the rest of the process group.
+func TestProviderMetadataKillsLeftoverChildAfterAFailedExit(t *testing.T) {
+	root := t.TempDir()
+	binary := filepath.Join(t.TempDir(), "codex")
+	pidFile := filepath.Join(root, "child.pid")
+	script := "#!/bin/sh\n/bin/sleep 30 &\necho $! > " + pidFile + "\nexit 3\n"
+	if err := os.WriteFile(binary, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	key := providerCheckKey{provider: "codex", home: root}
+	if _, err := providerMetadataOutput(context.Background(), root, key, binary, "login", "status"); err == nil {
+		t.Fatal("a non-zero exit returned no error")
+	}
+	data, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	deadline := time.Now().Add(2 * time.Second)
+	for syscall.Kill(pid, 0) == nil && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
+		t.Fatalf("the CLI's child %d still runs after the read: %v", pid, err)
 	}
 }
