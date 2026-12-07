@@ -291,6 +291,7 @@ Telemetry sends a random install ID, a locally generated public signing key, ver
 - [Architecture workspace](docs/architecture-workspace.md) · [Memory and MCP](docs/memory-and-mcp.md) · [Board and keyboard shortcuts](docs/board-and-keys.md)
 - [Providers](docs/providers.md) · [Configuration](docs/configuration.md) · [FAQ](docs/faq.md) · [Troubleshooting](docs/troubleshooting.md)
 - [Changelog](docs/CHANGELOG.md) · [Upgrading](docs/upgrading.md)
+- [Problem reports and crash reports](docs/bug-reports.md): `marshal report`, what it holds and never holds, and automatic crash reports
 
 ## Contributing
 

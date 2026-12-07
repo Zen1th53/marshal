@@ -14,24 +14,30 @@ vulnerability when its status is accurately documented.
 
 ## Supported Versions
 
-Security fixes are assessed against the active release and main branch:
+Security fixes are assessed against the latest release and the main branch.
+Fixes ship in the next release; older releases are not patched.
 
-| Version | Schema | Status | Supported Platforms |
-|---|---|---|---|
-| **`main`** (unreleased) | **v85** | **Active Support** | Linux x86_64, arm64 |
-| **v1.5.0** | **v79** | **Active Support** | Linux x86_64, arm64 |
-| v1.0.1 | v72 | Security fixes only | Linux x86_64, arm64 |
-| v1.0.0 | v67-v69 | Security fixes only | Linux x86_64, arm64 |
-| < 1.0.0 | < v67 | End of Support | None |
+| Version | Status | Supported Platforms |
+|---|---|---|
+| **`main`** (unreleased) | **Active Support** | Linux and macOS, amd64 and arm64; Windows through WSL2 |
+| **Latest 0.x release** ([Releases](https://github.com/Zen1th53/marshal/releases/latest)) | **Active Support** | Linux and macOS, amd64 and arm64; Windows through WSL2 |
+| Older releases | End of Support: update with `marshal update` | None |
+
+The governed edition (`-tags governed`) adds worker confinement on Linux only.
 
 ## Reporting Privately
 
 Do not disclose exploit details, credentials, private repository content, or
 proof-of-concept attacks in a public issue.
 
-Use GitHub's private vulnerability reporting when enabled for this repository.
-Otherwise contact the project maintainer through an explicitly published
-private security contact. If neither private channel is available, open a
+Use GitHub's private vulnerability reporting:
+<https://github.com/Zen1th53/marshal/security/advisories/new>.
+`marshal report --security` builds a scrubbed report with the affected
+version and environment to attach there; it never offers a public issue.
+
+If that form is unavailable, contact the project maintainer through an
+explicitly published private security contact. If neither private channel is
+available, open a
 minimal public issue asking the maintainer to establish one; include no
 vulnerability details.
 
