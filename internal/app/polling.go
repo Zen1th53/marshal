@@ -238,6 +238,11 @@ func (s *PollingService) pollHost(ctx context.Context) {
 	s.hub.PublishObservation(observation)
 }
 
+// PublishesHost reports whether this service samples host health (and runs
+// the thermal repair). A quota-only collector does not: a screen attached
+// to one keeps its own host sampler.
+func (s *PollingService) PublishesHost() bool { return s != nil && s.host != nil }
+
 func (s *PollingService) Cursor() control.Cursor { return s.hub.Cursor() }
 
 func (s *PollingService) Subscribe(ctx context.Context, cursor control.Cursor) (control.Subscription, error) {
