@@ -67,7 +67,7 @@ func TestQuotaPreservesFractionalRoom(t *testing.T) {
 		{0, "0", 100},
 		{0.01, "<0.1", 99},
 		{0.9, "0.9", 99},
-		{1, "1.0", 99},
+		{1, "1", 99},
 		{9.8, "9.8", 91},
 		{12.5, "12", 88},
 	} {
@@ -90,7 +90,7 @@ func TestQuotaPreservesFractionalRoom(t *testing.T) {
 	if FamilyRoomAfter(q, "gemini-4-neon-high", now.Add(-time.Minute), now) {
 		t.Fatal("a reset window cannot establish room in the family")
 	}
-	if got := q.String(); got != "agy Gemini 5h 1.0% Gemini wk 0.9% left" {
+	if got := q.String(); got != "agy Gemini 5h 1% Gemini wk 0.9% left" {
 		t.Fatalf("String = %q", got)
 	}
 }

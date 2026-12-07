@@ -106,6 +106,8 @@ var excluded = map[string]bool{
 	"Inbox.Refs":    true,
 	// The terminal home's own: the page is the Web Board.
 	"Board.Web": true,
+	// The Marshal’s home line is terminal-only. The browser gets staleness on Limits.
+	"Marshal.LimitsStale": true,
 }
 
 // Every vm field is either sent (a wire field of the same name) or listed in
@@ -222,6 +224,44 @@ func TestEncodeLimits(t *testing.T) {
 	}
 	if rows, ok := f.Limits[2]["rows"].([]any); !ok || len(rows) != 0 {
 		t.Fatalf("a provider with no rows encodes rows as []: %v", f.Limits[2])
+	}
+}
+
+// Each account's label, plan and masked email reach the page, and which one
+// dispatch uses; a provider with one account sends none of them.
+func TestEncodeLimitsAccountIdentity(t *testing.T) {
+	b := vm.Board{Limits: []vm.ProviderLimits{
+		{Provider: "codex", Label: "~/.codex", Plan: "Plus", Email: "d…@example.com", Dispatch: true},
+		{Provider: "codex", Account: "~/.codex-2", Label: "~/.codex-2", Plan: "Team", Email: "dev…@example.com"},
+		{Provider: "opencode"},
+	}}
+	body, err := Encode(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f struct {
+		Limits []map[string]any `json:"limits"`
+	}
+	if err := json.Unmarshal(body, &f); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Limits) != 3 {
+		t.Fatalf("limits: %v", f.Limits)
+	}
+	main, extra, bare := f.Limits[0], f.Limits[1], f.Limits[2]
+	if main["label"] != "~/.codex" || main["plan"] != "Plus" || main["email"] != "d…@example.com" || main["dispatch"] != true {
+		t.Fatalf("dispatch account: %v", main)
+	}
+	if extra["label"] != "~/.codex-2" || extra["plan"] != "Team" || extra["email"] != "dev…@example.com" || extra["account"] != "~/.codex-2" {
+		t.Fatalf("extra account: %v", extra)
+	}
+	if _, ok := extra["dispatch"]; ok {
+		t.Fatalf("an extra account says dispatch: %v", extra)
+	}
+	for _, key := range []string{"label", "plan", "email", "dispatch"} {
+		if _, ok := bare[key]; ok {
+			t.Fatalf("empty %s was sent: %v", key, bare)
+		}
 	}
 }
 

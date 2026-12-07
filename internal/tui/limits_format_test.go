@@ -38,7 +38,7 @@ func TestResetIn(t *testing.T) {
 		d    time.Duration
 		want string
 	}{
-		{30 * time.Second, "1m"},
+		{30 * time.Second, "30s"},
 		{45 * time.Minute, "45m"},
 		{59*time.Minute + 30*time.Second, "1h"},
 		{3*time.Hour + 20*time.Minute, "3h"},
@@ -83,8 +83,8 @@ func TestLimitReason(t *testing.T) {
 		want   string
 	}{
 		{usage.NotExposed, "claude does not write its usage limits where Marshal can read them"},
-		{usage.ReasonNoFile, "claude has not reported its usage limits on this machine yet"},
-		{usage.ReasonNotReported, "claude has not reported its usage limits on this machine yet"},
+		{usage.ReasonNoFile, "Claude has not reported limits"},
+		{usage.ReasonNotReported, "Claude has not reported limits"},
 		{usage.ReasonStale, "claude's last usage report is more than a day old"},
 		{usage.ReasonReset, "the limit reset since claude last reported it"},
 		{usage.ReasonMalformed, "claude's usage report could not be read"},
@@ -95,6 +95,20 @@ func TestLimitReason(t *testing.T) {
 		q := usage.Quota{Provider: "claude", Reason: tc.reason}
 		if got := limitReason(q); got != tc.want {
 			t.Errorf("limitReason(%q) = %q, want %q", tc.reason, got, tc.want)
+		}
+	}
+}
+
+func TestStripShowsWholePercentAndRoundsNearReset(t *testing.T) {
+	now := time.Date(2026, 12, 7, 8, 0, 0, 0, time.UTC)
+	q := usage.Quota{Known: true, Windows: []usage.Window{{Label: "5h", ResetsAt: now.Add(115 * time.Minute)}}}
+	for _, tc := range []struct {
+		left float64
+		want string
+	}{{0, "0% left"}, {3, "3% left"}, {3.4, "3.4% left"}} {
+		q.Windows[0].LeftPercent = tc.left
+		if got, _, _ := limitFigure(q, now); got != tc.want+" ·2h" {
+			t.Errorf("limitFigure(%v) = %q, want %q", tc.left, got, tc.want+" ·2h")
 		}
 	}
 }

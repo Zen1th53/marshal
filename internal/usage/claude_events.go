@@ -88,7 +88,6 @@ func readClaudeEvents(now time.Time, path string) (Quota, bool) {
 		if !resets.After(now) {
 			// The window reset since it was read: its figure no longer holds.
 			q.Windows = append(q.Windows, Window{Label: kl.label})
-			q.Reason = ReasonReset
 			continue
 		}
 		used := float64(100 * min(1, e.Utilization)) // Round before subtracting, including on architectures with fused multiply-add.
@@ -97,9 +96,9 @@ func readClaudeEvents(now time.Time, path string) (Quota, bool) {
 		q.Known = true
 	}
 	if !q.Known {
-		return q, false
+		return Quota{Provider: "claude", ReadAt: now}, false
 	}
-	q.From, q.Reason = "claude usage report", ""
+	q.From = "claude usage report"
 	q.AsOf = rec.RecordedAt
 	q.Stale = now.Sub(rec.RecordedAt) >= FreshFor
 	return q, true

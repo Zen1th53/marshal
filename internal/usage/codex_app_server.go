@@ -187,6 +187,25 @@ type codexRateLimitSnapshot struct {
 	NormalModelSlug string              `json:"normalModelSlug"`
 	Primary         *codexAppRateWindow `json:"primary"`
 	Secondary       *codexAppRateWindow `json:"secondary"`
+	// PlanType is the account's plan ("team", "plus"); nil when not sent.
+	PlanType *string `json:"planType"`
+}
+
+// plan is the raw plan the answer names: the main limit's, else any
+// bucket's, "" when none names one.
+func (r codexRateLimitsResponse) plan() string {
+	if r.RateLimits != nil && r.RateLimits.PlanType != nil && strings.TrimSpace(*r.RateLimits.PlanType) != "" {
+		return strings.TrimSpace(*r.RateLimits.PlanType)
+	}
+	if b, ok := r.ByLimitID["codex"]; ok && b.PlanType != nil && strings.TrimSpace(*b.PlanType) != "" {
+		return strings.TrimSpace(*b.PlanType)
+	}
+	for _, id := range slices.Sorted(maps.Keys(r.ByLimitID)) {
+		if b := r.ByLimitID[id]; b.PlanType != nil && strings.TrimSpace(*b.PlanType) != "" {
+			return strings.TrimSpace(*b.PlanType)
+		}
+	}
+	return ""
 }
 
 type codexAppRateWindow struct {

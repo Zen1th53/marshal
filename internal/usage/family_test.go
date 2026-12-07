@@ -98,9 +98,9 @@ func TestSource(t *testing.T) {
 	}{
 		{Quota{Provider: "codex", Known: true}, "codex session log"},
 		{Quota{Provider: "agy", Known: true}, "agy /usage"},
-		{Quota{Provider: "claude", Reason: ReasonNotReported}, SourceNotReported},
-		{Quota{Provider: "claude", Reason: ReasonNoFile}, SourceNotReported},
-		{Unexposed("opencode"), SourceNotChecked},
+		{Quota{Provider: "claude", Reason: ReasonNotReported}, ClaudeLimitsNotReported},
+		{Quota{Provider: "claude", Reason: ReasonNoFile}, ClaudeLimitsNotReported},
+		{Unexposed("opencode"), OpencodeLimitsNotExposed},
 		{Quota{Provider: "agy", Offer: []ModelGroup{{Name: "Gemini", Offered: true}}}, "agy models"},
 		{Quota{Provider: "codex", Reason: ReasonStale}, "last report too old"},
 		{Quota{Provider: "codex", Reason: ReasonMalformed}, "unreadable: malformed"},

@@ -165,7 +165,7 @@ func (w *Workspace) candidatesFor(ctx context.Context, providers []string, forMa
 	// The vitals row shows this same reading at once, so it never says
 	// "limit unknown" beside a picker that just showed the figure.
 	w.storeUsage(reading)
-	for _, q := range reading {
+	for _, q := range usage.DispatchQuotas(reading) {
 		quotas[q.Provider] = q
 	}
 	in := w.v2MarshalInput(now)

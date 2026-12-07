@@ -11,6 +11,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
+	"github.com/Zen1th53/marshal/internal/usage"
 )
 
 // rerouteActivityRE matches the one plain reroute line the Marshal records,
@@ -164,7 +165,7 @@ func (w *Workspace) providerLeft(provider string) (int, bool) {
 	if !ok {
 		return 0, false
 	}
-	q, _ := activeQuota(qs, provider)
+	q, _ := usage.DispatchQuota(qs, quotaProviderKey(provider))
 	if win, known := w.quotaAfterAuth(q).BindingAt(time.Now()); known {
 		return usageLeft(win), true
 	}

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"os"
 	"reflect"
 	"slices"
 	"time"
@@ -22,9 +23,12 @@ const (
 type QuotaJob struct {
 	Provider string
 	Account  string
-	Every    time.Duration
-	Timeout  time.Duration
-	Read     func(context.Context, time.Time) usage.Quota
+	// Label names the account for a person ("~/.codex-2"); a reading that
+	// names none (a timeout) keeps it.
+	Label   string
+	Every   time.Duration
+	Timeout time.Duration
+	Read    func(context.Context, time.Time) usage.Quota
 	// Refresh, when set, is a costlier read run only on an explicit
 	// refresh (RefreshLimits), never on the schedule; Read then picks up
 	// what it found.
@@ -32,6 +36,26 @@ type QuotaJob struct {
 }
 
 func providerQuotaJobs(root string) []QuotaJob {
+	return providerQuotaJobsIn(root, userHomeDir())
+}
+
+// userHomeDir is the user's home directory, "" when unknown.
+func userHomeDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return home
+}
+
+// providerQuotaJobsIn is one job per provider account. Codex has one per
+// home: the home its workers use (CODEX_HOME, else ~/.codex) with Account
+// "", then every other signed-in ~/.codex-* home under userHome (one per
+// account), each keyed by its label and shown only; dispatch never reads
+// them. Only a home usage.CodexHomes marks Refresh gets the app-server
+// refresh. The homes are listed once, here: a home signed in later shows
+// after a restart.
+func providerQuotaJobsIn(root, userHome string) []QuotaJob {
 	input := providers.QuotaInput{Root: root, MarshalRecords: true}
 	var jobs []QuotaJob
 	for _, provider := range providers.All() {
@@ -46,18 +70,37 @@ func providerQuotaJobs(root string) []QuotaJob {
 			// Every 30 seconds: the session log Codex writes and the last
 			// app-server read cached for this home, read from disk. The
 			// app-server itself starts only on an explicit refresh.
-			home, homeErr := provider.Spec().StateDirIn(nil, root)
-			job.Read = func(_ context.Context, now time.Time) usage.Quota {
-				if homeErr != nil {
+			// Each home has its own reads, throttle and lock; a refresh
+			// asks every home.
+			active, homeErr := provider.Spec().StateDirIn(nil, root)
+			if homeErr != nil {
+				job.Read = func(context.Context, time.Time) usage.Quota {
 					return usage.Quota{Reason: usage.ReasonNoFile, Err: "Could not find the configured Codex home."}
 				}
-				return usage.ReadCodexLimits(now, home)
+				break
 			}
-			if homeErr == nil {
-				job.Refresh = func(ctx context.Context, now time.Time) (bool, error) {
-					return usage.RefreshCodexLimits(ctx, home, now)
+			for _, h := range usage.CodexHomes(userHome, active) {
+				h := h
+				account := ""
+				if !h.Active {
+					account = h.Label
 				}
+				codexJob := QuotaJob{Provider: job.Provider, Account: account, Label: h.Label,
+					Read: func(_ context.Context, now time.Time) usage.Quota {
+						q := usage.ReadCodexLimits(now, h.Dir)
+						q.Label = h.Label
+						return q
+					}}
+				// A home Marshal cannot tell apart from another (no user in
+				// its sign-in) is read only: app-server never starts there.
+				if h.Refresh {
+					codexJob.Refresh = func(ctx context.Context, now time.Time) (bool, error) {
+						return usage.RefreshCodexLimitsWithStatus(ctx, h.Dir, now)
+					}
+				}
+				jobs = append(jobs, codexJob)
 			}
+			continue
 		case "agy":
 			job.Every, job.Timeout = usage.AgyQuotaEvery, agyQuotaTimeout
 			job.Read = func(ctx context.Context, now time.Time) usage.Quota {
@@ -97,39 +140,61 @@ func (s *PollingService) runQuotaPoller(ctx context.Context, index int, job Quot
 		case <-next.C:
 			next.Reset(job.Every)
 			s.readQuota(ctx, index, job)
-		case <-s.kicks[index]:
-			// Refresh and periodic reads share one account's poller. A
-			// throttled refresh leaves the periodic schedule alone.
-			if s.refreshQuota(ctx, job) {
+		case reply := <-s.kicks[index]:
+			// A throttled refresh leaves the periodic schedule alone.
+			result := s.refreshQuota(ctx, job)
+			reply <- result
+			if result.Changed {
 				s.readQuota(ctx, index, job)
 			}
 		}
 	}
 }
 
+// LimitRefresh describes a request for one provider account. Its result
+// is buffered so the poller can complete even after the caller leaves.
+type LimitRefresh struct {
+	Label  string
+	Result <-chan LimitRefreshResult
+}
+
+type LimitRefreshResult struct {
+	Changed bool
+	Queued  bool
+	Err     error
+}
+
 // RefreshLimits asks every account with a refresh-only read (Codex's
-// app-server) to run it now. It returns at once; a refresh already asked
-// for and not yet run is not asked twice.
-func (s *PollingService) RefreshLimits() {
+// app-server) to run it now and returns immediately.
+func (s *PollingService) RefreshLimits() []LimitRefresh {
 	if s == nil {
-		return
+		return nil
 	}
+	var requested []LimitRefresh
 	for i, job := range s.quotaJobs {
 		if job.Refresh == nil {
 			continue
 		}
+		label := job.Label
+		if label == "" {
+			label = job.Provider
+		}
+		reply := make(chan LimitRefreshResult, 1)
+		requested = append(requested, LimitRefresh{Label: label, Result: reply})
 		select {
-		case s.kicks[i] <- struct{}{}:
+		case s.kicks[i] <- reply:
 		default:
+			reply <- LimitRefreshResult{Queued: true}
 		}
 	}
+	return requested
 }
 
-func (s *PollingService) refreshQuota(ctx context.Context, job QuotaJob) bool {
+func (s *PollingService) refreshQuota(ctx context.Context, job QuotaJob) LimitRefreshResult {
 	refreshCtx, cancel := context.WithTimeout(ctx, codexRefreshTimeout)
 	defer cancel()
-	changed, _ := job.Refresh(refreshCtx, s.now())
-	return changed
+	changed, err := job.Refresh(refreshCtx, s.now())
+	return LimitRefreshResult{Changed: changed, Err: err}
 }
 
 func (s *PollingService) readQuota(ctx context.Context, index int, job QuotaJob) {
@@ -162,7 +227,12 @@ func (s *PollingService) readQuota(ctx context.Context, index int, job QuotaJob)
 }
 
 func (s *PollingService) publishQuota(index int, job QuotaJob, next usage.Quota, readAt time.Time) {
+	// Account comes from the job; Label, Plan, PlanAsOf and Email from the
+	// read, which only the job's label backs.
 	next.Provider, next.Account = job.Provider, job.Account
+	if next.Label == "" {
+		next.Label = job.Label
+	}
 	if next.ReadAt.IsZero() {
 		next.ReadAt = readAt
 	}
@@ -207,7 +277,7 @@ func (s *PollingService) publishQuota(index int, job QuotaJob, next usage.Quota,
 func quotaState(reason string) bool {
 	switch reason {
 	case usage.NotExposed, usage.ReasonNotSignedIn, usage.ReasonReset, usage.ReasonNoFile,
-		usage.ReasonNotReported, usage.ReasonStale:
+		usage.ReasonNotReported, usage.ReasonStale, usage.ReasonDisabled:
 		return true
 	}
 	return false
@@ -233,6 +303,9 @@ func expireWindows(q *usage.Quota, now time.Time) {
 		q.Known, q.Stale = false, false
 		if q.Reason == "" {
 			q.Reason = usage.ReasonReset
+			if slices.ContainsFunc(q.Windows, func(w usage.Window) bool { return w.Disabled }) {
+				q.Reason = usage.ReasonDisabled
+			}
 		}
 	}
 }

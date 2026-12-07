@@ -66,7 +66,7 @@ func TestVitalsLineWidths(t *testing.T) {
 		w    int
 		want string
 	}{
-		{160, " ✳ claude ▓▓░ wk 58% left ·4d · updated 5m ago · ⬡ codex ▓▓▓ 5h 88% left ·3h · updated 1m ago · ◆ ? · ● ?" + strings.Repeat(" ", 7) + right},
+		{160, " ✳ claude ▓▓░ wk 58% left ·4d · updated 5m ago · ⬡ codex ▓▓▓ 5h 88% left ·4h · updated 1m ago · ◆ ? · ● ?" + strings.Repeat(" ", 7) + right},
 		{120, " ✳ claude ▓▓░ 58% left · 5m ago · ⬡ codex ▓▓▓ 88% left · 1m ago · ◆ ? · ● ?    cpu 23% · ram 48% · disk 71% · 3 running "},
 		{100, " ✳ claude ▓▓░ 58% left · 5m ago · ⬡ 88% left · ◆ ? · ● ?   cpu 23% · ram 48% · disk 71% · 3 running "},
 		{80, " ✳ 58% left · ⬡ 88% left · ◆ ? · ● ?" + strings.Repeat(" ", 3) + "cpu 23% · ram 48% · disk 71% · 3 running "},

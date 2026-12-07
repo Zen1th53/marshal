@@ -187,6 +187,12 @@ const SourceNotReported = "not reported by the CLI"
 // read at all.
 const SourceNotChecked = "not checked"
 
+const (
+	ReasonDisabled           = "disabled"
+	ClaudeLimitsNotReported  = "Claude has not reported limits"
+	OpencodeLimitsNotExposed = "Limits not exposed by opencode"
+)
+
 // Source is where the quota's figures came from, in a few words; for a quota
 // with no figures, why there are none.
 func (q Quota) Source() string {
@@ -205,12 +211,20 @@ func (q Quota) Source() string {
 		return q.Provider
 	}
 	switch q.Reason {
+	case ReasonDisabled:
+		return "agy /usage"
 	case NotExposed:
+		if q.Provider == "opencode" {
+			return OpencodeLimitsNotExposed
+		}
 		if len(q.Offer) > 0 {
 			return "agy models"
 		}
 		return SourceNotChecked
 	case "", ReasonNoFile, ReasonNotReported:
+		if q.Provider == "claude" {
+			return ClaudeLimitsNotReported
+		}
 		if len(q.Offer) > 0 {
 			return "agy models"
 		}

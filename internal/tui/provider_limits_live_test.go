@@ -18,7 +18,7 @@ func TestLiveProviderLimitPresentation(t *testing.T) {
 		t.Fatalf("provider percent arithmetic rendered %q", got)
 	}
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
-	work := usage.Quota{Provider: "codex", Account: "work", Known: true, From: "codex app-server",
+	work := usage.Quota{Provider: "codex", Label: "work", Known: true, From: "codex app-server",
 		AsOf: now.Add(-20 * time.Second), ReadAt: now, Err: "Codex did not respond",
 		Windows: []usage.Window{
 			{Label: "Invalid", LeftPercent: math.NaN(), ResetsAt: now.Add(time.Minute)},
@@ -26,13 +26,13 @@ func TestLiveProviderLimitPresentation(t *testing.T) {
 			{Label: "Weekly", LeftPercent: 0.2, ResetsAt: now.Add(time.Hour), Duration: 7 * 24 * time.Hour},
 		},
 	}
-	personal := usage.Quota{Provider: "codex", Account: "personal", Known: true, From: "codex app-server",
+	personal := usage.Quota{Provider: "codex", Account: "personal", Label: "personal", Known: true, From: "codex app-server",
 		AsOf: now, Windows: []usage.Window{{Label: "Monthly", LeftPercent: 5.3, ResetsAt: now.Add(2 * time.Hour)}},
 	}
 	in := v2MarshalIn{Now: now, Quotas: map[string]usage.Quota{"codex": work}, QuotaAccounts: []usage.Quota{work, personal}}
 	var workSeen, personalSeen bool
 	for _, card := range buildV2Limits(in) {
-		switch card.Account {
+		switch card.Label {
 		case "work":
 			workSeen = card.Stale && card.Err == work.Err && card.From == work.From && card.ReadAt.Equal(now) &&
 				len(card.Rows) == 3 && card.Rows[0].PercentLeft == -1 && card.Rows[0].ExactLeft == nil &&
@@ -65,10 +65,12 @@ func TestLiveProviderLimitPresentation(t *testing.T) {
 			t.Errorf("Providers view missing %q: %s", phrase, text)
 		}
 	}
+	// The vitals show the account workers run with (the "" account): its
+	// windows passing never moves the figure to another account's.
 	visual.now = now.Add(time.Hour + time.Second)
 	line, _ = visual.vitalsLine(175)
-	if !strings.Contains(StripANSI(line), "Monthly") || !strings.Contains(StripANSI(line), "5.3% left") {
-		t.Errorf("vitals did not move to next active window: %s", StripANSI(line))
+	if strings.Contains(StripANSI(line), "Monthly") || strings.Contains(StripANSI(line), "5.3% left") {
+		t.Errorf("vitals moved to another account's window: %s", StripANSI(line))
 	}
 }
 

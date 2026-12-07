@@ -51,10 +51,21 @@ func parseAgyUsage(out []byte, now time.Time) []Window {
 	var windows []Window
 	for _, line := range strings.Split(string(out), "\n") {
 		f := strings.Split(strings.TrimSpace(line), "\t")
+		if len(f) < 3 || len(f) > 4 {
+			continue
+		}
+		group := strings.TrimSuffix(strings.TrimSpace(f[0]), " Models")
+		group = strings.TrimSuffix(group, " models")
+		label := agyWindowLabel(group, strings.TrimSpace(f[1]))
+		value := strings.TrimSpace(f[2])
+		if strings.EqualFold(value, "disabled") {
+			windows = append(windows, Window{Label: label, Disabled: true})
+			continue
+		}
 		if len(f) != 4 {
 			continue
 		}
-		pct, err := strconv.ParseFloat(strings.TrimSuffix(strings.TrimSpace(f[2]), "%"), 64)
+		pct, err := strconv.ParseFloat(strings.TrimSuffix(value, "%"), 64)
 		if err != nil || math.IsNaN(pct) || pct < 0 || pct > 100 {
 			continue
 		}
@@ -62,9 +73,7 @@ func parseAgyUsage(out []byte, now time.Time) []Window {
 		if err != nil {
 			continue
 		}
-		group := strings.TrimSuffix(strings.TrimSpace(f[0]), " Models")
-		group = strings.TrimSuffix(group, " models")
-		windows = append(windows, Window{Label: agyWindowLabel(group, strings.TrimSpace(f[1])), LeftPercent: pct, ResetsAt: resets})
+		windows = append(windows, Window{Label: label, LeftPercent: pct, ResetsAt: resets})
 	}
 	return liveAgyWindows(windows, now)
 }
@@ -307,6 +316,9 @@ func setAgyWindows(q *Quota, windows []Window) {
 	q.Known = slices.ContainsFunc(windows, Window.Known)
 	if !q.Known {
 		q.Reason, q.Stale = ReasonReset, false
+		if slices.ContainsFunc(windows, func(w Window) bool { return w.Disabled }) {
+			q.Reason = ReasonDisabled
+		}
 	}
 }
 
