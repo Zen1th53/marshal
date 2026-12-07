@@ -11,8 +11,9 @@ import (
 // The Settings view's "Report a problem" reads GET /api/report: a fresh
 // scrubbed problem report, the one `marshal report` builds, made in memory.
 // The page shows its summary, keeps the full text folded until the owner
-// opens it, and saves it with a Download button. Nothing is written on the
-// server and nothing is sent anywhere.
+// opens it, and saves it with a Download button. The report is not saved on
+// the server and nothing is sent anywhere. (Building it records a crash the
+// runtime left since the last start, as every report build does.)
 
 // ReportField is one line of the report's summary.
 type ReportField struct {
@@ -27,6 +28,9 @@ type ReportView struct {
 	Summary  []ReportField `json:"summary"`
 	// Text is the full Markdown report, the exact bytes Download saves.
 	Text string `json:"text"`
+	// Check lists what the owner should still look at by eye before
+	// sharing (bugreport.Leftovers).
+	Check []string `json:"check"`
 	// Public is false in a build that shares reports only through an
 	// administrator; the page then says so instead of naming GitHub.
 	Public bool `json:"public"`
@@ -79,6 +83,9 @@ func (s *Server) serveReport(w http.ResponseWriter, q *http.Request) {
 	if view.Summary == nil {
 		view.Summary = []ReportField{}
 	}
+	if view.Check == nil {
+		view.Check = []string{}
+	}
 	writeJSON(w, http.StatusOK, view)
 }
 
@@ -89,5 +96,5 @@ func validReportView(v ReportView) bool {
 		reportFileNamePattern.MatchString(v.FileName) &&
 		v.FileName == "marshal-report-"+v.ID+".md" &&
 		len(v.Text) > 0 && len(v.Text) <= reportMaxText && utf8.ValidString(v.Text) &&
-		len(v.Summary) <= 32
+		len(v.Summary) <= 32 && len(v.Check) <= 32
 }

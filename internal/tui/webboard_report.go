@@ -9,8 +9,8 @@ import (
 )
 
 // webReportSource is the Web Board's Report a problem: the report /report
-// and `marshal report` build, made in memory for the page. It saves
-// nothing (the page's Download does) and sends nothing.
+// and `marshal report` build, made in memory for the page. It does not save
+// the report (the page's Download does) and sends nothing.
 func (w *Workspace) webReportSource() webboard.ReportSource {
 	return func(ctx context.Context) (webboard.ReportView, error) {
 		built, err := reportbuild.Build(ctx, reportbuild.Options{Root: w.workDir, Dir: reportStateDir})
@@ -23,6 +23,7 @@ func (w *Workspace) webReportSource() webboard.ReportSource {
 			Summary:  []webboard.ReportField{},
 			Text:     string(built.Data),
 			Public:   bugreport.PublicSharing,
+			Check:    bugreport.Leftovers(built.Data, built.Report),
 		}
 		for _, f := range reportbuild.Summary(built.Report) {
 			view.Summary = append(view.Summary, webboard.ReportField{Name: f.Name, Value: f.Value})

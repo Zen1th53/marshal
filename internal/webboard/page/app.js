@@ -2137,6 +2137,9 @@
     var dl = clear($("report-summary"));
     (view.summary || []).forEach(function (f) { kv(dl, f.name, f.value); });
     show("report-summary", true);
+    var check = clear($("report-check"));
+    (view.check || []).forEach(function (c) { check.appendChild(el("li", "", c)); });
+    show("report-check-box", check.firstChild !== null);
     clear($("report-text"));
     $("report-full").open = false;
     show("report-full", true);
@@ -2158,7 +2161,7 @@
       button.disabled = false;
       if (!r.ok || !r.d.text) {
         reportState.view = null;
-        show("report-download", false); show("report-summary", false); show("report-full", false);
+        show("report-download", false); show("report-summary", false); show("report-full", false); show("report-check-box", false);
         setText("report-notice", r.code === 401 ? "This Board session has expired; open a new link." : (r.d.text || "The report could not be built; run marshal report in a terminal."));
         return;
       }

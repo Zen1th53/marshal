@@ -24,7 +24,7 @@ class Node {
   click() { this.clicked++; }
 }
 
-const ids = ['report-build', 'report-download', 'report-notice', 'report-summary', 'report-full', 'report-text'];
+const ids = ['report-build', 'report-download', 'report-notice', 'report-summary', 'report-full', 'report-text', 'report-check-box', 'report-check'];
 const elements = {};
 for (const id of ids) {
   assert.ok(html.includes('id="' + id + '"'), 'index.html lacks #' + id);
@@ -33,6 +33,7 @@ for (const id of ids) {
 elements['report-download'].hidden = true;
 elements['report-summary'].hidden = true;
 elements['report-full'].hidden = true;
+elements['report-check-box'].hidden = true;
 
 const anchors = [], blobs = [], revoked = [];
 let answer = null;
@@ -57,7 +58,7 @@ const flush = () => new Promise(r => setImmediate(r));
 
 (async () => {
   // A successful build shows the summary, keeps the text folded.
-  answer = { ok: true, code: 200, d: { id: 'MR-ABCDEFGH', fileName: 'marshal-report-MR-ABCDEFGH.md', public: true, text,
+  answer = { ok: true, code: 200, d: { id: 'MR-ABCDEFGH', fileName: 'marshal-report-MR-ABCDEFGH.md', public: true, text, check: ['line 12 may hold a name: ' + hostile],
     summary: [{ name: 'Report id', value: 'MR-ABCDEFGH' }, { name: 'Failure', value: hostile }] } };
   elements['report-build'].onclick();
   assert.equal(elements['report-build'].disabled, true);
@@ -69,6 +70,10 @@ const flush = () => new Promise(r => setImmediate(r));
   assert.deepEqual(dl.children.map(c => c.tagName), ['dt', 'dd', 'dt', 'dd']);
   assert.equal(dl.children[3].textContent, hostile, 'summary values are text');
   assert.ok(dl.children[3].children[0] instanceof Text);
+  assert.equal(elements['report-check-box'].hidden, false);
+  assert.equal(elements['report-check'].children.length, 1);
+  assert.equal(elements['report-check'].children[0].textContent, 'line 12 may hold a name: ' + hostile);
+  assert.ok(elements['report-check'].children[0].children[0] instanceof Text);
   assert.equal(elements['report-download'].hidden, false);
   assert.equal(elements['report-full'].hidden, false);
   assert.equal(elements['report-text'].firstChild, null, 'the full text is not in the page before it is opened');
@@ -94,14 +99,16 @@ const flush = () => new Promise(r => setImmediate(r));
   assert.deepEqual(revoked, ['blob:test/0']);
   assert.match(elements['report-notice'].textContent, /Marshal sent nothing/);
 
-  // A governed build names the administrator, not GitHub.
-  answer = { ok: true, code: 200, d: Object.assign({}, answer.d, { public: false }) };
+  // A governed build names the administrator, not GitHub; nothing to
+  // check hides the list.
+  answer = { ok: true, code: 200, d: Object.assign({}, answer.d, { public: false, check: [] }) };
   elements['report-build'].onclick();
   await flush();
   assert.match(elements['report-notice'].textContent, /administrator/);
   assert.doesNotMatch(elements['report-notice'].textContent, /github/);
   assert.equal(elements['report-full'].open, false, 'a new report starts folded');
   assert.equal(elements['report-text'].firstChild, null);
+  assert.equal(elements['report-check-box'].hidden, true);
 
   // A refusal hides the old report and says why.
   answer = { ok: false, code: 429, d: { status: 'refused', text: 'A report is being built; try again in a moment.' } };
@@ -110,6 +117,7 @@ const flush = () => new Promise(r => setImmediate(r));
   assert.equal(elements['report-download'].hidden, true);
   assert.equal(elements['report-summary'].hidden, true);
   assert.equal(elements['report-full'].hidden, true);
+  assert.equal(elements['report-check-box'].hidden, true);
   assert.equal(elements['report-notice'].textContent, 'A report is being built; try again in a moment.');
   elements['report-download'].onclick();
   assert.equal(blobs.length, 1, 'no download without a report');

@@ -53,7 +53,7 @@ func TestReportServesTheBuiltView(t *testing.T) {
 	if err := json.Unmarshal([]byte(readBody(t, r)), &got); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"id", "fileName", "summary", "text", "public"} {
+	for _, key := range []string{"id", "fileName", "summary", "text", "check", "public"} {
 		if _, ok := got[key]; !ok {
 			t.Fatalf("response lacks %q: %v", key, got)
 		}
@@ -71,6 +71,7 @@ func TestReportServesTheBuiltView(t *testing.T) {
 		"empty":     func(v *ReportView) { v.Text = "" },
 		"huge":      func(v *ReportView) { v.Text = strings.Repeat("x", reportMaxText+1) },
 		"utf8":      func(v *ReportView) { v.Text = "\xff" },
+		"check":     func(v *ReportView) { v.Check = make([]string, 33) },
 	} {
 		s.ConfigureReport(func(context.Context) (ReportView, error) { v := goodReportView(); mutate(&v); return v, nil })
 		if r := get(t, s, http.MethodGet, "/api/report", "", s.token); r.StatusCode != http.StatusServiceUnavailable {
