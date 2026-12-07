@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/adapter/providers"
-
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/usage"
 )
@@ -44,7 +43,14 @@ func (w *Workspace) startUsage(ctx context.Context) {
 	read, every := w.usage.readFn, w.usage.every
 	w.usage.mu.Unlock()
 	if read == nil {
-		read = w.readUsage
+		root := ""
+		if w.runtime != nil {
+			root = w.runtime.ProjectRoot()
+		}
+		w.SetPollingService(app.NewQuotaPollingService(root))
+		w.polling.Start(ctx)
+		w.startBackground(ctx, w.observePolling)
+		return
 	}
 	if every <= 0 {
 		every = usageRefreshEvery
@@ -70,10 +76,11 @@ func (w *Workspace) startUsage(ctx context.Context) {
 	}()
 }
 
-// readUsage is every registered provider's quota, including what MARSHAL
-// recorded or lists on a schedule; an unresolved state directory leaves that
-// provider unknown.
+// readUsage is the launch check's direct reading if the poller has no snapshot.
 func (w *Workspace) readUsage(now time.Time) []usage.Quota {
+	if qs, ok := w.usageQuotas(); ok {
+		return qs
+	}
 	root := ""
 	if w.runtime != nil {
 		root = w.runtime.ProjectRoot()
@@ -83,6 +90,11 @@ func (w *Workspace) readUsage(now time.Time) []usage.Quota {
 
 // usageQuotas is the last reading, copied; ok is false before the first.
 func (w *Workspace) usageQuotas() (qs []usage.Quota, ok bool) {
+	if w.polling != nil {
+		if qs := w.polling.Quotas(); qs != nil {
+			return qs, true
+		}
+	}
 	w.usage.mu.Lock()
 	defer w.usage.mu.Unlock()
 	if !w.usage.read {

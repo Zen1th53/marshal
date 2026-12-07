@@ -141,6 +141,11 @@ func (w *Workspace) planLimits(p *MarshalPanel) (text string, low, ok bool) {
 	if !read || len(providers) == 0 {
 		return "", false, false
 	}
+	for _, provider := range providers {
+		if !slices.ContainsFunc(qs, func(q usage.Quota) bool { return q.Provider == provider }) {
+			return "", false, false
+		}
+	}
 	text, low = planLimitText(qs, providers, p.Board.Run.Total, time.Now())
 	return text, low, true
 }

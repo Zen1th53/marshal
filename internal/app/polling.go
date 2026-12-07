@@ -5,12 +5,12 @@ import (
 	"context"
 	"encoding/hex"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/adapter/providers"
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/hostwatch"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
@@ -30,23 +30,26 @@ type HostPoller interface {
 // PollingOptions are injectable so polling and event publication can be
 // verified without provider CLIs, host hardware, or attached clients.
 type PollingOptions struct {
-	ReadQuotas func(time.Time) []usage.Quota
-	Host       HostPoller
-	QuotaEvery time.Duration
-	HostEvery  time.Duration
-	Hub        *control.Hub
+	QuotaJobs []QuotaJob
+	Host      HostPoller
+	HostEvery time.Duration
+	Hub       *control.Hub
+	Now       func() time.Time
 }
 
 // PollingService owns provider quota and host-health polling for a project.
 // It publishes copied observations through the same bounded event hub used by
 // control clients; polling never depends on a subscriber being present.
 type PollingService struct {
-	readQuotas func(time.Time) []usage.Quota
-	host       HostPoller
-	runtime    *Runtime
-	quotaEvery time.Duration
-	hostEvery  time.Duration
-	hub        *control.Hub
+	quotaJobs []QuotaJob
+	host      HostPoller
+	runtime   *Runtime
+	hostEvery time.Duration
+	hub       *control.Hub
+	now       func() time.Time
+
+	quotaMu sync.Mutex
+	quotas  []usage.Quota
 
 	mu      sync.Mutex
 	cancel  context.CancelFunc
@@ -91,10 +94,8 @@ func NewPollingService(runtime *Runtime) *PollingService {
 	sampler.GPUEvery = 5 * time.Second
 	sampler.NetInterface = hostDefaultRouteInterface("/proc/net/route")
 	service := NewPollingServiceWithOptions(PollingOptions{
-		ReadQuotas: func(now time.Time) []usage.Quota {
-			return providers.ReadQuotas(now, providers.QuotaInput{Root: root, MarshalRecords: true})
-		},
-		Host: sampler,
+		QuotaJobs: providerQuotaJobs(root),
+		Host:      sampler,
 	})
 	service.runtime = runtime
 	return service
@@ -117,11 +118,8 @@ func hostDefaultRouteInterface(path string) string {
 }
 
 func NewPollingServiceWithOptions(options PollingOptions) *PollingService {
-	if options.ReadQuotas == nil {
-		options.ReadQuotas = func(time.Time) []usage.Quota { return nil }
-	}
-	if options.QuotaEvery <= 0 {
-		options.QuotaEvery = ProviderQuotaPollEvery
+	if options.Now == nil {
+		options.Now = time.Now
 	}
 	if options.HostEvery <= 0 {
 		options.HostEvery = HostHealthPollEvery
@@ -142,13 +140,14 @@ func NewPollingServiceWithOptions(options PollingOptions) *PollingService {
 		policy.PackageTempWindowSeconds = defaults.PackageTempWindowSeconds
 	}
 	return &PollingService{
-		readQuotas: options.ReadQuotas,
-		host:       options.Host,
-		quotaEvery: options.QuotaEvery,
-		hostEvery:  options.HostEvery,
-		hub:        options.Hub,
-		ring:       hostwatch.NewRing(hostHealthRingSize),
-		policy:     policy,
+		quotaJobs: slices.Clone(options.QuotaJobs),
+		quotas:    make([]usage.Quota, len(options.QuotaJobs)),
+		host:      options.Host,
+		hostEvery: options.HostEvery,
+		hub:       options.Hub,
+		now:       options.Now,
+		ring:      hostwatch.NewRing(hostHealthRingSize),
+		policy:    policy,
 	}
 }
 
@@ -173,8 +172,10 @@ func (s *PollingService) Start(parent context.Context) {
 			s.hub.PublishObservation(control.Observation{Host: &control.HostObservation{ThermalNotice: s.thermalNotice}})
 		}
 	}
-	s.wg.Add(1)
-	go s.runQuotaPoller(ctx)
+	s.wg.Add(len(s.quotaJobs))
+	for i, job := range s.quotaJobs {
+		go s.runQuotaPoller(ctx, i, job)
+	}
 	if s.host != nil {
 		s.wg.Add(1)
 		go s.runHostPoller(ctx)
@@ -190,24 +191,6 @@ func (s *PollingService) Stop() {
 		cancel()
 	}
 	s.wg.Wait()
-}
-
-func (s *PollingService) runQuotaPoller(ctx context.Context) {
-	defer s.wg.Done()
-	ticker := time.NewTicker(s.quotaEvery)
-	defer ticker.Stop()
-	for {
-		if ctx.Err() != nil {
-			return
-		}
-		quotas := s.readQuotas(time.Now())
-		s.hub.PublishObservation(control.Observation{Quotas: quotas})
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-	}
 }
 
 func (s *PollingService) runHostPoller(ctx context.Context) {

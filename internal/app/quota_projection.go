@@ -53,10 +53,10 @@ func LowQuotaNotes(qs []usage.Quota, waitingByProvider map[string]int, warned ma
 			continue
 		}
 		for _, win := range q.Windows {
-			if !win.Known() || QuotaLeft(win) >= 20 {
+			if !win.ResetsAt.After(now) || QuotaLeft(win) >= 20 {
 				continue
 			}
-			key := q.Provider + "|" + win.Label
+			key := q.Provider + "|" + q.Account + "|" + win.Label
 			waiting := 0
 			if QuotaLeft(win) == 0 {
 				waiting = waitingByProvider[q.Provider]
@@ -70,7 +70,7 @@ func LowQuotaNotes(qs []usage.Quota, waitingByProvider map[string]int, warned ma
 			}
 			text := QuotaLowWindowText(q, win, now)
 			if waiting > 0 {
-				text += ". " + waitingText(qs, q.Provider, waiting)
+				text += ". " + waitingText(qs, q.Provider, waiting, now)
 			}
 			notes = append(notes, text)
 			warned[key] = LimitWarned{Until: win.ResetsAt, Empty: waiting > 0}
@@ -79,7 +79,7 @@ func LowQuotaNotes(qs []usage.Quota, waitingByProvider map[string]int, warned ma
 	return notes
 }
 
-func waitingText(qs []usage.Quota, provider string, n int) string {
+func waitingText(qs []usage.Quota, provider string, n int, now time.Time) string {
 	head, them := fmt.Sprintf("%d tasks wait for %s", n, provider), "them"
 	if n == 1 {
 		head, them = "1 task waits for "+provider, "it"
@@ -91,7 +91,9 @@ func waitingText(qs []usage.Quota, provider string, n int) string {
 		}
 		for _, q := range qs {
 			if q.Provider == name {
-				if win, ok := q.Binding(); ok && QuotaLeft(win) > bestLeft {
+				live := q
+				live.Windows = slices.DeleteFunc(slices.Clone(q.Windows), func(win usage.Window) bool { return !win.ResetsAt.After(now) })
+				if win, ok := live.Binding(); ok && QuotaLeft(win) > bestLeft {
 					best, bestLeft = name, QuotaLeft(win)
 				}
 			}
@@ -116,7 +118,7 @@ func PlanQuotaText(qs []usage.Quota, providers []string, tasks int, now time.Tim
 		var windows []usage.Window
 		if quota.Known {
 			for _, win := range quota.Windows {
-				if win.Known() {
+				if win.ResetsAt.After(now) {
 					windows = append(windows, win)
 				}
 			}

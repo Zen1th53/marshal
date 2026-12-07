@@ -26,11 +26,11 @@ func webRequestDigest(b webRequestBinding) string {
 	return hex.EncodeToString(digest[:])
 }
 
-func (w *Workspace) webRequestCapability(ctx context.Context) *webboard.SettingCapability {
-	if editionExtreme || w.runtime == nil {
+func webRequestCapability(ctx context.Context, rt *app.Runtime) *webboard.SettingCapability {
+	if editionExtreme || rt == nil {
 		return nil
 	}
-	service := w.runtime.WorkspaceEntitlementRequests()
+	service := rt.WorkspaceEntitlementRequests()
 	if service == nil {
 		return nil
 	}
@@ -93,6 +93,7 @@ func (w *Workspace) webSettingRequest(a webboard.Action) webboard.Result {
 		observation, found, err := service.ObserveCommand(context.Background(), binding.Envelope, binding.Target)
 		r := webRequestReceipt(i, binding, observation, found, err)
 		_ = st.FinishWebRequest(context.Background(), i, r)
+		w.refreshBoardSettings(ctx)
 		w.requestRepaint()
 	}()
 	return res

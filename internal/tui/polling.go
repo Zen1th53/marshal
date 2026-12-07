@@ -52,6 +52,9 @@ func (w *Workspace) applyPollingObservation(ctx context.Context) {
 func (w *Workspace) applyObservation(ctx context.Context, observation control.Observation) {
 	if observation.Quotas != nil {
 		w.storeUsage(observation.Quotas)
+		if w.dock.docked.Load() {
+			w.kickDock()
+		}
 	}
 	if observation.Host != nil {
 		if watcher := w.hostWatch.Load(); watcher != nil {

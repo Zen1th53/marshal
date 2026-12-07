@@ -512,6 +512,12 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 // choice starts now, briefed for it, and a chat that was already running
 // restarts with the new mode's briefing. It runs off the caller's loop.
 func (w *Workspace) workModeChanged(mode string) {
+	w.mu.Lock()
+	w.boardSettings.workMode, w.boardSettings.chooseWorkMode = mode, false
+	w.boardSettings.generation++
+	w.manualModeSeen.Store(mode == string(marshal.WorkModeManual))
+	w.mu.Unlock()
+	w.requestRepaint()
 	w.startBackground(context.Background(), func(ctx context.Context) {
 		// Only a chat that ran before the change is restarted; the held
 		// launch released below already starts with the new briefing. The

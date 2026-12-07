@@ -45,11 +45,9 @@ var agyUsageLister = func(ctx context.Context) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, path, "-p", "/usage")
-	cmd.Env = append(os.Environ(), "NO_COLOR=1", "TERM=dumb", "CI=1")
 	// Both streams: a signed-out agy asks for authentication on either and
 	// then waits until the bound; what it printed is still returned.
-	return workerlaunch.CombinedOutput(cmd)
+	return workerlaunch.ReadProvider(ctx, nil, true, path, "-p", "/usage")
 }
 
 // parseAgyUsage reads agy's /usage records into windows labelled by group
@@ -90,9 +88,7 @@ var agyModelsLister = func(ctx context.Context) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, path, "models")
-	cmd.Env = append(os.Environ(), "NO_COLOR=1", "TERM=dumb", "CI=1")
-	return workerlaunch.Output(cmd)
+	return workerlaunch.ReadProvider(ctx, nil, false, path, "models")
 }
 
 // agyGroup names the family of a model ID.
@@ -117,13 +113,13 @@ func agyGroup(id string) string {
 }
 
 // agyOfferedGroups lists the families `agy models` offers now.
-func agyOfferedGroups(now time.Time) ([]string, bool) {
+func agyOfferedGroups(ctx context.Context, now time.Time) ([]string, bool) {
 	agyOffer.Lock()
 	defer agyOffer.Unlock()
 	if !agyOffer.at.IsZero() && now.Sub(agyOffer.at) < agyOfferEvery {
 		return slices.Clone(agyOffer.groups), !agyOffer.err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	out, err := agyModelsLister(ctx)
 	agyOffer.at = now
@@ -156,6 +152,11 @@ func AgySeenGroupsFile() string {
 }
 
 func readAgy(now time.Time, seenFile string) Quota {
+	return ReadAgyContext(context.Background(), now, seenFile)
+}
+
+// ReadAgyContext is ReadAgy with cancellation for both CLI reads.
+func ReadAgyContext(ctx context.Context, now time.Time, seenFile string) Quota {
 	q := Quota{Provider: "agy"}
 	// Tests that count every provider call turn the background listing off,
 	// as they turn off the update check.
@@ -163,9 +164,10 @@ func readAgy(now time.Time, seenFile string) Quota {
 		q.Reason = NotExposed
 		return q
 	}
-	offered, ok := agyOfferedGroups(now)
+	offered, ok := agyOfferedGroups(ctx, now)
 	if !ok {
 		q.Reason = NotExposed
+		q.Err = "Could not read the agy model list."
 		return q
 	}
 	var seen []string
@@ -192,7 +194,7 @@ func readAgy(now time.Time, seenFile string) Quota {
 	// The figures agy itself reports, when it answers: every family's
 	// 5-hour and weekly percent left and reset time. A signed-out agy has
 	// none: it is not signed in, never at its limit.
-	windows, signedOut, at := agyUsageWindows(now)
+	windows, signedOut, at := agyUsageWindows(ctx, now)
 	if signedOut {
 		q.Reason = ReasonNotSignedIn
 		return q
@@ -227,13 +229,13 @@ var agyUsage struct {
 // agyUsageWindows is agy's /usage figures, whether agy asked for
 // authentication instead, and when the figures were read. The output itself
 // is never kept: a sign-in prompt carries an OAuth URL with a state token.
-func agyUsageWindows(now time.Time) ([]Window, bool, time.Time) {
+func agyUsageWindows(ctx context.Context, now time.Time) ([]Window, bool, time.Time) {
 	agyUsage.Lock()
 	defer agyUsage.Unlock()
 	if !agyUsage.at.IsZero() && now.Sub(agyUsage.at) < agyOfferEvery {
 		return slices.Clone(agyUsage.windows), agyUsage.signedOut, agyUsage.at
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	agyUsage.at = now
 	out, err := agyUsageLister(ctx)

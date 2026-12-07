@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -124,10 +125,11 @@ func (s *Server) ConfigureSettings(c SettingsConfig) error {
 	if _, err = c.journal(state.ProjectID); err != nil {
 		return err
 	}
+	s.settingsReadMu.Lock()
+	s.settingsRead = &frameSettingsRead{config: &c, state: &state}
 	s.settings.Store(&c)
-	s.frameMu.Lock()
-	s.lastBody = nil
-	s.frameMu.Unlock()
+	s.settingsReadMu.Unlock()
+	s.invalidateFrame()
 	return nil
 }
 
@@ -191,7 +193,11 @@ func (s *Server) settingsFrame() *SettingsState {
 	if c == nil {
 		return nil
 	}
-	state := c.Source()
+	return s.mintSettingsFrame(c.Source())
+}
+
+func (s *Server) mintSettingsFrame(state SettingsState) *SettingsState {
+	state.Capabilities = slices.Clone(state.Capabilities)
 	auth := s.authIdentity()
 	now := time.Now()
 	s.settingsTokMu.Lock()
@@ -430,9 +436,7 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 		}
 		preview := Confirmation{digest, nonce, c.Revision, time.Now().Add(time.Minute).Unix()}
 		s.previews[nonce] = preview
-		s.frameMu.Lock()
-		s.lastBody = nil
-		s.frameMu.Unlock()
+		s.invalidateFrame()
 		s.commandSpent[claims.Nonce] = claims.Expires
 		s.forgetSettingsToken(claims.Nonce)
 		writeJSON(w, 200, map[string]any{"status": "preview", "confirmation": preview})
@@ -477,9 +481,7 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 			return effect()
 		}
 		res := s.sink(s.ctx, a)
-		s.frameMu.Lock()
-		s.lastBody = nil
-		s.frameMu.Unlock()
+		s.invalidateFrame()
 		if res.Status != "done" && res.Status != "started" {
 			_, _ = journal.RefuseWebSetting(context.Background(), i, "writer_refused")
 		}

@@ -375,6 +375,7 @@ func (s *Server) serveAct(w http.ResponseWriter, q *http.Request) {
 func (s *Server) spend() {
 	s.frameMu.Lock()
 	s.epoch++
+	s.frameRev++
 	s.lastBody = nil
 	s.frameMu.Unlock()
 }

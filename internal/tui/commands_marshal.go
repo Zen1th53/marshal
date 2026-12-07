@@ -228,11 +228,15 @@ func (w *Workspace) marshalSession() *marshalSession {
 // the goroutine that runs the plan.
 func (w *Workspace) setMarshalPanel(p *MarshalPanel) {
 	w.mu.Lock()
+	prior := w.state.Marshal
 	w.state.Marshal = p
 	// Under w.mu so two publishers reach the animator in the order they
 	// reached the state.
 	w.animate(p)
 	w.mu.Unlock()
+	if editionExtreme && p != nil && (prior == nil || prior.run.PlanID != p.run.PlanID || prior.run.PlanVersion != p.run.PlanVersion) {
+		w.startBackground(context.Background(), w.refreshBoardSettings)
+	}
 	w.notePlanLimits(p)
 	w.wakeBoard()
 	w.requestRepaint()
