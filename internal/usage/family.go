@@ -1,6 +1,11 @@
 package usage
 
-import "strings"
+import (
+	"strings"
+	"time"
+)
+
+const windowLabelSeparator = " · "
 
 // Some providers report one limit per model family (agy: "Gemini",
 // "Claude and GPT", "Gemini 4 Argon", each with a 5-hour and a weekly
@@ -13,6 +18,9 @@ import "strings"
 // SplitLabel is a window label as its family and its kind: "Claude and GPT
 // wk" is ("Claude and GPT", "wk"), "5h" is ("", "5h").
 func SplitLabel(label string) (family, kind string) {
+	if name, window, ok := strings.Cut(label, windowLabelSeparator); ok {
+		return name, window
+	}
 	if sp := strings.LastIndex(label, " "); sp >= 0 {
 		return label[:sp], label[sp+1:]
 	}
@@ -70,6 +78,10 @@ func familyMatch(family, model string) int {
 
 // grouped reports whether the quota's windows are per family.
 func (q Quota) grouped() bool {
+	if q.Provider == "codex" {
+		// A named Codex bucket is not an agy-style model family.
+		return false
+	}
 	for _, w := range q.Windows {
 		if f, _ := SplitLabel(w.Label); f != "" {
 			return true
@@ -87,7 +99,7 @@ func (q Quota) grouped() bool {
 // (or model is ""): the windows then say nothing about it.
 func (q Quota) ModelWindows(model string) (wins []Window, matched bool) {
 	if !q.grouped() {
-		return append([]Window(nil), q.Windows...), true
+		return q.bucketWindows(model), true
 	}
 	best := 0
 	for _, w := range q.Windows {
@@ -106,15 +118,65 @@ func (q Quota) ModelWindows(model string) (wins []Window, matched bool) {
 	return wins, true
 }
 
+// bucketWindows is, for a provider whose limits are buckets (Codex), the
+// windows of the bucket whose model is model, else the main bucket's. A
+// bucket's model matches only exactly: gpt-5.3-codex never takes the
+// gpt-5.3-codex-spark bucket, nor the reverse.
+func (q Quota) bucketWindows(model string) []Window {
+	var own, main []Window
+	slug := modelSlug(model)
+	for _, w := range q.Windows {
+		switch {
+		case w.LimitID == "":
+			main = append(main, w)
+		case w.LimitModel != "" && slug != "" && modelSlug(w.LimitModel) == slug:
+			own = append(own, w)
+		}
+	}
+	if len(own) > 0 {
+		return own
+	}
+	return main
+}
+
+// modelSlug is a model id compared across providers: lower case, without a
+// vendor/ prefix.
+func modelSlug(model string) string {
+	m := strings.ToLower(strings.TrimSpace(model))
+	if i := strings.LastIndex(m, "/"); i >= 0 {
+		m = m[i+1:]
+	}
+	return m
+}
+
+// HasModelSpecificWindows reports whether the model has a family or a
+// named bucket of its own, including when its figures have reset.
+func (q Quota) HasModelSpecificWindows(model string) bool {
+	windows, matched := q.ModelWindows(model)
+	if q.grouped() {
+		return matched
+	}
+	return len(windows) > 0 && windows[0].LimitID != ""
+}
+
 // ModelBinding is the known window closest to its limit among the windows
 // that limit model, as Binding is for every window. ok is false when the
 // quota is not known, no window limits model, or none of those is known.
 func (q Quota) ModelBinding(model string) (Window, bool) {
+	return q.ModelBindingAt(model, time.Time{})
+}
+
+// ModelBindingAt is ModelBinding among the windows that have not reset by
+// now; a zero now skips no window.
+func (q Quota) ModelBindingAt(model string, now time.Time) (Window, bool) {
+	if !q.Known {
+		return Window{}, false
+	}
 	wins, matched := q.ModelWindows(model)
 	if !matched {
 		return Window{}, false
 	}
-	return Quota{Known: q.Known, Windows: wins}.Binding()
+	return tightest(wins, now, true)
 }
 
 // SourceNotReported is the source of a limit the provider's CLI does not
@@ -128,6 +190,9 @@ const SourceNotChecked = "not checked"
 // Source is where the quota's figures came from, in a few words; for a quota
 // with no figures, why there are none.
 func (q Quota) Source() string {
+	if q.Known && q.From != "" {
+		return q.From
+	}
 	if q.Known {
 		switch q.Provider {
 		case "codex":

@@ -73,8 +73,8 @@ type pickerView struct {
 // providerLeft is the one reader of a P3-01 quota the picker and P2-14 share:
 // the smallest-window percent left as an integer, whether it is known, and when
 // it resets. It parses no provider file itself; the provider quota readers did that.
-func providerLeft(q usage.Quota) (left int, known bool, reset time.Time) {
-	win, ok := q.Binding()
+func providerLeft(q usage.Quota, now time.Time) (left int, known bool, reset time.Time) {
+	win, ok := q.BindingAt(now)
 	if !ok {
 		return 0, false, time.Time{}
 	}
@@ -180,7 +180,7 @@ func (w *Workspace) candidatesFor(ctx context.Context, providers []string, forMa
 			modelID = m
 		}
 		if q, ok := quotas[p]; ok {
-			left, known, reset := modelLeft(q, modelID)
+			left, known, reset := modelLeft(q, modelID, now)
 			cands[i].left, cands[i].known, cands[i].until = left, known, reset
 			cands[i].family = familyOf(q, modelID)
 			if len(q.Offer) > 0 {
@@ -252,8 +252,8 @@ func (w *Workspace) candidatesFor(ctx context.Context, providers []string, forMa
 // modelLeft is providerLeft for the windows that limit modelID (the rule
 // dispatch applies, modelBinding): a spent family the role does not run does
 // not make the provider out.
-func modelLeft(q usage.Quota, modelID string) (left int, known bool, reset time.Time) {
-	win, ok := modelBinding(q, modelID)
+func modelLeft(q usage.Quota, modelID string, now time.Time) (left int, known bool, reset time.Time) {
+	win, ok := modelBinding(q, modelID, now)
 	if !ok {
 		return 0, false, time.Time{}
 	}

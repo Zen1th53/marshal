@@ -4,17 +4,21 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"io"
 	"math"
 	"os"
 	"path/filepath"
 	"time"
+
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 )
 
 // claudeMaxBytes is the largest .claude.json read; a larger file is
 // malformed (its size is checked before it is read).
 const claudeMaxBytes = 16 << 20
+
+// claudeClockSkew allows minor differences between the reader and recorder.
+const claudeClockSkew = 2 * time.Minute
 
 // ClaudeConfigFile is where Claude Code writes .claude.json. CLAUDE_CONFIG_DIR
 // overrides the home directory, but only when absolute: a relative override is
@@ -37,7 +41,7 @@ func ClaudeConfigFile() string {
 // readClaude reads the usage figures Claude Code last wrote to path. Only
 // cachedUsageUtilization is read; no account field is ever touched.
 func readClaude(now time.Time, path string) Quota {
-	q := Quota{Provider: "claude"}
+	q := Quota{Provider: "claude", ReadAt: now}
 	if path == "" {
 		q.Reason = ReasonNoFile
 		return q
@@ -90,8 +94,9 @@ func readClaude(now time.Time, path string) Quota {
 	}
 	asOf := time.UnixMilli(int64(ms))
 	age := now.Sub(asOf)
-	if age < 0 {
-		age = 0 // clock skew: a report from the future is treated as current.
+	if age < -claudeClockSkew {
+		q.Reason = ReasonMalformed
+		return q
 	}
 	if age >= staleAfter {
 		q.Reason = ReasonStale
@@ -132,6 +137,7 @@ func readClaude(now time.Time, path string) Quota {
 	if q.Known {
 		q.AsOf = asOf
 		q.Stale = age >= FreshFor
+		q.From = "claude config"
 	}
 	return q
 }

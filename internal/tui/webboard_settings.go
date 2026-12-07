@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/webboard"
@@ -11,37 +12,46 @@ import (
 
 // webSettingsState advertises only project settings with a ready local writer.
 func (w *Workspace) webSettingsState() webboard.SettingsState {
+	return w.webSettingsStateContext(context.Background())
+}
+
+func (w *Workspace) webSettingsStateContext(ctx context.Context) webboard.SettingsState {
 	w.mu.RLock()
-	project := w.ultraProjectLocked()
+	project, st, rt := w.ultraProjectLocked(), w.store, w.runtime
 	state := webboard.SettingsState{ProjectID: project, Fence: w.webSettingsFenceLocked(), Capabilities: []webboard.SettingCapability{}}
-	if w.store == nil {
-		w.mu.RUnlock()
+	w.mu.RUnlock()
+	if st == nil {
 		return state
 	}
-	rec, err := w.store.GetMarshalSettings(context.Background(), project)
+	ctx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+	defer cancel()
+	rec, err := st.GetMarshalSettings(ctx, project)
 	if err != nil {
-		w.mu.RUnlock()
 		return state
 	}
-	active, activityErr := w.store.HasActiveGoalOrRun(context.Background(), project)
+	active, activityErr := st.HasActiveGoalOrRun(ctx, project)
 	for _, d := range settingscatalog.Catalogue() {
 		if d.LockReason != "" || (d.Key == "work-mode" && (active || activityErr != nil)) {
 			continue
 		}
 		state.Capabilities = append(state.Capabilities, webboard.SettingCapability{Op: "settings/set", Target: webboard.Target{Kind: "setting", ID: d.Key}, Revision: rec.Revision, Values: d.Values})
 	}
-	revision, err := w.store.UltraPreferenceRevision(context.Background(), project)
+	revision, err := st.UltraPreferenceRevision(ctx, project)
 	if err == nil {
 		state.Capabilities = append(state.Capabilities, webboard.SettingCapability{Op: "settings/ultra.set", Target: webboard.Target{Kind: "setting", ID: "ultra-execution"}, Revision: revision, Values: []string{"off", "on"}})
 	}
-	if cap := w.webRequestCapability(context.Background()); cap != nil {
+	if cap := webRequestCapability(ctx, rt); cap != nil {
 		state.Capabilities = append(state.Capabilities, *cap)
 	}
-	w.mu.RUnlock()
-	state.Capabilities = append(state.Capabilities, w.webWorkCapabilities(context.Background())...)
-	state.Capabilities = append(state.Capabilities, w.webTeamCapabilities(context.Background())...)
-	state.Capabilities = append(state.Capabilities, w.webArchitectureCapabilities(context.Background())...)
+	state.Capabilities = append(state.Capabilities, w.webWorkCapabilities(ctx)...)
+	state.Capabilities = append(state.Capabilities, w.webTeamCapabilities(ctx)...)
+	state.Capabilities = append(state.Capabilities, w.webArchitectureCapabilities(ctx)...)
 	state.Capabilities = append(state.Capabilities, w.webMemoryCapabilities()...)
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	if state.Fence != w.webSettingsFenceLocked() || project != w.ultraProjectLocked() {
+		return webboard.SettingsState{ProjectID: w.ultraProjectLocked(), Fence: w.webSettingsFenceLocked()}
+	}
 	return state
 }
 

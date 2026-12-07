@@ -60,6 +60,7 @@ func StartHostBoard(ctx context.Context, runtime *app.Runtime, host *app.Executi
 		}
 	})
 	w.startBackground(ctx, w.observePolling)
+	w.startBackground(ctx, w.observeInboxApprovals)
 	server, err := w.webBoardServer()
 	if err != nil {
 		board.Close()

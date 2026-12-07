@@ -1344,7 +1344,7 @@ func (w *Workspace) monitorAgent(
 						_ = pw.sync()
 					}
 					if isAuthLoginSubcommand(snapshot.args) && exitCode == 0 {
-						w.clearProviderAuthUnavailable(snapshot.provider)
+						w.providerSignInCompleted(snapshot.provider)
 					}
 
 					authExit := authReported

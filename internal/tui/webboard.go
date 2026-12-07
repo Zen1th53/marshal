@@ -30,6 +30,8 @@ import (
 var webBoards sync.Map // *Workspace -> *webBoardState
 
 type webBoardState struct {
+	startMu sync.Mutex // server setup must not hold the paint-facing lock
+
 	mu            sync.Mutex
 	server        *webboard.Server
 	closed        bool
@@ -193,20 +195,22 @@ func (w *Workspace) webBoardFrame() vm.Board {
 // running.
 func (w *Workspace) webBoardServer() (*webboard.Server, error) {
 	s := w.webBoard()
+	s.startMu.Lock()
+	defer s.startMu.Unlock()
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.closed {
+	closed, remote, server := s.closed, s.remote, s.server
+	s.mu.Unlock()
+	if closed {
 		return nil, errWorkspaceClosing
 	}
-	if s.remote != nil {
+	if remote != nil {
 		return nil, errors.New("Board is hosted by serve")
 	}
-	if s.server != nil {
+	if server != nil {
 		select {
-		case <-s.server.Done():
-			s.server = nil
+		case <-server.Done():
 		default:
-			return s.server, nil
+			return server, nil
 		}
 	}
 	srv, err := webBoardStart(w.webBoardFrame, webBoardSink(w))
@@ -214,6 +218,9 @@ func (w *Workspace) webBoardServer() (*webboard.Server, error) {
 		return nil, err
 	}
 	srv.ConfigureDetails(w.webDetailsSource())
+	// The Team page asks for an explicit limits read when it opens and on
+	// Refresh limits; the polling service runs it off this request.
+	srv.ConfigureLimitsRefresh(func() { w.polling.RefreshLimits() })
 	srv.ConfigureArchitecture(func(ctx context.Context) (architectureworkspace.Snapshot, error) {
 		var observations []architectureworkspace.Finding
 		service, runID, run := w.webDetailRun(ctx)
@@ -237,16 +244,31 @@ func (w *Workspace) webBoardServer() (*webboard.Server, error) {
 		snapshot.RedactDetails(w.webSecret)
 		return snapshot, err
 	})
-	if w.runtime != nil {
+	w.mu.RLock()
+	rt, st := w.runtime, w.store
+	w.mu.RUnlock()
+	if rt != nil {
 		srv.ConfigureMemory(w.webMemorySource())
 	}
-	if w.store != nil {
-		if err := srv.ConfigureSettings(webboard.SettingsConfig{Source: w.webSettingsState, Store: w.store, CurrentStore: func() *store.Store { w.mu.RLock(); defer w.mu.RUnlock(); return w.store }, Reconcile: w.reconcileWebRequests, ManualArchitectureLink: w.webManualArchitectureLink}); err != nil {
+	if st != nil {
+		if err := srv.ConfigureSettings(webboard.SettingsConfig{SourceContext: w.webSettingsStateContext, Store: st, CurrentStore: func() *store.Store { w.mu.RLock(); defer w.mu.RUnlock(); return w.store }, Reconcile: w.reconcileWebRequests, ManualArchitectureLink: w.webManualArchitectureLink}); err != nil {
 			srv.Close()
 			return nil, err
 		}
 	}
-	s.server = srv
+	s.mu.Lock()
+	closed, remote = s.closed, s.remote
+	if !closed && remote == nil {
+		s.server = srv
+	}
+	s.mu.Unlock()
+	if closed || remote != nil {
+		srv.Close()
+		if closed {
+			return nil, errWorkspaceClosing
+		}
+		return nil, errors.New("Board is hosted by serve")
+	}
 	return srv, nil
 }
 

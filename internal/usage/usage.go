@@ -1,11 +1,9 @@
-// Package usage reads the usage quota a provider CLI has itself written to
-// local files. It never estimates: a provider whose quota is not written
-// locally, or whose last report is too old or has reset, is unknown and
-// says why.
+// Package usage reads quota reported by provider CLIs and their local files.
 package usage
 
 import (
 	"math"
+	"strconv"
 	"time"
 )
 
@@ -19,14 +17,49 @@ type Window struct {
 	Label       string
 	LeftPercent float64
 	ResetsAt    time.Time
+	// Duration is the window's length when the provider states it (Codex:
+	// windowDurationMins); zero when it does not.
+	Duration time.Duration
+	// ObservedAt is the report time when buckets in a quota were read separately.
+	ObservedAt time.Time `json:"-"`
+	// From identifies the report when buckets came from different sources.
+	From string `json:"-"`
+	// LimitID names the limit bucket the window belongs to when the
+	// provider reports more than one (Codex rateLimitsByLimitId); "" is the
+	// provider's main limit, the only one Binding reads.
+	LimitID string
+	// LimitModel is the model a named bucket limits (Codex
+	// normalModelSlug); "" when it names none, and then the bucket limits
+	// no model Marshal runs.
+	LimitModel string
 }
 
 // Known reports whether the window's percent can be shown.
 func (w Window) Known() bool { return !w.ResetsAt.IsZero() }
 
-// UsedShown is the percent used as shown: the percent left rounded down,
-// so a figure never shows less used than the provider reported.
-func (w Window) UsedShown() int { return min(100, max(0, 100-int(math.Floor(w.LeftPercent)))) }
+// UsedShown is whole percent used for callers that take an integer. Only
+// a spent window returns 100, even when less than 1 percent remains.
+func (w Window) UsedShown() int {
+	if w.LeftPercent <= 0 {
+		return 100
+	}
+	return 100 - int(min(100, max(1, math.Floor(w.LeftPercent))))
+}
+
+// LeftShown is percent left as display text, without the percent sign.
+func (w Window) LeftShown() string {
+	left := min(100, max(0, w.LeftPercent))
+	switch {
+	case left == 0:
+		return "0"
+	case left < 0.05:
+		return "<0.1"
+	case left < 10:
+		return strconv.FormatFloat(left, 'f', 1, 64)
+	default:
+		return strconv.FormatFloat(math.Floor(left), 'f', 0, 64)
+	}
+}
 
 // Quota is one provider's quota as last reported. Known is false when no
 // window can be shown; Reason then says why.
@@ -48,24 +81,49 @@ type Quota struct {
 	// family while its quota is spent (agy), every family this account has
 	// been offered and whether it is offered now.
 	Offer []ModelGroup
+	// Account names the provider account the figures belong to (a Codex
+	// home, for example); "" is the provider's default account.
+	Account string
+	// From, when set, says where the figures came from, in words a person reads
+	// ("codex app-server", "codex session log", "claude config",
+	// "agy /usage").
+	From string
+	// ReadAt is when Marshal last tried to read this quota, whatever the
+	// outcome; AsOf stays the time of the figures shown.
+	ReadAt time.Time
+	// Err is the last read's failure in plain words; the last good figures
+	// stay in Windows, marked Stale, while it is set.
+	Err string
 }
 
 // Binding is the known window closest to its limit: the highest used
 // percent, and of equal ones the one that resets first. It returns
 // (Window{}, false) when the quota is not known or no window is known.
-func (q Quota) Binding() (Window, bool) {
+func (q Quota) Binding() (Window, bool) { return q.BindingAt(time.Time{}) }
+
+// BindingAt is Binding among the windows that have not reset by now, so a
+// retained or cached reading never reports a window that already reset. A
+// zero now skips no window.
+func (q Quota) BindingAt(now time.Time) (Window, bool) {
 	if !q.Known {
 		return Window{}, false
 	}
+	return tightest(q.Windows, now, false)
+}
+
+// tightest is the known window with the least left that has not reset by
+// now (any, when now is zero). Unless named is set, a window of a named
+// limit bucket (LimitID) is not considered: it limits one model, not the
+// provider.
+func tightest(wins []Window, now time.Time, named bool) (Window, bool) {
 	var best Window
 	found := false
-	for _, w := range q.Windows {
-		if !w.Known() {
+	for _, w := range wins {
+		if !w.Known() || (!now.IsZero() && !w.ResetsAt.After(now)) || (!named && w.LimitID != "") {
 			continue
 		}
-		if !found ||
-			w.UsedShown() > best.UsedShown() ||
-			(w.UsedShown() == best.UsedShown() && w.ResetsAt.Before(best.ResetsAt)) {
+		if !found || w.LeftPercent < best.LeftPercent ||
+			(w.LeftPercent == best.LeftPercent && w.ResetsAt.Before(best.ResetsAt)) {
 			best, found = w, true
 		}
 	}
@@ -100,6 +158,9 @@ func readClaudeWithEvents(now time.Time, file, events string) Quota {
 	q := readClaude(now, file)
 	ev, ok := readClaudeEvents(now, events)
 	if ok && (!q.Known || ev.AsOf.After(q.AsOf)) {
+		return ev
+	}
+	if !q.Known && ev.Reason == ReasonReset {
 		return ev
 	}
 	return q

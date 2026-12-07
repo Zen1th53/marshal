@@ -44,16 +44,83 @@ func resetIn(d time.Duration) string {
 // quantity the picker and the provider's own CLI show. ok is false when
 // nothing is known.
 func limitFigure(q usage.Quota, now time.Time) (s string, pct int, ok bool) {
-	win, found := q.Binding()
+	win, found := tightestLimit(q, now)
 	if !found {
 		return "", 0, false
 	}
 	pct = usageLeft(win)
+	if win.LeftPercent > 0 {
+		pct = max(1, pct)
+	}
 	prefix := ""
-	if q.Stale {
+	if quotaStale(q, now) || !win.ResetsAt.After(now) {
 		prefix = "~"
 	}
-	return fmt.Sprintf("%s%d%% left ·%s", prefix, pct, resetIn(win.ResetsAt.Sub(now))), pct, true
+	return fmt.Sprintf("%s%s left ·%s", prefix, limitPercent(win.LeftPercent), resetIn(win.ResetsAt.Sub(now))), pct, true
+}
+
+// tightestLimit uses provider precision for display and prefers windows that
+// have yet to reset. The dispatcher's binding is independent of this view.
+func tightestLimit(q usage.Quota, now time.Time) (best usage.Window, found bool) {
+	if !q.Known {
+		return best, false
+	}
+	for _, win := range q.Windows {
+		if !reportedLimitWindow(win) {
+			continue
+		}
+		if !found || tighterLimit(win, best, now) {
+			best, found = win, true
+		}
+	}
+	return best, found
+}
+
+func reportedLimitWindow(win usage.Window) bool {
+	return win.Known() && win.LeftPercent >= 0 && win.LeftPercent <= 100
+}
+
+func tighterLimit(win, best usage.Window, now time.Time) bool {
+	live, bestLive := win.ResetsAt.After(now), best.ResetsAt.After(now)
+	if live != bestLive {
+		return live
+	}
+	return win.LeftPercent < best.LeftPercent || (win.LeftPercent == best.LeftPercent && win.ResetsAt.Before(best.ResetsAt))
+}
+
+func quotaForDisplay(quotas []usage.Quota, provider string, now time.Time) (best usage.Quota, found bool) {
+	var bestWin usage.Window
+	for _, q := range quotas {
+		if q.Provider != provider {
+			continue
+		}
+		win, known := tightestLimit(q, now)
+		if !found || (known && (!bestWin.Known() || tighterLimit(win, bestWin, now))) {
+			best, bestWin, found = q, win, true
+		}
+	}
+	return best, found
+}
+
+func quotaStale(q usage.Quota, now time.Time) bool {
+	return q.Stale || q.Err != "" || (!q.AsOf.IsZero() && now.Sub(q.AsOf) >= usage.FreshFor)
+}
+
+func limitPercent(left float64) string {
+	if left > 0 && left < 0.05 {
+		return "<0.1%"
+	}
+	if left < 10 {
+		return fmt.Sprintf("%.1f%%", left)
+	}
+	return fmt.Sprintf("%.0f%%", math.Floor(left))
+}
+
+func limitAge(q usage.Quota, now time.Time) string {
+	if q.AsOf.IsZero() {
+		return ""
+	}
+	return "updated " + hostAgo(max(0, now.Sub(q.AsOf)))
 }
 
 // readAgo is how old a stale quota's figures are, in plain words ("read 2h
@@ -92,6 +159,9 @@ func limitReason(q usage.Quota) string {
 	p := q.Provider
 	switch q.Reason {
 	case usage.NotExposed:
+		if p == "opencode" {
+			return "Limits not exposed by opencode"
+		}
 		return p + " does not write its usage limits where Marshal can read them"
 	case usage.ReasonNoFile, usage.ReasonNotReported:
 		return p + " has not reported its usage limits on this machine yet"

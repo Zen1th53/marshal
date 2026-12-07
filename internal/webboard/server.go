@@ -43,6 +43,11 @@ var (
 // maxStreams bounds the open event streams.
 const maxStreams = 16
 
+const (
+	frameWait         = 400 * time.Millisecond
+	frameWriteTimeout = 500 * time.Millisecond
+)
+
 // Server is one running Web Board.
 type Server struct {
 	addr string // 127.0.0.1:PORT
@@ -68,10 +73,11 @@ type Server struct {
 	sink   Sink
 	// actKey signs the action tokens; epoch counts the actions taken, so a
 	// token works once.
-	actKey       []byte
-	actMu        sync.Mutex
-	settings     settingsPointer
-	commandSpent map[string]int64
+	actKey             []byte
+	actMu              sync.Mutex
+	settingsGeneration uint64
+	settings           settingsPointer
+	commandSpent       map[string]int64
 	// settingsTokens caches minted settings action tokens by binding.
 	settingsTokMu  sync.Mutex
 	settingsTokens map[string]cachedSettingsToken
@@ -79,6 +85,7 @@ type Server struct {
 	details        detailsPointer
 	architecture   architecturePointer
 	memory         memoryPointer
+	limitsRefresh  limitsRefreshPointer
 
 	listener net.Listener
 	http     *http.Server
@@ -86,13 +93,23 @@ type Server struct {
 	cancel   context.CancelFunc
 	done     chan struct{}
 
-	frameMu   sync.Mutex
-	closed    bool
-	lastBuilt time.Time
-	lastKey   []byte
-	lastBody  []byte
-	seq       uint64
-	epoch     uint64
+	sourceMu   sync.Mutex
+	frameMu    sync.Mutex
+	closed     bool
+	lastBuilt  time.Time
+	lastKey    []byte
+	lastBody   []byte
+	seq        uint64
+	epoch      uint64
+	frameRev   uint64
+	frameBuild *frameBuild
+
+	settingsReadMu sync.Mutex
+	settingsRead   *frameSettingsRead
+
+	// frameMu guards detached frame and settings work and its completion.
+	detached     int
+	detachedDone chan struct{}
 
 	subMu   sync.Mutex
 	subs    map[chan struct{}]struct{}
@@ -174,20 +191,50 @@ func (s *Server) Close() {
 		return
 	}
 	s.closeOnce.Do(func() {
-		s.actMu.Lock()
 		s.cancel()
-		s.actMu.Unlock()
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		_ = s.http.Shutdown(ctx)
-		_ = s.listener.Close()
-		<-s.done
-		// Wait for a frame build in flight: no Source call runs after Close.
 		s.frameMu.Lock()
 		s.closed = true
+		joined := s.detachedDone
 		s.frameMu.Unlock()
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if err := s.http.Shutdown(ctx); err != nil {
+			_ = s.http.Close()
+		}
+		_ = s.listener.Close()
+		<-s.done
+		if joined != nil {
+			timer := time.NewTimer(closeJoinWait)
+			defer timer.Stop()
+			select {
+			case <-joined:
+			case <-timer.C:
+			}
+		}
 	})
 }
+
+// startDetached requires frameMu and a live server.
+func (s *Server) startDetached() {
+	if s.detached == 0 {
+		s.detachedDone = make(chan struct{})
+	}
+	s.detached++
+}
+
+func (s *Server) finishDetached() {
+	s.frameMu.Lock()
+	defer s.frameMu.Unlock()
+	s.detached--
+	if s.detached == 0 {
+		close(s.detachedDone)
+		s.detachedDone = nil
+	}
+}
+
+// closeJoinWait bounds how long Close waits for a frame build or settings
+// read still running, so a source stuck on a lock cannot hold shutdown.
+const closeJoinWait = time.Second
 
 // maxLinks bounds the links handed out and not yet opened, and the links
 // remembered as spent; the oldest-by-chance is dropped past it.
@@ -388,7 +435,8 @@ func (s *Server) Handler() http.Handler {
 			s.serveDetails(w, q)
 			return
 		}
-		body, _, err := s.frame()
+		body, _, err := s.frame(q.Context())
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(frameWriteTimeout))
 		if err != nil {
 			deny(w, http.StatusServiceUnavailable, "The Board frame could not be built.")
 			return
@@ -408,41 +456,71 @@ func (s *Server) serveFile(w http.ResponseWriter, name, contentType string) {
 	_, _ = w.Write(data)
 }
 
-// frame is the current frame's JSON and its sequence number, rebuilt when
-// the last one is older than frameEvery. Builds are serialized, so many
-// readers cost one build.
-func (s *Server) frame() ([]byte, uint64, error) {
+type frameBuild struct {
+	done chan struct{}
+	err  error
+}
+
+// frame waits briefly for the serialized refresh. If a source is busy, the
+// last frame is still usable and an empty cache returns a bounded error.
+func (s *Server) frame(ctx context.Context) ([]byte, uint64, error) {
+	wait, cancel := context.WithTimeout(ctx, frameWait)
+	defer cancel()
+	for {
+		s.frameMu.Lock()
+		if s.closed || s.ctx.Err() != nil {
+			s.frameMu.Unlock()
+			return nil, 0, errors.New("web board: closed")
+		}
+		if s.lastBody != nil && time.Since(s.lastBuilt) < frameEvery {
+			body, seq := s.lastBody, s.seq
+			s.frameMu.Unlock()
+			return body, seq, nil
+		}
+		if s.frameBuild == nil {
+			s.frameBuild = &frameBuild{done: make(chan struct{})}
+			build, revision, epoch := s.frameBuild, s.frameRev, s.epoch
+			s.startDetached()
+			go func() {
+				defer s.finishDetached()
+				s.refreshFrame(build, revision, epoch)
+			}()
+		}
+		build := s.frameBuild
+		s.frameMu.Unlock()
+
+		select {
+		case <-build.done:
+			if build.err != nil {
+				return s.lastFrame(build.err)
+			}
+		case <-wait.Done():
+			return s.lastFrame(wait.Err())
+		case <-s.ctx.Done():
+			return nil, 0, s.ctx.Err()
+		}
+	}
+}
+
+func (s *Server) lastFrame(err error) ([]byte, uint64, error) {
 	s.frameMu.Lock()
 	defer s.frameMu.Unlock()
-	if s.closed {
-		return nil, 0, errors.New("web board: closed")
-	}
-	if s.lastBody != nil && time.Since(s.lastBuilt) < frameEvery {
+	if s.lastBody != nil {
 		return s.lastBody, s.seq, nil
 	}
-	b, err := s.build()
-	if err != nil {
-		return nil, 0, err
-	}
-	f := FromBoard(b)
-	f.SettingsActions = s.settingsFrame()
-	if s.sink != nil {
-		f.Act = s.mint(f, s.epoch)
-	}
-	body, err := encodeFrame(f)
-	if err != nil {
-		return nil, 0, err
-	}
-	// The change key is the frame without its clocks; the action tokens
-	// are part of it, so a spent token makes the stream push new ones.
-	kb := b
-	kb.Now, kb.Top.Clock = time.Time{}, time.Time{}
-	kf := FromBoard(kb)
-	kf.Act = f.Act
-	kf.SettingsActions = f.SettingsActions
-	key, err := encodeFrame(kf)
-	if err != nil {
-		return nil, 0, err
+	return nil, 0, err
+}
+
+// refreshFrame does source I/O and encoding before taking the publication lock.
+func (s *Server) refreshFrame(build *frameBuild, revision, epoch uint64) {
+	body, key, err := s.encodeCurrentFrame(epoch)
+	s.frameMu.Lock()
+	defer s.frameMu.Unlock()
+	s.frameBuild = nil
+	build.err = err
+	defer close(build.done)
+	if err != nil || s.closed || s.ctx.Err() != nil || revision != s.frameRev {
+		return
 	}
 	s.lastBuilt = time.Now()
 	s.lastBody = body
@@ -450,27 +528,62 @@ func (s *Server) frame() ([]byte, uint64, error) {
 		s.lastKey = key
 		s.seq++
 	}
-	return body, s.seq, nil
 }
 
-// currentFrame is a frame built now, never the cached one, and the action
-// count its tokens are bound to. serveAct checks an action against it.
-func (s *Server) currentFrame() (Frame, uint64, error) {
-	s.frameMu.Lock()
-	defer s.frameMu.Unlock()
-	if s.closed {
-		return Frame{}, 0, errors.New("web board: closed")
+func (s *Server) encodeCurrentFrame(epoch uint64) (body, key []byte, err error) {
+	b, err := s.build()
+	if err != nil {
+		return nil, nil, err
 	}
+	f := FromBoard(b)
+	f.SettingsActions = s.settingsForFrame()
+	if s.sink != nil {
+		f.Act = s.mint(f, epoch)
+	}
+	body, err = encodeFrame(f)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Ignore clocks in the change key, but keep action tokens so spending
+	// one wakes the stream.
+	b.Now, b.Top.Clock = time.Time{}, time.Time{}
+	kf := FromBoard(b)
+	kf.Act, kf.SettingsActions = f.Act, f.SettingsActions
+	key, err = encodeFrame(kf)
+	return body, key, err
+}
+
+// currentFrame reads the live source for action admission. serveAct holds the
+// action lock, so the epoch cannot change between validation and admission.
+func (s *Server) currentFrame() (Frame, uint64, error) {
 	b, err := s.build()
 	if err != nil {
 		return Frame{}, 0, err
 	}
-	return FromBoard(b), s.epoch, nil
+	frame := FromBoard(b)
+	s.frameMu.Lock()
+	defer s.frameMu.Unlock()
+	if s.closed || s.ctx.Err() != nil {
+		return Frame{}, 0, errors.New("web board: closed")
+	}
+	return frame, s.epoch, nil
+}
+
+func (s *Server) invalidateFrame() {
+	s.frameMu.Lock()
+	s.frameRev++
+	s.lastBody = nil
+	s.frameMu.Unlock()
 }
 
 // build calls the source; a panic in it is a failed frame, never a crash of
 // the Board process.
 func (s *Server) build() (b vm.Board, err error) {
+	s.sourceMu.Lock()
+	defer s.sourceMu.Unlock()
+	if s.ctx.Err() != nil {
+		return b, s.ctx.Err()
+	}
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("web board frame: %v", r)
@@ -522,7 +635,7 @@ func (s *Server) produce() {
 			return
 		}
 		s.subMu.Unlock()
-		_, seq, err := s.frame()
+		_, seq, err := s.frame(s.ctx)
 		if err != nil || seq == sent {
 			continue
 		}
@@ -553,8 +666,7 @@ func writeEvent(w http.ResponseWriter, seq uint64, body []byte) error {
 }
 
 func (s *Server) serveEvents(w http.ResponseWriter, q *http.Request) {
-	flusher, ok := w.(http.Flusher)
-	if !ok {
+	if _, ok := w.(http.Flusher); !ok {
 		deny(w, http.StatusInternalServerError, "Streaming is not supported.")
 		return
 	}
@@ -567,16 +679,29 @@ func (s *Server) serveEvents(w http.ResponseWriter, q *http.Request) {
 	h := w.Header()
 	h.Set("Content-Type", "text/event-stream; charset=utf-8")
 	h.Set("Connection", "keep-alive")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte("retry: 2000\n\n"))
-	body, seq, err := s.frame()
-	if err == nil {
-		if writeEvent(w, seq, body) != nil {
+	writer := http.NewResponseController(w)
+	write := func(send func() error) error {
+		_ = writer.SetWriteDeadline(time.Now().Add(frameWriteTimeout))
+		defer writer.SetWriteDeadline(time.Time{})
+		if err := send(); err != nil {
+			return err
+		}
+		return writer.Flush()
+	}
+	if err := write(func() error {
+		w.WriteHeader(http.StatusOK)
+		_, err := w.Write([]byte("retry: 2000\n\n"))
+		return err
+	}); err != nil {
+		return
+	}
+	var sent uint64
+	if body, seq, err := s.frame(q.Context()); err == nil {
+		if write(func() error { return writeEvent(w, seq, body) }) != nil {
 			return
 		}
+		sent = seq
 	}
-	flusher.Flush()
-	sent := seq
 	beat := time.NewTicker(heartbeatEvery)
 	defer beat.Stop()
 	for {
@@ -589,23 +714,24 @@ func (s *Server) serveEvents(w http.ResponseWriter, q *http.Request) {
 			if !s.authorized(q) {
 				return
 			}
-			if _, err := w.Write([]byte(": heartbeat\n\n")); err != nil {
+			if err := write(func() error {
+				_, err := w.Write([]byte(": heartbeat\n\n"))
+				return err
+			}); err != nil {
 				return
 			}
-			flusher.Flush()
 		case <-ch:
 			if !s.authorized(q) {
 				return
 			}
-			body, seq, err := s.frame()
+			body, seq, err := s.frame(q.Context())
 			if err != nil || seq == sent {
 				continue
 			}
 			sent = seq
-			if writeEvent(w, seq, body) != nil {
+			if write(func() error { return writeEvent(w, seq, body) }) != nil {
 				return
 			}
-			flusher.Flush()
 		}
 	}
 }

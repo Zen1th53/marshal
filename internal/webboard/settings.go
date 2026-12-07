@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -75,6 +76,7 @@ type SettingsState struct {
 }
 type SettingsConfig struct {
 	Source                 func() SettingsState
+	SourceContext          func(context.Context) SettingsState
 	Store                  *store.Store
 	CurrentStore           func() *store.Store
 	journals               map[settingsJournal]bool
@@ -88,8 +90,15 @@ type settingsJournal struct {
 	project string
 }
 
+func (c *SettingsConfig) readState(ctx context.Context) SettingsState {
+	if c.SourceContext != nil {
+		return c.SourceContext(ctx)
+	}
+	return c.Source()
+}
+
 // journal is called under admission so a target switch cannot replace its store.
-func (c *SettingsConfig) journal(project string) (*store.Store, error) {
+func (c *SettingsConfig) journal(ctx context.Context, project string) (*store.Store, error) {
 	st := c.Store
 	if c.CurrentStore != nil {
 		st = c.CurrentStore()
@@ -99,7 +108,7 @@ func (c *SettingsConfig) journal(project string) (*store.Store, error) {
 	}
 	key := settingsJournal{st, project}
 	if !c.journals[key] {
-		if err := st.FenceWebSettings(context.Background(), project, c.Session); err != nil {
+		if err := st.FenceWebSettings(ctx, project, c.Session); err != nil {
 			return nil, err
 		}
 		if c.journals == nil {
@@ -112,7 +121,7 @@ func (c *SettingsConfig) journal(project string) (*store.Store, error) {
 
 // ConfigureSettings enables only operations supplied by the ready settings writer.
 func (s *Server) ConfigureSettings(c SettingsConfig) error {
-	if c.Store == nil || c.Source == nil {
+	if c.Store == nil || (c.Source == nil && c.SourceContext == nil) {
 		return errors.New("settings writer unavailable")
 	}
 	session, err := randomToken(32)
@@ -120,14 +129,20 @@ func (s *Server) ConfigureSettings(c SettingsConfig) error {
 		return err
 	}
 	c.Session = session
-	state := c.Source()
-	if _, err = c.journal(state.ProjectID); err != nil {
+	state := c.readState(s.ctx)
+	if _, err = c.journal(s.ctx, state.ProjectID); err != nil {
 		return err
 	}
+	s.actMu.Lock()
+	defer s.actMu.Unlock()
+	if err := s.ctx.Err(); err != nil {
+		return err
+	}
+	s.settingsReadMu.Lock()
+	s.settingsRead = &frameSettingsRead{config: &c, state: &state}
 	s.settings.Store(&c)
-	s.frameMu.Lock()
-	s.lastBody = nil
-	s.frameMu.Unlock()
+	s.settingsReadMu.Unlock()
+	s.invalidateFrame()
 	return nil
 }
 
@@ -141,7 +156,11 @@ func SettingsEpoch(fence string) string {
 // Release it before waiting for the input loop or starting external work.
 func (s *Server) LockSettingsTarget() func() {
 	s.actMu.Lock()
-	return func() { s.spend(); s.actMu.Unlock() }
+	return func() {
+		s.settingsGeneration++
+		s.spend()
+		s.actMu.Unlock()
+	}
 }
 
 type commandClaims struct {
@@ -191,7 +210,11 @@ func (s *Server) settingsFrame() *SettingsState {
 	if c == nil {
 		return nil
 	}
-	state := c.Source()
+	return s.mintSettingsFrame(c.readState(s.ctx))
+}
+
+func (s *Server) mintSettingsFrame(state SettingsState) *SettingsState {
+	state.Capabilities = slices.Clone(state.Capabilities)
 	auth := s.authIdentity()
 	now := time.Now()
 	s.settingsTokMu.Lock()
@@ -250,12 +273,22 @@ func commandDigest(c Command) string {
 	h := sha256.Sum256(b)
 	return hex.EncodeToString(h[:])
 }
-func (s *Server) commandEligible(c Command, claims commandClaims) bool {
-	config := s.settings.Load()
-	if config == nil {
-		return false
-	}
-	state := config.Source()
+
+// Read capabilities outside actMu. A project switch during the read
+// invalidates the snapshot even if the workspace switches back.
+func (s *Server) readSettingsAuthority(ctx context.Context, config *SettingsConfig) (SettingsState, uint64) {
+	s.actMu.Lock()
+	generation := s.settingsGeneration
+	s.actMu.Unlock()
+	return config.readState(ctx), generation
+}
+
+// settingsAuthorityCurrent is called under actMu.
+func (s *Server) settingsAuthorityCurrent(config *SettingsConfig, generation uint64) bool {
+	return s.ctx.Err() == nil && s.settings.Load() == config && s.settingsGeneration == generation
+}
+
+func (s *Server) commandEligible(state SettingsState, c Command, claims commandClaims) bool {
 	if state.ProjectID != c.ProjectID || claims.Project != state.ProjectID || claims.Fence != SettingsEpoch(state.Fence) || claims.Auth != s.authIdentity() || claims.Expires <= time.Now().Unix() {
 		return false
 	}
@@ -359,6 +392,7 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 		return
 	}
 	digest := commandDigest(c)
+	state, generation := s.readSettingsAuthority(q.Context(), config)
 	s.actMu.Lock()
 	unlock := true
 	defer func() {
@@ -371,12 +405,11 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 		refuse(w, 401, "Reopen the Board to authenticate.")
 		return
 	}
-	state := config.Source()
-	if state.ProjectID != c.ProjectID {
+	if !s.settingsAuthorityCurrent(config, generation) || state.ProjectID != c.ProjectID {
 		refuse(w, 409, "The project changed.")
 		return
 	}
-	journal, err := config.journal(c.ProjectID)
+	journal, err := config.journal(q.Context(), c.ProjectID)
 	if err != nil {
 		refuse(w, 503, "Settings store unavailable; check again before retrying.")
 		return
@@ -393,7 +426,7 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 		}
 	}
 	claims, ok := s.readClaims(req.Token)
-	if !ok || !s.commandEligible(c, claims) {
+	if !ok || !s.commandEligible(state, c, claims) {
 		refuse(w, 409, "The settings or session changed; refresh the page.")
 		return
 	}
@@ -430,9 +463,7 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 		}
 		preview := Confirmation{digest, nonce, c.Revision, time.Now().Add(time.Minute).Unix()}
 		s.previews[nonce] = preview
-		s.frameMu.Lock()
-		s.lastBody = nil
-		s.frameMu.Unlock()
+		s.invalidateFrame()
 		s.commandSpent[claims.Nonce] = claims.Expires
 		s.forgetSettingsToken(claims.Nonce)
 		writeJSON(w, 200, map[string]any{"status": "preview", "confirmation": preview})
@@ -468,18 +499,18 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 			a.Memory = &memory
 		}
 		a.Commit = func(effect func() Result) Result {
+			state, generation := s.readSettingsAuthority(s.ctx, config)
 			s.actMu.Lock()
-			defer s.actMu.Unlock()
-			if !s.commandEligible(c, claims) || s.ctx.Err() != nil {
+			if !s.settingsAuthorityCurrent(config, generation) || !s.commandEligible(state, c, claims) {
+				s.actMu.Unlock()
 				_, _ = journal.RefuseWebSetting(context.Background(), i, "authority_changed")
 				return Result{Status: "refused", Text: "Settings authority changed before the change started."}
 			}
+			defer s.actMu.Unlock()
 			return effect()
 		}
 		res := s.sink(s.ctx, a)
-		s.frameMu.Lock()
-		s.lastBody = nil
-		s.frameMu.Unlock()
+		s.invalidateFrame()
 		if res.Status != "done" && res.Status != "started" {
 			_, _ = journal.RefuseWebSetting(context.Background(), i, "writer_refused")
 		}
@@ -504,22 +535,26 @@ func (s *Server) serveReceipt(w http.ResponseWriter, q *http.Request) {
 		refuse(w, 404, "Receipt not found.")
 		return
 	}
+	if c.Reconcile != nil {
+		c.Reconcile(q.Context())
+	}
+	state, generation := s.readSettingsAuthority(q.Context(), c)
 	s.actMu.Lock()
 	defer s.actMu.Unlock()
 	if !s.authorized(q) {
 		refuse(w, 401, "Reopen the Board to authenticate.")
 		return
 	}
-	if c.Reconcile != nil {
-		c.Reconcile(q.Context())
+	if !s.settingsAuthorityCurrent(c, generation) {
+		refuse(w, 409, "The project changed.")
+		return
 	}
-	project := c.Source().ProjectID
-	journal, err := c.journal(project)
+	journal, err := c.journal(q.Context(), state.ProjectID)
 	if err != nil {
 		refuse(w, 503, "Receipt unavailable; check again before retrying.")
 		return
 	}
-	r, err := journal.WebReceipt(q.Context(), project, "owner", id, "")
+	r, err := journal.WebReceipt(q.Context(), state.ProjectID, "owner", id, "")
 	if errors.Is(err, model.ErrNotFound) {
 		refuse(w, 404, "Receipt not found.")
 		return

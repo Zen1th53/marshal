@@ -101,7 +101,7 @@ func (s *MarshalService) recoveryAdmission(ctx context.Context, gate marshal.Cap
 // the only sample there is.
 func (s *MarshalService) limitKnown(worker, taskModel string, forModel bool) bool {
 	if forModel && s.ModelQuotaLeft != nil {
-		_, known := s.ModelQuotaLeft(worker, taskModel)
+		_, known, _ := s.ModelQuotaLeft(worker, taskModel)
 		return known
 	}
 	if s.QuotaLeft == nil {

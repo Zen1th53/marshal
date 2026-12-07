@@ -16,7 +16,7 @@ const claudeEvent = `{"type":"rate_limit_event","rate_limit_info":{"status":"all
 // last rate_limit_event MARSHAL saw.
 func TestClaudeLimitsFromRateLimitEvent(t *testing.T) {
 	dir := t.TempDir()
-	cache := filepath.Join(dir, "claude-rate-limits.json")
+	cache := filepath.Join(dir, "private", "claude-rate-limits.json")
 	seen := time.Unix(1794990000, 0)
 	recordClaudeRateLimitAt([]byte(`{"type":"assistant"}`), seen, cache)
 	if _, err := os.Stat(cache); !os.IsNotExist(err) {
@@ -50,6 +50,26 @@ func TestClaudeLimitsFromRateLimitEvent(t *testing.T) {
 	if q.Windows[0].Known() || !q.Windows[1].Known() || !q.Stale {
 		t.Fatalf("after reset: %+v", q)
 	}
+	q = readClaudeWithEvents(time.Unix(1795370400, 0), claudeJSON, cache)
+	if q.Known || q.Reason != ReasonReset {
+		t.Fatalf("at final reset: %+v", q)
+	}
+	if _, ok := q.Binding(); ok {
+		t.Fatalf("an expired event still binds: %+v", q)
+	}
+}
+
+func TestClaudeEventFutureSkew(t *testing.T) {
+	cache := filepath.Join(t.TempDir(), "private", "events.json")
+	now := time.Unix(1794990000, 0)
+	recordClaudeRateLimitAt([]byte(claudeEvent), now.Add(claudeClockSkew), cache)
+	if q, ok := readClaudeEvents(now, cache); !ok || !q.Known || q.Stale {
+		t.Fatalf("small clock skew = %+v (ok %v)", q, ok)
+	}
+	recordClaudeRateLimitAt([]byte(claudeEvent), now.Add(claudeClockSkew+time.Second), cache)
+	if q, ok := readClaudeEvents(now, cache); ok || q.Known {
+		t.Fatalf("future event = %+v (ok %v)", q, ok)
+	}
 }
 
 func agyListing(lines ...string) func(context.Context) ([]byte, error) {
@@ -68,7 +88,7 @@ func TestAgyOfferShowsSpentFamilies(t *testing.T) {
 	saved, savedUsage := agyModelsLister, agyUsageLister
 	t.Cleanup(func() { agyModelsLister, agyUsageLister = saved, savedUsage; resetAgyOffer() })
 	agyUsageLister = func(context.Context) ([]byte, error) { return nil, errors.New("no usage") }
-	seen := filepath.Join(t.TempDir(), "agy-model-groups.json")
+	seen := filepath.Join(t.TempDir(), "private", "agy-model-groups.json")
 	now := time.Unix(1795000000, 0)
 
 	resetAgyOffer()
@@ -120,7 +140,7 @@ func TestAgyUsageFigures(t *testing.T) {
 	agyModelsLister = agyListing("gemini-4-argon-high", "claude-opus-5-5-high")
 	agyUsageLister = func(context.Context) ([]byte, error) { return []byte(agyUsageOut), nil }
 	now, _ := time.Parse(time.RFC3339, "2026-11-19T04:00:00Z")
-	q := readAgy(now, filepath.Join(t.TempDir(), "seen.json"))
+	q := readAgy(now, filepath.Join(t.TempDir(), "private", "seen.json"))
 	if !q.Known || len(q.Windows) != 5 {
 		t.Fatalf("quota = %+v", q)
 	}

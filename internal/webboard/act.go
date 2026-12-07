@@ -290,6 +290,10 @@ func (s *Server) serveAct(w http.ResponseWriter, q *http.Request) {
 		refuse(w, http.StatusBadRequest, "The action could not be read.")
 		return
 	}
+	if req.Action == refreshLimitsAction {
+		s.serveLimitsRefresh(w, q, req)
+		return
+	}
 	if s.sink == nil {
 		refuse(w, http.StatusForbidden, "This Board is read-only.")
 		return
@@ -375,6 +379,7 @@ func (s *Server) serveAct(w http.ResponseWriter, q *http.Request) {
 func (s *Server) spend() {
 	s.frameMu.Lock()
 	s.epoch++
+	s.frameRev++
 	s.lastBody = nil
 	s.frameMu.Unlock()
 }

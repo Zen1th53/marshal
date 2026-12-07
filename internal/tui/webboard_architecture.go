@@ -11,11 +11,12 @@ import (
 
 func (w *Workspace) webArchitectureCapabilities(ctx context.Context) []webboard.SettingCapability {
 	w.mu.RLock()
-	defer w.mu.RUnlock()
-	if w.store == nil {
+	st, project := w.store, w.ultraProjectLocked()
+	w.mu.RUnlock()
+	if st == nil {
 		return nil
 	}
-	r, err := w.store.ReadArchitectureWorkspace(ctx, w.ultraProjectLocked())
+	r, err := st.ReadArchitectureWorkspace(ctx, project)
 	if err != nil {
 		return nil
 	}

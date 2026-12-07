@@ -295,13 +295,22 @@ func (w *Workspace) noteV2Verify(provider string, err error) {
 	if name == "" {
 		return
 	}
+	w.mu.RLock()
+	rt := w.runtime
+	w.mu.RUnlock()
+	signedOut := verifySignedOut(name, err)
+	if err == nil {
+		rt.NoteProviderSignedIn(name, "Successful harness check")
+	} else if signedOut {
+		rt.NoteProviderAuthFailure(name)
+	}
 	s := &w.v2m
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch {
 	case err == nil:
 		delete(s.signedOut, name)
-	case verifySignedOut(name, err):
+	case signedOut:
 		if s.signedOut == nil {
 			s.signedOut = map[string]string{}
 		}

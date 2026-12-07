@@ -57,3 +57,58 @@ func TestQuotaBinding(t *testing.T) {
 		t.Fatal("no known window must not bind")
 	}
 }
+
+func TestQuotaPreservesFractionalRoom(t *testing.T) {
+	for _, tc := range []struct {
+		left  float64
+		shown string
+		used  int
+	}{
+		{0, "0", 100},
+		{0.01, "<0.1", 99},
+		{0.9, "0.9", 99},
+		{1, "1.0", 99},
+		{9.8, "9.8", 91},
+		{12.5, "12", 88},
+	} {
+		w := Window{LeftPercent: tc.left}
+		if w.LeftShown() != tc.shown || w.UsedShown() != tc.used {
+			t.Errorf("%g%% left shown as %s%% left, %d%% used, want %s%% left, %d%% used", tc.left, w.LeftShown(), w.UsedShown(), tc.shown, tc.used)
+		}
+	}
+	q := Quota{Provider: "agy", Known: true, AsOf: now, Windows: []Window{
+		{Label: "Gemini 5h", LeftPercent: 1, ResetsAt: now.Add(time.Minute)},
+		{Label: "Gemini wk", LeftPercent: 0.9, ResetsAt: now.Add(time.Hour)},
+	}}
+	if w, ok := q.Binding(); !ok || w.Label != "Gemini wk" {
+		t.Fatalf("binding must compare the original percentages: %+v", w)
+	}
+	if !FamilyRoomAfter(q, "gemini-4-neon-high", now.Add(-time.Minute), now) {
+		t.Fatal("0.9% still leaves room in the family")
+	}
+	q.Windows[1].ResetsAt = now
+	if FamilyRoomAfter(q, "gemini-4-neon-high", now.Add(-time.Minute), now) {
+		t.Fatal("a reset window cannot establish room in the family")
+	}
+	if got := q.String(); got != "agy Gemini 5h 1.0% Gemini wk 0.9% left" {
+		t.Fatalf("String = %q", got)
+	}
+}
+
+func TestBindingAtSkipsWindowsThatHaveReset(t *testing.T) {
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	q := Quota{Provider: "codex", Known: true, Windows: []Window{
+		{Label: "5h", LeftPercent: 0, ResetsAt: now.Add(-time.Minute)},
+		{Label: "wk", LeftPercent: 60, ResetsAt: now.Add(48 * time.Hour)},
+	}}
+	if win, ok := q.BindingAt(now); !ok || win.Label != "wk" {
+		t.Fatalf("BindingAt = %+v %v, want the weekly window: the 5h one reset", win, ok)
+	}
+	if win, ok := q.ModelBindingAt("gpt-5.5", now); !ok || win.Label != "wk" {
+		t.Fatalf("ModelBindingAt = %+v %v, want the weekly window", win, ok)
+	}
+	q.Windows[1].ResetsAt = now
+	if win, ok := q.BindingAt(now); ok {
+		t.Fatalf("BindingAt = %+v, want none: every window reset", win)
+	}
+}
