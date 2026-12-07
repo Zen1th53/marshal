@@ -79,7 +79,7 @@ func validWorkPayload(c Command) bool {
 // TeamOps are the provider, session and architecture actions of the Team and
 // Architecture pages. They are bound to the state they were offered for (the
 // attempt id) rather than to a run, so they work before any run exists.
-var TeamOps = []string{"team/provider.verify", "team/provider.route-around", "team/provider.signin.start", "team/session.import.request", "team/architecture.open", "team/architecture.sync", "team/telemetry.choose"}
+var TeamOps = []string{"team/provider.verify", "team/provider.route-around", "team/provider.signin.start", "team/session.import.request", "team/architecture.open", "team/architecture.sync", "team/telemetry.choose", "team/crash-reports.choose"}
 
 // IsTeamOp reports whether op is one of TeamOps.
 func IsTeamOp(op string) bool {
@@ -110,6 +110,9 @@ func validTeamPayload(c Command) bool {
 		return p.Provider == "" && p.Enabled == nil && (p.Value == "review" || p.Value == "allow")
 	case "team/telemetry.choose":
 		return p.Provider == "" && p.Enabled == nil && (p.Value == "keep" || p.Value == "off")
+	case "team/crash-reports.choose":
+		// The automatic crash report preference: always, never or ask.
+		return p.Provider == "" && p.Enabled == nil && (p.Value == "always" || p.Value == "never" || p.Value == "ask")
 	}
 	return false
 }

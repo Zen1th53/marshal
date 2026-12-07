@@ -2248,7 +2248,7 @@
   // credential is typed on this page.
   var teamLabels = {"team/provider.verify": "Recheck", "team/provider.route-around": "Route its tasks around it", "team/provider.signin.start": "Open its sign-in window", "team/session.import.request": "Load an earlier session source", "team/architecture.open": "Open the accepted architecture map (read only)"};
   function teamPayload(c, value) {
-    if (c.op === "team/telemetry.choose" || c.op === "team/architecture.sync") return {value: value};
+    if (c.op === "team/telemetry.choose" || c.op === "team/crash-reports.choose" || c.op === "team/architecture.sync") return {value: value};
     return c.op.indexOf("team/provider.") === 0 ? {provider: c.target.id} : {};
   }
   function teamButton(c, label, value) {
@@ -2271,6 +2271,11 @@
       if (c.op === "team/telemetry.choose") {
         row.appendChild(el("span", "", "Usage counts"));
         row.appendChild(teamButton(c, "Keep usage counts on", "keep")); row.appendChild(teamButton(c, "Turn them off", "off"));
+      } else if (c.op === "team/crash-reports.choose") {
+        // Anonymous crash reports: Marshal function names, version and OS
+        // only (settings help lists every field).
+        row.appendChild(el("span", "", "Crash reports"));
+        row.appendChild(teamButton(c, "Always send", "always")); row.appendChild(teamButton(c, "Never send", "never")); row.appendChild(teamButton(c, "Ask at the next crash", "ask"));
       } else {
         var what = c.op === "team/session.import.request" ? "Earlier sessions " + (++n) : c.target.id;
         row.appendChild(el("span", "", what));
@@ -2440,6 +2445,8 @@
       "team/architecture.sync": p.value === "allow" ? "Draft an architecture revision that allows the new dependencies" :
         "Draft an architecture revision for review",
       "team/telemetry.choose": p.value === "keep" ? "Keep usage counts on" : "Turn usage counts off",
+      "team/crash-reports.choose": p.value === "always" ? "Send anonymous crash reports automatically (Marshal function names, version and OS; never paths, text or code)" :
+        p.value === "never" ? "Never send crash reports" : "Ask at the next crash before sending a crash report",
       "architecture/note.add": "Save this note on " + id,
       "architecture/finding.status": "Mark this finding " + p.value,
       "settings/set": "Set " + id.replace(/-/g, " ") + " to " + p.value,

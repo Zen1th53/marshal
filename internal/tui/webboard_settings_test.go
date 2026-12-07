@@ -104,6 +104,11 @@ func TestSettingsKeepsLegacyAndUnwiredOpsOutOfDurableQueue(t *testing.T) {
 	w := NewWorkspace(st, "project", "session")
 	defer w.Close()
 	for _, cap := range w.webSettingsState().Capabilities {
+		if cap.Op == "team/crash-reports.choose" {
+			// The machine-wide crash report preference is offered in every
+			// project; its writer is the team action (crash_reports_test.go).
+			continue
+		}
 		if cap.Op != "settings/set" && cap.Op != "settings/ultra.set" {
 			t.Fatal(cap)
 		}
