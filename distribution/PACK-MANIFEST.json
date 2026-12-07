@@ -8936,8 +8936,8 @@
     },
     {
       "path": "internal/execution/tree_digest.go",
-      "sha256": "6695271aefcd5934e34d72110a47958c2e5c8a199bb5cd5ba38c3203b18c81a1",
-      "bytes": 4533
+      "sha256": "a05b3ab6f1b27a88457fb116d3fd0463f20da93e87c3bdee7fd8221de33c2b8f",
+      "bytes": 4611
     },
     {
       "path": "internal/execution/tree_digest_test.go",
