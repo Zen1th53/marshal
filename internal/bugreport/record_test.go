@@ -81,10 +81,10 @@ func TestClassifiers(t *testing.T) {
 	if got := ClassifyRecovered(value); got != "runtime.nil_map_write" {
 		t.Fatalf("nil map: %s", got)
 	}
-	if got := ClassifyRecovered("open /Users/alice/x"); got != "panic.string" {
+	if got := ClassifyRecovered("open /Users/alice/x"); got != "panic.value" {
 		t.Fatal(got)
 	}
-	if got := ClassifyRecovered(errors.New("token=abc")); got != "panic.error" {
+	if got := ClassifyRecovered(errors.New("token=abc")); got != "panic.value" {
 		t.Fatal(got)
 	}
 	if got := ClassifyRecovered(42); got != "panic.value" {

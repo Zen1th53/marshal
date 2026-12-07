@@ -86,8 +86,10 @@ type Error struct {
 	ErrorClass string
 	// ExitCode, when non-zero, is the failed child's status.
 	ExitCode int
-	Stack    []string
-	Err      error
+	// Source is where the failure was seen; empty means SourceError.
+	Source string
+	Stack  []string
+	Err    error
 }
 
 func (e *Error) Error() string { return e.Err.Error() }

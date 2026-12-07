@@ -65,17 +65,14 @@ func classifyFatalMessage(message string) string {
 	return "fatal.other"
 }
 
-// ClassifyRecovered maps a value recovered from panic to a fixed class.
+// ClassifyRecovered maps a value recovered from panic to a fixed class. It
+// agrees with what the traceback of the same panic classifies to (Go prints
+// a string, an error and other values alike), so the record a recover makes
+// and the one parsed from stderr share a signature.
 func ClassifyRecovered(value any) string {
 	var runtimeErr runtime.Error
 	if err, ok := value.(error); ok && errors.As(err, &runtimeErr) {
 		return classifyPanicMessage(runtimeErr.Error())
-	}
-	switch value.(type) {
-	case error:
-		return "panic.error"
-	case string:
-		return "panic.string"
 	}
 	return "panic.value"
 }

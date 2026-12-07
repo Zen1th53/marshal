@@ -167,8 +167,11 @@ func Collect(ctx context.Context, in Inputs) Report {
 	run("environment", func(context.Context) (func(), error) {
 		// FindBinary reads `tmux -V` once; a missing tmux is a fact, not a
 		// problem.
-		_, _ = tmux.FindBinary()
+		_, tmuxErr := tmux.FindBinary()
 		env := CurrentEnvironment()
+		if tmuxErr != nil {
+			env.TmuxVersion = ""
+		}
 		return func() { report.Env = env }, nil
 	})
 	report.Settings = normaliseSettings(in.Settings)
