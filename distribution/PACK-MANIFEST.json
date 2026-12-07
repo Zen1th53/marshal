@@ -546,8 +546,8 @@
     },
     {
       "path": "docs/features.yaml",
-      "sha256": "5590ce26ec14b66bd3e934dc1e2b1b4c56e5b57f6e707a1c375413a7666babb6",
-      "bytes": 169660
+      "sha256": "af1d9e84af4712d2ae39397f11a8152840eae1d69952c645f6feea0c8bd2c9c2",
+      "bytes": 170159
     },
     {
       "path": "docs/getting-started.md",
@@ -19221,8 +19221,8 @@
     },
     {
       "path": "internal/usage/account_test.go",
-      "sha256": "06674d6af4205eacb59468fd80c6e768b80d614d69e0a8d9fc50cc0864553c26",
-      "bytes": 16826
+      "sha256": "a7cb9262e6a26fbcc993c88541534b353e7f5f4e7c99fa98b47b462d82670f87",
+      "bytes": 17395
     },
     {
       "path": "internal/usage/agy.go",

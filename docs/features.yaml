@@ -430,13 +430,22 @@ features:
       - internal/webboard.TestEncodeLimitsAccountIdentity
       - internal/usage.TestMaskEmail
       - internal/usage.TestReadCodexAccount
+      - internal/usage.TestReadCodexAccountRejects
       - internal/usage.TestCodexHomes
+      - internal/usage.TestCodexHomesActiveOverride
       - internal/usage.TestCodexPlanPrecedence
+      - internal/usage.TestCodexRolloutPlanSurvivesStale
+      - internal/usage.TestRefreshCodexLimitsCachesPlanOnly
+      - internal/usage.TestReadCodexLimitsNoPathInAccount
       - internal/usage.TestReadClaudeAccountPlan
       - internal/usage.TestDispatchQuota
       - internal/app.TestProviderQuotaJobsOneJobPerCodexHome
+      - internal/app.TestPublishQuotaKeepsAccountIdentity
       - internal/app.TestDispatchOnlyProjections
       - internal/tui.TestLimitRowsCarryAccountIdentity
+      - internal/tui.TestDispatchReadersIgnoreExtraHomes
+      - internal/tui.TestProvidersViewShowsMaskedAccount
+      - internal/tui.TestUsageKeyChangesWithPlan
       - internal/tui.TestLimitsFrameLeaksNoSecret
     docs:
       - docs/board-and-keys.md

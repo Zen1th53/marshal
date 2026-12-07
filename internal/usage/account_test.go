@@ -98,6 +98,16 @@ func TestReadCodexAccount(t *testing.T) {
 			t.Fatalf("account holds %q: %s", leak, dump)
 		}
 	}
+	// An auth.json written before auth_mode existed: a decodable id_token
+	// and no API key is a ChatGPT sign-in.
+	legacy, _ := json.Marshal(map[string]any{"OPENAI_API_KEY": nil, "tokens": map[string]any{
+		"access_token": "tok-LEAKCHECK-a", "id_token": fakeIDToken("developer@example.com", "plus", nil)}})
+	if err := os.WriteFile(filepath.Join(home, "auth.json"), legacy, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if acct := readCodexAccount(home); !acct.SignedIn || acct.Plan != "plus" || acct.Email != "dev…@example.com" {
+		t.Fatalf("legacy account = %+v", acct)
+	}
 	// Epoch seconds are read too.
 	writeCodexAuth(t, home, "developer@example.com", "team", now.Add(time.Hour).Unix(), refreshed)
 	if acct := readCodexAccount(home); !acct.ActiveUntil.Equal(now.Add(time.Hour)) {
