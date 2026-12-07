@@ -162,6 +162,12 @@ func TestIssueLinkReadsTheFileAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	link, parsed, err := IssueLink(built.Path)
+	if !bugreport.PublicSharing {
+		if err == nil || link != "" || parsed.ID != built.Report.ID {
+			t.Fatalf("governed build: link %q, err %v", link, err)
+		}
+		return
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
