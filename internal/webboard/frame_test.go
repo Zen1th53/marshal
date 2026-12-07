@@ -106,6 +106,8 @@ var excluded = map[string]bool{
 	"Inbox.Refs":    true,
 	// The terminal home's own: the page is the Web Board.
 	"Board.Web": true,
+	// The Marshal’s home line is terminal-only. The browser gets staleness on Limits.
+	"Marshal.LimitsStale": true,
 }
 
 // Every vm field is either sent (a wire field of the same name) or listed in

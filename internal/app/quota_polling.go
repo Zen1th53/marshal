@@ -95,7 +95,7 @@ func providerQuotaJobsIn(root, userHome string) []QuotaJob {
 				// its sign-in) is read only: app-server never starts there.
 				if h.Refresh {
 					codexJob.Refresh = func(ctx context.Context, now time.Time) (bool, error) {
-						return usage.RefreshCodexLimits(ctx, h.Dir, now)
+						return usage.RefreshCodexLimitsWithStatus(ctx, h.Dir, now)
 					}
 				}
 				jobs = append(jobs, codexJob)
@@ -140,39 +140,61 @@ func (s *PollingService) runQuotaPoller(ctx context.Context, index int, job Quot
 		case <-next.C:
 			next.Reset(job.Every)
 			s.readQuota(ctx, index, job)
-		case <-s.kicks[index]:
-			// Refresh and periodic reads share one account's poller. A
-			// throttled refresh leaves the periodic schedule alone.
-			if s.refreshQuota(ctx, job) {
+		case reply := <-s.kicks[index]:
+			// A throttled refresh leaves the periodic schedule alone.
+			result := s.refreshQuota(ctx, job)
+			reply <- result
+			if result.Changed {
 				s.readQuota(ctx, index, job)
 			}
 		}
 	}
 }
 
+// LimitRefresh describes a request for one provider account. Its result
+// is buffered so the poller can complete even after the caller leaves.
+type LimitRefresh struct {
+	Label  string
+	Result <-chan LimitRefreshResult
+}
+
+type LimitRefreshResult struct {
+	Changed bool
+	Queued  bool
+	Err     error
+}
+
 // RefreshLimits asks every account with a refresh-only read (Codex's
-// app-server) to run it now. It returns at once; a refresh already asked
-// for and not yet run is not asked twice.
-func (s *PollingService) RefreshLimits() {
+// app-server) to run it now and returns immediately.
+func (s *PollingService) RefreshLimits() []LimitRefresh {
 	if s == nil {
-		return
+		return nil
 	}
+	var requested []LimitRefresh
 	for i, job := range s.quotaJobs {
 		if job.Refresh == nil {
 			continue
 		}
+		label := job.Label
+		if label == "" {
+			label = job.Provider
+		}
+		reply := make(chan LimitRefreshResult, 1)
+		requested = append(requested, LimitRefresh{Label: label, Result: reply})
 		select {
-		case s.kicks[i] <- struct{}{}:
+		case s.kicks[i] <- reply:
 		default:
+			reply <- LimitRefreshResult{Queued: true}
 		}
 	}
+	return requested
 }
 
-func (s *PollingService) refreshQuota(ctx context.Context, job QuotaJob) bool {
+func (s *PollingService) refreshQuota(ctx context.Context, job QuotaJob) LimitRefreshResult {
 	refreshCtx, cancel := context.WithTimeout(ctx, codexRefreshTimeout)
 	defer cancel()
-	changed, _ := job.Refresh(refreshCtx, s.now())
-	return changed
+	changed, err := job.Refresh(refreshCtx, s.now())
+	return LimitRefreshResult{Changed: changed, Err: err}
 }
 
 func (s *PollingService) readQuota(ctx context.Context, index int, job QuotaJob) {
@@ -255,7 +277,7 @@ func (s *PollingService) publishQuota(index int, job QuotaJob, next usage.Quota,
 func quotaState(reason string) bool {
 	switch reason {
 	case usage.NotExposed, usage.ReasonNotSignedIn, usage.ReasonReset, usage.ReasonNoFile,
-		usage.ReasonNotReported, usage.ReasonStale:
+		usage.ReasonNotReported, usage.ReasonStale, usage.ReasonDisabled:
 		return true
 	}
 	return false
@@ -281,6 +303,9 @@ func expireWindows(q *usage.Quota, now time.Time) {
 		q.Known, q.Stale = false, false
 		if q.Reason == "" {
 			q.Reason = usage.ReasonReset
+			if slices.ContainsFunc(q.Windows, func(w usage.Window) bool { return w.Disabled }) {
+				q.Reason = usage.ReasonDisabled
+			}
 		}
 	}
 }

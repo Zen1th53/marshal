@@ -100,7 +100,7 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 		case !v.vitals.read:
 			full := mk + v.fg("dim", p+" "+ellip)
 			left = append(left, vitalsLeft{"limit:" + p, full, full, mk + v.fg("dim", ellip), true, 0})
-		case !known && found && len(q.Offer) > 0:
+		case !known && found && len(q.Offer) > 0 && q.Reason != usage.ReasonDisabled:
 			text, short, colour := offerText(q)
 			if colour == "" {
 				colour = "dim"
@@ -109,7 +109,9 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 			left = append(left, vitalsLeft{"limit:" + p, full, full, mk + v.fg(colour, short), false, 0})
 		case !known:
 			status := p + " " + limitUnknown
-			if p == "opencode" && q.Reason == usage.NotExposed {
+			if p == "opencode" {
+				status = usage.OpencodeLimitsNotExposed
+			} else if q.Reason == usage.ReasonDisabled {
 				status = limitReason(q)
 			}
 			short := "?"

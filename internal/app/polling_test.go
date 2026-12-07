@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -224,7 +225,11 @@ func TestProviderQuotaJobsUseConfiguredCodexHomeAndReadOnlyQuota(t *testing.T) {
 	t.Setenv("PATH", bin)
 	t.Setenv("CODEX_HOME", "selected-codex")
 	t.Setenv("MARSHAL_NO_USAGE_PROBES", "")
-	t.Setenv("EXPECTED_CODEX_HOME", filepath.Join(root, "selected-codex"))
+	canonicalRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("EXPECTED_CODEX_HOME", filepath.Join(canonicalRoot, "selected-codex"))
 	binary := `#!/bin/sh
 set -eu
 [ "$1" = app-server ] && [ "$CODEX_HOME" = "$EXPECTED_CODEX_HOME" ]
@@ -253,6 +258,11 @@ printf '%s\n' '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":35,"wind
 			}
 			if _, err := job.Refresh(t.Context(), now); err != nil {
 				t.Fatal(err)
+			}
+			changed, err := job.Refresh(t.Context(), now.Add(time.Second))
+			throttled, ok := errors.AsType[*usage.CodexLimitsCooldown](err)
+			if changed || !ok || !throttled.NextRead.Equal(now.Add(usage.CodexAppServerEvery)) {
+				t.Fatalf("refresh during cooldown: changed=%t error=%v", changed, err)
 			}
 			quota := job.Read(t.Context(), now)
 			if !quota.Known || quota.From != "codex app-server" || len(quota.Windows) != 1 || quota.Windows[0].LeftPercent != 65 {

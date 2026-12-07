@@ -146,6 +146,7 @@ type Marshal struct {
 	ContextWindow int
 	Limit5hPct    int // -1 unknown; percent left
 	WeeklyPct     int // -1 unknown; percent left
+	LimitsStale   bool
 	ChatBound     bool
 	InputClear    bool
 	// InputKnown is set once the chat's input box was looked at; until

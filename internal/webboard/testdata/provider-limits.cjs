@@ -17,7 +17,17 @@ class Element {
 const header = new Element();
 const start = Date.parse('2026-12-01T12:00:00Z');
 let now = start;
+const refreshNote = new Element();
+let actions = 0;
 const context = vm.createContext({
+  auth: () => ({}),
+  setText: (id, value) => { assert.equal(id, 'team-refresh-note'); refreshNote.textContent = value; },
+  fetch: async (url, opts) => {
+    assert.equal(url, '/api/act');
+    assert.equal(opts.body, '{"action":"refresh-limits"}');
+    actions++;
+    return { ok: true, json: async () => ({status: 'done', text: '~/.codex: throttled. Next read allowed Dec 1, 12:05.'}) };
+  },
   Date: class extends Date { static now() { return now; } },
   $: () => header,
   clear: node => { node.children = []; return node; },
@@ -38,6 +48,11 @@ vm.runInContext(js.slice(js.indexOf('  var windowName'), js.indexOf('  function 
 const text = node => node.hidden ? '' : [node.textContent, ...node.children.map(text)].join(' ');
 const at = seconds => new Date(start + seconds * 1000).toISOString();
 assert.equal(context.percentLeftText(100 - 99.7), '0.3% left');
+assert.equal(context.percentLeftText(0), '0% left');
+assert.equal(context.percentLeftText(3), '3% left');
+const nearReset = context.limitRows({rows: [{window: '5h', percentLeft: 0, resetsAt: at(115 * 60)}]}, 'codex');
+context.tickLimits(start);
+assert.match(text(nearReset), /0% left.*Resets in 2h$/);
 const codex = {provider: 'codex', account: 'work', from: 'codex app-server', asOf: at(-1798), readAt: at(0), freshForSec: 1800, rows: [
   {label: 'Daily', percentLeft: 0, exactLeft: 0.9, resetsAt: at(4), durationSec: 86400},
   {label: 'Weekly', percentLeft: 27, exactLeft: 27.4, resetsAt: at(900)}
@@ -52,7 +67,7 @@ context.renderHeaderLimits({limits: [codex, secondAccount, opencode]});
 assert.match(fs.readFileSync('page/index.html', 'utf8'), /<header[\s\S]*id="t-limits"[\s\S]*<\/header>/);
 assert.match(text(card), /Account work.*codex app-server.*Daily.*0\.9% left.*bar 0\.9.*Resets in 4s.*updated 1798s ago.*Window 1d/);
 assert.match(text(card), /Weekly.*27% left/);
-assert.match(text(header), /codex 0\.9% left.*opencode Not exposed/);
+assert.match(text(header), /codex 0\.9% left.*opencode Limits not exposed by opencode/);
 assert.match(text(facts), /Installed Yes · 1\.2\.3 Signed in No Limits readable Yes Verified Harness profile current/);
 assert.match(text(context.limitRows(opencode, 'opencode')), /Limits not exposed by opencode/);
 
@@ -127,3 +142,9 @@ assert.match(text(extraFailed), /Limits readable Unknown/);
 const dispatchFailed = context.teamProviderFacts({provider: 'codex'}, [homeA, {...unread, err: 'Codex did not respond'}]);
 context.tickLimits(start);
 assert.match(text(dispatchFailed), /Limits readable Read failed/);
+
+vm.runInContext(js.slice(js.indexOf('  var teamLimitsAsked'), js.indexOf('  function render(f)')), context);
+context.refreshLimits(true).then(() => {
+  assert.equal(actions, 1);
+  assert.match(refreshNote.textContent, /~\/.codex: throttled\. Next read allowed Dec 1, 12:05/);
+}).catch(err => { console.error(err); process.exitCode = 1; });

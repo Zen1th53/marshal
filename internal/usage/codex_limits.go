@@ -23,6 +23,13 @@ const CodexAppServerEvery = 5 * time.Minute
 // running, in this process or another; no second read is started.
 var ErrCodexLimitsBusy = errors.New("Another Marshal process is reading this Codex home's limits")
 
+// CodexLimitsCooldown reports when another read of this home is allowed.
+type CodexLimitsCooldown struct {
+	NextRead time.Time
+}
+
+func (*CodexLimitsCooldown) Error() string { return "Codex limits refresh throttled" }
+
 // codexFetch and codexLimitsDir are replaced in tests, so no test runs codex
 // or writes the user's cache.
 var (
@@ -46,6 +53,7 @@ type codexLimitsRecord struct {
 	Windows    []Window             `json:"windows,omitempty"`
 	BucketAsOf map[string]time.Time `json:"bucketAsOf,omitempty"`
 	Plan       string               `json:"plan,omitempty"`
+	PlanAsOf   time.Time            `json:"planAsOf,omitzero"`
 }
 
 // ReadCodexLimits reads the session logs and cached app-server reports for
@@ -62,7 +70,14 @@ func ReadCodexLimits(now time.Time, codexHome string) Quota {
 	q, logs := readCodexReports(now, filepath.Join(home, "sessions"))
 	rollout := planCand{q.Plan, q.PlanAsOf}
 	rec := readCodexLimitsRecord(home)
-	server := planCand{rec.Plan, rec.AsOf}
+	var server planCand
+	if rec.Plan != "" {
+		at := rec.PlanAsOf
+		if at.IsZero() {
+			at = rec.AsOf // Older records dated the plan and figures together.
+		}
+		server = planCand{rec.Plan, at}
+	}
 	q = mergeCodexLimits(q, logs, rec, now)
 	acct := readCodexAccount(home)
 	token := planCand{acct.Plan, acct.PlanAt}
@@ -182,6 +197,16 @@ func (r *codexLimitsRecord) update(windows []Window, now time.Time) {
 // on request. The return flag indicates a changed cache, including a failed
 // read that was recorded. Recording the attempt first throttles failures too.
 func RefreshCodexLimits(ctx context.Context, codexHome string, now time.Time) (bool, error) {
+	changed, err := RefreshCodexLimitsWithStatus(ctx, codexHome, now)
+	if _, throttled := errors.AsType[*CodexLimitsCooldown](err); throttled {
+		return false, nil
+	}
+	return changed, err
+}
+
+// RefreshCodexLimitsWithStatus also returns a CodexLimitsCooldown when the
+// attempt stamp prevents a read of this home.
+func RefreshCodexLimitsWithStatus(ctx context.Context, codexHome string, now time.Time) (bool, error) {
 	if os.Getenv("MARSHAL_NO_USAGE_PROBES") != "" {
 		return false, nil
 	}
@@ -220,13 +245,19 @@ func RefreshCodexLimits(ctx context.Context, codexHome string, now time.Time) (b
 		refresh.record.Err = err.Error()
 	} else {
 		windows, _, _ := result.windows(now)
+		plan := result.plan()
+		if plan != "" {
+			refresh.record.Plan, refresh.record.PlanAsOf = plan, now
+		}
 		if len(windows) == 0 {
 			err = errors.New("Codex app-server did not report valid quota windows")
 			refresh.record.Err = err.Error()
 		} else {
 			refresh.record.Err = ""
 			refresh.record.update(windows, now)
-			refresh.record.Plan = result.plan()
+			if plan == "" {
+				refresh.record.Plan, refresh.record.PlanAsOf = "", time.Time{}
+			}
 		}
 	}
 	saved := make(chan error, 1)
@@ -289,7 +320,10 @@ func prepareCodexRefresh(ctx context.Context, codexHome string, now time.Time) (
 			err = refresh.save()
 		}
 		refresh.close()
-		return nil, err
+		if err != nil {
+			return nil, err
+		}
+		return nil, &CodexLimitsCooldown{NextRead: rec.AttemptAt.Add(CodexAppServerEvery)}
 	}
 	if err := ctx.Err(); err != nil {
 		refresh.close()

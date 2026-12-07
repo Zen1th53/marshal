@@ -1651,7 +1651,7 @@
   }
   function percentLeftText(pct) {
     if (pct > 0 && pct < 0.05) return "<0.1% left";
-    return (pct < 10 ? pct.toFixed(1) : Math.floor(pct)) + "% left";
+    return (pct < 10 && !Number.isInteger(pct) ? pct.toFixed(1) : Math.floor(pct)) + "% left";
   }
   function limitLabel(row) {
     return row.label || [row.family, windowName[row.window] || row.window].filter(Boolean).join(" · ") || "Usage window";
@@ -1661,6 +1661,13 @@
     var minutes = Math.floor(seconds / 60) % 60, left = seconds % 60;
     return (days ? days + "d " : "") + (days || hours ? hours + "h " : "") +
       (days || hours || minutes ? minutes + "m " : "") + left + "s";
+  }
+  // Match the terminal strip's rounded time to reset.
+  function resetIn(seconds) {
+    if (Math.round(seconds) < 60) return Math.max(1, Math.round(seconds)) + "s";
+    if (Math.round(seconds / 60) < 60) return Math.round(seconds / 60) + "m";
+    if (Math.round(seconds / 3600) < 24) return Math.round(seconds / 3600) + "h";
+    return Math.round(seconds / 86400) + "d";
   }
   function quotaStale(quota, now) {
     var asOf = Date.parse(quota.asOf);
@@ -1717,7 +1724,7 @@
       headerLimitClocks.push(function (now) {
         var best = tightestLimit([main], now);
         var stale = best ? best.expired || quotaStale(best.quota, now) : quotaStale(main, now);
-        var words = best ? percentLeftText(best.pct) : provider === "opencode" ? "Not exposed" : "Limits unknown";
+        var words = best ? percentLeftText(best.pct) : provider === "opencode" ? limitsNotExposed : "Limits unknown";
         figure.textContent = words + (stale ? " · Stale" : "");
         figure.className = "num " + (stale ? "tone-warn" : best ? toneClass(leftTone(best.pct)) : "muted");
         cell.title = provider === "opencode" && !best ? limitsNotExposed : accounts.map(function (quota) {
@@ -1739,7 +1746,7 @@
     var info = el("p", "quota-info muted");
     var account = accountText(quota) || (quota.account ? "Account " + quota.account : "");
     if (account) info.appendChild(el("span", "", account));
-    if (quota.from) info.appendChild(el("span", "", quota.from));
+    if (quota.from && who !== "opencode") info.appendChild(el("span", "", quota.from));
     var stale = el("span");
     chip(stale, "Stale", "warn");
     stale.hidden = true;
@@ -1782,7 +1789,7 @@
       ul.appendChild(li);
       if (reset || age) teamLimitClocks.push(function (now) {
         var expired = limitExpired(r, now);
-        if (reset) reset.textContent = expired ? "Reset time passed" : "Resets in " + limitCountdown(Math.ceil((resetAt - now) / 1000));
+        if (reset) reset.textContent = expired ? "Reset time passed" : "Resets in " + resetIn((resetAt - now) / 1000);
         if (age) age.textContent = "updated " + Math.max(0, Math.floor((now - observedAt) / 1000)) + "s ago";
         li.classList.toggle("quota-stale", expired || quotaStale(quota, now));
       });
@@ -2812,7 +2819,7 @@
     return fetch("/api/act", {method: "POST", headers: headers, credentials: "omit", cache: "no-store",
       body: JSON.stringify({action: "refresh-limits"})}).then(function (r) {
       return r.json().then(function (res) {
-        if (byHand) setText("team-refresh-note", r.ok ? "Asked. Codex is read at most every 5 minutes; new figures show within seconds." : (res.text || "The refresh was refused."));
+        if (byHand) setText("team-refresh-note", res.text || (r.ok ? "Limits refresh requested." : "The refresh was refused."));
       });
     }).catch(function () { if (byHand) setText("team-refresh-note", "The Board is not answering."); });
   }

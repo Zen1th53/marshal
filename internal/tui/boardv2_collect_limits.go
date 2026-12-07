@@ -1,9 +1,10 @@
 package tui
 
 import (
+	"time"
+
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/usage"
-	"time"
 )
 
 // buildV2Limits is every provider's limits as rows, one per model family and
@@ -73,7 +74,9 @@ func limitRows(q usage.Quota, read bool) []vm.LimitRow {
 		}
 		row := vm.LimitRow{Family: family, Window: usage.KindName(kind), PercentLeft: -1, ObservedAt: observed, Source: usage.SourceNotReported,
 			Label: win.Label, Duration: win.Duration}
-		if q.Known && reportedLimitWindow(win) {
+		if win.Disabled {
+			row.Source = usage.ReasonDisabled
+		} else if q.Known && reportedLimitWindow(win) {
 			row.PercentLeft, row.ResetsAt, row.Source = usageLeft(win), win.ResetsAt, firstNonEmpty(win.From, q.Source())
 			row.ExactLeft = &win.LeftPercent
 		} else if !q.Known {

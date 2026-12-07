@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/store"
@@ -78,7 +79,7 @@ func TestSettingsReadDoesNotBlockCloseOrActAdmission(t *testing.T) {
 	requestDone := make(chan *httptest.ResponseRecorder, 1)
 	go func() { requestDone <- h.send(req, "http://"+h.s.addr) }()
 	<-entered
-	h.s.ConfigureLimitsRefresh(func() {})
+	h.s.ConfigureLimitsRefresh(func() []app.LimitRefresh { return nil })
 	q := httptest.NewRequest("POST", "http://"+h.s.addr+"/api/act", bytes.NewBufferString(`{"action":"refresh-limits"}`))
 	q.Header.Set("Authorization", "Bearer "+h.s.token)
 	q.Header.Set("Origin", "http://"+h.s.addr)
@@ -147,7 +148,7 @@ func (b *pausedActionBody) Read(p []byte) (int, error) {
 func TestLimitsRefreshRechecksRevokedBearerAfterBodyRead(t *testing.T) {
 	s := newOfflineSettingsHarness(t).s
 	queued := false
-	s.ConfigureLimitsRefresh(func() { queued = true })
+	s.ConfigureLimitsRefresh(func() []app.LimitRefresh { queued = true; return nil })
 	origin := "http://" + s.addr
 	entered, resume := make(chan struct{}), make(chan struct{})
 	body := &pausedActionBody{Reader: bytes.NewBufferString(`{"action":"refresh-limits"}`), entered: entered, resume: resume}

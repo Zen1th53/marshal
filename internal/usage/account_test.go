@@ -299,6 +299,34 @@ func TestCodexPlanPrecedence(t *testing.T) {
 	})
 }
 
+func TestCodexAppServerPlanIsIndependentOfWindows(t *testing.T) {
+	team := "team"
+	first := now.Add(-CodexAppServerEvery)
+	fakeCodexLimits(t, func(_ context.Context, _ string) (codexRateLimitsResponse, error) {
+		return codexResponse(20, now.Add(time.Hour)), nil
+	})
+	home := t.TempDir()
+	tokenAt := first.Add(-time.Minute)
+	writeCodexAuth(t, home, "developer@example.com", "plus", nil, tokenAt)
+	if _, err := RefreshCodexLimits(t.Context(), home, first); err != nil {
+		t.Fatal(err)
+	}
+	q := ReadCodexLimits(now, home)
+	if q.Plan != "Plus" || !q.PlanAsOf.Equal(tokenAt) {
+		t.Fatalf("windows-only app-server reply displaced the token plan: %+v", q)
+	}
+	codexFetch = func(context.Context, string) (codexRateLimitsResponse, error) {
+		return codexRateLimitsResponse{RateLimits: &codexRateLimitSnapshot{PlanType: &team}}, nil
+	}
+	if changed, err := RefreshCodexLimits(t.Context(), home, now); !changed || err == nil {
+		t.Fatalf("plan-only refresh changed=%v, error=%v, want a recorded quota failure", changed, err)
+	}
+	q = ReadCodexLimits(now, home)
+	if q.Plan != "Team" || !q.PlanAsOf.Equal(now) || !q.AsOf.Equal(first) || !q.Known || !q.Stale {
+		t.Fatalf("plan-only app-server reply changed the age or lost figures: %+v", q)
+	}
+}
+
 func TestCodexRolloutPlanSurvivesStale(t *testing.T) {
 	dir := t.TempDir()
 	at := now.Add(-48 * time.Hour)

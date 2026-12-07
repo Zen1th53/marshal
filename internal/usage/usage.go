@@ -17,6 +17,8 @@ type Window struct {
 	Label       string
 	LeftPercent float64
 	ResetsAt    time.Time
+	// Disabled is an explicit provider state without a percentage or reset time.
+	Disabled bool `json:",omitempty"`
 	// Duration is the window's length when the provider states it (Codex:
 	// windowDurationMins); zero when it does not.
 	Duration time.Duration
@@ -35,7 +37,7 @@ type Window struct {
 }
 
 // Known reports whether the window's percent can be shown.
-func (w Window) Known() bool { return !w.ResetsAt.IsZero() }
+func (w Window) Known() bool { return !w.Disabled && !w.ResetsAt.IsZero() }
 
 // UsedShown is whole percent used for callers that take an integer. Only
 // a spent window returns 100, even when less than 1 percent remains.
@@ -50,8 +52,8 @@ func (w Window) UsedShown() int {
 func (w Window) LeftShown() string {
 	left := min(100, max(0, w.LeftPercent))
 	switch {
-	case left == 0:
-		return "0"
+	case left == math.Trunc(left):
+		return strconv.FormatFloat(left, 'f', 0, 64)
 	case left < 0.05:
 		return "<0.1"
 	case left < 10:
@@ -180,8 +182,6 @@ func readClaudeWithEvents(now time.Time, file, events string) Quota {
 	q := readClaude(now, file)
 	ev, ok := readClaudeEvents(now, events)
 	if ok && (!q.Known || ev.AsOf.After(q.AsOf)) {
-		q = ev
-	} else if !q.Known && ev.Reason == ReasonReset {
 		q = ev
 	}
 	q.Email, q.Plan, q.PlanAsOf = readClaudeAccount(file)

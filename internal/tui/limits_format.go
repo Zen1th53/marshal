@@ -2,7 +2,6 @@ package tui
 
 import (
 	"fmt"
-	"math"
 	"strings"
 	"time"
 
@@ -23,20 +22,22 @@ func limitBar(pct int, unicode bool) string {
 	return strings.Repeat("=", n) + strings.Repeat("-", 3-n)
 }
 
-// resetIn is how long until a reset, in its largest whole unit:
-// "45m", "3h", "4d"; never "0h".
+// resetIn rounds to the nearest second, minute, hour or day, promoting
+// the unit when rounding reaches the next one. The Web Board matches it.
 func resetIn(d time.Duration) string {
 	if d <= 0 {
 		return "now"
 	}
-	m := int(math.Ceil(float64(d) / float64(time.Minute)))
-	if m < 60 {
-		return fmt.Sprintf("%dm", m)
+	switch {
+	case d.Round(time.Second) < time.Minute:
+		return fmt.Sprintf("%ds", max(1, d.Round(time.Second)/time.Second))
+	case d.Round(time.Minute) < time.Hour:
+		return fmt.Sprintf("%dm", d.Round(time.Minute)/time.Minute)
+	case d.Round(time.Hour) < 24*time.Hour:
+		return fmt.Sprintf("%dh", d.Round(time.Hour)/time.Hour)
+	default:
+		return fmt.Sprintf("%dd", d.Round(24*time.Hour)/(24*time.Hour))
 	}
-	if d < 24*time.Hour {
-		return fmt.Sprintf("%dh", max(1, int(d.Hours())))
-	}
-	return fmt.Sprintf("%dd", int(d.Hours()/24))
 }
 
 // limitFigure is a known quota's binding window as "58% left ·4d", or
@@ -113,13 +114,7 @@ func quotaStale(q usage.Quota, now time.Time) bool {
 }
 
 func limitPercent(left float64) string {
-	if left > 0 && left < 0.05 {
-		return "<0.1%"
-	}
-	if left < 10 {
-		return fmt.Sprintf("%.1f%%", left)
-	}
-	return fmt.Sprintf("%.0f%%", math.Floor(left))
+	return (usage.Window{LeftPercent: left}).LeftShown() + "%"
 }
 
 func limitAge(q usage.Quota, now time.Time) string {
@@ -166,10 +161,15 @@ func limitReason(q usage.Quota) string {
 	switch q.Reason {
 	case usage.NotExposed:
 		if p == "opencode" {
-			return "Limits not exposed by opencode"
+			return usage.OpencodeLimitsNotExposed
 		}
 		return p + " does not write its usage limits where Marshal can read them"
+	case usage.ReasonDisabled:
+		return "agy limits disabled"
 	case usage.ReasonNoFile, usage.ReasonNotReported:
+		if p == "claude" {
+			return usage.ClaudeLimitsNotReported
+		}
 		return p + " has not reported its usage limits on this machine yet"
 	case usage.ReasonStale:
 		return p + "'s last usage report is more than a day old"

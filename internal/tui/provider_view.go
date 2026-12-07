@@ -154,7 +154,16 @@ func (v boardVisual) providerLines(m providerPaint, w int) ([]string, int) {
 	c := providerColumns(w)
 	cell := func(s string, n int) string { return PadCell(s, n) }
 	row := func(dot, prov, model, verified, lanes, limit, resets, state string) string {
-		return strings.Join([]string{cell(dot, 1), cell(prov, c.prov), cell(model, c.model), cell(verified, c.verified), fmt.Sprintf("%*s", c.lanes, lanes), cell(limit, c.limit), cell(resets, c.resets), cell(state, c.state)}, " ")
+		limitCells := cell(limit, c.limit) + " " + cell(resets, c.resets)
+		stateWidth := c.state
+		if resets == "" {
+			width := c.limit + 1 + c.resets
+			extra := min(max(0, VisibleLen(limit)-width), c.state-5)
+			limitCells = cell(limit, width+extra)
+			stateWidth -= extra
+		}
+		return strings.Join([]string{cell(dot, 1), cell(prov, c.prov), cell(model, c.model), cell(verified, c.verified),
+			fmt.Sprintf("%*s", c.lanes, lanes), limitCells, cell(state, stateWidth)}, " ")
 	}
 	out = append(out, v.fg("dim", PadCell(row("", "provider", "model", "verified", "lanes", "limit", "resets", "state"), w)))
 	rows := s.rows()
@@ -199,6 +208,10 @@ func (v boardVisual) providerLines(m providerPaint, w int) ([]string, int) {
 			if !win.ResetsAt.After(v.now) {
 				resets = "reset time passed"
 			}
+		case q.Provider == "opencode" && q.Reason == usage.NotExposed, q.Provider == "claude" && q.Source() == usage.ClaudeLimitsNotReported:
+			limit, resets = v.fg("dim", limitReason(q)), ""
+		case q.Reason == usage.ReasonDisabled:
+			limit = v.fg("dim", usage.ReasonDisabled)
 		case q.Err != "":
 			limit = v.fg("dim", limitUnknown+" · Stale")
 		case st == "limit":
@@ -275,6 +288,11 @@ func (v boardVisual) providerLines(m providerPaint, w int) ([]string, int) {
 			note += "."
 		} else {
 			note += " usage limits have not been read in this session."
+		}
+	}
+	for _, win := range q.Windows {
+		if win.Disabled {
+			note += " " + cleanBoard(win.Label) + " disabled."
 		}
 	}
 	if q.Err != "" {

@@ -273,6 +273,7 @@ func buildV2Marshal(in v2MarshalIn) vm.Marshal {
 	}
 	m.Limit5hPct, _ = windowLeft(q, "5h", in.Now)
 	m.WeeklyPct, _ = windowLeft(q, "wk", in.Now)
+	m.LimitsStale = quotaStale(q, in.Now)
 	m.Doing = v2Doing(in)
 	return m
 }
