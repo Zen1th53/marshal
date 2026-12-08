@@ -148,7 +148,7 @@ func TestPlanViewContent(t *testing.T) {
 		"plan v2 approved 13:41 · 12 tasks",
 		"read 4s ago · every 10 s while open",
 		"level 0         level 1         level 2         level 3",
-		"T-018 memory candidates",
+		"T-018  memory candidates",
 		"needs          T-009",
 		"unblocks       T-019, T-020",
 		"scope          internal/app/memory_candidates*.go",
@@ -290,7 +290,7 @@ func TestPlanViewKeys(t *testing.T) {
 	}
 	th := NewTheme(ThemeNoColor, true, true)
 	frame, _, _ := w.boardFrame(w.state, th, nil, 120, 40)
-	if text := strings.Join(frame, "\n"); !strings.Contains(text, "PLAN") || !strings.Contains(text, "T-023 npm broker") {
+	if text := strings.Join(frame, "\n"); !strings.Contains(text, "PLAN") || !strings.Contains(text, "T-023  npm broker") {
 		t.Fatalf("live frame:\n%s", text)
 	}
 	press('1')

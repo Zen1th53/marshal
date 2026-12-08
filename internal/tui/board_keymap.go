@@ -483,16 +483,6 @@ func (v boardVisual) helpHides(k boardKey) bool {
 // boardHelpRows is the keymap as help lines, group by group, in columns
 // of w cells, and the mouse's click targets after it.
 func (v boardVisual) boardHelpRows(w int) [][]helpLine {
-	// The key column is as wide as the longest key a column can spare, so
-	// every description starts at one cell; a narrow column keeps 11.
-	keyW := 11
-	if w >= 50 {
-		for _, k := range boardKeymap {
-			if !v.helpHides(k) {
-				keyW = max(keyW, min(16, VisibleLen(k.Keys)))
-			}
-		}
-	}
 	var groups [][]helpLine
 	group := ""
 	for _, k := range boardKeymap {
@@ -514,11 +504,11 @@ func (v boardVisual) boardHelpRows(w int) [][]helpLine {
 		}
 		// PadRight pads the common keys to a column but never clips a wider
 		// entry ("space  Ctrl+K"), so every key still shows in full.
-		*g = append(*g, helpLine{text: PadCell(" "+v.strong(PadRight(k.Keys, keyW))+" "+k.What, w), id: id})
+		*g = append(*g, helpLine{text: PadCell(" "+v.strong(PadRight(k.Keys, 11))+" "+k.What, w), id: id})
 	}
 	mouse := []helpLine{{text: v.strong("MOUSE") + v.fg("dim", " left click; never decides")}}
 	for _, m := range boardMouseHelp {
-		mouse = append(mouse, helpLine{text: PadCell(" "+v.strong(PadCell(m.Where, max(14, keyW)))+" "+m.What, w)})
+		mouse = append(mouse, helpLine{text: PadCell(" "+v.strong(PadCell(m.Where, 14))+" "+m.What, w)})
 	}
 	return append(groups, mouse)
 }
@@ -529,7 +519,7 @@ func (v boardVisual) boardHelpRows(w int) [][]helpLine {
 // click regions of the clickable key lines, placed box-relative (row 0 is
 // the box's top border, column 0 its left border) for the paint to offset.
 func (v boardVisual) helpOverlay(w, h, scroll int) ([]string, int, []boardHit) {
-	inner := max(1, w-4-2*boxInset(w))
+	inner := max(1, w-4-boxInset(w))
 	cols := 1
 	if inner >= 86 {
 		cols = 2

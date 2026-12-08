@@ -263,7 +263,7 @@ func (v boardVisual) bold(s string) string {
 // replaces the literal white, so it reads on any background.
 func (v boardVisual) strong(s string) string { return v.bold(s) }
 
-// boxInset is the blank cells kept at each side of a floating box, so it
+// boxInset is the blank cells kept at the left of a floating box, so it
 // never touches the pane divider.
 func boxInset(w int) int {
 	if w >= 12 {
@@ -275,7 +275,7 @@ func boxInset(w int) int {
 // box is a floating box w cells wide and h rows high: faint rounded lines,
 // the title strong in the top line, the hint dim in the bottom line. body
 // fills it from the top; foot stands on the rows just above the bottom
-// line. A blank cell is kept at each side (boxInset), and the glyphs fall
+// line. A blank cell is kept at the left (boxInset), and the glyphs fall
 // back to ASCII in a theme without Unicode.
 func (v boardVisual) box(title string, body, foot []string, hint string, w, h int) []string {
 	th := v.theme
@@ -284,13 +284,13 @@ func (v boardVisual) box(title string, body, foot []string, hint string, w, h in
 	}
 	in := boxInset(w)
 	pad := strings.Repeat(" ", in)
-	bw := w - 2*in
+	bw := w - in
 	inner := max(1, bw-4)
 	vert := v.fg("faint", th.BoxVert)
-	row := func(s string) string { return pad + vert + " " + PadCell(s, inner) + " " + vert + pad }
+	row := func(s string) string { return pad + vert + " " + PadCell(s, inner) + " " + vert }
 	title = Truncate(title, max(0, bw-4))
 	hint = Truncate(hint, max(0, bw-6))
-	out := []string{pad + v.fg("faint", th.BoxTopLeft+th.BoxHoriz) + v.strong(title) + v.fg("faint", strings.Repeat(th.BoxHoriz, max(0, bw-3-VisibleLen(title)))+th.BoxTopRight) + pad}
+	out := []string{pad + v.fg("faint", th.BoxTopLeft+th.BoxHoriz) + v.strong(title) + v.fg("faint", strings.Repeat(th.BoxHoriz, max(0, bw-3-VisibleLen(title)))+th.BoxTopRight)}
 	for _, l := range body {
 		out = append(out, row(l))
 	}
@@ -300,7 +300,7 @@ func (v boardVisual) box(title string, body, foot []string, hint string, w, h in
 	for _, l := range foot {
 		out = append(out, row(l))
 	}
-	out = append(out, pad+v.fg("faint", th.BoxBottomLeft+th.BoxHoriz)+v.fg("dim", " "+hint+" ")+v.fg("faint", strings.Repeat(th.BoxHoriz, max(0, bw-5-VisibleLen(hint)))+th.BoxBottomRight)+pad)
+	out = append(out, pad+v.fg("faint", th.BoxBottomLeft+th.BoxHoriz)+v.fg("dim", " "+hint+" ")+v.fg("faint", strings.Repeat(th.BoxHoriz, max(0, bw-5-VisibleLen(hint)))+th.BoxBottomRight))
 	for i := range out {
 		out[i] = PadCell(out[i], w)
 	}

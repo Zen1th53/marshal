@@ -5,5 +5,5 @@
 |   a       open the architecture        Ctrl+X  stop all workers          ||
 |   y       retry or continue            l       limits and workers        ||
 |   m       change model or provider     ?       help                      ||
-|   -- 39 more . type a word, e.g. "retry", "budget", "telemetry"          ||
+|   39 more . type a word, e.g. "retry", "budget", "telemetry"             ||
 +- Enter run . Up/Dn choose . type to filter . Esc close ------------------+|

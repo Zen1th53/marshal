@@ -128,7 +128,7 @@ func TestVerifyViewGoldens(t *testing.T) {
 				}
 			}
 			plain := StripANSI(got)
-			for _, want := range []string{"VERIFY", "T-009", "T-020", "T-033", "3/4", "CLAIMS · T-020", "UNSUPPORTED", "restore keeps tags", "return unsupported claims"} {
+			for _, want := range []string{"VERIFY", "T-009", "T-020", "T-033", "3/4", "CLAIMS · T-020", "▲ unsupported", "restore keeps tags", "return unsupported claims"} {
 				if !strings.Contains(plain, want) {
 					t.Errorf("Verify view lacks %q", want)
 				}
@@ -150,8 +150,8 @@ func TestVerifyViewContent(t *testing.T) {
 	text := strings.Join(lines, "\n")
 	for _, want := range []string{
 		"read 3s ago · every 10 s while open",
-		"UNSUPPORTED restore keeps tags · no test or code path found · checked by claude-1",
-		"SUPPORTED   bridge reads only durable records · internal/app/memory_bridge.go:88 · checked by claude-1",
+		"▲ unsupported restore keeps tags · no test or code path found · checked by claude-1",
+		"✓ supported   bridge reads only durable records · internal/app/memory_bridge.go:88 · checked by claude-1",
 		"[x] return unsupported claims for rework",
 		"pass · agy-v (agy)",
 		"PARTIALLY_SATISFIED · VER-31c2",

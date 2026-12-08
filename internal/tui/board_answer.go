@@ -144,7 +144,7 @@ func (v boardVisual) taskStateMark(word string) (mark, color string) {
 // about a task is titled by the task and puts its state first, then its
 // facts in columns.
 func (v boardVisual) answerOverlay(text string, isError bool, w, h, scroll int) ([]string, int) {
-	inner := max(1, w-4-2*boxInset(w))
+	inner := max(1, w-4-boxInset(w))
 	title := " ANSWER "
 	var lines []string
 	if t, ok := parseTaskAnswer(text); ok && !isError {

@@ -373,7 +373,7 @@ func (w *Workspace) applyQueuedMarshal(ctx context.Context) {
 func (v boardVisual) marshalPickerOverlay(r layout.Rect, view marshalPickerView) []string {
 	w, h := r.W, r.H
 	in := boxInset(w)
-	inner := max(1, w-4-2*in)
+	inner := max(1, w-4-in)
 	arrows := "↑↓"
 	if !v.unicode() {
 		arrows = "Up/Down"
