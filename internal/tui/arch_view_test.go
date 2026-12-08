@@ -256,6 +256,28 @@ func TestArchWakeReadsWhenClosed(t *testing.T) {
 	memWaitFor(t, "a read after a wake with the view closed", func() bool { return f.calls() > n })
 }
 
+func TestArchRevisionRefreshesWithTerminalBoardHidden(t *testing.T) {
+	w := NewWorkspace(nil, "project", "session")
+	t.Cleanup(w.Close)
+	source := &fakeArchView{status: app.ArchitectureStatus{Exists: true, Revision: 1, Answering: true}}
+	w.archSource = source
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { w.followArch(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+
+	memWaitFor(t, "the first review status", func() bool { return w.archSnapshotNow().Status.Revision == 1 })
+	if w.boardVisible() {
+		t.Fatal("test requires a workspace without the terminal Board visible")
+	}
+	source.setStatus(app.ArchitectureStatus{Exists: true, Revision: 2})
+	w.architectureReviewChanged()
+	memWaitFor(t, "the updated review ready for Accept", func() bool {
+		status := w.archSnapshotNow().Status
+		return status.Revision == 2 && !status.Answering && !status.Accepted
+	})
+}
+
 // TestArchReadsAtStartNotPerFrame: the review is read once as the workspace
 // starts and on open, never per painted frame.
 func TestArchReadsAtStartNotPerFrame(t *testing.T) {

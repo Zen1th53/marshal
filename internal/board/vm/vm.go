@@ -173,9 +173,10 @@ type Marshal struct {
 
 // Stage is one step of the plan pipeline.
 type Stage struct {
-	Name  string
-	State string // done, skipped (Manual: not asked for), current, todo
-	Note  string // "5/12", "6m"
+	Name        string
+	State       string // done, skipped (Manual: not asked for), current, todo
+	Note        string // "5/12", "6m"
+	ReviewReady bool   // a saved architecture proposal is waiting for Accept
 }
 
 // Plan is the Plan pane.

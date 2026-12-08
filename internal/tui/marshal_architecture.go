@@ -431,7 +431,7 @@ func (w *Workspace) openManualArchitecture(turn context.Context, m *marshalSessi
 	}
 	session, err := w.runtime.ManualArchitecture(owner, service, goal, app.ArchitectureReviewHooks{
 		Accepted:       w.manualBrowserAccepted,
-		Changed:        w.wakeArch,
+		Changed:        w.architectureReviewChanged,
 		KnownSecrets:   func() []string { return w.GetUIState().KnownSecrets },
 		FrameAncestors: w.webBoardOrigins,
 	})
@@ -445,7 +445,7 @@ func (w *Workspace) openManualArchitecture(turn context.Context, m *marshalSessi
 	m.manualArchitectureGoal = goal
 	m.manualArchitecture = session
 	m.mu.Unlock()
-	w.wakeArch()
+	w.architectureReviewChanged()
 	if !w.startBackground(viewCtx, func(ctx context.Context) {
 		defer cancel()
 		select {

@@ -142,8 +142,8 @@ func (w *Workspace) followArch(ctx context.Context) {
 			return
 		case <-w.archWake:
 			t.Stop()
-			// The Web Board also needs the new state when the terminal is
-			// showing chat or another view.
+			// Review changes also reach the Web Board while the terminal
+			// displays another view.
 			read = true
 		case <-t.C:
 			read = w.boardVisible()
@@ -170,6 +170,7 @@ func (w *Workspace) refreshArch(ctx context.Context) {
 	}
 	w.arch.mu.Lock()
 	wasDraft := w.arch.snap.Loaded && w.arch.snap.Status.Exists && !w.arch.snap.Status.Accepted
+	changed := err == nil && (!w.arch.snap.Loaded || w.arch.snap.Status != status)
 	w.arch.snap.At = time.Now()
 	logErr := err != nil && err.Error() != w.arch.snap.Err
 	if err != nil {
@@ -192,9 +193,8 @@ func (w *Workspace) refreshArch(ctx context.Context) {
 		w.memoryAnswer("Architecture accepted — back to the Board.", false)
 		return
 	}
-	// The open view repaints for every read; the Board shows nothing of the
-	// review, so a read with the view closed needs no repaint.
-	if w.boardVisible() && w.archView.Load() {
+	// The architecture stage and the owner card use this snapshot too.
+	if changed || w.boardVisible() && w.archView.Load() {
 		w.requestRepaint()
 	}
 }

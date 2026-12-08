@@ -180,7 +180,7 @@ What happens on its own:
 
 To look closer, press `r` for the Run page or open the Web Board (`w`). If a task gets stuck, *From you* names it: `y`, then `Enter` a moment later, retries it in a fresh session (the Web Board's **Retry** does the same). `/task-model T03` changes the model a task runs on. `Ctrl+X` asks, and a second `Ctrl+X` stops all workers; the Marshal, its chat and the run stay.
 
-In Auto, the architecture check can return a task to its worker; the reason names the file, the use and the link the architecture does not have.
+In Auto, the architecture check can return a task to its worker. The reason names the file, the use and the link the architecture does not have.
 
 ---
 

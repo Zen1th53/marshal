@@ -70,6 +70,18 @@ export PATH="$HOME/.local/bin:$PATH"
 
 ---
 
+## Manual download
+
+Download the archive for your OS and CPU and `checksums.txt` from the same
+[GitHub release](https://github.com/Zen1th53/marshal/releases/latest). Select
+`darwin` for macOS or `linux` for Linux, and `arm64` for ARM64 (including
+Apple Silicon) or `amd64` for x86-64. Release downloads ship with SHA-256
+checksums only, without detached signatures.
+
+Follow the [release INSTALL.md](https://github.com/Zen1th53/marshal/blob/main/release/INSTALL.md)
+to verify the archive before extracting it and install the binary on macOS or
+Linux. The same guide is included in the tarball.
+
 ## Building from Source
 
 To compile Marshal directly from the Git repository, you need a Go compiler (Go 1.26.11 or newer):

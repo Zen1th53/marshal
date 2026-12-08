@@ -11,19 +11,28 @@ curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | 
 
 To do it by hand instead:
 
-1. Download the archive for your architecture and `checksums.txt` from the
-   same GitHub release.
-2. Verify the archive:
+1. Download the archive for your OS and CPU and `checksums.txt` from the
+   same [GitHub release](https://github.com/Zen1th53/marshal/releases/latest).
+   The downloads ship with SHA-256 checksums only, without detached signatures.
+2. In the download directory, set `archive` to the exact filename you downloaded
+   and verify it. Continue only if the check succeeds.
 
    ```bash
-   sha256sum -c checksums.txt --ignore-missing   # macOS: shasum -a 256 -c checksums.txt --ignore-missing
+   archive=marshal_0.7.1_darwin_arm64.tar.gz
+   awk -v archive="$archive" '$2 == archive { print }' checksums.txt > marshal-checksum.txt
+   # Linux
+   sha256sum -c marshal-checksum.txt
+   # macOS, in place of the Linux command
+   shasum -a 256 -c marshal-checksum.txt
    ```
 
 3. Extract and install the binary:
 
    ```bash
-   tar -xzf marshal_<version>_<os>_<arch>.tar.gz   # e.g. linux_amd64, darwin_arm64
-   install -Dm755 marshal "$HOME/.local/bin/marshal"
+   tar -xzf "$archive" &&
+     mkdir -p "$HOME/.local/bin" &&
+     install -m 755 marshal "$HOME/.local/bin/marshal"
+   export PATH="$HOME/.local/bin:$PATH"
    marshal version
    ```
 

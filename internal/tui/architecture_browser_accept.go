@@ -22,9 +22,14 @@ func (w *Workspace) architectureReviewHooks() app.ArchitectureReviewHooks {
 	return app.ArchitectureReviewHooks{
 		BeforeAccept: w.beforeBrowserAccept(), AcceptBlocked: w.browserAcceptBlocked(), Accepted: w.browserAccepted,
 		Forward: w.forwardArchitectureRequest, KnownSecrets: func() []string { return w.GetUIState().KnownSecrets },
-		BuilderLimits: w.architectureBuilderLimits, Changed: w.requestRepaint,
+		BuilderLimits: w.architectureBuilderLimits, Changed: w.architectureReviewChanged,
 		FrameAncestors: w.webBoardOrigins,
 	}
+}
+
+func (w *Workspace) architectureReviewChanged() {
+	w.wakeArch()
+	w.requestRepaint()
 }
 
 func (w *Workspace) architectureBuilderLimits() map[string]string {

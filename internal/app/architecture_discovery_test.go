@@ -12,7 +12,10 @@ import (
 )
 
 func TestAE1SourceDiscoveryIsReadOnlyAndBounded(t *testing.T) {
-	root := t.TempDir()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(root, "source.go"), []byte("fixture data"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -25,6 +28,18 @@ func TestAE1SourceDiscoveryIsReadOnlyAndBounded(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, ".marshal")); !os.IsNotExist(err) {
 		t.Fatalf("discovery wrote state: %v", err)
+	}
+	for _, name := range []string{"CAPABILITIES.yaml", "PACK-VERSION.yaml", "RUNTIME-VERSION.yaml"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("Marshal metadata"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(root, ".marshal"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	got, err = discoverArchitectureSource(t.Context(), root)
+	if err != nil || len(got.Entries) != 1 || got.Entries[0] != "source.go" {
+		t.Fatalf("discovery included Marshal state: %+v %v", got, err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()

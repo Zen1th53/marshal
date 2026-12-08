@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -102,6 +103,29 @@ func TestMarshalArchitectureProposalPreservesStableTargets(t *testing.T) {
 	}
 	if _, err := os.Stat(marker); err != nil {
 		t.Fatalf("valid draft did not invoke the fake model: %v", err)
+	}
+}
+
+func TestMarshalArchitectureDraftUsesProjectCodeAtItsOwnScale(t *testing.T) {
+	proposal := architectureTestProposal()
+	cli, _ := architectureTestCLI(t, string(architectureTestJSON(t, proposal)))
+	var prompt string
+	cli.ProjectContext = func(_ context.Context, _, request string) (string, error) {
+		prompt = request
+		return "", nil
+	}
+	if _, err := cli.DraftArchitecture(requiredMarshalTestContext(t, cli), "Describe the project"); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"proportional to the code", "never invent planes", ".marshal", "CAPABILITIES.yaml"} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("draft instructions omit %q", want)
+		}
+	}
+	proposal["components"].([]any)[0].(map[string]any)["files"] = []string{"./CAPABILITIES.yaml"}
+	cli, _ = architectureTestCLI(t, string(architectureTestJSON(t, proposal)))
+	if _, err := cli.DraftArchitecture(requiredMarshalTestContext(t, cli), "Describe the project"); err == nil {
+		t.Fatal("a draft mapped Marshal-generated metadata")
 	}
 }
 
