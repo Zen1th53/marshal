@@ -144,7 +144,7 @@ func firstSet(s ...string) string {
 
 // liveLane reports whether a lane has a worker running its task.
 func liveLane(l boardmodel.Lane) bool {
-	return l.State != boardmodel.LaneIdle && l.State != boardmodel.LaneParked && l.State != boardmodel.LaneLost
+	return (l.State == boardmodel.LaneWorking || l.State == boardmodel.LaneRework) && l.Liveness.Process != app.ProcessExited
 }
 
 // timedMilestone times the state actually shown, including new proposals at

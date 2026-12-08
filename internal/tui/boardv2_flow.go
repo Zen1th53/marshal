@@ -134,11 +134,7 @@ func flowTop(in flowIn) vm.TopBar {
 	if in.hasRun {
 		b := in.v.board
 		t.Run = firstSet(firstLine(b.Run.Title), b.Run.ID)
-		for _, l := range b.Lanes {
-			if liveLane(l) {
-				t.Workers++
-			}
-		}
+		t.Workers = runningWorkers(b.Lanes)
 	}
 	t.State, t.StateTone = flowState(in)
 	return t
@@ -339,6 +335,16 @@ func runState(run marshal.Run, b boardmodel.Board) marshal.RunState {
 	return b.Run.State
 }
 
+func runningWorkers(lanes []boardmodel.Lane) int {
+	count := 0
+	for _, lane := range lanes {
+		if liveLane(lane) {
+			count++
+		}
+	}
+	return count
+}
+
 // flowWork is what the workers do: "8 running · 4 queued".
 func flowWork(in flowIn) string {
 	if in.lastRun {
@@ -364,8 +370,8 @@ func flowWork(in flowIn) string {
 	}
 	c := countTasks(in.v.board.Tasks)
 	var parts []string
-	if c.working > 0 {
-		parts = append(parts, fmt.Sprintf("%d running", c.working))
+	if workers := runningWorkers(in.v.board.Lanes); workers > 0 {
+		parts = append(parts, fmt.Sprintf("%d running", workers))
 	}
 	if c.review > 0 {
 		// One task in the Marshal's hands is named: "top-words in review".
@@ -1198,9 +1204,8 @@ func runStopWaiting(in flowIn) *vm.Waiting {
 	return nil
 }
 
-// taskWaiting is why task t does not move, nil while it builds unblocked
-// or is done. Every waiting state names a code; one Marshal has not said a
-// cause for is WaitUnknown with where to look.
+// taskWaiting uses the run's admission rules for queued tasks, including
+// worker slots that are still reserved while exit proof is pending.
 func taskWaiting(in flowIn, t boardmodel.TaskRow, deps []string, state map[string]boardmodel.TaskState, approvals map[string]app.ApprovalNoticeView) *vm.Waiting {
 	if a, ok := approvals[t.ID]; ok && t.State != boardmodel.TaskMerged && t.State != boardmodel.TaskCancelled {
 		return approvalWait(a)
@@ -1238,18 +1243,58 @@ func taskWaiting(in flowIn, t boardmodel.TaskRow, deps []string, state map[strin
 		}
 		return nil
 	}
-	if open := openDeps(deps, state); len(open) > 0 {
-		return &vm.Waiting{Code: vm.WaitDependency, Label: waitsOn(deps, state), BlockerID: open[0], Source: "plan", Inspect: "task " + open[0]}
-	}
-	// A held launch explains its own task, and every queued task when it
-	// is the lane cap that holds it.
-	if h := in.hold(); h != nil && (h.TaskID == t.ID || h.Code == app.AdmissionCapacity) {
-		return holdWait(*h)
-	}
 	if w := runStopWaiting(in); w != nil {
 		return w
 	}
-	return &vm.Waiting{Code: vm.WaitUnknown, Label: "queued: Marshal has not said why it waits", Source: "board", Inspect: inspectStatus}
+	if change := in.v.change; change != nil && slices.Contains(change.held, t.ID) {
+		return &vm.Waiting{Code: vm.WaitOwner, Label: "waits for your decision on the plan change", Source: "run", Inspect: "Inbox"}
+	}
+	if in.run.CommandFence != "" {
+		return &vm.Waiting{Code: vm.WaitAdmission, Label: "waits for the run command to finish", Source: "run", Inspect: inspectStatus}
+	}
+	// A temporary lane cap applies to all new workers. Provider and other
+	// runtime holds apply to the task named in the admission.
+	if h := in.hold(); h != nil && (h.TaskID == t.ID || h.Code == app.AdmissionCapacity && h.Provider == "" && h.EffectiveCap > 0) {
+		return holdWait(*h)
+	}
+	if in.run.State == marshal.Drafting {
+		return &vm.Waiting{Code: vm.WaitOwner, Label: "waits for plan approval", Source: "run", Inspect: "Inbox"}
+	}
+	for i, task := range in.run.Tasks {
+		if task.PlanTaskID != t.ID {
+			continue
+		}
+		adm := app.EvaluateDispatchAdmission(in.run, task, i)
+		if !adm.Allowed {
+			w := holdWait(adm)
+			if adm.Code == app.AdmissionSerialPlan && w.BlockerID != "" {
+				switch state[w.BlockerID] {
+				case boardmodel.TaskReview:
+					w.Code, w.Label = vm.WaitReviewQueue, "waits for review and merge of "+w.BlockerID
+				case boardmodel.TaskAccepted:
+					w.Code, w.Label = vm.WaitVerification, "waits for merge of "+w.BlockerID
+				default:
+					w.Label += ": " + w.BlockerID
+				}
+			}
+			return w
+		}
+		break
+	}
+	if open := openDeps(deps, state); len(open) > 0 {
+		return &vm.Waiting{Code: vm.WaitDependency, Label: waitsOn(deps, state), BlockerID: open[0], Source: "plan", Inspect: "task " + open[0]}
+	}
+	if in.v.board.Run.Driving {
+		for _, task := range in.run.Tasks {
+			switch {
+			case in.run.State == marshal.Reviewing && task.State == marshal.HandedIn:
+				return &vm.Waiting{Code: vm.WaitReviewQueue, Label: "waits for review of " + task.PlanTaskID, BlockerID: task.PlanTaskID, Source: "run", Inspect: inspectStatus}
+			case in.run.State == marshal.Merging && task.State == marshal.Accepted:
+				return &vm.Waiting{Code: vm.WaitVerification, Label: "waits for merge of " + task.PlanTaskID, BlockerID: task.PlanTaskID, Source: "run", Inspect: inspectStatus}
+			}
+		}
+	}
+	return &vm.Waiting{Code: vm.WaitAdmission, Label: "ready for dispatch", Source: "run", Inspect: inspectStatus}
 }
 
 // openDeps is the dependencies of a task not yet merged or cancelled.
