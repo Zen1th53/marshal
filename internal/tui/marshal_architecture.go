@@ -10,16 +10,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 )
 
-func (w *Workspace) marshalArchitectureProposal(ctx context.Context, occurrence, reason string) (string, error) {
-	m := w.marshalSession()
-	m.mu.Lock()
-	if strings.TrimSpace(reason) != "" {
-		m.architectureReason = strings.TrimSpace(reason)
-	}
-	m.mu.Unlock()
-	return w.marshalArchitecture(ctx, "", occurrence)
-}
-
 // marshalArchitecture keeps generation and the HTTP view in the workspace's
 // managed lifecycle. Command deadlines never cut off an owner-requested draft.
 func (w *Workspace) marshalArchitecture(ctx context.Context, goal, occurrence string) (string, error) {
@@ -183,8 +173,6 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 		m.architectureStarting = false
 		occurrences := append([]string(nil), m.architectureOccurrences...)
 		m.architectureOccurrences = nil
-		reason := m.architectureReason
-		m.architectureReason = ""
 		if session != nil {
 			m.architecture = session
 		}
@@ -203,7 +191,7 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 			// The Marshal asked to open the architecture before a confirmed
 			// goal existed. Keep the request and offer it once the
 			// requirements are confirmed instead of dropping it.
-			w.holdArchitectureRequest(occurrences, reason)
+			w.holdArchitectureRequest(occurrences, "")
 			w.mu.Lock()
 			still := w.answer == architectureOpening
 			w.mu.Unlock()
@@ -266,7 +254,6 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 		m.mu.Lock()
 		m.architectureStarting = false
 		m.architectureOccurrences = nil
-		m.architectureReason = ""
 		m.mu.Unlock()
 		return "", errors.New("workspace is closing")
 	}

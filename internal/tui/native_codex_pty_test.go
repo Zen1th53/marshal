@@ -58,7 +58,7 @@ exit 0
 		t.Fatal("native session received governed permission bypass")
 	}
 
-	s.mustSee("2 message(s), including tool calls, proposed for operator memory review")
+	s.mustSee("2 message(s) proposed for operator memory review")
 	approvePTYMemory(t, s)
 	// Returning to MARSHAL must reclaim input and leave commands usable.
 	s.sendLine("/status")
@@ -71,7 +71,7 @@ exit 0
 	}
 	s.sendLine("SECOND-SESSION")
 	s.mustSee("NATIVE-INPUT:<SECOND-SESSION>")
-	s.mustSee("0 message(s), including tool calls, proposed for operator memory review")
+	s.mustSee("0 message(s) proposed for operator memory review")
 }
 
 func TestPTYInstalledNativeCodexHelp(t *testing.T) {

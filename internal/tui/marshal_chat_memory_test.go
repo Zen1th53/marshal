@@ -35,7 +35,7 @@ func TestMarshalOwnChatIsNotImportedAsMemory(t *testing.T) {
 				t.Skip("the governed edition imports no history without a read grant")
 			}
 			data := fmt.Sprintf("{\"type\":\"session_meta\",\"payload\":{\"id\":\"chat\",\"cwd\":%q}}\n"+
-				"{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Add a divide function\"}]}}\n"+
+				"{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Decision: add a divide function\"}]}}\n"+
 				"{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"assistant\",\"phase\":\"final_answer\",\"content\":[{\"type\":\"output_text\",\"text\":\"I am filling the requirements card.\"}]}}\n", root)
 			if err := os.WriteFile(filepath.Join(dir, "current.jsonl"), []byte(data), 0o600); err != nil {
 				t.Fatal(err)

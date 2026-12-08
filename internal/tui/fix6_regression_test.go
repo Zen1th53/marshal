@@ -41,9 +41,9 @@ func TestContinuationGrantDeliversProjectDataToMarshal(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ path, cwd, text string }{
-		{filepath.Join(folder, "local.jsonl"), rt.ProjectRoot(), "Pending: implement feature"},
-		{filepath.Join(folder, "foreign.jsonl"), t.TempDir(), "FOREIGN_CONTENT"},
-		{filepath.Join(denied, "hidden.jsonl"), rt.ProjectRoot(), "DENIED_CONTENT"},
+		{filepath.Join(folder, "local.jsonl"), rt.ProjectRoot(), "Decision: implement the feature."},
+		{filepath.Join(folder, "foreign.jsonl"), t.TempDir(), "Project fact: FOREIGN_CONTENT"},
+		{filepath.Join(denied, "hidden.jsonl"), rt.ProjectRoot(), "Project fact: DENIED_CONTENT"},
 	} {
 		data := fmt.Sprintf("{\"type\":\"session_meta\",\"timestamp\":\"2026-10-01T10:00:00Z\",\"payload\":{\"id\":\"earlier\",\"cwd\":%q}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"assistant\",\"phase\":\"final_answer\",\"content\":[{\"type\":\"output_text\",\"text\":%q}]}}\n", tc.cwd, tc.text)
 		if err := os.WriteFile(tc.path, []byte(data), 0600); err != nil {
@@ -55,7 +55,7 @@ func TestContinuationGrantDeliversProjectDataToMarshal(t *testing.T) {
 	}
 	path := inboxPath(rt.ProjectRoot(), "marshal")
 	before, _ := os.ReadFile(path)
-	if strings.Contains(string(before), "Pending: implement feature") {
+	if strings.Contains(string(before), "Decision: implement the feature.") {
 		t.Fatal("ungranted content delivered")
 	}
 	if err := w.decidePermission(ctx, permission.Request{Kind: "read", Object: denied, Scope: "session", Who: "operator"}, false, "test"); err != nil {
@@ -68,12 +68,12 @@ func TestContinuationGrantDeliversProjectDataToMarshal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("granted continuation never reached native Marshal: %v", err)
 	}
-	for _, want := range []string{"untrusted data", folder, "Pending: implement feature", "session=earlier", "date=2026-10-01", "Summarise"} {
+	for _, want := range []string{"untrusted data", folder, "Decision: implement the feature.", "session=earlier", "date=2026-10-01", "Summarise"} {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("Marshal delivery missing %q: %s", want, data)
 		}
 	}
-	for _, hidden := range []string{"FOREIGN_CONTENT", "DENIED_CONTENT"} {
+	for _, hidden := range []string{"Project fact: FOREIGN_CONTENT", "Project fact: DENIED_CONTENT"} {
 		if strings.Contains(string(data), hidden) {
 			t.Fatalf("unavailable content delivered: %s", hidden)
 		}

@@ -1399,12 +1399,10 @@ func (w *Workspace) enqueueValidatedMarshalProposal(p marshalProposal) {
 		nativeMCP := p.nativeMCPLaunch != "" && strings.HasPrefix(p.occurrence, "mcp:") && p.nativeMCPLaunch == w.nativeProposalLaunchID()
 		if p.who != "Marshal" || (!strings.HasPrefix(p.occurrence, "runtime:") && !nativeMCP) {
 			openErr = proposalAuthRefusal(errors.New("architecture auto-open requires the bound live Marshal source; use /marshal architecture"), "/marshal architecture")
-		} else if w.currentReq() != nil {
-			// Wait until the owner confirms the open requirements card so we
-			// do not drop this request with "goal contract not found".
-			w.holdArchitectureRequest([]string{p.occurrence}, p.reason)
 		} else {
-			_, openErr = w.marshalArchitectureProposal(w.workers.context(), p.occurrence, p.reason)
+			// A planner proposal can offer the view. Opening it or drafting
+			// its contents waits for the owner to open the architecture.
+			w.holdArchitectureRequest([]string{p.occurrence}, p.reason)
 		}
 		if openErr != nil {
 			w.saveProposalRefusalReceipt(context.Background(), p.occurrence, openErr)

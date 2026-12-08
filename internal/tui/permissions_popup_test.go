@@ -76,7 +76,7 @@ func TestLargeMemoryBatchRoutesToPerEntryReview(t *testing.T) {
 	w, runtime := realControlWorkspace(t, "SESSION-overflow", false)
 	ctx := context.Background()
 	for i := 0; i < 88; i++ {
-		_, _, err := runtime.ProposeContinuation(ctx, importer.SessionTranscript{SessionID: fmt.Sprintf("earlier-%d", i), Provider: "claude", CWD: runtime.ProjectRoot(), Messages: []importer.Message{{Role: "assistant", Content: fmt.Sprintf("Handoff %d", i)}}})
+		_, _, err := runtime.ProposeContinuation(ctx, importer.SessionTranscript{SessionID: fmt.Sprintf("earlier-%d", i), Provider: "claude", CWD: runtime.ProjectRoot(), Messages: []importer.Message{{Role: "assistant", Content: fmt.Sprintf("Project fact: handoff %d", i)}}})
 		if err != nil {
 			t.Fatal(err)
 		}

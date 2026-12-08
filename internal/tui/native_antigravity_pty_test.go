@@ -81,7 +81,7 @@ func TestPTYNativeAntigravityOwnsInputAndSavesMemory(t *testing.T) {
 		t.Fatal(err)
 	}
 	fixture := filepath.Join(t.TempDir(), "fixture.db")
-	writeAgyConversation(t, fixture, "Which package holds the importer?", "AGY-VISIBLE-ANSWER internal/memory/importer")
+	writeAgyConversation(t, fixture, "Decision: keep the importer in its own package.", "Project fact: AGY-VISIBLE-ANSWER internal/memory/importer")
 
 	binDir := t.TempDir()
 	script := `#!/bin/sh
@@ -111,7 +111,7 @@ cp "$MARSHAL_TEST_AGY_FIXTURE" "$HOME/.gemini/antigravity-cli/conversations/conv
 	if !s.waitForCount("Antigravity exited.", 1, 10*time.Second) {
 		t.Fatalf("Antigravity did not return to MARSHAL.\n--- output tail ---\n%s", tail(s.output(), 3000))
 	}
-	s.mustSee("Antigravity exited. 2 message(s), including tool calls, proposed for operator memory review")
+	s.mustSee("Antigravity exited. 2 message(s) proposed for operator memory review")
 
 	approvePTYMemory(t, s)
 	s.sendLine("/memory search AGY-VISIBLE-ANSWER")

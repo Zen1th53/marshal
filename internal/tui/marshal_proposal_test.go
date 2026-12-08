@@ -277,7 +277,7 @@ func TestMarshalProposalReadMemoryAndContinuation(t *testing.T) {
 	w.launch.mu.Lock()
 	w.launch.scan = projectScan{Sessions: []scanSessions{{Provider: "codex", NeedsGrant: true}, {Provider: "claude", NeedsGrant: true}}}
 	w.launch.mu.Unlock()
-	data := fmt.Sprintf("{\"type\":\"session_meta\",\"timestamp\":\"2026-10-01T10:00:00Z\",\"payload\":{\"id\":\"earlier\",\"cwd\":%q}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"assistant\",\"phase\":\"final_answer\",\"content\":[{\"type\":\"output_text\",\"text\":\"Pending work\"}]}}\n", root)
+	data := fmt.Sprintf("{\"type\":\"session_meta\",\"timestamp\":\"2026-10-01T10:00:00Z\",\"payload\":{\"id\":\"earlier\",\"cwd\":%q}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"assistant\",\"phase\":\"final_answer\",\"content\":[{\"type\":\"output_text\",\"text\":\"Decision: implement the remaining work.\"}]}}\n", root)
 	if err := os.WriteFile(filepath.Join(folder, "earlier.jsonl"), []byte(data), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -313,7 +313,7 @@ func TestMarshalProposalReadMemoryAndContinuation(t *testing.T) {
 		t.Fatal("continuation operator evidence missing")
 	}
 	inbox, _ := os.ReadFile(inboxPath(root, "marshal"))
-	if !strings.Contains(string(inbox), "Pending work") {
+	if !strings.Contains(string(inbox), "Decision: implement the remaining work.") {
 		t.Fatal("continuation not delivered")
 	}
 	candidates := rt.ContinuationCandidates()

@@ -16,7 +16,7 @@ import (
 // memory (it once auto-applied 121 imports of one session).
 func TestExtremeUnansweredImportedHistoryStaysCandidate(t *testing.T) {
 	w, rt := realControlWorkspace(t, "SESSION-extreme-import-timeout", false)
-	recs, _, err := rt.ProposeContinuation(t.Context(), importer.SessionTranscript{SessionID: "codex-live", Provider: "codex", CWD: rt.ProjectRoot(), Messages: []importer.Message{{Role: "user", Content: "calc: add a parser"}}})
+	recs, _, err := rt.ProposeContinuation(t.Context(), importer.SessionTranscript{SessionID: "codex-live", Provider: "codex", CWD: rt.ProjectRoot(), Messages: []importer.Message{{Role: "user", Content: "Decision: add a parser to calc."}}})
 	if err != nil || len(recs) != 1 {
 		t.Fatal(recs, err)
 	}

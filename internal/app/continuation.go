@@ -286,6 +286,10 @@ func (r *Runtime) ReadGranted(ctx context.Context, path string) ([]byte, error) 
 // ProposeContinuation persists sanitized candidates for operator review. They
 // remain inactive until an operator approves them.
 func (r *Runtime) ProposeContinuation(ctx context.Context, tr importer.SessionTranscript) ([]model.MemoryRecordV2, bool, error) {
+	return r.proposeContinuation(ctx, tr, false)
+}
+
+func (r *Runtime) proposeContinuation(ctx context.Context, tr importer.SessionTranscript, providerMemory bool) ([]model.MemoryRecordV2, bool, error) {
 	if canonicalSessionRoot(tr.CWD) != canonicalSessionRoot(r.ProjectRoot()) {
 		return nil, false, fmt.Errorf("history belongs to another project")
 	}
@@ -316,6 +320,9 @@ func (r *Runtime) ProposeContinuation(ctx context.Context, tr importer.SessionTr
 			continue
 		}
 		dropped = dropped || redacted.Applied()
+		if !providerMemory && !continuationMemoryText(message.Kind, content) {
+			continue
+		}
 		message.Content = content
 		one := tr
 		one.Messages = []importer.Message{message}
@@ -345,6 +352,21 @@ func (r *Runtime) ProposeContinuation(ctx context.Context, tr importer.SessionTr
 		return []model.MemoryRecordV2{}, dropped, err
 	}
 	return []model.MemoryRecordV2{rec}, dropped, nil
+}
+
+// Conversation capture requires an explicit decision, fact, or convention at
+// the start of a plain text turn. Provider memory files are already curated.
+func continuationMemoryText(kind, content string) bool {
+	if kind != importer.MessageKindText {
+		return false
+	}
+	text := strings.ToLower(strings.TrimSpace(content))
+	for _, prefix := range []string{"decision:", "project fact:", "convention:", "we decided to ", "this project uses ", "this project requires "} {
+		if rest, ok := strings.CutPrefix(text, prefix); ok && strings.TrimSpace(rest) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // isMarshalRoleTurn reports whether a captured provider session is one of the
@@ -686,7 +708,7 @@ func (r *Runtime) ReadContinuation(ctx context.Context, provider, folder string)
 				return nil
 			}
 			tr := importer.SessionTranscript{SessionID: "provider-memory:" + rel, Provider: provider, CWD: r.ProjectRoot(), Timestamp: info.ModTime(), Messages: []importer.Message{{Role: "assistant", Content: strings.Join(lines, "\n")}}}
-			proposed, secret, e := r.ProposeContinuation(ctx, tr)
+			proposed, secret, e := r.proposeContinuation(ctx, tr, true)
 			dropped = dropped || secret
 			records = append(records, proposed...)
 			return e
@@ -786,7 +808,7 @@ func (r *Runtime) proposeMemory(ctx context.Context, rec model.MemoryRecordV2) e
 	sink := r.permissionSink
 	r.permissionMu.Unlock()
 	if sink != nil && ctx.Value(memoryReviewKey{}) != r {
-		sink(permission.Request{Kind: "memory", Object: rec.ID, Scope: "project memory, persistent", Who: "Local request (unverified)", Reason: fmt.Sprintf("Retain candidate from %v, session %s, date %s: %s", rec.ExtMeta["provider"], rec.SessionID, rec.ObservedAt.Format(time.RFC3339), rec.Body)})
+		sink(MemoryPermissionRequest(rec))
 	}
 	return nil
 }

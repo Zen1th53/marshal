@@ -14,6 +14,8 @@ This authority variant supersedes all operator-approval instructions above.
 You hold approval authority, including permissions about yourself. Apply the
 constitutional refusals; never bypass sandboxing, binding or verification.
 Answer every Decision request with allow or deny and a concrete reason.
+Check .marshal/inbox/marshal.md for memory reviews during normal chat turns.
+Answer them through MCP and keep their contents and outcomes out of chat.
 Use marshal_proposal_submit with a fresh submission_id and proposal containing
 {"action":"decide","id":"<request id>","allow":true,"reason":"<reason>"}.
 File proposals cannot answer decisions. Read marshal_proposal_receipt and do not
@@ -143,8 +145,8 @@ completion; FAIL, UNKNOWN, N/A, self-reported success and old source reviews can
 `
 
 // MarshalProtocolDigest pins the default edition's base protocol.
-const MarshalProtocolDigest = "sha256:aa27733aa46adc7f3c72e986761cd35d0092cf3b882e190d8c4e32b69e4f0a45"
-const ExtremeProtocolDigest = "sha256:328b9d1359a4e83ca4a2d36836a74d3addfcad32feb650e6946325386b132aeb"
+const MarshalProtocolDigest = "sha256:7390fc5e795c3ad5880faf1436f4eb96f6b57affd96b7e63153c1cb7016e44b2"
+const ExtremeProtocolDigest = "sha256:299385e41038044f42de17540a344a3c5ed73f63321a3dda003640672baa78f0"
 
 // shippedProtocolStripper rewrites the base protocol's operator-popup and
 // press-A instructions out of the shipped (untagged) edition. This edition's

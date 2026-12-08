@@ -677,7 +677,7 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 			if provider == "antigravity" {
 				command = antigravityBinary
 			}
-			result := fmt.Sprintf("%s exited. %d message(s), including tool calls, proposed for operator memory review.\n/%s continue resumes; /%s new starts a new session.", label, imported, command, command)
+			result := fmt.Sprintf("%s exited. %d message(s) proposed for operator memory review.\n/%s continue resumes; /%s new starts a new session.", label, imported, command, command)
 			if delivered := view.Count(); delivered > 0 {
 				result += fmt.Sprintf("\n%d channel entr%s from other agents were shown to this session.", delivered, plural(delivered, "y", "ies"))
 			}

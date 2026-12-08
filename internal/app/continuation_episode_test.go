@@ -15,6 +15,33 @@ import (
 	"github.com/Zen1th53/marshal/internal/store"
 )
 
+func TestContinuationOnlyProposesDecisionsAndProjectFacts(t *testing.T) {
+	r := openNetpolRuntime(t)
+	var requests []permission.Request
+	r.SetPermissionSink(func(req permission.Request) { requests = append(requests, req) })
+	tr := importer.SessionTranscript{SessionID: "chat", Provider: "claude", CWD: r.ProjectRoot(), Messages: []importer.Message{
+		{Role: "user", Content: "Say hello in one line"},
+		{Role: "assistant", Content: "Hello! How can I help?"},
+		{Role: "user", Content: "Thanks, could you take a look at that?"},
+		{Role: "assistant", Content: "Decision:   "},
+		{Role: "assistant", Kind: importer.MessageKindToolResult, Content: "Project fact: tool output is not conversation."},
+	}}
+	if records, dropped, err := r.ProposeContinuation(t.Context(), tr); err != nil || dropped || len(records) != 0 || len(requests) != 0 {
+		t.Fatalf("ordinary chat produced candidates or requests: %v %v %v %v", records, dropped, requests, err)
+	}
+	tr.Messages = append(tr.Messages,
+		importer.Message{Role: "user", Content: "Decision: use SQLite for local state."},
+		importer.Message{Role: "assistant", Content: "This project requires Go modules."},
+	)
+	records, dropped, err := r.ProposeContinuation(t.Context(), tr)
+	if err != nil || dropped || len(records) != 1 || len(requests) != 1 || requests[0].Object != records[0].ID {
+		t.Fatalf("project decisions and facts were not proposed together: %v %v %v %v", records, dropped, requests, err)
+	}
+	if want := "[user]: Decision: use SQLite for local state.\n[assistant]: This project requires Go modules."; records[0].Body != want {
+		t.Fatalf("candidate body = %q, want %q", records[0].Body, want)
+	}
+}
+
 // One 25-minute codex session produced 121 "Imported Session" durable
 // records, one per captured message, and recall for "calc" returned only
 // those. A session is now one bounded, deduplicated episode candidate.
@@ -34,7 +61,7 @@ func TestLiveSessionCaptureIsOneBoundedEpisodeNotOneMemoryPerMessage(t *testing.
 		if i%2 == 1 {
 			role = "assistant"
 		}
-		msg := importer.Message{Role: role, Content: fmt.Sprintf("calc step %03d: %s", i, strings.Repeat("x", 120)), Timestamp: base.Add(time.Duration(i) * 10 * time.Second)}
+		msg := importer.Message{Role: role, Content: fmt.Sprintf("Project fact: calc step %03d: %s", i, strings.Repeat("x", 120)), Timestamp: base.Add(time.Duration(i) * 10 * time.Second)}
 		all = append(all, msg)
 		// The live watcher delivers what is new since its last poll.
 		if _, _, err := r.ProposeContinuation(ctx, importer.SessionTranscript{SessionID: "codex-25min", Provider: "codex", CWD: r.ProjectRoot(), Messages: []importer.Message{msg}}); err != nil {
@@ -74,7 +101,7 @@ func TestLiveSessionCaptureIsOneBoundedEpisodeNotOneMemoryPerMessage(t *testing.
 		t.Fatal(err)
 	}
 	retained, _ := r.store.GetMemoryV2(ctx, r.ProjectID(), ep.ID)
-	next, _, err := r.ProposeContinuation(ctx, importer.SessionTranscript{SessionID: "codex-25min", Provider: "codex", CWD: r.ProjectRoot(), Messages: []importer.Message{{Role: "assistant", Content: "calc done"}}})
+	next, _, err := r.ProposeContinuation(ctx, importer.SessionTranscript{SessionID: "codex-25min", Provider: "codex", CWD: r.ProjectRoot(), Messages: []importer.Message{{Role: "assistant", Content: "Project fact: calc is done."}}})
 	if err != nil || len(next) != 1 || next[0].ID != importer.SessionEpisodeID(r.ProjectID(), "codex", "codex-25min", 1) || next[0].Lifecycle != model.MemoryCandidate {
 		t.Fatalf("next part: %+v %v", next, err)
 	}
@@ -87,12 +114,12 @@ func TestLiveSessionCaptureIsOneBoundedEpisodeNotOneMemoryPerMessage(t *testing.
 func TestPendingEpisodeApprovalUsesUpdatedRevision(t *testing.T) {
 	r := openNetpolRuntime(t)
 	ctx := context.Background()
-	tr := importer.SessionTranscript{SessionID: "s", Provider: "claude", CWD: r.ProjectRoot(), Messages: []importer.Message{{Role: "user", Content: "first"}}}
+	tr := importer.SessionTranscript{SessionID: "s", Provider: "claude", CWD: r.ProjectRoot(), Messages: []importer.Message{{Role: "user", Content: "Decision: first parser revision uses tokens."}}}
 	first, _, err := r.ProposeContinuation(ctx, tr)
 	if err != nil || len(first) != 1 {
 		t.Fatal(first, err)
 	}
-	tr.Messages = []importer.Message{{Role: "assistant", Content: "second"}}
+	tr.Messages = []importer.Message{{Role: "assistant", Content: "Project fact: second parser revision handles fractions."}}
 	if _, _, err := r.ProposeContinuation(ctx, tr); err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +142,7 @@ func TestRecallRanksCuratedKnowledgeAboveImportedHistory(t *testing.T) {
 	}
 	// Several retained session episodes mention calc (as the 121 imports did).
 	for i := 0; i < 5; i++ {
-		recs, _, err := r.ProposeContinuation(ctx, importer.SessionTranscript{SessionID: fmt.Sprintf("old-%d", i), Provider: "codex", CWD: r.ProjectRoot(), Messages: []importer.Message{{Role: "user", Content: "calc calc calc please fix calc"}}})
+		recs, _, err := r.ProposeContinuation(ctx, importer.SessionTranscript{SessionID: fmt.Sprintf("old-%d", i), Provider: "codex", CWD: r.ProjectRoot(), Messages: []importer.Message{{Role: "user", Content: "Project fact: calc calc calc"}}})
 		if err != nil || len(recs) != 1 {
 			t.Fatal(recs, err)
 		}
@@ -172,7 +199,7 @@ func TestRejectedEpisodeStopsFurtherReviewRequests(t *testing.T) {
 			requests++
 		}
 	})
-	tr := importer.SessionTranscript{SessionID: "marshal-chat", Provider: "claude", CWD: r.ProjectRoot(), Messages: []importer.Message{{Role: "user", Content: "first"}}}
+	tr := importer.SessionTranscript{SessionID: "marshal-chat", Provider: "claude", CWD: r.ProjectRoot(), Messages: []importer.Message{{Role: "user", Content: "Decision: first parser revision uses tokens."}}}
 	first, _, err := r.ProposeContinuation(ctx, tr)
 	if err != nil || len(first) != 1 {
 		t.Fatal(first, err)
@@ -182,7 +209,7 @@ func TestRejectedEpisodeStopsFurtherReviewRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 0; i < 3; i++ {
-		tr.Messages = []importer.Message{{Role: "assistant", Content: fmt.Sprintf("I declined request %d", i)}}
+		tr.Messages = []importer.Message{{Role: "assistant", Content: fmt.Sprintf("Project fact: new observation %d", i)}}
 		next, _, err := r.ProposeContinuation(ctx, tr)
 		if err != nil || len(next) != 0 {
 			t.Fatalf("declined session captured again: %+v %v", next, err)
@@ -247,14 +274,14 @@ func TestMarshalRoleTurnCaptureIsDeclinedWithoutReview(t *testing.T) {
 	// An interactive session is still captured, even when a later message
 	// quotes a role-turn prompt.
 	chat := importer.SessionTranscript{SessionID: "marshal-chat", Provider: "codex", CWD: r.ProjectRoot(), Messages: []importer.Message{
-		{Role: "user", Content: "Start.", Timestamp: at},
+		{Role: "user", Content: "Decision: separate parsing and evaluation.", Timestamp: at},
 		{Role: "assistant", Content: "I am the Marshal for this run.", Timestamp: at},
 	}}
 	records, _, err := r.ProposeContinuation(ctx, chat)
 	if err != nil || len(records) != 1 || records[0].Lifecycle != model.MemoryCandidate || len(requests) != 1 {
 		t.Fatalf("interactive session not proposed: %+v %v requests=%v", records, err, requests)
 	}
-	chat.Messages = []importer.Message{{Role: "user", Content: marshalRoleTurnMarker + "pasted prompt", Timestamp: at.Add(time.Minute)}}
+	chat.Messages = []importer.Message{{Role: "user", Content: "Project fact: pasted prompt uses " + marshalRoleTurnMarker, Timestamp: at.Add(time.Minute)}}
 	records, _, err = r.ProposeContinuation(ctx, chat)
 	if err != nil || len(records) != 1 || records[0].Lifecycle != model.MemoryCandidate || !strings.Contains(records[0].Body, "pasted prompt") {
 		t.Fatalf("interactive session stopped capturing: %+v %v", records, err)

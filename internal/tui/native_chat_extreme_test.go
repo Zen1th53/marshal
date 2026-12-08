@@ -220,6 +220,31 @@ func TestNativeChatPermissionBrokerRoundTrip(t *testing.T) {
 
 // A runtime decision request goes to the native chat as a message turn
 // (never a tmux pane), and the Marshal's answer lets the work proceed.
+func TestMemoryDecisionUsesMarshalInboxWithoutChatTurn(t *testing.T) {
+	w, rt, tr := boardWithNativeChat(t)
+	req := permission.Request{Kind: "memory", Object: "MEM-IMPORT-project-fact", Reason: "Project fact: configuration uses TOML."}
+	for range 2 {
+		if !w.routeBuildPermission(t.Context(), req) {
+			t.Fatal("memory review was not routed to the planner")
+		}
+	}
+	if turns := tr.sentTurns(); len(turns) != 0 {
+		t.Fatalf("memory review started chat turns: %q", turns)
+	}
+	w.permissions.mu.Lock()
+	var id string
+	for pid, p := range w.permissions.build.pending {
+		if p.request.Key() == req.Key() {
+			id = pid
+		}
+	}
+	w.permissions.mu.Unlock()
+	data, err := os.ReadFile(inboxPath(rt.ProjectRoot(), marshalInboxReader))
+	if err != nil || id == "" || strings.Count(string(data), req.Object) != 1 || !strings.Contains(string(data), id) || !strings.Contains(string(data), req.Reason) || !strings.Contains(string(data), "marshal_proposal_submit") {
+		t.Fatalf("memory review missing or duplicated in planner inbox: %q, id=%q, err=%v", data, id, err)
+	}
+}
+
 func TestNativeChatReceivesMarshalDecisionRequests(t *testing.T) {
 	marshalDecidesReads(t)
 	w, rt, tr := boardWithNativeChat(t)

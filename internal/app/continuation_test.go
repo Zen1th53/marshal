@@ -74,7 +74,7 @@ func TestEarlierWorkFolderCodex(t *testing.T) {
 func TestContinuationCandidatesDropSecretsAndWriteOnlyAfterAllow(t *testing.T) {
 	r := openNetpolRuntime(t)
 	ctx := context.Background()
-	tr := importer.SessionTranscript{SessionID: "earlier", Provider: "claude", CWD: r.ProjectRoot(), Messages: []importer.Message{{Role: "assistant", Content: "Convention: keep functions small"}, {Role: "user", Content: "api_key=super-secret-value-123456"}}}
+	tr := importer.SessionTranscript{SessionID: "earlier", Provider: "claude", CWD: r.ProjectRoot(), Messages: []importer.Message{{Role: "assistant", Content: "Convention: keep functions small"}, {Role: "user", Content: "Project fact: api_key=super-secret-value-123456"}}}
 	records, dropped, err := r.ProposeContinuation(ctx, tr)
 	// Community drops the secret-bearing message; Extreme keeps it with the
 	// secret replaced by a marker. Both report that secrets were met. Either
@@ -151,7 +151,7 @@ func TestReadContinuationOnlyProjectDataAndProvenance(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
 	grantTestRead(t, r, dir)
-	for _, tc := range []struct{ name, cwd, text string }{{"local", r.ProjectRoot(), "Pending: implement feature"}, {"foreign", t.TempDir(), "FOREIGN_CONTENT"}} {
+	for _, tc := range []struct{ name, cwd, text string }{{"local", r.ProjectRoot(), "Decision: implement the feature."}, {"foreign", t.TempDir(), "FOREIGN_CONTENT"}} {
 		data := fmt.Sprintf("{\"type\":\"session_meta\",\"timestamp\":\"2026-10-01T10:00:00Z\",\"payload\":{\"id\":%q,\"cwd\":%q}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"assistant\",\"phase\":\"final_answer\",\"content\":[{\"type\":\"output_text\",\"text\":%q}]}}\n", tc.name, tc.cwd, tc.text)
 		os.WriteFile(filepath.Join(dir, tc.name+".jsonl"), []byte(data), 0600)
 	}
@@ -167,7 +167,7 @@ func TestReadContinuationOnlyProjectDataAndProvenance(t *testing.T) {
 func TestApprovedImportedMemoryIsActiveAndRecallable(t *testing.T) {
 	r := openNetpolRuntime(t)
 	ctx := context.Background()
-	records, _, err := r.ProposeContinuation(ctx, importer.SessionTranscript{SessionID: "prior-session", Provider: "claude", CWD: r.ProjectRoot(), Branch: "original-branch", Messages: []importer.Message{{Role: "assistant", Content: "Handoff: keep functions small"}}})
+	records, _, err := r.ProposeContinuation(ctx, importer.SessionTranscript{SessionID: "prior-session", Provider: "claude", CWD: r.ProjectRoot(), Branch: "original-branch", Messages: []importer.Message{{Role: "assistant", Content: "Convention: keep functions small"}}})
 	if err != nil || len(records) != 1 {
 		t.Fatalf("propose: %v %v", records, err)
 	}
@@ -196,7 +196,7 @@ func TestApprovedImportedMemoryIsActiveAndRecallable(t *testing.T) {
 func TestImportedCandidateCanBePromotedAcrossProcesses(t *testing.T) {
 	r := openNetpolRuntime(t)
 	ctx := context.Background()
-	records, _, err := r.ProposeContinuation(ctx, importer.SessionTranscript{SessionID: "oneshot-session", Provider: "codex", CWD: r.ProjectRoot(), Messages: []importer.Message{{Role: "assistant", Content: "Use the canonical memory store for shared conventions"}}})
+	records, _, err := r.ProposeContinuation(ctx, importer.SessionTranscript{SessionID: "oneshot-session", Provider: "codex", CWD: r.ProjectRoot(), Messages: []importer.Message{{Role: "assistant", Content: "Convention: use the canonical memory store for shared conventions"}}})
 	if err != nil || len(records) != 1 {
 		t.Fatalf("propose: records=%v err=%v", records, err)
 	}
@@ -259,7 +259,7 @@ func TestReadContinuationSkipsUndecodableSessions(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
 	grantTestRead(t, r, dir)
-	local := fmt.Sprintf("{\"type\":\"session_meta\",\"timestamp\":\"2026-10-01T10:00:00Z\",\"payload\":{\"id\":\"local\",\"cwd\":%q}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"assistant\",\"phase\":\"final_answer\",\"content\":[{\"type\":\"output_text\",\"text\":\"Pending: implement feature\"}]}}\n", r.ProjectRoot())
+	local := fmt.Sprintf("{\"type\":\"session_meta\",\"timestamp\":\"2026-10-01T10:00:00Z\",\"payload\":{\"id\":\"local\",\"cwd\":%q}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"assistant\",\"phase\":\"final_answer\",\"content\":[{\"type\":\"output_text\",\"text\":\"Decision: implement the feature.\"}]}}\n", r.ProjectRoot())
 	if err := os.WriteFile(filepath.Join(dir, "b-local.jsonl"), []byte(local), 0600); err != nil {
 		t.Fatal(err)
 	}
