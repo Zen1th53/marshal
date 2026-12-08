@@ -78,10 +78,10 @@ func TestBoardSaysAReviewRunsNotAStall(t *testing.T) {
 		for _, cols := range []int{80, 90} {
 			text := trialHome(in, cols, 20)
 			header := strings.SplitN(text, "\n", 2)[0]
-			if want := " MARSHAL · smoke · REVIEWING · top-words in review · "; !strings.HasPrefix(header, want) {
+			if !strings.HasPrefix(header, " MARSHAL · smoke") || !strings.Contains(header, "REVIEWING · top-words in review · ") {
 				t.Errorf("driving=%t, %d columns: the header does not say what runs: %q", driving, cols, header)
 			}
-			for _, want := range []string{"Now:       top-words in review · 1 queued (0/2 done)", "top-words handed in for review", "0 workers running"} {
+			for _, want := range []string{"Now        top-words in review · 1 queued (0/2 done)", "top-words handed in for review", "0 workers running"} {
 				if !strings.Contains(text, want) {
 					t.Errorf("driving=%t, %d columns: no %q in\n%s", driving, cols, want, text)
 				}
@@ -111,10 +111,10 @@ func TestBoardSaysAResultCheckIsNotAStall(t *testing.T) {
 		t.Fatalf("the Marshal checks the result: state %q, want RUNNING", state)
 	}
 	text := trialHome(in, 90, 20)
-	if !strings.Contains(text, "top-words building (worker done, checking the result)") || strings.Contains(text, "/marshal stop") {
+	if !strings.Contains(text, "top-words  building (worker done, checking the result)") || strings.Contains(text, "/marshal stop") {
 		t.Fatalf("the check is not named, or the stall hint shows:\n%s", text)
 	}
-	if header := strings.SplitN(text, "\n", 2)[0]; !strings.HasPrefix(header, " MARSHAL · smoke · RUNNING · checking top-words · ") {
+	if header := strings.SplitN(text, "\n", 2)[0]; !strings.HasPrefix(header, " MARSHAL · smoke") || !strings.Contains(header, "RUNNING · checking top-words · ") {
 		t.Fatalf("the header does not say what runs: %q", header)
 	}
 	if !boardOwnWork(in.v.board) {
@@ -140,7 +140,7 @@ func TestHomeActivityIsTheLatestEvent(t *testing.T) {
 	}, 0, false)
 	in.notes = []foldedNote{{Text: "Set up Marshal in this project. Committed CAPABILITIES.yaml.", First: trialNow.Add(-11 * time.Minute), Last: trialNow.Add(-11 * time.Minute), Count: 1}}
 	text := trialHome(in, 90, 20)
-	if !strings.Contains(text, "merge · order-1 merged") {
+	if !strings.Contains(text, "merge   order-1 merged") {
 		t.Fatalf("Activity is not the merge, the latest event:\n%s", text)
 	}
 	if strings.Contains(text, "Set up Marshal") {

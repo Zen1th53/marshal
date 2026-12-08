@@ -1,0 +1,30 @@
+ MARSHAL · demo                                   ● RUNNING · 2 workers · 14:05 |
+ 1 Home   r Run   [i Inbox]   c Readiness                                       |
+                                                                                |
+ FROM YOU ───────────────────────────────────────────────────────────────────── |
+ T05 allow network access to api.example.test                                   |
+ decision · inbox · Decide · network api.example.test                           |
+                                                                                |
+ QUEUED  2 ──────────────────────────────────────────────────────────────────── |
+ ▸ T05 allow network access to api.example.test                                 |
+   plan change waits for your approval                                          |
+ next the plan change                                                           |
+                                                                                |
+ APPROVALS  1 ───────────────────────────────────────────────────────────────── |
+   ap-1 · T05 · awaiting owner · pending · waiting 7m · expires 14:28 (in 23m)  |
+   network access · a allow, d deny                                             |
+                                                                                |
+ WAITING ────────────────────────────────────────────────────────────────────── |
+   T04 waits: waits for T03 (dependency, on T03)                                |
+   T05 waits: approval for the network (owner, on ap-1)                         |
+   T06 waits: claude 5h limit (pause, until 14:45 (in 40m))                     |
+                                                                                |
+ Select one and press o to decide it here, or decide on the Web Board (w).      |
+                                                                                |
+                                                                                |
+                                                                                |
+                                                                                |
+                                                                                |
+                                                                                |
+ j k move   PgUp PgDn page   ⏎ open   r i c views   Esc home   ? keys           |
+                                                                                |

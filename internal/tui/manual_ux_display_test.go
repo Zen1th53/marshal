@@ -17,7 +17,7 @@ func TestHomeFirstStartWorkModeChoice(t *testing.T) {
 	b := homeRunning()
 	b.Top.Run, b.Top.State, b.Top.WorkMode, b.Top.ChooseWorkMode = "", "", "auto", true
 	text := strings.Join(renderHome(v, b, homePrimaryOf(b, homeIn{}), 132, 24), "\n")
-	for _, want := range []string{"choose mode", "Work mode:", "[A] Auto · [M] Manual"} {
+	for _, want := range []string{"choose mode", "Work mode  ", "[A] Auto · [M] Manual"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("home lacks %q:\n%s", want, text)
 		}

@@ -82,7 +82,7 @@ func TestHomeScreenSmallSizes(t *testing.T) {
 	b := homePausedBoard()
 	frame := renderHome(v, b, homePrimaryOf(b, homeIn{}), 40, 10)
 	text := strings.Join(frame, "\n")
-	for _, want := range []string{"MARSHAL", "Now:", "From you:", "Web:", "⏎ chat"} {
+	for _, want := range []string{"MARSHAL", "Now  ", "From you  ", "Web  ", "⏎ chat"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("40x10 lacks %q:\n%s", want, text)
 		}

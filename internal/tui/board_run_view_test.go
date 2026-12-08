@@ -23,7 +23,7 @@ func homeBusy() vm.Board {
 		Done:   4, Active: 2, Waiting: 1, Total: 12, ETA: 25 * time.Minute,
 		Throughput: []int{0, 1, 3, 2}, MergedPerHr: 6, Reworked: 1, Tokens: 1_250_000,
 	}
-	b.Lanes = vm.Lanes{Limits: "limit claude 4 · agy 4 · total 12", Items: []vm.Lane{
+	b.Lanes = vm.Lanes{Limits: "limit  claude 4 · agy 4 · total 12", Items: []vm.Lane{
 		{Name: "claude-1", Provider: "claude", Model: "opus", Task: "T03 sub-view links", Step: "editing", Elapsed: 4 * time.Minute, LastSignal: 12 * time.Second, Signal: vm.Signal{State: vm.SignalLive, Label: "live"}},
 		{Name: "agy-1", Provider: "agy", Model: "gemini", Task: "review T02", Step: "reviewing", Elapsed: 9 * time.Minute, LastSignal: 95 * time.Second, Stale: true, Signal: vm.Signal{State: vm.SignalStale}},
 	}}
@@ -100,13 +100,13 @@ func TestHomeShowsWorkAndOwnerActionAt80x24(t *testing.T) {
 		if !unicode {
 			text = strings.NewReplacer(" . ", " · ", "x2", "×2").Replace(text)
 		}
-		pageMustShow(t, text, "From you:", "allow network access", "open the web to",
-			"Work:", "2 workers running", "1 waiting",
-			"Lanes:", "claude-1 T03 4m · agy-1 review T02 9m STALE",
-			"Tasks:", "T03 building", "T04 waiting (dependency)",
-			"Marshal:", "claude Opus 5.5 high · context 42% · 5h 61% · weekly 83%",
-			"Activity:", "T02 sent for review",
-			"r run", "i inbox", "c checks", "? keys")
+		pageMustShow(t, text, "From you  ", "allow network access", "open the web to",
+			"Work  ", "2 workers running", "1 waiting",
+			"Lanes  ", "claude-1 T03 4m · agy-1 review T02 9m STALE",
+			"Tasks  ", "T03  building", "+3 more",
+			"Marshal  ", "claude Opus 5.5 high · context 42% · 5h 61% · weekly 83%",
+			"Activity  ", "T02 sent for review",
+			"r run", "i inbox", "c readiness", "? keys")
 		if strings.Contains(text, "T01 merged ·") || strings.Contains(text, "T01 merged (") {
 			t.Errorf("a merged task is on the Tasks line:\n%s", text)
 		}
@@ -142,7 +142,7 @@ func TestRunViewReachableAndSelectionStable(t *testing.T) {
 	}
 	selected := func(frame []string) string {
 		for _, l := range frame {
-			if strings.Contains(l, "▸ T03") {
+			if strings.Contains(l, "▸ ") && strings.Contains(l, " T03 ") {
 				return l
 			}
 		}
@@ -194,11 +194,11 @@ func TestReadinessAndActivityVisibleWithoutWeb(t *testing.T) {
 	b := homeBusy()
 	b.Web = vm.Web{NoDisplay: true}
 	ready, _ := pageText(t, v, b, homePageReady, 80, 40)
-	pageMustShow(t, ready, "READINESS", "3/4 ready", "checked 13:05", "✓ git · clean", "▲ agy · not signed in", "run agy once", "global-cap: 12")
+	pageMustShow(t, ready, "READINESS", "3/4 ready", "checked 13:05", "✓ git  clean", "▲ agy  not signed in", "run agy once", "global-cap    12")
 	run, _ := pageText(t, v, b, homePageRun, 80, 60)
-	pageMustShow(t, run, "ACTIVITY", "14:02 · merge · T01 merged", "T02 sent for review ×2")
+	pageMustShow(t, run, "ACTIVITY", "14:02  merge   T01 merged", "T02 sent for review ×2")
 	home := strings.Join(renderHome(v, b, homePrimaryOf(b, homeIn{}), 80, 24), "\n")
-	pageMustShow(t, home, "no display here", "Activity:", "T02 sent for review")
+	pageMustShow(t, home, "no display here", "Activity  ", "T02 sent for review")
 }
 
 // Every field the terminal projects is drawn on the home or one of its
@@ -217,23 +217,23 @@ func TestHomeRunProjectionFieldsAndHiddenKeys(t *testing.T) {
 			"agy-1 · agy/gemini", "STALE",
 			// Stages, ETA, throughput sparkline and tokens.
 			"✓ plan", "▸ build 5/12", "ETA 25m", "6 merged/h", "1 reworked", "1.2M tokens", "▁▃█▅",
-			"limit claude 4 · agy 4 · total 12",
+			"limit  claude 4 · agy 4 · total 12",
 			// Marshal identity, context and quota; steps, requests, chat.
 			"claude · Opus 5.5 · high · context 42% (84k/200k) · 5h 61% left · weekly 83% left",
-			"planning on Opus 5.5", "quiet 40s", "assign · T03 to claude-1",
-			"start T03 · → allow in 3s",
-			"chat bound · building · 5 answered · 1 restarts · rebound 13:35 · 2 resent")
+			"planning on Opus 5.5", "quiet 40s", "assign  T03 to claude-1",
+			"start T03 → allow in 3s",
+			"bound · building · 5 answered · 1 restarts · rebound 13:35 · 2 resent")
 	}
 	// Every queued owner item, the approval's age, expiry and actions,
 	// and dependency, approval and pause waits with code and until.
-	pageMustShow(t, inbox, "QUEUED (2)", "T05 allow network access", "plan change waits for your approval", "next: the plan change",
+	pageMustShow(t, inbox, "QUEUED  2", "T05 allow network access", "plan change waits for your approval", "next the plan change",
 		"ap-1 · T05 · awaiting owner · pending · waiting 7m · expires 14:28 (in 23m) · network access · a allow, d deny",
 		"T04 waits: waits for T03 (dependency, on T03)",
 		"T05 waits: approval for the network (owner, on ap-1)",
 		"T06 waits: claude 5h limit (pause, until 14:45 (in 40m))",
 		"Web Board")
 	// Caps and quota percent, window and reset.
-	pageMustShow(t, ready, "caps: limit claude 4", "claude · 4 lanes · 61% left", "limits claude opus · usable · 5h 61% left resets", "weekly 83% left",
+	pageMustShow(t, ready, "caps   limit  claude 4", "claude · 4 lanes · 61% left", "limits claude opus · usable · 5h 61% left resets", "weekly 83% left",
 		"cpu 37% · memory 58% · disk 91% · 71°C (2)")
 
 	home := strings.Join(renderHome(v, b, homePrimaryOf(b, homeIn{}), 80, 24), "\n")
@@ -265,7 +265,7 @@ func TestHostNoticeSurvivesOtherStatus(t *testing.T) {
 		frame := renderHome(v, b, homePrimaryOf(b, homeIn{}), size[0], size[1])
 		checkFrame(t, frame, size[0], size[1])
 		text := strings.Join(frame, "\n")
-		pageMustShow(t, text, "Host:", "▲ thermal guard", "Nothing waits for you.")
+		pageMustShow(t, text, "Host  ", "▲ thermal guard", "Nothing waits for you.")
 		if size[0] >= 132 {
 			pageMustShow(t, text, "lanes capped at 2", "update v1.4.0 (F10)", "MCP failed (F6)", "2 host view")
 		}
@@ -275,5 +275,40 @@ func TestHostNoticeSurvivesOtherStatus(t *testing.T) {
 	}
 	if hostAbnormal(vm.System{CPUPct: 10}) != "" {
 		t.Fatal("a quiet host has a home row")
+	}
+}
+
+// The pages and the busy home are pinned in colour-stripped frames, so the
+// column layout (state marks, id and state columns, Activity time and kind)
+// cannot drift: wide and narrow, Unicode and ASCII.
+func TestHomePagesGoldens(t *testing.T) {
+	b := homeBusy()
+	for _, tc := range []struct {
+		name       string
+		page       string
+		cols, rows int
+		unicode    bool
+	}{
+		{"page-run-070x38", homePageRun, 70, 38, true},
+		{"page-run-056x24", homePageRun, 56, 24, true},
+		{"page-run-056x24-ascii", homePageRun, 56, 24, false},
+		{"page-run-140x40", homePageRun, 140, 40, true},
+		{"page-inbox-080x30", homePageInbox, 80, 30, true},
+		{"page-ready-100x40", homePageReady, 100, 40, true},
+		{"page-ready-060x30-ascii", homePageReady, 60, 30, false},
+		{"home-busy-070x38", "", 70, 38, true},
+		{"home-busy-056x24-ascii", "", 56, 24, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			v := boardVisual{theme: NewTheme(ThemeNoColor, tc.unicode, false), now: b.Top.Clock}
+			var frame []string
+			if tc.page == "" {
+				frame = renderHome(v, b, homePrimaryOf(b, homeIn{}), tc.cols, tc.rows)
+			} else {
+				frame = renderHomePage(v, b, tc.page, &pageState{}, tc.cols, tc.rows)
+			}
+			checkFrame(t, frame, tc.cols, tc.rows)
+			checkGolden(t, tc.name, frame)
+		})
 	}
 }

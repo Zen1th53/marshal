@@ -31,7 +31,7 @@ func TestProviderWaitReadsRelayAndHomeShowsIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := vm.Board{Tasks: []vm.Task{{ID: "sign", State: "building", Provider: providerWait("codex", p)}}}
-	if got := strings.Join(homeTasks(b), ""); got != "sign building · codex is at capacity, retrying (2/5)" {
+	if got := StripANSI(strings.Join((boardVisual{}).homeTasks(b), "")); !strings.HasSuffix(got, " sign  building · codex is at capacity, retrying (2/5)") {
 		t.Fatalf("tasks line %q", got)
 	}
 }

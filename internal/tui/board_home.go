@@ -42,8 +42,8 @@ const homeYesQuiet = 2 * time.Second
 // ? opens the help, which lists every other key (Space, /, m, a, e, d,
 // the views 2 to 8, Ctrl+X).
 var homeKeyBars = []string{
-	"⏎ chat   w web   s say   r run   i inbox   c checks   ? keys   q quit",
-	"⏎ chat  w web  s say  r run  i inbox  c checks  ? keys",
+	"⏎ chat   w web   s say   r run   i inbox   c readiness   ? keys   q quit",
+	"⏎ chat  w web  s say  r run  i inbox  c ready  ? keys",
 	"⏎ chat  w web  s say  r i c  ? keys",
 }
 
@@ -224,7 +224,7 @@ func homeWeb(web vm.Web) string {
 	return "open with w"
 }
 
-// homeLine is one labelled row: " Label:     value", the value cut to fit.
+// homeLine is one labelled row: " Label      value", the value cut to fit.
 func (v boardVisual) homeLine(label, value string, cols int, tone string) string {
 	return v.homeLines(label, value, cols, tone, 1)[0]
 }
@@ -232,11 +232,10 @@ func (v boardVisual) homeLine(label, value string, cols int, tone string) string
 // homeLines wraps a labelled value under its first row. A positive limit
 // clips the last row so other Board content keeps its place.
 func (v boardVisual) homeLines(label, value string, cols int, tone string, most int) []string {
-	head := " " + label
-	head += strings.Repeat(" ", max(1, 12-VisibleLen(head)))
+	head := homeHead(label)
 	room := cols - VisibleLen(head)
 	if room <= 0 {
-		return []string{Truncate(head, cols)}
+		return []string{v.fg("dim", Truncate(head, cols))}
 	}
 	parts := wrapWords(value, room)
 	if most == 0 {
@@ -261,6 +260,24 @@ func (v boardVisual) homeLines(label, value string, cols int, tone string, most 
 		out[i] = lead + p
 	}
 	return out
+}
+
+// homeHead is a row's label column: a gutter, the label and spaces up to
+// the value at column 12, so every value starts in the same place.
+func homeHead(label string) string {
+	head := " " + label
+	return head + strings.Repeat(" ", max(1, 12-VisibleLen(head)))
+}
+
+// homeRow is a labelled row whose value carries its own styling: the label
+// in dim, the value cut to fit the row.
+func (v boardVisual) homeRow(label, value string, cols int) string {
+	head := homeHead(label)
+	room := cols - VisibleLen(head)
+	if room <= 0 {
+		return v.fg("dim", Truncate(head, cols))
+	}
+	return v.fg("dim", head) + Truncate(value, room)
 }
 
 // statusMost is how many rows a question or an answer may take at the
@@ -338,27 +355,69 @@ func toneColor(t vm.Tone) string {
 	return ""
 }
 
-// homeHeader is row 0: " MARSHAL · project · STATE · N workers · clock".
-// While no worker runs and the Marshal itself reviews, merges or checks a
-// task, that step stands where "0 workers" would: "REVIEWING · top-words in
-// review".
+// lastIndex is the index of the last row equal to want, -1 for none.
+func lastIndex(rows []string, want string) int {
+	for i := len(rows) - 1; i >= 0; i-- {
+		if rows[i] == want {
+			return i
+		}
+	}
+	return -1
+}
+
+// stateGlyph is the mark and colour of the run-level state word in the
+// header: a filled dot for a run in motion, a diamond when only the owner
+// can act, a cross when it stopped.
+func (v boardVisual) stateGlyph(t vm.TopBar) (mark, color string) {
+	uni := v.unicode()
+	pick := func(u, a string) string {
+		if uni {
+			return u
+		}
+		return a
+	}
+	switch {
+	case t.State == "YOUR TURN":
+		return pick("◆", ">"), "needs"
+	case t.StateTone == vm.ToneBad:
+		return pick("✕", "x"), "failed"
+	case t.StateTone == vm.ToneWarn:
+		return pick("▲", "!"), "waiting"
+	case t.StateTone == vm.ToneMuted:
+		return pick("○", "."), "dim"
+	case t.StateTone == vm.ToneVio:
+		return pick("◐", "~"), "review"
+	case t.StateTone == vm.ToneInfo:
+		return pick("●", "*"), "working"
+	}
+	return pick("●", "*"), toneColor(t.StateTone)
+}
+
+// homeHeader is row 0: the brand, project and mode on the left; the run
+// state with its glyph, the worker count (or the Marshal's own step) and the
+// clock on the right. While no worker runs and the Marshal itself reviews,
+// merges or checks a task, that step stands where "0 workers" would:
+// "REVIEWING · top-words in review". When the two halves do not fit side by
+// side the row flows left to right, dropping its last parts first.
 func (v boardVisual) homeHeader(t vm.TopBar, cols int) string {
 	sep := v.fg("dim", " · ")
-	parts := []string{v.bold(v.fg("accent", "MARSHAL"))}
+	left := []string{v.bold(v.fg("accent", "MARSHAL"))}
 	if t.Project != "" {
-		parts = append(parts, t.Project)
+		left = append(left, t.Project)
 	}
 	switch {
 	case t.ChooseWorkMode:
 		// A new project has no mode until the owner picks one.
-		parts = append(parts, v.fg("waiting", "choose mode"))
+		left = append(left, v.fg("waiting", "choose mode"))
 	case t.WorkMode == "auto":
-		parts = append(parts, "Auto")
+		left = append(left, "Auto")
 	case t.WorkMode == "manual":
-		parts = append(parts, "Manual")
+		left = append(left, "Manual")
 	}
+	var right []string
 	if t.State != "" {
-		parts = append(parts, v.bold(v.fg(toneColor(t.StateTone), t.State)))
+		mark, color := v.stateGlyph(t)
+		right = append(right, v.fg(color, mark)+" "+v.bold(v.fg(color, t.State)))
 	}
 	step := ""
 	if t.Workers == 0 {
@@ -371,13 +430,19 @@ func (v boardVisual) homeHeader(t vm.TopBar, cols int) string {
 		}
 	}
 	if step != "" {
-		parts = append(parts, step)
+		right = append(right, step)
 	} else {
-		parts = append(parts, countOf(t.Workers, "worker"))
+		right = append(right, countOf(t.Workers, "worker"))
 	}
 	if !t.Clock.IsZero() {
-		parts = append(parts, t.Clock.Local().Format("15:04"))
+		right = append(right, v.fg("dim", t.Clock.Local().Format("15:04")))
 	}
+	l := " " + strings.Join(left, sep)
+	r := strings.Join(right, sep)
+	if gap := cols - VisibleLen(l) - VisibleLen(r) - 1; gap >= 2 {
+		return l + strings.Repeat(" ", gap) + r + " "
+	}
+	parts := append(left, right...)
 	line := " " + strings.Join(parts, sep)
 	for len(parts) > 2 && VisibleLen(line) > cols {
 		parts = parts[:len(parts)-1]
@@ -435,38 +500,41 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int) []stri
 	from, needs := homeFromYou(b, p)
 	fromTone := ""
 	if needs {
-		fromTone = "waiting"
+		// Only the owner can act: the colour kept for that.
+		fromTone = "needs"
 	}
-	content := []string{v.homeHeader(b.Top, cols), "", v.homeLine("Now:", homeNow(b), cols, "")}
+	// content holds the rows under the header. An empty row is a blank one;
+	// a short screen gives the blanks up first, then the rule.
+	content := []string{v.homeHeader(b.Top, cols)}
+	hasRule := cols >= 4
+	if hasRule {
+		content = append(content, " "+v.rule(cols-2), "")
+	}
+	content = append(content, v.homeLine("Now", homeNow(b), cols, ""))
 	if b.Top.ChooseWorkMode {
-		content = append(content, v.homeLines("Work mode:", workModePrompt, cols, "waiting", 3)...)
+		content = append(content, v.homeLines("Work mode", workModePrompt, cols, "waiting", 3)...)
 	}
-	content = append(content, v.homeLines("From you:", from, cols, fromTone, 3)...)
-	content = append(content, v.homeLine("Web:", homeWeb(b.Web), cols, ""))
+	content = append(content, v.homeLines("From you", from, cols, fromTone, 3)...)
+	content = append(content, "", v.homeLine("Web", homeWeb(b.Web), cols, ""))
 	room := max(0, cols-12)
 	if h := hostAbnormal(b.System); h != "" {
-		content = append(content, v.homeLine("Host:", "▲ "+h, cols, "waiting"))
+		content = append(content, v.homeLine("Host", "▲ "+h, cols, "waiting"))
 	}
 	if len(b.Lanes.Items) > 0 || b.Top.Run != "" {
-		content = append(content, v.homeLine("Work:", homeWork(b), cols, ""))
+		content = append(content, v.homeLine("Work", homeWork(b), cols, ""))
 	}
 	if l := homeLanes(b); len(l) > 0 {
-		content = append(content, v.homeLine("Lanes:", homeCompact(l, room), cols, ""))
+		content = append(content, v.homeLine("Lanes", homeCompact(l, room, v.fg("dim", " · ")), cols, ""))
 	}
-	if t := homeTasks(b); len(t) > 0 {
-		content = append(content, v.homeLine("Tasks:", homeCompact(t, room), cols, ""))
+	if t := v.homeTasks(b); len(t) > 0 {
+		content = append(content, v.homeRow("Tasks", homeCompact(t, room, v.fg("dim", " · ")), cols))
 	}
 	if b.Marshal.Provider != "" {
-		content = append(content, v.homeLine("Marshal:", homeMarshal(b.Marshal), cols, ""))
+		content = append(content, v.homeRow("Marshal", v.homeMarshal(b.Marshal), cols))
 	}
 	if len(b.Activity) > 0 {
 		// The latest event: Activity is newest first (flowActivity).
-		activity := b.Activity[0]
-		if strings.HasPrefix(activity.Text, marshalStartActivityPrefix) {
-			content = append(content, v.homeLines("Activity:", eventText(activity), cols, "", 0)...)
-		} else {
-			content = append(content, v.homeLine("Activity:", eventText(activity), cols, ""))
-		}
+		content = append(content, v.homeActivity(b.Activity[0], cols)...)
 	}
 	var keys string
 	for _, keys = range homeKeyBars {
@@ -501,7 +569,18 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int) []stri
 		bottom++ // and the key bar
 	}
 	if room := rows - bottom; len(content) > room {
-		content = append(content[:1], content[2:]...)
+		// Blank rows go first, the lowest first, then the rule under the
+		// header; what is left is cut from the bottom.
+		for len(content) > room {
+			i := lastIndex(content, "")
+			if i < 0 {
+				break
+			}
+			content = slices.Delete(content, i, i+1)
+		}
+		if len(content) > room && hasRule {
+			content = slices.Delete(content, 1, 2)
+		}
 		content = content[:max(0, min(len(content), room))]
 	}
 	lines := make([]string, rows)

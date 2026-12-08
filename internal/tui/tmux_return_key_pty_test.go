@@ -56,9 +56,9 @@ func TestRealClientF11ClosesControlCentreOverlays(t *testing.T) {
 	// Wait for the home Board frame (not just the header, which the launch
 	// picker also paints). The picker is kept closed by the saved provider,
 	// but still assert it is gone before attaching input.
-	waitForTmuxOutput(t, pane, "From you:")
-	waitForTmuxOutput(t, pane, "Now:")
-	waitForTmuxOutput(t, pane, "Web:")
+	waitForTmuxOutput(t, pane, "From you  ")
+	waitForTmuxOutput(t, pane, "Now  ")
+	waitForTmuxOutput(t, pane, "Web  ")
 	waitForTmuxOutputAbsent(t, pane, "Who plans?")
 	if err := tmux.NewWindow(ctx, w.tmuxSession, "worker", project, nil, []string{"sleep", "600"}); err != nil {
 		t.Fatal(err)

@@ -35,7 +35,7 @@ func TestFirstUseBoardIsTheDefaultScreen(t *testing.T) {
 	// checklist, and say-what-to-build leading the key bar.
 	lines, _, _ := w.frameLinesFull(120, 40)
 	text := StripANSI(strings.Join(lines, "\n"))
-	if !idleBeforePlannerReady(lines0(text)) || !strings.Contains(text, "Now:") || !strings.Contains(text, "⏎ chat") {
+	if !idleBeforePlannerReady(lines0(text)) || !strings.Contains(text, "Now  ") || !strings.Contains(text, "⏎ chat") {
 		t.Fatalf("no home screen:\n%s", text)
 	}
 	for _, old := range []string{"Talk to the Marshal: /marshal chat", "Native sessions", "ULTRA ACTIVE"} {
@@ -87,7 +87,7 @@ func TestPTYFreshProjectOpensOnTheBoard(t *testing.T) {
 	project := initProject(t, bin)
 	s := startBoardTUIInProject(t, 40, 140, bin, project, "tui")
 	// The home screen: From you, the Marshal on its line, and the key bar.
-	s.mustSee("From you:")
+	s.mustSee("From you  ")
 	s.mustSee("Marshal")
 	s.mustSee("⏎ chat")
 	s.mustNotSee("Native sessions")

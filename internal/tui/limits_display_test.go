@@ -60,11 +60,11 @@ func TestHomeMarshalMarksStaleLimits(t *testing.T) {
 		Windows: []usage.Window{{Label: "5h", LeftPercent: 80, ResetsAt: now.Add(time.Hour)}}}
 	in := v2MarshalIn{Now: now, Quotas: map[string]usage.Quota{"codex": q}}
 	in.Probe.Lead = "codex"
-	if got := homeMarshal(buildV2Marshal(in)); !strings.Contains(got, "5h ~80%") {
+	if got := (boardVisual{}).homeMarshal(buildV2Marshal(in)); !strings.Contains(got, "5h ~80%") {
 		t.Fatalf("home Marshal line = %q, want a stale marker", got)
 	}
 	in.Now = now.Add(-time.Second)
-	if got := homeMarshal(buildV2Marshal(in)); !strings.Contains(got, "5h 80%") || strings.Contains(got, "~") {
+	if got := (boardVisual{}).homeMarshal(buildV2Marshal(in)); !strings.Contains(got, "5h 80%") || strings.Contains(got, "~") {
 		t.Fatalf("fresh home Marshal line = %q", got)
 	}
 }
