@@ -169,7 +169,7 @@ func TestCompletionReportLabelsStandardReview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.ReviewLabel != "Standard: review by the Marshal itself; independent review in ULTRA" {
+	if report.ReviewLabel != "Review uses the run’s review policy" {
 		t.Fatalf("unexpected review label: %q", report.ReviewLabel)
 	}
 	if report.ChecksLabel != "approved checks passed" {
