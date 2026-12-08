@@ -208,3 +208,44 @@ func TestManualIdentityPauseYBuildsInOnePress(t *testing.T) {
 		t.Fatalf("a budget pause offered %+v", turn)
 	}
 }
+
+func TestReleaseBoardDropsSatisfiedDependencyRefusal(t *testing.T) {
+	w := &Workspace{}
+	_, run := manualIdleFlow(w, marshal.Queued)
+	run.Tasks[0].DependsOn = []string{"slugify"}
+	run.Tasks = append(run.Tasks, marshal.Task{PlanTaskID: "slugify", State: marshal.Merged})
+	w.noteManualRefusal("R-1", "order-1", false, &app.DispatchAdmissionError{Admission: app.DispatchAdmission{
+		Code: app.AdmissionDependencyUnmerged, Reason: "dependency is not merged: waits on slugify",
+	}})
+	b := boardmodel.Project(boardmodel.Snapshot{RunID: "R-1", Run: run}, nil)
+	turn := w.manualTurnNow("R-1", run, boardVisual{board: b})
+	if turn == nil || turn.ask() != "order-1 is ready to build" {
+		t.Fatalf("after dependency merge From you = %+v", turn)
+	}
+}
+
+func TestReleaseReturnedTaskHeaderWaitsForRebuild(t *testing.T) {
+	for _, mode := range []marshal.WorkMode{marshal.WorkModeManual, marshal.WorkModeAuto} {
+		run := marshal.Run{State: marshal.Reviewing, Settings: marshal.Settings{WorkMode: mode},
+			Tasks: []marshal.Task{{PlanTaskID: "docs", State: marshal.Returned}}}
+		b := boardmodel.Project(boardmodel.Snapshot{RunID: "R-1", Run: run}, nil)
+		in := flowIn{hasRun: true, run: run, v: boardVisual{board: b}}
+		if got, _ := flowState(in); got == "REVIEWING" {
+			t.Errorf("%s header says %s with only a returned task", mode, got)
+		}
+	}
+}
+
+func TestReleaseWorkerStopStaysOnTask(t *testing.T) {
+	w := quitTestWorkspace(t)
+	err := errors.New("the worker stopped without changes to order-1. The worker said: missing slugify\n" + strings.Repeat("worker detail ", 40))
+	w.noteManualRefusal("R-1", "order-1", true, err)
+	w.recordCommandResult("/marshal build order-1", "", manualPlainError(err))
+	if got := w.boardAnswerText(); got != "" {
+		t.Errorf("worker stop opened an ANSWER: %q", got)
+	}
+	in, _ := manualIdleFlow(w, marshal.Returned)
+	if got := flowTasks(in)[0].Waiting; got == nil || !strings.Contains(got.Label, "missing slugify") {
+		t.Errorf("task stop reason = %+v", got)
+	}
+}

@@ -193,6 +193,10 @@ func (w *Workspace) readClosedGoal(ctx context.Context) bool {
 		}
 		panel := newMarshalPanel(id, "", record.Value, "last finished run")
 		panel.Board = boardmodel.Project(boardmodel.Snapshot{RunID: id, Run: record.Value}, evs)
+		w.mu.RLock()
+		reviewStore := w.store
+		w.mu.RUnlock()
+		panel.manualReviews = readManualReviewOutcomes(ctx, reviewStore, panel)
 		// Keep only durable final state: there are no live workers or owner requests.
 		w.lastRun.Store(&finishedRun{panel: panel, revision: record.Revision})
 	}

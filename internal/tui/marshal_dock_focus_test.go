@@ -162,6 +162,40 @@ func TestRealTmuxDockFocusSwitch(t *testing.T) {
 		}
 	}
 
+	// A quit prompt takes both stop keys even if the provider gets focus.
+	w.requestQuit(ctx)
+	if kind, _ := w.quitAsking(); kind != quitAskDetach || w.quitKeyTable == "" {
+		log, _ := os.ReadFile(w.workDir + "/.marshal/logs/tui-errors.log")
+		t.Fatalf("quit dialog = %v, table %q, tmux error %q", kind, w.quitKeyTable, log)
+	}
+	if err := tmux.SelectPane(ctx, chatPane); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return active() == chatPane })
+	before, err := tmux.CapturePane(ctx, chatPane)
+	if err != nil {
+		t.Fatal(err)
+	}
+	press("s\r")
+	waitFor(t, func() bool {
+		out, _ := tmux.CapturePane(ctx, board)
+		return strings.Contains(out, "s^M")
+	}, func() string {
+		chat, _ := tmux.CapturePane(ctx, chatPane)
+		control, _ := tmux.CapturePane(ctx, board)
+		return "chat: " + chat + "\nboard: " + control + "\nactive key table: " + display(w.tmuxSession, "#{client_key_table}") +
+			" configured: " + display(w.tmuxSession, "#{key-table}") + " modal: " + display(w.tmuxSession, "#{@marshal_modal_key_table}")
+	})
+	if after, err := tmux.CapturePane(ctx, chatPane); err != nil || after != before {
+		t.Fatalf("quit input reached the chat: %q -> %q (%v)", before, after, err)
+	}
+	w.closeQuitAsk()
+	press("quit-cancelled")
+	waitForTmuxOutput(t, chatPane, "quit-cancelled")
+	if err := tmux.SelectPane(ctx, board); err != nil {
+		t.Fatal(err)
+	}
+
 	// Exit gives the Board its own F11 back and the session its mouse.
 	w.endDock()
 	if got := display(board, "#{@marshal_key_table}"); got != workspaceKeyTable(w.workDir) {

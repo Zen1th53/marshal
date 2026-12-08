@@ -42,6 +42,7 @@ type flowIn struct {
 	// manualTurn is the owner's next command in a Manual run with nothing
 	// running (marshal_manual_turn.go), nil otherwise.
 	manualTurn      *manualTurn
+	manualStop      *manualRefusal
 	archRev         int64
 	archAccepted    bool
 	archReviewReady bool

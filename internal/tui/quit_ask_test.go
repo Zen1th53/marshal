@@ -35,7 +35,7 @@ func quitFakeTmux(t *testing.T, w *Workspace, clients string) string {
 	t.Helper()
 	dir := t.TempDir()
 	log := filepath.Join(dir, "argv.log")
-	script := "#!/bin/sh\necho \"$*\" >> " + log + "\ncase \"$1\" in\n  list-clients) printf '" + clients + "';;\nesac\nexit 0\n"
+	script := "#!/bin/sh\necho \"$*\" >> " + log + "\ncase \"$1\" in\n  list-clients) printf '" + clients + "';;\n  display-message) [ \"$5\" = '#{session_id}' ] && printf '$1\\n';;\nesac\nexit 0\n"
 	path := filepath.Join(dir, "tmux")
 	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
@@ -305,5 +305,49 @@ func TestQuitAsksWhenTheRunOnlyWaits(t *testing.T) {
 	w.mu.Unlock()
 	if !w.workRunning() {
 		t.Fatal("a task a worker holds is not work running")
+	}
+}
+
+func TestReleaseQuitDialogOwnsNativeChatKeys(t *testing.T) {
+	w := quitTestWorkspace(t)
+	tr := &typedChatTransport{}
+	w.chat.tr = tr
+	w.chat.view.SetFocused(true)
+	ctx := t.Context()
+	w.requestQuit(ctx)
+	w.handleTerminalKey(ctx, runeKey('s'))
+	if kind, _ := w.quitAsking(); kind != quitAskStopSure {
+		t.Errorf("s was delivered to chat, quit question = %v", kind)
+	}
+	if !w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter}) {
+		t.Error("Enter did not quit")
+	}
+	if tr.count() != 0 || w.chat.view.Text() != "" {
+		t.Error("quit input reached the chat")
+	}
+}
+
+func TestReleaseQuitDialogCapturesTmuxKeys(t *testing.T) {
+	w := quitTestWorkspace(t)
+	addQuitTestWorker(w)
+	log := quitFakeTmux(t, w, "")
+	w.tmuxMarshalPaneID = "%3"
+	w.requestQuit(t.Context())
+	argv := readLog(t, log)
+	for _, want := range []string{
+		"s send-keys -t %3 s", "Enter send-keys -t %3 Enter",
+		"Any send-keys -t %3 Escape", "@marshal_modal_key_table",
+	} {
+		if !strings.Contains(argv, want) {
+			t.Errorf("quit dialog routed no %q to the Board:\n%s", want, argv)
+		}
+	}
+	w.handleTerminalKey(t.Context(), runeKey('s'))
+	if kind, _ := w.quitAsking(); kind != quitAskStopSure {
+		t.Fatalf("quit confirmation = %v", kind)
+	}
+	w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyEsc})
+	if got := readLog(t, log); !strings.Contains(got, "set-option -u -t $1 @marshal_modal_key_table") {
+		t.Fatalf("cancelling did not restore tmux input:\n%s", got)
 	}
 }

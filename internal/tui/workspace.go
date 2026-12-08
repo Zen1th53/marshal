@@ -143,6 +143,8 @@ type Workspace struct {
 	quitAsk               quitAskKind
 	quitAskHold           quitHold
 	quitArm               keyArm
+	quitKeyTable          string
+	quitKeySession        string
 	nativeOnStart         *[]string
 	nativeStartupProvider string
 	// nativeProvider records which agent a session last opened. It is an
@@ -1131,6 +1133,14 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 	// waits out keySettle, or a question a key asked, sees that another
 	// key came (board_typing.go).
 	w.countKey(event)
+	if took, exit := w.handleQuitAskKey(ctx, event); took {
+		if exit {
+			w.clearTerminal()
+			return true
+		}
+		w.renderFullView()
+		return false
+	}
 	// The native Marshal chat owns typing while its composer is focused.
 	if w.handleNativeChatKey(ctx, event) {
 		w.renderFullView()
@@ -1161,12 +1171,6 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 	// press exit, so a reflexive Ctrl+C never discards a session the
 	// operator is still working in.
 	if event.Type == KeyCtrlC {
-		if kind, _ := w.quitAsking(); kind != quitAskNone {
-			w.closeQuitAsk()
-			w.setOutput("Still here. Nothing was stopped.", false)
-			w.renderFullView()
-			return false
-		}
 		if w.palette.IsOpen() {
 			w.palette.Close()
 			w.interruptArmed = false
@@ -1267,16 +1271,6 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 
 	// A step y asked about takes the next key (board_typing.go).
 	if w.handleKeyAsk(event) {
-		w.renderFullView()
-		return false
-	}
-
-	// The quit question q opened takes the next key (quit_ask.go).
-	if took, exit := w.handleQuitAskKey(ctx, event); took {
-		if exit {
-			w.clearTerminal()
-			return true
-		}
 		w.renderFullView()
 		return false
 	}
@@ -1896,6 +1890,8 @@ func (w *Workspace) redactedLabel(label string) string {
 }
 
 func (w *Workspace) recordCommandResult(cmd, resp string, err error) {
+	stop := w.manualRefused.Load()
+	taskStop := stop != nil && stop.started && errors.Is(err, stop.cause)
 
 	w.mu.Lock()
 	w.outputSeq.Add(1)
@@ -1914,6 +1910,10 @@ func (w *Workspace) recordCommandResult(cmd, resp string, err error) {
 		w.state.LastOutput = activityTail(w.state.LastOutput)
 	}
 	w.answer, w.answerIsError = w.state.LastOutput, w.state.LastOutputIsError
+	if taskStop {
+		// The task already carries the worker's stop reason.
+		w.answer, w.answerIsError = "", false
+	}
 	if receipt, ok := marshal.RefusalOf(err); ok {
 		cp := receipt.Clone()
 		w.lastRefusal = &cp

@@ -32,8 +32,9 @@ type MarshalPanel struct {
 	// approvals are the run's approvals awaiting an answer (or just
 	// expired), read at publish so a frame never reads the store; hold is
 	// the launch the dispatcher holds, nil for none.
-	approvals []app.ApprovalNoticeView
-	hold      *app.DispatchAdmission
+	approvals     []app.ApprovalNoticeView
+	hold          *app.DispatchAdmission
+	manualReviews map[string]string
 }
 
 // MarshalTaskRow is one task as the panel shows it.

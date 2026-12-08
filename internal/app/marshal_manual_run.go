@@ -371,7 +371,7 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 	case "review":
 		attempt := 1
 		if i := taskIndex(run, taskID); i >= 0 {
-			attempt += run.Tasks[i].EvidenceAttemptBase + taskReturns(run.Tasks[i])
+			attempt = MarshalReviewAttempt(run.Tasks[i])
 		}
 		advisory := marshal.ManualSafeguardsOptional
 		if advisory {
@@ -384,7 +384,8 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 				return fmt.Sprintf("Review of %s was skipped because a check could not run: %s. Make the command available, then run the check again.", taskID, strings.Join(unavailable, ", ")), nil
 			}
 			if row, err := s.Store.GetMarshalReview(ctx, runID, taskID, attempt); err == nil && row.Value.Reviewer == s.Reviewer {
-				return "This hand-in was already reviewed; no new review ran. " + manualReviewReply(taskID, marshal.VerdictReturn, marshal.HandedIn, manualAdviceReasons(row.Value)), nil
+				attemptOutcome = "already reviewed"
+				return "This hand-in was already reviewed; no new review ran. " + manualReviewReply(taskID, row.Value.Verdict, marshal.HandedIn, manualAdviceReasons(row.Value)), nil
 			} else if err != nil && !errors.Is(err, model.ErrNotFound) {
 				return "", err
 			}
@@ -424,6 +425,7 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 				state = after.Tasks[i].State
 			}
 		}
+		attemptOutcome = ManualReviewOutcome(verdict, state)
 		return manualReviewReply(taskID, verdict, state, reasons), nil
 	case "accept-unreviewed":
 		if !marshal.ManualSafeguardsOptional {
@@ -717,6 +719,31 @@ func manualAdviceReasons(r marshal.Review) []string {
 		out = append(out, r.Independent.Reasons...)
 	}
 	return out
+}
+
+// MarshalReviewAttempt identifies the review for the task's current hand-in.
+func MarshalReviewAttempt(task marshal.Task) int {
+	return 1 + task.EvidenceAttemptBase + taskReturns(task)
+}
+
+// ManualReviewOutcome describes the verdict without changing the task state.
+func ManualReviewOutcome(verdict marshal.Verdict, state marshal.TaskState) string {
+	if marshal.ManualSafeguardsOptional && (state == marshal.HandedIn || state == marshal.Merged) &&
+		(verdict == marshal.VerdictReturn || verdict == marshal.VerdictReassign || verdict == marshal.VerdictEscalate) {
+		return "review advises changes"
+	}
+	switch verdict {
+	case marshal.VerdictAccept:
+		return "review accepted"
+	case marshal.VerdictReturn:
+		return "review returned for changes"
+	case marshal.VerdictReassign:
+		return "review reassigned the task"
+	case marshal.VerdictEscalate:
+		return "review needs your decision"
+	default:
+		return ""
+	}
 }
 
 // manualReviewReply says what the review decided and what comes next, from
