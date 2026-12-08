@@ -28,7 +28,7 @@ rules:
 `
 
 func TestPolicyContractValidatesAndEvaluates(t *testing.T) {
-	evaluator, err := ParseEvaluator([]byte(validPolicyYAML))
+	evaluator, err := parseTestEvaluator([]byte(validPolicyYAML))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func TestPolicyContractValidatesAndEvaluates(t *testing.T) {
 }
 
 func TestPolicyDenyPrecedesAllowAndRequire(t *testing.T) {
-	evaluator, err := ParseEvaluator([]byte(`id: conflict
+	evaluator, err := parseTestEvaluator([]byte(`id: conflict
 version: 1
 rules:
   - id: allow
@@ -120,7 +120,7 @@ func TestPolicyDigestCanonicalizationAndValidation(t *testing.T) {
 
 func TestPolicyRequestAndDecisionDoNotAlias(t *testing.T) {
 	attrs := map[string]string{"action": "read"}
-	evaluator, err := ParseEvaluator([]byte(validPolicyYAML))
+	evaluator, err := parseTestEvaluator([]byte(validPolicyYAML))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestPolicyErrorDoesNotExposeSecretMarker(t *testing.T) {
 }
 
 func TestPolicyProviderMetadataDoesNotImplyTrust(t *testing.T) {
-	evaluator, err := ParseEvaluator([]byte("id: p\nversion: 1\ndefault: deny\nrules:\n- id: read\n  description: read\n  when: {action: read}\n  effect: allow\n"))
+	evaluator, err := parseTestEvaluator([]byte("id: p\nversion: 1\ndefault: deny\nrules:\n- id: read\n  description: read\n  when: {action: read}\n  effect: allow\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +162,7 @@ func TestPolicyProviderMetadataDoesNotImplyTrust(t *testing.T) {
 }
 
 func TestPolicyRequestRequiresTrustedIdentityFacts(t *testing.T) {
-	evaluator, err := ParseEvaluator([]byte(validPolicyYAML))
+	evaluator, err := parseTestEvaluator([]byte(validPolicyYAML))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,4 +190,12 @@ func TestPolicyBindingDistinguishesValidOldFromCurrent(t *testing.T) {
 	if old.FreshAgainst(PolicyBinding{Version: 2, Digest: digest, Generation: 1}) {
 		t.Fatal("old version remained fresh")
 	}
+}
+
+func parseTestEvaluator(data []byte) (*Evaluator, error) {
+	policy, err := Parse(data)
+	if err != nil {
+		return nil, err
+	}
+	return NewEvaluator(policy)
 }
