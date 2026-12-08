@@ -88,7 +88,7 @@ function board() {
   }
   const run = code => vm.runInContext(code, context);
   context.frame = {act: {card: 'card-1', sayMax: 2000, tokens: {say: 'say-token'}},
-    settingsActions: {projectId: 'project', capabilities: []}, keys: [], tasks: [], lanes: {items: []}};
+    settingsActions: {projectId: 'project', capabilities: []}, keys: [], tasks: [], lanes: {items: []}, top: {workers: 0, reviewing: 0}};
   const flush = () => new Promise(resolve => setImmediate(resolve));
   function visibleText(node = root) {
     return node.hidden ? '' : [node.textContent, ...node.children.map(visibleText)].join(' ');
