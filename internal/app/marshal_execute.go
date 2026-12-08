@@ -454,6 +454,15 @@ func (s *MarshalService) rollingRefill(runID string, brief MarshalBrief) rolling
 		if run.State == marshal.AwaitingUser || run.CommandFence != "" || s.pauseHolds(runID, run) {
 			return nil, nil
 		}
+		// An approval that expired unanswered is cleared first, as at the
+		// start of a round, so one dispatch pass never reworks it twice.
+		if cleared, err := s.clearExpiredProcess05WaitsBeforeDispatch(ctx, runID); err != nil {
+			return nil, err
+		} else if cleared {
+			if run, _, err = s.load(ctx, runID); err != nil {
+				return nil, err
+			}
+		}
 		more, err := s.dispatchReady(context.WithValue(ctx, rollingRefillKey{}, true), runID, run, brief)
 		s.markDispatchLive(runID, more)
 		return more, err

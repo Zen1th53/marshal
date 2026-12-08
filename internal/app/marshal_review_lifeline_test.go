@@ -4,9 +4,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
-	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -21,10 +18,13 @@ func TestReviewProcessesDieWithOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
+	// The provider and a helper it starts both append to a heartbeat file.
+	// Process IDs are not comparable here: a sandboxed provider runs in its
+	// own PID namespace. When the owner dies, the heartbeat must stop.
 	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(`#!/bin/sh
-/bin/sleep 30 &
-echo "$$ $!" > "$MARSHAL_TEST_REVIEW_OWNER/pids" || exit 2
-wait
+( while :; do echo helper >> "$MARSHAL_TEST_REVIEW_OWNER/beat"; /bin/sleep 0.05; done ) &
+echo started > "$MARSHAL_TEST_REVIEW_OWNER/pids" || exit 2
+while :; do echo provider >> "$MARSHAL_TEST_REVIEW_OWNER/beat"; /bin/sleep 0.05; done
 `), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -40,38 +40,33 @@ wait
 		t.Fatal(err)
 	}
 	defer func() { _ = owner.Process.Kill(); _ = owner.Wait() }()
+	size := func() int64 {
+		info, err := os.Stat(filepath.Join(dir, "beat"))
+		if err != nil {
+			return -1
+		}
+		return info.Size()
+	}
 	for deadline := time.Now().Add(12 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		data, _ := os.ReadFile(filepath.Join(dir, "pids"))
-		fields := strings.Fields(string(data))
-		if len(fields) == 2 {
-			pids := make([]int, 2)
-			for i, field := range fields {
-				pids[i], err = strconv.Atoi(field)
-				if err != nil || pids[i] <= 1 {
-					t.Fatalf("invalid PID: %q", field)
-				}
-				defer syscall.Kill(pids[i], syscall.SIGKILL)
-			}
-			if err := owner.Process.Kill(); err != nil {
-				t.Fatal(err)
-			}
-			for _, pid := range pids {
-				for exit := time.Now().Add(2 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-					stat, _ := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
-					if syscall.Kill(pid, 0) == syscall.ESRCH || strings.Contains(string(stat), ") Z ") {
-						break
-					}
-					if time.Now().After(exit) {
-						t.Errorf("review process %d survived owner death", pid)
-						break
-					}
-				}
-			}
-			return
+		if _, err := os.Stat(filepath.Join(dir, "pids")); err == nil && size() > 0 {
+			break
 		}
 		if time.Now().After(deadline) {
 			data, _ := os.ReadFile(log.Name())
 			t.Fatalf("review did not start: %s", data)
+		}
+	}
+	if err := owner.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	for stop := time.Now().Add(5 * time.Second); ; {
+		before := size()
+		time.Sleep(500 * time.Millisecond)
+		if size() == before {
+			return
+		}
+		if time.Now().After(stop) {
+			t.Fatal("review processes survived owner death")
 		}
 	}
 }

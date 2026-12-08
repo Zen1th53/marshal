@@ -109,7 +109,7 @@ func TestMarshalUserReturnNeedsThePersonAndAHandIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	s2.ApprovalActor = onlyApproves("return:a")
-	if _, err := s2.ReturnByUser(ctx, "run", "a", "reason"); err == nil || !strings.Contains(err.Error(), "not awaiting a decision") {
+	if _, err := s2.ReturnByUser(ctx, "run", "a", "reason"); err == nil || !strings.Contains(err.Error(), "Only a hand-in awaiting a decision") {
 		t.Fatalf("return of a task with no hand-in: %v", err)
 	}
 }
