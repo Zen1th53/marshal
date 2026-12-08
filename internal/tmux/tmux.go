@@ -667,13 +667,15 @@ func AttachSessionContext(ctx context.Context, session string, stdin io.Reader, 
 	if err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, bin, "attach-session", "-t", ExactSession(session))
+	cmd := exec.CommandContext(ctx, bin, "attach-session", "-d", "-t", ExactSession(session))
 	cmd.WaitDelay = 100 * time.Millisecond
 	if os.Getenv("TMUX_TMPDIR") == "" {
 		tmpDir := filepath.Join(os.TempDir(), fmt.Sprintf(statepath.Name+"-tmux-%d", os.Getuid()))
 		_ = os.MkdirAll(tmpDir, 0o700)
 		cmd.Env = append(os.Environ(), "TMUX_TMPDIR="+tmpDir)
 	}
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = 500 * time.Millisecond
 	cmd.Stdin = stdin
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr

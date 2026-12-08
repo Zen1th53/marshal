@@ -224,3 +224,28 @@ func TestReportableError(t *testing.T) {
 		t.Fatalf("%v %+v", err, got)
 	}
 }
+
+func TestCrashRecordsAreBoundToProjectAndInstance(t *testing.T) {
+	ring := fixedRing(t, time.Now())
+	failure := Failure{Kind: KindTUIExit, ErrorClass: "exit_137", Source: SourceTUIChild,
+		ProjectRoot: t.TempDir(), TUIInstance: "d52ac7fb-8678-4d57-8e9c-7a6251651d8d"}
+	record := func(f Failure) string {
+		t.Helper()
+		r, err := ring.Record(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.ID
+	}
+	first := record(failure)
+	if duplicate := record(failure); duplicate != first {
+		t.Fatal("the same crash was recorded twice")
+	}
+	failure.ProjectRoot = t.TempDir()
+	second := record(failure)
+	failure.TUIInstance = "3755be10-afcc-4863-b911-d8dcdb3a6072"
+	third := record(failure)
+	if first == second || first == third || second == third {
+		t.Fatal("distinct projects or instances were deduplicated")
+	}
+}

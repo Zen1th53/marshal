@@ -3,7 +3,10 @@ package execution
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
 type manualTaskAttemptKey struct{}
@@ -20,7 +23,7 @@ func manualTaskAttempt(ctx context.Context) string {
 
 // SettleInterruptedManualTask retires the selected worker attempt before
 // Marshal makes a stopped build available again.
-func (e *Engine) SettleInterruptedManualTask(ctx context.Context, runID, taskID, attemptID string) error {
+func (e *Engine) SettleInterruptedManualTask(ctx context.Context, runID, taskID, attemptID string, restart bool) error {
 	e.operationMu.Lock()
 	defer e.operationMu.Unlock()
 	if _, active := e.activeRuns[runID]; active {
@@ -50,6 +53,17 @@ func (e *Engine) SettleInterruptedManualTask(ctx context.Context, runID, taskID,
 		failure := run.Failures[len(run.Failures)-1]
 		if failure.TaskID != taskID || failure.Stage != "EXECUTE" || failure.Reason != task.LastFailureReason || !failure.Recoverable {
 			return fmt.Errorf("%w: task %s did not record a retryable interruption", ErrRunConflict, taskID)
+		}
+	}
+	if restart && task.WorktreePath != "" {
+		request := taskBranchRequest(run, task)
+		expected, err := filepath.Abs(filepath.Join(e.cfg.ProjectRoot, statepath.DirName, "branches", request.TaskID))
+		bound, boundErr := filepath.Abs(task.WorktreePath)
+		if err != nil || boundErr != nil || expected != bound {
+			return fmt.Errorf("%w: interrupted Manual worktree path differs", ErrRunConflict)
+		}
+		if err := e.branchManager().RetireInterrupted(ctx, request); err != nil {
+			return err
 		}
 	}
 	now := time.Now().UTC()

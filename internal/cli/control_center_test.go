@@ -72,6 +72,7 @@ func TestTUISetsUpProjectNotSetUpYet(t *testing.T) {
 					}
 				}
 				t.Setenv("TMUX", "")
+				stubLiveCentre(t)
 				t.Setenv("MARSHAL_TEST_FORCE_TMUX_LAUNCH", "1")
 				t.Setenv(acceptSetupEnv, "1")
 				// tmux fails, so the launch stops right after setup.
@@ -115,6 +116,7 @@ func TestTUIRejectsDamagedProjectWithoutWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("TMUX", "")
+	stubLiveCentre(t)
 	t.Setenv("MARSHAL_TEST_FORCE_TMUX_LAUNCH", "1")
 	marker := filepath.Join(t.TempDir(), "called")
 	fake := filepath.Join(t.TempDir(), "tmux")

@@ -26,6 +26,7 @@ type crashHeader struct {
 	Kind           string `json:"kind"`
 	PID            int    `json:"pid"`
 	Root           string `json:"root,omitempty"`
+	TUIInstance    string `json:"tui_instance,omitempty"`
 	Start          string `json:"start"`
 	ReportsEnabled bool   `json:"reports_enabled,omitempty"`
 }
@@ -40,6 +41,11 @@ var crashMu sync.Mutex
 //
 // The returned func stops the capture (tests and orderly shutdown).
 func EnableCrashOutput(dir, kind, root string, reportsEnabled bool) (func(), error) {
+	return EnableCrashOutputForInstance(dir, kind, root, "", reportsEnabled)
+}
+
+// EnableCrashOutputForInstance binds a supervised TUI crash to its launch.
+func EnableCrashOutputForInstance(dir, kind, root, instance string, reportsEnabled bool) (func(), error) {
 	crashMu.Lock()
 	defer crashMu.Unlock()
 	if err := ensureDir(dir); err != nil {
@@ -61,7 +67,7 @@ func EnableCrashOutput(dir, kind, root string, reportsEnabled bool) (func(), err
 	if !filepath.IsAbs(root) {
 		root = ""
 	}
-	header, _ := json.Marshal(crashHeader{Kind: CommandName(kind), PID: os.Getpid(), Root: root, Start: time.Now().UTC().Format(time.RFC3339), ReportsEnabled: reportsEnabled})
+	header, _ := json.Marshal(crashHeader{Kind: CommandName(kind), PID: os.Getpid(), Root: root, TUIInstance: instance, Start: time.Now().UTC().Format(time.RFC3339), ReportsEnabled: reportsEnabled})
 	if _, err := fmt.Fprintf(file, "%s%s\n", crashHeaderPrefix, header); err != nil {
 		discard()
 		return func() {}, err
@@ -228,7 +234,7 @@ func (r *Ring) recordCrashSection(section crashSection, at, before time.Time, bl
 		record, err := r.Record(Failure{
 			Kind: KindPanic, ErrorClass: crash.ErrorClass, Command: section.header.Kind,
 			Source: SourceCrashFile, Stack: crash.Stack, ProjectRoot: section.header.Root,
-			At: at, before: before, AutoReportBlocked: blocked,
+			At: at, before: before, AutoReportBlocked: blocked, TUIInstance: section.header.TUIInstance,
 		})
 		if err != nil {
 			return records, err

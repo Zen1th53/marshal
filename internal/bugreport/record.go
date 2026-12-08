@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // Failure sources: where a record came from.
@@ -33,6 +35,8 @@ type Failure struct {
 	// project's logs. It stays on this machine: no report or payload
 	// carries it.
 	ProjectRoot string
+	// TUIInstance identifies one supervised launch and stays local with ProjectRoot.
+	TUIInstance string
 	// At is when it happened; zero means now.
 	At time.Time
 	// AutoReportBlocked keeps an opted-out or unverified failure local.
@@ -55,6 +59,7 @@ type FailureRecord struct {
 	OccurredAt        time.Time   `json:"occurred_at"`
 	Env               Environment `json:"env"`
 	ProjectRoot       string      `json:"project_root,omitempty"`
+	TUIInstance       string      `json:"tui_instance,omitempty"`
 	Noticed           bool        `json:"noticed,omitempty"`
 	AutoReportBlocked bool        `json:"auto_report_blocked"`
 }
@@ -108,6 +113,7 @@ type Error struct {
 	At                time.Time
 	AutoReportBlocked bool
 	ProjectRoot       string
+	TUIInstance       string
 	Err               error
 }
 
@@ -225,9 +231,10 @@ func (r *Ring) normalise(f Failure) FailureRecord {
 	if !oneOf(source, SourceError, SourceRecover, SourceCrashFile, SourceTUIChild) {
 		source = SourceError
 	}
-	root := ""
-	if filepath.IsAbs(f.ProjectRoot) {
-		root = filepath.Clean(f.ProjectRoot)
+	root := CanonicalProjectRoot(f.ProjectRoot)
+	instance := ""
+	if id, err := uuid.Parse(f.TUIInstance); err == nil {
+		instance = id.String()
 	}
 	return FailureRecord{
 		ID:                NewReportID(),
@@ -241,6 +248,7 @@ func (r *Ring) normalise(f Failure) FailureRecord {
 		OccurredAt:        at.UTC().Truncate(time.Second),
 		Env:               CurrentEnvironment(),
 		ProjectRoot:       root,
+		TUIInstance:       instance,
 		AutoReportBlocked: f.AutoReportBlocked,
 	}
 }
@@ -259,7 +267,8 @@ func (r *Ring) RecordWithStatus(f Failure) (FailureRecord, bool, error) {
 	added := false
 	err := r.update(func(records []FailureRecord) []FailureRecord {
 		for _, existing := range records {
-			if existing.Sig != record.Sig {
+			if existing.Sig != record.Sig || CanonicalProjectRoot(existing.ProjectRoot) != record.ProjectRoot ||
+				existing.TUIInstance != record.TUIInstance {
 				continue
 			}
 			if absDuration(existing.OccurredAt.Sub(record.OccurredAt)) <= dedupeWindow || sameLegacyCrash(existing, record, f.before) {
@@ -291,10 +300,20 @@ func sameLegacyCrash(existing, imported FailureRecord, before time.Time) bool {
 // start has mentioned yet, and marks them mentioned: the next-start line is
 // shown once per id.
 func (r *Ring) TakeNotices() ([]FailureRecord, error) {
+	return r.takeNotices(func(FailureRecord) bool { return true })
+}
+
+// TakeProjectNotices takes only the notices belonging to root.
+func (r *Ring) TakeProjectNotices(root string) ([]FailureRecord, error) {
+	root = CanonicalProjectRoot(root)
+	return r.takeNotices(func(rec FailureRecord) bool { return root != "" && CanonicalProjectRoot(rec.ProjectRoot) == root })
+}
+
+func (r *Ring) takeNotices(match func(FailureRecord) bool) ([]FailureRecord, error) {
 	var notices []FailureRecord
 	err := r.update(func(records []FailureRecord) []FailureRecord {
 		for i := range records {
-			if records[i].Source == SourceCrashFile && !records[i].Noticed {
+			if records[i].Source == SourceCrashFile && !records[i].Noticed && match(records[i]) {
 				records[i].Noticed = true
 				notices = append(notices, records[i])
 			}
@@ -302,6 +321,17 @@ func (r *Ring) TakeNotices() ([]FailureRecord, error) {
 		return records
 	})
 	return notices, err
+}
+
+// CanonicalProjectRoot makes equivalent absolute paths match older records.
+func CanonicalProjectRoot(root string) string {
+	if !filepath.IsAbs(root) {
+		return ""
+	}
+	if resolved, err := filepath.EvalSymlinks(root); err == nil {
+		return resolved
+	}
+	return filepath.Clean(root)
 }
 
 func absDuration(d time.Duration) time.Duration {

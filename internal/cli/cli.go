@@ -112,8 +112,10 @@ type command struct {
 	stderr io.Writer
 	// stopTelemetry ends this process's telemetry; a session relaunch
 	// calls it before the exec that skips the deferred call.
-	stopTelemetry func()
-	crashReports  *crashsend.Sender
+	stopTelemetry   func()
+	crashReports    *crashsend.Sender
+	supervisedCrash bool
+	failureID       string
 	// startedRepository is the "Started a new Git repository …" line this
 	// launch printed, for the control centre's first Activity line: the
 	// terminal line is covered by the TUI as soon as it opens.
@@ -121,7 +123,8 @@ type command struct {
 	workspaceNotice   string
 	// tuiChild is the in-tmux control centre a launcher started; its
 	// launcher records a failed exit, so the child does not record it again.
-	tuiChild bool
+	tuiChild  bool
+	tuiOpened bool
 }
 
 func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -140,6 +143,7 @@ func Execute(ctx context.Context, root string, args []string, stdin io.Reader, s
 		return 0
 	}
 	args, c.json = globalJSON(args)
+	c.tuiChild = len(args) > 1 && args[0] == "tui" && args[1] == telemetryChildFlag
 	// Automatic crash reports: the failure hook queues a new record under
 	// always. It is registered before the recover below so a recovered
 	// panic's record is queued too.
@@ -163,6 +167,9 @@ func Execute(ctx context.Context, root string, args []string, stdin io.Reader, s
 			if len(args) == 0 || args[0] == "tui" {
 				_, _ = tui.ShowWorkspaceLaunchWarning(ctx, stdin, stdout, err.Error(), false)
 			}
+			if c.tuiChild {
+				return bugreport.TUIChildRefused
+			}
 			return 1
 		}
 		if showsHostNotice(args) {
@@ -173,15 +180,16 @@ func Execute(ctx context.Context, root string, args []string, stdin io.Reader, s
 		}
 	}
 	if !c.machineFacing(args) && startsSession(args) {
-		c.crashNotices()
+		if !startsControlCenter(args) {
+			c.crashNotices(ctx)
+		}
 		c.startCrashReports(ctx, crashReports, args)
 	}
 	ctx, stopTelemetry := c.startTelemetry(ctx, args)
 	c.stopTelemetry = sync.OnceFunc(stopTelemetry)
 	defer c.stopTelemetry()
-	if len(args) > 1 && args[0] == "tui" && args[1] == telemetryChildFlag {
+	if c.tuiChild {
 		args = append(args[:1], args[2:]...)
-		c.tuiChild = true
 		// The in-tmux control centre ends with its pane (SIGHUP or a dead
 		// parent shell) instead of holding the project and the Web port.
 		var stopLifeline func()
@@ -305,6 +313,11 @@ func Execute(ctx context.Context, root string, args []string, stdin io.Reader, s
 		}
 		c.reportFailure(args, err)
 		c.afterFailure(ctx, crashReports, args, err)
+		if c.tuiChild && !c.tuiOpened {
+			if _, reportable := bugreport.AsReportable(err); !reportable {
+				return bugreport.TUIChildRefused
+			}
+		}
 		return exitCode(err)
 	}
 	return 0

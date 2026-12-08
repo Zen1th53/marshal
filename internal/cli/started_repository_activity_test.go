@@ -30,6 +30,7 @@ func TestStartedRepositoryLineReachesTheControlCentre(t *testing.T) {
 	tmux.SetBinaryPath(fake)
 	defer tmux.ResetBinaryPath()
 	_, stderr, _ := runCLI(t, dir)
+	skipMissingGovernedSandbox(t, stderr)
 	assertStartedRepository(t, dir, stderr)
 	var line string
 	for _, l := range strings.Split(stderr, "\n") {

@@ -17,6 +17,7 @@ import (
 // marshal must still open its own session on its own server instead of
 // stopping with a "running inside another tmux session" note.
 func TestStartInsideForeignTmuxOpensOwnSession(t *testing.T) {
+	stubLiveCentre(t)
 	if !statepath.PublicEngine {
 		t.Skip("the governed edition keeps attaching to the operator's session")
 	}
@@ -62,7 +63,7 @@ esac
 		if strings.Contains(line, "new-session -d -s "+session) {
 			newAt = line
 		}
-		if strings.Contains(line, "attach-session -t ="+session) {
+		if strings.Contains(line, "attach-session -d -t $1") {
 			attachAt = line
 		}
 	}

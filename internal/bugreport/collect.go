@@ -336,6 +336,7 @@ const (
 // current status with a second line identifying an enabled report endpoint.
 func ParseTUIChildStatus(data []byte) (code int, endpointEnabled bool, err error) {
 	line, metadata, _ := strings.Cut(strings.TrimSpace(string(data)), "\n")
+	metadata, _, _ = strings.Cut(metadata, "\n")
 	code, err = strconv.Atoi(line)
 	if err == nil && (code < 0 || code > 255) {
 		err = errors.New("invalid exit status")
@@ -343,9 +344,12 @@ func ParseTUIChildStatus(data []byte) (code int, endpointEnabled bool, err error
 	return code, metadata == "reports-enabled", err
 }
 
-// FailedTUIChildExit excludes success and user hangup, interrupt and terminate signals.
+// TUIChildRefused is returned by the internal CLI after a handled refusal.
+const TUIChildRefused = 125
+
+// FailedTUIChildExit excludes normal completion, refusals and user signals.
 func FailedTUIChildExit(code int) bool {
-	return code != 0 && code != 129 && code != 130 && code != 143
+	return code != 0 && code != TUIChildRefused && code != 129 && code != 130 && code != 143
 }
 
 // readTUIChild prefers the newest failed run, then the newest clean exit.

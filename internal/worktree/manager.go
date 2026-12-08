@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -341,4 +342,71 @@ func (m *Manager) GC(ctx context.Context, req GCRequest) (GCResult, error) {
 	}
 
 	return result, nil
+}
+
+// RetireInterrupted removes the abandoned checkout of a proven-dead worker.
+// Keep the branch tip reachable before removing its task branch. A retry may
+// find that the checkout was removed before the branch was retired.
+func (m *Manager) RetireInterrupted(ctx context.Context, request model.WorktreeRequest) error {
+	if !taskIDPattern.MatchString(request.TaskID) || request.Branch == "" || request.BaseCommit == "" {
+		return fmt.Errorf("%w: incomplete interrupted worktree identity", model.ErrInvalid)
+	}
+	ref := "refs/heads/" + request.Branch
+	if _, err := m.git(ctx, m.repository, "check-ref-format", ref); err != nil {
+		return err
+	}
+	target := filepath.Join(m.root, request.TaskID)
+	entries, err := m.git(ctx, m.repository, "worktree", "list", "--porcelain", "-z")
+	if err != nil {
+		return err
+	}
+	checkedOut := false
+	for _, entry := range strings.Split(entries, "\x00\x00") {
+		fields := strings.Split(entry, "\x00")
+		for _, field := range fields {
+			if field == "branch "+ref {
+				path := strings.TrimPrefix(fields[0], "worktree ")
+				absolute, err := filepath.Abs(target)
+				if err != nil || path != absolute {
+					return fmt.Errorf("%w: interrupted branch has another checkout", model.ErrConflict)
+				}
+				checkedOut = true
+			}
+		}
+	}
+	if info, err := os.Lstat(target); err == nil {
+		if !checkedOut || !info.IsDir() {
+			return fmt.Errorf("%w: unexpected interrupted worktree path", model.ErrConflict)
+		}
+		state, err := m.Inspect(ctx, target)
+		if err != nil {
+			return err
+		}
+		if state.Branch != request.Branch {
+			return fmt.Errorf("%w: interrupted worktree identity differs", model.ErrConflict)
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	head, err := m.git(ctx, m.repository, "rev-parse", "--verify", "--quiet", ref)
+	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == 1 && !checkedOut {
+			return nil
+		}
+		return err
+	}
+	if head != request.BaseCommit {
+		archive := "refs/marshal-recovery/" + request.Branch + "/" + head
+		if _, err := m.git(ctx, m.repository, "update-ref", archive, head); err != nil {
+			return err
+		}
+	}
+	if checkedOut {
+		if _, err := m.git(ctx, m.repository, "worktree", "remove", "--force", target); err != nil {
+			return err
+		}
+	}
+	_, err = m.git(ctx, m.repository, "update-ref", "-d", ref, head)
+	return err
 }

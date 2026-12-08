@@ -42,7 +42,7 @@ func (w *Workspace) crashAskNow() string {
 			if sender == nil || !sender.Enabled() {
 				return
 			}
-			pending, err := sender.Pending()
+			pending, err := sender.PendingForProject(w.providerRoot())
 			if err != nil || len(pending) == 0 {
 				return
 			}
