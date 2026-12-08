@@ -137,12 +137,6 @@ func validDecisionState(state DecisionState) bool {
 	}
 }
 
-func ValidDecisionTransition(from, to DecisionState) bool {
-	return (from == DecisionStateRequested && to == DecisionStateEvaluating) ||
-		(from == DecisionStateEvaluating && (to == DecisionStateAllowed || to == DecisionStateDenied || to == DecisionStateBlocked)) ||
-		((from == DecisionStateAllowed || from == DecisionStateDenied || from == DecisionStateBlocked) && (to == DecisionStateConsumed || to == DecisionStateInvalidated))
-}
-
 func validGatePoint(point GatePoint) bool {
 	switch point {
 	case GatePointPreExecution, GatePointPreCommit, GatePointPrePush, GatePointPreMerge, GatePointPreRelease:
