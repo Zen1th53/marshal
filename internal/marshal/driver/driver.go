@@ -80,6 +80,7 @@ type Handle struct {
 	// Set before done is closed and read only after it.
 	observed        marshal.CommandRecord
 	reported        []marshal.CommandRecord
+	claims          []string
 	runtimeObserved []marshal.CommandRecord
 	limits          []model.Limit
 	runErr          error

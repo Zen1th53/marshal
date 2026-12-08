@@ -27,6 +27,12 @@ Codex also works as the Marshal on macOS. The governed edition keeps Marshal's
 confinement. Details are in
 [Configuration](configuration.md#provider-sandboxes-and-governed-confinement).
 
+Claude Code workers run headlessly with `acceptEdits`. Shell commands that
+need permission can be denied because there is no interactive approval. The
+worker brief asks Claude to explain blocked work in its final reply. Marshal
+runs any approved task checks on the recorded result when checks are enabled.
+A task that still needs a denied shell command may require you to run it.
+
 In the default edition, several workers can run on one provider and model at
 once. For example, two
 or three OpenCode workers on the same model share one sign-in, and each keeps
