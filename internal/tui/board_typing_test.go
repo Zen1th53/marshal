@@ -861,6 +861,25 @@ func TestManualYesAcceptsSeparateEnterAtHumanSpeed(t *testing.T) {
 	}
 }
 
+// On the Auto cards too, Enter a second after y does the step (v0.7.2
+// trial: it took about 2.5 seconds; at 1 s "That Enter came too soon").
+func TestAutoYesAcceptsSeparateEnterAfterOneSecond(t *testing.T) {
+	w := &Workspace{}
+	at := time.Now()
+	confirmed := false
+	w.askKeyStep(KeyEvent{Type: KeyRune, Rune: 'y', At: at}, "retry divide", func() { confirmed = true })
+	w.handleKeyAsk(KeyEvent{Type: KeyEnter, At: at.Add(time.Second)})
+	if !confirmed {
+		t.Fatal("a separate Enter one second after y did not confirm on an Auto card")
+	}
+	confirmed = false
+	w.askKeyStep(KeyEvent{Type: KeyRune, Rune: 'y', At: at}, "retry divide", func() { confirmed = true })
+	w.handleKeyAsk(KeyEvent{Type: KeyEnter, At: at.Add(keySettle)})
+	if confirmed {
+		t.Fatal("an Enter as y settled confirmed")
+	}
+}
+
 func TestManualRepeatedConfirmKeepsBoardFocus(t *testing.T) {
 	w, _ := changeCardWorkspace(t)
 	w.manualModeSeen.Store(true)

@@ -966,6 +966,10 @@ func plainMergeRefusal(reason string) string {
 	reason = strings.TrimPrefix(reason, "merge refused: ")
 	reason = strings.TrimPrefix(reason, ErrStaleBase.Error()+": ")
 	if _, file, ok := strings.Cut(reason, "the integration head also changed "); ok {
+		file, merged, named := strings.Cut(file, ": ")
+		if merged, _, ok := strings.Cut(merged, " was merged meanwhile"); named && ok {
+			return merged + " merged before it and also changed " + file + ", so the two changes conflict"
+		}
 		return "a task merged before it also changed " + file + ", so the two changes conflict"
 	}
 	if strings.Contains(reason, "is not in the integration history") {

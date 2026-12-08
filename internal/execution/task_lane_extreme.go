@@ -149,6 +149,9 @@ func (e *Engine) OpenTaskLaneRework(ctx context.Context, parentID, taskID, base 
 		// dependencies starts from the current integration head. Without a
 		// switch every attempt keeps the original binding and base.
 		switched := current != id && slices.Contains(parent.TaskProviderSwitches[taskID].PriorBindings, lane.ParentBinding)
+		// A returned task rebuilt on the integration head that its merged
+		// siblings moved (AdvanceTaskLaneBase) opens from exactly that base.
+		switched = switched || current != id && laneBaseAdvanced(parent, taskID, lane, base)
 		if lane.ParentRunID != parentID || lane.ParentBinding != binding && !switched || lane.LaneTaskID != taskID || lane.BaseCommit != base && !switched {
 			return nil, fmt.Errorf("%w: durable task lane binding differs", ErrRunConflict)
 		}
