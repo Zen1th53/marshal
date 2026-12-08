@@ -257,7 +257,7 @@ func (s *MarshalService) revalidateMergeCandidate(ctx context.Context, runID str
 	reviewTask := t
 	architecture, architectureRequired := s.reviewArchitecture(ctx, run, t)
 	reviewTask.ArchitectureContext = architecture
-	review, _, err := s.CrossReview(ctx, reviewTask, h, run.TaskControl(t))
+	review, _, err := s.CrossReview(architectureReviewContext(ctx, run), reviewTask, h, run.TaskControl(t))
 	if err != nil {
 		return "", err
 	}

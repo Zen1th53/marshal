@@ -6,21 +6,14 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
 )
 
-// The live Mac demo: the runtime imported the Marshal's plan, Activity said
-// "the Marshal approved it and the tasks start now", and nothing ran for
-// twenty minutes. The Marshal had published the draft and waited for the
-// runtime to accept it before sending its approval, and the runtime never
-// told it the draft was in: only a refusal woke it. The Board said PLANNING
-// with "nothing" from the owner.
-//
-// An imported plan with no approval behind it now wakes the Marshal and asks
-// for the approval; Activity says only what happened; and a run that makes
-// no progress past planStallBound becomes something the owner is asked to
-// look at, with the reason. This includes a recovered hand-in with no
-// reviewer driving the run, even when the remaining tasks are queued.
+// The Board reports a stalled approval, dispatch or review once the run
+// has made no progress for planStallBound.
 
 // planStallBound is how long an imported plan may wait for its approval, or
 // an approved plan for its first worker, or a hand-in for its reviewer,
@@ -115,6 +108,49 @@ func stallAsk(s *planStall, now time.Time) string {
 // and no approval of it is pending.
 func planImportedNotice(runID string, tasks int) string {
 	return marshalNotePrefix + fmt.Sprintf("The runtime imported your plan draft: run %s with %s. It is waiting for your approval and no task starts until it applies. Send the approve proposal {\"action\":\"approve\"} now, through the same channel as your earlier proposals.", runID, count(tasks, "task", "tasks"))
+}
+
+// finishPlanImport approves only the snapshot of the run just written.
+func (w *Workspace) finishPlanImport(ctx context.Context, service *app.MarshalService, runID string, imported marshal.Run) string {
+	if !editionExtreme || imported.Settings.EffectiveWorkMode() != marshal.WorkModeAuto {
+		return w.afterPlanImported(runID, len(imported.Tasks))
+	}
+	snapshot, err := service.PlanApprovalSnapshot(ctx, runID)
+	if err != nil {
+		return "Imported plan approval failed: " + err.Error()
+	}
+	digest := ""
+	if imported.Pack != nil {
+		digest = imported.Pack.Digest
+	}
+	if snapshot.Revision != 1 || snapshot.PlanID != imported.PlanID || snapshot.PlanVersion != imported.PlanVersion || snapshot.BaseCommit != imported.BaseCommit || snapshot.PackDigest != digest {
+		return "Imported plan approval skipped: " + model.ErrConflict.Error()
+	}
+	a, ok := w.controlSource().Authority.(*runtimeControlAuthority)
+	if !ok || a == nil || a.localControl == nil {
+		return "Imported plan approval failed: owner authority is unavailable."
+	}
+	owner := a.localControl.Context(ctx)
+	if w.executionClient != nil {
+		if w.executionHost != nil {
+			if err := w.executionHost.BindMarshal(runID, service); err != nil {
+				return "Imported plan approval failed: " + err.Error()
+			}
+		}
+		id := "imported-plan-" + runID + "-" + snapshot.PlanID
+		if _, err := w.executionClient.Submit(owner, control.Command{RequestID: id, IdempotencyKey: id, ProjectID: a.runtime.ProjectIdentity(), SessionID: w.sessionID, TargetID: runID, ExpectedRevision: snapshot.Revision, Operation: control.MarshalApprove{Reviewed: snapshot, Imported: true}}); err != nil {
+			return "Imported plan approval failed: " + err.Error()
+		}
+		return "The imported plan was submitted for automatic approval."
+	}
+	if _, err := service.ApproveImportedPlan(owner, runID, snapshot); err != nil {
+		return "Imported plan approval failed: " + err.Error()
+	}
+	message, err := w.marshalApproveReviewed(owner, &snapshot, runID)
+	if err != nil {
+		return "Imported plan approved. " + err.Error()
+	}
+	return "Imported plan approved. " + message
 }
 
 // afterPlanImported finishes an import: it applies an approval the Marshal

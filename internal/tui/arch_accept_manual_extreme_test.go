@@ -23,7 +23,7 @@ func TestArchitectureCardInManualPromisesNothingAutomatic(t *testing.T) {
 	}
 	found := false
 	for _, l := range d.Lines {
-		if l.Text == architectureAcceptStarts {
+		if l.Text == architectureAcceptAuto {
 			t.Fatalf("Manual card promises automatic work: %+v", d.Lines)
 		}
 		found = found || l.Text == architectureAcceptManual

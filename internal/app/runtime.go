@@ -58,6 +58,8 @@ type Runtime struct {
 	// architectureReports keeps recent whole-tree checks by commit and
 	// contract, so an unchanged HEAD is not read again on every request.
 	architectureReports architectureReportCache
+	// acceptedContractMu serializes architecture acceptance with Auto delivery.
+	acceptedContractMu sync.Mutex
 	// statePermissionNote is what opening repaired in the state folder's
 	// permissions, "" for nothing (StatePermissionNote).
 	statePermissionNote string

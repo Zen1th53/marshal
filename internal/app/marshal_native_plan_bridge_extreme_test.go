@@ -22,14 +22,24 @@ import (
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
 
-func canonicalNativeBridgeFixture(t *testing.T) (*Runtime, MarshalDraft, model.HarnessProfile) {
+func canonicalNativeBridgeFixture(t *testing.T, pending ...bool) (*Runtime, MarshalDraft, model.HarnessProfile) {
 	t.Helper()
 	tools := t.TempDir()
 	if err := os.WriteFile(filepath.Join(tools, "codex"), []byte("#!/bin/sh\nif [ \"$1\" = --version ]; then printf 'fixture-1\\n'; else exit 91; fi\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
-	r, _, _, _ := requiredContextFixture(t)
+	var r *Runtime
+	if len(pending) > 0 && pending[0] {
+		r = openNetpolRuntime(t)
+		goal := planGoal()
+		goal.ProjectID, goal.SessionID = r.ProjectIdentity(), "SESSION-required"
+		if err := r.Store().SaveGoalContract(t.Context(), goal, 0); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		r, _, _, _ = requiredContextFixture(t)
+	}
 	goal, err := r.Store().GetActiveGoalContract(t.Context(), "SESSION-required")
 	if err != nil {
 		t.Fatal(err)

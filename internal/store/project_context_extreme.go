@@ -140,6 +140,8 @@ type ProjectContractSubmission struct {
 	// is recognised without compiling it a second time. Marshal writes it;
 	// a draft journaled before this field has none.
 	DraftDigest string `json:"draft_digest,omitempty"`
+	// IntegrationCommit pins the source for a generated Auto revision.
+	IntegrationCommit string `json:"integration_commit,omitempty"`
 }
 type ProjectContractApprovalBinding struct {
 	ProposalDigest  string `json:"proposal_digest"`

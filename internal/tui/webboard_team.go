@@ -260,7 +260,13 @@ func (w *Workspace) webTeamCapabilities(ctx context.Context) []webboard.SettingC
 		add("team/architecture.open", "architecture", digest, rev)
 		// The next revision is written against the accepted one, whatever
 		// the code says by then: the owner reads it before any Accept.
-		add("team/architecture.sync", "architecture", teamDigest("sync", digest), rev, "review", "allow")
+		source := []string{"sync", digest}
+		if w.runtime != nil {
+			if commit := w.runtime.ArchitectureRevisionCommit(ctx); commit != "" {
+				source = append(source, commit)
+			}
+		}
+		add("team/architecture.sync", "architecture", teamDigest(source...), rev, "review", "allow")
 	}
 	return caps
 }

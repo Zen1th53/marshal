@@ -120,7 +120,10 @@ type PlanApprovalSnapshot struct {
 }
 
 // MarshalApprove binds approval to the exact reviewed plan and destination.
-type MarshalApprove struct{ Reviewed PlanApprovalSnapshot }
+type MarshalApprove struct {
+	Reviewed PlanApprovalSnapshot
+	Imported bool `json:",omitempty"`
+}
 
 func (MarshalApprove) operation()   {}
 func (MarshalApprove) Name() string { return "marshal/approve" }
@@ -163,7 +166,13 @@ type MarshalExecution struct{ ID string }
 
 func (MarshalExecution) query() {}
 
+type MarshalDeliveryStop struct {
+	Reason, Next string
+	RetryClose   bool
+}
+
 type MarshalExecutionState struct {
+	DeliveryStop               *MarshalDeliveryStop
 	PendingAmendment           *PendingAmendment
 	RunID, Provider, StopCause string
 	Continuations              []string

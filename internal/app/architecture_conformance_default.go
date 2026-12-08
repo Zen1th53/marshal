@@ -7,6 +7,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/archconform"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
 
 // The governed edition has no project contract to check against.
@@ -25,15 +26,16 @@ func (r *Runtime) ArchitectureCheck(context.Context, string) (archconform.Report
 
 // architectureGate is empty in the governed edition: it checks no change.
 type architectureGate struct {
-	ContractDigest, Receipt string
+	Contract projectcontext.ContractRef
+	Receipt  string
 }
 
 func (s *MarshalService) architectureMergeGateEdition(context.Context, marshal.Run, marshal.Task, string) (architectureGate, string, error) {
 	return architectureGate{}, "", nil
 }
 
-func (s *MarshalService) architectureDeliveryGateEdition(context.Context, marshal.Run, string) error {
-	return nil
+func (s *MarshalService) architectureDeliveryGateEdition(ctx context.Context, _ marshal.Run, _ string) (context.Context, error) {
+	return ctx, nil
 }
 
 func (s *MarshalService) architectureIntentCurrentEdition(context.Context, marshal.Run, *marshal.MergeIntent) string {

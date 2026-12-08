@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Default Auto approves imported plans immediately and integrates work while architecture review is pending. Architecture findings appear on the Web Board, where you can review and accept a revision before retrying delivery.
+
 ## 0.6.6
 
 ### Added

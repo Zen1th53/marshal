@@ -87,7 +87,14 @@ func (r *Runtime) PrepareNativeMarshalDraft(ctx context.Context, sessionID strin
 		return MarshalDraft{}, fmt.Errorf("%w: Process 04 plan is not ready (state %s): %s", plan.ErrPlanInvalid, built.State, strings.Join(planBlockerReport(built.BlockedBy, blockers), "; "))
 	}
 	if built.RequiredProjectContract == nil {
-		return MarshalDraft{}, projectcontext.ErrReviewPending
+		settings, err := r.store.GetMarshalSettings(ctx, r.ProjectID())
+		if err != nil {
+			return MarshalDraft{}, err
+		}
+		if settings.Value.EffectiveWorkMode() != marshal.WorkModeAuto {
+			return MarshalDraft{}, projectcontext.ErrReviewPending
+		}
+		built.ArchitectureAtDelivery = true
 	}
 	// RevisionReason is part of the plan persisted atomically with the run.
 	// Preparing a draft must never publish a committed reassignment event.

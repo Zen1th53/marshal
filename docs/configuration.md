@@ -3,7 +3,7 @@
 Marshal provides project-level configuration files, in-session TUI settings, CLI flags, and environment variables.
 
 > [!WARNING]
-> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. A worker has its own copy of the code (a Git worktree), but it runs as you and can read and change other files on this computer. In Auto, the Marshal plans and approves the work itself; accepting the architecture is your one gate, so review it before you accept, and stop the workers at any time with `Ctrl+X` on the Board (press it twice).
+> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. A worker has its own copy of the code (a Git worktree), but it runs as you and can read and change other files on this computer. In default Auto, importing the Marshal’s plan approves it and starts work. Review and accept the architecture before delivery. Press `Ctrl+X` twice on the Board to stop the workers at any time.
 
 ---
 
@@ -73,7 +73,7 @@ The tables below are generated from the settings catalogue (`go run ./tools/feat
 | `control` | free, strict | `free` | next run | Approved and running settings keep their snapshot. |
 | `cross-review` | required, off | `required` | next run | Controls optional independent hand-in cross-review for upcoming runs. Omission is recorded per attempt; mandatory architecture verdicts remain required. |
 | `design-review` | on-demand, required, off | `on-demand` | next run | Controls pre-approval independent design critique in a fresh session bound to the draft digest. |
-| `architecture-conformance` | enforce, warn, off | `enforce` | next run | Controls architecture conformance at hand-in, at every merge and before delivery (enforce, warn, or off). Warn records drift without returning work; Manual mode always only records. Plans with a mandatory architecture obligation lock conformance to enforce. |
+| `architecture-conformance` | enforce, warn, off | `enforce` | next run | Auto records architecture findings at hand-in and merge. Enforce can block delivery, where its check uses the accepted architecture. Warn records findings and off skips the check when the plan allows it. Plans with a mandatory architecture obligation lock delivery conformance to enforce. Manual drift is advisory. |
 | `final-model` | required, off | `required` | next run | Locked: canonical completion requires the independent verifier. Canonical completion requires the independent verifier; no settings edit alone authorizes delivery. |
 | `rework-limit` | attempts | `2` | next run | Approved and running settings keep their snapshot. Zero allows no rework attempts. |
 | `ultra-concurrency` | workers | `4` | next run | Inactive legacy setting kept for older projects: it does not set how many workers run. Use the provider limits and global-cap. |

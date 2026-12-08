@@ -61,15 +61,14 @@ func (w *Workspace) prepareNativePlanningLaunch(ctx context.Context, l *proposal
 	return out, err
 }
 
-// The Auto workflow may have recorded the architecture acceptance while the
-// chat was unavailable. Wake the restarted chat only for a settled goal and
-// accepted architecture. The notice carries no approval or planning proof.
+// Wake the restarted Auto chat for a settled goal, including while the
+// architecture is under review. The notice carries no planning proof.
 func (w *Workspace) resumePlanningAfterChatRetry(ctx context.Context) {
 	if w.runtime == nil || !w.chatAuthorityBound() {
 		return
 	}
-	goal, accepted, err := w.store.ReadNativePlanningIntake(ctx, w.sessionID, w.runtime.ProjectContractBinding())
-	if err == nil && goal.Confirmation.Settled() && accepted.Contract.ID != "" {
+	goal, err := w.store.GetActiveGoalContract(ctx, w.sessionID)
+	if err == nil && goal.Confirmation.Settled() {
 		w.tellMarshal(marshalNotePrefix + "Resume planning the active goal. Read marshal_project_contract_context and your inbox before drafting.")
 	}
 }

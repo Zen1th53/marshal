@@ -79,6 +79,9 @@ func (s *MarshalService) briefContextFromTask(ctx context.Context, runID string,
 		architecture = "ARCHITECTURE FOR THIS TASK: refused: " + err.Error() + "\n"
 	}
 	if required {
+		if deferArchitectureGate(run) {
+			architecture = advisoryTaskArchitecture(architecture)
+		}
 		bc.ArchitectureContext = architecture
 	}
 	if run.Pack != nil {
@@ -862,6 +865,20 @@ func (s *MarshalService) finish(ctx context.Context, runID string, current func(
 		// add, so it verifies once, in the close.
 		if run.Compatibility != nil && run.Compatibility.Disposition == "current" {
 			return s.verifyAndClose(ctx, runID, run, current)
+		}
+	}
+	// Deferred architecture is bound when the owner or standing authority
+	// attempts delivery. An integrated run remains available for Web review.
+	if run, err := current(); err == nil && run.State == marshal.Verifying && deferArchitectureGate(run) {
+		p, err := s.Store.GetPlan(ctx, run.PlanID, run.PlanVersion)
+		if err != nil {
+			return run, err
+		}
+		if p.DefersArchitecture() {
+			if run.Settings.AcceptanceMode == marshal.AcceptMarshal && run.ValidCloseAuthorization() {
+				return s.verifyAndClose(ctx, runID, run, current)
+			}
+			return run, nil
 		}
 	}
 	if _, err := s.VerifyMerged(ctx, runID, unknownMarshalCharge()); err != nil {

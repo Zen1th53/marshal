@@ -78,7 +78,7 @@ func (s *MarshalService) validateChecksOnlyMandatoryReviews(ctx context.Context,
 			}
 		}
 		_, taskArch := s.taskArchitecture(ctx, t)
-		if taskArch || mandatoryArch {
+		if !deferArchitectureGate(run) && (taskArch || mandatoryArch) {
 			if review.ArchitectureVerdict != "conforms" || len(review.ArchitectureMismatches) > 0 {
 				return nil, fmt.Errorf("marshal: mandatory architecture review missing or disagreed for task %s", t.PlanTaskID)
 			}

@@ -320,9 +320,14 @@ The project has one living architecture. For its baseline, the Marshal describes
 
 Press **`a`** on the Board, or use **`/marshal architecture`**, to open the current architecture at any time. On the Web Board's Accept architecture card, **Open in browser** opens the proposal waiting for your acceptance; on the terminal Board, `o` opens its card, where `Enter`, then `Enter` again a moment later, accepts it. The browser header shows `rev N → N+1 · proposed` while waiting and `rev N · current` after acceptance.
 
+In default Auto, importing the plan approves it and starts work. If delivery
+pauses for architecture, use **Open Architecture** on the Web Board to
+review the pending contract or generate a revision for the integrated code.
+Accept the revision, then use the delivery action on Home.
+
 Thin grey borders and edges show current parts. Bold blue solid borders and edges show additions, with a “new” tag on parts. Changed parts have a solid amber outline and a “changed” tag; changed connections have an amber highlight. Open a part or connection to see its before and after fields. Removed parts are faded and struck through. Use **Only this goal’s changes** to focus on the proposal while keeping connected existing parts as context.
 
-Comment on the drawing, choose builders if available, and select **Accept architecture** when ready. In Auto, the Marshal then plans the work and continues the run; in Manual, accepting records the architecture and nothing starts before your next order. **History** lists revisions with their date, goal, run, and who accepted them. Select a revision to inspect its drawing and changes against the preceding revision; return to the latest architecture to comment or accept.
+Comment on the drawing, choose builders if available, and select **Accept architecture** when ready. In Manual, accepting records the architecture for your next order. **History** lists revisions with their date, goal, run, and who accepted them. Select a revision to inspect its drawing and changes against the preceding revision. Return to the latest architecture to comment or accept.
 
 After a run, components whose paths were changed can show **built**. A failed conformance check marks them **differs from the architecture**, so you can see where the implementation needs attention. These marks appear when the run supplies conformance results.
 

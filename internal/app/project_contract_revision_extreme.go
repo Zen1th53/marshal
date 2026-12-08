@@ -17,6 +17,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/archtree"
 	"github.com/Zen1th53/marshal/internal/hostgit"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
+	"github.com/Zen1th53/marshal/internal/store"
 )
 
 // ExplicitDependencyDraft marks a new contract draft's dependency lists as
@@ -103,6 +104,29 @@ func (r *Runtime) validateProjectContract(ctx context.Context, proposed projectc
 		return err
 	}
 	return validateProjectBaseline(ctx, r.ProjectRoot(), proposed, compilation)
+}
+
+// validateContractSubmissionAtActivation ties a generated Auto revision to
+// the same integrated commit it described during the owner's review.
+func (r *Runtime) validateContractSubmissionAtActivation(ctx context.Context, sub store.ProjectContractSubmission) error {
+	if sub.IntegrationCommit == "" {
+		return r.validateContractAtActivation(ctx, sub.Contract)
+	}
+	if r.ArchitectureRevisionCommit(ctx) != sub.IntegrationCommit || sub.Contract.Compiled == nil {
+		return projectcontext.Changed("integrated architecture revision source")
+	}
+	tree, err := archtree.Commit(ctx, r.ProjectRoot(), sub.IntegrationCommit)
+	if err != nil {
+		return err
+	}
+	compilation, err := archconform.Compile(sub.Contract, tree)
+	if err != nil {
+		return err
+	}
+	if same, _ := archconform.SameFacts(sub.Contract, compilation.Contract); !same {
+		return projectcontext.Changed("integrated architecture revision facts")
+	}
+	return r.ValidateCompiledProjectContract(ctx, sub.Contract, &compilation)
 }
 
 // A baseline must cover the code already here, including uncommitted source.

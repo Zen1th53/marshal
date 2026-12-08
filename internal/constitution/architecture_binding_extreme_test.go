@@ -9,7 +9,7 @@ import (
 )
 
 // These tests cover the protocol rule text only. The runtime guards that
-// enforce architecture binding at planning, dispatch and launch are not
+// enforce architecture binding are not
 // implemented by this package, so a passing rule here is not enforcement.
 
 func TestExtremeProtocolRequiresArchitectureLinkedKnowledge(t *testing.T) {
@@ -20,17 +20,15 @@ func TestExtremeProtocolRequiresArchitectureLinkedKnowledge(t *testing.T) {
 	text := strings.Join(strings.Fields(protocol), " ")
 	for _, rule := range []string{
 		"Mandatory architecture-knowledge rule",
-		"before implementation planning or dispatch",
-		"load the project canonical accepted architecture",
+		"plan and dispatch from the confirmed Goal while the first architecture waits for review",
+		"use the project canonical accepted architecture",
 		"exact project identity, architecture ID, revision, content digest and source snapshot",
-		"Source-only discovery is a separate restricted cold-start operation",
-		"it conveys no planning, dispatch or approval authority",
 		"exact component/edge IDs and evidence paths",
 		"unknown or ambiguous mappings are unavailable and require clarification, never guesses",
-		"the owner's browser acceptance for that exact revision before usable planning/worker context exists",
-		"Revalidate at plan import/approval, context retrieval, dispatch and immediately before worker launch",
-		"Architecture/source changes invalidate usable binding",
-		"model or worker cannot invent an acceptance, renew or silently migrate it",
+		"Delivery checks the exact integrated source against the current accepted architecture",
+		"Hand-in, review and integration record drift as findings",
+		"Missing links go to the owner's architecture revision in the Web Board",
+		"model or worker cannot invent an acceptance or renew it",
 		"Canonical memory and validated acceptance receipts live in SQLite",
 		"remain private under .marshal/marshal; preserve product documentation",
 		"A missing, draft, stale, forged or cross-project binding is unavailable",

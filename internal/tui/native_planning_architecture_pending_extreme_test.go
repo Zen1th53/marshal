@@ -14,13 +14,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/store"
 )
 
-// During intake, with a confirmed Goal but no accepted architecture yet,
-// marshal_project_contract_context is not a failure: it answers that the
-// architecture still waits for the owner's browser Accept and what to do
-// next, as data only. It mints no planning proof, so planning stays blocked
-// until the architecture is accepted. It used to fail with "The project
-// context is not ready yet", which the Marshal chat showed as a failed call.
-func TestNativePlanningContextBeforeArchitectureAcceptedIsNotAFailure(t *testing.T) {
+func TestNativePlanningContextAllowsAutoDraftBeforeArchitectureAcceptance(t *testing.T) {
 	for _, submitted := range []bool{false, true} {
 		name := "not submitted"
 		if submitted {
@@ -51,26 +45,23 @@ func TestNativePlanningContextBeforeArchitectureAcceptedIsNotAFailure(t *testing
 			}
 			w.proposalMCP.mu.Lock()
 			raw, err := w.readNativePlanningMCP(t.Context(), lease)
-			minted := lease.planning != nil
+			complete := lease.planning.Complete()
 			w.proposalMCP.mu.Unlock()
 			if err != nil {
 				t.Fatalf("before the architecture is accepted the context read failed: %v", err)
 			}
-			if minted {
-				t.Fatal("a read before the architecture is accepted minted a planning proof")
+			if !complete {
+				t.Fatal("the confirmed goal did not qualify a provisional planning read")
 			}
 			var got struct {
-				Missing string `json:"missing"`
-				Next    string `json:"next"`
+				Context string `json:"context"`
+				ReadID  string `json:"read_id"`
 			}
 			if err := json.Unmarshal(raw, &got); err != nil {
 				t.Fatal(err)
 			}
-			if got.Missing != "architecture" || !strings.Contains(got.Next, "browser") || !strings.Contains(got.Next, "marshal_project_contract_submit") {
+			if got.ReadID == "" || !strings.Contains(got.Context, "Architecture acceptance is required at delivery") {
 				t.Fatalf("reply %s", raw)
-			}
-			if strings.Contains(got.Next, "is open in") {
-				t.Fatalf("the next step claims the page is already open: %q", got.Next)
 			}
 		})
 	}

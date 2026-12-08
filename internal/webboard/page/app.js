@@ -289,6 +289,9 @@
       if (d && d.kind === "inbox" && k.key === "⏎") return; // details: the terminal's inspector
       out.push({ key: k.key, label: cap(k.label), local: k.key === "k" && !choices && !!d && (d.kind === "architecture" || d.kind === "plan") });
     });
+    if (p && /accept(ed)? architecture|match the accepted architecture/i.test(p.cause || "")) {
+      out.unshift({ label: "Open Architecture", section: "architecture" });
+    }
     return out;
   }
   // decide sends a typed choice of the card on screen, bound to the revision
@@ -459,6 +462,7 @@
       var on = stop && armedStop === (f.act && f.act.card);
       var text = on ? "Click again to stop the run" : b.label;
       var go = function () {
+        if (b.section) { location.hash = "#" + b.section; return; }
         if (b.local) { location.hash = "#home"; openComposer(d && d.kind === "architecture" ? "run/architecture.comment" : d && d.kind === "plan" ? "run/plan.comment" : "run/chat.send"); feedback("wait", "Write what to change in \"Tell the Marshal\" and press Send."); return; }
         if (b.choice && b.choice.id === "requirements.edit") { editing = { line: "", text: "" }; sigs.card = ""; render(frame); return; }
         if (b.choice) { armedStop = null; decide(b.choice); return; }
@@ -1414,7 +1418,7 @@
       o.anchors ? "marks " + n(o.anchors, "cited place that is gone", "cited places that are gone") + " for review" : ""].filter(Boolean);
     var text = o.adoption ? "This architecture was accepted before Marshal held architectures to exact ownership. Marshal can write the revision that holds it to the exact rules, from the code and with no model." :
       "The code moved on from the accepted architecture. Marshal can write the next revision from the code, with no model: it keeps the grouping, names and texts" + (does.length ? " and " + does.join(", ") : "") + ".";
-    if (o.new_uses) text += " " + n(o.new_uses, "use of another part is", "uses of another part are") + " not allowed by the accepted architecture. That is your decision, not Marshal's: allow " + (o.new_uses === 1 ? "it" : "them") + " in the revision, or return the change to the worker.";
+    if (o.new_uses) text += " " + n(o.new_uses, "use of another part is", "uses of another part are") + " not allowed by the accepted architecture. That is your decision, not Marshal's: allow " + (o.new_uses === 1 ? "it" : "them") + " in the revision if the code needs them.";
     return text + " You review the revision before any Accept; nothing changes until then.";
   }
   function awRevision() {

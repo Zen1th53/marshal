@@ -116,8 +116,10 @@ type ExecutionPlan struct {
 	// Data pin only: execution separately loads every applicable accepted
 	// essential and checks current architecture under runtime admission.
 	RequiredProjectContract *projectcontext.ContractRef `json:"required_project_contract,omitempty"`
-	ID                      string                      `json:"id"`
-	ProjectID               projectid.ID                `json:"project_id"`
+	// ArchitectureAtDelivery allows native Auto to bind the accepted contract at close.
+	ArchitectureAtDelivery bool         `json:"architecture_at_delivery,omitempty"`
+	ID                     string       `json:"id"`
+	ProjectID              projectid.ID `json:"project_id"`
 	// Goal binds the plan to the exact Goal it was built from.
 	Goal GoalBinding `json:"goal"`
 	// Version is the CAS revision. A write must name the version it read.

@@ -12,12 +12,11 @@ import (
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
 
-// autoHandIn runs the production hand-in check of an Auto run and returns
-// its refusal.
+// autoHandIn checks the architectural reasons independently of the run's
+// decision to make findings advisory.
 func autoHandIn(t *testing.T, s *MarshalService, task marshal.Task, h marshal.HandIn) error {
 	t.Helper()
-	_, err := s.architectureHandInForRun(t.Context(), marshal.Run{}, task, h)
-	return err
+	return s.architectureHandIn(t.Context(), task, h)
 }
 
 const storeUsesAPI = "package store\nimport \"example.com/shop/internal/api\"\nvar X = 1\nvar _ = api.Y\n"

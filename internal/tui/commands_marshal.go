@@ -925,7 +925,7 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 	m.mu.Unlock()
 	w.clearDraftRejected()
 	w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "plan ready: "+count(len(run.Tasks), "task", "tasks")))
-	return result + "\n" + w.afterPlanImported(runID, len(run.Tasks)), nil
+	return result + "\n" + w.finishPlanImport(ctx, service, runID, run), nil
 }
 
 // wakeRecoveredReview is called after the recovered chat and panel are ready.
@@ -1888,12 +1888,12 @@ func (w *Workspace) marshalApprove(ctx context.Context) (string, error) {
 	return w.marshalApproveReviewed(ctx, nil)
 }
 
-func (w *Workspace) marshalApproveReviewed(ctx context.Context, reviewed *app.PlanApprovalSnapshot) (string, error) {
+func (w *Workspace) marshalApproveReviewed(ctx context.Context, reviewed *app.PlanApprovalSnapshot, importedRun ...string) (string, error) {
 	manual, err := w.manualMode(ctx)
 	if err != nil {
 		return "", err
 	}
-	if manual && (w.executionClient == nil || w.executionHost != nil) {
+	if manual && len(importedRun) == 0 && (w.executionClient == nil || w.executionHost != nil) {
 		if isAutomaticProposalContext(ctx) {
 			return "", app.ErrManualStageRequiresOwner
 		}
@@ -1902,6 +1902,9 @@ func (w *Workspace) marshalApproveReviewed(ctx context.Context, reviewed *app.Pl
 	m, service, runID, provider, err := w.marshalActive(ctx)
 	if err != nil {
 		return "", err
+	}
+	if len(importedRun) != 0 && (manual || importedRun[0] != runID) {
+		return "", model.ErrConflict
 	}
 	if err := refuseUnimportedMarshalDraft(service.Repository); err != nil {
 		return "", err
@@ -1985,6 +1988,10 @@ func (w *Workspace) marshalApproveReviewed(ctx context.Context, reviewed *app.Pl
 	// Preserve asynchronous failure reporting and the last task snapshot when
 	// the stored run cannot be read. Approve reports that error in the panel.
 	run, readErr := service.Snapshot(ctx, runID)
+	if len(importedRun) != 0 && (readErr != nil || run.PlanVersion != reviewed.PlanVersion+1) {
+		m.finishHolder(holderID, cancel, false)
+		return "", model.ErrConflict
+	}
 	m.mu.Lock()
 	pending := m.pending
 	m.mu.Unlock()
@@ -2364,6 +2371,9 @@ func marshalOutcomeNote(run marshal.Run, err error) string {
 	}
 	switch run.State {
 	case marshal.Verifying:
+		if editionExtreme && run.Settings.EffectiveWorkMode() == marshal.WorkModeAuto {
+			return "integrated · /marshal close to verify and deliver"
+		}
 		return "verified · /marshal close to move the target branch"
 	case marshal.AwaitingUser:
 		if run.Pause != nil && run.Pause.Kind == "quota" {
