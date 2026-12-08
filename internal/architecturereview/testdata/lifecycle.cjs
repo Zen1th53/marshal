@@ -645,6 +645,28 @@ async function checkRequestControls(){
  assert.equal(get('result').textContent,'The Marshal did not answer this request.');
  assert.equal(get('submit').disabled,false);
  assert.equal(get('approve').disabled,true);
+ saved.manual=true;
+ for(const status of ['running','needs_clarification','not_answered']){
+  saved.comments[0].status=status;
+  run('draw();showResults()');
+  assert.equal(get('approve').disabled,false,`Manual Accept with ${status} feedback`);
+  assert.equal(get('withdraw').hidden,false);
+  assert.equal(get('retry').hidden,false);
+ }
+ const requestFetch=context.fetch;
+ context.fetch=async(url,opt)=>{
+  const body=JSON.parse(opt.body);
+  assert.equal(url,'/api/review');
+  assert.equal(body.action,'approve');
+  assert.equal(body.revision,saved.revision);
+  assert.equal(body.digest,saved.digest);
+  return {ok:true,json:async()=>({...saved,approved:true})};
+ };
+ await get('approve').onclick();
+ assert.equal(get('accepted-banner').hidden,false);
+ context.fetch=requestFetch;
+ saved.manual=false;
+ run('state=requestState');
  // Retrying a withdrawn request reopens an accepted architecture with confirmation.
  saved.comments[0].withdrawn=saved.comments[0].resolved=saved.approved=true;
  run('draw();showResults()');

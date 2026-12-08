@@ -15,6 +15,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/opencodecli"
 	"github.com/Zen1th53/marshal/internal/processgroup"
+	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/workerenv"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 	"github.com/Zen1th53/marshal/internal/workerterminal"
@@ -65,7 +66,8 @@ func Claude(binary string) Native {
 		if r.Model != "" {
 			args = append(args, "--model", r.Model)
 		}
-		return append(args, r.Brief)
+		prompt := r.Brief + "\n\nClaude Code runs headlessly in acceptEdits mode. File edit tools can work, but shell commands that need permission can be denied because nobody can approve them here. Leave the approved checks to MARSHAL, which runs them on your recorded result when checks are enabled. In your final reply, explain exactly what blocked you if you could not finish or made no changes. If a tool was denied, name the tool, what you tried to do, and what remains for the owner."
+		return append(args, prompt)
 	}}
 }
 
@@ -301,6 +303,11 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 			}
 		}
 		h.reported, h.limits = stdout.result(parse)
+		if req.Task.PlanTaskID != "" {
+			if reply := stdout.finalReply(n.Provider); reply != "" {
+				h.claims = []string{bound(redaction.RedactAll(reply))}
+			}
+		}
 		output := bound(stdoutText) + stderrText
 		if streamErr != nil {
 			output = streamErr.Error()
@@ -375,6 +382,7 @@ func (n Native) Wait(ctx context.Context, h *Handle) (marshal.HandIn, error) {
 	id := identity{worker: h.req.Task.Worker, provider: n.Provider, model: h.req.Model, mode: marshal.Native}
 	out, err := assemble(ctx, h.req, id, []marshal.CommandRecord{h.observed}, h.reported, n.CheckTimeout)
 	if err == nil {
+		out.Claims = h.claims
 		out.Limits = append(out.Limits, h.limits...)
 	}
 	var streamErr *opencodecli.StreamError

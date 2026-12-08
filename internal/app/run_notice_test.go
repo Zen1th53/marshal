@@ -105,6 +105,17 @@ func TestExecutionAndResumePauseMatrix(t *testing.T) {
 			t.Fatalf("pause %+v", run.Pause)
 		}
 	})
+	t.Run("model rejection still pauses Auto", func(t *testing.T) {
+		s := approvedNoticeRun(t)
+		cause := errors.New(codexReviewRejection)
+		s.CrossReview = func(context.Context, marshal.Task, marshal.HandIn, marshal.Control) (marshal.Review, string, error) {
+			return marshal.Review{}, "codex", cause
+		}
+		run, err := s.Execute(t.Context(), "run", marshalBrief, nil)
+		if !errors.Is(err, cause) || run.State != marshal.AwaitingUser || run.Pause == nil || run.Pause.Code != marshal.CodeReviewFailed || run.Tasks[0].State != marshal.HandedIn {
+			t.Fatalf("Auto after failed review = %+v, %v", run, err)
+		}
+	})
 	t.Run("owner cancel is not a failure", func(t *testing.T) {
 		s := approvedNoticeRun(t)
 		ctx, cancel := context.WithCancel(t.Context())

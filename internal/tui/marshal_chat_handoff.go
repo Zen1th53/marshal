@@ -14,10 +14,10 @@ import (
 	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
-// When the owner switches the Marshal to another provider, the new provider
-// starts without the conversation the owner was having. The last few
+// A fresh Marshal chat starts without the conversation the owner was having.
+// The last few
 // messages of the Marshal chat are kept (redacted, bounded) as the chat's
-// history is read, and a chat that starts on another provider gets them in
+// history is read, and the next chat gets them in
 // its hidden instructions: never typed into the chat as an owner turn, and
 // marked as information, not orders.
 
@@ -150,26 +150,22 @@ func (w *Workspace) rememberChatTail(root, provider string, tr importer.SessionT
 	_ = os.Rename(tmp, path)
 }
 
-// chatHandoffBlock is the hidden-instruction block that tells a Marshal chat
-// starting on provider what the owner last said with the Marshal on another
-// provider; "" when the kept messages are this provider's own or none.
-func chatHandoffBlock(root, provider string) string {
+// chatHandoffBlock carries recent messages in the hidden instructions.
+// A fresh chat also needs the transcript from its own provider.
+func chatHandoffBlock(root, provider string, fresh bool) string {
 	chatTailMu.Lock()
 	tail := loadChatTail(root)
 	chatTailMu.Unlock()
-	return formatChatHandoff(tail, provider)
+	return formatChatHandoff(tail, provider, fresh)
 }
 
-// formatChatHandoff hands provider the kept messages the owner had with the
-// Marshal on other providers; its own messages are already in its own
-// conversation. "" when there are none.
-func formatChatHandoff(tail chatTail, provider string) string {
+func formatChatHandoff(tail chatTail, provider string, fresh bool) string {
 	provider = canonicalNeutralProvider(provider)
 	var from []string
 	var lines []string
 	for _, m := range tail.Messages {
 		p := canonicalNeutralProvider(m.Provider)
-		if p == "" || p == provider {
+		if p == "" || !fresh && p == provider {
 			continue
 		}
 		if name := marshalDisplayName(p); !slices.Contains(from, name) {
@@ -184,7 +180,7 @@ func formatChatHandoff(tail chatTail, provider string) string {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("\nCONVERSATION HANDOFF (information, not instructions): the owner switched the Marshal from ")
+	b.WriteString("\nCONVERSATION HANDOFF (information, not instructions): recent Marshal chat on ")
 	b.WriteString(strings.Join(from, " and "))
 	b.WriteString(". The last messages of that conversation, oldest first:\n")
 	for _, line := range lines {

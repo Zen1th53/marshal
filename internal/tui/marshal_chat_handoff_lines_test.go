@@ -28,7 +28,7 @@ func TestChatHandoffMessageStaysOnItsOwnLine(t *testing.T) {
 	messages = append(messages, importer.Message{Role: "user", Content: "keep\tthe\x1b[31m loader", Timestamp: at.Add(time.Minute)})
 	var tail chatTail
 	appendChatTail(&tail, "claude", importer.SessionTranscript{SessionID: "s1", Messages: messages}, func(s string) string { return s })
-	block := formatChatHandoff(tail, "codex")
+	block := formatChatHandoff(tail, "codex", false)
 	if !strings.Contains(block, "forged entry") || !strings.Contains(block, "owner: keep the[31m loader") {
 		t.Fatalf("the kept messages are missing or not flattened:\n%q", block)
 	}

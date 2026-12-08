@@ -267,9 +267,11 @@ func (w *Workspace) launchNativeChat(ctx context.Context, provider, root, binary
 	// of an earlier version still carries is dropped, never sent.
 	args = dropMarshalCue(provider, args)
 	saved := loadChatBinding(root)
-	resume, _ := saved.sessionFor(provider)
+	policy := w.marshalChatPolicy(ctx)
+	resume, historyPath := saved.sessionFor(provider, policy)
+	var baseline []string
 	if watch != nil {
-		if _, err := w.prepareChatHistoryWatch(root, watch, resume); err != nil {
+		if baseline, err = w.prepareChatHistoryWatch(root, watch, resume); err != nil {
 			w.RecordActivity("Marshal chat history: " + err.Error())
 		}
 	}
@@ -314,12 +316,6 @@ func (w *Workspace) launchNativeChat(ctx context.Context, provider, root, binary
 	} else {
 		note = "Session opened."
 	}
-	w.clearChatFailure()
-	// Nothing is sent on the person's behalf: the model's first turn is the
-	// answer to the first message they type.
-	w.attachNativeChat(tr, root, dir, watch, closeBroker, history, note, false, provider)
-	w.notePendingNativeChat(durable)
-	w.activateNativeProposalMCP(dir)
 	runID := saved.RunID
 	if m := w.marshalSession(); m != nil {
 		m.mu.Lock()
@@ -328,10 +324,16 @@ func (w *Workspace) launchNativeChat(ctx context.Context, provider, root, binary
 		}
 		m.mu.Unlock()
 	}
-	saved.Provider, saved.Binary, saved.SessionID, saved.RunID = provider, binary, resume, runID
-	if err := saveChatBinding(root, saved); err != nil {
+	// Save the launch before pumping events that bind its new conversation ID.
+	if err := saveChatBinding(root, chatBinding{Provider: provider, Binary: binary, SessionID: resume, HistoryPath: historyPath, HistoryBaseline: baseline, RunID: runID, Confinement: chatLaunchConfinement(policy, provider, args)}); err != nil {
 		w.RecordActivity("Marshal chat binding: " + err.Error())
 	}
+	w.clearChatFailure()
+	// Nothing is sent on the person's behalf: the model's first turn is the
+	// answer to the first message they type.
+	w.attachNativeChat(tr, root, dir, watch, closeBroker, history, note, false, provider)
+	w.notePendingNativeChat(durable)
+	w.activateNativeProposalMCP(dir)
 	w.ensureMarshalDraftWatch(root, provider, runID)
 	w.kickDock()
 	w.requestRepaint()
@@ -472,17 +474,17 @@ func (w *Workspace) pumpChatEvents(ctx context.Context, tr chattransport.Transpo
 			if !ok {
 				return
 			}
-			w.applyChatEvent(e)
+			w.applyChatEvent(e, tr)
 		}
 	}
 }
 
 // applyChatEvent feeds one event to the widget and repaints only when the
 // widget changed: an idle chat costs no frames.
-func (w *Workspace) applyChatEvent(e chattransport.Event) {
+func (w *Workspace) applyChatEvent(e chattransport.Event, source ...chattransport.Transport) {
 	now := time.Now()
 	w.chat.mu.Lock()
-	if w.chat.tr == nil {
+	if w.chat.tr == nil || len(source) > 0 && source[0] != w.chat.tr {
 		w.chat.mu.Unlock()
 		return
 	}
@@ -532,7 +534,22 @@ func (w *Workspace) applyChatEvent(e chattransport.Event) {
 	}
 	changed := v.Version() != before
 	root, watch, provider, tr := w.chat.root, w.chat.watch, w.chat.provider, w.chat.tr
+	var bindingErr error
+	if (e.Kind == chattransport.EventSession || e.Kind == chattransport.EventResult) && e.SessionID != "" {
+		saved := loadChatBinding(root)
+		if saved.SessionID != e.SessionID || saved.Provider != provider {
+			if saved.Provider != provider || saved.PaneID != "" {
+				saved = chatBinding{RunID: saved.RunID}
+			}
+			saved.Provider, saved.SessionID, saved.HistoryPath = provider, e.SessionID, ""
+			bindingErr = saveChatBinding(root, saved)
+		}
+		changed = changed || e.Kind == chattransport.EventSession
+	}
 	w.chat.mu.Unlock()
+	if bindingErr != nil {
+		w.RecordActivity("Marshal chat binding: " + bindingErr.Error())
+	}
 	if release != nil {
 		w.releaseHeldNotice(tr, *release)
 	}
@@ -558,18 +575,6 @@ func (w *Workspace) applyChatEvent(e chattransport.Event) {
 	}
 	if e.Kind == chattransport.EventText {
 		w.noteMarshalText(e.Text, now) // the Web Board's "The Marshal says"
-	}
-	// The result repeats the session id: a binding another writer saved
-	// between init and the end of the turn is corrected here.
-	if (e.Kind == chattransport.EventSession || e.Kind == chattransport.EventResult) && e.SessionID != "" {
-		saved := loadChatBinding(root)
-		if saved.SessionID != e.SessionID {
-			saved.Provider, saved.SessionID = provider, e.SessionID
-			if err := saveChatBinding(root, saved); err != nil {
-				w.RecordActivity("Marshal chat binding: " + err.Error())
-			}
-		}
-		changed = changed || e.Kind == chattransport.EventSession
 	}
 	if turnEnded && root != "" {
 		w.observeMarshalProposalFiles(root)

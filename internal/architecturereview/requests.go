@@ -24,6 +24,10 @@ func activeFeedback(entry map[string]any) bool {
 	return openFeedback(entry) && (entry["status"] == "queued" || entry["status"] == "running")
 }
 
+func feedbackBlocksAccept(entry map[string]any, manual bool) bool {
+	return !manual && openFeedback(entry) && entry["derived"] == nil
+}
+
 func (r *Review) requestError(key string) error {
 	language, _ := r.state["language"].(string)
 	return errors.New(RequestUIStrings(language)[key])
@@ -49,6 +53,7 @@ func (r *Review) RequestControl() RequestControl {
 	}
 	var active, open, withdrawn map[string]any
 	control := RequestControl{}
+	manual := r.manual()
 	for _, value := range r.state["comments"].([]any) {
 		entry := value.(map[string]any)
 		switch {
@@ -59,7 +64,7 @@ func (r *Review) RequestControl() RequestControl {
 		case canRetry(entry):
 			withdrawn = entry
 		}
-		control.BlocksAccept = control.BlocksAccept || openFeedback(entry) && entry["derived"] == nil
+		control.BlocksAccept = control.BlocksAccept || feedbackBlocksAccept(entry, manual)
 	}
 	entry := active
 	if entry == nil {

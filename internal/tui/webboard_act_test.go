@@ -15,6 +15,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/statepath"
+	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
@@ -425,9 +426,18 @@ func TestBoardEnterAndWebSendOpenMarshalChat(t *testing.T) {
 	}
 }
 
-// A chat the owner opened before choosing the work mode was briefed for the
-// default mode. Choosing Manual restarts it with the Manual briefing; the
-// choice is never sent to it as a message.
+type workModeChatFixture struct {
+	*fakeChat
+	started chan chattransport.Session
+}
+
+func (c *workModeChatFixture) Start(_ context.Context, s chattransport.Session) error {
+	c.started <- s
+	return nil
+}
+
+// Choosing Manual on the Web Board restarts an open chat. The default
+// edition drops the Auto conversation ID and leaves the chat ready for input.
 func TestWorkModeChoiceRestartsAnOpenChat(t *testing.T) {
 	w, runtime := receiptTestWorkspace(t, "SESSION-mode-chat")
 	root := runtime.ProjectRoot()
@@ -448,11 +458,14 @@ func TestWorkModeChoiceRestartsAnOpenChat(t *testing.T) {
 	}
 	t.Cleanup(SetAuthPreflightForTest(func(context.Context, string, string, []string) error { return nil }))
 	var mu sync.Mutex
-	var chats []*fakeChat
+	var chats []*workModeChatFixture
 	probe, transport := nativeChatProbe, nativeChatTransport
 	nativeChatProbe = func(context.Context, string, string) error { return nil }
 	nativeChatTransport = func(string) (chattransport.Transport, error) {
-		c := &fakeChat{sent: make(chan string, 8), events: make(chan chattransport.Event, 4)}
+		c := &workModeChatFixture{
+			fakeChat: &fakeChat{sent: make(chan string, 8), events: make(chan chattransport.Event, 4)},
+			started:  make(chan chattransport.Session, 1),
+		}
 		mu.Lock()
 		chats = append(chats, c)
 		mu.Unlock()
@@ -468,8 +481,28 @@ func TestWorkModeChoiceRestartsAnOpenChat(t *testing.T) {
 	if !w.handleHomeKey(KeyEvent{Type: KeyEnter}) || !w.nativeChatActive() {
 		t.Fatalf("Enter did not open the chat: %s", w.GetUIState().LastOutput)
 	}
-	if _, err := w.ExecuteCommand(t.Context(), "/marshal settings work-mode manual"); err != nil {
+	chats[0].events <- chattransport.Event{Kind: chattransport.EventSession, SessionID: "from-auto"}
+	for deadline := time.Now().Add(5 * time.Second); loadChatBinding(root).SessionID != "from-auto"; {
+		if time.Now().After(deadline) {
+			t.Fatal("Auto conversation was not recorded")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	state := w.webSettingsState()
+	var revision int64
+	for _, cap := range state.Capabilities {
+		if cap.Op == "settings/set" && cap.Target.ID == "work-mode" {
+			revision = cap.Revision
+		}
+	}
+	i := store.WebIntent{ProjectEpoch: webboard.SettingsEpoch(state.Fence), ProjectID: state.ProjectID,
+		Owner: "owner", Session: "session", RequestID: "00112233445566778899aabbccddeef0", Digest: "work-mode-manual",
+		Op: "settings/set", Key: "work-mode", Value: "manual", Revision: revision}
+	if _, err := w.store.AdmitWebSetting(t.Context(), i); err != nil {
 		t.Fatal(err)
+	}
+	if r := w.webSetting(webboard.Action{Kind: "cmd", Command: &i, Commit: func(f func() webboard.Result) webboard.Result { return f() }}); r.Status != "done" {
+		t.Fatalf("set Manual on Web Board: %+v", r)
 	}
 	deadline := time.Now().Add(10 * time.Second)
 	for {
@@ -486,6 +519,14 @@ func TestWorkModeChoiceRestartsAnOpenChat(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
+	started := <-chats[1].started
+	wantSession := "from-auto"
+	if editionExtreme {
+		wantSession = ""
+	}
+	if started.SessionID != wantSession {
+		t.Fatalf("Manual started with session %q, want %q", started.SessionID, wantSession)
+	}
 	for _, c := range chats {
 		for len(c.sent) > 0 {
 			if text := <-c.sent; strings.Contains(text, "work-mode") {

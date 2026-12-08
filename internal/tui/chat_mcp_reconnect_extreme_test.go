@@ -62,7 +62,7 @@ func TestChatMCPRuntimeRestartResumesExactConversation(t *testing.T) {
 			if err := old.startMarshalChat(t.Context(), root); err != nil {
 				t.Fatal(err)
 			}
-			if err := old.captureChatConversation(root, "exact-conversation"); err != nil {
+			if err := old.captureChatConversation(root, "exact-conversation", "", nil); err != nil {
 				t.Fatal(err)
 			}
 			a := old.tmuxActiveWins["marshal-chat"]

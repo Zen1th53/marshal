@@ -326,6 +326,10 @@ func (r *Runtime) startArchitectureReview(ctx context.Context, cli *MarshalCLI, 
 	config.AllowUntranslatedUI = seed == nil
 	serverCtx, cancel := context.WithCancel(ctx)
 	config.Context = serverCtx
+	config.Manual = func() bool {
+		manual, err := r.ManualWorkMode(serverCtx)
+		return err == nil && manual
+	}
 	if hooks.BeforeAccept != nil {
 		config.OnApprove = func(raw json.RawMessage) error { return hooks.BeforeAccept(serverCtx, raw) }
 	}

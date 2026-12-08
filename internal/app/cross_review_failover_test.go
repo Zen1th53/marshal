@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 )
 
 const agyAuthFailure = "Marshal model turn: exit status 1: Authentication required. Please visit the URL to log in (authentication failed or timed out)"
+const codexReviewRejection = "The 'old-model' model is not supported when using Codex with a ChatGPT account."
 
 func crossReviewFixture(t *testing.T, tools ...string) (*Runtime, *MarshalService) {
 	t.Helper()
@@ -69,6 +71,47 @@ func TestCrossReviewPausesWithoutEligibleAlternative(t *testing.T) {
 	}
 	if providerLimitFallback && !strings.Contains(err.Error(), "no other reviewer provider is eligible") {
 		t.Fatalf("reason not stated: %v", err)
+	}
+}
+
+func TestCrossReviewModelRejectionFallsBack(t *testing.T) {
+	for _, exhausted := range []bool{false, true} {
+		name := "alternative accepts"
+		if exhausted {
+			name = "providers exhausted"
+		}
+		t.Run(name, func(t *testing.T) {
+			r, s := crossReviewFixture(t, "codex", "claude")
+			var activity []string
+			s.RecordActivity = func(line string) { activity = append(activity, line) }
+			rejected := errors.New(codexReviewRejection)
+			var ran []string
+			// Neither reviewer is the task's worker. The Marshal's own
+			// provider is the second choice for an independent fresh session.
+			review, provider, err := r.crossReviewFailover(t.Context(), s, "claude", marshal.Task{PlanTaskID: "a"}, marshal.HandIn{Provider: "agy"}, func(p string) (marshal.Review, error) {
+				ran = append(ran, p)
+				if p == "codex" || exhausted {
+					return marshal.Review{}, rejected
+				}
+				return marshal.Review{Verdict: marshal.VerdictAccept}, nil
+			})
+			if !providerLimitFallback {
+				if !slices.Equal(ran, []string{"codex"}) || !errors.Is(err, rejected) || len(activity) != 0 {
+					t.Fatalf("reviewers=%v err=%v activity=%v", ran, err, activity)
+				}
+				return
+			}
+			if !slices.Equal(ran, []string{"codex", "claude"}) || len(activity) != 1 || !strings.Contains(activity[0], "model not supported") {
+				t.Fatalf("reviewers=%v activity=%v", ran, activity)
+			}
+			if exhausted {
+				if !errors.Is(err, rejected) || !strings.Contains(err.Error(), "no other reviewer provider is eligible") {
+					t.Fatalf("exhaustion error: %v", err)
+				}
+			} else if err != nil || provider != "claude" || review.Verdict != marshal.VerdictAccept {
+				t.Fatalf("review=%+v provider=%q err=%v", review, provider, err)
+			}
+		})
 	}
 }
 

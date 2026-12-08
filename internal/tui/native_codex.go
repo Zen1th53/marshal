@@ -136,7 +136,13 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 	}
 	if len(marshalBrief) > 0 && w.executionHost != nil {
 		if _, err := w.executionHost.NativeTransport().NativeChat(provider); err == nil {
-			return w.launchNativeChat(ctx, provider, w.providerRoot(), "", nil, nil, nil, nil)
+			root := w.providerRoot()
+			if !w.manualChatFree(ctx) || loadChatBinding(root).hasProviderPermissions(provider) {
+				return w.launchNativeChat(ctx, provider, root, "", nil, nil, nil, nil)
+			}
+			if err := w.executionHost.NativeTransport().StopNativeChat(); err != nil {
+				return "", err
+			}
 		} else if !errors.Is(err, model.ErrNotFound) {
 			return "", err
 		}
@@ -456,7 +462,8 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 		if err := scrubMarshalInboxes(root); err != nil {
 			return "", marshalNotStarted(provider, fmt.Errorf("retained briefing cleanup failed: %w", err))
 		}
-		continuity := w.marshalContinuityBriefing(root, marshalBrief[0]) + chatHandoffBlock(root, provider)
+		resume, _ := loadChatBinding(root).sessionFor(provider, w.marshalChatPolicy(ctx))
+		continuity := w.marshalContinuityBriefing(root, marshalBrief[0]) + chatHandoffBlock(root, provider, resume == "")
 		note, err := deliver(continuity, hiddenChannel(provider))
 		if err != nil {
 			return "", marshalNotStarted(provider, fmt.Errorf("hidden instruction delivery failed: %w", err))
@@ -546,25 +553,6 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 	}
 	if w.isTmuxActive() {
 		isChat := len(marshalBrief) > 0
-		if isChat && watch != nil {
-			saved := loadChatBinding(root)
-			if canonicalNeutralProvider(saved.Provider) != canonicalNeutralProvider(provider) {
-				// Switching the Marshal back to a provider resumes the
-				// conversation it had (runNativeAgentInTmux adds the
-				// resume arguments for the session saved here).
-				saved.SessionID, saved.HistoryPath = saved.sessionFor(provider)
-				saved.Provider = provider
-				saved.HistoryBaseline = nil
-			}
-			baseline, err := w.prepareChatHistoryWatch(root, watch, saved.SessionID)
-			if err != nil {
-				return "", err
-			}
-			saved.HistoryBaseline = baseline
-			if err := saveChatBinding(root, saved); err != nil {
-				return "", err
-			}
-		}
 		if !isChat && watch != nil && watch.consume != nil {
 			prevConsume := watch.consume
 			watch.consume = func(tr importer.SessionTranscript) error {

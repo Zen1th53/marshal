@@ -33,7 +33,7 @@ func TestAcceptanceOwnChatWithoutHistoryGrant(t *testing.T) {
 	if !w.permissions.queue.Empty() {
 		t.Fatal("unsolicited startup history request")
 	}
-	w.tmuxActiveWins = map[string]*activeTmuxAgent{"marshal-chat": {id: "marshal-chat", provider: "codex", role: "marshal-chat"}}
+	w.tmuxActiveWins = map[string]*activeTmuxAgent{"marshal-chat": {id: "marshal-chat", provider: "codex", role: "marshal-chat", chatWatch: watch}}
 	if _, err := w.prepareChatHistoryWatch(root, watch, ""); err != nil {
 		t.Fatal(err)
 	}

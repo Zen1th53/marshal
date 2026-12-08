@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
@@ -93,6 +94,10 @@ func (w *Workspace) webManualCapabilities(ctx context.Context) []webboard.Settin
 								addRun("merge", task.PlanTaskID)
 							}
 						}
+					}
+				case marshal.AwaitingUser:
+					if task := app.ManualReviewPauseTask(run); task != "" {
+						addRun("accept-unreviewed", task)
 					}
 				case marshal.Verifying:
 					if run.Operation == nil {

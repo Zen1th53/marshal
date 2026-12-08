@@ -93,6 +93,12 @@ builds in reduced mode, as its own CLI would, and the Activity says so with
 each such build, naming the provider and how to check it (Providers, `v`). When a build cannot start, the
 chat's answer and the Board's **From you** line say why and what fixes it.
 
+Manual build results include the worker's final explanation when available,
+even if it stopped without making a change. The terminal and chat build
+activity and the Web Board receipt show that explanation with secrets
+redacted, along with the exit codes Marshal observed for the approved checks
+it ran on the recorded commit.
+
 `/marshal merge <task>` (or "merge order-1" in the chat) puts the order's work
 on your branch: it accepts a hand-in nobody reviewed (recorded as an acceptance
 without review) and delivers the run at once, onto your branch as it is now,
@@ -127,7 +133,7 @@ out each one:
 
 | You say in the chat | What the Marshal does |
 | --- | --- |
-| A plain order, for example "add a div function to calc.py", "run the tests", "commit this", "push" | Does it itself in the project directory with the provider's own tools, as the plain CLI would. No goal, plan, worker or review is created. The provider's own permission prompts are yours to answer (in its terminal, or in the Board inbox for the docked chat), and an allowed commit or edit is not refused for being outside a run. |
+| A plain order, for example "add a div function to calc.py", "run the tests", "commit this", "push" | Does it itself in the project directory when the provider's tools are available and permitted. The provider's permission prompts are yours to answer in its terminal or in the Board inbox for the docked chat. If a required tool is unavailable or denied, the chat tells you which tool was blocked. A worker starts only when you ask for one. |
 | A worker order, for example "have a worker add a div function to calc.py" | Writes one task (instructions; acceptance criteria, files and a check when it knows them). Marshal saves a goal if none is active, starts the order as its own run, records your approval of that one task and starts a worker on it. |
 | Another worker order while earlier ones build or wait | Starts it as another run at once. Earlier orders keep their state; nothing has to be reviewed, accepted or merged first. |
 | "make the architecture", "make tasks", "requirements and design" | Runs that one function. With no goal yet, your request becomes the goal. No earlier stage is needed. |
@@ -146,18 +152,21 @@ decision request or JSON is sent to the chat (requests the runtime does not
 settle itself wait in the Board inbox), a reopened run with a hand-in waits for
 your review command, a closed run is only shown as done on the
 Board, and a setting or execution-preference change is noted in the Activity
-and the Marshal's inbox, not typed as a chat turn. What you ask for on the
-architecture page (a request, an Accept in the browser) is shown in the docked
-chat as a note from Marshal; into the provider's own terminal it is not typed,
-because there it would read as your own message: it waits in the Marshal's
-inbox, and Activity says the Marshal takes it up when you next speak to it.
+and the Marshal's inbox, not typed as a chat turn. On a review built from the
+project summary, submitting a request sends it to the open Marshal chat. In
+Manual, the provider's own terminal receives your words and a reference to the
+exact selection saved in the Marshal's inbox. Accepting the architecture is
+shown as a note in the docked chat or left in the inbox for the provider's own
+terminal.
 In the docked chat a notice that arrives while your turn is running
 waits for that turn to end.
-An architecture request has a reply on the review page. If the chat finishes
-without posting one there, Marshal sends one reminder to the chat. The review
-then shows if the request went unanswered, and the owner can retry or withdraw
-it from the review or the terminal architecture card. In Manual's provider
-terminal, ask the Marshal to read its inbox.
+The architecture review page shows replies and clarification questions. The
+provider's own terminal in Manual gets one turn per submission. In the docked
+chat and in Auto, Marshal sends one reminder if the first turn ends without a
+reply. The owner can retry or withdraw an open request from the review or the terminal
+architecture card. In Manual, you can accept the current revision while a
+request is still open, including after a restart. The review keeps the request
+history and a late reply cannot change the accepted revision.
 
 Two guards stay in Manual, and only these. Marshal's own private state: the
 chat is kept off Marshal's database, knowledge, backups and architecture
@@ -168,8 +177,10 @@ order names such a file. And the Board's destructive keys: stops, quits,
 accepts and a card's own action ask first and take a deliberate `Enter`, so
 typed text never runs them. Neither refuses a plain order you give. Switching the work mode restarts an open chat
 (also one that is starting, restarting or lost its MCP connection);
-Manual starts it without Marshal's read-only launch settings, and Auto starts
-it confined again; a chat that cannot be stopped on the way to Auto gets no more
+Manual inherits the provider's permissions. If the provider's saved conversation
+used Marshal's read-only settings or its launch settings are unknown, Manual
+opens a fresh conversation and carries recent messages into it as context.
+Auto starts the chat confined again. A chat that cannot be stopped on the way to Auto gets no more
 messages until it starts again. The governed edition keeps the read-only Marshal chat and
 has no chat functions; the Marshal tells you which command to type.
 
@@ -180,6 +191,16 @@ last task of a run delivers the run; no final check or close is required. The
 governed edition keeps each order in the goal's open run until earlier tasks
 are reviewed or merged, and requires task review and a passing final check on
 the integration commit before delivery.
+
+Codex task review uses your selected model when the active account offers it.
+If the catalog no longer offers that model, Marshal selects one the account
+lists. In the default edition, Marshal tries another eligible provider when
+an independent reviewer rejects a model or is otherwise unavailable. In
+Manual, a review that cannot finish reports that it was skipped and leaves
+the hand-in available to merge. For an older run paused on a failed review,
+use **Accept without review** for the named task on the Web Board or type
+`/marshal accept-unreviewed <task>` on the Terminal Board. This clears that
+review pause and leaves the task ready to merge.
 
 If you supply a goal to plan or architecture before saving one, the typed
 command saves the goal and stops. Run the planning action again to start that

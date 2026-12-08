@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.6.7
+
+### Fixed
+
+- Manual build receipts show what stopped the worker when it explains why, and the exit codes Marshal saw for the approved checks it ran.
+- Manual chat opens a fresh conversation with recent messages when the saved chat used Marshal's read-only settings or its settings are unknown. If a tool is unavailable or denied, the chat names it. Ask for a worker when you want one to take over.
+- Codex task reviews use a model the signed-in account offers when Marshal can read the model list. Marshal can try another provider if the second reviewer is unavailable. In the default edition, a failed Manual review explains why it was skipped and leaves the work ready to merge. Use **Accept without review** if an older review left your task paused.
+- In Manual, the architecture review page sends your comment to the open provider terminal. In the default edition you can accept the current architecture while feedback is open, and a late reply cannot change the revision you accepted.
+
 ## 0.6.6
 
 ### Added

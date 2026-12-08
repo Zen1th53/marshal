@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -203,6 +204,12 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 	if err := unfinishedMarshalOperation(run); err != nil {
 		return "", err
 	}
+	recoverReviewPause := stage == "accept-unreviewed" && marshal.ManualSafeguardsOptional && (run.State == marshal.AwaitingUser || run.Pause != nil)
+	if recoverReviewPause {
+		if pausedTask := ManualReviewPauseTask(run); pausedTask == "" || pausedTask != taskID {
+			return "", marshalPauseError(run)
+		}
+	}
 	if err := s.requireUncancelledScope(ctx, runID, run, rev); err != nil {
 		return "", err
 	}
@@ -249,8 +256,9 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		if i := taskIndex(run, taskID); i >= 0 {
 			changeTask = run.Tasks[i].EffectiveType() == marshal.TaskChange
 		}
+		details := workerReason(h) + observedCheckExits(h)
 		if h.ResultCommit == "" || changeTask && (h.ResultCommit == h.BaseCommit || len(h.FilesTouched) == 0 && strings.TrimSpace(h.Diff) == "") {
-			return "", fmt.Errorf("the worker stopped without changes to %s%s", taskID, workerReason(h))
+			return "", fmt.Errorf("the worker stopped without changes to %s%s", taskID, details)
 		}
 		if after, err := s.Snapshot(ctx, runID); err == nil {
 			if i := taskIndex(after, taskID); i >= 0 && after.Tasks[i].State != marshal.HandedIn {
@@ -258,9 +266,9 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 				// owner rebuilding into the same return.
 				why := ""
 				if reason := s.manualReturnReason(ctx, runID, taskID); reason != "" {
-					why = ": " + reason
+					why = ": " + manualBuildText(reason, 600)
 				}
-				return "", fmt.Errorf("the hand-in of %s was not kept (task is %s)%s%s; rebuild it with /marshal build %s", taskID, after.Tasks[i].State, why, workerReason(h), taskID)
+				return "", fmt.Errorf("the hand-in of %s was not kept (task is %s)%s%s; rebuild it with /marshal build %s", taskID, after.Tasks[i].State, why, details, taskID)
 			}
 		}
 		next := fmt.Sprintf("Next: review it (%s).", manualNext("review", taskID))
@@ -268,9 +276,9 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 			next = fmt.Sprintf("To put it on your branch, merge it (%s); a review first is optional (%s).", manualNext("merge", taskID), manualNext("review", taskID))
 		}
 		if !changeTask {
-			return fmt.Sprintf("Build finished: %s handed in. %s", taskID, next), nil
+			return fmt.Sprintf("Build finished: %s handed in%s. %s", taskID, details, next), nil
 		}
-		return fmt.Sprintf("Build finished: %s changed %s. %s", taskID, strings.Join(h.FilesTouched, ", "), next), nil
+		return fmt.Sprintf("Build finished: %s changed %s%s. %s", taskID, manualBuildText(strings.Join(h.FilesTouched, ", "), 600), details, next), nil
 	case "review":
 		attempt := 1
 		if i := taskIndex(run, taskID); i >= 0 {
@@ -278,6 +286,18 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		}
 		verdict, err := s.Review(ctx, runID, taskID, unknownMarshalCharge())
 		if err != nil {
+			if marshal.ManualSafeguardsOptional && run.Pause == nil && run.State != marshal.AwaitingUser && run.CommandFence == "" &&
+				ctx.Err() == nil && !errors.Is(err, context.Canceled) && !errors.Is(err, model.ErrConflict) {
+				// A turn that failed before changing the run leaves its hand-in
+				// available. Keep errors from a concurrent or partial write visible.
+				if _, currentRev, readErr := s.load(ctx, runID); readErr == nil && currentRev == rev {
+					reason := manualBuildText(err.Error(), 500)
+					if errors.Is(err, ErrMarshalTurnTimeout) {
+						reason = "the reviewer timed out"
+					}
+					return fmt.Sprintf("Review of %s was skipped (%s). You can still merge the hand-in (%s).", taskID, reason, manualNext("merge", taskID)), nil
+				}
+			}
 			return "", err
 		}
 		var reasons []string
@@ -305,6 +325,9 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		task := &run.Tasks[i]
 		if err := marshal.SetTaskState(task, marshal.Accepted); err != nil {
 			return "", err
+		}
+		if recoverReviewPause {
+			run.State, run.Pause = run.Pause.ResumeState, nil
 		}
 		data := map[string]any{"actor": actor, "review_omitted": true, "result_commit": task.ResultCommit}
 		if isMarshalChatOrder(ctx) {
@@ -391,6 +414,23 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 	default:
 		return "", model.ErrInvalid
 	}
+}
+
+// ManualReviewPauseTask names the hand-in that can recover a saved review
+// pause through the owner's accept-without-review action.
+func ManualReviewPauseTask(run marshal.Run) string {
+	p := run.Pause
+	if !marshal.ManualSafeguardsOptional || run.Settings.EffectiveWorkMode() != marshal.WorkModeManual || run.State != marshal.AwaitingUser ||
+		run.Operation != nil || run.CommandFence != "" || p == nil || p.Code != marshal.CodeReviewFailed || p.Action != marshal.PauseResume || p.TaskID == "" {
+		return ""
+	}
+	switch p.ResumeState {
+	case marshal.Approved, marshal.Dispatching, marshal.Reviewing, marshal.Merging:
+		if i := taskIndex(run, p.TaskID); i >= 0 && run.Tasks[i].State == marshal.HandedIn {
+			return p.TaskID
+		}
+	}
+	return ""
 }
 
 // ErrManualRunBusy answers a Manual function asked for while another step on
@@ -537,14 +577,40 @@ var manualCheckWords = map[verification.Decision]string{
 // workerReason quotes the worker's own last words, if it gave any.
 func workerReason(h marshal.HandIn) string {
 	for i := len(h.Claims) - 1; i >= 0; i-- {
-		if claim := strings.TrimSpace(h.Claims[i]); claim != "" {
-			if len(claim) > 600 {
-				claim = claim[:600] + "…"
-			}
-			return ". The worker said: " + claim
+		if claim := manualBuildText(h.Claims[i], 600); claim != "" {
+			return ". The worker said: " + strings.TrimSuffix(claim, ".")
 		}
 	}
 	return ""
+}
+
+// assemble appends one observed command for each check result, in the same
+// order. The CLI exit and worker-reported actions are outside that list.
+func observedCheckExits(h marshal.HandIn) string {
+	start := len(h.RuntimeObserved) - len(h.CheckResults)
+	if start < 0 {
+		return ""
+	}
+	var exits []string
+	for i, check := range h.CheckResults {
+		if record := h.RuntimeObserved[start+i]; record.Command == check.Command {
+			exits = append(exits, fmt.Sprintf("%s (exit %d)", manualBuildText(check.Command, 200), record.ExitCode))
+		}
+	}
+	if len(exits) == 0 {
+		return ""
+	}
+	return ". Approved checks recorded " + strings.Join(exits, ", ")
+}
+
+func manualBuildText(text string, limit int) string {
+	text = strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Cf, r) {
+			return -1
+		}
+		return r
+	}, text)
+	return boundedRedacted(stripCheckControl(text), limit)
 }
 
 // manualStageReady names what the owner has to do first, instead of a bare

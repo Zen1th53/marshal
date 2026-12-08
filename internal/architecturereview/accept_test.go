@@ -1,6 +1,7 @@
 package architecturereview
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -8,7 +9,69 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Zen1th53/marshal/internal/marshal"
 )
+
+func TestManualAcceptWithOpenClarification(t *testing.T) {
+	if !marshal.ManualSafeguardsOptional {
+		t.Skip("Manual acceptance exists only in the default edition")
+	}
+	r := newFixture(t, func(_ context.Context, envelope json.RawMessage) (json.RawMessage, error) {
+		return resultFixture(envelope, "needs_clarification", false), nil
+	})
+	r.config.Manual = func() bool { return true }
+	if err := applyFixture(t, r, requestFixture(t, r, "submit")); err != nil {
+		t.Fatal(err)
+	}
+	before := waitFixture(t, r, "needs_clarification")
+	if control := r.RequestControl(); before["manual"] != true || control.BlocksAccept || !control.Retry || !control.Withdraw {
+		t.Fatalf("Manual request controls: %+v", control)
+	}
+	if err := applyFixture(t, r, requestFixture(t, r, "approve")); err != nil {
+		t.Fatal(err)
+	}
+	after := stateFixture(t, r)
+	if after["approved"] != true || !equalJSON(before["comments"], after["comments"]) {
+		t.Fatalf("acceptance did not preserve the clarification: %s", mustState(r))
+	}
+}
+
+func TestManualAcceptKeepsRevisionWhenChangeReplyArrivesLate(t *testing.T) {
+	if !marshal.ManualSafeguardsOptional {
+		t.Skip("Manual acceptance exists only in the default edition")
+	}
+	answer := make(chan struct{})
+	r := newFixture(t, func(ctx context.Context, envelope json.RawMessage) (json.RawMessage, error) {
+		select {
+		case <-answer:
+			return resultFixture(envelope, "proposed_change", true), nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	})
+	r.config.Manual = func() bool { return true }
+	request := requestFixture(t, r, "submit")
+	request["request_type"] = "change"
+	request["comment"] = "Rename Capture"
+	if err := applyFixture(t, r, request); err != nil {
+		t.Fatal(err)
+	}
+	waitFixture(t, r, "running")
+	if err := applyFixture(t, r, requestFixture(t, r, "approve")); err != nil {
+		t.Fatal(err)
+	}
+	accepted := stateFixture(t, r)
+	close(answer)
+	after := waitFixture(t, r, "failed")
+	if after["approved"] != true || after["revision"] != accepted["revision"] || after["digest"] != accepted["digest"] || !equalJSON(after["approval"], accepted["approval"]) {
+		t.Fatalf("late reply changed the accepted revision: %s", mustState(r))
+	}
+	entry := after["comments"].([]any)[0].(map[string]any)
+	if entry["error"] != "Marshal response would change an already accepted architecture revision" {
+		t.Fatalf("unexpected rejection reason: %v", entry["error"])
+	}
+}
 
 func TestAcceptBlockedReasonRefusesAndIsPublished(t *testing.T) {
 	r := newFixture(t, nil)

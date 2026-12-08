@@ -517,10 +517,15 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 	stopProgress := w.trackManualBuild(m, service, id, provider, stage, task)
 	reply, err := w.runtime.ManualRunStage(runCtx, service, id, revision, stage, task)
 	stopProgress()
-	if err != nil && manualBuildStage(stage) {
-		// The Board names why the build did not start (or stopped) until
-		// the task builds, whichever way the build was asked for.
-		w.noteManualRefusal(id, task, began.Load(), err)
+	if manualBuildStage(stage) {
+		reply = w.redactedLabel(reply)
+		if err != nil {
+			if text := w.redactedLabel(err.Error()); text != err.Error() {
+				err = plainSentence(text, err)
+			}
+			// The Board keeps the reason until the task builds again.
+			w.noteManualRefusal(id, task, began.Load(), err)
+		}
 	}
 	if run, readErr := service.Snapshot(context.WithoutCancel(ctx), id); readErr == nil {
 		keepNativeTurn = w.marshalNativeApprovalWaiting(service, run)
@@ -594,8 +599,8 @@ func (w *Workspace) retireChatForMode(ctx context.Context, provider string, caus
 // rebriefMarshalChatForMode restarts a running Marshal chat the way a
 // provider switch does, so everything the chat's start decides by the work
 // mode (its protocol, and the Auto draft watcher) is decided again. The
-// saved conversation is resumed, and the chat learns the mode from its
-// setup, never from a message in the owner's chat.
+// chat learns the mode from its setup, never from a message in the owner's
+// chat.
 func (w *Workspace) rebriefMarshalChatForMode(ctx context.Context, mode string, tmuxChat bool) {
 	m := w.marshalSession()
 	if tmuxChat {

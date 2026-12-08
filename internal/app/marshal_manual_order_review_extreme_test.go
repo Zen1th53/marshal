@@ -16,6 +16,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
+	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 	"github.com/Zen1th53/marshal/internal/statepath"
 )
@@ -147,6 +148,58 @@ func TestManualOrderReviewsAndMergesWithoutProjectContract(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(r.ProjectRoot(), "order-1.txt")); err != nil {
 		t.Fatalf("the order's change is not on the main branch: %v", err)
+	}
+}
+
+func TestManualReviewFailureKeepsHandInMergeable(t *testing.T) {
+	for _, role := range []string{"marshal", "independent"} {
+		t.Run(role, func(t *testing.T) {
+			calls := manualReviewStub(t)
+			ctx, r, service, result := manualOrderFixture(t, func() bool { return true })
+			if _, err := manualStageAt(t, ctx, r, service, result.RunID, "build", result.TaskID); err != nil {
+				t.Fatal(err)
+			}
+			if role == "marshal" {
+				binary := strings.TrimSuffix(calls, ".calls")
+				if err := os.WriteFile(binary, []byte("#!/bin/sh\nprintf '%s\\n' \""+codexReviewRejection+"\"\nexit 1\n"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				service.CrossReview = func(context.Context, marshal.Task, marshal.HandIn, marshal.Control) (marshal.Review, string, error) {
+					return marshal.Review{}, "codex", errors.New(codexReviewRejection + " No other reviewer provider is eligible.")
+				}
+			}
+			reply, err := manualStageAt(t, ctx, r, service, result.RunID, "review", result.TaskID)
+			if err != nil || !strings.Contains(reply, "was skipped") || !strings.Contains(reply, "model is not supported") || !strings.Contains(reply, "/marshal merge "+result.TaskID) {
+				t.Fatalf("review reply = %q, %v", reply, err)
+			}
+			run, err := service.Snapshot(ctx, result.RunID)
+			if err != nil || run.State != marshal.Reviewing || run.Pause != nil || run.Tasks[0].State != marshal.HandedIn {
+				t.Fatalf("after failed review = %+v, %v", run, err)
+			}
+			if _, err := r.Store().GetMarshalReview(ctx, result.RunID, result.TaskID, 1); !errors.Is(err, model.ErrNotFound) {
+				t.Fatalf("failed review wrote a decision: %v", err)
+			}
+			if reply, err := manualStageAt(t, ctx, r, service, result.RunID, "merge", result.TaskID); err != nil || !strings.Contains(reply, "is merged and delivered") {
+				t.Fatalf("merge reply = %q, %v", reply, err)
+			}
+		})
+	}
+}
+
+func TestManualReviewSkipReasonDropsFormatCharsAndTokens(t *testing.T) {
+	manualReviewStub(t)
+	ctx, r, service, result := manualOrderFixture(t, func() bool { return true })
+	if _, err := manualStageAt(t, ctx, r, service, result.RunID, "build", result.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	token := "ghp_" + strings.Repeat("a", 20)
+	service.CrossReview = func(context.Context, marshal.Task, marshal.HandIn, marshal.Control) (marshal.Review, string, error) {
+		return marshal.Review{}, "codex", errors.New("reviewer failed \u202e " + token + " end")
+	}
+	reply, err := manualStageAt(t, ctx, r, service, result.RunID, "review", result.TaskID)
+	if err != nil || !strings.Contains(reply, "was skipped") || strings.Contains(reply, "\u202e") || strings.Contains(reply, token) {
+		t.Fatalf("review reply = %q, %v", reply, err)
 	}
 }
 
