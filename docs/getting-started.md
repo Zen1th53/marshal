@@ -124,7 +124,7 @@ To start work, describe what you want built:
 - **From the Board**: press `s`. The composer opens at the bottom of the Board (`to the Marshal › …`). Type your goal and press `Enter`.
 - **In the chat**: press `Enter` (or `F11`) to open the Marshal chat beside the Board. Type your goal there. The chat opens in the provider's own interface (Claude Code, Codex, Antigravity or OpenCode). `/view chat native` picks Marshal's own chat instead, where Marshal shows the messages and replies itself, and `/view chat tmux` goes back; the chat header shows which one is active. In this command `native` means Marshal's own chat, not the provider's interface. `F11` or `Alt+→` brings the keyboard back to the Board.
 
-The chat opens empty and waits for your first message. (0.4.12 sent a `Hello.` turn of its own; that is fixed in 0.4.13.)
+The chat opens empty and waits for your first message.
 
 Example goal:
 > "Add a health check HTTP endpoint at /healthz that returns JSON with status ok and current server uptime. Include unit tests."
@@ -179,7 +179,7 @@ What happens on its own:
 
 To look closer, press `r` for the Run page or open the Web Board (`w`). If a task gets stuck, *From you* names it: `y`, then `Enter` a moment later, retries it in a fresh session (the Web Board's **Retry** does the same). `/task-model T03` changes the model a task runs on. `Ctrl+X` asks, and a second `Ctrl+X` stops all workers; the Marshal, its chat and the run stay.
 
-In Auto, the architecture check can return a task to its worker; the reason names the file, the use and the link the architecture does not have. 0.4.12 also returned a finished task whose test used a part that shares a file with other parts; that is fixed in 0.4.13. See [Troubleshooting](troubleshooting.md#known-issues-in-0412).
+In Auto, the architecture check can return a task to its worker. The reason names the file, the use and the link the architecture does not have.
 
 ---
 
