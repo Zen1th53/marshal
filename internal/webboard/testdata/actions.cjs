@@ -282,6 +282,16 @@ const cases = {
       }
     }
   },
+  async manualReview() {
+    const {$, context} = board();
+    const body = {requestId: 'manual-review', op: 'manual/architecture', target: {kind: 'run'}};
+    const receipt = {code: 'manual-architecture-ready', link: 'legacy-review-link'};
+    await context.showSettingReceipt(body, {...receipt, status: 'queued'});
+    assert.equal(context.location.hash, '#home');
+    await context.showSettingReceipt(body, {...receipt, status: 'applied'});
+    assert.equal(context.location.hash, '#architecture');
+    assert.equal($('run-confirm').firstChild, undefined);
+  },
 };
 (async () => {
   for (const name of process.argv[2] ? [process.argv[2]] : Object.keys(cases)) await cases[name]();

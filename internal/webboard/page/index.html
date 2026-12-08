@@ -73,7 +73,6 @@
   <p id="feedback" class="feedback" role="status" aria-live="polite" hidden></p>
   <div id="command-recovery" role="status"></div>
   <div id="command-receipts" aria-live="polite"></div>
-  <p id="review" class="review" hidden><a id="review-link" href="#" target="_blank" rel="noopener noreferrer">Open the architecture review</a> <span class="faint">(opens in a new tab; Accept happens only there)</span></p>
 
   <!-- Home -->
   <section id="s-home" class="sect" aria-labelledby="h-home">
@@ -246,8 +245,15 @@
   <section id="s-architecture" class="sect" aria-labelledby="h-arch" hidden>
     <div class="sect-head"><h1 id="h-arch">Architecture</h1></div>
     <div id="ar-acts" class="acts"></div>
+    <section id="ar-review" class="panel ar-review" aria-labelledby="h-review" hidden>
+      <h2 id="h-review">Architecture review</h2>
+      <p id="ar-review-note" class="muted" role="status"></p>
+      <div class="acts"><button id="ar-review-skip" class="ghost" type="button">Go to the NOW diagram</button></div>
+      <iframe id="ar-review-frame" title="Architecture review: diagram, comments and Accept"
+              sandbox="allow-scripts allow-same-origin allow-modals" referrerpolicy="no-referrer"></iframe>
+    </section>
     <section class="panel" aria-label="NOW architecture diagram">
-      <h2>NOW architecture diagram</h2>
+      <h2 id="h-now" tabindex="-1">NOW architecture diagram</h2>
       <div id="aw-revision-offer" class="aw-revision" hidden><p id="aw-revision-text"></p><div id="aw-revision-acts" class="acts"></div></div>
       <div id="architecture-confirm" role="status"></div>
       <div id="aw-toolbar" class="aw-toolbar" hidden>
@@ -411,7 +417,7 @@
         <pre id="report-text" class="ev-pre"></pre>
       </details>
     </section>
-    <p><a id="docs-link" href="#settings" target="_blank" rel="noopener noreferrer">Marshal documentation</a> <span class="faint">(opens in a new tab)</span></p>
+    <p><a id="docs-link" href="#settings" target="_blank" rel="noopener noreferrer">Marshal documentation</a> <span class="faint">(opens in another tab)</span></p>
     <section class="panel" aria-labelledby="h-notyet">
       <h2 id="h-notyet" class="lbl">In the terminal Board only, for now</h2>
       <ul id="set-notyet" class="plain muted">

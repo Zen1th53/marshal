@@ -64,6 +64,16 @@ func TestHomeAndWorkPage(t *testing.T) {
 	}
 }
 
+func TestArchitectureReviewPage(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is needed for page interaction checks")
+	}
+	if out, err := exec.Command(node, "testdata/architecture-review.cjs").CombinedOutput(); err != nil {
+		t.Fatalf("architecture review panel: %v\n%s", err, out)
+	}
+}
+
 // A decision card draws every typed choice it offers and sends each by its
 // own id; the server mints one token per choice.
 func TestDecisionRendersAllAvailableActions(t *testing.T) {
