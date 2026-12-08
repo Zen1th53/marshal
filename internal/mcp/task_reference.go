@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/app"
@@ -22,6 +23,15 @@ type runTaskView struct {
 	DependsOn    []string          `json:"depends_on,omitempty"`
 	ResultCommit string            `json:"result_commit,omitempty"`
 	RunID        string            `json:"run_id"`
+	// MarshalRun holds the worker's and the reviewer's own words.
+	MarshalRun *app.MarshalTaskReport `json:"marshal_run,omitempty"`
+}
+
+// storedTaskView is a stored task with the report of its Marshal run beside
+// its own fields.
+type storedTaskView struct {
+	model.Task
+	MarshalRun *app.MarshalTaskReport `json:"marshal_run,omitempty"`
 }
 
 // taskByReference answers task_get. The full store ID reads that task. A task
@@ -55,7 +65,31 @@ func (s *Server) taskByReference(ctx context.Context, ref string) (any, error) {
 	}
 	switch len(matches) {
 	case 0:
-		return nil, err
+		// Each default-edition order is its own run: look in the older ones,
+		// newest first, for the exact plan name.
+		runs, rerr := s.runtime.Store().MarshalRuns(ctx, project.ID)
+		if rerr != nil {
+			return nil, err
+		}
+		ids := make([]string, 0, len(runs))
+		for id := range runs {
+			ids = append(ids, id)
+		}
+		sort.Sort(sort.Reverse(sort.StringSlice(ids)))
+		for _, id := range ids {
+			for _, t := range runs[id].Value.Tasks {
+				if t.PlanTaskID == ref {
+					runID, run, matches = id, runs[id].Value, []marshal.Task{t}
+					break
+				}
+			}
+			if len(matches) == 1 {
+				break
+			}
+		}
+		if len(matches) == 0 {
+			return nil, err
+		}
 	case 1:
 	default:
 		names := make([]string, 0, len(matches))
@@ -65,10 +99,11 @@ func (s *Server) taskByReference(ctx context.Context, ref string) (any, error) {
 		return nil, fmt.Errorf("%w: %q names more than one task of the last run: %s; pass one of these names", model.ErrInvalid, ref, strings.Join(names, ", "))
 	}
 	t := matches[0]
+	report := s.runtime.MarshalTaskReport(ctx, runID, run, t)
 	if stored, serr := s.runtime.Task(ctx, app.PlanTaskStoreID(run.PlanID, run.PlanVersion, t.PlanTaskID)); serr == nil {
-		return stored, nil
+		return storedTaskView{Task: stored, MarshalRun: &report}, nil
 	} else if !errors.Is(serr, model.ErrNotFound) {
 		return nil, serr
 	}
-	return runTaskView{ID: t.PlanTaskID, Title: t.Title, State: t.State, Worker: t.Worker, Files: t.Files, DependsOn: t.DependsOn, ResultCommit: t.ResultCommit, RunID: runID}, nil
+	return runTaskView{ID: t.PlanTaskID, Title: t.Title, State: t.State, Worker: t.Worker, Files: t.Files, DependsOn: t.DependsOn, ResultCommit: t.ResultCommit, RunID: runID, MarshalRun: &report}, nil
 }
