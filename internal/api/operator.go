@@ -13,13 +13,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
-// NewOperatorServer exposes copied observations on a separate endpoint. No
-// operator authority is granted until worker exclusion is enforceable by the
-// host composition. Same-account filesystem permissions alone are insufficient.
-func NewOperatorServer(runtime *app.Runtime, host control.Client) *Server {
-	return NewConfinedOperatorServer(runtime, host, nil)
-}
-
 // WithBoardLinks installs the serve-owned Board before starting the listener.
 func (s *Server) WithBoardLinks(link func() (string, error)) *Server {
 	s.boardLink = link

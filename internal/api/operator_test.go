@@ -28,7 +28,7 @@ func TestOperatorRefusesSameAccountMutation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer host.Shutdown(context.Background())
-	s := NewOperatorServer(runtime, host)
+	s := NewConfinedOperatorServer(runtime, host, nil)
 	req := httptest.NewRequest("POST", "/v1/operator/submit", strings.NewReader(`{"Operation":"task/retry"}`))
 	// Even a peer authenticated as the state owner has no operator authority.
 	req = req.WithContext(context.WithValue(req.Context(), peerKey{}, peerIdentity{uid: uint32(os.Geteuid()), valid: true}))
@@ -88,7 +88,7 @@ func TestCompetingHostCannotCleanSocket(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer nonowner.Close()
-	if err := NewOperatorServer(nonowner, nil).Serve(t.Context(), socket); !errors.Is(err, app.ErrRuntimeOwned) {
+	if err := NewConfinedOperatorServer(nonowner, nil, nil).Serve(t.Context(), socket); !errors.Is(err, app.ErrRuntimeOwned) {
 		t.Fatalf("nonowner listener: %v", err)
 	}
 	if info, err := os.Lstat(socket); err != nil || info.Mode()&os.ModeSocket == 0 {
@@ -146,7 +146,7 @@ func TestOperatorEventAdmissionReleasesCapacity(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer host.Shutdown(context.Background())
-	server := httptest.NewServer(NewOperatorServer(runtime, host).operator)
+	server := httptest.NewServer(NewConfinedOperatorServer(runtime, host, nil).operator)
 	defer server.Close()
 	client := server.Client()
 	var responses []*http.Response
@@ -198,7 +198,7 @@ func TestOperatorEventStreamExpires(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer host.Shutdown(context.Background())
-	s := NewOperatorServer(runtime, host)
+	s := NewConfinedOperatorServer(runtime, host, nil)
 	s.operatorStreamLifetime = 30 * time.Millisecond
 	server := httptest.NewServer(s.operator)
 	defer server.Close()
@@ -248,7 +248,7 @@ func TestOperatorBlockedEventWriteHonorsStreamLifetime(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer host.Shutdown(context.Background())
-	s := NewOperatorServer(runtime, host)
+	s := NewConfinedOperatorServer(runtime, host, nil)
 	s.operatorStreamLifetime = 40 * time.Millisecond
 	w := &blockedEventWriter{ResponseRecorder: httptest.NewRecorder()}
 	started := time.Now()

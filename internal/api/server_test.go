@@ -129,7 +129,7 @@ func TestPrepareSocketRefusesUnknownLiveSocket(t *testing.T) {
 		t.Skipf("Unix datagram unavailable: %v", err)
 	}
 	defer listener.Close()
-	if err := prepareSocket(path); !errors.Is(err, model.ErrConflict) {
+	if err := prepareSocketKind(path, "runtime"); !errors.Is(err, model.ErrConflict) {
 		t.Fatalf("prepare error = %v", err)
 	}
 	if _, err := os.Lstat(path); err != nil {
@@ -143,7 +143,7 @@ func TestServerSocketErrorLabelsAndOnListeningCallback(t *testing.T) {
 	tooLongSocket := filepath.Join(tooLongDir, "operator.sock")
 
 	operatorCalled := false
-	err := NewOperatorServer(runtime, nil).WithOnListening(func() { operatorCalled = true }).Serve(t.Context(), tooLongSocket)
+	err := NewConfinedOperatorServer(runtime, nil, nil).WithOnListening(func() { operatorCalled = true }).Serve(t.Context(), tooLongSocket)
 	if err == nil {
 		t.Fatal("expected operator socket bind to fail on overly long path")
 	}
@@ -180,7 +180,7 @@ func TestServerSocketErrorLabelsAndOnListeningCallback(t *testing.T) {
 	boundBeforeCallback := false
 	done := make(chan error, 1)
 	go func() {
-		done <- NewOperatorServer(runtime, nil).WithOnListening(func() {
+		done <- NewConfinedOperatorServer(runtime, nil, nil).WithOnListening(func() {
 			if info, statErr := os.Lstat(validSocket); statErr == nil && info.Mode()&os.ModeSocket != 0 {
 				boundBeforeCallback = true
 			}
