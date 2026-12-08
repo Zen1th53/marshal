@@ -78,6 +78,10 @@ func (r *Runtime) AcceptedArchitecture(ctx context.Context) (revision int64, dig
 		return 0, ""
 	}
 	accepted, err := r.store.ReadAcceptedProjectContract(ctx, r.ProjectContractBinding())
+	if errors.Is(err, projectcontext.ErrReviewPending) {
+		status, digest, _ := r.acceptedSavedArchitecture(ctx)
+		return status.Revision, digest
+	}
 	if err != nil {
 		return 0, ""
 	}
@@ -93,6 +97,9 @@ func (r *Runtime) StartAcceptedArchitectureReview(ctx context.Context, provider,
 		return nil, model.ErrUnavailable
 	}
 	accepted, err := r.store.ReadAcceptedProjectContract(ctx, r.ProjectContractBinding())
+	if errors.Is(err, projectcontext.ErrReviewPending) {
+		return r.startAcceptedSavedArchitecture(ctx, want, hooks)
+	}
 	if err != nil {
 		return nil, err
 	}

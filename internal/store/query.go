@@ -87,6 +87,23 @@ func (s *Store) Project(ctx context.Context) (model.Project, error) {
 	return project, nil
 }
 
+// RelocateProject updates the location after the runtime confirms project identity.
+func (s *Store) RelocateProject(ctx context.Context, previous model.Project, root string) error {
+	result, err := s.db.ExecContext(ctx, `UPDATE projects SET repository = ? WHERE project_id = ? AND repository = ?`,
+		root, previous.ID, previous.Repository)
+	if err != nil {
+		return fmt.Errorf("record new project folder: %w", err)
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return fmt.Errorf("%w: project location changed during relocation", model.ErrConflict)
+	}
+	return nil
+}
+
 func (s *Store) Count(ctx context.Context, table string) (int, error) {
 	allowed := false
 	for _, name := range countableTables() {

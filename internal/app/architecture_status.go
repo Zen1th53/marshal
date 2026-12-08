@@ -2,14 +2,18 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"path/filepath"
 
 	"github.com/Zen1th53/marshal/internal/architecturereview"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/statepath"
+	"github.com/Zen1th53/marshal/internal/store"
 )
 
 // ArchitectureStatus is what the workspace shows about the browser
@@ -39,38 +43,58 @@ func (r *Runtime) ArchitectureReviewStatus(ctx context.Context) (ArchitectureSta
 	if r == nil || r.layout.RuntimeDir != filepath.Join(r.layout.Root, statepath.DirName) {
 		return ArchitectureStatus{}, model.ErrPolicyDenied
 	}
-	directory := filepath.Join(r.layout.RuntimeDir, "architecture", "review")
+	revision, digest := r.AcceptedArchitecture(ctx)
+	var accepted ArchitectureStatus
+	if digest != "" {
+		accepted = ArchitectureStatus{Exists: true, Revision: revision, Accepted: true}
+	}
+	directory := r.architectureStatusDirectory()
 	manual, err := r.ManualWorkMode(ctx)
 	if err != nil {
 		return ArchitectureStatus{}, err
 	}
 	if manual {
 		goal, err := r.ManualGoal(ctx)
-		if errors.Is(err, model.ErrGoalNotFound) {
-			return ArchitectureStatus{}, nil
-		}
-		if err != nil {
+		if err != nil && !errors.Is(err, model.ErrGoalNotFound) {
 			return ArchitectureStatus{}, err
+		}
+		if goal.ID == "" {
+			return accepted, nil
 		}
 		directory = filepath.Join(directory, manualArchitectureKey(manualGoalBinding(goal)))
 	}
-	data, err := readArchitecturePrivateFile(directory, "state.json", architectureContextLimit)
-	if errors.Is(err, fs.ErrNotExist) {
-		return ArchitectureStatus{}, nil
-	}
+	status, _, err := r.readArchitectureStatus(ctx, directory)
 	if err != nil {
 		return ArchitectureStatus{}, err
+	}
+	if !status.Exists || (status.Accepted && accepted.Exists) {
+		return accepted, nil
+	}
+	return status, nil
+}
+
+func (r *Runtime) architectureStatusDirectory() string {
+	return filepath.Join(r.layout.RuntimeDir, "architecture", "review")
+}
+
+func (r *Runtime) readArchitectureStatus(ctx context.Context, directory string) (ArchitectureStatus, string, error) {
+	data, err := readArchitecturePrivateFile(directory, "state.json", architectureContextLimit)
+	if errors.Is(err, fs.ErrNotExist) {
+		return ArchitectureStatus{}, "", nil
+	}
+	if err != nil {
+		return ArchitectureStatus{}, "", err
 	}
 	packet, err := architecturereview.ValidateStoredState(data, r.ProjectIdentity())
 	if err != nil {
-		return ArchitectureStatus{}, err
+		return ArchitectureStatus{}, "", err
 	}
 	var bound struct {
 		Status   string `json:"status"`
 		Revision int64  `json:"revision"`
 	}
 	if err := json.Unmarshal(packet, &bound); err != nil {
-		return ArchitectureStatus{}, err
+		return ArchitectureStatus{}, "", err
 	}
 	var raw struct {
 		Comments []struct {
@@ -79,13 +103,13 @@ func (r *Runtime) ArchitectureReviewStatus(ctx context.Context) (ArchitectureSta
 		} `json:"comments"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
-		return ArchitectureStatus{}, err
+		return ArchitectureStatus{}, "", err
 	}
 	status := ArchitectureStatus{Exists: true, Revision: bound.Revision, Accepted: bound.Status == "accepted"}
 	// A review built from a project contract is accepted only when that
 	// contract is: the Board and the Marshal read the same acceptance.
 	if err := r.bindArchitectureAcceptance(ctx, data, &status); err != nil {
-		return ArchitectureStatus{}, err
+		return ArchitectureStatus{}, "", err
 	}
 	for _, c := range raw.Comments {
 		if c.Resolved {
@@ -97,5 +121,44 @@ func (r *Runtime) ArchitectureReviewStatus(ctx context.Context) (ArchitectureSta
 		}
 		status.Open++
 	}
-	return status, nil
+	return status, fmt.Sprintf("saved:%x", sha256.Sum256(packet)), nil
+}
+
+// acceptedSavedArchitecture finds a validated acceptance in the active Manual
+// goal, the latest run's exact goal revision, or the project-level review.
+func (r *Runtime) acceptedSavedArchitecture(ctx context.Context) (ArchitectureStatus, string, *store.ManualGoalBinding) {
+	if r == nil || r.store == nil || r.layout.RuntimeDir != filepath.Join(r.layout.Root, statepath.DirName) {
+		return ArchitectureStatus{}, "", nil
+	}
+	directory := r.architectureStatusDirectory()
+	var goals []store.ManualGoalBinding
+	if active, err := r.ManualGoal(ctx); err == nil {
+		goals = append(goals, manualGoalBinding(active))
+	}
+	if _, row, err := r.store.LatestMarshalRun(ctx, r.ProjectID()); err == nil && row.Value.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+		if plan, err := r.store.GetPlan(ctx, row.Value.PlanID, row.Value.PlanVersion); err == nil && plan.Goal.ProjectID == r.ProjectIdentity() {
+			goals = append(goals, store.ManualGoalBinding{ID: plan.Goal.GoalID, Revision: plan.Goal.Revision})
+		}
+	}
+	for _, goal := range goals {
+		if status, digest, err := r.readArchitectureStatus(ctx, filepath.Join(directory, manualArchitectureKey(goal))); err == nil && status.Accepted {
+			return status, digest, &goal
+		}
+	}
+	if status, digest, err := r.readArchitectureStatus(ctx, directory); err == nil && status.Accepted {
+		return status, digest, nil
+	}
+	return ArchitectureStatus{}, "", nil
+}
+
+func (r *Runtime) startAcceptedSavedArchitecture(ctx context.Context, want string, hooks ArchitectureReviewHooks) (*ArchitectureReviewSession, error) {
+	_, digest, goal := r.acceptedSavedArchitecture(ctx)
+	if digest == "" {
+		return nil, model.ErrNotFound
+	}
+	if want != "" && want != digest {
+		return nil, model.ErrConflict
+	}
+	hooks.inspectSaved, hooks.manualGoal = digest, goal
+	return r.startArchitectureReview(ctx, &MarshalCLI{runtime: r}, "", hooks)
 }

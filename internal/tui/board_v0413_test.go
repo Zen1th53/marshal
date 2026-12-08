@@ -328,7 +328,7 @@ func TestManualClosedRunAsksNothing(t *testing.T) {
 			v: boardVisual{board: cur.Board, now: trialNow, next: w.currentNext()}}
 		from, ok := fromYou(in)
 		state, _ := flowState(in)
-		if quiet && (from != "nothing" || !ok || state != "DONE" || flowWork(in) != "all 1 merged") {
+		if quiet && (from != "nothing" || !ok || state != "DONE" || flowWork(in) != "1 of 1 tasks merged · delivered") {
 			t.Fatalf("Manual, closed: From you %q (ok=%t), state %q, work %q; want nothing asked and the run shown done", from, ok, state, flowWork(in))
 		}
 		if !quiet && !strings.Contains(from, "choose what is next") {

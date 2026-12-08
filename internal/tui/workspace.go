@@ -1899,7 +1899,7 @@ func (w *Workspace) recordCommandResult(cmd, resp string, err error) {
 	w.mu.Lock()
 	w.outputSeq.Add(1)
 	if err != nil {
-		w.state.LastOutput = plainCommandError(cmd, err)
+		w.state.LastOutput = RedactContent(plainCommandError(cmd, err), w.state.KnownSecrets)
 		if strings.TrimSpace(resp) != "" {
 			w.state.LastOutput = resp + "\n" + w.state.LastOutput
 		}

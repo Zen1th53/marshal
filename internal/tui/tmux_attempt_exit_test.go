@@ -40,8 +40,8 @@ func TestTmuxWorkerExitReportsPendingReview(t *testing.T) {
 }
 
 func TestTaskExitAnnouncementFailedCheckIsHandIn(t *testing.T) {
-	state, message := taskExitAnnouncement("T-1", 1, "", false, nil, false, "", []string{"python -m unittest -v test_calc (exit 127)"})
-	if state != "handed_in" || !strings.Contains(message, "its check did not pass: python -m unittest -v test_calc (exit 127)") {
+	state, message := taskExitAnnouncement("T-1", 1, "", false, nil, false, "", []string{"check could not run: python -m unittest -v test_calc (exit 127)"})
+	if state != "handed_in" || !strings.Contains(message, "check could not run: python -m unittest -v test_calc (exit 127)") {
 		t.Fatalf("state %q message %q", state, message)
 	}
 	for _, bad := range []string{"failed.", "review", "merge"} {

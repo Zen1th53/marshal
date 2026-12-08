@@ -255,6 +255,10 @@ func flowNowLine(in flowIn) vm.NowLine {
 		n.Marshal += " · " + doing
 	}
 	n.Work = flowWork(in)
+	n.ManualDelivered = manualDeliveryShown(in)
+	if manualUnverifiedDelivery(in.run) {
+		n.VerificationNext = manualVerifyDelivered
+	}
 	n.FromYou, n.FromYouOK = fromYou(in)
 	n.ChatAsked = n.FromYou == vm.ChatAskedLine
 	return n
@@ -345,14 +349,29 @@ func runState(run marshal.Run, b boardmodel.Board) marshal.RunState {
 	return b.Run.State
 }
 
+func manualDeliveryShown(in flowIn) bool {
+	return manualUnverifiedDelivery(in.run) || in.run.State == marshal.Closed && in.run.Settings.EffectiveWorkMode() == marshal.WorkModeManual
+}
+
 // flowWork is what the workers do: "8 running · 4 queued".
 func flowWork(in flowIn) string {
+	if manualDeliveryShown(in) {
+		c := countTasks(in.v.board.Tasks)
+		where := "delivered"
+		if branch := strings.TrimPrefix(in.run.TargetRef, "refs/heads/"); branch != "" {
+			where += " to " + cleanBoard(branch)
+		}
+		text := fmt.Sprintf("%d of %d tasks merged · %s", c.merged, c.total, where)
+		if manualUnverifiedDelivery(in.run) {
+			text += " · no passing final check"
+		} else if in.run.ManualVerificationCommit != "" {
+			text += " · final check passed"
+		}
+		return text
+	}
 	if in.lastRun {
 		c := countTasks(in.v.board.Tasks)
 		result := fmt.Sprintf("Last run: done · %d of %d merged", c.merged, c.total)
-		if manualUnverifiedDelivery(in.run) {
-			result += " (not verified)"
-		}
 		if c.cancelled > 0 {
 			result += fmt.Sprintf(" · %d cancelled", c.cancelled)
 		}
@@ -387,11 +406,6 @@ func flowWork(in flowIn) string {
 		return strings.Join(parts, " · ")
 	}
 	if c.total > 0 && c.merged == c.total-c.cancelled {
-		if manualUnverifiedDelivery(in.run) {
-			// Closed by the owner without the final check (Manual): the
-			// Board never calls that work verified.
-			return fmt.Sprintf("all %d merged (not verified)", c.merged)
-		}
 		return fmt.Sprintf("all %d merged", c.merged)
 	}
 	return "none running"
@@ -521,7 +535,12 @@ func inboxAskLine(it boardmodel.InboxItem) string {
 
 // fromYou is the NOW row's "from you": the first thing that waits for the
 // owner (and how many more), or "nothing" with the next expected ask.
+const manualVerifyDelivered = "Run the approved checks on the delivered commit to verify it"
+
 func fromYou(in flowIn) (string, bool) {
+	if manualUnverifiedDelivery(in.run) {
+		return manualVerifyDelivered, true
+	}
 	if in.chatBlocksPlanning() {
 		if in.plannerError != "" {
 			return "Fix the provider or switch planners (m). The planner said: " + in.plannerError, false

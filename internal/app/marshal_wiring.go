@@ -396,6 +396,9 @@ func runIntegrationCheckObserved(ctx context.Context, dir, head, command string,
 		checkCtx = driver.WithCheckRunner(ctx, runner)
 	}
 	result := driver.RunCheck(checkCtx, dir, head, command, driver.DefaultCheckTimeout)
+	if result.CheckCouldNotRun() {
+		return result, fmt.Errorf("check could not run: %s", manualBuildText(command, 200))
+	}
 	if result.ExitCode != 0 {
 		return result, fmt.Errorf("integration check failed: %s", result.Output)
 	}

@@ -340,10 +340,10 @@ func TestManualRunCloseSendsNoChatNotice(t *testing.T) {
 		done.Tasks[i].State = "merged"
 	}
 	in := flowIn{hasRun: true, panel: cur, run: cur.run, manual: true, v: boardVisual{board: done}}
-	if work := flowWork(in); !strings.Contains(work, "merged (not verified)") {
+	if work := flowWork(in); !strings.Contains(work, "no passing final check") {
 		t.Fatalf("Manual close without the final check reads %q on the Now line", work)
 	}
-	if from, ok := fromYou(in); from != "nothing" || !ok {
+	if from, ok := fromYou(in); from != manualVerifyDelivered || !ok {
 		t.Fatalf("Manual close asks the owner: %q", from)
 	}
 	card := newNextCard(cur.Board.Run)

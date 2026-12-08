@@ -44,6 +44,14 @@ func ProjectIdentityCheck(ctx context.Context, root string) Check {
 		}
 	}
 
+	if resolution.Copied {
+		return Check{
+			ID: "project.identity", Dimension: DimensionProject, Status: StatusBroken,
+			Required: true, Reason: ReasonProjectIdentityBad,
+			Summary: resolution.Reason, Remedy: projectid.CopyRemedy,
+			Capabilities: []Capability{CapProjectExecution},
+		}
+	}
 	switch resolution.Comparison.Verdict {
 	case projectid.VerdictSame:
 		return Check{
@@ -60,7 +68,7 @@ func ProjectIdentityCheck(ctx context.Context, root string) Check {
 			Required: true, Reason: ReasonProjectMoved,
 			Summary:      "This project has moved since it was last opened.",
 			Impact:       "Its recorded location will be updated when it is opened.",
-			Remedy:       Describe(ReasonProjectMoved).Remedy,
+			Remedy:       "Run `marshal` in this folder to reopen the project with its existing tasks.",
 			Capabilities: []Capability{},
 		}
 	case projectid.VerdictDifferent:

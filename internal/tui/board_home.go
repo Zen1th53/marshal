@@ -141,6 +141,9 @@ func cardEnterLabel(keys []vm.Key) string {
 
 // homeNow is the Now line: one sentence of what is happening.
 func homeNow(b vm.Board) string {
+	if b.NowLine.ManualDelivered {
+		return b.NowLine.Work
+	}
 	if b.LastRun {
 		return b.NowLine.Work + " · tell the Marshal a new goal"
 	}
@@ -171,6 +174,9 @@ func homeNow(b vm.Board) string {
 // homeFromYou is the From-you line and whether it needs the owner.
 func homeFromYou(b vm.Board, p homePrimary) (string, bool) {
 	n := b.NowLine
+	if n.VerificationNext != "" {
+		return n.VerificationNext, true
+	}
 	what := firstSet(n.FromYou, "nothing")
 	if n.FromYouOK {
 		// Nothing on a card: the line says what the key is for.

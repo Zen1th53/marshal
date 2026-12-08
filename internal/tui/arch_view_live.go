@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"time"
 
@@ -33,12 +34,31 @@ func (s workspaceArch) ArchitectureStatus(ctx context.Context) (app.Architecture
 	if rt == nil {
 		return app.ArchitectureStatus{}, errNoArchStore
 	}
-	return rt.ArchitectureReviewStatus(ctx)
+	status, err := rt.ArchitectureReviewStatus(ctx)
+	if err != nil {
+		return status, err
+	}
+	s.w.gates.mu.Lock()
+	pending := s.w.gates.contract
+	s.w.gates.mu.Unlock()
+	if pending != nil && (!status.Exists || status.Accepted) {
+		status = app.ArchitectureStatus{Exists: true, Revision: pending.Revision}
+	}
+	return status, nil
 }
 
-// Open opens the architecture review in the browser (P4-04). It writes no
-// static page.
-func (s workspaceArch) Open() { s.w.openArchitectureReview() }
+// Open uses the pending review when the view describes it.
+func (s workspaceArch) Open() {
+	if snap := s.w.archSnapshotNow(); !snap.Status.Accepted {
+		if pending, err := s.w.readPendingContract(s.w.workers.context()); err == nil && pending != nil {
+			s.w.openArchitectureGate(ownerGate{contractDigest: pending.Digest})
+			return
+		}
+		s.w.openArchitectureFrom(context.WithValue(s.w.workers.context(), architectureDraftKey{}, true), "")
+		return
+	}
+	s.w.openArchitectureReview()
+}
 
 // archViewState is the Architecture view's data. The follower writes it.
 type archViewState struct {
@@ -61,9 +81,16 @@ func (w *Workspace) archSrc() archViewSource {
 }
 
 func (w *Workspace) paintArchState() archPaint {
-	w.arch.mu.Lock()
-	defer w.arch.mu.Unlock()
-	return archPaint{Snap: w.arch.snap}
+	snap := w.archSnapshotNow()
+	if mark := w.manualStage.Load(); mark != nil && strings.TrimPrefix(mark.stage, manualChatStagePrefix) == "architecture" {
+		snap.Drafting = true
+	}
+	if m := w.marshalLive.Load(); m != nil {
+		m.mu.Lock()
+		snap.Drafting = snap.Drafting || m.architectureStarting
+		m.mu.Unlock()
+	}
+	return archPaint{Snap: snap}
 }
 
 // archSnapshotNow is a locked copy of the last read.
@@ -142,7 +169,7 @@ func (w *Workspace) refreshArch(ctx context.Context) {
 		return
 	}
 	w.arch.mu.Lock()
-	wasAccepted := w.arch.snap.Loaded && w.arch.snap.Status.Accepted
+	wasDraft := w.arch.snap.Loaded && w.arch.snap.Status.Exists && !w.arch.snap.Status.Accepted
 	w.arch.snap.At = time.Now()
 	logErr := err != nil && err.Error() != w.arch.snap.Err
 	if err != nil {
@@ -160,7 +187,7 @@ func (w *Workspace) refreshArch(ctx context.Context) {
 	if logErr {
 		w.logTUIError("Architecture view", err)
 	}
-	if !wasAccepted && nowAccepted && w.archView.Load() {
+	if wasDraft && nowAccepted && w.archView.Load() {
 		w.closeArchView()
 		w.memoryAnswer("Architecture accepted — back to the Board.", false)
 		return
@@ -183,11 +210,13 @@ func (w *Workspace) handleArchKey(event KeyEvent) bool {
 		w.closeArchView()
 	case w.switchBodyView(event):
 	case is('o'):
-		snap := w.archSnapshotNow()
+		snap := w.paintArchState().Snap
 		if snap.Loaded && snap.Status.Exists {
 			w.archSrc().Open()
+		} else if snap.Drafting {
+			w.memoryAnswer("The Marshal is drafting the architecture. Press o when the view says it is ready.", true)
 		} else {
-			w.memoryAnswer("The Marshal has not drafted the architecture yet.", false)
+			w.memoryAnswer("The architecture has not been drafted yet.\n"+architectureDraftHint, true)
 		}
 	default:
 		return false
@@ -204,6 +233,6 @@ func (w *Workspace) paintArch(l layout.Layout, th *Theme, v boardVisual) []strin
 		v.hit(boardHit{row: l.Body.Y, x0: l.Body.X + open, x1: l.Body.X + open + len("[o] open"), kind: hitAction, id: "arch.open"})
 	}
 	return paintBodyView(l, th, v, archPane, func(width, height int) []string {
-		return v.archWindow([]string{line}, width, height)
+		return v.archWindow(v.archStatusRows(m.Snap, line, width), width, height)
 	})
 }

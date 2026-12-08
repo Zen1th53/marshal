@@ -424,7 +424,7 @@ const MarshalTaskDecomposition = "Create one task per independent requirement or
 // Shared by initial planning and amendments: verification cannot observe
 // arbitrary state that existed only while a worker was running.
 // MarshalCheckContract also governs the interactive planner briefing.
-const MarshalCheckContract = "Checks run in a fresh checkout of the committed result in a clean sandbox with no worker environment, network or temporary files from the worker. The source is read-only; write build outputs and generated reports under $MARSHAL_BUILD_DIR or /tmp. Checks must use only repository content; commit any evidence they need into the repository. Checks are rerun after an integration merge: verify the resulting repository content (files and their contents, build/test commands), never commit history, HEAD diffs or commit structure (including git diff-tree, log, rev-list or show HEAD). MARSHAL already records changed-file scope; do not ask checks to verify that scope. "
+const MarshalCheckContract = "Checks run in a fresh checkout of the committed result in a clean sandbox with no worker environment, network or temporary files from the worker. The source is read-only; write build outputs and generated reports under $MARSHAL_BUILD_DIR or /tmp. Checks must use only repository content; commit any evidence they need into the repository. Checks are rerun after an integration merge: verify the resulting repository content (files and their contents, build/test commands), never commit history, HEAD diffs or commit structure (including git diff-tree, log, rev-list or show HEAD). MARSHAL already records changed-file scope; do not ask checks to verify that scope. For newly chosen Python checks, prefer python3 if python is unavailable. "
 
 func requestsGovernedWork(goal string) bool {
 	lower := strings.ToLower(goal)
@@ -517,9 +517,30 @@ func (m *MarshalCLI) draft(ctx context.Context, goal, planningContext string) (M
 	if err != nil {
 		return MarshalDraft{}, err
 	}
+	preferPython3ForDraft(&proposal, goal+planningContext, exec.LookPath)
 	mode := draftPlanMode()
 	return m.materializeWithMode(proposal, "", 1, workers, mode)
 }
+
+// Prefer the available Python interpreter in fresh proposals before approval.
+func preferPython3ForDraft(proposal *marshalTaskProposal, ownerText string, lookPath func(string) (string, error)) {
+	if _, err := lookPath("python"); err == nil {
+		return
+	}
+	if _, err := lookPath("python3"); err != nil {
+		return
+	}
+	for i := range proposal.Tasks {
+		for j := range proposal.Tasks[i].Checks {
+			check := &proposal.Tasks[i].Checks[j]
+			cmd := strings.TrimSpace(check.Command)
+			if strings.HasPrefix(cmd, "python -m ") && !strings.Contains(ownerText, cmd) {
+				check.Command = "python3" + strings.TrimPrefix(cmd, "python")
+			}
+		}
+	}
+}
+
 func (m *MarshalCLI) Review(ctx context.Context, task marshal.Task, handin marshal.HandIn, control marshal.Control) (marshal.Review, error) {
 	var out marshal.Review
 	err := m.turn(ctx, m.marshalReviewPrompt(task, handin, control), marshalReviewSchema, &out)

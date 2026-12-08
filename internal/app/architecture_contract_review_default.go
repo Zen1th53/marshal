@@ -2,11 +2,7 @@
 
 package app
 
-import (
-	"context"
-
-	"github.com/Zen1th53/marshal/internal/model"
-)
+import "context"
 
 // Community has no project contract waiting for the owner: the review is
 // always the model-drafted one.
@@ -14,11 +10,12 @@ func (r *Runtime) StartArchitectureReviewFromContract(context.Context, string, s
 	return nil, false, nil
 }
 
-// AcceptedArchitecture: the community edition has no accepted project
-// contract to open.
-func (r *Runtime) AcceptedArchitecture(context.Context) (int64, string) { return 0, "" }
+// AcceptedArchitecture reads the saved owner acceptance for display.
+func (r *Runtime) AcceptedArchitecture(ctx context.Context) (int64, string) {
+	status, digest, _ := r.acceptedSavedArchitecture(ctx)
+	return status.Revision, digest
+}
 
-// StartAcceptedArchitectureReview is not available in the community edition.
-func (r *Runtime) StartAcceptedArchitectureReview(context.Context, string, string, string, ArchitectureReviewHooks) (*ArchitectureReviewSession, error) {
-	return nil, model.ErrPolicyDenied
+func (r *Runtime) StartAcceptedArchitectureReview(ctx context.Context, _, _ string, want string, hooks ArchitectureReviewHooks) (*ArchitectureReviewSession, error) {
+	return r.startAcceptedSavedArchitecture(ctx, want, hooks)
 }

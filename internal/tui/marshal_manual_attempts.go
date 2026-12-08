@@ -110,6 +110,10 @@ func (w *Workspace) stopManualAttemptKey(event KeyEvent) bool {
 	}
 	a, ok := w.runningManualAttempt(w.workers.context())
 	if !ok {
+		if w.manualModeSeen.Load() && w.manualStage.Load() == nil && w.planning.Swap(false) {
+			w.memoryAnswer("Cleared the planning stage. No Manual step was running.", false)
+			return true
+		}
 		return false
 	}
 	w.startBackground(w.workers.context(), func(ctx context.Context) {

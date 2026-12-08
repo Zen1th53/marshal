@@ -427,6 +427,9 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 
 	switch sub {
 	case "architecture":
+		if len(args) == 2 && args[1] == "draft" {
+			return w.marshalArchitecture(context.WithValue(ctx, architectureDraftKey{}, true), "", "")
+		}
 		if len(args) == 2 && args[1] == "list" {
 			return w.architectureFindingList(ctx)
 		}

@@ -65,6 +65,9 @@ func TestWebAcceptedArchitectureShowsReadOnlyWithoutBrowser(t *testing.T) {
 	if _, err := w.ExecuteCommand(ctx, "/goal create Document the interface"); err != nil {
 		t.Fatal(err)
 	}
+	if status, err := rt.ArchitectureReviewStatus(ctx); err != nil || !status.Accepted {
+		t.Fatalf("terminal architecture status with an active goal: %+v %v", status, err)
+	}
 	goal, err := w.manualGoal(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -76,21 +79,24 @@ func TestWebAcceptedArchitectureShowsReadOnlyWithoutBrowser(t *testing.T) {
 	}
 	settings := marshal.DefaultSettings()
 	settings.WorkMode = marshal.WorkModeManual
-	seedMarshalRunForReceiptTest(t, w, "RUN-architecture-finished", marshal.Run{
-		PlanID: p.ID, PlanVersion: p.Version, State: marshal.Closed, Settings: settings,
-	})
 	var target string
 	launchArchitectureBrowser = func(_ context.Context, link string) error {
 		target = link
 		return nil
 	}
-	reply, err := w.cmd.Handle(ctx, "/marshal architecture")
-	if err != nil || !strings.Contains(reply, "read only") || webLink.MatchString(reply) {
-		t.Fatalf("terminal architecture: %q, %v", reply, err)
-	}
-	link, readOnly, live = w.webArchitectureReview()
-	assertArchitectureBoardTarget(t, target, link)
-	if !live || !readOnly || manualReviewRequest(t, link, false, nil)["read_only"] != true {
-		t.Fatal("terminal command did not serve the accepted map read only")
+	for _, state := range []marshal.RunState{marshal.Dispatching, marshal.Closed} {
+		runID := "RUN-architecture-" + string(state)
+		seedMarshalRunForReceiptTest(t, w, runID, marshal.Run{
+			PlanID: p.ID, PlanVersion: p.Version, State: state, Settings: settings,
+		})
+		reply, err := w.cmd.Handle(ctx, "/marshal architecture")
+		if err != nil || !strings.Contains(reply, "read only") || webLink.MatchString(reply) {
+			t.Fatalf("terminal architecture while %s: %q, %v", state, reply, err)
+		}
+		link, readOnly, live = w.webArchitectureReview()
+		assertArchitectureBoardTarget(t, target, link)
+		if !live || !readOnly || manualReviewRequest(t, link, false, nil)["read_only"] != true {
+			t.Fatalf("terminal command while %s did not serve the accepted map read only", state)
+		}
 	}
 }
