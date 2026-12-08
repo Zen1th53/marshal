@@ -32,7 +32,7 @@ func generatedRevisionAnswer(r app.GeneratedRevision) (text, effect string) {
 			}
 			uses = append(uses, use.From+" → "+use.To+at)
 		}
-		return fmt.Sprintf("The code has %d use(s) of another part that need your review (%s). Choose Allow them and review generated revision if the code needs these dependencies.",
+		return fmt.Sprintf("The code has %d use(s) of another part that need your review (%s). Choose Allow them and review generated revision if the code needs these dependencies. Nothing was registered.",
 			len(r.NewUses), strings.Join(uses, "; ")), none
 	case !r.Changed:
 		return "The accepted architecture already says what the code does. Nothing was registered.", none
