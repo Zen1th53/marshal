@@ -1,0 +1,138 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
+)
+
+// MarshalTaskReport is what task_get tells the Marshal chat about a task of a
+// Marshal run: the worker's and the reviewer's own words and their attempts.
+type MarshalTaskReport struct {
+	RunID         string                   `json:"run_id"`
+	Attempt       int                      `json:"attempt"` // current attempt of the task
+	HandInAttempt int                      `json:"hand_in_attempt,omitempty"`
+	WorkerSaid    string                   `json:"worker_said,omitempty"`
+	Checks        []string                 `json:"checks,omitempty"` // "cmd (exit N)"
+	Review        *MarshalTaskReviewReport `json:"review,omitempty"`
+	Report        string                   `json:"report"` // the same, as plain sentences
+}
+
+// MarshalTaskReviewReport is the newest stored review of a task.
+type MarshalTaskReviewReport struct {
+	Attempt    int      `json:"attempt"`
+	Verdict    string   `json:"verdict"`
+	Reviewer   string   `json:"reviewer"`
+	Reasons    []string `json:"reasons"`
+	AdviceOnly bool     `json:"advice_only"`        // marshal.ManualSafeguardsOptional && run is Manual
+	Current    bool     `json:"of_current_hand_in"` // Attempt == HandInAttempt
+}
+
+// ownerRebuildReason is the marker the owner's rebuild order stores as the
+// review of a hand-in nobody reviewed (marshal_manual_run.go); it is not a
+// review.
+const ownerRebuildReason = "the owner ordered another build"
+
+// MarshalTaskReport reads the task's newest hand-in and review. A lookup
+// error is reported in Report; it never fails the caller.
+func (r *Runtime) MarshalTaskReport(ctx context.Context, runID string, run marshal.Run, t marshal.Task) MarshalTaskReport {
+	rep := MarshalTaskReport{RunID: runID, Attempt: slotAttempt(t)}
+	var problems []string
+	st := r.Store()
+	var hand marshal.HandIn
+	for a := rep.Attempt; a >= 1; a-- {
+		rec, err := st.GetMarshalHandIn(ctx, runID, t.PlanTaskID, a)
+		if err == nil {
+			hand, rep.HandInAttempt = rec.Value, a
+			break
+		}
+		if !errors.Is(err, model.ErrNotFound) {
+			problems = append(problems, "The hand-in could not be read: "+manualBuildText(err.Error(), 300)+".")
+			break
+		}
+	}
+	if rep.HandInAttempt > 0 {
+		for i := len(hand.Claims) - 1; i >= 0; i-- {
+			if said := manualBuildText(hand.Claims[i], 4000); strings.TrimSpace(said) != "" {
+				rep.WorkerSaid = said
+				break
+			}
+		}
+		start := len(hand.RuntimeObserved) - len(hand.CheckResults)
+		if start >= 0 {
+			for i, check := range hand.CheckResults {
+				if record := hand.RuntimeObserved[start+i]; record.Command == check.Command {
+					rep.Checks = append(rep.Checks, fmt.Sprintf("%s (exit %d)", manualBuildText(check.Command, 200), record.ExitCode))
+				}
+			}
+		}
+	}
+	for a := rep.Attempt; a >= 1; a-- {
+		rec, err := st.GetMarshalReview(ctx, runID, t.PlanTaskID, a)
+		if err == nil {
+			if len(rec.Value.Reasons) == 1 && rec.Value.Reasons[0] == ownerRebuildReason && rec.Value.Independent == nil {
+				continue
+			}
+			reasons := []string{}
+			for _, reason := range manualAdviceReasons(rec.Value) {
+				reasons = append(reasons, manualBuildText(reason, 4000))
+			}
+			rep.Review = &MarshalTaskReviewReport{
+				Attempt:    a,
+				Verdict:    string(rec.Value.Verdict),
+				Reviewer:   manualBuildText(rec.Value.Reviewer, 200),
+				Reasons:    reasons,
+				AdviceOnly: marshal.ManualSafeguardsOptional && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual,
+				Current:    a == rep.HandInAttempt,
+			}
+			break
+		}
+		if !errors.Is(err, model.ErrNotFound) {
+			problems = append(problems, "The review could not be read: "+manualBuildText(err.Error(), 300)+".")
+			break
+		}
+	}
+
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s is %s, attempt %d.", t.PlanTaskID, t.State, rep.Attempt)
+	if rep.HandInAttempt == 0 {
+		b.WriteString(" No hand-in is recorded yet.")
+	} else {
+		if rep.WorkerSaid != "" {
+			fmt.Fprintf(&b, " The worker said (attempt %d): %s", rep.HandInAttempt, rep.WorkerSaid)
+			if !strings.HasSuffix(rep.WorkerSaid, ".") {
+				b.WriteString(".")
+			}
+		}
+		if len(rep.Checks) > 0 {
+			b.WriteString(" Checks: " + strings.Join(rep.Checks, ", ") + ".")
+		}
+	}
+	if rv := rep.Review; rv == nil {
+		b.WriteString(" No review is recorded for this task.")
+	} else {
+		kind := ""
+		if rv.AdviceOnly {
+			kind = " (advice only)"
+		}
+		fmt.Fprintf(&b, " Review of attempt %d by %s%s: %s.", rv.Attempt, rv.Reviewer, kind, rv.Verdict)
+		if len(rv.Reasons) > 0 {
+			b.WriteString(" The review said: " + strings.Join(rv.Reasons, "; "))
+			if !strings.HasSuffix(rv.Reasons[len(rv.Reasons)-1], ".") {
+				b.WriteString(".")
+			}
+		}
+		if !rv.Current {
+			b.WriteString(" That review judged an earlier build than the current hand-in.")
+		}
+	}
+	for _, p := range problems {
+		b.WriteString(" " + p)
+	}
+	rep.Report = b.String()
+	return rep
+}
