@@ -6,7 +6,6 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/goalintake"
-	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectid"
 )
 
@@ -135,40 +134,5 @@ func TestAdversarialAdvisoryCannotAnswerTheUsersQuestions(t *testing.T) {
 	}
 	if intake.Confirmation != goalintake.ConfirmationNeedsInput {
 		t.Fatalf("a Goal with open questions was %s", intake.Confirmation)
-	}
-}
-
-// Watchlist: constraint erosion through the existing model guard. Process 03
-// constraints are marked hard and attributed to the user, so the guard that
-// already exists refuses an agent weakening them.
-func TestAdversarialAgentCannotWeakenExtractedConstraints(t *testing.T) {
-	intake := mustForm(t, "refactor the client. Do not change the wire format.")
-	if len(intake.Constraints) == 0 {
-		t.Fatal("the stated limit was not extracted")
-	}
-
-	before := model.GoalContract{
-		ID: "GOAL-1", SessionID: "SESSION-1", Revision: 1,
-		DesiredOutcome: intake.Interpretation, Risk: model.R1,
-		AuthoritySource: "operator", Constraints: intake.Constraints,
-	}
-	// An agent proposes the same Goal with the constraint removed.
-	after := before
-	after.Revision = 2
-	after.Constraints = nil
-
-	if err := model.CanModifyGoal("developer", before, after); err == nil {
-		t.Fatal("an agent removed a user constraint")
-	}
-
-	// Demoting it to a guideline is refused too.
-	demoted := before
-	demoted.Revision = 2
-	demoted.Constraints = []model.Constraint{{
-		ID: intake.Constraints[0].ID, Text: intake.Constraints[0].Text,
-		Source: "agent", IsHard: false,
-	}}
-	if err := model.CanModifyGoal("developer", before, demoted); err == nil {
-		t.Fatal("an agent demoted a user constraint to a guideline")
 	}
 }

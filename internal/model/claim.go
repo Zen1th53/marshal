@@ -21,9 +21,7 @@ const (
 )
 
 var (
-	ErrInvalidClaimState       = errors.New("invalid claim state: must be one of UNSUPPORTED, SUPPORTED, VERIFIED, CONTESTED, STALE, INVALIDATED")
-	ErrPartiallyVerifiedBanned = errors.New("PARTIALLY_VERIFIED is prohibited: split an over-broad claim instead")
-	ErrProvenBanned            = errors.New("PROVEN is prohibited: use VERIFIED with deterministic evidence binding")
+	ErrInvalidClaimState = errors.New("invalid claim state: must be one of UNSUPPORTED, SUPPORTED, VERIFIED, CONTESTED, STALE, INVALIDATED")
 )
 
 func (s ClaimState) IsValid() bool {
@@ -33,31 +31,6 @@ func (s ClaimState) IsValid() bool {
 		return true
 	default:
 		return false
-	}
-}
-
-// ParseClaimState parses and validates a state string, explicitly rejecting banned states.
-func ParseClaimState(s string) (ClaimState, error) {
-	norm := strings.ToUpper(strings.TrimSpace(s))
-	switch norm {
-	case "PARTIALLY_VERIFIED", "PARTIAL", "PARTIALLY-VERIFIED":
-		return "", ErrPartiallyVerifiedBanned
-	case "PROVEN", "PROOF":
-		return "", ErrProvenBanned
-	case string(ClaimStateUnsupported):
-		return ClaimStateUnsupported, nil
-	case string(ClaimStateSupported):
-		return ClaimStateSupported, nil
-	case string(ClaimStateVerified):
-		return ClaimStateVerified, nil
-	case string(ClaimStateContested):
-		return ClaimStateContested, nil
-	case string(ClaimStateStale):
-		return ClaimStateStale, nil
-	case string(ClaimStateInvalidated):
-		return ClaimStateInvalidated, nil
-	default:
-		return "", fmt.Errorf("%w: %q", ErrInvalidClaimState, s)
 	}
 }
 
