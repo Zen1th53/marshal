@@ -228,22 +228,35 @@
     if (t.state === "waiting") return "waiting";
     return "other";
   }
-  // stateWords is a task's state in plain words; the running time is a
-  // span the clock fills.
-  function stateWords(f, t) {
+  // stateChips is a task's state in plain words, one chip per state: "sent
+  // back 1×" and "building" are two marks, not one.
+  function stateChips(t) {
     var out = el("span", "st");
     var n = rework(t);
-    var word;
+    function add(word, tone) { out.appendChild(el("span", "chip " + toneClass(tone), word)); }
     switch (t.state) {
-      case "building": word = (n ? "sent back " + n + "×, building" : "building") + (t.wait ? " · " + t.wait : ""); break;
-      case "review": word = t.note === "merging" ? "accepted, merging" : "in review"; break;
-      case "waiting": word = t.waiting ? t.waiting.label : t.note ? t.note : "waiting"; break;
-      default: word = t.state || "–";
+      case "building":
+        if (n) add("sent back " + n + "×", "warn");
+        add("building" + (t.wait ? " · " + t.wait : ""), t.wait ? "warn" : /stuck/.test(t.note || "") ? "bad" : "info");
+        break;
+      case "review": add(t.note === "merging" ? "accepted, merging" : "in review", "vio"); break;
+      case "waiting": add(t.waiting ? t.waiting.label : t.note ? t.note : "waiting", /stuck/.test(t.note || "") ? "bad" : ""); break;
+      default: add(t.state || "–", /stuck/.test(t.note || "") ? "bad" : taskTone[t.state]);
     }
-    var c = el("span", "chip " + toneClass(n || t.wait ? "warn" : /stuck/.test(t.note || "") ? "bad" : taskTone[t.state]), word);
-    out.appendChild(c);
+    return out;
+  }
+  // taskElapsed is the running time of a building task; the clock fills it.
+  function taskElapsed(f, t) {
+    var s = el("span", "muted el");
     var l = t.state === "building" ? laneFor(f, t.id) : null;
-    if (l) { out.appendChild(document.createTextNode(" ")); var s = el("span", "muted el"); s.dataset.lane = l.i; out.appendChild(s); }
+    if (l) s.dataset.lane = l.i;
+    return s;
+  }
+  // stateWords is the chips with the running time after them (the drawer).
+  function stateWords(f, t) {
+    var out = stateChips(t);
+    var s = taskElapsed(f, t);
+    if (s.dataset.lane !== undefined) { out.appendChild(document.createTextNode(" ")); out.appendChild(s); }
     return out;
   }
   // finished: the Board says DONE, or every task is merged or cancelled
@@ -532,16 +545,22 @@
   // ---- header and nav ------------------------------------------------------
   function setupTheme() {
     var setting = $("theme"), system = window.matchMedia("(prefers-color-scheme: light)");
-    var saved;
+    var saved, choices = ["system", "light", "dark"];
     try { saved = localStorage.getItem("marshal-board-theme"); } catch (e) { /* Follow the system. */ }
     setting.value = saved === "dark" || saved === "light" ? saved : "system";
     function apply() {
       document.documentElement.dataset.theme = setting.value === "system" ? (system.matches ? "light" : "dark") : setting.value;
+      choices.forEach(function (c) { $("theme-" + c).setAttribute("aria-pressed", String(setting.value === c)); });
     }
     system.addEventListener("change", apply);
-    setting.addEventListener("change", function () {
+    function choose() {
       apply();
       try { localStorage.setItem("marshal-board-theme", setting.value); } catch (e) { /* Keep the choice for this page. */ }
+    }
+    setting.addEventListener("change", choose);
+    // The segmented control drives the select, so there is one source of truth.
+    choices.forEach(function (c) {
+      $("theme-" + c).addEventListener("click", function () { setting.value = c; choose(); });
     });
     apply();
   }
@@ -564,6 +583,7 @@
     pill.className = "pill" + (needs || asked ? " act" : "");
     var rt = retryTask(f);
     pill.setAttribute("href", f.decision || f.paused ? "#home" : asked ? "#home" : rt ? "#work/" + rt : "#home");
+    pill.title = you;
     pill.setAttribute("aria-label", "From you: " + you + (needs || asked ? " (needs you)" : ""));
     // A dot (with words for a screen reader) where the owner must act.
     var dots = { home: !!(f.decision || f.paused) || asked, work: !!rt, team: f.ready.checks.some(function (c) { return c.mark !== "ok" && c.tag === "action"; }) };
@@ -606,8 +626,10 @@
       }
     }
     var ph = phase(f), p = f.plan, nums = clear($("nums"));
+    renderFacts(f, ph);
     var bits = [];
-    if (p.total) bits.push([p.done + " of " + p.total, " merged"]);
+    var lead = clear($("prog-lead"));
+    if (p.total) { lead.appendChild(el("b", "", String(p.done))); lead.appendChild(document.createTextNode(" of " + p.total + " merged")); }
     if (p.active) bits.push([String(p.active), " active"]);
     if (p.waiting) bits.push([String(p.waiting), " waiting"]);
     if (ph === "run" || ph === "paused" || f.top.workers) bits.push([String(f.top.workers), f.top.workers === 1 ? " worker running" : " workers running"]);
@@ -621,6 +643,8 @@
     });
     show("home-bar-row", p.total > 0);
     if (p.total) setBar($("home-bar"), Math.round(100 * p.done / p.total), "ok");
+    // The run controls live in this panel, so it also shows for them.
+    show("home-progress", p.total > 0 || !$("run-controls").hidden);
 
     $("home-empty").hidden = true;
     if (ph === "norun" && !f.decision) firstRun(f);
@@ -636,14 +660,56 @@
     show("evidence", ph !== "norun" || (f.system && f.system.mcpFailed) || (f.marshalSays && f.marshalSays.text));
     renderLatest(f, ph);
   }
+  // renderFacts is the headline as two labelled facts: what the Marshal does
+  // and what the work does. #now keeps the same words as one sentence for a
+  // screen reader.
+  function renderFacts(f, ph) {
+    var n = f.nowLine || {};
+    show("home-facts", !!(n.marshal || n.work));
+    if (!changed("facts", [n.marshal, n.work, f.top.workers, ph])) return;
+    function split(text) {
+      text = String(text || "");
+      var i = text.indexOf(" · ");
+      return i < 0 ? [text, ""] : [text.slice(0, i), text.slice(i + 3)];
+    }
+    var m = split(n.marshal), w = split(n.work);
+    setText("fact-marshal", m[0]); setText("fact-marshal-sub", m[1]);
+    setText("fact-work", w[0]); setText("fact-work-sub", w[1] || (f.top.workers && ph === "run" ? plural(f.top.workers, "worker") + " running" : ""));
+  }
+  // placeSays puts the conversation first on Home while the Marshal waits
+  // for an answer (the needs-you card), and below the progress otherwise, so
+  // the page order and the reading order stay the same.
+  var saysAsking = null;
+  function placeSays(asks) {
+    var box = $("conversation"), anchor = $(asks ? "inbox" : "sum-cards");
+    box.className = "panel" + (asks ? " ask" : "");
+    if (saysAsking === asks || !box.parentNode || !anchor) { saysAsking = asks; return; }
+    saysAsking = asks;
+    var had = document.activeElement;
+    box.parentNode.insertBefore(box, anchor);
+    if (had && box.contains && box.contains(had)) had.focus();
+  }
   // renderSays is the Marshal's last chat turn to the owner, above the box
   // that answers it.
   function renderSays(f) {
     var m = f.marshalSays || {}, asks = asksOwner(f);
     var has = !!m.text;
     show("marshal-says", has || asks);
+    placeSays(asks);
     if (!changed("says", [m, asks])) return;
-    setText("says-text", has ? m.text : "");
+    // While the Marshal waits, its last paragraph that asks something is the
+    // card's headline and the rest is the context under it.
+    var text = has ? m.text : "", title = "The Marshal says", titleCls = "lbl";
+    if (asks && has) {
+      var paras = text.split(/\n\s*\n/), q = -1;
+      paras.forEach(function (p, i) { if (/\?\s*$/.test(p.trim())) q = i; });
+      if (q >= 0) { title = paras[q].trim(); titleCls = "q"; paras.splice(q, 1); text = paras.join("\n\n").trim(); }
+    }
+    $("say-text").placeholder = asks ? "Reply to the Marshal…" : "Write a message…";
+    setText("says-title", title);
+    $("says-title").className = titleCls;
+    show("says-label", asks);
+    setText("says-text", text);
     var meta = [];
     if (m.at) meta.push("said " + when(m.at));
     if (asks) meta.push("Reply in “Tell the Marshal” below.");
@@ -723,7 +789,7 @@
       var ol = clear($("stages"));
       p.stages.forEach(function (s) {
         var st = s.state || "todo";
-        var li = el("li", st, (st === "done" ? "✓ " : st === "skipped" ? "– " : st === "current" ? "▶ " : "") + s.name + (s.note ? " " + s.note : ""));
+        var li = el("li", st, (st === "done" ? "✓ " : st === "skipped" ? "– " : st === "current" ? "▸ " : "○ ") + s.name + (s.note ? " " + s.note : ""));
         li.setAttribute("aria-label", s.name + ": " + (st === "current" ? "now" : st) + (s.note ? ", " + s.note : ""));
         if (st === "current") li.setAttribute("aria-current", "step");
         ol.appendChild(li);
@@ -798,8 +864,11 @@
       var l = laneFor(f, t.id);
       tr.appendChild(el("td", "muted", [t.writer, l && l.lane.name].filter(Boolean).join(" · ") || "–"));
       var st = el("td");
-      st.appendChild(stateWords(f, t));
+      st.appendChild(stateChips(t));
       tr.appendChild(st);
+      var run = el("td", "num");
+      run.appendChild(taskElapsed(f, t));
+      tr.appendChild(run);
       tb.appendChild(tr);
     });
     show("task-none", rows.length === 0);
@@ -823,14 +892,17 @@
     dr.hidden = false;
     var facts = clear($("dr-facts")), acts = clear($("dr-acts"));
     setText("dr-note", "");
+    setText("dr-id", id);
+    show("dr-worker", false);
     if (!t && !pt) {
-      setText("dr-title", id);
+      setText("dr-title", "");
       clear($("dr-state")).textContent = "This task is not on the Board now.";
       renderWorkControls(f, id, acts);
       return;
     }
     if (pt) {
       setText("dr-title", pt.title);
+      setText("dr-id", "");
       chip(clear($("dr-state")).appendChild(el("span")), "paused", "bad");
       kv(facts, "Progress", pt.progress);
       kv(facts, "Kept", pt.kept);
@@ -839,19 +911,17 @@
       renderWorkControls(f, id, acts);
       return;
     }
-    setText("dr-title", t.id + " · " + t.title);
+    setText("dr-title", t.title);
     var stBox = clear($("dr-state"));
     stBox.appendChild(stateWords(f, t));
-    kv(facts, "Files", t.files);
     kv(facts, "Worker", [t.writer, l && l.lane.name, l && l.lane.model].filter(Boolean).join(" · ") || "not assigned yet");
+    kv(facts, "Reviewer", [t.reviewer, rl && "reviewing now on " + rl.lane.name].filter(Boolean).join(" · "));
     if (l) {
       kv(facts, "Step", l.lane.step);
       if (l.lane.process) kv(facts, "Worker process", l.lane.process + (l.lane.turn ? " · turn " + l.lane.turn.replace("_", " ") : ""));
-      if (l.lane.note) kv(facts, "Liveness", l.lane.note);
       var run = el("span", "el"); run.dataset.lane = l.i; kv(facts, "Running for", run);
       var sig = el("span", "sig"); sig.dataset.lane = l.i; kv(facts, "Last signal", sig);
     }
-    kv(facts, "Reviewer", [t.reviewer, rl && "reviewing now on " + rl.lane.name].filter(Boolean).join(" · "));
     (t.manualAttempts || []).forEach(function (a) {
       var start = new Date(a.started).toLocaleString();
       var deadline = new Date(a.deadline).toLocaleString();
@@ -859,7 +929,15 @@
     });
     var n = rework(t);
     kv(facts, "Attempt", n ? "attempt " + (n + 1) + ": the reviewer sent it back " + plural(n, "time") : t.state === "building" || t.state === "review" ? "first attempt" : "");
-    if (t.note && !n) kv(facts, "Note", t.note);
+    kv(facts, "Files", t.files);
+    // What the worker side says now, as its own block under the review.
+    var wnote = clear($("dr-worker-body")), said = [];
+    if (l && l.lane.note) said.push(["Liveness", l.lane.note]);
+    if (t.note && !n) said.push(["Note", t.note]);
+    said.forEach(function (x) {
+      var p = el("p"); p.appendChild(el("b", "", x[0] + ": ")); p.appendChild(document.createTextNode(x[1])); wnote.appendChild(p);
+    });
+    show("dr-worker", said.length > 0);
     if (t.waiting) kv(facts, "Waits", waitText(t.waiting) + " (" + (t.waiting.code === "unknown" ? "cause unknown, from " : "from ") + t.waiting.source + ")");
     renderWorkControls(f, t.id, acts);
     tickLanes();
@@ -1723,6 +1801,9 @@
       if (main.plan) cell.appendChild(el("span", "plan muted", main.plan));
       var figure = el("span", "num");
       cell.appendChild(figure);
+      // The meter is last in the page order and first on screen (CSS order).
+      var meter = newBar(provider + " limit left", -1);
+      cell.appendChild(meter);
       strip.appendChild(cell);
       headerLimitClocks.push(function (now) {
         var best = tightestLimit([main], now);
@@ -1730,6 +1811,8 @@
         var words = best ? percentLeftText(best.pct) : provider === "opencode" ? limitsNotExposed : "Limits unknown";
         figure.textContent = words + (stale ? " · Stale" : "");
         figure.className = "num " + (stale ? "tone-warn" : best ? toneClass(leftTone(best.pct)) : "muted");
+        meter.hidden = !best;
+        if (best) setBar(meter, Math.max(0, Math.min(100, best.pct)), stale ? "warn" : leftTone(best.pct));
         cell.title = provider === "opencode" && !best ? limitsNotExposed : accounts.map(function (quota) {
           var tight = tightestLimit([quota], now);
           var line = (accountText(quota) || quota.account || provider) + " — " +
@@ -2251,7 +2334,13 @@
     var r = f.ready;
     var s = f.system || {};
     if (!changed("settings", [f.top.version, f.top.project, f.top.run, r.telemetryAsk, r.telemetryOn, r.defaults, r.sessionLabel, f.plan.tokens, f.v, s, f.settings, ((f.settingsActions || {}).capabilities || []).map(function (c) { return [c.op, c.target, c.revision]; })])) return;
-    var dl = clear($("set-facts"));
+    var facts = clear($("set-facts"));
+    // Plain labels group the rows: this computer, this run, the project's settings.
+    function group(title) {
+      facts.appendChild(el("h3", "lbl", title));
+      return facts.appendChild(el("dl", "kv big"));
+    }
+    var dl = group("This computer");
     kv(dl, "Version", (f.top.version || "unknown") + (s.updateAvailable ? " · " + s.updateAvailable + " is available (F10 or /update in the terminal)" : ""),
       s.updateAvailable ? "tone-warn" : "");
     var pct = function (n, what) { return n >= 0 ? n + "% " + what : what + " unknown"; };
@@ -2261,47 +2350,54 @@
     kv(dl, "Thermal cap", s.thermalGuard ? "on: the host runs hot" + (s.thermalCap ? "; temporary lane cap " + s.thermalCap + " for new lanes" : "") : "off", s.thermalGuard ? "tone-warn" : "");
     if (s.notice) kv(dl, "Host note", s.notice);
     kv(dl, "MCP", s.mcpFailure || (s.mcpFailed ? "failed in this session" : "working"), s.mcpFailed ? "tone-bad" : "");
+    // Telemetry is known once the Board probed this computer (the checks
+    // and the defaults come with it).
+    var probed = r.checks.length > 0 || r.defaults.length > 0;
+    kv(dl, "Usage counts (telemetry)", probed ? (r.telemetryOn ? "on · marshal telemetry disable turns it off" : "off") : "not checked yet · marshal telemetry status");
+    kv(dl, "This page", "private link for this computer only · frame format " + f.v);
+    dl = group("This run");
     var approval = "";
     r.defaults.forEach(function (d) { if (d.name === "approval") approval = d.value; });
     kv(dl, "Approval mode", approval || "not reported to this page yet");
     kv(dl, "Project", f.top.project || "–");
     kv(dl, "Run", f.top.run || "no run");
-    // Telemetry is known once the Board probed this computer (the checks
-    // and the defaults come with it).
-    var probed = r.checks.length > 0 || r.defaults.length > 0;
-    kv(dl, "Usage counts (telemetry)", probed ? (r.telemetryOn ? "on · marshal telemetry disable turns it off" : "off") : "not checked yet · marshal telemetry status");
     if (f.plan.tokens) kv(dl, "Tokens this run", compact(f.plan.tokens));
+    kv(dl, "Session label", (r.sessionLabel || "unknown") + " (supervision label)");
+    kv(dl, "Budget usage", "Run ceilings use tokens, minor currency units and seconds. Zero is unlimited. Configured token and money ceilings require reported usage.");
+    dl = group("Project settings");
     var settings = f.settings || {rows: [], changes: []};
     kv(dl, "Project settings revision", String(settings.revision || 0));
     var about = false;
     var controls = clear($("settings-controls"));
     (settings.rows || []).forEach(function (row) {
       if (row.scope === "build" && !about) { kv(dl, "About this build", "Fixed edition policies"); about = true; }
-      kv(dl, row.key, row.effective + (row.units ? " " + row.units : "") +
-        " · " + row.scope + " · " + row.source + " · " + row.applies +
-        (row.value !== row.effective ? " · configured: " + row.value : "") +
-        (row.lockedReason ? " · locked: " + row.lockedReason : "") +
-        (row.help ? " · " + row.help : ""));
-      var cap = settingCapability(f, row.key);
-      if (cap && !row.lockedReason) {
-        var group = el("div", "setting-control");
+      // The value first; where it comes from and what it does, quieter below.
+      var name = el("span");
+      name.appendChild(el("span", "sname", cap(String(row.key).replace(/[-_]+/g, " "))));
+      name.appendChild(el("code", "skey", row.key));
+      var value = el("span");
+      value.appendChild(el("span", "sval", row.effective + (row.units ? " " + row.units : "") + (row.value !== row.effective ? " (configured: " + row.value + ")" : "")));
+      var why = [row.scope, row.source, row.applies, row.lockedReason ? "locked: " + row.lockedReason : "", row.help].filter(Boolean).join(" · ");
+      if (why) value.appendChild(el("span", "ssub", why));
+      dl.appendChild(el("dt", "")).appendChild(name);
+      dl.appendChild(el("dd", "")).appendChild(value);
+      var cap_ = settingCapability(f, row.key);
+      if (cap_ && !row.lockedReason) {
+        var cg = el("div", "setting-control");
         var label = el("label", "", row.key + " ");
-        var input = el(cap.values && cap.values.length ? "select" : "input");
+        var input = el(cap_.values && cap_.values.length ? "select" : "input");
         input.setAttribute("aria-label", row.key);
-        if (cap.values && cap.values.length) cap.values.forEach(function (value) { var option = el("option", "", value); option.value = value; input.appendChild(option); });
+        if (cap_.values && cap_.values.length) cap_.values.forEach(function (v) { var option = el("option", "", v); option.value = v; input.appendChild(option); });
         input.value = row.value;
-        label.appendChild(input); group.appendChild(label);
+        label.appendChild(input); cg.appendChild(label);
         var button = el("button", "", "Preview change"); button.type = "button";
-        button.onclick = function () { previewSetting(newSettingRequest(cap, input.value), button); };
-        group.appendChild(button); controls.appendChild(group);
+        button.onclick = function () { previewSetting(newSettingRequest(cap_, input.value), button); };
+        cg.appendChild(button); controls.appendChild(cg);
       }
     });
-    kv(dl, "Session label", (r.sessionLabel || "unknown") + " (supervision label)");
-    kv(dl, "Budget usage", "Run ceilings use tokens, minor currency units and seconds. Zero is unlimited. Configured token and money ceilings require reported usage.");
     (settings.changes || []).forEach(function (c) {
       kv(dl, "Change r" + c.revision, c.key + ": " + c.old + " → " + c.new + " · " + c.actor + " · " + c.at);
     });
-    kv(dl, "This page", "private link for this computer only · frame format " + f.v);
   }
 
   // ---- Report a problem ------------------------------------------------------
@@ -2446,6 +2542,11 @@
     renderComposerScopes(f);
     var caps = runCapabilities(f).filter(function (c) { return labels[c.op]; }), box = $("run-controls");
     box.hidden = !caps.length || route.name !== "home" && route.name !== "work";
+    // Home: inside the progress panel. Work has no such panel, so the same
+    // controls sit under its heading there.
+    var host = $(route.name === "work" ? "work-run-slot" : "prog-head");
+    if (host && box.parentNode !== host) host.appendChild(box);
+    if (route.name === "home" && !box.hidden) $("home-progress").hidden = false;
     if (!changed("run-controls", caps.map(function (c) { return [c.op, c.revision, c.attemptId]; }))) return;
     clear(box);
     if (!caps.length) return;
@@ -2933,7 +3034,9 @@
   }
 
   function live(state, text) {
-    chip($("t-live"), text, state === "live" ? "ok" : state === "down" ? "bad" : "warn");
+    var l = $("t-live");
+    l.textContent = text || "";
+    l.className = "live " + toneClass(state === "live" ? "ok" : state === "down" ? "bad" : "warn");
     document.body.classList.toggle("is-down", state === "down");
   }
 
@@ -3054,13 +3157,25 @@
         return;
       }
       setText("dr-evidence-status", "");
+      // The reviewer's words are one block: the verdict, who gave it and why.
+      var hasReasons = !!(evidence.reasons && evidence.reasons.length);
+      var review = el("div", "note review");
+      if (evidence.verdict || hasReasons) out.appendChild(review);
       if (evidence.verdict) {
-        var verdict = { accept: "Accepted", return: "Sent back", reassign: "Reassigned", escalate: "Needs your attention" };
-        kv(out.appendChild(el("dl", "kv")), "Verdict", verdict[evidence.verdict] || "Review recorded");
+        var verdict = { accept: ["Accepted", "ok"], return: ["Sent back", "warn"], reassign: ["Reassigned", "warn"], escalate: ["Needs your attention", "bad"] };
+        var v = verdict[evidence.verdict] || ["Review recorded", ""];
+        var head = review.appendChild(el("p", "note-head"));
+        head.appendChild(el("span", "chip " + toneClass(v[1]), v[0]));
+        if (task && task.reviewer) { head.appendChild(el("b", "", task.reviewer)); head.appendChild(el("span", "faint", "reviewer")); }
+        review.className += " tone-" + (v[1] || "muted") + "-edge";
       }
-      [["Reasons", evidence.reasons], ["Checks", evidence.checks], ["Changed files", evidence.changed]].forEach(function (item) {
-        if (item[1] && item[1].length) out.appendChild(evList(item[0], item[1]));
-      });
+      if (hasReasons) review.appendChild(el("div", "prose")).appendChild(evList("Reasons", evidence.reasons));
+      if (evidence.checks && evidence.checks.length) out.appendChild(evList("Checks", evidence.checks));
+      if (evidence.changed && evidence.changed.length) {
+        var files = evList("Changed files", evidence.changed);
+        files.className += " files";
+        out.appendChild(files);
+      }
       if (evidence.diffId) drawerDiff(evidence.diffId, out, request);
     }).catch(function () {
       if (request === drawerEvidenceRequest) setText("dr-evidence-status", "Review details are unavailable.");

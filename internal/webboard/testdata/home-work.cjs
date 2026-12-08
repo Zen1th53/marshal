@@ -515,3 +515,21 @@ test('Settings show resource ceilings, recorded tokens and the session label', (
   assert.match(facts, /Tokens this run42/);
   assert.match(facts, /Session labelMANUAL/);
 });
+
+test('A task in two states shows two chips, and the run controls sit in the progress panel', () => {
+  const p = page('#work');
+  const frame = { tasks: [
+    { id: 'T1', title: 'One', state: 'building', note: 'rework 1' },
+    { id: 'T2', title: 'Two', state: 'building' }
+  ], lanes: { items: [] } };
+  p.renderTasks(frame);
+  const chips = row => row.children[3].firstChild.children.map(c => c.textContent);
+  const rows = p.get('task-rows').children;
+  assert.deepEqual(chips(rows[0]), ['sent back 1×', 'building']);
+  assert.deepEqual(chips(rows[1]), ['building']);
+  assert.equal(rows[0].children.length, 5, 'the running time has its own cell');
+  const panel = html.indexOf('id="home-progress"');
+  assert.ok(panel > 0);
+  assert.ok(html.indexOf('id="run-controls"') > panel);
+  assert.ok(html.indexOf('id="run-controls"') < html.indexOf('id="conversation"'));
+});
