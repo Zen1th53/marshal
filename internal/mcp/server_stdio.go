@@ -126,7 +126,12 @@ func (s *Server) handleStdioRequest(ctx context.Context, req jsonRPCRequest) jso
 	}
 
 	switch req.Method {
-	case "initialize", "server/discover":
+	case "server/discover":
+		// Codex 0.174 probes with server/discover and falls back to initialize
+		// on -32601; the stateless 2026-07-28 exchange is not implemented on stdio.
+		resp.Error = &rpcErr{Code: -32601, Message: "Method not found: server/discover"}
+
+	case "initialize":
 		var params struct {
 			ProtocolVersion string `json:"protocolVersion"`
 		}
