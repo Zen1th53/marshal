@@ -53,10 +53,13 @@ func buildV2Limits(in v2MarshalIn) []vm.ProviderLimits {
 }
 
 func providerLimits(name string, q usage.Quota, read bool, now time.Time) vm.ProviderLimits {
+	q.Provider = name
 	result := vm.ProviderLimits{Provider: name, Rows: limitRows(q, read), Account: q.Account, Label: q.Label, Plan: q.Plan,
 		Email: q.Email, AsOf: q.AsOf, ReadAt: q.ReadAt, Err: q.Err, Stale: quotaStale(q, now)}
 	if read {
-		result.From = q.Source()
+		if q.Known {
+			result.From = q.Source()
+		}
 	}
 	return result
 }
@@ -64,10 +67,10 @@ func providerLimits(name string, q usage.Quota, read bool, now time.Time) vm.Pro
 // limitRows is a quota as rows. read is false before the first reading.
 func limitRows(q usage.Quota, read bool) []vm.LimitRow {
 	if !read {
-		return []vm.LimitRow{{PercentLeft: -1, Source: usage.SourceNotChecked}}
+		return []vm.LimitRow{{PercentLeft: -1, Source: usage.CheckingLimits}}
 	}
-	if q.Reason == usage.ReasonNotSignedIn && len(q.Windows) == 0 {
-		return []vm.LimitRow{{PercentLeft: -1, Source: q.Source()}}
+	if !q.Known && (q.Reason == usage.ReasonNotSignedIn || len(q.Offer) == 0 && q.Reason != usage.ReasonDisabled) {
+		return []vm.LimitRow{{PercentLeft: -1, Source: q.UnknownLabel()}}
 	}
 	var rows []vm.LimitRow
 	for _, win := range q.Windows {
@@ -84,7 +87,7 @@ func limitRows(q usage.Quota, read bool) []vm.LimitRow {
 			row.PercentLeft, row.ResetsAt, row.Source = usageLeft(win), win.ResetsAt, firstNonEmpty(win.From, q.Source())
 			row.ExactLeft = &win.LeftPercent
 		} else if !q.Known {
-			row.Source = q.Source()
+			row.Source = q.UnknownLabel()
 		}
 		rows = append(rows, row)
 	}
@@ -102,7 +105,7 @@ func limitRows(q usage.Quota, read bool) []vm.LimitRow {
 	if len(rows) > 0 {
 		return rows
 	}
-	return []vm.LimitRow{{PercentLeft: -1, Source: q.Source()}}
+	return []vm.LimitRow{{PercentLeft: -1, Source: q.UnknownLabel()}}
 }
 
 // markDrivingRows marks the rows that decide l.State: for a provider out of

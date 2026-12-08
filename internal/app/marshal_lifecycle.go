@@ -658,6 +658,13 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 		return marshal.HandIn{}, err
 	}
 	handin, err := dispatch.Driver.Wait(ctx, dispatch.Handle)
+	if dispatch.Driver.Mode() == marshal.Native {
+		select {
+		case <-dispatch.Handle.Done():
+			s.runtime.workerQuotaFinished(dispatch.Handle.Request().Task.Worker)
+		default:
+		}
+	}
 	manualInterrupted := false
 	if manualWall != nil {
 		manualWall.ended = time.Now()

@@ -75,6 +75,8 @@ func (p vitalsLeft) text() string {
 	return ""
 }
 
+var compactLimitReason = strings.NewReplacer(" to Claude", "", "OpenCode ", "", "limit read", "read", "limits reported", "report")
+
 // vitalsLine paints the vitals row w cells wide and where each part landed:
 // "limit:<provider>", "host", "lanes".
 func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
@@ -102,9 +104,10 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 		}
 		mk := v.mark(p, glyphColor)
 		switch {
-		case !v.vitals.read:
-			full := mk + v.fg("dim", p+" "+ellip)
-			left = append(left, vitalsLeft{"limit:" + p, full, full, mk + v.fg("dim", ellip), true, 0})
+		case !v.vitals.read || !found:
+			short := "checking" + ellip
+			full := mk + v.fg("dim", p+" "+short)
+			left = append(left, vitalsLeft{"limit:" + p, full, full, mk + v.fg("dim", short), true, 0})
 		case !known && found && len(q.Offer) > 0 && q.Reason != usage.ReasonDisabled:
 			text, short, colour := offerText(q)
 			if colour == "" {
@@ -113,23 +116,12 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 			full := mk + v.fg("dim", p) + " " + v.fg(colour, text)
 			left = append(left, vitalsLeft{"limit:" + p, full, full, mk + v.fg(colour, short), false, 0})
 		case !known:
-			status := p + " " + limitUnknown
-			if p == "opencode" {
-				status = usage.OpencodeLimitsNotExposed
-			} else if q.Reason == usage.ReasonDisabled {
-				status = limitReason(q)
-			}
-			short := dash
-			if quotaStale(q, v.now) {
-				status += " · Stale"
-				short = dash + " Stale"
-			}
+			label := q.UnknownLabel()
+			short := compactLimitReason.Replace(label)
+			full := mk + v.fg("dim", label)
 			if q.Err != "" {
-				status += " · " + cleanBoard(q.Err)
+				full += v.fg("dim", " · "+cleanBoard(q.Err))
 			}
-			full := mk + v.fg("dim", status)
-			// Every provider whose limit cannot be read says so the same
-			// way: "limit unknown" in full, a dash when the row is narrow.
 			left = append(left, vitalsLeft{"limit:" + p, full, full, mk + v.fg("dim", short), true, 0})
 		default:
 			fig, pct, _ := limitFigure(q, v.now)
@@ -159,7 +151,11 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 			if plan := cleanBoard(q.Plan); plan != "" {
 				name += " " + plan
 			}
-			full := mk + v.fg("dim", name) + " " + v.fg(barColor, bar) + " " + v.fg(figColor, cleanBoard(win.Label)+" "+fig) + suffix
+			full := mk + v.fg("dim", name) + " " + v.fg(barColor, bar) + " " + v.fg(figColor, cleanBoard(win.Label)+" "+fig)
+			for _, other := range additionalLimitWindows(q, win, v.now) {
+				full += v.fg("dim", " / "+other.Label+" "+limitPercent(other.LeftPercent)+" left")
+			}
+			full += suffix
 			// The narrower forms keep the "left" label: the reset goes
 			// first, then the name and the bar, so a narrow row still says
 			// which quantity it shows.

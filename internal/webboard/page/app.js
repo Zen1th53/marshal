@@ -1899,7 +1899,10 @@
   // ---- Team ------------------------------------------------------------------
   var windowName = { "5h": "5-hour window", "weekly": "Weekly window" };
   var teamLimitClocks = [], headerLimitClocks = [];
-  var limitsNotExposed = "Limits not exposed by opencode";
+  function unknownLimit(quota) {
+    var row = (quota.rows || []).find(function (r) { return r.source && limitPercent(r) < 0; });
+    return row ? row.source : "Limits unknown";
+  }
 
   function limitPercent(row) {
     return row.exactLeft == null ? row.percentLeft : row.exactLeft;
@@ -1982,16 +1985,30 @@
       strip.appendChild(cell);
       headerLimitClocks.push(function (now) {
         var best = tightestLimit([main], now);
-        var stale = best ? best.expired || quotaStale(best.quota, now) : quotaStale(main, now);
-        var words = best ? limitLabel(best.row) + " " + percentLeftText(best.pct) : provider === "opencode" ? limitsNotExposed : "Limits unknown";
+        var stale = best && (best.expired || quotaStale(best.quota, now));
+        var words = best ? limitLabel(best.row) + " " + percentLeftText(best.pct) : unknownLimit(main);
+        if (best && provider !== "agy") {
+          var periods = (main.rows || []).filter(function (r) {
+            var pct = limitPercent(r);
+            return !r.otherModel && (r.window === "5h" || r.window === "weekly") && pct >= 0 &&
+              !limitExpired(r, now) && (pct > 0 || !stale);
+          });
+          if (periods.length === 2 && periods[0].window !== periods[1].window) {
+            words = (periods.includes(best.row) ? periods : [best.row].concat(periods)).map(function (r) {
+              return (r.window || limitLabel(r)) + " " + percentLeftText(limitPercent(r));
+            }).join(" · ");
+          }
+        }
         figure.textContent = words + (stale ? " · Stale" : "");
         figure.className = "num " + (stale ? "tone-warn" : best ? toneClass(leftTone(best.pct)) : "muted");
         meter.hidden = !best;
         if (best) setBar(meter, Math.max(0, Math.min(100, best.pct)), stale ? "warn" : leftTone(best.pct));
-        cell.title = provider === "opencode" && !best ? limitsNotExposed : accounts.map(function (quota) {
+        cell.title = accounts.map(function (quota) {
           var tight = tightestLimit([quota], now);
           var line = (accountText(quota) || quota.account || provider) + " — " +
-            (tight ? percentLeftText(tight.pct) + " · " + limitLabel(tight.row) : "Limits unknown");
+            (tight ? (quota.rows || []).filter(function (r) { return limitPercent(r) >= 0; }).map(function (r) {
+              return percentLeftText(limitPercent(r)) + " · " + limitLabel(r);
+            }).join(" · ") : unknownLimit(quota));
           return line + (quota.err ? " · " + quota.err : "");
         }).join("\n");
       });
@@ -2007,17 +2024,13 @@
     var info = el("p", "quota-info muted");
     var account = accountText(quota) || (quota.account ? "Account " + quota.account : "");
     if (account) info.appendChild(el("span", "", account));
-    if (quota.from && who !== "opencode") info.appendChild(el("span", "", quota.from));
+    if (quota.from) info.appendChild(el("span", "", quota.from));
     var stale = el("span");
     chip(stale, "Stale", "warn");
     stale.hidden = true;
     info.appendChild(stale);
     box.appendChild(info);
     if (quota.err) box.appendChild(el("p", "reason", "Limit read failed. " + quota.err));
-    if (who === "opencode") {
-      box.appendChild(el("p", "muted", limitsNotExposed));
-      return box;
-    }
     var ul = el("ul", "limits");
     var rows = quota.rows || [];
     rows.forEach(function (r) {

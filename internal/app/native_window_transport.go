@@ -134,6 +134,7 @@ func (n *NativeTransport) LaunchNativeWindow(ctx context.Context, request Native
 	go func() {
 		defer n.observers.Done()
 		<-handle.Done()
+		n.runtime.workerQuotaFinished(request.Provider)
 		n.mu.Lock()
 		delete(n.windows, handle)
 		n.mu.Unlock()

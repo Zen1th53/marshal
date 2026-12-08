@@ -3,9 +3,12 @@ package usage
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"math"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 )
 
@@ -30,9 +33,9 @@ type claudeRateLimitRecord struct {
 }
 
 type claudeRateLimitEntry struct {
-	Utilization float64 `json:"utilization"`
-	ResetsAt    int64   `json:"resetsAt"`
-	Status      string  `json:"status"`
+	Utilization *float64 `json:"utilization"`
+	ResetsAt    int64    `json:"resetsAt"`
+	Status      string   `json:"status"`
 }
 
 // RecordClaudeRateLimit keeps line when it is a Claude stream-json
@@ -44,6 +47,8 @@ func RecordClaudeRateLimit(line []byte) {
 	recordClaudeRateLimitAt(line, time.Now(), ClaudeRateLimitCache())
 }
 
+var logClaudeEventDecode, logClaudeEventWrite sync.Once
+
 func recordClaudeRateLimitAt(line []byte, now time.Time, path string) {
 	if path == "" {
 		return
@@ -54,14 +59,20 @@ func recordClaudeRateLimitAt(line []byte, now time.Time, path string) {
 			Windows map[string]claudeRateLimitEntry `json:"unifiedWindows"`
 		} `json:"rate_limit_info"`
 	}
-	if json.Unmarshal(bytes.TrimSpace(line), &event) != nil || event.Type != "rate_limit_event" || len(event.Info.Windows) == 0 {
+	if err := json.Unmarshal(bytes.TrimSpace(line), &event); err != nil {
+		logClaudeEventDecode.Do(func() { slog.Warn("invalid Claude rate-limit event JSON") })
+		return
+	}
+	if event.Type != "rate_limit_event" || len(event.Info.Windows) == 0 {
 		return
 	}
 	data, err := json.Marshal(claudeRateLimitRecord{RecordedAt: now.UTC(), Windows: event.Info.Windows})
 	if err != nil {
 		return
 	}
-	_ = writeProviderCache(path, data)
+	if err := writeProviderCache(path, data); err != nil {
+		logClaudeEventWrite.Do(func() { slog.Warn("could not write Claude rate-limit cache", "cause", err) })
+	}
 }
 
 // readClaudeEvents is the quota from the recorded rate_limit_event, with
@@ -71,17 +82,26 @@ func readClaudeEvents(now time.Time, path string) (Quota, bool) {
 	if path == "" {
 		return q, false
 	}
-	data, err := os.ReadFile(path)
+	data, err := readQuotaFile(path, maxQuotaResponse)
+	if errors.Is(err, os.ErrNotExist) {
+		return q, false
+	}
 	if err != nil {
+		q.Reason, q.Err = ReasonMalformed, "Could not read Claude's rate-limit cache."
 		return q, false
 	}
 	var rec claudeRateLimitRecord
 	if json.Unmarshal(data, &rec) != nil || rec.RecordedAt.IsZero() || rec.RecordedAt.After(now.Add(claudeClockSkew)) {
+		q.Reason, q.Err = ReasonMalformed, "Invalid Claude rate-limit cache JSON or timestamp."
 		return q, false
 	}
 	for _, kl := range []struct{ key, label string }{{"five_hour", "5h"}, {"seven_day", "wk"}} {
 		e, ok := rec.Windows[kl.key]
-		if !ok || e.ResetsAt <= 0 || math.IsNaN(e.Utilization) || e.Utilization < 0 || e.Utilization > 1.5 {
+		if !ok {
+			continue
+		}
+		if e.ResetsAt <= 0 || e.Utilization == nil || math.IsNaN(*e.Utilization) || *e.Utilization < 0 || *e.Utilization > 1.5 {
+			q.Reason, q.Err = ReasonMalformed, "Invalid Claude rate-limit event window."
 			continue
 		}
 		resets := time.Unix(e.ResetsAt, 0)
@@ -90,15 +110,21 @@ func readClaudeEvents(now time.Time, path string) (Quota, bool) {
 			q.Windows = append(q.Windows, Window{Label: kl.label})
 			continue
 		}
-		used := float64(100 * min(1, e.Utilization)) // Round before subtracting, including on architectures with fused multiply-add.
+		used := float64(100 * min(1, *e.Utilization)) // Round before subtracting, including on architectures with fused multiply-add.
 		left := 100 - used
 		q.Windows = append(q.Windows, Window{Label: kl.label, LeftPercent: left, ResetsAt: resets})
 		q.Known = true
 	}
 	if !q.Known {
-		return Quota{Provider: "claude", ReadAt: now}, false
+		if len(q.Windows) > 0 && q.Err == "" {
+			q.Reason = ReasonReset
+		}
+		return q, false
 	}
-	q.From = "claude usage report"
+	if now.Sub(rec.RecordedAt) >= staleAfter {
+		return Quota{Provider: "claude", ReadAt: now, Reason: ReasonStale}, false
+	}
+	q.Reason, q.From = "", "claude usage report"
 	q.AsOf = rec.RecordedAt
 	q.Stale = now.Sub(rec.RecordedAt) >= FreshFor
 	return q, true

@@ -184,11 +184,7 @@ func (v boardVisual) providerLines(m providerPaint, w int) ([]string, int) {
 			}
 		}
 		q, hasQuota := m.Quotas[providerOf(p.Provider)]
-		if !hasQuota && (providerOf(p.Provider) == "agy" || providerOf(p.Provider) == "opencode") {
-			q = usage.Quota{Provider: providerOf(p.Provider), Reason: usage.NotExposed}
-			hasQuota = true
-		}
-		limit, resets := v.fg("dim", limitUnknown), v.fg("dim", "—")
+		limit, resets := v.fg("dim", usage.CheckingLimits), ""
 		win, known := tightestLimit(q, v.now)
 		switch {
 		case known && (win.LeftPercent > 0 || !quotaStale(q, v.now) && win.ResetsAt.After(v.now)):
@@ -207,18 +203,14 @@ func (v boardVisual) providerLines(m providerPaint, w int) ([]string, int) {
 			if !win.ResetsAt.After(v.now) {
 				resets = "reset time passed"
 			}
-		case q.Provider == "opencode" && q.Reason == usage.NotExposed, q.Provider == "claude" && q.Source() == usage.ClaudeLimitsNotReported:
-			limit, resets = v.fg("dim", limitReason(q)), ""
-		case q.Reason == usage.ReasonDisabled:
-			limit = v.fg("dim", usage.ReasonDisabled)
-		case q.Err != "":
-			limit = v.fg("dim", limitUnknown+" · Stale")
 		case st == "limit":
 			limit = v.fg("failed", cleanBoard(p.LastLimitReason))
 			resets = providerUntil(p.LimitUntil, v.now)
 		case !p.LastLimitAt.IsZero():
 			limit = v.fg("dim", cleanBoard(p.LastLimitReason))
 			resets = v.fg("dim", "was "+hostAgo(v.now.Sub(p.LastLimitAt)))
+		case hasQuota:
+			limit = v.fg("dim", q.UnknownLabel())
 		}
 		state := st
 		if m.Busy == p.Provider {
@@ -275,7 +267,11 @@ func (v boardVisual) providerLines(m providerPaint, w int) ([]string, int) {
 		}
 	}
 	if win, ok := tightestLimit(q, v.now); ok && (win.LeftPercent > 0 || !quotaStale(q, v.now) && win.ResetsAt.After(v.now)) {
-		details := []string{cleanBoard(win.Label), limitPercent(win.LeftPercent) + " left", q.Source()}
+		details := []string{cleanBoard(win.Label) + " " + limitPercent(win.LeftPercent) + " left"}
+		for _, other := range additionalLimitWindows(q, win, v.now) {
+			details = append(details, other.Label+" "+limitPercent(other.LeftPercent)+" left")
+		}
+		details = append(details, q.Source())
 		if age := limitAge(q, v.now); age != "" {
 			details = append(details, age)
 		}
@@ -288,14 +284,17 @@ func (v boardVisual) providerLines(m providerPaint, w int) ([]string, int) {
 		note += " " + strings.Join(details, " · ") + "."
 	} else {
 		if hasQuota {
-			note += " " + limitReason(q)
+			note += " " + q.UnknownLabel()
 			// The account is named even before it has a known window.
 			if account != "" {
 				note += " · " + account
 			}
 			note += "."
+			if action := limitAction(q); action != "" {
+				note += " " + action
+			}
 		} else {
-			note += " usage limits have not been read in this session."
+			note += " Checking usage limits."
 		}
 	}
 	for _, win := range q.Windows {

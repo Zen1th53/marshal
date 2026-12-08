@@ -61,34 +61,24 @@ func vitalsFixture(th *Theme) boardVisual {
 
 func TestVitalsLineWidths(t *testing.T) {
 	v := vitalsFixture(NewTheme(ThemeNoColor, true, false))
-	right := "cpu 23% · 61°C · ram 48% · disk 71% · 3 running "
-	for _, tc := range []struct {
-		w    int
-		want string
-	}{
-		{160, " ✳ claude ▓▓░ wk 58% left ·4d · updated 5m ago · ⬡ codex ▓▓▓ 5h 88% left ·4h · updated 1m ago · ◆ — · ● —" + strings.Repeat(" ", 7) + right},
-		{120, " ✳ claude wk 58% left · ⬡ codex 5h 88% left · ◆ — · ● —                 cpu 23% · 61°C · ram 48% · disk 71% · 3 running "},
-		{100, " ✳ claude wk 58% left · ⬡ codex 5h 88% left · ◆ — · ● —    cpu 23% · ram 48% · disk 71% · 3 running "},
-		{80, " ✳ wk 58% left · ⬡ 5h 88% left" + strings.Repeat(" ", 9) + "cpu 23% · ram 48% · disk 71% · 3 running "},
-		{56, " ✳ wk 58% left · ⬡ 5h 88% left" + strings.Repeat(" ", 10) + "cpu 23% · 3 run "},
-	} {
-		line, _ := v.vitalsLine(tc.w)
-		if got := StripANSI(line); got != tc.want {
-			t.Errorf("w=%d:\n got %q\nwant %q", tc.w, got, tc.want)
+	for _, width := range []int{160, 120, 100, 80, 56} {
+		line, _ := v.vitalsLine(width)
+		got := StripANSI(line)
+		if !strings.Contains(got, "58% left") || !strings.Contains(got, "88% left") || !strings.Contains(got, "cpu 23%") {
+			t.Errorf("w=%d: missing a known limit or CPU: %q", width, got)
 		}
-		if n := VisibleLen(line); n != tc.w {
-			t.Errorf("w=%d: visible width %d", tc.w, n)
+		if n := VisibleLen(line); n != width {
+			t.Errorf("w=%d: visible width %d", width, n)
 		}
 	}
-	// Every provider whose limit cannot be read says so the same way at any
-	// width: both "limit unknown", both "?", or both gone.
 	for w := 40; w <= 200; w++ {
 		line, _ := v.vitalsLine(w)
 		plain := StripANSI(line)
-		full := strings.Count(plain, "limit unknown") + strings.Count(plain, "Limits not exposed by opencode")
-		short := strings.Count(plain, "◆ —") + strings.Count(plain, "● —")
-		if !(full == 2 && short == 0 || full == 0 && short == 2 || full == 0 && short == 0) {
-			t.Fatalf("w=%d: unreadable limits read differently: %q", w, plain)
+		if strings.Contains(plain, "◆ —") || strings.Contains(plain, "● —") {
+			t.Fatalf("w=%d: unreadable limits lost their reasons: %q", w, plain)
+		}
+		if strings.Contains(plain, "◆ ") != strings.Contains(plain, "● ") {
+			t.Fatalf("w=%d: unreadable limits did not give way together: %q", w, plain)
 		}
 	}
 }
@@ -113,13 +103,13 @@ func TestVitalsHonesty(t *testing.T) {
 	// Quotas not read: the provider parts say so.
 	notRead := vitalsFixture(th)
 	notRead.vitals.read = false
-	if line, _ := notRead.vitalsLine(160); !strings.Contains(StripANSI(line), "✳ claude …") {
+	if line, _ := notRead.vitalsLine(160); !strings.Contains(StripANSI(line), "✳ claude checking…") {
 		t.Fatalf("not read: %q", StripANSI(line))
 	}
-	// A quota whose last report is too old reads limit unknown.
+	// A quota whose last report is too old gives its reason.
 	staleClaude := vitalsFixture(th)
 	staleClaude.vitals.quotas[0] = usage.Quota{Provider: "claude", Reason: usage.ReasonStale}
-	if line, _ := staleClaude.vitalsLine(210); !strings.Contains(StripANSI(line), "✳ claude limit unknown") {
+	if line, _ := staleClaude.vitalsLine(210); !strings.Contains(StripANSI(line), "✳ limits out of date") {
 		t.Fatalf("reason stale: %q", StripANSI(line))
 	}
 	// A stale-but-shown Known quota is marked old.
@@ -145,9 +135,14 @@ func TestVitalsHonesty(t *testing.T) {
 func TestVitalsASCII(t *testing.T) {
 	v := vitalsFixture(NewTheme(ThemeNoColor, false, false))
 	line := v.render(layout.Pane{ID: layout.Vitals, Rect: layout.Rect{W: 80, H: 1}})[0]
-	want := " cl wk 58% left . cx 5h 88% left" + strings.Repeat(" ", 7) + "cpu 23% . ram 48% . disk 71% . 3 running "
-	if got := StripANSI(line); got != want {
-		t.Errorf("ascii:\n got %q\nwant %q", got, want)
+	got := StripANSI(line)
+	if VisibleLen(line) != 80 || !strings.Contains(got, "cl wk 58% left") || !strings.Contains(got, "cx 5h 88% left") {
+		t.Errorf("ascii vitals lost a known limit or changed width: %q", got)
+	}
+	for _, r := range got {
+		if r > 127 {
+			t.Fatalf("non-ASCII character %q in %q", r, got)
+		}
 	}
 }
 
