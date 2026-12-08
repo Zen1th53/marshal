@@ -45,7 +45,8 @@
   <span id="t-state" class="chip">–</span>
   <a id="you-pill" class="pill" href="#home"><span class="lbl">From you</span> <span id="you">–</span></a>
   <span class="grow"></span>
-  <span id="t-live" class="chip tone-muted" role="status" aria-live="polite">connecting…</span>
+  <div id="t-limits" class="top-limits" role="group" aria-label="Provider limits"></div>
+  <span id="t-live" class="live tone-muted" role="status" aria-live="polite">connecting…</span>
   <label class="theme-picker">Theme
     <select id="theme">
       <option value="system">System</option>
@@ -53,13 +54,16 @@
       <option value="light">Light</option>
     </select>
   </label>
+  <div class="seg" role="group" aria-label="Theme">
+    <button id="theme-system" type="button" aria-pressed="false" aria-label="Follow the system theme">Auto</button>
+    <button id="theme-light" type="button" aria-pressed="false">Light</button>
+    <button id="theme-dark" type="button" aria-pressed="false">Dark</button>
+  </div>
   <time id="t-clock" class="clock"></time>
   <a class="gear" href="#settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg></a>
-  <div id="t-limits" class="top-limits" role="group" aria-label="Provider limits"></div>
 </header>
 
 <section id="manual-planning-controls" class="acts" aria-label="Manual planning" hidden></section>
-<section id="run-controls" class="acts" aria-label="Run controls" hidden></section>
 <div id="run-confirm" role="status"></div>
 <div id="team-confirm" role="status"></div>
 
@@ -108,17 +112,44 @@
       <ul id="ib-approvals" class="plain approvals" aria-label="Approvals"></ul>
     </section>
 
-    <p id="now" class="now">Connecting to the Board…</p>
+    <p id="now" class="now sr">Connecting to the Board…</p>
     <section id="choose-work-mode" class="panel" aria-labelledby="h-work-mode" hidden>
       <h2 id="h-work-mode">Choose how to run your first goal</h2>
       <div id="work-mode-options" class="mode-options"></div>
     </section>
     <div id="home-empty" class="empty" hidden></div>
 
+    <div id="home-facts" class="twin" hidden>
+      <section class="panel fact" aria-labelledby="h-fact-marshal">
+        <h2 id="h-fact-marshal" class="lbl">The Marshal</h2>
+        <p id="fact-marshal" class="big"></p>
+        <p id="fact-marshal-sub" class="sub"></p>
+      </section>
+      <section class="panel fact" aria-labelledby="h-fact-work">
+        <h2 id="h-fact-work" class="lbl">Work</h2>
+        <p id="fact-work" class="big"></p>
+        <p id="fact-work-sub" class="sub"></p>
+      </section>
+    </div>
+
+    <section id="home-progress" class="panel progress" aria-label="Progress" hidden>
+      <div id="prog-head" class="prog-head">
+        <p id="prog-lead" class="lead"></p>
+        <section id="run-controls" class="acts" aria-label="Run controls" hidden></section>
+      </div>
+      <div id="home-bar-row" class="barrow" hidden>
+        <div id="home-bar" class="bar" role="progressbar" aria-label="Tasks merged" aria-valuemin="0" aria-valuemax="100"><span></span></div>
+      </div>
+      <p id="nums" class="nums"></p>
+    </section>
+
+    <!-- A Marshal question that waits for an answer: the composer sits in
+         the needs-you card and the card goes first (see placeSays). -->
     <section id="conversation" class="panel" aria-label="Conversation with the Marshal">
       <!-- The last message is scrubbed and capped by the server. -->
       <div id="marshal-says" class="says" hidden>
-        <h2 class="lbl">The Marshal says</h2>
+        <p id="says-label" class="lbl tone-warn" hidden>Needs you</p>
+        <h2 id="says-title" class="lbl">The Marshal says</h2>
         <p id="says-text" class="saystext"></p>
         <p id="says-more" class="muted" hidden>Read the rest in the terminal chat.</p>
         <p id="says-meta" class="muted"></p>
@@ -133,10 +164,6 @@
       </div>
     </section>
 
-    <p id="nums" class="nums"></p>
-    <div id="home-bar-row" class="barrow" hidden>
-      <div id="home-bar" class="bar" role="progressbar" aria-label="Tasks merged" aria-valuemin="0" aria-valuemax="100"><span></span></div>
-    </div>
     <ul id="sum-cards" class="sumcards" aria-label="Summary"></ul>
 
     <section id="home-latest" class="latest" aria-labelledby="h-latest" hidden>
@@ -159,6 +186,7 @@
   <!-- Work -->
   <section id="s-work" class="sect" aria-labelledby="h-work" hidden>
     <div class="sect-head"><h1 id="h-work">Work</h1><span id="work-sum" class="muted"></span></div>
+    <div id="work-run-slot"></div>
     <ol id="stages" class="stages" aria-label="Stages"></ol>
     <div id="controls" class="acts controls" hidden></div>
     <div id="work-empty" class="empty" hidden></div>
@@ -168,14 +196,14 @@
         <div class="tablewrap">
           <table class="tasks">
             <caption class="sr">Tasks</caption>
-            <thead><tr><th scope="col">Task</th><th scope="col">Title</th><th scope="col">Worker</th><th scope="col">State</th></tr></thead>
+            <thead><tr><th scope="col">Task</th><th scope="col">Title</th><th scope="col">Worker</th><th scope="col">State</th><th scope="col" class="num"><span class="sr">Running for</span></th></tr></thead>
             <tbody id="task-rows"></tbody>
           </table>
           <p id="task-none" class="muted" hidden>No task in this filter.</p>
         </div>
         <aside id="drawer" class="drawer" aria-labelledby="dr-title" hidden>
-          <div class="drawer-head"><h2 id="dr-title"></h2><a class="close" href="#work" aria-label="Close the task">Close</a></div>
-          <p id="dr-state" class="drstate"></p>
+          <div class="drawer-head"><p class="dr-top"><span id="dr-id" class="dr-id"></span><span id="dr-state" class="drstate"></span></p><a class="close" href="#work" aria-label="Close the task">Close</a></div>
+          <h2 id="dr-title"></h2>
           <dl id="dr-facts" class="kv"></dl>
           <div id="dr-acts" class="acts"></div>
           <div id="work-confirm" role="status"></div>
@@ -184,6 +212,10 @@
             <h3 id="dr-evidence-title" class="lbl">Review evidence</h3>
             <p id="dr-evidence-status" class="muted" role="status"></p>
             <div id="dr-evidence-body"></div>
+          </section>
+          <section id="dr-worker" class="note worker" aria-labelledby="dr-worker-title" hidden>
+            <h3 id="dr-worker-title" class="lbl">Worker</h3>
+            <div id="dr-worker-body" class="prose"></div>
           </section>
         </aside>
       </div>
@@ -360,7 +392,7 @@
     <div class="sect-head"><h1 id="h-settings">Settings</h1></div>
     <div id="settings-controls"></div>
             <div id="settings-confirm" role="status"></div>
-            <dl id="set-facts" class="kv big"></dl>
+            <div id="set-facts" class="facts"></div>
     <section class="panel" id="report-panel" aria-labelledby="h-report">
       <h2 id="h-report" class="lbl">Report a problem</h2>
       <p class="muted">Builds the same local report as <code>marshal report</code>: Marshal version, platform, settings and the last failure, with secrets, paths and names removed. Nothing is sent; you read it, then download it and share it yourself.</p>

@@ -39,6 +39,7 @@ const context = vm.createContext({
   toneClass: x => x,
   leftTone: () => '',
   newBar: (_, pct) => new Element('bar ' + pct),
+  setBar: (bar, pct) => { bar.textContent = 'bar ' + pct; },
   cap: s => String(s || '').charAt(0).toUpperCase() + String(s || '').slice(1),
   document: { createTextNode: t => new Element(t) },
   kv: (list, label, value) => { list.appendChild(new Element(label)); list.appendChild(typeof value === 'string' ? new Element(value) : value); }
