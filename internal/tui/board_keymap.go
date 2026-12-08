@@ -281,7 +281,7 @@ type paletteCommand struct {
 var shippedPaletteCommands = []paletteCommand{
 	{PaletteAction: PaletteAction{ID: "run.pause", Category: "MARSHAL", Title: "pause the run", Description: "Pause every running task; no new one starts until /resume all, and the Marshal and its chat stay open", Command: "/pause all", Core: true, CoreOrder: 5, CoreKey: "p", CoreLabel: "pause everything"}, When: func(w *Workspace) bool { return w.runPausable.Load() > 0 }, Why: reason("No run is running to pause.")},
 	{PaletteAction: PaletteAction{ID: "run.resume", Category: "MARSHAL", Title: "resume the run", Description: "Resume every paused task and let the Marshal go on", Command: "/resume all"}, When: func(w *Workspace) bool { return w.runResumable.Load() > 0 }, Why: reason("No run is paused.")},
-	{PaletteAction: PaletteAction{ID: "run.close", Category: "MARSHAL", Title: "close the paused run without delivering", Description: "End the paused run; its merged work stays on the integration branch and nothing is delivered", Command: "/marshal close"}, When: func(w *Workspace) bool {
+	{PaletteAction: PaletteAction{ID: "run.close", Category: "MARSHAL", Title: "close the paused run without delivering", Description: "End the paused run; the finished work stays on the integration branch and nothing is delivered", Command: "/marshal close"}, When: func(w *Workspace) bool {
 		p := w.marshalPanel()
 		return p != nil && p.State == marshal.AwaitingUser && p.run.Pause != nil
 	}, Why: reason("No run is paused.")},
