@@ -15,7 +15,7 @@ import (
 func TestEncodeRunningFrame(t *testing.T) {
 	b := fixtureRunning()
 	b.Now = time.Date(2026, 11, 20, 19, 31, 5, 0, time.FixedZone("CET", 3600))
-	body, err := Encode(b)
+	body, err := encodeFrame(FromBoard(b))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestEncodeRunningFrame(t *testing.T) {
 // An empty Board encodes every list as [], never null, and unknown times
 // as "".
 func TestEncodeEmptyBoard(t *testing.T) {
-	body, err := Encode(vm.Board{})
+	body, err := encodeFrame(FromBoard(vm.Board{}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestFrameCarriesNoTokenOrRefs(t *testing.T) {
 	b := fixtureDecision()
 	b.Activity = append(b.Activity, vm.Event{Kind: "arch", Text: "opened http://127.0.0.1:37667/?token=7964deadbeef462b"})
 	b.Decision.Lines = append(b.Decision.Lines, vm.CardLine{Text: "see http://localhost:37667/?x=1&t=7964deadbeef462b now"})
-	body, err := Encode(b)
+	body, err := encodeFrame(FromBoard(b))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,6 @@ var excluded = map[string]bool{
 // Every vm field is either sent (a wire field of the same name) or listed in
 // excluded: a field added to the view model must be decided here.
 
-// A clock tick alone is no change; a lane's second is.
 func TestFrameMapsEveryField(t *testing.T) {
 	pairs := map[reflect.Type]reflect.Type{
 		reflect.TypeOf(vm.Board{}): reflect.TypeOf(Frame{}), reflect.TypeOf(vm.TopBar{}): reflect.TypeOf(TopBar{}),
@@ -171,16 +170,27 @@ func TestFrameMapsEveryField(t *testing.T) {
 	walk(reflect.TypeOf(vm.Board{}))
 }
 
+func frameKey(t *testing.T, b vm.Board) []byte {
+	t.Helper()
+	s := Server{ctx: t.Context(), source: func() vm.Board { return b }}
+	_, key, err := s.encodeCurrentFrame(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return key
+}
+
+// A clock tick alone is no change; a lane's second is.
 func TestChangeKeyIgnoresClock(t *testing.T) {
 	a, b := fixtureRunning(), fixtureRunning()
 	b.Now, b.Top.Clock = b.Now.Add(time.Minute), b.Top.Clock.Add(time.Minute)
-	ka, _ := changeKey(a)
-	kb, _ := changeKey(b)
+	ka := frameKey(t, a)
+	kb := frameKey(t, b)
 	if string(ka) != string(kb) {
 		t.Fatal("a clock tick changed the frame key")
 	}
 	b.Lanes.Items[0].Elapsed += time.Second
-	kb, _ = changeKey(b)
+	kb = frameKey(t, b)
 	if string(ka) == string(kb) {
 		t.Fatal("a lane's elapsed second did not change the frame key")
 	}
@@ -198,7 +208,7 @@ func TestEncodeLimits(t *testing.T) {
 		{Provider: "claude", State: vm.LimitUsable, Rows: []vm.LimitRow{{PercentLeft: -1, Source: "not reported by the CLI"}}},
 		{Provider: "opencode", State: vm.LimitNotChecked},
 	}}
-	body, err := Encode(b)
+	body, err := encodeFrame(FromBoard(b))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +246,7 @@ func TestEncodeLimitsAccountIdentity(t *testing.T) {
 		{Provider: "codex", Account: "~/.codex-2", Label: "~/.codex-2", Plan: "Team", Email: "dev…@example.com"},
 		{Provider: "opencode"},
 	}}
-	body, err := Encode(b)
+	body, err := encodeFrame(FromBoard(b))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +292,7 @@ func TestFrameMarshalSays(t *testing.T) {
 	key := "sk-ant-api03-" + strings.Repeat("Zx9Qw3Er7Ty", 6)
 	gh := "ghp_" + strings.Repeat("aB3dE5fG7h", 4)
 	b := vm.Board{MarshalSays: vm.MarshalSays{Text: "Use " + key + " and " + gh + " to sign in. Done."}}
-	body, err := Encode(b)
+	body, err := encodeFrame(FromBoard(b))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -318,7 +328,7 @@ func TestFrameCarriesLimitsAndSystem(t *testing.T) {
 	if s := f.System; s.CPUPct != 64 || s.TempC != 83 || !s.ThermalGuard || s.ThermalCap != 6 || s.UpdateAvailable != "v0.3.9" || s.MCPFailed {
 		t.Fatalf("system: %+v", s)
 	}
-	body, err := Encode(fixtureRunning())
+	body, err := encodeFrame(FromBoard(fixtureRunning()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -346,7 +356,7 @@ func TestApprovalFrameIncludesAgeAndRedactsReason(t *testing.T) {
 		{ID: "ap-0", TaskID: "T01", Awaiting: "owner", CreatedAt: now.Add(-20 * time.Minute), Status: "expired",
 			Waiting: &vm.Waiting{Code: vm.WaitExpiry, Label: "expired: cannot be answered", Source: "approval", Inspect: "Inbox"}},
 	}}
-	body, err := Encode(b)
+	body, err := encodeFrame(FromBoard(b))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -377,8 +387,8 @@ func TestApprovalFrameIncludesAgeAndRedactsReason(t *testing.T) {
 	// The change key has no clock: an approval's age alone pushes no frame.
 	later := b
 	later.Now = now.Add(time.Minute)
-	ka, _ := changeKey(b)
-	kb, _ := changeKey(later)
+	ka := frameKey(t, b)
+	kb := frameKey(t, later)
 	if string(ka) != string(kb) {
 		t.Fatal("an approval's age changed the frame key")
 	}
@@ -395,7 +405,7 @@ func TestUnverifiableWorkerNeverRendersDead(t *testing.T) {
 		{Name: "claude-2", Task: "T02", Step: "no worker", LastSignal: 5 * time.Minute, Stale: true,
 			Signal: vm.Signal{At: now.Add(-5 * time.Minute), State: vm.SignalStale, Label: "no heartbeat for 5m: cannot verify the worker, it may still run"}},
 	}}}
-	body, err := Encode(b)
+	body, err := encodeFrame(FromBoard(b))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -493,7 +503,7 @@ func TestWireFieldDispositionsAndConsumerCompatibility(t *testing.T) {
 	}
 
 	// The fields the page now draws are on an empty startup frame.
-	body, err := Encode(vm.Board{})
+	body, err := encodeFrame(FromBoard(vm.Board{}))
 	if err != nil {
 		t.Fatal(err)
 	}

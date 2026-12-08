@@ -57,7 +57,7 @@ func newSettingsHarness(t *testing.T) settingsHarness {
 	return settingsHarness{s, st}
 }
 func (h settingsHarness) command(id string) actRequest {
-	cap := h.s.settingsFrame().Capabilities[0]
+	cap := h.s.settingsForFrame().Capabilities[0]
 	return actRequest{Action: "cmd", Token: cap.Token, Command: Command{RequestID: id, ProjectID: "project", Op: cap.Op, Target: cap.Target, Revision: cap.Revision, Payload: SettingPayload{Key: "rework-limit", Value: "4"}}}
 }
 func (h settingsHarness) send(req actRequest, origin string) *httptest.ResponseRecorder {
@@ -86,7 +86,7 @@ func (h settingsHarness) preview(t *testing.T, req actRequest) actRequest {
 	}
 	req.Preview = false
 	req.Confirmation = &res.Confirmation
-	req.Token = h.s.settingsFrame().Capabilities[0].Token
+	req.Token = h.s.settingsForFrame().Capabilities[0].Token
 	return req
 }
 func TestCmdRejectsCrossOriginAndReplay(t *testing.T) {
@@ -141,7 +141,7 @@ func TestConfirmationNonceCannotReplayOrChangePayload(t *testing.T) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	other.Payload = first.Payload
-	other.Token = h.s.settingsFrame().Capabilities[0].Token
+	other.Token = h.s.settingsForFrame().Capabilities[0].Token
 	if w := h.send(other, "http://"+h.s.addr); w.Code != 409 {
 		t.Fatal(w.Code)
 	}
@@ -151,7 +151,7 @@ func TestConcurrentTabsSpendTokenOnce(t *testing.T) {
 	first := h.preview(t, h.command("00112233445566778899aabbccddeeff"))
 	second := h.preview(t, h.command("10112233445566778899aabbccddeeff"))
 	// Both tabs hold the token from the same current frame.
-	first.Token = h.s.settingsFrame().Capabilities[0].Token
+	first.Token = h.s.settingsForFrame().Capabilities[0].Token
 	second.Token = first.Token
 	var wg sync.WaitGroup
 	codes := make(chan int, 2)
@@ -359,8 +359,8 @@ func TestSettingsFollowCurrentProjectStore(t *testing.T) {
 
 func TestIdleSettingsFrameKeepsItsTokens(t *testing.T) {
 	h := newSettingsHarness(t)
-	first := h.s.settingsFrame()
-	second := h.s.settingsFrame()
+	first := h.s.settingsForFrame()
+	second := h.s.settingsForFrame()
 	if first == nil || second == nil || len(first.Capabilities) == 0 {
 		t.Fatal("settings frame has no capabilities")
 	}
@@ -374,7 +374,7 @@ func TestIdleSettingsFrameKeepsItsTokens(t *testing.T) {
 		t.Fatal("token does not verify")
 	}
 	h.s.forgetSettingsToken(claims.Nonce)
-	if third := h.s.settingsFrame(); third.Capabilities[0].Token == first.Capabilities[0].Token {
+	if third := h.s.settingsForFrame(); third.Capabilities[0].Token == first.Capabilities[0].Token {
 		t.Fatal("a spent token was offered again")
 	}
 }

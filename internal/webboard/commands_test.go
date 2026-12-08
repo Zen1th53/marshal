@@ -30,7 +30,7 @@ func TestCmdTokenCannotCrossTargetOrOp(t *testing.T) {
 			return Result{Status: "done"}
 		})
 	}
-	cap := h.s.settingsFrame().Capabilities[0]
+	cap := h.s.settingsForFrame().Capabilities[0]
 	req := actRequest{Action: "cmd", Token: cap.Token, Command: Command{RequestID: "00112233445566778899aabbccddeeff", ProjectID: "project", Target: cap.Target, Op: cap.Op, Revision: 1, RunID: "run", AttemptID: "attempt"}}
 	for _, change := range []func(*actRequest){func(r *actRequest) { r.Target.ID = "second" }, func(r *actRequest) { r.Op = "task/skip" }, func(r *actRequest) { r.AttemptID = "replacement" }, func(r *actRequest) { r.RunID = "other" }} {
 		bad := req
@@ -53,7 +53,7 @@ func TestCmdTokenCannotCrossTargetOrOp(t *testing.T) {
 	}
 	req.Preview = false
 	req.Confirmation = &result.Confirmation
-	req.Token = h.s.settingsFrame().Capabilities[0].Token
+	req.Token = h.s.settingsForFrame().Capabilities[0].Token
 	bad := req
 	bad.Payload.Reason = "different payload"
 	if response = h.send(bad, "http://"+h.s.addr); response.Code != 409 {
@@ -108,7 +108,7 @@ func TestRunControlTokenIsBoundAndSingleUse(t *testing.T) {
 			return Result{Status: "done"}
 		})
 	}
-	cap := h.s.settingsFrame().Capabilities[0]
+	cap := h.s.settingsForFrame().Capabilities[0]
 	req := actRequest{Action: "cmd", Token: cap.Token, Command: Command{RequestID: "a0112233445566778899aabbccddeeff", ProjectID: "project", Target: cap.Target, Op: cap.Op, RunID: "run", AttemptID: "plan", Preview: true}}
 	claims, _ := h.s.readClaims(cap.Token)
 	claims.Expires = 1
@@ -130,7 +130,7 @@ func TestRunControlTokenIsBoundAndSingleUse(t *testing.T) {
 		t.Fatal(err)
 	}
 	req.Preview, req.Confirmation = false, &result.Confirmation
-	req.Token = h.s.settingsFrame().Capabilities[0].Token
+	req.Token = h.s.settingsForFrame().Capabilities[0].Token
 	for range 2 {
 		if response = h.send(req, "http://"+h.s.addr); response.Code != 200 {
 			t.Fatal(response.Body.String())
@@ -214,7 +214,7 @@ func TestTeamActionTokenIsBoundAndSingleUse(t *testing.T) {
 			return Result{Status: "done"}
 		})
 	}
-	cap := h.s.settingsFrame().Capabilities[0]
+	cap := h.s.settingsForFrame().Capabilities[0]
 	req := actRequest{Action: "cmd", Token: cap.Token, Command: Command{RequestID: "b0112233445566778899aabbccddeeff", ProjectID: "project", Target: cap.Target, Op: cap.Op, AttemptID: "state-a", Payload: SettingPayload{Provider: "claude"}, Preview: true}}
 	for _, bad := range []actRequest{
 		func() actRequest { r := req; r.Op = "team/architecture.open"; return r }(),
@@ -241,7 +241,7 @@ func TestTeamActionTokenIsBoundAndSingleUse(t *testing.T) {
 		t.Fatal(err)
 	}
 	req.Preview, req.Confirmation = false, &result.Confirmation
-	req.Token = h.s.settingsFrame().Capabilities[0].Token
+	req.Token = h.s.settingsForFrame().Capabilities[0].Token
 	for range 2 {
 		if response = h.send(req, "http://"+h.s.addr); response.Code != 200 {
 			t.Fatal(response.Body.String())
@@ -273,7 +273,7 @@ func TestManualRunStagesPassActAdmission(t *testing.T) {
 				return Result{Status: "done"}
 			})
 		}
-		cap := h.s.settingsFrame().Capabilities[0]
+		cap := h.s.settingsForFrame().Capabilities[0]
 		req := actRequest{Action: "cmd", Token: cap.Token, Command: Command{RequestID: fmt.Sprintf("c%031x", i), ProjectID: "project", Target: cap.Target, Op: cap.Op, Revision: 1, RunID: "run", AttemptID: "t1", Preview: true}}
 		response := h.send(req, "http://"+h.s.addr)
 		if response.Code != 200 {
@@ -286,7 +286,7 @@ func TestManualRunStagesPassActAdmission(t *testing.T) {
 			t.Fatal(err)
 		}
 		req.Preview, req.Confirmation = false, &result.Confirmation
-		req.Token = h.s.settingsFrame().Capabilities[0].Token
+		req.Token = h.s.settingsForFrame().Capabilities[0].Token
 		if response = h.send(req, "http://"+h.s.addr); response.Code != 200 {
 			t.Fatalf("%s apply: %d %s", op, response.Code, response.Body.String())
 		}
@@ -320,7 +320,7 @@ func TestAttemptStopUsesItsSignedBindingWithoutConfirmation(t *testing.T) {
 					return Result{Status: "done"}
 				})
 			}
-			rendered := h.s.settingsFrame().Capabilities[0]
+			rendered := h.s.settingsForFrame().Capabilities[0]
 			cap.AttemptID = "second"
 			req := actRequest{Action: "cmd", Token: rendered.Token, Command: Command{
 				RequestID: "00112233445566778899aabbccddeeff", Op: "task/stop", ProjectID: "project", Target: target, RunID: "run", AttemptID: "first",
