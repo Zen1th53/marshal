@@ -16,6 +16,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/permission"
+	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
 // Snapshot is what the Board starts from. Run is the run as the store last
@@ -499,7 +500,19 @@ func NewInboxItem(r permission.Request) InboxItem {
 		}
 		canonical = "task." + r.TaskID + "." + slug
 	}
-	return InboxItem{Kind: kind, Gate: gate, Canonical: canonical, Actions: []string{"allow once", "allow run", "deny", "inspect", "return", "cancel"}, Request: r}
+	item := InboxItem{Kind: kind, Gate: gate, Canonical: canonical, Actions: []string{"allow once", "allow run", "deny", "inspect", "return", "cancel"}, Request: r}
+	if item.PlanReviewChoice() {
+		item.Gate = GateSingle
+	}
+	return item
+}
+
+// PlanReviewChoice is the default edition's explicit consent to run a plan
+// with reduced review. Keep the same canonical request and audit binding.
+func (it InboxItem) PlanReviewChoice() bool {
+	r := it.Request
+	return statepath.PublicEngine && r.OwnerConfirmation && r.Kind == "marshal-command" &&
+		(r.Object == "/marshal approve" || r.Object == "/marshal amend approve")
 }
 
 // ActivityLine is one state change of the run or of a task.

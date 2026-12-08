@@ -461,7 +461,11 @@ func (w *Workspace) confirmPicker(i int) {
 	if name == "" {
 		name = p
 	}
-	w.RecordActivity(name + " is the Marshal for this project.")
+	answer := name + " is the Marshal for this project."
+	if p == "opencode" {
+		answer += plannerModelSelectionNote(p, w.openCodeModel(w.workers.context()))
+	}
+	w.RecordActivity(answer)
 	w.requestRepaint()
 	w.releaseLaunchPending()
 }
@@ -651,5 +655,12 @@ func openCodeModelNote(c pickerCand) string {
 	if c.model != "" {
 		return " · " + c.model
 	}
-	return " · no model chosen: /model select opencode <model>"
+	return " · uses OpenCode’s default (/model select opencode <model>)"
+}
+
+func plannerModelSelectionNote(provider, model string) string {
+	if providerWorker(provider) == "opencode" && model == "" {
+		return " No OpenCode model is selected. OpenCode will use its own default. Choose a model with /model select opencode <model>."
+	}
+	return ""
 }

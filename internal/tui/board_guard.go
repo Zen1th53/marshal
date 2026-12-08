@@ -118,12 +118,27 @@ func parseGuardStatus(out []byte, prefix string) map[string]guardEntry {
 			// The source path follows; the destination is what changed.
 			i++
 		}
-		if !guardSafePath(path, prefix) {
+		if !guardSafePath(path, prefix) || status == "??" && guardCachePath(path, prefix) {
 			continue
 		}
 		files[path] = guardEntry{status: status}
 	}
 	return files
+}
+
+// guardCachePath excludes generated, untracked cache files even if the
+// project has no ignore rule yet. Tracked changes still go through the guard.
+func guardCachePath(path, prefix string) bool {
+	if prefix != "" {
+		path = strings.TrimPrefix(path, prefix+"/")
+	}
+	for component := range strings.SplitSeq(filepath.ToSlash(filepath.Dir(path)), "/") {
+		switch component {
+		case "__pycache__", ".pytest_cache", "node_modules":
+			return true
+		}
+	}
+	return false
 }
 
 // guardSafePath reports whether path (relative to the repository's top,
@@ -470,9 +485,9 @@ func guardNoteText(paths []string, prefix string, byMarshal bool) string {
 // guardMarshalText is the one message the Marshal gets per detection.
 func guardMarshalText(paths []string, prefix string, byMarshal bool) string {
 	if byMarshal {
-		return marshalNotePrefix + "You changed project files while planning: " + guardShown(paths, prefix, 6) + ". Only workers change project files, in worktrees after the architecture is accepted. Tell the person you changed project files and recommend undoing them with [u] on the Board; never recommend keeping them; do not implement — record the goal and continue the protocol, writing only under .marshal/."
+		return marshalNotePrefix + "You changed project files while planning: " + guardShown(paths, prefix, 6) + ". Only workers change project files, in worktrees after the architecture is accepted. Tell the person you changed project files and recommend undoing them with [u] on the Board. Never recommend keeping them. The guard card already asks the person to decide. Do not open a second question about these files and do not implement — record the goal and continue the protocol, writing only under .marshal/."
 	}
-	return marshalNotePrefix + "Project files changed outside a run while you plan: " + guardShown(paths, prefix, 6) + ". The person decides whether to keep or undo them; if you changed any of them yourself, say so and recommend undo, never keep; do not implement — record the goal and continue the protocol, writing only under .marshal/. Workers implement in worktrees after the architecture is accepted."
+	return marshalNotePrefix + "Project files changed outside a run while you plan: " + guardShown(paths, prefix, 6) + ". The guard card asks whether to keep or undo them. Do not open a second question about these files. If you changed any of them yourself, say so and recommend undo, never keep. Remember: do not implement. Record the goal and continue the protocol, writing only under .marshal/. Workers implement in worktrees after the architecture is accepted."
 }
 
 // tellMarshalGuard delivers the notice to the Marshal chat through the
@@ -662,6 +677,13 @@ func (w *Workspace) guardUndoNow() {
 		}
 		u := planGuardUndo(paths, was, snap.files, snap.prefix)
 		err = runGuardUndo(ctx, snap.top, u)
+		// Resolve a question tied to this alert while the hosted question
+		// reader can still associate it with the alert.
+		if err == nil {
+			if card, _ := w.askForGuard(a); card != nil {
+				w.clearAsk()
+			}
+		}
 		g.mu.Lock()
 		if g.alert == a {
 			g.alert = nil
@@ -676,12 +698,7 @@ func (w *Workspace) guardUndoNow() {
 		}
 		w.memoryAnswer(msg, false)
 		w.addNote(msg, false)
-		// The Marshal's open question about these files is answered by
-		// the undo: its card closes and the Marshal is told what was done.
-		if card, _ := w.askForGuard(a); card != nil {
-			w.clearAsk()
-			w.tellMarshalGuardText(ctx, marshalNotePrefix+"The person answered your question about the changed files from the Board. "+msg+" Do not undo them again; continue the protocol.")
-		}
+		w.tellMarshalGuardText(ctx, marshalNotePrefix+"The person chose undo on the guard card. "+msg+" The decision is settled. Continue the protocol without asking again or undoing more files.")
 	})
 	if !ok {
 		g.mu.Lock()

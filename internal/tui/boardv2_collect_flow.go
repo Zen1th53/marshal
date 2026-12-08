@@ -20,7 +20,7 @@ import (
 // panel, the inbox queue, the cards, the notes, the Marshal's steps (the
 // step log is read once, then on the chat monitor's tick), the
 // milestone and architecture snapshots the followers keep). It must be called without w.mu held.
-func (w *Workspace) collectV2Flow(b *vm.Board) {
+func (w *Workspace) collectV2Flow(b *vm.Board) string {
 	in := w.flowInputs()
 	b.Now = in.now
 	b.LastRun = in.lastRun
@@ -35,6 +35,10 @@ func (w *Workspace) collectV2Flow(b *vm.Board) {
 	b.Activity = flowActivity(in)
 	w.collectManualAttempts(b, in.panel)
 	b.Steps = stepsView(in.steps, in.lastCall, in.stepsModel, in.now)
+	if in.chatBlocksPlanning() {
+		return in.plannerError
+	}
+	return ""
 }
 
 // flowInputs gathers what the flow collector reads, once per frame.
@@ -42,10 +46,14 @@ func (w *Workspace) flowInputs() flowIn {
 	state := w.GetUIState()
 	in := flowIn{now: boardNow(), version: w.buildVersion(), project: filepath.Base(w.providerRoot())}
 	in.chatStartFailed = w.marshalMCPLaunchFailure() != ""
+	in.plannerError = w.plannerPaneError()
 	p := state.Marshal
 	in.hasRun = p != nil
 	if p == nil {
 		p = &MarshalPanel{}
+	}
+	if detail, failed := strings.CutPrefix(p.Note, "planning failed: "); failed {
+		in.plannerError = firstNonEmpty(in.plannerError, hideMarshalProtocol(w.redactedLabel(cleanBoard(detail))))
 	}
 	in.panel = p
 	in.run = p.run

@@ -1085,6 +1085,9 @@ func (w *Workspace) marshalSetModel(ctx context.Context, args []string) (string,
 		handedOff = true
 	}
 	answer := "The Marshal is now " + name + "."
+	if provider == "opencode" {
+		answer += plannerModelSelectionNote(provider, w.openCodeModel(ctx))
+	}
 	// An open run keeps the service wired with the old Marshal until it is
 	// rebuilt: re-wire it from the new provider, the way a TUI restart does.
 	if runID != "" && w.runtime != nil {
@@ -2989,7 +2992,7 @@ func (w *Workspace) marshalSettings(ctx context.Context, args []string) (string,
 		w.requestRepaint()
 		return fmt.Sprintf("Work mode set to %s.", next.EffectiveWorkMode()), nil
 	}
-	return fmt.Sprintf("%s set to %s. It applies to the next Marshal run.", args[0], args[1]), nil
+	return fmt.Sprintf("%s set to %s. It applies to the next Marshal run.", key, settingscatalog.Effective(next, key)), nil
 }
 
 // marshalImportArgs consumes only the command, subcommand and task ID;

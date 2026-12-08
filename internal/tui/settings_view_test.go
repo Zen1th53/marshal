@@ -270,3 +270,19 @@ func TestSettingsShowStoredGoalBudgets(t *testing.T) {
 	}
 	t.Fatal("stored goal token ceiling is missing from Settings")
 }
+
+func TestPlannerNoticeSettingsAnswerAndSessionLabel(t *testing.T) {
+	_, w := settingsWorkspace(t)
+	w.mu.Lock()
+	w.state.SessionMode = "MANUAL"
+	w.mu.Unlock()
+	w.refreshBoardSettings(t.Context())
+	w.draftTell = func(string) { t.Error("settings command queued a chat notice that can replace the owner receipt") }
+	w.runCommand(t.Context(), "/marshal settings plan-wall-seconds 0012")
+	if got := w.GetUIState().LastOutput; !strings.Contains(got, "plan-wall-seconds set to 12") {
+		t.Errorf("settings answer = %q", got)
+	}
+	if b := w.boardV2(); b.Ready.SessionLabel != "AUTO" || b.Ready.SessionLabel != strings.ToUpper(b.Top.WorkMode) {
+		t.Errorf("session label = %q for %q project", b.Ready.SessionLabel, b.Top.WorkMode)
+	}
+}

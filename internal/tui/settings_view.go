@@ -83,7 +83,12 @@ func (w *Workspace) publishSettingChange(c store.SettingChange) {
 		w.workModeChanged(c.New)
 		return
 	}
-	w.tellMarshal(text)
+	// Owner commands already have a receipt and the planner can read the
+	// audit entry in its inbox. A timed-out chat notice would overwrite the
+	// receipt in the Board footer.
+	if c.Actor != "owner" {
+		w.tellMarshal(text)
+	}
 }
 
 func readSettingsView(ctx context.Context, st *store.Store, projectID, root string) (settingscatalog.Snapshot, error) {

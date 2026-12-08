@@ -1054,7 +1054,7 @@ func readyPageLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 	}
 	for _, w := range b.Workers {
 		left := ""
-		if w.LeftPct >= 0 {
+		if w.LeftPct >= 0 && w.Tag != "at limit" {
 			left = v.pctTone(fmt.Sprintf("%d%% left", w.LeftPct), w.LeftPct)
 		}
 		out = append(out, v.itemsLine(v.strong(w.Provider), w.Tag, w.Detail, left, w.Reason))
@@ -1065,6 +1065,9 @@ func readyPageLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 			rows = append(rows, usage.OpencodeLimitsNotExposed)
 		} else {
 			for _, row := range l.Rows {
+				if row.OtherModel || row.PercentLeft == 0 && l.Stale {
+					continue
+				}
 				label := strings.TrimSpace(row.Family + " " + row.Window)
 				var text string
 				switch {

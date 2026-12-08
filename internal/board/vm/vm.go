@@ -353,6 +353,7 @@ type LimitRow struct {
 	Source      string    // "codex session log", "agy /usage", "agy models", "not reported by the CLI", "not checked"
 	Drives      bool      // this row decides State: the tightest window of the model the provider runs, or one at 0%
 	Label       string
+	OtherModel  bool // this window does not apply to the provider row’s model
 	ExactLeft   *float64
 	Duration    time.Duration
 }

@@ -466,7 +466,7 @@ func (w *Workspace) paintProviders(l layout.Layout, th *Theme, v boardVisual) []
 		m.Accounts = qs
 		for _, name := range v2ProviderOrder {
 			if q, found := quotaForDisplay(qs, name, v.now); found {
-				m.Quotas[name] = q
+				m.Quotas[name] = providerRowQuota(q, v.vitals.models.providerRowModel(name))
 			}
 		}
 	}
