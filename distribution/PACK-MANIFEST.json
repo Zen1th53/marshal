@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "96cf6d4ab071753a986b153aef6ca922167baadfa00d01f52fb80589d62f0bea",
-      "bytes": 121020
+      "sha256": "492e69207f4f80f354fbb888fd9ab00ea054e56d203c2284af909c350eabf51b",
+      "bytes": 121630
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -576,7 +576,7 @@
     },
     {
       "path": "docs/installation.md",
-      "sha256": "fb20a231d67b15b04881639d5b9813659c067e50fc29361fe669b285adbd1723",
+      "sha256": "37a5d5724a91479d63d2baec8f58ffd694878b8ebdcbd5719c04e04f0996f497",
       "bytes": 6169
     },
     {
@@ -641,7 +641,7 @@
     },
     {
       "path": "docs/telemetry.md",
-      "sha256": "8065db562a9cbc69e045648c7c80e6b4e2a710af25234f418bc781cc95e82d04",
+      "sha256": "eece87c6ab5aa32ffb1bc2b498bd303b0b79696df5113f65546d1297a67dc844",
       "bytes": 10828
     },
     {
@@ -3271,8 +3271,8 @@
     },
     {
       "path": "internal/app/marshal_failed_checks_test.go",
-      "sha256": "b7dd8931bb1b8e9874d053c56f8a74d4efcff9a2b5b622c671bcd49e4c7f05f7",
-      "bytes": 6820
+      "sha256": "b40219e3a1f72ad1c55fbff91f0050cef94d91fdedda2c3e353e7b030e5b7139",
+      "bytes": 6825
     },
     {
       "path": "internal/app/marshal_failover_lane_rebind_extreme_test.go",
@@ -3486,8 +3486,8 @@
     },
     {
       "path": "internal/app/marshal_lifecycle.go",
-      "sha256": "4d37667611051969f08c44eeba89b3e31c6d5b612c2114c1b378597c5f0f607b",
-      "bytes": 128406
+      "sha256": "9d345292d42f3cc021ffd82479f547452118244180579884ad33adfca987f9c5",
+      "bytes": 128941
     },
     {
       "path": "internal/app/marshal_limit_paths_default_test.go",
@@ -3541,8 +3541,8 @@
     },
     {
       "path": "internal/app/marshal_manual_order_review_extreme_test.go",
-      "sha256": "f1524648cb3b0fabf49981b8762f2e63782323eac2fd784892f98505b3fc0735",
-      "bytes": 16611
+      "sha256": "d2ae4a36b397f30466f2d66347e2765f1baee841a36e8c7aa26a459713c273f6",
+      "bytes": 23109
     },
     {
       "path": "internal/app/marshal_manual_order_test.go",
@@ -3555,19 +3555,24 @@
       "bytes": 9327
     },
     {
+      "path": "internal/app/marshal_manual_review_advice_default_test.go",
+      "sha256": "cb003d1c3b6015f15a0c0c0fb7c4484c24324d0b3ee8fecb6c484639bc54a807",
+      "bytes": 892
+    },
+    {
       "path": "internal/app/marshal_manual_rework_extreme_test.go",
       "sha256": "ac5a590f1291a0c43075ada21979c2ea0e4744bb0d6616ac02c40d03e43e73fe",
       "bytes": 10255
     },
     {
       "path": "internal/app/marshal_manual_run.go",
-      "sha256": "e3348f80750a8cb20ab7b7763cb1de077d70b0104bd94fec5034b9852906c8df",
-      "bytes": 28922
+      "sha256": "326fba488eb6e1a59e4290ed561dc620864efba1fa77febad4ccc01c5957ecff",
+      "bytes": 31856
     },
     {
       "path": "internal/app/marshal_manual_test.go",
-      "sha256": "bfc47fb71a0698fc71d8e2738dd441624cbc1d7f9d37469072b98c979986baf0",
-      "bytes": 16816
+      "sha256": "c78272e4d3fe574d73b72e77d215bec9231eeda372679ea3e1920b57292b0d20",
+      "bytes": 17933
     },
     {
       "path": "internal/app/marshal_memory_default.go",
@@ -17016,8 +17021,8 @@
     },
     {
       "path": "internal/tui/marshal_manual_order.go",
-      "sha256": "77cc53ae2ac4ec6d5e33839ed89cd72d284ed1bd4d1049008aace7dee8d5945a",
-      "bytes": 7145
+      "sha256": "16001220beb00178031da9755fc86cfdf7937468847ca98530d13405f6ccfcab",
+      "bytes": 8109
     },
     {
       "path": "internal/tui/marshal_manual_plain_error_test.go",
@@ -18061,13 +18066,13 @@
     },
     {
       "path": "internal/tui/proposal_order_extreme.go",
-      "sha256": "14671522b9cb2e1df1d3504969aeac846abba637571bbbc326bfd7e64bd7844e",
-      "bytes": 8908
+      "sha256": "a939e8f0eaa5487c388d094ee4b38b5189f59e9575cb38838f91d8b4ea369242",
+      "bytes": 8994
     },
     {
       "path": "internal/tui/proposal_order_extreme_test.go",
-      "sha256": "73fe07721fefbaf62a28429793c9221b6b470923ddb034c2b9f60a1aec22e6a2",
-      "bytes": 23150
+      "sha256": "8dec62af65f14fa10d069c2ef0d78d0c2c1a5b64de51126d3da2876d8f56a80b",
+      "bytes": 25257
     },
     {
       "path": "internal/tui/proposal_rebind_extreme.go",
