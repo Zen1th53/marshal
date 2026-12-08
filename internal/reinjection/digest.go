@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/model"
-	"github.com/Zen1th53/marshal/internal/protocol"
 )
 
 // ComputeConstraintsDigest calculates a deterministic canonical SHA-256 digest
@@ -49,59 +48,4 @@ func ComputeConstraintsDigest(constraints []model.Constraint, doNotDo []string) 
 	}
 
 	return fmt.Sprintf("sha256:%s", hex.EncodeToString(h.Sum(nil)))
-}
-
-// ComputeSingleConstraintDigest computes the deterministic digest for an individual constraint.
-func ComputeSingleConstraintDigest(c model.Constraint) string {
-	h := sha256.New()
-	normID := strings.TrimSpace(c.ID)
-	normScope := strings.ToLower(strings.TrimSpace(c.Scope))
-	normStmt := strings.TrimSpace(c.Text)
-	isHardStr := "false"
-	if c.IsHard {
-		isHardStr = "true"
-	}
-	line := fmt.Sprintf("%s|%s|%s|%s", normID, normScope, normStmt, isHardStr)
-	h.Write([]byte(line))
-	return fmt.Sprintf("sha256:%s", hex.EncodeToString(h.Sum(nil)))
-}
-
-// ExtractConstraintRefs builds the versioned protocol.ConstraintRef slice from a GoalContract.
-func ExtractConstraintRefs(goal model.GoalContract) ([]protocol.ConstraintRef, string) {
-	overallDigest := ComputeConstraintsDigest(goal.Constraints, goal.DoNotDo)
-
-	refs := make([]protocol.ConstraintRef, 0, len(goal.Constraints))
-	for _, c := range goal.Constraints {
-		isSecret := IsSecretConstraint(c)
-		cDigest := ComputeSingleConstraintDigest(c)
-
-		refs = append(refs, protocol.ConstraintRef{
-			ID:       c.ID,
-			Revision: goal.Revision,
-			Digest:   cDigest,
-			Scope:    c.Scope,
-			IsHard:   c.IsHard,
-			IsSecret: isSecret,
-		})
-	}
-
-	return refs, overallDigest
-}
-
-// IsSecretConstraint reports whether a constraint holds confidential or restricted material.
-func IsSecretConstraint(c model.Constraint) bool {
-	lowerScope := strings.ToLower(c.Scope)
-	lowerStmt := strings.ToLower(c.Text)
-
-	if strings.Contains(lowerScope, "secret") || strings.Contains(lowerScope, "credential") ||
-		strings.Contains(lowerScope, "token") || strings.Contains(lowerScope, "private_key") {
-		return true
-	}
-
-	if strings.Contains(lowerStmt, "api_key") || strings.Contains(lowerStmt, "secret_key") ||
-		strings.Contains(lowerStmt, "confidential") || strings.Contains(lowerStmt, "bearer token") {
-		return true
-	}
-
-	return false
 }

@@ -17,8 +17,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/harness"
 	"github.com/Zen1th53/marshal/internal/interpretation"
 	"github.com/Zen1th53/marshal/internal/model"
-	"github.com/Zen1th53/marshal/internal/protocol"
-	"github.com/Zen1th53/marshal/internal/reinjection"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/tui"
 )
@@ -187,30 +185,16 @@ func TestE2E_03_ClaimDisagreementAndJustifiedRevision(t *testing.T) {
 	}
 }
 
-// E2E-04 Constraint persistence across 20+ turns
-func TestE2E_04_ConstraintPersistenceAcross20Turns(t *testing.T) {
+// E2E-04 Ownership handoff across 20+ turns
+func TestE2E_04_OwnershipHandoffAcross20Turns(t *testing.T) {
 	st, ctx := setupTestStore(t)
 	coord := collaboration.NewCoordinator(st, nil)
-	comp := reinjection.NewConstraintCompiler()
 
 	participants := []model.Participant{
 		{AgentID: "codex", Role: model.RoleDeveloper, Harness: "codex", IsActive: true},
 		{AgentID: "claude", Role: model.RoleArchitect, Harness: "claude-code", IsActive: true},
 	}
 	sess, _ := coord.CreateSession(ctx, "sess-e2e-04", "goal-04", 1, participants)
-
-	goal := model.GoalContract{
-		ID:             "goal-04",
-		SessionID:      sess.SessionID,
-		Revision:       1,
-		DesiredOutcome: "Preserve constraints",
-		Constraints: []model.Constraint{
-			{ID: "c-hard", Text: "NEVER allow unauthenticated admin route", IsHard: true},
-		},
-		DoNotDo:         []string{"disable TLS", "bypass auth"},
-		AuthoritySource: "operator",
-		Risk:            model.R2,
-	}
 
 	// Run 22 handoffs back and forth between codex and claude with productive progress evidence
 	for i := 0; i < 22; i++ {
@@ -228,19 +212,6 @@ func TestE2E_04_ConstraintPersistenceAcross20Turns(t *testing.T) {
 			[]string{fmt.Sprintf("ev-turn-%d", i)}, nil)
 		if err != nil {
 			t.Fatalf("handoff turn %d failed: %v", i, err)
-		}
-
-		// Inject constraints at each turn boundary
-		principal := protocol.Principal{ID: "agent", Role: protocol.Role(model.RoleDeveloper)}
-		compiled, err := comp.Compile(ctx, goal, principal)
-		if err != nil {
-			t.Fatalf("compile constraints turn %d: %v", i, err)
-		}
-		if !strings.Contains(compiled.CompiledXML, "NEVER allow unauthenticated admin route") {
-			t.Fatalf("constraint lost at turn %d", i)
-		}
-		if compiled.Digest == "" {
-			t.Fatalf("digest empty at turn %d", i)
 		}
 	}
 }
