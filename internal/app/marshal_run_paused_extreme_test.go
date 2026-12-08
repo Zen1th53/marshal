@@ -275,9 +275,7 @@ func pausedProcess05LaneRun(t *testing.T, when pausedLaneResume) {
 		return marshal.Review{ArchitectureVerdict: "conforms", Verdict: marshal.VerdictAccept, Reviewer: "second", EvidenceRefs: []string{"check:test -f " + task.PlanTaskID + ".txt"}}, "review-test", nil
 	}
 	s.Verify = fixture.Verify
-	s.VerifierProvider = func(_ context.Context, run marshal.Run) (string, error) {
-		return runtime.independentVerifierProvider(run)
-	}
+	s.VerifierProvider = fixtureVerifierProvider(runtime, "verifier-test")
 	if s.requiredIntegrationSource == nil || s.requiredCanonicalVerification == nil {
 		t.Fatal("the shipped edition's required completion validation is not wired")
 	}

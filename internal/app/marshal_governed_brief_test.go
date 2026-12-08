@@ -160,9 +160,7 @@ func TestMarshalProcess05DeliversApprovedPlanNote(t *testing.T) {
 	s.GovernedCheck = fixtureCheckRunner
 	// This test exercises worker plan-note delivery; supply the required independent review.
 	s.CrossReview = fixture.CrossReview
-	s.VerifierProvider = func(_ context.Context, run marshal.Run) (string, error) {
-		return runtime.independentVerifierProvider(run)
-	}
+	s.VerifierProvider = fixtureVerifierProvider(runtime, "verifier")
 	s.IndependentVerify = fixture.IndependentVerify
 	s.Model = marshalFakeModel{review: marshal.Review{ArchitectureVerdict: "conforms", Verdict: marshal.VerdictAccept, Reviewer: "marshal"}}
 	s.InstalledVersion = func(context.Context, string) string { return "1.0" }

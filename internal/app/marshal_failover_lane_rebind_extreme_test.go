@@ -145,9 +145,7 @@ func TestFailoverRebindsLane(t *testing.T) {
 		return marshal.Review{ArchitectureVerdict: "conforms", Verdict: marshal.VerdictAccept, Reviewer: "second", EvidenceRefs: []string{"check:grep -q fixed README.md"}}, "review-test", nil
 	}
 	s.Verify = fixture.Verify
-	s.VerifierProvider = func(_ context.Context, run marshal.Run) (string, error) {
-		return runtime.independentVerifierProvider(run)
-	}
+	s.VerifierProvider = fixtureVerifierProvider(runtime, "verifier-test")
 	canonicalVerify := s.requiredCanonicalVerification
 	if canonicalVerify == nil {
 		t.Fatal("missing owned canonical verifier")

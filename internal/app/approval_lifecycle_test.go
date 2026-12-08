@@ -82,9 +82,7 @@ func setupSerialApprovalFixture(t *testing.T, runName string) (context.Context, 
 	}
 	s.GovernedCheck = fixtureCheckRunner
 	s.Verify = fixture.Verify
-	s.VerifierProvider = func(_ context.Context, run marshal.Run) (string, error) {
-		return runtime.independentVerifierProvider(run)
-	}
+	s.VerifierProvider = fixtureVerifierProvider(runtime, "verifier")
 	s.IndependentVerify = fixture.IndependentVerify
 	s.Model = marshalFakeModel{review: marshal.Review{ArchitectureVerdict: "conforms", Reviewer: "marshal-model", Verdict: marshal.VerdictAccept}}
 	s.CrossReview = func(context.Context, marshal.Task, marshal.HandIn, marshal.Control) (marshal.Review, string, error) {

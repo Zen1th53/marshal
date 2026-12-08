@@ -153,9 +153,7 @@ func testMarshalProcess05AndImportsExactCommit(t *testing.T, modelProvider strin
 	s.GovernedCheck = fixtureCheckRunner
 	// Process05 tests supply independent roles for Standard hand-ins and final checks.
 	s.CrossReview, s.IndependentVerify = fixture.CrossReview, fixture.IndependentVerify
-	s.VerifierProvider = func(_ context.Context, run marshal.Run) (string, error) {
-		return runtime.independentVerifierProvider(run)
-	}
+	s.VerifierProvider = fixtureVerifierProvider(runtime, "verifier")
 	s.Model = marshalFakeModel{review: marshal.Review{ArchitectureVerdict: "conforms", Verdict: marshal.VerdictAccept, Reviewer: "marshal"}}
 	s.InstalledVersion = func(context.Context, string) string { return "1.0" }
 	if err := s.Store.SaveHarnessProfile(ctx, model.HarnessProfile{Harness: worker, InstalledVersion: "1.0", ProbeEvidenceID: "process05-probe", ProbedAt: time.Now().UTC()}); err != nil {
@@ -321,9 +319,7 @@ func TestMarshalGovernedMultiTaskPlanRunsInOrder(t *testing.T) {
 	s.GovernedCheck = fixtureCheckRunner
 	// Process05 tests supply independent roles for Standard hand-ins and final checks.
 	s.CrossReview, s.IndependentVerify = fixture.CrossReview, fixture.IndependentVerify
-	s.VerifierProvider = func(_ context.Context, run marshal.Run) (string, error) {
-		return runtime.independentVerifierProvider(run)
-	}
+	s.VerifierProvider = fixtureVerifierProvider(runtime, "verifier")
 	s.Model = marshalFakeModel{review: marshal.Review{ArchitectureVerdict: "conforms", Verdict: marshal.VerdictAccept, Reviewer: "marshal"}}
 	s.InstalledVersion = func(context.Context, string) string { return "1.0" }
 	if err := s.Store.SaveHarnessProfile(ctx, model.HarnessProfile{Harness: worker, InstalledVersion: "1.0", ProbeEvidenceID: "multi-probe", ProbedAt: time.Now().UTC()}); err != nil {
