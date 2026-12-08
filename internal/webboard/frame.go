@@ -30,6 +30,9 @@ const Version = 1
 // their zone ("" when unknown), durations whole seconds (0 when unknown).
 type Frame struct {
 	SettingsActions *SettingsState `json:"settingsActions,omitempty"`
+	// Review is the architecture review the Architecture section embeds:
+	// its key and read-only flag, never its address. Absent when none is live.
+	Review *ReviewInfo `json:"review,omitempty"`
 
 	LastRun bool     `json:"lastRun"`
 	V       int      `json:"v"`

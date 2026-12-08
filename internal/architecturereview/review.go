@@ -57,6 +57,9 @@ type Config struct {
 	// Advanced view reads to derive a read-only code level for a part that
 	// declares no sub-parts. Derived levels are never stored or accepted.
 	CodeRoot string
+	// FrameAncestors lists the origins that may show the review page in a
+	// frame (the owner's Web Board). nil or empty: no page may.
+	FrameAncestors func() []string
 }
 
 // BuilderOption is one provider the owner may pick for a part, as the

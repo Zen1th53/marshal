@@ -2,9 +2,12 @@ package webboard
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"strconv"
 	"sync/atomic"
 
@@ -62,3 +65,75 @@ func (s *Server) serveArchitecture(w http.ResponseWriter, q *http.Request) {
 }
 
 type architecturePointer = atomic.Pointer[architectureSource]
+
+// ReviewInfo is the review the Architecture section embeds, as the frame
+// carries it: never its address or key.
+type ReviewInfo struct {
+	Key      string `json:"key"`
+	ReadOnly bool   `json:"readOnly"`
+}
+
+// ArchitectureReviewSource reports the live review's private address and
+// whether it is read-only; ok is false when none is live. It is called on
+// every frame build: it must only read memory.
+type ArchitectureReviewSource func() (url string, readOnly, ok bool)
+
+// ConfigureArchitectureReview sets where the live review is read from.
+func (s *Server) ConfigureArchitectureReview(source ArchitectureReviewSource) {
+	if source == nil {
+		s.review.Store(nil)
+	} else {
+		s.review.Store(&source)
+	}
+	s.invalidateFrame()
+}
+
+var reviewAddress = regexp.MustCompile(`^http://127\.0\.0\.1:[0-9]{2,5}/\?token=[0-9a-f]{64}$`)
+
+// reviewKey names a review address in the frame without revealing it.
+func reviewKey(url string) string {
+	sum := sha256.Sum256([]byte("marshal-review\x00" + url))
+	return hex.EncodeToString(sum[:])[:16]
+}
+
+// liveReview is the live review's address, when one is live and its address
+// has the exact shape the page may frame.
+func (s *Server) liveReview() (url string, readOnly, ok bool) {
+	source := s.review.Load()
+	if source == nil || *source == nil {
+		return "", false, false
+	}
+	url, readOnly, ok = (*source)()
+	if !ok || !reviewAddress.MatchString(url) {
+		return "", false, false
+	}
+	return url, readOnly, true
+}
+
+func (s *Server) reviewForFrame() *ReviewInfo {
+	url, readOnly, ok := s.liveReview()
+	if !ok {
+		return nil
+	}
+	return &ReviewInfo{Key: reviewKey(url), ReadOnly: readOnly}
+}
+
+// serveArchitectureReview is GET /api/architecture/review, after the bearer
+// check: the address of the live review, for the page to frame.
+func (s *Server) serveArchitectureReview(w http.ResponseWriter, q *http.Request) {
+	if origin := q.Header.Get("Origin"); origin != "" && !s.originAllowed(origin) {
+		deny(w, http.StatusForbidden, "Open the Board from its own origin.")
+		return
+	}
+	url, readOnly, ok := s.liveReview()
+	if !ok {
+		deny(w, http.StatusNotFound, "No architecture review is open.")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, struct {
+		Key      string `json:"key"`
+		ReadOnly bool   `json:"readOnly"`
+		URL      string `json:"url"`
+	}{reviewKey(url), readOnly, url})
+}

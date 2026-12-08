@@ -519,6 +519,56 @@ func TestArchitectureReviewHooksAreWired(t *testing.T) {
 	if accepted != 1 {
 		t.Fatalf("Accepted ran %d times, want 1", accepted)
 	}
+
+	// The Board's origins reach the served page; without them the page cannot
+	// be framed. The session reports whether it is read-only.
+	page := func(session *ArchitectureReviewSession) (csp, frameOptions string) {
+		t.Helper()
+		response, err := http.Get(session.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		return response.Header.Get("Content-Security-Policy"), response.Header.Get("X-Frame-Options")
+	}
+	framed, err := runtime.startArchitectureReview(ctx, cli, "", ArchitectureReviewHooks{FrameAncestors: func() []string {
+		return []string{"http://127.0.0.1:4321", "https://evil.example"}
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	csp, frameOptions := page(framed)
+	if !strings.HasSuffix(csp, "frame-ancestors http://127.0.0.1:4321") || frameOptions != "" {
+		t.Fatalf("framed page: csp=%q x-frame-options=%q", csp, frameOptions)
+	}
+	if framed.ReadOnly {
+		t.Fatal("a pending review reports read-only")
+	}
+	location, _ := url.Parse(framed.URL)
+	request, _ := http.NewRequest(http.MethodGet, "http://"+location.Host+"/api/review", nil)
+	request.Header.Set("Authorization", "Bearer "+location.Query().Get("token"))
+	api, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	api.Body.Close()
+	if api.Header.Get("X-Frame-Options") != "DENY" {
+		t.Fatal("the review API became frameable")
+	}
+	if err := framed.Close(); err != nil {
+		t.Fatal(err)
+	}
+	plain, err := runtime.startArchitectureReview(ctx, cli, "", ArchitectureReviewHooks{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	csp, frameOptions = page(plain)
+	if !strings.HasSuffix(csp, "frame-ancestors 'none'") || frameOptions != "DENY" {
+		t.Fatalf("unhooked page: csp=%q x-frame-options=%q", csp, frameOptions)
+	}
+	if err := plain.Close(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // architectureAssertKeyNotOnDisk fails when the review link's key is in any
