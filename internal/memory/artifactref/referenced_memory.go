@@ -3,7 +3,6 @@ package artifactref
 import (
 	"context"
 	"errors"
-	"fmt"
 	"sync"
 
 	"github.com/Zen1th53/marshal/internal/model"
@@ -11,7 +10,6 @@ import (
 
 var (
 	ErrArtifactNotFound           = errors.New("artifact not found")
-	ErrArtifactDigestMismatch     = errors.New("artifact digest mismatch: source artifact has mutated since memory extraction")
 	ErrUnauthorizedArtifactAccess = errors.New("unauthorized artifact access: scope mismatch")
 )
 
@@ -72,28 +70,4 @@ func (m *Manager) BindMemoryToArtifact(ctx context.Context, rec model.MemoryReco
 		MemoryRecordV2: rec,
 		ArtifactDigest: artifactDigest,
 	}, nil
-}
-
-// ValidateArtifactIntegrity checks whether the referenced artifact on disk still matches the original digest.
-func (m *Manager) ValidateArtifactIntegrity(ctx context.Context, rec BoundMemoryRecord, currentDiskDigest string) error {
-	if rec.ArtifactDigest != currentDiskDigest {
-		return fmt.Errorf("%w: expected %s, got %s", ErrArtifactDigestMismatch, rec.ArtifactDigest, currentDiskDigest)
-	}
-	return nil
-}
-
-// ExpandArtifact retrieves the artifact metadata after verifying caller scope permission.
-func (m *Manager) ExpandArtifact(ctx context.Context, artifactDigest string, callerScopeID string) (ArtifactRef, error) {
-	m.mu.RLock()
-	art, ok := m.artifacts[artifactDigest]
-	m.mu.RUnlock()
-
-	if !ok {
-		return ArtifactRef{}, ErrArtifactNotFound
-	}
-	if art.ScopeID != "" && callerScopeID != art.ScopeID {
-		return ArtifactRef{}, ErrUnauthorizedArtifactAccess
-	}
-
-	return art, nil
 }
