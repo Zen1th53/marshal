@@ -147,15 +147,6 @@ func Describe(code ReasonCode) ReasonInfo {
 	}
 }
 
-// KnownReasonCodes returns every catalogued code.
-func KnownReasonCodes() []ReasonCode {
-	out := make([]ReasonCode, 0, len(reasonCatalog))
-	for code := range reasonCatalog {
-		out = append(out, code)
-	}
-	return out
-}
-
 // coreFatalReasons is the complete set of conditions that may prevent the
 // control center opening. Keeping it explicit — rather than deriving it from
 // whichever check happens to fail — is what stops the list growing by accident

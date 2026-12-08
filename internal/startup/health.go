@@ -194,14 +194,6 @@ var alwaysAvailable = []Capability{
 	CapInspect, CapHistory, CapRecovery,
 }
 
-// AlwaysAvailable returns the capabilities that never depend on environment or
-// project readiness.
-func AlwaysAvailable() []Capability {
-	out := make([]Capability, len(alwaysAvailable))
-	copy(out, alwaysAvailable)
-	return out
-}
-
 // IsAlwaysAvailable reports whether a capability is one of the protected
 // control and recovery surfaces.
 func IsAlwaysAvailable(capability Capability) bool {

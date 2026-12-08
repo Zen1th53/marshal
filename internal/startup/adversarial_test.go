@@ -70,7 +70,7 @@ func TestFailingCheckCannotRemoveRepairSurfaces(t *testing.T) {
 	if !assessment.ControlCenterOpens() {
 		t.Fatal("a failing environment check closed the control center")
 	}
-	for _, capability := range startup.AlwaysAvailable() {
+	for _, capability := range repairCapabilities {
 		if !assessment.Has(capability) {
 			t.Fatalf("a failing check removed the protected surface %s", capability)
 		}
@@ -165,7 +165,7 @@ func TestEmptyAssessmentIsNotAFreePass(t *testing.T) {
 	assessment := startup.Summarize(nil, startup.SummaryOptions{})
 	// With nothing observed there is nothing blocking, so the phase is READY;
 	// what matters is that no execution-bearing capability was invented and
-	for _, capability := range startup.AlwaysAvailable() {
+	for _, capability := range repairCapabilities {
 		if !assessment.Has(capability) {
 			t.Fatalf("an empty assessment withheld the always-available surface %s", capability)
 		}
