@@ -266,6 +266,9 @@ func (v boardVisual) providerLines(m providerPaint, w int) ([]string, int) {
 			note = cleanBoard(p.Provider) + " is ready."
 		}
 	}
+	if reason := cleanBoard(p.CheckUnusable); reason != "" {
+		note += " Not used for checks: " + reason + "."
+	}
 	if win, ok := tightestLimit(q, v.now); ok && (win.LeftPercent > 0 || !quotaStale(q, v.now) && win.ResetsAt.After(v.now)) {
 		details := []string{cleanBoard(win.Label) + " " + limitPercent(win.LeftPercent) + " left"}
 		for _, other := range additionalLimitWindows(q, win, v.now) {

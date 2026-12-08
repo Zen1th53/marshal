@@ -89,6 +89,10 @@ type ProviderStatus struct {
 	// again; zero when the newest limit did not say.
 	LimitUntil  time.Time
 	ActiveLanes int
+	// CheckUnusable is why the newest final check or review could not use
+	// this provider ("its headless mode refuses ... (permission denied)");
+	// empty when no check failed on it.
+	CheckUnusable string
 }
 
 type PlanOverview struct {

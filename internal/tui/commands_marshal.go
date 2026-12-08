@@ -565,14 +565,30 @@ func (w *Workspace) marshalRoleBriefing(ctx context.Context, provider string, se
 		rt := w.runtime
 		w.mu.RUnlock()
 		authUnavailable := w.v2AuthUnavailable()
-		for _, worker := range rt.PlannerWorkers(ctx, provider, settings) {
+		found, failed := rt.EnsurePlannerWorkers(ctx, provider, settings)
+		for _, worker := range found {
 			if authUnavailable[worker] == "" {
 				workers = append(workers, worker)
 			}
 		}
+		if len(workers) == 0 {
+			return marshalRoleBriefingNoWorker(failed, settings)
+		}
 	}
 	return marshalRoleBriefing(workers, settings)
 }
+
+// marshalRoleBriefingNoWorker is the briefing when Marshal could verify no
+// worker itself: the planner asks one plain question with the keys to answer.
+func marshalRoleBriefingNoWorker(failed []string, settings marshal.Settings) (string, error) {
+	brief, err := marshalRoleBriefing(nil, settings)
+	if err != nil || len(failed) == 0 {
+		return brief, err
+	}
+	return strings.Replace(brief, noWorkerLine, noWorkerLine+"  What Marshal already tried: "+strings.Join(failed, "; ")+". Ask the owner exactly one question: which installed tool should build (they sign in to it first if it says not signed in; they can also run /harness verify <provider> <model>). Do not hold the plan for anything else.\n", 1), nil
+}
+
+const noWorkerLine = "- No worker is ready for assignments. Continue requirements and architecture planning. Ask the owner to set up a worker. The owner can verify one with /harness verify <provider> <model> and reopen the Marshal chat to refresh the list.\n"
 
 func marshalRoleBriefing(workers []string, settings marshal.Settings) (string, error) {
 	protocol, err := constitution.MarshalProtocol()
@@ -586,7 +602,7 @@ func marshalRoleBriefing(workers []string, settings marshal.Settings) (string, e
 	if settings.EffectiveWorkMode() == marshal.WorkModeManual {
 		return constitution.ManualPlanningProtocol()
 	}
-	workerList := "- No worker is ready for assignments. Continue requirements and architecture planning. Ask the owner to set up a worker. The owner can verify one with /harness verify <provider> <model> and reopen the Marshal chat to refresh the list.\n"
+	workerList := noWorkerLine
 	if len(workers) != 0 {
 		workerList = "- Workers you may assign tasks to: " + strings.Join(workers, ", ") + ".\n"
 	}
@@ -600,6 +616,7 @@ func marshalRoleBriefing(workers []string, settings marshal.Settings) (string, e
 		runAuthority.egress+
 		runAuthority.workerModes+
 		workerList+
+		"- The Ctrl+K / Space palette lists only: pause the run, resume the run, close the paused run without delivering, open the Board in the browser, check the setup again, quit. Name no other palette action to the owner. A run that stopped on its own is ended without delivery by /marshal close (or that palette entry); its merged work stays on its integration branch.\n"+
 		"- Governed work also needs a matching canonical Process 04 route and assignment. The runtime checks the worker and route when it imports the draft. Wait for canonical plan acceptance before saying a task can run.\n"+
 		"- Give each task exactly one success criterion and executable checks that prove that criterion. Process 05 binds checks to that exact criterion.\n"+
 		runAuthority.settings+
@@ -2410,6 +2427,11 @@ func (w *Workspace) marshalClose(ctx context.Context) (string, error) {
 	if pending {
 		return "", errors.New("decide the proposed amendment before closing")
 	}
+	// A paused run has nothing to verify or deliver: closing it ends the run
+	// and leaves its merged work on the integration branch.
+	if record, rerr := service.Store.GetMarshalRun(ctx, service.ProjectID, runID); rerr == nil && record.Value.State == marshal.AwaitingUser && record.Value.Pause != nil {
+		return w.marshalCloseUndelivered(ctx, m, service, runID, provider)
+	}
 	if w.executionClient != nil {
 		if w.executionHost != nil {
 			if err := w.executionHost.BindMarshal(runID, service); err != nil {
@@ -3045,7 +3067,18 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 		w.requestRepaint()
 		return fmt.Sprintf("Work mode set to %s.", next.EffectiveWorkMode()), nil
 	}
-	return fmt.Sprintf("%s set to %s. It applies to the next Marshal run.", key, settingscatalog.Effective(next, key)), nil
+	note := ""
+	if checkerSettingKey(key) {
+		if _, latest, lerr := service.Store.LatestMarshalRun(ctx, service.ProjectID); lerr == nil && latest.Value.State == marshal.AwaitingUser && latest.Value.Pause != nil && latest.Value.Pause.Code == marshal.CodeVerificationStopped {
+			note = " It also applies to the final check of the paused run: it changes only who checks, not what was built. Press y to try again with it."
+		}
+	}
+	return fmt.Sprintf("%s set to %s. It applies to the next Marshal run.%s", key, settingscatalog.Effective(next, key), note), nil
+}
+
+// checkerSettingKey names the settings that only decide who checks the work.
+func checkerSettingKey(key string) bool {
+	return key == "final-provider" || strings.HasSuffix(key, "-enabled")
 }
 
 // marshalImportArgs consumes only the command, subcommand and task ID;
@@ -3206,4 +3239,28 @@ type marshalRunRequestKey struct{}
 type marshalRunRequest struct {
 	ID, TaskDigest string
 	Revision       int64
+}
+
+// marshalCloseUndelivered closes a paused run without delivering it and says
+// exactly what that means and what to do next.
+func (w *Workspace) marshalCloseUndelivered(ctx context.Context, m *marshalSession, service *app.MarshalService, runID, provider string) (string, error) {
+	integration, target, err := service.CloseUndelivered(ctx, runID)
+	if err != nil {
+		return "", err
+	}
+	target = strings.TrimPrefix(target, "refs/heads/")
+	if target == "" {
+		target = "your branch"
+	}
+	note := closedUndeliveredNote(integration, target)
+	if run, rerr := service.Snapshot(ctx, runID); rerr == nil {
+		w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, note))
+	}
+	return note, nil
+}
+
+// closedUndeliveredNote is the Board's and the answer's text for a run closed
+// while paused.
+func closedUndeliveredNote(integration, target string) string {
+	return "Run closed without delivering. Your merged work stays on the branch " + integration + "; " + target + " was not changed. To deliver it later, merge that branch yourself (git merge " + integration + "), or start a new goal and ask the Marshal to build on it."
 }

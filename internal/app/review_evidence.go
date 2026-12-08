@@ -128,7 +128,14 @@ func (s *MarshalService) pauseUnavailableVerifier(ctx context.Context, runID str
 	}
 	pause := marshal.Pause{Reason: cause.Error(), Resolutions: []string{"inspect the verification error, repair the check output/source or re-review the current goal and plan after a runtime upgrade, then /marshal resume to rerun verification"}, ResumeState: marshal.Verifying, Code: marshal.CodeVerificationStopped, Action: marshal.PauseResume}
 	data := map[string]any{"reason": cause.Error(), "role": "independent-verifier"}
-	if errors.Is(cause, errIndependentVerifierUnavailable) || cause.Error() == "independent verifier is unavailable" || cause.Error() == "verifier is unavailable" {
+	var exhausted *checkerExhaustedError
+	if failed := s.checkFailuresFor(run); !errors.As(cause, &exhausted) && len(failed) > 0 && (errors.Is(cause, errIndependentVerifierUnavailable) || cause.Error() == "independent verifier is unavailable") {
+		exhausted = &checkerExhaustedError{failed: failed, cause: cause}
+	}
+	if exhausted != nil || errors.As(cause, &exhausted) {
+		pause.Reason, pause.Detail, pause.Resolutions = exhaustedCheckerPause(exhausted)
+		data["summary"] = pause.Reason
+	} else if errors.Is(cause, errIndependentVerifierUnavailable) || cause.Error() == "independent verifier is unavailable" || cause.Error() == "verifier is unavailable" {
 		// The person must make an independent checker available; the
 		// exclusions stay in the detail and the recorded event.
 		pause.Reason, pause.Detail = "The final check has no checker: each installed AI tool is limited or cannot take this role.", cause.Error()

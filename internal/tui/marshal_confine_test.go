@@ -202,7 +202,7 @@ func TestGuardSaysTheMarshalChangedFiles(t *testing.T) {
 	if len(told) != 1 || !strings.Contains(told[0], "you changed project files") || !strings.Contains(told[0], "recommend undoing them") || !strings.Contains(strings.ToLower(told[0]), "never recommend keeping") {
 		t.Fatalf("told the Marshal %q", told)
 	}
-	if text := frameText(w, 120, 40); !strings.Contains(text, "changed files: keep or undo them — open the web to decide (w)") {
+	if text := frameText(w, 120, 40); !strings.Contains(text, "changed files: keep or undo them — o decides here · w opens the web") {
 		t.Errorf("From you does not name the changed files:\n%s", text)
 	}
 }

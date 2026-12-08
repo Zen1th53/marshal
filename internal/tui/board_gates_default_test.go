@@ -23,7 +23,7 @@ func TestOwnerGateShowsDraftedPlanAwaitingApproval(t *testing.T) {
 		t.Fatalf("no plan card: %+v", d)
 	}
 	text := frameText(w, 170, 40)
-	if !strings.Contains(lines0(text), "YOUR TURN") || !strings.Contains(text, "open the web to decide (w)") {
+	if !strings.Contains(lines0(text), "YOUR TURN") || !strings.Contains(text, "o decides here · w opens the web") {
 		t.Fatalf("the home does not send the owner to the plan:\n%s", text)
 	}
 

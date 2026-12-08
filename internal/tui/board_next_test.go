@@ -35,7 +35,7 @@ func TestNextCardOnClose(t *testing.T) {
 		t.Fatalf("card built wrong: %+v", c)
 	}
 	// The home's From you names the card and sends the owner to the web.
-	if text := frameText(w, 120, 40); !strings.Contains(text, "the run is done: choose what is next — open the web to decide (w)") {
+	if text := frameText(w, 120, 40); !strings.Contains(text, "the run is done: choose what is next — o decides here · w opens the web") {
 		t.Fatalf("From you does not name the card:\n%s", text)
 	}
 	// The owner closes the card with n; a re-publish of the closed run does

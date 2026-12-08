@@ -182,6 +182,14 @@ func (r *Runtime) independentVerifierProvider(run marshal.Run) (string, error) {
 // independentVerifierChoice is independentVerifierProvider that also
 // reports whether the chosen provider did some of the run's tasks.
 func (r *Runtime) independentVerifierChoice(run marshal.Run) (provider string, workerProvider bool, err error) {
+	return r.independentVerifierChoiceExcluding(run, nil)
+}
+
+// independentVerifierChoiceExcluding also leaves out the providers that
+// already failed to produce a verdict for this run (unusable reports why),
+// unless final-provider names one of them: the owner's explicit choice is
+// honoured and tried again.
+func (r *Runtime) independentVerifierChoiceExcluding(run marshal.Run, unusable func(string) (string, bool)) (provider string, workerProvider bool, err error) {
 	installed := installedMarshalProviders()
 	var workers, available, excluded []string
 	for _, task := range run.Tasks {
@@ -191,6 +199,11 @@ func (r *Runtime) independentVerifierChoice(run marshal.Run) (provider string, w
 		unavailable := ""
 		if reason, limited := r.providerLimited(candidate); limited {
 			unavailable = "limited: " + reason
+		}
+		if unusable != nil && unavailable == "" && run.EffectiveReviewPolicy().Effective().FinalProvider != candidate {
+			if reason, bad := unusable(candidate); bad {
+				unavailable = "cannot check: " + reason
+			}
 		}
 		reasons := marshal.FinalCheckerGaps(candidate, slices.Contains(installed, candidate), !run.Settings.ProviderEnabled(candidate), unavailable, run.EffectiveReviewPolicy())
 		if len(reasons) != 0 {
@@ -216,10 +229,20 @@ func (r *Runtime) independentVerifierChoice(run marshal.Run) (provider string, w
 func (r *Runtime) enabledRoleProviders(ctx context.Context, s *MarshalService) []string {
 	policy := s.projectSettingsSnapshot(ctx, marshal.DefaultSettings())
 	var out []string
+	var refused []string
 	for _, provider := range r.roleProviders() {
 		if policy.ProviderEnabled(provider) {
+			if _, bad := machineCheckFailure(provider); bad {
+				refused = append(refused, provider)
+				continue
+			}
 			out = append(out, provider)
 		}
+	}
+	if len(out) == 0 {
+		// Nothing else is left: a refused provider is tried again rather than
+		// leaving the review with no reviewer at all.
+		return refused
 	}
 	return out
 }
@@ -287,7 +310,10 @@ func (r *Runtime) crossReviewFailover(ctx context.Context, s *MarshalService, ma
 		if err == nil || !providerLimitFallback || r == nil || ctx.Err() != nil || slices.Contains(tried, provider) {
 			return review, provider, err
 		}
-		reason, fault := r.reviewProviderFault(provider, err)
+		reason, machine, fault := r.checkerFault(provider, err)
+		if fault && machine {
+			noteMachineCheckFailure(provider, reason)
+		}
 		if !fault {
 			return review, provider, err
 		}

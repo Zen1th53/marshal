@@ -134,7 +134,13 @@ func requiredVerifierSkeleton(goal model.GoalContract, run marshal.Run, observed
 }
 
 func (r *Runtime) verifyRequiredMarshalIntegration(ctx context.Context, s *MarshalService, id string, run marshal.Run, head string) (verification.Session, verification.Binding, error) {
-	provider, err := r.independentVerifierProvider(run)
+	var provider string
+	var err error
+	if s != nil && s.VerifierProvider != nil {
+		provider, err = s.VerifierProvider(ctx, run)
+	} else {
+		provider, err = r.independentVerifierProvider(run)
+	}
 	if err != nil {
 		return verification.Session{}, verification.Binding{}, err
 	}

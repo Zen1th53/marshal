@@ -2278,16 +2278,15 @@ func (s *MarshalService) VerifyMerged(ctx context.Context, runID string, charge 
 			return verification.Blocked, err
 		}
 	}
-	session, binding, err := s.verifyMarshalIntegration(ctx, runID, run, head)
-	if err != nil {
+	session, binding, captureStage, err := s.verifyWithCheckerFailover(ctx, runID, run, head, s.requiredCanonicalVerification == nil || standaloneManualRun(run))
+	var exhausted *checkerExhaustedError
+	if err != nil && (!captureStage || errors.As(err, &exhausted)) {
 		return verification.Blocked, s.pauseUnavailableVerifier(ctx, runID, run, rev, err)
 	}
-	result := verification.Evaluate(session, binding, s.clock())
-	if result == verification.VerifiedComplete && (s.requiredCanonicalVerification == nil || standaloneManualRun(run)) {
-		if err = s.captureIndependentVerification(ctx, runID, run, head, session); err != nil {
-			return verification.Blocked, err
-		}
+	if err != nil {
+		return verification.Blocked, err
 	}
+	result := verification.Evaluate(session, binding, s.clock())
 	budget, err := s.Charge(ctx, runID, "", "verification", charge)
 	if err != nil {
 		return result, err
@@ -2456,7 +2455,9 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string) (retErr err
 		}
 		receipt = &observed
 	} else {
-		session, binding, err := s.verifyMarshalIntegration(ctx, runID, run, head)
+		// A checker that cannot produce a verdict for a provider-side reason
+		// is set aside for this run and the check moves to the next one.
+		session, binding, _, err := s.verifyWithCheckerFailover(ctx, runID, run, head, s.requiredCanonicalVerification == nil)
 		if err != nil {
 			// Say why: a bare "not verified" hid a context or budget refusal
 			// behind a session that had in fact verified.
@@ -2464,11 +2465,6 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string) (retErr err
 		}
 		if result := verification.Evaluate(session, binding, s.clock()); result != verification.VerifiedComplete {
 			return &closeVerificationError{err: errors.New("integrated result is not verified"), result: result, session: session}
-		}
-		if s.requiredCanonicalVerification == nil {
-			if err = s.captureIndependentVerification(ctx, runID, run, head, session); err != nil {
-				return closeVerificationStage(s.pauseUnavailableVerifier(ctx, runID, run, rev, err))
-			}
 		}
 	}
 	// What moves the target must be exactly the commit that was verified.
