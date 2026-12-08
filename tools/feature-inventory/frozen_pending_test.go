@@ -126,6 +126,14 @@ var frozenPending = []Pending{
 	{ID: "MCP-design-and-memory", Missing: "web", Source: "internal/mcp/server.go", ExistingStub: false, PendingScopeDecision: false},
 	{ID: "MCP-knowledge-and-code-evidence", Missing: "tui", Source: "internal/mcp/knowledge.go", ExistingStub: false, PendingScopeDecision: false},
 	{ID: "MCP-tool-error-diagnostics", Missing: "both", Source: "internal/mcp/tool_error.go", ExistingStub: false, PendingScopeDecision: false},
+	{ID: "L07", Missing: "web", Source: "internal/tui/webboard.go", ExistingStub: false, PendingScopeDecision: true},
+	{ID: "L08", Missing: "both", Source: "internal/marshal/domain.go", ExistingStub: false, PendingScopeDecision: true},
+	{ID: "L09", Missing: "both", Source: "internal/tui/commands_budget.go", ExistingStub: false, PendingScopeDecision: true},
+	{ID: "L10", Missing: "web", Source: "internal/tui/webboard_act.go", ExistingStub: false, PendingScopeDecision: true},
+	{ID: "L11", Missing: "web", Source: "internal/tui/commands_expanded.go", ExistingStub: false, PendingScopeDecision: true},
+	{ID: "L12", Missing: "both", Source: "internal/tui/commands_expanded.go", ExistingStub: false, PendingScopeDecision: true},
+	{ID: "L13", Missing: "both", Source: "internal/tui/commands.go", ExistingStub: false, PendingScopeDecision: true},
+	{ID: "L14", Missing: "both", Source: "internal/tui/marshal_confine.go", ExistingStub: false, PendingScopeDecision: true},
 	// Split by edition in review; the Web surface is absent.
 	{ID: "owner-plan-gate", Missing: "web", Source: "internal/tui/board_gates.go", ExistingStub: false, PendingScopeDecision: false},
 	// Split by edition in review; the Web surface is absent.

@@ -42,9 +42,19 @@ func TestMarshalRoleTurnTimeoutEnv(t *testing.T) {
 func stalledMarshalProvider(t *testing.T) (string, *processcheck.LifetimePipe) {
 	t.Helper()
 	dir := t.TempDir()
-	t.Setenv("CODEX_HOME", t.TempDir())
+	codexHome := t.TempDir()
+	t.Setenv("CODEX_HOME", codexHome)
 	helper := processcheck.NewLifetimePipe(t, "stalled provider helper")
-	t.Setenv("HELPER_LIFETIME_PIPE", helper.Path)
+	// A read-only governed turn can write to Codex session storage.
+	sessions := filepath.Join(codexHome, "sessions")
+	if err := os.Mkdir(sessions, 0700); err != nil {
+		t.Fatal(err)
+	}
+	lifetime := filepath.Join(sessions, "lifetime")
+	if err := os.Rename(helper.Path, lifetime); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HELPER_LIFETIME_PIPE", lifetime)
 	sleep, err := exec.LookPath("sleep")
 	if err != nil {
 		t.Skip("sleep is unavailable")

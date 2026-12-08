@@ -329,6 +329,9 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 	case "/export":
 		return h.handleExport(ctx, parts[1:])
 
+	case "/blind":
+		return h.handleBlind(ctx, parts[1:])
+
 	case "/reinjection":
 		return h.handleReinjection(ctx)
 

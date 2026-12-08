@@ -1145,6 +1145,16 @@ func (h *CommandHandler) handleExport(ctx context.Context, args []string) (strin
 		len(b.UnresolvedItems), b.BundleDigest), nil
 }
 
+// handleBlind handles blind interpretation.
+// handleBlind answers plainly: no blind interpretations are collected in
+// this build, so there is nothing to read back or resolve.
+func (h *CommandHandler) handleBlind(ctx context.Context, args []string) (string, error) {
+	if len(args) > 0 && strings.EqualFold(args[0], "resolve") {
+		return "Blind-interpretation resolution was NOT recorded: blind interpretation is not available in this build.", nil
+	}
+	return "BLIND INTERPRETATION: not available in this build. No interpretations are collected, so state is NOT VERIFIED and there is nothing to resolve.", nil
+}
+
 // handleReinjection handles constraint reinjection digests.
 // handleReinjection reads back, per run of this session, the goal revision
 // and hard constraints the run is bound to and the constraint package digest

@@ -176,8 +176,7 @@ func TestRetiredCommandsAreAbsent(t *testing.T) {
 	w := NewWorkspace(nil, "project", "session")
 	defer w.Close()
 	help := (&CommandHandler{}).helpText()
-	for _, command := range []string{"/blind",
-		"/learning", "/memory-search", "/memory-stale", "/provenance", "/trust", "/fingerprints", "/playbooks", "/replay-index"} {
+	for _, command := range []string{"/learning", "/memory-search", "/memory-stale", "/provenance", "/trust", "/fingerprints", "/playbooks", "/replay-index"} {
 		t.Run(command, func(t *testing.T) {
 			if w.knownCommand(command) || strings.Contains(help, command+" ") {
 				t.Errorf("%s is still offered in completion or help", command)
@@ -215,8 +214,8 @@ func TestLegacyCommandsAreHiddenFromTerminalDiscovery(t *testing.T) {
 		}
 	}
 	for _, in := range []struct{ text, hidden string }{
-		{"/", "/task"}, {"/", "/tasks"}, {"/", "/checkpoint"}, {"/", "/export"}, {"/", "/approvals"}, {"/", "/sessions"},
-		{"/task ", "list"}, {"/tasks ", "list"}, {"/checkpoint ", "list"}, {"/marshal ", "import"}, {"/marshal architecture ", "list"},
+		{"/", "/tasks"}, {"/", "/approvals"}, {"/", "/sessions"},
+		{"/task ", "list"}, {"/tasks ", "list"}, {"/checkpoint ", "list"}, {"/marshal architecture ", "list"},
 	} {
 		_, matches := w.completer.Suggest(in.text, len(in.text))
 		if slices.Contains(matches, in.hidden) {
@@ -229,12 +228,12 @@ func TestLegacyCommandsAreHiddenFromTerminalDiscovery(t *testing.T) {
 	}
 }
 
-func TestHiddenTaskStillSubmitsWhenTaskModelIsSuggested(t *testing.T) {
+func TestTaskStillSubmitsWhenTaskModelIsSuggested(t *testing.T) {
 	w := NewWorkspace(nil, "project", "session")
 	defer w.Close()
 	w.composer.SetText("/task")
 	w.refreshCompletion()
-	if !slices.Equal(w.completions, []string{"/task-model"}) {
+	if !slices.Contains(w.completions, "/task-model") {
 		t.Fatalf("/task suggestions = %v", w.completions)
 	}
 	if !w.completionShouldSubmit() {

@@ -55,6 +55,10 @@ func TestManualOwnerRebuildWithTwoWorkersInReturns(t *testing.T) {
 		t.Fatal(err)
 	}
 	run.Tasks[0].ReturnsByAgent = map[string]int{"other-worker": 1}
+	run.Tasks[0].ReviewDisagreement = &marshal.ReviewDisagreement{
+		Attempt: 1 + run.Tasks[0].EvidenceAttemptBase + taskReturns(run.Tasks[0]),
+		Count:   2,
+	}
 	if err := service.saveMarshalState(ctx, result.RunID, run, rev, nil, nil, 0); err != nil {
 		t.Fatal(err)
 	}
