@@ -53,7 +53,7 @@ func (s *Server) serveArchitecture(w http.ResponseWriter, q *http.Request) {
 		snapshot, err = source.read(q.Context())
 	}
 	if kind == "" && errors.Is(err, projectcontext.ErrReviewPending) {
-		deny(w, http.StatusNotFound, "No architecture has been accepted yet.")
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	if err != nil {

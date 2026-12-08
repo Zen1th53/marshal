@@ -340,6 +340,10 @@ func (s *Server) serveAct(w http.ResponseWriter, q *http.Request) {
 		refuse(w, http.StatusUnauthorized, "Reopen the Board to authenticate.")
 		return
 	}
+	if s.actionsPaused() {
+		refuse(w, http.StatusForbidden, actionsPausedText)
+		return
+	}
 	f, epoch, err := s.currentFrame()
 	if err != nil {
 		refuse(w, http.StatusServiceUnavailable, "The Board frame could not be built.")
@@ -364,6 +368,7 @@ func (s *Server) serveAct(w http.ResponseWriter, q *http.Request) {
 	ctx, cancel := context.WithTimeout(q.Context(), actWait)
 	defer cancel()
 	res := s.sink(ctx, a)
+	s.invalidateFrame()
 	if res.Status == "" {
 		res.Status = "done"
 	}

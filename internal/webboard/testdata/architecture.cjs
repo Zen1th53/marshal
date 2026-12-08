@@ -389,7 +389,7 @@ async function testWorkspaceFreshness() {
   $: node, document: {...document, querySelectorAll: () => []},
   location: {hash:''}, window: {addEventListener(){}}, setTimeout, clearTimeout,
   frame: {top:{run:''}, plan:{accepted:'', stages:[]}, requests:[]},
-  render: f => board.renderArchitecture(f), pending:false, cap: text => text, kv(){}, feedback(){}, refresh: () => Promise.resolve(),
+  render: f => board.renderArchitecture(f), pending:false, cap: text => text, kv(_out, name, value) { if (name === "Revision") board.displayedRevision = value; }, feedback(){}, refresh: () => Promise.resolve(),
   auth: () => ({Authorization:'Bearer test'}),
   boardFetch: (path, options) => new Promise((resolve, reject) => requests.push({path, options, resolve, reject})),
   commandPanel: () => node('architecture-confirm'),
@@ -432,8 +432,8 @@ async function testWorkspaceFreshness() {
  render();
  assert.equal(requests.length, 0, 'the first Home frame must not read Architecture');
  navigate('#architecture');
- await finish(take(), 404);
- assert.equal(notice.textContent, 'No architecture has been accepted yet.');
+ await finish(take(), 204);
+ assert.equal(notice.textContent, 'No project-wide architecture contract has been accepted yet.');
  navigate('#home');
  board.frame.settingsActions = {capabilities:[accepted]};
  render();
@@ -452,13 +452,23 @@ async function testWorkspaceFreshness() {
  accepted.revision = 2;
  render();
  const old = take();
- board.frame.plan.accepted = 'accepted rev 3';
+ accepted.revision = 3;
+ board.frame.plan.accepted = 'accepted rev 99';
  render();
  await finish(take(), 200, snapshot('Latest plan'));
  await finish(old, 200, snapshot('Old revision'));
  assert.equal(notice.textContent, 'Latest plan');
 
- board.frame.decision = {kind:'architecture', revision:'draft:3', nodes:[]};
+ board.frame.plan.stages = [{name:'arch', note:'rev 2', state:'done'}];
+ board.frame.plan.accepted = 'Accepted rev 99';
+ board.frame.architecture = { revision: 4, accepted: true };
+ render();
+ await finish(take(), 204);
+ assert.equal(board.displayedRevision, 'revision 4');
+ assert.match(notice.textContent, /project-wide architecture contract/i);
+
+ board.frame.decision = {kind:'architecture', revision:'draft:5', nodes:[]};
+ board.frame.architecture = { revision: 5, accepted: false };
  render();
  const beforeHistory = take();
  picker.value = 'THEN:2';
@@ -472,6 +482,7 @@ async function testWorkspaceFreshness() {
  assert.equal(node('aw-revision-offer').hidden, true);
 
  delete board.frame.decision;
+ board.frame.architecture.accepted = true;
  render();
  await finish(take(historyPath), 200, snapshot('Selected revision', true));
  for (const op of ['architecture/note.add', 'architecture/finding.status', 'team/architecture.sync']) {

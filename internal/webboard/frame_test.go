@@ -116,7 +116,8 @@ var excluded = map[string]bool{
 
 func TestFrameMapsEveryField(t *testing.T) {
 	pairs := map[reflect.Type]reflect.Type{
-		reflect.TypeOf(vm.Board{}): reflect.TypeOf(Frame{}), reflect.TypeOf(vm.TopBar{}): reflect.TypeOf(TopBar{}),
+		reflect.TypeOf(vm.ArchitectureStatus{}): reflect.TypeOf(vm.ArchitectureStatus{}),
+		reflect.TypeOf(vm.Board{}):              reflect.TypeOf(Frame{}), reflect.TypeOf(vm.TopBar{}): reflect.TypeOf(TopBar{}),
 		reflect.TypeOf(vm.NowLine{}): reflect.TypeOf(NowLine{}), reflect.TypeOf(vm.Marshal{}): reflect.TypeOf(Marshal{}),
 		reflect.TypeOf(vm.Stage{}): reflect.TypeOf(Stage{}), reflect.TypeOf(vm.Plan{}): reflect.TypeOf(Plan{}),
 		reflect.TypeOf(vm.Lane{}): reflect.TypeOf(Lane{}), reflect.TypeOf(vm.Lanes{}): reflect.TypeOf(Lanes{}),

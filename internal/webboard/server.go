@@ -55,19 +55,14 @@ type Server struct {
 	port string
 	// token is the page's bearer secret for the API. It is never in a link,
 	// on a screen or in a file: a page gets it only by spending a link
-	// (POST /api/session). tokenMu guards it, since a reused link rotates it.
+	// (POST /api/session). tokenMu also guards the link and replay state.
 	tokenMu sync.Mutex
 	token   string
-	// links are the one-use secrets of the links handed out and not yet
-	// opened (?t=…): each Link call makes a new one, so two opens are two
-	// links. spent holds the links already used, so a second use of one is
-	// recognised. A link is seen by whatever shows it to the owner (the
-	// footer, the browser opener's argv, the browser's history); spending
-	// it at once makes those copies worthless, and a copy used first by
-	// anything else leaves the owner's page refused, which rotates token and
-	// shuts that page out too.
-	links map[string]bool
-	spent map[string]bool
+	// links holds the unspent link secrets. spent records known used links;
+	// its value says whether the link was spent for the current bearer.
+	links        map[string]bool
+	spent        map[string]bool
+	linkReplayed bool
 	// demo keeps one fixed link that is never spent (the demo only).
 	demo   bool
 	source Source
@@ -300,11 +295,19 @@ func (s *Server) authorized(q *http.Request) bool {
 	return equalSecret(bearer(q), token)
 }
 
-// serveSession is POST /api/session: the page spends the link it was opened
-// with (as its bearer) and gets the API secret. A link works once. A link
-// used again means something other than the owner's page used it first:
-// the API secret is replaced, so every page holding it (that one included)
-// is shut out until the owner opens a new link.
+// actionsPaused keeps a replayed session connected for display while
+// withholding owner actions until a fresh terminal link renews access.
+func (s *Server) actionsPaused() bool {
+	s.tokenMu.Lock()
+	defer s.tokenMu.Unlock()
+	return s.linkReplayed
+}
+
+const actionsPausedText = "A used Board link was refused. Press w in the terminal and open the fresh link to resume actions."
+
+// serveSession trades each link for an API bearer once. A replay cannot
+// establish who spent it first. A fresh link issued after a replay lets the
+// terminal owner recover access and revoke the previous bearer.
 func (s *Server) serveSession(w http.ResponseWriter, q *http.Request) {
 	if !s.originAllowed(q.Header.Get("Origin")) {
 		refuse(w, http.StatusForbidden, "Open the Web Board from its own link.")
@@ -314,8 +317,25 @@ func (s *Server) serveSession(w http.ResponseWriter, q *http.Request) {
 	defer s.actMu.Unlock()
 	presented := bearer(q)
 	s.tokenMu.Lock()
+	fromCurrentSession, used := s.spent[presented]
 	switch {
 	case s.demo && equalSecret(presented, s.token), presented != "" && s.links[presented]:
+		recovering := s.linkReplayed
+		if recovering {
+			fresh, err := randomToken(32)
+			if err != nil {
+				s.tokenMu.Unlock()
+				refuse(w, http.StatusServiceUnavailable, "Could not renew the Board session. Try the link again.")
+				return
+			}
+			s.token = fresh
+			s.linkReplayed = false
+			clear(s.links)
+			for link := range s.spent {
+				s.spent[link] = false
+			}
+			s.previews = nil
+		}
 		if !s.demo {
 			delete(s.links, presented)
 			s.spent[presented] = true
@@ -323,23 +343,30 @@ func (s *Server) serveSession(w http.ResponseWriter, q *http.Request) {
 		}
 		token := s.token
 		s.tokenMu.Unlock()
+		if recovering {
+			s.spend()
+		}
 		writeJSON(w, http.StatusOK, map[string]string{"session": token})
 		return
-	case presented != "" && s.spent[presented]:
-		if fresh, err := randomToken(32); err == nil {
-			s.token = fresh
-			s.previews = nil
+	case used:
+		replayed := fromCurrentSession && !s.linkReplayed
+		if replayed {
+			s.linkReplayed = true
+			clear(s.links)
 		}
 		s.tokenMu.Unlock()
-		s.spend()
-		if access := s.review.Load(); access != nil && access.revoke != nil {
-			access.revoke()
+		if replayed {
+			s.previews = nil
+			s.spend()
+			if access := s.review.Load(); access != nil && access.revoke != nil {
+				access.revoke()
+			}
 		}
 		w.Header().Set("WWW-Authenticate", `Bearer realm="marshal-board"`)
 		writeJSON(w, http.StatusUnauthorized, Result{
 			Status: "refused",
 			Code:   "link-already-used",
-			Text:   "This Board link was already used. Press w in the terminal to get a new link.",
+			Text:   "This Board link was already used. Press w in the terminal and open a fresh link to renew access.",
 		})
 		return
 	}
@@ -403,6 +430,10 @@ func (s *Server) Handler() http.Handler {
 				refuse(w, http.StatusUnauthorized, "Open the link the Board printed. To get a new one-time link press w on the Board, or run /marshal web in the terminal.")
 				return
 			}
+			if s.actionsPaused() {
+				refuse(w, http.StatusForbidden, actionsPausedText)
+				return
+			}
 			s.serveAct(w, q)
 			return
 		}
@@ -439,6 +470,10 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		if q.URL.Path == "/api/architecture/review" {
+			if s.actionsPaused() {
+				deny(w, http.StatusForbidden, actionsPausedText)
+				return
+			}
 			s.serveArchitectureReview(w, q)
 			return
 		}
@@ -563,10 +598,17 @@ func (s *Server) encodeCurrentFrame(epoch uint64) (body, key []byte, err error) 
 		return nil, nil, err
 	}
 	f := FromBoard(b)
+	f.LinkReplayed = s.actionsPaused()
 	f.SettingsActions = s.settingsForFrame()
-	f.Review = s.reviewForFrame()
-	if s.sink != nil {
-		f.Act = s.mint(f, epoch)
+	if f.LinkReplayed {
+		if f.SettingsActions != nil {
+			f.SettingsActions.Capabilities = nil
+		}
+	} else {
+		f.Review = s.reviewForFrame()
+		if s.sink != nil {
+			f.Act = s.mint(f, epoch)
+		}
 	}
 	body, err = encodeFrame(f)
 	if err != nil {
@@ -576,7 +618,7 @@ func (s *Server) encodeCurrentFrame(epoch uint64) (body, key []byte, err error) 
 	// one wakes the stream.
 	b.Now, b.Top.Clock = time.Time{}, time.Time{}
 	kf := FromBoard(b)
-	kf.Act, kf.SettingsActions, kf.Review = f.Act, f.SettingsActions, f.Review
+	kf.Act, kf.SettingsActions, kf.Review, kf.LinkReplayed = f.Act, f.SettingsActions, f.Review, f.LinkReplayed
 	key, err = encodeFrame(kf)
 	return body, key, err
 }

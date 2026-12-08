@@ -51,6 +51,8 @@ type Board struct {
 	Plan    Plan
 	Lanes   Lanes
 	Tasks   []Task
+
+	Architecture *ArchitectureStatus
 	// Waiting is why the run as a whole does not move (a pause, a lease,
 	// admission); nil while it moves.
 	Waiting *Waiting
@@ -75,6 +77,13 @@ type Board struct {
 
 	// MarshalSays is the Marshal chat's last turn to the owner.
 	MarshalSays MarshalSays
+}
+
+// ArchitectureStatus describes the architecture review for the current goal.
+type ArchitectureStatus struct {
+	Revision      int64 `json:"revision"`
+	Accepted      bool  `json:"accepted"`
+	OwnerAccepted bool  `json:"ownerAccepted,omitempty"`
 }
 
 // MarshalSays is the final text of the Marshal's last chat turn: assistant

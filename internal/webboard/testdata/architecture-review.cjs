@@ -11,7 +11,8 @@ const second = { key: '2222222222222222', readOnly: false };
 
 function page({ hash = '#home', search = '', session = 'board-session', refusal } = {}) {
   const nodes = new Map(), requests = [], notices = [], replacements = [], removed = [], decoded = [];
-  const frames = [];
+  const frames = [], timers = new Map();
+  let timerID = 0;
   const location = { hash, search };
   const cloneFrame = () => {
     const attrs = new Map();
@@ -48,6 +49,8 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
   };
   const context = vm.createContext({
     $: node, location, URLSearchParams, performance,
+    setTimeout: fn => { timers.set(++timerID, fn); return timerID; },
+    clearTimeout: id => timers.delete(id),
     atob: input => { decoded.push(input); return atob(input); },
     document: { querySelectorAll: () => [], body: { classList: { toggle() {} } } },
     history: { replaceState(_, __, url) {
@@ -63,7 +66,7 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
       assert.equal(options.headers.Authorization, 'Bearer fresh');
       return { ok: !refusal, json: async () => refusal || { session } };
     },
-    feedback: (_, text) => notices.push(text),
+    feedback: (_, text) => notices.push(text), refresh: async () => {},
     toneClass: tone => tone, downAt: 0, lastOK: null,
     show: (id, on) => { node(id).hidden = !on; },
     setText: (id, text) => { node(id).textContent = text; },
@@ -96,6 +99,7 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
   const tick = () => new Promise(resolve => setImmediate(resolve));
   return {
     location, requests, notices, replacements, removed, decoded,
+    runTimers() { for (const [id, fn] of [...timers]) { timers.delete(id); fn(); } },
     offline: node('offline'), live: node('t-live'),
     panel: node('ar-review'), note: node('ar-review-note'), loading: node('ar-review-loading'), frames,
     get iframe() { return node('ar-review-frame'); },
@@ -352,4 +356,14 @@ test('the hosted handoff requires a successful link spend and yields to a Board 
     unsafe.render();
     assert.equal(unsafe.panel.hidden, true);
   }
+});
+
+test('one transient review lookup failure recovers on a quiet Board without a reload', async () => {
+  const p = page({ hash: '#architecture' });
+  p.render(first);
+  await p.fail();
+  p.runTimers();
+  await new Promise(resolve => setImmediate(resolve));
+  await p.answer(ok(first));
+  assert.equal(p.iframe.attrs.get('src'), address + '&layout=roomy');
 });

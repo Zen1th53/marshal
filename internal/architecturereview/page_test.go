@@ -194,3 +194,15 @@ func TestPageLabelsExtractedAndStatedText(t *testing.T) {
 		}
 	}
 }
+
+func TestPageEditorActionsStayOutsideScrollingContent(t *testing.T) {
+	for _, want := range []string{
+		`id="editor-body"`,
+		`id="editor-actions"><button id="submit"`,
+		`#editor-body{min-height:0;overflow:auto`,
+	} {
+		if !strings.Contains(reviewHTML, want) {
+			t.Errorf("review editor needs %s to keep Submit visible", want)
+		}
+	}
+}

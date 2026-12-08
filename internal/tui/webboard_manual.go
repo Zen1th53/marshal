@@ -179,8 +179,12 @@ func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.Setting
 			if i.Op == "manual/architecture" && goal.ID != "" && err == nil {
 				code = "manual-architecture-ready"
 			}
+			text = RedactContent(text, w.GetUIState().KnownSecrets)
+			if i.TargetKind != "run" && text != "" {
+				w.RecordActivity(firstLine(text))
+			}
 			_ = st.FinishWebRequest(context.WithoutCancel(ctx), i, store.WebReceipt{RequestID: i.RequestID, Status: status,
-				Code: code, Revision: i.Revision, Result: RedactContent(text, w.GetUIState().KnownSecrets)})
+				Code: code, Revision: i.Revision, Result: text})
 			w.requestRepaint()
 		}) {
 			webMessagesInFlight.Delete(i.RequestID)

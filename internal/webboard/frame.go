@@ -32,7 +32,9 @@ type Frame struct {
 	SettingsActions *SettingsState `json:"settingsActions,omitempty"`
 	// Review is the architecture review the Architecture section embeds:
 	// its key and read-only flag, never its address. Absent when none is live.
-	Review *ReviewInfo `json:"review,omitempty"`
+	Review       *ReviewInfo            `json:"review,omitempty"`
+	LinkReplayed bool                   `json:"linkReplayed,omitempty"`
+	Architecture *vm.ArchitectureStatus `json:"architecture,omitempty"`
 
 	LastRun bool     `json:"lastRun"`
 	V       int      `json:"v"`
@@ -585,8 +587,9 @@ func limits(in []vm.ProviderLimits) []ProviderLimits {
 // an empty list, never null.
 func FromBoard(b vm.Board) Frame {
 	f := Frame{
-		Settings: b.Settings,
-		LastRun:  b.LastRun, V: Version, Screen: string(b.Screen), Now: stamp(b.Now),
+		Settings:     b.Settings,
+		Architecture: b.Architecture,
+		LastRun:      b.LastRun, V: Version, Screen: string(b.Screen), Now: stamp(b.Now),
 		Top: TopBar{WorkMode: b.Top.WorkMode, ChooseWorkMode: b.Top.ChooseWorkMode, Version: b.Top.Version, Project: b.Top.Project, Run: b.Top.Run, State: b.Top.State, StateTone: string(b.Top.StateTone),
 			Workers: b.Top.Workers, Inbox: b.Top.Inbox, Clock: stamp(b.Top.Clock)},
 		NowLine: NowLine{Marshal: b.NowLine.Marshal, Work: b.NowLine.Work, FromYou: b.NowLine.FromYou, FromYouOK: b.NowLine.FromYouOK, ChatAsked: b.NowLine.ChatAsked},
