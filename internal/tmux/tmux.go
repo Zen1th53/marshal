@@ -240,20 +240,6 @@ func CurrentPaneID(ctx context.Context) (string, error) {
 	return "", errors.New("TMUX_PANE is not set: this terminal's pane is unknown")
 }
 
-// CurrentWindowID returns the unique tmux window identifier (e.g. @0) of the
-// calling terminal's window (TMUX_PANE).
-func CurrentWindowID(ctx context.Context) (string, error) {
-	pane, err := CurrentPaneID(ctx)
-	if err != nil {
-		return "", err
-	}
-	out, err := RunCommand(ctx, "display-message", "-p", "-t", pane, "#{window_id}")
-	if err != nil {
-		return "", err
-	}
-	return strings.TrimSpace(string(out)), nil
-}
-
 // DetectInstallCommand returns a one-line install command for tmux on the
 // detected OS distribution.
 func DetectInstallCommand() string { return InstallCommandFor("tmux") }
@@ -765,19 +751,6 @@ func respawnWindowIn(ctx context.Context, target, workDir string, env, command [
 		return runPreparedWindowCommand(ctx, args, InDir(workDir, command))
 	}
 	return runWindowCommand(ctx, args, workDir, command, nil)
-}
-
-// RespawnPane restarts the process in a pane without changing the
-// session's current window; respawn-window would select it.
-func RespawnPane(ctx context.Context, target string, command []string) error {
-	if err := requireTarget(target); err != nil {
-		return err
-	}
-	args := []string{"respawn-pane", "-k", "-t", target}
-	if len(command) > 0 {
-		command = append([]string{"env"}, command...)
-	}
-	return runWindowCommand(ctx, args, "", command, nil)
 }
 
 // RespawnWindow reactivates a window in which the command has exited.
@@ -1428,19 +1401,6 @@ func PanePIDAndPGID(ctx context.Context, target string) (pid, pgid int, err erro
 		return p, pg, nil
 	}
 	return 0, 0, fmt.Errorf("invalid pane PID %q", pStr)
-}
-
-// KillProcessGroup terminates the process group and process cleanly with SIGTERM then SIGKILL.
-func KillProcessGroup(pid, pgid int) {
-	if pgid > 1 {
-		_ = syscall.Kill(-pgid, syscall.SIGTERM)
-		time.Sleep(20 * time.Millisecond)
-		_ = syscall.Kill(-pgid, syscall.SIGKILL)
-	} else if pid > 1 {
-		_ = syscall.Kill(pid, syscall.SIGTERM)
-		time.Sleep(20 * time.Millisecond)
-		_ = syscall.Kill(pid, syscall.SIGKILL)
-	}
 }
 
 // PaneInfo holds metadata for a discovered tmux pane.
