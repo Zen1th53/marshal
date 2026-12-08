@@ -3,23 +3,12 @@ package app
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/projectid"
 )
-
-// This file decides whether the project state found on disk belongs to the
-// project actually present.
-//
-// The check it replaces compared the stored repository path against the
-// current one and treated any difference as a conflict. That made a moved
-// project permanently unopenable — and moving a project is ordinary, whereas
-// the thing genuinely worth refusing is a *different* repository having
-// arrived at a path a previous project used to occupy. Comparing paths gets
-// both cases exactly backwards.
 
 // ErrProjectIdentity marks a refused project location, which needs an owner action.
 var ErrProjectIdentity = errors.New("project identity could not be confirmed")
@@ -38,19 +27,18 @@ type ProjectAdmission struct {
 	// Verdict says how the observed repository relates to the recorded one.
 	Verdict projectid.Verdict
 	// Admitted reports whether the runtime may use the state found here.
-	Admitted bool
-	// Rebound reports that the project moved and its binding was updated.
-	Rebound bool
+	Admitted    bool
+	needsRebind bool
+	copied      bool
 	// Reason is user-safe.
 	Reason string
 }
 
 // admitProject decides whether the state in a project directory may be used.
 //
-// It is deliberately permissive about location and strict about identity: a
-// project that moved is admitted and rebound, while a directory holding a
-// different repository's state is refused even though the path is unchanged.
-func admitProject(ctx context.Context, layout project.Layout, stored model.Project) (ProjectAdmission, error) {
+// A location change requires confirmation. Repository evidence determines
+// whether the state is eligible for adoption.
+func admitProject(ctx context.Context, layout project.Layout, stored model.Project, confirmed bool) ProjectAdmission {
 	resolution := projectid.Resolve(ctx, nil, layout.Root, layout.RuntimeDir)
 
 	// A project predating identity binding has no binding to check. Its state
@@ -63,7 +51,7 @@ func admitProject(ctx context.Context, layout project.Layout, stored model.Proje
 			return ProjectAdmission{
 				Verdict: projectid.VerdictUnverifiable,
 				Reason:  "This project was set up at a different location and has no identity record to confirm it is the same one.",
-			}, nil
+			}
 		}
 		binding, err := projectid.Adopt(ctx, nil, layout.Root, layout.RuntimeDir)
 		if err != nil {
@@ -74,36 +62,35 @@ func admitProject(ctx context.Context, layout project.Layout, stored model.Proje
 				Admitted: true,
 				Verdict:  projectid.VerdictUnverifiable,
 				Reason:   "This project is in use but its identity could not be recorded.",
-			}, nil
+			}
 		}
 		return ProjectAdmission{
 			Identity: binding.ID, Admitted: true, Verdict: projectid.VerdictSame,
 			Reason: "This project is ready.",
-		}, nil
+		}
 	}
 
 	admission := ProjectAdmission{
-		Identity: resolution.ID,
-		Verdict:  resolution.Comparison.Verdict,
-		Admitted: resolution.AdoptExisting,
-		Reason:   resolution.Reason,
+		Identity:    resolution.ID,
+		Verdict:     resolution.Comparison.Verdict,
+		Admitted:    resolution.AdoptExisting,
+		Reason:      resolution.Reason,
+		needsRebind: resolution.NeedsRebind || resolution.Copied,
+		copied:      resolution.Copied,
 	}
-	if !admission.Admitted {
-		if resolution.Copied {
-			admission.Reason += " " + projectid.CopyRemedy
+	if admission.needsRebind {
+		binding, found := projectid.LoadBinding(layout.RuntimeDir)
+		admission.Admitted = confirmed && found
+		admission.Identity = binding.ID
+		if !admission.Admitted {
+			remedy := projectid.MoveRemedy
+			if resolution.Copied {
+				remedy = projectid.CopyRemedy
+			}
+			admission.Reason += " " + remedy
 		}
-		return admission, nil
 	}
-
-	// A moved project is rebound so the recorded location catches up. The
-	// identity is unchanged; only where it was last seen is updated.
-	if resolution.NeedsRebind {
-		if _, err := projectid.Adopt(ctx, nil, layout.Root, layout.RuntimeDir); err != nil {
-			return admission, fmt.Errorf("record the project's new location: %w", err)
-		}
-		admission.Rebound = true
-	}
-	return admission, nil
+	return admission
 }
 
 // ProjectIdentity returns the runtime's canonical project identity.

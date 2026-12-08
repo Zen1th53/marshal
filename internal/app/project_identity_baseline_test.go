@@ -43,6 +43,12 @@ func TestMovedProjectOpensAndKeepsItsIdentity(t *testing.T) {
 		t.Skipf("cannot move the project in this environment: %v", err)
 	}
 
+	if _, err := Open(ctx, moved); err == nil || !strings.Contains(err.Error(), "marshal state adopt") {
+		t.Fatalf("expected confirmation before opening moved project: %v", err)
+	}
+	if err := AdoptProject(ctx, moved); err != nil {
+		t.Fatal(err)
+	}
 	movedRuntime, err := Open(ctx, moved)
 	if err != nil {
 		t.Fatalf("a moved project could not be opened: %v", err)

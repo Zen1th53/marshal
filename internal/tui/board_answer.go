@@ -180,7 +180,14 @@ func (v boardVisual) answerOverlay(text string, isError bool, w, h, scroll int) 
 		}
 	} else {
 		for _, l := range strings.Split(strings.TrimRight(text, "\n"), "\n") {
-			lines = append(lines, " "+cleanBoard(strings.ReplaceAll(l, "\t", "    ")))
+			l = cleanBoard(strings.ReplaceAll(l, "\t", "    "))
+			if isError && VisibleLen(l)+1 > inner {
+				for _, line := range wrapBoardDetail(l, max(1, inner-1)) {
+					lines = append(lines, " "+line)
+				}
+				continue
+			}
+			lines = append(lines, " "+l)
 		}
 		if isError {
 			title = v.fg("failed", title)

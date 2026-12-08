@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/Zen1th53/marshal/internal/processgroup"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"io"
 	"os"
@@ -668,17 +669,24 @@ func AttachSessionContext(ctx context.Context, session string, stdin io.Reader, 
 		return err
 	}
 	cmd := exec.CommandContext(ctx, bin, "attach-session", "-d", "-t", ExactSession(session))
-	cmd.WaitDelay = 100 * time.Millisecond
 	if os.Getenv("TMUX_TMPDIR") == "" {
 		tmpDir := filepath.Join(os.TempDir(), fmt.Sprintf(statepath.Name+"-tmux-%d", os.Getuid()))
 		_ = os.MkdirAll(tmpDir, 0o700)
 		cmd.Env = append(os.Environ(), "TMUX_TMPDIR="+tmpDir)
 	}
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	return runAttach(cmd, stdin, stdout, stderr)
+}
+
+func runAttach(cmd *exec.Cmd, stdin io.Reader, stdout, stderr io.Writer) error {
+	// -d detaches any clients already on this exact session. The lifeline
+	// keeps the new foreground client tied to the wrapper even on SIGKILL.
 	cmd.WaitDelay = 500 * time.Millisecond
-	cmd.Stdin = stdin
-	cmd.Stdout = stdout
-	cmd.Stderr = stderr
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
+	releaseParent, err := processgroup.WrapParent(cmd, false)
+	if err != nil {
+		return err
+	}
+	defer releaseParent()
 	return cmd.Run()
 }
 

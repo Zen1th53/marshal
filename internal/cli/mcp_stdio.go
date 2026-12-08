@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
@@ -57,6 +58,13 @@ func (c command) handleMCPServeStdio(ctx context.Context, args []string) (bool, 
 		root = c.root
 	}
 
+	// A provider can give its MCP child a separate process group. Bound its
+	// lifetime even while startup, a request or a pipe read is still blocked.
+	if *role == "marshal" && c.stdin == os.Stdin && c.stdout == os.Stdout {
+		var stop func()
+		ctx, stop = watchLifeline(ctx, nil, os.Getppid, 100*time.Millisecond, 500*time.Millisecond, func() { os.Exit(1) })
+		defer stop()
+	}
 	startupCtx, cancelStartup := context.WithTimeout(ctx, stdioMCPStartupTimeout)
 	defer cancelStartup()
 	runtime, err := c.openStdioMCPRuntime(startupCtx, root, *role)

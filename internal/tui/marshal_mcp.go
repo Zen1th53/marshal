@@ -505,11 +505,7 @@ func antigravityWorkspaceMCPConfig(root string) ([]byte, error) {
 	if resolved, err := filepath.EvalSymlinks(binary); err == nil {
 		binary = resolved
 	}
-	data, err := json.MarshalIndent(map[string]any{"mcpServers": map[string]any{"marshal": map[string]any{
-		"command": binary,
-		"args":    marshalMCPServerArgs(root, "marshal", ""),
-	}}}, "", "  ")
-	return append(data, '\n'), err
+	return sessionmcp.WorkspaceConfig(binary, root)
 }
 
 // writeAntigravityWorkspaceMCP creates root/.agents/mcp_config.json naming
@@ -518,7 +514,7 @@ func antigravityWorkspaceMCPConfig(root string) ([]byte, error) {
 // (created now, or by another MARSHAL session); a file the person owns is
 // neither and is never touched.
 func writeAntigravityWorkspaceMCP(root string) (path string, created, ours bool, err error) {
-	path = filepath.Join(root, ".agents", "mcp_config.json")
+	path = sessionmcp.WorkspaceConfigPath(root)
 	data, err := antigravityWorkspaceMCPConfig(root)
 	if err != nil {
 		return "", false, false, err

@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/statepath"
@@ -154,8 +153,5 @@ func AttachSessionOnServer(ctx context.Context, socket, session string, stdin io
 	if err != nil {
 		return err
 	}
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-	cmd.WaitDelay = 500 * time.Millisecond
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
-	return cmd.Run()
+	return runAttach(cmd, stdin, stdout, stderr)
 }

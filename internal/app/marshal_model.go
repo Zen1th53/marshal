@@ -22,6 +22,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
+	"github.com/Zen1th53/marshal/internal/processgroup"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/projectknowledge"
@@ -249,8 +250,6 @@ func (m *MarshalCLI) turn(ctx context.Context, prompt, schema string, out any) e
 	cmdCtx, cancelTurn := context.WithTimeoutCause(ctx, timeout, errMarshalTurnDeadline)
 	defer cancelTurn()
 	cmd := exec.CommandContext(cmdCtx, binary, args...)
-	detachControllingTerminal(cmd)
-	killProviderGroupOnCancel(cmd)
 	// A helper that inherited the output pipe must not keep Output waiting
 	// after the provider itself is gone.
 	cmd.WaitDelay = 5 * time.Second
@@ -273,6 +272,11 @@ func (m *MarshalCLI) turn(ctx context.Context, prompt, schema string, out any) e
 		return err
 	}
 	defer cleanup()
+	releaseParent, err := processgroup.WrapParent(cmd, true)
+	if err != nil {
+		return err
+	}
+	defer releaseParent()
 	data, err := cmd.Output()
 	timedOut := err != nil && errors.Is(context.Cause(cmdCtx), errMarshalTurnDeadline)
 	if !timedOut && errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil && cmd.ProcessState.Success() {

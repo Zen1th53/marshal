@@ -104,6 +104,10 @@ func plainCommandError(line string, err error) string {
 		return c + " didn't work: something changed at the same moment. Try again."
 	case errors.Is(err, model.ErrApprovalRequired):
 		return c + " needs your approval first. Look at the inbox on the Board."
+	case c == "/marshal" && errors.Is(err, model.ErrUnauthorized):
+		return "Marshal could not verify your permission to control this project. Restart Marshal from the project folder, or use the Board that already owns it."
+	case c == "/marshal" && errors.Is(err, model.ErrPolicyDenied):
+		return "The project policy does not allow this Marshal command. Check the project policy or use a command listed by /marshal help."
 	case errors.Is(err, model.ErrPolicyDenied), errors.Is(err, model.ErrUnauthorized):
 		return c + " isn't allowed here."
 	case errors.Is(err, model.ErrUnavailable), errors.Is(err, errNoRuntime):
