@@ -1805,6 +1805,8 @@
     }
     show("ar-review", !!url);
     setText("ar-review-note", note || "");
+    // Give the review the whole window: bring its frame to the top of the page.
+    if (url && viewport.scrollIntoView) viewport.scrollIntoView({ block: "start" });
   }
 
   function renderReview(f) {
