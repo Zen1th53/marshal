@@ -1020,10 +1020,10 @@ func readyPageLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 			}
 			if c.Tag != "" {
 				last := rows[len(rows)-1]
-				if tag := v.fg("dim", c.Tag); VisibleLen(last)+2+VisibleLen(c.Tag) <= w {
-					rows[len(rows)-1] = last + "  " + tag
+				if tag := v.fg("dim", " · "+c.Tag); VisibleLen(last)+VisibleLen(c.Tag)+3 <= w {
+					rows[len(rows)-1] = last + tag
 				} else {
-					rows = append(rows, strings.Repeat(" ", headW)+tag)
+					rows = append(rows, strings.Repeat(" ", headW)+v.fg("dim", c.Tag))
 				}
 			}
 			return rows
