@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -68,28 +69,17 @@ func TestResumeVerificationPauseAndBudgetRefusal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run.Budget.Tokens.Plan = 1
+
+	run.Budget.WallTime.Plan = 1
 	if err = s.save(t.Context(), "run", run, rev); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.Charge(t.Context(), "run", "", "verification", knownCharge()); err != nil {
+	if _, err = s.Charge(t.Context(), "run", "", "verification", marshal.Charge{WallTime: 2 * time.Second}); err != nil {
 		t.Fatal(err)
 	}
 	run, err = s.Resume(t.Context(), "run")
-	if err == nil || !strings.Contains(err.Error(), "usage unknown: tokens") || run.State != marshal.AwaitingUser {
-		t.Fatalf("budget resume: %s %v", run.State, err)
-	}
-	// A run with known usage reports the actual exceeded resource instead.
-	known, _ := marshalFixture(t, 1)
-	if _, err = known.StartPlanning(t.Context(), "known", "write", marshal.Budget{Tokens: marshal.Ceiling{Plan: 1}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = known.Charge(t.Context(), "known", "", "planning", marshal.Charge{Tokens: marshal.Amount{Value: 2, Known: true}, Money: marshal.Amount{Known: true}}); err != nil {
-		t.Fatal(err)
-	}
-	blocked, err := known.Resume(t.Context(), "known")
-	if err == nil || !strings.Contains(err.Error(), "plan budget exceeded: tokens") || blocked.State != marshal.AwaitingUser {
-		t.Fatalf("known budget resume: %s %v", blocked.State, err)
+	if err == nil || !strings.Contains(err.Error(), "plan budget exceeded: wall_time") || run.State != marshal.AwaitingUser {
+		t.Fatalf("wall-time budget resume: %s %v", run.State, err)
 	}
 }
 

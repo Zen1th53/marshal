@@ -123,7 +123,7 @@ func testBrowserAcceptOnContractBuiltReview(t *testing.T, manual bool) {
 	var link string
 	if manual {
 		enableManualPlanningForTest(t, w)
-		if _, err := w.ExecuteCommand(t.Context(), "/goal create Describe the greeting"); err != nil {
+		if _, err := w.manualPlanningCommand(t.Context(), "goal", "Describe the greeting", nil); err != nil {
 			t.Fatal(err)
 		}
 		opened := make(chan string, 1)

@@ -24,7 +24,6 @@ type UIState struct {
 	ReadinessBlocker   string
 	ProjectID          string
 	SessionID          string
-	SessionMode        string // "manual", "auto", "ULTRA"
 	UltraEntitled      bool
 	UltraExecution     bool
 	Goal               model.GoalContract
@@ -35,10 +34,8 @@ type UIState struct {
 	Claims             []model.Claim
 	RecentMessages     []model.AgentMessage
 	BudgetConsumed     model.ConsumedBudget
-	BudgetLimits       model.BudgetLimit
 	ActiveQuestion     string
 	ActiveBlocker      string
-	RouteExplanation   string
 	GitStatus          GitStatusResult
 	ActiveToolCard     *ToolExecutionCard
 	KnownSecrets       []string
@@ -101,13 +98,6 @@ func RenderStyledScreen(s UIState, th *Theme, width int) string {
 
 	// 1. TOP DYNAMIC STATUS BAR
 	// ╭─ MARSHAL ─ marshal ─ ULTRA ─ VERIFYING ────────── main · 123d960 · clean ─╮
-	mode := strings.ToUpper(s.SessionMode)
-	if mode == "" {
-		mode = "MANUAL"
-	}
-	if mode == "ULTRA" && !ultraActive(s) {
-		mode = "STANDARD"
-	}
 	state := string(s.UnderstandingState)
 	if state == "" {
 		state = "NEEDS_INPUT"
@@ -130,12 +120,10 @@ func RenderStyledScreen(s UIState, th *Theme, width int) string {
 		gitText = fmt.Sprintf("%s · %s · %s", s.GitStatus.Branch, s.GitStatus.Commit, cleanText)
 	}
 
-	headerLeft := fmt.Sprintf(" %s %s %s %s %s %s %s ",
+	headerLeft := fmt.Sprintf(" %s %s %s %s %s ",
 		th.Colorize(th.Marshal, fmt.Sprintf("Marshal %s CONTROL PLANE%s", BuildVersion, edition)),
 		th.BoxHoriz,
 		proj,
-		th.BoxHoriz,
-		th.Colorize(th.Ultra, fmt.Sprintf("[%s]", mode)),
 		th.BoxHoriz,
 		th.Colorize(th.Success, state),
 	)
@@ -217,7 +205,7 @@ func RenderStyledScreen(s UIState, th *Theme, width int) string {
 	// 2. ACTIVE GOAL & CONSTRAINTS
 	outcome := s.Goal.DesiredOutcome
 	if outcome == "" {
-		outcome = "(No active goal defined. Use /goal <desired outcome> to initialize)"
+		outcome = "(No active goal. Use the Board to start work.)"
 	}
 	goalLine := fmt.Sprintf(" %s %s",
 		th.Colorize(th.Bold, fmt.Sprintf("GOAL [v%d]:", s.Goal.Revision)),
@@ -357,18 +345,6 @@ func RenderStyledScreen(s UIState, th *Theme, width int) string {
 	}
 
 	// 7. ROUTING / ULTRA EXPLANATION (if present)
-	if s.RouteExplanation != "" {
-		b.WriteString(fmt.Sprintf("%s%s%s\n",
-			th.BoxTRight,
-			strings.Repeat(th.BoxHoriz, width-2),
-			th.BoxTLeft,
-		))
-		ultraText := fmt.Sprintf(" %s: %s",
-			th.Colorize(th.Ultra, "ULTRA ROUTE"),
-			RedactContent(Truncate(s.RouteExplanation, width-18), s.KnownSecrets),
-		)
-		b.WriteString(fmt.Sprintf("%s %s%s\n", th.BoxVert, PadCell(ultraText, width-3), th.BoxVert))
-	}
 
 	// 8. FOOTER: Keybindings help
 	footerShortcuts := " [Ctrl+K] Palette  [Tab] Complete  [d] Diff  [/] Commands  [@] Agents  [?] Help "

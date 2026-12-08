@@ -26,7 +26,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/authz"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/model"
-	"github.com/Zen1th53/marshal/internal/optimization"
 	"github.com/Zen1th53/marshal/internal/resources"
 	"github.com/Zen1th53/marshal/internal/verification"
 	"github.com/Zen1th53/marshal/internal/viewdata"
@@ -108,9 +107,6 @@ type ControlAuthority interface {
 	Checkpoints(ctx context.Context) ([]execution.CheckpointRecord, error)
 	// Rollback restores a checkpoint.
 	Rollback(ctx context.Context, checkpointID string) (execution.CheckpointRecord, error)
-	ActiveCanaries(ctx context.Context) ([]optimization.Canary, error)
-	Canary(ctx context.Context, canaryID string) (optimization.Canary, error)
-	RollbackCanary(ctx context.Context, canaryID, reason string) (optimization.Canary, error)
 
 	// --- Work: Process 03 and 04 ---
 
@@ -196,10 +192,6 @@ type ControlAuthority interface {
 	// creates entitlement"), so the authority writes the workspace's own state
 	// rather than a copy held here. Neither grants any entitlement.
 
-	// SetAutonomyMode records the session's autonomy preference.
-	SetAutonomyMode(ctx context.Context, mode string) error
-	// AutonomyMode reads the mode back, so a change can prove itself.
-	AutonomyMode(ctx context.Context) (string, error)
 	// SetULTRAExecutionPreference records the ULTRA execution preference. It
 	// is not an authority: with no entitlement it changes nothing.
 	SetULTRAExecutionPreference(ctx context.Context, enabled bool) error

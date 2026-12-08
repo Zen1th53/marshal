@@ -87,12 +87,12 @@ func TestSettingsDefaultsAndEnums(t *testing.T) {
 		t.Fatal("mode")
 	}
 }
-func TestBudgetUnknownAndCeilings(t *testing.T) {
+func TestBudgetIgnoresHistoricalTokenAndMoneyCeilings(t *testing.T) {
 	b := Budget{Tokens: Ceiling{10, 20}, WallTime: Ceiling{10, 20}, Money: Ceiling{10, 20}}
 	task := Charge{Tokens: Amount{Known: false}, WallTime: 11 * time.Second, Money: Amount{11, true}}
 	plan := Charge{Tokens: Amount{21, true}, WallTime: 21 * time.Second, Money: Amount{21, true}}
 	r := CheckBudget(b, task, plan)
-	if !slices.Contains(r.Unknown, "tokens") || slices.Contains(r.TaskExceeded, "tokens") || !slices.Contains(r.PlanExceeded, "tokens") || len(r.TaskExceeded) != 2 || len(r.PlanExceeded) != 3 {
+	if !slices.Equal(r.TaskExceeded, []string{"wall_time"}) || !slices.Equal(r.PlanExceeded, []string{"wall_time"}) {
 		t.Fatal(r)
 	}
 }

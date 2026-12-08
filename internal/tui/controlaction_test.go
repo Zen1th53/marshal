@@ -18,7 +18,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/authz"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/model"
-	"github.com/Zen1th53/marshal/internal/optimization"
 	"github.com/Zen1th53/marshal/internal/resources"
 	"github.com/Zen1th53/marshal/internal/verification"
 )
@@ -384,18 +383,6 @@ func (f *fakeAuthority) Rollback(_ context.Context, id string) (execution.Checkp
 	return execution.CheckpointRecord{}, fmt.Errorf("checkpoint %s not found", id)
 }
 
-func (f *fakeAuthority) ActiveCanaries(context.Context) ([]optimization.Canary, error) {
-	return nil, nil
-}
-
-func (f *fakeAuthority) Canary(context.Context, string) (optimization.Canary, error) {
-	return optimization.Canary{}, optimization.ErrNotFound
-}
-
-func (f *fakeAuthority) RollbackCanary(context.Context, string, string) (optimization.Canary, error) {
-	return optimization.Canary{}, optimization.ErrNotFound
-}
-
 // The mode preferences the workspace owns. The fake records them so a test can
 // assert the change actually reached a store outside the Control layer.
 // The Work boundaries. Each enforces the same contract the canonical service
@@ -646,23 +633,6 @@ func (f *fakeAuthority) GCArtifacts(_ context.Context, dryRun bool) (int, error)
 	removed := f.eligibleArtifacts
 	f.eligibleArtifacts = 0
 	return removed, nil
-}
-
-func (f *fakeAuthority) SetAutonomyMode(_ context.Context, mode string) error {
-	atomic.AddInt32(&f.modeWrites, 1)
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.modeErr != nil {
-		return f.modeErr
-	}
-	f.autonomyMode = mode
-	return nil
-}
-
-func (f *fakeAuthority) AutonomyMode(context.Context) (string, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.autonomyMode, nil
 }
 
 func (f *fakeAuthority) SetULTRAExecutionPreference(_ context.Context, enabled bool) error {

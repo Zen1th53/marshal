@@ -169,7 +169,7 @@ func (w *Workspace) runManualPlanning(ctx context.Context, stage, text, sessionI
 			return "", plainSentence("Describe the work with /marshal tasks <request> to save a goal and draft its tasks.", nil)
 		}
 		if text == "" || stage == "tasks" && !fromChat && !marshal.ManualSafeguardsOptional {
-			return "", errors.New("create a goal with /goal create <outcome> first")
+			return "", errors.New("save a goal from the Web Board or use /marshal plan <outcome> first")
 		}
 		if goalID == "" {
 			goalID = "GOAL-" + uuid.NewString()
@@ -189,7 +189,7 @@ func (w *Workspace) runManualPlanning(ctx context.Context, stage, text, sessionI
 			return "Goal saved. Use /marshal plan to draft requirements and design.", nil
 		}
 	} else if !fromChat && stage != "tasks" && text != "" && text != goal.DesiredOutcome && text != goal.OriginalRequest {
-		return "", errors.New("the command is bound to the active goal; use /goal edit to change it")
+		return "", errors.New("the command is bound to the active goal")
 	}
 
 	m := w.marshalSession()
@@ -694,4 +694,29 @@ func pickTaskRun(runs map[string]marshal.Run, current, task string) (string, boo
 		}
 	}
 	return found, found != ""
+}
+
+func (w *Workspace) executeManualCancellation(ctx context.Context, goal model.GoalContract, key, reason string) (string, error) {
+	current, err := w.manualGoal(ctx)
+	if errors.Is(err, model.ErrGoalNotFound) {
+		return "", model.ErrGoalConflict
+	}
+	if err != nil {
+		return "", err
+	}
+	if current.ID != goal.ID || current.Revision != goal.Revision || current.SessionID != goal.SessionID {
+		return "", model.ErrGoalConflict
+	}
+	result, err := w.runtime.CommandCancelGoal(ctx, app.CommandEnvelope{
+		ProjectID: goal.ProjectID, SessionID: goal.SessionID, TargetID: goal.ID,
+		ExpectedVersion: goal.Revision, IdempotencyKey: key,
+	}, reason)
+	if err != nil {
+		return "", err
+	}
+	w.mu.Lock()
+	w.state.Goal = result.Goal
+	w.mu.Unlock()
+	w.requestRepaint()
+	return "The goal was cancelled.", nil
 }

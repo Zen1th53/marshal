@@ -3,7 +3,6 @@
 package tui
 
 import (
-	"context"
 	"os"
 	"strings"
 	"testing"
@@ -74,19 +73,5 @@ func TestEvidenceDetailChecksBytesAndListsEveryLink(t *testing.T) {
 	out, _ = h.handleEvidence(ctx, "EV-nowhere")
 	if !strings.Contains(out, "NOT FOUND") {
 		t.Fatalf("unknown evidence:\n%s", out)
-	}
-
-	out, err = h.handleEvidenceList(ctx)
-	if err != nil || !strings.Contains(out, "Stored artifacts (1)") || !strings.Contains(out, stored.ID) ||
-		!strings.Contains(out, "Claim evidence references: 2 distinct across 3 active claims") {
-		t.Fatalf("list = %q, %v", out, err)
-	}
-}
-
-func TestEvidenceListWithoutRuntime(t *testing.T) {
-	h := &CommandHandler{ws: NewWorkspace(nil, "proj", "sess")}
-	out, err := h.handleEvidenceList(context.Background())
-	if err != nil || !strings.Contains(out, "unavailable (no runtime attached)") {
-		t.Fatalf("list = %q, %v", out, err)
 	}
 }

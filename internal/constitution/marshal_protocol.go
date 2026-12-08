@@ -129,8 +129,7 @@ How to propose:
     acceptance-mode marshal|marshal-then-user|user;
     execution-rights none|read-only|small-tasks; control free|strict;
     rework-limit a non-negative decimal integer; ultra-concurrency a positive
-    decimal integer; task-tokens, plan-tokens, task-money, plan-money,
-    task-wall-seconds, plan-wall-seconds non-negative decimal integers.
+    decimal integer; task-wall-seconds, plan-wall-seconds non-negative decimal integers.
   - {"action":"continue","provider":"codex","path":"/exact/provider/folder"}
     provider is claude or codex; path is the exact absolute granted folder.
   - {"action":"read","path":"/exact/provider/folder"} for a read grant only.

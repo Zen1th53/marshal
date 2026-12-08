@@ -821,14 +821,8 @@ func TestM09ResumeFromStore(t *testing.T) {
 	}
 }
 
-func TestM09PlanBudgetTokensPausesRun(t *testing.T) {
-	testM09PlanBudget(t, marshal.Budget{Tokens: marshal.Ceiling{Plan: 1}}, marshal.Charge{Tokens: marshal.Amount{Value: 2, Known: true}, Money: marshal.Amount{Known: true}})
-}
 func TestM09PlanBudgetWallTimePausesRun(t *testing.T) {
 	testM09PlanBudget(t, marshal.Budget{WallTime: marshal.Ceiling{Plan: 1}}, marshal.Charge{Tokens: marshal.Amount{Known: true}, Money: marshal.Amount{Known: true}, WallTime: 2 * time.Second})
-}
-func TestM09PlanBudgetMoneyPausesRun(t *testing.T) {
-	testM09PlanBudget(t, marshal.Budget{Money: marshal.Ceiling{Plan: 1}}, marshal.Charge{Tokens: marshal.Amount{Known: true}, Money: marshal.Amount{Value: 2, Known: true}})
 }
 func testM09PlanBudget(t *testing.T, budget marshal.Budget, charge marshal.Charge) {
 	t.Helper()
@@ -880,7 +874,7 @@ func TestM09TaskBudgetReturnsAndRunContinues(t *testing.T) {
 		t.Fatalf("state %+v", run)
 	}
 }
-func TestM09NativeUnknownUsagePausesWithUnknownUsage(t *testing.T) {
+func TestM09NativeUnknownUsageDoesNotPause(t *testing.T) {
 	ctx := context.Background()
 	s, _ := marshalFixture(t, 1)
 	draft := s.Model.(marshalFakeModel).draft
@@ -905,8 +899,8 @@ func TestM09NativeUnknownUsagePausesWithUnknownUsage(t *testing.T) {
 		t.Fatalf("unknown usage changed the verdict: %s %v", verdict, err)
 	}
 	run, err := s.Snapshot(ctx, "run")
-	if err != nil || run.State != marshal.AwaitingUser || run.Tasks[0].State != marshal.HandedIn {
-		t.Fatalf("unknown usage did not pause without returning the task: %+v %v", run, err)
+	if err != nil || run.State == marshal.AwaitingUser || run.Tasks[0].State != marshal.Accepted {
+		t.Fatalf("unknown usage blocked the task: %+v %v", run, err)
 	}
 	history, err := s.Store.MarshalDecisions(ctx, "run")
 	if err != nil {

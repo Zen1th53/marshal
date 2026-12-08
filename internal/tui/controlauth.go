@@ -26,7 +26,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/cloud"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/model"
-	"github.com/Zen1th53/marshal/internal/optimization"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/resources"
@@ -61,8 +60,6 @@ type runtimeControlAuthority struct {
 	// The workspace owns the two mode preferences, per the frozen specs.
 	// They are functions rather than a pointer so the adapter reaches the
 	// live workspace state under its own lock.
-	setMode       func(mode string) error
-	mode          func() string
 	setPreference func(enabled bool) error
 	preference    func() bool
 	requestExit   func() error
@@ -383,23 +380,6 @@ func (a *runtimeControlAuthority) Rollback(ctx context.Context, checkpointID str
 	return service.Rollback(ctx, checkpointID)
 }
 
-func (a *runtimeControlAuthority) ActiveCanaries(ctx context.Context) ([]optimization.Canary, error) {
-	s, err := a.queryReads().client.Snapshot(ctx, control.AuthorityActiveCanaries{Scope: a.queryScope()})
-	return s.AuthorityActiveCanaries, err
-}
-
-func (a *runtimeControlAuthority) Canary(ctx context.Context, canaryID string) (optimization.Canary, error) {
-	s, err := a.queryReads().client.Snapshot(ctx, control.AuthorityCanary{Scope: a.queryScope(), CanaryID: canaryID})
-	return s.AuthorityCanary, err
-}
-
-func (a *runtimeControlAuthority) RollbackCanary(ctx context.Context, canaryID, reason string) (optimization.Canary, error) {
-	if a.runtime == nil || a.runtime.Optimization() == nil {
-		return optimization.Canary{}, errNoRuntime
-	}
-	return a.runtime.Optimization().Rollback(ctx, canaryID, reason)
-}
-
 // ApproveGoal records Process 03 confirmation through the canonical boundary.
 //
 // Runtime.ApproveGoal checks the expected revision itself and writes a new
@@ -460,25 +440,6 @@ func (a *runtimeControlAuthority) ImportTasks(ctx context.Context, tasks []model
 		return 0, err
 	}
 	return result.Added, nil
-}
-
-// SetAutonomyMode records the session's autonomy preference.
-//
-// The frozen spec names tui.Workspace as the canonical owner of this
-// preference, so it is written there — the same field the prompt and the
-// status line read, which is what makes the change observable.
-func (a *runtimeControlAuthority) SetAutonomyMode(ctx context.Context, mode string) error {
-	if a.setMode == nil {
-		return errors.New("no workspace is attached to record the autonomy mode")
-	}
-	return a.setMode(mode)
-}
-
-func (a *runtimeControlAuthority) AutonomyMode(ctx context.Context) (string, error) {
-	if a.mode == nil {
-		return "", errors.New("no workspace is attached to read the autonomy mode")
-	}
-	return a.mode(), nil
 }
 
 // SetULTRAExecutionPreference records the preference on the workspace.

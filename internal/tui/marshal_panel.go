@@ -124,7 +124,7 @@ func marshalBudgetText(p *MarshalPanel) string {
 		}
 		return fmt.Sprint(a.Value)
 	}
-	return fmt.Sprintf("budget tokens %s (task %d / plan %d) · money %s (task %d / plan %d) · wall %ds (task %d / plan %d)", amount(p.Usage.Tokens), p.Budget.Tokens.Task, p.Budget.Tokens.Plan, amount(p.Usage.Money), p.Budget.Money.Task, p.Budget.Money.Plan, int64(p.Usage.WallTime.Seconds()), p.Budget.WallTime.Task, p.Budget.WallTime.Plan)
+	return fmt.Sprintf("budget tokens %s · money %s · wall %ds (task %d / plan %d)", amount(p.Usage.Tokens), amount(p.Usage.Money), int64(p.Usage.WallTime.Seconds()), p.Budget.WallTime.Task, p.Budget.WallTime.Plan)
 }
 
 // marshalStatusText is the plain-text form of the panel for /marshal status.

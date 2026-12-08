@@ -417,7 +417,6 @@ type Check struct {
 
 // Readiness is the first-open checklist.
 type Readiness struct {
-	SessionLabel string
 	Checks       []Check
 	Ready, Total int
 	TelemetryOn  bool

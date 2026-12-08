@@ -68,7 +68,7 @@ func TestProjectOrdersTasksByStateClassThenID(t *testing.T) {
 	if strings.Join(got, " ") != want {
 		t.Fatalf("order = %v, want %s", got, want)
 	}
-	if b.Run.Done != 1 || b.Run.Total != 5 || b.Run.TokenLimit != 1000 || b.Run.State != marshal.Dispatching {
+	if b.Run.Done != 1 || b.Run.Total != 5 || b.Run.State != marshal.Dispatching {
 		t.Fatalf("run head = %+v", b.Run)
 	}
 	if merged := b.Tasks[4]; merged.Returns != 1 || merged.ReworkLimit != 2 {

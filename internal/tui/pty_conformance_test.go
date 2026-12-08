@@ -386,10 +386,7 @@ func TestPTYWorkspacePaintsRealState(t *testing.T) {
 
 	s.mustSee("Marshal")
 
-	s.sendLine("/goal create Prove the terminal is real")
-	s.mustSee("[rev 1] PENDING: Prove the terminal is real")
-
-	// /status shows the Board's facts: a goal alone is not a Marshal run.
+	// /status shows the Board's initial run state.
 	s.sendLine("/status")
 	s.mustSee("Run: none yet. Press s and tell the Marshal what to build.")
 }
@@ -533,9 +530,9 @@ func TestPTYResizeKeepsWorkspaceUsable(t *testing.T) {
 func TestPTYNoFabricatedModelNames(t *testing.T) {
 	s := startCommandTUI(t, 40, 140)
 
-	s.sendLine("/agents")
+	s.sendLine("/roster")
 	s.sendLine("/msg all hello")
-	s.sendLine("/agents")
+	s.sendLine("/roster")
 	s.sendLine("/provider status")
 	time.Sleep(600 * time.Millisecond)
 

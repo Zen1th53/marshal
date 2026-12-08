@@ -897,7 +897,7 @@ func (s *MarshalService) verifyAndClose(ctx context.Context, runID string, run m
 		after, _ := current()
 		return after, err
 	}
-	if len(budget.PlanExceeded) > 0 || budgetNeedsOperator(run.Budget, budget) {
+	if len(budget.PlanExceeded) > 0 {
 		return current()
 	}
 	head, err := gitMarshal(ctx, filepath.Join(s.Worktrees, integrationTaskID(runID, run)), "rev-parse", "HEAD")

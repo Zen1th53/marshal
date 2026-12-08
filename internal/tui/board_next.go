@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"fmt"
-	"math"
 	"strings"
 	"time"
 
@@ -18,34 +17,21 @@ import (
 // words. It opens once, when the run the TUI is watching moves to Closed, and
 // is remembered by run id so a later Closed publish does not re-open it.
 
-// nextCard is the "what next?" card after a run closes, built from the run
-// head: how many tasks merged, and the budget used when the plan had a
-// ceiling.
+// nextCard shows how many tasks merged when the run closed.
 type nextCard struct {
-	RunID     string
-	Done      int
-	Total     int
-	Budget    int  // percent of the token ceiling used, when HasBudget
-	HasBudget bool // the plan had a token ceiling
+	RunID string
+	Done  int
+	Total int
 	// Unverified: the owner closed a Manual run without the final check
 	// (delivery kind manual_unverified), so the card never says verified.
 	Unverified bool
 	At         time.Time
 }
 
-// newNextCard reads the counts off the run head. Budget is shown only when
-// the plan set a token ceiling; its percent rounds 100 * Tokens / TokenLimit
-// with the same amount accessor the header uses for Tokens.
 func newNextCard(h boardmodel.RunHead) nextCard {
-	c := nextCard{RunID: h.ID, Done: h.Done, Total: h.Total, At: time.Now()}
-	if h.TokenLimit > 0 {
-		c.HasBudget = true
-		c.Budget = int(math.Round(float64(h.Tokens.Value) * 100 / float64(h.TokenLimit)))
-	}
-	return c
+	return nextCard{RunID: h.ID, Done: h.Done, Total: h.Total}
 }
 
-// line is the one sentence of runtime counts the card states.
 func (c nextCard) line() string {
 	merged := "verified and merged"
 	if c.Unverified {
@@ -54,9 +40,6 @@ func (c nextCard) line() string {
 	s := fmt.Sprintf("Done: %d of %s %s.", c.Done, count(c.Total, "task", "tasks"), merged)
 	if c.Done < c.Total {
 		s += fmt.Sprintf(" Not done: %d.", c.Total-c.Done)
-	}
-	if c.HasBudget {
-		s += fmt.Sprintf(" Budget %d%%.", c.Budget)
 	}
 	return s
 }

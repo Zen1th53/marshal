@@ -19,10 +19,18 @@ func TestPTYGoalApprovalAndRejection(t *testing.T) {
 		t.Run(fmt.Sprint(approve), func(t *testing.T) {
 			project := initProject(t, bin)
 			session := "SESSION-decision-pty"
-			terminal := startFrozenTUIInProject(t, 40, 180, bin, project, "tui", session)
-			terminal.sendLine("/goal create Fix the parser typo. Do not change the public API.")
-			terminal.mustSee("[rev 1]")
 			runtime, err := app.Open(context.Background(), project)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := runtime.Store().SaveGoalContract(t.Context(), model.GoalContract{ID: "goal-decision", ProjectID: runtime.ProjectIdentity(), SessionID: session, DesiredOutcome: "Fix the parser typo.", Risk: model.R1, AuthoritySource: "owner", Confirmation: model.ConfirmationPending}, 0); err != nil {
+				t.Fatal(err)
+			}
+			if err := runtime.Close(); err != nil {
+				t.Fatal(err)
+			}
+			terminal := startFrozenTUIInProject(t, 40, 180, bin, project, "tui", session)
+			runtime, err = app.Open(t.Context(), project)
 			if err != nil {
 				t.Fatal(err)
 			}

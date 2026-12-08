@@ -136,8 +136,8 @@ func TestPTYTabCompletesWithoutExecuting(t *testing.T) {
 		t.Errorf("Tab lost the typed text; composer shows %q", line)
 	}
 
-	// Executing /mode would print its confirmation. It must not have run.
-	if strings.Contains(text, "Operating mode switched") {
+	// Neither model command should have executed.
+	if strings.Contains(text, "CODEX MODELS") {
 		t.Errorf("Tab executed the command:\n%s", text)
 	}
 
@@ -147,14 +147,12 @@ func TestPTYTabCompletesWithoutExecuting(t *testing.T) {
 	}
 }
 
-// The status line's mode field: the shipped build shows Marshal execution
-// active (it carries no "approval authority" subtitle; the header's
-// "[ULTRA ACTIVE]" has no rule before it), governed MANUAL.
+// Use the execution badge where entitlement is active and the runtime state elsewhere.
 func freshPTYStatusMarker() string {
 	if statepath.PublicEngine {
 		return "│ ULTRA ACTIVE"
 	}
-	return "MANUAL"
+	return "NEEDS_INPUT"
 }
 
 // Test B: Tab many times must not accumulate chrome.
@@ -209,13 +207,13 @@ func TestPTYHistoryRecall(t *testing.T) {
 	s.mustSee("Marshal")
 
 	s.sendLine("/status")
-	s.sendLine("/budget")
+	s.sendLine("/roster")
 	time.Sleep(400 * time.Millisecond)
 
 	s.send("\x1b[A") // most recent
 	time.Sleep(450 * time.Millisecond)
-	if line := s.composerLine(rows, cols); !strings.Contains(line, "/budget") {
-		t.Errorf("Up should recall /budget, composer shows %q", line)
+	if line := s.composerLine(rows, cols); !strings.Contains(line, "/roster") {
+		t.Errorf("Up should recall /roster, composer shows %q", line)
 	}
 
 	s.send("\x1b[A") // one older
@@ -370,7 +368,7 @@ func TestPTYStatuslineShowsRealProject(t *testing.T) {
 	}
 }
 
-func TestPTYMarshalCompletionSelectionAndFinishedGoal(t *testing.T) {
+func TestPTYMarshalCompletionSelectionAndFinishedCommand(t *testing.T) {
 	t.Setenv("MARSHAL_NO_UPDATE_CHECK", "1")
 	const rows, cols = 40, 140
 	s := startFrozenTUI(t, rows, cols)
@@ -395,10 +393,10 @@ func TestPTYMarshalCompletionSelectionAndFinishedGoal(t *testing.T) {
 		t.Fatalf("Enter did not settle Tab selection: %q", got)
 	}
 	s.send("\x15")
-	s.sendLine("/goal ")
-	s.mustSee("No active goal set")
+	s.sendLine("/status ")
+	s.mustSee("Run:")
 	if got := strings.TrimSpace(strings.TrimPrefix(s.composerLine(rows, cols), PromptMarker)); got != "" {
-		t.Fatalf("finished /goal was not submitted: %q", got)
+		t.Fatalf("finished /status was not submitted: %q", got)
 	}
 	s.sendLine("/marshal")
 	s.mustSee("Show status and usage")

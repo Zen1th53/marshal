@@ -169,8 +169,8 @@ func TestComposerDynamicPrompt(t *testing.T) {
 	c := NewComposer(NewTheme(ThemeDefault, true, true))
 	c.SetPrompt(ComposerPromptInfo{
 		Project: "codex-core",
-		Mode:    "ULTRA",
-		State:   "VERIFYING",
+
+		State: "VERIFYING",
 	})
 
 	prompt := StripANSI(c.PromptString())

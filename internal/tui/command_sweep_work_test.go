@@ -74,21 +74,15 @@ func TestCommandSweepWorkRoots(t *testing.T) {
 	useCodexByDefault(t, empty.workDir)
 	cases := []struct{ command, bare, valid, want, bad string }{
 		{"/status", "Run:", "/status", "Run: none yet.", "/status extra"},
-		{"/goal", "No active goal", "/goal desired outcome", msgNothingChanged, "/goal constraints extra"},
-		{"/mode", "Current mode", "/mode auto", "AUTO", "/mode manual extra"},
-		{"/claims", "No claims", "/claims", "No claims", "/claims extra"},
 		{"/inspect", "Usage:", "/inspect task missing", "", "/inspect typo id"},
 		{"/approve", msgNothingChanged, "/approve approval", msgNothingChanged, "/approve id extra"},
 		{"/reject", msgNothingChanged, "/reject approval reason", msgNothingChanged, ""},
-		{"/route", "ADVISORY", "/route role=qa risk=R2 harness=codex", "ADVISORY", "/route typo"},
-		{"/agents", "TEAM ROSTER", "/agents", "unavailable", "/agents extra"},
-		{"/evidence", "Usage:", "/evidence missing", "NOT FOUND", "/evidence id extra"},
+		{"/roster", "TEAM ROSTER", "/roster", "unavailable", "/roster extra"},
 		{"/why", "entitlement", "/why", "entitlement", "/why extra"},
 		{"/msg", "Usage:", "/msg all guidance", msgNothingChanged, "/msg all"},
 		{"/handoff", "Usage:", "/handoff qa review it", msgNothingChanged, "/handoff typo summary"},
 		{"/checkpoint", "unavailable", "/checkpoint create name", msgNothingChanged, "/checkpoint typo"},
 		{"/rollback", "Usage:", "/rollback cp", msgNothingChanged, "/rollback cp extra"},
-		{"/budget", "BUDGET CONSUMED", "/budget", "UNKNOWN", "/budget 123"},
 		{"/pause", msgNothingChanged, "/pause", msgNothingChanged, "/pause extra"},
 		{"/resume", msgNothingChanged, "/resume --last", "authority unavailable", ""},
 		{"/cancel", msgNothingChanged, "/cancel", msgNothingChanged, "/cancel extra"},
@@ -113,19 +107,7 @@ func TestCommandSweepWorkRoots(t *testing.T) {
 		})
 	}
 	sweepWorkRun(t, stored, "/resume typo extra --unknown", "authority unavailable")
-	sweepWorkRun(t, stored, "/mode manual", "MANUAL")
-	sweepWorkRun(t, stored, "/mode auto", "AUTO")
-	sweepWorkRun(t, stored, "/mode typo", "Invalid mode")
-	sweepWorkRun(t, stored, "/mode ultra", "unavailable")
-	if stored.mode != "auto" {
-		t.Fatalf("rejected mode changed state: %s", stored.mode)
-	}
-	for _, line := range []string{"/route role=typo", "/route risk=R9", "/route unknown=value", "/route role=qa extra"} {
-		out := sweepWorkRun(t, stored, line, "")
-		if strings.Contains(out, "ADVISORY ONLY") {
-			t.Fatalf("malformed route was computed: %s", out)
-		}
-	}
+
 }
 
 func TestCommandSweepWorkSubcommands(t *testing.T) {
@@ -142,21 +124,6 @@ func TestCommandSweepWorkSubcommands(t *testing.T) {
 	if err := ws.RefreshState(ctx); err != nil {
 		t.Fatal(err)
 	}
-	for _, sub := range []string{"create", "edit", "diff", "version", "criteria", "constraints", "add-constraint", "rm-constraint", "donotdo", "progress"} {
-		t.Run("goal/"+sub, func(t *testing.T) {
-			line := "/goal " + sub
-			arg := ""
-			if sub == "create" || sub == "edit" || sub == "add-constraint" || sub == "rm-constraint" {
-				arg = " text"
-			}
-			sweepWorkRun(t, ws, line, "")
-			sweepWorkRun(t, ws, line+arg, "")
-			sweepWorkRun(t, ws, line+" extra unknown", "")
-			sweepWorkRun(t, ws, line+"typo", msgNothingChanged) // free-text fallback, tracked as a decision
-		})
-	}
-	sweepWorkRun(t, ws, "/goal", "Keep outcome")
-	sweepWorkRun(t, ws, "/goal constraints", "Stay offline")
 	for _, sub := range []string{"list", "create", "inspect", "diff"} {
 		t.Run("checkpoint/"+sub, func(t *testing.T) {
 			sweepWorkRun(t, ws, "/checkpoint "+sub, "")
@@ -217,11 +184,8 @@ func TestCommandSweepWorkInspectAndDiscovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	ws.state.Claims = []model.Claim{claim}
-	sweepWorkRun(t, ws, "/claims", "claim-sweep")
-	sweepWorkRun(t, ws, "/evidence ev-sweep", "supports Claim claim-sweep")
 	sweepWorkRun(t, ws, "/inspect ev-sweep", "supports Claim claim-sweep")
 	sweepWorkRun(t, ws, "/inspect #claim-sweep", "CLAIM claim-sweep")
-	sweepWorkRun(t, ws, "/evidence #ev-sweep", "supports Claim claim-sweep")
 	sweepWorkRun(t, ws, "/inspect evidence #ev-sweep", "supports Claim claim-sweep")
 	sweepWorkRun(t, ws, "/rollback #cp-sweep", msgNothingChanged)
 	sweepWorkRun(t, ws, "/inspect missing", "No canonical record")
@@ -255,13 +219,13 @@ func TestCommandSweepWorkInspectAndDiscovery(t *testing.T) {
 		}
 	}
 	// Completion reads exactly the references displayed by the claim commands.
-	for _, line := range []string{"/inspect #claim-", "/evidence #ev-", "/task inspect #TASK-"} {
+	for _, line := range []string{"/inspect #claim-", "/task inspect #TASK-"} {
 		_, matches := ws.completer.Suggest(line, len([]rune(line)))
 		if len(matches) != 1 {
 			t.Fatalf("%s completion: %v", line, matches)
 		}
 	}
-	for _, cmd := range []string{"/mode", "/inspect", "/task", "/tasks"} {
+	for _, cmd := range []string{"/inspect", "/task", "/tasks"} {
 		_, matches := ws.completer.Suggest(cmd+" ", len([]rune(cmd+" ")))
 		if len(matches) == 0 {
 			t.Fatalf("missing argument completions for %s", cmd)
@@ -269,7 +233,7 @@ func TestCommandSweepWorkInspectAndDiscovery(t *testing.T) {
 	}
 
 	help := sweepWorkRun(t, ws, "/help all", "")
-	for _, cmd := range []string{"/status", "/goal", "/mode", "/claims", "/inspect", "/approve", "/reject", "/route", "/agents", "/evidence", "/why", "/msg", "/handoff", "/checkpoint", "/rollback", "/budget", "/pause", "/resume", "/cancel", "/tasks", "/task"} {
+	for _, cmd := range []string{"/status", "/inspect", "/approve", "/reject", "/roster", "/why", "/msg", "/handoff", "/checkpoint", "/rollback", "/pause", "/resume", "/cancel", "/tasks", "/task"} {
 		if !strings.Contains(help, cmd) || !ws.knownCommand(cmd) {
 			t.Errorf("missing help/completion: %s", cmd)
 		}
@@ -288,12 +252,12 @@ func TestCommandSweepWorkPTY(t *testing.T) {
 		whyExpected = "ADVISORY ROUTING EXPLANATION (NOT APPLIED):"
 	}
 	cases := []struct{ line, want string }{
-		{"/status", "Run:"}, {"/goal", "No active goal"}, {"/mode auto", "Operating mode switched"},
-		{"/claims", "No claims"}, {"/inspect task missing", "No task found"}, {"/approve apr", "didn't work: nothing by that name was found."},
-		{"/reject apr", "didn't work: nothing by that name was found."}, {"/route role=qa", "ADVISORY ONLY"}, {"/agents", "TEAM ROSTER"},
-		{"/evidence missing", "NOT FOUND"}, {"/why", whyExpected}, {"/msg all guidance", "nothing was sent"},
+		{"/status", "Run:"},
+		{"/inspect task missing", "No task found"}, {"/approve apr", "didn't work: nothing by that name was found."},
+		{"/reject apr", "didn't work: nothing by that name was found."}, {"/roster", "TEAM ROSTER"},
+		{"/why", whyExpected}, {"/msg all guidance", "nothing was sent"},
 		{"/handoff qa review", "nothing was sent"}, {"/checkpoint list", "No execution snapshots in this project"},
-		{"/rollback cp", "NOT performed"}, {"/budget", "BUDGET CONSUMED"}, {"/pause", "Pause was NOT performed"},
+		{"/rollback cp", "NOT performed"}, {"/pause", "Pause was NOT performed"},
 		{"/resume --last", "Install Codex"}, {"/cancel", "Cancel was NOT performed"}, {"/tasks", "No tasks in store"},
 		{"/task ownership", "WORK OWNERSHIP TABLE"},
 	}
@@ -327,7 +291,7 @@ func TestCommandSweepWorkDegradedSubcommands(t *testing.T) {
 	absent := NewWorkspace(nil, "sweep", "sweep")
 	absent.workDir = t.TempDir()
 	for _, ws := range []*Workspace{stored, absent} {
-		for _, cmd := range []string{"/goal", "/checkpoint", "/task", "/tasks"} {
+		for _, cmd := range []string{"/checkpoint", "/task", "/tasks"} {
 			for _, sub := range ws.completer.ctx.Subcommands[cmd] {
 				line := cmd + " " + sub
 				for _, suffix := range []string{"", " id", " id agent", " id agent extra"} {
@@ -340,19 +304,6 @@ func TestCommandSweepWorkDegradedSubcommands(t *testing.T) {
 			}
 		}
 	}
-}
-
-func TestCommandSweepWorkBudgetKnownZero(t *testing.T) {
-	sweepWorkEnvironment(t)
-	ws := NewWorkspace(nil, "sweep", "sweep")
-	ws.workDir = t.TempDir()
-	sweepWorkRun(t, ws, "/status", "Run: none yet.")
-	zeroTokens := int64(0)
-	zeroCost := float64(0)
-	ws.state.BudgetConsumed.TotalTokens = &zeroTokens
-	ws.state.BudgetConsumed.CostUSD = &zeroCost
-	sweepWorkRun(t, ws, "/budget", "Tokens: 0")
-	sweepWorkRun(t, ws, "/budget", "Cost: $0.0000")
 }
 
 func TestCommandSweepWorkRevisionRefresh(t *testing.T) {
@@ -371,15 +322,18 @@ func TestCommandSweepWorkRevisionRefresh(t *testing.T) {
 	if err := st.SaveBudgetTracker(ctx, ws.sessionID, saved.ID, saved.Revision, model.ConsumedBudget{TotalTokens: &tokens}); err != nil {
 		t.Fatal(err)
 	}
-	sweepWorkRun(t, ws, "/budget", "Tokens: 321")
 	ws.state.TerminationState = model.TerminationState("SUCCESS")
 	saved.DesiredOutcome = "Second outcome"
 	saved.Revision++
 	if err := st.SaveGoalContract(ctx, saved, saved.Revision-1); err != nil {
 		t.Fatal(err)
 	}
-	sweepWorkRun(t, ws, "/goal", "Second outcome")
-	sweepWorkRun(t, ws, "/budget", "Tokens: 321")
+	if err := ws.RefreshState(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if ws.state.Goal.DesiredOutcome != "Second outcome" || ws.state.BudgetConsumed.TotalTokens == nil || *ws.state.BudgetConsumed.TotalTokens != 321 {
+		t.Fatalf("old goal or usage readback after refresh: %+v", ws.state)
+	}
 	if ws.state.TerminationState != "" {
 		t.Fatalf("old termination leaked into new revision: %s", ws.state.TerminationState)
 	}
@@ -392,7 +346,7 @@ func TestCommandSweepWorkInspectStoreFailure(t *testing.T) {
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	for _, line := range []string{"/inspect claim missing", "/inspect missing", "/task inspect TASK-missing", "/status", "/claims", "/budget"} {
+	for _, line := range []string{"/inspect claim missing", "/inspect missing", "/task inspect TASK-missing", "/status"} {
 		out, err := ws.ExecuteCommand(ctx, line)
 		if err == nil || !strings.Contains(err.Error(), "reopen the TUI") || strings.Contains(out, "found") {
 			t.Fatalf("%s hid store failure: %q %v", line, out, err)
@@ -405,17 +359,12 @@ func TestCommandSweepWorkEntitlement(t *testing.T) {
 	ws := NewWorkspace(nil, "sweep", "sweep")
 	ws.workDir = t.TempDir()
 	ws.AttachULTRA(testcloud.EntitledGate(t, testcloud.Options{}), false)
-	sweepWorkRun(t, ws, "/mode", "ULTRA entitled: true")
-	sweepWorkRun(t, ws, "/mode ultra", "switched to ULTRA")
 	sweepWorkRun(t, ws, "/why", "ADVISORY ROUTING EXPLANATION (NOT APPLIED)")
-	for _, line := range []string{"/goal create outcome", "/approve id", "/reject id", "/msg all guidance", "/handoff qa review", "/task create title", "/checkpoint create name"} {
+	for _, line := range []string{"/approve id", "/reject id", "/msg all guidance", "/handoff qa review", "/task create title", "/checkpoint create name"} {
 		sweepWorkRun(t, ws, line, msgNothingChanged)
 	}
 	ws.AttachULTRA(nil, false)
-	sweepWorkRun(t, ws, "/mode ultra", "unavailable")
 	sweepWorkRun(t, ws, "/why", "entitlement is not active")
-	ws.router = nil
-	sweepWorkRun(t, ws, "/route", "Advisory router unavailable")
 }
 
 func TestCommandSweepWorkAgentAvailability(t *testing.T) {

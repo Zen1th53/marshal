@@ -58,9 +58,8 @@ func TestPadCellTruncatesWithoutBreakingEscapes(t *testing.T) {
 // "Role:" / "Harness:" columns in the dashboard.
 func TestRosterColumnsAlign(t *testing.T) {
 	state := UIState{
-		ProjectID:   "PROJECT-local",
-		SessionID:   "sess-align",
-		SessionMode: "ULTRA",
+		ProjectID: "PROJECT-local",
+		SessionID: "sess-align",
 		Participants: []model.Participant{
 			{AgentID: "claude", Role: model.RoleArchitect, Harness: "claude", Model: "UNKNOWN", IsActive: true},
 			{AgentID: "codex", Role: model.RoleDeveloper, Harness: "codex", Model: "UNKNOWN", IsActive: true},
@@ -109,9 +108,8 @@ func TestRosterColumnsAlign(t *testing.T) {
 // the requested width, so the box border forms a straight column.
 func TestRosterRowsShareRightEdge(t *testing.T) {
 	state := UIState{
-		ProjectID:   "PROJECT-local",
-		SessionID:   "sess-edge",
-		SessionMode: "ULTRA",
+		ProjectID: "PROJECT-local",
+		SessionID: "sess-edge",
 		Participants: []model.Participant{
 			{AgentID: "claude", Role: model.RoleArchitect, Harness: "claude", Model: "UNKNOWN", IsActive: true},
 			{AgentID: "antigravity", Role: model.RoleAppSec, Harness: "antigravity", Model: "UNAVAILABLE", IsActive: false},

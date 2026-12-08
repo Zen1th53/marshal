@@ -209,63 +209,6 @@ func (h *CommandHandler) handleTaskOwnership(ctx context.Context, scope string) 
 	return b.String(), nil
 }
 
-// handlePolicy inspects security, network, sandbox, and capability policies.
-// handlePolicy separates configured policy from observed gate decisions, and
-// never reports an aspect as enforced without execution-bound evidence of it.
-func (h *CommandHandler) handlePolicy(ctx context.Context, args []string) (string, error) {
-	aspect := "network, sandbox, capability, scope, write and audit"
-	if len(args) > 0 {
-		aspect = strings.ToLower(args[0])
-	}
-	verdict := fmt.Sprintf("Policy enforcement status: NOT VERIFIED for %s; no execution-bound observation of it is recorded.", aspect)
-	a, ok := h.ws.controlSource().Authority.(*runtimeControlAuthority)
-	if !ok || a == nil || a.runtime == nil {
-		return verdict + " TUI is not connected to a runtime.", nil
-	}
-	readback, err := a.runtime.PolicyReadback(ctx)
-	if err != nil {
-		return "", fmt.Errorf("read runtime policy: %w; reopen the TUI and check /store", err)
-	}
-	var b strings.Builder
-	b.WriteString("RUNTIME POLICY (configured; not proof of enforcement):\n")
-	if readback.RuntimePolicy == "" {
-		b.WriteString("  Runtime policy: NONE (no active policy governs runs)\n")
-	} else {
-		fmt.Fprintf(&b, "  Runtime policy: %s (active)\n", readback.RuntimePolicy)
-	}
-	switch readback.GateEngine {
-	case "configured":
-		b.WriteString("  Gate engine:    CONFIGURED\n")
-	default:
-		b.WriteString("  Gate engine:    NONE\n")
-	}
-	b.WriteString("GATE DECISIONS (observed):\n")
-	g := readback.Gates
-	if g.Allowed+g.Denied == 0 {
-		b.WriteString("  None recorded.\n")
-	} else {
-		digest := g.LastDigest
-		if len(digest) > 19 {
-			digest = digest[:19]
-		}
-		fmt.Fprintf(&b, "  %d allowed, %d denied; latest %s at %s (policy %s)\n", g.Allowed, g.Denied, g.LastPoint, g.LastAt, digest)
-	}
-	b.WriteString(verdict)
-	if aspect == "network" {
-		status, err := h.handleEgress(ctx, nil)
-		if err != nil {
-			return "", err
-		}
-		b.WriteString("\n" + status)
-	}
-	return b.String(), nil
-}
-
-// handleSandbox reports the bubblewrap sandbox status.
-func (h *CommandHandler) handleSandbox(ctx context.Context) (string, error) {
-	return sandboxStatusText, nil
-}
-
 // handleMemory handles epistemic memory inspection and search.
 func (h *CommandHandler) handleMemory(ctx context.Context, args []string, line string) (string, error) {
 	if text, handled, err := h.handleOperatorMemoryReview(ctx, args); handled {
@@ -1388,16 +1331,6 @@ func (h *CommandHandler) handleExport(ctx context.Context, args []string) (strin
 	return fmt.Sprintf("Evidence bundle written:\n  Path:       %s\n  Goal:       %s [rev %d]\n  Critical:   %d claim(s)\n  Evidence:   %d ref(s)\n  Unresolved: %d\n  Digest:     %s",
 		path, b.GoalID, b.GoalRevision, len(b.CriticalClaims), len(b.EvidenceRefs),
 		len(b.UnresolvedItems), b.BundleDigest), nil
-}
-
-// handleBlind handles blind interpretation.
-// handleBlind answers plainly: no blind interpretations are collected in
-// this build, so there is nothing to read back or resolve.
-func (h *CommandHandler) handleBlind(ctx context.Context, args []string) (string, error) {
-	if len(args) > 0 && strings.EqualFold(args[0], "resolve") {
-		return "Blind-interpretation resolution was NOT recorded: blind interpretation is not available in this build.", nil
-	}
-	return "BLIND INTERPRETATION: not available in this build. No interpretations are collected, so state is NOT VERIFIED and there is nothing to resolve.", nil
 }
 
 // handleReinjection handles constraint reinjection digests.
