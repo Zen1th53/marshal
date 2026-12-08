@@ -37,9 +37,6 @@ func TestTestBinaryNeverResolvesProduction(t *testing.T) {
 			t.Errorf("%q resolved to %+v inside a test binary", value, cfg)
 		}
 	}
-	if ReleaseBuild() {
-		t.Error("a test binary reported itself as a release build")
-	}
 }
 
 // A development build may still talk to a server it is pointed at.

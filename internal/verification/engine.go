@@ -221,30 +221,3 @@ func (a CompletionAttestation) Verify(current Binding) error {
 	}
 	return nil
 }
-
-func NewIntegrationAttestation(a IntegrationAttestation) (IntegrationAttestation, error) {
-	if a.CandidateSHA == "" || a.MainSHA == "" || a.MergeTreeDigest == "" || a.EvidenceBundleDigest == "" || !a.CandidateIsAncestor {
-		return IntegrationAttestation{}, fmt.Errorf("%w: integration binding", ErrInvalid)
-	}
-	for _, s := range a.CriticalGates {
-		if s != StatusPass {
-			return IntegrationAttestation{}, fmt.Errorf("%w: exact-main gate", ErrInvalid)
-		}
-	}
-	if len(a.Gaps) > 0 {
-		return IntegrationAttestation{}, fmt.Errorf("%w: unresolved exact-main gaps", ErrInvalid)
-	}
-	a.Digest = ""
-	a.Digest, _ = digest(a)
-	return a, nil
-}
-
-// Replay verifies both the recorded content and reproducibility of a check.
-func Replay(ev Evidence, observedOutput []byte) error {
-	h := sha256.Sum256(observedOutput)
-	got := hex.EncodeToString(h[:])
-	if ev.OutputDigest == "" || got != ev.OutputDigest {
-		return ErrReplayDivergence
-	}
-	return nil
-}

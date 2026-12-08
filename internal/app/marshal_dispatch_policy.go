@@ -185,10 +185,6 @@ func taskScopeConflict(files1, files2 []string) DispatchAdmissionCode {
 	return ""
 }
 
-func taskFilesOverlap(files1, files2 []string) bool {
-	return taskScopeConflict(files1, files2) != ""
-}
-
 // DraftFileScopeWarnings flags draft tasks whose Files contain empty,
 // wildcard/glob, root, absolute, or escaping paths and suggests exact
 // project-relative file paths for parallel dispatch.
@@ -234,22 +230,6 @@ func unmergedDependencyAdmission(run marshal.Run, t marshal.Task) (DispatchAdmis
 		TaskID:          safeAdmissionTaskID(t.PlanTaskID),
 		BlockingTaskIDs: blocking,
 	}, true
-}
-
-// DiagnoseSerialBlockers reports typed admission blockers for every pending
-// task in run that cannot dispatch concurrently.
-func DiagnoseSerialBlockers(run marshal.Run) []DispatchAdmission {
-	var blockers []DispatchAdmission
-	for i, t := range run.Tasks {
-		if t.State != marshal.Queued && t.State != marshal.Returned && t.State != marshal.Reassigned {
-			continue
-		}
-		adm := EvaluateDispatchAdmission(run, t, i)
-		if !adm.Allowed {
-			blockers = append(blockers, adm)
-		}
-	}
-	return blockers
 }
 
 func normalizeProvider(p string) string {

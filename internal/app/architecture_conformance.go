@@ -52,13 +52,6 @@ func (s *MarshalService) architectureMergeGate(ctx context.Context, run marshal.
 	return "", nil
 }
 
-// architectureDeliveryGate checks the head about to be delivered the same
-// way, before any verification turn and before the target branch moves.
-func (s *MarshalService) architectureDeliveryGate(ctx context.Context, run marshal.Run, head string) error {
-	_, err := s.architectureDeliveryGateEdition(ctx, run, head)
-	return err
-}
-
 func deferArchitectureGate(run marshal.Run) bool {
 	return isExtremeBuild && run.Settings.EffectiveWorkMode() == marshal.WorkModeAuto
 }

@@ -65,7 +65,7 @@ func TestRegistrationRateLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if registered, err := registerInstallationClient(t.Context(), c, store, state); registered || !errors.Is(err, ErrRateLimited) || ClassifyError(err) != ErrorRateLimited {
+	if registered, err := registerInstallationClient(t.Context(), c, store, state); registered || !errors.Is(err, ErrRateLimited) {
 		t.Fatalf("registration = %v, %v", registered, err)
 	}
 }

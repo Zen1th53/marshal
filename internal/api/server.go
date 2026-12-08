@@ -329,10 +329,6 @@ func errorStatus(err error) (int, string) {
 	}
 }
 
-func prepareSocket(path string) error {
-	return prepareSocketKind(path, "runtime")
-}
-
 func prepareSocketKind(path, kind string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("create %s socket directory: %w", kind, err)

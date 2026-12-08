@@ -91,7 +91,7 @@ func TestOpenCodeStructuredAdapterCooldown(t *testing.T) {
 	t.Cleanup(func() { providerHealth.Clear("opencode") })
 	ctx := t.Context()
 	started := time.Now()
-	a := opencode.New("/prepared/opencode", openCodeErrorRunner(openCodeErrorCases[0].message))
+	a := opencode.NewWithRequiredVersion("/prepared/opencode", openCodeErrorRunner(openCodeErrorCases[0].message), "", "")
 	result, err := a.Run(ctx, adapter.Request{TaskID: "task", Title: "write output", Worktree: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
@@ -108,7 +108,7 @@ func TestRuntimeOpenCodeExitZeroProviderFailure(t *testing.T) {
 			providerHealth.Clear("opencode")
 			t.Cleanup(func() { providerHealth.Clear("opencode") })
 			r := runtimeForPlan(t)
-			r.adapters = map[string]adapter.Adapter{"opencode": opencode.New("/prepared/opencode", openCodeErrorRunner(tc.message))}
+			r.adapters = map[string]adapter.Adapter{"opencode": opencode.NewWithRequiredVersion("/prepared/opencode", openCodeErrorRunner(tc.message), "", "")}
 			ctx := t.Context()
 			agent, err := r.RegisterAgent(ctx, RegisterAgentRequest{Name: "worker", Role: model.RoleDeveloper, ModelProvider: "opencode"})
 			if err != nil {

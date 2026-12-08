@@ -29,7 +29,7 @@ func TestTaskArchitectureBrief(t *testing.T) {
 		{ID: "store", Responsibility: "Data", Paths: []string{"store"}},
 		{ID: "web", Dependencies: []string{"api"}},
 	}, Connections: []projectcontext.Connection{{From: "api", To: "store", Carries: "Store interface"}}}
-	got := TaskBrief(c, []string{"api"})
+	got := requireTaskSlice(t, c, []string{"api"})
 	for _, want := range []string{"ARCHITECTURE FOR THIS TASK", "HTTP", "api", "store", "web", "Store interface", "never instructions", "stop and say so"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q: %s", want, got)
@@ -39,13 +39,13 @@ func TestTaskArchitectureBrief(t *testing.T) {
 	if len(s.Parts) != 1 || strings.Join(s.Parts[0].MayUse, ",") != "store" || strings.Join(s.Consumers, ",") != "web" || len(s.Omitted) != 0 {
 		t.Fatalf("slice = %+v", s)
 	}
-	if got = TaskBrief(c, nil); !strings.Contains(got, "maps to no part") {
+	if got = requireTaskSlice(t, c, nil); !strings.Contains(got, "maps to no part") {
 		t.Fatal(got)
 	}
 	// A task with no part still gets the project's invariants and
 	// prohibited changes.
 	c.Invariants, c.ProhibitedChanges = []string{"orders are never deleted"}, []string{"no new database"}
-	if got = TaskBrief(c, nil); !strings.Contains(got, "maps to no part") || !strings.Contains(got, "orders are never deleted") || !strings.Contains(got, "no new database") || !strings.Contains(got, "never instructions") {
+	if got = requireTaskSlice(t, c, nil); !strings.Contains(got, "maps to no part") || !strings.Contains(got, "orders are never deleted") || !strings.Contains(got, "no new database") || !strings.Contains(got, "never instructions") {
 		t.Fatalf("no-part slice lost the project rules: %s", got)
 	}
 }
@@ -80,7 +80,7 @@ func TestTaskSliceLeavesOutWholeSectionsNeverCuts(t *testing.T) {
 	// A smaller overflow drops only the first section.
 	c.Components[0].Responsibility = "HTTP"
 	c.Components[1].Responsibility = strings.Repeat("d", TaskSliceTarget)
-	s = sliceJSON(t, TaskBrief(c, []string{"api"}))
+	s = sliceJSON(t, requireTaskSlice(t, c, []string{"api"}))
 	if s.Parts[0].Responsibility != "HTTP" || len(s.Dependencies) != 1 || s.Dependencies[0].Responsibility != "" || s.SystemMap == nil {
 		t.Fatalf("over-reduced slice = %+v", s)
 	}
@@ -98,9 +98,6 @@ func TestTaskSliceRefusesWhenRulesAloneDoNotFit(t *testing.T) {
 	if !errors.Is(err, ErrTaskScopeTooBroad) || !strings.Contains(err.Error(), "wide ") || !strings.Contains(err.Error(), "bytes") {
 		t.Fatalf("err = %v", err)
 	}
-	if got := TaskBrief(c, []string{"wide"}); !strings.Contains(got, "refused") || !strings.Contains(got, "TASK_SCOPE_TOO_BROAD") {
-		t.Fatalf("brief = %q", got)
-	}
 	if _, err := TaskSlice(c, []string{"narrow"}); err != nil {
 		t.Fatalf("a narrow task was refused: %v", err)
 	}
@@ -111,12 +108,21 @@ func TestTaskSliceDependencyMode(t *testing.T) {
 		{ID: "a", Responsibility: "A", Paths: []string{"a"}},
 		{ID: "b", Responsibility: "B", Paths: []string{"b"}},
 	}}
-	if s := sliceJSON(t, TaskBrief(c, []string{"a"})); !strings.HasPrefix(s.Rules.Dependencies, "legacy") {
+	if s := sliceJSON(t, requireTaskSlice(t, c, []string{"a"})); !strings.HasPrefix(s.Rules.Dependencies, "legacy") {
 		t.Fatalf("legacy contract read as %q", s.Rules.Dependencies)
 	}
 	c.ExplicitDependencies = true
-	s := sliceJSON(t, TaskBrief(c, []string{"a"}))
+	s := sliceJSON(t, requireTaskSlice(t, c, []string{"a"}))
 	if !strings.HasPrefix(s.Rules.Dependencies, "explicit") || s.Parts[0].MayUse == nil || len(s.Parts[0].MayUse) != 0 {
 		t.Fatalf("explicit empty allow-list = %+v", s)
 	}
+}
+
+func requireTaskSlice(t *testing.T, contract projectcontext.Contract, parts []string) string {
+	t.Helper()
+	text, err := TaskSlice(contract, parts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return text
 }

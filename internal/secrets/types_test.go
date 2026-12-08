@@ -3,7 +3,6 @@ package secrets
 import (
 	"context"
 	"errors"
-	"strings"
 	"testing"
 	"time"
 )
@@ -25,10 +24,10 @@ func TestSecretContractTypesValidateAndExposeStableErrors(t *testing.T) {
 	if err := lease.Validate(); err != nil {
 		t.Fatalf("valid lease rejected: %v", err)
 	}
-	if !errors.Is(ErrDenied, NewError(CodeDenied, errors.New("secret-value"))) {
+	if !errors.Is(ErrDenied, &Error{Code: CodeDenied}) {
 		t.Fatal("stable secret error identity is not preserved")
 	}
-	if got := NewError(CodeProviderFailed, errors.New("secret-value")).Error(); got != ErrProviderFailed.Error() {
+	if got := ErrProviderFailed.Error(); got != "secret provider failed" {
 		t.Fatalf("unsafe provider error message = %q", got)
 	}
 }
@@ -47,16 +46,6 @@ func TestSecretContractRejectsMalformedReferencesAndLeases(t *testing.T) {
 	}
 	if err := (Lease{ID: "lease-1", Subject: "agent-1", TaskID: "task-1", Ref: Ref{Provider: "env", Name: "TOKEN", Version: "v1"}, Purpose: "deploy"}).Validate(); !errors.Is(err, ErrDenied) {
 		t.Fatalf("incomplete lease error=%v, want ErrDenied", err)
-	}
-}
-
-func TestSecretErrorsNeverExposeProviderCause(t *testing.T) {
-	const marker = "MARSHAL_TEST_SECRET_T21_A01"
-	for _, code := range []ErrorCode{CodeDenied, CodeNotFound, CodeLeaseExpired, CodePurposeMismatch, CodeProviderFailed} {
-		err := NewError(code, errors.New(marker))
-		if strings.Contains(err.Error(), marker) {
-			t.Fatalf("code %s leaked provider cause", code)
-		}
 	}
 }
 

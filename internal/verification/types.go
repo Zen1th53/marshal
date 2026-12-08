@@ -12,13 +12,11 @@ import (
 )
 
 var (
-	ErrInvalid          = errors.New("invalid verification record")
-	ErrConflict         = errors.New("verification CAS conflict")
-	ErrNotFound         = errors.New("verification record not found")
-	ErrBindingMismatch  = errors.New("verification binding mismatch")
-	ErrTampered         = errors.New("verification digest mismatch")
-	ErrUnsafeWaiver     = errors.New("critical evidence cannot be waived")
-	ErrReplayDivergence = errors.New("evidence replay diverged")
+	ErrInvalid         = errors.New("invalid verification record")
+	ErrConflict        = errors.New("verification CAS conflict")
+	ErrNotFound        = errors.New("verification record not found")
+	ErrBindingMismatch = errors.New("verification binding mismatch")
+	ErrTampered        = errors.New("verification digest mismatch")
 )
 
 type Status string
@@ -168,16 +166,6 @@ type CompletionAttestation struct {
 	IssuedAt                                           time.Time `json:"issued_at"`
 	Provenance                                         string    `json:"provenance"`
 	Digest                                             string    `json:"digest"`
-}
-
-type IntegrationAttestation struct {
-	CandidateSHA, MainSHA, MergeTreeDigest, EvidenceBundleDigest string
-	CandidateIsAncestor                                          bool
-	CriticalGates                                                map[string]Status
-	Checks                                                       []string
-	Gaps                                                         []string
-	IssuedAt                                                     time.Time
-	Digest                                                       string
 }
 
 // ChecksOnlyPassed is the decision for a run whose owner opted out of the

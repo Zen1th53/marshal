@@ -2287,11 +2287,6 @@ func (runtimeCapabilityAuthority) AuthorizeRevoke(context.Context, capability.Re
 	return nil
 }
 
-// CalculateDirectorySize returns total recursive file size in bytes for the specified directory path.
-func CalculateDirectorySize(path string) (int64, error) {
-	return worktree.CalculateDirectorySize(path)
-}
-
 type QuorumVerifyRequest struct {
 	TaskID        string               `json:"task_id"`
 	ChangeID      string               `json:"change_id,omitempty"`

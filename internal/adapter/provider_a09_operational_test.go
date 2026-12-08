@@ -27,7 +27,7 @@ func TestProviderEvidenceContractIsConcurrencyNeutral(t *testing.T) {
 		{"codex", func() adapter.Adapter { return codex.New("codex", providerRunner{}) }},
 		{"claude", func() adapter.Adapter { return claude.New("claude", providerRunner{}) }},
 		{"antigravity", func() adapter.Adapter { return antigravity.New("agy", providerRunner{}) }},
-		{"opencode", func() adapter.Adapter { return opencode.New("opencode", providerRunner{}) }},
+		{"opencode", func() adapter.Adapter { return opencode.NewWithRequiredVersion("opencode", providerRunner{}, "", "") }},
 	}
 
 	sanitizer := evidence.NewStrictSanitizer(evidence.SanitizerConfig{})
@@ -106,7 +106,9 @@ func TestProviderCancellationStopsEveryAdapter(t *testing.T) {
 		{"codex", func(r adapter.ProcessRunner) adapter.Adapter { return codex.New("codex", r) }},
 		{"claude", func(r adapter.ProcessRunner) adapter.Adapter { return claude.New("claude", r) }},
 		{"antigravity", func(r adapter.ProcessRunner) adapter.Adapter { return antigravity.New("agy", r) }},
-		{"opencode", func(r adapter.ProcessRunner) adapter.Adapter { return opencode.New("opencode", r) }},
+		{"opencode", func(r adapter.ProcessRunner) adapter.Adapter {
+			return opencode.NewWithRequiredVersion("opencode", r, "", "")
+		}},
 	}
 	for _, provider := range providers {
 		provider := provider

@@ -43,23 +43,6 @@ var (
 	ErrProviderFailed  = &Error{Code: CodeProviderFailed}
 )
 
-func NewError(code ErrorCode, _ error) *Error {
-	switch code {
-	case CodeDenied:
-		return ErrDenied
-	case CodeNotFound:
-		return ErrNotFound
-	case CodeLeaseExpired:
-		return ErrLeaseExpired
-	case CodePurposeMismatch:
-		return ErrPurposeMismatch
-	case CodeProviderFailed:
-		return ErrProviderFailed
-	default:
-		return ErrDenied
-	}
-}
-
 func safeMessage(code ErrorCode) string {
 	switch code {
 	case CodeDenied:

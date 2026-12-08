@@ -219,7 +219,7 @@ func TestMarshalProcess05DeliversApprovedPlanNote(t *testing.T) {
 		if strings.Count(got, want) != 1 {
 			t.Fatalf("governed worker context must carry the accepted architecture exactly once: %q", got)
 		}
-		bc, err := s.briefContext(ctx, "run", run, run.Tasks[0])
+		bc, err := s.briefContextFromTask(ctx, "run", run, run.Tasks[0], false)
 		if err != nil || bc.ArchitectureContext != want {
 			t.Fatalf("structured brief context lost architecture: %+v %v", bc, err)
 		}

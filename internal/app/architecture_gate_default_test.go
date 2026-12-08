@@ -18,7 +18,7 @@ func TestGovernedArchitectureHooksNeverBlock(t *testing.T) {
 		if refusal, err := s.architectureMergeGate(t.Context(), run, marshal.Task{PlanTaskID: "t"}, in); err != nil || refusal != "" {
 			t.Fatalf("%s merge: %q %v", name, refusal, err)
 		}
-		if err := s.architectureDeliveryGate(t.Context(), run, "head"); err != nil {
+		if _, err := s.architectureDeliveryGateEdition(t.Context(), run, "head"); err != nil {
 			t.Fatalf("%s delivery: %v", name, err)
 		}
 		if reason := s.architectureIntentCurrentEdition(t.Context(), run, in); reason != "" {

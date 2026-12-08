@@ -211,29 +211,6 @@ type Brief struct {
 	AllowedDomains []Domain `json:"allowed_domains,omitempty"`
 }
 
-// Validate checks that a brief carries the context required for the model to
-// reason honestly. A brief missing the original request or the constitution
-// version would invite the model to invent them.
-func (b Brief) Validate() error {
-	if err := b.Envelope.Validate(); err != nil {
-		return err
-	}
-	if strings.TrimSpace(b.OriginalRequest) == "" {
-		return errInvalidf("brief for decision %s omits the original user request", b.Envelope.DecisionID)
-	}
-	switch b.HarnessGovernance {
-	case GovernanceVerified, GovernanceDegraded, GovernanceUnverified, GovernanceUnavailable:
-	default:
-		return errInvalidf("brief for decision %s has unknown harness governance state %q", b.Envelope.DecisionID, b.HarnessGovernance)
-	}
-	for _, domain := range b.AllowedDomains {
-		if !domain.Valid() {
-			return errInvalidf("brief for decision %s allows unknown domain %q", b.Envelope.DecisionID, domain)
-		}
-	}
-	return nil
-}
-
 // AdvisoryStatus reports how an advisory was treated.
 type AdvisoryStatus string
 

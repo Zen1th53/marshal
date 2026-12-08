@@ -423,18 +423,8 @@ func hasString(list []string, s string) bool {
 	return false
 }
 
-// DeriveCodeView builds the derived level of one part: its packages, or the
-// files of one of its packages when dir names it (or when it has only one).
-// dir must be one of the part's own packages. It reads the part under the
-// legacy scope; DeriveCodeViewIn reads a compiled architecture's part.
-func DeriveCodeView(ctx context.Context, root, part string, paths []string, dir string) (*CodeView, error) {
-	return DeriveCodeViewIn(ctx, root, part, paths, dir, false)
-}
-
-// DeriveCodeViewIn is DeriveCodeView under the scope the architecture is
-// checked with: the exact scope for a compiled architecture, the legacy
-// scope for any other. The scope function is archconform's, the one the
-// submit coverage rule and the check use.
+// DeriveCodeViewIn derives a part's package or file view under the exact
+// scope for a compiled architecture and the legacy scope otherwise.
 func DeriveCodeViewIn(ctx context.Context, root, part string, paths []string, dir string, compiled bool) (*CodeView, error) {
 	if !filepath.IsAbs(root) {
 		return nil, errors.New("code view needs an absolute project root")

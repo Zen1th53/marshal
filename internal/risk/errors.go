@@ -45,20 +45,3 @@ func (e *Error) Unwrap() error {
 	}
 	return errors.New(string(e.Code))
 }
-
-func NewError(code ErrorCode, _ string) *Error {
-	switch code {
-	case CodeDescriptorInvalid:
-		return ErrDescriptorInvalid
-	case CodeUnknownMutation:
-		return ErrUnknownMutation
-	case CodeDowngradeForbidden:
-		return ErrDowngradeForbidden
-	case CodeAuthorizationUnavailable:
-		return ErrAuthorizationUnavailable
-	case CodeAuthorizationDenied:
-		return ErrAuthorizationDenied
-	default:
-		return ErrDescriptorInvalid
-	}
-}

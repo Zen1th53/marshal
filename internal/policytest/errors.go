@@ -1,7 +1,5 @@
 package policytest
 
-import "errors"
-
 // ErrorCode is the closed machine-readable error vocabulary for policy tests.
 type ErrorCode string
 
@@ -28,14 +26,6 @@ func (e *Error) Is(target error) bool {
 }
 
 func NewError(code ErrorCode) error { return &Error{Code: code} }
-
-func ReasonCode(err error) ErrorCode {
-	var target *Error
-	if errors.As(err, &target) {
-		return target.Code
-	}
-	return ""
-}
 
 var (
 	ErrCaseInvalid         = &Error{Code: CodeCaseInvalid}

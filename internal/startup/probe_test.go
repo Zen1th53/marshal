@@ -138,7 +138,7 @@ func TestNonGitDirectoryOpensControlCenter(t *testing.T) {
 	if assessment.ExecutionPermitted() {
 		t.Fatal("work was permitted with no project")
 	}
-	for _, capability := range startup.AlwaysAvailable() {
+	for _, capability := range repairCapabilities {
 		if !assessment.Has(capability) {
 			t.Fatalf("%s was unavailable in a plain directory", capability)
 		}

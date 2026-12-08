@@ -3,7 +3,6 @@
 package trustcontent
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"strings"
@@ -26,19 +25,6 @@ const (
 	UntrustedContent Zone = "untrusted_content"
 )
 
-type Source string
-
-const (
-	SourceSystem        Source = "system"
-	SourceOwnerPolicy   Source = "owner_policy"
-	SourceProjectPolicy Source = "project_policy"
-	SourceTrustedTool   Source = "trusted_tool"
-	SourceRepository    Source = "repository"
-	SourceWeb           Source = "web"
-	SourceMCP           Source = "mcp"
-	SourceUntrusted     Source = "untrusted"
-)
-
 type State string
 
 const (
@@ -50,13 +36,10 @@ const (
 type ErrorCode string
 
 const (
-	CodeZoneInvalid      ErrorCode = "TRUST_ZONE_INVALID"
-	CodeUpgradeForbidden ErrorCode = "TRUST_UPGRADE_FORBIDDEN"
-	CodeSegmentTooLarge  ErrorCode = "TRUST_SEGMENT_TOO_LARGE"
-	CodeRenderFailed     ErrorCode = "TRUST_RENDER_FAILED"
+	CodeZoneInvalid     ErrorCode = "TRUST_ZONE_INVALID"
+	CodeSegmentTooLarge ErrorCode = "TRUST_SEGMENT_TOO_LARGE"
+	CodeRenderFailed    ErrorCode = "TRUST_RENDER_FAILED"
 )
-
-const EventInjectionSuspected = "trustcontent.injection.suspected"
 
 type Error struct{ Code ErrorCode }
 
@@ -67,10 +50,9 @@ func (e *Error) Is(target error) bool {
 }
 
 var (
-	ErrZoneInvalid      = &Error{Code: CodeZoneInvalid}
-	ErrUpgradeForbidden = &Error{Code: CodeUpgradeForbidden}
-	ErrSegmentTooLarge  = &Error{Code: CodeSegmentTooLarge}
-	ErrRenderFailed     = &Error{Code: CodeRenderFailed}
+	ErrZoneInvalid     = &Error{Code: CodeZoneInvalid}
+	ErrSegmentTooLarge = &Error{Code: CodeSegmentTooLarge}
+	ErrRenderFailed    = &Error{Code: CodeRenderFailed}
 )
 
 // Segment is an immutable-in-meaning context item. Zone is assigned solely by
@@ -93,41 +75,6 @@ type Record struct {
 	ContentRef     string    `json:"content_ref"`
 	State          State     `json:"state"`
 	CreatedAt      time.Time `json:"created_at"`
-}
-
-type IngestRequest struct {
-	ID             string `json:"id"`
-	IdempotencyKey string `json:"idempotency_key"`
-	Source         Source `json:"source"`
-	SourceID       string `json:"source_id"`
-	Content        string `json:"content"`
-	SubjectID      string `json:"subject_id,omitempty"`
-	TaskID         string `json:"task_id,omitempty"`
-	RunID          string `json:"run_id,omitempty"`
-}
-
-type RenderRequest struct {
-	SubjectID  string    `json:"subject_id,omitempty"`
-	TaskID     string    `json:"task_id,omitempty"`
-	RunID      string    `json:"run_id,omitempty"`
-	SegmentIDs []string  `json:"segment_ids,omitempty"`
-	Segments   []Segment `json:"segments"`
-}
-
-type Repository interface {
-	PutTrustedContentSegment(context.Context, Record) error
-	GetTrustedContentSegment(context.Context, string) (Record, error)
-	TransitionTrustedContentSegment(context.Context, string, State, State) error
-}
-
-type Authorizer interface {
-	AuthorizeTrustContent(context.Context, IngestRequest, Zone) error
-}
-
-// Detector is optional observability only. Its result never changes a
-// transport-assigned zone or grants authority to source content.
-type Detector interface {
-	SuspectTrustContent(context.Context, Segment) (bool, error)
 }
 
 func (s Segment) Validate() error {
@@ -153,33 +100,6 @@ func (r Record) Validate() error {
 		return ErrZoneInvalid
 	}
 	return nil
-}
-
-func (r IngestRequest) Validate() error {
-	if !safeIdentifier(r.ID) || !safeIdentifier(r.IdempotencyKey) || !safeIdentifier(r.SourceID) || !r.Source.Valid() {
-		return ErrZoneInvalid
-	}
-	if !utf8.ValidString(r.Content) || len(r.Content) > MaxSegmentBytes {
-		return ErrSegmentTooLarge
-	}
-	if containsTestSecret(r.Content) {
-		return ErrRenderFailed
-	}
-	for _, value := range []string{r.SubjectID, r.TaskID, r.RunID} {
-		if value != "" && !safeIdentifier(value) {
-			return ErrZoneInvalid
-		}
-	}
-	return nil
-}
-
-func (s Source) Valid() bool {
-	switch s {
-	case SourceSystem, SourceOwnerPolicy, SourceProjectPolicy, SourceTrustedTool, SourceRepository, SourceWeb, SourceMCP, SourceUntrusted:
-		return true
-	default:
-		return false
-	}
 }
 
 func (s State) Valid() bool {

@@ -5,12 +5,10 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
 
-	"github.com/Zen1th53/marshal/internal/learning"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/statepath"
@@ -99,9 +97,5 @@ func TestPublicV007StateUpgradesInPlace(t *testing.T) {
 	var commitJSON string
 	if err := s.db.QueryRow("SELECT commit_json FROM memory_commits WHERE memory_commit_id = 'memory-old-public'").Scan(&commitJSON); err != nil || commitJSON != legacyCommitJSON {
 		t.Fatalf("legacy memory row = %q, %v", commitJSON, err)
-	}
-	var commit learning.Commit
-	if err := json.Unmarshal([]byte(commitJSON), &commit); err != nil || commit.ID != "memory-old-public" || commit.Version != 1 {
-		t.Fatalf("decoded legacy commit = %+v, %v", commit, err)
 	}
 }

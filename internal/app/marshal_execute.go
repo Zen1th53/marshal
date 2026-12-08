@@ -60,12 +60,6 @@ type BriefContext struct {
 // MarshalBrief produces the instruction a worker receives for a task.
 type MarshalBrief func(marshal.Task, BriefContext) string
 
-// briefContext gathers durable return reasons, falling back to reviews for
-// attempts recorded before return events carried their own reasons.
-func (s *MarshalService) briefContext(ctx context.Context, runID string, run marshal.Run, t marshal.Task) (BriefContext, error) {
-	return s.briefContextFromTask(ctx, runID, run, t, false)
-}
-
 func (s *MarshalService) briefContextFromTask(ctx context.Context, runID string, run marshal.Run, t marshal.Task, baseResolved bool) (BriefContext, error) {
 	bc := BriefContext{Control: run.TaskControl(t)}
 	architecture, required, err := s.taskArchitectureSlice(ctx, t)
@@ -407,10 +401,6 @@ func (s *MarshalService) Execute(ctx context.Context, runID string, brief Marsha
 // Refill can start eligible work as each worker frees its slot.
 func (s *MarshalService) collectAndReview(ctx context.Context, runID string, launched []MarshalDispatch, observe MarshalObserver, current func() (marshal.Run, error), refill rollingRefill) error {
 	return s.collectBatchCommands(ctx, runID, launched, observe, current, len(launched) > 1 || refill != nil, refill)
-}
-
-func (s *MarshalService) collectAll(ctx context.Context, runID string, launched []MarshalDispatch, observe MarshalObserver, current func() (marshal.Run, error)) error {
-	return s.collectBatchCommands(ctx, runID, launched, observe, current, false, nil)
 }
 
 // rollingRefill admits and launches work into worker slots freed during
@@ -952,11 +942,6 @@ func (s *MarshalService) projectSettingsSnapshot(ctx context.Context, fallback m
 		return fallback
 	}
 	return rec.Value
-}
-
-// otherWorker picks a configured worker other than current, in a stable order.
-func (s *MarshalService) otherWorker(current string, mode marshal.WorkerMode) string {
-	return s.otherWorkerFor(context.Background(), marshal.DefaultSettings(), current, mode)
 }
 
 // otherWorkerFor picks an eligible configured worker other than current using

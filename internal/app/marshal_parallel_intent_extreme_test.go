@@ -357,12 +357,8 @@ func TestApprovedSerialPlanIsNotRebound(t *testing.T) {
 	}
 	run.Tasks[0].State = marshal.Dispatched
 	admActive := EvaluateDispatchAdmission(run, run.Tasks[1], 1)
-	if admActive.Allowed || admActive.Code != AdmissionSerialPlan || !slices.Equal(admActive.BlockingTaskIDs, []string{"a"}) {
+	if admActive.Allowed || admActive.Code != AdmissionSerialPlan || !slices.Equal(admActive.BlockingTaskIDs, []string{"a"}) || admActive.TaskID != "b" {
 		t.Fatalf("serial plan admitted concurrent governed task under ULTRA gate: %+v", admActive)
-	}
-	blockers := DiagnoseSerialBlockers(run)
-	if len(blockers) != 1 || blockers[0].Code != AdmissionSerialPlan || blockers[0].TaskID != "b" {
-		t.Fatalf("DiagnoseSerialBlockers = %+v, want [serial_plan for b]", blockers)
 	}
 
 	// Amendment mode preservation keeps a serial Process 05 run in plan.ModeStandard even when live ULTRA is on.

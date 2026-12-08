@@ -40,15 +40,10 @@ func TestT156MultimodalArtifactReferencedMemory(t *testing.T) {
 		t.Fatalf("expected artifact digest bound to memory record, got: %s", boundRec.ArtifactDigest)
 	}
 
-	// 3. Artifact replacement / digest mismatch stales derived observation
-	err = mgr.ValidateArtifactIntegrity(ctx, boundRec, "sha256:forged_modified_content")
-	if !errors.Is(err, artifactref.ErrArtifactDigestMismatch) {
-		t.Fatalf("expected ErrArtifactDigestMismatch when artifact content changes, got: %v", err)
-	}
-
-	// 4. Unauthorized cross-scope artifact expansion is denied
-	_, err = mgr.ExpandArtifact(ctx, art.Digest, "tenant-unauthorized-beta")
+	foreign := rec
+	foreign.ScopeID = "tenant-unauthorized-beta"
+	_, err = mgr.BindMemoryToArtifact(ctx, foreign, art.Digest)
 	if !errors.Is(err, artifactref.ErrUnauthorizedArtifactAccess) {
-		t.Fatalf("expected ErrUnauthorizedArtifactAccess for cross-tenant access, got: %v", err)
+		t.Fatalf("cross-tenant artifact binding error = %v, want permission denial", err)
 	}
 }

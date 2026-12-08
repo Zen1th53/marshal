@@ -59,7 +59,7 @@ func TestControlCenterOpensDespiteEveryNonCoreFailure(t *testing.T) {
 				t.Fatalf("%s prevented the control center from opening (phase %s)", name, assessment.Phase)
 			}
 			// The surfaces used to diagnose and repair must survive.
-			for _, capability := range startup.AlwaysAvailable() {
+			for _, capability := range repairCapabilities {
 				if !assessment.Has(capability) {
 					t.Fatalf("%s removed %s, which is needed to fix it", name, capability)
 				}
@@ -80,13 +80,6 @@ func TestOnlyCoreFailureClosesControlCenter(t *testing.T) {
 		t.Fatal("the control center opened despite a core failure")
 	}
 
-	// Every other reason code must be non-fatal to the control center.
-	for _, code := range startup.KnownReasonCodes() {
-		info := startup.Describe(code)
-		if info.BlocksControlCenter && !startup.CoreFatal(code) {
-			t.Fatalf("reason %s blocks the control center but is not a core-fatal condition", code)
-		}
-	}
 }
 
 // UNKNOWN is never Ready. A check that could not run tells you nothing.
@@ -225,25 +218,6 @@ func TestAssessmentIsDeterministic(t *testing.T) {
 
 // Every catalogued reason carries a remedy, and consent-requiring repairs are
 // marked as such so no surface can perform one silently.
-func TestReasonCatalogIsComplete(t *testing.T) {
-	for _, code := range startup.KnownReasonCodes() {
-		info := startup.Describe(code)
-		if info.Remedy == "" {
-			t.Fatalf("reason %s has no remedy", code)
-		}
-		if info.Code != code {
-			t.Fatalf("reason %s is mis-keyed in the catalog", code)
-		}
-	}
-	// An unknown code fails closed on execution but not on the control center.
-	unknown := startup.Describe(startup.ReasonCode("STARTUP_INVENTED"))
-	if !unknown.BlocksExecution {
-		t.Fatal("an unrecognised startup condition permitted execution")
-	}
-	if unknown.BlocksControlCenter {
-		t.Fatal("an unrecognised startup condition hid the control center that would explain it")
-	}
-}
 
 // Conditions whose repair changes the user's machine or project must be
 // flagged, because Process 01 forbids silent repair.
@@ -255,4 +229,9 @@ func TestMutatingRepairsRequireConsent(t *testing.T) {
 			t.Fatalf("repairing %s does not require consent", code)
 		}
 	}
+}
+
+var repairCapabilities = []startup.Capability{
+	startup.CapControlCenter, startup.CapSetup, startup.CapDoctor, startup.CapHelp,
+	startup.CapInspect, startup.CapHistory, startup.CapRecovery,
 }

@@ -26,7 +26,7 @@ func TestRunPassesHostWorkerEnv(t *testing.T) {
 	t.Setenv("TMUX_PANE", "%1")
 	t.Setenv("OPENCODE_API_KEY", "planted-auth")
 	runner := &envCaptureRunner{}
-	_, _ = New("opencode", runner).Run(t.Context(), adapter.Request{TaskID: "task", Title: "fix", Worktree: t.TempDir()})
+	_, _ = NewWithRequiredVersion("opencode", runner, "", "").Run(t.Context(), adapter.Request{TaskID: "task", Title: "fix", Worktree: t.TempDir()})
 	got := map[string]bool{}
 	for _, e := range runner.env {
 		k, _, _ := strings.Cut(e, "=")

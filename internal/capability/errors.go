@@ -39,23 +39,4 @@ func (e *Error) Is(target error) bool {
 	return ok && e != nil && other != nil && e.Code == other.Code
 }
 
-func NewError(code ErrorCode, _ string) *Error {
-	switch code {
-	case CodeInvalidScope:
-		return ErrInvalidScope
-	case CodeDenied:
-		return ErrDenied
-	case CodeExpired:
-		return ErrExpired
-	case CodeRevoked:
-		return ErrRevoked
-	case CodeSubjectMismatch:
-		return ErrSubjectMismatch
-	case CodeTaskMismatch:
-		return ErrTaskMismatch
-	default:
-		return ErrInvalidScope
-	}
-}
-
 func (e *Error) Unwrap() error { return errors.New(string(e.Code)) }

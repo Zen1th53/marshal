@@ -96,7 +96,7 @@ func TestReturnReasonsReachTheNextBriefAndBriefsAreRecorded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bc, err := s.briefContext(ctx, "run", run, run.Tasks[0])
+	bc, err := s.briefContextFromTask(ctx, "run", run, run.Tasks[0], false)
 	if err != nil || bc.Control != marshal.ControlFree || len(bc.Returned) != 1 || bc.Returned[0] != "the file is empty" {
 		t.Fatalf("brief context: %+v %v", bc, err)
 	}
@@ -145,11 +145,11 @@ func TestBriefControlPerTask(t *testing.T) {
 	if got := run.TaskControl(run.Tasks[1]); got != marshal.ControlFree {
 		t.Fatalf("free task control: %q", got)
 	}
-	bc0, err := s.briefContext(ctx, "run", run, run.Tasks[0])
+	bc0, err := s.briefContextFromTask(ctx, "run", run, run.Tasks[0], false)
 	if err != nil || bc0.Control != marshal.ControlStrict {
 		t.Fatalf("strict brief control: %q %v", bc0.Control, err)
 	}
-	bc1, err := s.briefContext(ctx, "run", run, run.Tasks[1])
+	bc1, err := s.briefContextFromTask(ctx, "run", run, run.Tasks[1], false)
 	if err != nil || bc1.Control != marshal.ControlFree {
 		t.Fatalf("free brief control: %q %v", bc1.Control, err)
 	}

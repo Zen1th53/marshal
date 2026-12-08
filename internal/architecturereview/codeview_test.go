@@ -44,7 +44,7 @@ func codeRepo(t *testing.T) string {
 // package opens to its files and which declarations each file uses.
 func TestDerivedCodeViewPackagesAndFiles(t *testing.T) {
 	root := codeRepo(t)
-	view, err := DeriveCodeView(t.Context(), root, "svc", []string{"svc"}, "")
+	view, err := DeriveCodeViewIn(t.Context(), root, "svc", []string{"svc"}, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestDerivedCodeViewPackagesAndFiles(t *testing.T) {
 	if len(view.Drill) != 2 || view.Layout == nil {
 		t.Fatalf("package level must be drillable and drawn: %+v", view)
 	}
-	files, err := DeriveCodeView(t.Context(), root, "svc", []string{"svc"}, "svc/api")
+	files, err := DeriveCodeViewIn(t.Context(), root, "svc", []string{"svc"}, "svc/api", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestDerivedCodeViewIsConfined(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, paths := range [][]string{{"../" + filepath.Base(outside)}, {outside}, {"link"}, {".git"}, {"svc/*"}, {""}} {
-		view, err := DeriveCodeView(t.Context(), root, "p", paths, "")
+		view, err := DeriveCodeViewIn(t.Context(), root, "p", paths, "", false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -100,7 +100,7 @@ func TestDerivedCodeViewIsConfined(t *testing.T) {
 		}
 	}
 	for _, dir := range []string{"..", "svc/../../x", "docs", "/etc", "link"} {
-		if _, err := DeriveCodeView(t.Context(), root, "p", []string{"svc"}, dir); err == nil {
+		if _, err := DeriveCodeViewIn(t.Context(), root, "p", []string{"svc"}, dir, false); err == nil {
 			t.Errorf("folder %q outside the part's packages was opened", dir)
 		}
 	}
@@ -117,21 +117,21 @@ func TestDerivedCodeViewIsBounded(t *testing.T) {
 		files[fmt.Sprintf("wide/f%03d.go", i)] = fmt.Sprintf("package wide\nfunc F%d() {}\n", i)
 	}
 	writeTree(t, root, files)
-	view, err := DeriveCodeView(t.Context(), root, "big", []string{"big"}, "")
+	view, err := DeriveCodeViewIn(t.Context(), root, "big", []string{"big"}, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if n := len(view.Architecture["components"].([]any)); n != codeViewMaxPackages || !view.Truncated {
 		t.Fatalf("%d packages, truncated %v; want the %d cap", n, view.Truncated, codeViewMaxPackages)
 	}
-	wide, err := DeriveCodeView(t.Context(), root, "wide", []string{"wide"}, "")
+	wide, err := DeriveCodeViewIn(t.Context(), root, "wide", []string{"wide"}, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if n := len(wide.Architecture["components"].([]any)); n != codeViewMaxFiles || !wide.Truncated || wide.Kind != "files" {
 		t.Fatalf("%d files, truncated %v, kind %s; want the %d cap", n, wide.Truncated, wide.Kind, codeViewMaxFiles)
 	}
-	if empty, err := DeriveCodeView(t.Context(), root, "none", nil, ""); err != nil || empty.Kind != "empty" || empty.Layout != nil {
+	if empty, err := DeriveCodeViewIn(t.Context(), root, "none", nil, "", false); err != nil || empty.Kind != "empty" || empty.Layout != nil {
 		t.Fatalf("a part without paths must be an empty level: %+v %v", empty, err)
 	}
 }
@@ -256,7 +256,7 @@ func TestCodeViewFollowsTheArchitectureScope(t *testing.T) {
 		}
 		return strings.Join(out, ",")
 	}
-	legacy, err := DeriveCodeView(t.Context(), root, "svc", []string{"svc"}, "")
+	legacy, err := DeriveCodeViewIn(t.Context(), root, "svc", []string{"svc"}, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +296,7 @@ func TestCodeViewFollowsTheArchitectureScope(t *testing.T) {
 		t.Fatalf("dot-directory packages = %s", got)
 	}
 	for _, paths := range [][]string{{".github/scripts"}, {"*"}, {"scripts/*"}} {
-		if view, err := DeriveCodeView(t.Context(), root, "p", paths, ""); err != nil || view.Kind != "empty" {
+		if view, err := DeriveCodeViewIn(t.Context(), root, "p", paths, "", false); err != nil || view.Kind != "empty" {
 			t.Fatalf("legacy view of %v = %+v %v", paths, view, err)
 		}
 	}

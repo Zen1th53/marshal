@@ -44,8 +44,8 @@ func TestSymbolsOfEachLanguage(t *testing.T) {
 	if _, known := Symbols("native/lib.rs", "fn main() {}\n"); known {
 		t.Fatal("Rust declarations are not read")
 	}
-	if line := AnchorLine("store/db.go", "DB.Query", "package store\n\ntype DB struct{}\n\nfunc (d *DB) Query() {}\n"); line != 5 {
-		t.Fatalf("line = %d", line)
+	if decls, known := Symbols("store/db.go", "package store\n\ntype DB struct{}\n\nfunc (d *DB) Query() {}\n"); !known || decls["DB.Query"] != 5 {
+		t.Fatalf("line = %d", decls["DB.Query"])
 	}
 }
 
@@ -267,7 +267,8 @@ func TestOneLineClassMethodAnchor(t *testing.T) {
 	c := compiled(part("app", "*"))
 	c.SourceAnchors = []string{"a.ts#Box.open"}
 	r := exactReport(t, c, map[string]string{"a.ts": text})
-	if r.Status != Verified || AnchorLine("a.ts", "Box.open", text) != 1 {
+	decls, known := Symbols("a.ts", text)
+	if r.Status != Verified || !known || decls["Box.open"] != 1 {
 		t.Fatalf("status %s, findings %+v, unknowns %+v", r.Status, r.Findings, r.Unknown)
 	}
 	withBody := "export class Box { open() { ghost(); } close() {} }"

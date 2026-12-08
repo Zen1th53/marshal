@@ -130,15 +130,6 @@ func TestDirectFilesSelector(t *testing.T) {
 			t.Errorf("DirectFiles(%q) is a selector", p)
 		}
 	}
-	covers := map[[2]string]bool{
-		{"*", "main.go"}: true, {"*", "cmd/main.go"}: false, {"lib/*", "lib/x.py"}: true, {"lib/*", "lib/sub/x.py"}: false, {"lib/*", "lib"}: false,
-		{"lib", "lib/sub/x.py"}: true, {"lib", "lib"}: true, {"lib", "library/x.py"}: false,
-	}
-	for pair, want := range covers {
-		if got := PathCovers(pair[0], pair[1]); got != want {
-			t.Errorf("PathCovers(%q, %q) = %v", pair[0], pair[1], got)
-		}
-	}
 	if !ValidPath("*") || !ValidPath("lib/*") || ValidPath(".") {
 		t.Fatal("selector paths must be valid and \".\" must stay refused")
 	}

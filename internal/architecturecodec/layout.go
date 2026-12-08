@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"math"
 	"reflect"
-	"sort"
 )
 
 type Rect struct {
@@ -354,15 +353,6 @@ func selectionFor(a map[string]any, views map[string]Layout, target map[string]a
 		selection[key] = values
 	}
 	return selection
-}
-
-func layoutIDs(views map[string]Layout) []string {
-	ids := []string{}
-	for id := range views {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	return ids
 }
 
 // ValidateLayouts checks that every architecture object has drawing geometry

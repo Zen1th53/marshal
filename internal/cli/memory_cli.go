@@ -234,27 +234,6 @@ func parseMemoryID(args []string) (string, bool) {
 	return memID, dryRun
 }
 
-func filterMemoryByQuery(records []model.MemoryRecordV2, query string) []map[string]any {
-	q := strings.ToLower(strings.TrimSpace(query))
-	results := []map[string]any{}
-	for _, rec := range records {
-		if rec.Lifecycle == model.MemoryTombstoned {
-			continue
-		}
-		if q != "" && !strings.Contains(strings.ToLower(rec.Title), q) && !strings.Contains(strings.ToLower(rec.Body), q) {
-			continue
-		}
-		results = append(results, map[string]any{
-			"id":        rec.ID,
-			"title":     rec.Title,
-			"kind":      rec.Kind,
-			"lifecycle": rec.Lifecycle,
-			"authority": rec.Authority,
-		})
-	}
-	return results
-}
-
 // memoryFlags splits "ID --name=value --switch" arguments.
 type memoryFlags struct {
 	id       string

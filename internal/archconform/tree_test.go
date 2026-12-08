@@ -263,7 +263,7 @@ func TestCheckTreeMarksUnresolvedOwnImports(t *testing.T) {
 		for k := range add {
 			file = k
 		}
-		if _, unknowns := CheckFiles(NewMap(c), []string{file}, nil, GoModules{}, source(files)); len(unknowns) != 0 {
+		if _, unknowns := CheckFilesIn(NewMap(c), []string{file}, nil, Resolution{}, source(files)); len(unknowns) != 0 {
 			t.Errorf("%s: the gates' check marked it: %+v", name, unknowns)
 		}
 	}

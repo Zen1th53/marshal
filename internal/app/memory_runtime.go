@@ -20,7 +20,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/memory/importer"
 	"github.com/Zen1th53/marshal/internal/memory/index/graph"
 	"github.com/Zen1th53/marshal/internal/memory/index/lexical"
-	"github.com/Zen1th53/marshal/internal/memory/index/vector"
 	"github.com/Zen1th53/marshal/internal/memory/retrieval/cache"
 	"github.com/Zen1th53/marshal/internal/memory/security"
 	"github.com/Zen1th53/marshal/internal/memory/working"
@@ -184,7 +183,7 @@ type RetrievalReceipt struct {
 
 // MemoryService is the canonical product-facing memory facade. It is backed
 // exclusively by the persistent store (memory_records_v2) — there is no
-// separate in-memory source of truth. Lexical, vector, and graph indexes
+// separate in-memory source of truth. Lexical and graph indexes
 // remain disposable derived projections.
 type MemoryService struct {
 	propose          func(context.Context, model.MemoryRecordV2) error
@@ -192,7 +191,6 @@ type MemoryService struct {
 	authorizer       *authz.MemoryAuthorizer
 	lexicalIndex     *lexical.LexicalIndex
 	graphIndex       *graph.GraphIndex
-	vectorStore      vector.VectorBackend
 	cache            *cache.BoundedCache
 	conflictDetector *conflict.Detector
 	extractPipeline  *extract.Pipeline
@@ -205,14 +203,10 @@ type MemoryService struct {
 
 func NewMemoryService(st *store.Store) *MemoryService {
 	svc := &MemoryService{
-		store:        st,
-		authorizer:   authz.NewMemoryAuthorizer(),
-		lexicalIndex: lexical.NewLexicalIndex(),
-		graphIndex:   graph.NewGraphIndex(),
-		// Semantic retrieval is optional. A vector backend is installed only
-		// when the runtime also has a real query/document embedder; empty
-		// embeddings must never masquerade as a working semantic channel.
-		vectorStore:      nil,
+		store:            st,
+		authorizer:       authz.NewMemoryAuthorizer(),
+		lexicalIndex:     lexical.NewLexicalIndex(),
+		graphIndex:       graph.NewGraphIndex(),
 		cache:            cache.NewBoundedCache(cache.Config{MaxEntries: 500, TTL: 5 * time.Minute}),
 		conflictDetector: conflict.NewDetector(),
 		extractPipeline:  extract.NewPipeline(),
@@ -295,15 +289,7 @@ func (s *MemoryService) rebuildProjectionsLocked(ctx context.Context, projectID 
 		}
 	}
 
-	// 3. Rebuild vector only when a configured semantic provider supplies
-	// actual embeddings. The default local runtime deliberately has none.
-	if s.vectorStore != nil {
-		if err := s.vectorStore.Rebuild(ctx, nil); err != nil {
-			return fmt.Errorf("clear vector projection: %w", err)
-		}
-	}
-
-	// 4. Purge cache
+	// 3. Purge cache
 	s.lexicalIndex, s.graphIndex = lexicalIndex, graphIndex
 	s.cache.Purge()
 	if s.pendingProjectionProject == projectID {
@@ -337,11 +323,6 @@ func (s *MemoryService) InvalidateRecord(ctx context.Context, projectID, memoryI
 	if err := s.graphIndex.RemoveNode(ctx, memoryID); err != nil {
 		return err
 	}
-	if s.vectorStore != nil {
-		if err := s.vectorStore.DeleteVector(ctx, memoryID); err != nil {
-			return err
-		}
-	}
 	s.cache.InvalidateScope(scopeID)
 	return nil
 }
@@ -365,11 +346,6 @@ func (s *MemoryService) IndexRecord(ctx context.Context, rec model.MemoryRecordV
 		}
 		if err := s.graphIndex.RemoveNode(ctx, rec.ID); err != nil {
 			return err
-		}
-		if s.vectorStore != nil {
-			if err := s.vectorStore.DeleteVector(ctx, rec.ID); err != nil {
-				return err
-			}
 		}
 	} else {
 		if err := s.lexicalIndex.IndexRecord(ctx, rec); err != nil {

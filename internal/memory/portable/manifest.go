@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/memory/mutation"
 	"github.com/Zen1th53/marshal/internal/model"
 )
 
@@ -20,12 +19,30 @@ var (
 	ErrUnsupportedSchemaVersion = errors.New("unsupported memory export manifest schema version")
 )
 
+// MutationPayload and MutationEnvelope retain the encoded fields used by
+// existing manifests to calculate their integrity digest.
+type MutationPayload struct {
+	MemoryID       string `json:"memory_id"`
+	PrevRevision   int    `json:"prev_revision"`
+	NewRevision    int    `json:"new_revision"`
+	ActorPrincipal string `json:"actor_principal"`
+	Action         string `json:"action"`
+	ContentDigest  string `json:"content_digest"`
+}
+
+type MutationEnvelope struct {
+	MutationPayload
+	Epoch     int       `json:"epoch"`
+	Timestamp time.Time `json:"timestamp"`
+	Signature string    `json:"signature"`
+}
+
 type ExportManifest struct {
-	Version           string                      `json:"version"`
-	CreatedAt         time.Time                   `json:"created_at"`
-	Records           []model.MemoryRecordV2      `json:"records"`
-	MutationEnvelopes []mutation.MutationEnvelope `json:"mutation_envelopes"`
-	IntegrityDigest   string                      `json:"integrity_digest"`
+	Version           string                 `json:"version"`
+	CreatedAt         time.Time              `json:"created_at"`
+	Records           []model.MemoryRecordV2 `json:"records"`
+	MutationEnvelopes []MutationEnvelope     `json:"mutation_envelopes"`
+	IntegrityDigest   string                 `json:"integrity_digest"`
 }
 
 type ImportOptions struct {
@@ -36,33 +53,6 @@ type Manager struct{}
 
 func NewManager() *Manager {
 	return &Manager{}
-}
-
-// Export builds a portable canonical memory manifest without derived index dependencies.
-func (m *Manager) Export(ctx context.Context, records []model.MemoryRecordV2, envelopes []mutation.MutationEnvelope) (ExportManifest, error) {
-	return m.ExportAt(ctx, records, envelopes, time.Now().UTC())
-}
-
-func (m *Manager) ExportAt(ctx context.Context, records []model.MemoryRecordV2, envelopes []mutation.MutationEnvelope, now time.Time) (ExportManifest, error) {
-	if err := ctx.Err(); err != nil {
-		return ExportManifest{}, err
-	}
-	manifest := ExportManifest{Version: CurrentManifestVersion, CreatedAt: now, Records: records, MutationEnvelopes: envelopes}
-	body, err := json.Marshal(manifest)
-	if err != nil {
-		return ExportManifest{}, err
-	}
-	sum := sha256.Sum256(body)
-	manifest.IntegrityDigest = hex.EncodeToString(sum[:])
-	// Return an owned copy so mutating an input slice cannot alter a sealed pack.
-	body, err = json.Marshal(manifest)
-	if err != nil {
-		return ExportManifest{}, err
-	}
-	var owned ExportManifest
-	err = json.Unmarshal(body, &owned)
-	return owned, err
-
 }
 
 // Import parses and validates a memory manifest, enforcing version compatibility and tombstone preservation.

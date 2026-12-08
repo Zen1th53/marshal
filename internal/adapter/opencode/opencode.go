@@ -31,14 +31,6 @@ type Client struct {
 	contract *opencodecli.Contract
 }
 
-func New(binary string, runner adapter.ProcessRunner) *Client {
-	return &Client{binary: binary, runner: runner}
-}
-
-func NewWithModel(binary string, runner adapter.ProcessRunner, model string) *Client {
-	return &Client{binary: binary, runner: runner, model: model}
-}
-
 // NewWithRequiredVersion binds an isolated CLI to its pinned offline libraries.
 func NewWithRequiredVersion(binary string, runner adapter.ProcessRunner, model, version string) *Client {
 	return &Client{binary: binary, runner: runner, model: model, requiredVersion: version}

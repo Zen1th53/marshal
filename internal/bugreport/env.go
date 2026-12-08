@@ -58,35 +58,6 @@ type Environment struct {
 	Providers     []Provider `json:"providers"`
 }
 
-// ProviderSource returns what is already known about the provider CLIs. It
-// must never run a provider binary: those can phone home or update
-// themselves. The default only looks the binaries up on PATH; the version and
-// login state are unknown unless a long-lived process registers a source
-// that has them cached.
-type ProviderSource func() []Provider
-
-var (
-	providerMu     sync.RWMutex
-	providerSource ProviderSource = lookPathProviders
-)
-
-// SetProviderSource replaces the provider source; nil restores the default.
-func SetProviderSource(source ProviderSource) {
-	providerMu.Lock()
-	defer providerMu.Unlock()
-	if source == nil {
-		source = lookPathProviders
-	}
-	providerSource = source
-}
-
-func currentProviders() []Provider {
-	providerMu.RLock()
-	source := providerSource
-	providerMu.RUnlock()
-	return normaliseProviders(source())
-}
-
 var providerBinaries = map[string]string{"claude": "claude", "codex": "codex", "agy": "agy", "opencode": "opencode"}
 
 func lookPathProviders() []Provider {
@@ -132,7 +103,7 @@ func CurrentEnvironment() Environment {
 		GoVersion:     normaliseGoVersion(runtime.Version()),
 		TmuxVersion:   token(tmux.CachedVersion(), 16),
 		TermProgram:   termProgram(os.Getenv("TERM_PROGRAM")),
-		Providers:     currentProviders(),
+		Providers:     normaliseProviders(lookPathProviders()),
 	}
 }
 

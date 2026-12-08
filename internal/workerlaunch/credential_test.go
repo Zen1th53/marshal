@@ -160,7 +160,7 @@ func TestTmuxEnvironmentScrubsServerAuthority(t *testing.T) {
 	}
 	path, _ := CredentialPath()
 	t.Setenv("MARSHAL_OPERATOR_TOKEN", "stale-server-secret")
-	command, _, err := Command([]string{"/bin/sh", "-c", `test -z "$MARSHAL_OPERATOR_TOKEN" && test -z "$OTHER_PATH" && { [ "$2" = false ] || ! cat "$1" 2>/dev/null; }`, "worker", path, strconv.FormatBool(OSConfinement)})
+	command, _, err := CommandInDir([]string{"/bin/sh", "-c", `test -z "$MARSHAL_OPERATOR_TOKEN" && test -z "$OTHER_PATH" && { [ "$2" = false ] || ! cat "$1" 2>/dev/null; }`, "worker", path, strconv.FormatBool(OSConfinement)}, "", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

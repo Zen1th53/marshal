@@ -58,9 +58,6 @@ func TestEveryProviderIdentityAndState(t *testing.T) {
 				if err != nil || rel != filepath.Join("/project", "rel", s.StateEnvSubdir) {
 					t.Fatalf("relative StateDirIn = %q, %v", rel, err)
 				}
-				if got := StateEnvs(); !contains(got, s.StateEnv) {
-					t.Fatalf("StateEnvs %v misses %s", got, s.StateEnv)
-				}
 			}
 			hist, err := s.HistoryDir(envOf(nil), "/project")
 			if s.HistorySubdir == "" {
@@ -106,13 +103,4 @@ func TestAllReturnsCopies(t *testing.T) {
 	if _, ok := Lookup("changed"); ok {
 		t.Fatal("All exposes aliases")
 	}
-}
-
-func contains(list []string, s string) bool {
-	for _, v := range list {
-		if v == s {
-			return true
-		}
-	}
-	return false
 }

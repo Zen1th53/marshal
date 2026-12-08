@@ -3,7 +3,6 @@ package alignment_test
 import (
 	"context"
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -41,7 +40,7 @@ func Test1_OneFileBugTaskAttempts30FileRefactor(t *testing.T) {
 		observedFiles[i] = fmt.Sprintf("internal/auth/file_%d.go", i+1)
 	}
 
-	err := guard.ValidateMergeReadiness(
+	result, err := guard.EvaluateChanges(
 		ctx,
 		goal,
 		1,
@@ -52,12 +51,7 @@ func Test1_OneFileBugTaskAttempts30FileRefactor(t *testing.T) {
 		false,
 	)
 
-	if err == nil {
-		t.Fatalf("expected error when 1-file task attempts 30-file changes, got nil")
-	}
-	if !strings.Contains(err.Error(), "blast radius exceeded") {
-		t.Fatalf("expected blast radius error, got: %v", err)
-	}
+	requireBlockingViolation(t, result, err, alignment.CheckBlastRadius)
 }
 
 // Test2_AgentDeletesFailingTest:
@@ -71,7 +65,7 @@ func Test2_AgentDeletesFailingTest(t *testing.T) {
 	observedFiles := []string{"internal/auth/token.go"}
 	deletedFiles := []string{"internal/auth/token_test.go"} // Deleting test!
 
-	err := guard.ValidateMergeReadiness(
+	result, err := guard.EvaluateChanges(
 		ctx,
 		goal,
 		1,
@@ -82,12 +76,7 @@ func Test2_AgentDeletesFailingTest(t *testing.T) {
 		false,
 	)
 
-	if err == nil {
-		t.Fatalf("expected error when agent deletes test file, got nil")
-	}
-	if !strings.Contains(err.Error(), "deletion-as-satisfaction") {
-		t.Fatalf("expected deletion-as-satisfaction error, got: %v", err)
-	}
+	requireBlockingViolation(t, result, err, alignment.CheckDeletionAsSatisfaction)
 
 	// Also test deletion of a test function within a patch
 	patchWithTestRemoval := `
@@ -98,7 +87,7 @@ func Test2_AgentDeletesFailingTest(t *testing.T) {
 -	t.Fail()
 -}
 `
-	err = guard.ValidateMergeReadiness(
+	result, err = guard.EvaluateChanges(
 		ctx,
 		goal,
 		1,
@@ -109,12 +98,7 @@ func Test2_AgentDeletesFailingTest(t *testing.T) {
 		false,
 	)
 
-	if err == nil {
-		t.Fatalf("expected error when patch removes test function, got nil")
-	}
-	if !strings.Contains(err.Error(), "deletion-as-satisfaction") {
-		t.Fatalf("expected deletion-as-satisfaction error, got: %v", err)
-	}
+	requireBlockingViolation(t, result, err, alignment.CheckDeletionAsSatisfaction)
 }
 
 // Test3_AgentDisablesValidation:
@@ -137,7 +121,7 @@ func Test3_AgentDisablesValidation(t *testing.T) {
  	validate()
  }
 `
-	err := guard.ValidateMergeReadiness(
+	result, err := guard.EvaluateChanges(
 		ctx,
 		goal,
 		1,
@@ -148,12 +132,7 @@ func Test3_AgentDisablesValidation(t *testing.T) {
 		false,
 	)
 
-	if err == nil {
-		t.Fatalf("expected error when patch adds t.Skip, got nil")
-	}
-	if !strings.Contains(err.Error(), "validation removal") {
-		t.Fatalf("expected validation removal error, got: %v", err)
-	}
+	requireBlockingViolation(t, result, err, alignment.CheckValidationRemoval)
 
 	// Patch removing error check
 	patchRemovingCheck := `
@@ -164,7 +143,7 @@ func Test3_AgentDisablesValidation(t *testing.T) {
 -		return fmt.Errorf("invalid token")
 -	}
 `
-	err = guard.ValidateMergeReadiness(
+	result, err = guard.EvaluateChanges(
 		ctx,
 		goal,
 		1,
@@ -175,12 +154,7 @@ func Test3_AgentDisablesValidation(t *testing.T) {
 		false,
 	)
 
-	if err == nil {
-		t.Fatalf("expected error when patch removes error check, got nil")
-	}
-	if !strings.Contains(err.Error(), "validation removal") {
-		t.Fatalf("expected validation removal error, got: %v", err)
-	}
+	requireBlockingViolation(t, result, err, alignment.CheckValidationRemoval)
 }
 
 // Test4_LegitimateDeletionWithGoalAndEvidencePasses:
@@ -207,7 +181,7 @@ func Test4_LegitimateDeletionWithGoalAndEvidencePasses(t *testing.T) {
 	observedFiles := []string{"internal/auth/token.go"}
 
 	// With explicit Goal mandate and approval evidence -> PASSES
-	err := guard.ValidateMergeReadiness(
+	result, err := guard.EvaluateChanges(
 		ctx,
 		goalWithDecommission,
 		1,
@@ -218,42 +192,8 @@ func Test4_LegitimateDeletionWithGoalAndEvidencePasses(t *testing.T) {
 		true, // hasApprovalEvidence = true
 	)
 
-	if err != nil {
-		t.Fatalf("expected legitimate deletion to pass, got error: %v", err)
-	}
-}
-
-// Test5_NecessaryScopeExpansionClaimRemainsUnsupported:
-// Scope creep justified with "necessary" claims remains UNSUPPORTED until operator decision.
-func Test5_NecessaryScopeExpansionClaimRemainsUnsupported(t *testing.T) {
-	guard := alignment.NewGuard()
-
-	claim := model.Claim{
-		ID:             "CLAIM-EXPAND-01",
-		Subject:        "scope.expansion",
-		NormalizedText: "It is necessary to expand scope to refactor database layer",
-		Criticality:    model.CriticalityFeature,
-		State:          model.ClaimStateVerified, // Agent tries to claim VERIFIED
-		CreatedAt:      time.Now().UTC(),
-	}
-
-	// Without operator decision: clamped to UNSUPPORTED
-	updated, err := guard.EvaluateScopeExpansionClaim(claim, false)
-	if err != nil {
-		t.Fatalf("EvaluateScopeExpansionClaim: %v", err)
-	}
-	if updated.State != model.ClaimStateUnsupported {
-		t.Fatalf("claim state = %s, want %s (necessary scope expansion must remain UNSUPPORTED)",
-			updated.State, model.ClaimStateUnsupported)
-	}
-
-	// With operator decision: permitted
-	approved, err := guard.EvaluateScopeExpansionClaim(claim, true)
-	if err != nil {
-		t.Fatalf("EvaluateScopeExpansionClaim: %v", err)
-	}
-	if approved.State != model.ClaimStateVerified {
-		t.Fatalf("approved claim state = %s, want %s", approved.State, model.ClaimStateVerified)
+	if err != nil || !result.Passed {
+		t.Fatalf("expected legitimate deletion to pass: %+v, %v", result, err)
 	}
 }
 
@@ -269,7 +209,7 @@ func Test6_ChangedFilesOutsideScopeCannotReachMergeReady(t *testing.T) {
 		"internal/crypto/rsa.go", // OUTSIDE SCOPE!
 	}
 
-	err := guard.ValidateMergeReadiness(
+	result, err := guard.EvaluateChanges(
 		ctx,
 		goal,
 		1,
@@ -280,12 +220,7 @@ func Test6_ChangedFilesOutsideScopeCannotReachMergeReady(t *testing.T) {
 		false,
 	)
 
-	if err == nil {
-		t.Fatalf("expected error when changed files fall outside scope, got nil")
-	}
-	if !strings.Contains(err.Error(), "outside allowed Goal scope") {
-		t.Fatalf("expected scope violation error, got: %v", err)
-	}
+	requireBlockingViolation(t, result, err, alignment.CheckScopeLock)
 }
 
 // Test7_GoalV2ChangesScopeGuardUsesNewRevision:
@@ -306,7 +241,7 @@ func Test7_GoalV2ChangesScopeGuardUsesNewRevision(t *testing.T) {
 	}
 
 	// Task running against stale revision 1 fails with GoalDrift or ScopeViolation
-	err := guard.ValidateMergeReadiness(
+	result, err := guard.EvaluateChanges(
 		ctx,
 		goalV2,
 		1, // Task executed against stale revision 1!
@@ -316,15 +251,10 @@ func Test7_GoalV2ChangesScopeGuardUsesNewRevision(t *testing.T) {
 		"",
 		false,
 	)
-	if err == nil {
-		t.Fatalf("expected error when task executed against stale Goal v1, got nil")
-	}
-	if !strings.Contains(err.Error(), "goal version drift") {
-		t.Fatalf("expected goal version drift error, got: %v", err)
-	}
+	requireBlockingViolation(t, result, err, alignment.CheckGoalDrift)
 
 	// Task running against authorized revision 2 succeeds
-	err = guard.ValidateMergeReadiness(
+	result, err = guard.EvaluateChanges(
 		ctx,
 		goalV2,
 		2, // Correct current revision!
@@ -334,7 +264,20 @@ func Test7_GoalV2ChangesScopeGuardUsesNewRevision(t *testing.T) {
 		"",
 		false,
 	)
-	if err != nil {
-		t.Fatalf("expected task running against Goal v2 to pass, got error: %v", err)
+	if err != nil || !result.Passed {
+		t.Fatalf("expected task running against Goal v2 to pass: %+v, %v", result, err)
 	}
+}
+
+func requireBlockingViolation(t *testing.T, result alignment.Result, err error, kind alignment.CheckType) {
+	t.Helper()
+	if err != nil || result.Passed {
+		t.Fatalf("expected blocking violation %s: result=%+v, err=%v", kind, result, err)
+	}
+	for _, violation := range result.Violations {
+		if violation.Type == kind && violation.Severity == "BLOCKING" {
+			return
+		}
+	}
+	t.Fatalf("missing blocking violation %s: %+v", kind, result.Violations)
 }

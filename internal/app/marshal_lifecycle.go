@@ -3242,13 +3242,7 @@ var marshalCommitPattern = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 
 var marshalMergeAttr = regexp.MustCompile(`(^|\s)merge=`)
 
-// marshalSetsMergeDriver reports whether branch changes a .gitattributes file,
-// relative to the integration head, so that it names a merge driver.
-func marshalSetsMergeDriver(ctx context.Context, dir, branch string) (bool, error) {
-	return marshalSetsMergeDriverFrom(ctx, dir, "HEAD", branch)
-}
-
-// marshalSetsMergeDriverFrom is marshalSetsMergeDriver against base.
+// marshalSetsMergeDriverFrom reports whether branch changes a merge driver attribute relative to base.
 func marshalSetsMergeDriverFrom(ctx context.Context, dir, base, branch string) (bool, error) {
 	// -z: without it Git quotes a path with non-ASCII bytes, and a
 	// .gitattributes in such a folder would not be recognised.

@@ -183,11 +183,6 @@ esac
 		t.Fatalf("NewWindow failed: %v", err)
 	}
 
-	// 7. KillWindow
-	if err := KillWindow(ctx, "marshal-claude"); err != nil {
-		t.Fatalf("KillWindow failed: %v", err)
-	}
-
 	// 8. CapturePane & CaptureVisiblePane
 	cap, err := CapturePane(ctx, "marshal-codex-12345678")
 	if err != nil || !strings.Contains(cap, "terminal evidence") {
@@ -209,11 +204,6 @@ esac
 	}
 	if err := BreakPane(ctx, "marshal-codex-12345678"); err != nil {
 		t.Fatalf("BreakPane failed: %v", err)
-	}
-
-	// 11. SetStatusText
-	if err := SetStatusText(ctx, "test-session", "status-text"); err != nil {
-		t.Fatalf("SetStatusText failed: %v", err)
 	}
 
 	// 12. Private window key table
@@ -247,14 +237,12 @@ esac
 		"new-window -d -t test-session -n marshal-claude -c /tmp -e FOO=bar ",
 		"__marshal_worker_environment",
 		" /tmp /bin/sh -c claude",
-		"kill-window -t marshal-claude",
 		"display-message -p -t marshal-codex-12345678 #{pane_id}",
 		"capture-pane -p -S - -t %1",
 		"capture-pane -p -t %1",
 		"select-pane -t marshal-codex-12345678 -d",
 		"join-pane -h -s marshal-codex-12345678 -t marshal",
 		"break-pane -s marshal-codex-12345678",
-		"set-option -t =test-session status-right status-text",
 		"bind-key -T marshal-keys-test F11 if-shell -F",
 		"set-hook -t test-session after-select-window[805]",
 		"set-option -w -t marshal-codex-12345678 remain-on-exit on",

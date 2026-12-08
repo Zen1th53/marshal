@@ -310,10 +310,6 @@ func (p *EgressProxy) handleBrokerConnect(w http.ResponseWriter, r *http.Request
 	_ = resp.Write(secured)
 }
 
-func (b *CredentialBroker) sanitize(value string) string {
-	return b.sanitizeSecrets(value, []string{b.secret})
-}
-
 func containsBrokerSecret(value string, secrets []string) bool {
 	for _, secret := range secrets {
 		if secret != "" && strings.Contains(value, secret) {
@@ -346,14 +342,6 @@ func brokerRefreshRule(req *http.Request, body []byte) string {
 		}
 	}
 	return ""
-}
-
-func (b *CredentialBroker) sanitizeSecrets(value string, secrets []string) string {
-	replacements := make(map[string]string, len(secrets))
-	for _, secret := range secrets {
-		replacements[secret] = b.placeholder
-	}
-	return b.sanitizeMappedSecrets(value, replacements)
 }
 
 func (b *CredentialBroker) sanitizeMappedSecrets(value string, secrets map[string]string) string {

@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/auth"
@@ -607,7 +606,7 @@ func TestMCPRateLimiting(t *testing.T) {
 	defer runtime.Close()
 
 	srv := NewServer(runtime)
-	srv.rateLimiter = ratelimit.NewRateLimiter(1, 2, time.Minute) // 1 rps, burst 2
+	srv.rateLimiter = ratelimit.NewRateLimiter(1, 2) // 1 rps, burst 2
 
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()

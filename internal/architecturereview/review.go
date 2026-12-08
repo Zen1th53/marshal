@@ -686,19 +686,8 @@ func (v AcceptView) same(o AcceptView) bool {
 		v.design == nil && o.design == nil && v.designDigest == o.designDigest
 }
 
-// AcceptCurrent is the owner's Accept given in the terminal: the very
-// approve action the page's Accept button sends, bound to the revision,
-// digests, builders and design shown now, so every check of a browser Accept
-// (unresolved feedback, the hooks, a revision that changed) runs as it does
-// there and the saved approval is the same. It is reachable only in process,
-// never over the review's HTTP handler.
-func (r *Review) AcceptCurrent(ctx context.Context) (json.RawMessage, error) {
-	return r.AcceptShown(ctx, nil)
-}
-
-// AcceptShown is AcceptCurrent bound to shown, what the review showed when
-// the owner armed the Accept (nil: what it shows now). A review that changed
-// since is refused with ErrChangedSinceShown.
+// AcceptShown accepts the revision shown when the owner armed the action.
+// A nil view uses the current revision. A changed view returns ErrChangedSinceShown.
 func (r *Review) AcceptShown(ctx context.Context, shown *AcceptView) (json.RawMessage, error) {
 	r.mu.Lock()
 	now := r.shownLocked(ctx)

@@ -1,14 +1,7 @@
 package model
 
 import (
-	"errors"
-	"fmt"
-	"strings"
 	"time"
-)
-
-var (
-	ErrInterpretationInvalid = errors.New("invalid interpretation")
 )
 
 // Interpretation represents an agent's independent, unanchored reading of intent.
@@ -28,31 +21,6 @@ type Interpretation struct {
 	IsDestructive    bool             `json:"is_destructive"`
 	Ambiguities      []string         `json:"ambiguities"`
 	SubmittedAt      time.Time        `json:"submitted_at"`
-}
-
-func (i Interpretation) Validate() error {
-	if strings.TrimSpace(i.ID) == "" {
-		return fmt.Errorf("%w: interpretation ID is required", ErrInterpretationInvalid)
-	}
-	if strings.TrimSpace(i.GoalID) == "" {
-		return fmt.Errorf("%w: goal ID is required", ErrInterpretationInvalid)
-	}
-	if i.GoalRevision < 0 {
-		return fmt.Errorf("%w: goal revision cannot be negative", ErrInterpretationInvalid)
-	}
-	if strings.TrimSpace(i.SessionID) == "" {
-		return fmt.Errorf("%w: session ID is required", ErrInterpretationInvalid)
-	}
-	if strings.TrimSpace(i.Author.AgentID) == "" {
-		return fmt.Errorf("%w: author agent ID is required", ErrInterpretationInvalid)
-	}
-	if strings.TrimSpace(i.DesiredOutcome) == "" {
-		return fmt.Errorf("%w: desired outcome is required", ErrInterpretationInvalid)
-	}
-	if i.SubmittedAt.IsZero() {
-		return fmt.Errorf("%w: submitted_at timestamp is required", ErrInterpretationInvalid)
-	}
-	return nil
 }
 
 // InterpretationRequirement specifies the diversity & count constraints for blind interpretation.
@@ -98,20 +66,4 @@ type InterpretationResolution struct {
 	ConsensusConfirmed bool                 `json:"consensus_confirmed"`
 	Message            string               `json:"message"`
 	ResolvedAt         time.Time            `json:"resolved_at"`
-}
-
-func (r InterpretationResolution) Validate() error {
-	if strings.TrimSpace(r.ID) == "" {
-		return fmt.Errorf("%w: resolution ID is required", ErrInterpretationInvalid)
-	}
-	if strings.TrimSpace(r.GoalID) == "" {
-		return fmt.Errorf("%w: goal ID is required", ErrInterpretationInvalid)
-	}
-	if r.State != GoalReady && r.State != GoalNeedsInput {
-		return fmt.Errorf("%w: state must be READY or NEEDS_INPUT, got %q", ErrInterpretationInvalid, r.State)
-	}
-	if r.ResolvedAt.IsZero() {
-		return fmt.Errorf("%w: resolved_at is required", ErrInterpretationInvalid)
-	}
-	return nil
 }

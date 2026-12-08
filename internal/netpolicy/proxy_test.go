@@ -40,30 +40,11 @@ func TestEgressProxyHTTPAllowedAndDenied(t *testing.T) {
 
 	backendURL, _ := url.Parse(backend.URL)
 	backendHost, backendPortStr, _ := net.SplitHostPort(backendURL.Host)
-	backendPort := 80
-	if p, err := net.LookupPort("tcp", backendPortStr); err == nil {
-		backendPort = p
-	}
 
 	// 2. Policy: Allow backend IP & port, Deny evil.com
-	engine, err := netpolicy.NewEvaluator([]netpolicy.Rule{
-		{
-			ID:          "rule-allow-backend",
-			HostPattern: backendHost,
-			Protocol:    netpolicy.ProtocolTCP,
-			Ports:       []int{backendPort},
-			Action:      netpolicy.ActionAllow,
-		},
-		{
-			ID:          "rule-deny-evil",
-			HostPattern: "evil.com",
-			Protocol:    netpolicy.ProtocolTCP,
-			Ports:       []int{80, 443},
-			Action:      netpolicy.ActionDeny,
-		},
-	})
+	engine, err := netpolicy.NewRunAllowlist([]string{net.JoinHostPort(backendHost, backendPortStr)})
 	if err != nil {
-		t.Fatalf("NewEvaluator: %v", err)
+		t.Fatalf("NewRunAllowlist: %v", err)
 	}
 
 	store := &memoryDecisionStore{}
@@ -161,15 +142,7 @@ func TestEgressProxyCONNECTTunnel(t *testing.T) {
 	fmt.Sscanf(portStr, "%d", &port)
 
 	// 2. Policy: Allow target
-	engine, err := netpolicy.NewEvaluator([]netpolicy.Rule{
-		{
-			ID:          "rule-allow-echo",
-			HostPattern: host,
-			Protocol:    netpolicy.ProtocolTCP,
-			Ports:       []int{port},
-			Action:      netpolicy.ActionAllow,
-		},
-	})
+	engine, err := netpolicy.NewRunAllowlist([]string{net.JoinHostPort(host, portStr)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,16 +190,8 @@ func TestEgressProxyCONNECTTunnel(t *testing.T) {
 }
 
 func TestEgressProxyPrivateIPRejection(t *testing.T) {
-	// A rule with a domain name must NOT allow traffic if that domain resolves to a private IP (anti-SSRF/rebinding)
-	engine, err := netpolicy.NewEvaluator([]netpolicy.Rule{
-		{
-			ID:          "rule-allow-domain",
-			HostPattern: "api.internal.com",
-			Protocol:    netpolicy.ProtocolTCP,
-			Ports:       []int{443},
-			Action:      netpolicy.ActionAllow,
-		},
-	})
+	// A permitted domain must not grant access to a private literal address.
+	engine, err := netpolicy.NewRunAllowlist([]string{"api.internal.com"})
 	if err != nil {
 		t.Fatal(err)
 	}

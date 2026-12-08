@@ -194,7 +194,7 @@ func TestMarshalInvalidHandInReturnsDurably(t *testing.T) {
 				if _, err := s.Store.GetMarshalHandIn(t.Context(), "run", "a", attempt); err != nil {
 					t.Fatal(err)
 				}
-				bc, err := s.briefContext(t.Context(), "run", run, run.Tasks[0])
+				bc, err := s.briefContextFromTask(t.Context(), "run", run, run.Tasks[0], false)
 				if err != nil || len(bc.Returned) != attempt {
 					t.Fatalf("return reasons: %+v %v", bc, err)
 				}
@@ -370,7 +370,7 @@ func TestMarshalGateAndBudgetReasonsReachRework(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			bc, err := s.briefContext(t.Context(), "run", run, run.Tasks[0])
+			bc, err := s.briefContextFromTask(t.Context(), "run", run, run.Tasks[0], false)
 			if err != nil || len(bc.Returned) == 0 {
 				t.Fatalf("missing %s reason: %+v %v", cause, bc, err)
 			}
@@ -412,7 +412,7 @@ func TestMarshalMergeReturnsReachLimitAndBrief(t *testing.T) {
 		if run.Tasks[0].State != want || run.Tasks[0].ReturnsByAgent["worker"] != attempt {
 			t.Fatalf("merge return: %+v", run.Tasks[0])
 		}
-		bc, err := s.briefContext(t.Context(), "run", run, run.Tasks[0])
+		bc, err := s.briefContextFromTask(t.Context(), "run", run, run.Tasks[0], false)
 		if err != nil || len(bc.Returned) != attempt || !strings.Contains(bc.Returned[attempt-1], "merge driver") {
 			t.Fatalf("merge reasons: %+v %v", bc, err)
 		}
@@ -438,7 +438,7 @@ func TestMarshalRestartReturnCountsAndCarriesReason(t *testing.T) {
 		if run.Tasks[0].ReturnsByAgent["worker"] != attempt {
 			t.Fatalf("restart return count: %+v", run.Tasks[0])
 		}
-		bc, err := s.briefContext(t.Context(), "run", run, run.Tasks[0])
+		bc, err := s.briefContextFromTask(t.Context(), "run", run, run.Tasks[0], false)
 		if err != nil || len(bc.Returned) != attempt || !strings.Contains(bc.Returned[attempt-1], "restart") {
 			t.Fatalf("restart reasons: %+v %v", bc, err)
 		}

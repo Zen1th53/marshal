@@ -78,7 +78,7 @@ func TestCommandPinsRecognizedSandboxAlias(t *testing.T) {
 		t.Fatal(err)
 	}
 	command := []string{alias, "--", sandboxWorkerExecutable, workerSupervisorArg, "0", "/bin/true"}
-	args, _, err := Command(command)
+	args, _, err := CommandInDir(command, "", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

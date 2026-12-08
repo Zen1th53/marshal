@@ -30,13 +30,13 @@ func TestTestFileMayUseThePartItTestsInASharedFile(t *testing.T) {
 		"test/topWords.test.js": "'use strict';\nconst test = require('node:test');\nconst { topWords } = require('../index.js');\n",
 		"index.js":              "module.exports = { countWords, topWords };\n",
 	}
-	if got := Check(m, []string{"test/topWords.test.js"}, []string{"test-top-words"}, "", source(files)); len(got) != 0 {
+	if got := checkTestFiles(m, []string{"test/topWords.test.js"}, []string{"test-top-words"}, "", source(files)); len(got) != 0 {
 		t.Fatalf("a test that requires the module it tests was reported: %v", got)
 	}
 	// The task that writes the shared file is inside its part whichever of
 	// the parts naming that file it was given.
 	for _, part := range []string{"top-words", "count-words", "library"} {
-		if got := Check(m, []string{"index.js"}, []string{part}, "", source(files)); len(got) != 0 {
+		if got := checkTestFiles(m, []string{"index.js"}, []string{part}, "", source(files)); len(got) != 0 {
 			t.Fatalf("index.js written by a task on %s was reported: %v", part, got)
 		}
 	}
@@ -55,7 +55,7 @@ func TestSharedFileStillNeedsADeclaredLink(t *testing.T) {
 		"test/cli.js":  "const run = require('../bin/run');\n",
 		"package.json": "{}",
 	}
-	got := Check(m, []string{"bin/run.js", "test/cli.js", "package.json"}, []string{"cli"}, "", source(files))
+	got := checkTestFiles(m, []string{"bin/run.js", "test/cli.js", "package.json"}, []string{"cli"}, "", source(files))
 	text := kinds(got)
 	for _, want := range []string{"undeclared_dependency:bin/run.js:count-words", "undeclared_dependency:test/cli.js:cli", "outside_task:test/cli.js:", "outside_task:package.json:"} {
 		if !strings.Contains(text, want) {
@@ -91,15 +91,15 @@ func TestGoTestsMayUseThePackageTheyTest(t *testing.T) {
 		"store/store_test.go": "package store_test\n\nimport (\n\t\"testing\"\n\n\t\"example.com/shop/store\"\n)\n\nfunc TestOpen(t *testing.T) { _ = store.Open }\n",
 	}
 	m := goShop()
-	if got := Check(m, []string{"slug/export_test.go", "slug/slug_test.go"}, []string{"slug-tests"}, module, source(files)); len(got) != 0 {
+	if got := checkTestFiles(m, []string{"slug/export_test.go", "slug/slug_test.go"}, []string{"slug-tests"}, module, source(files)); len(got) != 0 {
 		t.Fatalf("Go tests of their own package were reported: %v", got)
 	}
-	if got := Check(m, []string{"store/store_test.go"}, []string{"store"}, module, source(files)); len(got) != 0 {
+	if got := checkTestFiles(m, []string{"store/store_test.go"}, []string{"store"}, module, source(files)); len(got) != 0 {
 		t.Fatalf("an external test package inside its part was reported: %v", got)
 	}
 	// A test that reaches into a part nothing links it to is still reported.
 	files["slug/slug_test.go"] = "package slug_test\n\nimport \"example.com/shop/store\"\n\nvar _ = store.Open\n"
-	if got := kinds(Check(m, []string{"slug/slug_test.go"}, []string{"slug-tests"}, module, source(files))); got != "undeclared_dependency:slug/slug_test.go:store" {
+	if got := kinds(checkTestFiles(m, []string{"slug/slug_test.go"}, []string{"slug-tests"}, module, source(files))); got != "undeclared_dependency:slug/slug_test.go:store" {
 		t.Fatalf("findings = %q, want the undeclared use of store", got)
 	}
 }
@@ -114,10 +114,10 @@ func TestPythonTestsMayUseThePackageTheyTest(t *testing.T) {
 		"tests/test_total.py":   "import unittest\nfrom expenses import total\nfrom expenses.store import add_expense\n",
 		"tests/test_reports.py": "import unittest\nimport reports.monthly\n",
 	}
-	if got := Check(m, []string{"tests/test_total.py"}, []string{"tests"}, "", source(files)); len(got) != 0 {
+	if got := checkTestFiles(m, []string{"tests/test_total.py"}, []string{"tests"}, "", source(files)); len(got) != 0 {
 		t.Fatalf("a test importing the package it tests was reported: %v", got)
 	}
-	if got := kinds(Check(m, []string{"tests/test_reports.py"}, []string{"tests"}, "", source(files))); got != "undeclared_dependency:tests/test_reports.py:reports" {
+	if got := kinds(checkTestFiles(m, []string{"tests/test_reports.py"}, []string{"tests"}, "", source(files))); got != "undeclared_dependency:tests/test_reports.py:reports" {
 		t.Fatalf("findings = %q, want the undeclared use of reports", got)
 	}
 }

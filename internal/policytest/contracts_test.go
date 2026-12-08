@@ -77,7 +77,7 @@ func TestExpectationSupportsTypedNegativeError(t *testing.T) {
 }
 
 func TestResultStatusesRejectUnknownAndRequireSkipReason(t *testing.T) {
-	if !errors.Is(NewError(CodeExpectationMismatch), ErrExpectationMismatch) || ReasonCode(ErrExpectationMismatch) != CodeExpectationMismatch {
+	if !errors.Is(NewError(CodeExpectationMismatch), ErrExpectationMismatch) || ErrExpectationMismatch.Code != CodeExpectationMismatch {
 		t.Fatal("expectation mismatch error is not machine-readable")
 	}
 	if err := (Result{Name: "case-1", Status: StatusPass}).Validate(); err != nil {

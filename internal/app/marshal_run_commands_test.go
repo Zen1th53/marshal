@@ -318,7 +318,7 @@ func TestRunCommandsUseSingleWriter(t *testing.T) {
 		defer func() { w.endExecution(); w.mu.Unlock() }()
 		writerCtx := context.WithValue(ctx, runWriterContextKey{}, w)
 		current := func() (marshal.Run, error) { return s.Snapshot(ctx, "run") }
-		done <- s.collectAll(writerCtx, "run", []MarshalDispatch{b}, nil, current)
+		done <- s.collectBatchCommands(writerCtx, "run", []MarshalDispatch{b}, nil, current, false, nil)
 	}()
 	<-ready
 	// Acquiring this shared writer waits until collection releases it to wait

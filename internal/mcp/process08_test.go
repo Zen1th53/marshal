@@ -3,6 +3,7 @@ package mcp
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -34,6 +35,15 @@ func p08TestCandidate(id string, dim optimization.Dimension) optimization.Candid
 			WeakensApprovals: false,
 		},
 	}
+}
+
+func optimizationFixtureDigest(t *testing.T, record any) string {
+	t.Helper()
+	raw, err := json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(raw))
 }
 
 func seedTestOptimizationCycle(t *testing.T, runtime *app.Runtime, cycleID string) {
@@ -105,10 +115,6 @@ func seedTestOptimizationCycle(t *testing.T, runtime *app.Runtime, cycleID strin
 		EnvironmentDigest: "env-digest-1",
 		ObservedAt:        now,
 	}
-	gov := optimization.Governance{
-		GovernableProviders: map[string]bool{"codex": true, "claude": true},
-		MaxCanaryExposure:   1.0,
-	}
 	cf := optimization.Counterfactual{
 		ID:                "cf-wire-1",
 		Method:            optimization.MethodReplay,
@@ -122,18 +128,16 @@ func seedTestOptimizationCycle(t *testing.T, runtime *app.Runtime, cycleID strin
 			MaxMemoryBytes: 1 << 20,
 		},
 		ClusterID:   "cluster-1",
+		Limitations: []string{"evaluated by REPLAY on task task-factual-1 only"},
 		Provenance:  "p08-test",
 		EvaluatedAt: now,
 	}
-	cfBuilt, err := optimization.NewCounterfactual(cf, gov, now)
-	if err != nil {
-		t.Fatalf("NewCounterfactual: %v", err)
-	}
-	if err := st.AppendCounterfactual(ctx, cycleID, cfBuilt); err != nil {
+	cf.Digest = optimizationFixtureDigest(t, cf)
+	if err := st.AppendCounterfactual(ctx, cycleID, cf); err != nil {
 		t.Fatalf("AppendCounterfactual: %v", err)
 	}
 
-	manifest, err := optimization.NewManifest(optimization.BenchmarkManifest{
+	manifest := optimization.BenchmarkManifest{
 		ID:               "manifest-wire-1",
 		Kind:             optimization.BenchmarkTerminal,
 		Version:          "v1.0",
@@ -145,10 +149,8 @@ func seedTestOptimizationCycle(t *testing.T, runtime *app.Runtime, cycleID strin
 		EnvironmentImage: "env-img-1",
 		StartedAt:        now,
 		FinishedAt:       now.Add(time.Minute),
-	})
-	if err != nil {
-		t.Fatalf("NewManifest: %v", err)
 	}
+	manifest.Digest = optimizationFixtureDigest(t, manifest)
 	if err := st.AppendBenchmarkManifest(ctx, cycleID, manifest); err != nil {
 		t.Fatalf("AppendBenchmarkManifest: %v", err)
 	}

@@ -143,7 +143,7 @@ print(json.dumps(results))
 			case "claude":
 				client = claude.New(fake, runner)
 			case "opencode":
-				client = opencode.New(fake, runner)
+				client = opencode.NewWithRequiredVersion(fake, runner, "", "")
 			}
 			ctx, cancel := context.WithTimeout(sessionmcp.WithWorker(context.Background(), repo.Path(), "TASK-own", claim.Lease.ID), 40*time.Second)
 			defer cancel()

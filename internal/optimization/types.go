@@ -1,10 +1,4 @@
-// Package optimization implements MARSHAL Process 08, which turns verified
-// Process 07 learning into bounded, evidence-backed optimization.
-//
-// Optimize outcomes, never truth. Learning may propose change; evidence must
-// justify change; governance decides whether change is allowed. Nothing here
-// may weaken hard governance, and a higher benchmark score never outranks a
-// hard veto.
+// Package optimization defines durable Process 08 records and their integrity checks.
 package optimization
 
 import (
@@ -17,21 +11,11 @@ import (
 var (
 	// ErrInvalid marks a malformed or unbound record.
 	ErrInvalid = errors.New("optimization: invalid")
-	// ErrBindingMismatch marks a record that does not describe the exact state
-	// it is being applied to.
-	ErrBindingMismatch = errors.New("optimization: binding mismatch")
 	// ErrTampered marks a record whose content no longer matches its digest.
 	ErrTampered = errors.New("optimization: tampered")
 	// ErrVeto marks a candidate refused by governance. It is terminal: no
 	// amount of additional benchmark evidence overturns it.
 	ErrVeto = errors.New("optimization: governance veto")
-	// ErrNotPromotable marks a candidate that failed a promotion gate.
-	ErrNotPromotable = errors.New("optimization: not promotable")
-	// ErrUnsafeCounterfactual marks a counterfactual that would repeat a
-	// destructive or irreversible external action.
-	ErrUnsafeCounterfactual = errors.New("optimization: unsafe counterfactual")
-	// ErrStale marks evidence too old to authorize a promotion.
-	ErrStale = errors.New("optimization: stale")
 	// ErrNotFound marks a record that does not exist.
 	ErrNotFound = errors.New("optimization: not found")
 	// ErrConflict marks a compare-and-swap failure.
@@ -252,35 +236,6 @@ type Baseline struct {
 	BudgetMicros     *int64            `json:"budget_micros,omitempty"`
 	Seeds            []string          `json:"seeds,omitempty"`
 	RecordedAt       time.Time
-}
-
-// Comparable reports whether two baselines describe configurations that can
-// honestly be compared. Anything that differs beyond the candidate's own
-// change makes the comparison meaningless.
-func (b Baseline) Comparable(other Baseline) bool {
-	if b.MarshalSHA != other.MarshalSHA || b.EnvironmentHash != other.EnvironmentHash {
-		return false
-	}
-	if b.BenchmarkVersion != other.BenchmarkVersion || b.Toolchain != other.Toolchain {
-		return false
-	}
-	if len(b.ModelVersions) != len(other.ModelVersions) {
-		return false
-	}
-	for k, v := range b.ModelVersions {
-		if other.ModelVersions[k] != v {
-			return false
-		}
-	}
-	if len(b.HarnessVersions) != len(other.HarnessVersions) {
-		return false
-	}
-	for k, v := range b.HarnessVersions {
-		if other.HarnessVersions[k] != v {
-			return false
-		}
-	}
-	return true
 }
 
 // Valid reports whether the baseline pins enough to authorize a comparison.

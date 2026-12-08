@@ -256,7 +256,7 @@ func TestArchitectureObligationSurvivesOptionalReviewOff(t *testing.T) {
 		t.Fatalf("review did not retain advisory findings: %+v %v", stored.Value, err)
 	}
 	var stop *DeliveryStopError
-	if err := s.architectureDeliveryGate(ctx, handedIn, handedIn.Tasks[0].ResultCommit); !errors.As(err, &stop) {
+	if _, err := s.architectureDeliveryGateEdition(ctx, handedIn, handedIn.Tasks[0].ResultCommit); !errors.As(err, &stop) {
 		t.Fatalf("mandatory conformance did not block delivery: %v", err)
 	}
 }

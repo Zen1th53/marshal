@@ -153,9 +153,6 @@ func TestCrashReportEndpointOffAsksAndSendsNothing(t *testing.T) {
 	if strings.Contains(out, "Send anonymous crash reports") || f.hits.Load() != 0 {
 		t.Fatalf("endpoint off: sent %d\n%s", f.hits.Load(), out)
 	}
-	if ids, _ := f.sender().Queued(); len(ids) != 0 {
-		t.Fatalf("queued with the endpoint off: %v", ids)
-	}
 }
 
 func TestCrashReportAlwaysSendsWithoutAsking(t *testing.T) {
@@ -190,9 +187,8 @@ func TestCrashReportHookQueuesRecoveredPanic(t *testing.T) {
 	defer remove()
 	c := &command{root: t.TempDir(), stderr: &bytes.Buffer{}}
 	c.reportPanic([]string{"status"}, "boom")
-	ids, _ := s.Queued()
-	if len(ids) != 1 {
-		t.Fatalf("queued = %v", ids)
+	if result := s.Flush(context.Background()); result.Sent != 1 || f.hits.Load() != 1 {
+		t.Fatalf("flushing a recovered panic sent %d reports (%+v)", f.hits.Load(), result)
 	}
 }
 

@@ -29,7 +29,7 @@ func TestRiskContractDefinesClosedLevelsAndStructuredDescriptor(t *testing.T) {
 }
 
 func TestRiskErrorsExposeStableSafeCodes(t *testing.T) {
-	if !errors.Is(ErrDescriptorInvalid, NewError(CodeDescriptorInvalid, "secret-marker")) {
+	if !errors.Is(ErrDescriptorInvalid, &Error{Code: CodeDescriptorInvalid}) {
 		t.Fatal("descriptor error does not preserve stable code")
 	}
 	if got := ErrUnknownMutation.Error(); got != "risk assessment rejected an unknown mutating action" {

@@ -25,19 +25,14 @@ type Authorizer interface {
 	AuthorizeCellPrepare(context.Context, Spec) error
 }
 
-type SecretBroker interface {
-	AuthorizeCellSecretRefs(context.Context, TaskID, []SecretRef) error
-}
-
 type Manager struct {
-	repository   Repository
-	backends     map[BackendKind]Backend
-	authorizer   Authorizer
-	secretBroker SecretBroker
-	eventStore   events.Store
-	metrics      *evidence.MetricsRecorder
-	now          func() time.Time
-	lifecycleMu  sync.Mutex
+	repository  Repository
+	backends    map[BackendKind]Backend
+	authorizer  Authorizer
+	eventStore  events.Store
+	metrics     *evidence.MetricsRecorder
+	now         func() time.Time
+	lifecycleMu sync.Mutex
 }
 
 func NewManager(repository Repository, backends map[BackendKind]Backend, authorizers ...Authorizer) *Manager {
@@ -55,12 +50,6 @@ func NewManager(repository Repository, backends map[BackendKind]Backend, authori
 func NewAuditedManager(repository Repository, backends map[BackendKind]Backend, authorizer Authorizer, eventStore events.Store) *Manager {
 	manager := NewManager(repository, backends, authorizer)
 	manager.eventStore = eventStore
-	return manager
-}
-
-func NewManagerWithSecretBroker(repository Repository, backends map[BackendKind]Backend, authorizer Authorizer, broker SecretBroker) *Manager {
-	manager := NewManager(repository, backends, authorizer)
-	manager.secretBroker = broker
 	return manager
 }
 
@@ -89,12 +78,7 @@ func (m *Manager) Prepare(ctx context.Context, spec Spec) (record Record, result
 		return Record{}, ErrAuthorizationDenied
 	}
 	if len(spec.SecretRefs) > 0 {
-		if m.secretBroker == nil {
-			return Record{}, ErrAuthorizationDenied
-		}
-		if err := m.secretBroker.AuthorizeCellSecretRefs(ctx, spec.TaskID, spec.SecretRefs); err != nil {
-			return Record{}, ErrAuthorizationDenied
-		}
+		return Record{}, ErrAuthorizationDenied
 	}
 	backend := m.backends[spec.Backend]
 	if backend == nil {

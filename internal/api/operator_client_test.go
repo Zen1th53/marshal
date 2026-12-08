@@ -48,7 +48,7 @@ func TestOperatorExecutionObservationSurvivesClientReplacement(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	stopped := make(chan struct{})
-	go func() { defer close(stopped); done <- NewOperatorServer(runtime, host).Serve(ctx, socket) }()
+	go func() { defer close(stopped); done <- NewConfinedOperatorServer(runtime, host, nil).Serve(ctx, socket) }()
 	defer func() {
 		cancel()
 		<-stopped
@@ -117,7 +117,7 @@ func TestOperatorClientCannotTurnPeerUIDIntoAuthority(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	stopped := make(chan struct{})
-	go func() { defer close(stopped); done <- NewOperatorServer(runtime, host).Serve(ctx, socket) }()
+	go func() { defer close(stopped); done <- NewConfinedOperatorServer(runtime, host, nil).Serve(ctx, socket) }()
 	defer func() {
 		cancel()
 		<-stopped

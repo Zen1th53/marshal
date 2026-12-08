@@ -10,7 +10,6 @@ import (
 type Config struct {
 	RepositoryRoot string
 	Now            func() time.Time
-	Metrics        *Metrics
 }
 
 type Service struct {
@@ -26,15 +25,7 @@ func NewService(config Config, repository Repository, authorizer Authorizer) *Se
 	return &Service{config: config, repository: repository, authorizer: authorizer}
 }
 
-func (s *Service) Submit(ctx context.Context, principal Principal, submission Submission) (result Handoff, err error) {
-	started := time.Now()
-	var metrics *Metrics
-	if s != nil {
-		metrics = s.config.Metrics
-	}
-	defer func() {
-		metrics.observe(err, time.Since(started), err == nil && result.Status == StatusAccepted, false)
-	}()
+func (s *Service) Submit(ctx context.Context, principal Principal, submission Submission) (Handoff, error) {
 	if s == nil || s.repository == nil || s.authorizer == nil {
 		return Handoff{}, ErrUnavailable
 	}
@@ -90,15 +81,7 @@ func (s *Service) Submit(ctx context.Context, principal Principal, submission Su
 
 // Consume resolves the recipient's authority from its authenticated principal;
 // it never derives authority from the sender's handoff claims.
-func (s *Service) Consume(ctx context.Context, principal Principal, id HandoffID) (result Handoff, err error) {
-	started := time.Now()
-	var metrics *Metrics
-	if s != nil {
-		metrics = s.config.Metrics
-	}
-	defer func() {
-		metrics.observe(err, time.Since(started), false, err == nil && result.Status == StatusConsumed)
-	}()
+func (s *Service) Consume(ctx context.Context, principal Principal, id HandoffID) (Handoff, error) {
 	if s == nil || s.repository == nil || s.authorizer == nil {
 		return Handoff{}, ErrUnavailable
 	}

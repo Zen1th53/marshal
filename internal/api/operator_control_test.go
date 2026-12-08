@@ -79,7 +79,7 @@ func (t operatorTestTransport) RoundTrip(req *http.Request) (*http.Response, err
 func TestOperatorControlSubscriptionCanDetachAndResync(t *testing.T) {
 	runtime, _ := apiRuntime(t)
 	host := control.NewHub("host", 4)
-	server := httptest.NewServer(NewOperatorServer(runtime, &operatorEventClient{hub: host}).operator)
+	server := httptest.NewServer(NewConfinedOperatorServer(runtime, &operatorEventClient{hub: host}, nil).operator)
 	defer server.Close()
 	client := &Client{http: &http.Client{Transport: operatorTestTransport{base: http.DefaultTransport, target: server.URL}}}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)

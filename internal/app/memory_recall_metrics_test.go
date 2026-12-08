@@ -1,6 +1,4 @@
-// Package eval provides deterministic, provider-neutral evaluation of ranked
-// memory recall results against a versioned golden relevance corpus.
-package eval
+package app
 
 import (
 	"encoding/json"
@@ -12,21 +10,21 @@ import (
 	"time"
 )
 
-var DefaultCutoffs = []int{1, 3, 5, 10}
+var recallQualityCutoffs = []int{1, 3, 5, 10}
 
-// Corpus is a maintainable JSON representation of canonical memory records
+// recallQualityCorpus is a maintainable JSON representation of canonical memory records
 // and their expected relevance for realistic queries. Record fields not
 // needed by the evaluator are intentionally carried as JSON-friendly values;
 // the integration harness maps them onto the canonical runtime model.
-type Corpus struct {
-	Version     int             `json:"version"`
-	Description string          `json:"description"`
-	ProjectID   string          `json:"project_id"`
-	Records     []RecordFixture `json:"records"`
-	Queries     []QueryFixture  `json:"queries"`
+type recallQualityCorpus struct {
+	Version     int                   `json:"version"`
+	Description string                `json:"description"`
+	ProjectID   string                `json:"project_id"`
+	Records     []recallRecordFixture `json:"records"`
+	Queries     []recallQueryFixture  `json:"queries"`
 }
 
-type RecordFixture struct {
+type recallRecordFixture struct {
 	ID           string         `json:"id"`
 	Title        string         `json:"title"`
 	Body         string         `json:"body"`
@@ -48,7 +46,7 @@ type RecordFixture struct {
 	Tags         []string       `json:"tags,omitempty"`
 }
 
-type QueryFixture struct {
+type recallQueryFixture struct {
 	ID                string              `json:"id"`
 	Category          string              `json:"category"`
 	Text              string              `json:"text"`
@@ -70,19 +68,19 @@ type QueryFixture struct {
 	Forbidden         map[string][]string `json:"forbidden,omitempty"`
 }
 
-func LoadCorpus(r io.Reader) (Corpus, error) {
-	var corpus Corpus
+func loadRecallQualityCorpus(r io.Reader) (recallQualityCorpus, error) {
+	var corpus recallQualityCorpus
 	dec := json.NewDecoder(r)
 	if err := dec.Decode(&corpus); err != nil {
-		return Corpus{}, fmt.Errorf("decode golden relevance corpus: %w", err)
+		return recallQualityCorpus{}, fmt.Errorf("decode golden relevance corpus: %w", err)
 	}
 	if err := corpus.Validate(); err != nil {
-		return Corpus{}, err
+		return recallQualityCorpus{}, err
 	}
 	return corpus, nil
 }
 
-func (c Corpus) Validate() error {
+func (c recallQualityCorpus) Validate() error {
 	if c.Version <= 0 || c.ProjectID == "" || len(c.Records) == 0 || len(c.Queries) == 0 {
 		return errors.New("golden relevance corpus requires version, project_id, records, and queries")
 	}
@@ -125,14 +123,14 @@ func (c Corpus) Validate() error {
 	return nil
 }
 
-type QueryOutcome struct {
+type recallQueryOutcome struct {
 	QueryID        string
 	RankedIDs      []string
 	ContextBytes   int
 	RecallDuration time.Duration
 }
 
-type Metrics struct {
+type recallQualityMetrics struct {
 	QueryCount                  int
 	RecallAtK                   map[int]float64
 	PrecisionAtK                map[int]float64
@@ -147,29 +145,29 @@ type Metrics struct {
 	MeanTimeToFirstUseful time.Duration
 }
 
-// Evaluate computes macro-averaged ranking metrics. Required results have
+// evaluateRecallQuality computes macro-averaged ranking metrics. Required results have
 // relevance grade 2, acceptable results grade 1, and all other records grade
 // 0. Recall is defined against required results; precision and NDCG count both
 // required and acceptable results. Context tokens use the documented local
 // estimate of four UTF-8 bytes per token rather than claiming provider usage.
-func Evaluate(c Corpus, outcomes []QueryOutcome, cutoffs []int) (Metrics, error) {
+func evaluateRecallQuality(c recallQualityCorpus, outcomes []recallQueryOutcome, cutoffs []int) (recallQualityMetrics, error) {
 	if err := c.Validate(); err != nil {
-		return Metrics{}, err
+		return recallQualityMetrics{}, err
 	}
 	if len(cutoffs) == 0 {
-		cutoffs = DefaultCutoffs
+		cutoffs = recallQualityCutoffs
 	}
 	cutoffs = append([]int(nil), cutoffs...)
 	sort.Ints(cutoffs)
-	queryByID := make(map[string]QueryFixture, len(c.Queries))
+	queryByID := make(map[string]recallQueryFixture, len(c.Queries))
 	for _, query := range c.Queries {
 		queryByID[query.ID] = query
 	}
 	if len(outcomes) != len(c.Queries) {
-		return Metrics{}, fmt.Errorf("got %d query outcomes for %d golden queries", len(outcomes), len(c.Queries))
+		return recallQualityMetrics{}, fmt.Errorf("got %d query outcomes for %d golden queries", len(outcomes), len(c.Queries))
 	}
 
-	metrics := Metrics{QueryCount: len(c.Queries), RecallAtK: map[int]float64{}, PrecisionAtK: map[int]float64{}, NDCGAtK: map[int]float64{}, ForbiddenExposureRate: map[string]float64{}}
+	metrics := recallQualityMetrics{QueryCount: len(c.Queries), RecallAtK: map[int]float64{}, PrecisionAtK: map[int]float64{}, NDCGAtK: map[int]float64{}, ForbiddenExposureRate: map[string]float64{}}
 	var reciprocalRanks, falsePositives, returned, useful, contextBytes float64
 	var usefulLatency time.Duration
 	var queriesWithUseful int
@@ -180,23 +178,23 @@ func Evaluate(c Corpus, outcomes []QueryOutcome, cutoffs []int) (Metrics, error)
 	for _, outcome := range outcomes {
 		query, ok := queryByID[outcome.QueryID]
 		if !ok {
-			return Metrics{}, fmt.Errorf("outcome references unknown golden query %q", outcome.QueryID)
+			return recallQualityMetrics{}, fmt.Errorf("outcome references unknown golden query %q", outcome.QueryID)
 		}
 		if _, duplicate := seenOutcomes[outcome.QueryID]; duplicate {
-			return Metrics{}, fmt.Errorf("duplicate outcome for golden query %q", outcome.QueryID)
+			return recallQualityMetrics{}, fmt.Errorf("duplicate outcome for golden query %q", outcome.QueryID)
 		}
 		seenOutcomes[outcome.QueryID] = struct{}{}
-		required := set(query.Required)
-		acceptable := set(query.Acceptable)
+		required := recallIDSet(query.Required)
+		acceptable := recallIDSet(query.Acceptable)
 		forbidden := make(map[string]map[string]struct{}, len(query.Forbidden))
 		for reason, ids := range query.Forbidden {
-			forbidden[reason] = set(ids)
+			forbidden[reason] = recallIDSet(ids)
 			forbiddenOpportunities[reason] += len(ids)
 		}
 
 		firstRelevantRank := 0
 		maxK := cutoffs[len(cutoffs)-1]
-		for rank, id := range prefix(outcome.RankedIDs, maxK) {
+		for rank, id := range recallRankPrefix(outcome.RankedIDs, maxK) {
 			_, isRequired := required[id]
 			_, isAcceptable := acceptable[id]
 			if (isRequired || isAcceptable) && firstRelevantRank == 0 {
@@ -222,7 +220,7 @@ func Evaluate(c Corpus, outcomes []QueryOutcome, cutoffs []int) (Metrics, error)
 		contextBytes += float64(outcome.ContextBytes)
 
 		for _, k := range cutoffs {
-			top := prefix(outcome.RankedIDs, k)
+			top := recallRankPrefix(outcome.RankedIDs, k)
 			requiredHits, relevantHits := 0, 0
 			gains := make([]float64, 0, len(top))
 			for _, id := range top {
@@ -246,9 +244,9 @@ func Evaluate(c Corpus, outcomes []QueryOutcome, cutoffs []int) (Metrics, error)
 			for range query.Acceptable {
 				ideal = append(ideal, 1)
 			}
-			ideal = prefixFloat(ideal, k)
-			if idealDCG := dcg(ideal); idealDCG > 0 {
-				metrics.NDCGAtK[k] += dcg(gains) / idealDCG
+			ideal = recallGradePrefix(ideal, k)
+			if idealDCG := recallDiscountedGain(ideal); idealDCG > 0 {
+				metrics.NDCGAtK[k] += recallDiscountedGain(gains) / idealDCG
 			}
 		}
 	}
@@ -278,7 +276,7 @@ func Evaluate(c Corpus, outcomes []QueryOutcome, cutoffs []int) (Metrics, error)
 	return metrics, nil
 }
 
-func set(values []string) map[string]struct{} {
+func recallIDSet(values []string) map[string]struct{} {
 	result := make(map[string]struct{}, len(values))
 	for _, value := range values {
 		result[value] = struct{}{}
@@ -286,21 +284,21 @@ func set(values []string) map[string]struct{} {
 	return result
 }
 
-func prefix(values []string, limit int) []string {
+func recallRankPrefix(values []string, limit int) []string {
 	if len(values) < limit {
 		return values
 	}
 	return values[:limit]
 }
 
-func prefixFloat(values []float64, limit int) []float64 {
+func recallGradePrefix(values []float64, limit int) []float64 {
 	if len(values) < limit {
 		return values
 	}
 	return values[:limit]
 }
 
-func dcg(grades []float64) float64 {
+func recallDiscountedGain(grades []float64) float64 {
 	var result float64
 	for index, grade := range grades {
 		result += (math.Pow(2, grade) - 1) / math.Log2(float64(index)+2)

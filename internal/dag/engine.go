@@ -56,20 +56,6 @@ func (e *Engine) Metrics() MetricsSnapshot {
 	return MetricsSnapshot{Success: e.metrics.success.Load(), Denied: e.metrics.denied.Load(), Invalid: e.metrics.invalid.Load(), TotalNs: e.metrics.totalNs.Load()}
 }
 
-// NewEngineWithEvents enables the canonical durable event hook. Events are
-// appended only after the corresponding backend mutation is durable.
-func NewEngineWithEvents(backend Backend, eventStore events.Store) (*Engine, error) {
-	engine, err := NewEngine(backend)
-	if err != nil {
-		return nil, err
-	}
-	if eventStore == nil {
-		return nil, ErrInvalidRequest
-	}
-	engine.eventStore = eventStore
-	return engine, nil
-}
-
 func NewEngine(backend Backend) (*Engine, error) {
 	if backend == nil {
 		return nil, ErrInvalidRequest
@@ -88,20 +74,6 @@ func NewAuthorizedEngine(backend Backend, identity IdentityProvider, authorizer 
 	engine.identity = identity
 	engine.authorizer = authorizer
 	engine.freshness = freshness
-	return engine, nil
-}
-
-// NewAuthorizedEngineWithEvents combines the A04 authority boundary with the
-// canonical A05 durable event hook.
-func NewAuthorizedEngineWithEvents(backend Backend, identity IdentityProvider, authorizer Authorizer, freshness FreshnessValidator, eventStore events.Store) (*Engine, error) {
-	engine, err := NewAuthorizedEngine(backend, identity, authorizer, freshness)
-	if err != nil {
-		return nil, err
-	}
-	if eventStore == nil {
-		return nil, ErrInvalidRequest
-	}
-	engine.eventStore = eventStore
 	return engine, nil
 }
 
