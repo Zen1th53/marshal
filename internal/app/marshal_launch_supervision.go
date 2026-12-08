@@ -23,7 +23,7 @@ type launchSupervisionState struct {
 
 // marshalLaunchSupervisor returns the runtime's launch supervisor, or nil
 // where this host cannot hold a worker before it starts. Without one, Marshal
-// keeps launching workers directly and dispatches in batches.
+// keeps launching workers directly.
 func (r *Runtime) marshalLaunchSupervisor() *driver.LaunchSupervisor {
 	state := &r.launchSupervision
 	state.once.Do(func() {

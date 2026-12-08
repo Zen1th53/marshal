@@ -66,7 +66,8 @@ func (s *MarshalService) recoveryAdmission(ctx context.Context, run marshal.Run,
 	if held >= laneCap {
 		adm.Allowed = false
 		adm.Code = AdmissionCapacity
-		adm.Reason = fmt.Sprintf("every lane new work may use is taken (%d of %d)", held, laneCap)
+		adm.Provider = ""
+		adm.Reason = fmt.Sprintf("global worker cap of %d reached (%d slots held)", laneCap, held)
 		adm.BlockingTaskIDs = safeAdmissionTaskIDs(ids)
 		return adm, nil, 0
 	}

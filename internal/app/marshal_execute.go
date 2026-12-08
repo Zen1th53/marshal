@@ -234,10 +234,9 @@ func (s *MarshalService) taskReturnReasons(ctx context.Context, runID string, t 
 // merge accepted work by dependency order, review hand-ins, dispatch ready tasks
 // within the worker limits, and verify the integrated result.
 //
-// Workers run in parallel: a round launches ready tasks up to the worker
-// limits before collecting any of them. Collection is sequential, which
-// keeps each state change a single compare-and-swap write while the workers
-// themselves still overlap.
+// Workers run in parallel up to the worker limits. A committed hand-in
+// frees a slot for dispatch immediately. Collection and review keep their
+// state changes in the same ordered writer stream.
 //
 // Execute returns when the run awaits the user, is closed, is ready for the
 // user to close, or ctx ends. Under acceptance mode "marshal" with a valid
@@ -389,7 +388,7 @@ func (s *MarshalService) Execute(ctx context.Context, runID string, brief Marsha
 		if observe != nil {
 			_, _ = current()
 		}
-		if err := s.collectAndReview(ctx, runID, launched, observe, current, s.rollingRefill(runID, brief, launched)); err != nil {
+		if err := s.collectAndReview(ctx, runID, launched, observe, current, s.rollingRefill(runID, brief)); err != nil {
 			err = s.pauseStageFailure(ctx, runID, "dispatch", err)
 			after, _ := current()
 			return after, err
@@ -407,18 +406,11 @@ func (s *MarshalService) collectAndReview(ctx context.Context, runID string, lau
 // collection. It returns the workers it started, which join collection.
 type rollingRefill func(ctx context.Context) ([]MarshalDispatch, error)
 
-// rollingRefill returns the refill for an admitted batch when rolling dispatch is available.
-func (s *MarshalService) rollingRefill(runID string, brief MarshalBrief, launched []MarshalDispatch) rollingRefill {
-	if len(launched) == 0 || !s.rollingRefillAvailable() {
-		return nil
-	}
-	// Refill counts freed worker slots; a batch with a worker whose driver
-	// cannot hold its launch keeps batch dispatch.
-	for _, d := range launched {
-		if !s.supervisesLaunch(d.Driver) {
-			return nil
-		}
-	}
+// rollingRefill uses ordinary admission after a successful collection.
+// Direct workers hold their slot through Dispatched; supervised workers also
+// have a durable reservation. Neither may be replaced before collection
+// has committed its result and settled its attempt.
+func (s *MarshalService) rollingRefill(runID string, brief MarshalBrief) rollingRefill {
 	return func(ctx context.Context) ([]MarshalDispatch, error) {
 		run, _, err := s.load(ctx, runID)
 		if err != nil {
@@ -427,17 +419,38 @@ func (s *MarshalService) rollingRefill(runID string, brief MarshalBrief, launche
 		if run.State == marshal.AwaitingUser || run.CommandFence != "" || s.pauseHolds(runID, run) {
 			return nil, nil
 		}
-		// Refill counts freed worker slots, so every live worker must hold
-		// one; while a directly launched worker runs, the batch stays a batch.
-		for _, t := range run.Tasks {
-			if t.State == marshal.Dispatched && t.LaunchKey == "" {
-				return nil, nil
-			}
-		}
 		more, err := s.dispatchReady(context.WithValue(ctx, rollingRefillKey{}, true), runID, run, brief)
 		s.markDispatchLive(runID, more)
 		return more, err
 	}
+}
+
+// refillWaitingOnWorker reports whether a worker's next hand-in could let
+// another independent task start. Review uses the run writer too, so defer
+// review in this case until collection has refilled the available slots.
+func (s *MarshalService) refillWaitingOnWorker(ctx context.Context, runID string) (bool, error) {
+	run, _, err := s.load(ctx, runID)
+	if err != nil {
+		return false, err
+	}
+	if run.State == marshal.AwaitingUser || run.CommandFence != "" || s.pauseHolds(runID, run) {
+		return false, nil
+	}
+	for i, t := range run.Tasks {
+		if t.State != marshal.Queued && t.State != marshal.Returned && t.State != marshal.Reassigned {
+			continue
+		}
+		if t.Process05WaitApprovalID != "" {
+			continue
+		}
+		if adm := EvaluateDispatchAdmission(run, t, i); adm.Code == AdmissionCapacity {
+			return true, nil
+		}
+		if adm, ok := s.admissionHold(runID); ok && adm.TaskID == t.PlanTaskID && adm.Code == AdmissionCapacity {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // rollingRefillKey marks a dispatch round started during collection: it
@@ -449,6 +462,7 @@ type rollingRefillKey struct{}
 // and queued task effects all execute here in one ordered stream.
 func (s *MarshalService) collectBatchCommands(ctx context.Context, runID string, launched []MarshalDispatch, observe MarshalObserver, current func() (marshal.Run, error), review bool, refill rollingRefill) error {
 	var errs []error
+	var reviewQueue []string
 	pending := append([]MarshalDispatch(nil), launched...)
 	for len(pending) > 0 {
 		if err := s.runCommandSafePoint(ctx, runID); err != nil {
@@ -502,26 +516,38 @@ func (s *MarshalService) collectBatchCommands(ctx context.Context, runID string,
 		if err != nil {
 			errs = append(errs, fmt.Errorf("collect %s: %w", d.TaskID, err))
 		} else if review {
-			// The collected worker's slot is free: start eligible work in it
-			// before this result's review, so a slow review or a slow sibling
-			// does not hold capacity idle.
+			reviewQueue = append(reviewQueue, d.TaskID)
 			if refill != nil && len(errs) == 0 {
 				more, refillErr := refill(ctx)
 				pending = append(pending, more...)
 				if refillErr != nil {
 					errs = append(errs, fmt.Errorf("refill: %w", refillErr))
 				}
-				if observe != nil && len(more) > 0 {
-					_, _ = current()
-				}
-			}
-			if err = s.reviewCollectedDispatch(ctx, runID, d.TaskID); err != nil {
-				errs = append(errs, fmt.Errorf("review %s: %w", d.TaskID, err))
 			}
 		}
 		if observe != nil {
 			_, _ = current()
 		}
+		if refill != nil && len(reviewQueue) > 0 && len(pending) > 0 && len(errs) == 0 {
+			waiting, err := s.refillWaitingOnWorker(ctx, runID)
+			if err != nil {
+				errs = append(errs, err)
+			}
+			if waiting {
+				continue
+			}
+		}
+		// One hand-in review at a time. Reviewers use their own sessions and
+		// never occupy worker slots, even when using a worker's provider.
+		for _, taskID := range reviewQueue {
+			if err := s.reviewCollectedDispatch(ctx, runID, taskID); err != nil {
+				errs = append(errs, fmt.Errorf("review %s: %w", taskID, err))
+			}
+			if observe != nil {
+				_, _ = current()
+			}
+		}
+		reviewQueue = reviewQueue[:0]
 	}
 	if err := s.drainRunCommands(context.WithoutCancel(ctx), runID); err != nil {
 		errs = append(errs, err)
