@@ -181,6 +181,16 @@ governed edition keeps each order in the goal's open run until earlier tasks
 are reviewed or merged, and requires task review and a passing final check on
 the integration commit before delivery.
 
+Codex task review uses your selected model when the active account offers it.
+If the catalog no longer offers that model, Marshal selects one the account
+lists. In the default edition, Marshal tries another eligible provider when
+an independent reviewer rejects a model or is otherwise unavailable. In
+Manual, a review that cannot finish reports that it was skipped and leaves
+the hand-in available to merge. For an older run paused on a failed review,
+use **Accept without review** for the named task on the Web Board or type
+`/marshal accept-unreviewed <task>` on the Terminal Board. This clears that
+review pause and leaves the task ready to merge.
+
 If you supply a goal to plan or architecture before saving one, the typed
 command saves the goal and stops. Run the planning action again to start that
 stage. The same function called from the Marshal chat saves the goal and runs.

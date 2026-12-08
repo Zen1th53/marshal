@@ -203,6 +203,12 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 	if err := unfinishedMarshalOperation(run); err != nil {
 		return "", err
 	}
+	recoverReviewPause := stage == "accept-unreviewed" && marshal.ManualSafeguardsOptional && (run.State == marshal.AwaitingUser || run.Pause != nil)
+	if recoverReviewPause {
+		if pausedTask := ManualReviewPauseTask(run); pausedTask == "" || pausedTask != taskID {
+			return "", marshalPauseError(run)
+		}
+	}
 	if err := s.requireUncancelledScope(ctx, runID, run, rev); err != nil {
 		return "", err
 	}
@@ -278,6 +284,18 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		}
 		verdict, err := s.Review(ctx, runID, taskID, unknownMarshalCharge())
 		if err != nil {
+			if marshal.ManualSafeguardsOptional && run.Pause == nil && run.State != marshal.AwaitingUser && run.CommandFence == "" &&
+				ctx.Err() == nil && !errors.Is(err, context.Canceled) && !errors.Is(err, model.ErrConflict) {
+				// A turn that failed before changing the run leaves its hand-in
+				// available. Keep errors from a concurrent or partial write visible.
+				if _, currentRev, readErr := s.load(ctx, runID); readErr == nil && currentRev == rev {
+					reason := boundedRedacted(err.Error(), 500)
+					if errors.Is(err, ErrMarshalTurnTimeout) {
+						reason = "the reviewer timed out"
+					}
+					return fmt.Sprintf("Review of %s was skipped (%s). You can still merge the hand-in (%s).", taskID, reason, manualNext("merge", taskID)), nil
+				}
+			}
 			return "", err
 		}
 		var reasons []string
@@ -305,6 +323,9 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		task := &run.Tasks[i]
 		if err := marshal.SetTaskState(task, marshal.Accepted); err != nil {
 			return "", err
+		}
+		if recoverReviewPause {
+			run.State, run.Pause = run.Pause.ResumeState, nil
 		}
 		data := map[string]any{"actor": actor, "review_omitted": true, "result_commit": task.ResultCommit}
 		if isMarshalChatOrder(ctx) {
@@ -391,6 +412,23 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 	default:
 		return "", model.ErrInvalid
 	}
+}
+
+// ManualReviewPauseTask names the hand-in that can recover a saved review
+// pause through the owner's accept-without-review action.
+func ManualReviewPauseTask(run marshal.Run) string {
+	p := run.Pause
+	if !marshal.ManualSafeguardsOptional || run.Settings.EffectiveWorkMode() != marshal.WorkModeManual || run.State != marshal.AwaitingUser ||
+		run.Operation != nil || run.CommandFence != "" || p == nil || p.Code != marshal.CodeReviewFailed || p.Action != marshal.PauseResume || p.TaskID == "" {
+		return ""
+	}
+	switch p.ResumeState {
+	case marshal.Approved, marshal.Dispatching, marshal.Reviewing, marshal.Merging:
+		if i := taskIndex(run, p.TaskID); i >= 0 && run.Tasks[i].State == marshal.HandedIn {
+			return p.TaskID
+		}
+	}
+	return ""
 }
 
 // ErrManualRunBusy answers a Manual function asked for while another step on

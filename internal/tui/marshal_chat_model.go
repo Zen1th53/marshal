@@ -126,9 +126,8 @@ func agyEveryFamilySpent(q usage.Quota, now time.Time) bool {
 	return seen
 }
 
-// marshalTurnModel is the model the Marshal's own turns (review, planning,
-// task drafts, architecture) run on provider: the model its chat runs, so a
-// Marshal that chats on the chosen model never reviews on another one.
+// marshalTurnModel supplies the chat's model preference for the Marshal's own
+// turns. A Codex review can use another model offered by the active account.
 func (w *Workspace) marshalTurnModel(ctx context.Context, provider string) string {
 	if chosen := w.ownerMarshalModel(ctx, provider); chosen != "" {
 		return chosen

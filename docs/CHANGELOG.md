@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- Codex task reviews use a model offered by the active account when its catalog is available. Independent reviewers that reject a model can fall back to another provider. In default-edition Manual, a failed review leaves the hand-in ready to merge and explains why the review was skipped. **Accept without review** can recover a task from an older review pause.
+
 ## 0.6.6
 
 ### Added

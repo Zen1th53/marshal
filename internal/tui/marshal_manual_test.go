@@ -229,6 +229,92 @@ func TestManualWebTaskActionsFollowActivePlan(t *testing.T) {
 	mustRunCapability(t, w, "manual/close")
 }
 
+func TestManualAcceptWithoutReviewRecoversOnlyMatchingPause(t *testing.T) {
+	w, rt := receiptTestWorkspace(t, "manual-review-recovery")
+	ctx := t.Context()
+	enableManualPlanningForTest(t, w)
+	if _, err := w.ExecuteCommand(ctx, "/goal create Document the interface"); err != nil {
+		t.Fatal(err)
+	}
+	goal, err := w.manualGoal(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := plan.ExecutionPlan{ID: "PLAN-review-recovery", ProjectID: rt.Marshal().CanonicalPlanProjectID(), Version: 1,
+		State: plan.StateApproved, Mode: plan.ModeStandard, Goal: plan.BindGoal(goal)}
+	if err := w.store.SavePlan(ctx, p, 0); err != nil {
+		t.Fatal(err)
+	}
+	const runID, op = "recover-review", "manual/accept-unreviewed"
+	reviewPause := marshal.Pause{Code: marshal.CodeReviewFailed, Action: marshal.PauseResume, ResumeState: marshal.Reviewing, TaskID: "docs", Reason: "reviewer unavailable"}
+	run := marshal.Run{PlanID: p.ID, PlanVersion: p.Version, State: marshal.AwaitingUser, Pause: &reviewPause, Settings: marshal.DefaultSettings(),
+		Tasks: []marshal.Task{{PlanTaskID: "docs", State: marshal.HandedIn}, {PlanTaskID: "other", State: marshal.HandedIn}}}
+	run.Settings.WorkMode = marshal.WorkModeManual
+	service, rev := seedMarshalRunForReceiptTest(t, w, runID, run)
+	if !marshal.ManualSafeguardsOptional {
+		if cap, ok := runCapability(w, op); ok {
+			t.Fatalf("governed Manual offered an unreviewed acceptance: %+v", cap)
+		}
+		return
+	}
+	cap := mustRunCapability(t, w, op)
+	if cap.TaskID != "docs" || cap.Revision != rev {
+		t.Fatalf("accept capability = %+v", cap)
+	}
+	if _, err := w.runManualRunStage(ctx, runID, rev, "accept-unreviewed", "other"); err == nil {
+		t.Fatal("another hand-in cleared the review pause")
+	}
+	stale := runTestAction(t, w, cap, "10112233445566778899aabbccddeeff", webboard.SettingPayload{})
+	savePause := func(pause marshal.Pause) {
+		t.Helper()
+		run.Pause = &pause
+		rev, err = w.store.SetMarshalRun(ctx, rt.ProjectID(), runID, run, rev)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	securityPause := reviewPause
+	securityPause.Code, securityPause.Reason = marshal.CodeSecurity, "security hold"
+	savePause(securityPause)
+	if cap, ok := runCapability(w, op); ok {
+		t.Fatalf("offered acceptance during an unrelated pause: %+v", cap)
+	}
+	if reply := w.webWorkCommand(stale); reply.Status != "refused" {
+		t.Fatalf("stale Web click = %+v", reply)
+	}
+	if _, err := w.runManualRunStage(ctx, runID, rev, "accept-unreviewed", "docs"); err == nil {
+		t.Fatal("terminal accept cleared an unrelated pause")
+	}
+	after, err := service.Snapshot(ctx, runID)
+	if err != nil || after.Pause == nil || after.Pause.Code != marshal.CodeSecurity || after.Tasks[0].State != marshal.HandedIn {
+		t.Fatalf("unrelated pause or hand-in changed: %+v, %v", after, err)
+	}
+	savePause(reviewPause)
+	if _, err := w.runManualRunStage(ctx, runID, cap.Revision, "accept-unreviewed", "docs"); !errors.Is(err, model.ErrConflict) {
+		t.Fatalf("stale revision reached the matching replacement pause: %v", err)
+	}
+	request := runTestAction(t, w, mustRunCapability(t, w, op), "20112233445566778899aabbccddeeff", webboard.SettingPayload{})
+	if reply := w.webWorkCommand(request); reply.Status != "started" {
+		t.Fatalf("Web acceptance = %+v", reply)
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		receipt := runReceipt(t, w, request)
+		if receipt.Status == "applied" {
+			if !strings.Contains(receipt.Result, "docs is accepted without review") {
+				t.Fatalf("receipt = %+v", receipt)
+			}
+			break
+		}
+		if receipt.Status == "refused" || time.Now().After(deadline) {
+			t.Fatalf("acceptance did not settle: %+v", receipt)
+		}
+	}
+	after, err = service.Snapshot(ctx, runID)
+	if err != nil || after.State != marshal.Reviewing || after.Pause != nil || after.Tasks[0].State != marshal.Accepted || after.Tasks[1].State != marshal.HandedIn {
+		t.Fatalf("recovered run = %+v, %v", after, err)
+	}
+}
+
 func TestManualPlanningOnBothBoards(t *testing.T) {
 	w, rt := receiptTestWorkspace(t, "manual-planning")
 	ctx := t.Context()
