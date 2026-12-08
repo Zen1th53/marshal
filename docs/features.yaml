@@ -581,7 +581,7 @@ features:
     docs: []
     web:
       - routeOrCommand: "#work"
-        anchor: 'case "waiting": word = t.waiting ? t.waiting.label : t.note ? t.note : "waiting"; break;'
+        anchor: 'case "waiting": add(t.waiting ? t.waiting.label : t.note ? t.note : "waiting",'
         kind: view
     tui:
       - routeOrCommand: /why
