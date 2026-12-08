@@ -973,7 +973,7 @@ func (w *Workspace) marshalSetModel(ctx context.Context, args []string) (string,
 	root := w.providerRoot()
 	w.picker.selectionMu.Lock()
 	savedDefault := loadDefaultProvider(root)
-	if err := saveDefaultProvider(root, provider); err != nil {
+	if err := w.savePlannerProvider(root, provider); err != nil {
 		w.picker.selectionMu.Unlock()
 		return "", fmt.Errorf("The Marshal stays %s: the choice could not be saved in this project.", cur)
 	}

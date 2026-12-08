@@ -35,8 +35,7 @@ type providerPaint struct {
 	// Quotas are the latest locally reported usage limits, keyed by provider:
 	// the account its workers run with.
 	Quotas map[string]usage.Quota
-	// Accounts are every account's limits (each Codex home), listed under
-	// the selected provider's note.
+	// Accounts are the limits for every Codex home.
 	Accounts []usage.Quota
 	// Selected is the provider the verify key acts on.
 	Selected string
@@ -242,10 +241,19 @@ func (v boardVisual) providerLines(m providerPaint, w int) ([]string, int) {
 		return out, sel
 	}
 	p := *selected
-	q, hasQuota := m.Quotas[providerOf(p.Provider)]
-	if !hasQuota && (providerOf(p.Provider) == "agy" || providerOf(p.Provider) == "opencode") {
-		q = usage.Quota{Provider: providerOf(p.Provider), Reason: usage.NotExposed}
+	provider := providerOf(p.Provider)
+	q, hasQuota := m.Quotas[provider]
+	if !hasQuota && (provider == "agy" || provider == "opencode") {
+		q = usage.Quota{Provider: provider, Reason: usage.NotExposed}
 		hasQuota = true
+	}
+	var homes []string
+	account := dispatchAccountText(q)
+	if provider == "codex" {
+		homes = v.codexHomeLines(m.Accounts, q, w)
+		if len(homes) > 0 {
+			account = ""
+		}
 	}
 	keys := v.bg("rule", "[v]") + " verify harness  " + v.bg("rule", "[r]") + " route around"
 	note := ""
@@ -274,7 +282,7 @@ func (v boardVisual) providerLines(m providerPaint, w int) ([]string, int) {
 		if quotaStale(q, v.now) || !win.ResetsAt.After(v.now) {
 			details = append(details, "Stale")
 		}
-		if account := dispatchAccountText(q); account != "" {
+		if account != "" {
 			details = append(details, account)
 		}
 		note += " " + strings.Join(details, " · ") + "."
@@ -282,7 +290,7 @@ func (v boardVisual) providerLines(m providerPaint, w int) ([]string, int) {
 		if hasQuota {
 			note += " " + limitReason(q)
 			// The account is named even before it has a known window.
-			if account := dispatchAccountText(q); account != "" {
+			if account != "" {
 				note += " · " + account
 			}
 			note += "."
@@ -308,14 +316,13 @@ func (v boardVisual) providerLines(m providerPaint, w int) ([]string, int) {
 	case m.Route.From == p.Provider:
 		keys = v.fg("waiting", fmt.Sprintf("Enter to route %s to %s · Esc cancels", cleanBoard(strings.Join(m.Route.Tasks, ", ")), cleanBoard(m.Route.To)))
 	}
-	out = append(out, "", PadCell("  "+keys, w))
+	out = append(out, "", PadCell("  "+keys, w), "")
 	for _, line := range wrapWords(note, w-2) {
 		out = append(out, v.fg("dim", PadCell("  "+line, w)))
 	}
-	for _, other := range otherAccountLines(m.Accounts, providerOf(p.Provider), q.Account, v.now) {
-		for _, line := range wrapWords(other, w-4) {
-			out = append(out, v.fg("dim", PadCell("    "+line, w)))
-		}
+	if len(homes) > 0 {
+		out = append(out, "")
+		out = append(out, homes...)
 	}
 	return out, sel
 }
@@ -332,25 +339,49 @@ func dispatchAccountText(q usage.Quota) string {
 	return ""
 }
 
-// otherAccountLines is one line per account of provider other than the one
-// its workers run with (dispatch): its label, plan and masked email, then
-// its tightest limit or why it has none. They are shown only.
-func otherAccountLines(accounts []usage.Quota, provider, dispatch string, now time.Time) []string {
-	var out []string
+// codexHomeLines gives each home a single row, with the dispatch home first.
+func (v boardVisual) codexHomeLines(accounts []usage.Quota, dispatch usage.Quota, w int) []string {
+	var homes []usage.Quota
+	if dispatch.Label != "" || dispatch.Account != "" || dispatch.Plan != "" || dispatch.Email != "" {
+		homes = append(homes, dispatch)
+	}
 	for _, a := range accounts {
-		if a.Provider != provider || a.Account == dispatch {
-			continue
+		if a.Provider == "codex" && a.Account != dispatch.Account {
+			homes = append(homes, a)
 		}
-		text := firstSet(cleanBoard(accountLine(a.Label, a.Plan, a.Email)), "Account "+cleanBoard(a.Account))
-		if win, ok := tightestLimit(a, now); ok {
-			text += " · " + cleanBoard(win.Label) + " " + limitPercent(win.LeftPercent) + " left"
-			if quotaStale(a, now) || !win.ResetsAt.After(now) {
-				text += " · Stale"
+	}
+	if len(homes) == 0 {
+		return nil
+	}
+	available := max(0, w-8) // four two-cell gaps
+	home, plan, account, limit := available/5, available/9, available*2/7, available/5
+	note := available - home - plan - account - limit
+	cell := func(text string, width int) string {
+		if !v.unicode() {
+			text = hostASCIIText(text)
+		}
+		return PadRight(Truncate(text, width), width)
+	}
+	row := func(h, p, a, l, n string) string {
+		return strings.Join([]string{cell(h, home), cell(p, plan), cell(a, account),
+			cell(l, limit), cell(n, note)}, "  ")
+	}
+	out := []string{v.sectionHead("Codex homes", -1, w), v.fg("dim", row("home", "plan", "account", "limit", "note"))}
+	for _, a := range homes {
+		limitText, noteText := limitReason(a), "display only"
+		if a.Account == dispatch.Account {
+			noteText = "dispatch"
+		}
+		if win, ok := tightestLimit(a, v.now); ok {
+			limitText = cleanBoard(win.Label) + " " + limitPercent(win.LeftPercent) + " left"
+			if quotaStale(a, v.now) || !win.ResetsAt.After(v.now) {
+				noteText += " · Stale"
 			}
-		} else {
-			text += " · " + limitReason(a)
 		}
-		out = append(out, text+" (shown only; workers do not use it).")
+		out = append(out, row(
+			firstNonEmpty(cleanBoard(a.Label), cleanBoard(a.Account), "—"),
+			firstNonEmpty(cleanBoard(a.Plan), "—"), firstNonEmpty(cleanBoard(a.Email), "—"),
+			limitText, v.fg("dim", noteText)))
 	}
 	return out
 }

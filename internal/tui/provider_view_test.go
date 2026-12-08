@@ -100,7 +100,15 @@ func TestProviderViewGoldens(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			v := boardVisual{board: b, now: now, theme: th, frame: anim.Frame{}, edition: "Marshal", health: map[string]string{"codex": "●", "claude": "●", "agy": "◐", "opencode": "●"}, memory: true, providers: true, provView: true}
 			v.hints = goldenHints(v)
-			frame := paintProviders(layout.Compute(tc.w, tc.h, layout.Split), th, v, demoProviderPaint(now))
+			m := demoProviderPaint(now)
+			dispatch := m.Quotas["codex"]
+			dispatch.Label, dispatch.Plan, dispatch.Email = "~/.codex", "Plus", "d…@example.com"
+			m.Quotas["codex"] = dispatch
+			m.Accounts = []usage.Quota{dispatch, {
+				Provider: "codex", Account: "~/.codex-2", Label: "~/.codex-2", Plan: "Team", Email: "dev…@example.com",
+				Known: true, AsOf: now, Windows: []usage.Window{{Label: "5h", LeftPercent: 23, ResetsAt: now.Add(time.Hour)}},
+			}}
+			frame := paintProviders(layout.Compute(tc.w, tc.h, layout.Split), th, v, m)
 			got := strings.Join(frame, "\n") + "\n"
 			path := filepath.Join("testdata", "board", "providers-"+tc.name+".golden")
 			if *updateBoardGolden {

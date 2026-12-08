@@ -161,6 +161,56 @@ func TestMarshalPickerRefusalInsideOverlay(t *testing.T) {
 	}
 }
 
+func TestMarshalPickerUpdatesBoardDuringProbe(t *testing.T) {
+	choiceStubs(t, "codex", "claude")
+	now := time.Now()
+	w := &Workspace{workDir: t.TempDir()}
+	w.workers.stop() // This test drives the probe itself.
+	if err := saveDefaultProvider(w.providerRoot(), "codex"); err != nil {
+		t.Fatal(err)
+	}
+	w.v2m.probe.Lead, w.v2m.at, w.v2m.key = "codex", now, "\x00"
+	w.v2m.running = true
+
+	checkMarshal := func(want string) {
+		t.Helper()
+		b := vm.Board{Now: now}
+		w.collectV2Marshal(&b)
+		if b.Marshal.Provider != want {
+			t.Fatalf("Board Marshal provider = %q, want %q", b.Marshal.Provider, want)
+		}
+	}
+	checkMarshal("codex")
+
+	runCommand := boardRunCommand
+	boardRunCommand = func(w *Workspace, ctx context.Context, cmd string) {
+		if cmd != "/marshal model claude" {
+			t.Fatalf("picker ran %q", cmd)
+		}
+		if _, err := w.marshalSetModel(ctx, []string{"claude"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() { boardRunCommand = runCommand })
+
+	parts := v2ProbeParts
+	v2ProbeParts.repo = func(context.Context, string) v2Repo {
+		// The probe has already read Codex. Confirm the switch before it publishes.
+		w.openPickerFor(pickerFor{
+			cands:   []pickerCand{{provider: "codex"}, {provider: "claude"}},
+			current: "codex", apply: w.applyMarshalChoice,
+		})
+		w.moveMarshalPicker(1)
+		w.handleMarshalPickerKey(t.Context(), KeyEvent{Type: KeyEnter})
+		checkMarshal("claude")
+		return v2Repo{}
+	}
+	t.Cleanup(func() { v2ProbeParts = parts })
+
+	w.refreshV2Marshal(t.Context(), v2ProbeInput{Root: w.providerRoot()})
+	checkMarshal("claude")
+}
+
 // TestAgyMarshalChatRunsGeminiNeon: the agy Marshal chat names Gemini 4 Neon
 // at high effort, medium when high is not offered, and leaves the choice to
 // agy when it offers no Neon model or the launch names a model itself.

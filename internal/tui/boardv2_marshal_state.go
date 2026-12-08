@@ -41,6 +41,8 @@ type v2MarshalState struct {
 	at      time.Time // when the last probe finished; zero before the first
 	key     string    // the chat the last probe read
 	running bool
+	// leadRevision prevents a probe from restoring a previous planner choice.
+	leadRevision uint64
 	// signedOut is each provider a verify found not signed in, with the
 	// plain reason; a verify that succeeds clears it.
 	signedOut map[string]string
@@ -175,6 +177,21 @@ func cloneStrings(m map[string]string) map[string]string {
 	return out
 }
 
+// savePlannerProvider saves a picker choice and updates the Board immediately.
+// The caller holds picker.selectionMu to order saves and cache updates.
+func (w *Workspace) savePlannerProvider(root, provider string) error {
+	if err := saveDefaultProvider(root, provider); err != nil {
+		return err
+	}
+	s := &w.v2m
+	s.mu.Lock()
+	s.probe.Lead = provider
+	s.leadRevision++
+	s.key = "" // Refresh the remaining probe data on the next frame.
+	s.mu.Unlock()
+	return nil
+}
+
 // v2ProbeInput gathers, under the workspace's locks, what a probe needs.
 func (w *Workspace) v2ProbeInput(chat v2Chat) v2ProbeInput {
 	w.mu.RLock()
@@ -217,6 +234,10 @@ func (w *Workspace) refreshV2Marshal(ctx context.Context, in v2ProbeInput) {
 			p.SettingsView = settingscatalog.Snapshot{Rows: []settingscatalog.Row{{Key: "settings", Effective: "unavailable", Help: err.Error()}}, Changes: []settingscatalog.Change{}}
 		}
 	}
+	s := &w.v2m
+	s.mu.Lock()
+	leadRevision := s.leadRevision
+	s.mu.Unlock()
 	p.Lead = parts.lead(in.Root)
 	p.Installed = map[string]bool{}
 	for _, name := range v2ProviderOrder {
@@ -271,9 +292,13 @@ func (w *Workspace) refreshV2Marshal(ctx context.Context, in v2ProbeInput) {
 	if stale && w.providerSrc() != nil {
 		w.refreshProviders(ctx)
 	}
-	s := &w.v2m
 	s.mu.Lock()
-	s.probe, s.at, s.key, s.running = p, time.Now(), in.Chat.Provider+"\x00"+in.Chat.History, false
+	if s.leadRevision == leadRevision {
+		s.key = in.Chat.Provider + "\x00" + in.Chat.History
+	} else {
+		p.Lead = s.probe.Lead
+	}
+	s.probe, s.at, s.running = p, time.Now(), false
 	if current != "" {
 		if s.current == nil {
 			s.current = map[string]string{}

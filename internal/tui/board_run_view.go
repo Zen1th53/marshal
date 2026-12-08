@@ -1053,7 +1053,7 @@ func readyPageLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 	}
 	out = append(out, pageLine{}, v.section("PROVIDERS"))
 	if b.Lanes.Limits != "" {
-		out = append(out, v.labelItems("caps", strings.Split(b.Lanes.Limits, " · ")))
+		out = append(out, v.labelItems("caps", strings.Split(strings.TrimPrefix(b.Lanes.Limits, "limit "), " · ")))
 	}
 	for _, w := range b.Workers {
 		left := ""
