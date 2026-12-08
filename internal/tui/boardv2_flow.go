@@ -1343,6 +1343,7 @@ func taskWaiting(in flowIn, t boardmodel.TaskRow, deps []string, state map[strin
 	if in.run.State == marshal.Drafting {
 		return &vm.Waiting{Code: vm.WaitOwner, Label: "waits for plan approval", Source: "run", Inspect: "Inbox"}
 	}
+	ready := false
 	for i, task := range in.run.Tasks {
 		if task.PlanTaskID != t.ID {
 			continue
@@ -1362,6 +1363,7 @@ func taskWaiting(in flowIn, t boardmodel.TaskRow, deps []string, state map[strin
 			}
 			return w
 		}
+		ready = true
 		break
 	}
 	if open := openDeps(deps, state); len(open) > 0 {
@@ -1376,8 +1378,11 @@ func taskWaiting(in flowIn, t boardmodel.TaskRow, deps []string, state map[strin
 				return &vm.Waiting{Code: vm.WaitVerification, Label: "waits for merge of " + task.PlanTaskID, BlockerID: task.PlanTaskID, Source: "run", Inspect: inspectStatus}
 			}
 		}
+		if ready {
+			return &vm.Waiting{Code: vm.WaitAdmission, Label: "ready for dispatch", Source: "run", Inspect: inspectStatus}
+		}
 	}
-	return &vm.Waiting{Code: vm.WaitAdmission, Label: "ready for dispatch", Source: "run", Inspect: inspectStatus}
+	return &vm.Waiting{Code: vm.WaitUnknown, Label: "queued: Marshal has not said why it waits", Source: "board", Inspect: inspectStatus}
 }
 
 // openDeps is the dependencies of a task not yet merged or cancelled.

@@ -411,10 +411,14 @@ func TestManualPlanningOnBothBoards(t *testing.T) {
 	if w.planning.Load() {
 		t.Fatal("architecture acceptance started task planning")
 	}
-	if text, err := w.ExecuteCommand(ctx, "/marshal architecture"); err != nil || text != ready {
+	const openedReadOnly = "Opened the accepted architecture in the Web Board, read only."
+	if text, err := w.ExecuteCommand(ctx, "/marshal architecture"); err != nil || text != openedReadOnly {
 		t.Fatalf("Manual architecture command: %q, %v", text, err)
 	}
-	link = requireArchitectureReviewURL(t, w)
+	link, readOnly, live := w.webArchitectureReview()
+	if !live || !readOnly {
+		t.Fatal("the Board did not pick up the read-only Manual review")
+	}
 	select {
 	case target := <-opened:
 		assertArchitectureBoardTarget(t, target, link)
@@ -423,9 +427,6 @@ func TestManualPlanningOnBothBoards(t *testing.T) {
 	}
 	if state := manualReviewRequest(t, link, false, nil); state["read_only"] != true {
 		t.Fatalf("saved architecture reopened mutable: %+v", state)
-	}
-	if _, readOnly, live := w.webArchitectureReview(); !live || !readOnly {
-		t.Fatal("the Board did not pick up the read-only Manual review")
 	}
 	assertCalls("plan\nplan\narchitecture\n")
 
