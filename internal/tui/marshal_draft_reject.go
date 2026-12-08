@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"strings"
 	"sync"
 	"time"
 
@@ -91,4 +92,23 @@ func draftRejectNotice(reason string) string {
 // runtime notice path (tellMarshal, marshal_plan_stall.go).
 func (w *Workspace) tellMarshalDraftRejected(text string) {
 	w.tellMarshal(text)
+}
+
+const draftRefusalPrefix = "Marshal can't offer plan approval"
+
+func draftRefusalActivity(reason string) string {
+	switch {
+	case strings.Contains(reason, "opencode reported no current model"):
+		return draftRefusalPrefix + " because OpenCode has no worker model configured."
+	case strings.Contains(reason, "this draft has no current project context read"):
+		return draftRefusalPrefix + " because the planner hasn't read the current project context for this draft."
+	}
+	reason = strings.TrimSpace(reason)
+	for _, prefix := range []string{"invalid input: ", "unavailable: ", "REQUIRED_CONTEXT_REVIEW_PENDING: "} {
+		reason = strings.TrimPrefix(reason, prefix)
+	}
+	if reason == "" {
+		return draftRefusalPrefix + ". The runtime couldn't verify the draft's planning evidence."
+	}
+	return draftRefusalPrefix + ". Reason: " + strings.TrimSuffix(reason, ".") + "."
 }

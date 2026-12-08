@@ -3052,12 +3052,7 @@ func (w *Workspace) marshalDraftRejected(m *marshalSession, runID, provider, sta
 		return
 	}
 	note := "Marshal " + stage + "; consumed draft retained. Review it and any transferred plan pack before preparing a fresh handoff."
-	if stage == "canonical Process 04 evidence unavailable" {
-		// The reason below names the missing evidence (a context read, a
-		// worker profile, Goal coverage, an existing plan); a fixed hint
-		// about workers sent the Marshal to re-verify a worker that was fine.
-		note = "Marshal cannot offer plan approval: the runtime refused this draft for the reason below. Fix what it names, then publish a fresh draft. Consumed draft retained."
-	}
+
 	// The exact runtime reason is what lets the Marshal correct and
 	// republish the draft. Draft validation errors can quote untrusted draft
 	// content, so that stage repeats only the safe reason the runtime built
@@ -3083,8 +3078,13 @@ func (w *Workspace) marshalDraftRejected(m *marshalSession, runID, provider, sta
 	}
 	note += " The draft watcher remains active: publish a corrected draft to import it."
 	w.markDraftRejected(runID, stage, told, time.Now())
-	w.marshalPublish(m, runID, w.marshalPanelWithNote(runID, provider, note))
-	w.RecordActivity(note)
+	activity, status := note, note
+	if stage == "canonical Process 04 evidence unavailable" {
+		activity = draftRefusalActivity(reason)
+		status = "Plan refused. See Activity for the reason."
+	}
+	w.marshalPublish(m, runID, w.marshalPanelWithNote(runID, provider, status))
+	w.RecordActivity(activity)
 	if view, err := openMarshalInbox(w.workDir); err == nil {
 		if view.write(fmt.Sprintf("## runtime · %s · draft rejected\n\n%s\nRun: %s\n", time.Now().UTC().Format(time.RFC3339), note, runID)) == nil {
 			_ = view.trim()

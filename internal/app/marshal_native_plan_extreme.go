@@ -6,11 +6,9 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/goalintake"
-	"github.com/Zen1th53/marshal/internal/harness"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
@@ -110,33 +108,6 @@ func (r *Runtime) PrepareNativeMarshalDraft(ctx context.Context, sessionID strin
 	}
 	draft.Plan = built
 	return draft, nil
-}
-
-// currentVerifiedWorker reports whether provider has a current verified
-// harness profile for the installed CLI, the same test plan import applies.
-func (r *Runtime) currentVerifiedWorker(ctx context.Context, provider string) bool {
-	return r.workerIneligibilityReason(ctx, provider) == ""
-}
-
-func (r *Runtime) workerIneligibilityReason(ctx context.Context, provider string) string {
-	if provider == "agy" && !privateAGYEnabled() {
-		return "AGY is unavailable in this edition"
-	}
-	if reason, limited := r.providerLimited(provider); limited {
-		return "provider cooldown: " + reason
-	}
-	profile, err := r.store.GetHarnessProfile(ctx, marshalHarnessName(provider))
-	if err != nil || profile == nil {
-		return "no recorded harness profile"
-	}
-	if strings.TrimSpace(profile.DefaultModel) == "" || strings.TrimSpace(profile.ProbeEvidenceID) == "" {
-		return "harness profile has no verified default model or probe evidence"
-	}
-	assessment := harness.AssessGovernance(*profile, installedCLIVersion(ctx, provider), time.Now().UTC())
-	if assessment.State != constitution.GovernanceVerified {
-		return strings.Join(assessment.Reasons, "; ")
-	}
-	return ""
 }
 
 // prepareWorkerReassignments keeps a plan moving when a planned worker
