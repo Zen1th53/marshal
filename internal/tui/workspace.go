@@ -73,7 +73,6 @@ type Workspace struct {
 	projectID  string
 	sessionID  string
 	workDir    string
-	mode       string
 	state      UIState
 	cmd        *CommandHandler
 	theme      *Theme
@@ -118,8 +117,7 @@ type Workspace struct {
 	// ultraStopAsked records that /ultra stop asked the person to confirm;
 	// only /ultra stop confirm straight after it turns execution off.
 	ultraStopAsked bool
-	// goalCancelAsked is the cancellation /goal cancel <reason> prepared and
-	// /goal cancel confirm may submit once; nil when nothing is pending.
+	// goalCancelAsked is the exact revision the owner was asked to confirm.
 	goalCancelAsked *pendingGoalCancel
 	// ultraClient and ultraState are what asking for an entitlement needs: the
 	// request is signed with the installation key, so the gate alone is not
@@ -143,10 +141,6 @@ type Workspace struct {
 
 	// Completion popup state. Tab is completion only: it opens or cycles this
 	// list and never submits, so it can never execute a partially typed command.
-	// lastRoute is the most recent /route request and result, bound to the
-	// goal revision it was computed for, so /why explains exactly that route.
-	lastRoute *routeRecord
-
 	completionOpen     bool
 	completionSelected bool
 	completionText     string
@@ -716,14 +710,14 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 
 	compCtx := CompletionContext{
 		Commands: []string{
-			"/status", "/goal", "/mode", "/claims", "/inspect", "/approve", "/reject",
-			"/route", "/agents", "/evidence", "/why", "/msg", "/handoff", "/checkpoint",
-			"/rollback", "/budget", "/pause", "/resume", "/cancel", "/doctor", "/tasks", "/task",
-			"/policy", "/sandbox", "/memory", "/provider", "/providers", "/harness", "/model", "/models",
-			"/effort", "/ultra", "/marshal", "/backup", "/fingerprint", "/runtime", "/store", "/export",
-			"/blind", "/reinjection", "/alignment", "/optimization", "/verification", "/notify", "/diff", "/review",
-			"/codex", "/claude", "/opencode", "/agy", "/antigravity", "/mcp", "/plugin", "/plugins", "/apply", "/sessions", "/fork",
-			"/permission", "/continue", "/egress", "/roster", "/say", "/learning", "/memory-search", "/memory-stale", "/provenance", "/trust", "/fingerprints", "/playbooks", "/replay-index", "/approvals", "/approval", "/termination", "/context", "/update", "/report", "/?", "/exit",
+			"/status", "/goal", "/budget", "/inspect", "/approve", "/reject",
+			"/why", "/msg", "/handoff",
+			"/rollback", "/pause", "/resume", "/cancel", "/doctor",
+			"/sandbox", "/memory", "/provider", "/providers", "/harness", "/model", "/models",
+			"/effort", "/ultra", "/marshal", "/backup", "/fingerprint", "/runtime", "/store",
+			"/reinjection", "/alignment", "/optimization", "/verification", "/notify", "/diff", "/review",
+			"/codex", "/claude", "/opencode", "/agy", "/antigravity", "/mcp", "/plugin", "/plugins", "/apply", "/fork",
+			"/permission", "/continue", "/egress", "/roster", "/say", "/approval", "/termination", "/update", "/report", "/?", "/exit",
 			"/search", "/features", "/skill", "/skills", "/login", "/logout", "/help", "/quit",
 			"/view", "/focus", "/takeover", "/take-over", "/stop", "/task-model",
 		},
@@ -737,14 +731,11 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 	compCtx.Subcommands["/report"] = []string{"g", "c", "f", "e", "--security"}
 	compCtx.Subcommands["/store"] = []string{"check", "counts"}
 	compCtx.Subcommands["/store check"] = []string{"quick", "full"}
-	compCtx.Subcommands["/mode"] = []string{"manual", "auto", "ultra"}
+	compCtx.Subcommands["/goal"] = []string{"create", "edit", "add-constraint", "rm-constraint", "cancel"}
+	compCtx.Subcommands["/goal cancel"] = []string{"confirm"}
+	compCtx.Subcommands["/budget"] = []string{"set", "clear"}
 	compCtx.Subcommands["/inspect"] = []string{"claim", "evidence", "checkpoint", "task", "handoff", "approval", "agent"}
 	compCtx.Subcommands["/diff"] = []string{"staged", "unstaged", "untracked"}
-	compCtx.Subcommands["/goal"] = []string{"create", "edit", "cancel", "diff", "version", "criteria", "constraints", "add-constraint", "rm-constraint", "donotdo", "progress"}
-	compCtx.Subcommands["/tasks"] = []string{"list", "create", "inspect", "assign", "pause", "resume", "cancel", "retry", "ownership"}
-	compCtx.Subcommands["/task"] = []string{"list", "create", "inspect", "assign", "pause", "resume", "cancel", "retry", "ownership"}
-	compCtx.Subcommands["/policy"] = []string{"network", "sandbox", "capability", "scope", "write", "audit"}
-	compCtx.Subcommands["/checkpoint"] = []string{"list", "create", "inspect", "diff"}
 	compCtx.Subcommands["/memory"] = operatorMemoryReviewSubcommands([]string{"list", "search", "provenance", "inject", "peers", "review", "request", "allow", "deny"})
 	// Second level: the agents a channel line can name, plus the keywords.
 	// Offer both the short agent command and the canonical provider name.
@@ -773,7 +764,6 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 	compCtx.Subcommands["/marshal amend"] = []string{"approve", "deny"}
 	configureSettingsCompletion(&compCtx)
 	compCtx.Subcommands["/marshal draft"] = []string{"discard"}
-	compCtx.Subcommands["/goal cancel"] = []string{"confirm"}
 
 	for _, reader := range []string{"participants", "claude", "codex", "opencode", "agy", "antigravity"} {
 		compCtx.Subcommands["/memory peers "+reader] = []string{"all", "none", "claude", "codex", "opencode", "agy", "antigravity"}
@@ -811,7 +801,6 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 	composer := NewComposer(th)
 	composer.SetPrompt(ComposerPromptInfo{
 		Project: projectID,
-		Mode:    "MANUAL",
 		State:   "NO_GOAL",
 		Agent:   "",
 	})
@@ -838,7 +827,6 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 		projectID:    projectID,
 		sessionID:    sessionID,
 		workDir:      cwd,
-		mode:         "manual",
 		theme:        th,
 		composer:     composer,
 		completer:    completer,
@@ -848,7 +836,6 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 		state: UIState{
 			ProjectID:          projectID,
 			SessionID:          sessionID,
-			SessionMode:        "MANUAL",
 			UnderstandingState: model.GoalNeedsInput,
 			GitStatus:          ProbeGitStatus(cwd),
 			Participants:       participants,
@@ -906,7 +893,7 @@ func (w *Workspace) RefreshState(ctx context.Context) error {
 	state := w.state
 	state.Participants = append([]model.Participant(nil), state.Participants...)
 	previousMessages := len(state.RecentMessages)
-	st, workDir, mode := w.store, w.workDir, w.mode
+	st, workDir := w.store, w.workDir
 	w.mu.RUnlock()
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -1030,7 +1017,7 @@ func (w *Workspace) RefreshState(ctx context.Context) error {
 		compCtx.Claims, compCtx.Evidence, compCtx.Agents = claimIDs, evidenceIDs, agentIDs
 		compCtx.Tasks, compCtx.Checkpoints = taskIDs, cpIDs
 		w.completer.UpdateContext(compCtx)
-		w.composer.SetPrompt(ComposerPromptInfo{Project: w.projectID, Mode: strings.ToUpper(mode), State: string(state.UnderstandingState)})
+		w.composer.SetPrompt(ComposerPromptInfo{Project: w.projectID, State: string(state.UnderstandingState)})
 	})
 
 	return nil
@@ -1038,29 +1025,13 @@ func (w *Workspace) RefreshState(ctx context.Context) error {
 
 // GetUIState returns a snapshot copy of current UI state.
 // liveStateLocked overlays the live ULTRA gate on the cached state, so every
-// surface derives entitlement, navigation and the effective mode label from
-// the gate at render time rather than from a value captured earlier. Callers
+// surface derives entitlement, navigation from the gate at render time rather than from a value captured earlier. Callers
 // hold w.mu.
 func (w *Workspace) liveStateLocked() UIState {
 	state := w.state
 	state.UltraEntitled = w.ultra.Entitled()
 	state.UltraExecution = w.ultraExecution
-	state.SessionMode = effectiveModeLabel(w.mode, state.UltraEntitled)
 	return state
-}
-
-// effectiveModeLabel names the supervision mode as it currently applies. An
-// ULTRA preference without a live entitlement is shown as inactive instead of
-// as ULTRA, so a withdrawn or expired lease never leaves an ULTRA label behind.
-func effectiveModeLabel(mode string, entitled bool) string {
-	label := strings.ToUpper(mode)
-	if label == "" {
-		label = "MANUAL"
-	}
-	if label == "ULTRA" && !entitled {
-		return "ULTRA (INACTIVE: no verified entitlement)"
-	}
-	return label
 }
 
 func (w *Workspace) GetUIState() UIState {
@@ -1745,7 +1716,7 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 			// Nothing is being completed when the word at the cursor is
 			// empty: the menu is only offering what could come next.
 			// Without an explicit selection, Enter means what it
-			// always means. Without this, "/goal " — a finished command
+			// always means. Without this, "/status " — a finished command
 			// with a trailing space — would take a subcommand instead
 			// of running, and the operator would watch Enter not work.
 			if w.completionShouldSubmit() {
@@ -2367,10 +2338,12 @@ func (w *Workspace) completionShouldSubmit() bool {
 	if word == "" {
 		return true
 	}
-	// A word already typed out in full is not being completed either:
-	// "/mode" with "/mode" on offer runs on the first Enter, rather than
-	// Enter only writing the same word again (and "/task" running, not
-	// turning into "/task " beside "/tasks").
+	// The legacy /task command is still callable even when the menu only
+	// offers /task-model.
+	if strings.EqualFold(strings.TrimSpace(w.composer.Text()), "/task") {
+		return true
+	}
+	// A command already typed out in full runs on the first Enter.
 	for _, c := range w.completions {
 		if strings.EqualFold(strings.TrimSpace(c), word) {
 			return true
@@ -2809,24 +2782,9 @@ func (w *Workspace) controlSource() *ControlSource {
 				defer w.mu.RUnlock()
 				return w.ultra
 			},
-			requestULTRA: request,
-			sessionID:    session,
-			projectID:    identity,
-			// The frozen specs make the workspace the owner of these two
-			// preferences, so they are read and written here rather than
-			// copied into the Control layer where nothing would see them.
-			setMode: func(mode string) error {
-				w.mu.Lock()
-				defer w.mu.Unlock()
-				w.mode = mode
-				w.state.SessionMode = strings.ToUpper(mode)
-				return nil
-			},
-			mode: func() string {
-				w.mu.RLock()
-				defer w.mu.RUnlock()
-				return w.mode
-			},
+			requestULTRA:  request,
+			sessionID:     session,
+			projectID:     identity,
 			setPreference: w.setUltraExecution,
 			preference: func() bool {
 				w.mu.RLock()

@@ -148,7 +148,7 @@ func nextDecision(c nextCard) v2Decision {
 		Kind: decisionNext, Title: "What next?", Corner: "run done", Summary: c.line(),
 		Lines: []vm.CardLine{{Text: "The Marshal's report on this run is in the chat. Nothing starts until you give the next goal.", Tone: vm.ToneMuted}},
 	}}
-	d.setActions(ownerAction{"n", "new goal", "next:n"}, ownerAction{"d", "details", "next:d"}, ownerAction{"q", "quit", "next:q"})
+	d.setActions(ownerAction{"n", "new goal", "next:n"}, ownerAction{"d", "details on Web", "next:d"}, ownerAction{"q", "quit", "next:q"})
 	return d
 }
 

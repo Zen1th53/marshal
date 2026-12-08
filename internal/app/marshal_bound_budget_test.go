@@ -119,11 +119,15 @@ func TestMarshalApprovedPlanPropagatesTaskDeadlineToDriver(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	launched := time.Now()
 	defer dispatch.Driver.Cancel(dispatch.Handle)
 	select {
 	case deadline := <-observed:
-		if deadline.IsZero() || deadline.Sub(start) > 1500*time.Millisecond || deadline.Sub(start) < 500*time.Millisecond || !deadline.Equal(dispatch.Deadline) {
-			t.Fatalf("actual driver deadline=%v dispatch=%v", deadline, dispatch.Deadline)
+		// Dispatch prepares the worktree before applying the worker's one-second
+		// budget. Bound the deadline by the call interval plus the budget.
+		earliest, latest := start.Add(time.Second), launched.Add(time.Second)
+		if deadline.Before(earliest) || deadline.After(latest) || !deadline.Equal(dispatch.Deadline) {
+			t.Fatalf("driver deadline=%v dispatch=%v, want between %v and %v", deadline, dispatch.Deadline, earliest, latest)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("driver did not launch")

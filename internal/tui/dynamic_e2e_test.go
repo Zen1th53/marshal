@@ -178,14 +178,7 @@ func TestDynamicE2EWorkflow(t *testing.T) {
 		t.Fatalf("unexpected /status output: %s", out)
 	}
 
-	// 2. TUI goal mutation fails closed; seed canonical state as test setup.
-	out, err = ws.ExecuteCommand(ctx, "/goal Complete authorization refactoring safely")
-	if err != nil {
-		t.Fatalf("/goal set failed: %v", err)
-	}
-	if !strings.HasPrefix(out, msgNothingChanged+"\n") {
-		t.Fatalf("unexpected /goal response: %s", out)
-	}
+	// 2. Seed canonical goal state.
 	if err := st.SaveGoalContract(ctx, model.GoalContract{ID: "goal-e2e", SessionID: sessionID, DesiredOutcome: "Complete authorization refactoring safely", Risk: model.R1, AuthoritySource: "test", UnderstandingState: model.GoalReady}, 0); err != nil {
 		t.Fatalf("seed goal: %v", err)
 	}
@@ -193,22 +186,17 @@ func TestDynamicE2EWorkflow(t *testing.T) {
 		t.Fatalf("refresh seeded goal: %v", err)
 	}
 
-	// 3. Inspect Goal
-	out, err = ws.ExecuteCommand(ctx, "/goal")
-	if err != nil {
-		t.Fatalf("/goal inspect failed: %v", err)
-	}
-	if !strings.Contains(out, "Complete authorization refactoring safely") {
-		t.Fatalf("unexpected /goal view: %s", out)
+	if got := ws.GetUIState().Goal.DesiredOutcome; got != "Complete authorization refactoring safely" {
+		t.Fatalf("goal state = %q", got)
 	}
 
 	// 4. Check Agents
-	out, err = ws.ExecuteCommand(ctx, "/agents")
+	out, err = ws.ExecuteCommand(ctx, "/roster")
 	if err != nil {
-		t.Fatalf("/agents failed: %v", err)
+		t.Fatalf("/roster failed: %v", err)
 	}
 	if !strings.Contains(out, "claude") || !strings.Contains(out, "codex") {
-		t.Fatalf("expected participants in /agents output: %s", out)
+		t.Fatalf("expected participants in /roster output: %s", out)
 	}
 
 	// 5. TUI task mutation fails closed; seed canonical task as test setup.
@@ -231,20 +219,11 @@ func TestDynamicE2EWorkflow(t *testing.T) {
 		t.Fatalf("expected task in /tasks list: %s", out)
 	}
 
-	// 6. Security policy inspection
-	out, err = ws.ExecuteCommand(ctx, "/policy network")
-	if err != nil {
-		t.Fatalf("/policy network failed: %v", err)
-	}
-	if !strings.Contains(out, "NOT VERIFIED") {
-		t.Fatalf("unexpected /policy network response: %s", out)
-	}
-
 	out, err = ws.ExecuteCommand(ctx, "/sandbox")
 	if err != nil {
 		t.Fatalf("/sandbox failed: %v", err)
 	}
-	if !strings.Contains(out, sandboxStatusText) {
+	if !strings.Contains(out, "Usage: /sandbox") {
 		t.Fatalf("unexpected /sandbox response: %s", out)
 	}
 

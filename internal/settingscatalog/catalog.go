@@ -145,10 +145,6 @@ func Catalogue() []Descriptor {
 		providerEnabledField("claude"),
 		providerEnabledField("agy"),
 		providerEnabledField("opencode"),
-		field("task-tokens", "integer", "tokens", nil, func(s *marshal.Settings) *int64 { return &s.Budget.Tokens.Task }),
-		field("plan-tokens", "integer", "tokens", nil, func(s *marshal.Settings) *int64 { return &s.Budget.Tokens.Plan }),
-		field("task-money", "integer", "minor currency units", nil, func(s *marshal.Settings) *int64 { return &s.Budget.Money.Task }),
-		field("plan-money", "integer", "minor currency units", nil, func(s *marshal.Settings) *int64 { return &s.Budget.Money.Plan }),
 		field("task-wall-seconds", "integer", "seconds", nil, func(s *marshal.Settings) *int64 { return &s.Budget.WallTime.Task }),
 		field("plan-wall-seconds", "integer", "seconds", nil, func(s *marshal.Settings) *int64 { return &s.Budget.WallTime.Plan }),
 	}

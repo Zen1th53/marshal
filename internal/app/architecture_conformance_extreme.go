@@ -31,7 +31,7 @@ func (s *MarshalService) hasMandatoryArchitectureObligation(ctx context.Context,
 	if err != nil {
 		return true
 	}
-	return p.RequiredProjectContract != nil
+	return p.RequiredProjectContract != nil || p.DefersArchitecture()
 }
 
 func (s *MarshalService) architectureHandInForRunEdition(ctx context.Context, run marshal.Run, t marshal.Task, h marshal.HandIn) (conformanceOutcome, error) {
@@ -42,14 +42,15 @@ func (s *MarshalService) architectureHandInForRunEdition(ctx context.Context, ru
 	// Manual mode stays as free as the provider's own CLI: drift is
 	// recorded and flagged on the Web Board, never returned.
 	manual := architectureRecordOnly(run)
+	advisory := manual || deferArchitectureGate(run) || mode == marshal.ConformanceWarn
 	check, err := s.architectureHandInCheck(ctx, t, h, manual)
 	if err != nil {
-		if manual || mode == marshal.ConformanceWarn {
+		if advisory {
 			return conformanceOutcome{Policy: marshal.ConformanceWarn, Findings: []string{err.Error()}, RecordOnly: manual}, nil
 		}
 		return conformanceOutcome{Policy: marshal.ConformanceEnforce, Mandatory: mandatory}, err
 	}
-	if manual || mode == marshal.ConformanceWarn {
+	if advisory {
 		return conformanceOutcome{Policy: marshal.ConformanceWarn, Findings: blockingTexts(check.Blocking), RecordOnly: manual, NoArchitecture: check.NoArchitecture}, nil
 	}
 	if len(check.Blocking) == 0 {

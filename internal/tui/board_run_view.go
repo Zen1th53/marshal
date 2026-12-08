@@ -515,7 +515,7 @@ func readyPageLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 	if r.TelemetryOn {
 		tele = "telemetry on"
 	}
-	out := []pageLine{v.section("READINESS"), {text: joinDot(r.SessionLabel, fmt.Sprintf("%d/%d ready", r.Ready, r.Total), checked, tele)}}
+	out := []pageLine{v.section("READINESS"), {text: joinDot(fmt.Sprintf("%d/%d ready", r.Ready, r.Total), checked, tele)}}
 	for i, c := range r.Checks {
 		mark := map[string]string{"ok": "✓", "warn": "▲", "bad": "×"}[c.Mark]
 		s := firstSet(mark, c.Mark) + " " + joinDot(c.Label, c.Text, c.Tag)

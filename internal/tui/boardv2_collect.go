@@ -78,7 +78,6 @@ func (w *Workspace) collectV2Mode(b *vm.Board) {
 	}
 	m.Reasons = reasons
 	b.Mode = m
-	b.Ready.SessionLabel = state.SessionMode
 }
 
 type modeGate struct {

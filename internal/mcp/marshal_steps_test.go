@@ -51,7 +51,6 @@ func TestLocalStepNames(t *testing.T) {
 		"verification_status":        "check verification status",
 		"Weird Name; rm -rf":         "check a MARSHAL tool",
 		strings.Repeat("a", 60):      "check a MARSHAL tool",
-		"process07_memory_search":    "read process07 memory search",
 		"marshal_architecture_check": "check architecture check",
 	} {
 		kind, text := localStep(name)

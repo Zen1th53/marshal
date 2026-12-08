@@ -27,13 +27,8 @@ const (
 	decisionInbox        = "inbox"
 )
 
-// boardAcceptsArchitecture reports whether the owner can accept an
-// architecture from the Board. Enter, pressed twice on the card, runs the
-// review page's own Accept in process (acceptArchitectureHere): the same
-// checks, the same owner instruction bound to the contract digest and the
-// same saved approval as the browser's button. Text typed anywhere (the
-// chat, a proposal) is still never an acceptance.
-const boardAcceptsArchitecture = true
+// Architecture acceptance is available on the browser review.
+const boardAcceptsArchitecture = false
 
 // v2Decision is the decision card and what its keys act on.
 type v2Decision struct {
@@ -161,13 +156,8 @@ func (w *Workspace) selfApprovalLine(g ownerGate, now time.Time) string {
 	return "The Marshal tried to accept this for you at " + at.In(now.Location()).Format("15:04") + ". Refused: only you can accept."
 }
 
-// v2DecisionNow is the decision waiting for the owner now: an open owner
-// card first, in the order the classic Board takes their keys (the guard's
-// alert, "what next?", the Marshal's question, the requirements, the
-// change; boardv2_cards_owner.go), then the architecture (a plan is
-// approved against an accepted architecture), then a drafted plan, then the
-// inbox's first pending decision. A decision the owner put off with Esc is
-// not shown until another one waits.
+// v2DecisionNow shows owner cards first, followed by architecture, plan and
+// inbox decisions. Esc dismisses a decision while that revision waits.
 func (w *Workspace) v2DecisionNow(now time.Time) (v2Decision, bool) {
 	p := w.marshalPanel()
 	found := w.v2OwnerCards()
@@ -237,9 +227,7 @@ func (w *Workspace) dismissV2Card(key string) {
 	w.requestRepaint()
 }
 
-// architectureAcceptStarts is what accepting the architecture authorises in
-// this build: the Marshal approves its own task plan and the workers start.
-const architectureAcceptStarts = "Accepting starts the work: the Marshal writes the task plan, approves it itself and starts the workers."
+const architectureAcceptAuto = "Accept the architecture for delivery. Planning and integration can continue while it waits for your review."
 
 // architectureAcceptManual is the same line in Manual mode, where accepting
 // starts nothing: the Marshal plans or builds only on the owner's order.
@@ -282,10 +270,7 @@ func (w *Workspace) architectureDecision(g ownerGate, now time.Time) v2Decision 
 	c.Link = d.link
 	c.SelfApproval = w.selfApprovalLine(g, now)
 	if editionExtreme {
-		// What accepting authorises: there is no later plan approval. In
-		// Manual mode nothing starts by itself: the owner's next order or
-		// named function does.
-		line := architectureAcceptStarts
+		line := architectureAcceptAuto
 		if w.manualModeSeen.Load() {
 			line = architectureAcceptManual
 		}

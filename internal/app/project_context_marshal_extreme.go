@@ -69,6 +69,17 @@ func (m *MarshalCLI) prepareRequiredMarshalModelTurn(ctx context.Context, prompt
 	}
 	accepted, err := r.store.ReadAcceptedProjectContract(ctx, r.ProjectContractBinding())
 	if err != nil {
+		// A read-only task review can proceed before the first Accept. It
+		// cannot retain a qualified context receipt or certify delivery.
+		reviewed, review := ctx.Value(autoReviewPlanKey{}).(autoReviewPlan)
+		if review && p.State == plan.StateApproved && p.ID == reviewed.id && p.Version == reviewed.version && p.DefersArchitecture() && errors.Is(err, projectcontext.ErrReviewPending) {
+			active, goalErr := r.store.GetActiveGoalContract(ctx, goal.SessionID)
+			if goalErr != nil || !active.Confirmation.Settled() || !p.Goal.Matches(active) {
+				return nil, "", nil, projectcontext.Changed("provisional task review goal")
+			}
+			m.requiredTurnPreparation = &requiredMarshalTurnPreparation{runtime: r, cli: m, workspace: m.Dir}
+			return ctx, prompt, func() error { return m.validateRequiredMarshalBinary() }, nil
+		}
 		return nil, "", nil, err
 	}
 	selection, err := projectcontext.PlanningSelection(accepted.Contract)

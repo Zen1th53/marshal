@@ -29,7 +29,7 @@ func TestMarshalGoalHandoffIncludesAcceptedArchitectureContract(t *testing.T) {
 	}
 }
 
-func TestNativePlanningBootstrapNamesActiveGoalWhenArchitecturePending(t *testing.T) {
+func TestNativeProvisionalPlanningPreservesActiveGoal(t *testing.T) {
 	r := openNetpolRuntime(t)
 	ctx := t.Context()
 	control, err := r.OpenLocalControl(ctx)
@@ -41,6 +41,7 @@ func TestNativePlanningBootstrapNamesActiveGoalWhenArchitecturePending(t *testin
 	goal := model.GoalContract{
 		ID:              "GOAL-active-no-arch",
 		SessionID:       "SESSION-active-no-arch",
+		ProjectID:       r.ProjectIdentity(),
 		Revision:        1,
 		DesiredOutcome:  "Keep this active goal across provider switch",
 		Risk:            model.R1,
@@ -54,13 +55,13 @@ func TestNativePlanningBootstrapNamesActiveGoalWhenArchitecturePending(t *testin
 	}
 	principal := authz.Principal{ID: "owner", Role: authz.Role{Name: "marshal", Authorities: []authz.Authority{authz.AuthorityPolicyAdmin}}}
 	view, token, err := r.PrepareNativePlanningRead(ownerCtx, principal, goal.SessionID, 16384)
-	if err != nil || !view.Bootstrap || token != nil || view.Qualified {
+	if err != nil || view.Bootstrap || token == nil || view.Qualified || view.Contract.ID != "" {
 		t.Fatalf("unexpected read result: view=%+v token=%v err=%v", view, token, err)
 	}
 	if view.GoalID != goal.ID || view.GoalRevision != goal.Revision {
-		t.Fatalf("bootstrap lost active goal binding: got %s rev %d", view.GoalID, view.GoalRevision)
+		t.Fatalf("provisional read lost active goal binding: got %s rev %d", view.GoalID, view.GoalRevision)
 	}
-	if !strings.Contains(view.Context, "INTAKE ONLY") || !strings.Contains(view.Context, goal.ID) || !strings.Contains(view.Context, "do not record a new one") {
-		t.Fatalf("bootstrap context did not name active goal or warn against creating a new one:\n%s", view.Context)
+	if !strings.Contains(view.Context, "Architecture acceptance is required at delivery") || !strings.Contains(view.Context, goal.DesiredOutcome) {
+		t.Fatalf("provisional context lost the goal or delivery requirement:\n%s", view.Context)
 	}
 }

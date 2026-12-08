@@ -1,8 +1,7 @@
 # Architecture workspace
 
 The Board Architecture page displays the accepted map, durable findings, areas,
-and owner notes. `/marshal architecture list` prints a read-only findings list
-grouped by area in the terminal.
+and owner notes. Open the Architecture page to read findings grouped by area.
 
 In the default edition, submit checks every project contract revision against
 tracked source and untracked source Git does not ignore, using the compiled
@@ -305,7 +304,7 @@ always give the same revision:
 - **A new use is your decision.** Marshal never decides whether a new
   dependency is right. A use of another part the accepted architecture does
   not allow is listed with the import sites behind it and left out. You
-  allow it in this revision, or you return the change to the worker; a
+  allow it in this revision when the code needs it; a
   revision is registered only when no such use is left undecided.
 
 The result is an ordinary next revision: it is validated, shown and accepted
@@ -314,6 +313,11 @@ it changed in its revision reason. For a legacy architecture the same
 function writes the revision that holds it to the exact rules, with the
 dependencies the code has; a use the legacy architecture's own dependency
 lists did not allow is still left to you.
+
+When default Auto has integrated its tasks and is waiting for delivery,
+the Web Board offers a revision from the integrated commit. Accept the
+revision on its review page, then retry delivery from Home. Until then,
+the target branch stays at its approved base.
 
 - `marshal architecture sync` prints what the revision would change.
   `--allow from:to` allows one new use (repeat it for more) and

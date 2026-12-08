@@ -28,10 +28,7 @@ func TestBudgetExhaustionProducesResumablePartialWithCheckpoint(t *testing.T) {
 		TotalTokens: &toks2,
 	}, 3*time.Second, true, false)
 
-	maxToks := int64(10000)
-	limits := budget.BudgetLimit{
-		MaxTotalTokens: &maxToks,
-	}
+	limits := budget.BudgetLimit{MaxModelCalls: 2}
 
 	goal := model.GoalContract{
 		ID:                 "goal-exh-1",
@@ -48,8 +45,8 @@ func TestBudgetExhaustionProducesResumablePartialWithCheckpoint(t *testing.T) {
 	if term.State != budget.StatePartial {
 		t.Fatalf("expected state PARTIAL on budget exhaustion, got %v", term.State)
 	}
-	if term.ReasonCode != budget.ReasonBudgetExhaustedTokens {
-		t.Fatalf("expected reason BUDGET_EXHAUSTED_TOKENS, got %v", term.ReasonCode)
+	if term.ReasonCode != budget.ReasonBudgetExhaustedCalls {
+		t.Fatalf("expected reason BUDGET_EXHAUSTED_CALLS, got %v", term.ReasonCode)
 	}
 	if term.CheckpointID != ckptID {
 		t.Fatalf("expected checkpoint %s, got %s", ckptID, term.CheckpointID)

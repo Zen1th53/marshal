@@ -17,7 +17,7 @@ import (
 var writeBoardANS = flag.Bool("board-ans", false, "write Board ANSI frames to ../../out")
 
 func demoBoard(now time.Time) model.Board {
-	b := model.Board{Run: model.RunHead{ID: "R-7f3a", Title: "MCP memory PoC", State: marshal.Dispatching, Done: 12, Running: 9, ActiveLanes: 9, LaneCap: 12, Total: 53, TokenLimit: 100000, Tokens: marshal.Amount{Value: 61000, Known: true}}, PlanID: "v2", Budget: marshal.Budget{Tokens: marshal.Ceiling{Task: 40000}}}
+	b := model.Board{Run: model.RunHead{ID: "R-7f3a", Title: "MCP memory PoC", State: marshal.Dispatching, Done: 12, Running: 9, ActiveLanes: 9, LaneCap: 12, Total: 53, Tokens: marshal.Amount{Value: 61000, Known: true}}, PlanID: "v2", Budget: marshal.Budget{Tokens: marshal.Ceiling{Task: 40000}}}
 	type row struct {
 		id, worker, scope string
 		state             model.TaskState

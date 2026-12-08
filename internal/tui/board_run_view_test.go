@@ -49,7 +49,7 @@ func homeBusy() vm.Board {
 	b.Chat = vm.Chat{Bound: true, Restarts: 1, ReboundAt: at.Add(-30 * time.Minute), Resent: 2, Answered: 5, Stage: "building"}
 	b.Workers = []vm.Worker{{Provider: "claude", Tag: "4 lanes", LeftPct: 61, SignedIn: true, Installed: true}}
 	b.Limits = []vm.ProviderLimits{{Provider: "claude", Model: "opus", State: vm.LimitUsable, Rows: []vm.LimitRow{{Window: "5h", PercentLeft: 61, ResetsAt: at.Add(2 * time.Hour)}, {Window: "weekly", PercentLeft: 83}}}}
-	b.Ready = vm.Readiness{SessionLabel: "manual", Ready: 3, Total: 4, Checked: at.Add(-time.Hour), Checks: []vm.Check{
+	b.Ready = vm.Readiness{Ready: 3, Total: 4, Checked: at.Add(-time.Hour), Checks: []vm.Check{
 		{Mark: "ok", Label: "git", Text: "clean"},
 		{Mark: "warn", Label: "agy", Text: "not signed in", Hint: "run agy once"},
 	}, Defaults: [][2]string{{"global-cap", "12"}}}
@@ -241,7 +241,7 @@ func TestHomeRunProjectionFieldsAndHiddenKeys(t *testing.T) {
 	pageMustShow(t, home, "? keys")
 	help, _, _ := v.helpOverlay(120, 1000, 0)
 	plain := StripANSI(strings.Join(help, "\n"))
-	for _, k := range []string{"?", "space", "/", "m ", "a ", "e ", "d ", "2 ", "3 ", "4 ", "5 ", "6 ", "7 ", "8 ", "Ctrl+X", "r ", "i ", "c "} {
+	for _, k := range []string{"?", "space", "/", "m ", "a ", "e ", "d ", "2 ", "3 ", "4 ", "7 ", "8 ", "Ctrl+X", "r ", "i ", "c "} {
 		if !strings.Contains(plain, k) {
 			t.Errorf("help lacks %q:\n%s", k, plain)
 		}

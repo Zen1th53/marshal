@@ -97,7 +97,9 @@ func (w *Workspace) browserAccepted(state json.RawMessage) {
 			b.WriteString("MARSHAL applies it as soon as that exact draft is submitted. No decision is needed from you.\n")
 		}
 	}
-	if !manual {
+	if !manual && editionExtreme {
+		b.WriteString("Continue work on the confirmed goal. Delivery checks the current accepted architecture.\n")
+	} else if !manual {
 		b.WriteString("Continue: plan and launch now.\n")
 	}
 	message := b.String()

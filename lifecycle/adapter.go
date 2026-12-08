@@ -55,7 +55,7 @@ type Result struct {
 	PlanID             string
 	RunID              string
 	VerificationID     string
-	MemoryCommitID     string
+	MemoryCommitID     string // Retained for historical result decoding.
 	FailureFingerprint string
 }
 
@@ -218,18 +218,13 @@ func (a *Adapter) Submit(ctx context.Context, req Request) (Result, error) {
 	if err != nil {
 		return Result{Status: StatusVerificationFailed, CorrelationID: req.CorrelationID, GoalID: goal.ID, PlanID: p.ID, RunID: run.RunID, VerificationID: started.ID, FailureFingerprint: "process06-evidence"}, err
 	}
-	attestation, err := a.runtime.Verification().Attest(ctx, started.ID, envelope, provenance)
+	_, err = a.runtime.Verification().Attest(ctx, started.ID, envelope, provenance)
 	if err != nil {
 		return Result{Status: StatusVerificationFailed, CorrelationID: req.CorrelationID, GoalID: goal.ID, PlanID: p.ID, RunID: run.RunID, VerificationID: started.ID, FailureFingerprint: "process06-attestation"}, err
-	}
-	commit, err := a.runtime.Learning().Commit(ctx, app.CommitInput{ID: "learning-" + req.CorrelationID, Verification: started.ID, Provenance: attestation.ID})
-	if err != nil {
-		return Result{Status: StatusFailed, CorrelationID: req.CorrelationID, GoalID: goal.ID, PlanID: p.ID, RunID: run.RunID, VerificationID: started.ID, FailureFingerprint: "process07-learning"}, err
 	}
 	result.Status = StatusCompleted
 	result.RunID = run.RunID
 	result.VerificationID = started.ID
-	result.MemoryCommitID = commit.ID
 	a.completed[req.CorrelationID] = result
 	return result, nil
 }

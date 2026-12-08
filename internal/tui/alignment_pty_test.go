@@ -46,6 +46,4 @@ func TestPTYAlignmentViolationsAndDecision(t *testing.T) {
 	terminal.mustSee("Decision acknowledged recorded for run:RUN-al/T1#0")
 	terminal.sendLine("/alignment violations")
 	terminal.mustSee("decision acknowledged by local-uid:")
-	terminal.sendLine("/blind")
-	terminal.mustSee("not available in this build")
 }

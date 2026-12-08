@@ -237,24 +237,11 @@ func TestDecisionCardSaysTheSelfApprovalWasRefused(t *testing.T) {
 	}
 }
 
-// The architecture card's keys: one Enter only arms the Accept and another
-// key cancels it, a opens the browser, Esc puts it off until another
-// decision waits.
+// The architecture card opens the browser with a and can be dismissed with Esc.
 func TestDecisionCardKeys(t *testing.T) {
 	displaySeams(t, "darwin", nil)
 	w := architectureWorkspace(t)
-	// With no review open, Enter arms nothing: nothing was shown. The card
-	// of a submitted architecture says its review is being prepared.
-	if !w.handleV2CardKey(KeyEvent{Type: KeyEnter}) || lastOutput(w) != architecturePreparing || w.v2PlanArmed() != "" {
-		t.Fatalf("Enter with no review: %q", lastOutput(w))
-	}
 	withShownArchitecture(t, w)
-	if !w.handleV2CardKey(KeyEvent{Type: KeyEnter}) || !strings.Contains(lastOutput(w), "Press Enter again a moment later to accept") {
-		t.Fatalf("Enter: %q", lastOutput(w))
-	}
-	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'x'}) || !strings.Contains(lastOutput(w), "Not accepted") {
-		t.Fatalf("another key did not cancel the armed Accept: %q", lastOutput(w))
-	}
 	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'a'}) || !strings.Contains(lastOutput(w), "architecture") || strings.Contains(lastOutput(w), "Only you") {
 		t.Fatalf("a did not open the architecture: %q", lastOutput(w))
 	}

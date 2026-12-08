@@ -3,7 +3,7 @@
 Marshal provides project-level configuration files, in-session TUI settings, CLI flags, and environment variables.
 
 > [!WARNING]
-> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. A worker has its own copy of the code (a Git worktree), but it runs as you and can read and change other files on this computer. In Auto, the Marshal plans and approves the work itself; accepting the architecture is your one gate, so review it before you accept, and stop the workers at any time with `Ctrl+X` on the Board (press it twice).
+> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. A worker has its own copy of the code (a Git worktree), but it runs as you and can read and change other files on this computer. In default Auto, importing the Marshal’s plan approves it and starts work. Review and accept the architecture before delivery. Press `Ctrl+X` twice on the Board to stop the workers at any time.
 
 ---
 
@@ -30,8 +30,6 @@ These defaults apply at the next launch, and their change history is saved with 
 
 Project file preferences are `notifications` (`on|off`), `session-import` (`on|off`, applied at launch), and `memory-channel` (the same values as `/memory inject`). Session import never grants permission to read history. These files accept earlier one-line values and save value and audit history together. The fixed policy rows describe the current build and cannot be edited here.
 
-Run money ceilings use minor currency units; goal money ceilings use USD. Goal ceilings belong to an approved goal revision. Unknown usage remains unknown and does not bypass quota.
-
 ### Changing Settings
 
 ```text
@@ -42,7 +40,7 @@ Run money ceilings use minor currency units; goal money ceilings use USD. Goal c
 
 `/marshal settings <key>` with no value shows the choices, units and when a change applies; it never writes. Each setting says when it applies in the **Applies** column of the tables below: most apply to the **next run**, and provider switches and failover order apply at the **next admission**. The Marshal chat reads `execution-rights` when it launches. An approved run keeps the snapshot it was approved with.
 
-In the default edition the Marshal can also change the settings listed in its proposal schema (`acceptance-mode`, `execution-rights`, `control`, `rework-limit`, `ultra-concurrency` and the six budget ceilings) when you ask it to, without a separate confirmation step. In the governed edition the Marshal's proposal opens a popup and nothing changes until you press `A`. The audit and activity trail record every change.
+In the default edition the Marshal can also change the settings listed in its proposal schema (`acceptance-mode`, `execution-rights`, `control`, `rework-limit`, `ultra-concurrency` and the two wall-time ceilings) when you ask it to, without a separate confirmation step. In the governed edition the Marshal's proposal opens a popup and nothing changes until you press `A`. The audit and activity trail record every change.
 
 Choose **Auto** or **Manual** on the Board before your first goal. In the terminal, use `/marshal settings work-mode auto` or `/marshal settings work-mode manual`. The Web Board offers both choices on Home and shows the current mode in its header. To change modes between goals, use the same terminal command or the Web Board's Settings page. Existing projects use Auto by default, with no schema migration.
 
@@ -73,7 +71,7 @@ The tables below are generated from the settings catalogue (`go run ./tools/feat
 | `control` | free, strict | `free` | next run | Approved and running settings keep their snapshot. |
 | `cross-review` | required, off | `required` | next run | Controls optional independent hand-in cross-review for upcoming runs. Omission is recorded per attempt; mandatory architecture verdicts remain required. |
 | `design-review` | on-demand, required, off | `on-demand` | next run | Controls pre-approval independent design critique in a fresh session bound to the draft digest. |
-| `architecture-conformance` | enforce, warn, off | `enforce` | next run | Controls architecture conformance at hand-in, at every merge and before delivery (enforce, warn, or off). Warn records drift without returning work; Manual mode always only records. Plans with a mandatory architecture obligation lock conformance to enforce. |
+| `architecture-conformance` | enforce, warn, off | `enforce` | next run | Auto records architecture findings at hand-in and merge. Enforce can block delivery, where its check uses the accepted architecture. Warn records findings and off skips the check when the plan allows it. Plans with a mandatory architecture obligation lock delivery conformance to enforce. Manual drift is advisory. |
 | `final-model` | required, off | `required` | next run | Locked: canonical completion requires the independent verifier. Canonical completion requires the independent verifier; no settings edit alone authorizes delivery. |
 | `rework-limit` | attempts | `2` | next run | Approved and running settings keep their snapshot. Zero allows no rework attempts. |
 | `ultra-concurrency` | workers | `4` | next run | Inactive legacy setting kept for older projects: it does not set how many workers run. Use the provider limits and global-cap. |
@@ -82,10 +80,6 @@ The tables below are generated from the settings catalogue (`go run ./tools/feat
 | `claude-enabled` | on, off | `on` | next admission | Controls worker eligibility for this provider. Running workers finish; changes apply at the next admission. |
 | `agy-enabled` | on, off | `on` | next admission | Controls worker eligibility for this provider. Running workers finish; changes apply at the next admission. |
 | `opencode-enabled` | on, off | `on` | next admission | Controls worker eligibility for this provider. Running workers finish; changes apply at the next admission. |
-| `task-tokens` | tokens | `0` | next run | Approved and running settings keep their snapshot. Zero leaves this ceiling unlimited. |
-| `plan-tokens` | tokens | `0` | next run | Approved and running settings keep their snapshot. Zero leaves this ceiling unlimited. |
-| `task-money` | minor currency units | `0` | next run | Approved and running settings keep their snapshot. Zero leaves this ceiling unlimited. |
-| `plan-money` | minor currency units | `0` | next run | Approved and running settings keep their snapshot. Zero leaves this ceiling unlimited. |
 | `task-wall-seconds` | seconds | `0` | next run | Approved and running settings keep their snapshot. Zero leaves this ceiling unlimited. |
 | `plan-wall-seconds` | seconds | `0` | next run | Approved and running settings keep their snapshot. Zero leaves this ceiling unlimited. |
 | `codex-limit` | workers | `4` | next run | Approved and running settings keep their snapshot. |
@@ -123,10 +117,6 @@ The tables below are generated from the settings catalogue (`go run ./tools/feat
 | `claude-enabled` | on, off | `on` | next admission | Controls worker eligibility for this provider. Running workers finish; changes apply at the next admission. |
 | `agy-enabled` | on, off | `on` | next admission | Controls worker eligibility for this provider. Running workers finish; changes apply at the next admission. |
 | `opencode-enabled` | on, off | `not available` | this build | Locked: not available in this edition. Controls worker eligibility for this provider. Running workers finish; changes apply at the next admission. |
-| `task-tokens` | tokens | `0` | next run | Approved and running settings keep their snapshot. Zero leaves this ceiling unlimited. |
-| `plan-tokens` | tokens | `0` | next run | Approved and running settings keep their snapshot. Zero leaves this ceiling unlimited. |
-| `task-money` | minor currency units | `0` | next run | Approved and running settings keep their snapshot. Zero leaves this ceiling unlimited. |
-| `plan-money` | minor currency units | `0` | next run | Approved and running settings keep their snapshot. Zero leaves this ceiling unlimited. |
 | `task-wall-seconds` | seconds | `0` | next run | Approved and running settings keep their snapshot. Zero leaves this ceiling unlimited. |
 | `plan-wall-seconds` | seconds | `0` | next run | Approved and running settings keep their snapshot. Zero leaves this ceiling unlimited. |
 | `codex-limit` | policy | `not available` | this build | Locked: not configurable in this edition. Workers use the run concurrency limit. |
@@ -152,7 +142,7 @@ Notes that apply to both tables:
 
 How many workers run at once depends on the edition.
 
-- **Default edition**: ULTRA execution is the switch that lets more than one worker run at a time (`/ultra start` turns it on; see [Operating Mode and ULTRA](#operating-mode-and-ultra)). With ULTRA execution on, the caps are the per-provider limits (`claude-limit`, `codex-limit`, `agy-limit`, `opencode-limit`) and `global-cap`. With ULTRA execution off or not entitled, one worker runs at a time. `ultra-concurrency` is kept so older projects still load, but it does not set how many workers run: use the provider limits and `global-cap`. `antigravity-limit` is the same setting as `agy-limit`.
+- **Default edition**: ULTRA execution is the switch that lets more than one worker run at a time (`/ultra start` turns it on; see [Work Mode and ULTRA](#work-mode-and-ultra)). With ULTRA execution on, the caps are the per-provider limits (`claude-limit`, `codex-limit`, `agy-limit`, `opencode-limit`) and `global-cap`. With ULTRA execution off or not entitled, one worker runs at a time. `ultra-concurrency` is kept so older projects still load, but it does not set how many workers run: use the provider limits and `global-cap`. `antigravity-limit` is the same setting as `agy-limit`.
 - **Governed edition**: provider limits, `global-cap` and `failover-order` cannot be configured (`/marshal settings claude-limit 4` is refused as not configurable in this edition). `ultra-concurrency` (default 3) is the number of workers allowed at once while ULTRA execution is on (otherwise one at a time), and governed tasks of an approved plan dispatch one at a time.
 
 ```text
@@ -171,16 +161,13 @@ OpenCode can exit with status zero after reporting a failure in its JSON stream.
 
 ### Budgets and Units
 
-There are two separate budget systems:
-
-- **Run ceilings**, set with `/marshal settings`: `task-tokens`, `plan-tokens` (tokens), `task-money`, `plan-money` (minor currency units, such as cents) and `task-wall-seconds`, `plan-wall-seconds` (seconds). Zero leaves a ceiling unlimited. When a token or money ceiling is set and a worker's usage is unknown, the run pauses instead of continuing, because unknown usage is not treated as zero.
-- **Goal budget**, set with `/budget set [calls=<n>] [duration=<go duration>] [tokens=<n>] [cost=<n>] [handoffs=<n>] [reserve=<n>]`. Goal ceilings belong to an approved goal revision and use USD for money. `/budget` shows the current budget.
+Set `task-wall-seconds` and `plan-wall-seconds` in Web Settings or with `/marshal settings`. Zero leaves the wall-time ceiling unlimited. Marshal still reads token and cost usage from historical runs. The run budget uses elapsed time.
 
 Other units: `rework-limit` counts attempts, and the thermal preferences above are degrees Celsius and seconds. In the default edition the worker stall window is `worker-stall-minutes` (default 15; `off` or `0` disables the watchdog); the governed edition does not use it.
 
-### Operating Mode and ULTRA
+### Work Mode and ULTRA
 
-`/mode` is not the work mode. The work mode (Auto or Manual, above) decides whether Marshal runs the stages for you, and is set with `/marshal settings work-mode <auto|manual>`. `/mode` shows or sets a separate label for this session (`manual`, `auto`, `ultra`). Marshal calls it a supervision preference: it grants no authority, it does not change the work mode, and hard approvals always stay with you.
+Set the Auto or Manual work mode with `/marshal settings work-mode <auto|manual>` or from the Boards.
 
 ULTRA execution lets more than one worker run at a time (see [Concurrency](#concurrency)). `/ultra status|start|stop` shows it, turns it on or turns it off for the project. It needs an entitlement: a permission for this installation that Marshal checks itself and that you cannot grant by typing a command. `/ultra status` says whether this installation has one; without it, `/ultra start` changes nothing and one worker runs at a time. In the default edition ULTRA execution is on when a project starts; in the governed edition it starts off.
 

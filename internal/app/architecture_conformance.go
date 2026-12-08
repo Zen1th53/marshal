@@ -31,8 +31,7 @@ func (s *MarshalService) EffectiveConformancePolicy(ctx context.Context, run mar
 }
 
 // architectureHandInForRun checks a hand-in against the accepted
-// architecture under the run's mode and policy: Auto returns drift, Manual
-// and warn only record it (see architectureHandInForRunEdition).
+// architecture under the run's edition, mode and policy.
 func (s *MarshalService) architectureHandInForRun(ctx context.Context, run marshal.Run, t marshal.Task, h marshal.HandIn) (conformanceOutcome, error) {
 	if s == nil || s.runtime == nil || s.runtime.store == nil {
 		return conformanceOutcome{Policy: run.EffectiveReviewPolicy().Conformance}, nil
@@ -49,14 +48,33 @@ func (s *MarshalService) architectureMergeGate(ctx context.Context, run marshal.
 	if err != nil || refusal != "" {
 		return refusal, err
 	}
-	in.ArchitectureContract, in.ArchitectureReceipt = gate.ContractDigest, gate.Receipt
+	in.ArchitectureContract, in.ArchitectureReceipt = gate.Contract.Digest, gate.Receipt
 	return "", nil
 }
 
 // architectureDeliveryGate checks the head about to be delivered the same
 // way, before any verification turn and before the target branch moves.
 func (s *MarshalService) architectureDeliveryGate(ctx context.Context, run marshal.Run, head string) error {
-	return s.architectureDeliveryGateEdition(ctx, run, head)
+	_, err := s.architectureDeliveryGateEdition(ctx, run, head)
+	return err
+}
+
+func deferArchitectureGate(run marshal.Run) bool {
+	return isExtremeBuild && run.Settings.EffectiveWorkMode() == marshal.WorkModeAuto
+}
+
+type autoReviewPlanKey struct{}
+
+type autoReviewPlan struct {
+	id      string
+	version int64
+}
+
+func architectureReviewContext(ctx context.Context, run marshal.Run) context.Context {
+	if deferArchitectureGate(run) && run.Process05Bound {
+		return context.WithValue(ctx, autoReviewPlanKey{}, autoReviewPlan{run.PlanID, run.PlanVersion})
+	}
+	return ctx
 }
 
 // reviewArchitecture is the architecture a review turn of run sees and
@@ -69,7 +87,22 @@ func (s *MarshalService) reviewArchitecture(ctx context.Context, run marshal.Run
 	if run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
 		return "", false
 	}
-	return s.taskArchitecture(ctx, t)
+	architecture, required := s.taskArchitecture(ctx, t)
+	if required && deferArchitectureGate(run) {
+		architecture = advisoryTaskArchitecture(architecture)
+	}
+	return architecture, required && !deferArchitectureGate(run)
+}
+
+const advisoryArchitecturePrefix = "Architecture guidance for this Auto task. Delivery checks the integrated code.\n"
+
+func advisoryTaskArchitecture(text string) string {
+	return advisoryArchitecturePrefix + strings.NewReplacer(
+		"Write only inside these parts; use other parts only through declared dependencies; if the architecture must change, stop and say so in the hand-in instead of working around it.",
+		"Work within the approved task scope and report needed owners or dependencies with the hand-in.",
+		"task maps to no part of the accepted contract; write no part's files.",
+		"the accepted contract has no part for this task. Follow the approved task scope and report missing owners with the hand-in.",
+	).Replace(text)
 }
 
 // The return reason of the architecture check at hand-in is one sentence

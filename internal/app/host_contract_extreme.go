@@ -176,6 +176,7 @@ func (w *MCPService) ProjectContract(ctx context.Context, l MCPLaunch, method st
 		// nothing is compiled, journaled or queued a second time. It is
 		// recognised by the draft as it was typed, since the journaled
 		// draft carries the facts Marshal wrote into it.
+		sub.IntegrationCommit = "" // Only the runtime-generated revision binds an integration commit.
 		sub.DraftDigest = projectContractDraftDigest(args.Proposal)
 		if earlier, err := w.store.MCPProposal(ctx, w.runtime.ProjectID(), w.Occurrence(ctx, l, args.SubmissionID)); err == nil {
 			var journaled store.ProjectContractSubmission

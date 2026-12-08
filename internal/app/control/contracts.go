@@ -15,7 +15,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/hostwatch"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
-	"github.com/Zen1th53/marshal/internal/optimization"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/resources"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
@@ -120,7 +119,10 @@ type PlanApprovalSnapshot struct {
 }
 
 // MarshalApprove binds approval to the exact reviewed plan and destination.
-type MarshalApprove struct{ Reviewed PlanApprovalSnapshot }
+type MarshalApprove struct {
+	Reviewed PlanApprovalSnapshot
+	Imported bool `json:",omitempty"`
+}
 
 func (MarshalApprove) operation()   {}
 func (MarshalApprove) Name() string { return "marshal/approve" }
@@ -163,7 +165,13 @@ type MarshalExecution struct{ ID string }
 
 func (MarshalExecution) query() {}
 
+type MarshalDeliveryStop struct {
+	Reason, Next string
+	RetryClose   bool
+}
+
 type MarshalExecutionState struct {
+	DeliveryStop               *MarshalDeliveryStop
 	PendingAmendment           *PendingAmendment
 	RunID, Provider, StopCause string
 	Continuations              []string
@@ -262,8 +270,6 @@ type Snapshot struct {
 	AuthorityCurrentPlan                viewdata.PlanState
 	AuthorityCheckpoint                 execution.CheckpointRecord
 	AuthorityCheckpoints                []execution.CheckpointRecord
-	AuthorityActiveCanaries             []optimization.Canary
-	AuthorityCanary                     optimization.Canary
 	AuthorityExecutionPlan              plan.ExecutionPlan
 	AuthorityVerification               verification.Session
 	AuthorityCurrentVerification        verification.Session

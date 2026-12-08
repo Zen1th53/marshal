@@ -146,25 +146,6 @@ func TestProviderConfigRefusesInlineCredential(t *testing.T) {
 	}
 }
 
-// TestGoalAddConstraintDoesNotOverwriteOutcome is the regression for the audit
-// finding that "/goal add-constraint no-net" replaced the goal statement with
-// the literal argument text.
-func TestGoalMutationFailsClosedWithoutRuntimeIdentity(t *testing.T) {
-	st, ws, ctx := newMutationWorkspace(t)
-
-	const outcome = "Ship the qualification fix"
-	out, err := ws.ExecuteCommand(ctx, "/goal "+outcome)
-	if err != nil {
-		t.Fatalf("/goal add-constraint: %v", err)
-	}
-	if !strings.HasPrefix(out, msgNothingChanged+"\n") {
-		t.Errorf("expected authenticated runtime requirement, got %q", out)
-	}
-	if _, err := st.GetActiveGoalContract(ctx, "sess-mut"); err == nil {
-		t.Fatal("goal mutation unexpectedly reached Store")
-	}
-}
-
 // TestNoMutableCapabilityIsPrintOnly is the anti-gaming structural guard: every
 // mutable capability's handler must reach a canonical subsystem. It fails if a
 // handler is reintroduced that only formats a success string.
@@ -174,11 +155,8 @@ func TestNoMutableCapabilityIsPrintOnly(t *testing.T) {
 	// Commands that only report and are legitimately read-shaped even though the
 	// registry marks their capability mutable are listed with the reason.
 	readShaped := map[string]string{
-		"/policy":   "policy inspection; mutation lives in canonical policy files",
 		"/sandbox":  "reports probed bwrap state",
-		"/context":  "strategy is derived by the router, not stored",
 		"/ultra":    "session-scoped supervision mode",
-		"/mode":     "session-scoped supervision mode",
 		"/provider": "credentials are held by the harness, never by MARSHAL",
 	}
 

@@ -11,6 +11,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
@@ -43,7 +44,7 @@ func settingsWorkspace(t *testing.T) (*store.Store, *Workspace) {
 func TestSettingsViewShowsLocksAndActor(t *testing.T) {
 	rows := append(settingscatalog.Rows(marshal.DefaultSettings(), 0), settingscatalog.PolicyRows()...)
 	text := formatSettingsView(rows, []store.SettingChange{{Revision: 1, Key: "control", Old: "free", New: "strict", Actor: "Marshal", At: time.Now()}})
-	for _, want := range []string{"locked:", "Marshal", "next run", "minor currency units", "Unknown usage"} {
+	for _, want := range []string{"locked:", "Marshal", "next run", " seconds", "zero is unlimited"} {
 		if !strings.Contains(text, want) {
 			t.Fatal(want, text)
 		}
@@ -231,7 +232,7 @@ func TestSettingsReadbackShowsCanonicalValueAndUnits(t *testing.T) {
 	_, w := settingsWorkspace(t)
 	for _, edit := range []struct{ key, value, want string }{
 		{"execution-rights", "none", "execution-rights read-only · project · project · next run"},
-		{"plan-money", "12", "plan-money 12 minor currency units · project · project · next run"},
+		{"plan-wall-seconds", "12", "plan-wall-seconds 12 seconds · project · project · next run"},
 	} {
 		if _, err := w.marshalSettings(t.Context(), []string{edit.key, edit.value}); err != nil {
 			t.Fatal(err)
@@ -250,6 +251,20 @@ func TestMarshalProposalRefusesWorkMode(t *testing.T) {
 			if _, err := parseMarshalProposal(proposal); err == nil {
 				t.Fatalf("accepted work-mode proposal %s=%s", key, value)
 			}
+		}
+	}
+}
+
+func TestSettingsHideHistoricalGoalBudgets(t *testing.T) {
+	w := NewWorkspace(nil, "project", "session")
+	defer w.Close()
+	tokens := int64(123)
+	w.state.Goal = model.GoalContract{ID: "goal", Revision: 1, BudgetLimits: &model.BudgetLimit{MaxTotalTokens: &tokens}}
+	view := settingscatalog.Snapshot{}
+	w.addSessionSettings(&view)
+	for _, row := range view.Rows {
+		if strings.HasPrefix(row.Key, "goal-") {
+			t.Errorf("historical goal budget row is still exposed: %s", row.Key)
 		}
 	}
 }

@@ -69,7 +69,7 @@ function board() {
     changed: () => true, asksOwner: () => false, renderPlanPreview: () => {},
     cap: value => value.charAt(0).toUpperCase() + value.slice(1),
 
-    sigs: {}, route: {name: 'home', task: ''}, clearTimeout: () => {},
+    sigs: {}, location: {hash: '#home'}, route: {name: 'home', task: ''}, clearTimeout: () => {},
     setTimeout: fn => { context.poll = fn; },
   });
   const slices = [
@@ -106,6 +106,17 @@ function board() {
 const cap = (op, kind, id, fields = {}) => ({op, target: {kind, id}, revision: 3, token: op + '-token', ...fields});
 
 const cases = {
+  async nextDetails() {
+    const {context, $, posts, run} = board();
+    context.frame.decision = {kind: 'next', summary: 'Run done', choices: [
+      {id: 'next.details', key: 'd', label: 'view work', local: true},
+    ]};
+    run('renderButtons(frame)');
+    await $('primary').click();
+    assert.equal(context.location.hash, '#work');
+    assert.equal(posts.length, 0);
+  },
+
   async B01() {
     for (const field of ['card', 'revision', 'digest']) {
       for (const duringRequest of [true, false]) {
@@ -251,6 +262,24 @@ const cases = {
       receipts.set(sent.requestId, {requestId: sent.requestId, status: 'applied', result: 'Sent'});
       context.poll(); await flush();
       assert.equal($('say-text').value, typed ? 'Next message' : '');
+    }
+  },
+  async C04() {
+    for (const scope of ['run/chat.send', 'run/plan.comment']) {
+      const {$, context, run, flush, posts} = board();
+      context.frame.settingsActions.capabilities = [cap(scope, 'run', 'run', {runId: 'run', attemptId: 'context'})];
+      $('say-scope').value = scope;
+      $('say-text').value = '/goal cancel confirm';
+      run('send()'); await flush();
+      assert.equal(posts.length, 1);
+      if (scope === 'run/chat.send') {
+        assert.equal(posts[0].action, 'say');
+        assert.equal(posts[0].text, '/goal cancel confirm');
+      } else {
+        assert.equal(posts[0].op, 'run/plan.comment');
+        assert.equal(posts[0].payload.text, '/goal cancel confirm');
+        assert.equal(posts[0].preview, true);
+      }
     }
   },
 };

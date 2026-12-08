@@ -212,11 +212,15 @@ func TestMarshalProcess05DeliversApprovedPlanNote(t *testing.T) {
 		t.Fatal("Process05 fixture lost its accepted architecture contract")
 	}
 	if required {
-		if strings.Count(got, architecture) != 1 {
+		want := architecture
+		if deferArchitectureGate(run) {
+			want = advisoryTaskArchitecture(architecture)
+		}
+		if strings.Count(got, want) != 1 {
 			t.Fatalf("governed worker context must carry the accepted architecture exactly once: %q", got)
 		}
 		bc, err := s.briefContext(ctx, "run", run, run.Tasks[0])
-		if err != nil || bc.ArchitectureContext != architecture {
+		if err != nil || bc.ArchitectureContext != want {
 			t.Fatalf("structured brief context lost architecture: %+v %v", bc, err)
 		}
 		retry := run.Tasks[0]

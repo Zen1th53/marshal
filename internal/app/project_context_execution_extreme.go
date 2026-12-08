@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
@@ -61,19 +62,25 @@ func (r *Runtime) requiredExecutionContextWithAdmission(ctx context.Context, adm
 		if err = r.authorizeRuntime(ctx, agentID, task.CanonicalTaskID, provider, policy.Action("shell.execute"), policy.Resource(task.WorktreePath)); err != nil {
 			return err
 		}
-		accepted, err := r.store.ReadAcceptedProjectContract(ctx, r.ProjectContractBinding())
-		if err != nil {
-			return err
-		}
 		p, err := r.store.GetActivePlan(ctx, projectid.ID(r.ProjectIdentity()))
 		if err != nil {
 			return err
 		}
-		contractRef, err := requiredApprovedPlanProjectContract(p)
+		invocationPrefix, err := approvedExecutionTaskInstructions(p, run, task, prefix, byteCap)
 		if err != nil {
 			return err
 		}
-		invocationPrefix, err := approvedExecutionTaskInstructions(p, run, task, prefix, byteCap)
+		accepted, err := r.store.ReadAcceptedProjectContract(ctx, r.ProjectContractBinding())
+		if err != nil {
+			if p.DefersArchitecture() && errors.Is(err, projectcontext.ErrReviewPending) {
+				// The task and its instructions are bound. No accepted context or
+				// qualified receipt exists yet for this provisional Auto invocation.
+				text = invocationPrefix
+				return nil
+			}
+			return err
+		}
+		contractRef, err := workerProjectContractRef(p, projectcontext.ContractRef{ID: accepted.Contract.ID, Revision: accepted.Contract.Revision, Digest: accepted.Digest})
 		if err != nil {
 			return err
 		}

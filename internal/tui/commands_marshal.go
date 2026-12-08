@@ -34,16 +34,12 @@ import (
 const marshalUsage = `Marshal mode — one model plans with you, then marshals the work to other agents.
   /marshal                         Show status and usage
   /marshal chat                    Open a conversation with the Marshal
-  /marshal architecture [goal|list]     Open the view-only architecture diagram in your browser
+  /marshal architecture [goal]      Open the view-only architecture diagram in your browser
   /marshal web                     Open this Board in your browser (this computer only; keys and chat messages work as in the terminal)
   /marshal web copy                Copy a new one-use Web Board link to the clipboard (pbcopy on macOS)
   /marshal draft discard           Discard an unimported draft and reopen chat
   /marshal draft discard stored    Discard the current stored draft
   /marshal <goal>                  In Auto, draft a plan for the goal; governed tasks need current Process 04 evidence
-  /marshal import <TASK-id> <check>  Review a finished CLI task through normal approval and merge
-    Check is the raw shell text after TASK-id; quotes and spacing are preserved.
-    Example: /marshal import TASK-123 test "$(cat hello.txt)" = "hello world"
-    Do not wrap the whole check in an extra pair of quotes.
   /marshal use-plan                Run the current approved Process 04 plan through Process 05
   /marshal approve-task <approval-id>  Approve a Process 05 task paused for your decision
   /marshal approve                 Review the exact plan scope, then approve eligible work
@@ -576,7 +572,7 @@ func marshalRoleBriefing(workers []string, settings marshal.Settings, tier marsh
 		"- A worker appearing here only means its CLI is installed. Governed work also needs a current verified harness profile and a matching canonical Process 04 route and assignment. If that evidence is missing, the runtime will reject the draft and explain what to verify. Do not claim a task can run until the runtime has accepted its canonical plan.\n"+
 		"- Give each task exactly one success criterion and executable checks that prove that criterion. Process 05 binds checks to that exact criterion.\n"+
 		runAuthority.settings+
-		fmt.Sprintf("- Current limits: rework-limit %d; %stask-tokens %d; plan-tokens %d; task-money %d; plan-money %d; task-wall-seconds %d; plan-wall-seconds %d.\n", settings.ReworkLimit, runAuthority.concurrency, settings.Budget.Tokens.Task, settings.Budget.Tokens.Plan, settings.Budget.Money.Task, settings.Budget.Money.Plan, settings.Budget.WallTime.Task, settings.Budget.WallTime.Plan)+
+		fmt.Sprintf("- Current limits: rework-limit %d; %stask-wall-seconds %d; plan-wall-seconds %d.\n", settings.ReworkLimit, runAuthority.concurrency, settings.Budget.WallTime.Task, settings.Budget.WallTime.Plan)+
 		runAuthority.control+
 		runAuthority.goal+
 		"- "+app.MarshalTaskDecomposition+"\n"+
@@ -925,7 +921,7 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 	m.mu.Unlock()
 	w.clearDraftRejected()
 	w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "plan ready: "+count(len(run.Tasks), "task", "tasks")))
-	return result + "\n" + w.afterPlanImported(runID, len(run.Tasks)), nil
+	return result + "\n" + w.finishPlanImport(ctx, service, runID, run), nil
 }
 
 // wakeRecoveredReview is called after the recovered chat and panel are ready.
@@ -1885,12 +1881,12 @@ func (w *Workspace) marshalApprove(ctx context.Context) (string, error) {
 	return w.marshalApproveReviewed(ctx, nil)
 }
 
-func (w *Workspace) marshalApproveReviewed(ctx context.Context, reviewed *app.PlanApprovalSnapshot) (string, error) {
+func (w *Workspace) marshalApproveReviewed(ctx context.Context, reviewed *app.PlanApprovalSnapshot, importedRun ...string) (string, error) {
 	manual, err := w.manualMode(ctx)
 	if err != nil {
 		return "", err
 	}
-	if manual && (w.executionClient == nil || w.executionHost != nil) {
+	if manual && len(importedRun) == 0 && (w.executionClient == nil || w.executionHost != nil) {
 		if isAutomaticProposalContext(ctx) {
 			return "", app.ErrManualStageRequiresOwner
 		}
@@ -1899,6 +1895,9 @@ func (w *Workspace) marshalApproveReviewed(ctx context.Context, reviewed *app.Pl
 	m, service, runID, provider, err := w.marshalActive(ctx)
 	if err != nil {
 		return "", err
+	}
+	if len(importedRun) != 0 && (manual || importedRun[0] != runID) {
+		return "", model.ErrConflict
 	}
 	if err := refuseUnimportedMarshalDraft(service.Repository); err != nil {
 		return "", err
@@ -1982,6 +1981,10 @@ func (w *Workspace) marshalApproveReviewed(ctx context.Context, reviewed *app.Pl
 	// Preserve asynchronous failure reporting and the last task snapshot when
 	// the stored run cannot be read. Approve reports that error in the panel.
 	run, readErr := service.Snapshot(ctx, runID)
+	if len(importedRun) != 0 && (readErr != nil || run.PlanVersion != reviewed.PlanVersion+1) {
+		m.finishHolder(holderID, cancel, false)
+		return "", model.ErrConflict
+	}
 	m.mu.Lock()
 	pending := m.pending
 	m.mu.Unlock()
@@ -2361,6 +2364,9 @@ func marshalOutcomeNote(run marshal.Run, err error) string {
 	}
 	switch run.State {
 	case marshal.Verifying:
+		if editionExtreme && run.Settings.EffectiveWorkMode() == marshal.WorkModeAuto {
+			return "integrated · /marshal close to verify and deliver"
+		}
 		return "verified · /marshal close to move the target branch"
 	case marshal.AwaitingUser:
 		if run.Pause != nil && run.Pause.Kind == "quota" {

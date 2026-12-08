@@ -9,8 +9,11 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/auth"
+	"github.com/Zen1th53/marshal/internal/authz"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
@@ -71,6 +74,10 @@ func (s *MarshalService) PlanApprovalSnapshot(ctx context.Context, runID string)
 	if err != nil {
 		return PlanApprovalSnapshot{}, err
 	}
+	return describePlanApproval(snapshot, run, p, s.clock())
+}
+
+func describePlanApproval(snapshot PlanApprovalSnapshot, run marshal.Run, p plan.ExecutionPlan, now time.Time) (PlanApprovalSnapshot, error) {
 	snapshot.PlanID, snapshot.GoalID, snapshot.GoalRevision = p.ID, p.Goal.GoalID, p.Goal.Revision
 	snapshot.PlanningMode = string(p.Mode)
 	marshalBudget, _ := json.Marshal(run.Budget)
@@ -81,7 +88,7 @@ func (s *MarshalService) PlanApprovalSnapshot(ctx context.Context, runID string)
 		snapshot.ContractDigest = p.RequiredProjectContract.Digest
 	}
 	if p.State == "READY" && len(planExecutionBlockers(p)) == 0 {
-		preview, e := p.Approve(s.clock())
+		preview, e := p.Approve(now)
 		if e != nil {
 			return PlanApprovalSnapshot{}, e
 		}
@@ -106,6 +113,56 @@ func (s *MarshalService) PlanApprovalSnapshot(ctx context.Context, runID string)
 	verification, _ := json.Marshal(p.Verification)
 	snapshot.TeamSummary, snapshot.VerificationSummary = string(team), string(verification)
 	return snapshot, nil
+}
+
+// ApproveImportedPlan approves the exact first revision of a default Auto
+// import under the same local owner authority as the host's approval command.
+func (s *MarshalService) ApproveImportedPlan(ctx context.Context, runID string, snapshot PlanApprovalSnapshot) (marshal.Run, error) {
+	owner, ok := auth.LocalFromContext(ctx)
+	if !isExtremeBuild || s.runtime == nil || !ok || ctx.Value(localControlKey{}) != s.runtime || owner.ProjectID() != s.runtime.ProjectIdentity() {
+		return marshal.Run{}, authz.ErrDenied
+	}
+	run, rev, err := s.load(ctx, runID)
+	if err != nil {
+		return run, err
+	}
+	if !deferArchitectureGate(run) || snapshot.Revision != 1 || snapshot.CanonicalScopeDigest == "" {
+		return run, model.ErrConflict
+	}
+	p, err := s.Store.GetPlan(ctx, run.PlanID, run.PlanVersion)
+	if err != nil {
+		return run, err
+	}
+	if run.State != marshal.Drafting {
+		if !p.DefersArchitecture() || run.ApprovalScopeDigest == "" || run.PlanID != snapshot.PlanID ||
+			run.PlanVersion != snapshot.PlanVersion+1 || p.ApprovalScopeDigest != snapshot.CanonicalScopeDigest {
+			return run, model.ErrConflict
+		}
+		original, err := s.Store.GetPlan(ctx, run.PlanID, snapshot.PlanVersion)
+		if err != nil {
+			return run, err
+		}
+		approved := PlanApprovalSnapshot{Revision: 1, PlanVersion: original.Version, PackDigest: packDigest(run.Pack),
+			Repository: run.Repository, BaseCommit: run.BaseCommit, TargetRef: run.TargetRef}
+		approved, err = describePlanApproval(approved, run, original, s.clock())
+		if err != nil || approved != snapshot {
+			return run, model.ErrConflict
+		}
+		return run, nil
+	}
+	if !p.ArchitectureAtDelivery || rev != snapshot.Revision {
+		return run, model.ErrConflict
+	}
+	// Approve compares the full snapshot before and after consulting this
+	// authority, and commits with the exact plan and run revisions.
+	approved := *s
+	approved.ApprovalActor = func(_ context.Context, id, purpose string) (string, error) {
+		if id == runID && (purpose == "plan" || strings.HasPrefix(purpose, "standing-close:")) {
+			return owner.ID(), nil
+		}
+		return "", authz.ErrDenied
+	}
+	return approved.Approve(ctx, runID, snapshot)
 }
 
 func closeAuthorization(run marshal.Run, user string) *marshal.CloseAuthorization {

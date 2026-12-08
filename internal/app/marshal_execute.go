@@ -79,6 +79,9 @@ func (s *MarshalService) briefContextFromTask(ctx context.Context, runID string,
 		architecture = "ARCHITECTURE FOR THIS TASK: refused: " + err.Error() + "\n"
 	}
 	if required {
+		if deferArchitectureGate(run) {
+			architecture = advisoryTaskArchitecture(architecture)
+		}
 		bc.ArchitectureContext = architecture
 	}
 	if run.Pack != nil {
@@ -864,6 +867,20 @@ func (s *MarshalService) finish(ctx context.Context, runID string, current func(
 			return s.verifyAndClose(ctx, runID, run, current)
 		}
 	}
+	// Deferred architecture is bound when the owner or standing authority
+	// attempts delivery. An integrated run remains available for Web review.
+	if run, err := current(); err == nil && run.State == marshal.Verifying && deferArchitectureGate(run) {
+		p, err := s.Store.GetPlan(ctx, run.PlanID, run.PlanVersion)
+		if err != nil {
+			return run, err
+		}
+		if p.DefersArchitecture() {
+			if run.Settings.AcceptanceMode == marshal.AcceptMarshal && run.ValidCloseAuthorization() {
+				return s.verifyAndClose(ctx, runID, run, current)
+			}
+			return run, nil
+		}
+	}
 	if _, err := s.VerifyMerged(ctx, runID, unknownMarshalCharge()); err != nil {
 		run, _ := current()
 		return run, err
@@ -897,7 +914,7 @@ func (s *MarshalService) verifyAndClose(ctx context.Context, runID string, run m
 		after, _ := current()
 		return after, err
 	}
-	if len(budget.PlanExceeded) > 0 || budgetNeedsOperator(run.Budget, budget) {
+	if len(budget.PlanExceeded) > 0 {
 		return current()
 	}
 	head, err := gitMarshal(ctx, filepath.Join(s.Worktrees, integrationTaskID(runID, run)), "rev-parse", "HEAD")

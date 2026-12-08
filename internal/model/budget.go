@@ -51,6 +51,8 @@ const (
 
 // BudgetLimit defines operational ceilings across supported dimensions.
 type BudgetLimit struct {
+	// Retained for decoding and hashing saved GoalContract revisions. Old
+	// token and cost limits are no longer enforced.
 	MaxTotalTokens *int64        `json:"max_total_tokens,omitempty"`
 	MaxCostUSD     *float64      `json:"max_cost_usd,omitempty"`
 	MaxDuration    time.Duration `json:"max_duration,omitempty"`

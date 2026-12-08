@@ -269,6 +269,9 @@ func TestCommandSweepAgentsHelpCompletion(t *testing.T) {
 	ws := NewWorkspace(nil, "sweep", "sweep")
 	help := sweepAgentExecute(t, ws, "/help all")
 	for _, root := range sweepAgentRoots {
+		if root == "/sessions" {
+			continue
+		}
 		if !strings.Contains(help, root) {
 			t.Errorf("%s missing help", root)
 		}

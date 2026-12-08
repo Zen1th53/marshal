@@ -58,8 +58,8 @@ func TestBudgetReservationUsesKnownBoundsWithoutInventingMeasurements(t *testing
 	if err := s.SaveGoalContract(ctx, g, 0); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ReserveGoalCall(ctx, "s", "g", 1, budget.CallRequest{Key: "unknown", Process: budget.ProcessBuild}); err == nil {
-		t.Fatal("unknown call admitted")
+	if ok, err := s.ReserveGoalCall(ctx, "s", "g", 1, budget.CallRequest{Key: "unknown", Process: budget.ProcessBuild}); err != nil || !ok {
+		t.Fatalf("unknown call refused by legacy limits: %v %v", ok, err)
 	}
 	zeroTokens := int64(0)
 	zeroCost := float64(0)
@@ -75,8 +75,8 @@ func TestBudgetReservationUsesKnownBoundsWithoutInventingMeasurements(t *testing
 	if ok, err := s.ReserveGoalCall(ctx, "s", "g", 1, budget.CallRequest{Key: "bound1", Process: budget.ProcessBuild, MaxTokens: &tokensPerCall, MaxCostUSD: &costPerCall}); err != nil || !ok {
 		t.Fatalf("bound %v %v", ok, err)
 	}
-	if _, err := s.ReserveGoalCall(ctx, "s", "g", 1, budget.CallRequest{Key: "bound2", Process: budget.ProcessBuild, MaxTokens: &tokensPerCall, MaxCostUSD: &costPerCall}); err == nil {
-		t.Fatal("exceeded bounds")
+	if ok, err := s.ReserveGoalCall(ctx, "s", "g", 1, budget.CallRequest{Key: "bound2", Process: budget.ProcessBuild, MaxTokens: &tokensPerCall, MaxCostUSD: &costPerCall}); err != nil || !ok {
+		t.Fatalf("call refused by legacy bounds: %v %v", ok, err)
 	}
 }
 

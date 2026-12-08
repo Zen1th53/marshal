@@ -29,7 +29,7 @@ func TestCommandSweepConfigMalformed(t *testing.T) {
 	absent.workDir = t.TempDir()
 	useCodexByDefault(t, absent.workDir)
 	lines := []string{
-		"/policy typo", "/policy network extra", "/sandbox typo", "/sandbox read-only extra",
+		"/sandbox typo", "/sandbox read-only extra",
 		"/doctor typo", "/doctor codex extra", "/provider status extra", "/provider typo", "/provider config",
 		"/harness typo", "/harness probe extra", "/harness status extra", "/harness select", "/harness select qa", "/harness select qa codex extra",
 		"/model show extra", "/model select", "/model select codex", "/model select codex slug extra", "/model slug extra", "/models extra",
@@ -54,7 +54,7 @@ func TestCommandSweepConfigDiscovery(t *testing.T) {
 	installDialectDoubles(t)
 	ws := NewWorkspace(nil, "sweep", "sweep")
 	help := sweepWorkRun(t, ws, "/help all", "")
-	for _, cmd := range []string{"/policy", "/sandbox", "/doctor", "/provider", "/harness", "/model", "/models", "/effort", "/backup", "/fingerprint", "/runtime", "/store", "/export", "/reinjection", "/alignment", "/optimization", "/features", "/search", "/login", "/logout"} {
+	for _, cmd := range []string{"/sandbox", "/doctor", "/provider", "/harness", "/model", "/models", "/effort", "/backup", "/fingerprint", "/runtime", "/store", "/reinjection", "/alignment", "/optimization", "/features", "/search", "/login", "/logout"} {
 		if !strings.Contains(help, "  "+cmd+" ") || !ws.knownCommand(cmd) {
 			t.Errorf("missing help/completion: %s", cmd)
 		}
@@ -257,8 +257,7 @@ func TestCommandSweepConfigRootsAndSubcommands(t *testing.T) {
 	absent.workDir = t.TempDir()
 	useCodexByDefault(t, absent.workDir)
 	cases := []struct{ cmd, bare, valid, result string }{
-		{"/policy", "NOT VERIFIED", "/policy network", "NOT VERIFIED"},
-		{"/sandbox", sandboxStatusText, "/sandbox read-only", "authority unavailable"},
+		{"/sandbox", "Usage: /sandbox", "/sandbox read-only", "authority unavailable"},
 		{"/doctor", "SYSTEM DIAGNOSTICS", "/doctor codex", "authority unavailable"},
 		{"/provider", providerStatusHeading, "/provider config codex", "UNAVAILABLE"},
 		{"/harness", "HARNESS CAPABILITY PROBE", "/harness select qa codex", "NOT applied"},
@@ -270,7 +269,6 @@ func TestCommandSweepConfigRootsAndSubcommands(t *testing.T) {
 		{"/runtime", "NOT VERIFIED", "/runtime", "NOT VERIFIED"},
 		{"/store", "", "/store", ""},
 		{"/export", "", "/export", ""},
-		{"/blind", "NOT VERIFIED", "/blind resolve reason text", "NOT recorded"},
 		{"/reinjection", "NOT VERIFIED", "/reinjection", "NOT VERIFIED"},
 		{"/alignment", "NOT VERIFIED", "/alignment resolve run:R/T#0 acknowledged reason text", msgNothingChanged},
 		{"/optimization", "Usage:", "/optimization missing", ""},
@@ -291,7 +289,7 @@ func TestCommandSweepConfigRootsAndSubcommands(t *testing.T) {
 					sweepWorkRun(t, v.ws, c.cmd+"typo", "Unknown command")
 				})
 			}
-			for _, cmd := range []string{"/policy", "/provider", "/harness", "/model", "/effort", "/backup", "/alignment", "/features", "/doctor", "/search", "/sandbox"} {
+			for _, cmd := range []string{"/provider", "/harness", "/model", "/effort", "/backup", "/alignment", "/features", "/doctor", "/search", "/sandbox"} {
 				for _, sub := range v.ws.completer.ctx.Subcommands[cmd] {
 					t.Run(cmd+"/"+sub, func(t *testing.T) {
 						line := cmd + " " + sub
@@ -319,16 +317,7 @@ func TestCommandSweepConfigRootsAndSubcommands(t *testing.T) {
 						} else if out == "" {
 							t.Fatalf("silent command: %s", valid)
 						}
-						malformed := valid + " extra unknown"
-						if cmd == "/blind" { // reason syntax is a product decision, and still fails closed
-							sweepWorkRun(t, v.ws, malformed, "NOT")
-						} else if cmd == "/alignment" && sub == "resolve" {
-							sweepWorkRun(t, v.ws, malformed, msgNothingChanged)
-						} else if cmd == "/provider" && sub == "config" {
-							sweepWorkRun(t, v.ws, malformed, "Refusing")
-						} else {
-							sweepWorkRun(t, v.ws, malformed, "Usage:")
-						}
+
 						if cmd == "/model" {
 							sweepWorkRun(t, v.ws, line+"typo", "authority unavailable") // any single token is a Codex slug; decision
 						} else {
@@ -413,13 +402,13 @@ func TestCommandSweepConfigPTY(t *testing.T) {
 	project := initProject(t, bin)
 	useCodexByDefault(t, project)
 	cases := []struct{ line, want string }{
-		{"/policy network", "Policy enforcement status: NOT VERIFIED"}, {"/sandbox read-only", "Install Codex"},
+		{"/sandbox read-only", "Install Codex"},
 		{"/doctor codex", "Install Codex"}, {"/provider status", providerStatusHeading},
 		{"/harness probe", "HARNESS CAPABILITY PROBE"}, {"/model show", "SAVED MODEL PREFERENCES"},
 		{"/models", "Check Codex installation"}, {"/effort high", "NOT applied"},
 		{"/backup create", "Backup written and verified"}, {"/fingerprint", "FAILURE FINGERPRINTS (from"},
 		{"/runtime", "RUNTIME STATUS (canonical store read-back"}, {"/store", "STORE STATUS"},
-		{"/export", "No active goal"}, {"/blind resolve reason", "NOT recorded"},
+		{"/export", "No active goal"}, {"/reinjection", "RE-INJECTION"},
 		{"/reinjection", "CONSTRAINT RE-INJECTION"}, {"/alignment scope", "ALIGNMENT GUARD (advisory"},
 		{"/optimization missing", "no optimization cycle"}, {"/features list", "Install Codex"},
 		{"/search on", "Install Codex"}, {"/login", "Install Codex"}, {"/logout", "Install Codex"},

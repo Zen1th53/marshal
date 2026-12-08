@@ -4,11 +4,12 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"github.com/Zen1th53/marshal/internal/marshal"
-	"github.com/Zen1th53/marshal/internal/projectid"
 
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
+	"github.com/Zen1th53/marshal/internal/projectid"
 )
 
 // Imported-task Run has no canonical approved-plan/owned-engine snapshot, so
@@ -29,20 +30,23 @@ func (r *Runtime) requiredMarshalDispatchAdmission(ctx context.Context, run mars
 	if !run.Process05Bound || task.Mode != marshal.Governed {
 		return fmt.Errorf("%w: this worker route cannot retain mandatory project context; use the reviewed approved plan", projectcontext.ErrReviewPending)
 	}
-	accepted, err := r.store.ReadAcceptedProjectContract(ctx, r.ProjectContractBinding())
-	if err != nil {
-		return err
-	}
 	p, err := r.store.GetActivePlan(ctx, projectid.ID(r.ProjectIdentity()))
-	if err != nil {
-		return err
-	}
-	ref, err := requiredApprovedPlanProjectContract(p)
 	if err != nil {
 		return err
 	}
 	if p.ID != run.PlanID || p.Version != run.PlanVersion {
 		return projectcontext.Changed("project_context_legacy_extreme.go:42")
+	}
+	accepted, err := r.store.ReadAcceptedProjectContract(ctx, r.ProjectContractBinding())
+	if err != nil {
+		if deferArchitectureGate(run) && p.DefersArchitecture() && errors.Is(err, projectcontext.ErrReviewPending) {
+			return nil
+		}
+		return err
+	}
+	ref, err := workerProjectContractRef(p, projectcontext.ContractRef{ID: accepted.Contract.ID, Revision: accepted.Contract.Revision, Digest: accepted.Digest})
+	if err != nil {
+		return err
 	}
 	b := projectcontext.Binding{PlanID: p.ID, PlanVersion: p.Version, TaskID: task.PlanTaskID, CanonicalTaskID: canonicalPlanTaskID(p.ID, p.Version, task.PlanTaskID)}
 	selection, err := requiredProjectPlanSelection(p, b, accepted.Contract)

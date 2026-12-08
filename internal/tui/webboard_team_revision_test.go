@@ -49,8 +49,8 @@ func TestGeneratedRevisionActionRegistersAndLeavesNewUsesToTheOwner(t *testing.T
 	// Without the owner's allow the new use is named and nothing is registered.
 	a := runTestAction(t, w, c, "70112233445566778899aabbccddeeff", webboard.SettingPayload{Value: "review"})
 	r := w.webTeamCommand(a)
-	if r.Status != "done" || r.Link != "" || !strings.Contains(r.Text, "1 use(s) of another part the accepted architecture does not allow: store → api (internal/store/s.go:3)") ||
-		!strings.Contains(r.Text, "Marshal does not decide these") || !strings.Contains(r.Text, "Nothing was registered.") {
+	if r.Status != "done" || r.Link != "" || !strings.Contains(r.Text, "1 use(s) of another part that need your review (store → api (internal/store/s.go:3))") ||
+		!strings.Contains(r.Text, "Allow them and review generated revision") || !strings.Contains(r.Text, "Nothing was registered.") {
 		t.Fatalf("review: %+v", r)
 	}
 	if rec := teamReceipt(t, w, a); rec.Status != "applied" || !slices.Contains(rec.Effects, "architecture-revision-not-registered") {
@@ -103,7 +103,7 @@ func TestGeneratedRevisionAnswers(t *testing.T) {
 	for i := 0; i < generatedRevisionUsesShown+2; i++ {
 		many.NewUses = append(many.NewUses, archconform.PairSites{Pair: archconform.Pair{From: "a", To: string(rune('b' + i))}})
 	}
-	if text, _ := generatedRevisionAnswer(many); !strings.Contains(text, "8 use(s)") || !strings.Contains(text, "a → g; and 2 more.") {
+	if text, _ := generatedRevisionAnswer(many); !strings.Contains(text, "8 use(s)") || !strings.Contains(text, "a → g; and 2 more)") || !strings.Contains(text, "Allow them and review generated revision") {
 		t.Fatalf("many: %s", text)
 	}
 }

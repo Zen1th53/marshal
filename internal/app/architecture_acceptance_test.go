@@ -18,7 +18,14 @@ func TestArchitectureDraftStopsPlanApprovalBeforeAuthority(t *testing.T) {
 	called := false
 	s.ApprovalActor = func(context.Context, string, string) (string, error) { called = true; return "owner", nil }
 	s.RequireArchitectureAcceptance = func(context.Context) error { return errors.New("architecture is a draft") }
-	if _, err := s.Approve(t.Context(), "architecture-plan"); err == nil {
+	_, approvalErr := s.Approve(t.Context(), "architecture-plan")
+	if isExtremeBuild {
+		if approvalErr != nil || !called {
+			t.Fatalf("default Auto approval waited for accepted architecture: %v", approvalErr)
+		}
+		return
+	}
+	if approvalErr == nil {
 		t.Fatal("task plan substituted for architecture approval")
 	}
 	if called {
@@ -39,7 +46,14 @@ func TestRevokedArchitectureStopsDispatchBeforeWorktree(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.RequireArchitectureAcceptance = func(context.Context) error { return errors.New("owner reopened architecture") }
-	if _, err := s.Dispatch(t.Context(), "architecture-dispatch", "a", "write"); err == nil {
+	_, dispatchErr := s.Dispatch(t.Context(), "architecture-dispatch", "a", "write")
+	if isExtremeBuild {
+		if dispatchErr != nil {
+			t.Fatalf("default Auto dispatch waited for architecture: %v", dispatchErr)
+		}
+		return
+	}
+	if dispatchErr == nil {
 		t.Fatal("worker launched after architecture acceptance was revoked")
 	}
 	entries, err := os.ReadDir(s.Worktrees)

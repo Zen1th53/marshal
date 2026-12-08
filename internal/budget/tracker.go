@@ -70,20 +70,6 @@ func (t *Tracker) CheckExhaustion(limits BudgetLimit) (bool, string, ReasonCode)
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 
-	if limits.MaxTotalTokens != nil && (t.consumed.TotalTokens == nil || t.consumed.UnreportedTokens) {
-		return true, "tokens (usage UNKNOWN)", ReasonBudgetExhaustedTokens
-	}
-	if limits.MaxTotalTokens != nil && *t.consumed.TotalTokens >= *limits.MaxTotalTokens {
-		return true, "tokens", ReasonBudgetExhaustedTokens
-	}
-
-	if limits.MaxCostUSD != nil && (t.consumed.CostUSD == nil || t.consumed.UnreportedCost) {
-		return true, "cost (usage UNKNOWN)", ReasonBudgetExhaustedCost
-	}
-	if limits.MaxCostUSD != nil && *t.consumed.CostUSD >= *limits.MaxCostUSD {
-		return true, "cost", ReasonBudgetExhaustedCost
-	}
-
 	if limits.MaxDuration > 0 && t.consumed.Duration >= limits.MaxDuration {
 		return true, "wall_clock", ReasonBudgetExhaustedWallClock
 	}

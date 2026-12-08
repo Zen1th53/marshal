@@ -18,7 +18,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/goalintake"
-	"github.com/Zen1th53/marshal/internal/learning"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
@@ -95,9 +94,6 @@ func assertUnsupportedAcceptance(t *testing.T, ws *Workspace, r *app.Runtime) {
 	if _, e = r.Verification().CurrentForRun(ctx, run.RunID); !errors.Is(e, verification.ErrNotFound) {
 		t.Fatalf("refusal created verification: %v", e)
 	}
-	if _, e = r.Store().GetMemoryCommit(ctx, "MEMORY-"+ws.sessionID); !errors.Is(e, learning.ErrNotFound) {
-		t.Fatalf("refusal created learning commit: %v", e)
-	}
 	cycles, e := r.Store().ListOptimizationCycles(ctx)
 	if e != nil || len(cycles) != 0 {
 		t.Fatalf("refusal opened optimization: %d %v", len(cycles), e)
@@ -107,7 +103,7 @@ func assertUnsupportedAcceptance(t *testing.T, ws *Workspace, r *app.Runtime) {
 		t.Fatal("unsupported harness acquired capability grants", e)
 	}
 	assertNoFixtureArtifacts(t, r)
-	t.Log("PASS: unsupported private harness refused before work; no verification, learning or optimization grant")
+	t.Log("PASS: unsupported private harness refused before work; no verification or optimization grant")
 }
 
 func assignedFixtureSnapshot(t *testing.T, r *app.Runtime, id string) string {

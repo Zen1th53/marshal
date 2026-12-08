@@ -91,17 +91,17 @@ func TestManualGoalIntakeStopsBeforePlanning(t *testing.T) {
 			calls := manualTestModel(t, w)
 			const outcome = "Document the interface"
 			refused := []string{"/marshal tasks", "/marshal tasks import", "/marshal " + outcome}
-			intake := "/goal create " + outcome
+			intake := func() (string, error) { return w.manualPlanningCommand(ctx, "goal", outcome, nil) }
 			if !marshal.ManualSafeguardsOptional {
 				refused = append(refused, "/marshal tasks "+outcome)
-				intake = "/marshal " + stage + " " + outcome
+				intake = func() (string, error) { return w.ExecuteCommand(ctx, "/marshal "+stage+" "+outcome) }
 			}
 			for _, cmd := range refused {
 				if _, err := w.ExecuteCommand(ctx, cmd); err == nil {
 					t.Fatalf("%q accepted before goal intake", cmd)
 				}
 			}
-			if result, err := w.ExecuteCommand(ctx, intake); err != nil || !strings.HasPrefix(result, "Goal saved.") {
+			if result, err := intake(); err != nil || !strings.HasPrefix(result, "Goal saved.") {
 				t.Fatalf("goal intake = %q, %v", result, err)
 			}
 			goal, err := w.manualGoal(ctx)
@@ -134,7 +134,7 @@ func TestManualWebTaskActionsFollowActivePlan(t *testing.T) {
 			t.Fatalf("before a goal is saved, unexpected planning capability: %+v", cap)
 		}
 	}
-	if _, err := w.ExecuteCommand(ctx, "/goal create Document the interface"); err != nil {
+	if _, err := w.manualPlanningCommand(ctx, "goal", "Document the interface", nil); err != nil {
 		t.Fatal(err)
 	}
 	mustRunCapability(t, w, "manual/plan")
@@ -506,7 +506,7 @@ func TestDetachedManualPlanningUsesAuthenticatedHost(t *testing.T) {
 		return nil
 	}
 	terminal.executionClient = host
-	if _, err := terminal.ExecuteCommand(ctx, "/goal create Document the interface"); !errors.Is(err, model.ErrUnauthorized) {
+	if _, err := terminal.manualPlanningCommand(ctx, "goal", "Document the interface", nil); !errors.Is(err, model.ErrUnauthorized) {
 		t.Fatalf("unauthenticated goal intake = %v", err)
 	}
 	local, err := rt.OpenLocalControl(ctx)
@@ -514,8 +514,10 @@ func TestDetachedManualPlanningUsesAuthenticatedHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	terminal.executionClient = authenticatedManualClient{Client: host, local: local}
+	if out, err := terminal.manualPlanningCommand(ctx, "goal", "Document the interface", nil); err != nil || !strings.Contains(out, "Goal saved.") {
+		t.Fatalf("host goal intake = %q, %v", out, err)
+	}
 	for _, step := range []struct{ command, want string }{
-		{"/goal create Document the interface", "Goal saved."},
 		{"/marshal plan", "Requirements and design saved."},
 		{"/marshal architecture", "Architecture review is ready"},
 		{"/marshal tasks", "Tasks saved"},
@@ -564,7 +566,7 @@ func (c blockedManualArchitectureClient) Submit(ctx context.Context, command con
 func TestManualHomeArchitectureRunsInBackground(t *testing.T) {
 	w, _ := receiptTestWorkspace(t, "home")
 	enableManualPlanningForTest(t, w)
-	if _, err := w.ExecuteCommand(t.Context(), "/goal create Document the interface"); err != nil {
+	if _, err := w.manualPlanningCommand(t.Context(), "goal", "Document the interface", nil); err != nil {
 		t.Fatal(err)
 	}
 	client := blockedManualArchitectureClient{started: make(chan control.Command, 1), release: make(chan struct{})}

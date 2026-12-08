@@ -89,7 +89,7 @@ function page(hash = '#home', arg = {}) {
     previewSetting = (...args) => globalThis.previews.push(args);
     if (globalThis.readMemory) evGet = globalThis.readMemory;
     globalThis.board = { renderHome, renderInbox, renderFilters, renderTasks, renderDrawer, renderArchitecture,
-      renderRunControls, renderManualPlanning, renderWorkControls, memLoad, memOpen,
+      renderRunControls, renderManualPlanning, renderWorkControls, renderSettings, memLoad, memOpen,
       setFrame(value) { frame = value; } };
   })();`), context);
   document.dispatch('DOMContentLoaded');
@@ -494,4 +494,20 @@ test('The architecture proposal offers a primary map button above the empty diag
   assert.equal(open.textContent, 'Open the architecture map');
   assert.equal(open.className, 'primary');
   assert.ok(html.indexOf('id="ar-acts"') < html.indexOf('id="aw-toolbar"'));
+});
+
+test('Settings report wall-time ceilings and recorded tokens without a session label', () => {
+  const p = page('#settings');
+  p.renderSettings({
+    v: 1, top: { workMode: 'auto' }, ready: { checks: [], defaults: [], sessionLabel: 'MANUAL' },
+    plan: { tokens: 42 }, settings: { revision: 1, rows: [
+      { key: 'plan-wall-seconds', effective: '60', value: '60', units: 'seconds',
+        scope: 'project', source: 'project', applies: 'next run' },
+    ] },
+  });
+  const facts = p.get('set-facts').textContent;
+  assert.match(facts, /Wall-time limits/);
+  assert.match(facts, /plan-wall-seconds60 seconds/);
+  assert.match(facts, /Tokens this run42/);
+  assert.doesNotMatch(facts, /Session label|MANUAL|Goal ceilings/);
 });

@@ -59,7 +59,7 @@ func TestBoardHelpFooterSaysWhetherTelemetryIsOn(t *testing.T) {
 func TestZeroArgumentUsageIsPlain(t *testing.T) {
 	ws := NewWorkspace(nil, "project", "session")
 	t.Cleanup(ws.Close)
-	for _, cmd := range []string{"/claims", "/agents", "/why"} {
+	for _, cmd := range []string{"/roster", "/why"} {
 		out, err := ws.cmd.Handle(t.Context(), cmd+" extra")
 		if err != nil || out != "Usage: "+cmd+" — type it on its own, with nothing after it." {
 			t.Fatalf("%s extra = %q, %v", cmd, out, err)

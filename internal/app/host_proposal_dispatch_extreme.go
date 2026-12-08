@@ -77,7 +77,7 @@ func (h *ExecutionHost) preparePermissionProposal(ctx context.Context, payload j
 			valid = p.Value == "none" || p.Value == "read-only" || p.Value == "small-tasks"
 		case "control":
 			valid = p.Value == "free" || p.Value == "strict"
-		case "rework-limit", "ultra-concurrency", "task-tokens", "plan-tokens", "task-money", "plan-money", "task-wall-seconds", "plan-wall-seconds":
+		case "rework-limit", "ultra-concurrency", "task-wall-seconds", "plan-wall-seconds":
 			n, err := strconv.ParseInt(p.Value, 10, 64)
 			valid = err == nil && n >= 0 && strconv.FormatInt(n, 10) == p.Value
 			if p.Key == "ultra-concurrency" {
