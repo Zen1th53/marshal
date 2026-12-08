@@ -110,6 +110,17 @@ func TestReviewWorkspaceReadOnlyProjection(t *testing.T) {
 	if view.Revision != 1 || len(view.Logic.Layouts) != 0 || len(view.Findings) != 0 || len(view.Areas) != 0 || len(view.Functions) != 0 || calls != 1 || mustState(r) != before {
 		t.Fatalf("history or read-only binding: %+v, evidence reads = %d", view, calls)
 	}
+	if err := os.Remove(filepath.Join(root, "docs", "features.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	live = request(http.MethodGet, "/api/workspace", "Bearer "+token, http.StatusOK)
+	view = workspaceView{}
+	if err := json.Unmarshal(live.Body.Bytes(), &view); err != nil {
+		t.Fatal(err)
+	}
+	if len(view.Functions) != 0 || view.Notice != "" {
+		t.Fatalf("missing optional inventory: functions = %+v, notice = %q", view.Functions, view.Notice)
+	}
 }
 
 func TestReviewWorkspaceProjectsDeclaredLifecycle(t *testing.T) {

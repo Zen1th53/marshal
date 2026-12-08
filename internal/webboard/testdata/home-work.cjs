@@ -62,7 +62,8 @@ function page(hash = '#home', arg = {}) {
     scrollIntoView(options) { this.scrollOptions = options; }
   }
   const nodes = new Map();
-  for (const [, tag, attrs, id] of html.matchAll(/<(\w+)([^>]*\bid="([^"]+)"[^>]*)>/g)) {
+  const documentMarkup = html.replace(/(<template\b[^>]*>)[\s\S]*?(<\/template>)/g, '$1$2');
+  for (const [, tag, attrs, id] of documentMarkup.matchAll(/<(\w+)([^>]*\bid="([^"]+)"[^>]*)>/g)) {
     if (!nodes.has(id)) nodes.set(id, new Element(tag, attrs));
   }
   new Element('div').appendChild(nodes.get('drawer'));

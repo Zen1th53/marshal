@@ -49,7 +49,7 @@
     reviewHandoff = "";
     fetch("/api/session", { method: "POST", headers: { "Authorization": "Bearer " + opened }, cache: "no-store", credentials: "omit" })
       .then(function (r) {
-        return r.json().then(function (d) { return { ok: r.ok, d: d || {} }; });
+        return r.json().catch(function () { return null; }).then(function (d) { return { ok: r.ok, d: d || {} }; });
       })
       .then(function (x) {
         if (x.ok && x.d.session) {
@@ -60,7 +60,9 @@
           next();
           return;
         }
-        disconnected(x.d.text || "This link does not work any more. Run /marshal web for a new one.");
+        var used = x.d.code === "link-already-used";
+        disconnected(x.d.text || "This Board link could not be opened. Press w in the terminal for a new one.",
+          used ? "link already used" : "");
       })
       .catch(function () { disconnected("Marshal is not answering; it may have been stopped. Run `marshal` in the project, then press w there for a new Board link."); });
   }
@@ -1713,8 +1715,22 @@
   }
 
   function arvShow(url, note) {
-    var frameEl = $("ar-review-frame");
-    if (url) frameEl.setAttribute("src", url + "&layout=roomy"); else frameEl.removeAttribute("src");
+    var viewport = $("ar-review-viewport");
+    var old = $("ar-review-frame");
+    if (old) old.remove();
+    show("ar-review-loading", !!url);
+    if (url) {
+      // A fresh frame gives each navigation its own load event.
+      var frameEl = $("ar-review-template").content.firstElementChild.cloneNode();
+      frameEl.setAttribute("data-loading", "");
+      frameEl.addEventListener("load", function () {
+        if (frameEl.parentNode !== viewport) return;
+        frameEl.removeAttribute("data-loading");
+        show("ar-review-loading", false);
+      }, { once: true });
+      frameEl.setAttribute("src", url + "&layout=roomy");
+      viewport.appendChild(frameEl);
+    }
     show("ar-review", !!url);
     setText("ar-review-note", note || "");
   }
@@ -3124,7 +3140,7 @@
     document.body.classList.toggle("is-down", state === "down");
   }
 
-  function disconnected(why) {
+  function disconnected(why, label) {
     if (!downAt) downAt = performance.now();
     arvKey = "";
     arvAsking = null;
@@ -3132,7 +3148,7 @@
     var o = $("offline");
     o.hidden = false;
     o.textContent = "Disconnected from the Marshal Board. " + why + (lastOK ? " What you see is from " + pad(lastOK.getHours()) + ":" + pad(lastOK.getMinutes()) + ":" + pad(lastOK.getSeconds()) + "." : "");
-    live("down", "disconnected");
+    live("down", label || "disconnected");
   }
 
   function onFrame(data) {
