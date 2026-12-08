@@ -33,7 +33,14 @@ func manualTestModel(t *testing.T, w *Workspace) string {
 
 func manualTestModelWithTasks(t *testing.T, w *Workspace, tasks, requiredPrompt string) string {
 	t.Helper()
-	dir := t.TempDir()
+	codexHome := t.TempDir()
+	// Keep the fake provider's trace in a Codex log directory that the
+	// governed filesystem profile permits the provider to write.
+	dir := filepath.Join(codexHome, "log")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CODEX_HOME", codexHome)
 	path := filepath.Join(dir, "codex")
 	result := func(text string) string {
 		raw, err := json.Marshal(map[string]any{"type": "item.completed", "item": map[string]string{"type": "agent_message", "text": text}})
