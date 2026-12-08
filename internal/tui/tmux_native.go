@@ -82,6 +82,8 @@ type activeTmuxAgent struct {
 	args            []string
 	env             []string
 	historyBaseline []string
+	chatWatch       *nativeHistoryWatch
+	chatConfinement chatConfinement
 	sessionID       string
 	mcpLaunchID     string
 	historyPath     string
@@ -282,10 +284,8 @@ func (w *Workspace) recoverSurvivingWorkers(projectRoot string) {
 				}
 			}
 			saved = loadChatBinding(projectRoot)
-			// A chat saved with Marshal's read-only settings (Auto mode, or an
-			// earlier release) is not the free Manual chat: Manual starts it
-			// again with the provider's own permissions.
-			if policy.ManualFree && marshalChatArgsConfined(agent.provider, saved.Args) {
+			// Manual only adopts a launch known to use provider permissions.
+			if policy.ManualFree && !saved.hasProviderPermissions(agent.provider) {
 				_ = tmux.KillPane(agentCtx, agent.paneID)
 				cancel()
 				w.RecordActivity("Previous chat retired; in Manual mode it starts again with the provider's own permissions.")
@@ -302,6 +302,7 @@ func (w *Workspace) recoverSurvivingWorkers(projectRoot string) {
 			agent.binary = saved.Binary
 			agent.args = saved.Args
 			agent.env = saved.Env
+			agent.chatConfinement = saved.Confinement
 			agent.sessionID = saved.SessionID
 			agent.historyPath = saved.HistoryPath
 			agent.historyBaseline = saved.HistoryBaseline
@@ -314,6 +315,7 @@ func (w *Workspace) recoverSurvivingWorkers(projectRoot string) {
 				chatRecoveryErr = err
 				watch = nil
 			}
+			agent.chatWatch = watch
 		}
 		w.tmuxMu.Lock()
 		w.tmuxActiveWins[record.ID] = agent
@@ -328,10 +330,10 @@ func (w *Workspace) recoverSurvivingWorkers(projectRoot string) {
 			if chatRecoveryErr != nil {
 				// Keep monitoring /exit and capturing a not-yet-known own
 				// conversation, but never observe a foreign binding.
-				if errors.Is(chatRecoveryErr, errChatMCPBindingMismatch) {
-					watch = nil
-				}
 				w.tmuxMu.Lock()
+				if errors.Is(chatRecoveryErr, errChatMCPBindingMismatch) {
+					agent.chatWatch = nil
+				}
 				agent.state = "mcp-unavailable"
 				w.tmuxMu.Unlock()
 				w.chatMCPRecoveryFailed(projectRoot, chatRecoveryErr)
@@ -394,19 +396,15 @@ func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) er
 	}
 	// The binding decides whether this launch resumes a saved conversation,
 	// and a resumed conversation takes no opening cue, so it is read first.
-	saved := loadChatBinding(projectRoot)
-	if canonicalNeutralProvider(saved.Provider) != canonicalNeutralProvider(provider) {
-		// Switching back to a provider resumes the conversation it had.
-		saved.SessionID, saved.HistoryPath = saved.sessionFor(provider)
-		saved.HistoryBaseline = nil
-	}
-	resume := saved.SessionID != ""
 	policy := w.marshalChatPolicy(ctx)
+	saved := loadChatBinding(projectRoot)
+	sessionID, historyPath := saved.sessionFor(provider, policy)
+	resume := sessionID != ""
 	base, err := w.marshalChatEffortArgs(ctx, provider, projectRoot, nil)
 	if err != nil {
 		return marshalNotStarted(provider, err)
 	}
-	args, env, dir, err := prepareMarshalLaunchFor(provider, projectRoot, base, w.marshalContinuityBriefing(projectRoot, brief)+chatHandoffBlock(projectRoot, provider), resume, policy)
+	args, env, dir, err := prepareMarshalLaunchFor(provider, projectRoot, base, w.marshalContinuityBriefing(projectRoot, brief)+chatHandoffBlock(projectRoot, provider, !resume), resume, policy)
 	if err == nil {
 		w.noteMarshalWritesFor(provider, policy)
 		decision := w.enforceMarshalLaunchConfinementFor(ctx, surfaceTmuxExecution, provider, projectRoot, policy)
@@ -443,7 +441,7 @@ func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) er
 	}
 	m.mu.Unlock()
 	if resume {
-		args = append(marshalResumeArgs(provider, saved.SessionID), args...)
+		args = append(marshalResumeArgs(provider, sessionID), args...)
 	}
 	for _, key := range []string{"CODEX_HOME", "CLAUDE_CONFIG_DIR", "HOME"} {
 		if value := os.Getenv(key); value != "" {
@@ -451,7 +449,7 @@ func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) er
 		}
 	}
 	watch := w.chatHistoryWatch(projectRoot, provider, binary)
-	baseline, err := w.prepareChatHistoryWatch(projectRoot, watch, saved.SessionID)
+	baseline, err := w.prepareChatHistoryWatch(projectRoot, watch, sessionID)
 	if err != nil {
 		return err
 	}
@@ -459,7 +457,8 @@ func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) er
 		return err
 	}
 	// Persist the prelaunch history even if the process crashes before binding.
-	if err := saveChatBinding(projectRoot, chatBinding{Provider: provider, Binary: binary, Args: args, Env: env, SessionID: saved.SessionID, HistoryPath: saved.HistoryPath, RunID: runID, HistoryBaseline: baseline}); err != nil {
+	confinement := chatLaunchConfinement(policy, provider, args)
+	if err := saveChatBinding(projectRoot, chatBinding{Provider: provider, Binary: binary, Args: args, Env: env, SessionID: sessionID, HistoryPath: historyPath, RunID: runID, HistoryBaseline: baseline, Confinement: confinement}); err != nil {
 		return err
 	}
 	cmd, err := confineMarshalCommandFor(ctx, provider, projectRoot, policy, marshalChatCommand(binary, args))
@@ -523,9 +522,11 @@ func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) er
 		args:            args,
 		env:             env,
 		briefingDir:     dir,
-		sessionID:       saved.SessionID,
-		historyPath:     saved.HistoryPath,
+		sessionID:       sessionID,
+		historyPath:     historyPath,
 		historyBaseline: baseline,
+		chatWatch:       watch,
+		chatConfinement: confinement,
 		runID:           runID,
 	}
 
@@ -595,14 +596,10 @@ func (w *Workspace) respawnMarshalChat(ctx context.Context, agent *activeTmuxAge
 		provider, _ = w.chooseMarshalProvider(ctx)
 	}
 
-	sessionID := agent.sessionID
-	if sessionID == "" {
-		if m := w.marshalSession(); m != nil {
-			m.mu.Lock()
-			sessionID = m.conversationID
-			m.mu.Unlock()
-		}
-	}
+	policy := w.marshalChatPolicy(ctx)
+	// Use this pane's exact conversation, not an earlier launch's ID.
+	binding := chatBinding{Provider: provider, SessionID: agent.sessionID, HistoryPath: agent.historyPath, Args: agent.args, Confinement: agent.chatConfinement}
+	sessionID, historyPath := binding.sessionFor(provider, policy)
 
 	bin := agent.binary
 	if bin == "" {
@@ -630,8 +627,7 @@ func (w *Workspace) respawnMarshalChat(ctx context.Context, agent *activeTmuxAge
 	if err != nil {
 		return marshalNotStarted(provider, err)
 	}
-	policy := w.marshalChatPolicy(ctx)
-	resumeArgs, env, dir, err := prepareMarshalLaunchFor(provider, root, base, w.marshalContinuityBriefing(root, brief)+chatHandoffBlock(root, provider), sessionID != "", policy)
+	resumeArgs, env, dir, err := prepareMarshalLaunchFor(provider, root, base, w.marshalContinuityBriefing(root, brief)+chatHandoffBlock(root, provider, sessionID == ""), sessionID != "", policy)
 	if err == nil {
 		w.noteMarshalWritesFor(provider, policy)
 		decision := w.enforceMarshalLaunchConfinementFor(ctx, surfaceTmuxExecution, provider, root, policy)
@@ -683,6 +679,16 @@ func (w *Workspace) respawnMarshalChat(ctx context.Context, agent *activeTmuxAge
 	cmd, err = confineMarshalCommandFor(ctx, provider, root, policy, cmd)
 	if err != nil {
 		return marshalNotStarted(provider, fmt.Errorf("read-only launch settings failed: %w", err))
+	}
+	if sessionID == "" {
+		// A fresh process must bind its own transcript, even after an old
+		// watch had pinned the transcript of the process being replaced.
+		agent.chatWatch = w.chatHistoryWatch(root, provider, bin)
+		agent.historyBaseline, err = w.prepareChatHistoryWatch(root, agent.chatWatch, "")
+		if err != nil {
+			w.RecordActivity("Marshal chat history: " + err.Error())
+			agent.chatWatch = nil
+		}
 	}
 	// The restarted chat keeps its role: its lease retires so the launch
 	// minted above takes over its open requests and submissions.
@@ -739,6 +745,9 @@ func (w *Workspace) respawnMarshalChat(ctx context.Context, agent *activeTmuxAge
 	agent.readOnly = false
 	w.tmuxMu.Lock()
 	original.binary, original.briefingDir, original.args, original.env = agent.binary, agent.briefingDir, agent.args, agent.env
+	original.sessionID, original.historyPath = sessionID, historyPath
+	original.historyBaseline, original.chatWatch = agent.historyBaseline, agent.chatWatch
+	original.chatConfinement = chatLaunchConfinement(policy, provider, resumeArgs)
 	original.paneID, original.windowID, original.pid, original.pgid = agent.paneID, agent.windowID, agent.pid, agent.pgid
 	original.state, original.readOnly = agent.state, agent.readOnly
 	w.tmuxMu.Unlock()
@@ -1017,13 +1026,28 @@ func (w *Workspace) runNativeAgentInTmux(
 	}
 
 	// Resume only the conversation bound to this project.
+	var binding chatBinding
+	var policy marshalChatPolicy
 	if isChat {
 		saved := loadChatBinding(root)
-		if canonicalNeutralProvider(saved.Provider) == canonicalNeutralProvider(provider) && saved.SessionID != "" {
+		policy = w.marshalChatPolicy(ctx)
+		sessionID, historyPath := saved.sessionFor(provider, policy)
+		if sessionID != "" {
 			// A resumed conversation already carries its history. No launch
 			// appends an opening cue; one left by an earlier version's argv
 			// is dropped rather than sent as a fresh turn.
-			args = append(marshalResumeArgs(provider, saved.SessionID), dropMarshalCue(provider, args)...)
+			args = append(marshalResumeArgs(provider, sessionID), dropMarshalCue(provider, args)...)
+		}
+		binding = chatBinding{Provider: provider, Binary: binary, Args: args, Env: briefingEnv, SessionID: sessionID, HistoryPath: historyPath, RunID: saved.RunID, Confinement: chatLaunchConfinement(policy, provider, args)}
+		if watch != nil {
+			var err error
+			binding.HistoryBaseline, err = w.prepareChatHistoryWatch(root, watch, sessionID)
+			if err != nil {
+				return "", err
+			}
+		}
+		if err := saveChatBinding(root, binding); err != nil {
+			return "", err
 		}
 	}
 	// The driver owns native worker execution; tmux hosts its terminal relay.
@@ -1033,7 +1057,7 @@ func (w *Workspace) runNativeAgentInTmux(
 	if w.executionHost != nil {
 		request := app.NativeWindowRequest{Root: root, Session: w.tmuxSession, ID: agentID, Name: winName, Provider: provider, Binary: binary, Args: args, Env: briefingEnv, Origin: origin}
 		if isChat {
-			command, err := confineMarshalCommandFor(ctx, provider, root, w.marshalChatPolicy(ctx), marshalChatCommand(binary, args))
+			command, err := confineMarshalCommandFor(ctx, provider, root, policy, marshalChatCommand(binary, args))
 			if err != nil {
 				return "", marshalNotStarted(provider, err)
 			}
@@ -1047,7 +1071,7 @@ func (w *Workspace) runNativeAgentInTmux(
 	} else if isChat {
 		command := marshalChatCommand(binary, args)
 		var err error
-		command, err = confineMarshalCommandFor(ctx, provider, root, w.marshalChatPolicy(ctx), command)
+		command, err = confineMarshalCommandFor(ctx, provider, root, policy, command)
 		if err != nil {
 			return "", marshalNotStarted(provider, err)
 		}
@@ -1156,10 +1180,11 @@ func (w *Workspace) runNativeAgentInTmux(
 		return "", err
 	}
 	if isChat {
-		saved := loadChatBinding(root)
-		agent.sessionID = saved.SessionID
-		agent.historyPath = saved.HistoryPath
-		agent.historyBaseline = saved.HistoryBaseline
+		agent.sessionID = binding.SessionID
+		agent.historyPath = binding.HistoryPath
+		agent.historyBaseline = binding.HistoryBaseline
+		agent.chatConfinement = binding.Confinement
+		agent.chatWatch = watch
 		_ = w.saveChatBindingForAgent(root, agent)
 	}
 	w.tmuxMu.Lock()
@@ -1230,6 +1255,9 @@ func (w *Workspace) monitorAgent(
 				w.tmuxMu.Lock()
 				snapshot := copyAgentLocked(agent)
 				w.tmuxMu.Unlock()
+				if snapshot.role == "marshal-chat" {
+					watch = snapshot.chatWatch
+				}
 				// Poll syncs
 				if snapshot.role == "marshal-chat" {
 					// The chat's title is Marshal's whether or not the dock
@@ -2580,19 +2608,20 @@ func (t *tmuxTaskDriver) joinMonitor(h *driver.Handle) {
 type chatBinding struct {
 	// Launch identity detects a broker from a previous TUI; scope pins the
 	// binding to the exact project, tmux session and provider pane.
-	MCPLaunchID     string   `json:"mcp_launch_id,omitempty"`
-	Project         string   `json:"project,omitempty"`
-	TmuxSession     string   `json:"tmux_session,omitempty"`
-	PaneID          string   `json:"pane_id,omitempty"`
-	Namespace       string   `json:"state_namespace,omitempty"`
-	HistoryBaseline []string `json:"history_baseline"`
-	Provider        string   `json:"provider"`
-	Binary          string   `json:"binary"`
-	Args            []string `json:"args"`
-	Env             []string `json:"env"`
-	SessionID       string   `json:"session_id"`
-	HistoryPath     string   `json:"history_path,omitempty"`
-	RunID           string   `json:"run_id"`
+	MCPLaunchID     string          `json:"mcp_launch_id,omitempty"`
+	Project         string          `json:"project,omitempty"`
+	TmuxSession     string          `json:"tmux_session,omitempty"`
+	PaneID          string          `json:"pane_id,omitempty"`
+	Namespace       string          `json:"state_namespace,omitempty"`
+	HistoryBaseline []string        `json:"history_baseline"`
+	Provider        string          `json:"provider"`
+	Binary          string          `json:"binary"`
+	Args            []string        `json:"args"`
+	Env             []string        `json:"env"`
+	SessionID       string          `json:"session_id"`
+	HistoryPath     string          `json:"history_path,omitempty"`
+	RunID           string          `json:"run_id"`
+	Confinement     chatConfinement `json:"confinement,omitempty"`
 	// Sessions keeps the last conversation of every provider the Marshal
 	// ran on, by provider: switching the Marshal back to a provider resumes
 	// its own conversation instead of starting a blank one.
@@ -2601,21 +2630,44 @@ type chatBinding struct {
 
 // chatProviderSession is one provider's Marshal conversation.
 type chatProviderSession struct {
-	SessionID   string `json:"session_id"`
-	HistoryPath string `json:"history_path,omitempty"`
+	SessionID   string          `json:"session_id"`
+	HistoryPath string          `json:"history_path,omitempty"`
+	Confinement chatConfinement `json:"confinement,omitempty"`
+}
+
+type chatConfinement string
+
+const (
+	chatFree     chatConfinement = "provider"
+	chatConfined chatConfinement = "marshal"
+)
+
+func chatLaunchConfinement(policy marshalChatPolicy, provider string, args []string) chatConfinement {
+	if policy.ManualFree && !marshalChatArgsConfined(provider, args) {
+		return chatFree
+	}
+	return chatConfined
+}
+
+func (b chatBinding) hasProviderPermissions(provider string) bool {
+	return canonicalNeutralProvider(b.Provider) == canonicalNeutralProvider(provider) &&
+		b.Confinement == chatFree && !marshalChatArgsConfined(provider, b.Args)
 }
 
 // sessionFor is the conversation a Marshal chat on provider resumes: the
 // binding's own when it is that provider's, else the one provider last had,
 // while its history is still on disk (a conversation the provider no longer
 // keeps would fail to resume, so the chat starts fresh with a handoff).
-func (b chatBinding) sessionFor(provider string) (id, history string) {
+func (b chatBinding) sessionFor(provider string, policy marshalChatPolicy) (id, history string) {
 	want := canonicalNeutralProvider(provider)
 	if canonicalNeutralProvider(b.Provider) == want {
+		if policy.ManualFree && !b.hasProviderPermissions(provider) {
+			return "", ""
+		}
 		return b.SessionID, b.HistoryPath
 	}
 	prev, ok := b.Sessions[want]
-	if !ok || prev.SessionID == "" {
+	if !ok || prev.SessionID == "" || policy.ManualFree && prev.Confinement != chatFree {
 		return "", ""
 	}
 	if prev.HistoryPath != "" {
@@ -2637,7 +2689,9 @@ func loadChatBinding(root string) chatBinding {
 	}
 	data, err := os.ReadFile(filepath.Join(root, statepath.DirName, "tmux-chat.json"))
 	if err == nil {
-		_ = json.Unmarshal(data, &binding)
+		if json.Unmarshal(data, &binding) != nil {
+			return chatBinding{}
+		}
 		if binding.Namespace != statepath.DirName && (statepath.PublicEngine || binding.Namespace != "") {
 			return chatBinding{}
 		}
@@ -2645,7 +2699,7 @@ func loadChatBinding(root string) chatBinding {
 	return binding
 }
 func (w *Workspace) saveChatBindingForAgent(root string, a *activeTmuxAgent) error {
-	if err := saveChatBinding(root, chatBinding{MCPLaunchID: a.mcpLaunchID, Project: tmux.ProjectHash(root), TmuxSession: w.tmuxSession, PaneID: a.paneID, Provider: a.provider, Binary: a.binary, Args: a.args, Env: a.env, SessionID: a.sessionID, HistoryPath: a.historyPath, RunID: a.runID, HistoryBaseline: a.historyBaseline}); err != nil {
+	if err := saveChatBinding(root, chatBinding{MCPLaunchID: a.mcpLaunchID, Project: tmux.ProjectHash(root), TmuxSession: w.tmuxSession, PaneID: a.paneID, Provider: a.provider, Binary: a.binary, Args: a.args, Env: a.env, SessionID: a.sessionID, HistoryPath: a.historyPath, RunID: a.runID, HistoryBaseline: a.historyBaseline, Confinement: a.chatConfinement}); err != nil {
 		return err
 	}
 	return saveAgentRecord(root, w.tmuxSession, a)
@@ -2665,7 +2719,7 @@ func saveChatBinding(root string, binding chatBinding) error {
 		sessions[k] = v
 	}
 	if p := canonicalNeutralProvider(binding.Provider); p != "" && binding.SessionID != "" {
-		sessions[p] = chatProviderSession{SessionID: binding.SessionID, HistoryPath: binding.HistoryPath}
+		sessions[p] = chatProviderSession{SessionID: binding.SessionID, HistoryPath: binding.HistoryPath, Confinement: binding.Confinement}
 	}
 	binding.Sessions = nil
 	if len(sessions) > 0 {
@@ -2700,30 +2754,33 @@ func saveChatBinding(root string, binding chatBinding) error {
 	}
 	return nil
 }
-func (w *Workspace) captureChatConversation(root, id string) error {
+func (w *Workspace) captureChatConversation(root, id, path string, watch *nativeHistoryWatch) error {
 	if id == "" {
 		return nil
 	}
 	w.tmuxMu.Lock()
+	defer w.tmuxMu.Unlock()
 	a := w.tmuxActiveWins["marshal-chat"]
-	if a == nil {
-		w.tmuxMu.Unlock()
+	if a == nil || watch != nil && a.chatWatch != watch {
 		return nil
 	}
 	// A restart must not adopt another native session in this project.
 	if a.sessionID != "" && a.sessionID != id {
-		w.tmuxMu.Unlock()
 		return nil
 	}
-	a.sessionID = id
+	if a.sessionID == id && (path == "" || a.historyPath == path) {
+		return nil
+	}
 	snapshot := copyAgentLocked(a)
-	w.tmuxMu.Unlock()
-	err := w.saveChatBindingForAgent(root, snapshot)
-	m := w.marshalSession()
-	m.mu.Lock()
-	m.conversationID = id
-	m.mu.Unlock()
-	return err
+	snapshot.sessionID = id
+	if path != "" {
+		snapshot.historyPath = path
+	}
+	if err := w.saveChatBindingForAgent(root, snapshot); err != nil {
+		return err
+	}
+	a.sessionID, a.historyPath = snapshot.sessionID, snapshot.historyPath
+	return nil
 }
 
 // Establish the existing history before launch so another conversation in the
@@ -2786,12 +2843,16 @@ func (w *Workspace) prepareChatHistoryWatch(root string, watch *nativeHistoryWat
 			w.tmuxMu.Lock()
 			a := w.tmuxActiveWins["marshal-chat"]
 			id := savedID
-			if a != nil && a.sessionID != "" {
+			pathForSession := boundPath
+			if a != nil && a.chatWatch == watch && a.sessionID != "" {
 				id = a.sessionID
+				if a.historyPath != "" {
+					pathForSession = a.historyPath
+				}
 			}
 			w.tmuxMu.Unlock()
-			if boundPath != "" {
-				if path != boundPath {
+			if pathForSession != "" {
+				if path != pathForSession {
 					return false
 				}
 				candidatePath = path
@@ -2810,13 +2871,7 @@ func (w *Workspace) prepareChatHistoryWatch(root string, watch *nativeHistoryWat
 			if savedID != "" && tr.SessionID != savedID || savedID == "" && baseline[tr.SessionID] {
 				return nil
 			}
-			w.tmuxMu.Lock()
-			if a := w.tmuxActiveWins["marshal-chat"]; a != nil && (a.sessionID == "" || a.sessionID == tr.SessionID) {
-				boundPath = candidatePath
-				a.historyPath = boundPath
-			}
-			w.tmuxMu.Unlock()
-			return w.captureChatConversation(root, tr.SessionID)
+			return w.captureChatConversation(root, tr.SessionID, candidatePath, watch)
 		}
 	} else if len(recovered) == 0 || recovered[0] == nil {
 		watch.observeSession = func(tr importer.SessionTranscript) error { baseline[tr.SessionID] = true; return nil }
@@ -2829,7 +2884,7 @@ func (w *Workspace) prepareChatHistoryWatch(root string, watch *nativeHistoryWat
 		if savedID != "" && tr.SessionID != savedID || savedID == "" && baseline[tr.SessionID] {
 			return nil
 		}
-		return w.captureChatConversation(root, tr.SessionID)
+		return w.captureChatConversation(root, tr.SessionID, "", watch)
 	}
 	if watch.observeSession == nil || watch.chatFile == nil {
 		watch.observeSession = observe
@@ -2840,12 +2895,23 @@ func (w *Workspace) prepareChatHistoryWatch(root string, watch *nativeHistoryWat
 		}
 		w.tmuxMu.Lock()
 		active := w.tmuxActiveWins["marshal-chat"]
-		bound := active != nil && active.sessionID != "" && active.sessionID == tr.SessionID
+		bound := active != nil && active.chatWatch == watch && active.sessionID != "" && active.sessionID == tr.SessionID
 		activeProvider := ""
 		if active != nil {
 			activeProvider = active.provider
 		}
 		w.tmuxMu.Unlock()
+		if !bound {
+			w.chat.mu.Lock()
+			nativeProvider := ""
+			if w.chat.watch == watch && w.chat.tr != nil && w.chat.tr.SessionID() == tr.SessionID {
+				nativeProvider = w.chat.provider
+			}
+			w.chat.mu.Unlock()
+			if nativeProvider != "" {
+				w.rememberChatTail(root, nativeProvider, tr)
+			}
+		}
 		if bound {
 			w.observeAuthenticatedMarshalProposals(tr)
 			w.noteMarshalSaid(tr)

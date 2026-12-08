@@ -39,6 +39,6 @@ func (w *Workspace) restoreRecoveredChatMCP(ctx context.Context, root string, a 
 	if err := w.respawnMarshalChat(ctx, a, root, false); err != nil {
 		return err
 	}
-	w.RecordActivity("Marshal chat MCP restored; resumed the saved " + a.provider + " conversation.")
+	w.RecordActivity("Marshal chat MCP restored for " + a.provider + ".")
 	return nil
 }

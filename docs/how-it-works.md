@@ -133,7 +133,7 @@ out each one:
 
 | You say in the chat | What the Marshal does |
 | --- | --- |
-| A plain order, for example "add a div function to calc.py", "run the tests", "commit this", "push" | Does it itself in the project directory with the provider's own tools, as the plain CLI would. No goal, plan, worker or review is created. The provider's own permission prompts are yours to answer (in its terminal, or in the Board inbox for the docked chat), and an allowed commit or edit is not refused for being outside a run. |
+| A plain order, for example "add a div function to calc.py", "run the tests", "commit this", "push" | Does it itself in the project directory when the provider's tools are available and permitted. The provider's permission prompts are yours to answer in its terminal or in the Board inbox for the docked chat. If a required tool is unavailable or denied, the chat tells you which tool was blocked. A worker starts only when you ask for one. |
 | A worker order, for example "have a worker add a div function to calc.py" | Writes one task (instructions; acceptance criteria, files and a check when it knows them). Marshal saves a goal if none is active, starts the order as its own run, records your approval of that one task and starts a worker on it. |
 | Another worker order while earlier ones build or wait | Starts it as another run at once. Earlier orders keep their state; nothing has to be reviewed, accepted or merged first. |
 | "make the architecture", "make tasks", "requirements and design" | Runs that one function. With no goal yet, your request becomes the goal. No earlier stage is needed. |
@@ -174,8 +174,10 @@ order names such a file. And the Board's destructive keys: stops, quits,
 accepts and a card's own action ask first and take a deliberate `Enter`, so
 typed text never runs them. Neither refuses a plain order you give. Switching the work mode restarts an open chat
 (also one that is starting, restarting or lost its MCP connection);
-Manual starts it without Marshal's read-only launch settings, and Auto starts
-it confined again; a chat that cannot be stopped on the way to Auto gets no more
+Manual inherits the provider's permissions. If the provider's saved conversation
+used Marshal's read-only settings or its launch settings are unknown, Manual
+opens a fresh conversation and carries recent messages into it as context.
+Auto starts the chat confined again. A chat that cannot be stopped on the way to Auto gets no more
 messages until it starts again. The governed edition keeps the read-only Marshal chat and
 has no chat functions; the Marshal tells you which command to type.
 

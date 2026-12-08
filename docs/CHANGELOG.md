@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- Manual chat starts fresh with recent context when its saved provider session ran under Marshal confinement or has unknown launch settings. If the provider denies a tool, the chat reports the denial. Worker dispatch still requires an explicit request.
+
 ## 0.6.6
 
 ### Added

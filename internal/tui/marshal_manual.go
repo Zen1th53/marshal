@@ -599,8 +599,8 @@ func (w *Workspace) retireChatForMode(ctx context.Context, provider string, caus
 // rebriefMarshalChatForMode restarts a running Marshal chat the way a
 // provider switch does, so everything the chat's start decides by the work
 // mode (its protocol, and the Auto draft watcher) is decided again. The
-// saved conversation is resumed, and the chat learns the mode from its
-// setup, never from a message in the owner's chat.
+// chat learns the mode from its setup, never from a message in the owner's
+// chat.
 func (w *Workspace) rebriefMarshalChatForMode(ctx context.Context, mode string, tmuxChat bool) {
 	m := w.marshalSession()
 	if tmuxChat {
