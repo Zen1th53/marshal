@@ -408,6 +408,19 @@ func TestManualReturnedReviewIsAdviceAndStaysMergeable(t *testing.T) {
 	if reply, err := manualStageAt(t, ctx, r, service, result.RunID, "merge", result.TaskID); err != nil || !strings.Contains(reply, "is merged and delivered") {
 		t.Fatalf("merge reply = %q, %v", reply, err)
 	}
+	decisions, err := service.Store.MarshalDecisions(ctx, result.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	advised := false
+	for _, e := range decisions {
+		if e.Type == events.EventTypeMarshalTaskAccepted && e.Data["review_advised"] == true && e.Data["review_omitted"] == false {
+			advised = true
+		}
+	}
+	if !advised {
+		t.Fatal("merge after advice did not record review_advised")
+	}
 }
 
 func TestManualRebuildAfterAdviceCarriesTheReviewReason(t *testing.T) {

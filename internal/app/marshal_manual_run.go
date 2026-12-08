@@ -258,7 +258,7 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 			} else if err != nil && !errors.Is(err, model.ErrNotFound) {
 				return "", err
 			}
-			if _, err := s.finishMarshalReturn(ctx, runID, run, rev, i, review, map[string]any{"returned_by": actor}); err != nil {
+			if _, err := s.finishMarshalReturn(ctx, runID, run, rev, i, review, map[string]any{"returned_by": actor, "owner_rebuild": true}); err != nil {
 				return "", err
 			}
 			var err error
@@ -394,6 +394,9 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 				return "", err
 			}
 			data := map[string]any{"actor": actor, "review_omitted": true, "result_commit": task.ResultCommit, "accepted_by": ManualMergeAcceptance}
+			if stored, err := s.Store.GetMarshalReview(ctx, runID, taskID, 1+task.EvidenceAttemptBase+taskReturns(*task)); err == nil && stored.Value.Reviewer == s.Reviewer {
+				data["review_omitted"], data["review_advised"] = false, true
+			}
 			if isMarshalChatOrder(ctx) {
 				data["via"] = MarshalChatOrderVia
 			}
@@ -598,10 +601,7 @@ func manualAdviceReasons(r marshal.Review) []string {
 func manualReviewReply(taskID string, verdict marshal.Verdict, state marshal.TaskState, reasons []string) string {
 	why := ""
 	if len(reasons) > 0 {
-		text := strings.Join(reasons, "; ")
-		if r := []rune(text); len(r) > 4000 {
-			text = string(r[:4000]) + "…"
-		}
+		text := manualBuildText(strings.Join(strings.Fields(strings.Join(reasons, "; ")), " "), 4000)
 		why = " The review said: " + text
 		if !strings.HasSuffix(why, ".") && !strings.HasSuffix(why, "…") {
 			why += "."
