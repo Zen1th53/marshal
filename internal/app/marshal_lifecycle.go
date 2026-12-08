@@ -93,6 +93,9 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		}
 	}
 	if run.State != marshal.Approved && run.State != marshal.Dispatching && run.State != marshal.Reviewing && run.State != marshal.Merging {
+		if manualBuildWallOf(ctx) != nil && run.Pause != nil && run.Pause.Code == marshal.CodeBudget {
+			return MarshalDispatch{}, marshalPauseError(run)
+		}
 		return MarshalDispatch{}, errors.New("dispatch is paused")
 	}
 	if err := s.executionAdmission(ctx, runID, taskID, run); err != nil {
@@ -431,7 +434,9 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	}
 	dispatchCtx := ctx
 	deadline := time.Time{}
-	if remaining := wallBudgetRemaining(run.Budget, taskUsage, planUsage); remaining > 0 {
+	manualWall := manualBuildWallOf(ctx)
+	remaining := wallBudgetRemaining(run.Budget, taskUsage, planUsage)
+	if manualWall == nil && remaining > 0 {
 		deadline = time.Now().Add(remaining)
 		var cancel context.CancelFunc
 		dispatchCtx, cancel = context.WithDeadline(ctx, deadline)
@@ -459,6 +464,12 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	}
 	req := driver.Request{RunID: runID, Task: *t, Worktree: tree.Path, Brief: brief, Model: modelName, SkipChecks: skipChecks}
 	var handle *driver.Handle
+	started := time.Now()
+	if manualWall != nil && remaining > 0 {
+		deadline = started.Add(remaining)
+		dispatchCtx, manualWall.cancel = context.WithDeadline(ctx, deadline)
+		manualWall.workerCtx = dispatchCtx
+	}
 	if s.LaunchSupervisor == nil || t.LaunchKey == "" {
 		handle, err = d.Launch(dispatchCtx, req)
 	} else {
@@ -466,6 +477,9 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 			_, err := s.admitLaunchBase(ctx, runID, run, *t, op.LaunchBase)
 			return err
 		})
+	}
+	if manualWall != nil && handle != nil {
+		manualWall.started = started
 	}
 	if err != nil {
 		// A canceled or timed-out acknowledgement does not prove that launch
@@ -617,6 +631,7 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 	if dispatch.Driver == nil || dispatch.Handle == nil {
 		return marshal.HandIn{}, errors.New("missing dispatch handle")
 	}
+	manualWall := manualBuildWallOf(ctx)
 	initial, initialRev, err := s.load(ctx, runID)
 	if err != nil {
 		return marshal.HandIn{}, err
@@ -641,7 +656,20 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 	if _, err = s.beginOperation(ctx, runID, initial, initialRev, op); err != nil {
 		return marshal.HandIn{}, err
 	}
-	handin, err := dispatch.Driver.Wait(ctx, dispatch.Handle)
+	waitCtx := ctx
+	if manualWall != nil && manualWall.workerCtx != nil {
+		waitCtx = manualWall.workerCtx
+	}
+	handin, err := dispatch.Driver.Wait(waitCtx, dispatch.Handle)
+	manualInterrupted := false
+	if manualWall != nil {
+		manualWall.ended = time.Now()
+		waitErr := waitCtx.Err()
+		if waitErr != nil {
+			err = errors.Join(waitErr, err)
+		}
+		manualInterrupted = waitErr != nil || errors.Is(err, context.DeadlineExceeded)
+	}
 	var partialFailure error
 	var streamErr *opencodecli.StreamError
 	if handin.Mode == marshal.Native && handin.ResultCommit != "" && errors.As(err, &streamErr) &&
@@ -676,6 +704,10 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 		if released != "" {
 			// Recovery repeats an acknowledgement that fails here.
 			_ = s.ackWorkerSlot(context.WithoutCancel(ctx), runID, released)
+		}
+		if manualInterrupted {
+			// Manual attempt settlement charges elapsed time before requeuing.
+			return handin, err
 		}
 	}
 	if errors.Is(err, worker.ErrHoneypot) {
@@ -734,7 +766,7 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 		}
 	}
 	if err != nil {
-		if !dispatch.Deadline.IsZero() && time.Now().After(dispatch.Deadline) {
+		if manualWall == nil && !dispatch.Deadline.IsZero() && time.Now().After(dispatch.Deadline) {
 			run, rev, loadErr := s.load(ctx, runID)
 			if loadErr != nil {
 				return handin, loadErr
@@ -939,10 +971,10 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 		}
 	}
 	elapsed := s.clock().Sub(dispatch.Started)
-	if elapsed < 0 {
-		elapsed = 0
+	if manualWall != nil {
+		elapsed = manualWall.elapsed()
 	}
-	budget, err := s.Charge(ctx, runID, dispatch.TaskID, "dispatch_wall", marshal.Charge{Tokens: marshal.Amount{Known: true}, Money: marshal.Amount{Known: true}, WallTime: elapsed})
+	budget, err := s.chargeMarshal(ctx, runID, dispatch.TaskID, "dispatch_wall", marshal.Charge{Tokens: marshal.Amount{Known: true}, Money: marshal.Amount{Known: true}, WallTime: max(0, elapsed)}, manualWall)
 	if err != nil {
 		return handin, err
 	}
@@ -1556,6 +1588,10 @@ func (s *MarshalService) gateInputs(ctx context.Context, runID, taskID string, r
 
 // Charge records known and unknown usage in the durable decision stream.
 func (s *MarshalService) Charge(ctx context.Context, runID, taskID, phase string, charge marshal.Charge) (marshal.BudgetResult, error) {
+	return s.chargeMarshal(ctx, runID, taskID, phase, charge, nil)
+}
+
+func (s *MarshalService) chargeMarshal(ctx context.Context, runID, taskID, phase string, charge marshal.Charge, wall *manualBuildWall) (marshal.BudgetResult, error) {
 	run, rev, err := s.load(ctx, runID)
 	if err != nil {
 		return marshal.BudgetResult{}, err
@@ -1566,8 +1602,15 @@ func (s *MarshalService) Charge(ctx context.Context, runID, taskID, phase string
 	if phase == "" {
 		return marshal.BudgetResult{}, errors.New("charge phase is required")
 	}
-	if err = s.recordMarshalCharge(ctx, runID, taskID, phase, charge); err != nil {
+	recordCtx := ctx
+	if wall != nil {
+		recordCtx = context.WithoutCancel(ctx)
+	}
+	if err = s.recordMarshalCharge(recordCtx, runID, taskID, phase, charge); err != nil {
 		return marshal.BudgetResult{}, err
+	}
+	if wall != nil {
+		wall.recorded = true
 	}
 	task, planTotal, err := s.marshalUsage(ctx, runID, taskID)
 	if err != nil {

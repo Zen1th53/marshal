@@ -18,6 +18,28 @@ var errManualAttemptStopped = errors.New("stopped by owner")
 type manualAttemptRequestKey struct{}
 type activeManualAttemptKey struct{}
 type manualAttemptObserverKey struct{}
+type manualBuildWallKey struct{}
+
+// manualBuildWall tracks one worker within the run writer's lock.
+type manualBuildWall struct {
+	started, ended time.Time
+	workerCtx      context.Context
+	cancel         context.CancelFunc
+	recorded       bool
+}
+
+func manualBuildWallOf(ctx context.Context) *manualBuildWall {
+	wall, _ := ctx.Value(manualBuildWallKey{}).(*manualBuildWall)
+	return wall
+}
+
+func (w *manualBuildWall) elapsed() time.Duration {
+	end := w.ended
+	if end.IsZero() {
+		end = time.Now()
+	}
+	return max(0, end.Sub(w.started))
+}
 
 func WithManualAttemptRequest(ctx context.Context, id string) context.Context {
 	return context.WithValue(ctx, manualAttemptRequestKey{}, id)
@@ -133,11 +155,19 @@ func (r *Runtime) finishManualAttempt(ctx context.Context, s *MarshalService, a 
 	var recoveryErr error
 	switch outcome {
 	case "stopped by owner", "timed out", "interrupted":
+		if wall := manualBuildWallOf(ctx); wall != nil && !wall.started.IsZero() && !wall.recorded {
+			charge := marshal.Charge{WallTime: wall.elapsed()}
+			if err := s.recordMarshalCharge(ctx, a.RunID, a.TaskID, "dispatch_interrupted", charge); err != nil {
+				return errors.Join(stageErr, cause, err)
+			}
+		}
 		recoveryErr = s.recoverManualAttempt(ctx, a)
 	}
 	saveErr := r.store.FinishManualAttempt(ctx, r.ProjectID(), a.RequestID, outcome, time.Now())
 	if cause != nil {
 		stageErr = fmt.Errorf("Manual %s %s: %w", a.Stage, outcome, errors.Join(cause, stageErr))
+	} else if a.Stage == "build" && outcome == "timed out" {
+		stageErr = fmt.Errorf("Manual build timed out: %w", stageErr)
 	}
 	if recoveryErr != nil || saveErr != nil {
 		return errors.Join(stageErr, recoveryErr, saveErr)
