@@ -188,9 +188,7 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 	}
 	goal, err := r.ManualGoal(ctx)
 	if standaloneManualRun(run) && (err != nil || !p.Goal.Matches(goal)) {
-		// Default-edition orders run side by side, each in its own run:
-		// one order's delivery ends the active goal, but the other orders'
-		// runs stay the owner's to build, merge or close under their own.
+		// Older default-edition orders can outlive the goal that opened them.
 		goal, err = r.manualRunGoal(ctx, p)
 	}
 	if err != nil {
@@ -564,6 +562,26 @@ func lockManualRun(ctx context.Context, mu *sync.Mutex) bool {
 	}
 }
 
+// A task save waits for a safe point so an active build can hand in against
+// the exact plan it was dispatched under.
+func waitManualPlanWriter(ctx context.Context, mu *sync.Mutex) error {
+	tick := time.NewTicker(20 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if mu.TryLock() {
+			return nil
+		}
+		select {
+		case <-tick.C:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
 // ManualMergeAcceptance names, in an acceptance record, that the owner's
 // merge order accepted the hand-in (default edition): no review ran.
 const ManualMergeAcceptance = "owner merge order"
@@ -752,6 +770,9 @@ func manualStageReady(run marshal.Run, stage, taskID string) error {
 	}
 	switch stage {
 	case "build", "build.skip-tests":
+		if i := taskIndex(run, taskID); i >= 0 && run.Tasks[i].State == marshal.Accepted {
+			return fmt.Errorf("task %s is accepted. Use /marshal return %s <reason>, then /marshal build %s", taskID, taskID, taskID)
+		}
 		// A merged task has nothing left to build: say so, and what is
 		// left to do, instead of a bare "dispatch is paused".
 		if i := taskIndex(run, taskID); i >= 0 && run.Tasks[i].State == marshal.Merged {
@@ -784,7 +805,7 @@ func manualStageReady(run marshal.Run, stage, taskID string) error {
 		case marshal.HandedIn:
 			return fmt.Errorf("task %s is waiting for review: /marshal review %s", taskID, taskID)
 		case marshal.Accepted:
-			return fmt.Errorf("task %s is already accepted: /marshal merge %s", taskID, taskID)
+			return fmt.Errorf("task %s is already accepted. To rebuild it, use /marshal return %s <reason>, then /marshal build %s. To deliver it, use /marshal merge %s", taskID, taskID, taskID, taskID)
 		case marshal.Merged:
 			return fmt.Errorf("task %s is already merged", taskID)
 		}

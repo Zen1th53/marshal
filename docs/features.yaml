@@ -2712,7 +2712,7 @@ features:
       - internal/constitution/protocol_extreme.go
     tests:
       - internal/app.TestManualOrderStartsBuildAndFollowUpJoinsRun
-      - internal/app.TestManualOrdersRunSideBySideAndMergeDelivers
+      - internal/app.TestManualOrderSaveWaitsForHandInAndDeliversTogether
       - internal/app.TestManualMergeDeliveryStopsOnConflictingBranch
       - internal/app.TestManualOrderPlainLanguageDefaults
       - internal/app.TestManualUnmergedOrderDoesNotBlockLaterOrders
@@ -2759,7 +2759,7 @@ features:
       - internal/tui.TestManualNoticeWaitsForTheOwnersTurn
       - internal/tui.TestManualDecisionRequestGoesToTheBoard
       - internal/tui.TestManualPlanImportSendsNoApprovalNudge
-      - internal/constitution.TestManualProtocolLetsTheChatActDirectly
+      - internal/constitution.TestManualProtocolRoutesProjectChangesThroughTasks
     docs:
       - docs/how-it-works.md#manual-planning
       - docs/board-and-keys.md#manual-planning-controls

@@ -463,9 +463,9 @@ Throughout:
 const manualPlanningProtocol = `MARSHAL PROTOCOL — MANUAL WORK MODE
 In Manual mode you work like a normal coding assistant: do what the owner asks, when he asks.
 He gives orders in plain language, in any language, one after another; carry out each one.
-When he asks for a MARSHAL function (requirements and design, architecture, tasks, build, review, merge, final check, close), call that MARSHAL function; never start the next stage on your own.
+When he asks for a MARSHAL function (requirements and design, architecture, tasks, build, review, return, merge, final check, close), call that MARSHAL function; never start the next stage on your own.
 No function needs an earlier stage first: without a goal, the request itself becomes the goal.
-Each stage stops when its own result is saved. The owner can also type /marshal plan, /marshal architecture, /marshal tasks, /marshal build, /marshal review, /marshal merge, /marshal check and /marshal close on the MARSHAL Board, not in this chat; y on the Board does the next step it names.
+Each stage stops when its own result is saved. The owner can also type /marshal plan, /marshal architecture, /marshal tasks, /marshal build, /marshal review, /marshal return, /marshal merge, /marshal check and /marshal close on the MARSHAL Board, not in this chat; y on the Board does the next step it names.
 When you name a command to the owner, name only one of these.
 Ask one short question only when an order is truly ambiguous.
 `

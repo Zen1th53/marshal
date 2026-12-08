@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -27,7 +28,8 @@ type BriefContext struct {
 	Control marshal.Control
 	// Returned lists why earlier attempts at the task were sent back, oldest
 	// first, so rework starts from the reasons instead of repeating them.
-	Returned []string
+	Returned                []string
+	OwnerReworkRequirements []string
 	// FailedChecks carries the runtime's own output of each check that failed
 	// on the newest returned attempt, bounded, so rework starts from the exact
 	// failure rather than a summary of it.
@@ -88,7 +90,11 @@ func (s *MarshalService) briefContextFromTask(ctx context.Context, runID string,
 	if err != nil {
 		return bc, err
 	}
-	bc.Returned = returned
+	if err := s.loadOwnerReworkRequirements(ctx, runID, run, &t); err != nil {
+		return bc, err
+	}
+	bc.OwnerReworkRequirements = t.OwnerReworkRequirements
+	bc.Returned = slices.DeleteFunc(returned, func(reason string) bool { return slices.Contains(t.OwnerReworkRequirements, reason) })
 	failed, failedCount, err := s.lastFailedChecks(ctx, runID, t)
 	if err != nil {
 		return bc, err
@@ -228,6 +234,26 @@ func (s *MarshalService) taskReturnReasons(ctx context.Context, runID string, t 
 		}
 	}
 	return out, nil
+}
+
+// Older Manual runs recorded explicit owner returns in the decision stream.
+func (s *MarshalService) loadOwnerReworkRequirements(ctx context.Context, runID string, run marshal.Run, t *marshal.Task) error {
+	if run.Settings.EffectiveWorkMode() != marshal.WorkModeManual || len(t.OwnerReworkRequirements) != 0 || taskReturns(*t) == 0 {
+		return nil
+	}
+	history, err := s.marshalDecisionsResolved(ctx, runID)
+	if err != nil {
+		return err
+	}
+	for _, event := range history {
+		by, _ := event.Data["returned_by"].(string)
+		reason, _ := event.Data["reason"].(string)
+		attempt, _ := strconv.Atoi(fmt.Sprint(event.Data["return_attempt"]))
+		if event.TaskID == t.PlanTaskID && by != "" && reason != "" && attempt > t.EvidenceAttemptBase && attempt <= t.EvidenceAttemptBase+taskReturns(*t) {
+			t.OwnerReworkRequirements = append(t.OwnerReworkRequirements, reason)
+		}
+	}
+	return nil
 }
 
 // Execute drives an approved run to the next point that needs a person:

@@ -85,7 +85,7 @@ var proposalFields = map[string]*node{
 
 // ManualChatStages are the MARSHAL functions the Marshal may call one at a
 // time in Manual work mode when the owner asks for them.
-var ManualChatStages = []string{"plan", "architecture", "tasks", "build", "build.skip-tests", "review", "accept-unreviewed", "merge", "check", "close"}
+var ManualChatStages = []string{"plan", "architecture", "tasks", "build", "build.skip-tests", "review", "return", "accept-unreviewed", "merge", "check", "close"}
 
 // actionKeys lists each action's keys besides action; a trailing "?" marks an
 // optional key.

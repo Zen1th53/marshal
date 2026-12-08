@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 	"github.com/Zen1th53/marshal/internal/viewdata"
@@ -108,7 +109,8 @@ func (w *Workspace) closeBodyViews() {
 // openPlanView paints the Plan view in the Board's body, in place of any
 // other view, and asks the follower for a fresh read.
 func (w *Workspace) openPlanView() {
-	if w.refuseRunView("Plan") {
+	if w.planRunID() == "" {
+		w.setOutput(runViewWhy("Plan"), false)
 		return
 	}
 	w.closeBodyViews()
@@ -156,7 +158,7 @@ func (w *Workspace) refreshPlan(ctx context.Context) {
 	if src == nil {
 		return
 	}
-	runID := w.currentRunID()
+	runID := w.planRunID()
 	if runID == "" {
 		w.plan.mu.Lock()
 		w.plan.snap = planSnapshot{NoRun: true, At: time.Now()}
@@ -168,6 +170,23 @@ func (w *Workspace) refreshPlan(ctx context.Context) {
 		return
 	}
 	o, err := src.PlanOverview(ctx, runID)
+	if err == nil {
+		if retained := w.manualRunHistory.Load(); retained != nil {
+			for _, saved := range *retained {
+				if saved.panel.RunID == runID {
+					continue
+				}
+				prefix := saved.panel.RunID + "/"
+				for _, task := range saved.panel.run.Tasks {
+					row := viewdata.PlanTask{ID: prefix + task.PlanTaskID, Title: task.Title, Worker: task.Worker, State: task.State, Scope: task.Files}
+					for _, dep := range task.DependsOn {
+						row.DependsOn = append(row.DependsOn, prefix+dep)
+					}
+					o.Tasks = append(o.Tasks, row)
+				}
+			}
+		}
+	}
 	if ctx.Err() != nil {
 		return
 	}
@@ -188,6 +207,19 @@ func (w *Workspace) refreshPlan(ctx context.Context) {
 	if w.planView.Load() && w.boardVisible() {
 		w.requestRepaint()
 	}
+}
+
+func (w *Workspace) planRunID() string {
+	if id := w.currentRunID(); id != "" {
+		return id
+	}
+	if last := w.lastRun.Load(); last != nil && last.panel.run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+		return last.panel.RunID
+	}
+	if retained := w.manualRunHistory.Load(); retained != nil && len(*retained) != 0 {
+		return (*retained)[0].panel.RunID
+	}
+	return ""
 }
 
 // currentRunID is the Board's Marshal run, or empty.

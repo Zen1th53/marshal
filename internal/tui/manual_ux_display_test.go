@@ -189,7 +189,7 @@ func TestManualSuggestedCommandsExist(t *testing.T) {
 		lines, _, _ := boardVisual{theme: NewTheme(ThemeNoColor, true, true)}.helpOverlay(120, 1000, 0)
 		return lines
 	}(), "\n"))
-	for _, want := range []string{"Shift+A  Shift+M", "new project: Auto or Manual work", "/marshal <step>", "Manual: build review merge close"} {
+	for _, want := range []string{"Shift+A  Shift+M", "new project: Auto or Manual work", "/marshal <step>", "Manual: build review return merge close"} {
 		if !strings.Contains(help, want) {
 			t.Errorf("help lacks %q", want)
 		}

@@ -15,10 +15,22 @@ type ManualGoalBinding struct {
 	Session   string `json:"-"`
 	Revision  int64  `json:"goal_revision"`
 	ProjectID string `json:"-"`
-	// Parallel lets a new plan join a goal that already has an open plan:
-	// a default-edition Manual order runs as its own run beside the others.
-	// It is never stored and never part of the binding's identity.
-	Parallel bool `json:"-"`
+}
+
+// ManualGoalRun finds the open run of this goal revision. For projects
+// with older parallel runs, prefer the active plan for subsequent saves.
+func (s *Store) ManualGoalRun(ctx context.Context, projectID string, goal ManualGoalBinding) (string, error) {
+	var id string
+	err := s.db.QueryRowContext(ctx, `SELECT r.run_id FROM marshal_runs r
+		JOIN execution_plans p ON p.plan_id=json_extract(r.data_json, '$.PlanID')
+			AND p.version=json_extract(r.data_json, '$.PlanVersion')
+		LEFT JOIN execution_plan_active a ON a.plan_id=p.plan_id AND a.version=p.version
+		WHERE r.project_id=? AND p.project_id=? AND p.goal_id=? AND p.goal_revision=?
+			AND json_extract(r.data_json, '$.Settings.work_mode')=?
+			AND json_extract(r.data_json, '$.State')<>? AND p.state<>'CANCELLED'
+		ORDER BY a.plan_id IS NULL, r.rowid DESC LIMIT 1`,
+		projectID, goal.ProjectID, goal.ID, goal.Revision, marshal.WorkModeManual, marshal.Closed).Scan(&id)
+	return id, err
 }
 
 type ManualPlanNotes struct {

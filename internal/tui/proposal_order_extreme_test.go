@@ -591,3 +591,49 @@ func TestManualOwnerWordsAreNotProtocol(t *testing.T) {
 		t.Error("build reply lacks the chat-only note")
 	}
 }
+
+func TestManualChatOrderWaitingToSaveOutlivesToolWait(t *testing.T) {
+	w, lease := manualChatLease(t)
+	enableManualPlanningForTest(t, w)
+	manualTestModel(t, w)
+	w.noteMarshalTurn("owner-turn", true)
+	oldWait := manualChatStageWait
+	manualChatStageWait = 25 * time.Millisecond
+	t.Cleanup(func() { manualChatStageWait = oldWait })
+
+	orders := &w.marshalSession().orders
+	orders.Lock()
+	locked := true
+	defer func() {
+		if locked {
+			orders.Unlock()
+		}
+	}()
+	raw := json.RawMessage(`{"submission_id":"queued-order","proposal":{"action":"order","instructions":"Write README.md.","files":["README.md"]}}`)
+	replies := make(chan proposalMCPReceipt, 1)
+	go func() {
+		out, err := w.handleProposalMCP(t.Context(), lease, "submit", raw)
+		var receipt proposalMCPReceipt
+		if err != nil {
+			receipt.Reason = err.Error()
+		} else if err := json.Unmarshal(out, &receipt); err != nil {
+			receipt.Reason = err.Error()
+		}
+		replies <- receipt
+	}()
+	var waiting proposalMCPReceipt
+	select {
+	case waiting = <-replies:
+		if waiting.State != "applying" || !strings.Contains(waiting.Reason, "waiting") {
+			t.Fatalf("queued receipt = %+v", waiting)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the chat call waits for the order writer")
+	}
+	orders.Unlock()
+	locked = false
+	orderWaitFor(t, "the waiting order to be saved", func() bool {
+		row, err := w.store.MCPProposal(t.Context(), w.projectID, waiting.OccurrenceID)
+		return err == nil && row.State == "applied" && strings.Contains(row.Reason, "Order task order-1")
+	})
+}

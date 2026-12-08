@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -136,12 +137,9 @@ func (o ManualOrder) WithDefaults() ManualOrder {
 // is active. It never builds: the caller starts the build with
 // ManualRunStage, so the build has the same owner checks as /marshal build.
 //
-// In the default edition every order is its own run: it never waits for,
-// joins or resets another order's run, so orders run side by side and each
-// one's merge delivers it to the owner's branch. In the governed edition a
-// follow-up order joins the goal's open run, and only once every earlier
-// task there is reviewed, accepted or merged.
-func (r *Runtime) ManualOrder(ctx context.Context, s *MarshalService, goalEnvelope CommandEnvelope, activeRunID, newRunID string, order ManualOrder) (ManualOrderResult, error) {
+// Further orders join the open run for the goal. In the governed edition
+// a hand-in still waiting for review must be resolved first.
+func (r *Runtime) ManualOrder(ctx context.Context, s *MarshalService, goalEnvelope CommandEnvelope, _, newRunID string, order ManualOrder) (ManualOrderResult, error) {
 	actor, err := r.requireManualPlanningOwner(ctx)
 	if err != nil {
 		return ManualOrderResult{}, err
@@ -160,32 +158,30 @@ func (r *Runtime) ManualOrder(ctx context.Context, s *MarshalService, goalEnvelo
 	if err != nil {
 		return ManualOrderResult{}, err
 	}
-	parallel := marshal.ManualSafeguardsOptional
-	// A governed follow-up order joins the goal's open run.
+	binding := manualGoalBinding(goal)
+	runID, err := s.Store.ManualGoalRun(ctx, s.ProjectID, binding)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return ManualOrderResult{}, err
+	}
 	var current *marshal.Run
-	var currentPlan plan.ExecutionPlan
-	if activeRunID != "" && !parallel {
-		run, err := s.Snapshot(ctx, activeRunID)
-		if err != nil && !errors.Is(err, model.ErrNotFound) && !errors.Is(err, sql.ErrNoRows) {
+	var revision int64
+	if runID != "" {
+		writer := s.runWriter(runID)
+		if err := waitManualPlanWriter(ctx, &writer.mu); err != nil {
 			return ManualOrderResult{}, err
 		}
-		if err == nil && run.State != marshal.Closed {
-			p, err := s.Store.GetPlan(ctx, run.PlanID, run.PlanVersion)
-			if err != nil {
-				return ManualOrderResult{}, err
-			}
-			if p.Goal.Matches(goal) {
-				current, currentPlan = &run, p
-			}
+		defer writer.mu.Unlock()
+		run, rev, err := s.load(ctx, runID)
+		if err != nil {
+			return ManualOrderResult{}, err
 		}
+		current, revision = &run, rev
 	}
 	draft, skipChecks, err := r.manualOrderDraft(ctx, s, goal, order, current)
 	if err != nil {
 		return ManualOrderResult{}, err
 	}
 	result := ManualOrderResult{RunID: newRunID, TaskID: draft.Tasks[0].PlanTaskID, Title: draft.Tasks[0].Title, SkipChecks: skipChecks}
-	binding := manualGoalBinding(goal)
-	binding.Parallel = parallel
 	if current == nil {
 		draft.Plan.Goal = plan.BindGoal(goal)
 		settings, err := s.Store.GetMarshalSettings(ctx, s.ProjectID)
@@ -196,37 +192,21 @@ func (r *Runtime) ManualOrder(ctx context.Context, s *MarshalService, goalEnvelo
 			return ManualOrderResult{}, err
 		}
 	} else {
-		result.RunID, result.FollowUp = activeRunID, true
-		if err := unfinishedMarshalOperation(*current); err != nil {
-			return ManualOrderResult{}, err
-		}
-		// A plan change resets every task that is not accepted or merged, so
-		// an order never lands on top of a hand-in still waiting for the owner.
-		for _, task := range current.Tasks {
-			switch task.State {
-			case marshal.Queued, marshal.Accepted, marshal.Merged, marshal.Cancelled:
-			default:
-				return ManualOrderResult{}, fmt.Errorf("task %s is %s; review, accept or retry it before the next order", task.PlanTaskID, task.State)
+		result.RunID, result.FollowUp = runID, true
+		if !standaloneManualRun(*current) {
+			for _, task := range current.Tasks {
+				switch task.State {
+				case marshal.Queued, marshal.Accepted, marshal.Merged, marshal.Cancelled:
+				default:
+					return ManualOrderResult{}, fmt.Errorf("task %s is %s; review, accept or retry it before the next order", task.PlanTaskID, task.State)
+				}
 			}
 		}
-		combined := MarshalDraft{Plan: currentPlan, Tasks: append(append([]marshal.Task(nil), current.Tasks...), draft.Tasks...)}
-		combined.Plan.Tasks = append(append([]plan.Task(nil), currentPlan.Tasks...), draft.Plan.Tasks...)
-		combined.Plan.State = plan.StateReady
-		combined.Plan.Checks = map[string][]string{}
-		for id, checks := range currentPlan.Checks {
-			combined.Plan.Checks[id] = append([]string(nil), checks...)
-		}
-		for id, checks := range draft.Plan.Checks {
-			combined.Plan.Checks[id] = append([]string(nil), checks...)
-		}
-		if combined.Plan.Graph, err = plan.BuildGraph(combined.Plan.Tasks); err != nil {
-			return ManualOrderResult{}, err
-		}
-		if _, err := s.ApplyAmendDraftBound(ctx, activeRunID, "owner order: "+result.Title, combined, current.PlanVersion); err != nil {
+		if _, err := s.saveManualTaskDraft(ctx, runID, *current, revision, draft, "owner order: "+result.Title); err != nil {
 			return ManualOrderResult{}, err
 		}
 	}
-	// The owner's order is the plan approval: nothing else is in the plan.
+	// Record approval of the order in its goal's plan.
 	if err := s.approveManualDraft(ctx, result.RunID, actor); err != nil {
 		return result, err
 	}
@@ -236,6 +216,67 @@ func (r *Runtime) ManualOrder(ctx context.Context, s *MarshalService, goalEnvelo
 	}
 	result.Revision = record.Revision
 	return result, nil
+}
+
+// saveManualTaskDraft applies additions and queued-task revisions while
+// retaining tasks omitted by a later save, including their existing results.
+func (s *MarshalService) saveManualTaskDraft(ctx context.Context, runID string, run marshal.Run, revision int64, draft MarshalDraft, reason string) (marshal.Run, error) {
+	if run.Pause != nil || run.CommandFence != "" {
+		return run, fmt.Errorf("run %s is paused. Resolve the pause on the Board before saving more tasks", runID)
+	}
+	current, err := s.Store.GetPlan(ctx, run.PlanID, run.PlanVersion)
+	if err != nil {
+		return run, err
+	}
+	combined := MarshalDraft{Plan: current, Tasks: slices.Clone(run.Tasks), Pack: draft.Pack}
+	if draft.Pack != nil && run.Pack != nil {
+		pack := *draft.Pack
+		pack.Tasks = make(map[string]string, len(run.Pack.Tasks)+len(draft.Pack.Tasks))
+		maps.Copy(pack.Tasks, run.Pack.Tasks)
+		maps.Copy(pack.Tasks, draft.Pack.Tasks)
+		pack.Digest = planPackDigest(pack)
+		combined.Pack = &pack
+	}
+	combined.Plan.Tasks = slices.Clone(current.Tasks)
+	combined.Plan.Checks = maps.Clone(current.Checks)
+	if combined.Plan.Checks == nil {
+		combined.Plan.Checks = make(map[string][]string)
+	}
+	for _, task := range draft.Tasks {
+		i := taskIndex(run, task.PlanTaskID)
+		if i < 0 {
+			combined.Tasks = append(combined.Tasks, task)
+			continue
+		}
+		if run.Tasks[i].State == marshal.Queued {
+			combined.Tasks[i] = task
+		} else if !sameManualTask(run.Tasks[i], task) {
+			return run, fmt.Errorf("task %s has already started in run %s; save changes under a new task ID", task.PlanTaskID, runID)
+		}
+	}
+	for _, task := range draft.Plan.Tasks {
+		i := slices.IndexFunc(current.Tasks, func(old plan.Task) bool { return old.ID == task.ID })
+		if i < 0 {
+			combined.Plan.Tasks = append(combined.Plan.Tasks, task)
+		} else if j := taskIndex(run, task.ID); j >= 0 && run.Tasks[j].State == marshal.Queued {
+			combined.Plan.Tasks[i] = task
+		} else {
+			continue
+		}
+		combined.Plan.Checks[task.ID] = draft.Plan.Checks[task.ID]
+	}
+	combined.Plan.State = plan.StateReady
+	combined.Plan.Graph, err = plan.BuildGraph(combined.Plan.Tasks)
+	if err != nil {
+		return run, err
+	}
+	return s.applyAmendDraftBound(ctx, runID, reason, combined, run.PlanVersion, true, revision)
+}
+
+func sameManualTask(a, b marshal.Task) bool {
+	return marshalTaskDefinitionUnchanged(a, b) && a.Title == b.Title && a.Worker == b.Worker &&
+		a.Mode == b.Mode && a.Control == b.Control && a.OpenScope == b.OpenScope &&
+		slices.Equal(a.Components, b.Components)
 }
 
 func (s *MarshalService) approveManualDraft(ctx context.Context, runID, actor string) error {

@@ -23,6 +23,7 @@ type flowIn struct {
 	version, project string
 	hasRun           bool
 	lastRun          bool
+	manualRuns       []finishedRun
 	panel            *MarshalPanel
 	run              marshal.Run
 	// v is the Board as the classic paint sees it: the run's Board with the
@@ -339,8 +340,33 @@ func runState(run marshal.Run, b boardmodel.Board) marshal.RunState {
 	return b.Run.State
 }
 
+func (in flowIn) otherManualRuns() []finishedRun {
+	id := ""
+	if in.panel != nil {
+		id = in.panel.RunID
+	}
+	return slices.DeleteFunc(slices.Clone(in.manualRuns), func(saved finishedRun) bool { return saved.panel.RunID == id })
+}
+
 // flowWork is what the workers do: "8 running · 4 queued".
 func flowWork(in flowIn) string {
+	work := flowRunWork(in)
+	other := in.otherManualRuns()
+	if len(other) == 0 {
+		return work
+	}
+	var merged, total int
+	for _, saved := range other {
+		c := countTasks(saved.panel.Board.Tasks)
+		merged, total = merged+c.merged, total+c.total
+	}
+	if in.hasRun && !in.lastRun {
+		work = "Current run · " + work
+	}
+	return fmt.Sprintf("%s · %d of %d merged in other runs (%d)", work, merged, total, len(other))
+}
+
+func flowRunWork(in flowIn) string {
 	if in.lastRun {
 		c := countTasks(in.v.board.Tasks)
 		result := fmt.Sprintf("Last run: done · %d of %d merged", c.merged, c.total)
@@ -381,6 +407,9 @@ func flowWork(in flowIn) string {
 		return strings.Join(parts, " · ")
 	}
 	if c.total > 0 && c.merged == c.total-c.cancelled {
+		if c.cancelled > 0 {
+			return fmt.Sprintf("%d of %d merged · %d cancelled", c.merged, c.total, c.cancelled)
+		}
 		if manualUnverifiedDelivery(in.run) {
 			// Closed by the owner without the final check (Manual): the
 			// Board never calls that work verified.
@@ -610,8 +639,18 @@ func flowPlan(in flowIn) vm.Plan {
 		return p
 	}
 	p.Done, p.Active, p.Waiting, p.Total = c.merged, c.working+c.review, c.queued+c.parked, c.total
-	if c.total > 0 {
-		p.Title = countOf(c.total, "task")
+	for _, saved := range in.otherManualRuns() {
+		counts := countTasks(saved.panel.Board.Tasks)
+		p.Done += counts.merged
+		p.Active += counts.working + counts.review
+		p.Waiting += counts.queued + counts.parked
+		p.Total += counts.total
+	}
+	if p.Total > 0 {
+		p.Title = countOf(p.Total, "task")
+	}
+	if other := in.otherManualRuns(); len(other) != 0 {
+		p.Title += fmt.Sprintf(" across %d runs", len(other)+1)
 	}
 	if !b.Run.Started.IsZero() {
 		p.Accepted = "accepted"
@@ -896,7 +935,7 @@ func flowTasks(in flowIn) []vm.Task {
 				row.Note = "worker done, checking the result"
 			}
 		case boardmodel.TaskRework:
-			row.State, row.Note = "building", fmt.Sprintf("rework %d", max(1, t.Returns))
+			row.State, row.Note = "waiting", fmt.Sprintf("rework %d queued", max(1, t.Returns))
 		case boardmodel.TaskParked:
 			row.State, row.Note = "waiting", "stuck: needs you"
 		case boardmodel.TaskCancelled:

@@ -349,6 +349,8 @@ type WorkerSelection struct {
 type Task struct {
 	ExecutionTier       Tier   `json:",omitempty"`
 	ArchitectureContext string `json:",omitempty"`
+	// OwnerReworkRequirements are owner-requested corrections within the approved task scope.
+	OwnerReworkRequirements []string `json:",omitempty"`
 	failoverTask
 	WorkerSelection  *WorkerSelection `json:",omitempty"`
 	Type             TaskType         `json:",omitempty"`

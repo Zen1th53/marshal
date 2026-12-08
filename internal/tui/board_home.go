@@ -620,6 +620,10 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 		return true
 	}
 	if event.Type == KeyEnter {
+		// A repeated confirmation Enter belongs to the Board.
+		if at := w.typing.confirmEnterAt; !at.IsZero() && !event.At.Before(at) && event.At.Sub(at) < keySettle {
+			return true
+		}
 		w.openChatFromBoard(ctx)
 		return true
 	}

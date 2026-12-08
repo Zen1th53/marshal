@@ -41,6 +41,13 @@ func MarshalTaskBrief(t marshal.Task, bc BriefContext) string {
 			b.WriteString("- " + c + "\n")
 		}
 	}
+	if len(bc.OwnerReworkRequirements) > 0 {
+		b.WriteString("Owner's rework requirements (binding within the approved files, newest correction takes precedence):\n")
+		for _, requirement := range bc.OwnerReworkRequirements {
+			fmt.Fprintf(&b, "- %s\n", requirement)
+		}
+		b.WriteString("Update the implementation and tests to cover each applicable correction. If an approved check conflicts with a correction, report it.\n")
+	}
 	if t.OpenScope {
 		b.WriteString("You may change any file of the project and add new ones, except MARSHAL's state folder and agent instruction, tool, hook, CI and environment configuration files (such as CLAUDE.md, AGENTS.md, .claude, .github, .mcp.json, .vscode, .githooks, .envrc, .env), at the top level or in any folder. A change to one of those gets your work returned.\n")
 	} else if len(t.Files) > 0 {

@@ -107,3 +107,51 @@ func TestBoardStartupShowsLastFinishedRun(t *testing.T) {
 		t.Fatalf("active run hidden by history: %+v", f)
 	}
 }
+
+func TestManualBoardShowsOlderRunsAndTheirCounts(t *testing.T) {
+	ctx := t.Context()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "board.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.InitProject(ctx, model.Project{ID: "demo", Repository: "example/repo", DefaultBranch: "main", PackVersion: "v1"}); err != nil {
+		t.Fatal(err)
+	}
+	settings := marshal.DefaultSettings()
+	settings.WorkMode = marshal.WorkModeManual
+	old := marshal.Run{State: marshal.Reviewing, PlanID: "old-plan", PlanVersion: 1, Settings: settings, Tasks: []marshal.Task{{PlanTaskID: "order-1", Title: "Slugify", State: marshal.Accepted}}}
+	latest := marshal.Run{State: marshal.Closed, PlanID: "new-plan", PlanVersion: 1, Settings: settings, Tasks: []marshal.Task{{PlanTaskID: "order-2", Title: "Truncate", State: marshal.Merged}}}
+	if _, err := st.SetMarshalRun(ctx, "demo", "RUN-old", old, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SetMarshalRun(ctx, "demo", "RUN-new", latest, 0); err != nil {
+		t.Fatal(err)
+	}
+	w := activeGoalBoardWorkspace(t, st, "fresh-session")
+	defer w.Close()
+	w.setMarshalPanel(newMarshalPanel("RUN-new", "codex", latest, ""))
+	w.refreshActiveGoal(ctx)
+	b := w.webBoardFrame()
+	if len(b.Tasks) != 2 || !strings.Contains(b.Tasks[1].Title, "RUN-old") || b.Plan.Total != 2 || b.Plan.Done != 1 {
+		t.Fatalf("Board tasks=%+v plan=%+v", b.Tasks, b.Plan)
+	}
+	old.Tasks[0].State = marshal.Merged
+	old.State = marshal.Closed
+	if _, err := st.SetMarshalRun(ctx, "demo", "RUN-old", old, 1); err != nil {
+		t.Fatal(err)
+	}
+	w.setMarshalPanel(nil)
+	w.refreshActiveGoal(ctx)
+	b = w.webBoardFrame()
+	w.refreshPlan(ctx)
+	if tasks := w.paintPlanState().Snap.Overview.Tasks; len(tasks) != 2 || tasks[1].ID != "RUN-old/order-1" {
+		t.Fatalf("Plan view omitted the earlier task: %+v", tasks)
+	}
+	if !b.LastRun || len(b.Tasks) != 2 || b.Plan.Done != 2 || b.Plan.Total != 2 {
+		t.Fatalf("history tasks=%+v plan=%+v last=%v", b.Tasks, b.Plan, b.LastRun)
+	}
+}

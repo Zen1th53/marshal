@@ -95,6 +95,21 @@ func TestManualBuiltAlreadyChatBuild(t *testing.T) {
 		t.Fatalf("after the second build: state %s returns %v dispatched %d/%d, %v", snap.Tasks[0].State, snap.Tasks[0].ReturnsByAgent, dispatched(), before, err)
 	}
 
+	if _, err := w.manualRunCommand(ctx, "accept-unreviewed", []string{result.TaskID}); err != nil {
+		t.Fatal(err)
+	}
+	returnTask, err := w.manualChatStage("return", result.TaskID, "Use the revised format")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reply, err := returnTask(ctx); err != nil || !strings.Contains(reply, "was returned") {
+		t.Fatalf("chat return of an accepted hand-in = %q, %v", reply, err)
+	}
+	snap, err = service.Snapshot(ctx, result.RunID)
+	if err != nil || snap.Tasks[0].State != marshal.Returned || len(snap.Tasks[0].OwnerReworkRequirements) != 1 {
+		t.Fatalf("after chat return: tasks=%+v, %v", snap.Tasks, err)
+	}
+
 	if reply := run("again"); strings.Contains(reply, "already built") {
 		t.Fatalf("build again reply = %q", reply)
 	}

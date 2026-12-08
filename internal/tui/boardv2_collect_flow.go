@@ -29,6 +29,17 @@ func (w *Workspace) collectV2Flow(b *vm.Board) {
 	b.Plan = flowPlan(in)
 	b.Lanes = flowLanes(in)
 	b.Tasks = flowTasks(in)
+	for _, saved := range in.otherManualRuns() {
+		p := saved.panel
+		other := flowIn{now: in.now, hasRun: true, run: p.run}
+		other.v.board = p.Board
+		for _, task := range flowTasks(other) {
+			task.ID = p.RunID + "/" + task.ID
+			task.Title += " (" + p.RunID + ")"
+			b.Tasks = append(b.Tasks, task)
+		}
+	}
+
 	b.Waiting = runWaiting(in)
 	b.Approvals = flowApprovals(in)
 	b.Inbox = flowInbox(in)
@@ -41,6 +52,9 @@ func (w *Workspace) collectV2Flow(b *vm.Board) {
 func (w *Workspace) flowInputs() flowIn {
 	state := w.GetUIState()
 	in := flowIn{now: boardNow(), version: w.buildVersion(), project: filepath.Base(w.providerRoot())}
+	if runs := w.manualRunHistory.Load(); runs != nil {
+		in.manualRuns = *runs
+	}
 	in.chatStartFailed = w.marshalMCPLaunchFailure() != ""
 	p := state.Marshal
 	in.hasRun = p != nil
