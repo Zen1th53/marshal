@@ -304,7 +304,7 @@ func TestManualOrderDefaultScopeLeavesToolConfigurationOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, f := range files {
-		if manualOrderUnnamedOnly(f) {
+		if marshal.UnnamedOrderOnly(f) {
 			t.Fatalf("default scope takes %q", f)
 		}
 	}

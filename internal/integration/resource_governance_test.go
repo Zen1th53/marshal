@@ -11,6 +11,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/worker"
+	"github.com/Zen1th53/marshal/internal/worktree"
 )
 
 type hangingAdapter struct {
@@ -140,7 +141,7 @@ func TestWorktreeDirectorySizeCalculation(t *testing.T) {
 	_ = os.WriteFile(file1, []byte("hello"), 0o600)
 	_ = os.WriteFile(file2, []byte("world!"), 0o600)
 
-	total, err := app.CalculateDirectorySize(dir)
+	total, err := worktree.CalculateDirectorySize(dir)
 	if err != nil {
 		t.Fatal(err)
 	}

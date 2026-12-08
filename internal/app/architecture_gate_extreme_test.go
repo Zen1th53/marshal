@@ -53,7 +53,7 @@ func TestHandInWarnsOnUnreadableArchitecture(t *testing.T) {
 		t.Fatalf("conforming hand-in refused: %v", err)
 	}
 	corruptAcceptedArchitecture(t, r)
-	if err := s.architectureDeliveryGate(t.Context(), marshal.Run{BaseCommit: head}, head); err == nil || !strings.Contains(err.Error(), "cannot be read") {
+	if _, err := s.architectureDeliveryGateEdition(t.Context(), marshal.Run{BaseCommit: head}, head); err == nil || !strings.Contains(err.Error(), "cannot be read") {
 		t.Fatalf("unreadable architecture allowed delivery: %v", err)
 	}
 	if err := autoHandIn(t, s, task, handIn); err == nil {
@@ -392,15 +392,15 @@ func TestDeliveryGateStopsDriftedAutoDelivery(t *testing.T) {
 	gitTest(t, dir, "merge", "-q", "--no-edit", run.Tasks[0].ResultCommit)
 	gitTest(t, dir, "merge", "-q", "--no-edit", run.Tasks[1].ResultCommit)
 	head := gitTest(t, dir, "rev-parse", "HEAD")
-	err := s.architectureDeliveryGate(t.Context(), run, head)
+	_, err := s.architectureDeliveryGateEdition(t.Context(), run, head)
 	var stop *DeliveryStopError
 	if !errors.As(err, &stop) || !strings.Contains(stop.Reason, "part store uses part api") {
 		t.Fatalf("drifted delivery: %v", err)
 	}
-	if err := s.architectureDeliveryGate(t.Context(), manualRun(), head); err != nil {
+	if _, err := s.architectureDeliveryGateEdition(t.Context(), manualRun(), head); err != nil {
 		t.Fatalf("Manual delivery blocked: %v", err)
 	}
-	if err := s.architectureDeliveryGate(t.Context(), run, run.Tasks[0].ResultCommit); err != nil {
+	if _, err := s.architectureDeliveryGateEdition(t.Context(), run, run.Tasks[0].ResultCommit); err != nil {
 		t.Fatalf("clean delivery blocked: %v", err)
 	}
 }

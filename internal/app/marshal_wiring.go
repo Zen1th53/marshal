@@ -251,25 +251,6 @@ func installedMarshalProviders() []string {
 	return out
 }
 
-// roleProvider picks the provider for a role: the first installed one not in
-// avoid, or failing that the first of avoid, which is the Marshal's own
-// provider and so known to run here. Either way the role gets a fresh session.
-func roleProvider(installed []string, avoid ...string) string {
-	for _, candidate := range installed {
-		taken := false
-		for _, a := range avoid {
-			taken = taken || strings.EqualFold(candidate, a)
-		}
-		if !taken {
-			return candidate
-		}
-	}
-	if len(avoid) > 0 {
-		return avoid[0]
-	}
-	return ""
-}
-
 // pickIndependentProvider chooses the provider for an independent reviewer or
 // verifier. A provider that differs from every worker is always preferred,
 // and among those one that also differs from the Marshal's own (extra). Only

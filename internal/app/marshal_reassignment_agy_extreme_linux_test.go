@@ -25,13 +25,13 @@ func TestGovernedAGYCountsForReassignment(t *testing.T) {
 			delete(service.GovernedDrivers, name)
 		}
 	}
-	if got := service.otherWorker("codex", marshal.Governed); got != "agy" {
+	if got := service.otherWorkerFor(context.Background(), marshal.DefaultSettings(), "codex", marshal.Governed); got != "agy" {
 		t.Fatalf("governed AGY replacement=%q", got)
 	}
-	if got := service.otherWorker("agy", marshal.Governed); got != "" {
+	if got := service.otherWorkerFor(context.Background(), marshal.DefaultSettings(), "agy", marshal.Governed); got != "" {
 		t.Fatalf("same AGY worker was reassigned to itself: %q", got)
 	}
-	if got := service.otherWorker("antigravity", marshal.Governed); got != "" {
+	if got := service.otherWorkerFor(context.Background(), marshal.DefaultSettings(), "antigravity", marshal.Governed); got != "" {
 		t.Fatalf("AGY alias was reassigned to itself: %q", got)
 	}
 }

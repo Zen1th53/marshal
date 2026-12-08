@@ -69,7 +69,7 @@ func TestPlanPackTravelsFromChatToWorkerBrief(t *testing.T) {
 	if marshalApprovalDigest(p.ApprovalScopeDigest, without) == run.ApprovalScopeDigest {
 		t.Fatal("the approval digest does not bind the pack")
 	}
-	bc, err := s.briefContext(ctx, "run", run, run.Tasks[0])
+	bc, err := s.briefContextFromTask(ctx, "run", run, run.Tasks[0], false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestApprovalUsesProposalTimeSQLitePack(t *testing.T) {
 	if err != nil || stored == nil || stored.Digest != pack.Digest || stored.Tasks["a"] != "note" {
 		t.Fatalf("filesystem edit changed the canonical SQLite pack: %+v %v", stored, err)
 	}
-	bc, err := s.briefContext(ctx, "run", run, run.Tasks[0])
+	bc, err := s.briefContextFromTask(ctx, "run", run, run.Tasks[0], false)
 	if err != nil || bc.Note != "note" {
 		t.Fatalf("dispatch context did not use the approved SQLite pack: %+v %v", bc, err)
 	}
@@ -160,7 +160,7 @@ func TestPostApprovalPlanFileEditDoesNotChangeApprovedPack(t *testing.T) {
 	if current.ApprovalScopeDigest != approved.ApprovalScopeDigest || current.Pack == nil || current.Pack.Digest != pack.Digest || current.Pack.Tasks["a"] != "approved task note" {
 		t.Fatalf("post-approval file edits changed the approved SQLite revision: %+v", current)
 	}
-	bc, err := s.briefContext(ctx, "run", current, current.Tasks[0])
+	bc, err := s.briefContextFromTask(ctx, "run", current, current.Tasks[0], false)
 	if err != nil || bc.Note != "approved task note" || bc.Requirements != pack.Requirements {
 		t.Fatalf("dispatch read the edited plan files: %+v %v", bc, err)
 	}

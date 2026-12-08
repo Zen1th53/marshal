@@ -394,7 +394,7 @@ func TestMarshalBriefContextRecallsProjectMemoryWithProvenanceAndExcludesSharedC
 
 	s.workerRecall = NewMemoryService(s.Store).Recall
 	run.Tasks[0].Title = "Architecture Decision"
-	bc, err := s.briefContext(ctx, "run", run, run.Tasks[0])
+	bc, err := s.briefContextFromTask(ctx, "run", run, run.Tasks[0], false)
 	if err != nil {
 		t.Fatalf("briefContext: %v", err)
 	}
@@ -623,10 +623,10 @@ func TestMarshalReassignmentCannotUseNativeDriverForGovernedTask(t *testing.T) {
 
 func TestMarshalReassignmentSkipsAliasesAndKeepsNativeMode(t *testing.T) {
 	s := &MarshalService{Drivers: map[string]driver.Driver{"agy": driver.Agy(""), "codex": driver.Codex("")}, GovernedDrivers: map[string]driver.Driver{"claude": driver.Governed{}, "claude-code": driver.Governed{}, "codex": driver.Governed{}}}
-	if got := s.otherWorker("claude", marshal.Governed); got != "codex" {
+	if got := s.otherWorkerFor(context.Background(), marshal.DefaultSettings(), "claude", marshal.Governed); got != "codex" {
 		t.Fatalf("reassigned to same provider alias: %s", got)
 	}
-	if got := s.otherWorker("codex", marshal.Native); got != "agy" {
+	if got := s.otherWorkerFor(context.Background(), marshal.DefaultSettings(), "codex", marshal.Native); got != "agy" {
 		t.Fatalf("native reassignment = %s", got)
 	}
 }
@@ -637,7 +637,7 @@ func TestMarshalReassignmentPrefersVerifiedWorker(t *testing.T) {
 	s, _ := marshalFixture(t, 1)
 	s.GovernedDrivers = map[string]driver.Driver{"agy": driver.Governed{}, "claude": driver.Governed{}, "codex": driver.Governed{}}
 	s.InstalledVersion = func(context.Context, string) string { return "1.0.0" }
-	if got := s.otherWorker("claude", marshal.Governed); got != "agy" {
+	if got := s.otherWorkerFor(context.Background(), marshal.DefaultSettings(), "claude", marshal.Governed); got != "agy" {
 		t.Fatalf("without verified harnesses the order changed: %s", got)
 	}
 	profile := model.HarnessProfile{Harness: marshalHarnessName("codex"), InstalledVersion: "1.0.0", SupportedModels: []string{"m"}, DefaultModel: "m", ProbeEvidenceID: "fixture", ProbedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(time.Hour)}
@@ -647,7 +647,7 @@ func TestMarshalReassignmentPrefersVerifiedWorker(t *testing.T) {
 	if g := s.workerGovernance(t.Context(), "codex"); !g.Governed() {
 		t.Fatalf("fixture profile not governed: %+v", g)
 	}
-	if got := s.otherWorker("claude", marshal.Governed); got != "codex" {
+	if got := s.otherWorkerFor(context.Background(), marshal.DefaultSettings(), "claude", marshal.Governed); got != "codex" {
 		t.Fatalf("reassigned to an unverified worker: %s", got)
 	}
 }

@@ -97,24 +97,6 @@ func (r *Runtime) Execution() *ExecutionService {
 	return r.execService
 }
 
-// NewExecutionServiceWithEngine creates an ExecutionService with a specific preconfigured engine.
-func NewExecutionServiceWithEngine(r *Runtime, engine *execution.Engine) *ExecutionService {
-	if service, handled := privatePreconfiguredExecutionService(r, engine); handled {
-		return service
-	}
-	service := &ExecutionService{
-		runtime: r,
-		engine:  engine,
-		now:     func() time.Time { return time.Now().UTC() },
-	}
-	if r != nil && engine != nil {
-		for _, harness := range runtimeProcess05Harnesses(r) {
-			engine.RegisterHarness(harness)
-		}
-	}
-	return service
-}
-
 // Engine returns the underlying execution engine.
 func (s *ExecutionService) Engine() *execution.Engine {
 	s.mu.RLock()

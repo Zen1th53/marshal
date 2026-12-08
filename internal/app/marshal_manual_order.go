@@ -348,10 +348,6 @@ func manualOrderScope(ctx context.Context, repo string) ([]string, error) {
 	return files, nil
 }
 
-// manualOrderUnnamedOnly reports top-level names an order given without
-// files never takes (marshal.UnnamedOrderOnly). An order may still name them.
-func manualOrderUnnamedOnly(name string) bool { return marshal.UnnamedOrderOnly(name) }
-
 // manualOrderWorker prefers the Marshal's own provider, then the first wired
 // worker in the usual provider order.
 func manualOrderWorker(s *MarshalService) (string, []string) {

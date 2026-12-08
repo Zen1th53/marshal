@@ -357,7 +357,7 @@ func TestAutoMergePublishesDuringArchitectureRevision(t *testing.T) {
 	}
 	head := gitTest(t, s.Repository, "rev-parse", integrationBranch("run-arch", run))
 	var stop *DeliveryStopError
-	if err := s.architectureDeliveryGate(t.Context(), run, head); !errors.As(err, &stop) {
+	if _, err := s.architectureDeliveryGateEdition(t.Context(), run, head); !errors.As(err, &stop) {
 		t.Fatalf("delivery did not recheck the latest architecture: %v", err)
 	}
 }

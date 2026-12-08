@@ -34,7 +34,7 @@ func TestUnreadableImportsWarnAtHandInAndBlockDelivery(t *testing.T) {
 	if outcome, err := s.architectureHandInForRun(t.Context(), marshal.Run{}, task, handIn); err != nil || outcome.Policy != marshal.ConformanceWarn || len(outcome.Findings) == 0 {
 		t.Fatalf("Auto hand-in was not advisory: %+v %v", outcome, err)
 	}
-	if err := s.architectureDeliveryGate(t.Context(), marshal.Run{BaseCommit: base}, head); err == nil {
+	if _, err := s.architectureDeliveryGateEdition(t.Context(), marshal.Run{BaseCommit: base}, head); err == nil {
 		t.Fatal("Auto delivered with unreadable imports")
 	}
 	outcome, err := s.architectureHandInForRun(t.Context(), manualRun(), task, handIn)
