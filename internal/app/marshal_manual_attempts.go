@@ -342,11 +342,44 @@ func (s *MarshalService) recoverManualAttempts(ctx context.Context) error {
 				return errors.Join(err, readErr)
 			}
 		}
-		if err := s.Store.FinishManualAttempt(ctx, s.ProjectID, a.RequestID, "interrupted", time.Now()); err != nil {
+		if err := s.Store.FinishManualAttempt(ctx, s.ProjectID, a.RequestID, s.settledManualOutcome(ctx, a), time.Now()); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// settledManualOutcome is the outcome to record for an attempt whose owner
+// process is gone, after its effects were reconciled. A build whose hand-in
+// was recorded before the process died, or a review whose verdict was stored,
+// finished: calling it interrupted would leave the Board showing a step that
+// ended as one still waiting. Anything else was interrupted.
+func (s *MarshalService) settledManualOutcome(ctx context.Context, a marshal.ManualAttempt) string {
+	run, err := s.Snapshot(ctx, a.RunID)
+	if err != nil {
+		return "interrupted"
+	}
+	i := taskIndex(run, a.TaskID)
+	if i < 0 {
+		return "interrupted"
+	}
+	t := run.Tasks[i]
+	switch a.Stage {
+	case "build":
+		switch t.State {
+		case marshal.HandedIn, marshal.Accepted, marshal.Merged:
+			if t.ResultCommit != "" {
+				return "completed"
+			}
+		}
+	case "review":
+		if review, err := s.Store.GetMarshalReview(ctx, a.RunID, a.TaskID, MarshalReviewAttempt(t)); err == nil {
+			if outcome := ManualReviewOutcome(review.Value.Verdict, t.State); outcome != "" {
+				return outcome
+			}
+		}
+	}
+	return "interrupted"
 }
 
 func manualAttemptStage(stage string) string {

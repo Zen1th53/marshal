@@ -660,6 +660,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		p = &MarshalPanel{}
 	}
 	b := p.Board
+	b.ManualReviewing = w.runningManualReviews(p)
 	// The inbox is read live: requests arrive between projections and the
 	// permission queue repaints for each one.
 	items := w.boardInbox()

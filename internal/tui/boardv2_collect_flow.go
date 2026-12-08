@@ -81,6 +81,7 @@ func (w *Workspace) flowInputs() flowIn {
 		in.run.State = p.State
 	}
 	v := w.stopVisual(p)
+	v.board.ManualReviewing = w.runningManualReviews(p)
 	v.now = in.now
 	v.board.Inbox = w.boardInbox()
 	v.gates = w.ownerGates(p)

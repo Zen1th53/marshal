@@ -93,6 +93,11 @@ type Board struct {
 	Lanes    []Lane         // snapshot workers, event usage
 	Inbox    []InboxItem    // snapshot; typed gates first, then arrival
 	Activity []ActivityLine // events; newest first, at most maxActivity
+	// ManualReviewing is set in Manual mode, read fresh for each paint: the
+	// tasks whose review is running right now. A handed-in task that only
+	// awaits the owner's merge is not in it. Nil outside Manual, where every
+	// task in review counts.
+	ManualReviewing map[string]bool
 	// Stale is set by the caller when the store could not be read, so the
 	// last projection stays on screen with a notice. Project and Tail clear it.
 	Stale bool

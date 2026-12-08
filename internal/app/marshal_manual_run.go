@@ -362,7 +362,7 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		}
 		next := fmt.Sprintf("Next: review it (%s).", manualNext("review", taskID))
 		if marshal.ManualSafeguardsOptional {
-			next = fmt.Sprintf("To put it on your branch, merge it (%s); a review first is optional (%s).", manualNext("merge", taskID), manualNext("review", taskID))
+			next = fmt.Sprintf("To %s (%s); a review first is optional (%s).", manualMergeEffect(run, taskID), manualNext("merge", taskID), manualNext("review", taskID))
 		}
 		if !changeTask {
 			return fmt.Sprintf("Build finished: %s handed in%s. %s", taskID, details, next), nil
@@ -532,6 +532,9 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 				next = " All remaining tasks are merged into the run branch. Verify the result with /marshal check"
 			}
 			next += "."
+		}
+		if next == "" && standaloneManualRun(after) && marshal.ManualSafeguardsOptional {
+			next = s.manualIntegratedWhere(ctx, after)
 		}
 		return integrated + next, nil
 	case "check":
