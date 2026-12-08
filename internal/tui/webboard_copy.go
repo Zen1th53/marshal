@@ -26,11 +26,7 @@ func (w *Workspace) marshalWebCopy() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	write := webLinkCopy
-	if write == nil {
-		write = copyToClipboard
-	}
-	sure, err := write(w, url)
+	sure, err := w.copyBoardLink(url)
 	if err != nil {
 		// Shown as /marshal web shows it with no display: the link and
 		// what it can do.
@@ -40,6 +36,13 @@ func (w *Workspace) marshalWebCopy() (string, error) {
 		return "Sent a new Web Board link to your terminal's clipboard. If paste finds nothing, run /marshal web to see it (in tmux, set-clipboard must be on).", nil
 	}
 	return "Copied a new Web Board link to the clipboard. Paste it in a browser on this computer; it works once and can act for you, so keep it private.", nil
+}
+
+func (w *Workspace) copyBoardLink(link string) (bool, error) {
+	if webLinkCopy != nil {
+		return webLinkCopy(w, link)
+	}
+	return copyToClipboard(w, link)
 }
 
 // copyToClipboard writes text with pbcopy on macOS, and as OSC 52 to the

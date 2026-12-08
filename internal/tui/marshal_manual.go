@@ -519,6 +519,9 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 	stopProgress := w.trackManualBuild(m, service, id, provider, stage, task)
 	reply, err := w.runtime.ManualRunStage(app.WithManualAttemptObserver(runCtx, w.requestRepaint), service, id, revision, stage, task)
 	stopProgress()
+	if app.IsManualAttemptStopped(err) {
+		reply, err = "Manual "+strings.TrimSuffix(stage, ".skip-tests")+" stopped.", nil
+	}
 	if manualBuildStage(stage) {
 		reply = w.redactedLabel(reply)
 		if err != nil {

@@ -120,6 +120,7 @@ func (w *Workspace) closeTypedFocus() {
 // what a deliberate Enter does.
 type keyAsk struct {
 	arm    keyArm
+	fromY  bool
 	label  string
 	act    func()
 	prompt string
@@ -555,8 +556,24 @@ func (w *Workspace) askKeyStep(event KeyEvent, label string, act func()) {
 		label = "do the step From you names"
 	}
 	prompt := keyStepAsk(label)
-	w.typing.ask = &keyAsk{arm: keyArm{armed: true, at: event.At.Add(keySettle), keys: w.typing.keys}, label: label, act: act, prompt: prompt}
+	fromY := isRune(event, 'y')
+	if fromY {
+		prompt = strings.Replace(prompt, "any other key: nothing is done", "y keeps waiting · other keys cancel", 1)
+	}
+	w.typing.ask = &keyAsk{arm: keyArm{armed: true, at: event.At.Add(keySettle), keys: w.typing.keys}, fromY: fromY, label: label, act: act, prompt: prompt}
 	w.setOutput(prompt, false)
+}
+
+// ignoreRepeatedYes keeps the original confirmation and its time guard.
+func (w *Workspace) ignoreRepeatedYes(event KeyEvent) bool {
+	ask := w.typing.ask
+	if ask == nil || !ask.fromY || !isRune(event, 'y') {
+		return false
+	}
+	if w.typing.keys-ask.arm.keys == 1 {
+		ask.arm.keys++
+	}
+	return true
 }
 
 // keyStepAsk is the question before the step label names. The key comes

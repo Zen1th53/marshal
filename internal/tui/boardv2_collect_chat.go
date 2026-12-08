@@ -6,6 +6,8 @@ import (
 	"github.com/Zen1th53/marshal/internal/board/vm"
 )
 
+const chatCheckingBinding = "checking binding"
+
 // collectV2Chat fills the Marshal chat state (Chat, Requests, Marshal.ChatBound/InputClear/InputKnown) of the Board v2 view model. A field left at its zero
 // value renders as "not known yet".
 //
@@ -23,7 +25,10 @@ func (w *Workspace) collectV2Chat(b *vm.Board) {
 	w.tmuxMu.Unlock()
 	_, native := w.nativeChatDecisionTarget()
 	live := state == "working" || pane == "" && native
-	bound := live && w.boardChatAuthorityBound()
+	bound, bindingKnown := false, true
+	if live {
+		bound, bindingKnown = w.boardChatAuthorityBound()
+	}
 
 	inputClear, inputKnown := false, false
 	if pane != "" {
@@ -36,7 +41,7 @@ func (w *Workspace) collectV2Chat(b *vm.Board) {
 	c := &w.chatBinding
 	c.mu.Lock()
 	chat := vm.Chat{Bound: bound, Restarts: c.restarts, ReboundAt: c.reboundAt, Resent: c.resent, InputClear: inputClear, InputKnown: inputKnown, Answered: c.answered}
-	restarting := state == "restarting" || c.restarts > 0 && c.restartAt.After(c.reboundAt) && !bound
+	restarting := state == "restarting" || c.restarts > 0 && c.restartAt.After(c.reboundAt) && bindingKnown && !bound
 	chat.Error = c.failure
 	blocked := c.blocked
 	requests := make([]vm.Request, 0, len(c.requests))
@@ -59,6 +64,8 @@ func (w *Workspace) collectV2Chat(b *vm.Board) {
 		chat.Stage = ""
 	case !live:
 		chat.Stage = "starting"
+	case !bindingKnown:
+		chat.Stage = chatCheckingBinding
 	case blocked == chatQueuedUnsent:
 		chat.Stage = "sending"
 	case blocked == chatQueuedOwnerInput:

@@ -244,6 +244,12 @@ func TestBoardYesAsksBeforeItsStep(t *testing.T) {
 	c.advance(at)
 	w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'y', At: at})
 	c.advance(at.Add(2 * time.Second))
+	pending := w.typing.ask
+	w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'y', At: c.now})
+	if w.typing.ask == nil || w.typing.ask != pending || log.String() != "" {
+		t.Fatalf("repeating y changed the confirmation or acted: %q", log.String())
+	}
+	c.advance(c.now.Add(2 * time.Second))
 	w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter, At: c.now})
 	// The step is the edition's: merge in the default edition, review in
 	// the governed one.

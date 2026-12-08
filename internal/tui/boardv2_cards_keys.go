@@ -2,8 +2,6 @@ package tui
 
 import (
 	"context"
-	"encoding/base64"
-	"fmt"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
@@ -351,35 +349,21 @@ func (w *Workspace) stopPausedRun(ctx context.Context) {
 	w.memoryAnswer("Stopped. The run and its work are kept; /marshal resume continues it.", false)
 }
 
-// v2ClipboardWrite is the seam the copy key writes through; nil writes an
-// OSC 52 sequence to the terminal, which a local terminal (and tmux with
-// set-clipboard on) puts on the clipboard, even over SSH.
-var v2ClipboardWrite func(w *Workspace, text string) bool
-
 // copyCardLink puts the review link on the clipboard.
 func (w *Workspace) copyCardLink(link string) {
 	if link == "" {
 		w.memoryAnswer("No review link yet: a opens the architecture and makes one.", false)
 		return
 	}
-	write := v2ClipboardWrite
-	if write == nil {
-		write = func(w *Workspace, text string) bool {
-			if w.terminal == nil || w.terminal.out == nil || !w.terminal.IsTerminal() {
-				return false
-			}
-			_, err := fmt.Fprintf(w.terminal.out, "\x1b]52;c;%s\x07", base64.StdEncoding.EncodeToString([]byte(text)))
-			return err == nil
-		}
+	sure, err := w.copyBoardLink(link)
+	switch {
+	case err != nil:
+		w.memoryAnswer("Could not reach the clipboard. Copy the link from the architecture card.", false)
+	case sure:
+		w.memoryAnswer("Copied the review link to the clipboard.", false)
+	default:
+		w.memoryAnswer("Sent the review link to your terminal's clipboard. If paste finds nothing, copy the link from the architecture card.", false)
 	}
-	if !write(w, link) {
-		w.memoryAnswer("Could not reach the clipboard here; the link is on the card.", true)
-		return
-	}
-	// OSC 52 has no reply: the terminal may drop it (inside tmux it needs
-	// set-clipboard on), so the message says what was done, not that the
-	// clipboard holds the link.
-	w.memoryAnswer("Sent the review link to your terminal's clipboard. If paste finds nothing, copy it from the card (in tmux, set-clipboard must be on).", false)
 }
 
 func isRune(event KeyEvent, r rune) bool { return event.Type == KeyRune && event.Rune == r }

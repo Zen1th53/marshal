@@ -758,16 +758,6 @@ func (w *Workspace) liveProposalLaunchID(nativeOnly bool) string {
 	return w.liveProposalLaunchIDLocked(nativeOnly)
 }
 
-func (w *Workspace) boardProposalLaunchID() string {
-	// A draft submission can recheck the tree under the lease lock. Board
-	// reads can wait for the next refresh without delaying terminal input.
-	if !w.proposalMCP.mu.TryLock() {
-		return ""
-	}
-	defer w.proposalMCP.mu.Unlock()
-	return w.liveProposalLaunchIDLocked(false)
-}
-
 func (w *Workspace) liveProposalLaunchIDLocked(nativeOnly bool) string {
 	l := w.proposalMCP.active
 	if l != nil && (!nativeOnly || l.native) && w.validateProposalLease(l) == nil {

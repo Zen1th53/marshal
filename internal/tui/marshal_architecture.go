@@ -29,6 +29,17 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 			return "", app.ErrManualStageRequiresOwner
 		}
 		if contractDigest == "" {
+			if strings.TrimSpace(goal) == "" && architectureBrowserWanted(ctx, occurrence) {
+				if _, digest := w.runtime.AcceptedArchitecture(ctx); digest != "" {
+					_, goalErr := w.manualGoal(ctx)
+					if errors.Is(goalErr, model.ErrGoalNotFound) {
+						return w.openAcceptedArchitecture(ctx, digest)
+					}
+					if goalErr != nil {
+						return "", goalErr
+					}
+				}
+			}
 			return w.manualPlanningCommand(ctx, "architecture", goal, nil)
 		}
 	}
@@ -175,6 +186,7 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 		m.architectureOccurrences = nil
 		if session != nil {
 			m.architecture = session
+			m.manualArchitectureGoal = model.GoalContract{}
 		}
 		m.mu.Unlock()
 		// Publish the review before the browser can ask the Board for it.
@@ -261,6 +273,43 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 		return "Marshal is preparing the architecture review. " + architectureReadyNote, nil
 	}
 	return "Marshal is preparing a view-only architecture diagram; it opens in your browser when ready.", nil
+}
+
+func (w *Workspace) openAcceptedArchitecture(ctx context.Context, digest string) (string, error) {
+	m := w.marshalSession()
+	m.mu.Lock()
+	old := m.architecture
+	if old != nil && (m.manualArchitectureGoal.ID != "" || old.SourceContractDigest == digest) {
+		// The finished goal's view or the now-accepted review may still
+		// hold the lease needed for the read-only map.
+		m.architecture, m.manualArchitecture = nil, nil
+		m.manualArchitectureGoal = model.GoalContract{}
+	} else {
+		old = nil
+	}
+	open := m.architectureBrowser
+	m.mu.Unlock()
+	if err := old.Close(); err != nil {
+		return "", err
+	}
+	if err := webTeamParts.openReview(w.workers.context(), w, digest); err != nil {
+		return "", err
+	}
+	link, readOnly, live := w.webArchitectureReview()
+	if !live || !readOnly {
+		return "", errors.New("the accepted architecture view is no longer available")
+	}
+	target, err := w.architectureBoardTarget(link)
+	if err != nil {
+		return "", err
+	}
+	if open == nil {
+		open = openArchitectureBrowser
+	}
+	if err := openArchitectureBoardTarget(ctx, open, target); err != nil {
+		return "Could not open your browser. Open the Web Board with /marshal web and choose Architecture.", nil
+	}
+	return "Opened the accepted architecture in the Web Board, read only.", nil
 }
 
 // architectureReadyNote says where a review prepared without a browser is:

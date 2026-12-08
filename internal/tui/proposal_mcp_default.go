@@ -40,7 +40,7 @@ func (w *Workspace) revokeNativeProposalMCP(*briefingDir)   {}
 // the binding.
 func (w *Workspace) chatAuthorityBound() bool { return true }
 
-func (w *Workspace) boardChatAuthorityBound() bool { return true }
+func (w *Workspace) boardChatAuthorityBound() (bound, known bool) { return true, true }
 
 func (w *Workspace) keepNativeChatForHost() bool { return false }
 

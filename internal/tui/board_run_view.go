@@ -847,6 +847,8 @@ func (v boardVisual) chatLine(c vm.Chat, now time.Time) pageLine {
 	bound := v.fg("dim", v.uniOr("○", ".")+" not bound")
 	if c.Bound {
 		bound = v.fg("done", v.uniOr("●", "*")) + " bound"
+	} else if c.Stage == chatCheckingBinding {
+		bound = ""
 	}
 	input := ""
 	if c.InputKnown {

@@ -163,17 +163,30 @@ func TestArchitectureCardLinkCachesUntilTheGateOrBoardChanges(t *testing.T) {
 	if got := w.architectureCardLink(g); got != first {
 		t.Fatal("repainting a spent card link minted a new one")
 	}
-	write := v2ClipboardWrite
-	t.Cleanup(func() { v2ClipboardWrite = write })
+	write := webLinkCopy
+	t.Cleanup(func() { webLinkCopy = write })
 	var copied string
-	v2ClipboardWrite = func(_ *Workspace, text string) bool { copied = text; return true }
+	webLinkCopy = func(_ *Workspace, text string) (bool, error) { copied = text; return true, nil }
 	if !w.handleV2DecisionKey(runeKey('c'), w.architectureDecision(g, time.Now())) || copied == first {
 		t.Fatalf("c did not copy a fresh link: %q", copied)
 	}
 	assertArchitectureBoardTarget(t, copied, architectureReviewFixtureURL)
+	if out := quitAnswer(w); out != "Copied the review link to the clipboard." {
+		t.Fatalf("confirmed clipboard write: %q", out)
+	}
 	second := w.architectureCardLink(g)
 	if second == "" || second == first {
 		t.Fatal("the owner action did not invalidate the card link")
+	}
+	webLinkCopy = func(_ *Workspace, link string) (bool, error) { return false, errors.New(link) }
+	w.handleV2DecisionKey(runeKey('c'), w.architectureDecision(g, time.Now()))
+	if out := w.GetUIState(); out.LastOutputIsError || out.LastOutput != "Could not reach the clipboard. Copy the link from the architecture card." {
+		t.Fatal("clipboard failure did not point to the card in plain text")
+	}
+	for _, note := range w.noteList() {
+		if webLink.MatchString(note.Text) {
+			t.Fatal("the link leaked to Activity")
+		}
 	}
 	g.key = "architecture-2"
 	third := w.architectureCardLink(g)
@@ -304,11 +317,11 @@ func TestHostedArchitectureFragmentStaysInBrowserHandoff(t *testing.T) {
 			t.Fatal("the hosted review address escaped the browser handoff")
 		}
 	}
-	old := v2ClipboardWrite
-	t.Cleanup(func() { v2ClipboardWrite = old })
-	v2ClipboardWrite = func(*Workspace, string) bool {
+	old := webLinkCopy
+	t.Cleanup(func() { webLinkCopy = old })
+	webLinkCopy = func(*Workspace, string) (bool, error) {
 		t.Fatal("the hosted handoff reached the terminal clipboard writer")
-		return false
+		return false, nil
 	}
 	w.handleV2DecisionKey(runeKey('c'), v2Decision{kind: decisionArchitecture, gate: ownerGate{kind: decisionArchitecture}})
 	if !strings.Contains(quitAnswer(w), "Press a") {
