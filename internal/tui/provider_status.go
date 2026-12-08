@@ -29,28 +29,6 @@ type ProviderStatusReader interface {
 	ProviderStatuses(ctx context.Context) ([]ProviderStatusObservation, error)
 }
 
-// EntitlementRequestObservation represents the persisted local entitlement request state.
-// Local attempt ID and observed server ID are kept distinct; an old status-only
-// server response gets server-ID UNKNOWN, never a fabricated ID.
-type EntitlementRequestObservation struct {
-	LocalAttemptID  string    `json:"local_attempt_id"`
-	ServerRequestID string    `json:"server_request_id,omitempty"`
-	HasServerID     bool      `json:"has_server_id"`
-	State           string    `json:"state"`
-	RequestedAt     time.Time `json:"requested_at"`
-	UpdatedAt       time.Time `json:"updated_at,omitempty"`
-	Error           string    `json:"error,omitempty"`
-	Endpoint        string    `json:"endpoint,omitempty"`
-	InstallationID  string    `json:"installation_id,omitempty"`
-	SessionID       string    `json:"session_id,omitempty"`
-	Recorded        bool      `json:"recorded"`
-}
-
-// EntitlementRequestReader is an optional reader that reads persisted entitlement requests.
-type EntitlementRequestReader interface {
-	EntitlementRequest(ctx context.Context) (EntitlementRequestObservation, error)
-}
-
 // ProviderStatuses adapts the canonical runtime provider status details.
 func (a *runtimeControlAuthority) ProviderStatuses(ctx context.Context) ([]ProviderStatusObservation, error) {
 	if a == nil || a.runtime == nil {

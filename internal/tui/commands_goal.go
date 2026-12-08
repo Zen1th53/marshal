@@ -129,7 +129,7 @@ func (h *CommandHandler) handleGoalShortForm(ctx context.Context, text string) (
 }
 
 // handleGoalCancel confirms /goal cancel in the composer, the same two-step way
-// /ultra stop does. It never cancels directly: /goal cancel <reason> reads and
+// other confirmation commands do. It never cancels directly: /goal cancel <reason> reads and
 // remembers the exact goal revision and asks the person to type /goal cancel
 // confirm, and only that confirmation submits the prepared, revision-bound
 // cancellation through the CTUI-0048 binding — the single governed path where

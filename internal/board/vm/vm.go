@@ -43,7 +43,6 @@ type Board struct {
 	LastRun bool
 	Screen  Screen
 	Now     time.Time
-	Mode    Mode
 	Top     TopBar
 	NowLine NowLine
 	Marshal Marshal
@@ -522,19 +521,3 @@ type Paused struct {
 
 // Key is one key hint.
 type Key struct{ Key, Label string }
-
-// Mode separates current authorization and preference from recorded run facts.
-// Nil observations have not been collected yet.
-type Mode struct {
-	Edition          string
-	Entitlement      string
-	RequestStatus    string
-	Delegation       *bool
-	ExecutionEnabled *bool
-	EffectiveTier    string
-	RecordedRunTier  string
-	PlanParallel     *bool
-	Active           *int
-	EffectiveCap     *int
-	Reasons          []string
-}

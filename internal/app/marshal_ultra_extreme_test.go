@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/cloud"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/plan"
@@ -23,10 +22,6 @@ func TestExtremeRunParallelCrossReviewAndVerifier(t *testing.T) {
 	ctx := context.Background()
 	extremeProviderCLIs(t)
 	s, _ := marshalUserCloseFixture(t, 2)
-	s.Gate = cloud.Authorize(ctx, cloud.Config{}, t.TempDir(), "test").Gate
-	if marshal.TierPolicy(s.Gate, marshal.DefaultSettings()).Tier != marshal.Ultra {
-		t.Fatal("local authorization did not select ULTRA")
-	}
 	s.ModelProvider = "test"
 	var reviews atomic.Int32
 	var verified atomic.Bool
@@ -48,7 +43,7 @@ func TestExtremeRunParallelCrossReviewAndVerifier(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	settings.Value.UltraConcurrency = 2
+	settings.Value.GlobalCap = 2
 	if _, err := s.Store.SetMarshalSettings(ctx, s.ProjectID, settings.Value, settings.Revision); err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +170,6 @@ func TestExtremeDecideCannotSkipReviewAndVerifier(t *testing.T) {
 	ctx := context.Background()
 	extremeProviderCLIs(t)
 	s, _ := marshalFixture(t, 1)
-	s.Gate = cloud.Authorize(ctx, cloud.Config{}, t.TempDir(), "test").Gate
 	s.ModelProvider = "model"
 	s.CrossReview = nil
 	s.IndependentVerify = nil
@@ -237,13 +231,8 @@ func extremeProviderCLIs(t *testing.T) {
 
 func setupExtremeService(t *testing.T, n int) (*MarshalService, string) {
 	t.Helper()
-	ctx := context.Background()
 	extremeProviderCLIs(t)
 	s, repo := marshalFixture(t, n)
-	s.Gate = cloud.Authorize(ctx, cloud.Config{}, t.TempDir(), "test").Gate
-	if marshal.TierPolicy(s.Gate, marshal.DefaultSettings()).Tier != marshal.Ultra {
-		t.Fatal("local authorization did not select ULTRA")
-	}
 	s.ModelProvider = "test"
 	s.CrossReview = func(_ context.Context, task marshal.Task, h marshal.HandIn, _ marshal.Control) (marshal.Review, string, error) {
 		ref := "check:test -f " + task.PlanTaskID + ".txt"

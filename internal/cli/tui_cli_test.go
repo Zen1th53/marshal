@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
-	"github.com/Zen1th53/marshal/internal/cloud"
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/statepath"
 )
@@ -84,15 +83,6 @@ func TestTUICLIInvocation(t *testing.T) {
 		t.Fatalf("expected the MARSHAL header in tui output:\n%s", outStr)
 	}
 	expectedStatus := "MANUAL"
-	if cloud.ExecutionOnAtStartup {
-		expectedStatus = "[ULTRA ACTIVE]"
-		if strings.Contains(outStr, "approval authority") {
-			t.Fatalf("the shipped status line shows the approval authority subtitle:\n%s", outStr)
-		}
-		if !strings.Contains(outStr, "[ULTRA ACTIVE]") {
-			t.Fatalf("expected active Marshal execution in tui output:\n%s", outStr)
-		}
-	}
 	if !strings.Contains(outStr, expectedStatus) {
 		t.Fatalf("expected %q in the statusline:\n%s", expectedStatus, outStr)
 	}

@@ -234,9 +234,6 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 				return "", err
 			}
 		}
-		admission, release := reserveExecution(s.Gate)
-		release()
-		ctx = context.WithValue(ctx, admissionGateKey{}, admission)
 		ctx = context.WithValue(ctx, manualSkipChecksKey{}, skip)
 		ctx = onceManualBuildNotes(ctx)
 		d, err := s.dispatchWithBrief(ctx, runID, taskID, "", MarshalTaskBrief)

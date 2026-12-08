@@ -232,7 +232,7 @@ func TestExtremeStartupAndFinalBriefing(t *testing.T) {
 	if !strings.Contains(output.String(), "Summoning the Marshal") || strings.Contains(output.String(), "approval authority") {
 		t.Fatalf("startup splash:\n%s", output.String())
 	}
-	text, err := marshalRoleBriefing([]string{"codex", "agy"}, marshal.DefaultSettings(), marshal.Standard)
+	text, err := marshalRoleBriefing([]string{"codex", "agy"}, marshal.DefaultSettings())
 	if err != nil || !strings.HasSuffix(text, buildRoleAuthority) {
 		t.Fatalf("authority must follow run-specific operator instructions: %v", err)
 	}

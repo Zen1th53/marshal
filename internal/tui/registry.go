@@ -330,7 +330,7 @@ func registerAllCapabilities(r *CapabilityRegistry) {
 		TUISurface: "/handoff", PalettePath: "handoff task",
 	})
 
-	// 3. Harness & ULTRA Domain (10)
+	// 3. Harness domain
 	r.Register(Capability{
 		ID: "harness.discover", Category: "HARNESS", Name: "Probe Harnesses",
 		Description: "Probe local PATH and APIs for installed harnesses",
@@ -379,12 +379,6 @@ func registerAllCapabilities(r *CapabilityRegistry) {
 		Description: "Configure sliding window, compaction, or full context",
 		Access:      AccessWrite, CLISurface: "marshal context strategy",
 		TUISurface: "/context strategy", PalettePath: "context strategy configure",
-	})
-	r.Register(Capability{
-		ID: "ultra.toggle", Category: "HARNESS", Name: "ULTRA Entitlement Status",
-		Description: "Report that ULTRA is unavailable without a verified entitlement",
-		Access:      AccessRead, CLISurface: "",
-		TUISurface: "/ultra toggle", PalettePath: "ultra toggle mode",
 	})
 	r.Register(Capability{
 		ID: "routing.inspect", Category: "ROUTING", Name: "Inspect Routing",

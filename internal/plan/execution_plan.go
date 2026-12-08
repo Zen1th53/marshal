@@ -42,7 +42,7 @@ const (
 // mean a plan could execute simply by being well-formed.
 func (s State) Executable() bool { return s == StateApproved }
 
-// Mode is Standard or ULTRA planning.
+// Mode records the approved plan layout in the persisted plan and its digest.
 //
 // The values match constitution.Mode's spelling rather than the TUI's display
 // spelling, because these are the values that reach the database: the schema
@@ -52,7 +52,7 @@ type Mode string
 
 const (
 	ModeStandard Mode = "standard"
-	ModeUltra    Mode = "ultra"
+	ModeUltra    Mode = "ultra" // persisted value for isolated parallel task lanes
 )
 
 // Route is where a task's work will run.

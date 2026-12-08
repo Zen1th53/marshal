@@ -19,7 +19,7 @@ import (
 )
 
 func TestMarshalChatBriefingAndLaunchDecision(t *testing.T) {
-	brief, err := marshalRoleBriefing([]string{"codex", "agy"}, marshal.DefaultSettings(), marshal.Standard)
+	brief, err := marshalRoleBriefing([]string{"codex", "agy"}, marshal.DefaultSettings())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestDraftReadBackBeforePublication(t *testing.T) {
 	if _, found, err := consumeMarshalDraft(root); err != nil || !found {
 		t.Fatalf("published draft: %v %v", found, err)
 	}
-	brief, err := marshalRoleBriefing([]string{"codex"}, marshal.DefaultSettings(), marshal.Standard)
+	brief, err := marshalRoleBriefing([]string{"codex"}, marshal.DefaultSettings())
 	if err != nil || !strings.Contains(brief, marshalDraftRelativePath+".ready") {
 		t.Fatalf("completion marker absent: %v", err)
 	}

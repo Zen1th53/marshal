@@ -94,7 +94,7 @@ func TestFailedTelemetryIsRetriedSoon(t *testing.T) {
 	store := NewStore(t.TempDir())
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go runInstallationTelemetryClientStarted(ctx, c, store, "1.2.3", &ActiveMode{}, time.Hour, false)
+	go runInstallationTelemetryClientStarted(ctx, c, store, "1.2.3", time.Hour, false)
 	select {
 	case <-started:
 	case <-time.After(3 * time.Second):
@@ -122,7 +122,7 @@ func TestHeartbeatChildNeverReportsStart(t *testing.T) {
 	store := NewStore(t.TempDir())
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go runInstallationTelemetryClientStarted(ctx, c, store, "1.2.3", &ActiveMode{}, 20*time.Millisecond, true)
+	go runInstallationTelemetryClientStarted(ctx, c, store, "1.2.3", 20*time.Millisecond, true)
 	for i := 0; i < 2; i++ {
 		select {
 		case <-beats:

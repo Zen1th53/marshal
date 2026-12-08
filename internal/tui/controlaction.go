@@ -194,7 +194,7 @@ type Binding struct {
 	Execute Executor
 	// RequiresApproval says this particular backend operation consumes a
 	// separately issued canonical approval. SafetyGoverned alone is not enough:
-	// a plan approval, a Cloud entitlement request, and a Process 05 tool action
+	// a plan approval and a Process 05 tool action
 	// are all governed, but only the last may consume a RuntimeApproval. Treating
 	// the visual safety class as an approval requirement lets an unrelated
 	// approval be attached to the wrong action.

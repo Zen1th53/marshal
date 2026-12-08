@@ -307,11 +307,8 @@ func (r *Runtime) manualOrderDraft(ctx context.Context, s *MarshalService, goal 
 		Checks:       []marshalProposedCheck{check},
 		Instructions: order.Instructions, Control: string(marshal.ControlFree), ExpectedOutput: order.Title,
 	}}}
-	m := &MarshalCLI{Provider: s.ModelProvider, ProjectID: string(s.CanonicalPlanProjectID()), runtime: r, service: s, Gate: s.EffectiveGate()}
-	if settings, err := s.Store.GetMarshalSettings(ctx, s.ProjectID); err == nil {
-		m.Settings = settings.Value
-	}
-	draft, err := m.materializeWithMode(proposal, "", 1, workers, m.effectiveDraftPlanMode(ctx))
+	m := &MarshalCLI{Provider: s.ModelProvider, ProjectID: string(s.CanonicalPlanProjectID()), runtime: r, service: s}
+	draft, err := m.materializeWithMode(proposal, "", 1, workers, draftPlanMode())
 	if err == nil && openScope {
 		for i := range draft.Tasks {
 			draft.Tasks[i].OpenScope = true

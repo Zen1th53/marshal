@@ -34,7 +34,6 @@ type Frame struct {
 	V       int      `json:"v"`
 	Screen  string   `json:"screen"`
 	Now     string   `json:"now"`
-	Mode    Mode     `json:"mode"`
 	Top     TopBar   `json:"top"`
 	NowLine NowLine  `json:"nowLine"`
 	Marshal Marshal  `json:"marshal"`
@@ -583,7 +582,6 @@ func FromBoard(b vm.Board) Frame {
 	f := Frame{
 		Settings: b.Settings,
 		LastRun:  b.LastRun, V: Version, Screen: string(b.Screen), Now: stamp(b.Now),
-		Mode: mode(b.Mode),
 		Top: TopBar{WorkMode: b.Top.WorkMode, ChooseWorkMode: b.Top.ChooseWorkMode, Version: b.Top.Version, Project: b.Top.Project, Run: b.Top.Run, State: b.Top.State, StateTone: string(b.Top.StateTone),
 			Workers: b.Top.Workers, Inbox: b.Top.Inbox, Clock: stamp(b.Top.Clock)},
 		NowLine: NowLine{Marshal: b.NowLine.Marshal, Work: b.NowLine.Work, FromYou: b.NowLine.FromYou, FromYouOK: b.NowLine.FromYouOK, ChatAsked: b.NowLine.ChatAsked},
@@ -710,26 +708,4 @@ func encodeFrame(f Frame) ([]byte, error) {
 func changeKey(b vm.Board) ([]byte, error) {
 	b.Now, b.Top.Clock = time.Time{}, time.Time{}
 	return Encode(b)
-}
-
-// Mode contains only presentation observations, never authorization material.
-type Mode struct {
-	Edition          string   `json:"edition"`
-	Entitlement      string   `json:"entitlement"`
-	RequestStatus    string   `json:"requestStatus"`
-	Delegation       *bool    `json:"delegation"`
-	ExecutionEnabled *bool    `json:"executionEnabled"`
-	EffectiveTier    string   `json:"effectiveTier"`
-	RecordedRunTier  string   `json:"recordedRunTier"`
-	PlanParallel     *bool    `json:"planParallel"`
-	Active           *int     `json:"active"`
-	EffectiveCap     *int     `json:"effectiveCap"`
-	Reasons          []string `json:"reasons"`
-}
-
-func mode(m vm.Mode) Mode {
-	return Mode{Edition: m.Edition, Entitlement: m.Entitlement, RequestStatus: m.RequestStatus,
-		Delegation: m.Delegation, ExecutionEnabled: m.ExecutionEnabled, EffectiveTier: m.EffectiveTier,
-		RecordedRunTier: m.RecordedRunTier, PlanParallel: m.PlanParallel, Active: m.Active,
-		EffectiveCap: m.EffectiveCap, Reasons: append([]string{}, m.Reasons...)}
 }

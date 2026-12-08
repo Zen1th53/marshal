@@ -94,7 +94,7 @@ func (c *Client) SendTelemetry(ctx context.Context, events []Event) error {
 	if !claimTelemetryReregister(c.endpoint, current.InstallationID) {
 		return err
 	}
-	if _, registerErr := c.ensureRegisteredFor(ctx, current, true, true); registerErr != nil {
+	if _, registerErr := c.ensureRegistered(ctx, current, true); registerErr != nil {
 		return registerErr
 	}
 	if _, ok := canSend(); !ok {

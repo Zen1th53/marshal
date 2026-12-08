@@ -27,7 +27,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/proposalmcp"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/store"
-	"github.com/Zen1th53/marshal/internal/testutil/testcloud"
 )
 
 func nativePlanningFixture(t *testing.T, body ...string) (*Workspace, *proposalMCPLease, proposalmcp.Config, model.MemoryRecordV2, model.GoalContract) {
@@ -102,7 +101,7 @@ func TestNativePlanningLaunchAndResumeCarryOnlyArchitecturePointer(t *testing.T)
 			w, _, _, record, goal := nativePlanningFixture(t)
 			root := w.runtime.ProjectRoot()
 			for _, base := range [][]string{nil, marshalResumeArgs(provider, "fixture-session")} {
-				brief, err := marshalRoleBriefing(app.MarshalWorkers(provider), marshal.DefaultSettings(), marshal.Standard)
+				brief, err := marshalRoleBriefing(app.MarshalWorkers(provider), marshal.DefaultSettings())
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -206,7 +205,7 @@ func TestNativePlanningLaunchPacketCannotReplaceFreshMCPRead(t *testing.T) {
 		t.Fatalf("canonical approval popup omitted reviewed route, check, or binding: %+v", reviewed)
 	}
 	var snapshot app.PlanApprovalSnapshot
-	if err := json.Unmarshal([]byte(reviewed.ApprovalBinding), &snapshot); err != nil || snapshot.CanonicalScopeDigest == "" || snapshot.AssignmentSummary == "" || snapshot.PlanningMode != "standard" || snapshot.MarshalBudgetSummary == "" || !strings.Contains(reviewed.Detail, snapshot.CanonicalScopeDigest) || !strings.Contains(reviewed.Detail, snapshot.AssignmentSummary) || !strings.Contains(reviewed.Detail, snapshot.MarshalBudgetSummary) {
+	if err := json.Unmarshal([]byte(reviewed.ApprovalBinding), &snapshot); err != nil || snapshot.CanonicalScopeDigest == "" || snapshot.AssignmentSummary == "" || snapshot.PlanningMode != string(plan.ModeUltra) || snapshot.MarshalBudgetSummary == "" || !strings.Contains(reviewed.Detail, snapshot.CanonicalScopeDigest) || !strings.Contains(reviewed.Detail, snapshot.AssignmentSummary) || !strings.Contains(reviewed.Detail, snapshot.MarshalBudgetSummary) {
 		t.Fatalf("canonical approval popup omitted immutable scope or exact harness assignment: %+v %v", snapshot, err)
 	}
 	if _, err := permission.Render([]permission.Request{reviewed}); err != nil {
@@ -283,21 +282,11 @@ func TestNativePlanningChatPopupApprovesExactCanonicalPlan(t *testing.T) {
 		t.Fatalf("canonical popup omitted exact review material: %+v", request)
 	}
 	var snapshot app.PlanApprovalSnapshot
-	if err := json.Unmarshal([]byte(request.ApprovalBinding), &snapshot); err != nil || snapshot.CanonicalScopeDigest == "" || snapshot.AssignmentSummary == "" || snapshot.PlanningMode != "standard" || snapshot.MarshalBudgetSummary == "" || !strings.Contains(request.Detail, snapshot.CanonicalScopeDigest) || !strings.Contains(request.Detail, snapshot.AssignmentSummary) || !strings.Contains(request.Detail, snapshot.MarshalBudgetSummary) {
+	if err := json.Unmarshal([]byte(request.ApprovalBinding), &snapshot); err != nil || snapshot.CanonicalScopeDigest == "" || snapshot.AssignmentSummary == "" || snapshot.PlanningMode != string(plan.ModeUltra) || snapshot.MarshalBudgetSummary == "" || !strings.Contains(request.Detail, "parallel task lanes") || !strings.Contains(request.Detail, snapshot.CanonicalScopeDigest) || !strings.Contains(request.Detail, snapshot.AssignmentSummary) || !strings.Contains(request.Detail, snapshot.MarshalBudgetSummary) {
 		t.Fatalf("canonical popup omitted immutable scope or exact harness assignment: %+v %v", snapshot, err)
 	}
 	if _, err := permission.Render([]permission.Request{request}); err != nil {
 		t.Fatalf("canonical popup failed to render: %v", err)
-	}
-	// Changing execution preference after review must preserve plan approval.
-	w.AttachULTRA(testcloud.EntitledGate(t, testcloud.Options{}), true)
-	for _, command := range []string{"/ultra stop", "/ultra stop confirm"} {
-		if _, err := w.ExecuteCommand(t.Context(), command); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if w.ULTRAExecutionEnabled() {
-		t.Fatal("confirmed stop left execution enabled")
 	}
 	if err := w.applyMarshalProposal(t.Context(), request); err != nil {
 		t.Fatal(err)
@@ -317,7 +306,7 @@ func TestNativePlanningChatPopupApprovesExactCanonicalPlan(t *testing.T) {
 	t.Fatalf("canonical popup did not approve and bind a Process 05 run: %+v", w.marshalPanel())
 }
 
-// In ultra mode the Marshal approves its own plan: once it is applied the
+// When the Marshal approves its own plan, the
 // Board tells the owner so, plainly and once, with the key that shows it.
 func TestMarshalSelfApprovedPlanIsToldToTheOwner(t *testing.T) {
 	w, _, cfg, _, _ := nativePlanningFixture(t)
@@ -481,7 +470,7 @@ func TestNativePlanningActualDraftWriteUsesCanonicalGoalAndRefusesMissingRead(t 
 
 func TestNativePlanningActualHostProcessReceivesCompiledHiddenPacket(t *testing.T) {
 	w, _, _, record, goal := nativePlanningFixture(t)
-	brief, err := marshalRoleBriefing(app.MarshalWorkers("codex"), marshal.DefaultSettings(), marshal.Standard)
+	brief, err := marshalRoleBriefing(app.MarshalWorkers("codex"), marshal.DefaultSettings())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -677,7 +666,7 @@ func nativePlanningLaunchWithGoalPadding(t *testing.T, provider, padding string)
 	if err := w.store.SaveGoalContract(t.Context(), goal, goal.Revision); err != nil {
 		t.Fatal(err)
 	}
-	brief, err := marshalRoleBriefing(app.MarshalWorkers(provider), marshal.DefaultSettings(), marshal.Standard)
+	brief, err := marshalRoleBriefing(app.MarshalWorkers(provider), marshal.DefaultSettings())
 	if err != nil {
 		t.Fatal(err)
 	}

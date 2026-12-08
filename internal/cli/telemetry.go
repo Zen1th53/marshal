@@ -5,24 +5,21 @@ import (
 	"fmt"
 	"net/url"
 	"path/filepath"
+	"regexp"
+	"strings"
 
 	"github.com/Zen1th53/marshal/internal/cloud"
 	"github.com/Zen1th53/marshal/internal/projectid"
 )
-
-type telemetryModeKey struct{}
 
 func (c *command) machineCloudDir() (string, error) {
 	return cloud.MachineStateDir(filepath.Join(c.root, projectid.StateDirName))
 }
 
 func (c *command) startTelemetry(ctx context.Context, args []string) (context.Context, context.CancelFunc) {
-	mode := &cloud.ActiveMode{}
-	ctx = context.WithValue(ctx, telemetryModeKey{}, mode)
 	noop := func() {}
 	// A control-center launcher owns this user-visible start. Its tmux child
-	// still needs an ActiveMode for authorization, but must not report a second
-	// start for the same launch.
+	// keeps reporting heartbeats after the terminal detaches.
 	child := len(args) > 1 && args[0] == "tui" && args[1] == telemetryChildFlag
 	if len(args) > 0 && !reportsStart(args[0]) {
 		return ctx, noop
@@ -38,13 +35,13 @@ func (c *command) startTelemetry(ctx context.Context, args []string) (context.Co
 	if child {
 		// The child outlives the launcher once the terminal detaches, so it
 		// keeps the installation's heartbeat; the start is not reported twice.
-		return ctx, cloud.StartInstallationHeartbeat(ctx, cfg, dir, cloudClientVersion(Version), mode)
+		return ctx, cloud.StartInstallationHeartbeat(ctx, cfg, dir, cloudClientVersion(Version))
 	}
 	store := cloud.NewStore(dir)
 	if !c.json && c.isInteractiveTerminal() && store.TakeTelemetryNotice(ctx) {
-		fmt.Fprintln(c.stderr, "Anonymous telemetry is on: random ID/public key, version, OS/arch, mode and start/heartbeat times; no project content. Disable: marshal telemetry disable.")
+		fmt.Fprintln(c.stderr, "Anonymous telemetry is on: random ID/public key, version, OS/arch and start/heartbeat times; no project content. Disable: marshal telemetry disable.")
 	}
-	return ctx, cloud.StartInstallationTelemetry(ctx, cfg, dir, cloudClientVersion(Version), mode)
+	return ctx, cloud.StartInstallationTelemetry(ctx, cfg, dir, cloudClientVersion(Version))
 }
 
 // reportsStart tells whether a command counts as using Marshal. Preference
@@ -146,13 +143,15 @@ func (c *command) registerTelemetry(ctx context.Context, dir string) error {
 	}{cfg.Enabled() && prefErr == nil && !st.TelemetryDisabled, registered}, detail)
 }
 
-func observeCloudAuthorization(ctx context.Context, a cloud.Authorization) {
-	if mode, ok := ctx.Value(telemetryModeKey{}).(*cloud.ActiveMode); ok {
-		mode.Attach(a.Gate)
+// cloudClientVersion is the MARSHAL version as the Cloud records it: a bare
+// semantic version, without the release tag's leading "v". Development builds
+// use a fixed semantic version rather than arbitrary VCS/build text.
+var cloudSemanticVersion = regexp.MustCompile(`^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]{1,32})?$`)
+
+func cloudClientVersion(version string) string {
+	version = strings.TrimPrefix(strings.TrimSpace(version), "v")
+	if !cloudSemanticVersion.MatchString(version) {
+		return "0.0.0-dev"
 	}
-}
-func observeULTRAExecution(ctx context.Context, enabled func() bool) {
-	if mode, ok := ctx.Value(telemetryModeKey{}).(*cloud.ActiveMode); ok {
-		mode.ObserveExecution(enabled)
-	}
+	return version
 }

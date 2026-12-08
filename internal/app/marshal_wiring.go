@@ -31,8 +31,6 @@ type MarshalWiring struct {
 	SessionID string
 	// Provider is the Marshal model's CLI: "codex", "claude" or "agy".
 	Provider string
-	// Gate is the session's ULTRA gate; nil means Standard.
-	Gate marshal.CapabilityGate
 	// TurnModel names the model the Marshal's turns run on provider: the
 	// model the surface's Marshal chat runs. nil leaves each CLI's default
 	// (OpenCode: the owner's saved model).
@@ -65,11 +63,7 @@ func (r *Runtime) MarshalWired(w MarshalWiring) (*MarshalService, error) {
 	s.ModelProvider = w.Provider
 	s.TurnModel = w.TurnModel
 	s.Reviewer = "marshal:" + w.Provider
-	s.Gate = w.Gate
-	if _, live := w.Gate.(interface{ ExecutionEnabled() bool }); !live {
-		s.Gate = projectExecutionGate{CapabilityGate: w.Gate, service: s}
-	}
-	s.Model = &MarshalCLI{Provider: w.Provider, Dir: s.Repository, ProjectID: string(s.CanonicalPlanProjectID()), runtime: r, service: s, Gate: s.Gate, requiredGoalSession: w.SessionID, ProjectContext: s.ProjectContext, ConfigureKnowledgeMCP: s.ConfigureKnowledgeMCP, TurnModel: s.TurnModel}
+	s.Model = &MarshalCLI{Provider: w.Provider, Dir: s.Repository, ProjectID: string(s.CanonicalPlanProjectID()), runtime: r, service: s, requiredGoalSession: w.SessionID, ProjectContext: s.ProjectContext, ConfigureKnowledgeMCP: s.ConfigureKnowledgeMCP, TurnModel: s.TurnModel}
 	s.ApprovalActor = w.Approver
 	s.ProbeWorker = func(ctx context.Context, worker string) error {
 		_, err := r.VerifyMarshalWorker(ctx, worker, "")

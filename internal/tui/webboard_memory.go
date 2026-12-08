@@ -113,7 +113,7 @@ func (w *Workspace) webMemoryCommand(a webboard.Action) webboard.Result {
 	result := a.Commit(func() webboard.Result {
 		w.mu.RLock()
 		st := w.store
-		current := st != nil && w.ultraProjectLocked() == i.ProjectID && webboard.SettingsEpoch(w.webSettingsFenceLocked()) == i.ProjectEpoch
+		current := st != nil && w.settingsProjectLocked() == i.ProjectID && webboard.SettingsEpoch(w.webSettingsFenceLocked()) == i.ProjectEpoch
 		w.mu.RUnlock()
 		if !current {
 			return refused("The project or session changed.")

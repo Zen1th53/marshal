@@ -227,13 +227,12 @@ test('A late Memory response cannot replace the record reopened since that reque
   assert.equal(p.get('mem-title').textContent, 'New version');
 });
 
-test('Home hides empty first-run panels and gives a plain execution summary for an active run', () => {
+test('Home hides empty first-run panels and reports live workers for an active run', () => {
   const p = page();
   const frame = firstRunFrame();
   frame.ready.checks = [{ mark: 'ok', label: 'Provider', text: 'Codex is ready.' }];
-  frame.mode = { edition: 'unknown', effectiveTier: 'unknown', entitlement: 'unknown' };
   p.renderHome(frame);
-  for (const id of ['execution-mode', 'home-empty', 'marshal-says', 'evidence', 'home-latest']) {
+  for (const id of ['home-empty', 'marshal-says', 'evidence', 'home-latest']) {
     assert.equal(p.get(id).hidden, true, id);
   }
 
@@ -253,19 +252,18 @@ test('Home hides empty first-run panels and gives a plain execution summary for 
 
   frame.screen = 'run';
   frame.top.run = 'Example';
-  frame.mode = { effectiveTier: 'ultra', effectiveCap: 3, reasons: ['internal diagnostic'] };
+  frame.plan.active = 3;
+  frame.top.workers = 2;
   p.renderHome(frame);
-  assert.equal(p.get('execution-mode').textContent, 'Up to 3 workers at a time.');
-  assert.equal(p.get('execution-mode').hidden, false);
+  assert.match(p.get('nums').textContent, /3 active · 2 workers running/);
   assert.equal(p.get('evidence').hidden, false);
   assert.equal(p.get('home-empty').hidden, true);
-  frame.mode = { effectiveTier: 'standard' };
+  frame.top.workers = 1;
   p.renderHome(frame);
-  assert.equal(p.get('execution-mode').textContent, 'One worker at a time.');
-  frame.mode = {};
+  assert.match(p.get('nums').textContent, /1 worker running/);
+  frame.top.workers = 0;
   p.renderHome(frame);
-  assert.equal(p.get('execution-mode').hidden, true);
-  assert.equal(p.get('execution-mode').textContent, '');
+  assert.match(p.get('nums').textContent, /0 workers running/);
 });
 
 test('Inbox follows displayed content, even without a count', () => {

@@ -36,7 +36,7 @@ func TestEgressAlertVisibleAndDeliveredToMarshalChat(t *testing.T) {
 	if !strings.Contains(string(data), alert.Message) || !strings.Contains(string(data), "/egress allow RUN-egress example.com:443") {
 		t.Fatalf("chat delivery: %s", data)
 	}
-	brief, err := marshalRoleBriefing([]string{"codex"}, marshal.DefaultSettings(), marshal.Standard)
+	brief, err := marshalRoleBriefing([]string{"codex"}, marshal.DefaultSettings())
 	if err != nil {
 		t.Fatal(err)
 	}

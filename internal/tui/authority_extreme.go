@@ -534,7 +534,7 @@ func (w *Workspace) finishBuildDecisionAs(ctx context.Context, req permission.Re
 		w.queuePrivateProcess05Resume()
 	}
 	if marshalSelfApprovedPlan(req, allow, err) {
-		// This edition's Marshal approves its own plans (ultra mode): the
+		// This edition's Marshal approves its own plans: the
 		// owner is told once, plainly, that the plan ran without them.
 		w.noteSelfApprovedPlan(req.RunID + "/" + req.TaskID)
 	}

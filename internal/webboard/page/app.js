@@ -600,19 +600,12 @@
         });
       }
     }
-    var ph = phase(f), m = f.mode || {}, execution = "";
-    if (ph === "run" || ph === "paused") {
-      if (m.effectiveTier === "standard" || m.effectiveTier === "ultra" && m.effectiveCap === 1) execution = "One worker at a time.";
-      else if (m.effectiveTier === "ultra") execution = m.effectiveCap > 1 ? "Up to " + m.effectiveCap + " workers at a time." : "Workers can run in parallel.";
-    }
-    setText("execution-mode", execution);
-    show("execution-mode", !!execution);
-    var p = f.plan, nums = clear($("nums"));
+    var ph = phase(f), p = f.plan, nums = clear($("nums"));
     var bits = [];
     if (p.total) bits.push([p.done + " of " + p.total, " merged"]);
     if (p.active) bits.push([String(p.active), " active"]);
     if (p.waiting) bits.push([String(p.waiting), " waiting"]);
-    if (f.top.workers) bits.push([String(f.top.workers), " workers"]);
+    if (ph === "run" || ph === "paused" || f.top.workers) bits.push([String(f.top.workers), f.top.workers === 1 ? " worker running" : " workers running"]);
     if (p.mergedPerHr) bits.push([String(p.mergedPerHr), " merged per hour"]);
     if (p.reworked) bits.push([String(p.reworked), " sent back"]);
     if (p.etaSec > 0) bits.push(["≈ " + dur(p.etaSec), " to go"]);
@@ -2273,12 +2266,6 @@
     kv(dl, "Project settings revision", String(settings.revision || 0));
     var about = false;
     var controls = clear($("settings-controls"));
-    ((f.settingsActions || {}).capabilities || []).forEach(function (cap) {
-      if (cap.target.kind === "memory" || cap.op !== "settings/ultra.request") return;
-      var requestButton = el("button", "", "Request ULTRA entitlement"); requestButton.type = "button";
-      requestButton.onclick = function () { previewSetting(newSettingRequest(cap, ""), requestButton); };
-      controls.appendChild(requestButton);
-    });
     (settings.rows || []).forEach(function (row) {
       if (row.scope === "build" && !about) { kv(dl, "About this build", "Fixed edition policies"); about = true; }
       kv(dl, row.key, row.effective + (row.units ? " " + row.units : "") +
@@ -2293,7 +2280,7 @@
         var input = el(cap.values && cap.values.length ? "select" : "input");
         input.setAttribute("aria-label", row.key);
         if (cap.values && cap.values.length) cap.values.forEach(function (value) { var option = el("option", "", value); option.value = value; input.appendChild(option); });
-        input.value = row.key === "ultra-execution" ? (row.next === "on" || row.next === "true" ? "on" : "off") : row.value;
+        input.value = row.value;
         label.appendChild(input); group.appendChild(label);
         var button = el("button", "", "Preview change"); button.type = "button";
         button.onclick = function () { previewSetting(newSettingRequest(cap, input.value), button); };
@@ -2527,7 +2514,7 @@
     var bytes = new Uint8Array(16); crypto.getRandomValues(bytes);
     var id = Array.from(bytes).map(function (b) { return b.toString(16).padStart(2, "0"); }).join("");
     return {action: "cmd", requestId: id, target: cap.target, op: cap.op, projectId: frame.settingsActions.projectId,
-      revision: cap.revision, payload: cap.op === "settings/ultra.request" ? {} : cap.op === "settings/ultra.set" ? {enabled: value === "on"} : {key: cap.target.id, value: value}};
+      revision: cap.revision, payload: {key: cap.target.id, value: value}};
   }
   // memDraft is the whole memory request (title, body, reason) of this page.
   // Browser storage keeps only its identity, revision and digest: the
@@ -2684,8 +2671,6 @@
       "architecture/note.add": "Save this note on " + id,
       "architecture/finding.status": "Mark this finding " + p.value,
       "settings/set": "Set " + id.replace(/-/g, " ") + " to " + p.value,
-      "settings/ultra.set": "Turn ULTRA execution " + (p.enabled ? "on" : "off"),
-      "settings/ultra.request": "Request access to ULTRA execution"
     };
     var question = (body.target.kind === "memory" ? memSummary(body) : questions[body.op] || "Apply this change") + "?";
     if ((body.op === "team/crash-reports.choose" || (body.op === "settings/set" && id === "crash-reports")) && p.value === "always") {

@@ -668,21 +668,20 @@ func TestExtremeGovernedRuntimeThreeProvidersOverlap(t *testing.T) {
 }
 
 func TestExtremeStandardApprovedPlanNeverParallelFromUltraTier(t *testing.T) {
-	s, _ := setupExtremeService(t, 2)
 	run := marshal.Run{Process05Bound: true, Tier: marshal.Ultra, Settings: marshal.DefaultSettings(), Tasks: []marshal.Task{{PlanTaskID: "a", Mode: marshal.Governed, Worker: "codex", Files: []string{"a"}, State: marshal.Dispatched}, {PlanTaskID: "b", Mode: marshal.Governed, Worker: "claude", Files: []string{"b"}, State: marshal.Queued}}}
-	if err := checkDispatchAdmission(s.Gate, run, run.Tasks[1], 1); err == nil || !shouldStopAfterLaunchGate(s.Gate, run, run.Tasks[1]) {
+	if err := checkDispatchAdmission(run, run.Tasks[1], 1); err == nil || !shouldStopAfterLaunch(run, run.Tasks[1]) {
 		t.Fatal("tier alone enabled parallel approved Standard plan")
 	}
-	bindPrivateProcess05Tier(&run, plan.ExecutionPlan{Mode: plan.ModeStandard})
+	bindPrivateProcess05Parallel(&run, plan.ExecutionPlan{Mode: plan.ModeStandard})
 	if run.Process05Parallel {
 		t.Fatal("standard plan gained parallel capability")
 	}
-	bindPrivateProcess05Tier(&run, plan.ExecutionPlan{Mode: plan.ModeUltra})
-	if !run.Process05Parallel || checkDispatchAdmission(s.Gate, run, run.Tasks[1], 1) != nil || shouldStopAfterLaunchGate(s.Gate, run, run.Tasks[1]) {
+	bindPrivateProcess05Parallel(&run, plan.ExecutionPlan{Mode: plan.ModeUltra})
+	if !run.Process05Parallel || checkDispatchAdmission(run, run.Tasks[1], 1) != nil || shouldStopAfterLaunch(run, run.Tasks[1]) {
 		t.Fatal("approved independent ULTRA tasks did not admit parallel")
 	}
-	bindPrivateProcess05Tier(&run, plan.ExecutionPlan{Mode: plan.ModeStandard})
-	if run.Process05Parallel || checkDispatchAdmission(s.Gate, run, run.Tasks[1], 1) == nil {
+	bindPrivateProcess05Parallel(&run, plan.ExecutionPlan{Mode: plan.ModeStandard})
+	if run.Process05Parallel || checkDispatchAdmission(run, run.Tasks[1], 1) == nil {
 		t.Fatal("standard rebind retained stale parallel capability")
 	}
 }

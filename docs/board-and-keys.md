@@ -49,6 +49,8 @@ Three pages show the rest of what the Web Board shows, in the terminal; `Esc` or
 
 The terminal Run page and the Web Board's Lanes table show one row per worker invocation. Three workers on the same OpenCode model have separate rows such as `opencode-1`, `opencode-2` and `opencode-3`, each with its task and assigned model. See [Concurrency](configuration.md#concurrency) to set the number of lanes.
 
+Home shows the number of live workers on the TUI and the Web Board. The Work view shows which tasks are waiting and which workers are running.
+
 ---
 
 ## Keys

@@ -36,7 +36,7 @@ func ReleaseBuild() bool {
 }
 
 // productionAllowed reports whether this process may talk to the production
-// Community Cloud: registration, heartbeats and ULTRA requests all count it as
+// Community Cloud: registration and heartbeats all count it as
 // a real installation, so only release binaries do.
 func productionAllowed() bool {
 	return productionAllowedFor(testing.Testing(), allowProductionInTests, releaseBuild)

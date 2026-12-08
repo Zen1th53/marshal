@@ -168,7 +168,7 @@ func TestRefusedDraftWithoutChatWritesInboxOnly(t *testing.T) {
 // task, the Marshal is not told it may assign one to it.
 func TestBriefingOffersOnlyAssignableWorkers(t *testing.T) {
 	fakeDraftWorkers(t)
-	brief, err := marshalRoleBriefing(app.MarshalWorkers("claude"), marshal.DefaultSettings(), marshal.Standard)
+	brief, err := marshalRoleBriefing(app.MarshalWorkers("claude"), marshal.DefaultSettings())
 	if err != nil {
 		t.Fatal(err)
 	}

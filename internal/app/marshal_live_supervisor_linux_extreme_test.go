@@ -30,14 +30,11 @@ func TestRuntimeMarshalHasLaunchSupervisorOnLinux(t *testing.T) {
 func TestRuntimeMarshalUltraRunRefillsFreedSlot(t *testing.T) {
 	ctx := t.Context()
 	fixture, _ := marshalFixture(t, 3)
-	gate := &collectorPreferenceGate{}
-	gate.enabled.Store(true)
-	fixture.Gate = gate
 	settings, err := fixture.Store.GetMarshalSettings(ctx, fixture.ProjectID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	settings.Value.UltraConcurrency = 2
+	settings.Value.GlobalCap = 2
 	if _, err := fixture.Store.SetMarshalSettings(ctx, fixture.ProjectID, settings.Value, settings.Revision); err != nil {
 		t.Fatal(err)
 	}

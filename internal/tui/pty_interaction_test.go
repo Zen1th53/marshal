@@ -4,7 +4,6 @@ package tui
 
 import (
 	"fmt"
-	"github.com/Zen1th53/marshal/internal/statepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -147,15 +146,7 @@ func TestPTYTabCompletesWithoutExecuting(t *testing.T) {
 	}
 }
 
-// The status line's mode field: the shipped build shows Marshal execution
-// active (it carries no "approval authority" subtitle; the header's
-// "[ULTRA ACTIVE]" has no rule before it), governed MANUAL.
-func freshPTYStatusMarker() string {
-	if statepath.PublicEngine {
-		return "│ ULTRA ACTIVE"
-	}
-	return "MANUAL"
-}
+func freshPTYStatusMarker() string { return "MANUAL" }
 
 // Test B: Tab many times must not accumulate chrome.
 func TestPTYRepeatedTabKeepsOneComposerAndStatusline(t *testing.T) {

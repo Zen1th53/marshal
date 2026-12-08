@@ -2,6 +2,7 @@ package cloud
 
 import (
 	"context"
+	"errors"
 	"runtime"
 	"sync"
 	"time"
@@ -16,15 +17,11 @@ import (
 type EventKind string
 
 const (
-	KindRegistration   EventKind = "registration"
-	KindAppStart       EventKind = "app_start"
-	KindHeartbeat      EventKind = "heartbeat"
-	KindModeChange     EventKind = "mode_change"
-	KindActivationOK   EventKind = "activation_success"
-	KindActivationFail EventKind = "activation_failure"
-	KindRenewalOK      EventKind = "renewal_success"
-	KindRenewalFail    EventKind = "renewal_failure"
-	KindErrorClass     EventKind = "error_class"
+	KindRegistration EventKind = "registration"
+	KindAppStart     EventKind = "app_start"
+	KindHeartbeat    EventKind = "heartbeat"
+
+	KindErrorClass EventKind = "error_class"
 )
 
 // TelemetryMode is the operating mode reported alongside an event.
@@ -32,7 +29,6 @@ type TelemetryMode string
 
 const (
 	TelemetryStandard TelemetryMode = "standard"
-	TelemetryUltra    TelemetryMode = "ultra"
 )
 
 // ErrorClass is a coarse failure category.
@@ -44,15 +40,13 @@ const (
 type ErrorClass string
 
 const (
-	ErrorNetwork      ErrorClass = "network"
-	ErrorAuth         ErrorClass = "auth"
-	ErrorLeaseExpired ErrorClass = "lease_expired"
-	ErrorLeaseInvalid ErrorClass = "lease_invalid"
-	ErrorRateLimited  ErrorClass = "rate_limited"
-	ErrorServer       ErrorClass = "server"
-	ErrorClient       ErrorClass = "client"
-	ErrorSandbox      ErrorClass = "sandbox"
-	ErrorUnknown      ErrorClass = "unknown"
+	ErrorNetwork     ErrorClass = "network"
+	ErrorAuth        ErrorClass = "auth"
+	ErrorRateLimited ErrorClass = "rate_limited"
+	ErrorServer      ErrorClass = "server"
+	ErrorClient      ErrorClass = "client"
+	ErrorSandbox     ErrorClass = "sandbox"
+	ErrorUnknown     ErrorClass = "unknown"
 )
 
 // Event is one privacy-safe operational report.
@@ -329,18 +323,13 @@ func ClassifyError(err error) ErrorClass {
 	switch {
 	case err == nil:
 		return ""
-	case isErr(err, ErrUnreachable):
+	case errors.Is(err, ErrUnreachable):
 		return ErrorNetwork
-	case isErr(err, ErrRateLimited):
+	case errors.Is(err, ErrRateLimited):
 		return ErrorRateLimited
-	case isErr(err, ErrRefused):
+	case errors.Is(err, ErrRefused):
 		return ErrorAuth
-	case isErr(err, ErrLeaseExpired):
-		return ErrorLeaseExpired
-	case isErr(err, ErrLeaseInvalid), isErr(err, ErrLeaseSignature),
-		isErr(err, ErrLeaseBinding), isErr(err, ErrUnknownKey):
-		return ErrorLeaseInvalid
-	case isErr(err, ErrState):
+	case errors.Is(err, ErrState):
 		return ErrorClient
 	default:
 		return ErrorUnknown

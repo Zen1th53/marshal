@@ -304,7 +304,6 @@ func TestExpiredApprovalReworksEngineProcess05RequestedExpiry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.Gate = marshalTestGate(true)
 	s.GovernedCheck = fixtureCheckRunner
 	s.Model = marshalFakeModel{review: marshal.Review{ArchitectureVerdict: "conforms", Reviewer: "marshal-model", Verdict: marshal.VerdictAccept}}
 	s.CrossReview = func(context.Context, marshal.Task, marshal.HandIn, marshal.Control) (marshal.Review, string, error) {

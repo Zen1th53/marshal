@@ -162,17 +162,11 @@ func (w *Workspace) applyFileSetting(key, value, actor string) (string, error) {
 // alongside the approved snapshot and current launch state.
 func (w *Workspace) addSessionSettings(view *settingscatalog.Snapshot) {
 	w.mu.RLock()
-	enabled := w.ultraExecution
 	goal := w.state.Goal
 	panel := w.state.Marshal
 	theme := w.theme
 	conformance := w.boardSettings.conformance
 	w.mu.RUnlock()
-	for i := range view.Rows {
-		if view.Rows[i].Key == "ultra-execution" {
-			view.Rows[i].Effective = fmt.Sprint(enabled)
-		}
-	}
 	if panel != nil && panel.run.State != "" && panel.run.State != marshal.Closed {
 		runSettings := panel.run.Settings
 		runSettings.ReviewPolicy = panel.run.EffectiveReviewPolicy()

@@ -64,10 +64,9 @@ func TestStatuslineIsExactlyOneRow(t *testing.T) {
 	th := NewTheme(ThemeDefault, true, true)
 	cost := 1.25
 	state := UIState{
-		ProjectID:          "PROJECT-local",
-		SessionMode:        "ULTRA",
-		UltraEntitled:      true,
-		UltraExecution:     true,
+		ProjectID:   "PROJECT-local",
+		SessionMode: "AUTO",
+
 		UnderstandingState: model.GoalReady,
 		GitStatus:          GitStatusResult{Branch: "feat/a-very-long-branch-name", Clean: false, ChangedCount: 7},
 		Participants: []model.Participant{
@@ -99,10 +98,9 @@ func TestStatuslineDropsByPriority(t *testing.T) {
 	th := NewTheme(ThemeNoColor, false, false)
 	cost := 9.99
 	state := UIState{
-		ProjectID:          "PROJECT-local",
-		SessionMode:        "ULTRA",
-		UltraEntitled:      true,
-		UltraExecution:     true,
+		ProjectID:   "PROJECT-local",
+		SessionMode: "AUTO",
+
 		UnderstandingState: model.GoalReady,
 		GitStatus:          GitStatusResult{Branch: "main", Clean: true},
 		Participants:       []model.Participant{{AgentID: "codex", IsActive: true}},
@@ -110,7 +108,7 @@ func TestStatuslineDropsByPriority(t *testing.T) {
 	}
 
 	wide := StripANSI(RenderStatusline(state, th, "/home/u/proj", 120))
-	for _, want := range []string{"proj", "main", "ULTRA", "READY"} {
+	for _, want := range []string{"proj", "main", "AUTO", "READY"} {
 		if !strings.Contains(wide, want) {
 			t.Errorf("wide statusline missing %q: %s", want, wide)
 		}
@@ -132,14 +130,14 @@ func TestStatuslineDropsByPriority(t *testing.T) {
 func TestComposerPromptIsSingleLine(t *testing.T) {
 	th := NewTheme(ThemeDefault, true, true)
 	c := NewComposer(th)
-	c.SetPrompt(ComposerPromptInfo{Project: "PROJECT-local", Mode: "ULTRA", State: "READY"})
+	c.SetPrompt(ComposerPromptInfo{Project: "PROJECT-local", Mode: "AUTO", State: "READY"})
 
 	prompt := c.PromptString()
 	if strings.Contains(prompt, "\n") {
 		t.Fatalf("composer prompt contains a newline: %q", prompt)
 	}
 	plain := StripANSI(prompt)
-	for _, banned := range []string{"MARSHAL]", "PROJECT-local", "ULTRA", "READY"} {
+	for _, banned := range []string{"MARSHAL]", "PROJECT-local", "AUTO", "READY"} {
 		if strings.Contains(plain, banned) {
 			t.Errorf("composer prompt repeats statusline context %q: %q", banned, plain)
 		}

@@ -103,7 +103,7 @@ func (w *Workspace) webWorkCommand(a webboard.Action) webboard.Result {
 			return refused("Work authority is unavailable.")
 		}
 		w.mu.RLock()
-		current := w.ultraProjectLocked() == i.ProjectID && webboard.SettingsEpoch(w.webSettingsFenceLocked()) == i.ProjectEpoch
+		current := w.settingsProjectLocked() == i.ProjectID && webboard.SettingsEpoch(w.webSettingsFenceLocked()) == i.ProjectEpoch
 		w.mu.RUnlock()
 		if !current {
 			return refused("The project or session changed.")
@@ -209,7 +209,7 @@ func (w *Workspace) reconcileWebWork(ctx context.Context) {
 		return
 	}
 	w.mu.RLock()
-	project := w.ultraProjectLocked()
+	project := w.settingsProjectLocked()
 	w.mu.RUnlock()
 	intents, err := w.store.UnfinishedWebRequests(ctx, project)
 	if err != nil {

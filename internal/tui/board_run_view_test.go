@@ -12,12 +12,11 @@ import (
 // approval and readiness all filled in, and a decision for the owner.
 func homeBusy() vm.Board {
 	at := time.Date(2026, 11, 21, 14, 5, 0, 0, time.Local)
-	active, capN := 2, 4
 	b := homeRunning()
 	b.Now = at
 	b.NowLine.FromYou, b.NowLine.FromYouOK = "T05 allow network access to api.example.test", false
 	b.Decision = &vm.Decision{Kind: decisionInbox, Title: "Decide · network api.example.test"}
-	b.Mode = vm.Mode{Active: &active, EffectiveCap: &capN}
+	b.Top.Workers = 2
 	b.Plan = vm.Plan{
 		Title: "12 tasks · 18 requirements", Accepted: "accepted rev 1 · 13:02",
 		Stages: []vm.Stage{{Name: "plan", State: "done"}, {Name: "build", State: "current", Note: "5/12"}, {Name: "merge", State: "todo"}},
@@ -102,7 +101,7 @@ func TestHomeShowsWorkAndOwnerActionAt80x24(t *testing.T) {
 			text = strings.NewReplacer(" . ", " · ", "x2", "×2").Replace(text)
 		}
 		pageMustShow(t, text, "From you:", "allow network access", "open the web to",
-			"Work:", "2 active / cap 4", "1 waiting",
+			"Work:", "2 workers running", "1 waiting",
 			"Lanes:", "claude-1 T03 4m · agy-1 review T02 9m STALE",
 			"Tasks:", "T03 building", "T04 waiting (dependency)",
 			"Marshal:", "claude Opus 5.5 high · context 42% · 5h 61% · weekly 83%",

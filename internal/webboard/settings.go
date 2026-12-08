@@ -307,6 +307,10 @@ func validRequestID(id string) bool {
 // serveCommand runs only after the shared bounded JSON and browser-origin checks.
 func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actRequest) {
 	c := req.Command
+	if c.Op == "settings/ultra.set" || c.Op == "settings/ultra.request" {
+		refuse(w, http.StatusGone, "ULTRA was removed. Workers run in parallel within their limits.")
+		return
+	}
 	if !validRequestID(c.RequestID) || !validCommandTarget(c) || c.Revision < 0 {
 		refuse(w, 400, "Invalid settings request.")
 		return
@@ -366,22 +370,6 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 			refuse(w, 400, "Invalid setting payload.")
 			return
 		}
-	case "settings/ultra.set":
-		if c.Target.Kind != "setting" || c.Target.ID != "ultra-execution" || c.Payload.Enabled == nil || key != "" || value != "" {
-			refuse(w, 400, "Invalid execution payload.")
-			return
-		}
-		key = "ultra-execution"
-		value = "false"
-		if *c.Payload.Enabled {
-			value = "true"
-		}
-	case "settings/ultra.request":
-		if c.Target.Kind != "entitlement-request" || c.Payload.Key != "" || c.Payload.Value != "" || c.Payload.Enabled != nil {
-			refuse(w, 400, "Invalid request payload.")
-			return
-		}
-		key = c.Target.ID
 	default:
 		refuse(w, 400, "This operation is not available.")
 		return

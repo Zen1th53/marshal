@@ -225,10 +225,10 @@ func (s *MarshalService) pausePrivateProcess05Approval(ctx context.Context, runI
 	if err := marshal.SetTaskState(&run.Tasks[i], marshal.Queued); err != nil {
 		return true, err
 	}
-	// Isolated ULTRA lanes do not share a base, so one lane's pending
+	// Isolated task lanes do not share a base, so one lane's pending
 	// approval does not hold the others: Execute keeps dispatching and
 	// reviewing them, and pauses only when nothing but waits remain.
-	if pending && !parallelProcess05Waits(s.Gate, run) {
+	if pending && !parallelProcess05Waits(run) {
 		pauseMarshal(&run, marshal.Pause{Reason: approvalWaitReason(1), Resolutions: []string{process05WaitResolution}, Detail: wait.Error(), ResumeState: marshal.Dispatching, Code: marshal.CodeApprovalWait, Action: marshal.PauseResume})
 	}
 	return true, s.save(context.WithoutCancel(ctx), runID, run, rev)
@@ -243,10 +243,10 @@ func approvalWaitReason(count int) string {
 	return fmt.Sprintf("%d tasks are waiting for the Marshal's go-ahead.", count)
 }
 
-// parallelProcess05Waits reports whether an approved ULTRA plan runs its
+// parallelProcess05Waits reports whether an approved parallel plan runs its
 // governed tasks in isolated lanes, where an approval wait is per task.
-func parallelProcess05Waits(gate marshal.CapabilityGate, run marshal.Run) bool {
-	return run.Process05Bound && !serialProcess05Base(gate, run)
+func parallelProcess05Waits(run marshal.Run) bool {
+	return run.Process05Bound && !serialProcess05Base(run)
 }
 
 // privateProcess05WaitPending reports whether a parallel task still waits for
@@ -255,7 +255,7 @@ func parallelProcess05Waits(gate marshal.CapabilityGate, run marshal.Run) bool {
 // approval returns only that task to rework, clearing its wait and leaving it
 // queued for fresh approval on its next dispatch.
 func (s *MarshalService) privateProcess05WaitPending(ctx context.Context, run marshal.Run, task marshal.Task) (bool, error) {
-	if task.Process05WaitApprovalID == "" || task.State != marshal.Queued || !parallelProcess05Waits(s.Gate, run) {
+	if task.Process05WaitApprovalID == "" || task.State != marshal.Queued || !parallelProcess05Waits(run) {
 		return false, nil
 	}
 	if s.process05WaitReceipt == nil {
@@ -378,7 +378,7 @@ func (s *MarshalService) reworkExpiredProcess05Approval(ctx context.Context, run
 // decided since dispatch passed it by.
 func (s *MarshalService) pausePrivateProcess05Waits(ctx context.Context, runID string) (bool, error) {
 	run, rev, err := s.load(ctx, runID)
-	if err != nil || !parallelProcess05Waits(s.Gate, run) || run.State == marshal.AwaitingUser {
+	if err != nil || !parallelProcess05Waits(run) || run.State == marshal.AwaitingUser {
 		return false, err
 	}
 	if cleared, err := s.clearExpiredProcess05Waits(ctx, runID, run, rev); cleared || err != nil {
@@ -418,14 +418,14 @@ func (s *MarshalService) checkPrivateProcess05Approval(ctx context.Context, run 
 			return false, execution.ErrRunConflict
 		}
 		waiting, err := s.process05WaitReceipt(ctx, run, task, task.Process05WaitRunID, task.Process05WaitApprovalID)
-		if isProcess05ApprovalWaitExpired(err) && parallelProcess05Waits(s.Gate, run) {
-			// An isolated ULTRA lane: resume continues, dispatch clears the
+		if isProcess05ApprovalWaitExpired(err) && parallelProcess05Waits(run) {
+			// An isolated task lane: resume continues, dispatch clears the
 			// expired wait and the task's lane requests a fresh approval. A
 			// serial run keeps its refusal.
 			waiting, err = false, nil
 		}
 		if err != nil {
-			if _, ok := isProcess05ApprovalExpired(err, task.Process05WaitApprovalID); ok && parallelProcess05Waits(s.Gate, run) && reworkFailedLaneWorker(run, task) {
+			if _, ok := isProcess05ApprovalExpired(err, task.Process05WaitApprovalID); ok && parallelProcess05Waits(run) && reworkFailedLaneWorker(run, task) {
 				// Expired approval does not hold up parallel resume; the task will be reworked on next dispatch in Execute.
 				decided = true
 				continue
@@ -434,7 +434,7 @@ func (s *MarshalService) checkPrivateProcess05Approval(ctx context.Context, run 
 		}
 		pending, decided = pending || waiting, decided || !waiting
 	}
-	if parallelProcess05Waits(s.Gate, run) && decided {
+	if parallelProcess05Waits(run) && decided {
 		return false, nil
 	}
 	return pending, nil
@@ -445,7 +445,7 @@ func (s *MarshalService) checkPrivateProcess05Approval(ctx context.Context, run 
 // run, so an expired task never waits for its siblings to finish.
 func (s *MarshalService) clearExpiredProcess05WaitsBeforeDispatch(ctx context.Context, runID string) (bool, error) {
 	run, rev, err := s.load(ctx, runID)
-	if err != nil || !parallelProcess05Waits(s.Gate, run) || run.State == marshal.AwaitingUser {
+	if err != nil || !parallelProcess05Waits(run) || run.State == marshal.AwaitingUser {
 		return false, err
 	}
 	return s.clearExpiredProcess05Waits(ctx, runID, run, rev)

@@ -30,7 +30,6 @@ func TestApprovedPlanOnOneProviderDispatchesEveryIndependentTask(t *testing.T) {
 	ResetProviderCooldowns()
 	t.Cleanup(ResetProviderCooldowns)
 	s, _ := marshalFixture(t, 4)
-	s.Gate = marshalTestGate(true)
 	model := s.Model.(marshalFakeModel)
 	for i := range model.draft.Tasks {
 		model.draft.Tasks[i].DependsOn = nil

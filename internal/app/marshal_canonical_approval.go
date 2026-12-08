@@ -43,9 +43,6 @@ func (s *MarshalService) validateCanonicalGovernedDraft(ctx context.Context, run
 	if err != nil || !reflect.DeepEqual(settings.Value, run.Settings) || run.Budget != run.Settings.Budget {
 		return errors.New("Marshal settings or budget changed since plan review")
 	}
-	if p.Mode == plan.ModeUltra && (s.Gate == nil || !s.Gate.Capability(marshal.CapabilityMarshal)) {
-		return errors.New("ULTRA plan requires a current Marshal entitlement")
-	}
 	if len(p.Tasks) != len(run.Tasks) {
 		return errors.New("Process 04 task count differs from Marshal draft")
 	}
@@ -115,7 +112,7 @@ func (s *MarshalService) canonicalBoundRun(ctx context.Context, runID string, p 
 	run := marshal.Run{Compatibility: old.Compatibility, ArtifactRevision: old.ArtifactRevision, PlanID: p.ID, Process05Bound: true, PlanVersion: old.PlanVersion + 1,
 		BaseCommit: old.BaseCommit, GoalBinding: goal.OriginalRequest,
 		State: marshal.Approved, Settings: old.Settings, Budget: old.Budget, Pack: old.Pack, ReviewPolicy: old.ReviewPolicy, DesignReview: old.DesignReview}
-	bindPrivateProcess05Tier(&run, p)
+	bindPrivateProcess05Parallel(&run, p)
 	for _, pt := range ordered {
 		if !marshal.Control(pt.Control).ValidTaskControl() {
 			return marshal.Run{}, fmt.Errorf("approved task %s: control must be strict or free", pt.ID)

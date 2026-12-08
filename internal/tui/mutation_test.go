@@ -174,10 +174,10 @@ func TestNoMutableCapabilityIsPrintOnly(t *testing.T) {
 	// Commands that only report and are legitimately read-shaped even though the
 	// registry marks their capability mutable are listed with the reason.
 	readShaped := map[string]string{
-		"/policy":   "policy inspection; mutation lives in canonical policy files",
-		"/sandbox":  "reports probed bwrap state",
-		"/context":  "strategy is derived by the router, not stored",
-		"/ultra":    "session-scoped supervision mode",
+		"/policy":  "policy inspection; mutation lives in canonical policy files",
+		"/sandbox": "reports probed bwrap state",
+		"/context": "strategy is derived by the router, not stored",
+
 		"/mode":     "session-scoped supervision mode",
 		"/provider": "credentials are held by the harness, never by MARSHAL",
 	}

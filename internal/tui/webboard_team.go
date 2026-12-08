@@ -268,7 +268,7 @@ func (w *Workspace) webTeamCapabilities(ctx context.Context) []webboard.SettingC
 func (w *Workspace) webProjectID() string {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
-	return w.ultraProjectLocked()
+	return w.settingsProjectLocked()
 }
 
 // webTeamCommand admits a team action against the capabilities offered now,
@@ -288,7 +288,7 @@ func (w *Workspace) webTeamCommand(a webboard.Action) webboard.Result {
 			return refused("Team authority is unavailable.")
 		}
 		w.mu.RLock()
-		current := w.ultraProjectLocked() == i.ProjectID && webboard.SettingsEpoch(w.webSettingsFenceLocked()) == i.ProjectEpoch
+		current := w.settingsProjectLocked() == i.ProjectID && webboard.SettingsEpoch(w.webSettingsFenceLocked()) == i.ProjectEpoch
 		w.mu.RUnlock()
 		if !current {
 			return refused("The project or session changed.")

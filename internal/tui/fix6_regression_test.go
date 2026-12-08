@@ -26,7 +26,7 @@ func TestContinuationGrantDeliversProjectDataToMarshal(t *testing.T) {
 	}
 	w, rt := realControlWorkspace(t, "SESSION-fix6-continuation")
 	ctx := context.Background()
-	brief, err := marshalRoleBriefing([]string{"codex"}, marshal.DefaultSettings(), marshal.Standard)
+	brief, err := marshalRoleBriefing([]string{"codex"}, marshal.DefaultSettings())
 	if err != nil {
 		t.Fatal(err)
 	}

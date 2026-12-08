@@ -235,9 +235,9 @@ func (s *MarshalService) taskReturnReasons(ctx context.Context, runID string, t 
 
 // Execute drives an approved run to the next point that needs a person:
 // merge accepted work by dependency order, review hand-ins, dispatch ready tasks
-// under the tier policy, and verify the integrated result.
+// within the worker limits, and verify the integrated result.
 //
-// Workers run in parallel: a round launches every ready task the tier
+// Workers run in parallel: a round launches every ready task the limits
 // allows before collecting any of them. Collection is sequential, which
 // keeps each state change a single compare-and-swap write while the workers
 // themselves still overlap.
@@ -353,7 +353,7 @@ func (s *MarshalService) Execute(ctx context.Context, runID string, brief Marsha
 		if err != nil {
 			// Workers already launched in this round are still running;
 			// collect them so none is left without a hand-in.
-			err = errors.Join(err, s.collectAdmitted(ctx, runID, launched, observe, current, nil))
+			err = errors.Join(err, s.collectAndReview(ctx, runID, launched, observe, current, nil))
 			err = s.pauseStageFailure(ctx, runID, "dispatch", err)
 			after, _ := current()
 			return after, err
@@ -392,7 +392,7 @@ func (s *MarshalService) Execute(ctx context.Context, runID string, brief Marsha
 		if observe != nil {
 			_, _ = current()
 		}
-		if err := s.collectAdmitted(ctx, runID, launched, observe, current, s.rollingRefill(runID, brief, launched)); err != nil {
+		if err := s.collectAndReview(ctx, runID, launched, observe, current, s.rollingRefill(runID, brief, launched)); err != nil {
 			err = s.pauseStageFailure(ctx, runID, "dispatch", err)
 			after, _ := current()
 			return after, err
@@ -400,19 +400,10 @@ func (s *MarshalService) Execute(ctx context.Context, runID string, brief Marsha
 	}
 }
 
-// collectAdmitted uses the mode reserved before launch, even after a preference change.
-// refill, when set, starts newly eligible work as each worker's slot is freed.
-func (s *MarshalService) collectAdmitted(ctx context.Context, runID string, launched []MarshalDispatch, observe MarshalObserver, current func() (marshal.Run, error), refill rollingRefill) error {
-	if len(launched) > 0 && launched[0].Tier == marshal.Ultra {
-		return s.collectAndReviewUltra(ctx, runID, launched, observe, current, refill)
-	}
-	return s.collectAll(ctx, runID, launched, observe, current)
-}
-
-// collectAndReviewUltra collects and reviews each launched worker in ULTRA as soon
-// as it is ready. State writes to the run and store are serialized.
-func (s *MarshalService) collectAndReviewUltra(ctx context.Context, runID string, launched []MarshalDispatch, observe MarshalObserver, current func() (marshal.Run, error), refill rollingRefill) error {
-	return s.collectBatchCommands(ctx, runID, launched, observe, current, true, refill)
+// collectAndReview collects completed workers and reviews their results.
+// Refill can start eligible work as each worker frees its slot.
+func (s *MarshalService) collectAndReview(ctx context.Context, runID string, launched []MarshalDispatch, observe MarshalObserver, current func() (marshal.Run, error), refill rollingRefill) error {
+	return s.collectBatchCommands(ctx, runID, launched, observe, current, len(launched) > 1 || refill != nil, refill)
 }
 
 func (s *MarshalService) collectAll(ctx context.Context, runID string, launched []MarshalDispatch, observe MarshalObserver, current func() (marshal.Run, error)) error {
@@ -423,12 +414,9 @@ func (s *MarshalService) collectAll(ctx context.Context, runID string, launched 
 // collection. It returns the workers it started, which join collection.
 type rollingRefill func(ctx context.Context) ([]MarshalDispatch, error)
 
-// rollingRefill returns the refill for an admitted ULTRA batch, or nil when
-// rolling dispatch is not available for it. Refill admits only while ULTRA
-// is still on; turning it off lets live workers drain through this collector
-// before the next round admits serially.
+// rollingRefill returns the refill for an admitted batch when rolling dispatch is available.
 func (s *MarshalService) rollingRefill(runID string, brief MarshalBrief, launched []MarshalDispatch) rollingRefill {
-	if len(launched) == 0 || launched[0].Tier != marshal.Ultra || !s.rollingRefillAvailable() {
+	if len(launched) == 0 || !s.rollingRefillAvailable() {
 		return nil
 	}
 	// Refill counts freed worker slots; a batch with a worker whose driver
@@ -444,9 +432,6 @@ func (s *MarshalService) rollingRefill(runID string, brief MarshalBrief, launche
 			return nil, err
 		}
 		if run.State == marshal.AwaitingUser || run.CommandFence != "" || s.pauseHolds(runID, run) {
-			return nil, nil
-		}
-		if marshal.TierPolicy(s.Gate, run.Settings).Tier != marshal.Ultra {
 			return nil, nil
 		}
 		// Refill counts freed worker slots, so every live worker must hold
@@ -591,7 +576,7 @@ func (s *MarshalService) reviewHandedIn(ctx context.Context, runID string, run m
 }
 
 // dispatchReady launches every task whose dependencies are merged, up to the
-// concurrency the tier policy allows at this moment.
+// concurrency the worker limits allow.
 //
 // A task marked for reassignment first moves to a different worker; with no
 // other worker available it is escalated. A worker whose harness MARSHAL
@@ -615,9 +600,7 @@ func (s *MarshalService) dispatchReady(ctx context.Context, runID string, run ma
 		}
 		ready = append(ready, t)
 	}
-	gate, release := reserveExecution(s.Gate)
-	// Reserve the batch before launching any worker. The owner can acknowledge
-	// off immediately afterwards; every reserved attempt retains this mode.
+	// Select the batch before launching any worker.
 	var candidates []marshal.Task
 	var reserved []MarshalDispatch
 	for _, t := range ready {
@@ -627,7 +610,7 @@ func (s *MarshalService) dispatchReady(ctx context.Context, runID string, run ma
 		if !marshalDepsMerged(run, t) || (s.HeldTask != nil && s.HeldTask(runID, t.PlanTaskID)) {
 			continue
 		}
-		can, stop := canLaunchCandidate(gate, run, t, reserved)
+		can, stop := canLaunchCandidate(run, t, reserved)
 		if stop {
 			break
 		}
@@ -636,12 +619,10 @@ func (s *MarshalService) dispatchReady(ctx context.Context, runID string, run ma
 		}
 		candidates = append(candidates, t)
 		reserved = append(reserved, MarshalDispatch{TaskID: t.PlanTaskID})
-		if shouldStopAfterLaunchGate(gate, run, t) {
+		if shouldStopAfterLaunch(run, t) {
 			break
 		}
 	}
-	release()
-	ctx = context.WithValue(ctx, admissionGateKey{}, gate)
 	// A launch held by a provider's recovery pace goes to the end of the
 	// round with its retry time; on its next turn the round waits for that
 	// time, then rechecks everything below before it launches. The round
@@ -673,7 +654,7 @@ func (s *MarshalService) dispatchReady(ctx context.Context, runID string, run ma
 		if i := taskIndex(run, t.PlanTaskID); i >= 0 {
 			t = run.Tasks[i]
 		}
-		canLaunch, stop := canLaunchCandidate(gate, run, t, launched)
+		canLaunch, stop := canLaunchCandidate(run, t, launched)
 		if stop {
 			break
 		}
@@ -712,7 +693,7 @@ func (s *MarshalService) dispatchReady(ctx context.Context, runID string, run ma
 			if i := taskIndex(run, t.PlanTaskID); i >= 0 {
 				run.Tasks[i].Worker = next
 			}
-			canLaunch, stop = canLaunchCandidate(gate, run, t, launched)
+			canLaunch, stop = canLaunchCandidate(run, t, launched)
 			if stop {
 				break
 			}
@@ -768,7 +749,7 @@ func (s *MarshalService) dispatchReady(ctx context.Context, runID string, run ma
 		}
 		launched = append(launched, d)
 		s.markDispatchLive(runID, []MarshalDispatch{d})
-		if shouldStopAfterLaunchGate(gate, run, t) {
+		if shouldStopAfterLaunch(run, t) {
 			break
 		}
 	}

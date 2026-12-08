@@ -132,7 +132,7 @@ func copyFixtureRoles(dst, src *MarshalService) {
 	dst.Reviewer, dst.Model, dst.ModelProvider = src.Reviewer, src.Model, src.ModelProvider
 	dst.CrossReview, dst.VerifierProvider, dst.IndependentVerify = src.CrossReview, src.VerifierProvider, src.IndependentVerify
 	dst.GovernedCheck, dst.ApprovalActor, dst.GateState, dst.Verify = src.GovernedCheck, src.ApprovalActor, src.GateState, src.Verify
-	dst.Gate, dst.Drivers, dst.GovernedDrivers = src.Gate, src.Drivers, src.GovernedDrivers
+	dst.Drivers, dst.GovernedDrivers = src.Drivers, src.GovernedDrivers
 	dst.Worktrees = src.Worktrees
 }
 

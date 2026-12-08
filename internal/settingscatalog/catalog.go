@@ -139,7 +139,6 @@ func Catalogue() []Descriptor {
 		field("architecture-conformance", "enum", "", []string{"enforce", "warn", "off"}, func(s *marshal.Settings) *marshal.ConformancePolicy { return &s.ReviewPolicy.Conformance }),
 		field("final-model", "enum", "", []string{"required", "off"}, func(s *marshal.Settings) *marshal.FinalModelPolicy { return &s.ReviewPolicy.FinalModel }),
 		field("rework-limit", "integer", "attempts", nil, func(s *marshal.Settings) *int { return &s.ReworkLimit }),
-		field("ultra-concurrency", "integer", "workers", nil, func(s *marshal.Settings) *int { return &s.UltraConcurrency }),
 		workerStallField(),
 		providerEnabledField("codex"),
 		providerEnabledField("claude"),

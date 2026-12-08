@@ -48,7 +48,7 @@ func hiddenInstructionArg(provider string, args []string) string {
 // costs a model call. The protocol still reaches the model through the
 // provider's hidden channel.
 func TestMarshalChatLaunchCarriesNoOpeningTurn(t *testing.T) {
-	auto, err := marshalRoleBriefing([]string{"claude"}, marshal.DefaultSettings(), marshal.Standard)
+	auto, err := marshalRoleBriefing([]string{"claude"}, marshal.DefaultSettings())
 	if err != nil {
 		t.Fatal(err)
 	}

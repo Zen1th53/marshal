@@ -6,34 +6,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
 )
-
-func normalizeProvider(p string) string {
-	if spec, ok := providerspec.ByHarness(p); ok {
-		return spec.ID
-	}
-	return strings.ToLower(strings.TrimSpace(p))
-}
-
-func extremeProviderLimits(s marshal.Settings) (map[string]int, int) {
-	return marshal.EffectiveWorkerLimits(s)
-}
-
-// holdsWorkerSlot reports whether another task occupies a worker slot. A
-// task parked on its own approval keeps its lane open, so it counts against
-// the provider and global limits; otherwise dispatch opens lanes past the
-// engine's lane capacity. The candidate never counts against itself, so an
-// approved wait can continue in its own slot.
-func holdsWorkerSlot(other, candidate marshal.Task) bool {
-	if other.PlanTaskID == candidate.PlanTaskID {
-		return false
-	}
-	return other.State == marshal.Dispatched || other.StaleProcessExitUnverified || (other.State == marshal.Queued && other.Process05WaitApprovalID != "")
-}
 
 func activeDispatchTasks(run marshal.Run, candidate marshal.Task, launched []MarshalDispatch) []marshal.Task {
 	seen := make(map[string]bool, len(launched)+1)
@@ -60,21 +36,9 @@ func activeDispatchTasks(run marshal.Run, candidate marshal.Task, launched []Mar
 	return active
 }
 
-func extremeProviderLimit(run marshal.Run, limits map[string]int, normWorker string) int {
-	limit, ok := limits[normWorker]
-	if !ok || limit <= 0 {
-		if run.Settings.UltraConcurrency > 0 {
-			limit = run.Settings.UltraConcurrency
-		} else {
-			limit = 4
-		}
-	}
-	return limit
-}
-
 // EvaluateDispatchAdmission evaluates whether candidate task t can launch
-// concurrently under gate, returning a typed serial blocker when it cannot.
-func EvaluateDispatchAdmission(gate marshal.CapabilityGate, run marshal.Run, t marshal.Task, taskIdx int, launched ...MarshalDispatch) DispatchAdmission {
+// concurrently, returning a typed serial blocker when it cannot.
+func EvaluateDispatchAdmission(run marshal.Run, t marshal.Task, taskIdx int, launched ...MarshalDispatch) DispatchAdmission {
 	taskID := safeAdmissionTaskID(t.PlanTaskID)
 	if adm, blocked := unmergedDependencyAdmission(run, t); blocked {
 		return adm
@@ -89,8 +53,8 @@ func EvaluateDispatchAdmission(gate marshal.CapabilityGate, run marshal.Run, t m
 		activeIDs = append(activeIDs, other.PlanTaskID)
 	}
 
-	// Only an immutable approved ULTRA plan uses isolated task lanes. Older and
-	// Standard Process05 runs retain their serial dispatch and merge ordering.
+	// Only an immutable approved parallel plan uses isolated task lanes. Older and
+	// serial Process05 runs retain their serial dispatch and merge ordering.
 	if run.Process05Bound && !run.Process05Parallel && t.Mode == marshal.Governed {
 		if len(active) > 0 {
 			return DispatchAdmission{
@@ -120,20 +84,7 @@ func EvaluateDispatchAdmission(gate marshal.CapabilityGate, run marshal.Run, t m
 		}
 	}
 
-	if marshal.TierPolicy(gate, run.Settings).Tier != marshal.Ultra {
-		if len(active) >= 1 {
-			return DispatchAdmission{
-				Allowed:         false,
-				Code:            AdmissionStandardTier,
-				Reason:          "dispatch concurrency reached (standard tier)",
-				TaskID:          taskID,
-				BlockingTaskIDs: safeAdmissionTaskIDs(activeIDs),
-			}
-		}
-		return DispatchAdmission{Allowed: true, TaskID: taskID}
-	}
-
-	limits, globalCap := extremeProviderLimits(run.Settings)
+	limits, globalCap := marshal.EffectiveWorkerLimits(run.Settings)
 	activeProvider := 0
 	normWorker := normalizeProvider(t.Worker)
 	var broadBlockers, overlapBlockers []string
@@ -187,7 +138,7 @@ func EvaluateDispatchAdmission(gate marshal.CapabilityGate, run marshal.Run, t m
 		}
 	}
 
-	if activeProvider >= extremeProviderLimit(run, limits, normWorker) {
+	if activeProvider >= workerProviderLimit(limits, normWorker) {
 		return DispatchAdmission{
 			Allowed:         false,
 			Reason:          fmt.Sprintf("provider %s dispatch limit reached", t.Worker),
@@ -199,7 +150,7 @@ func EvaluateDispatchAdmission(gate marshal.CapabilityGate, run marshal.Run, t m
 	return DispatchAdmission{Allowed: true, TaskID: taskID}
 }
 
-func canLaunchCandidate(gate marshal.CapabilityGate, run marshal.Run, t marshal.Task, launched []MarshalDispatch) (bool, bool) {
+func canLaunchCandidate(run marshal.Run, t marshal.Task, launched []MarshalDispatch) (bool, bool) {
 	if run.Process05Bound && !run.Process05Parallel && t.Mode == marshal.Governed {
 		if len(launched) > 0 {
 			return false, true
@@ -228,21 +179,7 @@ func canLaunchCandidate(gate marshal.CapabilityGate, run marshal.Run, t marshal.
 		}
 	}
 	launched = pending
-	if marshal.TierPolicy(gate, run.Settings).Tier != marshal.Ultra {
-		policy := marshal.TierPolicy(gate, run.Settings)
-		active := len(launched)
-		for _, other := range run.Tasks {
-			if holdsWorkerSlot(other, t) {
-				active++
-			}
-		}
-		if active >= policy.Concurrency {
-			return false, true
-		}
-		return true, false
-	}
-
-	limits, globalCap := extremeProviderLimits(run.Settings)
+	limits, globalCap := marshal.EffectiveWorkerLimits(run.Settings)
 
 	activeTotal := 0
 	for _, other := range run.Tasks {
@@ -270,11 +207,11 @@ func canLaunchCandidate(gate marshal.CapabilityGate, run marshal.Run, t marshal.
 		}
 	}
 
-	if activeProvider >= extremeProviderLimit(run, limits, normWorker) {
+	if activeProvider >= workerProviderLimit(limits, normWorker) {
 		return false, false
 	}
 
-	adm := EvaluateDispatchAdmission(gate, run, t, taskIndex(run, t.PlanTaskID), launched...)
+	adm := EvaluateDispatchAdmission(run, t, taskIndex(run, t.PlanTaskID), launched...)
 	if !adm.Allowed {
 		return false, false
 	}
@@ -286,8 +223,8 @@ func shouldStopAfterLaunch(run marshal.Run, t marshal.Task) bool {
 	return run.Process05Bound && t.Mode == marshal.Governed && !run.Process05Parallel
 }
 
-func checkDispatchAdmission(gate marshal.CapabilityGate, run marshal.Run, t marshal.Task, taskIdx int) error {
-	adm := EvaluateDispatchAdmission(gate, run, t, taskIdx)
+func checkDispatchAdmission(run marshal.Run, t marshal.Task, taskIdx int) error {
+	adm := EvaluateDispatchAdmission(run, t, taskIdx)
 	if !adm.Allowed {
 		return &DispatchAdmissionError{Admission: adm}
 	}
@@ -312,15 +249,11 @@ func (s *MarshalService) reviewCollectedDispatch(ctx context.Context, runID, tas
 	return err
 }
 
-func serialProcess05Base(gate marshal.CapabilityGate, run marshal.Run) bool {
-	return run.Process05Bound && (!run.Process05Parallel || marshal.TierPolicy(gate, run.Settings).Tier != marshal.Ultra)
+func serialProcess05Base(run marshal.Run) bool {
+	return run.Process05Bound && !run.Process05Parallel
 }
 
-func shouldStopAfterLaunchGate(gate marshal.CapabilityGate, run marshal.Run, t marshal.Task) bool {
-	return serialProcess05Base(gate, run) && t.Mode == marshal.Governed
-}
-
-// A returned governed task of an approved ULTRA plan reruns inside the same
+// A returned governed task of an approved parallel plan reruns inside the same
 // run: its next attempt opens a fresh task lane from the same approved task
 // binding (execution.OpenTaskLaneRework), and every review, check and
 // verification applies to it unchanged. A serial Process05 run, and a task

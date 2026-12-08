@@ -39,24 +39,20 @@ func TestExtremeConservativeFileScopes(t *testing.T) {
 }
 
 func TestExtremeBoundGovernedAdmissionRemainsSerialized(t *testing.T) {
-	s, _ := setupExtremeService(t, 2)
 	run := marshal.Run{Process05Bound: true, Settings: marshal.DefaultSettings(), Tasks: []marshal.Task{
 		{PlanTaskID: "a", Mode: marshal.Governed, Worker: "codex", Files: []string{"a"}, State: marshal.Queued},
 		{PlanTaskID: "b", Mode: marshal.Governed, Worker: "claude", Files: []string{"b"}, State: marshal.Queued},
 	}}
-	for _, gate := range []marshal.CapabilityGate{nil, s.Gate} {
-		if err := checkDispatchAdmission(gate, run, run.Tasks[1], 1); err == nil {
-			t.Fatal("bound successor admitted before predecessor merged")
-		}
-		run.Tasks[0].State = marshal.Dispatched
-		if err := checkDispatchAdmission(gate, run, run.Tasks[1], 1); err == nil {
-			t.Fatal("parallel bound governed dispatch admitted")
-		}
-		run.Tasks[0].State = marshal.Merged
-		if err := checkDispatchAdmission(gate, run, run.Tasks[1], 1); err != nil {
-			t.Fatal(err)
-		}
-		run.Tasks[0].State = marshal.Queued
+	if err := checkDispatchAdmission(run, run.Tasks[1], 1); err == nil {
+		t.Fatal("bound successor admitted before predecessor merged")
+	}
+	run.Tasks[0].State = marshal.Dispatched
+	if err := checkDispatchAdmission(run, run.Tasks[1], 1); err == nil {
+		t.Fatal("parallel bound governed dispatch admitted")
+	}
+	run.Tasks[0].State = marshal.Merged
+	if err := checkDispatchAdmission(run, run.Tasks[1], 1); err != nil {
+		t.Fatal(err)
 	}
 	if !shouldStopAfterLaunch(run, run.Tasks[0]) {
 		t.Fatal("bound launch did not stop ready batch")
@@ -64,17 +60,6 @@ func TestExtremeBoundGovernedAdmissionRemainsSerialized(t *testing.T) {
 	run.Process05Bound = false
 	if shouldStopAfterLaunch(run, run.Tasks[0]) {
 		t.Fatal("independent launch stopped ready batch")
-	}
-}
-
-func TestExtremeNilCapabilityGateRetainsStandardLimit(t *testing.T) {
-	run := marshal.Run{Settings: marshal.DefaultSettings(), Tasks: []marshal.Task{{PlanTaskID: "a", Worker: "codex", State: marshal.Dispatched, Files: []string{"a"}}}}
-	candidate := marshal.Task{PlanTaskID: "b", Worker: "claude", Files: []string{"b"}}
-	if err := checkDispatchAdmission(nil, run, candidate, 1); err == nil {
-		t.Fatal("nil gate bypassed standard concurrency")
-	}
-	if can, _ := canLaunchCandidate(nil, run, candidate, []MarshalDispatch{{TaskID: "a"}}); can {
-		t.Fatal("nil gate launched parallel tasks")
 	}
 }
 
@@ -143,7 +128,6 @@ func TestExtremeInvalidCollectionRetriesBeforeReview(t *testing.T) {
 // A task parked on its own approval keeps its lane open, so it counts against
 // the global cap and its provider's limit; the parked task itself may continue.
 func TestExtremeApprovalWaitHoldsWorkerSlot(t *testing.T) {
-	s, _ := setupExtremeService(t, 2)
 	settings := marshal.DefaultSettings()
 	settings.GlobalCap = 2
 	parked := marshal.Task{PlanTaskID: "a", Worker: "codex", Files: []string{"a"}, State: marshal.Queued, Process05WaitRunID: "lane-a", Process05WaitApprovalID: "app-a"}
@@ -152,13 +136,10 @@ func TestExtremeApprovalWaitHoldsWorkerSlot(t *testing.T) {
 		{PlanTaskID: "b", Worker: "claude", Files: []string{"b"}, State: marshal.Dispatched},
 		{PlanTaskID: "c", Worker: "opencode", Files: []string{"c"}, State: marshal.Queued},
 	}}
-	if marshal.TierPolicy(s.Gate, run.Settings).Tier != marshal.Ultra {
-		t.Skip("fixture gate is not ULTRA")
-	}
-	if can, _ := canLaunchCandidate(s.Gate, run, run.Tasks[2], nil); can {
+	if can, _ := canLaunchCandidate(run, run.Tasks[2], nil); can {
 		t.Fatal("a parked approval wait did not hold its slot; dispatch would exceed the lane capacity")
 	}
-	if can, _ := canLaunchCandidate(s.Gate, run, parked, nil); !can {
+	if can, _ := canLaunchCandidate(run, parked, nil); !can {
 		t.Fatal("a parked task was blocked by its own slot")
 	}
 }

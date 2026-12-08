@@ -43,7 +43,6 @@ func TestReviewCheckDropsUnmatchedButRequiresResolvedArtifact(t *testing.T) {
 
 func TestDroppedReviewCheckNoteIsRecorded(t *testing.T) {
 	s, _ := marshalFixture(t, 1)
-	s.Gate = marshalTestGate(true)
 	s.ModelProvider = "model"
 	startIntegrityRun(t, s, marshal.Budget{})
 	dispatch, err := s.Dispatch(t.Context(), "run", "a", "write")

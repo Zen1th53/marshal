@@ -122,7 +122,7 @@ func TestOptOutPendingIsRetriedAtNextStart(t *testing.T) {
 	}
 	cloud.down.Store(false)
 	for i := 0; i < 2; i++ {
-		stop := StartInstallationTelemetry(t.Context(), LoadConfig(), dir, "1.2.3", &ActiveMode{})
+		stop := StartInstallationTelemetry(t.Context(), LoadConfig(), dir, "1.2.3")
 		stop()
 	}
 	want := []string{"opt-out:" + before.InstallationID}
@@ -158,7 +158,7 @@ func TestOptOutPendingGoesOnlyToRegisteringCloud(t *testing.T) {
 	}
 	other := newFakeCloud(t)
 	t.Setenv(EnvEndpoint, other.URL)
-	stop := StartInstallationTelemetry(t.Context(), LoadConfig(), dir, "1.2.3", &ActiveMode{})
+	stop := StartInstallationTelemetry(t.Context(), LoadConfig(), dir, "1.2.3")
 	stop()
 	if got := other.seen(); len(got) != 0 {
 		t.Fatalf("another Cloud was sent the identity: %v", got)

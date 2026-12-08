@@ -68,24 +68,3 @@ func TestWebSettingsReceiptTombstonePreventsReplay(t *testing.T) {
 		t.Fatal("tombstone authorized a retry")
 	}
 }
-func TestWebUltraRevisionIncludesTerminalChanges(t *testing.T) {
-	st := openTestStore(t)
-	marshalTestProject(t, st)
-	i := webTestIntent()
-	i.Op = "settings/ultra.set"
-	i.Key = "ultra-execution"
-	i.Value = "false"
-	if _, err := st.AdmitWebSetting(t.Context(), i); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.SetUltraExecutionPreference(t.Context(), "p", true); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.ApplyWebSetting(t.Context(), i); err == nil {
-		t.Fatal("old browser revision overwrote terminal preference")
-	}
-	value, _ := st.GetUltraExecutionPreference(t.Context(), "p")
-	if value == nil || !*value {
-		t.Fatal(value)
-	}
-}

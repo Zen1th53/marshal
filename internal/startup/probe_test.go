@@ -281,27 +281,6 @@ func TestMissingPolicyBlocksRatherThanDefaulting(t *testing.T) {
 
 // ULTRA is reported, never granted, and its absence is normal rather than a
 // problem needing attention.
-func TestUltraIsReportedNotGranted(t *testing.T) {
-	root := "/work/project"
-	assessment := startup.Assess(context.Background(), healthyProject(root), healthyEnv(root))
-	if assessment.Has(startup.CapUltra) {
-		t.Fatal("ULTRA was available with no entitlement")
-	}
-	ultra, _ := assessment.Check("env.ultra")
-	if ultra.Status != startup.StatusOptional {
-		t.Fatalf("absent ULTRA was reported as %s rather than optional", ultra.Status)
-	}
-	if assessment.Phase != startup.PhaseReady {
-		t.Fatalf("absent ULTRA changed the phase to %s", assessment.Phase)
-	}
-
-	env := healthyEnv(root)
-	env.UltraEntitled = true
-	entitled := startup.Assess(context.Background(), healthyProject(root), env)
-	if !entitled.Has(startup.CapUltra) {
-		t.Fatal("a verified entitlement did not enable ULTRA")
-	}
-}
 
 // Assessment observes and never repairs. Nothing here may create a repository,
 // a database, a directory or a config file.

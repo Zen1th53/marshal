@@ -30,7 +30,6 @@ import (
 )
 
 type MarshalDispatch struct {
-	Tier     marshal.Tier
 	Driver   driver.Driver
 	Handle   *driver.Handle
 	TaskID   string
@@ -39,9 +38,6 @@ type MarshalDispatch struct {
 }
 
 func (s *MarshalService) Dispatch(ctx context.Context, runID, taskID, brief string) (MarshalDispatch, error) {
-	gate, release := reserveExecution(s.Gate)
-	ctx = context.WithValue(ctx, admissionGateKey{}, gate)
-	release()
 	return s.dispatchWithBrief(ctx, runID, taskID, brief, nil)
 }
 
@@ -151,8 +147,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		}
 		return MarshalDispatch{}, fmt.Errorf("dispatch paused at budget boundary: %s", reason)
 	}
-	policy := marshal.TierPolicy(s.admissionGate(ctx), run.Settings)
-	if err := checkDispatchAdmission(s.admissionGate(ctx), run, *t, i); err != nil {
+	if err := checkDispatchAdmission(run, *t, i); err != nil {
 		return MarshalDispatch{}, err
 	}
 	undoRecovery, err := s.reserveRecoveryStart(ctx, run, *t)
@@ -227,7 +222,6 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	if err := marshal.SetTaskState(&next.Tasks[i], marshal.Dispatched); err != nil {
 		return dispatch, err
 	}
-	next.Tasks[i].ExecutionTier = policy.Tier
 	if s.LaunchSupervisor != nil && !s.supervisesLaunch(d) {
 		// A driver that cannot hold its worker launches directly, unslotted.
 		t.LaunchKey = ""
@@ -243,22 +237,17 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		}
 		next.Tasks[i].LaunchKey = t.LaunchKey
 	}
-	t.ExecutionTier = policy.Tier
 	finishProviderFailoverDispatch(&next.Tasks[i])
 	if fresh {
 		next.Tasks[i].ResultCommit = ""
 		next.Tasks[i].FailedAttemptCommit = ""
 	}
 	next.State = marshal.Dispatching
-	if next.Tier != marshal.Ultra {
-		next.Tier = policy.Tier
-	}
 	briefSum := sha256.Sum256([]byte(brief))
 	launchPin := cloneLaunchBasePin(&pin)
 	launchPin.ProcessStarted = false
 	opDir := filepath.Join(s.Worktrees, taskArtifactID(runID, *t))
 	eventData := map[string]any{
-		"tier":                 string(policy.Tier),
 		"worker":               t.Worker,
 		"brief":                brief,
 		"brief_sha256":         hex.EncodeToString(briefSum[:]),
@@ -467,7 +456,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		_ = d.Cancel(handle)
 		return MarshalDispatch{}, err
 	}
-	return MarshalDispatch{Tier: policy.Tier, Driver: d, Handle: handle, TaskID: taskID, Started: s.clock(), Deadline: deadline}, nil
+	return MarshalDispatch{Driver: d, Handle: handle, TaskID: taskID, Started: s.clock(), Deadline: deadline}, nil
 }
 
 // restartTaskBranch sets a task's branch and worktree back to its base for a
@@ -1035,20 +1024,16 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 	if s.Reviewer == "" || s.Reviewer == h.Worker {
 		return "", errors.New("reviewer must differ from executor")
 	}
-	tier, err := s.dispatchedTier(ctx, runID, taskID)
-	if err != nil {
-		return "", err
-	}
 	reviewPolicy := run.EffectiveReviewPolicy()
-	policy := marshal.DispatchPolicy{Tier: tier, CrossReviewRequired: reviewPolicy.CrossReview != marshal.CrossReviewOff, ReviewPolicy: reviewPolicy}
+	crossReviewRequired := reviewPolicy.CrossReview != marshal.CrossReviewOff
 	crossReviewerProvider := ""
 	crossReviewAccepted := false
 	crossReviewData := map[string]any{
 		"cross_review_policy":  string(reviewPolicy.CrossReview),
-		"cross_review_omitted": !policy.CrossReviewRequired,
+		"cross_review_omitted": !crossReviewRequired,
 	}
 	proposal.CrossReviewPolicy = reviewPolicy.CrossReview
-	proposal.CrossReviewOmitted = !policy.CrossReviewRequired
+	proposal.CrossReviewOmitted = !crossReviewRequired
 	proposal.ConformancePolicy = h.ConformancePolicy
 	proposal.ConformanceFindings = append([]string(nil), h.ConformanceFindings...)
 	proposal.ConformanceOmitted = h.ConformanceOmitted
@@ -1061,7 +1046,7 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 	if h.ConformanceOmitted {
 		crossReviewData["conformance_omitted"] = true
 	}
-	if policy.CrossReviewRequired {
+	if crossReviewRequired {
 		if s.CrossReview == nil {
 			return "", s.pauseUnavailableCrossReviewer(ctx, runID, run, rev, errors.New("independent cross-review is unavailable"))
 		}
@@ -1088,7 +1073,7 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 			crossReviewData["cross_review_reference_notes"] = notes
 		}
 		crossReviewerProvider = provider
-		if err = marshal.CheckCrossReviewProvider(policy, h.Provider, crossReviewerProvider); err != nil {
+		if err = marshal.CheckCrossReviewProvider(crossReviewRequired, crossReviewerProvider); err != nil {
 			return "", s.pauseUnavailableCrossReviewer(ctx, runID, run, rev, err)
 		}
 		crossReviewAccepted = crossReview.Verdict == marshal.VerdictAccept
@@ -1106,10 +1091,6 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 	if err != nil {
 		return "", err
 	}
-	if policy.Tier == marshal.Ultra {
-		envelope.Mode = constitution.ModeUltra
-		state.EntitlementValid = s.Gate != nil && s.Gate.Capability(marshal.CapabilityMarshal)
-	}
 	userApproval := ""
 	if run.Settings.AcceptanceMode == marshal.AcceptUser {
 		if s.ApprovalActor == nil {
@@ -1120,7 +1101,7 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 			return "", awaitingApproval{err}
 		}
 	}
-	verdict := constitution.EvaluateTaskAcceptance(constitution.Default(), envelope, state, constitution.TaskAcceptance{Mode: run.Settings.AcceptanceMode, MarshalVerdictAccept: proposal.Verdict == marshal.VerdictAccept, UserApprovalActor: userApproval, Executor: h.Worker, Reviewer: s.Reviewer, ResultCommit: h.ResultCommit, EvidenceCommit: h.ResultCommit, CriteriaMet: met, CriteriaTotal: total, IndependentReviewDone: !policy.CrossReviewRequired || crossReviewAccepted})
+	verdict := constitution.EvaluateTaskAcceptance(constitution.Default(), envelope, state, constitution.TaskAcceptance{Mode: run.Settings.AcceptanceMode, MarshalVerdictAccept: proposal.Verdict == marshal.VerdictAccept, UserApprovalActor: userApproval, Executor: h.Worker, Reviewer: s.Reviewer, ResultCommit: h.ResultCommit, EvidenceCommit: h.ResultCommit, CriteriaMet: met, CriteriaTotal: total, IndependentReviewDone: !crossReviewRequired || crossReviewAccepted})
 	if err := s.recordConstitutionalVerdict(ctx, envelope, verdict); err != nil {
 		return "", err
 	}
@@ -3167,26 +3148,6 @@ func marshalSetsMergeDriverFrom(ctx context.Context, dir, base, branch string) (
 
 func zeroMarshalCharge() marshal.Charge {
 	return marshal.Charge{Tokens: marshal.Amount{Known: true}, Money: marshal.Amount{Known: true}}
-}
-
-func (s *MarshalService) dispatchedTier(ctx context.Context, runID, taskID string) (marshal.Tier, error) {
-	history, err := s.marshalDecisionsResolved(ctx, runID)
-	if err != nil {
-		return "", err
-	}
-	tier := marshal.Tier("")
-	for _, event := range history {
-		if event.TaskID != taskID || event.Type != events.EventTypeMarshalTaskDispatched {
-			continue
-		}
-		if value, ok := event.Data["tier"].(string); ok {
-			tier = marshal.Tier(value)
-		}
-	}
-	if tier != marshal.Standard && tier != marshal.Ultra {
-		return "", errors.New("dispatch tier is missing")
-	}
-	return tier, nil
 }
 
 func (s *MarshalService) requireIndependentVerifier(ctx context.Context, run marshal.Run) error {

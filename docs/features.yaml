@@ -112,7 +112,7 @@ features:
 
   - id: authenticated-settings-actions
     status: unknown
-    name: Authenticated browser project settings and ULTRA execution changes with durable receipts
+    name: Authenticated browser project settings changes with durable receipts
     editions: [default, governed]
     sources:
       - internal/tui/commands_marshal.go
@@ -137,76 +137,46 @@ features:
         anchor: 'settingscatalog.Apply('
         kind: control
 
-  - id: browser-entitlement-request
-    status: unknown
-    name: Browser entitlement requests with tracked outcomes and interrupted request reconciliation
-    editions: [governed]
-    sources:
-      - internal/tui/commands.go
-      - internal/tui/webboard_settings_request.go
-      - internal/webboard/page/app.js
-      - internal/app/ultra_requests.go
-    tests:
-      - internal/tui.TestWebRequestReceiptPreservesUnknownOutcome
-      - internal/app.TestObserveEntitlementCommandAcrossWorkspaceSessions
-    docs: []
-    web:
-      - routeOrCommand: "#settings"
-        anchor: '"Request ULTRA entitlement"'
-        kind: control
-    tui:
-      - routeOrCommand: /ultra request
-        anchor: 'case "/ultra":'
-        kind: control
-
   # ---- Web Board features ---------------------------------------------------
   - id: F01
     status: unknown
-    name: ULTRA supervision mode, entitlement and execution switch
+    name: Session supervision label
     editions: [default, governed]
     sources:
       - internal/tui/commands.go
       - internal/tui/statusline.go
-      - internal/cloud/gate.go
     tests:
-      - internal/tui.TestModeLabelFollowsTheLiveGate
-      - internal/cloud.TestExecutionPreferenceIsNotAuthority
-    docs: []
+      - internal/tui.TestModeLabelManualAndAuto
+    docs:
+      - docs/configuration.md#session-label
     web: []
     tui:
       - routeOrCommand: /mode
         anchor: 'case "/mode":'
         kind: control
-      - routeOrCommand: /ultra
-        anchor: 'case "/ultra":'
-        kind: control
 
   - id: execution-mode-display
     status: unknown
-    name: Effective execution mode and serial work explanations on home screens
+    name: Running worker count on both Boards
     editions: [default, governed]
     sources:
       - internal/tui/board_home.go
-      - internal/tui/boardv2_collect.go
-      - internal/tui/ultra_request_read.go
-      - internal/app/marshal_dispatch_policy.go
+      - internal/tui/board_run_view.go
+      - internal/tui/boardv2_flow.go
       - internal/webboard/frame.go
       - internal/webboard/page/app.js
     tests:
-      - internal/tui.TestBoardModeReportsEffectiveTierSeparately
-      - internal/webboard.TestModeFrameDoesNotExposeLease
+      - internal/tui.TestWorkerCountsAgreeBetweenHeaderAndRunPage
       - internal/webboard.TestFrameMapsEveryField
-    docs: []
+    docs:
+      - docs/board-and-keys.md
     web:
       - routeOrCommand: "#home"
-        anchor: 'setText("execution-mode"'
-        kind: view
-      - routeOrCommand: "#settings"
-        anchor: 'kv(dl, "Session label"'
+        anchor: '" workers running"'
         kind: view
     tui:
       - routeOrCommand: home
-        anchor: 'func homeMode('
+        anchor: 'homeWork(b)'
         kind: view
 
   - id: F02
@@ -239,12 +209,12 @@ features:
     sources:
       - internal/tui/board_keymap.go
       - internal/app/marshal_lifecycle.go
-      - internal/marshal/tier.go
+      - internal/marshal/cross_review.go
       - internal/marshal/readiness.go
       - internal/app/worker_reassign.go
       - internal/app/review_evidence.go
     tests:
-      - internal/marshal.TestTierPolicyMarshalLeaseUsesSettings
+      - internal/app.TestRunCannotCloseWithoutIndependentFinalCheck
       - internal/marshal.TestReadinessFinalCheckerCapabilities
       - internal/app.TestFinalCheckerReadinessMatchesRuntimeWithoutMCP
       - internal/app.TestFinalCheckRefusesVerifierReusingWorkerSession
@@ -264,9 +234,9 @@ features:
       - internal/tui/boardv2_collect_marshal.go
       - internal/webboard/page/app.js
       - internal/app/marshal_lifecycle.go
-      - internal/marshal/tier.go
+      - internal/marshal/cross_review.go
     tests:
-      - internal/marshal.TestCrossReviewNeedsAReviewerNotAnotherProvider
+      - internal/app.TestHandInRequiresIndependentCrossReview
     docs: []
     web:
       - routeOrCommand: "#work"
@@ -1476,7 +1446,7 @@ features:
     sources:
       - internal/tui/commands.go
     tests:
-      - internal/tui.TestModeLabelFollowsTheLiveGate
+      - internal/tui.TestModeLabelManualAndAuto
     docs: []
     web: []
     tui:
@@ -1486,19 +1456,21 @@ features:
 
   - id: TUI-CMD-ultra
     status: unknown
-    name: View ULTRA status, switch ULTRA execution or request entitlement (/ultra)
+    name: Retirement notice for legacy execution commands
     editions: [default, governed]
     sources:
       - internal/tui/commands.go
-      - internal/tui/commands_expanded.go
+      - internal/webboard/settings.go
     tests:
-      - internal/tui.TestUltraRequestCommandRoutesThroughTrackedService
-    docs: []
+      - internal/tui.TestRetiredUltraCommandsReturnOneLine
+      - internal/webboard.TestRetiredUltraOperationsReturnOneLine
+    docs:
+      - docs/configuration.md#concurrency
     web: []
     tui:
       - routeOrCommand: /ultra
-        anchor: 'case "/ultra":'
-        kind: control
+        anchor: 'return retiredUltraNote, nil'
+        kind: view
 
   - id: TUI-CMD-task-model
     status: unknown
@@ -2536,67 +2508,19 @@ features:
   # ---- Settings and policy ---------------------------------------------------
   - id: session-mode
     status: unknown
-    name: Per-session supervision mode label (manual, auto, ultra)
+    name: Per-session supervision mode label (manual, auto)
     editions: [default, governed]
     sources:
       - internal/tui/commands.go
       - internal/tui/statusline.go
       - internal/tui/view.go
     tests:
-      - internal/tui.TestModeLabelFollowsTheLiveGate
+      - internal/tui.TestModeLabelManualAndAuto
     docs: []
     web: []
     tui:
       - routeOrCommand: /mode
         anchor: 'Operating mode switched to '
-        kind: control
-
-  - id: ultra-entitlement-gate
-    status: unknown
-    name: ULTRA entitlement authorization gate (capability ultra.marshal)
-    editions: [default, governed]
-    sources:
-      - internal/tui/commands.go
-      - internal/cloud/gate.go
-      - internal/marshal/tier.go
-    tests:
-      - internal/cloud.TestGateStartsUnentitled
-      - internal/cloud.TestGateAdoptsValidLease
-    docs: []
-    web: []
-    tui:
-      - routeOrCommand: /mode
-        anchor: 'ULTRA entitled: %t'
-        kind: locked
-        reason: "ULTRA is unavailable: no cryptographically verified entitlement is active."
-
-  - id: ultra-execution
-    status: unknown
-    name: Independent project ULTRA execution preference (parallel vs standard execution)
-    editions: [default, governed]
-    sources:
-      - internal/store/ultra_preference.go
-      - internal/app/marshal_preference.go
-      - internal/tui/commands_expanded.go
-      - internal/tui/ultra_default.go
-      - internal/tui/ultra_extreme.go
-      - internal/tui/workspace.go
-    tests:
-      - internal/store.TestUltraPreferenceIsIndependentOfSettings
-      - internal/store.TestUltraOffWaitsForConcurrentSettingsWrite
-      - internal/store.TestUltraPreferenceMigrationPreservesStoredChoice
-      - internal/tui.TestDefaultSessionExecutionStartsOff
-      - internal/tui.TestUltraPreferenceSurvivesRestart
-      - internal/tui.TestUltraPreferenceOffDrainsWithoutRebinding
-      - internal/tui.TestUltraStartWriteFailureLeavesGateUnchanged
-      - internal/tui.TestUltraPreferenceReadErrorRecoversWithoutLosingActivationError
-      - internal/tui.TestNativePlanningChatPopupApprovesExactCanonicalPlan
-      - internal/tui.TestUltraStopWriteFailureClosesAdmission
-    docs: []
-    web: []
-    tui:
-      - routeOrCommand: /ultra
-        anchor: 'func (h *CommandHandler) handleUltra('
         kind: control
 
   - id: same-model-worker-lanes
@@ -2630,56 +2554,28 @@ features:
         anchor: 'func flowLanes('
         kind: view
 
-  - id: ultra-request
-    status: unknown
-    name: Community cloud ULTRA entitlement request (/ultra request)
-    editions: [governed]
-    sources:
-      - internal/tui/commands_expanded.go
-      - internal/tui/workspace.go
-    tests:
-      - internal/tui.TestUltraRequestCommandRoutesThroughTrackedService
-    docs: []
-    web: []
-    tui:
-      - routeOrCommand: /ultra request
-        anchor: 'func (h *CommandHandler) requestUltra('
-        kind: control
-
-  - id: ultra-delegation
-    status: unknown
-    name: ULTRA goal-confirmation delegation capability (ultra.delegate)
-    editions: [default, governed]
-    sources:
-      - internal/tui/commands_expanded.go
-      - internal/cloud/gate.go
-      - internal/goalintake/confirmation.go
-    tests:
-      - internal/cloud.TestPolicyRequiresDelegationCapability
-    docs: []
-    web: []
-    tui:
-      - routeOrCommand: /ultra status
-        anchor: 'delegation is enabled'
-        kind: locked
-        reason: "ULTRA status: ACTIVE — delegation is unavailable; confirmations are still required."
-
   - id: tier-policy
     status: unknown
-    name: Dispatch tier policy (Standard vs Ultra concurrency evaluation)
+    name: Default parallel dispatch with global and per-provider worker limits
     editions: [default, governed]
     sources:
-      - internal/tui/marshal_panel.go
-      - internal/marshal/tier.go
+      - internal/marshal/settings_concurrency.go
+      - internal/app/marshal_dispatch_policy.go
       - internal/app/marshal_lifecycle.go
+      - internal/tui/settings_view.go
     tests:
-      - internal/marshal.TestTierPolicyNoLeaseUsesStandard
-      - internal/marshal.TestTierPolicyExecutionDisabledUsesStandard
-    docs: []
-    web: []
+      - internal/app.TestParallelDispatchIgnoresLegacyPreference
+      - internal/app.TestParallelDispatchRespectsProviderCap
+      - internal/store.TestUltraPreferenceMigrationPreservesStoredChoice
+    docs:
+      - docs/configuration.md#concurrency
+    web:
+      - routeOrCommand: "#team"
+        anchor: 'kv(dl, "Lane caps"'
+        kind: view
     tui:
-      - routeOrCommand: /marshal status
-        anchor: 'func newMarshalPanel('
+      - routeOrCommand: /marshal settings
+        anchor: 'func formatSettingsView('
         kind: view
 
   - id: cross-review-required
@@ -2690,12 +2586,12 @@ features:
       - internal/tui/commands_marshal.go
       - internal/tui/boardv2_collect_marshal.go
       - internal/webboard/page/app.js
-      - internal/marshal/tier.go
+      - internal/marshal/cross_review.go
       - internal/marshal/review_policy.go
       - internal/settingscatalog/catalog.go
       - internal/app/marshal_lifecycle.go
     tests:
-      - internal/marshal.TestCrossReviewNeedsAReviewerNotAnotherProvider
+      - internal/app.TestHandInRequiresIndependentCrossReview
     docs: []
     web:
       - routeOrCommand: "#team"
@@ -2711,13 +2607,22 @@ features:
     name: Final model verifier policy switch and checks-only proof selection
     editions: [default, governed]
     sources:
-      - internal/marshal/tier.go
+      - internal/settingscatalog/catalog.go
+      - internal/tui/settings_view.go
+      - internal/webboard/page/app.js
       - internal/app/marshal_lifecycle.go
     tests:
-      - internal/marshal.TestTierPolicyMarshalLeaseUsesSettings
-    docs: []
-    web: []
-    tui: []
+      - internal/app.TestRunCannotCloseWithoutIndependentFinalCheck
+    docs:
+      - docs/configuration.md
+    web:
+      - routeOrCommand: "#settings"
+        anchor: 'var settings = f.settings'
+        kind: view
+    tui:
+      - routeOrCommand: /marshal settings final-model
+        anchor: 'func formatSettingsView('
+        kind: view
 
   - id: setting-work-mode
     status: partial
@@ -3054,31 +2959,6 @@ features:
         anchor: 'settingscatalog.Apply('
         kind: control
 
-  - id: setting-ultra-concurrency
-    status: unknown
-    name: Project setting ultra-concurrency
-    editions: [default, governed]
-    sources:
-      - internal/webboard/page/app.js
-      - internal/settingscatalog/catalog.go
-      - internal/settingscatalog/catalog_extreme.go
-      - internal/tui/commands_marshal.go
-      - internal/tui/boardv2_flow_default.go
-      - internal/marshal/domain.go
-      - internal/tui/settings_view.go
-    tests:
-      - internal/marshal.TestTierPolicyMarshalLeaseUsesSettings
-    docs:
-      - docs/configuration.md#concurrency
-    web:
-      - routeOrCommand: "#settings"
-        anchor: 'var settings = f.settings'
-        kind: view
-    tui:
-      - routeOrCommand: /marshal settings ultra-concurrency
-        anchor: 'settingscatalog.Apply('
-        kind: control
-
   - id: setting-provider-limits
     status: unknown
     name: Project settings codex-limit, claude-limit, agy-limit and opencode-limit
@@ -3379,7 +3259,7 @@ features:
     web: []
     tui:
       - routeOrCommand: activity note
-        anchor: 'The Marshal approved the plan itself (ultra mode). Press 7 to see it.'
+        anchor: 'The Marshal approved the plan itself. Press 7 to see it.'
         kind: view
 
   - id: architecture-owner-accept
@@ -4655,7 +4535,6 @@ features:
       - internal/tui.TestCatalogueEveryKeyResolvesStoreOverrideAndFailedWrite
       - internal/tui.TestMarshalSettingAuditReachesHomeAndChat
       - internal/store.TestSettingsCASAuditsOnce
-      - internal/store.TestExecutionPreferenceAuditsAtomically
     docs:
       - docs/configuration.md
     web:
@@ -5028,24 +4907,6 @@ pending:
   - id: session-mode
     missing: web
     source: internal/tui/commands.go
-  - id: ultra-entitlement-gate
-    missing: web
-    source: internal/cloud/gate.go
-  - id: ultra-execution
-    missing: web
-    source: internal/tui/commands_expanded.go
-  - id: ultra-request
-    missing: web
-    source: internal/tui/commands_expanded.go
-  - id: ultra-delegation
-    missing: web
-    source: internal/cloud/gate.go
-  - id: tier-policy
-    missing: web
-    source: internal/marshal/tier.go
-  - id: verifier-required
-    missing: both
-    source: internal/marshal/tier.go
   - id: permission-decision-authority
     missing: web
     source: internal/tui/permissions.go
@@ -5217,3 +5078,15 @@ later:
     decision: "Deferred: Web command palette (Cmd+K) and keyboard help overlay (?)."
   - id: L05
     decision: "Deferred: phone approval push notifications requiring reachable HTTPS and separate auth design."
+  - id: browser-entitlement-request
+    decision: "Browser entitlement requests were retired in v0.6.8."
+  - id: ultra-entitlement-gate
+    decision: "The cloud execution entitlement was retired in v0.6.8."
+  - id: ultra-execution
+    decision: "The execution switch was retired in v0.6.8. The database migration still preserves legacy records."
+  - id: ultra-request
+    decision: "The entitlement request was retired in v0.6.8."
+  - id: ultra-delegation
+    decision: "Lease-based confirmation delegation was retired in v0.6.8."
+  - id: setting-ultra-concurrency
+    decision: "The setting was retired in v0.6.8. Worker capacity uses the global and per-provider caps."

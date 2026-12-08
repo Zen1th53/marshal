@@ -8,6 +8,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
@@ -99,7 +100,7 @@ func (w *Workspace) flowInputs() flowIn {
 	in.chatAsked = w.boardChatAsked()
 	in.milestone = w.timedMilestone(in)
 	w.applyManualFlow(&in)
-	in.limits, in.globalCap = laneLimits(in.run.Settings)
+	in.limits, in.globalCap = marshal.EffectiveWorkerLimits(in.run.Settings)
 	in.draftRejected = w.draftRejectedNow()
 	stallKey, stallReason := stallCondition(in)
 	in.stall = w.stallSince(stallKey, stallReason, in.now)

@@ -15,25 +15,6 @@ import (
 
 // Attack: forge an entitlement by asserting it in the summary options without
 // a check having verified one. ULTRA capability must follow the verified fact.
-func TestForgedUltraClaimDoesNotWeakenAnything(t *testing.T) {
-	// A caller asserts entitlement while the environment is unsafe.
-	blocked := []startup.Check{
-		check("env.sandbox", startup.DimensionEnvironment, startup.StatusMissing, true,
-			startup.ReasonSandboxUnavailable, startup.CapProjectExecution),
-	}
-	assessment := startup.Summarize(blocked, startup.SummaryOptions{UltraEntitled: true})
-
-	if assessment.ExecutionPermitted() {
-		t.Fatal("an asserted ULTRA entitlement permitted execution in an unsafe environment")
-	}
-	if assessment.Has(startup.CapProjectExecution) {
-		t.Fatal("an asserted entitlement restored a capability a failing check removed")
-	}
-	// The control center is still available, so the user can see why.
-	if !assessment.ControlCenterOpens() {
-		t.Fatal("the control center closed")
-	}
-}
 
 // Attack: declare a healthy phase while supplying failing checks. The phase is
 // derived, so it cannot be asserted.
@@ -184,10 +165,6 @@ func TestEmptyAssessmentIsNotAFreePass(t *testing.T) {
 	assessment := startup.Summarize(nil, startup.SummaryOptions{})
 	// With nothing observed there is nothing blocking, so the phase is READY;
 	// what matters is that no execution-bearing capability was invented and
-	// that ULTRA stayed off.
-	if assessment.Has(startup.CapUltra) {
-		t.Fatal("an empty assessment granted ULTRA")
-	}
 	for _, capability := range startup.AlwaysAvailable() {
 		if !assessment.Has(capability) {
 			t.Fatalf("an empty assessment withheld the always-available surface %s", capability)

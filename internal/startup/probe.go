@@ -102,8 +102,6 @@ type Environment struct {
 	// determined by the runtime rather than assumed by startup.
 	SandboxEnforced bool
 	NetworkEnforced bool
-	// UltraEntitled reports a verified, unexpired entitlement.
-	UltraEntitled bool
 	// Now is the assessment clock.
 	Now       time.Time
 	Readiness *marshal.Readiness
@@ -138,7 +136,6 @@ func Assess(ctx context.Context, prober Prober, env Environment) Assessment {
 	}
 	checks = append(checks, probeIsolation(env)...)
 	checks = append(checks, probeHarness(prober))
-	checks = append(checks, probeUltra(env))
 	if env.Readiness != nil {
 		checks = append([]Check{readinessCheck(*env.Readiness)}, checks...)
 	}
@@ -146,11 +143,10 @@ func Assess(ctx context.Context, prober Prober, env Environment) Assessment {
 	firstRun := projectRoot == "" || !marshalInitialized(prober, projectRoot)
 
 	assessment := Summarize(checks, SummaryOptions{
-		FirstRun:      firstRun,
-		ProjectPath:   projectRoot,
-		UltraEntitled: env.UltraEntitled,
-		Now:           now,
-		Duration:      time.Since(started),
+		FirstRun:    firstRun,
+		ProjectPath: projectRoot,
+		Now:         now,
+		Duration:    time.Since(started),
 	})
 	return assessment
 }
@@ -381,27 +377,5 @@ func probeHarness(prober Prober) Check {
 		Impact:       "Marshal opens, but no work can run until one is installed. Install one of: claude (Claude Code), codex (OpenAI Codex), opencode (OpenCode) or agy (Antigravity).",
 		Remedy:       Describe(ReasonHarnessMissing).Remedy,
 		Capabilities: []Capability{CapProviderExecution},
-	}
-}
-
-// probeUltra reports entitlement state. ULTRA is never enabled here; startup
-// reports what an entitlement check found, and the capability follows from
-// that rather than from any local flag.
-func probeUltra(env Environment) Check {
-	if env.UltraEntitled {
-		return Check{
-			ID: "env.ultra", Dimension: DimensionEnvironment, Status: StatusReady,
-			Required: false, Reason: ReasonOK,
-			Summary:      ultraReadySummary,
-			Capabilities: []Capability{CapUltra},
-		}
-	}
-	return Check{
-		ID: "env.ultra", Dimension: DimensionEnvironment, Status: StatusOptional,
-		Required: false, Reason: ReasonUltraNotEntitled,
-		Summary:      "ULTRA is not enabled.",
-		Impact:       "Standard mode is fully available.",
-		Remedy:       Describe(ReasonUltraNotEntitled).Remedy,
-		Capabilities: []Capability{CapUltra},
 	}
 }

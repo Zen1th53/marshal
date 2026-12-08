@@ -81,7 +81,7 @@ Marshal requires an initialized, valid Git project before launching the runtime 
    /marshal settings claude-limit 1
    /marshal settings global-cap 4
    ```
-   `ultra-concurrency` is an inactive legacy setting in the default edition and does not reduce concurrency there. In the governed edition provider limits and `global-cap` cannot be configured; lower `/marshal settings ultra-concurrency` instead (it applies while ULTRA execution is on). Check the effective numbers with `/marshal settings`.
+   These limits are fixed in the governed edition. The Boards show how many workers are running.
 
 ---
 

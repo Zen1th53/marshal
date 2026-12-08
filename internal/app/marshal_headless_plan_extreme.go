@@ -45,7 +45,7 @@ func (s *MarshalService) canonicalizeHeadlessDraft(ctx context.Context, requeste
 	if budget != settings.Value.Budget {
 		return MarshalDraft{}, fmt.Errorf("%w: Marshal budget changed during planning; review again", model.ErrConflict)
 	}
-	mode := EffectiveDraftPlanMode(s.EffectiveGate(), settings.Value)
+	mode := draftPlanMode()
 	canonical, err := s.runtime.PrepareNativeMarshalDraft(ctx, goal.SessionID, draft, mode)
 	if err != nil {
 		return MarshalDraft{}, err

@@ -13,7 +13,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/verification"
 )
 
-// Tier selects the run's worker and review policy.
+// Tier decodes historical run and task records.
 type Tier string
 
 const (
@@ -80,7 +80,7 @@ type Settings struct {
 	ExecutionRights    ExecutionRights
 	AcceptanceMode     AcceptanceMode
 	ReworkLimit        int
-	UltraConcurrency   int
+	UltraConcurrency   int    `json:",omitempty"` // legacy setting
 	Budget             Budget `json:",omitempty"`
 	// Control is empty in settings stored before it existed; that reads as
 	// ControlFree.
@@ -204,7 +204,7 @@ func (s Settings) Validate() error {
 	if s.AcceptanceMode != AcceptMarshal && s.AcceptanceMode != AcceptMarshalThenUser && s.AcceptanceMode != AcceptUser {
 		return errors.New("invalid acceptance mode")
 	}
-	if s.ReworkLimit < 0 || s.UltraConcurrency < 1 {
+	if s.ReworkLimit < 0 {
 		return errors.New("invalid settings limit")
 	}
 	if s.WorkerStallMinutes < 0 {
@@ -633,7 +633,7 @@ type Run struct {
 	PlanVersion           int64
 	ApprovalScopeDigest   string
 	BaseCommit            string
-	Tier                  Tier
+	Tier                  Tier `json:",omitempty"` // legacy run record
 	Settings              Settings
 	GoalBinding           string
 	Budget                Budget

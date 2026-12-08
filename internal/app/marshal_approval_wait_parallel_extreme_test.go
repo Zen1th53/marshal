@@ -73,12 +73,12 @@ func parallelWaitFixture(t *testing.T, n int, waits ...string) (*MarshalService,
 		t.Fatal(err)
 	}
 	run.Process05Bound = true
-	bindPrivateProcess05Tier(&run, plan.ExecutionPlan{Mode: plan.ModeUltra})
+	bindPrivateProcess05Parallel(&run, plan.ExecutionPlan{Mode: plan.ModeUltra})
 	run.Settings.GlobalCap = 2
 	if err := s.save(t.Context(), "par", run, rev); err != nil {
 		t.Fatal(err)
 	}
-	if !parallelProcess05Waits(s.Gate, run) {
+	if !parallelProcess05Waits(run) {
 		t.Fatal("fixture is not a parallel ULTRA Process05 run")
 	}
 	return s, pending, &mu

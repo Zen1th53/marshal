@@ -12,7 +12,6 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/api"
 	"github.com/Zen1th53/marshal/internal/app"
-	"github.com/Zen1th53/marshal/internal/cloud"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
@@ -98,37 +97,6 @@ func (c *command) runWorkspace(ctx context.Context, runtime *app.Runtime, args [
 		workspace.AttachExecutionHost(host)
 	} else if remote != nil {
 		workspace.AttachExecutionClient(remote)
-	}
-
-	// Bring up the Community Cloud for this session, if one is configured.
-	//
-	// Every failure here is a mode, not an error: an unconfigured or unreachable
-	// Cloud leaves a nil gate, which answers "not entitled" to everything, so
-	// the workspace opens in Standard exactly as it would offline. That is why
-	// the error is not returned — losing ULTRA must never cost somebody their
-	// session.
-	root, err := c.projectRoot(ctx)
-	if err == nil {
-		authorization := cloudAuthorize(ctx, root)
-		workspace.AttachULTRASession(authorization)
-		observeULTRAExecution(ctx, workspace.ULTRAExecutionEnabled)
-		// Compose the persisted ULTRA-entitlement request service. It is rooted
-		// alongside the machine installation identity (os.UserConfigDir()/marshal),
-		// never the production config or the source tree. The workspace and the
-		// runtime share this single service, so Status, Models and the request
-		// action all observe the same durable attempt.
-		if runtime != nil && authorization.Client != nil {
-			stateDir := filepath.Join(root, projectid.StateDirName)
-			if dir, err := cloud.MachineStateDir(stateDir); err == nil {
-				stateDir = dir
-			}
-			if svc, svcErr := app.NewULTRARequestService(runtime, authorization.Client, authorization.State,
-				options.sessionID, authorization.SessionID, cloud.NewRequestStore(stateDir)); svcErr == nil {
-				runtime.SetWorkspaceEntitlementRequests(svc)
-			}
-		}
-		authorization.Start(ctx)
-		defer authorization.Stop()
 	}
 
 	tmuxRoot := c.canonicalRoot(ctx)

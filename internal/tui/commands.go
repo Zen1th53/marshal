@@ -33,6 +33,8 @@ func NewCommandHandler(ws *Workspace) *CommandHandler {
 	return &CommandHandler{ws: ws}
 }
 
+const retiredUltraNote = "ULTRA was removed. Workers run in parallel within their limits."
+
 // Handle processes an interactive slash command line.
 func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error) {
 	rawLine := line
@@ -46,11 +48,6 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 	sequence := h.commandSequence.Add(1)
 	if cmd != "/update" {
 		h.pendingUpdate.Store(nil)
-	}
-	// A question /ultra stop asked is answered by the next command or not at
-	// all, so a confirmation typed later cannot switch execution off.
-	if cmd != "/ultra" && h.ws != nil {
-		h.ws.askUltraStop(false)
 	}
 	// A pending /goal cancel is confirmed by /goal cancel confirm straight after
 	// it or withdrawn by any other command, so a confirm typed later cannot
@@ -142,16 +139,11 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 
 	case "/mode":
 		modeMeaning := "The mode is a supervision preference: it grants no authority, hard approvals always stay with you."
-		if ultraSwitchable {
-			modeMeaning = "The mode is a supervision preference: it grants no authority, hard approvals always stay with you, and ULTRA execution is switched separately with /ultra start|stop."
-		}
 		if len(parts) < 2 {
-			gate, execution := h.ws.ultraGate()
 			h.ws.mu.RLock()
-			mode := h.ws.mode
+			mode := h.ws.state.SessionMode
 			h.ws.mu.RUnlock()
-			return fmt.Sprintf("Current mode: %s (options: manual, auto, ultra; ULTRA entitled: %t; ULTRA execution: %s)\n%s",
-				effectiveModeLabel(mode, gate.Entitled()), gate.Entitled(), onOff(execution && gate.Entitled()), modeMeaning), nil
+			return fmt.Sprintf("Current mode: %s (options: manual, auto)\n%s", mode, modeMeaning), nil
 		}
 		mode := strings.ToLower(parts[1])
 		switch mode {
@@ -162,27 +154,9 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 			h.ws.mu.Unlock()
 			return fmt.Sprintf("Operating mode switched to %s. %s", strings.ToUpper(mode), modeMeaning), nil
 		case "ultra":
-			// Switching to ULTRA asks the same gate every other entry path
-			// asks. Without a verified lease the mode does not change, so a
-			// user cannot talk their way into ULTRA through the TUI. The label
-			// never turns ULTRA execution on.
-			gate, execution := h.ws.ultraGate()
-			if !gate.Entitled() {
-				return "ULTRA is unavailable: no cryptographically verified entitlement is active.", nil
-			}
-			h.ws.mu.Lock()
-			h.ws.mode = "ultra"
-			h.ws.state.SessionMode = "ULTRA"
-			h.ws.mu.Unlock()
-			if !execution {
-				if !ultraSwitchable {
-					return "Operating mode switched to ULTRA. ULTRA execution is still OFF.", nil
-				}
-				return "Operating mode switched to ULTRA. ULTRA execution is still OFF; turn it on with /ultra start.", nil
-			}
-			return "Operating mode switched to ULTRA. ULTRA execution is ON.", nil
+			return retiredUltraNote, nil
 		default:
-			return "Invalid mode. Supported modes: manual, auto, ultra", nil
+			return "Invalid mode. Supported modes: manual, auto", nil
 		}
 
 	case "/update":
@@ -391,7 +365,7 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 		return h.handleEffort(ctx, parts[1:])
 
 	case "/ultra":
-		return h.handleUltra(ctx, parts[1:])
+		return retiredUltraNote, nil
 
 	case "/permission":
 		return h.handlePermission(ctx, parts[1:])
@@ -537,7 +511,7 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 
 func (h *CommandHandler) handleSetGoal(ctx context.Context, outcome string) (string, error) {
 	h.ws.mu.RLock()
-	stateGoal, st, router, gate := h.ws.state.Goal, h.ws.store, h.ws.router, h.ws.ultra
+	stateGoal, st := h.ws.state.Goal, h.ws.store
 	h.ws.mu.RUnlock()
 
 	goalID := stateGoal.ID
@@ -572,29 +546,8 @@ func (h *CommandHandler) handleSetGoal(ctx context.Context, outcome string) (str
 	h.ws.state.Goal = goal
 	h.ws.state.UnderstandingState = model.GoalReady
 
-	// A goal change must not implicitly run the ULTRA router unless the
-	// canonical Community Cloud gate still holds a verified entitlement. Clear
-	// any explanation from a prior lease first so expiry cannot leave an ULTRA
-	// label looking current in Standard mode. Explicit /route remains an
-	// advisory simulation and is labelled NOT APPLIED.
 	h.ws.state.RouteExplanation = ""
 	h.ws.mu.Unlock()
-	if router != nil && gate != nil && gate.Entitled() {
-		plan, err := router.Route(ctx, model.ULTRARouteRequest{
-			GoalID:            goalID,
-			FixedRole:         model.RoleDeveloper,
-			PreferredHarness:  "codex",
-			Risk:              model.R1,
-			HasCriticalClaims: false,
-		})
-		if err == nil {
-			h.ws.mu.Lock()
-			if h.ws.state.Goal.ID == goal.ID && h.ws.state.Goal.Revision == goal.Revision {
-				h.ws.state.RouteExplanation = plan.Explanation
-			}
-			h.ws.mu.Unlock()
-		}
-	}
 
 	return fmt.Sprintf("Active Goal updated to revision %d: %s", rev, outcome), nil
 }
@@ -650,15 +603,6 @@ func (h *CommandHandler) handleWhy(ctx context.Context) (string, error) {
 		}
 	}()
 
-	// Check the live gate before reading a cached explanation as leases can
-	// expire between the action that computed it and this command.  Clearing
-	// the cache prevents a later entitled session from mistaking an old route
-	// for a fresh one.
-	if h.ws.ultra == nil || !h.ws.ultra.Entitled() {
-		h.ws.state.RouteExplanation = ""
-		return "No ULTRA route explanation is available: the canonical entitlement is not active.", nil
-	}
-
 	// Explain the exact route /route last computed, while it still describes
 	// the current goal revision. A route for another revision is stale.
 	if last := h.ws.lastRoute; last != nil {
@@ -675,8 +619,6 @@ func (h *CommandHandler) handleWhy(ctx context.Context) (string, error) {
 		return fmt.Sprintf("ADVISORY ROUTING EXPLANATION (NOT APPLIED):\n%s", h.ws.state.RouteExplanation), nil
 	}
 
-	// A route explanation is meaningful only while the same canonical Cloud
-	// gate that authorizes ULTRA execution still holds a verified entitlement.
 	router, goalID := h.ws.router, h.ws.state.Goal.ID
 	h.ws.mu.Unlock()
 	locked = false
@@ -731,8 +673,7 @@ func (h *CommandHandler) helpText() string {
   /goal create|edit|add-constraint|rm-constraint  Create or revise the goal as the local owner
   /goal version [revision] | diff [from to] | criteria | donotdo | progress  Read canonical reports
   /marshal <goal>          Plan with a Marshal model, then marshal the work to agents (/marshal help)
-  /mode [manual|auto|ultra] Switch session supervision mode label; ULTRA requires entitlement
-  /ultra [status|start|stop|request]  Show ULTRA status, switch execution on or off, or request entitlement
+  /mode [manual|auto]       Switch session supervision mode label
   /agents, /roster         List registered participants, fixed roles, and harnesses
   /claims                  List active claims and epistemic verification states
   /tasks, /task [list|inspect <id>|ownership] [--scope project|active]  Read tasks
@@ -760,7 +701,7 @@ func (h *CommandHandler) helpText() string {
   /approve [approval_id]    Approve a pending authenticated decision
   /reject [approval_id]     Reject a pending authenticated decision
   /route [key=value ...]   Compute an advisory route; it is not applied to Runtime
-  /why                     Explain advisory routing; verified ULTRA entitlement required
+  /why                     Explain advisory routing
   /msg, /say <agent|all> <text>  Message the team session as the local owner
   /handoff <role> <summary> Hand the session turn to the active participant of a role
   /checkpoint list | inspect <id> | diff <from> <to>  Read the project's snapshots; files re-checked
@@ -837,9 +778,6 @@ Composer:
   Paste                    Long or multi-line pastes collapse to a placeholder
                            and are restored in full when you submit
   Select & copy            Works with the terminal's own selection` + operatorMemoryReviewHelp()
-	if editionExtreme {
-		help = strings.Replace(help, "  /ultra [status|start|stop|request]  Show ULTRA status, switch execution on or off, or request entitlement\n", "  /ultra [status|start|stop]  Show local ULTRA entitlement or save the execution preference\n", 1)
-	}
 	return help + `
 More /marshal commands (/marshal help lists all):
   /marshal retry <task>    Retry a returned or escalated task

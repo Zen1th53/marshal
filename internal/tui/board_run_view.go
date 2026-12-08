@@ -648,18 +648,13 @@ func hostAbnormal(s vm.System) string {
 	return joinDot(append(parts, "2 host view")...)
 }
 
-// homeWork is the home's Work line: active work against the cap and what
-// waits.
+// homeWork reports live workers and tasks waiting to run.
 func homeWork(b vm.Board) string {
-	m := b.Mode
-	active := len(b.Lanes.Items)
-	if m.Active != nil {
-		active = *m.Active
+	label := "workers"
+	if b.Top.Workers == 1 {
+		label = "worker"
 	}
-	s := fmt.Sprintf("%d active", active)
-	if m.EffectiveCap != nil {
-		s += fmt.Sprintf(" / cap %d", *m.EffectiveCap)
-	}
+	s := fmt.Sprintf("%d %s running", b.Top.Workers, label)
 	if b.Plan.Waiting > 0 {
 		s += fmt.Sprintf(" · %d waiting", b.Plan.Waiting)
 	}

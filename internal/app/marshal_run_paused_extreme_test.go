@@ -92,7 +92,7 @@ func pauseHeldDispatchNeverBreaksRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	run.Process05Bound = true
-	bindPrivateProcess05Tier(&run, plan.ExecutionPlan{Mode: plan.ModeUltra})
+	bindPrivateProcess05Parallel(&run, plan.ExecutionPlan{Mode: plan.ModeUltra})
 	run.Settings.GlobalCap = 2
 	if err := s.save(t.Context(), "par", run, rev); err != nil {
 		t.Fatal(err)
@@ -262,7 +262,6 @@ func pausedProcess05LaneRun(t *testing.T, when pausedLaneResume) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.Gate = ultraGate{enabled: true}
 	s.GateState = fixture.GateState
 	s.ModelProvider = "review-test"
 	s.Model = marshalFakeModel{review: marshal.Review{ArchitectureVerdict: "conforms", Verdict: marshal.VerdictAccept, Reviewer: "marshal"}}

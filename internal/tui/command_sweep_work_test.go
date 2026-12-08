@@ -13,7 +13,6 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/protocol"
-	"github.com/Zen1th53/marshal/internal/testutil/testcloud"
 )
 
 // Install only the tools the PTY harness needs. Provider discovery can never
@@ -116,7 +115,7 @@ func TestCommandSweepWorkRoots(t *testing.T) {
 	sweepWorkRun(t, stored, "/mode manual", "MANUAL")
 	sweepWorkRun(t, stored, "/mode auto", "AUTO")
 	sweepWorkRun(t, stored, "/mode typo", "Invalid mode")
-	sweepWorkRun(t, stored, "/mode ultra", "unavailable")
+	sweepWorkRun(t, stored, "/mode ultra", "ULTRA was removed")
 	if stored.mode != "auto" {
 		t.Fatalf("rejected mode changed state: %s", stored.mode)
 	}
@@ -283,10 +282,7 @@ func TestCommandSweepWorkPTY(t *testing.T) {
 	project := initProject(t, bin)
 	useCodexByDefault(t, project)
 
-	whyExpected := "No ULTRA route explanation"
-	if editionExtreme {
-		whyExpected = "ADVISORY ROUTING EXPLANATION (NOT APPLIED):"
-	}
+	whyExpected := "ADVISORY ROUTING EXPLANATION (NOT APPLIED):"
 	cases := []struct{ line, want string }{
 		{"/status", "Run:"}, {"/goal", "No active goal"}, {"/mode auto", "Operating mode switched"},
 		{"/claims", "No claims"}, {"/inspect task missing", "No task found"}, {"/approve apr", "didn't work: nothing by that name was found."},
@@ -398,24 +394,6 @@ func TestCommandSweepWorkInspectStoreFailure(t *testing.T) {
 			t.Fatalf("%s hid store failure: %q %v", line, out, err)
 		}
 	}
-}
-
-func TestCommandSweepWorkEntitlement(t *testing.T) {
-	sweepWorkEnvironment(t)
-	ws := NewWorkspace(nil, "sweep", "sweep")
-	ws.workDir = t.TempDir()
-	ws.AttachULTRA(testcloud.EntitledGate(t, testcloud.Options{}), false)
-	sweepWorkRun(t, ws, "/mode", "ULTRA entitled: true")
-	sweepWorkRun(t, ws, "/mode ultra", "switched to ULTRA")
-	sweepWorkRun(t, ws, "/why", "ADVISORY ROUTING EXPLANATION (NOT APPLIED)")
-	for _, line := range []string{"/goal create outcome", "/approve id", "/reject id", "/msg all guidance", "/handoff qa review", "/task create title", "/checkpoint create name"} {
-		sweepWorkRun(t, ws, line, msgNothingChanged)
-	}
-	ws.AttachULTRA(nil, false)
-	sweepWorkRun(t, ws, "/mode ultra", "unavailable")
-	sweepWorkRun(t, ws, "/why", "entitlement is not active")
-	ws.router = nil
-	sweepWorkRun(t, ws, "/route", "Advisory router unavailable")
 }
 
 func TestCommandSweepWorkAgentAvailability(t *testing.T) {

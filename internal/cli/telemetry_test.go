@@ -184,11 +184,8 @@ func TestInformationalCommandsReportNoStart(t *testing.T) {
 		{"status"}, {"doctor"}, {"update"}, {"mcp", "serve"}, {"legal"}, {"telemetry", "status"},
 	} {
 		c := command{}
-		ctx, stop := c.startTelemetry(context.Background(), args)
+		_, stop := c.startTelemetry(context.Background(), args)
 		stop()
-		if _, ok := ctx.Value(telemetryModeKey{}).(*cloud.ActiveMode); !ok {
-			t.Fatalf("%v lost its active mode", args)
-		}
 		if got := requests.Load(); got != 0 {
 			t.Fatalf("%v contacted the Cloud %d times", args, got)
 		}
@@ -226,12 +223,18 @@ func TestTelemetryRegisterWithEndpointOffPersistsOptOut(t *testing.T) {
 
 func TestTUIChildDoesNotStartInstallationTelemetry(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv(cloud.EnvEndpoint, "http://127.0.0.1:1")
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+	t.Setenv(cloud.EnvEndpoint, server.URL)
 	c := command{}
-	ctx, stop := c.startTelemetry(context.Background(), []string{"tui", telemetryChildFlag})
+	_, stop := c.startTelemetry(t.Context(), []string{"tui", telemetryChildFlag})
 	stop()
-	if _, ok := ctx.Value(telemetryModeKey{}).(*cloud.ActiveMode); !ok {
-		t.Fatal("TUI child lost its active mode")
+	if got := requests.Load(); got != 0 {
+		t.Fatalf("TUI child sent %d startup requests", got)
 	}
 }
 

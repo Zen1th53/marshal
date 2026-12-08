@@ -156,23 +156,6 @@ func TestBlockedExecutionPreservesRepairSurfaces(t *testing.T) {
 }
 
 // ULTRA is never on by default and never enabled by a failing environment.
-func TestUltraIsNeverDefaultOn(t *testing.T) {
-	assessment := startup.Summarize(healthyChecks(), startup.SummaryOptions{})
-	if assessment.Has(startup.CapUltra) {
-		t.Fatal("ULTRA was available without an entitlement")
-	}
-	entitled := startup.Summarize(healthyChecks(), startup.SummaryOptions{UltraEntitled: true})
-	if !entitled.Has(startup.CapUltra) {
-		t.Fatal("a verified entitlement did not enable ULTRA")
-	}
-	// An entitlement does not rescue a blocked environment.
-	blocked := append(healthyChecks(),
-		check("env.sandbox2", startup.DimensionEnvironment, startup.StatusMissing, true, startup.ReasonSandboxUnavailable, startup.CapProjectExecution))
-	ultraBlocked := startup.Summarize(blocked, startup.SummaryOptions{UltraEntitled: true})
-	if ultraBlocked.ExecutionPermitted() {
-		t.Fatal("ULTRA permitted execution in an environment that blocks Standard")
-	}
-}
 
 // Interrupted work is surfaced for a decision, never resumed on its own.
 func TestRecoveryIsOfferedNotTaken(t *testing.T) {

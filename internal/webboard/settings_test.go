@@ -378,3 +378,15 @@ func TestIdleSettingsFrameKeepsItsTokens(t *testing.T) {
 		t.Fatal("a spent token was offered again")
 	}
 }
+
+func TestRetiredUltraOperationsReturnOneLine(t *testing.T) {
+	h := newSettingsHarness(t)
+	for _, op := range []string{"settings/ultra.set", "settings/ultra.request"} {
+		req := h.command("fdeafa10fdeafa10fdeafa10fdeafa10")
+		req.Command.Op = op
+		w := h.send(req, "http://"+h.s.addr)
+		if w.Code != http.StatusGone || !bytes.Contains(w.Body.Bytes(), []byte("ULTRA was removed. Workers run in parallel within their limits.")) {
+			t.Fatalf("%s = %d %s", op, w.Code, w.Body)
+		}
+	}
+}

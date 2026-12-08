@@ -84,7 +84,6 @@ func TestExtremeInterruptedLaneClosedAfterRestartAndTaskRunsAgain(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.Gate = ultraGate{enabled: true}
 	s.GateState = fixture.GateState
 	s.ModelProvider = "review-test"
 	s.Model = marshalFakeModel{review: marshal.Review{ArchitectureVerdict: "conforms", Verdict: marshal.VerdictAccept, Reviewer: "marshal"}}

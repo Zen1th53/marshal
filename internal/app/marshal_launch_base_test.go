@@ -923,7 +923,7 @@ func TestRecoveredLaunchRejectsChangedDependencyOrBase(t *testing.T) {
 		if !heldRun.Tasks[0].StaleProcessExitUnverified || heldRun.Tasks[0].State != marshal.Dispatched {
 			t.Fatalf("expected capacity held while exit unverified: %+v", heldRun.Tasks[0])
 		}
-		adm := EvaluateDispatchAdmission(s.Gate, heldRun, heldRun.Tasks[1], 1)
+		adm := EvaluateDispatchAdmission(heldRun, heldRun.Tasks[1], 1)
 		if adm.Allowed {
 			t.Fatalf("sibling task admitted while stale started process had unverified exit: %+v", adm)
 		}
@@ -958,7 +958,7 @@ func TestRecoveredLaunchRejectsChangedDependencyOrBase(t *testing.T) {
 			t.Fatalf("quarantine altered preserved approval: %+v", quarantinedRun)
 		}
 		// Verify capacity is no longer held by task a once exit was verified.
-		admAfter := EvaluateDispatchAdmission(s.Gate, quarantinedRun, quarantinedRun.Tasks[1], 1)
+		admAfter := EvaluateDispatchAdmission(quarantinedRun, quarantinedRun.Tasks[1], 1)
 		if !admAfter.Allowed {
 			t.Fatalf("capacity remained held after verified exit: %+v", admAfter)
 		}

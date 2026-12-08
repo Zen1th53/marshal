@@ -107,7 +107,7 @@ Rules for this job:
    - codex: run `codex login status`.
    - claude, opencode, agy: there is no read-only check. Report "installed, sign-in not checked" and tell me how to sign in: Claude Code: run `claude` and use /login. OpenCode: run `opencode auth login`. Antigravity: sign in inside the Antigravity app.
 
-6. Telemetry. Run `marshal telemetry status`. Tell me in one line: Marshal sends anonymous usage telemetry (a random install ID, a public signing key made on this computer, the version, OS and CPU type, the run mode (standard or ultra), and start and heartbeat times; never code, prompts or file paths), and `marshal telemetry disable` turns it off. Do not change it yourself.
+6. Telemetry. Run `marshal telemetry status`. Tell me in one line: Marshal sends anonymous usage telemetry (a random install ID, a public signing key made on this computer, the version, OS and CPU type, and start and heartbeat times; never code, prompts or file paths), and `marshal telemetry disable` turns it off. Do not change it yourself.
 
 7. Report. Finish with this short report and nothing after it:
    Marshal: <version> at <path> (PATH: ok | added to <file> | needs fixing)
@@ -184,10 +184,9 @@ Marshal only pushes when you ask.
    default edition, confirm requirements and accept the architecture. By default, the Marshal
    then approves its task plan and starts workers. In the governed edition, you approve the plan.
 2. **Build in worktrees.** Each task has a file scope, acceptance criteria, and a check.
-   Workers hand in changes from separate Git worktrees and branches. The default edition grants
-   ULTRA locally and enables it on new projects, so eligible tasks can run in parallel within
-   provider and global limits. With ULTRA off, dispatch is serial. Approved plan tasks in the
-   governed edition run one at a time.
+   Workers hand in changes from separate Git worktrees and branches. Eligible tasks run in
+   parallel within provider and global limits. Governed tasks in an approved plan share an
+   execution base and merge in order.
 3. **Review and verify.** Before a hand-in can merge, its task checks must pass and the Marshal
    must review it. By default, a separate session reviews the diff and a fresh session checks
    the integrated result. Marshal records the final verifier's provider and commit, plus the

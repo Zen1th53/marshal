@@ -16,11 +16,10 @@ func TestOneScreenObservabilityRendering(t *testing.T) {
 	tokens := int64(12450)
 	cost := 0.0425
 	state := UIState{
-		ProjectID:          "test-proj",
-		SessionID:          "sess-12345",
-		SessionMode:        "ULTRA",
-		UltraEntitled:      true,
-		UltraExecution:     true,
+		ProjectID:   "test-proj",
+		SessionID:   "sess-12345",
+		SessionMode: "AUTO",
+
 		UnderstandingState: model.GoalReady,
 		TerminationState:   model.StateSuccess,
 		Goal: model.GoalContract{
@@ -68,7 +67,7 @@ func TestOneScreenObservabilityRendering(t *testing.T) {
 	}
 
 	// 2. Session mode & state
-	if !strings.Contains(rendered, "[ULTRA]") || !strings.Contains(rendered, "READY / SUCCESS") {
+	if !strings.Contains(rendered, "[AUTO]") || !strings.Contains(rendered, "READY / SUCCESS") {
 		t.Fatalf("expected mode and state in screen:\n%s", rendered)
 	}
 
@@ -215,7 +214,7 @@ func TestInteractiveWorkspaceAndCommands(t *testing.T) {
 	if err != nil {
 		t.Fatalf("execute /why error: %v", err)
 	}
-	if !strings.Contains(out, "canonical entitlement is not active") {
+	if !strings.HasPrefix(out, "ADVISORY ROUTING EXPLANATION (NOT APPLIED):") {
 		t.Fatalf("unexpected why output: %s", out)
 	}
 

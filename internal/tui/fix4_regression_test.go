@@ -19,7 +19,7 @@ import (
 )
 
 func TestNativeMarshalOpeningKeepsProtocolHidden(t *testing.T) {
-	brief, err := marshalRoleBriefing([]string{"worker"}, marshal.DefaultSettings(), marshal.Standard)
+	brief, err := marshalRoleBriefing([]string{"worker"}, marshal.DefaultSettings())
 	if err != nil {
 		t.Fatal(err)
 	}
