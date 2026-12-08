@@ -1,11 +1,11 @@
- MARSHAL · demo           ● RUNNING · 2 workers · 14:05 |
+ MARSHAL · demo · ● RUNNING · 2 building · 1 reviewing  |
  1 Home   [r Run]   i Inbox   c Readiness               |
                                                         |
  STAGES ─────────────────────────────────────────────── |
  ✓ plan   ▸ build 5/12   ○ merge                        |
  12 tasks · 18 requirements · accepted rev 1 · 13:02    |
- 4/12 done · 2 active · 1 waiting · ETA 25m · 6 merged/h|
- 1 reworked · 1.2M tokens · ▁▃█▅                        |
+ 4/12 done · 2 building · 1 reviewing · 1 waiting       |
+ ETA 25m · 6 merged/h · 1 reworked · 1.2M tokens · ▁▃█▅ |
                                                         |
  LANES  2 ───────────────────────────────────────────── |
  limit  claude 4 · agy 4 · total 12                     |

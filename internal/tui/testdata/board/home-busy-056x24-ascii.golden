@@ -1,13 +1,13 @@
- MARSHAL . demo           * RUNNING . 2 workers . 14:05 |
+ MARSHAL . demo . * RUNNING . 2 building . 1 reviewing  |
  ------------------------------------------------------ |
                                                         |
- Now        3 running . 9 queued (4/12 done)            |
+ Now        2 building . 1 reviewing . 1 queued (4/12 d.|
  From you   T05 allow network access to api.example.test|
             - open the web to decide (w) . o decides    |
             here                                        |
                                                         |
  Web        opened in your browser (w opens it again)   |
- Work       2 workers running . 1 waiting               |
+ Work       2 building . 1 reviewing . 1 waiting        |
  Lanes      claude-1 T03 4m . agy-1 review T02 9m STALE |
  Tasks      ~ T02  in review . * T03  building . +3 more|
  Marshal    claude Opus 5.5 high . context 42% . 5h 61%.|

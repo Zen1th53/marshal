@@ -1,4 +1,4 @@
- [38;5;245m✳[0m [38;5;245mchecking…[0m[38;5;245m · [0m[38;5;245m⬡[0m [38;5;245mchecking…[0m[38;5;245m · [0m[38;5;245m◆[0m [38;5;245mchecking…[0m[38;5;245m · [0m[38;5;245m●[0m [38;5;245mchecking…[0m                [38;5;75m9[0m[38;5;245m running[0m 
+                                                       [38;5;245m5 building · 1 reviewing[0m 
  [1m[38;5;111mMARSHAL[0m[0m[38;5;245m · [0m"MCP memory PoC"                   [38;5;111m● [0m[1m[38;5;111mrunning[0m[0m[38;5;245m · [0m[1m12[0m[38;5;245m/53[0m[38;5;245m · [0m[38;5;179m▰▰▰▰▰[0m[38;5;245m▱▱▱[0m[38;5;245m · [0m[38;5;215m⚑2[0m 
  [1mMEMORY[0m  [38;5;245m251 records · 140 durable · 3 waiting review · 108 rejected · 0 confir…[0m
  [38;5;245mstore         [0m .marshal/state.db · project memory shared by every window       
