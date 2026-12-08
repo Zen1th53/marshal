@@ -67,8 +67,8 @@ func TestRestoreStatePermissions(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if changed, err := RestoreStatePermissions(dir); err != nil || !changed {
-		t.Fatalf("restore = %t, %v", changed, err)
+	if report, err := RepairStatePermissions(dir); err != nil || !report.Changed() {
+		t.Fatalf("restore = %t, %v", report.Changed(), err)
 	}
 	assertStateMode(t, dir, 0o700)
 	for _, name := range []string{"state.db", "state.db-wal", "state.db-shm", "state.db-journal"} {
@@ -79,8 +79,8 @@ func TestRestoreStatePermissions(t *testing.T) {
 	if _, err := LocalOwner(dir, "project-one"); err != nil {
 		t.Fatal(err)
 	}
-	if changed, err := RestoreStatePermissions(dir); err != nil || changed {
-		t.Fatalf("repeat restore = %t, %v", changed, err)
+	if report, err := RepairStatePermissions(dir); err != nil || report.Changed() {
+		t.Fatalf("repeat restore = %t, %v", report.Changed(), err)
 	}
 }
 
@@ -94,8 +94,8 @@ func TestRestoreStatePermissionsRefusesAliases(t *testing.T) {
 	if err := os.Symlink(outside, link); err != nil {
 		t.Fatal(err)
 	}
-	if changed, err := RestoreStatePermissions(link); err == nil || changed {
-		t.Fatalf("restore through directory symlink = %t, %v", changed, err)
+	if report, err := RepairStatePermissions(link); err == nil || report.Changed() {
+		t.Fatalf("restore through directory symlink = %t, %v", report.Changed(), err)
 	}
 	assertStateMode(t, outside, 0o755)
 
@@ -118,8 +118,8 @@ func TestRestoreStatePermissionsRefusesAliases(t *testing.T) {
 			if err := alias.link(target, filepath.Join(dir, "state.db-wal")); err != nil {
 				t.Fatal(err)
 			}
-			if changed, err := RestoreStatePermissions(dir); err == nil || changed {
-				t.Fatalf("restore through database alias = %t, %v", changed, err)
+			if report, err := RepairStatePermissions(dir); err == nil || report.Changed() {
+				t.Fatalf("restore through database alias = %t, %v", report.Changed(), err)
 			}
 			assertStateMode(t, target, 0o644)
 		})
