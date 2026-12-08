@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/constitution"
+	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -341,5 +342,134 @@ func TestManualOrderScopeKeepsNonASCIINames(t *testing.T) {
 	}
 	if !slices.Contains(files, folder) || strings.Contains(strings.Join(files, ","), `"`) {
 		t.Fatalf("scope = %q, want the folder by its own name", files)
+	}
+}
+
+// manualReviewStubVerdict replaces the stub's answer with one non-accepting
+// review whose single reason is reason.
+func manualReviewStubVerdict(t *testing.T, calls, verdict, reason string) {
+	t.Helper()
+	review, err := json.Marshal(map[string]any{"ArchitectureVerdict": "not applicable", "ArchitectureMismatches": []string{}, "Verdict": verdict, "Reviewer": "stub", "Reasons": []string{reason}, "EvidenceRefs": []string{"diff"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	line, err := json.Marshal(map[string]any{"type": "item.completed", "item": map[string]string{"type": "agent_message", "text": string(review)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := fmt.Sprintf("#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then printf 'codex-cli 1.0.0\\n'; exit 0; fi\ncat >/dev/null\necho turn >> \"$0.calls\"\nprintf '%%s\\n' '{\"type\":\"thread.started\",\"thread_id\":\"stub-session\"}'\nprintf '%%s\\n' '%s'\n", line)
+	if err := os.WriteFile(strings.TrimSuffix(calls, ".calls"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func manualReturnEvents(t *testing.T, ctx context.Context, service *MarshalService, runID string) []string {
+	t.Helper()
+	decisions, err := service.Store.MarshalDecisions(ctx, runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, e := range decisions {
+		if e.Type == events.EventTypeMarshalTaskReturned {
+			out = append(out, fmt.Sprint(e.Data["return_reasons"]))
+		}
+	}
+	return out
+}
+
+// In the default edition a Manual review is advice: a non-accepting review
+// leaves the hand-in mergeable, shows the whole reason, and is not rerun.
+func TestManualReturnedReviewIsAdviceAndStaysMergeable(t *testing.T) {
+	calls := manualReviewStub(t)
+	ctx, r, service, result := manualOrderFixture(t, func() bool { return true })
+	if _, err := manualStageAt(t, ctx, r, service, result.RunID, "build", result.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	reason := strings.Repeat("the file lacks a trailing newline and more ", 20) + "ZEBRA"
+	manualReviewStubVerdict(t, calls, "return", reason)
+	reply, err := manualStageAt(t, ctx, r, service, result.RunID, "review", result.TaskID)
+	if err != nil || !strings.Contains(reply, "advice only") || !strings.Contains(reply, "ZEBRA") {
+		t.Fatalf("review reply = %q, %v", reply, err)
+	}
+	turns := func() int { got, _ := os.ReadFile(calls); return strings.Count(string(got), "turn") }
+	before := turns()
+	run, err := service.Snapshot(ctx, result.RunID)
+	if err != nil || run.Tasks[0].State != marshal.HandedIn || run.Pause != nil || len(run.Tasks[0].ReturnsByAgent) != 0 {
+		t.Fatalf("after advice: %+v, %v", run, err)
+	}
+	if got := manualReturnEvents(t, ctx, service, result.RunID); len(got) != 0 {
+		t.Fatalf("advice recorded returns: %v", got)
+	}
+	again, err := manualStageAt(t, ctx, r, service, result.RunID, "review", result.TaskID)
+	if err != nil || !strings.Contains(again, "already reviewed") || !strings.Contains(again, "ZEBRA") || turns() != before {
+		t.Fatalf("second review = %q, %v (turns %d -> %d)", again, err, before, turns())
+	}
+	if reply, err := manualStageAt(t, ctx, r, service, result.RunID, "merge", result.TaskID); err != nil || !strings.Contains(reply, "is merged and delivered") {
+		t.Fatalf("merge reply = %q, %v", reply, err)
+	}
+}
+
+func TestManualRebuildAfterAdviceCarriesTheReviewReason(t *testing.T) {
+	calls := manualReviewStub(t)
+	ctx, r, service, result := manualOrderFixture(t, func() bool { return true })
+	if _, err := manualStageAt(t, ctx, r, service, result.RunID, "build", result.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	manualReviewStubVerdict(t, calls, "return", "add a newline CAMEL")
+	if _, err := manualStageAt(t, ctx, r, service, result.RunID, "review", result.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	// The no-change rebuild is the case the design could not prove: the
+	// fixture worker writes the same file again.
+	reply, err := manualStageAt(t, ctx, r, service, result.RunID, "build", result.TaskID)
+	t.Logf("rebuild reply = %q, err = %v", reply, err)
+	got := manualReturnEvents(t, ctx, service, result.RunID)
+	if len(got) != 1 || !strings.Contains(got[0], "CAMEL") {
+		t.Fatalf("return events = %v", got)
+	}
+	run, serr := service.Snapshot(ctx, result.RunID)
+	if serr != nil {
+		t.Fatal(serr)
+	}
+	t.Logf("task state after rebuild = %s", run.Tasks[0].State)
+	if err != nil || run.Tasks[0].State != marshal.HandedIn {
+		t.Fatalf("rebuild = %q, %v, state %s", reply, err, run.Tasks[0].State)
+	}
+}
+
+// An independent reviewer that refuses decides the verdict, so its reason is
+// shown before the accepting Marshal reviewer's.
+func TestManualAdviceNamesTheIndependentRefusalFirst(t *testing.T) {
+	manualReviewStub(t)
+	ctx, r, service, result := manualOrderFixture(t, func() bool { return true })
+	if _, err := manualStageAt(t, ctx, r, service, result.RunID, "build", result.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	service.CrossReview = func(context.Context, marshal.Task, marshal.HandIn, marshal.Control) (marshal.Review, string, error) {
+		return marshal.Review{ArchitectureVerdict: "not applicable", Verdict: marshal.VerdictReturn, Reviewer: "other-reviewer", Reasons: []string{"INDEPENDENT-FIRST"}, EvidenceRefs: []string{"diff"}, FreshSession: true}, "claude", nil
+	}
+	reply, err := manualStageAt(t, ctx, r, service, result.RunID, "review", result.TaskID)
+	i, j := strings.Index(reply, "INDEPENDENT-FIRST"), strings.Index(reply, "the order criterion holds")
+	if err != nil || i < 0 || j < 0 || i > j {
+		t.Fatalf("reply = %q, %v", reply, err)
+	}
+}
+
+// A marshal-runtime row on the current attempt is not a review: it neither
+// stops a real review nor is shown as its advice.
+func TestManualRuntimeRowDoesNotStopTheReview(t *testing.T) {
+	calls := manualReviewStub(t)
+	ctx, r, service, result := manualOrderFixture(t, func() bool { return true })
+	if _, err := manualStageAt(t, ctx, r, service, result.RunID, "build", result.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Store().SetMarshalReview(ctx, result.RunID, result.TaskID, 1, marshal.Review{Reviewer: "marshal-runtime", Verdict: marshal.VerdictReturn, Reasons: []string{"RUNTIME-ROW"}}); err != nil {
+		t.Fatal(err)
+	}
+	manualReviewStubVerdict(t, calls, "return", "REAL-REVIEW")
+	reply, err := manualStageAt(t, ctx, r, service, result.RunID, "review", result.TaskID)
+	if err != nil || strings.Contains(reply, "RUNTIME-ROW") || strings.Contains(reply, "already reviewed") || !strings.Contains(reply, "REAL-REVIEW") {
+		t.Fatalf("reply = %q, %v", reply, err)
 	}
 }

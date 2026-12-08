@@ -408,9 +408,29 @@ func TestManualStageRepliesArePlain(t *testing.T) {
 	if got := manualReviewReply("order-1", marshal.VerdictAccept, marshal.Accepted, nil); !strings.Contains(got, "/marshal merge order-1") || strings.Contains(got, "accept.") {
 		t.Fatalf("accept reply %q", got)
 	}
+	advice := manualReviewReply("order-1", marshal.VerdictReturn, marshal.HandedIn, []string{"add a test"})
+	if marshal.ManualSafeguardsOptional {
+		if !strings.Contains(advice, "advice only") || !strings.Contains(advice, "add a test") || !strings.Contains(advice, "/marshal merge order-1") || !strings.Contains(advice, "/marshal build order-1") {
+			t.Fatalf("advice reply %q", advice)
+		}
+	} else if strings.Contains(advice, "advice only") {
+		t.Fatalf("governed reply offers advice: %q", advice)
+	}
 	for decision, words := range manualCheckWords {
 		if words == "" || strings.Contains(words, string(decision)) {
 			t.Fatalf("check outcome %s reads %q", decision, words)
 		}
+	}
+}
+
+func TestWorkerReasonKeepsTheWholeAnswerOnOneLine(t *testing.T) {
+	claim := strings.Repeat("first line words ", 50) + "\n" + strings.Repeat("second line words ", 40) + "END"
+	reason := workerReason(marshal.HandIn{Claims: []string{claim}})
+	if strings.Contains(reason, "\n") || strings.Contains(reason, "…") || !strings.HasSuffix(reason, "second line words END") {
+		t.Fatalf("worker reason = %q", reason)
+	}
+	long := workerReason(marshal.HandIn{Claims: []string{strings.Repeat("x ", 3000)}})
+	if !strings.HasSuffix(long, "…") {
+		t.Fatalf("a claim over the limit is not marked cut: %q", long[len(long)-20:])
 	}
 }

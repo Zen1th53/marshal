@@ -38,6 +38,20 @@ func standaloneManualTurn(ctx context.Context) bool {
 	return on && marshal.ManualSafeguardsOptional
 }
 
+type advisoryReviewKey struct{}
+
+// withAdvisoryReview marks a review whose verdict is advice to the owner:
+// it moves no task and pauses nothing, and a non-accepting review is copied
+// to out. Only ManualRunStage sets it.
+func withAdvisoryReview(ctx context.Context, out *marshal.Review) context.Context {
+	return context.WithValue(ctx, advisoryReviewKey{}, out)
+}
+
+func advisoryReview(ctx context.Context) *marshal.Review {
+	out, _ := ctx.Value(advisoryReviewKey{}).(*marshal.Review)
+	return out
+}
+
 // manualBuildKey carries the caller's hooks into a Manual build: started is
 // called once the worker is dispatched, note with each step worth telling
 // the owner.
@@ -234,6 +248,24 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 				return "", err
 			}
 		}
+		if i := taskIndex(run, taskID); marshal.ManualSafeguardsOptional && i >= 0 && run.Tasks[i].State == marshal.HandedIn {
+			// The owner orders another build of a hand-in: it is sent back now,
+			// with the review's advice (if any) as the reason the next brief quotes.
+			attempt := 1 + run.Tasks[i].EvidenceAttemptBase + taskReturns(run.Tasks[i])
+			review := marshal.Review{Reviewer: actor, Verdict: marshal.VerdictReturn, Reasons: []string{"the owner ordered another build"}}
+			if stored, err := s.Store.GetMarshalReview(ctx, runID, taskID, attempt); err == nil && stored.Value.Reviewer == s.Reviewer {
+				review = stored.Value
+			} else if err != nil && !errors.Is(err, model.ErrNotFound) {
+				return "", err
+			}
+			if _, err := s.finishMarshalReturn(ctx, runID, run, rev, i, review, map[string]any{"returned_by": actor}); err != nil {
+				return "", err
+			}
+			var err error
+			if run, rev, err = s.load(ctx, runID); err != nil {
+				return "", err
+			}
+		}
 		admission, release := reserveExecution(s.Gate)
 		release()
 		ctx = context.WithValue(ctx, admissionGateKey{}, admission)
@@ -266,7 +298,7 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 				// owner rebuilding into the same return.
 				why := ""
 				if reason := s.manualReturnReason(ctx, runID, taskID); reason != "" {
-					why = ": " + manualBuildText(reason, 600)
+					why = ": " + manualBuildText(reason, 2000)
 				}
 				return "", fmt.Errorf("the hand-in of %s was not kept (task is %s)%s%s; rebuild it with /marshal build %s", taskID, after.Tasks[i].State, why, details, taskID)
 			}
@@ -284,14 +316,27 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		if i := taskIndex(run, taskID); i >= 0 {
 			attempt += run.Tasks[i].EvidenceAttemptBase + taskReturns(run.Tasks[i])
 		}
-		verdict, err := s.Review(ctx, runID, taskID, unknownMarshalCharge())
+		advisory := marshal.ManualSafeguardsOptional
+		if advisory {
+			if row, err := s.Store.GetMarshalReview(ctx, runID, taskID, attempt); err == nil && row.Value.Reviewer == s.Reviewer {
+				return "This hand-in was already reviewed; no new review ran. " + manualReviewReply(taskID, marshal.VerdictReturn, marshal.HandedIn, manualAdviceReasons(row.Value)), nil
+			} else if err != nil && !errors.Is(err, model.ErrNotFound) {
+				return "", err
+			}
+		}
+		var advice marshal.Review
+		reviewCtx := ctx
+		if advisory {
+			reviewCtx = withAdvisoryReview(ctx, &advice)
+		}
+		verdict, err := s.Review(reviewCtx, runID, taskID, unknownMarshalCharge())
 		if err != nil {
 			if marshal.ManualSafeguardsOptional && run.Pause == nil && run.State != marshal.AwaitingUser && run.CommandFence == "" &&
 				ctx.Err() == nil && !errors.Is(err, context.Canceled) && !errors.Is(err, model.ErrConflict) {
 				// A turn that failed before changing the run leaves its hand-in
 				// available. Keep errors from a concurrent or partial write visible.
 				if _, currentRev, readErr := s.load(ctx, runID); readErr == nil && currentRev == rev {
-					reason := manualBuildText(err.Error(), 500)
+					reason := manualBuildText(err.Error(), 2000)
 					if errors.Is(err, ErrMarshalTurnTimeout) {
 						reason = "the reviewer timed out"
 					}
@@ -301,11 +346,10 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 			return "", err
 		}
 		var reasons []string
-		if review, err := s.Store.GetMarshalReview(ctx, runID, taskID, attempt); err == nil {
-			reasons = append(reasons, review.Value.Reasons...)
-			if review.Value.Independent != nil {
-				reasons = append(reasons, review.Value.Independent.Reasons...)
-			}
+		if advice.Reviewer != "" {
+			reasons = manualAdviceReasons(advice)
+		} else if review, err := s.Store.GetMarshalReview(ctx, runID, taskID, attempt); err == nil {
+			reasons = manualAdviceReasons(review.Value)
 		}
 		state := marshal.TaskState("")
 		if after, err := s.Snapshot(ctx, runID); err == nil {
@@ -536,19 +580,35 @@ func manualNext(stage, taskID string) string {
 	return fmt.Sprintf("ask the Marshal to %s, or type %s on the Board", say, cmd)
 }
 
+// manualAdviceReasons lists a review's reasons with the deciding ones first:
+// an independent reviewer that did not accept comes before the Marshal's own.
+func manualAdviceReasons(r marshal.Review) []string {
+	if r.Independent != nil && r.Independent.Verdict != marshal.VerdictAccept {
+		return append(append([]string{}, r.Independent.Reasons...), r.Reasons...)
+	}
+	out := append([]string{}, r.Reasons...)
+	if r.Independent != nil {
+		out = append(out, r.Independent.Reasons...)
+	}
+	return out
+}
+
 // manualReviewReply says what the review decided and what comes next, from
 // the task's state after the review, never a bare verdict code.
 func manualReviewReply(taskID string, verdict marshal.Verdict, state marshal.TaskState, reasons []string) string {
 	why := ""
 	if len(reasons) > 0 {
 		text := strings.Join(reasons, "; ")
-		if r := []rune(text); len(r) > 600 {
-			text = string(r[:600]) + "…"
+		if r := []rune(text); len(r) > 4000 {
+			text = string(r[:4000]) + "…"
 		}
 		why = " The review said: " + text
 		if !strings.HasSuffix(why, ".") && !strings.HasSuffix(why, "…") {
 			why += "."
 		}
+	}
+	if state == marshal.HandedIn && marshal.ManualSafeguardsOptional && verdict != marshal.VerdictAccept {
+		return fmt.Sprintf("Review of %s advises changes; this is advice only and the hand-in is unchanged.%s To put it on your branch as it is, merge it (%s). To have the worker act on the advice, build it again (%s).", taskID, why, manualNext("merge", taskID), manualNext("build", taskID))
 	}
 	switch state {
 	case marshal.Accepted:
@@ -577,7 +637,7 @@ var manualCheckWords = map[verification.Decision]string{
 // workerReason quotes the worker's own last words, if it gave any.
 func workerReason(h marshal.HandIn) string {
 	for i := len(h.Claims) - 1; i >= 0; i-- {
-		if claim := manualBuildText(h.Claims[i], 600); claim != "" {
+		if claim := strings.Join(strings.Fields(manualBuildText(h.Claims[i], 4000)), " "); claim != "" {
 			return ". The worker said: " + strings.TrimSuffix(claim, ".")
 		}
 	}
