@@ -241,3 +241,27 @@ func TestUsageRedirectDoesNotForwardCredentials(t *testing.T) {
 		t.Fatalf("redirect result: calls %d, status %d, err %v", calls, status, err)
 	}
 }
+
+func TestAuthenticatedQuotaUsesHTTP1Only(t *testing.T) {
+	transport, ok := quotaHTTP.Transport.(*http.Transport)
+	if !ok || transport == http.DefaultTransport {
+		t.Fatal("authenticated quota requests must have a dedicated transport")
+	}
+	if p := transport.Protocols; p == nil || !p.HTTP1() || p.HTTP2() || p.UnencryptedHTTP2() {
+		t.Fatalf("quota transport protocols = %v, want HTTP/1.1 only", p)
+	}
+}
+
+func TestUsageTransportErrorsOmitCredentials(t *testing.T) {
+	const secret = "fixture-private-bearer"
+	saved := quotaHTTP
+	t.Cleanup(func() { quotaHTTP = saved })
+	client := *quotaHTTP
+	client.Transport = quotaTransport(func(r *http.Request) (*http.Response, error) {
+		return nil, fmt.Errorf("transport echoed %s", r.Header.Get("Authorization"))
+	})
+	quotaHTTP = &client
+	if _, _, err := quotaGET(t.Context(), claudeUsageURL, secret, nil); err == nil || err.Error() != "could not reach usage endpoint" {
+		t.Fatal("quota request did not return a redacted transport error")
+	}
+}

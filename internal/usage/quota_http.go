@@ -12,12 +12,23 @@ import (
 
 const maxQuotaResponse = 1 << 20
 
-var quotaHTTP = &http.Client{
-	Timeout: 10 * time.Second,
-	CheckRedirect: func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse
-	},
-}
+var quotaHTTP = func() *http.Client {
+	// HTTP/2 frame debugging can dump Authorization. Keep authenticated
+	// probes on a dedicated HTTP/1.1 transport.
+	protocols := new(http.Protocols)
+	protocols.SetHTTP1(true)
+	return &http.Client{
+		Transport: &http.Transport{
+			Proxy:           http.ProxyFromEnvironment,
+			Protocols:       protocols,
+			IdleConnTimeout: 90 * time.Second,
+		},
+		Timeout: 10 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}()
 
 // quotaGET only talks to the provider endpoint supplied by the reader. Error
 // messages omit headers, response bodies and transport diagnostics.
@@ -26,7 +37,9 @@ func quotaGET(ctx context.Context, endpoint, token string, headers http.Header) 
 	if err != nil {
 		return nil, 0, errors.New("could not create usage request")
 	}
-	req.Header = headers.Clone()
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/json")
 	resp, err := quotaHTTP.Do(req)
