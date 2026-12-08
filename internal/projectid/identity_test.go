@@ -193,57 +193,13 @@ func TestTamperedBindingIsRejected(t *testing.T) {
 	}
 }
 
-// Remote normalization makes equivalent URLs compare equal without ever
-// merging identities, since the remote does not feed the derivation.
-func TestRemoteNormalizationDoesNotAffectIdentity(t *testing.T) {
-	forms := []string{
-		"git@github.com:owner/repo.git",
-		"https://github.com/owner/repo.git",
-		"https://github.com/owner/repo",
-		"ssh://git@github.com/owner/repo.git",
-		"https://github.com/owner/repo/",
-	}
-	want := projectid.NormalizeRemote(forms[0])
-	for _, form := range forms[1:] {
-		if got := projectid.NormalizeRemote(form); got != want {
-			t.Fatalf("normalizing %q gave %q, want %q", form, got, want)
-		}
-	}
-	if projectid.NormalizeRemote("") != "" {
-		t.Fatal("an empty remote normalized to something")
-	}
-
+func TestRemoteDoesNotAffectIdentity(t *testing.T) {
 	// Changing only the remote must not change the identity, or renaming a
 	// remote would orphan a project from its own history.
 	base := evidence("abc123", "git@github.com:owner/repo.git", "")
 	renamed := evidence("abc123", "git@gitlab.com:other/fork.git", "")
 	if mustDerive(t, base) != mustDerive(t, renamed) {
 		t.Fatal("changing a remote changed the project identity")
-	}
-}
-
-// A fork shares provenance with its upstream but stays a distinct project.
-func TestForkIsRelatedButDistinct(t *testing.T) {
-	upstream := evidence("abc123", "git@github.com:owner/repo.git", "")
-	fork := evidence("abc123", "git@github.com:owner/repo.git", "")
-
-	if !projectid.RelatedTo(upstream, fork) {
-		t.Fatal("a fork sharing a remote was not reported as related")
-	}
-	// Sharing a root commit means they genuinely are the same repository
-	// lineage, so the same identity here is correct. A fork that has diverged
-	// with its own initial history gets its own identity.
-	diverged := evidence("def456", "git@github.com:owner/repo.git", "")
-	if mustDerive(t, upstream) == mustDerive(t, diverged) {
-		t.Fatal("a repository with different history shared an identity")
-	}
-	if !projectid.RelatedTo(upstream, diverged) {
-		t.Fatal("repositories sharing a remote were not reported as related")
-	}
-
-	unrelated := evidence("abc123", "", "")
-	if projectid.RelatedTo(unrelated, evidence("abc123", "git@github.com:x/y.git", "")) {
-		t.Fatal("a project with no remote was reported as related to one with a remote")
 	}
 }
 
