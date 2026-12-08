@@ -20,11 +20,10 @@ type activeManualAttemptKey struct{}
 type manualAttemptObserverKey struct{}
 type manualBuildWallKey struct{}
 
-// manualBuildWall tracks one worker within the run writer's lock.
+// manualBuildWall tracks preparation and worker time under the run writer's lock.
 type manualBuildWall struct {
 	started, ended time.Time
-	workerCtx      context.Context
-	cancel         context.CancelFunc
+	exhausted      string
 	recorded       bool
 }
 
@@ -60,7 +59,7 @@ type manualAttemptRegistry struct {
 	live map[string]liveManualAttempt
 }
 
-func (r *Runtime) startManualAttempt(ctx context.Context, runID, task, stage string, limit time.Duration) (context.Context, marshal.ManualAttempt, func() error, error) {
+func (r *Runtime) startManualAttempt(ctx context.Context, runID, task, stage string, deadline time.Time) (context.Context, marshal.ManualAttempt, func() error, error) {
 	id, _ := ctx.Value(manualAttemptRequestKey{}).(string)
 	if id == "" {
 		var err error
@@ -74,7 +73,7 @@ func (r *Runtime) startManualAttempt(ctx context.Context, runID, task, stage str
 		"build": "starting worker", "review": "reviewing hand-in", "merge": "integrating hand-in",
 		"check": "checking integration", "close": "delivering run",
 	}[stage]
-	a := marshal.ManualAttempt{RequestID: id, RunID: runID, TaskID: task, Stage: stage, Phase: phase, Started: now, Deadline: now.Add(limit)}
+	a := marshal.ManualAttempt{RequestID: id, RunID: runID, TaskID: task, Stage: stage, Phase: phase, Started: now, Deadline: deadline.UTC()}
 	if deadline, ok := ctx.Deadline(); ok && deadline.Before(a.Deadline) {
 		a.Deadline = deadline.UTC()
 	}
@@ -152,15 +151,17 @@ func (r *Runtime) finishManualAttempt(ctx context.Context, s *MarshalService, a 
 		outcome = "completed"
 	}
 	ctx = context.WithoutCancel(ctx)
-	var recoveryErr error
-	switch outcome {
-	case "stopped by owner", "timed out", "interrupted":
-		if wall := manualBuildWallOf(ctx); wall != nil && !wall.started.IsZero() && !wall.recorded {
-			charge := marshal.Charge{WallTime: wall.elapsed()}
-			if err := s.recordMarshalCharge(ctx, a.RunID, a.TaskID, "dispatch_interrupted", charge); err != nil {
-				return errors.Join(stageErr, cause, err)
-			}
+	interrupted := outcome == "stopped by owner" || outcome == "timed out" || outcome == "interrupted"
+	var chargeErr, recoveryErr error
+	if wall := manualBuildWallOf(ctx); wall != nil && !wall.started.IsZero() && !wall.recorded {
+		phase, charge := "dispatch_wall", zeroMarshalCharge()
+		if interrupted {
+			phase, charge = "dispatch_interrupted", marshal.Charge{}
 		}
+		charge.WallTime = wall.elapsed()
+		chargeErr = s.recordMarshalCharge(ctx, a.RunID, a.TaskID, phase, charge)
+	}
+	if interrupted {
 		recoveryErr = s.recoverManualAttempt(ctx, a)
 	}
 	saveErr := r.store.FinishManualAttempt(ctx, r.ProjectID(), a.RequestID, outcome, time.Now())
@@ -169,8 +170,8 @@ func (r *Runtime) finishManualAttempt(ctx context.Context, s *MarshalService, a 
 	} else if a.Stage == "build" && outcome == "timed out" {
 		stageErr = fmt.Errorf("Manual build timed out: %w", stageErr)
 	}
-	if recoveryErr != nil || saveErr != nil {
-		return errors.Join(stageErr, recoveryErr, saveErr)
+	if chargeErr != nil || recoveryErr != nil || saveErr != nil {
+		return errors.Join(stageErr, chargeErr, recoveryErr, saveErr)
 	}
 	return stageErr
 }

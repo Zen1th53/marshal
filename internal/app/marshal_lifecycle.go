@@ -51,6 +51,17 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	if err != nil {
 		return MarshalDispatch{}, err
 	}
+	manualWall := manualBuildWallOf(ctx)
+	if manualWall != nil && manualWall.exhausted != "" {
+		switch run.State {
+		case marshal.Approved, marshal.Dispatching, marshal.Reviewing, marshal.Merging:
+			return MarshalDispatch{}, s.refuseDispatchBudget(ctx, runID, run, rev, rebuildBy != "", manualWall.exhausted)
+		case marshal.AwaitingUser:
+			return MarshalDispatch{}, marshalPauseError(run)
+		default:
+			return MarshalDispatch{}, fmt.Errorf("dispatch refused at budget boundary: %s", manualWall.exhausted)
+		}
+	}
 	if s.RequireArchitectureAcceptance != nil && !standaloneManualRun(run) && !s.defersArchitecture(ctx, run) {
 		if err := s.RequireArchitectureAcceptance(ctx); err != nil {
 			return MarshalDispatch{}, err
@@ -93,7 +104,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		}
 	}
 	if run.State != marshal.Approved && run.State != marshal.Dispatching && run.State != marshal.Reviewing && run.State != marshal.Merging {
-		if manualBuildWallOf(ctx) != nil && run.Pause != nil && run.Pause.Code == marshal.CodeBudget {
+		if manualWall != nil && run.Pause != nil && run.Pause.Code == marshal.CodeBudget {
 			return MarshalDispatch{}, marshalPauseError(run)
 		}
 		return MarshalDispatch{}, errors.New("dispatch is paused")
@@ -173,14 +184,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		return MarshalDispatch{}, err
 	}
 	if blocked, reason := budgetBlocksDispatch(run.Budget, taskUsage, planUsage); blocked {
-		if ownerRebuild {
-			return MarshalDispatch{}, fmt.Errorf("the rebuild would exceed the budget: %s", reason)
-		}
-		pauseMarshal(&run, marshal.Pause{Reason: "budget boundary: " + reason, Resolutions: []string{"start a new run with updated budget settings; settings do not change this run"}, Code: marshal.CodeBudget, Action: marshal.PauseResume})
-		if err := s.save(ctx, runID, run, rev); err != nil {
-			return MarshalDispatch{}, err
-		}
-		return MarshalDispatch{}, fmt.Errorf("dispatch paused at budget boundary: %s", reason)
+		return MarshalDispatch{}, s.refuseDispatchBudget(ctx, runID, run, rev, ownerRebuild, reason)
 	}
 	if err := checkDispatchAdmission(run, *t, i); err != nil {
 		return MarshalDispatch{}, err
@@ -397,6 +401,9 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		tree, err = wt.Prepare(ctx, request)
 	}
 	if err != nil {
+		if manualWall != nil && ctx.Err() != nil {
+			return MarshalDispatch{}, errors.Join(ctx.Err(), err)
+		}
 		if t.FailedAttemptCommit != "" {
 			retained, retainedRev, loadErr := s.load(context.WithoutCancel(ctx), runID)
 			if loadErr == nil {
@@ -434,9 +441,9 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	}
 	dispatchCtx := ctx
 	deadline := time.Time{}
-	manualWall := manualBuildWallOf(ctx)
-	remaining := wallBudgetRemaining(run.Budget, taskUsage, planUsage)
-	if manualWall == nil && remaining > 0 {
+	if manualWall != nil {
+		deadline, _ = ctx.Deadline()
+	} else if remaining := wallBudgetRemaining(run.Budget, taskUsage, planUsage); remaining > 0 {
 		deadline = time.Now().Add(remaining)
 		var cancel context.CancelFunc
 		dispatchCtx, cancel = context.WithDeadline(ctx, deadline)
@@ -462,14 +469,11 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		}
 		rev++
 	}
+	if err := dispatchCtx.Err(); err != nil {
+		return MarshalDispatch{}, err
+	}
 	req := driver.Request{RunID: runID, Task: *t, Worktree: tree.Path, Brief: brief, Model: modelName, SkipChecks: skipChecks}
 	var handle *driver.Handle
-	started := time.Now()
-	if manualWall != nil && remaining > 0 {
-		deadline = started.Add(remaining)
-		dispatchCtx, manualWall.cancel = context.WithDeadline(ctx, deadline)
-		manualWall.workerCtx = dispatchCtx
-	}
 	if s.LaunchSupervisor == nil || t.LaunchKey == "" {
 		handle, err = d.Launch(dispatchCtx, req)
 	} else {
@@ -477,9 +481,6 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 			_, err := s.admitLaunchBase(ctx, runID, run, *t, op.LaunchBase)
 			return err
 		})
-	}
-	if manualWall != nil && handle != nil {
-		manualWall.started = started
 	}
 	if err != nil {
 		// A canceled or timed-out acknowledgement does not prove that launch
@@ -656,15 +657,11 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 	if _, err = s.beginOperation(ctx, runID, initial, initialRev, op); err != nil {
 		return marshal.HandIn{}, err
 	}
-	waitCtx := ctx
-	if manualWall != nil && manualWall.workerCtx != nil {
-		waitCtx = manualWall.workerCtx
-	}
-	handin, err := dispatch.Driver.Wait(waitCtx, dispatch.Handle)
+	handin, err := dispatch.Driver.Wait(ctx, dispatch.Handle)
 	manualInterrupted := false
 	if manualWall != nil {
 		manualWall.ended = time.Now()
-		waitErr := waitCtx.Err()
+		waitErr := ctx.Err()
 		if waitErr != nil {
 			err = errors.Join(waitErr, err)
 		}
@@ -1676,6 +1673,17 @@ func budgetNeedsOperator(b marshal.Budget, result marshal.BudgetResult) bool {
 		}
 	}
 	return false
+}
+
+func (s *MarshalService) refuseDispatchBudget(ctx context.Context, runID string, run marshal.Run, rev int64, rebuild bool, reason string) error {
+	if rebuild {
+		return fmt.Errorf("the rebuild would exceed the budget: %s", reason)
+	}
+	pauseMarshal(&run, marshal.Pause{Reason: "budget boundary: " + reason, Resolutions: []string{"start a new run with updated budget settings; settings do not change this run"}, Code: marshal.CodeBudget, Action: marshal.PauseResume})
+	if err := s.save(ctx, runID, run, rev); err != nil {
+		return err
+	}
+	return fmt.Errorf("dispatch paused at budget boundary: %s", reason)
 }
 
 func budgetBlocksDispatch(b marshal.Budget, task, plan marshal.Charge) (bool, string) {

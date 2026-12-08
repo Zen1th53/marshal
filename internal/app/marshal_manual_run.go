@@ -212,7 +212,28 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		var finish func() error
 		var err error
 		phase := manualAttemptStage(stage)
-		ctx, attempt, finish, err = r.startManualAttempt(ctx, runID, taskID, phase, marshalRoleTurnTimeout())
+		started := time.Now()
+		deadline := started.Add(marshalRoleTurnTimeout())
+		if phase == "build" {
+			wall := &manualBuildWall{}
+			if taskIndex(run, taskID) >= 0 && (stage == "build" || marshal.ManualSafeguardsOptional) {
+				wall.started = started
+				if run.Budget.WallTime.Task > 0 || run.Budget.WallTime.Plan > 0 {
+					task, total, err := s.marshalUsage(ctx, runID, taskID)
+					if err != nil {
+						return nil, err
+					}
+					if remaining := wallBudgetRemaining(run.Budget, task, total); remaining > 0 {
+						deadline = started.Add(min(remaining, deadline.Sub(started)))
+					} else {
+						_, wall.exhausted = budgetBlocksDispatch(marshal.Budget{WallTime: run.Budget.WallTime}, task, total)
+						wall.started = time.Time{}
+					}
+				}
+			}
+			ctx = context.WithValue(ctx, manualBuildWallKey{}, wall)
+		}
+		ctx, attempt, finish, err = r.startManualAttempt(ctx, runID, taskID, phase, deadline)
 		if err != nil {
 			return nil, err
 		}
@@ -271,7 +292,7 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 		if skip && !marshal.ManualSafeguardsOptional {
 			return "", errors.New("task checks are required in this edition")
 		}
-		if standaloneManualRun(run) && run.State == marshal.Drafting && p.RequiredProjectContract == nil {
+		if standaloneManualRun(run) && run.State == marshal.Drafting && p.RequiredProjectContract == nil && manualBuildWallOf(ctx).exhausted == "" {
 			if taskIndex(run, taskID) < 0 {
 				return "", fmt.Errorf("there is no task %q in this run", taskID)
 			}
@@ -285,13 +306,6 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 			rebuildBy = actor
 		}
 		ctx = context.WithValue(ctx, manualSkipChecksKey{}, skip)
-		wall := &manualBuildWall{}
-		ctx = context.WithValue(ctx, manualBuildWallKey{}, wall)
-		defer func() {
-			if wall.cancel != nil {
-				wall.cancel()
-			}
-		}()
 		ctx = onceManualBuildNotes(ctx)
 		d, err := s.dispatchWithBrief(ctx, runID, taskID, "", MarshalTaskBrief, rebuildBy)
 		if err != nil {
