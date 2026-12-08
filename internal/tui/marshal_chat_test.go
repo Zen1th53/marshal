@@ -319,6 +319,9 @@ func TestMarshalChatReopenNonTerminalRunKeepsRecovery(t *testing.T) {
 		BaseCommit:  "initial",
 		TargetRef:   "refs/heads/main",
 	}
+	// An Auto run found like this continues by itself (its own test); a
+	// Manual one stays recovered and waits for the owner.
+	run.Settings.WorkMode = marshal.WorkModeManual
 	if _, err := ws.runtime.Marshal().Store.SetMarshalRun(ctx, ws.projectID, activeRunID, run, 0); err != nil {
 		t.Fatal(err)
 	}
