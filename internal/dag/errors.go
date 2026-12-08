@@ -1,7 +1,5 @@
 package dag
 
-import "errors"
-
 // Code is the stable, machine-readable T29 failure vocabulary.
 type Code string
 
@@ -46,14 +44,6 @@ var (
 
 func NewError(code Code, cause error) error {
 	return &Error{Code: code, Message: safeMessage(code), Err: cause}
-}
-
-func ReasonCode(err error) Code {
-	var dagErr *Error
-	if errors.As(err, &dagErr) {
-		return dagErr.Code
-	}
-	return ""
 }
 
 func safeMessage(code Code) string {
