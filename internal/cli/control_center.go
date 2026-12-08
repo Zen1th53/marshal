@@ -12,6 +12,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/bugreport"
+	"github.com/Zen1th53/marshal/internal/centreproc"
 	"github.com/Zen1th53/marshal/internal/cloud"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/sandbox"
@@ -141,6 +142,14 @@ func (c *command) controlCenter(ctx context.Context, args []string) error {
 
 	// The workspace runs in this process from here on: it is long-lived, so
 	// its fatal errors also go to the shared crash file.
+	if instance := os.Getenv(centreInstanceEnv); c.tuiChild && instance != "" {
+		stopRecording, err := centreproc.Begin(canonicalRoot, instance)
+		if err != nil {
+			fmt.Fprintf(c.stderr, "Control centre launch recording skipped: %v\n", err)
+		} else {
+			defer stopRecording()
+		}
+	}
 	stopCrashCapture := c.captureCrashes("tui", canonicalRoot)
 	defer stopCrashCapture()
 	runtime, err := openWorkspaceRuntime(ctx, canonicalRoot, args)

@@ -21,6 +21,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/centreproc"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
@@ -721,7 +722,7 @@ func RespawnOperatorWindowIn(ctx context.Context, target, workDir string, env, c
 		args = append(args, "-c", workDir)
 	}
 	args = append(args, envArgs(env)...)
-	return runPreparedWindowCommand(ctx, args, InDir(workDir, command))
+	return runPreparedWindowCommand(ctx, args, workDir, InDir(workDir, command))
 }
 
 // ListWindows lists window names in the given session (or current session if empty).
@@ -821,11 +822,8 @@ func newWindow(ctx context.Context, targetSession, windowName, workDir string, e
 		args = append(args, "-c", workDir)
 	}
 	args = append(args, envArgs(env)...)
-	if len(paneID) > 0 {
-		args = append(args, "-P", "-F", "#{pane_id}")
-	}
 	if operator {
-		return runPreparedWindowCommand(ctx, args, InDir(workDir, command), paneID...)
+		return runPreparedWindowCommand(ctx, args, workDir, InDir(workDir, command), paneID...)
 	}
 	return runWindowCommand(ctx, args, workDir, command, env, paneID...)
 }
@@ -837,14 +835,24 @@ func runWindowCommand(ctx context.Context, args []string, workDir string, comman
 	if err != nil {
 		return err
 	}
-	if err := runPreparedWindowCommand(ctx, args, guarded, paneID...); err != nil {
+	if err := runPreparedWindowCommand(ctx, args, workDir, guarded, paneID...); err != nil {
 		cleanup()
 		return err
 	}
 	return nil
 }
 
-func runPreparedWindowCommand(ctx context.Context, args, command []string, paneID ...*string) error {
+func runPreparedWindowCommand(ctx context.Context, args []string, workDir string, command []string, paneID ...*string) error {
+	record := centreproc.Recording() && workDir != "" && len(command) > 0
+	const paneFormat = "#{pane_id} #{pane_pid} #{pid} #{pane_dead}"
+	format := "#{pane_id}"
+	if record {
+		format = paneFormat
+	}
+	creating := args[0] == "new-window"
+	if creating && (record || len(paneID) > 0) {
+		args = append(args, "-P", "-F", format)
+	}
 	size := 0
 	for _, arg := range append(append([]string(nil), args...), command...) {
 		size += len(arg) + 1
@@ -872,14 +880,36 @@ func runPreparedWindowCommand(ctx context.Context, args, command []string, paneI
 		}
 		command = []string{"/bin/sh", launchPath}
 	}
-	args = append(args, EscapeTmuxArgs(command)...)
-	out, err := RunCommand(ctx, args...)
-	if err == nil && len(paneID) > 0 {
-		pane := strings.TrimSpace(string(out))
-		if !strings.HasPrefix(pane, "%") {
-			return fmt.Errorf("new window returned invalid pane ID %q", pane)
+	// Ask the server for the respawned pane identity in the same queue.
+	target := ""
+	if record && !creating {
+		for j, arg := range args[:len(args)-1] {
+			if arg == "-t" {
+				target = args[j+1]
+				break
+			}
 		}
-		*paneID[0] = pane
+	}
+	args = append(args, EscapeTmuxArgs(command)...)
+	if target != "" {
+		args = append(args, ";", "display-message", "-p", "-t", target, paneFormat)
+	}
+	out, err := RunCommand(ctx, args...)
+	if err == nil && (record || len(paneID) > 0) {
+		fields := strings.Fields(string(out))
+		if len(paneID) > 0 {
+			if len(fields) == 0 || !strings.HasPrefix(fields[0], "%") {
+				return fmt.Errorf("new window returned invalid pane ID %q", strings.TrimSpace(string(out)))
+			}
+			*paneID[0] = fields[0]
+		}
+		if record && len(fields) == 4 && strings.HasPrefix(fields[0], "%") && fields[3] == "0" {
+			pid, _ := strconv.Atoi(fields[1])
+			centreproc.Record(pid, workDir, func() bool {
+				current, err := RunCommand(ctx, "display-message", "-p", "-t", fields[0], paneFormat)
+				return err == nil && strings.TrimSpace(string(current)) == strings.Join(fields, " ")
+			})
+		}
 	}
 	if err != nil && launchPath != "" {
 		_ = os.Remove(launchPath)

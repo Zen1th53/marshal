@@ -29,6 +29,7 @@ func (w *Workspace) collectManualAttempts(b *vm.Board, p *MarshalPanel) {
 	}
 	attempts := w.manualAttempts(w.workers.context(), p.RunID)
 	for i := range attempts {
+		attempts[i].Phase = w.webSecret(attempts[i].Phase)
 		attempts[i].Outcome = w.webSecret(attempts[i].Outcome)
 	}
 	for i := range b.Tasks {

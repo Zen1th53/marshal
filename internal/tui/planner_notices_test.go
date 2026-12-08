@@ -3,47 +3,13 @@
 package tui
 
 import (
-	"os"
-	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
-	"github.com/Zen1th53/marshal/internal/testutil/testgit"
 	"github.com/Zen1th53/marshal/internal/usage"
 )
-
-func TestPlannerNoticeGuardIgnoresGeneratedFiles(t *testing.T) {
-	repo := testgit.New(t)
-	write := func(path, content string) {
-		t.Helper()
-		path = filepath.Join(repo.Path(), path)
-		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(content), 0644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write(".gitignore", "local-output.txt\n")
-	status := func() guardSnapshot {
-		t.Helper()
-		snapshot, err := guardStatusAt(t.Context(), repo.Path())
-		if err != nil {
-			t.Fatal(err)
-		}
-		return snapshot
-	}
-	base := status()
-	for _, path := range []string{"__pycache__/test.cpython-313.pyc", "src/.pytest_cache/lastfailed", "node_modules/lib/index.js", "local-output.txt", "planner-edit.py"} {
-		write(path, path)
-	}
-	if got := guardChanged(base.files, status().files); !slices.Equal(got, []string{"planner-edit.py"}) {
-		t.Fatalf("guard paths = %q", got)
-	}
-}
 
 func TestPlannerNoticeShowsLiveCLIError(t *testing.T) {
 	w := emptyBoardWorkspace(t)

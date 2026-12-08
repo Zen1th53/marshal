@@ -538,3 +538,37 @@ func TestManualOwnerReturnRequirementsReachReviewer(t *testing.T) {
 		t.Fatal("reviewer did not receive the owner's rework requirement")
 	}
 }
+
+func TestManualOrderRefusesCrossBranchAppend(t *testing.T) {
+	ctx, r, service := manualOrderRuntime(t)
+	settings := marshal.DefaultSettings()
+	settings.WorkMode = marshal.WorkModeManual
+	if _, _, err := r.Store().CommitMarshalSettings(ctx, r.ProjectID(), settings, 0, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	envelope := CommandEnvelope{ProjectID: r.ProjectIdentity(), SessionID: "session", TargetID: "GOAL-bound", IdempotencyKey: "branch-order"}
+	first, err := r.ManualOrder(ctx, service, envelope, "", "RUN-bound", manualOrderFor("first"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := r.ProjectRoot()
+	bound := marshalGit(t, root, "symbolic-ref", "--short", "HEAD")
+	marshalGit(t, root, "checkout", "-b", "feature")
+	before, err := service.Store.GetMarshalRun(ctx, service.ProjectID, first.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	order := manualOrderFor("another")
+	_, err = r.ManualOrder(ctx, service, CommandEnvelope{}, "", "RUN-other", order)
+	if err == nil || !strings.Contains(err.Error(), bound) || !strings.Contains(err.Error(), "Switch") {
+		t.Fatalf("cross-branch order = %v", err)
+	}
+	after, err := service.Store.GetMarshalRun(ctx, service.ProjectID, first.RunID)
+	if err != nil || after.Revision != before.Revision {
+		t.Fatalf("refusal changed run revision from %d to %d: %v", before.Revision, after.Revision, err)
+	}
+	marshalGit(t, root, "checkout", bound)
+	if result, err := r.ManualOrder(ctx, service, CommandEnvelope{}, "", "RUN-other", order); err != nil || !result.FollowUp {
+		t.Fatalf("same branch order = %+v, %v", result, err)
+	}
+}

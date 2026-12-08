@@ -118,7 +118,7 @@ func parseGuardStatus(out []byte, prefix string) map[string]guardEntry {
 			// The source path follows; the destination is what changed.
 			i++
 		}
-		if !guardSafePath(path, prefix) || status == "??" && guardCachePath(path, prefix) {
+		if !guardSafePath(path, prefix) {
 			continue
 		}
 		files[path] = guardEntry{status: status}
@@ -126,15 +126,22 @@ func parseGuardStatus(out []byte, prefix string) map[string]guardEntry {
 	return files
 }
 
-// guardCachePath excludes generated, untracked cache files even if the
-// project has no ignore rule yet. Tracked changes still go through the guard.
-func guardCachePath(path, prefix string) bool {
-	if prefix != "" {
-		path = strings.TrimPrefix(path, prefix+"/")
+// guardGeneratedFile recognizes cache outputs by file name. A cache
+// directory can also contain user work, including scripts and configuration.
+func guardGeneratedFile(path string, mode os.FileMode) bool {
+	if !mode.IsRegular() || mode.Perm()&0111 != 0 {
+		return false
 	}
-	for component := range strings.SplitSeq(filepath.ToSlash(filepath.Dir(path)), "/") {
-		switch component {
-		case "__pycache__", ".pytest_cache", "node_modules":
+	if strings.HasSuffix(path, ".pyc") {
+		return true
+	}
+	switch filepath.Base(path) {
+	case "nodeids", "lastfailed", "stepwise":
+		return strings.HasSuffix(filepath.ToSlash(filepath.Dir(path)), "/.pytest_cache/v/cache") ||
+			filepath.ToSlash(filepath.Dir(path)) == ".pytest_cache/v/cache"
+	case "CACHEDIR.TAG":
+		switch filepath.Base(filepath.Dir(path)) {
+		case ".pytest_cache", ".mypy_cache", ".ruff_cache":
 			return true
 		}
 	}
@@ -207,7 +214,7 @@ func planGuardUndo(reported []string, wasDirty map[string]bool, now map[string]g
 			u.kept = append(u.kept, p)
 		case !changed:
 			// Already back as it was: nothing to undo.
-		case e.status == "??":
+		case e.status == "??" || e.status == "!!":
 			u.remove = append(u.remove, p)
 		case guardRestorable(e.status):
 			u.restore = append(u.restore, p)
@@ -254,7 +261,7 @@ func guardStatusAt(ctx context.Context, root string) (guardSnapshot, error) {
 		}
 		prefix = filepath.ToSlash(rel)
 	}
-	cmd, err := hostgit.Command(ctx, top, "status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=all", "-z")
+	cmd, err := hostgit.Command(ctx, top, "status", "--porcelain=v1", "--untracked-files=all", "--ignored", "--ignore-submodules=all", "-z")
 	if err != nil {
 		return guardSnapshot{}, err
 	}
@@ -266,7 +273,11 @@ func guardStatusAt(ctx context.Context, root string) (guardSnapshot, error) {
 	for p, e := range files {
 		e.stamp = "gone"
 		if fi, err := os.Lstat(filepath.Join(top, filepath.FromSlash(p))); err == nil {
-			e.stamp = fmt.Sprintf("%d:%d:%s", fi.Size(), fi.ModTime().UnixNano(), fi.Mode().Type())
+			if (e.status == "??" || e.status == "!!") && guardGeneratedFile(p, fi.Mode()) {
+				delete(files, p)
+				continue
+			}
+			e.stamp = fmt.Sprintf("%d:%d:%s", fi.Size(), fi.ModTime().UnixNano(), fi.Mode())
 		}
 		files[p] = e
 	}

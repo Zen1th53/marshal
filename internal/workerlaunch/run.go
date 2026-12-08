@@ -1,6 +1,10 @@
 package workerlaunch
 
-import "os/exec"
+import (
+	"os/exec"
+
+	"github.com/Zen1th53/marshal/internal/centreproc"
+)
 
 // Run applies confinement after the caller finishes assembling the command.
 func Run(cmd *exec.Cmd) error {
@@ -42,5 +46,6 @@ func Start(cmd *exec.Cmd) (func(), error) {
 		cleanup()
 		return nil, err
 	}
+	centreproc.Record(cmd.Process.Pid, cmd.Dir, nil)
 	return cleanup, nil
 }
