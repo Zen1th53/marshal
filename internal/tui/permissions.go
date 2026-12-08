@@ -478,6 +478,9 @@ func (w *Workspace) decidePermission(ctx context.Context, req permission.Request
 	defer expireHeldLease()
 	defer func() {
 		w.permissions.mu.Lock()
+		if !allow && req.OwnerConfirmation {
+			delete(w.permissions.runProposals, req.Key())
+		}
 		delete(w.permissions.outstanding, req.Key())
 		w.permissions.mu.Unlock()
 		if req.SourceLaunch == "" && (req.ProposalID != "" || req.Kind == "memory") && w.store != nil {

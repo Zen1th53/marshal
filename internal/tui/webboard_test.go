@@ -83,7 +83,7 @@ func TestWebBoardFrameWithoutTheWorkspaceLock(t *testing.T) {
 	if b.Screen != vm.ScreenReady || b.Now.IsZero() || b.Keys != nil {
 		t.Fatalf("frame screen %q now %v keys %v", b.Screen, b.Now, b.Keys)
 	}
-	if _, err := webboard.Encode(b); err != nil {
+	if _, err := json.Marshal(webboard.FromBoard(b)); err != nil {
 		t.Fatal(err)
 	}
 }

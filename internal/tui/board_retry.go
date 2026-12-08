@@ -66,46 +66,6 @@ func taskRow(b boardmodel.Board, id string) (boardmodel.TaskRow, bool) {
 	return boardmodel.TaskRow{}, false
 }
 
-// retryArmStatus is the footer line while r has armed a stuck task's retry.
-func retryArmStatus(b boardmodel.Board, id string) string {
-	title := ""
-	if row, ok := taskRow(b, id); ok {
-		title = row.Title
-	}
-	// The keys before the title, which can be long.
-	return "Retry " + cleanBoard(id) + " in a fresh session? Enter retries · any other key cancels. “" + cleanBoard(title) + "”"
-}
-
-// handleRetryKey takes the next key once r has armed a stuck task's retry:
-// Enter retries it in a fresh session and continues the run, any other key
-// cancels. It takes nothing while nothing is armed.
-func (w *Workspace) handleRetryKey(event KeyEvent) bool {
-	id := w.boardUI.retryArmed
-	if id == "" {
-		return false
-	}
-	if event.Type == KeyEnter {
-		w.boardUI.retryArmed = ""
-		w.retryAndContinue(context.Background(), id)
-		return true
-	}
-	w.disarmRetry()
-	return true
-}
-
-// armRetry arms id's retry; the footer then asks for Enter and the next key
-// runs it or cancels (handleRetryKey).
-func (w *Workspace) armRetry(id string) {
-	w.boardUI.retryArmed = id
-	w.requestRepaint()
-}
-
-// disarmRetry cancels an armed retry and says nothing changed.
-func (w *Workspace) disarmRetry() {
-	w.boardUI.retryArmed = ""
-	w.setOutput("Retry cancelled; nothing changed.", false)
-}
-
 // retryContinuation is the operator's answer once the retry succeeded, and the
 // resume it runs when the run no longer waits on the operator. It is the
 // production half the seam keeps so a test exercises it.

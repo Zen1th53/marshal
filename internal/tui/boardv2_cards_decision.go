@@ -79,33 +79,6 @@ func (w *Workspace) browserOpenFailed() bool {
 	return false
 }
 
-// readSmallFile reads at most limit bytes of a regular file.
-func readSmallFile(path string, limit int64) ([]byte, error) {
-	if info, err := os.Lstat(path); err != nil {
-		return nil, err
-	} else if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s is not a regular file", path)
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() || info.Size() > limit {
-		return nil, fmt.Errorf("%s is not a small regular file", path)
-	}
-	buf := make([]byte, info.Size())
-	n, err := f.Read(buf)
-	if err != nil && n == 0 && info.Size() > 0 {
-		return nil, err
-	}
-	return buf[:n], nil
-}
-
 // selfApprovalLine says when the Marshal tried to accept gate g for the
 // owner and that it was refused; "" when it did not.
 func (w *Workspace) selfApprovalLine(g ownerGate, now time.Time) string {

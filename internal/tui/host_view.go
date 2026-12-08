@@ -100,17 +100,19 @@ func (v boardVisual) hostRender(s hostSnapshot, w, h, scroll int) ([]string, int
 var hostASCIIReplacer = strings.NewReplacer("°C", "C", "°", "", "·", ".", "→", "->", "−", "-", "×", "x", "█", "#", "░", "-", "│", "|", "▮", "#", "▲", "^", "●", "o", "↓", "v", "↑", "^", "—", "-", "…", ".",
 	"▁", ".", "▂", "_", "▃", "-", "▄", "=", "▅", "+", "▆", "*", "▇", "#")
 
+func hostASCIIText(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r > 127 {
+			return '?'
+		}
+		return r
+	}, hostASCIIReplacer.Replace(s))
+}
+
 func hostASCII(lines []string, w int) []string {
 	out := make([]string, len(lines))
 	for i, s := range lines {
-		s = hostASCIIReplacer.Replace(s)
-		s = strings.Map(func(r rune) rune {
-			if r > 127 {
-				return '?'
-			}
-			return r
-		}, s)
-		out[i] = strings.ReplaceAll(PadCell(s, w), "…", ".")
+		out[i] = strings.ReplaceAll(PadCell(hostASCIIText(s), w), "…", ".")
 	}
 	return out
 }
@@ -631,11 +633,28 @@ func (s hostSnapshot) policyRows() []hostPolicyRow {
 
 func (v boardVisual) hostPolicy(s hostSnapshot, w int) []string {
 	out := []string{v.title("WATCH POLICY", "Marshal checks these every second and acts on them", false, w)}
-	rest := max(2, w-3-9)
-	rw := rest * 6 / 11
+	const stateWidth, nowWidth = 6, 9
+	const gap = "  "
+	rest := max(0, w-3-stateWidth-nowWidth-3*len(gap))
+	rules := s.policyRows()
+	rw := len("rule")
+	for _, r := range rules {
+		rw = max(rw, VisibleLen(r.rule))
+	}
+	rw = min(rw, rest*6/11)
 	aw := rest - rw
-	out = append(out, v.fg("dim", PadCell("   "+PadCell("rule", rw)+PadCell("action", aw)+fmt.Sprintf("%9s", "now"), w)))
-	for _, r := range s.policyRows() {
+	row := func(glyph, rule, state, action, now string) string {
+		if !v.unicode() {
+			rule = hostASCIIText(rule)
+			action = hostASCIIText(action)
+			now = hostASCIIText(now)
+		}
+		now = Truncate(now, nowWidth)
+		return PadCell(PadCell(glyph, 1)+gap+PadCell(rule, rw)+gap+PadCell(state, stateWidth)+gap+
+			PadCell(action, aw)+gap+strings.Repeat(" ", nowWidth-VisibleLen(now))+now, w)
+	}
+	out = append(out, v.fg("dim", row("", "rule", "state", "action", "now")))
+	for _, r := range rules {
 		col := map[string]string{"ACTIVE": "failed", "WARN": "waiting", "WATCH": "waiting", "OK": "merged"}[r.state]
 		glyph := "▲"
 		switch r.state {
@@ -644,8 +663,7 @@ func (v boardVisual) hostPolicy(s hostSnapshot, w int) []string {
 		case "n/a":
 			glyph, col = "·", "dim"
 		}
-		line := v.fg(col, glyph) + "  " + PadCell(r.rule+" "+v.fg(col, r.state), rw) + PadCell(v.fg("dim", r.action), aw) + fmt.Sprintf("%9s", r.now)
-		out = append(out, PadCell(line, w))
+		out = append(out, row(v.fg(col, glyph), r.rule, v.fg(col, r.state), v.fg("dim", r.action), r.now))
 	}
 	return out
 }

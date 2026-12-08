@@ -39,7 +39,7 @@ func TestPrivateMemoryReviewMergesLiveAndPersistedWithoutApproval(t *testing.T) 
 		ids = append(ids, r.ID)
 	}
 	for i := 0; i < 15; i++ {
-		if _, _, err := runtime.ProposeContinuation(t.Context(), importer.SessionTranscript{SessionID: fmt.Sprintf("prior-host-%d", i), Provider: "claude", CWD: runtime.ProjectRoot(), Messages: []importer.Message{{Role: "assistant", Content: fmt.Sprintf("Retained untrusted fixture handoff %d", i)}}}); err != nil {
+		if _, _, err := runtime.ProposeContinuation(t.Context(), importer.SessionTranscript{SessionID: fmt.Sprintf("prior-host-%d", i), Provider: "claude", CWD: runtime.ProjectRoot(), Messages: []importer.Message{{Role: "assistant", Content: fmt.Sprintf("Project fact: retained untrusted fixture handoff %d", i)}}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -502,7 +502,7 @@ func TestPrivateMemoryActualReadThenExplicitPromotionPreservesSource(t *testing.
 
 func TestPrivateMemoryHistoricalSessionImportIsInspectableAfterRetentionAndReopen(t *testing.T) {
 	w, runtime := realControlWorkspace(t, "SESSION-memory-historical", false)
-	records, _, err := runtime.ProposeContinuation(t.Context(), importer.SessionTranscript{SessionID: "historical-import-without-canonical-session", Provider: "claude", CWD: runtime.ProjectRoot(), Messages: []importer.Message{{Role: "assistant", Content: "Retained historical session source with explicit provenance."}}})
+	records, _, err := runtime.ProposeContinuation(t.Context(), importer.SessionTranscript{SessionID: "historical-import-without-canonical-session", Provider: "claude", CWD: runtime.ProjectRoot(), Messages: []importer.Message{{Role: "assistant", Content: "Project fact: retained historical session source with explicit provenance."}}})
 	if err != nil || len(records) != 1 {
 		t.Fatal("actual import fixture missing", err)
 	}

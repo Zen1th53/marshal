@@ -6,97 +6,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/store"
 )
-
-func TestOneScreenObservabilityRendering(t *testing.T) {
-	tokens := int64(12450)
-	cost := 0.0425
-	state := UIState{
-		ProjectID:   "test-proj",
-		SessionID:   "sess-12345",
-		SessionMode: "AUTO",
-
-		UnderstandingState: model.GoalReady,
-		TerminationState:   model.StateSuccess,
-		Goal: model.GoalContract{
-			ID:             "goal-alpha",
-			Revision:       2,
-			DesiredOutcome: "Complete end-to-end integration and release gate",
-			Constraints: []model.Constraint{
-				{ID: "c1", Text: "Preserve backward compatibility"},
-				{ID: "c2", Text: "Fail closed on security error"},
-			},
-		},
-		Participants: []model.Participant{
-			{AgentID: "claude", Role: model.RoleArchitect, Harness: "claude-code", Model: "claude-3-7-sonnet", IsActive: true},
-			{AgentID: "codex", Role: model.RoleDeveloper, Harness: "codex", Model: "gpt-4o", IsActive: true},
-		},
-		ActiveTurn: "codex",
-		Claims: []model.Claim{
-			{ID: "cl-1", State: model.ClaimStateVerified, NormalizedText: "Zero dependency core"},
-			{ID: "cl-2", State: model.ClaimStateContested, NormalizedText: "Network access allowed"},
-		},
-		RecentMessages: []model.AgentMessage{
-			{
-				ID:        "m1",
-				From:      model.AuthorProvenance{AgentID: "claude", Harness: "claude-code"},
-				Kind:      model.MessageFinding,
-				Content:   "Architecture invariant preserved",
-				CreatedAt: time.Now().UTC(),
-			},
-		},
-		BudgetConsumed: model.ConsumedBudget{
-			TotalTokens: &tokens,
-			CostUSD:     &cost,
-			ModelCalls:  4,
-			Handoffs:    1,
-			Duration:    15 * time.Second,
-		},
-	}
-
-	rendered := RenderScreen(state, 100)
-
-	// 1. Goal revision & outcome
-	if !strings.Contains(rendered, "GOAL [v2]") || !strings.Contains(rendered, "Complete end-to-end integration") {
-		t.Fatalf("expected goal outcome in screen:\n%s", rendered)
-	}
-
-	// 2. Session mode & state
-	if !strings.Contains(rendered, "[AUTO]") || !strings.Contains(rendered, "READY / SUCCESS") {
-		t.Fatalf("expected mode and state in screen:\n%s", rendered)
-	}
-
-	// 3. Participants. The role is a MARSHAL-side assignment rather than
-	// something the harness reports, so the panel names the agent and its
-	// state and leaves the role out.
-	if !strings.Contains(rendered, "claude") || !strings.Contains(rendered, "codex") {
-		t.Fatalf("expected participants in screen:\n%s", rendered)
-	}
-	for _, role := range []string{"architect", "developer"} {
-		if strings.Contains(rendered, role) {
-			t.Fatalf("role %q is still rendered in the team panel:\n%s", role, rendered)
-		}
-	}
-
-	// 4. Claims coverage
-	if !strings.Contains(rendered, "Verified: 1") || !strings.Contains(rendered, "Contested: 1") {
-		t.Fatalf("expected claim coverage counts in screen:\n%s", rendered)
-	}
-
-	// 5. Budget summary
-	if !strings.Contains(rendered, "12450") || !strings.Contains(rendered, "$0.0425") {
-		t.Fatalf("expected budget summary in screen:\n%s", rendered)
-	}
-
-	// 6. Activity stream
-	if !strings.Contains(rendered, "[FINDING]") || !strings.Contains(rendered, "Architecture invariant preserved") {
-		t.Fatalf("expected activity stream in screen:\n%s", rendered)
-	}
-}
 
 func TestSilenceByDefaultMessageFiltering(t *testing.T) {
 	msgs := []model.AgentMessage{
@@ -107,7 +20,7 @@ func TestSilenceByDefaultMessageFiltering(t *testing.T) {
 		{ID: "5", Kind: model.MessageClaimChallenge, Content: "Disagreement on claim X"},
 	}
 
-	filtered := filterMeaningfulMessages(msgs, 5)
+	filtered := MeaningfulMessages(msgs)
 
 	if len(filtered) != 3 {
 		t.Fatalf("expected 3 meaningful messages filtered, got %d", len(filtered))

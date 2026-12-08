@@ -16,7 +16,7 @@ func nativeClaudeHistory(t *testing.T, root, id string) []byte {
 	data := []byte("{\"type\":\"file-history-snapshot\"}\n")
 	for _, role := range []string{"user", "assistant"} {
 		entry := map[string]any{"type": role, "sessionId": id, "cwd": root, "timestamp": "2026-09-14T00:00:00Z",
-			"message": map[string]any{"role": role, "content": []map[string]string{{"type": "text", "text": role + " visible text"}, {"type": "thinking", "text": "private reasoning"}, {"type": "tool_result", "text": "private output"}}}}
+			"message": map[string]any{"role": role, "content": []map[string]string{{"type": "text", "text": "Project fact: " + role + " visible text"}, {"type": "thinking", "text": "private reasoning"}, {"type": "tool_result", "text": "private output"}}}}
 		line, err := json.Marshal(entry)
 		if err != nil {
 			t.Fatal(err)
@@ -43,7 +43,7 @@ func TestNativeClaudeHistoryIsolationRecoveryAndFiltering(t *testing.T) {
 		if tr.Provider != "claude" || tr.SessionID != "claude-session" || len(tr.Messages) != 2 {
 			t.Fatalf("unexpected history: %+v", tr)
 		}
-		if tr.Messages[1].Content != "assistant visible text" {
+		if tr.Messages[1].Content != "Project fact: assistant visible text" {
 			t.Fatalf("nonvisible payload imported: %+v", tr.Messages)
 		}
 		return nil

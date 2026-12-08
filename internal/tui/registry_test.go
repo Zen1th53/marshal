@@ -22,10 +22,6 @@ func TestCapabilityRegistryFullParity(t *testing.T) {
 		t.Errorf("expected all %d capabilities mapped to TUI, got %d", report.TotalCapabilities, report.TUIMappedCount)
 	}
 
-	// Output formatted report
-	formatted := reg.FormatAuditReport()
-	t.Logf("\n%s", formatted)
-
 	// Hidden capabilities still count in the audit.
 	listed := make(map[string]bool)
 	for _, action := range reg.ToPaletteActions() {

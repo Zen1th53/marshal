@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -126,31 +127,55 @@ func (w *Workspace) finishPlanImport(ctx context.Context, service *app.MarshalSe
 	if snapshot.Revision != 1 || snapshot.PlanID != imported.PlanID || snapshot.PlanVersion != imported.PlanVersion || snapshot.BaseCommit != imported.BaseCommit || snapshot.PackDigest != digest {
 		return "Imported plan approval skipped: " + model.ErrConflict.Error()
 	}
+	if readiness := w.runReadiness(imported); readiness.NeedsConfirmation {
+		err := w.queueMarshalRunProposal(marshalProposal{
+			action:   "approve",
+			reviewed: &snapshot,
+			imported: &importedPlanConfirmation{runID: runID, readiness: readiness},
+		})
+		if err != nil {
+			return "Imported plan confirmation could not be requested: " + err.Error()
+		}
+		return "The imported plan is waiting for your confirmation of reduced guarantees."
+	}
+	message, err := w.approveImportedPlan(ctx, service, runID, snapshot)
+	if err != nil && message == "" {
+		return "Imported plan approval failed: " + err.Error()
+	}
+	return message
+}
+
+type importedPlanConfirmation struct {
+	runID     string
+	readiness marshal.Readiness
+}
+
+func (w *Workspace) approveImportedPlan(ctx context.Context, service *app.MarshalService, runID string, snapshot app.PlanApprovalSnapshot) (string, error) {
 	a, ok := w.controlSource().Authority.(*runtimeControlAuthority)
 	if !ok || a == nil || a.localControl == nil {
-		return "Imported plan approval failed: owner authority is unavailable."
+		return "", errors.New("owner authority is unavailable")
 	}
 	owner := a.localControl.Context(ctx)
 	if w.executionClient != nil {
 		if w.executionHost != nil {
 			if err := w.executionHost.BindMarshal(runID, service); err != nil {
-				return "Imported plan approval failed: " + err.Error()
+				return "", err
 			}
 		}
 		id := "imported-plan-" + runID + "-" + snapshot.PlanID
 		if _, err := w.executionClient.Submit(owner, control.Command{RequestID: id, IdempotencyKey: id, ProjectID: a.runtime.ProjectIdentity(), SessionID: w.sessionID, TargetID: runID, ExpectedRevision: snapshot.Revision, Operation: control.MarshalApprove{Reviewed: snapshot, Imported: true}}); err != nil {
-			return "Imported plan approval failed: " + err.Error()
+			return "", err
 		}
-		return "The imported plan was submitted for automatic approval."
+		return "The imported plan was submitted for automatic approval.", nil
 	}
 	if _, err := service.ApproveImportedPlan(owner, runID, snapshot); err != nil {
-		return "Imported plan approval failed: " + err.Error()
+		return "", err
 	}
 	message, err := w.marshalApproveReviewed(owner, &snapshot, runID)
 	if err != nil {
-		return "Imported plan approved. " + err.Error()
+		return "Imported plan approved. " + err.Error(), err
 	}
-	return "Imported plan approved. " + message
+	return "Imported plan approved. " + message, nil
 }
 
 // afterPlanImported finishes an import: it applies an approval the Marshal

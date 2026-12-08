@@ -89,13 +89,3 @@ func Describe(code ReasonCode) ReasonInfo {
 	}
 	return ReasonInfo{Code: code, Retryable: false, Recovery: "Unrecognised constitutional outcome; treat as blocked."}
 }
-
-// KnownReasonCodes returns every code in the catalog. Tests use it to assert
-// that each invariant maps onto a described code.
-func KnownReasonCodes() []ReasonCode {
-	out := make([]ReasonCode, 0, len(reasonCatalog))
-	for code := range reasonCatalog {
-		out = append(out, code)
-	}
-	return out
-}

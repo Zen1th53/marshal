@@ -95,7 +95,8 @@ func TestLinkWorksOnceAndASecondUseShutsPagesOut(t *testing.T) {
 		t.Fatalf("a spent link was accepted again: %d", r.StatusCode)
 	}
 	var refusal Result
-	if err := json.NewDecoder(r.Body).Decode(&refusal); err != nil || !strings.Contains(refusal.Text, "already used") {
+	if err := json.NewDecoder(r.Body).Decode(&refusal); err != nil || refusal.Code != "link-already-used" ||
+		!strings.Contains(refusal.Text, "already used") || !strings.Contains(refusal.Text, "Press w in the terminal") {
 		t.Fatalf("refusal %+v %v", refusal, err)
 	}
 	if r := get(t, s, "GET", "/api/board", "", got.Session); r.StatusCode != http.StatusUnauthorized {

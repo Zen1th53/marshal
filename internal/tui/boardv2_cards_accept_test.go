@@ -33,7 +33,7 @@ func TestArchitectureCardOffersBrowserReviewAndShowsTheLink(t *testing.T) {
 	if got := keyNames(d.Actions); !slices.Equal(got, []string{"a open in browser", "c copy link", "k comment"}) {
 		t.Fatalf("actions %q", got)
 	}
-	lines := strings.Join(decisionPaneLines(*d, false), "\n")
+	lines := strings.Join(decisionPaneLinesFor(*d, false, archReviewState{}), "\n")
 	for _, want := range []string{"Review link: " + d.Link, "Open the review in your browser to accept the architecture."} {
 		if !strings.Contains(lines, want) {
 			t.Fatalf("pane misses %q:\n%s", want, lines)

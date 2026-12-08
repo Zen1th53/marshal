@@ -180,12 +180,8 @@ func (w *Workspace) holdArchitectureRequest(occurrences []string, reason string)
 	offered := w.gates.deferredArch.offered
 	w.gates.mu.Unlock()
 
-	if newlyHeld {
-		if offered {
-			w.RecordActivity("Architecture is ready to open: press y on the Board to open it in your browser.")
-		} else {
-			w.RecordActivity("Marshal wants to open the architecture; the Board will offer it once you confirm the requirements.")
-		}
+	if newlyHeld && offered {
+		w.RecordActivity("Marshal proposed an architecture review. Press a on the Board to open it.")
 	}
 	w.requestRepaint()
 }
@@ -201,7 +197,7 @@ func (w *Workspace) offerDeferredArchitecture() {
 	}
 	w.gates.deferredArch.offered = true
 	w.gates.mu.Unlock()
-	w.RecordActivity("Requirements confirmed; press y on the Board to open the architecture in your browser.")
+	w.RecordActivity("Requirements confirmed. Press a on the Board to open the architecture in your browser.")
 	w.requestRepaint()
 }
 

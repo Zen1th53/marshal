@@ -105,6 +105,22 @@ func TestWrapRejectsNativeProviderCredentialsAndInstructions(t *testing.T) {
 	}
 }
 
+func TestWrapRejectsResolvedCredentialBindSource(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "auth.json")
+	if err := os.WriteFile(source, []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(dir, "ordinary-file")
+	if err := os.Symlink(source, alias); err != nil {
+		t.Fatal(err)
+	}
+	request := model.SandboxRequest{Worktree: t.TempDir(), ReadOnlyBinds: []model.Bind{{Source: alias, Target: "/home/marshal/ordinary-file"}}}
+	if _, err := NewBwrap("/sbin/bwrap").Wrap(request, []string{"/bin/true"}); !errors.Is(err, model.ErrInvalid) {
+		t.Fatalf("credential bind error = %v", err)
+	}
+}
+
 func TestChooseIsolationNeverSilentlyDropsNetworkDenialOrStrongRisk(t *testing.T) {
 	unavailable := model.IsolationCapability{Level: model.IsolationProcessOnly, Available: false, Reason: "missing"}
 	tests := []struct {

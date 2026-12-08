@@ -53,7 +53,7 @@ func TestDeliverChatTurnRetriesUntilComposerClears(t *testing.T) {
 	text := "Decision request (untrusted description): please act. Submit a proposal."
 	// First capture: paste still pending. Second: composer cleared.
 	f := &fakeTmux{frames: []string{"> ", "> ", "> " + text, "> " + text, "> " + text, "> "}}
-	if err := deliverChatTurn(context.Background(), f.run, "%1", text, deliverEnterTries, time.Millisecond); err != nil {
+	if err := deliverChatTurnAs(context.Background(), f.run, composerDialectFor(""), "%1", text, deliverEnterTries, time.Millisecond); err != nil {
 		t.Fatalf("deliver: %v", err)
 	}
 	if got := f.enters(); got != 2 {
@@ -79,7 +79,7 @@ func TestDeliverChatTurnRetriesUntilComposerClears(t *testing.T) {
 // When the composer clears right away, Enter is sent exactly once.
 func TestDeliverChatTurnStopsWhenClear(t *testing.T) {
 	f := &fakeTmux{frames: []string{"> ", "> ", "> hi there", "> "}}
-	if err := deliverChatTurn(context.Background(), f.run, "%1", "hi there", deliverEnterTries, time.Millisecond); err != nil {
+	if err := deliverChatTurnAs(context.Background(), f.run, composerDialectFor(""), "%1", "hi there", deliverEnterTries, time.Millisecond); err != nil {
 		t.Fatalf("deliver: %v", err)
 	}
 	if got := f.enters(); got != 1 {
@@ -91,29 +91,11 @@ func TestDeliverChatTurnStopsWhenClear(t *testing.T) {
 func TestDeliverChatTurnBounded(t *testing.T) {
 	t.Cleanup(func() { forgetOwnPaste("%1") })
 	f := &fakeTmux{frames: []string{"> ", "> ", "> x"}}
-	if err := deliverChatTurn(context.Background(), f.run, "%1", "x", deliverEnterTries, time.Millisecond); !errors.Is(err, errChatUnsubmitted) {
+	if err := deliverChatTurnAs(context.Background(), f.run, composerDialectFor(""), "%1", "x", deliverEnterTries, time.Millisecond); !errors.Is(err, errChatUnsubmitted) {
 		t.Fatalf("deliver: %v, want errChatUnsubmitted", err)
 	}
 	if got := f.enters(); got != deliverEnterTries {
 		t.Fatalf("Enter presses = %d, want %d", got, deliverEnterTries)
-	}
-}
-
-func TestComposerPending(t *testing.T) {
-	if !composerPending("❯ [Pasted text #2 +5 lines]\n", "whatever") {
-		t.Fatal("placeholder should be pending")
-	}
-	short := "submit this please"
-	if !composerPending("› "+short, short) {
-		t.Fatal("echoed short text should be pending")
-	}
-	if composerPending("› ", short) {
-		t.Fatal("cleared composer should not be pending")
-	}
-	for _, frame := range []string{"› " + short + "\nAnswer\n\n› ", "❯ [Pasted text #2 +5 lines]\nAnswer\n\n❯ "} {
-		if composerPending(frame, short) {
-			t.Fatalf("transcript mistaken for input: %q", frame)
-		}
 	}
 }
 
@@ -128,7 +110,7 @@ func TestDeliverChatTurnRetriesLongProviderComposers(t *testing.T) {
 			// The first Enter is ignored. After the second, the message is
 			// still in the transcript above a fresh, empty input.
 			f := &fakeTmux{frames: []string{"› ", "› ", composer, composer, composer, composer + "Answer\n\n› "}}
-			if err := deliverChatTurn(t.Context(), f.run, "%1", text, deliverEnterTries, time.Millisecond); err != nil {
+			if err := deliverChatTurnAs(t.Context(), f.run, composerDialectFor(""), "%1", text, deliverEnterTries, time.Millisecond); err != nil {
 				t.Fatal(err)
 			}
 			if f.enters() != 2 {
@@ -149,7 +131,7 @@ func TestDeliverChatTurnRetriesLongProviderComposers(t *testing.T) {
 
 func TestSubmitChatTurnPreservesEditsAndCancellation(t *testing.T) {
 	f := &fakeTmux{frames: []string{"› our message", "› owner edit", "› owner edit"}}
-	if err := submitChatTurn(t.Context(), f.run, "%1", "our message", deliverEnterTries, time.Millisecond); err != nil {
+	if err := submitChatTurnAs(t.Context(), f.run, composerDialectFor(""), "%1", "our message", deliverEnterTries, time.Millisecond, true); err != nil {
 		t.Fatal(err)
 	}
 	if f.enters() != 1 {
@@ -158,7 +140,7 @@ func TestSubmitChatTurnPreservesEditsAndCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	f = &fakeTmux{frames: []string{"› our message"}}
-	if err := submitChatTurn(ctx, f.run, "%1", "our message", deliverEnterTries, time.Millisecond); !errors.Is(err, context.Canceled) {
+	if err := submitChatTurnAs(ctx, f.run, composerDialectFor(""), "%1", "our message", deliverEnterTries, time.Millisecond, true); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled delivery: %v", err)
 	}
 	if f.enters() != 0 {
@@ -170,7 +152,7 @@ func TestDeliverChatTurnPreservesOwnerDraft(t *testing.T) {
 	for _, draft := range []string{"> y", "❯ y", "› half typed", "unknown screen"} {
 		t.Run(draft, func(t *testing.T) {
 			f := &fakeTmux{frames: []string{draft}}
-			err := deliverChatTurn(context.Background(), f.run, "%1", "Decision request", 3, time.Millisecond)
+			err := deliverChatTurnAs(context.Background(), f.run, composerDialectFor(""), "%1", "Decision request", 3, time.Millisecond)
 			if !errors.Is(err, errChatBusy) {
 				t.Fatalf("error = %v", err)
 			}
@@ -185,7 +167,7 @@ func TestDeliverChatTurnPreservesOwnerDraft(t *testing.T) {
 
 func TestDeliverChatTurnRechecksBeforePaste(t *testing.T) {
 	f := &fakeTmux{frames: []string{"> ", "> y"}}
-	if err := deliverChatTurn(context.Background(), f.run, "%1", "Decision request", 3, time.Millisecond); !errors.Is(err, errChatBusy) {
+	if err := deliverChatTurnAs(context.Background(), f.run, composerDialectFor(""), "%1", "Decision request", 3, time.Millisecond); !errors.Is(err, errChatBusy) {
 		t.Fatalf("error = %v", err)
 	}
 	for _, call := range f.calls {
@@ -197,7 +179,7 @@ func TestDeliverChatTurnRechecksBeforePaste(t *testing.T) {
 
 func TestDeliverChatTurnDoesNotSubmitOwnerEditAfterPaste(t *testing.T) {
 	f := &fakeTmux{frames: []string{"> ", "> ", "> yDecision request"}}
-	if err := deliverChatTurn(context.Background(), f.run, "%1", "Decision request", 3, time.Millisecond); err == nil {
+	if err := deliverChatTurnAs(context.Background(), f.run, composerDialectFor(""), "%1", "Decision request", 3, time.Millisecond); err == nil {
 		t.Fatal("owner edit accepted")
 	}
 	if f.enters() != 0 {
@@ -207,11 +189,11 @@ func TestDeliverChatTurnDoesNotSubmitOwnerEditAfterPaste(t *testing.T) {
 
 func TestDeliverChatTurnCanRetryAfterOwnerClearsDraft(t *testing.T) {
 	f := &fakeTmux{frames: []string{"> y"}}
-	if err := deliverChatTurn(context.Background(), f.run, "%1", "Decision request", 3, time.Millisecond); !errors.Is(err, errChatBusy) {
+	if err := deliverChatTurnAs(context.Background(), f.run, composerDialectFor(""), "%1", "Decision request", 3, time.Millisecond); !errors.Is(err, errChatBusy) {
 		t.Fatal(err)
 	}
 	f.frames = append(f.frames, "> ", "> ", "> Decision request", "> ")
-	if err := deliverChatTurn(context.Background(), f.run, "%1", "Decision request", 3, time.Millisecond); err != nil {
+	if err := deliverChatTurnAs(context.Background(), f.run, composerDialectFor(""), "%1", "Decision request", 3, time.Millisecond); err != nil {
 		t.Fatal(err)
 	}
 	if f.enters() != 1 {
@@ -256,7 +238,7 @@ func TestSubmitChatTurnPausesBetweenPasteAndEnter(t *testing.T) {
 		return nil, nil
 	}
 	wait := 120 * time.Millisecond
-	if err := deliverChatTurn(t.Context(), run, "%1", "Land on main", deliverEnterTries, wait); err != nil {
+	if err := deliverChatTurnAs(t.Context(), run, composerDialectFor(""), "%1", "Land on main", deliverEnterTries, wait); err != nil {
 		t.Fatal(err)
 	}
 	if enterAt.IsZero() || drawnAt.IsZero() {

@@ -149,13 +149,6 @@ func (g *hostLaneGuard) clearLocked() string {
 	return "temporary cap was not approved; nothing to clear"
 }
 
-func capText(n int) string {
-	if n == 0 {
-		return "default"
-	}
-	return strconv.Itoa(n)
-}
-
 func oneLine(s string) string {
 	s = strings.ReplaceAll(s, "\n", " ")
 	if r := []rune(s); len(r) > 120 {

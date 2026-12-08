@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
@@ -133,7 +134,6 @@ type marshalSession struct {
 	manualArchitecture      *app.ArchitectureReviewSession
 	architectureStarting    bool
 	architectureOccurrences []string
-	architectureReason      string
 	architectureStart       func(context.Context, string, string) (*app.ArchitectureReviewSession, error)
 	architectureBrowser     func(context.Context, string) error
 	// held is the set of plan task IDs the Marshal's holds cover, keyed by
@@ -317,6 +317,14 @@ func marshalTypoSuggestion(word string) string {
 // commandTypoSuggestion shares the distance-two typo policy. Marshal also
 // accepts unique prefixes; provider grammar deliberately requires exact verbs.
 func commandTypoSuggestion(word string, subcommands []string, allowPrefix bool) string {
+	longest := 0
+	for _, sub := range subcommands {
+		longest = max(longest, utf8.RuneCountInString(sub))
+	}
+	// A distance-two match is at most two runes longer than a known verb.
+	if len(word) > utf8.UTFMax*(longest+2) {
+		return ""
+	}
 	word = strings.ToLower(word)
 	prefix, prefixes := "", 0
 	closest, best := "", 3
@@ -324,7 +332,7 @@ func commandTypoSuggestion(word string, subcommands []string, allowPrefix bool) 
 		if word == sub {
 			return ""
 		}
-		if len([]rune(word)) >= 3 && strings.HasPrefix(sub, word) {
+		if utf8.RuneCountInString(word) >= 3 && strings.HasPrefix(sub, word) {
 			prefix, prefixes = sub, prefixes+1
 		}
 		if distance := marshalEditDistance(word, sub); distance < best {
@@ -974,7 +982,7 @@ func (w *Workspace) marshalSetModel(ctx context.Context, args []string) (string,
 	root := w.providerRoot()
 	w.picker.selectionMu.Lock()
 	savedDefault := loadDefaultProvider(root)
-	if err := saveDefaultProvider(root, provider); err != nil {
+	if err := w.savePlannerProvider(root, provider); err != nil {
 		w.picker.selectionMu.Unlock()
 		return "", fmt.Errorf("The Marshal stays %s: the choice could not be saved in this project.", cur)
 	}
@@ -1884,9 +1892,7 @@ func (w *Workspace) marshalApproveReviewed(ctx context.Context, reviewed *app.Pl
 		if readErr != nil {
 			return "", readErr
 		}
-		in := w.v2MarshalInput(time.Now())
-		in.Probe.Settings.ReviewPolicy = run.EffectiveReviewPolicy()
-		if run.State == marshal.Drafting && (marshalRunHasGovernedTask(run) || in.readiness().NeedsConfirmation) {
+		if run.State == marshal.Drafting && (marshalRunHasGovernedTask(run) || w.runReadiness(run).NeedsConfirmation) {
 			m.mu.Lock()
 			approving := m.approving
 			m.mu.Unlock()

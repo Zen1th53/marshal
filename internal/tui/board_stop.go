@@ -267,14 +267,6 @@ func (v boardVisual) stateChip() string {
 	return v.bold(v.fg(color, word))
 }
 
-// stateChipShort is the state chip without its reason: the words before
-// ": ", for a header with no room for the reason.
-func (v boardVisual) stateChipShort() string {
-	_, word, color := v.runWord()
-	short, _, _ := strings.Cut(word, ": ")
-	return v.bold(v.fg(color, short))
-}
-
 // runPhase is the run's state as runWord decides it: callers switch on it
 // instead of reading the header's words.
 type runPhase int

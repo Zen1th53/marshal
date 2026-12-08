@@ -98,9 +98,8 @@ func (r *Review) workspace(ctx context.Context, revision int64) (workspaceView, 
 		return redaction.RedactContent(constitution.HideMarshalProtocol(text), secrets)
 	}
 	if revision == 0 && r.config.CodeRoot != "" {
-		if err := architectureworkspace.LoadFunctions(r.config.CodeRoot, &snapshot); err != nil {
-			view.Notice += " Function inventory unavailable."
-		}
+		// The inventory is optional project documentation.
+		_ = architectureworkspace.LoadFunctions(r.config.CodeRoot, &snapshot)
 	}
 	view.Logic, view.Functions = snapshot.Logic, snapshot.Functions
 	view.Findings, view.Areas = workspaceFindings(snapshot.Findings, redact), workspaceFindings(snapshot.Areas, redact)

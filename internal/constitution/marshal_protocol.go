@@ -121,7 +121,7 @@ How to propose:
     label back to you as the person's reply.
   - {"action":"requirements","card":"<JSON array>"} for the step 4 card.
   - {"action":"architecture","reason":"exact owner architecture request"}
-    This opens the local view-only architecture browser through the runtime.
+    This offers a view-only architecture review for the owner to open.
     It never approves architecture or starts workers. Wait for the exact
     browser revision/hash acceptance before planning implementation tasks.
   - {"action":"setting","key":"acceptance-mode","value":"marshal"}

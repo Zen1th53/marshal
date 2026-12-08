@@ -306,6 +306,43 @@ func TestKnowledgeRechecksCachedSourceMetadataBeforeExport(t *testing.T) {
 	}
 }
 
+func TestKnowledgePrivacyCacheRefusesLinkedDescriptorFile(t *testing.T) {
+	checkout, outside := t.TempDir(), t.TempDir()
+	data := "gitdir: " + filepath.Join(outside, ".git", "worktrees", "lane") + "\n"
+	descriptor := filepath.Join(checkout, ".git")
+	if err := os.WriteFile(descriptor, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := privacyCacheRoot(checkout); got != outside {
+		t.Fatalf("regular worktree descriptor resolved to %q, want %q", got, outside)
+	}
+	other := filepath.Join(outside, "descriptor")
+	if err := os.Rename(descriptor, other); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(other, descriptor); err != nil {
+		t.Fatal(err)
+	}
+	if got := privacyCacheRoot(checkout); got != checkout {
+		t.Fatalf("symlinked worktree descriptor resolved to %q", got)
+	}
+}
+
+func TestKnowledgeReadFileRefusesEscapingPath(t *testing.T) {
+	parent := t.TempDir()
+	root := filepath.Join(parent, "checkout")
+	if err := os.Mkdir(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(parent, "note.txt"), []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	index := &Index{root: root}
+	if data, ok, err := index.readFile("../note.txt"); len(data) != 0 || ok || err != nil {
+		t.Fatalf("escaped source: %q, %t, %v", data, ok, err)
+	}
+}
+
 func TestKnowledgePrivacyCacheBoundPolicyRootAndChangedBytes(t *testing.T) {
 	data := []byte("package plain\nfunc SafeKnowledgeSymbol(){}\n")
 	sum := sha256.Sum256(data)

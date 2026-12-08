@@ -87,7 +87,7 @@ func useFakeOwnerMemory(t *testing.T, f *fakeOwnerMemory) {
 
 func memoryCapability(t *testing.T, w *Workspace, op string) webboard.SettingCapability {
 	t.Helper()
-	for _, c := range w.webSettingsState().Capabilities {
+	for _, c := range w.webSettingsStateContext(t.Context()).Capabilities {
 		if c.Op == op {
 			return c
 		}
@@ -100,7 +100,7 @@ func memoryCapability(t *testing.T, w *Workspace, op string) webboard.SettingCap
 // key is the memory ID the payload names.
 func memoryTestAction(t *testing.T, w *Workspace, cap webboard.SettingCapability, requestID string, payload webboard.SettingPayload) webboard.Action {
 	t.Helper()
-	state := w.webSettingsState()
+	state := w.webSettingsStateContext(t.Context())
 	raw, _ := json.Marshal(payload)
 	i := store.WebIntent{ProjectID: state.ProjectID, ProjectEpoch: webboard.SettingsEpoch(state.Fence), Owner: "owner", Session: "browser", RequestID: requestID, Digest: cap.Op + string(raw), Op: cap.Op, Key: payload.Key, TargetKind: cap.Target.Kind, Value: webboard.MemoryJournalValue(payload), Revision: cap.Revision}
 	if _, err := w.store.AdmitWebSetting(t.Context(), i); err != nil {
@@ -118,7 +118,7 @@ const webMemoryDigest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456
 func TestWebMemoryConfirmRunsOwnerCommand(t *testing.T) {
 	w, _ := receiptTestWorkspace(t, "memory-confirm")
 	useFakeOwnerMemory(t, nil)
-	for _, c := range w.webSettingsState().Capabilities {
+	for _, c := range w.webSettingsStateContext(t.Context()).Capabilities {
 		if c.Target.Kind == "memory" {
 			t.Fatalf("memory capability %s offered without local owner authority", c.Op)
 		}

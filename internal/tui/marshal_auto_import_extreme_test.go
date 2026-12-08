@@ -3,14 +3,30 @@
 package tui
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/constitution"
+	"github.com/Zen1th53/marshal/internal/goalintake"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/marshal/driver"
+	"github.com/Zen1th53/marshal/internal/model"
 )
+
+const autoImportDraft = `{"tasks":[{"id":"fix","title":"Fix a typo","worker":"codex","mode":"governed","depends_on":[],"paths":["README.md"],"criteria":["The typo is fixed"],"checks":[{"command":"true","criteria":["The typo is fixed"]}],"instructions":"Fix the typo","expected_output":"README.md corrected"}]}`
+
+func setReadyImportProvider(w *Workspace) {
+	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{provider: "codex"}
+	w.v2m.at, w.v2m.key = time.Now(), "codex\x00"
+	w.v2m.probe = v2Probe{Settings: marshal.DefaultSettings(), Installed: map[string]bool{"codex": true}}
+}
 
 func TestAutoImportSubmitsExactPlanWithoutWakingMarshal(t *testing.T) {
 	bin := t.TempDir()
@@ -19,9 +35,10 @@ func TestAutoImportSubmitsExactPlanWithoutWakingMarshal(t *testing.T) {
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	w, rt := receiptTestWorkspace(t, "auto-plan-import")
+	setReadyImportProvider(w)
 	ctx := t.Context()
 	s := rt.Marshal()
-	draft, err := s.DraftFromProposal([]byte(`{"tasks":[{"id":"fix","title":"Fix a typo","worker":"codex","mode":"governed","depends_on":[],"paths":["README.md"],"criteria":["The typo is fixed"],"checks":[{"command":"true","criteria":["The typo is fixed"]}],"instructions":"Fix the typo","expected_output":"README.md corrected"}]}`), "codex")
+	draft, err := s.DraftFromProposal([]byte(autoImportDraft), "codex")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,6 +68,152 @@ func TestAutoImportSubmitsExactPlanWithoutWakingMarshal(t *testing.T) {
 	client.command = control.Command{}
 	if result := w.finishPlanImport(ctx, s, id, imported); !strings.Contains(result, "approval skipped") || client.command.Operation != nil {
 		t.Fatalf("changed run approved: %q %+v", result, client.command)
+	}
+}
+
+func TestAutoImportReducedGuarantees(t *testing.T) {
+	for _, mode := range []string{"automatic", "confirm", "confirm without host", "decline"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx := t.Context()
+			bin := t.TempDir()
+			if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\necho fixture-1\n"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			w, rt := receiptTestWorkspace(t, "SESSION-import-confirmation")
+			setReadyImportProvider(w)
+			s := rt.Marshal()
+			settings, err := s.Store.GetMarshalSettings(ctx, s.ProjectID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode != "automatic" {
+				settings.Value.ReviewPolicy.CrossReview = marshal.CrossReviewOff
+			}
+			if _, err := s.Store.SetMarshalSettings(ctx, s.ProjectID, settings.Value, settings.Revision); err != nil {
+				t.Fatal(err)
+			}
+			goal := model.GoalContract{ID: "GOAL-import", SessionID: w.sessionID, ProjectID: rt.ProjectIdentity(),
+				OriginalRequest: "Fix a typo", ConstitutionVersion: constitution.Current.String(), DesiredOutcome: "Fix a typo",
+				ExpectedArtifact: "README.md", SuccessCriteria: []string{"The typo is fixed"}, Risk: model.R0,
+				AuthoritySource: "operator", Confirmation: model.ConfirmationApproved, Assessment: map[string]string{}}
+			for dimension := range (goalintake.Assessment{}).Dimensions() {
+				goal.Assessment[dimension] = string(goalintake.LevelNone)
+			}
+			if err := s.Store.SaveGoalContract(ctx, goal, 0); err != nil {
+				t.Fatal(err)
+			}
+			profile := model.HarnessProfile{Harness: "codex", InstalledVersion: "fixture-1", SupportedModels: []string{"fixture-model"},
+				DefaultModel: "fixture-model", ProbeEvidenceID: "fixture-import", ProbedAt: time.Now()}
+			if err := s.Store.SaveHarnessProfile(ctx, profile); err != nil {
+				t.Fatal(err)
+			}
+			draft, err := s.DraftFromProposal([]byte(autoImportDraft), "codex")
+			if err != nil {
+				t.Fatal(err)
+			}
+			draft, err = rt.PrepareNativeMarshalDraft(ctx, w.sessionID, draft)
+			if err != nil {
+				t.Fatal(err)
+			}
+			const id = "auto-reduced-import"
+			imported, err := s.StartPlanningFromDraft(ctx, id, "Fix a typo", draft, marshal.Budget{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			m := w.marshalSession()
+			m.service, m.runID, m.provider = s, id, "codex"
+			w.setMarshalPanel(newMarshalPanel(id, "codex", imported, "plan ready"))
+			started := make(chan struct{}, 1)
+			s.GateState = func(context.Context, string, string) (constitution.RuntimeState, error) {
+				return constitution.RuntimeState{SandboxAvailable: true, NetworkEnforced: true, AuthorizedActor: true,
+					EvidencePresent: true, EvidenceFresh: true, HarnessGovernance: constitution.GovernanceVerified}, nil
+			}
+			s.InstalledVersion = func(context.Context, string) string { return "fixture-1" }
+			s.GovernedDrivers = map[string]driver.Driver{"codex": driver.Governed{Provider: "codex", Run: func(context.Context, driver.Request) ([]marshal.CommandRecord, error) {
+				started <- struct{}{}
+				return nil, errors.New("worker fixture finished")
+			}}}
+			var host *app.ExecutionHost
+			if mode != "confirm without host" {
+				host, err = app.NewExecutionHost(rt)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = host.Shutdown(context.Background()) })
+				w.executionClient, w.executionHost = host, host
+			}
+			w.draftTell = func(message string) { t.Errorf("import asked the planner: %s", message) }
+			activity := w.finishPlanImport(ctx, s, id, imported)
+			if mode != "automatic" {
+				// Reobserving the same import must leave a single request.
+				w.finishPlanImport(ctx, s, id, imported)
+				if mode == "confirm" {
+					if _, err := w.marshalApprove(ctx); err != nil {
+						t.Fatal(err)
+					}
+				}
+				batch := w.permissions.queue.Take(false)
+				if len(batch) != 1 || !batch[0].OwnerConfirmation || !strings.Contains(batch[0].Scope, "hand-ins will not get independent review") {
+					t.Fatalf("owner request: %q, %+v", activity, batch)
+				}
+				assertDrafting := func() {
+					t.Helper()
+					run, err := s.Snapshot(ctx, id)
+					if err != nil || run.State != marshal.Drafting || run.ApprovalScopeDigest != "" || run.CloseAuthorization != nil ||
+						run.Tasks[0].State != marshal.Queued || len(started) != 0 {
+						t.Fatalf("unconfirmed import changed: %+v, %v", run, err)
+					}
+				}
+				assertDrafting()
+				if err := w.decidePermission(ctx, batch[0], mode != "decline", "operator popup"); err != nil {
+					t.Fatal(err)
+				}
+				if host != nil && len(host.PendingPermissions()) != 0 {
+					t.Fatalf("owner request still pending: %+v", host.PendingPermissions())
+				}
+				if mode == "decline" {
+					assertDrafting()
+					if !strings.Contains(batch[0].Reason, "authorizes automatic delivery") {
+						t.Fatalf("import approval did not disclose delivery: %q", batch[0].Reason)
+					}
+					if _, err := w.marshalApprove(ctx); err != nil {
+						t.Fatal(err)
+					}
+					retry := w.permissions.queue.Take(false)
+					if len(retry) != 1 || !retry[0].OwnerConfirmation || retry[0].Key() != batch[0].Key() {
+						t.Fatalf("same revision did not request fresh owner confirmation: %+v", retry)
+					}
+					assertDrafting()
+					client := &mutationClient{}
+					w.executionClient = client
+					if err := w.decidePermission(ctx, retry[0], true, "operator popup"); err != nil {
+						t.Fatal(err)
+					}
+					op, ok := client.command.Operation.(control.MarshalApprove)
+					if !ok || op.Imported {
+						t.Fatalf("fresh confirmation granted the declined import approval: %+v", client.command)
+					}
+					return
+				}
+			} else if !strings.Contains(activity, "submitted for automatic approval") || len(host.PendingPermissions()) != 0 {
+				t.Fatalf("automatic import: %q, %+v", activity, host.PendingPermissions())
+			}
+			select {
+			case <-started:
+			case <-time.After(5 * time.Second):
+				if host != nil {
+					state, _ := host.Snapshot(ctx, control.MarshalExecution{ID: id})
+					t.Fatalf("worker did not start: %s", state.MarshalExecution.Error)
+				}
+				t.Fatalf("worker did not start: %s", w.marshalPanel().Note)
+			}
+			run, err := s.Snapshot(ctx, id)
+			if err != nil || !run.Process05Bound || run.ApprovalScopeDigest == "" || !run.ValidCloseAuthorization() ||
+				run.ReviewPolicy.Actor != run.CloseAuthorization.User {
+				t.Fatalf("worker started without both approvals: %+v, %v", run, err)
+			}
+		})
 	}
 }
 

@@ -13,7 +13,7 @@ import (
 
 func workTestAction(t *testing.T, w *Workspace, cap webboard.SettingCapability, payload webboard.SettingPayload) webboard.Action {
 	t.Helper()
-	state := w.webSettingsState()
+	state := w.webSettingsStateContext(t.Context())
 	raw, _ := json.Marshal(payload)
 	i := store.WebIntent{ProjectID: state.ProjectID, ProjectEpoch: webboard.SettingsEpoch(state.Fence), Owner: "owner", Session: "browser", RequestID: "00112233445566778899aabbccddeeff", Digest: cap.Op + cap.AttemptID + string(raw), Op: cap.Op, Key: cap.Target.ID, TargetKind: cap.Target.Kind, Value: string(raw), Revision: cap.Revision, RunID: cap.RunID, AttemptID: cap.AttemptID}
 	if _, err := w.store.AdmitWebSetting(t.Context(), i); err != nil {

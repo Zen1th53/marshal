@@ -490,7 +490,7 @@ func TestOpeningCueIsPlainAndLegacyCuesAreRecognised(t *testing.T) {
 // same plain "[Marshal]" label, so it never reads as the person's words.
 func TestRuntimeNotesCarryTheMarshalLabel(t *testing.T) {
 	for _, text := range []string{
-		runClosedNotice(1, 1, "refs/heads/master"),
+		runClosedNoticeFor(1, 1, "refs/heads/master", false),
 		guardMarshalText([]string{"a.go"}, "", true),
 		guardMarshalText([]string{"a.go"}, "", false),
 	} {
@@ -498,7 +498,7 @@ func TestRuntimeNotesCarryTheMarshalLabel(t *testing.T) {
 			t.Fatalf("note %q", text)
 		}
 	}
-	if got := runClosedNotice(1, 1, "refs/heads/master"); !strings.HasPrefix(got, "[Marshal] The run closed: 1 of 1 task verified and merged to master.") {
+	if got := runClosedNoticeFor(1, 1, "refs/heads/master", false); !strings.HasPrefix(got, "[Marshal] The run closed: 1 of 1 task verified and merged to master.") {
 		t.Fatalf("run-closed note %q", got)
 	}
 }

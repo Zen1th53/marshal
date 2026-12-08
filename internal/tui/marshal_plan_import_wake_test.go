@@ -4,7 +4,28 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/Zen1th53/marshal/internal/marshal"
 )
+
+func TestGovernedAutoImportStillAsksPlanner(t *testing.T) {
+	if editionExtreme {
+		t.Skip("governed edition")
+	}
+	w := emptyBoardWorkspace(t)
+	client := &mutationClient{}
+	w.executionClient = client
+	var notice string
+	w.draftTell = func(text string) { notice = text }
+	run := marshal.Run{State: marshal.Drafting, Settings: marshal.DefaultSettings()}
+	run.Settings.WorkMode = marshal.WorkModeAuto
+	run.Settings.ReviewPolicy.CrossReview = marshal.CrossReviewOff
+	w.finishPlanImport(t.Context(), nil, "governed-import", run)
+	if !strings.Contains(notice, `Send the approve proposal {"action":"approve"}`) ||
+		client.command.Operation != nil || !w.permissions.queue.Empty() {
+		t.Fatalf("governed import changed: notice=%q, command=%+v", notice, client.command)
+	}
+}
 
 // The live Mac demo: the Marshal published its draft and said "Once the
 // runtime accepts the draft, I'll send the approval"; the runtime imported

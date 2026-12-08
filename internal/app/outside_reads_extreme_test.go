@@ -61,6 +61,36 @@ func TestOutsideReadMountsFollowTheTaskAndHideCredentials(t *testing.T) {
 	}
 }
 
+func TestOutsideReadMountsDoNotWidenFileGrant(t *testing.T) {
+	r := openNetpolRuntime(t)
+	folder, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(folder, "allowed.txt")
+	if err := os.WriteFile(file, []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	control, err := r.OpenLocalControl(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := control.Context(t.Context())
+	for _, path := range []string{folder, file} {
+		request := permission.Request{Kind: "read", Object: path, Scope: "this session only, read-only", Who: "operator"}
+		if err := r.CommandPermission(ctx, request, path == file, "operator command"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !r.HasReadGrant(file) || r.HasReadGrant(folder) {
+		t.Fatal("test requires a file grant inside a denied directory")
+	}
+	ctx = withOutsideReadHints(ctx, "Read "+file)
+	if reads := r.outsideReadMounts(ctx, "TASK-1", "agent", r.ProjectRoot()); len(reads) != 0 {
+		t.Fatalf("file grant mounted its denied parent: %+v", reads)
+	}
+}
+
 func TestOutsidePathCandidatesExpandHomeAndTrimPunctuation(t *testing.T) {
 	got := outsidePathCandidates("copy /srv/notes/a.txt, then `~/docs/b.md`. Also (/opt/x)", "/home/u")
 	want := []string{"/srv/notes/a.txt", "/home/u/docs/b.md", "/opt/x"}

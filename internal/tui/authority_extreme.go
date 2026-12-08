@@ -172,17 +172,19 @@ func (w *Workspace) routeBuildPermission(ctx context.Context, req permission.Req
 		// A request the chat has not been given yet cannot have been
 		// answered late: its clock starts on delivery.
 		// (Codex questions keep their own audited expiry and re-delivery.)
-		if p.answer == nil && !relaunched && !p.delivered && p.provider != "codex" && !time.Now().Before(p.deadline) {
+		if p.answer == nil && !relaunched && !p.delivered && p.request.Kind != "memory" && p.provider != "codex" && !time.Now().Before(p.deadline) {
 			p.extendForDelivery(time.Now())
 		}
 		if p.answer == nil && time.Now().Before(p.deadline) && !relaunched {
 			w.permissions.mu.Unlock()
-			if p.provider == "codex" {
-				if !deferPrivateDecisionDelivery(ctx) {
-					w.deliverCodexDecision(ctx, id, p)
+			if p.request.Kind != "memory" {
+				if p.provider == "codex" {
+					if !deferPrivateDecisionDelivery(ctx) {
+						w.deliverCodexDecision(ctx, id, p)
+					}
+				} else if p.paneID != nativeChatPane {
+					w.deliverQueuedChatDecision(ctx, id, p)
 				}
-			} else if p.paneID != nativeChatPane {
-				w.deliverQueuedChatDecision(ctx, id, p)
 			}
 			w.queuePendingDecision(id, p)
 			return true
@@ -308,7 +310,10 @@ func (w *Workspace) routeBuildPermission(ctx context.Context, req permission.Req
 		w.finishBuildDecision(ctx, req, id, false, "provider transport review budget exhausted or binding unavailable", provider)
 		return true
 	}
-	if !boundReview && w.redeliveryExhausted(req) {
+	if req.Kind == "memory" {
+		// The planner reads the inbox during a future owner-initiated turn.
+		deadline = registered.Add(extremeAwaitForever)
+	} else if !boundReview && w.redeliveryExhausted(req) {
 		// Re-delivery is bounded; the last delivery waits for the Marshal
 		// without a deadline (a relaunch still re-delivers it).
 		deadline = registered.Add(extremeAwaitForever)
@@ -336,6 +341,21 @@ func (w *Workspace) routeBuildPermission(ctx context.Context, req permission.Req
 	}
 	w.permissions.build.pending[id] = p
 	w.permissions.mu.Unlock()
+	if req.Kind == "memory" {
+		inbox, err := openMarshalInbox(w.providerRoot())
+		if err == nil {
+			err = inbox.writeNotice(id, "\n## Memory review\n\n"+p.text+"\n\n")
+		}
+		if err != nil {
+			w.permissions.mu.Lock()
+			delete(w.permissions.build.pending, id)
+			w.permissions.mu.Unlock()
+			w.settleUnansweredDecision(ctx, req, id, p, "decision inbox delivery failed")
+		} else {
+			w.queuePendingDecision(id, p)
+		}
+		return true
+	}
 	if provider == "codex" {
 		if !deferPrivateDecisionDelivery(ctx) {
 			w.deliverCodexDecision(ctx, id, p)

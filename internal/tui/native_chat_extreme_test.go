@@ -218,8 +218,51 @@ func TestNativeChatPermissionBrokerRoundTrip(t *testing.T) {
 	_ = tr
 }
 
-// A runtime decision request goes to the native chat as a message turn
-// (never a tmux pane), and the Marshal's answer lets the work proceed.
+func TestMemoryDecisionUsesMarshalInboxWithoutChatTurn(t *testing.T) {
+	w, rt, tr := boardWithNativeChat(t)
+	req := permission.Request{Kind: "memory", Object: "MEM-IMPORT-project-fact", Reason: "Project fact: configuration uses TOML."}
+	for range 2 {
+		if !w.routeBuildPermission(t.Context(), req) {
+			t.Fatal("memory review was not routed to the planner")
+		}
+	}
+	if turns := tr.sentTurns(); len(turns) != 0 {
+		t.Fatalf("memory review started chat turns: %q", turns)
+	}
+	w.permissions.mu.Lock()
+	var id string
+	var deadline time.Time
+	var window time.Duration
+	for pid, p := range w.permissions.build.pending {
+		if p.request.Key() == req.Key() {
+			id = pid
+			deadline, window = p.deadline, p.window
+		}
+	}
+	w.permissions.mu.Unlock()
+	data, err := os.ReadFile(inboxPath(rt.ProjectRoot(), marshalInboxReader))
+	if err != nil || id == "" || strings.Count(string(data), req.Object) != 1 || !strings.Contains(string(data), id) || !strings.Contains(string(data), req.Reason) || !strings.Contains(string(data), "marshal_proposal_submit") {
+		t.Fatalf("memory review missing or duplicated in planner inbox: %q, id=%q, err=%v", data, id, err)
+	}
+	if time.Until(deadline) < extremeAwaitForever-time.Minute || window != 0 {
+		t.Fatalf("inbox review has a finite answer window: deadline %v, window %v", deadline, window)
+	}
+	allow := false
+	w.permissions.mu.Lock()
+	w.permissions.build.pending[id].answer = &allow
+	w.permissions.build.pending[id].reason = "Already documented."
+	w.permissions.mu.Unlock()
+	if !w.routeBuildPermission(t.Context(), req) {
+		t.Fatal("the answer was not routed")
+	}
+	w.permissions.mu.Lock()
+	_, pending := w.permissions.build.pending[id]
+	w.permissions.mu.Unlock()
+	if pending {
+		t.Fatal("answered memory review is still pending")
+	}
+}
+
 func TestNativeChatReceivesMarshalDecisionRequests(t *testing.T) {
 	marshalDecidesReads(t)
 	w, rt, tr := boardWithNativeChat(t)
@@ -354,19 +397,29 @@ func TestNativeChatMCPArchitectureReviewAndBrowserAccept(t *testing.T) {
 	for _, emission := range []string{"first-review", "reopen-review"} {
 		raw := strings.ReplaceAll(`{"submission_id":"EMISSION","proposal":{"action":"architecture","reason":"Show the project architecture"}}`, "EMISSION", emission)
 		receipt := submitMCP(t, cfg, raw)
-		chatWaitFor(t, "the applied architecture receipt", func() bool {
-			p, err := w.store.MCPProposal(t.Context(), w.projectID, receipt.OccurrenceID)
-			return err == nil && p.State == "applied"
-		})
-		// The review is ready for the owner, but only the owner's key opens
-		// a browser.
-		if _, _, ok := w.webArchitectureReview(); !ok {
-			t.Fatalf("architecture review was not prepared: %+v", receipt)
-		}
+		// The Marshal's request only offers the view: no draft starts and no
+		// browser opens until the owner opens the architecture.
+		chatWaitFor(t, "the architecture request to be held", w.hasDeferredArchitecture)
 		select {
 		case url := <-opened:
 			t.Fatalf("the Marshal's request opened the owner's browser: %s", url)
 		default:
+		}
+		// The owner's step: open the architecture.
+		if _, err := w.cmd.handleMarshal(t.Context(), []string{"architecture"}); err != nil {
+			t.Fatal(err)
+		}
+		chatWaitFor(t, "the applied architecture receipt", func() bool {
+			p, err := w.store.MCPProposal(t.Context(), w.projectID, receipt.OccurrenceID)
+			return err == nil && p.State == "applied"
+		})
+		if _, _, ok := w.webArchitectureReview(); !ok {
+			t.Fatalf("architecture review was not prepared: %+v", receipt)
+		}
+		select {
+		case <-opened:
+		case <-time.After(3 * time.Second):
+			t.Fatal("the owner's command did not open the architecture")
 		}
 	}
 	if err := w.beforeBrowserAccept()(t.Context(), browserAcceptState(1)); err != nil {

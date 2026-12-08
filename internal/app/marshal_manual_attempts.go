@@ -15,6 +15,10 @@ import (
 
 var errManualAttemptStopped = errors.New("stopped by owner")
 
+// IsManualAttemptStopped identifies the owner's cancellation cause or the
+// result of a cleanly settled stop. A stop with a settlement error is an error.
+func IsManualAttemptStopped(err error) bool { return err == errManualAttemptStopped }
+
 type manualAttemptRequestKey struct{}
 type activeManualAttemptKey struct{}
 type manualAttemptObserverKey struct{}
@@ -165,6 +169,9 @@ func (r *Runtime) finishManualAttempt(ctx context.Context, s *MarshalService, a 
 		recoveryErr = s.recoverManualAttempt(ctx, a)
 	}
 	saveErr := r.store.FinishManualAttempt(ctx, r.ProjectID(), a.RequestID, outcome, time.Now())
+	if IsManualAttemptStopped(cause) && chargeErr == nil && recoveryErr == nil && saveErr == nil && onlyManualCancellation(stageErr) {
+		return errManualAttemptStopped
+	}
 	if cause != nil {
 		stageErr = fmt.Errorf("Manual %s %s: %w", a.Stage, outcome, errors.Join(cause, stageErr))
 	} else if a.Stage == "build" && outcome == "timed out" {
@@ -174,6 +181,22 @@ func (r *Runtime) finishManualAttempt(ctx context.Context, s *MarshalService, a 
 		return errors.Join(stageErr, chargeErr, recoveryErr, saveErr)
 	}
 	return stageErr
+}
+
+func onlyManualCancellation(err error) bool {
+	switch e := err.(type) {
+	case interface{ Unwrap() []error }:
+		for _, child := range e.Unwrap() {
+			if !onlyManualCancellation(child) {
+				return false
+			}
+		}
+		return true
+	case interface{ Unwrap() error }:
+		return onlyManualCancellation(e.Unwrap())
+	default:
+		return err == nil || err == context.Canceled || IsManualAttemptStopped(err)
+	}
 }
 
 // recoverManualAttempt follows the lifecycle journal before changing any

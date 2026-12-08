@@ -1222,6 +1222,9 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 
 	// Typed text on the Board is never run as Board keys, and it cancels
 	// any question a key asked (board_typing.go).
+	if w.ignoreRepeatedYes(event) {
+		return false
+	}
 	if w.boardTypingKey(event) {
 		w.renderFullView()
 		return false
@@ -2782,13 +2785,6 @@ func (w *Workspace) runLineScanner(ctx context.Context, in io.Reader, out io.Wri
 		return err
 	}
 	return nil
-}
-
-func onOff(on bool) string {
-	if on {
-		return "ON"
-	}
-	return "OFF"
 }
 
 // postUI transfers widget changes to the input loop. Headless callers remain synchronous.

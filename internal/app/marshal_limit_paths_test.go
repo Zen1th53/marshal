@@ -311,6 +311,21 @@ func TestMarshalReviewBudgetCompactsOptionalSections(t *testing.T) {
 // requirements, older return reasons) with visible fetch notes while keeping
 // mandatory instructions, note, architecture and newest return intact; an
 // irreducible required brief refuses with a typed worker_brief limit.
+func TestWorkerBriefBoundsInlineReturns(t *testing.T) {
+	reasons := make([]string, 1024)
+	reasons[0], reasons[len(reasons)-1] = "oldest", "newest"
+	builder := func(_ marshal.Task, bc BriefContext) string {
+		if len(bc.Returned) > 129 {
+			t.Fatalf("builder received %d return reasons", len(bc.Returned))
+		}
+		return strings.Join(bc.Returned, "\n")
+	}
+	brief, err := fitWorkerBrief(marshal.Task{PlanTaskID: "T2"}, BriefContext{Returned: reasons}, builder, marshalWorkerBriefBytes)
+	if err != nil || !strings.Contains(brief, "896 older return reasons omitted") || !strings.HasSuffix(brief, "newest") || strings.Contains(brief, "oldest") {
+		t.Fatalf("bounded return history = %q, %v", brief, err)
+	}
+}
+
 func TestWorkerBriefCompactsOptionalSections(t *testing.T) {
 	builder := func(task marshal.Task, bc BriefContext) string {
 		var b strings.Builder

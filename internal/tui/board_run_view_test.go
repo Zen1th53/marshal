@@ -233,7 +233,7 @@ func TestHomeRunProjectionFieldsAndHiddenKeys(t *testing.T) {
 		"T06 waits: claude 5h limit (pause, until 14:45 (in 40m))",
 		"Web Board")
 	// Caps and quota percent, window and reset.
-	pageMustShow(t, ready, "caps   limit  claude 4", "claude · 4 lanes · 61% left", "limits claude opus · usable · 5h 61% left resets", "weekly 83% left",
+	pageMustShow(t, ready, "caps   claude 4 · agy 4 · total 12", "claude · 4 lanes · 61% left", "limits claude opus · usable · 5h 61% left resets", "weekly 83% left",
 		"cpu 37% · memory 58% · disk 91% · 71°C (2)")
 
 	home := strings.Join(renderHome(v, b, homePrimaryOf(b, homeIn{}), 80, 24), "\n")

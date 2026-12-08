@@ -293,7 +293,7 @@ func (w *Workspace) decideMarshalPicker(ctx context.Context) bool {
 	// "Who plans?" with another provider preselected contradicts the owner.
 	if named := providerWorker(w.nativeStartupProvider); named != "" {
 		if i := slices.IndexFunc(cands, func(c pickerCand) bool { return c.provider == named }); i >= 0 && !cands[i].out {
-			_ = saveDefaultProvider(root, named)
+			_ = w.savePlannerProvider(root, named)
 			w.closePicker()
 			return false
 		}
@@ -306,7 +306,7 @@ func (w *Workspace) decideMarshalPicker(ctx context.Context) bool {
 	}
 	// Exactly one candidate and it is usable: save it and continue, no picker.
 	if len(cands) == 1 && !cands[0].out {
-		_ = saveDefaultProvider(root, cands[0].provider)
+		_ = w.savePlannerProvider(root, cands[0].provider)
 		w.closePicker()
 		return false
 	}
@@ -451,7 +451,7 @@ func (w *Workspace) confirmPicker(i int) {
 	w.picker.open, w.picker.cands, w.picker.reason, w.picker.sel = false, nil, "", 0
 	w.picker.mu.Unlock()
 
-	err := saveDefaultProvider(w.providerRoot(), p)
+	err := w.savePlannerProvider(w.providerRoot(), p)
 	w.picker.selectionMu.Unlock()
 	if err != nil {
 		w.logTUIError("save the Marshal model", err)

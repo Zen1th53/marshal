@@ -49,7 +49,7 @@ func TestLiveMCPGenericMemoryStillRetainsOrdinaryContinuation(t *testing.T) {
 	// Suppress only setup notifications; the ordinary runtime importer still
 	// registers a firewall-checked candidate, with no retention grant or write.
 	w.runtime.SetPermissionSink(nil)
-	records, dropped, err := w.runtime.ProposeContinuation(t.Context(), importer.SessionTranscript{SessionID: "ordinary-history", Provider: "claude", CWD: w.runtime.ProjectRoot(), Messages: []importer.Message{{Role: "assistant", Content: "Keep source provenance when summarising historical facts."}}})
+	records, dropped, err := w.runtime.ProposeContinuation(t.Context(), importer.SessionTranscript{SessionID: "ordinary-history", Provider: "claude", CWD: w.runtime.ProjectRoot(), Messages: []importer.Message{{Role: "assistant", Content: "Convention: keep source provenance when summarising historical facts."}}})
 	w.runtime.SetPermissionSink(w.queuePermission)
 	if err != nil || dropped || len(records) != 1 {
 		t.Fatal(records, dropped, err)

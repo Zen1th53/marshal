@@ -292,7 +292,7 @@ func TestRuntimeImportedMemoryRequestKeepsUnverifiedProvenance(t *testing.T) {
 	runtime := constitutionRuntime(t)
 	var requests []permission.Request
 	runtime.SetPermissionSink(func(req permission.Request) { requests = append(requests, req) })
-	_, _, err := runtime.ProposeContinuation(t.Context(), importer.SessionTranscript{SessionID: "external-chat", Provider: "codex", CWD: runtime.ProjectRoot(), Messages: []importer.Message{{Role: "assistant", Content: "Pending work"}}})
+	_, _, err := runtime.ProposeContinuation(t.Context(), importer.SessionTranscript{SessionID: "external-chat", Provider: "codex", CWD: runtime.ProjectRoot(), Messages: []importer.Message{{Role: "assistant", Content: "Decision: implement the parser before the evaluator."}}})
 	if err != nil || len(requests) != 1 || requests[0].Who != "Local request (unverified)" {
 		t.Fatalf("imported candidate request: %v %v", requests, err)
 	}

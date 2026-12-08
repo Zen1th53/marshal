@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -125,17 +126,45 @@ func usageWorkspaceAccounts(qs []usage.Quota) *Workspace {
 
 func TestProvidersViewShowsMaskedAccount(t *testing.T) {
 	qs := dispatchAndExtra()
+	longHome := "~/.codex-" + strings.Repeat("長", 40)
+	qs = append(qs, usage.Quota{Provider: "codex", Account: longHome, Label: longHome, Plan: "Pro"})
 	visual := boardVisual{now: accountsNow, theme: NewTheme(ThemeNoColor, true, true)}
 	rows, _ := visual.providerLines(providerPaint{
 		Snap:     providerSnapshot{Loaded: true, Providers: []viewdata.ProviderStatus{{Provider: "codex"}}},
 		Quotas:   map[string]usage.Quota{"codex": qs[1]},
 		Accounts: qs,
 		Selected: "codex",
-	}, 160)
+	}, 80)
 	text := StripANSI(strings.Join(rows, "\n"))
-	for _, want := range []string{"~/.codex · Plus · d…@example.com", "~/.codex-2 · Team · dev…@example.com"} {
-		if !strings.Contains(text, want) {
-			t.Errorf("Providers view missing %q:\n%s", want, text)
+	actions := slices.IndexFunc(rows, func(row string) bool { return strings.Contains(row, "[r] route around") })
+	head := slices.IndexFunc(rows, func(row string) bool { return strings.HasPrefix(row, "CODEX HOMES ") })
+	if actions < 0 || head < actions+4 || head+5 != len(rows) ||
+		strings.TrimSpace(rows[actions+1]) != "" || !strings.Contains(rows[actions+2], "codex is installed") ||
+		strings.TrimSpace(rows[head-1]) != "" {
+		t.Fatalf("Providers view lacks separate actions, status and homes:\n%s", text)
+	}
+	table := rows[head+1:]
+	for _, column := range [][]string{
+		{"home", "~/.codex", "~/.codex-2", "~/.codex-"},
+		{"plan", "Plus", "Team", "Pro"},
+		{"account", "d…@example.com", "dev…@example.com", "—"},
+		{"limit", "5h 80% left", "5h 0% left", "codex's usage"},
+		{"note", "dispatch", "display only", "display only"},
+	} {
+		start := strings.Index(table[0], column[0])
+		for i, value := range column[1:] {
+			pos := strings.Index(table[i+1], value)
+			if pos < 0 || start < 0 || VisibleLen(table[i+1][:pos]) != start {
+				t.Errorf("%q is misaligned under %q: %s", value, column[0], table[i+1])
+			}
+		}
+	}
+	if !strings.Contains(table[3], "長…") {
+		t.Errorf("long home was not truncated with an ellipsis: %s", table[3])
+	}
+	for _, row := range table {
+		if VisibleLen(row) != 80 {
+			t.Errorf("home row has width %d: %s", VisibleLen(row), row)
 		}
 	}
 	in := v2MarshalIn{Now: accountsNow, Quotas: map[string]usage.Quota{"codex": qs[1]}, QuotaAccounts: qs}

@@ -179,4 +179,12 @@ func (w *Workspace) liveOccurrenceMCP(ctx context.Context, l *proposalMCPLease, 
 // project's chat: only then can the chat answer the Board's requests.
 func (w *Workspace) chatAuthorityBound() bool { return w.proposalLaunchID() != "" }
 
-func (w *Workspace) boardChatAuthorityBound() bool { return w.boardProposalLaunchID() != "" }
+func (w *Workspace) boardChatAuthorityBound() (bound, known bool) {
+	// A submission can recheck the tree under the lease lock. Keep the
+	// Board responsive while that happens and leave the binding unknown.
+	if !w.proposalMCP.mu.TryLock() {
+		return false, false
+	}
+	defer w.proposalMCP.mu.Unlock()
+	return w.liveProposalLaunchIDLocked(false) != "", true
+}

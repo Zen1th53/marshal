@@ -274,11 +274,6 @@ func (v boardVisual) dimLine(s string) pageLine {
 	}}
 }
 
-// dots is s with its " · " separators in dim.
-func (v boardVisual) dots(s string) string {
-	return strings.ReplaceAll(s, " · ", v.fg("dim", " · "))
-}
-
 // joinItems joins styled items with the dim separator.
 func (v boardVisual) joinItems(items []string) string {
 	return strings.Join(items, v.fg("dim", " · "))
@@ -852,6 +847,8 @@ func (v boardVisual) chatLine(c vm.Chat, now time.Time) pageLine {
 	bound := v.fg("dim", v.uniOr("○", ".")+" not bound")
 	if c.Bound {
 		bound = v.fg("done", v.uniOr("●", "*")) + " bound"
+	} else if c.Stage == chatCheckingBinding {
+		bound = ""
 	}
 	input := ""
 	if c.InputKnown {
@@ -1053,7 +1050,7 @@ func readyPageLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 	}
 	out = append(out, pageLine{}, v.section("PROVIDERS"))
 	if b.Lanes.Limits != "" {
-		out = append(out, v.labelItems("caps", strings.Split(b.Lanes.Limits, " · ")))
+		out = append(out, v.labelItems("caps", strings.Split(strings.TrimPrefix(b.Lanes.Limits, "limit "), " · ")))
 	}
 	for _, w := range b.Workers {
 		left := ""

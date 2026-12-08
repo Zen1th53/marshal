@@ -11,7 +11,7 @@
  global-cap    12                                           |
                                                             |
  PROVIDERS ------------------------------------------------ |
- caps   limit  claude 4 . agy 4 . total 12                  |
+ caps   claude 4 . agy 4 . total 12                         |
  claude . 4 lanes . 61% left                                |
  limits claude opus . usable . 5h 61% left resets 16:05     |
         weekly 83% left                                     |

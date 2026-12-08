@@ -677,7 +677,7 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 			if provider == "antigravity" {
 				command = antigravityBinary
 			}
-			result := fmt.Sprintf("%s exited. %d message(s), including tool calls, proposed for operator memory review.\n/%s continue resumes; /%s new starts a new session.", label, imported, command, command)
+			result := fmt.Sprintf("%s exited. %d message(s) proposed for operator memory review.\n/%s continue resumes; /%s new starts a new session.", label, imported, command, command)
 			if delivered := view.Count(); delivered > 0 {
 				result += fmt.Sprintf("\n%d channel entr%s from other agents were shown to this session.", delivered, plural(delivered, "y", "ies"))
 			}
@@ -760,27 +760,6 @@ func (w *Workspace) nativeMemoryConsume(ctx context.Context, rt *app.Runtime, im
 // brand-new project. The transcript still reaches the shared channel and the
 // proposal reader, which wrap this consumer.
 func marshalChatMemoryConsume(importer.SessionTranscript) error { return nil }
-
-// countNewProposals advances the imported tally by the records that are still
-// new proposals. A record already stored under a non-candidate lifecycle was
-// approved or rejected in an earlier pass, so it is not new; a record not yet
-// stored, or still a candidate, is. seen deduplicates a live re-poll, where a
-// growing history re-reads messages this launch has already counted, and the
-// deterministic import ID makes that dedup sound rather than a guess.
-func countNewProposals(records []model.MemoryRecordV2, lifecycle func(id string) (model.MemoryLifecycle, bool), seen map[string]struct{}) int {
-	added := 0
-	for _, rec := range records {
-		if _, ok := seen[rec.ID]; ok {
-			continue
-		}
-		if lc, ok := lifecycle(rec.ID); ok && lc != model.MemoryCandidate {
-			continue
-		}
-		seen[rec.ID] = struct{}{}
-		added++
-	}
-	return added
-}
 
 // countProposedMessages counts the captured messages newly proposed for
 // review. A session is one episode record whose episode_messages grows as

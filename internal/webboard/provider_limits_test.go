@@ -30,7 +30,7 @@ func TestProviderLimitWireCompatibility(t *testing.T) {
 			},
 		}},
 	}
-	data, err := Encode(board)
+	data, err := encodeFrame(FromBoard(board))
 	if err != nil {
 		t.Fatal(err)
 	}

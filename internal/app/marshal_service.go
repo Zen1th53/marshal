@@ -471,6 +471,13 @@ func (s *MarshalService) startPlanning(ctx context.Context, runID, goal string, 
 	return s.StartPlanningFromDraft(ctx, runID, goal, d, budget)
 }
 
+// CurrentMarshalRun reads the latest resumable run, or the last closed run.
+// Its tasks are saved with the plan before execution creates canonical tasks.
+func (r *Runtime) CurrentMarshalRun(ctx context.Context) (string, marshal.Run, error) {
+	id, record, err := r.store.LatestMarshalRun(ctx, r.ProjectID())
+	return id, record.Value, err
+}
+
 // StartPlanningFromDraft treats an interactive CLI draft as model output.
 func (s *MarshalService) StartPlanningFromDraft(ctx context.Context, runID, goal string, d MarshalDraft, budget marshal.Budget) (marshal.Run, error) {
 	return s.startPlanningFromDraft(ctx, runID, goal, d, budget, nil)

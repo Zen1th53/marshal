@@ -102,8 +102,27 @@ var privacyCache = struct {
 // repository's verdicts, so dispatching a lane does not re-scan every file
 // for secrets. Unrelated repositories still never share verdicts.
 func privacyCacheRoot(root string) string {
-	data, err := os.ReadFile(filepath.Join(root, ".git"))
+	checkout, err := os.OpenRoot(root)
 	if err != nil {
+		return root
+	}
+	defer checkout.Close()
+	info, err := checkout.Lstat(".git")
+	if err != nil || !info.Mode().IsRegular() {
+		return root
+	}
+	f, err := checkout.Open(".git")
+	if err != nil {
+		return root
+	}
+	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil || !os.SameFile(info, opened) {
+		return root
+	}
+	const descriptorLimit = 16 << 10
+	data, err := io.ReadAll(io.LimitReader(f, descriptorLimit+1))
+	if err != nil || len(data) > descriptorLimit {
 		return root // a directory .git (main checkout) or no repository
 	}
 	gitdir, ok := strings.CutPrefix(strings.TrimSpace(string(data)), "gitdir: ")
@@ -536,10 +555,19 @@ func nonLiteralBinding(expr ast.Expr) bool {
 // readFile refuses symlinks in every component, not only the final path. The
 // post-open inode and second component check detects ordinary replacement races.
 func (i *Index) readFile(path string) ([]byte, bool, error) {
-	current := i.root
+	if deniedPath(path) {
+		return nil, false, nil
+	}
+	root, err := os.OpenRoot(i.root)
+	if err != nil {
+		return nil, false, err
+	}
+	defer root.Close()
+	var st os.FileInfo
+	current := ""
 	for _, part := range strings.Split(path, "/") {
 		current = filepath.Join(current, part)
-		st, err := os.Lstat(current)
+		st, err = root.Lstat(current)
 		if os.IsNotExist(err) {
 			return nil, false, nil
 		}
@@ -550,18 +578,9 @@ func (i *Index) readFile(path string) ([]byte, bool, error) {
 			return nil, false, nil
 		}
 	}
-	st, err := os.Lstat(current)
-	if err != nil {
-		return nil, false, err
-	}
 	if !st.Mode().IsRegular() || st.Size() > MaxFileBytes {
 		return nil, false, nil
 	}
-	root, err := os.OpenRoot(i.root)
-	if err != nil {
-		return nil, false, err
-	}
-	defer root.Close()
 	f, err := root.Open(path)
 	if err != nil {
 		return nil, false, err
@@ -574,6 +593,7 @@ func (i *Index) readFile(path string) ([]byte, bool, error) {
 	if !os.SameFile(st, opened) {
 		return nil, false, ErrStale
 	}
+	current = filepath.Join(i.root, current)
 	resolved, err := filepath.EvalSymlinks(current)
 	if err != nil || resolved != current {
 		return nil, false, ErrStale

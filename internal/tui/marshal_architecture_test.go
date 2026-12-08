@@ -164,7 +164,7 @@ func TestMarshalArchitectureUnboundSourcesCannotOpenBrowser(t *testing.T) {
 	}
 }
 
-func TestMarshalArchitectureBoundNativeFileOpensOnceAndPersistsResolution(t *testing.T) {
+func TestMarshalArchitectureBoundNativeFileWaitsForOwnerAndPersistsResolution(t *testing.T) {
 	w, rt := realControlWorkspace(t, "SESSION-architecture-native", false)
 	opened := make(chan string, 2)
 	var starts atomic.Int32
@@ -185,13 +185,25 @@ func TestMarshalArchitectureBoundNativeFileOpensOnceAndPersistsResolution(t *tes
 		t.Fatal(err)
 	}
 	w.observeMarshalProposalFiles(rt.ProjectRoot())
-	// The Marshal's request prepares the review; only the owner's key opens
-	// a browser (trial: tabs opened in the owner's browser uninvited).
-	for until := time.Now().Add(3 * time.Second); starts.Load() == 0 && time.Now().Before(until); {
-		time.Sleep(time.Millisecond)
+	m.mu.Lock()
+	starting := m.architectureStarting
+	m.mu.Unlock()
+	if starting || starts.Load() != 0 || !w.hasDeferredArchitecture() {
+		t.Fatal("the startup proposal should wait for the owner without starting a draft")
 	}
-	if starts.Load() == 0 {
-		t.Fatal("bound native architecture proposal did not prepare the review")
+	for _, note := range w.noteList() {
+		if strings.Contains(note.Text, "Architecture view failed") {
+			t.Fatalf("startup reported an unsolicited failure: %q", note.Text)
+		}
+	}
+	if _, err := w.cmd.handleMarshal(t.Context(), []string{"architecture"}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case link := <-opened:
+		assertArchitectureBoardTarget(t, link, "")
+	case <-time.After(3 * time.Second):
+		t.Fatal("owner command did not open the architecture")
 	}
 	for until := time.Now().Add(3 * time.Second); time.Now().Before(until); {
 		pending, err := rt.Store().PendingMarshalProposals(t.Context(), w.projectID)
@@ -220,14 +232,8 @@ func TestMarshalArchitectureBoundNativeFileOpensOnceAndPersistsResolution(t *tes
 	}
 }
 
-// TestMarshalArchitectureHeldUntilRequirementsConfirmed covers both ways an
-// "open architecture" proposal can arrive before the requirements are confirmed:
-//  1. While an unconfirmed requirements card is open on the Board.
-//  2. When starting the review fails with model.ErrGoalNotFound.
-//
-// In both cases the Board keeps the request instead of dropping it, offers it
-// once the owner confirms the requirements, and opens/resolves it when y is
-// pressed.
+// A proposal arriving before or during requirements intake is offered once the
+// owner confirms the requirements. The owner then opens the review.
 func TestMarshalArchitectureHeldUntilRequirementsConfirmed(t *testing.T) {
 	t.Run("while requirements card is open", func(t *testing.T) {
 		w, rt := realControlWorkspace(t, "SESSION-arch-held-card", false)
@@ -292,7 +298,7 @@ func TestMarshalArchitectureHeldUntilRequirementsConfirmed(t *testing.T) {
 		t.Fatalf("architecture offer did not clear/resolve after opening: gates=%+v", w.ownerGates(nil))
 	})
 
-	t.Run("on ErrGoalNotFound before confirmation", func(t *testing.T) {
+	t.Run("before the requirements card opens", func(t *testing.T) {
 		w, rt := realControlWorkspace(t, "SESSION-arch-held-goal", false)
 		w.attachNativeChat(newFakeChatTransport(), rt.ProjectRoot(), nil, nil, nil, nil, "", false)
 		opened := make(chan string, 2)
@@ -318,14 +324,8 @@ func TestMarshalArchitectureHeldUntilRequirementsConfirmed(t *testing.T) {
 		}
 		w.observeMarshalProposalFiles(rt.ProjectRoot())
 
-		for until := time.Now().Add(3 * time.Second); time.Now().Before(until); {
-			if w.hasDeferredArchitecture() {
-				break
-			}
-			time.Sleep(time.Millisecond)
-		}
 		if !w.hasDeferredArchitecture() {
-			t.Fatal("architecture proposal that hit ErrGoalNotFound was dropped instead of held")
+			t.Fatal("the architecture proposal was not held")
 		}
 		if gates := w.ownerGates(nil); len(gates) != 0 {
 			t.Fatalf("architecture offered before requirements confirmation: %+v", gates)

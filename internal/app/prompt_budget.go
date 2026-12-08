@@ -70,6 +70,11 @@ func (m *MarshalCLI) validateRequiredMarshalModelEnvelope(prompt, schema string)
 // If the required sections alone exceed capBytes, dispatch refuses with a
 // typed limit.
 func fitWorkerBrief(t marshal.Task, bc BriefContext, builder MarshalBrief, capBytes int) (string, error) {
+	const maxInlineReturns = 128
+	originalReturns := bc.Returned
+	if len(originalReturns) > maxInlineReturns {
+		bc.Returned = compactBriefReturns(t.PlanTaskID, originalReturns, maxInlineReturns)
+	}
 	brief := builder(t, bc)
 	if len(brief) <= capBytes {
 		return brief, nil
@@ -109,18 +114,10 @@ func fitWorkerBrief(t marshal.Task, bc BriefContext, builder MarshalBrief, capBy
 		}
 	}
 	// 4. Older return reasons compact to a pointer while keeping the newest return inline.
-	if len(trimmed.Returned) > 1 {
-		orig := trimmed.Returned
-		for keep := len(orig) - 1; keep >= 1; keep-- {
-			omitted := len(orig) - keep
-			pointer := fmt.Sprintf("(%d older return reasons omitted; inspect task %s durable review history for earlier attempts)", omitted, t.PlanTaskID)
-			compacted := make([]string, 0, keep+1)
-			compacted = append(compacted, pointer)
-			compacted = append(compacted, orig[len(orig)-keep:]...)
-			trimmed.Returned = compacted
-			if brief = builder(t, trimmed); len(brief) <= capBytes {
-				return brief, nil
-			}
+	for keep := min(len(originalReturns), maxInlineReturns) - 1; keep >= 1; keep-- {
+		trimmed.Returned = compactBriefReturns(t.PlanTaskID, originalReturns, keep)
+		if brief = builder(t, trimmed); len(brief) <= capBytes {
+			return brief, nil
 		}
 	}
 	// 5. Failing check output from the last attempt moves to the hand-in.
@@ -170,6 +167,12 @@ func fitWorkerBrief(t marshal.Task, bc BriefContext, builder MarshalBrief, capBy
 			Action:      "Split task " + t.PlanTaskID + " or shorten its approved note or instructions, approve the amended plan, then /marshal use-plan.",
 		},
 	)
+}
+
+func compactBriefReturns(taskID string, reasons []string, keep int) []string {
+	omitted := len(reasons) - keep
+	pointer := fmt.Sprintf("(%d older return reasons omitted; inspect task %s durable review history for earlier attempts)", omitted, taskID)
+	return append([]string{pointer}, reasons[omitted:]...)
 }
 
 // appendOptionalWorkerKnowledge appends optional observed project knowledge to

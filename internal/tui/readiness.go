@@ -32,6 +32,12 @@ func (in v2MarshalIn) readiness() marshal.Readiness {
 	return marshal.ComputeReadiness(planner, providers, policy)
 }
 
+func (w *Workspace) runReadiness(run marshal.Run) marshal.Readiness {
+	in := w.v2MarshalInput(time.Now())
+	in.Probe.Settings.ReviewPolicy = run.EffectiveReviewPolicy()
+	return in.readiness()
+}
+
 // executionReadiness is the verdict the Board, web board and status line
 // show, and whether the first provider probe has finished. Before it has,
 // nothing is known yet, so no blocker is named rather than a guessed one;

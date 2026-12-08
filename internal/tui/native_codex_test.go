@@ -60,10 +60,10 @@ func nativeTestHistory(t *testing.T, root, id string) []byte {
 	t.Helper()
 	meta, _ := json.Marshal(map[string]any{"type": "session_meta", "payload": map[string]string{"id": id, "cwd": root}})
 	return append(meta, []byte(`
-{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"fix the bug"}]}}
+{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Decision: fix the bug."}]}}
 {"type":"response_item","payload":{"type":"reasoning","summary":[{"text":"private"}]}}
 {"type":"response_item","payload":{"type":"message","role":"assistant","phase":"commentary","content":[{"type":"output_text","text":"working"}]}}
-{"type":"response_item","payload":{"type":"message","role":"assistant","phase":"final_answer","content":[{"type":"output_text","text":"fixed and tested"}]}}
+{"type":"response_item","payload":{"type":"message","role":"assistant","phase":"final_answer","content":[{"type":"output_text","text":"Project fact: fixed and tested"}]}}
 `)...)
 }
 

@@ -17,12 +17,30 @@ import (
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
+	"github.com/Zen1th53/marshal/internal/statepath"
+	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
+// Launch the real worker without a relay, then run the same Wait the tmux
+// workspace uses once it has a hosted pane.
+type manualBuildWithTmuxWait struct {
+	driver.Driver
+	workspace *Workspace
+}
+
+func (d manualBuildWithTmuxWait) Wait(ctx context.Context, h *driver.Handle) (marshal.HandIn, error) {
+	return (&tmuxTaskDriver{inner: d.Driver, w: d.workspace}).Wait(ctx, h)
+}
+
 func TestWebStopsManualBuildAndDeadlineKeepsPartialWork(t *testing.T) {
-	for _, outcome := range []string{"stopped by owner", "timed out"} {
-		t.Run(outcome, func(t *testing.T) {
+	for _, scenario := range []string{"stopped by owner", "terminal stop", "timed out"} {
+		t.Run(scenario, func(t *testing.T) {
+			outcome := scenario
+			terminalStop := scenario == "terminal stop"
+			if terminalStop {
+				outcome = "stopped by owner"
+			}
 			w, rt := receiptTestWorkspace(t, "manual-build-attempt")
 			if outcome == "timed out" {
 				t.Setenv("MARSHAL_ROLE_TURN_TIMEOUT", "3s")
@@ -67,6 +85,24 @@ wait
 			m.mu.Lock()
 			m.service, m.runID, m.provider = service, result.RunID, "claude"
 			m.mu.Unlock()
+			if terminalStop {
+				fakeTmux := filepath.Join(t.TempDir(), "tmux")
+				if err := os.WriteFile(fakeTmux, []byte("#!/bin/sh\nprintf 'worker output\\n'\n"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				tmux.SetBinaryPath(fakeTmux)
+				defer tmux.ResetBinaryPath()
+				w.tmuxSession = tmux.SessionName(rt.ProjectRoot())
+				wrapped := manualBuildWithTmuxWait{service.Drivers["claude"], w}
+				service.Drivers["claude"] = wrapped
+				id := "task-" + result.RunID + "-" + result.TaskID
+				w.tmuxActiveWins[id] = &activeTmuxAgent{id: id, role: "task", paneID: "%7", state: "working", runID: result.RunID, taskID: result.TaskID, provider: "claude"}
+				run, err := service.Snapshot(ctx, result.RunID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				w.marshalPublish(m, result.RunID, newMarshalPanel(result.RunID, "claude", run, ""))
+			}
 			const request = "00112233445566778899aabbccddeeff"
 			action := runTestAction(t, w, mustRunCapability(t, w, "manual/build"), request, webboard.SettingPayload{})
 			if got := w.webWorkCommand(action); got.Status != "started" {
@@ -83,13 +119,32 @@ wait
 			if a.Stage != "build" || a.Phase != "collecting worker result" || !a.Deadline.After(a.Started) {
 				t.Fatalf("running build: %+v", a)
 			}
-			if outcome == "stopped by owner" {
+			if terminalStop {
+				if !w.stopManualAttemptKey(runeKey('X')) {
+					t.Fatal("Shift+X did not find the running build")
+				}
+			} else if outcome == "stopped by owner" {
 				stop := runTestAction(t, w, mustRunCapability(t, w, "task/stop"), "10112233445566778899aabbccddeeff", webboard.SettingPayload{})
 				if got := w.webWorkCommand(stop); got.Status != "done" {
 					t.Fatalf("Stop: %+v", got)
 				}
 			}
 			waitManualAttempt(t, w, result.RunID, request, outcome)
+			if terminalStop {
+				i := action.Command
+				orderWaitFor(t, "plain stop receipt", func() bool {
+					receipt, err := rt.Store().WebReceipt(ctx, i.ProjectID, i.Owner, i.RequestID, i.Digest)
+					return err == nil && receipt.Status == "applied" && receipt.Result == "Manual build stopped."
+				})
+				for _, note := range w.noteList() {
+					if note.Err || strings.Contains(note.Text, "context canceled") {
+						t.Fatalf("owner stop left an error in Activity: %+v", note)
+					}
+				}
+				if data, err := os.ReadFile(statepath.Path(rt.ProjectRoot(), tuiErrorLog...)); !os.IsNotExist(err) {
+					t.Fatalf("owner stop wrote an error log: %s (%v)", data, err)
+				}
+			}
 			orderWaitFor(t, "provider descendant to exit", func() bool {
 				return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH)
 			})

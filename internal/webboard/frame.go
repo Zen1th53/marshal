@@ -692,12 +692,6 @@ func FromBoard(b vm.Board) Frame {
 // as JSON writes it (& is \u0026).
 var tokenParam = regexp.MustCompile(`((?:[?&]|\\u0026)(?:token|t)=)[A-Za-z0-9_.~%-]+`)
 
-// Encode is b as JSON in the version 1 frame format. A private link's key
-// that free text carries (an Activity line, a card line) is cut out.
-func Encode(b vm.Board) ([]byte, error) {
-	return encodeFrame(FromBoard(b))
-}
-
 // encodeFrame is f as JSON with private link keys cut out of free text.
 func encodeFrame(f Frame) ([]byte, error) {
 	body, err := json.Marshal(f)
@@ -705,12 +699,4 @@ func encodeFrame(f Frame) ([]byte, error) {
 		return nil, err
 	}
 	return tokenParam.ReplaceAll(body, []byte("${1}…")), nil
-}
-
-// changeKey is the frame with the clocks cleared: two frames with the same
-// key show the same thing, so no new frame is pushed for a clock tick alone.
-// The page ticks its own clock.
-func changeKey(b vm.Board) ([]byte, error) {
-	b.Now, b.Top.Clock = time.Time{}, time.Time{}
-	return Encode(b)
 }
