@@ -9,8 +9,8 @@ const address = `http://127.0.0.1:12345/?token=${'a'.repeat(64)}`;
 const first = { key: '1111111111111111', readOnly: false };
 const second = { key: '2222222222222222', readOnly: false };
 
-function page({ hash = '#home', search = '', sessionOK = true } = {}) {
-  const nodes = new Map(), requests = [], notices = [], replacements = [];
+function page({ hash = '#home', search = '', sessionOK = true, session = 'board-session' } = {}) {
+  const nodes = new Map(), requests = [], notices = [], replacements = [], removed = [], decoded = [];
   const location = { hash, search };
   const node = id => {
     if (!nodes.has(id)) {
@@ -28,22 +28,24 @@ function page({ hash = '#home', search = '', sessionOK = true } = {}) {
     return nodes.get(id);
   };
   const context = vm.createContext({
-    $: node, location, URLSearchParams, atob,
-    document: { querySelectorAll: () => [] },
+    $: node, location, URLSearchParams, performance,
+    atob: input => { decoded.push(input); return atob(input); },
+    document: { querySelectorAll: () => [], body: { classList: { toggle() {} } } },
     history: { replaceState(_, __, url) {
       replacements.push(url);
       const next = new URL(url, 'http://127.0.0.1:1234');
       location.hash = next.hash;
       location.search = next.search;
     } },
-    sessionStorage: { getItem: () => 'reloaded-session', setItem() {} },
+    sessionStorage: { getItem: () => 'reloaded-session', setItem() {}, removeItem: key => removed.push(key) },
     fetch: async (path, options) => {
+      if (path === '/api/board') return { status: 401 };
       assert.equal(path, '/api/session');
       assert.equal(options.headers.Authorization, 'Bearer fresh');
-      return { ok: sessionOK, json: async () => sessionOK ? { session: 'board-session' } : { text: 'Expired.' } };
+      return { ok: sessionOK, json: async () => sessionOK ? { session } : { text: 'Expired.' } };
     },
-    disconnected: text => notices.push(text),
     feedback: (_, text) => notices.push(text),
+    toneClass: tone => tone, downAt: 0, lastOK: null,
     show: (id, on) => { node(id).hidden = !on; },
     setText: (id, text) => { node(id).textContent = text; },
     clear: el => { el.children.length = 0; return el; },
@@ -65,6 +67,7 @@ function page({ hash = '#home', search = '', sessionOK = true } = {}) {
     ['  // ---- Architecture review frame', '  // ---- Architecture ---'],
     ['  function renderArchitecture(', '  // ---- Team'],
     ['  function render(f)', '  function feedback('],
+    ['  function live(', '  function onFrame('],
   ]) {
     const from = script.indexOf(start), to = script.indexOf(end, from + start.length);
     assert.ok(from >= 0 && to > from, start);
@@ -73,7 +76,8 @@ function page({ hash = '#home', search = '', sessionOK = true } = {}) {
   context.applyRoute(false);
   const tick = () => new Promise(resolve => setImmediate(resolve));
   return {
-    location, requests, notices, replacements,
+    location, requests, notices, replacements, removed, decoded,
+    offline: node('offline'),
     panel: node('ar-review'), iframe: node('ar-review-frame'), note: node('ar-review-note'),
     dot: node('n-architecture').querySelector('.dot'), acts: node('ar-acts'), empty: node('ar-note'),
     async spend() {
@@ -90,6 +94,7 @@ function page({ hash = '#home', search = '', sessionOK = true } = {}) {
       await tick();
     },
     async fail() { requests.shift().reject(new Error('disconnected')); await tick(); },
+    async loseAuth() { await context.boardFetch('/api/board', { headers: context.auth() }); },
     navigate(hash) { context.location.hash = hash; context.applyRoute(false); },
     render(review, decision, chatAsked) {
       context.frame = { review, decision, top: {}, nowLine: { chatAsked }, plan: { stages: [] }, ready: { checks: [] }, requests: [] };
@@ -173,6 +178,8 @@ test('the endpoint response must be successful and match the frame key and revie
     ok(first, address.replace('127.0.0.1', 'example.com')),
     ok(first, address.replace('http:', 'https:')),
     ok(first, address.replace('/?', '/review?')),
+    ok(first, address.replace('12345', '00')),
+    ok(first, address.replace('12345', '65536')),
     ok(first, address.slice(0, -1)),
     ok(first, address + '&layout=roomy'),
     ok(second),
@@ -186,8 +193,29 @@ test('the endpoint response must be successful and match the frame key and revie
   p.render(first);
   await p.fail();
   p.render(first);
-  await p.answer(ok(first));
+  await p.answer(ok(first, address.replace('12345', '65535')));
   assert.equal(p.panel.hidden, false, 'a later frame can retry after failure');
+});
+
+test('Board auth loss unloads the iframe and invalidates outstanding lookups', async () => {
+  const p = page({ hash: '#architecture' });
+  p.render(first);
+  await p.answer(ok(first));
+  assert.equal(p.panel.hidden, false);
+  await p.loseAuth();
+  assert.equal(p.panel.hidden, true);
+  assert.equal(p.iframe.attrs.has('src'), false);
+  assert.deepEqual(p.removed, ['marshal-board-session']);
+  assert.match(p.offline.textContent, /expired/);
+  p.navigate('#home');
+  p.navigate('#architecture');
+  assert.equal(p.requests.length, 0);
+
+  const inFlight = page({ hash: '#architecture' });
+  inFlight.render(first);
+  await inFlight.loseAuth();
+  await inFlight.answer(ok(first));
+  assert.equal(inFlight.iframe.attrs.has('src'), false);
 });
 
 test('an outstanding lookup cannot restore a superseded or closed review', async () => {
@@ -222,18 +250,32 @@ test('the hosted handoff requires a successful link spend and yields to a Board 
   for (const [search, sessionOK] of [['', true], ['?t=fresh', false]]) {
     const p = page({ hash, search, sessionOK });
     assert.equal(await p.spend(), !search);
+    assert.deepEqual(p.decoded, [], 'a failed or absent spend must never decode the review address');
     p.render();
     assert.equal(p.panel.hidden, true);
   }
+  const demo = page({ hash, search: '?t=fresh', session: 'fresh' });
+  assert.equal(await demo.spend(), true);
+  demo.render();
+  assert.deepEqual(demo.decoded, [], 'a demo link does not spend a one-use secret');
+  assert.equal(demo.panel.hidden, true);
 
   const p = page({ hash, search: '?t=fresh' });
   assert.deepEqual(p.replacements, ['/#architecture']);
   p.render();
   assert.equal(p.panel.hidden, true, 'the handoff did not wait for the spend');
+  assert.deepEqual(p.decoded, []);
   assert.equal(await p.spend(), true);
   p.render();
   assert.equal(p.iframe.attrs.get('src'), address + '&layout=roomy');
   assert.equal(p.requests.length, 0);
+
+  const expired = page({ hash, search: '?t=fresh' });
+  await expired.spend();
+  expired.render();
+  await expired.loseAuth();
+  expired.render();
+  assert.equal(expired.iframe.attrs.has('src'), false);
 
   const replacement = address.replace('12345', '23456');
   p.render(first);
@@ -249,8 +291,10 @@ test('the hosted handoff requires a successful link spend and yields to a Board 
   await simultaneous.answer(ok(first, replacement));
   assert.equal(simultaneous.iframe.attrs.get('src'), replacement + '&layout=roomy');
 
-  const unsafe = page({ hash: hash.slice(0, hash.indexOf('=') + 1) + Buffer.from(address.replace('127.0.0.1', 'example.com')).toString('base64url'), search: '?t=fresh' });
-  await unsafe.spend();
-  unsafe.render();
-  assert.equal(unsafe.panel.hidden, true);
+  for (const url of [address.replace('127.0.0.1', 'example.com'), address.replace('12345', '00'), address.replace('12345', '65536')]) {
+    const unsafe = page({ hash: '#architecture/r=' + Buffer.from(url).toString('base64url'), search: '?t=fresh' });
+    await unsafe.spend();
+    unsafe.render();
+    assert.equal(unsafe.panel.hidden, true);
+  }
 });

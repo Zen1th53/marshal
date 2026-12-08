@@ -85,7 +85,7 @@ type Server struct {
 	previews       map[string]Confirmation
 	details        detailsPointer
 	architecture   architecturePointer
-	review         atomic.Pointer[ArchitectureReviewSource]
+	review         atomic.Pointer[architectureReviewAccess]
 	memory         memoryPointer
 	limitsRefresh  limitsRefreshPointer
 	// report builds the Settings view's problem report; reportBusy lets
@@ -332,6 +332,9 @@ func (s *Server) serveSession(w http.ResponseWriter, q *http.Request) {
 		}
 		s.tokenMu.Unlock()
 		s.spend()
+		if access := s.review.Load(); access != nil && access.revoke != nil {
+			access.revoke()
+		}
 		w.Header().Set("WWW-Authenticate", `Bearer realm="marshal-board"`)
 		refuse(w, http.StatusUnauthorized, "This link was already used, so to be safe the Web Board closed every open page. Press w on the Board or run /marshal web for a new one-time link.")
 		return
@@ -415,6 +418,12 @@ func (s *Server) Handler() http.Handler {
 		if q.URL.Path != "/api/architecture" && q.URL.Path != "/api/architecture/review" && q.URL.Path != "/api/board" && q.URL.Path != "/api/events" && q.URL.Path != "/api/details" && q.URL.Path != "/api/details/page" && q.URL.Path != "/api/memory" && q.URL.Path != "/api/memory/record" && q.URL.Path != "/api/report" {
 			deny(w, http.StatusNotFound, "Not found.")
 			return
+		}
+		if q.URL.Path == "/api/architecture/review" {
+			// Keep authorization and disclosure of the review key on the
+			// same side of a Board bearer rotation.
+			s.actMu.Lock()
+			defer s.actMu.Unlock()
 		}
 		if !s.authorized(q) {
 			h.Set("WWW-Authenticate", `Bearer realm="marshal-board"`)

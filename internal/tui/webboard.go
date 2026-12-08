@@ -40,6 +40,7 @@ type webBoardState struct {
 	remote        func(context.Context) (string, error)
 	remoteRunning bool
 	remoteHost    string
+	remoteEpoch   uint64
 	// retry is the task r would retry, noted on the input loop at each
 	// paint (noteWebRetry), "" for none.
 	retry string
@@ -62,7 +63,7 @@ func (w *Workspace) UseHostBoard(link func(context.Context) (string, error)) {
 func (w *Workspace) webBoardLink() (string, error) {
 	s := w.webBoard()
 	s.mu.Lock()
-	remote, closed := s.remote, s.closed
+	remote, closed, epoch := s.remote, s.closed, s.remoteEpoch
 	s.mu.Unlock()
 	if closed {
 		return "", errWorkspaceClosing
@@ -78,9 +79,14 @@ func (w *Workspace) webBoardLink() (string, error) {
 			}
 		}
 		s.mu.Lock()
-		s.remoteRunning = err == nil
-		if err == nil {
+		if !s.closed && s.remoteEpoch == epoch {
+			s.remoteRunning = err == nil
 			s.remoteHost = host
+			if err != nil {
+				s.remoteEpoch++
+			}
+		} else if err == nil {
+			err = errors.New("the host Board connection changed; request a new link")
 		}
 		s.mu.Unlock()
 		return link, err
@@ -90,6 +96,18 @@ func (w *Workspace) webBoardLink() (string, error) {
 		return "", err
 	}
 	return server.Link()
+}
+
+// hostBoardDisconnected also invalidates any link request still in flight.
+func (w *Workspace) hostBoardDisconnected() {
+	s := w.webBoard()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.remote != nil {
+		s.remoteRunning = false
+		s.remoteHost = ""
+		s.remoteEpoch++
+	}
 }
 
 // webBoardOrigins reports the known Board origins without starting a server.
@@ -299,7 +317,7 @@ func (w *Workspace) webBoardServer() (*webboard.Server, error) {
 		snapshot.RedactDetails(w.webSecret)
 		return snapshot, err
 	})
-	srv.ConfigureArchitectureReview(w.webArchitectureReview)
+	srv.ConfigureArchitectureReview(w.webArchitectureReview, w.revokeBoardArchitectureReviews)
 	w.mu.RLock()
 	rt, st := w.runtime, w.store
 	w.mu.RUnlock()
@@ -338,6 +356,8 @@ func (w *Workspace) closeWebBoard() {
 	s.closed = true
 	srv := s.server
 	s.server = nil
+	s.remoteRunning = false
+	s.remoteHost = ""
 	s.mu.Unlock()
 	srv.Close()
 }

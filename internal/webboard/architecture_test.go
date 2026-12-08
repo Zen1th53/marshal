@@ -202,13 +202,16 @@ const testReviewAddress = "http://127.0.0.1:41234/?token=0123456789abcdef0123456
 
 func TestArchitectureReviewEndpoint(t *testing.T) {
 	s := &Server{addr: "127.0.0.1:12345", port: "12345", token: "secret"}
-	get := func(token, origin, method string) *httptest.ResponseRecorder {
+	get := func(token, origin, method string, sites ...string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, "http://127.0.0.1:12345/api/architecture/review", nil)
 		if token != "" {
 			req.Header.Set("Authorization", "Bearer "+token)
 		}
 		if origin != "" {
 			req.Header.Set("Origin", origin)
+		}
+		for _, site := range sites {
+			req.Header.Add("Sec-Fetch-Site", site)
 		}
 		response := httptest.NewRecorder()
 		s.Handler().ServeHTTP(response, req)
@@ -218,7 +221,7 @@ func TestArchitectureReviewEndpoint(t *testing.T) {
 		t.Fatalf("no source: %d", r.Code)
 	}
 	live, readOnly := testReviewAddress, false
-	s.ConfigureArchitectureReview(func() (string, bool, bool) { return live, readOnly, true })
+	s.ConfigureArchitectureReview(func() (string, bool, bool) { return live, readOnly, true }, nil)
 	for _, tc := range []struct {
 		token, origin, method string
 		want                  int
@@ -238,6 +241,21 @@ func TestArchitectureReviewEndpoint(t *testing.T) {
 	if body["url"] != testReviewAddress || body["readOnly"] != false || body["key"] != reviewKey(testReviewAddress) || len(body) != 3 {
 		t.Fatalf("body %v", body)
 	}
+	for _, sites := range [][]string{{"same-site"}, {"cross-site"}, {"none"}, {""}, {"same-origin", "cross-site"}} {
+		if r := get("secret", "http://127.0.0.1:12345", "GET", sites...); r.Code != 403 || strings.Contains(r.Body.String(), "token=") {
+			t.Fatalf("Sec-Fetch-Site %q: %d %s", sites, r.Code, r.Body)
+		}
+	}
+	for _, tc := range []struct {
+		port string
+		want int
+	}{{"00", 404}, {"01", 200}, {"65535", 200}, {"65536", 404}, {"99999", 404}} {
+		live = strings.Replace(testReviewAddress, ":41234/", ":"+tc.port+"/", 1)
+		if r := get("secret", "", "GET", "same-origin"); r.Code != tc.want {
+			t.Fatalf("port %s: %d, want %d", tc.port, r.Code, tc.want)
+		}
+	}
+	live = testReviewAddress
 	readOnly = true
 	if err := json.Unmarshal(get("secret", "", "GET").Body.Bytes(), &body); err != nil || body["readOnly"] != true {
 		t.Fatalf("read-only body %v %v", body, err)
@@ -250,7 +268,7 @@ func TestArchitectureReviewEndpoint(t *testing.T) {
 			t.Fatalf("address %q: %d", bad, r.Code)
 		}
 	}
-	s.ConfigureArchitectureReview(func() (string, bool, bool) { return testReviewAddress, false, false })
+	s.ConfigureArchitectureReview(func() (string, bool, bool) { return testReviewAddress, false, false }, nil)
 	if r := get("secret", "", "GET"); r.Code != 404 {
 		t.Fatalf("ok=false: %d", r.Code)
 	}
@@ -272,7 +290,7 @@ func TestFrameCarriesReviewKeyNeverItsAddress(t *testing.T) {
 	}
 	other := strings.Replace(testReviewAddress, "41234", "41235", 1)
 	live := testReviewAddress
-	s.ConfigureArchitectureReview(func() (string, bool, bool) { return live, true, true })
+	s.ConfigureArchitectureReview(func() (string, bool, bool) { return live, true, true }, nil)
 	body, seq := frame()
 	text := string(body)
 	if !strings.Contains(text, `"review":{"key":"`+reviewKey(testReviewAddress)+`","readOnly":true}`) {

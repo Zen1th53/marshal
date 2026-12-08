@@ -127,6 +127,12 @@ func TestReviewPageFrameAncestors(t *testing.T) {
 		}
 	}
 	// One bad entry is dropped; the good one stays.
+	bounds := frameReview(t, func() []string {
+		return []string{"http://localhost:0", "http://localhost:1", "http://127.0.0.1:65535", "http://127.0.0.1:65536"}
+	})
+	if w = serve(bounds, page); ancestorsOf(w) != "http://localhost:1 http://127.0.0.1:65535" {
+		t.Fatalf("port bounds: %q", ancestorsOf(w))
+	}
 	mixed := frameReview(t, func() []string { return []string{"*", "http://127.0.0.1:4321"} })
 	if w = serve(mixed, page); ancestorsOf(w) != "http://127.0.0.1:4321" {
 		t.Fatalf("mixed: %q", w.Header().Get("Content-Security-Policy"))
@@ -137,6 +143,34 @@ func TestReviewPageFrameAncestors(t *testing.T) {
 	})
 	if w = serve(many, page); ancestorsOf(w) != "'none'" || w.Header().Get("X-Frame-Options") != "DENY" {
 		t.Fatalf("five origins: %q", w.Header().Get("Content-Security-Policy"))
+	}
+}
+
+func TestReviewPostRequiresSameOriginFetchSiteWhenPresent(t *testing.T) {
+	const token = "fixture-security-token-long-enough"
+	r := frameReview(t, nil)
+	for _, tc := range []struct {
+		sites []string
+		want  int
+	}{
+		{nil, http.StatusBadRequest}, {[]string{"same-origin"}, http.StatusBadRequest},
+		{[]string{"same-site"}, http.StatusForbidden}, {[]string{"cross-site"}, http.StatusForbidden},
+		{[]string{"none"}, http.StatusForbidden}, {[]string{""}, http.StatusForbidden},
+		{[]string{"same-origin", "cross-site"}, http.StatusForbidden},
+	} {
+		// An allowed request reaches body validation. The empty body avoids
+		// mutating the fixture.
+		q := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:5555/api/review", nil)
+		q.Header.Set("Authorization", "Bearer "+token)
+		q.Header.Set("Origin", "http://127.0.0.1:5555")
+		for _, site := range tc.sites {
+			q.Header.Add("Sec-Fetch-Site", site)
+		}
+		w := httptest.NewRecorder()
+		r.Handler(token).ServeHTTP(w, q)
+		if w.Code != tc.want {
+			t.Fatalf("Sec-Fetch-Site %q: %d, want %d", tc.sites, w.Code, tc.want)
+		}
 	}
 }
 

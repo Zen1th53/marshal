@@ -7,7 +7,7 @@ const requests = [];
 const context = vm.createContext({
   crypto: require('node:crypto').webcrypto, Uint8Array, TextEncoder,
   auth: () => ({}),
-  fetch: (path, options) => { requests.push(JSON.parse(options.body)); return Promise.resolve({ok: true, json: () => Promise.resolve({status: 'preview'})}); },
+  boardFetch: (path, options) => { requests.push(JSON.parse(options.body)); return Promise.resolve({ok: true, json: () => Promise.resolve({status: 'preview'})}); },
   cap: s => { s = String(s || ''); return s.charAt(0).toUpperCase() + s.slice(1); },
   plural: (n, one, many) => n + ' ' + (n === 1 ? one : many || one + 's'),
 });

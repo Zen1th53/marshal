@@ -64,6 +64,7 @@ func (w *Workspace) watchExecutionClient(client control.Client) {
 		for ctx.Err() == nil {
 			sub, err := client.Subscribe(ctx, cursor)
 			if err != nil {
+				w.hostBoardDisconnected()
 				select {
 				case <-ctx.Done():
 					return
@@ -134,6 +135,7 @@ func (w *Workspace) watchExecutionClient(client control.Client) {
 
 			}
 			sub.Close()
+			w.hostBoardDisconnected()
 		}
 	})
 }

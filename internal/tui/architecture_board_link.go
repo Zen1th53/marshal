@@ -1,11 +1,16 @@
 package tui
 
 import (
+	"context"
 	"encoding/base64"
+	"errors"
+	"strings"
 	"sync"
 
 	"github.com/Zen1th53/marshal/internal/app"
 )
+
+const architectureHandoffFragment = "#architecture/r="
 
 // architectureBoardTarget opens the Architecture section on a fresh one-use
 // Board link. reviewURL is supplied for reviews owned by this workspace.
@@ -19,9 +24,26 @@ func (w *Workspace) architectureBoardTarget(reviewURL string) (string, error) {
 	}
 	if w.webBoardIsRemote() && reviewURL != "" {
 		// The host's Board cannot see a review this process owns.
-		return link + "#architecture/r=" + base64.RawURLEncoding.EncodeToString([]byte(reviewURL)), nil
+		return link + architectureHandoffFragment + base64.RawURLEncoding.EncodeToString([]byte(reviewURL)), nil
 	}
 	return link + "#architecture", nil
+}
+
+// An opener may include its arguments in an error. The hosted handoff is
+// only for the browser.
+func openArchitectureBoardTarget(ctx context.Context, open func(context.Context, string) error, target string) error {
+	err := open(ctx, target)
+	if err != nil && strings.Contains(target, architectureHandoffFragment) {
+		return errors.New("the browser could not open the hosted architecture review")
+	}
+	return err
+}
+
+func (w *Workspace) revokeBoardArchitectureReviews() {
+	if s := w.liveArchitectureReview(ownerGate{}); s != nil {
+		_ = s.Close()
+	}
+	w.closeWebTeamReview()
 }
 
 // webArchitectureReview reads the live review without creating a Marshal

@@ -53,7 +53,7 @@ async function architectureChoice() {
   vm.runInContext(script.slice(script.indexOf('  var armedStop'), script.indexOf('  function twoStep(')), context);
   vm.runInContext(script.slice(script.indexOf('  function act(body'), script.indexOf('  function send()')), context);
   for (const status of [409, 200]) {
-    context.fetch = async (path, options) => {
+    context.boardFetch = async (path, options) => {
       assert.equal(path, '/api/act');
       assert.equal(JSON.parse(options.body).choice, 'architecture.open');
       return { status, json: async () => ({ status: 'started', link: 'legacy-review-link' }) };

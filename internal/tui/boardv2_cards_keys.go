@@ -134,6 +134,10 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 				w.copyCardLink("")
 				return true
 			}
+			if w.webBoardIsRemote() {
+				w.memoryAnswer("Press a to open the hosted architecture review in your browser.", false)
+				return true
+			}
 			target, err := w.architectureBoardTarget(reviewURL)
 			if err != nil {
 				w.memoryAnswer("The review link could not be made: "+plainArchitectureError(err), true)

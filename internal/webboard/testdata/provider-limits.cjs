@@ -22,7 +22,7 @@ let actions = 0;
 const context = vm.createContext({
   auth: () => ({}),
   setText: (id, value) => { assert.equal(id, 'team-refresh-note'); refreshNote.textContent = value; },
-  fetch: async (url, opts) => {
+  boardFetch: async (url, opts) => {
     assert.equal(url, '/api/act');
     assert.equal(opts.body, '{"action":"refresh-limits"}');
     actions++;

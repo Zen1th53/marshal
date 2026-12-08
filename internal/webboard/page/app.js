@@ -19,7 +19,7 @@
   var tokenKey = "marshal-board-session";
   var linkSecret = null, token = null;
   try { linkSecret = new URLSearchParams(location.search).get("t"); } catch (e) { linkSecret = null; }
-  var reviewHandoff = linkSecret && /^#architecture\/r=([A-Za-z0-9_-]+)$/.exec(location.hash);
+  var reviewHandoff = linkSecret && location.hash.indexOf("#architecture/r=") === 0 ? location.hash : "";
   if (linkSecret) {
     try { history.replaceState(null, "", "/" + (reviewHandoff ? "#architecture" : location.hash)); } catch (e) { /* keep going */ }
   } else {
@@ -27,12 +27,26 @@
   }
   function auth() { return { "Authorization": "Bearer " + token }; }
 
+  function boardFetch(path, options) {
+    return fetch(path, options).then(function (r) {
+      if (r.status === 401) {
+        token = null;
+        arvHanded = "";
+        try { sessionStorage.removeItem(tokenKey); } catch (e) { /* in memory only */ }
+        disconnected("This link has expired: run /marshal web in the Board for a new one.");
+      }
+      return r;
+    });
+  }
+
   // spendLink trades the link for the API secret, then calls next. A link
   // already used is refused, and the page says so.
   function spendLink(next) {
     if (!linkSecret) { next(); return; }
     var opened = linkSecret;
     linkSecret = null;
+    var handoff = reviewHandoff;
+    reviewHandoff = "";
     fetch("/api/session", { method: "POST", headers: { "Authorization": "Bearer " + opened }, cache: "no-store", credentials: "omit" })
       .then(function (r) {
         return r.json().then(function (d) { return { ok: r.ok, d: d || {} }; });
@@ -41,10 +55,8 @@
         if (x.ok && x.d.session) {
           token = x.d.session;
           try { sessionStorage.setItem(tokenKey, token); } catch (e) { /* in memory only */ }
-          if (reviewHandoff) {
-            arvHanded = decodeReviewHandoff(reviewHandoff[1]);
-            reviewHandoff = null;
-          }
+          // The demo returns its fixed link secret without spending it.
+          if (token !== opened) arvHanded = decodeReviewHandoff(handoff);
           next();
           return;
         }
@@ -902,7 +914,8 @@
     setText("dr-id", id);
     show("dr-worker", false);
     if (!t && !pt) {
-      setText("dr-title", "");
+      setText("dr-title", id);
+      setText("dr-id", "");
       clear($("dr-state")).textContent = "This task is not on the Board now.";
       renderWorkControls(f, id, acts);
       return;
@@ -1681,13 +1694,20 @@
   document.addEventListener("click", function (event) {if (awPopup && awPopup.contains(event.target)) return; awClose(); awUnselect();});
 
   // ---- Architecture review frame -----------------------------------------------
-  var reviewAddress = /^http:\/\/127\.0\.0\.1:\d{2,5}\/\?token=[0-9a-f]{64}$/;
+  var reviewAddress = /^http:\/\/127\.0\.0\.1:(\d{2,5})\/\?token=[0-9a-f]{64}$/;
   var arvKey = "", arvAsking = null, arvSeen = new Set(), arvHanded = "";
 
-  function decodeReviewHandoff(encoded) {
+  function validReviewAddress(url) {
+    var match = typeof url === "string" && reviewAddress.exec(url);
+    return match && match[0] === url && Number(match[1]) >= 1 && Number(match[1]) <= 65535;
+  }
+
+  function decodeReviewHandoff(hash) {
+    var match = /^#architecture\/r=([A-Za-z0-9_-]+)$/.exec(hash);
+    if (!match) return "";
     try {
-      var url = atob(encoded.replace(/-/g, "+").replace(/_/g, "/"));
-      if (reviewAddress.test(url)) return url;
+      var url = atob(match[1].replace(/-/g, "+").replace(/_/g, "/"));
+      if (validReviewAddress(url)) return url;
     } catch (e) { /* malformed fragment */ }
     return "";
   }
@@ -1700,6 +1720,7 @@
   }
 
   function renderReview(f) {
+    if (downAt) return;
     var r = f.review;
     if (r) arvHanded = "";
     var key = r ? r.key : arvHanded ? "handed" : "";
@@ -1723,7 +1744,7 @@
     evGet("/api/architecture/review").then(function (x) {
       // The Board may have announced a different review during the request.
       if (arvAsking !== request || route.name !== "architecture") return;
-      if (!x.ok || !x.d || x.d.key !== key || typeof x.d.url !== "string" || !reviewAddress.test(x.d.url)) return;
+      if (!x.ok || !x.d || x.d.key !== key || !validReviewAddress(x.d.url)) return;
       arvKey = key;
       arvShow(x.d.url, x.d.readOnly ? "The accepted architecture, read only." : "Review, comment and accept here.");
     }).catch(function () { /* The next render can retry. */ }).finally(function () {
@@ -2713,7 +2734,7 @@
     var cap = token ? {token: token} : commandCapability(body);
     if (!cap) return Promise.reject(new Error("This action changed. Look it over and preview it again."));
     var headers = auth(); headers["Content-Type"] = "application/json";
-    return fetch("/api/act", {method: "POST", headers: headers, credentials: "omit", cache: "no-store",
+    return boardFetch("/api/act", {method: "POST", headers: headers, credentials: "omit", cache: "no-store",
       body: JSON.stringify(Object.assign({}, body, {token: cap.token}))}).then(function (r) {
       return r.json().then(function (result) { if (!r.ok) throw new Error(result.text || "The change was refused."); return result; });
     });
@@ -2728,7 +2749,7 @@
     });
   }
   function settingReceipt(body) {
-    return fetch("/api/act/receipts/" + body.requestId, {headers: auth(), credentials: "omit", cache: "no-store"}).then(function (r) {
+    return boardFetch("/api/act/receipts/" + body.requestId, {headers: auth(), credentials: "omit", cache: "no-store"}).then(function (r) {
       if (r.status === 404) return null;
       if (!r.ok) throw new Error("Reopen the Board to check this request.");
       return r.json();
@@ -2977,7 +2998,7 @@
   function refreshLimits(byHand) {
     var headers = auth(); headers["Content-Type"] = "application/json";
     if (byHand) setText("team-refresh-note", "Asking…");
-    return fetch("/api/act", {method: "POST", headers: headers, credentials: "omit", cache: "no-store",
+    return boardFetch("/api/act", {method: "POST", headers: headers, credentials: "omit", cache: "no-store",
       body: JSON.stringify({action: "refresh-limits"})}).then(function (r) {
       return r.json().then(function (res) {
         if (byHand) setText("team-refresh-note", res.text || (r.ok ? "Limits refresh requested." : "The refresh was refused."));
@@ -3005,7 +3026,7 @@
 
   // refresh reads the frame now, so the next click has a fresh token.
   function refresh() {
-    return fetch("/api/board", { headers: auth(), cache: "no-store", credentials: "omit" }).then(function (r) {
+    return boardFetch("/api/board", { headers: auth(), cache: "no-store", credentials: "omit" }).then(function (r) {
       if (!r.ok) return null;
       return r.text().then(onFrame);
     }).catch(function () { return null; });
@@ -3032,7 +3053,7 @@
     feedback("wait", (body.action === "say" ? "Sending…" : label + "…"));
     var h = auth();
     h["Content-Type"] = "application/json";
-    return fetch("/api/act", { method: "POST", headers: h, body: JSON.stringify(body), cache: "no-store", credentials: "omit" })
+    return boardFetch("/api/act", { method: "POST", headers: h, body: JSON.stringify(body), cache: "no-store", credentials: "omit" })
       .then(function (r) {
         return r.json().catch(function () { return { status: "refused", text: "The Board answered " + r.status + "." }; }).then(function (res) {
           return { code: r.status, res: res || {} };
@@ -3094,6 +3115,9 @@
 
   function disconnected(why) {
     if (!downAt) downAt = performance.now();
+    arvKey = "";
+    arvAsking = null;
+    arvShow("", "");
     var o = $("offline");
     o.hidden = false;
     o.textContent = "Disconnected from the Marshal Board. " + why + (lastOK ? " What you see is from " + pad(lastOK.getHours()) + ":" + pad(lastOK.getMinutes()) + ":" + pad(lastOK.getSeconds()) + "." : "");
@@ -3101,6 +3125,7 @@
   }
 
   function onFrame(data) {
+    if (!token) return;
     var f;
     try { f = JSON.parse(data); } catch (e) { return; }
     if (!f || f.v !== 1) { disconnected("This page does not read this Board's format; reload it."); return; }
@@ -3144,11 +3169,9 @@
     }
     var opts = { headers: auth(), cache: "no-store", credentials: "omit" };
     if (ctrl) opts.signal = ctrl.signal;
-    fetch("/api/events", opts).then(function (r) {
+    boardFetch("/api/events", opts).then(function (r) {
       if (r.status === 401) {
-        // The Board closed or restarted: the link it prints now is new.
         ended = true;
-        disconnected("This link has expired: run /marshal web in the Board for a new one.");
         return;
       }
       if (!r.ok || !r.body) { again("The Board answered " + r.status + "."); return; }
@@ -3178,7 +3201,7 @@
   // Everything below is drawn with textContent; the ids are opaque and are
   // sent back as the server gave them.
   function evGet(path) {
-    return fetch(path, { headers: auth(), cache: "no-store", credentials: "omit" }).then(function (r) {
+    return boardFetch(path, { headers: auth(), cache: "no-store", credentials: "omit" }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (d) { return { ok: r.ok, code: r.status, d: d || {} }; });
     });
   }
