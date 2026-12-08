@@ -16,31 +16,6 @@ const maxDataBytes = 64 * 1024
 // Sequence is the store-assigned, strictly increasing event position.
 type Sequence uint64
 
-// LifecycleState is the explicit state of an event through the durable
-// delivery pipeline. State is not inferred from field presence.
-type LifecycleState string
-
-const (
-	StateProduced        LifecycleState = "produced"
-	StateValidated       LifecycleState = "validated"
-	StateDurablyAppended LifecycleState = "durably_appended"
-	StatePublished       LifecycleState = "published"
-	StateConsumed        LifecycleState = "consumed"
-)
-
-// ValidateTransition enforces the only legal forward lifecycle edges.
-func ValidateTransition(source, target LifecycleState) error {
-	switch {
-	case source == StateProduced && target == StateValidated,
-		source == StateValidated && target == StateDurablyAppended,
-		source == StateDurablyAppended && target == StatePublished,
-		source == StatePublished && target == StateConsumed:
-		return nil
-	default:
-		return ErrEventIllegalTransition
-	}
-}
-
 // EventType is a closed, provider-neutral lifecycle vocabulary.
 type EventType string
 

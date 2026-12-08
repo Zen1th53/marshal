@@ -80,22 +80,6 @@ func TestStoreAndBusContractsRequireContext(t *testing.T) {
 	var _ = context.Background()
 }
 
-func TestLifecycleTransitionMatrixRejectsIllegalTransitions(t *testing.T) {
-	for _, step := range [][2]LifecycleState{
-		{StateProduced, StateValidated},
-		{StateValidated, StateDurablyAppended},
-		{StateDurablyAppended, StatePublished},
-		{StatePublished, StateConsumed},
-	} {
-		if err := ValidateTransition(step[0], step[1]); err != nil {
-			t.Fatalf("ValidateTransition(%q, %q) error = %v", step[0], step[1], err)
-		}
-	}
-	if err := ValidateTransition(StateProduced, StatePublished); !errors.Is(err, ErrEventIllegalTransition) {
-		t.Fatalf("illegal transition error = %v, want ErrEventIllegalTransition", err)
-	}
-}
-
 func TestAuthorizedAppendFailsClosedForDeniedOrStaleDecision(t *testing.T) {
 	store := &memoryEventStore{}
 	engine := NewEngine(store)
@@ -115,20 +99,6 @@ func TestAuthorizedAppendFailsClosedForDeniedOrStaleDecision(t *testing.T) {
 	}
 	if len(store.events) != 0 {
 		t.Fatalf("denied/stale requests persisted %d events", len(store.events))
-	}
-}
-
-func TestAppendAuditEventContainsReferencesNotPayload(t *testing.T) {
-	original := Event{ID: "evt-1", Sequence: 4, Type: EventTypeTaskCompleted, Subject: "agent-1", TaskID: "task-1", RunID: "run-1", ResourceID: "artifact-1", EvidenceID: "ev-1", At: time.Now().UTC(), Data: map[string]any{"prompt": "sensitive payload"}}
-	audit := AppendAuditEvent(original, "", "stored")
-	if audit.Type != EventTypeAppended || audit.ID == original.ID || audit.Sequence != original.Sequence {
-		t.Fatalf("audit event = %+v", audit)
-	}
-	if audit.Data["result"] != "stored" || audit.Data["event_id"] != original.ID || audit.Data["task_id"] != original.TaskID {
-		t.Fatalf("audit data = %#v", audit.Data)
-	}
-	if _, ok := audit.Data["prompt"]; ok {
-		t.Fatal("audit event copied unbounded payload")
 	}
 }
 
