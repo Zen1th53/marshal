@@ -118,12 +118,3 @@ func (r *ULTRARouter) Route(ctx context.Context, req model.ULTRARouteRequest) (m
 	}
 	return plan, nil
 }
-
-func contains(slice []string, val string) bool {
-	for _, item := range slice {
-		if item == val {
-			return true
-		}
-	}
-	return false
-}
