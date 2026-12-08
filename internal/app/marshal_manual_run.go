@@ -291,7 +291,7 @@ func (r *Runtime) ManualRunStage(ctx context.Context, s *MarshalService, runID s
 				// A turn that failed before changing the run leaves its hand-in
 				// available. Keep errors from a concurrent or partial write visible.
 				if _, currentRev, readErr := s.load(ctx, runID); readErr == nil && currentRev == rev {
-					reason := boundedRedacted(err.Error(), 500)
+					reason := manualBuildText(err.Error(), 500)
 					if errors.Is(err, ErrMarshalTurnTimeout) {
 						reason = "the reviewer timed out"
 					}

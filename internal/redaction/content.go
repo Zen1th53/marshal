@@ -9,12 +9,16 @@ import (
 )
 
 var (
-	bearerPattern         = regexp.MustCompile(`(?i)\bBearer\s+[a-zA-Z0-9_\-\.=]{10,}`)
-	skPattern             = regexp.MustCompile(`(?i)\bsk-(?:proj-|ant-)?[a-zA-Z0-9_-]{16,}\b`)
-	githubTokenPattern    = regexp.MustCompile(`(?i)\b(?:gh[pousr]|github_pat)_[0-9a-zA-Z_]{16,255}\b`)
-	awsKeyPattern         = regexp.MustCompile(`(?i)\b(?:AKIA|ABIA|ACCA|ASIA|AKIA0)[0-9A-Z]{15,}\b`)
-	slackTokenPattern     = regexp.MustCompile(`(?i)\bxox[baprs]-[0-9a-zA-Z-]{10,}\b`)
-	privateKeyPattern     = regexp.MustCompile(`(?i)-----BEGIN(?: [A-Z0-9_-]+)? PRIVATE KEY-----`)
+	bearerPattern      = regexp.MustCompile(`(?i)\bBearer\s+[a-zA-Z0-9_\-\.=]{10,}`)
+	skPattern          = regexp.MustCompile(`(?i)\bsk-(?:proj-|ant-)?[a-zA-Z0-9_-]{16,}\b`)
+	githubTokenPattern = regexp.MustCompile(`(?i)\b(?:gh[pousr]|github_pat)_[0-9a-zA-Z_]{16,255}\b`)
+	awsKeyPattern      = regexp.MustCompile(`(?i)\b(?:AKIA|ABIA|ACCA|ASIA|AKIA0)[0-9A-Z]{15,}\b`)
+	slackTokenPattern  = regexp.MustCompile(`(?i)\bxox[baprs]-[0-9a-zA-Z-]{10,}\b`)
+	privateKeyPattern  = regexp.MustCompile(`(?i)-----BEGIN(?: [A-Z0-9_-]+)? PRIVATE KEY-----`)
+	// A private-key block is the BEGIN line plus the key text after it; see
+	// redactPrivateKeyBlocks.
+	privateKeyEndPattern  = regexp.MustCompile(`(?i)-----END(?: [A-Z0-9_-]+)? PRIVATE KEY-----`)
+	privateKeyTailPattern = regexp.MustCompile(`\A(?:(?:\s|\\[nr])*[A-Za-z0-9+/=]{16,})*`)
 	passwordPattern       = regexp.MustCompile(`(?i)(?:^|[^a-zA-Z0-9_-])(?:password|passwd)\s*[:=]\s*["']?([^"'\s]+)["']?`)
 	netrcPattern          = regexp.MustCompile(`(?i)\b(?:machine\s+\S+|default)[\s\S]{0,100}?\bpassword\s+\S+`)
 	credentialFilePattern = regexp.MustCompile(`(?i)(\[(?:default|[a-zA-Z0-9_.-]+)\][\s\S]{0,200}?(?:aws_access_key_id|aws_secret_access_key)\s*=|\baws_secret_access_key\s*=\s*\S+|\boauth_token:\s*["']?[a-zA-Z0-9_]{16,}|\bhttps?:\/\/[^:\s]+:[^@\s]+@)`)
@@ -209,7 +213,7 @@ func RedactContent(input string, knownSecrets []string) string {
 		input = string(b)
 	}
 
-	input = privateKeyPattern.ReplaceAllString(input, "[REDACTED PRIVATE KEY]")
+	input = redactPrivateKeyBlocks(input, "[REDACTED PRIVATE KEY]")
 	input = netrcPattern.ReplaceAllString(input, "[REDACTED NETRC]")
 	input = credentialFilePattern.ReplaceAllString(input, "[REDACTED CREDENTIALS]")
 	input = bearerPattern.ReplaceAllStringFunc(input, func(m string) string {
@@ -240,7 +244,8 @@ const Marker = "[REDACTED secret]"
 // still recognizes afterwards is redacted further by the caller, line by line;
 // see security.Firewall.Redact.
 func RedactAll(input string) string {
-	for _, p := range []*regexp.Regexp{privateKeyPattern, netrcPattern, credentialFilePattern, skPattern, githubTokenPattern, awsKeyPattern, slackTokenPattern, googleApiKeyPattern, dbConnStringPattern, jwtPattern, sessionCookiePattern, oauthTokenPattern} {
+	input = redactPrivateKeyBlocks(input, Marker)
+	for _, p := range []*regexp.Regexp{netrcPattern, credentialFilePattern, skPattern, githubTokenPattern, awsKeyPattern, slackTokenPattern, googleApiKeyPattern, dbConnStringPattern, jwtPattern, sessionCookiePattern, oauthTokenPattern} {
 		input = p.ReplaceAllString(input, Marker)
 	}
 	input = authorizationPattern.ReplaceAllStringFunc(input, func(m string) string {
@@ -271,4 +276,60 @@ func RedactAll(input string) string {
 	assignment(keyPattern, 2, nil)
 	assignment(genericKeyPattern, 2, func(m []string) bool { return len(m) < 3 || isIdentifierName(m[1]) || !isHighEntropyToken(m[2]) })
 	return input
+}
+
+// isPrivateKeyText reports whether c can occur in a PEM body: base64,
+// whitespace, a backslash (an escaped newline), and the header characters.
+func isPrivateKeyText(c byte) bool {
+	switch {
+	case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+		return true
+	}
+	switch c {
+	case '+', '/', '=', ':', ',', '-', '\\', ' ', '\t', '\n', '\f', '\r':
+		return true
+	}
+	return false
+}
+
+// redactPrivateKeyBlocks replaces each private-key BEGIN line together with
+// its key body. The body ends at the first END line when only key text lies
+// between the two, so a BEGIN line mentioned in prose never swallows the text
+// up to a later END line. With no such END line (a truncated reply) only the
+// runs of 16 or more base64 characters after the BEGIN line go, so ordinary
+// words stay. It is a single pass: one regular expression with a lazy body
+// rescans the rest of the text for every BEGIN line and is quadratic.
+func redactPrivateKeyBlocks(input, replacement string) string {
+	begins := privateKeyPattern.FindAllStringIndex(input, -1)
+	if len(begins) == 0 {
+		return input
+	}
+	ends := privateKeyEndPattern.FindAllStringIndex(input, -1)
+	var out strings.Builder
+	pos, k, run := 0, 0, -1
+	for _, b := range begins {
+		if b[0] < pos {
+			continue
+		}
+		for k < len(ends) && ends[k][0] < b[1] {
+			k++
+		}
+		if run < b[1] {
+			run = b[1]
+			for run < len(input) && isPrivateKeyText(input[run]) {
+				run++
+			}
+		}
+		end := b[1]
+		if k < len(ends) && ends[k][0] <= run {
+			end = ends[k][1]
+		} else {
+			end += len(privateKeyTailPattern.FindString(input[b[1]:]))
+		}
+		out.WriteString(input[pos:b[0]])
+		out.WriteString(replacement)
+		pos = end
+	}
+	out.WriteString(input[pos:])
+	return out.String()
 }

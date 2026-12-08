@@ -187,6 +187,22 @@ func TestManualReviewFailureKeepsHandInMergeable(t *testing.T) {
 	}
 }
 
+func TestManualReviewSkipReasonDropsFormatCharsAndTokens(t *testing.T) {
+	manualReviewStub(t)
+	ctx, r, service, result := manualOrderFixture(t, func() bool { return true })
+	if _, err := manualStageAt(t, ctx, r, service, result.RunID, "build", result.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	token := "ghp_" + strings.Repeat("a", 20)
+	service.CrossReview = func(context.Context, marshal.Task, marshal.HandIn, marshal.Control) (marshal.Review, string, error) {
+		return marshal.Review{}, "codex", errors.New("reviewer failed \u202e " + token + " end")
+	}
+	reply, err := manualStageAt(t, ctx, r, service, result.RunID, "review", result.TaskID)
+	if err != nil || !strings.Contains(reply, "was skipped") || strings.Contains(reply, "\u202e") || strings.Contains(reply, token) {
+		t.Fatalf("review reply = %q, %v", reply, err)
+	}
+}
+
 // Outside a standalone Manual stage the same review turn still needs the
 // accepted project contract.
 func TestRequiredReviewTurnStillNeedsContractOutsideManualStage(t *testing.T) {
