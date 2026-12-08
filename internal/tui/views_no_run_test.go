@@ -92,7 +92,7 @@ func TestViewFooterWithoutRunOffersOnlyWorkingKeys(t *testing.T) {
 		c.open(false)
 		line, _ := c.v.footerSpans(160)
 		got := StripANSI(line)
-		if !strings.HasPrefix(got, " esc board  s say") {
+		if !strings.HasPrefix(got, " esc board   s say") {
 			t.Errorf("%s: footer does not lead with esc board, s say: %q", c.name, got)
 		}
 		if strings.Contains(got, c.absent) {

@@ -263,6 +263,53 @@ func (v boardVisual) bold(s string) string {
 // replaces the literal white, so it reads on any background.
 func (v boardVisual) strong(s string) string { return v.bold(s) }
 
+// boxInset is the blank cells kept at the left of a floating box, so it
+// never touches the pane divider.
+func boxInset(w int) int {
+	if w >= 12 {
+		return 1
+	}
+	return 0
+}
+
+// box is a floating box w cells wide and h rows high: faint rounded lines,
+// the title strong in the top line, the hint dim in the bottom line. body
+// fills it from the top; foot stands on the rows just above the bottom
+// line. A blank cell is kept at the left (boxInset), and the glyphs fall
+// back to ASCII in a theme without Unicode.
+func (v boardVisual) box(title string, body, foot []string, hint string, w, h int) []string {
+	th := v.theme
+	if th == nil {
+		th = NewTheme(ThemeDefault, true, true)
+	}
+	in := boxInset(w)
+	pad := strings.Repeat(" ", in)
+	bw := w - in
+	inner := max(1, bw-4)
+	vert := v.fg("faint", th.BoxVert)
+	row := func(s string) string { return pad + vert + " " + PadCell(s, inner) + " " + vert }
+	title = Truncate(title, max(0, bw-4))
+	hint = Truncate(hint, max(0, bw-6))
+	out := []string{pad + v.fg("faint", th.BoxTopLeft+th.BoxHoriz) + v.strong(title) + v.fg("faint", strings.Repeat(th.BoxHoriz, max(0, bw-3-VisibleLen(title)))+th.BoxTopRight)}
+	for _, l := range body {
+		out = append(out, row(l))
+	}
+	for len(out) < h-1-len(foot) {
+		out = append(out, row(""))
+	}
+	for _, l := range foot {
+		out = append(out, row(l))
+	}
+	out = append(out, pad+v.fg("faint", th.BoxBottomLeft+th.BoxHoriz)+v.fg("dim", " "+hint+" ")+v.fg("faint", strings.Repeat(th.BoxHoriz, max(0, bw-5-VisibleLen(hint)))+th.BoxBottomRight))
+	for i := range out {
+		out[i] = PadCell(out[i], w)
+	}
+	if !v.unicode() {
+		out = hostASCII(boardASCIIGlyphs(out), w)
+	}
+	return out
+}
+
 // rule is a quiet line of w cells: faint "─", or "-" without Unicode.
 func (v boardVisual) rule(w int) string {
 	if w <= 0 {
@@ -365,12 +412,12 @@ func (v boardVisual) title(name, summary string, focused bool, w int) string {
 	if focused {
 		head = "> " + head
 	}
-	return PadCell(v.bold(v.fg(func() string {
-		if focused {
-			return "accent"
-		}
-		return "white"
-	}(), head))+" "+v.fg("dim", summary), w)
+	if focused {
+		head = v.bold(v.fg("accent", head))
+	} else {
+		head = v.strong(head)
+	}
+	return PadCell(head+"  "+v.fg("dim", summary), w)
 }
 func (v boardVisual) render(p layout.Pane) []string {
 	lines := v.renderLines(p)
@@ -477,6 +524,80 @@ func spansOf(parts []headerPart, sep string, start int) []headerSpan {
 	return out
 }
 
+// headerRight reports whether the header part stands at the right edge: the
+// run's state, its counts and the clock. The brand, the run and the mode
+// stand at the left.
+func headerRight(name string) bool {
+	switch name {
+	case "state", "done", "budget", "inbox", "clock":
+		return true
+	}
+	return false
+}
+
+// placeHeader writes the kept parts as one calm line: the left parts from
+// the first column, the right parts ending one cell before the edge, and
+// where each landed, for the mouse. The parts were fitted to w-1 cells, so a
+// gap of at least three cells separates the two sides.
+func (v boardVisual) placeHeader(kept []headerPart, w int) (string, []headerSpan) {
+	var left, right []headerPart
+	for _, p := range kept {
+		if headerRight(p.name) {
+			right = append(right, p)
+		} else {
+			left = append(left, p)
+		}
+	}
+	sep := v.fg("dim", " · ")
+	l, r := joinHeader(left, sep), joinHeader(right, sep)
+	lw, rw := VisibleLen(l), VisibleLen(r)
+	rx := max(1+lw+3, w-1-rw)
+	if len(right) == 0 {
+		rx = 1 + lw
+	}
+	line := " " + l + strings.Repeat(" ", max(0, rx-1-lw)) + r
+	spans := spansOf(left, " · ", 1)
+	spans = append(spans, spansOf(right, " · ", rx)...)
+	return PadCell(line, w), spans
+}
+
+// stateMark is the run state's glyph for the header: ● while it works, ◆
+// when only the owner can act, ‖ paused, ✕ stopped, ◐ reviewing, ✓ done, ▲
+// when no worker runs though it should.
+func (v boardVisual) stateMark(phase runPhase) string {
+	pick := func(u, a string) string {
+		if v.unicode() {
+			return u
+		}
+		return a
+	}
+	switch phase {
+	case phaseUserPaused:
+		return pick("‖", "=")
+	case phaseStopped:
+		return pick("✕", "x")
+	case phaseWaiting:
+		return pick("◆", ">")
+	case phaseReviewing:
+		return pick("◐", "~")
+	case phaseDone:
+		return pick("✓", "v")
+	case phaseNotRunning:
+		return pick("▲", "!")
+	}
+	return pick("●", "*")
+}
+
+// headerState is the run's state with its glyph: "● running". short leaves
+// out the reason after ": ".
+func (v boardVisual) headerState(short bool) string {
+	phase, word, color := v.runWord()
+	if short {
+		word, _, _ = strings.Cut(word, ": ")
+	}
+	return v.fg(color, v.stateMark(phase)+" ") + v.bold(v.fg(color, word))
+}
+
 // headerLine is header with where each part landed, for the mouse.
 func (v boardVisual) headerLine(w int) (string, []headerSpan) {
 	b := v.board
@@ -486,13 +607,13 @@ func (v boardVisual) headerLine(w int) (string, []headerSpan) {
 	} else {
 		title = fmt.Sprintf("%q", title)
 	}
-	brand := v.bold(v.fg("white", "Marshal"))
+	brand := v.bold(v.fg("accent", "MARSHAL"))
 	full := brand
 	if v.edition != "" && v.edition != "Marshal" {
 		full += " " + v.fg("verify", v.edition)
 	}
-	run := v.fg("accent", Truncate(title, 40))
-	shortRun := v.fg("accent", Truncate(title, 16))
+	run := Truncate(title, 40)
+	shortRun := Truncate(title, 16)
 	parts := []headerPart{
 		{"brand", full, brand},
 	}
@@ -501,23 +622,30 @@ func (v boardVisual) headerLine(w int) (string, []headerSpan) {
 	}
 	parts = append(parts, []headerPart{
 		{"run", run, shortRun},
-		{"state", v.stateChip(), v.stateChipShort()},
-		{"done", v.fg("waiting", fmt.Sprint(b.Run.Done)) + v.fg("dim", fmt.Sprintf("/%d done", b.Run.Total)), v.fg("waiting", fmt.Sprint(b.Run.Done)) + v.fg("dim", fmt.Sprintf("/%d", b.Run.Total))},
+		{"state", v.headerState(false), v.headerState(true)},
+		{"done", v.strong(fmt.Sprint(b.Run.Done)) + v.fg("dim", fmt.Sprintf("/%d done", b.Run.Total)), v.strong(fmt.Sprint(b.Run.Done)) + v.fg("dim", fmt.Sprintf("/%d", b.Run.Total))},
 	}...)
 	if budget, ok := v.budgetHeaderPart(); ok {
 		parts = append(parts, budget)
 	}
-	inboxColor := "merged"
-	if v.inboxCount() > 0 {
-		inboxColor = "failed"
-	}
-	parts = append(parts, headerPart{"inbox", v.fg("dim", "inbox ") + v.fg(inboxColor, fmt.Sprint(v.inboxCount())), ""})
+	parts = append(parts, v.inboxHeaderPart())
 	parts = append(parts, headerPart{"clock", v.fg("dim", v.now.Format("15:04:05")), ""})
 	if w <= 100 {
-		return v.narrowHeader(w, brand, full, run, shortRun, inboxColor)
+		return v.narrowHeader(w, brand, full, run, shortRun)
 	}
-	kept := fitHeaderParts(parts, w, v.fg("faint", " · "))
-	return v.bg("band", PadCell(" "+joinHeader(kept, v.fg("faint", " · ")), w)), spansOf(kept, " · ", 1)
+	kept := fitHeaderParts(parts, w-1, v.fg("dim", " · "))
+	return v.placeHeader(kept, w)
+}
+
+// inboxHeaderPart is the inbox count: orange while something waits for the
+// owner, dim at zero.
+func (v boardVisual) inboxHeaderPart() headerPart {
+	color := "dim"
+	if v.inboxCount() > 0 {
+		color = "needs"
+	}
+	n := fmt.Sprint(v.inboxCount())
+	return headerPart{"inbox", v.fg("dim", "inbox ") + v.fg(color, n), v.fg(color, "⚑"+n)}
 }
 
 // narrowHeaderSteps is how a header of 100 columns or fewer gives way, as
@@ -529,25 +657,25 @@ var narrowHeaderSteps = []string{"-brand", "-inbox", "-state", "budget", "done",
 // narrowHeader is the header at 100 columns or fewer (owner decision
 // 2026-11-06, mockups 05 and 06). It keeps the run, its state and the done
 // count visible. The provider limits and host vitals are on the vitals row.
-func (v boardVisual) narrowHeader(w int, brand, full, run, shortRun, inboxColor string) (string, []headerSpan) {
+func (v boardVisual) narrowHeader(w int, brand, full, run, shortRun string) (string, []headerSpan) {
 	b := v.board
+	inbox := v.inboxHeaderPart()
 	parts := []headerPart{
 		{"brand", full, brand},
 		{"run", run, shortRun},
-		{"state", v.stateChip(), v.stateChipShort()},
-		{"done", v.fg("waiting", fmt.Sprint(b.Run.Done)) + v.fg("dim", fmt.Sprintf("/%d", b.Run.Total)), ""},
+		{"state", v.headerState(false), v.headerState(true)},
+		{"done", v.strong(fmt.Sprint(b.Run.Done)) + v.fg("dim", fmt.Sprintf("/%d", b.Run.Total)), ""},
 	}
 	if budget, ok := v.budgetHeaderPart(); ok {
 		budget.text = budget.short
 		parts = append(parts, budget)
 	}
-	parts = append(parts, headerPart{"inbox", v.fg("dim", "inbox ") + v.fg(inboxColor, fmt.Sprint(v.inboxCount())), v.fg(inboxColor, "⚑"+fmt.Sprint(v.inboxCount()))})
 	if w <= 80 {
-		parts[len(parts)-1].text = parts[len(parts)-1].short
+		inbox.text = inbox.short
 	}
-	sep := v.fg("faint", " · ")
-	kept := fitHeaderPartsBy(parts, w, sep, narrowHeaderSteps)
-	return v.bg("band", PadCell(" "+joinHeader(kept, sep), w)), spansOf(kept, " · ", 1)
+	parts = append(parts, inbox)
+	kept := fitHeaderPartsBy(parts, w-1, v.fg("dim", " · "), narrowHeaderSteps)
+	return v.placeHeader(kept, w)
 }
 
 func (v boardVisual) budgetHeaderPart() (headerPart, bool) {
@@ -618,7 +746,7 @@ func (v boardVisual) footerSpans(w int) (string, []footerSpan) {
 		if v.theme == nil || v.theme.Unicode {
 			dash = "—"
 		}
-		return v.fg("white", PadCell(" keys go to the chat "+dash+" F11 for the Board", w)), nil
+		return v.strong(PadCell(" keys go to the chat "+dash+" F11 for the Board", w)), nil
 	}
 	type item = hintItem
 	var items []item
@@ -628,7 +756,7 @@ func (v boardVisual) footerSpans(w int) (string, []footerSpan) {
 		}
 	}
 	chip := func(it item) string {
-		return v.bg("rule", v.fg("white", it.key)) + " " + v.fg("dim", it.hint)
+		return v.strong(it.key) + " " + v.fg("dim", it.hint)
 	}
 	width := func(it item) int { return VisibleLen(it.key) + 1 + VisibleLen(it.hint) }
 	if v.status != "" {
@@ -645,7 +773,7 @@ func (v boardVisual) footerSpans(w int) (string, []footerSpan) {
 			for i, it := range side {
 				n += width(it)
 				if i > 0 {
-					n += 2
+					n += hintGap
 				}
 			}
 			if 1+VisibleLen(v.status)+3+n+1 <= w {
@@ -660,7 +788,7 @@ func (v boardVisual) footerSpans(w int) (string, []footerSpan) {
 		for i, it := range side {
 			n += width(it)
 			if i > 0 {
-				n += 2
+				n += hintGap
 			}
 		}
 		x := w - 1 - n
@@ -668,8 +796,8 @@ func (v boardVisual) footerSpans(w int) (string, []footerSpan) {
 		var spans []footerSpan
 		for i, it := range side {
 			if i > 0 {
-				s += "  "
-				x += 2
+				s += strings.Repeat(" ", hintGap)
+				x += hintGap
 			}
 			spans = append(spans, footerSpan{x0: x, x1: x + width(it), id: it.id})
 			s += chip(it)
@@ -686,12 +814,12 @@ func (v boardVisual) footerSpans(w int) (string, []footerSpan) {
 	items = fitHints(items, VisibleLen(" "+s), w)
 	var spans []footerSpan
 	for _, it := range items {
-		if VisibleLen(" "+s)+width(it)+2 > w {
+		if VisibleLen(" "+s)+width(it)+hintGap > w {
 			break
 		}
 		x := 1 + VisibleLen(s)
 		spans = append(spans, footerSpan{x0: x, x1: x + width(it), id: it.id})
-		s += chip(it) + "  "
+		s += chip(it) + strings.Repeat(" ", hintGap)
 	}
 	return PadCell(" "+s, w), spans
 }
@@ -771,4 +899,15 @@ func (v boardVisual) inboxCount() int {
 // "what next?".
 func (v boardVisual) cardCount() int {
 	return v.guardCount() + v.askCount() + v.reqCount() + v.changeCount() + v.nextCount()
+}
+
+// viewGutter is the body rect of a view (Host, Memory, Providers, Verify,
+// Security, Plan) with the one-cell left gutter the Board's pages keep.
+func viewGutter(r layout.Rect) layout.Rect {
+	if r.W < 2 {
+		return r
+	}
+	r.X++
+	r.W--
+	return r
 }

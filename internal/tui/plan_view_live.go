@@ -333,7 +333,7 @@ func paintBodyView(l layout.Layout, th *Theme, v boardVisual, id layout.PaneID, 
 			hl.Panes = append(hl.Panes, p)
 		}
 	}
-	hl.Panes = append(hl.Panes, layout.Pane{ID: id, Rect: l.Body, Density: layout.Full})
+	hl.Panes = append(hl.Panes, layout.Pane{ID: id, Rect: viewGutter(l.Body), Density: layout.Full})
 	return paintBoard(hl, th, func(p layout.Pane) []string {
 		if p.ID == id {
 			return body(p.Rect.W, p.Rect.H)

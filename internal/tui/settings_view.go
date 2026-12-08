@@ -95,7 +95,7 @@ func userSettingUsage(key string) (string, bool) {
 		if r.Key == key {
 			values := "on|off"
 			if key == "display-theme" {
-				values = "default|monochrome|high-contrast|no-color"
+				values = "default|light|monochrome|high-contrast|no-color"
 			}
 			if key == settingscatalog.CrashReportsKey {
 				values = strings.Join(settingscatalog.CrashReportsValues, "|")

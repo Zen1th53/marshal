@@ -66,10 +66,10 @@ func TestVitalsLineWidths(t *testing.T) {
 		w    int
 		want string
 	}{
-		{160, " ✳ claude ▓▓░ wk 58% left ·4d · updated 5m ago · ⬡ codex ▓▓▓ 5h 88% left ·4h · updated 1m ago · ◆ ? · ● ?" + strings.Repeat(" ", 7) + right},
-		{120, " ✳ claude ▓▓░ 58% left · 5m ago · ⬡ codex ▓▓▓ 88% left · 1m ago · ◆ ? · ● ?    cpu 23% · ram 48% · disk 71% · 3 running "},
-		{100, " ✳ claude ▓▓░ 58% left · 5m ago · ⬡ 88% left · ◆ ? · ● ?   cpu 23% · ram 48% · disk 71% · 3 running "},
-		{80, " ✳ 58% left · ⬡ 88% left · ◆ ? · ● ?" + strings.Repeat(" ", 3) + "cpu 23% · ram 48% · disk 71% · 3 running "},
+		{160, " ✳ claude ▓▓░ wk 58% left ·4d · updated 5m ago · ⬡ codex ▓▓▓ 5h 88% left ·4h · updated 1m ago · ◆ — · ● —" + strings.Repeat(" ", 7) + right},
+		{120, " ✳ claude ▓▓░ 58% left · 5m ago · ⬡ codex ▓▓▓ 88% left · 1m ago · ◆ — · ● —    cpu 23% · ram 48% · disk 71% · 3 running "},
+		{100, " ✳ claude ▓▓░ 58% left · 5m ago · ⬡ 88% left · ◆ — · ● —   cpu 23% · ram 48% · disk 71% · 3 running "},
+		{80, " ✳ 58% left · ⬡ 88% left · ◆ — · ● —" + strings.Repeat(" ", 3) + "cpu 23% · ram 48% · disk 71% · 3 running "},
 		{56, " ✳ 58% left · ⬡ 88% left" + strings.Repeat(" ", 6) + "cpu 23% · ram 48% · 3 run "},
 	} {
 		line, _ := v.vitalsLine(tc.w)
@@ -86,7 +86,7 @@ func TestVitalsLineWidths(t *testing.T) {
 		line, _ := v.vitalsLine(w)
 		plain := StripANSI(line)
 		full := strings.Count(plain, "limit unknown") + strings.Count(plain, "Limits not exposed by opencode")
-		short := strings.Count(plain, "◆ ?") + strings.Count(plain, "● ?")
+		short := strings.Count(plain, "◆ —") + strings.Count(plain, "● —")
 		if !(full == 2 && short == 0 || full == 0 && short == 2 || full == 0 && short == 0) {
 			t.Fatalf("w=%d: unreadable limits read differently: %q", w, plain)
 		}

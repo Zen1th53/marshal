@@ -111,7 +111,7 @@ var boardKeymap = []boardKey{
 	}, Why: reason("No card waits for you.")},
 	{Group: "HOME", Keys: "r", What: "run: stages, lanes, tasks, Activity", Press: pressRune('r'), Class: KeyOpen, ID: "home.run", Hint: "run", When: homeShown, Why: reason("Leave the view first: Esc.")},
 	{Group: "HOME", Keys: "i", What: "inbox: everything waiting for you", Press: pressRune('i'), Class: KeyOpen, ID: "home.inbox", Hint: "inbox", When: homeShown, Why: reason("Leave the view first: Esc.")},
-	{Group: "HOME", Keys: "c", What: "readiness: checks, providers, limits", Press: pressRune('c'), Class: KeyOpen, ID: "home.ready", Hint: "checks", When: homeShown, Why: reason("Leave the view first: Esc.")},
+	{Group: "HOME", Keys: "c", What: "readiness: checks, providers, limits", Press: pressRune('c'), Class: KeyOpen, ID: "home.ready", Hint: "readiness", When: homeShown, Why: reason("Leave the view first: Esc.")},
 	{Group: "HOME", Keys: "e", What: "requirements: edit a line", Press: pressRune('e'), Class: KeyOpen, ID: "home.reqedit", When: func(w *Workspace) bool { return w.currentReq() != nil }, Why: reason("No requirements wait for you.")},
 	{Group: "HOME", Keys: "q", What: "quit; asks first while work runs", Press: pressRune('q'), Class: KeyConfirm, ID: "home.quit", Hint: "quit"},
 	{Group: "HOME", Keys: "Esc", What: "close a view, help", Class: KeyOpen, ID: "board.close", Hint: "esc", When: func(w *Workspace) bool { return w.anyBodyView() || w.boardHelp.Load() }, Why: reason("Nothing is open to close.")},
@@ -491,7 +491,7 @@ func (v boardVisual) boardHelpRows(w int) [][]helpLine {
 		}
 		if k.Group != group {
 			group = k.Group
-			groups = append(groups, []helpLine{{text: v.bold(v.fg("accent", k.Group))}})
+			groups = append(groups, []helpLine{{text: v.strong(k.Group)}})
 		}
 		g := &groups[len(groups)-1]
 		// A key that opens a view, sends a key or runs a command is clickable
@@ -504,11 +504,11 @@ func (v boardVisual) boardHelpRows(w int) [][]helpLine {
 		}
 		// PadRight pads the common keys to a column but never clips a wider
 		// entry ("space  Ctrl+K"), so every key still shows in full.
-		*g = append(*g, helpLine{text: PadCell(" "+v.fg("white", PadRight(k.Keys, 11))+" "+k.What, w), id: id})
+		*g = append(*g, helpLine{text: PadCell(" "+v.strong(PadRight(k.Keys, 11))+" "+k.What, w), id: id})
 	}
-	mouse := []helpLine{{text: v.bold(v.fg("accent", "MOUSE")) + v.fg("dim", " left click; never decides")}}
+	mouse := []helpLine{{text: v.strong("MOUSE") + v.fg("dim", " left click; never decides")}}
 	for _, m := range boardMouseHelp {
-		mouse = append(mouse, helpLine{text: PadCell(" "+v.fg("white", PadCell(m.Where, 14))+" "+m.What, w)})
+		mouse = append(mouse, helpLine{text: PadCell(" "+v.strong(PadCell(m.Where, 14))+" "+m.What, w)})
 	}
 	return append(groups, mouse)
 }
@@ -519,11 +519,7 @@ func (v boardVisual) boardHelpRows(w int) [][]helpLine {
 // click regions of the clickable key lines, placed box-relative (row 0 is
 // the box's top border, column 0 its left border) for the paint to offset.
 func (v boardVisual) helpOverlay(w, h, scroll int) ([]string, int, []boardHit) {
-	th := v.theme
-	if th == nil {
-		th = NewTheme(ThemeDefault, true, true)
-	}
-	inner := max(1, w-4)
+	inner := max(1, w-4-boxInset(w))
 	cols := 1
 	if inner >= 86 {
 		cols = 2
@@ -588,7 +584,7 @@ func (v boardVisual) helpOverlay(w, h, scroll int) ([]string, int, []boardHit) {
 			if ids[k] == "" {
 				continue
 			}
-			x0 := 2 + k*(colW+3)
+			x0 := 2 + boxInset(w) + k*(colW+3)
 			hits = append(hits, boardHit{row: 1 + j, x0: x0, x1: x0 + colW, kind: hitAction, id: ids[k]})
 		}
 	}
@@ -596,28 +592,11 @@ func (v boardVisual) helpOverlay(w, h, scroll int) ([]string, int, []boardHit) {
 	if maxScroll > 0 {
 		hint += " · j/k scroll · " + count(maxScroll-scroll, "more line", "more lines")
 	}
-	title := " KEYS "
-	out := []string{th.BoxTopLeft + th.BoxHoriz + v.bold(v.fg("white", title)) + strings.Repeat(th.BoxHoriz, max(0, w-3-VisibleLen(title))) + th.BoxTopRight}
-	for _, l := range body {
-		out = append(out, th.BoxVert+" "+PadCell(l, inner)+" "+th.BoxVert)
-	}
-	footer := 0
+	var foot []string
 	if v.telemetry != "" {
-		footer = 1
+		foot = []string{v.fg("dim", v.telemetry)}
 	}
-	for len(out) < h-1-footer {
-		out = append(out, th.BoxVert+strings.Repeat(" ", w-2)+th.BoxVert)
-	}
-	if footer > 0 {
-		out = append(out, th.BoxVert+" "+PadCell(v.fg("dim", v.telemetry), inner)+" "+th.BoxVert)
-	}
-	out = append(out, th.BoxBottomLeft+th.BoxHoriz+v.fg("dim", " "+hint+" ")+strings.Repeat(th.BoxHoriz, max(0, w-5-VisibleLen(hint)))+th.BoxBottomRight)
-	for i := range out {
-		out[i] = PadCell(out[i], w)
-	}
-	if !v.unicode() {
-		out = hostASCII(boardASCIIGlyphs(out), w)
-	}
+	out := v.box(" KEYS ", body, foot, hint, w, h)
 	return out, maxScroll, hits
 }
 

@@ -26,7 +26,7 @@ User defaults use `/marshal settings <key> <value>` too:
 - `update-check`, `web-auto-open`, `thermal-enabled`, `display-animation`: `on|off`. `web-auto-open` is `off` by default: the Board never opens a browser tab at start unless you turn it on.
 - `thermal-trigger` and `thermal-release`: degrees Celsius; release must be below trigger.
 - `thermal-window`: 1–60 seconds.
-- `display-theme`: `default|monochrome|high-contrast|no-color`.
+- `display-theme`: `default|light|monochrome|high-contrast|no-color`.
 
 These defaults apply at the next launch, and their change history is saved with them. A flag given at launch or an environment variable wins over a saved default. `MARSHAL_NO_UPDATE_CHECK`, `MARSHAL_WEB_OPEN=0`, and `MARSHAL_CLOUD_ENDPOINT=off` retain their opt-outs.
 

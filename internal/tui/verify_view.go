@@ -172,6 +172,25 @@ func (v boardVisual) verifyLines(m verifyPaint, w int) ([]string, int) {
 	return append(out, v.verifyRun(o, w)...), sel
 }
 
+// claimStatus is a claim's status as glyph and word in the state's colour,
+// 13 cells wide: "✓ supported", "▲ unsupported".
+func (v boardVisual) claimStatus(status string) string {
+	pick := func(u, a string) string {
+		if v.unicode() {
+			return u
+		}
+		return a
+	}
+	word := strings.ToLower(cleanBoard(status))
+	switch status {
+	case viewdata.ClaimSupported:
+		return v.fg("done", PadCell(pick("✓", "v")+" "+word, 13))
+	case viewdata.ClaimUnsupported:
+		return v.fg("waiting", PadCell(pick("▲", "!")+" "+word, 13))
+	}
+	return v.fg("dim", PadCell(pick("○", ".")+" "+word, 13))
+}
+
 // verifyClaims is the selected task's claims, each with its status,
 // evidence and checker, and the return key.
 func (v boardVisual) verifyClaims(t viewdata.VerifyTask, m verifyPaint, w int) []string {
@@ -187,10 +206,7 @@ func (v boardVisual) verifyClaims(t viewdata.VerifyTask, m verifyPaint, w int) [
 		out = append(out, v.fg("dim", PadCell("  the hand-in makes no claims and the task has no criteria", w)))
 	}
 	for _, c := range t.Claims {
-		status := v.fg("merged", PadCell(c.Status, 11))
-		if c.Status != viewdata.ClaimSupported {
-			status = v.fg("failed", PadCell(c.Status, 11))
-		}
+		status := v.claimStatus(c.Status)
 		text := cleanBoard(c.Text)
 		if c.Criterion {
 			text = "criterion: " + text

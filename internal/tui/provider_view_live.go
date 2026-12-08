@@ -484,7 +484,7 @@ func paintProviders(l layout.Layout, th *Theme, v boardVisual, m providerPaint) 
 			hl.Panes = append(hl.Panes, p)
 		}
 	}
-	hl.Panes = append(hl.Panes, layout.Pane{ID: providerPane, Rect: l.Body, Density: layout.Full})
+	hl.Panes = append(hl.Panes, layout.Pane{ID: providerPane, Rect: viewGutter(l.Body), Density: layout.Full})
 	return paintBoard(hl, th, func(p layout.Pane) []string {
 		if p.ID == providerPane {
 			return v.providerRender(m, p.Rect.W, p.Rect.H)
