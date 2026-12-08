@@ -44,15 +44,13 @@ func (s *Server) taskByReference(ctx context.Context, ref string) (any, error) {
 	if err == nil || !errors.Is(err, model.ErrNotFound) {
 		return task, err
 	}
-	project, perr := s.runtime.Store().Project(ctx)
-	if perr != nil || project.ID == "" {
+	runID, run, rerr := s.runtime.CurrentMarshalRun(ctx)
+	if errors.Is(rerr, model.ErrNotFound) {
 		return nil, err
 	}
-	runID, record, rerr := s.runtime.Store().LatestMarshalRun(ctx, project.ID)
 	if rerr != nil {
-		return nil, err
+		return nil, rerr
 	}
-	run := record.Value
 	var matches []marshal.Task
 	for _, t := range run.Tasks {
 		if t.PlanTaskID == ref {
@@ -67,7 +65,7 @@ func (s *Server) taskByReference(ctx context.Context, ref string) (any, error) {
 	case 0:
 		// Each default-edition order is its own run: look in the older ones,
 		// newest first, for the exact plan name.
-		runs, rerr := s.runtime.Store().MarshalRuns(ctx, project.ID)
+		runs, rerr := s.runtime.Store().MarshalRuns(ctx, s.runtime.ProjectID())
 		if rerr != nil {
 			return nil, err
 		}
@@ -105,5 +103,11 @@ func (s *Server) taskByReference(ctx context.Context, ref string) (any, error) {
 	} else if !errors.Is(serr, model.ErrNotFound) {
 		return nil, serr
 	}
-	return runTaskView{ID: t.PlanTaskID, Title: t.Title, State: t.State, Worker: t.Worker, Files: t.Files, DependsOn: t.DependsOn, ResultCommit: t.ResultCommit, RunID: runID, MarshalRun: &report}, nil
+	view := projectRunTask(runID, t)
+	view.MarshalRun = &report
+	return view, nil
+}
+
+func projectRunTask(runID string, task marshal.Task) runTaskView {
+	return runTaskView{ID: task.PlanTaskID, Title: task.Title, State: task.State, Worker: task.Worker, Files: task.Files, DependsOn: task.DependsOn, ResultCommit: task.ResultCommit, RunID: runID}
 }

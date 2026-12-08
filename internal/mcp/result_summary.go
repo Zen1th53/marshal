@@ -191,6 +191,9 @@ func marshalStatusSummary(v map[string]any) string {
 		}
 		return fmt.Sprintf("Status: run %s, %d of %s done.", words(state), done, countPhrase(len(tasks), "task"))
 	}
+	if state, _ := v["state"].(string); state != "" {
+		return fmt.Sprintf("Status: run %s, no tasks yet.", words(state))
+	}
 	if taskCount, ok := v["task_count"].(float64); ok {
 		if int(taskCount) == 0 {
 			return "Status: no run yet."
