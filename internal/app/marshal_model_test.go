@@ -37,6 +37,76 @@ printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"{
 	}
 }
 
+func TestCodexReviewUsesAccountModel(t *testing.T) {
+	for _, tc := range []struct {
+		name, chosen, catalog, want string
+		resumed                     bool
+	}{
+		{name: "selected", chosen: "selected", catalog: `{"models":[{"slug":"default-model","is_default":true},{"slug":"selected"}]}`, want: "selected"},
+		{name: "account default", chosen: "old-account-model", catalog: `{"models":[{"slug":"other"},{"slug":"default-model","is_default":true}]}`, want: "default-model", resumed: true},
+		{name: "stale configured default", chosen: "old-account-model", catalog: `{"models":[{"slug":"account-model"}]}`, want: "account-model"},
+		{name: "catalog unavailable", chosen: "selected", want: "selected"},
+		{name: "CLI default"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			account := filepath.Join(root, "account")
+			if err := os.Mkdir(account, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			config := ""
+			if tc.name == "stale configured default" {
+				config = "model = \"old-account-model\"\n"
+			}
+			if err := os.WriteFile(filepath.Join(account, "config.toml"), []byte(config), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("CODEX_CONFIG", filepath.Join(account, "config.toml"))
+			t.Setenv("CODEX_HOME", account)
+			t.Setenv("TEST_REVIEW_CATALOG", tc.catalog)
+			binary := filepath.Join(root, "codex")
+			stub := `#!/bin/sh
+if [ "$1" = debug ] && [ "$2" = models ]; then
+  [ "$PWD" -ef "$TEST_REVIEW_ROOT" ] || exit 2
+  [ -f "$CODEX_HOME/config.toml" ] || exit 2
+  printf '%s\n' "$TEST_REVIEW_CATALOG"
+  exit
+fi
+# The governed macOS launcher sets this before exec under its outer sandbox.
+if [ "$1" = -c ] && [ "$2" = 'sandbox_mode="danger-full-access"' ]; then
+  shift 2
+fi
+actual=$(printf '%s\n' "$@")
+case "$actual" in
+  "$TEST_REVIEW_WANT_ARGV"*) ;;
+  *) printf 'unexpected review argv:\n%s\n' "$actual" >&2; exit 2 ;;
+esac
+printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"{\"Verdict\":\"accept\"}"}}'
+`
+			if err := os.WriteFile(binary, []byte(stub), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			cli := &MarshalCLI{Provider: "codex", Binary: binary, Dir: root, TurnModel: func(context.Context, string) string { return tc.chosen }}
+			want := []string{"exec"}
+			if tc.resumed {
+				cli.ConversationID = "session"
+				want = append(want, "resume")
+			}
+			if tc.want != "" {
+				want = append(want, "-m", tc.want)
+			}
+			want = append(want, "--json")
+			t.Setenv("TEST_REVIEW_WANT_ARGV", strings.Join(want, "\n")+"\n")
+			ctx := requiredMarshalTestContext(t, cli)
+			t.Setenv("TEST_REVIEW_ROOT", cli.Dir)
+			review, err := cli.Review(ctx, marshal.Task{PlanTaskID: "a"}, marshal.HandIn{}, marshal.ControlStrict)
+			if err != nil || review.Verdict != marshal.VerdictAccept {
+				t.Fatalf("review = %+v, %v", review, err)
+			}
+		})
+	}
+}
+
 func TestMarshalCLIDraftReplyAcceptsOnlySingleJSONCodeFence(t *testing.T) {
 	proposal := `{"tasks":[{"id":"a","title":"t","criteria":["c"],"paths":["a.txt"],"depends_on":[],"worker":"codex","checks":[{"command":"true","criteria":["c"]}]}]}`
 	for _, tc := range []struct {

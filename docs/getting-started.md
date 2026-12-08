@@ -294,8 +294,10 @@ Do one of these:
 The merge puts the order's work on your branch as it is now, even if you
 committed in the meantime. If your branch changed the same files, the merge
 stops, says so and changes nothing; sort that out and merge again. Nothing is
-pushed. A review first is optional: say `review order-1`. A task the review
-sends back is your turn again, and *From you* offers to build it again.
+pushed. A review first is optional: say `review order-1`. If Marshal cannot
+complete the review, it tells you it skipped the review and you can still
+merge the hand-in. A task the review sends back is your turn again, and
+*From you* offers to build it again.
 
 ### 5. Ask for one function at a time
 

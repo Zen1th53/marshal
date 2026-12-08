@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/adapter"
+	"github.com/Zen1th53/marshal/internal/adapter/codex"
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -25,6 +27,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/projectknowledge"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/verification"
+	"github.com/Zen1th53/marshal/internal/worker"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
@@ -129,6 +132,15 @@ func (m *MarshalCLI) turn(ctx context.Context, prompt, schema string, out any) e
 	if m.Provider == "claude" || m.Provider == "agy" {
 		outsideArgs = m.outsideReadDirArgs(ctx, base)
 	}
+	binary := m.Binary
+	if binary == "" {
+		binary = m.Provider
+	}
+	// Read the Codex account's catalog before admitting the review turn.
+	var reviewModel string
+	if m.Provider == "codex" && schema == marshalReviewSchema {
+		reviewModel = m.codexReviewModel(ctx, binary)
+	}
 	var finishContext func() error
 	for {
 		prompt = base
@@ -155,10 +167,6 @@ func (m *MarshalCLI) turn(ctx context.Context, prompt, schema string, out any) e
 		break
 	}
 	defer finishContext()
-	binary := m.Binary
-	if binary == "" {
-		binary = m.Provider
-	}
 
 	var args []string
 	switch m.Provider {
@@ -207,7 +215,11 @@ func (m *MarshalCLI) turn(ctx context.Context, prompt, schema string, out any) e
 			return err
 		}
 		var modelFlag []string
-		if id := m.turnModel(ctx); id != "" {
+		id := reviewModel
+		if schema != marshalReviewSchema {
+			id = m.turnModel(ctx)
+		}
+		if id != "" {
 			modelFlag = []string{"-m", id}
 		}
 		if m.ConversationID == "" {
@@ -1008,8 +1020,7 @@ func marshalTurnError(err error, stdout []byte) error {
 
 // turnModel is the model this turn runs: the surface's choice (TurnModel,
 // the model its Marshal chat runs), else for OpenCode the owner's saved
-// model; "" leaves the CLI's own default. A Marshal whose chat runs a chosen
-// model therefore never reviews or plans on another one.
+// model; "" leaves the CLI's own default.
 func (m *MarshalCLI) turnModel(ctx context.Context) string {
 	if m.TurnModel != nil {
 		if id := strings.TrimSpace(m.TurnModel(ctx, m.Provider)); id != "" {
@@ -1031,4 +1042,35 @@ func (m *MarshalCLI) turnModel(ctx context.Context) string {
 		}
 	}
 	return ""
+}
+
+// codexReviewModel keeps the choice if the review account offers it. If the
+// catalog cannot be read, let Codex try the choice and report any rejection.
+func (m *MarshalCLI) codexReviewModel(ctx context.Context, binary string) string {
+	chosen := m.turnModel(ctx)
+	if chosen == "" {
+		return ""
+	}
+	runner := reviewCatalogRunner{Manager: worker.New(nativeModelListTimeout, 2*time.Second, 8<<20), dir: m.Dir}
+	models, defaultModel, err := codex.DiscoverModels(ctx, binary, runner)
+	if err != nil || len(models) == 0 {
+		return chosen
+	}
+	for _, id := range []string{chosen, defaultModel} {
+		if slices.ContainsFunc(models, func(m codex.ModelInfo) bool { return m.Slug == id }) {
+			return id
+		}
+	}
+	return models[0].Slug
+}
+
+type reviewCatalogRunner struct {
+	*worker.Manager
+	dir string
+}
+
+func (r reviewCatalogRunner) Run(ctx context.Context, cmd adapter.Command) (adapter.ProcessResult, error) {
+	// Relative CODEX_HOME and project CLI configuration resolve as in review.
+	cmd.Dir = r.dir
+	return r.Manager.Run(ctx, cmd)
 }

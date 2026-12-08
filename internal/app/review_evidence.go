@@ -183,11 +183,11 @@ func (s *MarshalService) checkVerifierFreshSession(record marshal.VerifierEviden
 	return err
 }
 
-// A missing reviewer leaves the hand-in pending until an independent session can review it.
-// The person's stop or a shutdown during the review is not a failure: the
-// hand-in stays pending and the run is not paused.
+// Required review pauses until an independent session can review the hand-in.
+// Optional Manual review leaves it available to merge. Cancellation leaves
+// the hand-in pending in either mode.
 func (s *MarshalService) pauseUnavailableCrossReviewer(ctx context.Context, runID string, run marshal.Run, revision int64, cause error) error {
-	if ctx.Err() != nil || errors.Is(cause, context.Canceled) {
+	if marshal.ManualSafeguardsOptional && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual || ctx.Err() != nil || errors.Is(cause, context.Canceled) {
 		return cause
 	}
 	ctx = context.WithoutCancel(ctx)

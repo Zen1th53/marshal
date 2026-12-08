@@ -244,10 +244,10 @@ func (r *Runtime) enabledRoleProviders(ctx context.Context, s *MarshalService) [
 	return out
 }
 
-// reviewProviderFault says whether err is the provider's own failure to run
-// a review turn (sign-in needed, quota or rate limit, not installed, not
-// reachable, timed out) rather than anything the review concluded. It
-// returns a short plain reason.
+var reviewModelRejection = regexp.MustCompile(`(?i)\b(?:unsupported model|(?:invalid|unsupported)_model|model_(?:not_found|not_supported)|model(?: [^\r\n]{1,100})? (?:not supported|not available|not found|does not exist))\b`)
+
+// reviewProviderFault recognizes provider failures to run a review and
+// returns a short reason for the fallback.
 func (r *Runtime) reviewProviderFault(provider string, err error) (string, bool) {
 	if err == nil || errors.Is(err, context.Canceled) {
 		return "", false
@@ -258,6 +258,8 @@ func (r *Runtime) reviewProviderFault(provider string, err error) (string, bool)
 	case isProviderAuthFailure(text):
 		r.NoteProviderAuthFailure(provider)
 		return "authentication required", true
+	case reviewModelRejection.MatchString(text):
+		return "model not supported by this account", true
 	case r.noteProviderLimit(provider, text):
 		return "quota or rate limit", true
 	case errors.Is(err, exec.ErrNotFound) || strings.Contains(lower, "executable file not found") || strings.Contains(lower, "not installed") || strings.Contains(lower, "command not found"):
@@ -279,13 +281,27 @@ func (r *Runtime) reviewProviderFault(provider string, err error) (string, bool)
 func (r *Runtime) crossReviewFailover(ctx context.Context, s *MarshalService, marshalProvider string, task marshal.Task, handin marshal.HandIn, turn func(provider string) (marshal.Review, error)) (marshal.Review, string, error) {
 	tried := []string{handin.Provider}
 	var lastErr error
+	var failedProvider, failureReason string
 	for {
 		provider, err := crossReviewProvider(r.enabledRoleProviders(ctx, s), tried, marshalProvider, task.PlanTaskID)
 		if err != nil {
 			return marshal.Review{}, provider, err
 		}
-		if lastErr != nil && slices.Contains(tried, provider) {
-			return marshal.Review{}, provider, fmt.Errorf("%w; no other reviewer provider is eligible for task %s", lastErr, task.PlanTaskID)
+		if lastErr != nil {
+			if slices.Contains(tried, provider) {
+				return marshal.Review{}, provider, fmt.Errorf("%w; no other reviewer provider is eligible for task %s", lastErr, task.PlanTaskID)
+			}
+			if s != nil && s.RecordActivity != nil {
+				s.RecordActivity(providerHealthKey(failedProvider) + " could not review (" + failureReason + "); I moved the review of task " + task.PlanTaskID + " to another provider.")
+			}
+			if r.store != nil {
+				if id, idErr := model.NewID("EVENT-"); idErr == nil {
+					_, _ = r.store.Append(ctx, events.Event{ID: id, Type: events.EventTypePolicyAllowed, Subject: "marshal-runtime", At: time.Now().UTC(), Data: map[string]any{
+						"decision": "cross-review moved off an unavailable provider", "role": "cross-review", "task": task.PlanTaskID, "from": failedProvider, "reason": failureReason,
+						"decided_by": "marshal-runtime", "source": "marshal",
+					}})
+				}
+			}
 		}
 		review, err := turn(provider)
 		if err == nil || !providerLimitFallback || r == nil || ctx.Err() != nil || slices.Contains(tried, provider) {
@@ -296,18 +312,6 @@ func (r *Runtime) crossReviewFailover(ctx context.Context, s *MarshalService, ma
 			return review, provider, err
 		}
 		tried = append(tried, provider)
-		lastErr = err
-		line := providerHealthKey(provider) + " could not review (" + reason + "); I moved the review of task " + task.PlanTaskID + " to another provider."
-		if s != nil && s.RecordActivity != nil {
-			s.RecordActivity(line)
-		}
-		if r.store != nil {
-			if id, idErr := model.NewID("EVENT-"); idErr == nil {
-				_, _ = r.store.Append(ctx, events.Event{ID: id, Type: events.EventTypePolicyAllowed, Subject: "marshal-runtime", At: time.Now().UTC(), Data: map[string]any{
-					"decision": "cross-review moved off an unavailable provider", "role": "cross-review", "task": task.PlanTaskID, "from": provider, "reason": reason,
-					"decided_by": "marshal-runtime", "source": "marshal",
-				}})
-			}
-		}
+		lastErr, failedProvider, failureReason = err, provider, reason
 	}
 }
