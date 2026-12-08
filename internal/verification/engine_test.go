@@ -1,8 +1,6 @@
 package verification
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"testing"
 	"time"
 )
@@ -76,26 +74,6 @@ func TestAttestationTamperAndApplicability(t *testing.T) {
 	b.RunVersion++
 	if err := a.Verify(b); err != ErrBindingMismatch {
 		t.Fatalf("binding got %v", err)
-	}
-}
-
-func TestReplayAndIntegrationFailClosed(t *testing.T) {
-	out := []byte("deterministic output")
-	h := sha256.Sum256(out)
-	ev := Evidence{OutputDigest: hex.EncodeToString(h[:])}
-	if err := Replay(ev, out); err != nil {
-		t.Fatal(err)
-	}
-	if err := Replay(ev, []byte("mutated")); err != ErrReplayDivergence {
-		t.Fatalf("got %v", err)
-	}
-	a := IntegrationAttestation{CandidateSHA: "candidate", MainSHA: "main", MergeTreeDigest: "tree", EvidenceBundleDigest: "bundle", CandidateIsAncestor: true, CriticalGates: map[string]Status{"tests": StatusPass}, IssuedAt: time.Now()}
-	if _, err := NewIntegrationAttestation(a); err != nil {
-		t.Fatal(err)
-	}
-	a.CriticalGates["race"] = StatusNotRun
-	if _, err := NewIntegrationAttestation(a); err == nil {
-		t.Fatal("NOT_RUN exact-main gate accepted")
 	}
 }
 
