@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
@@ -30,7 +31,7 @@ var pageFS embed.FS
 
 // Content-Security-Policy of every response: nothing but this origin, no
 // inline script or style, no frames, no forms.
-const contentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+const contentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-src http://127.0.0.1:*; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 var (
 	// frameEvery is the shortest time between two frames (at most 4/s).
@@ -84,6 +85,7 @@ type Server struct {
 	previews       map[string]Confirmation
 	details        detailsPointer
 	architecture   architecturePointer
+	review         atomic.Pointer[ArchitectureReviewSource]
 	memory         memoryPointer
 	limitsRefresh  limitsRefreshPointer
 	// report builds the Settings view's problem report; reportBusy lets
@@ -410,7 +412,7 @@ func (s *Server) Handler() http.Handler {
 			s.serveFile(w, f.name, f.contentType)
 			return
 		}
-		if q.URL.Path != "/api/architecture" && q.URL.Path != "/api/board" && q.URL.Path != "/api/events" && q.URL.Path != "/api/details" && q.URL.Path != "/api/details/page" && q.URL.Path != "/api/memory" && q.URL.Path != "/api/memory/record" && q.URL.Path != "/api/report" {
+		if q.URL.Path != "/api/architecture" && q.URL.Path != "/api/architecture/review" && q.URL.Path != "/api/board" && q.URL.Path != "/api/events" && q.URL.Path != "/api/details" && q.URL.Path != "/api/details/page" && q.URL.Path != "/api/memory" && q.URL.Path != "/api/memory/record" && q.URL.Path != "/api/report" {
 			deny(w, http.StatusNotFound, "Not found.")
 			return
 		}
@@ -421,6 +423,10 @@ func (s *Server) Handler() http.Handler {
 		}
 		if q.URL.Path == "/api/architecture" {
 			s.serveArchitecture(w, q)
+			return
+		}
+		if q.URL.Path == "/api/architecture/review" {
+			s.serveArchitectureReview(w, q)
 			return
 		}
 		if q.URL.Path == "/api/memory" {
@@ -545,6 +551,7 @@ func (s *Server) encodeCurrentFrame(epoch uint64) (body, key []byte, err error) 
 	}
 	f := FromBoard(b)
 	f.SettingsActions = s.settingsForFrame()
+	f.Review = s.reviewForFrame()
 	if s.sink != nil {
 		f.Act = s.mint(f, epoch)
 	}
@@ -556,7 +563,7 @@ func (s *Server) encodeCurrentFrame(epoch uint64) (body, key []byte, err error) 
 	// one wakes the stream.
 	b.Now, b.Top.Clock = time.Time{}, time.Time{}
 	kf := FromBoard(b)
-	kf.Act, kf.SettingsActions = f.Act, f.SettingsActions
+	kf.Act, kf.SettingsActions, kf.Review = f.Act, f.SettingsActions, f.Review
 	key, err = encodeFrame(kf)
 	return body, key, err
 }

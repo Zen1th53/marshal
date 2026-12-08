@@ -429,18 +429,19 @@ func TestUnverifiableWorkerNeverRendersDead(t *testing.T) {
 // state it names, so none is removed until its replacement is on the page
 // and no consumer reads it.
 var retained = map[string]string{
-	"SettingsState.-":    "server side only",
-	"TopBar.clock":       "the page keeps its own clock",
-	"Lane.stale":         "the page derives staleness from lastSignal",
-	"Lane.modelWaitSec":  "waiting is told by Lane.waiting",
-	"Waiting.blockerId":  "an opaque id; the text names the blocker",
-	"Worker.leftPct":     "quota windows are drawn from Limits, but earlier pages read this",
-	"Approval.createdAt": "the page orders by expiry",
-	"Approval.command":   "the page shows the approval's reason, not its command line",
-	"Decision.binding":   "sent back through the action tokens, never drawn",
-	"Decision.hasLink":   "the review opens from the Architecture page",
-	"Decision.noDisplay": "the review opens from the Architecture page",
-	"Link.both":          "drawn as a two-way arrow only where links are listed",
+	"SettingsState.-":     "server side only",
+	"TopBar.clock":        "the page keeps its own clock",
+	"Lane.stale":          "the page derives staleness from lastSignal",
+	"Lane.modelWaitSec":   "waiting is told by Lane.waiting",
+	"Waiting.blockerId":   "an opaque id; the text names the blocker",
+	"Worker.leftPct":      "quota windows are drawn from Limits, but earlier pages read this",
+	"Approval.createdAt":  "the page orders by expiry",
+	"Approval.command":    "the page shows the approval's reason, not its command line",
+	"Decision.binding":    "sent back through the action tokens, never drawn",
+	"Decision.hasLink":    "the review opens from the Architecture page",
+	"Decision.noDisplay":  "the review opens from the Architecture page",
+	"Link.both":           "drawn as a two-way arrow only where links are listed",
+	"ReviewInfo.readOnly": "the Architecture section reads it from GET /api/architecture/review until the page draws the frame field",
 	// Earlier pages read these fields. Home now summarizes worker capacity.
 }
 
