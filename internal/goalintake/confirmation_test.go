@@ -6,18 +6,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/goalintake"
 )
 
-func ultraActive() goalintake.DelegationPolicy {
-	return goalintake.DelegationPolicy{Entitled: true, ExecutionEnabled: true}
-}
-
-// Cancelling stops the work.
-func TestCancelStopsTheGoal(t *testing.T) {
-	cancelled := goalintake.Cancel(mustForm(t, "add a unit test"))
-	if cancelled.Confirmation != goalintake.ConfirmationCancelled {
-		t.Fatalf("cancelling produced %s", cancelled.Confirmation)
-	}
-}
-
 // The hard-approval set is stable and covers exactly the effects a person
 // would want to have been asked about whatever their settings.
 func TestHardApprovalCoversTheDangerousEffects(t *testing.T) {

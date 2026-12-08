@@ -37,14 +37,6 @@ const (
 	// ConfirmationPending means the Goal exists and awaits a decision. Work
 	// does not begin here.
 	ConfirmationPending ConfirmationState = "PENDING"
-	// ConfirmationApproved means the user accepted it.
-	ConfirmationApproved ConfirmationState = "APPROVED"
-	// ConfirmationDelegated means ULTRA policy accepted it on the user's
-	// behalf. It is recorded distinctly from APPROVED so that a delegated
-	// decision is never mistaken for one a person actually made.
-	ConfirmationDelegated ConfirmationState = "DELEGATED"
-	// ConfirmationCancelled means the user declined.
-	ConfirmationCancelled ConfirmationState = "CANCELLED"
 	// ConfirmationNeedsInput means clarification is required first.
 	ConfirmationNeedsInput ConfirmationState = "NEEDS_INPUT"
 )
