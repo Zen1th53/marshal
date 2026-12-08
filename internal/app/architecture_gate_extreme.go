@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path"
@@ -629,7 +630,7 @@ func (s *MarshalService) architectureDeliveryGateEdition(ctx context.Context, ru
 		}
 	}
 	if deferArchitectureGate(run) && s.RequireArchitectureAcceptance != nil {
-		if err := s.RequireArchitectureAcceptance(ctx); err != nil {
+		if err := s.RequireArchitectureAcceptance(ctx); err != nil && !(deferred && s.runtime.withdrawnBrowserDraft(ctx)) {
 			return ctx, architectureAcceptanceStop(err)
 		}
 	}
@@ -749,4 +750,42 @@ func (s *MarshalService) architectureReceiptCurrentEdition(ctx context.Context, 
 		return "the architecture check of the staged candidate no longer matches its receipt"
 	}
 	return ""
+}
+
+// withdrawnBrowserDraft reports whether the browser review holds an
+// unaccepted draft of a project contract that is neither waiting for the
+// owner nor accepted: a revision withdrawn before any decision. Such a page
+// cannot be accepted, so it does not stand in for the owner's decision at
+// delivery; the accepted contract is still checked against the integrated
+// code, and a mismatch drafts a new revision for the owner.
+func (r *Runtime) withdrawnBrowserDraft(ctx context.Context) bool {
+	if r == nil || r.store == nil {
+		return false
+	}
+	data, err := r.acceptedArchitectureContext(ctx, r.layout.Root)
+	if err != nil || len(data) == 0 {
+		return false
+	}
+	var packet struct {
+		Status       string `json:"status"`
+		Architecture struct {
+			Source *struct {
+				Digest string `json:"digest"`
+			} `json:"source_contract"`
+		} `json:"architecture"`
+	}
+	if json.Unmarshal(data, &packet) != nil || packet.Status == "accepted" || packet.Architecture.Source == nil || packet.Architecture.Source.Digest == "" {
+		return false
+	}
+	digest := packet.Architecture.Source.Digest
+	binding := r.ProjectContractBinding()
+	accepted, err := r.store.ReadAcceptedProjectContract(ctx, binding)
+	if err != nil || accepted.Digest == "" || accepted.Digest == digest {
+		return false
+	}
+	if pending, found, err := r.store.ReadPendingProjectContract(ctx, binding, ""); err != nil || found && pending.Digest == digest {
+		return false
+	}
+	_, applying, err := r.store.ReadOwnerAcceptedProjectContract(ctx, binding)
+	return err == nil && !applying
 }

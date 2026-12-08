@@ -89,6 +89,10 @@ func architectureReviewLive(s *app.ArchitectureReviewSession) bool {
 type architectureCardLinkState struct {
 	mu                          sync.Mutex
 	gateKey, digest, addr, link string
+	// fetching is set while a link is taken in the background for a card
+	// the paint path cannot block on (a Board hosted by serve, or a local
+	// Board that is not running yet).
+	fetching bool
 }
 
 // architectureCardLink reuses the card's one-use link across repaints. The
@@ -102,7 +106,12 @@ func (w *Workspace) architectureCardLink(g ownerGate) string {
 	server := s.runningLocalServer()
 	s.mu.Unlock()
 	if server == nil {
-		return ""
+		if !g.autoReview {
+			return ""
+		}
+		// The card that asks for the Accept always carries the Board link
+		// to Architecture: one is taken in the background, off the paint path.
+		return w.architectureCardLinkLater(g)
 	}
 	cache := &w.archCardLink
 	cache.mu.Lock()
@@ -119,4 +128,54 @@ func (w *Workspace) architectureCardLink(g ownerGate) string {
 	cache.gateKey, cache.digest, cache.addr = g.key, g.contractDigest, addr
 	cache.link = link + "#architecture"
 	return cache.link
+}
+
+// architectureCardLinkLater returns the card link taken for gate g, and when
+// there is none starts taking one: from the hosting Board, or by starting the
+// local Board. The card is painted again once the link is there.
+func (w *Workspace) architectureCardLinkLater(g ownerGate) string {
+	cache := &w.archCardLink
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	if cache.link != "" && cache.gateKey == g.key && cache.digest == g.contractDigest && cache.addr == "" {
+		return cache.link
+	}
+	if cache.fetching {
+		return ""
+	}
+	cache.fetching = true
+	w.startBackground(w.workers.context(), func(context.Context) {
+		link := architectureCardLinkFetch(w)
+		cache.mu.Lock()
+		cache.fetching = false
+		if link != "" {
+			cache.gateKey, cache.digest, cache.addr = g.key, g.contractDigest, ""
+			cache.link = link + "#architecture"
+		}
+		cache.mu.Unlock()
+		if link != "" {
+			w.requestRepaint()
+		}
+	})
+	return ""
+}
+
+// architectureCardLinkFetch takes a fresh Board link for the card: from the
+// hosting Board, or from the local Board, started if needed. It is set in
+// init because the Board's own paint path reaches the card link.
+var architectureCardLinkFetch func(*Workspace) string
+
+func init() {
+	architectureCardLinkFetch = func(w *Workspace) string {
+		if w.webBoardIsRemote() {
+			link, _ := w.webBoardLink()
+			return link
+		}
+		server, err := w.webBoardServer()
+		if err != nil || server == nil {
+			return ""
+		}
+		link, _ := server.Link()
+		return link
+	}
 }

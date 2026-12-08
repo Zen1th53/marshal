@@ -22,6 +22,34 @@ const SyncLaunch = "sync"
 // syncSubmission prefixes the submission ID of a generated revision.
 const syncSubmission = "sync-"
 
+// RuntimeProposalLaunch reports whether launch is one the runtime uses for
+// a revision it drafts itself from the code. Such a submission belongs to no
+// Marshal chat, so a chat restart never withdraws it.
+func RuntimeProposalLaunch(launch string) bool {
+	return launch == SyncLaunch || launch == StructureLaunch
+}
+
+// runtimeSubmission is the submission ID for a runtime-drafted revision with
+// the given base. A submission is keyed by its content, so a draft that was
+// withdrawn (expired) without the owner's decision could never be offered
+// again for the same code. Such a draft takes the next free attempt suffix;
+// an admitted, accepted or decided one keeps its ID, so a repeat stays
+// idempotent.
+func (r *Runtime) runtimeSubmission(ctx context.Context, launch, base string) string {
+	if !RuntimeProposalLaunch(launch) {
+		return base
+	}
+	submission := base
+	for attempt := 2; attempt <= 16; attempt++ {
+		old, err := r.store.MCPProposal(ctx, r.ProjectContractBinding().StorageID, occurrenceMCP(launch, submission))
+		if err != nil || old.State != "expired" {
+			return submission
+		}
+		submission = fmt.Sprintf("%s-%d", base, attempt)
+	}
+	return submission
+}
+
 // syncMemoryReason is why a generated revision makes no new memory binding.
 const syncMemoryReason = "Marshal wrote this revision from the code and classified no new memory entry"
 
@@ -152,7 +180,7 @@ func (r *Runtime) admitGeneratedRevision(ctx context.Context, l MCPLaunch, allow
 	if accepted.Digest != out.Contract.SupersedesDigest || r.ArchitectureRevisionCommit(ctx) != commit {
 		return out, store.MCPProposal{}, false, projectcontext.Changed("architecture revision source")
 	}
-	submission := syncSubmission + out.Digest[:32]
+	submission := r.runtimeSubmission(ctx, l.ID, syncSubmission+out.Digest[:32])
 	p, fresh, err := r.store.AdmitMCPProjectContract(ctx, store.MCPProposal{ID: occurrenceMCP(l.ID, submission), Launch: l.ID, Owner: l.Owner, Provider: l.Provider, Submission: submission},
 		store.ProjectContractSubmission{Action: "project-contract", ExpectedVersion: accepted.Version, Contract: out.Contract, IntegrationCommit: commit})
 	if err != nil {

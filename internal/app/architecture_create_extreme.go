@@ -82,7 +82,7 @@ func (r *Runtime) admitStructureDraft(ctx context.Context, l MCPLaunch, commit s
 	if err := r.ValidateCompiledProjectContract(ctx, out.Contract, &draft.Compilation); err != nil {
 		return out, store.MCPProposal{}, false, err
 	}
-	submission := structureSubmission + out.Digest[:32]
+	submission := r.runtimeSubmission(ctx, l.ID, structureSubmission+out.Digest[:32])
 	p, fresh, err := r.store.AdmitMCPProjectContract(ctx, store.MCPProposal{ID: occurrenceMCP(l.ID, submission), Launch: l.ID, Owner: l.Owner, Provider: l.Provider, Submission: submission},
 		store.ProjectContractSubmission{Action: "project-contract", Contract: out.Contract, IntegrationCommit: commit})
 	if err != nil {
