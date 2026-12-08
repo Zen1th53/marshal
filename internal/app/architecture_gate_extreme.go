@@ -610,6 +610,24 @@ type deliveryArchitectureKey struct{}
 // architectureDeliveryGateEdition checks the integrated head and passes the
 // checked contract digest to the delivery proof.
 func (s *MarshalService) architectureDeliveryGateEdition(ctx context.Context, run marshal.Run, head string) (context.Context, error) {
+	deferred := s.defersArchitecture(ctx, run)
+	if deferred && s.runtime != nil {
+		pending, found, err := s.runtime.store.ReadPendingProjectContract(ctx, s.runtime.ProjectContractBinding(), "")
+		if err != nil {
+			return ctx, err
+		}
+		if found {
+			return ctx, architectureAcceptanceStop(&architectureDeliveryWait{revision: pending.Revision, previous: pending.Contract.SupersedesDigest})
+		}
+		owner, applying, err := s.runtime.store.ReadOwnerAcceptedProjectContract(ctx, s.runtime.ProjectContractBinding())
+		if err != nil {
+			return ctx, err
+		}
+		if applying {
+			c := owner.Submission.Contract
+			return ctx, architectureAcceptanceStop(&architectureDeliveryWait{revision: c.Revision, previous: c.SupersedesDigest})
+		}
+	}
 	if deferArchitectureGate(run) && s.RequireArchitectureAcceptance != nil {
 		if err := s.RequireArchitectureAcceptance(ctx); err != nil {
 			return ctx, architectureAcceptanceStop(err)
@@ -620,6 +638,9 @@ func (s *MarshalService) architectureDeliveryGateEdition(ctx context.Context, ru
 		return ctx, err
 	}
 	if deferArchitectureGate(run) && gate.NoArchitecture && s.runtime != nil && s.hasMandatoryArchitectureObligation(ctx, run) {
+		if deferred {
+			return ctx, architectureAcceptanceStop(&architectureDeliveryWait{revision: 1, head: head})
+		}
 		return ctx, architectureAcceptanceStop(projectcontext.ErrReviewPending)
 	}
 	if !block {
@@ -628,10 +649,14 @@ func (s *MarshalService) architectureDeliveryGateEdition(ctx context.Context, ru
 		}
 		return ctx, nil
 	}
+	var cause error = errors.New("architecture conformance failed at delivery")
+	if deferred && gate.Contract.ID != "" {
+		cause = &architectureDeliveryWait{revision: gate.Contract.Revision + 1, previous: gate.Contract.Digest, head: head}
+	}
 	return ctx, &DeliveryStopError{
 		Reason: "The integrated work does not match the accepted architecture: " + strings.Join(limitArchitectureText(gate.Blocking), "; ") + ".",
 		Next:   "Open Architecture in the Web Board to review a revision for the integrated code, then retry delivery.",
-		Cause:  errors.New("architecture conformance failed at delivery"),
+		Cause:  cause,
 	}
 }
 

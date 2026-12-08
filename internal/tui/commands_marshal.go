@@ -1519,6 +1519,9 @@ func (w *Workspace) marshalPublish(m *marshalSession, runID string, p *MarshalPa
 		// pauses and why (marshal_run_notices.go).
 		w.noteRunMoved(prev, p)
 		w.setMarshalPanel(p)
+		if p.run.ArchitectureProgress != "" && (prev == nil || prev.run.ArchitectureProgress != p.run.ArchitectureProgress) {
+			w.refreshGatesSoon()
+		}
 	}
 }
 

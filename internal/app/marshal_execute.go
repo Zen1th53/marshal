@@ -312,7 +312,16 @@ func (s *MarshalService) Execute(ctx context.Context, runID string, brief Marsha
 				round--
 				continue
 			}
-			return s.finish(ctx, runID, current)
+			finished, err := s.finish(ctx, runID, current)
+			var architecture *architectureDeliveryWait
+			if !errors.As(err, &architecture) {
+				return finished, err
+			}
+			if err := s.waitForDeliveryArchitecture(ctx, runID, finished, architecture, observe); err != nil {
+				return finished, err
+			}
+			round--
+			continue
 		}
 		progressed, err := s.mergeAccepted(ctx, runID, run)
 		if err != nil || progressed {
@@ -827,6 +836,15 @@ func (s *MarshalService) finish(ctx context.Context, runID string, current func(
 			if err := s.deliveryPrecheck(ctx, deliveryBranch(run, project), false); err != nil {
 				var stop *DeliveryStopError
 				if errors.As(err, &stop) {
+					return run, err
+				}
+			}
+		}
+		// Wait before charging a verification turn. Close rechecks the exact
+		// integrated commit and architecture before delivery.
+		if s.defersArchitecture(ctx, run) {
+			if head, exists, err := s.observeIntegrationHead(ctx, runID, run); err == nil && exists {
+				if _, err := s.architectureDeliveryGateEdition(ctx, run, head); err != nil {
 					return run, err
 				}
 			}

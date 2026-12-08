@@ -1776,10 +1776,12 @@
     f.plan.stages.forEach(function (s) { if (s.name === "arch") arch = s; });
     var accepted = teamCapabilities(f).find(function (c) { return c.op === "team/architecture.open"; });
     var revision = accepted ? [accepted.revision, accepted.attemptId] : arch && /^rev \d+/.exec(arch.note);
-    if (changed("arch-workspace", [f.top.run, f.plan.accepted, revision, d]) || !awShown) awLoad();
+    // The NOW workspace follows the accepted revision. A proposal or a
+    // refreshed decision card does not invalidate an in-flight read.
+    if (changed("arch-workspace", [f.top.run, revision]) || !awShown) awLoad();
     awShown = true;
     var rev = "";
-    var m = /rev(?:ision)?\s*(\d+)/i.exec((d && d.title) || (arch && arch.note) || f.plan.accepted || "");
+    var m = /rev(?:ision)?\s*(\d+)/i.exec((d && d.title) || (arch && arch.note) || "");
     if (m) rev = "revision " + m[1];
     var pendingReq = f.requests.filter(function (r) { return r.answer === "pending"; }).length;
     var openChoice = d && (d.choices || []).find(function (c) { return c.id === "architecture.open"; });
@@ -1789,8 +1791,11 @@
     if (!changed("arch", [d, arch, f.plan.accepted, pendingReq, showOpen, pending, f.screen, f.review, hasReview])) return;
     var dl = clear($("ar-facts"));
     kv(dl, "Revision", rev || "no architecture yet");
-    var status = d ? "proposed: waiting for your Accept in the review below" :
-      f.plan.accepted ? cap(f.plan.accepted) : arch && arch.state === "done" ? "accepted" : arch && arch.state === "current" ? "being drafted by the Marshal" : "not drafted yet";
+    var progress = arch && /^(Drafting|Applying the Accept for|Review and Accept) revision \d+/.test(arch.note || "") ? arch.note : "";
+    var status = d && /^Review and Accept revision \d+/.test(d.title || "") ? d.title :
+      d ? "proposed: waiting for your Accept in the review below" :
+      progress && !/^Review and Accept/.test(progress) ? progress :
+      accepted || arch && arch.state === "done" ? "accepted" : arch && arch.state === "current" ? "being drafted by the Marshal" : "not drafted yet";
     kv(dl, "State", status, d ? "tone-warn" : "");
     if (d) kv(dl, "Proposal", [d.summary, d.changedNote].filter(Boolean).join(" · "));
     kv(dl, "Open requests to the Marshal", String(pendingReq));

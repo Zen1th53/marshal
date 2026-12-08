@@ -93,6 +93,10 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 	case decisionArchitecture:
 		switch {
 		case event.Type == KeyEnter:
+			if d.gate.autoReview {
+				w.memoryAnswer(autoArchitectureReviewLine, false)
+				return true
+			}
 			if d.feedback.BlocksAccept {
 				w.memoryAnswer(architecturereview.RequestUIStrings(d.feedback.Language)["accept_open_request"], false)
 				return true
@@ -128,11 +132,11 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 			return true
 		case isRune(event, 'c'):
 			reviewURL := w.architectureGateLink(d.gate)
-			if reviewURL == "" {
+			if reviewURL == "" && !d.gate.autoReview {
 				w.copyCardLink("")
 				return true
 			}
-			if w.webBoardIsRemote() {
+			if w.webBoardIsRemote() && !d.gate.autoReview {
 				w.memoryAnswer("Press a to open the hosted architecture review in your browser.", false)
 				return true
 			}

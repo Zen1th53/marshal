@@ -79,6 +79,20 @@ func (i ProjectContractInstruction) digest() string {
 // project-contract draft of the live MCP launch that was admitted BEFORE the
 // message and is not yet accepted. Repeating the same ref is idempotent.
 func (s *Store) RecordProjectContractInstruction(ctx context.Context, project projectcontext.ProjectBinding, session, launch, ref, text string, messageAt time.Time) (ProjectContractInstruction, bool, error) {
+	return s.recordProjectContractInstruction(ctx, project, session, launch, ref, text, "", messageAt)
+}
+
+// RecordProjectContractBrowserAcceptance binds a review's Accept inside the
+// transaction to the exact contract digest shown in that review.
+func (s *Store) RecordProjectContractBrowserAcceptance(ctx context.Context, project projectcontext.ProjectBinding, session, launch, ref, digest string, at time.Time) (ProjectContractInstruction, error) {
+	if digest == "" || !strings.HasPrefix(ref, "browser:") {
+		return ProjectContractInstruction{}, model.ErrPolicyDenied
+	}
+	i, _, err := s.recordProjectContractInstruction(ctx, project, session, launch, ref, BrowserAcceptanceInstruction, digest, at)
+	return i, err
+}
+
+func (s *Store) recordProjectContractInstruction(ctx context.Context, project projectcontext.ProjectBinding, session, launch, ref, text, expectedDigest string, messageAt time.Time) (ProjectContractInstruction, bool, error) {
 	if s == nil || s.db == nil || project.StorageID == "" || session == "" || launch == "" || ref == "" || len(ref) > 200 || messageAt.IsZero() || !ArchitectureAcceptanceInstruction(text) {
 		return ProjectContractInstruction{}, false, model.ErrPolicyDenied
 	}
@@ -91,7 +105,7 @@ func (s *Store) RecordProjectContractInstruction(ctx context.Context, project pr
 	}
 	defer tx.Rollback()
 	if existing, err := readProjectContractInstruction(ctx, tx, project.StorageID, ref); err == nil {
-		if existing.Session != session || existing.Launch != launch || existing.Instruction != text {
+		if existing.Session != session || existing.Launch != launch || existing.Instruction != text || expectedDigest != "" && existing.ContractDigest != expectedDigest {
 			return ProjectContractInstruction{}, false, model.ErrPolicyDenied
 		}
 		return existing, false, nil
@@ -144,6 +158,9 @@ func (s *Store) RecordProjectContractInstruction(ctx context.Context, project pr
 	contractDigest, err := c.CanonicalDigest()
 	if err != nil {
 		return ProjectContractInstruction{}, false, err
+	}
+	if expectedDigest != "" && contractDigest != expectedDigest {
+		return ProjectContractInstruction{}, false, projectcontext.Changed("architecture shown in the browser")
 	}
 	var current int64
 	err = tx.QueryRowContext(ctx, `SELECT cas_version FROM extreme_project_contract_active WHERE project_id=?`, project.CanonicalID).Scan(&current)

@@ -62,9 +62,9 @@ func TestBrowserAcceptsAnArchitectureAndItsRevisionOnTheirOwnReviews(t *testing.
 		if !dvKey(w, 'o') || w.boardUI.decisionFocus != focusDecision {
 			t.Fatalf("o did not open the card of %s: %q", rev, dvOutput(w))
 		}
-		pane := waitBoardPane(t, w, "the ready card of "+rev, func(p string) bool { return strings.Contains(p, paneReady) })
+		pane := waitBoardPane(t, w, "the ready card of "+rev, func(p string) bool { return strings.Contains(p, paneReady) && !strings.Contains(p, panePreparing) })
 		assertBrowserOnlyArchitecture(t, pane)
-		if !strings.Contains(pane, rev) {
+		if !strings.Contains(pane, rev) && !strings.Contains(pane, fmt.Sprintf("revision %d", revision)) {
 			t.Fatalf("the ready card is not the card of %s:\n%s", rev, pane)
 		}
 		if !strings.Contains(pane, "#architecture") || strings.Contains(pane, "token=") {

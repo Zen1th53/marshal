@@ -454,11 +454,17 @@ async function testWorkspaceFreshness() {
  const old = take();
  board.frame.plan.accepted = 'accepted rev 3';
  render();
- await finish(take(), 200, snapshot('Latest plan'));
+ assert.equal(requests.length, 0, 'plan approval does not change the accepted architecture');
+ accepted.revision = 3;
+ render();
+ await finish(take(), 200, snapshot('Accepted revision 3'));
  await finish(old, 200, snapshot('Old revision'));
- assert.equal(notice.textContent, 'Latest plan');
+ assert.equal(notice.textContent, 'Accepted revision 3');
 
- board.frame.decision = {kind:'architecture', revision:'draft:3', nodes:[]};
+ board.frame.decision = {kind:'architecture', revision:'draft:4', nodes:[]};
+ render();
+ assert.equal(requests.length, 0, 'a proposal does not change the accepted workspace');
+ accepted.revision = 4;
  render();
  const beforeHistory = take();
  picker.value = 'THEN:2';
@@ -473,7 +479,7 @@ async function testWorkspaceFreshness() {
 
  delete board.frame.decision;
  render();
- await finish(take(historyPath), 200, snapshot('Selected revision', true));
+ assert.equal(requests.length, 0, 'settling the card does not change selected history');
  for (const op of ['architecture/note.add', 'architecture/finding.status', 'team/architecture.sync']) {
   await receive(op, 'applied');
   await finish(take(historyPath), 200, snapshot('Selected revision', true));

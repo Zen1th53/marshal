@@ -49,6 +49,19 @@ func (w *Workspace) revokeBoardArchitectureReviews() {
 // webArchitectureReview reads the live review without creating a Marshal
 // session. A pending review takes precedence over the accepted map.
 func (w *Workspace) webArchitectureReview() (string, bool, bool) {
+	w.gates.mu.Lock()
+	pending := w.gates.contract
+	w.gates.mu.Unlock()
+	if editionExtreme && pending != nil && !w.manualModeSeen.Load() {
+		if w.planApprovalBeforeArchitecture() {
+			return "", false, false
+		}
+		g := ownerGate{contractDigest: pending.Digest}
+		if s := w.liveArchitectureReview(g); s != nil {
+			return s.URL, s.ReadOnly, true
+		}
+		return "", false, false
+	}
 	if s := w.liveArchitectureReview(ownerGate{}); s != nil {
 		return s.URL, s.ReadOnly, true
 	}
@@ -81,7 +94,7 @@ type architectureCardLinkState struct {
 // architectureCardLink reuses the card's one-use link across repaints. The
 // owner's open and copy actions always take a fresh link and clear this cache.
 func (w *Workspace) architectureCardLink(g ownerGate) string {
-	if w.architectureGateLink(g) == "" {
+	if !g.autoReview && w.architectureGateLink(g) == "" {
 		return ""
 	}
 	s := w.webBoard()
@@ -95,7 +108,8 @@ func (w *Workspace) architectureCardLink(g ownerGate) string {
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
 	addr := server.Addr()
-	if cache.link != "" && cache.gateKey == g.key && cache.digest == g.contractDigest && cache.addr == addr {
+	if cache.link != "" && cache.gateKey == g.key && cache.digest == g.contractDigest && cache.addr == addr &&
+		(!g.autoReview || server.LinkUnspent(strings.TrimSuffix(cache.link, "#architecture"))) {
 		return cache.link
 	}
 	link, err := server.Link()

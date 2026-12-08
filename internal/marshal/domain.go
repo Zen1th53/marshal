@@ -618,6 +618,9 @@ type RunCommand struct {
 }
 
 type Run struct {
+	// ArchitectureProgress is published by an active Auto execution while
+	// delivery waits for the architecture. It is not written to the run store.
+	ArchitectureProgress  string                `json:",omitempty"`
 	Commands              []RunCommand          `json:",omitempty"`
 	CommandFence          string                `json:",omitempty"`
 	ExecutionID           string                `json:",omitempty"`

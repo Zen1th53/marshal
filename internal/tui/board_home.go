@@ -202,6 +202,8 @@ func homeFromYou(b vm.Board, p homePrimary) (string, bool) {
 		return what + " — y " + p.label + " · e edits a line", true
 	case p.label != "":
 		return what + " — y " + p.label, true
+	case !n.FromYouOK && b.Decision != nil && b.Decision.Kind == decisionArchitecture && strings.HasPrefix(b.Decision.Title, "Review and Accept revision "):
+		return what + " — o shows the Board link", true
 	case !n.FromYouOK && (b.Decision != nil || b.Paused != nil):
 		return what + " — open the web to decide (w) · o decides here", true
 	case !n.FromYouOK:
