@@ -146,15 +146,6 @@ type Ring struct {
 // crash file and the TUI child's stderr).
 const dedupeWindow = 5 * time.Minute
 
-// DefaultRing is the ring in Dir().
-func DefaultRing() (*Ring, error) {
-	dir, err := Dir()
-	if err != nil {
-		return nil, err
-	}
-	return &Ring{Dir: dir}, nil
-}
-
 func (r *Ring) path() string     { return filepath.Join(r.Dir, "failures.json") }
 func (r *Ring) lockPath() string { return filepath.Join(r.Dir, "failures.lock") }
 
@@ -373,14 +364,4 @@ func notifyRecorded(record FailureRecord) {
 			fn(record)
 		}()
 	}
-}
-
-// RecordFailure stores f in the default ring. It is the hook other code
-// calls when a reportable failure happens.
-func RecordFailure(f Failure) (FailureRecord, error) {
-	ring, err := DefaultRing()
-	if err != nil {
-		return FailureRecord{}, err
-	}
-	return ring.Record(f)
 }

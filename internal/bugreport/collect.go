@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -435,16 +434,4 @@ func ReduceTraceback(text string) []string {
 		}
 	}
 	return out
-}
-
-// osArchLine is the human form of an environment's platform.
-func osArchLine(env Environment) string {
-	line := env.OS + "/" + env.Arch
-	if env.WSL {
-		line += " (WSL)"
-	}
-	if env.OS == "" {
-		line = runtime.GOOS + "/" + runtime.GOARCH
-	}
-	return line
 }
