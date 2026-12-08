@@ -130,13 +130,12 @@ type marshalSession struct {
 	// manualArchitecture is the standalone Manual review the owner ordered
 	// (no project contract behind it) until it is accepted or closes: the
 	// Board's architecture card offers its Accept.
-	manualArchitecture        *app.ArchitectureReviewSession
-	manualArchitectureRequest string
-	architectureStarting      bool
-	architectureOccurrences   []string
-	architectureReason        string
-	architectureStart         func(context.Context, string, string) (*app.ArchitectureReviewSession, error)
-	architectureBrowser       func(context.Context, string) error
+	manualArchitecture      *app.ArchitectureReviewSession
+	architectureStarting    bool
+	architectureOccurrences []string
+	architectureReason      string
+	architectureStart       func(context.Context, string, string) (*app.ArchitectureReviewSession, error)
+	architectureBrowser     func(context.Context, string) error
 	// held is the set of plan task IDs the Marshal's holds cover, keyed by
 	// heldRunID so a hold never touches another run's tasks; pinned is the
 	// part of it the owner asked to hold until released (a hold with

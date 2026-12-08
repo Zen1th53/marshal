@@ -22,15 +22,19 @@ func TestArchitectureCardOffersBrowserReviewAndShowsTheLink(t *testing.T) {
 	w := architectureWorkspace(t)
 	waitCards(t, w, "the sketch", sketched)
 	withShownArchitecture(t, w)
+	if _, err := w.webBoardServer(); err != nil {
+		t.Fatal(err)
+	}
 	d := cardsFrame(w).Decision
-	if d == nil || d.Link != fixtureArchitectureLink {
+	if d == nil {
 		t.Fatalf("a desktop card hides the link: %+v", d)
 	}
+	assertArchitectureBoardTarget(t, d.Link, fixtureArchitectureLink)
 	if got := keyNames(d.Actions); !slices.Equal(got, []string{"a open in browser", "c copy link", "k comment"}) {
 		t.Fatalf("actions %q", got)
 	}
 	lines := strings.Join(decisionPaneLines(*d, false), "\n")
-	for _, want := range []string{"Review link: " + fixtureArchitectureLink, "Open the review in your browser to accept the architecture."} {
+	for _, want := range []string{"Review link: " + d.Link, "Open the review in your browser to accept the architecture."} {
 		if !strings.Contains(lines, want) {
 			t.Fatalf("pane misses %q:\n%s", want, lines)
 		}

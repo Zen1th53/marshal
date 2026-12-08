@@ -423,6 +423,8 @@ type Workspace struct {
 	arch       archViewState
 	archWake   chan struct{}
 	archSource archViewSource
+	// archCardLink keeps the card's one-use link across paints.
+	archCardLink architectureCardLinkState
 	// boardHelp is set while the help overlay (?) is open over the Board.
 	boardHelp atomic.Bool
 	// runPausable and runResumable count this session's runs that /pause

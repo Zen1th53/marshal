@@ -28,6 +28,9 @@ func TestBrowserAcceptsAnArchitectureAndItsRevisionOnTheirOwnReviews(t *testing.
 	w.theme = NewTheme(ThemeNoColor, true, false)
 	w.screen = NewScreen(NewTerminal(strings.NewReader(""), &strings.Builder{}))
 	w.homeBoard = true
+	if _, err := w.webBoardServer(); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { v2Cards.Delete(w) })
 	m := w.marshalSession()
 	m.mu.Lock()
@@ -63,6 +66,9 @@ func TestBrowserAcceptsAnArchitectureAndItsRevisionOnTheirOwnReviews(t *testing.
 		assertBrowserOnlyArchitecture(t, pane)
 		if !strings.Contains(pane, rev) {
 			t.Fatalf("the ready card is not the card of %s:\n%s", rev, pane)
+		}
+		if !strings.Contains(pane, "#architecture") || strings.Contains(pane, "token=") {
+			t.Fatalf("the ready card does not show a Board link:\n%s", pane)
 		}
 		m.mu.Lock()
 		live := m.architecture

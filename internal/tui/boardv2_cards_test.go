@@ -199,18 +199,23 @@ func TestDecisionCardArchitectureWithoutDisplay(t *testing.T) {
 		t.Fatalf("the card shows the link of a review that is not its own: %+v", d)
 	}
 	withContractReviewLink(w)
-	d := cardsFrame(w).Decision
-	if d == nil || !d.NoDisplay || d.Link != fixtureArchitectureLink {
-		t.Fatalf("no-display card: %v %q", d.NoDisplay, d.Link)
+	if _, err := w.webBoardServer(); err != nil {
+		t.Fatal(err)
 	}
+	d := cardsFrame(w).Decision
+	if d == nil || !d.NoDisplay {
+		t.Fatalf("no-display card: %+v", d)
+	}
+	assertArchitectureBoardTarget(t, d.Link, fixtureArchitectureLink)
 
 	origClip := v2ClipboardWrite
 	t.Cleanup(func() { v2ClipboardWrite = origClip })
 	var copied string
 	v2ClipboardWrite = func(_ *Workspace, text string) bool { copied = text; return true }
-	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'c'}) || copied != d.Link {
+	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'c'}) || copied == d.Link {
 		t.Fatalf("c copied %q", copied)
 	}
+	assertArchitectureBoardTarget(t, copied, fixtureArchitectureLink)
 
 	// With a display, a launcher that failed says the same.
 	displaySeams(t, "linux", map[string]string{"DISPLAY": ":0"})
@@ -544,9 +549,7 @@ func TestCopyLinkClaimsOnlyWhatWasDone(t *testing.T) {
 	var got string
 	v2ClipboardWrite = func(_ *Workspace, text string) bool { got = text; return true }
 	w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'c'})
-	if got != fixtureArchitectureLink {
-		t.Fatalf("copied %q", got)
-	}
+	assertArchitectureBoardTarget(t, got, fixtureArchitectureLink)
 	if out := lastOutput(w); strings.HasPrefix(out, "Copied") || !strings.Contains(out, "set-clipboard") {
 		t.Fatalf("answer %q claims more than was done", out)
 	}

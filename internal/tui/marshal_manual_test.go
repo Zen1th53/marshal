@@ -359,7 +359,7 @@ func TestManualPlanningOnBothBoards(t *testing.T) {
 		}
 	}
 	intake := browser("goal", webboard.SettingPayload{Text: "Document the interface"})
-	if intake.Code != "applied" || !strings.HasPrefix(intake.Result, "Goal saved.") || w.webManualArchitectureLink(intake) != "" {
+	if _, _, live := w.webArchitectureReview(); intake.Code != "applied" || !strings.HasPrefix(intake.Result, "Goal saved.") || live {
 		t.Fatalf("goal intake opened an architecture review: %+v", intake)
 	}
 	assertCalls("")
@@ -374,22 +374,35 @@ func TestManualPlanningOnBothBoards(t *testing.T) {
 	}
 
 	// An authenticated review saves acceptance while the planning path stays idle.
+	opened := make(chan string, 2)
+	w.marshalSession().architectureBrowser = func(_ context.Context, link string) error { opened <- link; return nil }
 	receipt := browser("architecture", webboard.SettingPayload{})
-	link := w.webManualArchitectureLink(receipt)
-	if link == "" {
-		t.Fatal("review link missing")
+	const ready = "Architecture review is ready in the Web Board, Architecture section."
+	if receipt.Code != "manual-architecture-ready" || receipt.Result != ready || len(opened) != 0 {
+		t.Fatalf("Web review preparation: %+v, %d browser opens", receipt, len(opened))
 	}
+	link := requireArchitectureReviewURL(t, w)
 	state := manualReviewRequest(t, link, false, nil)
 	manualReviewRequest(t, link, true, state)
 	assertCalls("plan\nplan\narchitecture\n")
 	if w.planning.Load() {
 		t.Fatal("architecture acceptance started task planning")
 	}
-	if _, err := w.ExecuteCommand(ctx, "/marshal architecture"); err != nil {
-		t.Fatal(err)
+	if text, err := w.ExecuteCommand(ctx, "/marshal architecture"); err != nil || text != ready {
+		t.Fatalf("Manual architecture command: %q, %v", text, err)
 	}
-	if state := manualReviewRequest(t, w.architectureLink(), false, nil); state["read_only"] != true {
+	link = requireArchitectureReviewURL(t, w)
+	select {
+	case target := <-opened:
+		assertArchitectureBoardTarget(t, target, link)
+	default:
+		t.Fatal("the Manual stage did not open the Web Board")
+	}
+	if state := manualReviewRequest(t, link, false, nil); state["read_only"] != true {
 		t.Fatalf("saved architecture reopened mutable: %+v", state)
+	}
+	if _, readOnly, live := w.webArchitectureReview(); !live || !readOnly {
+		t.Fatal("the Board did not pick up the read-only Manual review")
 	}
 	assertCalls("plan\nplan\narchitecture\n")
 
@@ -506,6 +519,7 @@ func TestDetachedManualPlanningUsesAuthenticatedHost(t *testing.T) {
 	}
 	terminal := NewWorkspace(observer.Store(), observer.ProjectID(), "reopened-terminal")
 	terminal.AttachRuntime(observer, projectid.ID(observer.ProjectIdentity()))
+	terminal.UseHostBoard(func(context.Context) (string, error) { return board.Link() })
 	t.Cleanup(terminal.Close)
 	opened := ""
 	terminal.marshalSession().architectureBrowser = func(_ context.Context, link string) error {
@@ -534,10 +548,12 @@ func TestDetachedManualPlanningUsesAuthenticatedHost(t *testing.T) {
 			t.Fatalf("%s = %q, %v", step.command, result, err)
 		}
 	}
-	if opened == "" {
-		t.Fatal("the terminal did not open the host's review link")
+	link := requireArchitectureReviewURL(t, board.workspace)
+	target := assertArchitectureBoardTarget(t, opened, link)
+	if target.Host != board.server.Addr() {
+		t.Fatalf("the terminal opened %q instead of the host's Board", target.Host)
 	}
-	manualReviewRequest(t, opened, false, nil)
+	manualReviewRequest(t, link, false, nil)
 	if calls, err := os.ReadFile(calls); err != nil || string(calls) != "plan\narchitecture\ntasks\n" {
 		t.Fatalf("host model turns = %q, %v", calls, err)
 	}

@@ -34,7 +34,7 @@ import (
 //	                            the card names, with the typed id of a hard
 //	                            gate and a return's reason
 //	card.choose                 an ask, guard or "what next?" choice
-//	architecture.open           the review in the browser
+//	architecture.open           prepare the review for the Architecture section
 
 // decisionRevision is the bound revision of d: its key, and for the
 // requirements card the count of edits sent from it.
@@ -290,12 +290,10 @@ func (w *Workspace) webDecideNow(cur v2Decision, d *webboard.Decision, c webboar
 		}
 		return answered()
 	case "architecture.open":
-		w.openArchitectureGate(cur.gate)
-		out := answered()
-		if out.Status == "done" {
-			out.Link = w.architectureLink()
+		if _, err := w.marshalArchitectureBound(withoutBrowser(w.workers.context()), "", "", cur.gate.contractDigest); err != nil {
+			return refused("The architecture review could not be prepared: " + plainArchitectureError(err))
 		}
-		return out
+		return webboard.Result{Status: "started", Text: "Preparing the review; it shows in the Architecture section."}
 	}
 	return refused("That choice works only in the terminal Board.")
 }
