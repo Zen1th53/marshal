@@ -114,15 +114,15 @@ func TestLimitRowsAgyPerFamily(t *testing.T) {
 		}
 	}
 	spent := byKey["Claude and GPT|weekly"]
-	if spent.PercentLeft != 0 || spent.Drives || !spent.ResetsAt.Equal(time.Date(2026, 11, 26, 9, 32, 0, 0, cet)) {
+	if spent.PercentLeft != 0 || spent.Drives || !spent.OtherModel || !spent.ResetsAt.Equal(time.Date(2026, 11, 26, 9, 32, 0, 0, cet)) {
 		t.Fatalf("spent family row = %+v", spent)
 	}
 	argon := byKey["Gemini 4 Argon|weekly"]
-	if argon.PercentLeft != 99 || !argon.Drives {
+	if argon.PercentLeft != 99 || !argon.Drives || argon.OtherModel {
 		t.Fatalf("argon row = %+v; it is the Gemini model's tightest window", argon)
 	}
 	for _, w := range buildV2Workers(in) {
-		if w.Provider == "agy" && (w.Tag == "at limit" || w.LeftPct != 99 || strings.Contains(w.Detail, "wk") || w.TagTone == vm.ToneWarn) {
+		if w.Provider == "agy" && (w.Tag == "at limit" || w.LeftPct != 99 || !strings.Contains(w.Detail, "Gemini 4 Argon wk") || w.TagTone == vm.ToneWarn) {
 			t.Fatalf("agy worker row = %+v; the spent family is not its workers' weekly figure", w)
 		}
 	}

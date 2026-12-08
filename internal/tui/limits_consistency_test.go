@@ -16,7 +16,7 @@ import (
 // the launch picker, the vitals row, the chat title and the Providers view:
 // as "35% left", never as the 65% used, and the vitals bar shows what is
 // left. The vitals row names the window before the figure ("wk 35% left");
-// the Providers view names it after ("35% left · wk").
+// the Providers view names it after ("wk 35% left").
 func TestLimitsSameQuantityEverywhere(t *testing.T) {
 	now := vitalsNow
 	codex := usage.Quota{Provider: "codex", Known: true, AsOf: now.Add(-time.Minute),
@@ -52,7 +52,7 @@ func TestLimitsSameQuantityEverywhere(t *testing.T) {
 			t.Errorf("%s bar does not show what is left: %q", name, got)
 		}
 	}
-	if !strings.Contains(providers, "35% left · wk") || strings.Contains(providers, "65%") {
+	if !strings.Contains(providers, "wk 35% left") || strings.Contains(providers, "65%") {
 		t.Errorf("Providers view shows the used percent: %s", providers)
 	}
 }

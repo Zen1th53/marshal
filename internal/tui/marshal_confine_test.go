@@ -199,7 +199,7 @@ func TestGuardSaysTheMarshalChangedFiles(t *testing.T) {
 	if len(notes) != 1 || notes[0].Text != "The Marshal changed project files while planning: calc.py, test_calc.py — only workers may change them. [u] undo (recommended)  [K] keep" {
 		t.Fatalf("notes %+v", notes)
 	}
-	if len(told) != 1 || !strings.Contains(told[0], "you changed project files") || !strings.Contains(told[0], "recommend undoing them") || !strings.Contains(told[0], "never recommend keeping") {
+	if len(told) != 1 || !strings.Contains(told[0], "you changed project files") || !strings.Contains(told[0], "recommend undoing them") || !strings.Contains(strings.ToLower(told[0]), "never recommend keeping") {
 		t.Fatalf("told the Marshal %q", told)
 	}
 	if text := frameText(w, 120, 40); !strings.Contains(text, "changed files: keep or undo them — open the web to decide (w)") {
@@ -226,7 +226,7 @@ func TestGuardNeutralWhenTheMarshalCannotWrite(t *testing.T) {
 	if len(notes) != 1 || !strings.HasPrefix(notes[0].Text, "Project files changed outside a run (Marshal chat open): calc.py") {
 		t.Fatalf("notes %+v", notes)
 	}
-	if len(told) != 1 || !strings.Contains(told[0], "if you changed any of them yourself, say so and recommend undo") {
+	if len(told) != 1 || !strings.Contains(strings.ToLower(told[0]), "if you changed any of them yourself, say so and recommend undo") {
 		t.Fatalf("told %q", told)
 	}
 }

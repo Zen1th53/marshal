@@ -191,7 +191,7 @@ func (v boardVisual) providerLines(m providerPaint, w int) ([]string, int) {
 		limit, resets := v.fg("dim", limitUnknown), v.fg("dim", "—")
 		win, known := tightestLimit(q, v.now)
 		switch {
-		case known:
+		case known && (win.LeftPercent > 0 || !quotaStale(q, v.now) && win.ResetsAt.After(v.now)):
 			pct := usageLeft(win)
 			text := limitPercent(win.LeftPercent) + " left"
 			colour := limitColour(pct)
@@ -199,8 +199,8 @@ func (v boardVisual) providerLines(m providerPaint, w int) ([]string, int) {
 				text += " · Stale"
 				colour = "dim"
 			}
-			if label := cleanBoard(win.Label); VisibleLen(text+" · "+label) <= c.limit && label != "" {
-				text += " · " + label
+			if label := cleanBoard(win.Label); label != "" && c.limit > VisibleLen(text)+1 {
+				text = Truncate(label, c.limit-VisibleLen(text)-1) + " " + text
 			}
 			limit = v.fg(colour, text)
 			resets = providerUntil(win.ResetsAt, v.now)
@@ -274,7 +274,7 @@ func (v boardVisual) providerLines(m providerPaint, w int) ([]string, int) {
 			note = cleanBoard(p.Provider) + " is ready."
 		}
 	}
-	if win, ok := tightestLimit(q, v.now); ok {
+	if win, ok := tightestLimit(q, v.now); ok && (win.LeftPercent > 0 || !quotaStale(q, v.now) && win.ResetsAt.After(v.now)) {
 		details := []string{cleanBoard(win.Label), limitPercent(win.LeftPercent) + " left", q.Source()}
 		if age := limitAge(q, v.now); age != "" {
 			details = append(details, age)

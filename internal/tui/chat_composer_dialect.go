@@ -323,6 +323,7 @@ func noteChatInput(pane string, clear bool) {
 // observeChatInput notes the chat input box as one tick of the chat window's
 // monitor saw it in frame (styled), for the Board's "input clear".
 func (w *Workspace) observeChatInput(pane, provider, frame string) {
+	w.observePlannerPaneError(pane, provider, frame)
 	if clear, known := chatInputIn(composerDialectFor(provider), frame); known {
 		noteChatInput(pane, clear)
 		noteChatAsked(pane, clear && chatAskedIn(frame))

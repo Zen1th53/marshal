@@ -31,6 +31,7 @@ type flowIn struct {
 	v                   boardVisual
 	planning, goalGiven bool
 	chatStartFailed     bool
+	plannerError        string
 	goalSince           time.Time
 	goalText            string // the goal the Marshal works on, before a run
 	milestone           *planningMark
@@ -88,6 +89,8 @@ func (in flowIn) fixingPlan() bool {
 
 // stageNames are the Plan pipeline's stages as the Board names them.
 var stageNames = []string{"goal", "reqs", "design", "arch", "tasks", "build", "review", "merge"}
+
+const plannerBlockedText = "planning blocked by a provider error"
 
 const (
 	stageArch  = 3
@@ -242,7 +245,7 @@ func flowState(in flowIn) (string, vm.Tone) {
 }
 
 func (in flowIn) chatBlocksPlanning() bool {
-	return in.chatStartFailed && (!in.hasRun || runState(in.run, in.v.board) == marshal.Drafting && !in.v.board.Run.UserPaused)
+	return (in.chatStartFailed || in.plannerError != "") && (!in.hasRun || runState(in.run, in.v.board) == marshal.Drafting && !in.v.board.Run.UserPaused)
 }
 
 // flowNowLine is the NOW row. FromYou is never empty.
@@ -260,6 +263,9 @@ func flowNowLine(in flowIn) vm.NowLine {
 // flowDoing is what the Marshal does now, in a few words.
 func flowDoing(in flowIn) string {
 	if in.chatBlocksPlanning() {
+		if in.plannerError != "" {
+			return plannerBlockedText
+		}
 		return "chat couldn't start"
 	}
 	if in.lastRun {
@@ -517,6 +523,9 @@ func inboxAskLine(it boardmodel.InboxItem) string {
 // owner (and how many more), or "nothing" with the next expected ask.
 func fromYou(in flowIn) (string, bool) {
 	if in.chatBlocksPlanning() {
+		if in.plannerError != "" {
+			return "Fix the provider or switch planners (m). The planner said: " + in.plannerError, false
+		}
 		return "retry the Marshal chat with m in the terminal", false
 	}
 	asks := ownerAsks(in)
@@ -686,6 +695,9 @@ func flowStages(in flowIn, c taskCounts) []vm.Stage {
 			s.State = "done"
 		case i == cur:
 			s.State, s.Note = "current", note
+			if in.chatBlocksPlanning() && in.plannerError != "" {
+				s.Note = "blocked by provider"
+			}
 		}
 		if in.manual && s.State == "done" && manualStageSkipped(in, i) {
 			s.State = "skipped"

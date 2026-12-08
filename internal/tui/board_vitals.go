@@ -32,6 +32,7 @@ type vitalsData struct {
 	quotas    []usage.Quota // last reading; nil before the first
 	read      bool
 	installed map[string]bool // nil until loadFirstUse has run
+	models    v2MarshalIn
 }
 
 // liveLanes is the number of lanes doing work: the run's own count when it
@@ -87,7 +88,11 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 	var left []vitalsLeft
 	for _, p := range []string{"claude", "codex", "agy", "opencode"} {
 		q, found := quotaForDisplay(v.vitals.quotas, p, v.now)
+		q = providerRowQuota(q, v.vitals.models.providerRowModel(p))
 		win, known := tightestLimit(q, v.now)
+		if known && win.LeftPercent == 0 && (quotaStale(q, v.now) || !win.ResetsAt.After(v.now)) {
+			known = false
+		}
 		if !v.vitals.installed[p] && v.health[p] == "" && !known {
 			continue
 		}
@@ -159,11 +164,8 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 			// first, then the name and the bar, so a narrow row still says
 			// which quantity it shows.
 			shortFig, _, _ := strings.Cut(fig, " ·")
-			mid := mk + v.fg("dim", name) + " " + v.fg(barColor, bar) + " " + v.fg(figColor, shortFig) + badge
-			if age != "" {
-				mid += v.fg("dim", " · "+strings.TrimPrefix(age, "updated "))
-			}
-			short := mk + v.fg(figColor, shortFig) + badge
+			mid := mk + v.fg("dim", name) + " " + v.fg(figColor, cleanBoard(win.Label)+" "+shortFig) + badge
+			short := mk + v.fg(figColor, cleanBoard(win.Label)+" "+shortFig) + badge
 			left = append(left, vitalsLeft{"limit:" + p, full, mid, short, false, 0})
 		}
 	}

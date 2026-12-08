@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"strings"
+
 	"github.com/Zen1th53/marshal/internal/board/vm"
 )
 
@@ -11,16 +13,20 @@ func (w *Workspace) boardV2() vm.Board {
 	w.mu.RLock()
 	settings, sessionLabel := w.boardSettings, w.state.SessionMode
 	w.mu.RUnlock()
-	w.collectV2Flow(&b)
+	plannerError := w.collectV2Flow(&b)
 	b.Top.WorkMode, b.Top.ChooseWorkMode = settings.workMode, settings.chooseWorkMode
 	w.collectV2Marshal(&b)
 	w.collectV2Chat(&b)
 	w.collectV2Cards(&b)
 	w.collectV2System(&b)
 	w.collectV2MarshalSays(&b)
-	b.Ready.SessionLabel = sessionLabel
+	b.Ready.SessionLabel = firstNonEmpty(strings.ToUpper(settings.workMode), sessionLabel)
 	readiness, probed := w.executionReadiness()
 	applyReadiness(&b, readiness, probed)
+	if plannerError != "" {
+		b.Marshal.Doing = plannerBlockedText
+		b.Chat.Stage, b.Chat.Error = "provider error", plannerError
+	}
 	if b.Chat.Stage == "failed" && (b.NowLine.FromYouOK || b.NowLine.FromYou == "") {
 		b.NowLine.FromYou = "Retry Marshal chat with Enter · " + b.Chat.Error
 		b.NowLine.FromYouOK = false

@@ -639,6 +639,7 @@ func (w *Workspace) fillVitals(v *boardVisual, state UIState) {
 	}
 	v.vitals.quotas, v.vitals.read = w.usageQuotas()
 	v.vitals.installed = w.installedProviders()
+	v.vitals.models = w.v2MarshalModelIn(v.now)
 }
 
 // boardFrame paints the run on the Board with the composer, the inbox's

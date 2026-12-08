@@ -89,7 +89,7 @@ function page(hash = '#home', arg = {}) {
   vm.runInContext(script.replace(/\}\)\(\);\s*$/, `
     previewSetting = (...args) => globalThis.previews.push(args);
     if (globalThis.readMemory) evGet = globalThis.readMemory;
-    globalThis.board = { renderHome, renderInbox, renderFilters, renderTasks, renderDrawer, renderArchitecture,
+    globalThis.board = { renderHome, renderWork, renderInbox, renderFilters, renderTasks, renderDrawer, renderArchitecture,
       renderRunControls, renderManualPlanning, renderWorkControls, renderSettings, memLoad, memOpen,
       setFrame(value) { frame = value; },
       routeDrawer(value) { frame = value; render = renderDrawer; applyRoute(true); } };
@@ -244,6 +244,20 @@ test('A late Memory response cannot replace the record reopened since that reque
   reads[0]({ ok: true, d: { id: 'MEM-1', title: 'Old version' } });
   await Promise.all([first, second]);
   assert.equal(p.get('mem-title').textContent, 'New version');
+});
+
+test('Planner failure replaces the drafting message on Home and Work', () => {
+  const p = page();
+  const frame = firstRunFrame();
+  frame.screen = 'planning';
+  p.get('la-rows').closest = () => ({ hidden: false });
+  frame.chat = { stage: 'provider error', error: 'Error: Region not enabled. Select Global.' };
+  p.renderHome(frame);
+  p.renderWork(frame);
+  for (const id of ['home-empty', 'work-empty']) {
+    assert.equal(p.get(id).hidden, false);
+    assert.match(p.get(id).textContent, /Planning blocked.*Select Global.*press m/i);
+  }
 });
 
 test('Home hides empty first-run panels and reports live workers for an active run', () => {
@@ -516,7 +530,7 @@ test('The architecture proposal offers to show the review above the empty NOW di
 test('Settings show resource ceilings, recorded tokens and the session label', () => {
   const p = page('#settings');
   p.renderSettings({
-    v: 1, top: { workMode: 'auto' }, ready: { checks: [], defaults: [], sessionLabel: 'MANUAL' },
+    v: 1, top: { workMode: 'auto' }, ready: { checks: [], defaults: [], sessionLabel: 'AUTO' },
     plan: { tokens: 42 }, settings: { revision: 1, rows: [
       { key: 'plan-tokens', effective: '1000', value: '1000', units: 'tokens',
         scope: 'project', source: 'project', applies: 'next run' },
@@ -532,7 +546,7 @@ test('Settings show resource ceilings, recorded tokens and the session label', (
   assert.match(facts, /plan-money200 minor currency units/);
   assert.match(facts, /plan-wall-seconds60 seconds/);
   assert.match(facts, /Tokens this run42/);
-  assert.match(facts, /Session labelMANUAL/);
+  assert.match(facts, /Session labelAUTO/);
 });
 
 test('A task in two states shows two chips, and the run controls sit in the progress panel', () => {

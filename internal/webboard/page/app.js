@@ -616,6 +616,12 @@
     else $("n-work").removeAttribute("aria-label");
   }
 
+  function planningBlocked(f, id) {
+    if (!f.chat || f.chat.stage !== "provider error") return false;
+    emptyBox(id, "Planning blocked", f.chat.error + " Fix the provider or press m in the terminal to switch planners.");
+    return true;
+  }
+
   // ---- Home ------------------------------------------------------------------
   function heroSentence(f) {
     var n = f.nowLine;
@@ -668,8 +674,9 @@
     show("home-progress", p.total > 0 || !$("run-controls").hidden);
 
     $("home-empty").hidden = true;
-    if (ph === "norun" && !f.decision) firstRun(f);
-    else if (ph === "planning" && !f.decision) emptyBox("home-empty", "The Marshal is planning", "Tasks appear in Work once the plan is ready. Its steps are in Activity.");
+    var blocked = !f.decision && planningBlocked(f, "home-empty");
+    if (!blocked && ph === "norun" && !f.decision) firstRun(f);
+    else if (!blocked && ph === "planning" && !f.decision) emptyBox("home-empty", "The Marshal is planning", "Tasks appear in Work once the plan is ready. Its steps are in Activity.");
     else if (ph === "finished") {
       var cancelled = f.tasks.filter(function (t) { return t.state === "cancelled"; }).length;
       emptyBox("home-empty", "Finished" + (f.top.run ? ": " + f.top.run : ""),
@@ -819,7 +826,7 @@
     renderControls(f);
     var none = f.tasks.length === 0;
     $("work-empty").hidden = true;
-    if (none) {
+    if (none && !planningBlocked(f, "work-empty")) {
       if (ph === "planning") emptyBox("work-empty", "Planning", "The Marshal is writing the plan; its tasks appear here when it is ready.");
       else if (ph === "norun") emptyBox("work-empty", "No run yet", "Tell the Marshal what to build on Home; the plan and its tasks show up here.");
       else if (ph === "paused") emptyBox("work-empty", "Paused", "The run waits for your choice on Home. Its task list is not sent with this card.");
@@ -1869,8 +1876,9 @@
     accounts.forEach(function (quota) {
       (quota.rows || []).forEach(function (row) {
         var pct = limitPercent(row);
-        if (!(pct >= 0)) return;
+        if (row.otherModel || !(pct >= 0)) return;
         var expired = limitExpired(row, now), reset = Date.parse(row.resetsAt) || Infinity;
+        if (pct === 0 && (expired || quotaStale(quota, now))) return;
         if (!best || (best.expired && !expired) || (best.expired === expired &&
             (pct < best.pct || (pct === best.pct && reset < best.reset)))) {
           best = { quota: quota, row: row, pct: pct, expired: expired, reset: reset };
@@ -1915,7 +1923,7 @@
       headerLimitClocks.push(function (now) {
         var best = tightestLimit([main], now);
         var stale = best ? best.expired || quotaStale(best.quota, now) : quotaStale(main, now);
-        var words = best ? percentLeftText(best.pct) : provider === "opencode" ? limitsNotExposed : "Limits unknown";
+        var words = best ? limitLabel(best.row) + " " + percentLeftText(best.pct) : provider === "opencode" ? limitsNotExposed : "Limits unknown";
         figure.textContent = words + (stale ? " · Stale" : "");
         figure.className = "num " + (stale ? "tone-warn" : best ? toneClass(leftTone(best.pct)) : "muted");
         meter.hidden = !best;
@@ -2046,7 +2054,13 @@
     // The dispatch account first, then every other account (each Codex
     // home) with its own limits.
     var ordered = pl ? [pl].concat(accounts.filter(function (quota) { return quota !== pl; })) : [{}];
-    ordered.forEach(function (quota) { li.appendChild(limitRows(quota, w.provider)); });
+    ordered.forEach(function (quota) {
+      var best = tightestLimit([quota], Date.now());
+      var rows = best ? [best.row] : (quota.rows || []).filter(function (row) {
+        return !row.otherModel && !(limitPercent(row) >= 0);
+      });
+      li.appendChild(limitRows(Object.assign({}, quota, {rows: rows}), w.provider));
+    });
     if (w.reason && !(stated && pl.reason === w.reason)) li.appendChild(el("p", "reason", "⚠ " + w.reason));
     return li;
   }
@@ -2071,7 +2085,12 @@
       var marshalLimits = limitsOf.get(m.provider);
       var marshalWorker = f.workers.find(function (w) { return w.provider === m.provider; });
       if (marshalWorker) li.appendChild(teamProviderFacts(marshalWorker, marshalLimits || []));
-      (marshalLimits || [{rows: rows}]).forEach(function (quota) { li.appendChild(limitRows(quota, m.provider)); });
+      (marshalLimits || [{rows: rows}]).forEach(function (quota) {
+        var applicable = (quota.rows || []).filter(function (row) {
+          return !row.otherModel && (limitPercent(row) !== 0 || !limitExpired(row, Date.now()) && !quotaStale(quota, Date.now()));
+        });
+        li.appendChild(limitRows(Object.assign({}, quota, {rows: applicable}), m.provider));
+      });
       if (m.contextPct >= 0) {
         var cl = el("ul", "limits"), ci = el("li");
         ci.appendChild(el("span", "what", "context used"));
@@ -2469,7 +2488,7 @@
     kv(dl, "Project", f.top.project || "–");
     kv(dl, "Run", f.top.run || "no run");
     if (f.plan.tokens) kv(dl, "Tokens this run", compact(f.plan.tokens));
-    kv(dl, "Session label", (r.sessionLabel || "unknown") + " (supervision label)");
+    kv(dl, "Session label", r.sessionLabel || "unknown");
     kv(dl, "Budget usage", "Run ceilings use tokens, minor currency units and seconds. Zero is unlimited. Configured token and money ceilings require reported usage.");
     dl = group("Project settings");
     var settings = f.settings || {rows: [], changes: []};

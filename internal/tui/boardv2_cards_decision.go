@@ -332,5 +332,10 @@ func inboxDecision(it boardmodel.InboxItem) v2Decision {
 		c.ChangedNote = "The run waits for this decision."
 	}
 	c.Actions = []vm.Key{{Key: "a", Label: "allow"}, {Key: "d", Label: "deny"}, {Key: "⏎", Label: "details"}}
+	if it.PlanReviewChoice() {
+		c.Title = "Approve the plan with reduced review?"
+		c.Summary = strings.TrimSpace(r.Scope + " " + r.Reason)
+		c.Actions = []vm.Key{{Key: "y", Label: "approve"}, {Key: "n", Label: "decline"}}
+	}
 	return v2Decision{kind: decisionInbox, key: "inbox:" + it.Canonical, card: c}
 }

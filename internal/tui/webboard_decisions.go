@@ -97,9 +97,9 @@ func decisionChoices(d v2Decision) []vm.Choice {
 			}
 		case decisionInbox:
 			switch k.Key {
-			case "a":
+			case "a", "y":
 				c.ID, c.Value = "inbox.decide", "allow"
-			case "d":
+			case "d", "n":
 				c.ID, c.Value = "inbox.decide", "deny"
 			case "⏎":
 				c.ID, c.Label = "inbox.inspect", "inspect the request"

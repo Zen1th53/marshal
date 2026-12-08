@@ -5,8 +5,8 @@
                                                                                                                         
  [38;5;245m  provider   model                  verified     lanes limit                            resets         state           [0m
  [38;5;179m◆[0m agy        [38;5;245mgemini-3.8-flash-low[0m   [38;5;179m26h00m ago[0m       2 [38;5;245mlimit unknown[0m                    [38;5;245m—[0m              [38;5;179mre-verify[0m       
- [38;5;114m✳[0m claude     [38;5;245mclaude-opus-5-5[0m        [38;5;245m4h00m ago[0m        2 58% left · wk                    Nov 6 16:02    [38;5;114mready[0m           
- [48;5;237m[38;5;203m⬡[0m[48;5;237m codex      [38;5;245mgpt-5.5-codex[0m[48;5;237m          [38;5;245m6h00m ago[0m[48;5;237m        3 42% left · wk                    Nov 6 14:02    [38;5;203mlimit[0m[48;5;237m           [0m
+ [38;5;114m✳[0m claude     [38;5;245mclaude-opus-5-5[0m        [38;5;245m4h00m ago[0m        2 wk 58% left                      Nov 6 16:02    [38;5;114mready[0m           
+ [48;5;237m[38;5;203m⬡[0m[48;5;237m codex      [38;5;245mgpt-5.5-codex[0m[48;5;237m          [38;5;245m6h00m ago[0m[48;5;237m        3 wk 42% left                      Nov 6 14:02    [38;5;203mlimit[0m[48;5;237m           [0m
  [38;5;114m●[0m opencode   [38;5;245mdeepseek[0m               [38;5;245m2h00m ago[0m        1 [38;5;245mLimits not exposed by opencode[0m                  [38;5;114mready[0m           
                                                                                                                         
    [38;5;245m[v] verify harness · waits for the limit to end[0m  [48;5;239m[r][0m route around                                                    

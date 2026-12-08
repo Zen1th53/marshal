@@ -18,6 +18,8 @@ type chatBindingState struct {
 	boardOpen atomic.Bool
 	mu        sync.Mutex
 	failure   string
+	errorPane string
+	paneError string
 	restarts  int
 	restartAt time.Time
 	reboundAt time.Time
