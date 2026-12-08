@@ -15336,8 +15336,8 @@
     },
     {
       "path": "internal/tui/boardv2_collect_flow_test.go",
-      "sha256": "e4d267d56d26e55252b8efac916d0a1469e3f0756ec915c28262061fab653da2",
-      "bytes": 22206
+      "sha256": "eec89f0319d1abea4b2cac5f227a6879adc49733f718028843e44918cf50316e",
+      "bytes": 22494
     },
     {
       "path": "internal/tui/boardv2_collect_limits.go",
@@ -16481,8 +16481,8 @@
     },
     {
       "path": "internal/tui/marshal_chat_test.go",
-      "sha256": "650cd7be6d2a645ebefd1553eafdbf683726d831ca3f8e878dc127a8ba512a72",
-      "bytes": 13122
+      "sha256": "ceb71861697bf61408eeec6a4abbeae57d4baf5ea127c74d62d6c87925555df2",
+      "bytes": 13296
     },
     {
       "path": "internal/tui/marshal_confine.go",
