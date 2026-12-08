@@ -36,6 +36,13 @@ func TestManualProtocolLetsTheChatActDirectly(t *testing.T) {
 		// Asking for tasks only plans: it never becomes orders that build.
 		"When he asks only for tasks (a plan of the work), use the tasks stage, never orders",
 		"no task is\n  built until he asks for its build",
+		"never for your own edit",
+		"is a worker\norder for that change",
+		"they are plain orders, do them yourself",
+		"If marshal_proposal_submit is not among your tools",
+		"press / there",
+		`"value":"again"`,
+		"call task_get",
 	} {
 		if !strings.Contains(text, rule) {
 			t.Errorf("default Manual protocol lacks %q", rule)
@@ -46,7 +53,7 @@ func TestManualProtocolLetsTheChatActDirectly(t *testing.T) {
 			t.Errorf("default Manual protocol still forces %q", forced)
 		}
 	}
-	if manualPlanningProtocolDigest != "sha256:9a04a78a882c615b1da233cad0efab701c519e4b6cd753707bbcb73d4a8725b9" {
+	if manualPlanningProtocolDigest != "sha256:8b2a47d8a0bcd5b4ea18cfc62067091e53fa9805fe172ba72972586c489e5006" {
 		t.Fatalf("default Manual protocol digest = %s", manualPlanningProtocolDigest)
 	}
 }
