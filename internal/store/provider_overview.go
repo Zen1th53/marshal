@@ -261,6 +261,31 @@ func (s *Store) ProviderOverview(ctx context.Context, projectID string, now time
 		return nil, err
 	}
 
+	// A provider a check could not use is shown with the reason.
+	unusable, err := s.db.QueryContext(ctx, `
+		SELECT data_json FROM audit_events
+		WHERE event_type = 'provider.check_unusable'
+		ORDER BY rowid DESC LIMIT 50`)
+	if err != nil {
+		return nil, err
+	}
+	defer unusable.Close()
+	for unusable.Next() {
+		var raw string
+		if err := unusable.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var data map[string]any
+		_ = json.Unmarshal([]byte(raw), &data)
+		name, _ := data["provider"].(string)
+		if st, ok := providers[name]; ok && st.CheckUnusable == "" {
+			st.CheckUnusable, _ = data["reason"].(string)
+		}
+	}
+	if err := unusable.Err(); err != nil {
+		return nil, err
+	}
+
 	// 4. Sort results by provider name
 	result := make([]ProviderStatus, 0, len(providers))
 	for _, status := range providers {

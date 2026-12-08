@@ -89,8 +89,9 @@ func (r *Runtime) MarshalWired(w MarshalWiring) (*MarshalService, error) {
 	}
 	// Runtime checks and an independent model must both accept the integrated
 	// commit. A new model session is used for each verification decision.
-	s.VerifierProvider = func(_ context.Context, run marshal.Run) (string, error) {
-		return r.independentVerifierProvider(run)
+	s.VerifierProvider = func(ctx context.Context, run marshal.Run) (string, error) {
+		provider, _, err := r.independentVerifierChoiceExcluding(s.checkerRun(ctx, run), func(p string) (string, bool) { return s.checkUnusable(run, p) })
+		return provider, err
 	}
 	s.IndependentVerify = func(ctx context.Context, run marshal.Run, head string, session verification.Session) (marshal.VerifierEvidence, error) {
 		provider, err := s.VerifierProvider(ctx, run)

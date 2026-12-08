@@ -101,7 +101,7 @@ func TestHomeShowsWorkAndOwnerActionAt80x24(t *testing.T) {
 		if !unicode {
 			text = strings.NewReplacer(" . ", " · ", "x2", "×2").Replace(text)
 		}
-		pageMustShow(t, text, "From you  ", "allow network access", "open the web to",
+		pageMustShow(t, text, "From you  ", "allow network access", "o decides here",
 			"Work  ", "2 building · 1 reviewing", "1 waiting",
 			"Lanes  ", "claude-1 T03 4m · agy-1 review T02 9m STALE",
 			"Tasks  ", "T03  building", "+3 more",

@@ -216,7 +216,7 @@ func homeFromYou(b vm.Board, p homePrimary) (string, bool) {
 	case !n.FromYouOK && b.Decision != nil && b.Decision.Kind == decisionArchitecture && strings.HasPrefix(b.Decision.Title, "Review and Accept revision "):
 		return what + " — o shows the Board link", true
 	case !n.FromYouOK && (b.Decision != nil || b.Paused != nil):
-		return what + " — open the web to decide (w) · o decides here", true
+		return what + " — o decides here · w opens the web", true
 	case !n.FromYouOK:
 		// Nothing on a card to decide: o has nothing to open, so the line
 		// does not promise it.
