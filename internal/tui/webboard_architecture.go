@@ -11,7 +11,7 @@ import (
 
 func (w *Workspace) webArchitectureCapabilities(ctx context.Context) []webboard.SettingCapability {
 	w.mu.RLock()
-	st, project := w.store, w.ultraProjectLocked()
+	st, project := w.store, w.settingsProjectLocked()
 	w.mu.RUnlock()
 	if st == nil {
 		return nil
@@ -43,7 +43,7 @@ func (w *Workspace) webArchitectureNote(a webboard.Action) webboard.Result {
 	return a.Commit(func() webboard.Result {
 		w.mu.RLock()
 		defer w.mu.RUnlock()
-		if w.store == nil || w.ultraProjectLocked() != i.ProjectID || webboard.SettingsEpoch(w.webSettingsFenceLocked()) != i.ProjectEpoch {
+		if w.store == nil || w.settingsProjectLocked() != i.ProjectID || webboard.SettingsEpoch(w.webSettingsFenceLocked()) != i.ProjectEpoch {
 			return refused("The project or session changed.")
 		}
 		if err := w.store.StartWebRequest(context.Background(), i, i.Key); err != nil {

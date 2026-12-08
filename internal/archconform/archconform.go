@@ -430,25 +430,6 @@ func (g GoModules) resolve(spec string) (string, bool) {
 	return clean(path.Join(dir, strings.TrimPrefix(strings.TrimPrefix(spec, best), "/"))), true
 }
 
-// Check compares changed files with the architecture. taskParts limits
-// where a task may write (with the parts inside them); nil means no task.
-// module is the Go module path from go.mod ("" when there is none). Every
-// undeclared use is returned, whether or not the contract enforces
-// dependencies; see CheckFiles for the undecided rules.
-//
-// A file that several parts name belongs to each of them: it is inside the
-// task when one of them is, and code may use it when it may use one of
-// them. So a test that loads a module to reach the one function it tests
-// needs only the link to that function's part.
-func Check(m *Map, files []string, taskParts []string, module string, read Source) []Finding {
-	modules := GoModules{}
-	if module != "" {
-		modules[module] = "."
-	}
-	findings, _ := CheckFiles(m, files, taskParts, modules, read)
-	return findings
-}
-
 // Resolution is what a check knows about how the repository names its own
 // code beyond relative paths: every Go module, the tree's Python layout, and,
 // for the whole-tree check, the repository's top-level directories, the
@@ -562,15 +543,8 @@ func (l *PythonLayout) classify(target string, res Resolution) pythonTarget {
 	return pythonExternal
 }
 
-// CheckFiles is Check with every Go module of the repository, and it also
-// returns the rules it could not decide: a file it could not read or parse,
-// Go source no module resolves, and source in a language whose imports it
-// does not read.
-func CheckFiles(m *Map, files []string, taskParts []string, modules GoModules, read Source) (findings, unknowns []Finding) {
-	return CheckFilesIn(m, files, taskParts, Resolution{Modules: modules}, read)
-}
-
-// CheckFilesIn is CheckFiles under a full Resolution: an import that may
+// CheckFilesIn checks changed files against the architecture and returns
+// findings and undecided rules. An import that may
 // name the project's own code through an alias, a base URL, a workspace
 // package or a Python package below the root, and that Marshal does not
 // resolve yet, is also undecided.
@@ -803,17 +777,7 @@ func jsUnresolved(file, spec string, res Resolution) bool {
 
 var pyIdent = regexp.MustCompile(`^[A-Za-z_]\w*$`)
 
-// imports are the repository paths a file uses, by language. Only imports
-// that name repository paths count: the repository's own Go modules,
-// relative paths for JavaScript and TypeScript, and dotted module paths for
-// Python (resolved as directories from the repository root or relatively).
-// problem is set when the imports could not all be read.
-func imports(file, text string, modules GoModules) (out []importTarget, problem *Finding) {
-	out, problem, _ = readImports(file, text, modules)
-	return out, problem
-}
-
-// readImports is imports that also returns every JavaScript-family
+// readImports finds repository import targets and every JavaScript-family
 // specifier, relative or not, for unresolvedImports.
 func readImports(file, text string, modules GoModules) (out []importTarget, problem *Finding, jsSpecs []string) {
 	dir := path.Dir(file)

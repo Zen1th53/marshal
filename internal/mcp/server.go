@@ -7,13 +7,11 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/auth"
 	"github.com/Zen1th53/marshal/internal/authz"
 	"github.com/Zen1th53/marshal/internal/buildversion"
-	"github.com/Zen1th53/marshal/internal/learning"
 	"github.com/Zen1th53/marshal/internal/memory/working"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/protocol"
@@ -23,20 +21,20 @@ import (
 const ProtocolVersion2026 = "2026-07-28"
 
 type Server struct {
-	proposalCall       func(context.Context, string, json.RawMessage) (json.RawMessage, error)
-	chatPermission     func(context.Context, json.RawMessage) (json.RawMessage, error)
-	role               string
-	boundRunID         string
-	workerTaskID       string
-	workerBinding      app.KnowledgeBinding
-	workerBindingErr   error
-	scopedKnowledge    bool
-	runtime            *app.Runtime
-	authManager        *auth.Manager
-	rateLimiter        *ratelimit.RateLimiter
-	concurrencyLimiter *ratelimit.ConcurrencyLimiter
-	workerCaller       *auth.Principal
-	workerValidate     func(context.Context) error
+	proposalCall     func(context.Context, string, json.RawMessage) (json.RawMessage, error)
+	chatPermission   func(context.Context, json.RawMessage) (json.RawMessage, error)
+	role             string
+	boundRunID       string
+	workerTaskID     string
+	workerBinding    app.KnowledgeBinding
+	workerBindingErr error
+	scopedKnowledge  bool
+	runtime          *app.Runtime
+	authManager      *auth.Manager
+	rateLimiter      *ratelimit.RateLimiter
+
+	workerCaller   *auth.Principal
+	workerValidate func(context.Context) error
 	// codexClient is set when the stdio client that opened this session is
 	// Codex (marshalResultContent). Only the stdio loop, which handles one
 	// request at a time, writes it.
@@ -45,18 +43,16 @@ type Server struct {
 
 func NewServer(runtime *app.Runtime) *Server {
 	return &Server{
-		runtime:            runtime,
-		rateLimiter:        ratelimit.NewRateLimiter(50, 100, 10*time.Minute),
-		concurrencyLimiter: ratelimit.NewConcurrencyLimiter(50),
+		runtime:     runtime,
+		rateLimiter: ratelimit.NewRateLimiter(50, 100),
 	}
 }
 
 func NewServerWithAuth(runtime *app.Runtime, authManager *auth.Manager) *Server {
 	return &Server{
-		runtime:            runtime,
-		authManager:        authManager,
-		rateLimiter:        ratelimit.NewRateLimiter(50, 100, 10*time.Minute),
-		concurrencyLimiter: ratelimit.NewConcurrencyLimiter(50),
+		runtime:     runtime,
+		authManager: authManager,
+		rateLimiter: ratelimit.NewRateLimiter(50, 100),
 	}
 }
 
@@ -368,11 +364,6 @@ func (s *Server) listTools() []Tool {
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
 		},
 		{Name: "process06_status", Description: "P06 session", InputSchema: objectSchema(map[string]any{"verification_id": stringSchema()}, "verification_id")},
-		{Name: "process07_memory_commit", Description: "P07 commit", InputSchema: objectSchema(map[string]any{"memory_commit_id": stringSchema()}, "memory_commit_id")},
-		{Name: "process07_memory_search", Description: "P07 search", InputSchema: objectSchema(map[string]any{"project_id": stringSchema(), "terms": stringSchema(), "include_general": map[string]any{"type": "boolean"}, "include_stale": map[string]any{"type": "boolean"}}, "project_id")},
-		{Name: "process07_memory_history", Description: "P07 history", InputSchema: objectSchema(map[string]any{"item_id": stringSchema()}, "item_id")},
-		{Name: "process07_routing_trust", Description: "P07 trust", InputSchema: objectSchema(map[string]any{"task_class": stringSchema()})},
-		{Name: "process07_playbooks", Description: "P07 playbooks", InputSchema: objectSchema(map[string]any{"project_id": stringSchema()}, "project_id")},
 		{
 			Name:        "memory_status",
 			Description: "Memory health and count",
@@ -854,91 +845,30 @@ func (s *Server) dispatchTool(ctx context.Context, caller auth.Principal, name s
 		}
 		data, _ := json.Marshal(session)
 		return string(data), nil
-	case "process07_memory_commit":
-		id := stringArg(args, "memory_commit_id")
-		if id == "" {
-			return "", fmt.Errorf("%w: memory_commit_id is required", model.ErrInvalid)
-		}
-		record, err := s.runtime.Learning().Get(ctx, id)
-		if err != nil {
-			return "", err
-		}
-		data, _ := json.Marshal(record)
-		return string(data), nil
-	case "process07_memory_search":
-		project := stringArg(args, "project_id")
-		if project == "" {
-			return "", fmt.Errorf("%w: project_id is required", model.ErrInvalid)
-		}
-		query := learning.Query{
-			ProjectID:      project,
-			IncludeGeneral: boolArg(args, "include_general"),
-			IncludeStale:   boolArg(args, "include_stale"),
-		}
-		if terms := stringArg(args, "terms"); terms != "" {
-			query.Terms = strings.Split(terms, ",")
-		}
-		// Results carry claim state, freshness and contradiction signals, so a
-		// caller cannot read memory as fact without also reading its limits.
-		results, err := s.runtime.Learning().Search(ctx, query)
-		if err != nil {
-			return "", err
-		}
-		data, _ := json.Marshal(results)
-		return string(data), nil
-	case "process07_memory_history":
-		id := stringArg(args, "item_id")
-		if id == "" {
-			return "", fmt.Errorf("%w: item_id is required", model.ErrInvalid)
-		}
-		history, err := s.runtime.Learning().History(ctx, id)
-		if err != nil {
-			return "", err
-		}
-		data, _ := json.Marshal(history)
-		return string(data), nil
-	case "process07_routing_trust":
-		trust, err := s.runtime.Learning().Trust(ctx, stringArg(args, "task_class"))
-		if err != nil {
-			return "", err
-		}
-		data, _ := json.Marshal(trust)
-		return string(data), nil
-	case "process07_playbooks":
-		project := stringArg(args, "project_id")
-		if project == "" {
-			return "", fmt.Errorf("%w: project_id is required", model.ErrInvalid)
-		}
-		playbooks, err := s.runtime.Learning().Playbooks(ctx, project)
-		if err != nil {
-			return "", err
-		}
-		data, _ := json.Marshal(playbooks)
-		return string(data), nil
 	case "process08_cycle":
 		id := stringArg(args, "optimization_id")
 		if id == "" {
 			return "", fmt.Errorf("%w: optimization_id is required", model.ErrInvalid)
 		}
-		return marshalToolResult(s.runtime.Optimization().Get(ctx, id))
+		return marshalToolResult(s.runtime.Store().GetOptimizationCycle(ctx, id))
 	case "process08_counterfactuals":
 		id := stringArg(args, "optimization_id")
 		if id == "" {
 			return "", fmt.Errorf("%w: optimization_id is required", model.ErrInvalid)
 		}
-		return marshalToolResult(s.runtime.Optimization().Counterfactuals(ctx, id))
+		return marshalToolResult(s.runtime.Store().Counterfactuals(ctx, id))
 	case "process08_manifests":
 		id := stringArg(args, "optimization_id")
 		if id == "" {
 			return "", fmt.Errorf("%w: optimization_id is required", model.ErrInvalid)
 		}
-		return marshalToolResult(s.runtime.Optimization().Manifests(ctx, id))
+		return marshalToolResult(s.runtime.Store().BenchmarkManifests(ctx, id))
 	case "process08_canaries":
 		id := stringArg(args, "optimization_id")
 		if id == "" {
 			return "", fmt.Errorf("%w: optimization_id is required", model.ErrInvalid)
 		}
-		return marshalToolResult(s.runtime.Optimization().Canaries(ctx, id))
+		return marshalToolResult(s.runtime.Store().Canaries(ctx, id))
 
 	default:
 		return "", fmt.Errorf("%w: unknown tool %s", model.ErrInvalid, name)
@@ -1009,12 +939,6 @@ func requiredCapabilityForTool(toolName string) auth.Capability {
 		return auth.CapEvidenceRead
 	case "verification_status", "process06_status":
 		return auth.CapVerifyRun
-	case "process07_memory_commit", "process07_memory_search", "process07_memory_history",
-		"process07_routing_trust", "process07_playbooks":
-		// Every Process 07 tool here is read-only, and what it returns is
-		// evidence-bound memory. Promotion, revision and invalidation stay
-		// behind the runtime service.
-		return auth.CapEvidenceRead
 	case "process08_cycle", "process08_counterfactuals", "process08_manifests", "process08_canaries":
 		return auth.CapEvidenceRead
 	default:

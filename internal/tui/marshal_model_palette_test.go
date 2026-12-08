@@ -10,45 +10,49 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 )
 
-// Changing the Marshal is now one key and one picker (m, action marshal.pick),
-// not one palette row per provider. The per-provider "Choose Marshal model"
-// rows stay registered for completion and the parity audit, but the palette
-// hides them so the picker is the single way to change the model.
 func TestPaletteChoosesMarshalModel(t *testing.T) {
-	// The capability rows are still registered, one per provider this edition
-	// accepts.
-	var registered []string
-	for _, action := range GlobalRegistry.ToPaletteActions() {
-		if strings.HasPrefix(action.ID, "marshal.model.") {
-			registered = append(registered, strings.TrimPrefix(action.ID, "marshal.model."))
-		}
-	}
-	if !slices.Equal(registered, app.MarshalProviders()) {
-		t.Fatalf("registry defines Marshal-model rows %v, want %v", registered, app.MarshalProviders())
-	}
+	marshalSwitchEnvironment(t)
+	w, _ := boardWorkspace(t)
+	defer w.Close()
+	commands := recordBoardRunCommand(t)
+	seedMarshalCandidates(t, []pickerCand{
+		{provider: "codex", left: 50, known: true},
+		{provider: "claude", left: 90, known: true},
+	})
+	w.marshalSession().provider = "codex"
 	if describeCompletion("/marshal") != "Marshal" {
 		t.Fatalf("/marshal completion is described as %q", describeCompletion("/marshal"))
 	}
+	if got := w.completer.ctx.Subcommands["/marshal model"]; !slices.Equal(got, app.MarshalProviders()) {
+		t.Fatalf("/marshal model completion = %v", got)
+	}
 
-	// The palette the Board shows lists the Marshal picker and none of the
-	// capability rows.
-	w, _ := boardWorkspace(t)
-	defer w.Close()
-	actions := append(boardPaletteActions(w), w.registryPaletteActions()...)
-	var pick *PaletteAction
-	for i := range actions {
-		a := &actions[i]
-		if strings.HasPrefix(a.ID, "marshal.model.") {
-			t.Fatalf("the palette lists a Marshal-model capability row %q", a.ID)
+	var picks []PaletteAction
+	w.palette.Open()
+	for _, action := range w.palette.actions {
+		if action.ID == "marshal.pick" {
+			picks = append(picks, action)
 		}
-		if a.ID == "marshal.pick" {
-			pick = a
+		if strings.HasPrefix(action.Command, "/marshal model ") {
+			t.Fatalf("palette still offers a separate provider row: %+v", action)
 		}
 	}
-	if pick == nil {
-		t.Fatal("the palette does not list the Marshal picker (marshal.pick)")
+	if len(picks) != 1 || picks[0].Title != "change the Marshal" || picks[0].Shortcut != "m" {
+		t.Fatalf("Marshal picker actions = %+v", picks)
 	}
-	if pick.Title != "change the Marshal" {
-		t.Fatalf("marshal.pick title %q, want %q", pick.Title, "change the Marshal")
+	for _, r := range "change the marshal" {
+		w.palette.HandleKey(KeyEvent{Type: KeyRune, Rune: r})
+	}
+	action, run := w.palette.HandleKey(KeyEvent{Type: KeyEnter})
+	if !run || action == nil || action.ID != "marshal.pick" {
+		t.Fatalf("palette selected %+v, run %v", action, run)
+	}
+	w.runPaletteAction(t.Context(), *action)
+	if !w.marshalPickerOpen() || len(*commands) != 0 {
+		t.Fatalf("selecting the palette row must open the picker, commands = %v", *commands)
+	}
+	w.handleMarshalPickerKey(t.Context(), KeyEvent{Type: KeyRune, Rune: '2'})
+	if !slices.Equal(*commands, []string{"/marshal model claude"}) {
+		t.Fatalf("picker applied the wrong model scope: %v", *commands)
 	}
 }

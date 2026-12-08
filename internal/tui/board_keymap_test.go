@@ -37,9 +37,14 @@ func TestBoardKeymapListsEveryKey(t *testing.T) {
 			listed[f] = true
 		}
 	}
-	for _, want := range []string{"1", "2", "3", "4", "5", "6", "7", "8", "h", "b", "m", "v", "x", "a", "d", "o", "q", "r", "i", "y", "w", "e", "F11", "Esc", "Enter", "?", "/", "space", "Ctrl+K", "Ctrl+X", "Ctrl+C", "F1", "F7", "F10", "F12"} {
+	for _, want := range []string{"1", "2", "3", "4", "7", "8", "h", "b", "m", "v", "a", "d", "o", "q", "r", "i", "y", "w", "e", "F11", "Esc", "Enter", "?", "/", "space", "Ctrl+K", "Ctrl+X", "Ctrl+C", "F1", "F7", "F10", "F12"} {
 		if !listed[want] {
 			t.Errorf("the keymap lacks %q", want)
+		}
+	}
+	for _, key := range []string{"5", "6"} {
+		if listed[key] {
+			t.Errorf("the keymap still lists %q", key)
 		}
 	}
 	// A help-only row (HelpOnly) is listed in the help, never the palette.
@@ -62,7 +67,7 @@ func TestBoardKeymapListsEveryKey(t *testing.T) {
 			t.Errorf("palette lacks key %q", k.Keys)
 		}
 	}
-	for i, view := range []string{"the Board", "Host view", "Memory view", "Providers view", "Verify view", "Security view", "Plan view", "Architecture view"} {
+	for i, view := range []string{"the Board", "Host view", "Memory view", "Providers view", "Plan view", "Architecture view"} {
 		if a := actions[i]; a.Title != "Open "+view || !a.View || a.Disabled {
 			t.Errorf("palette entry %d: %+v, want Open %s", i, a, view)
 		}
@@ -105,8 +110,7 @@ func TestBoardKeymapListsEveryKey(t *testing.T) {
 	}
 }
 
-// TestBoardHelpHidesWhatCannotRun: with no run help leaves out the Verify,
-// Security and Plan views and their keys; while MCP works it leaves out F6.
+// With no run help leaves out Plan; while MCP works it leaves out F6.
 // Once there is a run, or MCP failed, they are listed again.
 func TestBoardHelpHidesWhatCannotRun(t *testing.T) {
 	th := NewTheme(ThemeNoColor, true, true)
@@ -116,7 +120,7 @@ func TestBoardHelpHidesWhatCannotRun(t *testing.T) {
 		help, _, _ := v.helpOverlay(r.W, 1000, 0)
 		return StripANSI(strings.Join(help, "\n"))
 	}
-	hidden := []string{"verify: claims and their evidence", "plan: task graph and plan versions", securityKeyWhat, "verify: return claims", "MCP: what failed"}
+	hidden := []string{"plan: task graph and plan versions", "MCP: what failed"}
 	v.viewNoRun, v.mcpFailed = true, false
 	got := paint(v)
 	for _, s := range hidden {
@@ -181,8 +185,8 @@ func TestBoardHelpOverlay(t *testing.T) {
 // Every registry row has a unique id, a Why wherever it gates itself, and
 // is reachable by that id.
 func TestBoardActionIDsUnique(t *testing.T) {
-	if len(boardKeymap) != 48 {
-		t.Fatalf("boardKeymap has %d rows, want 48", len(boardKeymap))
+	if len(boardKeymap) != 44 {
+		t.Fatalf("boardKeymap has %d rows, want 44", len(boardKeymap))
 	}
 	seen := map[string]bool{}
 	for _, k := range boardKeymap {
@@ -306,4 +310,37 @@ func mustAction(t *testing.T, id string) boardKey {
 		t.Fatalf("%s is not in the registry", id)
 	}
 	return k
+}
+
+func TestDuplicateViewKeysStayHidden(t *testing.T) {
+	w, _, _ := viewsWorkspace(t)
+	defer w.Close()
+	hw, _, _ := testWatcher(t, nil)
+	w.hostWatch.Store(hw)
+
+	for _, view := range []struct {
+		name string
+		key  rune
+		open func() bool
+	}{
+		{"Home", 0, func() bool { return !w.anyBodyView() }},
+		{"Host", '2', w.hostView.Load},
+		{"Memory", '3', w.memView.Load},
+		{"Providers", '4', w.provView.Load},
+		{"Plan", '7', w.planView.Load},
+		{"Architecture status", '8', w.archView.Load},
+	} {
+		t.Run(view.name, func(t *testing.T) {
+			w.closeBodyViews()
+			if view.key != 0 && !w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: view.key}) {
+				t.Fatalf("%c did not open %s", view.key, view.name)
+			}
+			for _, key := range []rune{'5', '6'} {
+				w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyRune, Rune: key})
+				if w.verView.Load() || w.secView.Load() || !view.open() {
+					t.Fatalf("%c switched away from %s", key, view.name)
+				}
+			}
+		})
+	}
 }

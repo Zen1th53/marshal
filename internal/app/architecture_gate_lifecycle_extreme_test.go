@@ -43,12 +43,12 @@ func allowStoreToUseAPI(t *testing.T, r *Runtime, allow bool, suffix string) {
 
 // closeFixture runs one Auto task (store starts using api, which
 // the architecture allows at the time) through hand-in, review and merge.
-func closeFixture(t *testing.T, mode marshal.WorkMode) (*Runtime, *MarshalService, string) {
+func closeFixture(t *testing.T) (*Runtime, *MarshalService, string) {
 	t.Helper()
-	return closeFixtureUntil(t, mode, true)
+	return closeFixtureUntil(t, true)
 }
 
-func closeFixtureUntil(t *testing.T, mode marshal.WorkMode, merge bool) (*Runtime, *MarshalService, string) {
+func closeFixtureUntil(t *testing.T, merge bool) (*Runtime, *MarshalService, string) {
 	t.Helper()
 	ctx := context.Background()
 	r, dir := conformanceRuntime(t, true)
@@ -63,29 +63,8 @@ func closeFixtureUntil(t *testing.T, mode marshal.WorkMode, merge bool) (*Runtim
 	}
 	allowStoreToUseAPI(t, r, true, "allow")
 	s := conformanceMarshalService(t, r, dir, marshal.ReviewPolicy{CrossReview: marshal.CrossReviewOff}, false)
-	if mode != "" {
-		rec, err := s.Store.GetMarshalSettings(ctx, s.ProjectID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		rec.Value.WorkMode = mode
-		if _, err := s.Store.SetMarshalSettings(ctx, s.ProjectID, rec.Value, rec.Revision); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := s.StartPlanning(ctx, "run-arch", "store change", marshal.Budget{}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Approve(ctx, "run-arch"); err != nil {
-		t.Fatal(err)
-	}
-	d, err := s.Dispatch(ctx, "run-arch", "s1", "update store")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.CollectHandIn(ctx, "run-arch", d); err != nil {
-		t.Fatal(err)
-	}
+	approveArchitectureFixture(t, s, "run-arch", true)
+	collectArchitectureFixture(t, s)
 	if verdict, err := s.Review(ctx, "run-arch", "s1", knownCharge()); err != nil || verdict != marshal.VerdictAccept {
 		t.Fatalf("review: %s %v", verdict, err)
 	}
@@ -98,11 +77,109 @@ func closeFixtureUntil(t *testing.T, mode marshal.WorkMode, merge bool) (*Runtim
 	return r, s, mergedWithReceipt(t, s)
 }
 
+func approveArchitectureFixture(t *testing.T, s *MarshalService, runID string, deferArchitecture bool) marshal.Run {
+	t.Helper()
+	ctx := t.Context()
+	model := s.Model.(marshalFakeModel)
+	model.draft.Plan.ArchitectureAtDelivery = deferArchitecture
+	s.Model = model
+	if _, err := s.StartPlanning(ctx, runID, "store change", marshal.Budget{}); err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.Approve(ctx, runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return run
+}
+
+func collectArchitectureFixture(t *testing.T, s *MarshalService) marshal.HandIn {
+	t.Helper()
+	ctx := t.Context()
+	d, err := s.Dispatch(ctx, "run-arch", "s1", "update store")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := s.CollectHandIn(ctx, "run-arch", d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
 // reviewedFixture takes the run up to an accepted task, before its merge.
 func reviewedFixture(t *testing.T) (*Runtime, *MarshalService) {
 	t.Helper()
-	r, s, _ := closeFixtureUntil(t, "", false)
+	r, s, _ := closeFixtureUntil(t, false)
 	return r, s
+}
+
+func pinnedArchitectureFixture(t *testing.T, allowDependency bool) (*Runtime, *MarshalService, marshal.Run, marshal.HandIn) {
+	t.Helper()
+	r, dir := conformanceRuntime(t, true)
+	if allowDependency {
+		allowStoreToUseAPI(t, r, true, "allow")
+	}
+	s := conformanceMarshalService(t, r, dir, marshal.ReviewPolicy{
+		CrossReview: marshal.CrossReviewOff,
+		Conformance: marshal.ConformanceEnforce,
+	}, true)
+	approveArchitectureFixture(t, s, "run-arch", false)
+	h := collectArchitectureFixture(t, s)
+	run := loadArchRun(t, s)
+	p, err := s.Store.GetPlan(t.Context(), run.PlanID, run.PlanVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.Settings.EffectiveWorkMode() != marshal.WorkModeAuto || p.ApprovedScope == nil ||
+		p.ApprovedScope.RequiredProjectContract == nil || p.ArchitectureAtDelivery || p.DefersArchitecture() {
+		t.Fatalf("expected an Auto approval with a pinned architecture and no deferral, got %+v", p)
+	}
+	return r, s, run, h
+}
+
+func TestAutoEnforcesPinnedArchitectureAtHandInAndMerge(t *testing.T) {
+	_, s, run, h := pinnedArchitectureFixture(t, false)
+	task := run.Tasks[0]
+	const forbidden = "part store uses part api"
+	if task.State != marshal.Returned || h.ConformancePolicy != marshal.ConformanceEnforce ||
+		!strings.Contains(strings.Join(h.ConformanceFindings, "\n"), forbidden) {
+		t.Fatalf("hand-in: state %s, policy %s, findings %v", task.State, h.ConformancePolicy, h.ConformanceFindings)
+	}
+	intent := marshal.MergeIntent{Candidate: h.ResultCommit}
+	refusal, err := s.architectureMergeGate(t.Context(), run, task, &intent)
+	if err != nil || !strings.Contains(refusal, forbidden) {
+		t.Fatalf("merge gate: refusal %q, error %v", refusal, err)
+	}
+}
+
+func TestAutoEnforcesPinnedArchitectureAtReviewAndJournaledMerge(t *testing.T) {
+	r, s, _, _ := pinnedArchitectureFixture(t, true)
+	ctx := t.Context()
+	setMarshalReview(s, marshal.Review{Verdict: marshal.VerdictAccept, Reviewer: "marshal"})
+	if _, err := s.Review(ctx, "run-arch", "s1", knownCharge()); err == nil || !strings.Contains(err.Error(), "architecture review incomplete") {
+		t.Fatalf("review without architecture verdict: %v", err)
+	}
+	setMarshalReview(s, marshal.Review{Verdict: marshal.VerdictAccept, ArchitectureVerdict: "conforms", Reviewer: "marshal"})
+	if verdict, err := s.Review(ctx, "run-arch", "s1", knownCharge()); err != nil || verdict != marshal.VerdictAccept {
+		t.Fatalf("review with architecture verdict: %s, %v", verdict, err)
+	}
+	crash := injectKillPoint(s, "merge", "worktree")
+	if err := s.Merge(ctx, "run-arch", "s1"); !errors.Is(err, crash) {
+		t.Fatalf("fault not reached: %v", err)
+	}
+	run := loadArchRun(t, s)
+	if run.Operation == nil || run.Operation.Merge == nil || run.Operation.Merge.ArchitectureContract == "" {
+		t.Fatalf("missing journaled architecture binding: %+v", run.Operation)
+	}
+	intent := run.Operation.Merge
+	if reason := s.architectureIntentCurrentEdition(ctx, run, intent); reason != "" {
+		t.Fatalf("fresh intent is stale: %q", reason)
+	}
+	allowStoreToUseAPI(t, r, false, "forbid")
+	if reason := s.architectureIntentCurrentEdition(ctx, run, intent); reason != "the accepted architecture changed" {
+		t.Fatalf("intent after architecture revision: %q", reason)
+	}
 }
 
 func mergedWithReceipt(t *testing.T, s *MarshalService) string {
@@ -128,7 +205,7 @@ func mergedWithReceipt(t *testing.T, s *MarshalService) string {
 // architecture no longer allows what the run built, a checks-only Auto
 // delivery stops with the reason and main stays where it was.
 func TestCloseStopsOnArchitectureDriftBeforeTheTargetMoves(t *testing.T) {
-	r, s, main := closeFixture(t, "")
+	r, s, main := closeFixture(t)
 	if run, _, err := s.load(t.Context(), "run-arch"); err != nil || !checksOnlyDelivery(run) {
 		t.Fatalf("the fixture is not a checks-only delivery: %v", err)
 	}
@@ -145,12 +222,19 @@ func TestCloseStopsOnArchitectureDriftBeforeTheTargetMoves(t *testing.T) {
 	if loadErr != nil || run.State == marshal.Closed {
 		t.Fatalf("run after a refused delivery: %s %v", run.State, loadErr)
 	}
+	allowStoreToUseAPI(t, r, true, "owner-accepted-links")
+	if err := s.Close(t.Context(), "run-arch"); err != nil {
+		t.Fatalf("delivery after the accepted revision: %v", err)
+	}
+	if got := gitTest(t, s.Repository, "rev-parse", "refs/heads/main"); got == main {
+		t.Fatal("delivery after acceptance did not move main")
+	}
 }
 
 // A binding that cannot be written is named in the close record instead
 // of being dropped, and the delivery still completes.
 func TestCloseRecordsAnArchitectureBindingFailure(t *testing.T) {
-	_, s, main := closeFixture(t, "")
+	_, s, main := closeFixture(t)
 	// A held lock on the notes ref makes the binding's git note fail.
 	common := gitTest(t, s.Repository, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	lock := filepath.Join(common, "refs", "notes", architectureNotesRef+".lock")
@@ -182,10 +266,8 @@ func TestCloseRecordsAnArchitectureBindingFailure(t *testing.T) {
 	}
 }
 
-// A merge interrupted after its candidate was published is acknowledged
-// even if the architecture changed since; one interrupted before it was
-// published is not published against an architecture it was not checked
-// against: the run pauses with the task still accepted.
+// Auto can recover an unpublished or published merge across an architecture
+// revision. The delivery gate checks the published result.
 func TestMergeRecoveryAfterArchitectureChange(t *testing.T) {
 	for _, boundary := range []string{"worktree", "git"} {
 		t.Run(boundary, func(t *testing.T) {
@@ -206,19 +288,8 @@ func TestMergeRecoveryAfterArchitectureChange(t *testing.T) {
 			if run.Operation != nil {
 				t.Fatalf("journal retained: %+v", run.Operation)
 			}
-			state := run.Tasks[taskIndex(run, "s1")].State
-			if boundary == "git" && state != marshal.Merged {
-				t.Fatalf("published merge not acknowledged: %s", state)
-			}
-			if boundary == "worktree" {
-				if state != marshal.Accepted || run.Pause == nil {
-					t.Fatalf("unpublished merge published against a changed architecture: %s %+v", state, run.Pause)
-				}
-				// Like any interrupted merge it waits for the owner; every later
-				// merge is staged and checked against the current architecture.
-				if !strings.Contains(run.Pause.Reason, "interrupted merge") || len(run.Pause.Resolutions) == 0 {
-					t.Fatalf("hold does not explain itself: %+v", run.Pause)
-				}
+			if state := run.Tasks[taskIndex(run, "s1")].State; state != marshal.Merged || run.Pause != nil {
+				t.Fatalf("merge recovery blocked by architecture: %s %+v", state, run.Pause)
 			}
 		})
 	}
@@ -344,11 +415,9 @@ func reviewStub(t *testing.T, verdict, architecture string, mismatches []string)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+"/usr/bin"+string(os.PathListSeparator)+"/bin")
 }
 
-// Fault injection: an architecture accepted after the candidate was staged
-// and checked, but before it is published, stops the normal merge path with
-// nothing published; merging again checks the task against the current
-// architecture.
-func TestMergeDoesNotPublishAgainstAnArchitectureAcceptedAfterStaging(t *testing.T) {
+// Auto publishes a staged merge across an architecture revision and checks
+// the merged tree for drift at delivery.
+func TestAutoMergePublishesDuringArchitectureRevision(t *testing.T) {
 	r, s := reviewedFixture(t)
 	s.lifecycleBoundary = func(kind, boundary string) error {
 		if kind == "merge" && boundary == "worktree" {
@@ -356,31 +425,17 @@ func TestMergeDoesNotPublishAgainstAnArchitectureAcceptedAfterStaging(t *testing
 		}
 		return nil
 	}
-	err := s.Merge(t.Context(), "run-arch", "s1")
-	if err == nil || !strings.Contains(err.Error(), "was not published") || !strings.Contains(err.Error(), "the accepted architecture changed") {
-		t.Fatalf("merge against a changed architecture: %v", err)
-	}
-	s.lifecycleBoundary = nil
-	run, _, err := s.load(t.Context(), "run-arch")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if run.Operation != nil || run.Tasks[taskIndex(run, "s1")].State != marshal.Accepted {
-		t.Fatalf("the abandoned merge left %+v, task %s", run.Operation, run.Tasks[taskIndex(run, "s1")].State)
-	}
-	integration := filepath.Join(s.Worktrees, integrationTaskID("run-arch", run))
-	if head, err := gitMarshal(t.Context(), integration, "rev-parse", "HEAD"); err == nil && head != run.BaseCommit {
-		t.Fatalf("the integration checkout moved to %s", head)
-	}
 	if err := s.Merge(t.Context(), "run-arch", "s1"); err != nil {
 		t.Fatal(err)
 	}
-	run, _, err = s.load(t.Context(), "run-arch")
-	if err != nil {
-		t.Fatal(err)
+	run, _, err := s.load(t.Context(), "run-arch")
+	if err != nil || run.Operation != nil || run.Tasks[taskIndex(run, "s1")].State != marshal.Merged {
+		t.Fatalf("the advisory merge did not finish: %+v %v", run, err)
 	}
-	if state := run.Tasks[taskIndex(run, "s1")].State; state == marshal.Merged {
-		t.Fatal("the merge published a use the current architecture forbids")
+	head := gitTest(t, s.Repository, "rev-parse", integrationBranch("run-arch", run))
+	var stop *DeliveryStopError
+	if _, err := s.architectureDeliveryGateEdition(t.Context(), run, head); !errors.As(err, &stop) {
+		t.Fatalf("delivery did not recheck the latest architecture: %v", err)
 	}
 }
 
@@ -388,7 +443,7 @@ func TestMergeDoesNotPublishAgainstAnArchitectureAcceptedAfterStaging(t *testing
 // stops an Auto delivery with an error before the target moves, never a
 // pass.
 func TestCloseFailsClosedOnAnUnreadableArchitecture(t *testing.T) {
-	r, s, main := closeFixture(t, "")
+	r, s, main := closeFixture(t)
 	corruptAcceptedArchitecture(t, r)
 	err := s.Close(t.Context(), "run-arch")
 	if err == nil || !strings.Contains(err.Error(), "cannot be read") {

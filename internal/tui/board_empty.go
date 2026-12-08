@@ -252,7 +252,7 @@ var firstUseStateColor = map[string]string{"verified": "merged", "in use": "merg
 // project, NO RUN YET (or PLANNING once a goal exists or architecture is
 // accepted, or NEEDS YOU when a decision waits), the inbox, and the clock.
 func (v boardVisual) firstUseHeaderLine(w int) (string, []headerSpan) {
-	brand := v.bold(v.fg("white", "Marshal"))
+	brand := v.bold(v.fg("accent", "MARSHAL"))
 	full := brand
 	if v.edition != "" && v.edition != "Marshal" {
 		full += " " + v.fg("verify", v.edition)
@@ -264,35 +264,40 @@ func (v boardVisual) firstUseHeaderLine(w int) (string, []headerSpan) {
 	if v.marshalLeads {
 		parts = append(parts, headerPart{"mode", v.fg("dim", "Marshal leads"), v.fg("dim", "leads")})
 	}
+	pick := func(u, a string) string {
+		if v.unicode() {
+			return u
+		}
+		return a
+	}
+	state := func(mark, color, word string) headerPart {
+		t := v.fg(color, mark+" ") + v.bold(v.fg(color, word))
+		return headerPart{"state", t, t}
+	}
 	parts = append(parts,
 		headerPart{"project", v.fg("dim", "project ") + v.fg("accent", project), v.fg("accent", project)},
-		headerPart{"state", v.bg("sel", v.fg("waiting", " NO RUN YET ")), v.fg("waiting", "NO RUN")},
+		state(pick("○", "-"), "waiting", "NO RUN YET"),
 	)
 	if v.planning || v.goalGiven {
 		// Once a goal exists (requirements, design, architecture) or the
 		// architecture is accepted, the Marshal is actively planning rather
 		// than sitting idle before a goal.
-		parts[len(parts)-1] = headerPart{"state", v.bg("sel", v.fg("working", " PLANNING ")), v.fg("working", "PLANNING")}
+		parts[len(parts)-1] = state(pick("●", "*"), "working", "PLANNING")
 	}
 	if v.ownerWaits() {
 		// The Marshal waits for the owner before any run exists: the
 		// project contract to accept, or files changed to keep or undo.
-		parts[len(parts)-1] = headerPart{"state", v.bold(v.bg("sel", v.fg("needs", " NEEDS YOU "))), v.bold(v.fg("needs", "NEEDS YOU"))}
+		parts[len(parts)-1] = state(pick("◆", ">"), "needs", "NEEDS YOU")
 	}
-	inboxColor := "merged"
-	if v.inboxCount() > 0 {
-		inboxColor = "failed"
-	}
-	parts = append(parts, headerPart{"inbox", v.fg("dim", "inbox ") + v.fg(inboxColor, fmt.Sprint(v.inboxCount())), v.fg(inboxColor, "⚑"+fmt.Sprint(v.inboxCount()))})
+	parts = append(parts, v.inboxHeaderPart())
 	parts = append(parts, headerPart{"clock", v.fg("dim", v.now.Format("15:04:05")), ""})
-	sep := v.fg("faint", " · ")
 	// The edition and the project stay longest: they are what this
 	// header is for while no run is open. Provider readiness and host vitals
 	// are on the vitals row above. The "Marshal leads" mode part gives way
 	// first.
 	steps := []string{"mode", "clock", "-inbox", "-project", "-state", "inbox", "-brand", "project", "state", "brand"}
-	kept := fitHeaderPartsBy(parts, w, sep, steps)
-	return v.bg("band", PadCell(" "+joinHeader(kept, sep), w)), spansOf(kept, " · ", 1)
+	kept := fitHeaderPartsBy(parts, w-1, v.fg("dim", " · "), steps)
+	return v.placeHeader(kept, w)
 }
 
 // wrapWords breaks s into lines of at most w cells at spaces.

@@ -2,12 +2,15 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -23,7 +26,8 @@ func manualOrderFor(id string) ManualOrder {
 // In the governed edition a second order joins the same run only once the
 // first is reviewed and merged, and review, the final check and close stay
 // owner commands.
-func TestManualOrderStartsBuildAndFollowUpJoinsRun(t *testing.T) {
+func manualOrderRuntime(t *testing.T) (context.Context, *Runtime, *MarshalService) {
+	t.Helper()
 	ctx := t.Context()
 	root := runtimeRepo(t).Path()
 	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("/"+statepath.DirName+"/\n"), 0600); err != nil {
@@ -38,7 +42,7 @@ func TestManualOrderStartsBuildAndFollowUpJoinsRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer r.Close()
+	t.Cleanup(func() { r.Close() })
 	local, err := r.OpenLocalControl(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -61,6 +65,11 @@ func TestManualOrderStartsBuildAndFollowUpJoinsRun(t *testing.T) {
 		return fixtureCheckRunner(ctx, "", "", "", dir, command)
 	}
 	service.Drivers = map[string]driver.Driver{"worker": manualTestWorker{worker}}
+	return ctx, r, service
+}
+
+func TestManualOrderStartsBuildAndFollowUpJoinsRun(t *testing.T) {
+	ctx, r, service := manualOrderRuntime(t)
 	envelope := CommandEnvelope{ProjectID: r.ProjectIdentity(), SessionID: "session", TargetID: "GOAL-order", IdempotencyKey: "order"}
 
 	// Auto mode refuses an order before it touches any state.
@@ -182,5 +191,229 @@ func TestManualOrderStartsBuildAndFollowUpJoinsRun(t *testing.T) {
 	requireStage("close", "")
 	if run, err := service.Snapshot(ctx, "order"); err != nil || run.State != marshal.Closed {
 		t.Fatalf("closed order run = %+v, %v", run, err)
+	}
+}
+
+func TestManualInterruptedBuildWallBudget(t *testing.T) {
+	for _, stopFirst := range []bool{false, true} {
+		name := "timeout"
+		if stopFirst {
+			name = "stop then timeout"
+		}
+		t.Run(name, func(t *testing.T) {
+			ctx, r, service := manualOrderRuntime(t)
+			settings := marshal.DefaultSettings()
+			settings.WorkMode = marshal.WorkModeManual
+			settings.Budget.WallTime.Plan = 3
+			if _, _, err := r.Store().CommitMarshalSettings(ctx, r.ProjectID(), settings, 0, "owner"); err != nil {
+				t.Fatal(err)
+			}
+			envelope := CommandEnvelope{ProjectID: r.ProjectIdentity(), SessionID: "session", TargetID: "GOAL-wall", IdempotencyKey: "wall"}
+			order, err := r.ManualOrder(ctx, service, envelope, "", "wall", manualOrderFor("wall"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			launched := make(chan struct{}, 3)
+			service.Drivers["worker"] = manualTestWorker{driver.Governed{Provider: "test", Run: func(ctx context.Context, _ driver.Request) ([]marshal.CommandRecord, error) {
+				launched <- struct{}{}
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}}}
+			build := func(ctx context.Context) error {
+				row, err := r.Store().GetMarshalRun(ctx, r.ProjectID(), order.RunID)
+				if err != nil {
+					return err
+				}
+				_, err = r.ManualRunStage(ctx, service, order.RunID, row.Revision, "build", order.TaskID)
+				return err
+			}
+			checkCharges := func(want int, min, max time.Duration) {
+				t.Helper()
+				history, err := r.Store().MarshalDecisions(ctx, order.RunID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				count, total := 0, time.Duration(0)
+				for _, e := range history {
+					if wall := time.Duration(int64Number(e.Data["wall_ns"])); e.Type == events.EventTypeMarshalUsageCharged && wall > 0 {
+						count++
+						total += wall
+						if e.TaskID != order.TaskID {
+							t.Fatalf("wall charge attributed to task %q", e.TaskID)
+						}
+					}
+				}
+				if count != want || total < min || total >= max {
+					t.Fatalf("wall charges = %d, total = %v; want %d in [%v, %v)", count, total, want, min, max)
+				}
+			}
+			wantCharges := 1
+			if stopFirst {
+				stopped := WithManualAttemptRequest(ctx, "stop-build")
+				stopped = WithManualBuildHooks(stopped, func() {
+					time.Sleep(100 * time.Millisecond)
+					if ok, err := r.StopManualAttempt(ctx, order.RunID, "stop-build"); err != nil || !ok {
+						t.Errorf("stop build = %t, %v", ok, err)
+					}
+				}, nil)
+				if err := build(stopped); !errors.Is(err, errManualAttemptStopped) {
+					t.Fatalf("stopped build = %v", err)
+				}
+				checkCharges(1, 100*time.Millisecond, 3*time.Second)
+				wantCharges++
+			}
+			if err := build(ctx); !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("timed-out build = %v", err)
+			}
+			checkCharges(wantCharges, 3*time.Second, 4*time.Second)
+			for range 2 {
+				if err := build(ctx); err == nil || !strings.Contains(err.Error(), "plan wall time ceiling reached") {
+					t.Fatalf("retry after spending the plan wall time = %v", err)
+				}
+			}
+			if got := len(launched); got != wantCharges {
+				t.Fatalf("worker launched %d times; want %d", got, wantCharges)
+			}
+			checkCharges(wantCharges, 3*time.Second, 4*time.Second)
+		})
+	}
+}
+
+func TestManualStopFinishesAfterWallChargeFails(t *testing.T) {
+	ctx, r, service := manualOrderRuntime(t)
+	settings := marshal.DefaultSettings()
+	settings.WorkMode = marshal.WorkModeManual
+	if _, _, err := r.Store().CommitMarshalSettings(ctx, r.ProjectID(), settings, 0, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	envelope := CommandEnvelope{ProjectID: r.ProjectIdentity(), SessionID: "session", TargetID: "GOAL-charge", IdempotencyKey: "charge"}
+	order, err := r.ManualOrder(ctx, service, envelope, "", "charge", manualOrderFor("charge"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", r.layout.Database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.ExecContext(ctx, `CREATE TRIGGER fail_interrupted_charge BEFORE INSERT ON structured_events
+		WHEN NEW.event_type = 'marshal.usage.charged' AND json_extract(NEW.data_json, '$.charge_phase') = 'dispatch_interrupted'
+		BEGIN SELECT RAISE(ABORT, 'interrupted charge failed'); END`); err != nil {
+		t.Fatal(err)
+	}
+	service.Drivers["worker"] = manualTestWorker{driver.Governed{Provider: "test", Run: func(ctx context.Context, _ driver.Request) ([]marshal.CommandRecord, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}}}
+	const request = "stop-with-charge-failure"
+	buildCtx := WithManualAttemptRequest(ctx, request)
+	buildCtx = WithManualBuildHooks(buildCtx, func() {
+		if stopped, err := r.StopManualAttempt(ctx, order.RunID, request); !stopped || err != nil {
+			t.Errorf("Stop = %v, %v", stopped, err)
+		}
+	}, nil)
+	_, err = r.ManualRunStage(buildCtx, service, order.RunID, order.Revision, "build", order.TaskID)
+	if !errors.Is(err, errManualAttemptStopped) || !errors.Is(err, events.ErrEventStoreFailed) {
+		t.Fatalf("build did not return both errors: %v", err)
+	}
+	run, err := service.Snapshot(ctx, order.RunID)
+	if err != nil || run.Tasks[0].State != marshal.Queued || run.Operation != nil {
+		t.Errorf("stopped task was not recovered: %+v, %v", run, err)
+	}
+	attempts, err := r.Store().ManualAttempts(ctx, r.ProjectID(), order.RunID)
+	if err != nil || len(attempts) != 1 || attempts[0].Outcome != "stopped by owner" || attempts[0].Finished.IsZero() {
+		t.Errorf("stopped attempt was not finished: %+v, %v", attempts, err)
+	}
+}
+
+func TestManualBuildWallBudgetIncludesDispatchPreparation(t *testing.T) {
+	for _, timeout := range []bool{false, true} {
+		name := "hand-in"
+		if timeout {
+			name = "timeout before launch"
+		}
+		t.Run(name, func(t *testing.T) {
+			ctx, r, service := manualOrderRuntime(t)
+			settings := marshal.DefaultSettings()
+			settings.WorkMode = marshal.WorkModeManual
+			settings.Budget.WallTime.Task = 4
+			if timeout {
+				settings.Budget.WallTime.Task = 1
+			}
+			if _, _, err := r.Store().CommitMarshalSettings(ctx, r.ProjectID(), settings, 0, "owner"); err != nil {
+				t.Fatal(err)
+			}
+			envelope := CommandEnvelope{ProjectID: r.ProjectIdentity(), SessionID: "session", TargetID: "GOAL-prepare", IdempotencyKey: "prepare"}
+			order, err := r.ManualOrder(ctx, service, envelope, "", "prepare", manualOrderFor("prepare"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			delay := 150 * time.Millisecond
+			if timeout {
+				delay = 2 * time.Second
+			}
+			missingDeadline := errors.New("dispatch preparation had no wall deadline")
+			var prepElapsed time.Duration
+			var prepDeadline time.Time
+			service.ProjectContext = func(ctx context.Context, _, _ string) (string, error) {
+				start := time.Now()
+				prepDeadline, _ = ctx.Deadline()
+				defer func() { prepElapsed = time.Since(start) }()
+				timer := time.NewTimer(delay)
+				defer timer.Stop()
+				select {
+				case <-ctx.Done():
+					return "", ctx.Err()
+				case <-timer.C:
+					if timeout {
+						return "", missingDeadline
+					}
+					return "", nil
+				}
+			}
+			if !timeout {
+				service.Drivers["worker"] = manualTestWorker{driver.Governed{Provider: "test", Run: func(ctx context.Context, req driver.Request) ([]marshal.CommandRecord, error) {
+					if deadline, ok := ctx.Deadline(); !ok || !deadline.Equal(prepDeadline) {
+						t.Errorf("worker deadline %v differs from preparation deadline %v", deadline, prepDeadline)
+					}
+					return nil, os.WriteFile(filepath.Join(req.Worktree, "prepare.txt"), []byte("done\n"), 0o600)
+				}, Check: func(ctx context.Context, _ driver.Request, dir, command string) marshal.CommandRecord {
+					return fixtureCheckRunner(ctx, "", "", "", dir, command)
+				}}}
+			}
+			ctx = WithManualBuildHooks(ctx, func() {
+				if timeout {
+					t.Error("worker launched after timing out during preparation")
+				}
+			}, nil)
+			_, err = r.ManualRunStage(ctx, service, order.RunID, order.Revision, "build", order.TaskID)
+			if timeout && !errors.Is(err, context.DeadlineExceeded) || !timeout && err != nil {
+				t.Fatalf("build = %v", err)
+			}
+			history, err := r.Store().MarshalDecisions(ctx, order.RunID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var elapsed []time.Duration
+			for _, event := range history {
+				if wall := time.Duration(int64Number(event.Data["wall_ns"])); event.Type == events.EventTypeMarshalUsageCharged && wall > 0 {
+					elapsed = append(elapsed, wall)
+				}
+			}
+			if len(elapsed) != 1 || elapsed[0] < prepElapsed {
+				t.Fatalf("wall charges = %v, preparation took %v", elapsed, prepElapsed)
+			}
+			want := marshal.HandedIn
+			if timeout {
+				want = marshal.Queued
+				if elapsed[0] < time.Second {
+					t.Errorf("pre-launch timeout charged %v, want at least 1s", elapsed[0])
+				}
+			}
+			run, err := service.Snapshot(ctx, order.RunID)
+			if err != nil || run.Operation != nil || run.Tasks[0].State != want {
+				t.Fatalf("build did not settle as %s: %+v, %v", want, run, err)
+			}
+		})
 	}
 }

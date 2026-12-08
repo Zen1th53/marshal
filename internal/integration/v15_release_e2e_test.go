@@ -9,16 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/adapter"
 	"github.com/Zen1th53/marshal/internal/alignment"
-	"github.com/Zen1th53/marshal/internal/budget"
 	"github.com/Zen1th53/marshal/internal/collaboration"
-	"github.com/Zen1th53/marshal/internal/epistemic"
 	"github.com/Zen1th53/marshal/internal/harness"
-	"github.com/Zen1th53/marshal/internal/interpretation"
 	"github.com/Zen1th53/marshal/internal/model"
-	"github.com/Zen1th53/marshal/internal/protocol"
-	"github.com/Zen1th53/marshal/internal/reinjection"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/tui"
 )
@@ -121,11 +115,10 @@ func TestE2E_02_ImplementationAndHandoff(t *testing.T) {
 	}
 }
 
-// E2E-03 Claim disagreement / justified revision
-func TestE2E_03_ClaimDisagreementAndJustifiedRevision(t *testing.T) {
+// E2E-03 Claim disagreement persists a contested claim
+func TestE2E_03_ClaimDisagreementPersistsContestedClaim(t *testing.T) {
 	st, ctx := setupTestStore(t)
 	coord := collaboration.NewCoordinator(st, nil)
-	disc := epistemic.NewContradictionDiscipline()
 
 	participants := []model.Participant{
 		{AgentID: "codex", Role: model.RoleDeveloper, Harness: "codex", IsActive: true},
@@ -177,40 +170,18 @@ func TestE2E_03_ClaimDisagreementAndJustifiedRevision(t *testing.T) {
 		t.Fatalf("expected CONTESTED claim state, got %s", updated.State)
 	}
 
-	// Deterministic counter-evidence contradiction detection
-	hasConflict, reason := disc.DetectContradiction(claim, counterEvidence)
-	if !hasConflict {
-		t.Fatalf("expected contradiction detected with failing exit code")
-	}
-	if !strings.Contains(reason, "contradicting verified claim") {
-		t.Fatalf("unexpected reason: %s", reason)
-	}
 }
 
-// E2E-04 Constraint persistence across 20+ turns
-func TestE2E_04_ConstraintPersistenceAcross20Turns(t *testing.T) {
+// E2E-04 Ownership handoff across 20+ turns
+func TestE2E_04_OwnershipHandoffAcross20Turns(t *testing.T) {
 	st, ctx := setupTestStore(t)
 	coord := collaboration.NewCoordinator(st, nil)
-	comp := reinjection.NewConstraintCompiler()
 
 	participants := []model.Participant{
 		{AgentID: "codex", Role: model.RoleDeveloper, Harness: "codex", IsActive: true},
 		{AgentID: "claude", Role: model.RoleArchitect, Harness: "claude-code", IsActive: true},
 	}
 	sess, _ := coord.CreateSession(ctx, "sess-e2e-04", "goal-04", 1, participants)
-
-	goal := model.GoalContract{
-		ID:             "goal-04",
-		SessionID:      sess.SessionID,
-		Revision:       1,
-		DesiredOutcome: "Preserve constraints",
-		Constraints: []model.Constraint{
-			{ID: "c-hard", Text: "NEVER allow unauthenticated admin route", IsHard: true},
-		},
-		DoNotDo:         []string{"disable TLS", "bypass auth"},
-		AuthoritySource: "operator",
-		Risk:            model.R2,
-	}
 
 	// Run 22 handoffs back and forth between codex and claude with productive progress evidence
 	for i := 0; i < 22; i++ {
@@ -229,54 +200,6 @@ func TestE2E_04_ConstraintPersistenceAcross20Turns(t *testing.T) {
 		if err != nil {
 			t.Fatalf("handoff turn %d failed: %v", i, err)
 		}
-
-		// Inject constraints at each turn boundary
-		principal := protocol.Principal{ID: "agent", Role: protocol.Role(model.RoleDeveloper)}
-		compiled, err := comp.Compile(ctx, goal, principal)
-		if err != nil {
-			t.Fatalf("compile constraints turn %d: %v", i, err)
-		}
-		if !strings.Contains(compiled.CompiledXML, "NEVER allow unauthenticated admin route") {
-			t.Fatalf("constraint lost at turn %d", i)
-		}
-		if compiled.Digest == "" {
-			t.Fatalf("digest empty at turn %d", i)
-		}
-	}
-}
-
-// E2E-05 Missing critical claim denies SUCCESS
-func TestE2E_05_MissingCriticalClaimDeniesSuccess(t *testing.T) {
-	covDisc := epistemic.NewCriticalClaimCoverageDiscipline()
-
-	goal := model.GoalContract{
-		ID:                     "goal-05",
-		SessionID:              "sess-05",
-		Revision:               1,
-		DesiredOutcome:         "Secure release",
-		RequiredCriticalClaims: []string{"Security tests passing", "Memory leaks absent"},
-	}
-
-	// Only 1 critical claim is registered and verified; the second is missing!
-	claims := []model.Claim{
-		{
-			ID:             "cl-sec",
-			Subject:        "Security tests passing",
-			Criticality:    model.CriticalityBlocker,
-			State:          model.ClaimStateVerified,
-			NormalizedText: "Security tests passing",
-		},
-	}
-
-	report, err := covDisc.EvaluateCoverage(goal, claims)
-	if err != nil {
-		t.Fatalf("evaluate coverage: %v", err)
-	}
-	if report.CanSucceed {
-		t.Fatalf("SUCCESS must be denied when critical claim is missing: report=%+v", report)
-	}
-	if len(report.MissingClaims) != 1 || report.MissingClaims[0] != "Memory leaks absent" {
-		t.Fatalf("unexpected missing claims: %+v", report.MissingClaims)
 	}
 }
 
@@ -375,66 +298,6 @@ func TestE2E_07_CheckpointRestartRollback(t *testing.T) {
 	rollbacks, err := st.GetCheckpointRollbacks(ctx, cpID)
 	if err != nil || len(rollbacks) != 1 {
 		t.Fatalf("unexpected rollbacks: %v (len %d)", err, len(rollbacks))
-	}
-}
-
-// E2E-08 Budget exhaustion termination
-func TestE2E_08_BudgetExhaustionTermination(t *testing.T) {
-	tracker := budget.NewTracker()
-
-	for i := 0; i < 5; i++ {
-		tracker.RecordUsage(adapter.Usage{}, time.Second, false, false)
-	}
-
-	isExhausted, dimension, reason := tracker.CheckExhaustion(model.BudgetLimit{
-		MaxModelCalls: 4,
-	})
-
-	if !isExhausted {
-		t.Fatalf("expected budget exhaustion when calls exceed limit")
-	}
-	if dimension != "model_calls" {
-		t.Fatalf("expected model_calls dimension, got %s", dimension)
-	}
-	if reason != model.ReasonBudgetExhaustedCalls {
-		t.Fatalf("expected ReasonBudgetExhaustedCalls, got %s", reason)
-	}
-}
-
-// E2E-09 Blind Interpretation divergence escalates
-func TestE2E_09_BlindInterpretationDivergence(t *testing.T) {
-	scaler := interpretation.NewScaler()
-	comp := interpretation.NewComparator()
-
-	req := scaler.EvaluateRequirements(model.R2, false, nil, nil)
-	if req.MinInterpreters < 2 {
-		t.Fatalf("expected blind interpretation required for R2 risk")
-	}
-
-	interp1 := model.Interpretation{
-		ID:             "interp-1",
-		GoalID:         "goal-09",
-		GoalRevision:   1,
-		SessionID:      "sess-09",
-		Author:         model.AuthorProvenance{AgentID: "claude", Harness: "claude-code"},
-		DesiredOutcome: "Stateless JWT auth with structured JSON logging",
-		Scope:          []string{"auth", "jwt"},
-		SubmittedAt:    time.Now().UTC(),
-	}
-	interp2 := model.Interpretation{
-		ID:             "interp-2",
-		GoalID:         "goal-09",
-		GoalRevision:   1,
-		SessionID:      "sess-09",
-		Author:         model.AuthorProvenance{AgentID: "codex", Harness: "codex"},
-		DesiredOutcome: "Stateful session cookies with plaintext file logging",
-		Scope:          []string{"cookies", "sessions"},
-		SubmittedAt:    time.Now().UTC(),
-	}
-
-	res := comp.Compare("sess-09", "goal-09", 1, req, []model.Interpretation{interp1, interp2})
-	if res.State != model.GoalNeedsInput {
-		t.Fatalf("expected GoalNeedsInput due to divergence: %+v", res)
 	}
 }
 

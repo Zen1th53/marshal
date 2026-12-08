@@ -110,3 +110,27 @@ func TestNativeTaskContinuationReservesIdentityAgain(t *testing.T) {
 		t.Fatal("canceled admission launched")
 	}
 }
+
+func TestNativeTaskCancelBeforeWaitReleasesTransport(t *testing.T) {
+	n := NewNativeTransport()
+	defer n.Close()
+	wrapped := n.TaskDriver(&continuationDriver{}, NativeTaskOptions{Root: t.TempDir()})
+	req := driver.Request{RunID: "run", Task: marshal.Task{PlanTaskID: "task"}}
+	h, err := wrapped.Launch(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := wrapped.Cancel(h); err != nil {
+		t.Fatal(err)
+	}
+	if tasks := n.Tasks(); len(tasks) != 0 {
+		t.Fatalf("cancel retained transport: %+v", tasks)
+	}
+	retry, err := wrapped.Launch(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := wrapped.Wait(t.Context(), retry); err != nil {
+		t.Fatal(err)
+	}
+}

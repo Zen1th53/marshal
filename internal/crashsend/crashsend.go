@@ -360,19 +360,6 @@ func (s *Sender) Purge() error {
 	return s.update(func(st *state) { st.Queue = nil })
 }
 
-// Queued returns the ids waiting to be sent, oldest first.
-func (s *Sender) Queued() ([]string, error) {
-	st, err := s.load()
-	if err != nil {
-		return nil, err
-	}
-	ids := make([]string, 0, len(st.Queue))
-	for _, e := range st.Queue {
-		ids = append(ids, e.ID)
-	}
-	return ids, nil
-}
-
 // Pending returns the recent sendable failure records nobody has been asked
 // about, oldest first: what the next-start prompt is about. It is empty
 // unless the preference is ask and crash reports can be sent.

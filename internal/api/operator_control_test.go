@@ -23,7 +23,7 @@ func TestOperatorControlPreservesMutationBindings(t *testing.T) {
 		control.MarshalAmend{Reason: "a clarify scope"},
 		control.MarshalAuthorizeDelivery{Digest: "reviewed-delivery"},
 		control.MarshalApprove{Reviewed: control.PlanApprovalSnapshot{PackDigest: "reviewed", Revision: 3}},
-		control.MarshalClose{}, control.MarshalUsePlan{}, control.MarshalExecute{}, control.MarshalResume{}, control.MarshalStop{},
+		control.MarshalClose{}, control.MarshalUsePlan{}, control.MarshalExecute{}, control.MarshalResume{}, control.MarshalStop{}, control.MarshalStop{AttemptID: "manual-request"},
 		control.MarshalRunAction{Action: "retry", TaskID: "task", Worker: "codex", Reason: "reviewed", TaskDigest: "attempt", FreshSession: true},
 		control.ApprovalDecide{Digest: "reviewed-digest", Approve: true, Reason: "reviewed"},
 		control.ChatSend{Launch: "launch", Owner: "owner", Provider: "codex", Session: "native", TurnID: "turn", Text: "continue"},
@@ -79,7 +79,7 @@ func (t operatorTestTransport) RoundTrip(req *http.Request) (*http.Response, err
 func TestOperatorControlSubscriptionCanDetachAndResync(t *testing.T) {
 	runtime, _ := apiRuntime(t)
 	host := control.NewHub("host", 4)
-	server := httptest.NewServer(NewOperatorServer(runtime, &operatorEventClient{hub: host}).operator)
+	server := httptest.NewServer(NewConfinedOperatorServer(runtime, &operatorEventClient{hub: host}, nil).operator)
 	defer server.Close()
 	client := &Client{http: &http.Client{Transport: operatorTestTransport{base: http.DefaultTransport, target: server.URL}}}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)

@@ -10,7 +10,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 	"github.com/Zen1th53/marshal/internal/proposalmcp"
 	"github.com/Zen1th53/marshal/internal/ratelimit"
-	"time"
 )
 
 // NewExtremeServer creates an MCP server with extreme role authorization and optional worker task scoping.
@@ -21,12 +20,12 @@ func NewExtremeServer(runtime *app.Runtime, role, workerTaskID string) *Server {
 // NewExtremeServerContext bounds the lookup that captures a worker's binding.
 func NewExtremeServerContext(ctx context.Context, runtime *app.Runtime, role, workerTaskID string) *Server {
 	server := &Server{
-		runtime:            runtime,
-		rateLimiter:        ratelimit.NewRateLimiter(50, 100, 10*time.Minute),
-		concurrencyLimiter: ratelimit.NewConcurrencyLimiter(50),
-		role:               role,
-		workerTaskID:       workerTaskID,
-		scopedKnowledge:    false,
+		runtime:     runtime,
+		rateLimiter: ratelimit.NewRateLimiter(50, 100),
+
+		role:            role,
+		workerTaskID:    workerTaskID,
+		scopedKnowledge: false,
 	}
 	if role == "worker" {
 		server.workerBinding, server.workerBindingErr = runtime.BindWorkerKnowledge(ctx, workerTaskID)

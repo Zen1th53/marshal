@@ -23,6 +23,7 @@ func (w *Workspace) architectureReviewHooks() app.ArchitectureReviewHooks {
 		BeforeAccept: w.beforeBrowserAccept(), AcceptBlocked: w.browserAcceptBlocked(), Accepted: w.browserAccepted,
 		Forward: w.forwardArchitectureRequest, KnownSecrets: func() []string { return w.GetUIState().KnownSecrets },
 		BuilderLimits: w.architectureBuilderLimits, Changed: w.requestRepaint,
+		FrameAncestors: w.webBoardOrigins,
 	}
 }
 
@@ -97,7 +98,9 @@ func (w *Workspace) browserAccepted(state json.RawMessage) {
 			b.WriteString("MARSHAL applies it as soon as that exact draft is submitted. No decision is needed from you.\n")
 		}
 	}
-	if !manual {
+	if !manual && editionExtreme {
+		b.WriteString("Continue work on the confirmed goal. Delivery checks the current accepted architecture.\n")
+	} else if !manual {
 		b.WriteString("Continue: plan and launch now.\n")
 	}
 	message := b.String()
@@ -155,12 +158,6 @@ func (w *Workspace) openArchitectureGate(g ownerGate) {
 // never outlives what it describes.
 const architectureOpening = "Opening the architecture in your browser…"
 
-// The review's link carries the page's key, which is the owner's Accept. It
-// lives in this process only: it is never written to a file (any process of
-// the same user could read it there), to Activity or to the Marshal. Where
-// no browser opens, the architecture card shows it to the owner (c copies
-// it).
-
 // architectureOpened is the footer answer once the browser was asked to open
 // the page; it stays until the owner accepts or does something else.
 var architectureOpened = "The architecture is open in your browser. No page? Press o: its card shows the link."
@@ -168,11 +165,11 @@ var architectureOpened = "The architecture is open in your browser. No page? Pre
 // architectureNoBrowser is the footer answer when no browser could be opened.
 var architectureNoBrowser = "Your browser could not be opened. The architecture card shows the link: press c on it to copy it."
 
-// architectureShownURL is the review's address without its key, for Activity.
+// architectureShownURL is the Board's address without its key or fragment.
 func architectureShownURL(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
-		return "the review page"
+		return "the Web Board"
 	}
 	return u.Scheme + "://" + u.Host + "/"
 }

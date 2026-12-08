@@ -162,7 +162,12 @@ func TestMemoryViewGoldens(t *testing.T) {
 				}
 				at += i
 			}
-			for _, key := range []string{"keep", "reject", "evidence", "esc"} {
+			keys := []string{"keep", "reject", "evidence", "esc"}
+			if tc.w < 100 {
+				// At 80 columns the footer gives "evidence" up before "esc board".
+				keys = []string{"keep", "reject", "esc"}
+			}
+			for _, key := range keys {
 				if !strings.Contains(StripANSI(frame[len(frame)-1]), key) {
 					t.Errorf("footer lacks %q: %s", key, StripANSI(frame[len(frame)-1]))
 				}

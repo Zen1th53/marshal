@@ -165,16 +165,6 @@ func DirectFiles(p string) (dir string, ok bool) {
 	return "", false
 }
 
-// PathCovers reports whether a component path covers a repository path: the
-// path itself, anything below a directory, or a file directly in the
-// directory of a direct-files selector.
-func PathCovers(componentPath, p string) bool {
-	if dir, ok := DirectFiles(componentPath); ok {
-		return path.Dir(p) == dir && p != dir
-	}
-	return p == componentPath || strings.HasPrefix(p, strings.TrimSuffix(componentPath, "/")+"/")
-}
-
 // pathInside reports whether a child's component path lies inside a parent's.
 func pathInside(child, parent string, isDirectory func(string) bool) bool {
 	if parentDir, ok := DirectFiles(parent); ok {

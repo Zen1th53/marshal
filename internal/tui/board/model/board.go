@@ -110,7 +110,7 @@ type RunHead struct {
 	ActiveLanes int              // optional run summary when lane rows are windowed
 	LaneCap     int              // snapshot: most lanes the run dispatches at once; 0 when unknown
 	Total       int              // snapshot
-	TokenLimit  int64            // snapshot: the plan ceiling, 0 when unset
+	TokenLimit  int64            // snapshot: plan token ceiling when configured
 	Tokens      marshal.Amount   // events: sum of usage charges
 	Charges     int              // events: usage charges seen
 	Started     time.Time        // events: first plan approval

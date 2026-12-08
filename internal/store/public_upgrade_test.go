@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/statepath"
 )
@@ -45,6 +46,24 @@ func TestPublicV007StateUpgradesInPlace(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	legacy := marshal.DefaultSettings()
+	legacy.Budget = marshal.Budget{
+		Tokens:   marshal.Ceiling{Task: 10, Plan: 30},
+		Money:    marshal.Ceiling{Task: 1, Plan: 5},
+		WallTime: marshal.Ceiling{Task: 30, Plan: 120},
+	}
+	if _, err := s.SetMarshalSettings(t.Context(), "PROJECT-old-public", legacy, 0); err != nil {
+		t.Fatal(err)
+	}
+	const legacyCommitJSON = `{"memory_commit_id":"memory-old-public","version":1}`
+	if _, err := s.db.Exec(`INSERT INTO memory_commits (
+		memory_commit_id,version,project_id,goal_id,plan_id,run_id,verification_id,verification_version,
+		outcome,attestation_digest,evidence_bundle_digest,digest,commit_json,created_at
+	) VALUES ('memory-old-public',1,'PROJECT-old-public','goal','plan','run','verification',1,
+		'VERIFIED_COMPLETE','attestation','evidence','digest',?,?)`, legacyCommitJSON, utcNow()); err != nil {
+		t.Fatal(err)
+	}
+
 	before, err := os.Stat(filepath.Join(dir, "state.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -70,5 +89,13 @@ func TestPublicV007StateUpgradesInPlace(t *testing.T) {
 	var title string
 	if err := s.db.QueryRow("SELECT title FROM tasks WHERE task_id='TASK-old-public'").Scan(&title); err != nil || title != "retained public task" {
 		t.Fatal("lost old public task", title, err)
+	}
+	got, err := s.GetMarshalSettings(t.Context(), "PROJECT-old-public")
+	if err != nil || got.Value.Budget != legacy.Budget {
+		t.Fatalf("legacy settings = %+v, %v", got, err)
+	}
+	var commitJSON string
+	if err := s.db.QueryRow("SELECT commit_json FROM memory_commits WHERE memory_commit_id = 'memory-old-public'").Scan(&commitJSON); err != nil || commitJSON != legacyCommitJSON {
+		t.Fatalf("legacy memory row = %q, %v", commitJSON, err)
 	}
 }

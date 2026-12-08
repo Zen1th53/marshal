@@ -125,18 +125,6 @@ func HarnessName(name string) string {
 	return name
 }
 
-// StateEnvs lists every environment variable a registered provider reads
-// for its own state directory, in All order.
-func StateEnvs() []string {
-	var out []string
-	for _, s := range specs {
-		if s.StateEnv != "" {
-			out = append(out, s.StateEnv)
-		}
-	}
-	return out
-}
-
 // ErrNoHistoryDir reports a provider that keeps no JSONL transcript
 // directory under its state directory.
 var ErrNoHistoryDir = errors.New("provider keeps no JSONL history directory")

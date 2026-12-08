@@ -24,9 +24,7 @@ type UIState struct {
 	ReadinessBlocker   string
 	ProjectID          string
 	SessionID          string
-	SessionMode        string // "manual", "auto", "ULTRA"
-	UltraEntitled      bool
-	UltraExecution     bool
+	SessionMode        string // "manual" or "auto"
 	Goal               model.GoalContract
 	UnderstandingState model.UnderstandingState
 	TerminationState   model.TerminationState
@@ -35,10 +33,8 @@ type UIState struct {
 	Claims             []model.Claim
 	RecentMessages     []model.AgentMessage
 	BudgetConsumed     model.ConsumedBudget
-	BudgetLimits       model.BudgetLimit
 	ActiveQuestion     string
 	ActiveBlocker      string
-	RouteExplanation   string
 	GitStatus          GitStatusResult
 	ActiveToolCard     *ToolExecutionCard
 	KnownSecrets       []string
@@ -58,20 +54,6 @@ type UIState struct {
 	LastCommand       string
 	LastOutput        string
 	LastOutputIsError bool
-}
-
-func ultraActive(s UIState) bool {
-	return s.UltraEntitled && s.UltraExecution
-}
-
-func ultraBadge(s UIState) string {
-	if ultraActive(s) {
-		return "ULTRA ACTIVE"
-	}
-	if s.UltraEntitled {
-		return "ULTRA EXEC OFF"
-	}
-	return ""
 }
 
 // RenderScreen renders the workspace screen with default theme for backward compatibility.
@@ -100,13 +82,10 @@ func RenderStyledScreen(s UIState, th *Theme, width int) string {
 	}
 
 	// 1. TOP DYNAMIC STATUS BAR
-	// ╭─ MARSHAL ─ marshal ─ ULTRA ─ VERIFYING ────────── main · 123d960 · clean ─╮
+	// ╭─ MARSHAL ─ marshal ─ AUTO ─ VERIFYING ────────── main · 123d960 · clean ─╮
 	mode := strings.ToUpper(s.SessionMode)
 	if mode == "" {
 		mode = "MANUAL"
-	}
-	if mode == "ULTRA" && !ultraActive(s) {
-		mode = "STANDARD"
 	}
 	state := string(s.UnderstandingState)
 	if state == "" {
@@ -135,13 +114,10 @@ func RenderStyledScreen(s UIState, th *Theme, width int) string {
 		th.BoxHoriz,
 		proj,
 		th.BoxHoriz,
-		th.Colorize(th.Ultra, fmt.Sprintf("[%s]", mode)),
+		th.Colorize(th.Marshal, fmt.Sprintf("[%s]", mode)),
 		th.BoxHoriz,
 		th.Colorize(th.Success, state),
 	)
-	if badge := ultraBadge(s); badge != "" {
-		headerLeft += th.Colorize(th.Ultra, " "+badge+" ")
-	}
 	headerRight := fmt.Sprintf(" %s ", th.Colorize(th.Muted, gitText))
 
 	// The header emits: corner + left + fill + right + one rule + corner.
@@ -217,7 +193,7 @@ func RenderStyledScreen(s UIState, th *Theme, width int) string {
 	// 2. ACTIVE GOAL & CONSTRAINTS
 	outcome := s.Goal.DesiredOutcome
 	if outcome == "" {
-		outcome = "(No active goal defined. Use /goal <desired outcome> to initialize)"
+		outcome = "(No active goal. Use the Board to start work.)"
 	}
 	goalLine := fmt.Sprintf(" %s %s",
 		th.Colorize(th.Bold, fmt.Sprintf("GOAL [v%d]:", s.Goal.Revision)),
@@ -354,20 +330,6 @@ func RenderStyledScreen(s UIState, th *Theme, width int) string {
 			)
 			b.WriteString(fmt.Sprintf("%s %s%s\n", th.BoxVert, PadCell(row, width-3), th.BoxVert))
 		}
-	}
-
-	// 7. ROUTING / ULTRA EXPLANATION (if present)
-	if s.RouteExplanation != "" {
-		b.WriteString(fmt.Sprintf("%s%s%s\n",
-			th.BoxTRight,
-			strings.Repeat(th.BoxHoriz, width-2),
-			th.BoxTLeft,
-		))
-		ultraText := fmt.Sprintf(" %s: %s",
-			th.Colorize(th.Ultra, "ULTRA ROUTE"),
-			RedactContent(Truncate(s.RouteExplanation, width-18), s.KnownSecrets),
-		)
-		b.WriteString(fmt.Sprintf("%s %s%s\n", th.BoxVert, PadCell(ultraText, width-3), th.BoxVert))
 	}
 
 	// 8. FOOTER: Keybindings help

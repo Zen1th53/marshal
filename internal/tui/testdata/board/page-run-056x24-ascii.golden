@@ -1,0 +1,24 @@
+ MARSHAL . demo           * RUNNING . 2 workers . 14:05 |
+ 1 Home   [r Run]   i Inbox   c Readiness               |
+                                                        |
+ STAGES ----------------------------------------------- |
+ v plan   > build 5/12   . merge                        |
+ 12 tasks . 18 requirements . accepted rev 1 . 13:02    |
+ 4/12 done . 2 active . 1 waiting . ETA 25m . 6 merged/h|
+ 1 reworked . 1.2M tokens . _-@+                        |
+                                                        |
+ LANES  2 --------------------------------------------- |
+ limit  claude 4 . agy 4 . total 12                     |
+ > claude-1 . claude/opus . T03 sub-view links . editing|
+   4m . signal live 12s ago                             |
+   agy-1 . agy/gemini . review T02 . reviewing . 9m     |
+   signal stale 1m ago STALE                            |
+                                                        |
+ TASKS  6 --------------------------------------------- |
+   ~ T02 in review  parser  by claude-1 . review agy-1  |
+   * T03 building   sub-view links  by claude-1 . review|
+   . T04 queued     export                              |
+                    waits: waits for T03 (dependency, on|
+                    T03)                                |
+ +21 below . j k  PgDn  r i c  Esc home  ? keys         |
+                                                        |

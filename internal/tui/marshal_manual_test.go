@@ -33,7 +33,14 @@ func manualTestModel(t *testing.T, w *Workspace) string {
 
 func manualTestModelWithTasks(t *testing.T, w *Workspace, tasks, requiredPrompt string) string {
 	t.Helper()
-	dir := t.TempDir()
+	codexHome := t.TempDir()
+	// Keep the fake provider's trace in a Codex log directory that the
+	// governed filesystem profile permits the provider to write.
+	dir := filepath.Join(codexHome, "log")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CODEX_HOME", codexHome)
 	path := filepath.Join(dir, "codex")
 	result := func(text string) string {
 		raw, err := json.Marshal(map[string]any{"type": "item.completed", "item": map[string]string{"type": "agent_message", "text": text}})
@@ -91,17 +98,17 @@ func TestManualGoalIntakeStopsBeforePlanning(t *testing.T) {
 			calls := manualTestModel(t, w)
 			const outcome = "Document the interface"
 			refused := []string{"/marshal tasks", "/marshal tasks import", "/marshal " + outcome}
-			intake := "/goal create " + outcome
+			intake := func() (string, error) { return w.manualPlanningCommand(ctx, "goal", outcome, nil) }
 			if !marshal.ManualSafeguardsOptional {
 				refused = append(refused, "/marshal tasks "+outcome)
-				intake = "/marshal " + stage + " " + outcome
+				intake = func() (string, error) { return w.ExecuteCommand(ctx, "/marshal "+stage+" "+outcome) }
 			}
 			for _, cmd := range refused {
 				if _, err := w.ExecuteCommand(ctx, cmd); err == nil {
 					t.Fatalf("%q accepted before goal intake", cmd)
 				}
 			}
-			if result, err := w.ExecuteCommand(ctx, intake); err != nil || !strings.HasPrefix(result, "Goal saved.") {
+			if result, err := intake(); err != nil || !strings.HasPrefix(result, "Goal saved.") {
 				t.Fatalf("goal intake = %q, %v", result, err)
 			}
 			goal, err := w.manualGoal(ctx)
@@ -134,7 +141,7 @@ func TestManualWebTaskActionsFollowActivePlan(t *testing.T) {
 			t.Fatalf("before a goal is saved, unexpected planning capability: %+v", cap)
 		}
 	}
-	if _, err := w.ExecuteCommand(ctx, "/goal create Document the interface"); err != nil {
+	if _, err := w.manualPlanningCommand(ctx, "goal", "Document the interface", nil); err != nil {
 		t.Fatal(err)
 	}
 	mustRunCapability(t, w, "manual/plan")
@@ -352,7 +359,7 @@ func TestManualPlanningOnBothBoards(t *testing.T) {
 		}
 	}
 	intake := browser("goal", webboard.SettingPayload{Text: "Document the interface"})
-	if intake.Code != "applied" || !strings.HasPrefix(intake.Result, "Goal saved.") || w.webManualArchitectureLink(intake) != "" {
+	if _, _, live := w.webArchitectureReview(); intake.Code != "applied" || !strings.HasPrefix(intake.Result, "Goal saved.") || live {
 		t.Fatalf("goal intake opened an architecture review: %+v", intake)
 	}
 	assertCalls("")
@@ -367,22 +374,35 @@ func TestManualPlanningOnBothBoards(t *testing.T) {
 	}
 
 	// An authenticated review saves acceptance while the planning path stays idle.
+	opened := make(chan string, 2)
+	w.marshalSession().architectureBrowser = func(_ context.Context, link string) error { opened <- link; return nil }
 	receipt := browser("architecture", webboard.SettingPayload{})
-	link := w.webManualArchitectureLink(receipt)
-	if link == "" {
-		t.Fatal("review link missing")
+	const ready = "Architecture review is ready in the Web Board, Architecture section."
+	if receipt.Code != "manual-architecture-ready" || receipt.Result != ready || len(opened) != 0 {
+		t.Fatalf("Web review preparation: %+v, %d browser opens", receipt, len(opened))
 	}
+	link := requireArchitectureReviewURL(t, w)
 	state := manualReviewRequest(t, link, false, nil)
 	manualReviewRequest(t, link, true, state)
 	assertCalls("plan\nplan\narchitecture\n")
 	if w.planning.Load() {
 		t.Fatal("architecture acceptance started task planning")
 	}
-	if _, err := w.ExecuteCommand(ctx, "/marshal architecture"); err != nil {
-		t.Fatal(err)
+	if text, err := w.ExecuteCommand(ctx, "/marshal architecture"); err != nil || text != ready {
+		t.Fatalf("Manual architecture command: %q, %v", text, err)
 	}
-	if state := manualReviewRequest(t, w.architectureLink(), false, nil); state["read_only"] != true {
+	link = requireArchitectureReviewURL(t, w)
+	select {
+	case target := <-opened:
+		assertArchitectureBoardTarget(t, target, link)
+	default:
+		t.Fatal("the Manual stage did not open the Web Board")
+	}
+	if state := manualReviewRequest(t, link, false, nil); state["read_only"] != true {
 		t.Fatalf("saved architecture reopened mutable: %+v", state)
+	}
+	if _, readOnly, live := w.webArchitectureReview(); !live || !readOnly {
+		t.Fatal("the Board did not pick up the read-only Manual review")
 	}
 	assertCalls("plan\nplan\narchitecture\n")
 
@@ -499,6 +519,7 @@ func TestDetachedManualPlanningUsesAuthenticatedHost(t *testing.T) {
 	}
 	terminal := NewWorkspace(observer.Store(), observer.ProjectID(), "reopened-terminal")
 	terminal.AttachRuntime(observer, projectid.ID(observer.ProjectIdentity()))
+	terminal.UseHostBoard(func(context.Context) (string, error) { return board.Link() })
 	t.Cleanup(terminal.Close)
 	opened := ""
 	terminal.marshalSession().architectureBrowser = func(_ context.Context, link string) error {
@@ -506,7 +527,7 @@ func TestDetachedManualPlanningUsesAuthenticatedHost(t *testing.T) {
 		return nil
 	}
 	terminal.executionClient = host
-	if _, err := terminal.ExecuteCommand(ctx, "/goal create Document the interface"); !errors.Is(err, model.ErrUnauthorized) {
+	if _, err := terminal.manualPlanningCommand(ctx, "goal", "Document the interface", nil); !errors.Is(err, model.ErrUnauthorized) {
 		t.Fatalf("unauthenticated goal intake = %v", err)
 	}
 	local, err := rt.OpenLocalControl(ctx)
@@ -514,8 +535,10 @@ func TestDetachedManualPlanningUsesAuthenticatedHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	terminal.executionClient = authenticatedManualClient{Client: host, local: local}
+	if out, err := terminal.manualPlanningCommand(ctx, "goal", "Document the interface", nil); err != nil || !strings.Contains(out, "Goal saved.") {
+		t.Fatalf("host goal intake = %q, %v", out, err)
+	}
 	for _, step := range []struct{ command, want string }{
-		{"/goal create Document the interface", "Goal saved."},
 		{"/marshal plan", "Requirements and design saved."},
 		{"/marshal architecture", "Architecture review is ready"},
 		{"/marshal tasks", "Tasks saved"},
@@ -525,10 +548,12 @@ func TestDetachedManualPlanningUsesAuthenticatedHost(t *testing.T) {
 			t.Fatalf("%s = %q, %v", step.command, result, err)
 		}
 	}
-	if opened == "" {
-		t.Fatal("the terminal did not open the host's review link")
+	link := requireArchitectureReviewURL(t, board.workspace)
+	target := assertArchitectureBoardTarget(t, opened, link)
+	if target.Host != board.server.Addr() {
+		t.Fatalf("the terminal opened %q instead of the host's Board", target.Host)
 	}
-	manualReviewRequest(t, opened, false, nil)
+	manualReviewRequest(t, link, false, nil)
 	if calls, err := os.ReadFile(calls); err != nil || string(calls) != "plan\narchitecture\ntasks\n" {
 		t.Fatalf("host model turns = %q, %v", calls, err)
 	}
@@ -564,7 +589,7 @@ func (c blockedManualArchitectureClient) Submit(ctx context.Context, command con
 func TestManualHomeArchitectureRunsInBackground(t *testing.T) {
 	w, _ := receiptTestWorkspace(t, "home")
 	enableManualPlanningForTest(t, w)
-	if _, err := w.ExecuteCommand(t.Context(), "/goal create Document the interface"); err != nil {
+	if _, err := w.manualPlanningCommand(t.Context(), "goal", "Document the interface", nil); err != nil {
 		t.Fatal(err)
 	}
 	client := blockedManualArchitectureClient{started: make(chan control.Command, 1), release: make(chan struct{})}

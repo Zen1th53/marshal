@@ -77,7 +77,10 @@ func (r *Runtime) observeRequiredMarshalIntegrationSource(ctx context.Context, s
 		return err
 	}
 	ref := projectcontext.ContractRef{ID: accepted.Contract.ID, Revision: accepted.Contract.Revision, Digest: accepted.Digest}
-	if pinned, err := requiredApprovedPlanProjectContract(p); err != nil || pinned != ref {
+	if checked, ok := ctx.Value(deliveryArchitectureKey{}).(projectcontext.ContractRef); ok && checked != ref {
+		return architectureAcceptanceStop(projectcontext.Changed("architecture changed after delivery conformance"))
+	}
+	if err := validateDeliveryContract(p, ref); err != nil {
 		return projectcontext.Changed("project_context_integration_source_extreme.go:78")
 	}
 	goal, err := r.store.GetActiveGoalContract(ctx, pGoalSession(ctx, r, p))
@@ -225,7 +228,7 @@ func (r *Runtime) validateRequiredIntegrationSource(ctx context.Context, source 
 	if err != nil || p.ID != root.PlanID || p.Version != root.PlanVersion || p.State != plan.StateApproved {
 		return projectcontext.Changed("project_context_integration_source_extreme.go:223")
 	}
-	if pinned, err := requiredApprovedPlanProjectContract(p); err != nil || pinned != source.contract {
+	if err := validateDeliveryContract(p, source.contract); err != nil {
 		return projectcontext.Changed("project_context_integration_source_extreme.go:226")
 	}
 	accepted, err := r.store.ReadAcceptedProjectContract(ctx, r.ProjectContractBinding())

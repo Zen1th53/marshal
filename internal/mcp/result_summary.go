@@ -72,12 +72,6 @@ func toolResultSummary(name, text string) string {
 			return countPhrase(len(list), "agent") + "."
 		case "artifacts_list":
 			return countPhrase(len(list), "artifact") + "."
-		case "process07_memory_search":
-			return countPhrase(len(list), "memory item") + "."
-		case "process07_memory_history":
-			return countPhrase(len(list), "memory revision") + "."
-		case "process07_playbooks":
-			return countPhrase(len(list), "playbook") + "."
 		case "task_memory_list":
 			return countPhrase(len(list), "task memory slot") + "."
 		case "process08_counterfactuals":
@@ -130,12 +124,6 @@ func toolResultSummary(name, text string) string {
 		return "Verification has no result yet."
 	case "process06_status":
 		return "Verification session read."
-	case "process07_memory_commit":
-		return "Memory commit read."
-	case "process07_memory_history":
-		return "Memory history read."
-	case "process07_routing_trust":
-		return "Routing trust read."
 	case "memory_status":
 		if healthy, _ := obj["healthy"].(bool); healthy {
 			if total, ok := obj["total"].(float64); ok {

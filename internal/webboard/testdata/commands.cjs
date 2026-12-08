@@ -5,7 +5,7 @@ const context = vm.createContext({
   crypto: require('node:crypto').webcrypto,
   Uint8Array,
   auth: () => ({}),
-  fetch: (path, options) => { requests.push(JSON.parse(options.body)); return Promise.resolve({ok:true, json:()=>Promise.resolve({status:'preview'})}); }
+  boardFetch: (path, options) => { requests.push(JSON.parse(options.body)); return Promise.resolve({ok:true, json:()=>Promise.resolve({status:'preview'})}); }
 });
 vm.runInContext(script.slice(script.indexOf('  function workCapabilities('), script.indexOf('  function commandPanel(')), context);
 vm.runInContext(script.slice(script.indexOf('  function newSettingRequest('), script.indexOf('  function rememberSetting(')), context);
@@ -39,6 +39,22 @@ context.frame = {settingsActions:{projectId:'project', capabilities:[
   context.body.attemptId='changed-plan';
   await assert.rejects(vm.runInContext('settingPost(body)',context));
   assert.equal(requests.length,2);
+
+  const stop = {op:'task/stop', target:{kind:'task',id:'selected'}, revision:0, runId:'run', attemptId:'manual-build', token:'stop-token'};
+  context.frame.settingsActions.capabilities = [stop];
+  context.el = (tag, style, text) => ({tag, text, children: [], appendChild(child) { this.children.push(child); }});
+  context.showSettingReceipt = () => {};
+  context.feedback = (kind, message) => { throw new Error(kind + ': ' + message); };
+  context.box = context.el('div');
+  vm.runInContext('renderWorkControls(frame,"selected",box)', context);
+  const button = context.box.children[0].children[0];
+  assert.equal(button.text, 'Stop');
+  context.frame.settingsActions.capabilities = [];
+  button.onclick();
+  assert.equal(requests[2].token, 'stop-token');
+  assert.equal(requests[2].attemptId, 'manual-build');
+  assert.equal(requests[2].preview, undefined);
+  assert.equal(requests[2].confirmation, undefined);
 })().catch(error=>{console.error(error);process.exitCode=1;});
 
 // Screen shortcuts require their exact typed capability, including on old frames.

@@ -1,10 +1,12 @@
 package tui
 
 import (
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
 // The header, the vitals row and the Run page's providers count the same
@@ -19,17 +21,22 @@ func TestWorkerCountsAgreeBetweenHeaderAndRunPage(t *testing.T) {
 		{PlanTaskID: "T3", Title: "three", Worker: "codex", State: marshal.Merged},
 	}}
 	p := newMarshalPanel("R-1", "claude", run, "")
-	w.setMarshalPanel(p)
 	w.tmuxMu.Lock()
 	// Only T1 has a worker; T2's window is gone.
 	w.tmuxActiveWins["task-T1"] = &activeTmuxAgent{id: "task-T1", role: "task", runID: "R-1", taskID: "T1", provider: "claude", paneID: "%5", state: "working"}
 	w.tmuxMu.Unlock()
+	p.Board = w.projectBoard(p, nil)
+	w.setMarshalPanel(p)
 
 	header := 0
-	for _, l := range w.projectBoard(w.marshalPanel(), nil).Lanes {
+	for _, l := range p.Board.Lanes {
 		if liveLane(l) {
 			header++
 		}
+	}
+	board := w.boardV2()
+	if board.Top.Workers != 1 || !strings.HasPrefix(homeWork(board), "1 worker running") || webboard.FromBoard(board).Top.Workers != 1 {
+		t.Fatalf("running workers disagree: TUI %q, Web %d", homeWork(board), webboard.FromBoard(board).Top.Workers)
 	}
 	byProvider := w.v2MarshalInput(time.Now()).Lanes
 	total := 0

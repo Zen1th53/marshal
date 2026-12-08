@@ -137,8 +137,6 @@ func editionEffective(s marshal.Settings, key string) (string, bool) {
 
 func configureEditionDescriptor(d *Descriptor) {
 	switch d.Key {
-	case "ultra-concurrency":
-		d.Help = "Inactive legacy setting kept for older projects: it does not set how many workers run. Use the provider limits and global-cap."
 	case "worker-stall-minutes":
 		d.Help += " Zero or off disables the stall watchdog while keeping observation signals; blank restores 15 minutes."
 	case "cross-review":
@@ -146,7 +144,7 @@ func configureEditionDescriptor(d *Descriptor) {
 	case "design-review":
 		d.Help = "Controls pre-approval independent design critique in a fresh session bound to the draft digest."
 	case "architecture-conformance":
-		d.Help = "Controls architecture conformance at hand-in, at every merge and before delivery (enforce, warn, or off). Warn records drift without returning work; Manual mode always only records. Plans with a mandatory architecture obligation lock conformance to enforce."
+		d.Help = "Auto records architecture findings at hand-in and merge. Enforce can block delivery, where its check uses the accepted architecture. Warn records findings and off skips the check when the plan allows it. Plans with a mandatory architecture obligation lock delivery conformance to enforce. Manual drift is advisory."
 	}
 }
 

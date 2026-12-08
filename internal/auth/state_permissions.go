@@ -65,13 +65,6 @@ const stateWalkMaxDepth = 32
 // stateWalkMaxEntries is a variable so tests can reach it.
 var stateWalkMaxEntries = 200_000
 
-// RestoreStatePermissions tightens the owned state folder and everything in
-// it to owner-only. It reports whether anything changed.
-func RestoreStatePermissions(path string) (changed bool, err error) {
-	report, err := RepairStatePermissions(path)
-	return report.Changed(), err
-}
-
 // RepairStatePermissions walks the owned state folder and makes every entry
 // the owner owns private: folders 0700, files and sockets lose their group
 // and other bits (a read-only file stays read-only). It never follows a

@@ -74,7 +74,7 @@ func TestHandInScopeAndEvidence(t *testing.T) {
 }
 func TestSettingsDefaultsAndEnums(t *testing.T) {
 	d := DefaultSettings()
-	if d.ReworkLimit != 2 || d.UltraConcurrency < 1 || d.Validate() != nil {
+	if d.ReworkLimit != 2 || d.Validate() != nil {
 		t.Fatal(d)
 	}
 	d.ExecutionRights = "unknown"
@@ -201,6 +201,9 @@ func TestSettingsWorkModeLegacyAndValidation(t *testing.T) {
 	}
 	if settings.WorkMode != WorkModeUnset || settings.EffectiveWorkMode() != WorkModeAuto || settings.Validate() != nil {
 		t.Fatalf("legacy settings did not resolve to auto: %+v", settings)
+	}
+	if _, cap := EffectiveWorkerLimits(settings); settings.UltraConcurrency != 1 || cap != defaultGlobalWorkerCap {
+		t.Fatalf("legacy concurrency = %d, effective cap = %d", settings.UltraConcurrency, cap)
 	}
 	settings.WorkMode = WorkModeManual
 	if err := settings.Validate(); err != nil {

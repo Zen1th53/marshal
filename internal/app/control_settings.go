@@ -37,15 +37,6 @@ func readControlSettings(ctx context.Context, st *store.Store, projectID, root s
 	rows = append(rows, settingscatalog.Row{Key: "telemetry", Value: telemetryValue, Effective: telemetryValue, Next: telemetryValue, Scope: "machine", Source: "cloud telemetry state and environment", Applies: "this launch", Help: "marshal telemetry enable|disable; cloud endpoint off keeps telemetry off."})
 
 	rows = append(rows, SettingsPolicies()...)
-	preference, err := st.GetUltraExecutionPreference(ctx, projectID)
-	if err != nil {
-		return settingscatalog.Snapshot{}, err
-	}
-	raw := "default"
-	if preference != nil {
-		raw = fmt.Sprint(*preference)
-	}
-	rows = append(rows, settingscatalog.Row{Key: "ultra-execution", Value: raw, Next: raw, Scope: "project execution preference", Source: "saved project preference", Applies: "next admission", Help: "Entitlement is checked independently; running workers drain under their admitted policy."})
 	path, err := settingscatalog.PreferencesPath()
 	if err != nil {
 		return settingscatalog.Snapshot{}, err

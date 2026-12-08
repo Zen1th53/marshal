@@ -41,6 +41,18 @@ func (w *Workspace) webWorkCapabilities(ctx context.Context) []webboard.SettingC
 	}
 	// Run-wide controls stay reachable while the run is fenced or paused.
 	caps := append(manualCaps, w.webRunCapabilities(service, record.Value, runID, record.Revision)...)
+	if record.Value.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+		for _, attempt := range w.manualAttempts(ctx, runID) {
+			if attempt.Finished.IsZero() {
+				target := webboard.Target{Kind: "task", ID: attempt.TaskID}
+				if attempt.TaskID == "" {
+					target = webboard.Target{Kind: "run", ID: runID}
+				}
+				caps = append(caps, webboard.SettingCapability{Op: "task/stop", Target: target,
+					RunID: runID, AttemptID: attempt.RequestID})
+			}
+		}
+	}
 	caps = append(caps, w.webComposerCapabilities(record.Value, runID, record.Revision)...)
 	if record.Value.CommandFence != "" || record.Value.Operation != nil {
 		return caps
@@ -103,7 +115,7 @@ func (w *Workspace) webWorkCommand(a webboard.Action) webboard.Result {
 			return refused("Work authority is unavailable.")
 		}
 		w.mu.RLock()
-		current := w.ultraProjectLocked() == i.ProjectID && webboard.SettingsEpoch(w.webSettingsFenceLocked()) == i.ProjectEpoch
+		current := w.settingsProjectLocked() == i.ProjectID && webboard.SettingsEpoch(w.webSettingsFenceLocked()) == i.ProjectEpoch
 		w.mu.RUnlock()
 		if !current {
 			return refused("The project or session changed.")
@@ -112,6 +124,9 @@ func (w *Workspace) webWorkCommand(a webboard.Action) webboard.Result {
 			var result webboard.Result
 			execute, result = w.webManualCommand(i, payload)
 			return result
+		}
+		if i.Op == "task/stop" {
+			return w.webStopManualAttempt(i)
 		}
 		m := w.marshalSession()
 		m.mu.Lock()
@@ -209,7 +224,7 @@ func (w *Workspace) reconcileWebWork(ctx context.Context) {
 		return
 	}
 	w.mu.RLock()
-	project := w.ultraProjectLocked()
+	project := w.settingsProjectLocked()
 	w.mu.RUnlock()
 	intents, err := w.store.UnfinishedWebRequests(ctx, project)
 	if err != nil {

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -923,9 +924,24 @@ func TestRecoveredLaunchRejectsChangedDependencyOrBase(t *testing.T) {
 		if !heldRun.Tasks[0].StaleProcessExitUnverified || heldRun.Tasks[0].State != marshal.Dispatched {
 			t.Fatalf("expected capacity held while exit unverified: %+v", heldRun.Tasks[0])
 		}
-		adm := EvaluateDispatchAdmission(s.Gate, heldRun, heldRun.Tasks[1], 1)
-		if adm.Allowed {
+		// Fill every other global slot in the admission snapshots so a's slot
+		// determines whether the independent sibling can launch.
+		_, globalCap := marshal.EffectiveWorkerLimits(heldRun.Settings)
+		providers := []string{"codex", "agy", "opencode"}
+		var otherActive []marshal.Task
+		for i := 0; i < globalCap-1; i++ {
+			id := fmt.Sprintf("active-%d", i)
+			otherActive = append(otherActive, marshal.Task{
+				PlanTaskID: id, Worker: providers[i%len(providers)], Files: []string{id}, State: marshal.Dispatched,
+			})
+		}
+		heldRun.Tasks = append(heldRun.Tasks, otherActive...)
+		sibling := heldRun.Tasks[1]
+		if adm := EvaluateDispatchAdmission(heldRun, sibling, 1); adm.Allowed || len(adm.BlockingTaskIDs) != globalCap {
 			t.Fatalf("sibling task admitted while stale started process had unverified exit: %+v", adm)
+		}
+		if can, stop := canLaunchCandidate(heldRun, sibling, nil); can || stop {
+			t.Fatalf("at capacity scheduler returned launch=%t, stop scanning=%t", can, stop)
 		}
 
 		// Once exit IS verified, stale output is quarantined, capacity is released,
@@ -958,9 +974,12 @@ func TestRecoveredLaunchRejectsChangedDependencyOrBase(t *testing.T) {
 			t.Fatalf("quarantine altered preserved approval: %+v", quarantinedRun)
 		}
 		// Verify capacity is no longer held by task a once exit was verified.
-		admAfter := EvaluateDispatchAdmission(s.Gate, quarantinedRun, quarantinedRun.Tasks[1], 1)
-		if !admAfter.Allowed {
-			t.Fatalf("capacity remained held after verified exit: %+v", admAfter)
+		quarantinedRun.Tasks = append(quarantinedRun.Tasks, otherActive...)
+		if adm := EvaluateDispatchAdmission(quarantinedRun, quarantinedRun.Tasks[1], 1); !adm.Allowed {
+			t.Fatalf("capacity remained held after verified exit: %+v", adm)
+		}
+		if can, stop := canLaunchCandidate(quarantinedRun, quarantinedRun.Tasks[1], nil); !can || stop {
+			t.Fatalf("after verified exit scheduler returned launch=%t, stop scanning=%t", can, stop)
 		}
 	})
 }

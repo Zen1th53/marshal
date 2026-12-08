@@ -149,7 +149,7 @@ func TestLegacySayAndTypedChatShareOutbox(t *testing.T) {
 		t.Fatalf("legacy message: %q", got)
 	}
 	// Both entered the one journal and neither is left unfinished.
-	left, err := w.store.UnfinishedWebRequests(t.Context(), w.ultraProjectLocked())
+	left, err := w.store.UnfinishedWebRequests(t.Context(), w.settingsProjectLocked())
 	if err != nil || len(left) != 0 {
 		t.Fatalf("unfinished: %+v %v", left, err)
 	}

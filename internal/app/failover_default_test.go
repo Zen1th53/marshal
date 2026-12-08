@@ -176,7 +176,7 @@ func TestGovernedQuotaPauseDoesNotFailOver(t *testing.T) {
 			t.Fatal("quota pause reassigned the task")
 		}
 	}
-	if adm, _, _ := s.recoveryAdmission(t.Context(), s.Gate, run, task, nil, time.Now()); !adm.Allowed {
+	if adm, _, _ := s.recoveryAdmission(t.Context(), run, task, nil, time.Now()); !adm.Allowed {
 		t.Fatalf("admission = %+v, want no recovery pace in this edition", adm)
 	}
 }

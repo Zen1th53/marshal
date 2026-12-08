@@ -39,3 +39,27 @@ assert.equal(sent[1].planDigest, 'D1', 'the approval does not carry the plan dig
 // A paused card keeps all its buttons, the raw error too.
 context.frame = { paused: { actions: [{ key: '⏎', label: 'retry' }, { key: 'w', label: 'wait' }, { key: 'd', label: 'raw error' }, { key: 'x', label: 'stop the run' }] } };
 assert.equal(vm.runInContext('cardButtons(frame)', context).length, 4, 'a paused button was dropped');
+
+async function architectureChoice() {
+  // Use the real action handler and a legacy linked response to make sure
+  // the Board still navigates without looking up or creating a link element.
+  const choice = { id: 'architecture.open', key: 'a', label: 'Show the review here' };
+  Object.assign(context, {
+    frame: { decision: { kind: 'architecture', revision: 'arch:1', choices: [choice] }, act: { card: 'proposal', tokens: { 'choice:architecture.open/': 'token' } } },
+    location: { hash: '#home' },
+    auth: () => ({}), feedback() {}, render() {}, refresh: async () => {},
+    $: id => assert.fail('the action touched a page element: ' + id),
+  });
+  vm.runInContext(script.slice(script.indexOf('  var armedStop'), script.indexOf('  function twoStep(')), context);
+  vm.runInContext(script.slice(script.indexOf('  function act(body'), script.indexOf('  function send()')), context);
+  for (const status of [409, 200]) {
+    context.boardFetch = async (path, options) => {
+      assert.equal(path, '/api/act');
+      assert.equal(JSON.parse(options.body).choice, 'architecture.open');
+      return { status, json: async () => ({ status: 'started', link: 'legacy-review-link' }) };
+    };
+    assert.equal(await vm.runInContext('decide(cardButtons(frame)[0].choice)', context), status === 200);
+    assert.equal(context.location.hash, status === 200 ? '#architecture' : '#home');
+  }
+}
+architectureChoice().catch(error => { console.error(error); process.exitCode = 1; });

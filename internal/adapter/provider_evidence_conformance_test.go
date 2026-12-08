@@ -47,7 +47,7 @@ func TestProvidersProduceTheSameEvidenceMetadataContract(t *testing.T) {
 		{name: "codex", build: func() adapter.Adapter { return codex.New("codex", providerRunner{}) }},
 		{name: "claude", build: func() adapter.Adapter { return claude.New("claude", providerRunner{}) }},
 		{name: "antigravity", build: func() adapter.Adapter { return antigravity.New("agy", providerRunner{}) }},
-		{name: "opencode", build: func() adapter.Adapter { return opencode.New("opencode", providerRunner{}) }},
+		{name: "opencode", build: func() adapter.Adapter { return opencode.NewWithRequiredVersion("opencode", providerRunner{}, "", "") }},
 	}
 
 	wantKeys := map[string]struct{}{

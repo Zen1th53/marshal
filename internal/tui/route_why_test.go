@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/model"
-	"github.com/Zen1th53/marshal/internal/testutil/testcloud"
 )
 
 func TestRouteNamesNoModelAndValidatesPreferences(t *testing.T) {
@@ -34,7 +33,7 @@ func TestRouteNamesNoModelAndValidatesPreferences(t *testing.T) {
 func TestWhyExplainsTheLastRouteForTheCurrentGoal(t *testing.T) {
 	ws := NewWorkspace(nil, "proj", "sess")
 	ws.workDir = t.TempDir()
-	ws.AttachULTRA(testcloud.EntitledGate(t, testcloud.Options{}), false)
+
 	ctx := t.Context()
 	ws.mu.Lock()
 	ws.state.Goal = model.GoalContract{ID: "GOAL-why", Revision: 1}
@@ -46,9 +45,6 @@ func TestWhyExplainsTheLastRouteForTheCurrentGoal(t *testing.T) {
 	out, _ := ws.cmd.Handle(ctx, "/why")
 	if !strings.Contains(out, "Request: role=qa, risk=R3") || !strings.Contains(out, "selected for qa") {
 		t.Fatalf("/why did not explain the last route: %q", out)
-	}
-	if ws.GetUIState().RouteExplanation != "" {
-		t.Fatal("advisory route leaked into applied UI state")
 	}
 
 	ws.mu.Lock()

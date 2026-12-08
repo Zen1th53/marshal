@@ -17,7 +17,7 @@ func TestExtremeRunBriefUsesImplementedAuthority(t *testing.T) {
 			t.Fatalf("obsolete private run instruction: %q", forbidden)
 		}
 	}
-	brief, err := marshalRoleBriefing([]string{"codex", "claude", "opencode"}, marshal.DefaultSettings(), marshal.Ultra)
+	brief, err := marshalRoleBriefing([]string{"codex", "claude", "opencode"}, marshal.DefaultSettings())
 	if err != nil || !strings.Contains(brief, "Codex, Claude and OpenCode support governed tasks") || !strings.Contains(brief, "acceptance mode marshal (the Marshal leads).") || !strings.HasSuffix(brief, buildRoleAuthority) {
 		t.Fatalf("private run briefing invalid: %v", err)
 	}
@@ -30,7 +30,7 @@ func TestExtremeBriefingCarriesAuthorityOnce(t *testing.T) {
 	if err != nil || !strings.HasSuffix(protocol, buildRoleAuthority) {
 		t.Fatalf("protocol no longer ends with the authority protocol: %v", err)
 	}
-	brief, err := marshalRoleBriefing([]string{"codex", "claude"}, marshal.DefaultSettings(), marshal.Standard)
+	brief, err := marshalRoleBriefing([]string{"codex", "claude"}, marshal.DefaultSettings())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -2,6 +2,8 @@ package tui
 
 import (
 	"strings"
+
+	"github.com/Zen1th53/marshal/internal/tui/board/model"
 )
 
 // The Board's footer has room for one line, so a command answer of several
@@ -62,25 +64,127 @@ func (w *Workspace) handleBoardAnswerKey(event KeyEvent) bool {
 	return true
 }
 
-// answerOverlay boxes a command answer w cells wide and h rows high,
-// scrolled down by scroll lines, and returns how far it can scroll.
-func (v boardVisual) answerOverlay(text string, isError bool, w, h, scroll int) ([]string, int) {
-	th := v.theme
-	if th == nil {
-		th = NewTheme(ThemeDefault, true, true)
+// taskAnswer is an answer that describes one task ("Task order-2 · building",
+// the title, "by codex · review", "files: calc.py +1"), taken apart so the
+// overlay can be titled by the task and lay its facts out in columns.
+type taskAnswer struct {
+	id, state, title string
+	facts            [][2]string // label, value
+	rest             []string
+}
+
+// parseTaskAnswer reads the text pageRowDetails writes for a task; ok is
+// false for any other answer.
+func parseTaskAnswer(text string) (taskAnswer, bool) {
+	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
+	head, ok := strings.CutPrefix(lines[0], "Task ")
+	if !ok || len(lines) < 2 {
+		return taskAnswer{}, false
 	}
-	inner := max(1, w-4)
+	id, state, _ := strings.Cut(head, " · ")
+	if id == "" || strings.ContainsAny(id, " \t") {
+		return taskAnswer{}, false
+	}
+	t := taskAnswer{id: id, state: strings.TrimSpace(state)}
+	lines = lines[1:]
+	if !strings.HasPrefix(lines[0], "by ") && !strings.HasPrefix(lines[0], "files: ") && !strings.HasPrefix(lines[0], "waits: ") {
+		t.title, lines = lines[0], lines[1:]
+	}
+	for _, l := range lines {
+		switch {
+		case strings.HasPrefix(l, "by "):
+			who, review, _ := strings.Cut(strings.TrimPrefix(l, "by "), " · review")
+			if who = strings.TrimSpace(who); who == "" {
+				who = "—"
+			}
+			if review = strings.TrimSpace(review); review == "" {
+				review = "—"
+			}
+			t.facts = append(t.facts, [2]string{"worker", who}, [2]string{"review", review})
+		case strings.HasPrefix(l, "files: "):
+			t.facts = append(t.facts, [2]string{"files", strings.TrimPrefix(l, "files: ")})
+		case strings.HasPrefix(l, "waits: "):
+			t.facts = append(t.facts, [2]string{"waits", strings.TrimPrefix(l, "waits: ")})
+		default:
+			t.rest = append(t.rest, l)
+		}
+	}
+	return t, true
+}
+
+// taskStateMark is a task state word as the Board's rows say it ("building",
+// "review", "merged", "waiting", "cancelled") with its mark and colour, "" for
+// a word it does not know.
+func (v boardVisual) taskStateMark(word string) (mark, color string) {
+	st := model.TaskState("")
+	switch word {
+	case "building":
+		st = model.TaskWorking
+	case "review":
+		st = model.TaskReview
+	case "merged":
+		st = model.TaskMerged
+	case "waiting":
+		st = model.TaskQueued
+	case "cancelled":
+		st = model.TaskCancelled
+	default:
+		return "", ""
+	}
+	mark = v.glyph(st)
+	if st == model.TaskWorking && v.unicode() {
+		mark = "●"
+	}
+	return mark, boardStateColor(st)
+}
+
+// answerOverlay boxes a command answer w cells wide, at most h rows high and
+// as tall as its text needs, scrolled down by scroll lines, and returns how
+// far it can scroll. A blank row sits above and below the text. An answer
+// about a task is titled by the task and puts its state first, then its
+// facts in columns.
+func (v boardVisual) answerOverlay(text string, isError bool, w, h, scroll int) ([]string, int) {
+	inner := max(1, w-4-boxInset(w))
+	title := " ANSWER "
+	var lines []string
+	if t, ok := parseTaskAnswer(text); ok && !isError {
+		title = " " + t.id
+		if t.title != "" {
+			title += " · " + t.title
+		}
+		title += " "
+		state := t.state
+		if mark, color := v.taskStateMark(t.state); mark != "" {
+			state = v.fg(color, mark+" "+t.state)
+		}
+		lines = append(lines, " "+state, "")
+		labelW := 0
+		for _, f := range t.facts {
+			labelW = max(labelW, VisibleLen(f[0]))
+		}
+		for _, f := range t.facts {
+			lines = append(lines, " "+v.fg("dim", PadRight(f[0], labelW))+"  "+f[1])
+		}
+		for _, l := range t.rest {
+			lines = append(lines, " "+l)
+		}
+	} else {
+		for _, l := range strings.Split(strings.TrimRight(text, "\n"), "\n") {
+			lines = append(lines, " "+cleanBoard(strings.ReplaceAll(l, "\t", "    ")))
+		}
+		if isError {
+			title = v.fg("failed", title)
+		}
+	}
 	var body []string
-	for _, l := range strings.Split(strings.TrimRight(text, "\n"), "\n") {
-		l = cleanBoard(strings.ReplaceAll(l, "\t", "    "))
+	for _, l := range lines {
 		for VisibleLen(l) > inner {
-			cut := cellRange(l, 0, inner)
-			body = append(body, cut)
+			body = append(body, cellRange(l, 0, inner))
 			l = cellRange(l, inner, VisibleLen(l))
 		}
 		body = append(body, l)
 	}
-	rows := max(1, h-2)
+	rows := max(1, h-4)
 	maxScroll := max(0, len(body)-rows)
 	scroll = min(max(0, scroll), maxScroll)
 	body = body[scroll:min(len(body), scroll+rows)]
@@ -88,24 +192,6 @@ func (v boardVisual) answerOverlay(text string, isError bool, w, h, scroll int) 
 	if maxScroll > 0 {
 		hint = "j/k scroll · " + count(maxScroll-scroll, "more line", "more lines") + " · Esc closes"
 	}
-	title := " ANSWER "
-	color := "white"
-	if isError {
-		color = "failed"
-	}
-	out := []string{th.BoxTopLeft + th.BoxHoriz + v.bold(v.fg(color, title)) + strings.Repeat(th.BoxHoriz, max(0, w-3-VisibleLen(title))) + th.BoxTopRight}
-	for _, l := range body {
-		out = append(out, th.BoxVert+" "+PadCell(l, inner)+" "+th.BoxVert)
-	}
-	for len(out) < h-1 {
-		out = append(out, th.BoxVert+strings.Repeat(" ", max(0, w-2))+th.BoxVert)
-	}
-	out = append(out, th.BoxBottomLeft+th.BoxHoriz+v.fg("dim", " "+hint+" ")+strings.Repeat(th.BoxHoriz, max(0, w-5-VisibleLen(hint)))+th.BoxBottomRight)
-	for i := range out {
-		out[i] = PadCell(out[i], w)
-	}
-	if !v.unicode() {
-		out = hostASCII(boardASCIIGlyphs(out), w)
-	}
-	return out, maxScroll
+	body = append(append([]string{""}, body...), "")
+	return v.box(title, body, nil, hint, w, len(body)+2), maxScroll
 }

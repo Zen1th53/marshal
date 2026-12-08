@@ -157,29 +157,27 @@ func TestTaskArchitectureAcceptedSlice(t *testing.T) {
 	}
 }
 
-func TestRestagedCandidateRequiresArchitectureReview(t *testing.T) {
-	r, _ := conformanceRuntime(t, true)
-	s, _ := integrationOrderFixture(t, 1, filepath.Join(t.TempDir(), "state.db"), nil, false)
-	acceptTask(t, s, "a")
-	s.runtime = r
-	run := loadRun(t, s)
+func TestRestagedCandidateRecordsAdvisoryArchitectureReview(t *testing.T) {
+	r, dir := conformanceRuntime(t, true)
+	allowStoreToUseAPI(t, r, true, "allow")
+	s := conformanceMarshalService(t, r, dir, marshal.ReviewPolicy{}, false)
+	run := approveArchitectureFixture(t, s, "run-arch", true)
+	collectArchitectureFixture(t, s)
 	run.Tasks[0].Checks = nil
 	run.Tasks[0].Files = []string{"internal/api/h.go"}
-	architecture, required := s.taskArchitecture(t.Context(), run.Tasks[0])
-	if !required {
-		t.Fatal("accepted architecture not required")
+	architecture, required := s.reviewArchitecture(t.Context(), run, run.Tasks[0])
+	if required || architecture == "" {
+		t.Fatal("accepted architecture was not advisory")
 	}
 	for _, tc := range []struct {
 		name       string
 		verdict    string
 		mismatches []string
-		wantError  bool
-		wantReturn bool
 	}{
-		{name: "missing verdict", wantError: true},
-		{name: "invalid verdict", verdict: "unknown", wantError: true},
-		{name: "invalid mismatch", mismatches: []string{"unowned file"}, wantError: true},
-		{name: "mismatch", verdict: "conforms", mismatches: []string{"internal/api/h.go:api: undeclared dependency"}, wantReturn: true},
+		{name: "missing verdict"},
+		{name: "invalid verdict", verdict: "unknown"},
+		{name: "invalid mismatch", mismatches: []string{"unowned file"}},
+		{name: "mismatch", verdict: "conforms", mismatches: []string{"internal/api/h.go:api: undeclared dependency"}},
 		{name: "conforms", verdict: "conforms"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -195,16 +193,12 @@ func TestRestagedCandidateRequiresArchitectureReview(t *testing.T) {
 				}
 				return marshal.Review{Verdict: marshal.VerdictAccept, Reviewer: "independent", EvidenceRefs: []string{"candidate-evidence"}, ArchitectureVerdict: tc.verdict, ArchitectureMismatches: tc.mismatches}, "test", nil
 			}
-			reason, err := s.revalidateMergeCandidate(t.Context(), "run", run, 0, in)
-			if !called || (err != nil) != tc.wantError || (reason != "") != tc.wantReturn {
+			reason, err := s.revalidateMergeCandidate(t.Context(), "run-arch", run, 0, in)
+			if !called || err != nil || reason != "" {
 				t.Fatalf("called=%v reason=%q err=%v", called, reason, err)
 			}
-			if tc.wantError || tc.wantReturn {
-				if in.AcceptedEvidenceDigest != "previous-evidence" {
-					t.Fatal("rejected review replaced accepted evidence")
-				}
-			} else if in.AcceptedEvidenceDigest == "previous-evidence" {
-				t.Fatal("conforming review did not update evidence")
+			if in.AcceptedEvidenceDigest == "previous-evidence" {
+				t.Fatal("fresh review did not update evidence")
 			}
 		})
 	}

@@ -448,7 +448,7 @@ func (w *Workspace) forgetDockLocked(ctx context.Context) error {
 }
 
 // dockBorderFormat titles both docked panes on tmux's border row: the
-// selected pane's title is drawn on the accent colour with a marker, the
+// selected pane's title is drawn bold in the accent colour with a marker, the
 // other dimmed, so where the keyboard is shows at a glance from either side.
 // The chat's title is @marshal_dock_title, the Board's @marshal_board_title.
 var dockBorderFormat = dockBorderFormatFor(true)
@@ -471,7 +471,7 @@ func dockFocusMarker(active, unicode bool) string {
 }
 
 func dockBorderFormatFor(unicode bool) string {
-	return "#{?pane_active,#[fg=" + tmuxColour("ink") + "#,bg=" + tmuxColour("accent") + "#,bold]" + dockFocusMarker(true, unicode) +
+	return "#{?pane_active,#[fg=" + tmuxColour("accent") + "#,bg=default#,bold]" + dockFocusMarker(true, unicode) +
 		",#[fg=" + tmuxColour("dim") + "#,bg=default#,nobold]" + dockFocusMarker(false, unicode) + "}" +
 		"#{?@marshal_dock_title,#{@marshal_dock_title},#{@marshal_board_title}}#[default]"
 }

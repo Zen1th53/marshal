@@ -521,44 +521,6 @@ func TestApprovalAndReviewReleaseOnlyExitedWorkerSlotsRolling(t *testing.T) {
 	}
 }
 
-func TestRollingUltraOffDrainsThenAdmitsSerially(t *testing.T) {
-	ctx := context.Background()
-	f := newRollingFixture(t, 3)
-	s := f.acquire(rollingTestPlan("plan-1", rollingCandidate{Task: "A"}, rollingCandidate{Task: "B"},
-		rollingCandidate{Task: "C"}, rollingCandidate{Task: "D"}, rollingCandidate{Task: "E"}))
-	f.tick(s)
-	if err := s.SetUltra(ctx, false); err != nil {
-		t.Fatal(err)
-	}
-	f.exit(s, "A", "a")
-	f.tick(s)
-	if hasRollingAttempt(s, "D") {
-		t.Fatal("ULTRA off admitted a worker before existing workers drained")
-	}
-	f.exit(s, "B", "b")
-	f.exit(s, "C", "c")
-	f.tick(s)
-	if got := rollingWorkers(s); !slices.Equal(got, []string{"D"}) {
-		t.Fatalf("workers = %v, want D alone", got)
-	}
-	f.tick(s)
-	if hasRollingAttempt(s, "E") {
-		t.Fatal("serial dispatch admitted a second worker")
-	}
-
-	// Shutdown fences the writer and keeps live reservations.
-	s.Fence()
-	if err := s.Tick(ctx); !errors.Is(err, ErrRollingFenced) {
-		t.Fatalf("fenced tick err = %v", err)
-	}
-	if err := s.SetPaused(ctx, true); !errors.Is(err, ErrRollingFenced) {
-		t.Fatalf("fenced pause err = %v", err)
-	}
-	if st, _ := f.store.Load(ctx); len(st.workers()) != 1 {
-		t.Fatal("fence dropped the live reservation")
-	}
-}
-
 func TestRollingDispatchGateRequiresProof(t *testing.T) {
 	if err := enableRollingDispatch(nil); !errors.Is(err, ErrRollingDisabled) {
 		t.Fatalf("enable without proof err = %v", err)

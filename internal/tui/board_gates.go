@@ -95,8 +95,8 @@ type gateState struct {
 const selfAcceptRefusedNote = "The Marshal tried to accept the architecture for you; Marshal refused it. Only you can accept it."
 
 // selfApprovedPlanNote is what the owner reads, once per plan, when the
-// Marshal approved a plan without the owner (ultra mode).
-const selfApprovedPlanNote = "The Marshal approved the plan itself (ultra mode). Press 7 to see it."
+// Marshal approved a plan without the owner.
+const selfApprovedPlanNote = "The Marshal approved the plan itself. Press 7 to see it."
 
 // noteRefusedArchitecture records that the Marshal's own acceptance of
 // contract id at revision was refused: one Activity line, and the

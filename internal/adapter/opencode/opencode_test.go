@@ -27,7 +27,7 @@ func TestOpenCodeProbeSuccess(t *testing.T) {
 			return adapter.ProcessResult{Stdout: []byte("run --format json"), ExitCode: 0}, nil
 		},
 	}
-	client := New("opencode", runner)
+	client := NewWithRequiredVersion("opencode", runner, "", "")
 	probe, err := client.Probe(context.Background())
 	if err != nil {
 		t.Fatalf("Probe failed: %v", err)
@@ -51,7 +51,7 @@ func TestOpenCodeRunSuccess(t *testing.T) {
 			}, nil
 		},
 	}
-	client := New("opencode", runner)
+	client := NewWithRequiredVersion("opencode", runner, "", "")
 	result, err := client.Run(context.Background(), adapter.Request{
 		TaskID:   "TASK-003",
 		Title:    "Test OpenCode Task",
@@ -98,19 +98,19 @@ func TestOpenCodeModelSelectionPrecedence(t *testing.T) {
 
 	// 1. Explicit model wins over environment.
 	t.Setenv("MARSHAL_OPENCODE_MODEL", "env-model")
-	if args := runWith(NewWithModel("opencode", nil, "explicit-model")); !hasModelArg(args, "explicit-model") {
+	if args := runWith(NewWithRequiredVersion("opencode", nil, "explicit-model", "")); !hasModelArg(args, "explicit-model") {
 		t.Fatalf("explicit model not forwarded: %v", args)
 	}
 
 	// 2. Environment fallback when no explicit model.
 	t.Setenv("MARSHAL_OPENCODE_MODEL", "env-model")
-	if args := runWith(New("opencode", nil)); !hasModelArg(args, "env-model") {
+	if args := runWith(NewWithRequiredVersion("opencode", nil, "", "")); !hasModelArg(args, "env-model") {
 		t.Fatalf("env model not forwarded: %v", args)
 	}
 
 	// 3. No model and no env -> no -m flag.
 	t.Setenv("MARSHAL_OPENCODE_MODEL", "")
-	for _, a := range runWith(New("opencode", nil)) {
+	for _, a := range runWith(NewWithRequiredVersion("opencode", nil, "", "")) {
 		if a == "-m" {
 			t.Fatalf("unexpected -m flag with no model configured")
 		}
@@ -147,7 +147,7 @@ func TestOpenCodeRunRefusesSuccessfulExitWithProviderError(t *testing.T) {
 	runner := &mockRunner{runFunc: func(context.Context, adapter.Command) (adapter.ProcessResult, error) {
 		return adapter.ProcessResult{Stdout: []byte(`{"type":"error","sessionID":"ses-failed","error":{"name":"APIError","data":{"message":"provider unavailable"}}}`), ExitCode: 0}, nil
 	}}
-	result, err := New("opencode", runner).Run(context.Background(), adapter.Request{TaskID: "TASK-ERROR", Title: "provider refused", Worktree: "/tmp/worktree"})
+	result, err := NewWithRequiredVersion("opencode", runner, "", "").Run(context.Background(), adapter.Request{TaskID: "TASK-ERROR", Title: "provider refused", Worktree: "/tmp/worktree"})
 	if err != nil {
 		t.Fatal(err)
 	}

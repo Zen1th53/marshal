@@ -18,34 +18,28 @@ import (
 // words. It opens once, when the run the TUI is watching moves to Closed, and
 // is remembered by run id so a later Closed publish does not re-open it.
 
-// nextCard is the "what next?" card after a run closes, built from the run
-// head: how many tasks merged, and the budget used when the plan had a
-// ceiling.
+// nextCard shows how many tasks merged when the run closed.
 type nextCard struct {
 	RunID     string
 	Done      int
 	Total     int
-	Budget    int  // percent of the token ceiling used, when HasBudget
-	HasBudget bool // the plan had a token ceiling
+	Budget    int
+	HasBudget bool
 	// Unverified: the owner closed a Manual run without the final check
 	// (delivery kind manual_unverified), so the card never says verified.
 	Unverified bool
 	At         time.Time
 }
 
-// newNextCard reads the counts off the run head. Budget is shown only when
-// the plan set a token ceiling; its percent rounds 100 * Tokens / TokenLimit
-// with the same amount accessor the header uses for Tokens.
 func newNextCard(h boardmodel.RunHead) nextCard {
-	c := nextCard{RunID: h.ID, Done: h.Done, Total: h.Total, At: time.Now()}
-	if h.TokenLimit > 0 {
-		c.HasBudget = true
-		c.Budget = int(math.Round(float64(h.Tokens.Value) * 100 / float64(h.TokenLimit)))
+	card := nextCard{RunID: h.ID, Done: h.Done, Total: h.Total, At: time.Now()}
+	if h.TokenLimit > 0 && h.Tokens.Known {
+		card.HasBudget = true
+		card.Budget = int(math.Round(100 * float64(h.Tokens.Value) / float64(h.TokenLimit)))
 	}
-	return c
+	return card
 }
 
-// line is the one sentence of runtime counts the card states.
 func (c nextCard) line() string {
 	merged := "verified and merged"
 	if c.Unverified {
@@ -202,7 +196,7 @@ func (w *Workspace) clearNext() {
 
 // handleNextKey is the card's keys on the Board, taken before the gate keys
 // while the card is open: n focuses the Marshal chat for the next goal (as m
-// does) and closes the card; d opens the Verify view and leaves the card up;
+// does) and closes the card; d opens the Web Board and leaves the card up;
 // q is the normal quit (it asks first while work runs). The owner types the next goal; nothing auto-starts.
 func (w *Workspace) handleNextKey(event KeyEvent) bool {
 	if w.currentNext() == nil || event.Type != KeyRune {
@@ -214,7 +208,7 @@ func (w *Workspace) handleNextKey(event KeyEvent) bool {
 		w.openChatFromBoard(w.workers.context())
 		return true
 	case 'd':
-		w.openNextDetails()
+		w.openWebBoardKey()
 		return true
 	case 'q':
 		w.settleKey(event, func() { w.requestQuitKey(context.Background(), event) })
@@ -231,17 +225,9 @@ func (w *Workspace) clickNext(id string) {
 		w.clearNext()
 		w.openChatFromBoard(w.workers.context())
 	case "d":
-		w.openNextDetails()
+		w.openWebBoardKey()
 	case "q":
 		w.requestQuit(context.Background())
-	}
-}
-
-// openNextDetails switches to the Verify view, the same view the 5 key opens,
-// so the owner can read the claims and their evidence. The card stays open.
-func (w *Workspace) openNextDetails() {
-	if !w.switchBodyView(KeyEvent{Type: KeyRune, Rune: '5'}) {
-		w.setOutput("That view has nothing to read in this session.", false)
 	}
 }
 

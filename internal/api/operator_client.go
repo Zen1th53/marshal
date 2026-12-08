@@ -29,6 +29,7 @@ type OperatorCommand struct {
 	Plan             control.MarshalPlan
 	PlanApproval     control.MarshalApprove
 	ManualPlanning   *control.ManualPlanning `json:",omitempty"`
+	AttemptID        string                  `json:",omitempty"`
 	Delivery         control.MarshalAuthorizeDelivery
 }
 
@@ -75,7 +76,7 @@ func (w OperatorCommand) Command() (control.Command, error) {
 	case "chat/send":
 		op = w.Chat
 	case "marshal/stop":
-		op = control.MarshalStop{}
+		op = control.MarshalStop{AttemptID: w.AttemptID}
 	default:
 		return control.Command{}, fmt.Errorf("%w: unknown operator operation %q", model.ErrInvalid, w.Operation)
 	}

@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -214,15 +215,8 @@ func TestArchitectureObligationSurvivesOptionalReviewOff(t *testing.T) {
 		Design:      marshal.DesignReviewOff,
 		Conformance: marshal.ConformanceOff,
 	}
-	s := conformanceMarshalService(t, r, dir, optOut, true)
-
-	if _, err := s.StartPlanning(ctx, "run-arch-mandatory", "store change", marshal.Budget{}); err != nil {
-		t.Fatal(err)
-	}
-	approved, err := s.Approve(ctx, "run-arch-mandatory")
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := conformanceMarshalService(t, r, dir, optOut, false)
+	approved := approveArchitectureFixture(t, s, "run-arch-mandatory", true)
 
 	// Mandatory architecture obligation locks effective conformance to enforce despite saved opt-out.
 	mode, locked := s.EffectiveConformancePolicy(ctx, approved)
@@ -230,66 +224,33 @@ func TestArchitectureObligationSurvivesOptionalReviewOff(t *testing.T) {
 		t.Fatalf("expected locked enforce conformance, got mode=%s locked=%v", mode, locked)
 	}
 
-	// Attempt 1: violating hand-in must STILL be returned despite conformance=off opt-out.
-	d1, err := s.Dispatch(ctx, "run-arch-mandatory", "s1", "update store")
+	d, err := s.Dispatch(ctx, "run-arch-mandatory", "s1", "update store")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CollectHandIn(ctx, "run-arch-mandatory", d1); err != nil {
-		t.Fatalf("CollectHandIn: %v", err)
-	}
-	afterBad, err := s.Snapshot(ctx, "run-arch-mandatory")
-	if err != nil {
+	if _, err := s.CollectHandIn(ctx, "run-arch-mandatory", d); err != nil {
 		t.Fatal(err)
 	}
-	if afterBad.Tasks[0].State != marshal.Returned {
-		t.Fatalf("mandatory architecture conformance did not return violating hand-in; state=%s", afterBad.Tasks[0].State)
+	handedIn, err := s.Snapshot(ctx, "run-arch-mandatory")
+	if err != nil || handedIn.Tasks[0].State != marshal.HandedIn {
+		t.Fatalf("Auto hand-in did not reach review: %s %v", handedIn.Tasks[0].State, err)
 	}
-
-	// Attempt 2: conformant hand-in reaches Review. Optional cross-review is skipped
-	// and recorded, while the primary reviewer's mandatory architecture verdict is still enforced.
-	s.Drivers["worker"] = driver.Governed{Provider: "test", Run: func(_ context.Context, req driver.Request) ([]marshal.CommandRecord, error) {
-		p := filepath.Join(req.Worktree, "internal/store/s.go")
-		if err := os.WriteFile(p, []byte("package store\nvar X = 2\n"), 0o644); err != nil {
-			return nil, err
-		}
-		return nil, nil
-	}}
-	d2, err := s.Dispatch(ctx, "run-arch-mandatory", "s1", "fix store")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.CollectHandIn(ctx, "run-arch-mandatory", d2); err != nil {
-		t.Fatal(err)
-	}
-
-	// Missing ArchitectureVerdict must still be rejected even with crossReview=off and conformance=off.
-	crossCalled := false
 	s.CrossReview = func(context.Context, marshal.Task, marshal.HandIn, marshal.Control) (marshal.Review, string, error) {
-		crossCalled = true
+		t.Error("optional cross-review was called when disabled")
 		return marshal.Review{}, "", nil
 	}
 	s.Model = marshalFakeModel{review: marshal.Review{Verdict: marshal.VerdictAccept, Reviewer: "marshal"}}
-	if _, err := s.Review(ctx, "run-arch-mandatory", "s1", knownCharge()); err == nil || !strings.Contains(err.Error(), "architecture review incomplete") {
-		t.Fatalf("expected architecture review refusal when verdict omitted, got %v", err)
+	verdict, err := s.Review(ctx, "run-arch-mandatory", "s1", knownCharge())
+	if err != nil || verdict != marshal.VerdictAccept {
+		t.Fatalf("advisory review: %s %v", verdict, err)
 	}
-
-	// With ArchitectureVerdict="conforms", Review accepts without calling CrossReview,
-	// records omission per attempt, and keeps the mandatory architecture verdict.
-	s.Model = marshalFakeModel{review: marshal.Review{ArchitectureVerdict: "conforms", Verdict: marshal.VerdictAccept, Reviewer: "marshal"}}
-	v, err := s.Review(ctx, "run-arch-mandatory", "s1", knownCharge())
-	if err != nil || v != marshal.VerdictAccept {
-		t.Fatalf("Review with mandatory architecture verdict: verdict=%s err=%v", v, err)
+	stored, err := s.Store.GetMarshalReview(ctx, "run-arch-mandatory", "s1", 1)
+	if err != nil || !stored.Value.CrossReviewOmitted || len(stored.Value.ConformanceFindings) == 0 {
+		t.Fatalf("review did not retain advisory findings: %+v %v", stored.Value, err)
 	}
-	if crossCalled {
-		t.Fatal("optional cross-review should not have been called when crossReview=off")
-	}
-	storedReview, err := s.Store.GetMarshalReview(ctx, "run-arch-mandatory", "s1", 2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !storedReview.Value.CrossReviewOmitted || storedReview.Value.ArchitectureVerdict != "conforms" {
-		t.Fatalf("expected omitted cross-review and preserved architecture verdict, got %+v", storedReview.Value)
+	var stop *DeliveryStopError
+	if _, err := s.architectureDeliveryGateEdition(ctx, handedIn, handedIn.Tasks[0].ResultCommit); !errors.As(err, &stop) {
+		t.Fatalf("mandatory conformance did not block delivery: %v", err)
 	}
 }
 
@@ -317,6 +278,9 @@ func TestMandatoryArchitectureObligationFailsClosedOnGetPlanError(t *testing.T) 
 	mode, locked := s.EffectiveConformancePolicy(ctx, run)
 	if mode != marshal.ConformanceEnforce || !locked {
 		t.Fatalf("GetPlan error must fail closed to enforce, got mode=%s locked=%v", mode, locked)
+	}
+	if s.defersArchitecture(ctx, run) {
+		t.Fatal("GetPlan error allowed architecture deferral")
 	}
 	noStore := &MarshalService{Store: nil}
 	mode, locked = noStore.EffectiveConformancePolicy(ctx, run)

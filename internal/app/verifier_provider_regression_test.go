@@ -202,7 +202,6 @@ func verifyingRunOn(t *testing.T, workers ...string) *MarshalService {
 	// An ULTRA run whose tasks are accepted and merged, ready for the
 	// final check; the workers are then named as the providers given.
 	s, _ := marshalFixture(t, len(workers))
-	s.Gate = marshalTestGate(true)
 	s.ModelProvider = "test"
 	s.CrossReview = func(context.Context, marshal.Task, marshal.HandIn, marshal.Control) (marshal.Review, string, error) {
 		return marshal.Review{Verdict: marshal.VerdictAccept, Reviewer: "second", EvidenceRefs: []string{"diff"}}, "other", nil

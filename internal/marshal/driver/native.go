@@ -237,6 +237,7 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	setProcessGroup(cmd)
+	cmd.WaitDelay = time.Second
 	release, closeGate := func() error { return nil }, func() {}
 	if held {
 		var err error
@@ -277,12 +278,14 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 		defer cleanup()
 		defer closeScratch()
 		err := cmd.Wait()
+		if errors.Is(err, exec.ErrWaitDelay) && cmd.Cancel != nil {
+			_ = cmd.Cancel()
+		}
 		code := 0
 		if err != nil {
 			code = -1
-			var exitErr *exec.ExitError
-			if errors.As(err, &exitErr) {
-				code = exitErr.ExitCode()
+			if cmd.ProcessState != nil {
+				code = cmd.ProcessState.ExitCode()
 			}
 		}
 		err = errors.Join(err, workerterminal.Completed(runCtx, code))

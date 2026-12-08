@@ -60,19 +60,19 @@ func providerFailoverBrief(t marshal.Task, brief string) string { return brief }
 
 func finishProviderFailoverDispatch(t *marshal.Task) {}
 
-func (s *MarshalService) admitProviderDispatch(ctx context.Context, _ string, run *marshal.Run, rev int64, index int, _ string) (int64, error) {
+func (s *MarshalService) prepareProviderDispatch(ctx context.Context, _ string, run *marshal.Run, index int, _ string) (func(int64) (int64, error), error) {
 	policy := s.projectSettingsSnapshot(ctx, run.Settings)
 	if !policy.ProviderEnabled(run.Tasks[index].Worker) {
-		return rev, &ProviderDisabledError{Provider: run.Tasks[index].Worker}
+		return nil, &ProviderDisabledError{Provider: run.Tasks[index].Worker}
 	}
-	return rev, nil
+	return nil, nil
 }
 
 func providerFailoverPending(marshal.Task) bool { return false }
 
 // recoveryAdmission admits every launch the batch dispatcher allows: this
 // edition keeps its quota pause and does not pace a recovery.
-func (s *MarshalService) recoveryAdmission(_ context.Context, _ marshal.CapabilityGate, _ marshal.Run, t marshal.Task, _ []MarshalDispatch, _ time.Time) (DispatchAdmission, []string, int) {
+func (s *MarshalService) recoveryAdmission(_ context.Context, _ marshal.Run, t marshal.Task, _ []MarshalDispatch, _ time.Time) (DispatchAdmission, []string, int) {
 	return DispatchAdmission{Allowed: true, TaskID: safeAdmissionTaskID(t.PlanTaskID)}, nil, 0
 }
 

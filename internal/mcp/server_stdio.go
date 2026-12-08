@@ -26,12 +26,12 @@ func NewScopedServer(runtime *app.Runtime, role, workerTaskID string) *Server {
 // NewScopedServerContext bounds the lookup that captures a worker's binding.
 func NewScopedServerContext(ctx context.Context, runtime *app.Runtime, role, workerTaskID string) *Server {
 	server := &Server{
-		runtime:            runtime,
-		rateLimiter:        ratelimit.NewRateLimiter(50, 100, 10*time.Minute),
-		concurrencyLimiter: ratelimit.NewConcurrencyLimiter(50),
-		role:               role,
-		workerTaskID:       workerTaskID,
-		scopedKnowledge:    true,
+		runtime:     runtime,
+		rateLimiter: ratelimit.NewRateLimiter(50, 100),
+
+		role:            role,
+		workerTaskID:    workerTaskID,
+		scopedKnowledge: true,
 	}
 	if role == "worker" {
 		server.workerBinding, server.workerBindingErr = runtime.BindWorkerKnowledge(ctx, workerTaskID)

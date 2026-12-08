@@ -4,6 +4,7 @@ package tui
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -397,7 +398,7 @@ func TestFlowTasks(t *testing.T) {
 		t.Fatalf("T03 waits %+v, want its dependency T02", w)
 	}
 	for i := range want {
-		if got[i].Waiting = nil; got[i] != want[i] {
+		if got[i].Waiting = nil; !reflect.DeepEqual(got[i], want[i]) {
 			t.Fatalf("task %d = %+v, want %+v", i, got[i], want[i])
 		}
 	}

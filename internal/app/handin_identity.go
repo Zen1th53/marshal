@@ -47,7 +47,7 @@ func missingGitIdentity(ctx context.Context, dir string) (string, error) {
 // before its worker starts when Git has no identity: the hand-in commit
 // would fail after the model run, spending it for nothing. The run pauses
 // with the instruction; resuming after the owner sets one dispatches again.
-func (s *MarshalService) refuseDispatchWithoutGitIdentity(ctx context.Context, runID string, run marshal.Run, rev int64, t marshal.Task) error {
+func (s *MarshalService) refuseDispatchWithoutGitIdentity(ctx context.Context, runID string, run marshal.Run, rev int64, t marshal.Task, ownerRebuild bool) error {
 	if len(t.Files) == 0 || s.Repository == "" {
 		return nil
 	}
@@ -57,6 +57,9 @@ func (s *MarshalService) refuseDispatchWithoutGitIdentity(ctx context.Context, r
 		return nil
 	}
 	reason := fmt.Sprintf("Git has no %s here, so MARSHAL cannot commit %s's work and did not start it. Set your name and email, then resume:\n%s", key, t.Worker, gitIdentityInstruction)
+	if ownerRebuild {
+		return fmt.Errorf("Git has no %s here, so MARSHAL cannot commit the rebuild. Set your name and email, then try again:\n%s", key, gitIdentityInstruction)
+	}
 	resume := run.State
 	pauseMarshal(&run, marshal.Pause{Reason: reason, Detail: "git commit requires " + key, Code: marshal.CodeGitIdentity, Action: marshal.PauseResume, ResumeState: resume, TaskID: t.PlanTaskID, Resolutions: []string{"Set a Git user.name and user.email for this repository or globally, then resume."}})
 	if err := s.save(context.WithoutCancel(ctx), runID, run, rev); err != nil {

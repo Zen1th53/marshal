@@ -46,7 +46,7 @@ func TestBrowserAcceptRecordsContractInstruction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"The owner accepted architecture rev 1 in the browser.", "Builders: core=codex.", "instruction_ref=browser:", "contract_id=ARCH-browser; revision=1; digest=" + digest, "Continue: plan and launch now."} {
+	for _, want := range []string{"The owner accepted architecture rev 1 in the browser.", "Builders: core=codex.", "instruction_ref=browser:", "contract_id=ARCH-browser; revision=1; digest=" + digest, "Continue work on the confirmed goal. Delivery checks the current accepted architecture."} {
 		if !strings.Contains(string(raw), want) {
 			t.Fatalf("inbox lacks %q: %s", want, raw)
 		}
@@ -123,7 +123,7 @@ func testBrowserAcceptOnContractBuiltReview(t *testing.T, manual bool) {
 	var link string
 	if manual {
 		enableManualPlanningForTest(t, w)
-		if _, err := w.ExecuteCommand(t.Context(), "/goal create Describe the greeting"); err != nil {
+		if _, err := w.manualPlanningCommand(t.Context(), "goal", "Describe the greeting", nil); err != nil {
 			t.Fatal(err)
 		}
 		opened := make(chan string, 1)
@@ -141,7 +141,9 @@ func testBrowserAcceptOnContractBuiltReview(t *testing.T, manual bool) {
 		}
 		w.clickGate(gates[0].key, 'y')
 		select {
-		case link = <-opened:
+		case target := <-opened:
+			link = requireArchitectureReviewURL(t, w)
+			assertArchitectureBoardTarget(t, target, link)
 		case <-time.After(5 * time.Second):
 			t.Fatalf("contract review did not open: %s", lastOutput(w))
 		}
@@ -214,7 +216,7 @@ func testBrowserAcceptOnContractBuiltReview(t *testing.T, manual bool) {
 		t.Fatalf("Manual Accept lost the request: %v", accepted["comments"])
 	}
 	var inbox string
-	waitFor := "Continue: plan and launch now."
+	waitFor := "Continue work on the confirmed goal. Delivery checks the current accepted architecture."
 	if manual {
 		waitFor = "No decision is needed from you."
 	}
@@ -561,7 +563,7 @@ func TestBrowserReviewShowsPendingRevisionOfAcceptedContract(t *testing.T) {
 		}
 		want := fmt.Sprintf("contract_id=ultron-architecture; revision=%d; digest=%s", draft.Contract.Revision, digest)
 		var inbox string
-		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline) && !strings.Contains(inbox, "Continue: plan and launch now."); time.Sleep(20 * time.Millisecond) {
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline) && !strings.Contains(inbox, "Continue work on the confirmed goal. Delivery checks the current accepted architecture."); time.Sleep(20 * time.Millisecond) {
 			raw, _ := os.ReadFile(inboxPath(w.runtime.ProjectRoot(), "marshal"))
 			inbox = string(raw)
 		}

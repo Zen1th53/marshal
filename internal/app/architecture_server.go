@@ -27,9 +27,12 @@ import (
 // ArchitectureReviewSession owns a local view and its read-only model turns.
 // It never starts a worker or grants plan or execution authority.
 type ArchitectureReviewSession struct {
-	URL   string
-	Done  <-chan struct{}
-	close func() error
+	URL  string
+	Done <-chan struct{}
+	// ReadOnly is true for a session that shows the accepted architecture
+	// and cannot approve.
+	ReadOnly bool
+	close    func() error
 	// SourceContractDigest lets the workspace reopen when a new project
 	// revision replaces a view it already has open.
 	SourceContractDigest string
@@ -100,6 +103,9 @@ type ArchitectureReviewHooks struct {
 	Changed       func()
 	KnownSecrets  func() []string
 	BuilderLimits func() map[string]string
+	// FrameAncestors lists the origins allowed to frame the review page (the
+	// owner's Web Board); nil: none.
+	FrameAncestors func() []string
 	// Forward hands an owner's request on a contract-built page to the live
 	// Marshal chat and waits for its answer. Without it such requests stay
 	// closed.
@@ -245,6 +251,7 @@ func (r *Runtime) startArchitectureReview(ctx context.Context, cli *MarshalCLI, 
 	config.KnownSecrets = hooks.KnownSecrets
 	config.Builders = r.architectureBuilders()
 	config.BuilderLimits = hooks.BuilderLimits
+	config.FrameAncestors = hooks.FrameAncestors
 	config.CodeRoot = r.ProjectRoot()
 	language, err := r.ApprovedMarshalLanguage()
 	if err != nil {
@@ -458,7 +465,7 @@ func (r *Runtime) startArchitectureReview(ctx context.Context, cli *MarshalCLI, 
 	server := &http.Server{Handler: tracked, ReadHeaderTimeout: 5 * time.Second,
 		BaseContext: func(net.Listener) context.Context { return serverCtx }}
 	done := make(chan struct{})
-	session := &ArchitectureReviewSession{URL: url, Done: done}
+	session := &ArchitectureReviewSession{URL: url, Done: done, ReadOnly: config.ReadOnly}
 	session.accept = func(ctx context.Context, shown *ArchitectureView) (json.RawMessage, error) {
 		mu.Lock()
 		if closed {

@@ -3,12 +3,12 @@ package tui
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/cloud"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
@@ -26,7 +26,7 @@ func admitTestSetting(t *testing.T, w *Workspace, key, value string, revision in
 	return webboard.Action{Kind: "cmd", Command: &i, Commit: func(f func() webboard.Result) webboard.Result { return f() }}
 }
 func TestWebSettingRejectsStaleRevisionAndLockedKey(t *testing.T) {
-	st, _ := preferenceStore(t)
+	st, _ := webSettingsTestStore(t)
 	w := NewWorkspace(st, "project", "session")
 	defer w.Close()
 	a := admitTestSetting(t, w, "rework-limit", "5", 0)
@@ -64,7 +64,7 @@ func TestWebSettingRejectsStaleRevisionAndLockedKey(t *testing.T) {
 	}
 }
 func TestWebTargetChangeBeforeDequeueRefuses(t *testing.T) {
-	st, _ := preferenceStore(t)
+	st, _ := webSettingsTestStore(t)
 	w := NewWorkspace(st, "project", "session")
 	defer w.Close()
 	a := admitTestSetting(t, w, "rework-limit", "5", 0)
@@ -80,7 +80,7 @@ func TestWebTargetChangeBeforeDequeueRefuses(t *testing.T) {
 	}
 }
 func TestOldSessionQueueCannotMutateSwitchedProject(t *testing.T) {
-	st, _ := preferenceStore(t)
+	st, _ := webSettingsTestStore(t)
 	w := NewWorkspace(st, "project", "session")
 	defer w.Close()
 	a := admitTestSetting(t, w, "rework-limit", "5", 0)
@@ -100,7 +100,7 @@ func TestOldSessionQueueCannotMutateSwitchedProject(t *testing.T) {
 	}
 }
 func TestSettingsKeepsLegacyAndUnwiredOpsOutOfDurableQueue(t *testing.T) {
-	st, _ := preferenceStore(t)
+	st, _ := webSettingsTestStore(t)
 	w := NewWorkspace(st, "project", "session")
 	defer w.Close()
 	for _, cap := range w.webSettingsState().Capabilities {
@@ -109,7 +109,7 @@ func TestSettingsKeepsLegacyAndUnwiredOpsOutOfDurableQueue(t *testing.T) {
 			// project; its writer is the team action (crash_reports_test.go).
 			continue
 		}
-		if cap.Op != "settings/set" && cap.Op != "settings/ultra.set" {
+		if cap.Op != "settings/set" {
 			t.Fatal(cap)
 		}
 		if cap.Target.Kind != "setting" {
@@ -124,28 +124,8 @@ func TestSettingsKeepsLegacyAndUnwiredOpsOutOfDurableQueue(t *testing.T) {
 	}
 }
 
-func TestWebRequestReceiptPreservesUnknownOutcome(t *testing.T) {
-	i := store.WebIntent{RequestID: "00112233445566778899aabbccddeeff", Revision: 0}
-	binding := webRequestBinding{}
-	o := cloud.RequestObservation{CommandDigest: webRequestDigest(binding), LocalAttemptID: "local-request", Generation: 1, State: "sending"}
-	r := webRequestReceipt(i, binding, o, true, nil)
-	if r.Status != "interrupted" || r.Code != "outcome_unknown" {
-		t.Fatal(r)
-	}
-	o.State = "pending"
-	o.Generation = 2
-	r = webRequestReceipt(i, binding, o, true, nil)
-	if r.Status != "applied" || r.Code != "pending" || r.Revision != 2 {
-		t.Fatal(r)
-	}
-	o.CommandDigest = "other-request"
-	if r = webRequestReceipt(i, binding, o, true, nil); r.Status != "interrupted" {
-		t.Fatal(r)
-	}
-}
-
 func TestWebSettingRefusesChangedProjectEpoch(t *testing.T) {
-	st, _ := preferenceStore(t)
+	st, _ := webSettingsTestStore(t)
 	w := NewWorkspace(st, "project", "session")
 	defer w.Close()
 	a := admitTestSetting(t, w, "rework-limit", "5", 0)
@@ -308,4 +288,21 @@ func TestWebWorkModeChoiceStartsTheHeldChat(t *testing.T) {
 			t.Fatalf("the change was typed into the chat: %q", text)
 		}
 	}
+}
+
+func webSettingsTestStore(t *testing.T) (*store.Store, string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "settings.db")
+	st, err := store.Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Migrate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.InitProject(t.Context(), model.Project{ID: "project", Repository: "repo", DefaultBranch: "main", PackVersion: "v1"}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	return st, path
 }

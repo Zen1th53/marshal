@@ -1,0 +1,40 @@
+ MARSHAL · demo                                                       ● RUNNING · 2 workers · 14:05 |
+ 1 Home   r Run   i Inbox   [c Readiness]                                                           |
+                                                                                                    |
+ READINESS ──────────────────────────────────────────────────────────────────────────────────────── |
+ 3/4 ready · checked 13:05 · telemetry off                                                          |
+ ▸ ✓ git  clean                                                                                     |
+   ▲ agy  not signed in                                                                             |
+     run agy once                                                                                   |
+                                                                                                    |
+ DEFAULTS ───────────────────────────────────────────────────────────────────────────────────────── |
+ global-cap    12                                                                                   |
+                                                                                                    |
+ PROVIDERS ──────────────────────────────────────────────────────────────────────────────────────── |
+ caps   limit  claude 4 · agy 4 · total 12                                                          |
+ claude · 4 lanes · 61% left                                                                        |
+ limits claude opus · usable · 5h 61% left resets 16:05 · weekly 83% left                           |
+                                                                                                    |
+ HOST ───────────────────────────────────────────────────────────────────────────────────────────── |
+ cpu 37% · memory 58% · disk 91% · 71°C (2)                                                         |
+                                                                                                    |
+                                                                                                    |
+                                                                                                    |
+                                                                                                    |
+                                                                                                    |
+                                                                                                    |
+                                                                                                    |
+                                                                                                    |
+                                                                                                    |
+                                                                                                    |
+                                                                                                    |
+                                                                                                    |
+                                                                                                    |
+                                                                                                    |
+                                                                                                    |
+                                                                                                    |
+                                                                                                    |
+                                                                                                    |
+                                                                                                    |
+ j k move   PgUp PgDn page   ⏎ open   r i c views   Esc home   ? keys                               |
+                                                                                                    |

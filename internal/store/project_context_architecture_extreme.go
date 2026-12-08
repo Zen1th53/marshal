@@ -215,7 +215,7 @@ func readProjectArchitectureReviewTx(ctx context.Context, tx *sql.Tx, a ProjectC
 		return zero, err
 	}
 	p, err := decodePlan(raw)
-	if err != nil || p.RequiredProjectContract == nil || *p.RequiredProjectContract != ref {
+	if err != nil || (!p.DefersArchitecture() && (p.RequiredProjectContract == nil || *p.RequiredProjectContract != ref)) {
 		return zero, projectcontext.Changed("project_context_architecture_extreme.go:214")
 	}
 	var goalID string

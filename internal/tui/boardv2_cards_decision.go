@@ -27,13 +27,8 @@ const (
 	decisionInbox        = "inbox"
 )
 
-// boardAcceptsArchitecture reports whether the owner can accept an
-// architecture from the Board. Enter, pressed twice on the card, runs the
-// review page's own Accept in process (acceptArchitectureHere): the same
-// checks, the same owner instruction bound to the contract digest and the
-// same saved approval as the browser's button. Text typed anywhere (the
-// chat, a proposal) is still never an acceptance.
-const boardAcceptsArchitecture = true
+// Architecture acceptance is available on the browser review.
+const boardAcceptsArchitecture = false
 
 // v2Decision is the decision card and what its keys act on.
 type v2Decision struct {
@@ -41,7 +36,7 @@ type v2Decision struct {
 	key  string
 	card vm.Decision
 	gate ownerGate
-	// link is the review's private address, "" when not known.
+	// link is the card's one-use Board link, "" when unavailable.
 	link     string
 	feedback architecturereview.RequestControl
 }
@@ -82,25 +77,6 @@ func (w *Workspace) browserOpenFailed() bool {
 		}
 	}
 	return false
-}
-
-// architectureLink is the review page's private address: the live session's
-// own, held in this process only (no file has it). "" when no review page
-// is up.
-func (w *Workspace) architectureLink() string {
-	// The session is read, never made: making it restores owner holds.
-	w.mu.RLock()
-	m := w.marshal
-	w.mu.RUnlock()
-	if m == nil {
-		return ""
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.architecture != nil {
-		return m.architecture.URL
-	}
-	return ""
 }
 
 // readSmallFile reads at most limit bytes of a regular file.
@@ -161,13 +137,8 @@ func (w *Workspace) selfApprovalLine(g ownerGate, now time.Time) string {
 	return "The Marshal tried to accept this for you at " + at.In(now.Location()).Format("15:04") + ". Refused: only you can accept."
 }
 
-// v2DecisionNow is the decision waiting for the owner now: an open owner
-// card first, in the order the classic Board takes their keys (the guard's
-// alert, "what next?", the Marshal's question, the requirements, the
-// change; boardv2_cards_owner.go), then the architecture (a plan is
-// approved against an accepted architecture), then a drafted plan, then the
-// inbox's first pending decision. A decision the owner put off with Esc is
-// not shown until another one waits.
+// v2DecisionNow shows owner cards first, followed by architecture, plan and
+// inbox decisions. Esc dismisses a decision while that revision waits.
 func (w *Workspace) v2DecisionNow(now time.Time) (v2Decision, bool) {
 	p := w.marshalPanel()
 	found := w.v2OwnerCards()
@@ -237,9 +208,7 @@ func (w *Workspace) dismissV2Card(key string) {
 	w.requestRepaint()
 }
 
-// architectureAcceptStarts is what accepting the architecture authorises in
-// this build: the Marshal approves its own task plan and the workers start.
-const architectureAcceptStarts = "Accepting starts the work: the Marshal writes the task plan, approves it itself and starts the workers."
+const architectureAcceptAuto = "Accept the architecture for delivery. Planning and integration can continue while it waits for your review."
 
 // architectureAcceptManual is the same line in Manual mode, where accepting
 // starts nothing: the Marshal plans or builds only on the owner's order.
@@ -271,9 +240,8 @@ func (w *Workspace) architectureDecision(g ownerGate, now time.Time) v2Decision 
 	if c.Summary == "" {
 		c.Summary = g.summary
 	}
-	// The link of the review this card is accepted on: a revision's card
-	// never shows the link of the review of the revision before it.
-	d.link = w.architectureGateLink(g)
+	// Offer a Board link only when this card's own review is live.
+	d.link = w.architectureCardLink(g)
 	c.NoDisplay = headlessDisplay() || w.browserOpenFailed()
 	// The link is always on the card, as text the owner can copy by hand
 	// (over SSH, in tmux, with no browser here): the clipboard is not
@@ -282,10 +250,7 @@ func (w *Workspace) architectureDecision(g ownerGate, now time.Time) v2Decision 
 	c.Link = d.link
 	c.SelfApproval = w.selfApprovalLine(g, now)
 	if editionExtreme {
-		// What accepting authorises: there is no later plan approval. In
-		// Manual mode nothing starts by itself: the owner's next order or
-		// named function does.
-		line := architectureAcceptStarts
+		line := architectureAcceptAuto
 		if w.manualModeSeen.Load() {
 			line = architectureAcceptManual
 		}
@@ -326,7 +291,7 @@ func (w *Workspace) architectureDecision(g ownerGate, now time.Time) v2Decision 
 		c.Actions = append(c.Actions, vm.Key{Key: "⏎", Label: label})
 	}
 	c.Actions = append(c.Actions, vm.Key{Key: "a", Label: "open in browser"})
-	if d.link != "" {
+	if session != nil {
 		c.Actions = append(c.Actions, vm.Key{Key: "c", Label: "copy link"})
 	}
 	c.Actions = append(c.Actions, vm.Key{Key: "k", Label: "comment"})

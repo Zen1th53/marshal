@@ -47,8 +47,7 @@ open the chat with `Enter`. Stops ask first and need a deliberate `Enter`: see
 
 No. Your code goes only to the providers you choose, through their CLIs.
 Marshal's own anonymous telemetry sends a random installation ID, a public
-signing key made on your computer, the version, OS/architecture, the run mode
-(`standard` or `ultra`), and start and heartbeat times, never code, prompts,
+signing key made on your computer, the version, OS/architecture, and start and heartbeat times, never code, prompts,
 paths or commands.
 Turn it off with `marshal telemetry disable` or `MARSHAL_CLOUD_ENDPOINT=off`.
 Exactly what telemetry sends, field by field, is on the [Telemetry](telemetry.md) page.

@@ -232,7 +232,7 @@ func TestM09DetectsMergeDriverInHandIn(t *testing.T) {
 	marshalGit(t, repo, "add", ".gitattributes")
 	marshalGit(t, repo, "commit", "-q", "-m", "comment only")
 	marshalGit(t, repo, "checkout", "-q", "main")
-	sets, err := marshalSetsMergeDriver(context.Background(), repo, statepath.RefName+"/run/a")
+	sets, err := marshalSetsMergeDriverFrom(context.Background(), repo, "HEAD", statepath.RefName+"/run/a")
 	if err != nil || sets {
 		t.Fatalf("commented attribute: sets=%v err=%v", sets, err)
 	}
@@ -242,7 +242,7 @@ func TestM09DetectsMergeDriverInHandIn(t *testing.T) {
 	}
 	marshalGit(t, repo, "commit", "-q", "-am", "adds a merge driver")
 	marshalGit(t, repo, "checkout", "-q", "main")
-	sets, err = marshalSetsMergeDriver(context.Background(), repo, statepath.RefName+"/run/a")
+	sets, err = marshalSetsMergeDriverFrom(context.Background(), repo, "HEAD", statepath.RefName+"/run/a")
 	if err != nil || !sets {
 		t.Fatalf("merge driver attribute: sets=%v err=%v", sets, err)
 	}
@@ -257,7 +257,7 @@ func TestM09DetectsMergeDriverInHandIn(t *testing.T) {
 	marshalGit(t, repo, "add", "d\u00f3c/.gitattributes")
 	marshalGit(t, repo, "commit", "-q", "-m", "merge driver in a non-ASCII folder")
 	marshalGit(t, repo, "checkout", "-q", "main")
-	if sets, err = marshalSetsMergeDriver(context.Background(), repo, statepath.RefName+"/run/b"); err != nil || !sets {
+	if sets, err = marshalSetsMergeDriverFrom(context.Background(), repo, "HEAD", statepath.RefName+"/run/b"); err != nil || !sets {
 		t.Fatalf("merge driver in a non-ASCII folder: sets=%v err=%v", sets, err)
 	}
 }
@@ -328,10 +328,10 @@ func TestGovernedOpenCodeCountsForReassignment(t *testing.T) {
 	delete(service.GovernedDrivers, "claude-code")
 	// This fixture checks only the original Codex/OpenCode replacement pair.
 	delete(service.GovernedDrivers, "agy")
-	if got := service.otherWorker("codex", marshal.Governed); got != "opencode" {
+	if got := service.otherWorkerFor(context.Background(), marshal.DefaultSettings(), "codex", marshal.Governed); got != "opencode" {
 		t.Fatalf("governed replacement = %q, want opencode", got)
 	}
-	if got := service.otherWorker("opencode", marshal.Governed); got != "codex" {
+	if got := service.otherWorkerFor(context.Background(), marshal.DefaultSettings(), "opencode", marshal.Governed); got != "codex" {
 		t.Fatalf("governed replacement = %q, want codex", got)
 	}
 }

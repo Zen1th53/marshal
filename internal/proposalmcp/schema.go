@@ -48,7 +48,7 @@ func i64(v int64) *int64 { return &v }
 var LiveProposalActions = []string{"decide", "intake", "ask", "requirements", "hold", "release", "setting", "continue", "read", "memory", "accept", "return", "approve", "amend-approve", "amend-deny", "close", "resume", "deliver", "amend", "architecture", "retry", "reassign", "harness-verify", "goal", "approve-task", "order", "stage"}
 
 // SettingKeys are the setting proposal keys.
-var SettingKeys = []string{"acceptance-mode", "execution-rights", "control", "rework-limit", "ultra-concurrency", "task-tokens", "plan-tokens", "task-money", "plan-money", "task-wall-seconds", "plan-wall-seconds"}
+var SettingKeys = []string{"acceptance-mode", "execution-rights", "control", "rework-limit", "task-tokens", "plan-tokens", "task-money", "plan-money", "task-wall-seconds", "plan-wall-seconds"}
 
 // proposalFields types every proposal key. Apart from allow and
 // fresh_session, every value is a JSON string.

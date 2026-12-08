@@ -23,10 +23,8 @@ import (
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/auth"
 	"github.com/Zen1th53/marshal/internal/authz"
-	"github.com/Zen1th53/marshal/internal/cloud"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/model"
-	"github.com/Zen1th53/marshal/internal/optimization"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/resources"
@@ -42,14 +40,7 @@ type runtimeControlAuthority struct {
 	store           *store.Store
 	localControl    *app.LocalControl
 	localControlErr error
-	// gate is the canonical ULTRA authority. It is read live rather than
-	// captured, because the Cloud handshake completes after the workspace is
-	// built.
-	gate func() *cloud.Gate
-	// requestULTRA asks the Cloud for an entitlement through the canonical
-	// client. It is a function so the workspace supplies its own wiring.
-	requestULTRA func(ctx context.Context) error
-	sessionID    string
+	sessionID       string
 	// projectID is the canonical project identity the plan and execution
 	// services are keyed by.
 	projectID projectid.ID
@@ -63,8 +54,6 @@ type runtimeControlAuthority struct {
 	// live workspace state under its own lock.
 	setMode       func(mode string) error
 	mode          func() string
-	setPreference func(enabled bool) error
-	preference    func() bool
 	requestExit   func() error
 	exitRequested func() bool
 	// replaceRuntime updates the workspace after a stopped-runtime restore.
@@ -383,23 +372,6 @@ func (a *runtimeControlAuthority) Rollback(ctx context.Context, checkpointID str
 	return service.Rollback(ctx, checkpointID)
 }
 
-func (a *runtimeControlAuthority) ActiveCanaries(ctx context.Context) ([]optimization.Canary, error) {
-	s, err := a.queryReads().client.Snapshot(ctx, control.AuthorityActiveCanaries{Scope: a.queryScope()})
-	return s.AuthorityActiveCanaries, err
-}
-
-func (a *runtimeControlAuthority) Canary(ctx context.Context, canaryID string) (optimization.Canary, error) {
-	s, err := a.queryReads().client.Snapshot(ctx, control.AuthorityCanary{Scope: a.queryScope(), CanaryID: canaryID})
-	return s.AuthorityCanary, err
-}
-
-func (a *runtimeControlAuthority) RollbackCanary(ctx context.Context, canaryID, reason string) (optimization.Canary, error) {
-	if a.runtime == nil || a.runtime.Optimization() == nil {
-		return optimization.Canary{}, errNoRuntime
-	}
-	return a.runtime.Optimization().Rollback(ctx, canaryID, reason)
-}
-
 // ApproveGoal records Process 03 confirmation through the canonical boundary.
 //
 // Runtime.ApproveGoal checks the expected revision itself and writes a new
@@ -479,49 +451,6 @@ func (a *runtimeControlAuthority) AutonomyMode(ctx context.Context) (string, err
 		return "", errors.New("no workspace is attached to read the autonomy mode")
 	}
 	return a.mode(), nil
-}
-
-// SetULTRAExecutionPreference records the preference on the workspace.
-//
-// It is not an authority: the gate decides entitlement, and this flag changes
-// nothing without one.
-func (a *runtimeControlAuthority) SetULTRAExecutionPreference(ctx context.Context, enabled bool) error {
-	if a.setPreference == nil {
-		return errors.New("no workspace is attached to record the preference")
-	}
-	return a.setPreference(enabled)
-}
-
-func (a *runtimeControlAuthority) ULTRAExecutionPreference(ctx context.Context) (bool, error) {
-	if a.preference == nil {
-		return false, errors.New("no workspace is attached to read the preference")
-	}
-	return a.preference(), nil
-}
-
-// RequestULTRA asks the Community Cloud through the canonical client.
-//
-// There is deliberately no local fallback: if no requester is wired, this
-// refuses rather than pretending an entitlement was granted.
-func (a *runtimeControlAuthority) RequestULTRA(ctx context.Context) error {
-	if a.requestULTRA == nil {
-		return errors.New(
-			"no Community Cloud client is configured for this installation, so no " +
-				"entitlement can be requested")
-	}
-	return a.requestULTRA(ctx)
-}
-
-// ULTRAEntitled asks the canonical gate. A nil gate answers no.
-func (a *runtimeControlAuthority) ULTRAEntitled() bool {
-	if a == nil || a.gate == nil {
-		return false
-	}
-	gate := a.gate()
-	if gate == nil {
-		return false
-	}
-	return gate.Entitled()
 }
 
 func (a *runtimeControlAuthority) Plan(ctx context.Context) (PlanState, error) {

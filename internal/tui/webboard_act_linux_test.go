@@ -3,10 +3,12 @@
 package tui
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
@@ -25,31 +27,35 @@ func TestWebActQuotaMoveIsTheKey(t *testing.T) {
 	}
 }
 
-// "Open in browser" on the architecture card is the terminal's a; the
-// review's private link comes back to the page only, never into Activity,
-// and nothing is accepted.
+// The Web card prepares its review without opening a browser or accepting it.
 func TestWebActOpensTheArchitectureReview(t *testing.T) {
 	displaySeams(t, "darwin", nil)
-	w := architectureWorkspace(t)
-	// The live review session holds the link (no file does); the card the
-	// page saw already knows it, so the action is not stale.
-	withArchitectureLink(w)
+	w, _ := receiptTestWorkspace(t, "web-open-review")
+	contract := walkContract()
+	w.gateContractSource = func(context.Context) (*gateContract, error) { return contract, nil }
+	w.refreshGates(t.Context())
+	start := architectureContractReviewStart
+	t.Cleanup(func() { architectureContractReviewStart = start })
+	t.Cleanup(w.Close)
+	architectureContractReviewStart = func(_ *Workspace, _ context.Context, _ *app.Runtime, digest string) (*app.ArchitectureReviewSession, error) {
+		return &app.ArchitectureReviewSession{URL: architectureReviewFixtureURL, Done: make(chan struct{}), SourceContractDigest: digest}, nil
+	}
+	w.marshalSession().architectureBrowser = func(context.Context, string) error {
+		t.Error("the Web card launched a browser")
+		return nil
+	}
 	f := webCard(t, w)
 	if f.Decision == nil || f.Decision.Kind != decisionArchitecture {
 		t.Fatalf("card %+v", f.Decision)
 	}
 	res := w.webBoardAct(t.Context(), namedTestAction(w, webboard.Action{Kind: "key", Card: webboard.CardID(f), Key: "a"}))
-	// The open may fail in a test workspace (no review server); then the
-	// page is told so, and no link is sent.
-	switch {
-	case res.Status == "done" && res.Link == fixtureArchitectureLink:
-		if !webNoteHas(w, "From the web: open in browser") {
-			t.Fatalf("activity %+v", w.noteList())
-		}
-	case res.Status == "refused" && strings.Contains(res.Text, "could not be opened") && res.Link == "":
-	default:
+	if res.Status != "started" {
 		t.Fatalf("result %+v", res)
 	}
+	assertNoArchitectureResultLink(t, res)
+	chatWaitFor(t, "the bound review", func() bool {
+		return w.architectureGateLink(ownerGate{contractDigest: contract.Digest}) == architectureReviewFixtureURL
+	})
 	for _, n := range w.noteList() {
 		if strings.Contains(n.Text, "token=") {
 			t.Fatalf("the review link reached Activity: %q", n.Text)
@@ -69,8 +75,10 @@ func TestWebActOpensTheArchitectureReview(t *testing.T) {
 	// An open bound to a revision the card no longer has is stale.
 	old := namedTestAction(w, webboard.Action{Kind: "key", Card: webboard.CardID(webCard(t, w)), Key: "a"})
 	old.Revision += ":before"
-	if r := w.webBoardAct(t.Context(), old); r.Status != "stale" || r.Link != "" {
+	if r := w.webBoardAct(t.Context(), old); r.Status != "stale" {
 		t.Fatalf("open on an old revision: %+v", r)
+	} else {
+		assertNoArchitectureResultLink(t, r)
 	}
 }
 

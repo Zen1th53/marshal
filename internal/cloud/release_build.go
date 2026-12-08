@@ -29,14 +29,8 @@ var allowProductionInTests bool
 // Cloud is attempted from a test binary.
 var ErrDevelopmentBuild = errors.New("cloud: development builds and tests never contact the production Community Cloud")
 
-// ReleaseBuild reports whether this binary is a published release. A test
-// binary never is.
-func ReleaseBuild() bool {
-	return releaseBuild == "true" && !testing.Testing()
-}
-
 // productionAllowed reports whether this process may talk to the production
-// Community Cloud: registration, heartbeats and ULTRA requests all count it as
+// Community Cloud: registration and heartbeats all count it as
 // a real installation, so only release binaries do.
 func productionAllowed() bool {
 	return productionAllowedFor(testing.Testing(), allowProductionInTests, releaseBuild)

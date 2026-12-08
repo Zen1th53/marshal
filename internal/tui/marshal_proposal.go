@@ -25,6 +25,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/memory/importer"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/permission"
+	"github.com/Zen1th53/marshal/internal/plan"
 )
 
 const marshalProposalPrefix = "MARSHAL_PROPOSAL "
@@ -157,13 +158,10 @@ func parseMarshalProposalRaw(line string) (marshalProposal, error) {
 			valid = p.value == "none" || p.value == "read-only" || p.value == "small-tasks"
 		case "control":
 			valid = p.value == "free" || p.value == "strict"
-		case "rework-limit", "ultra-concurrency", "task-tokens", "plan-tokens", "task-money", "plan-money", "task-wall-seconds", "plan-wall-seconds":
+		case "rework-limit", "task-tokens", "plan-tokens", "task-money", "plan-money", "task-wall-seconds", "plan-wall-seconds":
 			n, e := strconv.ParseInt(p.value, 10, 64)
 			valid = e == nil && n >= 0 && strconv.FormatInt(n, 10) == p.value
-			if p.key == "ultra-concurrency" {
-				valid = valid && n > 0
-			}
-			if p.key == "ultra-concurrency" || p.key == "rework-limit" {
+			if p.key == "rework-limit" {
 				_, e = strconv.Atoi(p.value)
 				valid = valid && e == nil
 			}
@@ -482,6 +480,17 @@ func (w *Workspace) queueMarshalRunProposal(p marshalProposal) error {
 	if p.action == "approve" && run.State != marshal.Drafting {
 		return proposalStaleBindingRefusal(errors.New("plan is not awaiting approval"))
 	}
+	provisional := false
+	if p.action == "approve" && editionExtreme && run.Settings.EffectiveWorkMode() == marshal.WorkModeAuto {
+		active, err := service.Store.GetPlan(context.Background(), run.PlanID, run.PlanVersion)
+		if err != nil {
+			return err
+		}
+		if record.Revision == 1 && active.ArchitectureAtDelivery && p.occurrence != "" {
+			return proposalStaleBindingRefusal(errors.New("the runtime approves imported Auto plans"))
+		}
+		provisional = active.ArchitectureAtDelivery && active.RequiredProjectContract == nil
+	}
 	if p.action == "accept" || p.action == "return" || p.action == "reassign" || p.action == "retry" {
 		targetID := p.id
 		if p.action == "reassign" || p.action == "retry" {
@@ -509,7 +518,7 @@ func (w *Workspace) queueMarshalRunProposal(p marshalProposal) error {
 			return err
 		}
 		if p.action == "approve" && statepath.PublicEngine {
-			if marshalRunHasGovernedTask(run) && (snapshot.PlanID != run.PlanID || snapshot.GoalID == "" || snapshot.GoalRevision < 1 || snapshot.ContractDigest == "" || snapshot.CanonicalScopeDigest == "" || snapshot.PlanningMode == "" || snapshot.MarshalBudgetSummary == "" || snapshot.RouteSummary == "" || snapshot.AssignmentSummary == "" || snapshot.TeamSummary == "" || snapshot.VerificationSummary == "" || snapshot.TaskCheckSummary == "") {
+			if marshalRunHasGovernedTask(run) && (snapshot.PlanID != run.PlanID || snapshot.GoalID == "" || snapshot.GoalRevision < 1 || (snapshot.ContractDigest == "" && !provisional) || snapshot.CanonicalScopeDigest == "" || snapshot.PlanningMode == "" || snapshot.MarshalBudgetSummary == "" || snapshot.RouteSummary == "" || snapshot.AssignmentSummary == "" || snapshot.TeamSummary == "" || snapshot.VerificationSummary == "" || snapshot.TaskCheckSummary == "") {
 				return errors.New("governed Marshal draft lacks a reviewable canonical Process 04 scope; verify its Goal, project context, and worker profiles before approval")
 			}
 		}
@@ -582,7 +591,11 @@ func (w *Workspace) queueMarshalRunProposal(p marshalProposal) error {
 		if p.reviewed.CanonicalScopeDigest != "" {
 			// Permission metadata is one line: Render rejects control characters.
 			// Keep every reviewed task route and check visible, separated clearly.
-			req.Detail += fmt.Sprintf("; Process 04 %s version %d; Goal %s revision %d; project contract %s; approval scope %s; mode %s; Marshal budget %s; task routes: %s; harness assignments: %s; team: %s; verification: %s; executable checks: %s", p.reviewed.PlanID, p.reviewed.PlanVersion, p.reviewed.GoalID, p.reviewed.GoalRevision, p.reviewed.ContractDigest, p.reviewed.CanonicalScopeDigest, p.reviewed.PlanningMode, popupReviewText(p.reviewed.MarshalBudgetSummary), popupReviewText(p.reviewed.RouteSummary), popupReviewText(p.reviewed.AssignmentSummary), popupReviewText(p.reviewed.TeamSummary), popupReviewText(p.reviewed.VerificationSummary), popupReviewText(p.reviewed.TaskCheckSummary))
+			layout := "shared execution base"
+			if p.reviewed.PlanningMode == string(plan.ModeUltra) {
+				layout = "parallel task lanes"
+			}
+			req.Detail += fmt.Sprintf("; Process 04 %s version %d; Goal %s revision %d; project contract %s; approval scope %s; %s; Marshal budget %s; task routes: %s; harness assignments: %s; team: %s; verification: %s; executable checks: %s", p.reviewed.PlanID, p.reviewed.PlanVersion, p.reviewed.GoalID, p.reviewed.GoalRevision, p.reviewed.ContractDigest, p.reviewed.CanonicalScopeDigest, layout, popupReviewText(p.reviewed.MarshalBudgetSummary), popupReviewText(p.reviewed.RouteSummary), popupReviewText(p.reviewed.AssignmentSummary), popupReviewText(p.reviewed.TeamSummary), popupReviewText(p.reviewed.VerificationSummary), popupReviewText(p.reviewed.TaskCheckSummary))
 		}
 	}
 	if p.action == "deliver" {

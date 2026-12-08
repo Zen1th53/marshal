@@ -15,7 +15,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/projectid"
-	"github.com/Zen1th53/marshal/internal/testutil/testcloud"
 )
 
 func TestM11MarshalUsageAndEmptyStatus(t *testing.T) {
@@ -59,9 +58,6 @@ func TestMarshalProcess05ApprovalMustMatchActiveRun(t *testing.T) {
 // Standard session with no ULTRA gate.
 func TestM11MarshalReturnsBeforePlanningFinishes(t *testing.T) {
 	_, ws, ctx := acceptanceWorkspace(t)
-	if ws.ultra != nil {
-		t.Fatal("the fixture must be a Standard session")
-	}
 	bin := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\nsleep 3\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
@@ -178,7 +174,7 @@ func TestM11BudgetRenderingShowsCeilingsAndUnknownUsage(t *testing.T) {
 	run := marshal.Run{State: marshal.Drafting, Budget: marshal.Budget{Tokens: marshal.Ceiling{Task: 100, Plan: 200}, Money: marshal.Ceiling{Task: 5, Plan: 10}, WallTime: marshal.Ceiling{Task: 60, Plan: 120}}}
 	p := newMarshalPanel("RUN-1", "codex", run, "waiting")
 	rendered := strings.Join(marshalSection(UIState{Marshal: p}, NewTheme(ThemeDefault, false, false), 180), "\n")
-	for _, want := range []string{"tokens unknown (task 100 / plan 200)", "money unknown (task 5 / plan 10)", "wall 0s (task 60 / plan 120)"} {
+	for _, want := range []string{"tokens unknown", "money unknown", "wall 0s (task 60 / plan 120)"} {
 		if !strings.Contains(rendered, want) {
 			t.Fatalf("missing %q in %s", want, rendered)
 		}
@@ -187,9 +183,6 @@ func TestM11BudgetRenderingShowsCeilingsAndUnknownUsage(t *testing.T) {
 
 func TestM11StandardDecisionCommands(t *testing.T) {
 	_, ws, ctx := acceptanceWorkspace(t)
-	if ws.ultra != nil {
-		t.Fatal("expected Standard session")
-	}
 	m := ws.marshalSession()
 	m.mu.Lock()
 	m.runID = "RUN-1"
@@ -292,34 +285,6 @@ func TestM11ExecutionReservationIsExclusive(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.finish(cancel)
-}
-
-func TestUltraExecutionOffUsesStandardNoParallelDispatch(t *testing.T) {
-	_, ws, ctx := acceptanceWorkspace(t)
-	opts := testcloud.Options{Capabilities: []string{marshal.CapabilityMarshal}}
-	ws.AttachULTRA(testcloud.EntitledGate(t, opts), false)
-
-	service, _, _, err := ws.marshalService(ctx, "run-test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	settings := marshal.DefaultSettings()
-	settings.UltraConcurrency = 4
-	policy := marshal.TierPolicy(service.Gate, settings)
-	if policy.Tier != marshal.Standard || policy.Concurrency != 1 {
-		t.Fatalf("expected Standard tier with concurrency 1 when ultra execution is off, got: %+v", policy)
-	}
-
-	// When ultra execution is on, policy uses Ultra with settings concurrency
-	ws.AttachULTRA(testcloud.EntitledGate(t, opts), true)
-	serviceOn, _, _, err := ws.marshalService(ctx, "run-test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	policyOn := marshal.TierPolicy(serviceOn.Gate, settings)
-	if policyOn.Tier != marshal.Ultra || policyOn.Concurrency != 4 {
-		t.Fatalf("expected Ultra tier with concurrency 4 when ultra execution is on, got: %+v", policyOn)
-	}
 }
 
 func TestM11MarshalRetryReassignCancelCommands(t *testing.T) {

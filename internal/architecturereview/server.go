@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -15,6 +16,32 @@ import (
 
 //go:embed review.html
 var reviewHTML string
+
+// boardOrigin is the only shape of origin that may frame the review page:
+// an exact loopback origin with a port, nothing else.
+var boardOrigin = regexp.MustCompile(`^http://(?:127\.0\.0\.1|localhost):([0-9]{1,5})$`)
+
+// frameAncestors is the frame-ancestors value of the review page: the
+// validated origins of the Board, or 'none'.
+func (r *Review) frameAncestors() (value string, framed bool) {
+	if r.config.FrameAncestors == nil {
+		return "'none'", false
+	}
+	var ok []string
+	for _, o := range r.config.FrameAncestors() {
+		match := boardOrigin.FindStringSubmatch(o)
+		if match == nil {
+			continue
+		}
+		if port, err := strconv.Atoi(match[1]); err == nil && port >= 1 && port <= 65535 {
+			ok = append(ok, o)
+		}
+	}
+	if len(ok) == 0 || len(ok) > 4 {
+		return "'none'", false
+	}
+	return strings.Join(ok, " "), true
+}
 
 func (r *Review) Handler(token string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
@@ -53,7 +80,11 @@ func (r *Review) Handler(token string) http.Handler {
 			encoded, _ := json.Marshal(token)
 			page := strings.ReplaceAll(reviewHTML, "__REVIEW_TOKEN__", string(encoded))
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:")
+			ancestors, framed := r.frameAncestors()
+			if framed {
+				w.Header().Del("X-Frame-Options") // it has no allow-list form
+			}
+			w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; frame-ancestors "+ancestors)
 			_, _ = io.WriteString(w, page)
 			return
 		}
@@ -210,6 +241,10 @@ func (r *Review) Handler(token string) http.Handler {
 		}
 		if q.Method != http.MethodPost {
 			reply(http.StatusMethodNotAllowed, map[string]any{"error": "Unsupported review method"})
+			return
+		}
+		if sites := q.Header.Values("Sec-Fetch-Site"); len(sites) != 0 && (len(sites) != 1 || sites[0] != "same-origin") {
+			reply(http.StatusForbidden, map[string]any{"error": "Review origin differs"})
 			return
 		}
 		if r.config.ReadOnly {

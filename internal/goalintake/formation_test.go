@@ -6,6 +6,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/goalintake"
+	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectid"
 )
 
@@ -212,10 +213,8 @@ func TestAdvisoryFromAnotherConstitutionIsDiscarded(t *testing.T) {
 // Goal to pending: the user agreed to the previous wording, not this one.
 func TestRevisionPreservesOriginalAndReturnsToPending(t *testing.T) {
 	original := mustForm(t, "Add logging. Do not log request bodies.")
-	approved := goalintake.Approve(original)
-	if approved.Confirmation != goalintake.ConfirmationApproved {
-		t.Fatalf("approval produced %s", approved.Confirmation)
-	}
+	approved := original
+	approved.Confirmation = goalintake.ConfirmationState(model.ConfirmationApproved)
 
 	revised, err := goalintake.Revise(approved, "add structured logging to the handlers", "user asked for structured output")
 	if err != nil {
@@ -268,12 +267,9 @@ func TestClarificationIsAskedOnlyWhenItMatters(t *testing.T) {
 // approve whatever MARSHAL happened to guess.
 func TestGoalWithOpenQuestionsCannotBeApproved(t *testing.T) {
 	unclear := mustForm(t, "delete the old stuff from production, or something")
-	approved := goalintake.Approve(unclear)
-	if approved.Confirmation == goalintake.ConfirmationApproved {
+	goal := model.GoalContract{UnresolvedDecisions: unclear.Ambiguities}
+	if _, err := goalintake.ApproveContract(goal); err == nil {
 		t.Fatal("a Goal with unanswered questions was approved")
-	}
-	if approved.Confirmation == goalintake.ConfirmationDelegated {
-		t.Fatal("a Goal with unanswered questions was treated as settled")
 	}
 }
 

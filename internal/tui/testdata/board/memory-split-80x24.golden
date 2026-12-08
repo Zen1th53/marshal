@@ -1,24 +1,24 @@
- [38;5;243m✳[0m [38;5;243mclaude …[0m[38;5;238m · [0m[38;5;243m⬡[0m [38;5;243mcodex …[0m[38;5;238m · [0m[38;5;243m◆[0m [38;5;243magy …[0m[38;5;238m · [0m[38;5;243m●[0m [38;5;243mopencode …[0m                      [38;5;111m9[0m[38;5;243m running[0m 
-[48;5;235m [1m[38;5;15mMarshal[0m[48;5;235m[0m[48;5;235m[38;5;238m · [0m[48;5;235m[38;5;111m"MCP memory PoC"[0m[48;5;235m[38;5;238m · [0m[48;5;235m[1m[38;5;111mrunning[0m[48;5;235m[0m[48;5;235m[38;5;238m · [0m[48;5;235m[38;5;179m12[0m[48;5;235m[38;5;243m/53[0m[48;5;235m[38;5;238m · [0m[48;5;235m[38;5;179m▰▰▰▰▰[0m[48;5;235m[38;5;243m▱▱▱[0m[48;5;235m[38;5;238m · [0m[48;5;235m[38;5;203m⚑2[0m[48;5;235m                   [0m
-[1m[38;5;15mMEMORY[0m[0m [38;5;243m251 records · 140 durable · 3 waiting review · 108 rejected · 0 confirmed[0m
-[38;5;243mstore         [0m .marshal/state.db · project memory shared by every window        
-[38;5;243mrecalls       [0m 1,943 served · last 14s ago                                      
-[38;5;243msnapshots     [0m 12 restore points · last 41m ago                                 
-[38;5;243mupdated       [0m read 3s ago · every 10 s while open                              
+ [38;5;245m✳[0m [38;5;245mclaude …[0m[38;5;245m · [0m[38;5;245m⬡[0m [38;5;245mcodex …[0m[38;5;245m · [0m[38;5;245m◆[0m [38;5;245magy …[0m[38;5;245m · [0m[38;5;245m●[0m [38;5;245mopencode …[0m                      [38;5;75m9[0m[38;5;245m running[0m 
+ [1m[38;5;111mMARSHAL[0m[0m[38;5;245m · [0m"MCP memory PoC"                   [38;5;111m● [0m[1m[38;5;111mrunning[0m[0m[38;5;245m · [0m[1m12[0m[38;5;245m/53[0m[38;5;245m · [0m[38;5;179m▰▰▰▰▰[0m[38;5;245m▱▱▱[0m[38;5;245m · [0m[38;5;215m⚑2[0m 
+ [1mMEMORY[0m  [38;5;245m251 records · 140 durable · 3 waiting review · 108 rejected · 0 confir…[0m
+ [38;5;245mstore         [0m .marshal/state.db · project memory shared by every window       
+ [38;5;245mrecalls       [0m 1,943 served · last 14s ago                                     
+ [38;5;245msnapshots     [0m 12 restore points · last 41m ago                                
+ [38;5;245mupdated       [0m read 3s ago · every 10 s while open                             
                                                                                 
-[1m[38;5;15mREVIEW QUEUE[0m[0m [38;5;243mworkers proposed these; nothing becomes durable without review[0m     
-[48;5;237m[38;5;179m?[0m[48;5;237m [38;5;111mMEM-c7a1[0m[48;5;237m [38;5;243mfinding · confidence high · agent · 2m ago[0m[48;5;237m                           [0m
-[48;5;237m  memory candidates: a duplicate key in data_json is read differently by SQLite…[0m
-[48;5;237m  [48;5;239m[a][0m[48;5;237m keep as durable  [48;5;239m[r][0m[48;5;237m reject  [48;5;239m[i][0m[48;5;237m evidence                                 [0m
-[38;5;179m?[0m [38;5;111mMEM-41be[0m [38;5;243mepisodic · confidence medium · agent · 5m ago[0m                        
-  recall ranking prefers durable semantic records over episodic ones            
-[38;5;179m?[0m [38;5;111mMEM-9d02[0m [38;5;243mepisodic · confidence medium · agent · 9m ago[0m                        
-  restore preview must list records before confirmation                         
-                                                                                
-                                                                                
+ [1mREVIEW QUEUE[0m  [38;5;245mworkers proposed these; nothing becomes durable without review[0m   
+ [48;5;237m[38;5;179m?[0m[48;5;237m [38;5;111mMEM-c7a1[0m[48;5;237m [38;5;245mfinding · confidence high · agent · 2m ago[0m[48;5;237m                          [0m
+ [48;5;237m  memory candidates: a duplicate key in data_json is read differently by SQLit…[0m
+ [48;5;237m  [48;5;239m[a][0m[48;5;237m keep as durable  [48;5;239m[r][0m[48;5;237m reject  [48;5;239m[i][0m[48;5;237m evidence                                [0m
+ [38;5;179m?[0m [38;5;111mMEM-41be[0m [38;5;245mepisodic · confidence medium · agent · 5m ago[0m                       
+   recall ranking prefers durable semantic records over episodic ones           
+ [38;5;179m?[0m [38;5;111mMEM-9d02[0m [38;5;245mepisodic · confidence medium · agent · 9m ago[0m                       
+   restore preview must list records before confirmation                        
                                                                                 
                                                                                 
                                                                                 
                                                                                 
                                                                                 
- [48;5;239m[38;5;15mj/k[0m[48;5;239m[0m [38;5;243mselect[0m  [48;5;239m[38;5;15ma[0m[48;5;239m[0m [38;5;243mkeep[0m  [48;5;239m[38;5;15mr[0m[48;5;239m[0m [38;5;243mreject[0m  [48;5;239m[38;5;15mi[0m[48;5;239m[0m [38;5;243mevidence[0m  [48;5;239m[38;5;15mesc[0m[48;5;239m[0m [38;5;243mboard[0m  [48;5;239m[38;5;15mspace[0m[48;5;239m[0m [38;5;243mactions[0m  [48;5;239m[38;5;15m?[0m[48;5;239m[0m [38;5;243mhelp[0m     
+                                                                                
+                                                                                
+ [1mj/k[0m [38;5;245mselect[0m   [1ma[0m [38;5;245mkeep[0m   [1mr[0m [38;5;245mreject[0m   [1mesc[0m [38;5;245mboard[0m   [1mspace[0m [38;5;245mactions[0m   [1m?[0m [38;5;245mhelp[0m            

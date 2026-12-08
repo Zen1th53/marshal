@@ -48,7 +48,7 @@ func demoSecurityOverview(now time.Time) store.SecurityOverview {
 
 // demoSecurityEdition is the edition the goldens paint, the same in
 // either build.
-var demoSecurityEdition = securityEdition{Mode: "Marshal · local ULTRA", Sandbox: "bwrap per lane · host fallback only when bwrap is missing", Secrets: "workers never see auth files; the broker issues short leases", Headline: "egress only through the broker", EgressNote: "every network call a worker makes in this run", LeaseNote: "short, per task, revoked when the lane ends"}
+var demoSecurityEdition = securityEdition{Mode: "Marshal", Sandbox: "bwrap per lane · host fallback only when bwrap is missing", Secrets: "workers never see auth files; the broker issues short leases", Headline: "egress only through the broker", EgressNote: "every network call a worker makes in this run", LeaseNote: "short, per task, revoked when the lane ends"}
 
 func demoSecurityPaint(now time.Time) securityPaint {
 	return securityPaint{Snap: securitySnapshot{Overview: demoSecurityOverview(now), Loaded: true, At: now.Add(-4 * time.Second)}, Selected: "44", InInbox: true, Edition: demoSecurityEdition}
@@ -229,48 +229,13 @@ func TestSecurityViewKeys(t *testing.T) {
 		return ok
 	}
 
-	w.composer.SetText("6")
-	if press('6') || w.secView.Load() {
-		t.Fatal("6 opened the Security view while the composer held text")
-	}
-	w.composer.SetText("")
 	for _, back := range []KeyEvent{{Type: KeyEsc}, {Type: KeyRune, Rune: '1'}, {Type: KeyRune, Rune: '6'}} {
-		if !press('6') || !w.secView.Load() {
-			t.Fatal("6 did not open the Security view")
-		}
+		w.openSecurityView()
 		if !w.handleBoardKey(back) || w.secView.Load() {
 			t.Fatalf("%+v did not return to the Board", back)
 		}
 	}
-
-	// 3, 4 and 5 go to the other views and 6 comes back from each.
-	for _, tc := range []struct {
-		key  rune
-		open func() bool
-	}{{'3', w.memView.Load}, {'4', w.provView.Load}, {'5', w.verView.Load}} {
-		press('6')
-		if !press(tc.key) || w.secView.Load() || !tc.open() {
-			t.Fatalf("%c did not switch from the Security view", tc.key)
-		}
-		if !press('6') || !w.secView.Load() || tc.open() {
-			t.Fatalf("6 did not switch back from view %c", tc.key)
-		}
-		press('1')
-	}
-	if w.hostWatch.Load() != nil {
-		for _, r := range []rune{'2', 'h'} {
-			press('6')
-			if !press(r) || w.secView.Load() || !w.hostView.Load() {
-				t.Fatalf("%c did not switch to the Host view", r)
-			}
-			if !press('6') || !w.secView.Load() || w.hostView.Load() {
-				t.Fatal("6 did not switch from the Host view")
-			}
-			press('1')
-		}
-	}
-
-	press('6')
+	w.openSecurityView()
 	w.refreshSecurity(t.Context())
 	selected := func() string { w.sec.mu.Lock(); defer w.sec.mu.Unlock(); return w.sec.selected }
 	if selected() != "44" {
@@ -293,12 +258,6 @@ func TestSecurityViewKeys(t *testing.T) {
 	if !w.handleBoardKey(KeyEvent{Type: KeyEsc}) || w.secView.Load() {
 		t.Fatal("Esc did not return to the Board")
 	}
-
-	// Without a store there is no Security view.
-	w.secSource = nil
-	if press('6') || w.secView.Load() {
-		t.Fatal("6 opened a Security view with nothing to read")
-	}
 }
 
 // a and d decide a waiting call through the inbox's decision path, for the
@@ -317,7 +276,7 @@ func TestSecurityDecideKeys(t *testing.T) {
 	}
 	answer := func() string { w.mu.RLock(); defer w.mu.RUnlock(); return w.state.LastOutput }
 	sel := func(id string) { w.sec.mu.Lock(); w.sec.selected = id; w.sec.mu.Unlock() }
-	press('6')
+	w.openSecurityView()
 	w.refreshSecurity(t.Context())
 
 	th := NewTheme(ThemeNoColor, true, true)
@@ -397,7 +356,7 @@ func TestSecurityRefreshOnlyWhileOpen(t *testing.T) {
 	if n, _ := f.calls(); n != 0 {
 		t.Fatalf("closed view read %d times", n)
 	}
-	w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: '6'})
+	w.openSecurityView()
 	memWaitFor(t, "a read on open", func() bool { n, _ := f.calls(); return n >= 1 })
 	memWaitFor(t, "a periodic read", func() bool { n, _ := f.calls(); return n >= 3 })
 	f.mu.Lock()
@@ -416,7 +375,7 @@ func TestSecurityRefreshOnlyWhileOpen(t *testing.T) {
 
 	// Painting does not read: frames come from the last snapshot.
 	securityRefreshEvery = time.Hour
-	w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: '6'})
+	w.openSecurityView()
 	memWaitFor(t, "a read on reopen", func() bool { m, _ := f.calls(); return m == n+1 })
 	th := NewTheme(ThemeNoColor, true, true)
 	for range 5 {
@@ -438,7 +397,7 @@ func TestSecurityRefreshOnlyWhileOpen(t *testing.T) {
 // The view names the build's edition.
 func TestSecurityEditionInfo(t *testing.T) {
 	ed := securityEditionInfo()
-	want := "standard · ULTRA by lease"
+	want := "governed"
 	if editionExtreme {
 		want = "Marshal"
 	}

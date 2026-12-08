@@ -15,7 +15,6 @@ type MarshalPanel struct {
 	RunID    string
 	Provider string
 	State    marshal.RunState
-	Tier     marshal.Tier
 	Budget   marshal.Budget
 	Usage    marshal.Charge
 	Report   *app.MarshalCompletionReport
@@ -53,7 +52,7 @@ type MarshalTaskRow struct {
 
 // newMarshalPanel snapshots a run for the panel.
 func newMarshalPanel(runID, provider string, run marshal.Run, note string) *MarshalPanel {
-	p := &MarshalPanel{RunID: runID, Provider: provider, State: run.State, Tier: run.Tier, Budget: run.Budget, Note: note, Board: boardmodel.Project(boardmodel.Snapshot{RunID: runID, Run: run}, nil), run: run}
+	p := &MarshalPanel{RunID: runID, Provider: provider, State: run.State, Budget: run.Budget, Note: note, Board: boardmodel.Project(boardmodel.Snapshot{RunID: runID, Run: run}, nil), run: run}
 	for _, t := range run.Tasks {
 		returns := 0
 		for _, n := range t.ReturnsByAgent {
@@ -75,13 +74,9 @@ func marshalSection(s UIState, th *Theme, cols int) []string {
 	if p == nil {
 		return nil
 	}
-	tier := string(p.Tier)
-	if tier == "" {
-		tier = "standard"
-	}
 	out := []string{PadCell(fmt.Sprintf(" %s  %s",
 		th.Colorize(th.Bold, "Marshal"),
-		th.Colorize(th.Muted, fmt.Sprintf("%s · %s · %s", p.RunID, tier, p.State))), cols)}
+		th.Colorize(th.Muted, fmt.Sprintf("%s · %s", p.RunID, p.State))), cols)}
 	out = append(out, PadCell("   "+marshalBudgetText(p), cols))
 	for _, t := range p.Tasks {
 		glyph, color := marshalTaskGlyph(th, t.State)

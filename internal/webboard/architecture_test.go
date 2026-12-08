@@ -3,6 +3,7 @@ package webboard
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/architectureworkspace"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
@@ -193,5 +195,131 @@ func TestArchitectureHistoricalEndpoint(t *testing.T) {
 	}
 	if liveCalls != 0 || historyCalls != 1 {
 		t.Fatal("history ran live producers")
+	}
+}
+
+const testReviewAddress = "http://127.0.0.1:41234/?token=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+func TestArchitectureReviewEndpoint(t *testing.T) {
+	s := &Server{addr: "127.0.0.1:12345", port: "12345", token: "secret"}
+	get := func(token, origin, method string, sites ...string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, "http://127.0.0.1:12345/api/architecture/review", nil)
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		for _, site := range sites {
+			req.Header.Add("Sec-Fetch-Site", site)
+		}
+		response := httptest.NewRecorder()
+		s.Handler().ServeHTTP(response, req)
+		return response
+	}
+	if r := get("secret", "", "GET"); r.Code != 404 {
+		t.Fatalf("no source: %d", r.Code)
+	}
+	live, readOnly := testReviewAddress, false
+	s.ConfigureArchitectureReview(func() (string, bool, bool) { return live, readOnly, true }, nil)
+	for _, tc := range []struct {
+		token, origin, method string
+		want                  int
+	}{{"", "", "GET", 401}, {"wrong", "", "GET", 401}, {"secret", "http://example.com", "GET", 403}, {"secret", "null", "GET", 403}, {"secret", "", "POST", 405}, {"secret", "http://127.0.0.1:12345", "GET", 200}, {"secret", "", "GET", 200}} {
+		r := get(tc.token, tc.origin, tc.method)
+		if r.Code != tc.want {
+			t.Fatalf("%+v: %d %s", tc, r.Code, r.Body)
+		}
+		if r.Header().Get("Content-Security-Policy") != contentSecurityPolicy {
+			t.Fatalf("%+v: missing CSP", tc)
+		}
+	}
+	var body map[string]any
+	if err := json.Unmarshal(get("secret", "", "GET").Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body["url"] != testReviewAddress || body["readOnly"] != false || body["key"] != reviewKey(testReviewAddress) || len(body) != 3 {
+		t.Fatalf("body %v", body)
+	}
+	for _, sites := range [][]string{{"same-site"}, {"cross-site"}, {"none"}, {""}, {"same-origin", "cross-site"}} {
+		if r := get("secret", "http://127.0.0.1:12345", "GET", sites...); r.Code != 403 || strings.Contains(r.Body.String(), "token=") {
+			t.Fatalf("Sec-Fetch-Site %q: %d %s", sites, r.Code, r.Body)
+		}
+	}
+	for _, tc := range []struct {
+		port string
+		want int
+	}{{"00", 404}, {"01", 200}, {"65535", 200}, {"65536", 404}, {"99999", 404}} {
+		live = strings.Replace(testReviewAddress, ":41234/", ":"+tc.port+"/", 1)
+		if r := get("secret", "", "GET", "same-origin"); r.Code != tc.want {
+			t.Fatalf("port %s: %d, want %d", tc.port, r.Code, tc.want)
+		}
+	}
+	live = testReviewAddress
+	readOnly = true
+	if err := json.Unmarshal(get("secret", "", "GET").Body.Bytes(), &body); err != nil || body["readOnly"] != true {
+		t.Fatalf("read-only body %v %v", body, err)
+	}
+	// No live review, a foreign host, a wrong scheme, a short key, a trailing
+	// newline or a widened address are all "none open".
+	for _, bad := range []string{"", "http://localhost:41234/?token=" + testReviewAddress[len(testReviewAddress)-64:], "https://127.0.0.1:41234/?token=" + testReviewAddress[len(testReviewAddress)-64:], "http://10.0.0.1:41234/?token=" + testReviewAddress[len(testReviewAddress)-64:], testReviewAddress[:len(testReviewAddress)-1], testReviewAddress + "\n", testReviewAddress + "&x=1", "http://127.0.0.1:41234/x?token=" + testReviewAddress[len(testReviewAddress)-64:], "http://127.0.0.1:1/?token=" + testReviewAddress[len(testReviewAddress)-64:], "http://127.0.0.1:41234@evil.example/?token=" + testReviewAddress[len(testReviewAddress)-64:]} {
+		live = bad
+		if r := get("secret", "", "GET"); r.Code != 404 {
+			t.Fatalf("address %q: %d", bad, r.Code)
+		}
+	}
+	s.ConfigureArchitectureReview(func() (string, bool, bool) { return testReviewAddress, false, false }, nil)
+	if r := get("secret", "", "GET"); r.Code != 404 {
+		t.Fatalf("ok=false: %d", r.Code)
+	}
+}
+
+func TestFrameCarriesReviewKeyNeverItsAddress(t *testing.T) {
+	s := startTest(t, nil)
+	frame := func() ([]byte, uint64) {
+		t.Helper()
+		body, seq, err := s.frame(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return body, seq
+	}
+	body, _ := frame()
+	if strings.Contains(string(body), `"review":{`) {
+		t.Fatalf("frame without a review has one: %s", body)
+	}
+	other := strings.Replace(testReviewAddress, "41234", "41235", 1)
+	live := testReviewAddress
+	s.ConfigureArchitectureReview(func() (string, bool, bool) { return live, true, true }, nil)
+	body, seq := frame()
+	text := string(body)
+	if !strings.Contains(text, `"review":{"key":"`+reviewKey(testReviewAddress)+`","readOnly":true}`) {
+		t.Fatalf("frame has no review key: %s", text)
+	}
+	if strings.Contains(text, "token=") || strings.Contains(text, "41234") || strings.Contains(text, testReviewAddress[len(testReviewAddress)-64:]) {
+		t.Fatalf("frame carries the review address: %s", text)
+	}
+	if reviewKey(testReviewAddress) == reviewKey(other) || len(reviewKey(other)) != 16 {
+		t.Fatal("review keys do not tell reviews apart")
+	}
+	live = other
+	s.invalidateFrame()
+	s.frameMu.Lock()
+	s.lastBuilt = time.Time{}
+	s.frameMu.Unlock()
+	body, next := frame()
+	if next == seq || !strings.Contains(string(body), reviewKey(other)) {
+		t.Fatalf("a changed review kept the sequence %d: %s", seq, body)
+	}
+}
+
+func TestContentSecurityPolicyFramesOnlyLoopbackAndStaysUnframeable(t *testing.T) {
+	for _, want := range []string{"frame-src http://127.0.0.1:*;", "frame-ancestors 'none'", "default-src 'self'", "script-src 'self'"} {
+		if !strings.Contains(contentSecurityPolicy, want) {
+			t.Fatalf("CSP lacks %q: %s", want, contentSecurityPolicy)
+		}
+	}
+	if strings.Count(contentSecurityPolicy, "frame-src") != 1 || strings.Contains(contentSecurityPolicy, "frame-src *") {
+		t.Fatalf("CSP widened: %s", contentSecurityPolicy)
 	}
 }

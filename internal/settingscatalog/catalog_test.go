@@ -156,3 +156,36 @@ func TestWorkModeCatalogueOperatorValues(t *testing.T) {
 		t.Fatal("operator can clear the mode")
 	}
 }
+
+func TestResourceCeilingsRemainConfigurable(t *testing.T) {
+	settings := marshal.DefaultSettings()
+	settings.Budget.Tokens.Plan = 1000
+	settings.Budget.Money.Plan = 200
+	for _, key := range []string{"task-tokens", "plan-tokens", "task-money", "plan-money"} {
+		if _, err := Apply(settings, key, "1"); err != nil {
+			t.Errorf("%s could not be written", key)
+		}
+		if _, err := Get(settings, key); err != nil {
+			t.Errorf("%s is missing", key)
+		}
+	}
+	next, err := Apply(settings, "plan-wall-seconds", "60")
+	if err != nil || next.Budget.WallTime.Plan != 60 || next.Budget.Tokens.Plan != 1000 || next.Budget.Money.Plan != 200 {
+		t.Fatalf("wall-time setting or other configured values changed unexpectedly: %+v, %v", next.Budget, err)
+	}
+}
+
+func TestPresetLabelRemainsReadOnly(t *testing.T) {
+	settings := marshal.DefaultSettings()
+	settings.Control = marshal.ControlStrict
+	settings.ReviewPolicy.CrossReview = marshal.CrossReviewRequired
+	settings.ReviewPolicy.Design = marshal.DesignReviewRequired
+	settings.ReviewPolicy.Conformance = marshal.ConformanceEnforce
+	if got := PresetFor(settings); got != "strict" {
+		t.Fatalf("preset label = %q", got)
+	}
+	settings.Control = marshal.ControlFree
+	if got := PresetFor(settings); got != "custom" {
+		t.Fatalf("preset label = %q", got)
+	}
+}

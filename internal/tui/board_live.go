@@ -767,9 +767,11 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		v.status = retryArmStatus(p.Board, ui.retryArmed)
 	case w.interruptArmed:
 		v.status = "Press Ctrl+C again to exit, or /quit. Durable session data is preserved."
-	case answer != "" && seq != ui.ackSeq:
+	case answer != "" && seq != ui.ackSeq && !multiLine(answer):
 		// The footer answers what the operator did; background messages
-		// are Activity lines (board_notes.go) and never take it.
+		// are Activity lines (board_notes.go) and never take it. An answer
+		// of several lines opens the overlay instead, so the footer does
+		// not repeat its last line.
 		lines := strings.Split(strings.TrimSpace(answer), "\n")
 		v.status = cleanBoard(lines[len(lines)-1])
 		if answerIsError {
@@ -968,6 +970,9 @@ func (w *Workspace) handleBoardKey(event KeyEvent) bool {
 		w.endOpening()
 		return !(event.Type == KeyRune && event.Rune == 'q')
 	}
+	if w.stopManualAttemptKey(event) {
+		return true
+	}
 	if !w.anyBodyView() {
 		return w.handleHomeKey(event)
 	}
@@ -1047,7 +1052,7 @@ func (w *Workspace) strayBoardKey(event KeyEvent) bool {
 }
 
 // openViewKey opens a view from the home screen by its key: 2 or h the
-// Host view, 3 Memory, 4 Providers, 5 Verify, 6 Security, 7 Plan, 8 or b
+// Host view, 3 Memory, 4 Providers, 7 Plan, 8 or b
 // Architecture, each when it can open.
 func (w *Workspace) openViewKey(event KeyEvent) bool {
 	if event.Type != KeyRune {
@@ -1062,16 +1067,6 @@ func (w *Workspace) openViewKey(event KeyEvent) bool {
 	case '4':
 		if w.providerSrc() != nil {
 			w.openProviderView()
-			return true
-		}
-	case '5':
-		if w.verifySrc() != nil {
-			w.openVerifyView()
-			return true
-		}
-	case '6':
-		if w.securitySrc() != nil {
-			w.openSecurityView()
 			return true
 		}
 	case '7', 'b', '8':
@@ -1261,11 +1256,8 @@ func (w *Workspace) requeueBoardInbox() {
 }
 
 // handleHostKey is the Host view's keys: h, 2, 1 and Esc return to the
-// Board, 3 goes to the Memory view, 4 to the Providers view, 5 to the
-// Verify view, 6 to the Security view, 7 to the Plan view, b and 8 to the
-// Architecture view, j and k
-// scroll. Other keys go on to the
-// composer and the global keys, never to the hidden Board's inbox.
+// Board and j and k scroll. The other view keys switch away from Host.
+// Unhandled keys go on to the composer and the global keys.
 func (w *Workspace) handleHostKey(event KeyEvent) bool {
 	ui := &w.boardUI
 	switch {
@@ -1274,12 +1266,6 @@ func (w *Workspace) handleHostKey(event KeyEvent) bool {
 		return true
 	case event.Type == KeyRune && event.Rune == '4' && w.providerSrc() != nil:
 		w.openProviderView()
-		return true
-	case event.Type == KeyRune && event.Rune == '5' && w.verifySrc() != nil:
-		w.openVerifyView()
-		return true
-	case event.Type == KeyRune && event.Rune == '6' && w.securitySrc() != nil:
-		w.openSecurityView()
 		return true
 	case event.Type == KeyRune && (event.Rune == '7' || event.Rune == 'b' || event.Rune == '8') && w.switchBodyView(event):
 		return true
@@ -1322,7 +1308,7 @@ func paintHost(l layout.Layout, th *Theme, v boardVisual, ui *boardUI) []string 
 			hl.Panes = append(hl.Panes, p)
 		}
 	}
-	hl.Panes = append(hl.Panes, layout.Pane{ID: hostPane, Rect: l.Body, Density: layout.Full})
+	hl.Panes = append(hl.Panes, layout.Pane{ID: hostPane, Rect: viewGutter(l.Body), Density: layout.Full})
 	return paintBoard(hl, th, func(p layout.Pane) []string {
 		if p.ID == hostPane {
 			lines, maxScroll := v.hostRender(*v.host, p.Rect.W, p.Rect.H, ui.hostScroll)

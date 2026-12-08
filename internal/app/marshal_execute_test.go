@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -395,7 +394,7 @@ func TestMarshalBriefContextRecallsProjectMemoryWithProvenanceAndExcludesSharedC
 
 	s.workerRecall = NewMemoryService(s.Store).Recall
 	run.Tasks[0].Title = "Architecture Decision"
-	bc, err := s.briefContext(ctx, "run", run, run.Tasks[0])
+	bc, err := s.briefContextFromTask(ctx, "run", run, run.Tasks[0], false)
 	if err != nil {
 		t.Fatalf("briefContext: %v", err)
 	}
@@ -624,10 +623,10 @@ func TestMarshalReassignmentCannotUseNativeDriverForGovernedTask(t *testing.T) {
 
 func TestMarshalReassignmentSkipsAliasesAndKeepsNativeMode(t *testing.T) {
 	s := &MarshalService{Drivers: map[string]driver.Driver{"agy": driver.Agy(""), "codex": driver.Codex("")}, GovernedDrivers: map[string]driver.Driver{"claude": driver.Governed{}, "claude-code": driver.Governed{}, "codex": driver.Governed{}}}
-	if got := s.otherWorker("claude", marshal.Governed); got != "codex" {
+	if got := s.otherWorkerFor(context.Background(), marshal.DefaultSettings(), "claude", marshal.Governed); got != "codex" {
 		t.Fatalf("reassigned to same provider alias: %s", got)
 	}
-	if got := s.otherWorker("codex", marshal.Native); got != "agy" {
+	if got := s.otherWorkerFor(context.Background(), marshal.DefaultSettings(), "codex", marshal.Native); got != "agy" {
 		t.Fatalf("native reassignment = %s", got)
 	}
 }
@@ -638,7 +637,7 @@ func TestMarshalReassignmentPrefersVerifiedWorker(t *testing.T) {
 	s, _ := marshalFixture(t, 1)
 	s.GovernedDrivers = map[string]driver.Driver{"agy": driver.Governed{}, "claude": driver.Governed{}, "codex": driver.Governed{}}
 	s.InstalledVersion = func(context.Context, string) string { return "1.0.0" }
-	if got := s.otherWorker("claude", marshal.Governed); got != "agy" {
+	if got := s.otherWorkerFor(context.Background(), marshal.DefaultSettings(), "claude", marshal.Governed); got != "agy" {
 		t.Fatalf("without verified harnesses the order changed: %s", got)
 	}
 	profile := model.HarnessProfile{Harness: marshalHarnessName("codex"), InstalledVersion: "1.0.0", SupportedModels: []string{"m"}, DefaultModel: "m", ProbeEvidenceID: "fixture", ProbedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(time.Hour)}
@@ -648,7 +647,7 @@ func TestMarshalReassignmentPrefersVerifiedWorker(t *testing.T) {
 	if g := s.workerGovernance(t.Context(), "codex"); !g.Governed() {
 		t.Fatalf("fixture profile not governed: %+v", g)
 	}
-	if got := s.otherWorker("claude", marshal.Governed); got != "codex" {
+	if got := s.otherWorkerFor(context.Background(), marshal.DefaultSettings(), "claude", marshal.Governed); got != "codex" {
 		t.Fatalf("reassigned to an unverified worker: %s", got)
 	}
 }
@@ -690,35 +689,9 @@ func TestMarshalReassignmentReportsUnsupportedModeToOperator(t *testing.T) {
 	}
 }
 
-type ultraGate struct {
-	enabled bool
-}
-
-func (g ultraGate) Capability(name string) bool { return name == marshal.CapabilityMarshal }
-func (g ultraGate) ExecutionEnabled() bool      { return g.enabled }
-
-func TestUltraCollectAndReviewAsSoonAsReady(t *testing.T) {
-	testAdmittedUltraCollector(t, false)
-}
-
-func testAdmittedUltraCollector(t *testing.T, turnOff bool, beforeLaunch ...bool) {
+func TestParallelCollectionReviewsAsSoonAsReady(t *testing.T) {
 	ctx := context.Background()
-	count := 2
-	if turnOff {
-		count = 3
-	}
-	s, _ := marshalFixture(t, count)
-	gate := &collectorPreferenceGate{}
-	gate.enabled.Store(true)
-	s.Gate = gate
-	if len(beforeLaunch) > 0 && beforeLaunch[0] {
-		s.ClaimDispatch = func(string, string) (func(), bool) {
-			gate.mu.Lock()
-			gate.enabled.Store(false)
-			gate.mu.Unlock()
-			return func() {}, true
-		}
-	}
+	s, _ := marshalFixture(t, 2)
 	s.ModelProvider = "test"
 	// A merge onto an advanced head reviews the restaged candidate afresh;
 	// each reviewed commit is still reviewed once.
@@ -741,7 +714,6 @@ func testAdmittedUltraCollector(t *testing.T, turnOff bool, beforeLaunch ...bool
 	if err != nil {
 		t.Fatal(err)
 	}
-	settings.Value.UltraConcurrency = 2
 	if _, err := s.Store.SetMarshalSettings(ctx, s.ProjectID, settings.Value, settings.Revision); err != nil {
 		t.Fatal(err)
 	}
@@ -757,19 +729,19 @@ func testAdmittedUltraCollector(t *testing.T, turnOff bool, beforeLaunch ...bool
 	draft.Plan.Graph = g
 	s.Model = marshalFakeModel{draft: draft, review: fakeModel.review}
 
-	if _, err := s.StartPlanning(ctx, "run-ultra", "write files", marshal.Budget{}); err != nil {
+	if _, err := s.StartPlanning(ctx, "run-parallel", "write files", marshal.Budget{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Approve(ctx, "run-ultra"); err != nil {
+	if _, err := s.Approve(ctx, "run-parallel"); err != nil {
 		t.Fatal(err)
 	}
 
-	runRec, err := s.Store.GetMarshalRun(ctx, s.ProjectID, "run-ultra")
+	runRec, err := s.Store.GetMarshalRun(ctx, s.ProjectID, "run-parallel")
 	if err != nil {
 		t.Fatal(err)
 	}
 	runRec.Value.Process05Bound = false
-	if _, err := s.Store.SetMarshalRun(ctx, s.ProjectID, "run-ultra", runRec.Value, runRec.Revision); err != nil {
+	if _, err := s.Store.SetMarshalRun(ctx, s.ProjectID, "run-parallel", runRec.Value, runRec.Revision); err != nil {
 		t.Fatal(err)
 	}
 
@@ -799,13 +771,7 @@ func testAdmittedUltraCollector(t *testing.T, turnOff bool, beforeLaunch ...bool
 
 	done := make(chan error, 1)
 	go func() {
-		_, execErr := s.Execute(ctx, "run-ultra", marshalBrief, func(run marshal.Run) {
-			if turnOff && len(run.Tasks) >= 2 && run.Tasks[0].State == marshal.Dispatched && run.Tasks[1].State == marshal.Dispatched {
-				gate.mu.Lock()
-				gate.enabled.Store(false)
-				gate.mu.Unlock()
-			}
-		})
+		_, execErr := s.Execute(ctx, "run-parallel", marshalBrief, nil)
 		done <- execErr
 	}()
 
@@ -820,7 +786,7 @@ func testAdmittedUltraCollector(t *testing.T, turnOff bool, beforeLaunch ...bool
 	var run marshal.Run
 	for range 50 {
 		time.Sleep(50 * time.Millisecond)
-		r, _, err := s.load(ctx, "run-ultra")
+		r, _, err := s.load(ctx, "run-parallel")
 		if err == nil {
 			run = r
 			if len(r.Tasks) >= 2 && r.Tasks[1].State == marshal.Accepted {
@@ -842,11 +808,11 @@ func testAdmittedUltraCollector(t *testing.T, turnOff bool, beforeLaunch ...bool
 	// worker interrupted by a restart.
 	// b's dispatch is released right after its review is stored; allow it a
 	// moment so this assertion does not race the deregistration.
-	for i := 0; i < 40 && s.dispatchLive("run-ultra", "b"); i++ {
+	for i := 0; i < 40 && s.dispatchLive("run-parallel", "b"); i++ {
 		time.Sleep(25 * time.Millisecond)
 	}
-	if !s.dispatchLive("run-ultra", "a") || s.dispatchLive("run-ultra", "b") {
-		t.Fatalf("live dispatch registry: a=%v b=%v", s.dispatchLive("run-ultra", "a"), s.dispatchLive("run-ultra", "b"))
+	if !s.dispatchLive("run-parallel", "a") || s.dispatchLive("run-parallel", "b") {
+		t.Fatalf("live dispatch registry: a=%v b=%v", s.dispatchLive("run-parallel", "a"), s.dispatchLive("run-parallel", "b"))
 	}
 
 	// Release task a so it can complete
@@ -862,7 +828,7 @@ func testAdmittedUltraCollector(t *testing.T, turnOff bool, beforeLaunch ...bool
 	}
 
 	// Both tasks should now be merged
-	finalRun, _, err := s.load(ctx, "run-ultra")
+	finalRun, _, err := s.load(ctx, "run-parallel")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -874,21 +840,7 @@ func testAdmittedUltraCollector(t *testing.T, turnOff bool, beforeLaunch ...bool
 			t.Fatalf("task %s reviewed %d times", task.PlanTaskID, reviews[task.PlanTaskID])
 		}
 	}
-	if turnOff && (finalRun.Tasks[2].ExecutionTier != marshal.Standard || finalRun.Tier != marshal.Ultra) {
-		t.Fatalf("serial admission lost mode history: %+v", finalRun)
-	}
-	if s.dispatchLive("run-ultra", "a") {
+	if s.dispatchLive("run-parallel", "a") {
 		t.Fatal("collected worker still registered as live")
 	}
 }
-
-type collectorPreferenceGate struct {
-	mu      sync.Mutex
-	enabled atomic.Bool
-}
-
-func (g *collectorPreferenceGate) Capability(name string) bool {
-	return name == marshal.CapabilityMarshal
-}
-func (g *collectorPreferenceGate) ExecutionEnabled() bool { return g.enabled.Load() }
-func (g *collectorPreferenceGate) LockAdmission() func()  { g.mu.Lock(); return g.mu.Unlock }

@@ -3,7 +3,7 @@
 This guide walks you through your first project with Marshal: from a fresh Git repository to merged code. Sections 1 to 3 are the same for everyone. Then you choose a work mode: sections 4 to 9 follow an **Auto** run, and [Working in Manual](#working-in-manual) follows **Manual** from zero.
 
 > [!WARNING]
-> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. A worker has its own copy of the code (a Git worktree), but it runs as you and can read and change other files on this computer. In Auto, the Marshal plans and approves the work itself; accepting the architecture is your one gate, so review it before you accept, and stop the workers at any time with `Ctrl+X` on the Board (press it twice).
+> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. A worker has its own copy of the code (a Git worktree), but it runs as you and can read and change other files on this computer. In default Auto, importing the Marshal’s plan approves it and starts work. Review and accept the architecture before delivery. Press `Ctrl+X` twice on the Board to stop the workers at any time.
 
 ---
 
@@ -137,35 +137,21 @@ The top line changes to `PLANNING` and *Now* says what the Marshal is doing. The
 
 The Marshal reads your repository, asks questions only where the answer changes the plan, and fills a **requirements card** on the Web Board. Confirm all answers there, or press `y` on the Board: it asks first, and `Enter` a moment later confirms. `e` then a line's letter edits one line. The *From you* line shows both keys: `requirements … — y confirm all · e edits a line`. Typing `confirm all` in the Marshal chat confirms the same card: the Board closes it and does not ask again.
 
-Then it drafts the architecture. No browser tab opens by itself. The top line says `YOUR TURN` and *From you* says `architecture waits for your Accept — open the web to decide (w) · o decides here`. You can accept in two places; both are the same Accept, with the same checks and the same record.
+Then it drafts the architecture. The Board shows **Accept architecture** when the proposal is ready. You choose when to open the Web Board.
 
 In the default edition, you can also press `a` with the Marshal chat
 running to draft the structure of a project that already has source,
 when no architecture is accepted or waiting. You can accept the
 structure as shown or have the Marshal name and describe the parts.
 
-**In the terminal:**
+1. Press `a` on the terminal Board or choose **Open in browser** on the Web Board's architecture card. Both take you to **Architecture** in the Web Board.
+2. Review the drawing, leave any comments and select **Accept architecture** there.
 
-1. Press `o` on the Board. The **Accept architecture** card opens. It shows a short summary and the review link as text.
-2. Press `Enter`. The footer says "Press Enter again a moment later to accept this architecture as the card shows it. Any other key cancels."
-3. Wait a moment, then press `Enter` again. The architecture is accepted.
+Only you can accept: the Marshal is never asked to. **In default Auto, acceptance is required at delivery.** The Marshal can draft the plan and start workers while you review the architecture. To ask for changes, comment in the browser, press `k` on the card, or tell the Marshal (`s`) what to change.
 
-If the card does not offer `Enter`, no review is open yet: press `a` to open it, then `Enter`, and `Enter` again a moment later. If the architecture changed between your two presses, the Accept is refused and you press `Enter` again. An `Enter` pressed too soon is refused too, and the footer says so.
+**No browser here (SSH, tmux on a server without a display):** Press `o` to see the architecture card and open its one-use Web Board link. Press `c` to copy the link when available. Over SSH, forward the Web Board port before opening the link, as described in [Troubleshooting](troubleshooting.md).
 
-**In the browser:**
-
-1. Press `a` on the Board (or select **Open in browser** on the Web Board's card). The architecture opens in your browser.
-2. Review it and select **Accept architecture** there.
-
-Only you can accept: the Marshal is never asked to. **In Auto, accepting starts the work**: the Marshal writes the task plan, approves it itself and starts the workers; you are not asked again before they start (`Ctrl+X` twice on the Board stops them). To ask for changes, comment in the browser, press `k` on the card, or tell the Marshal (`s`) what to change.
-
-**No browser here (SSH, tmux on a server without a display):** accept in the terminal as above. To read the drawing first, open the review from its link: the architecture card (`o`) always shows it as text. The link is kept in memory only, never in a file. Over SSH, the address is local to the remote machine: forward its port first (for example `ssh -L 37667:127.0.0.1:37667 you@server`, with the port from the link), then open the link in your local browser.
-
-In the default edition, each worker is given the parts its task belongs
-to. In Auto under the enforce policy, a hand-in that goes outside them
-is sent back to the worker. After a code change, `marshal architecture sync`
-can show a proposed revision of the accepted architecture and new uses
-that need your approval. [Reviewing a generated revision](architecture-workspace.md#marshal-writes-the-next-revision-from-the-code)
+In default Auto, architecture findings appear on the Web Board as work is integrated. If delivery stops on a missing owner or dependency, open **Architecture**, review the generated revision for the integrated code, and accept it. Then retry delivery from Home. [Reviewing a generated revision](architecture-workspace.md#marshal-writes-the-next-revision-from-the-code)
 
 ---
 
@@ -176,7 +162,7 @@ Next, the Marshal decomposes the architecture into discrete, small tasks. Each t
 - Scope of files to create or modify.
 - Concrete check criteria (e.g. `go test -v ./...` or `npm test`).
 
-In Auto the Marshal approves the plan itself and starts the workers; there is no plan approval popup. Press `7` to read the plan once the run exists. You can stop the workers at any time: press `Ctrl+X` on the Board, then `Ctrl+X` again when it asks.
+In default Auto, importing the plan records its approval and starts workers without waiting for another reply from the Marshal. In the governed edition, you approve the plan. Press `7` to read the plan once the run exists. You can stop the workers at any time: press `Ctrl+X` on the Board, then `Ctrl+X` again when it asks.
 
 ---
 
@@ -258,8 +244,8 @@ Answer the provider's permission prompts in its chat, or in the Board inbox
 if you opened the docked chat with `/view chat native`. A plain order leaves
 you in the chat. Ask for a worker when you want one to take over.
 
-When you submit an architecture comment from the review page, Marshal sends
-your words to the open provider terminal.
+When you submit a comment from the review in the Web Board's **Architecture**
+section, Marshal sends your words to the open provider terminal.
 
 ### 3. Ask for a worker
 
@@ -318,8 +304,9 @@ No earlier stage is needed.
 
 Asking for tasks only plans them: nothing is built until you ask for a build.
 An architecture you order in the chat gets an **Accept architecture** card on
-the Board. Accept it as in section 5 above (`o`, then `Enter`, and `Enter`
-again a moment later); in Manual, accepting records it and starts nothing.
+the Board. Press `a` to open the Web Board at **Architecture** and accept the
+proposal there. In Manual, accepting records the architecture for your next
+order.
 `/marshal stop` stops every order. Every command and Web Board button is listed
 in [Manual planning](how-it-works.md#manual-planning).
 

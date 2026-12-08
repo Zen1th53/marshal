@@ -6,6 +6,9 @@ import (
 )
 
 func validCommandTarget(c Command) bool {
+	if c.Op == "task/stop" && c.Target.Kind == "run" {
+		return c.RunID != "" && c.Target.ID == c.RunID && c.AttemptID != ""
+	}
 	if IsManualOp(c.Op) {
 		if c.Target.ID == "" || c.AttemptID == "" {
 			return false
@@ -26,7 +29,7 @@ func validCommandTarget(c Command) bool {
 		return c.Target.ID == "project" && c.RunID == "" && c.AttemptID == "" && strings.HasPrefix(c.Op, "memory/")
 	case "architecture-element":
 		return c.Target.ID != "" && c.RunID == "" && c.AttemptID == "" && (c.Op == "architecture/note.add" || c.Op == "architecture/finding.status")
-	case "setting", "entitlement-request":
+	case "setting":
 		return c.RunID == "" && c.AttemptID == "" && strings.HasPrefix(c.Op, "settings/")
 	case "run":
 		return c.Target.ID != "" && c.Target.ID == c.RunID && c.AttemptID != "" && strings.HasPrefix(c.Op, "run/")
@@ -64,6 +67,8 @@ func validWorkPayload(c Command) bool {
 		return false
 	}
 	switch c.Op {
+	case "task/stop":
+		return p.Reason == "" && p.Provider == "" && p.Model == "" && p.ApprovalID == ""
 	case "task/reassign", "task/model.set":
 		return p.Provider != "" && p.Model == "" && p.ApprovalID == ""
 	case "task/return":

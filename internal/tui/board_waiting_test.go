@@ -133,7 +133,7 @@ func TestBoardExplainsEveryWaitingState(t *testing.T) {
 		app.AdmissionScopeOverlap: vm.WaitOverlap, app.AdmissionScopeBroad: vm.WaitOverlap,
 		app.AdmissionDependencyUnmerged: vm.WaitDependency, app.AdmissionCapacity: vm.WaitCapacity,
 		app.AdmissionQuotaUnknown: vm.WaitProvider, app.AdmissionRecoveryRamp: vm.WaitProvider,
-		app.AdmissionSerialPlan: vm.WaitAdmission, app.AdmissionStandardTier: vm.WaitAdmission, app.AdmissionStaleBase: vm.WaitAdmission,
+		app.AdmissionSerialPlan: vm.WaitAdmission, app.AdmissionStaleBase: vm.WaitAdmission,
 	} {
 		h := &app.DispatchAdmission{Code: code, Reason: string(code), TaskID: "T03", BlockingTaskIDs: []string{"T01"}}
 		if w := waitTaskRow(t, flowTasks(waitInput(run, workers, nil, h)), "T03").Waiting; w == nil || w.Code != want || w.Source != "admission" {

@@ -19,8 +19,7 @@ var ErrState = errors.New("cloud: state")
 // State is what the client keeps between runs.
 //
 // Only the private key is genuinely sensitive. Everything else is a cache:
-// deleting this file costs a registration round trip, not an entitlement, which
-// is the property that makes the file safe to delete when something goes wrong.
+// deleting this file costs a registration round trip.
 type State struct {
 	TelemetryDisabled    bool `json:"telemetry_disabled,omitempty"`
 	TelemetryNoticeShown bool `json:"telemetry_notice_shown,omitempty"`
@@ -31,10 +30,6 @@ type State struct {
 	// PrivateKey is the installation key. Proof of possession rests on it and
 	// it never leaves this machine, which is why the file holding it is 0600.
 	PrivateKey []byte `json:"private_key"`
-	// CachedEntitlement is a hint for what to display before the first lease
-	// arrives. It is never an authority: the server re-decides entitlement on
-	// every lease request regardless of what this says.
-	CachedEntitlement string `json:"cached_entitlement,omitempty"`
 	// Registration is a cache of the last successful enrollment.
 	RegisteredInstallationID string `json:"registered_installation_id,omitempty"`
 	RegisteredEndpoint       string `json:"registered_endpoint,omitempty"`
@@ -62,14 +57,6 @@ func (s State) Public() (ed25519.PublicKey, error) {
 		return nil, fmt.Errorf("%w: installation key is malformed", ErrState)
 	}
 	return ed25519.PrivateKey(s.PrivateKey).Public().(ed25519.PublicKey), nil
-}
-
-// Sign signs a challenge with the installation key, proving possession.
-func (s State) Sign(message []byte) ([]byte, error) {
-	if len(s.PrivateKey) != ed25519.PrivateKeySize {
-		return nil, fmt.Errorf("%w: installation key is malformed", ErrState)
-	}
-	return ed25519.Sign(ed25519.PrivateKey(s.PrivateKey), message), nil
 }
 
 // Store persists client state inside the project's runtime directory.
@@ -176,18 +163,6 @@ func NewInstallation() (State, error) {
 		InstallationID: "inst-" + hex.EncodeToString(raw),
 		PrivateKey:     priv,
 	}, nil
-}
-
-// NewSessionID mints an opaque per-session identifier.
-//
-// New on every run, so sessions cannot be linked across runs by anyone reading
-// the server's records.
-func NewSessionID() (string, error) {
-	raw := make([]byte, 16)
-	if _, err := rand.Read(raw); err != nil {
-		return "", fmt.Errorf("%w: %s", ErrState, err)
-	}
-	return "sess-" + hex.EncodeToString(raw), nil
 }
 
 // LoadOrCreate returns existing state, or mints and persists a new identity.

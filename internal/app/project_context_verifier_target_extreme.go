@@ -50,7 +50,7 @@ func (r *Runtime) bindRequiredVerifierTurnTarget(ctx context.Context, cli *Marsh
 		return nil, err
 	}
 	ref := projectcontext.ContractRef{ID: accepted.Contract.ID, Revision: accepted.Contract.Revision, Digest: accepted.Digest}
-	if pin, err := requiredApprovedPlanProjectContract(p); err != nil || pin != ref {
+	if err := validateDeliveryContract(p, ref); err != nil {
 		return nil, projectcontext.Changed("project_context_verifier_target_extreme.go:54")
 	}
 	selection, err := projectcontext.PlanningSelection(accepted.Contract)

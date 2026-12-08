@@ -55,7 +55,7 @@ func TestHomePaintRunsWithoutTheWorkspaceLock(t *testing.T) {
 	close(stop)
 	writer.Wait()
 	w.Close()
-	if !strings.Contains(text, "From you:") {
+	if !strings.Contains(text, "From you  ") {
 		t.Fatalf("the frames were not the home screen's:\n%s", text)
 	}
 }

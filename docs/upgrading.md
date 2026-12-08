@@ -1,5 +1,17 @@
 # Upgrading
 
+## Upgrading to 0.7.0
+
+- Review, comment and accept on the Web Board's **Architecture** page. Press
+  `a` on the terminal Board to open it. Press `o` for the waiting card and
+  `c` there to copy the review link when available.
+- Eligible workers run in parallel after upgrading. The `/ultra` command,
+  `/mode ultra` option and `ultra-execution` and `ultra-concurrency` settings
+  are retired. Use the [worker caps](configuration.md#concurrency) to control
+  concurrency in the default edition.
+- The older learning reports are retired. See [Memory and MCP](memory-and-mcp.md)
+  for the current memory tools and the list of retired commands.
+
 ## Upgrading to 0.4.13
 
 A patch release. Update the same way as before (`marshal update install`, then

@@ -25,7 +25,7 @@ func TestScopeRejectsEmptyResourceAndUnknownKind(t *testing.T) {
 }
 
 func TestCapabilityErrorsExposeStableSafeCodes(t *testing.T) {
-	err := NewError(CodeDenied, "capability denied")
+	err := ErrDenied
 	if err.Code != CodeDenied || err.Error() != "capability denied" {
 		t.Fatalf("error = %#v", err)
 	}

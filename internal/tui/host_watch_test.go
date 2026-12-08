@@ -210,6 +210,10 @@ func TestHostViewGoldens(t *testing.T) {
 			at := 0
 			for _, s := range order {
 				i := strings.Index(plain[at:], "\n"+s+" ")
+				if i < 0 {
+					// Section headings start one cell in, as the page's rows do.
+					i = strings.Index(plain[at:], "\n "+s+" ")
+				}
 				if i < 0 && !strings.Contains(plain[at:], "  "+s+" ") {
 					t.Errorf("section %s missing or out of order", s)
 					continue

@@ -20,7 +20,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 )
 
@@ -255,51 +254,4 @@ func Compare(binding Binding, observed Evidence, observedRoot string) Comparison
 	comparison.Verdict = VerdictUnverifiable
 	comparison.Reason = "This project's identity could not be confirmed."
 	return comparison
-}
-
-// NormalizeRemote canonicalizes a remote URL so that the same repository
-// reached over SSH and HTTPS, with or without a .git suffix or trailing slash,
-// compares equal.
-//
-// Normalization is presentational only. Because the remote does not feed the
-// ID derivation, an imperfect normalization cannot merge two projects'
-// identities; at worst it weakens a corroborating signal.
-func NormalizeRemote(remote string) string {
-	value := strings.TrimSpace(remote)
-	if value == "" {
-		return ""
-	}
-	value = strings.TrimSuffix(value, "/")
-	value = strings.TrimSuffix(value, ".git")
-
-	// Strip the scheme first, so that a userinfo prefix is handled the same
-	// way whether or not a scheme was present. Doing this after the userinfo
-	// step would leave "ssh://git@host/..." carrying its user.
-	for _, scheme := range []string{"https://", "http://", "ssh://", "git://"} {
-		value = strings.TrimPrefix(value, scheme)
-	}
-	// git@host:owner/repo → host/owner/repo
-	if at := strings.Index(value, "@"); at >= 0 && !strings.Contains(value[:at], "/") {
-		value = value[at+1:]
-		value = strings.Replace(value, ":", "/", 1)
-	}
-	return strings.ToLower(value)
-}
-
-// RelatedTo reports whether two identities share upstream provenance through
-// their remotes.
-//
-// Sharing a remote makes two checkouts *related*, not the same: a fork and its
-// upstream are distinct project contexts even while they point at the same
-// URL, and each keeps its own memory and evidence unless a user deliberately
-// links them. This function exists so that relationship can be shown, never so
-// it can be used to merge state.
-func RelatedTo(a, b Evidence) bool {
-	left, right := NormalizeRemote(a.RemoteURL), NormalizeRemote(b.RemoteURL)
-	return left != "" && left == right
-}
-
-// SortIDs orders identities for stable presentation.
-func SortIDs(ids []ID) {
-	sort.Slice(ids, func(a, b int) bool { return ids[a] < ids[b] })
 }

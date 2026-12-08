@@ -321,13 +321,6 @@ func symbolFinding(anchor, file, symbol, text string, exists, readable bool) *Fi
 	return nil
 }
 
-// AnchorLine is the line a symbol anchor points at in the text of its file
-// today, or 0 when the file does not declare the symbol.
-func AnchorLine(file, symbol, text string) int {
-	decls, _ := Symbols(file, text)
-	return decls[symbol]
-}
-
 var quotedPath = regexp.MustCompile("`([^`\\s]+)`")
 
 var quotedPathShape = regexp.MustCompile(`^[A-Za-z0-9_.@-][A-Za-z0-9_.@/*#:$-]*$`)

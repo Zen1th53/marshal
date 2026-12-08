@@ -73,13 +73,3 @@ func writeFileAtomic(path string, data []byte) error {
 func WriteReportFile(path string, data []byte) error {
 	return writeFileAtomic(path, data)
 }
-
-// DefaultReportPath is where `marshal report` saves report id when no
-// --output is given.
-func DefaultReportPath(id string) (string, error) {
-	dir, err := Dir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "reports", "marshal-report-"+id+".md"), nil
-}

@@ -38,8 +38,6 @@ type MarshalCLI struct {
 	ProjectContext             func(context.Context, string, string) (string, error)
 	runtime                    *Runtime
 	service                    *MarshalService
-	Gate                       marshal.CapabilityGate
-	Settings                   marshal.Settings
 	requiredTurnPreparation    *requiredMarshalTurnPreparation
 	requiredTurnCapture        *requiredMarshalTurnCapture
 	requiredArchitectureTarget *requiredArchitectureTurnTarget
@@ -519,7 +517,7 @@ func (m *MarshalCLI) draft(ctx context.Context, goal, planningContext string) (M
 	if err != nil {
 		return MarshalDraft{}, err
 	}
-	mode := m.effectiveDraftPlanMode(ctx)
+	mode := draftPlanMode()
 	return m.materializeWithMode(proposal, "", 1, workers, mode)
 }
 func (m *MarshalCLI) Review(ctx context.Context, task marshal.Task, handin marshal.HandIn, control marshal.Control) (marshal.Review, error) {
@@ -708,14 +706,8 @@ func (s *MarshalService) DraftFromProposal(data []byte, provider string, manual 
 		ProjectID: string(s.CanonicalPlanProjectID()),
 		runtime:   s.runtime,
 		service:   s,
-		Gate:      s.EffectiveGate(),
 	}
-	if s != nil && s.Store != nil && s.ProjectID != "" {
-		if settings, err := s.Store.GetMarshalSettings(context.Background(), s.ProjectID); err == nil {
-			m.Settings = settings.Value
-		}
-	}
-	mode := m.effectiveDraftPlanMode(context.Background())
+	mode := draftPlanMode()
 	return m.materializeWithMode(proposal, "", 1, m.availableWorkers(), mode)
 }
 
@@ -745,34 +737,13 @@ func (m *MarshalCLI) assignableWorkers() []string {
 	return out
 }
 
-func (m *MarshalCLI) effectiveDraftPlanMode(ctx context.Context) plan.Mode {
-	if m == nil {
-		return plan.ModeStandard
+// New plans use isolated task lanes in the default edition. Approved plans
+// preserve their recorded layout, which is part of their approval scope.
+func draftPlanMode() plan.Mode {
+	if isExtremeBuild {
+		return plan.ModeUltra
 	}
-	settings := m.Settings
-	if m.service != nil && m.service.Store != nil && m.service.ProjectID != "" {
-		if rec, err := m.service.Store.GetMarshalSettings(ctx, m.service.ProjectID); err == nil {
-			settings = rec.Value
-		}
-	} else if m.runtime != nil && m.runtime.store != nil {
-		if rec, err := m.runtime.store.GetMarshalSettings(ctx, m.runtime.ProjectID()); err == nil {
-			settings = rec.Value
-		}
-	}
-	var gate marshal.CapabilityGate
-	if m.service != nil && m.service.Gate != nil {
-		gate = m.service.EffectiveGate()
-	} else {
-		gate = m.Gate
-		if gate != nil {
-			if _, live := gate.(interface{ ExecutionEnabled() bool }); !live && m.runtime != nil && m.runtime.store != nil {
-				if s := m.runtime.Marshal(); s != nil {
-					gate = projectExecutionGate{CapabilityGate: gate, service: s}
-				}
-			}
-		}
-	}
-	return EffectiveDraftPlanMode(gate, settings)
+	return plan.ModeStandard
 }
 
 func (m *MarshalCLI) amendPlanMode(ctx context.Context, run marshal.Run) plan.Mode {
@@ -792,14 +763,11 @@ func (m *MarshalCLI) amendPlanMode(ctx context.Context, run marshal.Run) plan.Mo
 		}
 		return plan.ModeStandard
 	}
-	if run.Tier == marshal.Ultra && isExtremeBuild {
-		return plan.ModeUltra
-	}
-	return plan.ModeStandard
+	return draftPlanMode()
 }
 
 func (m *MarshalCLI) materialize(proposal marshalTaskProposal, planID string, version int64, workers []string) (MarshalDraft, error) {
-	return m.materializeWithMode(proposal, planID, version, workers, m.effectiveDraftPlanMode(context.Background()))
+	return m.materializeWithMode(proposal, planID, version, workers, draftPlanMode())
 }
 
 func (m *MarshalCLI) materializeWithMode(proposal marshalTaskProposal, planID string, version int64, workers []string, mode plan.Mode) (MarshalDraft, error) {

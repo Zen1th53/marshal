@@ -79,9 +79,6 @@ func (s *MarshalService) bindApprovedPlan(ctx context.Context, runID, planID str
 	if err := handoff.Validate(); err != nil {
 		return marshal.Run{}, err
 	}
-	if p.Mode == plan.ModeUltra && (s.Gate == nil || !s.Gate.Capability(marshal.CapabilityMarshal)) {
-		return marshal.Run{}, errors.New("ULTRA plan requires a current Marshal entitlement")
-	}
 	ordered, err := marshalOrderedPlanTasks(p.Tasks)
 	if err != nil {
 		return marshal.Run{}, err
@@ -152,7 +149,7 @@ func (s *MarshalService) bindApprovedPlan(ctx context.Context, runID, planID str
 	if err := validateRunDesignReview(run); err != nil {
 		return marshal.Run{}, err
 	}
-	bindPrivateProcess05Tier(&run, p)
+	bindPrivateProcess05Parallel(&run, p)
 	if err := continuePriorTaskLanes(ctx, s, &run, goal, planProjectID); err != nil {
 		return marshal.Run{}, err
 	}

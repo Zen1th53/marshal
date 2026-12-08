@@ -48,13 +48,13 @@ func TestLaunchesSurviveDeletedServerDirectory(t *testing.T) {
 	probe := func(name string) []string {
 		return []string{"/bin/sh", "-c", `pwd -P > "$0"; sleep 30`, filepath.Join(root, name)}
 	}
-	if err := NewSession(ctx, "second", root, "main", probe("session.out")); err != nil {
+	if err := NewOperatorSession(ctx, "second", root, "main", nil, probe("session.out")); err != nil {
 		t.Fatal(err)
 	}
 	if err := NewWindow(ctx, "second", "win", root, nil, probe("window.out")); err != nil {
 		t.Fatal(err)
 	}
-	if err := RespawnWindowIn(ctx, "first:0", root, probe("respawn.out")); err != nil {
+	if err := RespawnPaneIn(ctx, "first:0", root, probe("respawn.out")); err != nil {
 		t.Fatal(err)
 	}
 	if err := NewWindow(ctx, "second", "shell", root, nil, []string{`pwd -P > shell.out; sleep 30`}); err != nil {
@@ -89,7 +89,7 @@ func TestNewSessionStartsServerFromRoot(t *testing.T) {
 	}
 	SetBinaryPath(fake)
 	defer ResetBinaryPath()
-	if err := NewSession(context.Background(), "s", dir, "main", []string{"sleep", "1"}); err != nil {
+	if err := NewOperatorSession(context.Background(), "s", dir, "main", nil, []string{"sleep", "1"}); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(logFile)

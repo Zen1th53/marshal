@@ -124,9 +124,6 @@ func Summarize(checks []Check, options SummaryOptions) Assessment {
 	} {
 		available[capability] = true
 	}
-	// ULTRA is opt-in and evidence-bearing: it starts absent and is added only
-	// by a check that verified an entitlement, never by default.
-	available[CapUltra] = options.UltraEntitled
 
 	coreFailed := false
 	anyBlocking := false
@@ -204,12 +201,8 @@ type SummaryOptions struct {
 	FirstRun          bool
 	ProjectPath       string
 	RecoveryAvailable bool
-	// UltraEntitled must come from a verified entitlement. A caller passing
-	// true without one is asserting something Process 00 will refuse at the
-	// gate; startup does not grant ULTRA, it only reports it.
-	UltraEntitled bool
-	Now           time.Time
-	Duration      time.Duration
+	Now               time.Time
+	Duration          time.Duration
 }
 
 // UserSafe reports whether every check summary is fit to display, and returns

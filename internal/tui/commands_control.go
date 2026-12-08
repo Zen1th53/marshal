@@ -28,7 +28,7 @@ func (h *CommandHandler) handleStatus(ctx context.Context) (string, error) {
 
 func (w *Workspace) plainStatus() string {
 	w.mu.RLock()
-	state := w.liveStateLocked()
+	state := w.state
 	w.mu.RUnlock()
 	p := state.Marshal
 	var out strings.Builder

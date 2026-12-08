@@ -687,3 +687,10 @@ func (s *Store) Canaries(ctx context.Context, cycleID string) ([]optimization.Ca
 	}
 	return out, rows.Err()
 }
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}

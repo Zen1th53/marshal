@@ -13,7 +13,7 @@ type PaletteAction struct {
 	Category    string // e.g. "GOAL", "TEAM", "POLICY", "SYSTEM"
 	Title       string // e.g. "Edit Goal & Objectives"
 	Description string // e.g. "Modify active goal objective and constraints"
-	Command     string // e.g. "/goal edit"
+	Command     string // e.g. "/inspect task"
 	Shortcut    string // e.g. "g" or empty
 	Disabled    bool
 	Reason      string // reason if disabled
@@ -611,12 +611,11 @@ func (cp *CommandPalette) Render(width, height int) []string {
 			}
 		}
 		if more := cp.totalCount() - len(cp.filtered); more > 0 {
-			dash := cp.theme.BoxHoriz + cp.theme.BoxHoriz
 			dot := "·"
 			if !cp.theme.Unicode {
 				dot = "."
 			}
-			moreText := fmt.Sprintf("%s %d more %s type a word, e.g. \"retry\", \"budget\", \"telemetry\"", dash, more, dot)
+			moreText := Truncate(fmt.Sprintf("%d more %s type a word, e.g. \"retry\", \"budget\", \"telemetry\"", more, dot), max(1, boxWidth-5))
 			moreLine := "  " + cp.theme.Colorize(cp.theme.Muted, cp.padCell(moreText, max(1, boxWidth-5)))
 			lines = append(lines, fmt.Sprintf("%s %s%s",
 				cp.theme.BoxVert,
@@ -625,7 +624,7 @@ func (cp *CommandPalette) Render(width, height int) []string {
 			))
 		}
 	} else if len(cp.filtered) == 0 {
-		emptyMsg := "  (No matching actions)"
+		emptyMsg := "  " + cp.theme.Colorize(cp.theme.Muted, "no matching actions")
 		lines = append(lines, fmt.Sprintf("%s %s%s",
 			cp.theme.BoxVert,
 			cp.padCell(emptyMsg, boxWidth-3),

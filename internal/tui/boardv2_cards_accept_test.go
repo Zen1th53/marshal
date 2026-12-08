@@ -8,79 +8,61 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
 )
 
-// The architecture card offers the Accept here, and always shows the
+// The architecture card directs acceptance to the browser and shows the
 // review link as text, display or not: in tmux or over SSH the clipboard
 // may drop it.
-func TestArchitectureCardOffersAcceptAndShowsTheLink(t *testing.T) {
+func TestArchitectureCardOffersBrowserReviewAndShowsTheLink(t *testing.T) {
 	displaySeams(t, "darwin", nil)
 	w := architectureWorkspace(t)
 	waitCards(t, w, "the sketch", sketched)
 	withShownArchitecture(t, w)
+	if _, err := w.webBoardServer(); err != nil {
+		t.Fatal(err)
+	}
 	d := cardsFrame(w).Decision
-	if d == nil || d.Link != fixtureArchitectureLink {
+	if d == nil {
 		t.Fatalf("a desktop card hides the link: %+v", d)
 	}
-	if got := keyNames(d.Actions); !slices.Equal(got, []string{"⏎ accept here (Enter, then again a moment later)", "a open in browser", "c copy link", "k comment"}) {
+	assertArchitectureBoardTarget(t, d.Link, fixtureArchitectureLink)
+	if got := keyNames(d.Actions); !slices.Equal(got, []string{"a open in browser", "c copy link", "k comment"}) {
 		t.Fatalf("actions %q", got)
 	}
 	lines := strings.Join(decisionPaneLines(*d, false), "\n")
-	for _, want := range []string{"Review link: " + fixtureArchitectureLink, "Enter, then Enter again a moment later, accepts it here"} {
+	for _, want := range []string{"Review link: " + d.Link, "Open the review in your browser to accept the architecture."} {
 		if !strings.Contains(lines, want) {
 			t.Fatalf("pane misses %q:\n%s", want, lines)
 		}
 	}
 }
 
-// Enter twice on the architecture card runs the review's own Accept; one
-// Enter only arms it and another key cancels.
-func TestArchitectureCardEnterTwiceAccepts(t *testing.T) {
+func TestArchitectureCardEnterTwiceLeavesReviewPending(t *testing.T) {
 	displaySeams(t, "darwin", nil)
 	w := architectureWorkspace(t)
 	waitCards(t, w, "the sketch", sketched)
 	withShownArchitecture(t, w)
-	var accepted atomic.Int32
 	orig := architectureSessionAccept
 	t.Cleanup(func() { architectureSessionAccept = orig })
-	architectureSessionAccept = func(_ context.Context, s *app.ArchitectureReviewSession, _ *app.ArchitectureView) (json.RawMessage, error) {
-		if s.URL != fixtureArchitectureLink {
-			t.Errorf("accepted another review: %s", s.URL)
-		}
-		accepted.Add(1)
+	architectureSessionAccept = func(context.Context, *app.ArchitectureReviewSession, *app.ArchitectureView) (json.RawMessage, error) {
+		t.Error("terminal Enter reached the acceptance handler")
 		return nil, nil
 	}
-	enter := func() bool { return w.handleBoardKey(KeyEvent{Type: KeyEnter}) }
-
 	if !dvKey(w, 'o') || w.boardUI.decisionFocus != focusDecision {
 		t.Fatal("o did not focus the architecture card")
 	}
-	if !enter() || accepted.Load() != 0 || !strings.Contains(dvOutput(w), "Press Enter again") {
-		t.Fatalf("one Enter accepted or did not arm: %d %q", accepted.Load(), dvOutput(w))
-	}
-	dvKey(w, 'x')
-	if !strings.Contains(dvOutput(w), "Not accepted") || w.v2PlanArmed() != "" {
-		t.Fatalf("another key did not cancel: %q", dvOutput(w))
-	}
-	enter()
-	enter()
-	deadline := time.Now().Add(5 * time.Second)
-	for accepted.Load() == 0 && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if accepted.Load() != 1 {
-		t.Fatalf("Enter twice ran the Accept %d times", accepted.Load())
-	}
-	for !strings.Contains(dvOutput(w), "Architecture accepted") && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if !strings.Contains(dvOutput(w), "Architecture accepted") {
-		t.Fatalf("answer %q", dvOutput(w))
+	at := time.Now()
+	for _, when := range []time.Time{at, at.Add(2 * confirmPause)} {
+		ev := KeyEvent{Type: KeyEnter, At: when}
+		w.countKey(ev)
+		w.handleBoardKey(ev)
+		if w.v2PlanArmed() != "" || !strings.Contains(dvOutput(w), "in the browser") {
+			t.Fatalf("Enter armed %q, answer %q", w.v2PlanArmed(), dvOutput(w))
+		}
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -18,15 +19,18 @@ import (
 // The whole way of an architecture and of its revision through the Board,
 // with nothing replaced: the Marshal submits the project contract, the
 // owner presses o, the card prepares the review of exactly that contract,
-// Enter and Enter accept it, and the store holds it as the accepted one.
+// the browser accepts it, and the store holds it as the accepted one.
 // The revision arrives while the review of the first is still open, as it
 // did in the live trial, and is accepted the same way.
-func TestBoardAcceptsAnArchitectureAndItsRevisionOnTheirOwnReviews(t *testing.T) {
+func TestBrowserAcceptsAnArchitectureAndItsRevisionOnTheirOwnReviews(t *testing.T) {
 	w, _, cfg := liveMCPFixture(t)
 	child := memoryChild(t, w.runtime.ProjectRoot(), &cfg)
 	w.theme = NewTheme(ThemeNoColor, true, false)
 	w.screen = NewScreen(NewTerminal(strings.NewReader(""), &strings.Builder{}))
 	w.homeBoard = true
+	if _, err := w.webBoardServer(); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { v2Cards.Delete(w) })
 	m := w.marshalSession()
 	m.mu.Lock()
@@ -59,9 +63,12 @@ func TestBoardAcceptsAnArchitectureAndItsRevisionOnTheirOwnReviews(t *testing.T)
 			t.Fatalf("o did not open the card of %s: %q", rev, dvOutput(w))
 		}
 		pane := waitBoardPane(t, w, "the ready card of "+rev, func(p string) bool { return strings.Contains(p, paneReady) })
-		neverBoth(t, pane)
+		assertBrowserOnlyArchitecture(t, pane)
 		if !strings.Contains(pane, rev) {
 			t.Fatalf("the ready card is not the card of %s:\n%s", rev, pane)
+		}
+		if !strings.Contains(pane, "#architecture") || strings.Contains(pane, "token=") {
+			t.Fatalf("the ready card does not show a Board link:\n%s", pane)
 		}
 		m.mu.Lock()
 		live := m.architecture
@@ -70,7 +77,10 @@ func TestBoardAcceptsAnArchitectureAndItsRevisionOnTheirOwnReviews(t *testing.T)
 			t.Fatalf("the review behind the card of %s was built from another contract: %+v", rev, live)
 		}
 		_ = os.Remove(inboxPath(w.runtime.ProjectRoot(), "marshal"))
-		boardEnterTwice(t, w)
+		status, result := submitBrowserArchitectureAccept(t, live.URL)
+		if status != http.StatusOK || string(result["approved"]) != "true" {
+			t.Fatalf("browser approval of %s: status %d, result %v", rev, status, result)
+		}
 		want := fmt.Sprintf("contract_id=wordcount-architecture; revision=%d; digest=%s", revision, digest)
 		var inbox string
 		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline) && !strings.Contains(inbox, want); time.Sleep(20 * time.Millisecond) {
@@ -78,7 +88,7 @@ func TestBoardAcceptsAnArchitectureAndItsRevisionOnTheirOwnReviews(t *testing.T)
 			inbox = string(raw)
 		}
 		if !strings.Contains(inbox, want) {
-			t.Fatalf("Enter, Enter on the card of %s accepted nothing: answer %q, inbox %q", rev, dvOutput(w), inbox)
+			t.Fatalf("the browser review of %s accepted nothing: answer %q, inbox %q", rev, dvOutput(w), inbox)
 		}
 		authorizeTestMemory(t, w, cfg, true) // routed: the owner's Accept applies it
 		var receipt projectContractMCPReceipt
@@ -87,7 +97,7 @@ func TestBoardAcceptsAnArchitectureAndItsRevisionOnTheirOwnReviews(t *testing.T)
 		}
 		current, err := w.store.ReadAcceptedProjectContract(t.Context(), w.runtime.ProjectContractBinding())
 		if err != nil || !receipt.Accepted || !receipt.Current || current.Digest != digest || current.Contract.Revision != revision {
-			t.Fatalf("%s is not the accepted architecture after the Board's Accept: %+v %+v %v", rev, receipt, current, err)
+			t.Fatalf("%s is not the accepted architecture after the browser's Accept: %+v %+v %v", rev, receipt, current, err)
 		}
 		w.closeDecisionFocus()
 		return current

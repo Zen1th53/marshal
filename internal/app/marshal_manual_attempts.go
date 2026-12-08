@@ -1,0 +1,279 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/marshal/driver"
+	"github.com/Zen1th53/marshal/internal/model"
+)
+
+var errManualAttemptStopped = errors.New("stopped by owner")
+
+type manualAttemptRequestKey struct{}
+type activeManualAttemptKey struct{}
+type manualAttemptObserverKey struct{}
+type manualBuildWallKey struct{}
+
+// manualBuildWall tracks preparation and worker time under the run writer's lock.
+type manualBuildWall struct {
+	started, ended time.Time
+	exhausted      string
+	recorded       bool
+}
+
+func manualBuildWallOf(ctx context.Context) *manualBuildWall {
+	wall, _ := ctx.Value(manualBuildWallKey{}).(*manualBuildWall)
+	return wall
+}
+
+func (w *manualBuildWall) elapsed() time.Duration {
+	end := w.ended
+	if end.IsZero() {
+		end = time.Now()
+	}
+	return max(0, end.Sub(w.started))
+}
+
+func WithManualAttemptRequest(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, manualAttemptRequestKey{}, id)
+}
+
+func WithManualAttemptObserver(ctx context.Context, notify func()) context.Context {
+	return context.WithValue(ctx, manualAttemptObserverKey{}, notify)
+}
+
+type liveManualAttempt struct {
+	runID  string
+	ctx    context.Context
+	cancel context.CancelCauseFunc
+}
+
+type manualAttemptRegistry struct {
+	mu   sync.Mutex
+	live map[string]liveManualAttempt
+}
+
+func (r *Runtime) startManualAttempt(ctx context.Context, runID, task, stage string, deadline time.Time) (context.Context, marshal.ManualAttempt, func() error, error) {
+	id, _ := ctx.Value(manualAttemptRequestKey{}).(string)
+	if id == "" {
+		var err error
+		id, err = model.NewID("manual-attempt-")
+		if err != nil {
+			return nil, marshal.ManualAttempt{}, nil, err
+		}
+	}
+	now := time.Now().UTC()
+	phase := map[string]string{
+		"build": "starting worker", "review": "reviewing hand-in", "merge": "integrating hand-in",
+		"check": "checking integration", "close": "delivering run",
+	}[stage]
+	a := marshal.ManualAttempt{RequestID: id, RunID: runID, TaskID: task, Stage: stage, Phase: phase, Started: now, Deadline: deadline.UTC()}
+	if deadline, ok := ctx.Deadline(); ok && deadline.Before(a.Deadline) {
+		a.Deadline = deadline.UTC()
+	}
+	deadlineCtx, release := context.WithDeadline(ctx, a.Deadline)
+	attemptCtx, cancel := context.WithCancelCause(deadlineCtx)
+	reg := &r.manualAttempts
+	reg.mu.Lock()
+	err := r.store.StartManualAttempt(ctx, r.ProjectID(), a)
+	if err == nil {
+		if reg.live == nil {
+			reg.live = make(map[string]liveManualAttempt)
+		}
+		reg.live[id] = liveManualAttempt{runID, attemptCtx, cancel}
+	}
+	reg.mu.Unlock()
+	if err != nil {
+		cancel(nil)
+		release()
+		return nil, marshal.ManualAttempt{}, nil, err
+	}
+	if notify, _ := ctx.Value(manualAttemptObserverKey{}).(func()); notify != nil {
+		notify()
+	}
+	return context.WithValue(attemptCtx, activeManualAttemptKey{}, id), a, func() error {
+		reg.mu.Lock()
+		delete(reg.live, id)
+		cause := context.Cause(attemptCtx)
+		reg.mu.Unlock()
+		cancel(nil)
+		release()
+		return cause
+	}, nil
+}
+
+func (reg *manualAttemptRegistry) requestForRun(runID string) string {
+	reg.mu.Lock()
+	defer reg.mu.Unlock()
+	for request, a := range reg.live {
+		if a.runID == runID {
+			return request
+		}
+	}
+	return ""
+}
+
+// StopManualAttempt cancels only the request named by the Board.
+func (r *Runtime) StopManualAttempt(ctx context.Context, runID, request string) (bool, error) {
+	if err := r.requireLifecycleOwner(); err != nil {
+		return false, err
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	reg := &r.manualAttempts
+	reg.mu.Lock()
+	defer reg.mu.Unlock()
+	if a, ok := reg.live[request]; ok && a.runID == runID && a.ctx.Err() == nil {
+		a.cancel(errManualAttemptStopped)
+		return true, nil
+	}
+	return false, nil
+}
+
+func (r *Runtime) finishManualAttempt(ctx context.Context, s *MarshalService, a marshal.ManualAttempt, cause, stageErr error, outcome string) error {
+	switch {
+	case errors.Is(cause, errManualAttemptStopped):
+		outcome = cause.Error()
+	case errors.Is(cause, context.DeadlineExceeded) || errors.Is(stageErr, ErrMarshalTurnTimeout) || errors.Is(stageErr, context.DeadlineExceeded):
+		outcome = "timed out"
+	case cause != nil:
+		outcome = "interrupted"
+	case stageErr != nil:
+		outcome = "failed"
+	case outcome == "":
+		outcome = "completed"
+	}
+	ctx = context.WithoutCancel(ctx)
+	interrupted := outcome == "stopped by owner" || outcome == "timed out" || outcome == "interrupted"
+	var chargeErr, recoveryErr error
+	if wall := manualBuildWallOf(ctx); wall != nil && !wall.started.IsZero() && !wall.recorded {
+		phase, charge := "dispatch_wall", zeroMarshalCharge()
+		if interrupted {
+			phase, charge = "dispatch_interrupted", marshal.Charge{}
+		}
+		charge.WallTime = wall.elapsed()
+		chargeErr = s.recordMarshalCharge(ctx, a.RunID, a.TaskID, phase, charge)
+	}
+	if interrupted {
+		recoveryErr = s.recoverManualAttempt(ctx, a)
+	}
+	saveErr := r.store.FinishManualAttempt(ctx, r.ProjectID(), a.RequestID, outcome, time.Now())
+	if cause != nil {
+		stageErr = fmt.Errorf("Manual %s %s: %w", a.Stage, outcome, errors.Join(cause, stageErr))
+	} else if a.Stage == "build" && outcome == "timed out" {
+		stageErr = fmt.Errorf("Manual build timed out: %w", stageErr)
+	}
+	if chargeErr != nil || recoveryErr != nil || saveErr != nil {
+		return errors.Join(stageErr, chargeErr, recoveryErr, saveErr)
+	}
+	return stageErr
+}
+
+// recoverManualAttempt follows the lifecycle journal before changing any
+// task state. A published commit or recorded hand-in wins over a retry.
+func (s *MarshalService) recoverManualAttempt(ctx context.Context, a marshal.ManualAttempt) error {
+	run, rev, err := s.load(ctx, a.RunID)
+	if err != nil {
+		return err
+	}
+	if op := run.Operation; op != nil && (op.TaskID == a.TaskID || a.Stage == "merge" && op.TaskID == "") {
+		if request, _ := op.Event.Data["manual_request_id"].(string); request != "" && request != a.RequestID {
+			return nil
+		}
+		if a.Stage == "build" && op.Kind == "hand-in" && op.HandIn == nil {
+			// No hand-in was staged. Keep the checkout instead of treating
+			// its HEAD as a result in ordinary lifecycle recovery.
+			if err := s.abandonOperationBecause(ctx, a.RunID, op, "Manual build interrupted before hand-in"); err != nil {
+				return err
+			}
+			run, rev, err = s.load(ctx, a.RunID)
+		} else {
+			run, rev, err = s.recoverOperation(context.WithValue(ctx, activeManualAttemptKey{}, a.RequestID), a.RunID, run, rev)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if a.Stage != "build" || run.Operation != nil {
+		return nil
+	}
+	i := taskIndex(run, a.TaskID)
+	if i < 0 || run.Tasks[i].State != marshal.Dispatched {
+		return nil
+	}
+	t := &run.Tasks[i]
+	if t.LaunchKey != "" && s.LaunchSupervisor != nil {
+		disp, err := s.LaunchSupervisor.Inspect(t.LaunchKey)
+		if err != nil {
+			return err
+		}
+		if disp != driver.LaunchExited && disp != driver.LaunchAbsent {
+			// Existing launch recovery owns ambiguous or live workers.
+			return nil
+		}
+		run, rev, err = s.reconcileWorkerSlots(ctx, a.RunID, run, rev, false)
+		if err != nil {
+			return err
+		}
+		t = &run.Tasks[i]
+	}
+	if !marshal.ManualSafeguardsOptional && t.Mode == marshal.Governed && s.runtime != nil {
+		parts, err := s.runtime.process05Runs(ctx, run)
+		if err != nil {
+			return err
+		}
+		if len(parts) > 0 {
+			if err := s.runtime.Execution().Engine().SettleInterruptedManualTask(ctx, parts[0].RunID, a.TaskID, a.RequestID); err != nil {
+				return err
+			}
+		}
+	}
+	// Leave the old branch and checkout reachable, including uncommitted
+	// edits. A new explicit build gets its own branch and evidence attempt.
+	if err := marshal.SetTaskState(t, marshal.Queued); err != nil {
+		return err
+	}
+	t.Branch = marshalTaskBranch(a.RunID, a.TaskID, rev+1)
+	t.ResultCommit, t.FailedAttemptCommit, t.LaunchKey = "", "", ""
+	t.EvidenceAttemptBase++
+	return s.save(ctx, a.RunID, run, rev)
+}
+
+func (s *MarshalService) recoverManualAttempts(ctx context.Context) error {
+	attempts, err := s.Store.ManualAttempts(ctx, s.ProjectID, "")
+	if err != nil {
+		return err
+	}
+	for _, a := range attempts {
+		if err := s.recoverManualAttempt(ctx, a); err != nil {
+			// A retained intent still needs the normal lifecycle recovery
+			// path, which records the problem on the run.
+			run, _, readErr := s.load(ctx, a.RunID)
+			if readErr != nil || run.Operation == nil {
+				return errors.Join(err, readErr)
+			}
+		}
+		if err := s.Store.FinishManualAttempt(ctx, s.ProjectID, a.RequestID, "interrupted", time.Now()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func manualAttemptStage(stage string) string {
+	switch strings.TrimSuffix(stage, ".skip-tests") {
+	case "build":
+		return "build"
+	case "review", "merge", "check", "close":
+		return stage
+	default:
+		return ""
+	}
+}

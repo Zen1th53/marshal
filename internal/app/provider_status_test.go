@@ -179,7 +179,7 @@ func TestProviderStatusProbeHook(t *testing.T) {
 	t.Setenv("PATH", bin)
 	t.Setenv("MARSHAL_PROVIDER_PATH_ONLY", "1")
 
-	restore := SetAuthProbeHookForTest(func(ctx context.Context, provider, binary string) (ProviderAuthObservation, bool) {
+	restore := setAuthProbeHook(func(ctx context.Context, provider, binary string) (ProviderAuthObservation, bool) {
 		if provider == "codex" {
 			return ProviderAuthObservation{
 				Provider:   "codex",
@@ -203,5 +203,18 @@ func TestProviderStatusProbeHook(t *testing.T) {
 	}
 	if detail.Auth.Source != "test-hook" {
 		t.Fatalf("expected test-hook source, got %s", detail.Auth.Source)
+	}
+}
+
+// setAuthProbeHook overrides the low-level provider auth probe.
+func setAuthProbeHook(fn func(ctx context.Context, provider, binary string) (ProviderAuthObservation, bool)) func() {
+	authProbeHookMu.Lock()
+	prev := customAuthProbeHook
+	customAuthProbeHook = fn
+	authProbeHookMu.Unlock()
+	return func() {
+		authProbeHookMu.Lock()
+		customAuthProbeHook = prev
+		authProbeHookMu.Unlock()
 	}
 }

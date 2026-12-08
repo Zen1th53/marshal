@@ -119,7 +119,7 @@ func TestLiveBoardVitalsUsesCachedProviderStatus(t *testing.T) {
 	w.prov.mu.Unlock()
 	v := boardVisual{theme: NewTheme(ThemeNoColor, true, false), now: now}
 	w.mu.RLock()
-	state := w.liveStateLocked()
+	state := w.state
 	w.mu.RUnlock()
 	w.fillVitals(&v, state)
 	if v.health["codex"] != "ready" || v.health["claude"] != "re-verify" || v.health["agy"] != "limit" {

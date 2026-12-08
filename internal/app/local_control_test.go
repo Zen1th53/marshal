@@ -211,7 +211,6 @@ func TestLocalControlCanonicalBoundGoal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	intake = goalintake.Approve(intake)
 	g := planGoal()
 	g.ID, g.SessionID, g.ProjectID = "GOAL-bound-local", intake.SessionID, string(intake.ProjectID)
 	g.OriginalRequest, g.RequestDigest, g.ConstitutionVersion = intake.OriginalRequest, intake.RequestDigest, intake.Version.String()

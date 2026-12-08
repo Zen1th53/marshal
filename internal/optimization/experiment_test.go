@@ -18,14 +18,3 @@ func TestExperimentResultIsTamperEvident(t *testing.T) {
 		t.Fatalf("tampered result error=%v, want ErrTampered", err)
 	}
 }
-
-func TestQuarantineInvalidatesPriorExperimentSeal(t *testing.T) {
-	r, err := NewExperimentResult(ExperimentResult{ID: "result-1", TaskID: "task-1", Outcome: StatusPass}, cfNow())
-	if err != nil {
-		t.Fatal(err)
-	}
-	q := Quarantine(r, CauseFlakyVerifier)
-	if err := q.Verify(); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("unsealed quarantine error=%v, want ErrInvalid", err)
-	}
-}

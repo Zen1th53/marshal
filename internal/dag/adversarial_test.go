@@ -22,8 +22,9 @@ func TestTaskAndRequestIdentifiersRejectControlAndOversizedInput(t *testing.T) {
 func TestUnknownDAGErrorHasSafeFallbackAndReason(t *testing.T) {
 	const marker = "MARSHAL_TEST_SECRET_T29_A01_UNKNOWN"
 	err := NewError(Code("UNKNOWN"), errors.New(marker))
-	if ReasonCode(err) != Code("UNKNOWN") {
-		t.Fatalf("ReasonCode = %q, want UNKNOWN", ReasonCode(err))
+	var coded *Error
+	if !errors.As(err, &coded) || coded.Code != Code("UNKNOWN") {
+		t.Fatalf("unexpected error code: %v", err)
 	}
 	if err.Error() != "dag operation failed" || strings.Contains(err.Error(), marker) {
 		t.Fatalf("unsafe unknown error message: %q", err.Error())

@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/Zen1th53/marshal/internal/statepath"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -24,13 +24,13 @@ import (
 	"github.com/Zen1th53/marshal/internal/opencodecli"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/projectknowledge"
+	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/verification"
 	"github.com/Zen1th53/marshal/internal/worker"
 	"github.com/Zen1th53/marshal/internal/worktree"
 )
 
 type MarshalDispatch struct {
-	Tier     marshal.Tier
 	Driver   driver.Driver
 	Handle   *driver.Handle
 	TaskID   string
@@ -39,18 +39,30 @@ type MarshalDispatch struct {
 }
 
 func (s *MarshalService) Dispatch(ctx context.Context, runID, taskID, brief string) (MarshalDispatch, error) {
-	gate, release := reserveExecution(s.Gate)
-	ctx = context.WithValue(ctx, admissionGateKey{}, gate)
-	release()
 	return s.dispatchWithBrief(ctx, runID, taskID, brief, nil)
 }
 
-func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, brief string, builder MarshalBrief) (dispatch MarshalDispatch, retErr error) {
+func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, brief string, builder MarshalBrief, rebuildActor ...string) (dispatch MarshalDispatch, retErr error) {
+	rebuildBy := ""
+	if len(rebuildActor) > 0 {
+		rebuildBy = rebuildActor[0]
+	}
 	run, rev, err := s.load(ctx, runID)
 	if err != nil {
 		return MarshalDispatch{}, err
 	}
-	if s.RequireArchitectureAcceptance != nil && !standaloneManualRun(run) {
+	manualWall := manualBuildWallOf(ctx)
+	if manualWall != nil && manualWall.exhausted != "" {
+		switch run.State {
+		case marshal.Approved, marshal.Dispatching, marshal.Reviewing, marshal.Merging:
+			return MarshalDispatch{}, s.refuseDispatchBudget(ctx, runID, run, rev, rebuildBy != "", manualWall.exhausted)
+		case marshal.AwaitingUser:
+			return MarshalDispatch{}, marshalPauseError(run)
+		default:
+			return MarshalDispatch{}, fmt.Errorf("dispatch refused at budget boundary: %s", manualWall.exhausted)
+		}
+	}
+	if s.RequireArchitectureAcceptance != nil && !standaloneManualRun(run) && !s.defersArchitecture(ctx, run) {
 		if err := s.RequireArchitectureAcceptance(ctx); err != nil {
 			return MarshalDispatch{}, err
 		}
@@ -92,6 +104,9 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		}
 	}
 	if run.State != marshal.Approved && run.State != marshal.Dispatching && run.State != marshal.Reviewing && run.State != marshal.Merging {
+		if manualWall != nil && run.Pause != nil && run.Pause.Code == marshal.CodeBudget {
+			return MarshalDispatch{}, marshalPauseError(run)
+		}
 		return MarshalDispatch{}, errors.New("dispatch is paused")
 	}
 	if err := s.executionAdmission(ctx, runID, taskID, run); err != nil {
@@ -100,6 +115,23 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	i := taskIndex(run, taskID)
 	if i < 0 {
 		return MarshalDispatch{}, model.ErrNotFound
+	}
+	handedIn := run
+	ownerRebuild := rebuildBy != ""
+	if ownerRebuild {
+		if run.Tasks[i].State != marshal.HandedIn {
+			return MarshalDispatch{}, errors.New("task no longer has a hand-in to rebuild")
+		}
+		// Admit the prospective return without changing the stored hand-in.
+		run.Tasks = slices.Clone(run.Tasks)
+		run.Tasks[i].ReturnsByAgent = maps.Clone(run.Tasks[i].ReturnsByAgent)
+		if err := applyOwnerRebuildReturn(&run.Tasks[i]); err != nil {
+			return MarshalDispatch{}, err
+		}
+		if run.CloseAuthorization != nil {
+			auth := *run.CloseAuthorization
+			run.CloseAuthorization = &auth
+		}
 	}
 	t := &run.Tasks[i]
 	skipChecks := skipManualChecks(ctx, run)
@@ -133,26 +165,28 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	if err := s.admitPriorResult(ctx, runID, run, *t); err != nil {
 		return MarshalDispatch{}, err
 	}
-	rev, err = s.admitProviderDispatch(ctx, runID, &run, rev, i, brief)
+	var commitFailover func(int64) (int64, error)
+	if ownerRebuild {
+		commitFailover, err = s.prepareProviderDispatch(ctx, runID, &run, i, brief)
+	} else {
+		rev, err = s.admitProviderDispatch(ctx, runID, &run, rev, i, brief)
+	}
 	if err != nil {
 		return MarshalDispatch{}, err
 	}
-	if err = s.executionAdmission(ctx, runID, taskID, run); err != nil {
-		return MarshalDispatch{}, err
+	if commitFailover == nil {
+		if err := s.executionAdmission(ctx, runID, taskID, run); err != nil {
+			return MarshalDispatch{}, err
+		}
 	}
 	taskUsage, planUsage, err := s.marshalUsage(ctx, runID, taskID)
 	if err != nil {
 		return MarshalDispatch{}, err
 	}
 	if blocked, reason := budgetBlocksDispatch(run.Budget, taskUsage, planUsage); blocked {
-		pauseMarshal(&run, marshal.Pause{Reason: "budget boundary: " + reason, Resolutions: []string{"start a new run with updated budget settings; settings do not change this run"}, Code: marshal.CodeBudget, Action: marshal.PauseResume})
-		if err := s.save(ctx, runID, run, rev); err != nil {
-			return MarshalDispatch{}, err
-		}
-		return MarshalDispatch{}, fmt.Errorf("dispatch paused at budget boundary: %s", reason)
+		return MarshalDispatch{}, s.refuseDispatchBudget(ctx, runID, run, rev, ownerRebuild, reason)
 	}
-	policy := marshal.TierPolicy(s.admissionGate(ctx), run.Settings)
-	if err := checkDispatchAdmission(s.admissionGate(ctx), run, *t, i); err != nil {
+	if err := checkDispatchAdmission(run, *t, i); err != nil {
 		return MarshalDispatch{}, err
 	}
 	undoRecovery, err := s.reserveRecoveryStart(ctx, run, *t)
@@ -181,12 +215,38 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	if d.Mode() != t.Mode {
 		return MarshalDispatch{}, fmt.Errorf("worker %s has %s driver, task requires %s", t.Worker, d.Mode(), t.Mode)
 	}
-	if err := s.refuseDispatchWithoutGitIdentity(ctx, runID, run, rev, *t); err != nil {
+	if err := s.refuseDispatchWithoutGitIdentity(ctx, runID, run, rev, *t, ownerRebuild); err != nil {
 		return MarshalDispatch{}, err
 	}
 	approvedPlan, err := s.Store.GetPlan(ctx, run.PlanID, run.PlanVersion)
 	if err != nil {
 		return MarshalDispatch{}, err
+	}
+	if ownerRebuild {
+		// The rebuild has passed admission for the selected driver. Record
+		// the return history that the worker brief will quote.
+		old := handedIn.Tasks[i]
+		attempt := 1 + old.EvidenceAttemptBase + taskReturns(old)
+		review := marshal.Review{Reviewer: rebuildBy, Verdict: marshal.VerdictReturn, Reasons: []string{"the owner ordered another build"}}
+		if stored, err := s.Store.GetMarshalReview(ctx, runID, taskID, attempt); err == nil && stored.Value.Reviewer == s.Reviewer {
+			review = stored.Value
+		} else if err != nil && !errors.Is(err, model.ErrNotFound) {
+			return MarshalDispatch{}, err
+		}
+		if _, err := s.finishMarshalReturn(ctx, runID, handedIn, rev, i, review, map[string]any{"returned_by": rebuildBy, "owner_rebuild": true}); err != nil {
+			return MarshalDispatch{}, err
+		}
+		rev++
+		if commitFailover != nil {
+			rev, err = commitFailover(rev)
+			if err != nil {
+				return MarshalDispatch{}, err
+			}
+			// The gate observes the reassigned worker from the stored run.
+			if err := s.executionAdmission(ctx, runID, taskID, run); err != nil {
+				return MarshalDispatch{}, err
+			}
+		}
 	}
 	modelName := ""
 	if route, ok := approvedPlan.Routes[t.PlanTaskID]; ok && marshalHarnessName(route.Provider) == marshalHarnessName(t.Worker) {
@@ -227,7 +287,6 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	if err := marshal.SetTaskState(&next.Tasks[i], marshal.Dispatched); err != nil {
 		return dispatch, err
 	}
-	next.Tasks[i].ExecutionTier = policy.Tier
 	if s.LaunchSupervisor != nil && !s.supervisesLaunch(d) {
 		// A driver that cannot hold its worker launches directly, unslotted.
 		t.LaunchKey = ""
@@ -243,22 +302,17 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		}
 		next.Tasks[i].LaunchKey = t.LaunchKey
 	}
-	t.ExecutionTier = policy.Tier
 	finishProviderFailoverDispatch(&next.Tasks[i])
 	if fresh {
 		next.Tasks[i].ResultCommit = ""
 		next.Tasks[i].FailedAttemptCommit = ""
 	}
 	next.State = marshal.Dispatching
-	if next.Tier != marshal.Ultra {
-		next.Tier = policy.Tier
-	}
 	briefSum := sha256.Sum256([]byte(brief))
 	launchPin := cloneLaunchBasePin(&pin)
 	launchPin.ProcessStarted = false
 	opDir := filepath.Join(s.Worktrees, taskArtifactID(runID, *t))
 	eventData := map[string]any{
-		"tier":                 string(policy.Tier),
 		"worker":               t.Worker,
 		"brief":                brief,
 		"brief_sha256":         hex.EncodeToString(briefSum[:]),
@@ -323,16 +377,14 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	request := model.WorktreeRequest{TaskID: taskArtifactID(runID, *t), Branch: t.Branch, BaseCommit: t.BaseCommit}
 	var tree model.Worktree
 	if t.ResultCommit != "" || t.FailedAttemptCommit != "" {
-		request.BaseCommit = t.ResultCommit
-		if t.FailedAttemptCommit != "" {
-			request.BaseCommit = t.FailedAttemptCommit
-		}
+		prior := firstNonEmpty(t.FailedAttemptCommit, t.ResultCommit)
+		request.BaseCommit = prior
 		tree, err = wt.Resume(ctx, request)
-		// Recovery may have stopped after preserving and resetting the failed
-		// attempt, but before committing the launch operation.
-		if err != nil && fresh && t.FailedAttemptCommit != "" {
+		// A refusal after resetting a Manual rebuild can leave the earlier
+		// hand-in under its returned ref with the branch already at the new base.
+		if err != nil && fresh && (t.FailedAttemptCommit != "" || standaloneManualRun(run)) {
 			ref := returnedTaskRef(runID, *t)
-			if saved, refErr := gitMarshal(ctx, s.Repository, "rev-parse", "--verify", ref); refErr == nil && saved == t.FailedAttemptCommit {
+			if saved, refErr := gitMarshal(ctx, s.Repository, "rev-parse", "--verify", ref); refErr == nil && saved == prior {
 				request.BaseCommit = t.BaseCommit
 				tree, err = wt.Resume(ctx, request)
 			}
@@ -349,6 +401,9 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		tree, err = wt.Prepare(ctx, request)
 	}
 	if err != nil {
+		if manualWall != nil && ctx.Err() != nil {
+			return MarshalDispatch{}, errors.Join(ctx.Err(), err)
+		}
 		if t.FailedAttemptCommit != "" {
 			retained, retainedRev, loadErr := s.load(context.WithoutCancel(ctx), runID)
 			if loadErr == nil {
@@ -386,13 +441,15 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	}
 	dispatchCtx := ctx
 	deadline := time.Time{}
-	if remaining := wallBudgetRemaining(run.Budget, taskUsage, planUsage); remaining > 0 {
+	if manualWall != nil {
+		deadline, _ = ctx.Deadline()
+	} else if remaining := wallBudgetRemaining(run.Budget, taskUsage, planUsage); remaining > 0 {
 		deadline = time.Now().Add(remaining)
 		var cancel context.CancelFunc
 		dispatchCtx, cancel = context.WithDeadline(ctx, deadline)
 		_ = cancel
 	}
-	if s.RequireArchitectureAcceptance != nil && !standaloneManualRun(run) {
+	if s.RequireArchitectureAcceptance != nil && !standaloneManualRun(run) && !s.defersArchitecture(ctx, run) {
 		if err := s.RequireArchitectureAcceptance(ctx); err != nil {
 			return MarshalDispatch{}, err
 		}
@@ -411,6 +468,9 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 			return MarshalDispatch{}, err
 		}
 		rev++
+	}
+	if err := dispatchCtx.Err(); err != nil {
+		return MarshalDispatch{}, err
 	}
 	req := driver.Request{RunID: runID, Task: *t, Worktree: tree.Path, Brief: brief, Model: modelName, SkipChecks: skipChecks}
 	var handle *driver.Handle
@@ -467,7 +527,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		_ = d.Cancel(handle)
 		return MarshalDispatch{}, err
 	}
-	return MarshalDispatch{Tier: policy.Tier, Driver: d, Handle: handle, TaskID: taskID, Started: s.clock(), Deadline: deadline}, nil
+	return MarshalDispatch{Driver: d, Handle: handle, TaskID: taskID, Started: s.clock(), Deadline: deadline}, nil
 }
 
 // restartTaskBranch sets a task's branch and worktree back to its base for a
@@ -572,6 +632,7 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 	if dispatch.Driver == nil || dispatch.Handle == nil {
 		return marshal.HandIn{}, errors.New("missing dispatch handle")
 	}
+	manualWall := manualBuildWallOf(ctx)
 	initial, initialRev, err := s.load(ctx, runID)
 	if err != nil {
 		return marshal.HandIn{}, err
@@ -597,6 +658,15 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 		return marshal.HandIn{}, err
 	}
 	handin, err := dispatch.Driver.Wait(ctx, dispatch.Handle)
+	manualInterrupted := false
+	if manualWall != nil {
+		manualWall.ended = time.Now()
+		waitErr := ctx.Err()
+		if waitErr != nil {
+			err = errors.Join(waitErr, err)
+		}
+		manualInterrupted = waitErr != nil || errors.Is(err, context.DeadlineExceeded)
+	}
 	var partialFailure error
 	var streamErr *opencodecli.StreamError
 	if handin.Mode == marshal.Native && handin.ResultCommit != "" && errors.As(err, &streamErr) &&
@@ -631,6 +701,10 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 		if released != "" {
 			// Recovery repeats an acknowledgement that fails here.
 			_ = s.ackWorkerSlot(context.WithoutCancel(ctx), runID, released)
+		}
+		if manualInterrupted {
+			// Manual attempt settlement charges elapsed time before requeuing.
+			return handin, err
 		}
 	}
 	if errors.Is(err, worker.ErrHoneypot) {
@@ -689,7 +763,7 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 		}
 	}
 	if err != nil {
-		if !dispatch.Deadline.IsZero() && time.Now().After(dispatch.Deadline) {
+		if manualWall == nil && !dispatch.Deadline.IsZero() && time.Now().After(dispatch.Deadline) {
 			run, rev, loadErr := s.load(ctx, runID)
 			if loadErr != nil {
 				return handin, loadErr
@@ -894,10 +968,10 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 		}
 	}
 	elapsed := s.clock().Sub(dispatch.Started)
-	if elapsed < 0 {
-		elapsed = 0
+	if manualWall != nil {
+		elapsed = manualWall.elapsed()
 	}
-	budget, err := s.Charge(ctx, runID, dispatch.TaskID, "dispatch_wall", marshal.Charge{Tokens: marshal.Amount{Known: true}, Money: marshal.Amount{Known: true}, WallTime: elapsed})
+	budget, err := s.chargeMarshal(ctx, runID, dispatch.TaskID, "dispatch_wall", marshal.Charge{Tokens: marshal.Amount{Known: true}, Money: marshal.Amount{Known: true}, WallTime: max(0, elapsed)}, manualWall)
 	if err != nil {
 		return handin, err
 	}
@@ -927,7 +1001,7 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 				run.State = marshal.Reviewing
 			}
 		}
-		if len(budget.PlanExceeded) > 0 {
+		if len(budget.PlanExceeded) > 0 || budgetNeedsOperator(run.Budget, budget) {
 			run.State = marshal.AwaitingUser
 		}
 		var reasons []string
@@ -1013,6 +1087,7 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 	reviewTask := *t
 	architecture, architectureRequired := s.reviewArchitecture(ctx, run, *t)
 	reviewTask.ArchitectureContext = architecture
+	ctx = s.architectureReviewContext(ctx, run)
 	proposal, err := s.Model.Review(ctx, reviewTask, h, run.TaskControl(*t))
 	if err != nil {
 		return "", err
@@ -1035,20 +1110,16 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 	if s.Reviewer == "" || s.Reviewer == h.Worker {
 		return "", errors.New("reviewer must differ from executor")
 	}
-	tier, err := s.dispatchedTier(ctx, runID, taskID)
-	if err != nil {
-		return "", err
-	}
 	reviewPolicy := run.EffectiveReviewPolicy()
-	policy := marshal.DispatchPolicy{Tier: tier, CrossReviewRequired: reviewPolicy.CrossReview != marshal.CrossReviewOff, ReviewPolicy: reviewPolicy}
+	crossReviewRequired := reviewPolicy.CrossReview != marshal.CrossReviewOff
 	crossReviewerProvider := ""
 	crossReviewAccepted := false
 	crossReviewData := map[string]any{
 		"cross_review_policy":  string(reviewPolicy.CrossReview),
-		"cross_review_omitted": !policy.CrossReviewRequired,
+		"cross_review_omitted": !crossReviewRequired,
 	}
 	proposal.CrossReviewPolicy = reviewPolicy.CrossReview
-	proposal.CrossReviewOmitted = !policy.CrossReviewRequired
+	proposal.CrossReviewOmitted = !crossReviewRequired
 	proposal.ConformancePolicy = h.ConformancePolicy
 	proposal.ConformanceFindings = append([]string(nil), h.ConformanceFindings...)
 	proposal.ConformanceOmitted = h.ConformanceOmitted
@@ -1061,7 +1132,7 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 	if h.ConformanceOmitted {
 		crossReviewData["conformance_omitted"] = true
 	}
-	if policy.CrossReviewRequired {
+	if crossReviewRequired {
 		if s.CrossReview == nil {
 			return "", s.pauseUnavailableCrossReviewer(ctx, runID, run, rev, errors.New("independent cross-review is unavailable"))
 		}
@@ -1088,7 +1159,7 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 			crossReviewData["cross_review_reference_notes"] = notes
 		}
 		crossReviewerProvider = provider
-		if err = marshal.CheckCrossReviewProvider(policy, h.Provider, crossReviewerProvider); err != nil {
+		if err = marshal.CheckCrossReviewProvider(crossReviewRequired, crossReviewerProvider); err != nil {
 			return "", s.pauseUnavailableCrossReviewer(ctx, runID, run, rev, err)
 		}
 		crossReviewAccepted = crossReview.Verdict == marshal.VerdictAccept
@@ -1101,69 +1172,23 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 		}
 		proposal.Independent = &marshal.IndependentReview{ArchitectureVerdict: crossReview.ArchitectureVerdict, ArchitectureMismatches: crossReview.ArchitectureMismatches, Verdict: crossReview.Verdict, Reviewer: crossReview.Reviewer, Provider: crossReviewerProvider, Reasons: crossReview.Reasons, EvidenceRefs: crossReview.EvidenceRefs, SessionID: crossReview.SessionID, FreshSession: crossReview.FreshSession}
 	}
-	met, total, failing := marshal.CriteriaMet(*t, h)
-	envelope, state, err := s.gateInputs(ctx, runID, taskID, run, constitution.DomainCompletion)
-	if err != nil {
-		return "", err
-	}
-	if policy.Tier == marshal.Ultra {
-		envelope.Mode = constitution.ModeUltra
-		state.EntitlementValid = s.Gate != nil && s.Gate.Capability(marshal.CapabilityMarshal)
-	}
-	userApproval := ""
-	if run.Settings.AcceptanceMode == marshal.AcceptUser {
-		if s.ApprovalActor == nil {
-			return "", errors.New("user approval source is unavailable")
-		}
-		userApproval, err = s.ApprovalActor(ctx, runID, taskAcceptancePurpose(run, *t, attempt, h))
-		if err != nil {
-			return "", awaitingApproval{err}
-		}
-	}
-	verdict := constitution.EvaluateTaskAcceptance(constitution.Default(), envelope, state, constitution.TaskAcceptance{Mode: run.Settings.AcceptanceMode, MarshalVerdictAccept: proposal.Verdict == marshal.VerdictAccept, UserApprovalActor: userApproval, Executor: h.Worker, Reviewer: s.Reviewer, ResultCommit: h.ResultCommit, EvidenceCommit: h.ResultCommit, CriteriaMet: met, CriteriaTotal: total, IndependentReviewDone: !policy.CrossReviewRequired || crossReviewAccepted})
-	if err := s.recordConstitutionalVerdict(ctx, envelope, verdict); err != nil {
-		return "", err
-	}
 	proposal.Reviewer = s.Reviewer
 	result := proposal.Verdict
-	if !verdict.Outcome.Permits() {
-		result = marshal.VerdictReturn
-		if proposal.Verdict == marshal.VerdictAccept {
-			proposal.Reasons = append(proposal.Reasons, acceptanceRefusal(verdict.Reason, proposal.Independent))
+	eventData := crossReviewData
+	if marshal.ManualSafeguardsOptional && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+		// Manual advice reflects the reviewers' judgment. Harness governance,
+		// approval, evidence and budget gates govern execution, not this advice.
+		if result == marshal.VerdictAccept && crossReviewRequired && !crossReviewAccepted {
+			result = marshal.VerdictReturn
 		}
-		if len(failing) > 0 {
-			proposal.Reasons = append(proposal.Reasons, "criteria without passing evidence: "+strings.Join(failing, "; "))
-		}
-	}
-	budget, err := s.Charge(ctx, runID, taskID, "review", charge)
-	if err != nil {
-		return "", err
-	}
-	if len(budget.PlanExceeded) > 0 || budgetNeedsOperator(run.Budget, budget) {
-		paused, pausedRev, loadErr := s.load(ctx, runID)
-		if loadErr != nil {
-			return "", loadErr
-		}
-		pauseMarshalBudget(&paused, budget)
-		if loadErr = s.save(ctx, runID, paused, pausedRev); loadErr != nil {
-			return "", loadErr
-		}
-		return proposal.Verdict, nil
-	}
-	if len(budget.TaskExceeded) > 0 && result == marshal.VerdictAccept {
-		result = marshal.VerdictReturn
-		proposal.Reasons = append(proposal.Reasons, "task budget exceeded")
-	}
-	eventData := map[string]any{"gate": string(verdict.Outcome), "reason": string(verdict.Reason)}
-	for key, value := range crossReviewData {
-		eventData[key] = value
-	}
-	if result != marshal.VerdictAccept {
+		proposal.Verdict = result
 		if out := advisoryReview(ctx); out != nil {
-			// Default-edition Manual: the review is advice. The hand-in keeps its
-			// state, nothing is counted as a return and nothing pauses.
-			proposal.Verdict = result
 			*out = proposal
+		}
+		if err := s.recordMarshalCharge(ctx, runID, taskID, "review", charge); err != nil {
+			return "", err
+		}
+		if result != marshal.VerdictAccept {
 			if _, err := s.Store.GetMarshalReview(ctx, runID, taskID, attempt); errors.Is(err, model.ErrNotFound) {
 				if _, err = s.Store.SetMarshalReview(ctx, runID, taskID, attempt, proposal); err != nil {
 					return "", err
@@ -1173,11 +1198,63 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 			}
 			return result, nil
 		}
-		if proposal.Independent != nil && (proposal.Verdict == marshal.VerdictAccept) != (proposal.Independent.Verdict == marshal.VerdictAccept) {
-			t.ReviewDisagreement = noteReviewDisagreement(t.ReviewDisagreement, *t, attempt, proposal, marshalReasons, failing)
+	} else {
+		met, total, failing := marshal.CriteriaMet(*t, h)
+		envelope, state, err := s.gateInputs(ctx, runID, taskID, run, constitution.DomainCompletion)
+		if err != nil {
+			return "", err
 		}
-		return s.finishMarshalReturn(ctx, runID, run, rev, i, proposal, eventData)
+		userApproval := ""
+		if run.Settings.AcceptanceMode == marshal.AcceptUser {
+			if s.ApprovalActor == nil {
+				return "", errors.New("user approval source is unavailable")
+			}
+			userApproval, err = s.ApprovalActor(ctx, runID, taskAcceptancePurpose(run, *t, attempt, h))
+			if err != nil {
+				return "", awaitingApproval{err}
+			}
+		}
+		verdict := constitution.EvaluateTaskAcceptance(constitution.Default(), envelope, state, constitution.TaskAcceptance{Mode: run.Settings.AcceptanceMode, MarshalVerdictAccept: proposal.Verdict == marshal.VerdictAccept, UserApprovalActor: userApproval, Executor: h.Worker, Reviewer: s.Reviewer, ResultCommit: h.ResultCommit, EvidenceCommit: h.ResultCommit, CriteriaMet: met, CriteriaTotal: total, IndependentReviewDone: !crossReviewRequired || crossReviewAccepted})
+		if err := s.recordConstitutionalVerdict(ctx, envelope, verdict); err != nil {
+			return "", err
+		}
+		eventData["gate"], eventData["reason"] = string(verdict.Outcome), string(verdict.Reason)
+		if !verdict.Outcome.Permits() {
+			result = marshal.VerdictReturn
+			if proposal.Verdict == marshal.VerdictAccept {
+				proposal.Reasons = append(proposal.Reasons, acceptanceRefusal(verdict, proposal.Independent))
+			}
+			if len(failing) > 0 {
+				proposal.Reasons = append(proposal.Reasons, "criteria without passing evidence: "+strings.Join(failing, "; "))
+			}
+		}
+		budget, err := s.Charge(ctx, runID, taskID, "review", charge)
+		if err != nil {
+			return "", err
+		}
+		if len(budget.PlanExceeded) > 0 || budgetNeedsOperator(run.Budget, budget) {
+			paused, pausedRev, loadErr := s.load(ctx, runID)
+			if loadErr != nil {
+				return "", loadErr
+			}
+			pauseMarshalBudget(&paused, budget)
+			if loadErr = s.save(ctx, runID, paused, pausedRev); loadErr != nil {
+				return "", loadErr
+			}
+			return proposal.Verdict, nil
+		}
+		if len(budget.TaskExceeded) > 0 && result == marshal.VerdictAccept {
+			result = marshal.VerdictReturn
+			proposal.Reasons = append(proposal.Reasons, "task budget exceeded")
+		}
+		if result != marshal.VerdictAccept {
+			if proposal.Independent != nil && (proposal.Verdict == marshal.VerdictAccept) != (proposal.Independent.Verdict == marshal.VerdictAccept) {
+				t.ReviewDisagreement = noteReviewDisagreement(t.ReviewDisagreement, *t, attempt, proposal, marshalReasons, failing)
+			}
+			return s.finishMarshalReturn(ctx, runID, run, rev, i, proposal, eventData)
+		}
 	}
+
 	if _, err = s.Store.SetMarshalReview(ctx, runID, taskID, attempt, proposal); err != nil {
 		return "", err
 	}
@@ -1198,15 +1275,20 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 // accepted. When the required independent review did not accept it, that is
 // the cause, and the line says so: the Marshal's own reasons read as an
 // acceptance, and the reviewer's reasons follow them in the return reasons.
-func acceptanceRefusal(reason constitution.ReasonCode, independent *marshal.IndependentReview) string {
+func acceptanceRefusal(verdict constitution.Verdict, independent *marshal.IndependentReview) string {
 	if independent != nil && independent.Verdict != marshal.VerdictAccept {
 		who := independent.Provider
 		if who == "" {
 			who = independent.Reviewer
 		}
-		return "acceptance refused: the independent review by " + who + " did not accept it (" + string(independent.Verdict) + "); its reasons follow (" + string(reason) + ")"
+		return "acceptance refused: the independent review by " + who + " did not accept it (" + string(independent.Verdict) + "); its reasons follow (" + string(verdict.Reason) + ")"
 	}
-	return "acceptance refused: " + string(reason)
+	for _, finding := range verdict.Findings {
+		if finding.Reason == verdict.Reason && finding.Outcome == verdict.Outcome && finding.Explanation != "" {
+			return fmt.Sprintf("acceptance refused by the completion gate (%s). %s", verdict.Reason, finding.Explanation)
+		}
+	}
+	return fmt.Sprintf("acceptance refused by the completion gate (%s). %s", verdict.Reason, constitution.Describe(verdict.Reason).Recovery)
 }
 
 // noteReviewDisagreement records a hand-in on which exactly one of the
@@ -1327,14 +1409,9 @@ func (s *MarshalService) finishMarshalReturn(ctx context.Context, runID string, 
 		result marshal.Verdict
 		err    error
 	)
-	if data["owner_rebuild"] == true {
-		// The owner's own rebuild order never reassigns or escalates; the
-		// count stays so the next brief carries the advice.
-		if t.ReturnsByAgent == nil {
-			t.ReturnsByAgent = map[string]int{}
-		}
-		t.ReturnsByAgent[t.Worker]++
-		if err := marshal.SetTaskState(t, marshal.Returned); err != nil {
+	ownerRebuild := data["owner_rebuild"] == true
+	if ownerRebuild {
+		if err := applyOwnerRebuildReturn(t); err != nil {
 			return "", err
 		}
 		result = marshal.VerdictReturn
@@ -1345,7 +1422,7 @@ func (s *MarshalService) finishMarshalReturn(ctx context.Context, runID string, 
 	}
 	if d := t.ReviewDisagreement; d != nil && d.Attempt == attempt {
 		data["review_disagreement"] = reviewDisagreementData(*t, *d)
-		if d.Count >= 2 && t.State != marshal.Escalated {
+		if !ownerRebuild && d.Count >= 2 && t.State != marshal.Escalated {
 			// The same conflict again: stop automatic rework. The pause names
 			// the owner's next action; neither verdict is replaced.
 			if err := marshal.SetTaskState(t, marshal.Escalated); err != nil {
@@ -1357,9 +1434,11 @@ func (s *MarshalService) finishMarshalReturn(ctx context.Context, runID string, 
 			result = marshal.VerdictEscalate
 		}
 	}
-	pauseReturnedProcess05Task(&run, *t)
-	// A stop after returns by the architecture check names that cause.
-	explainArchitectureReturnPause(&run, *t, review.Reasons)
+	if !ownerRebuild {
+		pauseReturnedProcess05Task(&run, *t)
+		// A stop after returns by the architecture check names that cause.
+		explainArchitectureReturnPause(&run, *t, review.Reasons)
+	}
 	if review.Verdict == "" {
 		review.Verdict = marshal.VerdictReturn
 	}
@@ -1383,19 +1462,44 @@ func (s *MarshalService) finishMarshalReturn(ctx context.Context, runID string, 
 		reasons = append(reasons, review.Independent.Reasons...)
 	}
 	data["return_reasons"] = reasons
-	if err := s.record(ctx, runID, t.PlanTaskID, kind, data); err != nil {
-		return result, err
-	}
-	if err := s.save(ctx, runID, run, revision); err != nil {
-		return "", err
+	if ownerRebuild {
+		event, err := s.decisionEvent(runID, t.PlanTaskID, kind, data)
+		if err != nil {
+			return "", err
+		}
+		if err := s.saveMarshalState(ctx, runID, run, revision, &event, nil, 0); err != nil {
+			return "", err
+		}
+	} else {
+		if err := s.record(ctx, runID, t.PlanTaskID, kind, data); err != nil {
+			return result, err
+		}
+		if err := s.save(ctx, runID, run, revision); err != nil {
+			return "", err
+		}
 	}
 	notice := "Task " + t.PlanTaskID + " was returned: " + strings.Join(review.Reasons, "; ")
 	if d := t.ReviewDisagreement; d != nil && d.Attempt == attempt {
 		notice = "Task " + t.PlanTaskID + " was returned: " + reviewDisagreementSummary(*d)
 	}
 	s.announceTask(ctx, runID, t.PlanTaskID, attempt, TaskNoticeReviewReturned, fmt.Sprint(revision), notice, "")
+	if ownerRebuild {
+		return result, s.recordMarshalCharge(ctx, runID, t.PlanTaskID, "return", zeroMarshalCharge())
+	}
 	_, err = s.Charge(ctx, runID, t.PlanTaskID, "return", zeroMarshalCharge())
 	return result, err
+}
+
+// applyOwnerRebuildReturn counts the attempt without reassigning or escalating.
+func applyOwnerRebuildReturn(t *marshal.Task) error {
+	if err := marshal.SetTaskState(t, marshal.Returned); err != nil {
+		return err
+	}
+	if t.ReturnsByAgent == nil {
+		t.ReturnsByAgent = map[string]int{}
+	}
+	t.ReturnsByAgent[t.Worker]++
+	return nil
 }
 
 // applyMarshalReturn counts a return against the task's worker and moves the
@@ -1481,6 +1585,10 @@ func (s *MarshalService) gateInputs(ctx context.Context, runID, taskID string, r
 
 // Charge records known and unknown usage in the durable decision stream.
 func (s *MarshalService) Charge(ctx context.Context, runID, taskID, phase string, charge marshal.Charge) (marshal.BudgetResult, error) {
+	return s.chargeMarshal(ctx, runID, taskID, phase, charge, nil)
+}
+
+func (s *MarshalService) chargeMarshal(ctx context.Context, runID, taskID, phase string, charge marshal.Charge, wall *manualBuildWall) (marshal.BudgetResult, error) {
 	run, rev, err := s.load(ctx, runID)
 	if err != nil {
 		return marshal.BudgetResult{}, err
@@ -1491,8 +1599,15 @@ func (s *MarshalService) Charge(ctx context.Context, runID, taskID, phase string
 	if phase == "" {
 		return marshal.BudgetResult{}, errors.New("charge phase is required")
 	}
-	if err = s.record(ctx, runID, taskID, events.EventTypeMarshalUsageCharged, map[string]any{"charge_phase": phase, "usage_units": charge.Tokens.Value, "usage_known": charge.Tokens.Known, "wall_ns": charge.WallTime.Nanoseconds(), "money": charge.Money.Value, "money_known": charge.Money.Known}); err != nil {
+	recordCtx := ctx
+	if wall != nil {
+		recordCtx = context.WithoutCancel(ctx)
+	}
+	if err = s.recordMarshalCharge(recordCtx, runID, taskID, phase, charge); err != nil {
 		return marshal.BudgetResult{}, err
+	}
+	if wall != nil {
+		wall.recorded = true
 	}
 	task, planTotal, err := s.marshalUsage(ctx, runID, taskID)
 	if err != nil {
@@ -1506,6 +1621,10 @@ func (s *MarshalService) Charge(ctx context.Context, runID, taskID, phase string
 		}
 	}
 	return result, nil
+}
+
+func (s *MarshalService) recordMarshalCharge(ctx context.Context, runID, taskID, phase string, charge marshal.Charge) error {
+	return s.record(ctx, runID, taskID, events.EventTypeMarshalUsageCharged, map[string]any{"charge_phase": phase, "usage_units": charge.Tokens.Value, "usage_known": charge.Tokens.Known, "wall_ns": charge.WallTime.Nanoseconds(), "money": charge.Money.Value, "money_known": charge.Money.Known})
 }
 
 func (s *MarshalService) marshalUsage(ctx context.Context, runID, taskID string) (marshal.Charge, marshal.Charge, error) {
@@ -1554,6 +1673,17 @@ func budgetNeedsOperator(b marshal.Budget, result marshal.BudgetResult) bool {
 		}
 	}
 	return false
+}
+
+func (s *MarshalService) refuseDispatchBudget(ctx context.Context, runID string, run marshal.Run, rev int64, rebuild bool, reason string) error {
+	if rebuild {
+		return fmt.Errorf("the rebuild would exceed the budget: %s", reason)
+	}
+	pauseMarshal(&run, marshal.Pause{Reason: "budget boundary: " + reason, Resolutions: []string{"start a new run with updated budget settings; settings do not change this run"}, Code: marshal.CodeBudget, Action: marshal.PauseResume})
+	if err := s.save(ctx, runID, run, rev); err != nil {
+		return err
+	}
+	return fmt.Errorf("dispatch paused at budget boundary: %s", reason)
 }
 
 func budgetBlocksDispatch(b marshal.Budget, task, plan marshal.Charge) (bool, string) {
@@ -2266,7 +2396,7 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string) (retErr err
 	// The delivered head is checked against the accepted architecture
 	// before any verification turn and before the target moves; checks-only
 	// delivery takes the same check. A Manual run only records drift.
-	if err := s.architectureDeliveryGate(ctx, run, head); err != nil {
+	if ctx, err = s.architectureDeliveryGateEdition(ctx, run, head); err != nil {
 		return err
 	}
 	if s.requiredIntegrationSource != nil && !standaloneManualRun(run) {
@@ -2430,6 +2560,14 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string) (retErr err
 		effectCompleted = true
 		return err
 	}
+	releaseSettlement := func() {}
+	defer func() { releaseSettlement() }()
+	published := func() {
+		effectCompleted = true
+		if manual {
+			ctx, releaseSettlement = context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		}
+	}
 	effect := func() error {
 		if _, err = gitMarshal(ctx, s.Repository, "merge-base", "--is-ancestor", old, head); err != nil {
 			return errors.New("target cannot fast-forward")
@@ -2455,6 +2593,9 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string) (retErr err
 			if _, err = gitMarshal(ctx, checkedOut, "merge", "--ff-only", "--no-edit", "--no-overwrite-ignore", head); err != nil {
 				return &DeliveryStopError{Reason: fmt.Sprintf("Git could not move your checkout of %s forward.", branch), Next: "Press Enter to try again.", Cause: fmt.Errorf("target fast-forward failed: %w", err)}
 			}
+			if manual {
+				published()
+			}
 			if after, err := gitMarshal(ctx, checkedOut, "rev-parse", "HEAD"); err != nil || after != head {
 				return errors.New("the target branch moved during close")
 			}
@@ -2463,6 +2604,9 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string) (retErr err
 			// advance since the checkpoint cannot be overwritten.
 			if _, err = gitMarshal(ctx, s.Repository, "update-ref", target, head, old); err != nil {
 				return fmt.Errorf("the target branch moved since the checkpoint was taken: %w", err)
+			}
+			if manual {
+				published()
 			}
 		}
 		return nil
@@ -3163,13 +3307,7 @@ var marshalCommitPattern = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 
 var marshalMergeAttr = regexp.MustCompile(`(^|\s)merge=`)
 
-// marshalSetsMergeDriver reports whether branch changes a .gitattributes file,
-// relative to the integration head, so that it names a merge driver.
-func marshalSetsMergeDriver(ctx context.Context, dir, branch string) (bool, error) {
-	return marshalSetsMergeDriverFrom(ctx, dir, "HEAD", branch)
-}
-
-// marshalSetsMergeDriverFrom is marshalSetsMergeDriver against base.
+// marshalSetsMergeDriverFrom reports whether branch changes a merge driver attribute relative to base.
 func marshalSetsMergeDriverFrom(ctx context.Context, dir, base, branch string) (bool, error) {
 	// -z: without it Git quotes a path with non-ASCII bytes, and a
 	// .gitattributes in such a folder would not be recognised.
@@ -3197,26 +3335,6 @@ func marshalSetsMergeDriverFrom(ctx context.Context, dir, base, branch string) (
 
 func zeroMarshalCharge() marshal.Charge {
 	return marshal.Charge{Tokens: marshal.Amount{Known: true}, Money: marshal.Amount{Known: true}}
-}
-
-func (s *MarshalService) dispatchedTier(ctx context.Context, runID, taskID string) (marshal.Tier, error) {
-	history, err := s.marshalDecisionsResolved(ctx, runID)
-	if err != nil {
-		return "", err
-	}
-	tier := marshal.Tier("")
-	for _, event := range history {
-		if event.TaskID != taskID || event.Type != events.EventTypeMarshalTaskDispatched {
-			continue
-		}
-		if value, ok := event.Data["tier"].(string); ok {
-			tier = marshal.Tier(value)
-		}
-	}
-	if tier != marshal.Standard && tier != marshal.Ultra {
-		return "", errors.New("dispatch tier is missing")
-	}
-	return tier, nil
 }
 
 func (s *MarshalService) requireIndependentVerifier(ctx context.Context, run marshal.Run) error {

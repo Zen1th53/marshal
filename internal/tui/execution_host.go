@@ -64,6 +64,7 @@ func (w *Workspace) watchExecutionClient(client control.Client) {
 		for ctx.Err() == nil {
 			sub, err := client.Subscribe(ctx, cursor)
 			if err != nil {
+				w.hostBoardDisconnected()
 				select {
 				case <-ctx.Done():
 					return
@@ -134,6 +135,7 @@ func (w *Workspace) watchExecutionClient(client control.Client) {
 
 			}
 			sub.Close()
+			w.hostBoardDisconnected()
 		}
 	})
 }
@@ -187,6 +189,14 @@ func hostMarshalPanel(state control.MarshalExecutionState, provider string) *Mar
 			cause = errors.New(state.Error)
 		}
 		note, _ = marshalExecuteOutcome(state.Run, cause, state.StopCause != "", state.StopCause)
+		if stop := state.DeliveryStop; stop != nil {
+			delivery := &app.DeliveryStopError{Reason: stop.Reason, Next: stop.Next}
+			if stop.RetryClose {
+				note = knownCloseStopNote(delivery)
+			} else {
+				note = knownStopNote(delivery)
+			}
+		}
 	}
 	preview := state.Run
 	if pending := state.PendingAmendment; pending != nil {

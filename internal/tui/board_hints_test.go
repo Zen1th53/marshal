@@ -104,7 +104,7 @@ func TestFitHintsRule(t *testing.T) {
 	width := func(list []hintItem) int {
 		n := 0
 		for _, it := range list {
-			n += VisibleLen(it.key) + 1 + VisibleLen(it.hint) + 2
+			n += VisibleLen(it.key) + 1 + VisibleLen(it.hint) + hintGap
 		}
 		return n
 	}
@@ -115,12 +115,12 @@ func TestFitHintsRule(t *testing.T) {
 	}{
 		{full, "say.build=say what to build firstuse.chat=chat marshal.say=say it palette=actions marshal.pick=Marshal marshal.chat=chat help=help"},
 		{full - 1, "say.build=say what to build firstuse.chat=chat marshal.say=say it palette=actions marshal.pick=Marshal help=help"},
-		{62, "say.build=say what to build firstuse.chat=chat marshal.say=say it palette=actions help=help"},
-		{61, "say.build=say firstuse.chat=chat marshal.say=say palette=actions help=help"},
-		{44, "say.build=say firstuse.chat=chat palette=actions help=help"},
-		{37, "say.build=say palette=actions help=help"},
-		{29, "say.build=say help=help"},
-		{14, "help=help"},
+		{67, "say.build=say what to build firstuse.chat=chat marshal.say=say it palette=actions help=help"},
+		{66, "say.build=say firstuse.chat=chat marshal.say=say palette=actions help=help"},
+		{48, "say.build=say firstuse.chat=chat palette=actions help=help"},
+		{40, "say.build=say palette=actions help=help"},
+		{31, "say.build=say help=help"},
+		{15, "help=help"},
 	} {
 		if got := ids(fitHints(items, 0, c.w)); got != c.want {
 			t.Errorf("width %d (full %d):\n got %s\nwant %s", c.w, full, got, c.want)

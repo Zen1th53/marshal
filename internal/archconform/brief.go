@@ -68,16 +68,6 @@ type taskSlice struct {
 	Omitted         []string                      `json:"omitted,omitempty"`
 }
 
-// TaskBrief is TaskSlice for callers that need text: a refused slice is
-// returned as the refusal itself, so it can never pass as a slice.
-func TaskBrief(c projectcontext.Contract, parts []string) string {
-	text, err := TaskSlice(c, parts)
-	if err != nil {
-		return "ARCHITECTURE FOR THIS TASK: refused: " + err.Error() + "\n"
-	}
-	return text
-}
-
 // TaskSlice is the architecture a worker receives for its task, always as
 // one valid JSON document under a fixed heading: the task's parts in full
 // (with the parts inside them), the rules that apply, the parts they may

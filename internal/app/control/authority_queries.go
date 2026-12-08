@@ -56,17 +56,6 @@ type AuthorityCheckpoints struct{ Scope AuthorityScope }
 
 func (AuthorityCheckpoints) query() {}
 
-type AuthorityActiveCanaries struct{ Scope AuthorityScope }
-
-func (AuthorityActiveCanaries) query() {}
-
-type AuthorityCanary struct {
-	Scope    AuthorityScope
-	CanaryID string
-}
-
-func (AuthorityCanary) query() {}
-
 type AuthorityExecutionPlan struct{ Scope AuthorityScope }
 
 func (AuthorityExecutionPlan) query() {}

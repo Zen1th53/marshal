@@ -126,19 +126,6 @@ var (
 	customAuthProbeHook func(ctx context.Context, provider, binary string) (ProviderAuthObservation, bool)
 )
 
-// SetAuthProbeHookForTest overrides the low-level provider auth probe.
-func SetAuthProbeHookForTest(fn func(ctx context.Context, provider, binary string) (ProviderAuthObservation, bool)) func() {
-	authProbeHookMu.Lock()
-	prev := customAuthProbeHook
-	customAuthProbeHook = fn
-	authProbeHookMu.Unlock()
-	return func() {
-		authProbeHookMu.Lock()
-		customAuthProbeHook = prev
-		authProbeHookMu.Unlock()
-	}
-}
-
 func trackerFor(r *Runtime) *ProviderStatusTracker {
 	if r == nil {
 		return defaultTracker

@@ -224,6 +224,17 @@ func (w *Workspace) webSay(text string) webboard.Result {
 	if utf8.RuneCountInString(text) > webboard.SayMax {
 		return refused("The message is too long: at most " + fmt.Sprint(webboard.SayMax) + " characters.")
 	}
+	if command := strings.Fields(text)[0]; strings.EqualFold(command, "/goal") || strings.EqualFold(command, "/budget") {
+		out, err := w.cmd.Handle(w.workers.context(), text)
+		if err != nil {
+			return refusedErr(err)
+		}
+		w.requestRepaint()
+		return webboard.Result{Status: "done", Text: out}
+	}
+	// Only the immediately following owner submission can confirm a cancellation.
+	w.takeGoalCancel()
+
 	if !w.webChatReachable() {
 		if w.runtime == nil {
 			return refused("No Marshal chat is open. Start Marshal in an initialized project to send this message.")
@@ -264,7 +275,7 @@ func (w *Workspace) webLegacyIntent(text string) (store.WebIntent, bool, *webboa
 	m.mu.Unlock()
 	payload, _ := json.Marshal(webboard.SettingPayload{Text: text})
 	w.mu.RLock()
-	project, epoch := w.ultraProjectLocked(), webboard.SettingsEpoch(w.webSettingsFenceLocked())
+	project, epoch := w.settingsProjectLocked(), webboard.SettingsEpoch(w.webSettingsFenceLocked())
 	w.mu.RUnlock()
 	binding := webBindingHash("chat", w.currentAskLaunchID(marshalProposal{}))
 	i := store.WebIntent{ProjectID: project, ProjectEpoch: epoch, Owner: "owner", Session: "browser", RequestID: hex.EncodeToString(id[:]), Digest: webBindingHash(binding, string(payload)), Op: "run/chat.send", Key: runID, TargetKind: "run", Value: string(payload), RunID: runID, AttemptID: binding}

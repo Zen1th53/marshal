@@ -11,12 +11,12 @@ import (
 )
 
 // Completion offers exactly the /marshal words the command reference lists,
-// plus the guidance words, and every dispatched word is offered.
+// plus the guidance words.
 func TestMarshalCompletionMatchesRegisteredCommands(t *testing.T) {
 	w := NewWorkspace(nil, "project", "session")
 	defer w.Close()
 	got := w.completer.ctx.Subcommands["/marshal"]
-	for _, name := range []string{"retry", "reassign", "cancel", "draft", "import", "chat", "architecture", "web", "approve", "status", "close", "amend", "resume", "stop", "model", "settings", "help", "accept", "return", "use-plan", "approve-task", "pause", "models", "deliver", "plan-show", "plan-approve", "plan-amend"} {
+	for _, name := range []string{"retry", "reassign", "cancel", "draft", "chat", "architecture", "web", "approve", "status", "close", "amend", "resume", "stop", "model", "settings", "help", "accept", "return", "use-plan", "approve-task", "pause", "models", "deliver", "plan-show", "plan-approve", "plan-amend"} {
 		if !slices.Contains(got, name) {
 			t.Errorf("completion misses /marshal %s", name)
 		}
@@ -31,16 +31,13 @@ func TestMarshalCompletionMatchesRegisteredCommands(t *testing.T) {
 			t.Errorf("typo list names /marshal %s but completion does not", name)
 		}
 	}
-	for path, want := range map[string]string{"/view": "classic", "/marshal draft": "discard", "/goal cancel": "confirm", "/marshal settings": "failover-order"} {
+	for path, want := range map[string]string{"/view": "classic", "/marshal draft": "discard", "/marshal settings": "failover-order"} {
 		if !slices.Contains(w.completer.ctx.Subcommands[path], want) {
 			t.Errorf("completion of %q misses %q", path, want)
 		}
 	}
-	if !slices.Contains(w.completer.ctx.Commands, "/blind") {
-		t.Error("completion misses /blind")
-	}
 	help := (&CommandHandler{}).helpText()
-	for _, want := range []string{"/view [board|classic", "/marshal retry", "/marshal reassign", "/marshal cancel", "/marshal draft discard", "/marshal import", "Guidance only"} {
+	for _, want := range []string{"/view [board|classic", "/marshal retry", "/marshal reassign", "/marshal cancel", "/marshal draft discard", "Guidance only"} {
 		if !strings.Contains(help, want) {
 			t.Errorf("help misses %q", want)
 		}
@@ -172,5 +169,78 @@ func TestEveryUnlockedSettingApplies(t *testing.T) {
 		if _, err := settingscatalog.Apply(marshal.DefaultSettings(), d.Key, v); err != nil && !strings.Contains(err.Error(), "not configurable") {
 			t.Errorf("%s %s: %v", d.Key, v, err)
 		}
+	}
+}
+
+func TestRetiredCommandsAreAbsent(t *testing.T) {
+	w := NewWorkspace(nil, "project", "session")
+	defer w.Close()
+	help := (&CommandHandler{}).helpText()
+	for _, command := range []string{"/learning", "/memory-search", "/memory-stale", "/provenance", "/trust", "/fingerprints", "/playbooks", "/replay-index"} {
+		t.Run(command, func(t *testing.T) {
+			if w.knownCommand(command) || strings.Contains(help, command+" ") {
+				t.Errorf("%s is still offered in completion or help", command)
+			}
+			for _, action := range GlobalRegistry.ToPaletteActions() {
+				if action.Command == command || strings.HasPrefix(action.Command, command+" ") {
+					t.Errorf("%s is still in the palette", action.Command)
+				}
+			}
+			out, err := w.ExecuteCommand(t.Context(), command)
+			if err != nil || !strings.Contains(out, "Unknown command") {
+				t.Errorf("dispatch = %q, %v", out, err)
+			}
+		})
+	}
+}
+
+func TestLegacyCommandsAreHiddenFromTerminalDiscovery(t *testing.T) {
+	w := NewWorkspace(nil, "project", "session")
+	defer w.Close()
+	help := w.cmd.helpText() + "\n" + marshalUsage
+	actions := w.palette.refresh()
+	hidden := []string{"/tasks", "/marshal architecture list", "/approvals", "/sessions"}
+	for _, command := range hidden {
+		for _, line := range strings.Split(help, "\n") {
+			usage := strings.TrimSpace(line)
+			if usage == command || strings.HasPrefix(usage, command+" ") {
+				t.Errorf("help advertises %q in %q", command, line)
+			}
+		}
+		for _, action := range actions {
+			if action.Command == command || (command != "/approvals" && strings.HasPrefix(action.Command, command+" ")) {
+				t.Errorf("palette advertises %q in %q", command, action.Command)
+			}
+		}
+	}
+	for _, in := range []struct{ text, hidden string }{
+		{"/", "/tasks"}, {"/", "/approvals"}, {"/", "/sessions"},
+		{"/task ", "list"}, {"/tasks ", "list"}, {"/checkpoint ", "list"}, {"/marshal architecture ", "list"},
+	} {
+		_, matches := w.completer.Suggest(in.text, len(in.text))
+		if slices.Contains(matches, in.hidden) {
+			t.Errorf("completion for %q suggests %q", in.text, in.hidden)
+		}
+	}
+	_, matches := w.completer.Suggest("/approv", len("/approv"))
+	if !slices.Contains(matches, "/approve") || !strings.Contains(help, "/approve [approval_id]") {
+		t.Fatal("terminal discovery lost /approve")
+	}
+}
+
+func TestTaskStillSubmitsWhenTaskModelIsSuggested(t *testing.T) {
+	w := NewWorkspace(nil, "project", "session")
+	defer w.Close()
+	w.composer.SetText("/task")
+	w.refreshCompletion()
+	if !slices.Contains(w.completions, "/task-model") {
+		t.Fatalf("/task suggestions = %v", w.completions)
+	}
+	if !w.completionShouldSubmit() {
+		t.Fatal("Enter on /task would replace it with /task-model")
+	}
+	w.moveCompletion(1)
+	if w.completionShouldSubmit() {
+		t.Fatal("selecting /task-model must still accept the completion")
 	}
 }

@@ -88,7 +88,7 @@ func TestConfirmedUpdateUsesOfferedRelease(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			stop := cloud.StartInstallationTelemetry(t.Context(), cloud.LoadConfig(), dir, cloud.ClientVersion(running), &cloud.ActiveMode{})
+			stop := cloud.StartInstallationTelemetry(t.Context(), cloud.LoadConfig(), dir, cloud.ClientVersion(running))
 			defer stop()
 			file := filepath.Join(dir, "marshal")
 			if err := os.WriteFile(file, []byte("old Marshal binary"), 0o755); err != nil {

@@ -23,7 +23,6 @@ import (
 // Task a blocks until released.
 type rollingRefillFixture struct {
 	s       *MarshalService
-	gate    *collectorPreferenceGate
 	worker  *heldWorker
 	journal *crashJournal
 	host    *launchHost
@@ -40,14 +39,11 @@ func newRollingRefillFixture(t *testing.T) *rollingRefillFixture {
 	t.Helper()
 	ctx := t.Context()
 	s, _ := marshalFixture(t, 3)
-	gate := &collectorPreferenceGate{}
-	gate.enabled.Store(true)
-	s.Gate = gate
 	settings, err := s.Store.GetMarshalSettings(ctx, s.ProjectID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	settings.Value.UltraConcurrency = 2
+	settings.Value.GlobalCap = 2
 	if _, err := s.Store.SetMarshalSettings(ctx, s.ProjectID, settings.Value, settings.Revision); err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +79,7 @@ func newRollingRefillFixture(t *testing.T) *rollingRefillFixture {
 	s.Drivers["worker"] = w
 	s.LaunchSupervisor = &driver.LaunchSupervisor{Journal: journal, Processes: host}
 
-	f := &rollingRefillFixture{s: s, gate: gate, worker: w, journal: journal, host: host, release: release,
+	f := &rollingRefillFixture{s: s, worker: w, journal: journal, host: host, release: release,
 		startedAt: map[string]int{}, aRunningAt: map[string]bool{}, reviewCount: map[string]int{}}
 	s.ModelProvider = "test"
 	s.CrossReview = func(_ context.Context, task marshal.Task, h marshal.HandIn, _ marshal.Control) (marshal.Review, string, error) {
@@ -211,9 +207,6 @@ func TestRollingRefillStartsThirdTaskBeforeSlowWorkerAndReview(t *testing.T) {
 		t.Fatalf("at b's review %d workers had started (want 3) with a running=%v", startedAtB, aRunning)
 	}
 	f.expectOnce(t, run)
-	if run.Tasks[2].ExecutionTier != marshal.Ultra {
-		t.Fatalf("refilled task admitted as %s", run.Tasks[2].ExecutionTier)
-	}
 }
 
 // A crash while the refill records the third task's launch intent leaves
@@ -278,41 +271,20 @@ func TestRollingRefillCrashAtLaunchIntentRelaunchesOnce(t *testing.T) {
 	}
 }
 
-func TestRollingRefillOffDrainsThenAdmitsSerially(t *testing.T) {
-	f := newRollingRefillFixture(t)
-	run := f.execute(t, func(run marshal.Run) {
-		if len(run.Tasks) == 3 && run.Tasks[0].State == marshal.Dispatched && run.Tasks[1].State == marshal.Dispatched {
-			f.gate.mu.Lock()
-			f.gate.enabled.Store(false)
-			f.gate.mu.Unlock()
-		}
-	})
-	f.mu.Lock()
-	startedAtB := f.startedAt["b"]
-	f.mu.Unlock()
-	if startedAtB != 2 {
-		t.Fatalf("ULTRA off refilled: %d workers had started at b's review, want 2", startedAtB)
-	}
-	f.expectOnce(t, run)
-	if run.Tasks[2].ExecutionTier != marshal.Standard || run.Tier != marshal.Ultra {
-		t.Fatalf("serial admission lost mode history: tier=%s task c=%s", run.Tier, run.Tasks[2].ExecutionTier)
-	}
-}
-
 func TestRollingRefillNeedsLaunchSupervisor(t *testing.T) {
 	s := &MarshalService{}
-	if s.rollingRefill("run", marshalBrief, []MarshalDispatch{{Tier: marshal.Ultra}}) != nil {
+	if s.rollingRefill("run", marshalBrief, []MarshalDispatch{{}}) != nil {
 		t.Fatal("rolling refill offered without launch supervision")
 	}
 	s.LaunchSupervisor = &driver.LaunchSupervisor{}
-	if s.rollingRefill("run", marshalBrief, []MarshalDispatch{{Tier: marshal.Standard}}) != nil {
+	if s.rollingRefill("run", marshalBrief, []MarshalDispatch{{}}) != nil {
 		t.Fatal("standard batch refilled")
 	}
-	if s.rollingRefill("run", marshalBrief, []MarshalDispatch{{Tier: marshal.Ultra, Driver: &heldWorker{}}}) == nil {
+	if s.rollingRefill("run", marshalBrief, []MarshalDispatch{{Driver: &heldWorker{}}}) == nil {
 		t.Fatal("supervised ULTRA batch did not refill")
 	}
 	governed := driver.Governed{Provider: "test"}
-	if s.rollingRefill("run", marshalBrief, []MarshalDispatch{{Tier: marshal.Ultra, Driver: &heldWorker{}}, {Tier: marshal.Ultra, Driver: governed}}) != nil {
+	if s.rollingRefill("run", marshalBrief, []MarshalDispatch{{Driver: &heldWorker{}}, {Driver: governed}}) != nil {
 		t.Fatal("batch with a directly launched worker refilled")
 	}
 }

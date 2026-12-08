@@ -11,7 +11,7 @@
 //
 // Process 01 is subordinate to Process 00 (internal/constitution). Startup may
 // observe, classify, explain and recommend. It may not mark anything Ready
-// that it did not verify, authorize a repair, enable ULTRA, weaken sandbox or
+// that it did not verify, authorize a repair, weaken sandbox or
 // network policy, or declare provider qualification.
 package startup
 
@@ -183,9 +183,6 @@ const (
 	CapNetworkEgress Capability = "network-egress"
 	// CapProviderExecution is running a provider through MARSHAL.
 	CapProviderExecution Capability = "provider-execution"
-	// CapUltra is ULTRA operation. It is never present without a valid
-	// entitlement.
-	CapUltra Capability = "ultra"
 )
 
 // alwaysAvailable are the capabilities that survive every failure short of a
@@ -195,14 +192,6 @@ const (
 var alwaysAvailable = []Capability{
 	CapControlCenter, CapSetup, CapDoctor, CapHelp,
 	CapInspect, CapHistory, CapRecovery,
-}
-
-// AlwaysAvailable returns the capabilities that never depend on environment or
-// project readiness.
-func AlwaysAvailable() []Capability {
-	out := make([]Capability, len(alwaysAvailable))
-	copy(out, alwaysAvailable)
-	return out
 }
 
 // IsAlwaysAvailable reports whether a capability is one of the protected

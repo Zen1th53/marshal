@@ -54,6 +54,9 @@ func (r *Runtime) prepareWatchedRequiredProcess05Request(ctx context.Context, ta
 	if err != nil {
 		return nil, nil, err
 	}
+	if receipt.Binding.Contract == (projectcontext.ContractRef{}) {
+		return ctx, func() error { return nil }, nil
+	}
 	owned, watch, err := r.startRequiredProjectContextWatch(ctx, receipt, admission)
 	if err != nil {
 		return nil, nil, err

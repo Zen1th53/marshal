@@ -38,13 +38,7 @@ func TestA04AuthorizationFailureDoesNotLeakInput(t *testing.T) {
 	}
 }
 
-type denyingCellSecretBroker struct{}
-
-func (denyingCellSecretBroker) AuthorizeCellSecretRefs(context.Context, TaskID, []SecretRef) error {
-	return errors.New("secret broker denied")
-}
-
-func TestA07RequestedSecretRefsRequireTheSecretBroker(t *testing.T) {
+func TestA07RequestedSecretRefsAreDenied(t *testing.T) {
 	repository := &memoryCellRepository{}
 	backend := &countingCellBackend{}
 	manager := NewManager(repository, map[BackendKind]Backend{BackendNative: backend}, allowingCellAuthorizer{})

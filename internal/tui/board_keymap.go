@@ -99,8 +99,6 @@ var boardKeymap = []boardKey{
 	{Group: "VIEWS", Keys: "2  h", What: "host: temperature, disk, guards", View: "Host", Press: pressRune('2'), Class: KeyOpen, ID: "view.host", Hint: "host", When: func(w *Workspace) bool { return w.hostWatch.Load() != nil }, Why: reason("Host vitals are not available in this session.")},
 	{Group: "VIEWS", Keys: "3", What: "memory: review queue", View: "Memory", Press: pressRune('3'), Class: KeyOpen, ID: "view.memory", Hint: "memory", When: func(w *Workspace) bool { return w.memorySrc() != nil }, Why: reason("The memory review queue has nothing to show in this session.")},
 	{Group: "VIEWS", Keys: "4", What: "providers: harness health", View: "Providers", Press: pressRune('4'), Class: KeyOpen, ID: "view.providers", Hint: "providers", Core: true, CoreOrder: 7, CoreKey: "l", CoreLabel: "limits and workers", When: func(w *Workspace) bool { return w.providerSrc() != nil }, Why: reason("Provider health has nothing to show in this session.")},
-	{Group: "VIEWS", Keys: "5", What: "verify: claims and their evidence", View: "Verify", Press: pressRune('5'), Class: KeyOpen, ID: "view.verify", Hint: "verify", When: func(w *Workspace) bool { return w.verifySrc() != nil && w.hasRun() }, Why: runViewOff("Verify", "There are no claims to verify in this session.")},
-	{Group: "VIEWS", Keys: "6", What: securityKeyWhat, View: "Security", Press: pressRune('6'), Class: KeyOpen, ID: "view.security", Hint: "security", When: func(w *Workspace) bool { return w.securitySrc() != nil && w.hasRun() }, Why: runViewOff("Security", "There is no security activity to show in this session.")},
 	{Group: "VIEWS", Keys: "7", What: "plan: task graph and plan versions", View: "Plan", Press: pressRune('7'), Class: KeyOpen, ID: "view.plan", Hint: "plan", When: func(w *Workspace) bool { return w.planSrc() != nil && w.hasRun() }, Why: runViewOff("Plan", "There is no plan to show in this session.")},
 	{Group: "VIEWS", Keys: "8  b", What: "architecture and business process", View: "Architecture", Press: pressRune('8'), Class: KeyOpen, ID: "view.architecture", Hint: "architecture", When: func(w *Workspace) bool { return w.archSrc() != nil }, Why: reason("There is no architecture to show in this session.")},
 
@@ -113,7 +111,7 @@ var boardKeymap = []boardKey{
 	}, Why: reason("No card waits for you.")},
 	{Group: "HOME", Keys: "r", What: "run: stages, lanes, tasks, Activity", Press: pressRune('r'), Class: KeyOpen, ID: "home.run", Hint: "run", When: homeShown, Why: reason("Leave the view first: Esc.")},
 	{Group: "HOME", Keys: "i", What: "inbox: everything waiting for you", Press: pressRune('i'), Class: KeyOpen, ID: "home.inbox", Hint: "inbox", When: homeShown, Why: reason("Leave the view first: Esc.")},
-	{Group: "HOME", Keys: "c", What: "readiness: checks, providers, limits", Press: pressRune('c'), Class: KeyOpen, ID: "home.ready", Hint: "checks", When: homeShown, Why: reason("Leave the view first: Esc.")},
+	{Group: "HOME", Keys: "c", What: "readiness: checks, providers, limits", Press: pressRune('c'), Class: KeyOpen, ID: "home.ready", Hint: "readiness", When: homeShown, Why: reason("Leave the view first: Esc.")},
 	{Group: "HOME", Keys: "e", What: "requirements: edit a line", Press: pressRune('e'), Class: KeyOpen, ID: "home.reqedit", When: func(w *Workspace) bool { return w.currentReq() != nil }, Why: reason("No requirements wait for you.")},
 	{Group: "HOME", Keys: "q", What: "quit; asks first while work runs", Press: pressRune('q'), Class: KeyConfirm, ID: "home.quit", Hint: "quit"},
 	{Group: "HOME", Keys: "Esc", What: "close a view, help", Class: KeyOpen, ID: "board.close", Hint: "esc", When: func(w *Workspace) bool { return w.anyBodyView() || w.boardHelp.Load() }, Why: reason("Nothing is open to close.")},
@@ -126,8 +124,6 @@ var boardKeymap = []boardKey{
 	{Group: "IN A VIEW", Keys: "PgUp PgDn", What: "memory: scroll", Class: KeyMove, ID: "memory.scroll", When: func(w *Workspace) bool { return w.memView.Load() }, Why: reason("Open the Memory view first.")},
 	{Group: "IN A VIEW", Keys: "v", What: "providers: verify harness, Enter", Press: pressRune('v'), Class: KeyConfirm, ID: "providers.verify", Hint: "verify", When: func(w *Workspace) bool { return w.provView.Load() }, Why: reason("Open the Providers view first.")},
 	{Group: "IN A VIEW", Keys: "r", What: "providers: route around, then Enter", Class: KeyConfirm, ID: "providers.route", When: func(w *Workspace) bool { return w.provView.Load() }, Why: reason("Open the Providers view first.")},
-	{Group: "IN A VIEW", Keys: "x", What: "verify: return claims, then Enter", Press: pressRune('x'), Class: KeyConfirm, ID: "verify.return", Hint: "return unsupported", When: func(w *Workspace) bool { return w.verView.Load() }, Why: reason("Open the Verify view first.")},
-	{Group: "IN A VIEW", Keys: "a  d", What: "security: allow, deny, then Enter", Class: KeyConfirm, ID: "security.decide", When: func(w *Workspace) bool { return w.secView.Load() }, Why: reason("Open the Security view first.")},
 	{Group: "IN A VIEW", Keys: "o", What: "architecture: open in the browser", Press: pressRune('o'), Class: KeyOpen, ID: "arch.open", Hint: "open in browser", When: func(w *Workspace) bool { return w.archView.Load() }, Why: reason("Open the Architecture view first.")},
 
 	{Group: "MARSHAL", Keys: "m", What: "change the Marshal", Hint: "Marshal", Press: pressRune('m'), Class: KeyOpen, ID: "marshal.pick", Core: true, CoreOrder: 4, CoreKey: "m", CoreLabel: "change model or provider"},
@@ -283,10 +279,8 @@ func paletteRegistryActions() []PaletteAction { return paletteRegistryRows(nil) 
 
 // paletteRegistryRows is what the palette lists after the Board's keys.
 // The shipped edition lists shippedPaletteCommands only. The governed
-// edition lists the registry, without the per-provider Marshal-model rows
-// (the Marshal picker, m, owns choosing the model) and without a row whose
-// key or ID a Board row has (that Board row is the action, listed once), then
-// quit, which the registry has no row for.
+// edition adds registry actions whose key or ID is absent from the Board
+// keymap, plus rows for opening the Web Board and quitting.
 func paletteRegistryRows(w *Workspace) []PaletteAction {
 	if editionExtreme {
 		out := make([]PaletteAction, 0, len(shippedPaletteCommands))
@@ -298,7 +292,7 @@ func paletteRegistryRows(w *Workspace) []PaletteAction {
 	all := GlobalRegistry.ToPaletteActions()
 	out := make([]PaletteAction, 0, len(all)+1)
 	for _, a := range all {
-		if _, board := boardAction(a.ID); board || strings.HasPrefix(a.ID, "marshal.model.") || a.Shortcut != "" && boardBindsKey(a.Shortcut) {
+		if _, board := boardAction(a.ID); board || a.Shortcut != "" && boardBindsKey(a.Shortcut) {
 			continue
 		}
 		out = append(out, a)
@@ -475,12 +469,10 @@ type helpLine struct {
 	id   string
 }
 
-// helpHides reports whether help leaves k out on this paint: the Verify,
-// Security and Plan views' keys while there is no run, and F6 while MCP
-// works. Their keys still answer one plain line when pressed.
+// helpHides omits Plan while there is no run and F6 while MCP works.
 func (v boardVisual) helpHides(k boardKey) bool {
 	switch k.ID {
-	case "view.verify", "view.security", "view.plan", "verify.return", "security.decide":
+	case "view.plan":
 		return v.viewNoRun
 	case "fkey.mcp":
 		return !v.mcpFailed
@@ -499,7 +491,7 @@ func (v boardVisual) boardHelpRows(w int) [][]helpLine {
 		}
 		if k.Group != group {
 			group = k.Group
-			groups = append(groups, []helpLine{{text: v.bold(v.fg("accent", k.Group))}})
+			groups = append(groups, []helpLine{{text: v.strong(k.Group)}})
 		}
 		g := &groups[len(groups)-1]
 		// A key that opens a view, sends a key or runs a command is clickable
@@ -512,11 +504,11 @@ func (v boardVisual) boardHelpRows(w int) [][]helpLine {
 		}
 		// PadRight pads the common keys to a column but never clips a wider
 		// entry ("space  Ctrl+K"), so every key still shows in full.
-		*g = append(*g, helpLine{text: PadCell(" "+v.fg("white", PadRight(k.Keys, 11))+" "+k.What, w), id: id})
+		*g = append(*g, helpLine{text: PadCell(" "+v.strong(PadRight(k.Keys, 11))+" "+k.What, w), id: id})
 	}
-	mouse := []helpLine{{text: v.bold(v.fg("accent", "MOUSE")) + v.fg("dim", " left click; never decides")}}
+	mouse := []helpLine{{text: v.strong("MOUSE") + v.fg("dim", " left click; never decides")}}
 	for _, m := range boardMouseHelp {
-		mouse = append(mouse, helpLine{text: PadCell(" "+v.fg("white", PadCell(m.Where, 14))+" "+m.What, w)})
+		mouse = append(mouse, helpLine{text: PadCell(" "+v.strong(PadCell(m.Where, 14))+" "+m.What, w)})
 	}
 	return append(groups, mouse)
 }
@@ -527,11 +519,7 @@ func (v boardVisual) boardHelpRows(w int) [][]helpLine {
 // click regions of the clickable key lines, placed box-relative (row 0 is
 // the box's top border, column 0 its left border) for the paint to offset.
 func (v boardVisual) helpOverlay(w, h, scroll int) ([]string, int, []boardHit) {
-	th := v.theme
-	if th == nil {
-		th = NewTheme(ThemeDefault, true, true)
-	}
-	inner := max(1, w-4)
+	inner := max(1, w-4-boxInset(w))
 	cols := 1
 	if inner >= 86 {
 		cols = 2
@@ -596,7 +584,7 @@ func (v boardVisual) helpOverlay(w, h, scroll int) ([]string, int, []boardHit) {
 			if ids[k] == "" {
 				continue
 			}
-			x0 := 2 + k*(colW+3)
+			x0 := 2 + boxInset(w) + k*(colW+3)
 			hits = append(hits, boardHit{row: 1 + j, x0: x0, x1: x0 + colW, kind: hitAction, id: ids[k]})
 		}
 	}
@@ -604,28 +592,11 @@ func (v boardVisual) helpOverlay(w, h, scroll int) ([]string, int, []boardHit) {
 	if maxScroll > 0 {
 		hint += " · j/k scroll · " + count(maxScroll-scroll, "more line", "more lines")
 	}
-	title := " KEYS "
-	out := []string{th.BoxTopLeft + th.BoxHoriz + v.bold(v.fg("white", title)) + strings.Repeat(th.BoxHoriz, max(0, w-3-VisibleLen(title))) + th.BoxTopRight}
-	for _, l := range body {
-		out = append(out, th.BoxVert+" "+PadCell(l, inner)+" "+th.BoxVert)
-	}
-	footer := 0
+	var foot []string
 	if v.telemetry != "" {
-		footer = 1
+		foot = []string{v.fg("dim", v.telemetry)}
 	}
-	for len(out) < h-1-footer {
-		out = append(out, th.BoxVert+strings.Repeat(" ", w-2)+th.BoxVert)
-	}
-	if footer > 0 {
-		out = append(out, th.BoxVert+" "+PadCell(v.fg("dim", v.telemetry), inner)+" "+th.BoxVert)
-	}
-	out = append(out, th.BoxBottomLeft+th.BoxHoriz+v.fg("dim", " "+hint+" ")+strings.Repeat(th.BoxHoriz, max(0, w-5-VisibleLen(hint)))+th.BoxBottomRight)
-	for i := range out {
-		out[i] = PadCell(out[i], w)
-	}
-	if !v.unicode() {
-		out = hostASCII(boardASCIIGlyphs(out), w)
-	}
+	out := v.box(" KEYS ", body, foot, hint, w, h)
 	return out, maxScroll, hits
 }
 

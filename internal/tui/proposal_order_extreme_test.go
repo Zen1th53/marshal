@@ -8,9 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -338,10 +338,9 @@ func TestChatCallWaitFitsTheCallDeadline(t *testing.T) {
 }
 
 // A Manual architecture ordered in the chat is prepared without a browser
-// and has no project contract behind it, yet the owner accepts it in the
-// terminal: its card is on the Board, o focuses it and Enter twice runs the
-// review's own Accept. Once accepted, the card goes away.
-func TestManualChatArchitectureIsAcceptedOnTheBoard(t *testing.T) {
+// and has no project contract behind it. Its terminal card links to the
+// browser review. Once accepted in the browser, the card goes away.
+func TestManualChatArchitectureIsAcceptedInBrowser(t *testing.T) {
 	w, l := manualChatLease(t)
 	enableManualPlanningForTest(t, w)
 	manualTestModel(t, w)
@@ -363,21 +362,6 @@ func TestManualChatArchitectureIsAcceptedOnTheBoard(t *testing.T) {
 	if gate.contractDigest != "" || !strings.HasPrefix(gate.key, "architecture:manual:") {
 		t.Fatalf("gate = %+v", gate)
 	}
-	var accepted atomic.Int32
-	orig := architectureSessionAccept
-	t.Cleanup(func() { architectureSessionAccept = orig })
-	architectureSessionAccept = func(_ context.Context, s *app.ArchitectureReviewSession, shown *app.ArchitectureView) (json.RawMessage, error) {
-		if s.URL != w.architectureLink() {
-			t.Errorf("accepted another review: %s", s.URL)
-		}
-		// Bound to what the review showed at the first Enter.
-		if now, ok := s.Shown(); shown == nil || !ok || *shown != now {
-			t.Errorf("the Accept is not bound to what the card showed: %v", shown)
-		}
-		accepted.Add(1)
-		w.manualBrowserAccepted(nil) // the review's own hook after a saved Accept
-		return nil, nil
-	}
 	// The Board is on screen.
 	w.mu.Lock()
 	w.screen = NewScreen(NewTerminal(strings.NewReader(""), &strings.Builder{}))
@@ -386,12 +370,14 @@ func TestManualChatArchitectureIsAcceptedOnTheBoard(t *testing.T) {
 	if !w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: 'o'}) || w.boardUI.decisionFocus != focusDecision {
 		t.Fatalf("o did not focus the architecture card: %q", orderLastOutput(w))
 	}
-	w.handleBoardKey(KeyEvent{Type: KeyEnter})
-	if accepted.Load() != 0 {
-		t.Fatal("one Enter accepted")
+	link := w.architectureGateLink(gate)
+	if link == "" {
+		t.Fatal("the architecture card has no browser review")
 	}
-	w.handleBoardKey(KeyEvent{Type: KeyEnter})
-	orderWaitFor(t, "the Accept", func() bool { return accepted.Load() == 1 })
+	status, result := submitBrowserArchitectureAccept(t, link)
+	if status != http.StatusOK || string(result["approved"]) != "true" {
+		t.Fatalf("browser approval: status %d, result %v", status, result)
+	}
 	orderWaitFor(t, "the card to go", func() bool {
 		for _, g := range w.ownerGates(nil) {
 			if g.kind == decisionArchitecture {
@@ -508,13 +494,9 @@ func TestManualArchitectureCardExplainsGoalRetiredByMerge(t *testing.T) {
 	if !w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: 'o'}) || w.boardUI.decisionFocus != focusDecision {
 		t.Fatalf("o did not focus the architecture card: %q", orderLastOutput(w))
 	}
-	w.handleBoardKey(KeyEvent{Type: KeyEnter})
-	w.handleBoardKey(KeyEvent{Type: KeyEnter})
-	orderWaitFor(t, "the architecture refusal", func() bool {
-		return strings.Contains(orderLastOutput(w), "The architecture was not accepted")
-	})
-	if got := orderLastOutput(w); !strings.Contains(got, "goal is no longer current") || !strings.Contains(got, "fresh draft") {
-		t.Fatalf("the Board did not explain how to recover: %q", got)
+	status, result := submitBrowserArchitectureAccept(t, requireArchitectureReviewURL(t, w))
+	if reason := string(result["error"]); status != http.StatusConflict || !strings.Contains(reason, "goal is no longer current") || !strings.Contains(reason, "fresh draft") {
+		t.Fatalf("browser approval of retired goal: status %d, error %s", status, reason)
 	}
 	if reply, err := w.ExecuteCommand(ctx, "/marshal architecture Document the interface"); err != nil || !strings.Contains(reply, "Architecture review is ready") {
 		t.Fatalf("fresh draft = %q, %v", reply, err)

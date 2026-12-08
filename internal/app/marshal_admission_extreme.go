@@ -53,12 +53,9 @@ func heldLanes(run marshal.Run, t marshal.Task, launched []MarshalDispatch) (int
 // recovery pace of its provider and model, and a readable limit after a
 // reset. It reads only; the caller takes the start with takeRecoveryStarts.
 // It returns the families to take and their cap.
-func (s *MarshalService) recoveryAdmission(ctx context.Context, gate marshal.CapabilityGate, run marshal.Run, t marshal.Task, launched []MarshalDispatch, now time.Time) (DispatchAdmission, []string, int) {
+func (s *MarshalService) recoveryAdmission(ctx context.Context, run marshal.Run, t marshal.Task, launched []MarshalDispatch, now time.Time) (DispatchAdmission, []string, int) {
 	adm := DispatchAdmission{Allowed: true, TaskID: safeAdmissionTaskID(t.PlanTaskID), Provider: providerHealthKey(t.Worker)}
-	if marshal.TierPolicy(gate, run.Settings).Tier != marshal.Ultra {
-		return adm, nil, 0
-	}
-	limits, laneCap := extremeProviderLimits(run.Settings)
+	limits, laneCap := marshal.EffectiveWorkerLimits(run.Settings)
 	if s.LaneCap != nil {
 		if c := s.LaneCap(laneCap); c > 0 && c < laneCap {
 			laneCap = c
@@ -73,7 +70,7 @@ func (s *MarshalService) recoveryAdmission(ctx context.Context, gate marshal.Cap
 		adm.BlockingTaskIDs = safeAdmissionTaskIDs(ids)
 		return adm, nil, 0
 	}
-	rampCap := min(extremeProviderLimit(run, limits, normalizeProvider(t.Worker)), laneCap)
+	rampCap := min(workerProviderLimit(limits, normalizeProvider(t.Worker)), laneCap)
 	keys, taskModel := s.recoveryFamilies(ctx, run, t, now)
 	for i, key := range keys {
 		if !providerHealth.Recovering(key, now, rampCap) {
@@ -129,7 +126,7 @@ func (s *MarshalService) takeRecoveryStarts(keys []string, now time.Time, rampCa
 // recovering families, so other projects cannot admit the same interval.
 func (s *MarshalService) reserveRecoveryStart(ctx context.Context, run marshal.Run, t marshal.Task) (func(), error) {
 	now := s.clock()
-	adm, keys, cap := s.recoveryAdmission(ctx, s.admissionGate(ctx), run, t, nil, now)
+	adm, keys, cap := s.recoveryAdmission(ctx, run, t, nil, now)
 	if !adm.Allowed {
 		return nil, &DispatchAdmissionError{Admission: adm}
 	}

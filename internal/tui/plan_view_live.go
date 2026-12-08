@@ -222,8 +222,7 @@ func (w *Workspace) refuseRunView(name string) bool {
 }
 
 // switchBodyView is the keys every body view shares: 2 or h for the Host
-// view, 3 to 7 and b or 8 for the other views. It reports whether the key
-// switched.
+// view, 3 for Memory, 4 for Providers, 7 for Plan and b or 8 for Architecture.
 func (w *Workspace) switchBodyView(event KeyEvent) bool {
 	if event.Type != KeyRune {
 		return false
@@ -246,16 +245,6 @@ func (w *Workspace) switchBodyView(event KeyEvent) bool {
 			return false
 		}
 		w.openProviderView()
-	case '5':
-		if w.verifySrc() == nil {
-			return false
-		}
-		w.openVerifyView()
-	case '6':
-		if w.securitySrc() == nil {
-			return false
-		}
-		w.openSecurityView()
 	case '7':
 		if w.planSrc() == nil {
 			return false
@@ -273,7 +262,7 @@ func (w *Workspace) switchBodyView(event KeyEvent) bool {
 }
 
 // handlePlanKey is the Plan view's keys. j and k pick a task, level by
-// level; 1, 7 and Esc return to the Board; 2 to 6 and b go to the other
+// level; 1, 7 and Esc return to the Board; 2, 3, 4 and b go to the other
 // views. Other keys go on to the composer and the global keys, never to
 // the hidden Board's inbox.
 func (w *Workspace) handlePlanKey(event KeyEvent) bool {
@@ -344,7 +333,7 @@ func paintBodyView(l layout.Layout, th *Theme, v boardVisual, id layout.PaneID, 
 			hl.Panes = append(hl.Panes, p)
 		}
 	}
-	hl.Panes = append(hl.Panes, layout.Pane{ID: id, Rect: l.Body, Density: layout.Full})
+	hl.Panes = append(hl.Panes, layout.Pane{ID: id, Rect: viewGutter(l.Body), Density: layout.Full})
 	return paintBoard(hl, th, func(p layout.Pane) []string {
 		if p.ID == id {
 			return body(p.Rect.W, p.Rect.H)

@@ -54,7 +54,7 @@ func TestProcess05OpenCodeExitZeroProviderFailure(t *testing.T) {
 			ctx := sessionmcp.WithWorkerServerFactory(t.Context(), func(sessionmcp.WorkerHostSpec) (sessionmcp.WorkerServer, error) {
 				return func(context.Context, io.Reader, io.Writer) error { return nil }, nil
 			})
-			r.adapters = map[string]adapter.Adapter{"opencode": opencode.New("/prepared/opencode", openCodeErrorRunner(tc.message))}
+			r.adapters = map[string]adapter.Adapter{"opencode": opencode.NewWithRequiredVersion("/prepared/opencode", openCodeErrorRunner(tc.message), "", "")}
 			req := planCreateRequest()
 			req.SessionID, req.ProjectID = binding.Session, projectid.ID(r.ProjectIdentity())
 			capacity := goalintake.UnknownCapacity("opencode", true)
@@ -161,7 +161,7 @@ func TestProcess05OpenCodeStderrOnlyFailureKeepsClassification(t *testing.T) {
 				return func(context.Context, io.Reader, io.Writer) error { return nil }, nil
 			})
 			stderr := tc.stderr + " " + openCodeTestSecret + " opaque-upstream-response"
-			r.adapters = map[string]adapter.Adapter{"opencode": opencode.New("/prepared/opencode", openCodeStderrRunner(stderr))}
+			r.adapters = map[string]adapter.Adapter{"opencode": opencode.NewWithRequiredVersion("/prepared/opencode", openCodeStderrRunner(stderr), "", "")}
 			req := planCreateRequest()
 			req.SessionID, req.ProjectID = binding.Session, projectid.ID(r.ProjectIdentity())
 			capacity := goalintake.UnknownCapacity("opencode", true)
@@ -273,7 +273,7 @@ func TestExtremeGovernedRuntimeSameOpenCodeModelOverlaps(t *testing.T) {
 	started := make(chan adapter.Command, 3)
 	release := make(chan struct{})
 	runtime, err := OpenWithOptions(ctx, repo.Path(), Options{Adapters: map[string]adapter.Adapter{
-		"opencode": opencode.NewWithModel("/prepared/opencode", parallelOpenCodeRunner{started: started, release: release}, "other-model"),
+		"opencode": opencode.NewWithRequiredVersion("/prepared/opencode", parallelOpenCodeRunner{started: started, release: release}, "other-model", ""),
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -495,7 +495,7 @@ func TestExtremeGovernedRuntimeThreeProvidersOverlap(t *testing.T) {
 		case "claude":
 			clients[provider] = claude.New("/prepared/claude", runner)
 		case "opencode":
-			clients[provider] = opencode.NewWithModel("/prepared/opencode", runner, "test-model")
+			clients[provider] = opencode.NewWithRequiredVersion("/prepared/opencode", runner, "test-model", "")
 		}
 	}
 	runtime, err := OpenWithOptions(ctx, repo.Path(), Options{Adapters: clients})
@@ -668,21 +668,20 @@ func TestExtremeGovernedRuntimeThreeProvidersOverlap(t *testing.T) {
 }
 
 func TestExtremeStandardApprovedPlanNeverParallelFromUltraTier(t *testing.T) {
-	s, _ := setupExtremeService(t, 2)
 	run := marshal.Run{Process05Bound: true, Tier: marshal.Ultra, Settings: marshal.DefaultSettings(), Tasks: []marshal.Task{{PlanTaskID: "a", Mode: marshal.Governed, Worker: "codex", Files: []string{"a"}, State: marshal.Dispatched}, {PlanTaskID: "b", Mode: marshal.Governed, Worker: "claude", Files: []string{"b"}, State: marshal.Queued}}}
-	if err := checkDispatchAdmission(s.Gate, run, run.Tasks[1], 1); err == nil || !shouldStopAfterLaunchGate(s.Gate, run, run.Tasks[1]) {
+	if err := checkDispatchAdmission(run, run.Tasks[1], 1); err == nil || !shouldStopAfterLaunch(run, run.Tasks[1]) {
 		t.Fatal("tier alone enabled parallel approved Standard plan")
 	}
-	bindPrivateProcess05Tier(&run, plan.ExecutionPlan{Mode: plan.ModeStandard})
+	bindPrivateProcess05Parallel(&run, plan.ExecutionPlan{Mode: plan.ModeStandard})
 	if run.Process05Parallel {
 		t.Fatal("standard plan gained parallel capability")
 	}
-	bindPrivateProcess05Tier(&run, plan.ExecutionPlan{Mode: plan.ModeUltra})
-	if !run.Process05Parallel || checkDispatchAdmission(s.Gate, run, run.Tasks[1], 1) != nil || shouldStopAfterLaunchGate(s.Gate, run, run.Tasks[1]) {
+	bindPrivateProcess05Parallel(&run, plan.ExecutionPlan{Mode: plan.ModeUltra})
+	if !run.Process05Parallel || checkDispatchAdmission(run, run.Tasks[1], 1) != nil || shouldStopAfterLaunch(run, run.Tasks[1]) {
 		t.Fatal("approved independent ULTRA tasks did not admit parallel")
 	}
-	bindPrivateProcess05Tier(&run, plan.ExecutionPlan{Mode: plan.ModeStandard})
-	if run.Process05Parallel || checkDispatchAdmission(s.Gate, run, run.Tasks[1], 1) == nil {
+	bindPrivateProcess05Parallel(&run, plan.ExecutionPlan{Mode: plan.ModeStandard})
+	if run.Process05Parallel || checkDispatchAdmission(run, run.Tasks[1], 1) == nil {
 		t.Fatal("standard rebind retained stale parallel capability")
 	}
 }

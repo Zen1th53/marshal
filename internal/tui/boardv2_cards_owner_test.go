@@ -3,6 +3,7 @@
 package tui
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -119,8 +120,12 @@ func TestOwnerCardCollectors(t *testing.T) {
 		if d == nil || d.Kind != "next" || d.Title != "What next?" || d.Summary != "Done: 3 of 4 tasks verified and merged. Not done: 1." {
 			t.Fatalf("next card %+v", d)
 		}
-		if got := keyNames(d.Actions); !slices.Equal(got, []string{"n new goal", "d details", "q quit"}) || !slices.Equal(d.Refs, []string{"next:n", "next:d", "next:q"}) {
+		if got := keyNames(d.Actions); !slices.Equal(got, []string{"n new goal", "d details on Web", "q quit"}) || !slices.Equal(d.Refs, []string{"next:n", "next:d", "next:q"}) {
 			t.Fatalf("actions %q refs %q", got, d.Refs)
+		}
+		choices := decisionChoices(v2Decision{kind: decisionNext, card: *d})
+		if len(choices) != 2 || choices[1].ID != "next.details" || !choices[1].Local {
+			t.Fatalf("Web details must navigate locally: %+v", choices)
 		}
 	})
 	t.Run("guard", func(t *testing.T) {
@@ -208,11 +213,14 @@ var ownerKeyCases = []keyCase{
 	}},
 	{"next details", func(t *testing.T) *Workspace {
 		w, _, _ := boardWithNativeChat(t)
-		w.verSource = &fakeVerifyView{overview: demoVerifyOverview(time.Now())}
+		displaySeams(t, "linux", nil)
+		w.UseHostBoard(func(context.Context) (string, error) {
+			return "http://127.0.0.1:1/next-details", nil
+		})
 		w.openNext(boardmodel.RunHead{ID: "run", State: marshal.Closed, Done: 1, Total: 1})
 		return w
 	}, []KeyEvent{runeKey('d')}, func(w *Workspace) string {
-		return "verify " + boolWord(w.verView.Load()) + " · next open " + boolWord(w.currentNext() != nil)
+		return "Web link " + boolWord(strings.Contains(dvOutput(w), "/next-details")) + " · next open " + boolWord(w.currentNext() != nil)
 	}},
 	{"next new goal", func(t *testing.T) *Workspace {
 		w, _, _ := boardWithNativeChat(t)

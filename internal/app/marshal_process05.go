@@ -157,6 +157,11 @@ func (r *Runtime) marshalProcess05Run(s *MarshalService) driver.GovernedRunner {
 			return nil, errors.New("process 05: resumed run has a different branch binding")
 		}
 		// Extreme binds this dispatch to its approved plan; Community: no-op.
+		if !marshal.ManualSafeguardsOptional && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+			if id, _ := ctx.Value(activeManualAttemptKey{}).(string); id != "" {
+				ctx = execution.WithManualTaskAttempt(ctx, id)
+			}
+		}
 		completed, err := service.ExecuteTaskBound(withProcess05Brief(withWorkerStall(r.privateApprovedPlanExecution(ctx, run, p05, req.Task.PlanTaskID), run.Settings), req.Task.PlanTaskID, brief), p05.RunID, req.Task.PlanTaskID, req.Task.BaseCommit)
 		if errors.Is(err, execution.ErrInvalidStateTransition) && strings.Contains(err.Error(), "already executing") {
 			// A provider-native approval resumes its bound turn in the background.

@@ -1,0 +1,40 @@
+ MARSHAL · demo                                                                                               ● RUNNING · 2 workers · 14:05 |
+ 1 Home   [r Run]   i Inbox   c Readiness                                                                                                   |
+                                                                                                                                            |
+ STAGES ───────────────────────────────────────────────────────────────────────────   ACTIVITY ──────────────────────────────────────────── |
+ ✓ plan   ▸ build 5/12   ○ merge                                                      14:04  review  T02 sent for review ×2                 |
+ 12 tasks · 18 requirements · accepted rev 1 · 13:02                                  14:02  merge   T01 merged                             |
+ 4/12 done · 2 active · 1 waiting · ETA 25m · 6 merged/h · 1 reworked · 1.2M tokens                                                         |
+ ▁▃█▅                                                                                 MARSHAL ───────────────────────────────────────────── |
+                                                                                      claude · Opus 5.5 · high · context 42% (84k/200k)     |
+ LANES  2 ─────────────────────────────────────────────────────────────────────────   5h 61% left · weekly 83% left                         |
+ limit  claude 4 · agy 4 · total 12                                                   steps  planning on Opus 5.5 · quiet 40s               |
+ ▸ claude-1 · claude/opus · T03 sub-view links · editing · 4m · signal live 12s ago   14:03  assign  T03 to claude-1                        |
+   agy-1 · agy/gemini · review T02 · reviewing · 9m · signal stale 1m ago STALE       requests                                              |
+                                                                                      14:01  start T03 → allow in 3s                        |
+ TASKS  6 ─────────────────────────────────────────────────────────────────────────   chat   ● bound · building · 5 answered · 1 restarts   |
+   ◐ T02 in review  parser  by claude-1 · review agy-1                                       rebound 13:35 · 2 resent                       |
+   ⣾ T03 building   sub-view links  by claude-1 · review                                                                                    |
+   ○ T04 queued     export  waits: waits for T03 (dependency, on T03)                                                                       |
+   ○ T05 queued     fetch  waits: approval for the network (owner, on ap-1)                                                                 |
+   ○ T06 queued     docs  waits: claude 5h limit (pause, until 14:45 (in 40m))                                                              |
+   ✓ T01 merged     scaffold                                                                                                                |
+                                                                                                                                            |
+                                                                                                                                            |
+                                                                                                                                            |
+                                                                                                                                            |
+                                                                                                                                            |
+                                                                                                                                            |
+                                                                                                                                            |
+                                                                                                                                            |
+                                                                                                                                            |
+                                                                                                                                            |
+                                                                                                                                            |
+                                                                                                                                            |
+                                                                                                                                            |
+                                                                                                                                            |
+                                                                                                                                            |
+                                                                                                                                            |
+                                                                                                                                            |
+ j k move   PgUp PgDn page   ⏎ open   r i c views   Esc home   ? keys                                                                       |
+                                                                                                                                            |

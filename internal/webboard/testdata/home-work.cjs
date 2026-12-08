@@ -89,8 +89,9 @@ function page(hash = '#home', arg = {}) {
     previewSetting = (...args) => globalThis.previews.push(args);
     if (globalThis.readMemory) evGet = globalThis.readMemory;
     globalThis.board = { renderHome, renderInbox, renderFilters, renderTasks, renderDrawer, renderArchitecture,
-      renderRunControls, renderManualPlanning, renderWorkControls, memLoad, memOpen,
-      setFrame(value) { frame = value; } };
+      renderRunControls, renderManualPlanning, renderWorkControls, renderSettings, memLoad, memOpen,
+      setFrame(value) { frame = value; },
+      routeDrawer(value) { frame = value; render = renderDrawer; applyRoute(true); } };
   })();`), context);
   document.dispatch('DOMContentLoaded');
   return { ...context.board, location, document, window, skip, system, previews, get: document.getElementById };
@@ -106,6 +107,10 @@ test('Theme follows system changes, and the header can persist or clear an overr
   const p = page('#home', { light: true, storage });
   const theme = p.get('theme');
   assert.match(html, /<header\b[^>]*>[\s\S]*?<label class="theme-picker">Theme\s*<select id="theme">[\s\S]*?<\/header>/);
+  assert.match(css, /\.theme-picker\s*\{\s*display:\s*none\s*;?\s*\}/);
+  for (const choice of ['system', 'dark', 'light']) {
+    assert.match(html, new RegExp('<button id="theme-' + choice + '" type="button" aria-pressed="false"'));
+  }
   const applied = p => p.document.documentElement.dataset.theme;
   assert.equal(theme.value, 'system');
   assert.equal(applied(p), 'light');
@@ -131,6 +136,19 @@ test('Theme follows system changes, and the header can persist or clear an overr
   theme.dispatch('change');
   assert.equal(applied(p), 'light');
   assert.equal(applied(page('#home', { storage })), 'dark');
+});
+
+test('a stale task deep link keeps the drawer named and the heading focused', () => {
+  const p = page('#work/missing-task');
+  const f = firstRunFrame();
+  f.screen = 'run';
+  p.routeDrawer(f);
+  assert.match(html, /id="drawer"[^>]*aria-labelledby="dr-title"/);
+  assert.equal(p.get('drawer').hidden, false);
+  assert.equal(p.get('dr-title').textContent, 'missing-task');
+  assert.equal(p.get('dr-title').attrs.get('tabindex'), '-1');
+  assert.equal(p.document.activeElement, p.get('dr-title'));
+  assert.match(p.get('dr-state').textContent, /not on the Board/);
 });
 
 test('Home puts the last Marshal message and reply in one card ahead of Run details', () => {
@@ -227,13 +245,12 @@ test('A late Memory response cannot replace the record reopened since that reque
   assert.equal(p.get('mem-title').textContent, 'New version');
 });
 
-test('Home hides empty first-run panels and gives a plain execution summary for an active run', () => {
+test('Home hides empty first-run panels and reports live workers for an active run', () => {
   const p = page();
   const frame = firstRunFrame();
   frame.ready.checks = [{ mark: 'ok', label: 'Provider', text: 'Codex is ready.' }];
-  frame.mode = { edition: 'unknown', effectiveTier: 'unknown', entitlement: 'unknown' };
   p.renderHome(frame);
-  for (const id of ['execution-mode', 'home-empty', 'marshal-says', 'evidence', 'home-latest']) {
+  for (const id of ['home-empty', 'marshal-says', 'evidence', 'home-latest']) {
     assert.equal(p.get(id).hidden, true, id);
   }
 
@@ -253,19 +270,18 @@ test('Home hides empty first-run panels and gives a plain execution summary for 
 
   frame.screen = 'run';
   frame.top.run = 'Example';
-  frame.mode = { effectiveTier: 'ultra', effectiveCap: 3, reasons: ['internal diagnostic'] };
+  frame.plan.active = 3;
+  frame.top.workers = 2;
   p.renderHome(frame);
-  assert.equal(p.get('execution-mode').textContent, 'Up to 3 workers at a time.');
-  assert.equal(p.get('execution-mode').hidden, false);
+  assert.match(p.get('nums').textContent, /3 active · 2 workers running/);
   assert.equal(p.get('evidence').hidden, false);
   assert.equal(p.get('home-empty').hidden, true);
-  frame.mode = { effectiveTier: 'standard' };
+  frame.top.workers = 1;
   p.renderHome(frame);
-  assert.equal(p.get('execution-mode').textContent, 'One worker at a time.');
-  frame.mode = {};
+  assert.match(p.get('nums').textContent, /1 worker running/);
+  frame.top.workers = 0;
   p.renderHome(frame);
-  assert.equal(p.get('execution-mode').hidden, true);
-  assert.equal(p.get('execution-mode').textContent, '');
+  assert.match(p.get('nums').textContent, /0 workers running/);
 });
 
 test('Inbox follows displayed content, even without a count', () => {
@@ -478,7 +494,7 @@ test('Missing review details are quiet and a late response cannot fill another d
   assert.equal(p.get('dr-evidence-status').textContent, 'Review details are unavailable.');
 });
 
-test('The architecture proposal offers a primary map button above the empty diagram', async () => {
+test('The architecture proposal offers to show the review above the empty NOW diagram', async () => {
   const p = page('#architecture', async () => response({}, 404));
   const f = firstRunFrame();
   f.requests = [];
@@ -491,7 +507,47 @@ test('The architecture proposal offers a primary map button above the empty diag
   assert.equal(p.get('aw-help').hidden, true);
   assert.equal(p.get('aw-notice').textContent, 'No architecture has been accepted yet.');
   const [open] = p.get('ar-acts').children;
-  assert.equal(open.textContent, 'Open the architecture map');
+  assert.equal(open.textContent, 'Show the review here');
   assert.equal(open.className, 'primary');
   assert.ok(html.indexOf('id="ar-acts"') < html.indexOf('id="aw-toolbar"'));
+});
+
+test('Settings show resource ceilings, recorded tokens and the session label', () => {
+  const p = page('#settings');
+  p.renderSettings({
+    v: 1, top: { workMode: 'auto' }, ready: { checks: [], defaults: [], sessionLabel: 'MANUAL' },
+    plan: { tokens: 42 }, settings: { revision: 1, rows: [
+      { key: 'plan-tokens', effective: '1000', value: '1000', units: 'tokens',
+        scope: 'project', source: 'project', applies: 'next run' },
+      { key: 'plan-money', effective: '200', value: '200', units: 'minor currency units',
+        scope: 'project', source: 'project', applies: 'next run' },
+      { key: 'plan-wall-seconds', effective: '60', value: '60', units: 'seconds',
+        scope: 'project', source: 'project', applies: 'next run' },
+    ] },
+  });
+  const facts = p.get('set-facts').textContent;
+  assert.match(facts, /Budget usage/);
+  assert.match(facts, /plan-tokens1000 tokens/);
+  assert.match(facts, /plan-money200 minor currency units/);
+  assert.match(facts, /plan-wall-seconds60 seconds/);
+  assert.match(facts, /Tokens this run42/);
+  assert.match(facts, /Session labelMANUAL/);
+});
+
+test('A task in two states shows two chips, and the run controls sit in the progress panel', () => {
+  const p = page('#work');
+  const frame = { tasks: [
+    { id: 'T1', title: 'One', state: 'building', note: 'rework 1' },
+    { id: 'T2', title: 'Two', state: 'building' }
+  ], lanes: { items: [] } };
+  p.renderTasks(frame);
+  const chips = row => row.children[3].firstChild.children.map(c => c.textContent);
+  const rows = p.get('task-rows').children;
+  assert.deepEqual(chips(rows[0]), ['sent back 1×', 'building']);
+  assert.deepEqual(chips(rows[1]), ['building']);
+  assert.equal(rows[0].children.length, 5, 'the running time has its own cell');
+  const panel = html.indexOf('id="home-progress"');
+  assert.ok(panel > 0);
+  assert.ok(html.indexOf('id="run-controls"') > panel);
+  assert.ok(html.indexOf('id="run-controls"') < html.indexOf('id="conversation"'));
 });

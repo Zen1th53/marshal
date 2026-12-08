@@ -9,12 +9,11 @@ import (
 	"github.com/Zen1th53/marshal/internal/verification"
 )
 
-func TestStandardHandInRequiresIndependentCrossReview(t *testing.T) {
+func TestHandInRequiresIndependentCrossReview(t *testing.T) {
 	ctx := context.Background()
 	for _, scenario := range []string{"unavailable", "worker-session", "refused", "fresh-session-fallback"} {
 		t.Run(scenario, func(t *testing.T) {
 			s, _ := marshalFixture(t, 1)
-			s.Gate = nil
 			if _, err := s.StartPlanning(ctx, "run", "write", marshal.Budget{}); err != nil {
 				t.Fatal(err)
 			}
@@ -25,9 +24,6 @@ func TestStandardHandInRequiresIndependentCrossReview(t *testing.T) {
 			d, err := s.Dispatch(ctx, "run", "a", "write")
 			if err != nil {
 				t.Fatal(err)
-			}
-			if tier, err := s.dispatchedTier(ctx, "run", "a"); err != nil || tier != marshal.Standard {
-				t.Fatalf("tier = %s: %v", tier, err)
 			}
 			h, err := s.CollectHandIn(ctx, "run", d)
 			if err != nil {
@@ -56,7 +52,7 @@ func TestStandardHandInRequiresIndependentCrossReview(t *testing.T) {
 				return
 			}
 			if err == nil && v == marshal.VerdictAccept {
-				t.Fatal("Standard hand-in accepted without an independent acceptance")
+				t.Fatal("hand-in accepted without an independent acceptance")
 			}
 			stored, _, loadErr := s.load(ctx, "run")
 			if loadErr != nil {
@@ -72,7 +68,7 @@ func TestStandardHandInRequiresIndependentCrossReview(t *testing.T) {
 	}
 }
 
-func TestStandardRunCannotCloseWithoutIndependentFinalCheck(t *testing.T) {
+func TestRunCannotCloseWithoutIndependentFinalCheck(t *testing.T) {
 	ctx := context.Background()
 	s, _ := marshalFixture(t, 1)
 	if _, err := s.StartPlanning(ctx, "run", "write", marshal.Budget{}); err != nil {
@@ -101,7 +97,7 @@ func TestStandardRunCannotCloseWithoutIndependentFinalCheck(t *testing.T) {
 	s.VerifierProvider = func(context.Context, marshal.Run) (string, error) { return "other", nil }
 	s.IndependentVerify = nil
 	if err := s.Close(ctx, "run"); err == nil {
-		t.Fatal("Standard run closed without a final checker")
+		t.Fatal("run closed without a final checker")
 	}
 	run, _, err := s.load(ctx, "run")
 	if err != nil {
@@ -118,7 +114,7 @@ func TestStandardRunCannotCloseWithoutIndependentFinalCheck(t *testing.T) {
 		return marshal.VerifierEvidence{Verdict: "fail"}, nil
 	}
 	if err := s.Close(ctx, "run"); err == nil {
-		t.Fatal("Standard run closed after a refused final check")
+		t.Fatal("run closed after a refused final check")
 	}
 	run, _, err = s.load(ctx, "run")
 	if err != nil {

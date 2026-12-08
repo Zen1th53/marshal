@@ -19,7 +19,6 @@ func benchState(claims, messages int) UIState {
 	s := UIState{
 		ProjectID:          "PROJECT-perf",
 		SessionID:          "sess-perf",
-		SessionMode:        "ULTRA",
 		UnderstandingState: model.GoalReady,
 		Goal:               model.GoalContract{ID: "goal-perf", Revision: 3, DesiredOutcome: "measure frame cost"},
 		GitStatus:          GitStatusResult{Branch: "main", Clean: true, Commit: "abc1234"},

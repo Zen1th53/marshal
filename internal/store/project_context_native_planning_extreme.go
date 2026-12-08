@@ -33,7 +33,17 @@ func (s *Store) PrepareNativePlanningFence(ctx context.Context, request ProjectP
 		return ProjectPlanningContextSnapshot{}, nil, err
 	}
 	defer tx.Rollback()
-	view, err := readProjectPlanningContext(ctx, tx, request)
+	var view ProjectPlanningContextSnapshot
+	provisional := request.Binding.Contract == (projectcontext.ContractRef{})
+	if provisional {
+		view.Binding = request.Binding
+		view.Goal, err = readActiveGoalContract(ctx, tx, request.Binding.Session)
+		if err == nil && (!view.Goal.Confirmation.Settled() || view.Goal.ID != view.Binding.GoalID || view.Goal.Revision != view.Binding.GoalRevision) {
+			err = projectcontext.Changed("provisional planning goal")
+		}
+	} else {
+		view, err = readProjectPlanningContext(ctx, tx, request)
+	}
 	if err != nil {
 		return ProjectPlanningContextSnapshot{}, nil, err
 	}
@@ -49,7 +59,7 @@ func (s *Store) PrepareNativePlanningFence(ctx context.Context, request ProjectP
 			return ProjectPlanningContextSnapshot{}, nil, projectcontext.ChangedBecause("project_context_native_planning_extreme.go:44", "the planning permissions do not match the current goal and project")
 		}
 		seen[b.Principal] = true
-		observed, e := readProjectContextAuthorityTx(ctx, tx, ar, request.Now)
+		observed, e := readProjectContextAuthority(ctx, tx, ar, request.Now, provisional)
 		if e != nil {
 			return ProjectPlanningContextSnapshot{}, nil, e
 		}
@@ -89,8 +99,10 @@ func (s *Store) validateNativePlanningFence(ctx context.Context, tx *sql.Tx, p p
 		return projectcontext.Changed("project_context_native_planning_extreme.go:81")
 	}
 	token.used = true
+	b := token.binding
+	provisional := b.Contract == (projectcontext.ContractRef{})
 	for _, expected := range token.authority {
-		current, err := readProjectContextAuthorityTx(ctx, tx, expected.Request, time.Now().UTC())
+		current, err := readProjectContextAuthority(ctx, tx, expected.Request, time.Now().UTC(), provisional)
 		if err != nil {
 			return err
 		}
@@ -98,8 +110,7 @@ func (s *Store) validateNativePlanningFence(ctx context.Context, tx *sql.Tx, p p
 			return projectcontext.Changed("project_context_native_planning_extreme.go:90")
 		}
 	}
-	b := token.binding
-	if string(p.ProjectID) != b.Project.CanonicalID || p.Goal.GoalID != b.GoalID || p.Goal.Revision != b.GoalRevision || p.RequiredProjectContract == nil || *p.RequiredProjectContract != b.Contract {
+	if string(p.ProjectID) != b.Project.CanonicalID || p.Goal.GoalID != b.GoalID || p.Goal.Revision != b.GoalRevision {
 		return projectcontext.Changed("project_context_native_planning_extreme.go:95")
 	}
 	var id string
@@ -110,6 +121,15 @@ func (s *Store) validateNativePlanningFence(ctx context.Context, tx *sql.Tx, p p
 	goal, err := readGoalContract(ctx, tx, id, revision)
 	if err != nil || !goal.Confirmation.Settled() || !p.Goal.Matches(goal) || projectcontext.Digest("marshal.native.planning.goal.v1", goal) != token.goalDigest {
 		return projectcontext.Changed("project_context_native_planning_extreme.go:104")
+	}
+	if provisional {
+		if !p.ArchitectureAtDelivery || p.RequiredProjectContract != nil {
+			return projectcontext.Changed("provisional planning contract")
+		}
+		return nil
+	}
+	if p.RequiredProjectContract == nil || *p.RequiredProjectContract != b.Contract {
+		return projectcontext.Changed("native planning contract")
 	}
 	c, _, digest, err := readProjectContract(ctx, tx, b.Project)
 	if err != nil {

@@ -85,11 +85,6 @@ func TestGovernedReviewPolicyCannotBeDisabled(t *testing.T) {
 		if _, _, err := s.Store.CommitMarshalSettings(ctx, s.ProjectID, bad, 0, "owner"); !errors.Is(err, marshal.ErrReviewPolicyLocked) {
 			t.Fatalf("CommitMarshalSettings(%+v) = %v, want ErrReviewPolicyLocked", rp, err)
 		}
-		// TierPolicy fails closed even for unvalidated in-memory structs.
-		tp := marshal.TierPolicy(nil, bad)
-		if !tp.CrossReviewRequired || tp.ReviewPolicy.Weakened() {
-			t.Fatalf("TierPolicy weakened in governed edition: %+v", tp)
-		}
 	}
 }
 
@@ -103,29 +98,6 @@ func TestGovernedLocksOnDirectPresetPersistedAndResumePaths(t *testing.T) {
 	badSettings.ReviewPolicy.CrossReview = marshal.CrossReviewOff
 	if _, err := s.Store.SetMarshalSettings(ctx, s.ProjectID, badSettings, 0); !errors.Is(err, marshal.ErrReviewPolicyLocked) {
 		t.Fatalf("direct SetMarshalSettings = %v, want ErrReviewPolicyLocked", err)
-	}
-
-	// 2. Preset preview and apply paths refuse weakened preset ("fast")
-	// and accept strengthening preset ("strict") and restoring ("balanced").
-	if _, err := settingscatalog.PreviewPreset(marshal.DefaultSettings(), "fast"); !errors.Is(err, marshal.ErrReviewPolicyLocked) {
-		t.Fatalf("PreviewPreset(fast) = %v, want ErrReviewPolicyLocked", err)
-	}
-	if _, _, err := settingscatalog.ApplyPreset(marshal.DefaultSettings(), "fast"); !errors.Is(err, marshal.ErrReviewPolicyLocked) {
-		t.Fatalf("ApplyPreset(fast) = %v, want ErrReviewPolicyLocked", err)
-	}
-	strictSettings, strictPreview, err := settingscatalog.ApplyPreset(marshal.DefaultSettings(), "strict")
-	if err != nil {
-		t.Fatalf("ApplyPreset(strict) in governed edition failed: %v", err)
-	}
-	if strictSettings.EffectiveControl() != marshal.ControlStrict || strictSettings.ReviewPolicy.Effective().Design != marshal.DesignReviewRequired || len(strictPreview.Changes) == 0 {
-		t.Fatalf("unexpected strict preset result: settings=%+v preview=%+v", strictSettings, strictPreview)
-	}
-	balancedSettings, _, err := settingscatalog.ApplyPreset(strictSettings, "balanced")
-	if err != nil {
-		t.Fatalf("ApplyPreset(balanced) from strict in governed edition failed: %v", err)
-	}
-	if balancedSettings.ReviewPolicy.Effective().Design != marshal.DesignReviewOnDemand {
-		t.Fatalf("expected balanced design-review=on-demand, got %+v", balancedSettings.ReviewPolicy)
 	}
 
 	// Create and approve a valid run first so we can verify legacy load and persisted-weakening rejection.

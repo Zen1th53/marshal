@@ -15,18 +15,10 @@ import (
 	"github.com/google/uuid"
 )
 
-// Goal constraint operations.
-//
-// Constraints are part of the GoalContract, so adding or removing one is a
-// revision of that contract written through the canonical store, not a
-// TUI-local note. Previously "/goal add-constraint no-net" fell through to the
-// free-text branch and overwrote the desired outcome with the literal string
-// "add-constraint no-net", destroying the goal statement.
-
-// handleGoalConstraints lists the constraints bound to the active goal.
 func (h *CommandHandler) handleGoalConstraints(ctx context.Context) (string, error) {
 	h.ws.mu.RLock()
 	goal := h.ws.state.Goal
+	secrets := append([]string{}, h.ws.state.KnownSecrets...)
 	h.ws.mu.RUnlock()
 
 	if goal.ID == "" {
@@ -44,12 +36,19 @@ func (h *CommandHandler) handleGoalConstraints(ctx context.Context) (string, err
 		if c.IsHard {
 			kind = "hard"
 		}
-		b.WriteString(fmt.Sprintf("  %-14s %-10s %s\n", c.ID, kind, RedactContent(c.Text, h.ws.state.KnownSecrets)))
+		b.WriteString(fmt.Sprintf("  %-14s %-10s %s\n", c.ID, kind, RedactContent(c.Text, secrets)))
 	}
 	return b.String(), nil
 }
 
-const goalUsage = "Usage: /goal create <request> | edit <outcome> | cancel <reason> | constraints | add-constraint <text> | rm-constraint <id|text> | version [revision] | diff [from to] | criteria | donotdo | progress"
+const goalUsage = "Usage: /goal create <request> | edit <outcome> | add-constraint <text> | rm-constraint <id|text> | cancel <reason|confirm> | constraints | version [revision] | diff [from to] | criteria | donotdo | progress"
+
+func (h *CommandHandler) activeCommandGoal(ctx context.Context, authority *runtimeControlAuthority, manual bool) (model.GoalContract, error) {
+	if manual {
+		return h.ws.manualGoal(ctx)
+	}
+	return authority.CurrentGoal(ctx)
+}
 
 // The adapter supplies only the exact envelope and input. Formation, provenance,
 // constraint revisions, receipts and read-back belong to the application.
@@ -72,10 +71,7 @@ func (h *CommandHandler) handleGoalMutation(ctx context.Context, verb, text stri
 	if authority.localControlErr != nil {
 		return "", authority.localControlErr
 	}
-	goal, err := authority.CurrentGoal(ctx)
-	if manual {
-		goal, err = h.ws.manualGoal(ctx)
-	}
+	goal, err := h.activeCommandGoal(ctx, authority, manual)
 	if err != nil && !errors.Is(err, model.ErrGoalNotFound) {
 		return "", err
 	}
@@ -128,12 +124,8 @@ func (h *CommandHandler) handleGoalShortForm(ctx context.Context, text string) (
 	return h.handleGoalMutation(ctx, "create", text)
 }
 
-// handleGoalCancel confirms /goal cancel in the composer, the same two-step way
-// /ultra stop does. It never cancels directly: /goal cancel <reason> reads and
-// remembers the exact goal revision and asks the person to type /goal cancel
-// confirm, and only that confirmation submits the prepared, revision-bound
-// cancellation through the CTUI-0048 binding — the single governed path where
-// the re-read and the idempotency key keep the enforcement intact.
+// handleGoalCancel prepares the exact revision and submits the canonical
+// owner cancellation only after a separate confirmation.
 func (h *CommandHandler) handleGoalCancel(ctx context.Context, reason string) (string, error) {
 	reason = strings.TrimSpace(reason)
 	if reason == "" {
@@ -152,11 +144,11 @@ func (h *CommandHandler) handleGoalCancel(ctx context.Context, reason string) (s
 	if err != nil && !errors.Is(err, model.ErrGoalNotFound) {
 		return "", err
 	}
-	if goal.ID == "" {
+	if goal.ID == "" || goal.Confirmation == model.ConfirmationCancelled {
 		return "No active goal to cancel.", nil
 	}
-	binding, ok := source.Bindings()[ActionID("CTUI-0048")]
-	if !ok || !binding.Bound() {
+	binding := goalCancelBinding(source)
+	if !binding.Bound() {
 		return "Goal cancellation isn't available in this version.", nil
 	}
 
@@ -237,31 +229,6 @@ func (h *CommandHandler) handleManualGoalCancel(ctx context.Context, reason stri
 		goalCancelSummary(goal.DesiredOutcome)), nil
 }
 
-func (w *Workspace) executeManualCancellation(ctx context.Context, goal model.GoalContract, key, reason string) (string, error) {
-	current, err := w.manualGoal(ctx)
-	if errors.Is(err, model.ErrGoalNotFound) {
-		return "", model.ErrGoalConflict
-	}
-	if err != nil {
-		return "", err
-	}
-	if current.ID != goal.ID || current.Revision != goal.Revision || current.SessionID != goal.SessionID {
-		return "", model.ErrGoalConflict
-	}
-	result, err := w.runtime.CommandCancelGoal(ctx, app.CommandEnvelope{
-		ProjectID: goal.ProjectID, SessionID: goal.SessionID, TargetID: goal.ID,
-		ExpectedVersion: goal.Revision, IdempotencyKey: key,
-	}, reason)
-	if err != nil {
-		return "", err
-	}
-	w.mu.Lock()
-	w.state.Goal = result.Goal
-	w.mu.Unlock()
-	w.requestRepaint()
-	return "The goal was cancelled.", nil
-}
-
 // goalCancelSummary renders the goal statement for the confirmation prompt: its
 // first line, at most 80 runes, with a trailing … when it was cut.
 func goalCancelSummary(outcome string) string {
@@ -309,7 +276,11 @@ func (h *CommandHandler) handleGoalReport(ctx context.Context, verb string, args
 	if !ok || authority == nil {
 		return "Canonical goal reporting is unavailable: no runtime authority.", nil
 	}
-	goal, err := authority.CurrentGoal(ctx)
+	manual, err := h.ws.manualMode(ctx)
+	if err != nil {
+		return "", err
+	}
+	goal, err := h.activeCommandGoal(ctx, authority, manual)
 	if errors.Is(err, model.ErrGoalNotFound) {
 		return "No active goal. Use /goal create <request>.", nil
 	}

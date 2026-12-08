@@ -189,6 +189,7 @@ func init() {
 		row("memory.confirm", "a", "confirm", memAwaiting, reason("Select a record awaiting your confirmation first."), pressing(KeyEvent{Type: KeyRune, Rune: 'a'})),
 		row("memory.evidence", "i", "evidence", mem, memWhy, pressing(KeyEvent{Type: KeyRune, Rune: 'i'})),
 		row("memory.page", "PgDn", "scroll", mem, memWhy, pressing(KeyEvent{Type: KeyPgDn})),
+		row("verify.return", "x", "return unsupported", func(w *Workspace) bool { return w.verView.Load() }, reason("Open the Verify view first."), pressing(KeyEvent{Type: KeyRune, Rune: 'x'})),
 		row("security.allow", "a", "allow for run", sec, secWhy, pressing(KeyEvent{Type: KeyRune, Rune: 'a'})),
 		row("security.deny", "d", "deny", sec, secWhy, pressing(KeyEvent{Type: KeyRune, Rune: 'd'})),
 		row("plan.open", "Enter", "inspect", func(w *Workspace) bool { return w.planView.Load() }, reason("Open the Plan view first."), pressing(KeyEvent{Type: KeyEnter})),
@@ -210,6 +211,9 @@ func init() {
 	}
 }
 
+// hintGap is the cells between two hints of the footer.
+const hintGap = 3
+
 // hintItem is one hint of the bar as the footer writes it: the action's
 // registry id, its key and its label.
 type hintItem struct{ id, key, hint string }
@@ -220,13 +224,13 @@ type hintItem struct{ id, key, hint string }
 // first, then shortens every label to its first word ("say what to build"
 // is "say"), then drops the lead's items from the end but its first and a
 // view's "esc board", and only then "space actions", the first lead item
-// and, last, "? help". Each hint takes its key, a space, its label and two
+// and, last, "? help". Each hint takes its key, a space, its label and three
 // cells after it.
 func fitHints(items []hintItem, used, w int) []hintItem {
 	fits := func(list []hintItem) bool {
 		n := used
 		for _, it := range list {
-			n += VisibleLen(it.key) + 1 + VisibleLen(it.hint) + 2
+			n += VisibleLen(it.key) + 1 + VisibleLen(it.hint) + hintGap
 		}
 		return n <= w
 	}

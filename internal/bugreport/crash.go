@@ -270,12 +270,3 @@ func splitCrashSections(data string, header crashHeader) []crashSection {
 	flush()
 	return sections
 }
-
-// ImportCrashes imports the default ring's crash file.
-func ImportCrashes() ([]FailureRecord, error) {
-	ring, err := DefaultRing()
-	if err != nil {
-		return nil, err
-	}
-	return ring.ImportCrashes()
-}

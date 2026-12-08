@@ -43,12 +43,3 @@ func Parse(data []byte) (Policy, error) {
 	}
 	return clonePolicy(policy), nil
 }
-
-// ParseEvaluator parses a policy and prepares its immutable evaluator.
-func ParseEvaluator(data []byte) (*Evaluator, error) {
-	policy, err := Parse(data)
-	if err != nil {
-		return nil, err
-	}
-	return NewEvaluator(policy)
-}

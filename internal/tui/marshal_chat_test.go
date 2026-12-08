@@ -19,13 +19,22 @@ import (
 )
 
 func TestMarshalChatBriefingAndLaunchDecision(t *testing.T) {
-	brief, err := marshalRoleBriefing([]string{"codex", "agy"}, marshal.DefaultSettings(), marshal.Standard)
+	brief, err := marshalRoleBriefing([]string{"codex", "agy"}, marshal.DefaultSettings())
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, phrase := range []string{"You are the Marshal", marshalDraftRelativePath, app.MarshalPackRelativePath, "tasks/<id>.md", "Do not edit project files", "/marshal approve", `{"tasks":[`, "codex, agy", "acceptance mode " + string(marshal.DefaultSettings().AcceptanceMode), "Run control level: free", "This run:\n- Tier: Standard.\n", "write the pack first, then plan-draft.json, then read back", "Do not read a planned path before its write succeeds", "Confirm each write succeeded", "exactly one success criterion", "current verified harness profile", "canonical Process 04"} {
+	for _, phrase := range []string{"You are the Marshal", marshalDraftRelativePath, app.MarshalPackRelativePath, "tasks/<id>.md", "Do not edit project files", `{"tasks":[`, "codex, agy", "acceptance mode " + string(marshal.DefaultSettings().AcceptanceMode), "Run control level: free", "write the pack first, then plan-draft.json, then read back", "Do not read a planned path before its write succeeds", "Confirm each write succeeded", "exactly one success criterion", "current verified harness profile", "canonical Process 04"} {
 		if !strings.Contains(brief, phrase) {
 			t.Errorf("briefing lacks %q", phrase)
+		}
+	}
+	// The default edition approves plans itself; only the governed briefing
+	// names the approval action.
+	if !editionExtreme {
+		for _, phrase := range []string{"/marshal approve"} {
+			if !strings.Contains(brief, phrase) {
+				t.Errorf("briefing lacks %q", phrase)
+			}
 		}
 	}
 	// The governed protocol tells the Marshal it cannot approve; the shipped
@@ -110,7 +119,7 @@ func TestDraftReadBackBeforePublication(t *testing.T) {
 	if _, found, err := consumeMarshalDraft(root); err != nil || !found {
 		t.Fatalf("published draft: %v %v", found, err)
 	}
-	brief, err := marshalRoleBriefing([]string{"codex"}, marshal.DefaultSettings(), marshal.Standard)
+	brief, err := marshalRoleBriefing([]string{"codex"}, marshal.DefaultSettings())
 	if err != nil || !strings.Contains(brief, marshalDraftRelativePath+".ready") {
 		t.Fatalf("completion marker absent: %v", err)
 	}

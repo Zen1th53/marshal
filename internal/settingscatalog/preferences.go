@@ -141,7 +141,7 @@ func applyPreferenceRecord(path, key, value, actor string, expected int64, p Pre
 			return p, fmt.Errorf("%s needs %s|%s|%s", key, CrashReportsAlways, CrashReportsNever, CrashReportsAsk)
 		}
 	} else if key == "display-theme" {
-		if value != "default" && value != "no-color" && value != "monochrome" && value != "high-contrast" {
+		if value != "default" && value != "no-color" && value != "monochrome" && value != "high-contrast" && value != "light" {
 			return p, fmt.Errorf("invalid display theme")
 		}
 	} else if def == "on" || def == "off" {

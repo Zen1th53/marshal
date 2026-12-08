@@ -47,9 +47,9 @@ func TestMarshalChatIsDeniedTheOwnersLinksAndPane(t *testing.T) {
 // No footer or Activity text about the architecture review names a link
 // file or carries a key.
 func TestArchitectureTextsNameNoLinkFile(t *testing.T) {
-	link := "http://127.0.0.1:12345/?token=fixture-secret-key"
+	link := "http://127.0.0.1:12345/?t=fixture-board-key#architecture/r=fixture-review-address"
 	for _, text := range []string{architectureOpened, architectureNoBrowser, architectureOpenedNote(link), architectureFailedNote(link)} {
-		if strings.Contains(text, "url.txt") || strings.Contains(text, "token") || strings.Contains(text, "fixture-secret-key") {
+		if strings.Contains(text, "url.txt") || strings.Contains(text, "token=") || strings.Contains(text, "fixture-") {
 			t.Errorf("text %q names the link file or the key", text)
 		}
 	}
@@ -59,8 +59,8 @@ func TestOpenArchitectureBrowserPreservesLink(t *testing.T) {
 	launch := launchArchitectureBrowser
 	t.Cleanup(func() { launchArchitectureBrowser = launch })
 	for _, link := range []string{
-		"http://localhost/?token=fixture-token",
-		"http://localhost/?token=fixture-token&layout=classic#/capture",
+		"http://localhost:12345/?t=fixture-board-key#architecture",
+		"http://localhost:12345/?t=fixture-board-key#architecture/r=fixture-review-address",
 	} {
 		var opened string
 		launchArchitectureBrowser = func(_ context.Context, url string) error {

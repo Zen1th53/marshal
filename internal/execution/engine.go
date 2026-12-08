@@ -746,6 +746,7 @@ func (e *Engine) executeRun(ctx context.Context, runID string, expectedVersion i
 			// Transition task to running
 			t.State = TaskRunning
 			t.Attempts++
+			t.ManualAttemptID = manualTaskAttempt(ctx)
 			now := time.Now().UTC()
 			t.StartedAt = &now
 			// Persist the revision the harness will receive. A store snapshot
@@ -842,6 +843,14 @@ func (e *Engine) executeRun(ctx context.Context, runID string, expectedVersion i
 			run.BudgetConsumed.InputTokens += result.InputTokens
 			run.BudgetConsumed.OutputTokens += result.OutputTokens
 
+			// Stop can win even when the harness returns success or its own error.
+			// Keep any durable native turn bound for its normal recovery.
+			cancelErr := ctx.Err()
+			manualInterrupted := cancelErr != nil && t.ManualAttemptID != "" && t.NativeTurn == nil && result.NativeTurn == nil
+			if manualInterrupted && !errors.Is(execErr, cancelErr) {
+				execErr = errors.Join(cancelErr, execErr)
+			}
+
 			// A governed provider may discover a native approval requirement only
 			// after the task has begun (for example, an app-server tool request).
 			// It is still a Process 05 pause, not a worker failure and never an
@@ -849,7 +858,7 @@ func (e *Engine) executeRun(ctx context.Context, runID string, expectedVersion i
 			// release this execution attempt, and let DecideApproval re-admit the
 			// task through the normal scheduler.
 			providerApprovalPaused := false
-			if result.NeedsApproval {
+			if result.NeedsApproval && !manualInterrupted {
 				if execErr != nil || result.ApprovalReq == nil {
 					t.State = TaskFailed
 					t.LastFailureReason = "worker reported an invalid native approval pause"
@@ -913,7 +922,7 @@ func (e *Engine) executeRun(ctx context.Context, runID string, expectedVersion i
 				}
 				t.State = TaskFailed
 				t.LastFailureReason = failReason
-				if err := e.captureFailedDiagnostics(&run, &t, result.EvidenceList); err != nil {
+				if !manualInterrupted && e.captureFailedDiagnostics(&run, &t, result.EvidenceList) != nil {
 					// Keep the original failure and refuse the entire diagnostic
 					// batch; neither raw output nor validation details are events.
 					t.LastFailureReason += "; failed diagnostic capture refused"
@@ -923,7 +932,7 @@ func (e *Engine) executeRun(ctx context.Context, runID string, expectedVersion i
 					Stage:         "EXECUTE",
 					Reason:        t.LastFailureReason,
 					Timestamp:     time.Now().UTC(),
-					Recoverable:   false,
+					Recoverable:   manualInterrupted,
 					ProviderLimit: result.ProviderLimit,
 				})
 			} else {

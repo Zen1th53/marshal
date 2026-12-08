@@ -337,7 +337,7 @@ func TestMarshalKickoffArgsPerProvider(t *testing.T) {
 // not one in a project with an active run, where an earlier version sent
 // "Hello again." in the person's name.
 func TestResumeLaunchHasNoCue(t *testing.T) {
-	protocol, err := marshalRoleBriefing([]string{"claude"}, marshal.DefaultSettings(), marshal.Standard)
+	protocol, err := marshalRoleBriefing([]string{"claude"}, marshal.DefaultSettings())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -389,7 +389,7 @@ func TestKickoffRecognisedAfterIntakeChangesMidLaunch(t *testing.T) {
 }
 
 func TestMarshalSavedIntakeOpeningAllProviders(t *testing.T) {
-	protocol, err := marshalRoleBriefing([]string{"codex"}, marshal.DefaultSettings(), marshal.Standard)
+	protocol, err := marshalRoleBriefing([]string{"codex"}, marshal.DefaultSettings())
 	if err != nil {
 		t.Fatal(err)
 	}

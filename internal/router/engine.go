@@ -14,21 +14,6 @@ type Router struct {
 	profiles []ModelProfile
 }
 
-func DefaultProfiles() []ModelProfile {
-	return []ModelProfile{
-		{Provider: "codex", Model: "gpt-4o", Capabilities: []string{"code", "refactor"}, MaxContext: 128000, CostClass: "MEDIUM", LatencyClass: "LOW", Available: true},
-		{Provider: "claude", Model: "claude-3-5-sonnet", Capabilities: []string{"code", "reasoning", "refactor"}, MaxContext: 200000, CostClass: "HIGH", LatencyClass: "LOW", Available: true},
-		{Provider: "agy", Model: "gemini-3.8-flash-high", Capabilities: []string{"code", "long-context", "reasoning"}, MaxContext: 1000000, CostClass: "MEDIUM", LatencyClass: "MEDIUM", Available: true},
-		{Provider: "opencode", Model: "qwen2.5-coder", Capabilities: []string{"code", "local", "refactor"}, MaxContext: 32000, CostClass: "FREE", LatencyClass: "FAST", Available: true, LocalOnly: true},
-	}
-}
-
-func NewRouter() *Router {
-	return &Router{
-		profiles: DefaultProfiles(),
-	}
-}
-
 func NewRouterWithProfiles(profiles []ModelProfile) *Router {
 	p := make([]ModelProfile, len(profiles))
 	copy(p, profiles)
@@ -37,33 +22,10 @@ func NewRouterWithProfiles(profiles []ModelProfile) *Router {
 	}
 }
 
-func (r *Router) Profiles() []ModelProfile {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	p := make([]ModelProfile, len(r.profiles))
-	copy(p, r.profiles)
-	return p
-}
-
 type scoredProfile struct {
 	profile ModelProfile
 	score   float64
 	reasons []string
-}
-
-func (r *Router) Route(ctx context.Context, requiredCaps []string, minContext int) (*RouteDecision, error) {
-	return r.RouteAdvanced(ctx, RouteRequest{
-		RequiredCapabilities: requiredCaps,
-		MinContext:           minContext,
-	})
-}
-
-func (r *Router) RouteAdvanced(ctx context.Context, req RouteRequest) (*RouteDecision, error) {
-	ranked, err := r.RankAdvanced(ctx, req)
-	if err != nil {
-		return nil, err
-	}
-	return &ranked[0], nil
 }
 
 func (r *Router) RankAdvanced(ctx context.Context, req RouteRequest) ([]RouteDecision, error) {

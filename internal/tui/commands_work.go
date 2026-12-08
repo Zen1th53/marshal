@@ -9,12 +9,8 @@ func workCommandUsage(parts []string) string {
 	usage := ""
 	valid := true
 	switch cmd {
-	case "/status", "/claims", "/agents", "/roster", "/why":
+	case "/status", "/roster", "/why":
 		usage, valid = cmd, len(args) == 0
-	case "/budget":
-		usage = "/budget | /budget set [calls=<n>] [duration=<go duration>] | /budget clear"
-		valid = len(args) == 0 || len(args) == 1 && strings.EqualFold(args[0], "clear") ||
-			len(args) >= 2 && len(args) <= 3 && strings.EqualFold(args[0], "set")
 	case "/pause", "/cancel":
 		usage = cmd + " [run:<id>]"
 		valid = len(args) == 0 || len(args) == 1 && strings.HasPrefix(args[0], "run:")
@@ -23,13 +19,11 @@ func workCommandUsage(parts []string) string {
 			valid = valid || len(args) == 1 && strings.EqualFold(args[0], "all")
 		}
 	case "/mode":
-		usage, valid = "/mode [manual|auto|ultra]", len(args) <= 1
+		usage, valid = "/mode [manual|auto]", len(args) <= 1
 	case "/approve":
 		usage, valid = cmd+" <typed-id|id>", len(args) <= 1
 	case "/reject":
 		usage, valid = cmd+" <typed-id|id> [reason]", true
-	case "/evidence":
-		usage, valid = cmd+" <id>", len(args) == 1
 	case "/rollback":
 		usage = "/rollback <checkpoint_id> [confirm <digest>]"
 		valid = len(args) == 1 || len(args) == 3 && strings.EqualFold(args[1], "confirm")
@@ -49,16 +43,6 @@ func workCommandUsage(parts []string) string {
 			case "architect", "developer", "qa", "appsec":
 			default:
 				valid = false
-			}
-		}
-	case "/goal":
-		if len(args) > 0 {
-			sub := strings.ToLower(args[0])
-			switch sub {
-			case "constraints":
-				usage, valid = "/goal "+sub, len(args) == 1
-			case "add-constraint", "rm-constraint":
-				usage, valid = "/goal "+sub+" <text>", len(args) >= 2
 			}
 		}
 	case "/checkpoint":

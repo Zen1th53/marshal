@@ -27,7 +27,7 @@ type architectureGate struct {
 	// NoArchitecture is a project with no accepted architecture yet: there
 	// is nothing to check, which is not a failure.
 	NoArchitecture bool
-	ContractDigest string
+	Contract       projectcontext.ContractRef
 	Blocking       []string
 	Findings       []archconform.Finding
 	// Receipt binds the contract, the run base, the candidate tree and the
@@ -57,7 +57,7 @@ func (r *Runtime) checkArchitectureChange(ctx context.Context, dir, base, candid
 	if err != nil {
 		return out, fmt.Errorf("architecture: the accepted architecture cannot be read, so the change cannot be checked: %w", err)
 	}
-	out.ContractDigest = accepted.Digest
+	out.Contract = projectcontext.ContractRef{ID: accepted.Contract.ID, Revision: accepted.Contract.Revision, Digest: accepted.Digest}
 	if base == "" || candidate == "" {
 		return out, errors.New("architecture: the change to check has no base or no candidate commit")
 	}
@@ -595,10 +595,8 @@ func (r *Runtime) recordArchitectureDrift(ctx context.Context, findings []archco
 	return err
 }
 
-// architectureMergeGateEdition checks a staged merge candidate. A Manual
-// run, a warn policy and an off policy never block; otherwise drift is a
-// refusal (the task returns) and a check that cannot run is an error
-// (nothing publishes).
+// architectureMergeGateEdition records conformance evidence for the staged
+// candidate. Default Auto defers enforcement until delivery.
 func (s *MarshalService) architectureMergeGateEdition(ctx context.Context, run marshal.Run, t marshal.Task, candidate string) (architectureGate, string, error) {
 	gate, block, err := s.architectureChangeGate(ctx, run, t.PlanTaskID, candidate, "merge")
 	if err != nil || !block {
@@ -607,20 +605,41 @@ func (s *MarshalService) architectureMergeGateEdition(ctx context.Context, run m
 	return gate, "merge refused: the merged result does not match the accepted architecture: " + strings.Join(limitArchitectureText(gate.Blocking), "; "), nil
 }
 
-// architectureDeliveryGateEdition checks the delivered head the same way
-// before the target branch moves.
-func (s *MarshalService) architectureDeliveryGateEdition(ctx context.Context, run marshal.Run, head string) error {
+type deliveryArchitectureKey struct{}
+
+// architectureDeliveryGateEdition checks the integrated head and passes the
+// checked contract digest to the delivery proof.
+func (s *MarshalService) architectureDeliveryGateEdition(ctx context.Context, run marshal.Run, head string) (context.Context, error) {
+	if deferArchitectureGate(run) && s.RequireArchitectureAcceptance != nil {
+		if err := s.RequireArchitectureAcceptance(ctx); err != nil {
+			return ctx, architectureAcceptanceStop(err)
+		}
+	}
 	gate, block, err := s.architectureChangeGate(ctx, run, "", head, "delivery")
 	if err != nil {
-		return err
+		return ctx, err
+	}
+	if deferArchitectureGate(run) && gate.NoArchitecture && s.runtime != nil && s.hasMandatoryArchitectureObligation(ctx, run) {
+		return ctx, architectureAcceptanceStop(projectcontext.ErrReviewPending)
 	}
 	if !block {
-		return nil
+		if deferArchitectureGate(run) && gate.Contract.ID != "" {
+			ctx = context.WithValue(ctx, deliveryArchitectureKey{}, gate.Contract)
+		}
+		return ctx, nil
 	}
-	return &DeliveryStopError{
+	return ctx, &DeliveryStopError{
 		Reason: "The integrated work does not match the accepted architecture: " + strings.Join(limitArchitectureText(gate.Blocking), "; ") + ".",
-		Next:   "Ask the Marshal to fix the code, or to submit a revised architecture for your Accept in the Web Board.",
+		Next:   "Open Architecture in the Web Board to review a revision for the integrated code, then retry delivery.",
 		Cause:  errors.New("architecture conformance failed at delivery"),
+	}
+}
+
+func architectureAcceptanceStop(err error) error {
+	return &DeliveryStopError{
+		Reason: "Delivery needs an accepted architecture.",
+		Next:   "Review and accept the architecture in the Web Board, then retry delivery.",
+		Cause:  err,
 	}
 }
 
@@ -629,23 +648,27 @@ func (s *MarshalService) architectureChangeGate(ctx context.Context, run marshal
 		return architectureGate{NoArchitecture: true}, false, nil
 	}
 	mode, _ := s.EffectiveConformancePolicy(ctx, run)
+	advisory := stage == "merge" && s.defersArchitecture(ctx, run)
 	if mode == marshal.ConformanceOff {
 		return architectureGate{}, false, nil
 	}
 	manual := architectureRecordOnly(run)
 	gate, err := s.runtime.checkArchitectureChange(ctx, s.Repository, run.BaseCommit, candidate)
 	if err != nil {
-		if manual || mode == marshal.ConformanceWarn {
+		if manual || advisory || mode == marshal.ConformanceWarn {
 			return architectureGate{}, false, nil
 		}
 		return gate, false, err
 	}
-	if recordErr := s.runtime.recordArchitectureDrift(ctx, gate.Findings, task, candidate, stage, manual); recordErr != nil && !manual && mode == marshal.ConformanceEnforce {
+	if recordErr := s.runtime.recordArchitectureDrift(ctx, gate.Findings, task, candidate, stage, manual); recordErr != nil && !manual && !advisory && mode == marshal.ConformanceEnforce {
 		return gate, false, recordErr
 	}
 	if manual {
-		// A Manual run is recorded and flagged, never bound or blocked.
 		return architectureGate{}, false, nil
+	}
+	if advisory {
+		// Keep the result as evidence. Recovery does not enforce its receipt.
+		return gate, false, nil
 	}
 	return gate, mode == marshal.ConformanceEnforce && len(gate.Blocking) > 0, nil
 }
@@ -657,12 +680,9 @@ func limitArchitectureText(blocking []string) []string {
 	return append(append([]string(nil), blocking[:architectureFindingLimit]...), fmt.Sprintf("and %d more", len(blocking)-architectureFindingLimit))
 }
 
-// architectureIntentCurrentEdition reports why a staged merge may no longer
-// publish under the accepted architecture, or "". A Manual run and the off
-// and warn policies never block, so any intent of theirs is current. Under
-// enforce the intent must name the architecture accepted now: one staged
-// against another architecture is stale, and so is one staged when none was
-// accepted (or by an earlier build) once one is.
+// architectureIntentCurrentEdition reports staleness for an enforced merge
+// binding. When the approved plan defers architecture, the binding is evidence
+// only.
 func (s *MarshalService) architectureIntentCurrentEdition(ctx context.Context, run marshal.Run, in *marshal.MergeIntent) string {
 	if s == nil || s.runtime == nil || s.runtime.store == nil {
 		if in.ArchitectureContract == "" {
@@ -672,7 +692,7 @@ func (s *MarshalService) architectureIntentCurrentEdition(ctx context.Context, r
 	}
 	mode, _ := s.EffectiveConformancePolicy(ctx, run)
 	// Manual, off and warn never block, so they bind nothing a publish needs.
-	if architectureRecordOnly(run) || mode != marshal.ConformanceEnforce {
+	if architectureRecordOnly(run) || mode != marshal.ConformanceEnforce || s.defersArchitecture(ctx, run) {
 		return ""
 	}
 	accepted, err := s.runtime.store.ReadAcceptedProjectContract(ctx, s.runtime.ProjectContractBinding())
@@ -690,13 +710,10 @@ func (s *MarshalService) architectureIntentCurrentEdition(ctx context.Context, r
 	return "the accepted architecture changed"
 }
 
-// architectureReceiptCurrentEdition re-runs the check a journaled merge was
-// staged with and reports why its receipt no longer holds, or "". Only an
-// intent that carries a receipt is checked; recovery calls it before it
-// publishes, so a crash between staging and publishing never publishes a
-// result the check would not give again.
+// architectureReceiptCurrentEdition re-runs enforced checks for a
+// journaled merge unless the approved plan defers architecture to delivery.
 func (s *MarshalService) architectureReceiptCurrentEdition(ctx context.Context, run marshal.Run, in *marshal.MergeIntent) string {
-	if in.ArchitectureReceipt == "" || s == nil || s.runtime == nil || s.runtime.store == nil {
+	if in.ArchitectureReceipt == "" || s == nil || s.runtime == nil || s.runtime.store == nil || s.defersArchitecture(ctx, run) {
 		return ""
 	}
 	gate, err := s.runtime.checkArchitectureChange(ctx, s.Repository, run.BaseCommit, in.Candidate)

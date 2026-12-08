@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/cloud"
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
@@ -22,7 +21,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/projectid"
 )
 
-func TestCLIDraftUsesEffectiveUltraTier(t *testing.T) {
+func TestCLIDraftUsesParallelLanes(t *testing.T) {
 	ctx := context.Background()
 	repo := runtimeRepo(t)
 	if _, err := Bootstrap(ctx, repo.Path()); err != nil {
@@ -58,17 +57,15 @@ func TestCLIDraftUsesEffectiveUltraTier(t *testing.T) {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("MARSHAL_TEST_DRAFT_REPLY", replyFile)
 
-	entitled := cloud.Authorize(ctx, cloud.Config{}, t.TempDir(), "test").Gate
 	s, err := rt.MarshalWired(MarshalWiring{
 		Provider: "codex",
-		Gate:     entitled,
 		Approver: func(context.Context, string, string) (string, error) { return "owner", nil },
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// Default build with live ULTRA preference on -> CLI Draft and DraftFromProposal write plan.ModeUltra.
+	// New drafts use the saved plan mode for isolated task lanes.
 	cli := s.Model.(*MarshalCLI)
 	cli.ProjectContext = nil
 	cli.ConfigureKnowledgeMCP = nil
@@ -92,35 +89,12 @@ func TestCLIDraftUsesEffectiveUltraTier(t *testing.T) {
 		t.Fatalf("DraftFromProposal mode = %q, want %q", proposalDraft.Plan.Mode, plan.ModeUltra)
 	}
 
-	// Persisting ULTRA preference OFF drops both paths to plan.ModeStandard.
-	if err := s.Store.SetUltraExecutionPreference(ctx, s.ProjectID, false); err != nil {
-		t.Fatal(err)
-	}
-	offDraft, err := cli.Draft(draftCtx, "write disjoint files")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if offDraft.Plan.Mode != plan.ModeStandard {
-		t.Fatalf("CLI draft with preference off = %q, want %q", offDraft.Plan.Mode, plan.ModeStandard)
-	}
-	offProposal, err := s.DraftFromProposal([]byte(draftJSON), "codex")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if offProposal.Plan.Mode != plan.ModeStandard {
-		t.Fatalf("DraftFromProposal with preference off = %q, want %q", offProposal.Plan.Mode, plan.ModeStandard)
-	}
-
-	// Approving the ULTRA draft binds Process05Parallel and admits disjoint tasks concurrently.
-	if err := s.Store.SetUltraExecutionPreference(ctx, s.ProjectID, true); err != nil {
-		t.Fatal(err)
-	}
 	approved, err := cliDraft.Plan.Approve(time.Now().UTC())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if approved.ApprovedScope == nil || approved.ApprovedScope.Mode != plan.ModeUltra || approved.ApprovalScopeDigest != approved.ApprovedScope.Digest() {
-		t.Fatalf("approved ULTRA plan lost mode binding: %+v", approved)
+		t.Fatalf("approved parallel plan lost mode binding: %+v", approved)
 	}
 	bound := marshal.Run{
 		Process05Bound: true,
@@ -129,13 +103,13 @@ func TestCLIDraftUsesEffectiveUltraTier(t *testing.T) {
 	}
 	bound.Tasks[0].State = marshal.Dispatched
 	bound.Tasks[1].State = marshal.Queued
-	bindPrivateProcess05Tier(&bound, approved)
-	if !bound.Process05Parallel || bound.Tier != marshal.Ultra {
-		t.Fatalf("approved ULTRA plan did not bind Process05Parallel: %+v", bound)
+	bindPrivateProcess05Parallel(&bound, approved)
+	if !bound.Process05Parallel {
+		t.Fatalf("approved parallel plan did not bind Process05Parallel: %+v", bound)
 	}
-	adm := EvaluateDispatchAdmission(s.EffectiveGate(), bound, bound.Tasks[1], 1)
+	adm := EvaluateDispatchAdmission(bound, bound.Tasks[1], 1)
 	if !adm.Allowed {
-		t.Fatalf("disjoint approved ULTRA task refused: %+v", adm)
+		t.Fatalf("disjoint approved task refused: %+v", adm)
 	}
 }
 
@@ -167,7 +141,6 @@ func TestBroadScopeSerializesWithNamedReason(t *testing.T) {
 	// Materialize attaches broad-scope warnings to draft.Plan.MarshalWarnings.
 	cli := &MarshalCLI{
 		ProjectID: "PROJECT-0123456789abcdef0123456789abcdef",
-		Gate:      cloud.Authorize(ctx, cloud.Config{}, t.TempDir(), "test").Gate,
 	}
 	var prop marshalTaskProposal
 	if err := json.Unmarshal([]byte(`{"tasks":[`+
@@ -187,8 +160,6 @@ func TestBroadScopeSerializesWithNamedReason(t *testing.T) {
 	}
 
 	// 2. Admission checks return typed codes with safe task IDs for all 5 serial blockers.
-	gate := &collectorPreferenceGate{}
-	gate.enabled.Store(true)
 	baseRun := marshal.Run{
 		Process05Bound:    true,
 		Process05Parallel: true,
@@ -200,11 +171,11 @@ func TestBroadScopeSerializesWithNamedReason(t *testing.T) {
 		},
 	}
 
-	broadAdm := EvaluateDispatchAdmission(gate, baseRun, baseRun.Tasks[1], 1)
+	broadAdm := EvaluateDispatchAdmission(baseRun, baseRun.Tasks[1], 1)
 	if broadAdm.Allowed || broadAdm.Code != AdmissionScopeBroad || broadAdm.TaskID != "b" || !slices.Equal(broadAdm.BlockingTaskIDs, []string{"a"}) {
 		t.Fatalf("broad admission = %+v, want scope_broad blocked by [a]", broadAdm)
 	}
-	err = checkDispatchAdmission(gate, baseRun, baseRun.Tasks[1], 1)
+	err = checkDispatchAdmission(baseRun, baseRun.Tasks[1], 1)
 	var admErr *DispatchAdmissionError
 	if !errors.As(err, &admErr) || admErr.Admission.Code != AdmissionScopeBroad {
 		t.Fatalf("checkDispatchAdmission err = %v, want *DispatchAdmissionError(scope_broad)", err)
@@ -216,7 +187,7 @@ func TestBroadScopeSerializesWithNamedReason(t *testing.T) {
 		{PlanTaskID: "a", Mode: marshal.Governed, Worker: "codex", Files: []string{"./src//shared.go"}, State: marshal.Dispatched},
 		{PlanTaskID: "b", Mode: marshal.Governed, Worker: "claude", Files: []string{"src/shared.go"}, State: marshal.Queued},
 	}
-	overlapAdm := EvaluateDispatchAdmission(gate, overlapRun, overlapRun.Tasks[1], 1)
+	overlapAdm := EvaluateDispatchAdmission(overlapRun, overlapRun.Tasks[1], 1)
 	if overlapAdm.Allowed || overlapAdm.Code != AdmissionScopeOverlap || !slices.Equal(overlapAdm.BlockingTaskIDs, []string{"a"}) {
 		t.Fatalf("overlap admission = %+v, want scope_overlap blocked by [a]", overlapAdm)
 	}
@@ -227,31 +198,18 @@ func TestBroadScopeSerializesWithNamedReason(t *testing.T) {
 		{PlanTaskID: "a", Mode: marshal.Governed, Worker: "codex", Files: []string{"src/a.go"}, State: marshal.Dispatched},
 		{PlanTaskID: "b", Mode: marshal.Governed, Worker: "claude", Files: []string{"docs/b.txt"}, DependsOn: []string{"a"}, State: marshal.Queued},
 	}
-	depAdm := EvaluateDispatchAdmission(gate, depRun, depRun.Tasks[1], 1)
+	depAdm := EvaluateDispatchAdmission(depRun, depRun.Tasks[1], 1)
 	if depAdm.Allowed || depAdm.Code != AdmissionDependencyUnmerged || !slices.Equal(depAdm.BlockingTaskIDs, []string{"a"}) {
 		t.Fatalf("dep admission = %+v, want dependency_unmerged blocked by [a]", depAdm)
 	}
 
-	// Live preference OFF -> standard_tier.
-	gate.enabled.Store(false)
-	disjointRun := baseRun
-	disjointRun.Tasks = []marshal.Task{
-		{PlanTaskID: "a", Mode: marshal.Governed, Worker: "codex", Files: []string{"src/a.go"}, State: marshal.Dispatched},
-		{PlanTaskID: "b", Mode: marshal.Governed, Worker: "claude", Files: []string{"docs/b.txt"}, State: marshal.Queued},
-	}
-	stdAdm := EvaluateDispatchAdmission(gate, disjointRun, disjointRun.Tasks[1], 1)
-	if stdAdm.Allowed || stdAdm.Code != AdmissionStandardTier || !slices.Equal(stdAdm.BlockingTaskIDs, []string{"a"}) {
-		t.Fatalf("standard tier admission = %+v, want standard_tier blocked by [a]", stdAdm)
-	}
-
 	// Unsafe task IDs are omitted from admission metadata.
-	gate.enabled.Store(true)
 	unsafeRun := baseRun
 	unsafeRun.Tasks = []marshal.Task{
 		{PlanTaskID: "../bad-a", Mode: marshal.Governed, Worker: "codex", Files: []string{"src/**"}, State: marshal.Dispatched},
 		{PlanTaskID: "../bad-b", Mode: marshal.Governed, Worker: "claude", Files: []string{"docs/b.txt"}, State: marshal.Queued},
 	}
-	unsafeAdm := EvaluateDispatchAdmission(gate, unsafeRun, unsafeRun.Tasks[1], 1)
+	unsafeAdm := EvaluateDispatchAdmission(unsafeRun, unsafeRun.Tasks[1], 1)
 	if unsafeAdm.Allowed || unsafeAdm.Code != AdmissionScopeBroad || unsafeAdm.TaskID != "" || len(unsafeAdm.BlockingTaskIDs) != 0 || strings.Contains(unsafeAdm.Reason, "bad-") {
 		t.Fatalf("unsafe IDs leaked into admission: %+v", unsafeAdm)
 	}
@@ -325,7 +283,7 @@ func TestBroadScopeSerializesWithNamedReason(t *testing.T) {
 	}
 
 	if !runTwoTasks(t, []string{"a.txt"}, 3*time.Second) {
-		t.Fatal("exact disjoint ULTRA tasks did not run concurrently")
+		t.Fatal("exact disjoint tasks did not run concurrently")
 	}
 	if runTwoTasks(t, []string{"a.txt", "src/**"}, 300*time.Millisecond) {
 		t.Fatal("broad glob scope task ran concurrently with another task")
@@ -371,48 +329,40 @@ func TestApprovedSerialPlanIsNotRebound(t *testing.T) {
 			{PlanTaskID: "b", Mode: marshal.Governed, Worker: "claude", Files: []string{"b.txt"}, State: marshal.Queued},
 		},
 	}
-	bindPrivateProcess05Tier(&run, approvedSerial)
-	if run.Process05Parallel || run.Tier != marshal.Standard {
+	bindPrivateProcess05Parallel(&run, approvedSerial)
+	if run.Process05Parallel {
 		t.Fatalf("serial plan bound as parallel: %+v", run)
 	}
 
 	// Mutating plan.Mode after approval without a matching approved scope/digest cannot convert it.
 	tampered := approvedSerial
 	tampered.Mode = plan.ModeUltra
-	bindPrivateProcess05Tier(&run, tampered)
-	if run.Process05Parallel || run.Tier != marshal.Standard {
+	bindPrivateProcess05Parallel(&run, tampered)
+	if run.Process05Parallel {
 		t.Fatalf("tampered serial plan gained parallel binding: %+v", run)
 	}
 
 	// Unapproved READY plan with ModeUltra cannot bind Process05Parallel.
 	unapproved := p
 	unapproved.Mode = plan.ModeUltra
-	bindPrivateProcess05Tier(&run, unapproved)
-	if run.Process05Parallel || run.Tier != marshal.Standard {
+	bindPrivateProcess05Parallel(&run, unapproved)
+	if run.Process05Parallel {
 		t.Fatalf("unapproved READY ULTRA plan gained parallel binding: %+v", run)
 	}
 
 	// Even with live ULTRA enabled, dispatch keeps the approved serial plan serial with code serial_plan.
-	liveUltra := cloud.Authorize(ctx, cloud.Config{}, t.TempDir(), "test").Gate
-	if marshal.TierPolicy(liveUltra, run.Settings).Tier != marshal.Ultra {
-		t.Fatal("fixture gate is not ULTRA")
-	}
-	admQueued := EvaluateDispatchAdmission(liveUltra, run, run.Tasks[1], 1)
+	admQueued := EvaluateDispatchAdmission(run, run.Tasks[1], 1)
 	if admQueued.Allowed || admQueued.Code != AdmissionSerialPlan || !slices.Equal(admQueued.BlockingTaskIDs, []string{"a"}) {
 		t.Fatalf("serial plan admitted successor before predecessor merged: %+v", admQueued)
 	}
 	run.Tasks[0].State = marshal.Dispatched
-	admActive := EvaluateDispatchAdmission(liveUltra, run, run.Tasks[1], 1)
-	if admActive.Allowed || admActive.Code != AdmissionSerialPlan || !slices.Equal(admActive.BlockingTaskIDs, []string{"a"}) {
+	admActive := EvaluateDispatchAdmission(run, run.Tasks[1], 1)
+	if admActive.Allowed || admActive.Code != AdmissionSerialPlan || !slices.Equal(admActive.BlockingTaskIDs, []string{"a"}) || admActive.TaskID != "b" {
 		t.Fatalf("serial plan admitted concurrent governed task under ULTRA gate: %+v", admActive)
-	}
-	blockers := DiagnoseSerialBlockers(liveUltra, run)
-	if len(blockers) != 1 || blockers[0].Code != AdmissionSerialPlan || blockers[0].TaskID != "b" {
-		t.Fatalf("DiagnoseSerialBlockers = %+v, want [serial_plan for b]", blockers)
 	}
 
 	// Amendment mode preservation keeps a serial Process 05 run in plan.ModeStandard even when live ULTRA is on.
-	cli := &MarshalCLI{Gate: liveUltra}
+	cli := &MarshalCLI{}
 	if got := cli.amendPlanMode(ctx, run); got != plan.ModeStandard {
 		t.Fatalf("amendPlanMode converted serial run to %q", got)
 	}

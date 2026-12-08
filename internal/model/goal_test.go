@@ -133,63 +133,6 @@ func TestGoalDiff(t *testing.T) {
 	}
 }
 
-func TestHardConstraintSecurityInvariant(t *testing.T) {
-	oldGoal := model.GoalContract{
-		ID:       "goal-sec",
-		Revision: 1,
-		Constraints: []model.Constraint{
-			{ID: "c-immutable", Text: "Zero egress outside approved IP list", IsHard: true},
-			{ID: "c-soft", Text: "Prefer Go standard library", IsHard: false},
-		},
-		DoNotDo: []string{"Do not disable TLS verification"},
-	}
-
-	// 1. Agent tries to remove hard constraint
-	agentGoalRemoved := oldGoal
-	agentGoalRemoved.Revision = 2
-	agentGoalRemoved.Constraints = []model.Constraint{
-		{ID: "c-soft", Text: "Prefer Go standard library", IsHard: false},
-	}
-	if err := model.CanModifyGoal("developer", oldGoal, agentGoalRemoved); err == nil {
-		t.Fatal("expected agent removal of hard constraint to fail")
-	}
-
-	// 2. Agent tries to demote hard constraint to soft
-	agentGoalDemoted := oldGoal
-	agentGoalDemoted.Revision = 2
-	agentGoalDemoted.Constraints = []model.Constraint{
-		{ID: "c-immutable", Text: "Zero egress outside approved IP list", IsHard: false},
-		{ID: "c-soft", Text: "Prefer Go standard library", IsHard: false},
-	}
-	if err := model.CanModifyGoal("developer", oldGoal, agentGoalDemoted); err == nil {
-		t.Fatal("expected agent demotion of hard constraint to fail")
-	}
-
-	// 3. Agent tries to remove DoNotDo constraint
-	agentGoalNoDND := oldGoal
-	agentGoalNoDND.Revision = 2
-	agentGoalNoDND.DoNotDo = nil
-	if err := model.CanModifyGoal("developer", oldGoal, agentGoalNoDND); err == nil {
-		t.Fatal("expected agent removal of DoNotDo to fail")
-	}
-
-	// 4. Operator legitimately updates constraints
-	if err := model.CanModifyGoal("operator", oldGoal, agentGoalRemoved); err != nil {
-		t.Fatalf("operator must be allowed to modify constraints, got error: %v", err)
-	}
-
-	// 5. Agent modifies soft constraint legitimately
-	agentSoftGoal := oldGoal
-	agentSoftGoal.Revision = 2
-	agentSoftGoal.Constraints = []model.Constraint{
-		{ID: "c-immutable", Text: "Zero egress outside approved IP list", IsHard: true},
-		{ID: "c-soft", Text: "Prefer Go standard library or google packages", IsHard: false},
-	}
-	if err := model.CanModifyGoal("developer", oldGoal, agentSoftGoal); err != nil {
-		t.Fatalf("agent should be allowed to modify soft constraint, got: %v", err)
-	}
-}
-
 func BenchmarkGoalDiff(b *testing.B) {
 	g1 := model.GoalContract{
 		ID:          "g",

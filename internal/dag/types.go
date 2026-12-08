@@ -138,20 +138,12 @@ func (r AddEdgeRequest) Validate() error {
 }
 
 // Readiness is a structured result rather than a security-ambiguous bare
-// boolean. BlockedBy is detached by CloneReadiness when crossing boundaries.
+// boolean.
 type Readiness struct {
 	TaskID    TaskID
 	Ready     bool
 	BlockedBy []TaskID
 	Reason    Code
-}
-
-func CloneReadiness(value Readiness) Readiness {
-	clone := value
-	if value.BlockedBy != nil {
-		clone.BlockedBy = append([]TaskID(nil), value.BlockedBy...)
-	}
-	return clone
 }
 
 // Graph is the narrow T29 service contract. Later atomic units provide the

@@ -128,7 +128,7 @@ func TestVerifyViewGoldens(t *testing.T) {
 				}
 			}
 			plain := StripANSI(got)
-			for _, want := range []string{"VERIFY", "T-009", "T-020", "T-033", "3/4", "CLAIMS · T-020", "UNSUPPORTED", "restore keeps tags", "return unsupported claims"} {
+			for _, want := range []string{"VERIFY", "T-009", "T-020", "T-033", "3/4", "CLAIMS · T-020", "▲ unsupported", "restore keeps tags", "return unsupported claims"} {
 				if !strings.Contains(plain, want) {
 					t.Errorf("Verify view lacks %q", want)
 				}
@@ -150,8 +150,8 @@ func TestVerifyViewContent(t *testing.T) {
 	text := strings.Join(lines, "\n")
 	for _, want := range []string{
 		"read 3s ago · every 10 s while open",
-		"UNSUPPORTED restore keeps tags · no test or code path found · checked by claude-1",
-		"SUPPORTED   bridge reads only durable records · internal/app/memory_bridge.go:88 · checked by claude-1",
+		"▲ unsupported restore keeps tags · no test or code path found · checked by claude-1",
+		"✓ supported   bridge reads only durable records · internal/app/memory_bridge.go:88 · checked by claude-1",
 		"[x] return unsupported claims for rework",
 		"pass · agy-v (agy)",
 		"PARTIALLY_SATISFIED · VER-31c2",
@@ -233,45 +233,13 @@ func TestVerifyViewKeys(t *testing.T) {
 	defer w.Close()
 	press := func(r rune) bool { return w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: r}) }
 
-	w.composer.SetText("5")
-	if press('5') || w.verView.Load() {
-		t.Fatal("5 opened the Verify view while the composer held text")
-	}
-	w.composer.SetText("")
 	for _, back := range []KeyEvent{{Type: KeyEsc}, {Type: KeyRune, Rune: '1'}, {Type: KeyRune, Rune: '5'}} {
-		if !press('5') || !w.verView.Load() {
-			t.Fatal("5 did not open the Verify view")
-		}
+		w.openVerifyView()
 		if !w.handleBoardKey(back) || w.verView.Load() {
 			t.Fatalf("%+v did not return to the Board", back)
 		}
 	}
-
-	// 3 and 4 go to the other views and 5 comes back from each.
-	press('5')
-	if !press('3') || w.verView.Load() || !w.memView.Load() {
-		t.Fatal("3 did not switch to the Memory view")
-	}
-	if !press('5') || !w.verView.Load() || w.memView.Load() {
-		t.Fatal("5 did not switch from the Memory view")
-	}
-	if !press('4') || w.verView.Load() || !w.provView.Load() {
-		t.Fatal("4 did not switch to the Providers view")
-	}
-	if !press('5') || !w.verView.Load() || w.provView.Load() {
-		t.Fatal("5 did not switch from the Providers view")
-	}
-	if w.hostWatch.Load() != nil {
-		for _, r := range []rune{'2', 'h'} {
-			if !press(r) || w.verView.Load() || !w.hostView.Load() {
-				t.Fatalf("%c did not switch to the Host view", r)
-			}
-			if !press('5') || !w.verView.Load() || w.hostView.Load() {
-				t.Fatal("5 did not switch from the Host view")
-			}
-		}
-	}
-
+	w.openVerifyView()
 	w.refreshVerify(t.Context())
 	selected := func() string { w.ver.mu.Lock(); defer w.ver.mu.Unlock(); return w.ver.selected }
 	if selected() != "T-009" {
@@ -294,12 +262,6 @@ func TestVerifyViewKeys(t *testing.T) {
 	if !w.handleBoardKey(KeyEvent{Type: KeyEsc}) || w.verView.Load() {
 		t.Fatal("Esc did not return to the Board")
 	}
-
-	// Without a store there is no Verify view.
-	w.verSource = nil
-	if press('5') || w.verView.Load() {
-		t.Fatal("5 opened a Verify view with nothing to read")
-	}
 }
 
 // x returns a handed-in task's unsupported claims through /marshal return
@@ -310,7 +272,7 @@ func TestVerifyReturnKey(t *testing.T) {
 	press := func(r rune) bool { return w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: r}) }
 	answer := func() string { w.mu.RLock(); defer w.mu.RUnlock(); return w.state.LastOutput }
 	sel := func(id string) { w.ver.mu.Lock(); w.ver.selected = id; w.ver.mu.Unlock() }
-	press('5')
+	w.openVerifyView()
 	w.refreshVerify(t.Context())
 
 	for id, want := range map[string]string{
@@ -417,7 +379,7 @@ func TestVerifyRefreshOnlyWhileOpen(t *testing.T) {
 	if n, _ := f.calls(); n != 0 {
 		t.Fatalf("closed view read %d times", n)
 	}
-	w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: '5'})
+	w.openVerifyView()
 	memWaitFor(t, "a read on open", func() bool { n, _ := f.calls(); return n >= 1 })
 	memWaitFor(t, "a periodic read", func() bool { n, _ := f.calls(); return n >= 3 })
 	f.mu.Lock()
@@ -436,7 +398,7 @@ func TestVerifyRefreshOnlyWhileOpen(t *testing.T) {
 
 	// Painting does not read: frames come from the last snapshot.
 	verifyRefreshEvery = time.Hour
-	w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: '5'})
+	w.openVerifyView()
 	memWaitFor(t, "a read on reopen", func() bool { m, _ := f.calls(); return m == n+1 })
 	th := NewTheme(ThemeNoColor, true, true)
 	for range 5 {

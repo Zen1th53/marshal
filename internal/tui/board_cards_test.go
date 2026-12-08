@@ -194,7 +194,7 @@ func TestArchitectureOpenGivesFeedback(t *testing.T) {
 	if strings.Contains(architectureOpened, "url.txt") || strings.Contains(architectureOpened, "token") {
 		t.Fatalf("the answer points at a link file or carries the key: %q", architectureOpened)
 	}
-	assertArchitectureNotes(t, w, "Architecture view opened in your browser: http://127.0.0.1:12345/")
+	assertArchitectureNotes(t, w, "Architecture view opened in your browser: "+w.webBoardOrigins()[0]+"/")
 }
 
 // A browser that cannot be opened says so in plain words and points at the
@@ -213,7 +213,7 @@ func TestArchitectureOpenWithoutBrowserPointsAtLink(t *testing.T) {
 		defer w.mu.RUnlock()
 		return w.answer == architectureNoBrowser && w.answerIsError
 	})
-	assertArchitectureNotes(t, w, "Architecture view: your browser could not be opened. The architecture card shows the link (http://127.0.0.1:12345/)")
+	assertArchitectureNotes(t, w, "Architecture view: your browser could not be opened. The architecture card shows the link ("+w.webBoardOrigins()[0]+"/)")
 	// Pressing y again reuses the page and says the same.
 	w.openArchitectureReview()
 	chatWaitFor(t, "the second answer", func() bool {
@@ -227,7 +227,7 @@ func assertArchitectureNotes(t *testing.T, w *Workspace, want string) {
 	t.Helper()
 	found := false
 	for _, n := range w.noteList() {
-		if strings.Contains(n.Text, "token") || strings.Contains(n.Text, "fixture-secret-key") || strings.Contains(n.Text, "REDACTED") {
+		if strings.Contains(n.Text, "token=") || strings.Contains(n.Text, "?t=") || strings.Contains(n.Text, "fixture-secret-key") || strings.Contains(n.Text, "REDACTED") {
 			t.Fatalf("Activity carries the key: %q", n.Text)
 		}
 		found = found || strings.HasPrefix(n.Text, want)

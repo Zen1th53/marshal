@@ -1,47 +1,23 @@
 package mcp
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/auth"
 )
 
-// Every Process 07 MCP tool must exist, be read-only and require an evidence
-// capability. A learning tool that mutated memory over MCP would let a peer
-// write durable knowledge without passing the promotion gates.
-func TestProcess07ToolsAreReadOnlyAndCapabilityScoped(t *testing.T) {
-	want := map[string]bool{
-		"process07_memory_commit":  false,
-		"process07_memory_search":  false,
-		"process07_memory_history": false,
-		"process07_routing_trust":  false,
-		"process07_playbooks":      false,
-	}
-	for _, tool := range NewServer(nil).listTools() {
-		if _, ok := want[tool.Name]; ok {
-			want[tool.Name] = true
+func TestLegacyLearningToolsAreAbsent(t *testing.T) {
+	server := NewServer(nil)
+	for _, tool := range server.listTools() {
+		if strings.HasPrefix(tool.Name, "process07_") {
+			t.Errorf("legacy learning tool is still advertised: %s", tool.Name)
 		}
 	}
-	for name, found := range want {
-		if !found {
-			t.Errorf("Process 07 tool %q absent from MCP", name)
-			continue
-		}
-		if got := requiredCapabilityForTool(name); got != auth.CapEvidenceRead {
-			t.Errorf("tool %q capability = %q, want evidence read", name, got)
+	for _, name := range []string{"process07_memory_commit", "process07_memory_search", "process07_memory_history", "process07_routing_trust", "process07_playbooks"} {
+		if _, err := server.dispatchTool(t.Context(), auth.Principal{ID: "owner", Kind: auth.KindLocalUser}, name, nil); err == nil || !strings.Contains(err.Error(), "unknown tool") {
+			t.Errorf("dispatch %s = %v, want unknown tool", name, err)
 		}
 	}
-}
 
-// No MCP tool may promote, revise or invalidate memory: those stay behind the
-// runtime service.
-func TestProcess07ExposesNoMutationTool(t *testing.T) {
-	forbidden := []string{"process07_promote", "process07_commit", "process07_invalidate", "process07_revise"}
-	for _, tool := range NewServer(nil).listTools() {
-		for _, bad := range forbidden {
-			if tool.Name == bad {
-				t.Fatalf("MCP exposes a Process 07 mutation tool: %s", bad)
-			}
-		}
-	}
 }

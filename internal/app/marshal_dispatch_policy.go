@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
+
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/plan"
 )
@@ -19,53 +21,12 @@ import (
 // the constant.
 func OperatorCanMoveQueuedTask() bool { return governedProviderSwitchAllowed }
 
-// ExecutionCapacity reports the baseline dispatch cap for an observed run.
-// Candidate-specific admission checks can reduce available capacity further.
-func ExecutionCapacity(gate marshal.CapabilityGate, run marshal.Run) (marshal.DispatchPolicy, int, []string) {
-	policy := marshal.TierPolicy(gate, run.Settings)
-	cap := policy.Concurrency
-	reasons := []string{}
-	if gate == nil || !gate.Capability(marshal.CapabilityMarshal) {
-		reasons = append(reasons, "ULTRA execution capability is unavailable")
-	}
-	if g, ok := gate.(interface{ ExecutionEnabled() bool }); ok && !g.ExecutionEnabled() {
-		reasons = append(reasons, "ULTRA execution preference is off")
-	}
-	if policy.Tier == marshal.Ultra {
-		if _, global := WorkerConcurrency(run.Settings); global > 0 {
-			cap = global
-		}
-	}
-	if shouldStopAfterLaunch(run, marshal.Task{Mode: marshal.Governed}) {
-		cap = 1
-		if !run.Process05Parallel {
-			reasons = append(reasons, "approved plan requires serial work")
-		} else {
-			reasons = append(reasons, "this edition executes approved plan tasks serially")
-		}
-	}
-	if cap == 1 && len(reasons) == 0 {
-		reasons = append(reasons, "configured worker capacity is one")
-	}
-	active := 0
-	for _, task := range run.Tasks {
-		if task.State == marshal.Dispatched {
-			active++
-		}
-	}
-	if active > cap {
-		reasons = append(reasons, "draining existing work before new dispatch")
-	}
-	return policy, cap, reasons
-}
-
 // DispatchAdmissionCode identifies a typed reason why a task cannot dispatch
 // concurrently with currently active work.
 type DispatchAdmissionCode string
 
 const (
 	AdmissionSerialPlan         DispatchAdmissionCode = "serial_plan"
-	AdmissionStandardTier       DispatchAdmissionCode = "standard_tier"
 	AdmissionScopeBroad         DispatchAdmissionCode = "scope_broad"
 	AdmissionScopeOverlap       DispatchAdmissionCode = "scope_overlap"
 	AdmissionDependencyUnmerged DispatchAdmissionCode = "dependency_unmerged"
@@ -224,10 +185,6 @@ func taskScopeConflict(files1, files2 []string) DispatchAdmissionCode {
 	return ""
 }
 
-func taskFilesOverlap(files1, files2 []string) bool {
-	return taskScopeConflict(files1, files2) != ""
-}
-
 // DraftFileScopeWarnings flags draft tasks whose Files contain empty,
 // wildcard/glob, root, absolute, or escaping paths and suggests exact
 // project-relative file paths for parallel dispatch.
@@ -275,18 +232,24 @@ func unmergedDependencyAdmission(run marshal.Run, t marshal.Task) (DispatchAdmis
 	}, true
 }
 
-// DiagnoseSerialBlockers reports typed admission blockers for every pending
-// task in run that cannot dispatch concurrently under gate.
-func DiagnoseSerialBlockers(gate marshal.CapabilityGate, run marshal.Run) []DispatchAdmission {
-	var blockers []DispatchAdmission
-	for i, t := range run.Tasks {
-		if t.State != marshal.Queued && t.State != marshal.Returned && t.State != marshal.Reassigned {
-			continue
-		}
-		adm := EvaluateDispatchAdmission(gate, run, t, i)
-		if !adm.Allowed {
-			blockers = append(blockers, adm)
-		}
+func normalizeProvider(p string) string {
+	if spec, ok := providerspec.ByHarness(p); ok {
+		return spec.ID
 	}
-	return blockers
+	return strings.ToLower(strings.TrimSpace(p))
+}
+
+func workerProviderLimit(limits map[string]int, provider string) int {
+	if limit := limits[provider]; limit > 0 {
+		return limit
+	}
+	return 4
+}
+
+// holdsWorkerSlot includes workers whose exit has not been proved and workers
+// still alive while waiting for approval.
+func holdsWorkerSlot(other, candidate marshal.Task) bool {
+	return other.PlanTaskID != candidate.PlanTaskID &&
+		(other.State == marshal.Dispatched || other.StaleProcessExitUnverified ||
+			(other.State == marshal.Queued && other.Process05WaitApprovalID != ""))
 }

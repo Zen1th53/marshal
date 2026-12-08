@@ -50,7 +50,7 @@ func TestGovernedProviderActualMCPLaunch(t *testing.T) {
 			case "claude":
 				client = claude.New(bin, runner)
 			case "opencode":
-				client = opencode.New(bin, runner)
+				client = opencode.NewWithRequiredVersion(bin, runner, "", "")
 			}
 			ctx := sessionmcp.WithWorker(context.Background(), root, "TASK-canonical", "LEASE-fixture")
 			if _, err := client.Run(ctx, adapter.Request{TaskID: "TASK-canonical", Title: "work", Worktree: root}); err != nil {

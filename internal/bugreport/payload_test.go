@@ -80,17 +80,17 @@ func TestPayloadKeysAreExactlyTheContract(t *testing.T) {
 	for key := range keys {
 		got = append(got, key)
 	}
-	if len(got) != len(PayloadKeys) {
-		t.Fatalf("keys %v, want %v", got, PayloadKeys)
+	if len(got) != len(payloadKeys) {
+		t.Fatalf("keys %v, want %v", got, payloadKeys)
 	}
-	for _, key := range PayloadKeys {
+	for _, key := range payloadKeys {
 		if _, ok := keys[key]; !ok {
 			t.Fatalf("missing %s in %s", key, data)
 		}
 	}
 	// Field order follows the contract.
 	last := -1
-	for _, key := range PayloadKeys {
+	for _, key := range payloadKeys {
 		i := strings.Index(string(data), `"`+key+`":`)
 		if i < last {
 			t.Fatalf("key %s out of order in %s", key, data)
@@ -154,27 +154,6 @@ func TestPayloadValidationRejects(t *testing.T) {
 	}
 }
 
-func TestDecodePayloadIsStrict(t *testing.T) {
-	data, err := samplePayload().Marshal()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := DecodePayload(data); err != nil {
-		t.Fatal(err)
-	}
-	extra := strings.Replace(string(data), `"schema":1`, `"schema":1,"path":"/home/alice"`, 1)
-	if _, err := DecodePayload([]byte(extra)); err == nil {
-		t.Fatal("unknown field accepted")
-	}
-	missing := strings.Replace(string(data), `"wsl":false,`, ``, 1)
-	if _, err := DecodePayload([]byte(missing)); err == nil {
-		t.Fatal("missing field accepted")
-	}
-	if _, err := DecodePayload(append(data, []byte(`{}`)...)); err == nil {
-		t.Fatal("trailing data accepted")
-	}
-}
-
 func TestPayloadSizeCap(t *testing.T) {
 	p := samplePayload()
 	p.Stack = nil
@@ -195,10 +174,6 @@ func TestAutoPayloadCopiesOnlyContractFields(t *testing.T) {
 	ring := &Ring{Dir: t.TempDir(), Now: func() time.Time { return time.Date(2026, 12, 7, 10, 11, 42, 0, time.UTC) }}
 	SetBuild(BuildInfo{Version: "v0.6.2", Commit: "77ab4434c323f7ca5146b4ee737a8436670457aa", BuildDate: "2026-12-01T10:00:00Z"})
 	t.Cleanup(func() { SetBuild(BuildInfo{Version: "dev"}) })
-	SetProviderSource(func() []Provider {
-		return []Provider{{Name: "codex", Version: "0.167.0", Login: "logged_in"}, {Name: "evil", Version: "1"}}
-	})
-	t.Cleanup(func() { SetProviderSource(nil) })
 	t.Setenv("TERM_PROGRAM", "iTerm.app")
 	rec, err := ring.Record(Failure{
 		Kind: KindPanic, ErrorClass: "runtime.nil_deref", Command: "tui", ExitCode: 2, Source: SourceRecover,
@@ -208,6 +183,7 @@ func TestAutoPayloadCopiesOnlyContractFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	rec.Env.Providers = []Provider{{Name: "codex", Version: "0.167.0", Login: "logged_in"}, {Name: "evil", Version: "1"}}
 	p, err := AutoPayload(rec)
 	if err != nil {
 		t.Fatal(err)
@@ -258,7 +234,7 @@ func TestSchemaFileMatchesContract(t *testing.T) {
 	if err := json.Unmarshal(data, &schema); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(schema.Required, PayloadKeys) || schema.AdditionalProperties || len(schema.Properties) != len(PayloadKeys) {
+	if !reflect.DeepEqual(schema.Required, payloadKeys) || schema.AdditionalProperties || len(schema.Properties) != len(payloadKeys) {
 		t.Fatalf("schema keys %v", schema.Required)
 	}
 	for _, want := range append(append(append([]string{}, Kinds...), TermPrograms...), reportIDPattern.String(), sigPattern.String()) {
@@ -267,3 +243,5 @@ func TestSchemaFileMatchesContract(t *testing.T) {
 		}
 	}
 }
+
+var payloadKeys = []string{"schema", "report_id", "sig", "kind", "error_class", "version", "commit", "build_date", "edition", "schema_version", "os", "arch", "wsl", "go_version", "tmux_version", "term_program", "providers", "stack", "occurred_at"}

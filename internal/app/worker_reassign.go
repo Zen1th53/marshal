@@ -119,26 +119,6 @@ func (r *Runtime) roleProviders() []string {
 	return available
 }
 
-// retryRoleAfterLimit reports whether a role turn that failed on provider
-// should run again on another provider: only in the private edition, only
-// when the failure is the provider's own quota or rate-limit message, and
-// only once per provider. The move is recorded as a runtime decision.
-func (r *Runtime) retryRoleAfterLimit(ctx context.Context, role, provider string, err error, tried []string) bool {
-	if !providerLimitFallback || r == nil || err == nil || slices.Contains(tried, provider) || !r.noteProviderLimit(provider, err.Error()) {
-		return false
-	}
-	reason, _ := r.providerLimited(provider)
-	if r.store != nil {
-		if id, idErr := model.NewID("EVENT-"); idErr == nil {
-			_, _ = r.store.Append(ctx, events.Event{ID: id, Type: events.EventTypePolicyAllowed, Subject: "marshal-runtime", At: time.Now().UTC(), Data: map[string]any{
-				"decision": "role moved off a limited provider", "role": role, "from": provider, "provider_message": reason,
-				"decided_by": "marshal-runtime", "source": "marshal",
-			}})
-		}
-	}
-	return true
-}
-
 func (r *Runtime) clearProviderLimit(provider string) {
 	if r != nil {
 		providerHealth.Clear(provider)

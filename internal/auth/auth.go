@@ -273,40 +273,6 @@ func hashToken(plaintext string) string {
 	return hex.EncodeToString(h[:])
 }
 
-type SecretResolver struct{}
-
-func NewSecretResolver() *SecretResolver { return &SecretResolver{} }
-
-func (r *SecretResolver) Resolve(ref string) (string, error) {
-	if strings.HasPrefix(ref, "env:") {
-		varName := strings.TrimPrefix(ref, "env:")
-		val := os.Getenv(varName)
-		if val == "" {
-			return "", fmt.Errorf("environment variable %s is empty or unset", varName)
-		}
-		return val, nil
-	}
-	if strings.HasPrefix(ref, "file:") {
-		path := strings.TrimPrefix(ref, "file:")
-		info, err := os.Stat(path)
-		if err != nil {
-			return "", fmt.Errorf("stat secret file %s: %w", path, err)
-		}
-		if !info.Mode().IsRegular() {
-			return "", fmt.Errorf("secret file %s is not a regular file", path)
-		}
-		if info.Mode().Perm()&0o004 != 0 {
-			return "", fmt.Errorf("secret file %s is world-readable", path)
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return "", fmt.Errorf("read secret file %s: %w", path, err)
-		}
-		return strings.TrimSpace(string(data)), nil
-	}
-	return ref, nil
-}
-
 func RedactSecrets(content []byte, secrets []string) []byte {
 	result := content
 	for _, secret := range secrets {

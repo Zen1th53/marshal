@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -73,12 +74,12 @@ func parallelWaitFixture(t *testing.T, n int, waits ...string) (*MarshalService,
 		t.Fatal(err)
 	}
 	run.Process05Bound = true
-	bindPrivateProcess05Tier(&run, plan.ExecutionPlan{Mode: plan.ModeUltra})
+	bindPrivateProcess05Parallel(&run, plan.ExecutionPlan{Mode: plan.ModeUltra})
 	run.Settings.GlobalCap = 2
 	if err := s.save(t.Context(), "par", run, rev); err != nil {
 		t.Fatal(err)
 	}
-	if !parallelProcess05Waits(s.Gate, run) {
+	if !parallelProcess05Waits(run) {
 		t.Fatal("fixture is not a parallel ULTRA Process05 run")
 	}
 	return s, pending, &mu
@@ -148,6 +149,57 @@ func TestExtremeParallelResumeContinuesDecidedWaitPastPendingOne(t *testing.T) {
 	}
 	if strings.Contains(run.Pause.Detail, "approval-b") || !strings.Contains(run.Pause.Detail, "approval-a") {
 		t.Fatalf("pause detail names a decided wait: %s", run.Pause.Detail)
+	}
+}
+
+func TestExtremeParallelResumeContinuesAtGlobalCap(t *testing.T) {
+	s, pending, mu := parallelWaitFixture(t, 2, "b")
+	ctx := t.Context()
+	run, rev, err := s.load(ctx, "par")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run.Settings.GlobalCap = 1
+	if err := s.save(ctx, "par", run, rev); err != nil {
+		t.Fatal(err)
+	}
+	s.HeldTask = func(_, taskID string) bool { return taskID == "a" }
+	worker := s.Drivers["worker"].(driver.Governed)
+	work := worker.Run
+	var launches []string
+	worker.Run = func(ctx context.Context, req driver.Request) ([]marshal.CommandRecord, error) {
+		mu.Lock()
+		launches = append(launches, req.Task.PlanTaskID)
+		mu.Unlock()
+		return work(ctx, req)
+	}
+	s.Drivers["worker"] = worker
+
+	run, err = s.Execute(ctx, "par", marshalBrief, nil)
+	if err != nil {
+		t.Fatalf("execute with a held: %v", err)
+	}
+	if run.State != marshal.AwaitingUser || run.Tasks[1].Process05WaitApprovalID != "approval-b" {
+		t.Fatalf("b did not park for approval: state=%s pause=%+v", run.State, run.Pause)
+	}
+	s.HeldTask = nil
+	mu.Lock()
+	pending["b"] = false
+	mu.Unlock()
+	if _, err := s.Resume(ctx, "par"); err != nil {
+		t.Fatalf("resume after approval: %v", err)
+	}
+	run, err = s.Execute(ctx, "par", marshalBrief, nil)
+	if err != nil {
+		t.Fatalf("execute after approval: %v", err)
+	}
+	if run.Tasks[0].State != marshal.Merged || run.Tasks[1].State != marshal.Merged {
+		t.Fatalf("tasks did not finish: a=%s b=%s pause=%+v", run.Tasks[0].State, run.Tasks[1].State, run.Pause)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if want := []string{"b", "b", "a"}; !slices.Equal(launches, want) {
+		t.Fatalf("worker launches = %v, want %v", launches, want)
 	}
 }
 

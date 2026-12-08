@@ -18,15 +18,19 @@ import (
 const architectureNotesRef = "marshal-architecture"
 
 func (r *Runtime) recordArchitectureCommitEdition(ctx context.Context, dir, commit, event, task string) error {
-	accepted, err := r.store.ReadAcceptedProjectContract(ctx, r.ProjectContractBinding())
-	if errors.Is(err, projectcontext.ErrReviewPending) {
-		// No accepted architecture yet: there is nothing to bind to.
-		return nil
-	}
-	if err != nil {
-		return err
+	ref, checked := ctx.Value(deliveryArchitectureKey{}).(projectcontext.ContractRef)
+	if event != "delivered" || !checked {
+		accepted, err := r.store.ReadAcceptedProjectContract(ctx, r.ProjectContractBinding())
+		if errors.Is(err, projectcontext.ErrReviewPending) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		ref = projectcontext.ContractRef{ID: accepted.Contract.ID, Revision: accepted.Contract.Revision, Digest: accepted.Digest}
 	}
 	if commit == "" {
+		var err error
 		if commit, err = gitMarshal(ctx, dir, "rev-parse", "HEAD"); err != nil {
 			return err
 		}
@@ -35,7 +39,6 @@ func (r *Runtime) recordArchitectureCommitEdition(ctx context.Context, dir, comm
 	if err != nil {
 		return err
 	}
-	ref := projectcontext.ContractRef{ID: accepted.Contract.ID, Revision: accepted.Contract.Revision, Digest: accepted.Digest}
 	if err = r.store.RecordArchitectureCommit(ctx, r.ProjectContractBinding(), store.ArchitectureCommit{Commit: commit, Tree: tree, Contract: ref, Event: event, Task: task}); err != nil {
 		return err
 	}

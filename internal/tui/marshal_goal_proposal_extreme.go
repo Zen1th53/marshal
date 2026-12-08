@@ -44,7 +44,7 @@ func marshalGoalCriteria(raw string) ([]string, error) {
 // request as the Goal and confirm it. In this edition the Marshal decides
 // approvals, so the confirmation is applied through the canonical decision
 // path and recorded as the Marshal's decision; the owner never has to run
-// /goal or Control > Approvals.
+// Control > Approvals.
 func (w *Workspace) applyMarshalGoalProposal(p marshalProposal) {
 	ctx := w.workers.context()
 	goal, err := w.formalizeMarshalGoal(ctx, p)

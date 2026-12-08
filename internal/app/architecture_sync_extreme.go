@@ -8,8 +8,10 @@ import (
 	"fmt"
 
 	"github.com/Zen1th53/marshal/internal/archconform"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
+	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/store"
 )
 
@@ -34,11 +36,11 @@ var ErrNoAcceptedArchitecture = errors.New("no architecture is accepted yet: `ma
 // memory entry keeps the class the owner accepted; an entry added since is
 // kept as context only. It reads files and the store; it changes neither.
 func (r *Runtime) ProjectGeneratedRevision(ctx context.Context, owner string, allow []archconform.Pair) (GeneratedRevision, error) {
-	out, _, err := r.projectGeneratedRevision(ctx, owner, allow)
+	out, _, err := r.projectGeneratedRevision(ctx, owner, r.ArchitectureRevisionCommit(ctx), allow)
 	return out, err
 }
 
-func (r *Runtime) projectGeneratedRevision(ctx context.Context, owner string, allow []archconform.Pair) (GeneratedRevision, archconform.Sync, error) {
+func (r *Runtime) projectGeneratedRevision(ctx context.Context, owner, commit string, allow []archconform.Pair) (GeneratedRevision, archconform.Sync, error) {
 	if r == nil || r.store == nil {
 		return GeneratedRevision{}, archconform.Sync{}, model.ErrUnavailable
 	}
@@ -80,7 +82,7 @@ func (r *Runtime) projectGeneratedRevision(ctx context.Context, owner string, al
 		ref.ContentDigest, ref.StateFingerprint = m.ContentDigest, projectcontext.MemoryFingerprint(m)
 		base.Required = append(base.Required, ref)
 	}
-	out, sync, err := generatedRevisionOf(ctx, r.ProjectRoot(), base, allow)
+	out, sync, err := generatedRevisionOf(ctx, r.ProjectRoot(), commit, base, allow)
 	if err != nil {
 		return out, sync, err
 	}
@@ -113,7 +115,8 @@ func (r *Runtime) RegisterProjectGeneratedRevision(ctx context.Context, allow []
 // of launch l. fresh is false when nothing was journaled.
 func (r *Runtime) admitGeneratedRevision(ctx context.Context, l MCPLaunch, allow []archconform.Pair) (GeneratedRevision, store.MCPProposal, bool, error) {
 	binding := r.ProjectContractBinding()
-	out, sync, err := r.projectGeneratedRevision(ctx, l.Owner, allow)
+	commit := r.ArchitectureRevisionCommit(ctx)
+	out, sync, err := r.projectGeneratedRevision(ctx, l.Owner, commit, allow)
 	if err != nil {
 		return out, store.MCPProposal{}, false, err
 	}
@@ -134,14 +137,40 @@ func (r *Runtime) admitGeneratedRevision(ctx context.Context, l MCPLaunch, allow
 	if err != nil {
 		return out, store.MCPProposal{}, false, err
 	}
+	if r.ArchitectureRevisionCommit(ctx) != commit {
+		return out, store.MCPProposal{}, false, projectcontext.Changed("architecture revision source")
+	}
 	submission := syncSubmission + out.Digest[:32]
 	p, fresh, err := r.store.AdmitMCPProjectContract(ctx, store.MCPProposal{ID: occurrenceMCP(l.ID, submission), Launch: l.ID, Owner: l.Owner, Provider: l.Provider, Submission: submission},
-		store.ProjectContractSubmission{Action: "project-contract", ExpectedVersion: accepted.Version, Contract: out.Contract})
+		store.ProjectContractSubmission{Action: "project-contract", ExpectedVersion: accepted.Version, Contract: out.Contract, IntegrationCommit: commit})
 	if err != nil {
 		return out, p, false, fmt.Errorf("register the generated revision: %w", err)
 	}
 	out.Registered = true
 	return out, p, fresh, nil
+}
+
+// ArchitectureRevisionCommit is the exact integration source of an Auto run
+// waiting for delivery. Ordinary architecture sync uses the working tree.
+func (r *Runtime) ArchitectureRevisionCommit(ctx context.Context) string {
+	if r == nil || r.store == nil {
+		return ""
+	}
+	id, stored, err := r.store.LatestMarshalRun(ctx, r.ProjectID())
+	run := stored.Value
+	if err != nil || !deferArchitectureGate(run) || run.State != marshal.Verifying {
+		return ""
+	}
+	p, err := r.store.GetActivePlan(ctx, projectid.ID(r.ProjectIdentity()))
+	if err != nil || p.ID != run.PlanID || p.Version != run.PlanVersion || !p.DefersArchitecture() {
+		return ""
+	}
+	s := MarshalService{Repository: r.ProjectRoot(), Worktrees: r.layout.Worktrees}
+	head, exists, err := s.observeIntegrationHead(ctx, id, run)
+	if err != nil || !exists {
+		return ""
+	}
+	return head
 }
 
 // RegisterGeneratedRevision makes the generated revision the pending

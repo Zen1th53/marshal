@@ -62,7 +62,6 @@ func TestEncodeEmptyBoard(t *testing.T) {
 	if err := json.Unmarshal(body, &fields); err != nil {
 		t.Fatal(err)
 	}
-	delete(fields, "mode") // Mode uses null for individual observations not yet collected.
 	rest, err := json.Marshal(fields)
 	if err != nil {
 		t.Fatal(err)
@@ -106,15 +105,18 @@ var excluded = map[string]bool{
 	"Inbox.Refs":    true,
 	// The terminal home's own: the page is the Web Board.
 	"Board.Web": true,
+	// The terminal stop hint uses this flag. The browser receives Task.ManualAttempts.
+	"Board.ManualAttemptRunning": true,
 	// The Marshal’s home line is terminal-only. The browser gets staleness on Limits.
 	"Marshal.LimitsStale": true,
 }
 
 // Every vm field is either sent (a wire field of the same name) or listed in
 // excluded: a field added to the view model must be decided here.
+
+// A clock tick alone is no change; a lane's second is.
 func TestFrameMapsEveryField(t *testing.T) {
 	pairs := map[reflect.Type]reflect.Type{
-		reflect.TypeOf(vm.Mode{}):  reflect.TypeOf(Mode{}),
 		reflect.TypeOf(vm.Board{}): reflect.TypeOf(Frame{}), reflect.TypeOf(vm.TopBar{}): reflect.TypeOf(TopBar{}),
 		reflect.TypeOf(vm.NowLine{}): reflect.TypeOf(NowLine{}), reflect.TypeOf(vm.Marshal{}): reflect.TypeOf(Marshal{}),
 		reflect.TypeOf(vm.Stage{}): reflect.TypeOf(Stage{}), reflect.TypeOf(vm.Plan{}): reflect.TypeOf(Plan{}),
@@ -169,7 +171,6 @@ func TestFrameMapsEveryField(t *testing.T) {
 	walk(reflect.TypeOf(vm.Board{}))
 }
 
-// A clock tick alone is no change; a lane's second is.
 func TestChangeKeyIgnoresClock(t *testing.T) {
 	a, b := fixtureRunning(), fixtureRunning()
 	b.Now, b.Top.Clock = b.Now.Add(time.Minute), b.Top.Clock.Add(time.Minute)
@@ -332,43 +333,6 @@ func TestFrameCarriesLimitsAndSystem(t *testing.T) {
 	}
 }
 
-func TestModeFrameDoesNotExposeLease(t *testing.T) {
-	enabled, serial, active, cap := true, false, 2, 1
-	m := vm.Mode{Edition: "standard", Entitlement: "active", RequestStatus: "unknown", Delegation: &serial, ExecutionEnabled: &enabled, EffectiveTier: "ultra", RecordedRunTier: "standard", PlanParallel: &serial, Active: &active, EffectiveCap: &cap, Reasons: []string{"approved plan requires serial work"}}
-	body, err := Encode(vm.Board{Mode: m})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var frame map[string]json.RawMessage
-	if err := json.Unmarshal(body, &frame); err != nil {
-		t.Fatal(err)
-	}
-	var fields map[string]any
-	if err := json.Unmarshal(frame["mode"], &fields); err != nil {
-		t.Fatal(err)
-	}
-	allowed := []string{"edition", "entitlement", "requestStatus", "delegation", "executionEnabled", "effectiveTier", "recordedRunTier", "planParallel", "active", "effectiveCap", "reasons"}
-	if len(fields) != len(allowed) {
-		t.Fatalf("unexpected mode data: %s", frame["mode"])
-	}
-	for _, name := range allowed {
-		if _, ok := fields[name]; !ok {
-			t.Errorf("missing %s", name)
-		}
-	}
-	if !reflect.DeepEqual(FromBoard(vm.Board{Mode: m}).Mode, Mode{
-		Edition: m.Edition, Entitlement: m.Entitlement, RequestStatus: m.RequestStatus,
-		Delegation: &serial, ExecutionEnabled: &enabled, EffectiveTier: "ultra", RecordedRunTier: "standard",
-		PlanParallel: &serial, Active: &active, EffectiveCap: &cap, Reasons: []string{"approved plan requires serial work"},
-	}) || fields["active"] != float64(2) || fields["effectiveCap"] != float64(1) || fields["planParallel"] != false || fields["executionEnabled"] != true {
-		t.Fatal(fields)
-	}
-	unknown := FromBoard(vm.Board{}).Mode
-	if unknown.Active != nil || unknown.PlanParallel != nil || unknown.EffectiveCap != nil || unknown.Reasons == nil {
-		t.Fatalf("unknown observations: %+v", unknown)
-	}
-}
-
 // An approval reaches the page with its times and age, and a secret in its
 // reason never does; the reason is capped.
 func TestApprovalFrameIncludesAgeAndRedactsReason(t *testing.T) {
@@ -467,28 +431,20 @@ func TestUnverifiableWorkerNeverRendersDead(t *testing.T) {
 // state it names, so none is removed until its replacement is on the page
 // and no consumer reads it.
 var retained = map[string]string{
-	"SettingsState.-":    "server side only",
-	"TopBar.clock":       "the page keeps its own clock",
-	"Lane.stale":         "the page derives staleness from lastSignal",
-	"Lane.modelWaitSec":  "waiting is told by Lane.waiting",
-	"Waiting.blockerId":  "an opaque id; the text names the blocker",
-	"Worker.leftPct":     "quota windows are drawn from Limits, but earlier pages read this",
-	"Approval.createdAt": "the page orders by expiry",
-	"Approval.command":   "the page shows the approval's reason, not its command line",
-	"Decision.binding":   "sent back through the action tokens, never drawn",
-	"Decision.hasLink":   "the review opens from the Architecture page",
-	"Decision.noDisplay": "the review opens from the Architecture page",
-	"Link.both":          "drawn as a two-way arrow only where links are listed",
+	"SettingsState.-":     "server side only",
+	"TopBar.clock":        "the page keeps its own clock",
+	"Lane.stale":          "the page derives staleness from lastSignal",
+	"Lane.modelWaitSec":   "waiting is told by Lane.waiting",
+	"Waiting.blockerId":   "an opaque id; the text names the blocker",
+	"Worker.leftPct":      "quota windows are drawn from Limits, but earlier pages read this",
+	"Approval.createdAt":  "the page orders by expiry",
+	"Approval.command":    "the page shows the approval's reason, not its command line",
+	"Decision.binding":    "sent back through the action tokens, never drawn",
+	"Decision.hasLink":    "the review opens from the Architecture page",
+	"Decision.noDisplay":  "the review opens from the Architecture page",
+	"Link.both":           "drawn as a two-way arrow only where links are listed",
+	"ReviewInfo.readOnly": "the Architecture section reads it from GET /api/architecture/review until the page draws the frame field",
 	// Earlier pages read these fields. Home now summarizes worker capacity.
-	"Mode.edition":          "edition is part of the existing mode frame",
-	"Mode.entitlement":      "entitlement is part of the existing mode frame",
-	"Mode.requestStatus":    "request status is part of the existing mode frame",
-	"Mode.delegation":       "delegation is part of the existing mode frame",
-	"Mode.executionEnabled": "the effective tier already reflects the execution preference",
-	"Mode.recordedRunTier":  "Home reports current capacity",
-	"Mode.planParallel":     "the effective cap already reflects plan limits",
-	"Mode.active":           "Home shows task and worker counts separately",
-	"Mode.reasons":          "the diagnostics remain available in the mode frame",
 }
 
 // A field sent to the browser is drawn by the page or listed in retained

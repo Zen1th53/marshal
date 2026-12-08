@@ -26,10 +26,11 @@ func (s *a05EventStore) Since(_ context.Context, after events.Sequence) ([]event
 func TestT29A05AuthorizedNodeMutationRecordsBoundedEvent(t *testing.T) {
 	backend := &a04Backend{}
 	history := &a05EventStore{}
-	engine, err := NewAuthorizedEngineWithEvents(backend, a04IdentityProvider{identity: a04Identity()}, a04Authorizer{decide: a04Allow}, FreshnessValidatorFunc(func(context.Context, AuthorizationRequest, AuthorizationDecision) error { return nil }), history)
+	engine, err := NewAuthorizedEngine(backend, a04IdentityProvider{identity: a04Identity()}, a04Authorizer{decide: a04Allow}, FreshnessValidatorFunc(func(context.Context, AuthorizationRequest, AuthorizationDecision) error { return nil }))
 	if err != nil {
 		t.Fatal(err)
 	}
+	engine.eventStore = history
 	if _, err := engine.AddNode(context.Background(), AddNodeRequest{RequestID: "REQ-A05-NODE", Node: Node{TaskID: "TASK-A", Kind: NodeKindTask, Status: StatusPending}}); err != nil {
 		t.Fatal(err)
 	}
@@ -43,10 +44,11 @@ func TestT29A05AuthorizedNodeMutationRecordsBoundedEvent(t *testing.T) {
 
 func TestT29A05DeniedMutationDoesNotRecordEvent(t *testing.T) {
 	history := &a05EventStore{}
-	engine, err := NewAuthorizedEngineWithEvents(&a04Backend{}, a04IdentityProvider{identity: a04Identity()}, a04Authorizer{decide: func(r AuthorizationRequest) AuthorizationDecision { d := a04Allow(r); d.Allowed = false; return d }}, FreshnessValidatorFunc(func(context.Context, AuthorizationRequest, AuthorizationDecision) error { return nil }), history)
+	engine, err := NewAuthorizedEngine(&a04Backend{}, a04IdentityProvider{identity: a04Identity()}, a04Authorizer{decide: func(r AuthorizationRequest) AuthorizationDecision { d := a04Allow(r); d.Allowed = false; return d }}, FreshnessValidatorFunc(func(context.Context, AuthorizationRequest, AuthorizationDecision) error { return nil }))
 	if err != nil {
 		t.Fatal(err)
 	}
+	engine.eventStore = history
 	_, err = engine.AddNode(context.Background(), AddNodeRequest{RequestID: "REQ-A05-DENY", Node: Node{TaskID: "TASK-A", Kind: NodeKindTask, Status: StatusPending}})
 	if err == nil || len(history.events) != 0 {
 		t.Fatalf("err=%v events=%d", err, len(history.events))

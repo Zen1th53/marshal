@@ -18,7 +18,6 @@ func TestStatusIsPlainAndMatchesBoard(t *testing.T) {
 	t.Cleanup(func() { telemetryLineFor = old })
 	ws := NewWorkspace(nil, "project", "session")
 	t.Cleanup(ws.Close)
-	ws.setUltraExecution(true)
 	ctx := context.Background()
 
 	out, err := ws.ExecuteCommand(ctx, "/status")

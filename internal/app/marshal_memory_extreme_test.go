@@ -96,7 +96,7 @@ func TestExtremeTaskMemoryColdWarmAndConcurrent(t *testing.T) {
 					task.Files = []string{"internal/" + cue + ".go"}
 					task.Title = cue
 					task.Criteria = nil
-					bc, err := s.briefContext(t.Context(), "run", run, task)
+					bc, err := s.briefContextFromTask(t.Context(), "run", run, task, false)
 					if err != nil {
 						t.Error(err)
 						return
@@ -180,7 +180,7 @@ func TestExtremeTaskMemoryOptionalFailureAndRuntimeReuse(t *testing.T) {
 	}
 	activity := ""
 	s.RecordActivity = func(value string) { activity = value }
-	bc, err := s.briefContext(t.Context(), "run", run, run.Tasks[0])
+	bc, err := s.briefContextFromTask(t.Context(), "run", run, run.Tasks[0], false)
 	if err != nil || bc.MemoryContext != "" || len(bc.Memory) != 0 || bc.MemoryStatus != "unavailable" || activity == "" {
 		t.Fatalf("optional recall blocked or fell back to raw records: %+v %v", bc, err)
 	}
@@ -198,7 +198,7 @@ func TestExtremeTaskMemoryOptionalFailureAndRuntimeReuse(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := s.briefContext(ctx, "run", run, run.Tasks[0]); !errors.Is(err, context.Canceled) {
+	if _, err := s.briefContextFromTask(ctx, "run", run, run.Tasks[0], false); !errors.Is(err, context.Canceled) {
 		t.Fatal("owner cancellation was swallowed")
 	}
 	repo := runtimeRepo(t)
@@ -239,13 +239,13 @@ func TestExtremeTaskMemoryOptionalDeadline(t *testing.T) {
 		return RecallResponse{}, ctx.Err()
 	}
 	started := time.Now()
-	bc, err := s.briefContext(t.Context(), "run", run, run.Tasks[0])
+	bc, err := s.briefContextFromTask(t.Context(), "run", run, run.Tasks[0], false)
 	if err != nil || bc.MemoryStatus != "unavailable" || bc.MemoryContext != "" || time.Since(started) > 2500*time.Millisecond {
 		t.Fatal("optional recall timeout leaked data or blocked task context")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
 	defer cancel()
-	if _, err := s.briefContext(ctx, "run", run, run.Tasks[0]); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := s.briefContextFromTask(ctx, "run", run, run.Tasks[0], false); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal("owner deadline was swallowed as optional memory failure")
 	}
 }
@@ -270,14 +270,14 @@ func TestExtremeTaskMemoryReturnAndReassignmentBase(t *testing.T) {
 		observed = req.CurrentHead
 		return RecallResponse{Context: "<marshal_memory_context/>"}, nil
 	}
-	if _, err := s.briefContext(t.Context(), "run", run, task); err != nil {
+	if _, err := s.briefContextFromTask(t.Context(), "run", run, task, false); err != nil {
 		t.Fatal(err)
 	}
 	if observed != result {
 		t.Fatal("returned worker context ignored resumed result commit")
 	}
 	task.State = marshal.Reassigned
-	if _, err := s.briefContext(t.Context(), "run", run, task); err != nil {
+	if _, err := s.briefContextFromTask(t.Context(), "run", run, task, false); err != nil {
 		t.Fatal(err)
 	}
 	if observed != task.BaseCommit {
@@ -297,7 +297,7 @@ func TestExtremeTaskMemoryPlanNoteAndCompleteEscapedBudget(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		putWorkerMemory(t, s, fmt.Sprintf("MEM-BUDGET-%d", i), "sqlite snapshot isolation", strings.Repeat("sqlite snapshot isolation <&>東京\r\n", 300), func(record *model.MemoryRecordV2) { record.Source.Reference = strings.Repeat("<&>東京", 100) })
 	}
-	bc, err := s.briefContext(t.Context(), "run", run, run.Tasks[0])
+	bc, err := s.briefContextFromTask(t.Context(), "run", run, run.Tasks[0], false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -413,7 +413,7 @@ func TestExtremeTaskMemoryQueryChannelsAndEmptyInput(t *testing.T) {
 		queries = append(queries, request.Query)
 		return RecallResponse{Context: "<marshal_memory_context/>"}, nil
 	}
-	if _, err := s.briefContext(t.Context(), "run", run, task); err != nil {
+	if _, err := s.briefContextFromTask(t.Context(), "run", run, task, false); err != nil {
 		t.Fatal(err)
 	}
 	if len(queries) != 3 || queries[0] != "alpha_guard" || queries[1] != "exact title cue" || queries[2] != "task_note_cue" {
@@ -422,7 +422,7 @@ func TestExtremeTaskMemoryQueryChannelsAndEmptyInput(t *testing.T) {
 	queries = nil
 	task.Files, task.Criteria, task.Title, task.Instructions = nil, nil, "write", ""
 	run.Pack = nil
-	bc, err := s.briefContext(t.Context(), "run", run, task)
+	bc, err := s.briefContextFromTask(t.Context(), "run", run, task, false)
 	if err != nil || len(queries) != 0 || bc.MemoryStatus != "no_query" || bc.MemoryContext != "" {
 		t.Fatal("empty task cues caused recent-record retrieval")
 	}

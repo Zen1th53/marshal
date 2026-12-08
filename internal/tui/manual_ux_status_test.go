@@ -151,7 +151,7 @@ func TestManualBuildShowsRunningWorker(t *testing.T) {
 	}
 }
 
-// After /goal create in Manual nothing runs: the NOW line gives the owner
+// After saving a goal in Manual nothing runs: the NOW line gives the owner
 // the next step with no timer, and the header does not say PLANNING. While a
 // stage this process runs is in flight, it says so; a second press waits.
 func TestManualGoalNowLineAndRepeatedPress(t *testing.T) {

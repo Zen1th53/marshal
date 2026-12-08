@@ -7,11 +7,11 @@ import (
 )
 
 func TestT15A04AdversarialBoundaries(t *testing.T) {
-	rt := NewRouter()
+	rt := NewRouterWithProfiles(testProfiles())
 	ctx := context.Background()
 
 	// Excessive min context requirement
-	_, err := rt.Route(ctx, []string{"code"}, 2000000)
+	_, err := rt.RankAdvanced(ctx, RouteRequest{RequiredCapabilities: []string{"code"}, MinContext: 2000000})
 	if !errors.Is(err, ErrContextTooSmall) {
 		t.Fatalf("expected ErrContextTooSmall, got %v", err)
 	}

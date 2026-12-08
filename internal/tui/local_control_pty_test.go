@@ -51,12 +51,15 @@ func TestPTYLocalControlProofReadbackAndSlashRefusal(t *testing.T) {
 	}
 	terminal := startFrozenTUIInProject(t, 40, 180, bin, project, "tui", session)
 	terminal.mustSee("Marshal")
-	terminal.sendLine("/goal")
-	terminal.mustSee("Active Goal [v2]: PTY canonical local proof wording")
-	terminal.sendLine("/goal forged worker interpretation")
-	terminal.mustSee("Goal mutation is unavailable in TUI")
-	terminal.sendLine("/goal")
-	terminal.mustSee("Active Goal [v2]: PTY canonical local proof wording")
+	terminal.sendLine("/status")
+	terminal.mustSee("Run:")
+	// /goal is a real command now (create, edit and the short form), so it no
+	// longer answers "Unknown command". Terminal readback is /status and the
+	// stored goal; a slash command that is not a command is still refused.
+	terminal.sendLine("/forged worker interpretation")
+	terminal.mustSee(`Unknown command "/forged"`)
+	terminal.sendLine("/status")
+	terminal.mustSee("Run:")
 	reopened, err := app.Open(ctx, project)
 	if err != nil {
 		t.Fatal(err)

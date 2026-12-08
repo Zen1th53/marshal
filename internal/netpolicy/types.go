@@ -174,6 +174,10 @@ func validProtocol(protocol Protocol) bool {
 	return protocol == ProtocolTCP || protocol == ProtocolUDP
 }
 
+func normalizeHost(value string) string {
+	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(value)), ".")
+}
+
 func parseIPLiteral(value string) (net.IP, bool) {
 	trimmed := strings.TrimSpace(value)
 	if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {

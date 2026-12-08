@@ -821,14 +821,8 @@ func TestM09ResumeFromStore(t *testing.T) {
 	}
 }
 
-func TestM09PlanBudgetTokensPausesRun(t *testing.T) {
-	testM09PlanBudget(t, marshal.Budget{Tokens: marshal.Ceiling{Plan: 1}}, marshal.Charge{Tokens: marshal.Amount{Value: 2, Known: true}, Money: marshal.Amount{Known: true}})
-}
 func TestM09PlanBudgetWallTimePausesRun(t *testing.T) {
 	testM09PlanBudget(t, marshal.Budget{WallTime: marshal.Ceiling{Plan: 1}}, marshal.Charge{Tokens: marshal.Amount{Known: true}, Money: marshal.Amount{Known: true}, WallTime: 2 * time.Second})
-}
-func TestM09PlanBudgetMoneyPausesRun(t *testing.T) {
-	testM09PlanBudget(t, marshal.Budget{Money: marshal.Ceiling{Plan: 1}}, marshal.Charge{Tokens: marshal.Amount{Known: true}, Money: marshal.Amount{Value: 2, Known: true}})
 }
 func testM09PlanBudget(t *testing.T, budget marshal.Budget, charge marshal.Charge) {
 	t.Helper()
@@ -880,14 +874,18 @@ func TestM09TaskBudgetReturnsAndRunContinues(t *testing.T) {
 		t.Fatalf("state %+v", run)
 	}
 }
-func TestM09NativeUnknownUsagePausesWithUnknownUsage(t *testing.T) {
+func TestM09NativeUnknownUsageDoesNotPause(t *testing.T) {
 	ctx := context.Background()
 	s, _ := marshalFixture(t, 1)
-	draft := s.Model.(marshalFakeModel).draft
-	draft.Tasks[0].Mode = marshal.Native
-	s.Model = marshalFakeModel{draft: draft, review: marshal.Review{Verdict: marshal.VerdictAccept, Reviewer: "marshal"}}
-	s.Drivers["worker"] = driver.Native{Provider: "fake", Binary: "sh", Args: func(driver.Request) []string { return []string{"-c", "printf done > a.txt"} }, Parse: func([]byte) []marshal.CommandRecord { return nil }}
-	if _, err := s.StartPlanning(ctx, "run", "write", marshal.Budget{Tokens: marshal.Ceiling{Task: 1}}); err != nil {
+	// Both drivers use the same dispatch accounting. The governed fixture
+	// exercises it without depending on the host's provider sandbox.
+	if isExtremeBuild {
+		model := s.Model.(marshalFakeModel)
+		model.draft.Tasks[0].Mode = marshal.Native
+		s.Model = model
+		s.Drivers["worker"] = driver.Native{Provider: "fake", Binary: "sh", Args: func(driver.Request) []string { return []string{"-c", "printf done > a.txt"} }, Parse: func([]byte) []marshal.CommandRecord { return nil }}
+	}
+	if _, err := s.StartPlanning(ctx, "run", "write", marshal.Budget{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Approve(ctx, "run"); err != nil {
@@ -905,8 +903,8 @@ func TestM09NativeUnknownUsagePausesWithUnknownUsage(t *testing.T) {
 		t.Fatalf("unknown usage changed the verdict: %s %v", verdict, err)
 	}
 	run, err := s.Snapshot(ctx, "run")
-	if err != nil || run.State != marshal.AwaitingUser || run.Tasks[0].State != marshal.HandedIn {
-		t.Fatalf("unknown usage did not pause without returning the task: %+v %v", run, err)
+	if err != nil || run.State == marshal.AwaitingUser || run.Tasks[0].State != marshal.Accepted {
+		t.Fatalf("unknown usage blocked the task: %+v %v", run, err)
 	}
 	history, err := s.Store.MarshalDecisions(ctx, "run")
 	if err != nil {
@@ -1055,15 +1053,9 @@ func TestM09ResumeInterruptedCleanDispatch(t *testing.T) {
 	}
 }
 
-type marshalTestGate bool
-
-func (g marshalTestGate) Capability(name string) bool {
-	return bool(g) && name == marshal.CapabilityMarshal
-}
 func TestM09UltraDispatchRequiresCrossReviewAndVerifier(t *testing.T) {
 	ctx := context.Background()
 	s, _ := marshalFixture(t, 1)
-	s.Gate = marshalTestGate(true)
 	s.CrossReview = nil
 	s.IndependentVerify = nil
 	s.ModelProvider = "model"
@@ -1113,7 +1105,6 @@ func TestM09UltraDispatchRequiresCrossReviewAndVerifier(t *testing.T) {
 func TestM09UltraRejectedCrossReviewReturnsTask(t *testing.T) {
 	ctx := context.Background()
 	s, _ := marshalFixture(t, 1)
-	s.Gate = marshalTestGate(true)
 	s.ModelProvider = "model"
 	if _, err := s.StartPlanning(ctx, "run", "write", marshal.Budget{}); err != nil {
 		t.Fatal(err)
@@ -1160,7 +1151,6 @@ func TestM09UltraRejectedCrossReviewReturnsTask(t *testing.T) {
 func TestUltraSameProviderCrossReviewRecordsFallback(t *testing.T) {
 	ctx := context.Background()
 	s, _ := marshalFixture(t, 1)
-	s.Gate = marshalTestGate(true)
 	s.ModelProvider = "model"
 	if _, err := s.StartPlanning(ctx, "run", "write", marshal.Budget{}); err != nil {
 		t.Fatal(err)

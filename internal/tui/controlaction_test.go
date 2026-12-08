@@ -18,7 +18,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/authz"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/model"
-	"github.com/Zen1th53/marshal/internal/optimization"
 	"github.com/Zen1th53/marshal/internal/resources"
 	"github.com/Zen1th53/marshal/internal/verification"
 )
@@ -40,7 +39,6 @@ type fakeAuthority struct {
 	decisions   int32
 	rollbacks   int32
 	checkpoints int32
-	ultraAsks   int32
 
 	run       execution.ExecutionRun
 	runErr    error
@@ -51,7 +49,6 @@ type fakeAuthority struct {
 	plan      PlanState
 	goal      model.GoalContract
 	entitled  bool
-	ultraErr  error
 
 	// The two preferences the workspace owns.
 	autonomyMode   string
@@ -384,18 +381,6 @@ func (f *fakeAuthority) Rollback(_ context.Context, id string) (execution.Checkp
 	return execution.CheckpointRecord{}, fmt.Errorf("checkpoint %s not found", id)
 }
 
-func (f *fakeAuthority) ActiveCanaries(context.Context) ([]optimization.Canary, error) {
-	return nil, nil
-}
-
-func (f *fakeAuthority) Canary(context.Context, string) (optimization.Canary, error) {
-	return optimization.Canary{}, optimization.ErrNotFound
-}
-
-func (f *fakeAuthority) RollbackCanary(context.Context, string, string) (optimization.Canary, error) {
-	return optimization.Canary{}, optimization.ErrNotFound
-}
-
 // The mode preferences the workspace owns. The fake records them so a test can
 // assert the change actually reached a store outside the Control layer.
 // The Work boundaries. Each enforces the same contract the canonical service
@@ -663,30 +648,6 @@ func (f *fakeAuthority) AutonomyMode(context.Context) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.autonomyMode, nil
-}
-
-func (f *fakeAuthority) SetULTRAExecutionPreference(_ context.Context, enabled bool) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.preference = enabled
-	return nil
-}
-
-func (f *fakeAuthority) ULTRAExecutionPreference(context.Context) (bool, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.preference, nil
-}
-
-func (f *fakeAuthority) RequestULTRA(context.Context) error {
-	atomic.AddInt32(&f.ultraAsks, 1)
-	return f.ultraErr
-}
-
-func (f *fakeAuthority) ULTRAEntitled() bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.entitled
 }
 
 // System readers keep fakeAuthority conformant with ControlAuthority.  Their

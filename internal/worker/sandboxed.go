@@ -25,10 +25,6 @@ type sandboxedRunner struct {
 	refusal func(context.Context, sandbox.Refusal) error
 }
 
-func NewSandboxed(process adapter.ProcessRunner, wrapper commandWrapper, request model.SandboxRequest) adapter.ProcessRunner {
-	return &sandboxedRunner{process: process, wrapper: wrapper, request: request}
-}
-
 // NewGuardedSandboxed inspects raw output and changes before the adapter sees them.
 func NewGuardedSandboxed(process adapter.ProcessRunner, wrapper commandWrapper, request model.SandboxRequest, observe func(string, []byte) bool, check func(context.Context, *adapter.ProcessResult) error, refusal ...func(context.Context, sandbox.Refusal) error) adapter.ProcessRunner {
 	runner := &sandboxedRunner{process: process, wrapper: wrapper, request: request, observe: observe, check: check}

@@ -154,14 +154,14 @@ func TestSummaryHasNoFreeText(t *testing.T) {
 	}
 }
 
-func TestIssueLinkReadsTheFileAgain(t *testing.T) {
+func TestIssueLinkUsesReportBytes(t *testing.T) {
 	_, o := isolate(t)
 	o.Save = true
 	built, err := Build(context.Background(), o)
 	if err != nil {
 		t.Fatal(err)
 	}
-	link, parsed, err := IssueLink(built.Path)
+	link, parsed, err := IssueLinkFromBytes(built.Data)
 	if !bugreport.PublicSharing {
 		if err == nil || link != "" || parsed.ID != built.Report.ID {
 			t.Fatalf("governed build: link %q, err %v", link, err)
@@ -174,14 +174,8 @@ func TestIssueLinkReadsTheFileAgain(t *testing.T) {
 	if parsed.ID != built.Report.ID || !strings.HasPrefix(link, "https://github.com/") || !strings.Contains(link, built.Report.ID) {
 		t.Fatalf("link %q for %s", link, parsed.ID)
 	}
-	if err := os.WriteFile(built.Path, []byte("# edited away\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := IssueLink(built.Path); !errors.Is(err, ErrDamaged) {
+	if _, _, err := IssueLinkFromBytes([]byte("# edited away\n")); !errors.Is(err, ErrDamaged) {
 		t.Fatalf("damaged block: %v", err)
-	}
-	if _, _, err := IssueLink(filepath.Join(t.TempDir(), "gone.md")); err == nil || errors.Is(err, ErrDamaged) {
-		t.Fatalf("missing file: %v", err)
 	}
 }
 

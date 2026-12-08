@@ -2,7 +2,10 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -137,9 +140,6 @@ func TestOptimizationSubRecords(t *testing.T) {
 	}
 
 	now := time.Now().UTC()
-	gov := optimization.Governance{
-		GovernableProviders: map[string]bool{"codex": true, "claude": true},
-	}
 
 	route := optimization.Route{
 		TaskClass:       "coding",
@@ -176,14 +176,16 @@ func TestOptimizationSubRecords(t *testing.T) {
 			MaxMemoryBytes: 1 << 20,
 		},
 		ClusterID:   "c1",
+		Limitations: []string{"evaluated by REPLAY on task task-1 only"},
 		Provenance:  "test",
 		EvaluatedAt: now,
 	}
-	cfBuilt, err := optimization.NewCounterfactual(cf, gov, now)
+	raw, err := json.Marshal(cf)
 	if err != nil {
-		t.Fatalf("NewCounterfactual: %v", err)
+		t.Fatal(err)
 	}
-	if err := st.AppendCounterfactual(ctx, "opt-sub", cfBuilt); err != nil {
+	cf.Digest = fmt.Sprintf("%x", sha256.Sum256(raw))
+	if err := st.AppendCounterfactual(ctx, "opt-sub", cf); err != nil {
 		t.Fatalf("AppendCounterfactual: %v", err)
 	}
 

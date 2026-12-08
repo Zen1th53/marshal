@@ -12,15 +12,6 @@ func TestCapabilityRegistryFullParity(t *testing.T) {
 
 	report := reg.AuditParity()
 
-	// The registry must be substantial, but a specific total is not asserted:
-	// pinning a round number measures nothing and blocks splitting a compound
-	// entry into the separate capabilities it really represents. What matters is
-	// that every entry maps to a TUI surface and that surface actually
-	// dispatches, which the parity and PTY suites verify.
-	if report.TotalCapabilities < 90 {
-		t.Errorf("registry unexpectedly small: %d capabilities", report.TotalCapabilities)
-	}
-
 	// Verify ZERO CLI-only remaining
 	if report.CLIOnlyRemaining != 0 {
 		t.Errorf("expected 0 CLI-only remaining, got %d", report.CLIOnlyRemaining)
@@ -35,18 +26,18 @@ func TestCapabilityRegistryFullParity(t *testing.T) {
 	formatted := reg.FormatAuditReport()
 	t.Logf("\n%s", formatted)
 
-	// Test PaletteActions generation
-	actions := reg.ToPaletteActions()
-	if len(actions) != report.TotalCapabilities {
-		t.Errorf("expected %d palette actions, got %d", report.TotalCapabilities, len(actions))
+	// Hidden capabilities still count in the audit.
+	listed := make(map[string]bool)
+	for _, action := range reg.ToPaletteActions() {
+		listed[action.ID] = true
+	}
+	for _, cap := range reg.All() {
+		if want := cap.PalettePath != ""; listed[cap.ID] != want {
+			t.Errorf("palette lists %s = %t, want %t", cap.ID, listed[cap.ID], want)
+		}
 	}
 
 	// Test specific lookups
-	goalEdit, ok := reg.Get("goal.edit")
-	if !ok || goalEdit.TUISurface != "/goal edit" {
-		t.Errorf("expected goal.edit capability, got ok=%v, cap=%+v", ok, goalEdit)
-	}
-
 	doctor, ok := reg.Get("doctor.run")
 	if !ok || doctor.TUISurface != "/doctor" {
 		t.Errorf("expected doctor.run capability, got ok=%v, cap=%+v", ok, doctor)

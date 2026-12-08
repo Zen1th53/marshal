@@ -42,7 +42,7 @@ const (
 // mean a plan could execute simply by being well-formed.
 func (s State) Executable() bool { return s == StateApproved }
 
-// Mode is Standard or ULTRA planning.
+// Mode records the approved plan layout in the persisted plan and its digest.
 //
 // The values match constitution.Mode's spelling rather than the TUI's display
 // spelling, because these are the values that reach the database: the schema
@@ -52,7 +52,7 @@ type Mode string
 
 const (
 	ModeStandard Mode = "standard"
-	ModeUltra    Mode = "ultra"
+	ModeUltra    Mode = "ultra" // persisted value for isolated parallel task lanes
 )
 
 // Route is where a task's work will run.
@@ -116,8 +116,10 @@ type ExecutionPlan struct {
 	// Data pin only: execution separately loads every applicable accepted
 	// essential and checks current architecture under runtime admission.
 	RequiredProjectContract *projectcontext.ContractRef `json:"required_project_contract,omitempty"`
-	ID                      string                      `json:"id"`
-	ProjectID               projectid.ID                `json:"project_id"`
+	// ArchitectureAtDelivery allows native Auto to bind the accepted contract at close.
+	ArchitectureAtDelivery bool         `json:"architecture_at_delivery,omitempty"`
+	ID                     string       `json:"id"`
+	ProjectID              projectid.ID `json:"project_id"`
 	// Goal binds the plan to the exact Goal it was built from.
 	Goal GoalBinding `json:"goal"`
 	// Version is the CAS revision. A write must name the version it read.

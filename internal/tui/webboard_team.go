@@ -137,14 +137,11 @@ func init() {
 		if old != nil {
 			_ = old.Close()
 		}
-		session, err := w.runtime.StartAcceptedArchitectureReview(ctx, "", w.sessionID, digest, app.ArchitectureReviewHooks{KnownSecrets: func() []string { return w.GetUIState().KnownSecrets }})
+		session, err := w.runtime.StartAcceptedArchitectureReview(ctx, "", w.sessionID, digest, app.ArchitectureReviewHooks{
+			KnownSecrets:   func() []string { return w.GetUIState().KnownSecrets },
+			FrameAncestors: w.webBoardOrigins,
+		})
 		if err != nil {
-			return err
-		}
-		// The link goes to the browser opener only: never to a frame,
-		// a receipt or Activity.
-		if err = openArchitectureBrowser(ctx, session.URL); err != nil {
-			_ = session.Close()
 			return err
 		}
 		w.webTeam.mu.Lock()
@@ -260,7 +257,13 @@ func (w *Workspace) webTeamCapabilities(ctx context.Context) []webboard.SettingC
 		add("team/architecture.open", "architecture", digest, rev)
 		// The next revision is written against the accepted one, whatever
 		// the code says by then: the owner reads it before any Accept.
-		add("team/architecture.sync", "architecture", teamDigest("sync", digest), rev, "review", "allow")
+		source := []string{"sync", digest}
+		if w.runtime != nil {
+			if commit := w.runtime.ArchitectureRevisionCommit(ctx); commit != "" {
+				source = append(source, commit)
+			}
+		}
+		add("team/architecture.sync", "architecture", teamDigest(source...), rev, "review", "allow")
 	}
 	return caps
 }
@@ -268,7 +271,7 @@ func (w *Workspace) webTeamCapabilities(ctx context.Context) []webboard.SettingC
 func (w *Workspace) webProjectID() string {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
-	return w.ultraProjectLocked()
+	return w.settingsProjectLocked()
 }
 
 // webTeamCommand admits a team action against the capabilities offered now,
@@ -288,7 +291,7 @@ func (w *Workspace) webTeamCommand(a webboard.Action) webboard.Result {
 			return refused("Team authority is unavailable.")
 		}
 		w.mu.RLock()
-		current := w.ultraProjectLocked() == i.ProjectID && webboard.SettingsEpoch(w.webSettingsFenceLocked()) == i.ProjectEpoch
+		current := w.settingsProjectLocked() == i.ProjectID && webboard.SettingsEpoch(w.webSettingsFenceLocked()) == i.ProjectEpoch
 		w.mu.RUnlock()
 		if !current {
 			return refused("The project or session changed.")
@@ -441,7 +444,7 @@ func (w *Workspace) webTeamEffect(ctx context.Context, i store.WebIntent, p webb
 		if err := webTeamParts.openReview(ctx, w, i.AttemptID); err != nil {
 			return refused("The accepted architecture could not be opened: " + RedactContent(err.Error(), nil)), ""
 		}
-		return webboard.Result{Status: "done", Text: "Opened the accepted architecture, read only, in your browser."}, "architecture-review-opened"
+		return webboard.Result{Status: "done", Text: "The accepted architecture is shown below, read only."}, "architecture-review-opened"
 	case "team/architecture.sync":
 		revision, err := webTeamParts.generate(ctx, w, p.Value == "allow")
 		if err != nil {

@@ -143,6 +143,9 @@ func (r *Runtime) executeProcess05Codex(ctx context.Context, task execution.Task
 	providerCtx, leaseDone := r.keepWorkerLeaseAlive(providerCtx, task, &request)
 	result, runErr := provider.Run(providerCtx, request)
 	runErr = withWorkerLeaseOutcome(runErr, leaseDone())
+	if task.ManualAttemptID != "" && ctx.Err() != nil {
+		return execution.TaskResult{TaskID: task.TaskID}, ctx.Err()
+	}
 	// A worker that hits its provider's own quota or rate limit marks the
 	// provider limited, so the next draft or review moves off it.
 	if runErr != nil || result.ExitCode != 0 {
@@ -154,7 +157,7 @@ func (r *Runtime) executeProcess05Codex(ctx context.Context, task execution.Task
 	stdout, stdoutErr := r.sanitizeProviderOutput(ctx, result.Stdout)
 	stderr, stderrErr := r.sanitizeProviderOutput(ctx, result.Stderr)
 	if stdoutErr != nil || stderrErr != nil {
-		return execution.TaskResult{TaskID: task.TaskID, ErrorMessage: "provider output rejected by evidence sanitizer"}, fmt.Errorf("sanitize Codex Process 05 output: stdout=%v stderr=%v", stdoutErr, stderrErr)
+		return execution.TaskResult{TaskID: task.TaskID, ErrorMessage: "provider output rejected by evidence sanitizer"}, fmt.Errorf("sanitize Codex Process 05 output: stdout=%w stderr=%w", stdoutErr, stderrErr)
 	}
 	if runErr != nil {
 		failure := workerFailureMessage(runErr.Error(), stderr, stdout)

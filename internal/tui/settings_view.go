@@ -38,7 +38,7 @@ func formatSettingsView(rows []settingscatalog.Row, changes []store.SettingChang
 		}
 		fmt.Fprintf(&out, " · %s\n", r.Applies)
 	}
-	out.WriteString("Run ceilings: zero is unlimited. Unknown usage is not zero and does not bypass quota.\nGoal ceilings belong to the approved goal revision.\n")
+	out.WriteString("Run wall-time ceilings: zero is unlimited.\n")
 	if len(changes) > 0 {
 		out.WriteString("Recent changes:\n")
 	}
@@ -95,7 +95,7 @@ func userSettingUsage(key string) (string, bool) {
 		if r.Key == key {
 			values := "on|off"
 			if key == "display-theme" {
-				values = "default|monochrome|high-contrast|no-color"
+				values = "default|light|monochrome|high-contrast|no-color"
 			}
 			if key == settingscatalog.CrashReportsKey {
 				values = strings.Join(settingscatalog.CrashReportsValues, "|")
@@ -162,17 +162,11 @@ func (w *Workspace) applyFileSetting(key, value, actor string) (string, error) {
 // alongside the approved snapshot and current launch state.
 func (w *Workspace) addSessionSettings(view *settingscatalog.Snapshot) {
 	w.mu.RLock()
-	enabled := w.ultraExecution
 	goal := w.state.Goal
 	panel := w.state.Marshal
 	theme := w.theme
 	conformance := w.boardSettings.conformance
 	w.mu.RUnlock()
-	for i := range view.Rows {
-		if view.Rows[i].Key == "ultra-execution" {
-			view.Rows[i].Effective = fmt.Sprint(enabled)
-		}
-	}
 	if panel != nil && panel.run.State != "" && panel.run.State != marshal.Closed {
 		runSettings := panel.run.Settings
 		runSettings.ReviewPolicy = panel.run.EffectiveReviewPolicy()
@@ -203,29 +197,6 @@ func (w *Workspace) addSessionSettings(view *settingscatalog.Snapshot) {
 	add := func(key, value, units, scope, source, applies, help string) {
 		view.Rows = append(view.Rows, settingscatalog.Row{Key: key, Value: value, Effective: value, Next: value, Units: units, Scope: scope, Source: source, Applies: applies, Help: help})
 	}
-	if goal.ID != "" {
-		source := fmt.Sprintf("goal revision %d", goal.Revision)
-		if goal.BudgetLimits == nil {
-			add("goal-ceilings", "unlimited", "", "goal", source, "approved goal revision", "Separate from project run ceilings.")
-		} else {
-			limits := goal.BudgetLimits
-			tokens, cost := "unlimited", "unlimited"
-			if limits.MaxTotalTokens != nil {
-				tokens = fmt.Sprint(*limits.MaxTotalTokens)
-			}
-			if limits.MaxCostUSD != nil {
-				cost = fmt.Sprint(*limits.MaxCostUSD)
-			}
-			add("goal-tokens", tokens, "tokens", "goal", source, "approved goal revision", "")
-			add("goal-money", cost, "USD", "goal", source, "approved goal revision", "")
-			add("goal-wall-time", limits.MaxDuration.String(), "duration", "goal", source, "approved goal revision", "")
-			add("goal-model-calls", fmt.Sprint(limits.MaxModelCalls), "calls", "goal", source, "approved goal revision", "")
-			add("goal-handoffs", fmt.Sprint(limits.MaxHandoffs), "handoffs", "goal", source, "approved goal revision", "")
-			add("goal-retries", fmt.Sprint(limits.MaxRetries), "retries", "goal", source, "approved goal revision", "")
-		}
-	} else {
-		add("goal-ceilings", "no active goal", "", "goal", "workspace", "approved goal revision", "")
-	}
 	if theme != nil {
 		add("current-theme", string(theme.Mode), "", "launch", "CLI, environment and saved user default", "this launch", "")
 		add("current-animation", fmt.Sprint(theme.AnimationEnabled), "", "launch", "CLI, environment and saved user default", "this launch", "")
@@ -247,6 +218,27 @@ func (w *Workspace) addSessionSettings(view *settingscatalog.Snapshot) {
 		}
 		add(key, value, "", "launch", "environment", "this launch", "Security and transport configuration is read-only here.")
 		view.Rows[len(view.Rows)-1].LockedReason = "launch configuration"
+	}
+	if goal.ID != "" {
+		source := fmt.Sprintf("goal revision %d", goal.Revision)
+		if goal.BudgetLimits == nil {
+			add("goal-ceilings", "unlimited", "", "goal", source, "approved goal revision", "Separate from project run ceilings.")
+		} else {
+			limits := goal.BudgetLimits
+			tokens, cost := "unlimited", "unlimited"
+			if limits.MaxTotalTokens != nil {
+				tokens = fmt.Sprint(*limits.MaxTotalTokens)
+			}
+			if limits.MaxCostUSD != nil {
+				cost = fmt.Sprint(*limits.MaxCostUSD)
+			}
+			add("goal-tokens", tokens, "tokens", "goal", source, "approved goal revision", "")
+			add("goal-money", cost, "USD", "goal", source, "approved goal revision", "")
+			add("goal-wall-time", limits.MaxDuration.String(), "duration", "goal", source, "approved goal revision", "")
+			add("goal-model-calls", fmt.Sprint(limits.MaxModelCalls), "calls", "goal", source, "approved goal revision", "")
+			add("goal-handoffs", fmt.Sprint(limits.MaxHandoffs), "handoffs", "goal", source, "approved goal revision", "")
+			add("goal-retries", fmt.Sprint(limits.MaxRetries), "retries", "goal", source, "approved goal revision", "")
+		}
 	}
 }
 

@@ -61,8 +61,9 @@ work running. To stop everything, press `q`, then `s`, wait a moment, and press 
 | `s`, then type and press `Enter` | Send a goal or message to the Marshal. The Board drops typed sentences and pasted text outside input fields. |
 | `F11` | Switch between chat and the Board. |
 | `y`, then `Enter` after a short pause | Confirm requirements when prompted. |
-| `a` | Open the architecture in the browser, where you can review and accept it. |
-| `o`, then `Enter` twice with a short pause between presses | Open the waiting card. With an architecture review open, accept it in the terminal. |
+| `a` | Open the Web Board's **Architecture** page to review, comment and accept. |
+| `o` | Open the waiting card, or open the review from the terminal Architecture view. |
+| `c` | On the architecture card, copy the Web Board review link when available. |
 | `m` / `?` | Choose the Marshal's provider / show all keys. |
 
 </details>
@@ -107,7 +108,7 @@ Rules for this job:
    - codex: run `codex login status`.
    - claude, opencode, agy: there is no read-only check. Report "installed, sign-in not checked" and tell me how to sign in: Claude Code: run `claude` and use /login. OpenCode: run `opencode auth login`. Antigravity: sign in inside the Antigravity app.
 
-6. Telemetry. Run `marshal telemetry status`. Tell me in one line: Marshal sends anonymous usage telemetry (a random install ID, a public signing key made on this computer, the version, OS and CPU type, the run mode (standard or ultra), and start and heartbeat times; never code, prompts or file paths), and `marshal telemetry disable` turns it off. Do not change it yourself.
+6. Telemetry. Run `marshal telemetry status`. Tell me in one line: Marshal sends anonymous usage telemetry (a random install ID, a public signing key made on this computer, the version, OS and CPU type, and start and heartbeat times; never code, prompts or file paths), and `marshal telemetry disable` turns it off. Do not change it yourself.
 
 7. Report. Finish with this short report and nothing after it:
    Marshal: <version> at <path> (PATH: ok | added to <file> | needs fixing)
@@ -181,19 +182,20 @@ Marshal only pushes when you ask.
 ### Auto
 
 1. **Agree on the scope.** Give the planning agent, called the *Marshal*, your goal. In the
-   default edition, confirm requirements and accept the architecture. By default, the Marshal
-   then approves its task plan and starts workers. In the governed edition, you approve the plan.
+   default edition, confirm your requirements. Marshal approves the imported task plan and
+   starts workers while the architecture is in review. In the governed edition, you approve the plan.
 2. **Build in worktrees.** Each task has a file scope, acceptance criteria, and a check.
-   Workers hand in changes from separate Git worktrees and branches. The default edition grants
-   ULTRA locally and enables it on new projects, so eligible tasks can run in parallel within
-   provider and global limits. With ULTRA off, dispatch is serial. Approved plan tasks in the
-   governed edition run one at a time.
+   Workers hand in changes from separate Git worktrees and branches. Eligible tasks run in
+   parallel within provider and global limits. Governed tasks in an approved plan share an
+   execution base and merge in order.
 3. **Review and verify.** Before a hand-in can merge, its task checks must pass and the Marshal
    must review it. By default, a separate session reviews the diff and a fresh session checks
    the integrated result. Marshal records the final verifier's provider and commit, plus the
    observed model in the default edition. An approved checks-only policy in the default edition
    reruns the approved checks on the integrated commit before delivery.
-4. **Deliver to your branch.** Marshal delivers the result to the project's base branch.
+4. **Deliver to your branch.** In the default edition, delivery requires your architecture
+   acceptance and an integrated result that passes conformance. Review missing ownership and
+   dependencies under **Architecture** on the Web Board. Marshal delivers to the project's base branch.
    In the default edition with architecture enforcement enabled, drift introduced by the
    run can block hand-in, merge, or delivery.
 
@@ -226,6 +228,8 @@ delivery. [Working in Manual](docs/getting-started.md#working-in-manual)
 
 Press `w` from the terminal Board to open the local Web Board with a one-use link. For a
 terminal-only workflow, use the shortcuts in the [keyboard guide](docs/board-and-keys.md).
+Press `a` on the terminal architecture card to open the Web Board's **Architecture** section,
+where you can inspect, comment on, and accept the proposal.
 
 <table>
   <tr>
@@ -235,7 +239,7 @@ terminal-only workflow, use the shortcuts in the [keyboard guide](docs/board-and
     </td>
     <td width="40%">
       <img src=".github/assets/web-architecture.png" alt="Architecture review showing proposed parts grouped by area, dependency arrows, and an Accept architecture button." width="100%">
-      <br><sub><b>Architecture</b> · Review and acceptance</sub>
+      <br><sub><b>Architecture</b> · Proposal diagram, comments, and acceptance</sub>
     </td>
     <td width="20%">
       <img src=".github/assets/web-phone.png" alt="Work view at phone width showing task progress and bottom navigation." width="100%">

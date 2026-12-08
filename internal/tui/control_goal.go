@@ -28,9 +28,8 @@ func (a *runtimeControlAuthority) CancelGoal(ctx context.Context, e app.CommandE
 	return a.runtime.CommandCancelGoal(a.localControl.Context(ctx), e, reason)
 }
 
-// goalCancelBinding builds the one goal action the composer runs through a
-// binding: CTUI-0048, goal cancellation. The shipped build rewrites its
-// Prepare/Execute to the pending-goal-only variant in goal_controls_extreme.go.
+// goalCancelBinding binds owner cancellation to an exact goal revision.
+// The default edition's Control menu uses its pending-intake variant.
 func goalCancelBinding(s *ControlSource) Binding {
 	a, ok := s.Authority.(goalCancellationAuthority)
 	b := Binding{Action: "CTUI-0048", Title: "Cancel goal", Safety: SafetyDestructive, Prepare: s.prepareGoal, Inputs: []InputSpec{{Key: "reason", Label: "Reason for cancellation", Required: true}}}

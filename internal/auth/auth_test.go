@@ -89,27 +89,7 @@ func TestRedactTokenMetadataRemovesCredentialAndCreationDigests(t *testing.T) {
 	}
 }
 
-func TestSecretResolverAndRedaction(t *testing.T) {
-	os.Setenv("MARSHAL_TEST_SECRET", "super-secret-key-12345")
-	t.Cleanup(func() { os.Unsetenv("MARSHAL_TEST_SECRET") })
-
-	resolver := NewSecretResolver()
-	val, err := resolver.Resolve("env:MARSHAL_TEST_SECRET")
-	if err != nil || val != "super-secret-key-12345" {
-		t.Fatalf("Resolve env secret failed: val=%q err=%v", val, err)
-	}
-
-	tempDir := t.TempDir()
-	secretFile := filepath.Join(tempDir, "secret.txt")
-	if err := os.WriteFile(secretFile, []byte("file-secret-value-99\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	fileVal, err := resolver.Resolve("file:" + secretFile)
-	if err != nil || fileVal != "file-secret-value-99" {
-		t.Fatalf("Resolve file secret failed: val=%q err=%v", fileVal, err)
-	}
-
+func TestRedactSecrets(t *testing.T) {
 	output := []byte("Log line containing super-secret-key-12345 and normal text")
 	redacted := RedactSecrets(output, []string{"super-secret-key-12345"})
 	if string(redacted) != "Log line containing [REDACTED] and normal text" {

@@ -29,6 +29,27 @@ func (s *PlanService) bindRequiredPlanProjectContract(ctx context.Context, p *pl
 	return nil
 }
 
+// validateDeliveryContract keeps the Process 04 scope immutable. Auto can
+// bind the exact accepted revision in its delivery proof.
+func validateDeliveryContract(p plan.ExecutionPlan, ref projectcontext.ContractRef) error {
+	if p.DefersArchitecture() {
+		return nil
+	}
+	if pinned, err := requiredApprovedPlanProjectContract(p); err != nil || pinned != ref {
+		return projectcontext.Changed("approved project contract")
+	}
+	return nil
+}
+
+// Worker admission for a pinned plan uses its original contract so the store
+// can compare the task's applicable scope across accepted revisions.
+func workerProjectContractRef(p plan.ExecutionPlan, current projectcontext.ContractRef) (projectcontext.ContractRef, error) {
+	if p.DefersArchitecture() {
+		return current, nil
+	}
+	return requiredApprovedPlanProjectContract(p)
+}
+
 func requiredApprovedPlanProjectContract(p plan.ExecutionPlan) (projectcontext.ContractRef, error) {
 	if p.RequiredProjectContract == nil {
 		return projectcontext.ContractRef{}, projectcontext.ErrReviewPending

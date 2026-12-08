@@ -66,7 +66,7 @@ vm.runInContext('awSyncCap={op:"team/architecture.sync",target:{kind:"team",id:"
 assert.deepEqual(offered,[['team/architecture.sync','Review generated revision','review']]);
 assert.equal($('aw-revision-acts').children[0].className,'primary');
 offered.length=0;context.snapshot.drift.revision={new_uses:2,unused:1};vm.runInContext('awDraw()',context);
-assert.ok($('aw-revision-text').textContent.includes("2 uses of another part are not allowed by the accepted architecture. That is your decision, not Marshal's: allow them in the revision, or return the change to the worker."),$('aw-revision-text').textContent);
+assert.ok($('aw-revision-text').textContent.includes("2 uses of another part are not allowed by the accepted architecture. That is your decision, not Marshal's: allow them in the revision if the code needs them."),$('aw-revision-text').textContent);
 assert.deepEqual(offered,[['team/architecture.sync','List the new uses','review'],['team/architecture.sync','Allow them and review generated revision','allow']]);
 assert.equal($('aw-revision-acts').children[0].className,'primary','inspect the new uses first');
 assert.notEqual($('aw-revision-acts').children[1].className,'primary','allowing new uses is secondary');
@@ -391,7 +391,7 @@ async function testWorkspaceFreshness() {
   frame: {top:{run:''}, plan:{accepted:'', stages:[]}, requests:[]},
   render: f => board.renderArchitecture(f), pending:false, cap: text => text, kv(){}, feedback(){}, refresh: () => Promise.resolve(),
   auth: () => ({Authorization:'Bearer test'}),
-  fetch: (path, options) => new Promise((resolve, reject) => requests.push({path, options, resolve, reject})),
+  boardFetch: (path, options) => new Promise((resolve, reject) => requests.push({path, options, resolve, reject})),
   commandPanel: () => node('architecture-confirm'),
   settingReceiptTimer: null, settingStorage: 'saved-request', settingSubmitted: 'saved-request-submitted', submittedComposer: null, sessionStorage: {
    getItem: key => key === 'saved-request' ? JSON.stringify(board.savedRequest) : null, setItem(){}, removeItem(){}

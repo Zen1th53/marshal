@@ -1,7 +1,6 @@
 package dag
 
 import (
-	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -52,15 +51,6 @@ func TestMutationRequestsRequireStableRequestIdentity(t *testing.T) {
 	}
 }
 
-func TestReadinessCloneDoesNotAliasBlockers(t *testing.T) {
-	original := Readiness{TaskID: "TASK-B", Ready: false, BlockedBy: []TaskID{"TASK-A"}}
-	clone := CloneReadiness(original)
-	clone.BlockedBy[0] = "TASK-X"
-	if original.BlockedBy[0] != "TASK-A" {
-		t.Fatalf("clone mutated original: %+v", original)
-	}
-}
-
 func TestDAGErrorIsMachineReadableAndSecretSafe(t *testing.T) {
 	const marker = "MARSHAL_TEST_SECRET_T29_A01_X7"
 	cause := errors.New(marker)
@@ -71,14 +61,8 @@ func TestDAGErrorIsMachineReadableAndSecretSafe(t *testing.T) {
 	if strings.Contains(err.Error(), marker) {
 		t.Fatalf("public error leaked marker: %q", err.Error())
 	}
-	if ReasonCode(err) != CodeCycle {
-		t.Fatalf("ReasonCode = %q, want %q", ReasonCode(err), CodeCycle)
+	var coded *Error
+	if !errors.As(err, &coded) || coded.Code != CodeCycle {
+		t.Fatalf("unexpected error code: %v", err)
 	}
-}
-
-func compileGraph(g Graph, ctx context.Context) {
-	_, _ = g.AddNode(ctx, AddNodeRequest{})
-	_, _ = g.AddEdge(ctx, AddEdgeRequest{})
-	_, _ = g.Ready(ctx, "TASK-A")
-	_, _ = g.Topological(ctx)
 }

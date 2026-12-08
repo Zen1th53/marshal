@@ -376,7 +376,7 @@ func paintVerify(l layout.Layout, th *Theme, v boardVisual, m verifyPaint) []str
 			hl.Panes = append(hl.Panes, p)
 		}
 	}
-	hl.Panes = append(hl.Panes, layout.Pane{ID: verifyPane, Rect: l.Body, Density: layout.Full})
+	hl.Panes = append(hl.Panes, layout.Pane{ID: verifyPane, Rect: viewGutter(l.Body), Density: layout.Full})
 	return paintBoard(hl, th, func(p layout.Pane) []string {
 		if p.ID == verifyPane {
 			return v.verifyRender(m, p.Rect.W, p.Rect.H)

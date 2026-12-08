@@ -16,11 +16,10 @@ func TestOneScreenObservabilityRendering(t *testing.T) {
 	tokens := int64(12450)
 	cost := 0.0425
 	state := UIState{
-		ProjectID:          "test-proj",
-		SessionID:          "sess-12345",
-		SessionMode:        "ULTRA",
-		UltraEntitled:      true,
-		UltraExecution:     true,
+		ProjectID:   "test-proj",
+		SessionID:   "sess-12345",
+		SessionMode: "AUTO",
+
 		UnderstandingState: model.GoalReady,
 		TerminationState:   model.StateSuccess,
 		Goal: model.GoalContract{
@@ -57,7 +56,6 @@ func TestOneScreenObservabilityRendering(t *testing.T) {
 			Handoffs:    1,
 			Duration:    15 * time.Second,
 		},
-		RouteExplanation: "codex selected: gpt-4o with strict sandboxing",
 	}
 
 	rendered := RenderScreen(state, 100)
@@ -68,7 +66,7 @@ func TestOneScreenObservabilityRendering(t *testing.T) {
 	}
 
 	// 2. Session mode & state
-	if !strings.Contains(rendered, "[ULTRA]") || !strings.Contains(rendered, "READY / SUCCESS") {
+	if !strings.Contains(rendered, "[AUTO]") || !strings.Contains(rendered, "READY / SUCCESS") {
 		t.Fatalf("expected mode and state in screen:\n%s", rendered)
 	}
 
@@ -97,11 +95,6 @@ func TestOneScreenObservabilityRendering(t *testing.T) {
 	// 6. Activity stream
 	if !strings.Contains(rendered, "[FINDING]") || !strings.Contains(rendered, "Architecture invariant preserved") {
 		t.Fatalf("expected activity stream in screen:\n%s", rendered)
-	}
-
-	// 7. Route explanation
-	if !strings.Contains(rendered, "codex selected") {
-		t.Fatalf("expected route explanation in screen:\n%s", rendered)
 	}
 }
 
@@ -165,28 +158,10 @@ func TestInteractiveWorkspaceAndCommands(t *testing.T) {
 	sessionID := "sess-interactive-test"
 	ws := NewWorkspace(st, "proj-1", sessionID)
 
-	// Test 1: Set goal
-	out, err := ws.ExecuteCommand(ctx, "/goal Deliver MARSHAL v1.5.0 terminal TUI")
+	// List registered providers.
+	out, err := ws.ExecuteCommand(ctx, "/roster")
 	if err != nil {
-		t.Fatalf("execute /goal error: %v", err)
-	}
-	if !strings.HasPrefix(out, msgNothingChanged+"\n") {
-		t.Fatalf("unexpected goal output: %s", out)
-	}
-
-	// Test 2: Mode switch
-	out, err = ws.ExecuteCommand(ctx, "/mode manual")
-	if err != nil {
-		t.Fatalf("execute /mode error: %v", err)
-	}
-	if !strings.Contains(out, "MANUAL") {
-		t.Fatalf("unexpected mode output: %s", out)
-	}
-
-	// Test 3: List agents
-	out, err = ws.ExecuteCommand(ctx, "/agents")
-	if err != nil {
-		t.Fatalf("execute /agents error: %v", err)
+		t.Fatalf("execute /roster error: %v", err)
 	}
 	if !strings.Contains(out, "claude") || !strings.Contains(out, "codex") {
 		t.Fatalf("unexpected agents output: %s", out)
@@ -215,21 +190,12 @@ func TestInteractiveWorkspaceAndCommands(t *testing.T) {
 	if err != nil {
 		t.Fatalf("execute /why error: %v", err)
 	}
-	if !strings.Contains(out, "canonical entitlement is not active") {
+	if !strings.HasPrefix(out, "ADVISORY ROUTING EXPLANATION (NOT APPLIED):") {
 		t.Fatalf("unexpected why output: %s", out)
 	}
 
-	// Test 7: Budget inspect
-	out, err = ws.ExecuteCommand(ctx, "/budget")
-	if err != nil {
-		t.Fatalf("execute /budget error: %v", err)
-	}
-	if !strings.Contains(out, "BUDGET CONSUMED") {
-		t.Fatalf("unexpected budget output: %s", out)
-	}
-
-	// Test 8: Workspace Run loop with /help and /quit
-	in := strings.NewReader("/help\n/help all\n/mode auto\n/quit\n")
+	// Exercise the workspace run loop with /help and /quit.
+	in := strings.NewReader("/help\n/help all\n/quit\n")
 	var outBuf bytes.Buffer
 	err = ws.Run(ctx, in, &outBuf)
 	if err != nil {
@@ -242,8 +208,8 @@ func TestInteractiveWorkspaceAndCommands(t *testing.T) {
 	if !strings.Contains(runOutput, "MARSHAL Terminal Workspace Commands") {
 		t.Fatalf("expected /help text in Run output:\n%s", runOutput)
 	}
-	if !strings.Contains(runOutput, "Operating mode switched to AUTO") {
-		t.Fatalf("expected mode switch output in Run:\n%s", runOutput)
+	if !strings.Contains(runOutput, "/roster") {
+		t.Fatalf("expected full help output in Run:\n%s", runOutput)
 	}
 	if !strings.Contains(runOutput, "Exiting MARSHAL terminal workspace") {
 		t.Fatalf("expected exit notice in Run output:\n%s", runOutput)

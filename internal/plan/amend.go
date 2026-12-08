@@ -17,6 +17,7 @@ import (
 // ApprovalScope records the task boundaries to which approval was given.
 type ApprovalScope struct {
 	RequiredProjectContract *projectcontext.ContractRef `json:"required_project_contract,omitempty"`
+	ArchitectureAtDelivery  bool                        `json:"architecture_at_delivery,omitempty"`
 	Goal                    GoalBinding                 `json:"goal"`
 	Budget                  Budget                      `json:"budget"`
 	Mode                    Mode                        `json:"mode"`
@@ -26,7 +27,7 @@ type ApprovalScope struct {
 }
 
 func approvalScopeFor(p ExecutionPlan) (*ApprovalScope, error) {
-	s := &ApprovalScope{Goal: p.Goal, Budget: p.Budget, Mode: p.Mode, Checks: map[string][]string{}}
+	s := &ApprovalScope{ArchitectureAtDelivery: p.ArchitectureAtDelivery, Goal: p.Goal, Budget: p.Budget, Mode: p.Mode, Checks: map[string][]string{}}
 	if p.RequiredProjectContract != nil {
 		ref := *p.RequiredProjectContract
 		s.RequiredProjectContract = &ref
@@ -55,6 +56,13 @@ func (s ApprovalScope) Digest() string {
 	return "sha256:" + hex.EncodeToString(sum[:16])
 }
 
+// DefersArchitecture reports whether the approval itself allows binding the
+// accepted contract at delivery.
+func (p ExecutionPlan) DefersArchitecture() bool {
+	return p.ArchitectureAtDelivery && p.ApprovedScope != nil && p.ApprovedScope.ArchitectureAtDelivery &&
+		p.ApprovalScopeDigest == p.ApprovedScope.Digest() && reflect.DeepEqual(p.RequiredProjectContract, p.ApprovedScope.RequiredProjectContract)
+}
+
 // AmendScoped retains approval only for a change within the original task scopes.
 func (p ExecutionPlan) AmendScoped(expectedVersion int64, reason string, next ExecutionPlan) (ExecutionPlan, error) {
 	refuse := func(detail string) (ExecutionPlan, error) {
@@ -66,7 +74,7 @@ func (p ExecutionPlan) AmendScoped(expectedVersion int64, reason string, next Ex
 	if p.ApprovedScope == nil || p.ApprovalScopeDigest != p.ApprovedScope.Digest() {
 		return refuse("approval scope is missing or invalid")
 	}
-	if !reflect.DeepEqual(p.RequiredProjectContract, next.RequiredProjectContract) || p.Goal != next.Goal || p.ProjectID != next.ProjectID || p.Mode != next.Mode || p.ConstitutionVersion != next.ConstitutionVersion ||
+	if p.ArchitectureAtDelivery != next.ArchitectureAtDelivery || !reflect.DeepEqual(p.RequiredProjectContract, next.RequiredProjectContract) || p.Goal != next.Goal || p.ProjectID != next.ProjectID || p.Mode != next.Mode || p.ConstitutionVersion != next.ConstitutionVersion ||
 		!reflect.DeepEqual(p.Budget, next.Budget) || !reflect.DeepEqual(p.Assessment, next.Assessment) ||
 		!reflect.DeepEqual(p.HardConstraints, next.HardConstraints) || !reflect.DeepEqual(p.DoNotDo, next.DoNotDo) {
 		return refuse("goal, budget or plan authority changed")

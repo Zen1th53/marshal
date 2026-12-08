@@ -58,7 +58,7 @@ func (r *Runtime) closeOrphanProcess05Lane(context.Context, marshal.Run, marshal
 
 func retireInterruptedLane(*marshal.Task) {}
 
-func bindPrivateProcess05Tier(*marshal.Run, plan.ExecutionPlan) {}
+func bindPrivateProcess05Parallel(*marshal.Run, plan.ExecutionPlan) {}
 
 // continuePriorTaskLanes has nothing to number: this edition runs no task lanes.
 func continuePriorTaskLanes(context.Context, *MarshalService, *marshal.Run, model.GoalContract, projectid.ID) error {

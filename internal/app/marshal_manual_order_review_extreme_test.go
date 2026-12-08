@@ -55,7 +55,7 @@ printf '%%s\n' '%s'
 // order queued in its run, wired like production except for the worker
 // (a fixture that writes the order's file) and the harness evidence, which
 // verified says.
-func manualOrderFixture(t *testing.T, verified func() bool) (context.Context, *Runtime, *MarshalService, ManualOrderResult) {
+func manualOrderFixture(t *testing.T, verified func() bool, budget ...marshal.Budget) (context.Context, *Runtime, *MarshalService, ManualOrderResult) {
 	t.Helper()
 	ctx := t.Context()
 	root := runtimeRepo(t).Path()
@@ -74,6 +74,9 @@ func manualOrderFixture(t *testing.T, verified func() bool) (context.Context, *R
 	t.Cleanup(func() { _ = r.Close() })
 	settings := marshal.DefaultSettings()
 	settings.WorkMode = marshal.WorkModeManual
+	if len(budget) > 0 {
+		settings.Budget = budget[0]
+	}
 	if _, _, err := r.Store().CommitMarshalSettings(ctx, r.ProjectID(), settings, 0, "owner"); err != nil {
 		t.Fatal(err)
 	}
@@ -86,9 +89,9 @@ func manualOrderFixture(t *testing.T, verified func() bool) (context.Context, *R
 	if err != nil {
 		t.Fatal(err)
 	}
-	service.GateState = func(context.Context, string, string) (constitution.RuntimeState, error) {
+	service.GateState = func(_ context.Context, _, taskID string) (constitution.RuntimeState, error) {
 		governance := constitution.GovernanceVerified
-		if !verified() {
+		if taskID != "close" && !verified() {
 			governance = constitution.GovernanceUnverified
 		}
 		return constitution.RuntimeState{SandboxAvailable: true, NetworkEnforced: true, AuthorizedActor: true, EvidencePresent: true, EvidenceFresh: true, HarnessGovernance: governance}, nil
@@ -114,7 +117,7 @@ func manualOrderFixture(t *testing.T, verified func() bool) (context.Context, *R
 // criteria instead of refusing with REQUIRED_CONTEXT_REVIEW_PENDING.
 func TestManualOrderReviewsAndMergesWithoutProjectContract(t *testing.T) {
 	calls := manualReviewStub(t)
-	ctx, r, service, result := manualOrderFixture(t, func() bool { return true })
+	ctx, r, service, result := manualOrderFixture(t, func() bool { return false })
 	if _, err := r.store.ReadAcceptedProjectContract(ctx, r.ProjectContractBinding()); err == nil {
 		t.Fatal("fixture has an accepted project contract; the test needs none")
 	}
@@ -134,8 +137,12 @@ func TestManualOrderReviewsAndMergesWithoutProjectContract(t *testing.T) {
 		t.Fatalf("build reply %q", reply)
 	}
 	reply := stage("review", result.TaskID)
-	if !strings.Contains(reply, "Review passed: order-1 is accepted") || !strings.Contains(reply, "merge order-1") {
+	if !strings.Contains(reply, "Review passed: order-1 is accepted") || !strings.Contains(reply, "merge order-1") || !strings.Contains(reply, "the order criterion holds") || strings.Contains(reply, "CONST_") {
 		t.Fatalf("review reply %q", reply)
+	}
+	review, err := r.Store().GetMarshalReview(ctx, result.RunID, result.TaskID, 1)
+	if err != nil || review.Value.Verdict != marshal.VerdictAccept || strings.Contains(strings.Join(review.Value.Reasons, " "), "acceptance refused") {
+		t.Fatalf("stored review = %+v, %v", review.Value, err)
 	}
 	if got, _ := os.ReadFile(calls); strings.Count(string(got), "turn") != 2 {
 		t.Fatalf("model turns = %q; want the Marshal review and the cross-review", got)

@@ -67,9 +67,9 @@ func TestPaletteGoldens(t *testing.T) {
 				if gotRows := len(lines) - 5; gotRows != wantItemRows {
 					t.Errorf("item rows = %d, want %d:\n%s", gotRows, wantItemRows, joined)
 				}
-				wantMore := fmt.Sprintf("── %d more · type a word, e.g. \"retry\", \"budget\", \"telemetry\"", more)
+				wantMore := fmt.Sprintf("%d more · type a word, e.g. \"retry\", \"budget\", \"telemetry\"", more)
 				if !tc.unicode {
-					wantMore = fmt.Sprintf("-- %d more . type a word, e.g. \"retry\", \"budget\", \"telemetry\"", more)
+					wantMore = fmt.Sprintf("%d more . type a word, e.g. \"retry\", \"budget\", \"telemetry\"", more)
 				}
 				if !strings.Contains(joined, wantMore) {
 					t.Errorf("missing faint more line %q:\n%s", wantMore, joined)

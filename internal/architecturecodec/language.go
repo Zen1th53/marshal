@@ -1,11 +1,7 @@
 package architecturecodec
 
 import (
-	"encoding/json"
 	"errors"
-	"fmt"
-	"regexp"
-	"sort"
 	"strings"
 	"unicode/utf8"
 )
@@ -135,112 +131,6 @@ var legacyUIStringKeys = []string{
 	"pending_text", "approved_notice", "updated_notice", "withdrawn",
 }
 
-func approvedLanguage(language string) string {
-	language = strings.TrimSpace(language)
-	if language == "" {
-		return "English"
-	}
-	return language
-}
-
-// ValidateUI binds a translation to the approved language and exact canonical
-// IDs. It returns the dictionary overlay consumed by the browser.
-func ValidateUI(raw json.RawMessage, language string, proposal json.RawMessage) (json.RawMessage, error) {
-	language = approvedLanguage(language)
-	ui, err := decodeObject(raw)
-	if err != nil {
-		return nil, err
-	}
-	a, err := decodeObject(proposal)
-	if err != nil {
-		return nil, err
-	}
-	if err = validateArchitecture(a); err != nil {
-		return nil, err
-	}
-	if !onlyKeys(ui, "language", "strings", "components", "connections") || len(ui) != 4 || ui["language"] != language {
-		return nil, errors.New("UI translation language or fields differ from the approved request")
-	}
-	result := map[string]any{"language": language}
-	for _, collection := range []string{"strings", "components", "connections"} {
-		items, ok := ui[collection].([]any)
-		if !ok {
-			return nil, fmt.Errorf("UI translation %s must be an array", collection)
-		}
-		dict := map[string]any{}
-		for _, value := range items {
-			item, ok := value.(map[string]any)
-			if !ok {
-				return nil, errors.New("invalid UI translation entry")
-			}
-			keyField, allowed := "id", []string{"id", "label", "caption"}
-			if collection == "strings" {
-				keyField = "key"
-				allowed = []string{"key", "text"}
-			} else if collection == "components" {
-				allowed = []string{"id", "name", "responsibility"}
-			}
-			if !onlyKeys(item, allowed...) || len(item) != len(allowed) {
-				return nil, errors.New("UI translation cannot supply topology or unknown fields")
-			}
-			key, ok := item[keyField].(string)
-			if !ok || key == "" {
-				return nil, errors.New("UI translation identity is missing")
-			}
-			if _, exists := dict[key]; exists {
-				return nil, errors.New("UI translation target is duplicated")
-			}
-			if collection == "strings" {
-				dict[key] = item["text"]
-			} else {
-				translated := map[string]any{}
-				for field, value := range item {
-					if field != "id" {
-						translated[field] = value
-					}
-				}
-				dict[key] = translated
-			}
-		}
-		result[collection] = dict
-	}
-	if err = validateNormalizedUI(result, language, a); err != nil {
-		return nil, err
-	}
-	english := EnglishUIStrings()
-	translated := result["strings"].(map[string]any)
-	if len(translated) != len(english) {
-		return nil, errors.New("UI translation does not cover every interface label")
-	}
-	for key, englishText := range english {
-		text, _ := translated[key].(string)
-		if !equalPlaceholders(englishText, text) {
-			return nil, fmt.Errorf("UI translation label %q must keep its placeholders", key)
-		}
-	}
-	return canonicalJSON(result)
-}
-
-var placeholderPattern = regexp.MustCompile(`\{[a-z]+\}`)
-
-// equalPlaceholders reports whether two texts carry the same {placeholder}
-// tokens, so a translation cannot drop or invent an interpolated value.
-func equalPlaceholders(english, translated string) bool {
-	left := placeholderPattern.FindAllString(english, -1)
-	right := placeholderPattern.FindAllString(translated, -1)
-	sort.Strings(left)
-	sort.Strings(right)
-	if len(left) != len(right) {
-		return false
-	}
-	for i := range left {
-		if left[i] != right[i] {
-			return false
-		}
-	}
-	return true
-}
-
 func uiStringKeys() []string {
 	expected := EnglishUIStrings()
 	keys := make([]string, 0, len(expected))
@@ -295,44 +185,6 @@ func validateNormalizedUI(ui map[string]any, language string, a map[string]any) 
 			}
 		}
 	}
-	return nil
-}
-
-func englishOverlay(a map[string]any) map[string]any {
-	texts := map[string]any{}
-	for key, text := range EnglishUIStrings() {
-		texts[key] = text
-	}
-	components, connections := map[string]any{}, map[string]any{}
-	for _, value := range a["components"].([]any) {
-		c := value.(map[string]any)
-		components[c["id"].(string)] = map[string]any{"name": c["name"], "responsibility": c["responsibility"]}
-	}
-	for _, value := range a["connections"].([]any) {
-		e := value.(map[string]any)
-		label := e["label"].(string)
-		caption := []rune(label)
-		if len(caption) > 28 {
-			caption = append(caption[:27], '…')
-		}
-		connections[e["id"].(string)] = map[string]any{"label": label, "caption": string(caption)}
-	}
-	return map[string]any{"language": "English", "strings": texts, "components": components, "connections": connections}
-}
-
-func bindUI(state map[string]any, ui map[string]any) error {
-	architectureDigest, err := digestValue(state["architecture"])
-	if err != nil {
-		return err
-	}
-	uiDigest, err := digestValue(ui)
-	if err != nil {
-		return err
-	}
-	state["language"] = ui["language"]
-	state["ui"] = ui
-	state["ui_digest"] = uiDigest
-	state["ui_architecture_digest"] = architectureDigest
 	return nil
 }
 

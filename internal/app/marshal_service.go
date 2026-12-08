@@ -69,7 +69,6 @@ type MarshalService struct {
 	ApprovalActor                    func(context.Context, string, string) (string, error)
 	Drivers                          map[string]driver.Driver
 	GovernedDrivers                  map[string]driver.Driver
-	Gate                             marshal.CapabilityGate
 	Verify                           func(context.Context, marshal.Run, string) (verification.Session, verification.Binding, error)
 	ProbeWorker                      func(context.Context, string) error
 	// InstalledVersion reports the installed version of a worker's CLI, for
@@ -583,7 +582,7 @@ func (s *MarshalService) DiscardDraft(ctx context.Context, runID string) error {
 
 func (s *MarshalService) Approve(ctx context.Context, runID string, reviewed ...PlanApprovalSnapshot) (marshal.Run, error) {
 	run, rev, err := s.load(ctx, runID)
-	if s.RequireArchitectureAcceptance != nil {
+	if s.RequireArchitectureAcceptance != nil && (err != nil || !deferArchitectureGate(run)) {
 		required := err != nil || run.Settings.EffectiveWorkMode() != marshal.WorkModeManual
 		if !required {
 			p, err := s.Store.GetPlan(ctx, run.PlanID, run.PlanVersion)

@@ -53,15 +53,6 @@ func init() {
  INSERT INTO ultra_preference_revisions VALUES(NEW.project_id,1) ON CONFLICT(project_id) DO UPDATE SET revision=revision+1; END;`))
 }
 
-func (s *Store) UltraPreferenceRevision(ctx context.Context, project string) (int64, error) {
-	var revision int64
-	err := s.db.QueryRowContext(ctx, `SELECT revision FROM ultra_preference_revisions WHERE project_id=?`, project).Scan(&revision)
-	if errors.Is(err, sql.ErrNoRows) {
-		err = nil
-	}
-	return revision, err
-}
-
 // WebReceipt keeps a compact digest tombstone after the receipt retention period.
 func (s *Store) WebReceipt(ctx context.Context, project, owner, id, digest string) (WebReceipt, error) {
 	var raw, saved string
@@ -128,9 +119,7 @@ func (s *Store) AdmitWebSetting(ctx context.Context, i WebIntent) (WebReceipt, e
 			}
 		}
 		err = tx.QueryRowContext(ctx, `SELECT revision FROM marshal_settings WHERE project_id=?`, i.ProjectID).Scan(&revision)
-	case "settings/ultra.set":
-		err = tx.QueryRowContext(ctx, `SELECT revision FROM ultra_preference_revisions WHERE project_id=?`, i.ProjectID).Scan(&revision)
-	case "manual/goal", "manual/plan", "manual/architecture", "manual/tasks", "manual/tasks.import", "manual/approve", "manual/use-plan", "manual/build", "manual/build.skip-tests", "manual/review", "manual/accept-unreviewed", "manual/merge", "manual/check", "manual/close", "settings/ultra.request", "task/retry", "task/retry.debug", "task/reassign", "task/skip", "task/accept", "task/return", "task/approve-task", "task/model.set", "lane/nudge", "lane/restart", "run/pause", "run/stop", "run/resume", "run/close", "run/stop-workers", "run/amend.deny", "run/chat.send", "run/plan.comment", "run/architecture.comment", "run/goal.intake", "run/goal.amend.propose", "team/provider.verify", "team/provider.route-around", "team/provider.signin.start", "team/session.import.request", "team/architecture.open", "team/architecture.sync", "team/telemetry.choose", "team/crash-reports.choose",
+	case "manual/goal", "manual/plan", "manual/architecture", "manual/tasks", "manual/tasks.import", "manual/approve", "manual/use-plan", "manual/build", "manual/build.skip-tests", "manual/review", "manual/accept-unreviewed", "manual/merge", "manual/check", "manual/close", "task/retry", "task/retry.debug", "task/stop", "task/reassign", "task/skip", "task/accept", "task/return", "task/approve-task", "task/model.set", "lane/nudge", "lane/restart", "run/pause", "run/stop", "run/resume", "run/close", "run/stop-workers", "run/amend.deny", "run/chat.send", "run/plan.comment", "run/architecture.comment", "run/goal.intake", "run/goal.amend.propose", "team/provider.verify", "team/provider.route-around", "team/provider.signin.start", "team/session.import.request", "team/architecture.open", "team/architecture.sync", "team/telemetry.choose", "team/crash-reports.choose",
 		// Owner memory ops: the record's own revision and digest are checked
 		// by the memory command, not by the queue.
 		"memory/confirm", "memory/edit", "memory/reject", "memory/tombstone":
@@ -170,15 +159,13 @@ func (s *Store) FenceWebSettings(ctx context.Context, project, session string) e
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `UPDATE web_settings_actions SET status='interrupted',receipt=json_set(receipt,'$.status','interrupted','$.code','outcome_unknown','$.result','Request outcome unknown; inspect entitlement request status before trying again.') WHERE project_id=? AND session<>? AND status='applying'`, project, session)
+	_, err = s.db.ExecContext(ctx, `UPDATE web_settings_actions SET status='interrupted',receipt=json_set(receipt,'$.status','interrupted','$.code','outcome_unknown','$.result','Request outcome unknown; check the current project state before trying again.') WHERE project_id=? AND session<>? AND status='applying'`, project, session)
 	return err
 }
 
 func (s *Store) RefuseWebSetting(ctx context.Context, i WebIntent, code string) (WebReceipt, error) {
 	r := WebReceipt{RequestID: i.RequestID, Status: "refused", Code: code, Revision: i.Revision, Effects: []string{}}
 	switch code {
-	case "entitlement_required":
-		r.Result = "ULTRA execution requires current entitlement."
 	case "stale_or_locked":
 		r.Result = "The setting changed or is locked; refresh and preview again."
 	case "authority_changed", "session_changed":
@@ -234,23 +221,6 @@ func (s *Store) ApplyWebSetting(ctx context.Context, i WebIntent) (WebReceipt, e
 			return WebReceipt{}, e
 		}
 		next, _, err = s.commitMarshalSettingsTx(ctx, tx, i.ProjectID, value, i.Revision, "owner")
-	case "settings/ultra.set":
-		var rev int64
-		err = tx.QueryRowContext(ctx, `SELECT revision FROM ultra_preference_revisions WHERE project_id=?`, i.ProjectID).Scan(&rev)
-		if errors.Is(err, sql.ErrNoRows) {
-			err = nil
-		}
-		if err != nil {
-			return WebReceipt{}, err
-		}
-		if rev != i.Revision {
-			return WebReceipt{}, model.ErrConflict
-		}
-		if i.Value != "true" && i.Value != "false" {
-			return WebReceipt{}, model.ErrInvalid
-		}
-		err = s.setUltraPreferenceTx(ctx, tx, i.ProjectID, i.Value == "true")
-		next = rev + 1
 	default:
 		return WebReceipt{}, model.ErrInvalid
 	}
@@ -303,7 +273,7 @@ func (s *Store) UnfinishedWebRequests(ctx context.Context, project string) ([]We
 	return out, rows.Err()
 }
 
-// FinishWebRequest records only observations; an entitlement request grants nothing.
+// FinishWebRequest records the outcome of a journaled action.
 func (s *Store) FinishWebRequest(ctx context.Context, i WebIntent, r WebReceipt) error {
 	raw, err := json.Marshal(r)
 	if err != nil {

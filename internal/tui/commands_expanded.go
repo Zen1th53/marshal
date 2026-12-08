@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/bundle"
-	"github.com/Zen1th53/marshal/internal/cloud"
 	"github.com/Zen1th53/marshal/internal/doctor"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/reinjection"
@@ -259,11 +258,6 @@ func (h *CommandHandler) handlePolicy(ctx context.Context, args []string) (strin
 		b.WriteString("\n" + status)
 	}
 	return b.String(), nil
-}
-
-// handleSandbox reports the bubblewrap sandbox status.
-func (h *CommandHandler) handleSandbox(ctx context.Context) (string, error) {
-	return sandboxStatusText, nil
 }
 
 // handleMemory handles epistemic memory inspection and search.
@@ -873,7 +867,7 @@ func (h *CommandHandler) renderModelSelections(ctx context.Context) (string, err
 // currentRoutePlan asks the advisory router what it would select right now.
 func (h *CommandHandler) currentRoutePlan(ctx context.Context) (model.ULTRARoutePlan, error) {
 	if h.ws.router == nil {
-		return model.ULTRARoutePlan{}, fmt.Errorf("ULTRA router unavailable")
+		return model.ULTRARoutePlan{}, fmt.Errorf("routing adviser unavailable")
 	}
 	h.ws.mu.RLock()
 	goal := h.ws.state.Goal
@@ -927,245 +921,6 @@ func (h *CommandHandler) handleEffort(ctx context.Context, args []string) (strin
 	return applied + fmt.Sprintf("REASONING EFFORT (NOT APPLIED TO RUNTIME):\n  Harness (advisory route): %s\n  Selected effort: UNKNOWN (no canonical preference read-back)\n  Advisory route default: %s\n  Probed reasoning knobs: %s", plan.Harness, orNone(plan.ReasoningEffort), knobs), nil
 }
 
-// handleUltra reports ULTRA status and switches ULTRA Execution.
-//
-// No argument grants anything: entitlement is not a thing the client decides.
-// /ultra start and /ultra stop persist the project execution preference.
-func (h *CommandHandler) handleUltra(ctx context.Context, args []string) (out string, retErr error) {
-	if !editionExtreme && (len(args) == 0 || (len(args) == 1 && args[0] == "status")) {
-		defer func() {
-			state := "UNKNOWN"
-			o, found, err := h.ws.readUltraRequest(ctx)
-			if err == nil && found {
-				switch strings.ToLower(requestPresentation(o, found).State) {
-				case "active", "approved":
-					state = "APPROVED"
-				case "denied", "refused":
-					state = "DENIED"
-				case "pending", "accepted":
-					state = "PENDING"
-				}
-			}
-			out += "\nEntitlement request: " + state + ". A request does not activate a lease."
-		}()
-	}
-	if !ultraSwitchable {
-		return ultraFixedAnswer, nil
-	}
-	sub := ""
-	if len(args) > 0 {
-		sub = strings.ToLower(args[0])
-	}
-	confirming := len(args) == 2 && sub == "stop" && strings.EqualFold(args[1], "confirm")
-	asked := h.ws.takeUltraStop()
-	switch {
-	case len(args) == 1 && sub == "request":
-		// `/ultra request` asks an operator to grant this installation ULTRA.
-		// It queues a question for a person, and the answer arrives from the
-		// server or not at all.
-		return h.requestUltra(ctx)
-	case len(args) == 1 && sub == "start":
-		return h.startUltra(ctx)
-	case len(args) == 1 && sub == "stop":
-		return h.askStopUltra(), nil
-	case confirming:
-		if !asked {
-			return h.askStopUltra(), nil
-		}
-		if err := h.ws.SetUltraExecution(ctx, false); err != nil {
-			return "", err
-		}
-		return "ULTRA Execution is off. The session behaves like Standard; /ultra start turns it on again.", nil
-	case len(args) == 0 || (len(args) == 1 && sub == "status"):
-	default:
-		if editionExtreme {
-			return "Usage: /ultra [status|start|stop]", nil
-		}
-		return "Usage: /ultra [status|start|stop|request]", nil
-	}
-	gate, executionEnabled := h.ws.ultraGate()
-	if status := buildUltraStatus(gate, executionEnabled); status != "" {
-		return status, nil
-	}
-
-	if !gate.Entitled() {
-		// Distinguish "you have not been granted this" from "we could not ask".
-		// Both leave the session in Standard, but only the first is answered by
-		// requesting one, and telling a user to request when the server is
-		// rate-limiting them sends them round a loop.
-		if err := gate.Failure(); err != nil {
-			return "ULTRA connection or lease renewal lost; session is running as Standard. Restart MARSHAL to reconnect.", nil
-		}
-		if err := h.ws.ultraError(); err != nil {
-			if errors.Is(err, cloud.ErrEntitlementUnavailable) {
-				return "ULTRA status: INACTIVE — this installation has no ULTRA entitlement.\n" +
-					"  The session is running as Standard.", nil
-			}
-			return "ULTRA status: INACTIVE — activation failed: " + err.Error() + "\n" +
-				"  The session is running as Standard. Try again shortly.", nil
-		}
-		return "ULTRA status: INACTIVE — no cryptographically verified entitlement is active.\n" +
-			"  Use /ultra request to request entitlement.", nil
-	}
-
-	expiry, _ := gate.ExpiresAt()
-	remaining := time.Until(expiry).Round(time.Second)
-	grantExpiryLine := "Grant expiry: unavailable from Community Cloud."
-	if grantExpiry, ok := gate.EntitlementExpiresAt(); ok {
-		grantExpiryLine = "Grant expires: " + grantExpiry.Local().Format("2006-01-02 15:04 -07:00") + "."
-	}
-	if !executionEnabled {
-		return fmt.Sprintf(
-			"ULTRA status: ENTITLED, EXECUTION OFF — the session behaves like Standard.\n  %s\n  Lease expires in %s.\n  Use /ultra start to enable execution.",
-			grantExpiryLine, remaining), nil
-	}
-	if !gate.Capability(cloud.CapabilityDelegation) {
-		return fmt.Sprintf("ULTRA status: ACTIVE — delegation is unavailable; confirmations are still required.\n  %s\n  Lease expires in %s.", grantExpiryLine, remaining), nil
-	}
-	return fmt.Sprintf("ULTRA status: ACTIVE — delegation is enabled.\n  %s\n  Lease expires in %s.", grantExpiryLine, remaining), nil
-}
-
-// startUltra turns ULTRA Execution on for this session. Without a verified
-// entitlement it changes nothing and says how to get one.
-func (h *CommandHandler) startUltra(ctx context.Context) (string, error) {
-	gate, _ := h.ws.ultraGate()
-	if !gate.Entitled() {
-		if gate.Failure() != nil {
-			return "ULTRA connection or lease renewal lost; session is running as Standard. Restart MARSHAL to reconnect.", nil
-		}
-		if err := h.ws.ultraError(); err != nil {
-			if errors.Is(err, cloud.ErrEntitlementUnavailable) {
-				return "ULTRA was not started: this installation has no ULTRA entitlement.\n" +
-					"  The session is running as Standard.", nil
-			}
-			return "ULTRA was not started: activation failed: " + err.Error() + "\n" +
-				"  The session is running as Standard. Try again shortly.", nil
-		}
-		return "ULTRA was not started: no cryptographically verified entitlement is active.\n" +
-			"  Use /ultra request to request entitlement.", nil
-	}
-	if err := h.ws.SetUltraExecution(ctx, true); err != nil {
-		return "", err
-	}
-	if !gate.Capability(cloud.CapabilityDelegation) {
-		return "ULTRA Execution is on. Delegation is unavailable, so confirmations are still required.", nil
-	}
-	return "ULTRA Execution is on — delegation is enabled. /ultra stop turns it off.", nil
-}
-
-// askStopUltra asks the person to confirm before execution is switched off:
-// stopping it mid-session changes how every later task is confirmed.
-func (h *CommandHandler) askStopUltra() string {
-	if _, executionEnabled := h.ws.ultraGate(); !executionEnabled {
-		return "ULTRA Execution is already off."
-	}
-	h.ws.askUltraStop(true)
-	return "Do you really want to turn ULTRA Execution off?\n" +
-		"  Type /ultra stop confirm to turn it off; any other command keeps it on."
-}
-
-// requestUltra asks an operator to grant this installation ULTRA.
-//
-// The reply is a status rather than a capability. "pending" means somebody has
-// been asked; nothing changes here until they answer, and the next session will
-// pick up the entitlement if they approved it.
-//
-// It routes through the persisted request service when one is composed, so the
-// slash command and the navigation surface observe the same durable attempt. An
-// outcome that could not be confirmed as sent is never reported as "not sent":
-// the attempt is recorded before the transport call, so an ambiguous timeout is
-// an unknown outcome, not a silent no-op.
-func (h *CommandHandler) requestUltra(ctx context.Context) (string, error) {
-	gate, execution := h.ws.ultraGate()
-	if status := buildUltraStatus(gate, execution); status != "" {
-		return status, nil
-	}
-	source := h.ws.controlSource()
-	if a, ok := source.Authority.(ultraRequestActionAuthority); ok {
-		return h.requestUltraTracked(ctx, source, a)
-	}
-	return h.requestUltraDirectTracked(ctx)
-}
-
-// requestUltraTracked submits through the persisted request service and reads
-// the durable attempt back before reporting, so an unknown server outcome is
-// never flattened into a "not sent" claim.
-func (h *CommandHandler) requestUltraTracked(ctx context.Context, source *ControlSource, a ultraRequestActionAuthority) (string, error) {
-	target, err := a.EntitlementRequestTarget(ctx)
-	if err != nil {
-		// The durable service is unreachable (no runtime, no request store).
-		// Fall back to the direct client so an operator can still ask.
-		return h.requestUltraDirectTracked(ctx)
-	}
-	envelope := app.CommandEnvelope{
-		ProjectID:       source.ProjectID,
-		SessionID:       target.WorkspaceSessionID,
-		TargetID:        model.SessionRecoveryDigest(target.Key),
-		ExpectedVersion: target.ExpectedGeneration,
-		IdempotencyKey:  uuid.NewString(),
-	}
-	_, _ = a.SubmitEntitlementRequest(ctx, envelope, target)
-	proof, found, readErr := a.PersistedEntitlementRequest(ctx)
-	if readErr != nil || !found || proof.LocalAttemptID == "" {
-		// No durable attempt was recorded; fall back to the direct client so
-		// the operator can still ask, rather than inventing an outcome.
-		return h.requestUltraDirectTracked(ctx)
-	}
-	return renderUltraRequestOutcome(proof), nil
-}
-
-// renderUltraRequestOutcome reports the durable attempt. "sending" and "unknown"
-// are preserved as unknown outcomes, never as "not sent".
-func renderUltraRequestOutcome(o cloud.RequestObservation) string {
-	switch o.State {
-	case "pending":
-		return "Requested ULTRA from marshal.blackhat.uz. Requests are auto-approved by the service.\n" +
-			"  Execution requires a connected, renewing signed lease; check back with /ultra."
-	case "active":
-		return "This installation is already entitled to ULTRA.\n" +
-			"  Restart MARSHAL to pick it up if /ultra still says otherwise."
-	case "accepted":
-		return "The Community Cloud accepted your request. Check back with /ultra."
-	case "refused", "denied":
-		return "The request was refused by the Community Cloud."
-	case "sending", "unknown":
-		return "Your request was recorded, but the Community Cloud's answer is unknown.\n" +
-			"  It may have been received; check back with /ultra."
-	default:
-		return "The server answered: " + o.State
-	}
-}
-
-// requestUltraDirectTracked uses the same durable client flow when no runtime
-// request service is composed. An ambiguous transport failure stays unknown.
-func (h *CommandHandler) requestUltraDirectTracked(ctx context.Context) (string, error) {
-	client, state, sessionID := h.ws.ultraRequester()
-	if client == nil {
-		return "The Community Cloud is not configured, so there is nobody to ask.\n" +
-			"  Set " + cloud.EnvEndpoint + " and start MARSHAL again.", nil
-	}
-
-	dir, err := cloud.MachineStateDir("")
-	if err != nil {
-		return "Cannot record the ULTRA request locally; no request was sent.", nil
-	}
-	requests := cloud.NewRequestStore(dir)
-	previous, found, err := requests.Read(ctx, cloud.RequestKey{Endpoint: client.Endpoint(), InstallationID: state.InstallationID, SessionID: sessionID})
-	if err != nil {
-		return "Cannot read the recorded ULTRA request; no request was sent.", err
-	}
-	generation := int64(0)
-	if found {
-		generation = previous.Generation
-	}
-	observation, callErr := client.RequestEntitlementTracked(ctx, state, sessionID, requests, generation)
-	if observation.LocalAttemptID == "" {
-		return "Cannot record the ULTRA request locally; no request was sent.", callErr
-	}
-	return renderUltraRequestOutcome(observation), nil
-}
-
-// handleBackup handles snapshot backup creation and restoration.
 func (h *CommandHandler) handleBackup(ctx context.Context, args []string) (string, error) {
 	if len(args) == 0 {
 		return "Usage: /backup [create|restore <backup_path>]", nil

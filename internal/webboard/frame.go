@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/usage"
@@ -29,12 +30,14 @@ const Version = 1
 // their zone ("" when unknown), durations whole seconds (0 when unknown).
 type Frame struct {
 	SettingsActions *SettingsState `json:"settingsActions,omitempty"`
+	// Review is the architecture review the Architecture section embeds:
+	// its key and read-only flag, never its address. Absent when none is live.
+	Review *ReviewInfo `json:"review,omitempty"`
 
 	LastRun bool     `json:"lastRun"`
 	V       int      `json:"v"`
 	Screen  string   `json:"screen"`
 	Now     string   `json:"now"`
-	Mode    Mode     `json:"mode"`
 	Top     TopBar   `json:"top"`
 	NowLine NowLine  `json:"nowLine"`
 	Marshal Marshal  `json:"marshal"`
@@ -269,13 +272,14 @@ type Lanes struct {
 }
 
 type Task struct {
-	ID       string `json:"id"`
-	Title    string `json:"title"`
-	Files    string `json:"files"`
-	Writer   string `json:"writer"`
-	Reviewer string `json:"reviewer"`
-	State    string `json:"state"`
-	Note     string `json:"note"`
+	ManualAttempts []marshal.ManualAttempt `json:"manualAttempts,omitempty"`
+	ID             string                  `json:"id"`
+	Title          string                  `json:"title"`
+	Files          string                  `json:"files"`
+	Writer         string                  `json:"writer"`
+	Reviewer       string                  `json:"reviewer"`
+	State          string                  `json:"state"`
+	Note           string                  `json:"note"`
 	// Provider is its worker's retry or capacity notice, "" for none.
 	Provider string `json:"wait"`
 	// Waiting is why the task does not move, null while it builds or is done.
@@ -583,7 +587,6 @@ func FromBoard(b vm.Board) Frame {
 	f := Frame{
 		Settings: b.Settings,
 		LastRun:  b.LastRun, V: Version, Screen: string(b.Screen), Now: stamp(b.Now),
-		Mode: mode(b.Mode),
 		Top: TopBar{WorkMode: b.Top.WorkMode, ChooseWorkMode: b.Top.ChooseWorkMode, Version: b.Top.Version, Project: b.Top.Project, Run: b.Top.Run, State: b.Top.State, StateTone: string(b.Top.StateTone),
 			Workers: b.Top.Workers, Inbox: b.Top.Inbox, Clock: stamp(b.Top.Clock)},
 		NowLine: NowLine{Marshal: b.NowLine.Marshal, Work: b.NowLine.Work, FromYou: b.NowLine.FromYou, FromYouOK: b.NowLine.FromYouOK, ChatAsked: b.NowLine.ChatAsked},
@@ -624,7 +627,7 @@ func FromBoard(b vm.Board) Frame {
 			Signal: Signal{At: stamp(l.Signal.At), State: l.Signal.State, Label: l.Signal.Label}, Waiting: waiting(l.Waiting)})
 	}
 	for _, t := range b.Tasks {
-		f.Tasks = append(f.Tasks, Task{ID: t.ID, Title: t.Title, Files: t.Files, Writer: t.Writer, Reviewer: t.Reviewer, State: t.State, Note: t.Note, Provider: plain(t.Provider, DetailChars), Waiting: waiting(t.Waiting)})
+		f.Tasks = append(f.Tasks, Task{ManualAttempts: t.ManualAttempts, ID: t.ID, Title: t.Title, Files: t.Files, Writer: t.Writer, Reviewer: t.Reviewer, State: t.State, Note: t.Note, Provider: plain(t.Provider, DetailChars), Waiting: waiting(t.Waiting)})
 	}
 	for _, w := range b.Workers {
 		row := Worker{Provider: w.Provider, Glyph: w.Glyph, LeftPct: w.LeftPct, Tag: w.Tag, TagTone: string(w.TagTone),
@@ -710,26 +713,4 @@ func encodeFrame(f Frame) ([]byte, error) {
 func changeKey(b vm.Board) ([]byte, error) {
 	b.Now, b.Top.Clock = time.Time{}, time.Time{}
 	return Encode(b)
-}
-
-// Mode contains only presentation observations, never authorization material.
-type Mode struct {
-	Edition          string   `json:"edition"`
-	Entitlement      string   `json:"entitlement"`
-	RequestStatus    string   `json:"requestStatus"`
-	Delegation       *bool    `json:"delegation"`
-	ExecutionEnabled *bool    `json:"executionEnabled"`
-	EffectiveTier    string   `json:"effectiveTier"`
-	RecordedRunTier  string   `json:"recordedRunTier"`
-	PlanParallel     *bool    `json:"planParallel"`
-	Active           *int     `json:"active"`
-	EffectiveCap     *int     `json:"effectiveCap"`
-	Reasons          []string `json:"reasons"`
-}
-
-func mode(m vm.Mode) Mode {
-	return Mode{Edition: m.Edition, Entitlement: m.Entitlement, RequestStatus: m.RequestStatus,
-		Delegation: m.Delegation, ExecutionEnabled: m.ExecutionEnabled, EffectiveTier: m.EffectiveTier,
-		RecordedRunTier: m.RecordedRunTier, PlanParallel: m.PlanParallel, Active: m.Active,
-		EffectiveCap: m.EffectiveCap, Reasons: append([]string{}, m.Reasons...)}
 }

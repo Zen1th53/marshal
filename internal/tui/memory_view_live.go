@@ -255,8 +255,7 @@ func (w *Workspace) refreshMemory(ctx context.Context) {
 // and a starts an owner confirm on an awaiting record, each of which Enter
 // confirms and Esc cancels; i shows the record's evidence, PgDn and PgUp
 // scroll. While a confirm shows a record, j, k, PgDn and PgUp scroll it. 1, 3 and Esc return to
-// the Board; h and 2 go to the Host view, 4 to the Providers view, 5 to
-// the Verify view, 6 to the Security view. Other keys go on to the
+// the Board; h and 2 go to the Host view, 4 to the Providers view. Other keys go on to the
 // composer and the global keys, never to the hidden Board's inbox.
 func (w *Workspace) handleMemoryKey(event KeyEvent) bool {
 	m := &w.mem
@@ -322,18 +321,6 @@ func (w *Workspace) handleMemoryKey(event KeyEvent) bool {
 		}
 		w.closeMemoryView()
 		w.openProviderView()
-	case is('5'):
-		if w.verifySrc() == nil {
-			return false
-		}
-		w.closeMemoryView()
-		w.openVerifyView()
-	case is('6'):
-		if w.securitySrc() == nil {
-			return false
-		}
-		w.closeMemoryView()
-		w.openSecurityView()
 	case is('7'), is('b'), is('8'):
 		if !w.switchBodyView(event) {
 			return false
@@ -773,7 +760,7 @@ func paintMemory(l layout.Layout, th *Theme, v boardVisual, m memoryPaint, scrol
 			hl.Panes = append(hl.Panes, p)
 		}
 	}
-	hl.Panes = append(hl.Panes, layout.Pane{ID: memoryPane, Rect: l.Body, Density: layout.Full})
+	hl.Panes = append(hl.Panes, layout.Pane{ID: memoryPane, Rect: viewGutter(l.Body), Density: layout.Full})
 	maxScroll := 0
 	lines := paintBoard(hl, th, func(p layout.Pane) []string {
 		if p.ID == memoryPane {

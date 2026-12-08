@@ -6,8 +6,10 @@
 package vm
 
 import (
-	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/settingscatalog"
 )
 
 // Screen is which Board v2 layout is drawn.
@@ -43,7 +45,6 @@ type Board struct {
 	LastRun bool
 	Screen  Screen
 	Now     time.Time
-	Mode    Mode
 	Top     TopBar
 	NowLine NowLine
 	Marshal Marshal
@@ -69,6 +70,9 @@ type Board struct {
 	Keys      []Key
 	System    System
 	Web       Web
+
+	ManualAttemptRunning bool
+
 	// MarshalSays is the Marshal chat's last turn to the owner.
 	MarshalSays MarshalSays
 }
@@ -272,6 +276,7 @@ type Lanes struct {
 
 // Task is one plan task row.
 type Task struct {
+	ManualAttempts                     []marshal.ManualAttempt
 	ID, Title, Files, Writer, Reviewer string
 	State                              string // merged, review, building, waiting
 	Note                               string // "waits T03"
@@ -522,19 +527,3 @@ type Paused struct {
 
 // Key is one key hint.
 type Key struct{ Key, Label string }
-
-// Mode separates current authorization and preference from recorded run facts.
-// Nil observations have not been collected yet.
-type Mode struct {
-	Edition          string
-	Entitlement      string
-	RequestStatus    string
-	Delegation       *bool
-	ExecutionEnabled *bool
-	EffectiveTier    string
-	RecordedRunTier  string
-	PlanParallel     *bool
-	Active           *int
-	EffectiveCap     *int
-	Reasons          []string
-}

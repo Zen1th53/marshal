@@ -123,7 +123,6 @@ func TestMarshalApprovalBindsCriterionMapping(t *testing.T) {
 
 func TestMarshalMixedTierRequiresIndependentVerification(t *testing.T) {
 	s, _ := marshalFixture(t, 2)
-	s.Gate = marshalTestGate(true)
 	s.ModelProvider = "test"
 	s.IndependentVerify = nil
 	s.CrossReview = func(_ context.Context, _ marshal.Task, h marshal.HandIn, _ marshal.Control) (marshal.Review, string, error) {
@@ -134,7 +133,6 @@ func TestMarshalMixedTierRequiresIndependentVerification(t *testing.T) {
 	if err := s.Merge(t.Context(), "run", "a"); err != nil {
 		t.Fatal(err)
 	}
-	s.Gate = marshalTestGate(false)
 	acceptIntegrityTask(t, s, "b")
 	if err := s.Merge(t.Context(), "run", "b"); err != nil {
 		t.Fatal(err)
@@ -196,7 +194,7 @@ func TestMarshalInvalidHandInReturnsDurably(t *testing.T) {
 				if _, err := s.Store.GetMarshalHandIn(t.Context(), "run", "a", attempt); err != nil {
 					t.Fatal(err)
 				}
-				bc, err := s.briefContext(t.Context(), "run", run, run.Tasks[0])
+				bc, err := s.briefContextFromTask(t.Context(), "run", run, run.Tasks[0], false)
 				if err != nil || len(bc.Returned) != attempt {
 					t.Fatalf("return reasons: %+v %v", bc, err)
 				}
@@ -289,6 +287,52 @@ func TestMarshalScopedSplitRefusesStartedParent(t *testing.T) {
 	}
 }
 
+func TestReviewCompletionGateNamesUncheckedHarness(t *testing.T) {
+	modes := []marshal.WorkMode{marshal.WorkModeAuto}
+	if !marshal.ManualSafeguardsOptional {
+		modes = append(modes, marshal.WorkModeManual)
+	}
+	for _, mode := range modes {
+		t.Run(string(mode), func(t *testing.T) {
+			ctx := t.Context()
+			s, _ := marshalFixture(t, 1)
+			startIntegrityRun(t, s, marshal.Budget{})
+			d, err := s.Dispatch(ctx, "run", "a", "write")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.CollectHandIn(ctx, "run", d); err != nil {
+				t.Fatal(err)
+			}
+			if mode == marshal.WorkModeManual {
+				run, rev, err := s.load(ctx, "run")
+				if err != nil {
+					t.Fatal(err)
+				}
+				run.Settings.WorkMode = mode
+				if err := s.save(ctx, "run", run, rev); err != nil {
+					t.Fatal(err)
+				}
+			}
+			verified := s.GateState
+			s.GateState = func(ctx context.Context, runID, taskID string) (constitution.RuntimeState, error) {
+				state, err := verified(ctx, runID, taskID)
+				state.HarnessGovernance = constitution.GovernanceUnverified
+				return state, err
+			}
+			if verdict, err := s.Review(ctx, "run", "a", knownCharge()); err != nil || verdict != marshal.VerdictReturn {
+				t.Fatalf("gated review = %s, %v", verdict, err)
+			}
+			review, err := s.Store.GetMarshalReview(ctx, "run", "a", 1)
+			reasons := strings.Join(review.Value.Reasons, " ")
+			if err != nil || !strings.Contains(reasons, "refused by the completion gate") ||
+				!strings.Contains(reasons, "cannot fully confirm control of the tool") {
+				t.Fatalf("refusal reasons = %q, %v", reasons, err)
+			}
+		})
+	}
+}
+
 func TestMarshalGateAndBudgetReasonsReachRework(t *testing.T) {
 	for _, cause := range []string{"gate", "collection budget", "review budget"} {
 		t.Run(cause, func(t *testing.T) {
@@ -326,7 +370,7 @@ func TestMarshalGateAndBudgetReasonsReachRework(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			bc, err := s.briefContext(t.Context(), "run", run, run.Tasks[0])
+			bc, err := s.briefContextFromTask(t.Context(), "run", run, run.Tasks[0], false)
 			if err != nil || len(bc.Returned) == 0 {
 				t.Fatalf("missing %s reason: %+v %v", cause, bc, err)
 			}
@@ -368,7 +412,7 @@ func TestMarshalMergeReturnsReachLimitAndBrief(t *testing.T) {
 		if run.Tasks[0].State != want || run.Tasks[0].ReturnsByAgent["worker"] != attempt {
 			t.Fatalf("merge return: %+v", run.Tasks[0])
 		}
-		bc, err := s.briefContext(t.Context(), "run", run, run.Tasks[0])
+		bc, err := s.briefContextFromTask(t.Context(), "run", run, run.Tasks[0], false)
 		if err != nil || len(bc.Returned) != attempt || !strings.Contains(bc.Returned[attempt-1], "merge driver") {
 			t.Fatalf("merge reasons: %+v %v", bc, err)
 		}
@@ -394,7 +438,7 @@ func TestMarshalRestartReturnCountsAndCarriesReason(t *testing.T) {
 		if run.Tasks[0].ReturnsByAgent["worker"] != attempt {
 			t.Fatalf("restart return count: %+v", run.Tasks[0])
 		}
-		bc, err := s.briefContext(t.Context(), "run", run, run.Tasks[0])
+		bc, err := s.briefContextFromTask(t.Context(), "run", run, run.Tasks[0], false)
 		if err != nil || len(bc.Returned) != attempt || !strings.Contains(bc.Returned[attempt-1], "restart") {
 			t.Fatalf("restart reasons: %+v %v", bc, err)
 		}

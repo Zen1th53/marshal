@@ -29,7 +29,7 @@ func TestAcceptanceWelcomeAndHelpLeadWithMarshal(t *testing.T) {
 		}
 	}
 	out, err := ws.ExecuteCommand(context.Background(), "/help all")
-	if err != nil || !strings.Contains(out, "/goal constraints") {
+	if err != nil || !strings.Contains(out, "/inspect [kind]") {
 		t.Fatalf("full reference: %s (%v)", out, err)
 	}
 }

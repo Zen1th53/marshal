@@ -199,18 +199,23 @@ func TestDecisionCardArchitectureWithoutDisplay(t *testing.T) {
 		t.Fatalf("the card shows the link of a review that is not its own: %+v", d)
 	}
 	withContractReviewLink(w)
-	d := cardsFrame(w).Decision
-	if d == nil || !d.NoDisplay || d.Link != fixtureArchitectureLink {
-		t.Fatalf("no-display card: %v %q", d.NoDisplay, d.Link)
+	if _, err := w.webBoardServer(); err != nil {
+		t.Fatal(err)
 	}
+	d := cardsFrame(w).Decision
+	if d == nil || !d.NoDisplay {
+		t.Fatalf("no-display card: %+v", d)
+	}
+	assertArchitectureBoardTarget(t, d.Link, fixtureArchitectureLink)
 
 	origClip := v2ClipboardWrite
 	t.Cleanup(func() { v2ClipboardWrite = origClip })
 	var copied string
 	v2ClipboardWrite = func(_ *Workspace, text string) bool { copied = text; return true }
-	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'c'}) || copied != d.Link {
+	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'c'}) || copied == d.Link {
 		t.Fatalf("c copied %q", copied)
 	}
+	assertArchitectureBoardTarget(t, copied, fixtureArchitectureLink)
 
 	// With a display, a launcher that failed says the same.
 	displaySeams(t, "linux", map[string]string{"DISPLAY": ":0"})
@@ -237,24 +242,11 @@ func TestDecisionCardSaysTheSelfApprovalWasRefused(t *testing.T) {
 	}
 }
 
-// The architecture card's keys: one Enter only arms the Accept and another
-// key cancels it, a opens the browser, Esc puts it off until another
-// decision waits.
+// The architecture card opens the browser with a and can be dismissed with Esc.
 func TestDecisionCardKeys(t *testing.T) {
 	displaySeams(t, "darwin", nil)
 	w := architectureWorkspace(t)
-	// With no review open, Enter arms nothing: nothing was shown. The card
-	// of a submitted architecture says its review is being prepared.
-	if !w.handleV2CardKey(KeyEvent{Type: KeyEnter}) || lastOutput(w) != architecturePreparing || w.v2PlanArmed() != "" {
-		t.Fatalf("Enter with no review: %q", lastOutput(w))
-	}
 	withShownArchitecture(t, w)
-	if !w.handleV2CardKey(KeyEvent{Type: KeyEnter}) || !strings.Contains(lastOutput(w), "Press Enter again a moment later to accept") {
-		t.Fatalf("Enter: %q", lastOutput(w))
-	}
-	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'x'}) || !strings.Contains(lastOutput(w), "Not accepted") {
-		t.Fatalf("another key did not cancel the armed Accept: %q", lastOutput(w))
-	}
 	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'a'}) || !strings.Contains(lastOutput(w), "architecture") || strings.Contains(lastOutput(w), "Only you") {
 		t.Fatalf("a did not open the architecture: %q", lastOutput(w))
 	}
@@ -557,9 +549,7 @@ func TestCopyLinkClaimsOnlyWhatWasDone(t *testing.T) {
 	var got string
 	v2ClipboardWrite = func(_ *Workspace, text string) bool { got = text; return true }
 	w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'c'})
-	if got != fixtureArchitectureLink {
-		t.Fatalf("copied %q", got)
-	}
+	assertArchitectureBoardTarget(t, got, fixtureArchitectureLink)
 	if out := lastOutput(w); strings.HasPrefix(out, "Copied") || !strings.Contains(out, "set-clipboard") {
 		t.Fatalf("answer %q claims more than was done", out)
 	}

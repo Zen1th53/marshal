@@ -178,8 +178,8 @@ func TestDemoBoard(t *testing.T) {
 	t.Run("board", func(t *testing.T) {
 		var frame Frame
 		read(t, "/api/board", &frame)
-		if frame.Top.Version != buildversion.Version || frame.Top.Project != "tasklist" || frame.Mode.EffectiveTier == "" || len(frame.Settings.Rows) == 0 {
-			t.Fatalf("demo frame missing current build, project, mode or settings: %+v %+v", frame.Top, frame.Mode)
+		if frame.Top.Version != buildversion.Version || frame.Top.Project != "tasklist" || len(frame.Settings.Rows) == 0 {
+			t.Fatalf("demo frame missing current build, project or settings: %+v", frame.Top)
 		}
 	})
 	t.Run("architecture", func(t *testing.T) {
@@ -374,12 +374,6 @@ func (d *demo) source() vm.Board {
 		} else {
 			lane.LastSignal += run
 		}
-	}
-	active, limit := b.Top.Workers, 12
-	b.Mode = vm.Mode{Edition: "default", Entitlement: "active", RequestStatus: "approved", Delegation: new(true),
-		ExecutionEnabled: new(true), EffectiveTier: string(marshal.Ultra), PlanParallel: new(true)}
-	if b.Top.Run != "" {
-		b.Mode.RecordedRunTier, b.Mode.Active, b.Mode.EffectiveCap = string(marshal.Ultra), &active, &limit
 	}
 	rec := d.settingsRecord()
 	b.Settings = settingscatalog.Snapshot{Revision: rec.Revision, Rows: settingscatalog.Rows(rec.Value, rec.Revision)}
