@@ -47,6 +47,21 @@ func readManualReviewOutcomes(ctx context.Context, st *store.Store, p *MarshalPa
 	return outcomes
 }
 
+// runningManualReviews is the tasks of a Manual run whose review attempt is
+// open now, as a non-nil set (empty when none), and nil outside Manual.
+func (w *Workspace) runningManualReviews(p *MarshalPanel) map[string]bool {
+	if p == nil || p.RunID == "" || p.run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
+		return nil
+	}
+	running := map[string]bool{}
+	for _, a := range w.manualAttempts(context.Background(), p.RunID) {
+		if a.Stage == "review" && a.Finished.IsZero() {
+			running[a.TaskID] = true
+		}
+	}
+	return running
+}
+
 func (w *Workspace) collectManualAttempts(b *vm.Board, p *MarshalPanel) {
 	if p == nil || p.run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
 		return

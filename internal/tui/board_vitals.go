@@ -19,7 +19,7 @@ func boardWorkCounts(b model.Board) vm.TopBar {
 		}
 	}
 	for _, task := range b.Tasks {
-		if task.State == model.TaskReview {
+		if task.State == model.TaskReview && (b.ManualReviewing == nil || b.ManualReviewing[task.ID]) {
 			counts.Reviewing++
 		}
 	}

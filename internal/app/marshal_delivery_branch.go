@@ -77,3 +77,37 @@ func (s *MarshalService) manualDeliveredWhere(ctx context.Context, run marshal.R
 		return fmt.Sprintf("The work is on the branch %s, where the order was given; your checkout is on %s now, which does not have it", branch, now)
 	}
 }
+
+// manualOtherTasksOpen reports whether the run still has a task, besides
+// taskID, that is neither merged nor cancelled. A Manual run reaches the
+// owner's branch only when its last task is merged (or on /marshal close);
+// until then a merge lands on the run's integration branch.
+func manualOtherTasksOpen(run marshal.Run, taskID string) bool {
+	for _, t := range run.Tasks {
+		if t.PlanTaskID != taskID && t.State != marshal.Merged && t.State != marshal.Cancelled {
+			return true
+		}
+	}
+	return false
+}
+
+// manualMergeEffect says in words what merging taskID does now: it puts the
+// work on the owner's branch only for the run's last task.
+func manualMergeEffect(run marshal.Run, taskID string) string {
+	if manualOtherTasksOpen(run, taskID) {
+		return "merge it into the run's integration branch"
+	}
+	return "put it on your branch, merge it"
+}
+
+// manualIntegratedWhere is the sentence after a merge that did not deliver:
+// the work is on the run's integration branch, and where it goes next.
+func (s *MarshalService) manualIntegratedWhere(ctx context.Context, run marshal.Run) string {
+	target := "your branch"
+	if project, err := s.Store.Project(ctx); err == nil {
+		if branch := deliveryBranch(run, project); branch != "" {
+			target = branch
+		}
+	}
+	return " It is merged into the run's integration branch; it is delivered to " + target + " when the run's last task is merged."
+}

@@ -673,6 +673,15 @@ func (w *Workspace) typeIntoChatStrict(ctx context.Context, pane, text string) (
 	if !ok {
 		return "", errChatBusy
 	}
+	// A provider dialog (trust this folder, allow this step) can be drawn
+	// between the idle look above and the paste: keys typed into it would
+	// move its selection. Look again right before pasting and hold the
+	// text while any such dialog is up.
+	if last, err := run(ctx, "capture-pane", "-p", "-t", pane); err != nil {
+		return "", err
+	} else if providerDialogOpen(string(last)) {
+		return "", errChatBusy
+	}
 	buffer := "marshal-say"
 	if _, err := run(ctx, "set-buffer", "-b", buffer, "--", text); err != nil {
 		return "", err
@@ -1008,6 +1017,34 @@ var (
 		"enotfound",
 	}
 )
+
+// providerDialogOpen reports whether a plain frame of the chat shows a
+// provider's trust prompt: its question in the last lines and a highlighted
+// Yes or No choice. Nothing is typed while it is up. It is deliberately
+// narrower than chatWaitingFor, which reads the same frame only to say what
+// the chat waits for: an idle chat whose scrollback merely mentions a dialog
+// still takes messages.
+func providerDialogOpen(frame string) bool {
+	lines := plainPaneLines(frame)
+	tail := lines[max(0, len(lines)-20):]
+	if !linesContainAny(tail, chatTrustPhrases) {
+		return false
+	}
+	for _, line := range tail {
+		for _, m := range []string{"❯", "›", ">"} {
+			if after, ok := strings.CutPrefix(line, m); ok {
+				low := strings.ToLower(strings.TrimSpace(after))
+				if menuChoice.MatchString(low) {
+					low = strings.TrimSpace(low[strings.IndexAny(low, ".)")+1:])
+				}
+				if strings.HasPrefix(low, "yes") || strings.HasPrefix(low, "no") {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
 
 // chatWaitingFor inspects a captured chat frame and reports whether the
 // provider CLI is sitting on a trust or permission prompt waiting for the

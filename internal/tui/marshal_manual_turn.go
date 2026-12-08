@@ -96,6 +96,9 @@ type manualTurn struct {
 	// edition): the merge accepts and delivers it.
 	built        bool
 	reviewAdvice bool
+	// otherOpen marks a run with another task still unmerged: merging this
+	// one lands on the run's integration branch, not yet the owner's.
+	otherOpen bool
 	// afterPause marks the build of the task whose build stopped because
 	// Git had no identity: y builds it again, and that build clears the
 	// pause, so it is y's action over the pause card's resume.
@@ -116,6 +119,9 @@ func (t *manualTurn) ask() string {
 	case t.step == "merge" && t.reviewAdvice:
 		return t.task + " review advises changes: merge it as built or build it again"
 	case t.step == "merge" && t.built:
+		if t.otherOpen {
+			return t.task + " is built: merge it into the run's integration branch (a review first is optional)"
+		}
 		return t.task + " is built: merge it to put it on your branch (a review first is optional)"
 	case t.step == "merge":
 		return t.task + " is accepted: merge it"
@@ -225,7 +231,11 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 			for _, s := range want.states {
 				if t.State == s && (want.step != "build" || ready(t)) {
 					built := s == marshal.HandedIn && want.step == "merge"
-					turn = &manualTurn{runID: runID, task: t.PlanTaskID, step: want.step, built: built,
+					open := false
+					for _, o := range run.Tasks {
+						open = open || o.PlanTaskID != t.PlanTaskID && o.State != marshal.Merged && o.State != marshal.Cancelled
+					}
+					turn = &manualTurn{runID: runID, task: t.PlanTaskID, step: want.step, built: built, otherOpen: open,
 						reviewAdvice: built && v.manualReviews[t.PlanTaskID] == "review advises changes"}
 					break
 				}

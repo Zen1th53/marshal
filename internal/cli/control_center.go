@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"golang.org/x/term"
 
@@ -136,7 +137,7 @@ func (c *command) controlCenter(ctx context.Context, args []string) error {
 					return nil
 				}
 			}
-			if err := app.AdoptProject(ctx, canonicalRoot); err != nil {
+			if err := c.adoptMovedProject(ctx, canonicalRoot, app.AdoptProject); err != nil {
 				return err
 			}
 			assessment = startup.Assess(ctx, startup.NewSystemProber(), c.startupEnvironment())
@@ -381,4 +382,32 @@ var errCoreFailure = fmt.Errorf("marshal cannot start in this directory")
 func onlyReadinessBlocks(a startup.Assessment) bool {
 	blocking := a.Blocking()
 	return len(blocking) == 1 && blocking[0].ID == "execution.readiness"
+}
+
+// adoptSlowAfter is how long adopting a moved project may stay silent before
+// one line says it is still working.
+var adoptSlowAfter = 2 * time.Second
+
+// adoptMovedProject takes over a project's state at its new location, once
+// the owner has confirmed the move. It prints one line when this takes longer
+// than adoptSlowAfter, so a long step is never a blank screen, and it names a
+// window still running at the old location as the reason it cannot proceed
+// (that window holds the project's lifecycle lock, which moves with the
+// folder).
+func (c *command) adoptMovedProject(ctx context.Context, root string, adopt func(context.Context, string) error) error {
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		select {
+		case <-done:
+		case <-ctx.Done():
+		case <-time.After(adoptSlowAfter):
+			fmt.Fprintln(c.stderr, "Moving this project's work here; still working...")
+		}
+	}()
+	err := adopt(ctx, root)
+	if errors.Is(err, app.ErrRuntimeOwned) {
+		return fmt.Errorf("Marshal is still open for this project at its old location (the folder was moved while it ran). Close that window, then open this folder again")
+	}
+	return err
 }
