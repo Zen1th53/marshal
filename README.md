@@ -61,8 +61,9 @@ work running. To stop everything, press `q`, then `s`, wait a moment, and press 
 | `s`, then type and press `Enter` | Send a goal or message to the Marshal. The Board drops typed sentences and pasted text outside input fields. |
 | `F11` | Switch between chat and the Board. |
 | `y`, then `Enter` after a short pause | Confirm requirements when prompted. |
-| `a` | Open the architecture in the browser, where you can review and accept it. |
-| `o` | Open the waiting card. On an architecture card, use `a` to open the browser review. |
+| `a` | Open the Web Board's **Architecture** page to review, comment and accept. |
+| `o` | Open the waiting card, or open the review from the terminal Architecture view. |
+| `c` | On the architecture card, copy the Web Board review link when available. |
 | `m` / `?` | Choose the Marshal's provider / show all keys. |
 
 </details>

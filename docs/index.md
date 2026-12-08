@@ -36,11 +36,11 @@ repository unchanged; setup without a terminal needs explicit consent.
 3. Press `Enter` to open the Marshal chat. It opens in the provider's own
    interface; `/view chat native` picks Marshal's own chat instead (`native`
    here means Marshal's own chat, not the provider's interface).
-4. In Auto, describe your goal, confirm the requirements (`y`, then `Enter`),
-   review the architecture and accept it: `o`, then `Enter` twice, on the Board,
-   or `a` to open it in the browser and accept there. The Marshal then plans and
-   starts the work. In Manual (default edition), the chat is as free as plain
-   Claude Code or Codex: it does plain orders itself, starts a worker when you
+4. In Auto, describe your goal and confirm the requirements (`y`, then `Enter`).
+   Press `a` to open the Web Board's **Architecture** page and review and accept
+   the proposal there. In default Auto, work can start before you accept, and
+   delivery needs your acceptance. In Manual (default edition), the chat is as
+   free as plain Claude Code or Codex: it does plain orders itself, starts a worker when you
    ask for one, and "merge order-1" puts that order on your branch. Nothing is
    forced, and nothing is pushed unless you ask
    ([Working in Manual](getting-started.md#working-in-manual)). In the governed

@@ -29,7 +29,7 @@ visual style, including on narrow screens.
 - **Now**: one sentence. During a run: the tasks running, queued and done; before one: what the Marshal is doing.
 - **From you**: `nothing` (with the next thing you will be asked), or the one thing that needs you:
   - a safe step, named with its key `y`: retry a stuck task, move it and continue, resume, wait, confirm the requirements (`e` then a line's letter edits one line). `y` asks first, and `Enter`, pressed a moment later, does what the card's main button does, once;
-  - a decision with authority (allow or deny a request, a gate, the plan, the architecture, changed files, a change of goal, the Marshal's question card, stopping the run): `open the web to decide (w) · o decides here`. `o` opens the card in the terminal;
+  - a decision card, such as a plan approval or a request to stop the run. `o` opens the card in the terminal. For an architecture decision, `a` opens the review on the Web Board.
   - the Marshal asked you something in its chat and waits: `⏎ open chat`;
   - anonymous usage counts on first use: `y`, then `Enter`, keeps them on; `t` turns them off (docs/telemetry.md lists every field);
   - agy not signed in: `g` opens its sign-in window.
@@ -61,7 +61,7 @@ Home shows the number of live workers on the TUI and the Web Board. The Work vie
 | `A` / `M` (Shift) | On a new project, before the first goal: choose the Auto or Manual work mode. The first press sets it, even while the "Who plans?" picker is open. Home shows `Work mode: [A] Auto · [M] Manual` and the header says "choose mode" until you pick; the Marshal chat starts on its own once you have chosen, briefed for that mode (a chat you open earlier restarts with that briefing). Afterwards the keys keep their usual meaning. |
 | `F11` | Switch between chat and the Board. From the Board, F11 opens chat or retries a failed chat. In tmux, `Alt+←` moves to the chat and `Alt+→` to the Board. |
 | `y` | Do the safe step **From you** names. In a Manual run waiting for you, that is the next step: build, review, merge or close (or check a provider a build needs); after a build stopped for a missing Git identity, one `y` builds it again once the identity is set. `y` asks first ("Wait a moment, then ⏎ to merge order-1 · any other key: nothing is done"); only `Enter`, pressed a moment later, does the step, and any other key does nothing. |
-| `X` (Shift) | Stop the running Manual build, review or merge shown in the Run page’s Activity. The Web Board offers **Stop** in the task details. |
+| `X` (Shift) | Stop the running Manual attempt shown in the Run page’s Activity. The Web Board offers **Stop** in the task details or **Stop Manual attempt** for a run-wide stage. |
 | `w` | Open the Web Board in your browser. With no display, the answer shows its link (as `/marshal web` does). |
 | `s` | Say something to the Marshal: opens the composer; type and press `Enter`. |
 | `a` | Open the Web Board at **Architecture** (also `/marshal architecture`). It never accepts one. |
@@ -127,7 +127,7 @@ The views open over the home screen and keep their own keys; `Esc` or `1` return
 | `3` | Memory |
 | `4` | Providers (`v` checks the next provider; `Enter` runs the check) |
 | `7` | Plan (after a run starts) |
-| `8` or `b` | Architecture status. Press `o` or click **[o] open** to open a saved review in the browser. |
+| `8` or `b` | Architecture status. Press `o` or click **[o] open** to open the review on the Web Board's **Architecture** page. |
 
 Use `w` to open the Web Board for task evidence and pending approvals. On the completion card, `d` opens the Web Board from the terminal and **View work** opens the Work tab in the browser. The terminal still accepts `/approve` for a pending authenticated decision.
 
@@ -224,9 +224,11 @@ A button works once and only for the card the page shows: if the card changed, o
 ## Architecture view and findings
 
 On the terminal Board, press `a` to open the Web Board at **Architecture**.
-Use `w` to open the Web Board or `o` to decide a waiting card in the terminal. In
-Marshal's own chat (`/view chat native`), questions the Marshal writes to
-`.marshal/proposals/` appear as Board cards at the end of its turn.
+On Home, `o` shows the waiting card and `c` on the architecture card copies
+the review link when available. In the terminal Architecture view, `o` opens
+the review directly. In Marshal's own chat (`/view chat native`), questions
+the Marshal writes to `.marshal/proposals/` appear as Board cards at the end
+of its turn.
 
 Open **Architecture** on the Web Board and select **Refresh diagram** to load the
 current drawing and findings. Findings appear on parts, connections and areas.
@@ -418,8 +420,8 @@ Activity. An order whose build could not start still keeps its task: the
 Marshal is told why and to build that task, not to order it again.
 
 **Architecture.** An architecture you order in the chat gets an Accept
-architecture card on the Board. Press `o` to see the card, then `a` to open
-the Web Board at **Architecture**, where you can review and accept the
+architecture card on the Board. Press `a` to open the Web Board at
+**Architecture**, where you can review and accept the
 proposal. The Web Board lets you save a goal before a run exists and open
 its review with **Open architecture review**. On the terminal Board's home
 screen, `a` prepares that review in the background. The terminal Architecture

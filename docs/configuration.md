@@ -148,7 +148,7 @@ Notes that apply to both tables:
 
 ### Concurrency
 
-Projects upgraded from an older version use the same worker limits even if the former ULTRA switch was off.
+The `/ultra` command, the `/mode ultra` option and the `ultra-execution` and `ultra-concurrency` settings are retired. Worker caps apply automatically, including to upgraded projects. Use `global-cap` and the provider limits to control concurrency in the default edition. Set `global-cap` to `1` to run one worker at a time.
 
 Marshal runs eligible independent tasks in parallel in both editions. The default caps are 12 workers total, with up to 4 Codex, 2 Claude, 4 Antigravity, and 4 OpenCode workers. Dependencies and overlapping file scopes can make tasks wait. Older approved plans keep their recorded execution order.
 

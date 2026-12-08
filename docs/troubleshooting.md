@@ -111,7 +111,7 @@ To resume where you left off:
    marshal
    ```
 2. Marshal automatically detects the latest unfinished run in `.marshal/state.db` and reloads the Board.
-3. If the run was waiting for you, its card waits again (`YOUR TURN` on the Board's top line, and *From you* names it; `o` opens it in the terminal, `w` opens the Web Board). Reply as requested; for the architecture, press **`a`** to open the browser review and accept it there.
+3. If the run was waiting for you, its card waits again (`YOUR TURN` on the Board's top line, and *From you* names it). Press `o` to see the card. For an architecture review, press `a` to open the Web Board's **Architecture** page and select **Accept architecture** there.
 4. If workers were stopped while dispatching, Marshal releases stale leases, reschedules incomplete tasks, and resumes execution.
 
 ---
@@ -328,7 +328,7 @@ soon", start again: the key, a short wait, then `Enter`.
 | Stop a paused run | `x` on the paused card (`o` opens it), then `Enter` a moment later |
 | Stop all workers | `Ctrl+X`, then `Ctrl+X` again a moment later (within ten seconds) |
 | Do the step *From you* names | `y`, then `Enter` a moment later |
-| Review and accept the architecture | `a` opens the browser review. Select **Accept architecture** there. |
+| Review and accept the architecture | `a` opens the Web Board's **Architecture** page. Select **Accept architecture** there. |
 
 `Ctrl+X` typed in the Marshal chat or a worker window stays in that window (it
 is OpenCode's own key); it stops workers only on the Board. Everything each
