@@ -1159,6 +1159,20 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 		eventData[key] = value
 	}
 	if result != marshal.VerdictAccept {
+		if out := advisoryReview(ctx); out != nil {
+			// Default-edition Manual: the review is advice. The hand-in keeps its
+			// state, nothing is counted as a return and nothing pauses.
+			proposal.Verdict = result
+			*out = proposal
+			if _, err := s.Store.GetMarshalReview(ctx, runID, taskID, attempt); errors.Is(err, model.ErrNotFound) {
+				if _, err = s.Store.SetMarshalReview(ctx, runID, taskID, attempt, proposal); err != nil {
+					return "", err
+				}
+			} else if err != nil {
+				return "", err
+			}
+			return result, nil
+		}
 		if proposal.Independent != nil && (proposal.Verdict == marshal.VerdictAccept) != (proposal.Independent.Verdict == marshal.VerdictAccept) {
 			t.ReviewDisagreement = noteReviewDisagreement(t.ReviewDisagreement, *t, attempt, proposal, marshalReasons, failing)
 		}
@@ -1309,9 +1323,25 @@ func (s *MarshalService) finishMarshalReturn(ctx context.Context, runID string, 
 	if data == nil {
 		data = map[string]any{}
 	}
-	result, err := applyMarshalReturn(&run, t)
-	if err != nil {
-		return "", err
+	var (
+		result marshal.Verdict
+		err    error
+	)
+	if data["owner_rebuild"] == true {
+		// The owner's own rebuild order never reassigns or escalates; the
+		// count stays so the next brief carries the advice.
+		if t.ReturnsByAgent == nil {
+			t.ReturnsByAgent = map[string]int{}
+		}
+		t.ReturnsByAgent[t.Worker]++
+		if err := marshal.SetTaskState(t, marshal.Returned); err != nil {
+			return "", err
+		}
+		result = marshal.VerdictReturn
+	} else {
+		if result, err = applyMarshalReturn(&run, t); err != nil {
+			return "", err
+		}
 	}
 	if d := t.ReviewDisagreement; d != nil && d.Attempt == attempt {
 		data["review_disagreement"] = reviewDisagreementData(*t, *d)

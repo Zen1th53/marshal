@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -149,9 +150,9 @@ func (w *Workspace) runManualOrder(ctx context.Context, text, sessionID, goalID 
 		next = "Nothing more is needed now. When the owner wants the work on his branch, merge it (" + manualStageCall("merge", result.TaskID) + "); a review first is optional, only if he asks (" + manualStageCall("review", result.TaskID) + ")."
 	}
 	if !started {
-		return added + "; its build is still starting. Its result appears in the Activity and on the Board. " + next, nil
+		return added + "; its build is still starting. Its result appears in the Activity and on the Board. " + next + manualChatOnlyNote, nil
 	}
-	return added + " and a worker is building it now. " + next, nil
+	return added + " and a worker is building it now. " + next + manualChatOnlyNote, nil
 }
 
 // manualStageCall names one Manual step for the Marshal and the owner: the
@@ -165,6 +166,21 @@ func manualStageCall(stage, task string) string {
 		cmd += " " + task
 	}
 	return call + "}, or the owner types " + cmd + " on the Board"
+}
+
+// manualStageCallRE matches manualStageCall's text.
+var manualStageCallRE = regexp.MustCompile(`\{"action":"stage","stage":"[a-z.-]+"(?:,"task_id":"[^"]*")?\}, or the owner types (/marshal [a-z.-]+(?: [^ ]+)?) on the Board`)
+
+// manualChatOnlyNote is the part of a chat stage reply written for the
+// Marshal alone; Activity never shows it.
+const manualChatOnlyNote = " It will not appear in this chat by itself: tell the owner that, and when he asks how it went, look it up and tell him the worker's own words."
+
+// manualOwnerWords is a chat stage reply as the owner reads it in Activity:
+// the note for the Marshal is dropped and the tool call written for it is
+// replaced by the command the owner can type.
+func manualOwnerWords(text string) string {
+	text = strings.ReplaceAll(text, manualChatOnlyNote, "")
+	return manualStageCallRE.ReplaceAllString(text, "tell the Marshal, or type $1 on the Board")
 }
 
 // manualOrderContext is the owner context a default-edition order runs in

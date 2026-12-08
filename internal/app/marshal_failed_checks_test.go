@@ -12,13 +12,13 @@ func TestManualBuildDetailsRedactAndPreserveObservedCheckOrder(t *testing.T) {
 	secret := "ghp_" + strings.Repeat("x", 36)
 	command := "go test ./... # token=" + secret
 	h := marshal.HandIn{
-		Claims:          []string{"Bash denied. " + strings.Repeat("a", 580) + " " + secret, " "},
+		Claims:          []string{"Bash denied. " + strings.Repeat("a", 3980) + " " + secret, " "},
 		CheckResults:    []marshal.CheckResult{{Command: command}, {Command: command}},
 		RuntimeObserved: []marshal.CommandRecord{{Command: "claude", ExitCode: 0}, {Command: command, ExitCode: 7, Output: "private stdout"}, {Command: command, ExitCode: 0}},
 		WorkerReported:  []marshal.CommandRecord{{Command: command, ExitCode: 42}},
 	}
 	reason := workerReason(h)
-	if !strings.Contains(reason, "Bash denied") || !strings.HasSuffix(reason, "…") || !utf8.ValidString(reason) || strings.Contains(reason, secret[:8]) {
+	if !strings.Contains(reason, "Bash denied") || !strings.Contains(reason, "[REDAC") || !strings.HasSuffix(reason, "…") || !utf8.ValidString(reason) || strings.Contains(reason, secret[:8]) {
 		t.Fatalf("worker reason = %q", reason)
 	}
 	exits := observedCheckExits(h)
