@@ -276,7 +276,7 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 
 	case "/sandbox":
 		if len(parts) == 1 {
-			return sandboxStatusText, nil
+			return sandboxStatusText + "\nUsage: /sandbox <read-only|workspace-write>", nil
 		}
 		return h.handleCodex(ctx, append([]string{"sandbox"}, parts[1:]...), line)
 
