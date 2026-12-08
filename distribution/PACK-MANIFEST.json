@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "3a257a8a62e516be81dad5bebce249eb10b6256e86149409048daf079c2872e0",
-      "bytes": 120997
+      "sha256": "96cf6d4ab071753a986b153aef6ca922167baadfa00d01f52fb80589d62f0bea",
+      "bytes": 121020
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -3271,8 +3271,8 @@
     },
     {
       "path": "internal/app/marshal_failed_checks_test.go",
-      "sha256": "1b85bef9225f3bf3e1ccb03cb597bf6170bbecaf503269388931c1f250919f99",
-      "bytes": 6324
+      "sha256": "b7dd8931bb1b8e9874d053c56f8a74d4efcff9a2b5b622c671bcd49e4c7f05f7",
+      "bytes": 6820
     },
     {
       "path": "internal/app/marshal_failover_lane_rebind_extreme_test.go",
@@ -3541,8 +3541,8 @@
     },
     {
       "path": "internal/app/marshal_manual_order_review_extreme_test.go",
-      "sha256": "861b9ad40ae43d84e124d2642b158f9ea94e22f01facdecd75ace0aca4ebec6c",
-      "bytes": 15784
+      "sha256": "f1524648cb3b0fabf49981b8762f2e63782323eac2fd784892f98505b3fc0735",
+      "bytes": 16611
     },
     {
       "path": "internal/app/marshal_manual_order_test.go",
@@ -3561,7 +3561,7 @@
     },
     {
       "path": "internal/app/marshal_manual_run.go",
-      "sha256": "e1d2f52208ae964625112ac5b988cca0406a0c2df6392a7ddcaecf9ab2aa65ff",
+      "sha256": "e3348f80750a8cb20ab7b7763cb1de077d70b0104bd94fec5034b9852906c8df",
       "bytes": 28922
     },
     {
@@ -6291,8 +6291,8 @@
     },
     {
       "path": "internal/architecturecodec/json.go",
-      "sha256": "b119f97b4003028bcb0acce8fd1215d23b4f4ed24811e099cd78899d54e8435a",
-      "bytes": 15138
+      "sha256": "774204547442e415c916d196f96b8d273da270410a76bafdcb6149a3a0e984aa",
+      "bytes": 15225
     },
     {
       "path": "internal/architecturecodec/language.go",
@@ -6340,14 +6340,19 @@
       "bytes": 10512
     },
     {
+      "path": "internal/architecturereview/accept_governed_test.go",
+      "sha256": "12499e5efbb81659bad4574d4c6e15cd394340d5aff87aeb0b34bd49c6d91a8e",
+      "bytes": 2005
+    },
+    {
       "path": "internal/architecturereview/accept_shown_test.go",
       "sha256": "99c1c1089f308b0e5a6b177a619d92d17d216db5678629f0b5d0fb704871059a",
       "bytes": 3690
     },
     {
       "path": "internal/architecturereview/accept_test.go",
-      "sha256": "a5e1b7a1365f57aa94ad76cfdc219be179b0d2160f1ef5de5c7122986f70bf20",
-      "bytes": 7319
+      "sha256": "f0bf1aedb97c4699b4c43a7eedc1a59366f884fb9866885d63cbd65ee573031b",
+      "bytes": 7584
     },
     {
       "path": "internal/architecturereview/adversarial_test.go",
@@ -6446,8 +6451,8 @@
     },
     {
       "path": "internal/architecturereview/review.go",
-      "sha256": "22fa94b6c48838ececc97d9e59b98babc8cc306bbc7b52dabafc33c5bbbfe23f",
-      "bytes": 46134
+      "sha256": "4faa22b1281a73da60dcddee250d2b073a64462aa1f651d2f87a67e371e990d3",
+      "bytes": 46242
     },
     {
       "path": "internal/architecturereview/review.html",
@@ -6461,8 +6466,8 @@
     },
     {
       "path": "internal/architecturereview/review_test.go",
-      "sha256": "0f2db02d13e69db26ac882576325d59cebf7701e174862e402d4b339fe1f6961",
-      "bytes": 11999
+      "sha256": "c4ed971262a0f237165f0039fbf36a255baec33ba0ea61422ca10d98a41d043f",
+      "bytes": 12110
     },
     {
       "path": "internal/architecturereview/roomy_test.go",
@@ -11931,13 +11936,18 @@
     },
     {
       "path": "internal/redaction/content.go",
-      "sha256": "3567504b74a5c3d04c933bd0f4dab56bba440229e2c706fd4c4d2ca993055383",
-      "bytes": 9871
+      "sha256": "de694b9ebfe9c28e50e9e48ec723decc225a3ba57a051227d8d982df779490b6",
+      "bytes": 11875
     },
     {
       "path": "internal/redaction/detector_test.go",
       "sha256": "4d906b087c0346d58587095cd152c7acbca5012d0428b2350dffd1f8dad34091",
       "bytes": 7091
+    },
+    {
+      "path": "internal/redaction/private_key_block_test.go",
+      "sha256": "b8df349c5feca52c3fc8bd8534df2f8a6138c2774594478c053f60390d8c6a35",
+      "bytes": 4177
     },
     {
       "path": "internal/reinjection/compiler.go",
@@ -20786,8 +20796,8 @@
     },
     {
       "path": "release/RELEASE_NOTES_0.6.7.md",
-      "sha256": "25b440694f8a933e69a5270bf3b5b9aa07ce174a72b85b6229a26b7763d009a7",
-      "bytes": 1195
+      "sha256": "73d3b3caa472693aa70e846e98686ac68b9e598e67f99fe29b5a698bcb05f1dc",
+      "bytes": 1218
     },
     {
       "path": "release/archive/RELEASE_NOTES_0.0.2.md",

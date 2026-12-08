@@ -17,6 +17,6 @@ it was skipped and leaves the work ready to merge. If an older review left a
 task paused, choose **Accept without review** to make it ready to merge.
 
 In Manual, submitting a comment from the architecture review page sends your
-words to the open provider terminal. You can choose **Accept architecture**
+words to the open provider terminal. In the default edition you can choose **Accept architecture**
 while feedback is still open. The review keeps the request history, and a
 late reply cannot change the revision you accepted.
