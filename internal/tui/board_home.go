@@ -591,11 +591,13 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int) []stri
 		lines[i] = PadCell(s, cols)
 	}
 	if bottom > under {
-		tone := "dim"
+		keyLine := " " + Truncate(keys, cols-1)
 		if v.chatKeys {
-			tone = "white"
+			keyLine = v.strong(keyLine)
+		} else {
+			keyLine = v.fg("dim", keyLine)
 		}
-		lines[rows-bottom] = PadCell(v.fg(tone, " "+Truncate(keys, cols-1)), cols)
+		lines[rows-bottom] = PadCell(keyLine, cols)
 	}
 	copy(lines[rows-under:], status)
 	if !v.unicode() {
