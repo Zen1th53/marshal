@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## 0.7.1
+
+### Changed
+
+- Chat keeps internal memory requests out of the conversation and leaves ordinary chat out of memory proposals.
+- Marshal drafts the architecture when you open it. Default Auto asks once before approving a plan that will run with reduced guarantees.
+- The planner can see saved Manual tasks immediately. The terminal Board's Providers, Host and Run views are tidier.
+- Hardened command, path and size handling based on code scanning and removed more unreachable code.
+
+### Fixed
+
+- Stopping a build shows it as stopped. Pressing `y` again no longer cancels a confirmation, and copying a link works inside tmux.
+- `/marshal architecture` opens the accepted map after the goal is finished.
+- The Web Board top bar no longer overlaps its controls, the architecture review shows a loading state, and opening a used link explains that it was already used.
+
 ## 0.7.0
 
 ### Changed

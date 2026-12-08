@@ -1,5 +1,12 @@
 # Upgrading
 
+## Upgrading to 0.7.1
+
+- Open **Architecture** when you are ready for Marshal to draft the map. For a
+  finished goal, `/marshal architecture` opens the accepted map.
+- In default Auto, confirm the reduced guarantees when prompted to approve a
+  plan that will run with them.
+
 ## Upgrading to 0.7.0
 
 - Review, comment and accept on the Web Board's **Architecture** page. Press
