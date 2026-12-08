@@ -374,6 +374,12 @@ func registerAllCapabilities(r *CapabilityRegistry) {
 
 	// 8. Budget & Termination Domain (6)
 	r.Register(Capability{
+		ID: "budget.view", Category: "BUDGET", Name: "Inspect Budget",
+		Description: "View consumption and the current goal's limits",
+		Access:      AccessRead,
+		TUISurface:  "/budget", PalettePath: "budget inspect",
+	})
+	r.Register(Capability{
 		ID: "budget.termination", Category: "BUDGET", Name: "Termination Status",
 		Description: "Inspect contract termination state and reason",
 		Access:      AccessRead, CLISurface: "marshal termination",

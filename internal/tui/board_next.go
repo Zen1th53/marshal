@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -19,9 +20,11 @@ import (
 
 // nextCard shows how many tasks merged when the run closed.
 type nextCard struct {
-	RunID string
-	Done  int
-	Total int
+	RunID     string
+	Done      int
+	Total     int
+	Budget    int
+	HasBudget bool
 	// Unverified: the owner closed a Manual run without the final check
 	// (delivery kind manual_unverified), so the card never says verified.
 	Unverified bool
@@ -29,7 +32,12 @@ type nextCard struct {
 }
 
 func newNextCard(h boardmodel.RunHead) nextCard {
-	return nextCard{RunID: h.ID, Done: h.Done, Total: h.Total, At: time.Now()}
+	card := nextCard{RunID: h.ID, Done: h.Done, Total: h.Total, At: time.Now()}
+	if h.TokenLimit > 0 && h.Tokens.Known {
+		card.HasBudget = true
+		card.Budget = int(math.Round(100 * float64(h.Tokens.Value) / float64(h.TokenLimit)))
+	}
+	return card
 }
 
 func (c nextCard) line() string {
@@ -40,6 +48,9 @@ func (c nextCard) line() string {
 	s := fmt.Sprintf("Done: %d of %s %s.", c.Done, count(c.Total, "task", "tasks"), merged)
 	if c.Done < c.Total {
 		s += fmt.Sprintf(" Not done: %d.", c.Total-c.Done)
+	}
+	if c.HasBudget {
+		s += fmt.Sprintf(" Budget %d%%.", c.Budget)
 	}
 	return s
 }

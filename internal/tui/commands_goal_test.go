@@ -91,7 +91,8 @@ func TestGoalLimitsPreserveOtherDimensionsWhenEdited(t *testing.T) {
 		goal.BudgetLimits.MaxCostUSD == nil || *goal.BudgetLimits.MaxCostUSD != 1 || goal.BudgetLimits.MaxHandoffs != 2 || goal.BudgetLimits.VerificationReserveCalls != 1 {
 		t.Fatalf("budget revision: %+v, %v", goal, err)
 	}
-	if text := run("/budget"); !strings.Contains(text, "model calls 5, wall time 30m0s") {
+	if text := run("/budget"); !strings.Contains(text, "model calls 5, wall time 30m0s") ||
+		!strings.Contains(text, "BUDGET CONSUMED") || !strings.Contains(text, "Tokens: 10.") {
 		t.Fatalf("budget readback: %s", text)
 	}
 	run("/budget clear")

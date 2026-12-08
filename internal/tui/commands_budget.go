@@ -19,6 +19,9 @@ const goalLimitsUsage = "Usage: /budget [set calls=<positive integer> duration=<
 func (h *CommandHandler) handleGoalLimits(ctx context.Context, args []string) (string, error) {
 	a, ok := h.ws.controlSource().Authority.(*runtimeControlAuthority)
 	if !ok || a == nil || a.runtime == nil || a.localControl == nil {
+		if len(args) == 0 {
+			return h.formatBudgetConsumption(ctx) + "\n" + goalLimitsUsage, nil
+		}
 		return msgNothingChanged, nil
 	}
 	manual, err := h.ws.manualMode(ctx)
@@ -27,7 +30,10 @@ func (h *CommandHandler) handleGoalLimits(ctx context.Context, args []string) (s
 	}
 	goal, err := h.activeCommandGoal(ctx, a, manual)
 	if errors.Is(err, model.ErrGoalNotFound) || err == nil && (goal.ID == "" || goal.Confirmation == model.ConfirmationCancelled) {
-		return "There is no active goal to read or change limits for.", nil
+		if len(args) == 0 {
+			return h.formatBudgetConsumption(ctx) + "\nNo active goal.", nil
+		}
+		return "There is no active goal to change limits for.", nil
 	}
 	if err != nil {
 		return "", err
@@ -37,7 +43,7 @@ func (h *CommandHandler) handleGoalLimits(ctx context.Context, args []string) (s
 		limits = *goal.BudgetLimits
 	}
 	if len(args) == 0 {
-		return formatGoalLimits(limits) + h.goalBudgetConsumption(ctx) + "\n" + goalLimitsUsage, nil
+		return h.formatBudgetConsumption(ctx) + "\n" + formatGoalLimits(limits) + "\n" + goalLimitsUsage, nil
 	}
 	switch strings.ToLower(args[0]) {
 	case "clear":
@@ -136,8 +142,20 @@ func formatGoalLimits(limits model.BudgetLimit) string {
 	return text.String()
 }
 
-func (h *CommandHandler) goalBudgetConsumption(ctx context.Context) string {
+func (h *CommandHandler) formatBudgetConsumption(ctx context.Context) string {
+	h.ws.mu.RLock()
+	usage := h.ws.state.BudgetConsumed
+	h.ws.mu.RUnlock()
+	tokens, cost := "unknown", "unknown"
+	if usage.TotalTokens != nil && !usage.UnreportedTokens {
+		tokens = strconv.FormatInt(*usage.TotalTokens, 10)
+	}
+	if usage.CostUSD != nil && !usage.UnreportedCost {
+		cost = fmt.Sprintf("$%.4f", *usage.CostUSD)
+	}
 	var b strings.Builder
+	fmt.Fprintf(&b, "BUDGET CONSUMED:\n  Tokens: %s\n  Cost: %s\n  Model Calls: %d\n  Handoffs: %d\n  Wall-clock: %s",
+		tokens, cost, usage.ModelCalls, usage.Handoffs, usage.Duration.Round(time.Millisecond))
 	_, runs, err := h.sessionRuns(ctx)
 	if err == nil && len(runs) > 0 {
 		b.WriteString("\nRUN CONSUMPTION (counted by the engine):")

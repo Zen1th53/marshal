@@ -79,7 +79,7 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 	// Read commands must render the current canonical revision, rather than
 	// the cache from before a runtime update.
 	switch cmd {
-	case "/roster", "/agents", "/claims", "/evidence", "/why", "/inspect", "/export", "/route", "/policy", "/context":
+	case "/budget", "/goal", "/roster", "/agents", "/claims", "/evidence", "/why", "/inspect", "/export", "/route", "/policy", "/context":
 		if err := h.ws.RefreshState(ctx); err != nil {
 			return "", fmt.Errorf("refresh command state: %w", err)
 		}

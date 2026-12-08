@@ -19,7 +19,7 @@ You can inspect and update orchestration settings directly from the Board comman
 
 Settings shows configured and effective values, units, scope, source, and when a change applies. The browser Settings page shows the same project rows and the latest 100 change records. Every change to a project setting is recorded with who made it and the old and new value. A run that is already approved keeps the settings it was approved with. A key without a value shows usage and never writes.
 
-Run money ceilings use minor currency units. Goal money ceilings use USD and belong to an approved goal revision.
+Run money ceilings use minor currency units. Goal money ceilings use USD and belong to an approved goal revision. Set goal ceilings in either Board with `/budget set` and one or more fields such as `calls=10`, `duration=30m`, `tokens=10000`, `cost=5`, `handoffs=2`, or `reserve=1`. Use `/budget` to see usage and limits or `/budget clear` to clear the limits.
 
 User defaults use `/marshal settings <key> <value>` too:
 
