@@ -100,6 +100,10 @@ func draftRefusalActivity(reason string) string {
 	switch {
 	case strings.Contains(reason, "opencode reported no current model"):
 		return draftRefusalPrefix + " because OpenCode has no worker model configured."
+	case strings.Contains(reason, "REQUIRED_CONTEXT_CHANGED"):
+		// The planner re-reads the context and resubmits by itself; this is
+		// not a refusal the owner has to act on.
+		return "Marshal is re-reading the project context before it offers plan approval."
 	case strings.Contains(reason, "this draft has no current project context read"):
 		return draftRefusalPrefix + " because the planner hasn't read the current project context for this draft."
 	}

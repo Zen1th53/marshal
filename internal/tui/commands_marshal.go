@@ -909,7 +909,9 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 	if recoveringRun != nil {
 		p := newMarshalPanel(runID, provider, *recoveringRun, "stored run recovered")
 		w.marshalPublish(m, runID, p)
-		w.wakeRecoveredReview(runID, *recoveringRun)
+		if !w.continueRecoveredRun(ctx, runID, *recoveringRun) {
+			w.wakeRecoveredReview(runID, *recoveringRun)
+		}
 		if launchActiveRun(root) {
 			w.showWelcome(root, p.Board)
 		}
@@ -1566,6 +1568,7 @@ func (w *Workspace) marshalPublish(m *marshalSession, runID string, p *MarshalPa
 		// pauses and why (marshal_run_notices.go).
 		w.noteRunMoved(prev, p)
 		w.setMarshalPanel(p)
+		w.clearMootAsk(prev, p)
 		if p.run.ArchitectureProgress != "" && (prev == nil || prev.run.ArchitectureProgress != p.run.ArchitectureProgress) {
 			w.refreshGatesSoon()
 		}
@@ -3266,4 +3269,28 @@ func (w *Workspace) marshalCloseUndelivered(ctx context.Context, m *marshalSessi
 // while paused.
 func closedUndeliveredNote(integration, target string) string {
 	return "Run closed without delivering. Your merged work stays on the branch " + integration + "; " + target + " was not changed. To deliver it later, merge that branch yourself (git merge " + integration + "), or start a new goal and ask the Marshal to build on it."
+}
+
+// recoveredRunContinues reports whether a run found at start was executing
+// when the previous Marshal died: Auto mode, a carried-out state, no pause
+// (an owner pause or a question to the owner is a pause) and nothing driving
+// it in this process. Manual runs never start by themselves.
+func recoveredRunContinues(run marshal.Run) bool {
+	return run.Settings.EffectiveWorkMode() != marshal.WorkModeManual && runCarriedOut(run.State) && run.Pause == nil
+}
+
+// continueRecoveredRun takes such a run on again by itself, exactly as the
+// owner's /marshal resume would, and says so in Activity. A resume that
+// cannot go through reports its reason on the Board through the usual
+// resume-failure path, where y continues.
+func (w *Workspace) continueRecoveredRun(ctx context.Context, runID string, run marshal.Run) bool {
+	if !recoveredRunContinues(run) || w.marshalDriving(runID) {
+		return false
+	}
+	if _, err := w.marshalResume(withAutomaticProposalContext(ctx)); err != nil {
+		w.RecordActivity("The run stopped unexpectedly and could not continue by itself: " + err.Error())
+		return false
+	}
+	w.RecordActivity("Continuing the run after an unexpected stop.")
+	return true
 }

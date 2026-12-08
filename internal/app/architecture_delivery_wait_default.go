@@ -16,3 +16,7 @@ func (s *MarshalService) reviewAutomatically(ctx context.Context, runID, taskID 
 	_, err := s.Review(ctx, runID, taskID, charge)
 	return err
 }
+
+func (*MarshalService) retryAfterOwnerAccept(_ context.Context, _ string, _ MarshalObserver, step func() error) error {
+	return step()
+}
