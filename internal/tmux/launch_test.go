@@ -32,7 +32,7 @@ func TestRespawnSeparatesOperatorAndWorkerAuthority(t *testing.T) {
 		t.Fatalf("trusted client lost operator authority: %v", err)
 	}
 	worker := []string{"/bin/sh", "-c", `test -z "$MARSHAL_OPERATOR_TOKEN" && { [ "$2" = false ] || test ! -r "$1"; }`, "worker", credential, strconv.FormatBool(workerlaunch.OSConfinement)}
-	if err := RespawnWindowIn(t.Context(), "%1", dir, worker); err != nil {
+	if err := RespawnPaneIn(t.Context(), "%1", dir, worker); err != nil {
 		t.Fatalf("worker respawn did not isolate operator authority: %v", err)
 	}
 }
@@ -73,7 +73,7 @@ exec "$@"
 			command := []string{"/bin/sh", "-c", `printf '%s' "$1" > "$2"`, "fixture", prompt, output}
 			var err error
 			if respawn {
-				err = RespawnWindow(context.Background(), "%1", command)
+				err = RespawnPaneIn(context.Background(), "%1", dir, command)
 			} else {
 				err = NewWindow(context.Background(), "test", "chat", dir, nil, command)
 			}

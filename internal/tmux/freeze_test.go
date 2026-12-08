@@ -41,7 +41,7 @@ func TestCommandsHaveDefaultDeadline(t *testing.T) {
 	}{
 		{"command", func() { RunCommand(context.Background(), "list-panes") }},
 		{"has-session", func() { HasSession(context.Background(), "test") }},
-		{"new-session", func() { NewSession(context.Background(), "test", "/tmp", "marshal", nil) }},
+		{"new-session", func() { NewOperatorSession(context.Background(), "test", "/tmp", "marshal", nil, nil) }},
 	} {
 		t.Run(call.name, func(t *testing.T) {
 			start := time.Now()

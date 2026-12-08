@@ -29,7 +29,7 @@ func TestNewSessionMarksSessionOwned(t *testing.T) {
 	t.Cleanup(func() { exec.Command(bin, "-S", sock, "kill-server").Run(); ResetBinaryPath() })
 	ctx := context.Background()
 
-	if err := NewSession(ctx, "marshal-proj-1", t.TempDir(), "marshal", []string{"sleep", "60"}); err != nil {
+	if err := NewOperatorSession(ctx, "marshal-proj-1", t.TempDir(), "marshal", nil, []string{"sleep", "60"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := RunCommand(ctx, "new-session", "-d", "-s", "marshal-proj-12", "sleep", "60"); err != nil {
