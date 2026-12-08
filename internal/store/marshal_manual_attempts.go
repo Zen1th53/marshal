@@ -7,8 +7,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
-func init() {
-	registerCanonicalMigration(119, ddlMigration(`CREATE TABLE IF NOT EXISTS marshal_manual_attempts (
+const manualAttemptSchema = `CREATE TABLE IF NOT EXISTS marshal_manual_attempts (
 		project_id TEXT NOT NULL,
 		request_id TEXT NOT NULL,
 		run_id TEXT NOT NULL,
@@ -21,8 +20,7 @@ func init() {
 		outcome TEXT NOT NULL DEFAULT '',
 		PRIMARY KEY (project_id, request_id)
 	);
-	CREATE INDEX IF NOT EXISTS marshal_manual_attempts_run ON marshal_manual_attempts(project_id, run_id, started_ns DESC);`))
-}
+	CREATE INDEX IF NOT EXISTS marshal_manual_attempts_run ON marshal_manual_attempts(project_id, run_id, started_ns DESC);`
 
 func (s *Store) StartManualAttempt(ctx context.Context, project string, a marshal.ManualAttempt) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO marshal_manual_attempts

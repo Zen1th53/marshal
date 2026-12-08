@@ -1925,6 +1925,11 @@ CREATE TRIGGER IF NOT EXISTS task_snapshots_no_delete BEFORE DELETE ON task_comm
 	if err := migrateCanonical(ctx, tx); err != nil {
 		return err
 	}
+	// Attempt history is additive. A schema-118 binary can still open the
+	// project and use its existing tables alongside the new table.
+	if err := ddlMigration(manualAttemptSchema)(ctx, tx); err != nil {
+		return fmt.Errorf("create Manual attempt storage: %w", err)
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit migration: %w", err)
 	}

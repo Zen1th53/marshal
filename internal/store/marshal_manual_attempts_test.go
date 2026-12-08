@@ -1,0 +1,36 @@
+package store
+
+import (
+	"testing"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/marshal"
+)
+
+func TestManualAttemptStorageOnSchema118(t *testing.T) {
+	ctx := t.Context()
+	s := openTestStore(t)
+	if _, err := s.db.ExecContext(ctx, "DROP TABLE marshal_manual_attempts"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now().UTC()
+	attempt := marshal.ManualAttempt{
+		RequestID: "attempt", RunID: "run", TaskID: "task", Stage: "review", Phase: "reviewing hand-in",
+		Started: started, Deadline: started.Add(time.Minute),
+	}
+	if err := s.StartManualAttempt(ctx, "project", attempt); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if version, err := s.SchemaVersion(ctx); err != nil || version != 118 {
+		t.Fatalf("schema version = %d, %v; want 118", version, err)
+	}
+	if got, err := s.ManualAttempts(ctx, "project", "run"); err != nil || len(got) != 1 || got[0] != attempt {
+		t.Fatalf("attempts = %+v, %v; want %+v", got, err, attempt)
+	}
+}
