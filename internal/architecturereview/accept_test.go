@@ -9,9 +9,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
 func TestManualAcceptWithOpenClarification(t *testing.T) {
+	if !marshal.ManualSafeguardsOptional {
+		t.Skip("Manual acceptance exists only in the default edition")
+	}
 	r := newFixture(t, func(_ context.Context, envelope json.RawMessage) (json.RawMessage, error) {
 		return resultFixture(envelope, "needs_clarification", false), nil
 	})
@@ -33,6 +38,9 @@ func TestManualAcceptWithOpenClarification(t *testing.T) {
 }
 
 func TestManualAcceptKeepsRevisionWhenChangeReplyArrivesLate(t *testing.T) {
+	if !marshal.ManualSafeguardsOptional {
+		t.Skip("Manual acceptance exists only in the default edition")
+	}
 	answer := make(chan struct{})
 	r := newFixture(t, func(ctx context.Context, envelope json.RawMessage) (json.RawMessage, error) {
 		select {

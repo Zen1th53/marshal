@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
 func proposalFixture() json.RawMessage {
@@ -265,25 +267,27 @@ func TestReviewPersistsPrivateStateAndRecoversInterruptedRequest(t *testing.T) {
 	if err := applyFixture(t, reopened, requestFixture(t, reopened, "approve")); err == nil {
 		t.Fatal("Auto accepted with an interrupted request")
 	}
-	config := r.config
-	config.Manual = func() bool { return true }
-	manual, err := New(config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if control := manual.RequestControl(); control.Status != "not_answered" || control.BlocksAccept || !control.Withdraw {
-		t.Fatalf("interrupted Manual request controls: %+v", control)
-	}
-	if err := applyFixture(t, manual, requestFixture(t, manual, "approve")); err != nil {
-		t.Fatalf("Manual Accept after restart: %v", err)
-	}
-	accepted, err := New(r.config)
-	if err != nil {
-		t.Fatalf("reload saved Manual approval: %v", err)
-	}
-	after := stateFixture(t, accepted)
-	if after["approved"] != true || !equalJSON(s["comments"], after["comments"]) {
-		t.Fatalf("saved approval or interrupted request was lost: %s", mustState(accepted))
+	if marshal.ManualSafeguardsOptional {
+		config := r.config
+		config.Manual = func() bool { return true }
+		manual, err := New(config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if control := manual.RequestControl(); control.Status != "not_answered" || control.BlocksAccept || !control.Withdraw {
+			t.Fatalf("interrupted Manual request controls: %+v", control)
+		}
+		if err := applyFixture(t, manual, requestFixture(t, manual, "approve")); err != nil {
+			t.Fatalf("Manual Accept after restart: %v", err)
+		}
+		accepted, err := New(r.config)
+		if err != nil {
+			t.Fatalf("reload saved Manual approval: %v", err)
+		}
+		after := stateFixture(t, accepted)
+		if after["approved"] != true || !equalJSON(s["comments"], after["comments"]) {
+			t.Fatalf("saved approval or interrupted request was lost: %s", mustState(accepted))
+		}
 	}
 }
 
