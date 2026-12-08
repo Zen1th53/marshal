@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -23,11 +24,16 @@ func (s *MarshalService) waitForDeliveryArchitecture(ctx context.Context, runID 
 	if wait.head != "" {
 		publish(fmt.Sprintf("Drafting revision %d", wait.revision))
 		if err := s.runtime.draftDeliveryArchitecture(ctx, wait); err != nil {
-			return fmt.Errorf("could not draft architecture revision %d: %w", wait.revision, err)
+			return &DeliveryStopError{
+				Reason: fmt.Sprintf("Marshal could not draft architecture revision %d for the integrated code: %s.", wait.revision, strings.TrimSuffix(strings.Join(strings.Fields(err.Error()), " "), ".")),
+				Next:   "Press Enter to check delivery again, or open Architecture in the Web Board.",
+				Cause:  err,
+			}
 		}
 	}
 	binding := s.runtime.ProjectContractBinding()
 	progress := ""
+	redrafted := false
 	for {
 		accepted, err := s.runtime.store.ReadAcceptedProjectContract(ctx, binding)
 		if err != nil && !errors.Is(err, projectcontext.ErrReviewPending) {
@@ -52,7 +58,19 @@ func (s *MarshalService) waitForDeliveryArchitecture(ctx context.Context, runID 
 				publish(marshal.ArchitectureContinuing)
 				return nil
 			}
-			return errors.New("the architecture proposal is no longer available")
+			// The revision was withdrawn without the owner's decision. A
+			// revision Marshal drafted from the unchanged integrated code is
+			// offered once more, as the same contract, so the page the owner
+			// has open stays acceptable.
+			if wait.head != "" && !redrafted {
+				redrafted = true
+				if err := s.runtime.draftDeliveryArchitecture(ctx, wait); err == nil {
+					if _, found, err := s.runtime.store.ReadPendingProjectContract(ctx, binding, ""); err == nil && found {
+						continue
+					}
+				}
+			}
+			return architectureWithdrawnStop(wait.revision)
 		}
 		if text != progress {
 			publish(text)
@@ -79,6 +97,17 @@ func (s *MarshalService) waitForDeliveryArchitecture(ctx context.Context, runID 
 		if current.State != marshal.Verifying || current.PlanID != run.PlanID || current.PlanVersion != run.PlanVersion {
 			return nil
 		}
+	}
+}
+
+// architectureWithdrawnStop is the stop when the revision that delivery
+// waits for left the review without the owner's decision and could not be
+// offered again. It says what happened; the run is kept as it is.
+func architectureWithdrawnStop(revision int64) error {
+	return &DeliveryStopError{
+		Reason: fmt.Sprintf("Architecture revision %d was withdrawn before you accepted it.", revision),
+		Next:   "Press Enter to check delivery again: Marshal drafts the revision again from the integrated code.",
+		Cause:  errors.New("the architecture proposal is no longer available"),
 	}
 }
 

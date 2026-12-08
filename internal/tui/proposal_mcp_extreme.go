@@ -725,12 +725,22 @@ func (w *Workspace) beginProposalMCPApply(req permission.Request) (func(bool, er
 		return errors.Join(err, w.store.ResolveMarshalProposal(context.Background(), w.projectID, p.ID, state))
 	}, nil
 }
+
+// staleProposalMCP reports whether recovery must leave the MCP submission id
+// alone. A submission of a chat launch that is no longer live is expired. A
+// revision the runtime drafted itself (SyncLaunch, StructureLaunch) belongs
+// to no chat: it waits for the owner's Accept in the browser and the runtime
+// applies it, so recovery skips it and never expires it. Expiring it here
+// withdrew the delivery revision the owner was looking at.
 func (w *Workspace) staleProposalMCP(id string) bool {
 	if !strings.HasPrefix(id, "mcp:") {
 		return false
 	}
 	if w.store != nil {
 		p, err := w.store.MCPProposal(context.Background(), w.projectID, id)
+		if err == nil && app.RuntimeProposalLaunch(p.Launch) {
+			return true
+		}
 		if err == nil {
 			w.proposalMCP.mu.Lock()
 			l := w.proposalMCP.active

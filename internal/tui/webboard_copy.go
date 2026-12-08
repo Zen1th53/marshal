@@ -26,6 +26,10 @@ func (w *Workspace) marshalWebCopy() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if w.architectureAcceptPending() {
+		// While the Board asks for the Accept, the link opens Architecture.
+		url += "#architecture"
+	}
 	sure, err := w.copyBoardLink(url)
 	if err != nil {
 		// Shown as /marshal web shows it with no display: the link and
