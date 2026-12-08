@@ -48,7 +48,7 @@ func closeFixture(t *testing.T) (*Runtime, *MarshalService, string) {
 	return closeFixtureUntil(t, true)
 }
 
-func closeFixtureUntil(t *testing.T, merge bool) (*Runtime, *MarshalService, string) {
+func closeFixtureUntil(t *testing.T, merge bool, configure ...func(*MarshalService)) (*Runtime, *MarshalService, string) {
 	t.Helper()
 	ctx := context.Background()
 	r, dir := conformanceRuntime(t, true)
@@ -63,6 +63,9 @@ func closeFixtureUntil(t *testing.T, merge bool) (*Runtime, *MarshalService, str
 	}
 	allowStoreToUseAPI(t, r, true, "allow")
 	s := conformanceMarshalService(t, r, dir, marshal.ReviewPolicy{CrossReview: marshal.CrossReviewOff}, false)
+	for _, apply := range configure {
+		apply(s)
+	}
 	approveArchitectureFixture(t, s, "run-arch", true)
 	collectArchitectureFixture(t, s)
 	if verdict, err := s.Review(ctx, "run-arch", "s1", knownCharge()); err != nil || verdict != marshal.VerdictAccept {

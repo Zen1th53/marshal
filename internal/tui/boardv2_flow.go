@@ -336,7 +336,13 @@ func flowDoing(in flowIn) string {
 	case marshal.Merging:
 		doing = "merging"
 	case marshal.Verifying:
-		doing = "final check"
+		doing = firstSet(in.run.ArchitectureProgress, "final check")
+		for _, g := range in.v.gates {
+			if g.autoReview {
+				doing = "waiting for architecture review"
+				break
+			}
+		}
 	case marshal.AwaitingUser:
 		doing = "waiting for you"
 	case marshal.Closed:
@@ -464,7 +470,11 @@ func ownerAsks(in flowIn) []ownerAsk {
 	for _, g := range v.gates {
 		if !g.sent {
 			ref = v2RefGate + g.key
-			add(true, g.kind+" "+g.title)
+			if g.autoReview {
+				add(true, g.title)
+			} else {
+				add(true, g.kind+" "+g.title)
+			}
 		}
 	}
 	// The owner cards, in the decision card's order (ownerCardOrder).
@@ -741,6 +751,9 @@ func flowStages(in flowIn, c taskCounts) []vm.Stage {
 		}
 		if i == stageArch && in.archRev > 0 && (in.archAccepted || s.State != "todo") {
 			s.Note = strings.TrimSpace(fmt.Sprintf("rev %d %s", in.archRev, s.Note))
+		}
+		if i == stageArch && in.run.ArchitectureProgress != "" {
+			s.State, s.Note = "current", in.run.ArchitectureProgress
 		}
 		if i == stageBuild && s.State == "done" && c.total > 0 {
 			s.Note = fmt.Sprintf("%d/%d", c.merged, c.total)

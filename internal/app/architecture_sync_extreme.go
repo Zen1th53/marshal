@@ -107,20 +107,32 @@ func (r *Runtime) RegisterProjectGeneratedRevision(ctx context.Context, allow []
 	if err := r.store.InitMCPProposals(ctx); err != nil {
 		return GeneratedRevision{}, err
 	}
-	out, _, _, err := r.admitGeneratedRevision(ctx, MCPLaunch{ID: SyncLaunch, Owner: SyncLaunch, Provider: SyncLaunch}, allow)
+	out, _, _, err := r.admitGeneratedRevision(ctx, MCPLaunch{ID: SyncLaunch, Owner: SyncLaunch, Provider: SyncLaunch}, allow, nil)
 	return out, err
 }
 
 // admitGeneratedRevision journals the generated revision as a submission
 // of launch l. fresh is false when nothing was journaled.
-func (r *Runtime) admitGeneratedRevision(ctx context.Context, l MCPLaunch, allow []archconform.Pair) (GeneratedRevision, store.MCPProposal, bool, error) {
+func (r *Runtime) admitGeneratedRevision(ctx context.Context, l MCPLaunch, allow []archconform.Pair, delivery *architectureDeliveryWait) (GeneratedRevision, store.MCPProposal, bool, error) {
 	binding := r.ProjectContractBinding()
 	commit := r.ArchitectureRevisionCommit(ctx)
+	if delivery != nil && commit != delivery.head {
+		return GeneratedRevision{}, store.MCPProposal{}, false, projectcontext.Changed("architecture revision source")
+	}
 	out, sync, err := r.projectGeneratedRevision(ctx, l.Owner, commit, allow)
+	if err == nil && delivery != nil && len(out.NewUses) > 0 {
+		// Include new edges in the proposal. They become allowed only if
+		// the owner accepts this exact revision.
+		for _, use := range out.NewUses {
+			allow = append(allow, use.Pair)
+		}
+		out, sync, err = r.projectGeneratedRevision(ctx, l.Owner, commit, allow)
+	}
 	if err != nil {
 		return out, store.MCPProposal{}, false, err
 	}
-	if !out.Changed || len(out.NewUses) > 0 || len(out.Problems) > 0 {
+	if !out.Changed || len(out.NewUses) > 0 || len(out.Problems) > 0 ||
+		delivery != nil && out.Contract.SupersedesDigest != delivery.previous {
 		return out, store.MCPProposal{}, false, nil
 	}
 	if _, found, err := r.store.ReadPendingProjectContract(ctx, binding, ""); err != nil || found {
@@ -137,7 +149,7 @@ func (r *Runtime) admitGeneratedRevision(ctx context.Context, l MCPLaunch, allow
 	if err != nil {
 		return out, store.MCPProposal{}, false, err
 	}
-	if r.ArchitectureRevisionCommit(ctx) != commit {
+	if accepted.Digest != out.Contract.SupersedesDigest || r.ArchitectureRevisionCommit(ctx) != commit {
 		return out, store.MCPProposal{}, false, projectcontext.Changed("architecture revision source")
 	}
 	submission := syncSubmission + out.Digest[:32]
@@ -181,7 +193,7 @@ func (w *MCPService) RegisterGeneratedRevision(ctx context.Context, l MCPLaunch,
 	if w == nil || w.runtime == nil || w.store == nil || l.ID == "" || l.Owner == "" || l.Provider == "" {
 		return GeneratedRevision{}, false, model.ErrUnavailable
 	}
-	out, p, fresh, err := w.runtime.admitGeneratedRevision(ctx, l, allow)
+	out, p, fresh, err := w.runtime.admitGeneratedRevision(ctx, l, allow, nil)
 	if err != nil || !out.Registered {
 		return out, false, err
 	}

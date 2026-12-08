@@ -181,6 +181,8 @@ func (w *Workspace) dismissV2Card(key string) {
 	w.requestRepaint()
 }
 
+const autoArchitectureReviewLine = "Follow the Board link to Architecture, review the revision, and select Accept to allow delivery."
+
 const architectureAcceptAuto = "Accept the architecture for delivery. Planning and integration can continue while it waits for your review."
 
 // architectureAcceptManual is the same line in Manual mode, where accepting
@@ -212,6 +214,14 @@ func (w *Workspace) architectureDecision(g ownerGate, now time.Time) v2Decision 
 	}
 	if c.Summary == "" {
 		c.Summary = g.summary
+	}
+	if g.autoReview {
+		d.link = w.architectureCardLink(g)
+		c.Title, c.Link = g.title, d.link
+		c.Lines = []vm.CardLine{{Text: autoArchitectureReviewLine, Tone: vm.ToneMuted}}
+		c.Actions = []vm.Key{{Key: "a", Label: "open Architecture in the Web Board"}, {Key: "c", Label: "copy Board link"}}
+		d.card = c
+		return d
 	}
 	// Offer a Board link only when this card's own review is live.
 	d.link = w.architectureCardLink(g)

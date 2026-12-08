@@ -31,6 +31,7 @@ type gateContract struct {
 	Digest    string
 	Purpose   string
 	Submitted time.Time
+	Launch    string
 }
 
 // ownerGate is one decision the Marshal waits for the owner to make.
@@ -39,6 +40,7 @@ type ownerGate struct {
 	// plan is a new gate.
 	key            string
 	contractDigest string
+	autoReview     bool
 	// kind is "architecture" or "plan".
 	kind string
 	// title is the entry's first line after its kind; summary follows it.
@@ -249,7 +251,13 @@ func (w *Workspace) refreshGates(ctx context.Context) {
 	was := w.gates.contract
 	w.gates.contract = c
 	w.gates.mu.Unlock()
+	if c != nil && editionExtreme && !w.manualModeSeen.Load() && !w.planApprovalBeforeArchitecture() {
+		w.ensureArchitectureReview(ownerGate{kind: decisionArchitecture, contractDigest: c.Digest}, false)
+	}
 	if (was == nil) != (c == nil) || was != nil && c != nil && *was != *c {
+		if c != nil && editionExtreme && !w.manualModeSeen.Load() && !w.webBoardIsRemote() {
+			_, _ = w.webBoardServer()
+		}
 		w.requestRepaint()
 	}
 }
@@ -288,6 +296,10 @@ func (w *Workspace) ownerGates(p *MarshalPanel) []ownerGate {
 	w.gates.mu.Unlock()
 	var out []ownerGate
 	answering := w.archSnapshotNow().Status.Answering
+	auto := editionExtreme && !w.manualModeSeen.Load()
+	if auto && w.planApprovalBeforeArchitecture() {
+		contract, deferred = nil, nil
+	}
 	if c := contract; c != nil && !answering {
 		g := ownerGate{
 			key:            fmt.Sprintf("architecture:%s:%d:%s", c.ID, c.Revision, c.Digest),
@@ -297,6 +309,10 @@ func (w *Workspace) ownerGates(p *MarshalPanel) []ownerGate {
 			summary:        firstLine(c.Purpose),
 			reply:          "",
 			details:        'y',
+		}
+		if auto {
+			g.autoReview = true
+			g.title = fmt.Sprintf("Review and Accept revision %d", c.Revision)
 		}
 		if refused != "" && (refused == c.ID || refused == refusedArchKey(c.ID, c.Revision)) {
 			g.warning = selfAcceptRefusedNote
@@ -466,4 +482,14 @@ func (w *Workspace) manualArchitectureGate() (key, summary string, ok bool) {
 		summary = "the architecture you ordered"
 	}
 	return fmt.Sprintf("architecture:manual:%s:%d:%p", goal.ID, goal.Revision, s), summary, true
+}
+
+// An Auto plan approval comes before the architecture decision for delivery.
+func (w *Workspace) planApprovalBeforeArchitecture() bool {
+	for _, item := range w.boardInbox() {
+		if item.Request.Kind == "marshal-command" && (item.Request.Object == "/marshal approve" || item.Request.Object == "/marshal amend approve") {
+			return true
+		}
+	}
+	return false
 }

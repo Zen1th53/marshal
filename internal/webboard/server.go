@@ -270,6 +270,17 @@ func (s *Server) Link() (string, error) {
 	return "http://" + s.addr + "/?t=" + link, nil
 }
 
+// LinkUnspent lets a terminal card replace a displayed link after use.
+func (s *Server) LinkUnspent(raw string) bool {
+	secret, ok := strings.CutPrefix(raw, "http://"+s.addr+"/?t=")
+	if !ok {
+		return false
+	}
+	s.tokenMu.Lock()
+	defer s.tokenMu.Unlock()
+	return s.links[secret] || s.demo && equalSecret(secret, s.token)
+}
+
 // bearer is the request's "Authorization: Bearer <value>", "" for none.
 func bearer(q *http.Request) string {
 	v, _ := strings.CutPrefix(q.Header.Get("Authorization"), "Bearer ")

@@ -30,11 +30,17 @@ func TestArchitectureCardOffersBrowserReviewAndShowsTheLink(t *testing.T) {
 		t.Fatalf("a desktop card hides the link: %+v", d)
 	}
 	assertArchitectureBoardTarget(t, d.Link, fixtureArchitectureLink)
-	if got := keyNames(d.Actions); !slices.Equal(got, []string{"a open in browser", "c copy link", "k comment"}) {
+	actions := []string{"a open in browser", "c copy link", "k comment"}
+	instruction := "Open the review in your browser to accept the architecture."
+	if editionExtreme {
+		actions = []string{"a open Architecture in the Web Board", "c copy Board link"}
+		instruction = autoArchitectureReviewLine
+	}
+	if got := keyNames(d.Actions); !slices.Equal(got, actions) {
 		t.Fatalf("actions %q", got)
 	}
 	lines := strings.Join(decisionPaneLinesFor(*d, false, archReviewState{}), "\n")
-	for _, want := range []string{"Review link: " + d.Link, "Open the review in your browser to accept the architecture."} {
+	for _, want := range []string{"Review link: " + d.Link, instruction} {
 		if !strings.Contains(lines, want) {
 			t.Fatalf("pane misses %q:\n%s", want, lines)
 		}
@@ -55,12 +61,16 @@ func TestArchitectureCardEnterTwiceLeavesReviewPending(t *testing.T) {
 	if !dvKey(w, 'o') || w.boardUI.decisionFocus != focusDecision {
 		t.Fatal("o did not focus the architecture card")
 	}
+	instruction := "in the browser"
+	if editionExtreme {
+		instruction = autoArchitectureReviewLine
+	}
 	at := time.Now()
 	for _, when := range []time.Time{at, at.Add(2 * confirmPause)} {
 		ev := KeyEvent{Type: KeyEnter, At: when}
 		w.countKey(ev)
 		w.handleBoardKey(ev)
-		if w.v2PlanArmed() != "" || !strings.Contains(dvOutput(w), "in the browser") {
+		if w.v2PlanArmed() != "" || !strings.Contains(dvOutput(w), instruction) {
 			t.Fatalf("Enter armed %q, answer %q", w.v2PlanArmed(), dvOutput(w))
 		}
 	}

@@ -362,7 +362,9 @@ func decisionPaneLinesFor(d vm.Decision, confirming bool, review archReviewState
 		case review.contract && !review.ready:
 			out = append(out, "The review is being prepared.")
 		}
-		out = append(out, "Open the review in your browser to accept the architecture.")
+		if !strings.HasPrefix(d.Title, "Review and Accept revision ") {
+			out = append(out, "Open the review in your browser to accept the architecture.")
+		}
 	}
 	if confirming {
 		out = append(out, "", "A confirmation is open: Enter confirms, Esc cancels.")

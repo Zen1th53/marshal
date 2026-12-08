@@ -96,9 +96,14 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
     vm.runInContext(script.slice(from, to), context);
   }
   context.applyRoute(false);
+  const states = [];
+  let workspaceReads = 0;
+  context.kv = (_, name, value) => { if (name === 'State') states.push(value); };
+  context.awLoad = () => { workspaceReads++; };
   const tick = () => new Promise(resolve => setImmediate(resolve));
   return {
-    location, requests, notices, replacements, removed, decoded,
+    location, requests, notices, replacements, removed, decoded, states,
+    get workspaceReads() { return workspaceReads; },
     runTimers() { for (const [id, fn] of [...timers]) { timers.delete(id); fn(); } },
     offline: node('offline'), live: node('t-live'),
     panel: node('ar-review'), note: node('ar-review-note'), loading: node('ar-review-loading'), frames,
@@ -120,8 +125,8 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
     async fail() { requests.shift().reject(new Error('disconnected')); await tick(); },
     async loseAuth() { await context.boardFetch('/api/board', { headers: context.auth() }); },
     navigate(hash) { context.location.hash = hash; context.applyRoute(false); },
-    render(review, decision, chatAsked) {
-      context.frame = { review, decision, top: {}, nowLine: { chatAsked, architecturePending: !!review && !review.readOnly }, plan: { stages: [] }, ready: { checks: [] }, requests: [] };
+    render(review, decision, chatAsked, stages = []) {
+      context.frame = { review, decision, top: {}, nowLine: { chatAsked, architecturePending: !!review && !review.readOnly }, plan: { stages }, ready: { checks: [] }, requests: [] };
       if (decision) context.frame.act = { tokens: { 'choice:architecture.open/': 'choice-token' } };
       context.render(context.frame);
     },
@@ -366,4 +371,18 @@ test('one transient review lookup failure recovers on a quiet Board without a re
   await new Promise(resolve => setImmediate(resolve));
   await p.answer(ok(first));
   assert.equal(p.iframe.attrs.get('src'), address + '&layout=roomy');
+});
+
+test('drafting and accepting revision 2 do not reload the accepted workspace', () => {
+  const p = page({ hash: '#architecture' });
+  p.render(undefined, undefined, false, [{ name: 'arch', state: 'current', note: 'Drafting revision 2' }]);
+  assert.equal(p.states.at(-1), 'Drafting revision 2');
+  assert.equal(p.acts.firstChild, undefined);
+  const decision = { kind: 'architecture', title: 'Review and Accept revision 2', choices: [{ id: 'architecture.open' }], nodes: [] };
+  p.render(undefined, decision);
+  const reads = p.workspaceReads;
+  for (const summary of ['Five parts', 'Five parts with two edges']) p.render(undefined, { ...decision, summary });
+  assert.equal(p.workspaceReads, reads);
+  assert.equal(p.states.at(-1), 'Review and Accept revision 2');
+  assert.equal(p.acts.firstChild.label, 'Show the review here');
 });

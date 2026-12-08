@@ -139,7 +139,8 @@ const (
 
 func assertBrowserOnlyArchitecture(t *testing.T, pane string) {
 	t.Helper()
-	if strings.Contains(pane, "Enter:") || !strings.Contains(pane, "Open the review in your browser to accept the architecture.") {
+	if strings.Contains(pane, "Enter:") || !(strings.Contains(pane, "Open the review in your browser to accept the architecture.") ||
+		strings.Contains(pane, autoArchitectureReviewLine)) {
 		t.Fatalf("architecture card must direct acceptance to the browser:\n%s", pane)
 	}
 }
@@ -156,14 +157,18 @@ func TestArchitectureCardPreparesItsReviewWithoutReopening(t *testing.T) {
 			w.boardUI.decisionFocus, w.boardUI.decisionKey, w.boardUI.decisionRev = focusDecision, "", "architecture:wordcount-architecture:1:sha256:rev1"
 			pane := f.wait(t, "the start of the review", func(string) bool { started := f.starts(); return len(started) == 1 })
 			assertBrowserOnlyArchitecture(t, pane)
-			if !strings.Contains(pane, panePreparing) || !strings.Contains(pane, "Review link: the review is being prepared") {
+			link := "Review link: the review is being prepared"
+			if mode == "auto" {
+				link = paneReady
+			}
+			if !strings.Contains(pane, panePreparing) || !strings.Contains(pane, link) {
 				t.Fatalf("the card does not say its review is being prepared:\n%s", pane)
 			}
 			// Enter while it is being prepared accepts nothing and says why.
 			ev := KeyEvent{Type: KeyEnter, At: time.Now()}
 			w.countKey(ev)
 			w.handleBoardKey(ev)
-			if w.v2PlanArmed() != "" || !strings.Contains(dvOutput(w), "in the browser") {
+			if w.v2PlanArmed() != "" || !(strings.Contains(dvOutput(w), "in the browser") || strings.Contains(dvOutput(w), "select Accept")) {
 				t.Fatalf("Enter before the review was ready: armed %q, answer %q", w.v2PlanArmed(), dvOutput(w))
 			}
 			if w.boardUI.decisionFocus != focusDecision {
@@ -171,7 +176,7 @@ func TestArchitectureCardPreparesItsReviewWithoutReopening(t *testing.T) {
 			}
 			close(hold)
 			// The same open card changes by itself.
-			pane = f.wait(t, "the ready card", func(p string) bool { return strings.Contains(p, paneReady) })
+			pane = f.wait(t, "the ready card", func(p string) bool { return strings.Contains(p, paneReady) && !strings.Contains(p, panePreparing) })
 			assertBrowserOnlyArchitecture(t, pane)
 			if !strings.Contains(pane, "#architecture") || strings.Contains(pane, "token=") {
 				t.Fatalf("the ready card:\n%s", pane)
@@ -194,7 +199,7 @@ func TestArchitectureRevisionLinksToItsOwnReview(t *testing.T) {
 			if !dvKey(w, 'o') || w.boardUI.decisionFocus != focusDecision {
 				t.Fatalf("o did not open the architecture card: %q", dvOutput(w))
 			}
-			f.wait(t, "the ready card of revision 1", func(p string) bool { return strings.Contains(p, paneReady) })
+			f.wait(t, "the ready card of revision 1", func(p string) bool { return strings.Contains(p, paneReady) && !strings.Contains(p, panePreparing) })
 			firstLink := w.architectureCardLink(w.ownerGates(nil)[0])
 
 			w.closeDecisionFocus()
@@ -209,16 +214,16 @@ func TestArchitectureRevisionLinksToItsOwnReview(t *testing.T) {
 			// The Marshal submits revision 2 while that review is still open.
 			f.submit(t, 2, "sha256:rev2")
 			d, ok := w.v2DecisionNow(time.Now())
-			if !ok || d.kind != decisionArchitecture || !strings.Contains(d.card.Title, "rev 2") {
+			if !ok || d.kind != decisionArchitecture || !(strings.Contains(d.card.Title, "rev 2") || strings.Contains(d.card.Title, "revision 2")) {
 				t.Fatalf("no card for revision 2: %+v", d.card)
 			}
-			if d.link != "" || d.card.Link != "" {
+			if d.card.Link == firstLink || mode == "manual" && d.card.Link != "" {
 				t.Fatalf("the card of revision 2 shows the link of another review: %q", d.card.Link)
 			}
 			if !dvKey(w, 'o') || w.boardUI.decisionFocus != focusDecision {
 				t.Fatalf("o did not open the card of revision 2: %q", dvOutput(w))
 			}
-			pane := f.wait(t, "the ready card of revision 2", func(p string) bool { return strings.Contains(p, paneReady) })
+			pane := f.wait(t, "the ready card of revision 2", func(p string) bool { return strings.Contains(p, paneReady) && !strings.Contains(p, panePreparing) })
 			assertBrowserOnlyArchitecture(t, pane)
 			if !strings.Contains(pane, "#architecture") || strings.Contains(pane, "token=") || strings.Contains(pane, firstLink) {
 				t.Fatalf("the card of revision 2 is not on its own review:\n%s", pane)
@@ -243,17 +248,20 @@ func TestArchitectureCardSaysWhyItsReviewIsNotReadyAndTriesAgain(t *testing.T) {
 	f := newReviewFixture(t, false)
 	w := f.w
 	f.fail = errors.New("the Marshal chat is not running")
+	firstTry := make(chan struct{})
+	f.hold = firstTry
 	f.submit(t, 1, "sha256:rev1")
 	if !dvKey(w, 'o') {
 		t.Fatalf("o did not open the architecture card: %q", dvOutput(w))
 	}
+	close(firstTry)
 	saw := false
 	pane := f.wait(t, "the ready card after a failed try", func(p string) bool {
 		if strings.Contains(p, "The review could not be prepared: the Marshal chat is not running.") {
 			saw = true
 			assertBrowserOnlyArchitecture(t, p)
 		}
-		return strings.Contains(p, paneReady)
+		return strings.Contains(p, paneReady) && w.architectureGateLink(w.ownerGates(nil)[0]) != ""
 	})
 	assertBrowserOnlyArchitecture(t, pane)
 	if !saw {

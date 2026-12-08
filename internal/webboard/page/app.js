@@ -1826,7 +1826,11 @@
     var review = f.architecture;
     var accepted = teamCapabilities(f).find(function (c) { return c.op === "team/architecture.open"; });
     var revision = accepted ? [accepted.revision, accepted.attemptId] : null;
-    if (changed("arch-workspace", [f.top.project, revision, review && review.accepted ? review.revision : null]) || !awShown) awLoad();
+    // Proposals do not invalidate a read of the accepted workspace.
+    var projectChanged = changed("arch-workspace-project", f.top.project);
+    var capabilityChanged = changed("arch-workspace-capability", revision);
+    var acceptedChanged = review && review.accepted && changed("arch-workspace-accepted", [f.top.project, review.revision]);
+    if (!awShown || projectChanged || ((capabilityChanged || acceptedChanged) && !$("aw-revision").value)) awLoad();
     awShown = true;
     var rev = review && review.revision;
     if (d && !review) {
@@ -1834,15 +1838,20 @@
       if (m) rev = m[1];
     }
     if (!rev && accepted && !d) rev = accepted.revision;
+    var arch = f.plan.stages.find(function (s) { return s.name === "arch"; });
+    var progress = arch && /^(Drafting|Applying the Accept for) revision \d+/.test(arch.note || "") ? arch.note : "";
+    if (!rev && progress) rev = /revision (\d+)/.exec(progress)[1];
     var pendingReq = f.requests.filter(function (r) { return r.answer === "pending"; }).length;
     var openChoice = d && (d.choices || []).find(function (c) { return c.id === "architecture.open"; });
     var canOpen = !!(openChoice && f.act && f.act.tokens["choice:architecture.open/" + (openChoice.value || "")]);
     var hasReview = !!(f.review || arvHanded);
     var showOpen = canOpen && !hasReview;
-    if (!changed("arch", [d, review, rev, !!accepted, pendingReq, showOpen, pending, f.screen, f.review, hasReview])) return;
+    if (!changed("arch", [d, review, rev, progress, !!accepted, pendingReq, showOpen, pending, f.screen, f.review, hasReview])) return;
     var dl = clear($("ar-facts"));
     kv(dl, "Revision", rev ? "revision " + rev : "—");
-    var status = review && review.ownerAccepted ? "Accepted by you. Applying the project contract." :
+    var status = d && /^Review and Accept revision \d+/.test(d.title || "") ? d.title :
+      review && review.ownerAccepted ? (progress || "Accepted by you. Applying the project contract.") :
+      progress && !d ? progress :
       review && review.accepted ? "Accepted" :
       d || review ? "Proposed. Waiting for your Accept." :
       accepted ? "Accepted" : "No architecture review yet";

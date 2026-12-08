@@ -82,7 +82,7 @@ func (w *Workspace) startManualContractReview(ctx context.Context, rt *app.Runti
 	if pending == nil || pending.Digest != digest {
 		return nil, model.ErrConflict
 	}
-	session, _, err := rt.StartArchitectureReviewFromContract(ctx, "", w.sessionID, w.proposalLaunchID(), w.architectureReviewHooks())
+	session, _, err := rt.StartArchitectureReviewFromContract(ctx, "", w.sessionID, pending.Launch, w.architectureReviewHooks())
 	if err == nil && (session == nil || session.SourceContractDigest != digest) {
 		if session != nil {
 			_ = session.Close()
@@ -96,7 +96,7 @@ func (w *Workspace) architectureSessionCurrent(ctx context.Context, session *app
 	if session.SourceContractDigest == "" {
 		return true, nil
 	}
-	pending, found, err := w.store.ReadPendingProjectContract(ctx, w.runtime.ProjectContractBinding(), w.proposalLaunchID())
+	pending, found, err := w.pendingReviewContract(ctx, w.runtime)
 	if err != nil {
 		return false, err
 	}
@@ -162,28 +162,38 @@ func (w *Workspace) beforeBrowserAccept() func(context.Context, json.RawMessage)
 		if err := json.Unmarshal(state, &sel); err != nil {
 			return errors.New("The Marshal's project summary is not ready yet. Try again in a moment.")
 		}
-		session, err := w.boundMarshalArchitectureBinding()
-		if err != nil {
-			return err
-		}
-		// A page built from a pending contract accepts exactly that contract.
 		src := sel.Architecture.Source
+		ref := fmt.Sprintf("browser:%x", sha256.Sum256([]byte(fmt.Sprintf("%s\x00%d\x00%s\x00%d", sel.ID, sel.Revision, sel.Digest, time.Now().UnixNano()))))
+		var binding app.OperatorInstructionBinding
 		if src != nil {
 			c, err := w.readPendingContract(ctx)
 			if err != nil {
 				return errors.New("The Marshal's project summary is not ready yet. Try again in a moment.")
 			}
-			if c != nil && (c.ID != src.ID || c.Revision != src.Revision || c.Digest != src.Digest) {
+			if c == nil || c.ID != src.ID || c.Revision != src.Revision || c.Digest != src.Digest {
 				return browserContractChanged
 			}
-		}
-		ref := fmt.Sprintf("browser:%x", sha256.Sum256([]byte(fmt.Sprintf("%s\x00%d\x00%s\x00%d", sel.ID, sel.Revision, sel.Digest, time.Now().UnixNano()))))
-		binding, _, err := w.recordProjectContractInstruction(ctx, session, ref, store.BrowserAcceptanceInstruction, time.Now().UTC())
-		if err != nil {
-			return errors.New("The Marshal's project summary is not ready yet. Try again in a moment.")
-		}
-		if src != nil && binding.Ref != "" && (binding.ID != src.ID || binding.Revision != src.Revision || binding.Digest != src.Digest) {
-			return browserContractChanged
+			session := w.sessionID
+			if c.Launch != app.SyncLaunch && c.Launch != app.StructureLaunch {
+				session, err = w.boundMarshalArchitectureBinding()
+				if err != nil {
+					return err
+				}
+			}
+			i, err := w.store.RecordProjectContractBrowserAcceptance(ctx, w.runtime.ProjectContractBinding(), session, c.Launch, ref, c.Digest, time.Now().UTC())
+			if err != nil {
+				return err
+			}
+			binding = app.OperatorInstructionBinding{Kind: "project-contract", Ref: i.Ref, ID: i.ContractID, Revision: i.Revision, Digest: i.ContractDigest}
+		} else {
+			session, err := w.boundMarshalArchitectureBinding()
+			if err != nil {
+				return err
+			}
+			binding, _, err = w.recordProjectContractInstruction(ctx, session, ref, store.BrowserAcceptanceInstruction, time.Now().UTC())
+			if err != nil {
+				return errors.New("The Marshal's project summary is not ready yet. Try again in a moment.")
+			}
 		}
 		if binding.Ref != "" {
 			w.browserContractMu.Lock()
