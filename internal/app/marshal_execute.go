@@ -337,7 +337,7 @@ func (s *MarshalService) Execute(ctx context.Context, runID string, brief Marsha
 				round--
 				continue
 			}
-			finished, err := s.finish(ctx, runID, current)
+			finished, err := s.finish(ctx, runID, current, observe)
 			var architecture *architectureDeliveryWait
 			if !errors.As(err, &architecture) {
 				return finished, err
@@ -888,7 +888,7 @@ func (s *MarshalService) waitHeldTasks(ctx context.Context, runID string, run ma
 
 // finish verifies the integrated result and, when the user granted a
 // standing close authorization, closes the run.
-func (s *MarshalService) finish(ctx context.Context, runID string, current func() (marshal.Run, error)) (marshal.Run, error) {
+func (s *MarshalService) finish(ctx context.Context, runID string, current func() (marshal.Run, error), observe MarshalObserver) (marshal.Run, error) {
 	// A run that will close on its own first checks that the delivery can
 	// land: a retry while the checkout is still in the way does not verify
 	// the same result again.
@@ -914,7 +914,7 @@ func (s *MarshalService) finish(ctx context.Context, runID string, current func(
 		// gate. A run made on this runtime has nothing a separate pass would
 		// add, so it verifies once, in the close.
 		if run.Compatibility != nil && run.Compatibility.Disposition == "current" {
-			return s.verifyAndClose(ctx, runID, run, current)
+			return s.verifyAndClose(ctx, runID, run, current, observe)
 		}
 	}
 	// Deferred architecture is bound when the owner or standing authority
@@ -926,7 +926,7 @@ func (s *MarshalService) finish(ctx context.Context, runID string, current func(
 		}
 		if p.DefersArchitecture() {
 			if run.Settings.AcceptanceMode == marshal.AcceptMarshal && run.ValidCloseAuthorization() {
-				return s.verifyAndClose(ctx, runID, run, current)
+				return s.verifyAndClose(ctx, runID, run, current, observe)
 			}
 			return run, nil
 		}
@@ -940,7 +940,7 @@ func (s *MarshalService) finish(ctx context.Context, runID string, current func(
 		return run, err
 	}
 	if run.Settings.AcceptanceMode == marshal.AcceptMarshal && run.ValidCloseAuthorization() {
-		if err := s.Close(ctx, runID); err != nil {
+		if err := s.retryAfterOwnerAccept(ctx, runID, observe, func() error { return s.Close(ctx, runID) }); err != nil {
 			return run, err
 		}
 		return current()
@@ -955,7 +955,7 @@ func (s *MarshalService) finish(ctx context.Context, runID string, current func(
 // separate VerifyMerged did: usage is charged and a budget that needs the
 // person stops before any verification; a result that does not pass, or a
 // verification that cannot run, leaves the same resumable pause.
-func (s *MarshalService) verifyAndClose(ctx context.Context, runID string, run marshal.Run, current func() (marshal.Run, error)) (marshal.Run, error) {
+func (s *MarshalService) verifyAndClose(ctx context.Context, runID string, run marshal.Run, current func() (marshal.Run, error), observe MarshalObserver) (marshal.Run, error) {
 	// The charge is unmeasured usage, so whether it stops the run does not
 	// depend on the verification's outcome.
 	budget, err := s.Charge(ctx, runID, "", "verification", unknownMarshalCharge())
@@ -974,7 +974,7 @@ func (s *MarshalService) verifyAndClose(ctx context.Context, runID string, run m
 		return after, err
 	}
 	s.codeEvidenceVerify(ctx, runID, run, head)
-	err = s.closeRun(ctx, runID)
+	err = s.retryAfterOwnerAccept(ctx, runID, observe, func() error { return s.closeRun(ctx, runID) })
 	var stage *closeVerificationError
 	if errors.As(err, &stage) {
 		if stage.result != "" {

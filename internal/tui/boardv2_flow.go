@@ -997,6 +997,10 @@ func flowTasks(in flowIn) []vm.Task {
 			if b.Run.Driving && slices.Contains(b.Run.Checking, t.ID) && !b.Live(t.ID) {
 				// Its worker has finished: the Marshal checks the result.
 				row.Note = "worker done, checking the result"
+			} else if !b.Run.Driving && !b.Live(t.ID) && !b.Run.UserPaused {
+				// The worker is gone and nothing drives the run (a restart):
+				// it is not building, it restarts when the run continues.
+				row.State, row.Note = "waiting", "interrupted · restarting"
 			}
 		case boardmodel.TaskRework:
 			row.State, row.Note = "waiting", fmt.Sprintf("rework %d queued", max(1, t.Returns))

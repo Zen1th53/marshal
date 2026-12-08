@@ -102,3 +102,54 @@ func TestAutoPolishReviewContinuesAfterOwnerAccept(t *testing.T) {
 		})
 	}
 }
+
+// The final check restarts once on the fresh context when the owner's own
+// architecture Accept is the only change; without an Accept it still stops.
+func TestAutoFinalCheckRestartsAfterOwnerAccept(t *testing.T) {
+	for _, accept := range []bool{true, false} {
+		name := "unaccepted"
+		if accept {
+			name = "accepted"
+		}
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			r, _, _ := canonicalNativeBridgeFixture(t, true)
+			writeRepoFile(t, r.ProjectRoot(), "app.js", "export const app = 1;\n")
+			gitTest(t, r.ProjectRoot(), "add", "app.js")
+			gitTest(t, r.ProjectRoot(), "commit", "-m", "Initial source")
+			if _, err := r.RegisterProjectStructureDraft(ctx); err != nil {
+				t.Fatal(err)
+			}
+			s, _ := marshalUserCloseFixture(t, 1)
+			if _, err := s.StartPlanning(ctx, "run", "write file", marshal.Budget{}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.Approve(ctx, "run"); err != nil {
+				t.Fatal(err)
+			}
+			s.runtime = r
+			changed := projectcontext.Changed("final check context")
+			calls, continuing := 0, false
+			err := s.retryAfterOwnerAccept(ctx, "run", func(run marshal.Run) {
+				if run.ArchitectureProgress == marshal.ArchitectureContinuing {
+					continuing = true
+				}
+			}, func() error {
+				calls++
+				if calls == 1 {
+					if accept {
+						acceptAutoArchitecture(t, r, StructureLaunch, "browser:auto-final")
+					}
+					return changed
+				}
+				return nil
+			})
+			if accept && (err != nil || calls != 2 || !continuing) {
+				t.Fatalf("accepted: calls=%d continuing=%t err=%v", calls, continuing, err)
+			}
+			if !accept && (!errors.Is(err, changed) || calls != 1 || continuing) {
+				t.Fatalf("unaccepted: calls=%d continuing=%t err=%v", calls, continuing, err)
+			}
+		})
+	}
+}

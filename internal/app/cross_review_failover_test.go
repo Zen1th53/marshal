@@ -146,3 +146,42 @@ func TestCrossReviewReturnVerdictIsNotOverridden(t *testing.T) {
 		t.Fatalf("review=%v provider=%q ran=%v err=%v", review.Verdict, provider, ran, err)
 	}
 }
+
+// A provider out of credits is not chosen again for the next review of the
+// run: the review then runs in a fresh session of the worker's own provider
+// (never without a review), and the pause says what the owner can do.
+func TestCrossReviewDoesNotRetryAProviderOutOfCredits(t *testing.T) {
+	if !providerLimitFallback {
+		t.Skip("review failover is a private-edition behaviour")
+	}
+	providerHealth.Reset()
+	t.Cleanup(providerHealth.Reset)
+	r, s := crossReviewFixture(t, "claude", "codex")
+	_, _, ran, err := runCrossReview(t, r, s, "claude", func(p string) (marshal.Review, error) {
+		return marshal.Review{}, errors.New("Marshal model turn: exit status 1: Your workspace is out of credits")
+	})
+	if err == nil || !slices.Equal(ran, []string{"codex"}) {
+		t.Fatalf("first review ran=%v err=%v", ran, err)
+	}
+	review, provider, ran, err := runCrossReview(t, r, s, "claude", func(p string) (marshal.Review, error) {
+		return marshal.Review{Verdict: marshal.VerdictAccept}, nil
+	})
+	if err != nil || provider != "claude" || !slices.Equal(ran, []string{"claude"}) || review.Verdict != marshal.VerdictAccept {
+		t.Fatalf("second review provider=%q ran=%v err=%v", provider, ran, err)
+	}
+}
+
+func TestCrossReviewPauseNamesTheOwnersOptions(t *testing.T) {
+	_, s := crossReviewFixture(t, "claude", "codex")
+	run := marshal.Run{Settings: marshal.DefaultSettings()}
+	if err := run.Settings.SetProviderEnabled("codex", false); err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(crossReviewResolutions(run, errors.New("Your workspace is out of credits")), "\n")
+	_ = s
+	for _, want := range []string{"press y", "codex-enabled on", "setting cross-review", "/marshal settings cross-review off", "approve"} {
+		if !strings.Contains(strings.ToLower(got), strings.ToLower(want)) {
+			t.Fatalf("resolutions lack %q:\n%s", want, got)
+		}
+	}
+}

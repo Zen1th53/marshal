@@ -15,10 +15,17 @@ import (
 // flight. Retry the hand-in once with fresh admission, only when the exact
 // proposal that was pending or applying before the review becomes active.
 func (s *MarshalService) reviewAutomatically(ctx context.Context, runID, taskID string, charge marshal.Charge, observe MarshalObserver) error {
-	review := func() error {
+	return s.retryAfterOwnerAccept(ctx, runID, observe, func() error {
 		_, err := s.Review(ctx, runID, taskID, charge)
 		return err
-	}
+	})
+}
+
+// retryAfterOwnerAccept runs step (a review, or the final check) and, when
+// its only failure is the project context changing under it because the owner
+// accepted the architecture revision Marshal was waiting for, runs it once
+// more on the fresh context. Any other context change stops as before.
+func (s *MarshalService) retryAfterOwnerAccept(ctx context.Context, runID string, observe MarshalObserver, review func() error) error {
 	if s.runtime == nil || s.runtime.store == nil {
 		return review()
 	}
