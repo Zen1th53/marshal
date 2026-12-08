@@ -3,7 +3,6 @@ package protocol
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -93,14 +92,6 @@ type Principal struct {
 	ID           string   `json:"id"`
 	Role         Role     `json:"role"`
 	Capabilities []string `json:"capabilities,omitempty"`
-}
-
-func CodeOf(err error) ErrorCode {
-	var typed *Error
-	if errors.As(err, &typed) {
-		return typed.Code
-	}
-	return CodeUnavailable
 }
 
 // ConstraintRef binds a handoff to an authoritative, versioned Goal constraint.
