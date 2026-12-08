@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -130,6 +131,12 @@ func TestManualChatProposalStagesAndOrders(t *testing.T) {
 	if r.State != "applied" || !strings.Contains(r.Reason, "added to a new run and a worker is building it now") || !strings.Contains(r.Reason, "a review first is optional") ||
 		strings.Contains(r.Reason, "could not be checked") || strings.Contains(r.Reason, "RUN-") || strings.Contains(r.Reason, "exit_code") || strings.Contains(r.Reason, "then merge it") {
 		t.Fatalf("order receipt = %+v", r)
+	}
+	// The owner's Activity shows plain words, never the call written for the model.
+	for _, e := range w.boardV2().Activity {
+		if strings.Contains(fmt.Sprint(e), `"action":"stage"`) || strings.Contains(fmt.Sprint(e), "this chat by itself") {
+			t.Fatalf("Activity shows chat-only text: %v", e)
+		}
 	}
 	// The proposal journal settles with the receipt: left pending, a later
 	// recovery pass recorded the applied order as rejected.
@@ -568,5 +575,37 @@ func TestArmedArchitectureAcceptRefusesAReplacedReview(t *testing.T) {
 	other.session = &app.ArchitectureReviewSession{}
 	if err := w.acceptArchitectureSession(t.Context(), gate, &other); !errors.Is(err, architecturereview.ErrChangedSinceShown) {
 		t.Fatalf("accept on a replaced review: %v", err)
+	}
+}
+
+// The Activity line of a chat stage reply is plain words: no tool call
+// meant for the Marshal and none of the note written for it. Every reply
+// that leaves the build or stage running tells the Marshal the result does
+// not come to the chat by itself.
+func TestManualOwnerWordsAreNotProtocol(t *testing.T) {
+	replies := []string{
+		manualBuildStartedReply("order-1"),
+		"MARSHAL build of order-1 is still starting; its result appears in the Activity and on the Board." + manualChatOnlyNote,
+		"MARSHAL review started and still runs; its result appears in the Activity and on the Board." + manualChatOnlyNote,
+		"Order task order-1 (t) added to a new run and a worker is building it now. Nothing more is needed now. When the owner wants the work on his branch, merge it (" + manualStageCall("merge", "order-1") + ")." + manualChatOnlyNote,
+		"Do " + manualStageCall("build", "order-1") + " then " + manualStageCall("review", "order-1") + " then " + manualStageCall("merge", ""),
+	}
+	for _, r := range replies {
+		got := manualOwnerWords(r)
+		if strings.Contains(got, `{"action"`) || strings.Contains(got, "this chat by itself") {
+			t.Errorf("owner words = %q", got)
+		}
+		if strings.Contains(r, "worker's own words") != strings.Contains(r, manualChatOnlyNote) {
+			t.Errorf("reply has a partial note: %q", r)
+		}
+	}
+	if got := manualOwnerWords(manualBuildStartedReply("order-1")); !strings.Contains(got, "/marshal merge order-1") {
+		t.Errorf("owner words miss the typed command: %q", got)
+	}
+	if got := manualOwnerWords(manualStageCall("merge", "")); !strings.Contains(got, "type /marshal merge on the Board") {
+		t.Errorf("stage without task = %q", got)
+	}
+	if !strings.Contains(manualBuildStartedReply("order-1"), manualChatOnlyNote) {
+		t.Error("build reply lacks the chat-only note")
 	}
 }
