@@ -168,6 +168,9 @@ func (r *Runtime) ManualTasks(ctx context.Context, s *MarshalService, runID stri
 		if err != nil {
 			return "", run, err
 		}
+		if err := manualRunBranchCheck(ctx, s, existing, run); err != nil {
+			return "", run, err
+		}
 		run, err = s.saveManualTaskDraft(ctx, existing, run, revision, draft, "owner saved tasks")
 		return existing, run, err
 	}

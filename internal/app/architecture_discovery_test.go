@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/model"
@@ -55,8 +57,56 @@ func TestAE1SourceDiscoveryIsReadOnlyAndBounded(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := discoverArchitectureSource(t.Context(), root); !errors.Is(err, model.ErrPolicyDenied) {
-		t.Fatal("unbounded directory discovery permitted", err)
+	big, err := discoverArchitectureSource(t.Context(), root)
+	if err != nil || !big.Truncated || big.Note == "" || len(big.Entries) != 128 {
+		t.Fatalf("wide root must be truncated fairly, not refused: %d %v %q", len(big.Entries), err, big.Note)
+	}
+}
+
+func TestArchitectureDiscoverySkipsDependenciesAndIgnoredAndStaysFair(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := func(rel string) {
+		t.Helper()
+		path := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 0; i < 700; i++ {
+		write(fmt.Sprintf("node_modules/pkg%03d/index.js", i))
+	}
+	for i := 0; i < 700; i++ {
+		write(fmt.Sprintf("aaa_big/file%03d.go", i))
+	}
+	write("secrets/prod.pem")
+	write("zzz_src/main.go")
+	write("src/app.go")
+	write(".gitignore")
+	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("secrets/\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil {
+		t.Skipf("git unavailable: %v %s", err, out)
+	}
+	got, err := discoverArchitectureSource(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range got.Entries {
+		if strings.HasPrefix(e, "node_modules") || strings.HasPrefix(e, "secrets") {
+			t.Fatalf("dependency or ignored path listed: %s", e)
+		}
+	}
+	for _, want := range []string{"src/app.go", "zzz_src/main.go"} {
+		if !slices.Contains(got.Entries, want) {
+			t.Fatalf("%s missing; one folder starved the budget: %d entries", want, len(got.Entries))
+		}
 	}
 }
 

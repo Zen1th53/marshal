@@ -31,6 +31,38 @@ func AdoptProject(ctx context.Context, root string) error {
 	return err
 }
 
+// StateTrackedInGit reports whether the repository itself carries files under
+// the Marshal state folder: such state came with a clone, not from this user's
+// own work, and must not be adopted without a clear decision.
+func StateTrackedInGit(ctx context.Context, root string) bool {
+	cmd, err := hostgit.Command(ctx, root, "ls-files", "-z", "--", statepath.DirName)
+	if err != nil {
+		return false
+	}
+	out, err := cmd.Output()
+	return err == nil && len(bytes.TrimSpace(out)) > 0
+}
+
+// SetStateAside moves the Marshal state folder to a backup name beside it so a
+// fresh one can be created, and returns the backup's name.
+func SetStateAside(root string) (string, error) {
+	for i := 0; i < 100; i++ {
+		name := fmt.Sprintf("%s.foreign-backup", statepath.DirName)
+		if i > 0 {
+			name = fmt.Sprintf("%s-%d", name, i)
+		}
+		target := filepath.Join(root, name)
+		if _, err := os.Lstat(target); err == nil {
+			continue
+		}
+		if err := os.Rename(filepath.Join(root, statepath.DirName), target); err != nil {
+			return "", err
+		}
+		return name, nil
+	}
+	return "", fmt.Errorf("no free backup name for %s", statepath.DirName)
+}
+
 func adoptProjectState(ctx context.Context, layout project.Layout, database *store.Store, identity model.Project, copied bool) error {
 	binding, found := projectid.LoadBinding(layout.RuntimeDir)
 	if !found {

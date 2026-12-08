@@ -175,14 +175,8 @@ func (r *Runtime) ManualOrder(ctx context.Context, s *MarshalService, goalEnvelo
 		if err != nil {
 			return ManualOrderResult{}, err
 		}
-		if bound, ok := strings.CutPrefix(run.TargetRef, "refs/heads/"); ok && bound != "" {
-			ref, err := gitMarshal(ctx, s.Repository, "rev-parse", "--symbolic-full-name", "HEAD")
-			if err != nil {
-				return ManualOrderResult{}, fmt.Errorf("open run %s is bound to branch %s. Verify your checkout and switch to %s to add this order: %w", runID, bound, bound, err)
-			}
-			if ref != "HEAD" && ref != run.TargetRef {
-				return ManualOrderResult{}, fmt.Errorf("open run %s is bound to branch %s. Switch to %s to add this order", runID, bound, bound)
-			}
+		if err := manualRunBranchCheck(ctx, s, runID, run); err != nil {
+			return ManualOrderResult{}, err
 		}
 		current, revision = &run, rev
 	}
@@ -225,6 +219,26 @@ func (r *Runtime) ManualOrder(ctx context.Context, s *MarshalService, goalEnvelo
 	}
 	result.Revision = record.Revision
 	return result, nil
+}
+
+// manualRunBranchCheck refuses to join a run bound to a branch from another
+// branch or from a detached HEAD.
+func manualRunBranchCheck(ctx context.Context, s *MarshalService, runID string, run marshal.Run) error {
+	bound, ok := strings.CutPrefix(run.TargetRef, "refs/heads/")
+	if !ok || bound == "" {
+		return nil
+	}
+	ref, err := gitMarshal(ctx, s.Repository, "rev-parse", "--symbolic-full-name", "HEAD")
+	if err != nil {
+		return fmt.Errorf("open run %s is bound to branch %s. Verify your checkout and switch to %s to add this order: %w", runID, bound, bound, err)
+	}
+	if ref == "HEAD" {
+		return fmt.Errorf("open run %s is bound to branch %s, but your checkout is not on any branch. Switch to %s to add this order", runID, bound, bound)
+	}
+	if ref != run.TargetRef {
+		return fmt.Errorf("open run %s is bound to branch %s. Switch to %s to add this order", runID, bound, bound)
+	}
+	return nil
 }
 
 // saveManualTaskDraft applies additions and queued-task revisions while
