@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.6.9
+
+### Fixed
+
+- Codex could not start Marshal's tool server: Marshal answered Codex's first handshake request in the wrong shape. With Codex as the Marshal chat or as a worker, the Marshal tools were missing. Fixed, in every edition.
+- In Manual (the default edition), the Marshal chat can report what the worker and the reviewer said about a task, and which build each belongs to, instead of saying that no verdict exists.
+- A hand-in whose check did not pass is no longer announced as a failed task. The announcement says it was handed in, which check did not pass and with which exit code, and that the task is not complete yet.
+- In Manual, asking to build a task that is already built and not yet reviewed no longer starts a second build. Say "build <task> again" to build it again.
+- Auto and the governed edition are unchanged, apart from the handshake fix and the failed-check announcement, which apply to them too.
+
 ## 0.6.8
 
 ### Fixed

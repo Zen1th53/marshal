@@ -118,7 +118,7 @@ func (w *Workspace) monitorTaskState(ctx context.Context, a *activeTmuxAgent, h 
 // that waits for review, and the task completes only after review and merge.
 // The attempt keeps a later attempt's identical exit from being taken as a
 // repeat of an earlier one.
-func taskExitAnnouncement(taskID string, attempt int, approvalID string, waiting bool, err error, failed bool, authMessage string) (state, message string) {
+func taskExitAnnouncement(taskID string, attempt int, approvalID string, waiting bool, err error, failed bool, authMessage string, failedChecks []string) (state, message string) {
 	label := fmt.Sprintf("Task %s attempt %d", taskID, attempt)
 	switch {
 	case waiting:
@@ -129,6 +129,9 @@ func taskExitAnnouncement(taskID string, attempt int, approvalID string, waiting
 		return "failed", label + " failed: " + err.Error()
 	case failed:
 		return "failed", label + " failed."
+	}
+	if len(failedChecks) > 0 {
+		return "handed_in", label + " handed in; its check did not pass: " + strings.Join(failedChecks, ", ") + ". The task is not complete yet."
 	}
 	return "handed_in", label + " handed in; it waits for review and is not complete yet."
 }

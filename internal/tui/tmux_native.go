@@ -2525,13 +2525,7 @@ func (t *tmuxTaskDriver) Wait(ctx context.Context, h *driver.Handle) (marshal.Ha
 		root = t.w.runtime.ProjectRoot()
 	}
 
-	hasFailure := err != nil
-	for _, record := range handin.RuntimeObserved {
-		if record.ExitCode != 0 {
-			hasFailure = true
-			break
-		}
-	}
+	hasFailure, failedChecks := failedCheckExits(handin, err)
 	authFailed := false
 	if err != nil && detectProviderAuthFailure(worker, err.Error()) {
 		authFailed = true
@@ -2582,13 +2576,39 @@ func (t *tmuxTaskDriver) Wait(ctx context.Context, h *driver.Handle) (marshal.Ha
 		if authFailed {
 			authMessage = providerNotSignedInMessage(worker)
 		}
-		state, message := taskExitAnnouncement(taskID, app.TaskAttempt(h.Request().Task), approvalID, waiting, err, hasFailure, authMessage)
+		state, message := taskExitAnnouncement(taskID, app.TaskAttempt(h.Request().Task), approvalID, waiting, err, hasFailure, authMessage, failedChecks)
 		if alertErr := t.w.deliverEgressAlert(app.EgressAlert{RunID: h.Request().RunID, ParentRunID: h.Request().RunID, TaskID: taskID, Worker: worker, Kind: "task " + state, State: state, Message: message}); alertErr != nil {
 			err = errors.Join(err, alertErr)
 		}
 	}
 
 	return handin, err
+}
+
+// failedCheckExits separates a worker failure from a check that did not
+// pass. The records after the worker's own are one per approved check; a
+// non-zero check exit on a hand-in that has a result commit is reported by
+// name and exit code, not as a failed worker.
+func failedCheckExits(handin marshal.HandIn, err error) (failed bool, checks []string) {
+	failed = err != nil
+	checksFrom := len(handin.RuntimeObserved) - len(handin.CheckResults)
+	if checksFrom < 0 {
+		checksFrom = len(handin.RuntimeObserved)
+	}
+	for i, record := range handin.RuntimeObserved {
+		if record.ExitCode == 0 {
+			continue
+		}
+		if i >= checksFrom && err == nil && handin.ResultCommit != "" && record.Command == handin.CheckResults[i-checksFrom].Command {
+			checks = append(checks, fmt.Sprintf("%s (exit %d)", oneLine(RedactContent(record.Command, nil)), record.ExitCode))
+			continue
+		}
+		failed = true
+	}
+	if failed {
+		checks = nil
+	}
+	return failed, checks
 }
 
 func (t *tmuxTaskDriver) Cancel(h *driver.Handle) error {

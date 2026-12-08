@@ -166,6 +166,11 @@ func (w *Workspace) manualChatStage(stage, taskID, value string) (func(context.C
 		return nil, errors.New("unknown stage")
 	}
 	return func(ctx context.Context) (string, error) {
+		if stage == "build" && !strings.EqualFold(strings.TrimSpace(value), "again") {
+			if reply, ok := w.manualBuiltAlready(ctx, taskID); ok {
+				return reply, nil
+			}
+		}
 		if manualBuildStage(stage) {
 			m := w.marshalSession()
 			m.mu.Lock()
