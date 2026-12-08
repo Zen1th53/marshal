@@ -19,8 +19,9 @@
   var tokenKey = "marshal-board-session";
   var linkSecret = null, token = null;
   try { linkSecret = new URLSearchParams(location.search).get("t"); } catch (e) { linkSecret = null; }
+  var reviewHandoff = linkSecret && /^#architecture\/r=([A-Za-z0-9_-]+)$/.exec(location.hash);
   if (linkSecret) {
-    try { history.replaceState(null, "", "/" + location.hash); } catch (e) { /* keep going */ }
+    try { history.replaceState(null, "", "/" + (reviewHandoff ? "#architecture" : location.hash)); } catch (e) { /* keep going */ }
   } else {
     try { token = sessionStorage.getItem(tokenKey); } catch (e) { token = null; }
   }
@@ -40,6 +41,10 @@
         if (x.ok && x.d.session) {
           token = x.d.session;
           try { sessionStorage.setItem(tokenKey, token); } catch (e) { /* in memory only */ }
+          if (reviewHandoff) {
+            arvHanded = decodeReviewHandoff(reviewHandoff[1]);
+            reviewHandoff = null;
+          }
           next();
           return;
         }
@@ -586,7 +591,9 @@
     pill.title = you;
     pill.setAttribute("aria-label", "From you: " + you + (needs || asked ? " (needs you)" : ""));
     // A dot (with words for a screen reader) where the owner must act.
-    var dots = { home: !!(f.decision || f.paused) || asked, work: !!rt, team: f.ready.checks.some(function (c) { return c.mark !== "ok" && c.tag === "action"; }) };
+    var dots = { home: !!(f.decision || f.paused) || asked, work: !!rt,
+      architecture: !!(f.decision && f.decision.kind === "architecture" && !asked) || !!(f.review && !f.review.readOnly && !arvSeen.has(f.review.key)),
+      team: f.ready.checks.some(function (c) { return c.mark !== "ok" && c.tag === "action"; }) };
     ["home", "work", "architecture", "team", "activity"].forEach(function (s) {
       $("n-" + s).querySelector(".dot").hidden = !dots[s];
     });
@@ -1673,6 +1680,57 @@
   // A click outside every element and the popover clears the selection.
   document.addEventListener("click", function (event) {if (awPopup && awPopup.contains(event.target)) return; awClose(); awUnselect();});
 
+  // ---- Architecture review frame -----------------------------------------------
+  var reviewAddress = /^http:\/\/127\.0\.0\.1:\d{2,5}\/\?token=[0-9a-f]{64}$/;
+  var arvKey = "", arvAsking = null, arvSeen = new Set(), arvHanded = "";
+
+  function decodeReviewHandoff(encoded) {
+    try {
+      var url = atob(encoded.replace(/-/g, "+").replace(/_/g, "/"));
+      if (reviewAddress.test(url)) return url;
+    } catch (e) { /* malformed fragment */ }
+    return "";
+  }
+
+  function arvShow(url, note) {
+    var frameEl = $("ar-review-frame");
+    if (url) frameEl.setAttribute("src", url + "&layout=roomy"); else frameEl.removeAttribute("src");
+    show("ar-review", !!url);
+    setText("ar-review-note", note || "");
+  }
+
+  function renderReview(f) {
+    var r = f.review;
+    if (r) arvHanded = "";
+    var key = r ? r.key : arvHanded ? "handed" : "";
+    var looking = route.name === "architecture";
+    if (key && looking) arvSeen.add(key);
+    if (arvAsking && arvAsking.key !== key) arvAsking = null;
+    if (key === arvKey) return;
+    if (arvKey) {
+      arvKey = "";
+      arvShow("", "");
+      if (!key) feedback("ok", "The architecture review closed.");
+    }
+    if (!key || !looking || arvAsking) return;
+    if (key === "handed") {
+      arvKey = key;
+      arvShow(arvHanded, "Review, comment and accept here.");
+      return;
+    }
+    var request = { key: key };
+    arvAsking = request;
+    evGet("/api/architecture/review").then(function (x) {
+      // The Board may have announced a different review during the request.
+      if (arvAsking !== request || route.name !== "architecture") return;
+      if (!x.ok || !x.d || x.d.key !== key || typeof x.d.url !== "string" || !reviewAddress.test(x.d.url)) return;
+      arvKey = key;
+      arvShow(x.d.url, x.d.readOnly ? "The accepted architecture, read only." : "Review, comment and accept here.");
+    }).catch(function () { /* The next render can retry. */ }).finally(function () {
+      if (arvAsking === request) arvAsking = null;
+    });
+  }
+
   // ---- Architecture ------------------------------------------------------------
   function renderArchitecture(f) {
     if (route.name !== "architecture") { awShown = false; return; }
@@ -1689,23 +1747,23 @@
     var pendingReq = f.requests.filter(function (r) { return r.answer === "pending"; }).length;
     var openChoice = d && (d.choices || []).find(function (c) { return c.id === "architecture.open"; });
     var canOpen = !!(openChoice && f.act && f.act.tokens["choice:architecture.open/" + (openChoice.value || "")]);
-    if (!changed("arch", [d, arch, f.plan.accepted, pendingReq, canOpen, pending, f.screen])) return;
+    var hasReview = !!(f.review || arvHanded);
+    var showOpen = canOpen && !hasReview;
+    if (!changed("arch", [d, arch, f.plan.accepted, pendingReq, showOpen, pending, f.screen, f.review, hasReview])) return;
     var dl = clear($("ar-facts"));
     kv(dl, "Revision", rev || "no architecture yet");
-    var status = d ? "proposed: waiting for your Accept on the review page" :
+    var status = d ? "proposed: waiting for your Accept in the review below" :
       f.plan.accepted ? cap(f.plan.accepted) : arch && arch.state === "done" ? "accepted" : arch && arch.state === "current" ? "being drafted by the Marshal" : "not drafted yet";
     kv(dl, "State", status, d ? "tone-warn" : "");
     if (d) kv(dl, "Proposal", [d.summary, d.changedNote].filter(Boolean).join(" · "));
     kv(dl, "Open requests to the Marshal", String(pendingReq));
     var acts = clear($("ar-acts"));
-    if (canOpen) {
-      acts.appendChild(button("primary", "Open the architecture map", function () { decide(openChoice, null, "Open the architecture map"); }));
-      setText("ar-note", "The map opens on its own review page in a new tab; Accept happens only there, never on this page.");
-    } else {
-      setText("ar-note", d ? "The review page opens from the card on Home." :
-        "The architecture map opens from here while the Marshal proposes a revision. Accept happens only on its review page.");
+    if (showOpen) {
+      acts.appendChild(button("primary", "Show the review here", function () { decide(openChoice, null, "Show the review here"); }));
     }
-    if (changed("arch-open", canOpen)) awRevision();
+    setText("ar-note", hasReview ? "" : d ? "The review opens in this section. Accept happens in it." :
+      "When the Marshal proposes a revision, its review opens in this section.");
+    if (changed("arch-open", showOpen)) awRevision();
     var parts = d ? d.nodes : [];
     show("ar-parts", parts.length > 0);
     var ol = clear($("ar-nodes"));
@@ -2591,7 +2649,7 @@
   // Team actions: each button previews and confirms its bound request. A
   // provider's sign-in only opens the provider's own terminal window; no
   // credential is typed on this page.
-  var teamLabels = {"team/provider.verify": "Recheck", "team/provider.route-around": "Route its tasks around it", "team/provider.signin.start": "Open its sign-in window", "team/session.import.request": "Load an earlier session source", "team/architecture.open": "Open the accepted architecture map (read only)"};
+  var teamLabels = {"team/provider.verify": "Recheck", "team/provider.route-around": "Route its tasks around it", "team/provider.signin.start": "Open its sign-in window", "team/session.import.request": "Load an earlier session source", "team/architecture.open": "Show the accepted architecture map (read only)"};
   function teamPayload(c, value) {
     if (c.op === "team/telemetry.choose" || c.op === "team/crash-reports.choose" || c.op === "team/architecture.sync") return {value: value};
     return c.op.indexOf("team/provider.") === 0 ? {provider: c.target.id} : {};
@@ -2742,11 +2800,7 @@
       if (r.status === "applied") submittedComposer.clearDraft();
       submittedComposer = null;
     }
-    if (r.link && r.code === "manual-architecture-ready") {
-      var link = el("a", "", "Open architecture review");
-      link.href = r.link; link.target = "_blank"; link.rel = "noopener noreferrer";
-      clear($("run-confirm")).appendChild(link);
-    }
+    if (r.code === "manual-architecture-ready" && r.status === "applied") location.hash = "#architecture";
     if (route.name === "architecture" && r.status === "applied" && body && body.requestId === r.requestId &&
         (body.op.indexOf("architecture/") === 0 || body.op === "team/architecture.sync")) awLoad();
     if (body.target.kind === "memory") memAfterReceipt(r);
@@ -2784,7 +2838,7 @@
       "team/provider.verify": "Recheck " + id, "team/provider.route-around": "Move pending tasks away from " + id,
       "team/provider.signin.start": "Open the sign-in window for " + id,
       "team/session.import.request": "Request access to this earlier session",
-      "team/architecture.open": "Open the accepted architecture map",
+      "team/architecture.open": "Show the accepted architecture map",
       "team/architecture.sync": p.value === "allow" ? "Draft an architecture revision that allows the new dependencies" :
         "Draft an architecture revision for review",
       "team/telemetry.choose": p.value === "keep" ? "Keep usage counts on" : "Turn usage counts off",
@@ -2935,6 +2989,7 @@
     if (!f) return;
     if (route.name === "team" && !teamLimitsAsked) { teamLimitsAsked = true; refreshLimits(false); }
     if (!settingsRecovered) { settingsRecovered = true; recoverSetting(); }
+    renderReview(f);
     renderTop(f); renderHeaderLimits(f); renderCard(f); renderInbox(f); renderHome(f); renderWork(f); renderArchitecture(f); renderMemory(f);
     renderTeam(f); renderTeamActions(f); renderActivity(f); renderSettings(f); renderRunControls(f); renderManualPlanning(f);
     renderInterruptedReceipts();
@@ -2997,10 +3052,7 @@
         if (body.action === "decide" && body.choice === "requirements.edit") editing = null;
         var word = res.status === "sent" ? "Sent" : res.status === "queued" ? "Queued" : res.status === "started" ? "Started" : "Done";
         feedback("ok", !text ? word + "." : text.indexOf(word) === 0 ? text : word + ": " + text);
-        if (res.link) {
-          $("review").hidden = false;
-          $("review-link").href = res.link + (res.link.indexOf("?") >= 0 ? "&" : "?") + "layout=roomy";
-        }
+        if (body.action === "decide" && body.choice === "architecture.open") location.hash = "#architecture";
         return true;
       })
       .catch(function () { feedback("bad", "Not sent: the Board is not answering."); return false; })
@@ -3350,6 +3402,11 @@
     setInterval(tick, 1000);
     $("say-send").addEventListener("click", send);
     $("ev-load").addEventListener("click", evLoad);
+    $("ar-review-skip").onclick = function () {
+      var now = $("h-now");
+      now.focus({ preventScroll: true });
+      now.scrollIntoView({ block: "center" });
+    };
     $("say-text").addEventListener("keydown", function (e) {
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
     });

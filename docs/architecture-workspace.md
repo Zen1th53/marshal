@@ -228,9 +228,9 @@ same draft over the same files always compiles the same.
   refusal lists the differences so you can submit a revised architecture.
 - **Size.** A compiled architecture over the 64 KiB cap is refused with a
   message that asks for fewer, coarser parts.
-- **Labels.** The Board's architecture view and the review page mark what
-  Marshal read as **Extracted from code** and a model's words as **Stated by
-  a model**; a planned use is marked planned.
+- **Labels.** The NOW diagram and the review in the Web Board's Architecture
+  section mark what Marshal read as **Extracted from code** and a model's words
+  as **Stated by a model**. A planned use is marked planned.
 
 ### What the check notices after the code changes
 
@@ -316,8 +316,8 @@ lists did not allow is still left to you.
 
 When default Auto has integrated its tasks and is waiting for delivery,
 the Web Board offers a revision from the integrated commit. Accept the
-revision on its review page, then retry delivery from Home. Until then,
-the target branch stays at its approved base.
+revision in the Web Board's **Architecture** section, then retry delivery
+from Home. Until then, the target branch stays at its approved base.
 
 - `marshal architecture sync` prints what the revision would change.
   `--allow from:to` allows one new use (repeat it for more) and
@@ -329,8 +329,8 @@ the target branch stays at its approved base.
   code no longer uses, source no part owns, a part with no source left, a
   cited place that is gone, a new use, or a legacy architecture. With a new
   use the page offers **List the new uses** and **Allow them and review
-  generated revision**. The action only registers the revision; you read
-  it on the review page and Accept happens only there. Nothing is offered
+  generated revision**. The action registers the revision for you to review
+  and accept in the Web Board's **Architecture** section. Nothing is offered
   in the terminal Board, and nothing is forced in Manual or in Auto.
 
 ### The change check reads the whole tree when resolution can change

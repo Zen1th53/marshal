@@ -55,7 +55,7 @@ Choose Manual on Home (on a new project, `Shift+M` on the terminal Board; **Manu
 | --- | --- | --- |
 | Save the goal | `/goal create <outcome>` | **Save goal** |
 | Save requirements and design | `/marshal plan [<goal>]` | **Draft requirements and design** |
-| Open an architecture review | `/marshal architecture [<goal>]` | **Open architecture review** |
+| Open a review in the Web Board's Architecture section | `/marshal architecture [<goal>]` | **Open architecture review** |
 | Create the task graph | `/marshal tasks` | **Generate tasks** |
 | Import a published task graph | `/marshal tasks import` | **Import published tasks** |
 | Record plan approval or bind an existing approved plan | `/marshal approve` or `/marshal use-plan` | **Approve plan** or **Bind approved plan** |
@@ -174,9 +174,10 @@ shown as a note in the docked chat or left in the inbox for the provider's own
 terminal.
 In the docked chat a notice that arrives while your turn is running
 waits for that turn to end.
-The architecture review page shows replies and clarification questions. The
-provider's own terminal in Manual gets one turn per submission. In the docked
-chat and in Auto, Marshal sends one reminder if the first turn ends without a
+The review in the Web Board's **Architecture** section shows replies and
+clarification questions. The provider's own terminal in Manual gets one turn
+per submission. In the docked chat and in Auto, Marshal sends one reminder if
+the first turn ends without a
 reply. The owner can retry or withdraw an open request from the review or the terminal
 architecture card. In Manual, you can accept the current revision while a
 request is still open, including after a restart. The review keeps the request

@@ -64,8 +64,8 @@ Home shows the number of live workers on the TUI and the Web Board. The Work vie
 | `X` (Shift) | Stop the running Manual build, review or merge shown in the Run page’s Activity. The Web Board offers **Stop** in the task details. |
 | `w` | Open the Web Board in your browser. With no display, the answer shows its link (as `/marshal web` does). |
 | `s` | Say something to the Marshal: opens the composer; type and press `Enter`. |
-| `a` | Open the current architecture in your browser (also `/marshal architecture`). It never accepts one. |
-| `o` | Open the card that waits for you (a decision, the paused card, or the selected Inbox row); with no card it says so. On the **Accept architecture** card, `a` opens the review and `c` copies its link when available. |
+| `a` | Open the Web Board at **Architecture** (also `/marshal architecture`). It never accepts one. |
+| `o` | Open the card that waits for you (a decision, the paused card, or the selected Inbox row); with no card it says so. On the **Accept architecture** card, `a` opens the review and `c` copies a one-use Web Board link when available. |
 | `m` | Choose the Marshal's provider (`/model select <provider> <model>` chooses its model; see [Providers](providers.md#model-selection-and-configuration)). In the picker `↑`/`↓` (or `j`/`k`) and a digit move to a row and `Enter`, a moment later, chooses it; typing there chooses nothing and closes the picker. An explicit `/marshal model <provider>` choice also settles the startup picker. |
 | `e` | With the requirements waiting: edit a line (then its letter). |
 | `r`, `i`, `c` | Open the Run, Inbox or Readiness page. |
@@ -187,7 +187,7 @@ refused.
 | **Raw error** (omitted when the card has more than three actions) | `d`: the answer shows on the page |
 | **Stop the run** (two clicks: the first only asks) | `x` on the paused card, then `Enter` a moment later (`/marshal stop`; the run and its work are kept) |
 | A decision card's buttons | its keys: the plan's reply and the inbox's allow or deny ask for a second click (**Confirm …**), as `Enter` does after the first key in the terminal; a hard gate asks you to type its id |
-| **Open in browser** on the architecture card | `a` opens the review, where you can accept it. From the terminal card, `c` copies the review link when available. |
+| **Open in browser** on the architecture card | `a` opens the Web Board at **Architecture**, where you can review and accept the proposal. From the terminal card, `c` copies a one-use Web Board link when available. |
 | **Comment** | moves you to the **Tell the Marshal…** box |
 | **Retry T03** with no card shown (two clicks), offered only while a task is stuck | `y`, then `Enter` a moment later, on the home screen: the task starts again in a fresh session and the run continues |
 | **Stop all workers** with no card shown, during a run (two clicks) | `Ctrl+X` twice (`/stop all`): every worker stops, never the Marshal |
@@ -223,8 +223,8 @@ A button works once and only for the card the page shows: if the card changed, o
 
 ## Architecture view and findings
 
-On the terminal Board, press `a` to open the architecture review. Use `w` to
-open the Web Board or `o` to decide a waiting card in the terminal. In
+On the terminal Board, press `a` to open the Web Board at **Architecture**.
+Use `w` to open the Web Board or `o` to decide a waiting card in the terminal. In
 Marshal's own chat (`/view chat native`), questions the Marshal writes to
 `.marshal/proposals/` appear as Board cards at the end of its turn.
 
@@ -242,8 +242,13 @@ Use **All**, **Error**, **Warning** or **Info** to filter findings.
 **Only problem places** focuses the drawing on places with matching findings.
 These filters change the view, not the accepted architecture.
 
-The separate architecture review opens in **Technical** mode with the roomy
-diagram. **Logic** shows the available actor lanes and state machines and
+The review, comments and **Accept architecture** are in the Web Board's
+**Architecture** section, above the NOW diagram. The architecture card's
+review link is a one-use Board link that opens this section. Browser Back
+walks the review's own navigation steps first.
+
+The review opens in **Technical** mode with the roomy diagram. **Logic**
+shows the available actor lanes and state machines and
 identifies their source. **Hybrid** keeps the Technical diagram and adds a
 lifecycle shortcut to each block with linked logic. Accept is available once
 the live proposal’s **Technical** drawing has loaded. Logic and Hybrid show
@@ -302,8 +307,8 @@ Manual runs keeps it at **DRIFTED** until you close those findings.
 
 ### Moving around a diagram
 
-These controls work the same in the Web Board's Architecture view and in the
-architecture review page (Technical, Logic and Hybrid):
+These controls work in both the NOW diagram and the review diagram
+(Technical, Logic and Hybrid) in the Web Board's Architecture section.
 
 | Input | Action |
 |---|---|
@@ -328,7 +333,7 @@ scrolls as usual outside the drawing.
 
 The project has one living architecture. For its baseline, the Marshal describes the whole project, with all parts marked new. Each later goal proposes the next revision: the Marshal keeps existing parts, describes what each connection carries, and ties the requirements to components.
 
-Press **`a`** on the Board, or use **`/marshal architecture`**, to open the current architecture at any time. On the Web Board's Accept architecture card, **Open in browser** opens the proposal waiting for your acceptance; on the terminal Board, `o` opens its card and `a` opens the browser review. Accept the architecture in the browser. The browser header shows `rev N → N+1 · proposed` while waiting and `rev N · current` after acceptance.
+Press **`a`** on the terminal Board, or use **`/marshal architecture`**, to open the Web Board at **Architecture**. On the Web Board, use the Accept architecture card or **Show the review here** in **Architecture** to prepare a pending review. On the terminal Board, `o` opens the waiting card. The review header shows `rev N → N+1 · proposed` while waiting and `rev N · current` after acceptance.
 
 In default Auto, importing the plan approves it and starts work. If delivery
 pauses for architecture, use **Open Architecture** on the Web Board to
@@ -413,15 +418,14 @@ Activity. An order whose build could not start still keeps its task: the
 Marshal is told why and to build that task, not to order it again.
 
 **Architecture.** An architecture you order in the chat gets an Accept
-architecture card on the Board. Press `o` to see the card, then `a` to
-open the browser review and accept the architecture there. The Web
-Board lets you save a goal before a run exists, and links to the goal's
-architecture review in the browser, where you accept it. On the terminal
-Board's home screen, `a` prepares that review in the background. The
-Architecture view (`8`) shows the saved review for the current goal, and
-**Open** opens it again. When a project contract (the architecture the
-Marshal submitted) waits for your approval, its card opens the review of that
-contract.
+architecture card on the Board. Press `o` to see the card, then `a` to open
+the Web Board at **Architecture**, where you can review and accept the
+proposal. The Web Board lets you save a goal before a run exists and open
+its review with **Open architecture review**. On the terminal Board's home
+screen, `a` prepares that review in the background. The terminal Architecture
+view (`8`) shows the saved review for the current goal. **Open** returns you
+to its review in the Web Board. When a project contract (the architecture
+the Marshal submitted) waits for approval, its card opens that review.
 
 In the Web Board's **Tell the Marshal** box or the terminal Board's command
 composer, use `/goal create <request>`, `/goal edit <outcome>`,

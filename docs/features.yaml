@@ -2320,11 +2320,13 @@ features:
       - internal/architecturereview/server.go
     tests:
       - internal/webboard.TestChatQuestionHidesStaleArchitectureCard
+      - internal/webboard.TestDecisionRendersAllAvailableActions
+      - internal/webboard.TestArchitectureReviewPage
     docs:
       - docs/board-and-keys.md
     web:
       - routeOrCommand: "#architecture"
-        anchor: 'Open the architecture map'
+        anchor: 'Show the review here'
         kind: control
     tui:
       - routeOrCommand: a
@@ -2789,12 +2791,13 @@ features:
       - internal/app.TestManualArchitectureStatusFollowsActiveGoalRevision
       - internal/tui.TestManualArchitectureGateOpensBoundContract
       - internal/tui.TestManualHomeArchitectureRunsInBackground
+      - internal/webboard.TestActionConfirmationAndReceiptInteractions
     docs:
       - docs/how-it-works.md#manual-planning
       - docs/board-and-keys.md#manual-planning-controls
     web:
       - routeOrCommand: "#home"
-        anchor: 'Open architecture review'
+        anchor: '"manual/architecture": "Open architecture review"'
         kind: control
     tui:
       - routeOrCommand: /marshal architecture
@@ -3270,6 +3273,8 @@ features:
       - internal/tui/marshal_architecture.go
       - internal/tui/proposal_mcp_extreme.go
       - internal/tui/boardv2_cards_decision.go
+      - internal/webboard/architecture.go
+      - internal/webboard/page/app.js
       - internal/webboard/page/index.html
       - internal/architecturereview/server.go
       - internal/architecturereview/review.html
@@ -3277,6 +3282,7 @@ features:
       - internal/architecturecodec/roomy.go
       - internal/architectureworkspace/logic.go
     tests:
+      - internal/webboard.TestArchitectureReviewPage
       - internal/architecturereview.TestPageArchitectureLifecycle
       - internal/architecturereview.TestReviewWorkspaceReadOnlyProjection
       - internal/architecturereview.TestReviewWorkspaceRedactsFindingEvidence
@@ -3293,9 +3299,8 @@ features:
       - docs/board-and-keys.md
     web:
       - routeOrCommand: "#architecture"
-        anchor: 'Accept happens only there'
-        kind: locked
-        reason: "The map opens on its own review page in a new tab; Accept happens only there, never on this page."
+        anchor: '<iframe id="ar-review-frame"'
+        kind: control
     tui:
       - routeOrCommand: a
         anchor: 'w.openArchitectureGate(d.gate)'

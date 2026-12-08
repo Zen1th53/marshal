@@ -227,6 +227,8 @@ delivery. [Working in Manual](docs/getting-started.md#working-in-manual)
 
 Press `w` from the terminal Board to open the local Web Board with a one-use link. For a
 terminal-only workflow, use the shortcuts in the [keyboard guide](docs/board-and-keys.md).
+Press `a` on the terminal architecture card to open the Web Board's **Architecture** section,
+where you can inspect, comment on, and accept the proposal.
 
 <table>
   <tr>
@@ -236,7 +238,7 @@ terminal-only workflow, use the shortcuts in the [keyboard guide](docs/board-and
     </td>
     <td width="40%">
       <img src=".github/assets/web-architecture.png" alt="Architecture review showing proposed parts grouped by area, dependency arrows, and an Accept architecture button." width="100%">
-      <br><sub><b>Architecture</b> · Review and acceptance</sub>
+      <br><sub><b>Architecture</b> · Proposal diagram, comments, and acceptance</sub>
     </td>
     <td width="20%">
       <img src=".github/assets/web-phone.png" alt="Work view at phone width showing task progress and bottom navigation." width="100%">

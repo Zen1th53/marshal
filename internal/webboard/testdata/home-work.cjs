@@ -476,7 +476,7 @@ test('Missing review details are quiet and a late response cannot fill another d
   assert.equal(p.get('dr-evidence-status').textContent, 'Review details are unavailable.');
 });
 
-test('The architecture proposal offers a primary map button above the empty diagram', async () => {
+test('The architecture proposal offers to show the review above the empty NOW diagram', async () => {
   const p = page('#architecture', async () => response({}, 404));
   const f = firstRunFrame();
   f.requests = [];
@@ -489,7 +489,7 @@ test('The architecture proposal offers a primary map button above the empty diag
   assert.equal(p.get('aw-help').hidden, true);
   assert.equal(p.get('aw-notice').textContent, 'No architecture has been accepted yet.');
   const [open] = p.get('ar-acts').children;
-  assert.equal(open.textContent, 'Open the architecture map');
+  assert.equal(open.textContent, 'Show the review here');
   assert.equal(open.className, 'primary');
   assert.ok(html.indexOf('id="ar-acts"') < html.indexOf('id="aw-toolbar"'));
 });
