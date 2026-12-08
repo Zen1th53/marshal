@@ -244,8 +244,8 @@ Answer the provider's permission prompts in its chat, or in the Board inbox
 if you opened the docked chat with `/view chat native`. A plain order leaves
 you in the chat. Ask for a worker when you want one to take over.
 
-When you submit an architecture comment from the review page, Marshal sends
-your words to the open provider terminal.
+When you submit a comment from the review in the Web Board's **Architecture**
+section, Marshal sends your words to the open provider terminal.
 
 ### 3. Ask for a worker
 
@@ -304,8 +304,9 @@ No earlier stage is needed.
 
 Asking for tasks only plans them: nothing is built until you ask for a build.
 An architecture you order in the chat gets an **Accept architecture** card on
-the Board. Press `a` to open the browser review and accept it there. In Manual,
-accepting records the architecture for your next order.
+the Board. Press `a` to open the Web Board at **Architecture** and accept the
+proposal there. In Manual, accepting records the architecture for your next
+order.
 `/marshal stop` stops every order. Every command and Web Board button is listed
 in [Manual planning](how-it-works.md#manual-planning).
 
