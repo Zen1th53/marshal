@@ -42,6 +42,7 @@ type flowIn struct {
 	manualTurn      *manualTurn
 	archRev         int64
 	archAccepted    bool
+	archReviewReady bool
 	notes           []foldedNote
 	steps           []marshalStep
 	lastCall        time.Time
@@ -692,6 +693,7 @@ func flowStages(in flowIn, c taskCounts) []vm.Stage {
 		}
 		if i == stageArch && in.archRev > 0 && (in.archAccepted || s.State != "todo") {
 			s.Note = strings.TrimSpace(fmt.Sprintf("rev %d %s", in.archRev, s.Note))
+			s.ReviewReady = in.archReviewReady && s.State == "current"
 		}
 		if i == stageBuild && s.State == "done" && c.total > 0 {
 			s.Note = fmt.Sprintf("%d/%d", c.merged, c.total)

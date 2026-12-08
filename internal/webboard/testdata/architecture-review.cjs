@@ -16,7 +16,8 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
   const cloneFrame = () => {
     const attrs = new Map();
     return {
-      attrs,
+      attrs, messages: [],
+      get contentWindow() { return { postMessage: (...args) => this.messages.push(args) }; },
       setAttribute(key, value) { attrs.set(key, value); },
       removeAttribute(key) { attrs.delete(key); },
       addEventListener(event, fn) { assert.equal(event, 'load'); this.load = fn; },
@@ -30,6 +31,7 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
       const attrs = new Map(), children = [];
       nodes.set(id, {
         attrs, children, hidden: true,
+        addEventListener(event, fn) { this[event] = fn; },
         get firstChild() { return children[0]; },
         setAttribute(key, value) { attrs.set(key, value); },
         removeAttribute(key) { attrs.delete(key); },
@@ -46,10 +48,12 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
     frame.parentNode = this;
     frames.push(frame);
   };
+  const system = { matches: true, addEventListener(_, fn) { this.change = fn; } };
   const context = vm.createContext({
     $: node, location, URLSearchParams, performance,
     atob: input => { decoded.push(input); return atob(input); },
-    document: { querySelectorAll: () => [], body: { classList: { toggle() {} } } },
+    window: { matchMedia: () => system },
+    document: { documentElement: { dataset: {} }, querySelectorAll: () => [], body: { classList: { toggle() {} } } },
     history: { replaceState(_, __, url) {
       replacements.push(url);
       const next = new URL(url, 'http://127.0.0.1:1234');
@@ -70,7 +74,7 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
     clear: el => { el.children.length = 0; return el; },
     button: (_, label, click) => ({ label, click }),
     decide() {},
-    kv() {}, awLoad() {}, awRevision() {}, awShown: false, pending: false, teamCapabilities: () => [],
+    kv(box, label, value) { box.appendChild({ label, value }); }, awLoad() {}, awRevision() {}, awShown: false, pending: false, teamCapabilities: () => [],
     cap: text => text, chip() {}, retryTask: () => null,
     evGet: path => new Promise((resolve, reject) => requests.push({ path, resolve, reject })),
     frame: null, teamLimitsAsked: false, settingsRecovered: true,
@@ -82,6 +86,7 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
     ['  var tokenKey', '  var docsURL'],
     ['  function asksOwner(', '  // ---- small helpers'],
     ['  var sigs', '  // ---- the frame'],
+    ['  function setupTheme(', '  function renderTop('],
     ['  function renderTop(', '  // ---- Home'],
     ['  // ---- Architecture review frame', '  // ---- Architecture ---'],
     ['  function renderArchitecture(', '  // ---- Team'],
@@ -92,6 +97,7 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
     assert.ok(from >= 0 && to > from, start);
     vm.runInContext(script.slice(from, to), context);
   }
+  context.setupTheme();
   context.applyRoute(false);
   const tick = () => new Promise(resolve => setImmediate(resolve));
   return {
@@ -116,8 +122,11 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
     async fail() { requests.shift().reject(new Error('disconnected')); await tick(); },
     async loseAuth() { await context.boardFetch('/api/board', { headers: context.auth() }); },
     navigate(hash) { context.location.hash = hash; context.applyRoute(false); },
-    render(review, decision, chatAsked) {
-      context.frame = { review, decision, top: {}, nowLine: { chatAsked }, plan: { stages: [] }, ready: { checks: [] }, requests: [] };
+    theme(choice) { node('theme-' + choice).click(); },
+    systemTheme(light) { system.matches = light; system.change(); },
+    get facts() { return Object.fromEntries(node('ar-facts').children.map(row => [row.label, row.value])); },
+    render(review, decision, chatAsked, stages = []) {
+      context.frame = { review, decision, top: {}, nowLine: { chatAsked }, plan: { stages }, ready: { checks: [] }, requests: [] };
       if (decision) context.frame.act = { tokens: { 'choice:architecture.open/': 'choice-token' } };
       context.render(context.frame);
     },
@@ -154,7 +163,7 @@ test('an unseen review draws a dot and only loads when Architecture is opened', 
   p.render(first);
   await p.answer(ok(first));
   assert.equal(p.panel.hidden, false);
-  assert.equal(p.iframe.attrs.get('src'), address + '&layout=roomy');
+  assert.equal(p.iframe.attrs.get('src'), address + '&layout=classic');
   assert.equal(p.loading.hidden, false);
   assert.equal(p.iframe.attrs.has('data-loading'), true);
   p.iframe.load();
@@ -173,7 +182,7 @@ test('an unseen review draws a dot and only loads when Architecture is opened', 
   p.render(second);
   const replacement = address.replace('12345', '23456');
   await p.answer(ok(second, replacement));
-  assert.equal(p.iframe.attrs.get('src'), replacement + '&layout=roomy');
+  assert.equal(p.iframe.attrs.get('src'), replacement + '&layout=classic');
   assert.equal(p.frames.length, 2);
   assert.equal(p.loading.hidden, false);
   assert.equal(p.iframe.attrs.has('data-loading'), true);
@@ -322,7 +331,7 @@ test('the hosted handoff requires a successful link spend and yields to a Board 
   assert.deepEqual(p.decoded, []);
   assert.equal(await p.spend(), true);
   p.render();
-  assert.equal(p.iframe.attrs.get('src'), address + '&layout=roomy');
+  assert.equal(p.iframe.attrs.get('src'), address + '&layout=classic');
   assert.equal(p.requests.length, 0);
 
   const expired = page({ hash, search: '?t=fresh' });
@@ -335,7 +344,7 @@ test('the hosted handoff requires a successful link spend and yields to a Board 
   const replacement = address.replace('12345', '23456');
   p.render(first);
   await p.answer(ok(first, replacement));
-  assert.equal(p.iframe.attrs.get('src'), replacement + '&layout=roomy');
+  assert.equal(p.iframe.attrs.get('src'), replacement + '&layout=classic');
   p.render();
   assert.equal(p.iframe, null, 'a superseded handoff must stay closed');
 
@@ -344,7 +353,7 @@ test('the hosted handoff requires a successful link spend and yields to a Board 
   simultaneous.render(first);
   assert.equal(simultaneous.frames.length, 0, 'the frame review wins on first render');
   await simultaneous.answer(ok(first, replacement));
-  assert.equal(simultaneous.iframe.attrs.get('src'), replacement + '&layout=roomy');
+  assert.equal(simultaneous.iframe.attrs.get('src'), replacement + '&layout=classic');
 
   for (const url of [address.replace('127.0.0.1', 'example.com'), address.replace('12345', '00'), address.replace('12345', '65536')]) {
     const unsafe = page({ hash: '#architecture/r=' + Buffer.from(url).toString('base64url'), search: '?t=fresh' });
@@ -352,4 +361,38 @@ test('the hosted handoff requires a successful link spend and yields to a Board 
     unsafe.render();
     assert.equal(unsafe.panel.hidden, true);
   }
+});
+
+test('the embedded review follows the Board theme without reloading', async () => {
+  const p = page({ hash: '#architecture' });
+  p.render(first);
+  await p.answer(ok(first));
+  const frame = p.iframe;
+  frame.load();
+  p.theme('dark');
+  p.theme('system');
+  p.systemTheme(false);
+  assert.equal(p.iframe, frame);
+  assert.deepEqual(frame.messages.map(([message, origin]) => [message.theme, origin]),
+    ['light', 'dark', 'light', 'dark'].map(theme => [theme, 'http://127.0.0.1:12345']));
+});
+
+test('a saved revision ready for Accept is shown even without an open server', () => {
+  const p = page({ hash: '#architecture' });
+  p.render(undefined, undefined, false, [{ name: 'arch', state: 'current', note: 'rev 2', reviewReady: true }]);
+  assert.equal(p.facts.Revision, 'revision 2');
+  assert.match(p.facts.State, /ready for you to accept/);
+  assert.match(p.empty.textContent, /Open architecture review/);
+});
+
+test('a revision becomes ready in the existing review frame', async () => {
+  const p = page({ hash: '#architecture' });
+  p.render(first, undefined, false, [{ name: 'arch', state: 'current', note: 'rev 1' }]);
+  await p.answer(ok(first));
+  const iframe = p.iframe;
+  p.render(first, undefined, false, [{ name: 'arch', state: 'current', note: 'rev 2', reviewReady: true }]);
+  assert.equal(p.facts.Revision, 'revision 2');
+  assert.match(p.facts.State, /ready for you to accept/);
+  assert.equal(p.iframe, iframe);
+  assert.deepEqual(p.requests, []);
 });

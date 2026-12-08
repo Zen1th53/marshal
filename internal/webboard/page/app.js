@@ -570,6 +570,7 @@
     function apply() {
       document.documentElement.dataset.theme = setting.value === "system" ? (system.matches ? "light" : "dark") : setting.value;
       choices.forEach(function (c) { $("theme-" + c).setAttribute("aria-pressed", String(setting.value === c)); });
+      arvTheme($("ar-review-frame"));
     }
     system.addEventListener("change", apply);
     function choose() {
@@ -1714,6 +1715,11 @@
     return "";
   }
 
+  function arvTheme(frameEl) {
+    if (!frameEl) return;
+    frameEl.contentWindow.postMessage({ type: "marshal-board-theme", theme: document.documentElement.dataset.theme }, frameEl.reviewOrigin);
+  }
+
   function arvShow(url, note) {
     var viewport = $("ar-review-viewport");
     var old = $("ar-review-frame");
@@ -1722,13 +1728,15 @@
     if (url) {
       // A fresh frame gives each navigation its own load event.
       var frameEl = $("ar-review-template").content.firstElementChild.cloneNode();
+      frameEl.reviewOrigin = url.slice(0, url.indexOf("/?"));
       frameEl.setAttribute("data-loading", "");
       frameEl.addEventListener("load", function () {
         if (frameEl.parentNode !== viewport) return;
         frameEl.removeAttribute("data-loading");
         show("ar-review-loading", false);
+        arvTheme(frameEl);
       }, { once: true });
-      frameEl.setAttribute("src", url + "&layout=roomy");
+      frameEl.setAttribute("src", url + "&layout=classic");
       viewport.appendChild(frameEl);
     }
     show("ar-review", !!url);
@@ -1785,20 +1793,23 @@
     var openChoice = d && (d.choices || []).find(function (c) { return c.id === "architecture.open"; });
     var canOpen = !!(openChoice && f.act && f.act.tokens["choice:architecture.open/" + (openChoice.value || "")]);
     var hasReview = !!(f.review || arvHanded);
+    var reviewReady = arch && arch.reviewReady;
     var showOpen = canOpen && !hasReview;
     if (!changed("arch", [d, arch, f.plan.accepted, pendingReq, showOpen, pending, f.screen, f.review, hasReview])) return;
     var dl = clear($("ar-facts"));
     kv(dl, "Revision", rev || "no architecture yet");
-    var status = d ? "proposed: waiting for your Accept in the review below" :
+    var status = reviewReady ? "The architecture is ready for you to accept." :
+      d ? "proposed: waiting for your Accept in the review below" :
       f.plan.accepted ? cap(f.plan.accepted) : arch && arch.state === "done" ? "accepted" : arch && arch.state === "current" ? "being drafted by the Marshal" : "not drafted yet";
-    kv(dl, "State", status, d ? "tone-warn" : "");
+    kv(dl, "State", status, d || reviewReady ? "tone-warn" : "");
     if (d) kv(dl, "Proposal", [d.summary, d.changedNote].filter(Boolean).join(" · "));
     kv(dl, "Open requests to the Marshal", String(pendingReq));
     var acts = clear($("ar-acts"));
     if (showOpen) {
       acts.appendChild(button("primary", "Show the review here", function () { decide(openChoice, null, "Show the review here"); }));
     }
-    setText("ar-note", hasReview ? "" : d ? "The review opens in this section. Accept happens in it." :
+    setText("ar-note", hasReview ? "" : reviewReady && !showOpen ? "Use Open architecture review to continue reviewing this revision." :
+      d ? "The review opens in this section. Accept happens in it." :
       "When the Marshal proposes a revision, its review opens in this section.");
     if (changed("arch-open", showOpen)) awRevision();
     var parts = d ? d.nodes : [];

@@ -2,6 +2,8 @@ package architecturereview
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -62,7 +64,8 @@ func TestRoomyReviewInHeadlessChromium(t *testing.T) {
 		fail        bool
 	}{
 		{name: "default"},
-		{name: "renderer failure", fail: true},
+		{name: "renderer failure", query: "&layout=roomy", fail: true},
+		{name: "explicit roomy", query: "&layout=roomy"},
 		{name: "explicit classic", query: "&layout=classic"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -126,10 +129,10 @@ const probe=setInterval(()=>{
 			switch {
 			case tc.fail:
 				want = append(want, `data-roomy-requested="true"`, `data-waited-for-roomy="true"`, `data-message-visible="true"`, `id="message" role="status" class="error">Could not load the roomy layout. Showing the classic layout.</div>`)
-			case tc.query != "":
+			case tc.query != "&layout=roomy":
 				want = append(want, `data-message-visible="false"`)
 				if strings.Contains(dom, `data-roomy-requested="true"`) {
-					t.Error("explicit classic requested the roomy drawing")
+					t.Error("classic requested the roomy drawing")
 				}
 			default:
 				want = []string{`id="roomy-svg"`, `id="roomy-node-capture"`, `data-waited-for-roomy="true"`, `data-classic-visible="false"`, `data-roomy-visible="true"`, `data-message-visible="false"`, `data-roomy-selected="true"`, `data-roomy-keyboard="true"`, `data-roomy-legend="true"`, `data-roomy-natural="true"`, `data-roomy-scroll="true"`}
@@ -137,6 +140,121 @@ const probe=setInterval(()=>{
 			for _, value := range want {
 				if !strings.Contains(dom, value) {
 					t.Errorf("browser drawing missing %q", value)
+				}
+			}
+		})
+	}
+}
+
+func TestReviewFitsReadableMapInBrowser(t *testing.T) {
+	browser := os.Getenv("MARSHAL_BROWSER_CHECK")
+	if browser == "" {
+		t.Skip("set MARSHAL_BROWSER_CHECK to run the browser check")
+	}
+	proposal := json.RawMessage(`{"title":"Signing library","purpose":"Sign tokens","summary":"Review draft","components":[
+	{"id":"tooling","name":"Build and QA tooling","responsibility":"Build packages","technology":"Python","files":[],"evidence":[]},
+	{"id":"tests","name":"Test suite","responsibility":"Exercise public interfaces","technology":"Python","files":[],"evidence":[]},
+	{"id":"docs","name":"Documentation site","responsibility":"Describe the API","technology":"Sphinx","files":[],"evidence":[]},
+	{"id":"library","name":"Signing library package","responsibility":"Sign and verify","technology":"Python","files":[],"evidence":[]},
+	{"id":"stdlib","name":"Python standard library (external)","responsibility":"Provide cryptography","technology":"Python","files":[],"evidence":[]},
+	{"id":"errors","name":"Public error types","responsibility":"Report input issues","technology":"Python","files":[],"evidence":[]}],"connections":[
+	{"id":"run","source":"tooling","target":"tests","label":"Test command","protocol":"Process"},
+	{"id":"supported","source":"tooling","target":"docs","label":"Documented versions","protocol":"Files"},
+	{"id":"api","source":"tests","target":"library","label":"Test cases","protocol":"Call"},
+	{"id":"samples","source":"docs","target":"library","label":"Examples","protocol":"Call"},
+	{"id":"hash","source":"library","target":"stdlib","label":"Signing","protocol":"Call"}],"constraints":[],"assumptions":[],"workers":[]}`)
+	layouts, err := GenericLayouts(proposal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var boardOrigin string
+	r, err := New(Config{
+		Context: t.Context(), Project: "fixture", ArchitectureID: "fixture",
+		StateDir: filepath.Join(t.TempDir(), "state"), Proposal: proposal, Layouts: layouts,
+		FrameAncestors: func() []string { return []string{boardOrigin} },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const token = "fixture-token-with-more-than-sixteen-characters"
+	handler := r.Handler(token)
+	review := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		if q.URL.Path != "/" {
+			handler.ServeHTTP(w, q)
+			return
+		}
+		handler.ServeHTTP(w, q)
+		io.WriteString(w, `<script>
+function probeMap() {
+ const nodes=[...$('diagram').querySelectorAll('.node rect.box')];
+ if(nodes.length!==6||useRoomy())return false;
+ const pane=$('canvas').getBoundingClientRect();
+ const fitted=nodes.every(node=>{
+  const box=node.getBoundingClientRect();
+  return box.left>=pane.left&&box.top>=pane.top&&box.right<=pane.right&&box.bottom<=pane.bottom;
+ });
+ const sizes=[...$('diagram').querySelectorAll('.node .name')].map(label=>parseFloat(getComputedStyle(label).fontSize)*label.getScreenCTM().a);
+ result.geometry=[pane.width,pane.height,fitted,cam?.s,$('diagram').getAttribute('viewBox'),...sizes].join(',');
+ return fitted&&sizes.every(size=>size>=12);
+}
+const result={};
+let phase=0;
+const interval=setInterval(()=>{
+ if(phase===0&&state&&!state.pending&&($('diagram').querySelector('.node')||$('roomy-svg'))){
+  result.readableInitial=probeMap();
+  result.light=getComputedStyle($('canvas')).backgroundColor==='rgb(246, 247, 249)';
+  $('layout-mode').click();
+  phase=1;
+ }else if(phase===1&&$('roomy-svg')){
+  result.roomyLight=getComputedStyle($('roomy-svg').querySelector(':scope > rect')).fill==='rgb(246, 247, 249)';
+  parent.postMessage({switchToDark:true},'*');
+  phase=2;
+ }else if(phase===2&&document.documentElement.dataset.theme==='dark'){
+  result.dark=getComputedStyle($('canvas')).backgroundColor==='rgb(13, 16, 22)';
+  $('fit').click();
+  phase=3;
+ }else if(phase===3){
+  result.readableFit=probeMap();
+  parent.postMessage({result},'*');
+  clearInterval(interval);
+ }
+},100);
+</script>`)
+	}))
+	defer review.Close()
+	board := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		width, height := 1036, 760
+		if q.URL.Path == "/mobile" {
+			width, height = 340, 690
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprintf(w, `<!doctype html><body><script>
+const review=document.createElement('iframe'),origin=%q;
+review.width=%d;review.height=%d;
+review.sandbox='allow-scripts allow-same-origin';
+review.onload=()=>review.contentWindow.postMessage({type:'marshal-board-theme',theme:'light'},origin);
+addEventListener('message',event=>{
+ if(event.source!==review.contentWindow||event.origin!==origin)return;
+ if(event.data.switchToDark)review.contentWindow.postMessage({type:'marshal-board-theme',theme:'dark'},origin);
+ for(const [key,value] of Object.entries(event.data.result||{}))document.body.dataset[key]=value;
+});
+review.src=origin+'/?token=%s';
+document.body.append(review);
+</script>`, review.URL, width, height, token)
+	}))
+	defer board.Close()
+	boardOrigin = board.URL
+	for _, screen := range []string{"desktop", "mobile"} {
+		t.Run(screen, func(t *testing.T) {
+			cmd := exec.Command(browser, "--headless=new", "--disable-gpu", "--disable-background-networking", "--user-data-dir="+t.TempDir(), "--force-prefers-reduced-motion", "--window-size=1440,900", "--virtual-time-budget=5000", "--dump-dom", board.URL+"/"+screen)
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("browser failed: %v\n%.500s", err, out)
+			}
+			for _, want := range []string{`data-readable-initial="true"`, `data-readable-fit="true"`, `data-light="true"`, `data-roomy-light="true"`, `data-dark="true"`} {
+				if !strings.Contains(string(out), want) {
+					_, body, _ := strings.Cut(string(out), "<body")
+					t.Errorf("review missing %s. Body starts with %.450s", want, body)
 				}
 			}
 		})

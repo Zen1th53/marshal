@@ -7,9 +7,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
 // ArchitectureSourceDiscovery is bounded cold-start observation data. It has
@@ -45,7 +47,7 @@ func discoverArchitectureSource(ctx context.Context, root string) (ArchitectureS
 	}
 	out := ArchitectureSourceDiscovery{Root: root, Entries: []string{}, Trust: "unaccepted_source_discovery_data_only"}
 	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), ".") || entry.Type()&os.ModeSymlink != 0 {
+		if strings.HasPrefix(entry.Name(), ".") || marshalArchitecturePath(entry.Name()) || entry.Type()&os.ModeSymlink != 0 {
 			continue
 		}
 		out.Entries = append(out.Entries, entry.Name())
@@ -54,6 +56,20 @@ func discoverArchitectureSource(ctx context.Context, root string) (ArchitectureS
 		return ArchitectureSourceDiscovery{}, err
 	}
 	return out, nil
+}
+
+// marshalArchitecturePath identifies Marshal's runtime state and project defaults.
+func marshalArchitecturePath(path string) bool {
+	path = filepath.ToSlash(filepath.Clean(path))
+	if slices.Contains(defaultProjectFiles, path) {
+		return true
+	}
+	for _, segment := range strings.Split(path, "/") {
+		if segment == statepath.DirName || segment == statepath.OtherDirName {
+			return true
+		}
+	}
+	return false
 }
 
 // MarshalArchitectureDiscoveryContext is wired only to the review model. It

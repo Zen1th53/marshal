@@ -156,9 +156,10 @@ type Marshal struct {
 }
 
 type Stage struct {
-	Name  string `json:"name"`
-	State string `json:"state"`
-	Note  string `json:"note"`
+	Name        string `json:"name"`
+	State       string `json:"state"`
+	Note        string `json:"note"`
+	ReviewReady bool   `json:"reviewReady,omitempty"`
 }
 
 type Plan struct {
@@ -618,7 +619,7 @@ func FromBoard(b vm.Board) Frame {
 		MarshalSays: marshalSays(b.MarshalSays),
 	}
 	for _, s := range b.Plan.Stages {
-		f.Plan.Stages = append(f.Plan.Stages, Stage{Name: s.Name, State: s.State, Note: s.Note})
+		f.Plan.Stages = append(f.Plan.Stages, Stage{Name: s.Name, State: s.State, Note: s.Note, ReviewReady: s.ReviewReady})
 	}
 	for _, l := range b.Lanes.Items {
 		f.Lanes.Items = append(f.Lanes.Items, Lane{Name: l.Name, Provider: l.Provider, Model: l.Model, Task: l.Task, Step: l.Step,
