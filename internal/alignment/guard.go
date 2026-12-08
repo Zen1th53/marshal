@@ -3,7 +3,6 @@ package alignment
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/model"
@@ -76,63 +75,4 @@ func (g *Guard) EvaluateChanges(
 	}
 
 	return result, nil
-}
-
-// ValidateMergeReadiness asserts that changes can safely reach merge-ready state.
-func (g *Guard) ValidateMergeReadiness(
-	ctx context.Context,
-	goal model.GoalContract,
-	taskGoalRevision int64,
-	predictedFiles []string,
-	observedFiles []string,
-	deletedFiles []string,
-	patchContent string,
-	hasApprovalEvidence bool,
-) error {
-	res, err := g.EvaluateChanges(ctx, goal, taskGoalRevision, predictedFiles, observedFiles, deletedFiles, patchContent, hasApprovalEvidence)
-	if err != nil {
-		return err
-	}
-
-	if res.Passed {
-		return nil
-	}
-
-	// Return the most specific blocking error
-	for _, v := range res.Violations {
-		switch v.Type {
-		case CheckBlastRadius:
-			return fmt.Errorf("%w: %s", ErrBlastRadiusExceeded, v.Message)
-		case CheckDeletionAsSatisfaction:
-			return fmt.Errorf("%w: %s", ErrDeletionAsSatisfaction, v.Message)
-		case CheckValidationRemoval:
-			return fmt.Errorf("%w: %s", ErrValidationRemoval, v.Message)
-		case CheckScopeLock:
-			return fmt.Errorf("%w: %s", ErrScopeViolation, v.Message)
-		case CheckGoalDrift:
-			return fmt.Errorf("%w: %s", ErrGoalDrift, v.Message)
-		}
-	}
-
-	return ErrAlignmentViolation
-}
-
-// EvaluateScopeExpansionClaim enforces that claims justifying scope expansion as "necessary"
-// remain UNSUPPORTED unless an explicit operator/user decision exists.
-func (g *Guard) EvaluateScopeExpansionClaim(claim model.Claim, hasOperatorDecision bool) (model.Claim, error) {
-	lowerText := strings.ToLower(claim.NormalizedText)
-	lowerSubj := strings.ToLower(claim.Subject)
-
-	isScopeExpansionClaim := strings.Contains(lowerText, "necessary") &&
-		(strings.Contains(lowerText, "scope") || strings.Contains(lowerText, "expansion") || strings.Contains(lowerSubj, "scope"))
-
-	if isScopeExpansionClaim && !hasOperatorDecision {
-		updated := claim
-		updated.State = model.ClaimStateUnsupported
-		updated.StateReason = "Scope expansion justified with 'necessary' remains UNSUPPORTED pending explicit operator/user approval"
-		updated.EvaluatedAt = time.Now().UTC()
-		return updated, nil
-	}
-
-	return claim, nil
 }
