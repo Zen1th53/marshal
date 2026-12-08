@@ -9,11 +9,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
-// webSettingsState advertises only project settings with a ready local writer.
-func (w *Workspace) webSettingsState() webboard.SettingsState {
-	return w.webSettingsStateContext(context.Background())
-}
-
+// webSettingsStateContext advertises only project settings with a ready local writer.
 func (w *Workspace) webSettingsStateContext(ctx context.Context) webboard.SettingsState {
 	w.mu.RLock()
 	project, st := w.settingsProjectLocked(), w.store

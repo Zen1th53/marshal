@@ -9,7 +9,7 @@ import (
 
 func TestWebArchitectureNoteRevisionAndReceipt(t *testing.T) {
 	w, _ := receiptTestWorkspace(t, "notes")
-	project := w.webSettingsState().ProjectID
+	project := w.webSettingsStateContext(t.Context()).ProjectID
 	_, err := w.store.SeedArchitectureWorkspace(t.Context(), project, projectcontext.Contract{Components: []projectcontext.Component{{ID: "api", Paths: []string{"src/api"}}}})
 	if err != nil {
 		t.Fatal(err)
@@ -40,7 +40,7 @@ func TestWebArchitectureNoteRevisionAndReceipt(t *testing.T) {
 
 func TestWebArchitectureFindingStatusReceipt(t *testing.T) {
 	w, _ := receiptTestWorkspace(t, "finding-status")
-	project := w.webSettingsState().ProjectID
+	project := w.webSettingsStateContext(t.Context()).ProjectID
 	c := projectcontext.Contract{Components: []projectcontext.Component{{ID: "api"}}}
 	records, err := w.store.ObserveArchitectureWorkspace(t.Context(), project, c, []aw.Finding{{Kind: "mismatch", Title: "Boundary", Part: "api", Status: "open", Severity: "warning", Source: "reviewer"}})
 	if err != nil {

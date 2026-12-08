@@ -6,7 +6,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 )
 
-func TestCountNewProposalsSkipsApprovedOrRejected(t *testing.T) {
+func TestCountProposedMessagesSkipsApprovedOrRejected(t *testing.T) {
 	lifecycle := func(id string) (model.MemoryLifecycle, bool) {
 		switch id {
 		case "MEM-IMPORT-durable":
@@ -25,23 +25,23 @@ func TestCountNewProposalsSkipsApprovedOrRejected(t *testing.T) {
 		{ID: "MEM-IMPORT-candidate"},
 		{ID: "MEM-IMPORT-new"},
 	}
-	seen := map[string]struct{}{}
-	if got := countNewProposals(records, lifecycle, seen); got != 2 {
-		t.Fatalf("counted %d new proposals, want 2", got)
+	counted := map[string]int{}
+	if got := countProposedMessages(records, lifecycle, counted); got != 2 {
+		t.Fatalf("counted %d newly proposed messages, want 2", got)
 	}
 }
 
-func TestCountNewProposalsDeduplicatesRePoll(t *testing.T) {
+func TestCountProposedMessagesDeduplicatesRePoll(t *testing.T) {
 	lifecycle := func(id string) (model.MemoryLifecycle, bool) {
 		return model.MemoryCandidate, true
 	}
 	records := []model.MemoryRecordV2{{ID: "MEM-IMPORT-a"}, {ID: "MEM-IMPORT-a"}, {ID: "MEM-IMPORT-b"}}
-	seen := map[string]struct{}{}
-	if got := countNewProposals(records, lifecycle, seen); got != 2 {
-		t.Fatalf("counted %d new proposals across a re-poll, want 2", got)
+	counted := map[string]int{}
+	if got := countProposedMessages(records, lifecycle, counted); got != 2 {
+		t.Fatalf("counted %d newly proposed messages across a re-poll, want 2", got)
 	}
 	// A later poll re-proposes the same IDs; the tally must not move.
-	if got := countNewProposals(records, lifecycle, seen); got != 0 {
+	if got := countProposedMessages(records, lifecycle, counted); got != 0 {
 		t.Fatalf("re-poll added %d proposals, want 0", got)
 	}
 }

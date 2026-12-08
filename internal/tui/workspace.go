@@ -2784,13 +2784,6 @@ func (w *Workspace) runLineScanner(ctx context.Context, in io.Reader, out io.Wri
 	return nil
 }
 
-func onOff(on bool) string {
-	if on {
-		return "ON"
-	}
-	return "OFF"
-}
-
 // postUI transfers widget changes to the input loop. Headless callers remain synchronous.
 func (w *Workspace) postUI(ctx context.Context, fn func()) bool {
 	if w.uiEvents == nil {

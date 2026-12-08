@@ -280,7 +280,6 @@ type Confirmation struct {
 	selection int
 
 	outcome  Outcome
-	failure  error
 	prepared Target
 
 	// submitted guards against a second submission of the same request, which
@@ -302,25 +301,11 @@ func (c *Confirmation) Request() ActionRequest {
 	return c.request
 }
 
-// Binding returns the binding being confirmed.
-func (c *Confirmation) Binding() Binding {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.binding
-}
-
 // Outcome returns the result, once there is one.
 func (c *Confirmation) Outcome() Outcome {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.outcome
-}
-
-// Failure returns why the action could not proceed, if it could not.
-func (c *Confirmation) Failure() error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.failure
 }
 
 // Selection reports the focused button: 0 Cancel, 1 Proceed.
@@ -361,7 +346,6 @@ func (c *Confirmation) Begin(ctx context.Context, b Binding, req ActionRequest) 
 		if reason == "" {
 			reason = ErrNoBinding.Error()
 		}
-		c.failure = errors.New(reason)
 		c.outcome = Outcome{
 			Verdict: VerdictBlocked,
 			Detail:  reason,
@@ -406,7 +390,6 @@ func (c *Confirmation) prepare(ctx context.Context, b Binding, req ActionRequest
 	}
 	if err != nil {
 		c.phase = PhaseDone
-		c.failure = err
 		c.outcome = Outcome{
 			Verdict: VerdictBlocked,
 			Detail:  err.Error(),
@@ -465,7 +448,6 @@ func (c *Confirmation) reset() {
 	c.acknowledged = false
 	c.selection = 0
 	c.outcome = Outcome{}
-	c.failure = nil
 	c.prepared = Target{}
 	c.submitted = false
 }
@@ -481,15 +463,6 @@ func (c *Confirmation) Cancel() {
 		return
 	}
 	c.reset()
-}
-
-// Dismiss clears a finished confirmation.
-func (c *Confirmation) Dismiss() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.phase == PhaseDone {
-		c.reset()
-	}
 }
 
 // MoveSelection moves between Cancel and Proceed.
@@ -609,7 +582,6 @@ func (c *Confirmation) finish(outcome Outcome, err error) (Outcome, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.phase = PhaseDone
-	c.failure = err
 	if err != nil && outcome.Verdict == "" {
 		outcome.Verdict = VerdictFail
 		if outcome.Detail == "" {

@@ -42,15 +42,6 @@ func pausedRevision(z v2Pause) string {
 	return "paused:" + z.cause + ":" + strings.Join(ids, ",") + "#" + hex.EncodeToString(act[:4])
 }
 
-// decisionFocusReady reports whether a card waits that o can focus.
-func (w *Workspace) decisionFocusReady() bool {
-	if !w.boardVisible() || w.anyBodyView() {
-		return false
-	}
-	_, _, ok := w.decisionFocusTarget("")
-	return ok
-}
-
 // decisionFocusTarget is the card to focus: want when it is shown, else
 // the decision, else the paused card; with its bound revision.
 func (w *Workspace) decisionFocusTarget(want string) (kind, rev string, ok bool) {
@@ -325,16 +316,8 @@ func keyLine(k vm.Key, note string) string {
 	return s
 }
 
-// decisionPaneLines is the decision card in full: its words, the lines the
-// owner reads, the plan with every check, each choice by typed id, what
-// Enter does and the revision a key is bound to.
-func decisionPaneLines(d vm.Decision, confirming bool) []string {
-	return decisionPaneLinesFor(d, confirming, archReviewState{})
-}
-
-// decisionPaneLinesFor is decisionPaneLines for a card whose architecture
-// review is in state review (the zero state: a card with no project
-// contract behind it).
+// decisionPaneLinesFor formats the decision card, including the review state,
+// its choices, and the revision those choices are bound to.
 func decisionPaneLinesFor(d vm.Decision, confirming bool, review archReviewState) []string {
 	out := []string{"DECISION · " + d.Title}
 	for _, s := range []string{d.Summary, d.ChangedNote, d.SelfApproval} {

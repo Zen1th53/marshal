@@ -761,27 +761,6 @@ func (w *Workspace) nativeMemoryConsume(ctx context.Context, rt *app.Runtime, im
 // proposal reader, which wrap this consumer.
 func marshalChatMemoryConsume(importer.SessionTranscript) error { return nil }
 
-// countNewProposals advances the imported tally by the records that are still
-// new proposals. A record already stored under a non-candidate lifecycle was
-// approved or rejected in an earlier pass, so it is not new; a record not yet
-// stored, or still a candidate, is. seen deduplicates a live re-poll, where a
-// growing history re-reads messages this launch has already counted, and the
-// deterministic import ID makes that dedup sound rather than a guess.
-func countNewProposals(records []model.MemoryRecordV2, lifecycle func(id string) (model.MemoryLifecycle, bool), seen map[string]struct{}) int {
-	added := 0
-	for _, rec := range records {
-		if _, ok := seen[rec.ID]; ok {
-			continue
-		}
-		if lc, ok := lifecycle(rec.ID); ok && lc != model.MemoryCandidate {
-			continue
-		}
-		seen[rec.ID] = struct{}{}
-		added++
-	}
-	return added
-}
-
 // countProposedMessages counts the captured messages newly proposed for
 // review. A session is one episode record whose episode_messages grows as
 // turns arrive; counted remembers the last count seen per record.

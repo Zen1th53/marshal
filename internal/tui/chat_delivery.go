@@ -30,14 +30,6 @@ const (
 	deliverPasteSettle = 250 * time.Millisecond
 )
 
-// composerPending checks the input, not the transcript: a submitted message
-// can remain visible above an empty prompt. Claude collapses multi-line pastes;
-// Codex shows either wrapped text or a character-count placeholder.
-func composerPending(frame, text string) bool {
-	content, ok := chatComposer(frame)
-	return ok && (ownChatComposer(frame, text) || strings.HasPrefix(content, "[Pasted text #"))
-}
-
 var claudePastedText = regexp.MustCompile(`^\[Pasted text #\d+ \+(\d+) lines\]$`)
 
 // ownChatComposer compares the whole visible composer, including wrapped
@@ -189,12 +181,6 @@ var errChatUnsubmitted = errors.New("the Marshal chat has not taken the message 
 // for the owner to send or clear. It is errChatBusy to callers that only
 // wait.
 var errChatNotReady = fmt.Errorf("%w: not ready for a message", errChatBusy)
-
-// deliverChatTurn delivers with the union dialect; deliverChatTurnAs names
-// the provider.
-func deliverChatTurn(ctx context.Context, run chatRunner, pane, text string, tries int, wait time.Duration) error {
-	return deliverChatTurnAs(ctx, run, composerDialectFor(""), pane, text, tries, wait)
-}
 
 // deliverChatTurnAs only pastes at an observed empty prompt, and only submits
 // while the visible composer holds our own text or the placeholder the
@@ -351,11 +337,6 @@ func awaitOwnPaste(ctx context.Context, run chatRunner, d composerDialect, pane,
 		case <-time.After(poll):
 		}
 	}
-}
-
-// submitChatTurn submits with the union dialect.
-func submitChatTurn(ctx context.Context, run chatRunner, pane, text string, tries int, wait time.Duration) error {
-	return submitChatTurnAs(ctx, run, composerDialectFor(""), pane, text, tries, wait, true)
 }
 
 // submitChatTurnAs gives Enter a bounded chance to clear the composer. Codex

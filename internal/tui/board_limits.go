@@ -36,13 +36,6 @@ func resetClock(at, now time.Time) string {
 	return app.QuotaResetClock(at, now)
 }
 
-// lowWindowText is one low window as the note and the vitals row say it:
-// "agy Claude and GPT 5h: 12% left · resets 14:32". A stale reading is
-// marked "~" as every other limit figure is.
-func lowWindowText(q usage.Quota, win usage.Window, now time.Time) string {
-	return app.QuotaLowWindowText(q, win, now)
-}
-
 // waitingTasks counts the run's tasks that wait to be dispatched to provider:
 // queued, or back for rework.
 // lowLimitNotes is the notes a reading calls for, given what was already said

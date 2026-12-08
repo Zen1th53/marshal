@@ -57,20 +57,3 @@ func boardKeyClass(group, key string) (KeyClass, bool) {
 	}
 	return "", false
 }
-
-// keyStrokes is how many keystrokes reach the entry's action from the
-// Board with nothing open: its own key, after the key of the view it
-// belongs to for a view's key, or after i for an inbox key while the
-// focus is elsewhere. A key listed only (typed into a confirmation) is
-// reached through the key that opens that confirmation, one more.
-func (k boardKey) keyStrokes() int {
-	n := 1
-	switch k.Group {
-	case "IN A VIEW", "INBOX":
-		n++
-	}
-	if k.Listed {
-		n++
-	}
-	return n
-}

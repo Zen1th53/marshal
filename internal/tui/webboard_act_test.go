@@ -488,7 +488,7 @@ func TestWorkModeChoiceRestartsAnOpenChat(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	state := w.webSettingsState()
+	state := w.webSettingsStateContext(t.Context())
 	var revision int64
 	for _, cap := range state.Capabilities {
 		if cap.Op == "settings/set" && cap.Target.ID == "work-mode" {

@@ -104,14 +104,7 @@ func manualUnverifiedDelivery(run marshal.Run) bool {
 // protocol says so), that the note is MARSHAL's, not theirs.
 const marshalNotePrefix = "[Marshal] "
 
-// runClosedNotice is the one runtime notice the Marshal chat gets when a run
-// closes: plain counts and the branch the work went to, then what to do. It
-// is information, not an instruction to start work.
-func runClosedNotice(done, total int, targetRef string) string {
-	return runClosedNoticeFor(done, total, targetRef, false)
-}
-
-// runClosedNoticeFor is runClosedNotice for a delivery that may have skipped
+// runClosedNoticeFor describes a delivery that may have skipped
 // the final check: such work is never called verified.
 func runClosedNoticeFor(done, total int, targetRef string, unverified bool) string {
 	merged := "verified and merged"

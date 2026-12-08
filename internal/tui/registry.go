@@ -1,10 +1,5 @@
 package tui
 
-import (
-	"fmt"
-	"strings"
-)
-
 // AccessMode defines whether a capability is Read, Write, or Execute.
 type AccessMode string
 
@@ -141,20 +136,6 @@ func (r *CapabilityRegistry) AuditParity() ParityAuditReport {
 	}
 
 	return report
-}
-
-// FormatAuditReport outputs a formatted audit string matching user criteria.
-func (r *CapabilityRegistry) FormatAuditReport() string {
-	rep := r.AuditParity()
-	var b strings.Builder
-	b.WriteString("=== MARSHAL TUI v2 Capability Parity Audit ===\n")
-	b.WriteString(fmt.Sprintf("Total capabilities:            %d\n", rep.TotalCapabilities))
-	b.WriteString(fmt.Sprintf("Read-only:                     %d\n", rep.ReadOnlyCount))
-	b.WriteString(fmt.Sprintf("Mutable:                       %d\n", rep.MutableCount))
-	b.WriteString(fmt.Sprintf("TUI mapped:                    %d / %d\n", rep.TUIMappedCount, rep.TotalCapabilities))
-	b.WriteString(fmt.Sprintf("CLI-only remaining:            %d\n", rep.CLIOnlyRemaining))
-	b.WriteString(fmt.Sprintf("Blocked by external dependency: %d\n", rep.BlockedByDepCount))
-	return b.String()
 }
 
 func registerAllCapabilities(r *CapabilityRegistry) {
